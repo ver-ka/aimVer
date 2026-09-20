@@ -34,6 +34,7 @@ export function DebugHud({ getSnapshot }: { getSnapshot: () => DebugSnapshot | u
   return (
     <div
       ref={ref}
+      data-testid="debug-hud"
       style={{
         position: "absolute",
         bottom: 8,
