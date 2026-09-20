@@ -9,32 +9,24 @@ const TARGET_DISTANCE = 10;
 const TARGET_ANGULAR_RADIUS_DEG = 1.5;
 const REFERENCE_ANGULAR_RADIUS_DEG = 0.6;
 
-/** A "+" reticle with a gap at the center, drawn to a canvas and used as a billboard sprite. */
-function createCrosshairTexture(colorCss: string): THREE.CanvasTexture {
+/** A soft-edged filled dot, drawn to a canvas and used as a billboard sprite. */
+function createDotTexture(colorCss: string): THREE.CanvasTexture {
   const size = 128;
   const canvas = document.createElement("canvas");
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext("2d")!;
   const center = size / 2;
-  const gap = size * 0.14;
-  const armLength = size * 0.32;
-  const thickness = size * 0.07;
+  const radius = size * 0.28;
 
-  ctx.strokeStyle = colorCss;
-  ctx.lineWidth = thickness;
-  ctx.lineCap = "round";
-
+  const gradient = ctx.createRadialGradient(center, center, 0, center, center, radius);
+  gradient.addColorStop(0, colorCss);
+  gradient.addColorStop(0.7, colorCss);
+  gradient.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = gradient;
   ctx.beginPath();
-  ctx.moveTo(center, center - gap - armLength);
-  ctx.lineTo(center, center - gap);
-  ctx.moveTo(center, center + gap);
-  ctx.lineTo(center, center + gap + armLength);
-  ctx.moveTo(center - gap - armLength, center);
-  ctx.lineTo(center - gap, center);
-  ctx.moveTo(center + gap, center);
-  ctx.lineTo(center + gap + armLength, center);
-  ctx.stroke();
+  ctx.arc(center, center, radius, 0, Math.PI * 2);
+  ctx.fill();
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.needsUpdate = true;
@@ -80,7 +72,7 @@ export class LiteScene {
     this.scene.add(this.targetMesh);
 
     const refDiameter = 2 * TARGET_DISTANCE * Math.tan((REFERENCE_ANGULAR_RADIUS_DEG * Math.PI) / 180);
-    this.referenceTexture = createCrosshairTexture("#7dd3fc");
+    this.referenceTexture = createDotTexture("#ffffff");
     this.referenceSprite = new THREE.Sprite(
       new THREE.SpriteMaterial({ map: this.referenceTexture, transparent: true, depthTest: false, fog: false }),
     );
