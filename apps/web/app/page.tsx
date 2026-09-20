@@ -17,6 +17,9 @@ export default function Home() {
         Chromium-based browser required for raw mouse input (unadjustedMovement). Other browsers
         will run but every result is labeled estimated and excluded from leaderboards.
       </p>
+      <p style={{ fontSize: 13 }}>
+        <Link href="/methodology">How this is measured</Link>
+      </p>
     </main>
   );
 }
