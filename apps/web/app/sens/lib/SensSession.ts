@@ -300,7 +300,7 @@ export class SensSession {
   }
 
   private async finish(gains: TrialGain[], trials: TrialResult[]): Promise<void> {
-    const metrics = analyzeGains(gains, this.sens.cm360, this.seed);
+    const metrics = analyzeGains(gains, this.sens.cm360, this.seed, this.state.fidelity!.tier);
     const conversionTable = buildConversionTable(metrics.recommendedCm360, this.sens.dpi);
 
     const run: Run = {

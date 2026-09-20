@@ -26,13 +26,13 @@ export interface BootstrapCI {
   high: number;
 }
 
-/** Percentile bootstrap CI of the median, seeded for reproducibility. */
+/** Percentile bootstrap CI of the median, seeded for reproducibility. Default is a 90% CI — every UI label calling this says "90% interval". */
 export function bootstrapMedianCI(
   values: number[],
   opts: { iterations?: number; alpha?: number; seed?: string } = {},
 ): BootstrapCI {
   const iterations = opts.iterations ?? 2000;
-  const alpha = opts.alpha ?? 0.05;
+  const alpha = opts.alpha ?? 0.1;
   const rng: Rng = createRng(opts.seed ?? "bootstrap");
 
   const point = median(values);
@@ -165,7 +165,7 @@ export function bootstrapQuadraticVertexCI(
   opts: { iterations?: number; alpha?: number; seed?: string } = {},
 ): QuadraticVertexCI {
   const iterations = opts.iterations ?? 2000;
-  const alpha = opts.alpha ?? 0.05;
+  const alpha = opts.alpha ?? 0.1;
   const rng: Rng = createRng(opts.seed ?? "bootstrap-vertex");
 
   const xs = groups.map((g) => g.x);
