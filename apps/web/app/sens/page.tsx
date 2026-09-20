@@ -133,14 +133,21 @@ export default function SensPage() {
               labeled estimated.
             </p>
           )}
-          <button onClick={() => sessionRef.current?.runTrials()}>Begin trials</button>
+          <p style={{ fontWeight: 700 }}>Click anywhere to begin trials.</p>
         </Overlay>
       )}
 
       {phase === "active" && state && (
         <div style={{ position: "absolute", top: 16, left: 16, fontSize: 13, color: "var(--sub)", zIndex: 1 }}>
-          warmup {state.progress.warmupsDone}/{state.progress.warmupsTotal} · trial {state.progress.measuredValid}/
-          {state.progress.measuredTarget}
+          <div>
+            warmup {state.progress.warmupsDone}/{state.progress.warmupsTotal} · trial {state.progress.measuredValid}/
+            {state.progress.measuredTarget}
+          </div>
+          {state.lastTrialFeedback && state.lastTrialFeedback !== "counted" && (
+            <div style={{ color: "var(--error)", marginTop: 4 }}>
+              didn&apos;t count — {feedbackLabel(state.lastTrialFeedback)}, retrying
+            </div>
+          )}
         </div>
       )}
 
@@ -156,6 +163,8 @@ export default function SensPage() {
           <ResultsScreen results={state.results} onRestart={handleRestart} />
         </div>
       )}
+
+      {(phase === "gate" || phase === "ready" || phase === "active") && <Crosshair />}
 
       {phase !== "intro" && phase !== "results" && (
         <div
@@ -175,6 +184,51 @@ export default function SensPage() {
       )}
     </div>
   );
+}
+
+/**
+ * Fixed at screen center — this is where you're actually aiming, always.
+ * Distinct from the in-scene reference marker (which shows where to
+ * recenter to before each trial, and hides once a target spawns).
+ */
+function Crosshair() {
+  return (
+    <svg
+      width="20"
+      height="20"
+      viewBox="0 0 20 20"
+      style={{
+        position: "absolute",
+        top: "50%",
+        left: "50%",
+        transform: "translate(-50%, -50%)",
+        zIndex: 1,
+        pointerEvents: "none",
+      }}
+    >
+      <line x1="10" y1="1" x2="10" y2="7" stroke="white" strokeWidth="1.5" />
+      <line x1="10" y1="13" x2="10" y2="19" stroke="white" strokeWidth="1.5" />
+      <line x1="1" y1="10" x2="7" y2="10" stroke="white" strokeWidth="1.5" />
+      <line x1="13" y1="10" x2="19" y2="10" stroke="white" strokeWidth="1.5" />
+    </svg>
+  );
+}
+
+function feedbackLabel(feedback: NonNullable<SessionState["lastTrialFeedback"]>): string {
+  switch (feedback) {
+    case "reaction_too_fast":
+      return "reacted before the target could really register (<120ms)";
+    case "reaction_too_slow":
+      return "took too long to react (>600ms)";
+    case "early_movement":
+      return "mouse was already moving when the target spawned";
+    case "no_response":
+      return "no click detected in time";
+    case "segmentation_failed":
+      return "couldn't isolate a clean flick from that movement";
+    default:
+      return feedback;
+  }
 }
 
 function Overlay({ children }: { children: React.ReactNode }) {

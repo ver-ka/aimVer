@@ -51,12 +51,16 @@ export interface SessionResults {
   conversionTable: ConversionRow[];
 }
 
+export type TrialFeedback = DiscardReason | "segmentation_failed" | "counted" | null;
+
 export interface SessionState {
   phase: SessionPhase;
   progress: SessionProgress;
   fidelity: FidelityInfo | null;
   errorMessage: string | null;
   results: SessionResults | null;
+  /** Why the most recent trial did or didn't count — surfaced so a retry never looks like nothing happened. */
+  lastTrialFeedback: TrialFeedback;
 }
 
 const RECENTER_TOLERANCE_DEG = 2;
@@ -64,7 +68,12 @@ const RECENTER_STABLE_MS = 150;
 const RECENTER_MAX_WAIT_MS = 8000;
 const PRESPAWN_DELAY_MIN_MS = 300;
 const PRESPAWN_DELAY_MAX_MS = 700;
-const CLICK_TIMEOUT_MS = 1200;
+// How long we wait for a click before giving up on the trial entirely.
+// This is a generous outer bound, not the actual validity check — reaction
+// time (120-600ms) is measured from movement onset, separately, and isn't
+// affected by this. Too tight here just discards deliberate/careful aiming
+// as "no click detected" even when the click does eventually arrive.
+const CLICK_TIMEOUT_MS = 2500;
 const POST_CLICK_BUFFER_MS = 30;
 const GATE_MEASURE_MS = 1200;
 
@@ -100,6 +109,7 @@ export class SensSession {
     fidelity: null,
     errorMessage: null,
     results: null,
+    lastTrialFeedback: null,
   };
 
   private invertX: boolean;
@@ -124,6 +134,13 @@ export class SensSession {
 
   private setState(patch: Partial<SessionState>): void {
     this.state = { ...this.state, ...patch };
+    // Release the lock whenever we land somewhere the user needs a real
+    // cursor again — under lock, clicks route to the canvas regardless of
+    // where a button visually sits, so "Try again" would otherwise be
+    // unclickable exactly like "Begin trials" was.
+    if (patch.phase === "error" || patch.phase === "results") {
+      this.provider.exitLock();
+    }
     this.onStateChange(this.state);
   }
 
@@ -181,6 +198,15 @@ export class SensSession {
     );
 
     this.setState({ phase: "ready", fidelity });
+
+    // Under Pointer Lock the OS cursor is hidden — there's no way to click
+    // a specific on-screen button, since clicks route to the locked
+    // element regardless of where anything visually sits. A click anywhere
+    // is the only interaction that actually works here.
+    const unsub = this.provider.onClick(() => {
+      unsub();
+      this.runTrials();
+    });
   }
 
   async runTrials(): Promise<void> {
@@ -222,15 +248,18 @@ export class SensSession {
 
       if (discard) {
         measured = [...measured, { ...spec, index: spareIndex++ }];
+        this.setState({ lastTrialFeedback: discard });
       } else {
         const gain = computeTrialGain(spec, result.samples, this.degX, this.degY);
         if (gain) {
           gains.push(gain);
           this.setState({
             progress: { ...this.state.progress, measuredValid: gains.length },
+            lastTrialFeedback: "counted",
           });
         } else {
           measured = [...measured, { ...spec, index: spareIndex++ }];
+          this.setState({ lastTrialFeedback: "segmentation_failed" });
         }
       }
       cursor++;
@@ -365,7 +394,6 @@ export class SensSession {
     };
 
     await saveRun(run);
-    this.provider.exitLock();
     this.setState({ phase: "results", results: { run, conversionTable } });
   }
 

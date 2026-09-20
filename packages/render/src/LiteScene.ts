@@ -7,42 +7,87 @@ import * as THREE from "three";
 
 const TARGET_DISTANCE = 10;
 const TARGET_ANGULAR_RADIUS_DEG = 1.5;
-const REFERENCE_ANGULAR_RADIUS_DEG = 0.4;
+const REFERENCE_ANGULAR_RADIUS_DEG = 0.6;
+
+/** A "+" reticle with a gap at the center, drawn to a canvas and used as a billboard sprite. */
+function createCrosshairTexture(colorCss: string): THREE.CanvasTexture {
+  const size = 128;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d")!;
+  const center = size / 2;
+  const gap = size * 0.14;
+  const armLength = size * 0.32;
+  const thickness = size * 0.07;
+
+  ctx.strokeStyle = colorCss;
+  ctx.lineWidth = thickness;
+  ctx.lineCap = "round";
+
+  ctx.beginPath();
+  ctx.moveTo(center, center - gap - armLength);
+  ctx.lineTo(center, center - gap);
+  ctx.moveTo(center, center + gap);
+  ctx.lineTo(center, center + gap + armLength);
+  ctx.moveTo(center - gap - armLength, center);
+  ctx.lineTo(center - gap, center);
+  ctx.moveTo(center + gap, center);
+  ctx.lineTo(center + gap + armLength, center);
+  ctx.stroke();
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.needsUpdate = true;
+  return texture;
+}
 
 export class LiteScene {
   readonly scene = new THREE.Scene();
   readonly camera: THREE.PerspectiveCamera;
   private renderer: THREE.WebGLRenderer;
   private targetMesh: THREE.Mesh;
-  private referenceMesh: THREE.Mesh;
+  private referenceSprite: THREE.Sprite;
+  private referenceTexture: THREE.CanvasTexture;
   private targetDir = new THREE.Vector3(0, 0, -1);
 
+  private floorGrid: THREE.GridHelper;
+
   constructor(canvas: HTMLCanvasElement, fovDeg: number) {
-    this.camera = new THREE.PerspectiveCamera(fovDeg, 1, 0.05, 100);
+    this.camera = new THREE.PerspectiveCamera(fovDeg, 1, 0.05, 400);
     this.camera.rotation.order = "YXZ";
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
     this.renderer.setClearColor(0x0b0c0f, 1);
 
+    // Fog matches the clear color so the grid recedes into the void
+    // instead of hard-clipping at the far plane — keeps the "pitch black
+    // void" gone without turning it into a busy environment.
+    this.scene.fog = new THREE.Fog(0x0b0c0f, 15, 140);
+
+    // A single floor grid, dim and minimal — just enough for depth/motion
+    // parallax cues while flicking, monkeytype-style restraint rather than
+    // a full environment.
+    this.floorGrid = new THREE.GridHelper(500, 100, 0x2a2f3a, 0x1a1e26);
+    this.floorGrid.position.y = -1.6;
+    this.scene.add(this.floorGrid);
+
     const targetRadius = TARGET_DISTANCE * Math.tan((TARGET_ANGULAR_RADIUS_DEG * Math.PI) / 180);
     this.targetMesh = new THREE.Mesh(
       new THREE.SphereGeometry(targetRadius, 24, 24),
-      new THREE.MeshBasicMaterial({ color: 0xff4d4d }),
+      new THREE.MeshBasicMaterial({ color: 0xff4d4d, fog: false }),
     );
     this.targetMesh.visible = false;
     this.scene.add(this.targetMesh);
 
-    const refRadius = TARGET_DISTANCE * Math.tan((REFERENCE_ANGULAR_RADIUS_DEG * Math.PI) / 180);
-    this.referenceMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(refRadius, 16, 16),
-      new THREE.MeshBasicMaterial({ color: 0x7dd3fc }),
+    const refDiameter = 2 * TARGET_DISTANCE * Math.tan((REFERENCE_ANGULAR_RADIUS_DEG * Math.PI) / 180);
+    this.referenceTexture = createCrosshairTexture("#7dd3fc");
+    this.referenceSprite = new THREE.Sprite(
+      new THREE.SpriteMaterial({ map: this.referenceTexture, transparent: true, depthTest: false, fog: false }),
     );
-    this.referenceMesh.position.set(0, 0, -TARGET_DISTANCE);
-    this.referenceMesh.visible = true;
-    this.scene.add(this.referenceMesh);
-
-    const ambient = new THREE.AmbientLight(0xffffff, 1);
-    this.scene.add(ambient);
+    this.referenceSprite.scale.set(refDiameter, refDiameter, 1);
+    this.referenceSprite.position.set(0, 0, -TARGET_DISTANCE);
+    this.referenceSprite.visible = true;
+    this.scene.add(this.referenceSprite);
   }
 
   setFov(fovDeg: number): void {
@@ -63,7 +108,7 @@ export class LiteScene {
   }
 
   showReferenceDot(visible: boolean): void {
-    this.referenceMesh.visible = visible;
+    this.referenceSprite.visible = visible;
   }
 
   /** Spawn the target at (thetaDeg * ux, thetaDeg * uy) offset from the world reference axis. */
@@ -98,8 +143,10 @@ export class LiteScene {
   dispose(): void {
     this.targetMesh.geometry.dispose();
     (this.targetMesh.material as THREE.Material).dispose();
-    this.referenceMesh.geometry.dispose();
-    (this.referenceMesh.material as THREE.Material).dispose();
+    this.referenceSprite.material.dispose();
+    this.referenceTexture.dispose();
+    this.floorGrid.geometry.dispose();
+    (this.floorGrid.material as THREE.Material).dispose();
     this.renderer.dispose();
   }
 }

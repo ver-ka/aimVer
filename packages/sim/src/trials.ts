@@ -5,7 +5,7 @@ export const THETAS_DEG = [5, 10, 20, 45, 90, 180] as const;
 export const DIRECTIONS: Direction[] = ["horizontal", "vertical", "diagonal"];
 
 export const WARMUP_COUNT = 5;
-export const MEASURED_TARGET_COUNT = 40;
+export const MEASURED_TARGET_COUNT = 5; // TEMP: dropped from 40 for faster manual testing
 
 function randomSign(rng: Rng): 1 | -1 {
   return rng() < 0.5 ? 1 : -1;
