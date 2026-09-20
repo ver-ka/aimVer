@@ -1,17 +1,19 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { SensConfig } from "@sens/sim";
 import { SensSession, type SessionState } from "./lib/SensSession";
 import { FidelityBadge } from "./components/FidelityBadge";
 import { ResultsScreen } from "./components/ResultsScreen";
+import { Overlay } from "./components/Overlay";
+import { Crosshair } from "./components/Crosshair";
+import { DebugHud } from "./components/DebugHud";
 
 const DEFAULT_SENS: SensConfig = { cm360: 30, dpi: 800, fovDeg: 90, fovType: "vertical" };
 
 export default function SensPage() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sessionRef = useRef<SensSession | null>(null);
-  const debugRef = useRef<HTMLDivElement>(null);
   const [sens, setSens] = useState<SensConfig>(DEFAULT_SENS);
   const [invertX, setInvertX] = useState(false);
   const [invertY, setInvertY] = useState(false);
@@ -23,15 +25,7 @@ export default function SensPage() {
     };
   }, []);
 
-  useEffect(() => {
-    const id = setInterval(() => {
-      const snap = sessionRef.current?.getDebugSnapshot();
-      if (snap && debugRef.current) {
-        debugRef.current.textContent = `phase=${snap.phase} locked=${snap.locked} yaw=${snap.yawDeg.toFixed(2)}° pitch=${snap.pitchDeg.toFixed(2)}° lastDx=${snap.lastDx} lastDy=${snap.lastDy}`;
-      }
-    }, 100);
-    return () => clearInterval(id);
-  }, []);
+  const getDebugSnapshot = useCallback(() => sessionRef.current?.getDebugSnapshot(), []);
 
   const handleStart = async () => {
     if (!canvasRef.current) return;
@@ -166,51 +160,8 @@ export default function SensPage() {
 
       {(phase === "gate" || phase === "ready" || phase === "active") && <Crosshair />}
 
-      {phase !== "intro" && phase !== "results" && (
-        <div
-          ref={debugRef}
-          style={{
-            position: "absolute",
-            bottom: 8,
-            left: 8,
-            zIndex: 2,
-            fontSize: 11,
-            color: "#4ade80",
-            background: "rgba(0,0,0,0.6)",
-            padding: "2px 6px",
-            borderRadius: 3,
-          }}
-        />
-      )}
+      {phase !== "intro" && phase !== "results" && <DebugHud getSnapshot={getDebugSnapshot} />}
     </div>
-  );
-}
-
-/**
- * Fixed at screen center — this is where you're actually aiming, always.
- * Distinct from the in-scene reference marker (which shows where to
- * recenter to before each trial, and hides once a target spawns).
- */
-function Crosshair() {
-  return (
-    <svg
-      width="20"
-      height="20"
-      viewBox="0 0 20 20"
-      style={{
-        position: "absolute",
-        top: "50%",
-        left: "50%",
-        transform: "translate(-50%, -50%)",
-        zIndex: 1,
-        pointerEvents: "none",
-      }}
-    >
-      <line x1="10" y1="1" x2="10" y2="7" stroke="white" strokeWidth="1.5" />
-      <line x1="10" y1="13" x2="10" y2="19" stroke="white" strokeWidth="1.5" />
-      <line x1="1" y1="10" x2="7" y2="10" stroke="white" strokeWidth="1.5" />
-      <line x1="13" y1="10" x2="19" y2="10" stroke="white" strokeWidth="1.5" />
-    </svg>
   );
 }
 
@@ -231,23 +182,3 @@ function feedbackLabel(feedback: NonNullable<SessionState["lastTrialFeedback"]>)
   }
 }
 
-function Overlay({ children }: { children: React.ReactNode }) {
-  return (
-    <div
-      style={{
-        position: "absolute",
-        inset: 0,
-        zIndex: 1,
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 16,
-        textAlign: "center",
-        padding: 24,
-      }}
-    >
-      {children}
-    </div>
-  );
-}

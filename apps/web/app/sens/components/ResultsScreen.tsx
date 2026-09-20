@@ -32,7 +32,14 @@ export function ResultsScreen({ results, onRestart }: { results: SessionResults;
   return (
     <div className="container">
       <h1>Your result</h1>
-      <ResultBody metrics={m} fidelity={run.fidelity} conversionTable={conversionTable} cm360={run.sens.cm360} dpi={run.sens.dpi} />
+      <ResultBody
+        metrics={m}
+        fidelity={run.fidelity}
+        conversionTable={conversionTable}
+        cm360={run.sens.cm360}
+        dpi={run.sens.dpi}
+        runId={run.id}
+      />
 
       <div style={{ marginTop: 20, display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
         <button className="secondary" onClick={onRestart}>

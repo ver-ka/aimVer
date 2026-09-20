@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@sens/sim": "*",
     "three": "^0.168.0"
   },
   "devDependencies": {

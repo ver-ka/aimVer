@@ -82,9 +82,37 @@ export default function MethodologyPage() {
       <h3>Known confounds</h3>
       <p>
         This finds the sens your muscle memory is already calibrated to — not the sens that maximizes your ceiling.
-        Those can differ; a blinded multi-session sweep (separate from this tool) is what actually answers which
-        sens performs best. Render latency adds a roughly constant offset to reaction time, which largely cancels out
-        in the gain ratio since it's a relative measurement, not an absolute one.
+        Those can differ; the sweep (below) is what actually answers which sens performs best. Render latency adds a
+        roughly constant offset to reaction time, which largely cancels out in the gain ratio since it's a relative
+        measurement, not an absolute one.
+      </p>
+
+      <h3>The sweep</h3>
+      <p>
+        The sweep answers a different question than the finder: not what you're calibrated to, but which of 5
+        candidate sensitivities (0.8×–1.25× a base value) actually performs best. It reuses the finder's exact
+        recenter-flick-click mechanic, but scores it for performance instead of calibration.
+      </p>
+      <p>
+        Each trial's score combines Fitts's-law throughput (bits/sec — the standard way pointing-device studies
+        compare speed against target difficulty) with path efficiency (how directly you moved, penalizing
+        overshoot/correction wiggle). A miss scores zero regardless of speed, which is what stops "click fast and
+        hope" from gaming the number and folds hit rate into the same composite without a separate hand-picked
+        weight.
+      </p>
+      <p>
+        Every candidate in a session sees the identical sequence of targets at each repetition position — so score
+        differences come from sensitivity, not from one candidate happening to draw an easier set of flicks. Blocks
+        are shuffled so no two consecutive blocks share a candidate, and the active cm/360 is never shown during
+        play or between blocks. The fitted result itself isn't computed — doesn't exist anywhere, even in
+        storage — until at least 3 sessions on separate calendar days are complete, since day-to-day variance in
+        aim performance swamps the effect of a 10% sens change within one sitting.
+      </p>
+      <p>
+        Scores are fit against log(cm/360) as a quadratic (least squares, bootstrapped for a confidence interval on
+        the vertex). If the fit isn't clearly concave, or the interval is wider than the candidate spread itself,
+        the result says performance is insensitive to sens in this range and to pick by feel — the same
+        refuse-to-invent-precision principle as the finder's inconclusive case.
       </p>
 
       <p style={{ fontSize: 13, color: "var(--sub)", marginTop: 24 }}>

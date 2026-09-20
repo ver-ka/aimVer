@@ -139,3 +139,65 @@ export function quadraticRegression(xs: number[], ys: number[]): QuadraticFit {
   const vertexX = a === 0 ? 0 : -b / (2 * a);
   return { a, b, c, vertexX };
 }
+
+export interface QuadraticVertexCI {
+  vertexX: number;
+  low: number;
+  high: number;
+  fit: QuadraticFit;
+}
+
+/**
+ * Bootstrap CI on a quadratic fit's vertex, resampling each group's y
+ * values with replacement (the x design points — e.g. sweep candidates —
+ * are fixed by construction and never resampled).
+ *
+ * A resample that comes out non-concave (a >= 0, no interior maximum) has
+ * no real vertex to report. Rather than leave it at quadraticRegression's
+ * a=0 default of x=0 — which would silently collapse the CI toward that
+ * point and understate uncertainty exactly when the data says "we don't
+ * know" — it's pushed to the edge of a wide bound in whichever direction
+ * the resample's linear trend (b) points. That correctly widens the CI
+ * whenever a meaningful share of resamples fail to find a real peak.
+ */
+export function bootstrapQuadraticVertexCI(
+  groups: { x: number; ys: number[] }[],
+  opts: { iterations?: number; alpha?: number; seed?: string } = {},
+): QuadraticVertexCI {
+  const iterations = opts.iterations ?? 2000;
+  const alpha = opts.alpha ?? 0.05;
+  const rng: Rng = createRng(opts.seed ?? "bootstrap-vertex");
+
+  const xs = groups.map((g) => g.x);
+  const pointYs = groups.map((g) => median(g.ys));
+  const fit = quadraticRegression(xs, pointYs);
+
+  const xMin = Math.min(...xs);
+  const xMax = Math.max(...xs);
+  const xMid = (xMin + xMax) / 2;
+  const clampBound = (xMax - xMin) * 5;
+
+  const vertices: number[] = [];
+  for (let i = 0; i < iterations; i++) {
+    const resampledYs = groups.map((g) => {
+      const n = g.ys.length;
+      const sample: number[] = new Array(n);
+      for (let j = 0; j < n; j++) sample[j] = g.ys[Math.floor(rng() * n)];
+      return median(sample);
+    });
+    const resampleFit = quadraticRegression(xs, resampledYs);
+    const v =
+      resampleFit.a < 0
+        ? Math.max(xMid - clampBound, Math.min(xMid + clampBound, resampleFit.vertexX))
+        : xMid + (resampleFit.b >= 0 ? clampBound : -clampBound);
+    vertices.push(v);
+  }
+  vertices.sort((a, b) => a - b);
+
+  return {
+    vertexX: fit.a < 0 ? fit.vertexX : xMid,
+    low: percentile(vertices, alpha / 2),
+    high: percentile(vertices, 1 - alpha / 2),
+    fit,
+  };
+}

@@ -7,7 +7,6 @@ import {
   MEASURED_TARGET_COUNT,
   type DiscardReason,
   type FidelityInfo,
-  type InputSample,
   type Run,
   type SensConfig,
   type TrialResult,
@@ -26,6 +25,7 @@ import {
 import { BrowserPointerLockProvider, measureFramePacing } from "@sens/input";
 import { LiteScene } from "@sens/render";
 import { saveRun } from "@sens/store";
+import { runFlickTrial } from "./runFlickTrial";
 
 export type SessionPhase =
   | "intro"
@@ -63,18 +63,6 @@ export interface SessionState {
   lastTrialFeedback: TrialFeedback;
 }
 
-const RECENTER_TOLERANCE_DEG = 2;
-const RECENTER_STABLE_MS = 150;
-const RECENTER_MAX_WAIT_MS = 8000;
-const PRESPAWN_DELAY_MIN_MS = 300;
-const PRESPAWN_DELAY_MAX_MS = 700;
-// How long we wait for a click before giving up on the trial entirely.
-// This is a generous outer bound, not the actual validity check — reaction
-// time (120-600ms) is measured from movement onset, separately, and isn't
-// affected by this. Too tight here just discards deliberate/careful aiming
-// as "no click detected" even when the click does eventually arrive.
-const CLICK_TIMEOUT_MS = 2500;
-const POST_CLICK_BUFFER_MS = 30;
 const GATE_MEASURE_MS = 1200;
 
 function pitchClamp(v: number): number {
@@ -270,30 +258,13 @@ export class SensSession {
 
   private async runOneTrial(spec: TrialSpec): Promise<{ result: TrialResult; discard: DiscardReason | null }> {
     const scene = this.scene!;
-    scene.showReferenceDot(true);
-    scene.hideTarget();
-
-    await this.waitForRecenter();
-
-    const delayMs = PRESPAWN_DELAY_MIN_MS + Math.random() * (PRESPAWN_DELAY_MAX_MS - PRESPAWN_DELAY_MIN_MS);
-    await new Promise((r) => setTimeout(r, delayMs));
-
-    scene.showReferenceDot(false);
-    scene.spawnTarget(spec.thetaDeg, spec.signX, spec.signY);
-    const spawnPerfT = performance.now();
-
-    const samples: InputSample[] = [];
-    const unsubMove = this.provider.onMove((e) => {
-      samples.push({ t: e.t - spawnPerfT, dx: e.dx, dy: e.dy });
-    });
-
-    const clickT = await this.waitForClickOrTimeout(spawnPerfT);
-
-    if (clickT !== null) {
-      await new Promise((r) => setTimeout(r, POST_CLICK_BUFFER_MS));
-    }
-    unsubMove();
-    scene.hideTarget();
+    const { spawnPerfT, samples, clickT } = await runFlickTrial(
+      scene,
+      this.provider,
+      spec,
+      () => ({ yawDeg: this.yawDeg, pitchDeg: this.pitchDeg }),
+      () => this.disposed,
+    );
 
     let discard: DiscardReason | null = null;
     let reactionTimeMs: number | null = null;
@@ -326,53 +297,6 @@ export class SensSession {
     };
 
     return { result, discard };
-  }
-
-  private waitForRecenter(): Promise<void> {
-    return new Promise((resolve) => {
-      let stableStart: number | null = null;
-      const giveUpAt = performance.now() + RECENTER_MAX_WAIT_MS;
-      const check = () => {
-        if (this.disposed) return resolve();
-        const err = Math.hypot(this.yawDeg, this.pitchDeg);
-        const now = performance.now();
-        if (err <= RECENTER_TOLERANCE_DEG) {
-          if (stableStart === null) stableStart = now;
-          if (now - stableStart >= RECENTER_STABLE_MS) {
-            resolve();
-            return;
-          }
-        } else {
-          stableStart = null;
-        }
-        // Don't hang forever — a mis-set invert axis (or anything else)
-        // should never leave the whole session looking permanently stuck.
-        if (now >= giveUpAt) {
-          resolve();
-          return;
-        }
-        requestAnimationFrame(check);
-      };
-      requestAnimationFrame(check);
-    });
-  }
-
-  private waitForClickOrTimeout(spawnPerfT: number): Promise<number | null> {
-    return new Promise((resolve) => {
-      let settled = false;
-      const unsub = this.provider.onClick((t) => {
-        if (settled) return;
-        settled = true;
-        unsub();
-        resolve(t - spawnPerfT);
-      });
-      setTimeout(() => {
-        if (settled) return;
-        settled = true;
-        unsub();
-        resolve(null);
-      }, CLICK_TIMEOUT_MS);
-    });
   }
 
   private async finish(gains: TrialGain[], trials: TrialResult[]): Promise<void> {

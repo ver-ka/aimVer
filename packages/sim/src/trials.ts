@@ -11,7 +11,7 @@ function randomSign(rng: Rng): 1 | -1 {
   return rng() < 0.5 ? 1 : -1;
 }
 
-function signsForDirection(direction: Direction, rng: Rng): { signX: 1 | -1; signY: 1 | -1 } {
+export function signsForDirection(direction: Direction, rng: Rng): { signX: 1 | -1; signY: 1 | -1 } {
   switch (direction) {
     case "horizontal":
       return { signX: randomSign(rng), signY: 1 };

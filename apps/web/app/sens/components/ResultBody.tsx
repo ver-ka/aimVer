@@ -9,10 +9,12 @@ export interface ResultBodyProps {
   conversionTable: ConversionRow[];
   cm360: number;
   dpi: number;
+  /** Only set on the local results screen — the public /r/[id] page has no matching local IndexedDB record to prefill a sweep from. */
+  runId?: string;
 }
 
 /** Pure presentation of a result — shared between the local results screen and the public /r/[id] page. */
-export function ResultBody({ metrics: m, fidelity, conversionTable, cm360, dpi }: ResultBodyProps) {
+export function ResultBody({ metrics: m, fidelity, conversionTable, cm360, dpi, runId }: ResultBodyProps) {
   const inconclusive = isInconclusive(m);
 
   return (
@@ -117,7 +119,13 @@ export function ResultBody({ metrics: m, fidelity, conversionTable, cm360, dpi }
 
       <p style={{ marginTop: 24, fontSize: 13, color: "var(--sub)" }}>
         This finds the sens you&apos;re already habituated to, not necessarily the sens that maximizes your ceiling.
-        Those can differ — the sweep (coming later) is what answers which sens performs best.{" "}
+        Those can differ —{" "}
+        {runId ? (
+          <a href={`/sens/sweep?fromRun=${runId}`}>run the sweep on this result</a>
+        ) : (
+          "the sweep"
+        )}{" "}
+        is what answers which sens performs best.{" "}
         <a href="/methodology">How this is measured.</a>
       </p>
     </>
