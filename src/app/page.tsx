@@ -24,7 +24,7 @@ export default function Home() {
       const bests: Bests = {};
       DRILLS.forEach((d, i) => (bests[d] = scores[i]));
       setLoaded({ durationMs, bests });
-    });
+    }).catch(() => undefined); // the cards keep their dashes
     return () => {
       cancelled = true;
     };

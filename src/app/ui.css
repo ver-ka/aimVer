@@ -30,7 +30,6 @@
 .btn.on { color: var(--blue); border-color: var(--blue); }
 .btns { display: flex; flex-wrap: wrap; gap: 8px; }
 .field input[type='checkbox'] { accent-color: var(--blue); justify-self: start; }
-.group { color: var(--dim); font-size: 11px; text-transform: uppercase; letter-spacing: 1.2px; margin-top: 4px; }
 .mouse-row { display: grid; grid-template-columns: 1fr 90px auto auto; gap: 8px; align-items: center; }
 .mouse-row input[type='text'] { font: inherit; background: var(--bg3); color: var(--hi); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; min-width: 0; width: 100%; }
 .preview { width: 120px; height: 120px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; position: relative; }

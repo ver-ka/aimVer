@@ -14,7 +14,7 @@ export function NumberField({
   parse,
   onCommit,
 }: {
-  label: string;
+  label?: string;
   testId: string;
   value: number | null;
   format: (n: number) => string;
@@ -23,9 +23,7 @@ export function NumberField({
 }) {
   const [text, setText] = useState<string | null>(null);
   const shown = text ?? (value === null ? '–' : format(value));
-  return (
-    <label className="field">
-      {label}
+  const input = (
       <input
         type="text"
         inputMode="decimal"
@@ -39,7 +37,8 @@ export function NumberField({
           if (n !== null) onCommit(n);
         }}
         onBlur={() => setText(null)}
+        aria-label={label === undefined ? testId : undefined}
       />
-    </label>
   );
+  return label === undefined ? input : <label className="field">{label}{input}</label>;
 }

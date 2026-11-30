@@ -4,32 +4,37 @@ import { useState } from 'react';
 import type { Settings } from '../../../store';
 import { updateSettings } from '../../components/useSettings';
 import { NumberField } from '../NumberField';
-import { addMouse, parsePositive, removeMouse, renameMouse, setDpi, switchMouse } from '../logic';
+import { DPI_MAX, DPI_MIN } from '../bounds';
+import { addMouse, parseBounded, removeMouse, renameMouse, setDpi, switchMouse } from '../logic';
+
+const parseDpi = (v: string) => parseBounded(v, DPI_MIN, DPI_MAX);
 
 export function MouseSection({ s }: { s: Settings }) {
   const [name, setName] = useState('');
   const [dpi, setDpiText] = useState('');
-  const newDpi = parsePositive(dpi);
+  const newDpi = parseDpi(dpi);
   return (
     <div className="panel">
       {s.mice.map((m) => (
         <div className="mouse-row" key={m.id} data-testid={`mouse-${m.id}`}>
           <input
+            key={m.name}
             type="text"
             aria-label="name"
-            value={m.name}
-            onChange={(e) => updateSettings((cur) => renameMouse(cur, m.id, e.target.value))}
+            data-testid={`name-${m.id}`}
+            defaultValue={m.name}
+            onBlur={(e) => {
+              updateSettings((cur) => renameMouse(cur, m.id, e.target.value));
+              e.target.value = e.target.value.trim() || 'mouse';
+            }}
           />
-          <div className="field" style={{ display: 'block' }}>
-            <NumberField
-              label=""
-              testId={`dpi-${m.id}`}
-              value={m.dpi}
-              format={String}
-              parse={parsePositive}
-              onCommit={(n) => updateSettings((cur) => setDpi(cur, m.id, n))}
-            />
-          </div>
+          <NumberField
+            testId={`dpi-${m.id}`}
+            value={m.dpi}
+            format={String}
+            parse={parseDpi}
+            onCommit={(n) => updateSettings((cur) => setDpi(cur, m.id, n))}
+          />
           <button
             type="button"
             className={m.id === s.activeMouseId ? 'btn on' : 'btn'}

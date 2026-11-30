@@ -40,6 +40,7 @@ export function updateSettings(fn: (s: Settings) => Settings): void {
   const next = fn(snapshot());
   if (next === current) return;
   current = next;
+  // A refused write (false) leaves the in-memory settings in place for the session.
   saveSettings(next);
   emit();
 }

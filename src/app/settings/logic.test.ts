@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cm360FromSens, getGame } from '../../sens';
+import { CM360_MAX, CM360_MIN, DPI_MAX, DPI_MIN, FREE_FOV_MAX, FREE_FOV_MIN } from './bounds';
 import { DEFAULT_SETTINGS, activeMouse, type Settings } from '../../store';
 import {
   addMouse,
@@ -10,6 +11,8 @@ import {
   parseBounded,
   parsePositive,
   removeMouse,
+  renameMouse,
+  setVolume,
   selectGame,
   setCm360,
   setDpi,
@@ -68,6 +71,8 @@ describe('applyGameSens', () => {
     setFov(s, 90);
     selectGame(s, 'siege');
     setInGameSens(s, 1);
+    renameMouse(s, 'default', 'x');
+    setVolume(s, 0.2);
     expect(s).toEqual(copy);
   });
 });
@@ -173,6 +178,12 @@ describe('sens editing', () => {
     expect(setFov(fresh(), 90).fov).toBe(90);
     expect(setFov(fresh(), 0)).toEqual(fresh());
     expect(setFov(fresh(), 180)).toEqual(fresh());
+    expect(setFov(fresh(), FREE_FOV_MIN).fov).toBe(FREE_FOV_MIN);
+    expect(setFov(fresh(), FREE_FOV_MAX).fov).toBe(FREE_FOV_MAX);
+    expect(setFov(fresh(), FREE_FOV_MIN - 0.01)).toEqual(fresh());
+    expect(setFov(fresh(), FREE_FOV_MAX + 0.01)).toEqual(fresh());
+    expect(setFov(fresh(), 1e308)).toEqual(fresh());
+    expect(setFov(siege, NaN)).toEqual(siege);
   });
 });
 
@@ -181,10 +192,81 @@ describe('formatting', () => {
     expect(formatCm360(46.653)).toBe('46.7');
     expect(formatCm360(34)).toBe('34.0');
   });
-  it('sens has three significant digits without trailing zeros', () => {
+  it('sens has three decimals without trailing zeros', () => {
     expect(formatSens(0.175)).toBe('0.175');
     expect(formatSens(0.35)).toBe('0.35');
     expect(formatSens(2)).toBe('2');
-    expect(formatSens(1.23456)).toBe('1.23');
+    expect(formatSens(1.234)).toBe('1.234');
+    expect(formatSens(1.23456)).toBe('1.235');
+    expect(formatSens(12.345)).toBe('12.345');
+    expect(formatSens(123.4)).toBe('123.4');
+    expect(formatSens(0.0175)).toBe('0.018');
+  });
+});
+
+describe('bounds', () => {
+  const game = fresh();
+  const val = () => applyGameSens(fresh(), 'valorant', 0.35);
+
+  it('cm360 accepts the bounds and rejects just outside them or absurd values', () => {
+    expect(setCm360(game, CM360_MIN).cm360).toBe(CM360_MIN);
+    expect(setCm360(game, CM360_MAX).cm360).toBe(CM360_MAX);
+    for (const bad of [CM360_MIN - 0.001, CM360_MAX + 0.001, 1e308, 1e-320, Infinity, NaN, 0, -1]) {
+      expect(setCm360(game, bad)).toEqual(game);
+    }
+  });
+
+  it('dpi accepts the bounds and rejects outside them', () => {
+    expect(setDpi(game, 'default', DPI_MIN).mice[0].dpi).toBe(DPI_MIN);
+    expect(setDpi(game, 'default', DPI_MAX).mice[0].dpi).toBe(DPI_MAX);
+    for (const bad of [DPI_MIN - 0.01, DPI_MAX + 1, 1e308, 1e-320, NaN]) {
+      expect(setDpi(game, 'default', bad)).toEqual(game);
+      expect(addMouse(game, 'x', bad)).toEqual(game);
+    }
+    expect(addMouse(game, 'x', DPI_MIN).mice).toHaveLength(2);
+    expect(addMouse(game, 'x', DPI_MAX).mice).toHaveLength(2);
+  });
+
+  it('applyGameSens rejects sens whose cm360 is out of range or not finite', () => {
+    for (const bad of [1e308, 1e-320, 1e-9, 1e9]) {
+      expect(applyGameSens(fresh(), 'valorant', bad)).toEqual(fresh());
+      expect(setInGameSens(val(), bad)).toEqual(val());
+    }
+  });
+
+  it('applyGameSens accepts sens landing exactly on each cm360 bound', () => {
+    const valo = valorant();
+    // Floating point makes the exact bound itself unreachable through sens, so land a hair inside it.
+    for (const cm of [CM360_MIN + 1e-6, CM360_MAX - 1e-6]) {
+      const sens = (360 * 2.54) / (valo.yaw * 800 * cm);
+      expect(applyGameSens(fresh(), 'valorant', sens).cm360).toBeCloseTo(cm, 6);
+    }
+    const lo = (360 * 2.54) / (valo.yaw * 800 * (CM360_MIN - 0.01));
+    expect(applyGameSens(fresh(), 'valorant', lo)).toEqual(fresh());
+    const hi = (360 * 2.54) / (valo.yaw * 800 * (CM360_MAX + 0.01));
+    expect(applyGameSens(fresh(), 'valorant', hi)).toEqual(fresh());
+  });
+
+  it('volume is kept within 0 to 1', () => {
+    expect(setVolume(fresh(), 0).sound.volume).toBe(0);
+    expect(setVolume(fresh(), 1).sound.volume).toBe(1);
+    for (const bad of [-0.01, 1.01, NaN, Infinity]) expect(setVolume(fresh(), bad)).toEqual(fresh());
+  });
+
+  it('parseBounded accepts exact bounds only', () => {
+    expect(parseBounded('50', 50, 100)).toBe(50);
+    expect(parseBounded('100', 50, 100)).toBe(100);
+    expect(parseBounded('49.99', 50, 100)).toBeNull();
+    expect(parseBounded('100.01', 50, 100)).toBeNull();
+  });
+});
+
+describe('renameMouse', () => {
+  it('trims and falls back to mouse for an empty name', () => {
+    const s = fresh();
+    expect(renameMouse(s, 'default', '  g pro  ').mice[0].name).toBe('g pro');
+    expect(renameMouse(s, 'default', '').mice[0].name).toBe('mouse');
+    expect(renameMouse(s, 'default', '   ').mice[0].name).toBe('mouse');
+    expect(s.mice[0].name).toBe('mouse');
   });
 });

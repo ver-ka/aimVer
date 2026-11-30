@@ -1,9 +1,10 @@
 'use client';
 
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { createSfx, type Sfx, type SfxName } from '../../../audio/sfx';
 import type { Settings } from '../../../store';
 import { getSettings, updateSettings } from '../../components/useSettings';
+import { setVolume } from '../logic';
 
 const NAMES: readonly SfxName[] = ['hit', 'move', 'confirm', 'back'];
 
@@ -18,16 +19,38 @@ export function SoundSection({ s }: { s: Settings }) {
     target.setMuted(cur.sound.muted === true);
   };
 
+  useEffect(
+    () => () => {
+      const ctx = audio.current;
+      audio.current = null;
+      pending.current = null;
+      sfx.current = null;
+      ctx?.close().catch(() => undefined);
+    },
+    [],
+  );
+
   async function preview(name: SfxName) {
-    // Created inside the click so the browser allows it to start.
-    if (audio.current === null) audio.current = new AudioContext();
-    const ctx = audio.current;
-    await ctx.resume();
-    if (pending.current === null) pending.current = createSfx(ctx);
-    const ready = await pending.current;
-    sfx.current = ready;
-    apply(ready, getSettings());
-    ready.play(name);
+    try {
+      // Created inside the click so the browser allows it to start.
+      if (audio.current === null) audio.current = new AudioContext();
+      const ctx = audio.current;
+      await ctx.resume();
+      if (pending.current === null) pending.current = createSfx(ctx);
+      const attempt = pending.current;
+      let ready: Sfx;
+      try {
+        ready = await attempt;
+      } catch (e) {
+        if (pending.current === attempt) pending.current = null; // let the next click retry
+        throw e;
+      }
+      sfx.current = ready;
+      apply(ready, getSettings());
+      ready.play(name);
+    } catch {
+      // Audio unavailable or refused: stay silent.
+    }
   }
 
   return (
@@ -42,11 +65,10 @@ export function SoundSection({ s }: { s: Settings }) {
           data-testid="volume"
           value={Math.round(s.sound.volume * 100)}
           onChange={(e) => {
-            const v = e.target.valueAsNumber;
-            if (!Number.isFinite(v)) return;
-            const volume = Math.min(1, Math.max(0, v / 100));
+            const volume = e.target.valueAsNumber / 100;
+            if (!Number.isFinite(volume) || volume < 0 || volume > 1) return;
             sfx.current?.setVolume(volume);
-            updateSettings((cur) => ({ ...cur, sound: { ...cur.sound, volume } }));
+            updateSettings((cur) => setVolume(cur, volume));
           }}
         />
       </label>

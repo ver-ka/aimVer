@@ -63,3 +63,68 @@ test('home shows three drill cards and no login or leaderboard', async ({ page }
   await page.getByRole('button', { name: '60' }).click();
   await expect(page.getByRole('button', { name: '60' })).toHaveAttribute('aria-pressed', 'true');
 });
+
+test('editing cm/360 updates the in-game sens and the other way round', async ({ page }) => {
+  await setValorant(page);
+  await page.getByTestId('cm360').fill('40');
+  await expect(page.getByTestId('sens')).not.toBeFocused();
+  await page.getByTestId('cm360').blur();
+  await expect(page.getByTestId('sens')).toHaveValue('0.408');
+  await expect(page.getByTestId('chip')).toContainText('40.0 cm/360');
+  await page.getByTestId('sens').fill('0.5');
+  await page.getByTestId('sens').blur();
+  await expect(page.getByTestId('cm360')).toHaveValue('32.7');
+  await expect(page.getByTestId('chip')).toContainText('32.7 cm/360');
+});
+
+const BAD = ['', '-5', 'abc', '0', '1e308', '1e-320'];
+
+test('invalid sens and cm/360 are not saved and the field restores on blur', async ({ page }) => {
+  await setValorant(page);
+  for (const id of ['sens', 'cm360'] as const) {
+    const field = page.getByTestId(id);
+    const last = id === 'sens' ? '0.35' : '46.7';
+    for (const bad of BAD) {
+      await field.fill(bad);
+      await field.blur();
+      await expect(field).toHaveValue(last);
+      await expect(page.getByTestId('chip')).toContainText('46.7 cm/360');
+    }
+  }
+  await page.reload();
+  await expect(page.getByTestId('chip')).toContainText('46.7 cm/360');
+});
+
+test('invalid fov is not saved and the field restores on blur', async ({ page }) => {
+  await page.goto('/settings');
+  const fov = page.getByTestId('fov');
+  await expect(fov).toHaveValue('103');
+  for (const bad of [...BAD, '29', '171']) {
+    await fov.fill(bad);
+    await fov.blur();
+    await expect(fov).toHaveValue('103');
+  }
+  await fov.fill('90');
+  await fov.blur();
+  await page.reload();
+  await expect(page.getByTestId('fov')).toHaveValue('90');
+});
+
+test('drill cards show a dash with no best and the duration survives a reload', async ({ page }) => {
+  await page.goto('/');
+  for (const d of ['gridshot', 'flicks', 'tracking']) await expect(page.getByTestId(`best-${d}`)).toHaveText('–');
+  await page.getByRole('button', { name: '15' }).click();
+  await page.reload();
+  await expect(page.getByRole('button', { name: '15' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('best-gridshot')).toHaveText('–');
+});
+
+test('a blank mouse name falls back to mouse', async ({ page }) => {
+  await page.goto('/settings');
+  await page.getByRole('tab', { name: 'mouse' }).click();
+  const name = page.getByTestId('name-default');
+  await name.fill('   ');
+  await name.blur();
+  await expect(page.getByTestId('chip')).toContainText('mouse · 800 dpi');
+  await expect(page.getByTestId('name-default')).toHaveValue('mouse');
+});

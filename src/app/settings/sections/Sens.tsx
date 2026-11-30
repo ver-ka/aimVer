@@ -3,11 +3,13 @@
 import { GAMES, getGame } from '../../../sens';
 import type { Settings } from '../../../store';
 import { updateSettings } from '../../components/useSettings';
+import { CM360_MAX, CM360_MIN } from '../bounds';
 import { NumberField } from '../NumberField';
 import {
   displayedSens,
   formatCm360,
   formatSens,
+  parseBounded,
   parsePositive,
   selectGame,
   setCm360,
@@ -50,7 +52,7 @@ export function SensSection({ s }: { s: Settings }) {
         testId="cm360"
         value={s.cm360}
         format={formatCm360}
-        parse={parsePositive}
+        parse={(v) => parseBounded(v, CM360_MIN, CM360_MAX)}
         onCommit={(n) => updateSettings((cur) => setCm360(cur, n))}
       />
       {showFov && (
