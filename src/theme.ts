@@ -1,0 +1,16 @@
+export const theme = {
+  bg: '#282c34',
+  bg2: '#21252b',
+  bg3: '#2c313a',
+  line: '#3e4451',
+  fg: '#abb2bf',
+  dim: '#5c6370',
+  hi: '#d7dae0',
+  red: '#e06c75',
+  green: '#98c379',
+  yellow: '#e5c07b',
+  blue: '#61afef',
+  purple: '#c678dd',
+  cyan: '#56b6c2',
+  orange: '#d19a66',
+} as const;

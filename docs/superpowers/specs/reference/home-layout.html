@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Home layout</title>
+<style>
+  :root{
+    --bg:#282c34; --bg2:#21252b; --bg3:#2c313a; --line:#3e4451;
+    --fg:#abb2bf; --dim:#5c6370; --hi:#d7dae0;
+    --red:#e06c75; --green:#98c379; --yellow:#e5c07b; --blue:#61afef; --purple:#c678dd; --cyan:#56b6c2; --orange:#d19a66;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:#1b1e23;color:var(--fg);font:14px/1.45 "JetBrains Mono","SF Mono",Menlo,Consolas,monospace;padding:28px 16px 80px}
+  .wrap{max-width:1120px;margin:0 auto}
+  .q{color:var(--hi);font-size:18px;margin:0 0 4px}
+  .sub{color:var(--dim);margin:0 0 28px}
+  .opt{margin-bottom:44px;cursor:pointer}
+  .tag{display:flex;align-items:center;gap:10px;margin-bottom:10px;color:var(--dim)}
+  .tag b{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:6px;background:var(--bg3);color:var(--hi)}
+  .tag span{color:var(--fg)}
+  .screen{background:var(--bg);border:2px solid var(--line);border-radius:10px;overflow:hidden;transition:border-color .15s}
+  .opt:hover .screen{border-color:var(--dim)}
+  .opt.selected .screen{border-color:var(--blue)}
+  .opt.selected .tag b{background:var(--blue);color:var(--bg2)}
+
+  .nav{display:flex;align-items:center;gap:22px;padding:14px 22px;background:var(--bg)}
+  .logo{color:var(--blue);font-weight:700;font-size:17px;letter-spacing:-.5px;margin-right:6px}
+  .logo i{color:var(--dim);font-style:normal}
+  .nav a{color:var(--dim)}
+  .nav a.on{color:var(--hi)}
+  .nav .sp{flex:1}
+  .chip{border:1px solid var(--line);border-radius:6px;padding:4px 10px;color:var(--fg)}
+  .chip em{color:var(--orange);font-style:normal}
+  .login{background:var(--blue);color:var(--bg2);border-radius:6px;padding:5px 12px;font-weight:700}
+
+  .body{padding:8px 22px 24px}
+  .lbl{color:var(--dim);font-size:11px;text-transform:uppercase;letter-spacing:1.2px;margin:0 0 10px}
+  .panel{background:var(--bg2);border-radius:8px;padding:16px}
+
+  /* A */
+  .a-grid{display:grid;grid-template-columns:1fr 300px;gap:16px}
+  .modes{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:16px}
+  .mode{background:var(--bg2);border-radius:8px;padding:18px 16px;border-top:3px solid var(--c)}
+  .mode h4{margin:0 0 14px;color:var(--hi);font-size:16px}
+  .mode .n{font-size:24px;color:var(--c)}
+  .mode .u{color:var(--dim);font-size:12px}
+  .mode .go{margin-top:16px;display:inline-block;border:1px solid var(--line);border-radius:6px;padding:5px 12px;color:var(--fg)}
+  .duels{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+  .duel{background:var(--bg3);border-radius:6px;padding:10px 12px;display:flex;justify-content:space-between}
+  .duel span{color:var(--dim)}
+  .row{display:grid;grid-template-columns:22px 1fr auto;gap:8px;padding:5px 0}
+  .row .r{color:var(--dim)}
+  .row .s{color:var(--yellow)}
+  .row.me{color:var(--hi)} .row.me .r{color:var(--blue)}
+  .tabs{display:flex;gap:12px;margin-bottom:10px;color:var(--dim);font-size:12px}
+  .tabs .on{color:var(--hi)}
+
+  /* B */
+  .bar{display:flex;justify-content:center;gap:4px;margin:6px auto 16px;background:var(--bg2);border-radius:8px;padding:6px;width:max-content;max-width:100%;flex-wrap:wrap}
+  .bar span{padding:5px 12px;border-radius:5px;color:var(--dim)}
+  .bar .on{color:var(--blue);background:var(--bg3)}
+  .bar .sep{padding:5px 2px;color:var(--line)}
+  .arena{height:300px;border-radius:8px;background:radial-gradient(ellipse at center,#30353f 0%,var(--bg2) 75%);position:relative;display:grid;place-items:center;margin-bottom:16px}
+  .dot{position:absolute;border-radius:50%;background:var(--red);opacity:.85}
+  .start{color:var(--dim)} .start b{color:var(--hi)}
+  .b-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}
+  .stat .n{font-size:22px;color:var(--hi)}
+  .stat .u{color:var(--dim);font-size:12px}
+  @media(max-width:820px){.a-grid,.b-grid,.modes,.duels{grid-template-columns:1fr}.nav{flex-wrap:wrap;gap:12px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <p class="q">What should the home screen be?</p>
+  <p class="sub">Click one. Names, numbers and the logo are placeholders.</p>
+
+  <!-- A -->
+  <div class="opt" data-choice="a-dashboard" onclick="toggleSelect(this)">
+    <div class="tag"><b>A</b><span>Dashboard</span> modes as cards, leaderboard beside them</div>
+    <div class="screen">
+      <div class="nav">
+        <span class="logo">aim<i>_</i></span>
+        <a class="on">home</a><a>practice</a><a>sens</a><a>duel</a><a>leaderboard</a>
+        <span class="sp"></span>
+        <span class="chip">G Pro X · <em>800</em> dpi · <em>34</em> cm/360</span>
+        <span class="login">log in</span>
+      </div>
+      <div class="body">
+        <div class="a-grid">
+          <div>
+            <div class="modes">
+              <div class="mode" style="--c:var(--green)"><h4>practice</h4><div class="n">4.82</div><div class="u">bits/s · best</div><span class="go">start</span></div>
+              <div class="mode" style="--c:var(--blue)"><h4>sens finder</h4><div class="n">31–36</div><div class="u">cm/360 · 3 sessions</div><span class="go">continue</span></div>
+              <div class="mode" style="--c:var(--purple)"><h4>duel</h4><div class="n">1284</div><div class="u">rating · 12W 7L</div><span class="go">find match</span></div>
+            </div>
+            <p class="lbl">duel queues</p>
+            <div class="duels">
+              <div class="duel">gridshot <span>41 online</span></div>
+              <div class="duel">flicks <span>28 online</span></div>
+              <div class="duel">tracking <span>9 online</span></div>
+            </div>
+          </div>
+          <div class="panel">
+            <p class="lbl">leaderboard</p>
+            <div class="tabs"><span class="on">gridshot</span><span>flicks</span><span>tracking</span></div>
+            <div class="row"><span class="r">1</span><span>voltaic_kei</span><span class="s">6.91</span></div>
+            <div class="row"><span class="r">2</span><span>mnk</span><span class="s">6.74</span></div>
+            <div class="row"><span class="r">3</span><span>shroomy</span><span class="s">6.60</span></div>
+            <div class="row"><span class="r">4</span><span>ada</span><span class="s">6.52</span></div>
+            <div class="row"><span class="r">5</span><span>ryo7</span><span class="s">6.48</span></div>
+            <div class="row me"><span class="r">—</span><span>you</span><span class="s">4.82</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- B -->
+  <div class="opt" data-choice="b-play-first" onclick="toggleSelect(this)">
+    <div class="tag"><b>B</b><span>Play first</span> the arena is the home screen, everything else sits around it</div>
+    <div class="screen">
+      <div class="nav">
+        <span class="logo">aim<i>_</i></span>
+        <a>sens</a><a>duel</a><a>leaderboard</a>
+        <span class="sp"></span>
+        <span class="chip">G Pro X · <em>800</em> dpi · <em>34</em> cm/360</span>
+        <span class="login">log in</span>
+      </div>
+      <div class="body">
+        <div class="bar">
+          <span class="on">gridshot</span><span>flicks</span><span>tracking</span>
+          <span class="sep">|</span>
+          <span>15s</span><span class="on">30s</span><span>60s</span>
+          <span class="sep">|</span>
+          <span class="on">solo</span><span>duel</span>
+        </div>
+        <div class="arena">
+          <i class="dot" style="width:34px;height:34px;left:22%;top:30%"></i>
+          <i class="dot" style="width:34px;height:34px;left:63%;top:22%"></i>
+          <i class="dot" style="width:34px;height:34px;left:74%;top:62%"></i>
+          <div class="start"><b>click</b> to start</div>
+        </div>
+        <div class="b-grid">
+          <div class="panel stat"><p class="lbl">best</p><div class="n">4.82</div><div class="u">bits/s</div></div>
+          <div class="panel stat"><p class="lbl">sens range</p><div class="n">31–36</div><div class="u">cm/360</div></div>
+          <div class="panel">
+            <p class="lbl">top today</p>
+            <div class="row"><span class="r">1</span><span>voltaic_kei</span><span class="s">6.91</span></div>
+            <div class="row"><span class="r">2</span><span>mnk</span><span class="s">6.74</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

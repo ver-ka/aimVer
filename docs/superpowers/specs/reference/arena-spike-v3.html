@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Arena spike v3 (throwaway)</title>
+<style>
+  html,body{margin:0;height:100%;background:#21252b;overflow:hidden;color:#abb2bf;font:14px/1.4 "JetBrains Mono","SF Mono",Menlo,Consolas,monospace;user-select:none}
+  canvas{position:fixed;inset:0;width:100vw;height:100vh;display:block;image-rendering:pixelated}
+  #hud{position:fixed;top:16px;left:20px;display:flex;gap:26px;pointer-events:none}
+  #hud div{color:#5c6370;font-size:11px;text-transform:uppercase;letter-spacing:1.2px}
+  #hud b{display:block;color:#d7dae0;font-size:22px;letter-spacing:0;font-weight:500}
+  #keys{position:fixed;bottom:14px;left:20px;color:#5c6370;font-size:12px;pointer-events:none}
+  #keys b{color:#abb2bf;font-weight:500}
+  #x{position:fixed;left:50%;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;pointer-events:none}
+  #x i{position:absolute;background:var(--c,#98c379)}
+  #x i:nth-child(1){left:6px;top:0;width:2px;height:5px}
+  #x i:nth-child(2){left:6px;bottom:0;width:2px;height:5px}
+  #x i:nth-child(3){top:6px;left:0;height:2px;width:5px}
+  #x i:nth-child(4){top:6px;right:0;height:2px;width:5px}
+  #over{position:fixed;inset:0;display:grid;place-items:center;background:rgba(33,37,43,.72);cursor:pointer}
+  #over.hide{display:none}
+  #over .box{text-align:center}
+  #over h1{margin:0 0 6px;font-size:30px;color:#d7dae0;font-weight:500}
+  #over p{margin:0;color:#5c6370}
+  #over p b{color:#61afef;font-weight:500}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud">
+  <div>hits<b id="hHits">0</b></div>
+  <div>acc<b id="hAcc">—</b></div>
+  <div>time<b id="hTime">30.0</b></div>
+</div>
+<div id="x"><i></i><i></i><i></i><i></i></div>
+<div id="keys"><b>P</b> pixel mode &nbsp; <b>R</b> restart &nbsp; <b>esc</b> exit &nbsp;·&nbsp; 800 dpi · 34 cm/360 · 103 fov</div>
+<div id="over"><div class="box"><h1 id="oTitle">gridshot</h1><p id="oSub"><b>click</b> to start</p></div></div>
+
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.168.0/build/three.module.js';
+
+// --- settings (throwaway defaults) ---
+const DPI = 800, CM360 = 34, RUN_SECONDS = 30;
+const DEG_PER_COUNT = 360 / ((CM360 / 2.54) * DPI);
+const VFOV = 70.53; // 103 horizontal at 16:9
+const C = { bg:0x21252b, floor:0x282c34, line:0x3e4451, block:0x3b4048, block2:0x4b5263, red:0xe06c75, blue:0x61afef };
+
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(C.bg);
+scene.fog = new THREE.Fog(C.bg, 22, 60);
+
+const camera = new THREE.PerspectiveCamera(VFOV, 1, 0.1, 100);
+camera.rotation.order = 'YXZ';
+camera.position.set(0, 2.6, 0);
+
+scene.add(new THREE.HemisphereLight(0xd7dae0, 0x21252b, 1.5));
+const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+sun.position.set(4, 9, 6);
+scene.add(sun);
+
+const flat = (color) => new THREE.MeshLambertMaterial({ color, flatShading: true });
+
+// floor + grid
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), flat(C.floor));
+floor.rotation.x = -Math.PI / 2;
+scene.add(floor);
+const grid = new THREE.GridHelper(60, 30, C.line, C.line);
+grid.position.y = 0.01;
+scene.add(grid);
+
+// back wall with grid, framed in blue
+const WALL_Z = -18;
+const wall = new THREE.Mesh(new THREE.PlaneGeometry(24, 9), flat(C.floor));
+wall.position.set(0, 4.5, WALL_Z);
+scene.add(wall);
+const wallGrid = new THREE.GridHelper(24, 12, C.line, C.line);
+wallGrid.rotation.x = Math.PI / 2;
+wallGrid.position.set(0, 4.5, WALL_Z + 0.02);
+wallGrid.scale.z = 9 / 24;
+scene.add(wallGrid);
+const frame = new THREE.LineSegments(
+  new THREE.EdgesGeometry(new THREE.PlaneGeometry(10.4, 5.6)),
+  new THREE.LineBasicMaterial({ color: C.blue })
+);
+frame.position.set(0, 2.85, WALL_Z + 0.04);
+scene.add(frame);
+
+// blocks and pillars for depth
+const blocks = [
+  [-8, 3, -5, 1.2, 6, 1.2, C.block], [8, 3, -5, 1.2, 6, 1.2, C.block],
+  [-8, 3, -11, 1.2, 6, 1.2, C.block], [8, 3, -11, 1.2, 6, 1.2, C.block],
+  [-8, 3, -17, 1.2, 6, 1.2, C.block], [8, 3, -17, 1.2, 6, 1.2, C.block],
+  [-4.5, 0.5, -8, 2, 1, 2, C.block2], [5, 0.75, -12, 1.5, 1.5, 1.5, C.block2],
+  [-2, 0.35, -15, 3, 0.7, 1.4, C.block2],
+];
+for (const [x, y, z, w, h, d, col] of blocks) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), flat(col));
+  m.position.set(x, y, z);
+  scene.add(m);
+}
+
+// targets: 3 live on a 5x4 grid
+const COLS = 5, ROWS = 4, SPACING_X = 1.9, SPACING_Y = 1.25, TARGET_Z = -14, RADIUS = 0.45;
+const targetGeo = new THREE.SphereGeometry(RADIUS, 48, 32);
+const targetMat = new THREE.MeshLambertMaterial({ color: C.red });
+const targets = [];
+const taken = new Set();
+function cellPos(i) {
+  const c = i % COLS, r = Math.floor(i / COLS);
+  return new THREE.Vector3((c - (COLS - 1) / 2) * SPACING_X, 1.0 + r * SPACING_Y, TARGET_Z);
+}
+function place(t) {
+  let i;
+  do { i = Math.floor(Math.random() * COLS * ROWS); } while (taken.has(i));
+  if (t.userData.cell !== undefined) taken.delete(t.userData.cell);
+  taken.add(i);
+  t.userData.cell = i;
+  t.position.copy(cellPos(i));
+  t.scale.setScalar(0.4);
+}
+for (let k = 0; k < 3; k++) {
+  const t = new THREE.Mesh(targetGeo, targetMat);
+  scene.add(t);
+  targets.push(t);
+  place(t);
+}
+
+// --- sound: synthesized placeholders ---
+let actx;
+function blip(freq, dur, type, slide) {
+  if (!actx) return;
+  const o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime;
+  o.type = type;
+  o.frequency.setValueAtTime(freq, t);
+  o.frequency.exponentialRampToValueAtTime(freq * slide, t + dur);
+  g.gain.setValueAtTime(0.12, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g).connect(actx.destination);
+  o.start(t); o.stop(t + dur);
+}
+
+// --- state ---
+let yaw = 0, pitch = 0, hits = 0, shots = 0, timeLeft = RUN_SECONDS, running = false, pixel = false;
+const $ = (id) => document.getElementById(id);
+const over = $('over');
+
+function hud() {
+  $('hHits').textContent = hits;
+  $('hAcc').textContent = shots ? Math.round((hits / shots) * 100) + '%' : '—';
+  $('hTime').textContent = timeLeft.toFixed(1);
+}
+function reset() {
+  hits = 0; shots = 0; timeLeft = RUN_SECONDS; yaw = 0; pitch = 0;
+  targets.forEach(place);
+  hud();
+}
+function resize() {
+  const w = window.innerWidth, h = window.innerHeight;
+  const scale = pixel ? 1 / 4 : Math.min(window.devicePixelRatio || 1, 2);
+  renderer.setPixelRatio(1);
+  renderer.setSize(Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale)), false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+resize();
+
+async function lock() {
+  actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+  try { await canvas.requestPointerLock({ unadjustedMovement: true }); }
+  catch { try { await canvas.requestPointerLock(); } catch {} }
+}
+over.addEventListener('click', () => { reset(); lock(); });
+
+document.addEventListener('pointerlockchange', () => {
+  running = document.pointerLockElement === canvas;
+  if (running) { over.classList.add('hide'); }
+  else {
+    const done = timeLeft <= 0;
+    $('oTitle').textContent = done ? hits + ' hits' : 'paused';
+    $('oSub').innerHTML = (done && shots ? Math.round((hits / shots) * 100) + '% acc · ' : '') + '<b>click</b> to restart';
+    over.classList.remove('hide');
+  }
+});
+
+document.addEventListener('mousemove', (e) => {
+  if (!running) return;
+  yaw -= e.movementX * DEG_PER_COUNT;
+  pitch -= e.movementY * DEG_PER_COUNT;
+  pitch = Math.max(-89, Math.min(89, pitch));
+});
+
+const ray = new THREE.Raycaster();
+const center = new THREE.Vector2(0, 0);
+document.addEventListener('mousedown', (e) => {
+  if (!running || e.button !== 0) return;
+  shots++;
+  camera.rotation.set(THREE.MathUtils.degToRad(pitch), THREE.MathUtils.degToRad(yaw), 0);
+  camera.updateMatrixWorld();
+  ray.setFromCamera(center, camera);
+  const hit = ray.intersectObjects(targets, false)[0];
+  if (hit) {
+    hits++;
+    place(hit.object);
+    blip(196, 0.14, 'sine', 0.5);
+  } else {
+    blip(82, 0.1, 'sine', 0.7);
+  }
+  hud();
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.code === 'KeyP') { pixel = !pixel; resize(); }
+  if (e.code === 'KeyR') { reset(); }
+});
+
+let last = performance.now();
+function frame_(now) {
+  const dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  if (running) {
+    timeLeft = Math.max(0, timeLeft - dt);
+    $('hTime').textContent = timeLeft.toFixed(1);
+    if (timeLeft <= 0) document.exitPointerLock();
+  }
+  for (const t of targets) {
+    if (t.scale.x < 1) t.scale.setScalar(Math.min(1, t.scale.x + dt * 9));
+  }
+  camera.rotation.set(THREE.MathUtils.degToRad(pitch), THREE.MathUtils.degToRad(yaw), 0);
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame_);
+}
+requestAnimationFrame(frame_);
+</script>
+</body>
+</html>

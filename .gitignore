@@ -10,3 +10,7 @@ test-results/
 playwright-report/
 blob-report/
 playwright/.cache/
+.superpowers/
+
+# next
+next-env.d.ts
