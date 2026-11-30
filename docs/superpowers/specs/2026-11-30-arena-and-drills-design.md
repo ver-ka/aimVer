@@ -287,3 +287,43 @@ mockups is a placeholder for it.
 
 Decided by the owner: project 1 stays on a private test link. No public
 launch, credits page or storage-compatibility commitment until project 2.
+
+## Addendum 1 (2026-11-30): drill rework after the owner's first hands-on test
+
+The owner played the first build and decided the drills must play like the
+standard drills players know from other trainers (the genre's gridshot,
+centre-and-back flicks, tiny-target precision and strafe tracking). This
+replaces the "Drills" section above where they differ. Names are generic;
+no other product's names, art or sounds are used.
+
+Decided by the owner:
+
+- Four drills: **gridshot**, **flicks**, **precision** (new), **tracking**.
+- **Gridshot**: tighter grid so flicks are short and fast; points per hit
+  with a miss penalty; a running score on screen; a visible pop and a
+  clearer sound on every hit.
+- **Flicks**: centre and back. A target at the centre, then one further
+  out, back to the centre, and so on.
+- **Precision**: six tiny targets live at once, clustered near the middle.
+- **Tracking**: the target strafes left and right at steady speed with
+  sudden, unpredictable direction changes.
+- The player must always be able to leave a drill and get back home.
+- Next piece after this rework: a **custom mode** (a player-built playlist
+  of drills with order, size, speed and modifiers, saved as presets for
+  solo play and later for duels and rooms). It gets its own design.
+
+My calls:
+
+- Every drill takes a parameter object (sizes, distances, speeds, counts)
+  with defaults, carried in the run's config so runs stay exactly
+  replayable. The custom mode will edit these same parameters.
+- Gridshot and precision score `+100` per hit and `-50` per miss, never
+  below 0.
+- Flicks: a miss does not advance the sequence. Each hit ends a trial for
+  Fitts's-law throughput; the score is throughput multiplied by accuracy,
+  so clicking without hitting scores 0.
+- Tracking is still scored as the share of time on target.
+- Saved runs carry a rules version. Personal bests only compare runs
+  played under the same rules, so bests from the first build do not
+  carry over.
+- All sizes and speeds remain first guesses for the owner to tune.

@@ -1,12 +1,7 @@
 import { throughputOf } from '../fitts';
 import { aimDir, rayHitsSphere } from '../math';
+import type { FlicksParams } from '../params';
 import { EYE, type Aim, type DrillLogic, type RunConfig, type RunResult, type Target, type Vec3 } from '../types';
-
-const DIST = 14;
-const YAW = 30;
-const PITCH = 12;
-const MIN_DEG = 8;
-const RADII = [0.25, 0.35, 0.5] as const;
 
 /** Trial geometry in the (yaw, pitch) plane: distance from spawn aim to centre, and the click's signed offset from the centre along that axis (overshoot positive). */
 export function measureTrial(
@@ -21,12 +16,17 @@ export function measureTrial(
   out.errDeg = d === 0 ? 0 : ((clickYaw - tYaw) * ay + (clickPitch - tPitch) * ap) / d;
 }
 
-export function createFlicks(cfg: RunConfig, rng: () => number): DrillLogic {
-  const target: Target = { id: 0, x: 0, y: 0, z: 0, r: RADII[0] };
+/**
+ * Centre and back: a centre target (yaw 0, pitch 0); hitting it brings an outer target at a seeded
+ * direction, hitting that brings the centre back. Misses count as shots and change nothing else.
+ */
+export function createFlicks(cfg: RunConfig, rng: () => number, p: FlicksParams): DrillLogic {
+  const target: Target = { id: 0, x: 0, y: 0, z: 0, r: p.radius };
   const list: readonly Target[] = [target];
   const dir: Vec3 = { x: 0, y: 0, z: 0 };
   const tAim: Aim = { yaw: 0, pitch: 0 };
-  // Aim at the moment the current target spawned.
+  let outer = false;
+  // Aim at the moment the current target appeared.
   let fromYaw = 0;
   let fromPitch = 0;
   let spawnT = 0;
@@ -34,7 +34,7 @@ export function createFlicks(cfg: RunConfig, rng: () => number): DrillLogic {
   let hits = 0;
   let shots = 0;
 
-  // Per-trial data in typed arrays sized once for the run; clicks beyond capacity are ignored.
+  // Per-trial data in typed arrays sized once for the run; once full, every click is ignored.
   let n = 0;
   const cap = Math.ceil(cfg.durationMs / 20) + 1;
   const dist = new Float64Array(cap);
@@ -42,36 +42,35 @@ export function createFlicks(cfg: RunConfig, rng: () => number): DrillLogic {
   const err = new Float64Array(cap);
   const scratch = { distanceDeg: 0, errDeg: 0 };
 
-  const spawn = (t: number, aim: Aim): void => {
-    for (;;) {
-      const yaw = (rng() * 2 - 1) * YAW;
-      const pitch = (rng() * 2 - 1) * PITCH;
-      const r = RADII[Math.floor(rng() * RADII.length)];
-      if (Math.hypot(yaw - aim.yaw, pitch - aim.pitch) < MIN_DEG) continue;
-      tAim.yaw = yaw;
-      tAim.pitch = pitch;
-      aimDir(tAim, dir);
-      target.x = EYE.x + dir.x * DIST;
-      target.y = EYE.y + dir.y * DIST;
-      target.z = EYE.z + dir.z * DIST;
-      target.r = r;
-      target.id = nextId++;
-      fromYaw = aim.yaw;
-      fromPitch = aim.pitch;
-      spawnT = t;
-      return;
+  /** Planar distance from centre in [minDeg, maxDeg]; |pitch| <= min(maxPitchDeg, distance), so it never needs a re-roll. */
+  const pickOuter = (): void => {
+    const d = p.minDeg + rng() * (p.maxDeg - p.minDeg);
+    const pitchMax = p.maxPitchDeg < d ? p.maxPitchDeg : d;
+    const pitch = (rng() * 2 - 1) * pitchMax;
+    const yaw = Math.sqrt(d * d - pitch * pitch);
+    tAim.yaw = rng() < 0.5 ? -yaw : yaw;
+    tAim.pitch = pitch;
+  };
+
+  const show = (t: number, aim: Aim): void => {
+    if (outer) pickOuter();
+    else {
+      tAim.yaw = 0;
+      tAim.pitch = 0;
     }
+    aimDir(tAim, dir);
+    target.x = EYE.x + dir.x * p.distance;
+    target.y = EYE.y + dir.y * p.distance;
+    target.z = EYE.z + dir.z * p.distance;
+    target.id = nextId++;
+    fromYaw = aim.yaw;
+    fromPitch = aim.pitch;
+    spawnT = t;
   };
 
-  const record = (t: number, aim: Aim): void => {
-    measureTrial(fromYaw, fromPitch, tAim.yaw, tAim.pitch, aim.yaw, aim.pitch, scratch);
-    dist[n] = scratch.distanceDeg;
-    mt[n] = t - spawnT;
-    err[n] = scratch.errDeg;
-    n++;
-  };
+  const score = (): number => (shots === 0 ? 0 : throughputOf(n, dist, mt, err) * (hits / shots));
 
-  spawn(0, { yaw: 0, pitch: 0 });
+  show(0, { yaw: 0, pitch: 0 });
 
   return {
     targets: () => list,
@@ -79,18 +78,23 @@ export function createFlicks(cfg: RunConfig, rng: () => number): DrillLogic {
       if (n === cap) return false;
       shots++;
       aimDir(aim, dir);
-      const hit = rayHitsSphere(dir, target);
-      if (hit) hits++;
-      record(t, aim);
-      spawn(t, aim);
-      return hit;
+      if (!rayHitsSphere(dir, target)) return false;
+      hits++;
+      measureTrial(fromYaw, fromPitch, tAim.yaw, tAim.pitch, aim.yaw, aim.pitch, scratch);
+      dist[n] = scratch.distanceDeg;
+      mt[n] = t - spawnT;
+      err[n] = scratch.errDeg;
+      n++;
+      outer = !outer;
+      show(t, aim);
+      return true;
     },
     onTick(): void {},
-    liveScore: () => throughputOf(n, dist, mt, err),
+    liveScore: score,
     result(durationMs: number): RunResult {
       const tp = throughputOf(n, dist, mt, err);
       const accuracy = shots === 0 ? 0 : hits / shots;
-      return { drill: cfg.drill, durationMs, score: tp, hits, shots, accuracy, throughput: tp };
+      return { drill: cfg.drill, durationMs, score: tp * accuracy, hits, shots, accuracy, throughput: tp };
     },
   };
 }

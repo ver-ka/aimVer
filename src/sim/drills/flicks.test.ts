@@ -1,66 +1,102 @@
 import { describe, expect, it } from 'vitest';
-import { LogWriter, replay } from '../log';
 import { anglesTo } from '../math';
+import type { FlicksParams } from '../params';
 import { Run } from '../run';
-import type { RunConfig } from '../types';
+import type { Aim, RunConfig } from '../types';
 import { measureTrial } from './flicks';
 
 const cfg: RunConfig = { drill: 'flicks', seed: 9, durationMs: 60000, degPerCount: 0.01 };
+const defaults: FlicksParams = { radius: 0.35, distance: 14, minDeg: 8, maxDeg: 28, maxPitchDeg: 12 };
+const custom: FlicksParams = { radius: 0.2, distance: 20, minDeg: 3, maxDeg: 5, maxPitchDeg: 0 };
+const EPS = 1e-9;
 
-function aimAt(run: Run, t: number, log?: LogWriter): void {
+function targetAngles(run: Run): Aim {
   const tg = run.targets()[0];
-  const a = anglesTo(tg.x, tg.y, tg.z);
-  const dx = Math.round(-(a.yaw - run.aim.yaw) / cfg.degPerCount);
-  const dy = Math.round(-(a.pitch - run.aim.pitch) / cfg.degPerCount);
-  run.move(t, dx, dy);
-  log?.move(t, dx, dy);
+  return anglesTo(tg.x, tg.y, tg.z);
+}
+
+/** Moves to `off` degrees past the target centre along the movement axis (or onto it), in whole counts. */
+function aimAt(run: Run, t: number, off = 0): void {
+  const a = targetAngles(run);
+  const ay = a.yaw - run.aim.yaw;
+  const ap = a.pitch - run.aim.pitch;
+  const d = Math.hypot(ay, ap);
+  const yaw = d === 0 ? a.yaw : a.yaw + (ay / d) * off;
+  const pitch = d === 0 ? a.pitch : a.pitch + (ap / d) * off;
+  run.move(t, Math.round(-(yaw - run.aim.yaw) / cfg.degPerCount), Math.round(-(pitch - run.aim.pitch) / cfg.degPerCount));
+}
+
+function miss(run: Run, t: number): void {
+  run.move(t, 0, -1e6);
+  expect(run.down(t + 1)).toBe(false);
 }
 
 describe('flicks', () => {
-  it('first target is 14 away, >= 8 deg from (0,0) and inside the ranges', () => {
-    for (let seed = 1; seed <= 50; seed++) {
-      const run = new Run({ ...cfg, seed });
+  it('starts with one centre target at the configured distance and radius', () => {
+    for (const [params, p] of [[undefined, defaults], [custom, custom]] as const) {
+      const run = new Run({ ...cfg, params });
       expect(run.targets()).toHaveLength(1);
       const tg = run.targets()[0];
-      const a = anglesTo(tg.x, tg.y, tg.z);
-      expect(Math.hypot(a.yaw, a.pitch)).toBeGreaterThanOrEqual(8 - 1e-9);
-      expect(Math.abs(a.yaw)).toBeLessThanOrEqual(30 + 1e-9);
-      expect(Math.abs(a.pitch)).toBeLessThanOrEqual(12 + 1e-9);
-      expect(Math.hypot(tg.x, tg.y - 2.6, tg.z)).toBeCloseTo(14, 9);
-      expect([0.25, 0.35, 0.5]).toContain(tg.r);
+      const a = targetAngles(run);
+      expect(a.yaw).toBeCloseTo(0, 12);
+      expect(a.pitch).toBeCloseTo(0, 12);
+      expect(Math.hypot(tg.x, tg.y - 2.6, tg.z)).toBeCloseTo(p.distance, 9);
+      expect(tg.r).toBe(p.radius);
     }
   });
 
-  it('a hit and a miss both replace the target', () => {
+  it('alternates centre -> outer -> centre on hits; outer targets stay within the ranges', () => {
+    for (const [params, p] of [[undefined, defaults], [custom, custom]] as const) {
+      for (let seed = 1; seed <= 20; seed++) {
+        const run = new Run({ ...cfg, seed, params });
+        const list = run.targets();
+        let t = 0;
+        for (let i = 0; i < 20; i++) {
+          const a = targetAngles(run);
+          if (i % 2 === 0) {
+            expect(Math.abs(a.yaw)).toBeLessThan(EPS);
+            expect(Math.abs(a.pitch)).toBeLessThan(EPS);
+          } else {
+            const d = Math.hypot(a.yaw, a.pitch);
+            expect(d).toBeGreaterThanOrEqual(p.minDeg - EPS);
+            expect(d).toBeLessThanOrEqual(p.maxDeg + EPS);
+            expect(Math.abs(a.pitch)).toBeLessThanOrEqual(p.maxPitchDeg + EPS);
+          }
+          const tg = run.targets()[0];
+          expect(Math.hypot(tg.x, tg.y - 2.6, tg.z)).toBeCloseTo(p.distance, 9);
+          expect(tg.r).toBe(p.radius);
+          aimAt(run, (t += 10));
+          expect(run.down((t += 10))).toBe(true);
+        }
+        expect(run.targets()).toBe(list);
+      }
+    }
+  });
+
+  it('a miss counts a shot and changes nothing else', () => {
     const run = new Run(cfg);
     const id0 = run.targets()[0].id;
-    aimAt(run, 10);
-    expect(run.down(20)).toBe(true);
-    const id1 = run.targets()[0].id;
-    expect(id1).not.toBe(id0);
-    run.move(30, 0, -1e6);
-    expect(run.down(40)).toBe(false);
-    expect(run.targets()[0].id).not.toBe(id1);
+    miss(run, 10);
+    expect(run.targets()[0].id).toBe(id0);
+    aimAt(run, 20);
+    expect(run.down(30)).toBe(true);
+    const outer = { ...run.targets()[0] };
+    expect(outer.id).not.toBe(id0);
+    miss(run, 40);
+    miss(run, 50);
+    expect(run.targets()[0]).toEqual(outer);
+    aimAt(run, 60);
+    expect(run.down(70)).toBe(true);
+    expect(Math.abs(targetAngles(run).yaw)).toBeLessThan(EPS);
     const r = run.result();
-    expect([r.hits, r.shots]).toEqual([1, 2]);
+    expect([r.hits, r.shots, r.accuracy]).toEqual([2, 5, 0.4]);
   });
 
-  it('10 scripted hits score throughput; replay matches', () => {
+  it('zero hits scores 0', () => {
     const run = new Run(cfg);
-    const w = new LogWriter(cfg);
-    let t = 0;
-    for (let i = 0; i < 10; i++) {
-      aimAt(run, (t += 100), w);
-      expect(run.down((t += 100 + i * 37))).toBe(true);
-      w.down(t);
-    }
+    for (let i = 0; i < 10; i++) miss(run, 10 + i * 10);
     run.advance(cfg.durationMs);
-    const r = run.result();
-    expect(r.hits).toBe(10);
-    expect(r.accuracy).toBe(1);
-    expect(r.throughput).toBeGreaterThan(0);
-    expect(r.score).toBe(r.throughput);
-    expect(replay(w.finish())).toEqual(r);
+    expect(run.result()).toEqual({ drill: 'flicks', durationMs: 60000, score: 0, hits: 0, shots: 10, accuracy: 0, throughput: 0 });
   });
 
   it('measureTrial pins distance and the sign of the error', () => {
@@ -76,31 +112,53 @@ describe('flicks', () => {
     expect([o.distanceDeg, o.errDeg]).toEqual([0, 0]);
   });
 
-  it('drill throughput matches hand-computed trials with offset clicks', () => {
-    const run = new Run(cfg);
-    const k = cfg.degPerCount;
-    const clickAt = (off: number, tMove: number, tClick: number): { d: number } => {
-      const tg = run.targets()[0];
-      const a = anglesTo(tg.x, tg.y, tg.z);
-      const ay = a.yaw - run.aim.yaw;
-      const ap = a.pitch - run.aim.pitch;
-      const d = Math.hypot(ay, ap);
-      const yaw = a.yaw + (ay / d) * off;
-      const pitch = a.pitch + (ap / d) * off;
-      run.move(tMove, Math.round(-(yaw - run.aim.yaw) / k), Math.round(-(pitch - run.aim.pitch) / k));
-      run.down(tClick);
-      return { d };
-    };
-    const t1 = clickAt(1, 100, 300); // 1 deg past, mt 300
-    const t2 = clickAt(-1, 400, 800); // 1 deg short, mt 500
-    const sd = Math.SQRT2;
-    const we = 4.133 * sd;
-    const id = (Math.log2(t1.d / we + 1) + Math.log2(t2.d / we + 1)) / 2;
-    expect(run.result().throughput).toBeCloseTo(id / 0.4, 1);
-    expect(t1.d).toBeGreaterThanOrEqual(8 - 0.01);
+  it('throughput and score match hand-computed trials with offset clicks and a miss', () => {
+    for (const params of [undefined, custom]) {
+      const run = new Run({ ...cfg, params });
+      // [offset past centre in degrees, ms until the move, ms until the click]
+      const plan: [number, number, number][] = [[0, 0, 250], [0.1, 100, 300], [-0.1, 80, 420], [0.05, 120, 380], [-0.05, 60, 510]];
+      const trials: { d: number; mt: number; err: number }[] = [];
+      let t = 0;
+      let fromYaw = 0;
+      let fromPitch = 0;
+      let spawnT = 0;
+      for (const [off, moveIn, clickIn] of plan) {
+        const target = targetAngles(run);
+        if (moveIn > 0) aimAt(run, t + moveIn, off);
+        t += clickIn;
+        if (trials.length === 2) {
+          miss(run, t - 30); // a miss mid-trial does not end it
+          aimAt(run, t - 10, off);
+        }
+        expect(run.down(t)).toBe(true);
+        const o = { distanceDeg: 0, errDeg: 0 };
+        measureTrial(fromYaw, fromPitch, target.yaw, target.pitch, run.aim.yaw, run.aim.pitch, o);
+        trials.push({ d: o.distanceDeg, mt: t - spawnT, err: o.errDeg });
+        fromYaw = run.aim.yaw;
+        fromPitch = run.aim.pitch;
+        spawnT = t;
+      }
+      // Hand computation of effective-width throughput.
+      const n = trials.length;
+      const mean = trials.reduce((s, x) => s + x.err, 0) / n;
+      const sd = Math.sqrt(trials.reduce((s, x) => s + (x.err - mean) ** 2, 0) / (n - 1));
+      const we = Math.max(4.133 * sd, 0.05);
+      const id = trials.reduce((s, x) => s + Math.log2(x.d / we + 1), 0) / n;
+      const mt = trials.reduce((s, x) => s + x.mt, 0) / n / 1000;
+      const tp = id / mt;
+      expect(trials[0].d).toBe(0);
+      expect(trials[1].d).toBeGreaterThanOrEqual((params ? 3 : 8) - 0.01);
+      run.advance(cfg.durationMs);
+      const r = run.result();
+      expect([r.hits, r.shots]).toEqual([5, 6]);
+      expect(r.throughput).toBeCloseTo(tp, 9);
+      expect(r.score).toBeCloseTo(tp * (5 / 6), 9);
+      expect(r.score).toBe((r.throughput ?? NaN) * r.accuracy);
+      expect(run.liveScore()).toBe(r.score);
+    }
   });
 
-  it('ignores clicks past trial capacity', () => {
+  it('ignores a hit when trial storage is full, with no state change', () => {
     const short: RunConfig = { ...cfg, durationMs: 100 }; // capacity 6
     const run = new Run(short);
     let t = 0;
@@ -108,10 +166,11 @@ describe('flicks', () => {
       aimAt(run, (t += 5));
       expect(run.down((t += 5))).toBe(true);
     }
-    const id = run.targets()[0].id;
+    const before = run.result();
+    const tg = { ...run.targets()[0] };
     aimAt(run, (t += 5));
     expect(run.down((t += 5))).toBe(false);
-    expect(run.targets()[0].id).toBe(id);
-    expect(run.result().shots).toBe(6);
+    expect(run.targets()[0]).toEqual(tg);
+    expect(run.result()).toEqual(before);
   });
 });

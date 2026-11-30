@@ -2,8 +2,8 @@ import Link from 'next/link';
 import { formatScore } from '../../game/setup';
 import type { DrillId } from '../../sim';
 
-const UNIT: Record<DrillId, string> = { gridshot: 'score', flicks: 'bits/s', tracking: '% on target' };
-const COLOR: Record<DrillId, string> = { gridshot: 'var(--green)', flicks: 'var(--blue)', tracking: 'var(--purple)' };
+const UNIT: Record<DrillId, string> = { gridshot: 'score', flicks: 'bits/s', precision: 'score', tracking: '% on target' };
+const COLOR: Record<DrillId, string> = { gridshot: 'var(--green)', flicks: 'var(--blue)', precision: 'var(--yellow)', tracking: 'var(--purple)' };
 
 /** The number alone: formatScore appends the unit, which is shown on its own line. */
 function figure(drill: DrillId, best: number): string {

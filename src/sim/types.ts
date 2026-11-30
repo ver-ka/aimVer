@@ -1,8 +1,16 @@
-export type DrillId = 'gridshot' | 'flicks' | 'tracking';
+import type { DrillParamsOf } from './params';
+
+export type DrillId = 'gridshot' | 'flicks' | 'precision' | 'tracking';
+
+export const DRILL_IDS: readonly DrillId[] = ['gridshot', 'flicks', 'precision', 'tracking'];
+
+/** Bumped whenever a drill's rules change; saved runs only compare within one version. */
+export const RULES_VERSION = 2;
 
 export interface Vec3 { x: number; y: number; z: number }
 
-export interface RunConfig { drill: DrillId; seed: number; durationMs: number; degPerCount: number }
+/** `params` is resolved per field against the drill's defaults and bounds (see `resolveParams`). */
+export interface RunConfig { drill: DrillId; seed: number; durationMs: number; degPerCount: number; params?: Partial<DrillParamsOf[DrillId]> }
 
 /** Degrees; pitch is clamped to [-89, 89]. */
 export interface Aim { yaw: number; pitch: number }

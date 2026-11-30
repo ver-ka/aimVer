@@ -1,16 +1,20 @@
 import { createFlicks } from './drills/flicks';
 import { createGridshot } from './drills/gridshot';
+import { createPrecision } from './drills/precision';
 import { createTracking } from './drills/tracking';
 import { normCounts } from './math';
+import { resolveParams, type DrillParamsOf } from './params';
 import { mulberry32 } from './rng';
 import { TICK_MS, type Aim, type DrillId, type DrillLogic, type RunConfig, type RunResult, type Target } from './types';
 
-export type DrillFactory = (cfg: RunConfig, rng: () => number) => DrillLogic;
+/** `params` is `resolveParams(cfg.drill, cfg.params)`, so it always matches `cfg.drill`. */
+export type DrillFactory = (cfg: RunConfig, rng: () => number, params: DrillParamsOf[DrillId]) => DrillLogic;
 
-/** Adding a drill is one entry here. */
-const DRILLS: Partial<Record<DrillId, DrillFactory>> = {
+/** Adding a drill is one entry here (plus its params). */
+const DRILLS: { [D in DrillId]: (cfg: RunConfig, rng: () => number, params: DrillParamsOf[D]) => DrillLogic } = {
   gridshot: createGridshot,
   flicks: createFlicks,
+  precision: createPrecision,
   tracking: createTracking,
 };
 
@@ -22,10 +26,10 @@ export class Run {
   private ticks = 0;
 
   /** `factory` overrides the registry (used by tests). */
-  constructor(cfg: RunConfig, factory: DrillFactory | undefined = DRILLS[cfg.drill]) {
+  constructor(cfg: RunConfig, factory: DrillFactory | undefined = DRILLS[cfg.drill] as DrillFactory | undefined) {
     if (!factory) throw new Error(`drill not registered: ${cfg.drill}`);
     this.cfg = cfg;
-    this.drill = factory(cfg, mulberry32(cfg.seed));
+    this.drill = factory(cfg, mulberry32(cfg.seed), resolveParams(cfg.drill, cfg.params));
   }
 
   get finished(): boolean {

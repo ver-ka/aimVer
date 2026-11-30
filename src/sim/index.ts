@@ -4,4 +4,15 @@ export { aimDir, rayHitsSphere, anglesTo, normCounts } from './math';
 export { Run } from './run';
 export { LogWriter, replay, type RunLog } from './log';
 export { throughput, type Trial } from './fitts';
-export { trackingAngles } from './drills/tracking';
+export {
+  DEFAULT_PARAMS,
+  PARAM_BOUNDS,
+  resolveParams,
+  type DrillParamsOf,
+  type FlicksParams,
+  type GridshotParams,
+  type ParamBound,
+  type PrecisionParams,
+  type TrackingParams,
+} from './params';
+export { trackingYaw } from './drills/tracking';

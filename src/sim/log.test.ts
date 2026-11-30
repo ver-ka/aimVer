@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { anglesTo, normCounts } from './math';
 import { LogWriter, replay } from './log';
+import type { DrillParamsOf } from './params';
 import { Run } from './run';
-import type { RunConfig } from './types';
+import { DRILL_IDS, TICK_MS, type DrillId, type RunConfig } from './types';
+import { trackingYaw } from './drills/tracking';
 
 const cfg: RunConfig = { drill: 'gridshot', seed: 3, durationMs: 60000, degPerCount: 0.01 };
 
@@ -67,6 +69,33 @@ describe('log', () => {
     expect(replay(log)).toEqual(before);
   });
 
+  it('copies params so later mutation cannot change a replay', () => {
+    const params = { cols: 4, rows: 3, live: 4 };
+    const c: RunConfig = { ...cfg, durationMs: 3000, params };
+    const w = new LogWriter(c);
+    const run = new Run(c);
+    let t = 0;
+    for (let i = 0; i < 40; i++) {
+      const tg = run.targets()[i % 4];
+      const a = anglesTo(tg.x, tg.y, tg.z);
+      const dx = Math.round(-(a.yaw - run.aim.yaw) / 0.01);
+      const dy = Math.round(-(a.pitch - run.aim.pitch) / 0.01);
+      run.move((t += 20), dx, dy);
+      w.move(t, dx, dy);
+      run.down((t += 20));
+      w.down(t);
+    }
+    run.advance(c.durationMs);
+    const log = w.finish();
+    params.cols = 2;
+    params.rows = 2;
+    params.live = 1;
+    expect(log.cfg.params).not.toBe(params);
+    expect(log.cfg.params).toEqual({ cols: 4, rows: 3, live: 4 });
+    expect(replay(log)).toEqual(run.result());
+    expect(run.result().hits).toBe(40);
+  });
+
   it('round-trips 3000 events', () => {
     const w = new LogWriter(cfg);
     for (let i = 0; i < 3000; i++) {
@@ -126,5 +155,53 @@ describe('log', () => {
       const w = new LogWriter(cfg, cap);
       expect(w.capacity).toBe(1024);
     });
+  });
+});
+
+const NON_DEFAULT: { [D in DrillId]: Partial<DrillParamsOf[D]> } = {
+  gridshot: { cols: 5, rows: 4, spacingX: 1.8, spacingY: 1.1, radius: 0.35, distance: 16, live: 4 },
+  flicks: { radius: 0.25, distance: 18, minDeg: 12, maxDeg: 40, maxPitchDeg: 6 },
+  precision: { live: 4, radius: 0.2, distance: 12, spreadYawDeg: 15, spreadPitchDeg: 4, minSepDeg: 3 },
+  tracking: { radius: 0.4, distance: 18, speedDegPerSec: 45, rangeYawDeg: 15, minHoldMs: 200, maxHoldMs: 900 },
+};
+
+describe('replay for every drill', () => {
+  const cases = DRILL_IDS.flatMap((drill) => [[drill, 'default'], [drill, 'custom']] as const);
+  it.each(cases)('%s with %s params deep-equals the live result', (drill, kind) => {
+    const params = kind === 'custom' ? NON_DEFAULT[drill] : undefined;
+    const c: RunConfig = { drill, seed: 21, durationMs: 5000, degPerCount: 0.01, params };
+    const run = new Run(c);
+    const w = new LogWriter(c);
+    let t = 0;
+    for (let i = 0; i < 300; i++) {
+      t += 7 + (i % 5);
+      let yaw: number;
+      let pitch: number;
+      if (drill === 'tracking') {
+        yaw = trackingYaw(c.seed, t + TICK_MS, params) + (i % 7 === 0 ? 3 : 0);
+        pitch = 0;
+      } else {
+        const ts = run.targets();
+        const tg = ts[i % ts.length];
+        ({ yaw, pitch } = anglesTo(tg.x, tg.y, tg.z));
+        if (i % 5 === 4) pitch += 20;
+      }
+      const dx = Math.round(-(yaw - run.aim.yaw) / c.degPerCount);
+      const dy = Math.round(-(pitch - run.aim.pitch) / c.degPerCount);
+      run.move(t, dx, dy);
+      w.move(t, dx, dy);
+      if (i % 2 === 1) {
+        run.down(t + 1);
+        w.down(t + 1);
+      }
+    }
+    run.advance(c.durationMs);
+    const live = run.result();
+    if (drill === 'tracking') expect(live.onTargetPct).toBeGreaterThan(0);
+    else {
+      expect(live.hits).toBeGreaterThan(20);
+      expect(live.shots).toBeGreaterThan(live.hits);
+    }
+    expect(replay(w.finish())).toEqual(live);
   });
 });

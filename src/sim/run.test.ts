@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { resolveParams, type DrillParamsOf } from './params';
 import { Run } from './run';
-import { TICK_MS, type DrillId, type RunConfig } from './types';
+import { DRILL_IDS, RULES_VERSION, TICK_MS, type DrillId, type RunConfig } from './types';
 
 const cfg: RunConfig = { drill: 'gridshot', seed: 9, durationMs: 1000, degPerCount: 0.01 };
 
@@ -59,9 +60,9 @@ describe('Run', () => {
     expect(b.count.n).toBe(cfg.durationMs / TICK_MS);
   });
 
-  it('is unaffected by extra advance calls', () => {
+  it.each(DRILL_IDS)('%s is unaffected by extra advance calls', (drill) => {
     const drive = (extra: boolean) => {
-      const run = new Run(cfg);
+      const run = new Run({ ...cfg, drill });
       let t = 0;
       for (let i = 0; i < 40; i++) {
         t += 20;
@@ -75,8 +76,24 @@ describe('Run', () => {
     expect(drive(true)).toEqual(drive(false));
   });
 
+  it('lists the four drills in order, at rules version 2', () => {
+    expect(DRILL_IDS).toEqual(['gridshot', 'flicks', 'precision', 'tracking']);
+    expect(RULES_VERSION).toBe(2);
+  });
+
+  it('passes the resolved params to the drill', () => {
+    let seen: DrillParamsOf[DrillId] | undefined;
+    const params = { cols: 4, live: NaN, radius: 99 };
+    new Run({ ...cfg, params }, (_c, _r, p) => {
+      seen = p;
+      return { targets: () => [], onDown: () => false, onTick() {}, liveScore: () => 0, result: (durationMs) => ({ drill: 'gridshot', durationMs, score: 0, hits: 0, shots: 0, accuracy: 0 }) };
+    });
+    expect(seen).toEqual(resolveParams('gridshot', params));
+    expect(seen).toMatchObject({ cols: 4, live: 3, radius: 0.5 });
+  });
+
   it('registers every drill and throws for an unknown id', () => {
-    for (const drill of ['gridshot', 'flicks', 'tracking'] as const) {
+    for (const drill of DRILL_IDS) {
       expect(() => new Run({ ...cfg, drill })).not.toThrow();
     }
     expect(() => new Run({ ...cfg, drill: 'nope' as DrillId })).toThrow(/nope/);
