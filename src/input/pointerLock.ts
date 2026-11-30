@@ -47,9 +47,12 @@ export function createPointerLockInput(now: () => number = () => performance.now
     s.move(e.timeStamp, deltaX(e), deltaY(e));
   }
 
+  /** True only while the lock this source requested is actually held on that element. */
+  const lockHeld = (): boolean => lockedEl !== null && document.pointerLockElement === lockedEl;
+
   const onMove = (ev: Event): void => {
     const s = sink; // captured once: the sink may detach itself mid-event
-    if (s === null) return;
+    if (s === null || !lockHeld()) return;
     const e = ev as unknown as PointerEventLike;
     const list = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null;
     if (list !== null && listUsable(list, e)) {
@@ -65,7 +68,7 @@ export function createPointerLockInput(now: () => number = () => performance.now
     const e = ev as unknown as PointerEventLike;
     if (e.button !== 0) return;
     if (e.pointerType !== undefined && e.pointerType !== 'mouse') return;
-    if (lockedEl === null || document.pointerLockElement !== lockedEl) return;
+    if (!lockHeld()) return;
     s.down(e.timeStamp);
   };
 

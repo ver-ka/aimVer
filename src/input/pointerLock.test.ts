@@ -28,6 +28,14 @@ function recorder() {
   return { log, sink };
 }
 
+async function grant(input: InputSource): Promise<void> {
+  const el = document.createElement('div');
+  stubLock(el, async () => {
+    lockEl = el;
+  });
+  await input.lock(el);
+}
+
 beforeEach(() => {
   lockEl = null;
   Object.defineProperty(document, 'pointerLockElement', { configurable: true, get: () => lockEl });
@@ -113,13 +121,68 @@ describe('createPointerLockInput', () => {
     input.dispose();
   });
 
-  it('passes pointermove deltas through unchanged', () => {
+  it('passes pointermove deltas through unchanged', async () => {
     const input = createPointerLockInput();
+    await grant(input);
     const { log, sink } = recorder();
     input.setSink(sink);
     document.dispatchEvent(pointer('pointermove', { ts: 10, dx: 1.5, dy: -2 }));
     expect(log).toEqual(['m 10 1.5 -2']);
     input.dispose();
+  });
+
+  describe('lock gating', () => {
+    it('drops movement and clicks from before the grant, delivers them after, drops them after loss', async () => {
+      const input = createPointerLockInput();
+      const { log, sink } = recorder();
+      input.setSink(sink);
+      const el = document.createElement('div');
+      let grantLock: () => void = () => {};
+      (el as unknown as { requestPointerLock: () => Promise<void> }).requestPointerLock = () =>
+        new Promise<void>((resolve) => {
+          grantLock = () => {
+            lockEl = el;
+            resolve();
+          };
+        });
+      const pending = input.lock(el);
+      document.dispatchEvent(pointer('pointermove', { ts: 1, dx: 500, dy: 500 }));
+      document.dispatchEvent(pointer('pointerdown', { ts: 2, button: 0 }));
+      expect(log).toEqual([]);
+      grantLock();
+      await pending;
+      document.dispatchEvent(pointer('pointermove', { ts: 3, dx: 3, dy: 1 }));
+      document.dispatchEvent(pointer('pointerdown', { ts: 4, button: 0 }));
+      expect(log).toEqual(['m 3 3 1', 'd 4']);
+      lockEl = null;
+      document.dispatchEvent(new Event('pointerlockchange'));
+      document.dispatchEvent(pointer('pointermove', { ts: 5, dx: 9, dy: 9 }));
+      document.dispatchEvent(pointer('pointerdown', { ts: 6, button: 0 }));
+      expect(log).toEqual(['m 3 3 1', 'd 4']);
+      input.dispose();
+    });
+
+    it('does not drop the first movement event after the grant (Chromium reports it correctly)', async () => {
+      const input = createPointerLockInput();
+      const { log, sink } = recorder();
+      input.setSink(sink);
+      await grant(input);
+      document.dispatchEvent(pointer('pointermove', { ts: 1, dx: 3, dy: 1 }));
+      document.dispatchEvent(pointer('pointermove', { ts: 2, dx: 3, dy: 1 }));
+      expect(log).toEqual(['m 1 3 1', 'm 2 3 1']);
+      input.dispose();
+    });
+
+    it('ignores movement when locked to a different element', async () => {
+      const input = createPointerLockInput();
+      const { log, sink } = recorder();
+      input.setSink(sink);
+      await grant(input);
+      lockEl = document.body;
+      document.dispatchEvent(pointer('pointermove', { ts: 1, dx: 1, dy: 1 }));
+      expect(log).toEqual([]);
+      input.dispose();
+    });
   });
 
   describe('clicks', () => {
@@ -165,8 +228,9 @@ describe('createPointerLockInput', () => {
 
   describe('coalesced samples', () => {
     const kid = (ts: number, dx: number, dy = 0) => ({ timeStamp: ts, movementX: dx, movementY: dy });
-    function run(parent: { dx: number; dy: number }, kids: unknown[], sinkOverride?: (i: InputSource) => InputSink) {
+    async function run(parent: { dx: number; dy: number }, kids: unknown[], sinkOverride?: (i: InputSource) => InputSink) {
       const input = createPointerLockInput();
+      await grant(input);
       const { log, sink } = recorder();
       input.setSink(sinkOverride ? sinkOverride(input) : sink);
       const e = pointer('pointermove', { ts: 5, dx: parent.dx, dy: parent.dy });
@@ -176,25 +240,25 @@ describe('createPointerLockInput', () => {
       return log;
     }
 
-    it('emits each sample with its own timestamp, not the parent', () => {
-      expect(run({ dx: 6, dy: 0 }, [kid(1, 1), kid(2, 2), kid(3, 3)])).toEqual(['m 1 1 0', 'm 2 2 0', 'm 3 3 0']);
+    it('emits each sample with its own timestamp, not the parent', async () => {
+      expect(await run({ dx: 6, dy: 0 }, [kid(1, 1), kid(2, 2), kid(3, 3)])).toEqual(['m 1 1 0', 'm 2 2 0', 'm 3 3 0']);
     });
 
-    it('emits the parent once when the coalesced list is empty', () => {
-      expect(run({ dx: 4, dy: 2 }, [])).toEqual(['m 5 4 2']);
+    it('emits the parent once when the coalesced list is empty', async () => {
+      expect(await run({ dx: 4, dy: 2 }, [])).toEqual(['m 5 4 2']);
     });
 
-    it('emits the parent once when samples are all zero but the parent moved', () => {
-      expect(run({ dx: 4, dy: 0 }, [kid(1, 0), kid(2, 0)])).toEqual(['m 5 4 0']);
+    it('emits the parent once when samples are all zero but the parent moved', async () => {
+      expect(await run({ dx: 4, dy: 0 }, [kid(1, 0), kid(2, 0)])).toEqual(['m 5 4 0']);
     });
 
-    it('keeps the samples when parent and samples are both zero', () => {
-      expect(run({ dx: 0, dy: 0 }, [kid(1, 0), kid(2, 0)])).toEqual(['m 1 0 0', 'm 2 0 0']);
+    it('keeps the samples when parent and samples are both zero', async () => {
+      expect(await run({ dx: 0, dy: 0 }, [kid(1, 0), kid(2, 0)])).toEqual(['m 1 0 0', 'm 2 0 0']);
     });
 
-    it('delivers the whole list even if the sink detaches itself mid-event', () => {
+    it('delivers the whole list even if the sink detaches itself mid-event', async () => {
       const log: string[] = [];
-      const out = run({ dx: 6, dy: 0 }, [kid(1, 1), kid(2, 2), kid(3, 3)], (input) => ({
+      const out = await run({ dx: 6, dy: 0 }, [kid(1, 1), kid(2, 2), kid(3, 3)], (input) => ({
         move: (ts, dx, dy) => {
           log.push(`m ${ts} ${dx} ${dy}`);
           input.setSink(null);
@@ -205,9 +269,9 @@ describe('createPointerLockInput', () => {
       expect(log).toEqual(['m 1 1 0', 'm 2 2 0', 'm 3 3 0']);
     });
 
-    it('does not throw when the sink disposes the source mid-event', () => {
+    it('does not throw when the sink disposes the source mid-event', async () => {
       let n = 0;
-      run({ dx: 3, dy: 0 }, [kid(1, 1), kid(2, 2)], (input) => ({
+      await run({ dx: 3, dy: 0 }, [kid(1, 1), kid(2, 2)], (input) => ({
         move: () => {
           n++;
           input.dispose();
@@ -218,9 +282,10 @@ describe('createPointerLockInput', () => {
     });
   });
 
-  it('listens to pointerrawupdate instead of pointermove when available', () => {
+  it('listens to pointerrawupdate instead of pointermove when available', async () => {
     (window as unknown as Record<string, unknown>).onpointerrawupdate = null;
     const input = createPointerLockInput();
+    await grant(input);
     const { log, sink } = recorder();
     input.setSink(sink);
     document.dispatchEvent(pointer('pointermove', { ts: 1, dx: 1 }));
@@ -230,9 +295,10 @@ describe('createPointerLockInput', () => {
   });
 
   describe('measuredHz', () => {
-    it('is about 1000 after 1000 moves over one second', () => {
+    it('is about 1000 after 1000 moves over one second', async () => {
       let t = 999;
       const input = createPointerLockInput(() => t);
+      await grant(input);
       input.setSink(recorder().sink);
       for (let i = 0; i < 1000; i++) document.dispatchEvent(pointer('pointermove', { ts: i, dx: 1 }));
       expect(input.measuredHz()).toBe(1000);
@@ -241,9 +307,10 @@ describe('createPointerLockInput', () => {
       input.dispose();
     });
 
-    it('falls to 0 after the mouse stops', () => {
+    it('falls to 0 after the mouse stops', async () => {
       let t = 999;
       const input = createPointerLockInput(() => t);
+      await grant(input);
       input.setSink(recorder().sink);
       for (let i = 0; i < 1000; i++) document.dispatchEvent(pointer('pointermove', { ts: i, dx: 1 }));
       t = 5000;
@@ -284,8 +351,9 @@ describe('createPointerLockInput', () => {
       }
     });
 
-    it('stops delivering after dispose', () => {
+    it('stops delivering after dispose', async () => {
       const input = createPointerLockInput();
+      await grant(input);
       const { log, sink } = recorder();
       input.setSink(sink);
       input.dispose();
