@@ -46,7 +46,7 @@ describe('GAMES table', () => {
     expect(game('siege').provisional).toEqual(['yaw']);
     expect(game('overwatch2').provisional).toEqual(['yaw', 'fov']);
     expect(game('cs2').provisional).toBeUndefined();
-    expect(game('apex').provisional).toEqual(['fov']);
+    expect(game('apex').provisional).toEqual(['yaw', 'fov']);
     expect(game('fortnite').provisional).toEqual(['yaw', 'fov']);
   });
 
@@ -78,7 +78,7 @@ describe('source-quoted conversions', () => {
     expect(game('cs2').yaw).toBe(0.022);
   });
 
-  it('Apex 1.5 is CS2 1.5 at 800 DPI (csdb.gg/sensitivity-converter/apex-to-cs2/)', () => {
+  it('Apex uses the same yaw as CS2, so 1.5 stays 1.5 (csdb.gg/sensitivity-converter/apex-to-cs2/; not independent verification)', () => {
     const cm = cm360FromSens(game('apex'), 1.5, 800);
     expect(sensFromCm360(game('cs2'), cm, 800)).toBeCloseTo(1.5, 6);
   });

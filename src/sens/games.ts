@@ -19,10 +19,10 @@ export interface GameDef {
   provisional?: readonly ('yaw' | 'fov')[];
 }
 
-// Fields listed in `provisional` are NOT verified to the two-source standard: their yaw rests only on
-// community converter sites, or (Overwatch 2 and Apex Legends fov) the default is not fully verified, or
-// (Fortnite fov) the axis rests on community convention. Everything else has two or more sources per field.
-// Details in docs/sens-sources.md.
+// Fields listed in `provisional` are NOT verified: they rest on community converter sites, community guides
+// or search snippets, and some fall below the two-fetched-sources rule (see docs/sens-sources.md). Only the
+// unlisted fields have two or more recorded sources, and CS2 alone has a developer-level yaw (Source m_yaw).
+// Converter-class sources may copy one another. Details in docs/sens-sources.md.
 export const GAMES: readonly GameDef[] = [
   {
     id: 'valorant',
@@ -107,7 +107,7 @@ export const GAMES: readonly GameDef[] = [
   {
     id: 'apex',
     name: 'Apex Legends',
-    // Modified Source engine, Source yaw scale (m_yaw 0.022), confirmed by a player 360 match against KovaaK's.
+    // Converter sites and a forum claim that Apex uses the Source (CS:GO) scale, 0.022. Not measured.
     yaw: 0.022,
     // Rendered angle is 70 x cl_fovScale, horizontal at 4:3. The menu slider is NOT that angle except at its
     // default 70 (cl_fovScale 1.0); 110 renders 108.5. The shape cannot express that mapping, so the
@@ -129,7 +129,7 @@ export const GAMES: readonly GameDef[] = [
         'https://steamcommunity.com/app/824270/discussions/0/4910566145630011054',
       ],
     },
-    provisional: ['fov'],
+    provisional: ['yaw', 'fov'],
   },
   {
     id: 'fortnite',
