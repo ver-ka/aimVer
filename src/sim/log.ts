@@ -12,17 +12,32 @@ export interface RunLog {
   kind: Uint8Array;
 }
 
+const DEFAULT_CAPACITY = 1024;
+const MAX_CAPACITY = 1 << 26;
+
 export class LogWriter {
   private n = 0;
-  private t = new Float64Array(1024);
-  private dx = new Int32Array(1024);
-  private dy = new Int32Array(1024);
-  private kind = new Uint8Array(1024);
+  private t: Float64Array;
+  private dx: Int32Array;
+  private dy: Int32Array;
+  private kind: Uint8Array;
 
   private readonly cfg: RunConfig;
 
-  constructor(cfg: RunConfig) {
+  /** `capacity` pre-sizes the buffers so a run within it never reallocates; exceeding it still grows by doubling. */
+  constructor(cfg: RunConfig, capacity?: number) {
     this.cfg = { ...cfg };
+    const size =
+      capacity !== undefined && Number.isFinite(capacity) && capacity >= 1 ? Math.min(Math.ceil(capacity), MAX_CAPACITY) : DEFAULT_CAPACITY;
+    this.t = new Float64Array(size);
+    this.dx = new Int32Array(size);
+    this.dy = new Int32Array(size);
+    this.kind = new Uint8Array(size);
+  }
+
+  /** Read-only view of the time buffer's backing store, for asserting it is not replaced. */
+  get backing(): Float64Array {
+    return this.t;
   }
 
   move(t: number, dx: number, dy: number): void {

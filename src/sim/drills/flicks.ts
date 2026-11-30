@@ -1,4 +1,4 @@
-import { throughput, type Trial } from '../fitts';
+import { throughputOf } from '../fitts';
 import { aimDir, rayHitsSphere } from '../math';
 import { EYE, type Aim, type DrillLogic, type RunConfig, type RunResult, type Target, type Vec3 } from '../types';
 
@@ -73,12 +73,6 @@ export function createFlicks(cfg: RunConfig, rng: () => number): DrillLogic {
 
   spawn(0, { yaw: 0, pitch: 0 });
 
-  const trials = (): Trial[] => {
-    const out: Trial[] = [];
-    for (let i = 0; i < n; i++) out.push({ distanceDeg: dist[i], mtMs: mt[i], errDeg: err[i] });
-    return out;
-  };
-
   return {
     targets: () => list,
     onDown(t: number, aim: Aim): boolean {
@@ -92,8 +86,9 @@ export function createFlicks(cfg: RunConfig, rng: () => number): DrillLogic {
       return hit;
     },
     onTick(): void {},
+    liveScore: () => throughputOf(n, dist, mt, err),
     result(durationMs: number): RunResult {
-      const tp = throughput(trials());
+      const tp = throughputOf(n, dist, mt, err);
       const accuracy = shots === 0 ? 0 : hits / shots;
       return { drill: cfg.drill, durationMs, score: tp, hits, shots, accuracy, throughput: tp };
     },

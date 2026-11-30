@@ -61,6 +61,7 @@ export function createTracking(cfg: RunConfig, rng: () => number): DrillLogic {
       aimDir(aim, dir);
       if (rayHitsSphere(dir, target)) onTicks++;
     },
+    liveScore: () => (totalTicks === 0 ? 0 : (100 * onTicks) / totalTicks),
     result(durationMs: number): RunResult {
       const pct = totalTicks === 0 ? 0 : (100 * onTicks) / totalTicks;
       return { drill: cfg.drill, durationMs, score: pct, hits: 0, shots: 0, accuracy: 0, onTargetPct: pct };

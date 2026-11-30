@@ -79,4 +79,44 @@ describe('log', () => {
     expect(log.dy[10]).toBe(-10);
     expect(log.kind[2]).toBe(1);
   });
+
+  describe('capacity', () => {
+    const fill = (w: LogWriter, n: number) => {
+      for (let i = 0; i < n; i++) {
+        if (i % 3 === 2) w.down(i);
+        else w.move(i, i, -i);
+      }
+    };
+
+    it('does not replace its buffers while within capacity', () => {
+      const w = new LogWriter(cfg, 5000);
+      const before = w.backing;
+      expect(before.length).toBe(5000);
+      fill(w, 5000);
+      expect(w.backing).toBe(before);
+      expect(w.finish().n).toBe(5000);
+    });
+
+    it('still records every event and replays exactly when capacity is exceeded', () => {
+      const run = new Run(cfg);
+      const w = new LogWriter(cfg, 4);
+      const before = w.backing;
+      let t = 0;
+      for (let i = 0; i < 300; i++) {
+        t += 5;
+        if (i % 5 === 4) { run.down(t); w.down(t); } else { run.move(t, i, 2 - i); w.move(t, i, 2 - i); }
+      }
+      expect(w.backing).not.toBe(before);
+      const log = w.finish();
+      expect(log.n).toBe(300);
+      expect(log.t[299]).toBe(1500);
+      run.advance(cfg.durationMs);
+      expect(replay(log)).toEqual(run.result());
+    });
+
+    it.each([NaN, Infinity, -Infinity, 0, -5, 0.5])('falls back to the default for capacity %s', (cap) => {
+      const w = new LogWriter(cfg, cap);
+      expect(w.backing.length).toBe(1024);
+    });
+  });
 });

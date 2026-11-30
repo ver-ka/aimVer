@@ -30,6 +30,8 @@ export interface DrillLogic {
   onDown(t: number, aim: Aim): boolean;
   /** Called once per fixed tick. */
   onTick(t: number, aim: Aim): void;
+  /** The number the HUD shows right now. Must not allocate or change state. */
+  liveScore(): number;
   result(durationMs: number): RunResult;
 }
 

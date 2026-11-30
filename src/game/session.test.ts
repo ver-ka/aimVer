@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { FakeInput } from '../input';
 import type { Arena } from '../render/arena';
-import { anglesTo, replay, trackingAngles, type Aim, type RunConfig, type Target } from '../sim';
+import { anglesTo, replay, Run, trackingAngles, type Aim, type RunConfig, type Target } from '../sim';
 import { startSession, type SessionDeps, type SessionEnd } from './session';
 
 const START = 1000;
@@ -203,6 +203,25 @@ describe('startSession', () => {
     expect(end.result.onTargetPct).toBeGreaterThan(10);
     expect(end.result.onTargetPct).toBeLessThan(90);
     expect(replay(end.log)).toEqual(end.result);
+  });
+
+  it('never calls run.result() from the frame loop before the run finishes', () => {
+    for (const cfg of [{ ...gridshot, durationMs: 1000 }, { ...gridshot, drill: 'tracking' as const, durationMs: 1000 }]) {
+      const spy = vi.spyOn(Run.prototype, 'result');
+      try {
+        const h = harness(cfg);
+        h.input.emitMove(START + 1, 0, 0);
+        h.input.emitDown(START + 20);
+        for (let at = START + 16; at < START + 1000; at += 16) h.frame(at);
+        expect(h.ends).toHaveLength(0);
+        expect(spy).not.toHaveBeenCalled();
+        h.frame(START + 1100);
+        expect(h.ends).toHaveLength(1);
+        expect(spy).toHaveBeenCalledTimes(1);
+      } finally {
+        spy.mockRestore();
+      }
+    }
   });
 
   it('unlocks the input when the run finishes', () => {

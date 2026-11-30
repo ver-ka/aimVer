@@ -63,6 +63,11 @@ export class Run {
     if (t >= end) this.done = true;
   }
 
+  /** Allocation-free, side-effect-free: the HUD's current number for this drill. */
+  liveScore(): number {
+    return this.drill.liveScore();
+  }
+
   result(): RunResult {
     return this.drill.result(this.cfg.durationMs);
   }

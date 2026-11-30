@@ -41,7 +41,7 @@ const TRACKING_HUD_MS = 100;
 export function startSession(cfg: RunConfig, raw: boolean, deps: SessionDeps, onEnd: (e: SessionEnd) => void): Session {
   const { input, arena, hud } = deps;
   const run = new Run(cfg);
-  const log = new LogWriter(cfg);
+  const log = new LogWriter(cfg, Math.ceil((cfg.durationMs / 1000) * 10000) + 1024);
   const tracking = cfg.drill === 'tracking';
   const startTs = deps.now();
 
@@ -114,7 +114,7 @@ export function startSession(cfg: RunConfig, raw: boolean, deps: SessionDeps, on
     if (tracking) {
       if (t < nextTrackingT && !run.finished) return;
       nextTrackingT = t + TRACKING_HUD_MS;
-      const pct = Math.round(run.result().onTargetPct ?? 0);
+      const pct = Math.round(run.liveScore());
       if (pct !== shownPct) {
         shownPct = pct;
         hud.primary.textContent = `${pct}%`;

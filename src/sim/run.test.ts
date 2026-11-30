@@ -40,6 +40,7 @@ describe('Run', () => {
         targets: () => [],
         onDown: () => false,
         onTick: () => { count.n++; },
+        liveScore: () => 0,
         result: (durationMs) => ({ drill: 'gridshot', durationMs, score: 0, hits: 0, shots: 0, accuracy: 0 }),
       }));
       return { run, count };

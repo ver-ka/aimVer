@@ -59,6 +59,7 @@ export function createGridshot(cfg: RunConfig, rng: () => number): DrillLogic {
       return false;
     },
     onTick(): void {},
+    liveScore: () => (shots === 0 ? 0 : hits * (hits / shots)),
     result(durationMs: number): RunResult {
       const accuracy = shots === 0 ? 0 : hits / shots;
       return { drill: cfg.drill, durationMs, score: hits * accuracy, hits, shots, accuracy };
