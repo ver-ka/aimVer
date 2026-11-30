@@ -2,6 +2,7 @@ import {
   BoxGeometry,
   Color,
   DirectionalLight,
+  DoubleSide,
   EdgesGeometry,
   Fog,
   GridHelper,
@@ -9,20 +10,25 @@ import {
   LineBasicMaterial,
   LineSegments,
   Mesh,
+  MeshBasicMaterial,
   MeshLambertMaterial,
   PerspectiveCamera,
   PlaneGeometry,
+  RingGeometry,
   Scene,
   SphereGeometry,
   WebGLRenderer,
 } from 'three';
 import { EYE, type Aim, type Target } from '../sim';
 import { theme } from '../theme';
+import { POP_POOL, PopTimes, popOpacity, popScale } from './pop';
 import { aspectOf, renderSize } from './view';
 
 export interface Arena {
   /** Reuses pooled meshes; never creates per call. */
   setTargets(targets: readonly Target[]): void;
+  /** A brief expanding, fading ring at a destroyed target's position, drawn by the next renders. Allocation-free. */
+  pop(x: number, y: number, z: number, r: number): void;
   render(aim: Aim): void;
   /** Reads canvas client size and devicePixelRatio. */
   resize(): void;
@@ -30,7 +36,10 @@ export interface Arena {
   dispose(): void;
 }
 
-const POOL = 3;
+/** Target meshes: the most live targets any drill's parameters allow (12). Targets beyond it are not drawn. */
+const POOL = 12;
+/** Ring thickness as a share of its outer radius. */
+const POP_INNER = 0.78;
 const DEG = Math.PI / 180;
 const WALL_Z = -18;
 // Low block colours from the approved spike; not theme tokens.
@@ -126,8 +135,45 @@ export function createArena(canvas: HTMLCanvasElement): Arena {
     pool.push(m);
   }
 
+  // hit pops: flat rings facing the eye, each with its own material for its own opacity
+  const popGeo = own(new RingGeometry(POP_INNER, 1, 48));
+  const popTimes = new PopTimes(POP_POOL);
+  const popR = new Float64Array(POP_POOL);
+  const pops: Mesh[] = [];
+  const popMats: MeshBasicMaterial[] = [];
+  for (let i = 0; i < POP_POOL; i++) {
+    const mat = own(new MeshBasicMaterial({ color: theme.hi, transparent: true, opacity: 0, depthWrite: false, side: DoubleSide }));
+    const m = new Mesh(popGeo, mat);
+    m.visible = false;
+    scene.add(m);
+    pops.push(m);
+    popMats.push(mat);
+  }
+
+  const updatePops = (now: number): void => {
+    for (let i = 0; i < POP_POOL; i++) {
+      const m = pops[i];
+      if (!popTimes.live(i, now)) {
+        m.visible = false;
+        continue;
+      }
+      const age = popTimes.age(i, now);
+      m.visible = true;
+      m.scale.setScalar(popR[i] * popScale(age));
+      popMats[i].opacity = popOpacity(age);
+    }
+  };
+
   return {
+    pop(x, y, z, r) {
+      const i = popTimes.claim(performance.now());
+      popR[i] = r;
+      const m = pops[i];
+      m.position.set(x, y, z);
+      m.lookAt(EYE.x, EYE.y, EYE.z);
+    },
     setTargets(targets) {
+      // Allocation-free; the radius is applied every call since it varies by drill and parameters.
       for (let i = 0; i < POOL; i++) {
         const m = pool[i];
         const t = i < targets.length ? targets[i] : undefined;
@@ -142,6 +188,7 @@ export function createArena(canvas: HTMLCanvasElement): Arena {
     },
     render(aim) {
       camera.rotation.set(aim.pitch * DEG, aim.yaw * DEG, 0);
+      updatePops(performance.now());
       renderer.render(scene, camera);
     },
     resize() {

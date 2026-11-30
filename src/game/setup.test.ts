@@ -1,13 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_FOV, GAMES, verticalFovDeg } from '../sens';
-import type { RunResult } from '../sim';
+import { RULES_VERSION, type RunResult } from '../sim';
 import { DEFAULT_SETTINGS } from '../store';
-import { bestAfterSave, formatScore, isDrill, runVerticalFov, summaryOf } from './setup';
+import {
+  ESC_AFTER_ABORT_MS,
+  bestAfterSave,
+  escapeLeaves,
+  formatScore,
+  formatScoreFigure,
+  isDrill,
+  runVerticalFov,
+  scoreUnit,
+  summaryOf,
+} from './setup';
 
 describe('isDrill', () => {
-  it('accepts the three drills only', () => {
+  it('accepts the four drills only', () => {
     expect(isDrill('gridshot')).toBe(true);
     expect(isDrill('flicks')).toBe(true);
+    expect(isDrill('precision')).toBe(true);
     expect(isDrill('tracking')).toBe(true);
     expect(isDrill('nope')).toBe(false);
     expect(isDrill('toString')).toBe(false);
@@ -15,10 +26,42 @@ describe('isDrill', () => {
 });
 
 describe('formatScore', () => {
-  it('formats per drill', () => {
-    expect(formatScore('gridshot', 41.234)).toBe('41.2');
+  it('formats per drill: whole points, bits/s to two decimals, percent to one', () => {
+    expect(formatScore('gridshot', 450)).toBe('450');
+    expect(formatScore('precision', 1250)).toBe('1250');
+    expect(formatScore('gridshot', 0)).toBe('0');
     expect(formatScore('flicks', 3.456)).toBe('3.46 bits/s');
     expect(formatScore('tracking', 72.25)).toBe('72.3%');
+  });
+});
+
+describe('formatScoreFigure and scoreUnit', () => {
+  it('give the number alone and its unit', () => {
+    expect(formatScoreFigure('gridshot', 450)).toBe('450');
+    expect(formatScoreFigure('precision', 1250)).toBe('1250');
+    expect(formatScoreFigure('flicks', 3.456)).toBe('3.46');
+    expect(formatScoreFigure('tracking', 72.25)).toBe('72.3');
+    expect(scoreUnit('gridshot')).toBe('points');
+    expect(scoreUnit('precision')).toBe('points');
+    expect(scoreUnit('flicks')).toBe('bits/s');
+    expect(scoreUnit('tracking')).toBe('% on target');
+  });
+});
+
+describe('escapeLeaves', () => {
+  const NEVER = -Infinity;
+  it('leaves on a fresh press with no run live', () => {
+    expect(escapeLeaves(false, false, 1000, NEVER)).toBe(true);
+  });
+  it('never leaves on key repeat or during a run', () => {
+    expect(escapeLeaves(true, false, 1000, NEVER)).toBe(false);
+    expect(escapeLeaves(false, true, 1000, NEVER)).toBe(false);
+  });
+  it('ignores a press within ESC_AFTER_ABORT_MS of an abort, and leaves on a later one', () => {
+    expect(ESC_AFTER_ABORT_MS).toBe(300);
+    expect(escapeLeaves(false, false, 1000, 1000)).toBe(false);
+    expect(escapeLeaves(false, false, 1299, 1000)).toBe(false);
+    expect(escapeLeaves(false, false, 1300, 1000)).toBe(true);
   });
 });
 
@@ -89,6 +132,7 @@ describe('summaryOf', () => {
       cm360: 34,
       gameId: 'valorant',
       raw: false,
+      rules: RULES_VERSION,
     });
   });
 });

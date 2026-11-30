@@ -10,7 +10,7 @@
 .bar { display: flex; gap: 4px; margin: 0 0 16px; background: var(--bg2); border-radius: 8px; padding: 6px; width: max-content; max-width: 100%; }
 .bar button, .tabs button { font: inherit; border: 0; background: transparent; color: var(--dim); padding: 5px 14px; border-radius: 5px; cursor: pointer; }
 .bar button.on, .tabs button.on { color: var(--blue); background: var(--bg3); }
-.modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.modes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
 .mode { background: var(--bg2); border-radius: 8px; padding: 18px 16px; border-top: 3px solid var(--c); }
 .mode h4 { margin: 0 0 14px; color: var(--hi); font-size: 16px; font-weight: 500; }
 .mode .n { font-size: 24px; color: var(--c); }

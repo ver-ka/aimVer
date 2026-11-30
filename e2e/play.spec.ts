@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { degPerCount } from '../src/sens';
-import { anglesTo, Run } from '../src/sim';
+import { anglesTo, Run, RULES_VERSION, type DrillId } from '../src/sim';
 import { DEFAULT_SETTINGS } from '../src/store';
 
 /** Short run for tests that only wait for the result. */
@@ -43,15 +43,12 @@ async function startRun(page: Page): Promise<void> {
   await expect(page.getByTestId('overlay')).toBeHidden();
 }
 
-test('gridshot plays to a result and records a personal best', async ({ page }) => {
-  await page.goto(SCRIPTED_URL);
-  await startRun(page);
-
-  // Mirror the run locally (same seed and sens) to aim at each target in turn.
+/** Mouse counts that aim at each drill's first listed target in turn, hitting `n` times, from a local mirror of the run (same seed and sens). */
+function hitScript(drill: DrillId, n: number): [number, number][] {
   const k = degPerCount(DEFAULT_SETTINGS.cm360, DEFAULT_SETTINGS.mice[0].dpi);
-  const mirror = new Run({ drill: 'gridshot', seed: 1, durationMs: SCRIPTED_MS, degPerCount: k });
+  const mirror = new Run({ drill, seed: 1, durationMs: SCRIPTED_MS, degPerCount: k });
   const script: [number, number][] = [];
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < n; i++) {
     const t = mirror.targets()[0];
     const want = anglesTo(t.x, t.y, t.z);
     const dx = Math.round(-(want.yaw - mirror.aim.yaw) / k);
@@ -60,30 +57,93 @@ test('gridshot plays to a result and records a personal best', async ({ page }) 
     mirror.down(0);
     script.push([dx, dy]);
   }
-  expect(mirror.result().hits).toBe(5);
+  expect(mirror.result().hits).toBe(n);
+  return script;
+}
 
-  await page.evaluate((moves) => {
-    const input = window.__aimverInput!;
-    input.emitMove(performance.now(), 0, 0); // first sample after lock is dropped by design
-    for (const [dx, dy] of moves) {
-      input.emitMove(performance.now(), dx, dy);
-      input.emitDown(performance.now());
-    }
-    input.emitDown(performance.now()); // the aim is now off every target: one miss
-  }, script);
-  await expect(page.getByTestId('hud-primary')).toHaveText('5');
+/** Sends the moves, clicking after each; `prime` first sends the movement sample dropped after the lock. */
+function emitHits(page: Page, moves: [number, number][], prime = false): Promise<void> {
+  return page.evaluate(
+    ({ moves, prime }) => {
+      const input = window.__aimverInput!;
+      if (prime) input.emitMove(performance.now(), 0, 0);
+      for (const [dx, dy] of moves) {
+        input.emitMove(performance.now(), dx, dy);
+        input.emitDown(performance.now());
+      }
+    },
+    { moves, prime },
+  );
+}
+
+/** A click where the last hit target was: it has moved, so this misses. */
+function emitMiss(page: Page): Promise<void> {
+  return page.evaluate(() => window.__aimverInput!.emitDown(performance.now()));
+}
+
+test('gridshot shows a running score, plays to a result and records a personal best', async ({ page }) => {
+  await page.goto(SCRIPTED_URL);
+  await startRun(page);
+  const script = hitScript('gridshot', 5);
+
+  await emitHits(page, script.slice(0, 2), true);
+  await expect(page.getByTestId('hud-primary')).toHaveText('200');
+  await emitMiss(page);
+  await expect(page.getByTestId('hud-primary')).toHaveText('150');
+  await expect(page.getByTestId('hud-secondary')).toHaveText('67%');
+  await emitHits(page, script.slice(2));
+  await expect(page.getByTestId('hud-primary')).toHaveText('450');
+  await emitMiss(page);
+  await expect(page.getByTestId('hud-primary')).toHaveText('400');
 
   await expect(page.getByTestId('result')).toBeVisible({ timeout: SCRIPTED_MS + 5000 });
-  const score = await page.getByTestId('result-score').textContent();
-  expect(Number(score)).toBeGreaterThan(0);
-  expect(score).toBe((5 * (5 / 6)).toFixed(1));
-  await expect(page.getByTestId('result-accuracy')).toHaveText('83.3%');
-  await expect(page.getByTestId('result-best')).toHaveText(score!);
+  await expect(page.getByTestId('result-score')).toHaveText('400');
+  await expect(page.getByTestId('result-accuracy')).toHaveText('71.4%');
+  await expect(page.getByTestId('result-best')).toHaveText('400');
   await expect(page.getByRole('button', { name: 'restart' })).toBeVisible();
   expect(await savedRuns(page)).toBe(1);
+  const [saved] = await savedSummaries(page);
+  expect(saved.rules).toBe(RULES_VERSION);
 
   await page.reload();
-  await expect(page.getByTestId('overlay-best')).toHaveText(score!);
+  await expect(page.getByTestId('overlay-best')).toHaveText('400');
+});
+
+test('precision plays to a result with a running score', async ({ page }) => {
+  await page.goto(`/play/precision?e2e=1&seed=1&ms=${SCRIPTED_MS}`);
+  await startRun(page);
+  await emitHits(page, hitScript('precision', 4), true);
+  await expect(page.getByTestId('hud-primary')).toHaveText('400');
+  await emitMiss(page);
+  await expect(page.getByTestId('hud-primary')).toHaveText('350');
+  await expect(page.getByTestId('result')).toBeVisible({ timeout: SCRIPTED_MS + 5000 });
+  await expect(page.getByTestId('result-score')).toHaveText('350');
+  await expect(page.getByTestId('result-accuracy')).toHaveText('80.0%');
+});
+
+test('flicks plays to a result, showing hits during the run', async ({ page }) => {
+  await page.goto(`/play/flicks?e2e=1&seed=1&ms=${SCRIPTED_MS}`);
+  await startRun(page);
+  await emitHits(page, hitScript('flicks', 4), true);
+  await emitMiss(page);
+  await expect(page.getByTestId('hud-primary')).toHaveText('4');
+  await expect(page.getByTestId('hud-secondary')).toHaveText('80%');
+  await expect(page.getByTestId('result')).toBeVisible({ timeout: SCRIPTED_MS + 5000 });
+  await expect(page.getByTestId('result-score')).toHaveText(/^\d+\.\d{2} bits\/s$/);
+  await expect(page.getByTestId('result-accuracy')).toHaveText('80.0%');
+});
+
+test('tracking plays to a result', async ({ page }) => {
+  await page.goto(`/play/tracking?e2e=1&seed=1&ms=${MS}`);
+  await startRun(page);
+  await page.evaluate(() => {
+    const input = window.__aimverInput!;
+    input.emitMove(performance.now(), 0, 0);
+    input.emitMove(performance.now(), 10, 0);
+  });
+  await expect(page.getByTestId('result')).toBeVisible({ timeout: MS + 5000 });
+  await expect(page.getByTestId('result-score')).toHaveText(/^\d+\.\d%$/);
+  await expect(page.getByTestId('result-accuracy')).toHaveCount(0);
 });
 
 test('losing the lock mid-run returns to the overlay and saves nothing', async ({ page }) => {
@@ -103,10 +163,10 @@ test('losing the lock mid-run returns to the overlay and saves nothing', async (
 });
 
 /** Saved run summaries, read straight from IndexedDB. */
-function savedSummaries(page: Page): Promise<{ raw: boolean }[]> {
+function savedSummaries(page: Page): Promise<{ raw: boolean; rules?: number }[]> {
   return page.evaluate(
     () =>
-      new Promise<{ raw: boolean }[]>((resolve, reject) => {
+      new Promise<{ raw: boolean; rules?: number }[]>((resolve, reject) => {
         const req = indexedDB.open('aimver');
         req.onerror = () => reject(req.error);
         req.onsuccess = () => {
@@ -170,10 +230,11 @@ test('a failed save still shows the result, without a new best', async ({ page }
   await page.evaluate(() => {
     const input = window.__aimverInput!;
     input.emitMove(performance.now(), 0, 0);
+    input.emitMove(performance.now(), 0, -100000); // straight up, off the grid: a miss
     input.emitDown(performance.now());
   });
   await expect(page.getByTestId('result')).toBeVisible({ timeout: MS + 5000 });
-  await expect(page.getByTestId('result-score')).toHaveText('0.0');
+  await expect(page.getByTestId('result-score')).toHaveText('0');
   // settled: the best is filled in only after the save attempt returns
   await page.waitForTimeout(500);
   await expect(page.getByTestId('result')).not.toContainText('new best');
@@ -231,4 +292,22 @@ test('esc delivered to the page during a run does not leave it', async ({ page }
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('hud-time')).toBeVisible();
   await expect(page).toHaveURL(/\/play\/gridshot/);
+});
+
+test('esc right after a run aborts does not leave; a later esc does', async ({ page }) => {
+  await page.goto(SCRIPTED_URL);
+  await startRun(page);
+  // The lock-lost event arrives first and React re-renders the overlay; then that same press's keydown.
+  await page.evaluate(async () => {
+    window.__aimverInput!.loseLock();
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    for (let i = 0; i < 30 && !document.querySelector('[data-testid="overlay"]'); i++) await frame();
+    await frame();
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape' }));
+  });
+  await page.waitForTimeout(500);
+  await expect(page).toHaveURL(/\/play\/gridshot/);
+  await expect(page.getByTestId('overlay')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(/\/$/);
 });

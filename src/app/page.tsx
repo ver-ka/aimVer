@@ -1,12 +1,11 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import type { DrillId } from '../sim';
+import { DRILL_IDS, type DrillId } from '../sim';
 import { bestScore, type Settings } from '../store';
 import { DrillCard } from './components/DrillCard';
 import { updateSettings, useSettings } from './components/useSettings';
 
-const DRILLS: readonly DrillId[] = ['gridshot', 'flicks', 'tracking'];
 const DURATIONS: readonly Settings['durationMs'][] = [15000, 30000, 60000];
 
 type Bests = Partial<Record<DrillId, number | null>>;
@@ -19,10 +18,10 @@ export default function Home() {
   useEffect(() => {
     if (durationMs === undefined) return;
     let cancelled = false;
-    Promise.all(DRILLS.map((d) => bestScore(d, durationMs))).then((scores) => {
+    Promise.all(DRILL_IDS.map((d) => bestScore(d, durationMs))).then((scores) => {
       if (cancelled) return;
       const bests: Bests = {};
-      DRILLS.forEach((d, i) => (bests[d] = scores[i]));
+      DRILL_IDS.forEach((d, i) => (bests[d] = scores[i]));
       setLoaded({ durationMs, bests });
     }).catch(() => undefined); // the cards keep their dashes
     return () => {
@@ -48,7 +47,7 @@ export default function Home() {
         ))}
       </div>
       <div className="modes">
-        {DRILLS.map((d) => (
+        {DRILL_IDS.map((d) => (
           <DrillCard key={d} drill={d} best={bests ? bests[d] : undefined} />
         ))}
       </div>

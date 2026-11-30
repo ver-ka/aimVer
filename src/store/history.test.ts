@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { RunLog } from '../sim';
+import { RULES_VERSION, type RunLog } from '../sim';
 import { MAX_LOGS, OPEN_TIMEOUT_MS, bestScore, getLog, listRuns, saveRun, type RunSummary } from './history';
 
 function summary(i: number, over: Partial<RunSummary> = {}): RunSummary {
@@ -21,6 +21,7 @@ function summary(i: number, over: Partial<RunSummary> = {}): RunSummary {
     cm360: 34,
     gameId: null,
     raw: true,
+    rules: RULES_VERSION,
     ...over,
   };
 }
@@ -67,6 +68,22 @@ describe('history', () => {
     expect(await bestScore('gridshot', 30000)).toBe(300);
     expect(await bestScore('gridshot', 60000)).toBe(800);
     expect(await bestScore('tracking', 30000)).toBeNull();
+  });
+
+  it('bestScore ignores runs saved under other rules, which stay in history', async () => {
+    await saveRun(summary(1, { score: 100 }), log(1));
+    await saveRun(summary(2, { score: 900, rules: RULES_VERSION - 1 }), log(1));
+    await saveRun(summary(3, { score: 800, rules: RULES_VERSION + 1 }), log(1));
+    const legacy: Partial<RunSummary> = summary(4, { score: 700 });
+    delete legacy.rules; // saved before summaries carried a rules version
+    await saveRun(legacy as RunSummary, log(1));
+    expect(await bestScore('gridshot', 30000)).toBe(100);
+    expect((await listRuns()).map((r) => r.seed)).toEqual([4, 3, 2, 1]);
+  });
+
+  it('bestScore is null when only runs under other rules exist', async () => {
+    await saveRun(summary(1, { score: 900, rules: RULES_VERSION - 1 }), log(1));
+    expect(await bestScore('gridshot', 30000)).toBeNull();
   });
 
   it('prunes logs beyond MAX_LOGS but keeps summaries', async () => {

@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createSfx, type Sfx } from '../../../audio/sfx';
 import { startSession, type Session, type SessionEnd } from '../../../game/session';
-import { bestAfterSave, formatScore, runVerticalFov, summaryOf } from '../../../game/setup';
+import { bestAfterSave, escapeLeaves, formatScore, runVerticalFov, summaryOf } from '../../../game/setup';
 import { createPointerLockInput, FakeInput, type InputSource, type LockResult } from '../../../input';
 import { createArena, type Arena } from '../../../render/arena';
 import { mountCrosshair } from '../../../render/crosshair';
@@ -102,6 +102,8 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
   const primary = useRef<HTMLElement>(null);
   const secondary = useRef<HTMLElement>(null);
   const engine = useRef<Engine | null>(null);
+  /** performance.now() of the last run abort; Escape is ignored shortly after (see escapeLeaves). */
+  const lastAbortAt = useRef(-Infinity);
 
   const [view, setView] = useState<View>('overlay');
   const [rawMissing, setRawMissing] = useState(false);
@@ -167,6 +169,7 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
       if (!e || e.runId !== runId) return;
       e.session = null;
       if (end.kind === 'aborted') {
+        lastAbortAt.current = performance.now();
         setView('overlay');
         return;
       }
@@ -260,8 +263,10 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
         return;
       }
       if (ev.code === 'Escape') {
-        // During a run the browser consumes Esc to release the lock; only a press with no run live leaves.
-        if (view !== 'playing' && !ev.repeat && !engine.current?.session) router.push('/');
+        // During a run the browser consumes Esc to release the lock, which aborts the run; that same
+        // press must not also leave, whichever of the lock-lost event and the keydown comes first.
+        const running = view === 'playing' || !!engine.current?.session;
+        if (escapeLeaves(ev.repeat, running, performance.now(), lastAbortAt.current)) router.push('/');
         return;
       }
       if (ev.code === 'Tab') ev.preventDefault();

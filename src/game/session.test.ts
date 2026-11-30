@@ -11,7 +11,11 @@ function harness(cfg: RunConfig, raw = true) {
   const calls = { render: 0, setTargets: 0, hits: 0 };
   let targets: readonly Target[] = [];
   const aims: Aim[] = [];
+  const pops: [number, number, number, number][] = [];
   const arena: Arena = {
+    pop(x, y, z, r) {
+      pops.push([x, y, z, r]);
+    },
     setTargets(t) {
       calls.setTargets++;
       targets = t;
@@ -61,6 +65,7 @@ function harness(cfg: RunConfig, raw = true) {
     input,
     calls,
     aims,
+    pops,
     hud,
     ends,
     session,
@@ -139,18 +144,65 @@ describe('startSession', () => {
     expect(h.ends).toEqual([]);
   });
 
-  it('shows hits and accuracy for gridshot', () => {
+  it('shows the running score and accuracy for gridshot: up on a hit, down on a miss', () => {
     const h = harness(gridshot);
     h.input.emitMove(START + 1, 0, 0);
     h.frame(START + 16);
+    expect(h.hud.primary.textContent).toBe('0');
     const target = h.targets()[0];
     const want = anglesTo(target.x, target.y, target.z);
     h.input.emitMove(START + 20, Math.round(-want.yaw / 0.01), Math.round(-want.pitch / 0.01));
     h.input.emitDown(START + 21);
-    h.input.emitDown(START + 22); // the respawned target is elsewhere: a miss
+    h.frame(START + 24);
+    expect(h.hud.primary.textContent).toBe('100');
+    expect(h.hud.secondary.textContent).toBe('100%');
+    h.input.emitDown(START + 25); // the respawned target is elsewhere: a miss
+    h.frame(START + 32);
+    expect(h.hud.primary.textContent).toBe('50');
+    expect(h.hud.secondary.textContent).toBe('50%');
+  });
+
+  it('shows the running score for precision', () => {
+    const h = harness({ ...gridshot, drill: 'precision' });
+    h.input.emitMove(START + 1, 0, 0);
+    h.frame(START + 16);
+    const target = h.targets()[2];
+    const want = anglesTo(target.x, target.y, target.z);
+    h.input.emitMove(START + 20, Math.round(-want.yaw / 0.01), Math.round(-want.pitch / 0.01));
+    h.input.emitDown(START + 21);
+    h.frame(START + 32);
+    expect(h.hud.primary.textContent).toBe('100');
+    expect(h.hud.secondary.textContent).toBe('100%');
+  });
+
+  it('shows hits and accuracy for flicks', () => {
+    const h = harness({ ...gridshot, drill: 'flicks' });
+    h.input.emitMove(START + 1, 0, 0);
+    h.frame(START + 16);
+    h.input.emitDown(START + 20); // the opening target is straight ahead
+    h.input.emitDown(START + 21); // the next one is off to the side: a miss
     h.frame(START + 32);
     expect(h.hud.primary.textContent).toBe('1');
     expect(h.hud.secondary.textContent).toBe('50%');
+  });
+
+  it('pops at the hit target as it was before the hit, and never on a miss', () => {
+    for (const drill of ['gridshot', 'flicks', 'precision'] as const) {
+      const h = harness({ ...gridshot, drill });
+      h.input.emitMove(START + 1, 0, 0);
+      h.frame(START + 16);
+      const t = h.targets()[0];
+      const before: [number, number, number, number] = [t.x, t.y, t.z, t.r];
+      const want = anglesTo(t.x, t.y, t.z);
+      h.input.emitMove(START + 20, Math.round(-want.yaw / 0.01), Math.round(-want.pitch / 0.01));
+      h.input.emitDown(START + 21);
+      expect(h.pops).toEqual([before]);
+      expect([t.x, t.y, t.z]).not.toEqual(before.slice(0, 3)); // the drill moved it
+      h.input.emitMove(START + 22, 0, -100000); // straight up, off every target
+      h.input.emitDown(START + 23);
+      expect(h.pops).toHaveLength(1);
+      expect(h.calls.hits).toBe(1);
+    }
   });
 
   it('discards events stamped before the session started', () => {

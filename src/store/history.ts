@@ -1,4 +1,4 @@
-import type { DrillId, RunLog } from '../sim';
+import { RULES_VERSION, type DrillId, type RunLog } from '../sim';
 
 export interface RunSummary {
   id: string;
@@ -16,6 +16,8 @@ export interface RunSummary {
   cm360: number;
   gameId: string | null;
   raw: boolean;
+  /** The RULES_VERSION the run was played under. Summaries saved before it existed lack it. */
+  rules: number;
 }
 
 export const MAX_LOGS = 50;
@@ -150,11 +152,13 @@ export function listRuns(): Promise<RunSummary[]> {
   });
 }
 
+/** Best score among runs of this drill and duration played under the current rules; other runs stay in history. */
 export async function bestScore(drill: DrillId, durationMs: number): Promise<number | null> {
   const runs = await listRuns();
   let best: number | null = null;
   for (const r of runs) {
-    if (r.drill === drill && r.durationMs === durationMs && (best === null || r.score > best)) best = r.score;
+    if (r.rules !== RULES_VERSION || r.drill !== drill || r.durationMs !== durationMs) continue;
+    if (best === null || r.score > best) best = r.score;
   }
   return best;
 }

@@ -1,7 +1,7 @@
 import type { Sfx } from '../audio/sfx';
 import type { InputSink, InputSource } from '../input';
 import type { Arena } from '../render/arena';
-import { LogWriter, Run, type RunConfig, type RunLog, type RunResult } from '../sim';
+import { aimDir, LogWriter, rayHitsSphere, Run, type RunConfig, type RunLog, type RunResult, type Vec3 } from '../sim';
 
 export type SessionEnd = { kind: 'finished'; result: RunResult; log: RunLog; raw: boolean } | { kind: 'aborted' };
 
@@ -43,6 +43,8 @@ export function startSession(cfg: RunConfig, raw: boolean, deps: SessionDeps, on
   const run = new Run(cfg);
   const log = new LogWriter(cfg, Math.ceil((cfg.durationMs / 1000) * 10000) + 1024);
   const tracking = cfg.drill === 'tracking';
+  // Gridshot and precision show their running points; flicks shows hits (its score needs the whole run).
+  const points = cfg.drill === 'gridshot' || cfg.drill === 'precision';
   const startTs = deps.now();
 
   let live = true;
@@ -57,6 +59,13 @@ export function startSession(cfg: RunConfig, raw: boolean, deps: SessionDeps, on
   let primed = false;
   let hits = 0;
   let shots = 0;
+  // The aimed-at target as it was before a click, for the hit pop: the drill moves it on a hit.
+  const dir: Vec3 = { x: 0, y: 0, z: 0 };
+  let aimed = false;
+  let aimedX = 0;
+  let aimedY = 0;
+  let aimedZ = 0;
+  let aimedR = 0;
 
   // Remaining time in tenths of a second, formatted up front so the frame never builds a string.
   const tenths = Math.ceil(cfg.durationMs / 100);
@@ -78,6 +87,23 @@ export function startSession(cfg: RunConfig, raw: boolean, deps: SessionDeps, on
     return clock;
   };
 
+  /** First target the aim ray hits, in list order as the drills test them. Allocation-free. */
+  const captureAimed = (): void => {
+    aimed = false;
+    aimDir(run.aim, dir);
+    const list = run.targets();
+    for (let i = 0; i < list.length; i++) {
+      const tg = list[i];
+      if (!rayHitsSphere(dir, tg)) continue;
+      aimed = true;
+      aimedX = tg.x;
+      aimedY = tg.y;
+      aimedZ = tg.z;
+      aimedR = tg.r;
+      return;
+    }
+  };
+
   const sink: InputSink = {
     move(ts, dx, dy) {
       const t = runTime(ts);
@@ -94,12 +120,16 @@ export function startSession(cfg: RunConfig, raw: boolean, deps: SessionDeps, on
       const t = runTime(ts);
       if (t < 0 || run.finished) return;
       log.down(t);
+      // Bring the run up to t (down would do the same), then note the target under the aim.
+      run.advance(t);
+      captureAimed();
       const hit = run.down(t);
       if (run.finished) return;
       shots++;
       if (hit) {
         hits++;
         deps.sfx?.play('hit');
+        if (aimed) arena.pop(aimedX, aimedY, aimedZ, aimedR);
       }
     },
   };
@@ -123,7 +153,7 @@ export function startSession(cfg: RunConfig, raw: boolean, deps: SessionDeps, on
     }
     if (shots !== shownShots) {
       shownShots = shots;
-      hud.primary.textContent = String(hits);
+      hud.primary.textContent = String(points ? run.liveScore() : hits);
       hud.secondary.textContent = `${shots === 0 ? 0 : Math.round((100 * hits) / shots)}%`;
     }
   };

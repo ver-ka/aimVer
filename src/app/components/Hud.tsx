@@ -38,10 +38,11 @@ export function Hud({
   secondary: RefObject<HTMLElement | null>;
 }) {
   const tracking = drill === 'tracking';
+  const first = tracking ? 'on target' : drill === 'flicks' ? 'hits' : 'score';
   return (
     <div style={box} data-testid="hud">
       <div style={label}>
-        {tracking ? 'on target' : 'hits'}
+        {first}
         <b ref={primary} style={value} data-testid="hud-primary">
           {tracking ? '0%' : '0'}
         </b>

@@ -56,10 +56,14 @@ test('a fixed-fov game has no fov field', async ({ page }) => {
   await expect(page.getByTestId('fov')).toBeVisible();
 });
 
-test('home shows three drill cards and no login or leaderboard', async ({ page }) => {
+test('home shows four drill cards in order and no login or leaderboard', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByTestId('drill-card')).toHaveCount(3);
+  await expect(page.getByTestId('drill-card')).toHaveCount(4);
+  await expect(page.getByTestId('drill-card').locator('h4')).toHaveText(['gridshot', 'flicks', 'precision', 'tracking']);
   await expect(page.getByText(/login|leaderboard/i)).toHaveCount(0);
+  // fits a phone: no sideways scroll at 390 px
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.getByRole('button', { name: '60' }).click();
   await expect(page.getByRole('button', { name: '60' })).toHaveAttribute('aria-pressed', 'true');
 });
@@ -112,7 +116,7 @@ test('invalid fov is not saved and the field restores on blur', async ({ page })
 
 test('drill cards show a dash with no best and the duration survives a reload', async ({ page }) => {
   await page.goto('/');
-  for (const d of ['gridshot', 'flicks', 'tracking']) await expect(page.getByTestId(`best-${d}`)).toHaveText('–');
+  for (const d of ['gridshot', 'flicks', 'precision', 'tracking']) await expect(page.getByTestId(`best-${d}`)).toHaveText('–');
   await page.getByRole('button', { name: '15' }).click();
   await page.reload();
   await expect(page.getByRole('button', { name: '15' })).toHaveAttribute('aria-pressed', 'true');
