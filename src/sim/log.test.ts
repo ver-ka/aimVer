@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { anglesTo, normCounts } from './math';
 import { LogWriter, replay } from './log';
-import type { DrillParamsOf } from './params';
+import { resolveParams, type DrillParamsOf } from './params';
 import { Run } from './run';
 import { DRILL_IDS, TICK_MS, type DrillId, type RunConfig } from './types';
 import { trackingYaw } from './drills/tracking';
@@ -160,15 +160,17 @@ describe('log', () => {
 
 const NON_DEFAULT: { [D in DrillId]: Partial<DrillParamsOf[D]> } = {
   gridshot: { cols: 5, rows: 4, spacingX: 1.8, spacingY: 1.1, radius: 0.35, distance: 16, live: 4 },
-  flicks: { radius: 0.25, distance: 18, minDeg: 12, maxDeg: 40, maxPitchDeg: 6 },
+  flicks: { radius: 0.25, distance: 15, minDeg: 12, maxDeg: 40, maxPitchDeg: 6 },
   precision: { live: 4, radius: 0.2, distance: 12, spreadYawDeg: 15, spreadPitchDeg: 4, minSepDeg: 3 },
-  tracking: { radius: 0.4, distance: 18, speedDegPerSec: 45, rangeYawDeg: 15, minHoldMs: 200, maxHoldMs: 900 },
+  tracking: { radius: 0.4, distance: 15, speedDegPerSec: 45, rangeYawDeg: 15, minHoldMs: 200, maxHoldMs: 900 },
 };
 
 describe('replay for every drill', () => {
   const cases = DRILL_IDS.flatMap((drill) => [[drill, 'default'], [drill, 'custom']] as const);
   it.each(cases)('%s with %s params deep-equals the live result', (drill, kind) => {
     const params = kind === 'custom' ? NON_DEFAULT[drill] : undefined;
+    // Guard: the custom set must survive resolution unchanged, or it would silently test defaults.
+    if (params) expect(resolveParams(drill, params)).toEqual(params);
     const c: RunConfig = { drill, seed: 21, durationMs: 5000, degPerCount: 0.01, params };
     const run = new Run(c);
     const w = new LogWriter(c);
