@@ -18,7 +18,8 @@ export interface Settings {
 
 const KEY = 'aimver.settings.v1';
 
-export const DEFAULT_SETTINGS: Settings = {
+function makeDefaults(): Settings {
+  return {
   gameId: null,
   cm360: 34,
   fov: 103,
@@ -32,43 +33,47 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   sound: { volume: 0.6, muted: false },
   durationMs: 30000,
-};
+  };
+}
+
+export const DEFAULT_SETTINGS: Settings = makeDefaults();
 
 type Obj = Record<string, unknown>;
 
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
-const num = (v: unknown, d: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const bool = (v: unknown, d: boolean): boolean => (typeof v === 'boolean' ? v : d);
 const str = (v: unknown, d: string): string => (typeof v === 'string' ? v : d);
+const pos = (v: unknown, d: number): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : d);
+const nonNeg = (v: unknown, d: number): number => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : d);
 const unit = (v: unknown, d: number): number => (typeof v === 'number' && v >= 0 && v <= 1 ? v : d);
 const sub = (v: unknown): Obj => (isObj(v) ? v : {});
 
 function mice(v: unknown): MouseProfile[] {
-  if (!Array.isArray(v)) return DEFAULT_SETTINGS.mice;
+  if (!Array.isArray(v)) return makeDefaults().mice;
   const out: MouseProfile[] = [];
   for (const m of v) {
-    if (isObj(m) && typeof m.id === 'string' && typeof m.name === 'string' && typeof m.dpi === 'number' && m.dpi > 0 && Number.isFinite(m.dpi)) {
+    if (isObj(m) && typeof m.id === 'string' && typeof m.name === 'string' && typeof m.dpi === 'number' && Number.isFinite(m.dpi) && m.dpi > 0) {
       out.push({ id: m.id, name: m.name, dpi: m.dpi });
     }
   }
-  return out.length > 0 ? out : DEFAULT_SETTINGS.mice;
+  return out.length > 0 ? out : makeDefaults().mice;
 }
 
 function crosshair(v: unknown): CrosshairSettings {
-  const d = DEFAULT_SETTINGS.crosshair;
+  const d = makeDefaults().crosshair;
   const c = sub(v);
   const o = sub(c.outline);
   const dot = sub(c.dot);
   const i = sub(c.inner);
   return {
     color: str(c.color, d.color),
-    outline: { on: bool(o.on, d.outline.on), opacity: unit(o.opacity, d.outline.opacity), thickness: num(o.thickness, d.outline.thickness) },
-    dot: { on: bool(dot.on, d.dot.on), size: num(dot.size, d.dot.size), opacity: unit(dot.opacity, d.dot.opacity) },
+    outline: { on: bool(o.on, d.outline.on), opacity: unit(o.opacity, d.outline.opacity), thickness: nonNeg(o.thickness, d.outline.thickness) },
+    dot: { on: bool(dot.on, d.dot.on), size: nonNeg(dot.size, d.dot.size), opacity: unit(dot.opacity, d.dot.opacity) },
     inner: {
       on: bool(i.on, d.inner.on),
-      length: num(i.length, d.inner.length),
-      thickness: num(i.thickness, d.inner.thickness),
-      offset: num(i.offset, d.inner.offset),
+      length: nonNeg(i.length, d.inner.length),
+      thickness: nonNeg(i.thickness, d.inner.thickness),
+      offset: nonNeg(i.offset, d.inner.offset),
       opacity: unit(i.opacity, d.inner.opacity),
     },
   };
@@ -76,15 +81,15 @@ function crosshair(v: unknown): CrosshairSettings {
 
 function merge(raw: unknown): Settings {
   const r = sub(raw);
-  const d = DEFAULT_SETTINGS;
+  const d = makeDefaults();
   const list = mice(r.mice);
   const active = typeof r.activeMouseId === 'string' && list.some((m) => m.id === r.activeMouseId) ? r.activeMouseId : list[0].id;
   const s = sub(r.sound);
   const dur = r.durationMs;
   return {
     gameId: typeof r.gameId === 'string' ? r.gameId : null,
-    cm360: num(r.cm360, d.cm360),
-    fov: num(r.fov, d.fov),
+    cm360: pos(r.cm360, d.cm360),
+    fov: pos(r.fov, d.fov),
     mice: list,
     activeMouseId: active,
     crosshair: crosshair(r.crosshair),

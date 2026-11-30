@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RunLog } from '../sim';
-import { MAX_LOGS, bestScore, getLog, listRuns, saveRun, type RunSummary } from './history';
+import { MAX_LOGS, OPEN_TIMEOUT_MS, bestScore, getLog, listRuns, saveRun, type RunSummary } from './history';
 
 function summary(i: number, over: Partial<RunSummary> = {}): RunSummary {
   return {
@@ -112,5 +112,32 @@ describe('history', () => {
     expect(await listRuns()).toEqual([]);
     expect(await bestScore('gridshot', 30000)).toBeNull();
     expect(await getLog('x')).toBeNull();
+  });
+
+  it('leaves nothing behind when the log write fails mid-transaction', async () => {
+    const bad = { ...log(2), t: { slice: () => { throw new Error('boom'); } } as unknown as Float64Array };
+    expect(await saveRun(summary(1), bad)).toBe(false);
+    expect(await listRuns()).toEqual([]);
+  });
+
+  it('leaves nothing behind when a put is rejected', async () => {
+    const bad = { ...log(2), cfg: { fn: () => 1 } as unknown as RunLog['cfg'] };
+    expect(await saveRun(summary(1), bad)).toBe(false);
+    expect(await listRuns()).toEqual([]);
+  });
+
+  it('gives up when opening never settles', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal('indexedDB', { open: () => ({}) });
+      const p = saveRun(summary(1), log(1));
+      await vi.advanceTimersByTimeAsync(OPEN_TIMEOUT_MS);
+      expect(await p).toBe(false);
+      const q = listRuns();
+      await vi.advanceTimersByTimeAsync(OPEN_TIMEOUT_MS);
+      expect(await q).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

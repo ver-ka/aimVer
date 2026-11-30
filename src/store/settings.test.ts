@@ -74,7 +74,7 @@ describe('settings', () => {
 
   it('falls back to the first mouse when active id is missing', () => {
     const s = { ...DEFAULT_SETTINGS, activeMouseId: 'gone' };
-    expect(activeMouse(s)).toBe(s.mice[0]);
+    expect(activeMouse(s)).toEqual(s.mice[0]);
     store.set(KEY, JSON.stringify(s));
     expect(loadSettings().activeMouseId).toBe(s.mice[0].id);
   });
@@ -94,4 +94,66 @@ describe('settings', () => {
     expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
     expect(saveSettings(DEFAULT_SETTINGS)).toBe(false);
   });
+
+  it('returns independent copies of the defaults', () => {
+    const a = loadSettings();
+    a.mice.push({ id: 'x', name: 'x', dpi: 1 });
+    a.mice[0].dpi = 1;
+    a.crosshair.inner.length = 99;
+    a.crosshair.outline.on = false;
+    a.sound.volume = 0;
+    activeMouse(a).name = 'changed';
+    const b = loadSettings();
+    expect(b).toEqual(makeFresh());
+    expect(DEFAULT_SETTINGS.mice).toHaveLength(1);
+    expect(DEFAULT_SETTINGS.mice[0].dpi).toBe(800);
+    expect(DEFAULT_SETTINGS.crosshair.inner.length).toBe(5);
+    expect(b.mice).not.toBe(DEFAULT_SETTINGS.mice);
+  });
+
+  it('copies defaults for corrupt json and bad mice too', () => {
+    store.set(KEY, '{not json');
+    loadSettings().mice[0].dpi = 1;
+    store.set(KEY, '{"mice":5}');
+    loadSettings().mice[0].dpi = 2;
+    expect(DEFAULT_SETTINGS.mice[0].dpi).toBe(800);
+  });
+
+  it('rejects non-positive cm360, fov and dpi', () => {
+    store.set(KEY, '{"cm360":0,"fov":-5}');
+    let s = loadSettings();
+    expect(s.cm360).toBe(34);
+    expect(s.fov).toBe(103);
+    store.set(KEY, '{"cm360":-1,"fov":0}');
+    s = loadSettings();
+    expect(s.cm360).toBe(34);
+    expect(s.fov).toBe(103);
+    store.set(KEY, '{"mice":[{"id":"a","name":"a","dpi":0},{"id":"b","name":"b","dpi":1600}]}');
+    expect(loadSettings().mice).toEqual([{ id: 'b', name: 'b', dpi: 1600 }]);
+    store.set(KEY, '{"mice":[{"id":"a","name":"a","dpi":-3}]}');
+    expect(loadSettings().mice).toEqual(DEFAULT_SETTINGS.mice);
+  });
+
+  it('rejects negative crosshair sizes but allows zero', () => {
+    store.set(
+      KEY,
+      JSON.stringify({
+        crosshair: {
+          outline: { thickness: -1 },
+          dot: { size: -2 },
+          inner: { length: -3, thickness: -4, offset: 0 },
+        },
+      }),
+    );
+    const c = loadSettings().crosshair;
+    expect(c.outline.thickness).toBe(1);
+    expect(c.dot.size).toBe(2);
+    expect(c.inner.length).toBe(5);
+    expect(c.inner.thickness).toBe(2);
+    expect(c.inner.offset).toBe(0);
+  });
 });
+
+function makeFresh() {
+  return JSON.parse(JSON.stringify(DEFAULT_SETTINGS)) as typeof DEFAULT_SETTINGS;
+}

@@ -21,6 +21,7 @@ export interface RunSummary {
 export const MAX_LOGS = 50;
 
 const DB_NAME = 'aimver';
+export const OPEN_TIMEOUT_MS = 2000;
 const RUNS = 'runs';
 const LOGS = 'logs';
 
@@ -35,6 +36,33 @@ function open(): Promise<IDBDatabase> {
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
     req.onblocked = () => reject(new Error('blocked'));
+  });
+}
+
+function openWithTimeout(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      settled = true;
+      reject(new Error('open timed out'));
+    }, OPEN_TIMEOUT_MS);
+    open().then(
+      (db) => {
+        clearTimeout(timer);
+        if (settled) db.close();
+        else {
+          settled = true;
+          resolve(db);
+        }
+      },
+      (e: unknown) => {
+        clearTimeout(timer);
+        if (!settled) {
+          settled = true;
+          reject(e);
+        }
+      },
+    );
   });
 }
 
@@ -56,7 +84,7 @@ function done(tx: IDBTransaction): Promise<void> {
 async function withDb<T>(fallback: T, fn: (db: IDBDatabase) => Promise<T>): Promise<T> {
   let db: IDBDatabase | undefined;
   try {
-    db = await open();
+    db = await openWithTimeout();
     return await fn(db);
   } catch {
     return fallback;
@@ -81,25 +109,36 @@ interface StoredLog {
 export function saveRun(summary: RunSummary, log: RunLog): Promise<boolean> {
   return withDb(false, async (db) => {
     const tx = db.transaction([RUNS, LOGS], 'readwrite');
-    const runs = tx.objectStore(RUNS);
-    const logs = tx.objectStore(LOGS);
-    const n = log.n;
-    const stored: StoredLog = {
-      id: summary.id,
-      cfg: log.cfg,
-      n,
-      t: log.t.slice(0, n),
-      dx: log.dx.slice(0, n),
-      dy: log.dy.slice(0, n),
-      kind: log.kind.slice(0, n),
-    };
-    runs.put(summary);
-    logs.put(stored);
-    const all = (await wrap(runs.getAll())) as RunSummary[];
-    const keep = new Set(all.sort(newestFirst).slice(0, MAX_LOGS).map((r) => r.id));
-    const keys = await wrap(logs.getAllKeys());
-    for (const k of keys) if (!keep.has(k as string)) logs.delete(k);
-    await done(tx);
+    const finished = done(tx);
+    finished.catch(() => undefined);
+    try {
+      const runs = tx.objectStore(RUNS);
+      const logs = tx.objectStore(LOGS);
+      const n = log.n;
+      const stored: StoredLog = {
+        id: summary.id,
+        cfg: log.cfg,
+        n,
+        t: log.t.slice(0, n),
+        dx: log.dx.slice(0, n),
+        dy: log.dy.slice(0, n),
+        kind: log.kind.slice(0, n),
+      };
+      runs.put(summary);
+      logs.put(stored);
+      const all = (await wrap(runs.getAll())) as RunSummary[];
+      const keep = new Set(all.sort(newestFirst).slice(0, MAX_LOGS).map((r) => r.id));
+      const keys = await wrap(logs.getAllKeys());
+      for (const k of keys) if (!keep.has(k as string)) logs.delete(k);
+    } catch (e) {
+      try {
+        tx.abort();
+      } catch {
+        // already finished
+      }
+      throw e;
+    }
+    await finished;
     return true;
   });
 }
