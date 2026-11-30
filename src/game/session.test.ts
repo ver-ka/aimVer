@@ -1,0 +1,204 @@
+import { describe, expect, it } from 'vitest';
+import { FakeInput } from '../input';
+import type { Arena } from '../render/arena';
+import { anglesTo, replay, type Aim, type RunConfig, type Target } from '../sim';
+import { startSession, type SessionDeps, type SessionEnd } from './session';
+
+const START = 1000;
+
+function harness(cfg: RunConfig, raw = true) {
+  const input = new FakeInput();
+  const calls = { render: 0, setTargets: 0, hits: 0 };
+  let targets: readonly Target[] = [];
+  const aims: Aim[] = [];
+  const arena: Arena = {
+    setTargets(t) {
+      calls.setTargets++;
+      targets = t;
+    },
+    render(aim) {
+      calls.render++;
+      aims.push({ ...aim });
+    },
+    resize() {},
+    setVerticalFov() {},
+    dispose() {},
+  };
+  const clock = { now: START };
+  let pending: ((t: number) => void) | null = null;
+  let nextId = 1;
+  let cancelled = 0;
+  const hud = {
+    time: { textContent: '' } as HTMLElement,
+    primary: { textContent: '' } as HTMLElement,
+    secondary: { textContent: '' } as HTMLElement,
+  };
+  const deps: SessionDeps = {
+    input,
+    arena,
+    sfx: { play: () => calls.hits++, setVolume() {}, setMuted() {} },
+    hud,
+    now: () => clock.now,
+    raf: (cb) => {
+      pending = cb;
+      return nextId++;
+    },
+    cancelRaf: () => {
+      pending = null;
+      cancelled++;
+    },
+  };
+  const ends: SessionEnd[] = [];
+  const session = startSession(cfg, raw, deps, (e) => ends.push(e));
+  /** Runs one frame at absolute time `at`. */
+  const frame = (at: number) => {
+    clock.now = at;
+    const cb = pending;
+    pending = null;
+    cb?.(at);
+  };
+  return {
+    input,
+    calls,
+    aims,
+    hud,
+    ends,
+    session,
+    frame,
+    targets: () => targets,
+    hasPending: () => pending !== null,
+    cancelled: () => cancelled,
+  };
+}
+
+const gridshot: RunConfig = { drill: 'gridshot', seed: 7, durationMs: 3000, degPerCount: 0.01 };
+
+describe('startSession', () => {
+  it('finishes after durationMs and the log replays to the same result', () => {
+    const h = harness(gridshot);
+    h.input.emitMove(START + 1, 0, 0); // first sample after lock is dropped
+    h.frame(START + 16);
+    let aim = { yaw: 0, pitch: 0 };
+    let ts = START + 20;
+    for (let i = 0; i < 6; i++) {
+      const t = h.targets()[i % h.targets().length];
+      const want = anglesTo(t.x, t.y, t.z);
+      const dx = Math.round(-(want.yaw - aim.yaw) / gridshot.degPerCount);
+      const dy = Math.round(-(want.pitch - aim.pitch) / gridshot.degPerCount);
+      h.input.emitMove(ts, dx, dy);
+      aim = { yaw: aim.yaw - dx * gridshot.degPerCount, pitch: aim.pitch - dy * gridshot.degPerCount };
+      h.input.emitDown(ts + 1);
+      h.input.emitMove(ts + 2, 300, 0); // and a miss
+      aim = { yaw: aim.yaw - 3, pitch: aim.pitch };
+      h.input.emitDown(ts + 3);
+      ts += 100;
+      h.frame(ts);
+    }
+    h.frame(START + 3100);
+
+    expect(h.ends).toHaveLength(1);
+    const end = h.ends[0];
+    if (end.kind !== 'finished') throw new Error('expected finished');
+    expect(end.result.shots).toBe(12);
+    expect(end.result.hits).toBe(6);
+    expect(h.calls.hits).toBe(6);
+    expect(replay(end.log)).toEqual(end.result);
+    expect(end.raw).toBe(true);
+    expect(h.hasPending()).toBe(false);
+  });
+
+  it('passes raw: false through to the finished event', () => {
+    const h = harness({ ...gridshot, durationMs: 100 }, false);
+    h.frame(START + 200);
+    expect(h.ends[0]).toMatchObject({ kind: 'finished', raw: false });
+  });
+
+  it('aborts on lock loss and renders nothing after', () => {
+    const h = harness(gridshot);
+    h.frame(START + 16);
+    const renders = h.calls.render;
+    h.input.loseLock();
+    h.frame(START + 32);
+    h.frame(START + 4000);
+    expect(h.ends).toEqual([{ kind: 'aborted' }]);
+    expect(h.calls.render).toBe(renders);
+  });
+
+  it('writes the remaining time as frames advance, and abort cancels the pending frame', () => {
+    const h = harness(gridshot);
+    h.frame(START + 16);
+    expect(h.hud.time.textContent).toBe('3.0');
+    h.frame(START + 1250);
+    expect(h.hud.time.textContent).toBe('1.8');
+    expect(h.hasPending()).toBe(true);
+    h.session.abort();
+    expect(h.hasPending()).toBe(false);
+    expect(h.cancelled()).toBe(1);
+    h.frame(START + 2000);
+    expect(h.hud.time.textContent).toBe('1.8');
+    expect(h.ends).toEqual([]);
+  });
+
+  it('shows hits and accuracy for gridshot', () => {
+    const h = harness(gridshot);
+    h.input.emitMove(START + 1, 0, 0);
+    h.frame(START + 16);
+    const target = h.targets()[0];
+    const want = anglesTo(target.x, target.y, target.z);
+    h.input.emitMove(START + 20, Math.round(-want.yaw / 0.01), Math.round(-want.pitch / 0.01));
+    h.input.emitDown(START + 21);
+    h.input.emitDown(START + 22); // the respawned target is elsewhere: a miss
+    h.frame(START + 32);
+    expect(h.hud.primary.textContent).toBe('1');
+    expect(h.hud.secondary.textContent).toBe('50%');
+  });
+
+  it('discards events stamped before the session started', () => {
+    const h = harness(gridshot);
+    h.input.emitMove(START - 5, 0, 0);
+    h.input.emitDown(START - 4);
+    h.input.emitMove(START + 1, 0, 0);
+    h.input.emitMove(START + 2, 100, 0);
+    h.frame(START + 3100);
+    const end = h.ends[0];
+    if (end.kind !== 'finished') throw new Error('expected finished');
+    expect(end.result.shots).toBe(0);
+    expect(Array.from(end.log.t)).toEqual([2]);
+  });
+
+  it('drops the first movement sample so a stale pre-lock delta never moves the aim', () => {
+    const h = harness(gridshot);
+    h.input.emitMove(START + 3, 132, 242);
+    h.frame(START + 16);
+    expect(h.aims[h.aims.length - 1]).toEqual({ yaw: 0, pitch: 0 });
+    h.input.emitMove(START + 20, 100, 0);
+    h.frame(START + 32);
+    expect(h.aims[h.aims.length - 1]).toEqual({ yaw: -1, pitch: 0 });
+  });
+
+  it('replays exactly when an event is stamped earlier than the last frame', () => {
+    const cfg: RunConfig = { drill: 'tracking', seed: 3, durationMs: 1000, degPerCount: 0.01 };
+    const h = harness(cfg);
+    h.input.emitMove(START + 1, 0, 0);
+    for (let f = 1; f <= 70; f++) {
+      h.frame(START + f * 16);
+      // input stamped 10 ms before the frame that just ran
+      h.input.emitMove(START + f * 16 - 10, f % 7 === 0 ? -40 : 15, f % 5 === 0 ? 10 : -3);
+    }
+    const end = h.ends[0];
+    if (end.kind !== 'finished') throw new Error('expected finished');
+    expect(end.result.onTargetPct).toBeGreaterThan(0);
+    expect(replay(end.log)).toEqual(end.result);
+  });
+
+  it('reports stats from the input source', () => {
+    const h = harness(gridshot);
+    h.input.setHz(1000);
+    h.frame(START + 16);
+    h.frame(START + 32);
+    const s = h.session.stats();
+    expect(s.inputHz).toBe(1000);
+    expect(s.fps).toBeGreaterThan(0);
+    expect(s.frameMs).toBeGreaterThanOrEqual(0);
+  });
+});

@@ -1,0 +1,185 @@
+import type { Sfx } from '../audio/sfx';
+import type { InputSink, InputSource } from '../input';
+import type { Arena } from '../render/arena';
+import { LogWriter, Run, type RunConfig, type RunLog, type RunResult } from '../sim';
+
+export type SessionEnd = { kind: 'finished'; result: RunResult; log: RunLog; raw: boolean } | { kind: 'aborted' };
+
+export interface SessionDeps {
+  input: InputSource;
+  arena: Arena;
+  /** Read at each hit, so sound that finishes loading mid-run is used. */
+  sfx: Sfx | null;
+  hud: { time: HTMLElement; primary: HTMLElement; secondary: HTMLElement };
+  /** performance.now, the clock event.timeStamp uses. */
+  now(): number;
+  raf(cb: (t: number) => void): number;
+  cancelRaf(id: number): void;
+}
+
+export interface SessionStats {
+  /** Loop work in the last frame (JS side). */
+  frameMs: number;
+  fps: number;
+  inputHz: number;
+}
+
+export interface Session {
+  /** Stops without calling onEnd and releases the lock. */
+  abort(): void;
+  stats(): SessionStats;
+}
+
+/** Tracking's live percentage is refreshed this often (run time), not every frame. */
+const TRACKING_HUD_MS = 100;
+
+/**
+ * Runs one drill. Input goes to the log and the simulation inside the event handler; the frame
+ * loop only advances time, draws and writes changed HUD text. Starts timing at the call, so call
+ * it once the pointer lock has resolved.
+ */
+export function startSession(cfg: RunConfig, raw: boolean, deps: SessionDeps, onEnd: (e: SessionEnd) => void): Session {
+  const { input, arena, hud } = deps;
+  const run = new Run(cfg);
+  const log = new LogWriter(cfg);
+  const tracking = cfg.drill === 'tracking';
+  const startTs = deps.now();
+
+  let live = true;
+  let rafId = 0;
+  // Run time never goes backwards: an event stamped before the last frame is applied at the last
+  // frame's time, and logged at that time too, so replay(log) sees exactly what the live run did.
+  let clock = 0;
+  // Chromium's first movement sample after pointer lock can carry the cursor's pre-lock offset
+  // (seen as 162, 389 in headed Chromium, stamped after the lock promise resolved). Dropping the
+  // first sample costs at most one poll of real movement at the instant of the start click.
+  let primed = false;
+  let hits = 0;
+  let shots = 0;
+
+  // Remaining time in tenths of a second, formatted up front so the frame never builds a string.
+  const tenths = Math.ceil(cfg.durationMs / 100);
+  const timeText: string[] = [];
+  for (let n = 0; n <= tenths; n++) timeText.push((n / 10).toFixed(1));
+  let shownTenths = -1;
+  let shownShots = -1;
+  let shownPct = -1;
+  let nextTrackingT = 0;
+
+  let frameMs = 0;
+  let fps = 0;
+  let lastFrame = -1;
+
+  const runTime = (ts: number): number => {
+    const t = ts - startTs;
+    if (t < 0) return -1;
+    if (t > clock) clock = t;
+    return clock;
+  };
+
+  const sink: InputSink = {
+    move(ts, dx, dy) {
+      const t = runTime(ts);
+      if (t < 0) return;
+      if (!primed) {
+        primed = true;
+        return;
+      }
+      if (run.finished) return;
+      log.move(t, dx, dy);
+      run.move(t, dx, dy);
+    },
+    down(ts) {
+      const t = runTime(ts);
+      if (t < 0 || run.finished) return;
+      log.down(t);
+      const hit = run.down(t);
+      if (run.finished) return;
+      shots++;
+      if (hit) {
+        hits++;
+        deps.sfx?.play('hit');
+      }
+    },
+  };
+
+  const writeHud = (t: number): void => {
+    const remaining = cfg.durationMs - t;
+    const n = remaining > 0 ? Math.ceil(remaining / 100) : 0;
+    if (n !== shownTenths) {
+      shownTenths = n;
+      hud.time.textContent = timeText[n];
+    }
+    if (tracking) {
+      if (t < nextTrackingT && !run.finished) return;
+      nextTrackingT = t + TRACKING_HUD_MS;
+      const pct = Math.round(run.result().onTargetPct ?? 0);
+      if (pct !== shownPct) {
+        shownPct = pct;
+        hud.primary.textContent = `${pct}%`;
+      }
+      return;
+    }
+    if (shots !== shownShots) {
+      shownShots = shots;
+      hud.primary.textContent = String(hits);
+      hud.secondary.textContent = `${shots === 0 ? 0 : Math.round((100 * hits) / shots)}%`;
+    }
+  };
+
+  let unsubscribeLost: () => void = () => {};
+
+  const stop = (): void => {
+    live = false;
+    if (rafId !== 0) deps.cancelRaf(rafId);
+    rafId = 0;
+    input.setSink(null);
+    unsubscribeLost();
+  };
+
+  const frame = (): void => {
+    rafId = 0;
+    if (!live) return;
+    const begin = deps.now();
+    if (lastFrame >= 0) {
+      const dt = begin - lastFrame;
+      if (dt > 0) fps = fps === 0 ? 1000 / dt : fps * 0.9 + (1000 / dt) * 0.1;
+    }
+    lastFrame = begin;
+
+    const t = runTime(begin);
+    run.advance(t);
+    arena.setTargets(run.targets());
+    arena.render(run.aim);
+    writeHud(t);
+    frameMs = deps.now() - begin;
+
+    if (run.finished) {
+      stop();
+      input.unlock();
+      onEnd({ kind: 'finished', result: run.result(), log: log.finish(), raw });
+      return;
+    }
+    rafId = deps.raf(frame);
+  };
+
+  if (tracking) hud.secondary.textContent = '';
+  unsubscribeLost = input.onLockLost(() => {
+    if (!live) return;
+    stop();
+    onEnd({ kind: 'aborted' });
+  });
+  input.setSink(sink);
+  rafId = deps.raf(frame);
+
+  return {
+    abort() {
+      if (!live) return;
+      stop();
+      input.unlock();
+    },
+    stats() {
+      return { frameMs, fps, inputHz: input.measuredHz() };
+    },
+  };
+}

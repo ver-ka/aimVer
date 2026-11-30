@@ -29,4 +29,8 @@ describe('aspectOf', () => {
   it('guards a zero height', () => {
     expect(aspectOf(100, 0)).toBe(100);
   });
+  it('guards a zero width', () => {
+    expect(aspectOf(0, 100)).toBe(0.01);
+    expect(aspectOf(0, 0)).toBe(1);
+  });
 });

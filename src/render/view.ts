@@ -9,5 +9,5 @@ export function renderSize(cssW: number, cssH: number, dpr: number): { w: number
 
 /** Camera aspect from the CSS size, so the image is never stretched. */
 export function aspectOf(cssW: number, cssH: number): number {
-  return cssW / Math.max(1, cssH);
+  return Math.max(1, cssW) / Math.max(1, cssH);
 }
