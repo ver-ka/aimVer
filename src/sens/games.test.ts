@@ -46,6 +46,8 @@ describe('GAMES table', () => {
     expect(game('siege').provisional).toEqual(['yaw']);
     expect(game('overwatch2').provisional).toEqual(['yaw', 'fov']);
     expect(game('cs2').provisional).toBeUndefined();
+    expect(game('apex').provisional).toEqual(['fov']);
+    expect(game('fortnite').provisional).toEqual(['yaw', 'fov']);
   });
 
   it('looks games up by id', () => {
@@ -54,7 +56,7 @@ describe('GAMES table', () => {
   });
 });
 
-// Each expectation below is a value quoted by a csdb.gg conversion page (800 DPI table),
+// Each expectation below is a value quoted by a converter page named in the test (800 DPI),
 // reached through the same physical mouse travel (see docs/sens-sources.md).
 describe('source-quoted conversions', () => {
   it('Valorant 0.35 is CS2 1.11 (csdb.gg/sensitivity-converter/valorant-to-cs2/)', () => {
@@ -74,6 +76,16 @@ describe('source-quoted conversions', () => {
 
   it('CS2 yaw is the m_yaw default 0.022 quoted by totalcsgo.com/commands/myaw', () => {
     expect(game('cs2').yaw).toBe(0.022);
+  });
+
+  it('Apex 1.5 is CS2 1.5 at 800 DPI (csdb.gg/sensitivity-converter/apex-to-cs2/)', () => {
+    const cm = cm360FromSens(game('apex'), 1.5, 800);
+    expect(sensFromCm360(game('cs2'), cm, 800)).toBeCloseTo(1.5, 6);
+  });
+
+  it('Fortnite 7.92% is CS2 2.00 at 800 DPI (senslab.pro/sensitivity/fortnite-to-cs2)', () => {
+    const cm = cm360FromSens(game('fortnite'), 7.92, 800);
+    expect(sensFromCm360(game('cs2'), cm, 800)).toBeCloseTo(2.0, 2);
   });
 
   it('CS2 yaw gives 51.95 cm/360 at sens 1, 800 DPI (arithmetic from the yaw, not a quoted value)', () => {
@@ -112,5 +124,19 @@ describe('fov conventions', () => {
     expect(f).toMatchObject({ axis: 'horizontal', adjustable: true, min: 80, max: 103 });
     expect(f.refAspect).toBeCloseTo(16 / 9, 10);
     expect(verticalFovDeg(103, f.axis, f.refAspect)).toBeCloseTo(70.5, 1);
+  });
+
+  it('Apex is a fixed 70 horizontal at 4:3, cl_fovScale 1.0 (Apex Aim Trainer dev: cl_fovScale = FOV / 70)', () => {
+    const f = game('apex').fov;
+    expect(f).toMatchObject({ axis: 'horizontal', default: 70, adjustable: false });
+    expect(f.refAspect).toBeCloseTo(4 / 3, 10);
+    expect(verticalFovDeg(f.default, f.axis, f.refAspect)).toBeCloseTo(55.41, 2);
+  });
+
+  it('Fortnite is a fixed 80 horizontal at 16:9, about 50.53 vertical (alphares.org)', () => {
+    const f = game('fortnite').fov;
+    expect(f).toMatchObject({ axis: 'horizontal', default: 80, adjustable: false });
+    expect(f.refAspect).toBeCloseTo(16 / 9, 10);
+    expect(verticalFovDeg(f.default, f.axis, f.refAspect)).toBeCloseTo(50.53, 2);
   });
 });

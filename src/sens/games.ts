@@ -20,8 +20,9 @@ export interface GameDef {
 }
 
 // Fields listed in `provisional` are NOT verified to the two-source standard: their yaw rests only on
-// community converter sites, or (Overwatch 2 fov) the default is unverified. Everything else has two or
-// more sources per field. Details in docs/sens-sources.md.
+// community converter sites, or (Overwatch 2 and Apex Legends fov) the default is not fully verified, or
+// (Fortnite fov) the axis rests on community convention. Everything else has two or more sources per field.
+// Details in docs/sens-sources.md.
 export const GAMES: readonly GameDef[] = [
   {
     id: 'valorant',
@@ -99,6 +100,57 @@ export const GAMES: readonly GameDef[] = [
         'https://www.esportstales.com/overwatch/the-best-fov-field-of-view',
         'https://www.switchbladegaming.com/game-settings/best-fov-settings-explained/',
         'https://itechhacks.com/change-field-of-view-fov-in-overwatch-2/',
+      ],
+    },
+    provisional: ['yaw', 'fov'],
+  },
+  {
+    id: 'apex',
+    name: 'Apex Legends',
+    // Modified Source engine, Source yaw scale (m_yaw 0.022), confirmed by a player 360 match against KovaaK's.
+    yaw: 0.022,
+    // Rendered angle is 70 x cl_fovScale, horizontal at 4:3. The menu slider is NOT that angle except at its
+    // default 70 (cl_fovScale 1.0); 110 renders 108.5. The shape cannot express that mapping, so the
+    // default is shipped fixed and the slider is not offered.
+    fov: { axis: 'horizontal', refAspect: 4 / 3, default: 70, adjustable: false },
+    source: 'https://csdb.gg/sensitivity-converter/apex-to-cs2/',
+    sources: {
+      yaw: [
+        'https://csdb.gg/sensitivity-converter/apex-to-cs2/',
+        'https://steamcommunity.com/app/824270/discussions/0/4910566145630011054',
+        'https://sensitivitymatch.com/methodology/',
+        'https://en.wikipedia.org/wiki/Apex_Legends',
+        'https://totalcsgo.com/commands/myaw',
+      ],
+      fov: [
+        'https://steamcommunity.com/app/1188540/discussions/0/1743392238338896547/',
+        'https://www.charlieintel.com/apex-legends/best-fov-setting-for-apex-legends-95971/',
+        'https://keymap.io/fov-converter/',
+        'https://steamcommunity.com/app/824270/discussions/0/4910566145630011054',
+      ],
+    },
+    provisional: ['fov'],
+  },
+  {
+    id: 'fortnite',
+    name: 'Fortnite',
+    // Per percent of the "Mouse Sensitivity X" slider: enter 7.5 for 7.5%. Equals 0.5555 per unit (100% = 1.0).
+    yaw: 0.005555,
+    // Base camera fixed at 80 horizontal at 16:9 (vertical about 50.53). The FOV min/max sliders only widen the
+    // view while sprinting.
+    fov: { axis: 'horizontal', refAspect: 16 / 9, default: 80, adjustable: false },
+    source: 'https://senslab.pro/sensitivity/fortnite-to-cs2',
+    sources: {
+      yaw: [
+        'https://senslab.pro/sensitivity/fortnite-to-cs2',
+        'https://www.recharge.com/blog/en-gb/mouse-sensitivity-converter-calculator-for-23-fps-games',
+        'https://clip.dor.gg/en/blog/fortnite-sensitivity-range',
+        'https://sensitivitymatch.com/methodology/',
+      ],
+      fov: [
+        'https://alphares.org/stretched-resolution-fov-fortnite/',
+        'https://clip.dor.gg/en/blog/fortnite-sensitivity-range',
+        'https://steamcommunity.com/app/518030/discussions/0/1694920442955537787/',
       ],
     },
     provisional: ['yaw', 'fov'],
