@@ -1,4 +1,4 @@
-import type { DrillId } from './types';
+import { EYE, type DrillId } from './types';
 
 /** World units for sizes and distances; the grid is centred on the crosshair's rest direction. */
 export interface GridshotParams { cols: number; rows: number; spacingX: number; spacingY: number; radius: number; distance: number; live: number }
@@ -18,8 +18,24 @@ export const DEFAULT_PARAMS: DrillParamsOf = {
   tracking: { radius: 0.5, distance: 14, speedDegPerSec: 22, rangeYawDeg: 24, minHoldMs: 350, maxHoldMs: 1400 },
 };
 
-const RADIUS: ParamBound = { min: 0.05, max: 2 };
-const DISTANCE: ParamBound = { min: 4, max: 40 };
+// distance + radius <= 17.5 keeps every target in front of the arena's back wall (z = -18).
+const RADIUS: ParamBound = { min: 0.05, max: 1.5 };
+const DISTANCE: ParamBound = { min: 4, max: 16 };
+
+const DEG = 180 / Math.PI;
+
+/** Minimum gap between a target's lowest point and the floor (y = 0), world units. */
+export const FLOOR_CLEARANCE = 0.1;
+
+/** Half the angle a sphere of radius `r` at `distance` from EYE covers, in degrees. */
+export function angularRadiusDeg(r: number, distance: number): number {
+  return Math.asin(Math.min(1, r / distance)) * DEG;
+}
+
+/** Lowest pitch (degrees, negative) at which a target of radius `r` at `distance` from EYE stays FLOOR_CLEARANCE above the floor. */
+export function minPitchDeg(r: number, distance: number): number {
+  return -Math.asin(Math.min(1, (EYE.y - r - FLOOR_CLEARANCE) / distance)) * DEG;
+}
 
 export const PARAM_BOUNDS: { [D in DrillId]: { [K in keyof DrillParamsOf[D]]: ParamBound } } = {
   gridshot: {
@@ -58,10 +74,15 @@ export const PARAM_BOUNDS: { [D in DrillId]: { [K in keyof DrillParamsOf[D]]: Pa
 
 /**
  * The drill's full parameter set: each field from `partial` if it is a finite number within its
- * bounds (and whole where required), else the default. Then the pair rules, so every result is
- * playable: flicks needs minDeg < maxDeg and tracking minHoldMs <= maxHoldMs (a broken pair falls
- * back to both defaults); gridshot's live is clamped to cols * rows - 1 so a hit target always has
- * a free cell to move to.
+ * bounds (and whole where required), else the default. Then the cross-field rules, so every result
+ * is playable:
+ * - flicks: minDeg < maxDeg, else both defaults. The outer ring must clear the target: minDeg is
+ *   raised to the target's angular radius + 1 deg if it is not above that; if that reaches maxDeg,
+ *   radius, distance, minDeg and maxDeg all fall back to the defaults.
+ * - tracking: minHoldMs <= maxHoldMs, else both defaults.
+ * - gridshot: the bottom row clears the floor by FLOOR_CLEARANCE, reducing spacingY if needed; if
+ *   that would take spacingY below its bound, rows, spacingY and radius fall back to the defaults.
+ *   Then live is clamped to cols * rows - 1 so a hit target always has a free cell to move to.
  */
 export function resolveParams<D extends DrillId>(drill: D, partial?: Partial<DrillParamsOf[D]>): DrillParamsOf[D] {
   const def = DEFAULT_PARAMS[drill] as unknown as Record<string, number>;
@@ -74,14 +95,35 @@ export function resolveParams<D extends DrillId>(drill: D, partial?: Partial<Dri
     const ok = typeof v === 'number' && Number.isFinite(v) && v >= b.min && v <= b.max && (!b.integer || Number.isInteger(v));
     out[key] = ok ? v : def[key];
   }
-  if (drill === 'flicks' && !(out.minDeg < out.maxDeg)) {
-    out.minDeg = def.minDeg;
-    out.maxDeg = def.maxDeg;
+  if (drill === 'flicks') {
+    if (!(out.minDeg < out.maxDeg)) {
+      out.minDeg = def.minDeg;
+      out.maxDeg = def.maxDeg;
+    }
+    const ring = angularRadiusDeg(out.radius, out.distance) + 1;
+    if (!(out.minDeg > ring)) out.minDeg = ring;
+    if (!(out.minDeg < out.maxDeg)) {
+      out.radius = def.radius;
+      out.distance = def.distance;
+      out.minDeg = def.minDeg;
+      out.maxDeg = def.maxDeg;
+    }
   }
   if (drill === 'tracking' && !(out.minHoldMs <= out.maxHoldMs)) {
     out.minHoldMs = def.minHoldMs;
     out.maxHoldMs = def.maxHoldMs;
   }
-  if (drill === 'gridshot') out.live = Math.min(out.live, out.cols * out.rows - 1);
+  if (drill === 'gridshot') {
+    const half = (out.rows - 1) / 2;
+    if (EYE.y - half * out.spacingY - out.radius < FLOOR_CLEARANCE) {
+      out.spacingY = (EYE.y - out.radius - FLOOR_CLEARANCE) / half;
+      if (out.spacingY < bounds.spacingY.min) {
+        out.rows = def.rows;
+        out.spacingY = def.spacingY;
+        out.radius = def.radius;
+      }
+    }
+    out.live = Math.min(out.live, out.cols * out.rows - 1);
+  }
   return out as unknown as DrillParamsOf[D];
 }

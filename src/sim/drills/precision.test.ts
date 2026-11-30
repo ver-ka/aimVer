@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { anglesTo } from '../math';
+import { aimDir, anglesTo, rayHitsSphere } from '../math';
 import type { PrecisionParams } from '../params';
 import { Run } from '../run';
 import type { RunConfig, Target } from '../types';
@@ -46,6 +46,26 @@ describe('precision', () => {
         expectValid(run, p);
       }
       expect(run.targets()).toBe(list);
+    }
+  });
+
+  it('a respawn keeps max(minSepDeg, angular diameter) from the spot it left, over 500 hits', () => {
+    const tight: PrecisionParams = { live: 3, radius: 0.3, distance: 10, spreadYawDeg: 5, spreadPitchDeg: 3, minSepDeg: 0 };
+    for (const p of [defaults, tight]) {
+      const gap = Math.max(p.minSepDeg, (2 * Math.asin(p.radius / p.distance) * 180) / Math.PI);
+      const run = new Run({ ...cfg, params: p });
+      let t = 0;
+      for (let i = 0; i < 500; i++) {
+        const before = run.targets().map((x) => ({ id: x.id, a: anglesTo(x.x, x.y, x.z) }));
+        aimAt(run, run.targets()[(i * 7) % p.live], (t += 5));
+        expect(run.down((t += 5))).toBe(true);
+        // With minSepDeg 0 the aimed target may overlap another; check whichever one was hit.
+        const idx = run.targets().findIndex((x, j) => x.id !== before[j].id);
+        const old = before[idx].a;
+        const now = anglesTo(run.targets()[idx].x, run.targets()[idx].y, run.targets()[idx].z);
+        expect(Math.hypot(now.yaw - old.yaw, now.pitch - old.pitch)).toBeGreaterThanOrEqual(gap - EPS);
+        expect(rayHitsSphere(aimDir(run.aim, { x: 0, y: 0, z: 0 }), run.targets()[idx])).toBe(false);
+      }
     }
   });
 

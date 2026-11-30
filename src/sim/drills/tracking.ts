@@ -37,7 +37,11 @@ function strafeStep(rng: () => number, p: TrackingParams, s: Strafe): void {
   }
 }
 
-/** The tracking target's yaw at the last whole tick at or before `tMs`: a pure function of seed, params and tick count. Pitch is always 0. */
+/**
+ * The tracking target's yaw at the last whole tick at or before `tMs`: a pure function of seed,
+ * params and tick count. Pitch is always 0. For tests and offline checks only: it re-steps from
+ * tick 0 on every call (O(ticks)) and allocates, so never call it per frame.
+ */
 export function trackingYaw(seed: number, tMs: number, params?: Partial<TrackingParams>): number {
   const p = resolveParams('tracking', params);
   const rng = mulberry32(seed);

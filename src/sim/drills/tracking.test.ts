@@ -6,7 +6,7 @@ import { TICK_MS, type RunConfig } from '../types';
 import { trackingYaw } from './tracking';
 
 const cfg: RunConfig = { drill: 'tracking', seed: 7, durationMs: 10000, degPerCount: 0.01 };
-const custom: TrackingParams = { radius: 0.3, distance: 20, speedDegPerSec: 60, rangeYawDeg: 10, minHoldMs: 100, maxHoldMs: 600 };
+const custom: TrackingParams = { radius: 0.3, distance: 16, speedDegPerSec: 60, rangeYawDeg: 10, minHoldMs: 100, maxHoldMs: 600 };
 const EPS = 1e-9;
 
 const targetYaw = (run: Run): number => {
@@ -53,14 +53,29 @@ describe('tracking', () => {
   it.each([
     ['default', undefined],
     ['custom', custom],
-  ] as const)('%s: trackingYaw equals the drill target yaw at every tick over 30 s', (_name, params) => {
+  ] as const)('%s: trackingYaw equals the drill target yaw over 30 s (first 50 ticks, then every 37th, and the last)', (_name, params) => {
     const ticks = 30000 / TICK_MS;
     const run = new Run({ ...cfg, durationMs: 30000, params });
     const yaws = yawsOf(run, ticks);
-    // trackingYaw re-steps from 0 on every call; check every tick against the incremental drill.
+    // trackingYaw re-steps from 0 on every call, so sample instead of checking all 15000 ticks.
     let worst = 0;
-    for (let k = 0; k <= ticks; k++) worst = Math.max(worst, Math.abs(trackingYaw(cfg.seed, k * TICK_MS, params) - yaws[k]));
+    let samples = 0;
+    for (let k = 0; k <= ticks; k++) {
+      if (k >= 50 && k % 37 !== 0 && k !== ticks) continue;
+      worst = Math.max(worst, Math.abs(trackingYaw(cfg.seed, k * TICK_MS, params) - yaws[k]));
+      samples++;
+    }
+    expect(samples).toBeGreaterThan(400);
     expect(worst).toBeLessThan(1e-9);
+  });
+
+  it.each([
+    ['default', undefined],
+    ['custom', custom],
+  ] as const)('%s: one trackingYaw call stepping through 30 s lands where the drill does', (_name, params) => {
+    const run = new Run({ ...cfg, durationMs: 30000, params });
+    run.advance(30000);
+    expect(trackingYaw(cfg.seed, 30000, params)).toBeCloseTo(targetYaw(run), 9);
   });
 
   it.each([
@@ -111,7 +126,7 @@ describe('tracking', () => {
   });
 
   it('target sits at the configured distance, pitch 0 and radius', () => {
-    for (const [params, dist, r] of [[undefined, 14, 0.5], [custom, 20, 0.3]] as const) {
+    for (const [params, dist, r] of [[undefined, 14, 0.5], [custom, 16, 0.3]] as const) {
       const run = new Run({ ...cfg, params });
       for (const t of [0, 500, 4000, 9990]) {
         run.advance(t);

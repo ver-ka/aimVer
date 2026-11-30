@@ -5,7 +5,7 @@ import type { GridshotParams } from '../params';
 import type { RunConfig, Target } from '../types';
 
 const cfg: RunConfig = { drill: 'gridshot', seed: 5, durationMs: 60000, degPerCount: 0.01 };
-const custom: Partial<GridshotParams> = { cols: 4, rows: 2, spacingX: 2, spacingY: 1, radius: 0.3, distance: 20, live: 5 };
+const custom: Partial<GridshotParams> = { cols: 4, rows: 2, spacingX: 2, spacingY: 1, radius: 0.3, distance: 16, live: 5 };
 const cellKey = (t: Target) => `${t.x.toFixed(3)},${t.y.toFixed(3)}`;
 
 function aimAt(run: Run, target: { x: number; y: number; z: number }, t: number): void {
@@ -61,7 +61,7 @@ describe('gridshot', () => {
         expect(run.down((t += 5))).toBe(true);
         expect(cellKey(run.targets()[idx])).not.toBe(before);
         expect(run.targets()[idx].id).not.toBe(id);
-        expectValid(run, live, cells, params ? 0.3 : 0.5, params ? -20 : -12);
+        expectValid(run, live, cells, params ? 0.3 : 0.5, params ? -16 : -12);
       }
       expect(run.targets()).toBe(list);
       expect(run.targets()[0]).toBe(first);

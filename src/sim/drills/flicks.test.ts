@@ -3,11 +3,11 @@ import { anglesTo } from '../math';
 import type { FlicksParams } from '../params';
 import { Run } from '../run';
 import type { Aim, RunConfig } from '../types';
-import { measureTrial } from './flicks';
+import { createFlicks, measureTrial } from './flicks';
 
 const cfg: RunConfig = { drill: 'flicks', seed: 9, durationMs: 60000, degPerCount: 0.01 };
 const defaults: FlicksParams = { radius: 0.35, distance: 14, minDeg: 8, maxDeg: 28, maxPitchDeg: 12 };
-const custom: FlicksParams = { radius: 0.2, distance: 20, minDeg: 3, maxDeg: 5, maxPitchDeg: 0 };
+const custom: FlicksParams = { radius: 0.2, distance: 16, minDeg: 3, maxDeg: 5, maxPitchDeg: 0 };
 const EPS = 1e-9;
 
 function targetAngles(run: Run): Aim {
@@ -126,14 +126,15 @@ describe('flicks', () => {
         const target = targetAngles(run);
         if (moveIn > 0) aimAt(run, t + moveIn, off);
         t += clickIn;
-        if (trials.length === 2) {
+        if (trials.length === 1) {
           miss(run, t - 30); // a miss mid-trial does not end it
           aimAt(run, t - 10, off);
         }
         expect(run.down(t)).toBe(true);
         const o = { distanceDeg: 0, errDeg: 0 };
         measureTrial(fromYaw, fromPitch, target.yaw, target.pitch, run.aim.yaw, run.aim.pitch, o);
-        trials.push({ d: o.distanceDeg, mt: t - spawnT, err: o.errDeg });
+        // The opening centre hit (no movement) is not a trial.
+        if (moveIn > 0) trials.push({ d: o.distanceDeg, mt: t - spawnT, err: o.errDeg });
         fromYaw = run.aim.yaw;
         fromPitch = run.aim.pitch;
         spawnT = t;
@@ -146,8 +147,8 @@ describe('flicks', () => {
       const id = trials.reduce((s, x) => s + Math.log2(x.d / we + 1), 0) / n;
       const mt = trials.reduce((s, x) => s + x.mt, 0) / n / 1000;
       const tp = id / mt;
-      expect(trials[0].d).toBe(0);
-      expect(trials[1].d).toBeGreaterThanOrEqual((params ? 3 : 8) - 0.01);
+      expect(trials).toHaveLength(4);
+      expect(trials[0].d).toBeGreaterThanOrEqual((params ? 3 : 8) - 0.01);
       run.advance(cfg.durationMs);
       const r = run.result();
       expect([r.hits, r.shots]).toEqual([5, 6]);
@@ -158,11 +159,63 @@ describe('flicks', () => {
     }
   });
 
+  it('the opening centre hit counts as a hit and a shot and advances, but records no trial', () => {
+    const run = new Run(cfg);
+    expect(run.down(500)).toBe(true);
+    const r = run.result();
+    expect([r.hits, r.shots, r.accuracy]).toEqual([1, 1, 1]);
+    expect(Math.hypot(targetAngles(run).yaw, targetAngles(run).pitch)).toBeGreaterThanOrEqual(8 - EPS);
+    // One more trial would give a non-zero throughput only if the opening hit had been recorded.
+    aimAt(run, 600);
+    expect(run.down(700)).toBe(true);
+    expect(run.result().throughput).toBe(0);
+    aimAt(run, 800);
+    expect(run.down(900)).toBe(true);
+    expect(run.result().throughput).toBeGreaterThan(0);
+  });
+
+  it('a slow first click does not change the throughput of an otherwise identical run', () => {
+    const play = (first: number) => {
+      const run = new Run(cfg);
+      expect(run.down(first)).toBe(true);
+      let t = first;
+      for (let i = 0; i < 12; i++) {
+        aimAt(run, (t += 90), i % 2 ? 0.1 : -0.1);
+        expect(run.down((t += 150 + i * 23))).toBe(true);
+      }
+      run.advance(cfg.durationMs);
+      return run.result();
+    };
+    const quick = play(10);
+    const slow = play(4000);
+    expect(quick.throughput).toBeGreaterThan(0);
+    expect(slow).toEqual(quick);
+  });
+
+  it('records no trial for a hit within the target angular radius of where the target appeared', () => {
+    // Unresolved params: the outer ring (1..2 deg) sits inside a 30 deg target, so it can be hit without moving.
+    const raw: FlicksParams = { radius: 2, distance: 4, minDeg: 1, maxDeg: 2, maxPitchDeg: 12 };
+    const run = new Run(cfg, (c, r) => createFlicks(c, r, raw));
+    for (let i = 0; i < 4; i++) expect(run.down(100 + i * 100)).toBe(true);
+    run.advance(cfg.durationMs);
+    const r = run.result();
+    expect([r.hits, r.shots, r.throughput, r.score]).toEqual([4, 4, 0, 0]);
+  });
+
+  it('the review example, resolved, scores 0 throughput without movement', () => {
+    const run = new Run({ ...cfg, params: { radius: 2, distance: 4, minDeg: 1, maxDeg: 2 } });
+    for (let i = 0; i < 4; i++) run.down(100 + i * 100);
+    run.advance(cfg.durationMs);
+    const r = run.result();
+    expect([r.hits, r.shots, r.throughput, r.score]).toEqual([1, 4, 0, 0]);
+  });
+
   it('ignores a hit when trial storage is full, with no state change', () => {
     const short: RunConfig = { ...cfg, durationMs: 100 }; // capacity 6
     const run = new Run(short);
     let t = 0;
-    for (let i = 0; i < 6; i++) {
+    // 7 hits: the opening centre hit records no trial.
+    for (let i = 0; i < 7; i++) {
       aimAt(run, (t += 5));
       expect(run.down((t += 5))).toBe(true);
     }
