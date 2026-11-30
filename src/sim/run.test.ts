@@ -75,7 +75,6 @@ describe('Run', () => {
   });
 
   it('throws for unregistered drills', () => {
-    expect(() => new Run({ ...cfg, drill: 'flicks' })).toThrow(/flicks/);
     expect(() => new Run({ ...cfg, drill: 'tracking' })).toThrow(/tracking/);
   });
 });

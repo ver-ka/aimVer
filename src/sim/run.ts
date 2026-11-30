@@ -1,3 +1,4 @@
+import { createFlicks } from './drills/flicks';
 import { createGridshot } from './drills/gridshot';
 import { normCounts } from './math';
 import { mulberry32 } from './rng';
@@ -8,6 +9,7 @@ export type DrillFactory = (cfg: RunConfig, rng: () => number) => DrillLogic;
 /** Adding a drill is one entry here. */
 const DRILLS: Partial<Record<DrillId, DrillFactory>> = {
   gridshot: createGridshot,
+  flicks: createFlicks,
 };
 
 export class Run {
