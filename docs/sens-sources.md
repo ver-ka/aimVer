@@ -37,6 +37,16 @@ Independence note: no game developer publishes a yaw in degrees except through t
 - FOV 2: https://www.switchbladegaming.com/game-settings/best-fov-settings-explained/ "Slider 80-103", horizontal, 16:9. Also https://itechhacks.com/change-field-of-view-fov-in-overwatch-2/ "You can set FOV between 80 to 103." and https://us.forums.blizzard.com/en/overwatch/t/increase-maximum-allowed-fov/756468 (a player, not Blizzard staff) "Overwatch uses 16:9 horizontal FOV with a max of 103."
 - Default NOT verified: search results say 103 (PCGamingWiki, ExitLag forum; not fetchable) or 90 (fovcalculatorpro.com). The table uses 103, the slider maximum, as the app's starting value. It is a starting value for an adjustable control, not a claim about the game's own default.
 
+## Provisional values awaiting verification
+
+These are flagged `provisional` in `src/sens/games.ts`. They are accepted for the private test link only. Each is settled by an in-game 360-degree turn measurement at a known DPI and sens, a developer statement, or a non-converter measurement table.
+
+- Valorant yaw 0.07: evidence is community converter sites only (csdb.gg, calcbee, miniwebtool, frameratetest) plus a third-party ratio (zap-hosting). They may copy one another. No Riot statement was found.
+- Rainbow Six Siege yaw 0.00572957795: evidence is csdb.gg and miniwebtool (converters), plus Ubisoft's formula and 0.02 default multiplier. Ubisoft does not publish the base input yaw.
+- Rainbow Six Siege multiplier assumption: the value holds only while MouseSensitivityMultiplierUnit in GameSettings.ini stays at its 0.02 default. The slider value is used as the sens.
+- Overwatch 2 yaw 0.0066: evidence is converter sites only (csdb.gg, calcbee, miniwebtool, frameratetest, recharge) plus a third-party ratio (zap-hosting). No Blizzard statement was found.
+- Overwatch 2 default FOV 103: not verified. Search results say 103 (PCGamingWiki, ExitLag forum; neither could be fetched) or 90 (fovcalculatorpro.com). 103 is the slider maximum and only pre-fills an adjustable field. The 80 to 103 range and 16:9 horizontal axis are not provisional.
+
 ## Not shipped
 
 - Apex Legends: yaw 0.022 is agreed (csdb, calcbee, recharge, zap-hosting), but the FOV slider is not the rendered angle. Forum posts say the true 4:3 horizontal FOV is 70 x cl_fovscale and that the slider value "is nonsense", with no formula establishing the rendered angle. It cannot be pinned with two sources, so it is left out.

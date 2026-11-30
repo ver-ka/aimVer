@@ -29,6 +29,25 @@ describe('GAMES table', () => {
     }
   });
 
+  it('records two or more sources for every field not marked provisional', () => {
+    for (const g of GAMES) {
+      for (const field of ['yaw', 'fov'] as const) {
+        if (g.provisional?.includes(field)) continue;
+        expect(new Set(g.sources[field]).size, `${g.id} ${field}`).toBeGreaterThanOrEqual(2);
+      }
+      for (const url of [...g.sources.yaw, ...g.sources.fov]) {
+        expect(url.startsWith('https://')).toBe(true);
+      }
+    }
+  });
+
+  it('marks the unverified fields as provisional', () => {
+    expect(game('valorant').provisional).toEqual(['yaw']);
+    expect(game('siege').provisional).toEqual(['yaw']);
+    expect(game('overwatch2').provisional).toEqual(['yaw', 'fov']);
+    expect(game('cs2').provisional).toBeUndefined();
+  });
+
   it('looks games up by id', () => {
     expect(getGame('valorant')?.yaw).toBe(0.07);
     expect(getGame('nope')).toBeUndefined();
@@ -53,7 +72,11 @@ describe('source-quoted conversions', () => {
     expect(sensFromCm360(game('cs2'), cm, 800)).toBeCloseTo(2.6, 2);
   });
 
-  it('CS2 yaw 0.022 gives 51.95 cm/360 at sens 1, 800 DPI (m_yaw default 0.022, totalcsgo.com)', () => {
+  it('CS2 yaw is the m_yaw default 0.022 quoted by totalcsgo.com/commands/myaw', () => {
+    expect(game('cs2').yaw).toBe(0.022);
+  });
+
+  it('CS2 yaw gives 51.95 cm/360 at sens 1, 800 DPI (arithmetic from the yaw, not a quoted value)', () => {
     expect(cm360FromSens(game('cs2'), 1, 800)).toBeCloseTo(51.95, 1);
   });
 });
@@ -88,6 +111,6 @@ describe('fov conventions', () => {
     const f = game('overwatch2').fov;
     expect(f).toMatchObject({ axis: 'horizontal', adjustable: true, min: 80, max: 103 });
     expect(f.refAspect).toBeCloseTo(16 / 9, 10);
-    expect(verticalFovDeg(103, f.axis, f.refAspect)).toBeCloseTo(71, 0);
+    expect(verticalFovDeg(103, f.axis, f.refAspect)).toBeCloseTo(70.5, 1);
   });
 });

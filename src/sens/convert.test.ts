@@ -14,8 +14,8 @@ const fov: GameDef['fov'] = {
   default: 103,
   adjustable: false,
 };
-const valorant: GameDef = { id: 'v', name: 'v', yaw: 0.07, fov, source: 'https://example.com' };
-const cs2: GameDef = { id: 'c', name: 'c', yaw: 0.022, fov, source: 'https://example.com' };
+const valorant: GameDef = { id: 'v', name: 'v', yaw: 0.07, fov, source: 'https://example.com', sources: { yaw: [], fov: [] } };
+const cs2: GameDef = { id: 'c', name: 'c', yaw: 0.022, fov, source: 'https://example.com', sources: { yaw: [], fov: [] } };
 
 describe('degPerCount', () => {
   it('turns cm/360 and dpi into degrees per count', () => {
