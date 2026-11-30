@@ -27,6 +27,14 @@ describe('FakeInput', () => {
     expect(await new FakeInput().lock({} as HTMLElement)).toEqual({ locked: true, raw: true });
   });
 
+  it('measuredHz defaults to 0 and is settable', () => {
+    const input = new FakeInput();
+    input.emitMove(1, 1, 1);
+    expect(input.measuredHz()).toBe(0);
+    input.setHz(1000);
+    expect(input.measuredHz()).toBe(1000);
+  });
+
   it('loseLock calls onLockLost callbacks until unsubscribed', () => {
     const input = new FakeInput();
     let n = 0;

@@ -8,48 +8,65 @@ interface PointerEventLike {
   movementX: number;
   movementY: number;
   button?: number;
+  pointerType?: string;
   getCoalescedEvents?: () => PointerEventLike[];
 }
 
-/** The single place raw deltas are read. Pass-through: no scaling, no rounding. */
-function readDelta(e: PointerEventLike): { dx: number; dy: number } {
-  return { dx: e.movementX, dy: e.movementY };
+// The only two places raw deltas are read. Pass-through: no scaling, no rounding.
+// A display-scale correction, if one is ever needed, goes here.
+const deltaX = (e: PointerEventLike): number => e.movementX;
+const deltaY = (e: PointerEventLike): number => e.movementY;
+
+/** True when the coalesced list can be trusted: non-empty, and not all-zero while the parent moved. */
+function listUsable(list: PointerEventLike[], parent: PointerEventLike): boolean {
+  if (list.length === 0) return false;
+  if (deltaX(parent) === 0 && deltaY(parent) === 0) return true;
+  for (let i = 0; i < list.length; i++) {
+    if (deltaX(list[i]) !== 0 || deltaY(list[i]) !== 0) return true;
+  }
+  return false;
 }
 
-export function createPointerLockInput(): InputSource {
+export function createPointerLockInput(now: () => number = () => performance.now()): InputSource {
   let sink: InputSink | null = null;
   let attached = false;
   let disposed = false;
   let rawKnown: boolean | null = null;
+  let lockedEl: Element | null = null;
+  let cancelPending: (() => void) | null = null;
   let eventName: 'pointerrawupdate' | 'pointermove' = 'pointermove';
   const lostCallbacks = new Set<() => void>();
   const ring = new Float64Array(RING);
-  let head = 0;
+  let tail = 0;
   let count = 0;
 
-  function emit(e: PointerEventLike): void {
-    const d = readDelta(e);
-    ring[head] = e.timeStamp;
-    head = (head + 1) % RING;
+  function emit(s: InputSink, e: PointerEventLike): void {
+    ring[(tail + count) % RING] = e.timeStamp;
     if (count < RING) count++;
-    sink!.move(e.timeStamp, d.dx, d.dy);
+    else tail = (tail + 1) % RING;
+    s.move(e.timeStamp, deltaX(e), deltaY(e));
   }
 
   const onMove = (ev: Event): void => {
-    if (sink === null) return;
+    const s = sink; // captured once: the sink may detach itself mid-event
+    if (s === null) return;
     const e = ev as unknown as PointerEventLike;
     const list = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null;
-    if (list !== null && list.length > 0) {
-      for (let i = 0; i < list.length; i++) emit(list[i]);
+    if (list !== null && listUsable(list, e)) {
+      for (let i = 0; i < list.length; i++) emit(s, list[i]);
     } else {
-      emit(e);
+      emit(s, e);
     }
   };
 
   const onDown = (ev: Event): void => {
-    if (sink === null) return;
+    const s = sink;
+    if (s === null) return;
     const e = ev as unknown as PointerEventLike;
-    if (e.button === 0) sink.down(e.timeStamp);
+    if (e.button !== 0) return;
+    if (e.pointerType !== undefined && e.pointerType !== 'mouse') return;
+    if (lockedEl === null || document.pointerLockElement !== lockedEl) return;
+    s.down(e.timeStamp);
   };
 
   const fireLost = (): void => {
@@ -81,7 +98,7 @@ export function createPointerLockInput(): InputSource {
     document.removeEventListener('visibilitychange', onVisibility);
   }
 
-  /** Resolves true if locked. `promised` is false on browsers whose requestPointerLock returns nothing. */
+  /** Resolves locked state. `promised` is false on browsers whose requestPointerLock returns nothing. */
   function request(
     el: HTMLElement,
     options?: { unadjustedMovement: boolean },
@@ -98,16 +115,30 @@ export function createPointerLockInput(): InputSource {
         (ret as Promise<void>).then(() => resolve({ locked: true, promised: true }), reject);
         return;
       }
+      if (document.pointerLockElement === el) {
+        resolve({ locked: true, promised: false });
+        return;
+      }
       const done = (locked: boolean) => {
         document.removeEventListener('pointerlockchange', onChange);
         document.removeEventListener('pointerlockerror', onError);
+        cancelPending = null;
         resolve({ locked, promised: false });
       };
       const onChange = () => done(document.pointerLockElement === el);
       const onError = () => done(false);
       document.addEventListener('pointerlockchange', onChange);
       document.addEventListener('pointerlockerror', onError);
+      cancelPending = () => done(false);
     });
+  }
+
+  function prune(): void {
+    const cutoff = now() - 1000;
+    while (count > 0 && ring[tail] <= cutoff) {
+      tail = (tail + 1) % RING;
+      count--;
+    }
   }
 
   return {
@@ -119,11 +150,17 @@ export function createPointerLockInput(): InputSource {
 
     async lock(el: HTMLElement): Promise<LockResult> {
       attach();
+      lockedEl = el;
       try {
         const r = await request(el, { unadjustedMovement: true });
         rawKnown = r.promised;
         return { locked: r.locked, raw: r.promised && r.locked };
-      } catch {
+      } catch (err) {
+        // Only NotSupportedError means the platform lacks unadjusted movement. Anything else
+        // (e.g. the transient SecurityError right after Esc) fails this attempt and is not remembered.
+        if ((err as { name?: string } | null)?.name !== 'NotSupportedError') {
+          return { locked: false, raw: false };
+        }
         rawKnown = false;
       }
       try {
@@ -152,17 +189,16 @@ export function createPointerLockInput(): InputSource {
     },
 
     measuredHz(): number {
-      if (count === 0) return 0;
-      const newest = ring[(head - 1 + RING) % RING];
-      let n = 0;
-      for (let i = 0; i < count; i++) if (ring[i] > newest - 1000) n++;
-      return n;
+      prune();
+      return count;
     },
 
     dispose(): void {
       disposed = true;
       detach();
+      cancelPending?.();
       sink = null;
+      lockedEl = null;
       lostCallbacks.clear();
     },
   };

@@ -4,13 +4,14 @@ import type { InputSink, InputSource, LockResult } from './types';
 export class FakeInput implements InputSource {
   private sink: InputSink | null = null;
   private readonly lostCallbacks = new Set<() => void>();
-  private moves = 0;
+  private hz = 0;
 
   supportsRaw(): boolean {
     return true;
   }
 
-  lock(): Promise<LockResult> {
+  lock(el: HTMLElement): Promise<LockResult> {
+    void el;
     return Promise.resolve({ locked: true, raw: true });
   }
 
@@ -28,7 +29,11 @@ export class FakeInput implements InputSource {
   }
 
   measuredHz(): number {
-    return this.moves;
+    return this.hz;
+  }
+
+  setHz(hz: number): void {
+    this.hz = hz;
   }
 
   dispose(): void {
@@ -37,7 +42,6 @@ export class FakeInput implements InputSource {
   }
 
   emitMove(ts: number, dx: number, dy: number): void {
-    this.moves++;
     this.sink?.move(ts, dx, dy);
   }
 
