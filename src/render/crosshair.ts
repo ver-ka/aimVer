@@ -1,0 +1,65 @@
+import type { CrosshairSettings } from '../store';
+
+export interface CrosshairRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  fill: string;
+  opacity: number;
+}
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+export function crosshairRects(s: CrosshairSettings): CrosshairRect[] {
+  const shapes: { x: number; y: number; w: number; h: number; opacity: number }[] = [];
+
+  if (s.inner.on) {
+    const { length: l, thickness: t, offset: o, opacity } = s.inner;
+    shapes.push(
+      { x: o, y: -t / 2, w: l, h: t, opacity },
+      { x: -o - l, y: -t / 2, w: l, h: t, opacity },
+      { x: -t / 2, y: -o - l, w: t, h: l, opacity },
+      { x: -t / 2, y: o, w: t, h: l, opacity },
+    );
+  }
+  if (s.dot.on) {
+    const { size, opacity } = s.dot;
+    shapes.push({ x: -size / 2, y: -size / 2, w: size, h: size, opacity });
+  }
+
+  const out: CrosshairRect[] = [];
+  if (s.outline.on) {
+    const g = s.outline.thickness;
+    for (const r of shapes) {
+      out.push({ x: r.x - g, y: r.y - g, w: r.w + 2 * g, h: r.h + 2 * g, fill: '#000', opacity: s.outline.opacity });
+    }
+  }
+  for (const r of shapes) out.push({ ...r, fill: s.color });
+  return out;
+}
+
+export function mountCrosshair(el: HTMLElement, s: CrosshairSettings): void {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('width', '1');
+  svg.setAttribute('height', '1');
+  svg.setAttribute('shape-rendering', 'crispEdges');
+  Object.assign(svg.style, {
+    position: 'absolute',
+    left: '50%',
+    top: '50%',
+    overflow: 'visible',
+    pointerEvents: 'none',
+  });
+  for (const r of crosshairRects(s)) {
+    const rect = document.createElementNS(SVG_NS, 'rect');
+    rect.setAttribute('x', String(r.x));
+    rect.setAttribute('y', String(r.y));
+    rect.setAttribute('width', String(r.w));
+    rect.setAttribute('height', String(r.h));
+    rect.setAttribute('fill', r.fill);
+    rect.setAttribute('fill-opacity', String(r.opacity));
+    svg.appendChild(rect);
+  }
+  el.replaceChildren(svg);
+}
