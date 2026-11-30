@@ -10,7 +10,7 @@ export class FakeInput implements InputSource {
     return true;
   }
 
-  lock(_el: HTMLElement): Promise<LockResult> {
+  lock(): Promise<LockResult> {
     return Promise.resolve({ locked: true, raw: true });
   }
 
