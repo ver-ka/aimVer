@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_FOV, GAMES, getGame, verticalFovDeg } from '../sens';
+import { DEFAULT_FOV, GAMES, verticalFovDeg } from '../sens';
 import type { RunResult } from '../sim';
 import { DEFAULT_SETTINGS } from '../store';
-import { formatScore, isDrill, runVerticalFov, summaryOf } from './setup';
+import { bestAfterSave, formatScore, isDrill, runVerticalFov, summaryOf } from './setup';
 
 describe('isDrill', () => {
   it('accepts the three drills only', () => {
@@ -23,30 +23,49 @@ describe('formatScore', () => {
 });
 
 describe('runVerticalFov', () => {
-  it('uses DEFAULT_FOV with no game selected', () => {
-    expect(runVerticalFov({ ...DEFAULT_SETTINGS, gameId: null })).toBeCloseTo(
-      verticalFovDeg(DEFAULT_FOV.value, DEFAULT_FOV.axis, DEFAULT_FOV.refAspect),
-    );
+  const noGame = (fov: number) => runVerticalFov({ ...DEFAULT_SETTINGS, gameId: null, fov });
+  const dflt = (fov: number) => verticalFovDeg(fov, DEFAULT_FOV.axis, DEFAULT_FOV.refAspect);
+  const adjustable = GAMES.find((g) => g.fov.adjustable && g.fov.min !== undefined && g.fov.max !== undefined);
+  const fixed = GAMES.find((g) => !g.fov.adjustable);
+
+  it('with no game selected, uses the stored fov on DEFAULT_FOV axis and aspect', () => {
+    expect(noGame(90)).toBeCloseTo(dflt(90));
+    expect(noGame(90)).not.toBeCloseTo(dflt(DEFAULT_FOV.value));
   });
-  it('uses the game definition and the settings fov for a selected game', () => {
-    const game = getGame('valorant');
-    if (!game) throw new Error('valorant missing');
-    const fov = game.fov.adjustable ? 90 : game.fov.default;
-    expect(runVerticalFov({ ...DEFAULT_SETTINGS, gameId: 'valorant', fov: 90 })).toBeCloseTo(
-      verticalFovDeg(fov, game.fov.axis, game.fov.refAspect),
-    );
+  it('with no game selected, falls back to DEFAULT_FOV.value outside 30..170 or when not finite', () => {
+    expect(noGame(30)).toBeCloseTo(dflt(30));
+    expect(noGame(170)).toBeCloseTo(dflt(170));
+    for (const bad of [29, 171, NaN, Infinity, -Infinity]) expect(noGame(bad)).toBeCloseTo(dflt(DEFAULT_FOV.value));
   });
-  it('keeps an adjustable game fov inside its range', () => {
-    const game = GAMES.find((g) => g.fov.adjustable && g.fov.min !== undefined && g.fov.max !== undefined);
-    if (!game) throw new Error('no adjustable game');
-    const s = { ...DEFAULT_SETTINGS, gameId: game.id };
-    expect(runVerticalFov({ ...s, fov: 1 })).toBeCloseTo(verticalFovDeg(game.fov.min!, game.fov.axis, game.fov.refAspect));
-    expect(runVerticalFov({ ...s, fov: 999 })).toBeCloseTo(verticalFovDeg(game.fov.max!, game.fov.axis, game.fov.refAspect));
+  it('treats an unknown game id as no game', () => {
+    expect(runVerticalFov({ ...DEFAULT_SETTINGS, gameId: 'gone', fov: 90 })).toBeCloseTo(dflt(90));
   });
-  it('falls back to DEFAULT_FOV for an unknown game', () => {
-    expect(runVerticalFov({ ...DEFAULT_SETTINGS, gameId: 'gone' })).toBeCloseTo(
-      verticalFovDeg(DEFAULT_FOV.value, DEFAULT_FOV.axis, DEFAULT_FOV.refAspect),
-    );
+  it('for an adjustable game, uses the stored fov clamped to min..max', () => {
+    if (!adjustable) throw new Error('no adjustable game');
+    const { min, max, axis, refAspect } = adjustable.fov;
+    const at = (fov: number) => runVerticalFov({ ...DEFAULT_SETTINGS, gameId: adjustable.id, fov });
+    const mid = (min! + max!) / 2;
+    expect(at(mid)).toBeCloseTo(verticalFovDeg(mid, axis, refAspect));
+    expect(at(1)).toBeCloseTo(verticalFovDeg(min!, axis, refAspect));
+    expect(at(999)).toBeCloseTo(verticalFovDeg(max!, axis, refAspect));
+  });
+  it('for an adjustable game, falls back to its default when the stored fov is not finite', () => {
+    if (!adjustable) throw new Error('no adjustable game');
+    const { axis, refAspect } = adjustable.fov;
+    for (const bad of [NaN, Infinity]) {
+      expect(runVerticalFov({ ...DEFAULT_SETTINGS, gameId: adjustable.id, fov: bad })).toBeCloseTo(
+        verticalFovDeg(adjustable.fov.default, axis, refAspect),
+      );
+    }
+  });
+  it('for a fixed-fov game, always uses its default', () => {
+    if (!fixed) throw new Error('no fixed-fov game');
+    const { axis, refAspect } = fixed.fov;
+    for (const fov of [60, 120, NaN]) {
+      expect(runVerticalFov({ ...DEFAULT_SETTINGS, gameId: fixed.id, fov })).toBeCloseTo(
+        verticalFovDeg(fixed.fov.default, axis, refAspect),
+      );
+    }
   });
 });
 
@@ -71,5 +90,20 @@ describe('summaryOf', () => {
       gameId: 'valorant',
       raw: false,
     });
+  });
+});
+
+describe('bestAfterSave', () => {
+  it('is a new best only when the save succeeded and the score beats the previous best', () => {
+    expect(bestAfterSave(10, 12, true)).toEqual({ best: 12, newBest: true });
+    expect(bestAfterSave(10, 8, true)).toEqual({ best: 10, newBest: false });
+    expect(bestAfterSave(10, 10, true)).toEqual({ best: 10, newBest: false });
+  });
+  it('treats a null previous best as no previous run only when the save succeeded', () => {
+    expect(bestAfterSave(null, 5, true)).toEqual({ best: 5, newBest: true });
+    expect(bestAfterSave(null, 5, false)).toEqual({ best: null, newBest: false });
+  });
+  it('never reports or shows an unsaved score as the best', () => {
+    expect(bestAfterSave(10, 12, false)).toEqual({ best: 10, newBest: false });
   });
 });

@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createSfx, type Sfx } from '../../../audio/sfx';
 import { startSession, type Session, type SessionEnd } from '../../../game/session';
-import { formatScore, runVerticalFov, summaryOf } from '../../../game/setup';
-import { createPointerLockInput, FakeInput, type InputSource } from '../../../input';
+import { bestAfterSave, formatScore, runVerticalFov, summaryOf } from '../../../game/setup';
+import { createPointerLockInput, FakeInput, type InputSource, type LockResult } from '../../../input';
 import { createArena, type Arena } from '../../../render/arena';
 import { mountCrosshair } from '../../../render/crosshair';
 import { degPerCount } from '../../../sens';
@@ -24,17 +24,33 @@ interface Mode {
   seed: number;
   /** Run length override, e2e only. */
   ms: number | null;
+  /** e2e only: the fake input reports no raw support (`&raw=0`). */
+  noRaw: boolean;
+}
+
+/** FakeInput that reports raw movement as unavailable, for the browser tests. */
+class NoRawFakeInput extends FakeInput {
+  supportsRaw(): boolean {
+    return false;
+  }
+  lock(el: HTMLElement): Promise<LockResult> {
+    void el;
+    return Promise.resolve({ locked: true, raw: false });
+  }
 }
 
 function readMode(): Mode {
   const q = new URLSearchParams(window.location.search);
-  const e2e = q.get('e2e') === '1';
+  // Simulated input is a dev and test tool: never honoured in a production build, where it would
+  // save simulated runs into a real player's history.
+  const e2e = process.env.NODE_ENV !== 'production' && q.get('e2e') === '1';
   const seed = Number(q.get('seed'));
   const ms = Number(q.get('ms'));
   return {
     e2e,
     seed: Number.isInteger(seed) ? seed >>> 0 : 1,
     ms: e2e && q.get('ms') !== null && Number.isFinite(ms) && ms > 0 ? ms : null,
+    noRaw: e2e && q.get('raw') === '0',
   };
 }
 
@@ -95,7 +111,11 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
     const el = canvas.current;
     if (!el) return;
     const arena = createArena(el);
-    const input: InputSource = mode.e2e ? new FakeInput() : createPointerLockInput();
+    const input: InputSource = mode.e2e
+      ? mode.noRaw
+        ? new NoRawFakeInput()
+        : new FakeInput()
+      : createPointerLockInput();
     if (mode.e2e) window.__aimverInput = input as FakeInput;
     const e: Engine = { arena, input, session: null, audio: null, sfx: null, starting: false, runId: 0 };
     engine.current = e;
@@ -148,10 +168,9 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
       setView('result');
       const previous = await bestScore(r.drill, r.durationMs);
       const summary = summaryOf(r, seed, settings, end.raw, crypto.randomUUID(), new Date().toISOString());
-      await saveRun(summary, end.log);
+      const saved = await saveRun(summary, end.log);
       if (engine.current?.runId !== runId) return;
-      const newBest = previous === null || r.score > previous;
-      const shown = newBest ? r.score : previous;
+      const { best: shown, newBest } = bestAfterSave(previous, r.score, saved);
       setBest(shown);
       setResult({ drill: r.drill, score: r.score, accuracy: r.accuracy, best: shown, newBest });
     },
@@ -170,11 +189,13 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
     if (!e.audio && typeof AudioContext !== 'undefined') {
       const ctx = new AudioContext({ latencyHint: 'interactive' });
       e.audio = ctx;
-      void createSfx(ctx).then((sfx) => {
-        if (engine.current !== e) return;
-        e.sfx = sfx;
-        applySound(sfx, loadSettings());
-      });
+      createSfx(ctx)
+        .then((sfx) => {
+          if (engine.current !== e) return;
+          e.sfx = sfx;
+          applySound(sfx, loadSettings());
+        })
+        .catch(() => undefined); // sound stays off
     }
     void e.audio?.resume();
     if (e.sfx) applySound(e.sfx, settings);

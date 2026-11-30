@@ -53,6 +53,7 @@ export function startSession(cfg: RunConfig, raw: boolean, deps: SessionDeps, on
   // Chromium's first movement sample after pointer lock can carry the cursor's pre-lock offset
   // (seen as 162, 389 in headed Chromium, stamped after the lock promise resolved). Dropping the
   // first sample costs at most one poll of real movement at the instant of the start click.
+  // Provisional: the evidence is Playwright's synthetic mouse; pending the owner's physical-mouse check.
   let primed = false;
   let hits = 0;
   let shots = 0;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FakeInput } from '../input';
 import type { Arena } from '../render/arena';
-import { anglesTo, replay, type Aim, type RunConfig, type Target } from '../sim';
+import { anglesTo, replay, trackingAngles, type Aim, type RunConfig, type Target } from '../sim';
 import { startSession, type SessionDeps, type SessionEnd } from './session';
 
 const START = 1000;
@@ -176,19 +176,46 @@ describe('startSession', () => {
     expect(h.aims[h.aims.length - 1]).toEqual({ yaw: -1, pitch: 0 });
   });
 
-  it('replays exactly when an event is stamped earlier than the last frame', () => {
-    const cfg: RunConfig = { drill: 'tracking', seed: 3, durationMs: 1000, degPerCount: 0.01 };
+  it('replays exactly when events are stamped earlier than the last frame, by varying amounts', () => {
+    const k = 0.01;
+    const cfg: RunConfig = { drill: 'tracking', seed: 3, durationMs: 1000, degPerCount: k };
     const h = harness(cfg);
-    h.input.emitMove(START + 1, 0, 0);
-    for (let f = 1; f <= 70; f++) {
-      h.frame(START + f * 16);
-      // input stamped 10 ms before the frame that just ran
-      h.input.emitMove(START + f * 16 - 10, f % 7 === 0 ? -40 : 15, f % 5 === 0 ? 10 : -3);
+    h.input.emitMove(START + 1, 0, 0); // dropped first sample
+    // Aim (in whole counts) alternates between the target's centre and just past its edge, so the
+    // on-target tick count depends on exactly which ticks see which aim.
+    let yawCounts = 0;
+    let pitchCounts = 0;
+    let at = START;
+    for (let f = 1; f <= 64; f++) {
+      at += f % 3 === 0 ? 15.3 : 16.7; // uneven frame times land on both sides of tick boundaries
+      h.frame(at);
+      const want = trackingAngles(cfg.seed, at - START);
+      const yaw = want.yaw + (f % 2 === 0 ? 0 : 2.3);
+      const dx = Math.round(-yaw / k) - -yawCounts;
+      const dy = Math.round(-want.pitch / k) - -pitchCounts;
+      yawCounts -= dx;
+      pitchCounts -= dy;
+      // stamped before the frame that just ran, by a lag that changes every event
+      h.input.emitMove(at - (f % 2 ? 14 : 1), dx, dy);
     }
     const end = h.ends[0];
     if (end.kind !== 'finished') throw new Error('expected finished');
-    expect(end.result.onTargetPct).toBeGreaterThan(0);
+    expect(end.result.onTargetPct).toBeGreaterThan(10);
+    expect(end.result.onTargetPct).toBeLessThan(90);
     expect(replay(end.log)).toEqual(end.result);
+  });
+
+  it('unlocks the input when the run finishes', () => {
+    const h = harness({ ...gridshot, durationMs: 100 });
+    let unlocks = 0;
+    h.input.unlock = () => {
+      unlocks++;
+    };
+    h.frame(START + 50);
+    expect(unlocks).toBe(0);
+    h.frame(START + 200);
+    expect(h.ends[0]?.kind).toBe('finished');
+    expect(unlocks).toBe(1);
   });
 
   it('reports stats from the input source', () => {

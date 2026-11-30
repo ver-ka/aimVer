@@ -97,6 +97,84 @@ test('losing the lock mid-run returns to the overlay and saves nothing', async (
   expect(await savedRuns(page)).toBe(before);
 });
 
+/** Saved run summaries, read straight from IndexedDB. */
+function savedSummaries(page: Page): Promise<{ raw: boolean }[]> {
+  return page.evaluate(
+    () =>
+      new Promise<{ raw: boolean }[]>((resolve, reject) => {
+        const req = indexedDB.open('aimver');
+        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+          const db = req.result;
+          const all = db.transaction('runs').objectStore('runs').getAll();
+          all.onsuccess = () => {
+            db.close();
+            resolve(all.result as { raw: boolean }[]);
+          };
+          all.onerror = () => reject(all.error);
+        };
+      }),
+  );
+}
+
+async function expectPlayingThenResult(page: Page): Promise<void> {
+  await expect(page.getByTestId('result')).toBeHidden();
+  await expect(page.getByTestId('overlay')).toBeHidden();
+  await expect(page.getByTestId('result')).toBeVisible({ timeout: MS + 5000 });
+}
+
+test('restart from the result view by the control, R and Tab', async ({ page }) => {
+  await page.goto(URL);
+  await startRun(page);
+  await expect(page.getByTestId('result')).toBeVisible({ timeout: MS + 5000 });
+
+  await page.getByRole('button', { name: 'restart' }).click();
+  await expectPlayingThenResult(page);
+
+  await page.keyboard.press('r');
+  await expectPlayingThenResult(page);
+
+  await page.keyboard.press('Tab');
+  await expectPlayingThenResult(page);
+  await expect.poll(() => savedRuns(page)).toBe(4);
+});
+
+test('without raw input the notice shows and the run is saved as not raw', async ({ page }) => {
+  await page.goto(`${URL}&raw=0`);
+  await expect(page.getByText('raw input unavailable')).toBeVisible();
+  await startRun(page);
+  await expect(page.getByText('raw input unavailable')).toBeVisible();
+  await expect(page.getByTestId('result')).toBeVisible({ timeout: MS + 5000 });
+  await expect(page.getByTestId('result-best')).not.toHaveText('-');
+  const runs = await savedSummaries(page);
+  expect(runs).toHaveLength(1);
+  expect(runs[0].raw).toBe(false);
+});
+
+test('a failed save still shows the result, without a new best', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'indexedDB', {
+      configurable: true,
+      get() {
+        throw new Error('storage unavailable');
+      },
+    });
+  });
+  await page.goto(URL);
+  await startRun(page);
+  await page.evaluate(() => {
+    const input = window.__aimverInput!;
+    input.emitMove(performance.now(), 0, 0);
+    input.emitDown(performance.now());
+  });
+  await expect(page.getByTestId('result')).toBeVisible({ timeout: MS + 5000 });
+  await expect(page.getByTestId('result-score')).toHaveText('0.0');
+  // settled: the best is filled in only after the save attempt returns
+  await page.waitForTimeout(500);
+  await expect(page.getByTestId('result')).not.toContainText('new best');
+  await expect(page.getByTestId('result-best')).toHaveText('-');
+});
+
 test('an unknown drill shows not found', async ({ page }) => {
   await page.goto('/play/nope');
   await expect(page.getByText('not found')).toBeVisible();
