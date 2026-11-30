@@ -1,8 +1,9 @@
 import { createGridshot } from './drills/gridshot';
+import { normCounts } from './math';
 import { mulberry32 } from './rng';
 import { TICK_MS, type Aim, type DrillId, type DrillLogic, type RunConfig, type RunResult, type Target } from './types';
 
-type DrillFactory = (cfg: RunConfig, rng: () => number) => DrillLogic;
+export type DrillFactory = (cfg: RunConfig, rng: () => number) => DrillLogic;
 
 /** Adding a drill is one entry here. */
 const DRILLS: Partial<Record<DrillId, DrillFactory>> = {
@@ -16,8 +17,8 @@ export class Run {
   private readonly drill: DrillLogic;
   private ticks = 0;
 
-  constructor(cfg: RunConfig) {
-    const factory = DRILLS[cfg.drill];
+  /** `factory` overrides the registry (used by tests). */
+  constructor(cfg: RunConfig, factory: DrillFactory | undefined = DRILLS[cfg.drill]) {
     if (!factory) throw new Error(`drill not registered: ${cfg.drill}`);
     this.cfg = cfg;
     this.drill = factory(cfg, mulberry32(cfg.seed));
@@ -35,8 +36,8 @@ export class Run {
     this.advance(t);
     if (this.done) return;
     const k = this.cfg.degPerCount;
-    const pitch = this.aim.pitch - dy * k;
-    this.aim.yaw -= dx * k;
+    const pitch = this.aim.pitch - normCounts(dy) * k;
+    this.aim.yaw -= normCounts(dx) * k;
     this.aim.pitch = pitch > 89 ? 89 : pitch < -89 ? -89 : pitch;
   }
 

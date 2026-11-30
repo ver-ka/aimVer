@@ -38,6 +38,20 @@ describe('gridshot', () => {
     expect(new Set(keys).size).toBe(3);
   });
 
+  it('a respawn never lands on the cell it left or on another live target', () => {
+    const run = new Run(cfg);
+    let t = 0;
+    for (let i = 0; i < 200; i++) {
+      const idx = i % 3;
+      const before = cellKey(run.targets()[idx]);
+      aimAt(run, run.targets()[idx], (t += 5));
+      expect(run.down((t += 5))).toBe(true);
+      const keys = run.targets().map(cellKey);
+      expect(keys[idx]).not.toBe(before);
+      expect(new Set(keys).size).toBe(3);
+    }
+  });
+
   it('miss counts a shot and leaves targets alone', () => {
     const run = new Run(cfg);
     const before = run.targets().map((t) => ({ ...t }));

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Run } from './run';
-import type { RunConfig } from './types';
+import { TICK_MS, type RunConfig } from './types';
 
 const cfg: RunConfig = { drill: 'gridshot', seed: 9, durationMs: 1000, degPerCount: 0.01 };
 
@@ -25,6 +25,37 @@ describe('Run', () => {
     const run = new Run(cfg);
     expect(run.down(cfg.durationMs)).toBe(false);
     expect(run.result().shots).toBe(0);
+  });
+
+  it('ignores move at t >= durationMs', () => {
+    const run = new Run(cfg);
+    run.move(cfg.durationMs, 500, 500);
+    expect(run.aim).toEqual({ yaw: 0, pitch: 0 });
+  });
+
+  it('runs exactly floor(min(t, durationMs) / TICK_MS) ticks however advance is called', () => {
+    const make = () => {
+      const count = { n: 0 };
+      const run = new Run(cfg, () => ({
+        targets: () => [],
+        onDown: () => false,
+        onTick: () => { count.n++; },
+        result: (durationMs) => ({ drill: 'gridshot', durationMs, score: 0, hits: 0, shots: 0, accuracy: 0 }),
+      }));
+      return { run, count };
+    };
+    const a = make();
+    for (let t = 0; t <= 400; t += 0.7) {
+      a.run.advance(t);
+      expect(a.count.n).toBe(Math.floor(t / TICK_MS));
+    }
+    const b = make();
+    b.run.advance(1.9);
+    expect(b.count.n).toBe(0);
+    b.run.advance(5000);
+    expect(b.count.n).toBe(cfg.durationMs / TICK_MS);
+    b.run.advance(9000);
+    expect(b.count.n).toBe(cfg.durationMs / TICK_MS);
   });
 
   it('is unaffected by extra advance calls', () => {

@@ -12,6 +12,13 @@ export function aimDir(aim: Aim, out: Vec3): Vec3 {
   return out;
 }
 
+/** Whole mouse counts: nearest integer, NaN to 0, clamped to int32. */
+export function normCounts(n: number): number {
+  if (n !== n) return 0;
+  const r = Math.round(n);
+  return r > 2147483647 ? 2147483647 : r < -2147483648 ? -2147483648 : r;
+}
+
 /** Ray from EYE along unit vector `dir` against the target sphere. */
 export function rayHitsSphere(dir: Vec3, t: Target): boolean {
   const cx = t.x - EYE.x;

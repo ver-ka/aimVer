@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { anglesTo } from './math';
+import { anglesTo, normCounts } from './math';
 import { LogWriter, replay } from './log';
 import { Run } from './run';
 import type { RunConfig } from './types';
@@ -25,6 +25,46 @@ describe('log', () => {
     expect(live.hits).toBeGreaterThanOrEqual(20);
     expect(live.shots).toBeGreaterThan(live.hits);
     expect(replay(w.finish())).toEqual(live);
+  });
+
+  it('replays fractional, NaN and out-of-range counts exactly', () => {
+    const run = new Run(cfg);
+    const w = new LogWriter(cfg);
+    const moves: [number, number][] = [[1.5, -2.5], [0.4, 0.4], [NaN, 7], [3e10, -3e10], [-0.6, Infinity]];
+    let t = 0;
+    for (const [dx, dy] of moves) {
+      t += 5;
+      run.move(t, dx, dy);
+      w.move(t, dx, dy);
+    }
+    const counts = moves.map(([dx, dy]) => [normCounts(dx), normCounts(dy)]);
+    expect(counts[0]).toEqual([2, -2]);
+    expect(counts[1]).toEqual([0, 0]);
+    expect(counts[2]).toEqual([0, 7]);
+    let yaw = 0;
+    let pitch = 0;
+    for (const [dx, dy] of counts) {
+      yaw -= dx * cfg.degPerCount;
+      pitch = Math.max(-89, Math.min(89, pitch - dy * cfg.degPerCount));
+    }
+    expect(run.aim.yaw).toBe(yaw);
+    expect(run.aim.pitch).toBe(pitch);
+    run.down(t + 5);
+    w.down(t + 5);
+    run.advance(cfg.durationMs);
+    expect(replay(w.finish())).toEqual(run.result());
+  });
+
+  it('copies cfg so later mutation cannot change a replay', () => {
+    const c = { ...cfg };
+    const w = new LogWriter(c);
+    w.down(10);
+    const log = w.finish();
+    const before = replay(log);
+    c.seed = 999;
+    c.durationMs = 5;
+    expect(log.cfg).toEqual(cfg);
+    expect(replay(log)).toEqual(before);
   });
 
   it('round-trips 3000 events', () => {

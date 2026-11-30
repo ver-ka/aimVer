@@ -1,3 +1,4 @@
+import { normCounts } from './math';
 import { Run } from './run';
 import type { RunConfig, RunResult } from './types';
 
@@ -18,10 +19,14 @@ export class LogWriter {
   private dy = new Int32Array(1024);
   private kind = new Uint8Array(1024);
 
-  constructor(private readonly cfg: RunConfig) {}
+  private readonly cfg: RunConfig;
+
+  constructor(cfg: RunConfig) {
+    this.cfg = { ...cfg };
+  }
 
   move(t: number, dx: number, dy: number): void {
-    this.push(t, dx, dy, 0);
+    this.push(t, normCounts(dx), normCounts(dy), 0);
   }
 
   down(t: number): void {

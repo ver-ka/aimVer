@@ -33,5 +33,5 @@ export interface DrillLogic {
   result(durationMs: number): RunResult;
 }
 
-export const EYE: Readonly<Vec3> = { x: 0, y: 2.6, z: 0 };
+export const EYE = { x: 0, y: 2.6, z: 0 } as const;
 export const TICK_MS = 2;

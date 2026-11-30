@@ -27,16 +27,17 @@ export function createGridshot(cfg: RunConfig, rng: () => number): DrillLogic {
     return true;
   };
 
-  const pickCell = (exclude: number): number => {
+  // The caller's own cell is still occupied here, so a respawn never lands on it.
+  const pickCell = (): number => {
     for (;;) {
       const c = Math.floor(rng() * CELLS);
-      if (c !== exclude && isFree(c)) return c;
+      if (isFree(c)) return c;
     }
   };
 
   for (let i = 0; i < LIVE; i++) {
     const target: Target = { id: 0, x: 0, y: 0, z: Z, r: RADIUS };
-    const cell = pickCell(-1);
+    const cell = pickCell();
     cellOf.push(cell);
     place(target, cell);
     list.push(target);
@@ -50,7 +51,7 @@ export function createGridshot(cfg: RunConfig, rng: () => number): DrillLogic {
       for (let i = 0; i < list.length; i++) {
         if (!rayHitsSphere(dir, list[i])) continue;
         hits++;
-        const cell = pickCell(cellOf[i]);
+        const cell = pickCell();
         cellOf[i] = cell;
         place(list[i], cell);
         return true;
