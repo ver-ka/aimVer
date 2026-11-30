@@ -1,0 +1,64 @@
+import { createGridshot } from './drills/gridshot';
+import { mulberry32 } from './rng';
+import { TICK_MS, type Aim, type DrillId, type DrillLogic, type RunConfig, type RunResult, type Target } from './types';
+
+type DrillFactory = (cfg: RunConfig, rng: () => number) => DrillLogic;
+
+/** Adding a drill is one entry here. */
+const DRILLS: Partial<Record<DrillId, DrillFactory>> = {
+  gridshot: createGridshot,
+};
+
+export class Run {
+  readonly cfg: RunConfig;
+  readonly aim: Aim = { yaw: 0, pitch: 0 };
+  private done = false;
+  private readonly drill: DrillLogic;
+  private ticks = 0;
+
+  constructor(cfg: RunConfig) {
+    const factory = DRILLS[cfg.drill];
+    if (!factory) throw new Error(`drill not registered: ${cfg.drill}`);
+    this.cfg = cfg;
+    this.drill = factory(cfg, mulberry32(cfg.seed));
+  }
+
+  get finished(): boolean {
+    return this.done;
+  }
+
+  targets(): readonly Target[] {
+    return this.drill.targets();
+  }
+
+  move(t: number, dx: number, dy: number): void {
+    this.advance(t);
+    if (this.done) return;
+    const k = this.cfg.degPerCount;
+    const pitch = this.aim.pitch - dy * k;
+    this.aim.yaw -= dx * k;
+    this.aim.pitch = pitch > 89 ? 89 : pitch < -89 ? -89 : pitch;
+  }
+
+  down(t: number): boolean {
+    this.advance(t);
+    if (this.done) return false;
+    return this.drill.onDown(t, this.aim);
+  }
+
+  advance(t: number): void {
+    if (this.done) return;
+    const end = this.cfg.durationMs;
+    const limit = t < end ? t : end;
+    const target = Math.floor(limit / TICK_MS);
+    while (this.ticks < target) {
+      this.ticks++;
+      this.drill.onTick(this.ticks * TICK_MS, this.aim);
+    }
+    if (t >= end) this.done = true;
+  }
+
+  result(): RunResult {
+    return this.drill.result(this.cfg.durationMs);
+  }
+}

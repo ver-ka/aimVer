@@ -1,0 +1,36 @@
+import { EYE, type Aim, type Target, type Vec3 } from './types';
+
+const DEG = Math.PI / 180;
+
+export function aimDir(aim: Aim, out: Vec3): Vec3 {
+  const yaw = aim.yaw * DEG;
+  const pitch = aim.pitch * DEG;
+  const cp = Math.cos(pitch);
+  out.x = -Math.sin(yaw) * cp;
+  out.y = Math.sin(pitch);
+  out.z = -Math.cos(yaw) * cp;
+  return out;
+}
+
+/** Ray from EYE along unit vector `dir` against the target sphere. */
+export function rayHitsSphere(dir: Vec3, t: Target): boolean {
+  const cx = t.x - EYE.x;
+  const cy = t.y - EYE.y;
+  const cz = t.z - EYE.z;
+  const proj = dir.x * cx + dir.y * cy + dir.z * cz;
+  if (proj < 0) return false;
+  const d2 = cx * cx + cy * cy + cz * cz - proj * proj;
+  return d2 <= t.r * t.r;
+}
+
+/** Aim that points from EYE at a point. */
+export function anglesTo(x: number, y: number, z: number): Aim {
+  const dx = x - EYE.x;
+  const dy = y - EYE.y;
+  const dz = z - EYE.z;
+  const len = Math.hypot(dx, dy, dz);
+  return {
+    yaw: Math.atan2(-dx, -dz) / DEG,
+    pitch: len === 0 ? 0 : Math.asin(dy / len) / DEG,
+  };
+}
