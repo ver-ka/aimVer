@@ -17,7 +17,7 @@ function makeCtx() {
       sources.push(s);
       return s;
     }),
-    decodeAudioData: vi.fn(() => Promise.reject(new Error('bad'))),
+    decodeAudioData: vi.fn((): Promise<unknown> => Promise.reject(new Error('bad'))),
   };
   return { ctx: ctx as unknown as AudioContext, raw: ctx, gain, sources };
 }
@@ -77,7 +77,7 @@ describe('createSfx', () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(4) })));
     const { ctx, raw, sources } = makeCtx();
     const decoded = { decoded: true };
-    raw.decodeAudioData = vi.fn(async () => decoded);
+    raw.decodeAudioData = vi.fn(async (): Promise<unknown> => decoded);
     const sfx = await createSfx(ctx);
     sfx.play('move');
     expect(sources[0].buffer).toBe(decoded);
