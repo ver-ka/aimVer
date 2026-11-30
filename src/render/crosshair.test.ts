@@ -77,7 +77,7 @@ describe('symmetry and degenerate shapes', () => {
     [2, 3, 1],
     [2, 2, 3],
     [3, 3, 3],
-    [7, 4, 2],
+    [1, 4, 2],
     [4, 5, 3],
   ];
   it.each(combos)('inner thickness %i, dot size %i, outline thickness %i is mirror-symmetric', (t, d, o) => {
