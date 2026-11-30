@@ -71,7 +71,76 @@ describe('crosshairRects', () => {
   });
 });
 
+describe('symmetry and degenerate shapes', () => {
+  const combos: [number, number, number][] = [
+    [3, 2, 1],
+    [2, 3, 1],
+    [2, 2, 3],
+    [3, 3, 3],
+    [7, 4, 2],
+    [4, 5, 3],
+  ];
+  it.each(combos)('inner thickness %i, dot size %i, outline thickness %i is mirror-symmetric', (t, d, o) => {
+    const s = base();
+    s.inner.thickness = t;
+    s.dot.on = true;
+    s.dot.size = d;
+    s.outline.thickness = o;
+    const r = crosshairRects(s);
+    expect(r).toHaveLength(10);
+    const key = (x: number, y: number, w: number, h: number, f: string) => `${x},${y},${w},${h},${f}`;
+    const set = new Set(r.map((q) => key(q.x, q.y, q.w, q.h, q.fill)));
+    for (const q of r) {
+      // every rect is centred on both axes of its own midline or mirrored by a partner
+      const mx = key(-(q.x + q.w), q.y, q.w, q.h, q.fill);
+      const my = key(q.x, -(q.y + q.h), q.w, q.h, q.fill);
+      expect(set.has(mx)).toBe(true);
+      expect(set.has(my)).toBe(true);
+      const horizontal = q.w > q.h;
+      const vertical = q.h > q.w;
+      if (horizontal) expect(q.y).toBe(-(q.y + q.h));
+      if (vertical) expect(q.x).toBe(-(q.x + q.w));
+    }
+    for (const q of r.filter((x) => x.w === x.h)) {
+      expect(q.x).toBe(-(q.x + q.w));
+      expect(q.y).toBe(-(q.y + q.h));
+    }
+  });
+
+  it('odd thickness keeps exact half-pixel coordinates', () => {
+    const s = base();
+    s.inner.thickness = 3;
+    expect(crosshairRects(s)).toContainEqual({ x: 2, y: -1.5, w: 5, h: 3, fill: '#98c379', opacity: 1 });
+  });
+
+  it('skips zero-size shapes and their outlines', () => {
+    const a = base();
+    a.inner.length = 0;
+    expect(crosshairRects(a)).toEqual([]);
+    const b = base();
+    b.inner.thickness = 0;
+    expect(crosshairRects(b)).toEqual([]);
+    const c = base();
+    c.inner.on = false;
+    c.dot.on = true;
+    c.dot.size = 0;
+    expect(crosshairRects(c)).toEqual([]);
+  });
+});
+
 describe('mountCrosshair', () => {
+  it('makes a static element positioned and leaves a positioned one alone', () => {
+    const a = document.createElement('div');
+    document.body.appendChild(a);
+    mountCrosshair(a, base());
+    expect(a.style.position).toBe('relative');
+    const b = document.createElement('div');
+    b.style.position = 'absolute';
+    document.body.appendChild(b);
+    mountCrosshair(b, base());
+    expect(b.style.position).toBe('absolute');
+  });
+
   it('mounting twice leaves exactly one svg child', () => {
     const el = document.createElement('div');
     mountCrosshair(el, base());

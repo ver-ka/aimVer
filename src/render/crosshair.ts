@@ -11,12 +11,14 @@ export interface CrosshairRect {
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
+// Coordinates are exact and symmetric about the mount centre (0, 0). Odd sizes
+// therefore land on half pixels; their rasterisation is left to the browser.
 export function crosshairRects(s: CrosshairSettings): CrosshairRect[] {
-  const shapes: { x: number; y: number; w: number; h: number; opacity: number }[] = [];
+  const all: { x: number; y: number; w: number; h: number; opacity: number }[] = [];
 
   if (s.inner.on) {
     const { length: l, thickness: t, offset: o, opacity } = s.inner;
-    shapes.push(
+    all.push(
       { x: o, y: -t / 2, w: l, h: t, opacity },
       { x: -o - l, y: -t / 2, w: l, h: t, opacity },
       { x: -t / 2, y: -o - l, w: t, h: l, opacity },
@@ -25,9 +27,10 @@ export function crosshairRects(s: CrosshairSettings): CrosshairRect[] {
   }
   if (s.dot.on) {
     const { size, opacity } = s.dot;
-    shapes.push({ x: -size / 2, y: -size / 2, w: size, h: size, opacity });
+    all.push({ x: -size / 2, y: -size / 2, w: size, h: size, opacity });
   }
 
+  const shapes = all.filter((r) => r.w > 0 && r.h > 0);
   const out: CrosshairRect[] = [];
   if (s.outline.on) {
     const g = s.outline.thickness;
@@ -41,6 +44,7 @@ export function crosshairRects(s: CrosshairSettings): CrosshairRect[] {
 
 export function mountCrosshair(el: HTMLElement, s: CrosshairSettings): void {
   const svg = document.createElementNS(SVG_NS, 'svg');
+  if (getComputedStyle(el).position === 'static' || getComputedStyle(el).position === '') el.style.position = 'relative';
   svg.setAttribute('width', '1');
   svg.setAttribute('height', '1');
   svg.setAttribute('shape-rendering', 'crispEdges');
