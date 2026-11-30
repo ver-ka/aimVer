@@ -1,0 +1,116 @@
+import 'fake-indexeddb/auto';
+import { IDBFactory } from 'fake-indexeddb';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { RunLog } from '../sim';
+import { MAX_LOGS, bestScore, getLog, listRuns, saveRun, type RunSummary } from './history';
+
+function summary(i: number, over: Partial<RunSummary> = {}): RunSummary {
+  return {
+    id: `run-${String(i).padStart(3, '0')}`,
+    at: new Date(1_700_000_000_000 + i * 1000).toISOString(),
+    drill: 'gridshot',
+    durationMs: 30000,
+    seed: i,
+    score: i * 10,
+    hits: i,
+    shots: i + 1,
+    accuracy: 0.5,
+    mouseId: 'm',
+    mouseName: 'mouse',
+    dpi: 800,
+    cm360: 34,
+    gameId: null,
+    raw: true,
+    ...over,
+  };
+}
+
+function log(n: number): RunLog {
+  const t = new Float64Array(n);
+  const dx = new Int32Array(n);
+  const dy = new Int32Array(n);
+  const kind = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    t[i] = i * 8.5;
+    dx[i] = i - 3;
+    dy[i] = 3 - i;
+    kind[i] = i % 2;
+  }
+  return { cfg: { drill: 'gridshot', seed: 1, durationMs: 30000, degPerCount: 0.01 }, n, t, dx, dy, kind };
+}
+
+describe('history', () => {
+  beforeEach(() => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('saves and lists a run', async () => {
+    const s = summary(1);
+    expect(await saveRun(s, log(4))).toBe(true);
+    expect(await listRuns()).toEqual([s]);
+  });
+
+  it('lists newest first', async () => {
+    await saveRun(summary(1), log(1));
+    await saveRun(summary(2), log(1));
+    expect((await listRuns()).map((r) => r.seed)).toEqual([2, 1]);
+  });
+
+  it('bestScore is per drill and duration', async () => {
+    await saveRun(summary(1, { score: 100 }), log(1));
+    await saveRun(summary(2, { score: 300 }), log(1));
+    await saveRun(summary(3, { score: 900, drill: 'flicks' }), log(1));
+    await saveRun(summary(4, { score: 800, durationMs: 60000 }), log(1));
+    expect(await bestScore('gridshot', 30000)).toBe(300);
+    expect(await bestScore('gridshot', 60000)).toBe(800);
+    expect(await bestScore('tracking', 30000)).toBeNull();
+  });
+
+  it('prunes logs beyond MAX_LOGS but keeps summaries', async () => {
+    expect(MAX_LOGS).toBe(50);
+    for (let i = 1; i <= 55; i++) await saveRun(summary(i), log(2));
+    expect(await listRuns()).toHaveLength(55);
+    for (let i = 1; i <= 5; i++) expect(await getLog(`run-${String(i).padStart(3, '0')}`)).toBeNull();
+    for (let i = 6; i <= 55; i++) expect(await getLog(`run-${String(i).padStart(3, '0')}`)).not.toBeNull();
+  });
+
+  it('getLog returns equal typed arrays', async () => {
+    const l = log(6);
+    await saveRun(summary(1), l);
+    const got = await getLog('run-001');
+    expect(got).not.toBeNull();
+    expect(got!.n).toBe(6);
+    expect(got!.cfg).toEqual(l.cfg);
+    expect(got!.t).toBeInstanceOf(Float64Array);
+    expect(got!.dx).toBeInstanceOf(Int32Array);
+    expect(got!.kind).toBeInstanceOf(Uint8Array);
+    expect(Array.from(got!.t)).toEqual(Array.from(l.t));
+    expect(Array.from(got!.dx)).toEqual(Array.from(l.dx));
+    expect(Array.from(got!.dy)).toEqual(Array.from(l.dy));
+    expect(Array.from(got!.kind)).toEqual(Array.from(l.kind));
+  });
+
+  it('stores only the used length', async () => {
+    const l = log(4);
+    const big: RunLog = { ...l, t: new Float64Array(64), dx: new Int32Array(64), dy: new Int32Array(64), kind: new Uint8Array(64) };
+    big.t.set(l.t);
+    await saveRun(summary(1), big);
+    const got = await getLog('run-001');
+    expect(got!.t.length).toBe(4);
+  });
+
+  it('returns null for an unknown log', async () => {
+    expect(await getLog('nope')).toBeNull();
+  });
+
+  it('degrades without indexedDB', async () => {
+    vi.stubGlobal('indexedDB', undefined);
+    expect(await saveRun(summary(1), log(1))).toBe(false);
+    expect(await listRuns()).toEqual([]);
+    expect(await bestScore('gridshot', 30000)).toBeNull();
+    expect(await getLog('x')).toBeNull();
+  });
+});
