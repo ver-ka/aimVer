@@ -1,5 +1,6 @@
 import { createFlicks } from './drills/flicks';
 import { createGridshot } from './drills/gridshot';
+import { createTracking } from './drills/tracking';
 import { normCounts } from './math';
 import { mulberry32 } from './rng';
 import { TICK_MS, type Aim, type DrillId, type DrillLogic, type RunConfig, type RunResult, type Target } from './types';
@@ -10,6 +11,7 @@ export type DrillFactory = (cfg: RunConfig, rng: () => number) => DrillLogic;
 const DRILLS: Partial<Record<DrillId, DrillFactory>> = {
   gridshot: createGridshot,
   flicks: createFlicks,
+  tracking: createTracking,
 };
 
 export class Run {

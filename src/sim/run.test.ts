@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Run } from './run';
-import { TICK_MS, type RunConfig } from './types';
+import { TICK_MS, type DrillId, type RunConfig } from './types';
 
 const cfg: RunConfig = { drill: 'gridshot', seed: 9, durationMs: 1000, degPerCount: 0.01 };
 
@@ -74,7 +74,10 @@ describe('Run', () => {
     expect(drive(true)).toEqual(drive(false));
   });
 
-  it('throws for unregistered drills', () => {
-    expect(() => new Run({ ...cfg, drill: 'tracking' })).toThrow(/tracking/);
+  it('registers every drill and throws for an unknown id', () => {
+    for (const drill of ['gridshot', 'flicks', 'tracking'] as const) {
+      expect(() => new Run({ ...cfg, drill })).not.toThrow();
+    }
+    expect(() => new Run({ ...cfg, drill: 'nope' as DrillId })).toThrow(/nope/);
   });
 });
