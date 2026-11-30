@@ -1,5 +1,7 @@
 'use client';
 
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createSfx, type Sfx } from '../../../audio/sfx';
 import { startSession, type Session, type SessionEnd } from '../../../game/session';
@@ -88,6 +90,7 @@ function applySound(sfx: Sfx, s: Settings): void {
 }
 
 export default function PlayClient({ drill }: { drill: DrillId }) {
+  const router = useRouter();
   const [mode] = useState(readMode);
   const [initialSettings] = useState(loadSettings);
   const durationMs = mode.ms ?? initialSettings.durationMs;
@@ -105,6 +108,8 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
   const [best, setBest] = useState<number | null>(null);
   const [result, setResult] = useState<ResultView | null>(null);
   const [debug, setDebug] = useState(false);
+  // The start prompt is shown only once the engine exists, so a click can never be swallowed.
+  const [ready, setReady] = useState(false);
 
   // Arena, input and listeners live outside React state for the page's lifetime.
   useEffect(() => {
@@ -120,6 +125,7 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
     const e: Engine = { arena, input, session: null, audio: null, sfx: null, starting: false, runId: 0 };
     engine.current = e;
     setRawMissing(!input.supportsRaw());
+    setReady(true);
 
     // Idle view: the drill's opening layout, straight ahead.
     const preview = new Run({ drill, seed: mode.seed, durationMs: 1, degPerCount: 1 });
@@ -151,6 +157,7 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
       void e.audio?.close();
       if (mode.e2e) delete window.__aimverInput;
       engine.current = null;
+      setReady(false);
     };
   }, [drill, durationMs, initialSettings, mode]);
 
@@ -252,12 +259,17 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
         else void document.documentElement.requestFullscreen().catch(() => undefined);
         return;
       }
+      if (ev.code === 'Escape') {
+        // During a run the browser consumes Esc to release the lock; only a press with no run live leaves.
+        if (view !== 'playing' && !ev.repeat && !engine.current?.session) router.push('/');
+        return;
+      }
       if (ev.code === 'Tab') ev.preventDefault();
       if ((ev.code === 'KeyR' || ev.code === 'Tab') && view !== 'playing') void start();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [start, view]);
+  }, [start, view, router]);
 
   return (
     <div ref={stage} style={{ ...fill, overflow: 'hidden', userSelect: 'none', background: 'var(--bg2)' }}>
@@ -274,12 +286,21 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
       )}
       {debug && <DebugOverlay stats={stats} />}
       {view === 'overlay' && (
-        <div data-testid="overlay" onClick={() => void start()} style={{ ...fill, ...panel, cursor: 'pointer' }}>
+        <div data-testid="overlay" onClick={ready ? () => void start() : undefined} style={{ ...fill, ...panel, cursor: ready ? 'pointer' : 'default' }}>
           <div style={{ textAlign: 'center' }}>
             <h1 style={title}>{drill}</h1>
             <p style={{ margin: 0, color: 'var(--dim)' }}>
-              <b style={{ color: 'var(--blue)', fontWeight: 500 }}>click</b> to start
+              {ready ? (
+                <>
+                  <b style={{ color: 'var(--blue)', fontWeight: 500 }}>click</b> to start
+                </>
+              ) : (
+                '-'
+              )}
             </p>
+            <Link href="/" onClick={(ev) => ev.stopPropagation()} style={homeLink}>
+              home
+            </Link>
             {best !== null && (
               <p style={{ margin: '18px 0 0', color: 'var(--dim)', fontSize: 12 }}>
                 best <span data-testid="overlay-best" style={{ color: 'var(--hi)' }}>{formatScore(drill, best)}</span>
@@ -307,11 +328,14 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
             <button type="button" onClick={() => void start()} style={button}>
               restart
             </button>
+            <Link href="/" style={homeLink}>
+              home
+            </Link>
           </div>
         </div>
       )}
       <div style={{ position: 'fixed', bottom: 14, left: 20, color: 'var(--dim)', fontSize: 12, pointerEvents: 'none' }}>
-        <b style={keyStyle}>R</b> restart &nbsp; <b style={keyStyle}>F</b> fullscreen &nbsp; <b style={keyStyle}>esc</b> exit
+        <b style={keyStyle}>R</b> restart &nbsp; <b style={keyStyle}>F</b> fullscreen &nbsp; <b style={keyStyle}>esc</b> {view === 'playing' ? 'exit' : 'home'}
       </div>
     </div>
   );
@@ -334,6 +358,7 @@ const panel: React.CSSProperties = {
   background: 'rgba(33, 37, 43, 0.72)',
 };
 const title: React.CSSProperties = { margin: '0 0 6px', fontSize: 30, color: 'var(--hi)', fontWeight: 500 };
+const homeLink: React.CSSProperties = { display: 'inline-block', marginTop: 14, color: 'var(--dim)', textDecoration: 'none', fontSize: 12 };
 const keyStyle: React.CSSProperties = { color: 'var(--fg)', fontWeight: 500 };
 const button: React.CSSProperties = {
   font: 'inherit',

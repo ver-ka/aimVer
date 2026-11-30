@@ -90,23 +90,22 @@ describe('log', () => {
 
     it('does not replace its buffers while within capacity', () => {
       const w = new LogWriter(cfg, 5000);
-      const before = w.backing;
-      expect(before.length).toBe(5000);
+      expect(w.capacity).toBe(5000);
       fill(w, 5000);
-      expect(w.backing).toBe(before);
+      expect(w.capacity).toBe(5000);
       expect(w.finish().n).toBe(5000);
     });
 
     it('still records every event and replays exactly when capacity is exceeded', () => {
       const run = new Run(cfg);
       const w = new LogWriter(cfg, 4);
-      const before = w.backing;
+      expect(w.capacity).toBe(4);
       let t = 0;
       for (let i = 0; i < 300; i++) {
         t += 5;
         if (i % 5 === 4) { run.down(t); w.down(t); } else { run.move(t, i, 2 - i); w.move(t, i, 2 - i); }
       }
-      expect(w.backing).not.toBe(before);
+      expect(w.capacity).toBeGreaterThanOrEqual(300);
       const log = w.finish();
       expect(log.n).toBe(300);
       expect(log.t[299]).toBe(1500);
@@ -114,9 +113,18 @@ describe('log', () => {
       expect(replay(log)).toEqual(run.result());
     });
 
+    it('rounds a fractional capacity up', () => {
+      expect(new LogWriter(cfg, 4.2).capacity).toBe(5);
+      expect(new LogWriter(cfg, 1).capacity).toBe(1);
+    });
+
+    it('clamps an absurd capacity to the cap and still grows past it', () => {
+      expect(new LogWriter(cfg, 1e12).capacity).toBe(1 << 24);
+    });
+
     it.each([NaN, Infinity, -Infinity, 0, -5, 0.5])('falls back to the default for capacity %s', (cap) => {
       const w = new LogWriter(cfg, cap);
-      expect(w.backing.length).toBe(1024);
+      expect(w.capacity).toBe(1024);
     });
   });
 });

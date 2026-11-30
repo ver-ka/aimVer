@@ -13,7 +13,8 @@ export interface RunLog {
 }
 
 const DEFAULT_CAPACITY = 1024;
-const MAX_CAPACITY = 1 << 26;
+// Only guards against a RangeError from an absurd request; growth by doubling still applies beyond it.
+const MAX_CAPACITY = 1 << 24;
 
 export class LogWriter {
   private n = 0;
@@ -35,9 +36,9 @@ export class LogWriter {
     this.kind = new Uint8Array(size);
   }
 
-  /** Read-only view of the time buffer's backing store, for asserting it is not replaced. */
-  get backing(): Float64Array {
-    return this.t;
+  /** Currently allocated event slots; changes only when the buffers are replaced. */
+  get capacity(): number {
+    return this.t.length;
   }
 
   move(t: number, dx: number, dy: number): void {

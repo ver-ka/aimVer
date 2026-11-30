@@ -3,8 +3,12 @@ import { degPerCount } from '../src/sens';
 import { anglesTo, Run } from '../src/sim';
 import { DEFAULT_SETTINGS } from '../src/store';
 
+/** Short run for tests that only wait for the result. */
 const MS = 1500;
 const URL = `/play/gridshot?e2e=1&seed=1&ms=${MS}`;
+/** Runs whose scripted input must not race the end of the run, even on a loaded machine. */
+const SCRIPTED_MS = 8000;
+const SCRIPTED_URL = `/play/gridshot?e2e=1&seed=1&ms=${SCRIPTED_MS}`;
 
 /** Saved run count, read straight from IndexedDB without creating the database. */
 function savedRuns(page: Page): Promise<number> {
@@ -33,18 +37,19 @@ function savedRuns(page: Page): Promise<number> {
 }
 
 async function startRun(page: Page): Promise<void> {
+  // The prompt is rendered only once the engine is ready, so seeing it means a click will start.
+  await expect(page.getByText('click to start')).toBeVisible();
   await page.getByTestId('overlay').click();
   await expect(page.getByTestId('overlay')).toBeHidden();
 }
 
 test('gridshot plays to a result and records a personal best', async ({ page }) => {
-  await page.goto(URL);
-  await expect(page.getByText('click to start')).toBeVisible();
+  await page.goto(SCRIPTED_URL);
   await startRun(page);
 
   // Mirror the run locally (same seed and sens) to aim at each target in turn.
   const k = degPerCount(DEFAULT_SETTINGS.cm360, DEFAULT_SETTINGS.mice[0].dpi);
-  const mirror = new Run({ drill: 'gridshot', seed: 1, durationMs: MS, degPerCount: k });
+  const mirror = new Run({ drill: 'gridshot', seed: 1, durationMs: SCRIPTED_MS, degPerCount: k });
   const script: [number, number][] = [];
   for (let i = 0; i < 5; i++) {
     const t = mirror.targets()[0];
@@ -68,7 +73,7 @@ test('gridshot plays to a result and records a personal best', async ({ page }) 
   }, script);
   await expect(page.getByTestId('hud-primary')).toHaveText('5');
 
-  await expect(page.getByTestId('result')).toBeVisible({ timeout: MS + 5000 });
+  await expect(page.getByTestId('result')).toBeVisible({ timeout: SCRIPTED_MS + 5000 });
   const score = await page.getByTestId('result-score').textContent();
   expect(Number(score)).toBeGreaterThan(0);
   expect(score).toBe((5 * (5 / 6)).toFixed(1));
@@ -82,7 +87,7 @@ test('gridshot plays to a result and records a personal best', async ({ page }) 
 });
 
 test('losing the lock mid-run returns to the overlay and saves nothing', async ({ page }) => {
-  await page.goto(URL);
+  await page.goto(SCRIPTED_URL);
   const before = await savedRuns(page);
   await startRun(page);
   await page.evaluate(() => {
@@ -92,7 +97,7 @@ test('losing the lock mid-run returns to the overlay and saves nothing', async (
     input.loseLock();
   });
   await expect(page.getByTestId('overlay')).toBeVisible();
-  await page.waitForTimeout(MS + 500);
+  await page.waitForTimeout(SCRIPTED_MS + 500);
   await expect(page.getByTestId('result')).toBeHidden();
   expect(await savedRuns(page)).toBe(before);
 });
@@ -178,4 +183,52 @@ test('a failed save still shows the result, without a new best', async ({ page }
 test('an unknown drill shows not found', async ({ page }) => {
   await page.goto('/play/nope');
   await expect(page.getByText('not found')).toBeVisible();
+});
+
+test('a click as early as possible after navigation still starts a run', async ({ page }) => {
+  await page.goto(URL, { waitUntil: 'commit' });
+  // Poll for the prompt and click the instant it exists; it is rendered only once the engine is ready.
+  await page.getByText('click to start').click();
+  await expect(page.getByTestId('overlay')).toBeHidden();
+  await expect(page.getByTestId('hud-time')).toBeVisible();
+  await expect(page.getByTestId('result')).toBeVisible({ timeout: MS + 5000 });
+});
+
+test('esc on the overlay goes home', async ({ page }) => {
+  await page.goto(URL);
+  await expect(page.getByText('click to start')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(/\/$/);
+});
+
+test('esc on the result view goes home', async ({ page }) => {
+  await page.goto(URL);
+  await startRun(page);
+  await expect(page.getByTestId('result')).toBeVisible({ timeout: MS + 5000 });
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(/\/$/);
+});
+
+test('the home link on the overlay navigates without starting or saving a run', async ({ page }) => {
+  await page.goto(URL);
+  await expect(page.getByText('click to start')).toBeVisible();
+  await page.getByRole('link', { name: 'home' }).click();
+  await expect(page).toHaveURL(/\/$/);
+  expect(await savedRuns(page)).toBe(0);
+});
+
+test('the home link on the result view navigates home', async ({ page }) => {
+  await page.goto(URL);
+  await startRun(page);
+  await expect(page.getByTestId('result')).toBeVisible({ timeout: MS + 5000 });
+  await page.getByRole('link', { name: 'home' }).click();
+  await expect(page).toHaveURL(/\/$/);
+});
+
+test('esc delivered to the page during a run does not leave it', async ({ page }) => {
+  await page.goto(SCRIPTED_URL);
+  await startRun(page);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('hud-time')).toBeVisible();
+  await expect(page).toHaveURL(/\/play\/gridshot/);
 });
