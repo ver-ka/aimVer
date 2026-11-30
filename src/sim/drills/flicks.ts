@@ -8,6 +8,19 @@ const PITCH = 12;
 const MIN_DEG = 8;
 const RADII = [0.25, 0.35, 0.5] as const;
 
+/** Trial geometry in the (yaw, pitch) plane: distance from spawn aim to centre, and the click's signed offset from the centre along that axis (overshoot positive). */
+export function measureTrial(
+  fromYaw: number, fromPitch: number, tYaw: number, tPitch: number,
+  clickYaw: number, clickPitch: number,
+  out: { distanceDeg: number; errDeg: number },
+): void {
+  const ay = tYaw - fromYaw;
+  const ap = tPitch - fromPitch;
+  const d = Math.hypot(ay, ap);
+  out.distanceDeg = d;
+  out.errDeg = d === 0 ? 0 : ((clickYaw - tYaw) * ay + (clickPitch - tPitch) * ap) / d;
+}
+
 export function createFlicks(cfg: RunConfig, rng: () => number): DrillLogic {
   const target: Target = { id: 0, x: 0, y: 0, z: 0, r: RADII[0] };
   const list: readonly Target[] = [target];
@@ -21,11 +34,13 @@ export function createFlicks(cfg: RunConfig, rng: () => number): DrillLogic {
   let hits = 0;
   let shots = 0;
 
-  // Per-trial data in growable typed arrays (doubling, like LogWriter).
+  // Per-trial data in typed arrays sized once for the run; clicks beyond capacity are ignored.
   let n = 0;
-  let dist = new Float64Array(256);
-  let mt = new Float64Array(256);
-  let err = new Float64Array(256);
+  const cap = Math.ceil(cfg.durationMs / 20) + 1;
+  const dist = new Float64Array(cap);
+  const mt = new Float64Array(cap);
+  const err = new Float64Array(cap);
+  const scratch = { distanceDeg: 0, errDeg: 0 };
 
   const spawn = (t: number, aim: Aim): void => {
     for (;;) {
@@ -49,24 +64,10 @@ export function createFlicks(cfg: RunConfig, rng: () => number): DrillLogic {
   };
 
   const record = (t: number, aim: Aim): void => {
-    if (n === dist.length) {
-      const size = n * 2;
-      const grow = (a: Float64Array<ArrayBuffer>): Float64Array<ArrayBuffer> => {
-        const b = new Float64Array(size);
-        b.set(a);
-        return b;
-      };
-      dist = grow(dist);
-      mt = grow(mt);
-      err = grow(err);
-    }
-    const ay = tAim.yaw - fromYaw;
-    const ap = tAim.pitch - fromPitch;
-    const d = Math.hypot(ay, ap);
-    dist[n] = d;
+    measureTrial(fromYaw, fromPitch, tAim.yaw, tAim.pitch, aim.yaw, aim.pitch, scratch);
+    dist[n] = scratch.distanceDeg;
     mt[n] = t - spawnT;
-    // Signed offset of the click from the centre along the movement axis.
-    err[n] = d === 0 ? 0 : ((aim.yaw - tAim.yaw) * ay + (aim.pitch - tAim.pitch) * ap) / d;
+    err[n] = scratch.errDeg;
     n++;
   };
 
@@ -81,6 +82,7 @@ export function createFlicks(cfg: RunConfig, rng: () => number): DrillLogic {
   return {
     targets: () => list,
     onDown(t: number, aim: Aim): boolean {
+      if (n === cap) return false;
       shots++;
       aimDir(aim, dir);
       const hit = rayHitsSphere(dir, target);

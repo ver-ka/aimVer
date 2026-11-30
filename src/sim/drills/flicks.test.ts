@@ -3,6 +3,7 @@ import { LogWriter, replay } from '../log';
 import { anglesTo } from '../math';
 import { Run } from '../run';
 import type { RunConfig } from '../types';
+import { measureTrial } from './flicks';
 
 const cfg: RunConfig = { drill: 'flicks', seed: 9, durationMs: 60000, degPerCount: 0.01 };
 
@@ -60,5 +61,57 @@ describe('flicks', () => {
     expect(r.throughput).toBeGreaterThan(0);
     expect(r.score).toBe(r.throughput);
     expect(replay(w.finish())).toEqual(r);
+  });
+
+  it('measureTrial pins distance and the sign of the error', () => {
+    const o = { distanceDeg: 0, errDeg: 0 };
+    measureTrial(0, 0, 6, 8, 6.6, 8.8, o); // 1 deg past the centre
+    expect(o.distanceDeg).toBeCloseTo(10, 12);
+    expect(o.errDeg).toBeCloseTo(1, 12);
+    measureTrial(0, 0, 6, 8, 5.4, 7.2, o); // 1 deg short
+    expect(o.errDeg).toBeCloseTo(-1, 12);
+    measureTrial(0, 0, 6, 8, 6, 8, o);
+    expect(o.errDeg).toBeCloseTo(0, 12);
+    measureTrial(2, 3, 2, 3, 5, 5, o); // zero-length movement
+    expect([o.distanceDeg, o.errDeg]).toEqual([0, 0]);
+  });
+
+  it('drill throughput matches hand-computed trials with offset clicks', () => {
+    const run = new Run(cfg);
+    const k = cfg.degPerCount;
+    const clickAt = (off: number, tMove: number, tClick: number): { d: number } => {
+      const tg = run.targets()[0];
+      const a = anglesTo(tg.x, tg.y, tg.z);
+      const ay = a.yaw - run.aim.yaw;
+      const ap = a.pitch - run.aim.pitch;
+      const d = Math.hypot(ay, ap);
+      const yaw = a.yaw + (ay / d) * off;
+      const pitch = a.pitch + (ap / d) * off;
+      run.move(tMove, Math.round(-(yaw - run.aim.yaw) / k), Math.round(-(pitch - run.aim.pitch) / k));
+      run.down(tClick);
+      return { d };
+    };
+    const t1 = clickAt(1, 100, 300); // 1 deg past, mt 300
+    const t2 = clickAt(-1, 400, 800); // 1 deg short, mt 500
+    const sd = Math.SQRT2;
+    const we = 4.133 * sd;
+    const id = (Math.log2(t1.d / we + 1) + Math.log2(t2.d / we + 1)) / 2;
+    expect(run.result().throughput).toBeCloseTo(id / 0.4, 1);
+    expect(t1.d).toBeGreaterThanOrEqual(8 - 0.01);
+  });
+
+  it('ignores clicks past trial capacity', () => {
+    const short: RunConfig = { ...cfg, durationMs: 100 }; // capacity 6
+    const run = new Run(short);
+    let t = 0;
+    for (let i = 0; i < 6; i++) {
+      aimAt(run, (t += 5));
+      expect(run.down((t += 5))).toBe(true);
+    }
+    const id = run.targets()[0].id;
+    aimAt(run, (t += 5));
+    expect(run.down((t += 5))).toBe(false);
+    expect(run.targets()[0].id).toBe(id);
+    expect(run.result().shots).toBe(6);
   });
 });

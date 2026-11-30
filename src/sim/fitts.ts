@@ -22,5 +22,6 @@ export function throughput(trials: readonly Trial[]): number {
     idSum += Math.log2(trials[i].distanceDeg / we + 1);
     mtSum += trials[i].mtMs / 1000;
   }
+  if (!(mtSum > 0)) return 0;
   return idSum / n / (mtSum / n);
 }
