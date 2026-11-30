@@ -1,0 +1,73 @@
+'use client';
+
+import { useState } from 'react';
+import type { Settings } from '../../../store';
+import { updateSettings } from '../../components/useSettings';
+import { NumberField } from '../NumberField';
+import { addMouse, parsePositive, removeMouse, renameMouse, setDpi, switchMouse } from '../logic';
+
+export function MouseSection({ s }: { s: Settings }) {
+  const [name, setName] = useState('');
+  const [dpi, setDpiText] = useState('');
+  const newDpi = parsePositive(dpi);
+  return (
+    <div className="panel">
+      {s.mice.map((m) => (
+        <div className="mouse-row" key={m.id} data-testid={`mouse-${m.id}`}>
+          <input
+            type="text"
+            aria-label="name"
+            value={m.name}
+            onChange={(e) => updateSettings((cur) => renameMouse(cur, m.id, e.target.value))}
+          />
+          <div className="field" style={{ display: 'block' }}>
+            <NumberField
+              label=""
+              testId={`dpi-${m.id}`}
+              value={m.dpi}
+              format={String}
+              parse={parsePositive}
+              onCommit={(n) => updateSettings((cur) => setDpi(cur, m.id, n))}
+            />
+          </div>
+          <button
+            type="button"
+            className={m.id === s.activeMouseId ? 'btn on' : 'btn'}
+            data-testid={`select-${m.id}`}
+            aria-pressed={m.id === s.activeMouseId}
+            onClick={() => updateSettings((cur) => switchMouse(cur, m.id))}
+          >
+            select
+          </button>
+          <button
+            type="button"
+            className="btn"
+            disabled={s.mice.length <= 1}
+            data-testid={`remove-${m.id}`}
+            onClick={() => updateSettings((cur) => removeMouse(cur, m.id))}
+          >
+            remove
+          </button>
+        </div>
+      ))}
+      <div className="mouse-row">
+        <input type="text" aria-label="new name" data-testid="new-name" placeholder="name" value={name} onChange={(e) => setName(e.target.value)} />
+        <input type="text" aria-label="new dpi" data-testid="new-dpi" placeholder="dpi" inputMode="numeric" value={dpi} onChange={(e) => setDpiText(e.target.value)} />
+        <button
+          type="button"
+          className="btn"
+          data-testid="add"
+          disabled={newDpi === null}
+          onClick={() => {
+            if (newDpi === null) return;
+            updateSettings((cur) => addMouse(cur, name, newDpi));
+            setName('');
+            setDpiText('');
+          }}
+        >
+          add
+        </button>
+      </div>
+    </div>
+  );
+}

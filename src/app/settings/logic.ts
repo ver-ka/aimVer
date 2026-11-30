@@ -1,0 +1,109 @@
+import { DEFAULT_FOV, cm360FromSens, getGame, isValidPositive, sensFromCm360 } from '../../sens';
+import { activeMouse, type MouseProfile, type Settings } from '../../store';
+
+/** Largest field of view accepted when no game is selected (exclusive). */
+const MAX_FREE_FOV = 180;
+
+/** A finite number greater than zero, or null. */
+export function parsePositive(input: string): number | null {
+  const t = input.trim();
+  if (t === '') return null;
+  const n = Number(t);
+  return isValidPositive(n) ? n : null;
+}
+
+/** A finite number within [min, max], or null. */
+export function parseBounded(input: string, min: number, max: number): number | null {
+  const t = input.trim();
+  if (t === '') return null;
+  const n = Number(t);
+  return Number.isFinite(n) && n >= min && n <= max ? n : null;
+}
+
+export function formatCm360(v: number): string {
+  return v.toFixed(1);
+}
+
+/** Three significant digits, trailing zeros trimmed. */
+export function formatSens(v: number): string {
+  return String(Number(v.toPrecision(3)));
+}
+
+/** Sets the game and the sens typed for it with the active mouse. The game's default fov is applied. */
+export function applyGameSens(s: Settings, gameId: string, sens: number): Settings {
+  const game = getGame(gameId);
+  if (!game || !isValidPositive(sens)) return s;
+  const dpi = activeMouse(s).dpi;
+  if (!isValidPositive(dpi)) return s;
+  return { ...s, gameId, cm360: cm360FromSens(game, sens, dpi), fov: game.fov.default };
+}
+
+/** Picks the game (or none) and takes its default fov. cm/360 is unchanged. */
+export function selectGame(s: Settings, gameId: string | null): Settings {
+  if (gameId === null) return { ...s, gameId: null, fov: DEFAULT_FOV.value };
+  const game = getGame(gameId);
+  if (!game) return s;
+  return { ...s, gameId, fov: game.fov.default };
+}
+
+/** Edits the in-game sens of the selected game. The fov is kept. */
+export function setInGameSens(s: Settings, sens: number): Settings {
+  if (s.gameId === null) return s;
+  return { ...applyGameSens(s, s.gameId, sens), fov: s.fov };
+}
+
+export function setCm360(s: Settings, cm360: number): Settings {
+  return isValidPositive(cm360) ? { ...s, cm360 } : s;
+}
+
+/** Sets the fov. Ignored for games with a fixed fov; clamped to the range of adjustable ones. */
+export function setFov(s: Settings, fov: number): Settings {
+  if (!isValidPositive(fov)) return s;
+  const game = s.gameId === null ? undefined : getGame(s.gameId);
+  if (game) {
+    if (!game.fov.adjustable) return s;
+    const { min, max } = game.fov;
+    let v = fov;
+    if (min !== undefined && v < min) v = min;
+    if (max !== undefined && v > max) v = max;
+    return { ...s, fov: v };
+  }
+  return fov < MAX_FREE_FOV ? { ...s, fov } : s;
+}
+
+/** In-game sens of the selected game for the active mouse, or null with no game. */
+export function displayedSens(s: Settings): number | null {
+  if (s.gameId === null) return null;
+  const game = getGame(s.gameId);
+  const dpi = activeMouse(s).dpi;
+  if (!game || !isValidPositive(s.cm360) || !isValidPositive(dpi)) return null;
+  return sensFromCm360(game, s.cm360, dpi);
+}
+
+/** Selects another mouse. cm/360 is unchanged, so the in-game sens changes with the dpi. */
+export function switchMouse(s: Settings, mouseId: string): Settings {
+  return s.mice.some((m) => m.id === mouseId) ? { ...s, activeMouseId: mouseId } : s;
+}
+
+export function addMouse(s: Settings, name: string, dpi: number): Settings {
+  if (!isValidPositive(dpi)) return s;
+  let n = s.mice.length + 1;
+  while (s.mice.some((m) => m.id === `mouse-${n}`)) n++;
+  const profile: MouseProfile = { id: `mouse-${n}`, name: name.trim() || 'mouse', dpi };
+  return { ...s, mice: [...s.mice, profile] };
+}
+
+export function removeMouse(s: Settings, mouseId: string): Settings {
+  if (s.mice.length <= 1 || !s.mice.some((m) => m.id === mouseId)) return s;
+  const mice = s.mice.filter((m) => m.id !== mouseId);
+  return { ...s, mice, activeMouseId: s.activeMouseId === mouseId ? mice[0].id : s.activeMouseId };
+}
+
+export function setDpi(s: Settings, mouseId: string, dpi: number): Settings {
+  if (!isValidPositive(dpi)) return s;
+  return { ...s, mice: s.mice.map((m) => (m.id === mouseId ? { ...m, dpi } : m)) };
+}
+
+export function renameMouse(s: Settings, mouseId: string, name: string): Settings {
+  return { ...s, mice: s.mice.map((m) => (m.id === mouseId ? { ...m, name } : m)) };
+}
