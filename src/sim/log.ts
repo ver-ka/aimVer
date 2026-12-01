@@ -27,8 +27,11 @@ export class LogWriter {
 
   /** `capacity` pre-sizes the buffers so a run within it never reallocates; exceeding it still grows by doubling. */
   constructor(cfg: RunConfig, capacity?: number) {
-    // params is the only nested object: copy it too so the caller cannot change a recorded run.
-    this.cfg = cfg.params ? { ...cfg, params: { ...cfg.params } } : { ...cfg };
+    // params and modifiers are the only nested objects: copy them too so the caller cannot change a recorded run.
+    const copy: RunConfig = { ...cfg };
+    if (cfg.params) copy.params = { ...cfg.params };
+    if (cfg.modifiers) copy.modifiers = { ...cfg.modifiers };
+    this.cfg = copy;
     const size =
       capacity !== undefined && Number.isFinite(capacity) && capacity >= 1 ? Math.min(Math.ceil(capacity), MAX_CAPACITY) : DEFAULT_CAPACITY;
     this.t = new Float64Array(size);

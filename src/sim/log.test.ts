@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { anglesTo, normCounts } from './math';
 import { LogWriter, replay } from './log';
-import { resolveParams, type DrillParamsOf } from './params';
+import { MODIFIER_BOUNDS, PARAM_BOUNDS, resolveParams, type DrillParamsOf } from './params';
 import { Run } from './run';
-import { DRILL_IDS, TICK_MS, type DrillId, type RunConfig } from './types';
+import { DRILL_IDS, NO_MODIFIERS, TICK_MS, type DrillId, type Modifiers, type RunConfig } from './types';
 import { trackingAim } from './drills/tracking';
 
 const cfg: RunConfig = { drill: 'gridshot', seed: 3, durationMs: 60000, degPerCount: 0.01 };
@@ -96,6 +96,36 @@ describe('log', () => {
     expect(run.result().hits).toBe(40);
   });
 
+  it('copies modifiers so later mutation cannot change a replay', () => {
+    const modifiers: Partial<Modifiers> = { lifetimeMs: 400, moveDegPerSec: 20 };
+    const c: RunConfig = { ...cfg, durationMs: 3000, modifiers };
+    const w = new LogWriter(c);
+    const run = new Run(c);
+    let t = 0;
+    for (let i = 0; i < 40; i++) {
+      run.advance((t += 20));
+      const tg = run.targets()[i % 3];
+      const a = anglesTo(tg.x, tg.y, tg.z);
+      const dx = Math.round(-(a.yaw - run.aim.yaw) / 0.01);
+      const dy = Math.round(-(a.pitch - run.aim.pitch) / 0.01);
+      run.move(t, dx, dy);
+      w.move(t, dx, dy);
+      run.down(t);
+      w.down(t);
+    }
+    run.advance(c.durationMs);
+    const log = w.finish();
+    modifiers.lifetimeMs = 5000;
+    modifiers.moveDegPerSec = null;
+    modifiers.suddenDeath = true;
+    expect(log.cfg.modifiers).not.toBe(modifiers);
+    expect(log.cfg.modifiers).toEqual({ lifetimeMs: 400, moveDegPerSec: 20 });
+    const live = run.result();
+    expect(live.hits).toBeGreaterThan(20);
+    expect(live.shots).toBeGreaterThan(live.hits);
+    expect(replay(log)).toEqual(live);
+  });
+
   it('round-trips 3000 events', () => {
     const w = new LogWriter(cfg);
     for (let i = 0; i < 3000; i++) {
@@ -160,7 +190,7 @@ describe('log', () => {
 
 const NON_DEFAULT: { [D in DrillId]: Partial<DrillParamsOf[D]> } = {
   gridshot: { cols: 5, rows: 4, spacingX: 1.8, spacingY: 1.1, radius: 0.35, distance: 16, live: 4 },
-  flicks: { radius: 0.25, distance: 15, minDeg: 12, maxDeg: 40, maxPitchDeg: 6 },
+  flicks: { radius: 0.25, distance: 15, minDeg: 12, maxDeg: 38, maxPitchDeg: 6 },
   precision: { live: 4, radius: 0.2, distance: 12, spreadYawDeg: 15, spreadPitchDeg: 4, minSepDeg: 3 },
   tracking: { radius: 0.4, distance: 15, speedDegPerSec: 45, rangeYawDeg: 15, rangePitchDeg: 6, minHoldMs: 200, maxHoldMs: 900 },
 };
@@ -203,6 +233,70 @@ describe('replay for every drill', () => {
     else {
       expect(live.hits).toBeGreaterThan(20);
       expect(live.shots).toBeGreaterThan(live.hits);
+    }
+    expect(replay(w.finish())).toEqual(live);
+  });
+});
+
+const MOD_SETS: [string, Partial<Modifiers>][] = [
+  ['lifetime min', { lifetimeMs: MODIFIER_BOUNDS.lifetimeMs.min }],
+  ['lifetime max', { lifetimeMs: MODIFIER_BOUNDS.lifetimeMs.max }],
+  ['shrink min', { shrinkTo: MODIFIER_BOUNDS.shrinkTo.min }],
+  ['shrink max', { shrinkTo: MODIFIER_BOUNDS.shrinkTo.max, lifetimeMs: 300 }],
+  ['move min', { moveDegPerSec: MODIFIER_BOUNDS.moveDegPerSec.min }],
+  ['move max', { moveDegPerSec: MODIFIER_BOUNDS.moveDegPerSec.max }],
+  ['sudden death', { suddenDeath: true }],
+  ['all, default', { lifetimeMs: 1500, shrinkTo: 0.5, moveDegPerSec: 20, suddenDeath: true }],
+  ['all, extreme', { lifetimeMs: 300, shrinkTo: 0.2, moveDegPerSec: 60, suddenDeath: true }],
+  ['all off', { ...NO_MODIFIERS }],
+];
+
+const paramSide = (drill: DrillId, side: 'min' | 'max'): Record<string, number> => {
+  const bounds = PARAM_BOUNDS[drill] as Record<string, { min: number; max: number }>;
+  return Object.fromEntries(Object.keys(bounds).map((k) => [k, bounds[k][side]]));
+};
+
+describe('replay with modifiers', () => {
+  const cases = DRILL_IDS.flatMap((drill) =>
+    MOD_SETS.flatMap(([name, mods]) => (['default', 'min', 'max'] as const).map((params) => [drill, name, params, mods] as const)),
+  );
+  it.each(cases)('%s, %s, %s params: replay deep-equals the live result', (drill, _name, side, modifiers) => {
+    const params = side === 'default' ? undefined : paramSide(drill, side);
+    const c: RunConfig = { drill, seed: 17, durationMs: 4000, degPerCount: 0.01, params, modifiers };
+    const run = new Run(c);
+    const w = new LogWriter(c);
+    let t = 0;
+    for (let i = 0; i < 250; i++) {
+      t += 7 + (i % 5);
+      let yaw: number;
+      let pitch: number;
+      if (drill === 'tracking') {
+        ({ yaw, pitch } = trackingAim(c.seed, t + TICK_MS, params));
+      } else {
+        // Aim where the target was when last seen: a moving target may have slid off since.
+        const ts = run.targets();
+        const tg = ts[i % ts.length];
+        ({ yaw, pitch } = anglesTo(tg.x, tg.y, tg.z));
+        if (i % 9 === 8) pitch += 20;
+      }
+      const dx = Math.round(-(yaw - run.aim.yaw) / c.degPerCount);
+      const dy = Math.round(-(pitch - run.aim.pitch) / c.degPerCount);
+      run.move(t, dx, dy);
+      w.move(t, dx, dy);
+      if (i % 2 === 1) {
+        run.down(t + 1);
+        w.down(t + 1);
+      }
+    }
+    run.advance(c.durationMs);
+    const live = run.result();
+    if (drill === 'tracking') {
+      // Modifiers do not apply to tracking.
+      expect(live).toEqual(replay({ ...w.finish(), cfg: { ...c, modifiers: undefined } }));
+    } else {
+      expect(live.shots).toBeGreaterThan(0);
+      if (!modifiers.suddenDeath) expect(live.endedAtMs).toBe(c.durationMs);
+      else expect(live.endedAtMs).toBeLessThanOrEqual(c.durationMs);
     }
     expect(replay(w.finish())).toEqual(live);
   });

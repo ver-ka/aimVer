@@ -3,15 +3,18 @@ import { createGridshot } from './drills/gridshot';
 import { createPrecision } from './drills/precision';
 import { createTracking } from './drills/tracking';
 import { normCounts } from './math';
-import { resolveParams, type DrillParamsOf } from './params';
+import { resolveModifiers, resolveParams, type DrillParamsOf } from './params';
 import { mulberry32 } from './rng';
-import { TICK_MS, type Aim, type DrillId, type DrillLogic, type RunConfig, type RunResult, type Target } from './types';
+import { TICK_MS, type Aim, type DrillId, type DrillLogic, type Modifiers, type RunConfig, type RunResult, type Target } from './types';
 
-/** `params` is `resolveParams(cfg.drill, cfg.params)`, so it always matches `cfg.drill`. */
-export type DrillFactory = (cfg: RunConfig, rng: () => number, params: DrillParamsOf[DrillId]) => DrillLogic;
+/**
+ * `params` is `resolveParams(cfg.drill, cfg.params)`, so it always matches `cfg.drill`; `mods` is
+ * `resolveModifiers(cfg.drill, cfg.modifiers)`.
+ */
+export type DrillFactory = (cfg: RunConfig, rng: () => number, params: DrillParamsOf[DrillId], mods: Modifiers) => DrillLogic;
 
 /** Adding a drill is one entry here (plus its params). */
-const DRILLS: { [D in DrillId]: (cfg: RunConfig, rng: () => number, params: DrillParamsOf[D]) => DrillLogic } = {
+const DRILLS: { [D in DrillId]: (cfg: RunConfig, rng: () => number, params: DrillParamsOf[D], mods: Modifiers) => DrillLogic } = {
   gridshot: createGridshot,
   flicks: createFlicks,
   precision: createPrecision,
@@ -24,12 +27,14 @@ export class Run {
   private done = false;
   private readonly drill: DrillLogic;
   private ticks = 0;
+  private endedAtMs: number;
 
   /** `factory` overrides the registry (used by tests). */
   constructor(cfg: RunConfig, factory: DrillFactory | undefined = DRILLS[cfg.drill] as DrillFactory | undefined) {
     if (!factory) throw new Error(`drill not registered: ${cfg.drill}`);
     this.cfg = cfg;
-    this.drill = factory(cfg, mulberry32(cfg.seed), resolveParams(cfg.drill, cfg.params));
+    this.endedAtMs = cfg.durationMs;
+    this.drill = factory(cfg, mulberry32(cfg.seed), resolveParams(cfg.drill, cfg.params), resolveModifiers(cfg.drill, cfg.modifiers));
   }
 
   get finished(): boolean {
@@ -52,7 +57,9 @@ export class Run {
   down(t: number): boolean {
     this.advance(t);
     if (this.done) return false;
-    return this.drill.onDown(t, this.aim);
+    const hit = this.drill.onDown(t, this.aim);
+    if (this.drill.over()) this.endEarly();
+    return hit;
   }
 
   advance(t: number): void {
@@ -63,8 +70,18 @@ export class Run {
     while (this.ticks < target) {
       this.ticks++;
       this.drill.onTick(this.ticks * TICK_MS, this.aim);
+      if (this.drill.over()) {
+        this.endEarly();
+        return;
+      }
     }
     if (t >= end) this.done = true;
+  }
+
+  /** The drill ended itself (sudden death) on the current tick: nothing more reaches it. */
+  private endEarly(): void {
+    this.done = true;
+    this.endedAtMs = this.ticks * TICK_MS;
   }
 
   /** Allocation-free, side-effect-free: the HUD's current number for this drill. */
@@ -73,6 +90,6 @@ export class Run {
   }
 
   result(): RunResult {
-    return this.drill.result(this.cfg.durationMs);
+    return { ...this.drill.result(this.cfg.durationMs), endedAtMs: this.endedAtMs };
   }
 }

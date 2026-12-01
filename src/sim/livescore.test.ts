@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { anglesTo } from './math';
 import { Run } from './run';
-import { DRILL_IDS, TICK_MS, type DrillId, type RunConfig } from './types';
+import { DRILL_IDS, TICK_MS, type DrillId, type Modifiers, type RunConfig } from './types';
 import { trackingAim } from './drills/tracking';
 
-const cfgOf = (drill: DrillId): RunConfig => ({ drill, seed: 11, durationMs: 4000, degPerCount: 0.01 });
+const cfgOf = (drill: DrillId, modifiers?: Partial<Modifiers>): RunConfig => ({ drill, seed: 11, durationMs: 4000, degPerCount: 0.01, modifiers });
 
 /** Scripted run; `peek` is called after every step. */
-function script(drill: DrillId, peek?: (run: Run) => void): Run {
-  const cfg = cfgOf(drill);
+function script(drill: DrillId, peek?: (run: Run) => void, modifiers?: Partial<Modifiers>): Run {
+  const cfg = cfgOf(drill, modifiers);
   const run = new Run(cfg);
   let t = 0;
   for (let i = 0; i < 400; i++) {
@@ -60,5 +60,17 @@ describe('liveScore', () => {
       run.liveScore();
     }).result();
     expect(peeked).toEqual(plain);
+  });
+
+  const MODS: Partial<Modifiers>[] = [{ lifetimeMs: 300, shrinkTo: 0.4, moveDegPerSec: 30 }, { lifetimeMs: 2000, moveDegPerSec: 5, suddenDeath: true }];
+  it.each(['gridshot', 'flicks', 'precision'].flatMap((d) => MODS.map((m) => [d as DrillId, m] as const)))('%s with modifiers %j: liveScore matches and never changes the result', (drill, mods) => {
+    script(drill, (run) => expect(run.liveScore()).toBe(run.result().score), mods);
+    const plain = script(drill, undefined, mods).result();
+    const peeked = script(drill, (run) => {
+      run.liveScore();
+      run.liveScore();
+    }, mods).result();
+    expect(peeked).toEqual(plain);
+    expect(plain.shots).toBeGreaterThan(0);
   });
 });

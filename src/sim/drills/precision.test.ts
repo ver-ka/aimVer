@@ -104,7 +104,7 @@ describe('precision', () => {
     }
     expect(seen).toEqual([100, 200, 150, 100, 50, 0, 0, 100]);
     const r = run.result();
-    expect(r).toEqual({ drill: 'precision', durationMs: 60000, score: 100, hits: 3, shots: 8, accuracy: 3 / 8 });
+    expect(r).toEqual({ drill: 'precision', durationMs: 60000, score: 100, hits: 3, shots: 8, accuracy: 3 / 8, endedAtMs: 60000 });
   });
 
   it('a miss leaves targets alone', () => {

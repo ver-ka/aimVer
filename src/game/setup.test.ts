@@ -114,7 +114,7 @@ describe('runVerticalFov', () => {
 
 describe('summaryOf', () => {
   it('records the run, the active mouse and raw', () => {
-    const result: RunResult = { drill: 'gridshot', durationMs: 30000, score: 12, hits: 15, shots: 20, accuracy: 0.75 };
+    const result: RunResult = { drill: 'gridshot', durationMs: 30000, score: 12, hits: 15, shots: 20, accuracy: 0.75, endedAtMs: 30000 };
     const s = summaryOf(result, 99, { ...DEFAULT_SETTINGS, gameId: 'valorant' }, false, 'id1', '2026-11-30T00:00:00.000Z');
     expect(s).toEqual({
       id: 'id1',

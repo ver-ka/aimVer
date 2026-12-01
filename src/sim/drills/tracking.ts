@@ -1,7 +1,7 @@
 import { aimDir, rayHitsSphere } from '../math';
 import { minPitchDeg, resolveParams, type TrackingParams } from '../params';
 import { mulberry32 } from '../rng';
-import { EYE, TICK_MS, type Aim, type DrillLogic, type RunConfig, type RunResult, type Target, type Vec3 } from '../types';
+import { EYE, TICK_MS, type Aim, type DrillLogic, type DrillResult, type RunConfig, type Target, type Vec3 } from '../types';
 
 /**
  * Motion state, angles in degrees: position (yaw, pitch), unit heading (hx along yaw, hy along
@@ -118,8 +118,9 @@ export function createTracking(cfg: RunConfig, rng: () => number, p: TrackingPar
       aimDir(aim, dir);
       if (rayHitsSphere(dir, target)) onTicks++;
     },
+    over: () => false,
     liveScore: () => (totalTicks === 0 ? 0 : (100 * onTicks) / totalTicks),
-    result(durationMs: number): RunResult {
+    result(durationMs: number): DrillResult {
       const pct = totalTicks === 0 ? 0 : (100 * onTicks) / totalTicks;
       return { drill: cfg.drill, durationMs, score: pct, hits: 0, shots: 0, accuracy: 0, onTargetPct: pct };
     },

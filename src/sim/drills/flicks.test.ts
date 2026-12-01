@@ -96,7 +96,7 @@ describe('flicks', () => {
     const run = new Run(cfg);
     for (let i = 0; i < 10; i++) miss(run, 10 + i * 10);
     run.advance(cfg.durationMs);
-    expect(run.result()).toEqual({ drill: 'flicks', durationMs: 60000, score: 0, hits: 0, shots: 10, accuracy: 0, throughput: 0 });
+    expect(run.result()).toEqual({ drill: 'flicks', durationMs: 60000, score: 0, hits: 0, shots: 10, accuracy: 0, throughput: 0, endedAtMs: 60000 });
   });
 
   it('measureTrial pins distance and the sign of the error', () => {

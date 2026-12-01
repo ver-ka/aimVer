@@ -41,6 +41,7 @@ describe('Run', () => {
         targets: () => [],
         onDown: () => false,
         onTick: () => { count.n++; },
+        over: () => false,
         liveScore: () => 0,
         result: (durationMs) => ({ drill: 'gridshot', durationMs, score: 0, hits: 0, shots: 0, accuracy: 0 }),
       }));
@@ -60,9 +61,10 @@ describe('Run', () => {
     expect(b.count.n).toBe(cfg.durationMs / TICK_MS);
   });
 
-  it.each(DRILL_IDS)('%s is unaffected by extra advance calls', (drill) => {
+  const MODS = [undefined, { lifetimeMs: 300, shrinkTo: 0.3, moveDegPerSec: 45 }, { lifetimeMs: 400, suddenDeath: true }];
+  it.each(DRILL_IDS.flatMap((d) => MODS.map((m) => [d, m] as const)))('%s with modifiers %j is unaffected by extra advance calls', (drill, modifiers) => {
     const drive = (extra: boolean) => {
-      const run = new Run({ ...cfg, drill });
+      const run = new Run({ ...cfg, drill, modifiers });
       let t = 0;
       for (let i = 0; i < 40; i++) {
         t += 20;
@@ -86,10 +88,28 @@ describe('Run', () => {
     const params = { cols: 4, live: NaN, radius: 99 };
     new Run({ ...cfg, params }, (_c, _r, p) => {
       seen = p;
-      return { targets: () => [], onDown: () => false, onTick() {}, liveScore: () => 0, result: (durationMs) => ({ drill: 'gridshot', durationMs, score: 0, hits: 0, shots: 0, accuracy: 0 }) };
+      return { targets: () => [], onDown: () => false, onTick() {}, over: () => false, liveScore: () => 0, result: (durationMs) => ({ drill: 'gridshot', durationMs, score: 0, hits: 0, shots: 0, accuracy: 0 }) };
     });
     expect(seen).toEqual(resolveParams('gridshot', params));
     expect(seen).toMatchObject({ cols: 4, live: 3, radius: 0.5 });
+  });
+
+  it('stops ticking the drill once it is over, and records when', () => {
+    const count = { n: 0 };
+    const run = new Run({ ...cfg, durationMs: 100 }, () => ({
+      targets: () => [],
+      onDown: () => false,
+      onTick: () => { count.n++; },
+      over: () => count.n >= 7,
+      liveScore: () => 0,
+      result: (durationMs) => ({ drill: 'gridshot', durationMs, score: 0, hits: 0, shots: 0, accuracy: 0 }),
+    }));
+    expect(run.result().endedAtMs).toBe(100);
+    run.advance(50);
+    expect([count.n, run.finished]).toEqual([7, true]);
+    run.advance(100);
+    expect(count.n).toBe(7);
+    expect(run.result()).toEqual({ drill: 'gridshot', durationMs: 100, score: 0, hits: 0, shots: 0, accuracy: 0, endedAtMs: 14 });
   });
 
   it('registers every drill and throws for an unknown id', () => {

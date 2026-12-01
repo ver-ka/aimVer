@@ -9,8 +9,29 @@ export const RULES_VERSION = 3;
 
 export interface Vec3 { x: number; y: number; z: number }
 
-/** `params` is resolved per field against the drill's defaults and bounds (see `resolveParams`). */
-export interface RunConfig { drill: DrillId; seed: number; durationMs: number; degPerCount: number; params?: Partial<DrillParamsOf[DrillId]> }
+/**
+ * Rule changes layered on a clicking drill; null or false is off. Tracking never has any.
+ * - lifetimeMs: a target not hit within this is a miss and is replaced.
+ * - shrinkTo: a target shrinks over its lifetime to this fraction of its full size.
+ * - moveDegPerSec: a target slides side to side around its spawn point at this speed.
+ * - suddenDeath: the first miss (a missed click or an expiry) ends the run.
+ */
+export interface Modifiers { lifetimeMs: number | null; shrinkTo: number | null; moveDegPerSec: number | null; suddenDeath: boolean }
+
+export const NO_MODIFIERS: Modifiers = Object.freeze({ lifetimeMs: null, shrinkTo: null, moveDegPerSec: null, suddenDeath: false });
+
+/**
+ * `params` is resolved per field against the drill's defaults and bounds (see `resolveParams`),
+ * `modifiers` likewise (see `resolveModifiers`).
+ */
+export interface RunConfig {
+  drill: DrillId;
+  seed: number;
+  durationMs: number;
+  degPerCount: number;
+  params?: Partial<DrillParamsOf[DrillId]>;
+  modifiers?: Partial<Modifiers>;
+}
 
 /** Degrees; pitch is clamped to [-89, 89]. */
 export interface Aim { yaw: number; pitch: number }
@@ -30,7 +51,12 @@ export interface RunResult {
   throughput?: number;
   /** Tracking, 0..100. */
   onTargetPct?: number;
+  /** When the run ended: durationMs unless the drill ended itself early (sudden death). */
+  endedAtMs: number;
 }
+
+/** A drill's own part of the result; `Run` adds when the run ended. */
+export type DrillResult = Omit<RunResult, 'endedAtMs'>;
 
 export interface DrillLogic {
   targets(): readonly Target[];
@@ -38,9 +64,11 @@ export interface DrillLogic {
   onDown(t: number, aim: Aim): boolean;
   /** Called once per fixed tick. */
   onTick(t: number, aim: Aim): void;
+  /** True once the drill has ended itself early; `Run` then stops feeding it. */
+  over(): boolean;
   /** The number the HUD shows right now. Must not allocate or change state. */
   liveScore(): number;
-  result(durationMs: number): RunResult;
+  result(durationMs: number): DrillResult;
 }
 
 export const EYE = { x: 0, y: 2.6, z: 0 } as const;

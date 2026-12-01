@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_PARAMS, PARAM_BOUNDS, resolveParams, type DrillParamsOf } from './params';
+import { DEFAULT_PARAMS, PARAM_BOUNDS, VIEW_PITCH_DEG, VIEW_YAW_DEG, angularRadiusDeg, resolveParams, type DrillParamsOf } from './params';
 import { anglesTo } from './math';
 import { Run } from './run';
-import { DRILL_IDS, type DrillId } from './types';
+import { DRILL_IDS, type DrillId, type Modifiers, type Target } from './types';
 
 describe('DEFAULT_PARAMS', () => {
   it('holds the specified defaults', () => {
@@ -43,9 +43,9 @@ describe('resolveParams', () => {
   it('passes valid values through', () => {
     const sets: { [D in DrillId]: DrillParamsOf[D] } = {
       gridshot: { cols: 5, rows: 4, spacingX: 2, spacingY: 0.8, radius: 0.3, distance: 16, live: 7 },
-      flicks: { radius: 0.2, distance: 16, minDeg: 3, maxDeg: 50, maxPitchDeg: 0 },
-      precision: { live: 12, radius: 0.05, distance: 16, spreadYawDeg: 40, spreadPitchDeg: 1, minSepDeg: 0 },
-      tracking: { radius: 1.5, distance: 4, speedDegPerSec: 200, rangeYawDeg: 2, rangePitchDeg: 28, minHoldMs: 50, maxHoldMs: 50 },
+      flicks: { radius: 0.2, distance: 16, minDeg: 3, maxDeg: 38, maxPitchDeg: 0 },
+      precision: { live: 12, radius: 0.05, distance: 16, spreadYawDeg: 35, spreadPitchDeg: 1, minSepDeg: 0 },
+      tracking: { radius: 1.5, distance: 4, speedDegPerSec: 200, rangeYawDeg: 2, rangePitchDeg: 5, minHoldMs: 50, maxHoldMs: 50 },
     };
     for (const drill of DRILL_IDS) expect(resolveParams(drill, sets[drill])).toEqual(sets[drill]);
   });
@@ -60,15 +60,16 @@ describe('resolveParams', () => {
       distance: 4,
       minSepDeg: 3,
     });
-    expect(resolveParams('tracking', { speedDegPerSec: 0, rangeYawDeg: 80, minHoldMs: 49 })).toEqual({ ...DEFAULT_PARAMS.tracking, rangeYawDeg: 80 });
+    expect(resolveParams('tracking', { speedDegPerSec: 0, rangeYawDeg: 30, minHoldMs: 49 })).toEqual({ ...DEFAULT_PARAMS.tracking, rangeYawDeg: 30 });
     expect(resolveParams('tracking', { radius: 1.51, distance: 16.01 })).toEqual(DEFAULT_PARAMS.tracking);
     expect(resolveParams('tracking', { radius: 1.5, distance: 16 })).toMatchObject({ radius: 1.5, distance: 16 });
   });
 
-  it('tracking: rangePitchDeg defaults to 9, accepts 0 to 28 and replaces anything else', () => {
+  it('tracking: rangePitchDeg defaults to 9, accepts 0 to 28 (less the view cap) and replaces anything else', () => {
     expect(resolveParams('tracking', {}).rangePitchDeg).toBe(9);
     expect(resolveParams('tracking', { rangePitchDeg: 0 }).rangePitchDeg).toBe(0);
-    expect(resolveParams('tracking', { rangePitchDeg: 28 }).rangePitchDeg).toBe(28);
+    expect(resolveParams('tracking', { rangePitchDeg: 25 }).rangePitchDeg).toBe(25);
+    expect(resolveParams('tracking', { rangePitchDeg: 28 }).rangePitchDeg).toBeCloseTo(28 - angularRadiusDeg(0.5, 14), 12);
     expect(resolveParams('tracking', { rangePitchDeg: 4.5 }).rangePitchDeg).toBe(4.5);
     for (const bad of [-0.01, 28.01, NaN, Infinity, -Infinity]) {
       expect(resolveParams('tracking', { rangePitchDeg: bad })).toEqual(DEFAULT_PARAMS.tracking);
@@ -87,8 +88,10 @@ describe('resolveParams', () => {
       for (const k of Object.keys(bounds)) {
         for (const v of [bounds[k].min, bounds[k].max]) {
           const got = resolveParams(drill, { [k]: v }) as unknown as Record<string, number>;
-          // Pair rules may still override a single extreme; check those separately below.
-          if (!['minDeg', 'maxDeg', 'minHoldMs', 'maxHoldMs', 'live', 'cols', 'rows', 'spacingY'].includes(k)) expect(got[k]).toBe(v);
+          // Pair and view rules may still override a single extreme; check those separately below.
+          const repaired = ['minDeg', 'maxDeg', 'maxPitchDeg', 'minHoldMs', 'maxHoldMs', 'rangeYawDeg', 'rangePitchDeg', 'live', 'cols', 'rows', 'spacingX', 'spacingY'];
+          if (repaired.includes(k) || (drill === 'gridshot' && k === 'radius')) continue;
+          expect(got[k]).toBe(v);
         }
       }
     }
@@ -113,7 +116,7 @@ describe('resolveParams', () => {
     expect(resolveParams('gridshot', { cols: 2, rows: 2, live: 12 }).live).toBe(3);
     expect(resolveParams('gridshot', { cols: 2, rows: 2 }).live).toBe(3);
     expect(resolveParams('gridshot', { cols: 2, rows: 3, live: 5 }).live).toBe(5);
-    expect(resolveParams('gridshot', { cols: 8, rows: 8, live: 12 }).live).toBe(12);
+    expect(resolveParams('gridshot', { cols: 8, rows: 8, radius: 0.2, live: 12 }).live).toBe(12);
   });
 
   it('flicks: the outer ring clears the target, raising minDeg or falling back to the defaults', () => {
@@ -122,11 +125,11 @@ describe('resolveParams', () => {
     expect(resolveParams('flicks', {})).toEqual(DEFAULT_PARAMS.flicks);
     expect(resolveParams('flicks', { minDeg: 3 }).minDeg).toBe(3);
     // Raised: radius 1 at 4 covers about 14.48 deg.
-    const raised = resolveParams('flicks', { radius: 1, distance: 4, minDeg: 2, maxDeg: 40 });
-    expect(raised).toMatchObject({ radius: 1, distance: 4, maxDeg: 40 });
+    const raised = resolveParams('flicks', { radius: 1, distance: 4, minDeg: 2, maxDeg: 25 });
+    expect(raised).toMatchObject({ radius: 1, distance: 4, maxDeg: 25 });
     expect(raised.minDeg).toBeCloseTo(ang(1, 4) + 1, 12);
     // Exactly on the ring is not above it: raised to the same value.
-    expect(resolveParams('flicks', { radius: 1, distance: 4, minDeg: raised.minDeg, maxDeg: 40 }).minDeg).toBe(raised.minDeg);
+    expect(resolveParams('flicks', { radius: 1, distance: 4, minDeg: raised.minDeg, maxDeg: 25 }).minDeg).toBe(raised.minDeg);
     // Raising would reach maxDeg: radius, distance, minDeg and maxDeg all revert.
     const reverted = resolveParams('flicks', { radius: 1, distance: 4, minDeg: 2, maxDeg: 10, maxPitchDeg: 5 });
     expect(reverted).toEqual({ ...DEFAULT_PARAMS.flicks, maxPitchDeg: 5 });
@@ -138,9 +141,9 @@ describe('resolveParams', () => {
   it('gridshot: the bottom row clears the floor, reducing spacingY or falling back to the defaults', () => {
     const bottom = (p: { rows: number; spacingY: number; radius: number }) => 2.6 - ((p.rows - 1) / 2) * p.spacingY - p.radius;
     expect(resolveParams('gridshot', { rows: 3, spacingY: 2 })).toMatchObject({ rows: 3, spacingY: 2 });
-    const reduced = resolveParams('gridshot', { rows: 5, spacingY: 2, radius: 0.5 });
-    expect(reduced).toMatchObject({ rows: 5, radius: 0.5 });
-    expect(reduced.spacingY).toBeCloseTo(1, 12);
+    const reduced = resolveParams('gridshot', { rows: 5, spacingY: 2, radius: 0.4 });
+    expect(reduced).toMatchObject({ rows: 5, radius: 0.4 });
+    expect(reduced.spacingY).toBeCloseTo(1.05, 12);
     expect(bottom(reduced)).toBeGreaterThanOrEqual(0.1 - 1e-12);
     // rows 8 at radius 1.5 needs spacingY (2.6 - 1.6) / 3.5 < 0.3: rows, spacingY and radius revert.
     const reverted = resolveParams('gridshot', { rows: 8, spacingY: 4, radius: 1.5, cols: 5, live: 9 });
@@ -166,50 +169,157 @@ describe('resolveParams', () => {
   });
 });
 
-/** All-min, all-max, defaults and a few steep sets that push targets towards the floor and wall. */
+/** All-min, all-max, defaults and a few steep sets that push targets towards the floor, the wall and the view edges. */
 const VISIBILITY_SETS: [DrillId, Record<string, number> | undefined][] = [
   ...DRILL_IDS.flatMap((drill) => {
     const bounds = PARAM_BOUNDS[drill] as Record<string, { min: number; max: number }>;
     const side = (s: 'min' | 'max') => Object.fromEntries(Object.keys(bounds).map((k) => [k, bounds[k][s]]));
     return [[drill, undefined], [drill, side('min')], [drill, side('max')]] as [DrillId, Record<string, number> | undefined][];
   }),
-  ['flicks', { radius: 1.5, distance: 16, minDeg: 20, maxDeg: 80, maxPitchDeg: 40 }],
-  ['flicks', { radius: 1.5, distance: 4, minDeg: 30, maxDeg: 80, maxPitchDeg: 40 }],
-  ['flicks', { radius: 0.05, distance: 16, minDeg: 30, maxDeg: 80, maxPitchDeg: 40 }],
-  ['precision', { live: 12, radius: 1.5, distance: 4, spreadYawDeg: 40, spreadPitchDeg: 40, minSepDeg: 0 }],
-  ['precision', { live: 12, radius: 0.05, distance: 16, spreadYawDeg: 40, spreadPitchDeg: 40, minSepDeg: 5 }],
+  ['flicks', { radius: 1.5, distance: 16, minDeg: 20, maxDeg: 40, maxPitchDeg: 28 }],
+  ['flicks', { radius: 1.5, distance: 4, minDeg: 30, maxDeg: 40, maxPitchDeg: 28 }],
+  ['flicks', { radius: 0.05, distance: 16, minDeg: 30, maxDeg: 40, maxPitchDeg: 28 }],
+  ['flicks', { radius: 1.5, distance: 4, minDeg: 1, maxDeg: 40, maxPitchDeg: 0 }],
+  ['precision', { live: 12, radius: 1.5, distance: 4, spreadYawDeg: 35, spreadPitchDeg: 25, minSepDeg: 0 }],
+  ['precision', { live: 12, radius: 0.05, distance: 16, spreadYawDeg: 35, spreadPitchDeg: 25, minSepDeg: 5 }],
   ['gridshot', { cols: 8, rows: 8, spacingY: 4, radius: 0.05, distance: 16, live: 12 }],
   ['gridshot', { cols: 8, rows: 7, spacingY: 0.4, radius: 1.5, distance: 16, live: 12 }],
-  ['tracking', { radius: 1.5, distance: 16, rangeYawDeg: 80, speedDegPerSec: 200 }],
-  ['tracking', { radius: 1.5, distance: 4, rangeYawDeg: 80, rangePitchDeg: 28, speedDegPerSec: 200, minHoldMs: 50, maxHoldMs: 50 }],
-  ['tracking', { radius: 0.05, distance: 16, rangePitchDeg: 28, speedDegPerSec: 200 }],
+  ['gridshot', { cols: 8, rows: 3, spacingX: 4, spacingY: 4, radius: 0.6, distance: 4, live: 12 }],
+  ['gridshot', { cols: 8, rows: 2, spacingX: 0.3, spacingY: 0.3, radius: 0.5, distance: 16, live: 12 }],
+  ['tracking', { radius: 1.5, distance: 16, rangeYawDeg: 40, speedDegPerSec: 200 }],
+  ['tracking', { radius: 1.5, distance: 4, rangeYawDeg: 40, rangePitchDeg: 28, speedDegPerSec: 200, minHoldMs: 50, maxHoldMs: 50 }],
+  ['tracking', { radius: 0.05, distance: 16, rangeYawDeg: 40, rangePitchDeg: 28, speedDegPerSec: 200 }],
 ];
 
-describe('every placed target stays visible', () => {
-  it.each(VISIBILITY_SETS)('%s %j: y - r >= 0.1 and |z| + r <= 17.5', (drill, params) => {
+const MODIFIER_SETS: [string, Partial<Modifiers> | undefined][] = [
+  ['none', undefined],
+  ['moving', { moveDegPerSec: 60 }],
+  ['all', { moveDegPerSec: 60, lifetimeMs: 300, shrinkTo: 0.2 }],
+];
+
+const CASES = VISIBILITY_SETS.flatMap(([drill, params]) => MODIFIER_SETS.map(([name, mods]) => [drill, params, name, mods] as const));
+
+describe('every placed target stays visible and fair', () => {
+  it.each(CASES)('%s %j, modifiers %s: above the floor, before the wall, in view, apart in a grid, clear of the crosshair in flicks', (drill, params, _name, modifiers) => {
     const EPS = 1e-9;
+    const p = resolveParams(drill, params) as unknown as Record<string, number>;
+    const ang = angularRadiusDeg(p.radius, p.distance);
+    // Smallest margin seen for each rule (negative = broken), so the hot loop makes no assertions.
+    const worst = { floor: Infinity, wall: Infinity, yaw: Infinity, pitch: Infinity, apart: Infinity, ring: Infinity };
     let checked = 0;
-    for (let seed = 1; seed <= 15; seed++) {
-      const run = new Run({ drill, seed, durationMs: 20000, degPerCount: 0.01, params });
+    for (let seed = 1; seed <= 8; seed++) {
+      const run = new Run({ drill, seed, durationMs: 20000, degPerCount: 0.01, params, modifiers });
       const check = () => {
-        for (const tg of run.targets()) {
-          expect(tg.y - tg.r).toBeGreaterThanOrEqual(0.1 - EPS);
-          expect(Math.abs(tg.z) + tg.r).toBeLessThanOrEqual(17.5 + EPS);
+        const ts = run.targets();
+        ts.forEach((tg: Target, i) => {
+          worst.floor = Math.min(worst.floor, tg.y - tg.r - 0.1);
+          worst.wall = Math.min(worst.wall, 17.5 - Math.abs(tg.z) - tg.r);
+          const a = anglesTo(tg.x, tg.y, tg.z);
+          worst.yaw = Math.min(worst.yaw, VIEW_YAW_DEG - ang - Math.abs(a.yaw));
+          worst.pitch = Math.min(worst.pitch, VIEW_PITCH_DEG - ang - Math.abs(a.pitch));
+          if (drill === 'gridshot') for (let j = 0; j < i; j++) worst.apart = Math.min(worst.apart, Math.hypot(tg.x - ts[j].x, tg.y - ts[j].y) - 2 * p.radius);
+          // Flicks shows centre, outer, centre ... so outer targets have even ids.
+          if (drill === 'flicks' && tg.id % 2 === 0) worst.ring = Math.min(worst.ring, Math.hypot(a.yaw, a.pitch) - ang - 1);
           checked++;
-        }
+        });
       };
       check();
       let t = 0;
       for (let i = 0; i < 60; i++) {
-        t += 40;
+        // Step through the ticks so moving targets are checked across their range.
+        for (let k = 0; k < 20; k++) {
+          run.advance((t += 2));
+          check();
+        }
         const ts = run.targets();
         const tg = ts[i % ts.length];
         const a = anglesTo(tg.x, tg.y, tg.z);
         run.move(t, Math.round(-(a.yaw - run.aim.yaw) / 0.01), Math.round(-(a.pitch - run.aim.pitch) / 0.01));
-        if (drill !== 'tracking') expect(run.down(t + 1)).toBe(true);
+        if (drill !== 'tracking' && modifiers === undefined) expect(run.down(t)).toBe(true);
+        else run.down(t);
         check();
       }
     }
-    expect(checked).toBeGreaterThan(900);
+    for (const margin of Object.values(worst)) expect(margin).toBeGreaterThanOrEqual(-EPS);
+    expect(checked).toBeGreaterThan(9000);
+  });
+});
+
+describe('tightened bounds', () => {
+  it('caps flick distance, precision spread and tracking range to the view', () => {
+    expect(PARAM_BOUNDS.flicks.maxDeg.max).toBe(40);
+    expect(PARAM_BOUNDS.flicks.maxPitchDeg.max).toBe(28);
+    expect(PARAM_BOUNDS.precision.spreadYawDeg.max).toBe(35);
+    expect(PARAM_BOUNDS.precision.spreadPitchDeg.max).toBe(25);
+    expect(PARAM_BOUNDS.tracking.rangeYawDeg.max).toBe(40);
+    expect(resolveParams('flicks', { maxDeg: 41 }).maxDeg).toBe(28);
+    expect(resolveParams('precision', { spreadYawDeg: 36, spreadPitchDeg: 26 })).toEqual(DEFAULT_PARAMS.precision);
+    expect(resolveParams('tracking', { rangeYawDeg: 41 })).toEqual(DEFAULT_PARAMS.tracking);
+  });
+
+  it('reduces a value that would put a target centre past the view, less its angular radius', () => {
+    const ang = angularRadiusDeg;
+    const f = resolveParams('flicks', { radius: 1.5, distance: 8, minDeg: 15, maxDeg: 40, maxPitchDeg: 28 });
+    expect(f.maxDeg).toBeCloseTo(40 - ang(1.5, 8), 12);
+    expect(f.maxPitchDeg).toBeCloseTo(28 - ang(1.5, 8), 12);
+    expect(f.minDeg).toBe(15);
+    const pr = resolveParams('precision', { radius: 1.5, distance: 4, spreadYawDeg: 35, spreadPitchDeg: 25 });
+    expect(pr.spreadYawDeg).toBeCloseTo(40 - ang(1.5, 4), 12);
+    expect(pr.spreadPitchDeg).toBeCloseTo(28 - ang(1.5, 4), 12);
+    const tr = resolveParams('tracking', { radius: 1.5, distance: 4, rangeYawDeg: 40, rangePitchDeg: 28 });
+    expect(tr.rangeYawDeg).toBeCloseTo(40 - ang(1.5, 4), 12);
+    expect(tr.rangePitchDeg).toBeCloseTo(28 - ang(1.5, 4), 12);
+    // Capping maxDeg to the view would leave it at or below minDeg: the flick fields fall back together.
+    expect(resolveParams('flicks', { radius: 1.5, distance: 4, minDeg: 35, maxDeg: 40, maxPitchDeg: 3 })).toEqual({ ...DEFAULT_PARAMS.flicks, maxPitchDeg: 3 });
+  });
+
+  it('gridshot: spacing is reduced to the largest that fits the view', () => {
+    const ang = angularRadiusDeg(0.5, 12);
+    const wide = resolveParams('gridshot', { cols: 8, spacingX: 4 });
+    expect(wide.cols).toBe(8);
+    expect((Math.atan((3.5 * wide.spacingX) / 12) * 180) / Math.PI + ang).toBeCloseTo(40, 9);
+    const tall = resolveParams('gridshot', { rows: 2, spacingY: 4, distance: 4 });
+    expect(tall.rows).toBe(2);
+    expect((Math.atan((0.5 * tall.spacingY) / 4) * 180) / Math.PI + angularRadiusDeg(0.5, 4)).toBeCloseTo(28, 9);
+  });
+
+  it('gridshot: spacing below 2.2 radius is raised to it', () => {
+    const g = resolveParams('gridshot', { spacingX: 0.5, spacingY: 0.6, radius: 0.4 });
+    expect(g).toEqual({ ...DEFAULT_PARAMS.gridshot, spacingX: 0.4 * 2.2, spacingY: 0.4 * 2.2, radius: 0.4 });
+  });
+
+  it('gridshot: when the view and the minimum spacing conflict, the grid falls back to the defaults', () => {
+    // Radius 1.5 at distance 4 needs spacing 3.3, but eight columns fit only about 0.37.
+    expect(resolveParams('gridshot', { cols: 8, rows: 2, spacingX: 4, radius: 1.5, distance: 4, live: 9 })).toEqual({ ...DEFAULT_PARAMS.gridshot, distance: 4, live: 8 });
+    // Raising spacingY to 2.2 radius would put the bottom row into the floor.
+    expect(resolveParams('gridshot', { rows: 5, spacingY: 2, radius: 0.5, spacingX: 2 })).toEqual(DEFAULT_PARAMS.gridshot);
+  });
+
+  it('resolving a resolved set changes nothing, so a stored preset plays the same', () => {
+    for (const [drill, params] of VISIBILITY_SETS) {
+      const once = resolveParams(drill, params);
+      expect(resolveParams(drill, once)).toEqual(once);
+    }
+  });
+
+  it('the defaults are unchanged by the new rules and already fit them at every distance', () => {
+    for (const drill of DRILL_IDS) expect(resolveParams(drill, DEFAULT_PARAMS[drill])).toEqual(DEFAULT_PARAMS[drill]);
+    for (let distance = 4; distance <= 16; distance += 0.5) {
+      for (const drill of DRILL_IDS) expect(resolveParams(drill, { distance })).toEqual({ ...DEFAULT_PARAMS[drill], distance });
+    }
+    const g = DEFAULT_PARAMS.gridshot;
+    const gAng = angularRadiusDeg(g.radius, g.distance);
+    expect((Math.atan(g.spacingX / g.distance) * 180) / Math.PI + gAng).toBeLessThanOrEqual(VIEW_YAW_DEG);
+    expect((Math.atan(g.spacingY / g.distance) * 180) / Math.PI + gAng).toBeLessThanOrEqual(VIEW_PITCH_DEG);
+    expect(g.spacingX).toBeGreaterThanOrEqual(2.2 * g.radius);
+    const f = DEFAULT_PARAMS.flicks;
+    expect(f.maxDeg + angularRadiusDeg(f.radius, f.distance)).toBeLessThanOrEqual(VIEW_YAW_DEG);
+    expect(f.maxPitchDeg + angularRadiusDeg(f.radius, f.distance)).toBeLessThanOrEqual(VIEW_PITCH_DEG);
+    const pr = DEFAULT_PARAMS.precision;
+    expect(pr.spreadYawDeg + angularRadiusDeg(pr.radius, pr.distance)).toBeLessThanOrEqual(VIEW_YAW_DEG);
+    expect(pr.spreadPitchDeg + angularRadiusDeg(pr.radius, pr.distance)).toBeLessThanOrEqual(VIEW_PITCH_DEG);
+    const tr = DEFAULT_PARAMS.tracking;
+    expect(tr.rangeYawDeg + angularRadiusDeg(tr.radius, tr.distance)).toBeLessThanOrEqual(VIEW_YAW_DEG);
+    expect(tr.rangePitchDeg + angularRadiusDeg(tr.radius, tr.distance)).toBeLessThanOrEqual(VIEW_PITCH_DEG);
   });
 });

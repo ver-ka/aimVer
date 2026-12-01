@@ -118,6 +118,6 @@ describe('gridshot', () => {
   it('scores 0 with no shots', () => {
     const run = new Run(cfg);
     run.advance(cfg.durationMs);
-    expect(run.result()).toEqual({ drill: 'gridshot', durationMs: 60000, score: 0, hits: 0, shots: 0, accuracy: 0 });
+    expect(run.result()).toEqual({ drill: 'gridshot', durationMs: 60000, score: 0, hits: 0, shots: 0, accuracy: 0, endedAtMs: 60000 });
   });
 });

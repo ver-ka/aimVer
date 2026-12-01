@@ -1,4 +1,4 @@
-import { EYE, type DrillId } from './types';
+import { EYE, NO_MODIFIERS, type DrillId, type Modifiers } from './types';
 
 /** World units for sizes and distances; the grid is centred on the crosshair's rest direction. */
 export interface GridshotParams { cols: number; rows: number; spacingX: number; spacingY: number; radius: number; distance: number; live: number }
@@ -22,14 +22,28 @@ export const DEFAULT_PARAMS: DrillParamsOf = {
   tracking: { radius: 0.5, distance: 14, speedDegPerSec: 22, rangeYawDeg: 24, rangePitchDeg: 9, minHoldMs: 350, maxHoldMs: 1400 },
 };
 
+/** Smallest radius any target has, shrinking included. */
+export const MIN_TARGET_RADIUS = 0.05;
+
 // distance + radius <= 17.5 keeps every target in front of the arena's back wall (z = -18).
-const RADIUS: ParamBound = { min: 0.05, max: 1.5 };
+const RADIUS: ParamBound = { min: MIN_TARGET_RADIUS, max: 1.5 };
 const DISTANCE: ParamBound = { min: 4, max: 16 };
 
 const DEG = 180 / Math.PI;
+const DEG_RAD = Math.PI / 180;
 
 /** Minimum gap between a target's lowest point and the floor (y = 0), world units. */
 export const FLOOR_CLEARANCE = 0.1;
+
+/**
+ * The reference view (103 deg horizontal at 16:9): every target centre stays within this many
+ * degrees of yaw and pitch from the crosshair's rest direction, less the target's angular radius.
+ */
+export const VIEW_YAW_DEG = 40;
+export const VIEW_PITCH_DEG = 28;
+
+/** Gridshot spacing is at least this many radii, so grid targets never touch. */
+const GRID_MIN_SPACING = 2.2;
 
 /** Half the angle a sphere of radius `r` at `distance` from EYE covers, in degrees. */
 export function angularRadiusDeg(r: number, distance: number): number {
@@ -39,6 +53,16 @@ export function angularRadiusDeg(r: number, distance: number): number {
 /** Lowest pitch (degrees, negative) at which a target of radius `r` at `distance` from EYE stays FLOOR_CLEARANCE above the floor. */
 export function minPitchDeg(r: number, distance: number): number {
   return -Math.asin(Math.min(1, (EYE.y - r - FLOOR_CLEARANCE) / distance)) * DEG;
+}
+
+/** Largest |yaw| (degrees) a centre of a target of radius `r` at `distance` may have. */
+export function viewYawLimitDeg(r: number, distance: number): number {
+  return VIEW_YAW_DEG - angularRadiusDeg(r, distance);
+}
+
+/** Largest |pitch| (degrees) a centre of a target of radius `r` at `distance` may have. */
+export function viewPitchLimitDeg(r: number, distance: number): number {
+  return VIEW_PITCH_DEG - angularRadiusDeg(r, distance);
 }
 
 export const PARAM_BOUNDS: { [D in DrillId]: { [K in keyof DrillParamsOf[D]]: ParamBound } } = {
@@ -55,22 +79,22 @@ export const PARAM_BOUNDS: { [D in DrillId]: { [K in keyof DrillParamsOf[D]]: Pa
     radius: RADIUS,
     distance: DISTANCE,
     minDeg: { min: 1, max: 60 },
-    maxDeg: { min: 2, max: 80 },
-    maxPitchDeg: { min: 0, max: 40 },
+    maxDeg: { min: 2, max: 40 },
+    maxPitchDeg: { min: 0, max: 28 },
   },
   precision: {
     live: { min: 1, max: 12, integer: true },
     radius: RADIUS,
     distance: DISTANCE,
-    spreadYawDeg: { min: 1, max: 40 },
-    spreadPitchDeg: { min: 1, max: 40 },
+    spreadYawDeg: { min: 1, max: 35 },
+    spreadPitchDeg: { min: 1, max: 25 },
     minSepDeg: { min: 0, max: 20 },
   },
   tracking: {
     radius: RADIUS,
     distance: DISTANCE,
     speedDegPerSec: { min: 1, max: 200 },
-    rangeYawDeg: { min: 2, max: 80 },
+    rangeYawDeg: { min: 2, max: 40 },
     rangePitchDeg: { min: 0, max: 28 },
     minHoldMs: { min: 50, max: 10000 },
     maxHoldMs: { min: 50, max: 10000 },
@@ -80,14 +104,21 @@ export const PARAM_BOUNDS: { [D in DrillId]: { [K in keyof DrillParamsOf[D]]: Pa
 /**
  * The drill's full parameter set: each field from `partial` if it is a finite number within its
  * bounds (and whole where required), else the default. Then the cross-field rules, so every result
- * is playable:
- * - flicks: minDeg < maxDeg, else both defaults. The outer ring must clear the target: minDeg is
- *   raised to the target's angular radius + 1 deg if it is not above that; if that reaches maxDeg,
- *   radius, distance, minDeg and maxDeg all fall back to the defaults.
- * - tracking: minHoldMs <= maxHoldMs, else both defaults.
+ * is playable and every target centre stays in the reference view (viewYawLimitDeg,
+ * viewPitchLimitDeg); the defaults already satisfy all of them:
+ * - flicks: minDeg < maxDeg, else both defaults. maxDeg is reduced to the view's yaw limit. The
+ *   outer ring must clear the target: minDeg is raised to the target's angular radius + 1 deg if it
+ *   is not above that; if that reaches maxDeg, radius, distance, minDeg and maxDeg all fall back to
+ *   the defaults. Then maxPitchDeg is reduced to the view's pitch limit.
+ * - precision: spreadYawDeg and spreadPitchDeg are reduced to the view's limits.
+ * - tracking: minHoldMs <= maxHoldMs, else both defaults. rangeYawDeg and rangePitchDeg are reduced
+ *   to the view's limits.
  * - gridshot: the bottom row clears the floor by FLOOR_CLEARANCE, reducing spacingY if needed; if
  *   that would take spacingY below its bound, rows, spacingY and radius fall back to the defaults.
- *   Then live is clamped to cols * rows - 1 so a hit target always has a free cell to move to.
+ *   Next, spacingX and spacingY are reduced to the largest that keeps the outer centres in view,
+ *   then raised to 2.2 radius if below it; if that raise breaks the view or the floor, cols, rows,
+ *   spacingX, spacingY and radius fall back to the defaults together. Then live is clamped to
+ *   cols * rows - 1 so a hit target always has a free cell to move to.
  */
 export function resolveParams<D extends DrillId>(drill: D, partial?: Partial<DrillParamsOf[D]>): DrillParamsOf[D] {
   const def = DEFAULT_PARAMS[drill] as unknown as Record<string, number>;
@@ -105,6 +136,8 @@ export function resolveParams<D extends DrillId>(drill: D, partial?: Partial<Dri
       out.minDeg = def.minDeg;
       out.maxDeg = def.maxDeg;
     }
+    const yawLimit = viewYawLimitDeg(out.radius, out.distance);
+    if (out.maxDeg > yawLimit) out.maxDeg = yawLimit;
     const ring = angularRadiusDeg(out.radius, out.distance) + 1;
     if (!(out.minDeg > ring)) out.minDeg = ring;
     if (!(out.minDeg < out.maxDeg)) {
@@ -113,10 +146,19 @@ export function resolveParams<D extends DrillId>(drill: D, partial?: Partial<Dri
       out.minDeg = def.minDeg;
       out.maxDeg = def.maxDeg;
     }
+    out.maxPitchDeg = Math.min(out.maxPitchDeg, viewPitchLimitDeg(out.radius, out.distance));
   }
-  if (drill === 'tracking' && !(out.minHoldMs <= out.maxHoldMs)) {
-    out.minHoldMs = def.minHoldMs;
-    out.maxHoldMs = def.maxHoldMs;
+  if (drill === 'precision') {
+    out.spreadYawDeg = Math.min(out.spreadYawDeg, viewYawLimitDeg(out.radius, out.distance));
+    out.spreadPitchDeg = Math.min(out.spreadPitchDeg, viewPitchLimitDeg(out.radius, out.distance));
+  }
+  if (drill === 'tracking') {
+    if (!(out.minHoldMs <= out.maxHoldMs)) {
+      out.minHoldMs = def.minHoldMs;
+      out.maxHoldMs = def.maxHoldMs;
+    }
+    out.rangeYawDeg = Math.min(out.rangeYawDeg, viewYawLimitDeg(out.radius, out.distance));
+    out.rangePitchDeg = Math.min(out.rangePitchDeg, viewPitchLimitDeg(out.radius, out.distance));
   }
   if (drill === 'gridshot') {
     const half = (out.rows - 1) / 2;
@@ -128,7 +170,66 @@ export function resolveParams<D extends DrillId>(drill: D, partial?: Partial<Dri
         out.radius = def.radius;
       }
     }
+    fitGrid(out, def);
     out.live = Math.min(out.live, out.cols * out.rows - 1);
   }
   return out as unknown as DrillParamsOf[D];
+}
+
+/** Gridshot's view and spacing rules (see `resolveParams`), applied after the floor rule. */
+function fitGrid(out: Record<string, number>, def: Record<string, number>): void {
+  const ang = angularRadiusDeg(out.radius, out.distance);
+  // Largest spacing whose outer centres sit within the view, less the angular radius.
+  const fitX = (2 * out.distance * Math.tan((VIEW_YAW_DEG - ang) * DEG_RAD)) / (out.cols - 1);
+  const fitY = (2 * out.distance * Math.tan((VIEW_PITCH_DEG - ang) * DEG_RAD)) / (out.rows - 1);
+  if (out.spacingX > fitX) out.spacingX = fitX;
+  if (out.spacingY > fitY) out.spacingY = fitY;
+  const min = GRID_MIN_SPACING * out.radius;
+  if (out.spacingX < min) out.spacingX = min;
+  // The floor rule above already holds for any spacingY up to its own limit; only a raise can break it.
+  let floorOk = true;
+  if (out.spacingY < min) {
+    out.spacingY = min;
+    floorOk = min <= (EYE.y - out.radius - FLOOR_CLEARANCE) / ((out.rows - 1) / 2);
+  }
+  if (out.spacingX > fitX || out.spacingY > fitY || !floorOk) {
+    out.cols = def.cols;
+    out.rows = def.rows;
+    out.spacingX = def.spacingX;
+    out.spacingY = def.spacingY;
+    out.radius = def.radius;
+  }
+}
+
+export const MODIFIER_BOUNDS: { lifetimeMs: ParamBound; shrinkTo: ParamBound; moveDegPerSec: ParamBound } = {
+  lifetimeMs: { min: 300, max: 5000 },
+  shrinkTo: { min: 0.2, max: 0.9 },
+  moveDegPerSec: { min: 1, max: 60 },
+};
+
+/** The lifetime shrinking uses when none is set. */
+export const DEFAULT_SHRINK_LIFETIME_MS = 1500;
+
+/** A moving target slides within this many degrees of yaw either side of its spawn point. */
+export const MOVE_RANGE_DEG = 3;
+
+const within = (v: unknown, b: ParamBound): v is number => typeof v === 'number' && Number.isFinite(v) && v >= b.min && v <= b.max;
+
+/**
+ * The run's modifiers: each numeric field as given if it is a finite number within its bounds,
+ * else off (null); suddenDeath only for the literal true. Shrinking needs a lifetime, so shrinkTo
+ * without one sets DEFAULT_SHRINK_LIFETIME_MS. Tracking always gets none.
+ */
+export function resolveModifiers(drill: DrillId, partial?: Partial<Modifiers>): Modifiers {
+  if (drill === 'tracking' || partial === null || typeof partial !== 'object') return { ...NO_MODIFIERS };
+  const given = partial as Record<string, unknown>;
+  const shrinkTo = within(given.shrinkTo, MODIFIER_BOUNDS.shrinkTo) ? given.shrinkTo : null;
+  let lifetimeMs = within(given.lifetimeMs, MODIFIER_BOUNDS.lifetimeMs) ? given.lifetimeMs : null;
+  if (shrinkTo !== null && lifetimeMs === null) lifetimeMs = DEFAULT_SHRINK_LIFETIME_MS;
+  return {
+    lifetimeMs,
+    shrinkTo,
+    moveDegPerSec: within(given.moveDegPerSec, MODIFIER_BOUNDS.moveDegPerSec) ? given.moveDegPerSec : null,
+    suddenDeath: given.suddenDeath === true,
+  };
 }
