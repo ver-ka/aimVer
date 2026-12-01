@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { anglesTo } from './math';
 import { Run } from './run';
 import { DRILL_IDS, TICK_MS, type DrillId, type RunConfig } from './types';
-import { trackingYaw } from './drills/tracking';
+import { trackingAim } from './drills/tracking';
 
 const cfgOf = (drill: DrillId): RunConfig => ({ drill, seed: 11, durationMs: 4000, degPerCount: 0.01 });
 
@@ -14,8 +14,8 @@ function script(drill: DrillId, peek?: (run: Run) => void): Run {
   for (let i = 0; i < 400; i++) {
     t += TICK_MS * 5;
     if (drill === 'tracking') {
-      const yaw = trackingYaw(cfg.seed, t + (i % 3 === 0 ? 400 : 0));
-      run.move(t, Math.round(-(yaw - run.aim.yaw) / cfg.degPerCount), 0);
+      const a = trackingAim(cfg.seed, t + (i % 3 === 0 ? 400 : 0));
+      run.move(t, Math.round(-(a.yaw - run.aim.yaw) / cfg.degPerCount), Math.round(-(a.pitch - run.aim.pitch) / cfg.degPerCount));
     } else {
       const ts = run.targets();
       const tg = ts[i % ts.length];

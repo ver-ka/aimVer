@@ -5,7 +5,11 @@ export interface GridshotParams { cols: number; rows: number; spacingX: number; 
 /** Degrees for angles. */
 export interface FlicksParams { radius: number; distance: number; minDeg: number; maxDeg: number; maxPitchDeg: number }
 export interface PrecisionParams { live: number; radius: number; distance: number; spreadYawDeg: number; spreadPitchDeg: number; minSepDeg: number }
-export interface TrackingParams { radius: number; distance: number; speedDegPerSec: number; rangeYawDeg: number; minHoldMs: number; maxHoldMs: number }
+/**
+ * The target moves in a box of yaw within +-rangeYawDeg and pitch from -min(rangePitchDeg, floor limit)
+ * to +rangePitchDeg. rangePitchDeg 0 is a pure side-to-side strafe.
+ */
+export interface TrackingParams { radius: number; distance: number; speedDegPerSec: number; rangeYawDeg: number; rangePitchDeg: number; minHoldMs: number; maxHoldMs: number }
 
 export interface DrillParamsOf { gridshot: GridshotParams; flicks: FlicksParams; precision: PrecisionParams; tracking: TrackingParams }
 
@@ -15,7 +19,7 @@ export const DEFAULT_PARAMS: DrillParamsOf = {
   gridshot: { cols: 3, rows: 3, spacingX: 1.3, spacingY: 1.3, radius: 0.5, distance: 12, live: 3 },
   flicks: { radius: 0.35, distance: 14, minDeg: 8, maxDeg: 28, maxPitchDeg: 12 },
   precision: { live: 6, radius: 0.14, distance: 14, spreadYawDeg: 9, spreadPitchDeg: 6, minSepDeg: 2 },
-  tracking: { radius: 0.5, distance: 14, speedDegPerSec: 22, rangeYawDeg: 24, minHoldMs: 350, maxHoldMs: 1400 },
+  tracking: { radius: 0.5, distance: 14, speedDegPerSec: 22, rangeYawDeg: 24, rangePitchDeg: 9, minHoldMs: 350, maxHoldMs: 1400 },
 };
 
 // distance + radius <= 17.5 keeps every target in front of the arena's back wall (z = -18).
@@ -67,6 +71,7 @@ export const PARAM_BOUNDS: { [D in DrillId]: { [K in keyof DrillParamsOf[D]]: Pa
     distance: DISTANCE,
     speedDegPerSec: { min: 1, max: 200 },
     rangeYawDeg: { min: 2, max: 80 },
+    rangePitchDeg: { min: 0, max: 28 },
     minHoldMs: { min: 50, max: 10000 },
     maxHoldMs: { min: 50, max: 10000 },
   },

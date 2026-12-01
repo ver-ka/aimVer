@@ -15,4 +15,4 @@ export {
   type PrecisionParams,
   type TrackingParams,
 } from './params';
-export { trackingYaw } from './drills/tracking';
+export { trackingAim } from './drills/tracking';

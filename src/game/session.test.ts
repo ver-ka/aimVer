@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { FakeInput } from '../input';
 import type { Arena } from '../render/arena';
-import { anglesTo, replay, Run, trackingYaw, type Aim, type RunConfig, type Target } from '../sim';
+import { anglesTo, replay, Run, trackingAim, type Aim, type RunConfig, type Target } from '../sim';
 import { startSession, type SessionDeps, type SessionEnd } from './session';
 
 const START = 1000;
@@ -236,15 +236,19 @@ describe('startSession', () => {
     // Aim (in whole counts) alternates between the target's centre and just past its edge, so the
     // on-target tick count depends on exactly which ticks see which aim.
     let yawCounts = 0;
+    let pitchCounts = 0;
     let at = START;
     for (let f = 1; f <= 64; f++) {
       at += f % 3 === 0 ? 15.3 : 16.7; // uneven frame times land on both sides of tick boundaries
       h.frame(at);
-      const yaw = trackingYaw(cfg.seed, at - START) + (f % 2 === 0 ? 0 : 2.3);
+      const want = trackingAim(cfg.seed, at - START);
+      const yaw = want.yaw + (f % 2 === 0 ? 0 : 2.3);
       const dx = Math.round(-yaw / k) - -yawCounts;
       yawCounts -= dx;
+      const dy = Math.round(-want.pitch / k) - -pitchCounts;
+      pitchCounts -= dy;
       // stamped before the frame that just ran, by a lag that changes every event
-      h.input.emitMove(at - (f % 2 ? 14 : 1), dx, 0);
+      h.input.emitMove(at - (f % 2 ? 14 : 1), dx, dy);
     }
     const end = h.ends[0];
     if (end.kind !== 'finished') throw new Error('expected finished');

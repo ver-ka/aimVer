@@ -76,9 +76,9 @@ describe('Run', () => {
     expect(drive(true)).toEqual(drive(false));
   });
 
-  it('lists the four drills in order, at rules version 2', () => {
+  it('lists the four drills in order, at rules version 3', () => {
     expect(DRILL_IDS).toEqual(['gridshot', 'flicks', 'precision', 'tracking']);
-    expect(RULES_VERSION).toBe(2);
+    expect(RULES_VERSION).toBe(3);
   });
 
   it('passes the resolved params to the drill', () => {

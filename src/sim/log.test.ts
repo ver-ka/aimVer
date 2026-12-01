@@ -4,7 +4,7 @@ import { LogWriter, replay } from './log';
 import { resolveParams, type DrillParamsOf } from './params';
 import { Run } from './run';
 import { DRILL_IDS, TICK_MS, type DrillId, type RunConfig } from './types';
-import { trackingYaw } from './drills/tracking';
+import { trackingAim } from './drills/tracking';
 
 const cfg: RunConfig = { drill: 'gridshot', seed: 3, durationMs: 60000, degPerCount: 0.01 };
 
@@ -162,7 +162,7 @@ const NON_DEFAULT: { [D in DrillId]: Partial<DrillParamsOf[D]> } = {
   gridshot: { cols: 5, rows: 4, spacingX: 1.8, spacingY: 1.1, radius: 0.35, distance: 16, live: 4 },
   flicks: { radius: 0.25, distance: 15, minDeg: 12, maxDeg: 40, maxPitchDeg: 6 },
   precision: { live: 4, radius: 0.2, distance: 12, spreadYawDeg: 15, spreadPitchDeg: 4, minSepDeg: 3 },
-  tracking: { radius: 0.4, distance: 15, speedDegPerSec: 45, rangeYawDeg: 15, minHoldMs: 200, maxHoldMs: 900 },
+  tracking: { radius: 0.4, distance: 15, speedDegPerSec: 45, rangeYawDeg: 15, rangePitchDeg: 6, minHoldMs: 200, maxHoldMs: 900 },
 };
 
 describe('replay for every drill', () => {
@@ -180,8 +180,8 @@ describe('replay for every drill', () => {
       let yaw: number;
       let pitch: number;
       if (drill === 'tracking') {
-        yaw = trackingYaw(c.seed, t + TICK_MS, params) + (i % 7 === 0 ? 3 : 0);
-        pitch = 0;
+        ({ yaw, pitch } = trackingAim(c.seed, t + TICK_MS, params));
+        if (i % 7 === 0) yaw += 3;
       } else {
         const ts = run.targets();
         const tg = ts[i % ts.length];

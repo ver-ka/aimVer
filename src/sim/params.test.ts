@@ -10,7 +10,7 @@ describe('DEFAULT_PARAMS', () => {
       gridshot: { cols: 3, rows: 3, spacingX: 1.3, spacingY: 1.3, radius: 0.5, distance: 12, live: 3 },
       flicks: { radius: 0.35, distance: 14, minDeg: 8, maxDeg: 28, maxPitchDeg: 12 },
       precision: { live: 6, radius: 0.14, distance: 14, spreadYawDeg: 9, spreadPitchDeg: 6, minSepDeg: 2 },
-      tracking: { radius: 0.5, distance: 14, speedDegPerSec: 22, rangeYawDeg: 24, minHoldMs: 350, maxHoldMs: 1400 },
+      tracking: { radius: 0.5, distance: 14, speedDegPerSec: 22, rangeYawDeg: 24, rangePitchDeg: 9, minHoldMs: 350, maxHoldMs: 1400 },
     });
   });
 
@@ -45,7 +45,7 @@ describe('resolveParams', () => {
       gridshot: { cols: 5, rows: 4, spacingX: 2, spacingY: 0.8, radius: 0.3, distance: 16, live: 7 },
       flicks: { radius: 0.2, distance: 16, minDeg: 3, maxDeg: 50, maxPitchDeg: 0 },
       precision: { live: 12, radius: 0.05, distance: 16, spreadYawDeg: 40, spreadPitchDeg: 1, minSepDeg: 0 },
-      tracking: { radius: 1.5, distance: 4, speedDegPerSec: 200, rangeYawDeg: 2, minHoldMs: 50, maxHoldMs: 50 },
+      tracking: { radius: 1.5, distance: 4, speedDegPerSec: 200, rangeYawDeg: 2, rangePitchDeg: 28, minHoldMs: 50, maxHoldMs: 50 },
     };
     for (const drill of DRILL_IDS) expect(resolveParams(drill, sets[drill])).toEqual(sets[drill]);
   });
@@ -63,6 +63,17 @@ describe('resolveParams', () => {
     expect(resolveParams('tracking', { speedDegPerSec: 0, rangeYawDeg: 80, minHoldMs: 49 })).toEqual({ ...DEFAULT_PARAMS.tracking, rangeYawDeg: 80 });
     expect(resolveParams('tracking', { radius: 1.51, distance: 16.01 })).toEqual(DEFAULT_PARAMS.tracking);
     expect(resolveParams('tracking', { radius: 1.5, distance: 16 })).toMatchObject({ radius: 1.5, distance: 16 });
+  });
+
+  it('tracking: rangePitchDeg defaults to 9, accepts 0 to 28 and replaces anything else', () => {
+    expect(resolveParams('tracking', {}).rangePitchDeg).toBe(9);
+    expect(resolveParams('tracking', { rangePitchDeg: 0 }).rangePitchDeg).toBe(0);
+    expect(resolveParams('tracking', { rangePitchDeg: 28 }).rangePitchDeg).toBe(28);
+    expect(resolveParams('tracking', { rangePitchDeg: 4.5 }).rangePitchDeg).toBe(4.5);
+    for (const bad of [-0.01, 28.01, NaN, Infinity, -Infinity]) {
+      expect(resolveParams('tracking', { rangePitchDeg: bad })).toEqual(DEFAULT_PARAMS.tracking);
+    }
+    expect(PARAM_BOUNDS.tracking.rangePitchDeg).toEqual({ min: 0, max: 28 });
   });
 
   it('replaces values that are not numbers and ignores unknown keys', () => {
@@ -170,6 +181,8 @@ const VISIBILITY_SETS: [DrillId, Record<string, number> | undefined][] = [
   ['gridshot', { cols: 8, rows: 8, spacingY: 4, radius: 0.05, distance: 16, live: 12 }],
   ['gridshot', { cols: 8, rows: 7, spacingY: 0.4, radius: 1.5, distance: 16, live: 12 }],
   ['tracking', { radius: 1.5, distance: 16, rangeYawDeg: 80, speedDegPerSec: 200 }],
+  ['tracking', { radius: 1.5, distance: 4, rangeYawDeg: 80, rangePitchDeg: 28, speedDegPerSec: 200, minHoldMs: 50, maxHoldMs: 50 }],
+  ['tracking', { radius: 0.05, distance: 16, rangePitchDeg: 28, speedDegPerSec: 200 }],
 ];
 
 describe('every placed target stays visible', () => {
