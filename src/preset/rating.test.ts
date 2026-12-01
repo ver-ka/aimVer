@@ -1,0 +1,51 @@
+import { describe, expect, it } from 'vitest';
+import { DRILL_IDS } from '../sim';
+import { RATING_VERSION, playlistTotal, stepRating } from './rating';
+
+describe('stepRating', () => {
+  it('has version 1', () => expect(RATING_VERSION).toBe(1));
+  it('hits the anchors', () => {
+    expect(stepRating('gridshot', 250 * 30, 30000)).toBe(50);
+    expect(stepRating('precision', 250 * 45, 45000)).toBe(50);
+    expect(stepRating('flicks', 4, 30000)).toBe(50);
+  });
+  it('passes tracking through and clamps', () => {
+    expect(stepRating('tracking', 63.5, 30000)).toBe(63.5);
+    expect(stepRating('tracking', 140, 30000)).toBe(100);
+  });
+  it('is monotonic and below 100', () => {
+    for (const d of ['gridshot', 'precision', 'flicks'] as const) {
+      let prev = -1;
+      for (const s of [0, 1, 10, 100, 1000, 10000, 1e6]) {
+        const r = stepRating(d, s, 30000);
+        expect(r).toBeGreaterThanOrEqual(prev);
+        expect(r).toBeLessThanOrEqual(100);
+        prev = r;
+      }
+    }
+  });
+  it('is judged on planned duration', () => {
+    expect(stepRating('gridshot', 1000, 60000)).toBeLessThan(stepRating('gridshot', 1000, 30000));
+  });
+  it('rates bad input 0', () => {
+    for (const d of DRILL_IDS) {
+      for (const s of [-1, NaN, Infinity, -Infinity]) expect(stepRating(d, s, 30000)).toBe(0);
+    }
+    expect(stepRating('gridshot', 100, 0)).toBe(0);
+    expect(stepRating('gridshot', 100, NaN)).toBe(0);
+    expect(stepRating('gridshot', 100, -5)).toBe(0);
+  });
+});
+
+describe('playlistTotal', () => {
+  it('weights by planned duration', () => {
+    expect(playlistTotal([{ rating: 100, plannedMs: 30000 }, { rating: 40, plannedMs: 90000 }])).toBe(55);
+  });
+  it('is 0 for empty or zero-weight lists', () => {
+    expect(playlistTotal([])).toBe(0);
+    expect(playlistTotal([{ rating: 50, plannedMs: 0 }])).toBe(0);
+  });
+  it('ignores non-finite entries', () => {
+    expect(playlistTotal([{ rating: NaN, plannedMs: 30000 }, { rating: 80, plannedMs: 30000 }])).toBe(80);
+  });
+});

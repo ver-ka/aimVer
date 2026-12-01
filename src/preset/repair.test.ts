@@ -1,0 +1,131 @@
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_PARAMS, DRILL_IDS, resolveModifiers, resolveParams } from '../sim';
+import { defaultStep, repairName, repairPreset, repairStep } from './repair';
+import { MAX_STEPS, PRESET_MAX_MS, type Preset } from './types';
+
+const NOW = '2026-12-01T10:00:00.000Z';
+const hostile = [null, undefined, 0, 7, NaN, 'gridshot', '', true, [], [1, 2, 3], () => 1, Symbol('x')];
+
+describe('defaultStep', () => {
+  it('is 30 s with default params and no modifiers', () => {
+    for (const d of DRILL_IDS) {
+      expect(defaultStep(d)).toEqual({ drill: d, durationMs: 30000, params: DEFAULT_PARAMS[d], modifiers: resolveModifiers(d) });
+    }
+  });
+  it('does not share params with the defaults', () => {
+    const s = defaultStep('flicks');
+    expect(s.params).not.toBe(DEFAULT_PARAMS.flicks);
+  });
+});
+
+describe('repairStep', () => {
+  it('never throws on hostile input', () => {
+    for (const h of hostile) expect(repairStep(h)).toEqual(defaultStep('gridshot'));
+  });
+  it('falls back per field', () => {
+    expect(repairStep({ drill: 'nope', durationMs: 'x', params: 5, modifiers: [] })).toEqual(defaultStep('gridshot'));
+    for (const h of hostile) expect(repairStep({ drill: 'flicks', params: h, modifiers: h }).drill).toBe('flicks');
+  });
+  it('rounds duration to a second and clamps it', () => {
+    expect(repairStep({ durationMs: 12400 }).durationMs).toBe(12000);
+    expect(repairStep({ durationMs: 12500 }).durationMs).toBe(13000);
+    expect(repairStep({ durationMs: 1 }).durationMs).toBe(5000);
+    expect(repairStep({ durationMs: 1e9 }).durationMs).toBe(120000);
+    expect(repairStep({ durationMs: -Infinity }).durationMs).toBe(30000);
+    expect(repairStep({ durationMs: Infinity }).durationMs).toBe(30000);
+    expect(repairStep({ durationMs: NaN }).durationMs).toBe(30000);
+  });
+  it('resolves params and modifiers through the simulation', () => {
+    const s = repairStep({ drill: 'gridshot', params: { cols: 99, radius: 0.7, junk: 1 }, modifiers: { shrinkTo: 0.5, suddenDeath: 'yes' } });
+    expect(s.params).toEqual(resolveParams('gridshot', { radius: 0.7 }));
+    expect(s.modifiers).toEqual(resolveModifiers('gridshot', { shrinkTo: 0.5 }));
+    expect(s.modifiers.lifetimeMs).not.toBeNull();
+  });
+  it('gives tracking no modifiers', () => {
+    expect(repairStep({ drill: 'tracking', modifiers: { lifetimeMs: 900 } }).modifiers).toEqual(resolveModifiers('tracking'));
+  });
+  it('ignores getters, inherited fields and __proto__ keys', () => {
+    const evil = { get drill(): string { throw new Error('boom'); }, get params(): object { throw new Error('boom'); } };
+    expect(repairStep(evil)).toEqual(defaultStep('gridshot'));
+    const proxy = new Proxy({}, { getOwnPropertyDescriptor() { throw new Error('boom'); } });
+    expect(repairStep(proxy)).toEqual(defaultStep('gridshot'));
+    const inherited = Object.create({ drill: 'flicks', durationMs: 60000 });
+    expect(repairStep(inherited)).toEqual(defaultStep('gridshot'));
+    const proto = JSON.parse('{"__proto__":{"drill":"flicks"},"params":{"__proto__":{"cols":4}}}');
+    expect(repairStep(proto)).toEqual(defaultStep('gridshot'));
+    expect(({} as Record<string, unknown>).drill).toBeUndefined();
+  });
+  it('survives very deep nesting and huge arrays in params', () => {
+    let deep: unknown = {};
+    for (let i = 0; i < 100000; i++) deep = { x: deep };
+    expect(repairStep({ params: deep, modifiers: deep }).drill).toBe('gridshot');
+    expect(repairStep({ params: new Array(1e7).fill(1) }).drill).toBe('gridshot');
+  });
+  it('is idempotent and passes a valid step through unchanged', () => {
+    const s = repairStep({ drill: 'precision', durationMs: 45000, params: { live: 4 }, modifiers: { lifetimeMs: 1200, suddenDeath: true } });
+    expect(repairStep(s)).toEqual(s);
+  });
+});
+
+describe('repairName', () => {
+  it('trims and falls back', () => {
+    expect(repairName('  my preset  ')).toBe('my preset');
+    for (const h of [null, 3, '', '   ', '\n\t', {}, []]) expect(repairName(h)).toBe('preset');
+  });
+  it('caps at 32 characters without splitting a surrogate pair', () => {
+    expect(repairName('x'.repeat(100))).toHaveLength(32);
+    const n = repairName('a'.repeat(31) + '\u{1F600}');
+    expect(n).toBe('a'.repeat(31));
+    expect(repairName('x'.repeat(5e6))).toHaveLength(32);
+  });
+  it('replaces control characters', () => {
+    expect(repairName('a\u0000b\nc')).toBe('a b c');
+  });
+});
+
+const valid = (): Preset => ({
+  id: 'p1',
+  name: 'mine',
+  steps: [defaultStep('gridshot'), { ...defaultStep('flicks'), durationMs: 45000 }],
+  createdAt: '2026-11-30T09:00:00.000Z',
+  updatedAt: '2026-11-30T09:30:00.000Z',
+});
+
+describe('repairPreset', () => {
+  it('passes a valid preset through unchanged', () => {
+    const p = valid();
+    expect(repairPreset(p, 'p1', NOW)).toEqual(p);
+  });
+  it('returns null without a usable step', () => {
+    for (const h of [...hostile, {}, { steps: [] }, { steps: 'abc' }, { steps: { length: 3 } }]) expect(repairPreset(h, 'i', NOW)).toBeNull();
+  });
+  it('repairs junk steps instead of dropping them', () => {
+    const p = repairPreset({ steps: [null, 4, 'x'] }, 'i', NOW);
+    expect(p?.steps).toEqual([defaultStep('gridshot'), defaultStep('gridshot'), defaultStep('gridshot')]);
+  });
+  it('uses at most 12 steps, even from 10,000', () => {
+    const steps = Array.from({ length: 10000 }, () => ({ drill: 'flicks', durationMs: 5000 }));
+    expect(repairPreset({ steps }, 'i', NOW)?.steps).toHaveLength(MAX_STEPS);
+  });
+  it('reads a huge sparse array cheaply', () => {
+    const steps = new Array(4e9 - 1);
+    steps[0] = { drill: 'flicks' };
+    expect(repairPreset({ steps }, 'i', NOW)?.steps.length).toBe(MAX_STEPS);
+  });
+  it('drops steps from the end past 10 minutes', () => {
+    const steps = Array.from({ length: 10 }, () => ({ durationMs: 120000 }));
+    const p = repairPreset({ steps }, 'i', NOW);
+    expect(p?.steps).toHaveLength(5);
+    expect(p?.steps.reduce((a, s) => a + s.durationMs, 0)).toBeLessThanOrEqual(PRESET_MAX_MS);
+    expect(repairPreset({ steps: Array.from({ length: 12 }, () => ({ durationMs: 120000 })) }, 'i', NOW)?.steps).toHaveLength(5);
+  });
+  it('repairs dates, name and ignores builtin and id in the input', () => {
+    const p = repairPreset({ ...valid(), id: 'evil', builtin: true, createdAt: 'yesterday', updatedAt: 5, name: 12 }, 'mine', NOW);
+    expect(p).toMatchObject({ id: 'mine', name: 'preset', createdAt: NOW, updatedAt: NOW });
+    expect(p).not.toHaveProperty('builtin');
+    expect(repairPreset({ ...valid(), createdAt: '2026-13-45T99:99:99Z' }, 'i', NOW)?.createdAt).toBe(NOW);
+  });
+  it('is safe on throwing getters', () => {
+    expect(repairPreset({ get steps(): unknown[] { throw new Error('boom'); } }, 'i', NOW)).toBeNull();
+  });
+});
