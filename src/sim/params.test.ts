@@ -121,20 +121,24 @@ describe('resolveParams', () => {
 
   it('flicks: the outer ring clears the target, raising minDeg or falling back to the defaults', () => {
     const ang = (r: number, d: number) => (Math.asin(r / d) * 180) / Math.PI;
-    // Defaults already clear: asin(0.35 / 14) + 1 is about 2.43 deg.
+    // Defaults already clear: 2 asin(0.35 / 14) + 1 is about 3.87 deg.
     expect(resolveParams('flicks', {})).toEqual(DEFAULT_PARAMS.flicks);
-    expect(resolveParams('flicks', { minDeg: 3 }).minDeg).toBe(3);
-    // Raised: radius 1 at 4 covers about 14.48 deg.
-    const raised = resolveParams('flicks', { radius: 1, distance: 4, minDeg: 2, maxDeg: 25 });
-    expect(raised).toMatchObject({ radius: 1, distance: 4, maxDeg: 25 });
-    expect(raised.minDeg).toBeCloseTo(ang(1, 4) + 1, 12);
+    expect(resolveParams('flicks', { minDeg: 4 }).minDeg).toBe(4);
+    // The aim after the centre hit can be anywhere on the centre target, so the ring is twice the angular radius + 1.
+    expect(resolveParams('flicks', { minDeg: 3 }).minDeg).toBeCloseTo(2 * ang(0.35, 14) + 1, 12);
+    // Raised: radius 0.5 at 4 covers about 7.18 deg, so the ring is about 15.36.
+    const raised = resolveParams('flicks', { radius: 0.5, distance: 4, minDeg: 2, maxDeg: 25 });
+    expect(raised).toMatchObject({ radius: 0.5, distance: 4, maxDeg: 25 });
+    expect(raised.minDeg).toBeCloseTo(2 * ang(0.5, 4) + 1, 12);
     // Exactly on the ring is not above it: raised to the same value.
-    expect(resolveParams('flicks', { radius: 1, distance: 4, minDeg: raised.minDeg, maxDeg: 25 }).minDeg).toBe(raised.minDeg);
+    expect(resolveParams('flicks', { radius: 0.5, distance: 4, minDeg: raised.minDeg, maxDeg: 25 }).minDeg).toBe(raised.minDeg);
+    // Radius 1 at 4: the ring (about 29.96) is past the view's yaw limit (about 25.52), so it cannot be kept.
+    expect(resolveParams('flicks', { radius: 1, distance: 4, minDeg: 2, maxDeg: 25 })).toEqual(DEFAULT_PARAMS.flicks);
     // Raising would reach maxDeg: radius, distance, minDeg and maxDeg all revert.
     const reverted = resolveParams('flicks', { radius: 1, distance: 4, minDeg: 2, maxDeg: 10, maxPitchDeg: 5 });
     expect(reverted).toEqual({ ...DEFAULT_PARAMS.flicks, maxPitchDeg: 5 });
     // The review's example: radius 2 is now out of bounds; distance 4 with the default radius still
-    // needs about 6.02 deg, more than maxDeg 2, so the four fields revert.
+    // needs about 11.04 deg, more than maxDeg 2, so the four fields revert.
     expect(resolveParams('flicks', { radius: 2, distance: 4, minDeg: 1, maxDeg: 2 })).toEqual(DEFAULT_PARAMS.flicks);
   });
 
@@ -193,8 +197,8 @@ const VISIBILITY_SETS: [DrillId, Record<string, number> | undefined][] = [
 
 const MODIFIER_SETS: [string, Partial<Modifiers> | undefined][] = [
   ['none', undefined],
-  ['moving', { moveDegPerSec: 60 }],
-  ['all', { moveDegPerSec: 60, lifetimeMs: 300, shrinkTo: 0.2 }],
+  ['moving', { moveDegPerSec: 30 }],
+  ['all', { moveDegPerSec: 30, lifetimeMs: 300, shrinkTo: 0.2 }],
 ];
 
 const CASES = VISIBILITY_SETS.flatMap(([drill, params]) => MODIFIER_SETS.map(([name, mods]) => [drill, params, name, mods] as const));
@@ -267,10 +271,10 @@ describe('tightened bounds', () => {
 
   it('reduces a value that would put a target centre past the view, less its angular radius', () => {
     const ang = angularRadiusDeg;
-    const f = resolveParams('flicks', { radius: 1.5, distance: 8, minDeg: 15, maxDeg: 40, maxPitchDeg: 28 });
+    const f = resolveParams('flicks', { radius: 1.5, distance: 8, minDeg: 23, maxDeg: 40, maxPitchDeg: 28 });
     expect(f.maxDeg).toBeCloseTo(40 - ang(1.5, 8), 12);
     expect(f.maxPitchDeg).toBeCloseTo(28 - ang(1.5, 8), 12);
-    expect(f.minDeg).toBe(15);
+    expect(f.minDeg).toBe(23);
     const pr = resolveParams('precision', { radius: 1.5, distance: 4, spreadYawDeg: 35, spreadPitchDeg: 25 });
     expect(pr.spreadYawDeg).toBeCloseTo(40 - ang(1.5, 4), 12);
     expect(pr.spreadPitchDeg).toBeCloseTo(28 - ang(1.5, 4), 12);
@@ -320,7 +324,11 @@ describe('tightened bounds', () => {
   it('the defaults are unchanged by the new rules and already fit them at every distance', () => {
     for (const drill of DRILL_IDS) expect(resolveParams(drill, DEFAULT_PARAMS[drill])).toEqual(DEFAULT_PARAMS[drill]);
     for (let distance = 4; distance <= 16; distance += 0.5) {
-      for (const drill of DRILL_IDS) expect(resolveParams(drill, { distance })).toEqual({ ...DEFAULT_PARAMS[drill], distance });
+      for (const drill of DRILL_IDS) {
+        // Only flicks' ring rule reacts, at short distances: minDeg 8 is below the ring under about 7.6.
+        const ringed = drill === 'flicks' ? { minDeg: Math.max(8, 2 * angularRadiusDeg(0.35, distance) + 1) } : {};
+        expect(resolveParams(drill, { distance })).toEqual({ ...DEFAULT_PARAMS[drill], distance, ...ringed });
+      }
     }
     const g = DEFAULT_PARAMS.gridshot;
     const gAng = angularRadiusDeg(g.radius, g.distance);

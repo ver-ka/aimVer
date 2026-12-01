@@ -107,9 +107,10 @@ export const PARAM_BOUNDS: { [D in DrillId]: { [K in keyof DrillParamsOf[D]]: Pa
  * is playable and every target centre stays in the reference view (viewYawLimitDeg,
  * viewPitchLimitDeg); the defaults already satisfy all of them:
  * - flicks: minDeg < maxDeg, else both defaults. maxDeg is reduced to the view's yaw limit; if that
- *   puts it at or below minDeg, minDeg becomes maxDeg - 1. The outer ring must clear the target: minDeg is raised to the target's angular radius + 1 deg if it
- *   is not above that; if that reaches maxDeg, radius, distance, minDeg and maxDeg all fall back to
- *   the defaults. Then maxPitchDeg is reduced to the view's pitch limit.
+ *   puts it at or below minDeg, minDeg becomes maxDeg - 1. The outer ring must clear the whole
+ *   centre target, since the aim after hitting it can be anywhere on it: minDeg is raised to twice
+ *   the target's angular radius + 1 deg if it is not above that; if that reaches maxDeg, radius,
+ *   distance, minDeg and maxDeg all fall back to the defaults. Then maxPitchDeg is reduced to the view's pitch limit.
  * - precision: spreadYawDeg and spreadPitchDeg are reduced to the view's limits.
  * - tracking: minHoldMs <= maxHoldMs, else both defaults. rangeYawDeg and rangePitchDeg are reduced
  *   to the view's limits.
@@ -142,7 +143,7 @@ export function resolveParams<D extends DrillId>(drill: D, partial?: Partial<Dri
       // Only the view cap put minDeg at or above maxDeg: keep radius and distance if a 1 deg band still clears the ring.
       if (!(out.minDeg < out.maxDeg)) out.minDeg = out.maxDeg - 1;
     }
-    const ring = angularRadiusDeg(out.radius, out.distance) + 1;
+    const ring = 2 * angularRadiusDeg(out.radius, out.distance) + 1;
     if (!(out.minDeg > ring)) out.minDeg = ring;
     if (!(out.minDeg < out.maxDeg)) {
       out.radius = def.radius;
@@ -208,7 +209,8 @@ function fitGrid(out: Record<string, number>, def: Record<string, number>): void
 export const MODIFIER_BOUNDS: { lifetimeMs: ParamBound; shrinkTo: ParamBound; moveDegPerSec: ParamBound } = {
   lifetimeMs: { min: 300, max: 5000 },
   shrinkTo: { min: 0.2, max: 0.9 },
-  moveDegPerSec: { min: 1, max: 60 },
+  // A full 3 deg range is crossed no faster than in 200 ms (MIN_SWEEP_MS), so faster would do nothing.
+  moveDegPerSec: { min: 1, max: 30 },
 };
 
 /** The lifetime shrinking uses when none is set. */

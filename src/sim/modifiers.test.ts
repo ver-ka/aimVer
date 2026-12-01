@@ -60,7 +60,7 @@ function miss(run: Run, t: number): boolean {
 
 describe('resolveModifiers', () => {
   it('holds the specified bounds and constants', () => {
-    expect(MODIFIER_BOUNDS).toEqual({ lifetimeMs: { min: 300, max: 5000 }, shrinkTo: { min: 0.2, max: 0.9 }, moveDegPerSec: { min: 1, max: 60 } });
+    expect(MODIFIER_BOUNDS).toEqual({ lifetimeMs: { min: 300, max: 5000 }, shrinkTo: { min: 0.2, max: 0.9 }, moveDegPerSec: { min: 1, max: 30 } });
     expect([DEFAULT_SHRINK_LIFETIME_MS, MOVE_RANGE_DEG, MIN_TARGET_RADIUS, VIEW_YAW_DEG, VIEW_PITCH_DEG]).toEqual([1500, 3, 0.05, 40, 28]);
     expect(NO_MODIFIERS).toEqual({ lifetimeMs: null, shrinkTo: null, moveDegPerSec: null, suddenDeath: false });
   });
@@ -78,7 +78,7 @@ describe('resolveModifiers', () => {
     for (const drill of CLICK_DRILLS) expect(resolveModifiers(drill, all)).toEqual(all);
     for (const v of [300, 5000, 1234.5]) expect(resolveModifiers('gridshot', { lifetimeMs: v }).lifetimeMs).toBe(v);
     for (const v of [0.2, 0.9]) expect(resolveModifiers('gridshot', { shrinkTo: v, lifetimeMs: 400 }).shrinkTo).toBe(v);
-    for (const v of [1, 60, 7.5]) expect(resolveModifiers('gridshot', { moveDegPerSec: v }).moveDegPerSec).toBe(v);
+    for (const v of [1, 30, 7.5]) expect(resolveModifiers('gridshot', { moveDegPerSec: v }).moveDegPerSec).toBe(v);
   });
 
   it('turns off a field that is out of bounds, non-finite or the wrong type, leaving the others', () => {
@@ -89,7 +89,8 @@ describe('resolveModifiers', () => {
     for (const v of [0.19, 0.91, 0, 1, ...bad]) {
       expect(resolveModifiers('flicks', { shrinkTo: v as number, lifetimeMs: 400 })).toEqual({ ...NO_MODIFIERS, lifetimeMs: 400 });
     }
-    for (const v of [0, 0.99, 60.01, -5, ...bad]) {
+    // Above 30 is out of bounds (a full range is crossed no faster than in 200 ms): off, not clamped.
+    for (const v of [0, 0.99, 30.01, 60, -5, ...bad]) {
       expect(resolveModifiers('precision', { moveDegPerSec: v as number, suddenDeath: true })).toEqual({ ...NO_MODIFIERS, suddenDeath: true });
     }
   });
@@ -327,7 +328,8 @@ describe('move', () => {
   });
 
   it('crossing the whole range takes at least 200 ms at any speed and range; a range of 0 never moves', () => {
-    for (const speed of [MODIFIER_BOUNDS.moveDegPerSec.min, 7, MODIFIER_BOUNDS.moveDegPerSec.max]) {
+    // 60 is beyond the bound, given to TargetMods directly to exercise the cap.
+    for (const speed of [MODIFIER_BOUNDS.moveDegPerSec.min, 7, MODIFIER_BOUNDS.moveDegPerSec.max, 60]) {
       for (const range of [0, 0.05, 0.4, 1.5, MOVE_RANGE_DEG]) {
         const mods = new TargetMods({ ...NO_MODIFIERS, moveDegPerSec: speed }, 2, 1);
         mods.spawn(0, range);
@@ -389,7 +391,7 @@ describe('move', () => {
       let bad = 0;
       let frames = 0;
       for (let seed = 1; seed <= 10; seed++) {
-        const mods: Partial<Modifiers> = moving ? { moveDegPerSec: 60, lifetimeMs } : { lifetimeMs };
+        const mods: Partial<Modifiers> = moving ? { moveDegPerSec: 30, lifetimeMs } : { lifetimeMs };
         const run = new Run(cfgOf('precision', mods, { seed, durationMs: 10000, params }));
         const p = resolveParams('precision', params);
         const ang = angularRadiusDeg(p.radius, p.distance);
@@ -435,7 +437,7 @@ describe('move', () => {
 
   it('gridshot: targets slide in x only over the full range, never overlap and stay in view', () => {
     for (const params of [undefined, { cols: 4, rows: 2, spacingX: 2, spacingY: 1, radius: 0.3, distance: 16, live: 5 }, { cols: 8, live: 12 }]) {
-      const run = new Run(cfgOf('gridshot', { moveDegPerSec: 60 }, { durationMs: 10000, params }));
+      const run = new Run(cfgOf('gridshot', { moveDegPerSec: 30 }, { durationMs: 10000, params }));
       const r = run.targets()[0].r;
       const z = run.targets()[0].z;
       const ys = run.targets().map((t) => t.y);
@@ -489,7 +491,7 @@ describe('move', () => {
       ['flicks', { minDeg: 2.5, maxDeg: 6, maxPitchDeg: 0 }],
     ];
     for (const [drill, params] of cases) {
-      const c: RunConfig = cfgOf(drill, { moveDegPerSec: 60, lifetimeMs: 700 }, { params, degPerCount: 0.01 });
+      const c: RunConfig = cfgOf(drill, { moveDegPerSec: 30, lifetimeMs: 700 }, { params, degPerCount: 0.01 });
       const run = new Run(c);
       const w = new LogWriter(c);
       let t = 0;
@@ -513,7 +515,7 @@ describe('move', () => {
   });
 
   it('flicks: the centre target never moves', () => {
-    const run = new Run(cfgOf('flicks', { moveDegPerSec: 60 }));
+    const run = new Run(cfgOf('flicks', { moveDegPerSec: 30 }));
     for (let t = 2; t <= 1000; t += 2) {
       run.advance(t);
       const a = anglesOf(run.targets()[0]);
@@ -521,7 +523,13 @@ describe('move', () => {
     }
   });
 
-  it('flicks: an outer target never reaches an aim held anywhere on the centre target', () => {
+  // Still targets rely on resolveParams' ring rule (minDeg > 2 x angular radius + 1), moving ones on
+  // their range cut as well. Params whose ring cannot fit the view fall back to the defaults, so no
+  // resolved set is exempt.
+  it.each([
+    ['moving', { moveDegPerSec: 30 }, 12, 5000],
+    ['still', undefined, 40, 20],
+  ] as const)('flicks (%s): an outer target never reaches an aim held anywhere on the centre target', (_name, modifiers, seeds, holdMs) => {
     const sets: (Record<string, number> | undefined)[] = [
       undefined,
       { minDeg: 2.5, maxDeg: 6, maxPitchDeg: 0 },
@@ -536,15 +544,15 @@ describe('move', () => {
       const p = resolveParams('flicks', params);
       const ang = angularRadiusDeg(p.radius, p.distance);
       let worst = Infinity;
-      for (let seed = 1; seed <= 12; seed++) {
+      for (let seed = 1; seed <= seeds; seed++) {
         for (let k = 0; k < 8; k++) {
-          const run = new Run(cfgOf('flicks', { moveDegPerSec: 60 }, { seed, durationMs: 6000, params }));
+          const run = new Run(cfgOf('flicks', modifiers, { seed, durationMs: 6000, params }));
           const th = (k * Math.PI) / 4;
           aimTo(run, 0.95 * ang * Math.cos(th), 0.95 * ang * Math.sin(th), 10);
           expect(run.down(10)).toBe(true);
           const aim = { ...run.aim };
           const id = run.targets()[0].id;
-          for (let t = 12; t <= 5010; t += 2) {
+          for (let t = 10; t <= 10 + holdMs; t += 2) {
             run.advance(t);
             const tg = run.targets()[0];
             if (tg.id !== id) break;
@@ -556,11 +564,18 @@ describe('move', () => {
       }
       expect([params, worst > 0]).toEqual([params, true]);
     }
-    expect(checked).toBeGreaterThan(100000);
+    expect(checked).toBeGreaterThan(holdMs > 1000 ? 100000 : 10000);
+  });
+
+  it('movingGridLayout: when no column count fits, the params stay and the range is cut', () => {
+    // Raw, unresolved input: spacing 0.3 at radius 1.5 cannot even hold still targets apart.
+    const raw = { ...resolveParams('gridshot'), cols: 2, radius: 1.5, distance: 4, spacingX: 0.3 };
+    const layout = movingGridLayout(raw);
+    expect(layout).toEqual({ cols: 2, spacingX: 0.3, range: 0 });
   });
 
   it('flicks: the trial distance and error are measured at the target position on the tick of the hit', () => {
-    const run = new Run(cfgOf('flicks', { moveDegPerSec: 60 }));
+    const run = new Run(cfgOf('flicks', { moveDegPerSec: 30 }));
     expect(run.down(10)).toBe(true); // opening centre hit, no trial
     const trials: Trial[] = [];
     const o = { distanceDeg: 0, errDeg: 0 };

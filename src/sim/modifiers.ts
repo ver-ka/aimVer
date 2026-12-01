@@ -10,7 +10,8 @@ export const modifierSeed = (seed: number): number => (seed ^ 0x9e3779b9) >>> 0;
 
 /**
  * A moving target crosses its whole range (twice its range either side) in no less than this, so
- * a tight range gives a slow slide rather than a vibration: speed is capped at 10 x range per second.
+ * a tight range gives a slow slide rather than a vibration: speed is capped at 10 x range per second
+ * (30 deg/s at the full range, which is why MODIFIER_BOUNDS.moveDegPerSec stops at 30).
  */
 export const MIN_SWEEP_MS = 200;
 

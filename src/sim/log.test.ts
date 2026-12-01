@@ -247,7 +247,7 @@ const MOD_SETS: [string, Partial<Modifiers>][] = [
   ['move max', { moveDegPerSec: MODIFIER_BOUNDS.moveDegPerSec.max }],
   ['sudden death', { suddenDeath: true }],
   ['all, default', { lifetimeMs: 1500, shrinkTo: 0.5, moveDegPerSec: 20, suddenDeath: true }],
-  ['all, extreme', { lifetimeMs: 300, shrinkTo: 0.2, moveDegPerSec: 60, suddenDeath: true }],
+  ['all, extreme', { lifetimeMs: 300, shrinkTo: 0.2, moveDegPerSec: 30, suddenDeath: true }],
   ['all off', { ...NO_MODIFIERS }],
 ];
 

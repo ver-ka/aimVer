@@ -38,9 +38,9 @@ export function createFlicks(cfg: RunConfig, rng: () => number, p: FlicksParams,
   const lowPitch = minPitchDeg(p.radius, p.distance);
   const mods = new TargetMods(m, cfg.seed, 1);
   // Moving: the centre target never moves. An outer target's whole range stays in view and at least
-  // twice the angular radius + 1 deg from the centre, so it cannot reach an aim anywhere on the centre
-  // target: its yaw is pushed out to that clearance if needed (as far as the view allows), and its
-  // range is cut to what fits, possibly to 0.
+  // twice the angular radius + 1 deg from the centre (resolveParams' ring rule), so it cannot reach an
+  // aim anywhere on the centre target. Its spawn already clears that (minDeg is above the ring); its
+  // range is cut to what keeps the whole slide clear, possibly to 0.
   const yawLimit = viewYawLimitDeg(p.radius, p.distance);
   const clear = 2 * noFlickDeg + 1;
   let outerRange = 0;
@@ -70,21 +70,18 @@ export function createFlicks(cfg: RunConfig, rng: () => number, p: FlicksParams,
     const pitchMax = p.maxPitchDeg < d ? p.maxPitchDeg : d;
     const drawn = (rng() * 2 - 1) * pitchMax;
     const pitch = drawn < lowPitch ? lowPitch : drawn;
-    let yaw = Math.sqrt(d * d - pitch * pitch);
-    if (mods.moving) yaw = fitMoving(yaw, pitch);
+    const yaw = Math.sqrt(d * d - pitch * pitch);
+    if (mods.moving) fitRange(yaw, pitch);
     tAim.yaw = rng() < 0.5 ? -yaw : yaw;
     tAim.pitch = pitch;
   };
 
-  /** Pushes |yaw| out to the clearance from the centre (within the view) and sets the outer target's range. */
-  const fitMoving = (yaw: number, pitch: number): number => {
+  /** Sets the outer target's range: as much of MOVE_RANGE_DEG as keeps the whole slide in view and clear of the centre. */
+  const fitRange = (yaw: number, pitch: number): void => {
     const need = clear * clear - pitch * pitch;
-    const near = need > 0 ? Math.sqrt(need) : 0;
-    if (yaw < near) yaw = near < yawLimit ? near : yawLimit;
     let r = yawLimit - yaw;
-    if (need > 0 && yaw - near < r) r = yaw - near;
+    if (need > 0 && yaw - Math.sqrt(need) < r) r = yaw - Math.sqrt(need);
     outerRange = r >= MOVE_RANGE_DEG ? MOVE_RANGE_DEG : r > 0 ? r : 0;
-    return yaw;
   };
 
   /** Puts the target at angles `a`. */
