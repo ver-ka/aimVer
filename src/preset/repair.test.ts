@@ -125,6 +125,24 @@ describe('repairPreset', () => {
     expect(p).not.toHaveProperty('builtin');
     expect(repairPreset({ ...valid(), createdAt: '2026-13-45T99:99:99Z' }, 'i', NOW)?.createdAt).toBe(NOW);
   });
+  it('never throws on proxies, revoked proxies or array-likes', () => {
+    const boom = () => { throw new Error('boom'); };
+    const trapped = new Proxy([{ drill: 'flicks' }], { get: boom, getOwnPropertyDescriptor: boom, has: boom, ownKeys: boom });
+    expect(repairPreset({ steps: trapped }, 'i', NOW)).toBeNull();
+    const lengthOnly = new Proxy([{ drill: 'flicks' }, { drill: 'tracking' }], { getOwnPropertyDescriptor: boom });
+    expect(repairPreset({ steps: lengthOnly }, 'i', NOW)?.steps).toHaveLength(2);
+    const revoked = Proxy.revocable([], {});
+    revoked.revoke();
+    expect(repairPreset({ steps: revoked.proxy }, 'i', NOW)).toBeNull();
+    expect(repairPreset(new Proxy({}, { getOwnPropertyDescriptor: boom }), 'i', NOW)).toBeNull();
+    expect(repairPreset(new Proxy({}, { get: boom, ownKeys: boom }), 'i', NOW)).toBeNull();
+    const revokedObj = Proxy.revocable({}, {});
+    revokedObj.revoke();
+    expect(repairPreset(revokedObj.proxy, 'i', NOW)).toBeNull();
+    expect(repairPreset({ steps: { get length(): number { throw new Error('boom'); } } }, 'i', NOW)).toBeNull();
+    expect(repairStep(revokedObj.proxy)).toEqual(defaultStep('gridshot'));
+    expect(repairStep(new Proxy({}, { get: boom, ownKeys: boom, getPrototypeOf: boom }))).toEqual(defaultStep('gridshot'));
+  });
   it('is safe on throwing getters', () => {
     expect(repairPreset({ get steps(): unknown[] { throw new Error('boom'); } }, 'i', NOW)).toBeNull();
   });

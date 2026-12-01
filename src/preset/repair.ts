@@ -35,6 +35,14 @@ export function defaultStep(drill: DrillId): Step {
 }
 
 export function repairStep(input: unknown): Step {
+  try {
+    return repairStepUnguarded(input);
+  } catch {
+    return defaultStep('gridshot');
+  }
+}
+
+function repairStepUnguarded(input: unknown): Step {
   const d = own(input, 'drill');
   const drill: DrillId = DRILL_IDS.find((id) => id === d) ?? 'gridshot';
   const ms = own(input, 'durationMs');
@@ -65,11 +73,21 @@ function repairDate(input: unknown, now: string): string {
 }
 
 export function repairPreset(input: unknown, id: string, now: string): Preset | null {
+  try {
+    return repairPresetUnguarded(input, id, now);
+  } catch {
+    return null;
+  }
+}
+
+function repairPresetUnguarded(input: unknown, id: string, now: string): Preset | null {
   const raw = own(input, 'steps');
   if (!Array.isArray(raw)) return null;
+  const length: unknown = raw.length;
+  if (typeof length !== 'number' || !(length >= 1)) return null;
   const steps: Step[] = [];
   let total = 0;
-  const count = Math.min(raw.length, MAX_STEPS);
+  const count = Math.min(length, MAX_STEPS);
   for (let i = 0; i < count; i++) {
     const step = repairStep(own(raw, String(i)));
     if (total + step.durationMs > PRESET_MAX_MS) break;

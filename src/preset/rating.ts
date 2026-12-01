@@ -11,11 +11,11 @@ export function stepRating(drill: DrillId, score: number, plannedMs: number): nu
     case 'tracking':
       return clamp100(score);
     case 'flicks':
-      return clamp100((100 * score) / (score + 4));
+      return clamp100(100 / (1 + 4 / score));
     default: {
       if (typeof plannedMs !== 'number' || !Number.isFinite(plannedMs) || plannedMs <= 0) return 0;
       const rate = score / (plannedMs / 1000);
-      return clamp100((100 * rate) / (rate + 250));
+      return clamp100(100 / (1 + 250 / rate));
     }
   }
 }
@@ -25,8 +25,9 @@ export function playlistTotal(steps: readonly { rating: number; plannedMs: numbe
   let sum = 0;
   let weight = 0;
   for (const s of steps) {
-    if (!Number.isFinite(s.rating) || !Number.isFinite(s.plannedMs) || s.plannedMs <= 0) continue;
-    sum += s.rating * s.plannedMs;
+    if (!Number.isFinite(s.plannedMs) || s.plannedMs <= 0) continue;
+    // A step with no usable rating still carries its planned duration, as 0.
+    sum += (Number.isFinite(s.rating) ? s.rating : 0) * s.plannedMs;
     weight += s.plannedMs;
   }
   return weight > 0 ? clamp100(sum / weight) : 0;

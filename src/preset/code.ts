@@ -46,10 +46,23 @@ export function encodePreset(p: Preset): string {
   return PREFIX + toBase64Url(new TextEncoder().encode(json));
 }
 
+const isSpace = (c: number): boolean => c === 32 || c === 9 || c === 10 || c === 13;
+
+/** Trims ASCII whitespace from both ends in linear time (no regex backtracking). */
+function trimAscii(s: string): string {
+  let a = 0;
+  let b = s.length;
+  while (a < b && isSpace(s.charCodeAt(a))) a++;
+  while (b > a && isSpace(s.charCodeAt(b - 1))) b--;
+  return a === 0 && b === s.length ? s : s.slice(a, b);
+}
+
 export function decodePreset(code: string, id: string, now: string): Preset | null {
   try {
-    if (typeof code !== 'string' || code.length > CODE_MAX_LENGTH || !code.startsWith(PREFIX)) return null;
-    const bytes = fromBase64Url(code.slice(PREFIX.length));
+    if (typeof code !== 'string') return null;
+    const text = trimAscii(code);
+    if (text.length > CODE_MAX_LENGTH || !text.startsWith(PREFIX)) return null;
+    const bytes = fromBase64Url(text.slice(PREFIX.length));
     if (!bytes) return null;
     const parsed: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;

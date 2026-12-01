@@ -20,6 +20,18 @@ describe('stepSeed', () => {
   });
 });
 
+describe('stepSeed distinctness', () => {
+  it('has no collisions over many related seeds and indices 0..11', () => {
+    const c = (i: number) => Math.imul(i + 1, 0x9e3779b9) >>> 0;
+    const seeds = new Set<number>();
+    for (let s = 0; s < 2000; s++) seeds.add(s);
+    for (let i = 0; i < 12; i++) for (let j = 0; j < 12; j++) for (const s of [0, 1, 12345, 2 ** 31]) seeds.add((s ^ c(i) ^ c(j)) >>> 0);
+    const seen = new Set<number>();
+    for (const s of seeds) for (let i = 0; i < 12; i++) seen.add(stepSeed(s, i));
+    expect(seen.size).toBe(seeds.size * 12);
+  });
+});
+
 describe('stepConfig', () => {
   const p = BUILTIN_PRESETS[2];
   it('builds the run config', () => {

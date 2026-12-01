@@ -57,9 +57,35 @@ describe('share code', () => {
     expect(() => decodePreset(ok, 'i', NOW)).not.toThrow();
     expect(decodePreset(ok + 'A', 'i', NOW)).toBeNull();
   });
-  it('survives deeply nested JSON', () => {
-    expect(() => decodePreset(b64('['.repeat(10000) + ']'.repeat(10000)), 'i', NOW)).not.toThrow();
-    expect(() => decodePreset(b64('{"steps":' + '['.repeat(9000) + ']'.repeat(9000) + '}'), 'i', NOW)).not.toThrow();
+  it('decodes deeply nested JSON by the repair rules', () => {
+    // A pure array is not an object payload.
+    expect(decodePreset(b64('['.repeat(10000) + ']'.repeat(10000)), 'i', NOW)).toBeNull();
+    // steps is one element that is itself an array, and a step that is not an object repairs to the default gridshot step.
+    const nested = decodePreset(b64('{"steps":[' + '['.repeat(3000) + ']'.repeat(3000) + ']}'), 'i', NOW);
+    expect(nested).toEqual({ id: 'i', name: 'preset', steps: [defaultStep('gridshot')], createdAt: NOW, updatedAt: NOW });
+  });
+  it('accepts surrounding ASCII whitespace but not interior', () => {
+    const c = encodePreset(BUILTIN_PRESETS[0]);
+    const want = decodePreset(c, 'i', NOW);
+    expect(want).not.toBeNull();
+    for (const w of [' ', '\n', '\r\n', '\t ']) {
+      expect(decodePreset(w + c + w, 'i', NOW)).toEqual(want);
+    }
+    expect(decodePreset(c.slice(0, 20) + ' ' + c.slice(20), 'i', NOW)).toBeNull();
+    expect(decodePreset(c.slice(0, 20) + '\n' + c.slice(20), 'i', NOW)).toBeNull();
+    expect(decodePreset(' '.repeat(CODE_MAX_LENGTH * 2), 'i', NOW)).toBeNull();
+  });
+  it('round-trips a code that uses both - and _', () => {
+    const p = { ...twelve(), name: '>?'.repeat(16) };
+    const c = encodePreset(p);
+    expect(c).toContain('-');
+    expect(c).toContain('_');
+    expect(c).toBe('aimver1.' + Buffer.from(Buffer.from(c.slice(8), 'base64url')).toString('base64url'));
+    const back = decodePreset(c, 'n', NOW);
+    expect(back && strip(back)).toEqual(strip(p));
+  });
+  it('never throws on proxies or odd values', () => {
+    expect(decodePreset(new Proxy({}, {}) as unknown as string, 'i', NOW)).toBeNull();
   });
   it('repairs out-of-bounds values instead of rejecting', () => {
     const json = JSON.stringify({ v: 1, rules: 1, name: '  ' + 'n'.repeat(80), steps: [{ drill: 'flicks', durationMs: 9e9, params: { radius: 99, distance: -3 }, modifiers: { lifetimeMs: 1 } }, { drill: 'zzz' }] });

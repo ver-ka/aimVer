@@ -15,6 +15,16 @@ describe('BUILTIN_PRESETS', () => {
       expect(p.steps.reduce((a, s) => a + s.durationMs, 0)).toBeLessThanOrEqual(PRESET_MAX_MS);
     }
   });
+  it('is deeply frozen', () => {
+    'use strict';
+    const p = BUILTIN_PRESETS[2];
+    expect(Object.isFrozen(BUILTIN_PRESETS) && Object.isFrozen(p) && Object.isFrozen(p.steps)).toBe(true);
+    expect(Object.isFrozen(p.steps[0]) && Object.isFrozen(p.steps[0].params) && Object.isFrozen(p.steps[0].modifiers)).toBe(true);
+    expect(() => { p.steps[0].durationMs = 1; }).toThrow(TypeError);
+    expect(() => { (p.steps[0].modifiers as { lifetimeMs: number | null }).lifetimeMs = 1; }).toThrow(TypeError);
+    expect(() => { p.steps.push(p.steps[0]); }).toThrow(TypeError);
+    expect(p.steps[0].durationMs).toBe(30000);
+  });
   it('holds the specified steps', () => {
     const [w, pr, r] = BUILTIN_PRESETS;
     expect(w.steps.map((s) => [s.drill, s.durationMs])).toEqual([['gridshot', 30000], ['flicks', 30000], ['tracking', 30000]]);

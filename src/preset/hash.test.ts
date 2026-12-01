@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { presetHash } from './hash';
+import { DEFAULT_PARAMS, DRILL_IDS } from '../sim';
 import { defaultStep, repairStep } from './repair';
 import type { Preset } from './types';
 
@@ -37,6 +38,36 @@ describe('presetHash', () => {
       seen.add(presetHash({ steps: s }));
     }
     expect(seen.size).toBe(variants.length + 1);
+  });
+  it('hashes -0 and 0 equally', () => {
+    const a = steps();
+    const b = steps();
+    (a[1].params as { maxPitchDeg?: number }).maxPitchDeg = 0;
+    (b[1].params as { maxPitchDeg?: number }).maxPitchDeg = -0;
+    a[0].modifiers.moveDegPerSec = 0;
+    b[0].modifiers.moveDegPerSec = -0;
+    expect(presetHash({ steps: a })).toBe(presetHash({ steps: b }));
+  });
+  it('changes with each individual param and modifier field', () => {
+    for (const drill of DRILL_IDS) {
+      const base = presetHash({ steps: [defaultStep(drill)] });
+      const seen = new Set([base]);
+      let n = 1;
+      for (const key of Object.keys(DEFAULT_PARAMS[drill])) {
+        const s = defaultStep(drill);
+        (s.params as unknown as Record<string, number>)[key] += 0.5;
+        seen.add(presetHash({ steps: [s] }));
+        n++;
+      }
+      const mods: [string, number | boolean][] = [['lifetimeMs', 900], ['shrinkTo', 0.5], ['moveDegPerSec', 5], ['suddenDeath', true]];
+      for (const [key, v] of mods) {
+        const s = defaultStep(drill);
+        (s.modifiers as unknown as Record<string, unknown>)[key] = v;
+        seen.add(presetHash({ steps: [s] }));
+        n++;
+      }
+      expect(seen.size).toBe(n);
+    }
   });
   it('is empty-safe', () => {
     expect(presetHash({ steps: [] })).toMatch(/^[0-9a-f]{14}$/);

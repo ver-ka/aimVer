@@ -24,6 +24,23 @@ describe('stepRating', () => {
       }
     }
   });
+  it('cannot overflow and stays monotonic at the extremes', () => {
+    for (const d of ['gridshot', 'precision', 'flicks'] as const) {
+      const scores = [Number.MIN_VALUE, 1e-300, 1e-10, 1, 1e100, 1e307, 1e308, Number.MAX_VALUE];
+      let prev = -1;
+      for (const s of scores) {
+        const r = stepRating(d, s, 30000);
+        expect(r).toBeGreaterThanOrEqual(prev);
+        expect(r).toBeLessThanOrEqual(100);
+        prev = r;
+      }
+      expect(stepRating(d, Number.MAX_VALUE, 30000)).toBeGreaterThan(99);
+      expect(stepRating(d, 1e308, 30000)).toBeGreaterThan(99);
+      expect(stepRating(d, Number.MIN_VALUE, 30000)).toBeGreaterThanOrEqual(0);
+    }
+    expect(stepRating('gridshot', 1e308, 1)).toBeGreaterThan(99);
+    expect(stepRating('tracking', Number.MAX_VALUE, 30000)).toBe(100);
+  });
   it('is judged on planned duration', () => {
     expect(stepRating('gridshot', 1000, 60000)).toBeLessThan(stepRating('gridshot', 1000, 30000));
   });
@@ -45,7 +62,11 @@ describe('playlistTotal', () => {
     expect(playlistTotal([])).toBe(0);
     expect(playlistTotal([{ rating: 50, plannedMs: 0 }])).toBe(0);
   });
-  it('ignores non-finite entries', () => {
-    expect(playlistTotal([{ rating: NaN, plannedMs: 30000 }, { rating: 80, plannedMs: 30000 }])).toBe(80);
+  it('counts a non-finite rating as 0 with its weight', () => {
+    expect(playlistTotal([{ rating: NaN, plannedMs: 30000 }, { rating: 100, plannedMs: 30000 }])).toBe(50);
+    expect(playlistTotal([{ rating: Infinity, plannedMs: 30000 }, { rating: 80, plannedMs: 30000 }])).toBe(40);
+  });
+  it('skips entries with a bad duration', () => {
+    expect(playlistTotal([{ rating: 10, plannedMs: NaN }, { rating: 20, plannedMs: -5 }, { rating: 80, plannedMs: 30000 }])).toBe(80);
   });
 });
