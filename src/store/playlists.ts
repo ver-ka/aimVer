@@ -37,6 +37,9 @@ const newestFirst = (a: PlaylistResult, b: PlaylistResult): number =>
 
 /** Saves the result and every step's run (marked with the playlist id) in one transaction; any failure leaves nothing. */
 export function savePlaylist(result: PlaylistResult, runs: readonly { summary: RunSummary; log: RunLog }[]): Promise<boolean> {
+  // A playlist must never point at missing runs.
+  if (!Array.isArray(result.steps) || runs.length !== result.steps.length) return Promise.resolve(false);
+  if (result.steps.some((s, i) => s.runId !== runs[i].summary.id)) return Promise.resolve(false);
   return withDb(false, async (db) => {
     const tx = db.transaction([RUNS, LOGS, PLAYLISTS], 'readwrite');
     const finished = done(tx);
@@ -69,14 +72,14 @@ export function listPlaylists(): Promise<PlaylistResult[]> {
 export async function bestPlaylistTotal(presetHash: string): Promise<number | null> {
   const all = await listPlaylists();
   let best: number | null = null;
-  try {
-    for (const r of all) {
+  for (const r of all) {
+    try {
       if (r.rules !== RULES_VERSION || r.presetHash !== presetHash) continue;
       const total = playlistTotal(r.steps.map((s) => ({ rating: stepRating(s.drill, s.score, s.plannedMs), plannedMs: s.plannedMs })));
       if (best === null || total > best) best = total;
+    } catch {
+      // skip a corrupt stored result; the valid ones still count
     }
-  } catch {
-    return null; // a corrupt stored result must not reject
   }
   return best;
 }

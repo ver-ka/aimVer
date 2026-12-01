@@ -62,14 +62,25 @@ describe('presets', () => {
     expect(loadPresets().map((p) => p.id)).toEqual(['a']);
   });
 
-  it('keeps the newest MAX_PRESETS when saving', () => {
-    const list: Preset[] = [];
-    for (let i = 0; i < MAX_PRESETS + 5; i++) list.push(preset(`p${i}`, new Date(1_700_000_000_000 + i * 1000).toISOString()));
+  it('keeps the caller order and does not sort by date', () => {
+    const list = [preset('a', '2026-01-01T00:00:00.000Z'), preset('b', '2026-06-01T00:00:00.000Z')];
     expect(savePresets(list)).toBe(true);
-    const got = loadPresets();
-    expect(got).toHaveLength(MAX_PRESETS);
-    expect(got[0].id).toBe(`p${MAX_PRESETS + 4}`);
-    expect(got.some((p) => p.id === 'p0')).toBe(false);
+    expect(loadPresets().map((p) => p.id)).toEqual(['a', 'b']);
+  });
+
+  it('saves exactly MAX_PRESETS and refuses the 51st, even one dated in the past', () => {
+    const list = Array.from({ length: MAX_PRESETS }, (_, i) => preset(`p${i}`, new Date(1_700_000_000_000 + i * 1000).toISOString()));
+    expect(savePresets(list)).toBe(true);
+    const before = store.get(KEY);
+    expect(savePresets([...list, preset('old', '2000-01-01T00:00:00.000Z')])).toBe(false);
+    expect(store.get(KEY)).toBe(before);
+    expect(loadPresets()).toHaveLength(MAX_PRESETS);
+  });
+
+  it('removes built-in and repeated ids before counting', () => {
+    const list = Array.from({ length: MAX_PRESETS }, (_, i) => preset(`p${i}`));
+    expect(savePresets([...list, preset('p0'), preset(BUILTIN_PRESETS[0].id)])).toBe(true);
+    expect(loadPresets().map((p) => p.id)).toEqual(list.map((p) => p.id));
   });
 
   it('caps an oversized stored list on load', () => {

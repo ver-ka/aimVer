@@ -31,10 +31,20 @@ export function loadPresets(): Preset[] {
   }
 }
 
-/** Stores at most MAX_PRESETS, newest updatedAt first. False when storage refuses. */
+/**
+ * Stores the caller's list as given, minus built-in ids and repeated ids (first kept). Saves nothing and
+ * returns false when more than MAX_PRESETS remain, or when storage refuses; it never drops a preset silently.
+ */
 export function savePresets(list: readonly Preset[]): boolean {
   try {
-    const kept = [...list].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0)).slice(0, MAX_PRESETS);
+    const seen = new Set<string>();
+    const kept: Preset[] = [];
+    for (const p of list) {
+      if (builtinIds.has(p.id) || seen.has(p.id)) continue;
+      seen.add(p.id);
+      kept.push(p);
+    }
+    if (kept.length > MAX_PRESETS) return false;
     localStorage.setItem(KEY, JSON.stringify(kept));
     return true;
   } catch {

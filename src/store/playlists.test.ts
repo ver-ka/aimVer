@@ -152,6 +152,47 @@ describe('playlists', () => {
     expect(await listRuns()).toEqual([]);
   });
 
+  it('skips one corrupt stored result and still reports the valid best', async () => {
+    await save('good', 1, [20000, 8]);
+    await save('bad', 2, [1, 1]);
+    await new Promise<void>((resolve, reject) => {
+      const req = indexedDB.open('aimver');
+      req.onsuccess = () => {
+        const db = req.result;
+        const tx = db.transaction('playlists', 'readwrite');
+        const store = tx.objectStore('playlists');
+        const g = store.get('bad');
+        g.onsuccess = () => store.put({ ...(g.result as PlaylistResult), steps: 'nope' });
+        tx.oncomplete = () => {
+          db.close();
+          resolve();
+        };
+        tx.onerror = () => reject(tx.error);
+      };
+    });
+    const expected = playlistTotal([
+      { rating: stepRating('precision', 20000, 45000), plannedMs: 45000 },
+      { rating: stepRating('flicks', 8, 45000), plannedMs: 45000 },
+    ]);
+    expect(await bestPlaylistTotal(hash)).toBe(expected);
+  });
+
+  it('refuses a run count that differs from the step count', async () => {
+    const r = runs('a', 1, [1, 1]);
+    expect(await savePlaylist(result('a', 1, [1, 1]), r.slice(0, 1))).toBe(false);
+    expect(await savePlaylist(result('a', 1, [1, 1]), [...r, ...runs('x', 1, [1, 1])])).toBe(false);
+    expect(await listPlaylists()).toEqual([]);
+    expect(await listRuns()).toEqual([]);
+  });
+
+  it('refuses a step whose runId does not match its run', async () => {
+    const r = runs('a', 1, [1, 1]);
+    r[1] = { ...r[1], summary: { ...r[1].summary, id: 'other' } };
+    expect(await savePlaylist(result('a', 1, [1, 1]), r)).toBe(false);
+    expect(await listPlaylists()).toEqual([]);
+    expect(await listRuns()).toEqual([]);
+  });
+
   it('degrades without indexedDB', async () => {
     vi.stubGlobal('indexedDB', undefined);
     expect(await save('a', 1, [1, 1])).toBe(false);

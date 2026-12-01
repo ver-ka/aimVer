@@ -9,6 +9,7 @@ const DB_VERSION = 2;
 function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
+    let abandoned = false;
     req.onupgradeneeded = () => {
       // Add only what is missing so a version-1 database keeps its runs and logs.
       const db = req.result;
@@ -16,9 +17,22 @@ function open(): Promise<IDBDatabase> {
         if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: 'id' });
       }
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      const db = req.result;
+      if (abandoned) {
+        // The open was reported blocked and already rejected; do not leak this late connection.
+        db.close();
+        return;
+      }
+      // Let a later schema upgrade in any tab proceed.
+      db.onversionchange = () => db.close();
+      resolve(db);
+    };
     req.onerror = () => reject(req.error);
-    req.onblocked = () => reject(new Error('blocked'));
+    req.onblocked = () => {
+      abandoned = true;
+      reject(new Error('blocked'));
+    };
   });
 }
 
