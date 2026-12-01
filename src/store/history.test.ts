@@ -158,3 +158,69 @@ describe('history', () => {
     }
   });
 });
+
+describe('history database upgrade', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function openV1(factory: IDBFactory): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const req = factory.open('aimver', 1);
+      req.onupgradeneeded = () => {
+        req.result.createObjectStore('runs', { keyPath: 'id' });
+        req.result.createObjectStore('logs', { keyPath: 'id' });
+      };
+      req.onsuccess = () => {
+        const db = req.result;
+        const tx = db.transaction(['runs', 'logs'], 'readwrite');
+        tx.objectStore('runs').put(summary(1));
+        tx.objectStore('logs').put({ id: 'run-001', cfg: log(2).cfg, n: 2, t: new Float64Array(2), dx: new Int32Array(2), dy: new Int32Array(2), kind: new Uint8Array(2) });
+        tx.oncomplete = () => {
+          db.close();
+          resolve();
+        };
+        tx.onerror = () => reject(tx.error);
+      };
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  function storeNames(factory: IDBFactory): Promise<string[]> {
+    return new Promise((resolve, reject) => {
+      const req = factory.open('aimver');
+      req.onsuccess = () => {
+        const names = Array.from(req.result.objectStoreNames).sort();
+        req.result.close();
+        resolve(names);
+      };
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  it('keeps runs and logs when upgrading a version-1 database', async () => {
+    const f = new IDBFactory();
+    await openV1(f);
+    vi.stubGlobal('indexedDB', f);
+    expect(await listRuns()).toEqual([summary(1)]);
+    expect((await getLog('run-001'))!.n).toBe(2);
+    expect(await storeNames(f)).toEqual(['logs', 'playlists', 'runs']);
+  });
+
+  it('creates every store on a fresh database and re-opens an upgraded one', async () => {
+    const f = new IDBFactory();
+    vi.stubGlobal('indexedDB', f);
+    expect(await saveRun(summary(1), log(1))).toBe(true);
+    expect(await storeNames(f)).toEqual(['logs', 'playlists', 'runs']);
+    expect(await saveRun(summary(2), log(1))).toBe(true);
+    expect((await listRuns()).map((r) => r.seed)).toEqual([2, 1]);
+  });
+
+  it('bestScore ignores runs that belong to a playlist', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    await saveRun(summary(1, { score: 100 }), log(1));
+    await saveRun(summary(2, { score: 900, playlistId: 'pl-1' }), log(1));
+    expect(await bestScore('gridshot', 30000)).toBe(100);
+    expect(await listRuns()).toHaveLength(2);
+  });
+});

@@ -1,0 +1,82 @@
+import { playlistTotal, stepRating, type Preset } from '../preset';
+import { RULES_VERSION, type DrillId, type RunLog } from '../sim';
+import { LOGS, PLAYLISTS, RUNS, done, wrap, withDb } from './db';
+import { pruneLogs, putRun, type RunSummary } from './history';
+
+export interface PlaylistStepResult {
+  runId: string;
+  drill: DrillId;
+  plannedMs: number;
+  endedAtMs: number;
+  score: number;
+  hits: number;
+  shots: number;
+  accuracy: number;
+}
+
+export interface PlaylistResult {
+  id: string;
+  at: string;
+  rules: number;
+  presetId: string;
+  presetHash: string;
+  presetName: string;
+  preset: Preset;
+  seed: number;
+  steps: PlaylistStepResult[];
+  mouseId: string;
+  mouseName: string;
+  dpi: number;
+  cm360: number;
+  gameId: string | null;
+  raw: boolean;
+}
+
+const newestFirst = (a: PlaylistResult, b: PlaylistResult): number =>
+  a.at < b.at ? 1 : a.at > b.at ? -1 : a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
+
+/** Saves the result and every step's run (marked with the playlist id) in one transaction; any failure leaves nothing. */
+export function savePlaylist(result: PlaylistResult, runs: readonly { summary: RunSummary; log: RunLog }[]): Promise<boolean> {
+  return withDb(false, async (db) => {
+    const tx = db.transaction([RUNS, LOGS, PLAYLISTS], 'readwrite');
+    const finished = done(tx);
+    finished.catch(() => undefined);
+    try {
+      tx.objectStore(PLAYLISTS).put(result);
+      for (const r of runs) putRun(tx, { ...r.summary, playlistId: result.id }, r.log);
+      await pruneLogs(tx);
+    } catch (e) {
+      try {
+        tx.abort();
+      } catch {
+        // already finished
+      }
+      throw e;
+    }
+    await finished;
+    return true;
+  });
+}
+
+export function listPlaylists(): Promise<PlaylistResult[]> {
+  return withDb<PlaylistResult[]>([], async (db) => {
+    const all = (await wrap(db.transaction(PLAYLISTS).objectStore(PLAYLISTS).getAll())) as PlaylistResult[];
+    return all.sort(newestFirst);
+  });
+}
+
+/** Highest total for this exact preset content under the current rules, rated now from the stored raw scores. */
+export async function bestPlaylistTotal(presetHash: string): Promise<number | null> {
+  const all = await listPlaylists();
+  let best: number | null = null;
+  try {
+    for (const r of all) {
+      if (r.rules !== RULES_VERSION || r.presetHash !== presetHash) continue;
+      const total = playlistTotal(r.steps.map((s) => ({ rating: stepRating(s.drill, s.score, s.plannedMs), plannedMs: s.plannedMs })));
+      if (best === null || total > best) best = total;
+    }
+  } catch {
+    return null; // a corrupt stored result must not reject
+  }
+  return best;
+}

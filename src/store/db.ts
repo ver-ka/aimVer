@@ -1,0 +1,78 @@
+export const OPEN_TIMEOUT_MS = 2000;
+export const RUNS = 'runs';
+export const LOGS = 'logs';
+export const PLAYLISTS = 'playlists';
+
+const DB_NAME = 'aimver';
+const DB_VERSION = 2;
+
+function open(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = () => {
+      // Add only what is missing so a version-1 database keeps its runs and logs.
+      const db = req.result;
+      for (const name of [RUNS, LOGS, PLAYLISTS]) {
+        if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: 'id' });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+    req.onblocked = () => reject(new Error('blocked'));
+  });
+}
+
+function openWithTimeout(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      settled = true;
+      reject(new Error('open timed out'));
+    }, OPEN_TIMEOUT_MS);
+    open().then(
+      (db) => {
+        clearTimeout(timer);
+        if (settled) db.close();
+        else {
+          settled = true;
+          resolve(db);
+        }
+      },
+      (e: unknown) => {
+        clearTimeout(timer);
+        if (!settled) {
+          settled = true;
+          reject(e);
+        }
+      },
+    );
+  });
+}
+
+export function wrap<T>(req: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+export function done(tx: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error ?? new Error('aborted'));
+  });
+}
+
+/** Runs fn on an open database and closes it; any failure, including a missing database, resolves to the fallback. */
+export async function withDb<T>(fallback: T, fn: (db: IDBDatabase) => Promise<T>): Promise<T> {
+  let db: IDBDatabase | undefined;
+  try {
+    db = await openWithTimeout();
+    return await fn(db);
+  } catch {
+    return fallback;
+  } finally {
+    db?.close();
+  }
+}
