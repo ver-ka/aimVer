@@ -1,14 +1,18 @@
 import { describe, expect, it } from 'vitest';
+import { BUILTIN_PRESETS, playlistTotal, presetHash, stepConfig, stepRating } from '../preset';
 import { DEFAULT_FOV, GAMES, verticalFovDeg } from '../sens';
-import { RULES_VERSION, type RunResult } from '../sim';
+import { LogWriter, RULES_VERSION, type RunResult } from '../sim';
 import { DEFAULT_SETTINGS } from '../store';
 import {
   ESC_AFTER_ABORT_MS,
   bestAfterSave,
   escapeLeaves,
+  formatRating,
   formatScore,
   formatScoreFigure,
   isDrill,
+  playlistRecord,
+  ratePlaylist,
   runVerticalFov,
   scoreUnit,
   summaryOf,
@@ -149,5 +153,69 @@ describe('bestAfterSave', () => {
   });
   it('never reports or shows an unsaved score as the best', () => {
     expect(bestAfterSave(10, 12, false)).toEqual({ best: 10, newBest: false });
+  });
+});
+
+describe('ratePlaylist and formatRating', () => {
+  it('rates each step on its planned duration and weights the total by it', () => {
+    const steps = [
+      { drill: 'gridshot' as const, score: 3000, plannedMs: 30000 },
+      { drill: 'flicks' as const, score: 4, plannedMs: 30000 },
+      { drill: 'tracking' as const, score: 72.25, plannedMs: 60000 },
+    ];
+    const r = ratePlaylist(steps);
+    expect(r.ratings).toEqual(steps.map((s) => stepRating(s.drill, s.score, s.plannedMs)));
+    expect(r.ratings[1]).toBe(50);
+    expect(r.total).toBe(playlistTotal(steps.map((s, i) => ({ rating: r.ratings[i], plannedMs: s.plannedMs }))));
+  });
+  it('formats to one decimal', () => {
+    expect(formatRating(50)).toBe('50.0');
+    expect(formatRating(12.345)).toBe('12.3');
+  });
+});
+
+describe('playlistRecord', () => {
+  const preset = BUILTIN_PRESETS[0];
+  const steps = preset.steps.map((_, i) => {
+    const cfg = stepConfig(preset, i, 77, 0.01);
+    const endedAtMs = i === 0 ? 12000 : cfg.durationMs;
+    const result: RunResult = { drill: cfg.drill, durationMs: cfg.durationMs, score: 10 * (i + 1), hits: i, shots: 2 * i, accuracy: 0.5, endedAtMs };
+    return { result, log: new LogWriter(cfg).finish(), cfg };
+  });
+  const settings = { ...DEFAULT_SETTINGS, gameId: 'valorant' };
+  const rec = playlistRecord(steps, preset, 77, settings, true, { playlist: 'pl', runs: ['a', 'b', 'c'] }, '2026-12-01T00:00:00.000Z');
+
+  it('builds one summary per step, as for a single drill, marked with the playlist id', () => {
+    expect(rec.runs).toHaveLength(3);
+    rec.runs.forEach((r, i) => {
+      expect(r.summary).toEqual({
+        ...summaryOf(steps[i].result, steps[i].cfg.seed, settings, true, ['a', 'b', 'c'][i], '2026-12-01T00:00:00.000Z'),
+        playlistId: 'pl',
+      });
+      expect(r.log).toBe(steps[i].log);
+    });
+  });
+
+  it('records the preset hash, a copy of the preset, the seed and each step as played', () => {
+    const r = rec.result;
+    expect(r).toMatchObject({
+      id: 'pl',
+      at: '2026-12-01T00:00:00.000Z',
+      rules: RULES_VERSION,
+      presetId: preset.id,
+      presetHash: presetHash(preset),
+      presetName: preset.name,
+      seed: 77,
+      mouseId: 'default',
+      mouseName: 'mouse',
+      dpi: 800,
+      cm360: 34,
+      gameId: 'valorant',
+      raw: true,
+    });
+    expect(r.preset).toEqual(preset);
+    expect(r.preset).not.toBe(preset);
+    expect(r.steps[0]).toEqual({ runId: 'a', drill: 'gridshot', plannedMs: 30000, endedAtMs: 12000, score: 10, hits: 0, shots: 0, accuracy: 0.5 });
+    expect(r.steps.map((s) => s.drill)).toEqual(['gridshot', 'flicks', 'tracking']);
   });
 });

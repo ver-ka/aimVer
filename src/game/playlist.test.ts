@@ -1,0 +1,328 @@
+import { describe, expect, it } from 'vitest';
+import { FakeInput } from '../input';
+import type { Arena } from '../render/arena';
+import { repairStep, stepConfig, type Preset } from '../preset';
+import { anglesTo, replay, type Aim, type DrillId, type Target } from '../sim';
+import { COUNTDOWN_MS, startPlaylist, type PlaylistEnd } from './playlist';
+import type { SessionDeps } from './session';
+
+const START = 1000;
+const SEED = 42;
+const K = 0.01;
+const STEP_MS = 5000;
+
+function preset(steps: unknown[]): Preset {
+  return { id: 'p', name: 'p', steps: steps.map(repairStep), createdAt: '', updatedAt: '' };
+}
+
+const three = preset([
+  { drill: 'gridshot', durationMs: STEP_MS },
+  { drill: 'flicks', durationMs: STEP_MS },
+  { drill: 'tracking', durationMs: STEP_MS },
+]);
+
+type Event = ['step', number, number, DrillId] | ['countdown', number, number, DrillId, number];
+
+function harness(p: Preset, countdownMs?: number) {
+  const input = new FakeInput();
+  let unlocks = 0;
+  input.unlock = () => {
+    unlocks++;
+  };
+  let targets: readonly Target[] = [];
+  const aims: Aim[] = [];
+  const targetCounts: number[] = [];
+  const arena: Arena = {
+    pop() {},
+    setTargets(t) {
+      targets = t;
+    },
+    render(aim) {
+      aims.push({ ...aim });
+      targetCounts.push(targets.length);
+    },
+    resize() {},
+    setVerticalFov() {},
+    dispose() {},
+  };
+  const clock = { now: START };
+  let pending: ((t: number) => void) | null = null;
+  let nextId = 1;
+  const deps: SessionDeps = {
+    input,
+    arena,
+    sfx: null,
+    hud: {
+      time: { textContent: '' } as HTMLElement,
+      primary: { textContent: '' } as HTMLElement,
+      secondary: { textContent: '' } as HTMLElement,
+    },
+    now: () => clock.now,
+    raf: (cb) => {
+      pending = cb;
+      return nextId++;
+    },
+    cancelRaf: () => {
+      pending = null;
+    },
+  };
+  const events: Event[] = [];
+  /** aims.length when each step started: the next render is that step's first frame. */
+  const stepRenderAt: number[] = [];
+  const ends: PlaylistEnd[] = [];
+  const playlist = startPlaylist(
+    p,
+    SEED,
+    K,
+    true,
+    deps,
+    {
+      onStepStart(index, total, drill) {
+        events.push(['step', index, total, drill]);
+        stepRenderAt.push(aims.length);
+      },
+      onCountdown(index, total, drill, secondsLeft) {
+        events.push(['countdown', index, total, drill, secondsLeft]);
+      },
+    },
+    (e) => ends.push(e),
+    countdownMs,
+  );
+  const frame = (at: number) => {
+    clock.now = at;
+    const cb = pending;
+    pending = null;
+    cb?.(at);
+  };
+  /** Frames every 16 ms from the current time until `until` (absolute) or the playlist ends. */
+  const runUntil = (until: number) => {
+    while (clock.now < until && ends.length === 0) frame(clock.now + 16);
+  };
+  return {
+    input,
+    events,
+    ends,
+    aims,
+    targetCounts,
+    stepRenderAt,
+    playlist,
+    frame,
+    runUntil,
+    clock,
+    targets: () => targets,
+    unlocks: () => unlocks,
+    hasPending: () => pending !== null,
+  };
+}
+
+/** Whether the playlist is in a countdown: the last event is a countdown one. */
+const inCountdown = (h: ReturnType<typeof harness>) => h.events[h.events.length - 1][0] === 'countdown';
+
+describe('startPlaylist', () => {
+  it('runs the steps in order with their own configs, each replaying to its result', () => {
+    const h = harness(three);
+    h.runUntil(START + 60000);
+    expect(h.ends).toHaveLength(1);
+    const end = h.ends[0];
+    if (end.kind !== 'finished') throw new Error('expected finished');
+    expect(end.raw).toBe(true);
+    expect(end.steps).toHaveLength(3);
+    end.steps.forEach((s, i) => {
+      expect(s.cfg).toEqual(stepConfig(three, i, SEED, K));
+      expect(s.result.drill).toBe(three.steps[i].drill);
+      expect(s.log.cfg.seed).toBe(stepConfig(three, i, SEED, K).seed);
+      expect(replay(s.log)).toEqual(s.result);
+    });
+    expect(h.hasPending()).toBe(false);
+  });
+
+  it('reports step positions and counts each countdown down 3, 2, 1', () => {
+    const h = harness(three);
+    h.runUntil(START + 60000);
+    expect(h.events).toEqual([
+      ['step', 0, 3, 'gridshot'],
+      ['countdown', 1, 3, 'flicks', 3],
+      ['countdown', 1, 3, 'flicks', 2],
+      ['countdown', 1, 3, 'flicks', 1],
+      ['step', 1, 3, 'flicks'],
+      ['countdown', 2, 3, 'tracking', 3],
+      ['countdown', 2, 3, 'tracking', 2],
+      ['countdown', 2, 3, 'tracking', 1],
+      ['step', 2, 3, 'tracking'],
+    ]);
+  });
+
+  it('waits COUNTDOWN_MS between steps, and none before the first or after the last', () => {
+    expect(COUNTDOWN_MS).toBe(3000);
+    const h = harness(three);
+    while (!inCountdown(h)) h.frame(h.clock.now + 16);
+    const countdownAt = h.clock.now; // the frame step 0 ended on
+    expect(countdownAt - START).toBeGreaterThanOrEqual(STEP_MS);
+    expect(countdownAt - START).toBeLessThan(STEP_MS + 16);
+    while (inCountdown(h)) h.frame(h.clock.now + 16);
+    expect(h.clock.now - countdownAt).toBeGreaterThanOrEqual(COUNTDOWN_MS);
+    expect(h.clock.now - countdownAt).toBeLessThan(COUNTDOWN_MS + 32);
+    h.runUntil(START + 60000);
+    const end = h.ends[0];
+    if (end.kind !== 'finished') throw new Error('expected finished');
+    expect(h.events[h.events.length - 1]).toEqual(['step', 2, 3, 'tracking']);
+  });
+
+  it('honours a shorter countdown length', () => {
+    const h = harness(three, 500);
+    h.runUntil(START + 60000);
+    expect(h.events.filter((e) => e[0] === 'countdown')).toEqual([
+      ['countdown', 1, 3, 'flicks', 1],
+      ['countdown', 2, 3, 'tracking', 1],
+    ]);
+    expect(h.ends[0].kind).toBe('finished');
+  });
+
+  it('delivers input during a countdown to no run and no log, and shows the centre view with no targets', () => {
+    const h = harness(three);
+    h.frame(START + 16);
+    while (h.ends.length === 0) {
+      h.frame(h.clock.now + 16);
+      if (inCountdown(h)) {
+        h.input.emitMove(h.clock.now + 1, 300, 200);
+        h.input.emitDown(h.clock.now + 2);
+        expect(h.aims[h.aims.length - 1]).toEqual({ yaw: 0, pitch: 0 });
+        expect(h.targetCounts[h.targetCounts.length - 1]).toBe(0);
+      }
+    }
+    const end = h.ends[0];
+    if (end.kind !== 'finished') throw new Error('expected finished');
+    for (const s of end.steps) {
+      expect(s.log.n).toBe(0);
+      expect(s.result.shots).toBe(0);
+    }
+  });
+
+  it('starts each step with the aim at centre', () => {
+    const h = harness(three);
+    h.frame(START + 16);
+    while (h.ends.length === 0) {
+      h.frame(h.clock.now + 16);
+      // move the aim away throughout the first step and every countdown
+      if (h.stepRenderAt.length === 1 || inCountdown(h)) {
+        h.input.emitMove(h.clock.now + 1, 0, 0);
+        h.input.emitMove(h.clock.now + 2, 400, -300);
+      }
+    }
+    expect(h.stepRenderAt).toHaveLength(3);
+    for (const at of h.stepRenderAt) expect(h.aims[at]).toEqual({ yaw: 0, pitch: 0 });
+    expect(h.aims.some((a) => a.yaw !== 0)).toBe(true);
+  });
+
+  it('drops the first movement sample of each step', () => {
+    const h = harness(three);
+    for (let step = 0; step < 3; step++) {
+      while (h.events[h.events.length - 1][0] !== 'step' || h.events[h.events.length - 1][1] !== step) h.frame(h.clock.now + 16);
+      h.input.emitMove(h.clock.now + 1, 132, 242);
+      h.input.emitMove(h.clock.now + 2, 100, 0);
+      h.frame(h.clock.now + 16);
+      expect(h.aims[h.aims.length - 1]).toEqual({ yaw: -1, pitch: 0 });
+    }
+  });
+
+  it('aborts on lock loss mid-step, with no further callbacks', () => {
+    const h = harness(three);
+    h.runUntil(START + 2000);
+    h.input.loseLock();
+    expect(h.ends).toEqual([{ kind: 'aborted' }]);
+    const events = h.events.length;
+    const renders = h.aims.length;
+    h.frame(h.clock.now + 16);
+    h.frame(START + 60000);
+    expect(h.events).toHaveLength(events);
+    expect(h.aims).toHaveLength(renders);
+    expect(h.ends).toHaveLength(1);
+    expect(h.hasPending()).toBe(false);
+    h.input.loseLock();
+    expect(h.ends).toHaveLength(1);
+  });
+
+  it('aborts on lock loss mid-countdown, with no further callbacks', () => {
+    const h = harness(three);
+    h.runUntil(START + STEP_MS + 1000);
+    expect(inCountdown(h)).toBe(true);
+    h.input.loseLock();
+    expect(h.ends).toEqual([{ kind: 'aborted' }]);
+    const events = h.events.length;
+    const renders = h.aims.length;
+    for (let i = 0; i < 400; i++) h.frame(h.clock.now + 16);
+    expect(h.events).toHaveLength(events);
+    expect(h.aims).toHaveLength(renders);
+    expect(h.ends).toHaveLength(1);
+  });
+
+  it('abort() stops a countdown without calling onEnd and releases the lock once', () => {
+    const h = harness(three);
+    h.runUntil(START + STEP_MS + 1000);
+    expect(inCountdown(h)).toBe(true);
+    h.playlist.abort();
+    expect(h.hasPending()).toBe(false);
+    expect(h.unlocks()).toBe(1);
+    const events = h.events.length;
+    for (let i = 0; i < 400; i++) h.frame(h.clock.now + 16);
+    h.playlist.abort();
+    h.input.loseLock();
+    expect(h.events).toHaveLength(events);
+    expect(h.ends).toEqual([]);
+    expect(h.unlocks()).toBe(1);
+  });
+
+  it('holds the lock across steps and releases it once, at the end', () => {
+    const h = harness(three);
+    while (h.ends.length === 0) {
+      expect(h.unlocks()).toBe(0);
+      h.frame(h.clock.now + 16);
+    }
+    expect(h.unlocks()).toBe(1);
+  });
+
+  it('a sudden-death step that ends early is followed by the countdown and the next step', () => {
+    const p = preset([
+      { drill: 'gridshot', durationMs: STEP_MS, modifiers: { suddenDeath: true } },
+      { drill: 'precision', durationMs: STEP_MS },
+    ]);
+    const h = harness(p);
+    h.frame(START + 16);
+    h.input.emitMove(START + 20, 0, 0);
+    h.input.emitMove(START + 21, 0, -100000); // straight up, off every target
+    h.input.emitDown(START + 22); // a miss ends the step
+    h.input.emitDown(START + 23);
+    h.frame(START + 32);
+    expect(h.events[h.events.length - 1]).toEqual(['countdown', 1, 2, 'precision', 3]);
+    h.runUntil(START + 60000);
+    expect(h.events.map((e) => e[0])).toEqual(['step', 'countdown', 'countdown', 'countdown', 'step']);
+    const end = h.ends[0];
+    if (end.kind !== 'finished') throw new Error('expected finished');
+    const first = end.steps[0];
+    expect(first.result.endedAtMs).toBeLessThan(STEP_MS);
+    expect(first.result.shots).toBe(1);
+    expect(first.log.n).toBe(2);
+    expect(replay(first.log)).toEqual(first.result);
+    expect(end.steps[1].result.endedAtMs).toBe(STEP_MS);
+  });
+
+  it('plays a hit in a later step at the targets of that step', () => {
+    const p = preset([
+      { drill: 'flicks', durationMs: STEP_MS },
+      { drill: 'gridshot', durationMs: STEP_MS },
+    ]);
+    const h = harness(p);
+    while (h.events[h.events.length - 1][0] !== 'step' || h.events[h.events.length - 1][1] !== 1) h.frame(h.clock.now + 16);
+    h.frame(h.clock.now + 16);
+    const t = h.targets()[0];
+    const want = anglesTo(t.x, t.y, t.z);
+    h.input.emitMove(h.clock.now + 1, 0, 0);
+    h.input.emitMove(h.clock.now + 2, Math.round(-want.yaw / K), Math.round(-want.pitch / K));
+    h.input.emitDown(h.clock.now + 3);
+    h.runUntil(START + 60000);
+    const end = h.ends[0];
+    if (end.kind !== 'finished') throw new Error('expected finished');
+    expect(end.steps[1].result.hits).toBe(1);
+    expect(replay(end.steps[1].log)).toEqual(end.steps[1].result);
+  });
+});

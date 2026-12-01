@@ -1,0 +1,134 @@
+import { stepConfig, type Preset } from '../preset';
+import type { Aim, DrillId, RunConfig, RunLog, RunResult, Target } from '../sim';
+import { startSession, type Session, type SessionDeps, type SessionEnd, type SessionStats } from './session';
+
+/** The pause between two steps. */
+export const COUNTDOWN_MS = 3000;
+
+export type PlaylistEnd =
+  | { kind: 'finished'; steps: { result: RunResult; log: RunLog; cfg: RunConfig }[]; raw: boolean }
+  | { kind: 'aborted' };
+
+export interface PlaylistHooks {
+  /** Called just before step `index` starts. */
+  onStepStart(index: number, total: number, drill: DrillId): void;
+  /** During the countdown before step `index`, whenever the whole seconds left change: 3, 2, 1. */
+  onCountdown(index: number, total: number, drill: DrillId, secondsLeft: number): void;
+}
+
+export interface Playlist {
+  /** Stops without calling onEnd and releases the lock. */
+  abort(): void;
+  /** The running step's stats; null during a countdown or after the end. */
+  stats(): SessionStats | null;
+}
+
+const NO_TARGETS: readonly Target[] = [];
+
+/**
+ * Plays a preset's steps in order under one pointer lock (already held), each as an ordinary
+ * session, with a countdown between steps. Input during a countdown reaches no run and no log; each
+ * step is a new Run, so it starts aimed at centre. Losing the lock (or the page hiding) at any point
+ * ends it with `aborted`. `countdownMs` overrides the countdown length (browser tests).
+ */
+export function startPlaylist(
+  preset: Preset,
+  playlistSeed: number,
+  degPerCount: number,
+  raw: boolean,
+  deps: SessionDeps,
+  hooks: PlaylistHooks,
+  onEnd: (e: PlaylistEnd) => void,
+  countdownMs: number = COUNTDOWN_MS,
+): Playlist {
+  const { input, arena } = deps;
+  const cfgs = preset.steps.map((_, i) => stepConfig(preset, i, playlistSeed, degPerCount));
+  const total = cfgs.length;
+  const done: { result: RunResult; log: RunLog; cfg: RunConfig }[] = [];
+  const centre: Aim = { yaw: 0, pitch: 0 };
+
+  let live = true;
+  let index = 0;
+  let session: Session | null = null;
+  let rafId = 0;
+  let countdownStart = 0;
+  let shownSeconds = -1;
+
+  const stop = (): void => {
+    live = false;
+    const s = session;
+    session = null;
+    s?.abort();
+    if (rafId !== 0) deps.cancelRaf(rafId);
+    rafId = 0;
+    input.setSink(null);
+    unsubscribeLost();
+  };
+
+  const abortAll = (): void => {
+    if (!live) return;
+    stop();
+    onEnd({ kind: 'aborted' });
+  };
+
+  const unsubscribeLost = input.onLockLost(abortAll);
+
+  const startStep = (): void => {
+    const cfg = cfgs[index];
+    hooks.onStepStart(index, total, cfg.drill);
+    if (!live) return;
+    session = startSession(cfg, raw, deps, onStepEnd, true);
+  };
+
+  const countdown = (): void => {
+    rafId = 0;
+    if (!live) return;
+    const left = countdownMs - (deps.now() - countdownStart);
+    if (left <= 0) {
+      startStep();
+      return;
+    }
+    const seconds = Math.ceil(left / 1000);
+    if (seconds !== shownSeconds) {
+      shownSeconds = seconds;
+      hooks.onCountdown(index, total, cfgs[index].drill, seconds);
+      if (!live) return;
+    }
+    arena.render(centre);
+    rafId = deps.raf(countdown);
+  };
+
+  function onStepEnd(e: SessionEnd): void {
+    session = null;
+    if (!live) return;
+    if (e.kind === 'aborted') {
+      abortAll();
+      return;
+    }
+    done.push({ result: e.result, log: e.log, cfg: cfgs[index] });
+    index++;
+    if (index >= total) {
+      stop();
+      input.unlock();
+      onEnd({ kind: 'finished', steps: done, raw });
+      return;
+    }
+    countdownStart = deps.now();
+    shownSeconds = -1;
+    arena.setTargets(NO_TARGETS);
+    countdown();
+  }
+
+  startStep();
+
+  return {
+    abort() {
+      if (!live) return;
+      stop();
+      input.unlock();
+    },
+    stats() {
+      return session?.stats() ?? null;
+    },
+  };
+}

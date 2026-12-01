@@ -6,7 +6,7 @@ import { startSession, type SessionDeps, type SessionEnd } from './session';
 
 const START = 1000;
 
-function harness(cfg: RunConfig, raw = true) {
+function harness(cfg: RunConfig, raw = true, keepLock = false) {
   const input = new FakeInput();
   const calls = { render: 0, setTargets: 0, hits: 0 };
   let targets: readonly Target[] = [];
@@ -53,7 +53,7 @@ function harness(cfg: RunConfig, raw = true) {
     },
   };
   const ends: SessionEnd[] = [];
-  const session = startSession(cfg, raw, deps, (e) => ends.push(e));
+  const session = startSession(cfg, raw, deps, (e) => ends.push(e), keepLock);
   /** Runs one frame at absolute time `at`. */
   const frame = (at: number) => {
     clock.now = at;
@@ -287,6 +287,62 @@ describe('startSession', () => {
     h.frame(START + 200);
     expect(h.ends[0]?.kind).toBe('finished');
     expect(unlocks).toBe(1);
+  });
+
+  it('with keepLock, leaves the lock held when the run finishes or is aborted', () => {
+    for (const finish of [true, false]) {
+      const h = harness({ ...gridshot, durationMs: 100 }, true, true);
+      let unlocks = 0;
+      h.input.unlock = () => {
+        unlocks++;
+      };
+      if (finish) h.frame(START + 200);
+      else h.session.abort();
+      expect(h.ends).toHaveLength(finish ? 1 : 0);
+      expect(unlocks).toBe(0);
+      expect(h.hasPending()).toBe(false);
+    }
+  });
+
+  it('ends a run that finishes inside an input handler: nothing after the ending click is logged or applied', () => {
+    const cfg: RunConfig = { ...gridshot, durationMs: 5000, modifiers: { suddenDeath: true } };
+    const spy = vi.spyOn(Run.prototype, 'result');
+    try {
+      const h = harness(cfg);
+      h.input.emitMove(START + 1, 0, 0);
+      h.frame(START + 16);
+      const t = h.targets()[0];
+      const want = anglesTo(t.x, t.y, t.z);
+      h.input.emitMove(START + 20, Math.round(-want.yaw / 0.01), Math.round(-want.pitch / 0.01));
+      h.input.emitDown(START + 21); // a hit
+      h.input.emitMove(START + 30, 0, -100000); // straight up, off every target
+      h.input.emitDown(START + 31); // a miss: sudden death ends the run here
+      const aimAtEnd = h.aims.length;
+      h.input.emitMove(START + 40, 500, 0);
+      h.input.emitDown(START + 41);
+      h.input.emitMove(START + 42, 0, 500);
+      expect(h.pops).toHaveLength(1);
+      expect(h.calls.hits).toBe(1);
+      expect(h.hasPending()).toBe(true);
+      h.frame(START + 48);
+      expect(h.aims.length).toBe(aimAtEnd + 1);
+      expect(h.aims[h.aims.length - 1].pitch).toBe(89); // the last applied move; nothing after the miss
+      expect(h.ends).toHaveLength(1);
+      expect(h.hasPending()).toBe(false);
+      const end = h.ends[0];
+      if (end.kind !== 'finished') throw new Error('expected finished');
+      expect(end.result.endedAtMs).toBeLessThan(cfg.durationMs);
+      expect(end.result.shots).toBe(2);
+      expect(end.result.hits).toBe(1);
+      expect(Array.from(end.log.kind)).toEqual([0, 1, 0, 1]);
+      expect(Array.from(end.log.t)).toEqual([20, 21, 30, 31]);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(replay(end.log)).toEqual(end.result);
+      h.frame(START + 64);
+      expect(h.ends).toHaveLength(1);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('reports stats from the input source', () => {

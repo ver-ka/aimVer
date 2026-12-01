@@ -1,0 +1,223 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { COUNTDOWN_MS, startPlaylist, type PlaylistEnd } from '../../../../game/playlist';
+import {
+  bestAfterSave,
+  formatRating,
+  formatScore,
+  playlistRecord,
+  ratePlaylist,
+  runVerticalFov,
+} from '../../../../game/setup';
+import { presetHash, stepConfig, type Preset } from '../../../../preset';
+import type { Arena } from '../../../../render/arena';
+import { degPerCount } from '../../../../sens';
+import { Run, type DrillId } from '../../../../sim';
+import { activeMouse, bestPlaylistTotal, findPreset, loadSettings, savePlaylist, type Settings } from '../../../../store';
+import { CountdownHud, Hud } from '../../../components/Hud';
+import { hudOrUnlock, lockForRun, randomSeed, readMode, sessionDeps, usePlayEngine, usePlayKeys, type Mode, type View } from '../../engine';
+import { ResultPanel, Stage, StartOverlay, Stat } from '../../ui';
+
+interface ResultView {
+  rows: { drill: DrillId; score: number; rating: number }[];
+  total: number;
+  best: number | null;
+  newBest: boolean;
+}
+
+/** Score with its unit: points, bits/s or percent. */
+function scoreWithUnit(drill: DrillId, score: number): string {
+  const s = formatScore(drill, score);
+  return drill === 'gridshot' || drill === 'precision' ? `${s} points` : s;
+}
+
+/** The preset with every step's duration replaced (browser tests only, `ms`). */
+function withStepMs(p: Preset, ms: number): Preset {
+  return { ...p, steps: p.steps.map((s) => ({ ...s, durationMs: ms })) };
+}
+
+export default function CustomPlayClient({ id }: { id: string }) {
+  const [mode] = useState(readMode);
+  const [preset] = useState(() => {
+    const p = findPreset(id);
+    return p && mode.ms !== null ? withStepMs(p, mode.ms) : p;
+  });
+  if (!preset) return <main style={{ padding: 20, color: 'var(--dim)' }}>not found</main>;
+  return <PresetPlayer preset={preset} mode={mode} />;
+}
+
+function PresetPlayer({ preset, mode }: { preset: Preset; mode: Mode }) {
+  const [initialSettings] = useState(loadSettings);
+  const hash = useMemo(() => presetHash(preset), [preset]);
+
+  const stage = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const crosshair = useRef<HTMLDivElement>(null);
+  const time = useRef<HTMLElement>(null);
+  const primary = useRef<HTMLElement>(null);
+  const secondary = useRef<HTMLElement>(null);
+  const step = useRef<HTMLElement>(null);
+  const countdownDrill = useRef<HTMLElement>(null);
+  const countdownSeconds = useRef<HTMLElement>(null);
+
+  const [view, setView] = useState<View>('overlay');
+  const [best, setBest] = useState<number | null>(null);
+  const [result, setResult] = useState<ResultView | null>(null);
+  // The step the HUD's labels are for (the next one during a countdown), and whether a countdown shows.
+  // Changed per step, never per frame; the numbers themselves are written straight to the DOM.
+  const [hudIndex, setHudIndex] = useState(0);
+  const [counting, setCounting] = useState(false);
+
+  // Idle view: the first step's opening layout, straight ahead.
+  const showIdle = useCallback(
+    (arena: Arena) => {
+      arena.setVerticalFov(runVerticalFov(initialSettings));
+      arena.setTargets(new Run(stepConfig(preset, 0, mode.seed, 1)).targets());
+    },
+    [preset, mode.seed, initialSettings],
+  );
+  const { engineRef, lastAbortAtRef, ready, rawMissing, setRawMissing } = usePlayEngine(canvas, mode, showIdle);
+
+  useEffect(() => {
+    let alive = true;
+    void bestPlaylistTotal(hash).then((b) => {
+      if (alive) setBest(b);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [hash]);
+
+  const onEnd = useCallback(
+    async (end: PlaylistEnd, settings: Settings, seed: number, runId: number) => {
+      const e = engineRef.current;
+      if (!e || e.runId !== runId) return;
+      e.running = null;
+      setCounting(false);
+      setHudIndex(0);
+      if (end.kind === 'aborted') {
+        lastAbortAtRef.current = performance.now();
+        setView('overlay');
+        return;
+      }
+      const steps = end.steps.map((s) => ({ drill: s.result.drill, score: s.result.score, plannedMs: s.cfg.durationMs }));
+      const { ratings, total } = ratePlaylist(steps);
+      const rows = steps.map((s, i) => ({ drill: s.drill, score: s.score, rating: ratings[i] }));
+      setResult({ rows, total, best: null, newBest: false });
+      setView('result');
+      const previous = await bestPlaylistTotal(hash);
+      const ids = { playlist: crypto.randomUUID(), runs: end.steps.map(() => crypto.randomUUID()) };
+      const record = playlistRecord(end.steps, preset, seed, settings, end.raw, ids, new Date().toISOString());
+      const saved = await savePlaylist(record.result, record.runs);
+      if (engineRef.current?.runId !== runId) return;
+      const { best: shown, newBest } = bestAfterSave(previous, total, saved);
+      setBest(shown);
+      setResult({ rows, total, best: shown, newBest });
+    },
+    [engineRef, lastAbortAtRef, hash, preset],
+  );
+
+  const start = useCallback(async () => {
+    const settings = loadSettings();
+    const locked = await lockForRun(engineRef, stage.current, crosshair.current, settings);
+    if (!locked) return;
+    const { e, runId, raw } = locked;
+    setRawMissing(!raw);
+
+    const hud = hudOrUnlock(e, { time, primary, secondary });
+    const stepEl = step.current;
+    const drillEl = countdownDrill.current;
+    const secondsEl = countdownSeconds.current;
+    if (!hud) return;
+    if (!stepEl || !drillEl || !secondsEl) {
+      e.input.unlock();
+      return;
+    }
+    const seed = mode.e2e ? mode.seed : randomSeed();
+    setView('playing');
+    setCounting(false);
+    setHudIndex(0);
+    e.running = startPlaylist(
+      preset,
+      seed,
+      degPerCount(settings.cm360, activeMouse(settings).dpi),
+      raw,
+      sessionDeps(e, hud),
+      {
+        onStepStart(index, total) {
+          stepEl.textContent = `${index + 1} / ${total}`;
+          setHudIndex(index);
+          setCounting(false);
+        },
+        onCountdown(index, total, drill, secondsLeft) {
+          drillEl.textContent = drill;
+          secondsEl.textContent = String(secondsLeft);
+          setHudIndex(index);
+          setCounting(true);
+        },
+      },
+      (end) => void onEnd(end, settings, seed, runId),
+      mode.cd ?? COUNTDOWN_MS,
+    );
+  }, [preset, mode, onEnd, engineRef, setRawMissing]);
+
+  const startNow = useCallback(() => void start(), [start]);
+  const debug = usePlayKeys(view, engineRef, lastAbortAtRef, startNow);
+  const stats = useCallback(() => engineRef.current?.running?.stats() ?? null, [engineRef]);
+
+  const hudStep = preset.steps[hudIndex];
+  return (
+    <Stage
+      stage={stage}
+      canvas={canvas}
+      crosshair={crosshair}
+      view={view}
+      rawMissing={rawMissing}
+      debug={debug}
+      stats={stats}
+      hud={
+        <>
+          <Hud
+            drill={hudStep.drill}
+            durationMs={hudStep.durationMs}
+            time={time}
+            primary={primary}
+            secondary={secondary}
+            step={step}
+            hidden={counting}
+          />
+          <CountdownHud drill={countdownDrill} seconds={countdownSeconds} visible={counting && view === 'playing'} />
+        </>
+      }
+    >
+      {view === 'overlay' && (
+        <StartOverlay heading={preset.name} ready={ready} onStart={startNow} best={best === null ? null : formatRating(best)} />
+      )}
+      {view === 'result' && result && (
+        <ResultPanel heading={preset.name} onRestart={startNow}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'auto auto auto', columnGap: 34, rowGap: 8, fontSize: 14 }}>
+            {result.rows.map((r, i) => (
+              <div key={i} data-testid="result-row" style={{ display: 'contents' }}>
+                <span style={{ color: 'var(--dim)' }}>{r.drill}</span>
+                <span style={{ color: 'var(--fg)', textAlign: 'right' }}>{scoreWithUnit(r.drill, r.score)}</span>
+                <span data-testid="result-rating" style={{ color: 'var(--hi)', textAlign: 'right' }}>
+                  {formatRating(r.rating)}
+                </span>
+              </div>
+            ))}
+          </div>
+          <div style={{ display: 'flex', gap: 34 }}>
+            <Stat label="total" value={formatRating(result.total)} testId="result-total" />
+            <Stat
+              label={result.newBest ? 'new best' : 'best'}
+              value={result.best === null ? '-' : formatRating(result.best)}
+              testId="result-best"
+              accent={result.newBest}
+            />
+          </div>
+        </ResultPanel>
+      )}
+    </Stage>
+  );
+}

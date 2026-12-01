@@ -23,24 +23,34 @@ const value: React.CSSProperties = {
   fontWeight: 500,
 };
 
-/** Static markup; the session writes the numbers straight into these elements. */
+/** Static markup; the session writes the numbers straight into these elements. `step` adds the playlist position, written by its owner. */
 export function Hud({
   drill,
   durationMs,
   time,
   primary,
   secondary,
+  step,
+  hidden = false,
 }: {
   drill: DrillId;
   durationMs: number;
   time: RefObject<HTMLElement | null>;
   primary: RefObject<HTMLElement | null>;
   secondary: RefObject<HTMLElement | null>;
+  step?: RefObject<HTMLElement | null>;
+  hidden?: boolean;
 }) {
   const tracking = drill === 'tracking';
   const first = tracking ? 'on target' : drill === 'flicks' ? 'hits' : 'score';
   return (
-    <div style={box} data-testid="hud">
+    <div style={{ ...box, display: hidden ? 'none' : box.display }} data-testid="hud">
+      {step && (
+        <div style={label}>
+          step
+          <b ref={step} style={value} data-testid="hud-step" />
+        </div>
+      )}
       <div style={label}>
         {first}
         <b ref={primary} style={value} data-testid="hud-primary">
@@ -58,6 +68,30 @@ export function Hud({
         <b ref={time} style={value} data-testid="hud-time">
           {(durationMs / 1000).toFixed(1)}
         </b>
+      </div>
+    </div>
+  );
+}
+
+/** Between playlist steps: the next drill's name and the whole seconds left, written straight into these elements. */
+export function CountdownHud({
+  drill,
+  seconds,
+  visible,
+}: {
+  drill: RefObject<HTMLElement | null>;
+  seconds: RefObject<HTMLElement | null>;
+  visible: boolean;
+}) {
+  return (
+    <div
+      data-testid="countdown"
+      style={{ position: 'fixed', inset: 0, display: visible ? 'grid' : 'none', placeItems: 'center', pointerEvents: 'none' }}
+    >
+      <div style={{ ...label, textAlign: 'center', marginTop: -160 }}>
+        next
+        <b ref={drill} style={{ ...value, fontSize: 30 }} data-testid="countdown-drill" />
+        <b ref={seconds} style={{ ...value, fontSize: 64, marginTop: 6 }} data-testid="countdown-seconds" />
       </div>
     </div>
   );

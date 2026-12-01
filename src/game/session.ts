@@ -25,7 +25,7 @@ export interface SessionStats {
 }
 
 export interface Session {
-  /** Stops without calling onEnd and releases the lock. */
+  /** Stops without calling onEnd and releases the lock (unless the session was started with keepLock). */
   abort(): void;
   stats(): SessionStats;
 }
@@ -37,8 +37,19 @@ const TRACKING_HUD_MS = 100;
  * Runs one drill. Input goes to the log and the simulation inside the event handler; the frame
  * loop only advances time, draws and writes changed HUD text. Starts timing at the call, so call
  * it once the pointer lock has resolved.
+ *
+ * The session ends on the first frame after its run reports finished, whether time ran out or the
+ * drill ended itself inside an input handler (sudden death); input after the ending event is neither
+ * logged nor applied. `keepLock` leaves the pointer lock held at the end and on abort, for a caller
+ * that runs several sessions under one lock.
  */
-export function startSession(cfg: RunConfig, raw: boolean, deps: SessionDeps, onEnd: (e: SessionEnd) => void): Session {
+export function startSession(
+  cfg: RunConfig,
+  raw: boolean,
+  deps: SessionDeps,
+  onEnd: (e: SessionEnd) => void,
+  keepLock = false,
+): Session {
   const { input, arena, hud } = deps;
   const run = new Run(cfg);
   const log = new LogWriter(cfg, Math.ceil((cfg.durationMs / 1000) * 10000) + 1024);
@@ -187,7 +198,7 @@ export function startSession(cfg: RunConfig, raw: boolean, deps: SessionDeps, on
 
     if (run.finished) {
       stop();
-      input.unlock();
+      if (!keepLock) input.unlock();
       onEnd({ kind: 'finished', result: run.result(), log: log.finish(), raw });
       return;
     }
@@ -207,7 +218,7 @@ export function startSession(cfg: RunConfig, raw: boolean, deps: SessionDeps, on
     abort() {
       if (!live) return;
       stop();
-      input.unlock();
+      if (!keepLock) input.unlock();
     },
     stats() {
       return { frameMs, fps, inputHz: input.measuredHz() };

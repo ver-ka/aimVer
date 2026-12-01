@@ -1,6 +1,7 @@
+import { playlistTotal, presetHash, stepRating, type Preset } from '../preset';
 import { DEFAULT_FOV, getGame, verticalFovDeg } from '../sens';
-import { DRILL_IDS, RULES_VERSION, type DrillId, type RunResult } from '../sim';
-import { activeMouse, type RunSummary, type Settings } from '../store';
+import { DRILL_IDS, RULES_VERSION, type DrillId, type RunConfig, type RunLog, type RunResult } from '../sim';
+import { activeMouse, type PlaylistResult, type RunSummary, type Settings } from '../store';
 
 export function isDrill(s: string): s is DrillId {
   return (DRILL_IDS as readonly string[]).includes(s);
@@ -93,4 +94,63 @@ export function summaryOf(result: RunResult, seed: number, s: Settings, raw: boo
 export function bestAfterSave(previous: number | null, score: number, saved: boolean): { best: number | null; newBest: boolean } {
   if (saved && (previous === null || score > previous)) return { best: score, newBest: true };
   return { best: previous, newBest: false };
+}
+
+/** A rating or playlist total as shown: one decimal. */
+export function formatRating(n: number): string {
+  return n.toFixed(1);
+}
+
+/** Step ratings and the duration-weighted total, computed at display time from raw scores. */
+export function ratePlaylist(steps: readonly { drill: DrillId; score: number; plannedMs: number }[]): { ratings: number[]; total: number } {
+  const ratings = steps.map((s) => stepRating(s.drill, s.score, s.plannedMs));
+  return { ratings, total: playlistTotal(steps.map((s, i) => ({ rating: ratings[i], plannedMs: s.plannedMs }))) };
+}
+
+/**
+ * What `savePlaylist` stores for a finished playlist: each step's run summarised as `summaryOf`
+ * does for a single drill (marked with the playlist id), and the result with the preset's hash and a
+ * copy of the preset as played. `ids.runs` holds one id per step.
+ */
+export function playlistRecord(
+  steps: readonly { result: RunResult; log: RunLog; cfg: RunConfig }[],
+  preset: Preset,
+  seed: number,
+  s: Settings,
+  raw: boolean,
+  ids: { playlist: string; runs: readonly string[] },
+  at: string,
+): { result: PlaylistResult; runs: { summary: RunSummary; log: RunLog }[] } {
+  const runs = steps.map((step, i) => ({
+    summary: { ...summaryOf(step.result, step.cfg.seed, s, raw, ids.runs[i], at), playlistId: ids.playlist },
+    log: step.log,
+  }));
+  const mouse = activeMouse(s);
+  const result: PlaylistResult = {
+    id: ids.playlist,
+    at,
+    rules: RULES_VERSION,
+    presetId: preset.id,
+    presetHash: presetHash(preset),
+    presetName: preset.name,
+    preset: structuredClone(preset),
+    seed,
+    steps: steps.map((step, i) => ({
+      runId: ids.runs[i],
+      drill: step.result.drill,
+      plannedMs: step.cfg.durationMs,
+      endedAtMs: step.result.endedAtMs,
+      score: step.result.score,
+      hits: step.result.hits,
+      shots: step.result.shots,
+      accuracy: step.result.accuracy,
+    })),
+    mouseId: mouse.id,
+    mouseName: mouse.name,
+    dpi: mouse.dpi,
+    cm360: s.cm360,
+    gameId: s.gameId,
+    raw,
+  };
+  return { result, runs };
 }

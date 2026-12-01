@@ -1,0 +1,157 @@
+import { expect, test, type Page } from '@playwright/test';
+import { BUILTIN_PRESETS, stepConfig } from '../src/preset';
+import { degPerCount } from '../src/sens';
+import { anglesTo, Run } from '../src/sim';
+import { DEFAULT_SETTINGS } from '../src/store';
+
+/** Step length: long enough that scripted input never races the end of a step on a loaded machine. */
+const MS = 3000;
+/** Countdown between steps. */
+const CD = 400;
+const SEED = 1;
+const URL = `/play/custom/builtin-warmup?e2e=1&seed=${SEED}&ms=${MS}&cd=${CD}`;
+/** The whole warmup playlist with these overrides, plus slack. */
+const PLAYLIST_TIMEOUT = 3 * MS + 2 * CD + 8000;
+
+/** Records in an IndexedDB store, read without creating the database. */
+function storeCount(page: Page, store: 'runs' | 'playlists'): Promise<number> {
+  return page.evaluate(async (store) => {
+    const dbs = await indexedDB.databases();
+    if (!dbs.some((d) => d.name === 'aimver')) return 0;
+    return new Promise<number>((resolve, reject) => {
+      const req = indexedDB.open('aimver');
+      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(store)) {
+          db.close();
+          resolve(0);
+          return;
+        }
+        const count = db.transaction(store).objectStore(store).count();
+        count.onsuccess = () => {
+          db.close();
+          resolve(count.result);
+        };
+        count.onerror = () => reject(count.error);
+      };
+    });
+  }, store);
+}
+
+async function startPlaylist(page: Page): Promise<void> {
+  // The prompt is rendered only once the engine is ready, so seeing it means a click will start.
+  await expect(page.getByText('click to start')).toBeVisible();
+  await page.getByTestId('overlay').click();
+  await expect(page.getByTestId('overlay')).toBeHidden();
+}
+
+/** Mouse counts that hit the first step's (gridshot) first listed target `n` times, from a local mirror of the step. */
+function firstStepHits(n: number): [number, number][] {
+  const warmup = BUILTIN_PRESETS.find((p) => p.id === 'builtin-warmup')!;
+  const played = { ...warmup, steps: warmup.steps.map((s) => ({ ...s, durationMs: MS })) };
+  const k = degPerCount(DEFAULT_SETTINGS.cm360, DEFAULT_SETTINGS.mice[0].dpi);
+  const mirror = new Run(stepConfig(played, 0, SEED, k));
+  expect(mirror.cfg.drill).toBe('gridshot');
+  const script: [number, number][] = [];
+  for (let i = 0; i < n; i++) {
+    const t = mirror.targets()[0];
+    const want = anglesTo(t.x, t.y, t.z);
+    const dx = Math.round(-(want.yaw - mirror.aim.yaw) / k);
+    const dy = Math.round(-(want.pitch - mirror.aim.pitch) / k);
+    mirror.move(0, dx, dy);
+    mirror.down(0);
+    script.push([dx, dy]);
+  }
+  expect(mirror.result().hits).toBe(n);
+  return script;
+}
+
+test('warmup plays its three steps to a result with a total, which becomes the best', async ({ page }) => {
+  await page.goto(URL);
+  await expect(page.getByRole('heading', { name: 'warmup' })).toBeVisible();
+  await startPlaylist(page);
+  await expect(page.getByTestId('hud-step')).toHaveText('1 / 3');
+  await page.evaluate((moves) => {
+    const input = window.__aimverInput!;
+    input.emitMove(performance.now(), 0, 0); // the first sample after the lock is dropped
+    for (const [dx, dy] of moves) {
+      input.emitMove(performance.now(), dx, dy);
+      input.emitDown(performance.now());
+    }
+  }, firstStepHits(2));
+  await expect(page.getByTestId('hud-primary')).toHaveText('200');
+
+  await expect(page.getByTestId('countdown-drill')).toHaveText('flicks', { timeout: MS + 5000 });
+  await expect(page.getByTestId('hud-step')).toHaveText('2 / 3', { timeout: CD + 5000 });
+
+  await expect(page.getByTestId('result')).toBeVisible({ timeout: PLAYLIST_TIMEOUT });
+  const rows = page.getByTestId('result-row');
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(0)).toContainText('gridshot');
+  await expect(rows.nth(0)).toContainText('200 points');
+  await expect(rows.nth(1)).toContainText('flicks');
+  await expect(rows.nth(2)).toContainText('tracking');
+  for (let i = 0; i < 3; i++) await expect(page.getByTestId('result-rating').nth(i)).toHaveText(/^\d+\.\d$/);
+  const total = page.getByTestId('result-total');
+  await expect(total).toHaveText(/^\d+\.\d$/);
+  const totalText = (await total.textContent())!;
+  expect(Number(totalText)).toBeGreaterThan(0);
+  await expect(page.getByTestId('result-best')).toHaveText(totalText);
+  await expect(page.getByTestId('result')).toContainText('new best');
+  await expect(page.getByRole('button', { name: 'restart' })).toBeVisible();
+  expect(await storeCount(page, 'playlists')).toBe(1);
+  expect(await storeCount(page, 'runs')).toBe(3);
+
+  await page.reload();
+  await expect(page.getByTestId('overlay-best')).toHaveText(totalText);
+});
+
+test('esc during a countdown returns to the overlay and saves nothing; a second esc goes home', async ({ page }) => {
+  await page.goto(`/play/custom/builtin-warmup?e2e=1&seed=${SEED}&ms=1000&cd=20000`);
+  await startPlaylist(page);
+  await expect(page.getByTestId('countdown')).toBeVisible({ timeout: 6000 });
+  await expect(page.getByTestId('countdown-drill')).toHaveText('flicks');
+  await expect(page.getByTestId('countdown-seconds')).toHaveText(/^\d+$/);
+  // The lock-lost event arrives first and React re-renders the overlay; then that same press's keydown.
+  await page.evaluate(async () => {
+    window.__aimverInput!.loseLock();
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    for (let i = 0; i < 30 && !document.querySelector('[data-testid="overlay"]'); i++) await frame();
+    await frame();
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape' }));
+  });
+  await expect(page.getByTestId('overlay')).toBeVisible();
+  await expect(page.getByTestId('countdown')).toBeHidden();
+  await page.waitForTimeout(500);
+  await expect(page).toHaveURL(/\/play\/custom\/builtin-warmup/);
+  expect(await storeCount(page, 'playlists')).toBe(0);
+  expect(await storeCount(page, 'runs')).toBe(0);
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(/\/$/);
+});
+
+test('an unknown preset id shows not found', async ({ page }) => {
+  await page.goto('/play/custom/nope');
+  await expect(page.getByText('not found')).toBeVisible();
+});
+
+test('a failed save still shows the result, without a new best', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'indexedDB', {
+      configurable: true,
+      get() {
+        throw new Error('storage unavailable');
+      },
+    });
+  });
+  await page.goto(`/play/custom/builtin-warmup?e2e=1&seed=${SEED}&ms=1000&cd=${CD}`);
+  await startPlaylist(page);
+  await expect(page.getByTestId('result')).toBeVisible({ timeout: PLAYLIST_TIMEOUT });
+  await expect(page.getByTestId('result-row')).toHaveCount(3);
+  await expect(page.getByTestId('result-total')).toHaveText(/^\d+\.\d$/);
+  // settled: the best is filled in only after the save attempt returns
+  await page.waitForTimeout(500);
+  await expect(page.getByTestId('result')).not.toContainText('new best');
+  await expect(page.getByTestId('result-best')).toHaveText('-');
+});
