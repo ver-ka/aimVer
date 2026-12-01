@@ -209,6 +209,8 @@ describe('every placed target stays visible and fair', () => {
     let checked = 0;
     for (let seed = 1; seed <= 8; seed++) {
       const run = new Run({ drill, seed, durationMs: 20000, degPerCount: 0.01, params, modifiers });
+      // Id of the newest target when the aim last moved.
+      let movedAtId = Infinity;
       const check = () => {
         const ts = run.targets();
         ts.forEach((tg: Target, i) => {
@@ -218,8 +220,12 @@ describe('every placed target stays visible and fair', () => {
           worst.yaw = Math.min(worst.yaw, VIEW_YAW_DEG - ang - Math.abs(a.yaw));
           worst.pitch = Math.min(worst.pitch, VIEW_PITCH_DEG - ang - Math.abs(a.pitch));
           if (drill === 'gridshot') for (let j = 0; j < i; j++) worst.apart = Math.min(worst.apart, Math.hypot(tg.x - ts[j].x, tg.y - ts[j].y) - 2 * p.radius);
-          // Flicks shows centre, outer, centre ... so outer targets have even ids.
-          if (drill === 'flicks' && tg.id % 2 === 0) worst.ring = Math.min(worst.ring, Math.hypot(a.yaw, a.pitch) - ang - 1);
+          // Flicks shows centre, outer, centre ... so outer targets have even ids. An outer target that
+          // appeared after the aim last moved, with the aim on the centre target, never reaches the aim.
+          const aim = run.aim;
+          if (drill === 'flicks' && tg.id % 2 === 0 && tg.id > movedAtId && Math.hypot(aim.yaw, aim.pitch) <= ang) {
+            worst.ring = Math.min(worst.ring, Math.hypot(a.yaw - aim.yaw, a.pitch - aim.pitch) - ang);
+          }
           checked++;
         });
       };
@@ -235,6 +241,7 @@ describe('every placed target stays visible and fair', () => {
         const tg = ts[i % ts.length];
         const a = anglesTo(tg.x, tg.y, tg.z);
         run.move(t, Math.round(-(a.yaw - run.aim.yaw) / 0.01), Math.round(-(a.pitch - run.aim.pitch) / 0.01));
+        movedAtId = Math.max(...run.targets().map((x) => x.id));
         if (drill !== 'tracking' && modifiers === undefined) expect(run.down(t)).toBe(true);
         else run.down(t);
         check();
@@ -248,6 +255,7 @@ describe('every placed target stays visible and fair', () => {
 describe('tightened bounds', () => {
   it('caps flick distance, precision spread and tracking range to the view', () => {
     expect(PARAM_BOUNDS.flicks.maxDeg.max).toBe(40);
+    expect(PARAM_BOUNDS.flicks.minDeg.max).toBe(38);
     expect(PARAM_BOUNDS.flicks.maxPitchDeg.max).toBe(28);
     expect(PARAM_BOUNDS.precision.spreadYawDeg.max).toBe(35);
     expect(PARAM_BOUNDS.precision.spreadPitchDeg.max).toBe(25);
@@ -269,7 +277,14 @@ describe('tightened bounds', () => {
     const tr = resolveParams('tracking', { radius: 1.5, distance: 4, rangeYawDeg: 40, rangePitchDeg: 28 });
     expect(tr.rangeYawDeg).toBeCloseTo(40 - ang(1.5, 4), 12);
     expect(tr.rangePitchDeg).toBeCloseTo(28 - ang(1.5, 4), 12);
-    // Capping maxDeg to the view would leave it at or below minDeg: the flick fields fall back together.
+    // Capping maxDeg to the view leaves it at or below minDeg: minDeg drops to 1 deg below it, keeping radius and distance.
+    const kept = resolveParams('flicks', { radius: 1, distance: 8, minDeg: 36, maxDeg: 40 });
+    expect(kept).toMatchObject({ radius: 1, distance: 8 });
+    expect(kept.maxDeg).toBeCloseTo(40 - ang(1, 8), 12);
+    expect(kept.minDeg).toBe(kept.maxDeg - 1);
+    expect(resolveParams('flicks', { minDeg: 38, maxDeg: 40, radius: 0.35, distance: 14 })).toMatchObject({ minDeg: 38, maxDeg: 40 - ang(0.35, 14) });
+    // Even then the ring rule fails (radius 1.5 at distance 4 covers 22 deg; the view leaves 18): the flick fields fall back together.
+    expect(resolveParams('flicks', { radius: 1.5, distance: 4, minDeg: 20, maxDeg: 40 })).toEqual(DEFAULT_PARAMS.flicks);
     expect(resolveParams('flicks', { radius: 1.5, distance: 4, minDeg: 35, maxDeg: 40, maxPitchDeg: 3 })).toEqual({ ...DEFAULT_PARAMS.flicks, maxPitchDeg: 3 });
   });
 

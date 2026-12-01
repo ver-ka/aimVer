@@ -28,20 +28,57 @@ export function gridMoveRangeDeg(p: GridshotParams): number {
   return range > 0 ? range : 0;
 }
 
+/** Spacing margin over the bare minimum, as in resolveParams' 2.2 radius rule. */
+const SPACING_MARGIN = 1.1;
+
+/**
+ * The layout of a moving grid. Moving needs room, so the grid makes it: spacingX is widened to what
+ * a full MOVE_RANGE_DEG slide needs (1.1 x (2 radius + twice the slide's width at the outer column))
+ * and kept within the view with the slide; if that does not fit, cols drops one at a time (not below
+ * 2). Only if no column count fits does the grid keep its params and cut the range instead. So a
+ * moving grid may be wider, or have fewer columns, than its params say.
+ */
+export function movingGridLayout(p: GridshotParams): { cols: number; spacingX: number; range: number } {
+  const d = p.distance;
+  const t = Math.tan(MOVE_RANGE_DEG / DEG);
+  const ang = angularRadiusDeg(p.radius, d);
+  for (let cols = p.cols; cols >= 2; cols--) {
+    // With k = outer column x per unit spacing / d, the outer slide's width is
+    // w(s) = d t (1 + k^2 s^2) / (1 - k s t); the least s with s >= M (2r + 2 w(s)) is the smaller
+    // root of a s^2 - b s + c = 0.
+    const k = (cols - 1) / (2 * d);
+    const a = k * t + 2 * SPACING_MARGIN * d * t * k * k;
+    const b = 1 + 2 * SPACING_MARGIN * p.radius * k * t;
+    const c = 2 * SPACING_MARGIN * (p.radius + d * t);
+    const disc = b * b - 4 * a * c;
+    if (disc < 0) continue;
+    const need = (b - Math.sqrt(disc)) / (2 * a);
+    const fit = (2 * d * Math.tan((VIEW_YAW_DEG - ang - MOVE_RANGE_DEG) / DEG)) / (cols - 1);
+    if (need > fit) continue;
+    const spacingX = p.spacingX < need ? need : p.spacingX > fit ? fit : p.spacingX;
+    return { cols, spacingX, range: gridMoveRangeDeg({ ...p, cols, spacingX }) };
+  }
+  return { cols: p.cols, spacingX: p.spacingX, range: gridMoveRangeDeg(p) };
+}
+
 /**
  * Targets sit on the cells of a grid in the plane z = -distance. With modifiers, a target slides in
- * x so that its yaw is its cell's yaw plus the offset, shrinks, and expires (see TargetMods).
+ * x so that its yaw is its cell's yaw plus the offset, shrinks, and expires (see TargetMods). A
+ * moving grid is laid out by movingGridLayout, so it may be wider or have fewer columns.
  */
 export function createGridshot(cfg: RunConfig, rng: () => number, p: GridshotParams, m: Modifiers = NO_MODIFIERS): DrillLogic {
-  const { cols, rows, spacingX, spacingY } = p;
+  const { rows, spacingY } = p;
+  const layout = m.moveDegPerSec !== null ? movingGridLayout(p) : null;
+  const cols = layout ? layout.cols : p.cols;
+  const spacingX = layout ? layout.spacingX : p.spacingX;
+  const moveRange = layout ? layout.range : 0;
   const cells = cols * rows;
-  // resolveParams already clamps; kept here so a respawn always has a free cell to pick.
+  // resolveParams already clamps, but a moving grid may have fewer cells; a respawn always has a free cell to pick.
   const live = Math.min(p.live, cells - 1);
   const list: Target[] = [];
   const cellOf = new Int32Array(live).fill(-1);
   const dir: Vec3 = { x: 0, y: 0, z: 0 };
   const mods = new TargetMods(m, cfg.seed, live);
-  const moveRange = mods.moving ? gridMoveRangeDeg(p) : 0;
   // Each target's cell yaw, degrees (moving only).
   const cellYaw = new Float64Array(live);
   let nextId = 1;

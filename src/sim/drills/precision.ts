@@ -10,8 +10,12 @@ const MAX_ATTEMPTS = 64;
 /**
  * Live targets at seeded angles within the spread, kept apart by minSepDeg. With modifiers a target
  * slides in yaw, shrinks and expires (see TargetMods). A moving target spawns with its whole slide
- * range in view, and its range is kept apart from the others' by at least the angular diameter; when
- * no attempt finds room for the full range, the roomiest attempt is used with its range cut to fit.
+ * range in view, and its whole range keeps max(minSepDeg, angular diameter) from every other
+ * target's whole range: an attempt is acceptable only with some room for a range, the first with
+ * the full range wins, else the roomiest acceptable one with its range cut to fit. With none
+ * acceptable the target does not move and is placed by the still rule against the other targets'
+ * whole ranges: the attempt clearing them by the most (any attempt that clears them beats any that
+ * does not; this replaces the still drill's "keep the last attempt", which overlaps more often).
  */
 export function createPrecision(cfg: RunConfig, rng: () => number, p: PrecisionParams, m: Modifiers = NO_MODIFIERS): DrillLogic {
   const { live, spreadPitchDeg } = p;
@@ -50,6 +54,18 @@ export function createPrecision(cfg: RunConfig, rng: () => number, p: PrecisionP
     return need <= 0 ? MOVE_RANGE_DEG : Math.abs(yaw - yaws[j]) - mods.range[j] - Math.sqrt(need);
   };
 
+  /** How far a still target at (yaw, pitch) clears the gaps to the other targets' whole ranges (and the range it leaves); negative if not. */
+  const clearance = (i: number, yaw: number, pitch: number, respawn: boolean): number => {
+    let c = Infinity;
+    for (let j = 0; j < placed; j++) {
+      if (j === i && !respawn) continue;
+      const dy = Math.abs(yaw - yaws[j]) - mods.range[j];
+      const gap = Math.hypot(dy > 0 ? dy : 0, pitch - pitches[j]) - (j === i ? leaveDeg : minSepDeg);
+      if (gap < c) c = gap;
+    }
+    return c;
+  };
+
   /** The moving counterpart of `separated`: the largest range (up to MOVE_RANGE_DEG) that keeps the same gaps between ranges. */
   const room = (i: number, yaw: number, pitch: number, respawn: boolean): number => {
     let r = MOVE_RANGE_DEG;
@@ -70,10 +86,13 @@ export function createPrecision(cfg: RunConfig, rng: () => number, p: PrecisionP
   const spawn = (i: number, respawn: boolean): void => {
     let yaw = 0;
     let pitch = 0;
-    // Moving: the roomiest attempt so far, and its room.
+    // Moving: the roomiest acceptable attempt (room > 0), and until there is one, the attempt with the most still clearance.
+    let best = 0;
     let bestYaw = 0;
     let bestPitch = 0;
-    let best = -Infinity;
+    let still = -Infinity;
+    let stillYaw = 0;
+    let stillPitch = 0;
     for (let a = 0; a < MAX_ATTEMPTS; a++) {
       yaw = (rng() * 2 - 1) * spreadYawDeg;
       pitch = (rng() * 2 - 1) * spreadPitchDeg;
@@ -88,14 +107,23 @@ export function createPrecision(cfg: RunConfig, rng: () => number, p: PrecisionP
         bestYaw = yaw;
         bestPitch = pitch;
       }
+      const c = best > 0 ? -Infinity : clearance(i, yaw, pitch, respawn);
+      if (c > still) {
+        still = c;
+        stillYaw = yaw;
+        stillPitch = pitch;
+      }
       if (r >= MOVE_RANGE_DEG) break;
     }
-    if (moving) {
+    if (moving && best > 0) {
       yaw = bestYaw;
       pitch = bestPitch;
+    } else if (moving) {
+      yaw = stillYaw;
+      pitch = stillPitch;
     }
     // Ranges are read by `room` from the slot's old target until here.
-    const range = best >= MOVE_RANGE_DEG ? MOVE_RANGE_DEG : best > 0 ? best : 0;
+    const range = best >= MOVE_RANGE_DEG ? MOVE_RANGE_DEG : best;
     yaws[i] = yaw;
     pitches[i] = pitch;
     tAim.yaw = yaw;

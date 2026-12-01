@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { throughput, type Trial } from './fitts';
 import { anglesTo } from './math';
+import { LogWriter, replay } from './log';
 import { TargetMods, shrinkRadius } from './modifiers';
+import { movingGridLayout } from './drills/gridshot';
 import {
   DEFAULT_SHRINK_LIFETIME_MS,
   MIN_TARGET_RADIUS,
@@ -9,7 +11,10 @@ import {
   MOVE_RANGE_DEG,
   VIEW_PITCH_DEG,
   VIEW_YAW_DEG,
+  PARAM_BOUNDS,
+  angularRadiusDeg,
   resolveModifiers,
+  resolveParams,
 } from './params';
 import { Run } from './run';
 import { NO_MODIFIERS, TICK_MS, type Aim, type DrillId, type Modifiers, type RunConfig, type Target } from './types';
@@ -26,6 +31,11 @@ const cfgOf = (drill: DrillId, modifiers?: Partial<Modifiers>, extra?: Partial<R
   modifiers,
   ...extra,
 });
+
+const paramSide = (drill: DrillId, side: 'min' | 'max'): Record<string, number> => {
+  const bounds = PARAM_BOUNDS[drill] as Record<string, { min: number; max: number }>;
+  return Object.fromEntries(Object.keys(bounds).map((k) => [k, bounds[k][side]]));
+};
 
 const ids = (run: Run): number[] => run.targets().map((t) => t.id);
 const anglesOf = (t: Target): Aim => anglesTo(t.x, t.y, t.z);
@@ -288,9 +298,10 @@ describe('shrink', () => {
 
 describe('move', () => {
   it('the offset stays within the range, steps at the speed and reverses at each edge', () => {
-    const mods = new TargetMods({ ...NO_MODIFIERS, moveDegPerSec: 60 }, 1, 1);
+    // 30 deg/s is the most a full 3 deg range allows (MIN_SWEEP_MS).
+    const mods = new TargetMods({ ...NO_MODIFIERS, moveDegPerSec: 30 }, 1, 1);
     mods.spawn(0, MOVE_RANGE_DEG);
-    const step = (60 * TICK_MS) / 1000;
+    const step = (30 * TICK_MS) / 1000;
     let prev = mods.offset[0];
     expect(prev).toBe(0);
     let top = 0;
@@ -311,8 +322,35 @@ describe('move', () => {
     }
     expect(top).toBe(MOVE_RANGE_DEG);
     expect(bottom).toBe(-MOVE_RANGE_DEG);
-    // A full sweep is 6 deg at 0.12 deg per tick: 50 ticks.
-    expect(reversals).toBeGreaterThanOrEqual(38);
+    // A full sweep is 6 deg at 0.06 deg per tick: 100 ticks.
+    expect(reversals).toBeGreaterThanOrEqual(18);
+  });
+
+  it('crossing the whole range takes at least 200 ms at any speed and range; a range of 0 never moves', () => {
+    for (const speed of [MODIFIER_BOUNDS.moveDegPerSec.min, 7, MODIFIER_BOUNDS.moveDegPerSec.max]) {
+      for (const range of [0, 0.05, 0.4, 1.5, MOVE_RANGE_DEG]) {
+        const mods = new TargetMods({ ...NO_MODIFIERS, moveDegPerSec: speed }, 2, 1);
+        mods.spawn(0, range);
+        let prev = 0;
+        let lastDir = 0;
+        let lastReversal = -1;
+        let minGap = Infinity;
+        for (let k = 0; k < 20000; k++) {
+          mods.tick(0);
+          const o = mods.offset[0];
+          if (range === 0) expect(o).toBe(0);
+          expect(Math.abs(o - prev)).toBeLessThanOrEqual((Math.min(speed, 10 * range) * TICK_MS) / 1000 + EPS);
+          const dir = Math.sign(o - prev);
+          if (lastDir !== 0 && dir !== 0 && dir !== lastDir) {
+            if (lastReversal >= 0) minGap = Math.min(minGap, k - lastReversal);
+            lastReversal = k;
+          }
+          if (dir !== 0) lastDir = dir;
+          prev = o;
+        }
+        if (range > 0) expect(minGap * TICK_MS).toBeGreaterThanOrEqual(200 - TICK_MS);
+      }
+    }
   });
 
   it('the starting direction comes from the modifier stream: both occur across seeds', () => {
@@ -345,61 +383,180 @@ describe('move', () => {
     expect(moved).toBeGreaterThan(0);
   });
 
-  it('precision: moving targets never overlap, cutting a range when the spread is crowded', () => {
-    // Twelve full 6 deg ranges do not fit the default 18 x 12 deg spread, so some ranges are cut.
-    for (const params of [undefined, { live: 12 }]) {
-      let worst = Infinity;
+  it('precision: moving targets overlap no more often than still ones, even in crowded spreads', () => {
+    /** Fraction of sampled frames with any two targets overlapping, over ten seeds. */
+    const overlapping = (params: Record<string, number> | undefined, moving: boolean, lifetimeMs: number | null = 800): number => {
+      let bad = 0;
+      let frames = 0;
       for (let seed = 1; seed <= 10; seed++) {
-        const run = new Run(cfgOf('precision', { moveDegPerSec: 60, lifetimeMs: 800 }, { seed, durationMs: 10000, params }));
-        const ang = (Math.asin(run.targets()[0].r / 14) * 180) / Math.PI;
+        const mods: Partial<Modifiers> = moving ? { moveDegPerSec: 60, lifetimeMs } : { lifetimeMs };
+        const run = new Run(cfgOf('precision', mods, { seed, durationMs: 10000, params }));
+        const p = resolveParams('precision', params);
+        const ang = angularRadiusDeg(p.radius, p.distance);
         for (let t = 0; t < 10000; t += 10) {
           run.advance(t);
           const a = run.targets().map(anglesOf);
-          for (let i = 0; i < a.length; i++) {
-            for (let j = 0; j < i; j++) worst = Math.min(worst, Math.hypot(a[i].yaw - a[j].yaw, a[i].pitch - a[j].pitch) - 2 * ang);
+          let any = false;
+          for (let i = 0; i < a.length && !any; i++) {
+            for (let j = 0; j < i; j++) if (Math.hypot(a[i].yaw - a[j].yaw, a[i].pitch - a[j].pitch) < 2 * ang - 1e-9) any = true;
           }
+          if (any) bad++;
+          frames++;
         }
       }
-      expect(worst).toBeGreaterThanOrEqual(-1e-6);
+      return bad / frames;
+    };
+    const sets: (Record<string, number> | undefined)[] = [undefined, { live: 12 }, { live: 8, spreadYawDeg: 6, spreadPitchDeg: 2 }, { live: 12, spreadYawDeg: 1, spreadPitchDeg: 1 }];
+    // With respawns from expiries every 800 ms, and with the starting targets only.
+    for (const lifetimeMs of [800, null]) {
+      for (const params of sets) {
+        const still = overlapping(params, false, lifetimeMs);
+        const moving = overlapping(params, true, lifetimeMs);
+        expect([params, lifetimeMs, moving <= still, moving, still]).toEqual([params, lifetimeMs, true, moving, still]);
+      }
     }
+    expect(overlapping(undefined, true)).toBe(0);
   });
 
   it('a click is judged against the moved position', () => {
     const play = (atSpawn: boolean) => {
-      const run = new Run(cfgOf('precision', { moveDegPerSec: 60 }, { params: { live: 1 } }));
+      const run = new Run(cfgOf('precision', { moveDegPerSec: 30 }, { params: { live: 1 } }));
       const spawn = anglesOf(run.targets()[0]);
-      run.advance(40); // 20 ticks: 2.4 deg away
+      run.advance(80); // 40 ticks: 2.4 deg away
       const now = anglesOf(run.targets()[0]);
       expect(Math.abs(now.yaw - spawn.yaw)).toBeCloseTo(2.4, 6);
       const a = atSpawn ? spawn : now;
-      aimTo(run, a.yaw, a.pitch, 40);
-      return run.down(40);
+      aimTo(run, a.yaw, a.pitch, 80);
+      return run.down(80);
     };
     expect(play(true)).toBe(false);
     expect(play(false)).toBe(true);
   });
 
-  it('gridshot: targets slide in x only, never overlap and stay in view', () => {
-    for (const params of [undefined, { cols: 4, rows: 2, spacingX: 2, spacingY: 1, radius: 0.3, distance: 16, live: 5 }]) {
-      const run = new Run(cfgOf('gridshot', { moveDegPerSec: 60 }, { params }));
+  it('gridshot: targets slide in x only over the full range, never overlap and stay in view', () => {
+    for (const params of [undefined, { cols: 4, rows: 2, spacingX: 2, spacingY: 1, radius: 0.3, distance: 16, live: 5 }, { cols: 8, live: 12 }]) {
+      const run = new Run(cfgOf('gridshot', { moveDegPerSec: 60 }, { durationMs: 10000, params }));
       const r = run.targets()[0].r;
       const z = run.targets()[0].z;
-      let moved = 0;
       const ys = run.targets().map((t) => t.y);
-      const xs = run.targets().map((t) => t.x);
-      for (let t = 2; t <= 2000; t += 2) {
+      const lo = run.targets().map((t) => anglesOf(t).yaw);
+      const hi = [...lo];
+      let worst = Infinity;
+      for (let t = 2; t <= 10000; t += 2) {
         run.advance(t);
         const ts = run.targets();
         ts.forEach((tg, i) => {
           expect(tg.y).toBe(ys[i]);
           expect(tg.z).toBe(z);
-          if (tg.x !== xs[i]) moved++;
-          expect(Math.abs(anglesOf(tg).yaw)).toBeLessThanOrEqual(VIEW_YAW_DEG);
-          for (let j = 0; j < i; j++) expect(Math.hypot(tg.x - ts[j].x, tg.y - ts[j].y)).toBeGreaterThanOrEqual(2 * r - EPS);
+          const yaw = anglesOf(tg).yaw;
+          lo[i] = Math.min(lo[i], yaw);
+          hi[i] = Math.max(hi[i], yaw);
+          worst = Math.min(worst, VIEW_YAW_DEG - angularRadiusDeg(r, -z) - Math.abs(yaw));
+          for (let j = 0; j < i; j++) worst = Math.min(worst, Math.hypot(tg.x - ts[j].x, tg.y - ts[j].y) - 2 * r);
         });
       }
-      expect(moved).toBeGreaterThan(0);
+      expect(worst).toBeGreaterThanOrEqual(-EPS);
+      // Nothing was hit, so each target swept its whole range: 2 x MOVE_RANGE_DEG.
+      for (let i = 0; i < lo.length; i++) expect(hi[i] - lo[i]).toBeCloseTo(2 * MOVE_RANGE_DEG, 6);
     }
+  });
+
+  it('gridshot: a moving grid widens, then drops columns, before it cuts the range', () => {
+    const def = resolveParams('gridshot');
+    const wide = movingGridLayout(def);
+    expect(wide.cols).toBe(3);
+    expect(wide.spacingX).toBeGreaterThan(def.spacingX);
+    expect(wide.range).toBeCloseTo(MOVE_RANGE_DEG, 9);
+    // Eight columns cannot all slide 3 deg within the view: fewer columns, full range.
+    const tight = movingGridLayout(resolveParams('gridshot', { cols: 8, live: 12 }));
+    expect(tight.cols).toBeLessThan(8);
+    expect(tight.cols).toBeGreaterThanOrEqual(2);
+    expect(tight.range).toBeCloseTo(MOVE_RANGE_DEG, 9);
+    expect(movingGridLayout({ ...def, cols: tight.cols + 1 }).cols).toBe(tight.cols);
+    // A grid already wide enough keeps its spacing.
+    expect(movingGridLayout({ ...def, spacingX: 3 }).spacingX).toBe(3);
+    // live is clamped to the cells the moving grid has.
+    const run = new Run(cfgOf('gridshot', { moveDegPerSec: 20 }, { params: { cols: 8, rows: 2, live: 12, spacingY: 1.3 } }));
+    expect(run.targets().length).toBeLessThanOrEqual(movingGridLayout(resolveParams('gridshot', { cols: 8, rows: 2, live: 12, spacingY: 1.3 })).cols * 2 - 1);
+  });
+
+  it('replay deep-equals the live result with moving layouts, crowded spreads and moving flicks', () => {
+    const cases: [DrillId, Record<string, number> | undefined][] = [
+      ['gridshot', undefined],
+      ['gridshot', { cols: 8, live: 12 }],
+      ['precision', { live: 8, spreadYawDeg: 6, spreadPitchDeg: 2 }],
+      ['precision', { live: 12, spreadYawDeg: 1, spreadPitchDeg: 1 }],
+      ['flicks', { minDeg: 2.5, maxDeg: 6, maxPitchDeg: 0 }],
+    ];
+    for (const [drill, params] of cases) {
+      const c: RunConfig = cfgOf(drill, { moveDegPerSec: 60, lifetimeMs: 700 }, { params, degPerCount: 0.01 });
+      const run = new Run(c);
+      const w = new LogWriter(c);
+      let t = 0;
+      for (let i = 0; i < 200; i++) {
+        t += 9 + (i % 4);
+        run.advance(t);
+        const ts = run.targets();
+        const a = anglesOf(ts[i % ts.length]);
+        const dx = Math.round(-(a.yaw - run.aim.yaw) / 0.01);
+        const dy = Math.round(-(a.pitch - run.aim.pitch) / 0.01);
+        run.move(t, dx, dy);
+        w.move(t, dx, dy);
+        run.down(t);
+        w.down(t);
+      }
+      run.advance(c.durationMs);
+      const live = run.result();
+      expect(live.hits).toBeGreaterThan(20);
+      expect(replay(w.finish())).toEqual(live);
+    }
+  });
+
+  it('flicks: the centre target never moves', () => {
+    const run = new Run(cfgOf('flicks', { moveDegPerSec: 60 }));
+    for (let t = 2; t <= 1000; t += 2) {
+      run.advance(t);
+      const a = anglesOf(run.targets()[0]);
+      expect(Math.hypot(a.yaw, a.pitch)).toBeLessThan(EPS);
+    }
+  });
+
+  it('flicks: an outer target never reaches an aim held anywhere on the centre target', () => {
+    const sets: (Record<string, number> | undefined)[] = [
+      undefined,
+      { minDeg: 2.5, maxDeg: 6, maxPitchDeg: 0 },
+      { minDeg: 2.5, maxDeg: 6, maxPitchDeg: 6 },
+      paramSide('flicks', 'min'),
+      paramSide('flicks', 'max'),
+      { radius: 1.5, distance: 16, minDeg: 1, maxDeg: 10, maxPitchDeg: 0 },
+      { radius: 1, distance: 8, minDeg: 1, maxDeg: 12, maxPitchDeg: 28 },
+    ];
+    let checked = 0;
+    for (const params of sets) {
+      const p = resolveParams('flicks', params);
+      const ang = angularRadiusDeg(p.radius, p.distance);
+      let worst = Infinity;
+      for (let seed = 1; seed <= 12; seed++) {
+        for (let k = 0; k < 8; k++) {
+          const run = new Run(cfgOf('flicks', { moveDegPerSec: 60 }, { seed, durationMs: 6000, params }));
+          const th = (k * Math.PI) / 4;
+          aimTo(run, 0.95 * ang * Math.cos(th), 0.95 * ang * Math.sin(th), 10);
+          expect(run.down(10)).toBe(true);
+          const aim = { ...run.aim };
+          const id = run.targets()[0].id;
+          for (let t = 12; t <= 5010; t += 2) {
+            run.advance(t);
+            const tg = run.targets()[0];
+            if (tg.id !== id) break;
+            const a = anglesOf(tg);
+            worst = Math.min(worst, Math.hypot(a.yaw - aim.yaw, a.pitch - aim.pitch) - ang);
+            checked++;
+          }
+        }
+      }
+      expect([params, worst > 0]).toEqual([params, true]);
+    }
+    expect(checked).toBeGreaterThan(100000);
   });
 
   it('flicks: the trial distance and error are measured at the target position on the tick of the hit', () => {

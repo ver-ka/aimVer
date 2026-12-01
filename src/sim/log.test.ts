@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { anglesTo, normCounts } from './math';
 import { LogWriter, replay } from './log';
-import { MODIFIER_BOUNDS, PARAM_BOUNDS, resolveParams, type DrillParamsOf } from './params';
+import { MODIFIER_BOUNDS, PARAM_BOUNDS, resolveModifiers, resolveParams, type DrillParamsOf } from './params';
 import { Run } from './run';
 import { DRILL_IDS, NO_MODIFIERS, TICK_MS, type DrillId, type Modifiers, type RunConfig } from './types';
 import { trackingAim } from './drills/tracking';
@@ -262,10 +262,12 @@ describe('replay with modifiers', () => {
   );
   it.each(cases)('%s, %s, %s params: replay deep-equals the live result', (drill, _name, side, modifiers) => {
     const params = side === 'default' ? undefined : paramSide(drill, side);
-    const c: RunConfig = { drill, seed: 17, durationMs: 4000, degPerCount: 0.01, params, modifiers };
+    // 8 s: the scripted input ends near 2.3 s, so even a 5 s lifetime expires in the idle tail.
+    const c: RunConfig = { drill, seed: 17, durationMs: 8000, degPerCount: 0.01, params, modifiers };
     const run = new Run(c);
     const w = new LogWriter(c);
     let t = 0;
+    let clicks = 0;
     for (let i = 0; i < 250; i++) {
       t += 7 + (i % 5);
       let yaw: number;
@@ -278,6 +280,8 @@ describe('replay with modifiers', () => {
         const tg = ts[i % ts.length];
         ({ yaw, pitch } = anglesTo(tg.x, tg.y, tg.z));
         if (i % 9 === 8) pitch += 20;
+        // Straight up, far from every target: a certain miss.
+        if (i === 17) pitch = 89;
       }
       const dx = Math.round(-(yaw - run.aim.yaw) / c.degPerCount);
       const dy = Math.round(-(pitch - run.aim.pitch) / c.degPerCount);
@@ -286,17 +290,29 @@ describe('replay with modifiers', () => {
       if (i % 2 === 1) {
         run.down(t + 1);
         w.down(t + 1);
+        clicks++;
       }
     }
     run.advance(c.durationMs);
     const live = run.result();
+    const mods = resolveModifiers(drill, modifiers);
     if (drill === 'tracking') {
       // Modifiers do not apply to tracking.
       expect(live).toEqual(replay({ ...w.finish(), cfg: { ...c, modifiers: undefined } }));
     } else {
       expect(live.shots).toBeGreaterThan(0);
-      if (!modifiers.suddenDeath) expect(live.endedAtMs).toBe(c.durationMs);
-      else expect(live.endedAtMs).toBeLessThanOrEqual(c.durationMs);
+      if (mods.suddenDeath) {
+        // The certain miss at step 17 (or an earlier miss or expiry) ended the run.
+        expect(live.endedAtMs).toBeLessThan(c.durationMs);
+        expect(live.endedAtMs).toBeLessThanOrEqual(200);
+      } else {
+        expect(live.endedAtMs).toBe(c.durationMs);
+        // Every expiry is a shot without a click; with no lifetime every shot is a click.
+        if (mods.lifetimeMs !== null) {
+          expect(live.shots).toBeGreaterThan(clicks);
+          expect(live.shots).toBeGreaterThan(live.hits);
+        } else expect(live.shots).toBe(clicks);
+      }
     }
     expect(replay(w.finish())).toEqual(live);
   });

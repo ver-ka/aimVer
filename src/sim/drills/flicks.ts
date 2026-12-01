@@ -37,12 +37,13 @@ export function createFlicks(cfg: RunConfig, rng: () => number, p: FlicksParams,
   // Downward pitch cap keeping every target clear of the floor.
   const lowPitch = minPitchDeg(p.radius, p.distance);
   const mods = new TargetMods(m, cfg.seed, 1);
-  // A moving target's whole range stays in view and, for an outer target, clear of the crosshair
-  // (the target's angular radius + 1 deg from the centre); the range shrinks if both cannot fit.
+  // Moving: the centre target never moves. An outer target's whole range stays in view and at least
+  // twice the angular radius + 1 deg from the centre, so it cannot reach an aim anywhere on the centre
+  // target: its yaw is pushed out to that clearance if needed (as far as the view allows), and its
+  // range is cut to what fits, possibly to 0.
   const yawLimit = viewYawLimitDeg(p.radius, p.distance);
-  const ring = noFlickDeg + 1;
-  const half = (yawLimit - ring) / 2;
-  const moveRange = !mods.moving ? 0 : half < MOVE_RANGE_DEG ? (half > 0 ? half : 0) : MOVE_RANGE_DEG;
+  const clear = 2 * noFlickDeg + 1;
+  let outerRange = 0;
   // Aim at the moment the current target appeared.
   let fromYaw = 0;
   let fromPitch = 0;
@@ -75,12 +76,15 @@ export function createFlicks(cfg: RunConfig, rng: () => number, p: FlicksParams,
     tAim.pitch = pitch;
   };
 
-  /** Moves |yaw| into the band where the whole slide range is in view and clear of the crosshair. */
+  /** Pushes |yaw| out to the clearance from the centre (within the view) and sets the outer target's range. */
   const fitMoving = (yaw: number, pitch: number): number => {
-    const hi = yawLimit - moveRange;
-    const clear = ring * ring - pitch * pitch;
-    const lo = moveRange + (clear > 0 ? Math.sqrt(clear) : 0);
-    return yaw > hi ? hi : yaw < lo ? lo : yaw;
+    const need = clear * clear - pitch * pitch;
+    const near = need > 0 ? Math.sqrt(need) : 0;
+    if (yaw < near) yaw = near < yawLimit ? near : yawLimit;
+    let r = yawLimit - yaw;
+    if (need > 0 && yaw - near < r) r = yaw - near;
+    outerRange = r >= MOVE_RANGE_DEG ? MOVE_RANGE_DEG : r > 0 ? r : 0;
+    return yaw;
   };
 
   /** Puts the target at angles `a`. */
@@ -103,7 +107,7 @@ export function createFlicks(cfg: RunConfig, rng: () => number, p: FlicksParams,
     fromYaw = aim.yaw;
     fromPitch = aim.pitch;
     spawnT = t;
-    mods.spawn(0, moveRange);
+    mods.spawn(0, outer ? outerRange : 0);
   };
 
   const score = (): number => (shots === 0 ? 0 : throughputOf(n, dist, mt, err) * (hits / shots));
