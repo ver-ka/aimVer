@@ -16,8 +16,9 @@ function emit(): void {
 
 /** Another tab changed the settings (a null key means storage was cleared). */
 function onStorage(ev: StorageEvent): void {
-  if (ev.key !== null && ev.key !== SETTINGS_KEY) return;
+  if (ev.storageArea !== localStorage || (ev.key !== null && ev.key !== SETTINGS_KEY)) return;
   current = loadSettings();
+  unsaved = false; // the stored settings replaced whatever was being held
   emit();
 }
 

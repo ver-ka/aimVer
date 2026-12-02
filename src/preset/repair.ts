@@ -66,8 +66,8 @@ export function repairName(input: unknown): string {
     if (last >= 0xd800 && last <= 0xdbff) s = s.slice(0, -1);
     s = s.trim();
   }
-  // A name with nothing to see (only zero-width characters and spaces) is no name.
-  return s.replace(/[\s\u00ad\u200b-\u200d\u2060\ufeff]/g, '').length > 0 ? s : DEFAULT_NAME;
+  // A name with nothing to see (only spaces, zero-width characters and blank fillers) is no name.
+  return s.replace(/[\s\u00ad\u034f\u115f\u1160\u180e\u200b-\u200d\u2060-\u2064\u2800\u3164\ufeff\uffa0]/g, '').length > 0 ? s : DEFAULT_NAME;
 }
 
 function repairDate(input: unknown, now: string): string {

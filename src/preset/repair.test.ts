@@ -86,7 +86,7 @@ describe('repairName', () => {
     expect(repairName('a\u200Fb\u2066c\u2069\u061C')).toBe('abc');
   });
   it('treats a name with nothing visible as no name, and leaves joined emoji alone', () => {
-    for (const blank of ['\u200B\u200B', '\uFEFF', ' \u200D \u2060', '\u00AD', '\u202E\u202C']) expect(repairName(blank)).toBe('preset');
+    for (const blank of ['\u200B\u200B', '\uFEFF', ' \u200D \u2060', '\u00AD', '\u202E\u202C', '\u2800', '\u3164 \u115F', '\u2063\u034F']) expect(repairName(blank)).toBe('preset');
     const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
     expect(repairName(family)).toBe(family);
   });
