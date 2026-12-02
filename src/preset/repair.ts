@@ -58,14 +58,16 @@ function repairStepUnguarded(input: unknown): Step {
 export function repairName(input: unknown): string {
   if (typeof input !== 'string') return DEFAULT_NAME;
   // Only the head can matter: trim, cap and control-character cleanup never look past it.
-  let s = input.slice(0, 1024).replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
+  // Control characters become spaces; direction marks and overrides, which can reorder the text around a name, go.
+  let s = input.slice(0, 1024).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim();
   if (s.length > NAME_MAX) {
     s = s.slice(0, NAME_MAX);
     const last = s.charCodeAt(s.length - 1);
     if (last >= 0xd800 && last <= 0xdbff) s = s.slice(0, -1);
     s = s.trim();
   }
-  return s.length > 0 ? s : DEFAULT_NAME;
+  // A name with nothing to see (only zero-width characters and spaces) is no name.
+  return s.replace(/[\s\u00ad\u200b-\u200d\u2060\ufeff]/g, '').length > 0 ? s : DEFAULT_NAME;
 }
 
 function repairDate(input: unknown, now: string): string {

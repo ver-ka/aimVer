@@ -73,8 +73,8 @@ export function setStepDrill(p: Preset, index: number, drill: DrillId, now: stri
 }
 
 export function setStepDuration(p: Preset, index: number, seconds: number, now: string): Preset {
-  if (!has(p, index) || !Number.isFinite(seconds)) return p;
-  const ms = Math.round(seconds) * 1000;
+  if (!has(p, index) || !Number.isInteger(seconds)) return p;
+  const ms = seconds * 1000;
   if (ms < STEP_MIN_MS || ms > STEP_MAX_MS || totalMs(p) - p.steps[index].durationMs + ms > PRESET_MAX_MS) return p;
   return replaceStep(p, index, { ...p.steps[index], durationMs: ms }, now);
 }

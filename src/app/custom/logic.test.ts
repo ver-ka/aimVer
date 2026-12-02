@@ -147,6 +147,11 @@ describe('setStepDuration', () => {
   it('sets whole seconds', () => {
     expect(setStepDuration(fresh(), 0, 60, T1).steps[0].durationMs).toBe(60000);
   });
+  it('refuses a fraction of a second', () => {
+    const p = fresh();
+    expect(setStepDuration(p, 0, 7.5, T1)).toBe(p);
+    expect(setStepDuration(p, 0, Infinity, T1)).toBe(p);
+  });
   it('is refused when out of range or when the preset would be too long', () => {
     const p = fresh();
     expect(setStepDuration(p, 0, 4, T1)).toBe(p);

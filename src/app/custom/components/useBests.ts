@@ -1,21 +1,26 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { bestPlaylistTotal } from '../../../store';
+import { bestPlaylistTotals } from '../../../store';
 
-/** Best total per preset hash: undefined while loading, null when there is none. Read after mount. */
+/**
+ * Best total per preset hash: undefined while loading, null when there is none. Read after mount, in
+ * one read of the store, and again whenever the set of hashes changes (an edit, a new preset).
+ */
 export function useBests(presetHashes: readonly string[]): Record<string, number | null | undefined> {
   const [bests, setBests] = useState<Record<string, number | null | undefined>>({});
   const hashes = presetHashes.join(',');
   useEffect(() => {
+    if (hashes === '') return;
     let cancelled = false;
-    for (const h of hashes === '' ? [] : new Set(hashes.split(','))) {
-      bestPlaylistTotal(h)
-        .then((v) => {
-          if (!cancelled) setBests((cur) => ({ ...cur, [h]: v }));
-        })
-        .catch(() => undefined); // the dash stays
-    }
+    bestPlaylistTotals()
+      .then((all) => {
+        if (cancelled) return;
+        const next: Record<string, number | null> = {};
+        for (const h of hashes.split(',')) next[h] = all.get(h) ?? null;
+        setBests(next);
+      })
+      .catch(() => undefined); // the dash stays
     return () => {
       cancelled = true;
     };

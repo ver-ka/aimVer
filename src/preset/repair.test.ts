@@ -81,6 +81,21 @@ describe('repairName', () => {
   it('replaces control characters', () => {
     expect(repairName('a\u0000b\nc')).toBe('a b c');
   });
+  it('removes direction marks and overrides, which could reorder the text around a name', () => {
+    expect(repairName('\u202Eevil\u202C')).toBe('evil');
+    expect(repairName('a\u200Fb\u2066c\u2069\u061C')).toBe('abc');
+  });
+  it('treats a name with nothing visible as no name, and leaves joined emoji alone', () => {
+    for (const blank of ['\u200B\u200B', '\uFEFF', ' \u200D \u2060', '\u00AD', '\u202E\u202C']) expect(repairName(blank)).toBe('preset');
+    const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
+    expect(repairName(family)).toBe(family);
+  });
+  it('is stable: repairing a repaired name changes nothing', () => {
+    for (const raw of ['  a\u202Eb  ', '\u200Bx', 'x'.repeat(40) + '\u200E', 'a\u0000\u202E']) {
+      const once = repairName(raw);
+      expect(repairName(once)).toBe(once);
+    }
+  });
 });
 
 const valid = (): Preset => ({

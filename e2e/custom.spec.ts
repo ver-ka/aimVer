@@ -87,6 +87,9 @@ test('build a preset: add, reorder, change a parameter and a modifier, and it su
   await page.getByTestId('step-1-moving-on').check();
   await page.getByTestId('step-1-lifetime-on').check();
   await page.getByTestId('step-1-shrink-on').check();
+  // shrinking needs a lifetime, so lifetime cannot be switched off under it
+  await expect(page.getByTestId('step-1-lifetime-on')).toBeChecked();
+  await expect(page.getByTestId('step-1-lifetime-on')).toBeDisabled();
   await expect(page.getByTestId('step-1-shrink')).toHaveValue('50');
   await expect(page.getByTestId('step-1-moving')).toHaveValue('10');
   // modifier values are typed too: shrink as a percent, stored as a fraction
@@ -96,8 +99,8 @@ test('build a preset: add, reorder, change a parameter and a modifier, and it su
   expect((await stored(page))[0].steps[1].modifiers).toMatchObject({ shrinkTo: 0.4, moveDegPerSec: 12, suddenDeath: true });
   await expect(page.getByTestId('total')).toHaveText('1:20');
   await page.reload();
+  await expect(page.getByTestId('name')).toHaveValue('mine'); // waits for the editor; `drills` reads at once
   expect(await drills(page)).toEqual(['flicks', 'gridshot', 'precision']);
-  await expect(page.getByTestId('name')).toHaveValue('mine');
   await expect(page.getByTestId('step-0-radius')).toHaveValue('0.5');
   await expect(page.getByTestId('step-0-seconds')).toHaveValue('20');
   await expect(page.getByTestId('step-1-sudden-on')).toBeChecked();

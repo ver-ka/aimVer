@@ -48,11 +48,11 @@ export interface StepActions {
   remove: () => void;
 }
 
-function Toggle({ label, on, onChange, testId }: { label: string; on: boolean; onChange: (on: boolean) => void; testId: string }) {
+function Toggle({ label, on, onChange, testId, disabled }: { label: string; on: boolean; onChange: (on: boolean) => void; testId: string; disabled?: boolean }) {
   return (
     <label className="toggle">
       {label}
-      <input type="checkbox" data-testid={testId} checked={on} onChange={(e) => onChange(e.target.checked)} />
+      <input type="checkbox" data-testid={testId} checked={on} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
     </label>
   );
 }
@@ -107,7 +107,8 @@ export function StepCard({ step, index, last, actions }: { step: Step; index: nu
       {step.drill !== 'tracking' && (
         <div className="mods">
           <div className="mod">
-            <Toggle label="lifetime" testId={`${id}-lifetime-on`} on={m.lifetimeMs !== null} onChange={(on) => actions.setModifier({ lifetimeMs: on ? modifierOnValue('lifetimeMs') : null })} />
+            {/* Shrinking needs a lifetime: while shrink is on, lifetime stays on (the simulation would switch it back on at its default). */}
+            <Toggle label="lifetime" testId={`${id}-lifetime-on`} on={m.lifetimeMs !== null} disabled={m.shrinkTo !== null} onChange={(on) => actions.setModifier({ lifetimeMs: on ? modifierOnValue('lifetimeMs') : null })} />
             <NumberField ariaLabel="lifetime ms" testId={`${id}-lifetime`} value={m.lifetimeMs} format={fmt} parse={(v) => parseBounded(v, L.min, L.max)} onCommit={(n) => actions.setModifier({ lifetimeMs: n })} />
           </div>
           <div className="mod">

@@ -239,6 +239,10 @@ immediately:
 - **A step that ends early** (miss ends the run) is rated and weighted on
   its full planned duration, so ending early never raises a rating. The
   result records both the planned duration and when the step ended.
+  Flicks is rated on throughput, which does not depend on duration, so
+  it has its own rule (rules version 4, 2026-12-02): a flicks run or step
+  scores nothing until five trials are recorded. Throughput from two or
+  three trials is mostly luck and could outscore any full run.
 - **Moving targets in flicks.** Distance and error for the Fitts trial
   are measured against the target's position at the tick of the hit.
 - **Staggered lifetimes.** The targets present at the start of a step

@@ -5,7 +5,7 @@ import { BUILTIN_PRESETS, playlistTotal, presetHash, stepRating } from '../prese
 import { RULES_VERSION, type RunLog } from '../sim';
 import { OPEN_ATTEMPTS } from './db';
 import { OPEN_TIMEOUT_MS, bestScore, getLog, listRuns, type RunSummary } from './history';
-import { bestPlaylistTotal, listPlaylists, savePlaylist, type PlaylistResult } from './playlists';
+import { bestPlaylistTotal, bestPlaylistTotals, listPlaylists, savePlaylist, type PlaylistResult } from './playlists';
 
 const preset = BUILTIN_PRESETS[1]; // precision 45 s, flicks 45 s
 const hash = presetHash(preset);
@@ -116,6 +116,9 @@ describe('playlists', () => {
       ]);
     expect(await bestPlaylistTotal(hash)).toBe(expected([20000, 8]));
     expect(await bestPlaylistTotal('other')).toBe(expected([99999, 99]));
+    // the list page reads every preset's best at once
+    expect([...(await bestPlaylistTotals())].sort()).toEqual([[hash, expected([20000, 8])], ['other', expected([99999, 99])]].sort());
+    expect(await bestPlaylistTotal('none')).toBeNull();
   });
 
   it('bestPlaylistTotal uses the planned duration, not when the step ended', async () => {

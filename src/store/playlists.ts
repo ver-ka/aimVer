@@ -68,18 +68,27 @@ export function listPlaylists(): Promise<PlaylistResult[]> {
   });
 }
 
-/** Highest total for this exact preset content under the current rules, rated now from the stored raw scores. */
-export async function bestPlaylistTotal(presetHash: string): Promise<number | null> {
+/**
+ * Highest total per preset hash under the current rules, rated now from the stored raw scores, in one
+ * read of the store. A hash with no result has no entry.
+ */
+export async function bestPlaylistTotals(): Promise<Map<string, number>> {
   const all = await listPlaylists();
-  let best: number | null = null;
+  const bests = new Map<string, number>();
   for (const r of all) {
     try {
-      if (r.rules !== RULES_VERSION || r.presetHash !== presetHash) continue;
+      if (r.rules !== RULES_VERSION || typeof r.presetHash !== 'string') continue;
       const total = playlistTotal(r.steps.map((s) => ({ rating: stepRating(s.drill, s.score, s.plannedMs), plannedMs: s.plannedMs })));
-      if (best === null || total > best) best = total;
+      const best = bests.get(r.presetHash);
+      if (best === undefined || total > best) bests.set(r.presetHash, total);
     } catch {
       // skip a corrupt stored result; the valid ones still count
     }
   }
-  return best;
+  return bests;
+}
+
+/** Highest total for this exact preset content under the current rules, or null with none. */
+export async function bestPlaylistTotal(presetHash: string): Promise<number | null> {
+  return (await bestPlaylistTotals()).get(presetHash) ?? null;
 }
