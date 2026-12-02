@@ -8,8 +8,9 @@ import { escapeLeaves, runVerticalFov } from '../../game/setup';
 import { createPointerLockInput, FakeInput, type InputSource, type LockResult } from '../../input';
 import { createArena, type Arena } from '../../render/arena';
 import { mountCrosshair } from '../../render/crosshair';
-import { loadSettings, type Settings } from '../../store';
+import type { Settings } from '../../store';
 import { parseMode, type Mode } from './mode';
+import { getSettings } from '../components/useSettings';
 
 // Shared by the single-drill and the playlist play pages: test mode, the engine's lifecycle, the
 // start sequence (sound inside the gesture, then the lock) and the keys.
@@ -142,11 +143,11 @@ export async function lockForRun(
   if (!e.audio && typeof AudioContext !== 'undefined') {
     const ctx = new AudioContext({ latencyHint: 'interactive' });
     e.audio = ctx;
-    createSfx(ctx)
+    createSfx(ctx, ['hit']) // the only sound a run plays
       .then((sfx) => {
         if (engineRef.current !== e) return;
         e.sfx = sfx;
-        applySound(sfx, loadSettings());
+        applySound(sfx, getSettings());
       })
       .catch(() => undefined); // sound stays off
   }

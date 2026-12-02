@@ -1,10 +1,15 @@
 import { playlistTotal, presetHash, stepRating, type Preset } from '../preset';
-import { DEFAULT_FOV, getGame, verticalFovDeg } from '../sens';
+import { DEFAULT_FOV, FREE_FOV_MAX, FREE_FOV_MIN, getGame, verticalFovDeg } from '../sens';
 import { DRILL_IDS, RULES_VERSION, type DrillId, type RunConfig, type RunLog, type RunResult } from '../sim';
 import { activeMouse, type PlaylistResult, type RunSummary, type Settings } from '../store';
 
 export function isDrill(s: string): s is DrillId {
   return (DRILL_IDS as readonly string[]).includes(s);
+}
+
+/** Gridshot and precision score whole points; flicks scores throughput and tracking a percentage. */
+export function scoresPoints(drill: DrillId): boolean {
+  return drill === 'gridshot' || drill === 'precision';
 }
 
 /** The score's number alone: gridshot and precision whole points, flicks two decimals, tracking one. */
@@ -41,9 +46,6 @@ export function escapeLeaves(repeat: boolean, running: boolean, now: number, las
   return !repeat && !running && now - lastAbortAt >= ESC_AFTER_ABORT_MS;
 }
 
-const NO_GAME_FOV_MIN = 30;
-const NO_GAME_FOV_MAX = 170;
-
 /**
  * Vertical FOV for a run. No game (or an unknown id): the stored fov on DEFAULT_FOV's axis and
  * aspect, or DEFAULT_FOV.value if it is not finite within 30..170. Adjustable game: the stored fov
@@ -52,7 +54,7 @@ const NO_GAME_FOV_MAX = 170;
 export function runVerticalFov(s: Settings): number {
   const game = s.gameId === null ? undefined : getGame(s.gameId);
   if (!game) {
-    const ok = Number.isFinite(s.fov) && s.fov >= NO_GAME_FOV_MIN && s.fov <= NO_GAME_FOV_MAX;
+    const ok = Number.isFinite(s.fov) && s.fov >= FREE_FOV_MIN && s.fov <= FREE_FOV_MAX;
     return verticalFovDeg(ok ? s.fov : DEFAULT_FOV.value, DEFAULT_FOV.axis, DEFAULT_FOV.refAspect);
   }
   const { axis, refAspect, adjustable, min, max } = game.fov;

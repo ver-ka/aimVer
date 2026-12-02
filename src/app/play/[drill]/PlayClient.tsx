@@ -6,10 +6,11 @@ import { bestAfterSave, formatScore, runVerticalFov, summaryOf } from '../../../
 import type { Arena } from '../../../render/arena';
 import { degPerCount } from '../../../sens';
 import { resolveParams, Run, type DrillId, type RunConfig } from '../../../sim';
-import { activeMouse, bestScore, loadSettings, saveRun, type Settings } from '../../../store';
+import { activeMouse, bestScore, saveRun, type Settings } from '../../../store';
 import { Hud } from '../../components/Hud';
 import { elementsOrUnlock, lockForRun, randomSeed, readMode, sessionDeps, usePlayEngine, usePlayKeys, type View } from '../engine';
 import { ResultPanel, Stage, StartOverlay, Stat } from '../ui';
+import { getSettings } from '../../components/useSettings';
 
 interface ResultView {
   drill: DrillId;
@@ -21,7 +22,7 @@ interface ResultView {
 
 export default function PlayClient({ drill }: { drill: DrillId }) {
   const [mode] = useState(readMode);
-  const [initialSettings] = useState(loadSettings);
+  const [initialSettings] = useState(getSettings);
   const durationMs = mode.ms ?? initialSettings.durationMs;
 
   const stage = useRef<HTMLDivElement>(null);
@@ -81,7 +82,7 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
   );
 
   const start = useCallback(async () => {
-    const settings = loadSettings();
+    const settings = getSettings();
     const locked = await lockForRun(engineRef, stage.current, crosshair.current, settings);
     if (!locked) return;
     const { e, runId, raw } = locked;

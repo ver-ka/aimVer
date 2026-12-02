@@ -3,9 +3,7 @@ export const DPI_MIN = 50;
 export const DPI_MAX = 100000;
 export const CM360_MIN = 0.5;
 export const CM360_MAX = 500;
-/** Field of view range when no game is selected. */
-export const FREE_FOV_MIN = 30;
-export const FREE_FOV_MAX = 170;
+export { FREE_FOV_MAX, FREE_FOV_MIN } from '../../sens';
 export const CROSSHAIR_SIZE_MIN = 0;
 export const CROSSHAIR_SIZE_MAX = 50;
 export const UNIT_MIN = 0;

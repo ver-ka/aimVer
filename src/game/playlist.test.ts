@@ -214,14 +214,15 @@ describe('startPlaylist', () => {
     expect(h.aims.some((a) => a.yaw !== 0)).toBe(true);
   });
 
-  it('drops the first movement sample of each step', () => {
+  it('drops the first movement sample after the lock only: later steps keep every sample', () => {
+    // The stale first delta comes from taking the lock, which happens once for the whole playlist.
     const h = harness(three);
     for (let step = 0; step < 3; step++) {
       while (h.events[h.events.length - 1][0] !== 'step' || h.events[h.events.length - 1][1] !== step) h.frame(h.clock.now + 16);
-      h.input.emitMove(h.clock.now + 1, 132, 242);
+      h.input.emitMove(h.clock.now + 1, 50, 0);
       h.input.emitMove(h.clock.now + 2, 100, 0);
       h.frame(h.clock.now + 16);
-      expect(h.aims[h.aims.length - 1]).toEqual({ yaw: -1, pitch: 0 });
+      expect(h.aims[h.aims.length - 1]).toEqual({ yaw: step === 0 ? -1 : -1.5, pitch: 0 });
     }
   });
 

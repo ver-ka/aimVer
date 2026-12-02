@@ -9,15 +9,17 @@ import {
   playlistRecord,
   ratePlaylist,
   runVerticalFov,
+  scoresPoints,
 } from '../../../../game/setup';
 import { presetHash, stepConfig, type Preset } from '../../../../preset';
 import type { Arena } from '../../../../render/arena';
 import { degPerCount } from '../../../../sens';
 import { Run, type DrillId } from '../../../../sim';
-import { activeMouse, bestPlaylistTotal, findPreset, loadSettings, savePlaylist, type Settings } from '../../../../store';
+import { activeMouse, bestPlaylistTotal, findPreset, savePlaylist, type Settings } from '../../../../store';
 import { CountdownHud, Hud } from '../../../components/Hud';
 import { elementsOrUnlock, lockForRun, randomSeed, readMode, sessionDeps, usePlayEngine, usePlayKeys, type Mode, type View } from '../../engine';
 import { ResultPanel, Stage, StartOverlay, Stat } from '../../ui';
+import { getSettings } from '../../../components/useSettings';
 
 interface ResultView {
   rows: { drill: DrillId; score: number; rating: number }[];
@@ -29,7 +31,7 @@ interface ResultView {
 /** Score with its unit: points, bits/s or percent. */
 function scoreWithUnit(drill: DrillId, score: number): string {
   const s = formatScore(drill, score);
-  return drill === 'gridshot' || drill === 'precision' ? `${s} points` : s;
+  return scoresPoints(drill) ? `${s} points` : s;
 }
 
 /** The preset with every step's duration replaced (browser tests only, `ms`). */
@@ -48,7 +50,7 @@ export default function CustomPlayClient({ id }: { id: string }) {
 }
 
 function PresetPlayer({ preset, mode }: { preset: Preset; mode: Mode }) {
-  const [initialSettings] = useState(loadSettings);
+  const [initialSettings] = useState(getSettings);
   const hash = useMemo(() => presetHash(preset), [preset]);
 
   const stage = useRef<HTMLDivElement>(null);
@@ -119,7 +121,7 @@ function PresetPlayer({ preset, mode }: { preset: Preset; mode: Mode }) {
   );
 
   const start = useCallback(async () => {
-    const settings = loadSettings();
+    const settings = getSettings();
     const locked = await lockForRun(engineRef, stage.current, crosshair.current, settings);
     if (!locked) return;
     const { e, runId, raw } = locked;

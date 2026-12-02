@@ -16,7 +16,8 @@ export interface Settings {
   durationMs: 15000 | 30000 | 60000;
 }
 
-const KEY = 'aimver.settings.v1';
+/** localStorage key of the settings. */
+export const SETTINGS_KEY = 'aimver.settings.v1';
 
 function makeDefaults(): Settings {
   return {
@@ -100,7 +101,7 @@ function merge(raw: unknown): Settings {
 
 export function loadSettings(): Settings {
   try {
-    const text = localStorage.getItem(KEY);
+    const text = localStorage.getItem(SETTINGS_KEY);
     if (text === null) return merge(null);
     return merge(JSON.parse(text));
   } catch {
@@ -110,7 +111,7 @@ export function loadSettings(): Settings {
 
 export function saveSettings(s: Settings): boolean {
   try {
-    localStorage.setItem(KEY, JSON.stringify(s));
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(s));
     return true;
   } catch {
     return false;

@@ -1,6 +1,9 @@
 import type { GameDef } from './games';
 
 export const DEFAULT_FOV = { axis: 'horizontal', refAspect: 16 / 9, value: 103 } as const;
+/** Field of view range when no game is selected, on DEFAULT_FOV's axis. */
+export const FREE_FOV_MIN = 30;
+export const FREE_FOV_MAX = 170;
 
 export function isValidPositive(n: unknown): n is number {
   return typeof n === 'number' && Number.isFinite(n) && n > 0;

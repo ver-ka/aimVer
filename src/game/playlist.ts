@@ -77,7 +77,7 @@ export function startPlaylist(
     const cfg = cfgs[index];
     hooks.onStepStart(index, total, cfg.drill);
     if (!live) return;
-    session = startSession(cfg, raw, deps, onStepEnd, true);
+    session = startSession(cfg, raw, deps, onStepEnd, true, index === 0);
   };
 
   const countdown = (): void => {

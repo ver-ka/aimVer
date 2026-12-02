@@ -48,6 +48,19 @@ describe('createSfx', () => {
     expect(error).not.toHaveBeenCalled();
   });
 
+  it('fetches only the sounds it is asked to load; the rest are the fallback', async () => {
+    const f = vi.fn(async () => ({ ok: false, status: 404 }));
+    vi.stubGlobal('fetch', f);
+    const { ctx, sources } = makeCtx();
+    const sfx = await createSfx(ctx, ['hit']);
+    expect(f.mock.calls.map((c) => (c as unknown[])[0])).toEqual(['/sfx/hit.ogg']);
+    sfx.play('confirm');
+    expect(sources[0].buffer).not.toBeNull();
+    f.mockClear();
+    await createSfx(ctx);
+    expect(f).toHaveBeenCalledTimes(4);
+  });
+
   it('synthesizes a decaying low sine into the buffer', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 404 })));
     const { ctx, sources } = makeCtx();

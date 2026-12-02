@@ -2,6 +2,7 @@ import type { Sfx } from '../audio/sfx';
 import type { InputSink, InputSource } from '../input';
 import type { Arena } from '../render/arena';
 import { aimDir, LogWriter, rayHitsSphere, Run, type RunConfig, type RunLog, type RunResult, type Vec3 } from '../sim';
+import { scoresPoints } from './setup';
 
 export type SessionEnd = { kind: 'finished'; result: RunResult; log: RunLog; raw: boolean } | { kind: 'aborted' };
 
@@ -41,7 +42,8 @@ const TRACKING_HUD_MS = 100;
  * The session ends on the first frame after its run reports finished, whether time ran out or the
  * drill ended itself (sudden death, inside an input handler or on a tick); input after the ending
  * event is neither logged nor applied. `keepLock` leaves the pointer lock held at the end and on abort, for a caller
- * that runs several sessions under one lock.
+ * that runs several sessions under one lock; such a caller passes `freshLock` false for every session after the
+ * first, so only the first movement sample after the lock itself is dropped.
  */
 export function startSession(
   cfg: RunConfig,
@@ -49,13 +51,14 @@ export function startSession(
   deps: SessionDeps,
   onEnd: (e: SessionEnd) => void,
   keepLock = false,
+  freshLock = true,
 ): Session {
   const { input, arena, hud } = deps;
   const run = new Run(cfg);
   const log = new LogWriter(cfg, Math.ceil((cfg.durationMs / 1000) * 10000) + 1024);
   const tracking = cfg.drill === 'tracking';
   // Gridshot and precision show their running points; flicks shows hits (its score needs the whole run).
-  const points = cfg.drill === 'gridshot' || cfg.drill === 'precision';
+  const points = scoresPoints(cfg.drill);
   const startTs = deps.now();
 
   let live = true;
@@ -67,7 +70,7 @@ export function startSession(
   // (seen as 162, 389 in headed Chromium, stamped after the lock promise resolved). Dropping the
   // first sample costs at most one poll of real movement at the instant of the start click.
   // Provisional: the evidence is Playwright's synthetic mouse; pending the owner's physical-mouse check.
-  let primed = false;
+  let primed = !freshLock;
   // The aimed-at target as it was before a click, for the hit pop: the drill moves it on a hit.
   const dir: Vec3 = { x: 0, y: 0, z: 0 };
   let aimed = false;

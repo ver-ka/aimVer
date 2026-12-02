@@ -51,7 +51,8 @@ async function loadFile(ctx: AudioContext, name: SfxName): Promise<AudioBuffer |
   }
 }
 
-export async function createSfx(ctx: AudioContext): Promise<Sfx> {
+/** `load` names the sounds fetched from /sfx; any other, or one that fails to load, is the synthesized fallback. */
+export async function createSfx(ctx: AudioContext, load: readonly SfxName[] = NAMES): Promise<Sfx> {
   const out = ctx.createGain();
   out.connect(ctx.destination);
   let volume = DEFAULT_VOLUME;
@@ -61,7 +62,7 @@ export async function createSfx(ctx: AudioContext): Promise<Sfx> {
   };
   apply();
 
-  const loaded = await Promise.all(NAMES.map((n) => loadFile(ctx, n)));
+  const loaded = await Promise.all(NAMES.map((n) => (load.includes(n) ? loadFile(ctx, n) : null)));
   const buffers = {} as Record<SfxName, AudioBuffer>;
   NAMES.forEach((n, i) => {
     buffers[n] = loaded[i] ?? synthesize(ctx, n === 'hit' ? HIT : UI);
