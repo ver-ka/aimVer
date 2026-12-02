@@ -95,6 +95,31 @@ describe('createPointerLockInput', () => {
     input.dispose();
   });
 
+  it('releases a held lock when the page becomes hidden, and asks for nothing when none is held', () => {
+    const input = createPointerLockInput();
+    input.onLockLost(() => undefined);
+    const exit = vi.fn();
+    const hadExit = Object.getOwnPropertyDescriptor(document, 'exitPointerLock');
+    const hadEl = Object.getOwnPropertyDescriptor(document, 'pointerLockElement');
+    let held: Element | null = null;
+    Object.defineProperty(document, 'exitPointerLock', { configurable: true, value: exit });
+    Object.defineProperty(document, 'pointerLockElement', { configurable: true, get: () => held });
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    try {
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(exit).not.toHaveBeenCalled();
+      held = document.body;
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(exit).toHaveBeenCalledTimes(1);
+    } finally {
+      if (hadExit) Object.defineProperty(document, 'exitPointerLock', hadExit);
+      else delete (document as { exitPointerLock?: unknown }).exitPointerLock;
+      if (hadEl) Object.defineProperty(document, 'pointerLockElement', hadEl);
+      else delete (document as { pointerLockElement?: unknown }).pointerLockElement;
+      input.dispose();
+    }
+  });
+
   it('does not retry or remember a SecurityError; the next attempt asks for raw again', async () => {
     const input = createPointerLockInput();
     const el = document.createElement('div');

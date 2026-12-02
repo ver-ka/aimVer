@@ -79,7 +79,10 @@ export function createPointerLockInput(now: () => number = () => performance.now
     if (!document.pointerLockElement) fireLost();
   };
   const onVisibility = (): void => {
-    if (document.visibilityState === 'hidden') fireLost();
+    if (document.visibilityState !== 'hidden') return;
+    // Not every browser releases the lock for a hidden page; do not leave the mouse captured.
+    if (document.pointerLockElement) document.exitPointerLock();
+    fireLost();
   };
 
   function attach(): void {

@@ -19,7 +19,7 @@ import {
   SphereGeometry,
   WebGLRenderer,
 } from 'three';
-import { EYE, type Aim, type Target } from '../sim';
+import { EYE, PARAM_BOUNDS, type Aim, type Target } from '../sim';
 import { theme } from '../theme';
 import { BLOCKS } from './blocks';
 import { POP_POOL, PopTimes, popOpacity, popScale } from './pop';
@@ -37,8 +37,8 @@ export interface Arena {
   dispose(): void;
 }
 
-/** Target meshes: the most live targets any drill's parameters allow (12). Targets beyond it are not drawn. */
-const POOL = 12;
+/** Target meshes: the most live targets any drill's parameters allow. */
+const POOL = Math.max(PARAM_BOUNDS.gridshot.live.max, PARAM_BOUNDS.precision.live.max);
 /** Ring thickness as a share of its outer radius. */
 const POP_INNER = 0.78;
 const DEG = Math.PI / 180;
