@@ -1,4 +1,4 @@
-import type { RefObject } from 'react';
+import { useState, type RefObject } from 'react';
 import type { DrillId } from '../../sim';
 
 const box: React.CSSProperties = {
@@ -23,7 +23,11 @@ const value: React.CSSProperties = {
   fontWeight: 500,
 };
 
-/** Static markup; the session writes the numbers straight into these elements. `step` adds the playlist position, written by its owner. */
+/**
+ * Static markup; the session writes the numbers straight into these elements. `drill` sets the labels
+ * and may change (playlist steps); the numbers' initial text is fixed at mount, so a re-render never
+ * writes over a number the session has written. `step` adds the playlist position, written by its owner.
+ */
 export function Hud({
   drill,
   durationMs,
@@ -43,6 +47,7 @@ export function Hud({
 }) {
   const tracking = drill === 'tracking';
   const first = tracking ? 'on target' : drill === 'flicks' ? 'hits' : 'score';
+  const [initial] = useState(() => ({ primary: tracking ? '0%' : '0', time: (durationMs / 1000).toFixed(1) }));
   return (
     <div style={{ ...box, display: hidden ? 'none' : box.display }} data-testid="hud">
       {step && (
@@ -54,7 +59,7 @@ export function Hud({
       <div style={label}>
         {first}
         <b ref={primary} style={value} data-testid="hud-primary">
-          {tracking ? '0%' : '0'}
+          {initial.primary}
         </b>
       </div>
       <div style={{ ...label, display: tracking ? 'none' : undefined }}>
@@ -66,7 +71,7 @@ export function Hud({
       <div style={label}>
         time
         <b ref={time} style={value} data-testid="hud-time">
-          {(durationMs / 1000).toFixed(1)}
+          {initial.time}
         </b>
       </div>
     </div>

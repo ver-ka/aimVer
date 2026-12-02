@@ -6,7 +6,7 @@ import { startSession, type SessionDeps, type SessionEnd } from './session';
 
 const START = 1000;
 
-function harness(cfg: RunConfig, raw = true, keepLock = false) {
+function harness(cfg: RunConfig, raw = true, keepLock = false, sharedHud?: SessionDeps['hud']) {
   const input = new FakeInput();
   const calls = { render: 0, setTargets: 0, hits: 0 };
   let targets: readonly Target[] = [];
@@ -32,7 +32,7 @@ function harness(cfg: RunConfig, raw = true, keepLock = false) {
   let pending: ((t: number) => void) | null = null;
   let nextId = 1;
   let cancelled = 0;
-  const hud = {
+  const hud = sharedHud ?? {
     time: { textContent: '' } as HTMLElement,
     primary: { textContent: '' } as HTMLElement,
     secondary: { textContent: '' } as HTMLElement,
@@ -343,6 +343,89 @@ describe('startSession', () => {
     } finally {
       spy.mockRestore();
     }
+  });
+
+  it('logs nothing stamped after a run ended on a tick (an expired target under sudden death)', () => {
+    const cfg: RunConfig = { ...gridshot, durationMs: 5000, modifiers: { suddenDeath: true, lifetimeMs: 300 } };
+    const h = harness(cfg);
+    h.input.emitMove(START + 1, 0, 0); // dropped first sample
+    h.frame(START + 16);
+    // no frame between: the first target expires at a tick before these events, ending the run
+    h.input.emitMove(START + 2000, 300, 0);
+    h.input.emitDown(START + 2001);
+    h.frame(START + 2016);
+    const end = h.ends[0];
+    if (end.kind !== 'finished') throw new Error('expected finished');
+    expect(end.result.endedAtMs).toBeLessThan(2000);
+    expect(end.log.n).toBe(0);
+    expect(h.aims[h.aims.length - 1]).toEqual({ yaw: 0, pitch: 0 });
+    expect(replay(end.log)).toEqual(end.result);
+  });
+
+  it('without modifiers, still logs the first event stamped at or after the end but delivered before the last frame', () => {
+    // Pins single-drill logs as they were: that event is a no-op for the run (it brings the run to its
+    // end), replay agrees, and nothing after it is logged.
+    const h = harness({ ...gridshot, durationMs: 100 });
+    h.input.emitMove(START + 1, 0, 0);
+    h.frame(START + 16);
+    h.input.emitMove(START + 150, 10, 0);
+    h.input.emitDown(START + 151);
+    h.frame(START + 160);
+    const end = h.ends[0];
+    if (end.kind !== 'finished') throw new Error('expected finished');
+    expect(Array.from(end.log.t)).toEqual([150]);
+    expect(Array.from(end.log.kind)).toEqual([0]);
+    expect(end.result.shots).toBe(0);
+    expect(replay(end.log)).toEqual(end.result);
+  });
+
+  it('counts the fatal miss and shows when the run ended on its last HUD frame', () => {
+    const cfg: RunConfig = { ...gridshot, durationMs: 5000, modifiers: { suddenDeath: true } };
+    const h = harness(cfg);
+    h.input.emitMove(START + 1, 0, 0);
+    h.frame(START + 16);
+    const t = h.targets()[0];
+    const want = anglesTo(t.x, t.y, t.z);
+    h.input.emitMove(START + 20, Math.round(-want.yaw / 0.01), Math.round(-want.pitch / 0.01));
+    h.input.emitDown(START + 21); // a hit
+    h.input.emitMove(START + 30, 0, -100000);
+    h.input.emitDown(START + 31); // the fatal miss
+    h.frame(START + 1500); // a late frame: the timer must show the end, not this frame's time
+    const end = h.ends[0];
+    if (end.kind !== 'finished') throw new Error('expected finished');
+    expect(h.hud.primary.textContent).toBe(String(end.result.score));
+    expect(h.hud.secondary.textContent).toBe('50%');
+    expect(h.hud.time.textContent).toBe((Math.ceil((cfg.durationMs - end.result.endedAtMs) / 100) / 10).toFixed(1));
+    expect(h.hud.time.textContent).toBe('5.0');
+  });
+
+  it("writes every HUD element on a session's first frame, even when a value equals the previous session's last", () => {
+    const hud = {
+      time: { textContent: '' } as HTMLElement,
+      primary: { textContent: '' } as HTMLElement,
+      secondary: { textContent: '' } as HTMLElement,
+    };
+    const first = harness({ ...gridshot, durationMs: 100 }, true, false, hud);
+    first.frame(START + 200);
+    expect([hud.primary.textContent, hud.secondary.textContent, hud.time.textContent]).toEqual(['0', '0%', '0.0']);
+    const second = harness({ ...gridshot, durationMs: 100 }, true, false, hud);
+    expect([hud.primary.textContent, hud.secondary.textContent, hud.time.textContent]).toEqual(['0', '0%', '0.1']);
+    // something else (a late React commit) overwrites the elements before the first frame
+    hud.primary.textContent = 'X';
+    hud.secondary.textContent = 'X';
+    hud.time.textContent = 'X';
+    second.frame(START + 16);
+    expect([hud.primary.textContent, hud.secondary.textContent, hud.time.textContent]).toEqual(['0', '0%', '0.1']);
+  });
+
+  it('resets the HUD numbers when a session starts', () => {
+    const hud = {
+      time: { textContent: '450' } as HTMLElement,
+      primary: { textContent: '450' } as HTMLElement,
+      secondary: { textContent: '71%' } as HTMLElement,
+    };
+    harness({ ...gridshot, drill: 'tracking', durationMs: 5000 }, true, false, hud);
+    expect([hud.primary.textContent, hud.secondary.textContent, hud.time.textContent]).toEqual(['0%', '', '5.0']);
   });
 
   it('reports stats from the input source', () => {

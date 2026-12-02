@@ -39,8 +39,8 @@ const TRACKING_HUD_MS = 100;
  * it once the pointer lock has resolved.
  *
  * The session ends on the first frame after its run reports finished, whether time ran out or the
- * drill ended itself inside an input handler (sudden death); input after the ending event is neither
- * logged nor applied. `keepLock` leaves the pointer lock held at the end and on abort, for a caller
+ * drill ended itself (sudden death, inside an input handler or on a tick); input after the ending
+ * event is neither logged nor applied. `keepLock` leaves the pointer lock held at the end and on abort, for a caller
  * that runs several sessions under one lock.
  */
 export function startSession(
@@ -115,6 +115,17 @@ export function startSession(
     }
   };
 
+  /**
+   * True once the run is over at run time t. Before the planned end, the run is first brought up to
+   * t, so a drill that ended itself on a tick before t (an expired target under sudden death) refuses
+   * the event unlogged. An event at or after the planned end is left to log and finish the run as
+   * before, so runs without modifiers log exactly what they always have.
+   */
+  const overAt = (t: number): boolean => {
+    if (t < cfg.durationMs) run.advance(t);
+    return run.finished;
+  };
+
   const sink: InputSink = {
     move(ts, dx, dy) {
       const t = runTime(ts);
@@ -123,20 +134,20 @@ export function startSession(
         primed = true;
         return;
       }
-      if (run.finished) return;
+      if (overAt(t)) return;
       log.move(t, dx, dy);
       run.move(t, dx, dy);
     },
     down(ts) {
       const t = runTime(ts);
-      if (t < 0 || run.finished) return;
+      if (t < 0 || overAt(t)) return;
       log.down(t);
       // Bring the run up to t (down would do the same), then note the target under the aim.
       run.advance(t);
+      if (run.finished) return; // time ran out at t: not a shot
       captureAimed();
       const hit = run.down(t);
-      if (run.finished) return;
-      shots++;
+      shots++; // a miss that ends the run (sudden death) still counts
       if (hit) {
         hits++;
         deps.sfx?.play('hit');
@@ -193,19 +204,27 @@ export function startSession(
     run.advance(t);
     arena.setTargets(run.targets());
     arena.render(run.aim);
-    writeHud(t);
-    frameMs = deps.now() - begin;
 
     if (run.finished) {
+      // The last HUD shows the run as it ended: its own end time, not this frame's.
+      const result = run.result();
+      writeHud(result.endedAtMs);
+      frameMs = deps.now() - begin;
       stop();
       if (!keepLock) input.unlock();
-      onEnd({ kind: 'finished', result: run.result(), log: log.finish(), raw });
+      onEnd({ kind: 'finished', result, log: log.finish(), raw });
       return;
     }
+    writeHud(t);
+    frameMs = deps.now() - begin;
     rafId = deps.raf(frame);
   };
 
-  if (tracking) hud.secondary.textContent = '';
+  // Start from this run's zeroes, whatever the elements showed before (a previous step, a late
+  // render). The caches stay unset, so the first frame writes every element again regardless.
+  hud.time.textContent = timeText[tenths];
+  hud.primary.textContent = tracking ? '0%' : '0';
+  hud.secondary.textContent = tracking ? '' : '0%';
   unsubscribeLost = input.onLockLost(() => {
     if (!live) return;
     stop();
