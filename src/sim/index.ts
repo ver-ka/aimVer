@@ -1,7 +1,7 @@
 export * from './types';
 export { mulberry32 } from './rng';
 export { aimDir, rayHitsSphere, anglesTo, normCounts } from './math';
-export { Run } from './run';
+export { Run, type DrillFactory } from './run';
 export { LogWriter, replay, type RunLog } from './log';
 export { throughput, type Trial } from './fitts';
 export {
@@ -13,6 +13,7 @@ export {
   PARAM_BOUNDS,
   VIEW_PITCH_DEG,
   VIEW_YAW_DEG,
+  angularRadiusDeg,
   resolveModifiers,
   resolveParams,
   type DrillParamsOf,
@@ -22,4 +23,8 @@ export {
   type PrecisionParams,
   type TrackingParams,
 } from './params';
-export { trackingAim } from './drills/tracking';
+export { createTracking, trackingAim } from './drills/tracking';
+// The drill factories, for building a Run with an observing factory (stats); the same ones Run registers.
+export { createGridshot } from './drills/gridshot';
+export { createFlicks } from './drills/flicks';
+export { createPrecision } from './drills/precision';
