@@ -119,7 +119,7 @@ describe('resolveModifiers', () => {
     const mods = { shrinkTo: 0.4, moveDegPerSec: 99, suddenDeath: true };
     new Run(cfgOf('precision', mods), (_c, _r, _p, m) => {
       seen = m;
-      return { targets: () => [], onDown: () => false, onTick() {}, over: () => false, liveScore: () => 0, result: (durationMs) => ({ drill: 'precision', durationMs, score: 0, hits: 0, shots: 0, accuracy: 0 }) };
+      return { targets: () => [], onDown: () => false, onTick() {}, over: () => false, liveScore: () => 0, liveHits: () => 0, liveShots: () => 0, result: (durationMs) => ({ drill: 'precision', durationMs, score: 0, hits: 0, shots: 0, accuracy: 0 }) };
     });
     expect(seen).toEqual(resolveModifiers('precision', mods));
     expect(seen).toEqual({ lifetimeMs: 1500, shrinkTo: 0.4, moveDegPerSec: null, suddenDeath: true });

@@ -362,6 +362,44 @@ describe('startSession', () => {
     expect(replay(end.log)).toEqual(end.result);
   });
 
+  it('shows a target that expires with no click as a miss: score and accuracy change with no shot fired', () => {
+    for (const drill of ['gridshot', 'precision', 'flicks'] as const) {
+      const cfg: RunConfig = { drill, seed: 7, durationMs: 5000, degPerCount: 0.01, modifiers: { lifetimeMs: 300 } };
+      const h = harness(cfg);
+      h.input.emitMove(START + 1, 0, 0); // dropped first sample
+      h.frame(START + 16);
+      // one hit on the first listed target
+      const t = h.targets()[0];
+      const want = anglesTo(t.x, t.y, t.z);
+      h.input.emitMove(START + 20, Math.round(-want.yaw / cfg.degPerCount), Math.round(-want.pitch / cfg.degPerCount));
+      h.input.emitDown(START + 21);
+      h.frame(START + 32);
+      expect(h.hud.secondary.textContent, drill).toBe('100%');
+      const scoreAfterHit = h.hud.primary.textContent;
+      // then nothing: targets expire, and each one is a shot that missed
+      h.frame(START + 2000);
+      const mirror = new Run(cfg);
+      mirror.move(20, Math.round(-want.yaw / cfg.degPerCount), Math.round(-want.pitch / cfg.degPerCount));
+      mirror.down(21);
+      mirror.advance(2000);
+      expect(mirror.liveHits(), drill).toBe(1);
+      expect(mirror.liveShots(), drill).toBeGreaterThan(1);
+      expect(h.hud.secondary.textContent, drill).toBe(`${Math.round(100 / mirror.liveShots())}%`);
+      if (drill === 'flicks') expect(h.hud.primary.textContent).toBe('1');
+      else {
+        expect(h.hud.primary.textContent, drill).toBe(String(mirror.liveScore()));
+        expect(Number(h.hud.primary.textContent), drill).toBeLessThan(Number(scoreAfterHit));
+      }
+      // and the end result agrees with what the HUD last showed
+      h.frame(START + 5016);
+      const end = h.ends[0];
+      if (end.kind !== 'finished') throw new Error('expected finished');
+      expect(end.result.hits).toBe(1);
+      expect(h.hud.secondary.textContent, drill).toBe(`${Math.round(100 * end.result.accuracy)}%`);
+      expect(replay(end.log)).toEqual(end.result);
+    }
+  });
+
   it('without modifiers, still logs the first event stamped at or after the end but delivered before the last frame', () => {
     // Pins single-drill logs as they were: that event is a no-op for the run (it brings the run to its
     // end), replay agrees, and nothing after it is logged.

@@ -89,6 +89,16 @@ export class Run {
     return this.drill.liveScore();
   }
 
+  /** Hits so far. Allocation-free, side-effect-free. */
+  liveHits(): number {
+    return this.drill.liveHits();
+  }
+
+  /** Shots so far, counting each expired target as one. Allocation-free, side-effect-free. */
+  liveShots(): number {
+    return this.drill.liveShots();
+  }
+
   result(): RunResult {
     return { ...this.drill.result(this.cfg.durationMs), endedAtMs: this.endedAtMs };
   }

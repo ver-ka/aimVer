@@ -154,6 +154,8 @@ export function createFlicks(cfg: RunConfig, rng: () => number, p: FlicksParams,
     },
     over: () => mods.over,
     liveScore: score,
+    liveHits: () => hits,
+    liveShots: () => shots,
     result(durationMs: number): DrillResult {
       const tp = throughputOf(n, dist, mt, err);
       const accuracy = shots === 0 ? 0 : hits / shots;

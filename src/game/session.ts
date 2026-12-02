@@ -68,8 +68,6 @@ export function startSession(
   // first sample costs at most one poll of real movement at the instant of the start click.
   // Provisional: the evidence is Playwright's synthetic mouse; pending the owner's physical-mouse check.
   let primed = false;
-  let hits = 0;
-  let shots = 0;
   // The aimed-at target as it was before a click, for the hit pop: the drill moves it on a hit.
   const dir: Vec3 = { x: 0, y: 0, z: 0 };
   let aimed = false;
@@ -84,6 +82,8 @@ export function startSession(
   for (let n = 0; n <= tenths; n++) timeText.push((n / 10).toFixed(1));
   let shownTenths = -1;
   let shownShots = -1;
+  let shownHits = -1;
+  let shownScore = NaN;
   let shownPct = -1;
   let nextTrackingT = 0;
 
@@ -146,10 +146,7 @@ export function startSession(
       run.advance(t);
       if (run.finished) return; // time ran out at t: not a shot
       captureAimed();
-      const hit = run.down(t);
-      shots++; // a miss that ends the run (sudden death) still counts
-      if (hit) {
-        hits++;
+      if (run.down(t)) {
         deps.sfx?.play('hit');
         if (aimed) arena.pop(aimedX, aimedY, aimedZ, aimedR);
       }
@@ -173,9 +170,18 @@ export function startSession(
       }
       return;
     }
-    if (shots !== shownShots) {
+    // Read from the run every frame (three number compares), so a target that expires with no click
+    // shows as the miss it is.
+    const hits = run.liveHits();
+    const shots = run.liveShots();
+    const primary = points ? run.liveScore() : hits;
+    if (primary !== shownScore) {
+      shownScore = primary;
+      hud.primary.textContent = String(primary);
+    }
+    if (shots !== shownShots || hits !== shownHits) {
       shownShots = shots;
-      hud.primary.textContent = String(points ? run.liveScore() : hits);
+      shownHits = hits;
       hud.secondary.textContent = `${shots === 0 ? 0 : Math.round((100 * hits) / shots)}%`;
     }
   };

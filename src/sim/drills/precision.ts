@@ -181,6 +181,8 @@ export function createPrecision(cfg: RunConfig, rng: () => number, p: PrecisionP
     },
     over: () => mods.over,
     liveScore: () => score,
+    liveHits: () => hits,
+    liveShots: () => shots,
     result(durationMs: number): DrillResult {
       const accuracy = shots === 0 ? 0 : hits / shots;
       return { drill: cfg.drill, durationMs, score, hits, shots, accuracy };

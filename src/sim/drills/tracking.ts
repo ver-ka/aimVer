@@ -120,6 +120,8 @@ export function createTracking(cfg: RunConfig, rng: () => number, p: TrackingPar
     },
     over: () => false,
     liveScore: () => (totalTicks === 0 ? 0 : (100 * onTicks) / totalTicks),
+    liveHits: () => 0,
+    liveShots: () => 0,
     result(durationMs: number): DrillResult {
       const pct = totalTicks === 0 ? 0 : (100 * onTicks) / totalTicks;
       return { drill: cfg.drill, durationMs, score: pct, hits: 0, shots: 0, accuracy: 0, onTargetPct: pct };

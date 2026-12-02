@@ -42,7 +42,7 @@ describe('Run', () => {
         onDown: () => false,
         onTick: () => { count.n++; },
         over: () => false,
-        liveScore: () => 0,
+        liveScore: () => 0, liveHits: () => 0, liveShots: () => 0,
         result: (durationMs) => ({ drill: 'gridshot', durationMs, score: 0, hits: 0, shots: 0, accuracy: 0 }),
       }));
       return { run, count };
@@ -88,7 +88,7 @@ describe('Run', () => {
     const params = { cols: 4, live: NaN, radius: 99 };
     new Run({ ...cfg, params }, (_c, _r, p) => {
       seen = p;
-      return { targets: () => [], onDown: () => false, onTick() {}, over: () => false, liveScore: () => 0, result: (durationMs) => ({ drill: 'gridshot', durationMs, score: 0, hits: 0, shots: 0, accuracy: 0 }) };
+      return { targets: () => [], onDown: () => false, onTick() {}, over: () => false, liveScore: () => 0, liveHits: () => 0, liveShots: () => 0, result: (durationMs) => ({ drill: 'gridshot', durationMs, score: 0, hits: 0, shots: 0, accuracy: 0 }) };
     });
     expect(seen).toEqual(resolveParams('gridshot', params));
     expect(seen).toMatchObject({ cols: 4, live: 3, radius: 0.5 });
@@ -101,7 +101,7 @@ describe('Run', () => {
       onDown: () => false,
       onTick: () => { count.n++; },
       over: () => count.n >= 7,
-      liveScore: () => 0,
+      liveScore: () => 0, liveHits: () => 0, liveShots: () => 0,
       result: (durationMs) => ({ drill: 'gridshot', durationMs, score: 0, hits: 0, shots: 0, accuracy: 0 }),
     }));
     expect(run.result().endedAtMs).toBe(100);

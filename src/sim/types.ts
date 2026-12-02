@@ -68,6 +68,9 @@ export interface DrillLogic {
   over(): boolean;
   /** The number the HUD shows right now. Must not allocate or change state. */
   liveScore(): number;
+  /** Hits and shots so far, expired targets included as shots. Allocation-free, side-effect-free. */
+  liveHits(): number;
+  liveShots(): number;
   result(durationMs: number): DrillResult;
 }
 
