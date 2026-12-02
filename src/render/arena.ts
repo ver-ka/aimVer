@@ -21,6 +21,7 @@ import {
 } from 'three';
 import { EYE, type Aim, type Target } from '../sim';
 import { theme } from '../theme';
+import { BLOCKS } from './blocks';
 import { POP_POOL, PopTimes, popOpacity, popScale } from './pop';
 import { aspectOf, renderSize } from './view';
 
@@ -42,23 +43,6 @@ const POOL = 12;
 const POP_INNER = 0.78;
 const DEG = Math.PI / 180;
 const WALL_Z = -18;
-// Low block colours from the approved spike; not theme tokens.
-const BLOCK = '#3b4048';
-const BLOCK2 = '#4b5263';
-
-// x, y, z, w, h, d, colour
-const BLOCKS: readonly (readonly [number, number, number, number, number, number, string])[] = [
-  [-8, 3, -5, 1.2, 6, 1.2, BLOCK],
-  [8, 3, -5, 1.2, 6, 1.2, BLOCK],
-  [-8, 3, -11, 1.2, 6, 1.2, BLOCK],
-  [8, 3, -11, 1.2, 6, 1.2, BLOCK],
-  [-8, 3, -17, 1.2, 6, 1.2, BLOCK],
-  [8, 3, -17, 1.2, 6, 1.2, BLOCK],
-  [-4.5, 0.5, -8, 2, 1, 2, BLOCK2],
-  [5, 0.75, -12, 1.5, 1.5, 1.5, BLOCK2],
-  [-2, 0.35, -15, 3, 0.7, 1.4, BLOCK2],
-];
-
 export function createArena(canvas: HTMLCanvasElement): Arena {
   const renderer = new WebGLRenderer({
     canvas,
