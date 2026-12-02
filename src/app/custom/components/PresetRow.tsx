@@ -23,7 +23,7 @@ export function PresetRow({
   const [asking, setAsking] = useState(false);
   const editable = preset.builtin !== true;
   return (
-    <li className="prow-item" data-testid="preset-row" data-id={preset.id}>
+    <li className="prow" data-testid="preset-row" data-id={preset.id}>
       <span className="pname" data-testid="preset-name">{preset.name}</span>
       <span className="pnum" data-testid="preset-steps">{preset.steps.length}</span>
       <span className="pnum" data-testid="preset-time">{formatDuration(totalMs(preset))}</span>

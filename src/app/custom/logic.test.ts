@@ -9,7 +9,7 @@ import {
   presetHash,
   type Preset,
 } from '../../preset';
-import { DEFAULT_PARAMS, MODIFIER_BOUNDS, PARAM_BOUNDS } from '../../sim';
+import { DEFAULT_PARAMS, MODIFIER_BOUNDS } from '../../sim';
 import {
   addStep,
   canAdd,
@@ -260,22 +260,91 @@ describe('totals and lists', () => {
   });
 });
 
-describe('immutability', () => {
-  it('never mutates its argument, even a frozen built-in', () => {
-    const p = BUILTIN_PRESETS[0];
-    const before = snapshot(p);
-    renamePreset(p, 'x', T1);
-    addStep(p, 'precision', T1);
-    removeStep(p, 0, T1);
-    moveStep(p, 0, 1, T1);
-    setStepDrill(p, 0, 'flicks', T1);
-    setStepDuration(p, 0, 60, T1);
-    setStepParam(p, 0, 'radius', 0.9, T1);
-    resetStepParam(p, 0, 'radius', T1);
-    setStepModifier(p, 0, { suddenDeath: true }, T1);
-    expect(snapshot(p)).toBe(before);
+describe('refusals not covered above', () => {
+  it('a bad step index returns the same object', () => {
+    const p = withSteps(2);
+    for (const i of [-1, 2, 0.5, NaN]) {
+      expect(resetStepParam(p, i, 'radius', T1)).toBe(p);
+      expect(setStepModifier(p, i, { suddenDeath: true }, T1)).toBe(p);
+      expect(setStepParam(p, i, 'radius', 0.4, T1)).toBe(p);
+      expect(setStepDrill(p, i, 'tracking', T1)).toBe(p);
+      expect(setStepDuration(p, i, 30, T1)).toBe(p);
+      expect(removeStep(p, i, T1)).toBe(p);
+      expect(moveStep(p, i, 1, T1)).toBe(p);
+    }
   });
-  it('param bounds are read from the simulation', () => {
-    expect(PARAM_BOUNDS.gridshot.radius.max).toBeGreaterThan(0);
+  it('a value that is not a finite number is stored as the default', () => {
+    for (const bad of [NaN, Infinity, -Infinity]) {
+      const r = setStepParam(setStepParam(fresh(), 0, 'radius', 0.4, T0), 0, 'radius', bad, T1);
+      expect(r.steps[0].params).toMatchObject({ radius: DEFAULT_PARAMS.gridshot.radius });
+    }
+  });
+});
+
+describe('immutability', () => {
+  /** A deep-frozen copy: a write to it throws (modules are strict), so no function can change it unnoticed. */
+  const deepFreeze = <T>(v: T): T => {
+    if (typeof v === 'object' && v !== null) {
+      for (const k of Object.values(v)) deepFreeze(k);
+      Object.freeze(v);
+    }
+    return v;
+  };
+  /** Every edit with arguments that succeed, then with arguments that are refused. */
+  const everyEdit = (p: Preset): Preset[] => [
+    renamePreset(p, 'x', T1),
+    duplicatePreset(p, 'copy', T1),
+    addStep(p, 'precision', T1),
+    removeStep(p, 0, T1),
+    moveStep(p, 0, 1, T1),
+    setStepDrill(p, 0, 'flicks', T1),
+    setStepDuration(p, 0, 60, T1),
+    setStepParam(p, 0, 'radius', 0.9, T1),
+    resetStepParam(p, 0, 'radius', T1),
+    setStepModifier(p, 0, { suddenDeath: true }, T1),
+    removeStep(p, 9, T1),
+    moveStep(p, 0, -1, T1),
+    setStepDrill(p, 9, 'flicks', T1),
+    setStepDuration(p, 0, 1, T1),
+    setStepParam(p, 0, 'nope', 1, T1),
+    resetStepParam(p, 0, 'nope', T1),
+    setStepModifier(p, 9, { suddenDeath: true }, T1),
+  ];
+
+  it('never changes its argument: a frozen built-in and a frozen copy of a player preset', () => {
+    for (const p of [BUILTIN_PRESETS[0], deepFreeze(structuredClone(setStepParam(withSteps(3), 0, 'radius', 0.4, T0)))]) {
+      const before = snapshot(p);
+      expect(() => everyEdit(p)).not.toThrow();
+      expect(snapshot(p)).toBe(before);
+    }
+  });
+  it('an edit leaves an unfrozen preset as it was, whether it succeeds or is refused', () => {
+    const p = setStepParam(withSteps(3), 0, 'radius', 0.4, T0);
+    const before = snapshot(p);
+    const results = everyEdit(p);
+    expect(snapshot(p)).toBe(before);
+    // the edits that succeed return a new preset, the refused ones the argument itself
+    expect(results.slice(0, 10).every((r) => r !== p)).toBe(true);
+    expect(results.slice(10).every((r) => r === p)).toBe(true);
+  });
+  it('a duplicate shares no step with its source', () => {
+    const p = setStepModifier(withSteps(2), 0, { suddenDeath: true }, T0);
+    const d = duplicatePreset(p, 'b', T1);
+    for (let i = 0; i < p.steps.length; i++) {
+      expect(d.steps[i]).not.toBe(p.steps[i]);
+      expect(d.steps[i].params).not.toBe(p.steps[i].params);
+      expect(d.steps[i].modifiers).not.toBe(p.steps[i].modifiers);
+    }
+  });
+  it('the list functions never change the list or its presets', () => {
+    const list = deepFreeze([fresh(), newPreset('b', T0)]);
+    const before = snapshot(list);
+    expect(() => {
+      upsertPreset(list, newPreset('c', T0));
+      upsertPreset(list, renamePreset(list[0], 'z', T1));
+      deletePreset(list, 'a');
+      deletePreset(list, 'zz');
+    }).not.toThrow();
+    expect(snapshot(list)).toBe(before);
   });
 });

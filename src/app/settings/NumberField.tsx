@@ -8,6 +8,7 @@ import { useState } from 'react';
  */
 export function NumberField({
   label,
+  ariaLabel,
   testId,
   value,
   format,
@@ -15,6 +16,8 @@ export function NumberField({
   onCommit,
 }: {
   label?: string;
+  /** Accessible name for a field with no visible label. */
+  ariaLabel?: string;
   testId: string;
   value: number | null;
   format: (n: number) => string;
@@ -37,7 +40,7 @@ export function NumberField({
           if (n !== null) onCommit(n);
         }}
         onBlur={() => setText(null)}
-        aria-label={label === undefined ? testId : undefined}
+        aria-label={label === undefined ? (ariaLabel ?? testId) : undefined}
       />
   );
   return label === undefined ? input : <label className="field">{label}{input}</label>;

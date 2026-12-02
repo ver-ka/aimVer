@@ -1,8 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
-import { BUILTIN_PRESETS, stepConfig } from '../src/preset';
-import { degPerCount } from '../src/sens';
-import { anglesTo, Run } from '../src/sim';
-import { DEFAULT_SETTINGS } from '../src/store';
+import { BUILTIN_PRESETS } from '../src/preset';
+import { firstStepHits } from './helpers';
 
 /** Step length: long enough that scripted input never races the end of a step on a loaded machine. */
 const MS = 3000;
@@ -46,25 +44,10 @@ async function startPlaylist(page: Page): Promise<void> {
   await expect(page.getByTestId('overlay')).toBeHidden();
 }
 
-/** Mouse counts that hit the first step's (gridshot) first listed target `n` times, from a local mirror of the step. */
-function firstStepHits(n: number): [number, number][] {
+/** The warmup playlist as played here: every step `MS` long. */
+function playedWarmup() {
   const warmup = BUILTIN_PRESETS.find((p) => p.id === 'builtin-warmup')!;
-  const played = { ...warmup, steps: warmup.steps.map((s) => ({ ...s, durationMs: MS })) };
-  const k = degPerCount(DEFAULT_SETTINGS.cm360, DEFAULT_SETTINGS.mice[0].dpi);
-  const mirror = new Run(stepConfig(played, 0, SEED, k));
-  expect(mirror.cfg.drill).toBe('gridshot');
-  const script: [number, number][] = [];
-  for (let i = 0; i < n; i++) {
-    const t = mirror.targets()[0];
-    const want = anglesTo(t.x, t.y, t.z);
-    const dx = Math.round(-(want.yaw - mirror.aim.yaw) / k);
-    const dy = Math.round(-(want.pitch - mirror.aim.pitch) / k);
-    mirror.move(0, dx, dy);
-    mirror.down(0);
-    script.push([dx, dy]);
-  }
-  expect(mirror.result().hits).toBe(n);
-  return script;
+  return { ...warmup, steps: warmup.steps.map((s) => ({ ...s, durationMs: MS })) };
 }
 
 test('warmup plays its three steps to a result with a total, which becomes the best', async ({ page }) => {
@@ -79,7 +62,7 @@ test('warmup plays its three steps to a result with a total, which becomes the b
       input.emitMove(performance.now(), dx, dy);
       input.emitDown(performance.now());
     }
-  }, firstStepHits(2));
+  }, firstStepHits(playedWarmup(), SEED, 2));
   await expect(page.getByTestId('hud-primary')).toHaveText('200');
 
   await expect(page.getByTestId('countdown-drill')).toHaveText('flicks', { timeout: MS + 5000 });

@@ -1,7 +1,7 @@
 'use client';
 
 import { useSyncExternalStore } from 'react';
-import { loadPresets, savePresets } from '../../../store';
+import { PRESETS_KEY, loadPresets, savePresets } from '../../../store';
 import type { Preset } from '../../../preset';
 
 // One shared copy of the player's presets so the list and the editor agree. Storage does not exist during
@@ -9,16 +9,19 @@ import type { Preset } from '../../../preset';
 let current: Preset[] | null = null;
 const listeners = new Set<() => void>();
 
+/** Another tab changed the presets (a null key means storage was cleared). */
+function onStorage(ev: StorageEvent): void {
+  if (ev.key !== null && ev.key !== PRESETS_KEY) return;
+  current = loadPresets();
+  for (const l of listeners) l();
+}
+
 function subscribe(listener: () => void): () => void {
+  if (listeners.size === 0) window.addEventListener('storage', onStorage);
   listeners.add(listener);
-  const onStorage = () => {
-    current = loadPresets();
-    for (const l of listeners) l();
-  };
-  window.addEventListener('storage', onStorage);
   return () => {
     listeners.delete(listener);
-    window.removeEventListener('storage', onStorage);
+    if (listeners.size === 0) window.removeEventListener('storage', onStorage);
   };
 }
 

@@ -1,6 +1,12 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { MAX_PRESETS } from '../src/preset';
+import { BUILTIN_PRESETS, MAX_PRESETS, encodePreset, type Preset } from '../src/preset';
 import { newPreset } from '../src/app/custom/logic';
+import { firstStepHits } from './helpers';
+
+const PRESETS_KEY = 'aimver.presets.v1';
+/** A number as the editor's fields show it. */
+const shown = (n: number): string => String(Number(n.toFixed(3)));
+const stored = (page: Page): Promise<Preset[]> => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? '[]') as Preset[], PRESETS_KEY);
 
 const row = (page: Page, name: string): Locator => page.getByTestId('preset-row').filter({ has: page.getByTestId('preset-name').getByText(name, { exact: true }) });
 const step = (page: Page, i: number): Locator => page.getByTestId('step').nth(i);
@@ -14,9 +20,17 @@ async function newOne(page: Page): Promise<string> {
   return page.url().split('/').pop()!;
 }
 
+/** Labels and numbers only: no sentence punctuation in the text, no tooltips, and plain words in every hidden label. */
 async function noSentences(page: Page): Promise<void> {
-  const text = await page.locator('main').innerText();
-  expect(text.replace(/delete\?/g, '')).not.toMatch(/\. |!|\?/);
+  const main = page.locator('main');
+  const text = await main.innerText();
+  // a full stop may only sit inside a number; the one question mark allowed is the literal `delete?`
+  expect(text.replace(/delete\?/g, '')).not.toMatch(/\.(?!\d)|!|\?|;/);
+  await expect(main.locator('[title]')).toHaveCount(0);
+  const hidden = await main
+    .locator('[placeholder], [aria-label]')
+    .evaluateAll((els) => els.flatMap((e) => [e.getAttribute('placeholder'), e.getAttribute('aria-label')]).filter((v): v is string => v !== null));
+  for (const label of hidden) expect(label).toMatch(/^[a-z0-9 -]{1,24}$/);
 }
 
 test('the list shows the three built-ins without edit or delete, and the navbar has custom', async ({ page }) => {
@@ -40,6 +54,7 @@ test('a built-in id or an unknown id shows not found in the editor', async ({ pa
   await expect(page.getByText('not found')).toBeVisible();
   await page.goto('/custom/nope');
   await expect(page.getByText('not found')).toBeVisible();
+  await noSentences(page);
 });
 
 test('build a preset: add, reorder, change a parameter and a modifier, and it survives a reload', async ({ page }) => {
@@ -55,13 +70,30 @@ test('build a preset: add, reorder, change a parameter and a modifier, and it su
   expect(await drills(page)).toEqual(['flicks', 'gridshot', 'precision']);
   await expect(step(page, 0).getByRole('button', { name: 'up' })).toBeDisabled();
   await expect(step(page, 2).getByRole('button', { name: 'down' })).toBeDisabled();
-  await page.getByTestId('name').fill('mine');
+  await step(page, 1).getByRole('button', { name: 'up' }).click();
+  expect(await drills(page)).toEqual(['gridshot', 'flicks', 'precision']);
+  await step(page, 0).getByRole('button', { name: 'down' }).click();
+  expect(await drills(page)).toEqual(['flicks', 'gridshot', 'precision']);
+  const name = page.getByTestId('name');
+  await name.fill('mine');
+  for (const empty of ['', '   ']) {
+    await name.fill(empty);
+    await name.blur();
+    await expect(name).toHaveValue('mine');
+  }
   await page.getByTestId('step-0-radius').fill('0.5');
   await page.getByTestId('step-0-seconds').fill('20');
   await page.getByTestId('step-1-sudden-on').check();
   await page.getByTestId('step-1-moving-on').check();
   await page.getByTestId('step-1-lifetime-on').check();
   await page.getByTestId('step-1-shrink-on').check();
+  await expect(page.getByTestId('step-1-shrink')).toHaveValue('50');
+  await expect(page.getByTestId('step-1-moving')).toHaveValue('10');
+  // modifier values are typed too: shrink as a percent, stored as a fraction
+  await page.getByTestId('step-1-shrink').fill('40');
+  await page.getByTestId('step-1-moving').fill('12');
+  await page.getByTestId('step-1-moving').blur();
+  expect((await stored(page))[0].steps[1].modifiers).toMatchObject({ shrinkTo: 0.4, moveDegPerSec: 12, suddenDeath: true });
   await expect(page.getByTestId('total')).toHaveText('1:20');
   await page.reload();
   expect(await drills(page)).toEqual(['flicks', 'gridshot', 'precision']);
@@ -70,8 +102,8 @@ test('build a preset: add, reorder, change a parameter and a modifier, and it su
   await expect(page.getByTestId('step-0-seconds')).toHaveValue('20');
   await expect(page.getByTestId('step-1-sudden-on')).toBeChecked();
   await expect(page.getByTestId('step-1-moving-on')).toBeChecked();
-  await expect(page.getByTestId('step-1-moving')).toHaveValue('10');
-  await expect(page.getByTestId('step-1-shrink')).toHaveValue('50');
+  await expect(page.getByTestId('step-1-moving')).toHaveValue('12');
+  await expect(page.getByTestId('step-1-shrink')).toHaveValue('40');
   await expect(page.getByTestId('step-1-lifetime')).toHaveValue('1500');
   await expect(page.getByTestId('total')).toHaveText('1:20');
   // tracking has no modifiers; remove and reset
@@ -138,6 +170,7 @@ test('copy code then paste code creates an equal preset; bad codes mark the fiel
   const warm = row(page, 'warmup');
   await warm.getByRole('button', { name: 'copy code' }).click();
   await expect(warm.getByRole('button', { name: 'copied' })).toBeVisible();
+  await noSentences(page);
   await expect(warm.getByRole('button', { name: 'copy code' })).toBeVisible();
   const code = await page.evaluate(() => navigator.clipboard.readText());
   expect(code).toMatch(/^aimver1\./);
@@ -147,6 +180,18 @@ test('copy code then paste code creates an equal preset; bad codes mark the fiel
   await expect(page.getByTestId('name')).toHaveValue('warmup');
   expect(await drills(page)).toEqual(['gridshot', 'flicks', 'tracking']);
   await expect(page.getByTestId('total')).toHaveText('1:30');
+  // every parameter and modifier of the copy is the built-in's
+  const warmup = BUILTIN_PRESETS.find((p) => p.id === 'builtin-warmup')!;
+  for (const [i, s] of warmup.steps.entries()) {
+    await expect(page.getByTestId(`step-${i}-seconds`)).toHaveValue(shown(s.durationMs / 1000));
+    for (const [key, v] of Object.entries(s.params)) await expect(page.getByTestId(`step-${i}-${key}`)).toHaveValue(shown(v as number));
+    if (s.drill === 'tracking') continue;
+    await expect(page.getByTestId(`step-${i}-lifetime-on`)).toBeChecked({ checked: s.modifiers.lifetimeMs !== null });
+    await expect(page.getByTestId(`step-${i}-shrink-on`)).toBeChecked({ checked: s.modifiers.shrinkTo !== null });
+    await expect(page.getByTestId(`step-${i}-moving-on`)).toBeChecked({ checked: s.modifiers.moveDegPerSec !== null });
+    await expect(page.getByTestId(`step-${i}-sudden-on`)).toBeChecked({ checked: s.modifiers.suddenDeath });
+  }
+  expect((await stored(page))[0].steps).toEqual(JSON.parse(JSON.stringify(warmup.steps)));
 
   await page.goto('/custom');
   await expect(page.getByTestId('preset-row')).toHaveCount(4);
@@ -157,6 +202,7 @@ test('copy code then paste code creates an equal preset; bad codes mark the fiel
     await expect(page.getByTestId('code')).toHaveCSS('border-top-color', 'rgb(224, 108, 117)');
     await expect(page.getByTestId('preset-row')).toHaveCount(4);
     await expect(page).toHaveURL(/\/custom$/);
+    await noSentences(page); // no message appears with the red outline
   }
   await page.getByTestId('code').fill('x');
   await expect(page.getByTestId('code')).toHaveAttribute('aria-invalid', 'false');
@@ -175,6 +221,26 @@ test('copy code falls back to a read-only field when the clipboard fails', async
   await expect(out).toHaveValue(/^aimver1\./);
   await expect(out).toBeFocused();
   expect(await out.evaluate((e: HTMLInputElement) => e.selectionStart === 0 && e.selectionEnd === e.value.length)).toBe(true);
+  await noSentences(page);
+});
+
+test('a refused save creates nothing and does not mark a good code invalid', async ({ page }) => {
+  await page.addInitScript((key) => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k: string, v: string) {
+      if (k === key) throw new DOMException('full', 'QuotaExceededError');
+      set.call(this, k, v);
+    };
+  }, PRESETS_KEY);
+  await page.goto('/custom');
+  await expect(page.getByTestId('preset-row')).toHaveCount(3);
+  await page.getByTestId('code').fill(encodePreset(BUILTIN_PRESETS[0]));
+  await page.getByRole('button', { name: 'import' }).click();
+  await page.getByRole('button', { name: 'new', exact: true }).click();
+  await row(page, 'reflex').getByRole('button', { name: 'duplicate' }).click();
+  await expect(page.getByTestId('code')).toHaveAttribute('aria-invalid', 'false');
+  await expect(page).toHaveURL(/\/custom$/);
+  await expect(page.getByTestId('preset-row')).toHaveCount(3);
 });
 
 test('copy code with no clipboard at all falls back too', async ({ page }) => {
@@ -194,11 +260,23 @@ test('play a custom preset to a result, see its best, edit a step to clear it, r
   await expect(page.getByTestId('total')).toHaveText('0:05');
   await expect(page.getByRole('link', { name: 'play' })).toHaveAttribute('href', `/play/custom/${id}`);
 
+  const [mine] = await stored(page);
   await page.goto(`/play/custom/${id}?e2e=1&seed=1&cd=200`);
   await expect(page.getByText('click to start')).toBeVisible();
   await page.getByTestId('overlay').click();
+  await expect(page.getByTestId('overlay')).toBeHidden();
+  await page.evaluate((moves) => {
+    const input = window.__aimverInput!;
+    input.emitMove(performance.now(), 0, 0); // the first sample after the lock is dropped
+    for (const [dx, dy] of moves) {
+      input.emitMove(performance.now(), dx, dy);
+      input.emitDown(performance.now());
+    }
+  }, firstStepHits(mine, 1, 3));
+  await expect(page.getByTestId('hud-primary')).not.toHaveText('0');
   await expect(page.getByTestId('result')).toBeVisible({ timeout: 25000 });
   const total = (await page.getByTestId('result-total').textContent())!;
+  expect(Number(total)).toBeGreaterThan(0);
   await expect(page.getByTestId('result-best')).toHaveText(total);
 
   await page.goto('/custom');
@@ -221,6 +299,7 @@ test('play a custom preset to a result, see its best, edit a step to clear it, r
   const r = row(page, 'renamed');
   await r.getByRole('button', { name: 'delete', exact: true }).click();
   await expect(r.getByText('delete?')).toBeVisible();
+  await noSentences(page);
   await r.getByRole('button', { name: 'no' }).click();
   await expect(page.getByTestId('preset-row')).toHaveCount(4);
   await r.getByRole('button', { name: 'delete', exact: true }).click();

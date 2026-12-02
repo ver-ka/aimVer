@@ -1,6 +1,7 @@
 import { BUILTIN_PRESETS, MAX_PRESETS, repairPreset, type Preset } from '../preset';
 
-const KEY = 'aimver.presets.v1';
+/** localStorage key of the player's presets. */
+export const PRESETS_KEY = 'aimver.presets.v1';
 /** Fallback for a stored preset with no valid date; fixed so loading never reads the clock. */
 const NO_DATE = new Date(0).toISOString();
 
@@ -9,7 +10,7 @@ const builtinIds = new Set(BUILTIN_PRESETS.map((p) => p.id));
 /** User presets only. Every entry is repaired under its stored id; failures, duplicate ids and built-in ids are dropped. */
 export function loadPresets(): Preset[] {
   try {
-    const text = localStorage.getItem(KEY);
+    const text = localStorage.getItem(PRESETS_KEY);
     if (text === null) return [];
     const raw: unknown = JSON.parse(text);
     if (!Array.isArray(raw)) return [];
@@ -45,7 +46,7 @@ export function savePresets(list: readonly Preset[]): boolean {
       kept.push(p);
     }
     if (kept.length > MAX_PRESETS) return false;
-    localStorage.setItem(KEY, JSON.stringify(kept));
+    localStorage.setItem(PRESETS_KEY, JSON.stringify(kept));
     return true;
   } catch {
     return false;

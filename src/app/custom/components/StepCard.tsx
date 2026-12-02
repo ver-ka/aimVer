@@ -108,24 +108,22 @@ export function StepCard({ step, index, last, actions }: { step: Step; index: nu
         <div className="mods">
           <div className="mod">
             <Toggle label="lifetime" testId={`${id}-lifetime-on`} on={m.lifetimeMs !== null} onChange={(on) => actions.setModifier({ lifetimeMs: on ? modifierOnValue('lifetimeMs') : null })} />
-            <NumberField testId={`${id}-lifetime`} value={m.lifetimeMs} format={fmt} parse={(v) => parseBounded(v, L.min, L.max)} onCommit={(n) => actions.setModifier({ lifetimeMs: n })} />
+            <NumberField ariaLabel="lifetime ms" testId={`${id}-lifetime`} value={m.lifetimeMs} format={fmt} parse={(v) => parseBounded(v, L.min, L.max)} onCommit={(n) => actions.setModifier({ lifetimeMs: n })} />
           </div>
           <div className="mod">
             <Toggle label="shrink" testId={`${id}-shrink-on`} on={m.shrinkTo !== null} onChange={(on) => actions.setModifier({ shrinkTo: on ? modifierOnValue('shrinkTo') : null })} />
             <NumberField
+              ariaLabel="shrink percent"
               testId={`${id}-shrink`}
-              value={m.shrinkTo === null ? null : m.shrinkTo * 100}
+              value={m.shrinkTo === null ? null : pct(m.shrinkTo)}
               format={fmt}
-              parse={(v) => {
-                const n = parseBounded(v, pct(S.min), pct(S.max));
-                return n === null ? null : n / 100;
-              }}
-              onCommit={(n) => actions.setModifier({ shrinkTo: n / 100 })}
+              parse={(v) => parseBounded(v, pct(S.min), pct(S.max))}
+              onCommit={(percent) => actions.setModifier({ shrinkTo: percent / 100 })}
             />
           </div>
           <div className="mod">
             <Toggle label="moving" testId={`${id}-moving-on`} on={m.moveDegPerSec !== null} onChange={(on) => actions.setModifier({ moveDegPerSec: on ? modifierOnValue('moveDegPerSec') : null })} />
-            <NumberField testId={`${id}-moving`} value={m.moveDegPerSec} format={fmt} parse={(v) => parseBounded(v, V.min, V.max)} onCommit={(n) => actions.setModifier({ moveDegPerSec: n })} />
+            <NumberField ariaLabel="moving speed" testId={`${id}-moving`} value={m.moveDegPerSec} format={fmt} parse={(v) => parseBounded(v, V.min, V.max)} onCommit={(n) => actions.setModifier({ moveDegPerSec: n })} />
           </div>
           <div className="mod">
             <Toggle label="sudden death" testId={`${id}-sudden-on`} on={m.suddenDeath} onChange={(on) => actions.setModifier({ suddenDeath: on })} />
