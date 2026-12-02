@@ -1,4 +1,6 @@
 export const OPEN_TIMEOUT_MS = 2000;
+/** Opens tried before giving up: a slow first open (cold disk, busy machine) usually makes the next one fast. */
+export const OPEN_ATTEMPTS = 2;
 export const RUNS = 'runs';
 export const LOGS = 'logs';
 export const PLAYLISTS = 'playlists';
@@ -36,12 +38,14 @@ function open(): Promise<IDBDatabase> {
   });
 }
 
+class OpenTimedOut extends Error {}
+
 function openWithTimeout(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     let settled = false;
     const timer = setTimeout(() => {
       settled = true;
-      reject(new Error('open timed out'));
+      reject(new OpenTimedOut('open timed out'));
     }, OPEN_TIMEOUT_MS);
     open().then(
       (db) => {
@@ -63,6 +67,17 @@ function openWithTimeout(): Promise<IDBDatabase> {
   });
 }
 
+/** Opens the database, trying again after a timeout (never after a refusal). */
+async function openPatiently(): Promise<IDBDatabase> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await openWithTimeout();
+    } catch (e) {
+      if (!(e instanceof OpenTimedOut) || attempt >= OPEN_ATTEMPTS) throw e;
+    }
+  }
+}
+
 export function wrap<T>(req: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     req.onsuccess = () => resolve(req.result);
@@ -82,7 +97,7 @@ export function done(tx: IDBTransaction): Promise<void> {
 export async function withDb<T>(fallback: T, fn: (db: IDBDatabase) => Promise<T>): Promise<T> {
   let db: IDBDatabase | undefined;
   try {
-    db = await openWithTimeout();
+    db = await openPatiently();
     return await fn(db);
   } catch {
     return fallback;

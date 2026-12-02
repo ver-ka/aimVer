@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RULES_VERSION, type RunLog } from '../sim';
+import { OPEN_ATTEMPTS } from './db';
 import { MAX_LOGS, OPEN_TIMEOUT_MS, bestScore, getLog, listRuns, saveRun, type RunSummary } from './history';
 
 function summary(i: number, over: Partial<RunSummary> = {}): RunSummary {
@@ -148,13 +149,34 @@ describe('history', () => {
     try {
       vi.stubGlobal('indexedDB', { open: () => ({}) });
       const p = saveRun(summary(1), log(1));
-      await vi.advanceTimersByTimeAsync(OPEN_TIMEOUT_MS);
+      await vi.advanceTimersByTimeAsync(OPEN_ATTEMPTS * OPEN_TIMEOUT_MS);
       expect(await p).toBe(false);
       const q = listRuns();
-      await vi.advanceTimersByTimeAsync(OPEN_TIMEOUT_MS);
+      await vi.advanceTimersByTimeAsync(OPEN_ATTEMPTS * OPEN_TIMEOUT_MS);
       expect(await q).toEqual([]);
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it('tries the open again after a timeout, so one slow open loses nothing', async () => {
+    const real = indexedDB;
+    let opens = 0;
+    // only the timeout's own timer is faked; the database keeps its real scheduling
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      // the first open never settles; later ones are the real thing
+      vi.stubGlobal('indexedDB', {
+        open: (...args: Parameters<IDBFactory['open']>) => (++opens === 1 ? {} : real.open(...args)),
+      });
+      const p = saveRun(summary(1), log(1));
+      await vi.advanceTimersByTimeAsync(OPEN_TIMEOUT_MS);
+      expect(await p).toBe(true);
+      expect(opens).toBe(2);
+      expect((await listRuns()).map((r) => r.id)).toEqual(['run-001']);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
     }
   });
 });

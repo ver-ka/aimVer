@@ -3,6 +3,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BUILTIN_PRESETS, playlistTotal, presetHash, stepRating } from '../preset';
 import { RULES_VERSION, type RunLog } from '../sim';
+import { OPEN_ATTEMPTS } from './db';
 import { OPEN_TIMEOUT_MS, bestScore, getLog, listRuns, type RunSummary } from './history';
 import { bestPlaylistTotal, listPlaylists, savePlaylist, type PlaylistResult } from './playlists';
 
@@ -205,10 +206,10 @@ describe('playlists', () => {
     try {
       vi.stubGlobal('indexedDB', { open: () => ({}) });
       const p = save('a', 1, [1, 1]);
-      await vi.advanceTimersByTimeAsync(OPEN_TIMEOUT_MS);
+      await vi.advanceTimersByTimeAsync(OPEN_ATTEMPTS * OPEN_TIMEOUT_MS);
       expect(await p).toBe(false);
       const q = listPlaylists();
-      await vi.advanceTimersByTimeAsync(OPEN_TIMEOUT_MS);
+      await vi.advanceTimersByTimeAsync(OPEN_ATTEMPTS * OPEN_TIMEOUT_MS);
       expect(await q).toEqual([]);
     } finally {
       vi.useRealTimers();
