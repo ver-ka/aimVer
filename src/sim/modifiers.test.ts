@@ -366,7 +366,7 @@ describe('move', () => {
         if (range > 0) expect(minGap * TICK_MS).toBeGreaterThanOrEqual(200 - TICK_MS);
       }
     }
-  });
+  }, 20000); // slow by design (fine-grained sweep); the default 5 s limit flaked under a loaded suite
 
   it('the starting direction comes from the modifier stream: both occur across seeds', () => {
     const dirs = new Set<number>();
