@@ -1,0 +1,245 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { MAX_PRESETS } from '../src/preset';
+import { newPreset } from '../src/app/custom/logic';
+
+const row = (page: Page, name: string): Locator => page.getByTestId('preset-row').filter({ has: page.getByTestId('preset-name').getByText(name, { exact: true }) });
+const step = (page: Page, i: number): Locator => page.getByTestId('step').nth(i);
+const drills = (page: Page): Promise<string[]> => page.getByTestId('steps').locator('select').evaluateAll((s) => s.map((e) => (e as HTMLSelectElement).value));
+
+async function newOne(page: Page): Promise<string> {
+  await page.goto('/custom');
+  await page.getByRole('button', { name: 'new', exact: true }).click();
+  await expect(page).toHaveURL(/\/custom\/[0-9a-f-]{36}$/);
+  await expect(page.getByTestId('name')).toBeVisible();
+  return page.url().split('/').pop()!;
+}
+
+async function noSentences(page: Page): Promise<void> {
+  const text = await page.locator('main').innerText();
+  expect(text.replace(/delete\?/g, '')).not.toMatch(/\. |!|\?/);
+}
+
+test('the list shows the three built-ins without edit or delete, and the navbar has custom', async ({ page }) => {
+  await page.goto('/custom');
+  await expect(page.getByRole('link', { name: 'custom', exact: true })).toHaveClass(/on/);
+  await expect(page.getByTestId('preset-row')).toHaveCount(3);
+  await expect(page.getByTestId('preset-name')).toHaveText(['warmup', 'precision', 'reflex']);
+  await expect(row(page, 'warmup').getByTestId('preset-steps')).toHaveText('3');
+  await expect(row(page, 'warmup').getByTestId('preset-time')).toHaveText('1:30');
+  await expect(row(page, 'precision').getByTestId('preset-time')).toHaveText('1:30');
+  await expect(page.getByTestId('preset-best')).toHaveText(['–', '–', '–']);
+  await expect(page.getByRole('link', { name: 'edit' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'delete' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'play' })).toHaveCount(3);
+  await expect(row(page, 'warmup').getByRole('link', { name: 'play' })).toHaveAttribute('href', '/play/custom/builtin-warmup');
+  await noSentences(page);
+});
+
+test('a built-in id or an unknown id shows not found in the editor', async ({ page }) => {
+  await page.goto('/custom/builtin-warmup');
+  await expect(page.getByText('not found')).toBeVisible();
+  await page.goto('/custom/nope');
+  await expect(page.getByText('not found')).toBeVisible();
+});
+
+test('build a preset: add, reorder, change a parameter and a modifier, and it survives a reload', async ({ page }) => {
+  await newOne(page);
+  await expect(page.getByTestId('name')).toHaveValue('preset');
+  await page.getByTestId('add-drill').selectOption('flicks');
+  await page.getByRole('button', { name: 'add step' }).click();
+  await page.getByTestId('add-drill').selectOption('precision');
+  await page.getByRole('button', { name: 'add step' }).click();
+  expect(await drills(page)).toEqual(['gridshot', 'flicks', 'precision']);
+  await expect(page.getByTestId('total')).toHaveText('1:30');
+  await step(page, 0).getByRole('button', { name: 'down' }).click();
+  expect(await drills(page)).toEqual(['flicks', 'gridshot', 'precision']);
+  await expect(step(page, 0).getByRole('button', { name: 'up' })).toBeDisabled();
+  await expect(step(page, 2).getByRole('button', { name: 'down' })).toBeDisabled();
+  await page.getByTestId('name').fill('mine');
+  await page.getByTestId('step-0-radius').fill('0.5');
+  await page.getByTestId('step-0-seconds').fill('20');
+  await page.getByTestId('step-1-sudden-on').check();
+  await page.getByTestId('step-1-moving-on').check();
+  await page.getByTestId('step-1-lifetime-on').check();
+  await page.getByTestId('step-1-shrink-on').check();
+  await expect(page.getByTestId('total')).toHaveText('1:20');
+  await page.reload();
+  expect(await drills(page)).toEqual(['flicks', 'gridshot', 'precision']);
+  await expect(page.getByTestId('name')).toHaveValue('mine');
+  await expect(page.getByTestId('step-0-radius')).toHaveValue('0.5');
+  await expect(page.getByTestId('step-0-seconds')).toHaveValue('20');
+  await expect(page.getByTestId('step-1-sudden-on')).toBeChecked();
+  await expect(page.getByTestId('step-1-moving-on')).toBeChecked();
+  await expect(page.getByTestId('step-1-moving')).toHaveValue('10');
+  await expect(page.getByTestId('step-1-shrink')).toHaveValue('50');
+  await expect(page.getByTestId('step-1-lifetime')).toHaveValue('1500');
+  await expect(page.getByTestId('total')).toHaveText('1:20');
+  // tracking has no modifiers; remove and reset
+  await page.getByTestId('step-0-radius-reset').click();
+  await expect(page.getByTestId('step-0-radius')).toHaveValue('0.35');
+  await step(page, 1).getByRole('button', { name: 'remove' }).click();
+  expect(await drills(page)).toEqual(['flicks', 'precision']);
+  await page.getByTestId('step-1-drill').selectOption('tracking');
+  await expect(page.getByTestId('step-1-sudden-on')).toHaveCount(0);
+  await expect(page.getByTestId('step-1-speedDegPerSec')).toHaveValue('22');
+  await expect(page.getByTestId('step-1-sudden-on')).toHaveCount(0);
+  await noSentences(page);
+});
+
+test('a parameter field restores its last valid value on bad input and shows repaired values', async ({ page }) => {
+  await newOne(page);
+  const radius = page.getByTestId('step-0-radius');
+  await expect(radius).toHaveValue('0.5');
+  await radius.fill('0.4');
+  await radius.blur();
+  for (const bad of ['abc', '-1', '1e308', '', '2.5']) {
+    await radius.fill(bad);
+    await radius.blur();
+    await expect(radius).toHaveValue('0.4');
+  }
+  const cols = page.getByTestId('step-0-cols');
+  await cols.fill('3.5');
+  await cols.blur();
+  await expect(cols).toHaveValue('3');
+  // a radius that needs wider spacing: the spacing field shows what the simulation would use
+  await radius.fill('0.6');
+  await radius.blur();
+  await expect(radius).toHaveValue('0.6');
+  await expect(page.getByTestId('step-0-spacingX')).toHaveValue('1.32');
+  const seconds = page.getByTestId('step-0-seconds');
+  for (const bad of ['4', '121', 'x', '7.5']) {
+    await seconds.fill(bad);
+    await seconds.blur();
+    await expect(seconds).toHaveValue('30');
+  }
+  await page.reload();
+  await expect(page.getByTestId('step-0-radius')).toHaveValue('0.6');
+});
+
+test('duplicate a built-in, then edit the copy', async ({ page }) => {
+  await page.goto('/custom');
+  await row(page, 'reflex').getByRole('button', { name: 'duplicate' }).click();
+  await expect(page).toHaveURL(/\/custom\/[0-9a-f-]{36}$/);
+  await expect(page.getByTestId('name')).toHaveValue('reflex copy');
+  expect(await drills(page)).toEqual(['gridshot', 'flicks']);
+  await expect(page.getByTestId('step-0-lifetime')).toHaveValue('900');
+  await expect(page.getByTestId('step-1-shrink')).toHaveValue('40');
+  await page.getByTestId('step-0-lifetime').fill('1200');
+  await page.getByTestId('name').fill('copy');
+  await page.goto('/custom');
+  await expect(page.getByTestId('preset-name')).toHaveText(['warmup', 'precision', 'reflex', 'copy']);
+  await row(page, 'copy').getByRole('link', { name: 'edit' }).click();
+  await expect(page.getByTestId('step-0-lifetime')).toHaveValue('1200');
+});
+
+test('copy code then paste code creates an equal preset; bad codes mark the field and create nothing', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto('/custom');
+  const warm = row(page, 'warmup');
+  await warm.getByRole('button', { name: 'copy code' }).click();
+  await expect(warm.getByRole('button', { name: 'copied' })).toBeVisible();
+  await expect(warm.getByRole('button', { name: 'copy code' })).toBeVisible();
+  const code = await page.evaluate(() => navigator.clipboard.readText());
+  expect(code).toMatch(/^aimver1\./);
+  await page.getByTestId('code').fill(`  ${code}\n`);
+  await page.getByRole('button', { name: 'import' }).click();
+  await expect(page).toHaveURL(/\/custom\/[0-9a-f-]{36}$/);
+  await expect(page.getByTestId('name')).toHaveValue('warmup');
+  expect(await drills(page)).toEqual(['gridshot', 'flicks', 'tracking']);
+  await expect(page.getByTestId('total')).toHaveText('1:30');
+
+  await page.goto('/custom');
+  await expect(page.getByTestId('preset-row')).toHaveCount(4);
+  for (const bad of ['garbage', 'aimver1.' + 'A'.repeat(20000)]) {
+    await page.getByTestId('code').fill(bad);
+    await page.getByRole('button', { name: 'import' }).click();
+    await expect(page.getByTestId('code')).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.getByTestId('code')).toHaveCSS('border-top-color', 'rgb(224, 108, 117)');
+    await expect(page.getByTestId('preset-row')).toHaveCount(4);
+    await expect(page).toHaveURL(/\/custom$/);
+  }
+  await page.getByTestId('code').fill('x');
+  await expect(page.getByTestId('code')).toHaveAttribute('aria-invalid', 'false');
+  await noSentences(page);
+});
+
+test('copy code falls back to a read-only field when the clipboard fails', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, get: () => ({ writeText: () => Promise.reject(new Error('denied')) }) });
+  });
+  await page.goto('/custom');
+  await row(page, 'reflex').getByRole('button', { name: 'copy code' }).click();
+  const out = page.getByTestId('code-out');
+  await expect(out).toBeVisible();
+  await expect(out).toHaveAttribute('readonly', '');
+  await expect(out).toHaveValue(/^aimver1\./);
+  await expect(out).toBeFocused();
+  expect(await out.evaluate((e: HTMLInputElement) => e.selectionStart === 0 && e.selectionEnd === e.value.length)).toBe(true);
+});
+
+test('copy code with no clipboard at all falls back too', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, get: () => undefined });
+  });
+  await page.goto('/custom');
+  await row(page, 'warmup').getByRole('button', { name: 'copy code' }).click();
+  await expect(page.getByTestId('code-out')).toBeVisible();
+});
+
+test('play a custom preset to a result, see its best, edit a step to clear it, rename to keep it, delete it', async ({ page }) => {
+  await newOne(page);
+  const id = page.url().split('/').pop()!;
+  await page.getByTestId('name').fill('mine');
+  await page.getByTestId('step-0-seconds').fill('5');
+  await expect(page.getByTestId('total')).toHaveText('0:05');
+  await expect(page.getByRole('link', { name: 'play' })).toHaveAttribute('href', `/play/custom/${id}`);
+
+  await page.goto(`/play/custom/${id}?e2e=1&seed=1&cd=200`);
+  await expect(page.getByText('click to start')).toBeVisible();
+  await page.getByTestId('overlay').click();
+  await expect(page.getByTestId('result')).toBeVisible({ timeout: 25000 });
+  const total = (await page.getByTestId('result-total').textContent())!;
+  await expect(page.getByTestId('result-best')).toHaveText(total);
+
+  await page.goto('/custom');
+  await expect(row(page, 'mine').getByTestId('preset-best')).toHaveText(total);
+  await expect(row(page, 'mine').getByTestId('preset-time')).toHaveText('0:05');
+
+  await row(page, 'mine').getByRole('link', { name: 'edit' }).click();
+  await page.getByTestId('step-0-seconds').fill('6');
+  await page.getByTestId('step-0-seconds').blur();
+  await page.getByRole('link', { name: 'custom', exact: true }).click();
+  await expect(row(page, 'mine').getByTestId('preset-best')).toHaveText('–');
+
+  await row(page, 'mine').getByRole('link', { name: 'edit' }).click();
+  await page.getByTestId('step-0-seconds').fill('5');
+  await page.getByTestId('step-0-seconds').blur();
+  await page.getByTestId('name').fill('renamed');
+  await page.getByRole('link', { name: 'custom', exact: true }).click();
+  await expect(row(page, 'renamed').getByTestId('preset-best')).toHaveText(total);
+
+  const r = row(page, 'renamed');
+  await r.getByRole('button', { name: 'delete', exact: true }).click();
+  await expect(r.getByText('delete?')).toBeVisible();
+  await r.getByRole('button', { name: 'no' }).click();
+  await expect(page.getByTestId('preset-row')).toHaveCount(4);
+  await r.getByRole('button', { name: 'delete', exact: true }).click();
+  await r.getByRole('button', { name: 'yes' }).click();
+  await expect(page.getByTestId('preset-row')).toHaveCount(3);
+  await page.reload();
+  await expect(page.getByTestId('preset-row')).toHaveCount(3);
+});
+
+test('at 50 presets new, duplicate and import are disabled and do nothing', async ({ page }) => {
+  const list = Array.from({ length: MAX_PRESETS }, (_, i) => newPreset(`p${i}`, '2026-12-01T10:00:00.000Z'));
+  await page.addInitScript((json) => localStorage.setItem('aimver.presets.v1', json), JSON.stringify(list));
+  await page.goto('/custom');
+  await expect(page.getByTestId('preset-row')).toHaveCount(MAX_PRESETS + 3);
+  await expect(page.getByRole('button', { name: 'new', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'import' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'duplicate' }).first()).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'duplicate' }).last()).toBeDisabled();
+  await row(page, 'preset').first().getByRole('button', { name: 'delete', exact: true }).click();
+  await row(page, 'preset').first().getByRole('button', { name: 'yes' }).click();
+  await expect(page.getByRole('button', { name: 'new', exact: true })).toBeEnabled();
+});

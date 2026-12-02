@@ -1,0 +1,137 @@
+'use client';
+
+import { DRILL_IDS, MODIFIER_BOUNDS, PARAM_BOUNDS, type DrillId, type Modifiers, type ParamBound } from '../../../sim';
+import { STEP_MAX_MS, STEP_MIN_MS, type Step } from '../../../preset';
+import { NumberField } from '../../settings/NumberField';
+import { parseBounded } from '../../settings/logic';
+import { modifierOnValue } from '../logic';
+
+/** Plain lowercase labels, one per parameter key. */
+const LABELS: Record<string, string> = {
+  cols: 'columns',
+  rows: 'rows',
+  spacingX: 'spacing x',
+  spacingY: 'spacing y',
+  radius: 'radius',
+  distance: 'distance',
+  live: 'live targets',
+  minDeg: 'min angle',
+  maxDeg: 'max angle',
+  maxPitchDeg: 'max pitch',
+  spreadYawDeg: 'spread x',
+  spreadPitchDeg: 'spread y',
+  minSepDeg: 'min gap',
+  speedDegPerSec: 'speed',
+  rangeYawDeg: 'range x',
+  rangePitchDeg: 'range y',
+  minHoldMs: 'min hold',
+  maxHoldMs: 'max hold',
+};
+
+const fmt = (n: number): string => String(Number(n.toFixed(3)));
+const pct = (v: number): number => Number((v * 100).toFixed(6));
+
+/** Accepts a finite number inside the bound (whole where the bound needs it), else null. */
+function parseIn(input: string, b: ParamBound): number | null {
+  const n = parseBounded(input, b.min, b.max);
+  return n !== null && b.integer && !Number.isInteger(n) ? null : n;
+}
+
+export interface StepActions {
+  setDrill: (d: DrillId) => void;
+  setSeconds: (n: number) => void;
+  setParam: (key: string, v: number) => void;
+  resetParam: (key: string) => void;
+  setModifier: (patch: Partial<Modifiers>) => void;
+  up: () => void;
+  down: () => void;
+  remove: () => void;
+}
+
+function Toggle({ label, on, onChange, testId }: { label: string; on: boolean; onChange: (on: boolean) => void; testId: string }) {
+  return (
+    <label className="toggle">
+      {label}
+      <input type="checkbox" data-testid={testId} checked={on} onChange={(e) => onChange(e.target.checked)} />
+    </label>
+  );
+}
+
+export function StepCard({ step, index, last, actions }: { step: Step; index: number; last: boolean; actions: StepActions }) {
+  const params = step.params as unknown as Record<string, number>;
+  const bounds = PARAM_BOUNDS[step.drill] as Record<string, ParamBound>;
+  const m = step.modifiers;
+  const id = `step-${index}`;
+  const L = MODIFIER_BOUNDS.lifetimeMs;
+  const S = MODIFIER_BOUNDS.shrinkTo;
+  const V = MODIFIER_BOUNDS.moveDegPerSec;
+  return (
+    <li className="step" data-testid="step">
+      <div className="step-head">
+        <span className="pos" data-testid="step-pos">{index + 1}</span>
+        <select aria-label="drill" data-testid={`${id}-drill`} value={step.drill} onChange={(e) => actions.setDrill(e.target.value as DrillId)}>
+          {DRILL_IDS.map((d) => (
+            <option key={d} value={d}>{d}</option>
+          ))}
+        </select>
+        <NumberField
+          label="seconds"
+          testId={`${id}-seconds`}
+          value={step.durationMs / 1000}
+          format={fmt}
+          parse={(v) => {
+            const n = parseBounded(v, STEP_MIN_MS / 1000, STEP_MAX_MS / 1000);
+            return n !== null && Number.isInteger(n) ? n : null;
+          }}
+          onCommit={actions.setSeconds}
+        />
+        <button type="button" className="btn" disabled={index === 0} onClick={actions.up}>up</button>
+        <button type="button" className="btn" disabled={last} onClick={actions.down}>down</button>
+        <button type="button" className="btn" onClick={actions.remove}>remove</button>
+      </div>
+      <div className="params">
+        {Object.keys(bounds).map((key) => (
+          <div className="prm" key={key} data-testid={`${id}-${key}-row`}>
+            <NumberField
+              label={LABELS[key]}
+              testId={`${id}-${key}`}
+              value={params[key]}
+              format={fmt}
+              parse={(v) => parseIn(v, bounds[key])}
+              onCommit={(n) => actions.setParam(key, n)}
+            />
+            <button type="button" className="btn" aria-label={`reset ${LABELS[key]}`} data-testid={`${id}-${key}-reset`} onClick={() => actions.resetParam(key)}>reset</button>
+          </div>
+        ))}
+      </div>
+      {step.drill !== 'tracking' && (
+        <div className="mods">
+          <div className="mod">
+            <Toggle label="lifetime" testId={`${id}-lifetime-on`} on={m.lifetimeMs !== null} onChange={(on) => actions.setModifier({ lifetimeMs: on ? modifierOnValue('lifetimeMs') : null })} />
+            <NumberField testId={`${id}-lifetime`} value={m.lifetimeMs} format={fmt} parse={(v) => parseBounded(v, L.min, L.max)} onCommit={(n) => actions.setModifier({ lifetimeMs: n })} />
+          </div>
+          <div className="mod">
+            <Toggle label="shrink" testId={`${id}-shrink-on`} on={m.shrinkTo !== null} onChange={(on) => actions.setModifier({ shrinkTo: on ? modifierOnValue('shrinkTo') : null })} />
+            <NumberField
+              testId={`${id}-shrink`}
+              value={m.shrinkTo === null ? null : m.shrinkTo * 100}
+              format={fmt}
+              parse={(v) => {
+                const n = parseBounded(v, pct(S.min), pct(S.max));
+                return n === null ? null : n / 100;
+              }}
+              onCommit={(n) => actions.setModifier({ shrinkTo: n / 100 })}
+            />
+          </div>
+          <div className="mod">
+            <Toggle label="moving" testId={`${id}-moving-on`} on={m.moveDegPerSec !== null} onChange={(on) => actions.setModifier({ moveDegPerSec: on ? modifierOnValue('moveDegPerSec') : null })} />
+            <NumberField testId={`${id}-moving`} value={m.moveDegPerSec} format={fmt} parse={(v) => parseBounded(v, V.min, V.max)} onCommit={(n) => actions.setModifier({ moveDegPerSec: n })} />
+          </div>
+          <div className="mod">
+            <Toggle label="sudden death" testId={`${id}-sudden-on`} on={m.suddenDeath} onChange={(on) => actions.setModifier({ suddenDeath: on })} />
+          </div>
+        </div>
+      )}
+    </li>
+  );
+}

@@ -1,0 +1,125 @@
+import {
+  MAX_PRESETS,
+  MAX_STEPS,
+  PRESET_MAX_MS,
+  STEP_MAX_MS,
+  STEP_MIN_MS,
+  defaultStep,
+  repairName,
+  repairStep,
+  type Preset,
+  type Step,
+} from '../../preset';
+import { DEFAULT_PARAMS, DEFAULT_SHRINK_LIFETIME_MS, MODIFIER_BOUNDS, type DrillId, type Modifiers } from '../../sim';
+
+/** Every function here returns a new preset or list and never mutates its argument; a refusal returns the argument itself. */
+
+const touch = (p: Preset, steps: Step[], now: string): Preset => ({ ...p, steps, updatedAt: now });
+
+export const totalMs = (p: Pick<Preset, 'steps'>): number => p.steps.reduce((sum, s) => sum + s.durationMs, 0);
+
+/** `m:ss`. */
+export function formatDuration(ms: number): string {
+  const s = Math.round(ms / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+export function newPreset(id: string, now: string): Preset {
+  return { id, name: repairName('preset'), steps: [defaultStep('gridshot')], createdAt: now, updatedAt: now };
+}
+
+export function duplicatePreset(p: Preset, id: string, now: string): Preset {
+  return {
+    id,
+    name: repairName(`${p.name} copy`),
+    steps: p.steps.map((s) => structuredClone(s)),
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+export function renamePreset(p: Preset, name: string, now: string): Preset {
+  return { ...p, name: repairName(name), updatedAt: now };
+}
+
+export function addStep(p: Preset, drill: DrillId, now: string): Preset {
+  const step = defaultStep(drill);
+  if (p.steps.length >= MAX_STEPS || totalMs(p) + step.durationMs > PRESET_MAX_MS) return p;
+  return touch(p, [...p.steps, step], now);
+}
+
+const has = (p: Preset, index: number): boolean => Number.isInteger(index) && index >= 0 && index < p.steps.length;
+
+export function removeStep(p: Preset, index: number, now: string): Preset {
+  if (!has(p, index) || p.steps.length <= 1) return p;
+  return touch(p, p.steps.filter((_, i) => i !== index), now);
+}
+
+export function moveStep(p: Preset, index: number, dir: -1 | 1, now: string): Preset {
+  const to = index + dir;
+  if (!has(p, index) || !has(p, to)) return p;
+  const steps = [...p.steps];
+  [steps[index], steps[to]] = [steps[to], steps[index]];
+  return touch(p, steps, now);
+}
+
+function replaceStep(p: Preset, index: number, step: Step, now: string): Preset {
+  return touch(p, p.steps.map((s, i) => (i === index ? step : s)), now);
+}
+
+export function setStepDrill(p: Preset, index: number, drill: DrillId, now: string): Preset {
+  if (!has(p, index) || p.steps[index].drill === drill) return p;
+  return replaceStep(p, index, { ...defaultStep(drill), durationMs: p.steps[index].durationMs }, now);
+}
+
+export function setStepDuration(p: Preset, index: number, seconds: number, now: string): Preset {
+  if (!has(p, index) || !Number.isFinite(seconds)) return p;
+  const ms = Math.round(seconds) * 1000;
+  if (ms < STEP_MIN_MS || ms > STEP_MAX_MS || totalMs(p) - p.steps[index].durationMs + ms > PRESET_MAX_MS) return p;
+  return replaceStep(p, index, { ...p.steps[index], durationMs: ms }, now);
+}
+
+const isParamKey = (s: Step, key: string): boolean => Object.prototype.hasOwnProperty.call(DEFAULT_PARAMS[s.drill], key);
+
+/** The edit goes through repairStep, so the stored value may differ from `value`. */
+export function setStepParam(p: Preset, index: number, key: string, value: number, now: string): Preset {
+  if (!has(p, index) || !isParamKey(p.steps[index], key)) return p;
+  const s = p.steps[index];
+  return replaceStep(p, index, repairStep({ ...s, params: { ...s.params, [key]: value } }), now);
+}
+
+export function resetStepParam(p: Preset, index: number, key: string, now: string): Preset {
+  if (!has(p, index) || !isParamKey(p.steps[index], key)) return p;
+  const s = p.steps[index];
+  const params: Record<string, number> = { ...(s.params as unknown as Record<string, number>) };
+  delete params[key];
+  return replaceStep(p, index, repairStep({ ...s, params }), now);
+}
+
+export function setStepModifier(p: Preset, index: number, patch: Partial<Modifiers>, now: string): Preset {
+  if (!has(p, index) || p.steps[index].drill === 'tracking') return p;
+  const s = p.steps[index];
+  return replaceStep(p, index, repairStep({ ...s, modifiers: { ...s.modifiers, ...patch } }), now);
+}
+
+type NumericModifier = 'lifetimeMs' | 'shrinkTo' | 'moveDegPerSec';
+const PREFERRED: Record<NumericModifier, number> = { lifetimeMs: DEFAULT_SHRINK_LIFETIME_MS, shrinkTo: 0.5, moveDegPerSec: 10 };
+
+/** The value a modifier gets when switched on: a sensible one, kept inside the simulation's bounds. */
+export function modifierOnValue(key: NumericModifier): number {
+  const b = MODIFIER_BOUNDS[key];
+  return Math.min(b.max, Math.max(b.min, PREFERRED[key]));
+}
+
+/** Whether another preset may be saved (new, duplicate or import). */
+export const canAdd = (list: readonly unknown[]): boolean => list.length < MAX_PRESETS;
+
+/** Replaces the preset with the same id, else appends it; a new preset is refused (same list) at the limit. */
+export function upsertPreset(list: readonly Preset[], p: Preset): Preset[] {
+  if (list.some((x) => x.id === p.id)) return list.map((x) => (x.id === p.id ? p : x));
+  return canAdd(list) ? [...list, p] : (list as Preset[]);
+}
+
+export function deletePreset(list: readonly Preset[], id: string): Preset[] {
+  return list.filter((p) => p.id !== id);
+}

@@ -19,6 +19,9 @@ export function Navbar() {
       <Link href="/" className={path === '/' ? 'on' : undefined}>
         home
       </Link>
+      <Link href="/custom" className={path.startsWith('/custom') ? 'on' : undefined}>
+        custom
+      </Link>
       <Link href="/settings" className={path.startsWith('/settings') ? 'on' : undefined}>
         settings
       </Link>

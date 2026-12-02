@@ -1,0 +1,281 @@
+import { describe, expect, it } from 'vitest';
+import {
+  BUILTIN_PRESETS,
+  MAX_PRESETS,
+  MAX_STEPS,
+  NAME_MAX,
+  PRESET_MAX_MS,
+  defaultStep,
+  presetHash,
+  type Preset,
+} from '../../preset';
+import { DEFAULT_PARAMS, MODIFIER_BOUNDS, PARAM_BOUNDS } from '../../sim';
+import {
+  addStep,
+  canAdd,
+  deletePreset,
+  duplicatePreset,
+  formatDuration,
+  modifierOnValue,
+  moveStep,
+  newPreset,
+  removeStep,
+  renamePreset,
+  resetStepParam,
+  setStepDrill,
+  setStepDuration,
+  setStepModifier,
+  setStepParam,
+  totalMs,
+  upsertPreset,
+} from './logic';
+
+const T0 = '2026-12-01T10:00:00.000Z';
+const T1 = '2026-12-01T11:00:00.000Z';
+
+const fresh = (): Preset => newPreset('a', T0);
+const withSteps = (n: number, ms = 30000): Preset => {
+  let p = fresh();
+  for (let i = 1; i < n; i++) p = addStep(p, 'flicks', T0);
+  return { ...p, steps: p.steps.map((s) => ({ ...s, durationMs: ms })) };
+};
+const snapshot = (p: unknown): string => JSON.stringify(p);
+
+describe('newPreset', () => {
+  it('has the default name and one default gridshot step', () => {
+    const p = fresh();
+    expect(p).toEqual({ id: 'a', name: 'preset', steps: [defaultStep('gridshot')], createdAt: T0, updatedAt: T0 });
+  });
+});
+
+describe('duplicatePreset', () => {
+  it('copies a built-in as an editable preset with the same steps', () => {
+    const src = BUILTIN_PRESETS[2];
+    const before = snapshot(src);
+    const d = duplicatePreset(src, 'b', T1);
+    expect(snapshot(src)).toBe(before);
+    expect(d.builtin).toBeUndefined();
+    expect('builtin' in d).toBe(false);
+    expect(d.id).toBe('b');
+    expect(d.name).toBe('reflex copy');
+    expect(d.steps).toEqual(src.steps);
+    expect(d.steps).not.toBe(src.steps);
+    expect(d.steps[0]).not.toBe(src.steps[0]);
+    expect(d.steps[0].params).not.toBe(src.steps[0].params);
+    expect(Object.isFrozen(d.steps[0])).toBe(false);
+    expect(d.createdAt).toBe(T1);
+    expect(d.updatedAt).toBe(T1);
+    expect(presetHash(d)).toBe(presetHash(src));
+    expect(setStepParam(d, 0, 'radius', 0.4, T1).steps[0].params).toMatchObject({ radius: 0.4 });
+  });
+  it('trims a long name to the limit', () => {
+    const p = renamePreset(fresh(), 'x'.repeat(NAME_MAX), T0);
+    expect(duplicatePreset(p, 'b', T1).name.length).toBeLessThanOrEqual(NAME_MAX);
+    expect(duplicatePreset(p, 'b', T1).name).toBe('x'.repeat(NAME_MAX));
+  });
+});
+
+describe('renamePreset', () => {
+  it('renames, repairs and keeps the hash', () => {
+    const p = fresh();
+    const r = renamePreset(p, '  speed  ', T1);
+    expect(r.name).toBe('speed');
+    expect(r.updatedAt).toBe(T1);
+    expect(presetHash(r)).toBe(presetHash(p));
+    expect(renamePreset(p, '', T1).name).toBe('preset');
+  });
+});
+
+describe('addStep', () => {
+  it('appends a default step of the drill', () => {
+    const p = fresh();
+    const r = addStep(p, 'tracking', T1);
+    expect(r.steps).toHaveLength(2);
+    expect(r.steps[1]).toEqual(defaultStep('tracking'));
+    expect(r.updatedAt).toBe(T1);
+    expect(p.steps).toHaveLength(1);
+  });
+  it('is refused at the step limit and when the time would exceed the limit', () => {
+    const full = withSteps(MAX_STEPS, 5000);
+    expect(addStep(full, 'flicks', T1)).toBe(full);
+    const long = withSteps(10, 30000);
+    expect(totalMs(long)).toBe(300000);
+    const tight: Preset = { ...long, steps: [...long.steps.slice(0, 4).map((s) => ({ ...s, durationMs: 120000 })), { ...long.steps[0], durationMs: 110000 }] };
+    expect(totalMs(tight)).toBe(590000);
+    expect(addStep(tight, 'flicks', T1)).toBe(tight);
+  });
+});
+
+describe('removeStep and moveStep', () => {
+  it('removes a step but never the last', () => {
+    const p = withSteps(2);
+    const r = removeStep(p, 0, T1);
+    expect(r.steps).toHaveLength(1);
+    expect(r.steps[0].drill).toBe('flicks');
+    expect(removeStep(r, 0, T1)).toBe(r);
+    expect(removeStep(p, 5, T1)).toBe(p);
+    expect(removeStep(p, -1, T1)).toBe(p);
+  });
+  it('moves a step and refuses at the ends', () => {
+    const p = withSteps(3);
+    const r = moveStep(p, 0, 1, T1);
+    expect(r.steps.map((s) => s.drill)).toEqual(['flicks', 'gridshot', 'flicks']);
+    expect(moveStep(p, 0, -1, T1)).toBe(p);
+    expect(moveStep(p, 2, 1, T1)).toBe(p);
+    expect(moveStep(p, 9, -1, T1)).toBe(p);
+    expect(presetHash(r)).not.toBe(presetHash(p));
+  });
+});
+
+describe('setStepDrill', () => {
+  it('resets the params and modifiers, keeping the duration', () => {
+    let p = setStepDuration(fresh(), 0, 45, T0);
+    p = setStepParam(p, 0, 'radius', 0.4, T0);
+    p = setStepModifier(p, 0, { suddenDeath: true }, T0);
+    const r = setStepDrill(p, 0, 'flicks', T1);
+    expect(r.steps[0]).toEqual({ ...defaultStep('flicks'), durationMs: 45000 });
+    expect(setStepDrill(p, 0, 'gridshot', T1)).toBe(p);
+    expect(setStepDrill(p, 3, 'flicks', T1)).toBe(p);
+  });
+  it('gives tracking no modifiers', () => {
+    const p = setStepModifier(fresh(), 0, { suddenDeath: true }, T0);
+    expect(setStepDrill(p, 0, 'tracking', T1).steps[0].modifiers.suddenDeath).toBe(false);
+  });
+});
+
+describe('setStepDuration', () => {
+  it('sets whole seconds', () => {
+    expect(setStepDuration(fresh(), 0, 60, T1).steps[0].durationMs).toBe(60000);
+  });
+  it('is refused when out of range or when the preset would be too long', () => {
+    const p = fresh();
+    expect(setStepDuration(p, 0, 4, T1)).toBe(p);
+    expect(setStepDuration(p, 0, 121, T1)).toBe(p);
+    expect(setStepDuration(p, 0, NaN, T1)).toBe(p);
+    expect(setStepDuration(p, 3, 30, T1)).toBe(p);
+    const big = withSteps(6, 100000);
+    expect(totalMs(big)).toBe(PRESET_MAX_MS);
+    expect(setStepDuration(big, 0, 101, T1)).toBe(big);
+    expect(setStepDuration(big, 0, 99, T1).steps[0].durationMs).toBe(99000);
+  });
+});
+
+describe('setStepParam and resetStepParam', () => {
+  it('stores a valid value', () => {
+    const r = setStepParam(fresh(), 0, 'radius', 0.4, T1);
+    expect(r.steps[0].params).toMatchObject({ radius: 0.4 });
+    expect(r.updatedAt).toBe(T1);
+  });
+  it('stores the repaired value for an out-of-range value', () => {
+    const r = setStepParam(fresh(), 0, 'radius', 99, T1);
+    expect(r.steps[0].params).toMatchObject({ radius: DEFAULT_PARAMS.gridshot.radius });
+    const c = setStepParam(fresh(), 0, 'cols', 3.5, T1);
+    expect(c.steps[0].params).toMatchObject({ cols: DEFAULT_PARAMS.gridshot.cols });
+  });
+  it('shows what the simulation repairs relative to other values', () => {
+    const r = setStepParam(fresh(), 0, 'radius', 1.2, T1);
+    const p = r.steps[0].params as unknown as Record<string, number>;
+    expect(p.spacingX).toBeGreaterThanOrEqual(2.2 * p.radius - 1e-9);
+  });
+  it('refuses an unknown key or step', () => {
+    const p = fresh();
+    expect(setStepParam(p, 0, 'distanceX', 1, T1)).toBe(p);
+    expect(setStepParam(p, 0, 'minDeg', 1, T1)).toBe(p);
+    expect(setStepParam(p, 2, 'radius', 1, T1)).toBe(p);
+  });
+  it('resets one param to its default', () => {
+    const p = setStepParam(setStepParam(fresh(), 0, 'radius', 0.4, T0), 0, 'distance', 10, T0);
+    const r = resetStepParam(p, 0, 'radius', T1);
+    expect(r.steps[0].params).toMatchObject({ radius: DEFAULT_PARAMS.gridshot.radius, distance: 10 });
+    expect(resetStepParam(p, 0, 'nope', T1)).toBe(p);
+  });
+  it('changes the hash', () => {
+    const p = fresh();
+    expect(presetHash(setStepParam(p, 0, 'radius', 0.4, T1))).not.toBe(presetHash(p));
+  });
+});
+
+describe('setStepModifier', () => {
+  it('sets a modifier through repair', () => {
+    const r = setStepModifier(fresh(), 0, { moveDegPerSec: MODIFIER_BOUNDS.moveDegPerSec.max + 1 }, T1);
+    expect(r.steps[0].modifiers.moveDegPerSec).toBeNull();
+    const ok = setStepModifier(fresh(), 0, { moveDegPerSec: MODIFIER_BOUNDS.moveDegPerSec.min }, T1);
+    expect(ok.steps[0].modifiers.moveDegPerSec).toBe(MODIFIER_BOUNDS.moveDegPerSec.min);
+  });
+  it('shrinking also sets the lifetime', () => {
+    const r = setStepModifier(fresh(), 0, { shrinkTo: 0.4 }, T1);
+    expect(r.steps[0].modifiers.shrinkTo).toBe(0.4);
+    expect(r.steps[0].modifiers.lifetimeMs).not.toBeNull();
+    const off = setStepModifier(r, 0, { lifetimeMs: null }, T1);
+    expect(off.steps[0].modifiers.lifetimeMs).not.toBeNull();
+  });
+  it('is refused for tracking', () => {
+    const p = setStepDrill(fresh(), 0, 'tracking', T0);
+    expect(setStepModifier(p, 0, { suddenDeath: true }, T1)).toBe(p);
+  });
+  it('turning modifiers on uses values inside the bounds', () => {
+    for (const k of ['lifetimeMs', 'shrinkTo', 'moveDegPerSec'] as const) {
+      const v = modifierOnValue(k);
+      expect(v).toBeGreaterThanOrEqual(MODIFIER_BOUNDS[k].min);
+      expect(v).toBeLessThanOrEqual(MODIFIER_BOUNDS[k].max);
+      expect(setStepModifier(fresh(), 0, { [k]: v }, T1).steps[0].modifiers[k]).toBe(v);
+    }
+  });
+});
+
+describe('totals and lists', () => {
+  it('totalMs adds the steps', () => {
+    expect(totalMs(withSteps(3, 20000))).toBe(60000);
+  });
+  it('formats m:ss', () => {
+    expect(formatDuration(90000)).toBe('1:30');
+    expect(formatDuration(600000)).toBe('10:00');
+    expect(formatDuration(5000)).toBe('0:05');
+  });
+  it('upsertPreset replaces by id or appends, without mutating', () => {
+    const a = fresh();
+    const list = [a];
+    const b = newPreset('b', T0);
+    const added = upsertPreset(list, b);
+    expect(added.map((p) => p.id)).toEqual(['a', 'b']);
+    expect(list).toHaveLength(1);
+    const renamed = renamePreset(a, 'z', T1);
+    const replaced = upsertPreset(added, renamed);
+    expect(replaced.map((p) => p.name)).toEqual(['z', 'preset']);
+    expect(added[0].name).toBe('preset');
+  });
+  it('deletePreset removes by id', () => {
+    const list = [fresh(), newPreset('b', T0)];
+    expect(deletePreset(list, 'a').map((p) => p.id)).toEqual(['b']);
+    expect(list).toHaveLength(2);
+    expect(deletePreset(list, 'zz')).toHaveLength(2);
+  });
+  it('canAdd stops at the limit and upsert refuses a new preset there', () => {
+    const list = Array.from({ length: MAX_PRESETS }, (_, i) => newPreset(`p${i}`, T0));
+    expect(canAdd(list.slice(1))).toBe(true);
+    expect(canAdd(list)).toBe(false);
+    expect(upsertPreset(list, newPreset('extra', T0))).toBe(list);
+    const edited = renamePreset(list[3], 'z', T1);
+    expect(upsertPreset(list, edited)[3].name).toBe('z');
+  });
+});
+
+describe('immutability', () => {
+  it('never mutates its argument, even a frozen built-in', () => {
+    const p = BUILTIN_PRESETS[0];
+    const before = snapshot(p);
+    renamePreset(p, 'x', T1);
+    addStep(p, 'precision', T1);
+    removeStep(p, 0, T1);
+    moveStep(p, 0, 1, T1);
+    setStepDrill(p, 0, 'flicks', T1);
+    setStepDuration(p, 0, 60, T1);
+    setStepParam(p, 0, 'radius', 0.9, T1);
+    resetStepParam(p, 0, 'radius', T1);
+    setStepModifier(p, 0, { suddenDeath: true }, T1);
+    expect(snapshot(p)).toBe(before);
+  });
+  it('param bounds are read from the simulation', () => {
+    expect(PARAM_BOUNDS.gridshot.radius.max).toBeGreaterThan(0);
+  });
+});
