@@ -5,7 +5,7 @@ import { startSession, type SessionEnd } from '../../../game/session';
 import { bestAfterSave, formatScore, runVerticalFov, summaryOf } from '../../../game/setup';
 import type { Arena } from '../../../render/arena';
 import { degPerCount } from '../../../sens';
-import { Run, type DrillId, type RunConfig } from '../../../sim';
+import { resolveParams, Run, type DrillId, type RunConfig } from '../../../sim';
 import { activeMouse, bestScore, loadSettings, saveRun, type Settings } from '../../../store';
 import { Hud } from '../../components/Hud';
 import { elementsOrUnlock, lockForRun, randomSeed, readMode, sessionDeps, usePlayEngine, usePlayKeys, type View } from '../engine';
@@ -92,6 +92,8 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
       seed: mode.e2e ? mode.seed : randomSeed(),
       durationMs: mode.ms ?? settings.durationMs,
       degPerCount: degPerCount(settings.cm360, activeMouse(settings).dpi),
+      // Written out so the stored log replays the same after the defaults are retuned.
+      params: resolveParams(drill),
     };
     const hud = elementsOrUnlock(e, { time, primary, secondary });
     if (!hud) return;

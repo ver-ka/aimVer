@@ -17,6 +17,8 @@ export interface GameDef {
   sources: { yaw: string[]; fov: string[] };
   /** Fields not yet verified to the two-source standard. See "Provisional values awaiting verification" in docs/sens-sources.md. */
   provisional?: readonly ('yaw' | 'fov')[];
+  /** The game shows its sens as a percent, and `yaw` is per percent. */
+  sensIsPercent?: true;
 }
 
 // Fields listed in `provisional` are NOT verified: they rest on community converter sites, community guides
@@ -154,6 +156,7 @@ export const GAMES: readonly GameDef[] = [
       ],
     },
     provisional: ['yaw', 'fov'],
+    sensIsPercent: true,
   },
 ];
 

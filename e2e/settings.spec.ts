@@ -132,3 +132,12 @@ test('a blank mouse name falls back to mouse', async ({ page }) => {
   await expect(page.getByTestId('chip')).toContainText('mouse · 800 dpi');
   await expect(page.getByTestId('name-default')).toHaveValue('mouse');
 });
+
+test('a game whose sens is a percent says so on the field', async ({ page }) => {
+  await page.goto('/settings');
+  await page.getByTestId('game').selectOption('fortnite');
+  await expect(page.getByLabel('in-game sens %', { exact: true })).toBeVisible();
+  await page.getByTestId('game').selectOption('valorant');
+  await expect(page.getByLabel('in-game sens', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('in-game sens %', { exact: true })).toHaveCount(0);
+});

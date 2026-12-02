@@ -3,7 +3,7 @@ import { parseMode } from './mode';
 
 describe('parseMode', () => {
   it('is off with an empty query', () => {
-    expect(parseMode('', false)).toEqual({ e2e: false, seed: 0, ms: null, cd: null, noRaw: false });
+    expect(parseMode('', false)).toEqual({ e2e: false, seed: 1, ms: null, cd: null, noRaw: false });
   });
 
   it('reads every test override with e2e=1', () => {
@@ -38,7 +38,8 @@ describe('parseMode', () => {
     expect(parseMode('?e2e=1&raw=1', false).noRaw).toBe(false);
   });
 
-  it('falls back to seed 1 for a seed that is not an integer and wraps the rest to uint32', () => {
+  it('falls back to seed 1 for a missing seed or one that is not an integer and wraps the rest to uint32', () => {
+    expect(parseMode('?e2e=1', false).seed).toBe(1);
     expect(parseMode('?seed=abc', false).seed).toBe(1);
     expect(parseMode('?seed=1.5', false).seed).toBe(1);
     expect(parseMode('?seed=-1', false).seed).toBe(4294967295);

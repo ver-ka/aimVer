@@ -17,7 +17,7 @@ export interface Mode {
 export function parseMode(search: string, production: boolean): Mode {
   const q = new URLSearchParams(search);
   const e2e = !production && q.get('e2e') === '1';
-  const seed = Number(q.get('seed'));
+  const seed = q.get('seed') === null ? NaN : Number(q.get('seed'));
   const positive = (key: string): number | null => {
     const v = Number(q.get(key));
     return e2e && q.get(key) !== null && Number.isFinite(v) && v > 0 ? v : null;

@@ -40,7 +40,7 @@ export function SensSection({ s }: { s: Settings }) {
         </select>
       </label>
       <NumberField
-        label="in-game sens"
+        label={game?.sensIsPercent ? 'in-game sens %' : 'in-game sens'}
         testId="sens"
         value={displayedSens(s)}
         format={formatSens}
