@@ -148,6 +148,27 @@ test('a parameter field restores its last valid value on bad input and shows rep
   await expect(page.getByTestId('step-0-radius')).toHaveValue('0.6');
 });
 
+test('typing a number digit by digit never resets the field paired with it', async ({ page }) => {
+  await newOne(page);
+  await page.getByTestId('step-0-drill').selectOption('flicks');
+  const min = page.getByTestId('step-0-minDeg');
+  const max = page.getByTestId('step-0-maxDeg');
+  await min.fill('15');
+  await max.fill('');
+  await max.pressSequentially('35'); // passes through 3, below the min angle
+  await max.blur();
+  await expect(max).toHaveValue('35');
+  await expect(min).toHaveValue('15');
+  // a value its partner rules out is refused, and the field shows the last valid one again
+  await min.fill('38');
+  await min.blur();
+  await expect(min).toHaveValue('15');
+  await expect(max).toHaveValue('35');
+  await page.reload();
+  await expect(page.getByTestId('step-0-minDeg')).toHaveValue('15');
+  await expect(page.getByTestId('step-0-maxDeg')).toHaveValue('35');
+});
+
 test('duplicate a built-in, then edit the copy', async ({ page }) => {
   await page.goto('/custom');
   await row(page, 'reflex').getByRole('button', { name: 'duplicate' }).click();

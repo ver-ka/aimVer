@@ -177,6 +177,20 @@ describe('setStepParam and resetStepParam', () => {
     const p = r.steps[0].params as unknown as Record<string, number>;
     expect(p.spacingX).toBeGreaterThanOrEqual(2.2 * p.radius - 1e-9);
   });
+  it('refuses a value that is in bounds but would reset its partner, so a half-typed number undoes nothing', () => {
+    // flicks: typing 35 into max angle passes through 3, which is below a min angle of 15
+    let f = setStepDrill(fresh(), 0, 'flicks', T0);
+    f = setStepParam(f, 0, 'minDeg', 15, T0);
+    expect(f.steps[0].params).toMatchObject({ minDeg: 15, maxDeg: 28 });
+    expect(setStepParam(f, 0, 'maxDeg', 3, T1)).toBe(f);
+    expect(setStepParam(f, 0, 'maxDeg', 35, T1).steps[0].params).toMatchObject({ minDeg: 15, maxDeg: 35 });
+    // tracking: a min hold above the max hold is refused until the max is raised
+    const t = setStepDrill(fresh(), 0, 'tracking', T0);
+    expect(setStepParam(t, 0, 'minHoldMs', 2000, T1)).toBe(t);
+    const wide = setStepParam(t, 0, 'maxHoldMs', 3000, T1);
+    expect(setStepParam(wide, 0, 'maxHoldMs', 50, T1)).toBe(wide);
+    expect(setStepParam(wide, 0, 'minHoldMs', 2000, T1).steps[0].params).toMatchObject({ minHoldMs: 2000, maxHoldMs: 3000 });
+  });
   it('refuses an unknown key or step', () => {
     const p = fresh();
     expect(setStepParam(p, 0, 'distanceX', 1, T1)).toBe(p);
@@ -299,7 +313,7 @@ describe('immutability', () => {
     moveStep(p, 0, 1, T1),
     setStepDrill(p, 0, 'flicks', T1),
     setStepDuration(p, 0, 60, T1),
-    setStepParam(p, 0, 'radius', 0.9, T1),
+    setStepParam(p, 0, 'radius', 0.6, T1),
     resetStepParam(p, 0, 'radius', T1),
     setStepModifier(p, 0, { suddenDeath: true }, T1),
     removeStep(p, 9, T1),

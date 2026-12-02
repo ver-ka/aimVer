@@ -21,7 +21,11 @@ function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
-    if (listeners.size === 0) window.removeEventListener('storage', onStorage);
+    if (listeners.size > 0) return;
+    window.removeEventListener('storage', onStorage);
+    // With nobody listening, another tab's changes go unseen: drop the copy so the next page reads
+    // storage again instead of saving a stale list over them.
+    current = null;
   };
 }
 

@@ -10,7 +10,7 @@ import {
   type Preset,
   type Step,
 } from '../../preset';
-import { DEFAULT_PARAMS, DEFAULT_SHRINK_LIFETIME_MS, MODIFIER_BOUNDS, type DrillId, type Modifiers } from '../../sim';
+import { DEFAULT_PARAMS, DEFAULT_SHRINK_LIFETIME_MS, MODIFIER_BOUNDS, PARAM_BOUNDS, type DrillId, type Modifiers, type ParamBound } from '../../sim';
 
 /** Every function here returns a new preset or list and never mutates its argument; a refusal returns the argument itself. */
 
@@ -81,11 +81,21 @@ export function setStepDuration(p: Preset, index: number, seconds: number, now: 
 
 const isParamKey = (s: Step, key: string): boolean => Object.prototype.hasOwnProperty.call(DEFAULT_PARAMS[s.drill], key);
 
-/** The edit goes through repairStep, so the stored value may differ from `value`. */
+const inBound = (v: number, b: ParamBound): boolean => v >= b.min && v <= b.max && (!b.integer || Number.isInteger(v));
+
+/**
+ * The edit goes through repairStep, so other values may move to fit it (a spacing raised for a larger
+ * radius) and a value outside its own bounds is stored repaired. A value inside its own bounds that the
+ * simulation would not keep beside the step's other values (a maximum below its minimum) is refused:
+ * the repair would reset both, and a half-typed number must not undo the field next to it.
+ */
 export function setStepParam(p: Preset, index: number, key: string, value: number, now: string): Preset {
   if (!has(p, index) || !isParamKey(p.steps[index], key)) return p;
   const s = p.steps[index];
-  return replaceStep(p, index, repairStep({ ...s, params: { ...s.params, [key]: value } }), now);
+  const repaired = repairStep({ ...s, params: { ...s.params, [key]: value } });
+  const bound = (PARAM_BOUNDS[s.drill] as Record<string, ParamBound>)[key];
+  if (inBound(value, bound) && (repaired.params as unknown as Record<string, number>)[key] !== value) return p;
+  return replaceStep(p, index, repaired, now);
 }
 
 export function resetStepParam(p: Preset, index: number, key: string, now: string): Preset {
