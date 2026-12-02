@@ -228,11 +228,24 @@ describe('lifetime', () => {
     expect(run.down(1500)).toBe(true);
     measureTrial(fromB.yaw, fromB.pitch, outer.yaw, outer.pitch, run.aim.yaw, run.aim.pitch, o);
     trials.push({ distanceDeg: o.distanceDeg, mtMs: 200, errDeg: o.errDeg });
-    run.advance(1600);
+    // on to the fifth trial: flicks score nothing with fewer
+    let t = 1500;
+    let from = { ...run.aim };
+    for (let k = 0; k < 3; k++) {
+      const next = anglesOf(run.targets()[0]);
+      aimTo(run, next.yaw + (k - 1) * 0.04, next.pitch, t + 100);
+      expect(run.down(t + 200)).toBe(true);
+      measureTrial(from.yaw, from.pitch, next.yaw, next.pitch, run.aim.yaw, run.aim.pitch, o);
+      trials.push({ distanceDeg: o.distanceDeg, mtMs: 200, errDeg: o.errDeg });
+      from = { ...run.aim };
+      t += 200;
+    }
+    run.advance(t + 100);
     const r = run.result();
-    expect([r.hits, r.shots]).toEqual([3, 4]);
+    expect([r.hits, r.shots]).toEqual([6, 7]);
+    expect(trials).toHaveLength(5);
     expect(r.throughput).toBeCloseTo(throughput(trials), 6);
-    expect(r.score).toBeCloseTo(throughput(trials) * 0.75, 6);
+    expect(r.score).toBeCloseTo((throughput(trials) * 6) / 7, 6);
   });
 });
 

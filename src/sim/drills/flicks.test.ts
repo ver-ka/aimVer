@@ -3,7 +3,7 @@ import { anglesTo } from '../math';
 import type { FlicksParams } from '../params';
 import { Run } from '../run';
 import type { Aim, RunConfig } from '../types';
-import { createFlicks, measureTrial } from './flicks';
+import { createFlicks, FLICKS_MIN_TRIALS, measureTrial } from './flicks';
 
 const cfg: RunConfig = { drill: 'flicks', seed: 9, durationMs: 60000, degPerCount: 0.01 };
 const defaults: FlicksParams = { radius: 0.35, distance: 14, minDeg: 8, maxDeg: 28, maxPitchDeg: 12 };
@@ -116,7 +116,7 @@ describe('flicks', () => {
     for (const params of [undefined, custom]) {
       const run = new Run({ ...cfg, params });
       // [offset past centre in degrees, ms until the move, ms until the click]
-      const plan: [number, number, number][] = [[0, 0, 250], [0.1, 100, 300], [-0.1, 80, 420], [0.05, 120, 380], [-0.05, 60, 510]];
+      const plan: [number, number, number][] = [[0, 0, 250], [0.1, 100, 300], [-0.1, 80, 420], [0.05, 120, 380], [-0.05, 60, 510], [0.02, 90, 440]];
       const trials: { d: number; mt: number; err: number }[] = [];
       let t = 0;
       let fromYaw = 0;
@@ -147,13 +147,13 @@ describe('flicks', () => {
       const id = trials.reduce((s, x) => s + Math.log2(x.d / we + 1), 0) / n;
       const mt = trials.reduce((s, x) => s + x.mt, 0) / n / 1000;
       const tp = id / mt;
-      expect(trials).toHaveLength(4);
+      expect(trials).toHaveLength(FLICKS_MIN_TRIALS);
       expect(trials[0].d).toBeGreaterThanOrEqual((params ? 3 : 8) - 0.01);
       run.advance(cfg.durationMs);
       const r = run.result();
-      expect([r.hits, r.shots]).toEqual([5, 6]);
+      expect([r.hits, r.shots]).toEqual([6, 7]);
       expect(r.throughput).toBeCloseTo(tp, 9);
-      expect(r.score).toBeCloseTo(tp * (5 / 6), 9);
+      expect(r.score).toBeCloseTo(tp * (6 / 7), 9);
       expect(r.score).toBe((r.throughput ?? NaN) * r.accuracy);
       expect(run.liveScore()).toBe(r.score);
     }
@@ -165,13 +165,33 @@ describe('flicks', () => {
     const r = run.result();
     expect([r.hits, r.shots, r.accuracy]).toEqual([1, 1, 1]);
     expect(Math.hypot(targetAngles(run).yaw, targetAngles(run).pitch)).toBeGreaterThanOrEqual(8 - EPS);
-    // One more trial would give a non-zero throughput only if the opening hit had been recorded.
-    aimAt(run, 600);
-    expect(run.down(700)).toBe(true);
-    expect(run.result().throughput).toBe(0);
-    aimAt(run, 800);
-    expect(run.down(900)).toBe(true);
+    // The flicks after it are the trials: nothing scores until FLICKS_MIN_TRIALS of them, which the
+    // opening hit would reach one flick early if it had been recorded.
+    let t = 500;
+    for (let k = 1; k < FLICKS_MIN_TRIALS; k++) {
+      aimAt(run, t + 100, k % 2 === 0 ? 0.1 : -0.1);
+      expect(run.down((t += 200))).toBe(true);
+      expect([run.result().throughput, run.result().score, run.liveScore()]).toEqual([0, 0, 0]);
+    }
+    aimAt(run, t + 100, 0.05);
+    expect(run.down(t + 200)).toBe(true);
     expect(run.result().throughput).toBeGreaterThan(0);
+    expect(run.liveScore()).toBe(run.result().score);
+  });
+
+  it('a run that sudden death ends after a few flicks scores nothing, however clean they were', () => {
+    const run = new Run({ ...cfg, modifiers: { suddenDeath: true } });
+    expect(run.down(100)).toBe(true);
+    let t = 100;
+    for (let k = 0; k < FLICKS_MIN_TRIALS - 1; k++) {
+      aimAt(run, t + 100, 0.01);
+      expect(run.down((t += 200))).toBe(true);
+    }
+    miss(run, t + 100);
+    expect(run.finished).toBe(true);
+    const r = run.result();
+    expect([r.hits, r.throughput, r.score]).toEqual([FLICKS_MIN_TRIALS, 0, 0]);
+    expect(r.endedAtMs).toBeLessThan(cfg.durationMs);
   });
 
   it('a slow first click does not change the throughput of an otherwise identical run', () => {

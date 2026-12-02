@@ -5,7 +5,7 @@ export type DrillId = 'gridshot' | 'flicks' | 'precision' | 'tracking';
 export const DRILL_IDS: readonly DrillId[] = ['gridshot', 'flicks', 'precision', 'tracking'];
 
 /** Bumped whenever a drill's rules change; saved runs only compare within one version. */
-export const RULES_VERSION = 3;
+export const RULES_VERSION = 4;
 
 export interface Vec3 { x: number; y: number; z: number }
 

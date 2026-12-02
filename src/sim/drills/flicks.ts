@@ -4,6 +4,13 @@ import { TargetMods } from '../modifiers';
 import { MOVE_RANGE_DEG, angularRadiusDeg, minPitchDeg, viewYawLimitDeg, type FlicksParams } from '../params';
 import { EYE, NO_MODIFIERS, type Aim, type DrillLogic, type DrillResult, type Modifiers, type RunConfig, type Target, type Vec3 } from '../types';
 
+/**
+ * Flicks score nothing until this many trials are recorded. Throughput from two or three trials is
+ * mostly luck (two near-equal clicks give a tiny effective width and a huge figure), so a run that
+ * ended early could outscore any full run.
+ */
+export const FLICKS_MIN_TRIALS = 5;
+
 /** Trial geometry in the (yaw, pitch) plane: distance from spawn aim to centre, and the click's signed offset from the centre along that axis (overshoot positive). */
 export function measureTrial(
   fromYaw: number, fromPitch: number, tYaw: number, tPitch: number,
@@ -107,7 +114,8 @@ export function createFlicks(cfg: RunConfig, rng: () => number, p: FlicksParams,
     mods.spawn(0, outer ? outerRange : 0);
   };
 
-  const score = (): number => (shots === 0 ? 0 : throughputOf(n, dist, mt, err) * (hits / shots));
+  const tp = (): number => (n < FLICKS_MIN_TRIALS ? 0 : throughputOf(n, dist, mt, err));
+  const score = (): number => (shots === 0 ? 0 : tp() * (hits / shots));
 
   show(0, { yaw: 0, pitch: 0 });
   mods.stagger();
@@ -157,9 +165,9 @@ export function createFlicks(cfg: RunConfig, rng: () => number, p: FlicksParams,
     liveHits: () => hits,
     liveShots: () => shots,
     result(durationMs: number): DrillResult {
-      const tp = throughputOf(n, dist, mt, err);
+      const throughput = tp();
       const accuracy = shots === 0 ? 0 : hits / shots;
-      return { drill: cfg.drill, durationMs, score: tp * accuracy, hits, shots, accuracy, throughput: tp };
+      return { drill: cfg.drill, durationMs, score: throughput * accuracy, hits, shots, accuracy, throughput };
     },
   };
 }
