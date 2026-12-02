@@ -8,7 +8,7 @@ import { degPerCount } from '../../../sens';
 import { Run, type DrillId, type RunConfig } from '../../../sim';
 import { activeMouse, bestScore, loadSettings, saveRun, type Settings } from '../../../store';
 import { Hud } from '../../components/Hud';
-import { hudOrUnlock, lockForRun, randomSeed, readMode, sessionDeps, usePlayEngine, usePlayKeys, type View } from '../engine';
+import { elementsOrUnlock, lockForRun, randomSeed, readMode, sessionDeps, usePlayEngine, usePlayKeys, type View } from '../engine';
 import { ResultPanel, Stage, StartOverlay, Stat } from '../ui';
 
 interface ResultView {
@@ -93,7 +93,7 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
       durationMs: mode.ms ?? settings.durationMs,
       degPerCount: degPerCount(settings.cm360, activeMouse(settings).dpi),
     };
-    const hud = hudOrUnlock(e, { time, primary, secondary });
+    const hud = elementsOrUnlock(e, { time, primary, secondary });
     if (!hud) return;
     setView('playing');
     e.running = startSession(cfg, raw, sessionDeps(e, hud), (end) => void onEnd(end, settings, cfg.seed, runId));

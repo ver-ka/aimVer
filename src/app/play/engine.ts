@@ -9,6 +9,7 @@ import { createPointerLockInput, FakeInput, type InputSource, type LockResult } 
 import { createArena, type Arena } from '../../render/arena';
 import { mountCrosshair } from '../../render/crosshair';
 import { loadSettings, type Settings } from '../../store';
+import { parseMode, type Mode } from './mode';
 
 // Shared by the single-drill and the playlist play pages: test mode, the engine's lifecycle, the
 // start sequence (sound inside the gesture, then the lock) and the keys.
@@ -19,16 +20,7 @@ declare global {
   }
 }
 
-export interface Mode {
-  e2e: boolean;
-  seed: number;
-  /** Run (or every step's) length override, e2e only. */
-  ms: number | null;
-  /** Countdown length override between playlist steps, e2e only. */
-  cd: number | null;
-  /** e2e only: the fake input reports no raw support (`&raw=0`). */
-  noRaw: boolean;
-}
+export type { Mode };
 
 /** FakeInput that reports raw movement as unavailable, for the browser tests. */
 class NoRawFakeInput extends FakeInput {
@@ -42,22 +34,7 @@ class NoRawFakeInput extends FakeInput {
 }
 
 export function readMode(): Mode {
-  const q = new URLSearchParams(window.location.search);
-  // Simulated input is a dev and test tool: never honoured in a production build, where it would
-  // save simulated runs into a real player's history.
-  const e2e = process.env.NODE_ENV !== 'production' && q.get('e2e') === '1';
-  const seed = Number(q.get('seed'));
-  const positive = (key: string): number | null => {
-    const v = Number(q.get(key));
-    return e2e && q.get(key) !== null && Number.isFinite(v) && v > 0 ? v : null;
-  };
-  return {
-    e2e,
-    seed: Number.isInteger(seed) ? seed >>> 0 : 1,
-    ms: positive('ms'),
-    cd: positive('cd'),
-    noRaw: e2e && q.get('raw') === '0',
-  };
+  return parseMode(window.location.search, process.env.NODE_ENV === 'production');
 }
 
 export function randomSeed(): number {
@@ -187,19 +164,21 @@ export async function lockForRun(
   return { e, runId, raw: lock.raw };
 }
 
-/** The HUD elements a session writes to, or null (and the lock released) if one is missing. */
-export function hudOrUnlock(
+/** The elements a run writes to, by name, or null (and the lock released) if any is missing. */
+export function elementsOrUnlock<K extends string>(
   e: Engine,
-  refs: { time: RefObject<HTMLElement | null>; primary: RefObject<HTMLElement | null>; secondary: RefObject<HTMLElement | null> },
-): SessionDeps['hud'] | null {
-  const time = refs.time.current;
-  const primary = refs.primary.current;
-  const secondary = refs.secondary.current;
-  if (!time || !primary || !secondary) {
-    e.input.unlock();
-    return null;
+  refs: Record<K, RefObject<HTMLElement | null>>,
+): Record<K, HTMLElement> | null {
+  const found = {} as Record<K, HTMLElement>;
+  for (const key in refs) {
+    const el = refs[key].current;
+    if (!el) {
+      e.input.unlock();
+      return null;
+    }
+    found[key] = el;
   }
-  return { time, primary, secondary };
+  return found;
 }
 
 export function sessionDeps(e: Engine, hud: SessionDeps['hud']): SessionDeps {

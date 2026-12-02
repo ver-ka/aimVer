@@ -16,7 +16,7 @@ import { degPerCount } from '../../../../sens';
 import { Run, type DrillId } from '../../../../sim';
 import { activeMouse, bestPlaylistTotal, findPreset, loadSettings, savePlaylist, type Settings } from '../../../../store';
 import { CountdownHud, Hud } from '../../../components/Hud';
-import { hudOrUnlock, lockForRun, randomSeed, readMode, sessionDeps, usePlayEngine, usePlayKeys, type Mode, type View } from '../../engine';
+import { elementsOrUnlock, lockForRun, randomSeed, readMode, sessionDeps, usePlayEngine, usePlayKeys, type Mode, type View } from '../../engine';
 import { ResultPanel, Stage, StartOverlay, Stat } from '../../ui';
 
 interface ResultView {
@@ -125,15 +125,10 @@ function PresetPlayer({ preset, mode }: { preset: Preset; mode: Mode }) {
     const { e, runId, raw } = locked;
     setRawMissing(!raw);
 
-    const hud = hudOrUnlock(e, { time, primary, secondary });
-    const stepEl = step.current;
-    const drillEl = countdownDrill.current;
-    const secondsEl = countdownSeconds.current;
-    if (!hud) return;
-    if (!stepEl || !drillEl || !secondsEl) {
-      e.input.unlock();
-      return;
-    }
+    const els = elementsOrUnlock(e, { time, primary, secondary, step, countdownDrill, countdownSeconds });
+    if (!els) return;
+    const { step: stepEl, countdownDrill: drillEl, countdownSeconds: secondsEl } = els;
+    const hud = { time: els.time, primary: els.primary, secondary: els.secondary };
     const seed = mode.e2e ? mode.seed : randomSeed();
     setView('playing');
     setCounting(false);
