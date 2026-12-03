@@ -35,7 +35,7 @@ const value: React.CSSProperties = {
  * Static markup; the session writes the numbers straight into these elements. `drill` sets the labels
  * and may change (playlist steps); the numbers' initial text is fixed at mount, so a re-render never
  * writes over a number the session has written. `step` adds the playlist position, written by its owner.
- * Clusters shows kills of its count (`kills`) where the others show their score, and its time counts up.
+ * Clusters shows its points, accuracy, and kills of its count (`kills`) where the others show the time.
  */
 export function Hud({
   drill,
@@ -59,10 +59,10 @@ export function Hud({
 }) {
   const tracking = drill === 'tracking';
   const clusters = drill === 'clusters';
-  const first = tracking ? 'on target' : drill === 'flicks' ? 'hits' : clusters ? 'kills' : 'score';
+  const first = tracking ? 'on target' : drill === 'flicks' ? 'hits' : 'score';
   const [initial] = useState(() => ({
-    primary: tracking ? '0%' : clusters ? `0 / ${kills ?? 0}` : '0',
-    time: clusters ? '0.0' : (durationMs / 1000).toFixed(1),
+    primary: tracking ? '0%' : '0',
+    time: clusters ? `0 / ${kills ?? 0}` : (durationMs / 1000).toFixed(1),
   }));
   return (
     <div style={{ ...box, display: hidden ? 'none' : box.display }} data-testid="hud">
@@ -85,8 +85,8 @@ export function Hud({
         </b>
       </div>
       <div style={label}>
-        time
-        <b ref={time} style={value} data-testid="hud-time">
+        {clusters ? 'kills' : 'time'}
+        <b ref={time} style={value} data-testid={clusters ? 'hud-kills' : 'hud-time'}>
           {initial.time}
         </b>
       </div>

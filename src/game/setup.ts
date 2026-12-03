@@ -21,10 +21,7 @@ export function runLengthMs(drill: DrillId, chosenMs: number, override: number |
   return drill === 'clusters' ? CLUSTERS_CAP_MS : chosenMs;
 }
 
-/**
- * A clusters run's time to its end, in seconds to two decimals, cut (not rounded) so the HUD's last
- * frame, which counts up in cut tenths, and the result agree: 45468 ms is `45.46`.
- */
+/** A clusters run's time to its end, in seconds to two decimals, cut (not rounded): 45468 ms is `45.46`. */
 export function clustersTimeText(ms: number): string {
   return (Math.floor(ms / 10) / 100).toFixed(2);
 }

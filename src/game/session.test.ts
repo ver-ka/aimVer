@@ -3,7 +3,6 @@ import { FakeInput } from '../input';
 import type { Arena } from '../render/arena';
 import { anglesTo, replay, Run, trackingAim, type Aim, type RunConfig, type Target } from '../sim';
 import { startSession, type SessionDeps, type SessionEnd } from './session';
-import { clustersTimeText } from './setup';
 
 const START = 1000;
 
@@ -189,13 +188,14 @@ describe('startSession', () => {
     expect(h.hud.secondary.textContent).toBe('50%');
   });
 
-  it('shows kills of the count, the time so far counting up, and accuracy for clusters', () => {
+  it('shows the clusters points falling between hits, kills of the count and accuracy', () => {
     const h = harness({ drill: 'clusters', seed: 7, durationMs: 120000, degPerCount: 0.01 });
-    expect(h.hud.primary.textContent).toBe('0 / 150');
-    expect(h.hud.time.textContent).toBe('0.0');
+    expect(h.hud.primary.textContent).toBe('0');
+    expect(h.hud.time.textContent).toBe('0 / 150');
+    expect(h.hud.secondary.textContent).toBe('0%');
     h.input.emitMove(START + 1, 0, 0);
     h.frame(START + 16);
-    expect(h.hud.time.textContent).toBe('0.0');
+    expect(h.hud.primary.textContent).toBe('0');
     let aim = { yaw: 0, pitch: 0 };
     const hitFirst = (ts: number) => {
       const t = h.targets()[0];
@@ -211,18 +211,25 @@ describe('startSession', () => {
     h.input.emitMove(START + 300, 0, -100000);
     aim = { yaw: aim.yaw, pitch: Math.min(89, aim.pitch + 1000) };
     h.input.emitDown(START + 301); // straight up: a miss
-    h.frame(START + 1250);
-    expect(h.hud.primary.textContent).toBe('2 / 150');
+    // 20 - 5 - 4
+    h.frame(START + 400);
+    expect(h.hud.primary.textContent).toBe('11');
+    expect(h.hud.time.textContent).toBe('2 / 150');
     expect(h.hud.secondary.textContent).toBe('67%');
-    expect(h.hud.time.textContent).toBe('1.2');
-    h.frame(START + 61049);
-    expect(h.hud.time.textContent).toBe('61.0');
+    // No input: the points fall with time, to 0 and no lower.
+    h.frame(START + 1000);
+    expect(h.hud.primary.textContent).toBe('5');
+    h.frame(START + 1300);
+    expect(h.hud.primary.textContent).toBe('2');
+    h.frame(START + 5000);
+    expect(h.hud.primary.textContent).toBe('0');
+    expect(h.hud.time.textContent).toBe('2 / 150');
   });
 
-  it('ends clusters on the last kill, inside the click, and shows the count and time it ended at', () => {
+  it('ends clusters on the last kill, inside the click, and shows the points and count it ended at', () => {
     const cfg: RunConfig = { drill: 'clusters', seed: 3, durationMs: 120000, degPerCount: 0.01, params: { total: 12 } };
     const h = harness(cfg);
-    expect(h.hud.primary.textContent).toBe('0 / 12');
+    expect(h.hud.time.textContent).toBe('0 / 12');
     h.input.emitMove(START + 1, 0, 0);
     h.frame(START + 16);
     const mirror = new Run(cfg);
@@ -246,11 +253,11 @@ describe('startSession', () => {
     expect(end.result).toMatchObject({ hits: 12, shots: 12 });
     expect(end.result.endedAtMs).toBe(mirror.result().endedAtMs);
     expect(end.result.endedAtMs).toBeLessThan(4000);
+    expect(end.result.score).toBe(Math.round(120 - end.result.endedAtMs / 100));
     expect(replay(end.log)).toEqual(end.result);
-    expect(h.hud.primary.textContent).toBe('12 / 12');
-    // To the hundredth, cut: the same text as the result's time.
-    expect(h.hud.time.textContent).toBe(clustersTimeText(end.result.endedAtMs));
-    expect(h.hud.time.textContent).toBe((Math.floor(end.result.endedAtMs / 10) / 100).toFixed(2));
+    // The points as the run ended, not as of this later frame.
+    expect(h.hud.primary.textContent).toBe(String(end.result.score));
+    expect(h.hud.time.textContent).toBe('12 / 12');
   });
 
   it('pops at the hit target as it was before the hit, and never on a miss', () => {
