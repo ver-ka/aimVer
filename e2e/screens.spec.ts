@@ -217,6 +217,15 @@ test('home', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByTestId('best-clusters')).toHaveText('187');
   await shootPage(page, 'home');
+  // Between the phone layout and desktop, the five cards stay one width: a head that does not fit wraps.
+  for (const w of [1000, 900, 821]) {
+    await page.setViewportSize({ width: w, height: 900 });
+    await page.waitForTimeout(250);
+    await page.screenshot({ path: path.join(DIR!, `home-${w}.png`), fullPage: true });
+    const widths = await page.locator('.mode').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().width));
+    expect(widths).toHaveLength(5);
+    expect(Math.max(...widths) - Math.min(...widths)).toBeLessThan(1);
+  }
 });
 
 test('gridshot new best', async ({ page }) => {
