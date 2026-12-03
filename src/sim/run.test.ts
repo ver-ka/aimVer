@@ -78,8 +78,8 @@ describe('Run', () => {
     expect(drive(true)).toEqual(drive(false));
   });
 
-  it('lists the four drills in order, at rules version 5', () => {
-    expect(DRILL_IDS).toEqual(['gridshot', 'flicks', 'precision', 'tracking']);
+  it('lists the five drills in order, at rules version 5', () => {
+    expect(DRILL_IDS).toEqual(['gridshot', 'flicks', 'precision', 'tracking', 'clusters']);
     expect(RULES_VERSION).toBe(5);
   });
 

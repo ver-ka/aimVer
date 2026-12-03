@@ -6,7 +6,10 @@ const DEG = 180 / Math.PI;
 const drills = Object.keys(PARAM_BOUNDS) as DrillId[];
 /** Farthest a target's centre plane, and its far side, can be from the eye under any parameters. */
 const MAX_DISTANCE = Math.max(...drills.map((d) => PARAM_BOUNDS[d].distance.max));
-const MAX_REACH = MAX_DISTANCE + Math.max(...drills.map((d) => PARAM_BOUNDS[d].radius.max));
+/** Largest radius a drill's bounds allow (clusters bound a start and an end radius). */
+const maxRadius = (d: DrillId): number =>
+  Math.max(...Object.entries(PARAM_BOUNDS[d] as Record<string, { max: number }>).filter(([k]) => /radius/i.test(k)).map(([, b]) => b.max));
+const MAX_REACH = MAX_DISTANCE + Math.max(...drills.map(maxRadius));
 /**
  * A target's whole disc stays inside VIEW_YAW_DEG at the horizon; raised to the highest pitch its
  * yaw extent widens a little, so scenery keeps this much more clear.

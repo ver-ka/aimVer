@@ -11,6 +11,7 @@ describe('DEFAULT_PARAMS', () => {
       flicks: { radius: 0.35, distance: 14, minDeg: 8, maxDeg: 28, maxPitchDeg: 12 },
       precision: { live: 6, radius: 0.14, distance: 14, spreadYawDeg: 22, spreadPitchDeg: 9, minSepDeg: 2 },
       tracking: { radius: 0.5, distance: 14, speedDegPerSec: 22, rangeYawDeg: 24, rangePitchDeg: 9, minHoldMs: 350, maxHoldMs: 1400 },
+      clusters: { total: 150, perWave: 25, startRadius: 0.32, endRadius: 0.08, clusterDeg: 7, distance: 14, spreadYawDeg: 24, spreadPitchDeg: 9 },
     });
   });
 
@@ -46,6 +47,7 @@ describe('resolveParams', () => {
       flicks: { radius: 0.2, distance: 16, minDeg: 3, maxDeg: 38, maxPitchDeg: 0 },
       precision: { live: 12, radius: 0.05, distance: 16, spreadYawDeg: 35, spreadPitchDeg: 1, minSepDeg: 0 },
       tracking: { radius: 1.5, distance: 4, speedDegPerSec: 200, rangeYawDeg: 2, rangePitchDeg: 5, minHoldMs: 50, maxHoldMs: 50 },
+      clusters: { total: 40, perWave: 8, startRadius: 0.4, endRadius: 0.05, clusterDeg: 12, distance: 9, spreadYawDeg: 35, spreadPitchDeg: 1 },
     };
     for (const drill of DRILL_IDS) expect(resolveParams(drill, sets[drill])).toEqual(sets[drill]);
   });
@@ -173,9 +175,12 @@ describe('resolveParams', () => {
   });
 });
 
-/** All-min, all-max, defaults and a few steep sets that push targets towards the floor, the wall and the view edges. */
+/**
+ * All-min, all-max, defaults and a few steep sets that push targets towards the floor, the wall and the
+ * view edges. Clusters (a radius per wave, an end at its kill count) has its own in clusters.test.ts.
+ */
 const VISIBILITY_SETS: [DrillId, Record<string, number> | undefined][] = [
-  ...DRILL_IDS.flatMap((drill) => {
+  ...DRILL_IDS.filter((d) => d !== 'clusters').flatMap((drill) => {
     const bounds = PARAM_BOUNDS[drill] as Record<string, { min: number; max: number }>;
     const side = (s: 'min' | 'max') => Object.fromEntries(Object.keys(bounds).map((k) => [k, bounds[k][s]]));
     return [[drill, undefined], [drill, side('min')], [drill, side('max')]] as [DrillId, Record<string, number> | undefined][];
@@ -325,6 +330,7 @@ describe('tightened bounds', () => {
     for (const drill of DRILL_IDS) expect(resolveParams(drill, DEFAULT_PARAMS[drill])).toEqual(DEFAULT_PARAMS[drill]);
     for (let distance = 4; distance <= 16; distance += 0.5) {
       for (const drill of DRILL_IDS) {
+        if (distance < PARAM_BOUNDS[drill].distance.min) continue;
         // Only flicks' ring rule reacts, at short distances: minDeg 8 is below the ring under about 7.6.
         const ringed = drill === 'flicks' ? { minDeg: Math.max(8, 2 * angularRadiusDeg(0.35, distance) + 1) } : {};
         expect(resolveParams(drill, { distance })).toEqual({ ...DEFAULT_PARAMS[drill], distance, ...ringed });

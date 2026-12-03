@@ -1,8 +1,8 @@
 import type { DrillParamsOf } from './params';
 
-export type DrillId = 'gridshot' | 'flicks' | 'precision' | 'tracking';
+export type DrillId = 'gridshot' | 'flicks' | 'precision' | 'tracking' | 'clusters';
 
-export const DRILL_IDS: readonly DrillId[] = ['gridshot', 'flicks', 'precision', 'tracking'];
+export const DRILL_IDS: readonly DrillId[] = ['gridshot', 'flicks', 'precision', 'tracking', 'clusters'];
 
 /** Bumped whenever a drill's rules change; saved runs only compare within one version. */
 export const RULES_VERSION = 5;
@@ -10,7 +10,7 @@ export const RULES_VERSION = 5;
 export interface Vec3 { x: number; y: number; z: number }
 
 /**
- * Rule changes layered on a clicking drill; null or false is off. Tracking never has any.
+ * Rule changes layered on a clicking drill; null or false is off. Tracking and clusters never have any.
  * - lifetimeMs: a target not hit within this is a miss and is replaced.
  * - shrinkTo: a target shrinks over its lifetime to this fraction of its full size.
  * - moveDegPerSec: a target slides side to side around its spawn point at this speed.
@@ -51,7 +51,7 @@ export interface RunResult {
   throughput?: number;
   /** Tracking, 0..100. */
   onTargetPct?: number;
-  /** When the run ended: durationMs unless the drill ended itself early (sudden death). */
+  /** When the run ended: durationMs unless the drill ended itself early (sudden death, the last clusters kill). */
   endedAtMs: number;
 }
 

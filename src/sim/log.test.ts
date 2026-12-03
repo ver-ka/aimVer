@@ -193,6 +193,7 @@ const NON_DEFAULT: { [D in DrillId]: Partial<DrillParamsOf[D]> } = {
   flicks: { radius: 0.25, distance: 15, minDeg: 12, maxDeg: 38, maxPitchDeg: 6 },
   precision: { live: 4, radius: 0.2, distance: 12, spreadYawDeg: 15, spreadPitchDeg: 4, minSepDeg: 3 },
   tracking: { radius: 0.4, distance: 15, speedDegPerSec: 45, rangeYawDeg: 15, rangePitchDeg: 6, minHoldMs: 200, maxHoldMs: 900 },
+  clusters: { total: 200, perWave: 12, startRadius: 0.3, endRadius: 0.1, clusterDeg: 6, distance: 12, spreadYawDeg: 20, spreadPitchDeg: 6 },
 };
 
 describe('replay for every drill', () => {
@@ -256,8 +257,9 @@ const paramSide = (drill: DrillId, side: 'min' | 'max'): Record<string, number> 
   return Object.fromEntries(Object.keys(bounds).map((k) => [k, bounds[k][side]]));
 };
 
+// Clusters takes no modifiers at all (see its own tests).
 describe('replay with modifiers', () => {
-  const cases = DRILL_IDS.flatMap((drill) =>
+  const cases = DRILL_IDS.filter((d) => d !== 'clusters').flatMap((drill) =>
     MOD_SETS.flatMap(([name, mods]) => (['default', 'min', 'max'] as const).map((params) => [drill, name, params, mods] as const)),
   );
   it.each(cases)('%s, %s, %s params: replay deep-equals the live result', (drill, _name, side, modifiers) => {

@@ -423,7 +423,7 @@ describe("the main line ends on the run's own number", () => {
     const run = new Run(cfg);
     const w = new LogWriter(cfg);
     const rand = mulberry32(seed);
-    for (let t = 37; t < ms - 20; t += 37) {
+    for (let t = 37; t < ms - 20 && !run.finished; t += 37) {
       let yaw: number;
       let pitch: number;
       if (drill === 'tracking') ({ yaw, pitch } = trackingAim(seed, t + 2));

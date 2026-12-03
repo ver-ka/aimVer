@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { formatScoreFigure, scoreUnit } from '../../game/setup';
 import type { DrillId } from '../../sim';
 
-const COLOR: Record<DrillId, string> = { gridshot: 'var(--green)', flicks: 'var(--blue)', precision: 'var(--yellow)', tracking: 'var(--purple)' };
+const COLOR: Record<DrillId, string> = { gridshot: 'var(--green)', flicks: 'var(--blue)', precision: 'var(--yellow)', tracking: 'var(--purple)', clusters: 'var(--cyan)' };
 
 /** `best` is undefined until the stored runs have loaded, null when there is none. */
 export function DrillCard({ drill, best }: { drill: DrillId; best: number | null | undefined }) {

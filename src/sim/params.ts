@@ -1,3 +1,4 @@
+import { fitCluster, type ClusterFit } from './hexfit';
 import { EYE, NO_MODIFIERS, type DrillId, type Modifiers } from './types';
 
 /** World units for sizes and distances; the grid is centred on the crosshair's rest direction. */
@@ -11,7 +12,23 @@ export interface PrecisionParams { live: number; radius: number; distance: numbe
  */
 export interface TrackingParams { radius: number; distance: number; speedDegPerSec: number; rangeYawDeg: number; rangePitchDeg: number; minHoldMs: number; maxHoldMs: number }
 
-export interface DrillParamsOf { gridshot: GridshotParams; flicks: FlicksParams; precision: PrecisionParams; tracking: TrackingParams }
+/**
+ * Waves of `perWave` targets (the last holds what is left of `total`) in a cluster of radius
+ * clusterDeg around a centre within the spread; the radius goes geometrically from startRadius on
+ * the first wave to endRadius on the last. World units for sizes and distance, degrees for angles.
+ */
+export interface ClustersParams {
+  total: number;
+  perWave: number;
+  startRadius: number;
+  endRadius: number;
+  clusterDeg: number;
+  distance: number;
+  spreadYawDeg: number;
+  spreadPitchDeg: number;
+}
+
+export interface DrillParamsOf { gridshot: GridshotParams; flicks: FlicksParams; precision: PrecisionParams; tracking: TrackingParams; clusters: ClustersParams }
 
 export interface ParamBound { min: number; max: number; integer?: boolean }
 
@@ -20,7 +37,11 @@ export const DEFAULT_PARAMS: DrillParamsOf = {
   flicks: { radius: 0.35, distance: 14, minDeg: 8, maxDeg: 28, maxPitchDeg: 12 },
   precision: { live: 6, radius: 0.14, distance: 14, spreadYawDeg: 22, spreadPitchDeg: 9, minSepDeg: 2 },
   tracking: { radius: 0.5, distance: 14, speedDegPerSec: 22, rangeYawDeg: 24, rangePitchDeg: 9, minHoldMs: 350, maxHoldMs: 1400 },
+  clusters: { total: 150, perWave: 25, startRadius: 0.32, endRadius: 0.08, clusterDeg: 7, distance: 14, spreadYawDeg: 24, spreadPitchDeg: 9 },
 };
+
+/** Clusters is a race to its kill count: a run ends at this time cap if the count is not reached first. */
+export const CLUSTERS_CAP_MS = 120000;
 
 /** Smallest radius any target has, shrinking included. */
 export const MIN_TARGET_RADIUS = 0.05;
@@ -99,6 +120,18 @@ export const PARAM_BOUNDS: { [D in DrillId]: { [K in keyof DrillParamsOf[D]]: Pa
     minHoldMs: { min: 50, max: 10000 },
     maxHoldMs: { min: 50, max: 10000 },
   },
+  // Clusters are many small targets close together: radius and distance bounds are tighter than the
+  // other drills', so each bound alone, with the other defaults, still fits the view.
+  clusters: {
+    total: { min: 10, max: 500, integer: true },
+    perWave: { min: 2, max: 40, integer: true },
+    startRadius: { min: MIN_TARGET_RADIUS, max: 0.5 },
+    endRadius: { min: MIN_TARGET_RADIUS, max: 0.5 },
+    clusterDeg: { min: 2, max: 15 },
+    distance: { min: 6, max: 16 },
+    spreadYawDeg: { min: 1, max: 35 },
+    spreadPitchDeg: { min: 1, max: 25 },
+  },
 };
 
 /**
@@ -120,6 +153,10 @@ export const PARAM_BOUNDS: { [D in DrillId]: { [K in keyof DrillParamsOf[D]]: Pa
  *   then raised to 2.2 radius if below it; if that raise breaks the view or the floor, cols, rows,
  *   spacingX, spacingY and radius fall back to the defaults together. Then live is clamped to
  *   cols * rows - 1 so a hit target always has a free cell to move to.
+ * - clusters: the largest wave (the larger of the two radii, with min(perWave, total) targets) must fit
+ *   the view and the floor wherever it is centred (see clusterFits); if not, perWave, startRadius,
+ *   endRadius, clusterDeg and distance fall back to the defaults together. The spreads are kept: each
+ *   wave caps its own centre to the room its size leaves (see createClusters).
  */
 export function resolveParams<D extends DrillId>(drill: D, partial?: Partial<DrillParamsOf[D]>): DrillParamsOf[D] {
   const def = DEFAULT_PARAMS[drill] as unknown as Record<string, number>;
@@ -178,8 +215,24 @@ export function resolveParams<D extends DrillId>(drill: D, partial?: Partial<Dri
     fitGrid(out, def);
     out.live = Math.min(out.live, out.cols * out.rows - 1);
   }
+  if (drill === 'clusters' && !clusterFits(out as unknown as ClustersParams)) {
+    for (const key of ['perWave', 'startRadius', 'endRadius', 'clusterDeg', 'distance']) out[key] = def[key];
+  }
   return out as unknown as DrillParamsOf[D];
 }
+
+/**
+ * Whether the largest wave of these clusters fits: its extent leaves room for a centre within the
+ * view's yaw, and between the floor and the view's pitch, for its targets' radius. Smaller waves
+ * then fit too (a smaller extent and a smaller radius only leave more room).
+ */
+export function clusterFits(p: ClustersParams): boolean {
+  const r = Math.max(p.startRadius, p.endRadius);
+  const fit = fitCluster(angularRadiusDeg(r, p.distance), Math.min(p.perWave, p.total), p.clusterDeg, FIT);
+  return viewYawLimitDeg(r, p.distance) - fit.extent >= 0 && minPitchDeg(r, p.distance) + fit.extent <= viewPitchLimitDeg(r, p.distance) - fit.extent;
+}
+
+const FIT: ClusterFit = { sep: 0, step: 0, jitter: 0, extent: 0 };
 
 /** Gridshot's view and spacing rules (see `resolveParams`), applied after the floor rule. */
 function fitGrid(out: Record<string, number>, def: Record<string, number>): void {
@@ -224,10 +277,10 @@ const within = (v: unknown, b: ParamBound): v is number => typeof v === 'number'
 /**
  * The run's modifiers: each numeric field as given if it is a finite number within its bounds,
  * else off (null); suddenDeath only for the literal true. Shrinking needs a lifetime, so shrinkTo
- * without one sets DEFAULT_SHRINK_LIFETIME_MS. Tracking always gets none.
+ * without one sets DEFAULT_SHRINK_LIFETIME_MS. Tracking and clusters always get none.
  */
 export function resolveModifiers(drill: DrillId, partial?: Partial<Modifiers>): Modifiers {
-  if (drill === 'tracking' || partial === null || typeof partial !== 'object') return { ...NO_MODIFIERS };
+  if (drill === 'tracking' || drill === 'clusters' || partial === null || typeof partial !== 'object') return { ...NO_MODIFIERS };
   const given = partial as Record<string, unknown>;
   const shrinkTo = within(given.shrinkTo, MODIFIER_BOUNDS.shrinkTo) ? given.shrinkTo : null;
   let lifetimeMs = within(given.lifetimeMs, MODIFIER_BOUNDS.lifetimeMs) ? given.lifetimeMs : null;

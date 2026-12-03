@@ -1,3 +1,4 @@
+import { createClusters } from './drills/clusters';
 import { createFlicks } from './drills/flicks';
 import { createGridshot } from './drills/gridshot';
 import { createPrecision } from './drills/precision';
@@ -19,6 +20,7 @@ const DRILLS: { [D in DrillId]: (cfg: RunConfig, rng: () => number, params: Dril
   flicks: createFlicks,
   precision: createPrecision,
   tracking: createTracking,
+  clusters: createClusters,
 };
 
 export class Run {
@@ -75,7 +77,7 @@ export class Run {
     if (t >= end) this.done = true;
   }
 
-  /** The drill ended itself (sudden death) on the current tick: nothing more reaches it. */
+  /** The drill ended itself (sudden death, the last clusters kill, its cap) on the current tick: nothing more reaches it. */
   private endEarly(): void {
     this.done = true;
     this.endedAtMs = this.ticks * TICK_MS;

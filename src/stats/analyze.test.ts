@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CLUSTERS_CAP_MS,
   DRILL_IDS,
   EYE,
   LogWriter,
@@ -57,7 +58,8 @@ function fuzzLog(cfg: RunConfig, seed: number, weird = false): RunLog {
       ({ yaw, pitch } = trackingAim(cfg.seed, t + TICK_MS, cfg.params));
     } else {
       const ts = run.targets();
-      const tg = ts[Math.floor(rand() * ts.length)];
+      // Clusters ends on its last kill with no targets left: keep sending input, aimed ahead.
+      const tg = ts.length > 0 ? ts[Math.floor(rand() * ts.length)] : { x: 0, y: EYE.y, z: -10 };
       ({ yaw, pitch } = anglesTo(tg.x, tg.y, tg.z));
     }
     const noise = rand() < 0.25 ? 12 : 1.2;
@@ -521,6 +523,73 @@ describe('kills and derived numbers', () => {
   });
 });
 
+describe('clusters', () => {
+  /** Hits every target in list order, every `gap` ms; a certain miss after every 11th hit. Stops at `kills` or the run's end. */
+  function clearLog(cfg: RunConfig, kills: number, gap: number): RunLog {
+    const run = new Run(cfg);
+    const w = new LogWriter(cfg);
+    let t = 0;
+    const send = (dx: number, dy: number, down: boolean) => {
+      t += gap / 2;
+      run.move(t, dx, dy);
+      w.move(t, dx, dy);
+      if (!down) return;
+      run.down(t);
+      w.down(t);
+    };
+    for (let i = 0; i < kills && !run.finished; i++) {
+      const tg = run.targets()[0];
+      const a = anglesTo(tg.x, tg.y, tg.z);
+      send(Math.round(-(a.yaw - run.aim.yaw) / cfg.degPerCount), Math.round(-(a.pitch - run.aim.pitch) / cfg.degPerCount), true);
+      if (i % 11 === 10) send(0, -1e6, true);
+    }
+    return w.finish();
+  }
+
+  it('analysis equals replay for a run that clears all 150, and ends at the last kill', () => {
+    const cfg: RunConfig = { drill: 'clusters', seed: 8, durationMs: CLUSTERS_CAP_MS, degPerCount: 0.01 };
+    const log = clearLog(cfg, 150, 260);
+    const a = analyzeRun(log);
+    const r = replay(log);
+    expect(a.result).toEqual(r);
+    checkInvariants(log, a);
+    expect(r.hits).toBe(150);
+    expect(r.shots).toBe(150 + 13);
+    expect(r.endedAtMs).toBeLessThan(cfg.durationMs);
+    expect(a.endedAtMs).toBe(r.endedAtMs);
+    expect(a.durationMs).toBe(CLUSTERS_CAP_MS);
+    expect(a.kills).toHaveLength(150);
+    expect(a.kills[149].t).toBeLessThanOrEqual(r.endedAtMs + TICK_MS);
+    expect(a.killsPerSec).toBeCloseTo(150 / (r.endedAtMs / 1000), 12);
+    expect(a.clicks.filter((c) => !c.hit)).toHaveLength(13);
+    expect(a.meanKillMs).not.toBeNull();
+    expect(a.consistency).not.toBeNull();
+    expect(r.score).toBe(Math.round((150 * (150 / 163) * 60000) / r.endedAtMs));
+  });
+
+  it('analysis equals replay at the cap, for custom params and fuzzed input', () => {
+    const capped: RunConfig = { drill: 'clusters', seed: 3, durationMs: CLUSTERS_CAP_MS, degPerCount: 0.01, params: { total: 500, perWave: 12 } };
+    const log = clearLog(capped, 60, 1000);
+    const a = analyzeRun(log);
+    expect(a.result).toEqual(replay(log));
+    checkInvariants(log, a);
+    expect(a.endedAtMs).toBe(CLUSTERS_CAP_MS);
+    expect(a.seconds).toHaveLength(120);
+    let ended = 0;
+    for (let k = 0; k < 6; k++) {
+      const total = 10 + 15 * k;
+      const cfg: RunConfig = { drill: 'clusters', seed: 40 + k, durationMs: 4000 + 1000 * k, degPerCount: 0.01, params: { total, perWave: 2 + 7 * k } };
+      const fuzzed = fuzzLog(cfg, k);
+      const b = analyzeRun(fuzzed);
+      expect(b.result).toEqual(replay(fuzzed));
+      checkInvariants(fuzzed, b);
+      if (b.result.hits === total) ended++;
+    }
+    // Some fuzzed runs reach their count and end early, with input still arriving after.
+    expect(ended).toBeGreaterThan(0);
+  });
+});
+
 describe('consistencyOf', () => {
   it('is 100 for identical samples', () => {
     expect(consistencyOf([200, 200, 200])).toBe(100);
@@ -560,6 +629,7 @@ describe('performance', () => {
     ['flicks', undefined],
     ['precision', { lifetimeMs: 800, shrinkTo: 0.5, moveDegPerSec: 20 }],
     ['tracking', undefined],
+    ['clusters', undefined],
   ] as const)('a busy 120 s %s run analyses quickly', (drill, modifiers) => {
     const log = busyLog(drill, modifiers);
     expect(log.n).toBeGreaterThan(25000);

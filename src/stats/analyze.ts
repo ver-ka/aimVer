@@ -5,6 +5,7 @@ import {
   aimDir,
   anglesTo,
   angularRadiusDeg,
+  createClusters,
   createFlicks,
   createGridshot,
   createPrecision,
@@ -101,6 +102,7 @@ const FACTORIES: { [D in DrillId]: (cfg: RunConfig, rng: () => number, params: D
   flicks: createFlicks,
   precision: createPrecision,
   tracking: createTracking,
+  clusters: createClusters,
 };
 
 /**

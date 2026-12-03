@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { anglesTo } from './math';
 import { Run } from './run';
-import { DRILL_IDS, NO_MODIFIERS, type DrillId, type Modifiers, type RunConfig, type RunResult } from './types';
+import { NO_MODIFIERS, type DrillId, type Modifiers, type RunConfig, type RunResult } from './types';
 import { trackingAim } from './drills/tracking';
 
 /**
@@ -49,7 +49,11 @@ function strip(r: RunResult): Record<string, unknown> {
   return o;
 }
 
-const CUSTOM: Record<DrillId, Record<string, number>> = {
+/** The drills captured: drills added since (clusters) are pinned by their own tests. */
+type Pinned = Exclude<DrillId, 'clusters'>;
+const PINNED: readonly Pinned[] = ['gridshot', 'flicks', 'precision', 'tracking'];
+
+const CUSTOM: Record<Pinned, Record<string, number>> = {
   gridshot: { cols: 4, rows: 3, spacingX: 1.6, spacingY: 1.2, radius: 0.4, distance: 14, live: 5 },
   flicks: { radius: 0.25, distance: 15, minDeg: 12, maxDeg: 36, maxPitchDeg: 10 },
   precision: { live: 4, radius: 0.2, distance: 12, spreadYawDeg: 15, spreadPitchDeg: 5, minSepDeg: 3 },
@@ -60,13 +64,13 @@ const CUSTOM: Record<DrillId, Record<string, number>> = {
  * Defaults at capture time that have since changed (rules version 5 widened precision's spread), so
  * the fixture keeps pinning the drill logic itself. Drills not listed still run with the current defaults.
  */
-const CAPTURE_DEFAULTS: Partial<Record<DrillId, Record<string, number>>> = {
+const CAPTURE_DEFAULTS: Partial<Record<Pinned, Record<string, number>>> = {
   precision: { live: 6, radius: 0.14, distance: 14, spreadYawDeg: 9, spreadPitchDeg: 6, minSepDeg: 2 },
 };
 
 interface Case { seed: number; short: Record<string, unknown>; long: Record<string, unknown>; snaps: number[][] }
 
-const cfgOf = (drill: DrillId, c: Case, modifiers?: Partial<Modifiers>): RunConfig => ({
+const cfgOf = (drill: Pinned, c: Case, modifiers?: Partial<Modifiers>): RunConfig => ({
   drill,
   seed: c.seed,
   durationMs: 8000,
@@ -87,7 +91,7 @@ const OFF: (Partial<Modifiers> | undefined)[] = [
 const ALL_ON: Partial<Modifiers> = { lifetimeMs: 300, shrinkTo: 0.2, moveDegPerSec: 60, suddenDeath: true };
 
 describe('unmodified runs match the pre-modifier fixture', () => {
-  it.each(DRILL_IDS)('%s: target snapshots after every event and the results', (drill) => {
+  it.each(PINNED)('%s: target snapshots after every event and the results', (drill) => {
     for (const c of FIXTURE[drill]) {
       const cfg = cfgOf(drill, c);
       const short = drive(cfg, 20, true);
@@ -97,7 +101,7 @@ describe('unmodified runs match the pre-modifier fixture', () => {
     }
   });
 
-  it.each(DRILL_IDS)('%s: the same with modifiers given but off, ending at the duration', (drill) => {
+  it.each(PINNED)('%s: the same with modifiers given but off, ending at the duration', (drill) => {
     const sets = drill === 'tracking' ? [...OFF, ALL_ON] : OFF;
     for (const c of FIXTURE[drill]) {
       for (const mods of sets) {
@@ -115,7 +119,7 @@ describe('unmodified runs match the pre-modifier fixture', () => {
 });
 
 /** Seeds 1 and 77 with default params (CAPTURE_DEFAULTS where they changed), seed 5 with CUSTOM. Each snapshot row is id, x, y, z, r per target. Results: 20 steps (short) and 300 steps (long). */
-const FIXTURE: Record<DrillId, Case[]> = {
+const FIXTURE: Record<Pinned, Case[]> = {
   gridshot: [
     {
       seed: 1,
