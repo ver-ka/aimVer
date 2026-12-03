@@ -2,16 +2,16 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { startSession, type SessionEnd } from '../../../game/session';
-import { bestAfterSave, formatScore, runVerticalFov, summaryOf } from '../../../game/setup';
+import { bestAfterSave, formatScore, runLengthMs, runVerticalFov, summaryOf } from '../../../game/setup';
 import type { Arena } from '../../../render/arena';
 import { degPerCount } from '../../../sens';
-import { resolveParams, Run, type DrillId, type RunConfig } from '../../../sim';
+import { DEFAULT_PARAMS, resolveParams, Run, type DrillId, type RunConfig } from '../../../sim';
 import { analyzeRun, type RunAnalysis } from '../../../stats';
 import { activeMouse, bestScore, saveRun, type Settings } from '../../../store';
 import { Hud } from '../../components/Hud';
 import { elementsOrUnlock, lockForRun, randomSeed, readMode, sessionDeps, usePlayEngine, usePlayKeys, type View } from '../engine';
 import { ResultNumbers, RunDetail, RunResultPanel } from '../result/RunDetail';
-import { lengthLabel } from '../result/stats';
+import { runLabel } from '../result/stats';
 import { Stage, StartOverlay } from '../ui';
 import { getSettings } from '../../components/useSettings';
 
@@ -40,7 +40,7 @@ function analysisOf(end: Extract<SessionEnd, { kind: 'finished' }>): RunAnalysis
 export default function PlayClient({ drill }: { drill: DrillId }) {
   const [mode] = useState(readMode);
   const [initialSettings] = useState(getSettings);
-  const durationMs = mode.ms ?? initialSettings.durationMs;
+  const durationMs = runLengthMs(drill, initialSettings.durationMs, mode.ms);
 
   const stage = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -109,7 +109,7 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
     const cfg: RunConfig = {
       drill,
       seed: mode.e2e ? mode.seed : randomSeed(),
-      durationMs: mode.ms ?? settings.durationMs,
+      durationMs: runLengthMs(drill, settings.durationMs, mode.ms),
       degPerCount: degPerCount(settings.cm360, activeMouse(settings).dpi),
       // Written out so the stored log replays the same after the defaults are retuned.
       params: resolveParams(drill),
@@ -134,13 +134,23 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
       rawMissing={rawMissing}
       debug={debug}
       stats={stats}
-      hud={<Hud drill={drill} durationMs={durationMs} time={time} primary={primary} secondary={secondary} hidden={view === 'result'} />}
+      hud={
+        <Hud
+          drill={drill}
+          durationMs={durationMs}
+          kills={DEFAULT_PARAMS.clusters.total}
+          time={time}
+          primary={primary}
+          secondary={secondary}
+          hidden={view === 'result'}
+        />
+      }
     >
       {view === 'overlay' && (
         <StartOverlay heading={drill} ready={ready} onStart={startNow} best={best === null ? null : formatScore(drill, best)} />
       )}
       {view === 'result' && result && (
-        <RunResultPanel heading={result.drill} note={lengthLabel(result.durationMs)} onRestart={startNow}>
+        <RunResultPanel heading={result.drill} note={runLabel(result.drill, result.durationMs)} onRestart={startNow}>
           <RunDetail
             analysis={result.analysis}
             numbers={

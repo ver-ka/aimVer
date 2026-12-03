@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { formatScore } from '../../../game/setup';
 import { DRILL_IDS, LogWriter, Run, anglesTo, type DrillId } from '../../../sim';
 import { analyzeRun, type RunAnalysis } from '../../../stats';
-import { bestDiff, clockLabel, formatDiff, formatSignedDiff, lengthLabel, scoreParts, secondaryStats } from './stats';
+import { bestDiff, clockLabel, formatDiff, formatSignedDiff, lengthLabel, runLabel, scoreParts, secondaryStats } from './stats';
 
 function analysis(drill: DrillId, over: Partial<RunAnalysis>): RunAnalysis {
   return {
@@ -61,6 +61,25 @@ describe('secondaryStats', () => {
       ['consistency', 'consistency', '81', '%'],
     ]);
   });
+  it('clusters: time to the end, hits, misses, kill, consistency', () => {
+    const a = analysis('clusters', {
+      result: { drill: 'clusters', durationMs: 120000, score: 175, hits: 150, shots: 158, accuracy: 150 / 158, endedAtMs: 48764 },
+      endedAtMs: 48764,
+      durationMs: 120000,
+      killsPerSec: 3.076,
+      meanKillMs: 325.09,
+      consistency: 61.2,
+    });
+    expect(shown(secondaryStats(a))).toEqual([
+      ['time', 'time', '48.8', 's'],
+      ['hits', 'hits', '150', ''],
+      ['misses', 'misses', '8', ''],
+      ['kill', 'kill time', '325', 'ms'],
+      ['consistency', 'consistency', '61', '%'],
+    ]);
+    // Not cleared: the time is the cap.
+    expect(secondaryStats(analysis('clusters', { endedAtMs: 120000 }))[0].value).toBe('120.0');
+  });
   it('tracking: best second, streak, consistency', () => {
     const a = analysis('tracking', { bestSecond: 96.4, longestStreakS: 3.416, consistency: 88.2 });
     expect(shown(secondaryStats(a))).toEqual([
@@ -117,7 +136,7 @@ describe('secondaryStats', () => {
       }
       const cells = secondaryStats(analyzeRun(w.finish()));
       expect(cells.length).toBe(drill === 'tracking' ? 3 : drill === 'flicks' ? 6 : 5);
-      if (drill !== 'tracking') expect(cells[0].value).toBe('6');
+      if (drill !== 'tracking') expect(cells.find((c) => c.key === 'hits')!.value).toBe('6');
     }
   });
 });
@@ -150,6 +169,14 @@ describe('scoreParts', () => {
       const p = scoreParts(drill, 12.345);
       expect(p.figure + p.unit).toBe(formatScore(drill, 12.345));
     }
+  });
+});
+
+describe('runLabel', () => {
+  it('a run length in seconds; clusters, a race to its count, by the count', () => {
+    expect(runLabel('gridshot', 30000)).toBe('30 s');
+    expect(runLabel('tracking', 15000)).toBe('15 s');
+    expect(runLabel('clusters', 120000)).toBe('150 kills');
   });
 });
 

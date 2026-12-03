@@ -188,6 +188,68 @@ describe('startSession', () => {
     expect(h.hud.secondary.textContent).toBe('50%');
   });
 
+  it('shows kills of the count, the time so far counting up, and accuracy for clusters', () => {
+    const h = harness({ drill: 'clusters', seed: 7, durationMs: 120000, degPerCount: 0.01 });
+    expect(h.hud.primary.textContent).toBe('0 / 150');
+    expect(h.hud.time.textContent).toBe('0.0');
+    h.input.emitMove(START + 1, 0, 0);
+    h.frame(START + 16);
+    expect(h.hud.time.textContent).toBe('0.0');
+    let aim = { yaw: 0, pitch: 0 };
+    const hitFirst = (ts: number) => {
+      const t = h.targets()[0];
+      const want = anglesTo(t.x, t.y, t.z);
+      const dx = Math.round(-(want.yaw - aim.yaw) / 0.01);
+      const dy = Math.round(-(want.pitch - aim.pitch) / 0.01);
+      h.input.emitMove(ts, dx, dy);
+      aim = { yaw: aim.yaw - dx * 0.01, pitch: aim.pitch - dy * 0.01 };
+      h.input.emitDown(ts + 1);
+    };
+    hitFirst(START + 100);
+    hitFirst(START + 200);
+    h.input.emitMove(START + 300, 0, -100000);
+    aim = { yaw: aim.yaw, pitch: Math.min(89, aim.pitch + 1000) };
+    h.input.emitDown(START + 301); // straight up: a miss
+    h.frame(START + 1250);
+    expect(h.hud.primary.textContent).toBe('2 / 150');
+    expect(h.hud.secondary.textContent).toBe('67%');
+    expect(h.hud.time.textContent).toBe('1.2');
+    h.frame(START + 61049);
+    expect(h.hud.time.textContent).toBe('61.0');
+  });
+
+  it('ends clusters on the last kill, inside the click, and shows the count and time it ended at', () => {
+    const cfg: RunConfig = { drill: 'clusters', seed: 3, durationMs: 120000, degPerCount: 0.01, params: { total: 12, perWave: 4 } };
+    const h = harness(cfg);
+    expect(h.hud.primary.textContent).toBe('0 / 12');
+    h.input.emitMove(START + 1, 0, 0);
+    h.frame(START + 16);
+    const mirror = new Run(cfg);
+    let ts = START + 20;
+    for (let i = 0; i < 12; i++) {
+      const t = mirror.targets()[0];
+      const want = anglesTo(t.x, t.y, t.z);
+      const dx = Math.round(-(want.yaw - mirror.aim.yaw) / 0.01);
+      const dy = Math.round(-(want.pitch - mirror.aim.pitch) / 0.01);
+      mirror.move(ts - START, dx, dy);
+      expect(mirror.down(ts - START + 1)).toBe(true);
+      h.input.emitMove(ts, dx, dy);
+      h.input.emitDown(ts + 1);
+      ts += 333;
+    }
+    h.input.emitDown(ts); // after the end: neither logged nor applied
+    h.frame(ts + 10);
+    expect(h.ends).toHaveLength(1);
+    const end = h.ends[0];
+    if (end.kind !== 'finished') throw new Error('expected finished');
+    expect(end.result).toMatchObject({ hits: 12, shots: 12 });
+    expect(end.result.endedAtMs).toBe(mirror.result().endedAtMs);
+    expect(end.result.endedAtMs).toBeLessThan(4000);
+    expect(replay(end.log)).toEqual(end.result);
+    expect(h.hud.primary.textContent).toBe('12 / 12');
+    expect(h.hud.time.textContent).toBe((Math.floor(end.result.endedAtMs / 100) / 10).toFixed(1));
+  });
+
   it('pops at the hit target as it was before the hit, and never on a miss', () => {
     for (const drill of ['gridshot', 'flicks', 'precision'] as const) {
       const h = harness({ ...gridshot, drill });

@@ -115,8 +115,8 @@ export function markerColour(d: ResolvedDisplay): string {
   return best;
 }
 
-/** Target meshes: the most live targets any drill's parameters allow. */
-const POOL = Math.max(PARAM_BOUNDS.gridshot.live.max, PARAM_BOUNDS.precision.live.max);
+/** Target meshes: the most live targets any drill's parameters allow (a whole clusters wave). */
+const POOL = Math.max(PARAM_BOUNDS.gridshot.live.max, PARAM_BOUNDS.precision.live.max, PARAM_BOUNDS.clusters.perWave.max);
 /** Ring thickness as a share of its outer radius. */
 const POP_INNER = 0.78;
 const DEG = Math.PI / 180;

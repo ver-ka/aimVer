@@ -1,18 +1,27 @@
 import { playlistTotal, presetHash, stepRating, type Preset } from '../preset';
 import { DEFAULT_FOV, FREE_FOV_MAX, FREE_FOV_MIN, getGame, verticalFovDeg } from '../sens';
-import { DRILL_IDS, RULES_VERSION, type DrillId, type RunConfig, type RunLog, type RunResult } from '../sim';
+import { CLUSTERS_CAP_MS, DRILL_IDS, RULES_VERSION, type DrillId, type RunConfig, type RunLog, type RunResult } from '../sim';
 import { activeMouse, type PlaylistResult, type RunSummary, type Settings } from '../store';
 
 export function isDrill(s: string): s is DrillId {
   return (DRILL_IDS as readonly string[]).includes(s);
 }
 
-/** Gridshot and precision score whole points; flicks scores throughput and tracking a percentage. */
+/** Gridshot, precision and clusters score whole points; flicks scores throughput and tracking a percentage. */
 export function scoresPoints(drill: DrillId): boolean {
-  return drill === 'gridshot' || drill === 'precision';
+  return drill === 'gridshot' || drill === 'precision' || drill === 'clusters';
 }
 
-/** The score's number alone: gridshot and precision whole points, flicks two decimals, tracking one. */
+/**
+ * A run's planned length: the chosen length, except clusters, whose length is its time cap (it is a
+ * race to a kill count, so the length setting does not apply). `override` is the e2e `ms`.
+ */
+export function runLengthMs(drill: DrillId, chosenMs: number, override: number | null = null): number {
+  if (override !== null) return override;
+  return drill === 'clusters' ? CLUSTERS_CAP_MS : chosenMs;
+}
+
+/** The score's number alone: gridshot, precision and clusters whole points, flicks two decimals, tracking one. */
 export function formatScoreFigure(drill: DrillId, score: number): string {
   if (drill === 'flicks') return score.toFixed(2);
   if (drill === 'tracking') return score.toFixed(1);

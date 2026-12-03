@@ -1,7 +1,7 @@
 import type { Sfx } from '../audio/sfx';
 import type { InputSink, InputSource } from '../input';
 import type { Arena } from '../render/arena';
-import { aimDir, LogWriter, rayHitsSphere, Run, type RunConfig, type RunLog, type RunResult, type Vec3 } from '../sim';
+import { aimDir, LogWriter, rayHitsSphere, resolveParams, Run, type ClustersParams, type RunConfig, type RunLog, type RunResult, type Vec3 } from '../sim';
 import { scoresPoints } from './setup';
 
 export type SessionEnd = { kind: 'finished'; result: RunResult; log: RunLog; raw: boolean } | { kind: 'aborted' };
@@ -57,8 +57,10 @@ export function startSession(
   const run = new Run(cfg);
   const log = new LogWriter(cfg, Math.ceil((cfg.durationMs / 1000) * 10000) + 1024);
   const tracking = cfg.drill === 'tracking';
+  // Clusters shows kills of its count and the time so far, counting up: the run ends on the count.
+  const clusters = cfg.drill === 'clusters';
   // Gridshot and precision show their running points; flicks shows hits (its score needs the whole run).
-  const points = scoresPoints(cfg.drill);
+  const points = scoresPoints(cfg.drill) && !clusters;
   const startTs = deps.now();
 
   let live = true;
@@ -79,10 +81,16 @@ export function startSession(
   let aimedZ = 0;
   let aimedR = 0;
 
-  // Remaining time in tenths of a second, formatted up front so the frame never builds a string.
+  // Remaining (clusters: elapsed) time in tenths of a second, formatted up front so the frame never builds a string.
   const tenths = Math.ceil(cfg.durationMs / 100);
   const timeText: string[] = [];
   for (let n = 0; n <= tenths; n++) timeText.push((n / 10).toFixed(1));
+  // Clusters: `47 / 150` for every kill count, likewise up front.
+  const killText: string[] = [];
+  if (clusters) {
+    const total = resolveParams('clusters', cfg.params as Partial<ClustersParams> | undefined).total;
+    for (let n = 0; n <= total; n++) killText.push(`${n} / ${total}`);
+  }
   let shownTenths = -1;
   let shownShots = -1;
   let shownHits = -1;
@@ -158,7 +166,7 @@ export function startSession(
 
   const writeHud = (t: number): void => {
     const remaining = cfg.durationMs - t;
-    const n = remaining > 0 ? Math.ceil(remaining / 100) : 0;
+    const n = clusters ? (t > 0 ? Math.min(tenths, Math.floor(t / 100)) : 0) : remaining > 0 ? Math.ceil(remaining / 100) : 0;
     if (n !== shownTenths) {
       shownTenths = n;
       hud.time.textContent = timeText[n];
@@ -180,7 +188,7 @@ export function startSession(
     const primary = points ? run.liveScore() : hits;
     if (primary !== shownScore) {
       shownScore = primary;
-      hud.primary.textContent = String(primary);
+      hud.primary.textContent = clusters ? killText[Math.min(primary, killText.length - 1)] : String(primary);
     }
     if (shots !== shownShots || hits !== shownHits) {
       shownShots = shots;
@@ -231,8 +239,8 @@ export function startSession(
 
   // Start from this run's zeroes, whatever the elements showed before (a previous step, a late
   // render). The caches stay unset, so the first frame writes every element again regardless.
-  hud.time.textContent = timeText[tenths];
-  hud.primary.textContent = tracking ? '0%' : '0';
+  hud.time.textContent = timeText[clusters ? 0 : tenths];
+  hud.primary.textContent = tracking ? '0%' : clusters ? killText[0] : '0';
   hud.secondary.textContent = tracking ? '' : '0%';
   unsubscribeLost = input.onLockLost(() => {
     if (!live) return;

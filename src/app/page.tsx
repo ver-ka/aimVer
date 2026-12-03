@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { runLengthMs } from '../game/setup';
 import { DRILL_IDS, type DrillId } from '../sim';
 import { bestScore, type Settings } from '../store';
 import { DrillCard } from './components/DrillCard';
@@ -18,7 +19,8 @@ export default function Home() {
   useEffect(() => {
     if (durationMs === undefined) return;
     let cancelled = false;
-    Promise.all(DRILL_IDS.map((d) => bestScore(d, durationMs))).then((scores) => {
+    // Clusters' best is at its own fixed length (its cap), whatever length is chosen here.
+    Promise.all(DRILL_IDS.map((d) => bestScore(d, runLengthMs(d, durationMs)))).then((scores) => {
       if (cancelled) return;
       const bests: Bests = {};
       DRILL_IDS.forEach((d, i) => (bests[d] = scores[i]));

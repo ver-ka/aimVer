@@ -1,5 +1,5 @@
 import { formatScore, formatScoreFigure } from '../../../game/setup';
-import type { DrillId } from '../../../sim';
+import { DEFAULT_PARAMS, type DrillId } from '../../../sim';
 import type { RunAnalysis } from '../../../stats';
 
 // What the result view prints: the per-drill secondary numbers, the difference to the best, the
@@ -24,6 +24,7 @@ function cell(key: string, label: string, v: number | null, digits: number, unit
 
 /**
  * The secondary row for a run:
+ * clusters: time to the end (s: the last kill, or the cap), hits, misses, kill time (ms), consistency;
  * gridshot, precision: hits, misses, kills/s, kill time (ms), consistency;
  * flicks: hits, misses, throughput (bits/s), flick time (ms), error (deg), consistency;
  * tracking: best second (%), streak (s), consistency.
@@ -46,7 +47,9 @@ export function secondaryStats(a: RunAnalysis): StatCell[] {
       consistency,
     ];
   }
-  return [hits, misses, cell('kps', 'kills/s', a.killsPerSec, 1), cell('kill', 'kill time', a.meanKillMs, 0, 'ms'), consistency];
+  const kill = cell('kill', 'kill time', a.meanKillMs, 0, 'ms');
+  if (a.drill === 'clusters') return [cell('time', 'time', a.endedAtMs / 1000, 1, 's'), hits, misses, kill, consistency];
+  return [hits, misses, cell('kps', 'kills/s', a.killsPerSec, 1), kill, consistency];
 }
 
 /** This run's score less the previous best; null without a previous best. */
@@ -86,4 +89,9 @@ export function clockLabel(ms: number): string {
 export function lengthLabel(ms: number): string {
   const s = ms / 1000;
   return `${Number.isInteger(s) ? s : Number(s.toFixed(1))} s`;
+}
+
+/** A single-drill run's length as shown: its seconds, or for clusters (a race to a count) the count, `150 kills`. */
+export function runLabel(drill: DrillId, ms: number): string {
+  return drill === 'clusters' ? `${DEFAULT_PARAMS.clusters.total} kills` : lengthLabel(ms);
 }

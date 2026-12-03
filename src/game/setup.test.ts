@@ -13,13 +13,16 @@ import {
   isDrill,
   playlistRecord,
   ratePlaylist,
+  runLengthMs,
   runVerticalFov,
   scoreUnit,
+  scoresPoints,
   summaryOf,
 } from './setup';
 
 describe('isDrill', () => {
-  it('accepts the four drills only', () => {
+  it('accepts the five drills only', () => {
+    expect(isDrill('clusters')).toBe(true);
     expect(isDrill('gridshot')).toBe(true);
     expect(isDrill('flicks')).toBe(true);
     expect(isDrill('precision')).toBe(true);
@@ -49,6 +52,24 @@ describe('formatScoreFigure and scoreUnit', () => {
     expect(scoreUnit('precision')).toBe('points');
     expect(scoreUnit('flicks')).toBe('bits/s');
     expect(scoreUnit('tracking')).toBe('% on target');
+  });
+});
+
+describe('clusters', () => {
+  it('scores whole points', () => {
+    expect(scoresPoints('clusters')).toBe(true);
+    expect(formatScore('clusters', 187.4)).toBe('187');
+    expect(formatScoreFigure('clusters', 187.6)).toBe('188');
+    expect(scoreUnit('clusters')).toBe('points');
+  });
+
+  it('plays to its 120 s cap whatever the chosen length; the test override still applies', () => {
+    for (const ms of [15000, 30000, 60000]) {
+      expect(runLengthMs('clusters', ms)).toBe(120000);
+      expect(runLengthMs('gridshot', ms)).toBe(ms);
+    }
+    expect(runLengthMs('clusters', 30000, 4000)).toBe(4000);
+    expect(runLengthMs('flicks', 30000, 4000)).toBe(4000);
   });
 });
 
