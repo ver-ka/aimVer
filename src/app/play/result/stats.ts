@@ -1,7 +1,6 @@
 import { formatScore, formatScoreFigure } from '../../../game/setup';
 import type { DrillId } from '../../../sim';
-import { consistencyOf, type RunAnalysis } from '../../../stats';
-import { flickPoints } from './geometry';
+import type { RunAnalysis } from '../../../stats';
 
 // What the result view prints: the per-drill secondary numbers, the difference to the best, the
 // run's length. Pure; labels and numbers only.
@@ -38,17 +37,13 @@ export function secondaryStats(a: RunAnalysis): StatCell[] {
   const hits = cell('hits', 'hits', r.hits, 0);
   const misses = cell('misses', 'misses', r.shots - r.hits, 0);
   if (a.drill === 'flicks') {
-    // Flick time and its consistency leave out the opening centre hit, as the graph does (see
-    // flickPoints): it is the time from the run's start, not a flick.
-    const times = flickPoints(a).map((p) => p.y);
-    const mean = times.length === 0 ? null : times.reduce((x, y) => x + y, 0) / times.length;
     return [
       hits,
       misses,
       cell('throughput', 'throughput', r.throughput ?? null, 2, 'bits/s'),
-      cell('flick', 'flick time', mean, 0, 'ms'),
+      cell('flick', 'flick time', a.meanKillMs, 0, 'ms'),
       cell('error', 'error', a.meanErrDeg, 2, '°'),
-      cell('consistency', 'consistency', consistencyOf(times), 0, '%'),
+      consistency,
     ];
   }
   return [hits, misses, cell('kps', 'kills/s', a.killsPerSec, 1), cell('kill', 'kill time', a.meanKillMs, 0, 'ms'), consistency];

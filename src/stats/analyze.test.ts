@@ -95,6 +95,15 @@ function checkInvariants(log: RunLog, a: RunAnalysis): void {
     expect(sum(a.seconds.map((s) => s.misses))).toBe(r.shots - r.hits);
   }
   expect(a.kills.length).toBe(r.hits);
+  a.kills.forEach((k, i) => {
+    if (log.cfg.drill !== 'flicks') expect(k.flickMs).toBeNull();
+    else if (i > 0) {
+      // Every flicks hit after the first is a flick, timed from a spawn at or after the previous hit.
+      expect(k.flickMs).not.toBeNull();
+      expect(k.flickMs!).toBeGreaterThanOrEqual(0);
+      expect(k.flickMs!).toBeLessThanOrEqual(k.gapMs);
+    }
+  });
   expect(a.clicks.filter((c) => c.hit).length).toBe(r.hits);
   expect(a.clicks.length).toBeLessThanOrEqual(r.shots);
   if (log.cfg.drill === 'tracking') {
@@ -302,10 +311,9 @@ describe('click offsets', () => {
     expect(right.dx).toBeCloseTo(Math.acos(Math.cos(pitch * D) ** 2 * Math.cos(D) + Math.sin(pitch * D) ** 2) / D, 3);
   });
 
-  it('records the target the drill hit, not just the nearest', () => {
+  it('invariant: every hit lies within its target (normalised offset at most 1)', () => {
     const g: RunConfig = { drill: 'gridshot', seed: 4, durationMs: 3000, degPerCount: 0.01 };
-    const log = fuzzLog(g, 77);
-    const a = analyzeRun(log);
+    const a = analyzeRun(fuzzLog(g, 77));
     expect(a.clicks.some((c) => c.hit)).toBe(true);
     for (const c of a.clicks) if (c.hit) expect(Math.hypot(c.nx!, c.ny!)).toBeLessThanOrEqual(1 + 1e-9);
   });
@@ -417,13 +425,79 @@ describe('kills and derived numbers', () => {
     // there misses (the next target is an outer one).
     const log = scripted({ drill: 'flicks', seed: 2, durationMs: 2000, degPerCount: 0.01 }, [[400], [900]]);
     const a = analyzeRun(log);
-    expect(a.kills).toEqual([{ t: 400, gapMs: 400 }]);
-    expect(a.meanKillMs).toBe(400);
+    // The opening centre hit is no flick: no flick time, and left out of the flick numbers.
+    expect(a.kills).toEqual([{ t: 400, gapMs: 400, flickMs: null }]);
+    expect(a.meanKillMs).toBeNull();
     expect(a.killsPerSec).toBeCloseTo(0.5, 12);
     expect(a.consistency).toBeNull();
     expect(a.clicks.map((c) => c.hit)).toEqual([true, false]);
-    expect(a.meanErrDeg).toBeCloseTo(0, 9);
-    expect(a.bias!.nx).toBeCloseTo(0, 9);
+    expect(a.meanErrDeg).toBeNull();
+    expect(a.bias).toBeNull();
+  });
+
+  it('flicks with lifetime: a flick is timed from its target appearing, not from the previous hit', () => {
+    // Hits at 201 (the opening centre hit), 401, 3001 and 3151; between 401 and 3001 the centre
+    // target and then an outer one expire unhit, each after 1000 ms.
+    const cfg: RunConfig = { drill: 'flicks', seed: 6, durationMs: 4000, degPerCount: 0.01, modifiers: { lifetimeMs: 1000 } };
+    const mirror = new Run(cfg);
+    const w = new LogWriter(cfg);
+    for (const t of [201, 401, 3001, 3151]) {
+      mirror.advance(t - 1);
+      const tg = mirror.targets()[0];
+      const c = anglesTo(tg.x, tg.y, tg.z);
+      const dx = Math.round(-(c.yaw - mirror.aim.yaw) / cfg.degPerCount);
+      const dy = Math.round(-(c.pitch - mirror.aim.pitch) / cfg.degPerCount);
+      mirror.move(t - 1, dx, dy);
+      w.move(t - 1, dx, dy);
+      mirror.down(t);
+      w.down(t);
+    }
+    const log = w.finish();
+    const a = analyzeRun(log);
+    expect(a.result).toEqual(replay(log));
+    expect(a.result.hits).toBe(4);
+    expect(a.result.shots).toBe(6);
+    expect(a.kills.map((k) => k.t)).toEqual([201, 401, 3001, 3151]);
+    expect(a.kills.map((k) => k.gapMs)).toEqual([201, 200, 2600, 150]);
+    const f = a.kills.map((k) => k.flickMs);
+    expect(f[0]).toBeNull();
+    expect(f[1]).toBe(200);
+    // The centre target appears when the outer one expires, 2000 ms (to the tick) after the hit at 401.
+    expect(Math.abs(f[2]! - 600)).toBeLessThanOrEqual(TICK_MS);
+    expect(f[3]).toBe(150);
+    const times = [f[1]!, f[2]!, f[3]!];
+    expect(a.meanKillMs).toBeCloseTo(sum(times) / 3, 9);
+    expect(a.meanKillMs!).toBeLessThan(400);
+    expect(a.consistency).toBeCloseTo(consistencyOf(times)!, 12);
+    expect(a.consistency!).toBeGreaterThan(30);
+    // Error and bias over the same three flicks.
+    const flickHits = a.clicks.filter((c) => c.hit).slice(1);
+    expect(a.meanErrDeg).toBeCloseTo(sum(flickHits.map((c) => Math.hypot(c.dx, c.dy))) / 3, 12);
+    expect(a.bias!.nx).toBeCloseTo(sum(flickHits.map((c) => c.nx!)) / 3, 12);
+  });
+
+  it('flicks: the first hit is a flick when a target expired before it', () => {
+    // The centre target expires at 1000 unhit; the outer one that replaces it is hit at 1300.
+    const cfg: RunConfig = { drill: 'flicks', seed: 6, durationMs: 3000, degPerCount: 0.01, modifiers: { lifetimeMs: 1000 } };
+    const mirror = new Run(cfg);
+    mirror.advance(1299);
+    const tg = mirror.targets()[0];
+    const c = anglesTo(tg.x, tg.y, tg.z);
+    const dx = Math.round(-c.yaw / cfg.degPerCount);
+    const dy = Math.round(-c.pitch / cfg.degPerCount);
+    const a = analyzeRun(scripted(cfg, [[1299, dx, dy], [1300]]));
+    expect(a.result.hits).toBe(1);
+    expect(a.kills).toHaveLength(1);
+    expect(a.kills[0].gapMs).toBe(1300);
+    expect(Math.abs(a.kills[0].flickMs! - 300)).toBeLessThanOrEqual(TICK_MS);
+    expect(a.meanKillMs).toBe(a.kills[0].flickMs);
+    expect(a.meanErrDeg).not.toBeNull();
+  });
+
+  it('flick times are null for the other drills', () => {
+    const a = analyzeRun(fuzzLog({ drill: 'gridshot', seed: 11, durationMs: 3000, degPerCount: 0.01 }, 5));
+    expect(a.kills.length).toBeGreaterThan(0);
+    expect(a.kills.every((k) => k.flickMs === null)).toBe(true);
   });
 
   it('derives the summary numbers from kills and clicks', () => {

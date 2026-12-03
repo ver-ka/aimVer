@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { formatRating } from '../../../game/setup';
 import type { DrillId } from '../../../sim';
 import type { RunAnalysis } from '../../../stats';
@@ -66,11 +66,25 @@ export function PlaylistResult(props: { rows: StepRow[]; total: number; best: nu
   const diff = bestDiff(props.previous, props.total);
   const row = rows[Math.min(selected, rows.length - 1)];
 
-  const move = (i: number, by: number) => {
-    const j = Math.max(0, Math.min(rows.length - 1, i + by));
-    setSelected(j);
-    buttons.current[j]?.focus();
-  };
+  // Up and down select the previous or next step from anywhere on the page (Tab restarts, so the
+  // rows cannot be tabbed to). Focus follows only if it was on a row.
+  const count = rows.length;
+  const current = useRef(0);
+  useEffect(() => {
+    current.current = selected;
+  }, [selected]);
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.code !== 'ArrowUp' && ev.code !== 'ArrowDown') return;
+      ev.preventDefault();
+      const j = Math.max(0, Math.min(count - 1, current.current + (ev.code === 'ArrowDown' ? 1 : -1)));
+      const focused = buttons.current.some((b) => b !== null && b === document.activeElement);
+      setSelected(j);
+      if (focused) buttons.current[j]?.focus();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [count]);
 
   return (
     <>
@@ -98,12 +112,6 @@ export function PlaylistResult(props: { rows: StepRow[]; total: number; best: nu
               data-testid="result-row"
               aria-pressed={i === selected}
               onClick={() => setSelected(i)}
-              onKeyDown={(ev) => {
-                if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
-                  ev.preventDefault();
-                  move(i, ev.key === 'ArrowDown' ? 1 : -1);
-                }
-              }}
             >
               <span className="pr-idx">{i + 1}</span>
               <span className="pr-drill">{r.drill}</span>

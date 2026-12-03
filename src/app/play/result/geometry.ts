@@ -94,35 +94,32 @@ export function groupSize(n: number): number {
   return Math.max(1, Math.ceil(n / MAX_POINTS));
 }
 
-/** Index of the one-second bucket a time falls in, as the analysis files it (k covers (1000k, 1000(k+1)]). */
-function bucketOf(t: number, n: number): number {
-  const k = t > 0 ? Math.ceil(t / 1000) - 1 : 0;
-  return k < n - 1 ? k : n - 1;
-}
-
 /**
- * Flicks: each flick's time (the gap before its hit, ms) at the time of the hit.
- *
- * The first target of a flicks run is always the centre one, and the aim starts on it, so the first
- * hit is the opening centre hit: its gap is the time from the run's start, not a flick, and the drill
- * records no trial for it either. It is dropped, unless a target expired before it (lifetime
- * modifier): then the centre target is gone and the first hit was a real flick. Expiries are the
- * misses that are not clicks; they are only known per second, so an expiry later in the same second
- * as the first hit also keeps it (a rare, harmless extra point).
+ * Flicks: each flick's time (from its target's appearance to the hit, ms) at the time of the hit:
+ * the kills' `flickMs`, so the opening centre hit, which is no flick, is left out (see RunAnalysis).
  */
 export function flickPoints(a: RunAnalysis): Pt[] {
-  if (a.kills.length === 0) return [];
-  const n = a.seconds.length;
-  let dropFirst = true;
-  if (n > 0) {
-    const k = bucketOf(a.kills[0].t, n);
-    let misses = 0;
-    for (let i = 0; i <= k; i++) misses += a.seconds[i].misses;
-    let missClicks = 0;
-    for (const c of a.clicks) if (!c.hit && bucketOf(c.t, n) <= k) missClicks++;
-    dropFirst = misses - missClicks <= 0;
+  const out: Pt[] = [];
+  for (const k of a.kills) if (k.flickMs !== null) out.push({ x: k.t / 1000, y: k.flickMs });
+  return out;
+}
+
+/** The flick axis covers at least this much, so a run with no or one flick has a sensible scale. */
+const FLICK_MIN_TOP = 500;
+
+/**
+ * Top of the flick axis: the larger of 1.5 x the 90th percentile flick and the highest running
+ * average, at least FLICK_MIN_TOP, so one long idle gap does not flatten the rest.
+ */
+export function flickTop(times: readonly number[], running: readonly number[]): number {
+  let top = FLICK_MIN_TOP;
+  if (times.length > 0) {
+    const sorted = [...times].sort((x, y) => x - y);
+    const p90 = sorted[Math.min(sorted.length - 1, Math.ceil(0.9 * sorted.length) - 1)];
+    top = Math.max(top, 1.5 * p90);
   }
-  return a.kills.slice(dropFirst ? 1 : 0).map((k) => ({ x: k.t / 1000, y: k.gapMs }));
+  for (const v of running) if (v > top) top = v;
+  return top;
 }
 
 /**
@@ -131,17 +128,23 @@ export function flickPoints(a: RunAnalysis): Pt[] {
  * - gridshot, precision: at the end of each second, hits so far / seconds so far (main) and that
  *   second's hits per second (raw). The last main point is kills/s.
  * - flicks: at each flick (see flickPoints), the mean flick time so far (main) and that flick's
- *   time (raw). The last main point is the flick time. Lower is better; the axis still starts at 0.
+ *   time (raw). The last main point is the flick time. Lower is better; the axis still starts at 0
+ *   and is capped (see flickTop): a raw flick above the cap is drawn at the top edge.
  * - tracking: at the end of each second, on-target % so far (main) and that second's % (raw), y
  *   fixed 0..100. The last main point is the run's on-target %.
  * Per-second graphs of runs longer than MAX_POINTS seconds join neighbouring seconds into one point
  * (rates over the joined time), so a low count per second does not read as noise between whole
  * numbers. Misses (clicking drills) sit at the centre of their second, or joined group.
+ * The x axis covers at least a second: a run that ended at once has empty lines (no seconds) or a
+ * short level line (under half a second) on it.
  */
 export function graphModel(a: RunAnalysis): GraphModel {
   const kind: GraphKind = a.drill === 'tracking' ? 'tracking' : a.drill === 'flicks' ? 'flick' : 'rate';
   const tracking = kind === 'tracking';
-  const endS = a.endedAtMs / 1000;
+  // The x axis covers at least a second (or the planned length, if shorter), so a run that ended
+  // at once still gets a readable axis.
+  const runS = a.endedAtMs > 0 ? a.endedAtMs / 1000 : 0;
+  const endS = Math.max(runS, a.durationMs > 0 ? Math.min(1, a.durationMs / 1000) : 1);
   const perSecond: Pt[] = [];
   const running: Pt[] = [];
   const misses: { x: number; n: number }[] = [];
@@ -187,14 +190,16 @@ export function graphModel(a: RunAnalysis): GraphModel {
     dots = a.seconds.length > 1 && a.seconds.length <= MAX_SECOND_DOTS;
     // One bucket: a level line across the run rather than a lone point.
     if (main.length === 1) {
-      main = [{ x: 0, y: main[0].y }, { x: endS, y: main[0].y }];
+      main = [{ x: 0, y: main[0].y }, { x: runS, y: main[0].y }];
       raw = [];
     }
   }
   let top = 0;
   for (const p of main) if (p.y > top) top = p.y;
   for (const p of raw) if (p.y > top) top = p.y;
+  if (kind === 'flick') top = flickTop(raw.map((p) => p.y), main.map((p) => p.y));
   const y = tracking ? { max: 100, ticks: [0, 50, 100] } : yAxis(top);
+  if (kind === 'flick') raw = raw.map((p) => (p.y > y.max ? { x: p.x, y: y.max } : p));
   return { kind, label: LABELS[kind], endS, main, raw, dots, misses, yMax: y.max, yTicks: y.ticks, xTicks: xTicks(endS) };
 }
 

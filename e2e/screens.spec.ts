@@ -32,7 +32,7 @@ function moveTo(run: Run, evs: Ev[], t: number, yaw: number, pitch: number): voi
 }
 
 /** A clicking run: a target every so often, hit a little low-left of centre, sometimes overshot first. */
-function clickScript(cfg: RunConfig, salt = 0): { evs: Ev[]; score: number } {
+function clickScript(cfg: RunConfig, salt = 0, pause: [at: number, ms: number] | null = null): { evs: Ev[]; score: number } {
   const { drill, durationMs: ms } = cfg;
   const rand = mulberry32(99 + salt);
   const run = new Run(cfg);
@@ -41,8 +41,17 @@ function clickScript(cfg: RunConfig, salt = 0): { evs: Ev[]; score: number } {
   const missP = drill === 'precision' ? 0.18 : 0.12;
   let t = 300 + rand() * 200;
   // Slower in the middle of the run, faster near the end.
+  let paused = false;
   while (t < ms - 120) {
+    if (pause && !paused && t >= pause[0]) {
+      // An idle stretch: no input at all.
+      paused = true;
+      t += pause[1];
+      run.advance(t);
+      continue;
+    }
     const list = run.targets();
+    if (list.length === 0) break;
     const tg = list[Math.floor(rand() * list.length)];
     const c = anglesTo(tg.x, tg.y, tg.z);
     const rad = angularRadiusDeg(tg.r, Math.hypot(tg.x - EYE.x, tg.y - EYE.y, tg.z - EYE.z));
@@ -95,8 +104,8 @@ function cfgOf(drill: DrillId, ms: number): RunConfig {
 }
 
 /** A realistic script for any step. */
-function scriptFor(cfg: RunConfig, salt = 0): { evs: Ev[]; score: number } {
-  return cfg.drill === 'tracking' ? trackScript(cfg) : clickScript(cfg, salt);
+function scriptFor(cfg: RunConfig, salt = 0, pause: [number, number] | null = null): { evs: Ev[]; score: number } {
+  return cfg.drill === 'tracking' ? trackScript(cfg) : clickScript(cfg, salt, pause);
 }
 
 /** Puts a previous best into the store, as a saved single-drill run of this length. */
@@ -249,8 +258,8 @@ const PL_SEED = 5;
 const CD = 300;
 
 /** Plays a whole preset from inside the page: each step's script as its session starts, then waits for the result. */
-async function playPreset(page: Page, preset: Preset): Promise<void> {
-  const scripts = preset.steps.map((_, i) => scriptFor(stepConfig(preset, i, PL_SEED, K), i).evs);
+async function playPreset(page: Page, preset: Preset, custom: (Ev[] | null)[] = []): Promise<void> {
+  const scripts = preset.steps.map((_, i) => custom[i] ?? scriptFor(stepConfig(preset, i, PL_SEED, K), i).evs);
   const lens = preset.steps.map((s) => s.durationMs);
   await expect(page.getByText('click to start')).toBeVisible();
   await page.evaluate(
@@ -325,5 +334,42 @@ test('playlist result: twelve steps', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: tall });
     await page.waitForTimeout(150);
     await page.screenshot({ path: path.join(DIR!, 'playlist-twelve-1440-full.png'), fullPage: true });
+  }
+});
+
+test('playlist result: edge cases', async ({ page }) => {
+  const mods = (m: Partial<{ lifetimeMs: number; suddenDeath: boolean }>) => ({ lifetimeMs: null, shrinkTo: null, moveDegPerSec: null, suddenDeath: false, ...m });
+  const entry = {
+    id: 'edges',
+    name: 'edges',
+    steps: [
+      // dies on a miss at once
+      { drill: 'gridshot', durationMs: 10000, modifiers: mods({ suddenDeath: true }) },
+      // a 6 s idle stretch: one long flick
+      { drill: 'flicks', durationMs: 20000 },
+      // the same with 1 s lifetimes: the expiries are not counted in the next flick
+      { drill: 'flicks', durationMs: 20000, modifiers: mods({ lifetimeMs: 1000 }) },
+      // only the opening hit
+      { drill: 'flicks', durationMs: 10000 },
+    ],
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-01T00:00:00.000Z',
+  };
+  const preset = repairPreset(entry, 'edges', entry.createdAt)!;
+  const cfg = (i: number) => stepConfig(preset, i, PL_SEED, K);
+  const custom: (Ev[] | null)[] = [
+    [[0, 0, 400, 300], [0, 1, 0, 0]],
+    scriptFor(cfg(1), 1, [8000, 6000]).evs,
+    scriptFor(cfg(2), 2, [8000, 4000]).evs,
+    [[300, 1, 0, 0]],
+  ];
+  await page.addInitScript((list) => localStorage.setItem('aimver.presets.v1', JSON.stringify(list)), [entry]);
+  await page.goto(`/play/custom/edges?e2e=1&seed=${PL_SEED}&cd=${CD}`);
+  await playPreset(page, preset, custom);
+  const rows = page.getByTestId('result-row');
+  for (let i = 0; i < 4; i++) {
+    await rows.nth(i).click();
+    await page.waitForTimeout(150);
+    await page.screenshot({ path: path.join(DIR!, `playlist-edges-${i + 1}-1440.png`), fullPage: true });
   }
 });

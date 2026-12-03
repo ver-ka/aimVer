@@ -60,17 +60,29 @@ export interface RunAnalysis {
   durationMs: number;
   endedAtMs: number;
   seconds: SecondStat[];
-  /** Hit times (ms) and the gap since the previous hit or run start. */
-  kills: { t: number; gapMs: number }[];
+  /**
+   * Hit times (ms) and the gap since the previous hit or run start. `flickMs` (flicks only) is the
+   * time from the target's appearance to the hit, as the drill times a flick: an expired target's
+   * lifetime is not counted in the next one. It is null for other drills and for the opening hit on
+   * the centre target the aim starts on (the first hit, when no target expired before it).
+   */
+  kills: { t: number; gapMs: number; flickMs: number | null }[];
   clicks: ClickStat[];
   /** hits / (endedAtMs / 1000), 0 if none. */
   killsPerSec: number;
+  /**
+   * Mean kill gap, ms; flicks: mean flick time (the non-null `flickMs`, so without the opening hit).
+   * null if there are none.
+   */
   meanKillMs: number | null;
-  /** Monkeytype consistency 0..100 of kill gaps (clicking) or per-second on-target % (tracking); null if fewer than 2 samples or a zero mean. */
+  /**
+   * Monkeytype consistency 0..100 of kill gaps (gridshot, precision), flick times (flicks, without
+   * the opening hit) or per-second on-target % (tracking); null if fewer than 2 samples or a zero mean.
+   */
   consistency: number | null;
-  /** Mean of hypot(dx, dy) over hits, degrees; null if no hits. */
+  /** Mean of hypot(dx, dy) over hits, degrees (flicks: without the opening hit); null if none. */
   meanErrDeg: number | null;
-  /** Mean normalised offset of hits (bias); null if no hits. */
+  /** Mean normalised offset of hits (bias; flicks: without the opening hit); null if none. */
   bias: { nx: number; ny: number } | null;
   /** Tracking: longest continuous on-target stretch, seconds; null for other drills. */
   longestStreakS: number | null;
@@ -168,12 +180,23 @@ class Raw {
  * through unchanged, and the observer only reads the drill's side-effect-free getters, so the run
  * behaves exactly as an unwrapped one.
  */
-function observe(inner: DrillLogic, drill: DrillId, raw: Raw, clicks: ClickStat[], kills: number[], streak: { cur: number; best: number }): DrillLogic {
+function observe(
+  inner: DrillLogic,
+  drill: DrillId,
+  raw: Raw,
+  clicks: ClickStat[],
+  kills: { t: number; spawnT: number; afterExpiry: boolean }[],
+  streak: { cur: number; best: number },
+): DrillLogic {
   const tracking = drill === 'tracking';
   const scored = drill === 'gridshot' || drill === 'precision';
   const dir: Vec3 = { x: 0, y: 0, z: 0 };
   let ticks = 0;
   let on = 0;
+  // When the current target appeared (flicks: every hit and every expiry shows the next one), and
+  // whether any target has expired yet.
+  let spawnT = 0;
+  let expired = false;
 
   return {
     targets: () => inner.targets(),
@@ -212,7 +235,10 @@ function observe(inner: DrillLogic, drill: DrillId, raw: Raw, clicks: ClickStat[
         const off = hit ? offHit : offMiss;
         clicks.push(off ? { t, hit, dx: off.dx, dy: off.dy, nx: off.nx, ny: off.ny } : { t, hit, dx: 0, dy: 0, nx: null, ny: null });
       }
-      if (hit) kills.push(t);
+      if (hit) {
+        kills.push({ t, spawnT, afterExpiry: expired });
+        spawnT = t;
+      }
       return hit;
     },
     onTick(t: number, aim: Aim): void {
@@ -240,6 +266,11 @@ function observe(inner: DrillLogic, drill: DrillId, raw: Raw, clicks: ClickStat[
       raw.add(raw.hits, t, dh);
       raw.add(raw.misses, t, ds - dh);
       if (scored) raw.add(raw.score, t, inner.liveScore() - sc0);
+      // A shot on a tick with no hit is an expiry: the next target appears now.
+      if (ds > dh) {
+        spawnT = t;
+        expired = true;
+      }
     },
     over: () => inner.over(),
     liveScore: () => inner.liveScore(),
@@ -260,7 +291,7 @@ export function analyzeRun(log: RunLog): RunAnalysis {
   if (!base) throw new Error(`drill not registered: ${drill}`);
   const raw = new Raw();
   const clicks: ClickStat[] = [];
-  const killTimes: number[] = [];
+  const killTimes: { t: number; spawnT: number; afterExpiry: boolean }[] = [];
   const streak = { cur: 0, best: 0 };
   const factory: DrillFactory = (c, rng, params, mods) => observe(base(c, rng, params, mods), drill, raw, clicks, killTimes, streak);
 
@@ -275,13 +306,15 @@ export function analyzeRun(log: RunLog): RunAnalysis {
   const tracking = drill === 'tracking';
   const seconds = buckets(result.endedAtMs, raw, tracking);
 
-  const kills: { t: number; gapMs: number }[] = [];
+  const flicks = drill === 'flicks';
+  const kills: { t: number; gapMs: number; flickMs: number | null }[] = [];
   let prev = 0;
-  for (const t of killTimes) {
-    kills.push({ t, gapMs: t - prev });
-    prev = t;
-  }
-  const gaps = kills.map((k) => k.gapMs);
+  killTimes.forEach((k, i) => {
+    const opening = i === 0 && !k.afterExpiry;
+    kills.push({ t: k.t, gapMs: k.t - prev, flickMs: flicks && !opening ? k.t - k.spawnT : null });
+    prev = k.t;
+  });
+  const gaps = flicks ? kills.flatMap((k) => (k.flickMs === null ? [] : [k.flickMs])) : kills.map((k) => k.gapMs);
   const meanKillMs = gaps.length === 0 ? null : gaps.reduce((a, b) => a + b, 0) / gaps.length;
   const killsPerSec = result.hits > 0 && result.endedAtMs > 0 ? result.hits / (result.endedAtMs / 1000) : 0;
 
@@ -290,8 +323,14 @@ export function analyzeRun(log: RunLog): RunAnalysis {
   let nySum = 0;
   let nHits = 0;
   let nNorm = 0;
+  // Flicks: the opening hit is no flick (see kills).
+  let skip = flicks && kills.length > 0 && kills[0].flickMs === null ? 1 : 0;
   for (const c of clicks) {
     if (!c.hit) continue;
+    if (skip > 0) {
+      skip--;
+      continue;
+    }
     nHits++;
     errSum += Math.hypot(c.dx, c.dy);
     if (c.nx !== null && c.ny !== null) {

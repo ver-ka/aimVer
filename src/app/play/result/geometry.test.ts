@@ -9,6 +9,7 @@ import {
   clipToBox,
   curvePath,
   flickPoints,
+  flickTop,
   graphModel,
   groupSize,
   linear,
@@ -198,7 +199,8 @@ describe('graphModel', () => {
     expect(one.xTicks).toEqual([0, 1]);
     const none = graphModel(analysis({ endedAtMs: 0, seconds: [] }));
     expect(none.main).toEqual([]);
-    expect(none.xTicks).toEqual([0]);
+    // a one-second axis (see 'empty graph')
+    expect(none.xTicks).toEqual([0, 1]);
   });
 });
 
@@ -248,16 +250,16 @@ describe('mapDots', () => {
 
 describe('flick graph', () => {
   const click = (t: number, hit: boolean) => ({ t, hit, dx: 0, dy: 0, nx: 0, ny: 0 });
-  it('flick times at their hit times, the opening centre hit dropped', () => {
+  it('flick times at their hit times, the opening centre hit left out', () => {
     const a = analysis({
       drill: 'flicks',
       endedAtMs: 3000,
       seconds: [sec(0, 2, 1), sec(1, 1, 0), sec(2, 1, 0)],
       kills: [
-        { t: 150, gapMs: 150 },
-        { t: 700, gapMs: 550 },
-        { t: 1300, gapMs: 600 },
-        { t: 2400, gapMs: 1100 },
+        { t: 150, gapMs: 150, flickMs: null },
+        { t: 700, gapMs: 550, flickMs: 550 },
+        { t: 1300, gapMs: 600, flickMs: 600 },
+        { t: 2400, gapMs: 1100, flickMs: 1100 },
       ],
       clicks: [click(150, true), click(400, false), click(700, true), click(1300, true), click(2400, true)],
     });
@@ -276,27 +278,55 @@ describe('flick graph', () => {
       { x: 2.4, y: 750 },
     ]);
     expect(m.dots).toBe(true);
-    expect(m.yMax).toBe(1500);
-    expect(m.yTicks).toEqual([0, 500, 1000, 1500]);
+    // 1.5 x the 90th percentile (1100)
+    expect(m.yMax).toBe(2000);
     expect(m.misses).toEqual([{ x: 0.5, n: 1 }]);
   });
-  it('keeps the first hit when a target expired before it', () => {
+  it('plots flick times, not gaps from the previous hit', () => {
     const a = analysis({
       drill: 'flicks',
-      endedAtMs: 2000,
-      // two misses in the first second, only one of them a click: an expiry
-      seconds: [sec(0, 1, 2), sec(1, 1, 0)],
+      endedAtMs: 4000,
+      seconds: [sec(0, 2, 0), sec(1, 0, 1), sec(2, 0, 1), sec(3, 2, 0)],
       kills: [
-        { t: 900, gapMs: 900 },
-        { t: 1500, gapMs: 600 },
+        { t: 201, gapMs: 201, flickMs: null },
+        { t: 401, gapMs: 200, flickMs: 200 },
+        { t: 3001, gapMs: 2600, flickMs: 600 },
+        { t: 3151, gapMs: 150, flickMs: 150 },
       ],
-      clicks: [click(300, false), click(900, true), click(1500, true)],
     });
-    expect(flickPoints(a).map((p) => p.y)).toEqual([900, 600]);
+    expect(flickPoints(a).map((p) => p.y)).toEqual([200, 600, 150]);
   });
-  it('no hits, or only the opening hit, give no points', () => {
-    expect(flickPoints(analysis({ drill: 'flicks', seconds: [sec(0, 0, 0)] }))).toEqual([]);
-    expect(flickPoints(analysis({ drill: 'flicks', seconds: [sec(0, 1, 0)], kills: [{ t: 200, gapMs: 200 }] }))).toEqual([]);
+  it('no flicks, or only the opening hit, give no points and a default axis', () => {
+    for (const kills of [[], [{ t: 200, gapMs: 200, flickMs: null }]]) {
+      const a = analysis({ drill: 'flicks', seconds: [sec(0, kills.length, 0)], endedAtMs: 1000, kills });
+      expect(flickPoints(a)).toEqual([]);
+      const m = graphModel(a);
+      expect(m.yMax).toBe(600);
+      expect(m.yTicks).toEqual([0, 200, 400, 600]);
+    }
+    const one = graphModel(analysis({ drill: 'flicks', seconds: [sec(0, 2, 0)], endedAtMs: 1000, kills: [{ t: 100, gapMs: 100, flickMs: null }, { t: 140, gapMs: 40, flickMs: 40 }] }));
+    expect(one.yMax).toBe(600);
+  });
+  it('one long idle gap is capped at the top edge, not stretching the axis', () => {
+    const kills = Array.from({ length: 20 }, (_, i) => ({ t: (i + 1) * 400, gapMs: 400, flickMs: 400 }));
+    kills[10] = { t: 4400, gapMs: 9000, flickMs: 9000 };
+    const a = analysis({ drill: 'flicks', seconds: Array.from({ length: 9 }, (_, i) => sec(i, 2, 0)), endedAtMs: 9000, kills });
+    const m = graphModel(a);
+    // 90th percentile 400 x 1.5 = 600, but the running average after the gap is higher
+    const highest = Math.max(...m.main.map((p) => p.y));
+    expect(highest).toBeGreaterThan(600);
+    expect(m.yMax).toBeGreaterThanOrEqual(highest);
+    expect(m.yMax).toBeLessThan(2000);
+    for (const p of m.raw) expect(p.y).toBeLessThanOrEqual(m.yMax);
+    expect(m.raw[10].y).toBe(m.yMax);
+    // the main line still ends on the true mean
+    expect(m.main[m.main.length - 1].y).toBeCloseTo((19 * 400 + 9000) / 20, 9);
+  });
+  it('flickTop: 1.5 x the 90th percentile or the highest running average, at least 500', () => {
+    expect(flickTop([], [])).toBe(500);
+    expect(flickTop([100, 200], [150])).toBe(500);
+    expect(flickTop([400, 600, 800, 1000], [700])).toBe(1500);
+    expect(flickTop([400, 400, 400], [2000])).toBe(2000);
   });
   it('the other drills label their axis', () => {
     expect(graphModel(analysis({ seconds: [sec(0, 1, 0)] })).label).toBe('kills/s');
@@ -430,5 +460,32 @@ describe('sparkPath', () => {
       expect(nums[i + 1]).toBeLessThanOrEqual(18);
     }
     expect(sparkPath(analysis({ endedAtMs: 0, seconds: [] }), 80, 20)).toBe('');
+  });
+});
+
+describe('empty graph', () => {
+  it('a run that ended at once has empty lines on a one-second axis', () => {
+    for (const drill of ['gridshot', 'flicks', 'tracking'] as const) {
+      const m = graphModel(analysis({ drill, durationMs: 30000, endedAtMs: 0, seconds: [] }));
+      expect(m.main).toEqual([]);
+      expect(m.raw).toEqual([]);
+      expect(m.endS).toBe(1);
+      expect(m.xTicks).toEqual([0, 1]);
+      expect(m.yMax).toBeGreaterThan(0);
+      expect(m.yTicks.every(Number.isFinite)).toBe(true);
+      expect(curvePath(m.main, (x) => x, (y) => y)).toBe('');
+      expect(areaPath(m.main, (x) => x, (y) => y, 0)).toBe('');
+    }
+  });
+  it('a run that ended within a second draws its level line to its end on a one-second axis', () => {
+    const m = graphModel(analysis({ durationMs: 30000, endedAtMs: 300, seconds: [sec(0, 1, 1, 300)] }));
+    expect(m.endS).toBe(1);
+    expect(m.xTicks).toEqual([0, 1]);
+    expect(m.main).toEqual([
+      { x: 0, y: m.main[0].y },
+      { x: 0.3, y: m.main[0].y },
+    ]);
+    // a planned length under a second keeps its own axis
+    expect(graphModel(analysis({ durationMs: 500, endedAtMs: 0, seconds: [] })).endS).toBe(0.5);
   });
 });

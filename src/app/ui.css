@@ -82,7 +82,7 @@ input[aria-invalid='true'] { border-color: var(--red); outline: 1px solid var(--
   .pact { grid-column: 1 / -1; justify-content: flex-start; }
 }
 
-/* Result view (single drill; parts reused by the playlist result). The arena shows through. */
+/* Result view, single drill and playlist. An opaque panel over the arena (the owner's call: clean, like Monkeytype). */
 .rv { position: fixed; inset: 0; overflow-y: auto; display: grid; place-items: center; padding: 40px 48px 56px; background: var(--bg2); }
 .rv-wrap { width: 100%; max-width: 1180px; display: grid; gap: 44px; }
 .rv-head { display: flex; align-items: baseline; gap: 16px; }
@@ -118,7 +118,7 @@ input[aria-invalid='true'] { border-color: var(--red); outline: 1px solid var(--
 .rv-axis { font-size: 12px; }
 .rv-area { fill: var(--blue); fill-opacity: 0.05; }
 .rv-line { fill: none; stroke: var(--blue); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-.rv-raw { fill: none; stroke: var(--dim); stroke-width: 1.25; stroke-linejoin: round; stroke-linecap: round; }
+.rv-raw { fill: none; stroke: var(--dim); stroke-opacity: 0.45; stroke-width: 1; stroke-linejoin: round; stroke-linecap: round; }
 .rv-dot { fill: var(--blue); }
 .rv-miss { fill: none; stroke: var(--red); stroke-width: 1.5; stroke-linecap: round; }
 .rv-edge { fill: none; stroke: var(--dim); stroke-width: 1.5; }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { formatScore } from '../../../game/setup';
 import { DRILL_IDS, LogWriter, Run, anglesTo, type DrillId } from '../../../sim';
-import { analyzeRun, consistencyOf, type RunAnalysis } from '../../../stats';
+import { analyzeRun, type RunAnalysis } from '../../../stats';
 import { bestDiff, clockLabel, formatDiff, formatSignedDiff, lengthLabel, scoreParts, secondaryStats } from './stats';
 
 function analysis(drill: DrillId, over: Partial<RunAnalysis>): RunAnalysis {
@@ -48,16 +48,9 @@ describe('secondaryStats', () => {
   it('flicks: hits, misses, throughput, flick, error, consistency', () => {
     const a = analysis('flicks', {
       result: { drill: 'flicks', durationMs: 30000, score: 3.9, hits: 40, shots: 44, accuracy: 40 / 44, throughput: 4.2913, endedAtMs: 30000 },
-      // the first is the opening centre hit: its gap is from the run's start and is left out
-      kills: [
-        { t: 150, gapMs: 150 },
-        { t: 650, gapMs: 500 },
-        { t: 1250, gapMs: 600.6 },
-        { t: 1950, gapMs: 700 },
-      ],
-      meanKillMs: 487.65,
+      meanKillMs: 600.2,
       meanErrDeg: 0.4567,
-      consistency: 10,
+      consistency: 81.4,
     });
     expect(shown(secondaryStats(a))).toEqual([
       ['hits', 'hits', '40', ''],
@@ -65,7 +58,7 @@ describe('secondaryStats', () => {
       ['throughput', 'throughput', '4.29', 'bits/s'],
       ['flick', 'flick time', '600', 'ms'],
       ['error', 'error', '0.46', '°'],
-      ['consistency', 'consistency', consistencyOf([500, 600.6, 700])!.toFixed(0), '%'],
+      ['consistency', 'consistency', '81', '%'],
     ]);
   });
   it('tracking: best second, streak, consistency', () => {

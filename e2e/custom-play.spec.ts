@@ -91,27 +91,40 @@ test('warmup plays its three steps to a result with a total, which becomes the b
   await expect(page.getByTestId('step-score')).toHaveText('200');
   await expect(page.getByTestId('result-hitmap')).toBeVisible();
   await expect(page.getByTestId('result-step').getByTestId('hitmap-hit')).toHaveCount(2);
-  await rows.nth(1).click();
+  // arrow keys select from anywhere, with nothing focused (Tab restarts, so rows are not tabbed to)
+  await expect(page.locator('.pr-row:focus')).toHaveCount(0);
+  await page.keyboard.press('ArrowDown');
   await expect(rows.nth(1)).toHaveAttribute('aria-pressed', 'true');
   await expect(rows.nth(0)).toHaveAttribute('aria-pressed', 'false');
   await expect(page.getByTestId('graph-label')).toHaveText('flick ms');
   await expect(page.getByTestId('result-stat-flick')).toBeVisible();
   await page.keyboard.press('ArrowDown');
   await expect(rows.nth(2)).toHaveAttribute('aria-pressed', 'true');
-  await expect(rows.nth(2)).toBeFocused();
   await expect(page.getByTestId('graph-label')).toHaveText('on target %');
   await expect(page.getByTestId('result-hitmap')).toHaveCount(0);
   await expect(page.getByTestId('step-accuracy')).toHaveCount(0);
+  await page.keyboard.press('ArrowDown');
+  await expect(rows.nth(2)).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('ArrowUp');
+  await expect(rows.nth(1)).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('graph-label')).toHaveText('flick ms');
-  await rows.nth(0).focus();
-  await page.keyboard.press('Enter');
+  // and by click, after which the arrows move focus along
+  await rows.nth(0).click();
   await expect(rows.nth(0)).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('graph-label')).toHaveText('kills/s');
+  await page.keyboard.press('ArrowDown');
+  await expect(rows.nth(1)).toHaveAttribute('aria-pressed', 'true');
+  await expect(rows.nth(1)).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(rows.nth(0)).toHaveAttribute('aria-pressed', 'true');
   await noSentences(page);
 
   expect(await storeCount(page, 'playlists')).toBe(1);
   expect(await storeCount(page, 'runs')).toBe(3);
+
+  // Tab still restarts after the arrow keys
+  await page.keyboard.press('Tab');
+  await expect(page.getByTestId('result')).toBeHidden();
 
   await page.reload();
   await expect(page.getByTestId('overlay-best')).toHaveText(totalText);

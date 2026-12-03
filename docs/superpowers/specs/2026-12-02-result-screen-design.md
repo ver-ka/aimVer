@@ -103,12 +103,27 @@ gridshot                                                    30 s
 - Left: the big numbers (score, acc; tracking: on-target % only) and best
   with the signed difference (green when ahead, red when behind, nothing
   when there is no previous best).
-- Middle: the graph (SVG, no library). x = seconds. Clicking drills: kills
-  per second as the main line (`--blue`), a smoothed running average
-  (`--dim`), misses as small `--red` marks at the second they happened.
-  Tracking: on-target % per second, y fixed 0-100. Few, small axis numbers
-  in `--dim`; no gridline clutter. The line draws in left to right once
-  (about 0.5 s).
+- Middle: the graph (SVG, no library), Monkeytype's line scheme. x =
+  seconds. The main line (`--blue`, light fill under it) is the running
+  average so far, so it ends exactly on the run's own number; a thin, quiet
+  `--dim` line under it shows the raw values. Both are smooth monotone
+  curves; the axis label sits top left.
+  - gridshot, precision (`kills/s`): hits so far / seconds so far, over each
+    second's kills per second. Misses as small `--red` marks in a lane along
+    the bottom, at the second they happened.
+  - flicks (`flick ms`): at each flick, the mean flick time so far, over each
+    flick's own time. A flick is timed from its target's appearance to the
+    hit (an expired target's lifetime is not counted); the opening hit on
+    the centre target the aim starts on is no flick and is left out (also of
+    the flick time, error and consistency numbers). The axis is capped near
+    the slowest typical flicks so one long idle gap does not flatten the
+    graph; such a point is drawn at the top edge.
+  - tracking (`on target %`): on-target % so far, over each second's %, y
+    fixed 0-100.
+  Long runs join seconds so the graph keeps at most 30 points. A run that
+  ended at once shows the empty axes over its planned length. Few, small
+  axis numbers in `--dim`; no gridline clutter. The line draws in left to
+  right once (about 0.5 s).
 - Right: hit map for gridshot, flicks, precision. A circle = target edge,
   hits as `--green` dots, misses as `--red` dots (clipped to the plot edge),
   a small cross at the mean offset of hits. Hidden for tracking.
@@ -122,8 +137,9 @@ gridshot                                                    30 s
   and settles in `--yellow`, the label reads `new best`. Score counts up
   briefly (about 0.4 s) on every result. `prefers-reduced-motion` turns all
   animation off.
-- Keys stay as they are: R or Tab restarts, Esc home. The arena stays
-  visible behind a darker panel.
+- Keys stay as they are: R or Tab restarts, Esc home. The panel is opaque
+  (`--bg2`) over the arena: clean, like Monkeytype (owner's decision; the
+  earlier see-through panel was busy).
 - Fits 1440x900 without scrolling; at 390 px wide it stacks (numbers, graph,
   hit map, secondary row) and may scroll.
 - Existing test ids (`result`, `result-score`, `result-accuracy`,
@@ -133,9 +149,11 @@ gridshot                                                    30 s
 
 The existing table (drill, score, rating per step; total; best) stays, and
 each step row gains a small sparkline of that step's graph line. Clicking a
-row (or its keyboard equivalent) shows that step's full single-drill view
-(graph, hit map, secondary numbers) below the table; the first step is shown
-by default.
+row, or the up and down arrow keys anywhere on the page (Tab restarts, so the
+rows are not tabbed to), shows that step's single-drill view below the table:
+its score, acc and rating, then graph, hit map and secondary numbers. The
+first step is shown by default. The total is the big number, with `best` /
+`new best` and the difference to the previous best as in the single view.
 
 ## Testing
 
