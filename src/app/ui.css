@@ -118,8 +118,7 @@ input[aria-invalid='true'] { border-color: var(--red); outline: 1px solid var(--
 .rv-axis { font-size: 12px; }
 .rv-area { fill: var(--blue); fill-opacity: 0.05; }
 .rv-line { fill: none; stroke: var(--blue); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-.rv-smooth { fill: none; stroke: var(--dim); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-.rv-thin { stroke-width: 1.5; }
+.rv-raw { fill: none; stroke: var(--dim); stroke-width: 1.25; stroke-linejoin: round; stroke-linecap: round; }
 .rv-dot { fill: var(--blue); }
 .rv-miss { fill: none; stroke: var(--red); stroke-width: 1.5; stroke-linecap: round; }
 .rv-edge { fill: none; stroke: var(--dim); stroke-width: 1.5; }

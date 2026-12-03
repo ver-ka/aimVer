@@ -13,7 +13,7 @@ const MISS_STEP = 7;
 
 /**
  * The run over time (see graphModel): kills per second, flick times or on-target percent as a
- * smooth monotone curve, a smoothed average and the misses. Sized to its box in pixels so text and lines stay crisp; draws in
+ * smooth monotone curve of the running average over the dim raw values, and the misses. Sized to its box in pixels so text and lines stay crisp; draws in
  * once from left to right (`.rv-reveal`, off under reduced motion).
  */
 export function RunGraph({ analysis }: { analysis: RunAnalysis }) {
@@ -83,8 +83,8 @@ function Plot({ m, w, h, clipId }: { m: ReturnType<typeof graphModel>; w: number
       ))}
       <g clipPath={`url(#${clipId})`}>
         <path d={areaPath(m.main, sx, sy, y0)} className="rv-area" />
-        {m.smoothed.length > 0 && <path d={curvePath(m.smoothed, sx, sy)} className="rv-smooth" />}
-        <path d={curvePath(m.main, sx, sy)} className={m.main.length > 40 ? 'rv-line rv-thin' : 'rv-line'} />
+        {m.raw.length > 1 && <path d={curvePath(m.raw, sx, sy)} className="rv-raw" />}
+        <path d={curvePath(m.main, sx, sy)} className="rv-line" />
         {m.dots && m.main.map((p, i) => <circle key={`d${i}`} cx={sx(p.x)} cy={sy(p.y)} r={2.5} className="rv-dot" />)}
         {m.misses.map((p, i) => {
           const cx = sx(p.x);

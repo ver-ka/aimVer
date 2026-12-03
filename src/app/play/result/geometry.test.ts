@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { RunAnalysis, SecondStat } from '../../../stats';
+import { DRILL_IDS, LogWriter, Run, anglesTo, mulberry32, trackingAim, type DrillId } from '../../../sim';
+import { analyzeRun, type RunAnalysis, type SecondStat } from '../../../stats';
+import { secondaryStats } from './stats';
 import {
   HITMAP_EDGE,
   MAX_POINTS,
@@ -12,8 +14,6 @@ import {
   linear,
   mapDots,
   monotoneTangents,
-  smooth,
-  smoothHalf,
   xTicks,
   yAxis,
 } from './geometry';
@@ -98,27 +98,6 @@ describe('xTicks', () => {
   });
 });
 
-describe('smooth', () => {
-  it('averages a centred window, cut at the ends', () => {
-    expect(smooth([0, 3, 6, 3, 0], 1)).toEqual([1.5, 3, 4, 3, 1.5]);
-  });
-  it('leaves a constant series and keeps the length', () => {
-    expect(smooth([2, 2, 2, 2], 3)).toEqual([2, 2, 2, 2]);
-    expect(smooth([], 2)).toEqual([]);
-    expect(smooth([5], 2)).toEqual([5]);
-  });
-  it('half 0 is the identity', () => {
-    expect(smooth([1, 9, 4], 0)).toEqual([1, 9, 4]);
-  });
-  it('the window grows with the run', () => {
-    expect(smoothHalf(1)).toBe(1);
-    expect(smoothHalf(15)).toBe(1);
-    expect(smoothHalf(30)).toBe(2);
-    expect(smoothHalf(60)).toBe(4);
-    expect(smoothHalf(120)).toBe(8);
-  });
-});
-
 describe('clipToBox', () => {
   it('leaves points inside alone', () => {
     expect(clipToBox(1, -2, 2.4)).toEqual({ x: 1, y: -2, clipped: false });
@@ -136,26 +115,27 @@ describe('clipToBox', () => {
 });
 
 describe('graphModel', () => {
-  it('clicking: hits and misses per second at bucket centres, a partial last bucket as a rate', () => {
-    const m = graphModel(
-      analysis({ endedAtMs: 2600, seconds: [sec(0, 3, 0), sec(1, 5, 2, 1600)] }),
-    );
+  it("clicking: the running kills/s at the end of each second over that second's rate, a short last second as a rate", () => {
+    const m = graphModel(analysis({ endedAtMs: 2600, seconds: [sec(0, 3, 0), sec(1, 5, 2, 1600)] }));
     expect(m.kind).toBe('rate');
     expect(m.endS).toBe(2.6);
-    expect(m.main).toEqual([
-      { x: 0.5, y: 3 },
-      { x: 1.8, y: 3.125 },
+    expect(m.main.map((p) => p.x)).toEqual([1, 2.6]);
+    expect(m.main[0].y).toBe(3);
+    expect(m.main[1].y).toBeCloseTo(8 / 2.6, 12);
+    expect(m.raw).toEqual([
+      { x: 1, y: 3 },
+      { x: 2.6, y: 3.125 },
     ]);
     expect(m.misses).toEqual([{ x: 1.8, n: 2 }]);
-    expect(m.smoothed).toEqual([]);
     expect(m.yMax).toBe(4);
   });
-  it('clicking: a smoothed line from four buckets on', () => {
-    const m = graphModel(analysis({ endedAtMs: 4000, seconds: [sec(0, 2, 0), sec(1, 4, 0), sec(2, 2, 1), sec(3, 4, 0)] }));
-    expect(m.smoothed.map((p) => p.y)).toEqual([3, 8 / 3, 10 / 3, 3]);
-    expect(m.smoothed.map((p) => p.x)).toEqual([0.5, 1.5, 2.5, 3.5]);
+  it('the y axis covers both lines', () => {
+    const m = graphModel(analysis({ endedAtMs: 3000, seconds: [sec(0, 1, 0), sec(1, 1, 0), sec(2, 9, 0)] }));
+    expect(m.main[2].y).toBeCloseTo(11 / 3);
+    expect(m.raw[2].y).toBe(9);
+    expect(m.yMax).toBe(10);
   });
-  it('tracking: on-target percent, y fixed 0..100, no misses or smoothing', () => {
+  it('tracking: running and per-second on-target percent, y fixed 0..100, no misses', () => {
     const m = graphModel(
       analysis({
         drill: 'tracking',
@@ -163,11 +143,11 @@ describe('graphModel', () => {
         seconds: [sec(0, 0, 0, 1000, 40), sec(1, 0, 0, 1000, 80), sec(2, 0, 0, 1000, 90), sec(3, 0, 0, 1000, 70)],
       }),
     );
-    expect(m.main.map((p) => p.y)).toEqual([40, 80, 90, 70]);
+    expect(m.raw.map((p) => p.y)).toEqual([40, 80, 90, 70]);
+    expect(m.main.map((p) => p.y)).toEqual([40, 60, 70, 70]);
     expect(m.yMax).toBe(100);
     expect(m.yTicks).toEqual([0, 50, 100]);
     expect(m.misses).toEqual([]);
-    expect(m.smoothed).toEqual([]);
   });
   it('misses do not stretch the y axis', () => {
     const m = graphModel(analysis({ endedAtMs: 2000, seconds: [sec(0, 1, 9), sec(1, 2, 0)] }));
@@ -182,9 +162,10 @@ describe('graphModel', () => {
     expect(groupSize(120)).toBe(4);
     const seconds = Array.from({ length: 60 }, (_, i) => sec(i, i % 2 === 0 ? 1 : 2, i === 3 ? 1 : 0));
     const m = graphModel(analysis({ endedAtMs: 60000, seconds }));
-    expect(m.main).toHaveLength(MAX_POINTS);
-    expect(m.main[0]).toEqual({ x: 1, y: 1.5 });
-    expect(m.main[29]).toEqual({ x: 59, y: 1.5 });
+    expect(m.raw).toHaveLength(MAX_POINTS);
+    expect(m.raw[0]).toEqual({ x: 2, y: 1.5 });
+    expect(m.raw[29]).toEqual({ x: 60, y: 1.5 });
+    expect(m.main[29]).toEqual({ x: 60, y: 1.5 });
     expect(m.misses).toEqual([{ x: 3, n: 1 }]);
     const t = graphModel(
       analysis({
@@ -193,15 +174,17 @@ describe('graphModel', () => {
         seconds: Array.from({ length: 120 }, (_, i) => sec(i, 0, 0, 1000, i % 4 === 0 ? 20 : 100)),
       }),
     );
-    expect(t.main).toHaveLength(30);
+    expect(t.raw).toHaveLength(30);
+    expect(t.raw.every((p) => p.y === 80)).toBe(true);
     expect(t.main.every((p) => p.y === 80)).toBe(true);
   });
   it('a joined last point covers only the seconds left, weighted by time', () => {
     const seconds = [...Array.from({ length: 32 }, (_, i) => sec(i, 2, 0)), sec(32, 3, 0, 1400)];
     const m = graphModel(analysis({ endedAtMs: 33400, seconds }));
-    expect(m.main).toHaveLength(17);
-    expect(m.main[16].x).toBeCloseTo(32.7);
-    expect(m.main[16].y).toBeCloseTo(3 / 1.4);
+    expect(m.raw).toHaveLength(17);
+    expect(m.raw[16].x).toBeCloseTo(33.4);
+    expect(m.raw[16].y).toBeCloseTo(3 / 1.4);
+    expect(m.main[16].y).toBeCloseTo(67 / 33.4);
   });
   it('a one-bucket run and an empty run', () => {
     const one = graphModel(analysis({ endedAtMs: 1000, seconds: [sec(0, 0, 0)] }));
@@ -209,6 +192,7 @@ describe('graphModel', () => {
       { x: 0, y: 0 },
       { x: 1, y: 0 },
     ]);
+    expect(one.raw).toEqual([]);
     expect(one.yMax).toBe(1);
     expect(one.xTicks).toEqual([0, 1]);
     const none = graphModel(analysis({ endedAtMs: 0, seconds: [] }));
@@ -284,7 +268,12 @@ describe('flick graph', () => {
     const m = graphModel(a);
     expect(m.kind).toBe('flick');
     expect(m.label).toBe('flick ms');
-    expect(m.main).toHaveLength(3);
+    expect(m.raw).toEqual(flickPoints(a));
+    expect(m.main).toEqual([
+      { x: 0.7, y: 550 },
+      { x: 1.3, y: 575 },
+      { x: 2.4, y: 750 },
+    ]);
     expect(m.dots).toBe(true);
     expect(m.yMax).toBe(1500);
     expect(m.yTicks).toEqual([0, 500, 1000, 1500]);
@@ -382,5 +371,47 @@ describe('monotone curve', () => {
       id,
     );
     expect(d).toBe('M0 0C1 1 2 2 3 3');
+  });
+});
+
+describe("the main line ends on the run's own number", () => {
+  const k = 0.022;
+  function play(drill: DrillId, ms: number, seed: number): RunAnalysis {
+    const cfg = { drill, seed, durationMs: ms, degPerCount: k };
+    const run = new Run(cfg);
+    const w = new LogWriter(cfg);
+    const rand = mulberry32(seed);
+    for (let t = 37; t < ms - 20; t += 37) {
+      let yaw: number;
+      let pitch: number;
+      if (drill === 'tracking') ({ yaw, pitch } = trackingAim(seed, t + 2));
+      else {
+        const tg = run.targets()[Math.floor(rand() * run.targets().length)];
+        ({ yaw, pitch } = anglesTo(tg.x, tg.y, tg.z));
+      }
+      const jitter = rand() < 0.3 ? 3 : 0.1;
+      const dx = Math.round(-(yaw + (rand() - 0.5) * jitter - run.aim.yaw) / k);
+      const dy = Math.round(-(pitch + (rand() - 0.5) * jitter - run.aim.pitch) / k);
+      run.move(t, dx, dy);
+      w.move(t, dx, dy);
+      if (drill !== 'tracking' && rand() < 0.5) {
+        run.down(t + 1);
+        w.down(t + 1);
+      }
+    }
+    return analyzeRun(w.finish());
+  }
+  it.each([1000, 1600, 15000, 30000, 61000])('%s ms', (ms) => {
+    for (const drill of DRILL_IDS) {
+      const a = play(drill, ms, 5 + ms);
+      const m = graphModel(a);
+      const last = m.main[m.main.length - 1].y;
+      if (drill === 'tracking') expect(last).toBeCloseTo(a.result.score, 9);
+      else if (drill === 'flicks') {
+        const flick = secondaryStats(a).find((c) => c.key === 'flick')!;
+        if (m.main.length > 0) expect(last.toFixed(0)).toBe(flick.value);
+        else expect(flick.value).toBe('-');
+      } else expect(last).toBeCloseTo(a.killsPerSec, 9);
+    }
   });
 });

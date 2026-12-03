@@ -1,6 +1,6 @@
 import type { ClickStat, RunAnalysis } from '../../../stats';
 
-// Pure geometry for the result view's run graph and hit map: scales, ticks, smoothing, clipping.
+// Pure geometry for the result view's run graph and hit map: scales, ticks, running averages, curves, clipping.
 // No DOM; the components only map these numbers to SVG.
 
 /** A linear map from [d0, d1] onto [r0, r1]; a degenerate domain maps everything to the middle of the range. */
@@ -46,25 +46,6 @@ export function xTicks(endS: number): number[] {
   return out;
 }
 
-/** Half-width of the smoothing window for `n` buckets: 1 up to 22 buckets, then about n/15. */
-export function smoothHalf(n: number): number {
-  return Math.max(1, Math.round(n / 15));
-}
-
-/** Centred moving average, the window cut at the ends (so the ends average fewer values). */
-export function smooth(values: readonly number[], half: number): number[] {
-  const h = Math.max(0, Math.floor(half));
-  const out: number[] = [];
-  for (let i = 0; i < values.length; i++) {
-    const a = Math.max(0, i - h);
-    const b = Math.min(values.length - 1, i + h);
-    let s = 0;
-    for (let j = a; j <= b; j++) s += values[j];
-    out.push(s / (b - a + 1));
-  }
-  return out;
-}
-
 /** (x, y) pulled in along its own direction until it lies within the square |x|, |y| <= lim. */
 export function clipToBox(x: number, y: number, lim: number): { x: number; y: number; clipped: boolean } {
   const m = Math.max(Math.abs(x), Math.abs(y));
@@ -87,10 +68,10 @@ export interface GraphModel {
   label: string;
   /** Seconds the x axis spans: 0 to the run's end. */
   endS: number;
-  /** The main line, x in seconds. */
+  /** The main line, x in seconds: the running average so far (see graphModel). */
   main: Pt[];
-  /** Smoothed main line; empty with fewer than 4 points and for tracking. */
-  smoothed: Pt[];
+  /** The raw values the average is made of (per second, or per flick), drawn dim under the main line. */
+  raw: Pt[];
   /** Point markers on the main line. */
   dots: boolean;
   /** Buckets with misses: centre (s) and the count. Empty for tracking. */
@@ -145,21 +126,29 @@ export function flickPoints(a: RunAnalysis): Pt[] {
 }
 
 /**
- * The run graph's data in axis units.
- * - gridshot, precision: kills per second at each second's centre. Runs longer than MAX_POINTS
- *   seconds join neighbouring seconds into one point (rates over the joined time), so a low count
- *   per second does not read as noise between two whole numbers.
- * - flicks: each flick's time (see flickPoints); lower is better, the axis still starts at 0.
- * - tracking: on-target percent per second (joined the same way), y fixed 0..100.
- * Misses (clicking drills) are counted per second, or per joined group.
+ * The run graph's data in axis units, Monkeytype's way: the main line is the running average so far,
+ * the raw values sit under it, so the last point of the main line is the run's own number.
+ * - gridshot, precision: at the end of each second, hits so far / seconds so far (main) and that
+ *   second's hits per second (raw). The last main point is kills/s.
+ * - flicks: at each flick (see flickPoints), the mean flick time so far (main) and that flick's
+ *   time (raw). The last main point is the flick time. Lower is better; the axis still starts at 0.
+ * - tracking: at the end of each second, on-target % so far (main) and that second's % (raw), y
+ *   fixed 0..100. The last main point is the run's on-target %.
+ * Per-second graphs of runs longer than MAX_POINTS seconds join neighbouring seconds into one point
+ * (rates over the joined time), so a low count per second does not read as noise between whole
+ * numbers. Misses (clicking drills) sit at the centre of their second, or joined group.
  */
 export function graphModel(a: RunAnalysis): GraphModel {
   const kind: GraphKind = a.drill === 'tracking' ? 'tracking' : a.drill === 'flicks' ? 'flick' : 'rate';
   const tracking = kind === 'tracking';
   const endS = a.endedAtMs / 1000;
   const perSecond: Pt[] = [];
+  const running: Pt[] = [];
   const misses: { x: number; n: number }[] = [];
   const g = groupSize(a.seconds.length);
+  let msSoFar = 0;
+  let hitsSoFar = 0;
+  let onSoFar = 0;
   for (let i = 0; i < a.seconds.length; i += g) {
     const part = a.seconds.slice(i, i + g);
     let ms = 0;
@@ -172,33 +161,41 @@ export function graphModel(a: RunAnalysis): GraphModel {
       miss += s.misses;
       on += (s.onTargetPct ?? 0) * s.ms;
     }
-    const x = (part[0].startMs + ms / 2) / 1000;
+    msSoFar += ms;
+    hitsSoFar += hits;
+    onSoFar += on;
+    const x = (part[0].startMs + ms) / 1000;
     perSecond.push({ x, y: ms <= 0 ? 0 : tracking ? on / ms : (hits * 1000) / ms });
-    if (!tracking && miss > 0) misses.push({ x, n: miss });
+    running.push({ x, y: msSoFar <= 0 ? 0 : tracking ? onSoFar / msSoFar : (hitsSoFar * 1000) / msSoFar });
+    if (!tracking && miss > 0) misses.push({ x: (part[0].startMs + ms / 2) / 1000, n: miss });
   }
 
   let main: Pt[];
+  let raw: Pt[];
   let dots: boolean;
   if (kind === 'flick') {
-    main = flickPoints(a);
+    raw = flickPoints(a);
+    let sum = 0;
+    main = raw.map((p, i) => {
+      sum += p.y;
+      return { x: p.x, y: sum / (i + 1) };
+    });
     dots = main.length <= MAX_FLICK_DOTS;
   } else {
-    main = perSecond;
+    main = running;
+    raw = perSecond;
     dots = a.seconds.length > 1 && a.seconds.length <= MAX_SECOND_DOTS;
     // One bucket: a level line across the run rather than a lone point.
-    if (main.length === 1) main = [{ x: 0, y: main[0].y }, { x: endS, y: main[0].y }];
+    if (main.length === 1) {
+      main = [{ x: 0, y: main[0].y }, { x: endS, y: main[0].y }];
+      raw = [];
+    }
   }
-  const smoothed =
-    tracking || main.length < 4
-      ? []
-      : smooth(
-          main.map((p) => p.y),
-          smoothHalf(main.length),
-        ).map((y, i) => ({ x: main[i].x, y }));
   let top = 0;
   for (const p of main) if (p.y > top) top = p.y;
+  for (const p of raw) if (p.y > top) top = p.y;
   const y = tracking ? { max: 100, ticks: [0, 50, 100] } : yAxis(top);
-  return { kind, label: LABELS[kind], endS, main, smoothed, dots, misses, yMax: y.max, yTicks: y.ticks, xTicks: xTicks(endS) };
+  return { kind, label: LABELS[kind], endS, main, raw, dots, misses, yMax: y.max, yTicks: y.ticks, xTicks: xTicks(endS) };
 }
 
 /**
