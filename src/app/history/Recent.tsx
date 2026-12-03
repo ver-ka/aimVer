@@ -22,6 +22,10 @@ function analysisFor(cache: AnalysisCache, id: string): Promise<RunAnalysis | nu
       .then((log) => (log === null ? null : analyzeRun(log)))
       .catch(() => null);
     cache.set(id, p);
+    // A null (log gone, or a failed read) is not kept: opening the row again tries again.
+    void p.then((a) => {
+      if (a === null && cache.get(id) === p) cache.delete(id);
+    });
   }
   return p;
 }
@@ -30,7 +34,7 @@ export const entryId = (e: Entry): string => (e.kind === 'run' ? e.run.id : e.re
 
 /** The best now among the series a run or playlist belongs to; null without one. */
 function bestOf(values: readonly number[] | undefined): number | null {
-  return values && values.length > 0 ? Math.max(...values) : null;
+  return values && values.length > 0 ? values.reduce((a, b) => (b > a ? b : a)) : null;
 }
 
 function RunOpen({ run, model, cache }: { run: RunSummary; model: HistoryModel; cache: AnalysisCache }) {
@@ -96,7 +100,7 @@ function PlaylistOpen({ result, total, model, cache }: { result: PlaylistRecord;
   const best = bestOf(model.groups.find((g) => g.hash === result.presetHash)?.series.values);
   const played = model.played.get(result.id);
   const newBest = (played?.pb ?? false) && best === total;
-  return <PlaylistResult rows={rows} total={total ?? 0} best={best} previous={played?.previous ?? null} newBest={newBest} />;
+  return <PlaylistResult rows={rows} total={total ?? 0} best={best} previous={played?.previous ?? null} newBest={newBest} arrowKeys={false} />;
 }
 
 export function Recent(props: {

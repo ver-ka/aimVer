@@ -59,7 +59,15 @@ function StepNumbers({ row }: { row: StepRow }) {
   );
 }
 
-export function PlaylistResult(props: { rows: StepRow[]; total: number; best: number | null; previous: number | null; newBest: boolean }) {
+export function PlaylistResult(props: {
+  rows: StepRow[];
+  total: number;
+  best: number | null;
+  previous: number | null;
+  newBest: boolean;
+  /** Up and down select steps from anywhere on the page (default). Off where the page must scroll with them. */
+  arrowKeys?: boolean;
+}) {
   const { rows } = props;
   const [selected, setSelected] = useState(0);
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
@@ -73,7 +81,9 @@ export function PlaylistResult(props: { rows: StepRow[]; total: number; best: nu
   useEffect(() => {
     current.current = selected;
   }, [selected]);
+  const arrowKeys = props.arrowKeys ?? true;
   useEffect(() => {
+    if (!arrowKeys) return;
     const onKey = (ev: KeyboardEvent) => {
       if (ev.code !== 'ArrowUp' && ev.code !== 'ArrowDown') return;
       ev.preventDefault();
@@ -84,7 +94,7 @@ export function PlaylistResult(props: { rows: StepRow[]; total: number; best: nu
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [count]);
+  }, [count, arrowKeys]);
 
   return (
     <>

@@ -215,7 +215,7 @@ export function bestsTable(model: HistoryModel): { lengths: number[]; rows: { dr
       drill,
       cells: lengths.map((ms) => {
         const s = model.byKey.get(keyOf(drill, ms));
-        return s && s.values.length > 0 ? Math.max(...s.values) : null;
+        return s && s.values.length > 0 ? s.values.reduce((a, b) => (b > a ? b : a)) : null;
       }),
     })),
   };

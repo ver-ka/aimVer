@@ -98,7 +98,7 @@ export default function HistoryPage() {
     label = GRAPH_LABEL[drill];
     fmt = (v) => scoreParts(drill, v);
   }
-  const best = values.length > 0 ? fmt(Math.max(...values)) : null;
+  const best = values.length > 0 ? fmt(values.reduce((a, b) => (b > a ? b : a))) : null;
   const avg = averageOfLast(values);
   const avgText = avg === null ? null : fmt(avg);
 
