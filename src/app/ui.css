@@ -83,13 +83,13 @@ input[aria-invalid='true'] { border-color: var(--red); outline: 1px solid var(--
 }
 
 /* Result view (single drill; parts reused by the playlist result). The arena shows through. */
-.rv { position: fixed; inset: 0; overflow-y: auto; display: grid; place-items: center; padding: 40px 48px 56px; background: rgba(33, 37, 43, 0.95); }
+.rv { position: fixed; inset: 0; overflow-y: auto; display: grid; place-items: center; padding: 40px 48px 56px; background: var(--bg2); }
 .rv-wrap { width: 100%; max-width: 1180px; display: grid; gap: 44px; }
 .rv-head { display: flex; align-items: baseline; gap: 16px; }
 .rv-head h1 { margin: 0; font-size: 28px; font-weight: 500; color: var(--hi); }
 .rv-len { color: var(--dim); font-size: 15px; }
 .rv-body { display: grid; gap: 44px; }
-.rv-main { display: grid; grid-template-columns: 232px minmax(0, 1fr) 280px; gap: 48px; height: 280px; }
+.rv-main { display: grid; grid-template-columns: 232px minmax(0, 1fr) 340px; gap: 48px; height: 340px; }
 .rv-main.rv-nomap { grid-template-columns: 232px minmax(0, 1fr); }
 .rv-label { display: block; color: var(--dim); font-size: 14px; line-height: 1.2; }
 .rv-nums { display: grid; align-content: start; gap: 22px; }
@@ -115,9 +115,11 @@ input[aria-invalid='true'] { border-color: var(--red); outline: 1px solid var(--
 .rv-grid { stroke: var(--line); stroke-width: 1; opacity: 0.55; }
 .rv-base { stroke: var(--line); stroke-width: 1; }
 .rv-tick { fill: var(--dim); font-size: 11px; }
+.rv-axis { font-size: 12px; }
 .rv-area { fill: var(--blue); fill-opacity: 0.05; }
 .rv-line { fill: none; stroke: var(--blue); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .rv-smooth { fill: none; stroke: var(--dim); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.rv-thin { stroke-width: 1.5; }
 .rv-dot { fill: var(--blue); }
 .rv-miss { fill: none; stroke: var(--red); stroke-width: 1.5; stroke-linecap: round; }
 .rv-edge { fill: none; stroke: var(--dim); stroke-width: 1.5; }
@@ -147,7 +149,7 @@ input[aria-invalid='true'] { border-color: var(--red); outline: 1px solid var(--
   .rv-nums { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 20px 32px; }
   .rv-score { font-size: 52px; }
   .rv-acc b { font-size: 34px; }
-  .rv-graph { height: 200px; }
+  .rv-graph { height: 220px; }
   .rv-map { width: min(100%, 240px); height: auto; justify-self: center; }
   .rv-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px 16px; }
   .rv-stat b { font-size: 20px; }

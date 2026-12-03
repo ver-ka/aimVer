@@ -12,7 +12,7 @@ const CROSS = 0.28;
 export function HitMap({ analysis }: { analysis: RunAnalysis }) {
   const dots = mapDots(analysis.clicks);
   // Smaller dots once there are many, so a dense cluster still shows its shape.
-  const r = dots.length > 150 ? 0.05 : dots.length > 60 ? 0.062 : 0.075;
+  const r = dots.length > 150 ? 0.045 : dots.length > 60 ? 0.055 : 0.065;
   const bias = analysis.bias && clipToBox(analysis.bias.nx, analysis.bias.ny, HITMAP_EDGE);
   return (
     <div className="rv-map">

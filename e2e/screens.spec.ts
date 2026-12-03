@@ -158,10 +158,17 @@ async function play(page: Page, evs: Ev[], ms: number): Promise<void> {
   await page.waitForTimeout(200);
 }
 
-async function shoot(page: Page, name: string, mobile = true): Promise<void> {
+async function shoot(page: Page, name: string, mobile = true, small = false): Promise<void> {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.waitForTimeout(150);
   await page.screenshot({ path: path.join(DIR!, `${name}-1440.png`), fullPage: true });
+  await expectNoScroll(page);
+  if (small) {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.waitForTimeout(150);
+    await page.screenshot({ path: path.join(DIR!, `${name}-1280.png`), fullPage: true });
+    await expectNoScroll(page);
+  }
   if (!mobile) return;
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(150);
@@ -174,6 +181,12 @@ async function shoot(page: Page, name: string, mobile = true): Promise<void> {
   await page.setViewportSize({ width: 1440, height: 900 });
 }
 
+/** The result view fits the viewport: nothing to scroll. */
+async function expectNoScroll(page: Page): Promise<void> {
+  const over = await page.getByTestId('result').evaluate((el) => el.scrollHeight - el.clientHeight);
+  expect(over).toBeLessThanOrEqual(0);
+}
+
 const RUN_MS = 10000;
 
 for (const drill of ['gridshot', 'flicks', 'precision', 'tracking'] as const) {
@@ -184,7 +197,7 @@ for (const drill of ['gridshot', 'flicks', 'precision', 'tracking'] as const) {
     await seedBest(page, drill, RUN_MS, previous);
     await play(page, evs, RUN_MS);
     await expect(page.getByTestId('result-diff')).toBeVisible();
-    await shoot(page, drill);
+    await shoot(page, drill, true, drill === 'gridshot' || drill === 'tracking');
   });
 }
 

@@ -24,8 +24,8 @@ function cell(key: string, label: string, v: number | null, digits: number, unit
 
 /**
  * The secondary row for a run:
- * gridshot, precision: hits, misses, kills/s, kill (ms), consistency;
- * flicks: hits, misses, throughput (bits/s), flick (ms), error (deg), consistency;
+ * gridshot, precision: hits, misses, kills/s, kill time (ms), consistency;
+ * flicks: hits, misses, throughput (bits/s), flick time (ms), error (deg), consistency;
  * tracking: best second (%), streak (s), consistency.
  */
 export function secondaryStats(a: RunAnalysis): StatCell[] {
@@ -41,12 +41,12 @@ export function secondaryStats(a: RunAnalysis): StatCell[] {
       hits,
       misses,
       cell('throughput', 'throughput', r.throughput ?? null, 2, 'bits/s'),
-      cell('flick', 'flick', a.meanKillMs, 0, 'ms'),
+      cell('flick', 'flick time', a.meanKillMs, 0, 'ms'),
       cell('error', 'error', a.meanErrDeg, 2, '°'),
       consistency,
     ];
   }
-  return [hits, misses, cell('kps', 'kills/s', a.killsPerSec, 1), cell('kill', 'kill', a.meanKillMs, 0, 'ms'), consistency];
+  return [hits, misses, cell('kps', 'kills/s', a.killsPerSec, 1), cell('kill', 'kill time', a.meanKillMs, 0, 'ms'), consistency];
 }
 
 /** This run's score less the previous best; null without a previous best. */

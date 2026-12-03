@@ -95,9 +95,10 @@ async function noSentences(page: Page): Promise<void> {
   for (const label of labels) expect(label).toMatch(/^[a-z0-9 -]{1,24}$/);
 }
 
-/** The run graph has been drawn. */
-async function expectGraph(page: Page): Promise<void> {
+/** The run graph has been drawn, with its axis label. */
+async function expectGraph(page: Page, label: string): Promise<void> {
   await expect(page.getByTestId('result-graph').locator('svg')).toBeVisible();
+  await expect(page.getByTestId('graph-label')).toHaveText(label);
   await expect(page.getByTestId('result-graph').locator('path.rv-line')).toHaveCount(1);
 }
 
@@ -136,7 +137,7 @@ test('gridshot shows a running score, plays to a result and records a personal b
   await expect(page.getByTestId('result-best')).toHaveText('400');
   await expect(page.getByRole('button', { name: 'restart' })).toBeVisible();
   expect(await savedRuns(page)).toBe(1);
-  await expectGraph(page);
+  await expectGraph(page, 'kills/s');
   await expectHitMap(page, 5, 2);
   await expect(page.getByTestId('hitmap-bias')).toHaveCount(1);
   await expectStats(page, ['hits', 'misses', 'kps', 'kill', 'consistency']);
@@ -162,7 +163,7 @@ test('precision plays to a result with a running score', async ({ page }) => {
   await expect(page.getByTestId('result')).toBeVisible({ timeout: SCRIPTED_MS + 5000 });
   await expect(page.getByTestId('result-score')).toHaveText('350');
   await expect(page.getByTestId('result-accuracy')).toHaveText('80.0%');
-  await expectGraph(page);
+  await expectGraph(page, 'kills/s');
   await expectHitMap(page, 4, 1);
   await expectStats(page, ['hits', 'misses', 'kps', 'kill', 'consistency']);
   await expect(page.getByTestId('result-stat-hits')).toHaveText('4');
@@ -180,7 +181,7 @@ test('flicks plays to a result, showing hits during the run', async ({ page }) =
   await expect(page.getByTestId('result')).toBeVisible({ timeout: SCRIPTED_MS + 5000 });
   await expect(page.getByTestId('result-score')).toHaveText(/^\d+\.\d{2} bits\/s$/);
   await expect(page.getByTestId('result-accuracy')).toHaveText('80.0%');
-  await expectGraph(page);
+  await expectGraph(page, 'flick ms');
   await expectHitMap(page, 4, 1);
   await expectStats(page, ['hits', 'misses', 'throughput', 'flick', 'error', 'consistency']);
   await expect(page.getByTestId('result-stat-hits')).toHaveText('4');
@@ -200,7 +201,7 @@ test('tracking plays to a result', async ({ page }) => {
   await expect(page.getByTestId('result')).toBeVisible({ timeout: MS + 5000 });
   await expect(page.getByTestId('result-score')).toHaveText(/^\d+\.\d%$/);
   await expect(page.getByTestId('result-accuracy')).toHaveCount(0);
-  await expectGraph(page);
+  await expectGraph(page, 'on target %');
   await expect(page.getByTestId('result-hitmap')).toHaveCount(0);
   await expectStats(page, ['best-second', 'streak', 'consistency']);
   await expect(page.getByTestId('result-stat-best-second')).toHaveText(/^\d+%$/);

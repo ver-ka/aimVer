@@ -2,19 +2,18 @@
 
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { RunAnalysis } from '../../../stats';
-import { areaPath, graphModel, linePath, linear } from './geometry';
+import { areaPath, curvePath, graphModel, linear } from './geometry';
 
-const PAD = { left: 30, right: 10, top: 10, bottom: 24 };
-/** Point markers only while they stay apart. */
-const MAX_DOTS = 20;
+/** Room for the y numbers (up to four digits), the axis label above the plot and the x numbers below. */
+const PAD = { left: 40, right: 10, top: 28, bottom: 24 };
 /** Misses sit in a lane along the bottom, one mark per miss stacked upwards, at most this many. */
 const MISS_STACK = 3;
 const MISS_R = 2.5;
 const MISS_STEP = 7;
 
 /**
- * The run over time: hits per second (clicking drills) with a smoothed line and the misses, or
- * on-target percent (tracking). Sized to its box in pixels so text and lines stay crisp; draws in
+ * The run over time (see graphModel): kills per second, flick times or on-target percent as a
+ * smooth monotone curve, a smoothed average and the misses. Sized to its box in pixels so text and lines stay crisp; draws in
  * once from left to right (`.rv-reveal`, off under reduced motion).
  */
 export function RunGraph({ analysis }: { analysis: RunAnalysis }) {
@@ -38,13 +37,13 @@ export function RunGraph({ analysis }: { analysis: RunAnalysis }) {
   return (
     <div ref={box} className="rv-graph" data-testid="result-graph">
       {size && size.w > PAD.left + PAD.right && size.h > PAD.top + PAD.bottom && (
-        <Plot m={m} dots={analysis.seconds.length > 1 && analysis.seconds.length <= MAX_DOTS} w={size.w} h={size.h} clipId={clipId} />
+        <Plot m={m} w={size.w} h={size.h} clipId={clipId} />
       )}
     </div>
   );
 }
 
-function Plot({ m, dots, w, h, clipId }: { m: ReturnType<typeof graphModel>; dots: boolean; w: number; h: number; clipId: string }) {
+function Plot({ m, w, h, clipId }: { m: ReturnType<typeof graphModel>; w: number; h: number; clipId: string }) {
   const x0 = PAD.left;
   const x1 = w - PAD.right;
   const y0 = h - PAD.bottom;
@@ -60,6 +59,9 @@ function Plot({ m, dots, w, h, clipId }: { m: ReturnType<typeof graphModel>; dot
           <rect className="rv-reveal" x={0} y={0} width={w} height={h} />
         </clipPath>
       </defs>
+      <text x={0} y={y1 - 14} className="rv-tick rv-axis" data-testid="graph-label">
+        {m.label}
+      </text>
       {m.yTicks.map((t) => (
         <g key={`y${t}`}>
           <line x1={x0} x2={x1} y1={crisp(sy(t))} y2={crisp(sy(t))} className={t === 0 ? 'rv-base' : 'rv-grid'} />
@@ -81,9 +83,9 @@ function Plot({ m, dots, w, h, clipId }: { m: ReturnType<typeof graphModel>; dot
       ))}
       <g clipPath={`url(#${clipId})`}>
         <path d={areaPath(m.main, sx, sy, y0)} className="rv-area" />
-        {m.smoothed.length > 0 && <path d={linePath(m.smoothed, sx, sy)} className="rv-smooth" />}
-        <path d={linePath(m.main, sx, sy)} className="rv-line" />
-        {dots && m.main.map((p, i) => <circle key={`d${i}`} cx={sx(p.x)} cy={sy(p.y)} r={2.5} className="rv-dot" />)}
+        {m.smoothed.length > 0 && <path d={curvePath(m.smoothed, sx, sy)} className="rv-smooth" />}
+        <path d={curvePath(m.main, sx, sy)} className={m.main.length > 40 ? 'rv-line rv-thin' : 'rv-line'} />
+        {m.dots && m.main.map((p, i) => <circle key={`d${i}`} cx={sx(p.x)} cy={sy(p.y)} r={2.5} className="rv-dot" />)}
         {m.misses.map((p, i) => {
           const cx = sx(p.x);
           let d = '';

@@ -40,7 +40,7 @@ describe('secondaryStats', () => {
         ['hits', 'hits', '182', ''],
         ['misses', 'misses', '11', ''],
         ['kps', 'kills/s', '6.1', ''],
-        ['kill', 'kill', '164', 'ms'],
+        ['kill', 'kill time', '164', 'ms'],
         ['consistency', 'consistency', '78', '%'],
       ]);
     }
@@ -56,7 +56,7 @@ describe('secondaryStats', () => {
       ['hits', 'hits', '40', ''],
       ['misses', 'misses', '4', ''],
       ['throughput', 'throughput', '4.29', 'bits/s'],
-      ['flick', 'flick', '513', 'ms'],
+      ['flick', 'flick time', '513', 'ms'],
       ['error', 'error', '0.46', '°'],
       ['consistency', 'consistency', '62', '%'],
     ]);
@@ -74,14 +74,14 @@ describe('secondaryStats', () => {
       ['hits', 'hits', '0', ''],
       ['misses', 'misses', '0', ''],
       ['kps', 'kills/s', '0.0', ''],
-      ['kill', 'kill', '-', ''],
+      ['kill', 'kill time', '-', ''],
       ['consistency', 'consistency', '-', ''],
     ]);
     expect(shown(secondaryStats(analysis('flicks', {})))).toEqual([
       ['hits', 'hits', '0', ''],
       ['misses', 'misses', '0', ''],
       ['throughput', 'throughput', '-', ''],
-      ['flick', 'flick', '-', ''],
+      ['flick', 'flick time', '-', ''],
       ['error', 'error', '-', ''],
       ['consistency', 'consistency', '-', ''],
     ]);

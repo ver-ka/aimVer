@@ -1,6 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import type { RunAnalysis, SecondStat } from '../../../stats';
-import { HITMAP_EDGE, MAX_POINTS, areaPath, clipToBox, graphModel, groupSize, linePath, linear, mapDots, smooth, smoothHalf, xTicks, yAxis } from './geometry';
+import {
+  HITMAP_EDGE,
+  MAX_POINTS,
+  areaPath,
+  clipToBox,
+  curvePath,
+  flickPoints,
+  graphModel,
+  groupSize,
+  linear,
+  mapDots,
+  monotoneTangents,
+  smooth,
+  smoothHalf,
+  xTicks,
+  yAxis,
+} from './geometry';
 
 function sec(i: number, hits: number, misses: number, ms = 1000, onTargetPct: number | null = null): SecondStat {
   return { startMs: i * 1000, ms, hits, misses, scoreDelta: 0, onTargetPct };
@@ -124,7 +140,7 @@ describe('graphModel', () => {
     const m = graphModel(
       analysis({ endedAtMs: 2600, seconds: [sec(0, 3, 0), sec(1, 5, 2, 1600)] }),
     );
-    expect(m.tracking).toBe(false);
+    expect(m.kind).toBe('rate');
     expect(m.endS).toBe(2.6);
     expect(m.main).toEqual([
       { x: 0.5, y: 3 },
@@ -204,19 +220,6 @@ describe('graphModel', () => {
 describe('paths', () => {
   const sx = (v: number) => v * 10;
   const sy = (v: number) => 100 - v;
-  it('a line through the mapped points', () => {
-    expect(linePath([], sx, sy)).toBe('');
-    expect(
-      linePath(
-        [
-          { x: 0, y: 0 },
-          { x: 1.5, y: 20 },
-        ],
-        sx,
-        sy,
-      ),
-    ).toBe('M0 100L15 80');
-  });
   it('an area closed down to the base', () => {
     expect(areaPath([{ x: 0, y: 0 }], sx, sy, 100)).toBe('');
     expect(
@@ -229,7 +232,14 @@ describe('paths', () => {
         sy,
         100,
       ),
-    ).toBe('M0 90L10 80L10 100L0 100Z');
+    ).toBe(`${curvePath(
+      [
+        { x: 0, y: 10 },
+        { x: 1, y: 20 },
+      ],
+      sx,
+      sy,
+    )}L10 100L0 100Z`);
   });
 });
 
@@ -248,5 +258,129 @@ describe('mapDots', () => {
     expect(dots[1].x).toBeCloseTo(HITMAP_EDGE);
     expect(dots[1].y).toBeCloseTo(HITMAP_EDGE / 4);
     expect(dots[2]).toEqual({ x: 1.3, y: 1.1, hit: false, clipped: false });
+  });
+});
+
+describe('flick graph', () => {
+  const click = (t: number, hit: boolean) => ({ t, hit, dx: 0, dy: 0, nx: 0, ny: 0 });
+  it('flick times at their hit times, the opening centre hit dropped', () => {
+    const a = analysis({
+      drill: 'flicks',
+      endedAtMs: 3000,
+      seconds: [sec(0, 2, 1), sec(1, 1, 0), sec(2, 1, 0)],
+      kills: [
+        { t: 150, gapMs: 150 },
+        { t: 700, gapMs: 550 },
+        { t: 1300, gapMs: 600 },
+        { t: 2400, gapMs: 1100 },
+      ],
+      clicks: [click(150, true), click(400, false), click(700, true), click(1300, true), click(2400, true)],
+    });
+    expect(flickPoints(a)).toEqual([
+      { x: 0.7, y: 550 },
+      { x: 1.3, y: 600 },
+      { x: 2.4, y: 1100 },
+    ]);
+    const m = graphModel(a);
+    expect(m.kind).toBe('flick');
+    expect(m.label).toBe('flick ms');
+    expect(m.main).toHaveLength(3);
+    expect(m.dots).toBe(true);
+    expect(m.yMax).toBe(1500);
+    expect(m.yTicks).toEqual([0, 500, 1000, 1500]);
+    expect(m.misses).toEqual([{ x: 0.5, n: 1 }]);
+  });
+  it('keeps the first hit when a target expired before it', () => {
+    const a = analysis({
+      drill: 'flicks',
+      endedAtMs: 2000,
+      // two misses in the first second, only one of them a click: an expiry
+      seconds: [sec(0, 1, 2), sec(1, 1, 0)],
+      kills: [
+        { t: 900, gapMs: 900 },
+        { t: 1500, gapMs: 600 },
+      ],
+      clicks: [click(300, false), click(900, true), click(1500, true)],
+    });
+    expect(flickPoints(a).map((p) => p.y)).toEqual([900, 600]);
+  });
+  it('no hits, or only the opening hit, give no points', () => {
+    expect(flickPoints(analysis({ drill: 'flicks', seconds: [sec(0, 0, 0)] }))).toEqual([]);
+    expect(flickPoints(analysis({ drill: 'flicks', seconds: [sec(0, 1, 0)], kills: [{ t: 200, gapMs: 200 }] }))).toEqual([]);
+  });
+  it('the other drills label their axis', () => {
+    expect(graphModel(analysis({ seconds: [sec(0, 1, 0)] })).label).toBe('kills/s');
+    expect(graphModel(analysis({ drill: 'tracking', seconds: [sec(0, 0, 0, 1000, 50)] })).label).toBe('on target %');
+  });
+});
+
+describe('monotone curve', () => {
+  /** Points along each cubic piece of a curvePath (identity scales). */
+  function sample(d: string): { x: number; y: number; lo: number; hi: number }[] {
+    const nums = d.replace(/[MC]/g, ' ').trim().split(/\s+/).map(Number);
+    const out: { x: number; y: number; lo: number; hi: number }[] = [];
+    let px = nums[0];
+    let py = nums[1];
+    for (let i = 2; i + 5 < nums.length + 1; i += 6) {
+      const [c1x, c1y, c2x, c2y, x, y] = nums.slice(i, i + 6);
+      for (let s = 0; s <= 20; s++) {
+        const u = s / 20;
+        const v = 1 - u;
+        out.push({
+          x: v * v * v * px + 3 * v * v * u * c1x + 3 * v * u * u * c2x + u * u * u * x,
+          y: v * v * v * py + 3 * v * v * u * c1y + 3 * v * u * u * c2y + u * u * u * y,
+          lo: Math.min(py, y),
+          hi: Math.max(py, y),
+        });
+      }
+      px = x;
+      py = y;
+    }
+    return out;
+  }
+  const id = (v: number) => v;
+
+  it('passes through every point and never leaves the range of the two it joins', () => {
+    const rand = (() => {
+      let s = 7;
+      return () => ((s = (s * 16807) % 2147483647) / 2147483647);
+    })();
+    for (let run = 0; run < 200; run++) {
+      const pts = [];
+      let x = 0;
+      for (let i = 0; i < 2 + Math.floor(rand() * 40); i++) {
+        x += 0.2 + rand() * 2;
+        const u = rand();
+        pts.push({ x, y: u < 0.2 ? 0 : u < 0.4 ? 100 : rand() * 100 });
+      }
+      const d = curvePath(pts, id, id);
+      for (const p of sample(d)) {
+        expect(p.y).toBeGreaterThanOrEqual(p.lo - 1e-6);
+        expect(p.y).toBeLessThanOrEqual(p.hi + 1e-6);
+        expect(p.y).toBeGreaterThanOrEqual(-1e-6);
+        expect(p.y).toBeLessThanOrEqual(100 + 1e-6);
+      }
+      const nums = d.replace(/[MC]/g, ' ').trim().split(/\s+/).map(Number);
+      expect(nums[0]).toBeCloseTo(pts[0].x, 1);
+      expect(nums[nums.length - 1]).toBeCloseTo(pts[pts.length - 1].y, 1);
+    }
+  });
+  it('is flat at a local extreme and along a flat step', () => {
+    expect(monotoneTangents([0, 1, 2], [0, 5, 0])[1]).toBe(0);
+    expect(monotoneTangents([0, 1, 2, 3], [1, 1, 1, 4]).slice(0, 2)).toEqual([0, 0]);
+    expect(monotoneTangents([0, 1, 2], [0, 1, 2])).toEqual([1, 1, 1]);
+  });
+  it('two points make a straight piece, one point only a move', () => {
+    expect(curvePath([{ x: 0, y: 0 }], id, id)).toBe('M0 0');
+    expect(curvePath([], id, id)).toBe('');
+    const d = curvePath(
+      [
+        { x: 0, y: 0 },
+        { x: 3, y: 3 },
+      ],
+      id,
+      id,
+    );
+    expect(d).toBe('M0 0C1 1 2 2 3 3');
   });
 });
