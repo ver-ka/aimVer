@@ -1,5 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
-import { BUILTIN_PRESETS } from '../src/preset';
+import { BUILTIN_PRESETS, repairPreset, stepConfig } from '../src/preset';
+import { degPerCount } from '../src/sens';
+import { anglesTo, Run } from '../src/sim';
+import { DEFAULT_SETTINGS } from '../src/store';
 import { firstStepHits, noSentences } from './helpers';
 
 /** Step length: long enough that scripted input never races the end of a step on a loaded machine. */
@@ -128,6 +131,64 @@ test('warmup plays its three steps to a result with a total, which becomes the b
 
   await page.reload();
   await expect(page.getByTestId('overlay-best')).toHaveText(totalText);
+});
+
+test('a playlist with a clusters step: its count on the HUD, the step ends on its last kill, its row and detail', async ({ page }) => {
+  const entry = {
+    id: 'clu',
+    name: 'cluster mix',
+    steps: [
+      { drill: 'gridshot', durationMs: 5000 },
+      { drill: 'clusters', params: { total: 10, perWave: 5 } },
+    ],
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-01T00:00:00.000Z',
+  };
+  const preset = repairPreset(entry, 'clu', entry.createdAt)!;
+  expect(preset.steps[1].durationMs).toBe(120000);
+  const k = degPerCount(DEFAULT_SETTINGS.cm360, DEFAULT_SETTINGS.mice[0].dpi);
+  // Hits on every target of the clusters step, from a local mirror of it.
+  const mirror = new Run(stepConfig(preset, 1, SEED, k));
+  const moves: [number, number][] = [];
+  for (let i = 0; i < 10; i++) {
+    const t = mirror.targets()[0];
+    const want = anglesTo(t.x, t.y, t.z);
+    const dx = Math.round(-(want.yaw - mirror.aim.yaw) / k);
+    const dy = Math.round(-(want.pitch - mirror.aim.pitch) / k);
+    mirror.move(0, dx, dy);
+    expect(mirror.down(0)).toBe(true);
+    moves.push([dx, dy]);
+  }
+  expect(mirror.finished).toBe(true);
+  await page.addInitScript((list) => localStorage.setItem('aimver.presets.v1', JSON.stringify(list)), [entry]);
+  // No length override: the gridshot step is 5 s, the clusters step its 120 s cap, ended by its count.
+  await page.goto(`/play/custom/clu?e2e=1&seed=${SEED}&cd=${CD}`);
+  await startPlaylist(page);
+  await expect(page.getByTestId('countdown-drill')).toHaveText('clusters', { timeout: 5000 + 5000 });
+  await expect(page.getByTestId('hud-step')).toHaveText('2 / 2', { timeout: CD + 5000 });
+  await expect(page.getByTestId('hud-primary')).toHaveText('0 / 10');
+  await expect(page.getByTestId('hud')).toContainText('kills');
+  await page.evaluate((moves) => {
+    const input = window.__aimverInput!;
+    for (const [dx, dy] of moves) {
+      input.emitMove(performance.now(), dx, dy);
+      input.emitDown(performance.now());
+    }
+  }, moves);
+  await expect(page.getByTestId('result')).toBeVisible({ timeout: 5000 });
+  const rows = page.getByTestId('result-row');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(1)).toContainText('clusters');
+  await expect(rows.nth(1)).toContainText(/\d+ points/);
+  await expect(page.getByTestId('result-rating').nth(1)).toHaveText(/^\d+\.\d$/);
+  await rows.nth(1).click();
+  await expect(page.getByTestId('graph-label')).toHaveText('kills/s');
+  await expect(page.getByTestId('result-step').getByTestId('hitmap-hit')).toHaveCount(10);
+  await expect(page.getByTestId('result-stat-time')).toHaveText(/^\d+\.\d s$/);
+  await expect(page.getByTestId('result-stat-hits')).toHaveText('10');
+  await expect(page.getByTestId('step-accuracy')).toHaveText('100.0%');
+  await noSentences(page);
+  expect(await storeCount(page, 'runs')).toBe(2);
 });
 
 test('esc during a countdown returns to the overlay and saves nothing; a second esc goes home', async ({ page }) => {

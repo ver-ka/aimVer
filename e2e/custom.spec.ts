@@ -121,6 +121,41 @@ test('build a preset: add, reorder, change a parameter and a modifier, and it su
   await noSentences(page);
 });
 
+test('a clusters step: its length fixed at its cap, no modifiers, its own params', async ({ page }) => {
+  await newOne(page);
+  await page.getByTestId('add-drill').selectOption('clusters');
+  await page.getByRole('button', { name: 'add step' }).click();
+  expect(await drills(page)).toEqual(['gridshot', 'clusters']);
+  await expect(page.getByTestId('step-1-seconds')).toHaveValue('120');
+  await expect(page.getByTestId('step-1-seconds')).toBeDisabled();
+  await expect(page.getByTestId('total')).toHaveText('2:30');
+  await expect(page.getByTestId('step-1-sudden-on')).toHaveCount(0);
+  await expect(page.getByTestId('step-1-lifetime-on')).toHaveCount(0);
+  for (const [key, value] of [['total', '150'], ['perWave', '25'], ['startRadius', '0.32'], ['endRadius', '0.08'], ['clusterDeg', '7'], ['distance', '14'], ['spreadYawDeg', '24'], ['spreadPitchDeg', '9']]) {
+    await expect(page.getByTestId(`step-1-${key}`)).toHaveValue(value);
+  }
+  await expect(step(page, 1)).toContainText('kills');
+  await expect(step(page, 1)).toContainText('per wave');
+  await page.getByTestId('step-1-total').fill('60');
+  await page.getByTestId('step-1-perWave').fill('12');
+  await page.getByTestId('step-1-perWave').blur();
+  expect((await stored(page))[0].steps[1]).toMatchObject({ drill: 'clusters', durationMs: 120000, params: { total: 60, perWave: 12 } });
+  // Out of bounds: the field shows the last valid value again.
+  await page.getByTestId('step-1-perWave').fill('99');
+  await page.getByTestId('step-1-perWave').blur();
+  await expect(page.getByTestId('step-1-perWave')).toHaveValue('12');
+  // To a timed drill: its own default length, editable again.
+  await page.getByTestId('step-1-drill').selectOption('precision');
+  await expect(page.getByTestId('step-1-seconds')).toHaveValue('30');
+  await expect(page.getByTestId('step-1-seconds')).toBeEnabled();
+  await expect(page.getByTestId('total')).toHaveText('1:00');
+  // And a timed step switched to clusters takes its cap.
+  await page.getByTestId('step-0-drill').selectOption('clusters');
+  await expect(page.getByTestId('step-0-seconds')).toHaveValue('120');
+  await expect(page.getByTestId('total')).toHaveText('2:30');
+  await noSentences(page);
+});
+
 test('a parameter field restores its last valid value on bad input and shows repaired values', async ({ page }) => {
   await newOne(page);
   const radius = page.getByTestId('step-0-radius');

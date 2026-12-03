@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import path from 'node:path';
 import { degPerCount } from '../src/sens';
 import { BUILTIN_PRESETS, repairPreset, stepConfig, type Preset } from '../src/preset';
-import { RULES_VERSION, mulberry32, type DrillId, type RunConfig } from '../src/sim';
+import { CLUSTERS_CAP_MS, RULES_VERSION, Run, anglesTo, mulberry32, type DrillId, type RunConfig } from '../src/sim';
 import { DEFAULT_DISPLAY, DEFAULT_SETTINGS, MAP_THEMES, SETTINGS_KEY, type DisplaySettings, type RunSummary } from '../src/store';
 import { openHistory, playlistWithLogs, runWithLog, seedHistory, summary } from './history-seed';
 import { scriptFor, type Ev } from './scripts';
@@ -138,6 +138,86 @@ for (const drill of ['gridshot', 'flicks', 'precision', 'tracking'] as const) {
     await shoot(page, drill, true, drill === 'gridshot' || drill === 'tracking');
   });
 }
+
+// Clusters: the idle view, a run in progress, the result, and home with its card.
+
+test('clusters idle', async ({ page }) => {
+  await page.goto(`/play/clusters?e2e=1&seed=${SEED}`);
+  await expect(page.getByText('click to start')).toBeVisible({ timeout: 20000 });
+  await shootPage(page, 'clusters-idle');
+  // the arena alone, under the start overlay
+  await page.getByTestId('overlay').evaluate((el) => ((el as HTMLElement).style.display = 'none'));
+  await shootPage(page, 'clusters-idle-arena');
+});
+
+test('clusters playing', async ({ page }) => {
+  // 33 kills in: the second, smaller cluster part cleared, with a miss.
+  const mirror = new Run(cfgOf('clusters', CLUSTERS_CAP_MS));
+  const moves: [number, number][] = [];
+  for (let i = 0; i < 33; i++) {
+    const t = mirror.targets()[mirror.targets().length - 1];
+    const want = anglesTo(t.x, t.y, t.z);
+    const dx = Math.round(-(want.yaw - mirror.aim.yaw) / K);
+    const dy = Math.round(-(want.pitch - mirror.aim.pitch) / K);
+    mirror.move(0, dx, dy);
+    mirror.down(0);
+    moves.push([dx, dy]);
+  }
+  // Centre the view on what is left of the cluster, a little off its last target.
+  const left = mirror.targets();
+  const c = left.map((t) => anglesTo(t.x, t.y, t.z)).reduce((a, b) => ({ yaw: a.yaw + b.yaw / left.length, pitch: a.pitch + b.pitch / left.length }), { yaw: 0, pitch: 0 });
+  moves.push([Math.round(-(c.yaw + 1.2 - mirror.aim.yaw) / K), Math.round(-(c.pitch - 0.6 - mirror.aim.pitch) / K)]);
+  await page.goto(`/play/clusters?e2e=1&seed=${SEED}`);
+  await expect(page.getByText('click to start')).toBeVisible({ timeout: 20000 });
+  await page.getByTestId('overlay').click();
+  await expect(page.getByTestId('overlay')).toBeHidden();
+  await page.evaluate((moves) => {
+    const input = window.__aimverInput!;
+    input.emitMove(performance.now(), 0, 0);
+    moves.forEach(([dx, dy], i) => {
+      input.emitMove(performance.now(), dx, dy);
+      if (i < moves.length - 1) input.emitDown(performance.now());
+      if (i === 20) input.emitDown(performance.now()); // the spot just cleared: a miss
+    });
+  }, moves);
+  await expect(page.getByTestId('hud-primary')).toHaveText('33 / 150');
+  await page.waitForTimeout(1500);
+  await shootPage(page, 'clusters-playing');
+});
+
+test('clusters result', async ({ page }) => {
+  const cfg = cfgOf('clusters', CLUSTERS_CAP_MS);
+  const { evs, score } = scriptFor(cfg);
+  await page.goto(`/play/clusters?e2e=1&seed=${SEED}`);
+  await seedBest(page, 'clusters', CLUSTERS_CAP_MS, Math.round(score * 1.06));
+  await play(page, evs, CLUSTERS_CAP_MS);
+  await expect(page.getByTestId('result-diff')).toBeVisible();
+  await expect(page.getByTestId('result-stat-hits')).toHaveText('150');
+  await shoot(page, 'clusters', true, true);
+});
+
+test('clusters new best', async ({ page }) => {
+  const { evs, score } = scriptFor(cfgOf('clusters', CLUSTERS_CAP_MS), 4);
+  await page.goto(`/play/clusters?e2e=1&seed=${SEED}`);
+  await seedBest(page, 'clusters', CLUSTERS_CAP_MS, Math.round(score * 0.9));
+  await play(page, evs, CLUSTERS_CAP_MS);
+  await expect(page.getByTestId('result')).toContainText('new best');
+  await shoot(page, 'clusters-new-best', false);
+});
+
+test('home', async ({ page }) => {
+  await page.goto('/history');
+  await seedHistory(page, {
+    runs: [
+      summary({ id: 'h1', at: '2026-12-02T10:00:00.000Z', score: 7650 }),
+      summary({ id: 'h2', at: '2026-12-02T10:05:00.000Z', drill: 'tracking', score: 81.4, accuracy: 0 }),
+      summary({ id: 'h3', at: '2026-12-02T10:10:00.000Z', drill: 'clusters', durationMs: CLUSTERS_CAP_MS, score: 187, endedAtMs: 51000 }),
+    ],
+  });
+  await page.goto('/');
+  await expect(page.getByTestId('best-clusters')).toHaveText('187');
+  await shootPage(page, 'home');
+});
 
 test('gridshot new best', async ({ page }) => {
   const { evs, score } = scriptFor(cfgOf('gridshot', RUN_MS));
@@ -315,6 +395,7 @@ test('history', async ({ page }) => {
   for (let i = 0; i < 4; i++) add('precision', 30000, 16 - i * 4, Math.round((3900 + i * 160 + noise() * 250) / 50) * 50);
   for (let i = 0; i < 5; i++) add('tracking', 30000, 15 - i * 3, 79 + i * 1.6 + noise() * 2);
   for (let i = 0; i < 3; i++) add('gridshot', 60000, 12 - i * 5, Math.round((16500 + i * 700 + noise() * 600) / 50) * 50);
+  for (let i = 0; i < 6; i++) add('clusters', CLUSTERS_CAP_MS, 11 - i * 1.7, Math.round(150 + i * 7 + noise() * 9));
   const latest = runWithLog('latest', at(0.007), 'gridshot', 30000);
   const presets = BUILTIN_PRESETS;
   const pls = [
@@ -349,11 +430,18 @@ test('history', async ({ page }) => {
   await page.getByRole('tab', { name: 'playlists' }).click();
   await page.waitForTimeout(150);
   await shot('history-playlists-1440');
+  await page.getByRole('tab', { name: 'clusters' }).click();
+  await page.waitForTimeout(150);
+  await shot('history-clusters-1440');
   await page.getByRole('tab', { name: 'gridshot' }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(200);
   await shot('history-390');
   await shot('history-390-full', true);
+  await page.getByRole('tab', { name: 'clusters' }).click();
+  await page.waitForTimeout(150);
+  await shot('history-clusters-390-full', true);
+  await page.getByRole('tab', { name: 'gridshot' }).click();
   await page.getByTestId('hist-row').first().click();
   await page.waitForTimeout(200);
   await shot('history-open-run-390-full', true);

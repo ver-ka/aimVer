@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { formatRating, formatScoreFigure, ratePlaylist } from '../src/game/setup';
 import { BUILTIN_PRESETS } from '../src/preset';
-import { anglesTo, Run, RULES_VERSION } from '../src/sim';
+import { anglesTo, CLUSTERS_CAP_MS, Run, RULES_VERSION } from '../src/sim';
 import { noSentences } from './helpers';
 import { openHistory, playlistWithLogs, runWithLog, seedHistory, summary } from './history-seed';
 import { K } from './scripts';
@@ -42,7 +42,7 @@ test('empty history: tabs and dashes', async ({ page }) => {
   await page.goto('/history');
   await expect(page.getByTestId('hist-runs')).toHaveText('0');
   await expect(page.getByTestId('hist-time')).toHaveText('0:00');
-  for (const t of ['gridshot', 'flicks', 'precision', 'tracking', 'playlists']) await expect(tab(page, t)).toBeVisible();
+  for (const t of ['gridshot', 'flicks', 'precision', 'tracking', 'clusters', 'playlists']) await expect(tab(page, t)).toBeVisible();
   await expect(tab(page, 'gridshot')).toHaveAttribute('aria-selected', 'true');
   await expect(option(page, '30')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('hist-best')).toHaveText('-');
@@ -51,6 +51,7 @@ test('empty history: tabs and dashes', async ({ page }) => {
   await expect(page.getByTestId('hist-graph').locator('svg')).toBeVisible();
   await expect(page.getByTestId('hist-dot')).toHaveCount(0);
   await expect(page.getByTestId('hist-best-gridshot-30000')).toHaveText('-');
+  await expect(page.getByTestId('hist-best-clusters-120000')).toHaveText('-');
   await expect(rows(page)).toHaveCount(0);
   await expect(page.getByTestId('hist-more')).toHaveCount(0);
   await tab(page, 'playlists').click();
@@ -194,6 +195,60 @@ test('more adds 20 rows at a time', async ({ page }) => {
   await page.getByTestId('hist-more').click();
   await expect(rows(page)).toHaveCount(45);
   await expect(page.getByTestId('hist-more')).toHaveCount(0);
+});
+
+test('clusters: its own tab and length, its own row of bests, its time to the end, and a run opens to its result', async ({ page }) => {
+  const c1 = runWithLog('c1', ago(0.2), 'clusters', CLUSTERS_CAP_MS);
+  expect(c1.run.endedAtMs).toBeLessThan(CLUSTERS_CAP_MS);
+  const c0 = summary({ id: 'c0', at: ago(1), drill: 'clusters', durationMs: CLUSTERS_CAP_MS, score: Math.round(c1.run.score * 0.8), endedAtMs: 70000 });
+  const g = summary({ id: 'g', at: ago(2), score: 3000 });
+  await page.goto('/history');
+  await seedHistory(page, { runs: [c1.run, c0, g], logs: [{ id: 'c1', log: c1.log }] });
+  await openHistory(page);
+  const total = Math.floor((c1.run.endedAtMs! + 70000 + 30000) / 1000);
+  await expect(page.getByTestId('hist-time')).toHaveText(`${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`);
+
+  // Opens on the newest run: clusters, at its one length, labelled by its count.
+  await expect(tab(page, 'clusters')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('hist-options').getByRole('button')).toHaveText(['150 kills']);
+  await expect(option(page, '150 kills')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('hist-best')).toHaveText(String(c1.run.score));
+  await expect(page.getByTestId('hist-count')).toHaveText('2');
+  await expect(page.getByTestId('hist-best-clusters-120000')).toHaveText(String(c1.run.score));
+  await expect(page.getByTestId('hist-best-clusters-120000')).toHaveAttribute('aria-pressed', 'true');
+  // The timed drills keep their 15, 30, 60 columns.
+  await expect(page.getByTestId('hist-bests').locator('thead th')).toHaveText(['bests', '15', '30', '60']);
+
+  // To another drill and back by its tab: it lands on its count, not the other drill's seconds.
+  await page.getByTestId('hist-best-gridshot-30000').click();
+  await expect(option(page, '30')).toHaveAttribute('aria-pressed', 'true');
+  await tab(page, 'clusters').click();
+  await expect(option(page, '150 kills')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('hist-count')).toHaveText('2');
+
+  const top = rows(page).first();
+  await expect(top.locator('.hs-name')).toHaveText('clusters');
+  await expect(top).toContainText('150 kills');
+  await expect(top.getByTestId('hist-row-score')).toHaveText(String(c1.run.score));
+  await top.click();
+  const detail = page.getByTestId('hist-detail');
+  await expect(detail.getByTestId('result-hitmap').getByTestId('hitmap-hit')).toHaveCount(150);
+  await expect(detail.getByTestId('graph-label')).toHaveText('kills/s');
+  await expect(detail.getByTestId('result-stat-time')).toHaveText(`${(c1.run.endedAtMs! / 1000).toFixed(1)} s`);
+  await expect(detail.getByTestId('result-stat-hits')).toHaveText('150');
+  await noSentences(page, 'history');
+});
+
+test('home shows the clusters best at every chosen length', async ({ page }) => {
+  await page.goto('/history');
+  await seedHistory(page, { runs: [summary({ id: 'c', at: ago(1), drill: 'clusters', durationMs: CLUSTERS_CAP_MS, score: 187, endedAtMs: 51000 })] });
+  await page.goto('/');
+  await expect(page.getByTestId('card-count')).toHaveText('150 kills');
+  for (const len of ['15', '30', '60']) {
+    await page.getByRole('button', { name: len, exact: true }).click();
+    await expect(page.getByTestId('best-clusters')).toHaveText('187');
+    await expect(page.getByTestId('best-gridshot')).toHaveText('–');
+  }
 });
 
 test('a run played in test mode appears at the top of history', async ({ page }) => {

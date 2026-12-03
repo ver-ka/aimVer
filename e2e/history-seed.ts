@@ -50,6 +50,8 @@ export function runWithLog(id: string, at: string, drill: DrillId, durationMs: n
   const cfg: RunConfig = { drill, seed, durationMs, degPerCount: K };
   const { log, result } = logOf(cfg, scriptFor(cfg, salt).evs);
   const run = summary({ id, at, drill, durationMs, seed, score: result.score, hits: result.hits, shots: result.shots, accuracy: result.accuracy });
+  // As the app saves it: when the run ended, if that was before its planned length (clusters cleared).
+  if (result.endedAtMs < durationMs) run.endedAtMs = result.endedAtMs;
   return { run, log };
 }
 

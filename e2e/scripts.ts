@@ -1,5 +1,5 @@
 import { degPerCount } from '../src/sens';
-import { EYE, LogWriter, Run, anglesTo, angularRadiusDeg, mulberry32, replay, trackingAim, type RunConfig, type RunLog, type RunResult } from '../src/sim';
+import { EYE, LogWriter, Run, anglesTo, angularRadiusDeg, mulberry32, replay, trackingAim, type RunConfig, type RunLog, type RunResult, type Target } from '../src/sim';
 import { DEFAULT_SETTINGS } from '../src/store';
 
 // Realistic scripted input for whole runs, built ahead of time from a local mirror of the run (same
@@ -22,14 +22,19 @@ function moveTo(run: Run, evs: Ev[], t: number, yaw: number, pitch: number): voi
   evs.push([t, 0, dx, dy]);
 }
 
-/** A clicking run: a target every so often, hit a little low-left of centre, sometimes overshot first. */
+/**
+ * A clicking run: a target every so often, hit a little low-left of centre, sometimes overshot first.
+ * Clusters takes the target nearest the aim, quicker within a cluster, with a pause to find each new
+ * one, and stops when the run ends on its count.
+ */
 export function clickScript(cfg: RunConfig, salt = 0, pause: [at: number, ms: number] | null = null): { evs: Ev[]; score: number } {
   const { drill, durationMs: ms } = cfg;
   const rand = mulberry32(99 + salt);
   const run = new Run(cfg);
   const evs: Ev[] = [];
-  const gap = drill === 'gridshot' ? [170, 170] : drill === 'precision' ? [380, 320] : [480, 360];
-  const missP = drill === 'precision' ? 0.18 : 0.12;
+  const clusters = drill === 'clusters';
+  const gap = drill === 'gridshot' ? [170, 170] : drill === 'precision' ? [380, 320] : clusters ? [210, 170] : [480, 360];
+  const missP = drill === 'precision' ? 0.18 : clusters ? 0.08 : 0.12;
   let t = 300 + rand() * 200;
   // Slower in the middle of the run, faster near the end.
   let paused = false;
@@ -42,8 +47,9 @@ export function clickScript(cfg: RunConfig, salt = 0, pause: [at: number, ms: nu
       continue;
     }
     const list = run.targets();
-    if (list.length === 0) break;
-    const tg = list[Math.floor(rand() * list.length)];
+    if (list.length === 0 || run.finished) break;
+    const tg = clusters ? nearest(run, list) : list[Math.floor(rand() * list.length)];
+    const lastOfWave = clusters && list.length === 1;
     const c = anglesTo(tg.x, tg.y, tg.z);
     const rad = angularRadiusDeg(tg.r, Math.hypot(tg.x - EYE.x, tg.y - EYE.y, tg.z - EYE.z));
     if (rand() < missP) {
@@ -69,10 +75,25 @@ export function clickScript(cfg: RunConfig, salt = 0, pause: [at: number, ms: nu
     run.down(t + 8);
     evs.push([t + 8, 1, 0, 0]);
     const phase = t / ms;
-    const slow = phase > 0.4 && phase < 0.6 ? 1.35 : phase > 0.8 ? 0.85 : 1;
-    t += (gap[0] + rand() * gap[1]) * slow;
+    const slow = clusters ? 1 : phase > 0.4 && phase < 0.6 ? 1.35 : phase > 0.8 ? 0.85 : 1;
+    t += (gap[0] + rand() * gap[1]) * slow + (lastOfWave ? 260 + rand() * 200 : 0);
   }
   return { evs, score: run.result().score };
+}
+
+/** The listed target closest to the aim. */
+function nearest(run: Run, list: readonly Target[]): Target {
+  let best = list[0];
+  let bestD = Infinity;
+  for (const tg of list) {
+    const c = anglesTo(tg.x, tg.y, tg.z);
+    const d = Math.hypot(c.yaw - run.aim.yaw, c.pitch - run.aim.pitch);
+    if (d < bestD) {
+      bestD = d;
+      best = tg;
+    }
+  }
+  return best;
 }
 
 /** Tracking: follow the target with a short lag and a slow wandering drift that sometimes slips off. */

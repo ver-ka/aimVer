@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { degPerCount } from '../src/sens';
-import { anglesTo, Run, RULES_VERSION, type DrillId } from '../src/sim';
+import { anglesTo, CLUSTERS_CAP_MS, Run, RULES_VERSION, type DrillId } from '../src/sim';
 import { DEFAULT_SETTINGS } from '../src/store';
 import { noSentences } from './helpers';
 
@@ -45,9 +45,9 @@ async function startRun(page: Page): Promise<void> {
 }
 
 /** Mouse counts that aim at each drill's first listed target in turn, hitting `n` times, from a local mirror of the run (same seed and sens). */
-function hitScript(drill: DrillId, n: number): [number, number][] {
+function hitScript(drill: DrillId, n: number, durationMs = SCRIPTED_MS): [number, number][] {
   const k = degPerCount(DEFAULT_SETTINGS.cm360, DEFAULT_SETTINGS.mice[0].dpi);
-  const mirror = new Run({ drill, seed: 1, durationMs: SCRIPTED_MS, degPerCount: k });
+  const mirror = new Run({ drill, seed: 1, durationMs, degPerCount: k });
   const script: [number, number][] = [];
   for (let i = 0; i < n; i++) {
     const t = mirror.targets()[0];
@@ -175,6 +175,49 @@ test('flicks plays to a result, showing hits during the run', async ({ page }) =
   await expect(page.getByTestId('result-stat-misses')).toHaveText('1');
   await expect(page.getByTestId('result-stat-error')).toHaveText(/^\d+\.\d{2}°$/);
   await noSentences(page);
+});
+
+test('clusters plays to its count: kills of 150 and the time counting up, then the result', async ({ page }) => {
+  // No length override: a clusters run is its 120 s cap long and ends on its 150th kill.
+  await page.goto('/play/clusters?e2e=1&seed=1');
+  await expect(page.getByTestId('hud-primary')).toHaveText('0 / 150');
+  await startRun(page);
+  await expect(page.getByTestId('hud')).toContainText('kills');
+  await expect(page.getByTestId('hud-time')).toHaveText(/^\d+\.\d$/);
+  const script = hitScript('clusters', 150, CLUSTERS_CAP_MS);
+  await emitHits(page, script.slice(0, 47), true);
+  await expect(page.getByTestId('hud-primary')).toHaveText('47 / 150');
+  await emitMiss(page);
+  await expect(page.getByTestId('hud-secondary')).toHaveText('98%');
+  // The time counts up from 0, never from the cap.
+  const shown = Number(await page.getByTestId('hud-time').innerText());
+  expect(shown).toBeLessThan(60);
+  await expect.poll(async () => Number(await page.getByTestId('hud-time').innerText())).toBeGreaterThan(shown);
+  await emitHits(page, script.slice(47));
+
+  await expect(page.getByTestId('result')).toBeVisible({ timeout: 5000 });
+  await expect(page.getByTestId('result').locator('.rv-len')).toHaveText('150 kills');
+  await expect(page.getByTestId('result-score')).toHaveText(/^\d+$/);
+  await expect(page.getByTestId('result-accuracy')).toHaveText('99.3%');
+  await expectGraph(page, 'kills/s');
+  await expectHitMap(page, 150, 1);
+  await expectStats(page, ['time', 'hits', 'misses', 'kill', 'consistency']);
+  await expect(page.getByTestId('result-stat-hits')).toHaveText('150');
+  await expect(page.getByTestId('result-stat-misses')).toHaveText('1');
+  await expect(page.getByTestId('result-stat-time')).toHaveText(/^\d+\.\d s$/);
+  await expect(page.getByTestId('result')).toContainText('new best');
+  await noSentences(page);
+
+  // Saved at its cap, with when it ended; the score is hits x accuracy per minute to that end.
+  const [saved] = (await savedSummaries(page)) as unknown as { drill: string; durationMs: number; endedAtMs: number; score: number; hits: number }[];
+  expect(saved).toMatchObject({ drill: 'clusters', durationMs: CLUSTERS_CAP_MS, hits: 150 });
+  expect(saved.endedAtMs).toBeLessThan(CLUSTERS_CAP_MS);
+  expect(saved.score).toBe(Math.round((150 * (150 / 151) * 60000) / saved.endedAtMs));
+  await expect(page.getByTestId('result-score')).toHaveText(String(saved.score));
+  expect(Number((await page.getByTestId('result-stat-time').innerText()).replace(' s', ''))).toBeCloseTo(saved.endedAtMs / 1000, 1);
+
+  await page.reload();
+  await expect(page.getByTestId('overlay-best')).toHaveText(String(saved.score));
 });
 
 test('tracking plays to a result', async ({ page }) => {
