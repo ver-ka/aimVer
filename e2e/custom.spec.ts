@@ -136,6 +136,14 @@ test('a clusters step: its length fixed at its cap, no modifiers, its own params
   }
   await expect(step(page, 1)).toContainText('kills');
   await expect(step(page, 1)).toContainText('per wave');
+  await expect(step(page, 1)).toContainText('cluster size');
+  // A spread past what the waves can use is kept at that, and the field shows it.
+  await page.getByTestId('step-1-spreadYawDeg').fill('35');
+  await page.getByTestId('step-1-spreadYawDeg').blur();
+  await expect(page.getByTestId('step-1-spreadYawDeg')).toHaveValue('27.673');
+  await page.getByTestId('step-1-spreadYawDeg').fill('16');
+  await page.getByTestId('step-1-spreadYawDeg').blur();
+  await expect(page.getByTestId('step-1-spreadYawDeg')).toHaveValue('16');
   await page.getByTestId('step-1-total').fill('60');
   await page.getByTestId('step-1-perWave').fill('12');
   await page.getByTestId('step-1-perWave').blur();

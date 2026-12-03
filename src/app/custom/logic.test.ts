@@ -9,7 +9,7 @@ import {
   presetHash,
   type Preset,
 } from '../../preset';
-import { DEFAULT_PARAMS, MODIFIER_BOUNDS } from '../../sim';
+import { DEFAULT_PARAMS, MODIFIER_BOUNDS, resolveParams, type ClustersParams } from '../../sim';
 import {
   addStep,
   canAdd,
@@ -164,6 +164,28 @@ describe('clusters steps', () => {
     const near = setStepParam(setStepParam(setStepParam(c, 0, 'perWave', 40, T1), 0, 'distance', 12, T1), 0, 'startRadius', 0.4, T1);
     expect(near.steps[0].params).toMatchObject({ perWave: 40, distance: 12, startRadius: 0.4 });
     expect(setStepParam(near, 0, 'startRadius', 0.5, T1)).toBe(near);
+  });
+  it('a kills edit never resets the other params, whatever the count', () => {
+    let k = setStepDrill(fresh(), 0, 'clusters', T1);
+    for (const [key, v] of [['total', 10], ['perWave', 40], ['clusterDeg', 15], ['startRadius', 0.3], ['endRadius', 0.1], ['distance', 12]] as const) {
+      k = setStepParam(k, 0, key, v, T1);
+    }
+    expect(k.steps[0].params).toMatchObject({ total: 10, perWave: 40, clusterDeg: 15, startRadius: 0.3, endRadius: 0.1, distance: 12 });
+    for (const total of [15, 39, 40, 41, 150, 500]) {
+      expect(setStepParam(k, 0, 'total', total, T1).steps[0].params).toEqual({ ...k.steps[0].params, total });
+    }
+  });
+  it('a spread past what the waves can use is kept at that, and shown so', () => {
+    const c = setStepDrill(fresh(), 0, 'clusters', T1);
+    const x = setStepParam(c, 0, 'spreadYawDeg', 35, T1).steps[0].params as ClustersParams;
+    expect(x.spreadYawDeg).toBeLessThan(35);
+    expect(x.spreadYawDeg).toBeGreaterThan(DEFAULT_PARAMS.clusters.spreadYawDeg);
+    expect(x).toEqual(resolveParams('clusters', { spreadYawDeg: 35 }));
+    const y = setStepParam(c, 0, 'spreadPitchDeg', 25, T1).steps[0].params as ClustersParams;
+    expect(y.spreadPitchDeg).toBeLessThan(25);
+    expect(y.spreadPitchDeg).toBeGreaterThan(DEFAULT_PARAMS.clusters.spreadPitchDeg);
+    // Within the room: kept as typed.
+    expect(setStepParam(c, 0, 'spreadYawDeg', 20, T1).steps[0].params).toMatchObject({ spreadYawDeg: 20 });
   });
   it('switching to clusters is refused when its cap would make the preset too long', () => {
     const big = withSteps(6, 100000);

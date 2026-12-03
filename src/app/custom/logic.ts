@@ -92,18 +92,23 @@ const isParamKey = (s: Step, key: string): boolean => Object.prototype.hasOwnPro
 
 const inBound = (v: number, b: ParamBound): boolean => v >= b.min && v <= b.max && (!b.integer || Number.isInteger(v));
 
+/** Clusters' spreads are only ever reduced to what its waves can use, never reset: the edit is kept, reduced. */
+const reducedOnly = (s: Step, key: string): boolean => s.drill === 'clusters' && (key === 'spreadYawDeg' || key === 'spreadPitchDeg');
+
 /**
  * The edit goes through repairStep, so other values may move to fit it (a spacing raised for a larger
  * radius) and a value outside its own bounds is stored repaired. A value inside its own bounds that the
  * simulation would not keep beside the step's other values (a maximum below its minimum) is refused:
- * the repair would reset both, and a half-typed number must not undo the field next to it.
+ * the repair would reset both, and a half-typed number must not undo the field next to it. A clusters
+ * spread past what its waves can use is kept at that, and the field shows it.
  */
 export function setStepParam(p: Preset, index: number, key: string, value: number, now: string): Preset {
   if (!has(p, index) || !isParamKey(p.steps[index], key)) return p;
   const s = p.steps[index];
   const repaired = repairStep({ ...s, params: { ...s.params, [key]: value } });
   const bound = (PARAM_BOUNDS[s.drill] as Record<string, ParamBound>)[key];
-  if (inBound(value, bound) && (repaired.params as unknown as Record<string, number>)[key] !== value) return p;
+  const kept = (repaired.params as unknown as Record<string, number>)[key];
+  if (inBound(value, bound) && kept !== value && !(reducedOnly(s, key) && kept < value)) return p;
   return replaceStep(p, index, repaired, now);
 }
 

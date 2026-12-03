@@ -30,7 +30,7 @@ const LABELS: Record<string, string> = {
   perWave: 'per wave',
   startRadius: 'start radius',
   endRadius: 'end radius',
-  clusterDeg: 'cluster radius',
+  clusterDeg: 'cluster size',
 };
 
 const fmt = (n: number): string => String(Number(n.toFixed(3)));
