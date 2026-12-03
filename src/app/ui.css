@@ -285,7 +285,7 @@ input[aria-invalid='true'] { border-color: var(--red); outline: 1px solid var(--
   .hs-recent { margin: 0 -8px; }
   .hs-rowhead { display: none; }
   .hs-mobilelabel { display: block; padding: 0 8px 6px; }
-  .hs-row { grid-template-columns: minmax(0, 1fr) 40px 52px 36px 8px; grid-template-areas: 'name name score score pb' 'date len acc cm .'; gap: 2px 12px; padding: 8px; }
+  .hs-row { grid-template-columns: minmax(0, 1fr) 64px 52px 36px 8px; grid-template-areas: 'name name score score pb' 'date len acc cm .'; gap: 2px 12px; padding: 8px; }
   .hs-date { grid-area: date; font-size: 12px; }
   .hs-name { grid-area: name; }
   .hs-len { grid-area: len; font-size: 12px; color: var(--dim); }
