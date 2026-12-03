@@ -47,23 +47,27 @@ export interface ClusterFit {
 
 /**
  * The layout of `n` targets of angular radius `angRadiusDeg` in a cluster of radius `clusterDeg`.
- * When n lattice points at spacing `sep` fit, the spacing is the largest that still fits n (so the
- * targets spread over the whole cluster and the slack becomes jitter); otherwise the spacing is
- * `sep` and the extent grows to the smallest radius that holds n. Deterministic; writes `out`.
+ * When the cluster holds 2n lattice points at spacing `sep`, the spacing is the largest that still
+ * leaves 2n sites, so the n targets take about half of them, with clumps and gaps, and the slack
+ * becomes jitter. When it holds n but not 2n, the spacing is the largest that still fits n (the
+ * targets fill the cluster). Otherwise the spacing is `sep` and the extent grows to the smallest
+ * radius that holds n. Deterministic; writes `out`.
  */
 export function fitCluster(angRadiusDeg: number, n: number, clusterDeg: number, out: ClusterFit): ClusterFit {
   const sep = 2 * angRadiusDeg * (1 + CLUSTER_GAP);
   let step = sep;
   let extent = clusterDeg;
-  if (hexPoints(sep, clusterDeg) >= n) {
-    // Largest spacing with n points inside: the count only falls as the spacing grows.
+  const room = hexPoints(sep, clusterDeg);
+  if (room >= n) {
+    const sites = room >= 2 * n ? 2 * n : n;
+    // Largest spacing with that many points inside: the count only falls as the spacing grows.
     let lo = sep;
     let hi = 2 * clusterDeg + sep;
-    if (hexPoints(hi, clusterDeg) >= n) lo = hi;
+    if (hexPoints(hi, clusterDeg) >= sites) lo = hi;
     else {
       for (let s = 0; s < SEARCH_STEPS; s++) {
         const mid = (lo + hi) / 2;
-        if (hexPoints(mid, clusterDeg) >= n) lo = mid;
+        if (hexPoints(mid, clusterDeg) >= sites) lo = mid;
         else hi = mid;
       }
     }

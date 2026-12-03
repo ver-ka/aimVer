@@ -1,6 +1,6 @@
-import { fitCluster, hexPoints, type ClusterFit } from '../hexfit';
+import { hexPoints, type ClusterFit } from '../hexfit';
 import { aimDir, rayHitsSphere } from '../math';
-import { CLUSTERS_CAP_MS, angularRadiusDeg, minPitchDeg, viewPitchLimitDeg, viewYawLimitDeg, type ClustersParams } from '../params';
+import { CLUSTERS_CAP_MS, waveCount, waveRadius, waveRoom, waveSize, type ClustersParams, type WaveRoom } from '../params';
 import { EYE, TICK_MS, type Aim, type DrillLogic, type DrillResult, type RunConfig, type Target, type Vec3 } from '../types';
 
 /** Tries for a wave centre at least one cluster across from the previous one; then the farthest try is kept. */
@@ -14,13 +14,7 @@ export function clustersScore(hits: number, shots: number, elapsedMs: number): n
   return Math.round((hits * (hits / shots) * 60000) / Math.max(elapsedMs, TICK_MS));
 }
 
-/** Wave k's target radius: geometric from startRadius (first wave) to endRadius (last). */
-export function waveRadius(p: ClustersParams, k: number): number {
-  const waves = Math.ceil(p.total / p.perWave);
-  if (waves <= 1 || k <= 0) return p.startRadius;
-  if (k >= waves - 1) return p.endRadius;
-  return p.startRadius * Math.pow(p.endRadius / p.startRadius, k / (waves - 1));
-}
+export { waveRadius };
 
 /** The whole run's layout, made before the first frame: the waves in order and each one's centre and extent (degrees). */
 export interface ClusterPlan {
@@ -32,7 +26,7 @@ export interface ClusterPlan {
 
 /**
  * Lays out every wave, drawing from `rng` in order. A wave's centre is drawn within the spread,
- * capped so the whole cluster stays in the view and above the floor for its targets' size (the
+ * capped (waveRoom) so the whole cluster stays in the view and above the floor for its targets' size (the
  * floor wins over the spread), and at least the two clusters' extents from the previous centre
  * when one of CENTRE_ATTEMPTS tries is (else the farthest try). Its targets are `n` points of a
  * hexagonal lattice (see fitCluster) chosen at random, the lattice turned by a random angle, each
@@ -40,11 +34,12 @@ export interface ClusterPlan {
  * closer than the fit's sep. Targets lie on the sphere of radius `distance` around the eye.
  */
 export function planClusters(rng: () => number, p: ClustersParams): ClusterPlan {
-  const count = Math.ceil(p.total / p.perWave);
+  const count = waveCount(p);
   const fit: ClusterFit = { sep: 0, step: 0, jitter: 0, extent: 0 };
+  const room: WaveRoom = { extent: 0, yaw: 0, low: 0, high: 0 };
   let capacity = 0;
   for (let k = 0; k < count; k++) {
-    fitCluster(angularRadiusDeg(waveRadius(p, k), p.distance), sizeOf(p, k), p.clusterDeg, fit);
+    waveRoom(p, k, fit, room);
     capacity = Math.max(capacity, hexPoints(fit.step, fit.extent));
   }
   const xs = new Float64Array(capacity);
@@ -56,13 +51,13 @@ export function planClusters(rng: () => number, p: ClustersParams): ClusterPlan 
   let id = 1;
   for (let k = 0; k < count; k++) {
     const r = waveRadius(p, k);
-    const n = sizeOf(p, k);
-    fitCluster(angularRadiusDeg(r, p.distance), n, p.clusterDeg, fit);
+    const n = waveSize(p, k);
+    waveRoom(p, k, fit, room);
     const ext = fit.extent;
 
-    const yawRoom = Math.max(0, Math.min(p.spreadYawDeg, viewYawLimitDeg(r, p.distance) - ext));
-    const lo = Math.max(-p.spreadPitchDeg, minPitchDeg(r, p.distance) + ext);
-    const hi = Math.max(lo, Math.min(p.spreadPitchDeg, viewPitchLimitDeg(r, p.distance) - ext));
+    const yawRoom = Math.max(0, Math.min(p.spreadYawDeg, room.yaw));
+    const lo = Math.max(-p.spreadPitchDeg, room.low);
+    const hi = Math.max(lo, Math.min(p.spreadPitchDeg, room.high));
     const need = k === 0 ? 0 : ext + plan.extent[k - 1];
     let far = -1;
     for (let a = 0; a < CENTRE_ATTEMPTS; a++) {
@@ -112,11 +107,6 @@ export function planClusters(rng: () => number, p: ClustersParams): ClusterPlan 
     plan.waves.push(wave);
   }
   return plan;
-}
-
-/** Targets in wave k: perWave, the last wave what is left of total. */
-function sizeOf(p: ClustersParams, k: number): number {
-  return Math.min(p.perWave, p.total - k * p.perWave);
 }
 
 /**

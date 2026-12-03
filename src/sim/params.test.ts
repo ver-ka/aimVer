@@ -11,7 +11,7 @@ describe('DEFAULT_PARAMS', () => {
       flicks: { radius: 0.35, distance: 14, minDeg: 8, maxDeg: 28, maxPitchDeg: 12 },
       precision: { live: 6, radius: 0.14, distance: 14, spreadYawDeg: 22, spreadPitchDeg: 9, minSepDeg: 2 },
       tracking: { radius: 0.5, distance: 14, speedDegPerSec: 22, rangeYawDeg: 24, rangePitchDeg: 9, minHoldMs: 350, maxHoldMs: 1400 },
-      clusters: { total: 150, perWave: 25, startRadius: 0.32, endRadius: 0.08, clusterDeg: 7, distance: 14, spreadYawDeg: 24, spreadPitchDeg: 9 },
+      clusters: { total: 150, perWave: 25, startRadius: 0.22, endRadius: 0.08, clusterDeg: 12, distance: 14, spreadYawDeg: 16, spreadPitchDeg: 9 },
     });
   });
 
@@ -47,7 +47,7 @@ describe('resolveParams', () => {
       flicks: { radius: 0.2, distance: 16, minDeg: 3, maxDeg: 38, maxPitchDeg: 0 },
       precision: { live: 12, radius: 0.05, distance: 16, spreadYawDeg: 35, spreadPitchDeg: 1, minSepDeg: 0 },
       tracking: { radius: 1.5, distance: 4, speedDegPerSec: 200, rangeYawDeg: 2, rangePitchDeg: 5, minHoldMs: 50, maxHoldMs: 50 },
-      clusters: { total: 40, perWave: 8, startRadius: 0.4, endRadius: 0.05, clusterDeg: 12, distance: 9, spreadYawDeg: 35, spreadPitchDeg: 1 },
+      clusters: { total: 40, perWave: 8, startRadius: 0.4, endRadius: 0.05, clusterDeg: 12, distance: 9, spreadYawDeg: 27, spreadPitchDeg: 1 },
     };
     for (const drill of DRILL_IDS) expect(resolveParams(drill, sets[drill])).toEqual(sets[drill]);
   });
@@ -92,7 +92,8 @@ describe('resolveParams', () => {
           const got = resolveParams(drill, { [k]: v }) as unknown as Record<string, number>;
           // Pair and view rules may still override a single extreme; check those separately below.
           const repaired = ['minDeg', 'maxDeg', 'maxPitchDeg', 'minHoldMs', 'maxHoldMs', 'rangeYawDeg', 'rangePitchDeg', 'live', 'cols', 'rows', 'spacingX', 'spacingY'];
-          if (repaired.includes(k) || (drill === 'gridshot' && k === 'radius')) continue;
+          // Clusters' spreads are reduced to what its waves can use (clusters.test.ts).
+          if (repaired.includes(k) || (drill === 'gridshot' && k === 'radius') || (drill === 'clusters' && k.startsWith('spread'))) continue;
           expect(got[k]).toBe(v);
         }
       }

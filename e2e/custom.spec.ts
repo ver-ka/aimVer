@@ -131,7 +131,7 @@ test('a clusters step: its length fixed at its cap, no modifiers, its own params
   await expect(page.getByTestId('total')).toHaveText('2:30');
   await expect(page.getByTestId('step-1-sudden-on')).toHaveCount(0);
   await expect(page.getByTestId('step-1-lifetime-on')).toHaveCount(0);
-  for (const [key, value] of [['total', '150'], ['perWave', '25'], ['startRadius', '0.32'], ['endRadius', '0.08'], ['clusterDeg', '7'], ['distance', '14'], ['spreadYawDeg', '24'], ['spreadPitchDeg', '9']]) {
+  for (const [key, value] of [['total', '150'], ['perWave', '25'], ['startRadius', '0.22'], ['endRadius', '0.08'], ['clusterDeg', '12'], ['distance', '14'], ['spreadYawDeg', '16'], ['spreadPitchDeg', '9']]) {
     await expect(page.getByTestId(`step-1-${key}`)).toHaveValue(value);
   }
   await expect(step(page, 1)).toContainText('kills');

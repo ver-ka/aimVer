@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CLUSTER_GAP } from '../hexfit';
+import { CLUSTER_GAP, fitCluster, hexPoints } from '../hexfit';
 import { aimDir, anglesTo } from '../math';
 import {
   CLUSTERS_CAP_MS,
@@ -13,6 +13,7 @@ import {
   minPitchDeg,
   resolveModifiers,
   resolveParams,
+  waveRoom,
   type ClustersParams,
 } from '../params';
 import { mulberry32 } from '../rng';
@@ -22,7 +23,7 @@ import { clustersScore, planClusters, waveRadius } from './clusters';
 
 const K = 0.01;
 const cfg: RunConfig = { drill: 'clusters', seed: 13, durationMs: CLUSTERS_CAP_MS, degPerCount: K };
-const defaults: ClustersParams = { total: 150, perWave: 25, startRadius: 0.32, endRadius: 0.08, clusterDeg: 7, distance: 14, spreadYawDeg: 24, spreadPitchDeg: 9 };
+const defaults: ClustersParams = { total: 150, perWave: 25, startRadius: 0.22, endRadius: 0.08, clusterDeg: 12, distance: 14, spreadYawDeg: 16, spreadPitchDeg: 9 };
 const EPS = 1e-9;
 
 /** Parameter sets that push waves towards their limits: dense, wide, near, far, growing, a partial last wave. */
@@ -61,15 +62,66 @@ function angleBetween(a: Target, b: Target): number {
 
 const plan = (seed: number, params?: Partial<ClustersParams>) => planClusters(mulberry32(seed), resolveParams('clusters', params));
 
+/** The most yaw and pitch spread any wave of `p` can use (each wave's own room, see waveRoom). */
+function maxRoom(p: ClustersParams): { yaw: number; pitch: number } {
+  const fit = { sep: 0, step: 0, jitter: 0, extent: 0 };
+  const room = { extent: 0, yaw: 0, low: 0, high: 0 };
+  let yaw = -Infinity;
+  let pitch = -Infinity;
+  for (let k = 0; k < Math.ceil(p.total / p.perWave); k++) {
+    waveRoom(p, k, fit, room);
+    yaw = Math.max(yaw, room.yaw);
+    pitch = Math.max(pitch, room.high, -room.low);
+  }
+  return { yaw, pitch };
+}
+
 describe('clusters', () => {
   it('holds the specified defaults, and every bound alone fits with the other defaults', () => {
     expect(DEFAULT_PARAMS.clusters).toEqual(defaults);
     expect(CLUSTERS_CAP_MS).toBe(120000);
     const bounds = PARAM_BOUNDS.clusters as Record<string, { min: number; max: number }>;
+    const room = maxRoom(defaults);
     for (const k of Object.keys(bounds)) {
       for (const v of [bounds[k].min, bounds[k].max]) {
-        expect(resolveParams('clusters', { [k]: v })).toEqual({ ...defaults, [k]: v });
+        // A spread past what any wave can use is kept at that.
+        const kept = k === 'spreadYawDeg' ? Math.min(v, room.yaw) : k === 'spreadPitchDeg' ? Math.min(v, room.pitch) : v;
+        expect(resolveParams('clusters', { [k]: v })).toEqual({ ...defaults, [k]: kept });
       }
+    }
+    // The defaults' spreads are within every wave's room.
+    expect(room.yaw).toBeGreaterThan(defaults.spreadYawDeg);
+    expect(room.pitch).toBeGreaterThan(defaults.spreadPitchDeg);
+  });
+
+  it('reduces the spreads to the most any wave can use, which moves no wave', () => {
+    for (const set of [{}, { clusterDeg: 4 }, { perWave: 40, clusterDeg: 15, distance: 16 }, { distance: 6 }, { total: 37, perWave: 10, startRadius: 0.05, endRadius: 0.5 }]) {
+      const wide = resolveParams('clusters', { ...set, spreadYawDeg: 35, spreadPitchDeg: 25 });
+      const room = maxRoom(wide);
+      expect(wide.spreadYawDeg).toBe(Math.min(35, Math.max(1, room.yaw)));
+      expect(wide.spreadPitchDeg).toBe(Math.min(25, Math.max(1, room.pitch)));
+      expect(resolveParams('clusters', wide)).toEqual(wide);
+      for (let seed = 1; seed <= 6; seed++) {
+        // The same layout as with the spreads as typed.
+        const typed = { ...wide, spreadYawDeg: 35, spreadPitchDeg: 25 };
+        expect(planClusters(mulberry32(seed), wide)).toEqual(planClusters(mulberry32(seed), typed));
+      }
+    }
+    // Below the room, a spread is kept as typed.
+    expect(resolveParams('clusters', { spreadYawDeg: 20, spreadPitchDeg: 12 })).toEqual({ ...defaults, spreadYawDeg: 20, spreadPitchDeg: 12 });
+  });
+
+  it('a kills edit never resets the other fields: the fit takes perWave targets whatever total is', () => {
+    // 40 targets of 0.5 at distance 6 do not fit, even when total would hold fewer than 40.
+    const big = { perWave: 40, startRadius: 0.5, endRadius: 0.5, distance: 6 };
+    expect(clusterFits({ ...defaults, ...big, total: 10 })).toBe(false);
+    for (const total of [10, 15, 39, 40, 500]) {
+      expect(resolveParams('clusters', { ...big, total })).toEqual({ ...defaults, total });
+    }
+    // A fitting set keeps every field at every total.
+    const fits = { perWave: 40, startRadius: 0.3, endRadius: 0.1, clusterDeg: 15, distance: 12, spreadYawDeg: 10, spreadPitchDeg: 4 };
+    for (const total of [10, 15, 39, 40, 41, 150, 500]) {
+      expect(resolveParams('clusters', { ...fits, total })).toEqual({ ...fits, total });
     }
   });
 
@@ -78,9 +130,9 @@ describe('clusters', () => {
     // Targets may grow over the run as well as shrink.
     expect(resolveParams('clusters', { startRadius: 0.1, endRadius: 0.3 })).toEqual({ ...defaults, startRadius: 0.1, endRadius: 0.3 });
     // 40 targets of radius 0.5 at distance 6 need a cluster far wider than the view: the group reverts, the rest stays.
-    const tooBig = { total: 200, perWave: 40, startRadius: 0.5, endRadius: 0.4, clusterDeg: 10, distance: 6, spreadYawDeg: 30, spreadPitchDeg: 4 };
+    const tooBig = { total: 200, perWave: 40, startRadius: 0.5, endRadius: 0.4, clusterDeg: 10, distance: 6, spreadYawDeg: 20, spreadPitchDeg: 4 };
     expect(clusterFits(tooBig)).toBe(false);
-    expect(resolveParams('clusters', tooBig)).toEqual({ ...defaults, total: 200, spreadYawDeg: 30, spreadPitchDeg: 4 });
+    expect(resolveParams('clusters', tooBig)).toEqual({ ...defaults, total: 200, spreadYawDeg: 20, spreadPitchDeg: 4 });
     for (const set of SETS) {
       const once = resolveParams('clusters', set);
       expect(clusterFits(once)).toBe(true);
@@ -134,6 +186,41 @@ describe('clusters', () => {
     }
   });
 
+  it('fits a wave to about half the lattice sites when the cluster holds 2n, else to n, else grows the cluster', () => {
+    const fit = { sep: 0, step: 0, jitter: 0, extent: 0 };
+    const cases = { half: 0, full: 0, grown: 0 };
+    for (const ang of [0.2, 0.33, 0.6, 0.9, 1.31, 2]) {
+      for (const n of [1, 2, 7, 13, 25, 31, 40]) {
+        for (const clusterDeg of [2, 4, 7, 12, 15]) {
+          fitCluster(ang, n, clusterDeg, fit);
+          expect(fit.sep).toBeCloseTo(2 * ang * (1 + CLUSTER_GAP), 12);
+          expect(fit.jitter).toBeCloseTo((fit.step - fit.sep) / 2, 12);
+          const room = hexPoints(fit.sep, clusterDeg);
+          if (room < n) {
+            cases.grown++;
+            expect(fit.step).toBe(fit.sep);
+            expect(hexPoints(fit.sep, fit.extent)).toBeGreaterThanOrEqual(n);
+            expect(hexPoints(fit.sep, fit.extent * 0.999)).toBeLessThan(n);
+            continue;
+          }
+          const sites = room >= 2 * n ? 2 * n : n;
+          if (sites === 2 * n) cases.half++;
+          else cases.full++;
+          expect(fit.extent).toBe(clusterDeg);
+          expect(hexPoints(fit.step, clusterDeg)).toBeGreaterThanOrEqual(sites);
+          // The largest such spacing (up to the cluster's whole width).
+          if (fit.step < 2 * clusterDeg + fit.sep) expect(hexPoints(fit.step * 1.001, clusterDeg)).toBeLessThan(sites);
+        }
+      }
+    }
+    expect(Math.min(cases.half, cases.full, cases.grown)).toBeGreaterThan(5);
+    // The defaults' first wave: 25 of 55 sites, so a loose group with jitter.
+    fitCluster(angularRadiusDeg(0.22, 14), 25, 12, fit);
+    expect(hexPoints(fit.step, fit.extent)).toBe(55);
+    expect(fit.extent).toBe(12);
+    expect(fit.jitter).toBeGreaterThan(0.5);
+  });
+
   it('no two targets of a wave overlap: centres keep their angular diameter plus a gap', () => {
     // Smallest margins seen (negative = broken), so the pair loop makes no assertions.
     const worst = { lattice: Infinity, gap: Infinity, touch: Infinity };
@@ -161,19 +248,19 @@ describe('clusters', () => {
     expect(pairs).toBeGreaterThan(20000);
   });
 
-  it('shrinks geometrically from startRadius on the first wave to endRadius on the last', () => {
+  it('shrinks geometrically from startRadius on the first wave to endRadius on the last, rounded to 1e-6', () => {
     const { waves } = plan(3);
     expect(waves).toHaveLength(6);
-    const ratio = Math.pow(0.08 / 0.32, 1 / 5);
+    const ratio = Math.pow(0.08 / 0.22, 1 / 5);
     waves.forEach((w, k) => {
-      expect(w[0].r).toBeCloseTo(0.32 * Math.pow(ratio, k), 12);
+      expect(w[0].r).toBeCloseTo(0.22 * Math.pow(ratio, k), 6);
+      expect(Math.abs(w[0].r * 1e6 - Math.round(w[0].r * 1e6))).toBeLessThan(1e-6);
       expect(waveRadius(defaults, k)).toBe(w[0].r);
-      if (k > 0) expect(w[0].r / waves[k - 1][0].r).toBeCloseTo(ratio, 12);
+      if (k > 0) expect(w[0].r / waves[k - 1][0].r).toBeCloseTo(ratio, 5);
     });
-    expect(waves[0][0].r).toBe(0.32);
-    expect(waves[5][0].r).toBeCloseTo(0.08, 15);
+    expect(waves.map((w) => w[0].r)).toEqual([0.22, 0.179703, 0.146788, 0.119901, 0.097939, 0.08]);
     // One wave only: the start size.
-    expect(plan(3, { total: 20, perWave: 25 }).waves.map((w) => w[0].r)).toEqual([0.32]);
+    expect(plan(3, { total: 20, perWave: 25 }).waves.map((w) => w[0].r)).toEqual([0.22]);
   });
 
   it('shows the next wave the moment the last target of the current wave is hit', () => {
@@ -196,7 +283,8 @@ describe('clusters', () => {
 
   it('centres each new cluster at least one cluster across from the previous one when there is room', () => {
     let checked = 0;
-    for (const set of [{}, { clusterDeg: 4 }, { spreadYawDeg: 35, spreadPitchDeg: 25 }]) {
+    // Sets with room for it: smaller clusters, or the widest spreads.
+    for (const set of [{ clusterDeg: 4 }, { clusterDeg: 6 }, { spreadYawDeg: 35, spreadPitchDeg: 25 }]) {
       for (let seed = 1; seed <= 40; seed++) {
         const pl = plan(seed, set);
         for (let k = 1; k < pl.waves.length; k++) {
@@ -207,6 +295,15 @@ describe('clusters', () => {
       }
     }
     expect(checked).toBe(3 * 40 * 5);
+    // The defaults leave room for it in most wave changes; the rest keep the farthest try.
+    let met = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const pl = plan(seed);
+      for (let k = 1; k < pl.waves.length; k++) {
+        if (Math.hypot(pl.yaw[k] - pl.yaw[k - 1], pl.pitch[k] - pl.pitch[k - 1]) >= pl.extent[k] + pl.extent[k - 1] - EPS) met++;
+      }
+    }
+    expect(met).toBeGreaterThanOrEqual(0.75 * 40 * 5);
     // Every target lies within its wave's extent of its centre.
     const pl = plan(8);
     pl.waves.forEach((w, k) => {
