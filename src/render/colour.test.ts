@@ -10,6 +10,17 @@ describe('deltaE2000', () => {
     expect(deltaE2000Lab([50, 2.6772, -79.7751], [50, 0, -82.7485])).toBeCloseTo(2.0425, 4);
   });
 
+  // 13 and 15 cross the hue wrap (mean hue and hue difference branches), 17 the a/b axis swap, 25 a typical pair.
+  it.each([
+    [13, [50, 2.49, -0.001], [50, -2.49, 0.0009], 7.1792],
+    [15, [50, 2.49, -0.001], [50, -2.49, 0.0011], 7.2195],
+    [17, [50, -0.001, 2.49], [50, 0.0009, -2.49], 4.8045],
+    [25, [60.2574, -34.0099, 36.2677], [60.4626, -34.1751, 39.4387], 1.2644],
+  ] as const)('matches Sharma et al. 2005 test data, pair %i', (_pair, a, b, want) => {
+    expect(deltaE2000Lab(a, b)).toBeCloseTo(want, 4);
+    expect(deltaE2000Lab(b, a)).toBeCloseTo(want, 4);
+  });
+
   it('is large between black and white', () => {
     expect(deltaE2000('#000000', '#ffffff')).toBeGreaterThan(99);
   });
