@@ -244,6 +244,7 @@ input[aria-invalid='true'] { border-color: var(--red); outline: 1px solid var(--
 .hs-bests { border-collapse: collapse; margin: 0 0 40px -12px; font-size: 15px; }
 .hs-bests th, .hs-bests td { padding: 0; text-align: right; font-weight: 400; }
 .hs-bests thead th { padding: 0 12px 6px; }
+.hs-bests .hs-fixed th.hs-label { padding: 14px 12px 6px; }
 .hs-bests thead th:first-child, .hs-bests .hs-bestdrill { text-align: left; padding-left: 12px; padding-right: 28px; }
 .hs-bestdrill { color: var(--fg); }
 .hs-cell { font: inherit; min-width: 96px; padding: 5px 12px; text-align: right; color: var(--hi); background: transparent; border: 0; border-radius: 5px; cursor: pointer; font-variant-numeric: tabular-nums; }

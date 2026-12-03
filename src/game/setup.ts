@@ -77,6 +77,7 @@ export function runVerticalFov(s: Settings): number {
 
 export function summaryOf(result: RunResult, seed: number, s: Settings, raw: boolean, id: string, at: string): RunSummary {
   const mouse = activeMouse(s);
+  const early = result.endedAtMs < result.durationMs ? { endedAtMs: result.endedAtMs } : {};
   return {
     id,
     at,
@@ -94,6 +95,7 @@ export function summaryOf(result: RunResult, seed: number, s: Settings, raw: boo
     gameId: s.gameId,
     raw,
     rules: RULES_VERSION,
+    ...early,
   };
 }
 

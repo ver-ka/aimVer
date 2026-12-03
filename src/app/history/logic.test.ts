@@ -11,6 +11,7 @@ import {
   defaultSelection,
   graphPoints,
   keyOf,
+  lengthOptionLabel,
   lengthOptions,
   niceRange,
   rollingAverage,
@@ -182,6 +183,50 @@ describe('buildModel', () => {
     expect(row('gridshot')).toEqual([null, 120, null, null]);
     expect(row('flicks')).toEqual([null, null, 4.2, null]);
     expect(row('tracking')).toEqual([null, null, null, null]);
+  });
+});
+
+describe('clusters', () => {
+  const runs = [
+    run({ at: at(1), drill: 'clusters', durationMs: 120000, score: 160, endedAtMs: 61000 }),
+    run({ at: at(2), drill: 'clusters', durationMs: 120000, score: 182, endedAtMs: 52000 }),
+    run({ at: at(3), drill: 'clusters', durationMs: 120000, score: 9 }), // not cleared: ran to the cap
+    run({ at: at(4), score: 700 }),
+  ];
+  const m = buildModel(newest(runs), []);
+
+  it('counts the time each run took: to its last kill, or the cap', () => {
+    expect(m.playedMs).toBe(61000 + 52000 + 120000 + 30000);
+  });
+
+  it('offers its one length, labelled by its count, and keeps it out of the timed columns', () => {
+    expect(lengthOptions(m, 'clusters')).toEqual([120000]);
+    expect(lengthOptions(buildModel([], []), 'clusters')).toEqual([120000]);
+    expect(lengthOptions(m, null)).toEqual([15000, 30000, 60000]);
+    expect(lengthOptions(m, 'gridshot')).toEqual([15000, 30000, 60000]);
+    expect(lengthOptionLabel('clusters', 120000)).toBe('150 kills');
+    expect(lengthOptionLabel('gridshot', 30000)).toBe('30');
+    expect(lengthOptionLabel('gridshot', 1500)).toBe('1.5');
+    // An e2e run with its cap overridden is shown by its seconds.
+    expect(lengthOptionLabel('clusters', 4000)).toBe('4');
+  });
+
+  it('bests table: the timed drills by length, clusters on its own row at its cap', () => {
+    const t = bestsTable(m);
+    expect(t.rows.map((r) => r.drill)).toEqual(['gridshot', 'flicks', 'precision', 'tracking']);
+    expect(t.clusters).toEqual({ ms: 120000, best: 182 });
+    expect(bestsTable(buildModel([], [])).clusters).toEqual({ ms: 120000, best: null });
+  });
+
+  it('row text: its count for the length, points bare', () => {
+    const now = new Date(2026, 11, 3, 18, 0);
+    const r = rowText({ kind: 'run', run: runs[1] }, new Map([[runs[1].id, { previous: 160, pb: true }]]), now);
+    expect([r.name, r.length, r.figure, r.unit, r.acc, r.pb]).toEqual(['clusters', '150 kills', '182', '', '90.0%', true]);
+    expect(compactScore('clusters', 182.4)).toBe('182');
+  });
+
+  it('default selection: a newest clusters run opens clusters at its cap', () => {
+    expect(defaultSelection(buildModel(newest(runs.slice(0, 3)), []), 30000)).toEqual({ tab: 'clusters', ms: 120000 });
   });
 });
 

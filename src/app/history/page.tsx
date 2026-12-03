@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { formatRating } from '../../game/setup';
+import { formatRating, runLengthMs } from '../../game/setup';
 import { DRILL_IDS, type DrillId } from '../../sim';
 import { listPlaylists, listRuns } from '../../store';
 import { getSettings } from '../components/useSettings';
@@ -14,6 +14,7 @@ import {
   compactScore,
   defaultSelection,
   keyOf,
+  lengthOptionLabel,
   lengthOptions,
   timeLabel,
   type HistoryModel,
@@ -117,7 +118,7 @@ export default function HistoryPage() {
               className={s.tab === t ? 'on' : undefined}
               onClick={() => {
                 if (t === 'playlists' || lengthOptions(m, t).includes(s.ms)) select({ tab: t });
-                else select({ tab: t, ms: getSettings().durationMs });
+                else select({ tab: t, ms: runLengthMs(t, getSettings().durationMs) });
               }}
             >
               {t}
@@ -143,7 +144,7 @@ export default function HistoryPage() {
             ))
           : lengthOptions(m, s.tab).map((ms) => (
               <button key={ms} type="button" className={ms === s.ms ? 'on' : undefined} aria-pressed={ms === s.ms} onClick={() => select({ ms })}>
-                {seconds(ms)}
+                {lengthOptionLabel(s.tab as DrillId, ms)}
               </button>
             ))}
         {s.tab === 'playlists' && m.groups.length === 0 && <span className="hs-dim hs-nopreset">-</span>}
@@ -192,6 +193,33 @@ export default function HistoryPage() {
               })}
             </tr>
           ))}
+        </tbody>
+        {/* Clusters is played to a count, not for seconds: its best sits under its own heading. */}
+        <tbody className="hs-fixed">
+          <tr>
+            <th />
+            <th className="hs-label">{lengthOptionLabel('clusters', table.clusters.ms)}</th>
+            {table.lengths.slice(1).map((ms) => (
+              <th key={ms} />
+            ))}
+          </tr>
+          <tr>
+            <th className="hs-bestdrill">clusters</th>
+            <td>
+              <button
+                type="button"
+                className={s.tab === 'clusters' && s.ms === table.clusters.ms ? 'hs-cell on' : 'hs-cell'}
+                aria-pressed={s.tab === 'clusters' && s.ms === table.clusters.ms}
+                data-testid={`hist-best-clusters-${table.clusters.ms}`}
+                onClick={() => select({ tab: 'clusters', ms: table.clusters.ms })}
+              >
+                {table.clusters.best === null ? '-' : compactScore('clusters', table.clusters.best)}
+              </button>
+            </td>
+            {table.lengths.slice(1).map((ms) => (
+              <td key={ms} />
+            ))}
+          </tr>
         </tbody>
       </table>
 

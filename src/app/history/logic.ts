@@ -1,13 +1,13 @@
 import { formatRating, formatScore, formatScoreFigure, ratePlaylist } from '../../game/setup';
-import { DRILL_IDS, RULES_VERSION, type DrillId } from '../../sim';
+import { CLUSTERS_CAP_MS, DRILL_IDS, RULES_VERSION, type DrillId } from '../../sim';
 import type { PlaylistResult, RunSummary } from '../../store';
 import { formatCm360 } from '../settings/logic';
-import { clockLabel, lengthLabel, scoreParts } from '../play/result/stats';
+import { clockLabel, runLabel, scoreParts } from '../play/result/stats';
 
 // The history page's numbers, from the stored summaries alone: series for the progress graph, bests,
 // totals and the recent rows. Pure; no DOM, no store access.
 
-/** Lengths every drill offers, whether played or not. */
+/** Lengths every timed drill offers, whether played or not. Clusters offers its cap (its count) instead. */
 export const BASE_LENGTHS: readonly number[] = [15000, 30000, 60000];
 /** The rolling average's window, and the "avg 10" number. */
 export const AVG_WINDOW = 10;
@@ -135,7 +135,7 @@ export function buildModel(runs: readonly RunSummary[], playlists: readonly Play
   }
   let playedMs = 0;
   for (const r of runs) {
-    const ms = ended.get(r.id) ?? r.durationMs;
+    const ms = ended.get(r.id) ?? (typeof r.endedAtMs === 'number' && Number.isFinite(r.endedAtMs) ? r.endedAtMs : r.durationMs);
     if (Number.isFinite(ms) && ms > 0) playedMs += ms;
   }
 
@@ -190,14 +190,23 @@ export function buildModel(runs: readonly RunSummary[], playlists: readonly Play
   return { runCount: runs.length, playedMs, byKey, groups, played, recent, latest };
 }
 
-/** The lengths offered for a drill: 15, 30 and 60 s and any other length played under the current rules, ascending. */
+/**
+ * The lengths offered for a drill: 15, 30 and 60 s and any other length played under the current
+ * rules, ascending. Clusters: its cap (the one length it is played at) and any other it was played
+ * at. `null`: the bests table's columns, over every timed drill (clusters has its own row).
+ */
 export function lengthOptions(model: HistoryModel, drill: DrillId | null): number[] {
-  const set = new Set(BASE_LENGTHS);
+  const set = new Set(drill === 'clusters' ? [CLUSTERS_CAP_MS] : BASE_LENGTHS);
   for (const k of model.byKey.keys()) {
     const [d, ms] = k.split(':');
-    if (drill === null || d === drill) set.add(Number(ms));
+    if (drill === null ? d !== 'clusters' : d === drill) set.add(Number(ms));
   }
   return [...set].sort((a, b) => a - b);
+}
+
+/** A length button's label: whole seconds, or for clusters at its cap its count (`150 kills`). */
+export function lengthOptionLabel(drill: DrillId, ms: number): string {
+  return drill === 'clusters' && ms === CLUSTERS_CAP_MS ? runLabel(drill, ms) : String(Number((ms / 1000).toFixed(1)));
 }
 
 /** What the page opens on: the newest single-drill run's drill and length, else gridshot at the settings' length. */
@@ -206,18 +215,24 @@ export function defaultSelection(model: HistoryModel, settingsMs: number): { tab
   return { tab: 'gridshot', ms: settingsMs };
 }
 
-/** The bests table: a row per drill, a column per length (lengthOptions over every drill). */
-export function bestsTable(model: HistoryModel): { lengths: number[]; rows: { drill: DrillId; cells: (number | null)[] }[] } {
+/**
+ * The bests table: a row per timed drill, a column per length (lengthOptions over the timed drills),
+ * then clusters' one best (at its cap) on a row of its own.
+ */
+export function bestsTable(model: HistoryModel): {
+  lengths: number[];
+  rows: { drill: DrillId; cells: (number | null)[] }[];
+  clusters: { ms: number; best: number | null };
+} {
   const lengths = lengthOptions(model, null);
+  const best = (drill: DrillId, ms: number): number | null => {
+    const s = model.byKey.get(keyOf(drill, ms));
+    return s && s.values.length > 0 ? s.values.reduce((a, b) => (b > a ? b : a)) : null;
+  };
   return {
     lengths,
-    rows: DRILL_IDS.map((drill) => ({
-      drill,
-      cells: lengths.map((ms) => {
-        const s = model.byKey.get(keyOf(drill, ms));
-        return s && s.values.length > 0 ? s.values.reduce((a, b) => (b > a ? b : a)) : null;
-      }),
-    })),
+    rows: DRILL_IDS.filter((d) => d !== 'clusters').map((drill) => ({ drill, cells: lengths.map((ms) => best(drill, ms)) })),
+    clusters: { ms: CLUSTERS_CAP_MS, best: best('clusters', CLUSTERS_CAP_MS) },
   };
 }
 
@@ -270,7 +285,7 @@ export function rowText(e: Entry, played: ReadonlyMap<string, PlayedEntry>, now:
     return {
       date: dateLabel(r.at, now),
       name: r.drill,
-      length: lengthLabel(r.durationMs),
+      length: runLabel(r.drill, r.durationMs),
       figure,
       unit,
       acc: r.drill === 'tracking' || !Number.isFinite(r.accuracy) ? '-' : pct(r.accuracy),

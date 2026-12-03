@@ -21,6 +21,8 @@ export interface RunSummary {
   rules: number;
   /** Set on a step saved through a playlist: such runs never count toward single-drill bests. */
   playlistId?: string;
+  /** When the run ended, set only when that was before durationMs (clusters cleared before its cap). */
+  endedAtMs?: number;
 }
 
 export const MAX_LOGS = 50;

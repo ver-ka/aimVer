@@ -159,6 +159,13 @@ describe('summaryOf', () => {
       raw: false,
       rules: RULES_VERSION,
     });
+    expect('endedAtMs' in s).toBe(false);
+  });
+  it('records when a run ended only when that was before its planned length (clusters cleared)', () => {
+    const result: RunResult = { drill: 'clusters', durationMs: 120000, score: 180, hits: 150, shots: 155, accuracy: 150 / 155, endedAtMs: 48120 };
+    const s = summaryOf(result, 1, DEFAULT_SETTINGS, true, 'id2', '2026-12-03T00:00:00.000Z');
+    expect(s).toMatchObject({ drill: 'clusters', durationMs: 120000, endedAtMs: 48120, score: 180 });
+    expect('endedAtMs' in summaryOf({ ...result, endedAtMs: 120000 }, 1, DEFAULT_SETTINGS, true, 'id3', '2026-12-03T00:00:00.000Z')).toBe(false);
   });
 });
 
