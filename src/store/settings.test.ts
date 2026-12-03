@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_SETTINGS, HIT_SOUNDS, activeMouse, loadSettings, saveSettings } from './settings';
+import { DEFAULT_DISPLAY, DEFAULT_SETTINGS, HIT_SOUNDS, activeMouse, loadSettings, saveSettings } from './settings';
 
 const KEY = 'aimver.settings.v1';
 
@@ -178,6 +178,48 @@ describe('settings', () => {
     expect(c.inner.length).toBe(5);
     expect(c.inner.thickness).toBe(2);
     expect(c.inner.offset).toBe(0);
+  });
+
+  describe('display', () => {
+    const load = (display: unknown) => {
+      store.set(KEY, JSON.stringify({ display }));
+      return loadSettings().display;
+    };
+
+    it('loads settings without display as defaults', () => {
+      store.set(KEY, JSON.stringify({ cm360: 30 }));
+      expect(loadSettings().display).toEqual(DEFAULT_DISPLAY);
+    });
+
+    it('repairs invalid hex', () => {
+      for (const bad of ['#FFF', 'red', '#12345g', '', 5]) {
+        expect(load({ target: { colour: bad } }).target.colour).toBe('#e06c75');
+      }
+      expect(load({ target: { colour: '#ABCDEF' } }).target.colour).toBe('#abcdef');
+      expect(load({ map: { walls: 'nope' } }).map.walls).toBeNull();
+      expect(load({ map: { floor: '#ABCDEF' } }).map.floor).toBe('#abcdef');
+    });
+
+    it('repairs enums and width', () => {
+      expect(load({ colourBlind: 'x' }).colourBlind).toBe('none');
+      expect(load({ colourBlind: 'tritanopia' }).colourBlind).toBe('tritanopia');
+      expect(load({ map: { theme: '__proto__' } }).map.theme).toBe('aimver');
+      expect(load({ map: { theme: 'white room' } }).map.theme).toBe('white room');
+      expect(load({ target: { shading: 'x' } }).target.shading).toBe('lit');
+      for (const w of [0, 5, 2.5, NaN]) expect(load({ target: { outline: { width: w } } }).target.outline.width).toBe(2);
+      expect(load({ target: { outline: { width: 4 } } }).target.outline.width).toBe(4);
+      expect(load({ target: { outline: { width: 1 } } }).target.outline.width).toBe(1);
+    });
+
+    it('round-trips display through save and load', () => {
+      const display = {
+        colourBlind: 'deuteranopia' as const,
+        target: { colour: '#112233', shading: 'flat' as const, outline: { on: true, colour: '#445566', width: 3 }, hitEffect: false },
+        map: { theme: 'grey' as const, walls: '#010203', floor: null, grid: '#040506', accent: null, gridOn: false, scenery: false },
+      };
+      saveSettings({ ...DEFAULT_SETTINGS, display });
+      expect(loadSettings().display).toEqual(display);
+    });
   });
 });
 

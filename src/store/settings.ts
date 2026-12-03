@@ -9,6 +9,17 @@ export interface CrosshairSettings {
   dot: { on: boolean; size: number; opacity: number };
   inner: { on: boolean; length: number; thickness: number; offset: number; opacity: number };
 }
+export type ColourBlind = 'none' | 'protanopia' | 'deuteranopia' | 'tritanopia';
+export const COLOUR_BLIND: readonly ColourBlind[] = ['none', 'protanopia', 'deuteranopia', 'tritanopia'];
+export type MapTheme = 'aimver' | 'dark' | 'grey' | 'light' | 'white room';
+export const MAP_THEMES: readonly MapTheme[] = ['aimver', 'dark', 'grey', 'light', 'white room'];
+
+export interface DisplaySettings {
+  colourBlind: ColourBlind;
+  target: { colour: string; shading: 'lit' | 'flat'; outline: { on: boolean; colour: string; width: number }; hitEffect: boolean };
+  map: { theme: MapTheme; walls: string | null; floor: string | null; grid: string | null; accent: string | null; gridOn: boolean; scenery: boolean };
+}
+
 export interface Settings {
   gameId: string | null;
   cm360: number;
@@ -18,10 +29,26 @@ export interface Settings {
   crosshair: CrosshairSettings;
   sound: { volume: number; muted: boolean; hit: HitSound };
   durationMs: 15000 | 30000 | 60000;
+  display: DisplaySettings;
 }
 
 /** localStorage key of the settings. */
 export const SETTINGS_KEY = 'aimver.settings.v1';
+
+function makeDisplay(): DisplaySettings {
+  return {
+    colourBlind: 'none',
+    target: { colour: '#e06c75', shading: 'lit', outline: { on: false, colour: '#ffffff', width: 2 }, hitEffect: true },
+    map: { theme: 'aimver', walls: null, floor: null, grid: null, accent: null, gridOn: true, scenery: true },
+  };
+}
+
+export const DEFAULT_DISPLAY: DisplaySettings = makeDisplay();
+
+/** A `#rrggbb` colour; stored lowercased. */
+export function isHex(v: unknown): v is string {
+  return typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
+}
 
 function makeDefaults(): Settings {
   return {
@@ -38,6 +65,7 @@ function makeDefaults(): Settings {
   },
   sound: { volume: 0.6, muted: false, hit: 'thock' },
   durationMs: 30000,
+  display: makeDisplay(),
   };
 }
 
@@ -85,6 +113,40 @@ function crosshair(v: unknown): CrosshairSettings {
   };
 }
 
+const hex = (v: unknown, d: string): string => (isHex(v) ? v.toLowerCase() : d);
+const hexOrNull = (v: unknown): string | null => (isHex(v) ? v.toLowerCase() : null);
+
+function display(v: unknown): DisplaySettings {
+  const d = makeDisplay();
+  const x = sub(v);
+  const t = sub(x.target);
+  const o = sub(t.outline);
+  const m = sub(x.map);
+  const w = o.width;
+  return {
+    colourBlind: COLOUR_BLIND.find((c) => c === x.colourBlind) ?? d.colourBlind,
+    target: {
+      colour: hex(t.colour, d.target.colour),
+      shading: t.shading === 'flat' ? 'flat' : 'lit',
+      outline: {
+        on: bool(o.on, d.target.outline.on),
+        colour: hex(o.colour, d.target.outline.colour),
+        width: typeof w === 'number' && Number.isInteger(w) && w >= 1 && w <= 4 ? w : d.target.outline.width,
+      },
+      hitEffect: bool(t.hitEffect, d.target.hitEffect),
+    },
+    map: {
+      theme: MAP_THEMES.find((th) => th === m.theme) ?? d.map.theme,
+      walls: hexOrNull(m.walls),
+      floor: hexOrNull(m.floor),
+      grid: hexOrNull(m.grid),
+      accent: hexOrNull(m.accent),
+      gridOn: bool(m.gridOn, d.map.gridOn),
+      scenery: bool(m.scenery, d.map.scenery),
+    },
+  };
+}
+
 function merge(raw: unknown): Settings {
   const r = sub(raw);
   const d = makeDefaults();
@@ -101,6 +163,7 @@ function merge(raw: unknown): Settings {
     crosshair: crosshair(r.crosshair),
     sound: { volume: unit(s.volume, d.sound.volume), muted: bool(s.muted, d.sound.muted), hit: hitSound(s.hit, d.sound.hit) },
     durationMs: dur === 15000 || dur === 30000 || dur === 60000 ? dur : d.durationMs,
+    display: display(r.display),
   };
 }
 
