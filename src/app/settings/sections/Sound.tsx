@@ -108,12 +108,15 @@ export function SoundSection({ s }: { s: Settings }) {
           ))}
         </div>
       </div>
-      <div className="btns">
-        {NAMES.map((n) => (
-          <button key={n} type="button" className="btn" data-testid={`sound-${n}`} onClick={() => void preview(n)}>
-            {n}
-          </button>
-        ))}
+      <div className="field">
+        preview
+        <div className="btns">
+          {NAMES.map((n) => (
+            <button key={n} type="button" className="btn" data-testid={`sound-${n}`} onClick={() => void preview(n)}>
+              {n}
+            </button>
+          ))}
+        </div>
       </div>
     </div>
   );
