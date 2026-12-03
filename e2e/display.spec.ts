@@ -1,0 +1,102 @@
+import { expect, test, type Page } from '@playwright/test';
+import { resolveDisplay, THEMES } from '../src/render/display';
+import { anglesTo, Run } from '../src/sim';
+import { DEFAULT_DISPLAY, DEFAULT_SETTINGS, SETTINGS_KEY, type DisplaySettings } from '../src/store';
+import { K } from './scripts';
+
+/** Long enough that scripted input never races the end of the run. */
+const MS = 8000;
+const URL = `/play/gridshot?e2e=1&seed=1&ms=${MS}`;
+
+/** The settings flat, outlined, white room, scenery off, grid off. */
+function changed(): DisplaySettings {
+  const d = structuredClone(DEFAULT_DISPLAY);
+  d.target.shading = 'flat';
+  d.target.outline.on = true;
+  d.map.theme = 'white room';
+  d.map.scenery = false;
+  d.map.gridOn = false;
+  return d;
+}
+
+/** Stores the default settings with this display, from a page already on the site. */
+async function storeDisplay(page: Page, display: DisplaySettings): Promise<void> {
+  const value = JSON.stringify({ ...DEFAULT_SETTINGS, display });
+  await page.evaluate(([key, v]) => localStorage.setItem(key, v), [SETTINGS_KEY, value] as const);
+}
+
+function shownDisplay(page: Page) {
+  return page.evaluate(() => window.__aimverArena?.display ?? null);
+}
+
+function popCount(page: Page) {
+  return page.evaluate(() => window.__aimverArena?.popCount ?? null);
+}
+
+async function startRun(page: Page): Promise<void> {
+  await expect(page.getByText('click to start')).toBeVisible();
+  await page.getByTestId('overlay').click();
+  await expect(page.getByTestId('overlay')).toBeHidden();
+}
+
+/** Counts that aim at gridshot's first listed target and click: one hit (seed 1, default sens). */
+function oneHit(): [number, number] {
+  const mirror = new Run({ drill: 'gridshot', seed: 1, durationMs: MS, degPerCount: K });
+  const t = mirror.targets()[0];
+  const want = anglesTo(t.x, t.y, t.z);
+  const dx = Math.round(-(want.yaw - mirror.aim.yaw) / K);
+  const dy = Math.round(-(want.pitch - mirror.aim.pitch) / K);
+  mirror.move(0, dx, dy);
+  mirror.down(0);
+  expect(mirror.result().hits).toBe(1);
+  return [dx, dy];
+}
+
+test('a run uses display changed in another tab', async ({ page }) => {
+  await page.goto(URL);
+  await expect(page.getByText('click to start')).toBeVisible();
+  await expect.poll(() => shownDisplay(page)).toEqual(resolveDisplay(DEFAULT_DISPLAY));
+
+  const other = await page.context().newPage();
+  await other.goto('/settings');
+  await storeDisplay(other, changed());
+  await other.close();
+
+  await startRun(page);
+  await expect.poll(() => shownDisplay(page)).toEqual(resolveDisplay(changed()));
+  const shown = await shownDisplay(page);
+  expect(shown?.flat).toBe(true);
+  expect(shown?.scenery).toBe(false);
+  expect(shown?.gridOn).toBe(false);
+  expect(shown?.map.walls).toBe(THEMES['white room'].walls);
+});
+
+test('idle view reflects display on load', async ({ page }) => {
+  await page.goto('/settings');
+  await storeDisplay(page, changed());
+  await page.goto(URL);
+  await expect(page.getByText('click to start')).toBeVisible();
+  await expect.poll(async () => (await shownDisplay(page))?.scenery).toBe(false);
+  expect(await shownDisplay(page)).toEqual(resolveDisplay(changed()));
+});
+
+for (const on of [true, false]) {
+  test(`hit effect ${on ? 'on' : 'off'}`, async ({ page }) => {
+    const display = structuredClone(DEFAULT_DISPLAY);
+    display.target.hitEffect = on;
+    await page.goto('/settings');
+    await storeDisplay(page, display);
+    await page.goto(URL);
+    await startRun(page);
+    const move = oneHit();
+    await page.evaluate(([dx, dy]) => {
+      const input = window.__aimverInput!;
+      input.emitMove(performance.now(), 0, 0); // the sample dropped after the lock
+      input.emitMove(performance.now(), dx, dy);
+      input.emitDown(performance.now());
+    }, move);
+    await expect(page.getByTestId('hud-primary')).toHaveText('100');
+    if (on) expect(await popCount(page)).toBeGreaterThan(0);
+    else expect(await popCount(page)).toBe(0);
+  });
+}

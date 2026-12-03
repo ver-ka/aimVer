@@ -44,6 +44,7 @@ function harness(p: Preset, countdownMs?: number) {
     resize() {},
     setVerticalFov() {},
     setMarker() {},
+    setDisplay() {},
     dispose() {},
   };
   const clock = { now: START };

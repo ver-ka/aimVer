@@ -27,6 +27,7 @@ function harness(cfg: RunConfig, raw = true, keepLock = false, sharedHud?: Sessi
     resize() {},
     setVerticalFov() {},
     setMarker() {},
+    setDisplay() {},
     dispose() {},
   };
   const clock = { now: START };

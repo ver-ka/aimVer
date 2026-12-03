@@ -44,10 +44,10 @@ describe('arena scenery', () => {
   });
 
   it('the check itself rejects a block in the target area and one that straddles the centre line', () => {
-    expect(outsideTheView([5, 0.75, -12, 1.5, 1.5, 1.5, ''])).toBe(false);
-    expect(behindEveryTarget([5, 0.75, -12, 1.5, 1.5, 1.5, ''])).toBe(false);
-    expect(outsideTheView([0, 3, -3, 30, 6, 1, ''])).toBe(false);
-    expect(behindEveryTarget([8, 3, -11, 1.2, 6, 1.2, ''])).toBe(false);
+    expect(outsideTheView([5, 0.75, -12, 1.5, 1.5, 1.5, 'low'])).toBe(false);
+    expect(behindEveryTarget([5, 0.75, -12, 1.5, 1.5, 1.5, 'low'])).toBe(false);
+    expect(outsideTheView([0, 3, -3, 30, 6, 1, 'low'])).toBe(false);
+    expect(behindEveryTarget([8, 3, -11, 1.2, 6, 1.2, 'low'])).toBe(false);
   });
 
   it('blocks do not overlap each other and stay inside the 24-wide back wall', () => {

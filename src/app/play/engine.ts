@@ -8,6 +8,7 @@ import { escapeLeaves, runVerticalFov } from '../../game/setup';
 import { createPointerLockInput, FakeInput, type InputSource, type LockResult } from '../../input';
 import { createArena, type Arena } from '../../render/arena';
 import { mountCrosshair } from '../../render/crosshair';
+import { resolveDisplay, type ResolvedDisplay } from '../../render/display';
 import type { Settings } from '../../store';
 import { parseMode, type Mode } from './mode';
 import { getSettings } from '../components/useSettings';
@@ -18,6 +19,8 @@ import { getSettings } from '../components/useSettings';
 declare global {
   interface Window {
     __aimverInput?: FakeInput;
+    /** Test mode only: what the arena was last told to draw, and how many hit pops it has started. */
+    __aimverArena?: { display: ResolvedDisplay | null; popCount: number };
   }
 }
 
@@ -69,8 +72,9 @@ function applySound(sfx: Sfx, s: Settings): void {
 }
 
 /**
- * Arena, input and listeners, outside React state for the page's lifetime. `showIdle` sets the
- * arena's idle view (fov and targets); it is rendered straight ahead whenever nothing runs.
+ * Arena, input and listeners, outside React state for the page's lifetime. The arena draws the
+ * display settings read on page load; `showIdle` sets its idle view (fov and targets); it is rendered
+ * straight ahead whenever nothing runs.
  * `ready` turns true once the engine exists: the start prompt waits for it, so a click is never swallowed.
  * Set `lastAbortAtRef` to performance.now() when a run aborts (see usePlayKeys).
  */
@@ -84,7 +88,21 @@ export function usePlayEngine(canvasRef: RefObject<HTMLCanvasElement | null>, mo
   useEffect(() => {
     const el = canvasRef.current;
     if (!el) return;
-    const arena = createArena(el);
+    const probe = mode.e2e ? { display: null as ResolvedDisplay | null, popCount: 0 } : null;
+    if (probe) window.__aimverArena = probe;
+    const arena = createArena(
+      el,
+      probe
+        ? {
+            onDisplay: (d) => {
+              probe.display = d;
+            },
+            onPop: () => {
+              probe.popCount++;
+            },
+          }
+        : {},
+    );
     const input: InputSource = mode.e2e
       ? mode.noRaw
         ? new NoRawFakeInput()
@@ -97,6 +115,7 @@ export function usePlayEngine(canvasRef: RefObject<HTMLCanvasElement | null>, mo
     setReady(true);
 
     const idleAim = { yaw: 0, pitch: 0 };
+    arena.setDisplay(resolveDisplay(getSettings().display));
     showIdle(arena);
     const resize = () => {
       arena.resize();
@@ -115,7 +134,10 @@ export function usePlayEngine(canvasRef: RefObject<HTMLCanvasElement | null>, mo
       input.dispose();
       arena.dispose();
       void e.audio?.close();
-      if (mode.e2e) delete window.__aimverInput;
+      if (mode.e2e) {
+        delete window.__aimverInput;
+        delete window.__aimverArena;
+      }
       engineRef.current = null;
       setReady(false);
     };
@@ -161,6 +183,7 @@ export async function lockForRun(
   if (!lock.locked) return null;
 
   if (crosshairEl) mountCrosshair(crosshairEl, settings.crosshair);
+  e.arena.setDisplay(resolveDisplay(settings.display));
   e.arena.setVerticalFov(runVerticalFov(settings));
   e.arena.resize();
   return { e, runId, raw: lock.raw };
