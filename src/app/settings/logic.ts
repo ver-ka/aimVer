@@ -125,9 +125,18 @@ export const withTarget = (s: Settings, target: Partial<TargetSettings>): Settin
 
 export const withMap = (s: Settings, map: Partial<MapSettings>): Settings => ({ ...s, display: { ...s.display, map: { ...s.display.map, ...map } } });
 
-/** Picks a colour blind mode and sets the target colour to that mode's (the default red for none). */
+/**
+ * Picks a colour blind mode and sets the target colour to that mode's. Picking `none` brings back the
+ * default red only while the colour is still the previous mode's; a colour the player chose is kept.
+ * Picking the mode already on changes nothing.
+ */
 export function setColourBlind(s: Settings, m: ColourBlind): Settings {
-  const next = withTarget(s, { colour: m === 'none' ? DEFAULT_DISPLAY.target.colour : MODE_TARGET[m] });
+  const prev = s.display.colourBlind;
+  if (m === prev) return s;
+  let colour = s.display.target.colour;
+  if (m !== 'none') colour = MODE_TARGET[m];
+  else if (prev !== 'none' && colour === MODE_TARGET[prev]) colour = DEFAULT_DISPLAY.target.colour;
+  const next = withTarget(s, { colour });
   return { ...next, display: { ...next.display, colourBlind: m } };
 }
 

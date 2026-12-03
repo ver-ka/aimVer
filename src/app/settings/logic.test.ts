@@ -292,6 +292,25 @@ describe('display', () => {
     expect(back.display.target.colour).toBe('#e06c75');
   });
 
+  it('setColourBlind on the mode already picked changes nothing, a custom colour included', () => {
+    const custom = setTargetColour(fresh(), '#00ffff');
+    expect(setColourBlind(custom, 'none')).toBe(custom);
+    const tritan = setTargetColour(setColourBlind(fresh(), 'tritanopia'), '#123456');
+    expect(setColourBlind(tritan, 'tritanopia')).toBe(tritan);
+  });
+
+  it('setColourBlind back to none keeps a colour the player chose', () => {
+    // chosen after the mode
+    const chosen = setColourBlind(setTargetColour(setColourBlind(fresh(), 'protanopia'), '#00ffff'), 'none');
+    expect(chosen.display.colourBlind).toBe('none');
+    expect(chosen.display.target.colour).toBe('#00ffff');
+    // still the mode's own colour: back to the default red
+    const auto = setColourBlind(setColourBlind(fresh(), 'deuteranopia'), 'none');
+    expect(auto.display.target.colour).toBe('#e06c75');
+    // a mode always sets its own colour
+    expect(setColourBlind(setTargetColour(fresh(), '#00ffff'), 'tritanopia').display.target.colour).toBe(MODE_TARGET.tritanopia);
+  });
+
   it('setColourBlind leaves the rest of the display and the input untouched', () => {
     const s = fresh();
     s.display.target.shading = 'flat';
