@@ -47,9 +47,34 @@ const DEG = Math.PI / 180;
 const WALL_Z = -18;
 /** Turn check marker width in world units: about 0.2 degrees seen from the eye. */
 const MARKER_W = 0.06;
+/**
+ * The WebGL2 context, asked for as a low-latency canvas: `desynchronized` lets Chromium present
+ * frames without waiting on the page compositor where the platform allows it, and an opaque buffer
+ * (alpha false) keeps that path open. The scene's background colour fills every frame. Null when
+ * WebGL2 is unavailable; three then makes its own attempt and reports the failure as before.
+ */
+export function lowLatencyContext(canvas: HTMLCanvasElement): WebGL2RenderingContext | null {
+  try {
+    return canvas.getContext('webgl2', {
+      antialias: true,
+      powerPreference: 'high-performance',
+      desynchronized: true,
+      alpha: false,
+      depth: true,
+      stencil: false,
+      premultipliedAlpha: true,
+      preserveDrawingBuffer: false,
+    });
+  } catch {
+    return null;
+  }
+}
+
 export function createArena(canvas: HTMLCanvasElement): Arena {
+  const context = lowLatencyContext(canvas);
   const renderer = new WebGLRenderer({
     canvas,
+    ...(context ? { context } : {}),
     antialias: true,
     powerPreference: 'high-performance',
   });
