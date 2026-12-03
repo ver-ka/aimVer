@@ -16,8 +16,10 @@ const panel: React.CSSProperties = {
   placeItems: 'center',
   background: 'var(--overlay-bg, rgba(33, 37, 43, 0.72))',
 };
-const title: React.CSSProperties = { margin: '0 0 6px', fontSize: 30, color: 'var(--hi)', fontWeight: 500 };
-const homeLink: React.CSSProperties = { display: 'inline-block', marginTop: 14, color: 'var(--dim)', textDecoration: 'none', fontSize: 12 };
+// The overlay's text follows the sky: dark tokens over the light wash of a light sky (globals.css).
+const title: React.CSSProperties = { margin: '0 0 6px', fontSize: 30, color: 'var(--overlay-hi, var(--hi))', fontWeight: 500 };
+const overlayDim = 'var(--overlay-dim, var(--dim))';
+const homeLink: React.CSSProperties = { display: 'inline-block', marginTop: 14, color: overlayDim, textDecoration: 'none', fontSize: 12 };
 
 /**
  * The arena canvas, the crosshair layer, the HUD, and the overlay or result view (`children`) above them.
@@ -46,9 +48,12 @@ export function Stage({
   children: ReactNode;
   rKey?: string;
 }) {
-  // The key line sits over the arena while playing (and then follows the sky, like the HUD), else over a panel.
+  // The key line sits over the arena while playing and over the start overlay's wash, and follows the
+  // sky in both (like the HUD); over the result panel it keeps the menu colours.
   const overArena = view === 'playing';
-  const keyStyle: React.CSSProperties = { color: overArena ? 'var(--hud-key, var(--fg))' : 'var(--fg)', fontWeight: 500 };
+  const keyColour = overArena ? 'var(--hud-key, var(--fg))' : view === 'overlay' ? 'var(--overlay-fg, var(--fg))' : 'var(--fg)';
+  const wordColour = overArena ? 'var(--hud-word, var(--dim))' : view === 'overlay' ? overlayDim : 'var(--dim)';
+  const keyStyle: React.CSSProperties = { color: keyColour, fontWeight: 500 };
   return (
     <div ref={stage} style={{ ...fill, overflow: 'hidden', userSelect: 'none', background: 'var(--bg2)' }}>
       <canvas ref={canvas} style={{ ...fill, width: '100vw', height: '100vh', display: 'block' }} />
@@ -57,7 +62,8 @@ export function Stage({
       {rawMissing && (
         <div
           data-testid="raw-notice"
-          style={{ position: 'fixed', bottom: 14, right: 20, fontSize: 12, color: 'var(--yellow)', pointerEvents: 'none' }}
+          className="raw-notice"
+          style={{ color: 'var(--hud-warn, var(--yellow))', textShadow: HUD_HALO }}
         >
           raw input unavailable
         </div>
@@ -70,7 +76,7 @@ export function Stage({
           position: 'fixed',
           bottom: 14,
           left: 20,
-          color: overArena ? 'var(--hud-label, var(--dim))' : 'var(--dim)',
+          color: wordColour,
           textShadow: overArena ? HUD_HALO : undefined,
           fontSize: 12,
           pointerEvents: 'none',
@@ -90,10 +96,10 @@ export function StartOverlay(props: { heading: string; ready: boolean; onStart: 
     <div data-testid="overlay" onClick={ready ? props.onStart : undefined} style={{ ...fill, ...panel, cursor: ready ? 'pointer' : 'default' }}>
       <div style={{ textAlign: 'center' }}>
         <h1 style={title}>{props.heading}</h1>
-        <p style={{ margin: 0, color: 'var(--dim)' }}>
+        <p style={{ margin: 0, color: overlayDim }}>
           {ready ? (
             <>
-              <b style={{ color: 'var(--blue)', fontWeight: 500 }}>click</b> to start
+              <b style={{ color: 'var(--overlay-key, var(--blue))', fontWeight: 500 }}>click</b> to start
             </>
           ) : (
             '-'
@@ -103,8 +109,8 @@ export function StartOverlay(props: { heading: string; ready: boolean; onStart: 
           home
         </Link>
         {props.best !== null && (
-          <p style={{ margin: '18px 0 0', color: 'var(--dim)', fontSize: 12 }}>
-            best <span data-testid="overlay-best" style={{ color: 'var(--hi)' }}>{props.best}</span>
+          <p style={{ margin: '18px 0 0', color: overlayDim, fontSize: 12 }}>
+            best <span data-testid="overlay-best" style={{ color: 'var(--overlay-hi, var(--hi))' }}>{props.best}</span>
           </p>
         )}
       </div>
