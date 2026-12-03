@@ -2,8 +2,10 @@ import { expect, test, type Page } from '@playwright/test';
 import path from 'node:path';
 import { degPerCount } from '../src/sens';
 import { BUILTIN_PRESETS, repairPreset, stepConfig, type Preset } from '../src/preset';
-import { EYE, RULES_VERSION, Run, anglesTo, angularRadiusDeg, mulberry32, trackingAim, type DrillId, type RunConfig } from '../src/sim';
-import { DEFAULT_SETTINGS } from '../src/store';
+import { RULES_VERSION, mulberry32, type DrillId, type RunConfig } from '../src/sim';
+import { DEFAULT_SETTINGS, type RunSummary } from '../src/store';
+import { openHistory, playlistWithLogs, runWithLog, seedHistory, summary } from './history-seed';
+import { scriptFor, type Ev } from './scripts';
 
 // Screenshots of the result view for review, not assertions: skipped unless SCREENS names the
 // directory to write them to. Each run is scripted in full ahead of time from a local mirror of
@@ -17,95 +19,9 @@ test.use({ reducedMotion: 'reduce', viewport: { width: 1440, height: 900 } });
 const SEED = 3;
 const K = degPerCount(DEFAULT_SETTINGS.cm360, DEFAULT_SETTINGS.mice[0].dpi);
 
-type Ev = [t: number, kind: 0 | 1, dx: number, dy: number];
-
-function gauss(rand: () => number): number {
-  return (rand() + rand() + rand() + rand() - 2) / 0.58;
-}
-
-/** Counts that bring the mirror's aim to (yaw, pitch), applied to the mirror at t. */
-function moveTo(run: Run, evs: Ev[], t: number, yaw: number, pitch: number): void {
-  const dx = Math.round(-(yaw - run.aim.yaw) / K);
-  const dy = Math.round(-(pitch - run.aim.pitch) / K);
-  run.move(t, dx, dy);
-  evs.push([t, 0, dx, dy]);
-}
-
-/** A clicking run: a target every so often, hit a little low-left of centre, sometimes overshot first. */
-function clickScript(cfg: RunConfig, salt = 0, pause: [at: number, ms: number] | null = null): { evs: Ev[]; score: number } {
-  const { drill, durationMs: ms } = cfg;
-  const rand = mulberry32(99 + salt);
-  const run = new Run(cfg);
-  const evs: Ev[] = [];
-  const gap = drill === 'gridshot' ? [170, 170] : drill === 'precision' ? [380, 320] : [480, 360];
-  const missP = drill === 'precision' ? 0.18 : 0.12;
-  let t = 300 + rand() * 200;
-  // Slower in the middle of the run, faster near the end.
-  let paused = false;
-  while (t < ms - 120) {
-    if (pause && !paused && t >= pause[0]) {
-      // An idle stretch: no input at all.
-      paused = true;
-      t += pause[1];
-      run.advance(t);
-      continue;
-    }
-    const list = run.targets();
-    if (list.length === 0) break;
-    const tg = list[Math.floor(rand() * list.length)];
-    const c = anglesTo(tg.x, tg.y, tg.z);
-    const rad = angularRadiusDeg(tg.r, Math.hypot(tg.x - EYE.x, tg.y - EYE.y, tg.z - EYE.z));
-    if (rand() < missP) {
-      // Overshoot along the flick, then correct.
-      const fy = c.yaw - run.aim.yaw;
-      const fp = c.pitch - run.aim.pitch;
-      const len = Math.hypot(fy, fp) || 1;
-      const over = rad * (1.25 + rand() * 1.4);
-      moveTo(run, evs, t, c.yaw + (fy / len) * over, c.pitch + (fp / len) * over);
-      run.down(t + 8);
-      evs.push([t + 8, 1, 0, 0]);
-      t += 110 + rand() * 120;
-    }
-    let ox = gauss(rand) * 0.4 - 0.12;
-    let oy = gauss(rand) * 0.36 - 0.18;
-    const m = Math.hypot(ox, oy);
-    if (m > 0.85) {
-      ox *= 0.85 / m;
-      oy *= 0.85 / m;
-    }
-    // x right is yaw decreasing.
-    moveTo(run, evs, t, c.yaw - ox * rad, c.pitch + oy * rad);
-    run.down(t + 8);
-    evs.push([t + 8, 1, 0, 0]);
-    const phase = t / ms;
-    const slow = phase > 0.4 && phase < 0.6 ? 1.35 : phase > 0.8 ? 0.85 : 1;
-    t += (gap[0] + rand() * gap[1]) * slow;
-  }
-  return { evs, score: run.result().score };
-}
-
-/** Tracking: follow the target with a short lag and a slow wandering drift that sometimes slips off. */
-function trackScript(cfg: RunConfig): { evs: Ev[]; score: number } {
-  const ms = cfg.durationMs;
-  const run = new Run(cfg);
-  const evs: Ev[] = [];
-  for (let t = 4; t < ms - 20; t += 8) {
-    const a = trackingAim(cfg.seed, Math.max(0, t - 30), cfg.params);
-    const dy = 1.15 * Math.sin(t / 610) + 0.95 * Math.sin(t / 1730 + 1.3) + 0.35 * Math.sin(t / 233);
-    const dp = 0.6 * Math.sin(t / 940 + 0.4) + 0.25 * Math.sin(t / 310);
-    moveTo(run, evs, t, a.yaw + dy, a.pitch + dp);
-  }
-  return { evs, score: run.result().score };
-}
-
 /** A single-drill run's config as the play page builds it in test mode. */
 function cfgOf(drill: DrillId, ms: number): RunConfig {
   return { drill, seed: SEED, durationMs: ms, degPerCount: K };
-}
-
-/** A realistic script for any step. */
-function scriptFor(cfg: RunConfig, salt = 0, pause: [number, number] | null = null): { evs: Ev[]; score: number } {
-  return cfg.drill === 'tracking' ? trackScript(cfg) : clickScript(cfg, salt, pause);
 }
 
 /** Puts a previous best into the store, as a saved single-drill run of this length. */
@@ -372,4 +288,76 @@ test('playlist result: edge cases', async ({ page }) => {
     await page.waitForTimeout(150);
     await page.screenshot({ path: path.join(DIR!, `playlist-edges-${i + 1}-1440.png`), fullPage: true });
   }
+});
+
+// History: a realistic few weeks on one device.
+
+test('history', async ({ page }) => {
+  test.setTimeout(120_000);
+  const rand = mulberry32(7);
+  const noise = () => rand() + rand() + rand() - 1.5;
+  const DAY = 86400_000;
+  const now = Date.now();
+  const at = (daysAgo: number) => new Date(now - daysAgo * DAY).toISOString();
+  const runs: RunSummary[] = [];
+  let n = 0;
+  const add = (drill: DrillId, durationMs: number, daysAgo: number, score: number, rules = RULES_VERSION) => {
+    const accuracy = drill === 'tracking' ? 0 : 0.84 + rand() * 0.1;
+    runs.push(summary({ id: `s${n++}`, at: at(daysAgo), drill, durationMs, score, accuracy, rules, cm360: 34 }));
+  };
+  for (let i = 0; i < 8; i++) add('gridshot', 30000, 24 - i * 0.3, Math.round((6200 + i * 60 + noise() * 400) / 50) * 50, RULES_VERSION - 1);
+  for (let i = 0; i < 80; i++) {
+    const p = i / 79;
+    add('gridshot', 30000, 21 - p * 20.9, Math.round((6900 + 2300 * Math.sqrt(p) + noise() * 520) / 50) * 50);
+  }
+  for (let i = 0; i < 6; i++) add('flicks', 30000, 18 - i * 3, 3.2 + i * 0.12 + noise() * 0.15);
+  for (let i = 0; i < 2; i++) add('flicks', 15000, 10 - i * 4, 3.4 + noise() * 0.2);
+  for (let i = 0; i < 4; i++) add('precision', 30000, 16 - i * 4, Math.round((3900 + i * 160 + noise() * 250) / 50) * 50);
+  for (let i = 0; i < 5; i++) add('tracking', 30000, 15 - i * 3, 79 + i * 1.6 + noise() * 2);
+  for (let i = 0; i < 3; i++) add('gridshot', 60000, 12 - i * 5, Math.round((16500 + i * 700 + noise() * 600) / 50) * 50);
+  const latest = runWithLog('latest', at(0.007), 'gridshot', 30000);
+  const presets = BUILTIN_PRESETS;
+  const pls = [
+    playlistWithLogs('pl-w1', at(14), presets[0], 11),
+    playlistWithLogs('pl-p1', at(9), presets[1], 12),
+    playlistWithLogs('pl-w2', at(6), presets[0], 13),
+    playlistWithLogs('pl-r1', at(3), presets[2], 14),
+    playlistWithLogs('pl-p2', at(1.5), presets[1], 15),
+    playlistWithLogs('pl-w3', at(0.03), presets[0], 16),
+  ];
+  await page.goto('/history');
+  await seedHistory(page, {
+    runs: [...runs, latest.run, ...pls.flatMap((p) => p.runs)],
+    logs: [{ id: 'latest', log: latest.log }, ...pls[pls.length - 1].logs],
+    playlists: pls.map((p) => p.result),
+  });
+  await openHistory(page);
+  await expect(page.getByTestId('hist-dot')).toHaveCount(81);
+  const shot = (name: string, fullPage = false) => page.screenshot({ path: path.join(DIR!, `${name}.png`), fullPage });
+  await page.waitForTimeout(200);
+  await shot('history-1440');
+  await shot('history-1440-full', true);
+  await page.getByTestId('hist-row').first().click();
+  await expect(page.getByTestId('hist-detail').getByTestId('result-hitmap')).toBeVisible();
+  await page.waitForTimeout(200);
+  await shot('history-open-run-1440', true);
+  await page.getByTestId('hist-row').nth(1).click();
+  await expect(page.getByTestId('hist-detail').getByTestId('result-steps')).toBeVisible();
+  await page.waitForTimeout(200);
+  await shot('history-open-playlist-1440', true);
+  await page.keyboard.press('Escape');
+  await page.getByRole('tab', { name: 'playlists' }).click();
+  await page.waitForTimeout(150);
+  await shot('history-playlists-1440');
+  await page.getByRole('tab', { name: 'gridshot' }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(200);
+  await shot('history-390');
+  await shot('history-390-full', true);
+  await page.getByTestId('hist-row').first().click();
+  await page.waitForTimeout(200);
+  await shot('history-open-run-390-full', true);
+  await page.getByTestId('hist-row').nth(1).click();
+  await page.waitForTimeout(200);
+  await shot('history-open-playlist-390-full', true);
 });

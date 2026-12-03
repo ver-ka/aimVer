@@ -1,0 +1,239 @@
+import { expect, test, type Page } from '@playwright/test';
+import { formatRating, formatScoreFigure, ratePlaylist } from '../src/game/setup';
+import { BUILTIN_PRESETS } from '../src/preset';
+import { anglesTo, Run, RULES_VERSION } from '../src/sim';
+import { noSentences } from './helpers';
+import { openHistory, playlistWithLogs, runWithLog, seedHistory, summary } from './history-seed';
+import { K } from './scripts';
+
+const HOUR = 3600_000;
+const ago = (h: number) => new Date(Date.now() - h * HOUR).toISOString();
+
+const warmup = BUILTIN_PRESETS.find((p) => p.id === 'builtin-warmup')!;
+
+/** One of each kind: runs with and without logs, an older-rules run, a playlist. Newest first in `order`. */
+function fixture() {
+  const g1 = summary({ id: 'g1', at: ago(5), score: 3000, accuracy: 0.9 });
+  const g2 = summary({ id: 'g2', at: ago(4), score: 3400, accuracy: 0.92 });
+  const g3 = runWithLog('g3', ago(3), 'gridshot', 30000);
+  const old = summary({ id: 'old', at: ago(2.5), score: 99999, rules: RULES_VERSION - 1 });
+  const f1 = runWithLog('f1', ago(2), 'flicks', 15000);
+  const t1 = summary({ id: 't1', at: ago(1), drill: 'tracking', durationMs: 60000, score: 71.24, hits: 0, shots: 0, accuracy: 0 });
+  const pl = playlistWithLogs('pl', ago(0.5), warmup);
+  const runs = [g1, g2, g3.run, old, f1.run, t1, ...pl.runs];
+  const logs = [{ id: 'g3', log: g3.log }, { id: 'f1', log: f1.log }, ...pl.logs];
+  const total = ratePlaylist(pl.result.steps).total;
+  return { g1, g2, g3: g3.run, old, f1: f1.run, t1, pl: pl.result, runs, logs, total };
+}
+
+async function seeded(page: Page): Promise<ReturnType<typeof fixture>> {
+  const f = fixture();
+  await page.goto('/history');
+  await seedHistory(page, { runs: f.runs, logs: f.logs, playlists: [f.pl] });
+  await openHistory(page);
+  return f;
+}
+
+const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true });
+const option = (page: Page, name: string) => page.getByTestId('hist-options').getByRole('button', { name, exact: true });
+const rows = (page: Page) => page.getByTestId('hist-row');
+
+test('empty history: tabs and dashes', async ({ page }) => {
+  await page.goto('/history');
+  await expect(page.getByTestId('hist-runs')).toHaveText('0');
+  await expect(page.getByTestId('hist-time')).toHaveText('0:00');
+  for (const t of ['gridshot', 'flicks', 'precision', 'tracking', 'playlists']) await expect(tab(page, t)).toBeVisible();
+  await expect(tab(page, 'gridshot')).toHaveAttribute('aria-selected', 'true');
+  await expect(option(page, '30')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('hist-best')).toHaveText('-');
+  await expect(page.getByTestId('hist-avg')).toHaveText('-');
+  await expect(page.getByTestId('hist-count')).toHaveText('0');
+  await expect(page.getByTestId('hist-graph').locator('svg')).toBeVisible();
+  await expect(page.getByTestId('hist-dot')).toHaveCount(0);
+  await expect(page.getByTestId('hist-best-gridshot-30000')).toHaveText('-');
+  await expect(rows(page)).toHaveCount(0);
+  await expect(page.getByTestId('hist-more')).toHaveCount(0);
+  await tab(page, 'playlists').click();
+  await expect(page.getByTestId('hist-best')).toHaveText('-');
+  await noSentences(page, 'history');
+});
+
+test('numbers, bests table and switching drill and length', async ({ page }) => {
+  const f = await seeded(page);
+  await expect(page.getByTestId('hist-runs')).toHaveText('9');
+  const played = 30000 * 4 + 15000 + 60000 + f.pl.steps.reduce((s, x) => s + x.endedAtMs, 0);
+  const total = Math.floor(played / 1000);
+  await expect(page.getByTestId('hist-time')).toHaveText(`${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`);
+
+  // Opens on the newest single-drill run's drill and length.
+  await expect(tab(page, 'tracking')).toHaveAttribute('aria-selected', 'true');
+  await expect(option(page, '60')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('hist-best')).toHaveText('71.2%');
+  await expect(page.getByTestId('hist-count')).toHaveText('1');
+  await expect(page.getByTestId('hist-dot')).toHaveCount(1);
+
+  // Gridshot 30 s: the older-rules run is left out of the graph, the best and the average.
+  await tab(page, 'gridshot').click();
+  await expect(option(page, '60')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('hist-count')).toHaveText('0');
+  await option(page, '30').click();
+  const scores = [f.g1.score, f.g2.score, f.g3.score];
+  await expect(page.getByTestId('hist-count')).toHaveText('3');
+  await expect(page.getByTestId('hist-best')).toHaveText(formatScoreFigure('gridshot', Math.max(...scores)));
+  await expect(page.getByTestId('hist-avg')).toHaveText(formatScoreFigure('gridshot', (scores[0] + scores[1] + scores[2]) / 3));
+  await expect(page.getByTestId('hist-dot')).toHaveCount(3);
+  await expect(page.getByTestId('hist-avgline')).toHaveCount(1);
+  await expect(page.getByTestId('hist-bestline')).toHaveCount(1);
+
+  // The bests table, and a cell selecting its drill and length.
+  await expect(page.getByTestId('hist-best-gridshot-30000')).toHaveText(String(Math.max(...scores)));
+  await expect(page.getByTestId('hist-best-gridshot-30000')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('hist-best-flicks-15000')).toHaveText(f.f1.score.toFixed(2));
+  await expect(page.getByTestId('hist-best-tracking-60000')).toHaveText('71.2%');
+  await expect(page.getByTestId('hist-best-precision-30000')).toHaveText('-');
+  await page.getByTestId('hist-best-flicks-15000').click();
+  await expect(tab(page, 'flicks')).toHaveAttribute('aria-selected', 'true');
+  await expect(option(page, '15')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('hist-count')).toHaveText('1');
+  await expect(page.getByTestId('hist-best')).toHaveText(`${f.f1.score.toFixed(2)} bits/s`);
+
+  // Playlists: per preset, its totals.
+  await tab(page, 'playlists').click();
+  await expect(option(page, 'warmup')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('hist-count')).toHaveText('1');
+  await expect(page.getByTestId('hist-best')).toHaveText(formatRating(f.total));
+  await expect(page.getByTestId('hist-avg')).toHaveText(formatRating(f.total));
+  await noSentences(page, 'history');
+});
+
+test('recent rows: newest first, bests marked, older rules dim', async ({ page }) => {
+  const f = await seeded(page);
+  await expect(rows(page)).toHaveCount(7);
+  const names = await rows(page).locator('.hs-name').allInnerTexts();
+  expect(names).toEqual(['warmup', 'tracking', 'flicks', 'gridshot', 'gridshot', 'gridshot', 'gridshot']);
+  await expect(rows(page).nth(0).getByTestId('hist-row-score')).toHaveText(formatRating(f.total));
+  await expect(rows(page).nth(0)).toContainText('1:30');
+  await expect(rows(page).nth(1).getByTestId('hist-row-score')).toHaveText('71.2%');
+  await expect(rows(page).nth(1)).toContainText('60 s');
+  await expect(rows(page).nth(2).getByTestId('hist-row-score')).toHaveText(`${f.f1.score.toFixed(2)} bits/s`);
+  await expect(rows(page).nth(2)).toContainText(`${(f.f1.accuracy * 100).toFixed(1)}%`);
+  await expect(rows(page).nth(2)).toContainText('34.0');
+  // older rules: dim, never a best
+  await expect(rows(page).nth(3)).toHaveClass(/hs-old/);
+  await expect(rows(page).nth(3).getByTestId('hist-pb')).toHaveCount(0);
+  for (const i of [0, 1, 2, 5, 6]) await expect(rows(page).nth(i).getByTestId('hist-pb')).toHaveCount(1);
+  await expect(rows(page).nth(4).getByTestId('hist-pb')).toHaveCount(f.g3.score > f.g2.score ? 1 : 0);
+});
+
+test('opening a run: with its log the full result, without it numbers only', async ({ page }) => {
+  const f = await seeded(page);
+  const g3 = rows(page).nth(4);
+  await g3.click();
+  const detail = page.getByTestId('hist-detail');
+  await expect(detail).toHaveCount(1);
+  await expect(detail.getByTestId('result-score')).toHaveText(formatScoreFigure('gridshot', f.g3.score));
+  await expect(detail.getByTestId('result-accuracy')).toHaveText(`${(f.g3.accuracy * 100).toFixed(1)}%`);
+  await expect(detail.getByTestId('result-graph').locator('svg')).toBeVisible();
+  await expect(detail.getByTestId('result-hitmap')).toBeVisible();
+  await expect(detail.getByTestId('result-stat-hits')).toHaveText(String(f.g3.hits));
+  // best now, and the difference to the best before it (3400)
+  await expect(detail.getByTestId('result-best')).toHaveText(String(Math.max(f.g1.score, f.g2.score, f.g3.score)));
+  const diff = f.g3.score - 3400;
+  await expect(detail.getByTestId('result-diff')).toHaveText(diff > 0 ? `+${diff}` : diff < 0 ? `${diff}` : '0');
+  await noSentences(page, 'history');
+
+  await page.keyboard.press('Escape');
+  await expect(detail).toHaveCount(0);
+  await g3.click();
+  await expect(detail).toHaveCount(1);
+  await g3.click();
+  await expect(detail).toHaveCount(0);
+
+  // g1: no log kept, numbers only; opening it closes the other.
+  await g3.click();
+  await rows(page).nth(6).click();
+  await expect(detail).toHaveCount(1);
+  await expect(detail.getByTestId('result-score')).toHaveText('3000');
+  await expect(detail.getByTestId('result-best')).toBeVisible();
+  await expect(detail.getByTestId('result-graph')).toHaveCount(0);
+  await expect(detail.getByTestId('result-hitmap')).toHaveCount(0);
+  await expect(rows(page).nth(4)).toHaveAttribute('aria-expanded', 'false');
+
+  // An older-rules run: numbers only, its log is not replayed under today's rules.
+  await rows(page).nth(3).click();
+  await expect(detail.getByTestId('result-score')).toHaveText('99999');
+  await expect(detail.getByTestId('result-graph')).toHaveCount(0);
+});
+
+test('opening a playlist shows its step table', async ({ page }) => {
+  const f = await seeded(page);
+  await rows(page).nth(0).click();
+  const detail = page.getByTestId('hist-detail');
+  await expect(detail.getByTestId('result-total')).toHaveText(formatRating(f.total));
+  await expect(detail.getByTestId('result-best')).toHaveText(formatRating(f.total));
+  await expect(detail.getByTestId('result-row')).toHaveCount(3);
+  const { ratings } = ratePlaylist(f.pl.steps);
+  await expect(detail.getByTestId('result-rating')).toHaveText(ratings.map(formatRating));
+  await expect(detail.getByTestId('result-step').getByTestId('result-graph').locator('svg')).toBeVisible();
+  await detail.getByTestId('result-row').nth(2).click();
+  await expect(detail.getByTestId('step-score')).toHaveText(`${f.pl.steps[2].score.toFixed(1)}%`);
+  await noSentences(page, 'history');
+});
+
+test('more adds 20 rows at a time', async ({ page }) => {
+  const runs = Array.from({ length: 45 }, (_, i) => summary({ id: `r${String(i).padStart(2, '0')}`, at: ago(45 - i), score: 2000 + i * 10 }));
+  await page.goto('/history');
+  await seedHistory(page, { runs });
+  await openHistory(page);
+  await expect(page.getByTestId('hist-count')).toHaveText('45');
+  await expect(page.getByTestId('hist-avg')).toHaveText(String(2000 + 39.5 * 10));
+  await expect(rows(page)).toHaveCount(20);
+  await expect(rows(page).first().getByTestId('hist-row-score')).toHaveText('2440');
+  await page.getByTestId('hist-more').click();
+  await expect(rows(page)).toHaveCount(40);
+  await page.getByTestId('hist-more').click();
+  await expect(rows(page)).toHaveCount(45);
+  await expect(page.getByTestId('hist-more')).toHaveCount(0);
+});
+
+test('a run played in test mode appears at the top of history', async ({ page }) => {
+  const ms = 1500;
+  const mirror = new Run({ drill: 'gridshot', seed: 1, durationMs: ms, degPerCount: K });
+  const moves: [number, number][] = [];
+  for (let i = 0; i < 3; i++) {
+    const t = mirror.targets()[0];
+    const want = anglesTo(t.x, t.y, t.z);
+    const dx = Math.round(-(want.yaw - mirror.aim.yaw) / K);
+    const dy = Math.round(-(want.pitch - mirror.aim.pitch) / K);
+    mirror.move(0, dx, dy);
+    mirror.down(0);
+    moves.push([dx, dy]);
+  }
+  await page.goto(`/play/gridshot?e2e=1&seed=1&ms=${ms}`);
+  await expect(page.getByText('click to start')).toBeVisible();
+  await page.getByTestId('overlay').click();
+  await expect(page.getByTestId('overlay')).toBeHidden();
+  await page.evaluate((moves) => {
+    const input = window.__aimverInput!;
+    input.emitMove(performance.now(), 0, 0);
+    for (const [dx, dy] of moves) {
+      input.emitMove(performance.now(), dx, dy);
+      input.emitDown(performance.now());
+    }
+  }, moves);
+  await expect(page.getByTestId('result')).toBeVisible({ timeout: ms + 5000 });
+  await expect(page.getByTestId('result-best')).toHaveText('300');
+
+  await openHistory(page);
+  await expect(page.getByTestId('hist-runs')).toHaveText('1');
+  await expect(tab(page, 'gridshot')).toHaveAttribute('aria-selected', 'true');
+  await expect(option(page, '1.5')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('hist-best')).toHaveText('300');
+  const top = rows(page).first();
+  await expect(top.locator('.hs-name')).toHaveText('gridshot');
+  await expect(top).toContainText('1.5 s');
+  await expect(top.getByTestId('hist-row-score')).toHaveText('300');
+  await expect(top.getByTestId('hist-pb')).toHaveCount(1);
+  await top.click();
+  await expect(page.getByTestId('hist-detail').getByTestId('result-hitmap').getByTestId('hitmap-hit')).toHaveCount(3);
+});

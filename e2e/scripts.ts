@@ -1,0 +1,107 @@
+import { degPerCount } from '../src/sens';
+import { EYE, LogWriter, Run, anglesTo, angularRadiusDeg, mulberry32, replay, trackingAim, type RunConfig, type RunLog, type RunResult } from '../src/sim';
+import { DEFAULT_SETTINGS } from '../src/store';
+
+// Realistic scripted input for whole runs, built ahead of time from a local mirror of the run (same
+// seed and sens): for screenshots and for seeding history with runs that have logs.
+
+/** Degrees per count under the default settings: what the play pages use in test mode. */
+export const K = degPerCount(DEFAULT_SETTINGS.cm360, DEFAULT_SETTINGS.mice[0].dpi);
+
+export type Ev = [t: number, kind: 0 | 1, dx: number, dy: number];
+
+function gauss(rand: () => number): number {
+  return (rand() + rand() + rand() + rand() - 2) / 0.58;
+}
+
+/** Counts that bring the mirror's aim to (yaw, pitch), applied to the mirror at t. */
+function moveTo(run: Run, evs: Ev[], t: number, yaw: number, pitch: number): void {
+  const dx = Math.round(-(yaw - run.aim.yaw) / K);
+  const dy = Math.round(-(pitch - run.aim.pitch) / K);
+  run.move(t, dx, dy);
+  evs.push([t, 0, dx, dy]);
+}
+
+/** A clicking run: a target every so often, hit a little low-left of centre, sometimes overshot first. */
+export function clickScript(cfg: RunConfig, salt = 0, pause: [at: number, ms: number] | null = null): { evs: Ev[]; score: number } {
+  const { drill, durationMs: ms } = cfg;
+  const rand = mulberry32(99 + salt);
+  const run = new Run(cfg);
+  const evs: Ev[] = [];
+  const gap = drill === 'gridshot' ? [170, 170] : drill === 'precision' ? [380, 320] : [480, 360];
+  const missP = drill === 'precision' ? 0.18 : 0.12;
+  let t = 300 + rand() * 200;
+  // Slower in the middle of the run, faster near the end.
+  let paused = false;
+  while (t < ms - 120) {
+    if (pause && !paused && t >= pause[0]) {
+      // An idle stretch: no input at all.
+      paused = true;
+      t += pause[1];
+      run.advance(t);
+      continue;
+    }
+    const list = run.targets();
+    if (list.length === 0) break;
+    const tg = list[Math.floor(rand() * list.length)];
+    const c = anglesTo(tg.x, tg.y, tg.z);
+    const rad = angularRadiusDeg(tg.r, Math.hypot(tg.x - EYE.x, tg.y - EYE.y, tg.z - EYE.z));
+    if (rand() < missP) {
+      // Overshoot along the flick, then correct.
+      const fy = c.yaw - run.aim.yaw;
+      const fp = c.pitch - run.aim.pitch;
+      const len = Math.hypot(fy, fp) || 1;
+      const over = rad * (1.25 + rand() * 1.4);
+      moveTo(run, evs, t, c.yaw + (fy / len) * over, c.pitch + (fp / len) * over);
+      run.down(t + 8);
+      evs.push([t + 8, 1, 0, 0]);
+      t += 110 + rand() * 120;
+    }
+    let ox = gauss(rand) * 0.4 - 0.12;
+    let oy = gauss(rand) * 0.36 - 0.18;
+    const m = Math.hypot(ox, oy);
+    if (m > 0.85) {
+      ox *= 0.85 / m;
+      oy *= 0.85 / m;
+    }
+    // x right is yaw decreasing.
+    moveTo(run, evs, t, c.yaw - ox * rad, c.pitch + oy * rad);
+    run.down(t + 8);
+    evs.push([t + 8, 1, 0, 0]);
+    const phase = t / ms;
+    const slow = phase > 0.4 && phase < 0.6 ? 1.35 : phase > 0.8 ? 0.85 : 1;
+    t += (gap[0] + rand() * gap[1]) * slow;
+  }
+  return { evs, score: run.result().score };
+}
+
+/** Tracking: follow the target with a short lag and a slow wandering drift that sometimes slips off. */
+export function trackScript(cfg: RunConfig): { evs: Ev[]; score: number } {
+  const ms = cfg.durationMs;
+  const run = new Run(cfg);
+  const evs: Ev[] = [];
+  for (let t = 4; t < ms - 20; t += 8) {
+    const a = trackingAim(cfg.seed, Math.max(0, t - 30), cfg.params);
+    const dy = 1.15 * Math.sin(t / 610) + 0.95 * Math.sin(t / 1730 + 1.3) + 0.35 * Math.sin(t / 233);
+    const dp = 0.6 * Math.sin(t / 940 + 0.4) + 0.25 * Math.sin(t / 310);
+    moveTo(run, evs, t, a.yaw + dy, a.pitch + dp);
+  }
+  return { evs, score: run.result().score };
+}
+
+/** A realistic script for any step. */
+export function scriptFor(cfg: RunConfig, salt = 0, pause: [number, number] | null = null): { evs: Ev[]; score: number } {
+  return cfg.drill === 'tracking' ? trackScript(cfg) : clickScript(cfg, salt, pause);
+}
+
+
+/** The log a run with this script records, and its result as the store would hold it. */
+export function logOf(cfg: RunConfig, evs: readonly Ev[]): { log: RunLog; result: RunResult } {
+  const w = new LogWriter(cfg);
+  for (const [t, kind, dx, dy] of evs) {
+    if (kind === 0) w.move(t, dx, dy);
+    else w.down(t);
+  }
+  const log = w.finish();
+  return { log, result: replay(log) };
+}
