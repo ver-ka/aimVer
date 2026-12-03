@@ -11,12 +11,27 @@ import { resolveDisplay } from './display';
 vi.mock('three', async (importOriginal) => {
   const three = await importOriginal<typeof import('three')>();
   class FakeRenderer {
+    /** Per scissored draw (the warm-up): the materials of every visible mesh. */
+    static compiled: Set<import('three').Material>[] = [];
+    private scissor = false;
+    setScissorTest(on: boolean): void {
+      this.scissor = on;
+    }
+    setScissor(): void {}
+    render(scene: import('three').Scene): void {
+      if (!this.scissor) return;
+      const seen = new Set<import('three').Material>();
+      scene.traverseVisible((o) => {
+        const m = (o as import('three').Mesh).material;
+        if (m) for (const x of Array.isArray(m) ? m : [m]) seen.add(x);
+      });
+      FakeRenderer.compiled.push(seen);
+    }
     setPixelRatio(): void {}
     setSize(): void {}
-    render(): void {}
     dispose(): void {}
   }
-  return { ...three, WebGLRenderer: FakeRenderer };
+  return { ...three, WebGLRenderer: FakeRenderer, __compiled: FakeRenderer.compiled };
 });
 
 function display(map: Partial<DisplaySettings['map']>): ReturnType<typeof resolveDisplay> {
@@ -103,6 +118,33 @@ describe('createArena setDisplay', () => {
     return d;
   }
 
+  it('draws every material a run can show once up front (hit ring, outline, lit and flat targets), leaving the scene as it was', async () => {
+    const compiled = ((await import('three')) as unknown as { __compiled: Set<import('three').Material>[] }).__compiled;
+    compiled.length = 0;
+    const { a, drawn } = arena();
+    a.setDisplay(resolveDisplay(DEFAULT_DISPLAY));
+    expect(compiled).toHaveLength(1);
+    const types = [...compiled[0]].map((m) => `${m.type}:${m.transparent ? 't' : 'o'}:${m.side}`);
+    expect(types).toContain('MeshLambertMaterial:o:0'); // lit targets
+    expect(types).toContain('MeshBasicMaterial:t:2'); // hit ring (DoubleSide)
+    expect(types).toContain('MeshBasicMaterial:o:1'); // outline hull (BackSide)
+    expect(types).toContain('MeshBasicMaterial:o:0'); // flat targets
+    a.setTargets(targets(3));
+    expect(drawn).toEqual({ gridVisible: true, wallGridVisible: true, sceneryVisible: true, targetMaterial: 'lit', visibleTargets: 3, visibleHulls: 0, popsVisible: 0 });
+    a.setDisplay(resolveDisplay(DEFAULT_DISPLAY));
+    expect(compiled).toHaveLength(1);
+  });
+
+  it('puts targets placed before the warm-up back where they were', async () => {
+    const compiled = ((await import('three')) as unknown as { __compiled: Set<import('three').Material>[] }).__compiled;
+    compiled.length = 0;
+    const { a, drawn } = arena();
+    a.setTargets(targets(3));
+    a.setDisplay(resolveDisplay(DEFAULT_DISPLAY));
+    expect(compiled).toHaveLength(1);
+    expect(drawn).toMatchObject({ visibleTargets: 3, visibleHulls: 0, popsVisible: 0 });
+  });
+
   it('draws the defaults: lit targets, grids and scenery, no outlines', () => {
     const { a, drawn } = arena();
     a.setDisplay(resolveDisplay(DEFAULT_DISPLAY));
@@ -160,7 +202,7 @@ describe('createArena setDisplay', () => {
 });
 
 describe('lowLatencyContext', () => {
-  it('asks for an opaque, desynchronized WebGL2 context with the attributes three expects', () => {
+  it('asks for an opaque, vsynced WebGL2 context (no desynchronized: it tears on Windows) with the attributes three expects', () => {
     const gl = {};
     const getContext = vi.fn(() => gl);
     const canvas = { getContext } as unknown as HTMLCanvasElement;
@@ -168,7 +210,7 @@ describe('lowLatencyContext', () => {
     expect(getContext).toHaveBeenCalledWith('webgl2', {
       antialias: true,
       powerPreference: 'high-performance',
-      desynchronized: true,
+      desynchronized: false,
       alpha: false,
       depth: true,
       stencil: false,

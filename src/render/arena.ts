@@ -124,17 +124,17 @@ const WALL_Z = -18;
 /** Turn check marker width in world units: about 0.2 degrees seen from the eye. */
 const MARKER_W = 0.06;
 /**
- * The WebGL2 context, asked for as a low-latency canvas: `desynchronized` lets Chromium present
- * frames without waiting on the page compositor where the platform allows it, and an opaque buffer
- * (alpha false) keeps that path open. The scene's background colour fills every frame. Null when
- * WebGL2 is unavailable; three then makes its own attempt and reports the failure as before.
+ * The WebGL2 context: opaque (alpha false; the scene's background colour fills every frame), so the
+ * compositor can skip blending the canvas. Not `desynchronized`: that presents frames outside the
+ * compositor's vsync and tears on Windows (owner's report, 2026-12-03), and gained nothing on macOS.
+ * Null when WebGL2 is unavailable; three then makes its own attempt and reports the failure as before.
  */
 export function lowLatencyContext(canvas: HTMLCanvasElement): WebGL2RenderingContext | null {
   try {
     return canvas.getContext('webgl2', {
       antialias: true,
       powerPreference: 'high-performance',
-      desynchronized: true,
+      desynchronized: false,
       alpha: false,
       depth: true,
       stencil: false,
@@ -344,8 +344,56 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
     drawn.popsVisible = shownPops;
   };
 
+  /**
+   * Draws every material a run can show once before the run, not on first use: a hit ring first
+   * drawn mid-run stalled that frame about 230 ms in Chromium (shader compile and link; slower under
+   * ANGLE on Windows), and `renderer.compile` alone did not help, since the browser finishes the work
+   * at the first real draw. One lit target, one flat target, an outline and a ring are put in view
+   * and drawn into a single pixel (scissor), then everything is put back. Once per arena.
+   */
+  let warmed = false;
+  const warm = (): void => {
+    if (warmed) return;
+    warmed = true;
+    const t0 = pool[0];
+    const t1 = pool[1];
+    const h = hulls[0];
+    const p = pops[0];
+    const show = [t0, t1, h, p];
+    const visible = show.map((o) => o.visible);
+    const pos = show.map((o) => o.position.clone());
+    const scale = show.map((o) => o.scale.clone());
+    const quat = p.quaternion.clone();
+    const mats = [t0.material, t1.material];
+    const rot = camera.rotation.clone();
+    t0.material = litMat;
+    t1.material = flatMat;
+    for (const o of show) {
+      o.visible = true;
+      o.position.set(EYE.x, EYE.y, EYE.z - 10);
+      o.scale.setScalar(0.5);
+    }
+    h.scale.setScalar(0.55);
+    p.lookAt(EYE.x, EYE.y, EYE.z);
+    camera.rotation.set(0, 0, 0);
+    renderer.setScissorTest(true);
+    renderer.setScissor(0, 0, 1, 1);
+    renderer.render(scene, camera);
+    renderer.setScissorTest(false);
+    camera.rotation.copy(rot);
+    t0.material = mats[0];
+    t1.material = mats[1];
+    for (let i = 0; i < show.length; i++) {
+      show[i].visible = visible[i];
+      show[i].position.copy(pos[i]);
+      show[i].scale.copy(scale[i]);
+    }
+    p.quaternion.copy(quat);
+  };
+
   return {
     setDisplay(d) {
+      warm();
       paint(litMat.color, d.target);
       paint(flatMat.color, d.target);
       for (let i = 0; i < POP_POOL; i++) paint(popMats[i].color, d.target);
