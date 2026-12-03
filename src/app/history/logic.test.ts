@@ -189,9 +189,9 @@ describe('buildModel', () => {
 
 describe('clusters', () => {
   const runs = [
-    run({ at: at(1), drill: 'clusters', durationMs: 120000, score: 160, hits: 150, shots: 160, endedAtMs: 61000, total: 150 }),
-    run({ at: at(2), drill: 'clusters', durationMs: 120000, score: 182, hits: 150, shots: 166, endedAtMs: 52000, total: 150 }),
-    run({ at: at(3), drill: 'clusters', durationMs: 120000, score: 9 }), // not cleared: ran to the cap
+    run({ at: at(1), drill: 'clusters', durationMs: 120000, score: 840, hits: 150, shots: 160, endedAtMs: 61000, total: 150 }),
+    run({ at: at(2), drill: 'clusters', durationMs: 120000, score: 900, hits: 150, shots: 166, endedAtMs: 52000, total: 150 }),
+    run({ at: at(3), drill: 'clusters', durationMs: 120000, score: 85 }), // not cleared: ran to the cap
     run({ at: at(4), score: 700 }),
   ];
   const m = buildModel(newest(runs), []);
@@ -215,15 +215,15 @@ describe('clusters', () => {
   it('bests table: the timed drills by length, clusters on its own row at its cap', () => {
     const t = bestsTable(m);
     expect(t.rows.map((r) => r.drill)).toEqual(['gridshot', 'flicks', 'precision', 'tracking']);
-    expect(t.clusters).toEqual({ ms: 120000, best: 182 });
+    expect(t.clusters).toEqual({ ms: 120000, best: 900 });
     expect(bestsTable(buildModel([], [])).clusters).toEqual({ ms: 120000, best: null });
   });
 
   it('row text: its count for the length, points bare', () => {
     const now = new Date(2026, 11, 3, 18, 0);
-    const r = rowText({ kind: 'run', run: runs[1] }, new Map([[runs[1].id, { previous: 160, pb: true }]]), now);
-    expect([r.name, r.length, r.figure, r.unit, r.acc, r.pb]).toEqual(['clusters', '150 kills', '182', '', '90.0%', true]);
-    expect(compactScore('clusters', 182.4)).toBe('182');
+    const r = rowText({ kind: 'run', run: runs[1] }, new Map([[runs[1].id, { previous: 840, pb: true }]]), now);
+    expect([r.name, r.length, r.figure, r.unit, r.acc, r.pb]).toEqual(['clusters', '150 kills', '900', '', '90.0%', true]);
+    expect(compactScore('clusters', 1152.4)).toBe('1152');
   });
 
   it('row text: a run keeps its own count, whatever the default is now', () => {

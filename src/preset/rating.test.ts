@@ -41,11 +41,12 @@ describe('stepRating', () => {
     expect(stepRating('gridshot', 1e308, 1)).toBeGreaterThan(99);
     expect(stepRating('tracking', Number.MAX_VALUE, 30000)).toBe(100);
   });
-  it('clusters: its per-minute score rated directly, 120 is 50, whatever the planned length', () => {
+  it('clusters: its points rated directly, 1000 is 50, whatever the planned length', () => {
     expect(stepRating('clusters', 0, 120000)).toBe(0);
-    expect(stepRating('clusters', 120, 120000)).toBeCloseTo(50, 12);
-    expect(stepRating('clusters', 120, 30000)).toBeCloseTo(50, 12);
-    expect(stepRating('clusters', 360, 120000)).toBeCloseTo(75, 12);
+    expect(stepRating('clusters', 1000, 120000)).toBeCloseTo(50, 12);
+    expect(stepRating('clusters', 1000, 30000)).toBeCloseTo(50, 12);
+    expect(stepRating('clusters', 3000, 120000)).toBeCloseTo(75, 12);
+    expect(stepRating('clusters', 1152, 120000)).toBeCloseTo(100 / (1 + 1000 / 1152), 12);
     expect(stepRating('clusters', 1e9, 120000)).toBeGreaterThan(99);
   });
   it('is judged on planned duration', () => {
