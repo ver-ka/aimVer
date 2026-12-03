@@ -32,7 +32,10 @@ export interface SecondStat {
   hits: number;
   /** Misses in this bucket: shots - hits deltas, expired targets included. */
   misses: number;
-  /** Change of the drill's live score in this bucket (gridshot and precision points; 0 for flicks and tracking). */
+  /**
+   * Change of the drill's live score in this bucket: gridshot and precision points; 0 for flicks,
+   * tracking and clusters (its score is a rate over the whole run, not points per hit).
+   */
   scoreDelta: number;
   /** Tracking only: on-target percent within this bucket, 0..100; null for other drills. */
   onTargetPct: number | null;
@@ -77,7 +80,7 @@ export interface RunAnalysis {
    */
   meanKillMs: number | null;
   /**
-   * Monkeytype consistency 0..100 of kill gaps (gridshot, precision), flick times (flicks, without
+   * Monkeytype consistency 0..100 of kill gaps (gridshot, precision, clusters), flick times (flicks, without
    * the opening hit) or per-second on-target % (tracking); null if fewer than 2 samples or a zero mean.
    */
   consistency: number | null;
@@ -191,6 +194,7 @@ function observe(
   streak: { cur: number; best: number },
 ): DrillLogic {
   const tracking = drill === 'tracking';
+  // Points per hit: gridshot and precision. Clusters' score is a rate over the run, so no deltas.
   const scored = drill === 'gridshot' || drill === 'precision';
   const dir: Vec3 = { x: 0, y: 0, z: 0 };
   let ticks = 0;
