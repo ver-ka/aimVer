@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { cm360FromSens, getGame } from '../../sens';
 import { CM360_MAX, CM360_MIN, DPI_MAX, DPI_MIN, FREE_FOV_MAX, FREE_FOV_MIN } from './bounds';
-import { DEFAULT_SETTINGS, activeMouse, type Settings } from '../../store';
+import { MODE_TARGET } from '../../render/display';
+import { DEFAULT_DISPLAY, DEFAULT_SETTINGS, activeMouse, type Settings } from '../../store';
 import {
   addMouse,
   applyGameSens,
@@ -12,6 +13,12 @@ import {
   parsePositive,
   removeMouse,
   renameMouse,
+  resetDisplay,
+  setColourBlind,
+  setMapColour,
+  setOutlineColour,
+  setOutlineWidth,
+  setTargetColour,
   setVolume,
   selectGame,
   setCm360,
@@ -268,5 +275,65 @@ describe('renameMouse', () => {
     expect(renameMouse(s, 'default', '').mice[0].name).toBe('mouse');
     expect(renameMouse(s, 'default', '   ').mice[0].name).toBe('mouse');
     expect(s.mice[0].name).toBe('mouse');
+  });
+});
+
+describe('display', () => {
+  it('setColourBlind sets the mode\'s target colour', () => {
+    for (const m of ['protanopia', 'deuteranopia', 'tritanopia'] as const) {
+      const next = setColourBlind(fresh(), m);
+      expect(next.display.colourBlind).toBe(m);
+      expect(next.display.target.colour).toBe(MODE_TARGET[m]);
+    }
+    const back = setColourBlind(setColourBlind(fresh(), 'tritanopia'), 'none');
+    expect(back.display.colourBlind).toBe('none');
+    expect(back.display.target.colour).toBe('#e06c75');
+  });
+
+  it('setColourBlind leaves the rest of the display and the input untouched', () => {
+    const s = fresh();
+    s.display.target.shading = 'flat';
+    s.display.map.theme = 'grey';
+    const before = structuredClone(s);
+    const next = setColourBlind(s, 'protanopia');
+    expect(s).toEqual(before);
+    expect({ ...next.display, colourBlind: 'none', target: { ...next.display.target, colour: '#e06c75' } }).toEqual(s.display);
+  });
+
+  it('resetDisplay restores DEFAULT_DISPLAY only', () => {
+    const s = setColourBlind(fresh(), 'deuteranopia');
+    s.display.target.outline = { on: true, colour: '#123456', width: 4 };
+    s.display.map = { ...s.display.map, theme: 'white room', walls: '#000000', gridOn: false, scenery: false };
+    s.cm360 = 41;
+    s.sound.volume = 0.2;
+    const next = resetDisplay(s);
+    expect(next.display).toEqual(DEFAULT_DISPLAY);
+    expect({ ...next, display: s.display }).toEqual(s);
+    // a copy: editing it later cannot change the defaults
+    expect(next.display).not.toBe(DEFAULT_DISPLAY);
+    expect(next.display.target).not.toBe(DEFAULT_DISPLAY.target);
+    expect(next.display.map).not.toBe(DEFAULT_DISPLAY.map);
+  });
+
+  it('colours are stored as lowercase #rrggbb and anything else is ignored', () => {
+    expect(setTargetColour(fresh(), '#ABCDEF').display.target.colour).toBe('#abcdef');
+    expect(setOutlineColour(fresh(), '#123456').display.target.outline.colour).toBe('#123456');
+    expect(setMapColour(fresh(), 'walls', '#FF0000').display.map.walls).toBe('#ff0000');
+    for (const bad of ['', 'red', '#fff', '#12345g', '123456', '#1234567']) {
+      expect(setTargetColour(fresh(), bad)).toEqual(fresh());
+      expect(setOutlineColour(fresh(), bad)).toEqual(fresh());
+      expect(setMapColour(fresh(), 'floor', bad)).toEqual(fresh());
+    }
+  });
+
+  it('a map colour set to null follows the theme again', () => {
+    const s = setMapColour(fresh(), 'accent', '#00ff00');
+    expect(s.display.map.accent).toBe('#00ff00');
+    expect(setMapColour(s, 'accent', null).display.map.accent).toBeNull();
+  });
+
+  it('outline width is a whole number from 1 to 4', () => {
+    for (const w of [1, 2, 3, 4]) expect(setOutlineWidth(fresh(), w).display.target.outline.width).toBe(w);
+    for (const bad of [0, 5, 2.5, NaN]) expect(setOutlineWidth(fresh(), bad)).toEqual(fresh());
   });
 });

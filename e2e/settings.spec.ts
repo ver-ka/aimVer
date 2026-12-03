@@ -1,4 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
+import { MODE_TARGET, THEMES } from '../src/render/display';
+import { DEFAULT_DISPLAY, SETTINGS_KEY, type DisplaySettings } from '../src/store';
 import { noSentences } from './helpers';
 
 async function setValorant(page: Page): Promise<void> {
@@ -184,4 +186,137 @@ test('the hit sound choice previews once, persists across a reload and off plays
   await page.reload();
   await page.getByRole('tab', { name: 'sound' }).click();
   await expect(page.getByTestId('hit-tone')).toHaveAttribute('aria-pressed', 'true');
+});
+
+async function openDisplay(page: Page): Promise<void> {
+  await page.goto('/settings');
+  await page.getByRole('tab', { name: 'display' }).click();
+  await expect(page.getByTestId('display-panel')).toBeVisible();
+}
+
+function storedDisplay(page: Page): Promise<DisplaySettings | null> {
+  return page.evaluate((key) => {
+    const raw = localStorage.getItem(key);
+    return raw === null ? null : (JSON.parse(raw).display ?? null);
+  }, SETTINGS_KEY);
+}
+
+const pressed = (page: Page, id: string) => expect(page.getByTestId(id)).toHaveAttribute('aria-pressed', 'true');
+
+test('the display tab sits after crosshair and shows a preview and labels only', async ({ page }) => {
+  await openDisplay(page);
+  await expect(page.getByRole('tab')).toHaveText(['sens', 'mouse', 'crosshair', 'display', 'sound']);
+  await expect(page.getByTestId('display-preview').locator('canvas')).toHaveCount(1);
+  await noSentences(page, 'display-panel');
+  const lines = (await page.getByTestId('display-panel').innerText()).split('\n').map((l) => l.trim()).filter(Boolean);
+  for (const label of ['preview', 'colour blind', 'targets', 'colour', 'custom', 'shading', 'outline', 'width', 'hit effect', 'map', 'theme', 'walls', 'floor', 'grid', 'accent', 'scenery', 'reset']) {
+    expect(lines, label).toContain(label);
+  }
+  await pressed(page, 'display-colour-blind-none');
+  await pressed(page, 'display-colour-e06c75');
+  await pressed(page, 'display-shading-lit');
+  await pressed(page, 'display-outline-off');
+  await pressed(page, 'display-hit-effect-on');
+  await pressed(page, 'display-theme-aimver');
+  for (const key of ['walls', 'floor', 'grid', 'accent'] as const) {
+    await pressed(page, `display-${key}-theme`);
+    await expect(page.getByTestId(`display-${key}`)).toHaveValue(THEMES.aimver[key]);
+  }
+  await pressed(page, 'display-grid-on');
+  await pressed(page, 'display-scenery-on');
+  // leaving the tab drops the preview's canvas
+  await page.getByRole('tab', { name: 'sound' }).click();
+  await expect(page.locator('canvas')).toHaveCount(0);
+});
+
+test('the display preview redraws when a setting changes and shows the crosshair', async ({ page }) => {
+  await openDisplay(page);
+  const preview = page.getByTestId('display-preview');
+  await expect(preview.locator('svg rect').first()).toBeAttached();
+  await page.waitForTimeout(300); // first draw and resize settle
+  const before = await preview.screenshot();
+  await page.getByTestId('display-theme-white-room').click();
+  await expect.poll(async () => (await preview.screenshot()).equals(before)).toBe(false);
+});
+
+test('every display control persists across a reload', async ({ page }) => {
+  await openDisplay(page);
+  await page.getByTestId('display-colour-blind-tritanopia').click();
+  await page.getByTestId('display-colour-56b6c2').click();
+  await page.getByTestId('display-shading-flat').click();
+  await page.getByTestId('display-outline-on').click();
+  await page.getByTestId('display-outline-colour').fill('#0000ff');
+  await page.getByTestId('display-outline-width-3').click();
+  await page.getByTestId('display-hit-effect-off').click();
+  await page.getByTestId('display-theme-white-room').click();
+  await page.getByTestId('display-floor').fill('#336699');
+  await page.getByTestId('display-grid-off').click();
+  await page.getByTestId('display-scenery-off').click();
+  const want: DisplaySettings = {
+    colourBlind: 'tritanopia',
+    target: { colour: '#56b6c2', shading: 'flat', outline: { on: true, colour: '#0000ff', width: 3 }, hitEffect: false },
+    map: { theme: 'white room', walls: null, floor: '#336699', grid: null, accent: null, gridOn: false, scenery: false },
+  };
+  await expect.poll(() => storedDisplay(page)).toEqual(want);
+
+  await page.reload();
+  await page.getByRole('tab', { name: 'display' }).click();
+  await pressed(page, 'display-colour-blind-tritanopia');
+  await pressed(page, 'display-colour-56b6c2');
+  await expect(page.getByTestId('display-colour-e06c75')).toHaveAttribute('aria-pressed', 'false');
+  await pressed(page, 'display-shading-flat');
+  await pressed(page, 'display-outline-on');
+  await expect(page.getByTestId('display-outline-colour')).toHaveValue('#0000ff');
+  await pressed(page, 'display-outline-width-3');
+  await pressed(page, 'display-hit-effect-off');
+  await pressed(page, 'display-theme-white-room');
+  await expect(page.getByTestId('display-floor')).toHaveValue('#336699');
+  await expect(page.getByTestId('display-floor-theme')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByTestId('display-walls')).toHaveValue(THEMES['white room'].walls);
+  await pressed(page, 'display-grid-off');
+  await pressed(page, 'display-scenery-off');
+  expect(await storedDisplay(page)).toEqual(want);
+});
+
+test('a display colour blind mode sets its target colour', async ({ page }) => {
+  await openDisplay(page);
+  await page.getByTestId('display-colour-blind-protanopia').click();
+  await expect.poll(async () => (await storedDisplay(page))?.target.colour).toBe(MODE_TARGET.protanopia);
+  await expect(page.getByTestId('display-colour-custom')).toHaveValue(MODE_TARGET.protanopia);
+  await expect(page.getByTestId('display-colour').getByRole('button', { pressed: true })).toHaveCount(0);
+  await page.getByTestId('display-colour-blind-none').click();
+  await expect.poll(async () => (await storedDisplay(page))?.target.colour).toBe('#e06c75');
+  await pressed(page, 'display-colour-e06c75');
+});
+
+test('a custom display colour saves and a map colour theme button clears its override', async ({ page }) => {
+  await openDisplay(page);
+  await page.getByTestId('display-colour-custom').fill('#123456');
+  await expect.poll(async () => (await storedDisplay(page))?.target.colour).toBe('#123456');
+  await expect(page.getByTestId('display-colour').getByRole('button', { pressed: true })).toHaveCount(0);
+
+  await page.getByTestId('display-accent').fill('#ff8800');
+  await expect.poll(async () => (await storedDisplay(page))?.map.accent).toBe('#ff8800');
+  await expect(page.getByTestId('display-accent-theme')).toHaveAttribute('aria-pressed', 'false');
+  await page.getByTestId('display-accent-theme').click();
+  await expect.poll(async () => (await storedDisplay(page))?.map.accent).toBeNull();
+  await pressed(page, 'display-accent-theme');
+  await expect(page.getByTestId('display-accent')).toHaveValue(THEMES.aimver.accent);
+});
+
+test('display reset restores the defaults', async ({ page }) => {
+  await openDisplay(page);
+  await page.getByTestId('display-colour-blind-deuteranopia').click();
+  await page.getByTestId('display-outline-on').click();
+  await page.getByTestId('display-theme-grey').click();
+  await page.getByTestId('display-walls').fill('#000000');
+  await page.getByTestId('display-scenery-off').click();
+  await expect.poll(async () => (await storedDisplay(page))?.map.scenery).toBe(false);
+  await page.getByTestId('display-reset').click();
+  await expect.poll(() => storedDisplay(page)).toEqual(DEFAULT_DISPLAY);
+  await pressed(page, 'display-colour-blind-none');
+  await pressed(page, 'display-outline-off');
+  await pressed(page, 'display-theme-aimver');
+  await pressed(page, 'display-walls-theme');
+  await pressed(page, 'display-scenery-on');
 });

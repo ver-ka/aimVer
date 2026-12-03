@@ -1,0 +1,134 @@
+'use client';
+
+import { resolveDisplay, TARGET_SWATCHES } from '../../../render/display';
+import { COLOUR_BLIND, MAP_THEMES, type Settings } from '../../../store';
+import { updateSettings } from '../../components/useSettings';
+import { resetDisplay, setColourBlind, setMapColour, setOutlineColour, setOutlineWidth, setTargetColour, withMap, withTarget, type MapColour } from '../logic';
+import { DisplayPreview } from './DisplayPreview';
+
+const MAP_COLOURS: readonly MapColour[] = ['walls', 'floor', 'grid', 'accent'];
+const WIDTHS = [1, 2, 3, 4] as const;
+
+const slug = (v: string) => v.replace('#', '').replace(/ /g, '-');
+
+/** A row of option buttons, one pressed, each `display-<id>-<option>`. */
+function Options<T extends string | number | boolean>({ id, label, options, value, onPick }: { id: string; label: string; options: readonly (readonly [T, string])[]; value: T; onPick: (v: T) => void }) {
+  return (
+    <div className="btns" role="group" aria-label={label}>
+      {options.map(([v, text]) => (
+        <button key={text} type="button" className={v === value ? 'btn on' : 'btn'} aria-pressed={v === value} data-testid={`display-${id}-${slug(text)}`} onClick={() => onPick(v)}>
+          {text}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+const ON_OFF = [[true, 'on'], [false, 'off']] as const;
+const OFF_ON = [[false, 'off'], [true, 'on']] as const;
+
+export function DisplaySection({ s }: { s: Settings }) {
+  const d = s.display;
+  const { target, map } = d;
+  const shown = resolveDisplay(d).map;
+  const swatched = TARGET_SWATCHES.includes(target.colour);
+  return (
+    <div className="panel display" data-testid="display-panel">
+      <div className="field top">
+        preview
+        <DisplayPreview display={d} crosshair={s.crosshair} />
+      </div>
+      <div className="field">
+        colour blind
+        <Options id="colour-blind" label="colour blind" options={COLOUR_BLIND.map((m) => [m, m] as const)} value={d.colourBlind} onPick={(m) => updateSettings((cur) => setColourBlind(cur, m))} />
+      </div>
+
+      <div className="dhead">targets</div>
+      <div className="field in">
+        colour
+        <div className="swatches">
+          <div className="swatch-row" role="group" aria-label="colour" data-testid="display-colour">
+            {TARGET_SWATCHES.map((hex) => (
+              <button
+                key={hex}
+                type="button"
+                className="swatch"
+                style={{ background: hex }}
+                aria-label={hex}
+                aria-pressed={target.colour === hex}
+                data-testid={`display-colour-${slug(hex)}`}
+                onClick={() => updateSettings((cur) => setTargetColour(cur, hex))}
+              />
+            ))}
+          </div>
+          <label className={swatched ? 'sub' : 'sub picked'}>
+            custom
+            <input type="color" data-testid="display-colour-custom" value={target.colour} onChange={(e) => updateSettings((cur) => setTargetColour(cur, e.target.value))} />
+          </label>
+        </div>
+      </div>
+      <div className="field in">
+        shading
+        <Options id="shading" label="shading" options={[['lit', 'lit'], ['flat', 'flat']] as const} value={target.shading} onPick={(shading) => updateSettings((cur) => withTarget(cur, { shading }))} />
+      </div>
+      <div className="field in">
+        outline
+        <div className="dline">
+          <Options id="outline" label="outline" options={OFF_ON} value={target.outline.on} onPick={(on) => updateSettings((cur) => withTarget(cur, { outline: { ...cur.display.target.outline, on } }))} />
+          <label className="sub">
+            colour
+            <input type="color" data-testid="display-outline-colour" value={target.outline.colour} onChange={(e) => updateSettings((cur) => setOutlineColour(cur, e.target.value))} />
+          </label>
+          <div className="sub">
+            width
+            <Options id="outline-width" label="width" options={WIDTHS.map((w) => [w, String(w)] as const)} value={target.outline.width} onPick={(w) => updateSettings((cur) => setOutlineWidth(cur, w))} />
+          </div>
+        </div>
+      </div>
+      <div className="field in">
+        hit effect
+        <Options id="hit-effect" label="hit effect" options={ON_OFF} value={target.hitEffect} onPick={(hitEffect) => updateSettings((cur) => withTarget(cur, { hitEffect }))} />
+      </div>
+
+      <div className="dhead">map</div>
+      <div className="field in">
+        theme
+        <Options id="theme" label="theme" options={MAP_THEMES.map((t) => [t, t] as const)} value={map.theme} onPick={(theme) => updateSettings((cur) => withMap(cur, { theme }))} />
+      </div>
+      <div className="dcolours">
+        {MAP_COLOURS.map((key) => (
+          <div key={key} className="dcolour">
+            <label htmlFor={`display-${key}`}>{key}</label>
+            <div className="dcolour-ctl">
+              <input id={`display-${key}`} type="color" data-testid={`display-${key}`} value={shown[key]} onChange={(e) => updateSettings((cur) => setMapColour(cur, key, e.target.value))} />
+              <button
+                type="button"
+                className={map[key] === null ? 'btn on' : 'btn'}
+                aria-label={`${key} theme`}
+                aria-pressed={map[key] === null}
+                data-testid={`display-${key}-theme`}
+                onClick={() => updateSettings((cur) => setMapColour(cur, key, null))}
+              >
+                theme
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="field in">
+        grid
+        <Options id="grid" label="grid" options={ON_OFF} value={map.gridOn} onPick={(gridOn) => updateSettings((cur) => withMap(cur, { gridOn }))} />
+      </div>
+      <div className="field in">
+        scenery
+        <Options id="scenery" label="scenery" options={ON_OFF} value={map.scenery} onPick={(scenery) => updateSettings((cur) => withMap(cur, { scenery }))} />
+      </div>
+
+      <div className="dfoot">
+        <button type="button" className="btn" data-testid="display-reset" onClick={() => updateSettings(resetDisplay)}>
+          reset
+        </button>
+      </div>
+    </div>
+  );
+}

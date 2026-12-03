@@ -1,5 +1,6 @@
 import { DEFAULT_FOV, cm360FromSens, getGame, isValidPositive, sensFromCm360 } from '../../sens';
-import { activeMouse, type MouseProfile, type Settings } from '../../store';
+import { MODE_TARGET } from '../../render/display';
+import { DEFAULT_DISPLAY, activeMouse, isHex, type ColourBlind, type DisplaySettings, type MouseProfile, type Settings } from '../../store';
 
 import { CM360_MAX, CM360_MIN, DPI_MAX, DPI_MIN, FREE_FOV_MAX, FREE_FOV_MIN, VOLUME_MAX, VOLUME_MIN, inRange } from './bounds';
 
@@ -114,4 +115,42 @@ export function renameMouse(s: Settings, mouseId: string, name: string): Setting
 
 export function setVolume(s: Settings, volume: number): Settings {
   return inRange(volume, VOLUME_MIN, VOLUME_MAX) ? { ...s, sound: { ...s.sound, volume } } : s;
+}
+
+type TargetSettings = DisplaySettings['target'];
+type MapSettings = DisplaySettings['map'];
+export type MapColour = 'walls' | 'floor' | 'grid' | 'accent';
+
+export const withTarget = (s: Settings, target: Partial<TargetSettings>): Settings => ({ ...s, display: { ...s.display, target: { ...s.display.target, ...target } } });
+
+export const withMap = (s: Settings, map: Partial<MapSettings>): Settings => ({ ...s, display: { ...s.display, map: { ...s.display.map, ...map } } });
+
+/** Picks a colour blind mode and sets the target colour to that mode's (the default red for none). */
+export function setColourBlind(s: Settings, m: ColourBlind): Settings {
+  const next = withTarget(s, { colour: m === 'none' ? DEFAULT_DISPLAY.target.colour : MODE_TARGET[m] });
+  return { ...next, display: { ...next.display, colourBlind: m } };
+}
+
+/** Every display setting back to its default; nothing else changes. */
+export function resetDisplay(s: Settings): Settings {
+  return { ...s, display: structuredClone(DEFAULT_DISPLAY) };
+}
+
+/** Colours are kept as lowercase #rrggbb, the only form the renderer reads; anything else is ignored. */
+export function setTargetColour(s: Settings, hex: string): Settings {
+  return isHex(hex) ? withTarget(s, { colour: hex.toLowerCase() }) : s;
+}
+
+export function setOutlineColour(s: Settings, hex: string): Settings {
+  return isHex(hex) ? withTarget(s, { outline: { ...s.display.target.outline, colour: hex.toLowerCase() } }) : s;
+}
+
+export function setOutlineWidth(s: Settings, width: number): Settings {
+  return Number.isInteger(width) && width >= 1 && width <= 4 ? withTarget(s, { outline: { ...s.display.target.outline, width } }) : s;
+}
+
+/** A custom map colour, or null to follow the theme's. */
+export function setMapColour(s: Settings, key: MapColour, hex: string | null): Settings {
+  if (hex === null) return withMap(s, { [key]: null });
+  return isHex(hex) ? withMap(s, { [key]: hex.toLowerCase() }) : s;
 }

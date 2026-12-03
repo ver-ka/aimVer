@@ -3,7 +3,7 @@ import path from 'node:path';
 import { degPerCount } from '../src/sens';
 import { BUILTIN_PRESETS, repairPreset, stepConfig, type Preset } from '../src/preset';
 import { RULES_VERSION, mulberry32, type DrillId, type RunConfig } from '../src/sim';
-import { DEFAULT_SETTINGS, type RunSummary } from '../src/store';
+import { DEFAULT_DISPLAY, DEFAULT_SETTINGS, MAP_THEMES, SETTINGS_KEY, type DisplaySettings, type RunSummary } from '../src/store';
 import { openHistory, playlistWithLogs, runWithLog, seedHistory, summary } from './history-seed';
 import { scriptFor, type Ev } from './scripts';
 
@@ -361,3 +361,60 @@ test('history', async ({ page }) => {
   await page.waitForTimeout(200);
   await shot('history-open-playlist-390-full', true);
 });
+
+// Display: the settings tab in three states, and a drill's idle view in each theme.
+
+/** Loads the default settings with this display on every page of the test. */
+async function withDisplay(page: Page, display: DisplaySettings): Promise<void> {
+  const value = JSON.stringify({ ...DEFAULT_SETTINGS, display });
+  await page.addInitScript(([key, v]) => localStorage.setItem(key, v), [SETTINGS_KEY, value] as const);
+}
+
+async function shootPage(page: Page, name: string): Promise<void> {
+  for (const [w, h] of [[1440, 900], [390, 844]] as const) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.waitForTimeout(250);
+    await page.screenshot({ path: path.join(DIR!, `${name}-${w}.png`), fullPage: true });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(w);
+  }
+}
+
+const DISPLAY_STATES: [string, (d: DisplaySettings) => void][] = [
+  ['defaults', () => undefined],
+  ['white-room', (d) => {
+    d.map.theme = 'white room';
+    d.target.shading = 'flat';
+    d.target.outline = { on: true, colour: '#282c34', width: 2 };
+  }],
+  ['protanopia', (d) => {
+    d.colourBlind = 'protanopia';
+    d.target.colour = '#e69f00';
+    d.map.walls = '#1d2a3a';
+  }],
+];
+
+for (const [name, edit] of DISPLAY_STATES) {
+  test(`display tab ${name}`, async ({ page }) => {
+    const d = structuredClone(DEFAULT_DISPLAY);
+    edit(d);
+    await withDisplay(page, d);
+    await page.goto('/settings');
+    await page.getByRole('tab', { name: 'display' }).click();
+    await expect(page.getByTestId('display-preview').locator('canvas')).toHaveCount(1);
+    await shootPage(page, `display-tab-${name}`);
+  });
+}
+
+for (const theme of MAP_THEMES) {
+  test(`display idle view ${theme}`, async ({ page }) => {
+    const d = structuredClone(DEFAULT_DISPLAY);
+    d.map.theme = theme;
+    await withDisplay(page, d);
+    await page.goto(`/play/gridshot?e2e=1&seed=${SEED}`);
+    await expect(page.getByText('click to start')).toBeVisible();
+    await shootPage(page, `display-idle-${theme.replace(' ', '-')}`);
+    // the arena alone, under the start overlay
+    await page.getByTestId('overlay').evaluate((el) => ((el as HTMLElement).style.display = 'none'));
+    await shootPage(page, `display-idle-${theme.replace(' ', '-')}-arena`);
+  });
+}

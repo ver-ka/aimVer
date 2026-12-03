@@ -3,11 +3,12 @@
 import { useState } from 'react';
 import { useSettings } from '../components/useSettings';
 import { CrosshairSection } from './sections/Crosshair';
+import { DisplaySection } from './sections/Display';
 import { MouseSection } from './sections/Mouse';
 import { SensSection } from './sections/Sens';
 import { SoundSection } from './sections/Sound';
 
-const SECTIONS = ['sens', 'mouse', 'crosshair', 'sound'] as const;
+const SECTIONS = ['sens', 'mouse', 'crosshair', 'display', 'sound'] as const;
 type Section = (typeof SECTIONS)[number];
 
 export default function SettingsPage() {
@@ -30,6 +31,8 @@ export default function SettingsPage() {
         <MouseSection s={s} />
       ) : section === 'crosshair' ? (
         <CrosshairSection s={s} />
+      ) : section === 'display' ? (
+        <DisplaySection s={s} />
       ) : (
         <SoundSection s={s} />
       )}

@@ -37,5 +37,6 @@ export async function noSentences(page: Page, testId = 'result'): Promise<void> 
   const labels = await view
     .locator('[placeholder], [aria-label]')
     .evaluateAll((els) => els.flatMap((e) => [e.getAttribute('placeholder'), e.getAttribute('aria-label')]).filter((v): v is string => v !== null));
-  for (const label of labels) expect(label).toMatch(/^[a-z0-9 -]{1,24}$/);
+  // a colour swatch is named by its hex
+  for (const label of labels) expect(label).toMatch(/^([a-z0-9 -]{1,24}|#[0-9a-f]{6})$/);
 }
