@@ -1,6 +1,13 @@
 import { useState, type RefObject } from 'react';
 import type { DrillId } from '../../sim';
 
+/**
+ * A 1-2 px halo in the tone opposite the HUD text, so it reads over any wall, floor or sky: dark by
+ * default, light under a light sky (globals.css). Inherited by the numbers inside a label.
+ */
+const halo = 'var(--hud-halo, var(--bg2))';
+export const HUD_HALO = `1px 0 ${halo}, -1px 0 ${halo}, 0 1px ${halo}, 0 -1px ${halo}, 0 0 2px ${halo}`;
+
 const box: React.CSSProperties = {
   position: 'fixed',
   top: 16,
@@ -11,6 +18,7 @@ const box: React.CSSProperties = {
 };
 const label: React.CSSProperties = {
   color: 'var(--hud-label, var(--dim))',
+  textShadow: HUD_HALO,
   fontSize: 11,
   textTransform: 'uppercase',
   letterSpacing: 1.2,

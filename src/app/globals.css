@@ -15,11 +15,16 @@
   --orange: #d19a66;
 }
 
-/* The play pages' HUD over a light arena sky (data-sky on the stage, see engine.ts): dark tokens. */
+/*
+ * The play pages over a light arena sky (data-sky on the stage, see engine.ts): the HUD in dark tokens
+ * with a light halo, and the start overlay opaque so its text reads as on the dark themes.
+ */
 [data-sky='light'] {
   --hud-value: var(--bg);
   --hud-key: var(--bg);
   --hud-label: var(--dim);
+  --hud-halo: var(--hi);
+  --overlay-bg: var(--bg2);
 }
 
 * {

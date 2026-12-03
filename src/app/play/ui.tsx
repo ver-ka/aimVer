@@ -4,6 +4,7 @@ import Link from 'next/link';
 import type { ReactNode, RefObject } from 'react';
 import type { SessionStats } from '../../game/session';
 import { DebugOverlay } from '../components/DebugOverlay';
+import { HUD_HALO } from '../components/Hud';
 import type { View } from './engine';
 
 // Markup and styling shared by the single-drill and the playlist play pages.
@@ -13,11 +14,10 @@ export const fill: React.CSSProperties = { position: 'fixed', inset: 0 };
 const panel: React.CSSProperties = {
   display: 'grid',
   placeItems: 'center',
-  background: 'rgba(33, 37, 43, 0.72)',
+  background: 'var(--overlay-bg, rgba(33, 37, 43, 0.72))',
 };
 const title: React.CSSProperties = { margin: '0 0 6px', fontSize: 30, color: 'var(--hi)', fontWeight: 500 };
 const homeLink: React.CSSProperties = { display: 'inline-block', marginTop: 14, color: 'var(--dim)', textDecoration: 'none', fontSize: 12 };
-const keyStyle: React.CSSProperties = { color: 'var(--hud-key, var(--fg))', fontWeight: 500 };
 
 /**
  * The arena canvas, the crosshair layer, the HUD, and the overlay or result view (`children`) above them.
@@ -46,6 +46,9 @@ export function Stage({
   children: ReactNode;
   rKey?: string;
 }) {
+  // The key line sits over the arena while playing (and then follows the sky, like the HUD), else over a panel.
+  const overArena = view === 'playing';
+  const keyStyle: React.CSSProperties = { color: overArena ? 'var(--hud-key, var(--fg))' : 'var(--fg)', fontWeight: 500 };
   return (
     <div ref={stage} style={{ ...fill, overflow: 'hidden', userSelect: 'none', background: 'var(--bg2)' }}>
       <canvas ref={canvas} style={{ ...fill, width: '100vw', height: '100vh', display: 'block' }} />
@@ -61,7 +64,18 @@ export function Stage({
       )}
       {debug && <DebugOverlay stats={stats} />}
       {children}
-      <div className="keys" style={{ position: 'fixed', bottom: 14, left: 20, color: 'var(--hud-label, var(--dim))', fontSize: 12, pointerEvents: 'none' }}>
+      <div
+        className="keys"
+        style={{
+          position: 'fixed',
+          bottom: 14,
+          left: 20,
+          color: overArena ? 'var(--hud-label, var(--dim))' : 'var(--dim)',
+          textShadow: overArena ? HUD_HALO : undefined,
+          fontSize: 12,
+          pointerEvents: 'none',
+        }}
+      >
         <b style={keyStyle}>R</b> {rKey} &nbsp; <b style={keyStyle}>F</b> fullscreen &nbsp; <b style={keyStyle}>esc</b>{' '}
         {view === 'playing' ? 'exit' : 'home'}
       </div>
