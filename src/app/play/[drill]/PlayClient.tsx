@@ -89,7 +89,7 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
       setResult({ ...base, best: null, previous: null, newBest: false });
       setView('result');
       const previous = await bestScore(r.drill, r.durationMs);
-      const summary = summaryOf(r, seed, settings, end.raw, crypto.randomUUID(), new Date().toISOString());
+      const summary = summaryOf(r, seed, settings, end.raw, crypto.randomUUID(), new Date().toISOString(), end.log.cfg.params);
       const saved = await saveRun(summary, end.log);
       if (engineRef.current?.runId !== runId) return;
       const { best: shown, newBest } = bestAfterSave(previous, r.score, saved);

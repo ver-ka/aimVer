@@ -184,7 +184,7 @@ test('a playlist with a clusters step: its count on the HUD, the step ends on it
   await rows.nth(1).click();
   await expect(page.getByTestId('graph-label')).toHaveText('kills/s');
   await expect(page.getByTestId('result-step').getByTestId('hitmap-hit')).toHaveCount(10);
-  await expect(page.getByTestId('result-stat-time')).toHaveText(/^\d+\.\d s$/);
+  await expect(page.getByTestId('result-stat-time')).toHaveText(/^\d+\.\d{2} s$/);
   await expect(page.getByTestId('result-stat-hits')).toHaveText('10');
   await expect(page.getByTestId('step-accuracy')).toHaveText('100.0%');
   await noSentences(page);

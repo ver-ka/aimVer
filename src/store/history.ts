@@ -23,6 +23,8 @@ export interface RunSummary {
   playlistId?: string;
   /** When the run ended, set only when that was before durationMs (clusters cleared before its cap). */
   endedAtMs?: number;
+  /** Clusters only: the kill count the run was a race to. Summaries saved before it existed lack it. */
+  total?: number;
 }
 
 export const MAX_LOGS = 50;

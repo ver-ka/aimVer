@@ -277,6 +277,18 @@ export interface RowText {
 
 const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
 
+/** The only clusters count played before summaries stored theirs. */
+const SAVED_WITHOUT_TOTAL = 150;
+
+/**
+ * The kill count a stored clusters run was a race to: its own. Summaries saved before the count was
+ * stored were all played at 150: a cleared one (ended before its cap) ended on its count, its hits.
+ */
+export function clustersTotalOf(r: RunSummary): number {
+  if (typeof r.total === 'number' && Number.isFinite(r.total)) return r.total;
+  return typeof r.endedAtMs === 'number' && Number.isFinite(r.endedAtMs) ? r.hits : SAVED_WITHOUT_TOTAL;
+}
+
 /** A recent row's text. Accuracy: none for tracking; a playlist's over its clicking steps. */
 export function rowText(e: Entry, played: ReadonlyMap<string, PlayedEntry>, now: Date): RowText {
   if (e.kind === 'run') {
@@ -285,7 +297,7 @@ export function rowText(e: Entry, played: ReadonlyMap<string, PlayedEntry>, now:
     return {
       date: dateLabel(r.at, now),
       name: r.drill,
-      length: runLabel(r.drill, r.durationMs),
+      length: runLabel(r.drill, r.durationMs, clustersTotalOf(r)),
       figure,
       unit,
       acc: r.drill === 'tracking' || !Number.isFinite(r.accuracy) ? '-' : pct(r.accuracy),

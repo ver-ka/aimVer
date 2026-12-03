@@ -204,7 +204,10 @@ test('clusters plays to its count: kills of 150 and the time counting up, then t
   await expectStats(page, ['time', 'hits', 'misses', 'kill', 'consistency']);
   await expect(page.getByTestId('result-stat-hits')).toHaveText('150');
   await expect(page.getByTestId('result-stat-misses')).toHaveText('1');
-  await expect(page.getByTestId('result-stat-time')).toHaveText(/^\d+\.\d s$/);
+  await expect(page.getByTestId('result-stat-time')).toHaveText(/^\d+\.\d{2} s$/);
+  // The HUD's last frame shows the same time as the result.
+  const time = (await page.getByTestId('result-stat-time').textContent())!.replace(/\s*s$/, '');
+  await expect(page.getByTestId('hud-time')).toHaveText(time);
   await expect(page.getByTestId('result')).toContainText('new best');
   await noSentences(page);
 
@@ -213,6 +216,7 @@ test('clusters plays to its count: kills of 150 and the time counting up, then t
   expect(saved).toMatchObject({ drill: 'clusters', durationMs: CLUSTERS_CAP_MS, hits: 150 });
   expect(saved.endedAtMs).toBeLessThan(CLUSTERS_CAP_MS);
   expect(saved.score).toBe(Math.round((150 * (150 / 151) * 60000) / saved.endedAtMs));
+  expect(time).toBe((Math.floor(saved.endedAtMs / 10) / 100).toFixed(2));
   await expect(page.getByTestId('result-score')).toHaveText(String(saved.score));
   expect(Number((await page.getByTestId('result-stat-time').innerText()).replace(' s', ''))).toBeCloseTo(saved.endedAtMs / 1000, 1);
 

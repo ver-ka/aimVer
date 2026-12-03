@@ -1,4 +1,4 @@
-import { formatScore, formatScoreFigure } from '../../../game/setup';
+import { clustersTimeText, formatScore, formatScoreFigure } from '../../../game/setup';
 import { DEFAULT_PARAMS, type DrillId } from '../../../sim';
 import type { RunAnalysis } from '../../../stats';
 
@@ -24,7 +24,8 @@ function cell(key: string, label: string, v: number | null, digits: number, unit
 
 /**
  * The secondary row for a run:
- * clusters: time to the end (s: the last kill, or the cap), hits, misses, kill time (ms), consistency;
+ * clusters: time to the end (s to the hundredth, cut, as the HUD's last frame: the last kill, or the cap),
+ *   hits, misses, kill time (ms), consistency;
  * gridshot, precision: hits, misses, kills/s, kill time (ms), consistency;
  * flicks: hits, misses, throughput (bits/s), flick time (ms), error (deg), consistency;
  * tracking: best second (%), streak (s), consistency.
@@ -48,7 +49,10 @@ export function secondaryStats(a: RunAnalysis): StatCell[] {
     ];
   }
   const kill = cell('kill', 'kill time', a.meanKillMs, 0, 'ms');
-  if (a.drill === 'clusters') return [cell('time', 'time', a.endedAtMs / 1000, 1, 's'), hits, misses, kill, consistency];
+  if (a.drill === 'clusters') {
+    const time: StatCell = Number.isFinite(a.endedAtMs) ? { key: 'time', label: 'time', value: clustersTimeText(a.endedAtMs), unit: 's' } : cell('time', 'time', null, 0);
+    return [time, hits, misses, kill, consistency];
+  }
   return [hits, misses, cell('kps', 'kills/s', a.killsPerSec, 1), kill, consistency];
 }
 
@@ -91,7 +95,10 @@ export function lengthLabel(ms: number): string {
   return `${Number.isInteger(s) ? s : Number(s.toFixed(1))} s`;
 }
 
-/** A single-drill run's length as shown: its seconds, or for clusters (a race to a count) the count, `150 kills`. */
-export function runLabel(drill: DrillId, ms: number): string {
-  return drill === 'clusters' ? `${DEFAULT_PARAMS.clusters.total} kills` : lengthLabel(ms);
+/**
+ * A single-drill run's length as shown: its seconds, or for clusters (a race to a count) the count,
+ * `150 kills`: the run's own `total` where known, else the default's.
+ */
+export function runLabel(drill: DrillId, ms: number, total: number = DEFAULT_PARAMS.clusters.total): string {
+  return drill === 'clusters' ? `${total} kills` : lengthLabel(ms);
 }

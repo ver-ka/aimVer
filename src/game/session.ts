@@ -2,7 +2,7 @@ import type { Sfx } from '../audio/sfx';
 import type { InputSink, InputSource } from '../input';
 import type { Arena } from '../render/arena';
 import { aimDir, LogWriter, rayHitsSphere, resolveParams, Run, type ClustersParams, type RunConfig, type RunLog, type RunResult, type Vec3 } from '../sim';
-import { scoresPoints } from './setup';
+import { clustersTimeText, scoresPoints } from './setup';
 
 export type SessionEnd = { kind: 'finished'; result: RunResult; log: RunLog; raw: boolean } | { kind: 'aborted' };
 
@@ -223,9 +223,11 @@ export function startSession(
     arena.render(run.aim);
 
     if (run.finished) {
-      // The last HUD shows the run as it ended: its own end time, not this frame's.
+      // The last HUD shows the run as it ended: its own end time, not this frame's; clusters to the
+      // hundredth, as its result shows it (one string, once, at the end).
       const result = run.result();
       writeHud(result.endedAtMs);
+      if (clusters) hud.time.textContent = clustersTimeText(result.endedAtMs);
       frameMs = deps.now() - begin;
       stop();
       if (!keepLock) input.unlock();

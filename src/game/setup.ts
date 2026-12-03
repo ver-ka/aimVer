@@ -1,6 +1,6 @@
 import { playlistTotal, presetHash, stepRating, type Preset } from '../preset';
 import { DEFAULT_FOV, FREE_FOV_MAX, FREE_FOV_MIN, getGame, verticalFovDeg } from '../sens';
-import { CLUSTERS_CAP_MS, DRILL_IDS, RULES_VERSION, type DrillId, type RunConfig, type RunLog, type RunResult } from '../sim';
+import { CLUSTERS_CAP_MS, DRILL_IDS, RULES_VERSION, resolveParams, type ClustersParams, type DrillId, type RunConfig, type RunLog, type RunResult } from '../sim';
 import { activeMouse, type PlaylistResult, type RunSummary, type Settings } from '../store';
 
 export function isDrill(s: string): s is DrillId {
@@ -19,6 +19,14 @@ export function scoresPoints(drill: DrillId): boolean {
 export function runLengthMs(drill: DrillId, chosenMs: number, override: number | null = null): number {
   if (override !== null) return override;
   return drill === 'clusters' ? CLUSTERS_CAP_MS : chosenMs;
+}
+
+/**
+ * A clusters run's time to its end, in seconds to two decimals, cut (not rounded) so the HUD's last
+ * frame, which counts up in cut tenths, and the result agree: 45468 ms is `45.46`.
+ */
+export function clustersTimeText(ms: number): string {
+  return (Math.floor(ms / 10) / 100).toFixed(2);
 }
 
 /** The score's number alone: gridshot, precision and clusters whole points, flicks two decimals, tracking one. */
@@ -75,9 +83,15 @@ export function runVerticalFov(s: Settings): number {
   return verticalFovDeg(fov, axis, refAspect);
 }
 
-export function summaryOf(result: RunResult, seed: number, s: Settings, raw: boolean, id: string, at: string): RunSummary {
+/**
+ * What history stores for a run. `params` are the run's own (its config's): clusters records its
+ * kill count from them.
+ */
+export function summaryOf(result: RunResult, seed: number, s: Settings, raw: boolean, id: string, at: string, params?: RunConfig['params']): RunSummary {
   const mouse = activeMouse(s);
   const early = result.endedAtMs < result.durationMs ? { endedAtMs: result.endedAtMs } : {};
+  // Clusters keeps its own count, so its label never follows a later change of the default.
+  const total = result.drill === 'clusters' ? { total: resolveParams('clusters', params as Partial<ClustersParams> | undefined).total } : {};
   return {
     id,
     at,
@@ -96,6 +110,7 @@ export function summaryOf(result: RunResult, seed: number, s: Settings, raw: boo
     raw,
     rules: RULES_VERSION,
     ...early,
+    ...total,
   };
 }
 
@@ -135,7 +150,7 @@ export function playlistRecord(
   at: string,
 ): { result: PlaylistResult; runs: { summary: RunSummary; log: RunLog }[] } {
   const runs = steps.map((step, i) => ({
-    summary: { ...summaryOf(step.result, step.cfg.seed, s, raw, ids.runs[i], at), playlistId: ids.playlist },
+    summary: { ...summaryOf(step.result, step.cfg.seed, s, raw, ids.runs[i], at, step.cfg.params), playlistId: ids.playlist },
     log: step.log,
   }));
   const mouse = activeMouse(s);

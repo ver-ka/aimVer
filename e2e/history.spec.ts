@@ -234,7 +234,7 @@ test('clusters: its own tab and length, its own row of bests, its time to the en
   const detail = page.getByTestId('hist-detail');
   await expect(detail.getByTestId('result-hitmap').getByTestId('hitmap-hit')).toHaveCount(150);
   await expect(detail.getByTestId('graph-label')).toHaveText('kills/s');
-  await expect(detail.getByTestId('result-stat-time')).toHaveText(`${(c1.run.endedAtMs! / 1000).toFixed(1)} s`);
+  await expect(detail.getByTestId('result-stat-time')).toHaveText(`${(Math.floor(c1.run.endedAtMs! / 10) / 100).toFixed(2)} s`);
   await expect(detail.getByTestId('result-stat-hits')).toHaveText('150');
   await noSentences(page, 'history');
 });

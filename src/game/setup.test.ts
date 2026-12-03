@@ -167,6 +167,16 @@ describe('summaryOf', () => {
     expect(s).toMatchObject({ drill: 'clusters', durationMs: 120000, endedAtMs: 48120, score: 180 });
     expect('endedAtMs' in summaryOf({ ...result, endedAtMs: 120000 }, 1, DEFAULT_SETTINGS, true, 'id3', '2026-12-03T00:00:00.000Z')).toBe(false);
   });
+  it('records the kill count of a clusters run from its own params, and none for other drills', () => {
+    const result: RunResult = { drill: 'clusters', durationMs: 120000, score: 90, hits: 60, shots: 64, accuracy: 60 / 64, endedAtMs: 30000 };
+    const at = '2026-12-03T00:00:00.000Z';
+    expect(summaryOf(result, 1, DEFAULT_SETTINGS, true, 'c1', at, { total: 60, perWave: 12 }).total).toBe(60);
+    // No params (or invalid ones): the default count, as the run played.
+    expect(summaryOf(result, 1, DEFAULT_SETTINGS, true, 'c2', at).total).toBe(150);
+    expect(summaryOf(result, 1, DEFAULT_SETTINGS, true, 'c3', at, { total: 9 }).total).toBe(150);
+    const gridshot: RunResult = { drill: 'gridshot', durationMs: 30000, score: 12, hits: 15, shots: 20, accuracy: 0.75, endedAtMs: 30000 };
+    expect('total' in summaryOf(gridshot, 1, DEFAULT_SETTINGS, true, 'g1', at, { radius: 0.4 })).toBe(false);
+  });
 });
 
 describe('bestAfterSave', () => {
@@ -217,7 +227,7 @@ describe('playlistRecord', () => {
     expect(rec.runs).toHaveLength(3);
     rec.runs.forEach((r, i) => {
       expect(r.summary).toEqual({
-        ...summaryOf(steps[i].result, steps[i].cfg.seed, settings, true, ['a', 'b', 'c'][i], '2026-12-01T00:00:00.000Z'),
+        ...summaryOf(steps[i].result, steps[i].cfg.seed, settings, true, ['a', 'b', 'c'][i], '2026-12-01T00:00:00.000Z', steps[i].cfg.params),
         playlistId: 'pl',
       });
       expect(r.log).toBe(steps[i].log);

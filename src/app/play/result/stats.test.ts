@@ -63,22 +63,23 @@ describe('secondaryStats', () => {
   });
   it('clusters: time to the end, hits, misses, kill, consistency', () => {
     const a = analysis('clusters', {
-      result: { drill: 'clusters', durationMs: 120000, score: 175, hits: 150, shots: 158, accuracy: 150 / 158, endedAtMs: 48764 },
-      endedAtMs: 48764,
+      result: { drill: 'clusters', durationMs: 120000, score: 175, hits: 150, shots: 158, accuracy: 150 / 158, endedAtMs: 48768 },
+      endedAtMs: 48768,
       durationMs: 120000,
       killsPerSec: 3.076,
       meanKillMs: 325.09,
       consistency: 61.2,
     });
     expect(shown(secondaryStats(a))).toEqual([
-      ['time', 'time', '48.8', 's'],
+      // To the hundredth, cut as the HUD's last frame is: 48.768 s shows 48.76.
+      ['time', 'time', '48.76', 's'],
       ['hits', 'hits', '150', ''],
       ['misses', 'misses', '8', ''],
       ['kill', 'kill time', '325', 'ms'],
       ['consistency', 'consistency', '61', '%'],
     ]);
     // Not cleared: the time is the cap.
-    expect(secondaryStats(analysis('clusters', { endedAtMs: 120000 }))[0].value).toBe('120.0');
+    expect(secondaryStats(analysis('clusters', { endedAtMs: 120000 }))[0].value).toBe('120.00');
   });
   it('tracking: best second, streak, consistency', () => {
     const a = analysis('tracking', { bestSecond: 96.4, longestStreakS: 3.416, consistency: 88.2 });
@@ -177,6 +178,9 @@ describe('runLabel', () => {
     expect(runLabel('gridshot', 30000)).toBe('30 s');
     expect(runLabel('tracking', 15000)).toBe('15 s');
     expect(runLabel('clusters', 120000)).toBe('150 kills');
+    // A run's own count.
+    expect(runLabel('clusters', 120000, 60)).toBe('60 kills');
+    expect(runLabel('gridshot', 30000, 60)).toBe('30 s');
   });
 });
 

@@ -3,6 +3,7 @@ import { FakeInput } from '../input';
 import type { Arena } from '../render/arena';
 import { anglesTo, replay, Run, trackingAim, type Aim, type RunConfig, type Target } from '../sim';
 import { startSession, type SessionDeps, type SessionEnd } from './session';
+import { clustersTimeText } from './setup';
 
 const START = 1000;
 
@@ -247,7 +248,9 @@ describe('startSession', () => {
     expect(end.result.endedAtMs).toBeLessThan(4000);
     expect(replay(end.log)).toEqual(end.result);
     expect(h.hud.primary.textContent).toBe('12 / 12');
-    expect(h.hud.time.textContent).toBe((Math.floor(end.result.endedAtMs / 100) / 10).toFixed(1));
+    // To the hundredth, cut: the same text as the result's time.
+    expect(h.hud.time.textContent).toBe(clustersTimeText(end.result.endedAtMs));
+    expect(h.hud.time.textContent).toBe((Math.floor(end.result.endedAtMs / 10) / 100).toFixed(2));
   });
 
   it('pops at the hit target as it was before the hit, and never on a miss', () => {
