@@ -49,7 +49,7 @@ function strip(r: RunResult): Record<string, unknown> {
   return o;
 }
 
-/** The drills captured: drills added since (clusters) are pinned by their own tests. */
+/** The drills captured here. Clusters, added later, has its own literal fixture: clusters-pinned.test.ts. */
 type Pinned = Exclude<DrillId, 'clusters'>;
 const PINNED: readonly Pinned[] = ['gridshot', 'flicks', 'precision', 'tracking'];
 
