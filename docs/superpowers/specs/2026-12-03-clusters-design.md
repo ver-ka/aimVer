@@ -5,19 +5,20 @@ Status: owner asked to add the challenge in their clip ("can you add this for li
 
 ## Intent
 
-The owner's clip: a big wall fills with a cluster of 20-30 small targets; you clear the whole cluster, the next cluster appears elsewhere, each cluster's targets are smaller, and the run ends at 150 kills. The end screen shows score, kills / shots, average kill time and a score-over-time graph. aimver gets this as a fifth drill, `clusters`: a race to 150 kills that rewards fast, clean clearing of dense groups and ends on tiny targets.
+The owner's clip is the community aim-training scenario "Mass Click" by Yuki Aim (owner: "the cluster is supposted to be based off of yuki aim mass click"). Its published rules (Steam Workshop listing, item 2556192019): destroy 150 targets as fast as possible while staying accurate; +10 points a hit, -5 a miss, and points drain 10 per second; the run ends when all 150 are down. Version 1 has 3 waves (v2 has 4: medium, large, extra large, small). The clip agrees: 3 waves of 50 (21/150 shows about 29 left, 63/150 about 37, 102/150 about 48), wave 1 medium targets, wave 2 larger (about 1.5x), wave 3 tiny (about 0.3x), each wave scattered over most of the wall with some targets touching, and the clip's final 1152 is exactly 150 hits, 1 miss, 34.3 s under those rules. aimver's `clusters` drill plays by these rules. It keeps its own name and look (no names, art or branding from the scenario).
+
+Revised 2026-12-03 after the owner's correction; it replaces the first version (6 shrinking waves of 25 in tight groups, kills-per-minute score), which was only on the local branch and the test site for under an hour.
 
 ## Goals
 
-- New drill `clusters` everywhere the four drills appear: home, play, results, history, custom drills, playlists, settings length where relevant.
-- Waves: `perWave` targets (default 25) appear at once in a cluster (default angular radius 12 deg) centred at a seeded point within the spread (default yaw +-16 deg, pitch +-9 deg, floor clearance as other drills). The next wave appears the moment the last target of the current wave is hit, at a new centre at least one cluster diameter away from the previous centre when possible.
-- Shrinking: wave k's radius goes geometrically from `startRadius` (default 0.22) to `endRadius` (default 0.08) over the waves; targets in one wave are one size. Distance default 14.
-- Targets in a wave never overlap: centres keep at least their angular diameter plus a small gap; placement is seeded and deterministic, allocation-free after setup, with a bounded number of attempts. A wave fills about half of the lattice sites its cluster has room for, so a group is loose, with clumps and gaps, rather than a packed honeycomb.
-- Defaults retuned after review (2026-12-03) to look like the clip: cluster 12 deg (was 7), start radius 0.22 (was 0.32), spread yaw 16 deg (was 24); per wave 25, end radius 0.08, total 150, distance 14 and spread pitch 9 kept.
-- The run ends when `total` kills are reached (default 150) or at a time cap of 120 s, whichever is first. The run's length setting does not apply to clusters (it is a fixed challenge); its stored durationMs is the cap.
-- Score (higher is better, so bests, history and playlists work unchanged): `round(hits * accuracy * 60000 / elapsedMs)` where elapsedMs is when the run ended (kill 150 or cap); 0 with no hits. The HUD during a run shows kills as `47 / 150` in place of the countdown, elapsed time, and accuracy.
-- Result screen: big number score; secondary: time (s, to clear, or the cap), hits, misses, kill (mean ms), consistency. Graph: kills/s like gridshot. Hit map like the other clicking drills.
-- Custom drills can change total, perWave, startRadius, endRadius, clusterDeg, distance, spread (bounded like the other drills). No modifiers for clusters (like tracking).
+- New drill `clusters` everywhere the four drills appear: home, play, results, history, custom drills, playlists.
+- Waves: `total` targets (default 150) in 3 waves of `total / 3` (50). A whole wave appears at once; the next wave appears the moment the last target of the current wave is hit. Wave sizes in order: medium, large, small; default radii 0.30, 0.45, 0.09 at distance 14 (about 20, 30 and 6 px across on a 1440x900 view at the default fov, matching the clip's proportions).
+- Placement: each target seeded uniformly at random over the spread (default yaw +-22 deg, pitch from the floor limit up to +13 deg, at distance 14), so a wave covers most of the wall with natural clumps and gaps. Targets never overlap (centres keep at least the sum of their angular radii; touching is fine), stay inside the reference view and above the floor clearance, deterministic by seed, a bounded number of attempts, no allocation after setup.
+- Score, exactly the scenario's: +10 a hit, -5 a miss, -10 per second elapsed (continuous, so the HUD number falls between hits), final `round(10 * hits - 5 * misses - 10 * elapsedSeconds)`, floored at 0. Higher is better, so bests, history and playlists work unchanged. The HUD shows the live points (falling), kills `47 / 150`, and accuracy.
+- The run ends when `total` kills are reached or at a 120 s cap. The run's length setting does not apply (fixed challenge); its stored durationMs is the cap.
+- Result screen: big number score; secondary: time (s, two decimals, to clear or the cap), hits, misses, kill (mean ms), consistency. Graph: score over time (the scenario's own end screen shows this). Hit map like the other clicking drills.
+- Custom drills can change total (a multiple of 3), the three wave radii, distance and spread, bounded like the other drills. No modifiers.
+- The first version's pinned clusters fixture is replaced by one captured from these rules (it guarded a layout that no longer exists).
 
 ## Non-goals
 
@@ -33,8 +34,8 @@ Online leaderboards, a separate challenge page, sounds or visuals specific to th
 
 - **A. A fifth drill in the existing simulation (chosen).** Uses the `DrillLogic` contract (`over()` already lets a drill end itself early, `endedAtMs` records when), so replay, analysis, results and history work with small additions.
 - B. A separate challenge page and run loop. Rejected: duplicates the run, replay and result machinery.
-- C. A preset of precision with modifiers. Rejected: precision respawns targets one at a time; waves and a kill-count end are new rules.
+- C. A preset of precision with modifiers. Rejected: precision respawns targets one at a time; waves, a kill-count end and a time-drained score are new rules.
 
 ## Left to the builder
 
-Exact cluster placement algorithm (within the rules above), where the length label reads for clusters (e.g. `150` in place of seconds), HUD layout of `47 / 150`, how the home card describes it (labels only), test names.
+Exact placement algorithm (within the rules above), HUD layout, the custom editor's bounds, test names.
