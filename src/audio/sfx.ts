@@ -1,8 +1,13 @@
+import type { HitSound } from '../store/settings';
+import { renderClick, renderThock } from './synth';
+
 export type SfxName = 'hit' | 'move' | 'confirm' | 'back';
 export interface Sfx {
+  /** 'hit' plays the sound chosen with setHit (thock until then; nothing for 'off'). */
   play(name: SfxName): void;
   setVolume(v: number): void;
   setMuted(m: boolean): void;
+  setHit(h: HitSound): void;
 }
 
 const NAMES: readonly SfxName[] = ['hit', 'move', 'confirm', 'back'];
@@ -22,6 +27,12 @@ const UI: Synth = { from: 110, to: 82, seconds: 0.08 };
 export function gainFor(volume: number, muted: boolean): number {
   if (muted) return 0;
   return Math.min(1, Math.max(0, volume));
+}
+
+function toBuffer(ctx: AudioContext, samples: Float32Array): AudioBuffer {
+  const buffer = ctx.createBuffer(1, samples.length, ctx.sampleRate);
+  buffer.getChannelData(0).set(samples);
+  return buffer;
 }
 
 function synthesize(ctx: AudioContext, s: Synth): AudioBuffer {
@@ -51,7 +62,11 @@ async function loadFile(ctx: AudioContext, name: SfxName): Promise<AudioBuffer |
   }
 }
 
-/** `load` names the sounds fetched from /sfx; any other, or one that fails to load, is the synthesized fallback. */
+/**
+ * `load` names the sounds fetched from /sfx; any other, or one that fails to load, is the synthesized
+ * fallback. The file `hit` is the 'tone' hit sound; 'thock' and 'click' are rendered here, once, so
+ * playing any of them is a buffer source start.
+ */
 export async function createSfx(ctx: AudioContext, load: readonly SfxName[] = NAMES): Promise<Sfx> {
   const out = ctx.createGain();
   out.connect(ctx.destination);
@@ -67,11 +82,20 @@ export async function createSfx(ctx: AudioContext, load: readonly SfxName[] = NA
   NAMES.forEach((n, i) => {
     buffers[n] = loaded[i] ?? synthesize(ctx, n === 'hit' ? HIT : UI);
   });
+  const hits: Record<HitSound, AudioBuffer | null> = {
+    thock: toBuffer(ctx, renderThock(ctx.sampleRate)),
+    tone: buffers.hit,
+    click: toBuffer(ctx, renderClick(ctx.sampleRate)),
+    off: null,
+  };
+  let hit: AudioBuffer | null = hits.thock;
 
   return {
     play(name) {
+      const buffer = name === 'hit' ? hit : buffers[name];
+      if (buffer === null) return;
       const src = ctx.createBufferSource();
-      src.buffer = buffers[name];
+      src.buffer = buffer;
       src.connect(out);
       src.start();
     },
@@ -82,6 +106,9 @@ export async function createSfx(ctx: AudioContext, load: readonly SfxName[] = NA
     setMuted(m) {
       muted = m;
       apply();
+    },
+    setHit(h) {
+      hit = Object.prototype.hasOwnProperty.call(hits, h) ? hits[h] : hits.thock;
     },
   };
 }

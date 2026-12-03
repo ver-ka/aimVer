@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { noSentences } from './helpers';
 
 async function setValorant(page: Page): Promise<void> {
   await page.goto('/settings');
@@ -140,4 +141,47 @@ test('a game whose sens is a percent says so on the field', async ({ page }) => 
   await page.getByTestId('game').selectOption('valorant');
   await expect(page.getByLabel('in-game sens', { exact: true })).toBeVisible();
   await expect(page.getByLabel('in-game sens %', { exact: true })).toHaveCount(0);
+});
+
+test('the hit sound choice previews once, persists across a reload and off plays nothing', async ({ page }) => {
+  // Record the length of every sound started, to tell the choices apart without listening.
+  await page.addInitScript(() => {
+    const w = window as unknown as { __starts: number[] };
+    w.__starts = [];
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args: Parameters<typeof start>) {
+      w.__starts.push(this.buffer?.duration ?? -1);
+      return start.apply(this, args);
+    };
+  });
+  const starts = () => page.evaluate(() => (window as unknown as { __starts: number[] }).__starts);
+  await page.goto('/settings');
+  await page.getByRole('tab', { name: 'sound' }).click();
+  await expect(page.getByTestId('hit').getByRole('button')).toHaveText(['thock', 'tone', 'click', 'off']);
+  await expect(page.getByTestId('hit-thock')).toHaveAttribute('aria-pressed', 'true');
+  await noSentences(page, 'sound-panel');
+
+  await page.getByTestId('hit-click').click();
+  await expect.poll(starts).toHaveLength(1);
+  expect((await starts())[0]).toBeCloseTo(0.05, 2);
+  await expect(page.getByTestId('hit-click')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('hit-thock')).toHaveAttribute('aria-pressed', 'false');
+
+  await page.getByTestId('hit-thock').click();
+  await expect.poll(starts).toHaveLength(2);
+  expect((await starts())[1]).toBeCloseTo(0.11, 2);
+
+  await page.getByTestId('hit-off').click();
+  await page.getByTestId('sound-hit').click();
+  await page.getByTestId('sound-move').click();
+  await expect.poll(starts).toHaveLength(3); // only the move sound
+  await expect(page.getByTestId('hit-off')).toHaveAttribute('aria-pressed', 'true');
+
+  await page.reload();
+  await page.getByRole('tab', { name: 'sound' }).click();
+  await expect(page.getByTestId('hit-off')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('hit-tone').click();
+  await page.reload();
+  await page.getByRole('tab', { name: 'sound' }).click();
+  await expect(page.getByTestId('hit-tone')).toHaveAttribute('aria-pressed', 'true');
 });

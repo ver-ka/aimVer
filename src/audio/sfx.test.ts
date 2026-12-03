@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { HitSound } from '../store/settings';
 import { createSfx, gainFor } from './sfx';
+import { CLICK_S, THOCK_S, renderThock } from './synth';
 
 function makeCtx() {
   const gain = { value: 1 };
@@ -61,10 +63,11 @@ describe('createSfx', () => {
     expect(f).toHaveBeenCalledTimes(4);
   });
 
-  it('synthesizes a decaying low sine into the buffer', async () => {
+  it('synthesizes a decaying low sine into the tone buffer when its file is missing', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 404 })));
     const { ctx, sources } = makeCtx();
     const sfx = await createSfx(ctx);
+    sfx.setHit('tone');
     sfx.play('hit');
     const buf = sources[0].buffer as { length: number; getChannelData(c: number): Float32Array };
     expect(buf.length).toBe(Math.round(0.14 * 8000));
@@ -94,6 +97,61 @@ describe('createSfx', () => {
     const sfx = await createSfx(ctx);
     sfx.play('move');
     expect(sources[0].buffer).toBe(decoded);
+  });
+
+  it('plays the thock for a hit until another sound is chosen', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 404 })));
+    const { ctx, sources } = makeCtx();
+    const sfx = await createSfx(ctx);
+    sfx.play('hit');
+    const buf = sources[0].buffer as { length: number; getChannelData(c: number): Float32Array };
+    expect(buf.length).toBe(Math.round(THOCK_S * 8000));
+    expect(Array.from(buf.getChannelData(0))).toEqual(Array.from(renderThock(8000)));
+  });
+
+  it('switches the hit buffer by choice; other sounds are unaffected', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(4) })));
+    const { ctx, raw, sources } = makeCtx();
+    const decoded = { decoded: true };
+    raw.decodeAudioData = vi.fn(async (): Promise<unknown> => decoded);
+    const sfx = await createSfx(ctx, ['hit']);
+    const lengthOf = (i: number) => (sources[i].buffer as { length: number }).length;
+
+    sfx.setHit('tone');
+    sfx.play('hit');
+    expect(sources[0].buffer).toBe(decoded);
+    sfx.setHit('click');
+    sfx.play('hit');
+    expect(lengthOf(1)).toBe(Math.round(CLICK_S * 8000));
+    sfx.setHit('thock');
+    sfx.play('hit');
+    expect(lengthOf(2)).toBe(Math.round(THOCK_S * 8000));
+    // a value from outside the list is the default
+    sfx.setHit('loud' as HitSound);
+    sfx.play('hit');
+    expect(lengthOf(3)).toBe(Math.round(THOCK_S * 8000));
+    sfx.setHit('constructor' as HitSound);
+    sfx.play('hit');
+    expect(lengthOf(4)).toBe(Math.round(THOCK_S * 8000));
+    expect(sources.every((s) => s.start.mock.calls.length === 1)).toBe(true);
+  });
+
+  it('off plays nothing for a hit and leaves the other sounds and the volume alone', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 404 })));
+    const { ctx, raw, gain, sources } = makeCtx();
+    const sfx = await createSfx(ctx);
+    sfx.setVolume(0.4);
+    sfx.setHit('off');
+    sfx.play('hit');
+    sfx.play('hit');
+    expect(sources).toHaveLength(0);
+    expect(raw.createBufferSource).not.toHaveBeenCalled();
+    expect(gain.value).toBe(0.4);
+    sfx.play('confirm');
+    expect(sources).toHaveLength(1);
+    sfx.setHit('thock');
+    sfx.play('hit');
+    expect(sources).toHaveLength(2);
   });
 
   it('applies volume and mute to the shared gain', async () => {

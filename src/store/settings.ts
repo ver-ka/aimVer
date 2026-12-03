@@ -1,3 +1,7 @@
+/** The sound a hit plays: synthesized thock (default) or click, the tone file, or none. */
+export type HitSound = 'thock' | 'tone' | 'click' | 'off';
+export const HIT_SOUNDS: readonly HitSound[] = ['thock', 'tone', 'click', 'off'];
+
 export interface MouseProfile { id: string; name: string; dpi: number }
 export interface CrosshairSettings {
   color: string;
@@ -12,7 +16,7 @@ export interface Settings {
   mice: MouseProfile[];
   activeMouseId: string;
   crosshair: CrosshairSettings;
-  sound: { volume: number; muted: boolean };
+  sound: { volume: number; muted: boolean; hit: HitSound };
   durationMs: 15000 | 30000 | 60000;
 }
 
@@ -32,7 +36,7 @@ function makeDefaults(): Settings {
     dot: { on: false, size: 2, opacity: 1 },
     inner: { on: true, length: 5, thickness: 2, offset: 2, opacity: 1 },
   },
-  sound: { volume: 0.6, muted: false },
+  sound: { volume: 0.6, muted: false, hit: 'thock' },
   durationMs: 30000,
   };
 }
@@ -48,6 +52,7 @@ const pos = (v: unknown, d: number): number => (typeof v === 'number' && Number.
 const nonNeg = (v: unknown, d: number): number => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : d);
 const unit = (v: unknown, d: number): number => (typeof v === 'number' && v >= 0 && v <= 1 ? v : d);
 const sub = (v: unknown): Obj => (isObj(v) ? v : {});
+const hitSound = (v: unknown, d: HitSound): HitSound => (HIT_SOUNDS.find((h) => h === v) ?? d);
 
 function mice(v: unknown): MouseProfile[] {
   if (!Array.isArray(v)) return makeDefaults().mice;
@@ -94,7 +99,7 @@ function merge(raw: unknown): Settings {
     mice: list,
     activeMouseId: active,
     crosshair: crosshair(r.crosshair),
-    sound: { volume: unit(s.volume, d.sound.volume), muted: bool(s.muted, d.sound.muted) },
+    sound: { volume: unit(s.volume, d.sound.volume), muted: bool(s.muted, d.sound.muted), hit: hitSound(s.hit, d.sound.hit) },
     durationMs: dur === 15000 || dur === 30000 || dur === 60000 ? dur : d.durationMs,
   };
 }

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { createSfx, type Sfx, type SfxName } from '../../../audio/sfx';
-import type { Settings } from '../../../store';
+import { HIT_SOUNDS, type HitSound, type Settings } from '../../../store';
 import { getSettings, updateSettings } from '../../components/useSettings';
 import { setVolume } from '../logic';
 
@@ -17,6 +17,7 @@ export function SoundSection({ s }: { s: Settings }) {
     const v = cur.sound.volume;
     target.setVolume(Number.isFinite(v) ? v : 0);
     target.setMuted(cur.sound.muted === true);
+    target.setHit(cur.sound.hit);
   };
 
   useEffect(
@@ -53,8 +54,13 @@ export function SoundSection({ s }: { s: Settings }) {
     }
   }
 
+  function choose(hit: HitSound) {
+    updateSettings((cur) => (cur.sound.hit === hit ? cur : { ...cur, sound: { ...cur.sound, hit } }));
+    void preview('hit'); // reads the choice back from the settings just saved
+  }
+
   return (
-    <div className="panel">
+    <div className="panel" data-testid="sound-panel">
       <label className="field">
         volume
         <input
@@ -84,6 +90,23 @@ export function SoundSection({ s }: { s: Settings }) {
             updateSettings((cur) => ({ ...cur, sound: { ...cur.sound, muted: e.target.checked } }));
           }}
         />
+      </div>
+      <div className="field">
+        hit
+        <div className="btns" role="group" aria-label="hit" data-testid="hit">
+          {HIT_SOUNDS.map((h) => (
+            <button
+              key={h}
+              type="button"
+              className={s.sound.hit === h ? 'btn on' : 'btn'}
+              aria-pressed={s.sound.hit === h}
+              data-testid={`hit-${h}`}
+              onClick={() => choose(h)}
+            >
+              {h}
+            </button>
+          ))}
+        </div>
       </div>
       <div className="btns">
         {NAMES.map((n) => (

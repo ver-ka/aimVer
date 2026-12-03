@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_SETTINGS, activeMouse, loadSettings, saveSettings } from './settings';
+import { DEFAULT_SETTINGS, HIT_SOUNDS, activeMouse, loadSettings, saveSettings } from './settings';
 
 const KEY = 'aimver.settings.v1';
 
@@ -33,7 +33,7 @@ describe('settings', () => {
     expect(DEFAULT_SETTINGS.mice).toHaveLength(1);
     expect(DEFAULT_SETTINGS.mice[0]).toMatchObject({ name: 'mouse', dpi: 800 });
     expect(DEFAULT_SETTINGS.crosshair.color).toBe('#98c379');
-    expect(DEFAULT_SETTINGS.sound).toEqual({ volume: 0.6, muted: false });
+    expect(DEFAULT_SETTINGS.sound).toEqual({ volume: 0.6, muted: false, hit: 'thock' });
     expect(DEFAULT_SETTINGS.durationMs).toBe(30000);
   });
 
@@ -69,7 +69,34 @@ describe('settings', () => {
     expect(s.cm360).toBe(50);
     expect(s.fov).toBe(103);
     expect(s.durationMs).toBe(30000);
-    expect(s.sound).toEqual({ volume: DEFAULT_SETTINGS.sound.volume, muted: true });
+    expect(s.sound).toEqual({ volume: DEFAULT_SETTINGS.sound.volume, muted: true, hit: 'thock' });
+  });
+
+  it('loads stored settings from before the hit sound with the thock default', () => {
+    store.set(KEY, '{"cm360":40,"sound":{"volume":0.3,"muted":true}}');
+    const s = loadSettings();
+    expect(s.cm360).toBe(40);
+    expect(s.sound).toEqual({ volume: 0.3, muted: true, hit: 'thock' });
+  });
+
+  it('keeps every valid hit sound and repairs invalid ones to thock', () => {
+    for (const hit of HIT_SOUNDS) {
+      store.set(KEY, JSON.stringify({ sound: { volume: 0.5, muted: false, hit } }));
+      expect(loadSettings().sound.hit).toBe(hit);
+    }
+    for (const bad of ['loud', '', 'THOCK', 3, null, true, {}, ['tone'], 'toString', 'constructor']) {
+      store.set(KEY, JSON.stringify({ sound: { volume: 0.5, muted: false, hit: bad } }));
+      const s = loadSettings();
+      expect(s.sound.hit).toBe('thock');
+      expect(s.sound.volume).toBe(0.5);
+    }
+    store.set(KEY, '{"sound":"tone"}');
+    expect(loadSettings().sound).toEqual(DEFAULT_SETTINGS.sound);
+  });
+
+  it('round-trips the hit sound', () => {
+    expect(saveSettings({ ...DEFAULT_SETTINGS, sound: { ...DEFAULT_SETTINGS.sound, hit: 'off' } })).toBe(true);
+    expect(loadSettings().sound.hit).toBe('off');
   });
 
   it('falls back to the first mouse when active id is missing', () => {

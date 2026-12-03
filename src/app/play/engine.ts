@@ -65,6 +65,7 @@ function applySound(sfx: Sfx, s: Settings): void {
   const v = s.sound.volume;
   sfx.setVolume(Number.isFinite(v) ? v : 0);
   sfx.setMuted(s.sound.muted === true);
+  sfx.setHit(s.sound.hit);
 }
 
 /**
@@ -143,7 +144,7 @@ export async function lockForRun(
   if (!e.audio && typeof AudioContext !== 'undefined') {
     const ctx = new AudioContext({ latencyHint: 'interactive' });
     e.audio = ctx;
-    createSfx(ctx, ['hit']) // the only sound a run plays
+    createSfx(ctx, ['hit']) // the only sound a run plays; the file is the 'tone' choice
       .then((sfx) => {
         if (engineRef.current !== e) return;
         e.sfx = sfx;

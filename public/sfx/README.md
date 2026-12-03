@@ -5,6 +5,8 @@ Licence: CC0 (stated on the itch.io page title and in the pack's own README.txt)
 
 The app loads `hit.ogg`, `move.ogg`, `confirm.ogg`, `back.ogg` from this folder. A missing file falls back to a synthesized low thud.
 
+`hit.ogg` is the `tone` hit sound in settings. The default hit sound, `thock`, and the `click` option are synthesized at load (src/audio/synth.ts) and have no file here.
+
 ## Installed
 
 | file | original file in the OGG pack | notes |

@@ -41,7 +41,7 @@ function harness(cfg: RunConfig, raw = true, keepLock = false, sharedHud?: Sessi
   const deps: SessionDeps = {
     input,
     arena,
-    sfx: { play: () => calls.hits++, setVolume() {}, setMuted() {} },
+    sfx: { play: () => calls.hits++, setVolume() {}, setMuted() {}, setHit() {} },
     hud,
     now: () => clock.now,
     raf: (cb) => {
