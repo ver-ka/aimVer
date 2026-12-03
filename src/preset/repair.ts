@@ -30,6 +30,13 @@ function pick(obj: unknown, keys: readonly string[]): Record<string, unknown> {
   return out;
 }
 
+/**
+ * Keys only clusters' first rules had (shrinking waves in tight groups, replaced 2026-12-03). A
+ * stored step holding any of them was made for those rules, so it takes today's defaults whole
+ * rather than a mix of old values that now mean something else.
+ */
+const FIRST_CLUSTERS_KEYS = ['perWave', 'startRadius', 'endRadius', 'clusterDeg'];
+
 /** Clusters plays to its count, so its step's length is always its cap. */
 const lengthOf = (drill: DrillId, ms: number): number => (drill === 'clusters' ? CLUSTERS_CAP_MS : ms);
 
@@ -53,7 +60,9 @@ function repairStepUnguarded(input: unknown): Step {
     drill,
     typeof ms === 'number' && Number.isFinite(ms) ? Math.min(STEP_MAX_MS, Math.max(STEP_MIN_MS, Math.round(ms / 1000) * 1000)) : DEFAULT_DURATION_MS,
   );
-  const params = resolveParams(drill, pick(own(input, 'params'), Object.keys(DEFAULT_PARAMS[drill])) as never);
+  const stored = own(input, 'params');
+  const firstRules = drill === 'clusters' && FIRST_CLUSTERS_KEYS.some((k) => own(stored, k) !== undefined);
+  const params = resolveParams(drill, (firstRules ? {} : pick(stored, Object.keys(DEFAULT_PARAMS[drill]))) as never);
   const modifiers = resolveModifiers(drill, pick(own(input, 'modifiers'), MODIFIER_KEYS) as Partial<Modifiers>);
   return { drill, durationMs, params, modifiers };
 }

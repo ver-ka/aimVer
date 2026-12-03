@@ -22,6 +22,18 @@ describe('defaultStep', () => {
     expect(s.modifiers).toEqual(resolveModifiers('clusters'));
     expect(s.modifiers.suddenDeath).toBe(false);
   });
+  it('a clusters step saved under the first rules (per wave, start and end radius, cluster size) loads with the defaults', () => {
+    const first = { total: 60, perWave: 12, startRadius: 0.3, endRadius: 0.1, clusterDeg: 8, distance: 12, spreadYawDeg: 20, spreadPitchDeg: 6 };
+    for (const old of [first, { perWave: 25 }, { total: 150, clusterDeg: 12 }, { startRadius: 0.22, distance: 9 }, { endRadius: 0.08, spreadYawDeg: 10 }]) {
+      expect(repairStep({ drill: 'clusters', durationMs: 120000, params: old })).toEqual(defaultStep('clusters'));
+    }
+    const p = repairPreset({ name: 'old', steps: [{ drill: 'gridshot', durationMs: 30000 }, { drill: 'clusters', durationMs: 120000, params: first }] }, 'id', NOW);
+    expect(p!.steps[1]).toEqual(defaultStep('clusters'));
+    // Only clusters: the other drills ignore keys they do not have, as before.
+    expect(repairStep({ drill: 'precision', params: { radius: 0.2, perWave: 5 } }).params).toEqual({ ...DEFAULT_PARAMS.precision, radius: 0.2 });
+    // Today's params are kept.
+    expect(repairStep({ drill: 'clusters', params: { total: 60, radius2: 0.6 } }).params).toEqual({ ...DEFAULT_PARAMS.clusters, total: 60, radius2: 0.6 });
+  });
   it('does not share params with the defaults', () => {
     const s = defaultStep('flicks');
     expect(s.params).not.toBe(DEFAULT_PARAMS.flicks);

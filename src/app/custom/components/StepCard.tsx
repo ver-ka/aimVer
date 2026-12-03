@@ -27,19 +27,19 @@ const LABELS: Record<string, string> = {
   minHoldMs: 'min hold',
   maxHoldMs: 'max hold',
   total: 'kills',
-  perWave: 'per wave',
-  startRadius: 'start radius',
-  endRadius: 'end radius',
-  clusterDeg: 'cluster size',
+  radius1: 'wave 1 radius',
+  radius2: 'wave 2 radius',
+  radius3: 'wave 3 radius',
 };
 
 const fmt = (n: number): string => String(Number(n.toFixed(3)));
 const pct = (v: number): number => Number((v * 100).toFixed(6));
 
-/** Accepts a finite number inside the bound (whole where the bound needs it), else null. */
+/** Accepts a finite number inside the bound (whole, and a multiple, where the bound needs it), else null. */
 function parseIn(input: string, b: ParamBound): number | null {
   const n = parseBounded(input, b.min, b.max);
-  return n !== null && b.integer && !Number.isInteger(n) ? null : n;
+  if (n === null || (b.integer && !Number.isInteger(n)) || (b.multipleOf && n % b.multipleOf !== 0)) return null;
+  return n;
 }
 
 export interface StepActions {
