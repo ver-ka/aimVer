@@ -1,0 +1,374 @@
+import { formatRating, formatScore, formatScoreFigure, ratePlaylist } from '../../game/setup';
+import { DRILL_IDS, RULES_VERSION, type DrillId } from '../../sim';
+import type { PlaylistResult, RunSummary } from '../../store';
+import { formatCm360 } from '../settings/logic';
+import { clockLabel, lengthLabel, scoreParts } from '../play/result/stats';
+
+// The history page's numbers, from the stored summaries alone: series for the progress graph, bests,
+// totals and the recent rows. Pure; no DOM, no store access.
+
+/** Lengths every drill offers, whether played or not. */
+export const BASE_LENGTHS: readonly number[] = [15000, 30000, 60000];
+/** The rolling average's window, and the "avg 10" number. */
+export const AVG_WINDOW = 10;
+/** The progress graph draws at most this many runs: the newest. */
+export const MAX_GRAPH_POINTS = 200;
+/** Recent rows shown at first, and added by `more`. */
+export const PAGE_ROWS = 20;
+
+export type Tab = DrillId | 'playlists';
+
+/** Oldest first: by time, then id (the reverse of the store's newest-first order). */
+function oldestFirst<T extends { at: string; id: string }>(a: T, b: T): number {
+  return a.at < b.at ? -1 : a.at > b.at ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+/** At each index, the mean of the last `w` values up to it (fewer at the start). */
+export function rollingAverage(values: readonly number[], w = AVG_WINDOW): number[] {
+  const out: number[] = [];
+  let sum = 0;
+  for (let i = 0; i < values.length; i++) {
+    sum += values[i];
+    if (i >= w) sum -= values[i - w];
+    out.push(sum / Math.min(i + 1, w));
+  }
+  return out;
+}
+
+/** At each index, the highest value so far. */
+export function runningBest(values: readonly number[]): number[] {
+  const out: number[] = [];
+  let best = -Infinity;
+  for (const v of values) {
+    if (v > best) best = v;
+    out.push(best);
+  }
+  return out;
+}
+
+/**
+ * For each value in play order: the best before it (null for the first) and whether it set a best
+ * then, as the result screen said: the first always does, later ones only by beating it.
+ */
+export function bestsAtTime(values: readonly number[]): { previous: (number | null)[]; pb: boolean[] } {
+  const previous: (number | null)[] = [];
+  const pb: boolean[] = [];
+  let best: number | null = null;
+  for (const v of values) {
+    previous.push(best);
+    const set = best === null || v > best;
+    pb.push(set);
+    if (set) best = v;
+  }
+  return { previous, pb };
+}
+
+/** Mean of the last `n` values; null for none. */
+export function averageOfLast(values: readonly number[], n = AVG_WINDOW): number | null {
+  if (values.length === 0) return null;
+  const tail = values.slice(-n);
+  return tail.reduce((s, v) => s + v, 0) / tail.length;
+}
+
+/** Key of a drill and length. */
+export function keyOf(drill: DrillId, durationMs: number): string {
+  return `${drill}:${durationMs}`;
+}
+
+/** A playlist's total rated now from its stored raw scores; null if the stored result is unusable. */
+export function totalOf(p: PlaylistResult): number | null {
+  try {
+    const t = ratePlaylist(p.steps.map((s) => ({ drill: s.drill, score: s.score, plannedMs: s.plannedMs }))).total;
+    return Number.isFinite(t) ? t : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface Series {
+  /** Scores (or totals) of the current rules, oldest first. */
+  ids: string[];
+  values: number[];
+}
+
+export interface PlaylistGroup {
+  hash: string;
+  /** The newest result's preset name, numbered when another group has the same name. */
+  name: string;
+  series: Series;
+}
+
+export interface PlayedEntry {
+  /** Best of the same drill and length (or preset) before this one; null without one or under older rules. */
+  previous: number | null;
+  /** Set a best when it was played. Never under older rules. */
+  pb: boolean;
+}
+
+export type Entry = { kind: 'run'; run: RunSummary } | { kind: 'playlist'; result: PlaylistResult; total: number | null };
+
+export interface HistoryModel {
+  /** Every saved run, playlist steps included. */
+  runCount: number;
+  /** Sum of each run's played time. */
+  playedMs: number;
+  /** Current-rules single-drill runs per drill and length (keyOf), oldest first. */
+  byKey: Map<string, Series>;
+  /** Current-rules playlist totals per preset hash, newest played first. */
+  groups: PlaylistGroup[];
+  /** Best at the time of play, per run or playlist id. */
+  played: Map<string, PlayedEntry>;
+  /** Single-drill runs and playlists, newest first. */
+  recent: Entry[];
+  /** The newest current-rules single-drill run, if any. */
+  latest: RunSummary | null;
+}
+
+const current = (rules: unknown): boolean => rules === RULES_VERSION;
+
+/** Everything the page shows, from one read of each store (both newest first, as the store gives them). */
+export function buildModel(runs: readonly RunSummary[], playlists: readonly PlaylistResult[]): HistoryModel {
+  const ended = new Map<string, number>();
+  for (const p of playlists) {
+    if (!Array.isArray(p.steps)) continue;
+    for (const s of p.steps) if (Number.isFinite(s.endedAtMs)) ended.set(s.runId, s.endedAtMs);
+  }
+  let playedMs = 0;
+  for (const r of runs) {
+    const ms = ended.get(r.id) ?? r.durationMs;
+    if (Number.isFinite(ms) && ms > 0) playedMs += ms;
+  }
+
+  const singles = runs.filter((r) => r.playlistId === undefined);
+  const byKey = new Map<string, Series>();
+  for (const r of [...singles].sort(oldestFirst)) {
+    if (!current(r.rules)) continue;
+    const k = keyOf(r.drill, r.durationMs);
+    let s = byKey.get(k);
+    if (!s) byKey.set(k, (s = { ids: [], values: [] }));
+    s.ids.push(r.id);
+    s.values.push(r.score);
+  }
+
+  const totals = new Map<string, number | null>();
+  for (const p of playlists) totals.set(p.id, totalOf(p));
+  const byHash = new Map<string, { series: Series; name: string; at: string }>();
+  for (const p of [...playlists].sort(oldestFirst)) {
+    const total = totals.get(p.id);
+    if (!current(p.rules) || typeof p.presetHash !== 'string' || total === null || total === undefined) continue;
+    let g = byHash.get(p.presetHash);
+    if (!g) byHash.set(p.presetHash, (g = { series: { ids: [], values: [] }, name: '', at: '' }));
+    g.series.ids.push(p.id);
+    g.series.values.push(total);
+    g.name = typeof p.presetName === 'string' ? p.presetName : '';
+    g.at = p.at;
+  }
+  const sorted = [...byHash.entries()].sort((a, b) => (a[1].at < b[1].at ? 1 : a[1].at > b[1].at ? -1 : 0));
+  const seen = new Map<string, number>();
+  const groups: PlaylistGroup[] = sorted.map(([hash, g]) => {
+    const k = (seen.get(g.name) ?? 0) + 1;
+    seen.set(g.name, k);
+    return { hash, name: k === 1 ? g.name : `${g.name} ${k}`, series: g.series };
+  });
+
+  const played = new Map<string, PlayedEntry>();
+  for (const s of [...byKey.values(), ...groups.map((g) => g.series)]) {
+    const { previous, pb } = bestsAtTime(s.values);
+    s.ids.forEach((id, i) => played.set(id, { previous: previous[i], pb: pb[i] }));
+  }
+
+  const recent: Entry[] = [
+    ...singles.map((run): Entry => ({ kind: 'run', run })),
+    ...playlists.map((result): Entry => ({ kind: 'playlist', result, total: totals.get(result.id) ?? null })),
+  ].sort((a, b) => {
+    const x = a.kind === 'run' ? a.run : a.result;
+    const y = b.kind === 'run' ? b.run : b.result;
+    return -oldestFirst(x, y);
+  });
+
+  const latest = [...singles].find((r) => current(r.rules)) ?? null;
+  return { runCount: runs.length, playedMs, byKey, groups, played, recent, latest };
+}
+
+/** The lengths offered for a drill: 15, 30 and 60 s and any other length played under the current rules, ascending. */
+export function lengthOptions(model: HistoryModel, drill: DrillId | null): number[] {
+  const set = new Set(BASE_LENGTHS);
+  for (const k of model.byKey.keys()) {
+    const [d, ms] = k.split(':');
+    if (drill === null || d === drill) set.add(Number(ms));
+  }
+  return [...set].sort((a, b) => a - b);
+}
+
+/** What the page opens on: the newest single-drill run's drill and length, else gridshot at the settings' length. */
+export function defaultSelection(model: HistoryModel, settingsMs: number): { tab: DrillId; ms: number } {
+  if (model.latest) return { tab: model.latest.drill, ms: model.latest.durationMs };
+  return { tab: 'gridshot', ms: settingsMs };
+}
+
+/** The bests table: a row per drill, a column per length (lengthOptions over every drill). */
+export function bestsTable(model: HistoryModel): { lengths: number[]; rows: { drill: DrillId; cells: (number | null)[] }[] } {
+  const lengths = lengthOptions(model, null);
+  return {
+    lengths,
+    rows: DRILL_IDS.map((drill) => ({
+      drill,
+      cells: lengths.map((ms) => {
+        const s = model.byKey.get(keyOf(drill, ms));
+        return s && s.values.length > 0 ? Math.max(...s.values) : null;
+      }),
+    })),
+  };
+}
+
+/** A time played as h:mm:ss, or m:ss under an hour. */
+export function timeLabel(ms: number): string {
+  const total = Math.max(0, Math.floor((Number.isFinite(ms) ? ms : 0) / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const ss = String(s).padStart(2, '0');
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
+}
+
+const pad = (n: number) => String(n).padStart(2, '0');
+
+/** Local date and time, compact: `12-03 14:02` this year, `2025-12-03 14:02` before. */
+export function dateLabel(iso: string, now: Date): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '-';
+  const day = `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return d.getFullYear() === now.getFullYear() ? day : `${d.getFullYear()}-${day}`;
+}
+
+/** A score in the bests table: the figure, tracking with its %. */
+export function compactScore(drill: DrillId, score: number): string {
+  return drill === 'tracking' ? formatScore(drill, score) : formatScoreFigure(drill, score);
+}
+
+export interface RowText {
+  date: string;
+  name: string;
+  length: string;
+  /** Score (or total) and its unit as the result screen prints them. */
+  figure: string;
+  unit: string;
+  acc: string;
+  cm360: string;
+  pb: boolean;
+  /** Played under older rules: shown dim, never a best. */
+  old: boolean;
+}
+
+const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
+
+/** A recent row's text. Accuracy: none for tracking; a playlist's over its clicking steps. */
+export function rowText(e: Entry, played: ReadonlyMap<string, PlayedEntry>, now: Date): RowText {
+  if (e.kind === 'run') {
+    const r = e.run;
+    const { figure, unit } = scoreParts(r.drill, r.score);
+    return {
+      date: dateLabel(r.at, now),
+      name: r.drill,
+      length: lengthLabel(r.durationMs),
+      figure,
+      unit,
+      acc: r.drill === 'tracking' || !Number.isFinite(r.accuracy) ? '-' : pct(r.accuracy),
+      cm360: Number.isFinite(r.cm360) ? formatCm360(r.cm360) : '-',
+      pb: played.get(r.id)?.pb ?? false,
+      old: !current(r.rules),
+    };
+  }
+  const p = e.result;
+  const steps = Array.isArray(p.steps) ? p.steps : [];
+  let hits = 0;
+  let shots = 0;
+  for (const s of steps) {
+    if (s.drill === 'tracking') continue;
+    hits += s.hits;
+    shots += s.shots;
+  }
+  return {
+    date: dateLabel(p.at, now),
+    name: typeof p.presetName === 'string' ? p.presetName : '-',
+    length: clockLabel(steps.reduce((sum, s) => sum + s.plannedMs, 0)),
+    figure: e.total === null ? '-' : formatRating(e.total),
+    unit: '',
+    acc: shots > 0 ? pct(hits / shots) : '-',
+    cm360: Number.isFinite(p.cm360) ? formatCm360(p.cm360) : '-',
+    pb: played.get(p.id)?.pb ?? false,
+    old: !current(p.rules),
+  };
+}
+
+/** Whether a stored record was played under the current rules. */
+export function isCurrent(rules: unknown): boolean {
+  return current(rules);
+}
+
+/**
+ * A y axis for values between lo and hi: the smallest step of 1, 2 or 5 times a power of ten giving at
+ * most five intervals, bounds rounded out to it. A flat or empty range is widened around its value.
+ */
+export function niceRange(lo: number, hi: number): { min: number; max: number; ticks: number[]; digits: number } {
+  if (!Number.isFinite(lo) || !Number.isFinite(hi)) return { min: 0, max: 1, ticks: [0, 1], digits: 0 };
+  if (hi < lo) [lo, hi] = [hi, lo];
+  let span = hi - lo;
+  if (span === 0) span = Math.abs(hi) > 0 ? Math.abs(hi) * 0.1 : 1;
+  const base = 10 ** Math.floor(Math.log10(span / 5));
+  let step = base;
+  for (const m of [1, 2, 5, 10]) {
+    step = m * base;
+    if (span / step <= 5) break;
+  }
+  const mid = (lo + hi) / 2;
+  let min = Math.floor((hi === lo ? mid - step : lo) / step + 1e-9) * step;
+  let max = Math.ceil((hi === lo ? mid + step : hi) / step - 1e-9) * step;
+  if (lo >= 0 && min < 0) min = 0;
+  if (max === min) max = min + step;
+  const digits = Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
+  const ticks: number[] = [];
+  for (let v = min; v <= max + step / 2; v += step) ticks.push(Number(v.toFixed(digits)));
+  min = ticks[0];
+  max = ticks[ticks.length - 1];
+  return { min, max, ticks, digits };
+}
+
+/** Run-number ticks from first to last, at most six, on a 1, 2, 5 x 10^k step. */
+export function runTicks(first: number, last: number): number[] {
+  if (!(last > first)) return [first];
+  const span = last - first;
+  let step = 1;
+  for (let base = 1; ; base *= 10) {
+    const found = [1, 2, 5].map((m) => m * base).find((s) => span / s <= 5);
+    if (found !== undefined) {
+      step = found;
+      break;
+    }
+  }
+  const out: number[] = [];
+  for (let v = Math.ceil(first / step) * step; v <= last; v += step) out.push(v);
+  if (out.length === 0 || out[0] !== first) {
+    // Keep the first run's number when it is not too close to the next tick.
+    if (out.length === 0 || out[0] - first >= step / 2) out.unshift(first);
+  }
+  return out;
+}
+
+export interface GraphPoint {
+  /** Run number in play order, from 1. */
+  n: number;
+  value: number;
+  avg: number;
+  best: number;
+}
+
+/** The graph's points: every value with its rolling average and running best, the newest MAX_GRAPH_POINTS only. */
+export function graphPoints(values: readonly number[], max = MAX_GRAPH_POINTS): GraphPoint[] {
+  const avg = rollingAverage(values);
+  const best = runningBest(values);
+  const from = Math.max(0, values.length - max);
+  const out: GraphPoint[] = [];
+  for (let i = from; i < values.length; i++) out.push({ n: i + 1, value: values[i], avg: avg[i], best: best[i] });
+  return out;
+}

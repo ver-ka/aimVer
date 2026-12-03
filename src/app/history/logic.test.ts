@@ -1,0 +1,252 @@
+import { describe, expect, it } from 'vitest';
+import { RULES_VERSION, type DrillId } from '../../sim';
+import type { PlaylistResult, RunSummary } from '../../store';
+import {
+  averageOfLast,
+  bestsAtTime,
+  bestsTable,
+  buildModel,
+  compactScore,
+  dateLabel,
+  defaultSelection,
+  graphPoints,
+  keyOf,
+  lengthOptions,
+  niceRange,
+  rollingAverage,
+  rowText,
+  runTicks,
+  runningBest,
+  timeLabel,
+  totalOf,
+} from './logic';
+
+let seq = 0;
+function run(over: Partial<RunSummary> & { at: string }): RunSummary {
+  seq++;
+  return {
+    id: `r${String(seq).padStart(4, '0')}`,
+    drill: 'gridshot',
+    durationMs: 30000,
+    seed: 1,
+    score: 1000,
+    hits: 90,
+    shots: 100,
+    accuracy: 0.9,
+    mouseId: 'm',
+    mouseName: 'mouse',
+    dpi: 800,
+    cm360: 34,
+    gameId: null,
+    raw: true,
+    rules: RULES_VERSION,
+    ...over,
+  };
+}
+
+function playlist(over: Partial<PlaylistResult> & { at: string; id: string }): PlaylistResult {
+  return {
+    rules: RULES_VERSION,
+    presetId: 'p',
+    presetHash: 'h1',
+    presetName: 'warmup',
+    preset: { id: 'p', name: 'warmup', steps: [], createdAt: '', updatedAt: '' },
+    seed: 1,
+    steps: [
+      { runId: `${over.id}-a`, drill: 'gridshot', plannedMs: 30000, endedAtMs: 30000, score: 3000, hits: 180, shots: 200, accuracy: 0.9 },
+      { runId: `${over.id}-b`, drill: 'tracking', plannedMs: 30000, endedAtMs: 12000, score: 60, hits: 0, shots: 0, accuracy: 0 },
+    ],
+    mouseId: 'm',
+    mouseName: 'mouse',
+    dpi: 800,
+    cm360: 34,
+    gameId: null,
+    raw: true,
+    ...over,
+  };
+}
+
+/** Newest first, as the store gives them. */
+const newest = <T extends { at: string }>(xs: T[]): T[] => [...xs].sort((a, b) => (a.at < b.at ? 1 : -1));
+const at = (minute: number) => new Date(Date.UTC(2026, 11, 1, 12, minute)).toISOString();
+
+describe('series helpers', () => {
+  it('rolling average over the last 10, fewer at the start', () => {
+    expect(rollingAverage([2, 4, 6])).toEqual([2, 3, 4]);
+    const xs = Array.from({ length: 12 }, (_, i) => i + 1);
+    const avg = rollingAverage(xs);
+    expect(avg[9]).toBe(5.5);
+    expect(avg[10]).toBe(6.5);
+    expect(avg[11]).toBe(7.5);
+    expect(rollingAverage([])).toEqual([]);
+  });
+
+  it('running best', () => {
+    expect(runningBest([3, 1, 4, 1, 5])).toEqual([3, 3, 4, 4, 5]);
+  });
+
+  it('best at the time of play: the first always, later ones only by beating it', () => {
+    expect(bestsAtTime([10, 8, 10, 12, 11])).toEqual({ previous: [null, 10, 10, 10, 12], pb: [true, false, false, true, false] });
+  });
+
+  it('average of the last 10', () => {
+    expect(averageOfLast([])).toBeNull();
+    expect(averageOfLast([1, 2, 3])).toBe(2);
+    expect(averageOfLast(Array.from({ length: 20 }, (_, i) => i))).toBe(14.5);
+  });
+
+  it('graph points: numbered from 1, newest 200 only, average and best from the whole series', () => {
+    const xs = Array.from({ length: 250 }, (_, i) => i);
+    const pts = graphPoints(xs);
+    expect(pts).toHaveLength(200);
+    expect(pts[0]).toEqual({ n: 51, value: 50, avg: 45.5, best: 50 });
+    expect(pts[199].n).toBe(250);
+    expect(graphPoints([7])).toEqual([{ n: 1, value: 7, avg: 7, best: 7 }]);
+  });
+});
+
+describe('buildModel', () => {
+  const runs = [
+    run({ at: at(1), score: 100 }),
+    run({ at: at(2), score: 120 }),
+    run({ at: at(3), score: 110 }),
+    run({ at: at(4), score: 999, rules: RULES_VERSION - 1 }),
+    run({ at: at(5), score: 5000, playlistId: 'pl1' }),
+    run({ at: at(6), drill: 'flicks', durationMs: 45000, score: 4.2 }),
+  ];
+  const pls = [playlist({ id: 'pl1', at: at(5) }), playlist({ id: 'pl0', at: at(0), rules: RULES_VERSION - 1 })];
+  const m = buildModel(newest(runs), newest(pls));
+
+  it('counts every run and sums played time, playlist steps by when they ended', () => {
+    expect(m.runCount).toBe(6);
+    // 4 x 30 s single runs + 45 s + the playlist step's run (30 s planned, but the step's own end counts)
+    expect(m.playedMs).toBe(4 * 30000 + 45000 + 30000);
+    const withSteps = buildModel(newest([...runs, run({ id: 'pl1-b', at: at(5), drill: 'tracking', playlistId: 'pl1' })]), newest(pls));
+    expect(withSteps.playedMs - m.playedMs).toBe(12000);
+  });
+
+  it('series per drill and length: current rules, single drill only, oldest first', () => {
+    expect(m.byKey.get(keyOf('gridshot', 30000))?.values).toEqual([100, 120, 110]);
+    expect(m.byKey.get(keyOf('flicks', 45000))?.values).toEqual([4.2]);
+    expect(m.byKey.size).toBe(2);
+  });
+
+  it('marks bests at the time of play and the best before each', () => {
+    const ids = m.byKey.get(keyOf('gridshot', 30000))!.ids;
+    expect(ids.map((id) => m.played.get(id))).toEqual([
+      { previous: null, pb: true },
+      { previous: 100, pb: true },
+      { previous: 120, pb: false },
+    ]);
+    // older rules: no entry, so never a best
+    expect(m.played.get(runs[3].id)).toBeUndefined();
+  });
+
+  it('recent: single runs and playlists interleaved, newest first; playlist steps left out', () => {
+    expect(m.recent.map((e) => (e.kind === 'run' ? e.run.id : e.result.id))).toEqual([runs[5].id, 'pl1', runs[3].id, runs[2].id, runs[1].id, runs[0].id, 'pl0']);
+  });
+
+  it('playlist groups: current rules by preset hash, numbered names when two share one', () => {
+    expect(m.groups.map((g) => [g.hash, g.name, g.series.ids])).toEqual([['h1', 'warmup', ['pl1']]]);
+    const two = buildModel([], newest([playlist({ id: 'a', at: at(1) }), playlist({ id: 'b', at: at(2), presetHash: 'h2' })]));
+    expect(two.groups.map((g) => [g.hash, g.name])).toEqual([
+      ['h2', 'warmup'],
+      ['h1', 'warmup 2'],
+    ]);
+  });
+
+  it('total of a playlist rated now; a corrupt one is null and left out of the groups', () => {
+    expect(totalOf(pls[0])).toBeCloseTo(((100 / (1 + 250 / 100)) * 30000 + 60 * 30000) / 60000, 6);
+    const bad = { ...playlist({ id: 'x', at: at(1) }), steps: null } as unknown as PlaylistResult;
+    expect(totalOf(bad)).toBeNull();
+    expect(buildModel([], [bad]).groups).toEqual([]);
+  });
+
+  it('lengths: 15, 30, 60 and any other played, per drill or over all', () => {
+    expect(lengthOptions(m, 'gridshot')).toEqual([15000, 30000, 60000]);
+    expect(lengthOptions(m, 'flicks')).toEqual([15000, 30000, 45000, 60000]);
+    expect(lengthOptions(m, null)).toEqual([15000, 30000, 45000, 60000]);
+  });
+
+  it('default selection: the newest current-rules single run, else gridshot at the settings length', () => {
+    expect(defaultSelection(m, 15000)).toEqual({ tab: 'flicks', ms: 45000 });
+    expect(defaultSelection(buildModel([], []), 15000)).toEqual({ tab: 'gridshot', ms: 15000 });
+    const onlyOld = buildModel([run({ at: at(1), rules: 1, drill: 'tracking' })], []);
+    expect(defaultSelection(onlyOld, 60000)).toEqual({ tab: 'gridshot', ms: 60000 });
+  });
+
+  it('bests table: a row per drill, a cell per length, null without a run', () => {
+    const t = bestsTable(m);
+    expect(t.lengths).toEqual([15000, 30000, 45000, 60000]);
+    const row = (d: DrillId) => t.rows.find((r) => r.drill === d)!.cells;
+    expect(row('gridshot')).toEqual([null, 120, null, null]);
+    expect(row('flicks')).toEqual([null, null, 4.2, null]);
+    expect(row('tracking')).toEqual([null, null, null, null]);
+  });
+});
+
+describe('formatting', () => {
+  it('time played', () => {
+    expect(timeLabel(0)).toBe('0:00');
+    expect(timeLabel(65000)).toBe('1:05');
+    expect(timeLabel(6440000)).toBe('1:47:20');
+    expect(timeLabel(NaN)).toBe('0:00');
+  });
+
+  it('dates: local, compact; the year only when it is not this one', () => {
+    const now = new Date(2026, 11, 3, 18, 0);
+    expect(dateLabel(new Date(2026, 11, 3, 14, 2).toISOString(), now)).toBe('12-03 14:02');
+    expect(dateLabel(new Date(2025, 0, 9, 8, 5).toISOString(), now)).toBe('2025-01-09 08:05');
+    expect(dateLabel('nonsense', now)).toBe('-');
+  });
+
+  it('compact bests: figures, tracking with %', () => {
+    expect(compactScore('gridshot', 4120.4)).toBe('4120');
+    expect(compactScore('flicks', 4.314)).toBe('4.31');
+    expect(compactScore('tracking', 71.24)).toBe('71.2%');
+  });
+
+  it('row text: run and playlist', () => {
+    const now = new Date(2026, 11, 3, 18, 0);
+    const r = run({ at: new Date(2026, 11, 3, 14, 2).toISOString(), drill: 'flicks', score: 4.183, accuracy: 0.88, cm360: 34 });
+    const played = new Map([[r.id, { previous: null, pb: true }]]);
+    expect(rowText({ kind: 'run', run: r }, played, now)).toEqual({
+      date: '12-03 14:02',
+      name: 'flicks',
+      length: '30 s',
+      figure: '4.18',
+      unit: ' bits/s',
+      acc: '88.0%',
+      cm360: '34.0',
+      pb: true,
+      old: false,
+    });
+    const tr = rowText({ kind: 'run', run: run({ at: at(1), drill: 'tracking', score: 71.2, rules: 3 }) }, played, now);
+    expect([tr.figure, tr.unit, tr.acc, tr.pb, tr.old]).toEqual(['71.2', '%', '-', false, true]);
+    const p = playlist({ id: 'p9', at: new Date(2026, 11, 3, 9, 30).toISOString() });
+    const pt = rowText({ kind: 'playlist', result: p, total: 59.04 }, new Map([['p9', { previous: 50, pb: true }]]), now);
+    expect(pt).toEqual({ date: '12-03 09:30', name: 'warmup', length: '1:00', figure: '59.0', unit: '', acc: '90.0%', cm360: '34.0', pb: true, old: false });
+  });
+});
+
+describe('axes', () => {
+  it('nice y range around the data', () => {
+    expect(niceRange(3120, 4480)).toEqual({ min: 3000, max: 4500, ticks: [3000, 3500, 4000, 4500], digits: 0 });
+    expect(niceRange(3.9, 4.6)).toMatchObject({ min: 3.8, max: 4.6, digits: 1 });
+    // a single value is widened around itself
+    const one = niceRange(50, 50);
+    expect(one.min).toBeLessThan(50);
+    expect(one.max).toBeGreaterThan(50);
+    // never below zero for non-negative data
+    expect(niceRange(0.5, 90).min).toBe(0);
+    expect(niceRange(NaN, NaN)).toEqual({ min: 0, max: 1, ticks: [0, 1], digits: 0 });
+  });
+
+  it('run ticks: at most six, the first run kept unless crowded', () => {
+    expect(runTicks(1, 1)).toEqual([1]);
+    expect(runTicks(1, 5)).toEqual([1, 2, 3, 4, 5]);
+    expect(runTicks(1, 80)).toEqual([1, 20, 40, 60, 80]);
+    expect(runTicks(51, 250)).toEqual([51, 100, 150, 200, 250]);
+    for (const [a, b] of [[1, 7], [1, 1000], [3, 17], [101, 300]]) expect(runTicks(a, b).length).toBeLessThanOrEqual(6);
+  });
+});
