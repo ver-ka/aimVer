@@ -304,6 +304,16 @@ test('a custom display colour saves and a map colour theme button clears its ove
   await expect(page.getByTestId('display-accent')).toHaveValue(THEMES.aimver.accent);
 });
 
+test('picking a display theme clears custom map colours', async ({ page }) => {
+  await openDisplay(page);
+  await page.getByTestId('display-walls').fill('#102030');
+  await expect.poll(async () => (await storedDisplay(page))?.map.walls).toBe('#102030');
+  await page.getByTestId('display-theme-light').click();
+  await expect.poll(async () => (await storedDisplay(page))?.map).toEqual({ ...DEFAULT_DISPLAY.map, theme: 'light' });
+  await pressed(page, 'display-walls-theme');
+  await expect(page.getByTestId('display-walls')).toHaveValue(THEMES.light.walls);
+});
+
 test('display reset restores the defaults', async ({ page }) => {
   await openDisplay(page);
   await page.getByTestId('display-colour-blind-deuteranopia').click();

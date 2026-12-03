@@ -1,6 +1,6 @@
 import { DEFAULT_FOV, cm360FromSens, getGame, isValidPositive, sensFromCm360 } from '../../sens';
 import { MODE_TARGET } from '../../render/display';
-import { DEFAULT_DISPLAY, activeMouse, isHex, type ColourBlind, type DisplaySettings, type MouseProfile, type Settings } from '../../store';
+import { DEFAULT_DISPLAY, activeMouse, isHex, type ColourBlind, type DisplaySettings, type MapTheme, type MouseProfile, type Settings } from '../../store';
 
 import { CM360_MAX, CM360_MIN, DPI_MAX, DPI_MIN, FREE_FOV_MAX, FREE_FOV_MIN, VOLUME_MAX, VOLUME_MIN, inRange } from './bounds';
 
@@ -147,6 +147,11 @@ export function setOutlineColour(s: Settings, hex: string): Settings {
 
 export function setOutlineWidth(s: Settings, width: number): Settings {
   return Number.isInteger(width) && width >= 1 && width <= 4 ? withTarget(s, { outline: { ...s.display.target.outline, width } }) : s;
+}
+
+/** Picks a map theme: the custom map colours are cleared, so the room looks like the theme. */
+export function setMapTheme(s: Settings, theme: MapTheme): Settings {
+  return withMap(s, { theme, walls: null, floor: null, grid: null, accent: null });
 }
 
 /** A custom map colour, or null to follow the theme's. */

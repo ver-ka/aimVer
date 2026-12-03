@@ -121,7 +121,9 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
   camera.rotation.order = 'YXZ';
   camera.position.set(EYE.x, EYE.y, EYE.z);
 
-  scene.add(new HemisphereLight(theme.hi, theme.bg2, 1.5));
+  // The ground side of the light takes the floor's colour (setDisplay), so lit targets and scenery belong to the room.
+  const hemi = new HemisphereLight(theme.hi, THEMES.aimver.floor, 1.5);
+  scene.add(hemi);
   const sun = new DirectionalLight(0xffffff, 1.6);
   sun.position.set(4, 9, 6);
   scene.add(sun);
@@ -273,6 +275,7 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
       const { map } = d;
       paint(wallMat.color, map.walls);
       paint(floorMat.color, map.floor);
+      paint(hemi.groundColor, map.floor);
       paint(gridMat.color, map.grid);
       paint(wallGridMat.color, map.grid);
       paint(frameMat.color, map.accent);

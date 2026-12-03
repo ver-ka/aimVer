@@ -16,9 +16,11 @@ import {
   resetDisplay,
   setColourBlind,
   setMapColour,
+  setMapTheme,
   setOutlineColour,
   setOutlineWidth,
   setTargetColour,
+  withMap,
   setVolume,
   selectGame,
   setCm360,
@@ -330,6 +332,17 @@ describe('display', () => {
     const s = setMapColour(fresh(), 'accent', '#00ff00');
     expect(s.display.map.accent).toBe('#00ff00');
     expect(setMapColour(s, 'accent', null).display.map.accent).toBeNull();
+  });
+
+  it('picking a theme clears the custom map colours and keeps the rest', () => {
+    let s = fresh();
+    for (const key of ['walls', 'floor', 'grid', 'accent'] as const) s = setMapColour(s, key, '#102030');
+    s = withMap(s, { gridOn: false, scenery: false });
+    s.display.target.shading = 'flat';
+    const next = setMapTheme(s, 'light');
+    expect(next.display.map).toEqual({ theme: 'light', walls: null, floor: null, grid: null, accent: null, gridOn: false, scenery: false });
+    expect({ ...next, display: { ...next.display, map: s.display.map } }).toEqual(s);
+    expect(s.display.map.walls).toBe('#102030');
   });
 
   it('outline width is a whole number from 1 to 4', () => {

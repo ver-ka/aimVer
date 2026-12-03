@@ -3,7 +3,7 @@
 import { resolveDisplay, TARGET_SWATCHES } from '../../../render/display';
 import { COLOUR_BLIND, MAP_THEMES, type Settings } from '../../../store';
 import { updateSettings } from '../../components/useSettings';
-import { resetDisplay, setColourBlind, setMapColour, setOutlineColour, setOutlineWidth, setTargetColour, withMap, withTarget, type MapColour } from '../logic';
+import { resetDisplay, setColourBlind, setMapColour, setMapTheme, setOutlineColour, setOutlineWidth, setTargetColour, withMap, withTarget, type MapColour } from '../logic';
 import { DisplayPreview } from './DisplayPreview';
 
 const MAP_COLOURS: readonly MapColour[] = ['walls', 'floor', 'grid', 'accent'];
@@ -93,7 +93,7 @@ export function DisplaySection({ s }: { s: Settings }) {
       <div className="dhead">map</div>
       <div className="field in">
         theme
-        <Options id="theme" label="theme" options={MAP_THEMES.map((t) => [t, t] as const)} value={map.theme} onPick={(theme) => updateSettings((cur) => withMap(cur, { theme }))} />
+        <Options id="theme" label="theme" options={MAP_THEMES.map((t) => [t, t] as const)} value={map.theme} onPick={(theme) => updateSettings((cur) => setMapTheme(cur, theme))} />
       </div>
       <div className="dcolours">
         {MAP_COLOURS.map((key) => (
