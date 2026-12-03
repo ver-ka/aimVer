@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { formatScore } from '../../../game/setup';
 import { DRILL_IDS, LogWriter, Run, anglesTo, type DrillId } from '../../../sim';
 import { analyzeRun, consistencyOf, type RunAnalysis } from '../../../stats';
-import { bestDiff, formatDiff, lengthLabel, scoreParts, secondaryStats } from './stats';
+import { bestDiff, clockLabel, formatDiff, formatSignedDiff, lengthLabel, scoreParts, secondaryStats } from './stats';
 
 function analysis(drill: DrillId, over: Partial<RunAnalysis>): RunAnalysis {
   return {
@@ -165,5 +165,19 @@ describe('lengthLabel', () => {
     expect(lengthLabel(30000)).toBe('30 s');
     expect(lengthLabel(1500)).toBe('1.5 s');
     expect(lengthLabel(8000)).toBe('8 s');
+  });
+});
+
+describe('playlist labels', () => {
+  it('a playlist length as m:ss', () => {
+    expect(clockLabel(90000)).toBe('1:30');
+    expect(clockLabel(9000)).toBe('0:09');
+    expect(clockLabel(600000)).toBe('10:00');
+  });
+  it('a total difference at one decimal', () => {
+    const one = (v: number) => v.toFixed(1);
+    expect(formatSignedDiff(2.34, one)).toEqual({ text: '+2.3', sign: 1 });
+    expect(formatSignedDiff(-0.96, one)).toEqual({ text: '-1.0', sign: -1 });
+    expect(formatSignedDiff(0.04, one)).toEqual({ text: '0.0', sign: 0 });
   });
 });

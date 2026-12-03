@@ -65,7 +65,12 @@ export function bestDiff(previous: number | null, score: number): number | null 
  * rounds to zero has no sign and sign 0.
  */
 export function formatDiff(drill: DrillId, diff: number): { text: string; sign: 1 | -1 | 0 } {
-  const figure = formatScoreFigure(drill, Math.abs(diff));
+  return formatSignedDiff(diff, (v) => formatScoreFigure(drill, v));
+}
+
+/** A signed difference printed with `format` (applied to its size). Rounding to zero: no sign, sign 0. */
+export function formatSignedDiff(diff: number, format: (v: number) => string): { text: string; sign: 1 | -1 | 0 } {
+  const figure = format(Math.abs(diff));
   if (Number(figure) === 0) return { text: figure, sign: 0 };
   return diff > 0 ? { text: `+${figure}`, sign: 1 } : { text: `-${figure}`, sign: -1 };
 }
@@ -74,6 +79,12 @@ export function formatDiff(drill: DrillId, diff: number): { text: string; sign: 
 export function scoreParts(drill: DrillId, score: number): { figure: string; unit: string } {
   const figure = formatScoreFigure(drill, score);
   return { figure, unit: formatScore(drill, score).slice(figure.length) };
+}
+
+/** A playlist's planned length as m:ss: `1:30`, `0:09`. */
+export function clockLabel(ms: number): string {
+  const total = Math.round(ms / 1000);
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
 
 /** A run length as shown next to the drill name: `30 s`, `1.5 s`. */

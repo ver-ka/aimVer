@@ -14,18 +14,35 @@ import {
 import { presetHash, stepConfig, type Preset } from '../../../../preset';
 import type { Arena } from '../../../../render/arena';
 import { degPerCount } from '../../../../sens';
-import { Run, type DrillId } from '../../../../sim';
+import { Run, type DrillId, type RunLog } from '../../../../sim';
+import { analyzeRun, type RunAnalysis } from '../../../../stats';
 import { activeMouse, bestPlaylistTotal, findPreset, savePlaylist, type Settings } from '../../../../store';
 import { CountdownHud, Hud } from '../../../components/Hud';
 import { elementsOrUnlock, lockForRun, randomSeed, readMode, sessionDeps, usePlayEngine, usePlayKeys, type Mode, type View } from '../../engine';
-import { ResultPanel, Stage, StartOverlay, Stat } from '../../ui';
+import { PlaylistResult, type StepRow } from '../../result/PlaylistResult';
+import { RunResultPanel } from '../../result/RunDetail';
+import { clockLabel } from '../../result/stats';
+import { Stage, StartOverlay } from '../../ui';
 import { getSettings } from '../../../components/useSettings';
 
 interface ResultView {
-  rows: { drill: DrillId; score: number; rating: number }[];
+  rows: StepRow[];
   total: number;
   best: number | null;
+  /** The best total before this playlist, once read; null without one. */
+  previous: number | null;
   newBest: boolean;
+  /** Planned length of the whole playlist. */
+  plannedMs: number;
+}
+
+/** A step analysed from its log, after the playlist; null if the analysis fails (the step then shows its numbers alone). */
+function analysisOf(log: RunLog): RunAnalysis | null {
+  try {
+    return analyzeRun(log);
+  } catch {
+    return null;
+  }
 }
 
 /** Score with its unit: points, bits/s or percent. */
@@ -105,8 +122,16 @@ function PresetPlayer({ preset, mode }: { preset: Preset; mode: Mode }) {
       }
       const steps = end.steps.map((s) => ({ drill: s.result.drill, score: s.result.score, plannedMs: s.cfg.durationMs }));
       const { ratings, total } = ratePlaylist(steps);
-      const rows = steps.map((s, i) => ({ drill: s.drill, score: s.score, rating: ratings[i] }));
-      setResult({ rows, total, best: null, newBest: false });
+      const rows: StepRow[] = end.steps.map((s, i) => ({
+        drill: s.result.drill,
+        score: s.result.score,
+        scoreText: scoreWithUnit(s.result.drill, s.result.score),
+        accuracy: s.result.accuracy,
+        rating: ratings[i],
+        analysis: analysisOf(s.log),
+      }));
+      const plannedMs = steps.reduce((sum, s) => sum + s.plannedMs, 0);
+      setResult({ rows, total, best: null, previous: null, newBest: false, plannedMs });
       setView('result');
       const previous = await bestPlaylistTotal(hash);
       const ids = { playlist: crypto.randomUUID(), runs: end.steps.map(() => crypto.randomUUID()) };
@@ -115,7 +140,7 @@ function PresetPlayer({ preset, mode }: { preset: Preset; mode: Mode }) {
       if (engineRef.current?.runId !== runId) return;
       const { best: shown, newBest } = bestAfterSave(previous, total, saved);
       setBest(shown);
-      setResult({ rows, total, best: shown, newBest });
+      setResult({ rows, total, best: shown, previous, newBest, plannedMs });
     },
     [engineRef, lastAbortAtRef, hash, preset],
   );
@@ -182,7 +207,7 @@ function PresetPlayer({ preset, mode }: { preset: Preset; mode: Mode }) {
             primary={primary}
             secondary={secondary}
             step={step}
-            hidden={counting}
+            hidden={counting || view === 'result'}
           />
           <CountdownHud drill={countdownDrill} seconds={countdownSeconds} visible={counting && view === 'playing'} />
         </>
@@ -192,28 +217,9 @@ function PresetPlayer({ preset, mode }: { preset: Preset; mode: Mode }) {
         <StartOverlay heading={preset.name} ready={ready} onStart={startNow} best={best === null ? null : formatRating(best)} />
       )}
       {view === 'result' && result && (
-        <ResultPanel heading={preset.name} onRestart={startNow}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'auto auto auto', columnGap: 34, rowGap: 8, fontSize: 14 }}>
-            {result.rows.map((r, i) => (
-              <div key={i} data-testid="result-row" style={{ display: 'contents' }}>
-                <span style={{ color: 'var(--dim)' }}>{r.drill}</span>
-                <span style={{ color: 'var(--fg)', textAlign: 'right' }}>{scoreWithUnit(r.drill, r.score)}</span>
-                <span data-testid="result-rating" style={{ color: 'var(--hi)', textAlign: 'right' }}>
-                  {formatRating(r.rating)}
-                </span>
-              </div>
-            ))}
-          </div>
-          <div style={{ display: 'flex', gap: 34 }}>
-            <Stat label="total" value={formatRating(result.total)} testId="result-total" />
-            <Stat
-              label={result.newBest ? 'new best' : 'best'}
-              value={result.best === null ? '-' : formatRating(result.best)}
-              testId="result-best"
-              accent={result.newBest}
-            />
-          </div>
-        </ResultPanel>
+        <RunResultPanel heading={preset.name} note={clockLabel(result.plannedMs)} onRestart={startNow}>
+          <PlaylistResult rows={result.rows} total={result.total} best={result.best} previous={result.previous} newBest={result.newBest} />
+        </RunResultPanel>
       )}
     </Stage>
   );

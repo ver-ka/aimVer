@@ -1,4 +1,4 @@
-import { expect } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { stepConfig, type Preset } from '../src/preset';
 import { degPerCount } from '../src/sens';
 import { anglesTo, Run } from '../src/sim';
@@ -24,4 +24,18 @@ export function firstStepHits(preset: Preset, seed: number, n: number): [number,
   }
   expect(mirror.result().hits).toBe(n);
   return script;
+}
+
+/** The result view's text is labels and numbers: no sentence punctuation, titles or wordy labels. */
+export async function noSentences(page: Page): Promise<void> {
+  const view = page.getByTestId('result');
+  const text = await view.innerText();
+  // a full stop may only sit inside a number
+  expect(text).not.toMatch(/\.(?!\d)|!|\?|;/);
+  await expect(view.locator('[title]')).toHaveCount(0);
+  await expect(view.locator('title')).toHaveCount(0);
+  const labels = await view
+    .locator('[placeholder], [aria-label]')
+    .evaluateAll((els) => els.flatMap((e) => [e.getAttribute('placeholder'), e.getAttribute('aria-label')]).filter((v): v is string => v !== null));
+  for (const label of labels) expect(label).toMatch(/^[a-z0-9 -]{1,24}$/);
 }

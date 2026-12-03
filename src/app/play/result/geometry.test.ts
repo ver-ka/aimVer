@@ -14,6 +14,7 @@ import {
   linear,
   mapDots,
   monotoneTangents,
+  sparkPath,
   xTicks,
   yAxis,
 } from './geometry';
@@ -413,5 +414,21 @@ describe("the main line ends on the run's own number", () => {
         else expect(flick.value).toBe('-');
       } else expect(last).toBeCloseTo(a.killsPerSec, 9);
     }
+  });
+});
+
+describe('sparkPath', () => {
+  it('the main line inside the box, nothing without points', () => {
+    const a = analysis({ endedAtMs: 4000, seconds: [sec(0, 2, 0), sec(1, 4, 0), sec(2, 2, 0), sec(3, 4, 0)] });
+    const d = sparkPath(a, 80, 20);
+    expect(d.startsWith('M')).toBe(true);
+    const nums = d.replace(/[MC]/g, ' ').trim().split(/\s+/).map(Number);
+    for (let i = 0; i < nums.length; i += 2) {
+      expect(nums[i]).toBeGreaterThanOrEqual(2);
+      expect(nums[i]).toBeLessThanOrEqual(78);
+      expect(nums[i + 1]).toBeGreaterThanOrEqual(2);
+      expect(nums[i + 1]).toBeLessThanOrEqual(18);
+    }
+    expect(sparkPath(analysis({ endedAtMs: 0, seconds: [] }), 80, 20)).toBe('');
   });
 });

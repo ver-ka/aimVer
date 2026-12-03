@@ -284,3 +284,10 @@ export function mapDots(clicks: readonly ClickStat[]): MapDot[] {
   }
   return out;
 }
+
+/** A step's sparkline: the graph's main line in a w x h box (no axes), `pad` px in from the edges; empty without points. */
+export function sparkPath(a: RunAnalysis, w: number, h: number, pad = 2): string {
+  const m = graphModel(a);
+  if (m.main.length === 0) return '';
+  return curvePath(m.main, linear(0, m.endS, pad, w - pad), linear(0, m.yMax, h - pad, pad));
+}

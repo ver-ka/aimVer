@@ -18,14 +18,6 @@ const panel: React.CSSProperties = {
 const title: React.CSSProperties = { margin: '0 0 6px', fontSize: 30, color: 'var(--hi)', fontWeight: 500 };
 const homeLink: React.CSSProperties = { display: 'inline-block', marginTop: 14, color: 'var(--dim)', textDecoration: 'none', fontSize: 12 };
 const keyStyle: React.CSSProperties = { color: 'var(--fg)', fontWeight: 500 };
-const button: React.CSSProperties = {
-  font: 'inherit',
-  color: 'var(--hi)',
-  background: 'var(--bg3)',
-  border: '1px solid var(--line)',
-  padding: '6px 18px',
-  cursor: 'pointer',
-};
 
 /** The arena canvas, the crosshair layer, the HUD, and the overlay or result view (`children`) above them. */
 export function Stage({
@@ -97,35 +89,6 @@ export function StartOverlay(props: { heading: string; ready: boolean; onStart: 
           </p>
         )}
       </div>
-    </div>
-  );
-}
-
-/** The result view's frame: heading, the page's own content, restart and home. */
-export function ResultPanel(props: { heading: string; onRestart: () => void; children: ReactNode }) {
-  return (
-    <div data-testid="result" style={{ ...fill, ...panel }}>
-      <div style={{ display: 'grid', gap: 18, justifyItems: 'center' }}>
-        <h1 style={title}>{props.heading}</h1>
-        {props.children}
-        <button type="button" onClick={props.onRestart} style={button}>
-          restart
-        </button>
-        <Link href="/" style={homeLink}>
-          home
-        </Link>
-      </div>
-    </div>
-  );
-}
-
-export function Stat(props: { label: string; value: string; testId: string; accent?: boolean }) {
-  return (
-    <div style={{ textAlign: 'center', fontSize: 11, textTransform: 'uppercase', letterSpacing: 1.2, color: props.accent ? 'var(--green)' : 'var(--dim)' }}>
-      {props.label}
-      <b data-testid={props.testId} style={{ display: 'block', fontSize: 26, letterSpacing: 0, fontWeight: 500, textTransform: 'none', color: 'var(--hi)' }}>
-        {props.value}
-      </b>
     </div>
   );
 }

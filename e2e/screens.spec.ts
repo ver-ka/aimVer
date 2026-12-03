@@ -1,7 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import path from 'node:path';
 import { degPerCount } from '../src/sens';
-import { EYE, RULES_VERSION, Run, anglesTo, angularRadiusDeg, mulberry32, trackingAim, type DrillId } from '../src/sim';
+import { BUILTIN_PRESETS, repairPreset, stepConfig, type Preset } from '../src/preset';
+import { EYE, RULES_VERSION, Run, anglesTo, angularRadiusDeg, mulberry32, trackingAim, type DrillId, type RunConfig } from '../src/sim';
 import { DEFAULT_SETTINGS } from '../src/store';
 
 // Screenshots of the result view for review, not assertions: skipped unless SCREENS names the
@@ -31,9 +32,10 @@ function moveTo(run: Run, evs: Ev[], t: number, yaw: number, pitch: number): voi
 }
 
 /** A clicking run: a target every so often, hit a little low-left of centre, sometimes overshot first. */
-function clickScript(drill: DrillId, ms: number): { evs: Ev[]; score: number } {
-  const rand = mulberry32(99);
-  const run = new Run({ drill, seed: SEED, durationMs: ms, degPerCount: K });
+function clickScript(cfg: RunConfig, salt = 0): { evs: Ev[]; score: number } {
+  const { drill, durationMs: ms } = cfg;
+  const rand = mulberry32(99 + salt);
+  const run = new Run(cfg);
   const evs: Ev[] = [];
   const gap = drill === 'gridshot' ? [170, 170] : drill === 'precision' ? [380, 320] : [480, 360];
   const missP = drill === 'precision' ? 0.18 : 0.12;
@@ -74,16 +76,27 @@ function clickScript(drill: DrillId, ms: number): { evs: Ev[]; score: number } {
 }
 
 /** Tracking: follow the target with a short lag and a slow wandering drift that sometimes slips off. */
-function trackScript(ms: number): { evs: Ev[]; score: number } {
-  const run = new Run({ drill: 'tracking', seed: SEED, durationMs: ms, degPerCount: K });
+function trackScript(cfg: RunConfig): { evs: Ev[]; score: number } {
+  const ms = cfg.durationMs;
+  const run = new Run(cfg);
   const evs: Ev[] = [];
   for (let t = 4; t < ms - 20; t += 8) {
-    const a = trackingAim(SEED, Math.max(0, t - 30));
+    const a = trackingAim(cfg.seed, Math.max(0, t - 30), cfg.params);
     const dy = 1.15 * Math.sin(t / 610) + 0.95 * Math.sin(t / 1730 + 1.3) + 0.35 * Math.sin(t / 233);
     const dp = 0.6 * Math.sin(t / 940 + 0.4) + 0.25 * Math.sin(t / 310);
     moveTo(run, evs, t, a.yaw + dy, a.pitch + dp);
   }
   return { evs, score: run.result().score };
+}
+
+/** A single-drill run's config as the play page builds it in test mode. */
+function cfgOf(drill: DrillId, ms: number): RunConfig {
+  return { drill, seed: SEED, durationMs: ms, degPerCount: K };
+}
+
+/** A realistic script for any step. */
+function scriptFor(cfg: RunConfig, salt = 0): { evs: Ev[]; score: number } {
+  return cfg.drill === 'tracking' ? trackScript(cfg) : clickScript(cfg, salt);
 }
 
 /** Puts a previous best into the store, as a saved single-drill run of this length. */
@@ -191,7 +204,7 @@ const RUN_MS = 10000;
 
 for (const drill of ['gridshot', 'flicks', 'precision', 'tracking'] as const) {
   test(`${drill} result`, async ({ page }) => {
-    const { evs, score } = drill === 'tracking' ? trackScript(RUN_MS) : clickScript(drill, RUN_MS);
+    const { evs, score } = scriptFor(cfgOf(drill, RUN_MS));
     await page.goto(`/play/${drill}?e2e=1&seed=${SEED}&ms=${RUN_MS}`);
     const previous = drill === 'gridshot' || drill === 'precision' ? Math.round(score * 1.08) : drill === 'tracking' ? Math.min(100, score + 4.6) : score * 1.08;
     await seedBest(page, drill, RUN_MS, previous);
@@ -202,7 +215,7 @@ for (const drill of ['gridshot', 'flicks', 'precision', 'tracking'] as const) {
 }
 
 test('gridshot new best', async ({ page }) => {
-  const { evs, score } = clickScript('gridshot', RUN_MS);
+  const { evs, score } = scriptFor(cfgOf('gridshot', RUN_MS));
   await page.goto(`/play/gridshot?e2e=1&seed=${SEED}&ms=${RUN_MS}`);
   await seedBest(page, 'gridshot', RUN_MS, Math.round(score * 0.91));
   await play(page, evs, RUN_MS);
@@ -223,9 +236,94 @@ for (const [drill, s] of [
 ] as const) {
   test(`${drill} ${s} s`, async ({ page }) => {
     const ms = s * 1000;
-    const { evs } = drill === 'tracking' ? trackScript(ms) : clickScript(drill, ms);
+    const { evs } = scriptFor(cfgOf(drill, ms));
     await page.goto(`/play/${drill}?e2e=1&seed=${SEED}&ms=${ms}`);
     await play(page, evs, ms);
     await shoot(page, `${drill}-${s}s`, false);
   });
 }
+
+// Playlists: every step's script is sent the moment that step's session attaches to the input.
+
+const PL_SEED = 5;
+const CD = 300;
+
+/** Plays a whole preset from inside the page: each step's script as its session starts, then waits for the result. */
+async function playPreset(page: Page, preset: Preset): Promise<void> {
+  const scripts = preset.steps.map((_, i) => scriptFor(stepConfig(preset, i, PL_SEED, K), i).evs);
+  const lens = preset.steps.map((s) => s.durationMs);
+  await expect(page.getByText('click to start')).toBeVisible();
+  await page.evaluate(
+    ({ scripts, lens }) => {
+      const input = window.__aimverInput!;
+      const setSink = input.setSink.bind(input);
+      let step = 0;
+      input.setSink = (sink) => {
+        setSink(sink);
+        if (!sink || step >= scripts.length) return;
+        const i = step++;
+        const t0 = performance.now();
+        if (i === 0) input.emitMove(t0, 0, 0); // the sample dropped after the lock
+        for (const [t, kind, dx, dy] of scripts[i]) {
+          if (kind === 0) input.emitMove(t0 + t, dx, dy);
+          else input.emitDown(t0 + t);
+        }
+        input.emitMove(t0 + lens[i] + 5, 0, 0);
+      };
+      (document.querySelector('[data-testid="overlay"]') as HTMLElement).click();
+    },
+    { scripts, lens },
+  );
+  await expect(page.getByTestId('result')).toBeVisible({ timeout: 10000 + preset.steps.length * (CD + 1500) });
+  await expect(page.getByTestId('result-best')).not.toHaveText('-');
+  await page.waitForTimeout(200);
+}
+
+test('playlist result: warmup', async ({ page }) => {
+  const warmup = BUILTIN_PRESETS.find((p) => p.id === 'builtin-warmup')!;
+  await page.goto(`/play/custom/builtin-warmup?e2e=1&seed=${PL_SEED}&cd=${CD}`);
+  await playPreset(page, warmup);
+  await page.screenshot({ path: path.join(DIR!, 'playlist-warmup-1440.png'), fullPage: true });
+  await expectNoScroll(page);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: path.join(DIR!, 'playlist-warmup-1280.png'), fullPage: true });
+  await expectNoScroll(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByTestId('result-row').nth(1).click();
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: path.join(DIR!, 'playlist-warmup-row2-1440.png'), fullPage: true });
+  await page.getByTestId('result-row').nth(2).click();
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: path.join(DIR!, 'playlist-warmup-row3-1440.png'), fullPage: true });
+  await page.getByTestId('result-row').nth(0).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: path.join(DIR!, 'playlist-warmup-390.png'), fullPage: true });
+  const tall = await page.getByTestId('result').evaluate((el) => el.scrollHeight);
+  await page.setViewportSize({ width: 390, height: Math.max(844, tall) });
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: path.join(DIR!, 'playlist-warmup-390-full.png'), fullPage: true });
+});
+
+test('playlist result: twelve steps', async ({ page }) => {
+  const drills: DrillId[] = ['gridshot', 'flicks', 'precision', 'tracking'];
+  const entry = {
+    id: 'twelve',
+    name: 'long haul',
+    steps: Array.from({ length: 12 }, (_, i) => ({ drill: drills[i % 4], durationMs: 10000 + (i % 3) * 5000 })),
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-01T00:00:00.000Z',
+  };
+  const preset = repairPreset(entry, 'twelve', entry.createdAt)!;
+  await page.addInitScript((list) => localStorage.setItem('aimver.presets.v1', JSON.stringify(list)), [entry]);
+  await page.goto(`/play/custom/twelve?e2e=1&seed=${PL_SEED}&cd=${CD}`);
+  await playPreset(page, preset);
+  await page.screenshot({ path: path.join(DIR!, 'playlist-twelve-1440.png'), fullPage: true });
+  const tall = await page.getByTestId('result').evaluate((el) => el.scrollHeight);
+  if (tall > 900) {
+    await page.setViewportSize({ width: 1440, height: tall });
+    await page.waitForTimeout(150);
+    await page.screenshot({ path: path.join(DIR!, 'playlist-twelve-1440-full.png'), fullPage: true });
+  }
+});

@@ -10,7 +10,8 @@ import { analyzeRun, type RunAnalysis } from '../../../stats';
 import { activeMouse, bestScore, saveRun, type Settings } from '../../../store';
 import { Hud } from '../../components/Hud';
 import { elementsOrUnlock, lockForRun, randomSeed, readMode, sessionDeps, usePlayEngine, usePlayKeys, type View } from '../engine';
-import { RunDetail, RunResultPanel } from '../result/RunDetail';
+import { ResultNumbers, RunDetail, RunResultPanel } from '../result/RunDetail';
+import { lengthLabel } from '../result/stats';
 import { Stage, StartOverlay } from '../ui';
 import { getSettings } from '../../components/useSettings';
 
@@ -139,15 +140,19 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
         <StartOverlay heading={drill} ready={ready} onStart={startNow} best={best === null ? null : formatScore(drill, best)} />
       )}
       {view === 'result' && result && (
-        <RunResultPanel heading={result.drill} durationMs={result.durationMs} onRestart={startNow}>
+        <RunResultPanel heading={result.drill} note={lengthLabel(result.durationMs)} onRestart={startNow}>
           <RunDetail
-            drill={result.drill}
-            score={result.score}
-            accuracy={result.accuracy}
-            best={result.best}
-            previous={result.previous}
-            newBest={result.newBest}
             analysis={result.analysis}
+            numbers={
+              <ResultNumbers
+                drill={result.drill}
+                score={result.score}
+                accuracy={result.accuracy}
+                best={result.best}
+                previous={result.previous}
+                newBest={result.newBest}
+              />
+            }
           />
         </RunResultPanel>
       )}

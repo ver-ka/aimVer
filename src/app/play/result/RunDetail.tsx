@@ -7,10 +7,10 @@ import type { DrillId } from '../../../sim';
 import type { RunAnalysis } from '../../../stats';
 import { HitMap } from './HitMap';
 import { RunGraph } from './RunGraph';
-import { bestDiff, formatDiff, lengthLabel, scoreParts, secondaryStats } from './stats';
+import { bestDiff, formatDiff, scoreParts, secondaryStats } from './stats';
 
-// The single-drill result view, in parts the playlist result can reuse: the big numbers, the run
-// graph, the hit map and the secondary row. Styles: `.rv-*` in ui.css.
+// The result views' parts, shared by the single-drill and the playlist result: the big numbers, the
+// run graph, the hit map and the secondary row. Styles: `.rv-*` in ui.css.
 
 const COUNT_MS = 400;
 
@@ -19,14 +19,15 @@ function reducedMotion(): boolean {
 }
 
 /**
- * The score, counting up from 0 once on mount (not under reduced motion). The element with the test
- * id always holds the final text and sets the width; while counting it is hidden under the
- * counter, which is written straight to the DOM per frame.
+ * A big number counting up from 0 once on mount (not under reduced motion). The element with the
+ * test id always holds the final text (`format(value)` then `unit`) and sets the width; while
+ * counting it is hidden under the counter, which is written straight to the DOM per frame. On a new
+ * best it settles in yellow when the count ends.
  */
-function Score({ drill, score, newBest, testId }: { drill: DrillId; score: number; newBest: boolean; testId: string }) {
-  const { figure, unit } = scoreParts(drill, score);
+export function CountUp(props: { value: number; format: (v: number) => string; unit?: string; newBest: boolean; testId: string }) {
+  const { value, format, unit = '', newBest, testId } = props;
   const counter = useRef<HTMLSpanElement>(null);
-  const [counting, setCounting] = useState(() => !reducedMotion() && score !== 0);
+  const [counting, setCounting] = useState(() => !reducedMotion() && value !== 0);
 
   useEffect(() => {
     if (!counting) return;
@@ -35,27 +36,45 @@ function Score({ drill, score, newBest, testId }: { drill: DrillId; score: numbe
     const step = (now: number) => {
       const p = Math.min(1, (now - t0) / COUNT_MS);
       const eased = 1 - (1 - p) ** 3;
-      if (counter.current) counter.current.textContent = formatScoreFigure(drill, score * eased);
+      if (counter.current) counter.current.textContent = format(value * eased);
       if (p < 1) id = requestAnimationFrame(step);
       else setCounting(false);
     };
     id = requestAnimationFrame(step);
     return () => cancelAnimationFrame(id);
-  }, [counting, drill, score]);
+  }, [counting, format, value]);
 
   return (
     <span className="rv-score">
       <b data-testid={testId} className={newBest && !counting ? 'rv-final rv-pb' : 'rv-final'} style={counting ? { visibility: 'hidden' } : undefined}>
-        {figure}
+        {format(value)}
         {unit && <span className="rv-unit">{unit}</span>}
       </b>
       {counting && (
         <span className="rv-counter" aria-hidden="true">
-          <span ref={counter}>{formatScoreFigure(drill, 0)}</span>
+          <span ref={counter}>{format(0)}</span>
           {unit && <span className="rv-unit">{unit}</span>}
         </span>
       )}
     </span>
+  );
+}
+
+/** `best` or `new best`, the best (test id `result-best`) and the signed difference (`result-diff`). */
+export function BestLine(props: { best: string; newBest: boolean; diff: { text: string; sign: 1 | -1 | 0 } | null }) {
+  const { diff } = props;
+  return (
+    <div className="rv-best">
+      <span className={props.newBest ? 'rv-label rv-pblabel' : 'rv-label'}>{props.newBest ? 'new best' : 'best'}</span>
+      <span className="rv-bestrow">
+        <b data-testid="result-best">{props.best}</b>
+        {diff && (
+          <span data-testid="result-diff" className={diff.sign > 0 ? 'rv-diff rv-up' : diff.sign < 0 ? 'rv-diff rv-down' : 'rv-diff'}>
+            {diff.text}
+          </span>
+        )}
+      </span>
+    </div>
   );
 }
 
@@ -74,12 +93,12 @@ export interface ResultNumbersProps {
 export function ResultNumbers(props: ResultNumbersProps) {
   const { drill } = props;
   const diff = bestDiff(props.previous, props.score);
-  const d = diff === null ? null : formatDiff(drill, diff);
+  const { unit } = scoreParts(drill, props.score);
   return (
     <div className="rv-nums">
       <div className="rv-big">
         <span className="rv-label">{drill === 'tracking' ? 'on target' : 'score'}</span>
-        <Score drill={drill} score={props.score} newBest={props.newBest} testId="result-score" />
+        <CountUp value={props.score} format={FIGURE[drill]} unit={unit} newBest={props.newBest} testId="result-score" />
       </div>
       {drill !== 'tracking' && (
         <div className="rv-big rv-acc">
@@ -87,20 +106,18 @@ export function ResultNumbers(props: ResultNumbersProps) {
           <b data-testid="result-accuracy">{`${(props.accuracy * 100).toFixed(1)}%`}</b>
         </div>
       )}
-      <div className="rv-best">
-        <span className={props.newBest ? 'rv-label rv-pblabel' : 'rv-label'}>{props.newBest ? 'new best' : 'best'}</span>
-        <span className="rv-bestrow">
-          <b data-testid="result-best">{props.best === null ? '-' : formatScore(drill, props.best)}</b>
-          {d && (
-            <span data-testid="result-diff" className={d.sign > 0 ? 'rv-diff rv-up' : d.sign < 0 ? 'rv-diff rv-down' : 'rv-diff'}>
-              {d.text}
-            </span>
-          )}
-        </span>
-      </div>
+      <BestLine best={props.best === null ? '-' : formatScore(drill, props.best)} newBest={props.newBest} diff={diff === null ? null : formatDiff(drill, diff)} />
     </div>
   );
 }
+
+/** Stable formatters per drill, so the count-up's effect does not restart on a re-render. */
+const FIGURE: Record<DrillId, (v: number) => string> = {
+  gridshot: (v) => formatScoreFigure('gridshot', v),
+  flicks: (v) => formatScoreFigure('flicks', v),
+  precision: (v) => formatScoreFigure('precision', v),
+  tracking: (v) => formatScoreFigure('tracking', v),
+};
 
 /** The drill's secondary numbers, label over number. */
 export function RunStats({ analysis }: { analysis: RunAnalysis }) {
@@ -119,14 +136,18 @@ export function RunStats({ analysis }: { analysis: RunAnalysis }) {
   );
 }
 
-/** Numbers, graph and (clicking drills) hit map side by side, the secondary row below. */
-export function RunDetail(props: ResultNumbersProps & { analysis: RunAnalysis | null }) {
+/**
+ * The left column (`numbers`), graph and (clicking drills) hit map side by side, the secondary row
+ * below. `compact` is the shorter row the playlist result uses under its table.
+ */
+export function RunDetail(props: { analysis: RunAnalysis | null; numbers: ReactNode; compact?: boolean }) {
   const { analysis } = props;
   const map = analysis !== null && analysis.drill !== 'tracking';
+  const cls = ['rv-main', map ? '' : 'rv-nomap', props.compact ? 'rv-compact' : ''].filter(Boolean).join(' ');
   return (
     <div className="rv-body">
-      <div className={map ? 'rv-main' : 'rv-main rv-nomap'}>
-        <ResultNumbers {...props} />
+      <div className={cls}>
+        {props.numbers}
         {analysis && <RunGraph analysis={analysis} />}
         {map && <HitMap analysis={analysis} />}
       </div>
@@ -135,14 +156,14 @@ export function RunDetail(props: ResultNumbersProps & { analysis: RunAnalysis | 
   );
 }
 
-/** The result view's frame over the arena: drill and length, the page's content, restart and home. */
-export function RunResultPanel(props: { heading: string; durationMs: number; onRestart: () => void; children: ReactNode }) {
+/** The result view's frame: heading and a dim note (length), the page's content, restart and home. */
+export function RunResultPanel(props: { heading: string; note: string; onRestart: () => void; children: ReactNode }) {
   return (
     <div data-testid="result" className="rv">
       <div className="rv-wrap">
         <header className="rv-head">
           <h1>{props.heading}</h1>
-          <span className="rv-len">{lengthLabel(props.durationMs)}</span>
+          <span className="rv-len">{props.note}</span>
         </header>
         {props.children}
         <div className="rv-ctl">

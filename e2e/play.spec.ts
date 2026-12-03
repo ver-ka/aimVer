@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { degPerCount } from '../src/sens';
 import { anglesTo, Run, RULES_VERSION, type DrillId } from '../src/sim';
 import { DEFAULT_SETTINGS } from '../src/store';
+import { noSentences } from './helpers';
 
 /** Short run for tests that only wait for the result. */
 const MS = 1500;
@@ -79,20 +80,6 @@ function emitHits(page: Page, moves: [number, number][], prime = false): Promise
 /** A click where the last hit target was: it has moved, so this misses. */
 function emitMiss(page: Page): Promise<void> {
   return page.evaluate(() => window.__aimverInput!.emitDown(performance.now()));
-}
-
-/** The result view's text is labels and numbers: no sentence punctuation, titles or wordy labels. */
-async function noSentences(page: Page): Promise<void> {
-  const view = page.getByTestId('result');
-  const text = await view.innerText();
-  // a full stop may only sit inside a number
-  expect(text).not.toMatch(/\.(?!\d)|!|\?|;/);
-  await expect(view.locator('[title]')).toHaveCount(0);
-  await expect(view.locator('title')).toHaveCount(0);
-  const labels = await view
-    .locator('[placeholder], [aria-label]')
-    .evaluateAll((els) => els.flatMap((e) => [e.getAttribute('placeholder'), e.getAttribute('aria-label')]).filter((v): v is string => v !== null));
-  for (const label of labels) expect(label).toMatch(/^[a-z0-9 -]{1,24}$/);
 }
 
 /** The run graph has been drawn, with its axis label. */

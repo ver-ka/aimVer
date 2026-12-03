@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { BUILTIN_PRESETS } from '../src/preset';
-import { firstStepHits } from './helpers';
+import { firstStepHits, noSentences } from './helpers';
 
 /** Step length: long enough that scripted input never races the end of a step on a loaded machine. */
 const MS = 3000;
@@ -83,6 +83,33 @@ test('warmup plays its three steps to a result with a total, which becomes the b
   await expect(page.getByTestId('result-best')).toHaveText(totalText);
   await expect(page.getByTestId('result')).toContainText('new best');
   await expect(page.getByRole('button', { name: 'restart' })).toBeVisible();
+
+  // a sparkline per row; the first step's detail below, then the others by click and by keyboard
+  await expect(page.getByTestId('result-spark')).toHaveCount(3);
+  await expect(rows.nth(0)).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('graph-label')).toHaveText('kills/s');
+  await expect(page.getByTestId('step-score')).toHaveText('200');
+  await expect(page.getByTestId('result-hitmap')).toBeVisible();
+  await expect(page.getByTestId('result-step').getByTestId('hitmap-hit')).toHaveCount(2);
+  await rows.nth(1).click();
+  await expect(rows.nth(1)).toHaveAttribute('aria-pressed', 'true');
+  await expect(rows.nth(0)).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByTestId('graph-label')).toHaveText('flick ms');
+  await expect(page.getByTestId('result-stat-flick')).toBeVisible();
+  await page.keyboard.press('ArrowDown');
+  await expect(rows.nth(2)).toHaveAttribute('aria-pressed', 'true');
+  await expect(rows.nth(2)).toBeFocused();
+  await expect(page.getByTestId('graph-label')).toHaveText('on target %');
+  await expect(page.getByTestId('result-hitmap')).toHaveCount(0);
+  await expect(page.getByTestId('step-accuracy')).toHaveCount(0);
+  await page.keyboard.press('ArrowUp');
+  await expect(page.getByTestId('graph-label')).toHaveText('flick ms');
+  await rows.nth(0).focus();
+  await page.keyboard.press('Enter');
+  await expect(rows.nth(0)).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('graph-label')).toHaveText('kills/s');
+  await noSentences(page);
+
   expect(await storeCount(page, 'playlists')).toBe(1);
   expect(await storeCount(page, 'runs')).toBe(3);
 
@@ -137,4 +164,5 @@ test('a failed save still shows the result, without a new best', async ({ page }
   await page.waitForTimeout(500);
   await expect(page.getByTestId('result')).not.toContainText('new best');
   await expect(page.getByTestId('result-best')).toHaveText('-');
+  await expect(page.getByTestId('result-diff')).toHaveCount(0);
 });
