@@ -133,6 +133,11 @@ describe('clusters params', () => {
     expect(clustersFit({ ...defaults, total: over })).toBe(false);
     expect(resolveParams('clusters', { total: over })).toEqual(defaults);
     expect(resolveParams('clusters', { total: over - 3 })).toEqual({ ...defaults, total: over - 3 });
+    // Valid sizes and spreads with too many targets: only the count goes back.
+    expect(clustersFit({ ...defaults, total: 300, spreadYawDeg: 30 })).toBe(false);
+    expect(clustersFit({ ...defaults, spreadYawDeg: 30 })).toBe(true);
+    expect(resolveParams('clusters', { total: 300, spreadYawDeg: 30 })).toEqual({ ...defaults, spreadYawDeg: 30 });
+    expect(resolveParams('clusters', { total: 300, radius2: 0.55 })).toEqual({ ...defaults, radius2: 0.55 });
     // Small targets fit the most.
     const small = { total: 300, radius1: 0.1, radius2: 0.15, radius3: 0.05 };
     expect(resolveParams('clusters', small)).toEqual({ ...defaults, ...small });

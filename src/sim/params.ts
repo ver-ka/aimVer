@@ -154,10 +154,11 @@ export const PARAM_BOUNDS: { [D in DrillId]: { [K in keyof DrillParamsOf[D]]: Pa
  *   then raised to 2.2 radius if below it; if that raise breaks the view or the floor, cols, rows,
  *   spacingX, spacingY and radius fall back to the defaults together. Then live is clamped to
  *   cols * rows - 1 so a hit target always has a free cell to move to.
- * - clusters: every wave must fit its room (see clustersFit); if one does not, the three radii,
- *   distance and both spreads fall back to the defaults together, and if a wave still does not fit
- *   (too many targets for the default sizes), total too. Then spreadYawDeg and spreadPitchDeg are
- *   reduced to the most any wave can use (see waveRoom), which moves no target.
+ * - clusters: every wave must fit its room (see clustersFit); if one does not, total alone falls
+ *   back to the default if that makes every wave fit; else the three radii, distance and both spreads
+ *   fall back to the defaults together (total kept), and if a wave still does not fit (too many
+ *   targets for the default sizes), total too. Then spreadYawDeg and spreadPitchDeg are reduced to
+ *   the most any wave can use (see waveRoom), which moves no target.
  */
 export function resolveParams<D extends DrillId>(drill: D, partial?: Partial<DrillParamsOf[D]>): DrillParamsOf[D] {
   const def = DEFAULT_PARAMS[drill] as unknown as Record<string, number>;
@@ -219,8 +220,14 @@ export function resolveParams<D extends DrillId>(drill: D, partial?: Partial<Dri
   if (drill === 'clusters') {
     const c = out as unknown as ClustersParams;
     if (!clustersFit(c)) {
-      for (const key of ['radius1', 'radius2', 'radius3', 'distance', 'spreadYawDeg', 'spreadPitchDeg']) out[key] = def[key];
-      if (!clustersFit(c)) out.total = def.total;
+      // Too many targets for valid sizes: the count alone goes back, if that is enough.
+      const total = out.total;
+      out.total = def.total;
+      if (!clustersFit(c)) {
+        out.total = total;
+        for (const key of ['radius1', 'radius2', 'radius3', 'distance', 'spreadYawDeg', 'spreadPitchDeg']) out[key] = def[key];
+        if (!clustersFit(c)) out.total = def.total;
+      }
     }
     capClusterSpreads(c, bounds);
   }
