@@ -1,0 +1,171 @@
+'use client';
+
+import { Fragment, useEffect, useState } from 'react';
+import { formatScore, ratePlaylist, scoresPoints } from '../../game/setup';
+import type { DrillId } from '../../sim';
+import { analyzeRun, type RunAnalysis } from '../../stats';
+import { getLog, type PlaylistResult as PlaylistRecord, type RunSummary } from '../../store';
+import { PlaylistResult, type StepRow } from '../play/result/PlaylistResult';
+import { ResultNumbers, RunDetail } from '../play/result/RunDetail';
+import { isCurrent, keyOf, rowText, type Entry, type HistoryModel } from './logic';
+
+// The recent list: a row per single-drill run or playlist, newest first; a row opens its result view
+// under it. Styles: `.hs-*` in ui.css.
+
+/** Analyses by run id for the page's life: a log is read and replayed at most once. */
+export type AnalysisCache = Map<string, Promise<RunAnalysis | null>>;
+
+function analysisFor(cache: AnalysisCache, id: string): Promise<RunAnalysis | null> {
+  let p = cache.get(id);
+  if (!p) {
+    p = getLog(id)
+      .then((log) => (log === null ? null : analyzeRun(log)))
+      .catch(() => null);
+    cache.set(id, p);
+  }
+  return p;
+}
+
+export const entryId = (e: Entry): string => (e.kind === 'run' ? e.run.id : e.result.id);
+
+/** The best now among the series a run or playlist belongs to; null without one. */
+function bestOf(values: readonly number[] | undefined): number | null {
+  return values && values.length > 0 ? Math.max(...values) : null;
+}
+
+function RunOpen({ run, model, cache }: { run: RunSummary; model: HistoryModel; cache: AnalysisCache }) {
+  // Under older rules the log would replay under today's rules: numbers only.
+  const replayable = isCurrent(run.rules);
+  const [loaded, setLoaded] = useState<{ analysis: RunAnalysis | null } | null>(null);
+  useEffect(() => {
+    if (!replayable) return;
+    let alive = true;
+    void analysisFor(cache, run.id).then((analysis) => {
+      if (alive) setLoaded({ analysis });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [cache, run.id, replayable]);
+  if (replayable && loaded === null) return null;
+  const best = bestOf(model.byKey.get(keyOf(run.drill, run.durationMs))?.values);
+  const played = model.played.get(run.id);
+  const newBest = (played?.pb ?? false) && best === run.score;
+  return (
+    <RunDetail
+      analysis={loaded?.analysis ?? null}
+      compact
+      numbers={
+        <ResultNumbers drill={run.drill} score={run.score} accuracy={run.accuracy} best={best} previous={played?.previous ?? null} newBest={newBest} />
+      }
+    />
+  );
+}
+
+/** Score with its unit as the playlist table prints it: points, bits/s or percent. */
+function scoreWithUnit(drill: DrillId, score: number): string {
+  const s = formatScore(drill, score);
+  return scoresPoints(drill) ? `${s} points` : s;
+}
+
+function PlaylistOpen({ result, total, model, cache }: { result: PlaylistRecord; total: number | null; model: HistoryModel; cache: AnalysisCache }) {
+  const steps = Array.isArray(result.steps) ? result.steps : [];
+  const replayable = isCurrent(result.rules);
+  const [loaded, setLoaded] = useState<(RunAnalysis | null)[] | null>(null);
+  useEffect(() => {
+    if (!replayable) return;
+    let alive = true;
+    const ids = (Array.isArray(result.steps) ? result.steps : []).map((s) => s.runId);
+    void Promise.all(ids.map((id) => analysisFor(cache, id))).then((all) => {
+      if (alive) setLoaded(all);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [cache, result.steps, replayable]);
+  if (replayable && loaded === null) return null;
+  const { ratings } = ratePlaylist(steps.map((s) => ({ drill: s.drill, score: s.score, plannedMs: s.plannedMs })));
+  const rows: StepRow[] = steps.map((s, i) => ({
+    drill: s.drill,
+    score: s.score,
+    scoreText: scoreWithUnit(s.drill, s.score),
+    accuracy: s.accuracy,
+    rating: ratings[i],
+    analysis: loaded?.[i] ?? null,
+  }));
+  const best = bestOf(model.groups.find((g) => g.hash === result.presetHash)?.series.values);
+  const played = model.played.get(result.id);
+  const newBest = (played?.pb ?? false) && best === total;
+  return <PlaylistResult rows={rows} total={total ?? 0} best={best} previous={played?.previous ?? null} newBest={newBest} />;
+}
+
+export function Recent(props: {
+  model: HistoryModel;
+  shown: number;
+  open: string | null;
+  onToggle: (id: string) => void;
+  onMore: () => void;
+  cache: AnalysisCache;
+}) {
+  const { model, cache } = props;
+  // Read once per render of the list, not per row.
+  const [now] = useState(() => new Date());
+  const rows = model.recent.slice(0, props.shown);
+  return (
+    <section className="hs-recent" data-testid="hist-recent">
+      <div className="hs-row hs-rowhead" aria-hidden="true">
+        <span className="hs-date">recent</span>
+        <span className="hs-name" />
+        <span className="hs-len">length</span>
+        <span className="hs-score">score</span>
+        <span className="hs-acc">acc</span>
+        <span className="hs-cm">cm/360</span>
+        <span className="hs-pbcell" />
+      </div>
+      <span className="hs-label hs-mobilelabel">recent</span>
+      {rows.length === 0 && <div className="hs-none">-</div>}
+      {rows.map((e) => {
+        const id = entryId(e);
+        const t = rowText(e, model.played, now);
+        const isOpen = props.open === id;
+        return (
+          <Fragment key={id}>
+            <button
+              type="button"
+              className={['hs-row', t.old ? 'hs-old' : '', e.kind === 'playlist' ? 'hs-pl' : ''].filter(Boolean).join(' ')}
+              data-testid="hist-row"
+              data-kind={e.kind}
+              aria-expanded={isOpen}
+              onClick={() => props.onToggle(id)}
+            >
+              <span className="hs-date">{t.date}</span>
+              <span className="hs-name">{t.name}</span>
+              <span className="hs-len">{t.length}</span>
+              <span className="hs-score" data-testid="hist-row-score">
+                {t.figure}
+                {t.unit && <span className="rv-unit">{t.unit}</span>}
+              </span>
+              <span className="hs-acc">{t.acc}</span>
+              <span className="hs-cm">{t.cm360}</span>
+              <span className="hs-pbcell">{t.pb && <span className="hs-pb" data-testid="hist-pb" />}</span>
+            </button>
+            {isOpen && (
+              <div className="hs-detail" data-testid="hist-detail">
+                {e.kind === 'run' ? (
+                  <RunOpen run={e.run} model={model} cache={cache} />
+                ) : (
+                  <PlaylistOpen result={e.result} total={e.total} model={model} cache={cache} />
+                )}
+              </div>
+            )}
+          </Fragment>
+        );
+      })}
+      {model.recent.length > props.shown && (
+        <button type="button" className="btn hs-more" data-testid="hist-more" onClick={props.onMore}>
+          more
+        </button>
+      )}
+    </section>
+  );
+}
