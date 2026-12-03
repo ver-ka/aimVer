@@ -131,27 +131,32 @@ test('a clusters step: its length fixed at its cap, no modifiers, its own params
   await expect(page.getByTestId('total')).toHaveText('2:30');
   await expect(page.getByTestId('step-1-sudden-on')).toHaveCount(0);
   await expect(page.getByTestId('step-1-lifetime-on')).toHaveCount(0);
-  for (const [key, value] of [['total', '150'], ['perWave', '25'], ['startRadius', '0.22'], ['endRadius', '0.08'], ['clusterDeg', '12'], ['distance', '14'], ['spreadYawDeg', '16'], ['spreadPitchDeg', '9']]) {
+  for (const [key, value] of [['total', '150'], ['radius1', '0.3'], ['radius2', '0.45'], ['radius3', '0.09'], ['distance', '14'], ['spreadYawDeg', '22'], ['spreadPitchDeg', '13']]) {
     await expect(page.getByTestId(`step-1-${key}`)).toHaveValue(value);
   }
-  await expect(step(page, 1)).toContainText('kills');
-  await expect(step(page, 1)).toContainText('per wave');
-  await expect(step(page, 1)).toContainText('cluster size');
-  // A spread past what the waves can use is kept at that, and the field shows it.
-  await page.getByTestId('step-1-spreadYawDeg').fill('35');
-  await page.getByTestId('step-1-spreadYawDeg').blur();
-  await expect(page.getByTestId('step-1-spreadYawDeg')).toHaveValue('27.673');
-  await page.getByTestId('step-1-spreadYawDeg').fill('16');
-  await page.getByTestId('step-1-spreadYawDeg').blur();
-  await expect(page.getByTestId('step-1-spreadYawDeg')).toHaveValue('16');
-  await page.getByTestId('step-1-total').fill('60');
-  await page.getByTestId('step-1-perWave').fill('12');
-  await page.getByTestId('step-1-perWave').blur();
-  expect((await stored(page))[0].steps[1]).toMatchObject({ drill: 'clusters', durationMs: 120000, params: { total: 60, perWave: 12 } });
-  // Out of bounds: the field shows the last valid value again.
-  await page.getByTestId('step-1-perWave').fill('99');
-  await page.getByTestId('step-1-perWave').blur();
-  await expect(page.getByTestId('step-1-perWave')).toHaveValue('12');
+  for (const label of ['kills', 'wave 1 radius', 'wave 2 radius', 'wave 3 radius', 'distance', 'spread x', 'spread y']) await expect(step(page, 1)).toContainText(label);
+  const field = async (key: string, typed: string, shown: string) => {
+    await page.getByTestId(`step-1-${key}`).fill(typed);
+    await page.getByTestId(`step-1-${key}`).blur();
+    await expect(page.getByTestId(`step-1-${key}`)).toHaveValue(shown);
+  };
+  // Bigger wave 2 targets need fewer of them: too big for waves of 50, kept for waves of 20.
+  await field('radius2', '0.6', '0.45');
+  await field('total', '60', '60');
+  await field('radius2', '0.6', '0.6');
+  expect((await stored(page))[0].steps[1]).toMatchObject({ drill: 'clusters', durationMs: 120000, params: { total: 60, radius2: 0.6 } });
+  // Not a multiple of 3, or more than the waves hold: the field shows the last valid value again.
+  await field('total', '61', '60');
+  await field('total', '300', '60');
+  // A spread past what the waves can use (big targets near the eye) is kept at that, and the field shows it.
+  await field('total', '15', '15');
+  await field('distance', '7', '7');
+  for (const key of ['radius1', 'radius2', 'radius3']) await field(key, '1', '1');
+  await field('spreadYawDeg', '35', '31.787');
+  await field('spreadYawDeg', '25', '25');
+  // Too narrow for 5 targets that big: refused.
+  await field('spreadYawDeg', '16', '25');
+  expect((await stored(page))[0].steps[1].params).toEqual({ total: 15, radius1: 1, radius2: 1, radius3: 1, distance: 7, spreadYawDeg: 25, spreadPitchDeg: 13 });
   // To a timed drill: its own default length, editable again.
   await page.getByTestId('step-1-drill').selectOption('precision');
   await expect(page.getByTestId('step-1-seconds')).toHaveValue('30');

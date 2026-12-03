@@ -24,8 +24,8 @@ function moveTo(run: Run, evs: Ev[], t: number, yaw: number, pitch: number): voi
 
 /**
  * A clicking run: a target every so often, hit a little low-left of centre, sometimes overshot first.
- * Clusters takes the target nearest the aim, quicker within a cluster, with a pause to find each new
- * one, and stops when the run ends on its count.
+ * Clusters takes the target nearest the aim, quicker than the others, with a pause as each new wave
+ * appears, and stops when the run ends on its count.
  */
 export function clickScript(cfg: RunConfig, salt = 0, pause: [at: number, ms: number] | null = null): { evs: Ev[]; score: number } {
   const { drill, durationMs: ms } = cfg;

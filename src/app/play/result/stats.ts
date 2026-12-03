@@ -24,7 +24,7 @@ function cell(key: string, label: string, v: number | null, digits: number, unit
 
 /**
  * The secondary row for a run:
- * clusters: time to the end (s to the hundredth, cut, as the HUD's last frame: the last kill, or the cap),
+ * clusters: time to the end (s to the hundredth, cut: the last kill, or the cap),
  *   hits, misses, kill time (ms), consistency;
  * gridshot, precision: hits, misses, kills/s, kill time (ms), consistency;
  * flicks: hits, misses, throughput (bits/s), flick time (ms), error (deg), consistency;

@@ -139,7 +139,7 @@ test('a playlist with a clusters step: its count on the HUD, the step ends on it
     name: 'cluster mix',
     steps: [
       { drill: 'gridshot', durationMs: 5000 },
-      { drill: 'clusters', params: { total: 10, perWave: 5 } },
+      { drill: 'clusters', params: { total: 12 } },
     ],
     createdAt: '2026-12-01T00:00:00.000Z',
     updatedAt: '2026-12-01T00:00:00.000Z',
@@ -150,7 +150,7 @@ test('a playlist with a clusters step: its count on the HUD, the step ends on it
   // Hits on every target of the clusters step, from a local mirror of it.
   const mirror = new Run(stepConfig(preset, 1, SEED, k));
   const moves: [number, number][] = [];
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < 12; i++) {
     const t = mirror.targets()[0];
     const want = anglesTo(t.x, t.y, t.z);
     const dx = Math.round(-(want.yaw - mirror.aim.yaw) / k);
@@ -166,7 +166,8 @@ test('a playlist with a clusters step: its count on the HUD, the step ends on it
   await startPlaylist(page);
   await expect(page.getByTestId('countdown-drill')).toHaveText('clusters', { timeout: 5000 + 5000 });
   await expect(page.getByTestId('hud-step')).toHaveText('2 / 2', { timeout: CD + 5000 });
-  await expect(page.getByTestId('hud-primary')).toHaveText('0 / 10');
+  await expect(page.getByTestId('hud-primary')).toHaveText('0');
+  await expect(page.getByTestId('hud-kills')).toHaveText('0 / 12');
   await expect(page.getByTestId('hud')).toContainText('kills');
   await page.evaluate((moves) => {
     const input = window.__aimverInput!;
@@ -182,10 +183,10 @@ test('a playlist with a clusters step: its count on the HUD, the step ends on it
   await expect(rows.nth(1)).toContainText(/\d+ points/);
   await expect(page.getByTestId('result-rating').nth(1)).toHaveText(/^\d+\.\d$/);
   await rows.nth(1).click();
-  await expect(page.getByTestId('graph-label')).toHaveText('kills/s');
-  await expect(page.getByTestId('result-step').getByTestId('hitmap-hit')).toHaveCount(10);
+  await expect(page.getByTestId('graph-label')).toHaveText('score');
+  await expect(page.getByTestId('result-step').getByTestId('hitmap-hit')).toHaveCount(12);
   await expect(page.getByTestId('result-stat-time')).toHaveText(/^\d+\.\d{2} s$/);
-  await expect(page.getByTestId('result-stat-hits')).toHaveText('10');
+  await expect(page.getByTestId('result-stat-hits')).toHaveText('12');
   await expect(page.getByTestId('step-accuracy')).toHaveText('100.0%');
   await noSentences(page);
   expect(await storeCount(page, 'runs')).toBe(2);

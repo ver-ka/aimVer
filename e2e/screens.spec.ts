@@ -139,7 +139,7 @@ for (const drill of ['gridshot', 'flicks', 'precision', 'tracking'] as const) {
   });
 }
 
-// Clusters: the idle view, a run in progress, the result, and home with its card.
+// Clusters: the idle view, each wave in play, the result, and home with its card.
 
 test('clusters idle', async ({ page }) => {
   await page.goto(`/play/clusters?e2e=1&seed=${SEED}`);
@@ -150,40 +150,42 @@ test('clusters idle', async ({ page }) => {
   await shootPage(page, 'clusters-idle-arena');
 });
 
-test('clusters playing', async ({ page }) => {
-  // 33 kills in: the second, smaller cluster part cleared, with a miss.
-  const mirror = new Run(cfgOf('clusters', CLUSTERS_CAP_MS));
-  const moves: [number, number][] = [];
-  for (let i = 0; i < 33; i++) {
-    const t = mirror.targets()[mirror.targets().length - 1];
-    const want = anglesTo(t.x, t.y, t.z);
-    const dx = Math.round(-(want.yaw - mirror.aim.yaw) / K);
-    const dy = Math.round(-(want.pitch - mirror.aim.pitch) / K);
-    mirror.move(0, dx, dy);
-    mirror.down(0);
-    moves.push([dx, dy]);
-  }
-  // Centre the view on what is left of the cluster, a little off its last target.
-  const left = mirror.targets();
-  const c = left.map((t) => anglesTo(t.x, t.y, t.z)).reduce((a, b) => ({ yaw: a.yaw + b.yaw / left.length, pitch: a.pitch + b.pitch / left.length }), { yaw: 0, pitch: 0 });
-  moves.push([Math.round(-(c.yaw + 1.2 - mirror.aim.yaw) / K), Math.round(-(c.pitch - 0.6 - mirror.aim.pitch) / K)]);
-  await page.goto(`/play/clusters?e2e=1&seed=${SEED}`);
-  await expect(page.getByText('click to start')).toBeVisible({ timeout: 20000 });
-  await page.getByTestId('overlay').click();
-  await expect(page.getByTestId('overlay')).toBeHidden();
-  await page.evaluate((moves) => {
-    const input = window.__aimverInput!;
-    input.emitMove(performance.now(), 0, 0);
-    moves.forEach(([dx, dy], i) => {
-      input.emitMove(performance.now(), dx, dy);
-      if (i < moves.length - 1) input.emitDown(performance.now());
-      if (i === 20) input.emitDown(performance.now()); // the spot just cleared: a miss
-    });
-  }, moves);
-  await expect(page.getByTestId('hud-primary')).toHaveText('33 / 150');
-  await page.waitForTimeout(1500);
-  await shootPage(page, 'clusters-playing');
-});
+// Each wave as it first appears, a few kills in, the view back at the wall's centre: medium, large, small.
+for (const [wave, name] of [[0, 'medium'], [1, 'large'], [2, 'small']] as const) {
+  test(`clusters wave ${wave + 1} ${name}`, async ({ page }) => {
+    const mirror = new Run(cfgOf('clusters', CLUSTERS_CAP_MS));
+    const kills = wave * 50 + 3;
+    const moves: [number, number][] = [];
+    for (let i = 0; i < kills; i++) {
+      const t = mirror.targets()[mirror.targets().length - 1];
+      const want = anglesTo(t.x, t.y, t.z);
+      const dx = Math.round(-(want.yaw - mirror.aim.yaw) / K);
+      const dy = Math.round(-(want.pitch - mirror.aim.pitch) / K);
+      mirror.move(0, dx, dy);
+      mirror.down(0);
+      moves.push([dx, dy]);
+    }
+    expect(mirror.result().hits).toBe(kills);
+    // Back to the rest direction, a little off centre, so the whole wall is in view.
+    moves.push([Math.round(-(1.1 - mirror.aim.yaw) / K), Math.round(-(-0.7 - mirror.aim.pitch) / K)]);
+    await page.goto(`/play/clusters?e2e=1&seed=${SEED}`);
+    await expect(page.getByText('click to start')).toBeVisible({ timeout: 20000 });
+    await page.getByTestId('overlay').click();
+    await expect(page.getByTestId('overlay')).toBeHidden();
+    await page.evaluate((moves) => {
+      const input = window.__aimverInput!;
+      input.emitMove(performance.now(), 0, 0);
+      moves.forEach(([dx, dy], i) => {
+        input.emitMove(performance.now(), dx, dy);
+        if (i < moves.length - 1) input.emitDown(performance.now());
+        if (i === 1) input.emitDown(performance.now()); // the spot just cleared: a miss
+      });
+    }, moves);
+    await expect(page.getByTestId('hud-kills')).toHaveText(`${kills} / 150`);
+    await page.waitForTimeout(1200);
+    await shootPage(page, `clusters-wave${wave + 1}-${name}`);
+  });
+}
 
 test('clusters result', async ({ page }) => {
   const cfg = cfgOf('clusters', CLUSTERS_CAP_MS);
@@ -211,11 +213,11 @@ test('home', async ({ page }) => {
     runs: [
       summary({ id: 'h1', at: '2026-12-02T10:00:00.000Z', score: 7650 }),
       summary({ id: 'h2', at: '2026-12-02T10:05:00.000Z', drill: 'tracking', score: 81.4, accuracy: 0 }),
-      summary({ id: 'h3', at: '2026-12-02T10:10:00.000Z', drill: 'clusters', durationMs: CLUSTERS_CAP_MS, score: 187, endedAtMs: 51000 }),
+      summary({ id: 'h3', at: '2026-12-02T10:10:00.000Z', drill: 'clusters', durationMs: CLUSTERS_CAP_MS, score: 1086, endedAtMs: 39400 }),
     ],
   });
   await page.goto('/');
-  await expect(page.getByTestId('best-clusters')).toHaveText('187');
+  await expect(page.getByTestId('best-clusters')).toHaveText('1086');
   await shootPage(page, 'home');
   // Between the phone layout and desktop, the five cards stay one width: a head that does not fit wraps.
   for (const w of [1000, 900, 821]) {
@@ -404,7 +406,7 @@ test('history', async ({ page }) => {
   for (let i = 0; i < 4; i++) add('precision', 30000, 16 - i * 4, Math.round((3900 + i * 160 + noise() * 250) / 50) * 50);
   for (let i = 0; i < 5; i++) add('tracking', 30000, 15 - i * 3, 79 + i * 1.6 + noise() * 2);
   for (let i = 0; i < 3; i++) add('gridshot', 60000, 12 - i * 5, Math.round((16500 + i * 700 + noise() * 600) / 50) * 50);
-  for (let i = 0; i < 6; i++) add('clusters', CLUSTERS_CAP_MS, 11 - i * 1.7, Math.round(150 + i * 7 + noise() * 9));
+  for (let i = 0; i < 6; i++) add('clusters', CLUSTERS_CAP_MS, 11 - i * 1.7, Math.round(940 + i * 35 + noise() * 40));
   const latest = runWithLog('latest', at(0.007), 'gridshot', 30000);
   const presets = BUILTIN_PRESETS;
   const pls = [

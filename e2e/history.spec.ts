@@ -200,6 +200,7 @@ test('more adds 20 rows at a time', async ({ page }) => {
 test('clusters: its own tab and length, its own row of bests, its time to the end, and a run opens to its result', async ({ page }) => {
   const c1 = runWithLog('c1', ago(0.2), 'clusters', CLUSTERS_CAP_MS);
   expect(c1.run.endedAtMs).toBeLessThan(CLUSTERS_CAP_MS);
+  expect(c1.run.score).toBeGreaterThan(0);
   const c0 = summary({ id: 'c0', at: ago(1), drill: 'clusters', durationMs: CLUSTERS_CAP_MS, score: Math.round(c1.run.score * 0.8), endedAtMs: 70000 });
   const g = summary({ id: 'g', at: ago(2), score: 3000 });
   await page.goto('/history');
@@ -233,7 +234,7 @@ test('clusters: its own tab and length, its own row of bests, its time to the en
   await top.click();
   const detail = page.getByTestId('hist-detail');
   await expect(detail.getByTestId('result-hitmap').getByTestId('hitmap-hit')).toHaveCount(150);
-  await expect(detail.getByTestId('graph-label')).toHaveText('kills/s');
+  await expect(detail.getByTestId('graph-label')).toHaveText('score');
   await expect(detail.getByTestId('result-stat-time')).toHaveText(`${(Math.floor(c1.run.endedAtMs! / 10) / 100).toFixed(2)} s`);
   await expect(detail.getByTestId('result-stat-hits')).toHaveText('150');
   await noSentences(page, 'history');
@@ -241,12 +242,12 @@ test('clusters: its own tab and length, its own row of bests, its time to the en
 
 test('home shows the clusters best at every chosen length', async ({ page }) => {
   await page.goto('/history');
-  await seedHistory(page, { runs: [summary({ id: 'c', at: ago(1), drill: 'clusters', durationMs: CLUSTERS_CAP_MS, score: 187, endedAtMs: 51000 })] });
+  await seedHistory(page, { runs: [summary({ id: 'c', at: ago(1), drill: 'clusters', durationMs: CLUSTERS_CAP_MS, score: 1086, endedAtMs: 39400 })] });
   await page.goto('/');
   await expect(page.getByTestId('card-count')).toHaveText('150 kills');
   for (const len of ['15', '30', '60']) {
     await page.getByRole('button', { name: len, exact: true }).click();
-    await expect(page.getByTestId('best-clusters')).toHaveText('187');
+    await expect(page.getByTestId('best-clusters')).toHaveText('1086');
     await expect(page.getByTestId('best-gridshot')).toHaveText('–');
   }
 });
