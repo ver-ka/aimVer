@@ -108,7 +108,7 @@ export function flickPoints(a: RunAnalysis): Pt[] {
 const FLICK_MIN_TOP = 500;
 
 /**
- * Top of the flick axis: the larger of 1.5 x the 90th percentile flick and the highest running
+ * Top of the flick axis: the larger of 1.2 x the 90th percentile flick and the highest running
  * average, at least FLICK_MIN_TOP, so one long idle gap does not flatten the rest.
  */
 export function flickTop(times: readonly number[], running: readonly number[]): number {
@@ -116,7 +116,7 @@ export function flickTop(times: readonly number[], running: readonly number[]): 
   if (times.length > 0) {
     const sorted = [...times].sort((x, y) => x - y);
     const p90 = sorted[Math.min(sorted.length - 1, Math.ceil(0.9 * sorted.length) - 1)];
-    top = Math.max(top, 1.5 * p90);
+    top = Math.max(top, 1.2 * p90);
   }
   for (const v of running) if (v > top) top = v;
   return top;
@@ -279,10 +279,19 @@ export interface MapDot {
   clipped: boolean;
 }
 
-/** Hit-map dots: clicks with a normalised offset, misses (and any hits) beyond the plot pulled to its edge. */
-export function mapDots(clicks: readonly ClickStat[]): MapDot[] {
+/**
+ * Hit-map dots: clicks with a normalised offset, misses (and any hits) beyond the plot pulled to its edge.
+ * `skipFirstHit` leaves out the first hit (flicks' opening centre hit, which is no flick), so the dots
+ * are the same hits the bias cross and the error are computed from.
+ */
+export function mapDots(clicks: readonly ClickStat[], skipFirstHit = false): MapDot[] {
   const out: MapDot[] = [];
+  let skip = skipFirstHit;
   for (const c of clicks) {
+    if (skip && c.hit) {
+      skip = false;
+      continue;
+    }
     if (c.nx === null || c.ny === null || !Number.isFinite(c.nx) || !Number.isFinite(c.ny)) continue;
     const p = clipToBox(c.nx, c.ny, HITMAP_EDGE);
     out.push({ x: p.x, y: p.y, hit: c.hit, clipped: p.clipped });

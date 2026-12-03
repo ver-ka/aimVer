@@ -246,6 +246,17 @@ describe('mapDots', () => {
     expect(dots[1].y).toBeCloseTo(HITMAP_EDGE / 4);
     expect(dots[2]).toEqual({ x: 1.3, y: 1.1, hit: false, clipped: false });
   });
+  it('can leave out the first hit only (flicks: the opening centre hit)', () => {
+    const clicks = [
+      { t: 1, hit: false, dx: 2, dy: 0, nx: 3, ny: 0 },
+      { t: 2, hit: true, dx: 0, dy: 0, nx: 0, ny: 0 },
+      { t: 3, hit: true, dx: 0.1, dy: 0, nx: 0.5, ny: 0 },
+    ];
+    const dots = mapDots(clicks, true);
+    expect(dots.map((d) => [d.hit, d.clipped])).toEqual([[false, true], [true, false]]);
+    expect(dots[1].x).toBe(0.5);
+    expect(mapDots(clicks)).toHaveLength(3);
+  });
 });
 
 describe('flick graph', () => {
@@ -278,8 +289,8 @@ describe('flick graph', () => {
       { x: 2.4, y: 750 },
     ]);
     expect(m.dots).toBe(true);
-    // 1.5 x the 90th percentile (1100)
-    expect(m.yMax).toBe(2000);
+    // 1.2 x the 90th percentile (1100), up to the next tick
+    expect(m.yMax).toBe(1500);
     expect(m.misses).toEqual([{ x: 0.5, n: 1 }]);
   });
   it('plots flick times, not gaps from the previous hit', () => {
@@ -322,10 +333,10 @@ describe('flick graph', () => {
     // the main line still ends on the true mean
     expect(m.main[m.main.length - 1].y).toBeCloseTo((19 * 400 + 9000) / 20, 9);
   });
-  it('flickTop: 1.5 x the 90th percentile or the highest running average, at least 500', () => {
+  it('flickTop: 1.2 x the 90th percentile or the highest running average, at least 500', () => {
     expect(flickTop([], [])).toBe(500);
     expect(flickTop([100, 200], [150])).toBe(500);
-    expect(flickTop([400, 600, 800, 1000], [700])).toBe(1500);
+    expect(flickTop([400, 600, 800, 1000], [700])).toBe(1200);
     expect(flickTop([400, 400, 400], [2000])).toBe(2000);
   });
   it('the other drills label their axis', () => {

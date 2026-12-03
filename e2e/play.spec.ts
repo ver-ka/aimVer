@@ -169,7 +169,7 @@ test('flicks plays to a result, showing hits during the run', async ({ page }) =
   await expect(page.getByTestId('result-score')).toHaveText(/^\d+\.\d{2} bits\/s$/);
   await expect(page.getByTestId('result-accuracy')).toHaveText('80.0%');
   await expectGraph(page, 'flick ms');
-  await expectHitMap(page, 4, 1);
+  await expectHitMap(page, 3, 1); // the opening centre hit is no flick and is not drawn
   await expectStats(page, ['hits', 'misses', 'throughput', 'flick', 'error', 'consistency']);
   await expect(page.getByTestId('result-stat-hits')).toHaveText('4');
   await expect(page.getByTestId('result-stat-misses')).toHaveText('1');

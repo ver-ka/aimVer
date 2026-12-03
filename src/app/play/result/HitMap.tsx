@@ -10,7 +10,7 @@ const CROSS = 0.28;
  * mean offset of the hits.
  */
 export function HitMap({ analysis }: { analysis: RunAnalysis }) {
-  const dots = mapDots(analysis.clicks);
+  const dots = mapDots(analysis.clicks, analysis.drill === 'flicks' && analysis.kills.length > 0 && analysis.kills[0].flickMs === null);
   // Smaller dots once there are many, so a dense cluster still shows its shape.
   const r = dots.length > 150 ? 0.045 : dots.length > 60 ? 0.055 : 0.065;
   const bias = analysis.bias && clipToBox(analysis.bias.nx, analysis.bias.ny, HITMAP_EDGE);

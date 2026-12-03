@@ -10,12 +10,15 @@ import { HitMap } from './HitMap';
 
 const cfg: RunConfig = { drill: 'flicks', seed: 1, durationMs: 2000, degPerCount: 0.001 };
 
-/** The one hit dot of a flicks run whose opening centre hit is aimed `dx`, `dy` counts off centre. */
+/**
+ * The one hit dot of a flicks run whose opening centre hit is aimed `dx`, `dy` counts off centre.
+ * Drawn as a gridshot analysis: the real offsets, but flicks leaves its opening hit off the map.
+ */
 function hitDot(dx: number, dy: number): { cx: number; cy: number } {
   const w = new LogWriter(cfg);
   w.move(5, dx, dy);
   w.down(10);
-  const html = renderToStaticMarkup(createElement(HitMap, { analysis: analyzeRun(w.finish()) }));
+  const html = renderToStaticMarkup(createElement(HitMap, { analysis: { ...analyzeRun(w.finish()), drill: 'gridshot' } }));
   const m = /<circle[^>]*cx="([^"]+)"[^>]*cy="([^"]+)"[^>]*data-testid="hitmap-hit"/.exec(html);
   expect(m).not.toBeNull();
   return { cx: Number(m![1]), cy: Number(m![2]) };
