@@ -22,6 +22,12 @@ const toLinear = (v: number) => {
 };
 const toSrgb = (v: number) => 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055);
 
+/** WCAG relative luminance of an sRGB hex colour: 0 for black, 1 for white. */
+export function relativeLuminance(hex: string): number {
+  const [r, g, b] = hexToRgb(hex).map(toLinear);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
 /** CIELAB (D65) of an sRGB hex colour. */
 function hexToLab(hex: string): Lab {
   const [r, g, b] = hexToRgb(hex).map(toLinear);

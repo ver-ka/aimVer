@@ -17,7 +17,7 @@ const panel: React.CSSProperties = {
 };
 const title: React.CSSProperties = { margin: '0 0 6px', fontSize: 30, color: 'var(--hi)', fontWeight: 500 };
 const homeLink: React.CSSProperties = { display: 'inline-block', marginTop: 14, color: 'var(--dim)', textDecoration: 'none', fontSize: 12 };
-const keyStyle: React.CSSProperties = { color: 'var(--fg)', fontWeight: 500 };
+const keyStyle: React.CSSProperties = { color: 'var(--hud-key, var(--fg))', fontWeight: 500 };
 
 /**
  * The arena canvas, the crosshair layer, the HUD, and the overlay or result view (`children`) above them.
@@ -61,7 +61,7 @@ export function Stage({
       )}
       {debug && <DebugOverlay stats={stats} />}
       {children}
-      <div className="keys" style={{ position: 'fixed', bottom: 14, left: 20, color: 'var(--dim)', fontSize: 12, pointerEvents: 'none' }}>
+      <div className="keys" style={{ position: 'fixed', bottom: 14, left: 20, color: 'var(--hud-label, var(--dim))', fontSize: 12, pointerEvents: 'none' }}>
         <b style={keyStyle}>R</b> {rKey} &nbsp; <b style={keyStyle}>F</b> fullscreen &nbsp; <b style={keyStyle}>esc</b>{' '}
         {view === 'playing' ? 'exit' : 'home'}
       </div>

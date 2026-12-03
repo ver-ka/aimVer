@@ -56,6 +56,7 @@ test('a run uses display changed in another tab', async ({ page }) => {
   await page.goto(URL);
   await expect(page.getByText('click to start')).toBeVisible();
   await expect.poll(() => shownDisplay(page)).toEqual(resolveDisplay(DEFAULT_DISPLAY));
+  await expect(page.locator('[data-sky="dark"]')).toHaveCount(1);
 
   const other = await page.context().newPage();
   await other.goto('/settings');
@@ -69,6 +70,9 @@ test('a run uses display changed in another tab', async ({ page }) => {
   expect(shown?.scenery).toBe(false);
   expect(shown?.gridOn).toBe(false);
   expect(shown?.map.walls).toBe(THEMES['white room'].walls);
+  // The HUD over a light sky turns dark.
+  await expect(page.locator('[data-sky="light"]')).toHaveCount(1);
+  await expect(page.getByTestId('hud-primary')).toHaveCSS('color', 'rgb(40, 44, 52)');
 });
 
 test('idle view reflects display on load', async ({ page }) => {
@@ -78,6 +82,7 @@ test('idle view reflects display on load', async ({ page }) => {
   await expect(page.getByText('click to start')).toBeVisible();
   await expect.poll(async () => (await shownDisplay(page))?.scenery).toBe(false);
   expect(await shownDisplay(page)).toEqual(resolveDisplay(changed()));
+  await expect(page.locator('[data-sky="light"]')).toHaveCount(1);
 });
 
 for (const on of [true, false]) {

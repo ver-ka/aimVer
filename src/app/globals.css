@@ -15,6 +15,13 @@
   --orange: #d19a66;
 }
 
+/* The play pages' HUD over a light arena sky (data-sky on the stage, see engine.ts): dark tokens. */
+[data-sky='light'] {
+  --hud-value: var(--bg);
+  --hud-key: var(--bg);
+  --hud-label: var(--dim);
+}
+
 * {
   box-sizing: border-box;
 }

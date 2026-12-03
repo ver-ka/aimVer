@@ -8,7 +8,7 @@ import { escapeLeaves, runVerticalFov } from '../../game/setup';
 import { createPointerLockInput, FakeInput, type InputSource, type LockResult } from '../../input';
 import { createArena, type Arena } from '../../render/arena';
 import { mountCrosshair } from '../../render/crosshair';
-import { resolveDisplay, type ResolvedDisplay } from '../../render/display';
+import { resolveDisplay, skyTone, type ResolvedDisplay } from '../../render/display';
 import type { Settings } from '../../store';
 import { parseMode, type Mode } from './mode';
 import { getSettings } from '../components/useSettings';
@@ -64,6 +64,16 @@ export interface Engine {
 
 export type View = 'overlay' | 'playing' | 'result';
 
+/**
+ * The arena draws the display settings; `stage` (the element holding the canvas and HUD) gets
+ * `data-sky`, which turns the HUD dark over a light sky (globals.css).
+ */
+function applyDisplay(arena: Arena, stage: HTMLElement | null, s: Settings): void {
+  const d = resolveDisplay(s.display);
+  arena.setDisplay(d);
+  if (stage) stage.dataset.sky = skyTone(d.map.sky);
+}
+
 function applySound(sfx: Sfx, s: Settings): void {
   const v = s.sound.volume;
   sfx.setVolume(Number.isFinite(v) ? v : 0);
@@ -115,7 +125,7 @@ export function usePlayEngine(canvasRef: RefObject<HTMLCanvasElement | null>, mo
     setReady(true);
 
     const idleAim = { yaw: 0, pitch: 0 };
-    arena.setDisplay(resolveDisplay(getSettings().display));
+    applyDisplay(arena, el.parentElement, getSettings()); // the canvas sits directly in the stage
     showIdle(arena);
     const resize = () => {
       arena.resize();
@@ -183,7 +193,7 @@ export async function lockForRun(
   if (!lock.locked) return null;
 
   if (crosshairEl) mountCrosshair(crosshairEl, settings.crosshair);
-  e.arena.setDisplay(resolveDisplay(settings.display));
+  applyDisplay(e.arena, lockEl, settings);
   e.arena.setVerticalFov(runVerticalFov(settings));
   e.arena.resize();
   return { e, runId, raw: lock.raw };

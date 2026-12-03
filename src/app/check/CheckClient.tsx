@@ -129,8 +129,8 @@ function startCheck(e: Engine, check: TurnCheck, hud: CheckHudEls, onLost: () =>
 }
 
 const box: React.CSSProperties = { position: 'fixed', top: 16, left: 20, display: 'flex', alignItems: 'flex-end', gap: 26, pointerEvents: 'none' };
-const label: React.CSSProperties = { color: 'var(--dim)', fontSize: 11, letterSpacing: 1.2 };
-const value: React.CSSProperties = { display: 'block', color: 'var(--hi)', fontSize: 22, letterSpacing: 0, fontWeight: 500 };
+const label: React.CSSProperties = { color: 'var(--hud-label, var(--dim))', fontSize: 11, letterSpacing: 1.2 };
+const value: React.CSSProperties = { display: 'block', color: 'var(--hud-value, var(--hi))', fontSize: 22, letterSpacing: 0, fontWeight: 500 };
 const big: React.CSSProperties = { ...value, fontSize: 44, color: 'var(--blue)' };
 const small: React.CSSProperties = { ...value, fontSize: 13 };
 

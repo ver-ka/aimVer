@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deltaE2000, deltaE2000Lab, simulate } from './colour';
+import { deltaE2000, deltaE2000Lab, relativeLuminance, simulate } from './colour';
 
 describe('deltaE2000', () => {
   it('is zero for the same colour', () => {
@@ -28,5 +28,14 @@ describe('simulate', () => {
     for (const m of ['protanopia', 'deuteranopia'] as const) {
       expect(deltaE2000(simulate('#e06c75', m), simulate('#98c379', m))).toBeLessThan(deltaE2000('#e06c75', '#98c379'));
     }
+  });
+});
+
+describe('relativeLuminance', () => {
+  it('is the WCAG relative luminance', () => {
+    expect(relativeLuminance('#000000')).toBe(0);
+    expect(relativeLuminance('#ffffff')).toBeCloseTo(1, 12);
+    expect(relativeLuminance('#808080')).toBeCloseTo(0.2159, 4);
+    expect(relativeLuminance('#ff0000')).toBeCloseTo(0.2126, 4);
   });
 });

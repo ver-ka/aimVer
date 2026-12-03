@@ -25,7 +25,7 @@ import { EYE, PARAM_BOUNDS, type Aim, type Target } from '../sim';
 import { theme } from '../theme';
 import { BLOCKS, LOW, PILLAR } from './blocks';
 import { deltaE2000 } from './colour';
-import type { ResolvedDisplay } from './display';
+import { THEMES, type ResolvedDisplay } from './display';
 import { POP_POOL, PopTimes, popOpacity, popScale } from './pop';
 import { aspectOf, renderSize } from './view';
 
@@ -143,8 +143,11 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
     return [g, mat];
   };
 
+  // Walls and floor are unlit, so they show exactly the theme's colour; a flat plane's lit shade is uniform anyway.
+  const unlit = (color: string) => own(new MeshBasicMaterial({ color }));
+
   // floor + grid
-  const floorMat = flat(theme.bg);
+  const floorMat = unlit(THEMES.aimver.floor);
   const floor = new Mesh(own(new PlaneGeometry(60, 60)), floorMat);
   floor.rotation.x = -Math.PI / 2;
   scene.add(floor);
@@ -153,7 +156,7 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
   scene.add(grid);
 
   // back wall with grid, framed in blue
-  const wallMat = flat(theme.bg);
+  const wallMat = unlit(THEMES.aimver.walls);
   const wall = new Mesh(own(new PlaneGeometry(24, 9)), wallMat);
   wall.position.set(0, 4.5, WALL_Z);
   scene.add(wall);

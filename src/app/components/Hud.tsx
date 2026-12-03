@@ -10,14 +10,14 @@ const box: React.CSSProperties = {
   pointerEvents: 'none',
 };
 const label: React.CSSProperties = {
-  color: 'var(--dim)',
+  color: 'var(--hud-label, var(--dim))',
   fontSize: 11,
   textTransform: 'uppercase',
   letterSpacing: 1.2,
 };
 const value: React.CSSProperties = {
   display: 'block',
-  color: 'var(--hi)',
+  color: 'var(--hud-value, var(--hi))',
   fontSize: 22,
   letterSpacing: 0,
   fontWeight: 500,

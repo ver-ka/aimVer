@@ -3,16 +3,18 @@ import { COLOUR_BLIND, DEFAULT_DISPLAY, MAP_THEMES, type ColourBlind, type Displ
 import { theme } from '../theme';
 import { LOW, PILLAR } from './blocks';
 import { deltaE2000, simulate } from './colour';
-import { MODE_MARKS, MODE_TARGET, TARGET_SWATCHES, THEMES, resolveDisplay } from './display';
+import { MODE_MARKS, MODE_TARGET, TARGET_SWATCHES, THEMES, resolveDisplay, skyTone } from './display';
 
 const MODES = COLOUR_BLIND.filter((m): m is Exclude<ColourBlind, 'none'> => m !== 'none');
 const seen = (hex: string, m: ColourBlind) => (m === 'none' ? hex : simulate(hex, m));
 
 describe('themes', () => {
   it("aimver theme reproduces today's arena colours", () => {
+    // Walls and floor are drawn unlit, so they show exactly their colour: these are the colours the
+    // lit theme.bg walls and floor displayed before (measured from a screenshot of the default arena).
     expect(THEMES.aimver).toEqual({
-      walls: theme.bg,
-      floor: theme.bg,
+      walls: '#181b21',
+      floor: '#21252d',
       grid: theme.line,
       accent: theme.blue,
       sky: theme.bg2,
@@ -102,5 +104,17 @@ describe('colour blind modes', () => {
         }
       }
     }
+  });
+});
+
+describe('skyTone', () => {
+  it('is dark on the dark skies and light where dark HUD text reads better', () => {
+    expect(skyTone(THEMES.aimver.sky)).toBe('dark');
+    expect(skyTone(THEMES.dark.sky)).toBe('dark');
+    expect(skyTone(THEMES.grey.sky)).toBe('light');
+    expect(skyTone(THEMES.light.sky)).toBe('light');
+    expect(skyTone(THEMES['white room'].sky)).toBe('light');
+    expect(skyTone('#000000')).toBe('dark');
+    expect(skyTone('#ffffff')).toBe('light');
   });
 });
