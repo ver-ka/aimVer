@@ -220,7 +220,7 @@ describe('startSession', () => {
   });
 
   it('ends clusters on the last kill, inside the click, and shows the count and time it ended at', () => {
-    const cfg: RunConfig = { drill: 'clusters', seed: 3, durationMs: 120000, degPerCount: 0.01, params: { total: 12, perWave: 4 } };
+    const cfg: RunConfig = { drill: 'clusters', seed: 3, durationMs: 120000, degPerCount: 0.01, params: { total: 12 } };
     const h = harness(cfg);
     expect(h.hud.primary.textContent).toBe('0 / 12');
     h.input.emitMove(START + 1, 0, 0);

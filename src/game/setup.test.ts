@@ -170,10 +170,10 @@ describe('summaryOf', () => {
   it('records the kill count of a clusters run from its own params, and none for other drills', () => {
     const result: RunResult = { drill: 'clusters', durationMs: 120000, score: 90, hits: 60, shots: 64, accuracy: 60 / 64, endedAtMs: 30000 };
     const at = '2026-12-03T00:00:00.000Z';
-    expect(summaryOf(result, 1, DEFAULT_SETTINGS, true, 'c1', at, { total: 60, perWave: 12 }).total).toBe(60);
+    expect(summaryOf(result, 1, DEFAULT_SETTINGS, true, 'c1', at, { total: 60 }).total).toBe(60);
     // No params (or invalid ones): the default count, as the run played.
     expect(summaryOf(result, 1, DEFAULT_SETTINGS, true, 'c2', at).total).toBe(150);
-    expect(summaryOf(result, 1, DEFAULT_SETTINGS, true, 'c3', at, { total: 9 }).total).toBe(150);
+    expect(summaryOf(result, 1, DEFAULT_SETTINGS, true, 'c3', at, { total: 10 }).total).toBe(150);
     const gridshot: RunResult = { drill: 'gridshot', durationMs: 30000, score: 12, hits: 15, shots: 20, accuracy: 0.75, endedAtMs: 30000 };
     expect('total' in summaryOf(gridshot, 1, DEFAULT_SETTINGS, true, 'g1', at, { radius: 0.4 })).toBe(false);
   });

@@ -21,7 +21,7 @@ import {
   SphereGeometry,
   WebGLRenderer,
 } from 'three';
-import { EYE, PARAM_BOUNDS, type Aim, type Target } from '../sim';
+import { CLUSTERS_WAVES, EYE, PARAM_BOUNDS, type Aim, type Target } from '../sim';
 import { theme } from '../theme';
 import { BLOCKS, LOW, PILLAR } from './blocks';
 import { deltaE2000 } from './colour';
@@ -116,7 +116,7 @@ export function markerColour(d: ResolvedDisplay): string {
 }
 
 /** Target meshes: the most live targets any drill's parameters allow (a whole clusters wave). */
-const POOL = Math.max(PARAM_BOUNDS.gridshot.live.max, PARAM_BOUNDS.precision.live.max, PARAM_BOUNDS.clusters.perWave.max);
+const POOL = Math.max(PARAM_BOUNDS.gridshot.live.max, PARAM_BOUNDS.precision.live.max, PARAM_BOUNDS.clusters.total.max / CLUSTERS_WAVES);
 /** Ring thickness as a share of its outer radius. */
 const POP_INNER = 0.78;
 const DEG = Math.PI / 180;

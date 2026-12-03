@@ -90,7 +90,7 @@ export function setStepDuration(p: Preset, index: number, seconds: number, now: 
 
 const isParamKey = (s: Step, key: string): boolean => Object.prototype.hasOwnProperty.call(DEFAULT_PARAMS[s.drill], key);
 
-const inBound = (v: number, b: ParamBound): boolean => v >= b.min && v <= b.max && (!b.integer || Number.isInteger(v));
+const inBound = (v: number, b: ParamBound): boolean => v >= b.min && v <= b.max && (!b.integer || Number.isInteger(v)) && (!b.multipleOf || v % b.multipleOf === 0);
 
 /** Clusters' spreads are only ever reduced to what its waves can use, never reset: the edit is kept, reduced. */
 const reducedOnly = (s: Step, key: string): boolean => s.drill === 'clusters' && (key === 'spreadYawDeg' || key === 'spreadPitchDeg');

@@ -1,20 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { CLUSTER_GAP, fitCluster, hexPoints } from '../hexfit';
 import { aimDir, anglesTo } from '../math';
 import {
   CLUSTERS_CAP_MS,
+  CLUSTERS_WAVES,
   DEFAULT_PARAMS,
   FLOOR_CLEARANCE,
   PARAM_BOUNDS,
   VIEW_PITCH_DEG,
   VIEW_YAW_DEG,
   angularRadiusDeg,
-  clusterFits,
+  clustersFit,
   minPitchDeg,
   resolveModifiers,
   resolveParams,
+  roomGrid,
   waveRoom,
   type ClustersParams,
+  type RoomGrid,
+  type WaveRoom,
 } from '../params';
 import { mulberry32 } from '../rng';
 import { Run } from '../run';
@@ -23,18 +26,30 @@ import { clustersScore, planClusters, waveRadius } from './clusters';
 
 const K = 0.01;
 const cfg: RunConfig = { drill: 'clusters', seed: 13, durationMs: CLUSTERS_CAP_MS, degPerCount: K };
-const defaults: ClustersParams = { total: 150, perWave: 25, startRadius: 0.22, endRadius: 0.08, clusterDeg: 12, distance: 14, spreadYawDeg: 16, spreadPitchDeg: 9 };
+const defaults: ClustersParams = { total: 150, radius1: 0.3, radius2: 0.45, radius3: 0.09, distance: 14, spreadYawDeg: 22, spreadPitchDeg: 13 };
 const EPS = 1e-9;
 
-/** Parameter sets that push waves towards their limits: dense, wide, near, far, growing, a partial last wave. */
+const room = (p: ClustersParams, k: number): WaveRoom => waveRoom(p, k, { ang: 0, yaw: 0, low: 0, high: 0 });
+const grid = (p: ClustersParams, k: number): RoomGrid => roomGrid(room(p, k), { cols: 0, rows: 0, yawStep: 0, pitchStep: 0, yaw0: 0, pitch0: 0 });
+/** The most targets per wave the wave with the least room holds. */
+const capacity = (p: ClustersParams): number => Math.min(...[0, 1, 2].map((k) => grid(p, k).cols * grid(p, k).rows));
+/** The largest total (a multiple of 3) these sizes fit. */
+const fullTotal = (p: Partial<ClustersParams>): number => 3 * capacity({ ...defaults, ...p });
+
+/**
+ * Parameter sets that push waves towards their limits: the defaults, the most targets, one target a
+ * wave, near, far and big, a thin strip, and waves exactly as full as their lattice allows.
+ */
 const SETS: Partial<ClustersParams>[] = [
   {},
-  { perWave: 40, startRadius: 0.5, endRadius: 0.05, clusterDeg: 2 },
-  { perWave: 40, clusterDeg: 15, distance: 16, spreadYawDeg: 35, spreadPitchDeg: 25 },
-  { distance: 6, spreadPitchDeg: 25 },
-  { startRadius: 0.05, endRadius: 0.5, total: 120, perWave: 30 },
-  { total: 37, perWave: 10, spreadPitchDeg: 1, spreadYawDeg: 1 },
-  { perWave: 2, clusterDeg: 15, startRadius: 0.5, endRadius: 0.5, distance: 6 },
+  { total: 300, radius1: 0.1, radius2: 0.15, radius3: 0.05 },
+  { total: 3 },
+  { total: 60, distance: 6, radius1: 0.2, radius2: 0.3, radius3: 0.1 },
+  { total: 30, radius1: 0.05, radius2: 0.05, radius3: 0.05, spreadYawDeg: 1, spreadPitchDeg: 1 },
+  { total: 30, radius1: 1, radius2: 1, radius3: 1, distance: 16, spreadYawDeg: 35, spreadPitchDeg: 25 },
+  { spreadPitchDeg: 1, total: fullTotal({ spreadPitchDeg: 1 }) },
+  { total: fullTotal({}) },
+  { total: fullTotal({ distance: 6, radius1: 0.3, radius2: 0.3, radius3: 0.3 }), distance: 6, radius1: 0.3, radius2: 0.3, radius3: 0.3 },
 ];
 
 function aimAt(run: Run, target: Target, t: number): void {
@@ -45,6 +60,12 @@ function aimAt(run: Run, target: Target, t: number): void {
 /** Hits the first listed target at t (moving there 1 ms before). */
 function hitFirst(run: Run, t: number): boolean {
   aimAt(run, run.targets()[0], t - 1);
+  return run.down(t);
+}
+
+/** A click straight up at t (moving there 1 ms before): always a miss. */
+function miss(run: Run, t: number): boolean {
+  run.move(t - 1, 0, -1e6);
   return run.down(t);
 }
 
@@ -62,82 +83,81 @@ function angleBetween(a: Target, b: Target): number {
 
 const plan = (seed: number, params?: Partial<ClustersParams>) => planClusters(mulberry32(seed), resolveParams('clusters', params));
 
-/** The most yaw and pitch spread any wave of `p` can use (each wave's own room, see waveRoom). */
-function maxRoom(p: ClustersParams): { yaw: number; pitch: number } {
-  const fit = { sep: 0, step: 0, jitter: 0, extent: 0 };
-  const room = { extent: 0, yaw: 0, low: 0, high: 0 };
-  let yaw = -Infinity;
-  let pitch = -Infinity;
-  for (let k = 0; k < Math.ceil(p.total / p.perWave); k++) {
-    waveRoom(p, k, fit, room);
-    yaw = Math.max(yaw, room.yaw);
-    pitch = Math.max(pitch, room.high, -room.low);
-  }
-  return { yaw, pitch };
-}
-
-describe('clusters', () => {
-  it('holds the specified defaults, and every bound alone fits with the other defaults', () => {
+describe('clusters params', () => {
+  it('holds the specified defaults: 150 in 3 waves of 0.30, 0.45 and 0.09 at 14, spread 22 by 13, a 120 s cap', () => {
     expect(DEFAULT_PARAMS.clusters).toEqual(defaults);
+    expect(resolveParams('clusters')).toEqual(defaults);
     expect(CLUSTERS_CAP_MS).toBe(120000);
-    const bounds = PARAM_BOUNDS.clusters as Record<string, { min: number; max: number }>;
-    const room = maxRoom(defaults);
-    for (const k of Object.keys(bounds)) {
-      for (const v of [bounds[k].min, bounds[k].max]) {
-        // A spread past what any wave can use is kept at that.
-        const kept = k === 'spreadYawDeg' ? Math.min(v, room.yaw) : k === 'spreadPitchDeg' ? Math.min(v, room.pitch) : v;
-        expect(resolveParams('clusters', { [k]: v })).toEqual({ ...defaults, [k]: kept });
-      }
+    expect(CLUSTERS_WAVES).toBe(3);
+    expect(clustersFit(defaults)).toBe(true);
+    // The defaults' spreads are within every wave's view, so they are used as typed.
+    for (let k = 0; k < 3; k++) {
+      expect(room(defaults, k).yaw).toBe(22);
+      expect(room(defaults, k).high).toBe(13);
+      expect(room(defaults, k).low).toBe(minPitchDeg(waveRadius(defaults, k), 14));
     }
-    // The defaults' spreads are within every wave's room.
-    expect(room.yaw).toBeGreaterThan(defaults.spreadYawDeg);
-    expect(room.pitch).toBeGreaterThan(defaults.spreadPitchDeg);
   });
 
-  it('reduces the spreads to the most any wave can use, which moves no wave', () => {
-    for (const set of [{}, { clusterDeg: 4 }, { perWave: 40, clusterDeg: 15, distance: 16 }, { distance: 6 }, { total: 37, perWave: 10, startRadius: 0.05, endRadius: 0.5 }]) {
+  it('total is a whole multiple of 3 from 3 to 300, else the default', () => {
+    expect(PARAM_BOUNDS.clusters.total).toEqual({ min: 3, max: 300, integer: true, multipleOf: 3 });
+    for (const total of [3, 6, 60, 99, 150]) expect(resolveParams('clusters', { total }).total).toBe(total);
+    for (const total of [0, 1, 2, 4, 37, 151, 301, 303, 7.5, NaN, Infinity]) expect(resolveParams('clusters', { total }).total).toBe(150);
+  });
+
+  it('resolves per field; a wave that does not fit resets the sizes and spreads, then total', () => {
+    expect(resolveParams('clusters', { radius1: 0.04, radius2: 1.01, distance: 5, spreadYawDeg: 0.5 })).toEqual(defaults);
+    // Bigger targets in fewer, smaller waves are kept.
+    const big = { total: 30, radius1: 0.6, radius2: 0.9, radius3: 0.2, distance: 12, spreadYawDeg: 30, spreadPitchDeg: 20 };
+    expect(resolveParams('clusters', big)).toEqual(big);
+    // The same sizes in waves of 50 do not fit: sizes and spreads revert, the count stays.
+    expect(clustersFit({ ...big, total: 150 })).toBe(false);
+    expect(resolveParams('clusters', { ...big, total: 150 })).toEqual(defaults);
+    expect(resolveParams('clusters', { ...big, total: 90 })).toEqual({ ...defaults, total: 90 });
+    // More than the default sizes hold: total reverts too.
+    const over = fullTotal({}) + 3;
+    expect(clustersFit({ ...defaults, total: over })).toBe(false);
+    expect(resolveParams('clusters', { total: over })).toEqual(defaults);
+    expect(resolveParams('clusters', { total: over - 3 })).toEqual({ ...defaults, total: over - 3 });
+    // Small targets fit the most.
+    const small = { total: 300, radius1: 0.1, radius2: 0.15, radius3: 0.05 };
+    expect(resolveParams('clusters', small)).toEqual({ ...defaults, ...small });
+    for (const set of SETS) {
+      const once = resolveParams('clusters', set);
+      expect(once).toEqual({ ...defaults, ...set, spreadYawDeg: once.spreadYawDeg, spreadPitchDeg: once.spreadPitchDeg });
+      expect(clustersFit(once)).toBe(true);
+      expect(resolveParams('clusters', once)).toEqual(once);
+    }
+  });
+
+  it('every bound alone resolves to a set that fits and resolves to itself', () => {
+    const bounds = PARAM_BOUNDS.clusters as Record<string, { min: number; max: number }>;
+    for (const k of Object.keys(bounds)) {
+      for (const v of [bounds[k].min, bounds[k].max]) {
+        const p = resolveParams('clusters', { [k]: v });
+        expect(clustersFit(p)).toBe(true);
+        expect(resolveParams('clusters', p)).toEqual(p);
+      }
+    }
+    // The small end of every size, and the far end of distance, are kept with the other defaults.
+    for (const k of ['radius1', 'radius2', 'radius3']) expect(resolveParams('clusters', { [k]: 0.05 })).toEqual({ ...defaults, [k]: 0.05 });
+    expect(resolveParams('clusters', { distance: 16 })).toEqual({ ...defaults, distance: 16 });
+  });
+
+  it('reduces the spreads to the most any wave can use, which moves no target', () => {
+    for (const set of [{}, { distance: 6, radius1: 0.5, radius2: 0.5, radius3: 0.5, total: 30 }, { radius1: 1, radius2: 1, radius3: 1, total: 15, distance: 7 }]) {
       const wide = resolveParams('clusters', { ...set, spreadYawDeg: 35, spreadPitchDeg: 25 });
-      const room = maxRoom(wide);
-      expect(wide.spreadYawDeg).toBe(Math.min(35, Math.max(1, room.yaw)));
-      expect(wide.spreadPitchDeg).toBe(Math.min(25, Math.max(1, room.pitch)));
+      const yaw = Math.max(...[0, 1, 2].map((k) => VIEW_YAW_DEG - angularRadiusDeg(waveRadius(wide, k), wide.distance)));
+      const pitch = Math.max(...[0, 1, 2].map((k) => VIEW_PITCH_DEG - angularRadiusDeg(waveRadius(wide, k), wide.distance)));
+      expect(wide.spreadYawDeg).toBe(Math.min(35, yaw));
+      expect(wide.spreadPitchDeg).toBe(Math.min(25, pitch));
       expect(resolveParams('clusters', wide)).toEqual(wide);
-      for (let seed = 1; seed <= 6; seed++) {
-        // The same layout as with the spreads as typed.
+      for (let seed = 1; seed <= 4; seed++) {
         const typed = { ...wide, spreadYawDeg: 35, spreadPitchDeg: 25 };
         expect(planClusters(mulberry32(seed), wide)).toEqual(planClusters(mulberry32(seed), typed));
       }
     }
-    // Below the room, a spread is kept as typed.
-    expect(resolveParams('clusters', { spreadYawDeg: 20, spreadPitchDeg: 12 })).toEqual({ ...defaults, spreadYawDeg: 20, spreadPitchDeg: 12 });
-  });
-
-  it('a kills edit never resets the other fields: the fit takes perWave targets whatever total is', () => {
-    // 40 targets of 0.5 at distance 6 do not fit, even when total would hold fewer than 40.
-    const big = { perWave: 40, startRadius: 0.5, endRadius: 0.5, distance: 6 };
-    expect(clusterFits({ ...defaults, ...big, total: 10 })).toBe(false);
-    for (const total of [10, 15, 39, 40, 500]) {
-      expect(resolveParams('clusters', { ...big, total })).toEqual({ ...defaults, total });
-    }
-    // A fitting set keeps every field at every total.
-    const fits = { perWave: 40, startRadius: 0.3, endRadius: 0.1, clusterDeg: 15, distance: 12, spreadYawDeg: 10, spreadPitchDeg: 4 };
-    for (const total of [10, 15, 39, 40, 41, 150, 500]) {
-      expect(resolveParams('clusters', { ...fits, total })).toEqual({ ...fits, total });
-    }
-  });
-
-  it('resolves params per field, and falls back as a group when the largest wave cannot fit', () => {
-    expect(resolveParams('clusters', { total: 9.5, perWave: 41, startRadius: 0.04, clusterDeg: NaN, distance: 5 })).toEqual(defaults);
-    // Targets may grow over the run as well as shrink.
-    expect(resolveParams('clusters', { startRadius: 0.1, endRadius: 0.3 })).toEqual({ ...defaults, startRadius: 0.1, endRadius: 0.3 });
-    // 40 targets of radius 0.5 at distance 6 need a cluster far wider than the view: the group reverts, the rest stays.
-    const tooBig = { total: 200, perWave: 40, startRadius: 0.5, endRadius: 0.4, clusterDeg: 10, distance: 6, spreadYawDeg: 20, spreadPitchDeg: 4 };
-    expect(clusterFits(tooBig)).toBe(false);
-    expect(resolveParams('clusters', tooBig)).toEqual({ ...defaults, total: 200, spreadYawDeg: 20, spreadPitchDeg: 4 });
-    for (const set of SETS) {
-      const once = resolveParams('clusters', set);
-      expect(clusterFits(once)).toBe(true);
-      expect(resolveParams('clusters', once)).toEqual(once);
-    }
+    // Big targets near the eye: the view caps the yaw spread.
+    expect(resolveParams('clusters', { radius1: 1, radius2: 1, radius3: 1, total: 15, distance: 7, spreadYawDeg: 35 }).spreadYawDeg).toBeLessThan(35);
   });
 
   it('has no modifiers: any given are ignored', () => {
@@ -151,10 +171,39 @@ describe('clusters', () => {
     expect(b.targets()).toEqual(a.targets());
     expect(b.finished).toBe(false);
   });
+});
+
+describe('clusters layout', () => {
+  it('3 waves of total / 3, ids fresh, one size per wave, on the sphere at distance', () => {
+    for (const set of SETS) {
+      const p = resolveParams('clusters', set);
+      const { waves } = plan(5, set);
+      expect(waves).toHaveLength(3);
+      waves.forEach((w, k) => {
+        expect(w).toHaveLength(p.total / 3);
+        for (const tg of w) {
+          expect(tg.r).toBe(waveRadius(p, k));
+          expect(Math.hypot(tg.x - EYE.x, tg.y - EYE.y, tg.z - EYE.z)).toBeCloseTo(p.distance, 9);
+        }
+      });
+      const ids = waves.flat().map((x) => x.id);
+      expect(ids).toEqual(ids.map((_, i) => i + 1));
+    }
+  });
+
+  it('sizes in order: medium, large, small', () => {
+    const { waves } = plan(3);
+    expect(waves.map((w) => w[0].r)).toEqual([0.3, 0.45, 0.09]);
+    expect(waves[1][0].r).toBeGreaterThan(waves[0][0].r);
+    expect(waves[2][0].r).toBeLessThan(waves[0][0].r);
+    expect(waves.map((w) => w.length)).toEqual([50, 50, 50]);
+    // Custom sizes keep their own order.
+    expect(plan(3, { radius1: 0.2, radius2: 0.1, radius3: 0.4 }).waves.map((w) => w[0].r)).toEqual([0.2, 0.1, 0.4]);
+  });
 
   it('is deterministic per seed', () => {
-    const waves = (seed: number) => plan(seed).waves.map((w) => w.map((x) => ({ ...x })));
-    expect(waves(13)).toEqual(waves(13));
+    const waves = (seed: number, set?: Partial<ClustersParams>) => plan(seed, set).waves.map((w) => w.map((x) => ({ ...x })));
+    for (const set of SETS) expect(waves(13, set)).toEqual(waves(13, set));
     expect(waves(14)).not.toEqual(waves(13));
     const a = new Run(cfg).targets().map((x) => ({ ...x }));
     expect(new Run(cfg).targets()).toEqual(a);
@@ -168,164 +217,66 @@ describe('clusters', () => {
     expect(play()).toEqual(play());
   });
 
-  it('waves: perWave each, the last holding what is left of total, ids fresh, one size per wave', () => {
-    for (const set of SETS) {
-      const p = resolveParams('clusters', set);
-      const { waves } = plan(5, set);
-      expect(waves).toHaveLength(Math.ceil(p.total / p.perWave));
-      expect(waves.reduce((n, w) => n + w.length, 0)).toBe(p.total);
-      waves.forEach((w, k) => {
-        expect(w).toHaveLength(k < waves.length - 1 ? p.perWave : p.total - k * p.perWave);
-        for (const tg of w) {
-          expect(tg.r).toBe(w[0].r);
-          expect(Math.hypot(tg.x - EYE.x, tg.y - EYE.y, tg.z - EYE.z)).toBeCloseTo(p.distance, 9);
-        }
-      });
-      const ids = waves.flat().map((x) => x.id);
-      expect(new Set(ids).size).toBe(ids.length);
-    }
-  });
-
-  it('fits a wave to about half the lattice sites when the cluster holds 2n, else to n, else grows the cluster', () => {
-    const fit = { sep: 0, step: 0, jitter: 0, extent: 0 };
-    const cases = { half: 0, full: 0, grown: 0 };
-    for (const ang of [0.2, 0.33, 0.6, 0.9, 1.31, 2]) {
-      for (const n of [1, 2, 7, 13, 25, 31, 40]) {
-        for (const clusterDeg of [2, 4, 7, 12, 15]) {
-          fitCluster(ang, n, clusterDeg, fit);
-          expect(fit.sep).toBeCloseTo(2 * ang * (1 + CLUSTER_GAP), 12);
-          expect(fit.jitter).toBeCloseTo((fit.step - fit.sep) / 2, 12);
-          const room = hexPoints(fit.sep, clusterDeg);
-          if (room < n) {
-            cases.grown++;
-            expect(fit.step).toBe(fit.sep);
-            expect(hexPoints(fit.sep, fit.extent)).toBeGreaterThanOrEqual(n);
-            expect(hexPoints(fit.sep, fit.extent * 0.999)).toBeLessThan(n);
-            continue;
-          }
-          const sites = room >= 2 * n ? 2 * n : n;
-          if (sites === 2 * n) cases.half++;
-          else cases.full++;
-          expect(fit.extent).toBe(clusterDeg);
-          expect(hexPoints(fit.step, clusterDeg)).toBeGreaterThanOrEqual(sites);
-          // The largest such spacing (up to the cluster's whole width).
-          if (fit.step < 2 * clusterDeg + fit.sep) expect(hexPoints(fit.step * 1.001, clusterDeg)).toBeLessThan(sites);
-        }
-      }
-    }
-    expect(Math.min(cases.half, cases.full, cases.grown)).toBeGreaterThan(5);
-    // The defaults' first wave: 25 of 55 sites, so a loose group with jitter.
-    fitCluster(angularRadiusDeg(0.22, 14), 25, 12, fit);
-    expect(hexPoints(fit.step, fit.extent)).toBe(55);
-    expect(fit.extent).toBe(12);
-    expect(fit.jitter).toBeGreaterThan(0.5);
-  });
-
-  it('no two targets of a wave overlap: centres keep their angular diameter plus a gap', () => {
-    // Smallest margins seen (negative = broken), so the pair loop makes no assertions.
-    const worst = { lattice: Infinity, gap: Infinity, touch: Infinity };
-    // The lattice keeps (1 + CLUSTER_GAP) diameters in yaw and pitch; on the sphere that shrinks by at most cos(28 deg).
-    const sphere = 0.999 * (1 + CLUSTER_GAP) * Math.cos((VIEW_PITCH_DEG * Math.PI) / 180);
+  it('no two targets of a wave overlap: centres keep at least two angular radii (touching is fine)', () => {
+    let worst = Infinity;
+    let worstWorld = Infinity;
     let pairs = 0;
     for (const set of SETS) {
       const p = resolveParams('clusters', set);
-      for (let seed = 1; seed <= 12; seed++) {
+      for (let seed = 1; seed <= 10; seed++) {
         for (const w of plan(seed, set).waves) {
-          const diameter = 2 * angularRadiusDeg(w[0].r, p.distance);
+          const sep = 2 * angularRadiusDeg(w[0].r, p.distance);
           for (let i = 0; i < w.length; i++) {
             for (let j = 0; j < i; j++) {
-              const angle = angleBetween(w[i], w[j]);
-              worst.lattice = Math.min(worst.lattice, angle - diameter * sphere);
-              worst.gap = Math.min(worst.gap, angle - diameter * 1.05);
-              worst.touch = Math.min(worst.touch, Math.hypot(w[i].x - w[j].x, w[i].y - w[j].y, w[i].z - w[j].z) - 2 * w[i].r);
+              worst = Math.min(worst, angleBetween(w[i], w[j]) - sep);
+              worstWorld = Math.min(worstWorld, Math.hypot(w[i].x - w[j].x, w[i].y - w[j].y, w[i].z - w[j].z) - 2 * w[i].r);
               pairs++;
             }
           }
         }
       }
     }
-    for (const margin of Object.values(worst)) expect(margin).toBeGreaterThan(0);
-    expect(pairs).toBeGreaterThan(20000);
+    expect(worst).toBeGreaterThanOrEqual(-EPS);
+    expect(worstWorld).toBeGreaterThanOrEqual(-EPS);
+    expect(pairs).toBeGreaterThan(100000);
   });
 
-  it('shrinks geometrically from startRadius on the first wave to endRadius on the last, rounded to 1e-6', () => {
-    const { waves } = plan(3);
-    expect(waves).toHaveLength(6);
-    const ratio = Math.pow(0.08 / 0.22, 1 / 5);
-    waves.forEach((w, k) => {
-      expect(w[0].r).toBeCloseTo(0.22 * Math.pow(ratio, k), 6);
-      expect(Math.abs(w[0].r * 1e6 - Math.round(w[0].r * 1e6))).toBeLessThan(1e-6);
-      expect(waveRadius(defaults, k)).toBe(w[0].r);
-      if (k > 0) expect(w[0].r / waves[k - 1][0].r).toBeCloseTo(ratio, 5);
-    });
-    expect(waves.map((w) => w[0].r)).toEqual([0.22, 0.179703, 0.146788, 0.119901, 0.097939, 0.08]);
-    // One wave only: the start size.
-    expect(plan(3, { total: 20, perWave: 25 }).waves.map((w) => w[0].r)).toEqual([0.22]);
-  });
-
-  it('shows the next wave the moment the last target of the current wave is hit', () => {
-    const run = new Run(cfg);
-    const first = run.targets().map((x) => x.id);
-    expect(first).toHaveLength(25);
-    let t = 0;
-    for (let i = 0; i < 24; i++) {
-      expect(hitFirst(run, (t += 40))).toBe(true);
-      expect(run.targets()).toHaveLength(24 - i);
-      for (const x of run.targets()) expect(first).toContain(x.id);
-    }
-    expect(hitFirst(run, (t += 40))).toBe(true);
-    const next = run.targets();
-    expect(next).toHaveLength(25);
-    for (const x of next) expect(x.id).toBeGreaterThan(Math.max(...first));
-    expect(next[0].r).toBeCloseTo(waveRadius(defaults, 1), 15);
-    expect(run.result().hits).toBe(25);
-  });
-
-  it('centres each new cluster at least one cluster across from the previous one when there is room', () => {
-    let checked = 0;
-    // Sets with room for it: smaller clusters, or the widest spreads.
-    for (const set of [{ clusterDeg: 4 }, { clusterDeg: 6 }, { spreadYawDeg: 35, spreadPitchDeg: 25 }]) {
-      for (let seed = 1; seed <= 40; seed++) {
-        const pl = plan(seed, set);
-        for (let k = 1; k < pl.waves.length; k++) {
-          const gap = Math.hypot(pl.yaw[k] - pl.yaw[k - 1], pl.pitch[k] - pl.pitch[k - 1]);
-          expect(gap).toBeGreaterThanOrEqual(pl.extent[k] + pl.extent[k - 1] - EPS);
-          checked++;
-        }
-      }
-    }
-    expect(checked).toBe(3 * 40 * 5);
-    // The defaults leave room for it in most wave changes; the rest keep the farthest try.
-    let met = 0;
-    for (let seed = 1; seed <= 40; seed++) {
-      const pl = plan(seed);
-      for (let k = 1; k < pl.waves.length; k++) {
-        if (Math.hypot(pl.yaw[k] - pl.yaw[k - 1], pl.pitch[k] - pl.pitch[k - 1]) >= pl.extent[k] + pl.extent[k - 1] - EPS) met++;
-      }
-    }
-    expect(met).toBeGreaterThanOrEqual(0.75 * 40 * 5);
-    // Every target lies within its wave's extent of its centre.
-    const pl = plan(8);
-    pl.waves.forEach((w, k) => {
+  it('a wave the pushes cannot clear takes random points of its lattice: none overlap, all in its room', () => {
+    // Found by search: waves exactly as full as their lattice, where pushing pairs apart gets stuck.
+    for (const [set, seed, k] of [[{ spreadPitchDeg: 2, total: 72 }, 10, 1], [{ radius1: 1, radius2: 1, radius3: 1, distance: 6, total: 18 }, 19, 2]] as const) {
+      const p = resolveParams('clusters', set);
+      expect(p).toMatchObject(set);
+      const g = grid(p, k);
+      expect(g.cols * g.rows).toBe(p.total / 3);
+      const w = plan(seed, set).waves[k];
+      const seen = new Set<number>();
       for (const tg of w) {
         const a = anglesTo(tg.x, tg.y, tg.z);
-        expect(Math.hypot(a.yaw - pl.yaw[k], a.pitch - pl.pitch[k])).toBeLessThanOrEqual(pl.extent[k] + EPS);
+        const col = (a.yaw - g.yaw0) / g.yawStep;
+        const row = (a.pitch - g.pitch0) / g.pitchStep;
+        expect(Math.abs(col - Math.round(col))).toBeLessThan(1e-6);
+        expect(Math.abs(row - Math.round(row))).toBeLessThan(1e-6);
+        seen.add(Math.round(row) * g.cols + Math.round(col));
       }
-    });
+      expect(seen.size).toBe(w.length);
+      const sep = 2 * angularRadiusDeg(w[0].r, p.distance);
+      for (let i = 0; i < w.length; i++) for (let j = 0; j < i; j++) expect(angleBetween(w[i], w[j])).toBeGreaterThanOrEqual(sep);
+      const rm = room(p, k);
+      for (const tg of w) {
+        const a = anglesTo(tg.x, tg.y, tg.z);
+        expect(Math.abs(a.yaw)).toBeLessThanOrEqual(rm.yaw + EPS);
+        expect(a.pitch).toBeGreaterThanOrEqual(rm.low - EPS);
+        expect(a.pitch).toBeLessThanOrEqual(rm.high + EPS);
+      }
+    }
   });
 
-  it('with no room for a far centre, still places every wave (the farthest try)', () => {
-    const pl = plan(2, { spreadYawDeg: 1, spreadPitchDeg: 1, total: 100 });
-    expect(pl.waves).toHaveLength(4);
-    for (const w of pl.waves) expect(w).toHaveLength(25);
-  });
-
-  it('keeps every target in view, above the floor and before the wall, across waves and seeds', () => {
-    const worst = { yaw: Infinity, pitch: Infinity, low: Infinity, floor: Infinity, wall: Infinity };
+  it('keeps every target in view, above the floor, before the wall and within its spread', () => {
+    const worst = { yaw: Infinity, pitch: Infinity, low: Infinity, floor: Infinity, wall: Infinity, spreadYaw: Infinity, spreadPitch: Infinity };
     let checked = 0;
     for (const set of SETS) {
       const p = resolveParams('clusters', set);
-      for (let seed = 1; seed <= 12; seed++) {
+      for (let seed = 1; seed <= 10; seed++) {
         for (const w of plan(seed, set).waves) {
           for (const tg of w) {
             const ang = angularRadiusDeg(tg.r, p.distance);
@@ -335,108 +286,56 @@ describe('clusters', () => {
             worst.low = Math.min(worst.low, a.pitch - minPitchDeg(tg.r, p.distance));
             worst.floor = Math.min(worst.floor, tg.y - tg.r - FLOOR_CLEARANCE);
             worst.wall = Math.min(worst.wall, 17.5 - Math.abs(tg.z) - tg.r);
+            worst.spreadYaw = Math.min(worst.spreadYaw, p.spreadYawDeg - Math.abs(a.yaw));
+            worst.spreadPitch = Math.min(worst.spreadPitch, p.spreadPitchDeg - Math.abs(a.pitch));
             checked++;
           }
         }
       }
     }
     for (const margin of Object.values(worst)) expect(margin).toBeGreaterThanOrEqual(-EPS);
-    expect(checked).toBeGreaterThan(5000);
+    expect(checked).toBeGreaterThan(9000);
   });
 
-  it('ends at total kills: endedAtMs records when, no targets are left, later input is ignored', () => {
+  it('scatters each wave over most of the wall; medium and large targets come close together', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      plan(seed).waves.forEach((w, k) => {
+        const rm = room(defaults, k);
+        const yaws = w.map((tg) => anglesTo(tg.x, tg.y, tg.z).yaw);
+        const pitches = w.map((tg) => anglesTo(tg.x, tg.y, tg.z).pitch);
+        expect(Math.max(...yaws) - Math.min(...yaws)).toBeGreaterThan(0.8 * 2 * rm.yaw);
+        expect(Math.max(...pitches) - Math.min(...pitches)).toBeGreaterThan(0.7 * (rm.high - rm.low));
+        if (k === 2) return;
+        // Not a lattice: some pair of the medium or large targets within half a diameter of touching.
+        let closest = Infinity;
+        for (let i = 0; i < w.length; i++) for (let j = 0; j < i; j++) closest = Math.min(closest, angleBetween(w[i], w[j]) / (2 * rm.ang));
+        expect(closest).toBeLessThan(1.5);
+      });
+    }
+  });
+
+  it('shows the next wave the moment the last target of the current wave is hit', () => {
     const run = new Run(cfg);
+    const first = run.targets().map((x) => x.id);
+    expect(first).toHaveLength(50);
     let t = 0;
-    for (let i = 0; i < 149; i++) expect(hitFirst(run, (t += 43))).toBe(true);
-    expect(run.finished).toBe(false);
-    expect(hitFirst(run, (t += 43))).toBe(true);
-    expect(run.finished).toBe(true);
-    expect(run.targets()).toHaveLength(0);
-    const r = run.result();
-    expect(r.endedAtMs).toBe(Math.floor(t / TICK_MS) * TICK_MS);
-    expect(r).toMatchObject({ drill: 'clusters', durationMs: CLUSTERS_CAP_MS, hits: 150, shots: 150, accuracy: 1 });
-    expect(run.down(t + 50)).toBe(false);
-    run.advance(CLUSTERS_CAP_MS);
-    expect(run.result()).toEqual(r);
-
-    // A custom count with a partial last wave: 10, 10, 10 and 7.
-    const small = new Run({ ...cfg, params: { total: 37, perWave: 10 } });
-    t = 0;
-    const sizes: number[] = [];
-    for (let i = 0; i < 37; i++) {
-      if (i % 10 === 0) sizes.push(small.targets().length);
-      hitFirst(small, (t += 51));
+    for (let i = 0; i < 49; i++) {
+      expect(hitFirst(run, (t += 40))).toBe(true);
+      expect(run.targets()).toHaveLength(49 - i);
+      for (const x of run.targets()) expect(first).toContain(x.id);
     }
-    expect(sizes).toEqual([10, 10, 10, 7]);
-    expect(small.finished).toBe(true);
-    expect(small.result().endedAtMs).toBe(Math.floor(t / TICK_MS) * TICK_MS);
-  });
-
-  it('ends at the 120 s cap when the count is not reached, whatever the planned length', () => {
-    for (const durationMs of [CLUSTERS_CAP_MS, 200000]) {
-      const run = new Run({ ...cfg, durationMs });
-      let t = 0;
-      for (let i = 0; i < 10; i++) hitFirst(run, (t += 100));
-      run.move(t + 10, 0, -1e6);
-      for (let i = 0; i < 10; i++) run.down(t + 20 + i);
-      run.advance(durationMs + 1000);
-      expect(run.finished).toBe(true);
-      const r = run.result();
-      expect(r).toMatchObject({ hits: 10, shots: 20, endedAtMs: CLUSTERS_CAP_MS, durationMs });
-      // round(10 x 0.5 x 60000 / 120000) = round(2.5)
-      expect(r.score).toBe(3);
-    }
-    const idle = new Run(cfg);
-    idle.advance(CLUSTERS_CAP_MS);
-    expect(idle.finished).toBe(true);
-    expect(idle.result()).toMatchObject({ hits: 0, shots: 0, accuracy: 0, score: 0, endedAtMs: CLUSTERS_CAP_MS });
-    // A shorter planned length (the e2e override) ends the run there instead.
-    const short = new Run({ ...cfg, durationMs: 5000 });
-    hitFirst(short, 1000);
-    short.advance(5000);
-    expect(short.result()).toMatchObject({ endedAtMs: 5000, score: 12 });
-  });
-
-  it('scores round(hits x accuracy x 60000 / ms to the end), 0 with no hits', () => {
-    expect(clustersScore(0, 0, 1000)).toBe(0);
-    expect(clustersScore(0, 7, 1000)).toBe(0);
-    expect(clustersScore(150, 150, 60000)).toBe(150);
-    expect(clustersScore(150, 160, 45000)).toBe(Math.round((150 * (150 / 160) * 60000) / 45000));
-    expect(clustersScore(1, 1, 0)).toBe(Math.round(60000 / TICK_MS));
-
-    const run = new Run(cfg);
-    let t = 0;
-    let misses = 0;
-    for (let i = 0; i < 150; i++) {
-      if (i % 15 === 7) {
-        run.move((t += 20), 0, -1e6);
-        expect(run.down((t += 20))).toBe(false);
-        misses++;
-      }
-      expect(hitFirst(run, (t += 97))).toBe(true);
-    }
-    const r = run.result();
-    expect(misses).toBe(10);
-    expect(r.shots).toBe(160);
-    expect(r.accuracy).toBe(150 / 160);
-    expect(r.score).toBe(Math.round((150 * (150 / 160) * 60000) / r.endedAtMs));
-    expect(run.liveScore()).toBe(r.score);
-  });
-
-  it('a miss leaves the targets alone, and the live counts follow every shot', () => {
-    const run = new Run(cfg);
-    const before = run.targets().map((x) => ({ ...x }));
-    run.move(10, 0, -1e6);
-    expect(run.down(20)).toBe(false);
-    expect(run.targets()).toEqual(before);
-    expect(run.liveHits()).toBe(0);
-    expect(run.liveShots()).toBe(1);
-    expect(hitFirst(run, 40)).toBe(true);
-    expect(run.liveHits()).toBe(1);
-    expect(run.liveShots()).toBe(2);
-    // The aim ray still meets nothing where the hit target was.
-    const dir = aimDir(run.aim, { x: 0, y: 0, z: 0 });
-    expect(run.targets().every((x) => Math.hypot(x.x - EYE.x - dir.x * 14, x.y - EYE.y - dir.y * 14, x.z - EYE.z - dir.z * 14) > x.r)).toBe(true);
+    // Time alone never brings the next wave.
+    run.advance(t + 5000);
+    expect(run.targets()).toHaveLength(1);
+    expect(hitFirst(run, (t += 5040))).toBe(true);
+    const next = run.targets();
+    expect(next).toHaveLength(50);
+    for (const x of next) expect(x.id).toBeGreaterThan(Math.max(...first));
+    expect(next[0].r).toBe(0.45);
+    for (let i = 0; i < 50; i++) hitFirst(run, (t += 40));
+    expect(run.targets()).toHaveLength(50);
+    expect(run.targets()[0].r).toBe(0.09);
+    expect(run.result().hits).toBe(100);
   });
 
   it('returns the same target objects and wave arrays: nothing is built while playing', () => {
@@ -449,5 +348,150 @@ describe('clusters', () => {
     for (let i = 0; i < 10; i++) hitFirst(run, (t += 30));
     expect(run.targets()).toBe(wave);
     for (const x of run.targets()) expect(objs).toContain(x);
+  });
+});
+
+describe('clusters run and score', () => {
+  it('scores round(10 hits - 5 misses - 10 per second), half up, never below 0', () => {
+    // The clip check: 150 hits, 1 miss, 34.3 s.
+    expect(clustersScore(150, 1, 34300)).toBe(1152);
+    expect(clustersScore(0, 0, 0)).toBe(0);
+    expect(clustersScore(1, 0, 0)).toBe(10);
+    expect(clustersScore(1, 0, 500)).toBe(5);
+    expect(clustersScore(1, 1, 500)).toBe(0);
+    expect(clustersScore(1, 0, 1200)).toBe(0);
+    expect(clustersScore(150, 0, 120000)).toBe(300);
+    expect(clustersScore(10, 3, 1234)).toBe(Math.round(100 - 15 - 12.34));
+    // Half a point rounds up.
+    expect(clustersScore(1, 0, 450)).toBe(6);
+    expect(clustersScore(2, 1, 1050)).toBe(5);
+    for (const [h, m, ms] of [[150, 7, 41234], [57, 20, 120000], [3, 9, 777], [149, 2, 99998]]) {
+      expect(clustersScore(h, m, ms)).toBe(Math.max(0, Math.round(10 * h - 5 * m - (10 * ms) / 1000)));
+    }
+  });
+
+  it('the clip: 150 hits and 1 miss, the last kill at 34.3 s, scores 1152', () => {
+    const run = new Run(cfg);
+    expect(miss(run, 300)).toBe(false);
+    for (let i = 0; i < 149; i++) expect(hitFirst(run, 400 + i * 200)).toBe(true);
+    expect(hitFirst(run, 34300)).toBe(true);
+    expect(run.finished).toBe(true);
+    expect(run.result()).toEqual({ drill: 'clusters', durationMs: CLUSTERS_CAP_MS, score: 1152, hits: 150, shots: 151, accuracy: 150 / 151, endedAtMs: 34300 });
+    expect(run.liveScore()).toBe(1152);
+  });
+
+  it('ends at kill 150 with the score to then: endedAtMs records when, no targets are left, later input is ignored', () => {
+    const run = new Run(cfg);
+    let t = 0;
+    let misses = 0;
+    for (let i = 0; i < 150; i++) {
+      if (i % 15 === 7) {
+        expect(miss(run, (t += 41))).toBe(false);
+        misses++;
+      }
+      expect(run.finished).toBe(false);
+      expect(hitFirst(run, (t += 97))).toBe(true);
+    }
+    expect(run.finished).toBe(true);
+    expect(run.targets()).toHaveLength(0);
+    const r = run.result();
+    expect(misses).toBe(10);
+    expect(r.endedAtMs).toBe(Math.floor(t / TICK_MS) * TICK_MS);
+    expect(r).toMatchObject({ drill: 'clusters', durationMs: CLUSTERS_CAP_MS, hits: 150, shots: 160, accuracy: 150 / 160 });
+    expect(r.score).toBe(Math.round(1500 - 50 - r.endedAtMs / 100));
+    expect(r.score).toBe(clustersScore(150, 10, r.endedAtMs));
+    expect(run.liveScore()).toBe(r.score);
+    expect(run.down(t + 50)).toBe(false);
+    run.advance(CLUSTERS_CAP_MS);
+    expect(run.result()).toEqual(r);
+    expect(run.liveScore()).toBe(r.score);
+
+    // A custom count: 3 waves of 4.
+    const small = new Run({ ...cfg, params: { total: 12 } });
+    t = 0;
+    const sizes: number[] = [];
+    for (let i = 0; i < 12; i++) {
+      if (i % 4 === 0) sizes.push(small.targets().length);
+      hitFirst(small, (t += 51));
+    }
+    expect(sizes).toEqual([4, 4, 4]);
+    expect(small.finished).toBe(true);
+    expect(small.result().endedAtMs).toBe(Math.floor(t / TICK_MS) * TICK_MS);
+  });
+
+  it('ends at the 120 s cap when the count is not reached, whatever the planned length, scored at the cap', () => {
+    for (const durationMs of [CLUSTERS_CAP_MS, 200000]) {
+      const run = new Run({ ...cfg, durationMs });
+      let t = 0;
+      for (let i = 0; i < 149; i++) hitFirst(run, (t += 50));
+      miss(run, (t += 50));
+      run.advance(durationMs + 1000);
+      expect(run.finished).toBe(true);
+      const r = run.result();
+      expect(r).toMatchObject({ hits: 149, shots: 150, endedAtMs: CLUSTERS_CAP_MS, durationMs });
+      // 1490 - 5 - 1200
+      expect(r.score).toBe(285);
+      expect(run.liveScore()).toBe(285);
+    }
+    // Floored at 0.
+    const slow = new Run(cfg);
+    for (let i = 0; i < 10; i++) hitFirst(slow, 100 + i * 100);
+    for (let i = 0; i < 10; i++) miss(slow, 2000 + i * 10);
+    slow.advance(CLUSTERS_CAP_MS);
+    expect(slow.result()).toMatchObject({ hits: 10, shots: 20, score: 0, endedAtMs: CLUSTERS_CAP_MS });
+    const idle = new Run(cfg);
+    idle.advance(CLUSTERS_CAP_MS);
+    expect(idle.finished).toBe(true);
+    expect(idle.result()).toMatchObject({ hits: 0, shots: 0, accuracy: 0, score: 0, endedAtMs: CLUSTERS_CAP_MS });
+    // A shorter planned length (the e2e override) ends the run there instead, scored to then.
+    const short = new Run({ ...cfg, durationMs: 5000 });
+    for (let i = 0; i < 8; i++) hitFirst(short, 200 + i * 100);
+    short.advance(5000);
+    expect(short.result()).toMatchObject({ endedAtMs: 5000, hits: 8, score: 30 });
+  });
+
+  it('the live score falls between hits, tick by tick, and jumps 10 on a hit and 5 down on a miss', () => {
+    const run = new Run(cfg);
+    expect(run.liveScore()).toBe(0);
+    hitFirst(run, 100);
+    hitFirst(run, 200);
+    hitFirst(run, 300);
+    // 30 - 3
+    expect(run.liveScore()).toBe(27);
+    let prev = run.liveScore();
+    let falls = 0;
+    for (let t = 302; t <= 3000; t += 2) {
+      run.advance(t);
+      const s = run.liveScore();
+      expect(s).toBeLessThanOrEqual(prev);
+      if (s < prev) falls++;
+      expect(s).toBe(clustersScore(3, 0, t));
+      prev = s;
+    }
+    expect(falls).toBe(27);
+    expect(run.liveScore()).toBe(0);
+    hitFirst(run, 3500);
+    // 40 - 35 = 5, never the drained total below zero.
+    expect(run.liveScore()).toBe(5);
+    expect(hitFirst(run, 3600)).toBe(true);
+    expect(run.liveScore()).toBe(14);
+    expect(miss(run, 3700)).toBe(false);
+    expect(run.liveScore()).toBe(8);
+    // Reading it changes nothing.
+    for (let i = 0; i < 5; i++) expect(run.liveScore()).toBe(8);
+  });
+
+  it('a miss leaves the targets alone, and the live counts follow every shot', () => {
+    const run = new Run(cfg);
+    const before = run.targets().map((x) => ({ ...x }));
+    expect(miss(run, 20)).toBe(false);
+    expect(run.targets()).toEqual(before);
+    expect(run.liveHits()).toBe(0);
+    expect(run.liveShots()).toBe(1);
+    expect(hitFirst(run, 40)).toBe(true);
+    expect(run.liveHits()).toBe(1);
+    expect(run.liveShots()).toBe(2);
+    const dir = aimDir(run.aim, { x: 0, y: 0, z: 0 });
+    expect(run.targets().every((x) => Math.hypot(x.x - EYE.x - dir.x * 14, x.y - EYE.y - dir.y * 14, x.z - EYE.z - dir.z * 14) > x.r)).toBe(true);
   });
 });

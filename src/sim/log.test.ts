@@ -193,7 +193,7 @@ const NON_DEFAULT: { [D in DrillId]: Partial<DrillParamsOf[D]> } = {
   flicks: { radius: 0.25, distance: 15, minDeg: 12, maxDeg: 38, maxPitchDeg: 6 },
   precision: { live: 4, radius: 0.2, distance: 12, spreadYawDeg: 15, spreadPitchDeg: 4, minSepDeg: 3 },
   tracking: { radius: 0.4, distance: 15, speedDegPerSec: 45, rangeYawDeg: 15, rangePitchDeg: 6, minHoldMs: 200, maxHoldMs: 900 },
-  clusters: { total: 200, perWave: 12, startRadius: 0.3, endRadius: 0.1, clusterDeg: 6, distance: 12, spreadYawDeg: 20, spreadPitchDeg: 6 },
+  clusters: { total: 240, radius1: 0.2, radius2: 0.3, radius3: 0.08, distance: 12, spreadYawDeg: 20, spreadPitchDeg: 9 },
 };
 
 describe('replay for every drill', () => {

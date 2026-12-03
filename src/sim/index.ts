@@ -6,6 +6,7 @@ export { LogWriter, replay, type RunLog } from './log';
 export { throughput, type Trial } from './fitts';
 export {
   CLUSTERS_CAP_MS,
+  CLUSTERS_WAVES,
   DEFAULT_PARAMS,
   DEFAULT_SHRINK_LIFETIME_MS,
   MIN_TARGET_RADIUS,
@@ -15,7 +16,7 @@ export {
   VIEW_PITCH_DEG,
   VIEW_YAW_DEG,
   angularRadiusDeg,
-  clusterFits,
+  clustersFit,
   resolveModifiers,
   resolveParams,
   type ClustersParams,
@@ -32,4 +33,3 @@ export { createGridshot } from './drills/gridshot';
 export { createFlicks } from './drills/flicks';
 export { createPrecision } from './drills/precision';
 export { createClusters, clustersScore, planClusters, waveRadius, type ClusterPlan } from './drills/clusters';
-export { CLUSTER_GAP } from './hexfit';

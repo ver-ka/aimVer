@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_PARAMS, PARAM_BOUNDS, VIEW_PITCH_DEG, VIEW_YAW_DEG, angularRadiusDeg, resolveParams, type DrillParamsOf } from './params';
+import { DEFAULT_PARAMS, PARAM_BOUNDS, VIEW_PITCH_DEG, VIEW_YAW_DEG, angularRadiusDeg, clustersFit, resolveParams, type DrillParamsOf } from './params';
 import { anglesTo } from './math';
 import { Run } from './run';
 import { DRILL_IDS, type DrillId, type Modifiers, type Target } from './types';
@@ -11,7 +11,7 @@ describe('DEFAULT_PARAMS', () => {
       flicks: { radius: 0.35, distance: 14, minDeg: 8, maxDeg: 28, maxPitchDeg: 12 },
       precision: { live: 6, radius: 0.14, distance: 14, spreadYawDeg: 22, spreadPitchDeg: 9, minSepDeg: 2 },
       tracking: { radius: 0.5, distance: 14, speedDegPerSec: 22, rangeYawDeg: 24, rangePitchDeg: 9, minHoldMs: 350, maxHoldMs: 1400 },
-      clusters: { total: 150, perWave: 25, startRadius: 0.22, endRadius: 0.08, clusterDeg: 12, distance: 14, spreadYawDeg: 16, spreadPitchDeg: 9 },
+      clusters: { total: 150, radius1: 0.3, radius2: 0.45, radius3: 0.09, distance: 14, spreadYawDeg: 22, spreadPitchDeg: 13 },
     });
   });
 
@@ -47,7 +47,7 @@ describe('resolveParams', () => {
       flicks: { radius: 0.2, distance: 16, minDeg: 3, maxDeg: 38, maxPitchDeg: 0 },
       precision: { live: 12, radius: 0.05, distance: 16, spreadYawDeg: 35, spreadPitchDeg: 1, minSepDeg: 0 },
       tracking: { radius: 1.5, distance: 4, speedDegPerSec: 200, rangeYawDeg: 2, rangePitchDeg: 5, minHoldMs: 50, maxHoldMs: 50 },
-      clusters: { total: 40, perWave: 8, startRadius: 0.4, endRadius: 0.05, clusterDeg: 12, distance: 9, spreadYawDeg: 27, spreadPitchDeg: 1 },
+      clusters: { total: 60, radius1: 0.4, radius2: 0.6, radius3: 0.05, distance: 12, spreadYawDeg: 27, spreadPitchDeg: 4 },
     };
     for (const drill of DRILL_IDS) expect(resolveParams(drill, sets[drill])).toEqual(sets[drill]);
   });
@@ -92,8 +92,10 @@ describe('resolveParams', () => {
           const got = resolveParams(drill, { [k]: v }) as unknown as Record<string, number>;
           // Pair and view rules may still override a single extreme; check those separately below.
           const repaired = ['minDeg', 'maxDeg', 'maxPitchDeg', 'minHoldMs', 'maxHoldMs', 'rangeYawDeg', 'rangePitchDeg', 'live', 'cols', 'rows', 'spacingX', 'spacingY'];
-          // Clusters' spreads are reduced to what its waves can use (clusters.test.ts).
-          if (repaired.includes(k) || (drill === 'gridshot' && k === 'radius') || (drill === 'clusters' && k.startsWith('spread'))) continue;
+          // Clusters' spreads are reduced to what its waves can use, and a bound a whole wave does not fit
+          // with the other defaults resets the group (clusters.test.ts).
+          const clusters = drill === 'clusters' && (k.startsWith('spread') || !clustersFit({ ...DEFAULT_PARAMS.clusters, [k]: v }));
+          if (repaired.includes(k) || (drill === 'gridshot' && k === 'radius') || clusters) continue;
           expect(got[k]).toBe(v);
         }
       }
@@ -332,6 +334,8 @@ describe('tightened bounds', () => {
     for (let distance = 4; distance <= 16; distance += 0.5) {
       for (const drill of DRILL_IDS) {
         if (distance < PARAM_BOUNDS[drill].distance.min) continue;
+        // Clusters puts a whole wave of large targets up at once: near distances do not fit (clusters.test.ts).
+        if (drill === 'clusters' && !clustersFit({ ...DEFAULT_PARAMS.clusters, distance })) continue;
         // Only flicks' ring rule reacts, at short distances: minDeg 8 is below the ring under about 7.6.
         const ringed = drill === 'flicks' ? { minDeg: Math.max(8, 2 * angularRadiusDeg(0.35, distance) + 1) } : {};
         expect(resolveParams(drill, { distance })).toEqual({ ...DEFAULT_PARAMS[drill], distance, ...ringed });

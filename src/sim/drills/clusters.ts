@@ -1,119 +1,164 @@
-import { hexPoints, type ClusterFit } from '../hexfit';
 import { aimDir, rayHitsSphere } from '../math';
-import { CLUSTERS_CAP_MS, waveCount, waveRadius, waveRoom, waveSize, type ClustersParams, type WaveRoom } from '../params';
-import { EYE, TICK_MS, type Aim, type DrillLogic, type DrillResult, type RunConfig, type Target, type Vec3 } from '../types';
+import { CLUSTERS_CAP_MS, CLUSTERS_WAVES, roomGrid, waveRadius, waveRoom, waveSize, type ClustersParams, type RoomGrid, type WaveRoom } from '../params';
+import { EYE, type Aim, type DrillLogic, type DrillResult, type RunConfig, type Target, type Vec3 } from '../types';
 
-/** Tries for a wave centre at least one cluster across from the previous one; then the farthest try is kept. */
-const CENTRE_ATTEMPTS = 32;
-/** Tries to jitter a target off its lattice point and stay inside the cluster; then it keeps the lattice point. */
-const JITTER_ATTEMPTS = 4;
+// The rules follow a community mass-clicking scenario (3 waves of 50: medium, large, small; +10 a
+// hit, -5 a miss, -10 a second); see docs/superpowers/specs/2026-12-03-clusters-design.md.
 
-/** Score: hits x accuracy per minute to the end, rounded; 0 with no hits. An end within the first tick counts as one tick. */
-export function clustersScore(hits: number, shots: number, elapsedMs: number): number {
-  if (hits === 0 || shots === 0) return 0;
-  return Math.round((hits * (hits / shots) * 60000) / Math.max(elapsedMs, TICK_MS));
+/** Random tries per target for a spot clear of the others; then it takes the try that overlaps least. */
+const PLACE_ATTEMPTS = 64;
+/** Sweeps of pushing overlapping pairs apart before a wave falls back to points of its lattice. */
+const RELAX_SWEEPS = 500;
+/** A push leaves a pair this much over two angular radii apart, so float noise cannot keep it overlapping. */
+const PUSH_MARGIN = 1.0005;
+
+const DEG = Math.PI / 180;
+
+/**
+ * Score: +10 a hit, -5 a miss, -10 a second to `elapsedMs`, rounded (half up), never below 0.
+ * Whole numbers throughout: 1000 hits - 500 misses - elapsedMs, in hundredths of a point.
+ */
+export function clustersScore(hits: number, misses: number, elapsedMs: number): number {
+  const s = Math.round((1000 * hits - 500 * misses - elapsedMs) / 100);
+  return s > 0 ? s : 0;
 }
 
 export { waveRadius };
 
-/** The whole run's layout, made before the first frame: the waves in order and each one's centre and extent (degrees). */
+/** The whole run's layout, made before the first frame: the waves in order. */
 export interface ClusterPlan {
   waves: Target[][];
-  yaw: Float64Array;
-  pitch: Float64Array;
-  extent: Float64Array;
 }
 
 /**
- * Lays out every wave, drawing from `rng` in order. A wave's centre is drawn within the spread,
- * capped (waveRoom) so the whole cluster stays in the view and above the floor for its targets' size (the
- * floor wins over the spread), and at least the two clusters' extents from the previous centre
- * when one of CENTRE_ATTEMPTS tries is (else the farthest try). Its targets are `n` points of a
- * hexagonal lattice (see fitCluster) chosen at random, the lattice turned by a random angle, each
- * point jittered by up to the fit's jitter within the extent, so no two targets of a wave come
- * closer than the fit's sep. Targets lie on the sphere of radius `distance` around the eye.
+ * Lays out every wave, drawing from `rng` in order. Wave k has waveSize(p) targets of radius
+ * waveRadius(p, k) on the sphere of radius `distance` around the eye, centres within the wave's
+ * room (waveRoom: the spread, the view and the floor), and no two closer than twice their angular
+ * radius (touching is fine). Each target is drawn uniformly over the room, retried up to
+ * PLACE_ATTEMPTS times to land clear of the ones before it, else kept where it overlaps least; a wave
+ * left with overlaps then has its overlapping pairs pushed apart (within the room) for up to
+ * RELAX_SWEEPS sweeps. A wave still overlapping after that (only near the fit limit) takes random
+ * points of its lattice (roomGrid), which clustersFit guarantees there are enough of.
  */
 export function planClusters(rng: () => number, p: ClustersParams): ClusterPlan {
-  const count = waveCount(p);
-  const fit: ClusterFit = { sep: 0, step: 0, jitter: 0, extent: 0 };
-  const room: WaveRoom = { extent: 0, yaw: 0, low: 0, high: 0 };
-  let capacity = 0;
-  for (let k = 0; k < count; k++) {
-    waveRoom(p, k, fit, room);
-    capacity = Math.max(capacity, hexPoints(fit.step, fit.extent));
-  }
-  const xs = new Float64Array(capacity);
-  const ys = new Float64Array(capacity);
-  const order = new Int32Array(capacity);
-  const plan: ClusterPlan = { waves: [], yaw: new Float64Array(count), pitch: new Float64Array(count), extent: new Float64Array(count) };
+  const n = waveSize(p);
+  const yaw = new Float64Array(n);
+  const pitch = new Float64Array(n);
+  const ux = new Float64Array(n);
+  const uy = new Float64Array(n);
+  const uz = new Float64Array(n);
+  const room: WaveRoom = { ang: 0, yaw: 0, low: 0, high: 0 };
+  const grid: RoomGrid = { cols: 0, rows: 0, yawStep: 0, pitchStep: 0, yaw0: 0, pitch0: 0 };
   const aim: Aim = { yaw: 0, pitch: 0 };
   const dir: Vec3 = { x: 0, y: 0, z: 0 };
+
+  const set = (i: number, y: number, q: number): void => {
+    yaw[i] = y;
+    pitch[i] = q;
+    aim.yaw = y;
+    aim.pitch = q;
+    aimDir(aim, dir);
+    ux[i] = dir.x;
+    uy[i] = dir.y;
+    uz[i] = dir.z;
+  };
+  /** Cosine of the angle between centres i and j. */
+  const dot = (i: number, j: number): number => ux[i] * ux[j] + uy[i] * uy[j] + uz[i] * uz[j];
+  const overlapping = (limit: number): boolean => {
+    for (let i = 1; i < n; i++) for (let j = 0; j < i; j++) if (dot(i, j) > limit) return true;
+    return false;
+  };
+
+  const plan: ClusterPlan = { waves: [] };
   let id = 1;
-  for (let k = 0; k < count; k++) {
+  for (let k = 0; k < CLUSTERS_WAVES; k++) {
     const r = waveRadius(p, k);
-    const n = waveSize(p, k);
-    waveRoom(p, k, fit, room);
-    const ext = fit.extent;
+    waveRoom(p, k, room);
+    const sep = 2 * room.ang;
+    // Two centres overlap when the cosine of their angle is above this.
+    const limit = Math.cos(sep * DEG);
+    const span = room.high - room.low;
 
-    const yawRoom = Math.max(0, Math.min(p.spreadYawDeg, room.yaw));
-    const lo = Math.max(-p.spreadPitchDeg, room.low);
-    const hi = Math.max(lo, Math.min(p.spreadPitchDeg, room.high));
-    const need = k === 0 ? 0 : ext + plan.extent[k - 1];
-    let far = -1;
-    for (let a = 0; a < CENTRE_ATTEMPTS; a++) {
-      const cy = (rng() * 2 - 1) * yawRoom;
-      const cp = lo + rng() * (hi - lo);
-      const gap = k === 0 ? 0 : Math.hypot(cy - plan.yaw[k - 1], cp - plan.pitch[k - 1]);
-      if (gap > far) {
-        far = gap;
-        plan.yaw[k] = cy;
-        plan.pitch[k] = cp;
-      }
-      if (gap >= need) break;
-    }
-    plan.extent[k] = ext;
-
-    const points = hexPoints(fit.step, ext, xs, ys);
-    for (let i = 0; i < points; i++) order[i] = i;
-    const turn = rng() * (Math.PI / 3);
-    const c = Math.cos(turn);
-    const s = Math.sin(turn);
-    const wave: Target[] = [];
     for (let m = 0; m < n; m++) {
-      const pick = m + Math.floor(rng() * (points - m));
-      const q = order[pick];
-      order[pick] = order[m];
-      order[m] = q;
-      let ox = xs[q] * c - ys[q] * s;
-      let oy = xs[q] * s + ys[q] * c;
-      if (fit.jitter > 0) {
-        for (let a = 0; a < JITTER_ATTEMPTS; a++) {
-          const th = rng() * 2 * Math.PI;
-          const rho = fit.jitter * Math.sqrt(rng());
-          const jx = ox + rho * Math.cos(th);
-          const jy = oy + rho * Math.sin(th);
-          if (jx * jx + jy * jy <= ext * ext) {
-            ox = jx;
-            oy = jy;
-            break;
-          }
+      let bestY = 0;
+      let bestP = 0;
+      let bestDot = Infinity;
+      for (let a = 0; a < PLACE_ATTEMPTS; a++) {
+        set(m, (rng() * 2 - 1) * room.yaw, room.low + rng() * span);
+        let near = -Infinity;
+        for (let j = 0; j < m; j++) near = Math.max(near, dot(m, j));
+        if (near <= limit) {
+          bestDot = -Infinity;
+          break;
+        }
+        if (near < bestDot) {
+          bestDot = near;
+          bestY = yaw[m];
+          bestP = pitch[m];
         }
       }
-      aim.yaw = plan.yaw[k] + ox;
-      aim.pitch = plan.pitch[k] + oy;
-      aimDir(aim, dir);
-      wave.push({ id: id++, x: EYE.x + dir.x * p.distance, y: EYE.y + dir.y * p.distance, z: EYE.z + dir.z * p.distance, r });
+      if (bestDot !== -Infinity) set(m, bestY, bestP);
+    }
+
+    for (let s = 0; s < RELAX_SWEEPS && overlapping(limit); s++) {
+      for (let i = 1; i < n; i++) {
+        for (let j = 0; j < i; j++) {
+          const c = dot(i, j);
+          if (c <= limit) continue;
+          // Apart along their separation in yaw (scaled to the sphere) and pitch, half the shortfall each.
+          const cos = Math.cos(((pitch[i] + pitch[j]) / 2) * DEG);
+          let dy = (yaw[i] - yaw[j]) * cos;
+          let dp = pitch[i] - pitch[j];
+          let len = Math.hypot(dy, dp);
+          if (len < 1e-9) {
+            dy = 1;
+            dp = 0;
+            len = 1;
+          }
+          const push = (sep * PUSH_MARGIN - Math.acos(Math.min(1, c)) / DEG) / 2;
+          const sy = (dy / len) * (push / cos);
+          const sp = (dp / len) * push;
+          set(i, clamp(yaw[i] + sy, -room.yaw, room.yaw), clamp(pitch[i] + sp, room.low, room.high));
+          set(j, clamp(yaw[j] - sy, -room.yaw, room.yaw), clamp(pitch[j] - sp, room.low, room.high));
+        }
+      }
+    }
+
+    if (overlapping(limit)) {
+      roomGrid(room, grid);
+      const points = grid.cols * grid.rows;
+      if (points >= n) {
+        const order = new Int32Array(points);
+        for (let i = 0; i < points; i++) order[i] = i;
+        for (let m = 0; m < n; m++) {
+          const pick = m + Math.floor(rng() * (points - m));
+          const q = order[pick];
+          order[pick] = order[m];
+          order[m] = q;
+          set(m, grid.yaw0 + (q % grid.cols) * grid.yawStep, grid.pitch0 + Math.floor(q / grid.cols) * grid.pitchStep);
+        }
+      }
+    }
+
+    const wave: Target[] = [];
+    for (let m = 0; m < n; m++) {
+      wave.push({ id: id++, x: EYE.x + ux[m] * p.distance, y: EYE.y + uy[m] * p.distance, z: EYE.z + uz[m] * p.distance, r });
     }
     plan.waves.push(wave);
   }
   return plan;
 }
 
+function clamp(v: number, lo: number, hi: number): number {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
 /**
- * Clusters: a race to `total` kills. One wave is up at a time; hitting its last target shows the
- * next. The run ends at the last kill or at CLUSTERS_CAP_MS, whichever is first; the score is
- * clustersScore over the time to that end. Every wave is laid out up front (planClusters), so a
- * click or a tick only reads and removes. No modifiers.
+ * Clusters: a race to `total` kills over CLUSTERS_WAVES waves. One wave is up at a time; hitting its
+ * last target shows the next. The run ends at the last kill or at CLUSTERS_CAP_MS, whichever is
+ * first. The score (clustersScore) drains with time, so the live number falls between hits: it is
+ * worked out from the hits, the misses and the latest tick. Every wave is laid out up front
+ * (planClusters), so a click or a tick only reads and removes. No modifiers.
  */
 export function createClusters(cfg: RunConfig, rng: () => number, p: ClustersParams): DrillLogic {
   const plan = planClusters(rng, p);
@@ -148,12 +193,12 @@ export function createClusters(cfg: RunConfig, rng: () => number, p: ClustersPar
       if (endMs < 0 && t >= CLUSTERS_CAP_MS) endMs = CLUSTERS_CAP_MS;
     },
     over: () => endMs >= 0,
-    liveScore: () => clustersScore(hits, shots, endMs >= 0 ? endMs : now),
+    liveScore: () => clustersScore(hits, shots - hits, endMs >= 0 ? endMs : now),
     liveHits: () => hits,
     liveShots: () => shots,
     result(durationMs: number): DrillResult {
       const accuracy = shots === 0 ? 0 : hits / shots;
-      return { drill: cfg.drill, durationMs, score: clustersScore(hits, shots, endMs >= 0 ? endMs : durationMs), hits, shots, accuracy };
+      return { drill: cfg.drill, durationMs, score: clustersScore(hits, shots - hits, endMs >= 0 ? endMs : durationMs), hits, shots, accuracy };
     },
   };
 }

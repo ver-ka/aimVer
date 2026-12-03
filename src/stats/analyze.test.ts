@@ -564,11 +564,13 @@ describe('clusters', () => {
     expect(a.clicks.filter((c) => !c.hit)).toHaveLength(13);
     expect(a.meanKillMs).not.toBeNull();
     expect(a.consistency).not.toBeNull();
-    expect(r.score).toBe(Math.round((150 * (150 / 163) * 60000) / r.endedAtMs));
+    // +10 a hit, -5 a miss, -10 a second.
+    expect(r.score).toBe(Math.round(1500 - 65 - r.endedAtMs / 100));
+    expect(r.score).toBeGreaterThan(0);
   });
 
   it('analysis equals replay at the cap, for custom params and fuzzed input', () => {
-    const capped: RunConfig = { drill: 'clusters', seed: 3, durationMs: CLUSTERS_CAP_MS, degPerCount: 0.01, params: { total: 500, perWave: 12 } };
+    const capped: RunConfig = { drill: 'clusters', seed: 3, durationMs: CLUSTERS_CAP_MS, degPerCount: 0.01, params: { total: 300, radius1: 0.1, radius2: 0.15, radius3: 0.05 } };
     const log = clearLog(capped, 60, 1000);
     const a = analyzeRun(log);
     expect(a.result).toEqual(replay(log));
@@ -577,8 +579,8 @@ describe('clusters', () => {
     expect(a.seconds).toHaveLength(120);
     let ended = 0;
     for (let k = 0; k < 6; k++) {
-      const total = 10 + 15 * k;
-      const cfg: RunConfig = { drill: 'clusters', seed: 40 + k, durationMs: 4000 + 1000 * k, degPerCount: 0.01, params: { total, perWave: 2 + 7 * k } };
+      const total = 12 + 15 * k;
+      const cfg: RunConfig = { drill: 'clusters', seed: 40 + k, durationMs: 4000 + 1000 * k, degPerCount: 0.01, params: { total } };
       const fuzzed = fuzzLog(cfg, k);
       const b = analyzeRun(fuzzed);
       expect(b.result).toEqual(replay(fuzzed));

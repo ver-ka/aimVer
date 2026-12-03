@@ -17,8 +17,8 @@ describe('defaultStep', () => {
     for (const durationMs of [5000, 30000, 120000, 999999, NaN, undefined]) {
       expect(repairStep({ drill: 'clusters', durationMs }).durationMs).toBe(120000);
     }
-    const s = repairStep({ drill: 'clusters', params: { total: 60, perWave: 12, distance: 99 }, modifiers: { suddenDeath: true, lifetimeMs: 900 } });
-    expect(s.params).toEqual({ ...DEFAULT_PARAMS.clusters, total: 60, perWave: 12 });
+    const s = repairStep({ drill: 'clusters', params: { total: 60, radius2: 0.6, distance: 99 }, modifiers: { suddenDeath: true, lifetimeMs: 900 } });
+    expect(s.params).toEqual({ ...DEFAULT_PARAMS.clusters, total: 60, radius2: 0.6 });
     expect(s.modifiers).toEqual(resolveModifiers('clusters'));
     expect(s.modifiers.suddenDeath).toBe(false);
   });

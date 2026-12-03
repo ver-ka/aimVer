@@ -159,33 +159,34 @@ describe('clusters steps', () => {
     expect(setStepModifier(c, 0, { suddenDeath: true }, T1)).toBe(c);
     const k = setStepParam(c, 0, 'total', 60, T1);
     expect(k.steps[0].params).toEqual({ ...DEFAULT_PARAMS.clusters, total: 60 });
-    expect(setStepParam(k, 0, 'perWave', 40, T1).steps[0].params).toMatchObject({ total: 60, perWave: 40 });
-    // In bounds but too big to fit the view beside the other values (40 targets of 0.5 at distance 12): refused.
-    const near = setStepParam(setStepParam(setStepParam(c, 0, 'perWave', 40, T1), 0, 'distance', 12, T1), 0, 'startRadius', 0.4, T1);
-    expect(near.steps[0].params).toMatchObject({ perWave: 40, distance: 12, startRadius: 0.4 });
-    expect(setStepParam(near, 0, 'startRadius', 0.5, T1)).toBe(near);
+    expect(setStepParam(k, 0, 'radius2', 0.6, T1).steps[0].params).toEqual({ ...DEFAULT_PARAMS.clusters, total: 60, radius2: 0.6 });
+    // In bounds but too big for a wave of 50 beside the other values: refused.
+    expect(setStepParam(c, 0, 'radius2', 0.6, T1)).toBe(c);
+    expect(setStepParam(c, 0, 'distance', 6, T1)).toBe(c);
+    // Not a multiple of 3: out of its own bounds, so stored repaired.
+    expect(setStepParam(k, 0, 'total', 61, T1).steps[0].params).toEqual(DEFAULT_PARAMS.clusters);
   });
-  it('a kills edit never resets the other params, whatever the count', () => {
-    let k = setStepDrill(fresh(), 0, 'clusters', T1);
-    for (const [key, v] of [['total', 10], ['perWave', 40], ['clusterDeg', 15], ['startRadius', 0.3], ['endRadius', 0.1], ['distance', 12]] as const) {
-      k = setStepParam(k, 0, key, v, T1);
-    }
-    expect(k.steps[0].params).toMatchObject({ total: 10, perWave: 40, clusterDeg: 15, startRadius: 0.3, endRadius: 0.1, distance: 12 });
-    for (const total of [15, 39, 40, 41, 150, 500]) {
+  it('a kills edit the waves cannot hold is refused, and never resets the other params', () => {
+    const c = setStepDrill(fresh(), 0, 'clusters', T1);
+    expect(setStepParam(c, 0, 'total', 300, T1)).toBe(c);
+    let k = c;
+    for (const [key, v] of [['radius1', 0.1], ['radius2', 0.15], ['radius3', 0.05], ['distance', 12]] as const) k = setStepParam(k, 0, key, v, T1);
+    expect(k.steps[0].params).toMatchObject({ radius1: 0.1, radius2: 0.15, radius3: 0.05, distance: 12 });
+    for (const total of [3, 15, 99, 150, 300]) {
       expect(setStepParam(k, 0, 'total', total, T1).steps[0].params).toEqual({ ...k.steps[0].params, total });
     }
   });
   it('a spread past what the waves can use is kept at that, and shown so', () => {
-    const c = setStepDrill(fresh(), 0, 'clusters', T1);
+    let c = setStepDrill(fresh(), 0, 'clusters', T1);
+    for (const [key, v] of [['total', 15], ['distance', 7], ['radius1', 1], ['radius2', 1], ['radius3', 1]] as const) c = setStepParam(c, 0, key, v, T1);
+    expect(c.steps[0].params).toMatchObject({ total: 15, distance: 7, radius1: 1, radius2: 1, radius3: 1 });
     const x = setStepParam(c, 0, 'spreadYawDeg', 35, T1).steps[0].params as ClustersParams;
     expect(x.spreadYawDeg).toBeLessThan(35);
     expect(x.spreadYawDeg).toBeGreaterThan(DEFAULT_PARAMS.clusters.spreadYawDeg);
-    expect(x).toEqual(resolveParams('clusters', { spreadYawDeg: 35 }));
-    const y = setStepParam(c, 0, 'spreadPitchDeg', 25, T1).steps[0].params as ClustersParams;
-    expect(y.spreadPitchDeg).toBeLessThan(25);
-    expect(y.spreadPitchDeg).toBeGreaterThan(DEFAULT_PARAMS.clusters.spreadPitchDeg);
+    expect(x).toEqual(resolveParams('clusters', { ...c.steps[0].params, spreadYawDeg: 35 }));
     // Within the room: kept as typed.
     expect(setStepParam(c, 0, 'spreadYawDeg', 20, T1).steps[0].params).toMatchObject({ spreadYawDeg: 20 });
+    expect(setStepParam(c, 0, 'spreadPitchDeg', 15, T1).steps[0].params).toMatchObject({ spreadPitchDeg: 15 });
   });
   it('switching to clusters is refused when its cap would make the preset too long', () => {
     const big = withSteps(6, 100000);

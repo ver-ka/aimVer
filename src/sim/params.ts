@@ -1,4 +1,3 @@
-import { fitCluster, type ClusterFit } from './hexfit';
 import { EYE, NO_MODIFIERS, type DrillId, type Modifiers } from './types';
 
 /** World units for sizes and distances; the grid is centred on the crosshair's rest direction. */
@@ -13,16 +12,16 @@ export interface PrecisionParams { live: number; radius: number; distance: numbe
 export interface TrackingParams { radius: number; distance: number; speedDegPerSec: number; rangeYawDeg: number; rangePitchDeg: number; minHoldMs: number; maxHoldMs: number }
 
 /**
- * Waves of `perWave` targets (the last holds what is left of `total`) in a cluster of radius
- * clusterDeg around a centre within the spread; the radius goes geometrically from startRadius on
- * the first wave to endRadius on the last. World units for sizes and distance, degrees for angles.
+ * `total` targets (a multiple of CLUSTERS_WAVES) in CLUSTERS_WAVES waves of `total / CLUSTERS_WAVES`;
+ * wave k's targets have radius `radiusK` (by default medium, large, small) and are scattered over
+ * yaw within +-spreadYawDeg and pitch within +-spreadPitchDeg (above the floor). World units for
+ * sizes and distance, degrees for angles.
  */
 export interface ClustersParams {
   total: number;
-  perWave: number;
-  startRadius: number;
-  endRadius: number;
-  clusterDeg: number;
+  radius1: number;
+  radius2: number;
+  radius3: number;
   distance: number;
   spreadYawDeg: number;
   spreadPitchDeg: number;
@@ -30,18 +29,22 @@ export interface ClustersParams {
 
 export interface DrillParamsOf { gridshot: GridshotParams; flicks: FlicksParams; precision: PrecisionParams; tracking: TrackingParams; clusters: ClustersParams }
 
-export interface ParamBound { min: number; max: number; integer?: boolean }
+/** `multipleOf`: the value must be a whole multiple of it (clusters' total, one share per wave). */
+export interface ParamBound { min: number; max: number; integer?: boolean; multipleOf?: number }
 
 export const DEFAULT_PARAMS: DrillParamsOf = {
   gridshot: { cols: 3, rows: 3, spacingX: 1.3, spacingY: 1.3, radius: 0.5, distance: 12, live: 3 },
   flicks: { radius: 0.35, distance: 14, minDeg: 8, maxDeg: 28, maxPitchDeg: 12 },
   precision: { live: 6, radius: 0.14, distance: 14, spreadYawDeg: 22, spreadPitchDeg: 9, minSepDeg: 2 },
   tracking: { radius: 0.5, distance: 14, speedDegPerSec: 22, rangeYawDeg: 24, rangePitchDeg: 9, minHoldMs: 350, maxHoldMs: 1400 },
-  clusters: { total: 150, perWave: 25, startRadius: 0.22, endRadius: 0.08, clusterDeg: 12, distance: 14, spreadYawDeg: 16, spreadPitchDeg: 9 },
+  clusters: { total: 150, radius1: 0.3, radius2: 0.45, radius3: 0.09, distance: 14, spreadYawDeg: 22, spreadPitchDeg: 13 },
 };
 
 /** Clusters is a race to its kill count: a run ends at this time cap if the count is not reached first. */
 export const CLUSTERS_CAP_MS = 120000;
+
+/** Clusters plays its total in this many waves of equal size. */
+export const CLUSTERS_WAVES = 3;
 
 /** Smallest radius any target has, shrinking included. */
 export const MIN_TARGET_RADIUS = 0.05;
@@ -120,14 +123,12 @@ export const PARAM_BOUNDS: { [D in DrillId]: { [K in keyof DrillParamsOf[D]]: Pa
     minHoldMs: { min: 50, max: 10000 },
     maxHoldMs: { min: 50, max: 10000 },
   },
-  // Clusters are many small targets close together: radius and distance bounds are tighter than the
-  // other drills', so each bound alone, with the other defaults, still fits the view.
+  // Clusters puts a whole wave up at once: whether a wave fits its spread is a cross-field rule (clustersFit).
   clusters: {
-    total: { min: 10, max: 500, integer: true },
-    perWave: { min: 2, max: 40, integer: true },
-    startRadius: { min: MIN_TARGET_RADIUS, max: 0.5 },
-    endRadius: { min: MIN_TARGET_RADIUS, max: 0.5 },
-    clusterDeg: { min: 2, max: 15 },
+    total: { min: CLUSTERS_WAVES, max: 300, integer: true, multipleOf: CLUSTERS_WAVES },
+    radius1: { min: MIN_TARGET_RADIUS, max: 1 },
+    radius2: { min: MIN_TARGET_RADIUS, max: 1 },
+    radius3: { min: MIN_TARGET_RADIUS, max: 1 },
     distance: { min: 6, max: 16 },
     spreadYawDeg: { min: 1, max: 35 },
     spreadPitchDeg: { min: 1, max: 25 },
@@ -153,12 +154,10 @@ export const PARAM_BOUNDS: { [D in DrillId]: { [K in keyof DrillParamsOf[D]]: Pa
  *   then raised to 2.2 radius if below it; if that raise breaks the view or the floor, cols, rows,
  *   spacingX, spacingY and radius fall back to the defaults together. Then live is clamped to
  *   cols * rows - 1 so a hit target always has a free cell to move to.
- * - clusters: the largest wave (the larger of the two radii, with perWave targets) must fit the view
- *   and the floor wherever it is centred (see clusterFits); if not, perWave, startRadius, endRadius,
- *   clusterDeg and distance fall back to the defaults together. total plays no part, so a kills edit
- *   never resets the others. Each wave caps its own centre to the room its size leaves (see
- *   waveRoom); spreadYawDeg and spreadPitchDeg are then reduced to the most any wave can use, which
- *   moves no wave.
+ * - clusters: every wave must fit its room (see clustersFit); if one does not, the three radii,
+ *   distance and both spreads fall back to the defaults together, and if a wave still does not fit
+ *   (too many targets for the default sizes), total too. Then spreadYawDeg and spreadPitchDeg are
+ *   reduced to the most any wave can use (see waveRoom), which moves no target.
  */
 export function resolveParams<D extends DrillId>(drill: D, partial?: Partial<DrillParamsOf[D]>): DrillParamsOf[D] {
   const def = DEFAULT_PARAMS[drill] as unknown as Record<string, number>;
@@ -168,7 +167,7 @@ export function resolveParams<D extends DrillId>(drill: D, partial?: Partial<Dri
   for (const key of Object.keys(def)) {
     const v = given[key];
     const b = bounds[key];
-    const ok = typeof v === 'number' && Number.isFinite(v) && v >= b.min && v <= b.max && (!b.integer || Number.isInteger(v));
+    const ok = typeof v === 'number' && Number.isFinite(v) && v >= b.min && v <= b.max && (!b.integer || Number.isInteger(v)) && (!b.multipleOf || v % b.multipleOf === 0);
     out[key] = ok ? v : def[key];
   }
   if (drill === 'flicks') {
@@ -218,86 +217,102 @@ export function resolveParams<D extends DrillId>(drill: D, partial?: Partial<Dri
     out.live = Math.min(out.live, out.cols * out.rows - 1);
   }
   if (drill === 'clusters') {
-    if (!clusterFits(out as unknown as ClustersParams)) {
-      for (const key of ['perWave', 'startRadius', 'endRadius', 'clusterDeg', 'distance']) out[key] = def[key];
+    const c = out as unknown as ClustersParams;
+    if (!clustersFit(c)) {
+      for (const key of ['radius1', 'radius2', 'radius3', 'distance', 'spreadYawDeg', 'spreadPitchDeg']) out[key] = def[key];
+      if (!clustersFit(c)) out.total = def.total;
     }
-    capClusterSpreads(out as unknown as ClustersParams, bounds);
+    capClusterSpreads(c, bounds);
   }
   return out as unknown as DrillParamsOf[D];
 }
 
-/**
- * Whether the largest wave of these clusters fits: its extent leaves room for a centre within the
- * view's yaw, and between the floor and the view's pitch, for its targets' radius. Smaller waves
- * then fit too (a smaller extent and a smaller radius only leave more room). The largest wave is
- * taken as perWave targets whatever total is, so total never decides whether the others are kept.
- */
-export function clusterFits(p: ClustersParams): boolean {
-  const r = Math.max(p.startRadius, p.endRadius);
-  const fit = fitCluster(angularRadiusDeg(r, p.distance), p.perWave, p.clusterDeg, FIT);
-  return viewYawLimitDeg(r, p.distance) - fit.extent >= 0 && minPitchDeg(r, p.distance) + fit.extent <= viewPitchLimitDeg(r, p.distance) - fit.extent;
+/** Targets in each wave of a clusters run. */
+export function waveSize(p: ClustersParams): number {
+  return Math.floor(p.total / CLUSTERS_WAVES);
 }
 
-const FIT: ClusterFit = { sep: 0, step: 0, jitter: 0, extent: 0 };
-const ROOM: WaveRoom = { extent: 0, yaw: 0, low: 0, high: 0 };
-
-/** Waves in a clusters run: perWave each, the last holding what is left of total. */
-export function waveCount(p: ClustersParams): number {
-  return Math.ceil(p.total / p.perWave);
-}
-
-/** Targets in wave k: perWave, the last wave what is left of total. */
-export function waveSize(p: ClustersParams, k: number): number {
-  return Math.min(p.perWave, p.total - k * p.perWave);
-}
-
-/**
- * Wave k's target radius: geometric from startRadius (first wave) to endRadius (last). The waves
- * between are rounded to 1e-6, so a last-bit difference in Math.pow between engines cannot move a layout.
- */
+/** Wave k's target radius: radius1, radius2 or radius3. */
 export function waveRadius(p: ClustersParams, k: number): number {
-  const waves = waveCount(p);
-  if (waves <= 1 || k <= 0) return p.startRadius;
-  if (k >= waves - 1) return p.endRadius;
-  return Math.round(p.startRadius * Math.pow(p.endRadius / p.startRadius, k / (waves - 1)) * 1e6) / 1e6;
+  return k <= 0 ? p.radius1 : k === 1 ? p.radius2 : p.radius3;
 }
 
-/** Where wave k's centre may go before the spread is applied, degrees. */
+/** Where wave k's target centres may go, degrees. */
 export interface WaveRoom {
-  /** Every target lies within this of the wave's centre (see fitCluster). */
-  extent: number;
-  /** The centre's yaw may go to +-this (can be negative: no room). */
+  /** The targets' angular radius; two centres keep at least twice this apart (touching, not overlapping). */
+  ang: number;
+  /** Centres' yaw within +-yaw. */
   yaw: number;
-  /** The centre's pitch may go from `low` (the floor) to `high` (the view). */
+  /** Centres' pitch from `low` (the floor or the spread) to `high` (the view or the spread). */
   low: number;
   high: number;
 }
 
-/** Wave k's layout fit (written to `fit`) and its room (written to `out`). Allocation-free. */
-export function waveRoom(p: ClustersParams, k: number, fit: ClusterFit, out: WaveRoom): WaveRoom {
+/**
+ * Wave k's room (written to `out`): yaw within min(spreadYawDeg, the view's limit) and pitch from
+ * max(-spreadPitchDeg, the floor's limit) to min(spreadPitchDeg, the view's limit), for its targets'
+ * size. With no room in pitch, high equals low. Allocation-free.
+ */
+export function waveRoom(p: ClustersParams, k: number, out: WaveRoom): WaveRoom {
   const r = waveRadius(p, k);
-  fitCluster(angularRadiusDeg(r, p.distance), waveSize(p, k), p.clusterDeg, fit);
-  out.extent = fit.extent;
-  out.yaw = viewYawLimitDeg(r, p.distance) - fit.extent;
-  out.low = minPitchDeg(r, p.distance) + fit.extent;
-  out.high = viewPitchLimitDeg(r, p.distance) - fit.extent;
+  out.ang = angularRadiusDeg(r, p.distance);
+  out.yaw = Math.max(0, Math.min(p.spreadYawDeg, viewYawLimitDeg(r, p.distance)));
+  out.low = Math.max(-p.spreadPitchDeg, minPitchDeg(r, p.distance));
+  out.high = Math.max(out.low, Math.min(p.spreadPitchDeg, viewPitchLimitDeg(r, p.distance)));
   return out;
 }
 
 /**
- * Reduces the spreads to the most any wave can use (not below their lower bounds). A wave's centre
- * yaw is within +-min(spreadYawDeg, room.yaw) and its pitch within max(-spreadPitchDeg, room.low) to
- * min(spreadPitchDeg, room.high); a spread at or above every wave's room gives the same bounds as any
- * larger one, so no wave moves.
+ * Margin on the lattice's spacing (see roomGrid): on the sphere a yaw step shrinks towards the
+ * poles, and the stretch by 1 / cos(pitch) undercounts that by a hair for wide steps; 1% covers every bound.
+ */
+const GRID_MARGIN = 1.01;
+
+/** A square lattice of centres in a wave's room: `cols` x `rows`, spaced `yawStep` x `pitchStep`, centred in the room. */
+export interface RoomGrid { cols: number; rows: number; yawStep: number; pitchStep: number; yaw0: number; pitch0: number }
+
+/**
+ * The square lattice whose neighbouring points are just over two angular radii apart on the sphere
+ * (the yaw step stretched for the highest pitch in the room), as many points as fit in the room,
+ * centred in it. Any of its points can hold a target without two touching more than edge to edge, so a
+ * wave of at most cols x rows targets always fits. Allocation-free.
+ */
+export function roomGrid(room: WaveRoom, out: RoomGrid): RoomGrid {
+  const d = 2 * room.ang * GRID_MARGIN;
+  const top = Math.max(Math.abs(room.low), Math.abs(room.high));
+  out.pitchStep = d;
+  out.yawStep = d / Math.cos(top * DEG_RAD);
+  out.cols = d > 0 ? Math.floor((2 * room.yaw) / out.yawStep + 1e-9) + 1 : 1;
+  out.rows = d > 0 ? Math.floor((room.high - room.low) / out.pitchStep + 1e-9) + 1 : 1;
+  out.yaw0 = -((out.cols - 1) * out.yawStep) / 2;
+  out.pitch0 = (room.low + room.high) / 2 - ((out.rows - 1) * out.pitchStep) / 2;
+  return out;
+}
+
+const ROOM: WaveRoom = { ang: 0, yaw: 0, low: 0, high: 0 };
+const GRID: RoomGrid = { cols: 0, rows: 0, yawStep: 0, pitchStep: 0, yaw0: 0, pitch0: 0 };
+
+/** Whether every wave's targets fit its room: no more of them than its lattice (roomGrid) has points. */
+export function clustersFit(p: ClustersParams): boolean {
+  const n = waveSize(p);
+  for (let k = 0; k < CLUSTERS_WAVES; k++) {
+    roomGrid(waveRoom(p, k, ROOM), GRID);
+    if (GRID.cols * GRID.rows < n) return false;
+  }
+  return true;
+}
+
+/**
+ * Reduces the spreads to the most any wave can use (not below their lower bounds): a spread at or
+ * above every wave's view and floor limits gives the same rooms as any larger one, so no target moves.
  */
 function capClusterSpreads(p: ClustersParams, bounds: Record<string, ParamBound>): void {
   let yaw = -Infinity;
   let pitch = -Infinity;
-  const waves = waveCount(p);
-  for (let k = 0; k < waves; k++) {
-    waveRoom(p, k, FIT, ROOM);
-    yaw = Math.max(yaw, ROOM.yaw);
-    pitch = Math.max(pitch, ROOM.high, -ROOM.low);
+  for (let k = 0; k < CLUSTERS_WAVES; k++) {
+    const r = waveRadius(p, k);
+    yaw = Math.max(yaw, viewYawLimitDeg(r, p.distance));
+    pitch = Math.max(pitch, viewPitchLimitDeg(r, p.distance), -minPitchDeg(r, p.distance));
   }
   p.spreadYawDeg = Math.min(p.spreadYawDeg, Math.max(yaw, bounds.spreadYawDeg.min));
   p.spreadPitchDeg = Math.min(p.spreadPitchDeg, Math.max(pitch, bounds.spreadPitchDeg.min));
