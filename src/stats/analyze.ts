@@ -33,8 +33,9 @@ export interface SecondStat {
   /** Misses in this bucket: shots - hits deltas, expired targets included. */
   misses: number;
   /**
-   * Change of the drill's live score in this bucket: gridshot and precision points; 0 for flicks,
-   * tracking and clusters (its score is a rate over the whole run, not points per hit).
+   * Change of the drill's live score in this bucket: gridshot and precision points, clusters points
+   * (hits, misses and its drain with time, so the changes so far add up to its score at the bucket's
+   * end); 0 for flicks and tracking.
    */
   scoreDelta: number;
   /** Tracking only: on-target percent within this bucket, 0..100; null for other drills. */
@@ -194,8 +195,8 @@ function observe(
   streak: { cur: number; best: number },
 ): DrillLogic {
   const tracking = drill === 'tracking';
-  // Points per hit: gridshot and precision. Clusters' score is a rate over the run, so no deltas.
-  const scored = drill === 'gridshot' || drill === 'precision';
+  // Points: gridshot and precision per hit, clusters per hit, per miss and per tick (its drain).
+  const scored = drill === 'gridshot' || drill === 'precision' || drill === 'clusters';
   const dir: Vec3 = { x: 0, y: 0, z: 0 };
   let ticks = 0;
   let on = 0;

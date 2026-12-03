@@ -10,6 +10,7 @@ import {
   TICK_MS,
   anglesTo,
   angularRadiusDeg,
+  clustersScore,
   mulberry32,
   replay,
   trackingAim,
@@ -122,7 +123,7 @@ function checkInvariants(log: RunLog, a: RunAnalysis): void {
     expect(a.longestStreakS).toBeNull();
     for (const c of a.clicks) if (c.hit) expect(Math.hypot(c.nx!, c.ny!)).toBeLessThanOrEqual(1 + 1e-9);
   }
-  if (log.cfg.drill === 'gridshot' || log.cfg.drill === 'precision') {
+  if (log.cfg.drill === 'gridshot' || log.cfg.drill === 'precision' || log.cfg.drill === 'clusters') {
     if (r.endedAtMs > 0) expect(sum(a.seconds.map((s) => s.scoreDelta))).toBeCloseTo(r.score, 9);
   } else for (const s of a.seconds) expect(s.scoreDelta).toBe(0);
   if (a.consistency !== null) {
@@ -567,7 +568,22 @@ describe('clusters', () => {
     // +10 a hit, -5 a miss, -10 a second.
     expect(r.score).toBe(Math.round(1500 - 65 - r.endedAtMs / 100));
     expect(r.score).toBeGreaterThan(0);
+    scoreSoFar(a);
   });
+
+  /** The score so far at the end of every second: the changes add up to the score as it then stood, and to the run's score. */
+  function scoreSoFar(a: RunAnalysis): void {
+    let sofar = 0;
+    let hits = 0;
+    let misses = 0;
+    for (const s of a.seconds) {
+      sofar += s.scoreDelta;
+      hits += s.hits;
+      misses += s.misses;
+      expect(sofar).toBe(clustersScore(hits, misses, s.startMs + s.ms));
+    }
+    expect(sofar).toBe(a.result.score);
+  }
 
   it('analysis equals replay at the cap, for custom params and fuzzed input', () => {
     const capped: RunConfig = { drill: 'clusters', seed: 3, durationMs: CLUSTERS_CAP_MS, degPerCount: 0.01, params: { total: 300, radius1: 0.1, radius2: 0.15, radius3: 0.05 } };
@@ -577,6 +593,10 @@ describe('clusters', () => {
     checkInvariants(log, a);
     expect(a.endedAtMs).toBe(CLUSTERS_CAP_MS);
     expect(a.seconds).toHaveLength(120);
+    scoreSoFar(a);
+    // Seconds without a kill drain it.
+    expect(a.seconds.some((s) => s.scoreDelta < 0)).toBe(true);
+    expect(a.result.score).toBe(clustersScore(60, 5, CLUSTERS_CAP_MS));
     let ended = 0;
     for (let k = 0; k < 6; k++) {
       const total = 12 + 15 * k;

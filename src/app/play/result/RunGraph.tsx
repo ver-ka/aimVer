@@ -13,7 +13,8 @@ const MISS_STEP = 7;
 
 /**
  * The run over time (see graphModel): kills per second, flick times or on-target percent as a
- * smooth monotone curve of the running average over the dim raw values, and the misses. Sized to its box in pixels so text and lines stay crisp; draws in
+ * smooth monotone curve of the running average over the dim raw values (clusters: its score so far),
+ * and the misses. Sized to its box in pixels so text and lines stay crisp; draws in
  * once from left to right (`.rv-reveal`, off under reduced motion).
  */
 export function RunGraph({ analysis }: { analysis: RunAnalysis }) {

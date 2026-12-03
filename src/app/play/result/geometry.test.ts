@@ -341,6 +341,7 @@ describe('flick graph', () => {
   });
   it('the other drills label their axis', () => {
     expect(graphModel(analysis({ seconds: [sec(0, 1, 0)] })).label).toBe('kills/s');
+    expect(graphModel(analysis({ drill: 'clusters', seconds: [sec(0, 1, 0)] })).label).toBe('score');
     expect(graphModel(analysis({ drill: 'tracking', seconds: [sec(0, 0, 0, 1000, 50)] })).label).toBe('on target %');
   });
 });
@@ -453,8 +454,58 @@ describe("the main line ends on the run's own number", () => {
         const flick = secondaryStats(a).find((c) => c.key === 'flick')!;
         if (m.main.length > 0) expect(last.toFixed(0)).toBe(flick.value);
         else expect(flick.value).toBe('-');
-      } else expect(last).toBeCloseTo(a.killsPerSec, 9);
+      } else if (drill === 'clusters') expect(last).toBe(a.result.score);
+      else expect(last).toBeCloseTo(a.killsPerSec, 9);
     }
+  });
+});
+
+describe('clusters score graph', () => {
+  /** A clusters second with its change of score. */
+  const pts = (i: number, hits: number, misses: number, scoreDelta: number, ms = 1000): SecondStat => ({ ...sec(i, hits, misses, ms), scoreDelta });
+  const clusters = (seconds: SecondStat[]) => {
+    const endedAtMs = seconds.reduce((t, s) => t + s.ms, 0);
+    return analysis({ drill: 'clusters', durationMs: 120000, endedAtMs, seconds });
+  };
+
+  it('the score so far at the end of each second, from 0 at the start; no raw line', () => {
+    const m = graphModel(clusters([pts(0, 2, 0, 18), pts(1, 3, 1, 15), pts(2, 0, 2, -20), pts(3, 1, 0, 0, 700)]));
+    expect(m.kind).toBe('score');
+    expect(m.label).toBe('score');
+    expect(m.main).toEqual([
+      { x: 0, y: 0 },
+      { x: 1, y: 18 },
+      { x: 2, y: 33 },
+      { x: 3, y: 13 },
+      { x: 3.7, y: 13 },
+    ]);
+    expect(m.raw).toEqual([]);
+    expect(m.yMax).toBe(40);
+    expect(m.endS).toBe(3.7);
+    expect(m.misses).toEqual([{ x: 1.5, n: 1 }, { x: 2.5, n: 2 }]);
+    expect(m.dots).toBe(true);
+  });
+
+  it('long runs join seconds, each point the score at its group end', () => {
+    const seconds: SecondStat[] = [];
+    for (let i = 0; i < 70; i++) seconds.push(pts(i, 2, 0, i < 40 ? 10 : -5));
+    const m = graphModel(clusters(seconds));
+    expect(groupSize(70)).toBe(3);
+    expect(m.main).toHaveLength(1 + 24);
+    expect(m.main[1]).toEqual({ x: 3, y: 30 });
+    expect(m.main[13]).toEqual({ x: 39, y: 390 });
+    expect(m.main[24]).toEqual({ x: 70, y: 400 - 150 });
+    expect(m.dots).toBe(false);
+  });
+
+  it('one second, or none', () => {
+    expect(graphModel(clusters([pts(0, 1, 0, 7, 600)])).main).toEqual([
+      { x: 0, y: 0 },
+      { x: 0.6, y: 7 },
+    ]);
+    const empty = graphModel(analysis({ drill: 'clusters', durationMs: 120000, endedAtMs: 0, seconds: [] }));
+    expect(empty.main).toEqual([]);
+    expect(empty.endS).toBe(1);
   });
 });
 

@@ -59,10 +59,10 @@ export interface Pt {
   y: number;
 }
 
-export type GraphKind = 'rate' | 'flick' | 'tracking';
+export type GraphKind = 'rate' | 'flick' | 'tracking' | 'score';
 
 export interface GraphModel {
-  /** rate: kills per second (gridshot, precision); flick: each flick's time in ms (flicks); tracking: on-target %. */
+  /** rate: kills per second (gridshot, precision); flick: each flick's time in ms (flicks); tracking: on-target %; score: points so far (clusters). */
   kind: GraphKind;
   /** The y axis label. */
   label: string;
@@ -81,7 +81,7 @@ export interface GraphModel {
   xTicks: number[];
 }
 
-const LABELS: Record<GraphKind, string> = { rate: 'kills/s', flick: 'flick ms', tracking: 'on target %' };
+const LABELS: Record<GraphKind, string> = { rate: 'kills/s', flick: 'flick ms', tracking: 'on target %', score: 'score' };
 
 /** At most this many points on a per-second graph: longer runs join neighbouring seconds. */
 export const MAX_POINTS = 30;
@@ -132,6 +132,8 @@ export function flickTop(times: readonly number[], running: readonly number[]): 
  *   and is capped (see flickTop): a raw flick above the cap is drawn at the top edge.
  * - tracking: at the end of each second, on-target % so far (main) and that second's % (raw), y
  *   fixed 0..100. The last main point is the run's on-target %.
+ * - clusters: the score so far (the seconds' score changes added up) at 0 and at the end of each
+ *   second, no raw line: it rises with hits and drains with time. The last main point is the score.
  * Per-second graphs of runs longer than MAX_POINTS seconds join neighbouring seconds into one point
  * (rates over the joined time), so a low count per second does not read as noise between whole
  * numbers. Misses (clicking drills) sit at the centre of their second, or joined group.
@@ -139,7 +141,7 @@ export function flickTop(times: readonly number[], running: readonly number[]): 
  * short level line (under half a second) on it.
  */
 export function graphModel(a: RunAnalysis): GraphModel {
-  const kind: GraphKind = a.drill === 'tracking' ? 'tracking' : a.drill === 'flicks' ? 'flick' : 'rate';
+  const kind: GraphKind = a.drill === 'tracking' ? 'tracking' : a.drill === 'flicks' ? 'flick' : a.drill === 'clusters' ? 'score' : 'rate';
   const tracking = kind === 'tracking';
   // The x axis covers at least a second (or the planned length, if shorter), so a run that ended
   // at once still gets a readable axis.
@@ -149,9 +151,11 @@ export function graphModel(a: RunAnalysis): GraphModel {
   const running: Pt[] = [];
   const misses: { x: number; n: number }[] = [];
   const g = groupSize(a.seconds.length);
+  const points: Pt[] = [];
   let msSoFar = 0;
   let hitsSoFar = 0;
   let onSoFar = 0;
+  let scoreSoFar = 0;
   for (let i = 0; i < a.seconds.length; i += g) {
     const part = a.seconds.slice(i, i + g);
     let ms = 0;
@@ -163,6 +167,7 @@ export function graphModel(a: RunAnalysis): GraphModel {
       hits += s.hits;
       miss += s.misses;
       on += (s.onTargetPct ?? 0) * s.ms;
+      scoreSoFar += s.scoreDelta;
     }
     msSoFar += ms;
     hitsSoFar += hits;
@@ -170,6 +175,7 @@ export function graphModel(a: RunAnalysis): GraphModel {
     const x = (part[0].startMs + ms) / 1000;
     perSecond.push({ x, y: ms <= 0 ? 0 : tracking ? on / ms : (hits * 1000) / ms });
     running.push({ x, y: msSoFar <= 0 ? 0 : tracking ? onSoFar / msSoFar : (hitsSoFar * 1000) / msSoFar });
+    points.push({ x, y: scoreSoFar });
     if (!tracking && miss > 0) misses.push({ x: (part[0].startMs + ms / 2) / 1000, n: miss });
   }
 
@@ -184,6 +190,10 @@ export function graphModel(a: RunAnalysis): GraphModel {
       return { x: p.x, y: sum / (i + 1) };
     });
     dots = main.length <= MAX_FLICK_DOTS;
+  } else if (kind === 'score') {
+    main = points.length === 0 ? [] : [{ x: 0, y: 0 }, ...points];
+    raw = [];
+    dots = a.seconds.length > 1 && a.seconds.length <= MAX_SECOND_DOTS;
   } else {
     main = running;
     raw = perSecond;
