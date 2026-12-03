@@ -2,8 +2,8 @@
 export type Block = readonly [x: number, y: number, z: number, w: number, h: number, d: number, colour: string];
 
 // Colours from the approved spike; not theme tokens.
-const PILLAR = '#3b4048';
-const LOW = '#4b5263';
+export const PILLAR = '#3b4048';
+export const LOW = '#4b5263';
 
 /**
  * Pillars and low blocks. The simulation places targets without knowing about scenery, so none of
