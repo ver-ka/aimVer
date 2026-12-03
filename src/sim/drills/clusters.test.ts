@@ -21,13 +21,23 @@ import {
 } from '../params';
 import { mulberry32 } from '../rng';
 import { Run } from '../run';
-import { EYE, NO_MODIFIERS, TICK_MS, type RunConfig, type Target } from '../types';
+import { EYE, NO_MODIFIERS, TICK_MS, WALL, type RunConfig, type Target } from '../types';
 import { clustersScore, planClusters, waveRadius } from './clusters';
 
 const K = 0.01;
 const cfg: RunConfig = { drill: 'clusters', seed: 13, durationMs: CLUSTERS_CAP_MS, degPerCount: K };
 const defaults: ClustersParams = { total: 150, radius1: 0.3, radius2: 0.45, radius3: 0.09, distance: 14, spreadYawDeg: 22, spreadPitchDeg: 13 };
 const EPS = 1e-9;
+const DEG = 180 / Math.PI;
+
+// The back wall as seen from the eye, from first principles: an edge h above (or below) the eye on the
+// plane d ahead is at pitch atan(h cos(yaw) / d); the side edges are at yaw atan(halfWidth / d).
+const WALL_D = EYE.z - WALL.z;
+const WALL_YAW = Math.atan(WALL.halfWidth / WALL_D) * DEG;
+/** A silhouette of angular radius `ang` spans this much yaw either side at the steepest pitch on the wall. */
+const sideDeg = (ang: number) => Math.asin(Math.sin(ang / DEG) / Math.cos(Math.atan((WALL.height - EYE.y) / WALL_D))) * DEG;
+const wallLowDeg = (ang: number, yaw: number) => -Math.atan((EYE.y * Math.cos((yaw + sideDeg(ang)) / DEG)) / WALL_D) * DEG + ang;
+const wallHighDeg = (ang: number, yaw: number) => Math.atan(((WALL.height - EYE.y) * Math.cos((yaw + sideDeg(ang)) / DEG)) / WALL_D) * DEG - ang;
 
 const room = (p: ClustersParams, k: number): WaveRoom => waveRoom(p, k, { ang: 0, yaw: 0, low: 0, high: 0 });
 const grid = (p: ClustersParams, k: number): RoomGrid => roomGrid(room(p, k), { cols: 0, rows: 0, yawStep: 0, pitchStep: 0, yaw0: 0, pitch0: 0 });
@@ -90,12 +100,17 @@ describe('clusters params', () => {
     expect(CLUSTERS_CAP_MS).toBe(120000);
     expect(CLUSTERS_WAVES).toBe(3);
     expect(clustersFit(defaults)).toBe(true);
-    // The defaults' spreads are within every wave's view, so they are used as typed.
+    // The defaults' spreads are within every wave's view and wall, so they are used as typed; below,
+    // the wall's bottom edge (as seen, at the room's widest) is what stops a wave, not the floor.
     for (let k = 0; k < 3; k++) {
-      expect(room(defaults, k).yaw).toBe(22);
-      expect(room(defaults, k).high).toBe(13);
-      expect(room(defaults, k).low).toBe(minPitchDeg(waveRadius(defaults, k), 14));
+      const rm = room(defaults, k);
+      expect(rm.yaw).toBe(22);
+      expect(rm.high).toBe(13);
+      expect(rm.low).toBeCloseTo(wallLowDeg(rm.ang, 22), 12);
+      expect(rm.low).toBeGreaterThan(minPitchDeg(waveRadius(defaults, k), 14));
     }
+    // Every wave still holds its 50 in its lattice: the large wave the least.
+    expect(capacity(defaults)).toBe(72);
   });
 
   it('total is a whole multiple of 3 from 3 to 300, else the default', () => {
@@ -107,7 +122,7 @@ describe('clusters params', () => {
   it('resolves per field; a wave that does not fit resets the sizes and spreads, then total', () => {
     expect(resolveParams('clusters', { radius1: 0.04, radius2: 1.01, distance: 5, spreadYawDeg: 0.5 })).toEqual(defaults);
     // Bigger targets in fewer, smaller waves are kept.
-    const big = { total: 30, radius1: 0.6, radius2: 0.9, radius3: 0.2, distance: 12, spreadYawDeg: 30, spreadPitchDeg: 20 };
+    const big = { total: 30, radius1: 0.6, radius2: 0.9, radius3: 0.2, distance: 12, spreadYawDeg: 30, spreadPitchDeg: 15 };
     expect(resolveParams('clusters', big)).toEqual(big);
     // The same sizes in waves of 50 do not fit: sizes and spreads revert, the count stays.
     expect(clustersFit({ ...big, total: 150 })).toBe(false);
@@ -144,20 +159,33 @@ describe('clusters params', () => {
   });
 
   it('reduces the spreads to the most any wave can use, which moves no target', () => {
-    for (const set of [{}, { distance: 6, radius1: 0.5, radius2: 0.5, radius3: 0.5, total: 30 }, { radius1: 1, radius2: 1, radius3: 1, total: 15, distance: 7 }]) {
+    for (const set of [{}, { distance: 6, radius1: 0.5, radius2: 0.5, radius3: 0.5, total: 30 }, { radius1: 1, radius2: 1, radius3: 1, total: 9, distance: 7 }]) {
+      expect(resolveParams('clusters', set)).toMatchObject(set);
       const wide = resolveParams('clusters', { ...set, spreadYawDeg: 35, spreadPitchDeg: 25 });
-      const yaw = Math.max(...[0, 1, 2].map((k) => VIEW_YAW_DEG - angularRadiusDeg(waveRadius(wide, k), wide.distance)));
-      const pitch = Math.max(...[0, 1, 2].map((k) => VIEW_PITCH_DEG - angularRadiusDeg(waveRadius(wide, k), wide.distance)));
-      expect(wide.spreadYawDeg).toBe(Math.min(35, yaw));
-      expect(wide.spreadPitchDeg).toBe(Math.min(25, pitch));
+      const angs = [0, 1, 2].map((k) => angularRadiusDeg(waveRadius(wide, k), wide.distance));
+      const yawOf = (ang: number) => Math.min(VIEW_YAW_DEG - ang, WALL_YAW - sideDeg(ang));
+      const yaw = Math.max(...angs.map(yawOf));
+      expect(wide.spreadYawDeg).toBeCloseTo(Math.min(35, yaw), 12);
+      // Each wave's pitch room at the yaw it keeps: up to the view or the wall's top, down to the floor or the wall's bottom.
+      const pitch = Math.max(
+        ...angs.map((ang, k) => {
+          const y = Math.min(wide.spreadYawDeg, yawOf(ang));
+          return Math.max(Math.min(VIEW_PITCH_DEG - ang, wallHighDeg(ang, y)), -Math.max(minPitchDeg(waveRadius(wide, k), wide.distance), wallLowDeg(ang, y)));
+        }),
+      );
+      expect(wide.spreadPitchDeg).toBeCloseTo(Math.min(25, pitch), 12);
+      expect(wide.spreadYawDeg).toBeLessThan(35);
+      expect(wide.spreadPitchDeg).toBeLessThan(25);
       expect(resolveParams('clusters', wide)).toEqual(wide);
       for (let seed = 1; seed <= 4; seed++) {
         const typed = { ...wide, spreadYawDeg: 35, spreadPitchDeg: 25 };
         expect(planClusters(mulberry32(seed), wide)).toEqual(planClusters(mulberry32(seed), typed));
       }
     }
-    // Big targets near the eye: the view caps the yaw spread.
-    expect(resolveParams('clusters', { radius1: 1, radius2: 1, radius3: 1, total: 15, distance: 7, spreadYawDeg: 35 }).spreadYawDeg).toBeLessThan(35);
+    // Big targets near the eye: the wall's sides cap the yaw spread further in.
+    expect(resolveParams('clusters', { radius1: 1, radius2: 1, radius3: 1, total: 9, distance: 7, spreadYawDeg: 35 }).spreadYawDeg).toBeLessThan(
+      resolveParams('clusters', { total: 9, spreadYawDeg: 35 }).spreadYawDeg,
+    );
   });
 
   it('has no modifiers: any given are ignored', () => {
@@ -243,7 +271,7 @@ describe('clusters layout', () => {
 
   it('a wave the pushes cannot clear takes random points of its lattice: none overlap, all in its room', () => {
     // Found by search: waves exactly as full as their lattice, where pushing pairs apart gets stuck.
-    for (const [set, seed, k] of [[{ spreadPitchDeg: 2, total: 72 }, 10, 1], [{ radius1: 1, radius2: 1, radius3: 1, distance: 6, total: 18 }, 19, 2]] as const) {
+    for (const [set, seed, k] of [[{ spreadPitchDeg: 2, total: 72 }, 10, 1], [{ radius1: 0.4, radius2: 0.4, radius3: 0.4, distance: 6, total: 54 }, 47, 0]] as const) {
       const p = resolveParams('clusters', set);
       expect(p).toMatchObject(set);
       const g = grid(p, k);
@@ -295,6 +323,64 @@ describe('clusters layout', () => {
     }
     for (const margin of Object.values(worst)) expect(margin).toBeGreaterThanOrEqual(-EPS);
     expect(checked).toBeGreaterThan(9000);
+  });
+
+  it('shows every target of every wave wholly against the back wall: its outline, seen from the eye, inside the wall', () => {
+    // The outline is where the sight lines graze the sphere; each sampled point is carried along its
+    // sight line to the wall's plane and must land inside the wall's rectangle.
+    const SAMPLES = 48;
+    const worst = { left: Infinity, right: Infinity, bottom: Infinity, top: Infinity };
+    let checked = 0;
+    const check = (tg: Target): void => {
+      const vx = tg.x - EYE.x;
+      const vy = tg.y - EYE.y;
+      const vz = tg.z - EYE.z;
+      const d2 = vx * vx + vy * vy + vz * vz;
+      const d = Math.sqrt(d2);
+      // The tangent circle: centred on the sight line at d - r^2 / d, radius r * sqrt(d^2 - r^2) / d.
+      const k = 1 - (tg.r * tg.r) / d2;
+      const rho = (tg.r * Math.sqrt(d2 - tg.r * tg.r)) / d;
+      // Two unit vectors square to the sight line.
+      let ax = -vz;
+      let ay = 0;
+      let az = vx;
+      let al = Math.hypot(ax, ay, az);
+      if (al < 1e-9) {
+        ax = 1;
+        al = 1;
+      }
+      ax /= al;
+      ay /= al;
+      az /= al;
+      const bx = (vy * az - vz * ay) / d;
+      const by = (vz * ax - vx * az) / d;
+      const bz = (vx * ay - vy * ax) / d;
+      for (let i = 0; i < SAMPLES; i++) {
+        const c = Math.cos((2 * Math.PI * i) / SAMPLES);
+        const s = Math.sin((2 * Math.PI * i) / SAMPLES);
+        const px = vx * k + rho * (c * ax + s * bx);
+        const py = vy * k + rho * (c * ay + s * by);
+        const pz = vz * k + rho * (c * az + s * bz);
+        const t = (WALL.z - EYE.z) / pz;
+        const x = EYE.x + t * px;
+        const y = EYE.y + t * py;
+        worst.left = Math.min(worst.left, x + WALL.halfWidth);
+        worst.right = Math.min(worst.right, WALL.halfWidth - x);
+        worst.bottom = Math.min(worst.bottom, y);
+        worst.top = Math.min(worst.top, WALL.height - y);
+      }
+      checked++;
+    };
+    for (let seed = 1; seed <= 200; seed++) for (const w of plan(seed).waves) for (const tg of w) check(tg);
+    for (const set of SETS) for (let seed = 1; seed <= 20; seed++) for (const w of plan(seed, set).waves) for (const tg of w) check(tg);
+    // The widest spreads every size can take, near and far.
+    for (const set of [{}, { distance: 6, radius1: 0.5, radius2: 0.5, radius3: 0.5, total: 30 }, { radius1: 1, radius2: 1, radius3: 1, total: 9, distance: 16 }, { radius1: 0.05, radius2: 0.05, radius3: 0.05, total: 300, distance: 6 }]) {
+      for (let seed = 1; seed <= 20; seed++) for (const w of plan(seed, { ...set, spreadYawDeg: 35, spreadPitchDeg: 25 }).waves) for (const tg of w) check(tg);
+    }
+    for (const margin of Object.values(worst)) expect(margin).toBeGreaterThanOrEqual(-EPS);
+    // The defaults reach close to the wall's bottom edge.
+    expect(worst.bottom).toBeLessThan(0.05);
+    expect(checked).toBeGreaterThan(30000);
   });
 
   it('scatters each wave over most of the wall; medium and large targets come close together', () => {

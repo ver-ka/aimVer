@@ -75,4 +75,9 @@ export interface DrillLogic {
 }
 
 export const EYE = { x: 0, y: 2.6, z: 0 } as const;
+/**
+ * The arena's back wall, which the arena draws from these numbers: the plane z = WALL.z, from the
+ * floor (y = 0) to y = WALL.height, |x| <= WALL.halfWidth. Clusters targets are seen wholly against it.
+ */
+export const WALL = { z: -18, halfWidth: 12, height: 9 } as const;
 export const TICK_MS = 2;

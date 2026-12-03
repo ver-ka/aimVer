@@ -1,4 +1,4 @@
-import { EYE, NO_MODIFIERS, type DrillId, type Modifiers } from './types';
+import { EYE, NO_MODIFIERS, WALL, type DrillId, type Modifiers } from './types';
 
 /** World units for sizes and distances; the grid is centred on the crosshair's rest direction. */
 export interface GridshotParams { cols: number; rows: number; spacingX: number; spacingY: number; radius: number; distance: number; live: number }
@@ -248,17 +248,61 @@ export interface WaveRoom {
   high: number;
 }
 
+/** Eye to the back wall's plane. */
+const WALL_D = EYE.z - WALL.z;
+/** The wall's side edges as seen from the eye (vertical lines, so a fixed yaw). */
+const WALL_YAW_DEG = Math.atan(WALL.halfWidth / WALL_D) * DEG;
+/** The wall's top edge seen straight ahead: no centre on the wall is higher, nor (it is lower) further below. */
+const WALL_TOP_DEG = Math.atan((WALL.height - EYE.y) / WALL_D) * DEG;
+
 /**
- * Wave k's room (written to `out`): yaw within min(spreadYawDeg, the view's limit) and pitch from
- * max(-spreadPitchDeg, the floor's limit) to min(spreadPitchDeg, the view's limit), for its targets'
- * size. With no room in pitch, high equals low. Allocation-free.
+ * Half the yaw a target's silhouette (angular radius `ang`) spans with its centre at a pitch no
+ * steeper than the wall's top: a circle on the view sphere at pitch q spans asin(sin ang / cos q) of yaw.
+ */
+function silhouetteYawDeg(ang: number): number {
+  return Math.asin(Math.min(1, Math.sin(ang * DEG_RAD) / Math.cos(WALL_TOP_DEG * DEG_RAD))) * DEG;
+}
+
+/**
+ * Largest |yaw| (degrees) a clusters target's centre may have: within the view, and its whole
+ * silhouette inside the wall's side edges.
+ */
+function clusterYawLimitDeg(r: number, distance: number): number {
+  const ang = angularRadiusDeg(r, distance);
+  return Math.min(viewYawLimitDeg(r, distance), WALL_YAW_DEG - silhouetteYawDeg(ang));
+}
+
+/**
+ * Pitch limits (degrees) for a clusters target's centre when centres keep within +-`yaw`: low above
+ * the floor clearance and with the silhouette above the wall's bottom edge, high within the view and
+ * with the silhouette below the wall's top edge. Seen from the eye, the wall's bottom edge rises and
+ * its top edge drops away from straight ahead (pitch atan(h cos(yaw) / d) for an edge h above or below
+ * the eye), so each is taken where the silhouette reaches furthest out: yaw + its half yaw span.
+ */
+function clusterPitchLowDeg(r: number, distance: number, yaw: number): number {
+  const ang = angularRadiusDeg(r, distance);
+  const c = Math.cos((yaw + silhouetteYawDeg(ang)) * DEG_RAD);
+  return Math.max(minPitchDeg(r, distance), -Math.atan((EYE.y * c) / WALL_D) * DEG + ang);
+}
+
+function clusterPitchHighDeg(r: number, distance: number, yaw: number): number {
+  const ang = angularRadiusDeg(r, distance);
+  const c = Math.cos((yaw + silhouetteYawDeg(ang)) * DEG_RAD);
+  return Math.min(viewPitchLimitDeg(r, distance), Math.atan(((WALL.height - EYE.y) * c) / WALL_D) * DEG - ang);
+}
+
+/**
+ * Wave k's room (written to `out`): yaw within min(spreadYawDeg, its limit) and pitch from
+ * max(-spreadPitchDeg, its low limit) to min(spreadPitchDeg, its high limit), for its targets' size.
+ * The limits keep every target in the view, above the floor clearance, and wholly over the back wall
+ * as seen from the eye (all four edges). With no room in pitch, high equals low. Allocation-free.
  */
 export function waveRoom(p: ClustersParams, k: number, out: WaveRoom): WaveRoom {
   const r = waveRadius(p, k);
   out.ang = angularRadiusDeg(r, p.distance);
-  out.yaw = Math.max(0, Math.min(p.spreadYawDeg, viewYawLimitDeg(r, p.distance)));
-  out.low = Math.max(-p.spreadPitchDeg, minPitchDeg(r, p.distance));
-  out.high = Math.max(out.low, Math.min(p.spreadPitchDeg, viewPitchLimitDeg(r, p.distance)));
+  out.yaw = Math.max(0, Math.min(p.spreadYawDeg, clusterYawLimitDeg(r, p.distance)));
+  out.low = Math.max(-p.spreadPitchDeg, clusterPitchLowDeg(r, p.distance, out.yaw));
+  out.high = Math.max(out.low, Math.min(p.spreadPitchDeg, clusterPitchHighDeg(r, p.distance, out.yaw)));
   return out;
 }
 
@@ -304,17 +348,19 @@ export function clustersFit(p: ClustersParams): boolean {
 
 /**
  * Reduces the spreads to the most any wave can use (not below their lower bounds): a spread at or
- * above every wave's view and floor limits gives the same rooms as any larger one, so no target moves.
+ * above every wave's limits gives the same rooms as any larger one, so no target moves. The yaw cap
+ * leaves every wave's yaw room as it was, so the pitch limits (which depend on it) are unchanged too.
  */
 function capClusterSpreads(p: ClustersParams, bounds: Record<string, ParamBound>): void {
   let yaw = -Infinity;
+  for (let k = 0; k < CLUSTERS_WAVES; k++) yaw = Math.max(yaw, clusterYawLimitDeg(waveRadius(p, k), p.distance));
+  p.spreadYawDeg = Math.min(p.spreadYawDeg, Math.max(yaw, bounds.spreadYawDeg.min));
   let pitch = -Infinity;
   for (let k = 0; k < CLUSTERS_WAVES; k++) {
     const r = waveRadius(p, k);
-    yaw = Math.max(yaw, viewYawLimitDeg(r, p.distance));
-    pitch = Math.max(pitch, viewPitchLimitDeg(r, p.distance), -minPitchDeg(r, p.distance));
+    const roomYaw = Math.max(0, Math.min(p.spreadYawDeg, clusterYawLimitDeg(r, p.distance)));
+    pitch = Math.max(pitch, clusterPitchHighDeg(r, p.distance, roomYaw), -clusterPitchLowDeg(r, p.distance, roomYaw));
   }
-  p.spreadYawDeg = Math.min(p.spreadYawDeg, Math.max(yaw, bounds.spreadYawDeg.min));
   p.spreadPitchDeg = Math.min(p.spreadPitchDeg, Math.max(pitch, bounds.spreadPitchDeg.min));
 }
 

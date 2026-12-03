@@ -21,7 +21,7 @@ import {
   SphereGeometry,
   WebGLRenderer,
 } from 'three';
-import { CLUSTERS_WAVES, EYE, PARAM_BOUNDS, type Aim, type Target } from '../sim';
+import { CLUSTERS_WAVES, EYE, PARAM_BOUNDS, WALL, type Aim, type Target } from '../sim';
 import { theme } from '../theme';
 import { BLOCKS, LOW, PILLAR } from './blocks';
 import { deltaE2000 } from './colour';
@@ -120,7 +120,7 @@ const POOL = Math.max(PARAM_BOUNDS.gridshot.live.max, PARAM_BOUNDS.precision.liv
 /** Ring thickness as a share of its outer radius. */
 const POP_INNER = 0.78;
 const DEG = Math.PI / 180;
-const WALL_Z = -18;
+const WALL_Z = WALL.z;
 /** Turn check marker width in world units: about 0.2 degrees seen from the eye. */
 const MARKER_W = 0.06;
 /**
@@ -204,13 +204,15 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
 
   // back wall with grid, framed in blue
   const wallMat = unlit(THEMES.aimver.walls);
-  const wall = new Mesh(own(new PlaneGeometry(24, 9)), wallMat);
-  wall.position.set(0, 4.5, WALL_Z);
+  const wallW = 2 * WALL.halfWidth;
+  const wall = new Mesh(own(new PlaneGeometry(wallW, WALL.height)), wallMat);
+  wall.position.set(0, WALL.height / 2, WALL_Z);
   scene.add(wall);
-  const [wallGrid, wallGridMat] = gridHelper(24, 12);
+  // 2-unit columns across the wall, the same count of rows squeezed to its height.
+  const [wallGrid, wallGridMat] = gridHelper(wallW, wallW / 2);
   wallGrid.rotation.x = Math.PI / 2;
-  wallGrid.position.set(0, 4.5, WALL_Z + 0.02);
-  wallGrid.scale.z = 9 / 24;
+  wallGrid.position.set(0, WALL.height / 2, WALL_Z + 0.02);
+  wallGrid.scale.z = WALL.height / wallW;
   scene.add(wallGrid);
   const planeGeo = own(new PlaneGeometry(10.4, 5.6));
   const frameMat = own(new LineBasicMaterial({ color: theme.blue }));
@@ -220,8 +222,8 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
 
   // turn check marker: straight ahead of the eye at rest, floor to wall top, unlit; hidden until asked for
   const markerMat = own(new MeshBasicMaterial({ color: theme.blue }));
-  const marker = new Mesh(own(new PlaneGeometry(MARKER_W, 9)), markerMat);
-  marker.position.set(EYE.x, 4.5, WALL_Z + 0.06);
+  const marker = new Mesh(own(new PlaneGeometry(MARKER_W, WALL.height)), markerMat);
+  marker.position.set(EYE.x, WALL.height / 2, WALL_Z + 0.06);
   marker.visible = false;
   scene.add(marker);
 
