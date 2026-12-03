@@ -5,7 +5,7 @@ import { BUILTIN_PRESETS, playlistTotal, presetHash, stepRating } from '../prese
 import { DEFAULT_PARAMS, NO_MODIFIERS, RULES_VERSION, type RunLog } from '../sim';
 import { OPEN_ATTEMPTS } from './db';
 import { OPEN_TIMEOUT_MS, bestScore, getLog, listRuns, type RunSummary } from './history';
-import { bestPlaylistTotal, bestPlaylistTotals, listPlaylists, savePlaylist, type PlaylistResult } from './playlists';
+import { bestPlaylistTotal, bestPlaylistTotals, isCurrentPlaylist, listPlaylists, savePlaylist, type PlaylistResult } from './playlists';
 
 const preset = BUILTIN_PRESETS[1]; // precision 45 s, flicks 45 s
 const hash = presetHash(preset);
@@ -133,6 +133,18 @@ describe('playlists', () => {
         { rating: 80, plannedMs: 120000 },
       ]),
     );
+  });
+
+  it("bestPlaylistTotals leaves out a result whose clusters step was made for clusters' first rules", async () => {
+    const first = { ...preset, steps: [preset.steps[0], { drill: 'clusters' as const, durationMs: 120000, params: { total: 150, perWave: 25 } as never, modifiers: NO_MODIFIERS }] };
+    const r = result('f', 1, [1000, 172], { preset: first, presetHash: 'first' });
+    r.steps[1] = { ...r.steps[1], drill: 'clusters', plannedMs: 120000 };
+    await savePlaylist(r, runs('f', 1, [1000, 172]));
+    expect(isCurrentPlaylist(r)).toBe(false);
+    expect(isCurrentPlaylist(result('a', 1, [1, 1]))).toBe(true);
+    expect(isCurrentPlaylist(result('a', 1, [1, 1], { rules: RULES_VERSION - 1 }))).toBe(false);
+    expect(isCurrentPlaylist(result('a', 1, [1, 1], { preset: {} as never }))).toBe(true);
+    expect((await bestPlaylistTotals()).has('first')).toBe(false);
   });
 
   it('bestPlaylistTotal uses the planned duration, not when the step ended', async () => {

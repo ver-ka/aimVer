@@ -1,6 +1,6 @@
 import { formatRating, formatScore, formatScoreFigure, ratePlaylist, ratedSteps } from '../../game/setup';
-import { CLUSTERS_CAP_MS, DRILL_IDS, RULES_VERSION, type DrillId } from '../../sim';
-import type { PlaylistResult, RunSummary } from '../../store';
+import { CLUSTERS_CAP_MS, DRILL_IDS, type DrillId } from '../../sim';
+import { isCurrentPlaylist, isCurrentRun, type PlaylistResult, type RunSummary } from '../../store';
 import { formatCm360 } from '../settings/logic';
 import { clockLabel, runLabel, scoreParts } from '../play/result/stats';
 
@@ -125,7 +125,6 @@ export interface HistoryModel {
   latest: RunSummary | null;
 }
 
-const current = (rules: unknown): boolean => rules === RULES_VERSION;
 
 /** Everything the page shows, from one read of each store (both newest first, as the store gives them). */
 export function buildModel(runs: readonly RunSummary[], playlists: readonly PlaylistResult[]): HistoryModel {
@@ -143,7 +142,7 @@ export function buildModel(runs: readonly RunSummary[], playlists: readonly Play
   const singles = runs.filter((r) => r.playlistId === undefined);
   const byKey = new Map<string, Series>();
   for (const r of [...singles].sort(oldestFirst)) {
-    if (!current(r.rules)) continue;
+    if (!isCurrentRun(r)) continue;
     const k = keyOf(r.drill, r.durationMs);
     let s = byKey.get(k);
     if (!s) byKey.set(k, (s = { ids: [], values: [] }));
@@ -156,7 +155,7 @@ export function buildModel(runs: readonly RunSummary[], playlists: readonly Play
   const byHash = new Map<string, { series: Series; name: string; at: string }>();
   for (const p of [...playlists].sort(oldestFirst)) {
     const total = totals.get(p.id);
-    if (!current(p.rules) || typeof p.presetHash !== 'string' || total === null || total === undefined) continue;
+    if (!isCurrentPlaylist(p) || typeof p.presetHash !== 'string' || total === null || total === undefined) continue;
     let g = byHash.get(p.presetHash);
     if (!g) byHash.set(p.presetHash, (g = { series: { ids: [], values: [] }, name: '', at: '' }));
     g.series.ids.push(p.id);
@@ -187,7 +186,7 @@ export function buildModel(runs: readonly RunSummary[], playlists: readonly Play
     return -oldestFirst(x, y);
   });
 
-  const latest = [...singles].find((r) => current(r.rules)) ?? null;
+  const latest = [...singles].find((r) => isCurrentRun(r)) ?? null;
   return { runCount: runs.length, playedMs, byKey, groups, played, recent, latest };
 }
 
@@ -304,7 +303,7 @@ export function rowText(e: Entry, played: ReadonlyMap<string, PlayedEntry>, now:
       acc: r.drill === 'tracking' || !Number.isFinite(r.accuracy) ? '-' : pct(r.accuracy),
       cm360: Number.isFinite(r.cm360) ? formatCm360(r.cm360) : '-',
       pb: played.get(r.id)?.pb ?? false,
-      old: !current(r.rules),
+      old: !isCurrentRun(r),
     };
   }
   const p = e.result;
@@ -325,14 +324,10 @@ export function rowText(e: Entry, played: ReadonlyMap<string, PlayedEntry>, now:
     acc: shots > 0 ? pct(hits / shots) : '-',
     cm360: Number.isFinite(p.cm360) ? formatCm360(p.cm360) : '-',
     pb: played.get(p.id)?.pb ?? false,
-    old: !current(p.rules),
+    old: !isCurrentPlaylist(p),
   };
 }
 
-/** Whether a stored record was played under the current rules. */
-export function isCurrent(rules: unknown): boolean {
-  return current(rules);
-}
 
 /**
  * A y axis for values between lo and hi: the smallest step of 1, 2 or 5 times a power of ten giving at

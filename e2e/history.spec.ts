@@ -201,7 +201,9 @@ test('clusters: its own tab and length, its own row of bests, its time to the en
   const c1 = runWithLog('c1', ago(0.2), 'clusters', CLUSTERS_CAP_MS);
   expect(c1.run.endedAtMs).toBeLessThan(CLUSTERS_CAP_MS);
   expect(c1.run.score).toBeGreaterThan(0);
-  const c0 = summary({ id: 'c0', at: ago(1), drill: 'clusters', durationMs: CLUSTERS_CAP_MS, score: Math.round(c1.run.score * 0.8), endedAtMs: 70000 });
+  // As the app saves it (no log, as a pruned one): 150 hits and 10 misses, cleared at 70 s, 750 points.
+  const c0 = summary({ id: 'c0', at: ago(1), drill: 'clusters', durationMs: CLUSTERS_CAP_MS, score: 750, hits: 150, shots: 160, endedAtMs: 70000 });
+  expect(c1.run.score).toBeGreaterThan(c0.score);
   const g = summary({ id: 'g', at: ago(2), score: 3000 });
   await page.goto('/history');
   await seedHistory(page, { runs: [c1.run, c0, g], logs: [{ id: 'c1', log: c1.log }] });
@@ -242,7 +244,8 @@ test('clusters: its own tab and length, its own row of bests, its time to the en
 
 test('home shows the clusters best at every chosen length', async ({ page }) => {
   await page.goto('/history');
-  await seedHistory(page, { runs: [summary({ id: 'c', at: ago(1), drill: 'clusters', durationMs: CLUSTERS_CAP_MS, score: 1086, endedAtMs: 39400 })] });
+  // 150 hits and 4 misses, cleared at 39.4 s.
+  await seedHistory(page, { runs: [summary({ id: 'c', at: ago(1), drill: 'clusters', durationMs: CLUSTERS_CAP_MS, score: 1086, hits: 150, shots: 154, endedAtMs: 39400 })] });
   await page.goto('/');
   await expect(page.getByTestId('card-count')).toHaveText('150 kills');
   for (const len of ['15', '30', '60']) {

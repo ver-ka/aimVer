@@ -31,11 +31,17 @@ function pick(obj: unknown, keys: readonly string[]): Record<string, unknown> {
 }
 
 /**
- * Keys only clusters' first rules had (shrinking waves in tight groups, replaced 2026-12-03). A
- * stored step holding any of them was made for those rules, so it takes today's defaults whole
- * rather than a mix of old values that now mean something else.
+ * Keys only clusters' first rules had (shrinking waves in tight groups, replaced 2026-12-03 under the
+ * same RULES_VERSION). A stored step holding any of them was made for those rules, so it takes
+ * today's defaults whole rather than a mix of old values that now mean something else; a run whose
+ * log's params hold any of them was played under those rules (see the history store).
  */
-const FIRST_CLUSTERS_KEYS = ['perWave', 'startRadius', 'endRadius', 'clusterDeg'];
+export const FIRST_CLUSTERS_KEYS: readonly string[] = ['perWave', 'startRadius', 'endRadius', 'clusterDeg'];
+
+/** Whether stored clusters params were made for clusters' first rules: they hold a FIRST_CLUSTERS_KEYS key. */
+export function firstClustersParams(params: unknown): boolean {
+  return FIRST_CLUSTERS_KEYS.some((k) => own(params, k) !== undefined);
+}
 
 /** Clusters plays to its count, so its step's length is always its cap. */
 const lengthOf = (drill: DrillId, ms: number): number => (drill === 'clusters' ? CLUSTERS_CAP_MS : ms);
@@ -61,7 +67,7 @@ function repairStepUnguarded(input: unknown): Step {
     typeof ms === 'number' && Number.isFinite(ms) ? Math.min(STEP_MAX_MS, Math.max(STEP_MIN_MS, Math.round(ms / 1000) * 1000)) : DEFAULT_DURATION_MS,
   );
   const stored = own(input, 'params');
-  const firstRules = drill === 'clusters' && FIRST_CLUSTERS_KEYS.some((k) => own(stored, k) !== undefined);
+  const firstRules = drill === 'clusters' && firstClustersParams(stored);
   const params = resolveParams(drill, (firstRules ? {} : pick(stored, Object.keys(DEFAULT_PARAMS[drill]))) as never);
   const modifiers = resolveModifiers(drill, pick(own(input, 'modifiers'), MODIFIER_KEYS) as Partial<Modifiers>);
   return { drill, durationMs, params, modifiers };

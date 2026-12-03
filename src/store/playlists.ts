@@ -1,4 +1,4 @@
-import { playlistTotal, stepRating, stepTotal, type Preset } from '../preset';
+import { firstClustersParams, playlistTotal, stepRating, stepTotal, type Preset } from '../preset';
 import { RULES_VERSION, type DrillId, type RunLog } from '../sim';
 import { LOGS, PLAYLISTS, RUNS, done, wrap, withDb } from './db';
 import { pruneLogs, putRun, type RunSummary } from './history';
@@ -69,6 +69,16 @@ export function listPlaylists(): Promise<PlaylistResult[]> {
 }
 
 /**
+ * Whether a playlist result is of the current rules: its RULES_VERSION, and no clusters step of the
+ * preset as played made for clusters' first rules (which the same version covered).
+ */
+export function isCurrentPlaylist(r: Pick<PlaylistResult, 'rules' | 'preset'>): boolean {
+  if (r.rules !== RULES_VERSION) return false;
+  const steps: unknown = r.preset?.steps;
+  return !Array.isArray(steps) || !steps.some((s: { drill?: unknown; params?: unknown } | null) => s?.drill === 'clusters' && firstClustersParams(s.params));
+}
+
+/**
  * Highest total per preset hash under the current rules, rated now from the stored raw scores, in one
  * read of the store. A hash with no result has no entry.
  */
@@ -77,7 +87,7 @@ export async function bestPlaylistTotals(): Promise<Map<string, number>> {
   const bests = new Map<string, number>();
   for (const r of all) {
     try {
-      if (r.rules !== RULES_VERSION || typeof r.presetHash !== 'string') continue;
+      if (!isCurrentPlaylist(r) || typeof r.presetHash !== 'string') continue;
       const played = Array.isArray(r.preset?.steps) ? r.preset.steps : [];
       const total = playlistTotal(r.steps.map((s, i) => ({ rating: stepRating(s.drill, s.score, s.plannedMs, stepTotal(s.drill, played[i]?.params)), plannedMs: s.plannedMs })));
       const best = bests.get(r.presetHash);

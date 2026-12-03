@@ -4,10 +4,10 @@ import { Fragment, useEffect, useState } from 'react';
 import { formatScore, ratePlaylist, ratedSteps, scoresPoints } from '../../game/setup';
 import type { DrillId } from '../../sim';
 import { analyzeRun, type RunAnalysis } from '../../stats';
-import { getLog, type PlaylistResult as PlaylistRecord, type RunSummary } from '../../store';
+import { getLog, isCurrentPlaylist, isCurrentRun, type PlaylistResult as PlaylistRecord, type RunSummary } from '../../store';
 import { PlaylistResult, type StepRow } from '../play/result/PlaylistResult';
 import { ResultNumbers, RunDetail } from '../play/result/RunDetail';
-import { isCurrent, keyOf, rowText, type Entry, type HistoryModel } from './logic';
+import { keyOf, rowText, type Entry, type HistoryModel } from './logic';
 
 // The recent list: a row per single-drill run or playlist, newest first; a row opens its result view
 // under it. Styles: `.hs-*` in ui.css.
@@ -39,7 +39,7 @@ function bestOf(values: readonly number[] | undefined): number | null {
 
 function RunOpen({ run, model, cache }: { run: RunSummary; model: HistoryModel; cache: AnalysisCache }) {
   // Under older rules the log would replay under today's rules: numbers only.
-  const replayable = isCurrent(run.rules);
+  const replayable = isCurrentRun(run);
   const [loaded, setLoaded] = useState<{ analysis: RunAnalysis | null } | null>(null);
   useEffect(() => {
     if (!replayable) return;
@@ -74,7 +74,7 @@ function scoreWithUnit(drill: DrillId, score: number): string {
 
 function PlaylistOpen({ result, total, model, cache }: { result: PlaylistRecord; total: number | null; model: HistoryModel; cache: AnalysisCache }) {
   const steps = Array.isArray(result.steps) ? result.steps : [];
-  const replayable = isCurrent(result.rules);
+  const replayable = isCurrentPlaylist(result);
   const [loaded, setLoaded] = useState<(RunAnalysis | null)[] | null>(null);
   useEffect(() => {
     if (!replayable) return;

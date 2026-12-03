@@ -254,6 +254,30 @@ describe('clusters', () => {
   it('default selection: a newest clusters run opens clusters at its cap', () => {
     expect(defaultSelection(buildModel(newest(runs.slice(0, 3)), []), 30000)).toEqual({ tab: 'clusters', ms: 120000 });
   });
+
+  it("a run under clusters' first rules counts as older rules: dim, no best, no series, not the latest", () => {
+    const first = run({ at: at(6), drill: 'clusters', durationMs: 120000, score: 2000, hits: 150, shots: 151, endedAtMs: 40000, total: 150, firstClusters: true });
+    const mm = buildModel(newest([...runs, first]), []);
+    expect(mm.byKey.get(keyOf('clusters', 120000))?.values).toEqual([840, 900, 85]);
+    expect(bestsTable(mm).clusters.best).toBe(900);
+    expect(mm.played.has(first.id)).toBe(false);
+    expect(mm.latest?.id).toBe(runs[3].id);
+    expect(mm.runCount).toBe(5);
+    const r = rowText({ kind: 'run', run: first }, mm.played, new Date(2026, 11, 3, 18, 0));
+    expect([r.old, r.pb]).toEqual([true, false]);
+  });
+
+  it("a playlist with a clusters step made for the first rules counts as older rules", () => {
+    const step = (params: Record<string, number>) => ({ drill: 'clusters' as const, durationMs: 120000, params, modifiers: NO_MODIFIERS }) as never;
+    const firstPreset = { id: 'p', name: 'c', steps: [step({ total: 150, perWave: 25, clusterDeg: 12 })], createdAt: '', updatedAt: '' };
+    const nowPreset = { ...firstPreset, steps: [step({ ...DEFAULT_PARAMS.clusters })] };
+    const first = playlist({ id: 'pf', at: at(1), presetHash: 'hf', preset: firstPreset });
+    const now = playlist({ id: 'pn', at: at(2), presetHash: 'hn', preset: nowPreset });
+    const mm = buildModel([], newest([first, now]));
+    expect(mm.groups.map((g) => g.hash)).toEqual(['hn']);
+    expect(rowText({ kind: 'playlist', result: first, total: 50 }, mm.played, new Date(2026, 11, 3, 18, 0)).old).toBe(true);
+    expect(rowText({ kind: 'playlist', result: now, total: 50 }, mm.played, new Date(2026, 11, 3, 18, 0)).old).toBe(false);
+  });
 });
 
 describe('formatting', () => {

@@ -1,9 +1,10 @@
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { RULES_VERSION, type RunLog } from '../sim';
+import { FIRST_CLUSTERS_KEYS } from '../preset';
+import { CLUSTERS_CAP_MS, DEFAULT_PARAMS, RULES_VERSION, type RunLog } from '../sim';
 import { OPEN_ATTEMPTS } from './db';
-import { MAX_LOGS, OPEN_TIMEOUT_MS, bestScore, getLog, listRuns, saveRun, type RunSummary } from './history';
+import { MAX_LOGS, OPEN_TIMEOUT_MS, bestScore, getLog, isCurrentRun, listRuns, saveRun, scoredAsClusters, type RunSummary } from './history';
 
 function summary(i: number, over: Partial<RunSummary> = {}): RunSummary {
   return {
@@ -244,5 +245,81 @@ describe('history database upgrade', () => {
     await saveRun(summary(2, { score: 900, playlistId: 'pl-1' }), log(1));
     expect(await bestScore('gridshot', 30000)).toBe(100);
     expect(await listRuns()).toHaveLength(2);
+  });
+});
+
+describe("clusters runs under clusters' first rules", () => {
+  beforeEach(() => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  // 150 hits and 1 miss, cleared at 34.3 s: 1152 under the current rules; 172 kills x accuracy a minute under the first.
+  const cleared = (id: string, over: Partial<RunSummary> = {}): RunSummary =>
+    summary(1, { id, drill: 'clusters', durationMs: CLUSTERS_CAP_MS, endedAtMs: 34300, total: 150, hits: 150, shots: 151, score: 1152, ...over });
+  const clustersLog = (params: Record<string, number>): RunLog => ({ ...log(2), cfg: { drill: 'clusters', seed: 1, durationMs: CLUSTERS_CAP_MS, degPerCount: 0.01, params } });
+  const FIRST = { total: 150, perWave: 25, startRadius: 0.22, endRadius: 0.08, clusterDeg: 12, distance: 14, spreadYawDeg: 16, spreadPitchDeg: 9 };
+
+  /** Writes a summary with no log, as one whose log was pruned. */
+  async function putSummaryOnly(s: RunSummary): Promise<void> {
+    await listRuns(); // opens (and so creates) the database first
+    await new Promise<void>((resolve, reject) => {
+      const req = indexedDB.open('aimver');
+      req.onsuccess = () => {
+        const db = req.result;
+        const tx = db.transaction('runs', 'readwrite');
+        tx.objectStore('runs').put(s);
+        tx.oncomplete = () => {
+          db.close();
+          resolve();
+        };
+        tx.onerror = () => reject(tx.error);
+      };
+    });
+  }
+
+  it('the shared list of keys only the first rules had', () => {
+    expect(FIRST_CLUSTERS_KEYS).toEqual(['perWave', 'startRadius', 'endRadius', 'clusterDeg']);
+    expect(scoredAsClusters(cleared('x'))).toBe(true);
+    expect(scoredAsClusters(cleared('x', { score: 172 }))).toBe(false);
+    // Not cleared: scored at the cap (or the planned length).
+    expect(scoredAsClusters(cleared('x', { endedAtMs: undefined, hits: 140, shots: 150, score: 0 }))).toBe(false);
+    expect(scoredAsClusters(cleared('x', { endedAtMs: undefined, hits: 140, shots: 150, score: 150 }))).toBe(true);
+  });
+
+  it("a run whose log's params hold a first-rules key is marked, shown as older rules and never a best", async () => {
+    await saveRun(cleared('fc-first', { score: 2000 }), clustersLog(FIRST));
+    await saveRun(cleared('fc-now'), clustersLog(DEFAULT_PARAMS.clusters as unknown as Record<string, number>));
+    const runs = await listRuns();
+    expect(runs.find((r) => r.id === 'fc-first')?.firstClusters).toBe(true);
+    expect(runs.find((r) => r.id === 'fc-now')?.firstClusters).toBeUndefined();
+    expect(isCurrentRun(runs.find((r) => r.id === 'fc-first')!)).toBe(false);
+    expect(isCurrentRun(runs.find((r) => r.id === 'fc-now')!)).toBe(true);
+    expect(await bestScore('clusters', CLUSTERS_CAP_MS)).toBe(1152);
+  });
+
+  it('the log decides even when the score happens to fit the current rules', async () => {
+    await saveRun(cleared('fc-coincide'), clustersLog({ ...FIRST, perWave: 30 }));
+    expect((await listRuns())[0].firstClusters).toBe(true);
+    expect(await bestScore('clusters', CLUSTERS_CAP_MS)).toBeNull();
+  });
+
+  it('without a log, a score the current rules would not give its own hits, misses and end marks it', async () => {
+    await putSummaryOnly(cleared('fc-pruned-first', { score: 172 }));
+    await putSummaryOnly(cleared('fc-pruned-now', { at: new Date(1_700_000_001_000 + 5000).toISOString() }));
+    const runs = await listRuns();
+    expect(runs.find((r) => r.id === 'fc-pruned-first')?.firstClusters).toBe(true);
+    expect(runs.find((r) => r.id === 'fc-pruned-now')?.firstClusters).toBeUndefined();
+    expect(await bestScore('clusters', CLUSTERS_CAP_MS)).toBe(1152);
+  });
+
+  it('other drills and older rules are never marked', async () => {
+    await saveRun(summary(3, { id: 'fc-grid', score: 7 }), log(2));
+    await putSummaryOnly(cleared('fc-old', { score: 172, rules: RULES_VERSION - 1 }));
+    const runs = await listRuns();
+    expect(runs.every((r) => r.firstClusters === undefined)).toBe(true);
+    expect(await bestScore('gridshot', 30000)).toBe(7);
   });
 });

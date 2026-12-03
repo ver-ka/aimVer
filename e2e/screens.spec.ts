@@ -27,8 +27,10 @@ function cfgOf(drill: DrillId, ms: number): RunConfig {
 /** Puts a previous best into the store, as a saved single-drill run of this length. */
 async function seedBest(page: Page, drill: DrillId, ms: number, score: number): Promise<void> {
   await expect.poll(() => page.evaluate(async () => (await indexedDB.databases()).some((d) => d.name === 'aimver'))).toBe(true);
+  // A clusters summary holds what its score is made of (150 clean kills, cleared when the drain leaves the score), as the app saves it.
+  const counts = drill === 'clusters' ? { hits: 150, shots: 150, accuracy: 1, endedAtMs: (1500 - score) * 100, total: 150 } : { hits: 0, shots: 0, accuracy: 0 };
   await page.evaluate(
-    ({ drill, ms, score, rules }) =>
+    ({ drill, ms, score, rules, counts }) =>
       new Promise<void>((resolve, reject) => {
         const req = indexedDB.open('aimver');
         req.onerror = () => reject(req.error);
@@ -42,9 +44,7 @@ async function seedBest(page: Page, drill: DrillId, ms: number, score: number): 
             durationMs: ms,
             seed: 1,
             score,
-            hits: 0,
-            shots: 0,
-            accuracy: 0,
+            ...counts,
             mouseId: 'm',
             mouseName: 'mouse',
             dpi: 800,
@@ -60,7 +60,7 @@ async function seedBest(page: Page, drill: DrillId, ms: number, score: number): 
           tx.onerror = () => reject(tx.error);
         };
       }),
-    { drill, ms, score, rules: RULES_VERSION },
+    { drill, ms, score, rules: RULES_VERSION, counts },
   );
 }
 
@@ -213,7 +213,8 @@ test('home', async ({ page }) => {
     runs: [
       summary({ id: 'h1', at: '2026-12-02T10:00:00.000Z', score: 7650 }),
       summary({ id: 'h2', at: '2026-12-02T10:05:00.000Z', drill: 'tracking', score: 81.4, accuracy: 0 }),
-      summary({ id: 'h3', at: '2026-12-02T10:10:00.000Z', drill: 'clusters', durationMs: CLUSTERS_CAP_MS, score: 1086, endedAtMs: 39400 }),
+      // 150 hits and 4 misses, cleared at 39.4 s.
+      summary({ id: 'h3', at: '2026-12-02T10:10:00.000Z', drill: 'clusters', durationMs: CLUSTERS_CAP_MS, score: 1086, hits: 150, shots: 154, endedAtMs: 39400 }),
     ],
   });
   await page.goto('/');

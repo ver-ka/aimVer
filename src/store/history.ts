@@ -1,4 +1,5 @@
-import { RULES_VERSION, type DrillId, type RunLog } from '../sim';
+import { firstClustersParams } from '../preset';
+import { RULES_VERSION, clustersScore, type DrillId, type RunLog } from '../sim';
 import { LOGS, OPEN_TIMEOUT_MS, RUNS, done, wrap, withDb } from './db';
 
 export interface RunSummary {
@@ -25,6 +26,46 @@ export interface RunSummary {
   endedAtMs?: number;
   /** Clusters only: the kill count the run was a race to. Summaries saved before it existed lack it. */
   total?: number;
+  /**
+   * Set when read (listRuns), never stored: a clusters run played under clusters' first rules, which
+   * RULES_VERSION 5 also covered. Such a run counts as older rules: shown dim, never a best, not replayed.
+   */
+  firstClusters?: true;
+}
+
+/** Whether a summary is of a run under the current rules (its RULES_VERSION, and not clusters' first rules). */
+export function isCurrentRun(r: Pick<RunSummary, 'rules' | 'firstClusters'>): boolean {
+  return r.rules === RULES_VERSION && r.firstClusters !== true;
+}
+
+/**
+ * Whether a clusters summary's score is what the current rules give its own hits, misses and end
+ * (endedAtMs, else durationMs, as the run was scored). Every run under them passes; a first-rules run
+ * (kills per minute) only by chance.
+ */
+export function scoredAsClusters(r: RunSummary): boolean {
+  const end = typeof r.endedAtMs === 'number' && Number.isFinite(r.endedAtMs) ? r.endedAtMs : r.durationMs;
+  return r.score === clustersScore(r.hits, r.shots - r.hits, end);
+}
+
+/** Verdicts by run id: a stored log never changes, so a run's verdict does not either; each log is read once a session. */
+const firstClustersById = new Map<string, boolean>();
+
+/**
+ * Marks the clusters runs played under clusters' first rules (`firstClusters`). A run's log decides
+ * when it has one: its params hold a key only the first rules had (firstClustersParams). Without a log
+ * (pruned), the summary does: one whose score is not the current rules' score of its own hits, misses
+ * and end (scoredAsClusters) was played under the first rules. Only clusters runs of RULES_VERSION are read.
+ */
+async function markFirstClusters(tx: IDBTransaction, runs: RunSummary[]): Promise<RunSummary[]> {
+  const logs = tx.objectStore(LOGS);
+  const pending = runs.filter((r) => r.drill === 'clusters' && r.rules === RULES_VERSION && !firstClustersById.has(r.id));
+  const found = await Promise.all(pending.map((r) => wrap(logs.get(r.id)) as Promise<StoredLog | undefined>));
+  pending.forEach((r, i) => {
+    const log = found[i];
+    firstClustersById.set(r.id, log ? firstClustersParams(log.cfg?.params) : !scoredAsClusters(r));
+  });
+  return runs.map((r) => (r.drill === 'clusters' && r.rules === RULES_VERSION && firstClustersById.get(r.id) ? { ...r, firstClusters: true } : r));
 }
 
 export const MAX_LOGS = 50;
@@ -90,10 +131,12 @@ export function saveRun(summary: RunSummary, log: RunLog): Promise<boolean> {
   });
 }
 
+/** Every summary, newest first, clusters' first-rules runs marked (`firstClusters`). */
 export function listRuns(): Promise<RunSummary[]> {
   return withDb<RunSummary[]>([], async (db) => {
-    const all = (await wrap(db.transaction(RUNS).objectStore(RUNS).getAll())) as RunSummary[];
-    return all.sort(newestFirst);
+    const tx = db.transaction([RUNS, LOGS]);
+    const all = (await wrap(tx.objectStore(RUNS).getAll())) as RunSummary[];
+    return (await markFirstClusters(tx, all)).sort(newestFirst);
   });
 }
 
@@ -102,7 +145,7 @@ export async function bestScore(drill: DrillId, durationMs: number): Promise<num
   const runs = await listRuns();
   let best: number | null = null;
   for (const r of runs) {
-    if (r.playlistId !== undefined || r.rules !== RULES_VERSION || r.drill !== drill || r.durationMs !== durationMs) continue;
+    if (r.playlistId !== undefined || !isCurrentRun(r) || r.drill !== drill || r.durationMs !== durationMs) continue;
     if (best === null || r.score > best) best = r.score;
   }
   return best;
