@@ -64,7 +64,7 @@ export function Stage({
       )}
       {debug && <DebugOverlay stats={stats} />}
       {children}
-      <div style={{ position: 'fixed', bottom: 14, left: 20, color: 'var(--dim)', fontSize: 12, pointerEvents: 'none' }}>
+      <div className="keys" style={{ position: 'fixed', bottom: 14, left: 20, color: 'var(--dim)', fontSize: 12, pointerEvents: 'none' }}>
         <b style={keyStyle}>R</b> restart &nbsp; <b style={keyStyle}>F</b> fullscreen &nbsp; <b style={keyStyle}>esc</b>{' '}
         {view === 'playing' ? 'exit' : 'home'}
       </div>

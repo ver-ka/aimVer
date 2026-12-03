@@ -1,0 +1,78 @@
+import { formatScore, formatScoreFigure } from '../../../game/setup';
+import type { DrillId } from '../../../sim';
+import type { RunAnalysis } from '../../../stats';
+
+// What the result view prints: the per-drill secondary numbers, the difference to the best, the
+// run's length. Pure; labels and numbers only.
+
+export interface StatCell {
+  /** Stable name for the test id `result-stat-<key>`. */
+  key: string;
+  label: string;
+  /** The number, or `-` when there is none. */
+  value: string;
+  /** Unit printed after the number; empty with `-`. */
+  unit: string;
+}
+
+const NONE = '-';
+
+function cell(key: string, label: string, v: number | null, digits: number, unit = ''): StatCell {
+  if (v === null || !Number.isFinite(v)) return { key, label, value: NONE, unit: '' };
+  return { key, label, value: v.toFixed(digits), unit };
+}
+
+/**
+ * The secondary row for a run:
+ * gridshot, precision: hits, misses, kills/s, kill (ms), consistency;
+ * flicks: hits, misses, throughput (bits/s), flick (ms), error (deg), consistency;
+ * tracking: best second (%), streak (s), consistency.
+ */
+export function secondaryStats(a: RunAnalysis): StatCell[] {
+  const r = a.result;
+  const consistency = cell('consistency', 'consistency', a.consistency, 0, '%');
+  if (a.drill === 'tracking') {
+    return [cell('best-second', 'best second', a.bestSecond, 0, '%'), cell('streak', 'streak', a.longestStreakS, 1, 's'), consistency];
+  }
+  const hits = cell('hits', 'hits', r.hits, 0);
+  const misses = cell('misses', 'misses', r.shots - r.hits, 0);
+  if (a.drill === 'flicks') {
+    return [
+      hits,
+      misses,
+      cell('throughput', 'throughput', r.throughput ?? null, 2, 'bits/s'),
+      cell('flick', 'flick', a.meanKillMs, 0, 'ms'),
+      cell('error', 'error', a.meanErrDeg, 2, '°'),
+      consistency,
+    ];
+  }
+  return [hits, misses, cell('kps', 'kills/s', a.killsPerSec, 1), cell('kill', 'kill', a.meanKillMs, 0, 'ms'), consistency];
+}
+
+/** This run's score less the previous best; null without a previous best. */
+export function bestDiff(previous: number | null, score: number): number | null {
+  if (previous === null || !Number.isFinite(previous) || !Number.isFinite(score)) return null;
+  return score - previous;
+}
+
+/**
+ * A difference to the best at the score's own precision, signed: `+40`, `-0.12`. A difference that
+ * rounds to zero has no sign and sign 0.
+ */
+export function formatDiff(drill: DrillId, diff: number): { text: string; sign: 1 | -1 | 0 } {
+  const figure = formatScoreFigure(drill, Math.abs(diff));
+  if (Number(figure) === 0) return { text: figure, sign: 0 };
+  return diff > 0 ? { text: `+${figure}`, sign: 1 } : { text: `-${figure}`, sign: -1 };
+}
+
+/** The score split into its number and the unit after it; together exactly `formatScore`. */
+export function scoreParts(drill: DrillId, score: number): { figure: string; unit: string } {
+  const figure = formatScoreFigure(drill, score);
+  return { figure, unit: formatScore(drill, score).slice(figure.length) };
+}
+
+/** A run length as shown next to the drill name: `30 s`, `1.5 s`. */
+export function lengthLabel(ms: number): string {
+  const s = ms / 1000;
+  return `${Number.isInteger(s) ? s : Number(s.toFixed(1))} s`;
+}

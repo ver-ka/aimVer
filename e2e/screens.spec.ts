@@ -1,0 +1,218 @@
+import { expect, test, type Page } from '@playwright/test';
+import path from 'node:path';
+import { degPerCount } from '../src/sens';
+import { EYE, RULES_VERSION, Run, anglesTo, angularRadiusDeg, mulberry32, trackingAim, type DrillId } from '../src/sim';
+import { DEFAULT_SETTINGS } from '../src/store';
+
+// Screenshots of the result view for review, not assertions: skipped unless SCREENS names the
+// directory to write them to. Each run is scripted in full ahead of time from a local mirror of
+// the run (same seed and sens) and sent at once with run-time stamps, then finished by one event
+// past the planned end, so a long run takes no longer than a short one.
+
+const DIR = process.env.SCREENS;
+test.skip(!DIR, 'set SCREENS to a directory to write result screenshots');
+test.use({ reducedMotion: 'reduce', viewport: { width: 1440, height: 900 } });
+
+const SEED = 3;
+const K = degPerCount(DEFAULT_SETTINGS.cm360, DEFAULT_SETTINGS.mice[0].dpi);
+
+type Ev = [t: number, kind: 0 | 1, dx: number, dy: number];
+
+function gauss(rand: () => number): number {
+  return (rand() + rand() + rand() + rand() - 2) / 0.58;
+}
+
+/** Counts that bring the mirror's aim to (yaw, pitch), applied to the mirror at t. */
+function moveTo(run: Run, evs: Ev[], t: number, yaw: number, pitch: number): void {
+  const dx = Math.round(-(yaw - run.aim.yaw) / K);
+  const dy = Math.round(-(pitch - run.aim.pitch) / K);
+  run.move(t, dx, dy);
+  evs.push([t, 0, dx, dy]);
+}
+
+/** A clicking run: a target every so often, hit a little low-left of centre, sometimes overshot first. */
+function clickScript(drill: DrillId, ms: number): { evs: Ev[]; score: number } {
+  const rand = mulberry32(99);
+  const run = new Run({ drill, seed: SEED, durationMs: ms, degPerCount: K });
+  const evs: Ev[] = [];
+  const gap = drill === 'gridshot' ? [170, 170] : drill === 'precision' ? [380, 320] : [480, 360];
+  const missP = drill === 'precision' ? 0.18 : 0.12;
+  let t = 300 + rand() * 200;
+  // Slower in the middle of the run, faster near the end.
+  while (t < ms - 120) {
+    const list = run.targets();
+    const tg = list[Math.floor(rand() * list.length)];
+    const c = anglesTo(tg.x, tg.y, tg.z);
+    const rad = angularRadiusDeg(tg.r, Math.hypot(tg.x - EYE.x, tg.y - EYE.y, tg.z - EYE.z));
+    if (rand() < missP) {
+      // Overshoot along the flick, then correct.
+      const fy = c.yaw - run.aim.yaw;
+      const fp = c.pitch - run.aim.pitch;
+      const len = Math.hypot(fy, fp) || 1;
+      const over = rad * (1.25 + rand() * 1.4);
+      moveTo(run, evs, t, c.yaw + (fy / len) * over, c.pitch + (fp / len) * over);
+      run.down(t + 8);
+      evs.push([t + 8, 1, 0, 0]);
+      t += 110 + rand() * 120;
+    }
+    let ox = gauss(rand) * 0.4 - 0.12;
+    let oy = gauss(rand) * 0.36 - 0.18;
+    const m = Math.hypot(ox, oy);
+    if (m > 0.85) {
+      ox *= 0.85 / m;
+      oy *= 0.85 / m;
+    }
+    // x right is yaw decreasing.
+    moveTo(run, evs, t, c.yaw - ox * rad, c.pitch + oy * rad);
+    run.down(t + 8);
+    evs.push([t + 8, 1, 0, 0]);
+    const phase = t / ms;
+    const slow = phase > 0.4 && phase < 0.6 ? 1.35 : phase > 0.8 ? 0.85 : 1;
+    t += (gap[0] + rand() * gap[1]) * slow;
+  }
+  return { evs, score: run.result().score };
+}
+
+/** Tracking: follow the target with a short lag and a slow wandering drift that sometimes slips off. */
+function trackScript(ms: number): { evs: Ev[]; score: number } {
+  const run = new Run({ drill: 'tracking', seed: SEED, durationMs: ms, degPerCount: K });
+  const evs: Ev[] = [];
+  for (let t = 4; t < ms - 20; t += 8) {
+    const a = trackingAim(SEED, Math.max(0, t - 30));
+    const dy = 1.15 * Math.sin(t / 610) + 0.95 * Math.sin(t / 1730 + 1.3) + 0.35 * Math.sin(t / 233);
+    const dp = 0.6 * Math.sin(t / 940 + 0.4) + 0.25 * Math.sin(t / 310);
+    moveTo(run, evs, t, a.yaw + dy, a.pitch + dp);
+  }
+  return { evs, score: run.result().score };
+}
+
+/** Puts a previous best into the store, as a saved single-drill run of this length. */
+async function seedBest(page: Page, drill: DrillId, ms: number, score: number): Promise<void> {
+  await expect.poll(() => page.evaluate(async () => (await indexedDB.databases()).some((d) => d.name === 'aimver'))).toBe(true);
+  await page.evaluate(
+    ({ drill, ms, score, rules }) =>
+      new Promise<void>((resolve, reject) => {
+        const req = indexedDB.open('aimver');
+        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+          const db = req.result;
+          const tx = db.transaction('runs', 'readwrite');
+          tx.objectStore('runs').put({
+            id: 'seeded-best',
+            at: '2026-12-01T12:00:00.000Z',
+            drill,
+            durationMs: ms,
+            seed: 1,
+            score,
+            hits: 0,
+            shots: 0,
+            accuracy: 0,
+            mouseId: 'm',
+            mouseName: 'mouse',
+            dpi: 800,
+            cm360: 30,
+            gameId: null,
+            raw: true,
+            rules,
+          });
+          tx.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          tx.onerror = () => reject(tx.error);
+        };
+      }),
+    { drill, ms, score, rules: RULES_VERSION },
+  );
+}
+
+/**
+ * Starts the run from inside the page and sends the whole script stamped from the start, then one
+ * move past the end. The start is taken as the moment the session attaches to the input, a few ms
+ * at most after its own clock starts.
+ */
+async function play(page: Page, evs: Ev[], ms: number): Promise<void> {
+  await expect(page.getByText('click to start')).toBeVisible();
+  await page.evaluate(
+    async ({ evs, ms }) => {
+      const input = window.__aimverInput!;
+      const setSink = input.setSink.bind(input);
+      let t0 = -1;
+      input.setSink = (sink) => {
+        if (sink && t0 < 0) t0 = performance.now();
+        setSink(sink);
+      };
+      (document.querySelector('[data-testid="overlay"]') as HTMLElement).click();
+      while (t0 < 0) await new Promise((r) => setTimeout(r, 0));
+      input.emitMove(t0, 0, 0); // the sample dropped after the lock
+      for (const [t, kind, dx, dy] of evs) {
+        if (kind === 0) input.emitMove(t0 + t, dx, dy);
+        else input.emitDown(t0 + t);
+      }
+      input.emitMove(t0 + ms + 5, 0, 0);
+    },
+    { evs, ms },
+  );
+  await expect(page.getByTestId('result')).toBeVisible({ timeout: 10000 });
+  await expect(page.getByTestId('result-best')).not.toHaveText('-');
+  await page.waitForTimeout(200);
+}
+
+async function shoot(page: Page, name: string, mobile = true): Promise<void> {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: path.join(DIR!, `${name}-1440.png`), fullPage: true });
+  if (!mobile) return;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: path.join(DIR!, `${name}-390.png`), fullPage: true });
+  // The whole scrolled view at phone width, by making the viewport as tall as its content.
+  const tall = await page.getByTestId('result').evaluate((el) => el.scrollHeight);
+  await page.setViewportSize({ width: 390, height: Math.max(844, tall) });
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: path.join(DIR!, `${name}-390-full.png`), fullPage: true });
+  await page.setViewportSize({ width: 1440, height: 900 });
+}
+
+const RUN_MS = 10000;
+
+for (const drill of ['gridshot', 'flicks', 'precision', 'tracking'] as const) {
+  test(`${drill} result`, async ({ page }) => {
+    const { evs, score } = drill === 'tracking' ? trackScript(RUN_MS) : clickScript(drill, RUN_MS);
+    await page.goto(`/play/${drill}?e2e=1&seed=${SEED}&ms=${RUN_MS}`);
+    const previous = drill === 'gridshot' || drill === 'precision' ? Math.round(score * 1.08) : drill === 'tracking' ? Math.min(100, score + 4.6) : score * 1.08;
+    await seedBest(page, drill, RUN_MS, previous);
+    await play(page, evs, RUN_MS);
+    await expect(page.getByTestId('result-diff')).toBeVisible();
+    await shoot(page, drill);
+  });
+}
+
+test('gridshot new best', async ({ page }) => {
+  const { evs, score } = clickScript('gridshot', RUN_MS);
+  await page.goto(`/play/gridshot?e2e=1&seed=${SEED}&ms=${RUN_MS}`);
+  await seedBest(page, 'gridshot', RUN_MS, Math.round(score * 0.91));
+  await play(page, evs, RUN_MS);
+  await expect(page.getByTestId('result-best')).toHaveText(String(score));
+  await expect(page.getByTestId('result')).toContainText('new best');
+  await shoot(page, 'gridshot-new-best');
+});
+
+for (const [drill, s] of [
+  ['gridshot', 1],
+  ['gridshot', 15],
+  ['gridshot', 30],
+  ['gridshot', 60],
+  ['gridshot', 120],
+  ['tracking', 1],
+  ['tracking', 120],
+  ['flicks', 60],
+] as const) {
+  test(`${drill} ${s} s`, async ({ page }) => {
+    const ms = s * 1000;
+    const { evs } = drill === 'tracking' ? trackScript(ms) : clickScript(drill, ms);
+    await page.goto(`/play/${drill}?e2e=1&seed=${SEED}&ms=${ms}`);
+    await play(page, evs, ms);
+    await shoot(page, `${drill}-${s}s`, false);
+  });
+}

@@ -1,0 +1,162 @@
+import { describe, expect, it } from 'vitest';
+import { formatScore } from '../../../game/setup';
+import { DRILL_IDS, LogWriter, Run, anglesTo, type DrillId } from '../../../sim';
+import { analyzeRun, type RunAnalysis } from '../../../stats';
+import { bestDiff, formatDiff, lengthLabel, scoreParts, secondaryStats } from './stats';
+
+function analysis(drill: DrillId, over: Partial<RunAnalysis>): RunAnalysis {
+  return {
+    result: { drill, durationMs: 30000, score: 0, hits: 0, shots: 0, accuracy: 0, endedAtMs: 30000 },
+    drill,
+    durationMs: 30000,
+    endedAtMs: 30000,
+    seconds: [],
+    kills: [],
+    clicks: [],
+    killsPerSec: 0,
+    meanKillMs: null,
+    consistency: null,
+    meanErrDeg: null,
+    bias: null,
+    longestStreakS: null,
+    bestSecond: null,
+    bestSecondIndex: null,
+    ...over,
+  };
+}
+
+const shown = (cells: ReturnType<typeof secondaryStats>) => cells.map((c) => [c.key, c.label, c.value, c.unit]);
+
+describe('secondaryStats', () => {
+  it('gridshot and precision: hits, misses, kills/s, kill, consistency', () => {
+    for (const drill of ['gridshot', 'precision'] as const) {
+      const a = analysis(drill, {
+        result: { drill, durationMs: 30000, score: 1520, hits: 182, shots: 193, accuracy: 182 / 193, endedAtMs: 30000 },
+        killsPerSec: 6.0667,
+        meanKillMs: 164.4,
+        consistency: 78.49,
+      });
+      expect(shown(secondaryStats(a))).toEqual([
+        ['hits', 'hits', '182', ''],
+        ['misses', 'misses', '11', ''],
+        ['kps', 'kills/s', '6.1', ''],
+        ['kill', 'kill', '164', 'ms'],
+        ['consistency', 'consistency', '78', '%'],
+      ]);
+    }
+  });
+  it('flicks: hits, misses, throughput, flick, error, consistency', () => {
+    const a = analysis('flicks', {
+      result: { drill: 'flicks', durationMs: 30000, score: 3.9, hits: 40, shots: 44, accuracy: 40 / 44, throughput: 4.2913, endedAtMs: 30000 },
+      meanKillMs: 512.6,
+      meanErrDeg: 0.4567,
+      consistency: 61.5,
+    });
+    expect(shown(secondaryStats(a))).toEqual([
+      ['hits', 'hits', '40', ''],
+      ['misses', 'misses', '4', ''],
+      ['throughput', 'throughput', '4.29', 'bits/s'],
+      ['flick', 'flick', '513', 'ms'],
+      ['error', 'error', '0.46', '°'],
+      ['consistency', 'consistency', '62', '%'],
+    ]);
+  });
+  it('tracking: best second, streak, consistency', () => {
+    const a = analysis('tracking', { bestSecond: 96.4, longestStreakS: 3.416, consistency: 88.2 });
+    expect(shown(secondaryStats(a))).toEqual([
+      ['best-second', 'best second', '96', '%'],
+      ['streak', 'streak', '3.4', 's'],
+      ['consistency', 'consistency', '88', '%'],
+    ]);
+  });
+  it('missing numbers show - without a unit', () => {
+    expect(shown(secondaryStats(analysis('gridshot', {})))).toEqual([
+      ['hits', 'hits', '0', ''],
+      ['misses', 'misses', '0', ''],
+      ['kps', 'kills/s', '0.0', ''],
+      ['kill', 'kill', '-', ''],
+      ['consistency', 'consistency', '-', ''],
+    ]);
+    expect(shown(secondaryStats(analysis('flicks', {})))).toEqual([
+      ['hits', 'hits', '0', ''],
+      ['misses', 'misses', '0', ''],
+      ['throughput', 'throughput', '-', ''],
+      ['flick', 'flick', '-', ''],
+      ['error', 'error', '-', ''],
+      ['consistency', 'consistency', '-', ''],
+    ]);
+    expect(shown(secondaryStats(analysis('tracking', {})))).toEqual([
+      ['best-second', 'best second', '-', ''],
+      ['streak', 'streak', '-', ''],
+      ['consistency', 'consistency', '-', ''],
+    ]);
+  });
+  it('labels are lowercase words, values numbers or -', () => {
+    for (const drill of DRILL_IDS) {
+      for (const c of secondaryStats(analysis(drill, { consistency: 50, meanKillMs: 300, meanErrDeg: 1, bestSecond: 80, longestStreakS: 2 }))) {
+        expect(c.label).toMatch(/^[a-z/ ]+$/);
+        expect(c.value).toMatch(/^(-|\d+(\.\d+)?)$/);
+      }
+    }
+  });
+  it('works on a real analysis of every drill', () => {
+    for (const drill of DRILL_IDS) {
+      const cfg = { drill, seed: 7, durationMs: 3000, degPerCount: 0.01 };
+      const run = new Run(cfg);
+      const w = new LogWriter(cfg);
+      for (let i = 0; i < 6; i++) {
+        const t = 200 + i * 400;
+        const tg = run.targets()[0];
+        const want = anglesTo(tg.x, tg.y, tg.z);
+        const dx = Math.round(-(want.yaw - run.aim.yaw) / 0.01);
+        const dy = Math.round(-(want.pitch - run.aim.pitch) / 0.01);
+        run.move(t, dx, dy);
+        w.move(t, dx, dy);
+        run.down(t + 1);
+        w.down(t + 1);
+      }
+      const cells = secondaryStats(analyzeRun(w.finish()));
+      expect(cells.length).toBe(drill === 'tracking' ? 3 : drill === 'flicks' ? 6 : 5);
+      if (drill !== 'tracking') expect(cells[0].value).toBe('6');
+    }
+  });
+});
+
+describe('best difference', () => {
+  it('is null without a previous best', () => {
+    expect(bestDiff(null, 400)).toBeNull();
+    expect(bestDiff(380, 400)).toBe(20);
+    expect(bestDiff(450, 400)).toBe(-50);
+  });
+  it('is signed at the score precision', () => {
+    expect(formatDiff('gridshot', 40)).toEqual({ text: '+40', sign: 1 });
+    expect(formatDiff('gridshot', -150)).toEqual({ text: '-150', sign: -1 });
+    expect(formatDiff('flicks', -0.123)).toEqual({ text: '-0.12', sign: -1 });
+    expect(formatDiff('tracking', 2.26)).toEqual({ text: '+2.3', sign: 1 });
+  });
+  it('a difference that rounds to zero has no sign', () => {
+    expect(formatDiff('gridshot', 0)).toEqual({ text: '0', sign: 0 });
+    expect(formatDiff('flicks', -0.001)).toEqual({ text: '0.00', sign: 0 });
+    expect(formatDiff('tracking', 0.04)).toEqual({ text: '0.0', sign: 0 });
+  });
+});
+
+describe('scoreParts', () => {
+  it('splits the formatted score into number and unit', () => {
+    expect(scoreParts('gridshot', 1520)).toEqual({ figure: '1520', unit: '' });
+    expect(scoreParts('flicks', 4.256)).toEqual({ figure: '4.26', unit: ' bits/s' });
+    expect(scoreParts('tracking', 87.34)).toEqual({ figure: '87.3', unit: '%' });
+    for (const drill of DRILL_IDS) {
+      const p = scoreParts(drill, 12.345);
+      expect(p.figure + p.unit).toBe(formatScore(drill, 12.345));
+    }
+  });
+});
+
+describe('lengthLabel', () => {
+  it('whole and fractional seconds', () => {
+    expect(lengthLabel(30000)).toBe('30 s');
+    expect(lengthLabel(1500)).toBe('1.5 s');
+    expect(lengthLabel(8000)).toBe('8 s');
+  });
+});

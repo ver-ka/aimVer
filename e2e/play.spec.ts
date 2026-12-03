@@ -81,6 +81,40 @@ function emitMiss(page: Page): Promise<void> {
   return page.evaluate(() => window.__aimverInput!.emitDown(performance.now()));
 }
 
+/** The result view's text is labels and numbers: no sentence punctuation, titles or wordy labels. */
+async function noSentences(page: Page): Promise<void> {
+  const view = page.getByTestId('result');
+  const text = await view.innerText();
+  // a full stop may only sit inside a number
+  expect(text).not.toMatch(/\.(?!\d)|!|\?|;/);
+  await expect(view.locator('[title]')).toHaveCount(0);
+  await expect(view.locator('title')).toHaveCount(0);
+  const labels = await view
+    .locator('[placeholder], [aria-label]')
+    .evaluateAll((els) => els.flatMap((e) => [e.getAttribute('placeholder'), e.getAttribute('aria-label')]).filter((v): v is string => v !== null));
+  for (const label of labels) expect(label).toMatch(/^[a-z0-9 -]{1,24}$/);
+}
+
+/** The run graph has been drawn. */
+async function expectGraph(page: Page): Promise<void> {
+  await expect(page.getByTestId('result-graph').locator('svg')).toBeVisible();
+  await expect(page.getByTestId('result-graph').locator('path.rv-line')).toHaveCount(1);
+}
+
+/** The secondary numbers shown, by name, each a number (with its unit) or -. */
+async function expectStats(page: Page, names: string[]): Promise<void> {
+  await expect(page.getByTestId('result').locator('[data-testid^="result-stat-"]')).toHaveCount(names.length);
+  for (const n of names) await expect(page.getByTestId(`result-stat-${n}`)).toHaveText(/^(-|\d+(\.\d+)?(%|°| ms| s| bits\/s)?)$/);
+}
+
+/** Hit and miss dots on the hit map. */
+async function expectHitMap(page: Page, hits: number, misses: number): Promise<void> {
+  const map = page.getByTestId('result-hitmap');
+  await expect(map).toBeVisible();
+  await expect(map.getByTestId('hitmap-hit')).toHaveCount(hits);
+  await expect(map.getByTestId('hitmap-miss')).toHaveCount(misses);
+}
+
 test('gridshot shows a running score, plays to a result and records a personal best', async ({ page }) => {
   await page.goto(SCRIPTED_URL);
   await startRun(page);
@@ -102,6 +136,15 @@ test('gridshot shows a running score, plays to a result and records a personal b
   await expect(page.getByTestId('result-best')).toHaveText('400');
   await expect(page.getByRole('button', { name: 'restart' })).toBeVisible();
   expect(await savedRuns(page)).toBe(1);
+  await expectGraph(page);
+  await expectHitMap(page, 5, 2);
+  await expect(page.getByTestId('hitmap-bias')).toHaveCount(1);
+  await expectStats(page, ['hits', 'misses', 'kps', 'kill', 'consistency']);
+  await expect(page.getByTestId('result-stat-hits')).toHaveText('5');
+  await expect(page.getByTestId('result-stat-misses')).toHaveText('2');
+  await expect(page.getByTestId('result-diff')).toHaveCount(0);
+  await expect(page.getByTestId('result')).toContainText('new best');
+  await noSentences(page);
   const [saved] = await savedSummaries(page);
   expect(saved.rules).toBe(RULES_VERSION);
 
@@ -119,6 +162,12 @@ test('precision plays to a result with a running score', async ({ page }) => {
   await expect(page.getByTestId('result')).toBeVisible({ timeout: SCRIPTED_MS + 5000 });
   await expect(page.getByTestId('result-score')).toHaveText('350');
   await expect(page.getByTestId('result-accuracy')).toHaveText('80.0%');
+  await expectGraph(page);
+  await expectHitMap(page, 4, 1);
+  await expectStats(page, ['hits', 'misses', 'kps', 'kill', 'consistency']);
+  await expect(page.getByTestId('result-stat-hits')).toHaveText('4');
+  await expect(page.getByTestId('result-stat-misses')).toHaveText('1');
+  await noSentences(page);
 });
 
 test('flicks plays to a result, showing hits during the run', async ({ page }) => {
@@ -131,6 +180,13 @@ test('flicks plays to a result, showing hits during the run', async ({ page }) =
   await expect(page.getByTestId('result')).toBeVisible({ timeout: SCRIPTED_MS + 5000 });
   await expect(page.getByTestId('result-score')).toHaveText(/^\d+\.\d{2} bits\/s$/);
   await expect(page.getByTestId('result-accuracy')).toHaveText('80.0%');
+  await expectGraph(page);
+  await expectHitMap(page, 4, 1);
+  await expectStats(page, ['hits', 'misses', 'throughput', 'flick', 'error', 'consistency']);
+  await expect(page.getByTestId('result-stat-hits')).toHaveText('4');
+  await expect(page.getByTestId('result-stat-misses')).toHaveText('1');
+  await expect(page.getByTestId('result-stat-error')).toHaveText(/^\d+\.\d{2}°$/);
+  await noSentences(page);
 });
 
 test('tracking plays to a result', async ({ page }) => {
@@ -144,6 +200,35 @@ test('tracking plays to a result', async ({ page }) => {
   await expect(page.getByTestId('result')).toBeVisible({ timeout: MS + 5000 });
   await expect(page.getByTestId('result-score')).toHaveText(/^\d+\.\d%$/);
   await expect(page.getByTestId('result-accuracy')).toHaveCount(0);
+  await expectGraph(page);
+  await expect(page.getByTestId('result-hitmap')).toHaveCount(0);
+  await expectStats(page, ['best-second', 'streak', 'consistency']);
+  await expect(page.getByTestId('result-stat-best-second')).toHaveText(/^\d+%$/);
+  await expect(page.getByTestId('result-stat-streak')).toHaveText(/^\d+\.\d s$/);
+  await noSentences(page);
+});
+
+test('a second run shows its difference to the previous best', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto(SCRIPTED_URL);
+  await startRun(page);
+  await emitHits(page, hitScript('gridshot', 2), true);
+  await expect(page.getByTestId('hud-primary')).toHaveText('200');
+  await expect(page.getByTestId('result')).toBeVisible({ timeout: SCRIPTED_MS + 5000 });
+  await expect(page.getByTestId('result-best')).toHaveText('200');
+  await expect(page.getByTestId('result-diff')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'restart' }).click();
+  await expect(page.getByTestId('result')).toBeHidden();
+  await emitHits(page, hitScript('gridshot', 3), true);
+  await expect(page.getByTestId('hud-primary')).toHaveText('300');
+  await expect(page.getByTestId('result')).toBeVisible({ timeout: SCRIPTED_MS + 5000 });
+  await expect(page.getByTestId('result-score')).toHaveText('300');
+  await expect(page.getByTestId('result-best')).toHaveText('300');
+  await expect(page.getByTestId('result')).toContainText('new best');
+  await expect(page.getByTestId('result-diff')).toHaveText('+100');
+  await expect(page.getByTestId('result-diff')).toHaveClass(/rv-up/);
+  await noSentences(page);
 });
 
 test('losing the lock mid-run returns to the overlay and saves nothing', async ({ page }) => {

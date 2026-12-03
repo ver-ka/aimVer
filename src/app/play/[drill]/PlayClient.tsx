@@ -6,18 +6,34 @@ import { bestAfterSave, formatScore, runVerticalFov, summaryOf } from '../../../
 import type { Arena } from '../../../render/arena';
 import { degPerCount } from '../../../sens';
 import { resolveParams, Run, type DrillId, type RunConfig } from '../../../sim';
+import { analyzeRun, type RunAnalysis } from '../../../stats';
 import { activeMouse, bestScore, saveRun, type Settings } from '../../../store';
 import { Hud } from '../../components/Hud';
 import { elementsOrUnlock, lockForRun, randomSeed, readMode, sessionDeps, usePlayEngine, usePlayKeys, type View } from '../engine';
-import { ResultPanel, Stage, StartOverlay, Stat } from '../ui';
+import { RunDetail, RunResultPanel } from '../result/RunDetail';
+import { Stage, StartOverlay } from '../ui';
 import { getSettings } from '../../components/useSettings';
 
 interface ResultView {
   drill: DrillId;
+  durationMs: number;
   score: number;
   accuracy: number;
   best: number | null;
+  /** The best before this run, once read; null without one. */
+  previous: number | null;
   newBest: boolean;
+  /** Null if the analysis failed: the view then shows the numbers alone. */
+  analysis: RunAnalysis | null;
+}
+
+/** The run analysed from its log, after the run; never during it. */
+function analysisOf(end: Extract<SessionEnd, { kind: 'finished' }>): RunAnalysis | null {
+  try {
+    return analyzeRun(end.log);
+  } catch {
+    return null;
+  }
 }
 
 export default function PlayClient({ drill }: { drill: DrillId }) {
@@ -68,7 +84,8 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
         return;
       }
       const r = end.result;
-      setResult({ drill: r.drill, score: r.score, accuracy: r.accuracy, best: null, newBest: false });
+      const base = { drill: r.drill, durationMs: r.durationMs, score: r.score, accuracy: r.accuracy, analysis: analysisOf(end) };
+      setResult({ ...base, best: null, previous: null, newBest: false });
       setView('result');
       const previous = await bestScore(r.drill, r.durationMs);
       const summary = summaryOf(r, seed, settings, end.raw, crypto.randomUUID(), new Date().toISOString());
@@ -76,7 +93,7 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
       if (engineRef.current?.runId !== runId) return;
       const { best: shown, newBest } = bestAfterSave(previous, r.score, saved);
       setBest(shown);
-      setResult({ drill: r.drill, score: r.score, accuracy: r.accuracy, best: shown, newBest });
+      setResult({ ...base, best: shown, previous, newBest });
     },
     [engineRef, lastAbortAtRef],
   );
@@ -116,24 +133,23 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
       rawMissing={rawMissing}
       debug={debug}
       stats={stats}
-      hud={<Hud drill={drill} durationMs={durationMs} time={time} primary={primary} secondary={secondary} />}
+      hud={<Hud drill={drill} durationMs={durationMs} time={time} primary={primary} secondary={secondary} hidden={view === 'result'} />}
     >
       {view === 'overlay' && (
         <StartOverlay heading={drill} ready={ready} onStart={startNow} best={best === null ? null : formatScore(drill, best)} />
       )}
       {view === 'result' && result && (
-        <ResultPanel heading={result.drill} onRestart={startNow}>
-          <div style={{ display: 'flex', gap: 34 }}>
-            <Stat label="score" value={formatScore(result.drill, result.score)} testId="result-score" />
-            {result.drill !== 'tracking' && <Stat label="acc" value={`${(result.accuracy * 100).toFixed(1)}%`} testId="result-accuracy" />}
-            <Stat
-              label={result.newBest ? 'new best' : 'best'}
-              value={result.best === null ? '-' : formatScore(result.drill, result.best)}
-              testId="result-best"
-              accent={result.newBest}
-            />
-          </div>
-        </ResultPanel>
+        <RunResultPanel heading={result.drill} durationMs={result.durationMs} onRestart={startNow}>
+          <RunDetail
+            drill={result.drill}
+            score={result.score}
+            accuracy={result.accuracy}
+            best={result.best}
+            previous={result.previous}
+            newBest={result.newBest}
+            analysis={result.analysis}
+          />
+        </RunResultPanel>
       )}
     </Stage>
   );
