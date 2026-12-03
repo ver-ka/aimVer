@@ -46,7 +46,7 @@ describe('GAMES table', () => {
     expect(game('siege').provisional).toEqual(['yaw']);
     expect(game('overwatch2').provisional).toEqual(['yaw', 'fov']);
     expect(game('cs2').provisional).toBeUndefined();
-    expect(game('apex').provisional).toEqual(['yaw', 'fov']);
+    expect(game('apex').provisional).toEqual(['fov']);
     expect(game('fortnite').provisional).toEqual(['yaw', 'fov']);
   });
 

@@ -109,7 +109,7 @@ export const GAMES: readonly GameDef[] = [
   {
     id: 'apex',
     name: 'Apex Legends',
-    // Converter sites and a forum claim that Apex uses the Source (CS:GO) scale, 0.022. Not measured.
+    // Source (CS:GO) scale, 0.022: measured by Game*Spark (physical 180 deg turns at 800 dpi) and given by converter sites.
     yaw: 0.022,
     // Rendered angle is 70 x cl_fovScale, horizontal at 4:3. The menu slider is NOT that angle except at its
     // default 70 (cl_fovScale 1.0); 110 renders 108.5. The shape cannot express that mapping, so the
@@ -118,6 +118,7 @@ export const GAMES: readonly GameDef[] = [
     source: 'https://csdb.gg/sensitivity-converter/apex-to-cs2/',
     sources: {
       yaw: [
+        'https://www.gamespark.jp/article/2022/07/10/120231.html',
         'https://csdb.gg/sensitivity-converter/apex-to-cs2/',
         'https://steamcommunity.com/app/824270/discussions/0/4910566145630011054',
         'https://sensitivitymatch.com/methodology/',
@@ -129,9 +130,11 @@ export const GAMES: readonly GameDef[] = [
         'https://www.charlieintel.com/apex-legends/best-fov-setting-for-apex-legends-95971/',
         'https://keymap.io/fov-converter/',
         'https://steamcommunity.com/app/824270/discussions/0/4910566145630011054',
+        'https://github.com/Galus/apexlegends/blob/master/autoexec.cfg',
+        'https://github.com/240hz/ApexConfigs/blob/master/autoexec.cfg',
       ],
     },
-    provisional: ['yaw', 'fov'],
+    provisional: ['fov'],
   },
   {
     id: 'fortnite',
