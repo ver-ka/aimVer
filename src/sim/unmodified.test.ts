@@ -56,6 +56,14 @@ const CUSTOM: Record<DrillId, Record<string, number>> = {
   tracking: { radius: 0.4, distance: 15, speedDegPerSec: 45, rangeYawDeg: 15, rangePitchDeg: 6, minHoldMs: 200, maxHoldMs: 900 },
 };
 
+/**
+ * Defaults at capture time that have since changed (rules version 5 widened precision's spread), so
+ * the fixture keeps pinning the drill logic itself. Drills not listed still run with the current defaults.
+ */
+const CAPTURE_DEFAULTS: Partial<Record<DrillId, Record<string, number>>> = {
+  precision: { live: 6, radius: 0.14, distance: 14, spreadYawDeg: 9, spreadPitchDeg: 6, minSepDeg: 2 },
+};
+
 interface Case { seed: number; short: Record<string, unknown>; long: Record<string, unknown>; snaps: number[][] }
 
 const cfgOf = (drill: DrillId, c: Case, modifiers?: Partial<Modifiers>): RunConfig => ({
@@ -63,7 +71,7 @@ const cfgOf = (drill: DrillId, c: Case, modifiers?: Partial<Modifiers>): RunConf
   seed: c.seed,
   durationMs: 8000,
   degPerCount: 0.01,
-  params: c.seed === 5 ? CUSTOM[drill] : undefined,
+  params: c.seed === 5 ? CUSTOM[drill] : CAPTURE_DEFAULTS[drill],
   modifiers,
 });
 
@@ -106,7 +114,7 @@ describe('unmodified runs match the pre-modifier fixture', () => {
   });
 });
 
-/** Seeds 1 and 77 with default params, seed 5 with CUSTOM. Each snapshot row is id, x, y, z, r per target. Results: 20 steps (short) and 300 steps (long). */
+/** Seeds 1 and 77 with default params (CAPTURE_DEFAULTS where they changed), seed 5 with CUSTOM. Each snapshot row is id, x, y, z, r per target. Results: 20 steps (short) and 300 steps (long). */
 const FIXTURE: Record<DrillId, Case[]> = {
   gridshot: [
     {

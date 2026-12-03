@@ -6,7 +6,7 @@ import type { RunConfig, Target } from '../types';
 
 const cfg: RunConfig = { drill: 'precision', seed: 13, durationMs: 60000, degPerCount: 0.01 };
 const custom: PrecisionParams = { live: 3, radius: 0.3, distance: 10, spreadYawDeg: 20, spreadPitchDeg: 2, minSepDeg: 5 };
-const defaults: PrecisionParams = { live: 6, radius: 0.14, distance: 14, spreadYawDeg: 9, spreadPitchDeg: 6, minSepDeg: 2 };
+const defaults: PrecisionParams = { live: 6, radius: 0.14, distance: 14, spreadYawDeg: 22, spreadPitchDeg: 9, minSepDeg: 2 };
 const EPS = 1e-9;
 
 function aimAt(run: Run, target: Target, t: number): void {

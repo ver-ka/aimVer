@@ -25,7 +25,7 @@ describe('share code', () => {
     const p = twelve();
     const body = encodePreset(p).slice(8);
     const json = Buffer.from(body, 'base64url').toString('utf8');
-    expect(JSON.parse(json)).toMatchObject({ v: 1, rules: 4, name: p.name });
+    expect(JSON.parse(json)).toMatchObject({ v: 1, rules: 5, name: p.name });
     expect(Buffer.from(json).toString('base64url')).toBe(body);
   });
   it('round-trips the built-ins and a 12-step preset', () => {
