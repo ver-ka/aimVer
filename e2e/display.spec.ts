@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { resolveDisplay, THEMES } from '../src/render/display';
+import { MODE_MARKS, resolveDisplay, THEMES } from '../src/render/display';
 import { anglesTo, Run } from '../src/sim';
 import { DEFAULT_DISPLAY, DEFAULT_SETTINGS, SETTINGS_KEY, type DisplaySettings } from '../src/store';
 import { K } from './scripts';
@@ -108,3 +108,29 @@ for (const on of [true, false]) {
     else expect(await popCount(page)).toBe(0);
   });
 }
+
+test('colour blind mode recolours the hit map', async ({ page }) => {
+  const display = structuredClone(DEFAULT_DISPLAY);
+  display.colourBlind = 'deuteranopia';
+  await page.goto('/settings');
+  await storeDisplay(page, display);
+  await page.goto(URL);
+  await startRun(page);
+  const move = oneHit();
+  await page.evaluate(([dx, dy]) => {
+    const input = window.__aimverInput!;
+    input.emitMove(performance.now(), 0, 0);
+    input.emitMove(performance.now(), dx, dy);
+    input.emitDown(performance.now());
+    input.emitDown(performance.now()); // the target moved: a miss
+  }, move);
+  await expect(page.getByTestId('hud-primary')).toHaveText('50');
+  await expect(page.getByTestId('result')).toBeVisible({ timeout: MS + 5000 });
+  await expect(page.locator('html')).toHaveAttribute('data-cb', 'deuteranopia');
+  const hex = (h: string) => {
+    const n = parseInt(h.slice(1), 16);
+    return `rgb(${n >> 16}, ${(n >> 8) & 255}, ${n & 255})`;
+  };
+  await expect(page.getByTestId('hitmap-hit').first()).toHaveCSS('fill', hex(MODE_MARKS.deuteranopia.hit));
+  await expect(page.getByTestId('hitmap-miss').first()).toHaveCSS('fill', hex(MODE_MARKS.deuteranopia.miss));
+});

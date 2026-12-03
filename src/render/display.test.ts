@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { COLOUR_BLIND, DEFAULT_DISPLAY, MAP_THEMES, type ColourBlind, type DisplaySettings } from '../store';
 import { theme } from '../theme';
@@ -116,5 +117,28 @@ describe('skyTone', () => {
     expect(skyTone(THEMES['white room'].sky)).toBe('light');
     expect(skyTone('#000000')).toBe('dark');
     expect(skyTone('#ffffff')).toBe('light');
+  });
+});
+
+describe('ui.css marks', () => {
+  const css = readFileSync('src/app/ui.css', 'utf8');
+  const block = (sel: string) => new RegExp(`${sel.replace(/[[\]]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? '';
+  const get = (b: string, v: string) => new RegExp(`--${v}:\\s*([^;]+);`).exec(b)?.[1].trim().toLowerCase();
+
+  it('ui.css mark colours match MODE_MARKS', () => {
+    for (const m of MODES) {
+      const b = block(`[data-cb='${m}']`);
+      expect(get(b, 'hit'), m).toBe(MODE_MARKS[m].hit.toLowerCase());
+      expect(get(b, 'miss'), m).toBe(MODE_MARKS[m].miss.toLowerCase());
+    }
+    const root = block(':root');
+    expect(get(root, 'hit')).toBe('var(--green)');
+    expect(get(root, 'miss')).toBe('var(--red)');
+  });
+
+  it('the marks use the mode variables', () => {
+    expect(css).toMatch(/\.rv-maphit\s*\{\s*fill:\s*var\(--hit\)/);
+    expect(css).toMatch(/\.rv-mapmiss\s*\{\s*fill:\s*var\(--miss\)/);
+    expect(css).toMatch(/\.rv-miss\s*\{[^}]*stroke:\s*var\(--miss\)/);
   });
 });

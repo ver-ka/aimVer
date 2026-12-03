@@ -120,10 +120,14 @@ input[aria-invalid='true'] { border-color: var(--red); outline: 1px solid var(--
 .rv-line { fill: none; stroke: var(--blue); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .rv-raw { fill: none; stroke: var(--dim); stroke-opacity: 0.45; stroke-width: 1; stroke-linejoin: round; stroke-linecap: round; }
 .rv-dot { fill: var(--blue); }
-.rv-miss { fill: none; stroke: var(--red); stroke-width: 1.5; stroke-linecap: round; }
+:root { --hit: var(--green); --miss: var(--red); }
+[data-cb='protanopia'] { --hit: #61afef; --miss: #d19a66; }
+[data-cb='deuteranopia'] { --hit: #61afef; --miss: #d19a66; }
+[data-cb='tritanopia'] { --hit: #56b6c2; --miss: #e06c75; }
+.rv-miss { fill: none; stroke: var(--miss); stroke-width: 1.5; stroke-linecap: round; }
 .rv-edge { fill: none; stroke: var(--dim); stroke-width: 1.5; }
-.rv-maphit { fill: var(--green); fill-opacity: 0.8; }
-.rv-mapmiss { fill: var(--red); fill-opacity: 0.8; }
+.rv-maphit { fill: var(--hit); fill-opacity: 0.8; }
+.rv-mapmiss { fill: var(--miss); fill-opacity: 0.8; }
 .rv-bias { fill: none; stroke: var(--hi); stroke-width: 1.5; stroke-linecap: round; }
 .rv-biasback { fill: none; stroke: var(--bg2); stroke-width: 4; stroke-linecap: round; }
 .rv-reveal { transform-box: fill-box; transform-origin: 0 0; animation: rv-reveal 0.5s ease-out both; }
