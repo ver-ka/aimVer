@@ -1,31 +1,73 @@
+import { Color } from 'three';
 import { describe, expect, it, vi } from 'vitest';
+import { DEFAULT_PARAMS, EYE, type Target } from '../sim';
 import { DEFAULT_DISPLAY, MAP_THEMES, type DisplaySettings } from '../store';
 import { theme } from '../theme';
-import { lowLatencyContext, markerColour, outlineScale } from './arena';
+import { arenaDrawn, createArena, lowLatencyContext, markerColour, outlineScale, PX_PER_STEP, pxToWorldOf } from './arena';
 import { deltaE2000 } from './colour';
 import { resolveDisplay } from './display';
+
+// No GPU here: the renderer is a stub, everything else is real three.
+vi.mock('three', async (importOriginal) => {
+  const three = await importOriginal<typeof import('three')>();
+  class FakeRenderer {
+    setPixelRatio(): void {}
+    setSize(): void {}
+    render(): void {}
+    dispose(): void {}
+  }
+  return { ...three, WebGLRenderer: FakeRenderer };
+});
 
 function display(map: Partial<DisplaySettings['map']>): ReturnType<typeof resolveDisplay> {
   return resolveDisplay({ ...DEFAULT_DISPLAY, map: { ...DEFAULT_DISPLAY.map, ...map } });
 }
 
 describe('outlineScale', () => {
-  it('grows the hull by 4% of the radius per width step', () => {
-    expect(outlineScale(1, 1)).toBeCloseTo(1.04, 12);
-    expect(outlineScale(1, 2)).toBeCloseTo(1.08, 12);
-    expect(outlineScale(0.5, 4)).toBeCloseTo(0.58, 12);
-    expect(outlineScale(0, 3)).toBe(0);
+  /** On-screen rim of a hull, in CSS pixels. */
+  const rimPx = (r: number, dist: number, width: number, k: number) => (outlineScale(r, width, dist, k) - r) / (dist * k);
+  const k = pxToWorldOf(70.53, 900);
+
+  it('adds PX_PER_STEP screen pixels a width step', () => {
+    for (const w of [1, 2, 3, 4]) expect(rimPx(0.5, 12, w, k)).toBeCloseTo(w * PX_PER_STEP, 9);
+    expect(rimPx(0.5, 12, 2, k)).toBeGreaterThanOrEqual(2);
+    expect(rimPx(0.5, 12, 2, k)).toBeLessThanOrEqual(2.5);
+  });
+
+  it('gives gridshot and precision targets the same pixel thickness', () => {
+    const grid = DEFAULT_PARAMS.gridshot;
+    const prec = DEFAULT_PARAMS.precision;
+    for (const w of [1, 2, 3, 4]) {
+      expect(rimPx(prec.radius, prec.distance, w, k)).toBeCloseTo(rimPx(grid.radius, grid.distance, w, k), 9);
+    }
+    // and a precision target's hull still grows in world units with distance
+    expect(outlineScale(prec.radius, 2, prec.distance, k)).toBeGreaterThan(outlineScale(prec.radius, 2, 7, k));
+  });
+
+  it('pxToWorldOf is one pixel of a canvas this tall at unit distance, and 0 for a hidden canvas', () => {
+    expect(pxToWorldOf(90, 1000)).toBeCloseTo(2 / 1000, 12);
+    expect(pxToWorldOf(70.53, 0)).toBe(0);
   });
 });
 
 describe('markerColour', () => {
+  const candidates = (d: ReturnType<typeof resolveDisplay>) => [theme.blue, d.map.accent, theme.hi, theme.bg];
+
   it('is the blue on the default arena', () => {
     expect(markerColour(resolveDisplay(DEFAULT_DISPLAY))).toBe(theme.blue);
   });
 
-  it('is the accent when the walls are too close to the blue', () => {
-    expect(markerColour(display({ walls: theme.blue, accent: '#ff0000' }))).toBe('#ff0000');
-    expect(markerColour(display({ walls: '#5faeee', accent: '#00ff00' }))).toBe('#00ff00');
+  it('is the candidate furthest from the walls when the blue is too close to them', () => {
+    for (const d of [display({ walls: theme.blue, accent: '#ff0000' }), display({ walls: '#5faeee', accent: '#00ff00' })]) {
+      const want = Math.max(...candidates(d).map((c) => deltaE2000(c, d.map.walls)));
+      expect(deltaE2000(markerColour(d), d.map.walls)).toBe(want);
+    }
+  });
+
+  it('stands out from custom walls near the blue with the aimver accent', () => {
+    const d = display({ walls: '#5faeee' });
+    expect(d.map.accent).toBe(theme.blue);
+    expect(deltaE2000(markerColour(d), d.map.walls)).toBeGreaterThanOrEqual(20);
   });
 
   it('keeps the blue when it stands out, whatever the accent', () => {
@@ -36,6 +78,83 @@ describe('markerColour', () => {
     for (const t of MAP_THEMES) {
       const d = display({ theme: t });
       expect(deltaE2000(markerColour(d), d.map.walls), t).toBeGreaterThanOrEqual(20);
+    }
+  });
+});
+
+describe('createArena setDisplay', () => {
+  function arena() {
+    const canvas = { getContext: () => null, clientWidth: 1440, clientHeight: 900, addEventListener() {}, removeEventListener() {} } as unknown as HTMLCanvasElement;
+    const drawn = arenaDrawn();
+    const pops = { n: 0 };
+    const a = createArena(canvas, { drawn, onPop: () => pops.n++ });
+    return { a, drawn, pops };
+  }
+  const targets = (n: number): Target[] => Array.from({ length: n }, (_, i) => ({ id: i + 1, x: EYE.x + i - 1, y: EYE.y, z: EYE.z - 12, r: 0.5 }));
+
+  /** Flat, outlined, white room, grid and scenery off. */
+  function changed(): DisplaySettings {
+    const d = structuredClone(DEFAULT_DISPLAY);
+    d.target.shading = 'flat';
+    d.target.outline.on = true;
+    d.map.theme = 'white room';
+    d.map.gridOn = false;
+    d.map.scenery = false;
+    return d;
+  }
+
+  it('draws the defaults: lit targets, grids and scenery, no outlines', () => {
+    const { a, drawn } = arena();
+    a.setDisplay(resolveDisplay(DEFAULT_DISPLAY));
+    a.setTargets(targets(3));
+    expect(drawn).toEqual({ gridVisible: true, wallGridVisible: true, sceneryVisible: true, targetMaterial: 'lit', visibleTargets: 3, visibleHulls: 0, popsVisible: 0 });
+  });
+
+  it('draws flat outlined targets with grids and scenery hidden, a hull only round each live target', () => {
+    const { a, drawn } = arena();
+    a.setDisplay(resolveDisplay(changed()));
+    a.setTargets(targets(3));
+    expect(drawn).toEqual({ gridVisible: false, wallGridVisible: false, sceneryVisible: false, targetMaterial: 'flat', visibleTargets: 3, visibleHulls: 3, popsVisible: 0 });
+    a.setTargets(targets(1));
+    expect(drawn.visibleHulls).toBe(1);
+    // and back
+    a.setDisplay(resolveDisplay(DEFAULT_DISPLAY));
+    expect(drawn).toMatchObject({ gridVisible: true, wallGridVisible: true, sceneryVisible: true, targetMaterial: 'lit', visibleHulls: 0 });
+  });
+
+  it('draws hit pops only with the hit effect on', () => {
+    for (const on of [true, false]) {
+      const { a, drawn, pops } = arena();
+      const d = structuredClone(DEFAULT_DISPLAY);
+      d.target.hitEffect = on;
+      a.setDisplay(resolveDisplay(d));
+      a.pop(EYE.x, EYE.y, EYE.z - 12, 0.5);
+      a.render({ yaw: 0, pitch: 0 });
+      expect(drawn.popsVisible, String(on)).toBe(on ? 1 : 0);
+      expect(pops.n).toBe(on ? 1 : 0);
+    }
+  });
+
+  it('sets no colour when given the same display again', () => {
+    const { a } = arena();
+    a.setDisplay(resolveDisplay(changed()));
+    const set = vi.spyOn(Color.prototype, 'set');
+    const setRGB = vi.spyOn(Color.prototype, 'setRGB');
+    const setHex = vi.spyOn(Color.prototype, 'setHex');
+    try {
+      a.setDisplay(resolveDisplay(changed()));
+      expect(set).not.toHaveBeenCalled();
+      expect(setRGB).not.toHaveBeenCalled();
+      expect(setHex).not.toHaveBeenCalled();
+      // a changed colour is set
+      const d = changed();
+      d.map.walls = '#123456';
+      a.setDisplay(resolveDisplay(d));
+      expect(set).toHaveBeenCalledWith('#123456');
+    } finally {
+      set.mockRestore();
+      setRGB.mockRestore();
+      setHex.mockRestore();
     }
   });
 });

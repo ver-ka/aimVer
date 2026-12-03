@@ -417,4 +417,38 @@ for (const theme of MAP_THEMES) {
     await page.getByTestId('overlay').evaluate((el) => ((el as HTMLElement).style.display = 'none'));
     await shootPage(page, `display-idle-${theme.replace(' ', '-')}-arena`);
   });
+
+  // What the player sees once the run starts: HUD, key line and (raw=0) the raw input notice over the room.
+  test(`display playing ${theme}`, async ({ page }) => {
+    const d = structuredClone(DEFAULT_DISPLAY);
+    d.map.theme = theme;
+    await withDisplay(page, d);
+    await page.goto(`/play/gridshot?e2e=1&seed=${SEED}&ms=60000&raw=0`);
+    await expect(page.getByText('click to start')).toBeVisible({ timeout: 20000 }); // the dev server may still be compiling the page
+    await page.getByTestId('overlay').click();
+    await expect(page.getByTestId('overlay')).toBeHidden();
+    await expect(page.getByTestId('raw-notice')).toBeVisible();
+    await shootPage(page, `display-playing-${theme.replace(' ', '-')}`);
+  });
+}
+
+// Outlines at width 1-4 on the smallest targets (precision) and on gridshot's: the same pixel rim.
+for (const [drill, theme, colour] of [
+  ['precision', 'white room', '#282c34'],
+  ['gridshot', 'aimver', '#ffffff'],
+] as const) {
+  test(`display playing outline ${drill}`, async ({ page }) => {
+    for (const width of [1, 2, 4]) {
+      const d = structuredClone(DEFAULT_DISPLAY);
+      d.map.theme = theme;
+      d.target.outline = { on: true, colour, width };
+      await withDisplay(page, d);
+      await page.goto(`/play/${drill}?e2e=1&seed=${SEED}&ms=60000`);
+      await expect(page.getByText('click to start')).toBeVisible({ timeout: 20000 });
+      await page.getByTestId('overlay').click();
+      await expect(page.getByTestId('overlay')).toBeHidden();
+      await page.waitForTimeout(250);
+      await page.screenshot({ path: path.join(DIR!, `display-playing-outline-${drill}-w${width}-1440.png`) });
+    }
+  });
 }

@@ -6,7 +6,7 @@ import { createSfx, type Sfx } from '../../audio/sfx';
 import type { SessionDeps, SessionStats } from '../../game/session';
 import { escapeLeaves, runVerticalFov } from '../../game/setup';
 import { createPointerLockInput, FakeInput, type InputSource, type LockResult } from '../../input';
-import { createArena, type Arena } from '../../render/arena';
+import { arenaDrawn, createArena, type Arena, type ArenaDrawn } from '../../render/arena';
 import { mountCrosshair } from '../../render/crosshair';
 import { resolveDisplay, skyTone, type ResolvedDisplay } from '../../render/display';
 import type { Settings } from '../../store';
@@ -19,8 +19,8 @@ import { getSettings } from '../components/useSettings';
 declare global {
   interface Window {
     __aimverInput?: FakeInput;
-    /** Test mode only: what the arena was last told to draw, and how many hit pops it has started. */
-    __aimverArena?: { display: ResolvedDisplay | null; popCount: number };
+    /** Test mode only: what the arena was last told to draw, what it draws, and how many hit pops it has started. */
+    __aimverArena?: { display: ResolvedDisplay | null; drawn: ArenaDrawn; popCount: number };
   }
 }
 
@@ -98,7 +98,7 @@ export function usePlayEngine(canvasRef: RefObject<HTMLCanvasElement | null>, mo
   useEffect(() => {
     const el = canvasRef.current;
     if (!el) return;
-    const probe = mode.e2e ? { display: null as ResolvedDisplay | null, popCount: 0 } : null;
+    const probe = mode.e2e ? { display: null as ResolvedDisplay | null, drawn: arenaDrawn(), popCount: 0 } : null;
     if (probe) window.__aimverArena = probe;
     const arena = createArena(
       el,
@@ -110,6 +110,7 @@ export function usePlayEngine(canvasRef: RefObject<HTMLCanvasElement | null>, mo
             onPop: () => {
               probe.popCount++;
             },
+            drawn: probe.drawn,
           }
         : {},
     );
@@ -135,10 +136,16 @@ export function usePlayEngine(canvasRef: RefObject<HTMLCanvasElement | null>, mo
     const ro = new ResizeObserver(resize);
     ro.observe(el);
     document.addEventListener('fullscreenchange', resize);
+    // After a GPU reset three rebuilds its state; the idle view is drawn only on demand, so draw it again.
+    const restored = () => {
+      if (!e.running) arena.render(idleAim);
+    };
+    el.addEventListener('webglcontextrestored', restored);
 
     return () => {
       ro.disconnect();
       document.removeEventListener('fullscreenchange', resize);
+      el.removeEventListener('webglcontextrestored', restored);
       e.running?.abort();
       e.running = null;
       input.dispose();

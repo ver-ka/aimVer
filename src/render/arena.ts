@@ -49,25 +49,70 @@ export interface Arena {
   dispose(): void;
 }
 
+/** What the arena currently draws, kept up to date in place (never reallocated) for the browser tests. */
+export interface ArenaDrawn {
+  gridVisible: boolean;
+  wallGridVisible: boolean;
+  sceneryVisible: boolean;
+  /** The material every target mesh uses; 'mixed' would be a bug. */
+  targetMaterial: 'lit' | 'flat' | 'mixed';
+  visibleTargets: number;
+  visibleHulls: number;
+  popsVisible: number;
+}
+
+/** A fresh `ArenaDrawn` to pass as `ArenaHooks.drawn`. */
+export function arenaDrawn(): ArenaDrawn {
+  return { gridVisible: false, wallGridVisible: false, sceneryVisible: false, targetMaterial: 'lit', visibleTargets: 0, visibleHulls: 0, popsVisible: 0 };
+}
+
 /** Optional observers, for the browser tests. */
 export interface ArenaHooks {
   /** Each `setDisplay`, with what it was given. */
   onDisplay?(d: ResolvedDisplay): void;
   /** Each pop that starts drawing. */
   onPop?(): void;
+  /** Written in place after each `setDisplay`, `setTargets` and `render`. */
+  drawn?: ArenaDrawn;
 }
 
-/** The outline hull's scale for a target of radius `r`: `width` (1-4) adds 4% of r a step. */
-export function outlineScale(r: number, width: number): number {
-  return r * (1 + 0.04 * width);
+/** Screen pixels (CSS) of outline per width step: width 2 is about 2.3 px. */
+export const PX_PER_STEP = 1.15;
+
+/**
+ * The outline hull's radius for a target of radius `r` at `dist` from the eye, where one CSS pixel
+ * spans `pxToWorld` world units per unit of distance: `width` (1-4) steps of PX_PER_STEP pixels each,
+ * so the rim is the same on screen whatever the target's size or distance.
+ */
+export function outlineScale(r: number, width: number, dist: number, pxToWorld: number): number {
+  return r + width * PX_PER_STEP * dist * pxToWorld;
+}
+
+/** World units one CSS pixel spans per unit of distance, for a vertical fov and canvas height. */
+export function pxToWorldOf(fovDeg: number, cssHeight: number): number {
+  return cssHeight > 0 ? (2 * Math.tan((fovDeg * Math.PI) / 360)) / cssHeight : 0;
 }
 
 /** ΔE2000 below which the turn check marker's blue is lost against the walls. */
 const MARKER_CONTRAST = 20;
 
-/** The turn check marker's colour: its blue, or the map's accent where the blue would not stand out from the walls. */
+/**
+ * The turn check marker's colour: its blue, or, where the blue would not stand out from the walls,
+ * whichever of the blue, the map's accent, theme.hi and theme.bg differs most from them.
+ */
 export function markerColour(d: ResolvedDisplay): string {
-  return deltaE2000(theme.blue, d.map.walls) < MARKER_CONTRAST ? d.map.accent : theme.blue;
+  const walls = d.map.walls;
+  if (deltaE2000(theme.blue, walls) >= MARKER_CONTRAST) return theme.blue;
+  let best: string = theme.blue;
+  let bestDe = -1;
+  for (const c of [theme.blue, d.map.accent, theme.hi, theme.bg]) {
+    const de = deltaE2000(c, walls);
+    if (de > bestDe) {
+      best = c;
+      bestDe = de;
+    }
+  }
+  return best;
 }
 
 /** Target meshes: the most live targets any drill's parameters allow. */
@@ -133,7 +178,7 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
     disposables.push(d);
     return d;
   };
-  const flat = (color: string) =>
+  const faceted = (color: string) =>
     own(new MeshLambertMaterial({ color, flatShading: true }));
 
   // Grid lines are white vertex colours tinted by their material's colour, so a theme can recolour them.
@@ -182,8 +227,8 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
 
   // pillars and blocks, one material per kind
   const scenery = new Group();
-  const pillarMat = flat(PILLAR);
-  const lowMat = flat(LOW);
+  const pillarMat = faceted(PILLAR);
+  const lowMat = faceted(LOW);
   for (const [x, y, z, w, h, d, kind] of BLOCKS) {
     const m = new Mesh(own(new BoxGeometry(w, h, d)), kind === 'pillar' ? pillarMat : lowMat);
     m.position.set(x, y, z);
@@ -211,13 +256,26 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
   }
   /** Outline width 1-4, or 0 for none. */
   let outlineWidth = 0;
+  /** See pxToWorldOf; kept current by resize and setVerticalFov. */
+  let pxToWorld = pxToWorldOf(camera.fov, canvas.clientHeight);
   const placeHull = (i: number): void => {
     const m = pool[i];
     const h = hulls[i];
     h.visible = m.visible && outlineWidth > 0;
     if (!h.visible) return;
-    h.position.copy(m.position);
-    h.scale.setScalar(outlineScale(m.scale.x, outlineWidth));
+    const p = m.position;
+    const dx = p.x - EYE.x;
+    const dy = p.y - EYE.y;
+    const dz = p.z - EYE.z;
+    h.position.copy(p);
+    h.scale.setScalar(outlineScale(m.scale.x, outlineWidth, Math.sqrt(dx * dx + dy * dy + dz * dz), pxToWorld));
+  };
+  const placeHulls = (): void => {
+    for (let i = 0; i < POOL; i++) placeHull(i);
+  };
+  const updatePxToWorld = (): void => {
+    pxToWorld = pxToWorldOf(camera.fov, canvas.clientHeight);
+    placeHulls();
   };
   let hitEffect = true;
 
@@ -260,6 +318,32 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
   let markerWalls = '';
   let markerAccent = '';
 
+  /** Writes what is drawn into hooks.drawn; skipped (nothing computed) without it. Allocation-free. */
+  const { drawn } = hooks;
+  const report = (): void => {
+    if (!drawn) return;
+    drawn.gridVisible = grid.visible;
+    drawn.wallGridVisible = wallGrid.visible;
+    drawn.sceneryVisible = scenery.visible;
+    let lit = 0;
+    let flats = 0;
+    let targets = 0;
+    let shownHulls = 0;
+    for (let i = 0; i < POOL; i++) {
+      const m = pool[i];
+      if (m.material === litMat) lit++;
+      else if (m.material === flatMat) flats++;
+      if (m.visible) targets++;
+      if (hulls[i].visible) shownHulls++;
+    }
+    drawn.targetMaterial = lit === POOL ? 'lit' : flats === POOL ? 'flat' : 'mixed';
+    drawn.visibleTargets = targets;
+    drawn.visibleHulls = shownHulls;
+    let shownPops = 0;
+    for (let i = 0; i < POP_POOL; i++) if (pops[i].visible) shownPops++;
+    drawn.popsVisible = shownPops;
+  };
+
   return {
     setDisplay(d) {
       paint(litMat.color, d.target);
@@ -269,7 +353,7 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
       for (let i = 0; i < POOL; i++) pool[i].material = targetMat;
       if (d.outline) paint(hullMat.color, d.outline.colour);
       outlineWidth = d.outline ? d.outline.width : 0;
-      for (let i = 0; i < POOL; i++) placeHull(i);
+      placeHulls();
       hitEffect = d.hitEffect;
 
       const { map } = d;
@@ -291,6 +375,7 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
       grid.visible = d.gridOn;
       wallGrid.visible = d.gridOn;
       scenery.visible = d.scenery;
+      report();
       hooks.onDisplay?.(d);
     },
     pop(x, y, z, r) {
@@ -317,10 +402,12 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
         m.scale.setScalar(t.r);
         placeHull(i);
       }
+      report();
     },
     render(aim) {
       camera.rotation.set(aim.pitch * DEG, aim.yaw * DEG, 0);
       updatePops(performance.now());
+      report();
       renderer.render(scene, camera);
     },
     resize() {
@@ -330,10 +417,12 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
       renderer.setSize(w, h, false);
       camera.aspect = aspectOf(cssW, cssH);
       camera.updateProjectionMatrix();
+      updatePxToWorld();
     },
     setVerticalFov(deg) {
       camera.fov = deg;
       camera.updateProjectionMatrix();
+      updatePxToWorld();
     },
     setMarker(visible) {
       marker.visible = visible;

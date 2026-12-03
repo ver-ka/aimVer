@@ -1,12 +1,16 @@
 import { expect, test, type Page } from '@playwright/test';
 import { MODE_MARKS, resolveDisplay, THEMES } from '../src/render/display';
-import { anglesTo, Run } from '../src/sim';
+import { anglesTo, DEFAULT_PARAMS, Run } from '../src/sim';
 import { DEFAULT_DISPLAY, DEFAULT_SETTINGS, SETTINGS_KEY, type DisplaySettings } from '../src/store';
 import { K } from './scripts';
 
 /** Long enough that scripted input never races the end of the run. */
 const MS = 8000;
 const URL = `/play/gridshot?e2e=1&seed=1&ms=${MS}`;
+/** The first visit to the play page may wait on the dev server compiling it. */
+const COLD = 20000;
+/** Gridshot's live targets: the idle view and a run show this many. */
+const LIVE = DEFAULT_PARAMS.gridshot.live;
 
 /** The settings flat, outlined, white room, scenery off, grid off. */
 function changed(): DisplaySettings {
@@ -29,12 +33,24 @@ function shownDisplay(page: Page) {
   return page.evaluate(() => window.__aimverArena?.display ?? null);
 }
 
+function drawn(page: Page) {
+  return page.evaluate(() => (window.__aimverArena ? { ...window.__aimverArena.drawn } : null));
+}
+
+/** What the arena draws for the defaults and for changed(), with `targets` live targets. */
+function drawnDefaults(targets: number) {
+  return { gridVisible: true, wallGridVisible: true, sceneryVisible: true, targetMaterial: 'lit', visibleTargets: targets, visibleHulls: 0, popsVisible: 0 };
+}
+function drawnChanged(targets: number) {
+  return { gridVisible: false, wallGridVisible: false, sceneryVisible: false, targetMaterial: 'flat', visibleTargets: targets, visibleHulls: targets, popsVisible: 0 };
+}
+
 function popCount(page: Page) {
   return page.evaluate(() => window.__aimverArena?.popCount ?? null);
 }
 
 async function startRun(page: Page): Promise<void> {
-  await expect(page.getByText('click to start')).toBeVisible();
+  await expect(page.getByText('click to start')).toBeVisible({ timeout: COLD });
   await page.getByTestId('overlay').click();
   await expect(page.getByTestId('overlay')).toBeHidden();
 }
@@ -54,8 +70,9 @@ function oneHit(): [number, number] {
 
 test('a run uses display changed in another tab', async ({ page }) => {
   await page.goto(URL);
-  await expect(page.getByText('click to start')).toBeVisible();
+  await expect(page.getByText('click to start')).toBeVisible({ timeout: COLD });
   await expect.poll(() => shownDisplay(page)).toEqual(resolveDisplay(DEFAULT_DISPLAY));
+  expect(await drawn(page)).toEqual(drawnDefaults(LIVE));
   await expect(page.locator('[data-sky="dark"]')).toHaveCount(1);
   await expect(page.getByTestId('overlay')).toHaveCSS('background-color', 'rgba(33, 37, 43, 0.72)');
 
@@ -71,6 +88,8 @@ test('a run uses display changed in another tab', async ({ page }) => {
   expect(shown?.scenery).toBe(false);
   expect(shown?.gridOn).toBe(false);
   expect(shown?.map.walls).toBe(THEMES['white room'].walls);
+  // ...and the arena draws it: flat targets, a hull round each live one, grids and scenery hidden.
+  await expect.poll(() => drawn(page)).toEqual(drawnChanged(LIVE));
   // The HUD over a light sky turns dark.
   await expect(page.locator('[data-sky="light"]')).toHaveCount(1);
   await expect(page.getByTestId('hud-primary')).toHaveCSS('color', 'rgb(40, 44, 52)');
@@ -80,12 +99,14 @@ test('idle view reflects display on load', async ({ page }) => {
   await page.goto('/settings');
   await storeDisplay(page, changed());
   await page.goto(URL);
-  await expect(page.getByText('click to start')).toBeVisible();
+  await expect(page.getByText('click to start')).toBeVisible({ timeout: COLD });
   await expect.poll(async () => (await shownDisplay(page))?.scenery).toBe(false);
   expect(await shownDisplay(page)).toEqual(resolveDisplay(changed()));
+  expect(await drawn(page)).toEqual(drawnChanged(LIVE));
   await expect(page.locator('[data-sky="light"]')).toHaveCount(1);
-  // Over a light sky the start overlay is opaque.
-  await expect(page.getByTestId('overlay')).toHaveCSS('background-color', 'rgb(33, 37, 43)');
+  // Over a light sky the start overlay is a light wash with dark text.
+  await expect(page.getByTestId('overlay')).toHaveCSS('background-color', 'rgba(250, 250, 250, 0.72)');
+  await expect(page.getByTestId('overlay').locator('h1')).toHaveCSS('color', 'rgb(40, 44, 52)');
 });
 
 for (const on of [true, false]) {

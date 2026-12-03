@@ -21,7 +21,7 @@ const FOV = 44;
 
 /**
  * A small arena drawing the display settings, with the player's crosshair over it. Drawn when the
- * settings or its size change, never in a loop. The canvas is made per mount, so its WebGL context
+ * settings or its size change, or its WebGL context comes back, never in a loop. The canvas is made per mount, so its WebGL context
  * can be released on unmount: the page never holds more than one.
  */
 export function DisplayPreview({ display, crosshair }: { display: DisplaySettings; crosshair: CrosshairSettings }) {
@@ -50,8 +50,12 @@ export function DisplayPreview({ display, crosshair }: { display: DisplaySetting
       a.render(AIM);
     });
     ro.observe(canvas);
+    // After a GPU reset three rebuilds its state; nothing draws in a loop here, so draw again.
+    const restored = () => a.render(AIM);
+    canvas.addEventListener('webglcontextrestored', restored);
     return () => {
       ro.disconnect();
+      canvas.removeEventListener('webglcontextrestored', restored);
       arena.current = null;
       a.dispose();
       canvas.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext();
