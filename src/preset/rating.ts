@@ -1,4 +1,5 @@
-import type { DrillId } from '../sim';
+import { DEFAULT_PARAMS, type ClustersParams, type DrillId } from '../sim';
+import { repairStep } from './repair';
 
 export const RATING_VERSION = 1;
 
@@ -6,15 +7,17 @@ const clamp100 = (v: number): number => (Number.isFinite(v) ? Math.min(100, Math
 
 /**
  * 0..100 from a step's raw score; bad input rates 0. Clusters' points already weigh speed (they drain
- * with time), so they are rated directly: 1000 (a clean clear of the defaults in about 45 s) is 50.
+ * with time) and are capped at 10 a kill, so they are rated as a share of that cap, 10 x `total`
+ * (the step's kill count): 100 is every kill at once, 50 half the cap.
  */
-export function stepRating(drill: DrillId, score: number, plannedMs: number): number {
+export function stepRating(drill: DrillId, score: number, plannedMs: number, total: number = DEFAULT_PARAMS.clusters.total): number {
   if (typeof score !== 'number' || !Number.isFinite(score) || score < 0) return 0;
   switch (drill) {
     case 'tracking':
       return clamp100(score);
     case 'clusters':
-      return clamp100(100 / (1 + 1000 / score));
+      if (typeof total !== 'number' || !Number.isFinite(total) || total <= 0) return 0;
+      return clamp100((100 * score) / (10 * total));
     case 'flicks':
       return clamp100(100 / (1 + 4 / score));
     default: {
@@ -23,6 +26,16 @@ export function stepRating(drill: DrillId, score: number, plannedMs: number): nu
       return clamp100(100 / (1 + 250 / rate));
     }
   }
+}
+
+/**
+ * The kill count a step was a race to, for its rating: from its stored params as a stored step loads
+ * (first-rules or broken params give the default). Undefined for the other drills.
+ */
+export function stepTotal(drill: DrillId, params: unknown): number | undefined {
+  if (drill !== 'clusters') return undefined;
+  const p = repairStep({ drill, params }).params as Partial<ClustersParams>;
+  return typeof p.total === 'number' ? p.total : DEFAULT_PARAMS.clusters.total;
 }
 
 /** Duration-weighted mean of the step ratings, 0..100; 0 for an empty list. */

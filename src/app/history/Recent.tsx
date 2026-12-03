@@ -1,7 +1,7 @@
 'use client';
 
 import { Fragment, useEffect, useState } from 'react';
-import { formatScore, ratePlaylist, scoresPoints } from '../../game/setup';
+import { formatScore, ratePlaylist, ratedSteps, scoresPoints } from '../../game/setup';
 import type { DrillId } from '../../sim';
 import { analyzeRun, type RunAnalysis } from '../../stats';
 import { getLog, type PlaylistResult as PlaylistRecord, type RunSummary } from '../../store';
@@ -88,7 +88,7 @@ function PlaylistOpen({ result, total, model, cache }: { result: PlaylistRecord;
     };
   }, [cache, result.steps, replayable]);
   if (replayable && loaded === null) return null;
-  const { ratings } = ratePlaylist(steps.map((s) => ({ drill: s.drill, score: s.score, plannedMs: s.plannedMs })));
+  const { ratings } = ratePlaylist(ratedSteps(result));
   const rows: StepRow[] = steps.map((s, i) => ({
     drill: s.drill,
     score: s.score,

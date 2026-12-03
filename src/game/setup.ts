@@ -1,4 +1,4 @@
-import { playlistTotal, presetHash, stepRating, type Preset } from '../preset';
+import { playlistTotal, presetHash, stepRating, stepTotal, type Preset } from '../preset';
 import { DEFAULT_FOV, FREE_FOV_MAX, FREE_FOV_MIN, getGame, verticalFovDeg } from '../sens';
 import { CLUSTERS_CAP_MS, DRILL_IDS, RULES_VERSION, resolveParams, type ClustersParams, type DrillId, type RunConfig, type RunLog, type RunResult } from '../sim';
 import { activeMouse, type PlaylistResult, type RunSummary, type Settings } from '../store';
@@ -126,10 +126,25 @@ export function formatRating(n: number): string {
   return n.toFixed(1);
 }
 
+/** A playlist step as rated: `total` is a clusters step's kill count (stepTotal), the default if absent. */
+export interface RatedStep {
+  drill: DrillId;
+  score: number;
+  plannedMs: number;
+  total?: number;
+}
+
 /** Step ratings and the duration-weighted total, computed at display time from raw scores. */
-export function ratePlaylist(steps: readonly { drill: DrillId; score: number; plannedMs: number }[]): { ratings: number[]; total: number } {
-  const ratings = steps.map((s) => stepRating(s.drill, s.score, s.plannedMs));
+export function ratePlaylist(steps: readonly RatedStep[]): { ratings: number[]; total: number } {
+  const ratings = steps.map((s) => stepRating(s.drill, s.score, s.plannedMs, s.total));
   return { ratings, total: playlistTotal(steps.map((s, i) => ({ rating: ratings[i], plannedMs: s.plannedMs }))) };
+}
+
+/** A stored playlist result's steps as rated, each clusters step's count from the preset as played. */
+export function ratedSteps(p: PlaylistResult): RatedStep[] {
+  const steps = Array.isArray(p.steps) ? p.steps : [];
+  const played = Array.isArray(p.preset?.steps) ? p.preset.steps : [];
+  return steps.map((s, i) => ({ drill: s.drill, score: s.score, plannedMs: s.plannedMs, total: stepTotal(s.drill, played[i]?.params) }));
 }
 
 /**

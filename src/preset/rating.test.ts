@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DRILL_IDS } from '../sim';
-import { RATING_VERSION, playlistTotal, stepRating } from './rating';
+import { RATING_VERSION, playlistTotal, stepRating, stepTotal } from './rating';
 
 describe('stepRating', () => {
   it('has version 1', () => expect(RATING_VERSION).toBe(1));
@@ -41,13 +41,37 @@ describe('stepRating', () => {
     expect(stepRating('gridshot', 1e308, 1)).toBeGreaterThan(99);
     expect(stepRating('tracking', Number.MAX_VALUE, 30000)).toBe(100);
   });
-  it('clusters: its points rated directly, 1000 is 50, whatever the planned length', () => {
+  it('clusters: its points as a share of 10 a kill, whatever the planned length', () => {
     expect(stepRating('clusters', 0, 120000)).toBe(0);
-    expect(stepRating('clusters', 1000, 120000)).toBeCloseTo(50, 12);
-    expect(stepRating('clusters', 1000, 30000)).toBeCloseTo(50, 12);
-    expect(stepRating('clusters', 3000, 120000)).toBeCloseTo(75, 12);
-    expect(stepRating('clusters', 1152, 120000)).toBeCloseTo(100 / (1 + 1000 / 1152), 12);
-    expect(stepRating('clusters', 1e9, 120000)).toBeGreaterThan(99);
+    // The clip's 1152 at the default 150 kills; a clean 25 s clear; a clean 60 s clear.
+    expect(stepRating('clusters', 1152, 120000)).toBeCloseTo(76.8, 12);
+    expect(stepRating('clusters', 1152, 120000, 150)).toBeCloseTo(76.8, 12);
+    expect(stepRating('clusters', 1250, 120000)).toBeCloseTo(83.333333333333, 10);
+    expect(stepRating('clusters', 900, 30000)).toBeCloseTo(60, 12);
+    expect(stepRating('clusters', 750, 120000)).toBeCloseTo(50, 12);
+    expect(stepRating('clusters', 1500, 120000)).toBe(100);
+    // Its own count: 15 kills cleared in 3 s is as good as 150 cleared in 30 s.
+    expect(stepRating('clusters', 120, 120000, 15)).toBeCloseTo(80, 12);
+    expect(stepRating('clusters', 1200, 120000, 150)).toBeCloseTo(80, 12);
+    expect(stepRating('clusters', 2400, 120000, 300)).toBeCloseTo(80, 12);
+    expect(stepRating('clusters', 1e9, 120000)).toBe(100);
+    let prev = -1;
+    for (const s of [0, 1, 100, 500, 1000, 1499, 1500, 3000]) {
+      const r = stepRating('clusters', s, 120000);
+      expect(r).toBeGreaterThanOrEqual(prev);
+      expect(r).toBeLessThanOrEqual(100);
+      prev = r;
+    }
+    for (const total of [0, -3, NaN, Infinity]) expect(stepRating('clusters', 900, 120000, total)).toBe(0);
+  });
+  it('a step\'s kill count comes from its stored params as the step loads', () => {
+    expect(stepTotal('clusters', { total: 60 })).toBe(60);
+    expect(stepTotal('clusters', {})).toBe(150);
+    expect(stepTotal('clusters', undefined)).toBe(150);
+    expect(stepTotal('clusters', { total: 61 })).toBe(150);
+    // Saved under the first rules: the step loads with the defaults.
+    expect(stepTotal('clusters', { total: 60, perWave: 20 })).toBe(150);
+    expect(stepTotal('gridshot', { total: 60 })).toBeUndefined();
   });
   it('is judged on planned duration', () => {
     expect(stepRating('gridshot', 1000, 60000)).toBeLessThan(stepRating('gridshot', 1000, 30000));

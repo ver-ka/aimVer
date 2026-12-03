@@ -11,7 +11,7 @@ import {
   runVerticalFov,
   scoresPoints,
 } from '../../../../game/setup';
-import { presetHash, stepConfig, type Preset } from '../../../../preset';
+import { presetHash, stepConfig, stepTotal, type Preset } from '../../../../preset';
 import type { Arena } from '../../../../render/arena';
 import { degPerCount } from '../../../../sens';
 import { Run, type ClustersParams, type DrillId, type RunLog } from '../../../../sim';
@@ -120,7 +120,7 @@ function PresetPlayer({ preset, mode }: { preset: Preset; mode: Mode }) {
         setView('overlay');
         return;
       }
-      const steps = end.steps.map((s) => ({ drill: s.result.drill, score: s.result.score, plannedMs: s.cfg.durationMs }));
+      const steps = end.steps.map((s) => ({ drill: s.result.drill, score: s.result.score, plannedMs: s.cfg.durationMs, total: stepTotal(s.result.drill, s.cfg.params) }));
       const { ratings, total } = ratePlaylist(steps);
       const rows: StepRow[] = end.steps.map((s, i) => ({
         drill: s.result.drill,

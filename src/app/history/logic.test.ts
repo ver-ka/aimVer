@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RULES_VERSION, type DrillId } from '../../sim';
+import { DEFAULT_PARAMS, NO_MODIFIERS, RULES_VERSION, type DrillId } from '../../sim';
 import type { PlaylistResult, RunSummary } from '../../store';
 import {
   averageOfLast,
@@ -162,6 +162,20 @@ describe('buildModel', () => {
     const bad = { ...playlist({ id: 'x', at: at(1) }), steps: null } as unknown as PlaylistResult;
     expect(totalOf(bad)).toBeNull();
     expect(buildModel([], [bad]).groups).toEqual([]);
+  });
+
+  it('total of a playlist with clusters: the step rated on the kill count of the preset as played', () => {
+    const step = (total: number) => ({ drill: 'clusters' as const, durationMs: 120000, params: { ...DEFAULT_PARAMS.clusters, total }, modifiers: NO_MODIFIERS });
+    const p = (total: number) =>
+      playlist({
+        id: `c${total}`,
+        at: at(1),
+        preset: { id: 'p', name: 'c', steps: [step(total)], createdAt: '', updatedAt: '' },
+        steps: [{ runId: `c${total}-a`, drill: 'clusters', plannedMs: 120000, endedAtMs: 30000, score: 240, hits: 30, shots: 30, accuracy: 1 }],
+      });
+    // 240 of 300 at 30 kills, 240 of 1500 at the default 150.
+    expect(totalOf(p(30))).toBeCloseTo(80, 12);
+    expect(totalOf(p(150))).toBeCloseTo(16, 12);
   });
 
   it('lengths: 15, 30, 60 and any other played, per drill or over all', () => {

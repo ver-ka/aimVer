@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BUILTIN_PRESETS, playlistTotal, presetHash, stepRating } from '../preset';
-import { RULES_VERSION, type RunLog } from '../sim';
+import { DEFAULT_PARAMS, NO_MODIFIERS, RULES_VERSION, type RunLog } from '../sim';
 import { OPEN_ATTEMPTS } from './db';
 import { OPEN_TIMEOUT_MS, bestScore, getLog, listRuns, type RunSummary } from './history';
 import { bestPlaylistTotal, bestPlaylistTotals, listPlaylists, savePlaylist, type PlaylistResult } from './playlists';
@@ -119,6 +119,20 @@ describe('playlists', () => {
     // the list page reads every preset's best at once
     expect([...(await bestPlaylistTotals())].sort()).toEqual([[hash, expected([20000, 8])], ['other', expected([99999, 99])]].sort());
     expect(await bestPlaylistTotal('none')).toBeNull();
+  });
+
+  it('bestPlaylistTotals rates a clusters step on the kill count of the preset as played', async () => {
+    const played = { ...preset, steps: [preset.steps[0], { drill: 'clusters' as const, durationMs: 120000, params: { ...DEFAULT_PARAMS.clusters, total: 30 }, modifiers: NO_MODIFIERS }] };
+    const r = result('a', 1, [1000, 240], { preset: played, presetHash: 'c30' });
+    r.steps[1] = { ...r.steps[1], drill: 'clusters', plannedMs: 120000 };
+    await savePlaylist(r, runs('a', 1, [1000, 240]));
+    const totals = await bestPlaylistTotals();
+    expect(totals.get('c30')).toBe(
+      playlistTotal([
+        { rating: stepRating('precision', 1000, 45000), plannedMs: 45000 },
+        { rating: 80, plannedMs: 120000 },
+      ]),
+    );
   });
 
   it('bestPlaylistTotal uses the planned duration, not when the step ended', async () => {

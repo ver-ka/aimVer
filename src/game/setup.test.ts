@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_PRESETS, playlistTotal, presetHash, stepConfig, stepRating } from '../preset';
 import { DEFAULT_FOV, GAMES, verticalFovDeg } from '../sens';
-import { LogWriter, RULES_VERSION, type RunResult } from '../sim';
-import { DEFAULT_SETTINGS } from '../store';
+import { DEFAULT_PARAMS, LogWriter, NO_MODIFIERS, RULES_VERSION, type RunResult } from '../sim';
+import { DEFAULT_SETTINGS, type PlaylistResult } from '../store';
 import {
   ESC_AFTER_ABORT_MS,
   bestAfterSave,
@@ -13,6 +13,7 @@ import {
   isDrill,
   playlistRecord,
   ratePlaylist,
+  ratedSteps,
   runLengthMs,
   runVerticalFov,
   scoreUnit,
@@ -205,6 +206,25 @@ describe('ratePlaylist and formatRating', () => {
     expect(r.ratings).toEqual(steps.map((s) => stepRating(s.drill, s.score, s.plannedMs)));
     expect(r.ratings[1]).toBe(50);
     expect(r.total).toBe(playlistTotal(steps.map((s, i) => ({ rating: r.ratings[i], plannedMs: s.plannedMs }))));
+  });
+  it('rates a clusters step on its own kill count, the default without one', () => {
+    const r = ratePlaylist([
+      { drill: 'clusters', score: 240, plannedMs: 120000, total: 30 },
+      { drill: 'clusters', score: 240, plannedMs: 120000 },
+    ]);
+    expect(r.ratings[0]).toBeCloseTo(80, 12);
+    expect(r.ratings[1]).toBeCloseTo(16, 12);
+  });
+  it('a stored result\'s steps take each clusters count from the preset as played', () => {
+    const preset = { ...BUILTIN_PRESETS[0], steps: [BUILTIN_PRESETS[0].steps[0], { drill: 'clusters' as const, durationMs: 120000, params: { ...DEFAULT_PARAMS.clusters, total: 30 }, modifiers: NO_MODIFIERS }] };
+    const step = { runId: 'a', plannedMs: 30000, endedAtMs: 30000, hits: 1, shots: 1, accuracy: 1 };
+    const result = { preset, steps: [{ ...step, drill: preset.steps[0].drill, score: 10 }, { ...step, drill: 'clusters' as const, plannedMs: 120000, score: 240 }] } as unknown as PlaylistResult;
+    expect(ratedSteps(result)).toEqual([
+      { drill: preset.steps[0].drill, score: 10, plannedMs: 30000, total: undefined },
+      { drill: 'clusters', score: 240, plannedMs: 120000, total: 30 },
+    ]);
+    // A copy without its steps: the default count.
+    expect(ratedSteps({ ...result, preset: {} } as unknown as PlaylistResult)[1].total).toBe(150);
   });
   it('formats to one decimal', () => {
     expect(formatRating(50)).toBe('50.0');

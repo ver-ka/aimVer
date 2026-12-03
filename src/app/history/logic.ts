@@ -1,4 +1,4 @@
-import { formatRating, formatScore, formatScoreFigure, ratePlaylist } from '../../game/setup';
+import { formatRating, formatScore, formatScoreFigure, ratePlaylist, ratedSteps } from '../../game/setup';
 import { CLUSTERS_CAP_MS, DRILL_IDS, RULES_VERSION, type DrillId } from '../../sim';
 import type { PlaylistResult, RunSummary } from '../../store';
 import { formatCm360 } from '../settings/logic';
@@ -78,7 +78,8 @@ export function keyOf(drill: DrillId, durationMs: number): string {
 /** A playlist's total rated now from its stored raw scores; null if the stored result is unusable. */
 export function totalOf(p: PlaylistResult): number | null {
   try {
-    const t = ratePlaylist(p.steps.map((s) => ({ drill: s.drill, score: s.score, plannedMs: s.plannedMs }))).total;
+    if (!Array.isArray(p.steps)) return null;
+    const t = ratePlaylist(ratedSteps(p)).total;
     return Number.isFinite(t) ? t : null;
   } catch {
     return null;
