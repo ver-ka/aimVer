@@ -209,9 +209,14 @@ test('the display tab sits after crosshair and shows a preview and labels only',
   await expect(page.getByTestId('display-preview').locator('canvas')).toHaveCount(1);
   await noSentences(page, 'display-panel');
   const lines = (await page.getByTestId('display-panel').innerText()).split('\n').map((l) => l.trim()).filter(Boolean);
-  for (const label of ['preview', 'colour blind', 'targets', 'colour', 'custom', 'shading', 'outline', 'width', 'hit effect', 'map', 'theme', 'walls', 'floor', 'grid', 'accent', 'scenery', 'reset']) {
+  for (const label of ['preview', 'colour blind', 'targets', 'colour', 'custom', 'shading', 'outline', 'width', 'hit effect', 'map', 'theme', 'colours', 'walls', 'floor', 'grid', 'accent', 'grid lines', 'scenery', 'reset']) {
     expect(lines, label).toContain(label);
   }
+  // every colour input has its own name; the target swatches are the group "colour"
+  for (const name of ['outline colour', 'walls colour', 'floor colour', 'grid colour', 'accent colour']) {
+    await expect(page.getByLabel(name, { exact: true })).toHaveCount(1);
+  }
+  await expect(page.getByRole('group', { name: 'colour', exact: true })).toHaveCount(1);
   await pressed(page, 'display-colour-blind-none');
   await pressed(page, 'display-colour-e06c75');
   await pressed(page, 'display-shading-lit');
@@ -222,7 +227,7 @@ test('the display tab sits after crosshair and shows a preview and labels only',
     await pressed(page, `display-${key}-theme`);
     await expect(page.getByTestId(`display-${key}`)).toHaveValue(THEMES.aimver[key]);
   }
-  await pressed(page, 'display-grid-on');
+  await pressed(page, 'display-grid-lines-on');
   await pressed(page, 'display-scenery-on');
   // leaving the tab drops the preview's canvas
   await page.getByRole('tab', { name: 'sound' }).click();
@@ -243,6 +248,8 @@ test('every display control persists across a reload', async ({ page }) => {
   await openDisplay(page);
   await page.getByTestId('display-colour-blind-tritanopia').click();
   await page.getByTestId('display-colour-56b6c2').click();
+  await pressed(page, 'display-colour-56b6c2');
+  await page.getByTestId('display-colour-custom').fill('#a1b2c3');
   await page.getByTestId('display-shading-flat').click();
   await page.getByTestId('display-outline-on').click();
   await page.getByTestId('display-outline-colour').fill('#0000ff');
@@ -250,20 +257,21 @@ test('every display control persists across a reload', async ({ page }) => {
   await page.getByTestId('display-hit-effect-off').click();
   await page.getByTestId('display-theme-white-room').click();
   await page.getByTestId('display-floor').fill('#336699');
-  await page.getByTestId('display-grid-off').click();
+  await page.getByTestId('display-grid').fill('#445566');
+  await page.getByTestId('display-grid-lines-off').click();
   await page.getByTestId('display-scenery-off').click();
   const want: DisplaySettings = {
     colourBlind: 'tritanopia',
-    target: { colour: '#56b6c2', shading: 'flat', outline: { on: true, colour: '#0000ff', width: 3 }, hitEffect: false },
-    map: { theme: 'white room', walls: null, floor: '#336699', grid: null, accent: null, gridOn: false, scenery: false },
+    target: { colour: '#a1b2c3', shading: 'flat', outline: { on: true, colour: '#0000ff', width: 3 }, hitEffect: false },
+    map: { theme: 'white room', walls: null, floor: '#336699', grid: '#445566', accent: null, gridOn: false, scenery: false },
   };
   await expect.poll(() => storedDisplay(page)).toEqual(want);
 
   await page.reload();
   await page.getByRole('tab', { name: 'display' }).click();
   await pressed(page, 'display-colour-blind-tritanopia');
-  await pressed(page, 'display-colour-56b6c2');
-  await expect(page.getByTestId('display-colour-e06c75')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByTestId('display-colour-custom')).toHaveValue('#a1b2c3');
+  await expect(page.getByTestId('display-colour').getByRole('button', { pressed: true })).toHaveCount(0);
   await pressed(page, 'display-shading-flat');
   await pressed(page, 'display-outline-on');
   await expect(page.getByTestId('display-outline-colour')).toHaveValue('#0000ff');
@@ -272,8 +280,10 @@ test('every display control persists across a reload', async ({ page }) => {
   await pressed(page, 'display-theme-white-room');
   await expect(page.getByTestId('display-floor')).toHaveValue('#336699');
   await expect(page.getByTestId('display-floor-theme')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByTestId('display-grid')).toHaveValue('#445566');
+  await expect(page.getByTestId('display-grid-theme')).toHaveAttribute('aria-pressed', 'false');
   await expect(page.getByTestId('display-walls')).toHaveValue(THEMES['white room'].walls);
-  await pressed(page, 'display-grid-off');
+  await pressed(page, 'display-grid-lines-off');
   await pressed(page, 'display-scenery-off');
   expect(await storedDisplay(page)).toEqual(want);
 });

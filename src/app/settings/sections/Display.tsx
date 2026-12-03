@@ -77,7 +77,7 @@ export function DisplaySection({ s }: { s: Settings }) {
           <Options id="outline" label="outline" options={OFF_ON} value={target.outline.on} onPick={(on) => updateSettings((cur) => withTarget(cur, { outline: { ...cur.display.target.outline, on } }))} />
           <label className="sub">
             colour
-            <input type="color" data-testid="display-outline-colour" value={target.outline.colour} onChange={(e) => updateSettings((cur) => setOutlineColour(cur, e.target.value))} />
+            <input type="color" aria-label="outline colour" data-testid="display-outline-colour" value={target.outline.colour} onChange={(e) => updateSettings((cur) => setOutlineColour(cur, e.target.value))} />
           </label>
           <div className="sub">
             width
@@ -95,15 +95,23 @@ export function DisplaySection({ s }: { s: Settings }) {
         theme
         <Options id="theme" label="theme" options={MAP_THEMES.map((t) => [t, t] as const)} value={map.theme} onPick={(theme) => updateSettings((cur) => setMapTheme(cur, theme))} />
       </div>
-      <div className="dcolours">
-        {MAP_COLOURS.map((key) => (
-          <div key={key} className="dcolour">
-            <label htmlFor={`display-${key}`}>{key}</label>
-            <div className="dcolour-ctl">
-              <input id={`display-${key}`} type="color" data-testid={`display-${key}`} value={shown[key]} onChange={(e) => updateSettings((cur) => setMapColour(cur, key, e.target.value))} />
+      <div className="field in base">
+        colours
+        <div className="dcolours">
+          {MAP_COLOURS.map((key) => (
+            <div key={key} className="sub">
+              <label htmlFor={`display-${key}`}>{key}</label>
+              <input
+                id={`display-${key}`}
+                type="color"
+                aria-label={`${key} colour`}
+                data-testid={`display-${key}`}
+                value={shown[key]}
+                onChange={(e) => updateSettings((cur) => setMapColour(cur, key, e.target.value))}
+              />
               <button
                 type="button"
-                className={map[key] === null ? 'btn on' : 'btn'}
+                className="btn quiet"
                 aria-label={`${key} theme`}
                 aria-pressed={map[key] === null}
                 data-testid={`display-${key}-theme`}
@@ -112,12 +120,12 @@ export function DisplaySection({ s }: { s: Settings }) {
                 theme
               </button>
             </div>
-          </div>
-        ))}
+          ))}
+        </div>
       </div>
       <div className="field in">
-        grid
-        <Options id="grid" label="grid" options={ON_OFF} value={map.gridOn} onPick={(gridOn) => updateSettings((cur) => withMap(cur, { gridOn }))} />
+        grid lines
+        <Options id="grid-lines" label="grid lines" options={ON_OFF} value={map.gridOn} onPick={(gridOn) => updateSettings((cur) => withMap(cur, { gridOn }))} />
       </div>
       <div className="field in">
         scenery
