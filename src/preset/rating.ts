@@ -4,12 +4,14 @@ export const RATING_VERSION = 1;
 
 const clamp100 = (v: number): number => (Number.isFinite(v) ? Math.min(100, Math.max(0, v)) : 0);
 
-/** 0..100 from a step's raw score; bad input rates 0. */
+/** 0..100 from a step's raw score; bad input rates 0. Clusters' score is already a rate (per minute). */
 export function stepRating(drill: DrillId, score: number, plannedMs: number): number {
   if (typeof score !== 'number' || !Number.isFinite(score) || score < 0) return 0;
   switch (drill) {
     case 'tracking':
       return clamp100(score);
+    case 'clusters':
+      return clamp100(100 / (1 + 120 / score));
     case 'flicks':
       return clamp100(100 / (1 + 4 / score));
     default: {

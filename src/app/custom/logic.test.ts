@@ -143,6 +143,35 @@ describe('setStepDrill', () => {
   });
 });
 
+describe('clusters steps', () => {
+  it('a clusters step is its 120 s cap long, both ways when switching drill', () => {
+    const p = setStepDuration(fresh(), 0, 45, T0);
+    const c = setStepDrill(p, 0, 'clusters', T1);
+    expect(c.steps[0]).toEqual(defaultStep('clusters'));
+    expect(c.steps[0].durationMs).toBe(120000);
+    // Back to a timed drill: its default length, not the cap.
+    expect(setStepDrill(c, 0, 'flicks', T1).steps[0]).toEqual(defaultStep('flicks'));
+    expect(addStep(fresh(), 'clusters', T1).steps[1]).toEqual(defaultStep('clusters'));
+  });
+  it('its length cannot be set, nor modifiers; its params can', () => {
+    const c = setStepDrill(fresh(), 0, 'clusters', T1);
+    expect(setStepDuration(c, 0, 60, T1)).toBe(c);
+    expect(setStepModifier(c, 0, { suddenDeath: true }, T1)).toBe(c);
+    const k = setStepParam(c, 0, 'total', 60, T1);
+    expect(k.steps[0].params).toEqual({ ...DEFAULT_PARAMS.clusters, total: 60 });
+    expect(setStepParam(k, 0, 'perWave', 40, T1).steps[0].params).toMatchObject({ total: 60, perWave: 40 });
+    // In bounds but too big to fit the view beside the other values (40 targets of 0.5 at distance 12): refused.
+    const near = setStepParam(setStepParam(setStepParam(c, 0, 'perWave', 40, T1), 0, 'distance', 12, T1), 0, 'startRadius', 0.4, T1);
+    expect(near.steps[0].params).toMatchObject({ perWave: 40, distance: 12, startRadius: 0.4 });
+    expect(setStepParam(near, 0, 'startRadius', 0.5, T1)).toBe(near);
+  });
+  it('switching to clusters is refused when its cap would make the preset too long', () => {
+    const big = withSteps(6, 100000);
+    expect(setStepDrill(big, 0, 'clusters', T1)).toBe(big);
+    expect(addStep(withSteps(5, 100000), 'clusters', T1).steps).toHaveLength(5);
+  });
+});
+
 describe('setStepDuration', () => {
   it('sets whole seconds', () => {
     expect(setStepDuration(fresh(), 0, 60, T1).steps[0].durationMs).toBe(60000);

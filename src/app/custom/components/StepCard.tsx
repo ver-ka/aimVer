@@ -26,6 +26,11 @@ const LABELS: Record<string, string> = {
   rangePitchDeg: 'range y',
   minHoldMs: 'min hold',
   maxHoldMs: 'max hold',
+  total: 'kills',
+  perWave: 'per wave',
+  startRadius: 'start radius',
+  endRadius: 'end radius',
+  clusterDeg: 'cluster radius',
 };
 
 const fmt = (n: number): string => String(Number(n.toFixed(3)));
@@ -74,6 +79,7 @@ export function StepCard({ step, index, last, actions }: { step: Step; index: nu
             <option key={d} value={d}>{d}</option>
           ))}
         </select>
+        {/* Clusters plays to its kill count: its length is its cap, shown but fixed. */}
         <NumberField
           label="seconds"
           testId={`${id}-seconds`}
@@ -84,6 +90,7 @@ export function StepCard({ step, index, last, actions }: { step: Step; index: nu
             return n !== null && Number.isInteger(n) ? n : null;
           }}
           onCommit={actions.setSeconds}
+          disabled={step.drill === 'clusters'}
         />
         <button type="button" className="btn" disabled={index === 0} onClick={actions.up}>up</button>
         <button type="button" className="btn" disabled={last} onClick={actions.down}>down</button>
@@ -104,7 +111,7 @@ export function StepCard({ step, index, last, actions }: { step: Step; index: nu
           </div>
         ))}
       </div>
-      {step.drill !== 'tracking' && (
+      {step.drill !== 'tracking' && step.drill !== 'clusters' && (
         <div className="mods">
           <div className="mod">
             {/* Shrinking needs a lifetime: while shrink is on, lifetime stays on (the simulation would switch it back on at its default). */}

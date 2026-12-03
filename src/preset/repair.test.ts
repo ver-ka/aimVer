@@ -7,10 +7,20 @@ const NOW = '2026-12-01T10:00:00.000Z';
 const hostile = [null, undefined, 0, 7, NaN, 'gridshot', '', true, [], [1, 2, 3], () => 1, Symbol('x')];
 
 describe('defaultStep', () => {
-  it('is 30 s with default params and no modifiers', () => {
+  it('is 30 s (clusters: its 120 s cap) with default params and no modifiers', () => {
     for (const d of DRILL_IDS) {
-      expect(defaultStep(d)).toEqual({ drill: d, durationMs: 30000, params: DEFAULT_PARAMS[d], modifiers: resolveModifiers(d) });
+      const durationMs = d === 'clusters' ? 120000 : 30000;
+      expect(defaultStep(d)).toEqual({ drill: d, durationMs, params: DEFAULT_PARAMS[d], modifiers: resolveModifiers(d) });
     }
+  });
+  it('a clusters step is always its cap long, and keeps no modifiers', () => {
+    for (const durationMs of [5000, 30000, 120000, 999999, NaN, undefined]) {
+      expect(repairStep({ drill: 'clusters', durationMs }).durationMs).toBe(120000);
+    }
+    const s = repairStep({ drill: 'clusters', params: { total: 60, perWave: 12, distance: 99 }, modifiers: { suddenDeath: true, lifetimeMs: 900 } });
+    expect(s.params).toEqual({ ...DEFAULT_PARAMS.clusters, total: 60, perWave: 12 });
+    expect(s.modifiers).toEqual(resolveModifiers('clusters'));
+    expect(s.modifiers.suddenDeath).toBe(false);
   });
   it('does not share params with the defaults', () => {
     const s = defaultStep('flicks');

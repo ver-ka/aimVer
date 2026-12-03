@@ -14,7 +14,7 @@ import {
 import { presetHash, stepConfig, type Preset } from '../../../../preset';
 import type { Arena } from '../../../../render/arena';
 import { degPerCount } from '../../../../sens';
-import { Run, type DrillId, type RunLog } from '../../../../sim';
+import { Run, type ClustersParams, type DrillId, type RunLog } from '../../../../sim';
 import { analyzeRun, type RunAnalysis } from '../../../../stats';
 import { activeMouse, bestPlaylistTotal, findPreset, savePlaylist, type Settings } from '../../../../store';
 import { CountdownHud, Hud } from '../../../components/Hud';
@@ -203,6 +203,7 @@ function PresetPlayer({ preset, mode }: { preset: Preset; mode: Mode }) {
           <Hud
             drill={hudStep.drill}
             durationMs={hudStep.durationMs}
+            kills={hudStep.drill === 'clusters' ? (hudStep.params as ClustersParams).total : undefined}
             time={time}
             primary={primary}
             secondary={secondary}

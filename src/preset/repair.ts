@@ -1,4 +1,4 @@
-import { DEFAULT_PARAMS, DRILL_IDS, resolveModifiers, resolveParams, type DrillId, type Modifiers } from '../sim';
+import { CLUSTERS_CAP_MS, DEFAULT_PARAMS, DRILL_IDS, resolveModifiers, resolveParams, type DrillId, type Modifiers } from '../sim';
 import { MAX_STEPS, NAME_MAX, PRESET_MAX_MS, STEP_MAX_MS, STEP_MIN_MS, type Preset, type Step } from './types';
 
 const DEFAULT_DURATION_MS = 30000;
@@ -30,8 +30,11 @@ function pick(obj: unknown, keys: readonly string[]): Record<string, unknown> {
   return out;
 }
 
+/** Clusters plays to its count, so its step's length is always its cap. */
+const lengthOf = (drill: DrillId, ms: number): number => (drill === 'clusters' ? CLUSTERS_CAP_MS : ms);
+
 export function defaultStep(drill: DrillId): Step {
-  return { drill, durationMs: DEFAULT_DURATION_MS, params: resolveParams(drill), modifiers: resolveModifiers(drill) };
+  return { drill, durationMs: lengthOf(drill, DEFAULT_DURATION_MS), params: resolveParams(drill), modifiers: resolveModifiers(drill) };
 }
 
 export function repairStep(input: unknown): Step {
@@ -46,10 +49,10 @@ function repairStepUnguarded(input: unknown): Step {
   const d = own(input, 'drill');
   const drill: DrillId = DRILL_IDS.find((id) => id === d) ?? 'gridshot';
   const ms = own(input, 'durationMs');
-  const durationMs =
-    typeof ms === 'number' && Number.isFinite(ms)
-      ? Math.min(STEP_MAX_MS, Math.max(STEP_MIN_MS, Math.round(ms / 1000) * 1000))
-      : DEFAULT_DURATION_MS;
+  const durationMs = lengthOf(
+    drill,
+    typeof ms === 'number' && Number.isFinite(ms) ? Math.min(STEP_MAX_MS, Math.max(STEP_MIN_MS, Math.round(ms / 1000) * 1000)) : DEFAULT_DURATION_MS,
+  );
   const params = resolveParams(drill, pick(own(input, 'params'), Object.keys(DEFAULT_PARAMS[drill])) as never);
   const modifiers = resolveModifiers(drill, pick(own(input, 'modifiers'), MODIFIER_KEYS) as Partial<Modifiers>);
   return { drill, durationMs, params, modifiers };

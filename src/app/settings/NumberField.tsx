@@ -14,8 +14,11 @@ export function NumberField({
   format,
   parse,
   onCommit,
+  disabled = false,
 }: {
   label?: string;
+  /** Shown but fixed (a value that cannot change here). */
+  disabled?: boolean;
   /** Accessible name for a field with no visible label. */
   ariaLabel?: string;
   testId: string;
@@ -32,7 +35,7 @@ export function NumberField({
         inputMode="decimal"
         data-testid={testId}
         value={shown}
-        disabled={value === null}
+        disabled={disabled || value === null}
         onFocus={() => setText(value === null ? '' : format(value))}
         onChange={(e) => {
           setText(e.target.value);

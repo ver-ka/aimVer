@@ -67,13 +67,22 @@ function replaceStep(p: Preset, index: number, step: Step, now: string): Preset 
   return touch(p, p.steps.map((s, i) => (i === index ? step : s)), now);
 }
 
+/**
+ * Keeps the step's length, except to or from clusters (whose length is its cap): such a step gets the
+ * new drill's default length, refused if that would make the preset too long.
+ */
 export function setStepDrill(p: Preset, index: number, drill: DrillId, now: string): Preset {
   if (!has(p, index) || p.steps[index].drill === drill) return p;
-  return replaceStep(p, index, { ...defaultStep(drill), durationMs: p.steps[index].durationMs }, now);
+  const cur = p.steps[index];
+  const fresh = defaultStep(drill);
+  const durationMs = drill === 'clusters' || cur.drill === 'clusters' ? fresh.durationMs : cur.durationMs;
+  if (totalMs(p) - cur.durationMs + durationMs > PRESET_MAX_MS) return p;
+  return replaceStep(p, index, { ...fresh, durationMs }, now);
 }
 
+/** Refused for clusters: its length is its cap. */
 export function setStepDuration(p: Preset, index: number, seconds: number, now: string): Preset {
-  if (!has(p, index) || !Number.isInteger(seconds)) return p;
+  if (!has(p, index) || !Number.isInteger(seconds) || p.steps[index].drill === 'clusters') return p;
   const ms = seconds * 1000;
   if (ms < STEP_MIN_MS || ms > STEP_MAX_MS || totalMs(p) - p.steps[index].durationMs + ms > PRESET_MAX_MS) return p;
   return replaceStep(p, index, { ...p.steps[index], durationMs: ms }, now);
@@ -107,7 +116,7 @@ export function resetStepParam(p: Preset, index: number, key: string, now: strin
 }
 
 export function setStepModifier(p: Preset, index: number, patch: Partial<Modifiers>, now: string): Preset {
-  if (!has(p, index) || p.steps[index].drill === 'tracking') return p;
+  if (!has(p, index) || p.steps[index].drill === 'tracking' || p.steps[index].drill === 'clusters') return p;
   const s = p.steps[index];
   return replaceStep(p, index, repairStep({ ...s, modifiers: { ...s.modifiers, ...patch } }), now);
 }
