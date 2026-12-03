@@ -34,6 +34,8 @@ export interface Arena {
   /** Reads canvas client size and devicePixelRatio. */
   resize(): void;
   setVerticalFov(deg: number): void;
+  /** Shows or hides the turn check's marker: a thin vertical bar in front of the back wall at yaw 0. Allocation-free. */
+  setMarker(visible: boolean): void;
   dispose(): void;
 }
 
@@ -43,6 +45,8 @@ const POOL = Math.max(PARAM_BOUNDS.gridshot.live.max, PARAM_BOUNDS.precision.liv
 const POP_INNER = 0.78;
 const DEG = Math.PI / 180;
 const WALL_Z = -18;
+/** Turn check marker width in world units: about 0.2 degrees seen from the eye. */
+const MARKER_W = 0.06;
 export function createArena(canvas: HTMLCanvasElement): Arena {
   const renderer = new WebGLRenderer({
     canvas,
@@ -100,6 +104,12 @@ export function createArena(canvas: HTMLCanvasElement): Arena {
   );
   frame.position.set(0, 2.85, WALL_Z + 0.04);
   scene.add(frame);
+
+  // turn check marker: straight ahead of the eye at rest, floor to wall top, unlit; hidden until asked for
+  const marker = new Mesh(own(new PlaneGeometry(MARKER_W, 9)), own(new MeshBasicMaterial({ color: theme.blue })));
+  marker.position.set(EYE.x, 4.5, WALL_Z + 0.06);
+  marker.visible = false;
+  scene.add(marker);
 
   // pillars and blocks
   for (const [x, y, z, w, h, d, col] of BLOCKS) {
@@ -186,6 +196,9 @@ export function createArena(canvas: HTMLCanvasElement): Arena {
     setVerticalFov(deg) {
       camera.fov = deg;
       camera.updateProjectionMatrix();
+    },
+    setMarker(visible) {
+      marker.visible = visible;
     },
     dispose() {
       for (const d of disposables) d.dispose();

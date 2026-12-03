@@ -1,6 +1,6 @@
 export * from './types';
 export { mulberry32 } from './rng';
-export { aimDir, rayHitsSphere, anglesTo, normCounts } from './math';
+export { aimDir, rayHitsSphere, anglesTo, normCounts, turnAim } from './math';
 export { Run, type DrillFactory } from './run';
 export { LogWriter, replay, type RunLog } from './log';
 export { throughput, type Trial } from './fitts';

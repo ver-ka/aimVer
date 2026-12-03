@@ -19,6 +19,17 @@ export function normCounts(n: number): number {
   return r > 2147483647 ? 2147483647 : r < -2147483648 ? -2147483648 : r;
 }
 
+/**
+ * One mouse movement applied to an aim, in place: whole counts times `degPerCount`, mouse right
+ * turns yaw down (unwrapped), mouse down turns pitch down, pitch clamped to [-89, 89]. The simulation's
+ * own turn (Run.move); the turn check uses it too, so both turn exactly alike.
+ */
+export function turnAim(aim: Aim, dx: number, dy: number, degPerCount: number): void {
+  const pitch = aim.pitch - normCounts(dy) * degPerCount;
+  aim.yaw -= normCounts(dx) * degPerCount;
+  aim.pitch = pitch > 89 ? 89 : pitch < -89 ? -89 : pitch;
+}
+
 /** Ray from EYE along unit vector `dir` against the target sphere. */
 export function rayHitsSphere(dir: Vec3, t: Target): boolean {
   const cx = t.x - EYE.x;

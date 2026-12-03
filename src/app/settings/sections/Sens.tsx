@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { GAMES, getGame } from '../../../sens';
 import type { Settings } from '../../../store';
 import { updateSettings } from '../../components/useSettings';
@@ -65,6 +66,9 @@ export function SensSection({ s }: { s: Settings }) {
           onCommit={(n) => updateSettings((cur) => setFov(cur, n))}
         />
       )}
+      <Link href="/check" data-testid="check-link" style={{ justifySelf: 'start', color: 'var(--blue)', textDecoration: 'none' }}>
+        check
+      </Link>
     </div>
   );
 }

@@ -26,9 +26,9 @@ export function firstStepHits(preset: Preset, seed: number, n: number): [number,
   return script;
 }
 
-/** The result view's text is labels and numbers: no sentence punctuation, titles or wordy labels. */
-export async function noSentences(page: Page): Promise<void> {
-  const view = page.getByTestId('result');
+/** A view's text (the result view by default) is labels and numbers: no sentence punctuation, titles or wordy labels. */
+export async function noSentences(page: Page, testId = 'result'): Promise<void> {
+  const view = page.getByTestId(testId);
   const text = await view.innerText();
   // a full stop may only sit inside a number
   expect(text).not.toMatch(/\.(?!\d)|!|\?|;/);

@@ -2,7 +2,7 @@ import { createFlicks } from './drills/flicks';
 import { createGridshot } from './drills/gridshot';
 import { createPrecision } from './drills/precision';
 import { createTracking } from './drills/tracking';
-import { normCounts } from './math';
+import { turnAim } from './math';
 import { resolveModifiers, resolveParams, type DrillParamsOf } from './params';
 import { mulberry32 } from './rng';
 import { TICK_MS, type Aim, type DrillId, type DrillLogic, type Modifiers, type RunConfig, type RunResult, type Target } from './types';
@@ -48,10 +48,7 @@ export class Run {
   move(t: number, dx: number, dy: number): void {
     this.advance(t);
     if (this.done) return;
-    const k = this.cfg.degPerCount;
-    const pitch = this.aim.pitch - normCounts(dy) * k;
-    this.aim.yaw -= normCounts(dx) * k;
-    this.aim.pitch = pitch > 89 ? 89 : pitch < -89 ? -89 : pitch;
+    turnAim(this.aim, dx, dy, this.cfg.degPerCount);
   }
 
   down(t: number): boolean {

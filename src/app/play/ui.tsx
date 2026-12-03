@@ -19,7 +19,10 @@ const title: React.CSSProperties = { margin: '0 0 6px', fontSize: 30, color: 'va
 const homeLink: React.CSSProperties = { display: 'inline-block', marginTop: 14, color: 'var(--dim)', textDecoration: 'none', fontSize: 12 };
 const keyStyle: React.CSSProperties = { color: 'var(--fg)', fontWeight: 500 };
 
-/** The arena canvas, the crosshair layer, the HUD, and the overlay or result view (`children`) above them. */
+/**
+ * The arena canvas, the crosshair layer, the HUD, and the overlay or result view (`children`) above them.
+ * `rKey` names what R does in the keys line.
+ */
 export function Stage({
   stage,
   canvas,
@@ -30,6 +33,7 @@ export function Stage({
   stats,
   hud,
   children,
+  rKey = 'restart',
 }: {
   stage: RefObject<HTMLDivElement | null>;
   canvas: RefObject<HTMLCanvasElement | null>;
@@ -40,6 +44,7 @@ export function Stage({
   stats: () => SessionStats | null;
   hud: ReactNode;
   children: ReactNode;
+  rKey?: string;
 }) {
   return (
     <div ref={stage} style={{ ...fill, overflow: 'hidden', userSelect: 'none', background: 'var(--bg2)' }}>
@@ -57,7 +62,7 @@ export function Stage({
       {debug && <DebugOverlay stats={stats} />}
       {children}
       <div className="keys" style={{ position: 'fixed', bottom: 14, left: 20, color: 'var(--dim)', fontSize: 12, pointerEvents: 'none' }}>
-        <b style={keyStyle}>R</b> restart &nbsp; <b style={keyStyle}>F</b> fullscreen &nbsp; <b style={keyStyle}>esc</b>{' '}
+        <b style={keyStyle}>R</b> {rKey} &nbsp; <b style={keyStyle}>F</b> fullscreen &nbsp; <b style={keyStyle}>esc</b>{' '}
         {view === 'playing' ? 'exit' : 'home'}
       </div>
     </div>
