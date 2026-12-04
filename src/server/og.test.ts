@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FIXTURE_NOW, fixtureState } from '../account/fake/fixtures';
-import { loadOgData } from './og';
+import { loadOgData, memoized } from './og';
 
 // Keyless, outside production: the share card reads the fake's fixture (pre-flight N14).
 
@@ -105,12 +105,60 @@ describe('loadOgData with the publishable key', () => {
     for (const s of sent) expect(s.headers.get('apikey')).toBe(KEY);
   });
 
-  it('null for no profile and for a failed read', async () => {
+  it('an unknown player is null; a failed read throws, never taken as unknown', async () => {
     network(() => ({ status: 200, body: null }));
     expect(await loadOgData('me_1')).toBeNull();
     network((path) => (path.endsWith('/profile_page') ? { status: 200, body: PAGE } : { status: 500, body: { message: 'down' } }));
-    expect(await loadOgData('me_1')).toBeNull();
+    await expect(loadOgData('me_1')).rejects.toThrow('profile_bests');
     network(() => ({ status: 503, body: { message: 'down' } }));
-    expect(await loadOgData('me_1')).toBeNull();
+    await expect(loadOgData('me_1')).rejects.toThrow('profile_page');
+    vi.stubGlobal('fetch', () => Promise.reject(new TypeError('fetch failed')));
+    await expect(loadOgData('me_1')).rejects.toThrow();
+  });
+});
+
+describe('memoized', () => {
+  function rig(max = 3) {
+    let t = 0;
+    const calls: string[] = [];
+    let fail = false;
+    const get = memoized(
+      async (k: string) => {
+        calls.push(k);
+        if (fail) throw new Error('down');
+        return `${k}@${t}`;
+      },
+      { ttlMs: 60_000, max, now: () => t },
+    );
+    return { get, calls, tick: (ms: number) => (t += ms), failing: (f: boolean) => (fail = f) };
+  }
+
+  it('keeps an answer for the TTL, then asks again', async () => {
+    const r = rig();
+    expect(await r.get('a')).toBe('a@0');
+    r.tick(59_999);
+    expect(await r.get('a')).toBe('a@0');
+    r.tick(1);
+    expect(await r.get('a')).toBe('a@60000');
+    expect(r.calls).toEqual(['a', 'a']);
+  });
+
+  it('keeps null answers too, but never a throw', async () => {
+    const r = rig();
+    r.failing(true);
+    await expect(r.get('a')).rejects.toThrow('down');
+    r.failing(false);
+    expect(await r.get('a')).toBe('a@0');
+    expect(r.calls).toEqual(['a', 'a']);
+  });
+
+  it('holds at most `max` keys, dropping the oldest', async () => {
+    const r = rig(2);
+    await r.get('a');
+    await r.get('b');
+    await r.get('c');
+    await r.get('b');
+    await r.get('a');
+    expect(r.calls).toEqual(['a', 'b', 'c', 'a']);
   });
 });

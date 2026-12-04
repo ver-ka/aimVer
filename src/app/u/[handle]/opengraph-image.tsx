@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ImageResponse } from 'next/og';
 import type { ReactElement } from 'react';
+import { COUNTRY_CODES } from '../../../account/countries';
 import { normaliseHandle } from '../../../account/handle';
 import { loadOgData } from '../../../server/og';
 import { theme } from '../../../theme';
@@ -14,15 +15,17 @@ import { ogModel, type OgModel } from '../og';
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
 export const alt = 'aimver';
-// Ten minutes: a rename or a new best reaches a fresh unfurl within that, while a link posted
-// widely is drawn (and read from the database) at most once per ten minutes, not once per crawler.
-// The unfurlers keep their own copy for days anyway.
-export const revalidate = 600;
+// Its twin twitter-image.tsx re-exports this file and repeats its route segment config: keep both in step.
 
-/** None at build time: each handle's card is drawn on its first request, then kept as above. */
-export function generateStaticParams(): { handle: string }[] {
-  return [];
-}
+// Drawn on every request the CDN passes on; nothing is kept on the server, so junk handles leave no
+// entries behind. The CDN keeps a player's card ten minutes (a rename or a new best reaches a fresh
+// unfurl within that, and a widely posted link is drawn at most once per ten minutes, not once per
+// crawler; the unfurlers keep their own copy for days anyway) and the wordmark a day. A failed read
+// throws: the error response is never cached, so a failure is never served as "not found".
+export const dynamic = 'force-dynamic';
+
+const CARD_CACHE = 'public, max-age=0, s-maxage=600, stale-while-revalidate=86400';
+const WORDMARK_CACHE = 'public, max-age=0, s-maxage=86400, stale-while-revalidate=86400';
 
 const PAD = 64;
 const GAP = 20;
@@ -31,6 +34,8 @@ const CELL_W = (size.width - 2 * PAD - 3 * GAP) / 4;
 
 /** The flag as a data URI, read from `public/flags` (pre-flight B3: from disk, never over HTTP); null if it cannot be read. */
 async function flagSrc(code: string): Promise<string | null> {
+  // Only a known code becomes a path: nothing else ever reaches the file system.
+  if (!COUNTRY_CODES.includes(code)) return null;
   try {
     const svg = await readFile(join(process.cwd(), 'public', 'flags', `${code}.svg`), 'base64');
     return `data:image/svg+xml;base64,${svg}`;
@@ -114,10 +119,11 @@ function Card({ m, flag }: { m: OgModel; flag: string | null }): ReactElement {
 }
 
 export default async function Image({ params }: { params: Promise<{ handle: string }> }): Promise<ImageResponse> {
-  // loadOgData answers only a well-formed lowercase handle; anything else is no player.
+  // loadOgData answers only a well-formed lowercase handle; anything else is no player. A failed read
+  // throws and is left to propagate (an uncached error response).
   const data = await loadOgData(normaliseHandle((await params).handle));
-  if (data === null) return new ImageResponse(<Wordmark />, size);
+  if (data === null) return new ImageResponse(<Wordmark />, { ...size, headers: { 'cache-control': WORDMARK_CACHE } });
   const m = ogModel(data);
   const flag = m.country === null ? null : await flagSrc(m.country);
-  return new ImageResponse(<Card m={m} flag={flag} />, size);
+  return new ImageResponse(<Card m={m} flag={flag} />, { ...size, headers: { 'cache-control': CARD_CACHE } });
 }

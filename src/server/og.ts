@@ -59,26 +59,45 @@ async function publicReads(): Promise<Backend | null> {
 
 /**
  * Through `profile_page` and `profile_bests` with the publishable key (no session). With no keys
- * outside production: from fixtureState(FIXTURE_NOW). Null for a handle that is not a well-formed
- * lowercase handle, an unknown or banned player, or any failure.
+ * outside production: from fixtureState(FIXTURE_NOW). Null only when there is definitely no player
+ * to show: a handle that is not a well-formed lowercase handle, an unknown or banned player, or
+ * production without keys. A read that fails throws, so a failure is never taken (or cached) as
+ * "not found".
  */
 export async function loadOgData(handle: string): Promise<OgData | null> {
   if (!HANDLE_RE.test(handle)) return null;
-  try {
-    const reads = await publicReads();
-    if (reads === null) return null;
-    const page = await reads.profile(handle);
-    if (!page.ok || page.data === null) return null;
-    const p = page.data.profile;
-    const bests = await reads.bests(p.id);
-    if (!bests.ok) return null;
-    return {
-      handle: p.handle,
-      country: p.country,
-      cm360: p.setup?.cm360 ?? null,
-      bests: bests.data.map((b) => ({ board: b.board, score: b.score, rank: b.rank })),
-    };
-  } catch {
-    return null;
-  }
+  const reads = await publicReads();
+  if (reads === null) return null;
+  const page = await reads.profile(handle);
+  if (!page.ok) throw new Error(`profile_page: ${page.error}`);
+  if (page.data === null) return null;
+  const p = page.data.profile;
+  const bests = await reads.bests(p.id);
+  if (!bests.ok) throw new Error(`profile_bests: ${bests.error}`);
+  return {
+    handle: p.handle,
+    country: p.country,
+    cm360: p.setup?.cm360 ?? null,
+    bests: bests.data.map((b) => ({ board: b.board, score: b.score, rank: b.rank })),
+  };
 }
+
+/**
+ * `load` behind an in-process map of answers by key: each kept `ttlMs`, at most `max` at once (the
+ * oldest dropped first). Only answers are kept; a load that throws is asked again next time.
+ */
+export function memoized<T>(load: (key: string) => Promise<T>, { ttlMs, max, now = Date.now }: { ttlMs: number; max: number; now?: () => number }): (key: string) => Promise<T> {
+  const kept = new Map<string, { at: number; value: T }>();
+  return async (key) => {
+    const hit = kept.get(key);
+    if (hit !== undefined && now() - hit.at < ttlMs) return hit.value;
+    const value = await load(key);
+    kept.delete(key);
+    while (kept.size >= max) kept.delete(kept.keys().next().value!);
+    kept.set(key, { at: now(), value });
+    return value;
+  };
+}
+
+/** loadOgData for the page's metadata: a minute's answers per handle, at most 500 handles. */
+export const cachedOgData = memoized(loadOgData, { ttlMs: 60_000, max: 500 });

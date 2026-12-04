@@ -182,31 +182,35 @@ test.describe('profile', () => {
     expect(og).toMatch(/^http:\/\/localhost:3100\/u\/demo\/opengraph-image(\?|$)/);
     expect(tw).toMatch(/^http:\/\/localhost:3100\/u\/demo\/twitter-image(\?|$)/);
 
-    // Any case reaches the same player; the canonical URL is the lowercase handle.
-    const upper = await (await request.get('/u/DEMO', { headers: bot })).text();
-    expect(/<title>([^<]*)<\/title>/.exec(upper)?.[1]).toBe('demo · aimver');
-    expect(upper).toContain('<meta property="og:url" content="http://localhost:3100/u/demo"/>');
+    // One URL per player: any other case moves, permanently, to the lowercase handle.
+    const upper = await request.get('/u/DEMO', { headers: bot, maxRedirects: 0 });
+    expect(upper.status()).toBe(308);
+    expect(upper.headers()['location']).toBe('/u/demo');
     const missing = await (await request.get('/u/nobody', { headers: bot })).text();
     expect(/<title>([^<]*)<\/title>/.exec(missing)?.[1]).toBe('not found · aimver');
     expect(/<meta property="og:title" content="([^"]*)"/.exec(missing)?.[1]).toBe('not found · aimver');
     expect(missing).not.toContain('og:url');
 
     /** The PNG at an image tag's URL, its path asked of this server (pre-flight B3). */
-    async function png(url: string, name: string): Promise<void> {
+    async function png(url: string, name: string, cache: string): Promise<void> {
       const { pathname, search } = new URL(url);
       const res = await request.get(pathname + search);
       expect(res.status()).toBe(200);
       expect(res.headers()['content-type']).toBe('image/png');
+      expect(res.headers()['cache-control']).toBe(cache);
       const body = await res.body();
       expect([...body.subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
       expect([body.readUInt32BE(16), body.readUInt32BE(20)]).toEqual([1200, 630]);
       expect(body.length).toBeGreaterThan(10_000);
       if (process.env.SCREENS) fs.writeFileSync(path.join(process.env.SCREENS, `og-${name}.png`), body);
     }
-    await png(og!, 'demo');
-    await png(tw!, 'demo-twitter');
-    await png(og!.replace('/u/demo/', '/u/nobody/'), 'nobody');
-    await png(og!.replace('/u/demo/', '/u/%3Cb%3E/'), 'malformed');
+    // A player's card is kept ten minutes by the CDN; the wordmark a day.
+    const card = 'public, max-age=0, s-maxage=600, stale-while-revalidate=86400';
+    const wordmark = 'public, max-age=0, s-maxage=86400, stale-while-revalidate=86400';
+    await png(og!, 'demo', card);
+    await png(tw!, 'demo-twitter', card);
+    await png(og!.replace('/u/demo/', '/u/nobody/'), 'nobody', wordmark);
+    await png(og!.replace('/u/demo/', '/u/%3Cb%3E/'), 'malformed', wordmark);
   });
 
   test('a section that fails says so in place, and retries alone', async ({ page }) => {

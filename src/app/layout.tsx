@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import './globals.css';
 import './ui.css';
-import { siteUrl } from '../server/env';
+import { siteUrl } from '../server/site';
 import { DisplayMarks } from './components/DisplayMarks';
 import { Navbar } from './components/Navbar';
 import { SyncMount } from './components/SyncMount';

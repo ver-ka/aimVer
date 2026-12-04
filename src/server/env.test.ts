@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { bearer, serverDeps, siteUrl } from './env';
+import { bearer, serverDeps } from './env';
 
 const req = (authorization?: string) => new Request('http://localhost/api/tickets', { method: 'POST', headers: authorization === undefined ? {} : { authorization } });
 
@@ -76,25 +76,5 @@ describe('serverDeps', () => {
     expect(c.key).not.toBe(a.key);
     vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://other.supabase.co');
     expect((await serverDeps())!.store).not.toBe(c.store);
-  });
-});
-
-describe('siteUrl', () => {
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
-
-  it('URL when set (Netlify sets it), else the local server', () => {
-    vi.stubEnv('URL', 'https://aimver.gg');
-    expect(siteUrl()).toBe('https://aimver.gg');
-    vi.stubEnv('URL', '');
-    expect(siteUrl()).toBe('http://localhost:3000');
-    vi.stubEnv('URL', undefined);
-    expect(siteUrl()).toBe('http://localhost:3000');
-  });
-
-  it('a URL that does not parse is not used', () => {
-    vi.stubEnv('URL', 'not a url');
-    expect(siteUrl()).toBe('http://localhost:3000');
   });
 });

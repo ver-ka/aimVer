@@ -39,12 +39,6 @@ export async function serverDeps(): Promise<ServerDeps | null> {
   };
 }
 
-/** The site's own origin, for absolute links in share tags: `URL` (Netlify sets it to the site's main address), else the local server. */
-export function siteUrl(): string {
-  const url = process.env.URL;
-  return url && URL.canParse(url) ? url : 'http://localhost:3000';
-}
-
 /** The token of an `Authorization: Bearer <token>` header, or null. */
 export function bearer(request: Request): string | null {
   const m = /^Bearer +(\S+) *$/i.exec(request.headers.get('authorization') ?? '');

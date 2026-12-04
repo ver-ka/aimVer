@@ -1,10 +1,13 @@
+import type { Metadata } from 'next';
 import { COUNTRY_CODES } from '../../account/countries';
+import { HANDLE_RE, normaliseHandle } from '../../account/handle';
 import { formatScore } from '../../game/setup';
 import type { OgData } from '../../server/og';
 import { formatCm360 } from '../settings/logic';
 import { boardLabel } from './logic';
 
-// The share card's text, from the profile's public data. Pure; the image (opengraph-image.tsx) lays it out.
+// The share card's text and the profile's share tags, from the profile's public data. Pure (the
+// reads are passed in); the image (opengraph-image.tsx) lays the card out.
 
 /** Bests a card has room for. */
 const CELLS_MAX = 4;
@@ -28,5 +31,31 @@ export function ogModel(d: OgData): OgModel {
     country: d.country !== null && COUNTRY_CODES.includes(d.country) ? d.country : null,
     cm360: d.cm360 === null ? null : formatCm360(d.cm360),
     cells,
+  };
+}
+
+const NOT_FOUND: Metadata = { title: 'not found · aimver' };
+/** A read failed: no claim either way about the player, and no share tags. */
+const UNKNOWN: Metadata = { title: 'aimver' };
+
+/**
+ * The tags of /u/<raw>: a shown player's title, Open Graph and Twitter card; `not found · aimver` for
+ * a malformed handle or no such player (never echoing the input); plain `aimver` when the read fails.
+ */
+export async function profileMetadata(raw: string, load: (handle: string) => Promise<OgData | null>): Promise<Metadata> {
+  const handle = normaliseHandle(raw);
+  if (!HANDLE_RE.test(handle)) return NOT_FOUND;
+  let data: OgData | null;
+  try {
+    data = await load(handle);
+  } catch {
+    return UNKNOWN;
+  }
+  if (data === null) return NOT_FOUND;
+  const title = `${data.handle} · aimver`;
+  return {
+    title,
+    openGraph: { title, type: 'profile', url: `/u/${data.handle}` },
+    twitter: { card: 'summary_large_image' },
   };
 }

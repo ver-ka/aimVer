@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
+import { permanentRedirect } from 'next/navigation';
 import { HANDLE_RE, normaliseHandle } from '../../../account/handle';
-import { loadOgData } from '../../../server/og';
+import { cachedOgData } from '../../../server/og';
+import { profileMetadata } from '../og';
 import { ProfileClient } from './ProfileClient';
 
 // A player's public profile at /u/<handle>. The page reads the account in the browser (the fake
@@ -8,24 +10,16 @@ import { ProfileClient } from './ProfileClient';
 
 type Props = { params: Promise<{ handle: string }> };
 
-const NOT_FOUND: Metadata = { title: 'not found · aimver' };
-
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   // Only a shown player's handle reaches the tags: anything else is not found, and never echoed.
-  const handle = normaliseHandle((await params).handle);
-  if (!HANDLE_RE.test(handle)) return NOT_FOUND;
-  const data = await loadOgData(handle);
-  if (data === null) return NOT_FOUND;
-  const title = `${data.handle} · aimver`;
-  return {
-    title,
-    openGraph: { title, type: 'profile', url: `/u/${data.handle}` },
-    twitter: { card: 'summary_large_image' },
-  };
+  return profileMetadata((await params).handle, cachedOgData);
 }
 
 export default async function ProfilePage({ params }: Props) {
   const { handle } = await params;
+  // One URL per player: a well-formed handle in another case (or with spaces around it) moves to its own.
+  const canonical = normaliseHandle(handle);
+  if (HANDLE_RE.test(canonical) && canonical !== handle) permanentRedirect(`/u/${canonical}`);
   // Keyed: another player's page starts from loading, never showing the last one's.
   return <ProfileClient key={handle} handle={handle} />;
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BOARDS } from '../../account/boards';
 import type { OgData } from '../../server/og';
-import { ogModel } from './og';
+import { ogModel, profileMetadata } from './og';
 
 const [, grid30, grid60, flicks15, , , , , , , tracking30, , clusters] = BOARDS;
 
@@ -55,5 +55,33 @@ describe('ogModel', () => {
     expect(m.country).toBe('us');
     expect(ogModel(data({ country: null })).country).toBeNull();
     expect(ogModel(data({ country: 'zz' })).country).toBeNull();
+  });
+});
+
+describe('profileMetadata', () => {
+  const asked: string[] = [];
+  const load = async (h: string) => {
+    asked.push(h);
+    if (h === 'down') throw new Error('failed');
+    return h === 'demo' ? data() : null;
+  };
+
+  it("a player's title, open graph and twitter card, from any case", async () => {
+    expect(await profileMetadata('DEMO', load)).toEqual({
+      title: 'demo · aimver',
+      openGraph: { title: 'demo · aimver', type: 'profile', url: '/u/demo' },
+      twitter: { card: 'summary_large_image' },
+    });
+  });
+
+  it('not found for no player, and for a malformed handle without a read', async () => {
+    asked.length = 0;
+    expect(await profileMetadata('nobody', load)).toEqual({ title: 'not found · aimver' });
+    for (const h of ['ab', '<b>', 'd\u0131mo', 'a'.repeat(17)]) expect(await profileMetadata(h, load)).toEqual({ title: 'not found · aimver' });
+    expect(asked).toEqual(['nobody']);
+  });
+
+  it('a failed read is not "not found": plain aimver, no share tags', async () => {
+    expect(await profileMetadata('down', load)).toEqual({ title: 'aimver' });
   });
 });
