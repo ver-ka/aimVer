@@ -1,9 +1,13 @@
 'use client';
 
-import { useState } from 'react';
+import Link from 'next/link';
+import { useState, type RefObject } from 'react';
 import type { FinderResultView, FinderStartView, RangeText, SensRowView } from '../../finder';
+import { CHECK_HUD } from '../check/turn';
+import { settingsHref } from '../settings/logic';
 
-// The finder's screens: start, result, and the pause over the arena. Labels and numbers only.
+// The finder's screens: start, result, the turn check (its HUD, its pause, no match), and the pause over
+// the arena. Labels and numbers only.
 // Styles: `.fd-*` in ui.css.
 
 /** A range, open ends marked: `<22.1 – 41.3`. */
@@ -66,6 +70,11 @@ export function FinderStart(props: { view: FinderStartView | null; ready: boolea
               {v.inGame}
             </span>
           )}
+          {v?.raw && (
+            <span className={v.raw === 'raw off' ? 'fd-raw fd-warn' : 'fd-raw'} data-testid="finder-raw">
+              {v.raw}
+            </span>
+          )}
         </span>
       </div>
       <div className="fd-stats">
@@ -86,6 +95,14 @@ export function FinderStart(props: { view: FinderStartView | null; ready: boolea
             )}
           </b>
         </div>
+        {v?.days && (
+          <div className="fd-stat">
+            <span className="rv-label">days</span>
+            <b className="fd-dim" data-testid="finder-days">
+              {v.days}
+            </b>
+          </div>
+        )}
       </div>
       <div className="fd-ctl">
         <button type="button" className="rv-restart fd-go" data-testid="finder-go" disabled={!props.ready || !v} onClick={props.onStart}>
@@ -175,8 +192,25 @@ export function FinderResult(props: {
             {v.edge}
           </span>
         )}
-        <span className="rv-len" data-testid="finder-pooled">
-          pooled {v.sessions}
+        {v.early && (
+          <span className="fd-mark-early" data-testid="finder-early">
+            early
+          </span>
+        )}
+        {v.rawOff && (
+          <span className="fd-mark-raw" data-testid="finder-rawoff">
+            raw off
+          </span>
+        )}
+        <span className="fd-tail">
+          {v.days && (
+            <span className="fd-dim" data-testid="finder-days">
+              {v.days}
+            </span>
+          )}
+          <span className="rv-len" data-testid="finder-pooled">
+            pooled {v.sessions}
+          </span>
         </span>
       </header>
       <div className="fd-main">
@@ -293,5 +327,119 @@ export function FinderPaused(props: { place: string; ready: boolean; onResume: (
         </button>
       </div>
     </div>
+  );
+}
+
+const { box: hudBox, label: hudLabel, value: hudValue, big: hudBig } = CHECK_HUD;
+const actionKey: React.CSSProperties = { color: 'var(--hud-key, var(--fg))', fontWeight: 500 };
+
+/**
+ * The finder's turn check over the arena, in /check's HUD style: `turned` (degrees, unwrapped, written
+ * by the check into `turned`) against the goal of `360`, and the actions' keys. Stays mounted (hidden
+ * outside the check) so its ref holds.
+ */
+export function TurnHud({ turned, hidden, actions }: { turned: RefObject<HTMLElement | null>; hidden: boolean; actions: boolean }) {
+  return (
+    <>
+      <div style={{ ...hudBox, display: hidden ? 'none' : hudBox.display }} data-testid="finder-check">
+        <div style={hudLabel}>
+          turned
+          <b ref={turned} style={hudBig} data-testid="finder-check-turned">
+            0.0
+          </b>
+        </div>
+        <div style={hudLabel}>
+          goal
+          <b style={hudValue} data-testid="finder-check-goal">
+            360
+          </b>
+        </div>
+      </div>
+      {!hidden && actions && (
+        <div className="fd-checkkeys" data-testid="finder-check-actions">
+          <span>
+            <b style={actionKey}>enter</b> match
+          </span>
+          <span>
+            <b style={actionKey}>N</b> no match
+          </span>
+          <span>
+            <b style={actionKey}>S</b> skip
+          </span>
+        </div>
+      )}
+    </>
+  );
+}
+
+/**
+ * Over the arena when the check loses its lock: click to turn again (a fresh zero) once a new lock can
+ * be had, or decide here: `match` and `skip` take a new lock and go on to the warm-up.
+ */
+export function FinderCheckPaused(props: {
+  ready: boolean;
+  onResume: () => void;
+  onMatch: () => void;
+  onNoMatch: () => void;
+  onSkip: () => void;
+  onQuit: () => void;
+}) {
+  const stop = (fn: () => void) => (ev: React.MouseEvent) => {
+    ev.stopPropagation();
+    fn();
+  };
+  return (
+    <div data-testid="finder-check-paused" className="fd-pause" onClick={props.ready ? props.onResume : undefined} style={{ cursor: props.ready ? 'pointer' : 'default' }}>
+      <div className="fd-pausebox">
+        <h1>check</h1>
+        <p className="fd-resume" data-testid="finder-check-resume">
+          {props.ready ? (
+            <>
+              <b>click</b> to resume
+            </>
+          ) : (
+            '-'
+          )}
+        </p>
+        <div className="fd-checkbtns">
+          <button type="button" className="rv-restart" data-testid="finder-check-match" disabled={!props.ready} onClick={stop(props.onMatch)}>
+            match
+          </button>
+          <button type="button" className="rv-restart" data-testid="finder-check-nomatch" onClick={stop(props.onNoMatch)}>
+            no match
+          </button>
+          <button type="button" className="fd-quit" data-testid="finder-check-skip" disabled={!props.ready} onClick={stop(props.onSkip)}>
+            skip
+          </button>
+        </div>
+        <button type="button" className="fd-quit" data-testid="finder-check-quit" onClick={stop(props.onQuit)}>
+          quit
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** After `no match`: the settings tabs to fix it in, and back to the start. */
+export function FinderNoMatch({ onBack }: { onBack: () => void }) {
+  return (
+    <main className="page fd" data-testid="finder-nomatch">
+      <header className="rv-head">
+        <h1 data-testid="finder-state">no match</h1>
+      </header>
+      <div className="fd-links">
+        <Link href={settingsHref('sens')} className="rv-restart fd-link" data-testid="finder-nomatch-sens">
+          sens
+        </Link>
+        <Link href={settingsHref('mouse')} className="rv-restart fd-link" data-testid="finder-nomatch-mouse">
+          mouse
+        </Link>
+      </div>
+      <div className="fd-ctl">
+        <button type="button" className="fd-quiet" data-testid="finder-nomatch-back" onClick={onBack}>
+          back
+        </button>
+      </div>
+    </main>
   );
 }

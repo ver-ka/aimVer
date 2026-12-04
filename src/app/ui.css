@@ -354,10 +354,33 @@ input[aria-invalid='true'] { border-color: var(--red); outline: 1px solid var(--
 .fd-resume b { color: var(--overlay-key, var(--blue)); font-weight: 500; }
 .fd-quit { margin-top: 14px; font: inherit; font-size: 12px; color: var(--overlay-dim, var(--dim)); background: none; border: 0; cursor: pointer; }
 .fd-quit:hover { color: var(--overlay-fg, var(--fg)); }
+.fd-quit:disabled { opacity: 0.5; cursor: default; }
+/* The setup marks: raw on in the label style, raw off in the warning token; days and early dim. */
+.fd-raw { color: var(--dim); font-size: 14px; }
+.fd-raw.fd-warn { color: var(--yellow); }
+.fd-stat b.fd-dim { color: var(--dim); }
+.fd-mark-early { color: var(--dim); font-size: 20px; }
+.fd-mark-raw { color: var(--yellow); font-size: 20px; }
+.fd .rv-head .fd-tail { display: flex; gap: 16px; align-items: baseline; margin-left: auto; }
+.fd-tail .fd-dim { color: var(--dim); font-size: 15px; white-space: nowrap; }
+.fd .rv-head .fd-tail .rv-len { margin-left: 0; white-space: nowrap; }
+/* The turn check: its actions' keys at the bottom centre over the arena, its pause's buttons, no match's links. */
+.fd-checkkeys {
+  position: fixed; bottom: 52px; left: 50%; transform: translateX(-50%);
+  display: flex; gap: 28px; white-space: nowrap; pointer-events: none;
+  font-size: 15px; color: var(--hud-word, var(--dim));
+  text-shadow: 1px 0 var(--hud-halo, var(--bg2)), -1px 0 var(--hud-halo, var(--bg2)), 0 1px var(--hud-halo, var(--bg2)), 0 -1px var(--hud-halo, var(--bg2)), 0 0 2px var(--hud-halo, var(--bg2));
+}
+.fd-checkbtns { display: flex; gap: 14px; justify-content: center; align-items: center; margin-top: 20px; }
+.fd-checkbtns .fd-quit { margin-top: 0; font-size: 14px; padding: 6px 8px; }
+.fd-checkbtns .rv-restart:disabled { opacity: 0.5; cursor: default; }
+.fd-links { display: flex; flex-wrap: wrap; gap: 16px; margin: 0 0 44px; }
+.fd-link { display: inline-block; padding: 8px 32px; font-size: 16px; text-decoration: none; }
 
 /* On a narrow screen the countdown drops below the HUD instead of over it (the cue's top is inline). */
 @media (max-width: 600px) {
   .fd-cue > div { top: 76px !important; }
+  .fd-checkkeys { gap: 18px; font-size: 13px; bottom: 56px; }
 }
 
 @media (max-width: 820px) {

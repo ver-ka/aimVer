@@ -3,11 +3,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { startFinder, type FinderEnd } from '../../game/finder';
 import { runVerticalFov } from '../../game/setup';
+import { TurnCheck } from '../../game/turncheck';
 import {
   BETWEEN_BLOCKS_MS,
   FinderBlock,
   blockConfig,
   blockLabel,
+  checkDue,
+  distinctDays,
   newProgress,
   nextPlan,
   planFor,
@@ -19,35 +22,43 @@ import {
   type FinderProgress,
   type FinderStep,
   type PlayerContext,
+  type PoolMarks,
   type SessionPlan,
+  type SetupKey,
 } from '../../finder';
 import type { Arena } from '../../render/arena';
 import { degPerCount } from '../../sens';
 import {
   activeMouse,
   clearFinder,
+  clearPassedCheck,
   currentSessions,
   listFinderSessions,
+  loadPassedCheck,
   saveBlockLog,
   saveFinderSession,
+  savePassedCheck,
   type FinderSession,
   type Settings,
 } from '../../store';
+import { startCheck } from '../check/turn';
 import { FinderHud, StartCue } from '../components/Hud';
 import { getSettings, updateSettings, useSettings } from '../components/useSettings';
 import { elementsOrUnlock, lockForRun, randomSeed, sessionDeps, usePlayEngine, type Engine } from '../play/engine';
 import { Stage } from '../play/ui';
 import { setCm360 } from '../settings/logic';
 import { parseFinderMode, type FinderMode } from './mode';
-import { FinderPaused, FinderResult, FinderStart } from './views';
+import { FinderCheckPaused, FinderNoMatch, FinderPaused, FinderResult, FinderStart, TurnHud } from './views';
 import { SaveQueue, computeResult } from './finish';
 import type { Target } from '../../sim';
 
-// The sens finder page: the start screen, the session over the arena (warm-up, ten blind blocks with
+// The sens finder page: the start screen, the turn check when one is due (before the first session and
+// after a dpi, cm/360 or game change), the session over the arena (warm-up, ten blind blocks with
 // countdowns, a pause on Esc or a lost lock), and the result. Sessions and block logs are saved in the
 // finder's own database once a session is complete; an unfinished session is never saved.
 
-type View = 'start' | 'playing' | 'paused' | 'result';
+/** `check` turns under the lock; `checkpaused` is the check after its lock went; `nomatch` a page. */
+type View = 'start' | 'check' | 'checkpaused' | 'nomatch' | 'playing' | 'paused' | 'result';
 
 interface Shown {
   est: FinderEstimate | null;
@@ -55,6 +66,7 @@ interface Shown {
   rows: SensRow[];
   sessions: number;
   ctx: PlayerContext;
+  marks: PoolMarks;
 }
 
 function readFinderMode(): FinderMode {
@@ -63,6 +75,11 @@ function readFinderMode(): FinderMode {
 
 function playerOf(s: Settings): PlayerContext {
   return { gameId: s.gameId, dpi: activeMouse(s).dpi, cm360: s.cm360 };
+}
+
+/** What a turn check is passed at, from settings. */
+function setupOf(s: Settings): SetupKey {
+  return { dpi: activeMouse(s).dpi, cm360: s.cm360, gameId: s.gameId };
 }
 
 const NO_TARGETS: readonly Target[] = [];
@@ -83,6 +100,9 @@ export default function FinderClient() {
   const note = useRef<HTMLElement>(null);
   /** The session being played, and the settings it started under (a resume keeps them). */
   const playRef = useRef<{ progress: FinderProgress; settings: Settings } | null>(null);
+  const turned = useRef<HTMLElement>(null);
+  /** The session waiting on the turn check, the settings the check runs at, and the check's lock. */
+  const pendingRef = useRef<{ plan: SessionPlan; settings: Settings; runId: number; raw: boolean; check: TurnCheck | null } | null>(null);
 
   const [view, setView] = useState<View>('start');
   const [sessions, setSessions] = useState<FinderSession[] | null>(null);
@@ -95,7 +115,12 @@ export default function FinderClient() {
   const [canResume, setCanResume] = useState(false);
   const saverRef = useRef<SaveQueue | null>(null);
   const saver = (): SaveQueue => {
-    saverRef.current ??= new SaveQueue({ session: saveFinderSession, log: saveBlockLog, clear: clearFinder });
+    // A reset clears the passed turn check with the sessions.
+    const clear = (): Promise<boolean> => {
+      clearPassedCheck();
+      return clearFinder();
+    };
+    saverRef.current ??= new SaveQueue({ session: saveFinderSession, log: saveBlockLog, clear });
     return saverRef.current;
   };
 
@@ -136,10 +161,10 @@ export default function FinderClient() {
     const meta = { id: crypto.randomUUID(), at: new Date().toISOString(), mouseId: mouse.id, dpi: mouse.dpi, gameId: s.gameId };
     const r = computeResult(progress, meta, currentSessions(before));
     if (!r) {
-      setShown({ est: null, rows: [], sessions: 0, ctx: playerOf(s) });
+      setShown({ est: null, rows: [], sessions: 0, ctx: playerOf(s), marks: { days: 0, rawOff: false } });
       return;
     }
-    setShown({ est: r.est, rows: r.rows, sessions: r.pooled, ctx: playerOf(s) });
+    setShown({ est: r.est, rows: r.rows, sessions: r.pooled, ctx: playerOf(s), marks: r.marks });
     if (await saver().save(r.rec, progress)) setSessions((cur) => [...(cur ?? before), r.rec]);
   }, []);
 
@@ -172,9 +197,12 @@ export default function FinderClient() {
     [engineRef, finish],
   );
 
-  /** Plays the session from where its progress stands, under a lock just taken. */
+  /**
+   * Plays the session from where its progress stands, under a lock just taken (`freshLock`), or held
+   * on from the turn check.
+   */
   const play = useCallback(
-    (e: Engine, runId: number, raw: boolean) => {
+    (e: Engine, runId: number, raw: boolean, freshLock = true) => {
       const p = playRef.current;
       if (!p) return;
       const els = elementsOrUnlock(e, { stepEl, countEl, cue, note });
@@ -196,7 +224,7 @@ export default function FinderClient() {
           },
         },
         (end) => onEnd(end, runId),
-        { freshLock: true, warmupStart: s.start, countdownMs: mode.cd ?? BETWEEN_BLOCKS_MS },
+        { freshLock, warmupStart: s.start, countdownMs: mode.cd ?? BETWEEN_BLOCKS_MS },
       );
     },
     [mode, onEnd],
@@ -220,18 +248,146 @@ export default function FinderClient() {
     [engineRef, mode, play, setRawMissing],
   );
 
+  /** The check lost its lock: its pause, which offers a new lock once the browser will grant one. */
+  const checkLost = useCallback(
+    (e: Engine) => {
+      e.running = null;
+      if (crosshair.current) crosshair.current.style.visibility = 'hidden';
+      setCanResume(false);
+      setView('checkpaused');
+      setTimeout(() => {
+        if (engineRef.current === e) setCanResume(true);
+      }, RELOCK_MS);
+    },
+    [engineRef],
+  );
+
+  /** Runs the turn check for the pending session under a lock just taken: the marker, no targets, a fresh zero. */
+  const runCheck = useCallback(
+    (e: Engine, runId: number, raw: boolean) => {
+      const p = pendingRef.current;
+      if (!p) return;
+      const els = elementsOrUnlock(e, { turned });
+      if (!els) return;
+      const dpi = activeMouse(p.settings).dpi;
+      const check = new TurnCheck(degPerCount(p.settings.cm360, dpi), dpi);
+      pendingRef.current = { ...p, runId, raw, check };
+      e.arena.setTargets(NO_TARGETS);
+      e.arena.setMarker(true);
+      if (crosshair.current) crosshair.current.style.visibility = '';
+      setView('check');
+      e.running = startCheck(e, check, els, () => {
+        if (engineRef.current === e && e.runId === runId) checkLost(e);
+      });
+    },
+    [checkLost, engineRef],
+  );
+
+  /** Takes the lock (inside the click) and opens the turn check in place of `plan`'s warm-up. */
+  const beginCheck = useCallback(
+    async (plan: SessionPlan) => {
+      const s = getSettings();
+      showStage(true);
+      const locked = await lockForRun(engineRef, stage.current, crosshair.current, s);
+      if (!locked) {
+        showStage(false);
+        return;
+      }
+      setRawMissing(!locked.raw);
+      setUsed(false);
+      pendingRef.current = { plan, settings: s, runId: locked.runId, raw: locked.raw, check: null };
+      runCheck(locked.e, locked.runId, locked.raw);
+    },
+    [engineRef, runCheck, setRawMissing],
+  );
+
+  /** Starts `plan`: through the turn check when one is due at the current settings, else straight to its warm-up. */
+  const startPlan = useCallback(
+    (plan: SessionPlan) => {
+      const due = mode.turnCheck && checkDue(loadPassedCheck(), setupOf(getSettings()));
+      void (due ? beginCheck(plan) : begin(plan));
+    },
+    [begin, beginCheck, mode],
+  );
+
+  /** From the check to the warm-up of the pending session, on the lock `e` holds (`match` stores the pass first). */
+  const checkToWarmup = useCallback(
+    (e: Engine, runId: number, raw: boolean, pass: boolean, freshLock: boolean) => {
+      const p = pendingRef.current;
+      if (!p) return;
+      pendingRef.current = null;
+      if (pass) savePassedCheck(setupOf(p.settings));
+      e.arena.setMarker(false);
+      playRef.current = { progress: newProgress(p.plan, p.settings.cm360, mode.lengths), settings: p.settings };
+      play(e, runId, raw, freshLock);
+    },
+    [mode, play],
+  );
+
+  /** `match` or `skip` from the running check (a key): the warm-up follows under the same lock. */
+  const onCheckGo = useCallback(
+    (pass: boolean) => {
+      const e = engineRef.current;
+      const p = pendingRef.current;
+      if (!e || !p || !e.running || e.runId !== p.runId) return;
+      e.running.abort(true);
+      e.running = null;
+      checkToWarmup(e, p.runId, p.raw, pass, false);
+    },
+    [checkToWarmup, engineRef],
+  );
+
+  /** `match` or `skip` from the check's pause (a click): takes a new lock, then the warm-up. */
+  const onCheckPausedGo = useCallback(
+    async (pass: boolean) => {
+      const p = pendingRef.current;
+      if (!p) return;
+      const locked = await lockForRun(engineRef, stage.current, crosshair.current, p.settings);
+      if (!locked) return;
+      if (!locked.raw) setRawMissing(true);
+      checkToWarmup(locked.e, locked.runId, locked.raw, pass, true);
+    },
+    [checkToWarmup, engineRef, setRawMissing],
+  );
+
+  /** Turning again from the check's pause: a new lock and a fresh zero. */
+  const onCheckResume = useCallback(async () => {
+    const p = pendingRef.current;
+    if (!p) return;
+    const locked = await lockForRun(engineRef, stage.current, crosshair.current, p.settings);
+    if (!locked) return;
+    if (!locked.raw) setRawMissing(true);
+    runCheck(locked.e, locked.runId, locked.raw);
+  }, [engineRef, runCheck, setRawMissing]);
+
+  /** Leaves the check (releasing the lock) for `next`: the no-match page or the start. Nothing is stored. */
+  const leaveCheck = useCallback(
+    (next: 'nomatch' | 'start') => {
+      const e = engineRef.current;
+      e?.running?.abort();
+      if (e) {
+        e.running = null;
+        e.arena.setMarker(false);
+      }
+      pendingRef.current = null;
+      showStage(false);
+      setView(next);
+    },
+    [engineRef],
+  );
+
   const seedFor = useCallback((count: number) => (mode.e2e ? (mode.seed + count) >>> 0 : randomSeed()), [mode]);
 
   const onStart = useCallback(() => {
     if (!sessions) return;
-    void begin(planFor(getSettings().cm360, pooled, seedFor(sessions.length)));
-  }, [begin, pooled, seedFor, sessions]);
+    startPlan(planFor(getSettings().cm360, pooled, seedFor(sessions.length)));
+  }, [startPlan, pooled, seedFor, sessions]);
 
   const onNext = useCallback(() => {
     const est = shown?.est;
     const count = sessions?.length ?? 0;
-    void begin(est ? nextPlan(est.next, seedFor(count)) : planFor(getSettings().cm360, pooled, seedFor(count)));
-  }, [begin, pooled, seedFor, sessions, shown]);
+    startPlan(est ? nextPlan(est.next, seedFor(count)) : planFor(getSettings().cm360, pooled, seedFor(count)));
+  }, [startPlan, pooled, seedFor, sessions, shown]);
 
   const onResume = useCallback(async () => {
     const p = playRef.current;
@@ -267,10 +423,27 @@ export default function FinderClient() {
   }, [shown]);
 
   // F fullscreen and ` the debug overlay while the arena shows. Esc is the browser's: it releases the
-  // lock, which pauses.
+  // lock, which pauses. In the turn check: enter match, N no match, S skip, R or space a fresh zero.
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
-      if (view !== 'playing' && view !== 'paused') return;
+      if (view !== 'playing' && view !== 'paused' && view !== 'check' && view !== 'checkpaused') return;
+      if (view === 'check' && !ev.repeat) {
+        const act =
+          ev.code === 'Enter' || ev.code === 'NumpadEnter'
+            ? () => onCheckGo(true)
+            : ev.code === 'KeyS'
+              ? () => onCheckGo(false)
+              : ev.code === 'KeyN'
+                ? () => leaveCheck('nomatch')
+                : ev.code === 'KeyR' || ev.code === 'Space'
+                  ? () => pendingRef.current?.check?.reset()
+                  : null;
+        if (act) {
+          ev.preventDefault();
+          act();
+          return;
+        }
+      }
       if (ev.code === 'Backquote') setDebug((d) => !d);
       else if (ev.code === 'KeyF') {
         if (document.fullscreenElement) void document.exitFullscreen();
@@ -279,13 +452,25 @@ export default function FinderClient() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [view]);
+  }, [view, onCheckGo, leaveCheck]);
 
   const stats = useCallback(() => engineRef.current?.running?.stats() ?? null, [engineRef]);
 
-  const start = settings && sessions ? startView(settings.cm360, playerOf(settings), currentSessions(sessions).length, pooled.length > 0 ? pooled[pooled.length - 1].result : null) : null;
-  const result = shown?.est ? resultView(shown.est, shown.rows, shown.ctx, shown.sessions) : null;
-  const arena = view === 'playing' || view === 'paused';
+  const start =
+    settings && sessions
+      ? startView(
+          settings.cm360,
+          playerOf(settings),
+          currentSessions(sessions).length,
+          pooled.length > 0 ? pooled[pooled.length - 1].result : null,
+          distinctDays(pooled),
+          ready ? !rawMissing : null,
+        )
+      : null;
+  const result = shown?.est ? resultView(shown.est, shown.rows, shown.ctx, shown.sessions, shown.marks) : null;
+  const checking = view === 'check' || view === 'checkpaused';
+  const arena = view === 'playing' || view === 'paused' || checking;
+  const live = view === 'playing' || view === 'check';
   const place = step.kind === 'warmup' ? 'warm-up' : `block ${blockLabel(step.index)}`;
 
   return (
@@ -294,18 +479,24 @@ export default function FinderClient() {
       {view === 'result' && (
         <FinderResult view={result} computing={shown === null} used={used} onUse={onUse} onNext={onNext} onReset={() => void onReset()} />
       )}
+      {view === 'nomatch' && <FinderNoMatch onBack={() => setView('start')} />}
       <div ref={shell} style={{ visibility: arena ? 'visible' : 'hidden' }} data-testid="finder-stage">
         <Stage
           stage={stage}
           canvas={canvas}
           crosshair={crosshair}
-          view={view === 'playing' ? 'playing' : 'overlay'}
+          view={live ? 'playing' : 'overlay'}
           rawMissing={rawMissing && arena}
           debug={debug && arena}
           stats={stats}
-          rKey={null}
-          escKey={view === 'playing' ? 'pause' : null}
-          hud={<FinderHud warmup={step.kind === 'warmup'} step={stepEl} count={countEl} hidden={!arena} />}
+          rKey={view === 'check' ? 'reset' : null}
+          escKey={live ? 'pause' : null}
+          hud={
+            <>
+              <FinderHud warmup={step.kind === 'warmup'} step={stepEl} count={countEl} hidden={!arena || checking} />
+              <TurnHud turned={turned} hidden={!checking} actions={view === 'check'} />
+            </>
+          }
           cue={
             <div className="fd-cue">
               <StartCue cue={cue} note={note} countdown={countdownCue} visible={view === 'playing'} />
@@ -313,6 +504,16 @@ export default function FinderClient() {
           }
         >
           {view === 'paused' && <FinderPaused place={place} ready={ready && canResume} onResume={() => void onResume()} onQuit={onQuit} />}
+          {view === 'checkpaused' && (
+            <FinderCheckPaused
+              ready={ready && canResume}
+              onResume={() => void onCheckResume()}
+              onMatch={() => void onCheckPausedGo(true)}
+              onNoMatch={() => leaveCheck('nomatch')}
+              onSkip={() => void onCheckPausedGo(false)}
+              onQuit={() => leaveCheck('start')}
+            />
+          )}
         </Stage>
       </div>
     </>
