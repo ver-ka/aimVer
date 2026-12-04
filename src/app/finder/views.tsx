@@ -180,7 +180,7 @@ export function FinderResult(props: {
         </span>
       </header>
       <div className="fd-main">
-        <div className={v.value === null ? 'fd-nums fd-wide' : 'fd-nums'}>
+        <div className={v.value === null || v.pick ? 'fd-nums fd-wide' : 'fd-nums'}>
           <div>
             <span className="rv-label">cm/360</span>
             {v.value !== null ? (
