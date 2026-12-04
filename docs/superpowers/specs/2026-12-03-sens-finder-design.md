@@ -219,10 +219,10 @@ Owner: "do 2 and 3", from the builder's proposals: a setup check (raw input mark
 
 - **Where the pass is kept.** localStorage, `aimver.finder.check.v1` (dpi, cm/360, game), beside the settings: it is not a session, and `aimver-finder` keeps its version 1. `reset` clears it with the sessions. The comparison is exact on all three.
 - **Every session start.** `again` and `continue` check too, not only `start`: a `use` changes cm/360, so the next session opens on the check.
-- **The check's controls.** The lock is held while turning, so the actions are keys, shown at the bottom centre: `enter` match, `N` no match, `S` skip; `R` or space puts the zero back as on /check. The HUD shows `turned` and `goal` `360`. Esc pauses the check: `check` with `click to resume` (a fresh zero), `match`, `no match`, `skip` and `quit`; `match` and `skip` from there take a new lock. The loop is /check's own (`startCheck`, now in `src/app/check/turn.ts`).
+- **The check's controls.** The lock is held while turning, so the actions are keys, shown at the bottom centre: `enter` match, `N` no match, `S` skip; `R` or space puts the zero back as on /check. The HUD shows `turned` and `goal` `360`. Esc pauses the check: `check` with `click to resume` (a fresh zero), `match`, `no match`, `skip` and `quit`; `match` and `skip` from there take a new lock, and the same keys work there. Chords (ctrl, cmd, alt) are left to the browser. A pass storage refuses holds for the page. The loop is /check's own (`startCheck`, now in `src/app/check/turn.ts`).
 - **No match.** `no match`, the links `sens` and `mouse` (`/settings?tab=sens`, `/settings?tab=mouse`; the settings page now opens the tab a link names), and `back` to the start screen.
 - **Days.** Not shown before the first session (`days 0 / 3` is left out). The start screen shows it as a stat (`days` over `1 / 3`); the result as `days 1 / 3` beside `pooled`.
-- **Raw.** The start screen's mark follows the input's raw support as play's raw-missing mark does, updated by each lock; it shows once the input exists.
+- **Raw.** Before a lock the browser can only be guessed at (Chromium on Linux has the feature but refuses raw input), so every pointer lock, on any page but /check (which stores nothing), keeps its real raw result in localStorage (`aimver.input.raw.v1`). The start screen shows that, no mark before any lock, and each lock updates it.
 - **Test mode.** The check counts as passed in test mode unless `tc=1`.
 
 ## Left to the builder
