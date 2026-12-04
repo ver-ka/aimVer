@@ -1,0 +1,239 @@
+// The behaviour every Backend must share, as vitest cases: the fake runs them in the unit suite and
+// the Supabase adapter against the real project (Task 24). Each case gets a fresh rig, starts signed
+// out and uses fresh handles, so the suite can run against a shared database.
+
+import { describe, expect, it } from 'vitest';
+import { RULES_VERSION } from '../sim';
+import type { RunSummary } from '../store';
+import type { Backend, Doc, Page, Res } from './backend';
+
+export interface ContractRig {
+  backend: Backend;
+  /** Signs in as one of two distinct players. */
+  signInAs(n: 1 | 2): Promise<void>;
+  signOut(): Promise<void>;
+  /** Moves the backend's clock on: the fake skips ahead, a real backend waits. */
+  elapse(ms: number): Promise<void>;
+}
+
+/** A handle no earlier run of the suite used. */
+function freshHandle(): string {
+  return `t_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
+}
+
+function runOf(i: number, over: Partial<RunSummary> = {}): RunSummary {
+  return {
+    id: crypto.randomUUID(),
+    at: new Date(Date.UTC(2026, 0, 1) + i * 1000).toISOString(),
+    drill: 'gridshot',
+    durationMs: 30000,
+    seed: i,
+    score: 100 + i,
+    hits: 10,
+    shots: 12,
+    accuracy: 10 / 12,
+    mouseId: 'mouse-1',
+    mouseName: 'mouse',
+    dpi: 800,
+    cm360: 30,
+    gameId: null,
+    raw: true,
+    rules: RULES_VERSION,
+    ...over,
+  };
+}
+
+function docOf(kind: Doc['kind'], id: string, changedAt: string, data: unknown, deleted = false): Doc {
+  return { kind, id, data, changedAt, deleted };
+}
+
+function data<T>(r: Res<T, string>): T {
+  if (!r.ok) throw new Error(`expected ok, got ${r.error}`);
+  return r.data;
+}
+
+/** Every row of a pull, paging until an empty page; also the number of non-empty pages. */
+async function pullAll<T>(pull: (cursor: string | null) => Promise<Res<Page<T>>>): Promise<{ rows: T[]; pages: number }> {
+  const rows: T[] = [];
+  let cursor: string | null = null;
+  for (let pages = 0; pages < 100; pages++) {
+    const page: Page<T> = data(await pull(cursor));
+    if (page.rows.length === 0) return { rows, pages };
+    expect(page.rows.length).toBeLessThanOrEqual(1000);
+    rows.push(...page.rows);
+    cursor = page.cursor;
+  }
+  throw new Error('pull did not end');
+}
+
+export function backendContract(name: string, rig: () => Promise<ContractRig>): void {
+  describe(`backend contract: ${name}`, () => {
+    it('signed out reads no private data', async () => {
+      const r = await rig();
+      const b = r.backend;
+      await r.signInAs(1);
+      data(await b.claimHandle(freshHandle()));
+      data(await b.pushRuns([runOf(1)]));
+      data(await b.pushDocs([docOf('settings', 'settings', new Date().toISOString(), { a: 1 })]));
+      await r.signOut();
+
+      expect(await b.session()).toBeNull();
+      const own = await b.ownProfile();
+      expect(!own.ok || own.data === null).toBe(true);
+      const runs = await b.pullRuns(null);
+      expect(!runs.ok || runs.data.rows.length === 0).toBe(true);
+      const docs = await b.pullDocs(null);
+      expect(!docs.ok || docs.data.rows.length === 0).toBe(true);
+    });
+
+    it('claims a handle', async () => {
+      const r = await rig();
+      const b = r.backend;
+      const h = freshHandle();
+      await r.signInAs(1);
+      const me = await b.session();
+      const p = data(await b.claimHandle(h));
+      expect(p.id).toBe(me?.id);
+      expect(p.handle).toBe(h);
+      expect(p.handleChangedAt).toBeNull();
+      expect(data(await b.ownProfile())?.handle).toBe(h);
+
+      await r.signInAs(2);
+      expect(await b.claimHandle(h)).toEqual({ ok: false, error: 'taken' });
+      expect(await b.claimHandle('ab')).toEqual({ ok: false, error: 'invalid' });
+      expect(await b.claimHandle('admin')).toEqual({ ok: false, error: 'taken' });
+      expect(data(await b.ownProfile())).toBeNull();
+
+      await r.signInAs(1);
+      expect((await b.claimHandle(freshHandle())).ok).toBe(false);
+      expect(data(await b.ownProfile())?.handle).toBe(h);
+    });
+
+    it('updates a profile', async () => {
+      const r = await rig();
+      const b = r.backend;
+      await r.signInAs(1);
+      data(await b.claimHandle(freshHandle()));
+      // `bogus` is no platform and `x` takes at most 15 characters: both are dropped.
+      const socials = { twitch: 'someone', website: 'https://example.com/', bogus: 'y', x: 'a'.repeat(16) };
+      const p = data(await b.updateProfile({ bio: 'hello there', country: 'se', socials }));
+      expect(p.bio).toBe('hello there');
+      expect(p.country).toBe('se');
+      expect(p.socials).toEqual({ twitch: 'someone', website: 'https://example.com/' });
+      expect(data(await b.ownProfile())).toEqual(p);
+
+      expect(await b.updateProfile({ bio: 'a'.repeat(81) })).toEqual({ ok: false, error: 'invalid' });
+      expect(await b.updateProfile({ country: 'zz1' })).toEqual({ ok: false, error: 'invalid' });
+      expect(data(await b.updateProfile({ bio: 'a'.repeat(80), country: null })).bio).toBe('a'.repeat(80));
+      expect(data(await b.ownProfile())?.country).toBeNull();
+    });
+
+    it('handle change has a 30 day cooldown', async () => {
+      const r = await rig();
+      const b = r.backend;
+      await r.signInAs(1);
+      data(await b.claimHandle(freshHandle()));
+      const h2 = freshHandle();
+      const p = data(await b.updateProfile({ handle: h2 }));
+      expect(p.handle).toBe(h2);
+      expect(p.handleChangedAt).not.toBeNull();
+      expect(await b.updateProfile({ handle: freshHandle() })).toEqual({ ok: false, error: 'cooldown' });
+      expect(data(await b.ownProfile())?.handle).toBe(h2);
+    });
+
+    it('docs round trip', async () => {
+      const r = await rig();
+      const b = r.backend;
+      await r.signInAs(1);
+      const t0 = '2026-01-01T00:00:00.000Z';
+      const t1 = '2026-01-02T00:00:00.000Z';
+      const t2 = '2026-01-03T00:00:00.000Z';
+      const settings = docOf('settings', 'settings', t1, { cm360: 30 });
+      const preset = docOf('preset', 'p1', t1, { name: 'one' });
+      data(await b.pushDocs([settings, preset]));
+      const key = (d: Doc) => `${d.kind}:${d.id}`;
+      const byKey = async () => new Map((await pullAll((c) => b.pullDocs(c))).rows.map((d) => [key(d), d]));
+      let docs = await byKey();
+      expect(docs.size).toBe(2);
+      expect(docs.get('settings:settings')).toEqual(settings);
+      expect(docs.get('preset:p1')).toEqual(preset);
+
+      data(await b.pushDocs([docOf('settings', 'settings', t0, { cm360: 99 })]));
+      data(await b.pushDocs([docOf('preset', 'p1', t1, { name: 'same time' })]));
+      data(await b.pushDocs([docOf('preset', 'p1', t2, null, true)]));
+      docs = await byKey();
+      expect(docs.get('settings:settings')).toEqual(settings);
+      expect(docs.get('preset:p1')).toEqual(docOf('preset', 'p1', t2, null, true));
+
+      await r.signInAs(2);
+      expect((await pullAll((c) => b.pullDocs(c))).rows).toEqual([]);
+    });
+
+    it('runs are insert only', async () => {
+      const r = await rig();
+      const b = r.backend;
+      await r.signInAs(1);
+      const run = runOf(1);
+      data(await b.pushRuns([run]));
+      data(await b.pushRuns([{ ...run, score: 9999 }]));
+      const { rows } = await pullAll((c) => b.pullRuns(c));
+      expect(rows).toEqual([{ summary: run, verified: false, held: false, logPath: null }]);
+
+      await r.signInAs(2);
+      expect((await pullAll((c) => b.pullRuns(c))).rows).toEqual([]);
+    });
+
+    it('pull pages past 1000', async () => {
+      const r = await rig();
+      const b = r.backend;
+      await r.signInAs(1);
+      const runs = Array.from({ length: 1001 }, (_, i) => runOf(i));
+      for (let i = 0; i < runs.length; i += 250) data(await b.pushRuns(runs.slice(i, i + 250)));
+      const { rows, pages } = await pullAll((c) => b.pullRuns(c));
+      expect(pages).toBeGreaterThanOrEqual(2);
+      expect(rows.length).toBe(1001);
+      expect(new Set(rows.map((x) => x.summary.id))).toEqual(new Set(runs.map((x) => x.id)));
+    }, 60_000);
+
+    it('export holds everything and no email', async () => {
+      const r = await rig();
+      const b = r.backend;
+      await r.signInAs(1);
+      const h = freshHandle();
+      data(await b.claimHandle(h));
+      const run = runOf(1);
+      data(await b.pushRuns([run]));
+      const doc = docOf('preset', 'p1', '2026-01-02T00:00:00.000Z', { name: 'one' });
+      data(await b.pushDocs([doc]));
+      const ex = data(await b.exportAll());
+      expect(ex.profile?.handle).toBe(h);
+      expect(ex.runs).toEqual([{ summary: run, verified: false, held: false, logPath: null }]);
+      expect(ex.docs).toEqual([doc]);
+      expect(Array.isArray(ex.submissions)).toBe(true);
+      expect(JSON.stringify(ex)).not.toContain('email');
+    });
+
+    it('delete removes the account', async () => {
+      const r = await rig();
+      const b = r.backend;
+      await r.signInAs(2);
+      const other = freshHandle();
+      data(await b.claimHandle(other));
+      await r.signInAs(1);
+      data(await b.claimHandle(freshHandle()));
+      data(await b.pushRuns([runOf(1)]));
+      data(await b.pushDocs([docOf('preset', 'p1', '2026-01-02T00:00:00.000Z', { name: 'one' })]));
+
+      data(await b.deleteAccount());
+      expect(await b.session()).toBeNull();
+
+      await r.signInAs(1);
+      expect(data(await b.ownProfile())).toBeNull();
+      expect((await pullAll((c) => b.pullRuns(c))).rows).toEqual([]);
+      expect((await pullAll((c) => b.pullDocs(c))).rows).toEqual([]);
+
+      await r.signInAs(2);
+      expect(data(await b.ownProfile())?.handle).toBe(other);
+    });
+  });
+}

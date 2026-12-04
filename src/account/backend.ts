@@ -1,0 +1,92 @@
+// The client's view of the account service. The fake (in the page, for tests and local play) and the
+// Supabase adapter both implement Backend, and the contract suite (contract.ts) holds both to it.
+
+import type { DrillId } from '../sim';
+import type { RunSummary } from '../store';
+import type { Board } from './boards';
+import type { Inhuman } from './plausibility';
+import type { OwnProfile, ProfilePatch, PublicProfile } from './profile';
+import type { BadShape, Ineligible } from './verify';
+
+export type Provider = 'discord' | 'google' | 'github';
+/** The sign-in buttons, in this order. */
+export const PROVIDERS: readonly Provider[] = ['discord', 'google', 'github'];
+
+/** A call's answer: the data, or why not. `offline` when the service cannot be reached, `failed` for anything else unnamed. */
+export type Res<T, E extends string = never> = { ok: true; data: T } | { ok: false; error: 'offline' | 'failed' | E };
+
+/** Who is signed in. Never the email or the provider's id. */
+export interface SessionUser { id: string; avatarUrl: string | null }
+/** A signed, single-use permission to submit one run of a board (Task 9). */
+export interface Ticket { id: string; uid: string; drill: DrillId; durationMs: number; seed: number; iat: number; sig: string }
+
+export type DocKind = 'settings' | 'finder' | 'preset' | 'playlist';
+/** A synced document: settings, a finder session, a preset or a playlist. `deleted` marks a tombstone. */
+export interface Doc { kind: DocKind; id: string; data: unknown; changedAt: string; deleted: boolean }
+/** One of the player's own runs as the account holds it. */
+export interface RunRow { summary: RunSummary; verified: boolean; held: boolean; logPath: string | null }
+/**
+ * One page of a pull: at most 1000 rows. Pass `cursor` back until `rows` is empty; an empty page
+ * returns the cursor it was given, so a stored cursor carries on from where the last pull ended.
+ */
+export interface Page<T> { rows: T[]; cursor: string | null }
+export interface BoardRow { rank: number; userId: string; handle: string; avatarUrl: string | null; country: string | null; runId: string; score: number; accuracy: number; cm360: number; at: string; hasLog: boolean }
+export interface BestRow { board: Board; rank: number; total: number; runId: string; score: number; accuracy: number; cm360: number; at: string; hasLog: boolean }
+export interface RecentRow { runId: string; board: Board; score: number; accuracy: number; cm360: number; at: string; hasLog: boolean; held: boolean }
+export interface ProfilePage { profile: PublicProfile; runs: number; playedMs: number; drills: number }
+export interface PublicRun { userId: string; handle: string; summary: RunSummary; logPath: string | null }
+/** Why a submitted run is held or unverified. */
+export type Reason =
+  | 'ticket_used'
+  | 'ticket_mismatch'
+  | 'bad_log'
+  | 'too_soon'
+  | 'expired'
+  | 'banned'
+  | 'mismatch'
+  | 'over_top'
+  | `ineligible:${Ineligible}`
+  | `shape:${BadShape}`
+  | `inhuman:${Inhuman}`;
+export interface SubmitResult { status: 'verified' | 'held' | 'unverified'; reason: Reason | null; rank: number | null; total: number | null; logStored: boolean }
+/** Everything the account holds for the player. No email and no provider id. */
+export interface AccountExport { profile: OwnProfile | null; runs: RunRow[]; docs: Doc[]; submissions: unknown[] }
+
+/**
+ * Methods that return `Res` answer `failed` for private data while signed out. `session`, `onSession`,
+ * `signIn` and `signOut` work from the session the browser holds, online or not.
+ */
+export interface Backend {
+  readonly kind: 'fake' | 'supabase';
+  session(): Promise<SessionUser | null>;
+  /** `cb` runs on each sign in and sign out after subscribing (not at once); returns the unsubscribe. */
+  onSession(cb: (u: SessionUser | null) => void): () => void;
+  /** Supabase: leaves the page; fake: signed in at once. */
+  signIn(provider: Provider): Promise<void>;
+  signOut(): Promise<void>;
+  ownProfile(): Promise<Res<OwnProfile | null>>;
+  /** Creates the profile; a second claim by the same player is refused (`taken`). */
+  claimHandle(handle: string): Promise<Res<OwnProfile, 'taken' | 'invalid'>>;
+  updateProfile(patch: ProfilePatch): Promise<Res<OwnProfile, 'taken' | 'invalid' | 'cooldown'>>;
+  profile(handle: string): Promise<Res<ProfilePage | null>>;
+  bests(userId: string): Promise<Res<BestRow[]>>;
+  activity(userId: string, sinceDay: string): Promise<Res<{ day: string; runs: number }[]>>;
+  recent(userId: string): Promise<Res<RecentRow[]>>;
+  series(userId: string, board: Board): Promise<Res<number[]>>;
+  board(board: Board, since: string | null, page: number): Promise<Res<{ rows: BoardRow[]; total: number }>>;
+  boardRank(board: Board, since: string | null, userId: string): Promise<Res<{ row: BoardRow; total: number } | null>>;
+  run(userId: string, runId: string): Promise<Res<PublicRun | null>>;
+  /** The stored gzip bytes. */
+  log(path: string): Promise<Res<Uint8Array | null>>;
+  /** Insert only, as unverified; an id already there is left alone. */
+  pushRuns(runs: readonly RunSummary[]): Promise<Res<null>>;
+  pullRuns(cursor: string | null): Promise<Res<Page<RunRow>>>;
+  /** A doc not newer (changedAt) than the stored one is ignored. Each (kind, id) at most once per call. */
+  pushDocs(docs: readonly Doc[]): Promise<Res<null>>;
+  pullDocs(cursor: string | null): Promise<Res<Page<Doc>>>;
+  tickets(board: Board, count: number): Promise<Res<Ticket[]>>;
+  submit(summary: RunSummary, ticket: Ticket, logGz: Uint8Array): Promise<Res<SubmitResult, 'too_fast' | 'daily_cap'>>;
+  exportAll(): Promise<Res<AccountExport>>;
+  /** Deletes the account and everything it holds, then signs out. */
+  deleteAccount(): Promise<Res<null>>;
+}
