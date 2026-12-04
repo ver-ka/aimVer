@@ -28,36 +28,54 @@ function medianPrefix(a: Float64Array, n: number): number {
   return n % 2 === 1 ? a[h] : (a[h - 1] + a[h]) / 2;
 }
 
-/** Over the first `n` entries of parallel arrays; with `scratch` (length >= n) it allocates nothing. */
-export function finderThroughput(
-  n: number, distanceDeg: ArrayLike<number>, mtMs: ArrayLike<number>, errDeg: ArrayLike<number>, scratch: Float64Array = new Float64Array(n),
-): number {
-  if (n < 2) return 0;
+/**
+ * The first `n` errors clamped to [median - lim, median + lim], lim = WINSOR_MADS x 1.4826 x MAD,
+ * into `out`; `scratch` (length >= n) is for sorting. Neither may be `errDeg` itself.
+ */
+export function winsorise(n: number, errDeg: ArrayLike<number>, out: Float64Array, scratch: Float64Array = new Float64Array(n)): void {
   for (let i = 0; i < n; i++) scratch[i] = errDeg[i];
   const med = medianPrefix(scratch, n);
   for (let i = 0; i < n; i++) scratch[i] = Math.abs(errDeg[i] - med);
   const lim = WINSOR_MADS * MAD_SCALE * medianPrefix(scratch, n);
   const lo = med - lim;
   const hi = med + lim;
-  let sum = 0;
   for (let i = 0; i < n; i++) {
     const e = errDeg[i];
-    sum += e < lo ? lo : e > hi ? hi : e;
+    out[i] = e < lo ? lo : e > hi ? hi : e;
   }
+}
+
+/** Effective-width throughput over the first `n` entries as given (no winsorising): the finder's copy of the ISO measure. */
+export function effectiveThroughput(n: number, distanceDeg: ArrayLike<number>, mtMs: ArrayLike<number>, errDeg: ArrayLike<number>): number {
+  if (n < 2) return 0;
+  let sum = 0;
+  for (let i = 0; i < n; i++) sum += errDeg[i];
   const mean = sum / n;
   let ss = 0;
-  let idSum = 0;
-  let mtSum = 0;
   for (let i = 0; i < n; i++) {
-    const e = errDeg[i];
-    const d = (e < lo ? lo : e > hi ? hi : e) - mean;
+    const d = errDeg[i] - mean;
     ss += d * d;
   }
   const we = Math.max(WE_FACTOR * Math.sqrt(ss / (n - 1)), WE_FLOOR);
+  let idSum = 0;
+  let mtSum = 0;
   for (let i = 0; i < n; i++) {
     idSum += Math.log2(distanceDeg[i] / we + 1);
     mtSum += mtMs[i] / 1000;
   }
   if (!(mtSum > 0)) return 0;
   return idSum / n / (mtSum / n);
+}
+
+/**
+ * Winsorised effective throughput over the first `n` entries. With `scratch` and `clamped` (each of
+ * length >= n) it allocates nothing.
+ */
+export function finderThroughput(
+  n: number, distanceDeg: ArrayLike<number>, mtMs: ArrayLike<number>, errDeg: ArrayLike<number>,
+  scratch: Float64Array = new Float64Array(n), clamped: Float64Array = new Float64Array(n),
+): number {
+  if (n < 2) return 0;
+  winsorise(n, errDeg, clamped, scratch);
+  return effectiveThroughput(n, distanceDeg, mtMs, clamped);
 }

@@ -5,9 +5,11 @@ export const CM360_MIN = 10;
 export const CM360_MAX = 120;
 /** The centre for a player with no usable cm/360. */
 export const DEFAULT_CM360 = 35;
-/** Geometric step between neighbouring test values: wide for a first session, narrow to refine. */
-export const FIRST_RATIO = 1.24;
-export const LATER_RATIO = 1.12;
+/**
+ * Geometric step between neighbouring test values, for every session: a refinement keeps the same
+ * spacing and is re-centred on the estimate (a narrow spacing carries little information on curvature).
+ */
+export const RATIO = 1.24;
 /** Test values per session; each is played twice (mirrored order), so a session is 2 x this many blocks. */
 export const SENS_COUNT = 5;
 export const BLOCKS_PER_SESSION = 2 * SENS_COUNT;
@@ -98,15 +100,15 @@ export function planSession(centre: number, ratio: number, seed: number): Sessio
   return { seed, centre: fitCentre(centre, ratio), ratio, values: sensValues(centre, ratio), order, blockSeeds, warmupSeed };
 }
 
-/** The first session: centred on the current cm/360 (or DEFAULT_CM360) at FIRST_RATIO. */
+/** The first session: centred on the current cm/360 (or DEFAULT_CM360). */
 export function firstPlan(currentCm360: unknown, seed: number): SessionPlan {
-  return planSession(startCm360(currentCm360), FIRST_RATIO, seed);
+  return planSession(startCm360(currentCm360), RATIO, seed);
 }
 
 /**
- * A refinement session at LATER_RATIO: centred on the estimate, or, after an edge result, on the
- * tested value at that edge (the set moves towards the edge).
+ * A later session: centred on the estimate, or, after an edge result, on the tested value at that edge
+ * (the set moves towards the edge). Same RATIO as the first.
  */
 export function nextPlan(from: NextFrom, seed: number): SessionPlan {
-  return planSession(from.state === 'edge' ? from.edgeCm : from.estimate, LATER_RATIO, seed);
+  return planSession(from.state === 'edge' ? from.edgeCm : from.estimate, RATIO, seed);
 }

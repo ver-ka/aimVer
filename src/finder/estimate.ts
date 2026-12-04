@@ -1,16 +1,19 @@
-import { throughputOf } from '../sim/fitts';
 import { mulberry32 } from '../sim/rng';
 import { summarise, type FlickDiagnostics } from './diagnostics';
 import { BAD_BLOCK_WEIGHT, Fitter, flagBlocks, type Coeffs } from './fit';
+import { finderThroughput } from './throughput';
+import { FINDER_RULES } from './block';
 import { CM360_MAX, CM360_MIN, type NextFrom } from './plan';
 
 /** Bootstrap refits per estimate. */
 export const REFITS = 1000;
-/** The range: these percentiles over every refit's position (an 80% range); the estimate is the 50th. */
+/** Percentiles over every refit's position, for the edge test: past an edge means past the tested range. */
 export const RANGE_LOW = 0.1;
 export const RANGE_MID = 0.5;
 export const RANGE_HIGH = 0.9;
-/** A range reaching more than this fraction above or below the 50th percentile is a flat result. */
+/** The range is an 80% Fieller interval for the peak: the normal quantile for 10% in each tail. */
+export const FIELLER_Z = 1.2816;
+/** A range reaching more than this fraction above or below the estimate is a flat result. */
 export const FLAT_SPREAD = 0.25;
 /** A found result also needs at least this share of refits peaking inside the tested range; else flat. */
 export const FOUND_IN_RANGE = 0.95;
@@ -27,11 +30,15 @@ export interface FinderBlockData {
   errDeg: ArrayLike<number>;
   /** 1 hit, 0 miss. */
   hit: ArrayLike<number>;
+  /** False for a block stopped at its cap before all its flicks; such a block is left out. */
+  complete?: boolean;
   /** Diagnostics of the scored flicks, if kept (the per-sens rows use them). */
   diag?: readonly FlickDiagnostics[];
 }
 
 export interface FinderSessionData {
+  /** FINDER_RULES when played; a session under other rules is left out. Synthetic data may omit it. */
+  rules?: number;
   blocks: readonly FinderBlockData[];
 }
 
@@ -54,9 +61,15 @@ export interface Classified {
   state: FinderState;
   /** Which end the best lies past, for an edge result. Slower is more cm/360. */
   edge: EdgeSide | null;
-  /** cm/360: the bootstrap 50th percentile (found, flat), or the tested value at the edge (edge). */
+  /**
+   * cm/360: the fitted peak (found; flat when the fit peaks in range), else the refits' 50th percentile
+   * or the tested range's middle (flat), or the tested value at the edge (edge).
+   */
   cm360: number;
-  /** The 80% range, cm/360. An end whose percentile is past an edge is the tested bound, marked open. */
+  /**
+   * The 80% range, cm/360: the Fieller interval for the peak. An end beyond the tested range, or a
+   * range with no bound at all, shows as the tested end, marked open.
+   */
   low: number;
   high: number;
   lowOpen: boolean;
@@ -78,7 +91,7 @@ export interface FinderEstimate extends Classified {
   testedMin: number;
   testedMax: number;
   /** The fit on the data as played (not used for the state); x = ln(cm/360) - xMean, blockIndex - indexMean. vertexCm is NaN unless a < 0. */
-  fit: { a: number; b: number; d: number; offsets: number[]; xMean: number; indexMean: number; vertexCm: number };
+  fit: { a: number; b: number; d: number; offsets: number[]; xMean: number; indexMean: number; vertexCm: number; vaa: number; vbb: number; vab: number };
   blocks: BlockScore[];
   /** Where the next session centres (see nextPlan). */
   next: NextFrom;
@@ -116,7 +129,7 @@ export function blockScores(sessions: readonly FinderSessionData[]): BlockScore[
       const dist = Float64Array.from(b.distanceDeg).subarray(k);
       const mt = Float64Array.from(b.mtMs).subarray(k);
       const err = Float64Array.from(b.errDeg).subarray(k);
-      out.push({ session: si, index: b.index, cm360: b.cm360, throughput: throughputOf(m, dist, mt, err), missShare: m === 0 ? 1 : miss / m, flagged: false, weight: 1 });
+      out.push({ session: si, index: b.index, cm360: b.cm360, throughput: finderThroughput(m, dist, mt, err), missShare: m === 0 ? 1 : miss / m, flagged: false, weight: 1 });
     }
   });
   if (out.length === 0) return out;
@@ -148,34 +161,69 @@ export function percentile(a: Float64Array, q: number, n = a.length): number {
   return s[lo] + (s[hi] - s[lo]) * f;
 }
 
+/** The fit on the data as played, and the refits' covariance of a and b (x centred on xMean). */
+export interface PeakStats {
+  a: number;
+  b: number;
+  vaa: number;
+  vbb: number;
+  vab: number;
+  xMean: number;
+}
+
 /**
- * The result from every refit's position, in cm/360: its in-range peak, or +Infinity past the slow
- * edge, -Infinity past the fast edge. `positions` is sorted in place. In order:
- * - edge: the 50th percentile is past an edge (that side; the value is the tested end);
- * - flat: the 10th or 90th percentile is past an edge, or the 10th-90th range reaches more than
- *   FLAT_SPREAD beyond the 50th either way;
- * - found: otherwise, provided at least FOUND_IN_RANGE of refits peak inside the tested range (else
- *   flat); the value is the 50th percentile.
+ * The 80% Fieller interval for the peak, in cm/360: every v with (b + 2av)^2 <= z^2 Var(b + 2av), the
+ * peak test inverted, using the refits' covariance. Null when that set has no bounds (a is not
+ * clearly away from 0); then nothing can be said about where the peak is.
  */
-export function classify(positions: Float64Array, testedMin: number, testedMax: number): Classified {
+export function fieller(st: PeakStats, z = FIELLER_Z): { lo: number; hi: number } | null {
+  const z2 = z * z;
+  const A = 4 * (st.a * st.a - z2 * st.vaa);
+  const B = 4 * (st.a * st.b - z2 * st.vab);
+  const C = st.b * st.b - z2 * st.vbb;
+  if (!(A > 0)) return null;
+  const disc = Math.max(0, B * B - 4 * A * C);
+  const r = Math.sqrt(disc);
+  return { lo: Math.exp(st.xMean + (-B - r) / (2 * A)), hi: Math.exp(st.xMean + (-B + r) / (2 * A)) };
+}
+
+/**
+ * The result. `positions` holds every refit's position in cm/360 (its in-range peak, or +Infinity past
+ * the slow edge, -Infinity past the fast edge) and is sorted in place; `st` gives the Fieller range.
+ * In order:
+ * - edge: the refits' 50th percentile is past an edge and the opposite tail (10th for slower, 90th for
+ *   faster) is not past the other edge; the value is the tested end. A 50th past an edge with the
+ *   other tail open is flat: the data point both ways.
+ * - found: the fit peaks (a < 0) inside the tested range, the Fieller range is bounded and inside the
+ *   tested range and within FLAT_SPREAD of the peak either way, and at least FOUND_IN_RANGE of refits
+ *   peak inside the tested range; the value is the fitted peak.
+ * - flat: otherwise.
+ */
+export function classify(positions: Float64Array, testedMin: number, testedMax: number, st: PeakStats): Classified {
   const n = positions.length;
   const p10 = percentile(positions, RANGE_LOW, n);
   const p50 = percentile(positions, RANGE_MID, n);
   const p90 = percentile(positions, RANGE_HIGH, n);
-  const lowOpen = p10 === -Infinity;
-  const highOpen = p90 === Infinity;
-  const low = lowOpen ? testedMin : p10 === Infinity ? testedMax : p10;
-  const high = highOpen ? testedMax : p90 === -Infinity ? testedMin : p90;
-  if (p50 === Infinity || p50 === -Infinity) {
-    const edge: EdgeSide = p50 === Infinity ? 'slower' : 'faster';
-    const cm360 = edge === 'slower' ? testedMax : testedMin;
-    const atBound = edge === 'slower' ? cm360 >= CM360_MAX * (1 - 1e-9) : cm360 <= CM360_MIN * (1 + 1e-9);
-    return { state: 'edge', edge, cm360, low, high, lowOpen: lowOpen || p10 === Infinity, highOpen: highOpen || p90 === -Infinity, canContinue: !atBound };
+  const f = fieller(st);
+  const lowOpen = f === null || f.lo < testedMin;
+  const highOpen = f === null || f.hi > testedMax;
+  const low = lowOpen ? testedMin : Math.min(f.lo, testedMax);
+  const high = highOpen ? testedMax : Math.max(f.hi, testedMin);
+  const range = { low, high, lowOpen, highOpen };
+  if (p50 === Infinity && p10 !== -Infinity) {
+    return { state: 'edge', edge: 'slower', cm360: testedMax, ...range, canContinue: testedMax < CM360_MAX * (1 - 1e-9) };
   }
+  if (p50 === -Infinity && p90 !== Infinity) {
+    return { state: 'edge', edge: 'faster', cm360: testedMin, ...range, canContinue: testedMin > CM360_MIN * (1 + 1e-9) };
+  }
+  const v = st.a < 0 ? Math.exp(st.xMean - st.b / (2 * st.a)) : NaN;
+  const peaks = v >= testedMin && v <= testedMax;
   let inside = 0;
   for (let i = 0; i < n; i++) if (Number.isFinite(positions[i])) inside++;
-  const wide = lowOpen || highOpen || p90 > p50 * (1 + FLAT_SPREAD) || p10 < p50 * (1 - FLAT_SPREAD) || inside < FOUND_IN_RANGE * n;
-  return { state: wide ? 'flat' : 'found', edge: null, cm360: p50, low, high, lowOpen, highOpen, canContinue: true };
+  const found =
+    peaks && f !== null && !lowOpen && !highOpen && f.hi <= v * (1 + FLAT_SPREAD) && f.lo >= v * (1 - FLAT_SPREAD) && inside >= FOUND_IN_RANGE * n;
+  const cm360 = peaks ? v : Number.isFinite(p50) ? p50 : Math.sqrt(testedMin * testedMax);
+  return { state: found ? 'found' : 'flat', edge: null, cm360, ...range, canContinue: true };
 }
 
 /** Classifies a fit: its in-range peak's ln(cm/360), or which end the best lies at. */
@@ -189,17 +237,34 @@ function peakOf(f: Fitter, c: Coeffs): number | EdgeSide {
 }
 
 /**
- * The sens estimate over every given (completed) session, pooled with an offset per session:
+ * What can be pooled: sessions of the current FINDER_RULES (or with none given), and in them only
+ * complete blocks with at least two scored flicks. Sessions left with no block are dropped.
+ */
+export function usableSessions(sessions: readonly FinderSessionData[]): FinderSessionData[] {
+  const out: FinderSessionData[] = [];
+  for (const s of sessions) {
+    if (s.rules !== undefined && s.rules !== FINDER_RULES) continue;
+    const blocks = s.blocks.filter((b) => b.complete !== false && scoredCount(b) >= 2);
+    if (blocks.length > 0) out.push(blocks.length === s.blocks.length ? s : { ...s, blocks });
+  }
+  return out;
+}
+
+/**
+ * The sens estimate over the given sessions (see `usableSessions`), pooled with an offset per session:
  * - the fit on the blocks as played (bad blocks at half weight);
  * - REFITS bootstrap refits, each resampling every block's scored flicks with replacement,
- *   recomputing its throughput and refitting with the same weights. Each refit's position is its
- *   peak when a < 0 and the peak is in the tested range, else past the end its curve is higher at;
- * - the state, value and 80% range from the percentiles of every position (`classify`).
- * Seeded and deterministic. Null when there are no blocks or the fit cannot be solved.
+ *   recomputing its throughput as the block's own is computed (`finderThroughput`, winsorising the
+ *   resample) and refitting with the same weights. Each
+ *   refit's position is its peak when a < 0 and the peak is in the tested range, else past the end its
+ *   curve is higher at; the refits also give the covariance of a and b;
+ * - the state, value and 80% range (`classify`).
+ * Seeded and deterministic. Null when no block is usable or the fit cannot be solved.
  */
-export function estimate(sessions: readonly FinderSessionData[], opts: { seed?: number; refits?: number } = {}): FinderEstimate | null {
+export function estimate(input: readonly FinderSessionData[], opts: { seed?: number; refits?: number } = {}): FinderEstimate | null {
   const { seed = 1 } = opts;
   const refits = Math.max(1, Math.floor(opts.refits ?? REFITS));
+  const sessions = usableSessions(input);
   const blocks: FinderBlockData[] = [];
   const sess: number[] = [];
   sessions.forEach((s, si) => {
@@ -224,16 +289,25 @@ export function estimate(sessions: readonly FinderSessionData[], opts: { seed?: 
   const ms = blocks.map(scoredCount);
   const dist = blocks.map((b) => Float64Array.from(b.distanceDeg));
   const mt = blocks.map((b) => Float64Array.from(b.mtMs));
+  // Each resample is winsorised afresh, as the block's own throughput is: resampling errors clamped
+  // once would hide how much the clamp limits themselves vary and understate the spread.
   const err = blocks.map((b) => Float64Array.from(b.errDeg));
   const rd = new Float64Array(maxM);
   const rm = new Float64Array(maxM);
   const re = new Float64Array(maxM);
+  const scratch = new Float64Array(maxM);
+  const clamped = new Float64Array(maxM);
   const y = new Float64Array(n);
   const c: Coeffs = { a: 0, b: 0, d: 0, offsets: new Float64Array(sessions.length) };
   const peaks = new Float64Array(refits);
   let inRange = 0;
   let slower = 0;
   let faster = 0;
+  let sa = 0;
+  let sb = 0;
+  let saa = 0;
+  let sbb = 0;
+  let sab = 0;
   for (let r = 0; r < refits; r++) {
     for (let i = 0; i < n; i++) {
       const m = ms[i];
@@ -244,15 +318,32 @@ export function estimate(sessions: readonly FinderSessionData[], opts: { seed?: 
         rm[j] = mt[i][k];
         re[j] = err[i][k];
       }
-      y[i] = throughputOf(m, rd, rm, re);
+      y[i] = finderThroughput(m, rd, rm, re, scratch, clamped);
     }
     fitter.fit(y, c);
+    // Deviations from the main fit keep the sums well conditioned.
+    const da = c.a - main.a;
+    const db = c.b - main.b;
+    sa += da;
+    sb += db;
+    saa += da * da;
+    sbb += db * db;
+    sab += da * db;
     const p = peakOf(fitter, c);
     if (p === 'slower') slower++;
     else if (p === 'faster') faster++;
     else inRange++;
     peaks[r] = p === 'slower' ? Infinity : p === 'faster' ? -Infinity : Math.exp(p);
   }
+  const dof = Math.max(1, refits - 1);
+  const stats: PeakStats = {
+    a: main.a,
+    b: main.b,
+    vaa: (saa - (sa * sa) / refits) / dof,
+    vbb: (sbb - (sb * sb) / refits) / dof,
+    vab: (sab - (sa * sb) / refits) / dof,
+    xMean: fitter.xMean,
+  };
 
   let testedMin = Infinity;
   let testedMax = -Infinity;
@@ -261,7 +352,7 @@ export function estimate(sessions: readonly FinderSessionData[], opts: { seed?: 
     testedMax = Math.max(testedMax, b.cm360);
   }
   const vertex = fitter.vertex(main);
-  const result = classify(peaks, testedMin, testedMax);
+  const result = classify(peaks, testedMin, testedMax, stats);
   return {
     ...result,
     refits,
@@ -270,14 +361,15 @@ export function estimate(sessions: readonly FinderSessionData[], opts: { seed?: 
     faster,
     testedMin,
     testedMax,
-    fit: { a: main.a, b: main.b, d: main.d, offsets: Array.from(main.offsets), xMean: fitter.xMean, indexMean: fitter.indexMean, vertexCm: Number.isNaN(vertex) ? NaN : Math.exp(vertex) },
+    fit: { a: main.a, b: main.b, d: main.d, offsets: Array.from(main.offsets), xMean: fitter.xMean, indexMean: fitter.indexMean, vertexCm: Number.isNaN(vertex) ? NaN : Math.exp(vertex), vaa: stats.vaa, vbb: stats.vbb, vab: stats.vab },
     blocks: scores,
     next: result.state === 'edge' ? { state: 'edge', edge: result.edge as EdgeSide, edgeCm: result.cm360 } : { state: result.state, estimate: result.cm360 },
   };
 }
 
 /** One row per tested cm/360, ascending: mean throughput, the diagnostics of its flicks pooled, and the best (highest throughput) marked. */
-export function sensRows(sessions: readonly FinderSessionData[]): SensRow[] {
+export function sensRows(input: readonly FinderSessionData[]): SensRow[] {
+  const sessions = usableSessions(input);
   const scores = blockScores(sessions);
   const all: FinderBlockData[] = sessions.flatMap((s) => [...s.blocks]);
   const byCm = new Map<number, number[]>();
