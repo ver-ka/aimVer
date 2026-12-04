@@ -1,5 +1,5 @@
 import type { RunLog } from '../sim/log';
-import { FinderBlock, type BlockConfig, type BlockResult, type BlockTrials } from './block';
+import { FINDER_RULES, FinderBlock, type BlockConfig, type BlockResult, type BlockTrials } from './block';
 import { finderThroughput } from './throughput';
 
 /** A block's (or warm-up's) input log, in the same format as a run's. */
@@ -20,8 +20,13 @@ export interface ExtractedBlock {
  * Replays a block log, as `replay` does a run's: every event in order, then the block advanced to
  * its durationMs. Returns its flicks and their returns (movement time, distance, signed endpoint error,
  * hit or miss) and where each flick lies in the log.
+ *
+ * Throws for a log played under other FINDER_RULES: the block here is the current rules' block, and
+ * would replay such a log to other trials than the ones that were played (under rules 1 a block ended
+ * on its last flick and had no returns).
  */
 export function blockTrials(log: BlockLog): ExtractedBlock {
+  if (log.cfg.rules !== FINDER_RULES) throw new Error(`finder log of rules ${log.cfg.rules} cannot be replayed under rules ${FINDER_RULES}`);
   const b = new FinderBlock(log.cfg);
   const tr = b.trials;
   const cap = tr.spawnT.length;
@@ -55,10 +60,12 @@ export function scoredThroughput(tr: ScoredTrials, unscored: number): number {
 }
 
 /**
- * The returns' share of a block's score. Under a half: a return tells less about the sens than a flick
- * (one known target of one size, no reaction), and on simulated players a larger share pulled results
- * toward the sens the player already uses; 0.3 cut the noise of the fit as much as a half did without
- * that pull.
+ * The weight on the returns' throughput in a block's score; the flicks' throughput takes the rest. The
+ * weights are on the two throughputs as they come, and a return's is the higher (no reaction time in
+ * its movement time): about 1.2 to 1.4 times the flicks' on simulated players, so the returns make up
+ * about 35 to 37% of a block's score there, not 30%. The value is measured, not derived: on simulated players 0.3
+ * cut the noise of the fit as much as 0.5 did, and 0.5 pulled results toward the sens the player
+ * already uses.
  */
 export const RETURN_WEIGHT = 0.3;
 

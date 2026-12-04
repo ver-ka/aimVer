@@ -31,13 +31,13 @@ export interface FinderBlockData {
   errDeg: ArrayLike<number>;
   /** 1 hit, 0 miss. */
   hit: ArrayLike<number>;
-  /** False for a block stopped at its cap before all its flicks; such a block is left out. */
+  /** False for a block stopped at its cap before all its flicks and the return from the last; such a block is left out. */
   complete?: boolean;
   /** Diagnostics of the scored flicks, if kept (the per-sens rows use them). */
   diag?: readonly FlickDiagnostics[];
   /**
-   * The return after each flick, entry k after flick k. Without it (synthetic data) the block is scored
-   * on its flicks alone.
+   * The return after each flick, entry k after flick k. Only data with no rules version (synthetic
+   * sessions) may leave it out, and such a block is scored on its flicks alone; see `usableSessions`.
    */
   returns?: { distanceDeg: ArrayLike<number>; mtMs: ArrayLike<number>; errDeg: ArrayLike<number>; hit: ArrayLike<number> };
 }
@@ -56,14 +56,18 @@ function newBuffers(m: number): ScoreBuffers {
   return { dist: f(), mt: f(), err: f(), scratch: f(), clamped: f() };
 }
 
+/** The block has a return for every flick, in every field. */
 function hasReturns(b: FinderBlockData): boolean {
-  return b.returns !== undefined && b.returns.distanceDeg.length >= b.distanceDeg.length;
+  const r = b.returns;
+  const n = b.distanceDeg.length;
+  return r !== undefined && r.distanceDeg.length === n && r.mtMs.length === n && r.errDeg.length === n;
 }
 
 /**
  * Block `b`'s score (as `blockThroughput`: its flicks' throughput and its returns', weighted) over
  * the scored flicks `picks[0..m-1]`, each counted from the first scored one; a pick takes a flick and
- * its return together. A block without returns scores its flicks alone. Allocates nothing.
+ * its return together. A block without returns (synthetic data only, see `usableSessions`) scores its
+ * flicks alone. Allocates nothing.
  */
 function scoreBlock(b: FinderBlockData, v: ScoreBuffers, picks: Int32Array): number {
   const k = Math.min(Math.max(0, b.unscored), b.distanceDeg.length);
@@ -287,13 +291,19 @@ function peakOf(f: Fitter, c: Coeffs): number | EdgeSide {
 
 /**
  * What can be pooled: sessions of the current FINDER_RULES (or with none given), and in them only
- * complete blocks with at least two scored flicks. Sessions left with no block are dropped.
+ * complete blocks with at least two scored flicks. A block must also have a return for every flick:
+ * the returns are part of the score, and a block scored on its flicks alone would sit on another scale
+ * in the same fit. Only a session with no rules version (synthetic data) may hold blocks with no
+ * `returns` at all; returns that do not match the flicks are never usable. Sessions left with no block
+ * are dropped.
  */
 export function usableSessions(sessions: readonly FinderSessionData[]): FinderSessionData[] {
   const out: FinderSessionData[] = [];
   for (const s of sessions) {
     if (s.rules !== undefined && s.rules !== FINDER_RULES) continue;
-    const blocks = s.blocks.filter((b) => b.complete !== false && scoredCount(b) >= 2);
+    const blocks = s.blocks.filter(
+      (b) => b.complete !== false && scoredCount(b) >= 2 && (hasReturns(b) || (s.rules === undefined && b.returns === undefined)),
+    );
     if (blocks.length > 0) out.push(blocks.length === s.blocks.length ? s : { ...s, blocks });
   }
   return out;

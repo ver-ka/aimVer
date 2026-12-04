@@ -196,7 +196,7 @@ describe('usable sessions', () => {
     const short = { ...session.blocks[1], distanceDeg: [1, 2, 3, 4, 5], mtMs: [1, 2, 3, 4, 5], errDeg: [0, 0, 0, 0, 0], hit: [1, 1, 1, 1, 1] };
     const blocks = session.blocks.map((b, i) => (i === 0 ? { ...b, complete: false } : i === 1 ? short : b));
     const out = usableSessions([
-      { rules: FINDER_RULES, blocks },
+      withReturns({ rules: FINDER_RULES, blocks }, () => 300, () => 0),
       { rules: FINDER_RULES + 1, blocks: session.blocks },
       { blocks: [] },
       { blocks: session.blocks },
@@ -208,6 +208,23 @@ describe('usable sessions', () => {
     const e = estimate([{ rules: FINDER_RULES + 1, blocks: session.blocks }, { blocks: [] }, session], { seed: 1, refits: 50 })!;
     expect(e.fit.offsets).toHaveLength(1);
     expect(estimate([{ rules: FINDER_RULES + 1, blocks: session.blocks }])).toBeNull();
+  });
+
+  it('a block of the current rules without a return for every flick is left out, not scored on its flicks alone', () => {
+    const { session } = syntheticFirst(PEAKED, CENTRE, 1);
+    const full = withReturns(session, () => 300, (i) => 0.1 * (i % 3));
+    const cut = (r: NonNullable<FinderSessionData['blocks'][number]['returns']>, key: 'distanceDeg' | 'mtMs' | 'errDeg') => ({ ...r, [key]: Array.from(r[key]).slice(1) });
+    const blocks = full.blocks.map((b, i) =>
+      i === 0 ? { ...b, returns: undefined } : i === 1 ? { ...b, returns: cut(b.returns!, 'distanceDeg') } : i === 2 ? { ...b, returns: cut(b.returns!, 'mtMs') } : i === 3 ? { ...b, returns: cut(b.returns!, 'errDeg') } : b,
+    );
+    const [kept] = usableSessions([{ rules: FINDER_RULES, blocks }]);
+    expect(kept.blocks.map((b) => b.index)).toEqual([4, 5, 6, 7, 8, 9]);
+    // A whole session of the current rules with no returns is no session: nothing to estimate.
+    expect(usableSessions([{ rules: FINDER_RULES, blocks: session.blocks }])).toEqual([]);
+    expect(estimate([{ rules: FINDER_RULES, blocks: session.blocks }])).toBeNull();
+    // Data with no rules version (synthetic) may have no returns at all, but not returns that do not match.
+    expect(usableSessions([{ blocks: session.blocks }])[0].blocks).toHaveLength(10);
+    expect(usableSessions([{ blocks }])[0].blocks.map((b) => b.index)).toEqual([0, 4, 5, 6, 7, 8, 9]);
   });
 });
 
@@ -239,9 +256,6 @@ describe('block scores', () => {
     // Returns twice as fast as that: 0.7 of one throughput and 0.3 of the other, not a throughput of the two pooled.
     const fast: FinderSessionData = { blocks: mirrored.blocks.map((b) => ({ ...b, returns: { ...b.returns!, mtMs: Array.from(b.returns!.mtMs, (v) => v / 2) } })) };
     blockScores([fast]).forEach((b, i) => expect(b.throughput).toBeCloseTo(1.3 * flicks[i].throughput, 9));
-    // Too few returns for the flicks (not a record the app writes): the flicks alone.
-    const short: FinderSessionData = { blocks: fast.blocks.map((b) => ({ ...b, returns: { ...b.returns!, distanceDeg: Array.from(b.returns!.distanceDeg).slice(1) } })) };
-    blockScores([short]).forEach((b, i) => expect(b.throughput).toBe(flicks[i].throughput));
   });
 
   it('a block with most flicks missed is flagged and halved', () => {
@@ -296,6 +310,35 @@ describe('estimate', { timeout: 60000 }, () => {
     expect(same.low).toBeCloseTo(alone.low, 9);
     expect(same.high).toBeCloseTo(alone.high, 9);
     expect(same.state).toBe(alone.state);
+  });
+
+  it('every refit draws a flick with its own return: returns that copy their flicks change nothing, returns that copy the next flick do', () => {
+    const { session } = syntheticFirst(PEAKED, CENTRE, 3);
+    const alone = estimate([session], { seed: 7 })!;
+    const copyOf = (shift: number): FinderSessionData => ({
+      blocks: session.blocks.map((b) => {
+        const k = b.unscored;
+        const m = b.distanceDeg.length - k;
+        // Return k + j is flick k + (j + shift) mod m; the unscored ones are their own flicks.
+        const from = (a: ArrayLike<number>) => Array.from(a, (_, i) => (i < k ? a[i] : a[k + ((i - k + shift) % m)]));
+        return { ...b, returns: { distanceDeg: from(b.distanceDeg), mtMs: from(b.mtMs), errDeg: from(b.errDeg), hit: from(b.hit) } };
+      }),
+    });
+    // Paired: each resampled block holds the same flicks twice, so 0.7 x + 0.3 x = x in every refit.
+    const paired = estimate([copyOf(0)], { seed: 7 })!;
+    for (const key of ['a', 'b', 'vaa', 'vbb', 'vab'] as const) expect(paired.fit[key]).toBeCloseTo(alone.fit[key], 9);
+    expect(paired.low).toBeCloseTo(alone.low, 9);
+    expect(paired.high).toBeCloseTo(alone.high, 9);
+    expect(paired.cm360).toBeCloseTo(alone.cm360, 9);
+    expect([paired.inRange, paired.slower, paired.faster]).toEqual([alone.inRange, alone.slower, alone.faster]);
+    // Shifted by one: every block as played scores the same (the same 16 flicks, in another order), so
+    // the fit on the data is unchanged, but a resample now draws a flick with another flick's values as
+    // its return, and the refits spread less (two partly independent throughputs averaged).
+    const shifted = estimate([copyOf(1)], { seed: 7 })!;
+    expect(shifted.fit.a).toBeCloseTo(alone.fit.a, 9);
+    expect(shifted.fit.b).toBeCloseTo(alone.fit.b, 9);
+    expect(shifted.fit.vaa).toBeLessThan(0.95 * alone.fit.vaa);
+    expect(shifted.fit.vbb).toBeLessThan(0.95 * alone.fit.vbb);
   });
 
   it('runs 1000 refits by default and accounts for each', () => {

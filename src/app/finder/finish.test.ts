@@ -4,9 +4,12 @@ import {
   FinderBlock,
   blockCm360,
   currentStep,
+  estimate,
   finishStep,
   firstPlan,
   newProgress,
+  pooledSessions,
+  sensRows,
   stepConfig,
   type BlockConfig,
   type BlockLog,
@@ -86,6 +89,29 @@ describe('computeResult', () => {
     const again = computeResult(finished(5), { ...META, id: 's2' }, [r!.rec]);
     expect(again!.pooled).toBe(2);
     expect(again!.rows).toHaveLength(5);
+  });
+
+  it('a stored session of rules 1 (no returns in its blocks) is passed over: nothing pooled from it, nothing thrown', () => {
+    const first = computeResult(finished(), META, [])!;
+    const old: FinderSession = {
+      ...first.rec,
+      id: 'old',
+      rules: 1,
+      blocks: first.rec.blocks.map((b) => {
+        const rest = { ...b };
+        delete rest.returns;
+        return rest;
+      }),
+    };
+    expect(pooledSessions([old])).toEqual([]);
+    expect(estimate([old])).toBeNull();
+    expect(sensRows([old])).toEqual([]);
+    const r = computeResult(finished(5), { ...META, id: 's2' }, [old])!;
+    expect(r.pooled).toBe(1);
+    expect(r.est).toEqual(computeResult(finished(5), { ...META, id: 's2' }, [])!.est);
+    // Its returns gone but its rules claimed current (no record the app writes): its blocks are left out, not scored on their flicks alone.
+    expect(estimate([{ ...old, rules: first.rec.rules }])).toBeNull();
+    expect(computeResult(finished(5), { ...META, id: 's2' }, [{ ...old, rules: first.rec.rules }])!.est).toEqual(r.est);
   });
 
   it('gives null rather than throwing when the session cannot be built', () => {

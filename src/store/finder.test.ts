@@ -108,6 +108,21 @@ describe('finder store', () => {
     expect(all[0].centre).toBe(40);
   });
 
+  it('a session stored under rules 1 has no returns in its blocks: it reads back as it is and is not a current session', async () => {
+    const old = session(9, { rules: 1 });
+    old.blocks = old.blocks.map((b) => {
+      const rest = { ...b };
+      delete rest.returns;
+      return rest;
+    });
+    expect(await saveFinderSession(old)).toBe(true);
+    const [got] = await listFinderSessions();
+    expect(got).toEqual(old);
+    expect('returns' in got.blocks[0]).toBe(false);
+    expect(got.blocks[0].returns?.mtMs).toBeUndefined();
+    expect(currentSessions([got])).toEqual([]);
+  });
+
   it('current sessions: only those played under the current finder rules', () => {
     const all = [session(1), session(2, { rules: FINDER_RULES - 1 }), session(3), session(4, { rules: FINDER_RULES + 1 })];
     expect(currentSessions(all).map((s) => s.seed)).toEqual([1, 3]);

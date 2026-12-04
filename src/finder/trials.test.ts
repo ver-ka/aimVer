@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LogWriter, anglesTo } from '../sim';
 import { finderThroughput } from './throughput';
-import { FinderBlock, blockConfig, warmupConfig, type BlockConfig } from './block';
+import { FINDER_RULES, FinderBlock, blockConfig, warmupConfig, type BlockConfig } from './block';
 import { blockThroughput, blockTrials, scoredMisses, scoredThroughput } from './trials';
 
 const K = 0.01;
@@ -136,6 +136,15 @@ describe('per-trial extraction', () => {
     expect(ex.startIdx[0]).toBe(0);
     expect(ex.endIdx[0]).toBe(3);
     expect(Array.from(ex.trials.errDeg.subarray(0, 1))).toEqual(Array.from(b.trials.errDeg.subarray(0, 1)));
+  });
+
+  it('refuses a log played under other finder rules, which would replay to other trials', () => {
+    const cfg = blockConfig(21, K);
+    const { log } = playLogged(cfg, cfg.flicks, () => 0);
+    expect(FINDER_RULES).toBeGreaterThan(1);
+    expect(() => blockTrials({ ...log, cfg: { ...log.cfg, rules: 1 } })).toThrow('finder log of rules 1 cannot be replayed under rules 2');
+    expect(() => blockTrials({ ...log, cfg: { ...log.cfg, rules: FINDER_RULES + 1 } })).toThrow();
+    expect(blockTrials(log).result.complete).toBe(true);
   });
 
   it('a warm-up log replays too', () => {

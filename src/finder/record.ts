@@ -6,7 +6,7 @@ import { blockTrials, type BlockLog } from './trials';
 export interface FinderBlockRecord extends FinderBlockData {
   seed: number;
   degPerCount: number;
-  /** All its flicks were done before the cap. */
+  /** All its flicks, and the return from the last, were done before the cap. */
   complete: boolean;
   /** Its log's id in the finder logs, or null if it was not kept. */
   logId: string | null;
@@ -15,8 +15,11 @@ export interface FinderBlockRecord extends FinderBlockData {
   errDeg: number[];
   hit: number[];
   diag: FlickDiagnostics[];
-  /** The return after each flick (entry k after flick k), as the flicks' own fields. */
-  returns: { distanceDeg: number[]; mtMs: number[]; errDeg: number[]; hit: number[] };
+  /**
+   * The return after each flick (entry k after flick k), as the flicks' own fields. Every record written
+   * under FINDER_RULES 2 and later has it; a stored record of FINDER_RULES 1 does not.
+   */
+  returns?: { distanceDeg: number[]; mtMs: number[]; errDeg: number[]; hit: number[] };
 }
 
 /** A block's record from its log: `index` is its place in the session's order, `cm360` its sens. */
