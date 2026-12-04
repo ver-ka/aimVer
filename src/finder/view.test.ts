@@ -1,0 +1,137 @@
+import { describe, expect, it } from 'vitest';
+import { getGame, sensFromCm360 } from '../sens';
+import type { FinderEstimate, SensRow } from './estimate';
+import { fmtSens, resultView, roundCm, rowViews, startView } from './view';
+
+const VALORANT = getGame('valorant')!;
+const FORTNITE = getGame('fortnite')!;
+
+function est(over: Partial<FinderEstimate>): FinderEstimate {
+  return {
+    state: 'found',
+    edge: null,
+    cm360: 33.74,
+    low: 31.52,
+    high: 36.98,
+    lowOpen: false,
+    highOpen: false,
+    canContinue: true,
+    refits: 1000,
+    inRange: 990,
+    slower: 5,
+    faster: 5,
+    testedMin: 22.11,
+    testedMax: 52.28,
+    fit: { a: -1, b: 0, d: 0, offsets: [0], xMean: 3.5, indexMean: 4.5, vertexCm: 33.74, vaa: 0, vbb: 0, vab: 0 },
+    blocks: [],
+    next: { state: 'found', estimate: 33.74 },
+    ...over,
+  };
+}
+
+const row = (cm: number, tp: number, over: Partial<SensRow> = {}): SensRow => ({
+  cm360: cm,
+  blocks: 2,
+  throughput: tp,
+  corrections: 0.4321,
+  overshootShare: 0.456,
+  clickSpeed: 12.6,
+  settleMs: 80,
+  flagged: 0,
+  best: false,
+  ...over,
+});
+const ROWS = [row(22.11, 4.1), row(27.42, 4.6), row(34, 5.2, { best: true }), row(42.16, 4.9, { flagged: 1 }), row(52.28, 4.0)];
+
+/** Every text a view holds: labels and numbers only. */
+function texts(v: unknown): string[] {
+  if (typeof v === 'string') return [v];
+  if (Array.isArray(v)) return v.flatMap(texts);
+  if (v && typeof v === 'object') return Object.values(v).flatMap(texts);
+  return [];
+}
+
+describe('result view', () => {
+  it('found: the estimate to 0.1, its 80% range, use and again, the in-game value and range for the game', () => {
+    const v = resultView(est({}), ROWS, { gameId: 'valorant', dpi: 800 }, 1);
+    expect(v.state).toBe('found');
+    expect(v.value).toBe('33.7');
+    expect(v.useCm360).toBe(33.7);
+    expect(v.range).toEqual({ low: '31.5', high: '37.0', lowOpen: false, highOpen: false });
+    expect(v.bound).toBeNull();
+    expect(v.actions).toEqual({ use: true, again: true, continue: false });
+    const s = (cm: number) => fmtSens(sensFromCm360(VALORANT, cm, 800));
+    // The value is the sens of what `use` sets; more cm/360 is less sens, so the range's ends swap.
+    expect(v.inGame).toEqual({ game: 'valorant', unit: '', value: s(33.7), range: { low: s(36.98), high: s(31.52), lowOpen: false, highOpen: false }, bound: null });
+    expect(Number(v.inGame!.range!.low)).toBeLessThan(Number(v.inGame!.range!.high));
+    expect(v.sessions).toBe(1);
+  });
+
+  it('flat: the range with its open ends marked and continue; no value to use', () => {
+    const v = resultView(est({ state: 'flat', cm360: 34.7, low: 22.11, high: 41.3, lowOpen: true, highOpen: false }), ROWS, { gameId: 'fortnite', dpi: 1600 }, 3);
+    expect(v.value).toBeNull();
+    expect(v.useCm360).toBeNull();
+    expect(v.range).toEqual({ low: '22.1', high: '41.3', lowOpen: true, highOpen: false });
+    expect(v.actions).toEqual({ use: false, again: false, continue: true });
+    const s = (cm: number) => fmtSens(sensFromCm360(FORTNITE, cm, 1600));
+    // An open low cm/360 end is an open high sens end.
+    expect(v.inGame).toEqual({ game: 'fortnite', unit: '%', value: null, range: { low: s(41.3), high: s(22.11), lowOpen: false, highOpen: true }, bound: null });
+    expect(v.sessions).toBe(3);
+  });
+
+  it('edge: the side and the tested end it lies past, continue while the set can still move', () => {
+    const slower = resultView(est({ state: 'edge', edge: 'slower', cm360: 52.28 }), ROWS, { gameId: 'valorant', dpi: 800 }, 1);
+    expect(slower.edge).toBe('slower');
+    expect(slower.value).toBeNull();
+    expect(slower.range).toBeNull();
+    expect(slower.bound).toEqual({ low: '', high: '52.3', lowOpen: false, highOpen: true });
+    expect(slower.actions).toEqual({ use: false, again: false, continue: true });
+    expect(slower.inGame!.bound).toEqual({ low: fmtSens(sensFromCm360(VALORANT, 52.28, 800)), high: '', lowOpen: true, highOpen: false });
+
+    const atBound = resultView(est({ state: 'edge', edge: 'faster', cm360: 10, testedMin: 10, canContinue: false }), ROWS, { gameId: null, dpi: 800 }, 2);
+    expect(atBound.bound).toEqual({ low: '10.0', high: '', lowOpen: true, highOpen: false });
+    expect(atBound.actions).toEqual({ use: false, again: true, continue: false });
+    expect(atBound.inGame).toBeNull();
+  });
+
+  it('no game, no in-game value', () => {
+    expect(resultView(est({}), ROWS, { gameId: null, dpi: 800 }, 1).inGame).toBeNull();
+    expect(resultView(est({}), ROWS, { gameId: 'nope', dpi: 800 }, 1).inGame).toBeNull();
+  });
+
+  it('the diagnostics row: per tested value, in order, numbers only, the best and flagged marked, a mark sized by throughput', () => {
+    const r = rowViews(ROWS);
+    expect(r.map((x) => x.cm)).toEqual(['22.1', '27.4', '34.0', '42.2', '52.3']);
+    expect(r[2]).toEqual({ cm: '34.0', throughput: '5.20', corrections: '0.43', overshoot: '46', clickSpeed: '13', best: true, flagged: false, mark: 1 });
+    expect(r[3].flagged).toBe(true);
+    expect(r[4].mark).toBe(0);
+    expect(r[1].mark).toBeCloseTo(0.5, 12);
+    const none = rowViews([row(30, NaN, { corrections: NaN, overshootShare: NaN, clickSpeed: NaN })]);
+    expect(none[0]).toMatchObject({ throughput: '-', corrections: '-', overshoot: '-', clickSpeed: '-' });
+  });
+
+  it('holds labels and numbers only', () => {
+    for (const v of [
+      resultView(est({}), ROWS, { gameId: 'valorant', dpi: 800 }, 1),
+      resultView(est({ state: 'flat', lowOpen: true }), ROWS, { gameId: 'fortnite', dpi: 800 }, 1),
+      resultView(est({ state: 'edge', edge: 'faster' }), ROWS, { gameId: 'cs2', dpi: 800 }, 1),
+    ]) {
+      for (const t of texts(v)) expect(t).toMatch(/^[a-z0-9 .%-]*$/);
+    }
+  });
+
+  it('rounds the value to the 0.1 settings show', () => {
+    expect(roundCm(33.75)).toBe(33.8);
+    expect(roundCm(33.74)).toBe(33.7);
+  });
+});
+
+describe('start view', () => {
+  it('the current cm/360 and game, sessions, and the latest estimate', () => {
+    const v = startView(34, { gameId: 'valorant', dpi: 800 }, 2, est({}));
+    expect(v).toEqual({ cm360: '34.0', game: 'valorant', inGame: fmtSens(sensFromCm360(VALORANT, 34, 800)), sessions: 2, estimate: { state: 'found', edge: null, value: '33.7' } });
+    expect(startView(34, { gameId: null, dpi: 800 }, 0, null)).toEqual({ cm360: '34.0', game: 'none', inGame: null, sessions: 0, estimate: null });
+    expect(startView(34, { gameId: null, dpi: 800 }, 1, est({ state: 'edge', edge: 'slower' })).estimate).toEqual({ state: 'edge', edge: 'slower', value: null });
+    expect(startView(34, { gameId: null, dpi: 800 }, 1, est({ state: 'flat' })).estimate).toEqual({ state: 'flat', edge: null, value: null });
+  });
+});

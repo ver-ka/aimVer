@@ -45,5 +45,43 @@ export {
   type SensRow,
 } from './estimate';
 export { blockRecord, type FinderBlockRecord } from './record';
+export { blockScript, peakedPlayer, type Ev as ScriptEvent, type ScriptedPlayer } from './scripted';
 export { WINSOR_MADS, effectiveThroughput, finderThroughput, winsorise } from './throughput';
 export { measureFlick, wrapDeg } from './measure';
+export {
+  DEFAULT_LENGTHS,
+  POOLED_SESSIONS,
+  abandonStep,
+  blockCm360,
+  blockLabel,
+  blocksDone,
+  currentStep,
+  finishStep,
+  logIds,
+  newProgress,
+  planFor,
+  pooledSessions,
+  sessionRecord,
+  stepConfig,
+  stepSeed,
+  type FinderLengths,
+  type FinderProgress,
+  type FinderStep,
+  type SessionMeta,
+} from './flow';
+export {
+  fmtCm,
+  fmtSens,
+  gameName,
+  inGameSens,
+  resultView,
+  roundCm,
+  rowViews,
+  startView,
+  type FinderResultView,
+  type FinderStartView,
+  type InGameView,
+  type PlayerContext,
+  type RangeText,
+  type SensRowView,
+} from './view';
