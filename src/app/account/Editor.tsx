@@ -174,7 +174,7 @@ function ProfileForm({ profile, onEdit }: { profile: OwnProfile; onEdit: () => v
         <OnOff label="finder" value={form.showFinder} onPick={(v) => edit({ showFinder: v })} />
       </Row>
 
-      <BannerPicker userId={profile.id} value={form.banner} onPick={(v) => edit({ banner: v })} />
+      <BannerPicker userId={profile.id} value={form.banner} onPick={(v) => edit({ banner: v })} upload={profile.bannerUpload} hidden={profile.bannerHidden} />
 
       <div className="ac-save">
         <button type="submit" className="ac-btn" disabled={busy || !dirty}>

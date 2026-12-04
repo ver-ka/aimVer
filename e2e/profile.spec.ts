@@ -6,7 +6,7 @@ import { BOARDS } from '../src/account/boards';
 import { counted, ranked, type FakeState } from '../src/account/fake/state';
 import { formatCm360 } from '../src/app/settings/logic';
 import { heatmapCells, playedLabel, setupRows } from '../src/app/u/logic';
-import { asPlayer, fakeState, fixture, signedIn, useFake, withLoggedRun } from './account';
+import { asPlayer, drawnImage, fakeState, fixture, signedIn, useFake, withCustomBanner, withLoggedRun } from './account';
 import { noSentences } from './helpers';
 
 // The public profile at /u/<handle>, against the in-page fake and its seeded fixture.
@@ -342,6 +342,64 @@ test.describe('profile', () => {
     }
   });
 
+  test('custom banner: the player\'s image across the head, cropped to fill, decorative; the head keeps its height and its text reads', async ({ page }) => {
+    const dusk = await drawnImage(page, 'image/webp');
+    const bright = await drawnImage(page, 'image/png', 1500, 500, 'bright');
+    await useFake(page, withCustomBanner(fixture(), 'quiet', dusk));
+    const head = page.getByTestId('profile-head');
+    const banner = head.locator('.pf-banner');
+    const img = banner.locator('img');
+    const heights: Record<string, number[]> = { custom: [], none: [] };
+    for (const w of [1440, 390]) {
+      await page.setViewportSize({ width: w, height: 844 });
+      await open(page, 'quiet');
+      await expect(banner).toHaveAttribute('data-banner', 'custom');
+      await expect(banner).toHaveAttribute('aria-hidden', 'true');
+      await expect(img).toHaveAttribute('alt', '');
+      // Built from the player's id and the stored extension: the fake's stored bytes.
+      expect(await img.getAttribute('src')).toBe(`data:image/webp;base64,${dusk.toString('base64')}`);
+      await expect.poll(() => img.evaluate((el: HTMLImageElement) => (el.complete ? el.naturalWidth : 0))).toBe(1500);
+      expect(await img.evaluate((el) => getComputedStyle(el).objectFit)).toBe('cover');
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+      const [b, h, i] = [await banner.boundingBox(), await head.boundingBox(), await img.boundingBox()];
+      expect([b!.x, b!.y, b!.width]).toEqual([h!.x, h!.y, h!.width]);
+      expect([i!.x, i!.y, i!.width, i!.height]).toEqual([b!.x, b!.y, b!.width, b!.height]);
+      heights.custom.push(h!.height);
+    }
+    // Over a pale picture the handle and the numbers still read, on their panels.
+    await page.evaluate((data) => {
+      const s = window.__aimverFake!.get();
+      const path = Object.keys(s.banners)[0].replace(/webp$/, 'png');
+      window.__aimverFake!.set({ banners: { [path]: { type: 'image/png', data, at: Date.now() } } });
+    }, bright.toString('base64'));
+    for (const w of [1440, 390]) {
+      await page.setViewportSize({ width: w, height: 844 });
+      await open(page, 'quiet');
+      await expect.poll(() => img.evaluate((el: HTMLImageElement) => (el.complete ? el.naturalWidth : 0))).toBe(1500);
+      const c = await heroContrast(page);
+      expect(c.figures, `figures at ${w}`).toBeGreaterThanOrEqual(4.5);
+      expect(c.labels, `labels at ${w}`).toBeGreaterThanOrEqual(3.7);
+    }
+    // Hidden by the owner, or gone: none, and the head the same height.
+    await page.evaluate(() => {
+      const s = window.__aimverFake!.get();
+      window.__aimverFake!.set({ profiles: s.profiles.map((p) => (p.handle === 'quiet' ? { ...p, bannerHidden: true } : p)) });
+    });
+    for (const w of [1440, 390]) {
+      await page.setViewportSize({ width: w, height: 844 });
+      await open(page, 'quiet');
+      await expect(banner).toHaveCount(0);
+      heights.none.push((await head.boundingBox())!.height);
+    }
+    expect(heights.custom).toEqual(heights.none);
+    await page.evaluate(() => {
+      const s = window.__aimverFake!.get();
+      window.__aimverFake!.set({ banners: {}, profiles: s.profiles.map((p) => (p.handle === 'quiet' ? { ...p, bannerHidden: false } : p)) });
+    });
+    await open(page, 'quiet');
+    await expect(banner).toHaveCount(0);
+  });
+
   test('share card: title, open graph and twitter tags, and a 1200 x 630 png', async ({ request }) => {
     // As a link unfurler asks: a bot that reads the head without running scripts.
     const bot = { 'user-agent': 'Twitterbot/1.0' };
@@ -571,6 +629,22 @@ test.describe('screens', () => {
         await page.waitForTimeout(150);
         await page.screenshot({ path: path.join(DIR!, `profile-banner-${id}-${w}.png`) });
       }
+    }
+  });
+
+  test('custom banner screens', async ({ page }) => {
+    const dusk = await drawnImage(page, 'image/webp');
+    const state = withCustomBanner(fixture(), 'demo', dusk);
+    await useFake(page, state);
+    await open(page, 'demo');
+    await expect(page.getByTestId('profile-head').locator('.pf-banner')).toHaveAttribute('data-banner', 'custom');
+    for (const [w, h] of [
+      [1440, 900],
+      [390, 844],
+    ] as const) {
+      await page.setViewportSize({ width: w, height: h });
+      await page.waitForTimeout(150);
+      await page.screenshot({ path: path.join(DIR!, `profile-banner-custom-${w}.png`) });
     }
   });
 

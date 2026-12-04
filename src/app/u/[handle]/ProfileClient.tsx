@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 import type { Backend, BestRow, ProfilePage, RecentRow, Res } from '../../../account/backend';
 import type { Board } from '../../../account/boards';
 import { loadBackend } from '../../../account/client';
@@ -186,6 +186,8 @@ function Profile({ data, own, retryPart }: { data: Loaded; own: boolean; retryPa
   const p = page.profile;
   const rows = setupRows(p.setup, p.finder);
   const series = useCallback((b: Board) => safe(() => backend.series(p.id, b)), [backend, p.id]);
+  // From the player's id and the file's known extension alone; once per read.
+  const customUrl = useMemo(() => (p.bannerFile === null ? null : backend.bannerUrl(p.id, p.bannerFile)), [backend, p.id, p.bannerFile]);
   const ranked = bests.state === 'ok' ? bests.data : [];
   const about =
     p.bio !== '' || Object.keys(p.socials).length > 0 ? (
@@ -200,7 +202,7 @@ function Profile({ data, own, retryPart }: { data: Loaded; own: boolean; retryPa
     ) : null;
   return (
     <>
-      <Header page={page} own={own} placement={bestPlacement(ranked)} about={about} />
+      <Header page={page} own={own} placement={bestPlacement(ranked)} about={about} customUrl={customUrl} />
       <div className={rows.length > 0 ? 'pf-mid' : 'pf-mid pf-solo'}>
         <Bests part={bests} userId={p.id} onRetry={() => retryPart('bests', data)} />
         <SetupCard rows={rows} />

@@ -7,7 +7,8 @@ import { BANNERS, bannerAllowed, bannerLabel, type Placement } from '../src/acco
 import { BOARDS } from '../src/account/boards';
 import { counted, ranked, type FakeState } from '../src/account/fake/state';
 import { RETURN_KEY } from '../src/app/account/logic';
-import { asPlayer, fakeState, fixture, signedIn, useFake } from './account';
+import { asPlayer, drawnImage, fakeState, fixture, signedIn, useFake } from './account';
+import { pngOf } from '../src/account/testing';
 import { noSentences } from './helpers';
 import { seedHistory, summary } from './history-seed';
 
@@ -383,7 +384,7 @@ test.describe('the editor', () => {
     expect(p.showFinder).toBe(true);
   });
 
-  test('banner: none, the built-ins, the unlockables the player holds, custom not yet', async ({ page }) => {
+  test('banner: none, the built-ins, the unlockables the player holds, custom only once uploaded', async ({ page }) => {
     const state = asPlayer(fixture(), 'demo');
     const demo = state.profiles.find((p) => p.handle === 'demo')!;
     const placements: Placement[] = BOARDS.flatMap((board) => {
@@ -447,6 +448,113 @@ test.describe('the editor', () => {
     await save(page).click();
     await expect(page.getByTestId('saved')).toBeVisible();
     expect((await stored(page)).bannerChoice).toBe('grid');
+  });
+
+  test('banner: upload checks the file by its bytes and size, then shows it, chooses custom, and saves; replace; remove', async ({ page }) => {
+    const webp = await drawnImage(page, 'image/webp');
+    const jpeg = await drawnImage(page, 'image/jpeg', 1200, 400);
+    await useFake(page, signedIn('player'));
+    await page.goto('/account');
+    const picker = page.getByTestId('banner-picker');
+    const radio = (label: string) => picker.getByRole('radio', { name: label, exact: true });
+    const file = picker.getByTestId('banner-file');
+    const error = picker.getByTestId('banner-error');
+    const me = (await stored(page)).id;
+    const files = async () => Object.keys((await fakeState(page)).banners).sort();
+    await expect(radio('custom')).toBeDisabled();
+    await expect(picker.getByLabel('upload')).toHaveAttribute('type', 'file');
+    await expect(picker.getByRole('button', { name: 'remove' })).toHaveCount(0);
+
+    // Refused by its bytes, whatever its name and type say; by its size; by its pixels.
+    const refusals: [string, string, Buffer][] = [
+      ['invalid', 'image/png', Buffer.from('GIF89a\x01\x00\x01\x00\x80\x00\x00\xff\xff\xff\x00\x00\x00!\xf9\x04\x00\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;', 'latin1')],
+      ['invalid', 'image/webp', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="500"><rect width="1500" height="500"/></svg>')],
+      ['invalid', 'image/png', Buffer.concat([Buffer.from(pngOf(10, 10)).subarray(0, 40)])],
+      ['too large', 'image/png', Buffer.from(pngOf(40, 10, undefined, 1_048_577))],
+      ['too large', 'image/png', Buffer.from(pngOf(3001, 100))],
+      ['too large', 'image/png', Buffer.from(pngOf(1000, 1001))],
+    ];
+    for (const [label, mimeType, buffer] of refusals) {
+      await file.setInputFiles({ name: 'banner.png', mimeType, buffer });
+      await expect(error, label).toHaveText(label);
+      await expect(radio('custom')).toBeDisabled();
+    }
+    expect(await files()).toEqual([]);
+    await noSentences(page, 'account');
+
+    await file.setInputFiles({ name: 'whatever.gif', mimeType: 'image/gif', buffer: webp });
+    await expect(error).toHaveCount(0);
+    await expect(radio('custom')).toBeEnabled();
+    await expect(radio('custom')).toBeChecked();
+    const preview = picker.getByTestId('banner-own').locator('.ac-bn-img img');
+    await expect(preview).toHaveAttribute('alt', '');
+    await expect.poll(() => preview.evaluate((el: HTMLImageElement) => (el.complete ? el.naturalWidth : 0))).toBe(1500);
+    expect(await preview.evaluate((el) => getComputedStyle(el).objectFit)).toBe('cover');
+    expect(await files()).toEqual([`${me}/banner.webp`]);
+    // Stored at once; chosen when saved.
+    expect((await stored(page)).bannerChoice).toBeNull();
+    await save(page).click();
+    await expect(page.getByTestId('saved')).toBeVisible();
+    expect((await stored(page)).bannerChoice).toBe('custom');
+    await page.goto('/u/player');
+    await expect(page.getByTestId('profile-head').locator('[data-banner="custom"] img')).toBeVisible();
+
+    // Replaced by another type: one file stays, and the profile shows the new one at once.
+    await page.goto('/account');
+    await expect(radio('custom')).toBeChecked();
+    await file.setInputFiles({ name: 'b.jpg', mimeType: 'image/jpeg', buffer: jpeg });
+    await expect.poll(files).toEqual([`${me}/banner.jpg`]);
+    await expect.poll(() => preview.evaluate((el: HTMLImageElement) => (el.complete ? el.naturalWidth : 0))).toBe(1200);
+    await page.goto('/u/player');
+    await expect(page.getByTestId('profile-head').locator('[data-banner="custom"] img')).toHaveAttribute('src', /^data:image\/jpeg;base64,/);
+
+    // Removed: nothing stored, custom cannot be picked, and the choice goes back to none until saved.
+    await page.goto('/account');
+    await picker.getByRole('button', { name: 'remove' }).click();
+    await expect.poll(files).toEqual([]);
+    await expect(radio('custom')).toBeDisabled();
+    await expect(radio('none')).toBeChecked();
+    await expect(picker.getByRole('button', { name: 'remove' })).toHaveCount(0);
+    await save(page).click();
+    await expect(page.getByTestId('saved')).toBeVisible();
+    expect((await stored(page)).bannerChoice).toBeNull();
+  });
+
+  test('banner: an upload that cannot reach the account says offline; a hidden one says hidden; deleting the account removes it', async ({ page }) => {
+    const webp = await drawnImage(page, 'image/webp');
+    await useFake(page, signedIn('player'));
+    await page.goto('/account');
+    const picker = page.getByTestId('banner-picker');
+    const file = picker.getByTestId('banner-file');
+    await expect(picker.getByRole('radio', { name: 'custom', exact: true })).toBeDisabled();
+    await page.evaluate(() => window.__aimverFake!.set({ offline: true }));
+    await file.setInputFiles({ name: 'b.webp', mimeType: 'image/webp', buffer: webp });
+    await expect(picker.getByTestId('banner-error')).toHaveText('offline');
+    await page.evaluate(() => window.__aimverFake!.set({ offline: false }));
+    // Failed: and the same file again goes up.
+    await file.setInputFiles({ name: 'b.webp', mimeType: 'image/webp', buffer: webp });
+    await expect(picker.getByTestId('banner-error')).toHaveCount(0);
+    await expect(picker.getByRole('radio', { name: 'custom', exact: true })).toBeChecked();
+
+    // The owner hides it: the player sees it marked, and nobody sees it on the profile.
+    await page.evaluate(() => {
+      const s = window.__aimverFake!.get();
+      window.__aimverFake!.set({ profiles: s.profiles.map((p) => ({ ...p, bannerChoice: 'custom', bannerHidden: true })) });
+    });
+    await page.reload();
+    await expect(picker.getByRole('radio', { name: 'custom hidden', exact: true })).toBeChecked();
+    await expect(picker.getByText('hidden', { exact: true })).toBeVisible();
+    await page.goto('/u/player');
+    await expect(page.getByTestId('profile-head')).toBeVisible();
+    await expect(page.getByTestId('profile-head').locator('.pf-banner')).toHaveCount(0);
+
+    await page.goto('/account');
+    await account(page).getByRole('button', { name: 'delete' }).click();
+    const confirm = account(page).getByRole('button', { name: 'confirm' });
+    await expect(confirm).toBeEnabled();
+    await confirm.click();
+    await expect.poll(async () => (await fakeState(page)).users).toEqual([]);
+    expect((await fakeState(page)).banners).toEqual({});
   });
 
   test('a save that cannot reach the account offers retry', async ({ page }) => {
@@ -711,6 +819,50 @@ test.describe('screens', () => {
       await picker.screenshot({ path: path.join(DIR!, `account-banner-picker-${w}.png`) });
     }
     await shoot(page, 'banner-editor');
+  });
+
+  test('banner picker: custom upload states', async ({ page }) => {
+    const webp = await drawnImage(page, 'image/webp');
+    await useFake(page, signedIn('player'));
+    await page.goto('/account');
+    const picker = page.getByTestId('banner-picker');
+    const file = picker.getByTestId('banner-file');
+    const custom = picker.getByTestId('banner-own');
+    const snap = async (name: string) => {
+      for (const [w, h] of [
+        [1440, 900],
+        [390, 844],
+      ] as const) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(200);
+        await custom.scrollIntoViewIfNeeded();
+        await picker.screenshot({ path: path.join(DIR!, `account-banner-custom-${name}-${w}.png`) });
+      }
+    };
+    await expect(picker.getByRole('radio', { name: 'custom', exact: true })).toBeDisabled();
+    await snap('empty');
+    await file.setInputFiles({ name: 'b.png', mimeType: 'image/png', buffer: Buffer.from(pngOf(3001, 100)) });
+    await expect(picker.getByTestId('banner-error')).toHaveText('too large');
+    await snap('too-large');
+    await file.setInputFiles({ name: 'b.gif', mimeType: 'image/gif', buffer: Buffer.from('GIF89a\x01\x00\x01\x00', 'latin1') });
+    await expect(picker.getByTestId('banner-error')).toHaveText('invalid');
+    await snap('invalid');
+    await file.setInputFiles({ name: 'b.webp', mimeType: 'image/webp', buffer: webp });
+    await expect(picker.getByRole('radio', { name: 'custom', exact: true })).toBeChecked();
+    await expect.poll(() => custom.locator('img').evaluate((el: HTMLImageElement) => (el.complete ? el.naturalWidth : 0))).toBe(1500);
+    await snap('uploaded');
+    await page.evaluate(() => {
+      const s = window.__aimverFake!.get();
+      window.__aimverFake!.set({ profiles: s.profiles.map((p) => ({ ...p, bannerChoice: 'custom', bannerHidden: true })) });
+    });
+    await page.reload();
+    await expect(picker.getByRole('radio', { name: 'custom hidden', exact: true })).toBeChecked();
+    await expect.poll(() => custom.locator('img').evaluate((el: HTMLImageElement) => (el.complete ? el.naturalWidth : 0))).toBe(1500);
+    await snap('hidden');
+    await page.evaluate(() => window.__aimverFake!.set({ offline: true }));
+    await file.setInputFiles({ name: 'b.webp', mimeType: 'image/webp', buffer: webp });
+    await expect(picker.getByTestId('banner-error')).toHaveText('offline');
+    await snap('offline');
   });
 
   test('editor screens', async ({ page }) => {

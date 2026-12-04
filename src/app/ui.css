@@ -534,6 +534,15 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .ac-bn.on .ac-bn-label { color: var(--hi); }
 .ac-bn.off .ac-bn-label { color: var(--dim); }
 .ac-bn-lock { position: absolute; top: 9px; left: 9px; padding: 0 6px; font-size: 11px; color: var(--fg); background: var(--bg2); border: 1px solid var(--line); border-radius: 5px; }
+/* custom: the player's own image, cropped to fill, beside upload and remove */
+.ac-bn-own { display: grid; grid-template-columns: minmax(150px, 300px) minmax(0, 1fr); align-items: center; gap: 12px 20px; margin: 12px -6px 0; }
+.ac-bn-img { position: relative; overflow: hidden; background: var(--bg); }
+.ac-bn-img img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.ac-bn-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding-bottom: 24px; }
+.ac-file { position: relative; }
+.ac-file.off { opacity: 0.5; cursor: default; }
+.ac-file-in { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
+.ac-file:has(.ac-file-in:focus-visible) { outline: 1px solid var(--blue); outline-offset: 2px; }
 .ac-save { display: flex; align-items: center; gap: 16px; margin-top: 10px; padding-top: 18px; border-top: 1px solid var(--line); }
 .ac-acts { justify-self: stretch; max-width: 720px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; padding: 0 20px; }
 .ac-act { display: flex; align-items: center; gap: 10px; }
@@ -555,6 +564,8 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
   .ac-a { grid-area: a; justify-content: flex-end; }
   .ac-acts { padding: 0; gap: 10px; }
   .ac-acts .ac-btn { padding: 7px 14px; }
+  .ac-bn-own { grid-template-columns: minmax(0, 1fr); }
+  .ac-bn-acts { padding: 0 6px; }
 }
 
 /* Profile (/u/<handle>): the head card, bests beside the setup card, the year's activity, progress and recent runs, each a card. */
@@ -600,6 +611,10 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 /* drawn a little wider than the card and shifted, so the drawing's middle falls between the handle's panel and the numbers' */
 .pf-banner { position: absolute; inset: -28px -32px -24px; z-index: -2; border-radius: 10px 10px 0 0; background-size: 118% auto; background-position: 88% 45%; }
 .pf-banner::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(to bottom, rgb(33 37 43 / 0.1), rgb(33 37 43 / 0.45) 75%, rgb(33 37 43 / 0.9)); }
+/* a player's own image: the whole strip, cropped to fill, under the same scrim; it may be any picture, white included, so the panels are solid */
+.pf-banner-own { overflow: hidden; background: var(--bg); }
+.pf-banner-own img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.pf-has-banner.pf-own-banner :is(.pf-who, .pf-nums)::before { background: rgb(33 37 43); }
 .pf-has-banner :is(.pf-who, .pf-nums) { position: relative; }
 .pf-has-banner :is(.pf-who, .pf-nums)::before { content: ''; position: absolute; inset: -12px -14px; z-index: -1; border-radius: 10px; background: rgb(33 37 43 / 0.95); backdrop-filter: blur(12px); }
 .pf-has-banner .pf-id > .av { box-shadow: 0 0 0 4px var(--bg2); }
