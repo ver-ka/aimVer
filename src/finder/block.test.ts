@@ -3,6 +3,7 @@ import { DRILL_IDS, LogWriter, RULES_VERSION, anglesTo, type Aim } from '../sim'
 import { angularRadiusDeg, minPitchDeg, viewPitchLimitDeg, viewYawLimitDeg } from '../sim/params';
 import {
   ANTICIPATION_MS,
+  RETURN_MOVE_MIN_DEG,
   BLOCK_CAP_MS,
   FINDER_RULES,
   CENTRE_RADIUS,
@@ -271,7 +272,7 @@ describe('finder block', () => {
     expect(b.outerShown).toBe(true);
   });
 
-  it('a click with the aim still on the flick\'s target is no return, however late: a slow double click, or a second try at a missed target', () => {
+  it('a click with the aim still on the flick\'s target is no return, however late, and the return starts again at it: its time and its aim', () => {
     const b = new FinderBlock(cfg);
     aimAt(b, 10);
     b.down(20);
@@ -284,15 +285,16 @@ describe('finder block', () => {
     expect(b.returns.count).toBe(0);
     expect(b.outerShown).toBe(false);
     expect(b.liveShots()).toBe(1);
-    // The return is still the one from the flick's click.
+    // The return is timed from the last of those clicks, not from the flick's: the wait is not movement time.
     aimAt(b, 1000);
     expect(b.down(1100)).toBe(true);
     expect(b.returns.count).toBe(1);
-    expect(b.returns.spawnT[0]).toBe(400);
-    expect(b.returns.mtMs[0]).toBe(700);
+    expect(b.returns.spawnT[0]).toBe(900);
+    expect(b.returns.mtMs[0]).toBe(200);
     expect(b.returns.hit[0]).toBe(1);
-    // A missed flick, then a second try that lands where the target was: no return either.
+    // A missed flick 3 deg past its target, then a second try that lands where the target was: no return either.
     const second = angles(b);
+    const far = Math.hypot(second.yaw, second.pitch);
     aimAt(b, 1400, 3);
     expect(b.down(1500)).toBe(false);
     expect(b.trials.count).toBe(2);
@@ -300,13 +302,77 @@ describe('finder block', () => {
     b.move(1600, Math.round(-(second.yaw - b.aim.yaw) / k), Math.round(-(second.pitch - b.aim.pitch) / k));
     expect(b.down(1700)).toBe(false);
     expect(b.returns.count).toBe(1);
-    // Off that target and off the centre is a missed return, as before.
+    // Half-way home, off that target and off the centre, is a missed return: from the second try, in time and in distance.
     b.move(1800, Math.round(-(second.yaw / 2 - b.aim.yaw) / k), Math.round(-(second.pitch / 2 - b.aim.pitch) / k));
     expect(b.down(1900)).toBe(false);
     expect(b.returns.count).toBe(2);
     expect(b.returns.hit[1]).toBe(0);
-    expect(b.returns.mtMs[1]).toBe(400);
+    expect(b.returns.spawnT[1]).toBe(1700);
+    expect(b.returns.mtMs[1]).toBe(200);
+    expect(b.returns.distanceDeg[1]).toBeCloseTo(far, 1);
+    expect(b.returns.distanceDeg[1]).toBeLessThan(far + 0.1);
+    expect(b.returns.errDeg[1]).toBeCloseTo(-far / 2, 1);
     expect(Math.hypot(outer.yaw, outer.pitch)).toBeGreaterThan(2.7);
+  });
+
+  it('twenty clicks on the spot after a flick add nothing to its return', () => {
+    const b = new FinderBlock(cfg);
+    aimAt(b, 10);
+    b.down(20);
+    aimAt(b, 300);
+    expect(b.down(400)).toBe(true);
+    for (let i = 1; i <= 20; i++) expect(b.down(400 + 150 * i)).toBe(false);
+    expect(b.returns.count).toBe(0);
+    aimAt(b, 3500);
+    expect(b.down(3700)).toBe(true);
+    expect(b.returns.count).toBe(1);
+    expect(b.returns.spawnT[0]).toBe(3400);
+    expect(b.returns.mtMs[0]).toBe(300);
+  });
+
+  it('a click with the aim not moved from a missed flick\'s click is no return either: a slow double click off the target', () => {
+    const b = new FinderBlock(cfg);
+    aimAt(b, 10);
+    b.down(20);
+    const tg = angles(b);
+    const far = Math.hypot(tg.yaw, tg.pitch);
+    const k = b.cfg.degPerCount;
+    // Counts that move the aim `deg` straight toward the centre.
+    const home = (t: number, deg: number) => {
+      const d = Math.hypot(b.aim.yaw, b.aim.pitch);
+      b.move(t, Math.round(((b.aim.yaw / d) * deg) / k), Math.round(((b.aim.pitch / d) * deg) / k));
+    };
+    // A miss 4 deg past the target, clear of it (the largest target is 1.6 deg in radius).
+    aimAt(b, 300, 4);
+    expect(b.down(400)).toBe(false);
+    expect(b.trials.count).toBe(1);
+    // The same aim 200 ms later, then 0.3 deg nearer home 200 ms after that: not moved, no return.
+    expect(b.down(600)).toBe(false);
+    home(700, 0.3);
+    expect(b.down(800)).toBe(false);
+    expect(RETURN_MOVE_MIN_DEG).toBe(0.5);
+    // 0.45 deg from the last of them: still not moved (each ignored click is the new start).
+    home(900, 0.45);
+    expect(b.down(1000)).toBe(false);
+    expect(b.returns.count).toBe(0);
+    expect(b.outerShown).toBe(false);
+    // A click on the centre sooner than a movement after the last ignored click is ignored like one after the flick's.
+    const at = { ...b.aim };
+    b.move(1050, Math.round(b.aim.yaw / k), Math.round(b.aim.pitch / k));
+    expect(b.down(1000 + ANTICIPATION_MS - 1)).toBe(false);
+    expect(b.returns.count).toBe(0);
+    b.move(1140, Math.round(-at.yaw / k), Math.round(-at.pitch / k));
+    // 0.6 deg from the last ignored click is a move: off both targets, a missed return from that click and that aim.
+    home(1200, 0.6);
+    expect(b.down(1300)).toBe(false);
+    expect(b.returns.count).toBe(1);
+    expect(b.returns.hit[0]).toBe(0);
+    expect(b.returns.spawnT[0]).toBe(1000);
+    expect(b.returns.mtMs[0]).toBe(300);
+    expect(b.returns.fromYaw[0]).toBeCloseTo(at.yaw, 9);
+    expect(b.returns.fromPitch[0]).toBeCloseTo(at.pitch, 9);
+    expect(b.returns.distanceDeg[0]).toBeCloseTo(far + 4 - 0.75, 1);
+    expect(b.returns.errDeg[0]).toBeCloseTo(-(far + 4 - 0.75 - 0.6), 1);
   });
 
   it('stops at its time cap, incomplete', () => {

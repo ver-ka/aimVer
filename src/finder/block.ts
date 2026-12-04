@@ -2,7 +2,7 @@ import { aimDir, rayHitsSphere, turnAim } from '../sim/math';
 import { angularRadiusDeg, minPitchDeg, viewPitchLimitDeg } from '../sim/params';
 import { mulberry32 } from '../sim/rng';
 import { EYE, type Aim, type Target, type Vec3 } from '../sim/types';
-import { measureFlick } from './measure';
+import { measureFlick, wrapDeg } from './measure';
 import { BLOCK_FLICKS, UNSCORED_FLICKS } from './plan';
 
 /**
@@ -60,9 +60,15 @@ export const FLICK_MAX_DEG = 35;
  * A click sooner than this after the outer target appears, or after the click that ended a flick, is
  * ignored (not a trial; the trial keeps running): no one reacts or moves back that fast, so it is a
  * double click, a bounce or an anticipation. (A slower double click after a flick is caught by where
- * the aim is, see `FinderBlock`.)
+ * the aim is, see RETURN_MOVE_MIN_DEG and `FinderBlock`.)
  */
 export const ANTICIPATION_MS = 130;
+/**
+ * A click in a return, off the centre, with the aim less than this from where the return started is
+ * ignored, and the return starts again at it: the hand has not moved, so it is a second click, not a
+ * try at the centre. Under the smallest target's radius (0.6 deg) and a sixth of the shortest flick.
+ */
+export const RETURN_MOVE_MIN_DEG = 0.5;
 /** A block that has not finished its flicks and the return from the last by this time stops, incomplete. */
 export const BLOCK_CAP_MS = 120000;
 
@@ -146,9 +152,11 @@ function shuffle(a: Float64Array, rng: () => number): void {
  * click, hit or miss, at least ANTICIPATION_MS later (an earlier click is ignored). That click brings
  * the centre back and starts the flick's return (a trial in `returns`): from that click, at that aim,
  * to the next click at least ANTICIPATION_MS later, hit or miss on the centre. A click off the centre
- * with the aim still on the flick's target (where it was) is ignored too, however late: a slow double
- * click or a second try at a missed target, not a return. A centre hit shows the next outer target;
- * after a missed return a click off the centre does nothing.
+ * before the hand has left is no return, however late: one with the aim still on the flick's target
+ * (where it was), or less than RETURN_MOVE_MIN_DEG from where the return started. That is a slow
+ * double click, or a second try at a missed target. The return starts again at such a click, its time
+ * and its aim, so the wait and the correction are not in its movement time or its distance. A centre
+ * hit shows the next outer target; after a missed return a click off the centre does nothing.
  * A block's distances and sizes are drawn up front: the scored flicks take one distance from each of
  * `flicks - unscored` equal log-width bands of [FLICK_MIN_DEG, FLICK_MAX_DEG] (jittered within it) and
  * the sizes in equal shares, both shuffled; the unscored flicks draw both freely. Directions are drawn
@@ -160,7 +168,8 @@ export class FinderBlock {
   readonly trials: BlockTrials;
   /**
    * The returns: entry k is the movement back to the centre after flick k, in the same fields as
-   * `trials` (`from` is the aim at the outer click, `target` the centre, `spawnT` the outer click).
+   * `trials` (`target` is the centre; `spawnT` and `from` are the time and the aim of the outer click,
+   * or of the last click after it that was ignored as not yet a return).
    */
   readonly returns: BlockTrials;
   private readonly rng: () => number;
@@ -176,6 +185,7 @@ export class FinderBlock {
   private readonly isBlock: boolean;
   /** An outer click whose return has not been clicked yet. */
   private returning = false;
+  /** When the running return started: the outer click, or the last click ignored as not yet a return. */
   private outClickT = 0;
   private outer = false;
   private done = false;
@@ -229,8 +239,13 @@ export class FinderBlock {
     if (!this.outer) {
       if (this.returning) {
         if (t - this.outClickT < ANTICIPATION_MS) return false;
-        // Off the centre and still on the flick's target: the hand has not started home.
-        if (!hit && rayHitsSphere(this.dir, this.flicked)) return false;
+        if (!hit && this.notLeft()) {
+          // The hand has not started home: no return, and the return starts again here.
+          this.outClickT = t;
+          this.fromYaw = this.aim.yaw;
+          this.fromPitch = this.aim.pitch;
+          return false;
+        }
         this.returning = false;
         this.record(this.returns, t, this.outClickT, hit);
         if (this.isBlock && this.returns.count >= this.planD.length) {
@@ -259,6 +274,15 @@ export class FinderBlock {
     f.r = this.target.r;
     this.showCentre();
     return hit;
+  }
+
+  /**
+   * A click in a return, with `dir` at the aim: still on the flick's target (where it was), or less
+   * than RETURN_MOVE_MIN_DEG from where the return started.
+   */
+  private notLeft(): boolean {
+    if (rayHitsSphere(this.dir, this.flicked)) return true;
+    return Math.hypot(wrapDeg(this.aim.yaw - this.fromYaw), this.aim.pitch - this.fromPitch) < RETURN_MOVE_MIN_DEG;
   }
 
   /** Writes the trial that ends with the click at `t` (from `fromYaw/Pitch`, begun at `startT`, to the target now up). */

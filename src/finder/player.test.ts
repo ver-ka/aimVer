@@ -47,13 +47,13 @@ describe('simulated player', () => {
     expect(ex.count).toBe(block.trials.count);
     expect(Array.from(ex.errDeg.subarray(0, ex.count))).toEqual(Array.from(block.trials.errDeg.subarray(0, ex.count)));
     expect(Array.from(ex.mtMs.subarray(0, ex.count))).toEqual(Array.from(block.trials.mtMs.subarray(0, ex.count)));
-    // The returns replay too, every field: one per flick, from the flick's click.
+    // The returns replay too, every field: one per flick, from the flick's click (or a later click ignored as not yet a return).
     const rt = blockTrials(l).returns;
     expect(rt.count).toBe(cfg.flicks);
     for (const key of ['spawnT', 'clickT', 'mtMs', 'distanceDeg', 'errDeg', 'hit', 'fromYaw', 'fromPitch', 'targetYaw', 'targetPitch', 'clickYaw', 'clickPitch', 'radius'] as const) {
       expect(Array.from(rt[key].subarray(0, rt.count)), key).toEqual(Array.from(block.returns[key].subarray(0, rt.count)));
     }
-    for (let i = 0; i < rt.count; i++) expect(rt.spawnT[i]).toBe(block.trials.clickT[i]);
+    for (let i = 0; i < rt.count; i++) expect(rt.spawnT[i]).toBeGreaterThanOrEqual(block.trials.clickT[i]);
   });
 
   it('on a 125 Hz mouse reports every 8 ms, and still finishes the block', () => {
