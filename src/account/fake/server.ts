@@ -6,7 +6,7 @@ import type { RunRow, SubmitResult } from '../backend';
 import type { Board } from '../boards';
 import { ticketKey } from '../ticket';
 import { MINTS_BOARD_HOUR_MAX, MINTS_DAY_MAX, SUBMITS_DAY_MAX, SUBMIT_GAP_MS, SUBMIT_LEASE_MS } from './limits';
-import { counted, onBoard, ranked, type FakeState } from './state';
+import { counted, onBoard, ranked, type FakeRun, type FakeState } from './state';
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
@@ -107,16 +107,12 @@ export class FakeServerStore implements ServerStore {
     const s = this.read();
     let bin = '';
     for (const b of gz) bin += String.fromCharCode(b);
-    this.write({ ...s, logs: { ...s.logs, [path]: btoa(bin) } });
+    this.write({ ...s, logs: { ...s.logs, [path]: btoa(bin) }, logsAt: { ...s.logsAt, [path]: Date.now() + s.skewMs } });
     return true;
   }
 
-  /** As clear_log_paths; every write stamps updatedAt. */
   async clearLog(userId: string, runId: string): Promise<void> {
-    const s = this.read();
-    const updatedAt = new Date(Date.now() + s.skewMs).toISOString();
-    const runs = s.runs.map((r) => (r.userId === userId && r.summary.id === runId && r.logPath !== null ? { ...r, logPath: null, updatedAt } : r));
-    this.write({ ...s, runs });
+    await this.clearLogPaths([{ userId, runId }]);
   }
 
   async rankOf(userId: string, board: Board): Promise<{ rank: number; total: number } | null> {
@@ -124,6 +120,98 @@ export class FakeServerStore implements ServerStore {
     const own = all.find((r) => r.userId === userId);
     return own ? { rank: own.rank, total: all.length } : null;
   }
+
+  /** The player's logs, then the user and every row of theirs (the database's cascade). */
+  async deleteUser(userId: string): Promise<boolean> {
+    const s = this.read();
+    if (!s.users.some((u) => u.id === userId)) return false;
+    const mine = (path: string) => path.startsWith(`${userId}/`);
+    const keep = <T>(rec: Record<string, T>) => Object.fromEntries(Object.entries(rec).filter(([path]) => !mine(path)));
+    const others = <T extends { userId: string }>(rows: T[]) => rows.filter((x) => x.userId !== userId);
+    this.write({
+      ...s,
+      logs: keep(s.logs),
+      logsAt: keep(s.logsAt),
+      users: s.users.filter((u) => u.id !== userId),
+      profiles: s.profiles.filter((p) => p.id !== userId),
+      runs: others(s.runs),
+      docs: others(s.docs),
+      submissions: others(s.submissions),
+      reuses: others(s.reuses),
+      mints: others(s.mints),
+    });
+    return true;
+  }
+
+  /** As stale_logs: the best of each player's board (score, then the earliest, then the id) for all time and since `weekStart` keep their logs. */
+  async staleLogs(weekStart: string, limit: number): Promise<{ userId: string; runId: string; path: string }[]> {
+    const runs = this.read().runs;
+    const since = Date.parse(weekStart);
+    const bests = new Set<FakeRun>();
+    for (const period of [-Infinity, since]) {
+      const best = new Map<string, FakeRun>();
+      for (const r of runs) {
+        if (!r.verified || r.hidden || Date.parse(r.summary.at) < period) continue;
+        const key = `${r.userId} ${r.summary.drill} ${r.summary.durationMs}`;
+        const b = best.get(key);
+        if (!b || beats(r, b)) best.set(key, r);
+      }
+      for (const r of best.values()) bests.add(r);
+    }
+    return runs
+      .filter((r): r is FakeRun & { logPath: string } => r.logPath !== null && !bests.has(r))
+      .sort((a, b) => cmp(a.userId, b.userId) || cmp(a.summary.id, b.summary.id))
+      .slice(0, Math.max(limit, 0))
+      .map((r) => ({ userId: r.userId, runId: r.summary.id, path: r.logPath }));
+  }
+
+  /** Every path given is gone afterwards. */
+  async removeLogs(paths: readonly string[]): Promise<string[]> {
+    const s = this.read();
+    const logs = { ...s.logs };
+    const logsAt = { ...s.logsAt };
+    for (const path of paths) {
+      delete logs[path];
+      delete logsAt[path];
+    }
+    this.write({ ...s, logs, logsAt });
+    return [...paths];
+  }
+
+  /** As clear_log_paths; every write stamps updatedAt. */
+  async clearLogPaths(refs: readonly { userId: string; runId: string }[]): Promise<void> {
+    const s = this.read();
+    const updatedAt = new Date(Date.now() + s.skewMs).toISOString();
+    const gone = new Set(refs.map((x) => `${x.userId}/${x.runId}`));
+    const runs = s.runs.map((r) => (gone.has(`${r.userId}/${r.summary.id}`) && r.logPath !== null ? { ...r, logPath: null, updatedAt } : r));
+    this.write({ ...s, runs });
+  }
+
+  /** The cursor is the last path of the page before. */
+  async listLogs(prefix: string, cursor: string | null, limit: number): Promise<{ logs: { path: string; at: number }[]; next: string | null }> {
+    const s = this.read();
+    const paths = Object.keys(s.logs)
+      .filter((path) => path.startsWith(prefix) && (cursor === null || path > cursor))
+      .sort(cmp);
+    const page = paths.slice(0, Math.max(limit, 0));
+    const next = paths.length > page.length && page.length > 0 ? page[page.length - 1] : null;
+    return { logs: page.map((path) => ({ path, at: s.logsAt[path] ?? 0 })), next };
+  }
+
+  async logsInUse(paths: readonly string[]): Promise<string[]> {
+    const named = new Set(this.read().runs.map((r) => r.logPath));
+    return paths.filter((path) => named.has(path));
+  }
+}
+
+/** Code-unit order: Postgres's for uuids written in lowercase, and storage's (collation C) for paths. */
+const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/** stale_logs's order of a board's runs: the higher score, then the earlier, then the lower id. */
+function beats(a: FakeRun, b: FakeRun): boolean {
+  if (a.summary.score !== b.summary.score) return a.summary.score > b.summary.score;
+  const t = Date.parse(a.summary.at) - Date.parse(b.summary.at);
+  return t !== 0 ? t < 0 : a.summary.id < b.summary.id;
 }
 
 export async function fakeDeps(read: () => FakeState, write: (s: FakeState) => void): Promise<ServerDeps> {

@@ -1,0 +1,213 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { FakeServerStore } from '../account/fake/server';
+import { emptyState, type FakeRun, type FakeState } from '../account/fake/state';
+import { RULES_VERSION } from '../sim';
+import { CLEANUP_BATCH, ORPHAN_AGE_MS, ORPHAN_PAGES, cleanupLogs, orphanShard } from './cleanup';
+import { logPath } from './runs';
+import type { ServerDeps, ServerStore } from './store';
+
+let deps: ServerDeps | null = null;
+vi.mock('./env', async (load) => ({ ...(await load<typeof import('./env')>()), serverDeps: async () => deps }));
+
+const DAY_MS = 86_400_000;
+const WEEK_MS = 7 * DAY_MS;
+/** A Wednesday, noon UTC. */
+const NOW = Date.parse('2026-12-02T12:00:00.000Z');
+const ME = '00000000-0000-4000-8000-000000000001';
+const THEM = 'f0000000-0000-4000-8000-000000000002';
+
+let state: FakeState;
+
+function depsOver(store: ServerStore, now: number): ServerDeps {
+  return { store, key: {} as CryptoKey, now: () => now, seed: () => 1, uuid: () => crypto.randomUUID() };
+}
+
+const fakeStore = () =>
+  new FakeServerStore(
+    () => state,
+    (s) => void (state = s),
+  );
+
+let n = 0;
+/** A verified gridshot 15 s run with its log stored, `daysAgo` before NOW. */
+function run(userId: string, score: number, daysAgo: number, over: Partial<FakeRun> = {}): FakeRun {
+  const id = `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`;
+  const at = new Date(NOW - daysAgo * DAY_MS).toISOString();
+  const path = logPath(userId, id);
+  state.logs[path] = 'AA==';
+  state.logsAt[path] = NOW - daysAgo * DAY_MS;
+  const r: FakeRun = {
+    userId,
+    summary: {
+      id,
+      at,
+      drill: 'gridshot',
+      durationMs: 15000,
+      total: 1,
+      seed: 1,
+      score,
+      hits: 1,
+      shots: 1,
+      accuracy: 1,
+      mouseId: 'm',
+      mouseName: 'm',
+      dpi: 800,
+      cm360: 30,
+      gameId: null,
+      raw: true,
+      rules: RULES_VERSION,
+    },
+    verified: true,
+    held: false,
+    hidden: false,
+    logPath: path,
+    updatedAt: at,
+    ...over,
+  };
+  state.runs.push(r);
+  return r;
+}
+
+const rowOf = (r: FakeRun) => state.runs.find((x) => x.userId === r.userId && x.summary.id === r.summary.id)!;
+const stored = (r: FakeRun) => Object.hasOwn(state.logs, logPath(r.userId, r.summary.id));
+
+/** A log stored at `path`, written `ageMs` before `at`, that no run names. */
+function orphan(path: string, at: number, ageMs: number): string {
+  state.logs[path] = 'AA==';
+  state.logsAt[path] = at - ageMs;
+  return path;
+}
+
+/** The first time at or after `from` whose day sweeps the orphans under `shard`. */
+function dayOf(shard: string, from: number): number {
+  let t = from;
+  while (orphanShard(t) !== shard) t += DAY_MS;
+  return t;
+}
+
+beforeEach(() => {
+  state = emptyState();
+  n = 0;
+});
+
+describe('cleanupLogs', () => {
+  it('an all-time best keeps its log; a weekly best keeps it this week and loses it a week later', async () => {
+    const allTime = run(ME, 100, 30);
+    const weekly = run(ME, 80, 1);
+    const neither = run(ME, 50, 2);
+    const theirs = run(THEM, 10, 1);
+
+    expect(await cleanupLogs(depsOver(fakeStore(), NOW))).toEqual({ removed: 1, failed: 0 });
+    expect(rowOf(neither).logPath).toBeNull();
+    expect(stored(neither)).toBe(false);
+    for (const r of [allTime, weekly, theirs]) {
+      expect(rowOf(r).logPath).toBe(logPath(r.userId, r.summary.id));
+      expect(stored(r)).toBe(true);
+    }
+
+    expect(await cleanupLogs(depsOver(fakeStore(), NOW + WEEK_MS))).toEqual({ removed: 1, failed: 0 });
+    expect(rowOf(weekly).logPath).toBeNull();
+    expect(stored(weekly)).toBe(false);
+    expect(rowOf(allTime).logPath).not.toBeNull();
+    expect(stored(allTime)).toBe(true);
+    // Their only run is their all-time best.
+    expect(stored(theirs)).toBe(true);
+  });
+
+  it('a best is verified and not hidden; a held run counts', async () => {
+    const unverified = run(ME, 500, 1, { verified: false });
+    const hidden = run(ME, 400, 1, { hidden: true });
+    const held = run(ME, 300, 1, { held: true });
+    const below = run(ME, 200, 1);
+    expect(await cleanupLogs(depsOver(fakeStore(), NOW))).toEqual({ removed: 3, failed: 0 });
+    expect([unverified, hidden, held, below].map(stored)).toEqual([false, false, true, false]);
+  });
+
+  it('a removal that fails leaves the log path set and is counted as failed', async () => {
+    run(ME, 100, 30);
+    const fails = run(ME, 50, 30);
+    const goes = run(ME, 40, 30);
+    class Failing extends FakeServerStore {
+      override removeLogs(paths: readonly string[]): Promise<string[]> {
+        return super.removeLogs(paths.filter((p) => p !== fails.logPath));
+      }
+    }
+    const store = new Failing(
+      () => state,
+      (s) => void (state = s),
+    );
+    expect(await cleanupLogs(depsOver(store, NOW))).toEqual({ removed: 1, failed: 1 });
+    expect(rowOf(fails).logPath).toBe(fails.logPath);
+    expect(stored(fails)).toBe(true);
+    expect(rowOf(goes).logPath).toBeNull();
+  });
+
+  it(`removes ${CLEANUP_BATCH} stale logs a call at most`, async () => {
+    run(ME, 10_000, 30);
+    for (let i = 0; i < CLEANUP_BATCH + 100; i++) run(ME, i, 30);
+    const store = fakeStore();
+    const stale = vi.spyOn(store, 'staleLogs');
+    expect(await cleanupLogs(depsOver(store, NOW))).toEqual({ removed: CLEANUP_BATCH, failed: 0 });
+    // Monday 00:00 UTC of NOW's week.
+    expect(stale).toHaveBeenCalledWith('2026-11-30T00:00:00.000Z', CLEANUP_BATCH);
+    expect(await cleanupLogs(depsOver(store, NOW))).toEqual({ removed: 100, failed: 0 });
+    expect(state.runs.filter((r) => r.logPath !== null)).toHaveLength(1);
+  });
+
+  it(`removes a log no run names once it is ${ORPHAN_AGE_MS / 60_000} minutes old, on its shard's day`, async () => {
+    const at = dayOf('0', NOW);
+    const kept = run(ME, 100, (NOW - at) / DAY_MS + 30);
+    orphan(`${ME}/11111111-1111-4111-8111-111111111111.avl.gz`, at, ORPHAN_AGE_MS + 1);
+    // An upload whose request may still be on its way.
+    const young = orphan(`${ME}/22222222-2222-4222-8222-222222222222.avl.gz`, at, ORPHAN_AGE_MS - 60_000);
+    const otherShard = orphan(`${THEM}/33333333-3333-4333-8333-333333333333.avl.gz`, at, 2 * ORPHAN_AGE_MS);
+
+    expect(orphanShard(at)).toBe('0');
+    expect(await cleanupLogs(depsOver(fakeStore(), at))).toEqual({ removed: 1, failed: 0 });
+    expect(Object.keys(state.logs).sort()).toEqual([kept.logPath, otherShard, young].sort());
+
+    const fDay = dayOf('f', at);
+    expect(await cleanupLogs(depsOver(fakeStore(), fDay))).toEqual({ removed: 1, failed: 0 });
+    expect(Object.keys(state.logs).sort()).toEqual([kept.logPath, young].sort());
+    expect(stored(kept)).toBe(true);
+  });
+
+  it(`sweeps ${ORPHAN_PAGES} pages of the bucket a call at most, each removal counted`, async () => {
+    const at = dayOf('0', NOW);
+    const count = ORPHAN_PAGES * CLEANUP_BATCH + 10;
+    for (let i = 0; i < count; i++) orphan(`${ME}/${String(i).padStart(6, '0')}.avl.gz`, at, 2 * ORPHAN_AGE_MS);
+    class Failing extends FakeServerStore {
+      override removeLogs(paths: readonly string[]): Promise<string[]> {
+        return super.removeLogs(paths.filter((p) => !p.endsWith('000003.avl.gz')));
+      }
+    }
+    const store = new Failing(
+      () => state,
+      (s) => void (state = s),
+    );
+    const list = vi.spyOn(store, 'listLogs');
+    expect(await cleanupLogs(depsOver(store, at))).toEqual({ removed: ORPHAN_PAGES * CLEANUP_BATCH - 1, failed: 1 });
+    expect(list).toHaveBeenCalledTimes(ORPHAN_PAGES);
+    expect(Object.keys(state.logs)).toHaveLength(11);
+  });
+});
+
+describe('the scheduled function', () => {
+  it('answers 503 without the server keys, and the counts with them', async () => {
+    const { default: scheduled, config } = await import('../../netlify/functions/cleanup-logs.mjs');
+    expect(config).toEqual({ schedule: '@daily' });
+    deps = null;
+    const off = await scheduled();
+    expect([off.status, await off.json()]).toEqual([503, { error: 'unconfigured' }]);
+
+    run(ME, 100, 30);
+    const stale = run(ME, 50, 30);
+    deps = depsOver(fakeStore(), NOW);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const on = await scheduled();
+    expect([on.status, await on.json()]).toEqual([200, { removed: 1, failed: 0 }]);
+    expect(log).toHaveBeenCalledWith('cleanup-logs', '{"removed":1,"failed":0}');
+    log.mockRestore();
+    expect(stored(stale)).toBe(false);
+  });
+});

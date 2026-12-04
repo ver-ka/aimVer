@@ -16,6 +16,8 @@ export interface FakeState {
   docs: (Doc & { userId: string; updatedAt: string })[];
   /** path → base64 of the gzip bytes */
   logs: Record<string, string>;
+  /** path → when the log was last written (the fake's clock, ms); a log missing here is old. */
+  logsAt: Record<string, number>;
   /** The database's submissions, `at` and `claimedAt` (the pending claim's lease start) in ms. */
   submissions: { ticketId: string; userId: string; runId: string; at: number; claimedAt: number; outcome: SubmitResult | null; detail: unknown }[];
   /** Refused ticket reuses (the database's ticket_reuses), `at` in ms: they count toward the submission limits. */
@@ -33,7 +35,7 @@ export interface FakeState {
 }
 
 export function emptyState(): FakeState {
-  return { session: null, users: [], profiles: [], runs: [], docs: [], logs: {}, submissions: [], reuses: [], mints: [], offline: false, delayMs: 0, skewMs: 0, pageCap: 1000 };
+  return { session: null, users: [], profiles: [], runs: [], docs: [], logs: {}, logsAt: {}, submissions: [], reuses: [], mints: [], offline: false, delayMs: 0, skewMs: 0, pageCap: 1000 };
 }
 
 // The board rule over the state, which the fake's reads and its server store (server.ts) share.

@@ -46,6 +46,28 @@ export interface ServerStore {
   clearLog(userId: string, runId: string): Promise<void>;
   /** The player's all-time rank on the board and the board's size, or null when they are not on it. */
   rankOf(userId: string, board: Board): Promise<{ rank: number; total: number } | null>;
+  /**
+   * Deletes the player: their stored logs, then their user, whose rows (profile, runs, docs,
+   * submissions, ticket mints and reuses) go with it by cascade. False when there is no such user.
+   */
+  deleteUser(userId: string): Promise<boolean>;
+  /**
+   * Stored logs whose run is no longer its player's best of its board (verified, not hidden; held
+   * included) for all time or since `weekStart` (stale_logs), by user and run, `limit` at most.
+   */
+  staleLogs(weekStart: string, limit: number): Promise<{ userId: string; runId: string; path: string }[]>;
+  /** Deletes objects of the logs bucket; the paths no longer stored afterwards (a path already gone counts). */
+  removeLogs(paths: readonly string[]): Promise<string[]>;
+  /** Forgets the log paths of these runs (clear_log_paths). */
+  clearLogPaths(refs: readonly { userId: string; runId: string }[]): Promise<void>;
+  /**
+   * One page of the logs bucket's objects whose path starts with `prefix`, in path order, after the
+   * page `cursor` names (the first page for null): each with the time of its last write (ms, NaN when
+   * unknown), and the next page's cursor, null after the last page.
+   */
+  listLogs(prefix: string, cursor: string | null, limit: number): Promise<{ logs: { path: string; at: number }[]; next: string | null }>;
+  /** Those of `paths` that some run names as its log path. */
+  logsInUse(paths: readonly string[]): Promise<string[]>;
 }
 
 export interface ServerDeps {

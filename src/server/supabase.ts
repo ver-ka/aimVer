@@ -14,6 +14,14 @@ const GUARD_ANSWERS = ['ok', 'done', 'pending', 'ticket_used', 'too_fast', 'dail
 const TOKEN_REFUSED: readonly number[] = [400, 401, 403, 404];
 /** foreign_key_violation: a row naming a user that is gone. */
 const FK_VIOLATION = '23503';
+/** A log's path, `<user id>/<run id>.avl.gz`: its user id. */
+const LOG_USER = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\//;
+/** Objects one storage delete is given (storage takes 1000 at most). */
+const REMOVE_MAX = 500;
+/** Objects one list-v2 page holds at most. */
+const LIST_MAX = 1000;
+/** Runs one read of logsInUse asks for. */
+const RUNS_PAGE = 1000;
 
 /** A database error as an Error, its code kept. */
 class DbError extends Error {
@@ -102,7 +110,7 @@ export class SupabaseServerStore implements ServerStore {
   }
 
   async clearLog(userId: string, runId: string): Promise<void> {
-    await data('clear_log_paths', this.db.rpc('clear_log_paths', { p_refs: [{ user_id: userId, run_id: runId }] }));
+    await this.clearLogPaths([{ userId, runId }]);
   }
 
   async rankOf(userId: string, board: Board): Promise<{ rank: number; total: number } | null> {
@@ -112,6 +120,93 @@ export class SupabaseServerStore implements ServerStore {
     if (typeof r !== 'object' || r === null) return null;
     const { rank, total } = r as { rank: unknown; total: unknown };
     return typeof rank === 'number' && typeof total === 'number' ? { rank, total } : null;
+  }
+
+  /**
+   * Every object under the player's folder of the logs bucket first (a log no run names included),
+   * then the auth user, whose rows go by cascade. A log that is not removed stops it before the user
+   * goes, so the player can try again; one an upload still on its way puts back after is an orphan
+   * for the cleanup (cleanup.ts).
+   */
+  async deleteUser(userId: string): Promise<boolean> {
+    const paths: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const page: Awaited<ReturnType<SupabaseServerStore['listLogs']>> = await this.listLogs(`${userId}/`, cursor, LIST_MAX);
+      paths.push(...page.logs.map((l) => l.path));
+      cursor = page.next;
+    } while (cursor !== null);
+    for (let i = 0; i < paths.length; i += REMOVE_MAX) {
+      const batch = paths.slice(i, i + REMOVE_MAX);
+      if ((await this.removeLogs(batch)).length !== batch.length) throw new DbError('deleteUser', '', 'a log was not removed');
+    }
+    const { error } = await this.db.auth.admin.deleteUser(userId);
+    if (error) {
+      if (error.status === 404) return false;
+      throw error;
+    }
+    return true;
+  }
+
+  async staleLogs(weekStart: string, limit: number): Promise<{ userId: string; runId: string; path: string }[]> {
+    const rows = await data('stale_logs', this.db.rpc('stale_logs', { p_week_start: weekStart, p_limit: limit }));
+    return (Array.isArray(rows) ? rows : []).flatMap((r: unknown) => {
+      const { user_id, run_id, log_path } = (typeof r === 'object' && r !== null ? r : {}) as Record<string, unknown>;
+      return typeof user_id === 'string' && typeof run_id === 'string' && typeof log_path === 'string' ? [{ userId: user_id, runId: run_id, path: log_path }] : [];
+    });
+  }
+
+  /**
+   * Storage deletes the objects that are there and passes over those that are not, so once it
+   * answers none of the paths is stored: a path already gone counts as removed, and a run whose path
+   * was not cleared after its object went is cleared the next time.
+   */
+  async removeLogs(paths: readonly string[]): Promise<string[]> {
+    if (paths.length === 0) return [];
+    const { error } = await this.db.storage.from('logs').remove([...paths]);
+    return error === null ? [...paths] : [];
+  }
+
+  async clearLogPaths(refs: readonly { userId: string; runId: string }[]): Promise<void> {
+    if (refs.length === 0) return;
+    await data('clear_log_paths', this.db.rpc('clear_log_paths', { p_refs: refs.map((x) => ({ user_id: x.userId, run_id: x.runId })) }));
+  }
+
+  /** list-v2, flat (no folders): every object's name is its whole path. */
+  async listLogs(prefix: string, cursor: string | null, limit: number): Promise<{ logs: { path: string; at: number }[]; next: string | null }> {
+    const { data, error } = await this.db.storage
+      .from('logs')
+      .listV2({ prefix, limit, sortBy: { column: 'name', order: 'asc' }, ...(cursor === null ? {} : { cursor }) });
+    if (error) throw new DbError('list_logs', '', error.message);
+    const logs = data.objects
+      .filter((o) => typeof o.name === 'string' && o.name.startsWith(prefix))
+      // The later of its creation and its last overwrite; NaN when either does not parse.
+      .map((o) => ({ path: o.name, at: Math.max(Date.parse(o.created_at), Date.parse(o.updated_at)) }));
+    return { logs, next: data.hasNext && data.nextCursor ? data.nextCursor : null };
+  }
+
+  /**
+   * The log paths of the runs of every user from the paths' lowest user id to their highest (the
+   * primary key's range, so a page of the bucket in path order is one read), in pages by key. Only
+   * an empty page ends it: the server's row cap may be below RUNS_PAGE, and missing a run here would
+   * delete its log.
+   */
+  async logsInUse(paths: readonly string[]): Promise<string[]> {
+    const users = paths.flatMap((p) => LOG_USER.exec(p)?.[1] ?? []).sort();
+    if (users.length === 0) return [];
+    const named = new Set<unknown>();
+    let after: { userId: string; id: string } | null = null;
+    for (;;) {
+      let q = this.db.from('runs').select('user_id, id, log_path').gte('user_id', users[0]).lte('user_id', users[users.length - 1]).not('log_path', 'is', null);
+      if (after) q = q.or(`user_id.gt.${after.userId},and(user_id.eq.${after.userId},id.gt.${after.id})`);
+      const rows = await data('logsInUse', q.order('user_id').order('id').limit(RUNS_PAGE));
+      if (!Array.isArray(rows) || rows.length === 0) break;
+      for (const r of rows as { log_path?: unknown }[]) named.add(r.log_path);
+      const last = rows[rows.length - 1] as { user_id?: unknown; id?: unknown };
+      if (typeof last.user_id !== 'string' || typeof last.id !== 'string') throw new DbError('logsInUse', '', 'a run without its key');
+      after = { userId: last.user_id, id: last.id };
+    }
+    return paths.filter((p) => named.has(p));
   }
 }
 

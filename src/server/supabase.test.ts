@@ -190,4 +190,122 @@ describe('supabase server store', () => {
     body = [];
     expect(await store.rankOf(ME, GRID30)).toBeNull();
   });
+
+  it('staleLogs is stale_logs, its rows mapped', async () => {
+    const path = `${ME}/${RUN}.avl.gz`;
+    const { store, sent } = rig(() => ({ status: 200, body: [{ user_id: ME, run_id: RUN, log_path: path }, { user_id: ME, run_id: null, log_path: null }] }));
+    expect(await store.staleLogs('2026-11-30T00:00:00.000Z', 500)).toEqual([{ userId: ME, runId: RUN, path }]);
+    expect(sent[0].url.pathname).toBe('/rest/v1/rpc/stale_logs');
+    expect(json(sent[0])).toEqual({ p_week_start: '2026-11-30T00:00:00.000Z', p_limit: 500 });
+  });
+
+  it('removeLogs deletes the objects of the logs bucket: all of them gone once storage answers, none when it fails', async () => {
+    const paths = [`${ME}/${RUN}.avl.gz`, `${ME}/${TICKET}.avl.gz`];
+    let answer: Answer = { status: 200, body: [{ name: paths[0] }] };
+    const { store, sent } = rig(() => answer);
+    // The second was gone already: it is not stored afterwards either.
+    expect(await store.removeLogs(paths)).toEqual(paths);
+    expect(sent[0].method).toBe('DELETE');
+    expect(sent[0].url.pathname).toBe('/storage/v1/object/logs');
+    expect(json(sent[0])).toEqual({ prefixes: paths });
+    answer = { status: 500, body: { statusCode: '500', error: 'internal', message: 'down' } };
+    expect(await store.removeLogs(paths)).toEqual([]);
+    expect(await store.removeLogs([])).toEqual([]);
+    expect(sent).toHaveLength(2);
+  });
+
+  it('clearLogPaths is clear_log_paths for the runs given', async () => {
+    const { store, sent } = rig(() => ({ status: 200, body: 2 }));
+    await store.clearLogPaths([{ userId: ME, runId: RUN }, { userId: ME, runId: TICKET }]);
+    expect(sent[0].url.pathname).toBe('/rest/v1/rpc/clear_log_paths');
+    expect(json(sent[0])).toEqual({ p_refs: [{ user_id: ME, run_id: RUN }, { user_id: ME, run_id: TICKET }] });
+    await store.clearLogPaths([]);
+    expect(sent).toHaveLength(1);
+  });
+
+  it('listLogs pages the logs bucket flat, in path order, each object at its last write', async () => {
+    const object = (name: string, created: string, updated: string) => ({ name, id: name, created_at: created, updated_at: updated, last_accessed_at: updated, metadata: null });
+    let body: unknown = {
+      hasNext: true,
+      nextCursor: 'c1',
+      folders: [],
+      objects: [object(`${ME}/${RUN}.avl.gz`, '2026-12-01T00:00:00.000Z', '2026-12-01T01:00:00.000Z'), object(`${ME}/${TICKET}.avl.gz`, '2026-12-01T00:00:00.000Z', 'soon')],
+    };
+    const { store, sent } = rig(() => ({ status: 200, body }));
+    const first = await store.listLogs('1', null, 500);
+    expect(first.next).toBe('c1');
+    expect(first.logs[0]).toEqual({ path: `${ME}/${RUN}.avl.gz`, at: Date.parse('2026-12-01T01:00:00.000Z') });
+    // A time that does not parse is unknown.
+    expect(first.logs[1].path).toBe(`${ME}/${TICKET}.avl.gz`);
+    expect(first.logs[1].at).toBeNaN();
+    expect(sent[0].method).toBe('POST');
+    expect(sent[0].url.pathname).toBe('/storage/v1/object/list-v2/logs');
+    expect(json(sent[0])).toEqual({ prefix: '1', limit: 500, sortBy: { column: 'name', order: 'asc' } });
+
+    body = { hasNext: false, folders: [], objects: [] };
+    expect(await store.listLogs('1', 'c1', 500)).toEqual({ logs: [], next: null });
+    expect(json(sent[1])).toEqual({ prefix: '1', limit: 500, sortBy: { column: 'name', order: 'asc' }, cursor: 'c1' });
+
+    body = { statusCode: '500', error: 'internal', message: 'down' };
+    const { store: down } = rig(() => ({ status: 500, body }));
+    await expect(down.listLogs('0', null, 500)).rejects.toThrow('list_logs');
+  });
+
+  it('logsInUse reads the log paths of the runs of the users the paths span, page by page until a page is empty', async () => {
+    const THEM = '99999999-9999-4999-8999-999999999999';
+    const mine = `${ME}/${RUN}.avl.gz`;
+    const stray = `${ME}/${TICKET}.avl.gz`;
+    const theirs = `${THEM}/${RUN}.avl.gz`;
+    // The server's row cap may be lower than the page asked for: a short page is no last page.
+    const pages: unknown[] = [[{ user_id: ME, id: RUN, log_path: mine }], [{ user_id: THEM, id: RUN, log_path: theirs }], []];
+    const { store, sent } = rig(() => ({ status: 200, body: pages.shift() }));
+    expect(await store.logsInUse([theirs, stray, mine, 'not-a-user/x.avl.gz'])).toEqual([theirs, mine]);
+    expect(sent).toHaveLength(3);
+    const q = sent[0].url.searchParams;
+    expect(sent[0].url.pathname).toBe('/rest/v1/runs');
+    expect(q.getAll('user_id')).toEqual([`gte.${ME}`, `lte.${THEM}`]);
+    expect(q.get('log_path')).toBe('not.is.null');
+    expect(q.get('order')).toBe('user_id.asc,id.asc');
+    expect(q.get('or')).toBeNull();
+    expect(sent[1].url.searchParams.get('or')).toBe(`(user_id.gt.${ME},and(user_id.eq.${ME},id.gt.${RUN}))`);
+    expect(sent[2].url.searchParams.get('or')).toBe(`(user_id.gt.${THEM},and(user_id.eq.${THEM},id.gt.${RUN}))`);
+
+    expect(await store.logsInUse(['not-a-user/x.avl.gz'])).toEqual([]);
+    expect(sent).toHaveLength(3);
+  });
+
+  it('deleteUser removes every log under the player, then the auth user; false when the user is gone', async () => {
+    const paths = [`${ME}/${RUN}.avl.gz`, `${ME}/${TICKET}.avl.gz`];
+    let authStatus = 200;
+    let removeStatus = 200;
+    const { store, sent } = rig((s) => {
+      if (s.url.pathname === '/storage/v1/object/list-v2/logs') {
+        const objects = paths.map((name) => ({ name, id: name, created_at: '2026-12-01T00:00:00.000Z', updated_at: '2026-12-01T00:00:00.000Z', last_accessed_at: '2026-12-01T00:00:00.000Z', metadata: null }));
+        return { status: 200, body: { hasNext: false, folders: [], objects } };
+      }
+      if (s.url.pathname === '/storage/v1/object/logs') return { status: removeStatus, body: removeStatus === 200 ? [] : { statusCode: '500', error: 'internal', message: 'down' } };
+      return { status: authStatus, body: authStatus === 200 ? { id: ME, aud: 'authenticated', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' } : { code: 'user_not_found', msg: 'User not found' } };
+    });
+    expect(await store.deleteUser(ME)).toBe(true);
+    expect(json(sent[0])).toMatchObject({ prefix: `${ME}/` });
+    expect([sent[1].method, sent[1].url.pathname, json(sent[1])]).toEqual(['DELETE', '/storage/v1/object/logs', { prefixes: paths }]);
+    // auth-js reads the user before it deletes it (supabase-js issue 2751); nothing of it is kept.
+    expect(sent.slice(2).map((s) => [s.method, s.url.pathname])).toEqual([
+      ['GET', `/auth/v1/admin/users/${ME}`],
+      ['DELETE', `/auth/v1/admin/users/${ME}`],
+    ]);
+    expect(json(sent[3])).toEqual({ should_soft_delete: false });
+    expect(sent[3].headers.get('authorization')).toBe(`Bearer ${SECRET}`);
+
+    authStatus = 404;
+    expect(await store.deleteUser(ME)).toBe(false);
+
+    // A log that could not be removed stops the deletion before the user goes.
+    removeStatus = 500;
+    authStatus = 200;
+    const before = sent.length;
+    await expect(store.deleteUser(ME)).rejects.toThrow('deleteUser');
+    expect(sent.slice(before).map((s) => s.url.pathname)).toEqual(['/storage/v1/object/list-v2/logs', '/storage/v1/object/logs']);
+  });
 });
+

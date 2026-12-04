@@ -43,6 +43,7 @@ import type { RunSummary } from '../../store';
 import { counted, emptyState, onBoard, ranked, shown, type FakeRun, type FakeState } from './state';
 import { fakeDeps } from './server';
 import type { ServerDeps } from '../../server/store';
+import { handleDelete } from '../../server/account';
 import { handleSubmit } from '../../server/runs';
 import { handleTickets } from '../../server/tickets';
 import { DOCS_BYTES_MAX, DOCS_MAX, DOC_BYTES_MAX, RUNS_BYTES_MAX, RUNS_MAX, RUN_BYTES_MAX, RUN_MS_MAX, jsonbBytes } from './limits';
@@ -645,21 +646,13 @@ export class FakeBackend implements Backend {
     });
   }
 
-  // Task 12 replaces this with the server's handleDelete.
+  /** The server's handleDelete, as POST /api/account/delete; then signs out, as the client does. */
   async deleteAccount(): Promise<Res<null>> {
-    const res = await own(this.store, (s, uid) => {
-      s.users = s.users.filter((u) => u.id !== uid);
-      s.profiles = s.profiles.filter((p) => p.id !== uid);
-      s.runs = s.runs.filter((r) => r.userId !== uid);
-      s.docs = s.docs.filter((d) => d.userId !== uid);
-      s.submissions = s.submissions.filter((x) => x.userId !== uid);
-      s.reuses = s.reuses.filter((x) => x.userId !== uid);
-      s.mints = s.mints.filter((x) => x.userId !== uid);
-      for (const path of Object.keys(s.logs)) if (path.startsWith(`${uid}/`)) delete s.logs[path];
-      s.session = null;
-      return ok(null);
+    const res = await served(this.store, async (deps, session) => {
+      const reply = await handleDelete(deps, session);
+      return reply.status === 200 ? ok(null) : FAILED;
     });
-    if (res.ok) for (const cb of [...this.listeners]) cb(null);
+    if (res.ok) await this.signOut();
     return res;
   }
 }
