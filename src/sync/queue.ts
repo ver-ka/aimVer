@@ -1,0 +1,259 @@
+// The upload queue: jobs that put this device's data on an account, kept in IndexedDB so they survive a
+// reload, sent one at a time and retried with backoff. Nothing here throws, and nothing the game does
+// waits on it.
+//
+// Every item names the account it belongs to, and a drain sends one user's items only, so a queue is
+// never drained into another account. Signing out leaves the items in place; a deleted account's go
+// with `clear`.
+//
+// Tabs: each tab has its own SyncQueue on the same database. Before sending, a drain takes a lease on
+// the item in a readwrite transaction (IndexedDB runs those one at a time across tabs): it pushes the
+// item's notBefore LEASE_MS ahead, which every other tab reads as "not due", and stamps a claim token.
+// The send's outcome is written only while the token still stands, so a job replaced or cleared during
+// its send is left as it now is. A tab that closes mid-send leaves the lease to run out, and the item
+// is due again for any tab. A send still unanswered when its lease runs out counts as a retry.
+
+import type { DocKind, Ticket } from '../account/backend';
+import { BY_USER, QUEUE, inTx, userRange, withSyncDb } from './db';
+import { wrap } from '../store/db';
+
+export type Job =
+  | { kind: 'submit'; runId: string; ticket: Ticket }
+  | { kind: 'run'; runId: string }
+  | { kind: 'doc'; doc: DocKind; id: string }
+  | { kind: 'card' };
+
+export interface QueueItem {
+  key: string;
+  /** The account this job belongs to: a run's is the account it was played under. */
+  userId: string;
+  job: Job;
+  /** Order within the user's items; a replacing job keeps the old one's. */
+  seq: number;
+  /** Failed sends so far. */
+  tries: number;
+  /** Not sent before this time (ms, the queue's clock). */
+  notBefore: number;
+}
+
+/** A stored item; `claim` is set while a tab holds its lease. */
+interface StoredItem extends QueueItem {
+  claim?: string;
+}
+
+/** The item without its lease. */
+function bare(s: StoredItem): QueueItem {
+  return { key: s.key, userId: s.userId, job: s.job, seq: s.seq, tries: s.tries, notBefore: s.notBefore };
+}
+
+/** One key per job identity, so queueing the same job again replaces it. */
+export function jobKey(userId: string, j: Job): string {
+  switch (j.kind) {
+    case 'submit':
+      return `${userId}|submit:${j.runId}`;
+    case 'run':
+      return `${userId}|run:${j.runId}`;
+    case 'doc':
+      return `${userId}|doc:${j.doc}:${j.id}`;
+    case 'card':
+      return `${userId}|card`;
+  }
+}
+
+export const BACKOFF_BASE_MS = 2000;
+export const BACKOFF_MAX_MS = 300_000;
+/** How long a `wait` (the server's "too fast") holds an item. */
+export const WAIT_MS = 2000;
+/** How long a tab holds an item it is sending before any tab may send it again. */
+export const LEASE_MS = 300_000;
+
+/**
+ * The delay after a failed send. `tries` is the count before this failure is added (preflight N15):
+ * the first failure (tries 0) waits 2 s, then 4 s, 8 s, up to 5 min, each ±20% by `rand` (0.5: none).
+ * Whole milliseconds: 0.8 + 0.4 is 1.2000000000000002 in floating point.
+ */
+export function backoffMs(tries: number, rand = 0.5): number {
+  return Math.round(Math.min(BACKOFF_MAX_MS, BACKOFF_BASE_MS * 2 ** tries) * (0.8 + 0.4 * rand));
+}
+
+/** A send's outcome: `done` removes the item, `retry` backs off and counts a try, `wait` holds it WAIT_MS without one. */
+export type Sent = 'done' | 'retry' | 'wait';
+
+export interface QueueDeps {
+  send(item: QueueItem): Promise<Sent>;
+  now(): number;
+  /** Calls cb after ms; returns the cancel. */
+  later(ms: number, cb: () => void): () => void;
+  /** In [0, 1); Math.random when absent. */
+  rand?(): number;
+}
+
+interface Pass {
+  again: boolean;
+  done: Promise<void>;
+}
+
+export class SyncQueue {
+  private readonly passes = new Map<string, Pass>();
+  private readonly timers = new Map<string, () => void>();
+  private readonly tab = Math.random().toString(36).slice(2);
+  private claims = 0;
+  /** Bumped by stop; a pass of an older generation ends after its current send. */
+  private generation = 0;
+
+  constructor(private readonly deps: QueueDeps) {}
+
+  /** Queues a job for `userId`'s account. A job with a key already queued replaces it, keeps its seq, and is due now. */
+  enqueue(userId: string, job: Job): Promise<void> {
+    const key = jobKey(userId, job);
+    return withSyncDb(undefined, (db) =>
+      inTx(db, QUEUE, 'readwrite', async (tx) => {
+        const store = tx.objectStore(QUEUE);
+        const old = (await wrap(store.get(key))) as StoredItem | undefined;
+        let seq = old?.seq;
+        if (seq === undefined) {
+          const last = await wrap(store.index(BY_USER).openCursor(userRange(userId), 'prev'));
+          seq = last ? (last.value as StoredItem).seq + 1 : 0;
+        }
+        store.put({ key, userId, job, seq, tries: 0, notBefore: this.deps.now() } satisfies StoredItem);
+      }),
+    );
+  }
+
+  /**
+   * Sends this user's due items, one at a time in seq order; an item not yet due does not hold up the
+   * ones after it. Then asks `later` to drain again at the earliest notBefore left. Never throws. A
+   * call while a pass runs joins it, and the pass looks again for items before it ends.
+   */
+  drain(userId: string): Promise<void> {
+    const running = this.passes.get(userId);
+    if (running) {
+      running.again = true;
+      return running.done;
+    }
+    const pass: Pass = { again: true, done: Promise.resolve() };
+    this.passes.set(userId, pass);
+    pass.done = (async () => {
+      const generation = this.generation;
+      try {
+        while (pass.again && generation === this.generation) {
+          pass.again = false;
+          while (generation === this.generation) {
+            const claimed = await this.claimNext(userId);
+            if (!claimed) break;
+            const outcome = await this.sendLeased(claimed.item);
+            await this.finish(claimed.item.key, claimed.claim, outcome);
+          }
+        }
+        if (generation === this.generation) await this.schedule(userId);
+      } catch {
+        // Never thrown to the caller; whatever is left stays queued for the next drain.
+      } finally {
+        this.passes.delete(userId);
+      }
+    })();
+    return pass.done;
+  }
+
+  /** How many items this user has queued, due or not. */
+  pending(userId: string): Promise<number> {
+    return withSyncDb(0, async (db) => await wrap(db.transaction(QUEUE).objectStore(QUEUE).index(BY_USER).count(userRange(userId))));
+  }
+
+  /** Removes every item of this user (a deleted account), and its scheduled drain. */
+  clear(userId: string): Promise<void> {
+    this.cancelTimer(userId);
+    return withSyncDb(undefined, (db) =>
+      inTx(db, QUEUE, 'readwrite', async (tx) => {
+        const store = tx.objectStore(QUEUE);
+        const keys = (await wrap(store.index(BY_USER).getAllKeys(userRange(userId)))) as string[];
+        for (const k of keys) store.delete(k);
+      }),
+    );
+  }
+
+  /** Cancels every scheduled drain, and running passes end after their current send. Items stay queued; a later drain works as before. */
+  stop(): void {
+    this.generation++;
+    for (const cancel of this.timers.values()) cancel();
+    this.timers.clear();
+  }
+
+  /** Leases the first due item of this user (in seq order); null when none is due or the database fails. */
+  private claimNext(userId: string): Promise<{ item: QueueItem; claim: string } | null> {
+    const now = this.deps.now();
+    const claim = `${this.tab}:${++this.claims}`;
+    return withSyncDb(null, (db) =>
+      inTx(db, QUEUE, 'readwrite', (tx) => {
+        const req = tx.objectStore(QUEUE).index(BY_USER).openCursor(userRange(userId));
+        return new Promise<{ item: QueueItem; claim: string } | null>((resolve, reject) => {
+          req.onerror = () => reject(req.error);
+          req.onsuccess = () => {
+            const cursor = req.result;
+            if (!cursor) return resolve(null);
+            const item = bare(cursor.value as StoredItem);
+            if (item.notBefore > now) return cursor.continue();
+            cursor.update({ ...item, notBefore: now + LEASE_MS, claim } satisfies StoredItem);
+            resolve({ item, claim });
+          };
+        });
+      }),
+    );
+  }
+
+  /** The send's outcome; a throw, an unknown answer, or no answer before the lease runs out is a retry. */
+  private sendLeased(item: QueueItem): Promise<Sent> {
+    return new Promise((resolve) => {
+      let settled = false;
+      const settle = (s: Sent) => {
+        if (settled) return;
+        settled = true;
+        cancel();
+        resolve(s);
+      };
+      const cancel = this.deps.later(LEASE_MS, () => settle('retry'));
+      Promise.resolve()
+        .then(() => this.deps.send(item))
+        .then(
+          (s) => settle(s === 'done' || s === 'wait' ? s : 'retry'),
+          () => settle('retry'),
+        );
+    });
+  }
+
+  /** Writes the outcome, unless the item was replaced, cleared or re-leased since it was claimed. */
+  private finish(key: string, claim: string, outcome: Sent): Promise<void> {
+    return withSyncDb(undefined, (db) =>
+      inTx(db, QUEUE, 'readwrite', async (tx) => {
+        const store = tx.objectStore(QUEUE);
+        const stored = (await wrap(store.get(key))) as StoredItem | undefined;
+        if (!stored || stored.claim !== claim) return;
+        const item = bare(stored);
+        const now = this.deps.now();
+        if (outcome === 'done') store.delete(key);
+        else if (outcome === 'wait') store.put({ ...item, notBefore: now + WAIT_MS } satisfies StoredItem);
+        else store.put({ ...item, tries: item.tries + 1, notBefore: now + backoffMs(item.tries, this.deps.rand?.() ?? Math.random()) } satisfies StoredItem);
+      }),
+    );
+  }
+
+  /** Asks `later` to drain this user again at the earliest notBefore left (leases included); nothing when the queue is empty. */
+  private async schedule(userId: string): Promise<void> {
+    const earliest = await withSyncDb<number | null>(null, async (db) => {
+      const items = (await wrap(db.transaction(QUEUE).objectStore(QUEUE).index(BY_USER).getAll(userRange(userId)))) as StoredItem[];
+      return items.reduce<number | null>((min, i) => (min === null || i.notBefore < min ? i.notBefore : min), null);
+    });
+    this.cancelTimer(userId);
+    if (earliest === null) return;
+    const cancel = this.deps.later(Math.max(0, earliest - this.deps.now()), () => {
+      if (this.timers.get(userId) === cancel) this.timers.delete(userId);
+      void this.drain(userId);
+    });
+    this.timers.set(userId, cancel);
+  }
+
+  private cancelTimer(userId: string): void {
+    this.timers.get(userId)?.();
+    this.timers.delete(userId);
+  }
+}

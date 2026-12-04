@@ -5,20 +5,29 @@ export const RUNS = 'runs';
 export const LOGS = 'logs';
 export const PLAYLISTS = 'playlists';
 
-const DB_NAME = 'aimver';
-const DB_VERSION = 2;
+/** A database this app opens: its name, version, and the upgrade that adds what an older copy lacks. */
+export interface DbSpec {
+  name: string;
+  version: number;
+  upgrade(db: IDBDatabase): void;
+}
 
-function open(): Promise<IDBDatabase> {
+const AIMVER: DbSpec = {
+  name: 'aimver',
+  version: 2,
+  upgrade(db) {
+    // Add only what is missing so a version-1 database keeps its runs and logs.
+    for (const name of [RUNS, LOGS, PLAYLISTS]) {
+      if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: 'id' });
+    }
+  },
+};
+
+function open(spec: DbSpec): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    const req = indexedDB.open(spec.name, spec.version);
     let abandoned = false;
-    req.onupgradeneeded = () => {
-      // Add only what is missing so a version-1 database keeps its runs and logs.
-      const db = req.result;
-      for (const name of [RUNS, LOGS, PLAYLISTS]) {
-        if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: 'id' });
-      }
-    };
+    req.onupgradeneeded = () => spec.upgrade(req.result);
     req.onsuccess = () => {
       const db = req.result;
       if (abandoned) {
@@ -40,14 +49,14 @@ function open(): Promise<IDBDatabase> {
 
 class OpenTimedOut extends Error {}
 
-function openWithTimeout(): Promise<IDBDatabase> {
+function openWithTimeout(spec: DbSpec): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     let settled = false;
     const timer = setTimeout(() => {
       settled = true;
       reject(new OpenTimedOut('open timed out'));
     }, OPEN_TIMEOUT_MS);
-    open().then(
+    open(spec).then(
       (db) => {
         clearTimeout(timer);
         if (settled) db.close();
@@ -68,10 +77,10 @@ function openWithTimeout(): Promise<IDBDatabase> {
 }
 
 /** Opens the database, trying again after a timeout (never after a refusal). */
-async function openPatiently(): Promise<IDBDatabase> {
+async function openPatiently(spec: DbSpec): Promise<IDBDatabase> {
   for (let attempt = 1; ; attempt++) {
     try {
-      return await openWithTimeout();
+      return await openWithTimeout(spec);
     } catch (e) {
       if (!(e instanceof OpenTimedOut) || attempt >= OPEN_ATTEMPTS) throw e;
     }
@@ -93,15 +102,20 @@ export function done(tx: IDBTransaction): Promise<void> {
   });
 }
 
-/** Runs fn on an open database and closes it; any failure, including a missing database, resolves to the fallback. */
-export async function withDb<T>(fallback: T, fn: (db: IDBDatabase) => Promise<T>): Promise<T> {
+/** Runs fn on the open `spec` database and closes it; any failure, including a missing database, resolves to the fallback. */
+export async function withDatabase<T>(spec: DbSpec, fallback: T, fn: (db: IDBDatabase) => Promise<T>): Promise<T> {
   let db: IDBDatabase | undefined;
   try {
-    db = await openPatiently();
+    db = await openPatiently(spec);
     return await fn(db);
   } catch {
     return fallback;
   } finally {
     db?.close();
   }
+}
+
+/** Runs fn on the open `aimver` database and closes it; any failure, including a missing database, resolves to the fallback. */
+export function withDb<T>(fallback: T, fn: (db: IDBDatabase) => Promise<T>): Promise<T> {
+  return withDatabase(AIMVER, fallback, fn);
 }
