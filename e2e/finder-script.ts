@@ -1,0 +1,149 @@
+import { expect, type Page } from '@playwright/test';
+import {
+  FINDER_RULES,
+  abandonStep,
+  blockCm360,
+  blockRecord,
+  blockScript,
+  estimate,
+  finishStep,
+  firstPlan,
+  newProgress,
+  peakedPlayer,
+  stepConfig,
+  type BlockConfig,
+  type FinderEstimate,
+  type FinderLengths,
+  type FinderProgress,
+  type ScriptEvent,
+  type ScriptedPlayer,
+} from '../src/finder';
+import { degPerCount } from '../src/sens';
+import { LogWriter } from '../src/sim';
+import { DEFAULT_SETTINGS, SETTINGS_KEY, type Settings } from '../src/store';
+
+// Scripted sens finder sessions for the browser tests: every step's input built ahead of time from a
+// local mirror (the same plan, seeds and sens as the page in test mode), sent by a driver inside the
+// page as each step's session opens.
+
+/** Short steps: a 300 ms warm-up, 150 ms countdowns, 12 flicks of which 2 unscored. */
+export const LENGTHS: FinderLengths = { warmupMs: 300, flicks: 12, unscored: 2 };
+export const CD = 150;
+export const SEED = 4;
+export const URL = `/finder?e2e=1&seed=${SEED}&wu=${LENGTHS.warmupMs}&cd=${CD}&flicks=${LENGTHS.flicks}&unscored=${LENGTHS.unscored}`;
+
+/** Players whose first session (seed SEED, centred on 34) gives each result state. */
+export const PLAYERS: Record<'found' | 'edge' | 'flat', ScriptedPlayer> = {
+  found: peakedPlayer(31, 2.5),
+  edge: peakedPlayer(80, 2.5),
+  flat: peakedPlayer(34, 0, 0.45, 0.25),
+};
+
+const dpc = (cm: number) => degPerCount(cm, DEFAULT_SETTINGS.mice[0].dpi);
+
+export interface Scripted {
+  /** Each step's events, in the order the steps open (a paused block's partial attempt included). */
+  steps: ScriptEvent[][];
+  progress: FinderProgress;
+  /** The estimate the page should show. */
+  expected: FinderEstimate | null;
+}
+
+/**
+ * A first session at SEED played by `player`. `pause` cuts block `index` after `clicks` clicks (the
+ * page is then paused by the test), and the block is played again on its fresh seed.
+ */
+export function scriptSession(player: ScriptedPlayer, pause: { index: number; clicks: number } | null = null, seed = SEED): Scripted {
+  const p = newProgress(firstPlan(DEFAULT_SETTINGS.cm360, seed), DEFAULT_SETTINGS.cm360, LENGTHS);
+  const steps: ScriptEvent[][] = [[]]; // the warm-up ends on its own time
+  finishStep(p, { kind: 'warmup' }, new LogWriter<BlockConfig>(stepConfig(p, { kind: 'warmup' }, dpc)).finish(), true, true);
+  for (let i = 0; i < p.logs.length; i++) {
+    const step = { kind: 'block', index: i } as const;
+    const cm = blockCm360(p.plan, i);
+    if (pause && pause.index === i) {
+      steps.push(cut(blockScript(stepConfig(p, step, dpc), cm, player, i), pause.clicks));
+      abandonStep(p, step);
+    }
+    const cfg = stepConfig(p, step, dpc);
+    const evs = blockScript(cfg, cm, player, i);
+    const w = new LogWriter<BlockConfig>(cfg);
+    for (const [t, kind, dx, dy] of evs) {
+      if (kind === 0) w.move(t, dx, dy);
+      else w.down(t);
+    }
+    finishStep(p, step, w.finish(), true, true);
+    steps.push(evs);
+  }
+  const blocks = p.logs.map((log, i) => blockRecord(log!, i, blockCm360(p.plan, i), null));
+  return { steps, progress: p, expected: estimate([{ rules: FINDER_RULES, blocks }], { seed: p.plan.seed }) };
+}
+
+/** The first `clicks` clicks of a script and the moves before them. */
+export function cut(evs: readonly ScriptEvent[], clicks: number): ScriptEvent[] {
+  const out: ScriptEvent[] = [];
+  let n = 0;
+  for (const e of evs) {
+    if (e[1] === 1 && ++n > clicks) break;
+    out.push(e);
+  }
+  return out;
+}
+
+/** Stores these settings (the countdown start, so every step opens on a countdown) before each load. */
+export async function withSettings(page: Page, over: Partial<Settings> = {}): Promise<void> {
+  const value = JSON.stringify({ ...DEFAULT_SETTINGS, start: 'countdown', ...over });
+  await page.addInitScript(([key, v]) => localStorage.setItem(key, v), [SETTINGS_KEY, value] as const);
+}
+
+/**
+ * Installs the in-page driver: each time a step's session attaches to the input it sends that step's
+ * events, stamped from the end of its countdown (`cd`), after the sample dropped after a lock. Steps
+ * past the list get nothing.
+ */
+export async function drive(page: Page, steps: ScriptEvent[][], cd = CD): Promise<void> {
+  await expect(page.getByTestId('finder-go')).toBeEnabled();
+  await page.evaluate(
+    ({ steps, cd }) => {
+      const input = window.__aimverInput!;
+      const setSink = input.setSink.bind(input);
+      let k = 0;
+      input.setSink = (sink) => {
+        setSink(sink);
+        if (!sink) return;
+        const t0 = performance.now();
+        const evs = steps[k++];
+        if (!evs) return;
+        setTimeout(() => {
+          input.emitMove(t0, 0, 0);
+          for (const [t, kind, dx, dy] of evs) {
+            if (kind === 0) input.emitMove(t0 + cd + t, dx, dy);
+            else input.emitDown(t0 + cd + t);
+          }
+        }, 0);
+      };
+    },
+    { steps, cd },
+  );
+}
+
+/** Saved finder sessions and block logs, read straight from the finder's database. */
+export function savedFinder(page: Page): Promise<{ sessions: { rules: number; raw: boolean; seed: number; blocks: { seed: number; logId: string }[]; result: { state: string } | null }[]; logs: number }> {
+  return page.evaluate(async () => {
+    if (!(await indexedDB.databases()).some((d) => d.name === 'aimver-finder')) return { sessions: [], logs: 0 };
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open('aimver-finder');
+      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        const db = req.result;
+        const tx = db.transaction(['sessions', 'logs']);
+        const all = tx.objectStore('sessions').getAll();
+        const count = tx.objectStore('logs').count();
+        tx.oncomplete = () => {
+          db.close();
+          resolve({ sessions: all.result, logs: count.result });
+        };
+        tx.onerror = () => reject(tx.error);
+      };
+    });
+  });
+}

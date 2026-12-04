@@ -1,0 +1,82 @@
+import { expect, test, type Page } from '@playwright/test';
+import path from 'node:path';
+import { DEFAULT_DISPLAY, type MapTheme } from '../src/store';
+import { CD, LENGTHS, PLAYERS, URL, cut, drive, scriptSession, withSettings } from './finder-script';
+
+// Screenshots of the sens finder for review, not assertions: skipped unless SCREENS names the
+// directory to write them to. 1440x900 and 390x844 (the phone's whole scrolled page as well).
+
+const DIR = process.env.SCREENS;
+test.skip(!DIR, 'set SCREENS to a directory to write finder screenshots');
+test.use({ reducedMotion: 'reduce', viewport: { width: 1440, height: 900 } });
+
+async function shoot(page: Page, name: string, full = true): Promise<void> {
+  for (const [w, h] of [
+    [1440, 900],
+    [390, 844],
+  ] as const) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.waitForTimeout(150);
+    await page.screenshot({ path: path.join(DIR!, `${name}-${w}.png`), fullPage: full });
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+}
+
+const display = (theme: MapTheme) => ({ ...DEFAULT_DISPLAY, map: { ...DEFAULT_DISPLAY.map, theme } });
+
+test('finder start', async ({ page }) => {
+  await withSettings(page, { gameId: 'valorant' });
+  await page.goto(URL);
+  await expect(page.getByTestId('finder-go')).toBeEnabled();
+  await shoot(page, 'finder-start');
+});
+
+for (const state of ['found', 'edge', 'flat'] as const) {
+  test(`finder result ${state}`, async ({ page }) => {
+    const s = scriptSession(PLAYERS[state]);
+    await withSettings(page, { gameId: 'valorant' });
+    await page.goto(URL);
+    await drive(page, s.steps);
+    await page.getByTestId('finder-go').click();
+    await expect(page.getByTestId('finder-result')).toHaveAttribute('data-state', state, { timeout: 20000 });
+    await page.waitForTimeout(200);
+    await shoot(page, `finder-result-${state}`);
+    if (state !== 'found') return;
+    // The start screen with a session and its estimate.
+    await page.goto(URL);
+    await expect(page.getByTestId('finder-sessions')).toHaveText('1');
+    await shoot(page, 'finder-start-estimate');
+  });
+}
+
+for (const theme of ['aimver', 'white room'] as const) {
+  test(`finder block in progress, paused (${theme})`, async ({ page }) => {
+    const s = scriptSession(PLAYERS.found);
+    await withSettings(page, { display: display(theme) });
+    await page.goto(URL);
+    // Block 2: nine clicks in, the outer target up.
+    await drive(page, [s.steps[0], s.steps[1], cut(s.steps[2], 9)]);
+    await page.getByTestId('finder-go').click();
+    await expect(page.getByTestId('hud-step')).toHaveText('2 / 10', { timeout: 15000 });
+    await expect(page.getByTestId('hud-count')).toHaveText(`4 / ${LENGTHS.flicks}`);
+    const tag = theme === 'aimver' ? '' : '-white';
+    await shoot(page, `finder-block${tag}`, false);
+    await page.evaluate(() => window.__aimverInput!.loseLock());
+    await expect(page.getByTestId('finder-paused')).toBeVisible();
+    await shoot(page, `finder-paused${tag}`, false);
+  });
+}
+
+test('finder countdown', async ({ page }) => {
+  await withSettings(page);
+  // Full 3 s countdowns; the warm-up plays nothing and the first block waits on its countdown.
+  await page.goto(URL.replace(`cd=${CD}`, 'cd=3000'));
+  await drive(page, [[]], 3000);
+  await page.getByTestId('finder-go').click();
+  await expect(page.getByTestId('hud-step')).toHaveText('1 / 10', { timeout: 15000 });
+  await expect(page.getByTestId('start-note')).toHaveText('block 1 / 10');
+  await page.screenshot({ path: path.join(DIR!, 'finder-countdown-1440.png') });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: path.join(DIR!, 'finder-countdown-390.png') });
+});
