@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
-import type { BoardRow, Res } from '../../account/backend';
+import type { Res } from '../../account/backend';
 import { BOARD_LENGTHS, BOARDS, parseBoard, type Board } from '../../account/boards';
 import { loadBackend } from '../../account/client';
 import { PERIOD_LABEL, PERIODS, parsePeriod, periodStart, type Period } from '../../account/periods';
@@ -12,16 +12,15 @@ import { DEFAULT_SETTINGS } from '../../store/settings';
 import { useAccount } from '../components/useAccount';
 import { useSettings } from '../components/useSettings';
 import { runLabel } from '../play/result/stats';
-import { BoardTable, type Own } from './BoardTable';
+import { BoardTable, type Own, type RowsRead } from './BoardTable';
 import { boardHref, pageOf } from './logic';
 
 // The leaderboards page's state and reads. The URL is the whole state: the switches and the pager are
 // links. The board's page and the signed-in player's own row are read at once, each failing in its
 // own place with its own retry. Styles: `.lb-*` in ui.css.
 
-type Page = { rows: BoardRow[]; total: number };
-/** A read's answer, with the key of what it read: an answer for another board is not shown as this one's. */
-type Read<T> = { key: string; res: Res<T> } | null;
+/** The own row's answer, with the key of what it read: an answer for another board is not shown as this one's. */
+type OwnRead = { key: string; res: Res<Own | null> } | null;
 
 const DRILLS: readonly DrillId[] = [...new Set(BOARDS.map((b) => b.drill))];
 const FAILED = { ok: false, error: 'failed' } as const;
@@ -49,7 +48,7 @@ export function BoardsClient({ segments }: { segments: string[] | undefined }): 
   const storedMs = settings?.durationMs ?? DEFAULT_SETTINGS.durationMs;
   // A timed drill without a length in the URL opens at the stored length, known after mount.
   const needsLength = (segments?.length ?? 0) < 2 && segments?.[0] !== 'clusters';
-  if (needsLength && settings === null) return <span className="lb-dim">–</span>;
+  if (needsLength && settings === null) return <span className="lb-dim">-</span>;
   const board = parseBoard(segments, storedMs);
   if (board === null) return <NotFound />;
   return <Boards board={board} period={parsePeriod(q.get('period'))} page={pageOf(q.get('page'))} storedMs={storedMs} />;
@@ -73,8 +72,8 @@ function Boards({ board, period, page, storedMs }: { board: Board; period: Perio
   // `tries` reads both again; `ownTries` the own row alone.
   const [tries, setTries] = useState(0);
   const [ownTries, setOwnTries] = useState(0);
-  const [rows, setRows] = useState<Read<Page>>(null);
-  const [own, setOwn] = useState<Read<Own | null>>(null);
+  const [rows, setRows] = useState<RowsRead>(null);
+  const [own, setOwn] = useState<OwnRead>(null);
 
   const at = `${board.drill}|${board.durationMs}|${period}`;
   const rowsKey = `${at}|${page}|${tries}`;
@@ -84,7 +83,8 @@ function Boards({ board, period, page, storedMs }: { board: Board; period: Perio
   useEffect(() => {
     let alive = true;
     const since = periodStart(period, new Date());
-    void read((b) => b.board({ drill, durationMs }, since, page)).then((res) => alive && setRows({ key: rowsKey, res }));
+    const of: Board = { drill, durationMs };
+    void read((b) => b.board(of, since, page)).then((res) => alive && setRows({ key: rowsKey, board: of, period, page, res }));
     return () => {
       alive = false;
     };
@@ -135,9 +135,6 @@ function Boards({ board, period, page, storedMs }: { board: Board; period: Perio
         </Switch>
       </div>
       <BoardTable
-        board={board}
-        period={period}
-        page={page}
         rows={rows}
         rowsKey={rowsKey}
         own={ownKey === null ? null : own?.key === ownKey ? own.res : 'loading'}
@@ -151,9 +148,9 @@ function Boards({ board, period, page, storedMs }: { board: Board; period: Perio
 
 function Switch({ testId, label, area, children }: { testId: string; label: string; area: string; children: ReactNode }): ReactElement {
   return (
-    <nav className={`lb-switch ${area}`} data-testid={testId} aria-label={label}>
+    <div role="group" className={`lb-switch ${area}`} data-testid={testId} aria-label={label}>
       {children}
-    </nav>
+    </div>
   );
 }
 

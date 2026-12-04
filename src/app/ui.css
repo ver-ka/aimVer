@@ -655,6 +655,11 @@ td.lb-date { color: var(--dim); }
 /* the own row, pinned: in view at the bottom while the rows scroll, then resting under them */
 .lb-table tfoot td { border-top: 8px solid var(--bg); }
 .lb-table tfoot .lb-pin td { position: sticky; bottom: 0; }
+/* the own row alone under an empty page: its headers are for screen readers */
+.lb-pinonly { margin-top: 8px; }
+/* kept in the layout (they set the column widths) but drawn at no height */
+.lb-pinonly th { height: 0; padding-top: 0; padding-bottom: 0; font-size: 0; line-height: 0; }
+.lb-pinonly tfoot td { border-top: 0; }
 .lb-pin td.lb-rank { color: var(--hi); }
 .lb-r1.lb-pin td.lb-rank { color: var(--yellow); }
 .lb-r3.lb-pin td.lb-rank { color: var(--orange); }
@@ -664,8 +669,7 @@ td.lb-date { color: var(--dim); }
 .lb-pager a { color: var(--fg); text-decoration: none; }
 .lb-pager a:hover { color: var(--blue); }
 .lb-page { color: var(--hi); font-variant-numeric: tabular-nums; }
-.lb-off { color: var(--dim); opacity: 0.5; }
-.lb-stale { opacity: 0.55; }
+.lb-stale { opacity: 0.55; pointer-events: none; }
 .lb-wait { padding: 12px 0; }
 .lb-panel { padding: 72px 0; background: var(--bg2); border-radius: 8px; }
 .lb-empty { display: grid; justify-items: center; gap: 8px; color: var(--dim); font-size: 14px; }

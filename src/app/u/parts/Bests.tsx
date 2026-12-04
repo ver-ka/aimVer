@@ -3,11 +3,11 @@
 import Link from 'next/link';
 import { useState, type ReactElement } from 'react';
 import type { BestRow } from '../../../account/backend';
-import { BOARD_LENGTHS } from '../../../account/boards';
+import { BOARD_LENGTHS, topLabel } from '../../../account/boards';
 import { utcDay } from '../../../account/periods';
 import { compactScore } from '../../history/logic';
 import { runLabel } from '../../play/result/stats';
-import { boardLabel, bestsGrid, topLabel, type Part } from '../logic';
+import { boardLabel, bestsGrid, type Part } from '../logic';
 import { Failed } from './Failed';
 
 /**

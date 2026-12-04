@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import path from 'node:path';
-import { topPercent, type Board } from '../src/account/boards';
+import { topLabel, type Board } from '../src/account/boards';
 import { FIXTURE_NOW, fixtureState } from '../src/account/fake/fixtures';
 import { counted, ranked, type FakeState } from '../src/account/fake/state';
 import { periodStart, type Period } from '../src/account/periods';
@@ -42,6 +42,11 @@ test.describe('boards', () => {
     await expect(current('lb-lengths')).toHaveText('60 s');
     await expect(current('lb-periods')).toHaveText('all time');
     await expect(rows(page).first()).toBeVisible();
+    await expect(page).toHaveTitle('boards · aimver');
+    // The switches are groups; the pager is the page's one navigation landmark.
+    for (const name of ['drill', 'length', 'period']) await expect(boards(page).getByRole('group', { name })).toBeVisible();
+    await expect(boards(page).getByRole('navigation')).toHaveCount(1);
+    await expect(boards(page).getByRole('navigation')).toHaveAttribute('data-testid', 'lb-pager');
 
     await page.goto('/leaderboards/flicks/60?period=week');
     await expect(current('lb-drills')).toHaveText('flicks');
@@ -64,14 +69,16 @@ test.describe('boards', () => {
     for (let i = 1; i < scores.length; i++) expect(scores[i]).toBeLessThanOrEqual(scores[i - 1]);
     expect(scores).toEqual(all.slice(0, 100).map((r) => r.score));
     await expect(page.getByTestId('lb-page')).toHaveText('1 / 2');
-    await expect(page.getByTestId('lb-pager').getByRole('link', { name: 'prev' })).toHaveCount(0);
+    await expect(page.getByRole('status')).toHaveText(`${all.length} players`);
+    // No way back from page 1: nothing there at all.
+    await expect(page.getByTestId('lb-pager')).toHaveText('1 / 2next');
 
     await page.getByTestId('lb-pager').getByRole('link', { name: 'next' }).click();
     await expect(page).toHaveURL(/\/leaderboards\/gridshot\/30\?page=2$/);
     await expect(rows(page)).toHaveCount(all.length - 100);
     await expect(rows(page).first().getByTestId('lb-rank')).toHaveText('101');
     await expect(page.getByTestId('lb-page')).toHaveText('2 / 2');
-    await expect(page.getByTestId('lb-pager').getByRole('link', { name: 'next' })).toHaveCount(0);
+    await expect(page.getByTestId('lb-pager')).toHaveText('prev2 / 2');
     await page.getByTestId('lb-pager').getByRole('link', { name: 'prev' }).click();
     await expect(page).toHaveURL(/\/leaderboards\/gridshot\/30$/);
     await expect(rows(page)).toHaveCount(100);
@@ -114,6 +121,53 @@ test.describe('boards', () => {
       .getByTestId('lb-score')
       .evaluateAll((els) => els.map((e) => e.querySelector('a')?.getAttribute('href') ?? null));
     expect(hrefs).toEqual(all.map((r) => (r.hasLog ? `/run/${r.userId}/${r.runId}` : null)));
+    // A score link is named by its score and player.
+    const logged = all.find((r) => r.hasLog)!;
+    await expect(boards(page).getByRole('link', { name: `${logged.score} ${handleOf(state, logged.userId)}`, exact: true })).toHaveAttribute('href', `/run/${logged.userId}/${logged.runId}`);
+  });
+
+  test('while another board loads, nothing shows in the wrong format, and stale rows are dimmed and inert', async ({ page }) => {
+    const state = fixtureState(FIXTURE_NOW);
+    const top = standings(state, grid30)[0];
+    const flicksTop = standings(state, { drill: 'flicks', durationMs: 30000 })[0];
+    await useFake(page, state);
+    await open(page, '/leaderboards/gridshot/30');
+    await expect(rows(page)).toHaveCount(100);
+    await page.evaluate(() => window.__aimverFake!.set({ delayMs: 3000 }));
+    const board = page.locator('section.lb-board');
+    const thead = page.getByTestId('lb-table').locator('thead');
+
+    // Another drill: no gridshot score is ever drawn as flicks.
+    await page.getByTestId('lb-drills').getByRole('link', { name: 'flicks' }).click();
+    await expect(boards(page).getByRole('heading', { level: 1 })).toHaveText('flicks 30 s');
+    const scores = await rows(page).getByTestId('lb-score').allInnerTexts();
+    // Either nothing yet, or gridshot's last page as gridshot's (whole points, no flicks unit), dimmed.
+    if (scores.length > 0) {
+      expect(scores[0]).toBe(String(top.score));
+      await expect(board).toHaveClass(/\blb-stale\b/);
+      await expect(thead).not.toContainText('bits/s');
+    }
+    await expect(board).not.toHaveClass(/\blb-stale\b/, { timeout: 8000 });
+    await expect(thead).toContainText('bits/s', { timeout: 8000 });
+    await expect(rows(page).first().getByTestId('lb-score')).toHaveText(flicksTop.score.toFixed(2));
+
+    // Another period of the same board: the last rows stay, dimmed, inert and in their own format.
+    await page.getByTestId('lb-periods').getByRole('link', { name: 'this week' }).click();
+    await expect(page).toHaveURL(/\?period=week$/);
+    await expect(board).toHaveClass(/\blb-stale\b/);
+    await expect(board).toHaveAttribute('inert', '');
+    await expect(rows(page).first().getByTestId('lb-score')).toHaveText(flicksTop.score.toFixed(2));
+    await expect(thead).toContainText('bits/s');
+    await expect(board).not.toHaveClass(/\blb-stale\b/, { timeout: 8000 });
+    await expect(board).not.toHaveAttribute('inert');
+  });
+
+  test('an unknown period is all time', async ({ page }) => {
+    await useFake(page, fixtureState(FIXTURE_NOW));
+    await open(page, '/leaderboards/gridshot/30?period=bogus');
+    await expect(page.getByTestId('lb-periods').locator('[aria-current="page"]')).toHaveText('all time');
+    await expect(rows(page)).toHaveCount(100);
+    await expect(page.getByTestId('lb-page')).toHaveText('1 / 2');
   });
 
   test('the own row: pinned under the table off its page, with its rank and top n%', async ({ page }) => {
@@ -127,8 +181,10 @@ test.describe('boards', () => {
     const pin = page.getByTestId('lb-pinned');
     await expect(pin).toBeVisible();
     await expect(pin.getByTestId('lb-rank')).toHaveText('#105');
-    await expect(pin).toContainText(`top ${topPercent(105, all.length)}%`);
-    await expect(pin.getByRole('link', { name: handleOf(state, own.userId) })).toBeVisible();
+    // Past the top half, as on the profile: no `top n%`.
+    expect(topLabel(105, all.length)).toBeNull();
+    await expect(pin).not.toContainText('top');
+    await expect(pin.getByRole('link', { name: handleOf(state, own.userId), exact: true })).toBeVisible();
 
     await page.getByTestId('lb-pager').getByRole('link', { name: 'next' }).click();
     await expect(rows(page).first().getByTestId('lb-rank')).toHaveText('101');
@@ -138,15 +194,31 @@ test.describe('boards', () => {
     await expect(page.locator('[data-testid="lb-row"].lb-me').getByTestId('lb-rank')).toHaveText('105');
   });
 
-  test('a top-10 player has no pinned row on page 1', async ({ page }) => {
+  test('a top-10 player: in place on page 1, pinned with top n% on page 2 and past the last page', async ({ page }) => {
     const state = fixtureState(FIXTURE_NOW);
-    const top = standings(state, grid30).slice(0, 10);
+    const all = standings(state, grid30);
     const demo = state.profiles.find((p) => p.handle === 'demo')!;
-    expect(top.some((r) => r.userId === demo.id)).toBe(true);
+    const mine = all.find((r) => r.userId === demo.id)!;
+    expect(mine.rank).toBeLessThanOrEqual(10);
     await useFake(page, asPlayer(state, 'demo'));
     await open(page, '/leaderboards/gridshot/30');
     await expect(page.locator('[data-testid="lb-row"].lb-me')).toHaveCount(1);
     await expect(page.getByTestId('lb-pinned')).toHaveCount(0);
+
+    const pin = page.getByTestId('lb-pinned');
+    await page.goto('/leaderboards/gridshot/30?page=2');
+    await expect(rows(page).first().getByTestId('lb-rank')).toHaveText('101');
+    await expect(pin.getByTestId('lb-rank')).toHaveText(`#${mine.rank}`);
+    await expect(pin).toContainText(topLabel(mine.rank, all.length)!);
+
+    // A page past the end: empty, and the own row still pinned.
+    await page.goto('/leaderboards/gridshot/30?page=3');
+    await expect(page.getByTestId('lb-empty')).toBeVisible();
+    await expect(rows(page)).toHaveCount(0);
+    await expect(pin.getByTestId('lb-rank')).toHaveText(`#${mine.rank}`);
+    await expect(pin).toContainText(topLabel(mine.rank, all.length)!);
+    await expect(page.getByTestId('lb-pager')).toHaveText('prev3 / 2');
+    await expect(page.getByTestId('lb-pager').getByRole('link', { name: 'prev' })).toHaveAttribute('href', '/leaderboards/gridshot/30?page=2');
   });
 
   test('an empty board, a bad path, and clusters', async ({ page }) => {
@@ -218,6 +290,8 @@ test.describe('boards', () => {
     await open(page, '/leaderboards/gridshot/30');
     await expect(page.getByTestId('lb-pinned')).toBeVisible();
     await noSentences(page, 'boards');
+    // One dash glyph on the page: `-`.
+    expect(await boards(page).innerText()).not.toMatch(/[–—]/);
     await page.goto('/leaderboards/flicks/60?period=today');
     await expect(page.getByTestId('lb-table')).toBeVisible();
     await noSentences(page, 'boards');
@@ -272,6 +346,9 @@ test.describe('screens', () => {
     await page.goto('/leaderboards/clusters/150?period=today');
     await expect(page.getByTestId('lb-empty')).toBeVisible();
     await shoot(page, 'empty');
+    await page.goto('/leaderboards/gridshot/30?page=3');
+    await expect(page.getByTestId('lb-pinned')).toBeVisible();
+    await shoot(page, 'past-end-pinned');
     await page.goto('/leaderboards/gridshot/45');
     await expect(boards(page).getByRole('heading', { level: 1 })).toHaveText('not found');
     await shoot(page, 'not-found');

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CLUSTERS_CAP_MS } from '../sim';
-import { BOARDS, boardSegments, isBoard, PAGE_SIZE, parseBoard, rankRuns, topPercent, type RankableRun } from './boards';
+import { BOARDS, boardSegments, isBoard, PAGE_SIZE, parseBoard, rankRuns, topLabel, topPercent, type RankableRun } from './boards';
 
 const run = (o: Partial<RankableRun>): RankableRun => ({
   userId: 'u1', runId: 'r1', score: 100, accuracy: 0.9, cm360: 30, at: '2026-12-01T00:00:00.000Z', hasLog: true, ...o,
@@ -83,6 +83,16 @@ describe('rankRuns', () => {
     const r = rankRuns([1, 2, 3, 4].map((n) => run({ userId: `u${n}`, score: n })), null);
     expect(r.map((x) => x.rank)).toEqual([1, 2, 3, 4]);
     expect(r.map((x) => x.score)).toEqual([4, 3, 2, 1]);
+  });
+});
+
+describe('topLabel', () => {
+  it('shows top n% up to 50 only', () => {
+    expect(topLabel(1, 400)).toBe('top 1%');
+    expect(topLabel(12, 400)).toBe('top 3%');
+    expect(topLabel(50, 100)).toBe('top 50%');
+    expect(topLabel(51, 100)).toBeNull();
+    expect(topLabel(105, 118)).toBeNull();
   });
 });
 

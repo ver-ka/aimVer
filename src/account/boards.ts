@@ -76,6 +76,15 @@ export function rankRuns(runs: readonly RankableRun[], since: string | null): Ra
   return [...best.values()].sort(compare).map((r, i) => ({ ...r, rank: i + 1 }));
 }
 
+/** Above this share a placement is no boast: `top n%` is left out (the profile and the boards). */
+export const TOP_SHOWN_MAX = 50;
+
+/** `top 3%`, or null past TOP_SHOWN_MAX. */
+export function topLabel(rank: number, total: number): string | null {
+  const p = topPercent(rank, total);
+  return p > TOP_SHOWN_MAX ? null : `top ${p}%`;
+}
+
 /** Rank 1 is always the top 1%; otherwise the share rounds up. */
 export function topPercent(rank: number, total: number): number {
   if (total <= 0 || total < rank) return 100;

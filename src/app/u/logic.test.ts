@@ -4,7 +4,7 @@ import { BOARDS, type Board } from '../../account/boards';
 import { getGame, sensFromCm360, formatSens } from '../../sens';
 import { CLUSTERS_CAP_MS } from '../../sim';
 import type { RecentRow } from '../../account/backend';
-import { bestPlacement, bestsGrid, boardLabel, firstBoard, heatmapCells, heatmapMonths, heatmapSince, playedLabel, setupRows, topLabel } from './logic';
+import { bestPlacement, bestsGrid, boardLabel, firstBoard, heatmapCells, heatmapMonths, heatmapSince, playedLabel, setupRows } from './logic';
 
 // 2026-12-04 is a Friday.
 const FRIDAY = new Date('2026-12-04T15:30:00.000Z');
@@ -156,13 +156,6 @@ describe('header and readout labels', () => {
     expect(playedLabel(1_107_400)).toBe('0:18:27');
     expect(playedLabel(43_449_000)).toBe('12:04:09');
     expect(playedLabel(Number.NaN)).toBe('0:00:00');
-  });
-
-  it('shows top n% up to 50 only', () => {
-    expect(topLabel(1, 400)).toBe('top 1%');
-    expect(topLabel(12, 400)).toBe('top 3%');
-    expect(topLabel(50, 100)).toBe('top 50%');
-    expect(topLabel(51, 100)).toBeNull();
   });
 
   it('names a board', () => {

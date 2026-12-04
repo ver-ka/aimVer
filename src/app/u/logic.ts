@@ -1,5 +1,5 @@
 import type { BestRow, RecentRow } from '../../account/backend';
-import { BOARD_LENGTHS, topPercent, type Board } from '../../account/boards';
+import { BOARD_LENGTHS, type Board } from '../../account/boards';
 import { utcDay } from '../../account/periods';
 import type { FinderCard, SetupCard } from '../../account/profile';
 import { formatSens, getGame, sensFromCm360 } from '../../sens';
@@ -117,14 +117,6 @@ export function playedLabel(ms: number): string {
   return `${Math.floor(total / 3600)}:${pad(Math.floor((total % 3600) / 60))}:${pad(total % 60)}`;
 }
 
-/** Above this share a placement is no boast: `top n%` is left out. */
-export const TOP_SHOWN_MAX = 50;
-
-/** `top 3%`, or null past TOP_SHOWN_MAX. */
-export function topLabel(rank: number, total: number): string | null {
-  const p = topPercent(rank, total);
-  return p > TOP_SHOWN_MAX ? null : `top ${p}%`;
-}
 
 /** A board as a label: `gridshot 30 s`, `clusters 150 kills`. */
 export function boardLabel(b: Board): string {

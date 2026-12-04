@@ -1,7 +1,7 @@
 import Link from 'next/link';
-import type { ReactElement } from 'react';
+import { useId, type ReactElement } from 'react';
 import type { BoardRow, Res } from '../../account/backend';
-import { topPercent, type Board } from '../../account/boards';
+import { topLabel, type Board } from '../../account/boards';
 import { PERIOD_LABEL, utcDay, type Period } from '../../account/periods';
 import { Avatar } from '../components/Avatar';
 import { Flag } from '../components/Flag';
@@ -11,17 +11,20 @@ import { accCell, boardHref, pageCount, pinned } from './logic';
 
 // A board's page as a table: rank, player, score, accuracy, cm/360 and the UTC day (pre-flight N19).
 // Ranks 1 to 3 in the podium colours. A score opens its run when the log is stored. The signed-in
-// player's row, when not on this page, is pinned under the rows with its rank and `top n%`.
+// player's row, when not on this page, is pinned under the rows with its rank and `top n%` (50 or
+// under, as on the profile).
 
 export type Own = { row: BoardRow; total: number };
 type Page = { rows: BoardRow[]; total: number };
+/**
+ * The last board page read and what it was read for. While another loads, it stays on screen dimmed
+ * and inert, drawn as the board it was read for, never as the one loading.
+ */
+export type RowsRead = { key: string; board: Board; period: Period; page: number; res: Res<Page> } | null;
 
 interface Props {
-  board: Board;
-  period: Period;
-  page: number;
-  /** The last answer and what it was for: shown dimmed while another page loads. */
-  rows: { key: string; res: Res<Page> } | null;
+  rows: RowsRead;
+  /** What the page shows now: a read of another key is stale. */
   rowsKey: string;
   /** null signed out; 'loading' until read. */
   own: Res<Own | null> | 'loading' | null;
@@ -30,26 +33,28 @@ interface Props {
   onRetryOwn: () => void;
 }
 
-export function BoardTable({ board, period, page, rows, rowsKey, own, ownId, onRetry, onRetryOwn }: Props): ReactElement {
-  const current = rows?.key === rowsKey ? rows.res : null;
-  if (current !== null && !current.ok) return <Failed testId="lb-failed" label={current.error} onRetry={onRetry} panel />;
-  // Nothing for this board yet: the last page read, dimmed, or a dash.
-  const data = current !== null ? current.data : rows?.res.ok ? rows.res.data : null;
-  if (data === null) return <span className="lb-dim lb-wait">–</span>;
-  const stale = current === null;
+export function BoardTable({ rows, rowsKey, own, ownId, onRetry, onRetryOwn }: Props): ReactElement {
+  if (rows === null || (rows.key !== rowsKey && !rows.res.ok)) return <span className="lb-dim lb-wait">-</span>;
+  const { board, period, page, res } = rows;
+  if (!res.ok) return <Failed testId="lb-failed" label={res.error} onRetry={onRetry} panel />;
+  const data = res.data;
+  const stale = rows.key !== rowsKey;
   const pin = stale || own === null || own === 'loading' ? null : own;
   const pinRow = pin?.ok ? pinned(data.rows, pin.data) : null;
   const pages = pageCount(data.total);
+  const empty = data.rows.length === 0;
 
   return (
-    <section className={stale ? 'lb-board lb-stale' : 'lb-board'} aria-busy={stale}>
-      {data.rows.length === 0 ? (
+    <section className={stale ? 'lb-board lb-stale' : 'lb-board'} aria-busy={stale} inert={stale}>
+      {empty && (
         <div className="lb-empty lb-panel" data-testid="lb-empty">
           <b>-</b>
           <span>{period === 'all' ? 'no runs' : `no runs ${PERIOD_LABEL[period]}`}</span>
         </div>
-      ) : (
-        <table className="lb-table" data-testid="lb-table">
+      )}
+      {/* Past the last page the own row still shows, under the empty page. */}
+      {(!empty || pinRow !== null) && (
+        <table className={empty ? 'lb-table lb-pinonly' : 'lb-table'} data-testid="lb-table">
           <thead>
             <tr>
               <th scope="col" className="lb-rank">
@@ -88,13 +93,15 @@ export function BoardTable({ board, period, page, rows, rowsKey, own, ownId, onR
       {pin !== null && !pin.ok && <Failed testId="lb-own-failed" label={pin.error} onRetry={onRetryOwn} />}
       {data.total > 0 && (
         <div className="lb-foot">
-          <span className="lb-dim">{data.total} players</span>
+          <span className="lb-dim" role="status">
+            {data.total} players
+          </span>
           <nav className="lb-pager" data-testid="lb-pager" aria-label="pages">
-            <PageLink href={page > 1 ? boardHref(board, period, Math.min(page - 1, pages)) : null}>prev</PageLink>
+            {page > 1 && <Link href={boardHref(board, period, Math.min(page - 1, pages))}>prev</Link>}
             <span className="lb-page" data-testid="lb-page">
               {page} / {pages}
             </span>
-            <PageLink href={page < pages ? boardHref(board, period, page + 1) : null}>next</PageLink>
+            {page < pages && <Link href={boardHref(board, period, page + 1)}>next</Link>}
           </nav>
         </div>
       )}
@@ -103,8 +110,10 @@ export function BoardTable({ board, period, page, rows, rowsKey, own, ownId, onR
 }
 
 function Row({ row, board, me, pinnedTotal }: { row: BoardRow; board: Board; me: boolean; pinnedTotal?: number }): ReactElement {
+  const id = useId();
   const podium = row.rank <= 3 ? ` lb-r${row.rank}` : '';
   const pin = pinnedTotal !== undefined;
+  const top = pin ? topLabel(row.rank, pinnedTotal) : null;
   const score = compactScore(board.drill, row.score);
   return (
     <tr className={`lb-tr${podium}${me ? ' lb-me' : ''}${pin ? ' lb-pin' : ''}`} data-testid={pin ? 'lb-pinned' : 'lb-row'}>
@@ -115,29 +124,26 @@ function Row({ row, board, me, pinnedTotal }: { row: BoardRow; board: Board; me:
         <span className="lb-who">
           <Avatar handle={row.handle} url={row.avatarUrl} size={20} />
           <Flag code={row.country} />
-          <Link href={`/u/${row.handle}`} className="lb-handle">
+          <Link href={`/u/${encodeURIComponent(row.handle)}`} className="lb-handle" id={`${id}h`}>
             {row.handle}
           </Link>
-          {pin && <span className="lb-top">top {topPercent(row.rank, pinnedTotal)}%</span>}
+          {top !== null && <span className="lb-top">{top}</span>}
         </span>
       </td>
       <td className="lb-num lb-score" data-testid="lb-score">
-        {row.hasLog ? <Link href={`/run/${row.userId}/${row.runId}`}>{score}</Link> : score}
+        {row.hasLog ? (
+          // Named by its score and player (`8750 lazy_fox`), from the cells themselves.
+          <Link href={`/run/${encodeURIComponent(row.userId)}/${encodeURIComponent(row.runId)}`} id={`${id}s`} aria-labelledby={`${id}s ${id}h`}>
+            {score}
+          </Link>
+        ) : (
+          score
+        )}
       </td>
       <td className="lb-num lb-acc">{accCell(board.drill, row.accuracy)}</td>
       <td className="lb-num lb-cm">{formatCm360(row.cm360)}</td>
       <td className="lb-num lb-date">{utcDay(row.at)}</td>
     </tr>
-  );
-}
-
-function PageLink({ href, children }: { href: string | null; children: string }): ReactElement {
-  return href === null ? (
-    <span className="lb-off" aria-disabled="true">
-      {children}
-    </span>
-  ) : (
-    <Link href={href}>{children}</Link>
   );
 }
 

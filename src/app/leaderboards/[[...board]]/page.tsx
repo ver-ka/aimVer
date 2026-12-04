@@ -10,7 +10,7 @@ export default function LeaderboardsPage({ params }: { params: Promise<{ board?:
   const { board } = use(params);
   return (
     <main className="page lb" data-testid="boards">
-      <Suspense fallback={<span className="lb-dim">–</span>}>
+      <Suspense fallback={<span className="lb-dim">-</span>}>
         <BoardsClient segments={board} />
       </Suspense>
     </main>
