@@ -1,0 +1,115 @@
+import { describe, expect, it } from 'vitest';
+import { DRILL_IDS, CLUSTERS_CAP_MS, type RunLog } from '../sim';
+import { beatsTopTooFar, inhuman, inhumanFrom, inputStats, type InputStats } from './plausibility';
+import { humanRun, perfectRun, runCfg } from './testing';
+
+const stats = (over: Partial<InputStats>): InputStats => ({ killTimes: [], killMs: [], moveTimes: [], moveSizes: [], ...over });
+
+/** Kills every 300 ms from 300; each has a move just before it except those listed. */
+function kills(count: number, bare: readonly number[]): InputStats {
+  const killTimes = Array.from({ length: count }, (_, i) => 300 * (i + 1));
+  const moveTimes = killTimes.filter((_, i) => !bare.includes(i)).map((t) => t - 10);
+  return stats({ killTimes, killMs: killTimes.map(() => 300), moveTimes, moveSizes: moveTimes.map((_, i) => [i % 7, 3] as [number, number]) });
+}
+
+/** `log` with a missed click `afterMs` after each kill. */
+function withClicksAfterKills(log: RunLog, afterMs: number): RunLog {
+  const out: [number, number, number, number][] = [];
+  const killed = new Set(inputStats(log).killTimes);
+  for (let i = 0; i < log.n; i++) {
+    out.push([log.t[i], log.kind[i], log.dx[i], log.dy[i]]);
+    if (log.kind[i] === 1 && killed.has(log.t[i])) out.push([log.t[i] + afterMs, 1, 0, 0]);
+  }
+  out.sort((a, b) => a[0] - b[0]);
+  return {
+    cfg: log.cfg,
+    n: out.length,
+    t: Float64Array.from(out, (e) => e[0]),
+    kind: Uint8Array.from(out, (e) => e[1]),
+    dx: Int32Array.from(out, (e) => e[2]),
+    dy: Int32Array.from(out, (e) => e[3]),
+  };
+}
+
+describe('inhumanFrom', () => {
+  it('reaction: a median under 80 ms over 10 or more values', () => {
+    const tenAt = (median: number) => [10, 20, 30, 40, median, median, 500, 600, 700, 800];
+    expect(inhumanFrom(stats({ killMs: tenAt(79.9) }))).toBe('reaction');
+    expect(inhumanFrom(stats({ killMs: tenAt(80) }))).toBeNull();
+    expect(inhumanFrom(stats({ killMs: [70, 79.8, 10, 10, 10, 900, 900, 900, 900, 80] }))).toBe('reaction');
+    expect(inhumanFrom(stats({ killMs: Array.from({ length: 9 }, () => 10) }))).toBeNull();
+  });
+
+  it('no_input: 5 kills in a row with no move since the kill before', () => {
+    expect(inhumanFrom(kills(20, []))).toBeNull();
+    expect(inhumanFrom(kills(20, [3, 4, 5, 6]))).toBeNull();
+    expect(inhumanFrom(kills(20, [3, 4, 5, 6, 7]))).toBe('no_input');
+    expect(inhumanFrom(kills(20, [0, 1, 2, 3, 4]))).toBe('no_input');
+    expect(inhumanFrom(kills(20, [1, 2, 3, 4, 6, 7, 8, 9]))).toBeNull();
+  });
+
+  it('no_input: a move at the time of a kill counts for it, not for the next one', () => {
+    const killTimes = [100, 200, 300, 400, 500, 600, 700];
+    const at = (moveTimes: number[]) => stats({ killTimes, moveTimes, moveSizes: moveTimes.map((_, i) => [i, 1] as [number, number]) });
+    expect(inhumanFrom(at([100, 200]))).toBe('no_input');
+    expect(inhumanFrom(at([100, 200, 700]))).toBeNull();
+  });
+
+  it('uniform: 100 or more moves after time 0, all the same |dx| and |dy|', () => {
+    const moves = (count: number, size: (i: number) => [number, number], from = 1) =>
+      stats({ moveTimes: Array.from({ length: count }, (_, i) => from + i), moveSizes: Array.from({ length: count }, (_, i) => size(i)) });
+    expect(inhumanFrom(moves(100, () => [2, -1]))).toBe('uniform');
+    expect(inhumanFrom(moves(100, (i) => (i % 2 ? [2, -1] : [-2, 1])))).toBe('uniform');
+    expect(inhumanFrom(moves(99, () => [2, -1]))).toBeNull();
+    expect(inhumanFrom(moves(100, (i) => (i === 50 ? [3, -1] : [2, -1])))).toBeNull();
+    expect(inhumanFrom(moves(100, (i) => (i === 50 ? [2, 0] : [2, -1])))).toBeNull();
+    expect(inhumanFrom(moves(100, () => [2, -1], 0))).toBeNull();
+  });
+
+  it('checks in order reaction, no_input, uniform', () => {
+    const all = stats({ killTimes: [1, 2, 3, 4, 5], killMs: Array.from({ length: 10 }, () => 1), moveTimes: [], moveSizes: [] });
+    expect(inhumanFrom(all)).toBe('reaction');
+    expect(inhumanFrom({ ...all, killMs: [] })).toBe('no_input');
+  });
+});
+
+describe('inputStats and inhuman on logs', { timeout: 30000 }, () => {
+  it('a perfect gridshot at 50 ms a kill reads as reaction', () => {
+    expect(inhuman(perfectRun(runCfg('gridshot', 30000, 50), 50).log)).toBe('reaction');
+  });
+
+  it.each(DRILL_IDS)('an honest %s run passes', (drill) => {
+    for (const seed of [1, 2, 3]) expect(inhuman(humanRun(runCfg(drill, drill === 'clusters' ? CLUSTERS_CAP_MS : 30000, seed), seed).log)).toBeNull();
+  });
+
+  it('kill gaps for clicking drills, without a first kill at time 0; none for tracking', () => {
+    const p = perfectRun(runCfg('gridshot', 15000, 1), 200);
+    const s = inputStats(p.log);
+    expect(s.killTimes.length).toBe(p.result.hits);
+    expect(s.killMs.every((ms) => ms === 200)).toBe(true);
+    expect(s.moveTimes.length).toBe(Array.from(p.log.kind).filter((k) => k === 0).length);
+    expect(s.moveSizes[0]).toEqual([p.log.dx[0], p.log.dy[0]]);
+    expect(inputStats(humanRun(runCfg('tracking', 15000, 1)).log).killMs).toEqual([]);
+  });
+
+  it('flicks: appearance to the first click after it, hit or miss; the opening hit left out', () => {
+    const p = perfectRun(runCfg('flicks', 30000, 1), 300);
+    const s = inputStats(p.log);
+    expect(s.killMs.length).toBe(p.result.hits - 1);
+    expect(s.killMs.every((ms) => ms === 300)).toBe(true);
+    expect(inhuman(p.log)).toBeNull();
+    // A click 20 ms after each target appears, before the flick lands, is the first input.
+    const spray = withClicksAfterKills(p.log, 20);
+    expect(inputStats(spray).killMs.every((ms) => ms === 20)).toBe(true);
+    expect(inhuman(spray)).toBe('reaction');
+  });
+});
+
+describe('beatsTopTooFar', () => {
+  it('more than 10% over a positive top', () => {
+    expect(beatsTopTooFar(111, 100)).toBe(true);
+    expect(beatsTopTooFar(110, 100)).toBe(false);
+    expect(beatsTopTooFar(5, null)).toBe(false);
+    expect(beatsTopTooFar(5, 0)).toBe(false);
+  });
+});
