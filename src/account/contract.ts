@@ -199,8 +199,8 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>): 
       const b = r.backend;
       await r.signInAs(1);
       const t = '2026-01-01T00:00:00.000Z';
-      expect(await b.pushDocs([docOf('preset', 'a|b', t, { a: 1 })])).toEqual({ ok: false, error: 'failed' });
-      expect(await b.pushDocs([docOf('preset', 'p1', t, null)])).toEqual({ ok: false, error: 'failed' });
+      expect(await b.pushDocs([docOf('preset', 'a|b', t, { a: 1 })])).toEqual({ ok: false, error: 'invalid' });
+      expect(await b.pushDocs([docOf('preset', 'p1', t, null)])).toEqual({ ok: false, error: 'invalid' });
       data(await b.pushDocs([docOf('preset', 'p1', t, { a: 1 }, true)]));
       expect((await pullAll((c) => b.pullDocs(c))).rows).toEqual([docOf('preset', 'p1', t, null, true)]);
     });

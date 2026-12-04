@@ -25,7 +25,7 @@ import { clearUserData, getMeta, markSynced, setMeta, syncedTo } from './db';
 import { emitLocal, isRunActive, onLocal, onRunActive, type LocalChange } from './hooks';
 import { SETTINGS_CHANGED_AT, SETTINGS_DIRTY, SETTINGS_DOC_ID, isoNow, mergedKey, type SyncCtx } from './meta';
 import { topUpCurrent } from './play';
-import { catchUp, firstSync, laterPull, PullFailed, queuePresetChanges, type PullCtx } from './pull';
+import { catchUp, firstSync, laterPull, notePresetEdit, PullFailed, queuePresetChanges, type PullCtx } from './pull';
 import { SyncQueue, type Job } from './queue';
 import { queueRuns, sendJob } from './send';
 import { clearTickets } from './tickets';
@@ -116,6 +116,7 @@ export class SyncEngine {
         clearTickets();
         return;
       }
+      if (c.kind === 'presets') await notePresetEdit();
       if (c.kind === 'settings') {
         // Signed in or not: a later pull must not take older settings over this change, and the
         // next sign-in sends it (pull.ts catchUp).
@@ -166,6 +167,8 @@ export class SyncEngine {
         // Each of this player's goes up as a tombstone (no local copy is left), so no pull brings it
         // back; another account's sessions are not this one's to delete.
         const owners = await syncedTo(c.ids);
+        // Unreadable: no tombstone (never delete what may be another account's).
+        if (owners === null) return;
         for (const id of c.ids) if (owners.get(id) === uid) await q({ kind: 'doc', doc: 'finder', id });
         await q({ kind: 'card' });
         return;
@@ -197,7 +200,7 @@ export class SyncEngine {
         // Offline, failed, or the player changed: the cursors were not moved; tried again on the next pull.
         failed = true;
       }
-      if (merged && this.caughtUp !== uid) {
+      if (merged && this.caughtUp !== uid && !this.paused) {
         try {
           await catchUp(this.ctx, uid, null);
           this.caughtUp = uid;

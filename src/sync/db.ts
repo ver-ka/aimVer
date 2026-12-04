@@ -78,18 +78,21 @@ export function markSynced(ids: readonly string[], userId: string): Promise<void
   );
 }
 
-/** The account each of these ids was recorded under; an id never recorded is absent. Empty when the database cannot be read. */
-export function syncedTo(ids: readonly string[]): Promise<Map<string, string>> {
-  return withSyncDb(new Map<string, string>(), async (db) => {
+/**
+ * The account each of these ids was recorded under; an id never recorded is absent. Null when the
+ * database cannot be read: a caller tries again later rather than take every row for no account's.
+ */
+export function syncedTo(ids: readonly string[]): Promise<Map<string, string> | null> {
+  return withSyncDb<Map<string, string> | null>(null, async (db) => {
     const store = db.transaction(SYNCED).objectStore(SYNCED);
     const rows = (await Promise.all(ids.map((id) => wrap(store.get(id))))) as (SyncedRow | undefined)[];
     return new Map(rows.filter((r) => r !== undefined).map((r) => [r.id, r.userId]));
   });
 }
 
-/** Every recorded id and its account (one read of the whole store); empty when the database cannot be read. */
-export function allSynced(): Promise<Map<string, string>> {
-  return withSyncDb(new Map<string, string>(), async (db) => {
+/** Every recorded id and its account (one read of the whole store); null when the database cannot be read. */
+export function allSynced(): Promise<Map<string, string> | null> {
+  return withSyncDb<Map<string, string> | null>(null, async (db) => {
     const rows = (await wrap(db.transaction(SYNCED).objectStore(SYNCED).getAll())) as SyncedRow[];
     return new Map(rows.map((r) => [r.id, r.userId]));
   });

@@ -114,14 +114,16 @@ export interface Backend {
   /**
    * Insert only, as unverified; an id already there is left alone. `quota` when the player would
    * hold more runs or bytes than the database allows: nothing lands, and a retry cannot help.
+   * `invalid` when a row is refused by the database's checks (a malformed or out-of-range value):
+   * nothing lands, and sending the same rows again cannot help.
    */
-  pushRuns(runs: readonly RunSummary[]): Promise<Res<null, 'quota'>>;
+  pushRuns(runs: readonly RunSummary[]): Promise<Res<null, 'quota' | 'invalid'>>;
   pullRuns(cursor: string | null): Promise<Res<Page<RunRow>>>;
   /**
    * A doc not newer (changedAt) than the stored one is ignored. Each (kind, id) at most once per call.
-   * `quota` as for pushRuns.
+   * `quota` and `invalid` as for pushRuns.
    */
-  pushDocs(docs: readonly Doc[]): Promise<Res<null, 'quota'>>;
+  pushDocs(docs: readonly Doc[]): Promise<Res<null, 'quota' | 'invalid'>>;
   pullDocs(cursor: string | null): Promise<Res<Page<Doc>>>;
   /** Removes the player's own docs of these keys (pruning); a key not stored is ignored. */
   deleteDocs(keys: readonly Pick<Doc, 'kind' | 'id'>[]): Promise<Res<null>>;

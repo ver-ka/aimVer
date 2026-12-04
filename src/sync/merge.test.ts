@@ -231,6 +231,7 @@ describe('runs', () => {
     expect(pushable(ok)).toBe(true);
     expect(pushable({ ...ok, durationMs: 600_001 })).toBe(false);
     expect(pushable({ ...ok, durationMs: 0 })).toBe(false);
+    expect(pushable({ ...ok, durationMs: 15000.5 })).toBe(false);
     expect(pushable({ ...ok, endedAtMs: ok.durationMs + 1 })).toBe(false);
     expect(pushable({ ...ok, endedAtMs: -1 })).toBe(false);
     expect(pushable({ ...ok, score: Infinity })).toBe(false);

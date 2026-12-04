@@ -12,7 +12,7 @@ import { resolveDisplay, skyTone, type ResolvedDisplay } from '../../render/disp
 import { saveLastRaw, type Settings } from '../../store';
 import { parseMode, type Mode } from './mode';
 import { getSettings } from '../components/useSettings';
-import { setRunActive } from '../../sync/hooks';
+import { liveSlot } from './live';
 
 // Shared by the single-drill and the playlist play pages: test mode, the engine's lifecycle, the
 // start sequence (sound inside the gesture, then the lock) and the keys.
@@ -134,16 +134,15 @@ export function usePlayEngine(canvasRef: RefObject<HTMLCanvasElement | null>, mo
     if (mode.e2e) window.__aimverInput = input as FakeInput;
     // A live session tells the sync engine to hold its work (setRunActive) for as long as it runs:
     // every page sets and clears `running`, so this one place covers runs, playlists and the finder.
-    let live: Running | null = null;
+    const live = liveSlot<Running>();
     const e: Engine = {
       arena,
       input,
       get running() {
-        return live;
+        return live.get();
       },
       set running(r: Running | null) {
-        live = r;
-        setRunActive(r !== null);
+        live.set(r);
       },
       audio: null,
       sfx: null,

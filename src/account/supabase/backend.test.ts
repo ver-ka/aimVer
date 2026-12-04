@@ -245,14 +245,20 @@ describe('supabase backend: writes', () => {
     ]);
   });
 
-  it('pushRuns: the quota exception is quota, a constraint failure failed, a summary that does not parse failed unsent', async () => {
+  it('pushRuns: the quota exception is quota, a value the database refuses invalid, a summary that does not parse invalid unsent', async () => {
     let answer: Answer = { status: 400, body: pgError('P0001', 'quota') };
     const { b, sent } = rig(() => answer);
     expect(await b.pushRuns([summary(1)])).toEqual({ ok: false, error: 'quota' });
     answer = { status: 400, body: pgError('23514', 'new row for relation "runs" violates check constraint') };
+    expect(await b.pushRuns([summary(1)])).toEqual({ ok: false, error: 'invalid' });
+    for (const code of ['22P02', '22003', '22001', '23502']) {
+      answer = { status: 400, body: pgError(code, 'refused') };
+      expect(await b.pushRuns([summary(1)])).toEqual({ ok: false, error: 'invalid' });
+    }
+    answer = { status: 500, body: pgError('XX000', 'internal') };
     expect(await b.pushRuns([summary(1)])).toEqual({ ok: false, error: 'failed' });
-    expect(await b.pushRuns([{ ...summary(1), score: Number.NaN }])).toEqual({ ok: false, error: 'failed' });
-    expect(sent).toHaveLength(2);
+    expect(await b.pushRuns([{ ...summary(1), score: Number.NaN }])).toEqual({ ok: false, error: 'invalid' });
+    expect(sent).toHaveLength(7);
   });
 
   it('a fetch that fails is offline', async () => {
@@ -270,9 +276,9 @@ describe('supabase backend: writes', () => {
     expect(sent[0].url.searchParams.get('on_conflict')).toBe('user_id,kind,id');
     expect(sent[0].headers.get('prefer')).toContain('resolution=merge-duplicates');
     expect(JSON.parse(sent[0].body!)).toEqual([{ user_id: ME, kind: 'preset', id: 'p1', data: {}, changed_at: '2026-01-03T00:00:00.000Z', deleted: true }]);
-    expect(await b.pushDocs([{ ...tomb, id: 'a|b' }])).toEqual({ ok: false, error: 'failed' });
-    expect(await b.pushDocs([tomb, tomb])).toEqual({ ok: false, error: 'failed' });
-    expect(await b.pushDocs([{ ...tomb, deleted: false }])).toEqual({ ok: false, error: 'failed' });
+    expect(await b.pushDocs([{ ...tomb, id: 'a|b' }])).toEqual({ ok: false, error: 'invalid' });
+    expect(await b.pushDocs([tomb, tomb])).toEqual({ ok: false, error: 'invalid' });
+    expect(await b.pushDocs([{ ...tomb, deleted: false }])).toEqual({ ok: false, error: 'invalid' });
     expect(sent).toHaveLength(1);
   });
 

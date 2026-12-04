@@ -21,14 +21,16 @@ import {
 import { allSynced, getMeta, markSynced, setMeta, syncedTo } from './db';
 import { FINDER_KEEP, PLAYLIST_KEEP, groupDocs, mergePresets, playlistsToSend, pruneKeys, runsToSend, settingsWinner, summaryOfRow, toStore, toUpload } from './merge';
 import {
+  PRESETS_LOCAL,
+  PRESETS_REMOVED,
   SETTINGS_CHANGED_AT,
   SETTINGS_DIRTY,
   SETTINGS_DOC_ID,
   docsCursorKey,
   isoNow,
   mergedKey,
-  presetsCutKey,
   presetsKey,
+  presetsPendingKey,
   prunedKey,
   quotaKey,
   runsCursorKey,
@@ -67,12 +69,30 @@ function must<T>(r: Res<T, string>): T {
   return r.data;
 }
 
-/** Every page from `cursor` until an empty one; the rows and the cursor to carry on from. */
-async function pullAll<T>(pull: (c: string | null) => Promise<Res<Page<T>>>, cursor: string | null): Promise<{ rows: T[]; cursor: string | null }> {
+/**
+ * The account's preset docs, less those the player removed here through the presets UI and whose
+ * tombstones have not gone up yet: a pull never brings back a preset the player just removed.
+ */
+async function presetDocs(docs: readonly Doc[]): Promise<Doc[]> {
+  const removing = new Set((await getMeta<string[]>(PRESETS_REMOVED)) ?? []);
+  return docs.filter((d) => !removing.has(d.id));
+}
+
+/** Each id's recorded account; throws PullFailed when that cannot be read (never taken for "none"). */
+export async function ownersOf(ids: readonly string[]): Promise<Map<string, string>> {
+  const owners = await syncedTo(ids);
+  if (owners === null) throw new PullFailed('synced not read');
+  return owners;
+}
+
+/** Every page from `cursor` until an empty one; the rows and the cursor to carry on from. Stops between pages once `uid` is not alive. */
+async function pullAll<T>(ctx: PullCtx, uid: string, pull: (c: string | null) => Promise<Res<Page<T>>>, cursor: string | null): Promise<{ rows: T[]; cursor: string | null }> {
   const rows: T[] = [];
   let c = cursor;
   for (;;) {
+    ctx.alive(uid);
     const page = must(await pull(c));
+    ctx.alive(uid);
     if (page.rows.length === 0) return { rows, cursor: page.cursor ?? c };
     rows.push(...page.rows);
     if (page.cursor === c) throw new PullFailed('the cursor did not move');
@@ -137,36 +157,69 @@ async function applySettings(localChangedAt: string | null, doc: Doc | null): Pr
 }
 
 /**
- * Applies a preset merge: local presets the cap drops that may still go up (this player's, or no
- * account's) are pushed first, then recorded as cut so a queued doc of one is not taken for a
- * removal, then the list is replaced. Throws PullFailed when the push or the write fails.
+ * Applies a preset merge. Local presets the cap drops that may still go up (this player's, or no
+ * account's) are pushed first. When the account is full (`quota`), the push is skipped: the flag is
+ * set and their bodies are kept in meta and queued, so they go up from there later and no pull
+ * stalls on them. Then the list is replaced and recorded as the one the player last saw (so the
+ * drop is never taken for a removal). Throws PullFailed when the push fails otherwise, or the write.
  */
 async function replaceMerged(ctx: PullCtx, uid: string, before: readonly Preset[], merged: ReturnType<typeof mergePresets>, owners: ReadonlyMap<string, string>): Promise<void> {
   const dropped = new Set(merged.overflow);
   const cut = before.filter((p) => dropped.has(p.id) && (owners.get(p.id) ?? uid) === uid);
   if (cut.length > 0) {
-    must(await ctx.backend.pushDocs(cut.map((p) => ({ kind: 'preset', id: p.id, data: p, changedAt: p.updatedAt, deleted: false }) satisfies Doc)));
+    const res = await ctx.backend.pushDocs(cut.map((p) => ({ kind: 'preset', id: p.id, data: p, changedAt: p.updatedAt, deleted: false }) satisfies Doc));
+    if (!res.ok && res.error === 'quota') {
+      await setMeta(quotaKey('doc', uid), ctx.now());
+      const pending = (await getMeta<Record<string, Preset>>(presetsPendingKey(uid))) ?? {};
+      for (const p of cut) pending[p.id] = p;
+      await setMeta(presetsPendingKey(uid), pending);
+      for (const p of cut) await ctx.enqueue(uid, { kind: 'doc', doc: 'preset', id: p.id });
+    } else if (!res.ok && res.error !== 'invalid') throw new PullFailed(res.error);
+    // `invalid`: the database can never store them; they leave this device with the cap.
     await markSynced(cut.map((p) => p.id), uid);
-    const was = (await getMeta<string[]>(presetsCutKey(uid))) ?? [];
-    await setMeta(presetsCutKey(uid), [...new Set([...was, ...cut.map((p) => p.id)])]);
   }
   ctx.alive(uid);
   if (!sameList(before, merged.next) && !replacePresets(merged.next)) throw new PullFailed('presets not stored');
+  await setMeta(PRESETS_LOCAL, merged.next.map((p) => p.id));
 }
 
 /**
- * Queues a doc per preset added, changed or removed since the snapshot (presets of another account
- * stay local), then moves the snapshot on: the player's own edits, made signed in or not.
+ * Records what a change through the presets UI removed (signed in or not): the ids in the list the
+ * player last left that are gone now. Only these are ever sent as tombstones; a preset that left
+ * this device any other way (a cap, another account's merge) is never deleted from an account.
+ */
+export async function notePresetEdit(): Promise<void> {
+  const now = loadPresets().map((p) => p.id);
+  const before = await getMeta<string[]>(PRESETS_LOCAL);
+  if (before !== null) {
+    const here = new Set(now);
+    const removed = before.filter((id) => !here.has(id));
+    if (removed.length > 0) {
+      const was = (await getMeta<string[]>(PRESETS_REMOVED)) ?? [];
+      await setMeta(PRESETS_REMOVED, [...new Set([...was, ...removed])]);
+    }
+  }
+  await setMeta(PRESETS_LOCAL, now);
+}
+
+/**
+ * Queues a doc per preset of this player (or no account's) added or changed since the snapshot, and
+ * a tombstone per preset of this player the player removed through the presets UI; then moves the
+ * snapshot on. A removed preset of another account waits for that account's sign-in; one no account
+ * has is forgotten. Throws PullFailed when ownership cannot be read.
  */
 export async function queuePresetChanges(ctx: SyncCtx, uid: string): Promise<void> {
   const snap = (await getMeta<Record<string, string>>(presetsKey(uid))) ?? {};
   const list = loadPresets();
   const ids = new Set(list.map((p) => p.id));
-  const touched = [...list.filter((p) => snap[p.id] !== p.updatedAt).map((p) => p.id), ...Object.keys(snap).filter((id) => !ids.has(id))];
-  const owners = await syncedTo(touched);
-  const mine = touched.filter((id) => (owners.get(id) ?? uid) === uid);
-  await markSynced(mine.filter((id) => ids.has(id)), uid);
+  const changed = list.filter((p) => snap[p.id] !== p.updatedAt).map((p) => p.id);
+  const removed = ((await getMeta<string[]>(PRESETS_REMOVED)) ?? []).filter((id) => !ids.has(id));
+  const owners = await ownersOf([...changed, ...removed]);
+  const mine = changed.filter((id) => (owners.get(id) ?? uid) === uid);
+  await markSynced(mine, uid);
   for (const id of mine) await ctx.enqueue(uid, { kind: 'doc', doc: 'preset', id });
+  for (const id of removed) if (owners.get(id) === uid) await ctx.enqueue(uid, { kind: 'doc', doc: 'preset', id, removed: true });
+  await setMeta(PRESETS_REMOVED, removed.filter((id) => owners.has(id) && owners.get(id) !== uid));
   await setMeta(presetsKey(uid), snapshotOf(list));
 }
 
@@ -203,7 +256,9 @@ export interface AccountIds {
  * since the snapshot. So a run played while signed out goes up the next time a player signs in.
  */
 export async function catchUp(ctx: PullCtx, uid: string, account: AccountIds | null): Promise<void> {
+  ctx.alive(uid);
   const owners = await allSynced();
+  if (owners === null) throw new PullFailed('synced not read');
   const none = new Set<string>();
   const unowned = <T extends { id: string }>(xs: readonly T[], there: ReadonlySet<string> = none) => toUpload(xs.filter((x) => !owners.has(x.id)), there, owners, uid);
   ctx.alive(uid);
@@ -238,8 +293,8 @@ export async function catchUp(ctx: PullCtx, uid: string, account: AccountIds | n
 /** The first sync on this device for this player; whether it wrote pulled rows here. */
 export async function firstSync(ctx: PullCtx, uid: string): Promise<boolean> {
   const b = ctx.backend;
-  const runs = await pullAll((c) => b.pullRuns(c), null);
-  const docs = await pullAll((c) => b.pullDocs(c), null);
+  const runs = await pullAll(ctx, uid, (c) => b.pullRuns(c), null);
+  const docs = await pullAll(ctx, uid, (c) => b.pullDocs(c), null);
   ctx.alive(uid);
   const g = groupDocs(docs.rows);
   const q = (job: Parameters<SyncCtx['enqueue']>[1]) => ctx.enqueue(uid, job);
@@ -253,12 +308,13 @@ export async function firstSync(ctx: PullCtx, uid: string): Promise<boolean> {
   }
 
   // Presets: a local one the 50 cap drops from this device goes up now, before it is dropped.
-  const presetOwners = await syncedTo([...loadPresets().map((p) => p.id), ...g.presets.map((d) => d.id)]);
+  const pulledPresets = await presetDocs(g.presets);
+  const presetOwners = await ownersOf([...loadPresets().map((p) => p.id), ...pulledPresets.map((d) => d.id)]);
   const before = loadPresets();
-  const merged = mergePresets(before, g.presets, presetOwners, uid);
+  const merged = mergePresets(before, pulledPresets, presetOwners, uid);
   const dropped = new Set(merged.overflow);
   await replaceMerged(ctx, uid, before, merged, presetOwners);
-  await markSynced([...merged.upload.map((p) => p.id), ...g.presets.filter((d) => !d.deleted).map((d) => d.id)], uid);
+  await markSynced([...merged.upload.map((p) => p.id), ...pulledPresets.filter((d) => !d.deleted).map((d) => d.id)], uid);
   for (const p of merged.upload) if (!dropped.has(p.id)) await q({ kind: 'doc', doc: 'preset', id: p.id });
   await setMeta(presetsKey(uid), snapshotOf(merged.next));
 
@@ -282,21 +338,22 @@ export async function firstSync(ctx: PullCtx, uid: string): Promise<boolean> {
 /** A pull from the stored cursors; whether it wrote pulled rows here. */
 export async function laterPull(ctx: PullCtx, uid: string): Promise<boolean> {
   const b = ctx.backend;
-  const runs = await pullAll((c) => b.pullRuns(c), await getMeta<string>(runsCursorKey(uid)));
-  const docs = await pullAll((c) => b.pullDocs(c), await getMeta<string>(docsCursorKey(uid)));
+  const runs = await pullAll(ctx, uid, (c) => b.pullRuns(c), await getMeta<string>(runsCursorKey(uid)));
+  const docs = await pullAll(ctx, uid, (c) => b.pullDocs(c), await getMeta<string>(docsCursorKey(uid)));
   ctx.alive(uid);
   const g = groupDocs(docs.rows);
   const pulledRuns = await applyRuns(ctx, uid, runs.rows);
   await applySettings(await getMeta<string>(SETTINGS_CHANGED_AT), g.settings);
-  if (g.presets.length > 0) {
+  const pulledPresets = await presetDocs(g.presets);
+  if (pulledPresets.length > 0) {
     // Only this pull's docs: what was changed here is queued already, so `upload` means nothing.
-    const owners = await syncedTo([...loadPresets().map((p) => p.id), ...g.presets.map((d) => d.id)]);
+    const owners = await ownersOf([...loadPresets().map((p) => p.id), ...pulledPresets.map((d) => d.id)]);
     const before = loadPresets();
-    const merged = mergePresets(before, g.presets, owners, uid);
+    const merged = mergePresets(before, pulledPresets, owners, uid);
     await replaceMerged(ctx, uid, before, merged, owners);
-    await markSynced(g.presets.filter((d) => !d.deleted).map((d) => d.id), uid);
+    await markSynced(pulledPresets.filter((d) => !d.deleted).map((d) => d.id), uid);
     const snap = (await getMeta<Record<string, string>>(presetsKey(uid))) ?? {};
-    const pulled = new Set(g.presets.map((d) => d.id));
+    const pulled = new Set(pulledPresets.map((d) => d.id));
     for (const id of pulled) delete snap[id];
     for (const p of merged.next) if (pulled.has(p.id)) snap[p.id] = p.updatedAt;
     await setMeta(presetsKey(uid), snap);
@@ -307,6 +364,6 @@ export async function laterPull(ctx: PullCtx, uid: string): Promise<boolean> {
   await setMeta(runsCursorKey(uid), runs.cursor);
   await setMeta(docsCursorKey(uid), docs.cursor);
   // Every doc the account holds, read again only when a prune is due.
-  await prune(ctx, uid, async () => (await pullAll((c) => b.pullDocs(c), null)).rows).catch(() => undefined);
+  await prune(ctx, uid, async () => (await pullAll(ctx, uid, (c) => b.pullDocs(c), null)).rows).catch(() => undefined);
   return pulledRuns.wrote || wroteFinder || wrotePlaylists;
 }

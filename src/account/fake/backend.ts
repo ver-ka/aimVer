@@ -546,10 +546,11 @@ export class FakeBackend implements Backend {
     });
   }
 
-  pushRuns(runs: readonly RunSummary[]): Promise<Res<null, 'quota'>> {
+  pushRuns(runs: readonly RunSummary[]): Promise<Res<null, 'quota' | 'invalid'>> {
     return own(this.store, (s, uid, now) => {
       const summaries = runs.map(parseRunSummary);
-      if (summaries.some((x) => x === null || !runFits(x))) return FAILED;
+      // The database's checks refuse the whole insert.
+      if (summaries.some((x) => x === null || !runFits(x))) return fail('invalid');
       const mine = s.runs.filter((r) => r.userId === uid);
       const have = new Set(mine.map((r) => r.summary.id));
       const updatedAt = iso(now);
@@ -572,11 +573,11 @@ export class FakeBackend implements Backend {
     );
   }
 
-  pushDocs(docs: readonly Doc[]): Promise<Res<null, 'quota'>> {
+  pushDocs(docs: readonly Doc[]): Promise<Res<null, 'quota' | 'invalid'>> {
     return own(this.store, (s, uid, now) => {
-      // One upsert in the database: any bad row, or a key twice, fails the whole call.
-      if (!docs.every(docOk)) return FAILED;
-      if (new Set(docs.map((d) => `${d.kind}:${d.id}`)).size !== docs.length) return FAILED;
+      // One upsert in the database: any bad row, or a key twice, refuses the whole call.
+      if (!docs.every(docOk)) return fail('invalid');
+      if (new Set(docs.map((d) => `${d.kind}:${d.id}`)).size !== docs.length) return fail('invalid');
       const updatedAt = iso(now);
       const next = [...s.docs];
       let wrote = false;

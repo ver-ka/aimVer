@@ -250,9 +250,9 @@ describe('fake backend', () => {
     const b = new FakeBackend(mapStorage());
     await b.signIn('discord');
     const ok = { kind: 'preset', id: 'p1', data: {}, changedAt: '2026-01-01T00:00:00.000Z', deleted: false } as const;
-    expect(await b.pushDocs([ok, { ...ok, id: '' }])).toEqual({ ok: false, error: 'failed' });
-    expect(await b.pushDocs([ok, ok])).toEqual({ ok: false, error: 'failed' });
-    expect(await b.pushRuns([{ id: 'not-a-uuid' } as never])).toEqual({ ok: false, error: 'failed' });
+    expect(await b.pushDocs([ok, { ...ok, id: '' }])).toEqual({ ok: false, error: 'invalid' });
+    expect(await b.pushDocs([ok, ok])).toEqual({ ok: false, error: 'invalid' });
+    expect(await b.pushRuns([{ id: 'not-a-uuid' } as never])).toEqual({ ok: false, error: 'invalid' });
     expect(await b.pullRuns('garbage')).toEqual({ ok: false, error: 'failed' });
     expect(b.control.get().docs).toEqual([]);
   });
@@ -262,7 +262,7 @@ describe('fake backend', () => {
     await b.signIn('discord');
     const doc = (id: string) => ({ kind: 'preset', id, data: {}, changedAt: '2026-01-01T00:00:00.000Z', deleted: false }) as const;
     expect(await b.pushDocs([doc('🎯'.repeat(64))])).toEqual({ ok: true, data: null });
-    expect(await b.pushDocs([doc('🎯'.repeat(65))])).toEqual({ ok: false, error: 'failed' });
+    expect(await b.pushDocs([doc('🎯'.repeat(65))])).toEqual({ ok: false, error: 'invalid' });
   });
 
   it('a call that throws answers failed and saves nothing', async () => {
@@ -335,8 +335,8 @@ describe('fake backend', () => {
 
     it('refuses a run that plays past its length', async () => {
       const { b } = await signedIn();
-      expect(await b.pushRuns([summary({ endedAtMs: 30001 })])).toEqual({ ok: false, error: 'failed' });
-      expect(await b.pushRuns([summary({ durationMs: 600_001 })])).toEqual({ ok: false, error: 'failed' });
+      expect(await b.pushRuns([summary({ endedAtMs: 30001 })])).toEqual({ ok: false, error: 'invalid' });
+      expect(await b.pushRuns([summary({ durationMs: 600_001 })])).toEqual({ ok: false, error: 'invalid' });
       expect(await b.pushRuns([summary({ endedAtMs: 30000 }), summary({ drill: 'clusters', durationMs: 120000, endedAtMs: 90000 })])).toEqual({
         ok: true,
         data: null,
@@ -376,7 +376,7 @@ describe('fake backend', () => {
 
     it('holds DOCS_MAX docs of DOC_BYTES_MAX each, DOCS_BYTES_MAX in all', async () => {
       const { b } = await signedIn();
-      expect(await b.pushDocs([docOf('big', sized(DOC_BYTES_MAX + 1))])).toEqual({ ok: false, error: 'failed' });
+      expect(await b.pushDocs([docOf('big', sized(DOC_BYTES_MAX + 1))])).toEqual({ ok: false, error: 'invalid' });
       // A tombstone's data is not kept, so not sized.
       expect(await b.pushDocs([{ ...docOf('gone', sized(DOC_BYTES_MAX + 1)), deleted: true }])).toEqual({ ok: true, data: null });
       expect(b.control.get().docs.find((d) => d.id === 'gone')?.data).toBeNull();

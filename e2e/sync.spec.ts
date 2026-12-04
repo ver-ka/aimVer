@@ -116,6 +116,24 @@ test.describe('signed in', () => {
     expect(mine).toMatchObject({ verified: true, held: true });
   });
 
+  test('restarts in a row keep the pool: the run after five of them still takes a ticket', async ({ page }) => {
+    await storeSettings(page);
+    await useFake(page, signedIn('player'));
+    await page.goto(PLAY);
+    await poolSeed(page);
+    const pool = () =>
+      page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? '{"tickets":[],"taken":[]}') as { tickets: unknown[]; taken: unknown[] }, TICKETS_KEY);
+    await page.getByTestId('overlay').click();
+    await expect(page.getByTestId('overlay')).toBeHidden();
+    await expect.poll(async () => (await pool()).taken.length).toBe(1);
+    for (let i = 0; i < 5; i++) {
+      // The restart before refilled the pool in the background: the next run finds a ticket.
+      await expect.poll(async () => (await pool()).tickets.length).toBeGreaterThan(0);
+      await page.keyboard.press('r');
+      await expect.poll(async () => (await pool()).taken.length).toBe(i + 2);
+    }
+  });
+
   test('the result never waits', async ({ page }) => {
     await storeSettings(page);
     await useFake(page, signedIn('player'));

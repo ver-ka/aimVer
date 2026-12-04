@@ -153,7 +153,7 @@ function fits(v: unknown, max: number): boolean {
 }
 
 /**
- * Whether the database's checks on a run row pass (src/account/fake/limits.ts): a length of 1 to
+ * Whether the database's checks on a run row pass (src/account/fake/limits.ts): a whole length of 1 to
  * RUN_MS_MAX, a played time (endedAtMs, else the length) from 0 to the length, finite numbers, and a
  * summary of at most RUN_BYTES_MAX. One that fails would refuse its whole batch: it stays local.
  */
@@ -161,7 +161,7 @@ export function pushable(r: RunSummary): boolean {
   const played = r.endedAtMs ?? r.durationMs;
   const numbers = [r.durationMs, r.seed, r.score, r.hits, r.shots, r.accuracy, r.dpi, r.cm360, played, r.rules ?? 0, r.total ?? 0];
   if (!numbers.every(finite)) return false;
-  return r.durationMs >= 1 && r.durationMs <= RUN_MS_MAX && played >= 0 && played <= r.durationMs && fits(r, RUN_BYTES_MAX);
+  return Number.isInteger(r.durationMs) && r.durationMs >= 1 && r.durationMs <= RUN_MS_MAX && played >= 0 && played <= r.durationMs && fits(r, RUN_BYTES_MAX);
 }
 
 /** Whether the database takes this doc: a tombstone, or data of at most DOC_BYTES_MAX. */

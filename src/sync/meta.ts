@@ -21,8 +21,15 @@ export const waitingKey = (u: string) => `playlistsWaiting:${u}`;
 /** When the account was found full for this kind (ms): nothing more of it is sent, docs until QUOTA_DOC_MS has passed or a prune deleted some. */
 export const quotaKey = (kind: 'run' | 'doc', u: string) => `quota-${kind}:${u}`;
 export const QUOTA_DOC_MS = 86_400_000;
-/** Presets the 50 cap dropped from this device after they went up: a queued doc of one is not a removal. */
-export const presetsCutKey = (u: string) => `presetsCut:${u}`;
+/**
+ * Meta (device-wide): the preset ids as the player last left them (a change through the presets UI,
+ * or a list taken from an account), so the next UI change can tell what the player removed.
+ */
+export const PRESETS_LOCAL = 'presetsLocal';
+/** Meta (device-wide): preset ids the player removed through the presets UI, not yet sent as tombstones. */
+export const PRESETS_REMOVED = 'presetsRemoved';
+/** Bodies of presets the 50 cap dropped here while the account was full: they still go up, from here. */
+export const presetsPendingKey = (u: string) => `presetsPending:${u}`;
 /** When the server's copies were last pruned (ms). */
 export const prunedKey = (u: string) => `pruned:${u}`;
 

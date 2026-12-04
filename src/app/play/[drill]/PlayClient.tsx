@@ -187,8 +187,12 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
     if (!e || !e.running || e.starting || !locked) return;
     e.running.abort(true);
     e.running = null;
+    // The aborted run spent its ticket: the pool is asked for one more now (a fetch only; the
+    // countdown or first shot of the next run does not wait for it).
+    const board = boardOf(drill, runLengthMs(drill, locked.settings.durationMs, mode.ms), mode.ms);
+    if (board) topUpTickets(board);
     begin(e, ++e.runId, locked.raw, locked.settings, false);
-  }, [engineRef, begin]);
+  }, [engineRef, begin, drill, mode.ms]);
 
   const startNow = useCallback(() => void start(), [start]);
   const debug = usePlayKeys(view, engineRef, lastAbortAtRef, startNow, restart);

@@ -407,6 +407,20 @@ describe('sync queue', () => {
     expect(c.sent).toEqual([expect.objectContaining({ key: jobKey(ME, run('r1')), tries: 1, notBefore: LEASE_MS + 2020 })]);
   });
 
+  it('a wait until a time holds the item until then, without a try', async () => {
+    const h = harness(() => ({ waitUntil: 60_000 }));
+    await h.queue.enqueue(ME, run('r1'));
+    await h.queue.drain(ME);
+    h.answer = () => 'done';
+    h.clock = 59_999;
+    await h.queue.drain(ME);
+    expect(h.sent).toHaveLength(1);
+    h.clock = 60_000;
+    await h.queue.drain(ME);
+    expect(h.sent.map((i) => i.tries)).toEqual([0, 0]);
+    expect(await h.queue.pending(ME)).toBe(0);
+  });
+
   it('a database that cannot open loses nothing else', async () => {
     vi.stubGlobal('indexedDB', {
       open: () => {
@@ -422,7 +436,7 @@ describe('sync queue', () => {
     await expect(getMeta('k')).resolves.toBeNull();
     await expect(clearUserData(ME)).resolves.toBeUndefined();
     await expect(markSynced(['a'], ME)).resolves.toBeUndefined();
-    await expect(syncedTo(['a'])).resolves.toEqual(new Map());
+    await expect(syncedTo(['a'])).resolves.toBeNull();
     expect(h.sent).toEqual([]);
     expect(h.live()).toEqual([]);
     vi.stubGlobal('indexedDB', undefined);

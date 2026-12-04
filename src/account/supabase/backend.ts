@@ -64,6 +64,8 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 const FAILED = { ok: false, error: 'failed' } as const;
 const OFFLINE = { ok: false, error: 'offline' } as const;
+/** A push the database's checks refuse (or would): sending it again cannot help. */
+const INVALID = { ok: false, error: 'invalid' } as const;
 const ok = <T>(data: T) => ({ ok: true, data }) as const;
 
 type Row = Record<string, unknown>;
@@ -338,10 +340,10 @@ export class SupabaseBackend implements Backend {
     });
   }
 
-  pushRuns(runs: readonly RunSummary[]): Promise<Res<null, 'quota'>> {
-    return this.own(['quota'] as const, async (s) => {
+  pushRuns(runs: readonly RunSummary[]): Promise<Res<null, 'quota' | 'invalid'>> {
+    return this.own(['quota', 'invalid'] as const, async (s) => {
       const summaries = runs.map(parseRunSummary);
-      if (summaries.some((x) => x === null)) return FAILED;
+      if (summaries.some((x) => x === null)) return INVALID;
       // One id once (the first), as one insert of them would.
       const byId = new Map<string, RunSummary>();
       for (const x of summaries as RunSummary[]) if (!byId.has(x.id)) byId.set(x.id, x);
@@ -402,11 +404,11 @@ export class SupabaseBackend implements Backend {
     return this.own([], (s) => this.pullRunsOf(s.user.id, cursor, runRowOf));
   }
 
-  pushDocs(docs: readonly Doc[]): Promise<Res<null, 'quota'>> {
-    return this.own(['quota'] as const, async (s) => {
-      // One upsert: any bad doc, or a key twice, fails the whole call.
-      if (!docs.every(docOk)) return FAILED;
-      if (new Set(docs.map((d) => `${d.kind}:${d.id}`)).size !== docs.length) return FAILED;
+  pushDocs(docs: readonly Doc[]): Promise<Res<null, 'quota' | 'invalid'>> {
+    return this.own(['quota', 'invalid'] as const, async (s) => {
+      // One upsert: any bad doc, or a key twice, refuses the whole call.
+      if (!docs.every(docOk)) return INVALID;
+      if (new Set(docs.map((d) => `${d.kind}:${d.id}`)).size !== docs.length) return INVALID;
       if (docs.length === 0) return ok(null);
       // A doc not newer than the stored one is skipped by the docs_1_keep_newest trigger.
       await this.db.from('docs').upsert(docs.map((d) => rowOfDoc(s.user.id, d)), { onConflict: 'user_id,kind,id' }).throwOnError();

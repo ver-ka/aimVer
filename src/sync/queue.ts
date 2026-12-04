@@ -24,7 +24,8 @@ export type Job =
   | { kind: 'submit'; runId: string; ticket: Ticket; queuedAt?: number }
   /** Unverified summaries, sent in one pushRuns call (at most RUN_BATCH ids). */
   | { kind: 'run'; runIds: string[] }
-  | { kind: 'doc'; doc: DocKind; id: string }
+  /** `removed`: a preset the player removed (sent as a tombstone); without it a missing preset sends nothing. */
+  | { kind: 'doc'; doc: DocKind; id: string; removed?: true }
   | { kind: 'card' };
 
 export interface QueueItem {
@@ -107,8 +108,11 @@ export function backoffMs(tries: number, rand = 0.5): number {
   return Math.round(Math.min(BACKOFF_MAX_MS, BACKOFF_BASE_MS * 2 ** tries) * (0.8 + 0.4 * rand));
 }
 
-/** A send's outcome: `done` removes the item, `retry` backs off and counts a try, `wait` holds it WAIT_MS without one. */
-export type Sent = 'done' | 'retry' | 'wait';
+/**
+ * A send's outcome: `done` removes the item, `retry` backs off and counts a try, `wait` holds it
+ * WAIT_MS without one, `{ waitUntil }` holds it until that time (at least WAIT_MS) without one.
+ */
+export type Sent = 'done' | 'retry' | 'wait' | { waitUntil: number };
 
 export interface QueueDeps {
   send(item: QueueItem): Promise<Sent>;
@@ -259,7 +263,7 @@ export class SyncQueue {
       Promise.resolve()
         .then(() => this.deps.send(item))
         .then(
-          (s) => settle(s === 'done' || s === 'wait' ? s : 'retry'),
+          (s) => settle(s === 'done' || s === 'wait' || (typeof s === 'object' && s !== null && Number.isFinite(s.waitUntil)) ? s : 'retry'),
           () => settle('retry'),
         );
     });
@@ -282,6 +286,7 @@ export class SyncQueue {
         if (!sameJob(item.job, sent.job)) store.put({ ...item, tries: 0, notBefore: now } satisfies StoredItem);
         else if (outcome === 'done') store.delete(key);
         else if (outcome === 'wait') store.put({ ...item, notBefore: now + WAIT_MS } satisfies StoredItem);
+        else if (typeof outcome === 'object') store.put({ ...item, notBefore: Math.max(now + WAIT_MS, outcome.waitUntil) } satisfies StoredItem);
         else store.put({ ...item, tries: item.tries + 1, notBefore: now + backoffMs(item.tries, this.deps.rand?.() ?? Math.random()) } satisfies StoredItem);
       }),
     );
