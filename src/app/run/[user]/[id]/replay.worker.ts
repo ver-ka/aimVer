@@ -1,12 +1,18 @@
-import { analyzeStored, type ReplayAnswer } from './replay';
+/// <reference lib="webworker" />
+import { analyzeStored, type ReplayMessage } from './analyze';
 
-// Replays one stored log off the page's main thread: gzip bytes in, the analysis (or its failure) out.
+// Replays one stored log off the page's main thread: `ready` once loaded, then gzip bytes in and the
+// analysis (or its failure) out.
 
-const scope = self as unknown as { onmessage: ((e: MessageEvent<Uint8Array>) => void) | null; postMessage(m: ReplayAnswer): void };
+declare const self: DedicatedWorkerGlobalScope;
 
-scope.onmessage = (e) => {
+const say = (m: ReplayMessage) => self.postMessage(m);
+
+self.onmessage = (e: MessageEvent<Uint8Array>) => {
   analyzeStored(e.data).then(
-    (analysis) => scope.postMessage({ ok: true, analysis }),
-    () => scope.postMessage({ ok: false }),
+    (analysis) => say({ kind: 'done', analysis }),
+    () => say({ kind: 'failed' }),
   );
 };
+
+say({ kind: 'ready' });

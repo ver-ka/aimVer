@@ -103,7 +103,7 @@ function Body({ view, retry }: { view: View; retry: () => void }): ReactElement 
       return <span className="rn-dim">-</span>;
     case 'missing':
       return (
-        <div className="rn-lost">
+        <div className="rn-lost" role="alert">
           <h1 className="rn-state">not found</h1>
           <nav className="rn-links">
             <Link href="/leaderboards">boards</Link>
@@ -113,7 +113,7 @@ function Body({ view, retry }: { view: View; retry: () => void }): ReactElement 
       );
     case 'error':
       return (
-        <div className="rn-lost">
+        <div className="rn-lost" role="alert">
           <h1 className="rn-state">{view.error}</h1>
           <button type="button" className="btn" onClick={retry}>
             retry
@@ -140,6 +140,7 @@ function RunView({ shown }: { shown: Shown }): ReactElement {
       const bytes = await safe(() => backend.log(path));
       if (!bytes.ok) return { state: 'error', error: bytes.error };
       if (bytes.data === null) return { state: 'none' };
+      // Left before the log came in: no worker is made (replayStored answers null at once).
       const analysis = await replayStored(bytes.data, abort.signal);
       if (analysis === null) return { state: 'error', error: 'failed' };
       // A log that replays to other numbers is not this run's: the numbers alone.
@@ -152,34 +153,38 @@ function RunView({ shown }: { shown: Shown }): ReactElement {
 
   const pending =
     log.state === 'loading' ? (
-      <span className="rn-wait" data-testid="run-wait" aria-busy="true">
+      <span className="rn-wait" data-testid="run-wait" role="status">
         -
       </span>
     ) : log.state === 'error' ? (
-      <span className="rn-log">
+      <span className="rn-log" role="alert">
         <span data-testid="run-log">{log.error}</span>
-        <button
-          type="button"
-          className="rn-retry"
-          onClick={() => {
-            setLog({ state: 'loading' });
-            setTries((n) => n + 1);
-          }}
-        >
-          retry
-        </button>
+        {/* Reading again can help only when the service could not be reached; a log that fails to replay fails again. */}
+        {log.error === 'offline' && (
+          <button
+            type="button"
+            className="rn-retry"
+            onClick={() => {
+              setLog({ state: 'loading' });
+              setTries((n) => n + 1);
+            }}
+          >
+            retry
+          </button>
+        )}
       </span>
     ) : null;
+  const length = runLabel(s.drill, s.durationMs, s.total);
 
   return (
     <RunResultPanel
       heading={s.drill}
-      note={runLabel(s.drill, s.durationMs, s.total)}
-      back={{ href: boardHref({ drill: s.drill, durationMs: s.durationMs }, 'all'), label: 'board' }}
+      note={length}
+      back={{ href: boardHref({ drill: s.drill, durationMs: s.durationMs }, 'all'), label: 'board', name: `board ${s.drill} ${length}` }}
       aside={
         <span className="rn-who" data-testid="run-player">
           <Avatar handle={run.handle} url={shown.avatarUrl} size={24} />
-          <Flag code={shown.country} />
+          <Flag code={shown.country} named />
           <Link href={`/u/${encodeURIComponent(run.handle)}`} className="rn-handle">
             {run.handle}
           </Link>

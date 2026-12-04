@@ -58,7 +58,7 @@ export default function Home() {
       </div>
       <div className="modes">
         {DRILL_IDS.map((d) => (
-          <DrillCard key={d} drill={d} best={bests ? bests[d] : undefined} rank={ranks?.[d] ?? null} />
+          <DrillCard key={d} drill={d} best={bests ? bests[d] : undefined} rank={ranks?.[d] ?? null} durationMs={durationMs} />
         ))}
       </div>
     </main>

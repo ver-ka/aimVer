@@ -369,7 +369,7 @@ test.describe('board runs', () => {
     await expect(view.getByRole('heading', { level: 1 })).toHaveText('gridshot');
     await expect(view.locator('.rv-len')).toHaveText('30 s');
     await expect(view.getByRole('link', { name: 'demo', exact: true })).toHaveAttribute('href', '/u/demo');
-    await expect(view.getByRole('img', { name: 'us' })).toHaveAttribute('src', '/flags/us.svg');
+    await expect(view.getByRole('img', { name: 'united states' })).toHaveAttribute('src', '/flags/us.svg');
     await expect(view.getByTestId('run-day')).toHaveText(utcDay(run.summary.at));
     await expect(view.getByTestId('run-cm360')).toHaveText('31.5 cm/360');
     await expect(view.getByTestId('result-board')).toHaveText(boardText({ state: 'verified', rank: standing.rank, total: all.length }));
@@ -377,7 +377,7 @@ test.describe('board runs', () => {
     // Nothing of another player's run lands in this browser's history.
     expect(await localRunCount(page)).toBe(0);
 
-    await view.getByRole('link', { name: 'board', exact: true }).click();
+    await view.getByRole('link', { name: 'board gridshot 30 s', exact: true }).click();
     await expect(page).toHaveURL(/\/leaderboards\/gridshot\/30$/);
     await expect(rows(page).first()).toBeVisible();
   });
@@ -404,6 +404,9 @@ test.describe('board runs', () => {
     const view = page.getByTestId('result');
     await expect(view.getByTestId('result-score')).toHaveText(String(run.summary.score));
     await expect(view.getByTestId('run-log')).toHaveText('failed');
+    await expect(view.getByRole('alert').filter({ hasText: 'failed' })).toBeVisible();
+    // Reading a corrupt log again cannot help: no retry.
+    await expect(view.getByRole('button')).toHaveCount(0);
     await expect(view.getByTestId('result-graph')).toHaveCount(0);
     await expect(view.getByTestId('result-hitmap')).toHaveCount(0);
     expect(errors).toEqual([]);
@@ -422,16 +425,48 @@ test.describe('board runs', () => {
       `/run/${demo.id}/x`,
     ]) {
       await open(page, url);
-      await expect(lost.getByRole('heading', { level: 1 })).toHaveText('not found');
+      await expect(lost.getByRole('alert').getByRole('heading', { level: 1 })).toHaveText('not found');
       await expect(lost.getByRole('link', { name: 'boards' })).toHaveAttribute('href', '/leaderboards');
     }
 
+    // The last of those reads nothing: wait for the fake to have loaded before steering it.
+    await page.waitForFunction(() => window.__aimverFake !== undefined);
     await page.evaluate(() => window.__aimverFake!.set({ offline: true }));
     await open(page, `/run/${demo.id}/${run.summary.id}`);
-    await expect(lost.getByRole('heading', { level: 1 })).toHaveText('offline');
+    await expect(lost.getByRole('alert').getByRole('heading', { level: 1 })).toHaveText('offline');
     await page.evaluate(() => window.__aimverFake!.set({ offline: false }));
     await lost.getByRole('button', { name: 'retry' }).click();
     await expect(page.getByTestId('result-graph')).toBeVisible();
+  });
+
+  test('a log read that is offline offers retry', async ({ page }) => {
+    const { state, run, demo } = demoRun();
+    await useFake(page, { ...state, delayMs: 1500 });
+    await open(page, `/run/${demo.id}/${run.summary.id}`);
+    // The run is read; while its log is read the service goes.
+    await expect(page.getByTestId('run-wait')).toBeVisible();
+    await page.evaluate(() => window.__aimverFake!.set({ offline: true }));
+    const view = page.getByTestId('result');
+    await expect(view.getByTestId('run-log')).toHaveText('offline');
+    await page.evaluate(() => window.__aimverFake!.set({ offline: false, delayMs: 0 }));
+    await view.getByRole('button', { name: 'retry' }).click();
+    await expect(view.getByTestId('result-graph')).toBeVisible();
+    await expect(view.getByTestId('run-log')).toHaveCount(0);
+  });
+
+  test('leaving while the log loads makes no worker', async ({ page }) => {
+    const { state, run, demo } = demoRun();
+    await useFake(page, { ...state, delayMs: 1500 });
+    const workers: string[] = [];
+    page.on('worker', (w) => workers.push(w.url()));
+    await open(page, `/run/${demo.id}/${run.summary.id}`);
+    await expect(page.getByTestId('run-wait')).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: '-' })).toBeVisible();
+    await page.getByRole('link', { name: 'board gridshot 30 s', exact: true }).click();
+    await expect(page).toHaveURL(/\/leaderboards\/gridshot\/30$/);
+    // The log read answers meanwhile; nothing replays it.
+    await page.waitForTimeout(2500);
+    expect(workers).toEqual([]);
   });
 
   test('home shows the rank', async ({ page }) => {
@@ -444,6 +479,7 @@ test.describe('board runs', () => {
     await open(page, '/');
     await page.getByRole('button', { name: '30', exact: true }).click();
     await expect(page.getByTestId('rank-gridshot')).toHaveText(`#${r30}`);
+    await expect(page.getByTestId('rank-gridshot')).toHaveAttribute('aria-label', `rank ${r30} gridshot 30 s`);
     // Clusters at its own board, whatever the length.
     await expect(page.getByTestId('rank-clusters')).toHaveText(`#${rankOn({ drill: 'clusters', durationMs: CLUSTERS_CAP_MS })}`);
     await page.getByRole('button', { name: '60', exact: true }).click();

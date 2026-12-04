@@ -173,9 +173,10 @@ export function RunDetail(props: { analysis: RunAnalysis | null; numbers: ReactN
 
 /**
  * The result view's frame: heading and a dim note (length), with `aside` beside them; the page's
- * content; then restart (only with `onRestart`) and a link home, or to `back` when given.
+ * content; then restart (only with `onRestart`) and a link home, or to `back` when given (`name`,
+ * when given, is its accessible name: `board gridshot 30 s`).
  */
-export function RunResultPanel(props: { heading: string; note: string; aside?: ReactNode; onRestart?: () => void; back?: { href: string; label: string }; children: ReactNode }) {
+export function RunResultPanel(props: { heading: string; note: string; aside?: ReactNode; onRestart?: () => void; back?: { href: string; label: string; name?: string }; children: ReactNode }) {
   const back = props.back ?? { href: '/', label: 'home' };
   return (
     <div data-testid="result" className="rv">
@@ -192,7 +193,7 @@ export function RunResultPanel(props: { heading: string; note: string; aside?: R
               restart
             </button>
           )}
-          <Link href={back.href} className="rv-home">
+          <Link href={back.href} className="rv-home" aria-label={back.name}>
             {back.label}
           </Link>
         </div>

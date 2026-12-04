@@ -1,15 +1,17 @@
 import Link from 'next/link';
-import { formatScoreFigure, scoreUnit } from '../../game/setup';
+import { formatScoreFigure, runLengthMs, scoreUnit } from '../../game/setup';
 import { DEFAULT_PARAMS, type DrillId } from '../../sim';
+import { runLabel } from '../play/result/stats';
 
 const COLOR: Record<DrillId, string> = { gridshot: 'var(--green)', flicks: 'var(--blue)', precision: 'var(--yellow)', tracking: 'var(--purple)', clusters: 'var(--cyan)' };
 
 /**
  * `best` is undefined until the stored runs have loaded, null when there is none. Clusters, whose
  * length is its kill count rather than the chosen seconds, shows the count beside its name. `rank`
- * is the signed-in player's place on the drill's board (`#12`), beside the best; none without one.
+ * is the signed-in player's place on the drill's board at the chosen `durationMs` (`#12`, named
+ * `rank 12 gridshot 30 s`), beside the best; none without one.
  */
-export function DrillCard({ drill, best, rank }: { drill: DrillId; best: number | null | undefined; rank?: number | null }) {
+export function DrillCard({ drill, best, rank, durationMs }: { drill: DrillId; best: number | null | undefined; rank?: number | null; durationMs?: number }) {
   return (
     <div className="mode" style={{ '--c': COLOR[drill] } as React.CSSProperties} data-testid="drill-card">
       <div className="head">
@@ -21,7 +23,11 @@ export function DrillCard({ drill, best, rank }: { drill: DrillId; best: number 
           {typeof best === 'number' ? formatScoreFigure(drill, best) : '–'}
         </div>
         {typeof rank === 'number' && (
-          <span className="tag rank" data-testid={`rank-${drill}`}>
+          <span
+            className="tag rank"
+            data-testid={`rank-${drill}`}
+            aria-label={durationMs === undefined ? `rank ${rank} ${drill}` : `rank ${rank} ${drill} ${runLabel(drill, runLengthMs(drill, durationMs))}`}
+          >
             {`#${rank}`}
           </span>
         )}

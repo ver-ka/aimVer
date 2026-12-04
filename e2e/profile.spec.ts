@@ -128,7 +128,7 @@ test.describe('profile', () => {
     await expect(view.getByRole('button', { name: 'restart' })).toHaveCount(0);
     await expect(view.getByRole('link', { name: 'demo', exact: true })).toHaveAttribute('href', '/u/demo');
     // Back goes to the run's board, wherever it was opened from.
-    await expect(view.getByRole('link', { name: 'board', exact: true })).toHaveAttribute('href', '/leaderboards/gridshot/30');
+    await expect(view.getByRole('link', { name: 'board gridshot 30 s', exact: true })).toHaveAttribute('href', '/leaderboards/gridshot/30');
   });
 
   test('empty: dashes and no error; quiet: no setup card', async ({ page }) => {
