@@ -564,6 +564,8 @@ input[aria-invalid='true'] { border-color: var(--red); outline: 1px solid var(--
 .pf-btable th[scope='row'] .pf-unit { display: block; margin: 0; }
 .pf-btable tbody tr:not(:first-child) > *, .pf-btable tbody:first-of-type tr > * { border-top: 1px solid var(--bg3); }
 .pf-cell { padding: 12px 8px; text-align: center; white-space: nowrap; }
+/* every bests row one height, a dash-only row as tall as one with a score and its rank */
+.pf-btable tbody tr { height: 66px; }
 .pf-score { display: block; font-size: 22px; line-height: 1.15; font-weight: 500; color: var(--hi); text-decoration: none; font-variant-numeric: tabular-nums; }
 a.pf-score:hover { color: var(--blue); }
 .pf-score:focus-visible { outline: 1px solid var(--blue); border-radius: 3px; }
@@ -651,6 +653,7 @@ a.pf-score:hover { color: var(--blue); }
   .pf-hrow { flex-wrap: wrap; }
   .pf-btable th[scope='row'] { width: 84px; padding-right: 6px; font-size: 13px; }
   .pf-cell { padding: 10px 4px; }
+  .pf-btable tbody tr { height: 58px; }
   .pf-score { font-size: 17px; }
   .pf-heatin { min-width: 580px; }
   .pf-graphbar .tabs { flex-wrap: nowrap; justify-content: flex-start; width: 100%; overflow-x: auto; scrollbar-width: none; }
