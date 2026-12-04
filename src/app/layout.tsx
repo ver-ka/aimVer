@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import './globals.css';
 import './ui.css';
+import { SESSION_HINT_SCRIPT } from '../account/sessionHint';
 import { siteUrl } from '../server/site';
 import { DisplayMarks } from './components/DisplayMarks';
 import { Navbar } from './components/Navbar';
@@ -14,7 +15,12 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    // The inline script marks <html data-session> before the first paint (sessionHint.ts); the
+    // attribute is the browser's, so React keeps it.
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: SESSION_HINT_SCRIPT }} />
+      </head>
       <body>
         <DisplayMarks />
         <Navbar />

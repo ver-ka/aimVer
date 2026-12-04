@@ -391,6 +391,8 @@ export class FakeBackend implements Backend {
   }
 
   ownProfile(): Promise<Res<OwnProfile | null>> {
+    const stalled = load(this.store).stalled;
+    if (Array.isArray(stalled) && stalled.includes('ownProfile')) return new Promise(() => {});
     return own(this.store, (s, uid) => {
       const p = s.profiles.find((x) => x.id === uid);
       return ok(p ? ownOf(p) : null);

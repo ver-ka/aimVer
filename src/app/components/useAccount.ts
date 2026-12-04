@@ -4,6 +4,7 @@ import { useSyncExternalStore } from 'react';
 import type { Backend, SessionUser } from '../../account/backend';
 import { loadBackend } from '../../account/client';
 import type { OwnProfile } from '../../account/profile';
+import { setSessionHint } from '../../account/sessionHint';
 
 // One shared copy, as useSettings.ts keeps one, so the navbar, the account pages and the sync engine
 // agree. Nothing is read until something asks (the sync engine does on every page, once its backend
@@ -33,14 +34,31 @@ let reads = 0;
 /** The last read threw (the backend's code could not load): `off` until a read succeeds. */
 let threw = false;
 const listeners = new Set<(a: Account) => void>();
+/**
+ * The session as last read: undefined until a read has answered it, null signed out (or no backend).
+ * Published as soon as the session is read, before the profile (a network read) is.
+ */
+let session: SessionUser | null | undefined;
+const sessionListeners = new Set<() => void>();
 
 function emit(next: Account): void {
   current = next;
   for (const l of [...listeners]) l(next);
 }
 
-async function read(b: Backend): Promise<Account> {
+/** Publishes the session read by read `n` (unless a newer read began), keeping the same object while it is the same player. */
+function publishSession(n: number, user: SessionUser | null): void {
+  if (n !== reads) return;
+  setSessionHint(user !== null);
+  const same = user === null ? session === null : session != null && session.id === user.id && session.avatarUrl === user.avatarUrl;
+  if (same) return;
+  session = user;
+  for (const l of [...sessionListeners]) l();
+}
+
+async function read(b: Backend, n: number): Promise<Account> {
   const user = await b.session();
+  publishSession(n, user);
   if (user === null) return OUT;
   const p = await b.ownProfile();
   if (!p.ok) return { state: 'offline', user };
@@ -74,7 +92,7 @@ export async function refreshAccount(): Promise<void> {
       watching = true;
       b.onSession(() => void refreshAccount());
     }
-    next = b === null ? OFF : await read(b);
+    next = b === null ? OFF : await read(b, n);
   } catch {
     // The backend's code could not load: as with no backend, until the next read.
     next = OFF;
@@ -82,6 +100,7 @@ export async function refreshAccount(): Promise<void> {
   }
   if (n !== reads) return;
   threw = failed;
+  if (next.state === 'off') publishSession(n, null);
   emit(next);
 }
 
@@ -103,9 +122,29 @@ export function onAccount(cb: (a: Account) => void): () => void {
   return () => void listeners.delete(cb);
 }
 
+/** `cb` runs when the session read changes (sessionKnown); returns the unsubscribe. */
+export function onSessionKnown(cb: () => void): () => void {
+  sessionListeners.add(cb);
+  if (start()) void refreshAccount();
+  return () => void sessionListeners.delete(cb);
+}
+
+/** The session as last read: undefined until read, null signed out or with no backend. */
+export function getSessionKnown(): SessionUser | null | undefined {
+  return session;
+}
+
 const serverSnapshot = (): Account => LOADING;
 
 /** The account: 'loading' during server rendering and until the backend answers, 'off' with no backend. */
 export function useAccount(): Account {
   return useSyncExternalStore(onAccount, getAccount, serverSnapshot);
+}
+
+/**
+ * The signed-in player as soon as the session is read (fast: storage), without waiting for the profile
+ * (a network read): undefined until then, null signed out or with no backend.
+ */
+export function useSessionKnown(): SessionUser | null | undefined {
+  return useSyncExternalStore(onSessionKnown, getSessionKnown, () => undefined);
 }

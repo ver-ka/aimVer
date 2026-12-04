@@ -1,7 +1,7 @@
 import type { BestRow } from '../../account/backend';
 import { periodStart, utcDay } from '../../account/periods';
 import { isCurrentRun, type RunSummary } from '../../store';
-import { bestsAtTime, keyOf } from '../history/logic';
+import { keyOf } from '../history/logic';
 
 // The home page's "your week": numbers from the local history alone, and the best placements from
 // the ranks the home cards already read. Pure; no DOM.
@@ -29,34 +29,49 @@ function playedMs(r: RunSummary): number {
   return Number.isFinite(ms) && ms > 0 ? ms : 0;
 }
 
-const oldestFirst = (a: RunSummary, b: RunSummary): number => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+/** Start of the UTC week holding `now`, in epoch milliseconds. */
+function weekStartMs(now: number): number {
+  return Date.parse(periodStart('week', new Date(now))!);
+}
 
-/** The UTC week (Monday 00:00, as the boards' `this week`) holding `now`, from `runs` in any order. */
+/** When the UTC week holding `now` ends (the next Monday 00:00 UTC), in epoch milliseconds. */
+export function nextWeekStart(now: number): number {
+  return weekStartMs(now) + WEEK_MS;
+}
+
+/** A run that can set a best: single-drill, under the current rules. */
+const counts = (r: RunSummary): boolean => r.playlistId === undefined && isCurrentRun(r);
+
+/**
+ * The UTC week (Monday 00:00, as the boards' `this week`) holding `now`, from `runs` newest first (as
+ * listRuns gives them: by time, then id). New bests are worked out only on the boards played this
+ * week; a run dated after `now` (another device's clock ahead) neither counts as one nor raises the bar.
+ */
 export function weekStats(runs: readonly RunSummary[], now: number): WeekStats {
-  const start = Date.parse(periodStart('week', new Date(now))!);
-  const inWeek = (r: RunSummary): boolean => {
-    const t = Date.parse(r.at);
-    return t >= start && t < start + WEEK_MS;
-  };
+  const start = weekStartMs(now);
+  const end = start + WEEK_MS;
+  const time = (r: RunSummary): number => Date.parse(r.at);
 
-  const week = runs.filter(inWeek);
-  const byBoard = new Map<string, RunSummary[]>();
-  for (const r of [...runs].sort(oldestFirst)) {
-    if (r.playlistId !== undefined || !isCurrentRun(r)) continue;
-    const k = keyOf(r.drill, r.durationMs);
-    const list = byBoard.get(k);
-    if (list) list.push(r);
-    else byBoard.set(k, [r]);
-  }
+  const week = runs.filter((r) => time(r) >= start && time(r) < end);
+  const boards = new Set(week.filter(counts).map((r) => keyOf(r.drill, r.durationMs)));
+  const best = new Map<string, number>();
   let newBests = 0;
-  for (const list of byBoard.values()) {
-    const { pb } = bestsAtTime(list.map((r) => r.score));
-    list.forEach((r, i) => pb[i] && inWeek(r) && newBests++);
+  // Oldest first: the reverse of the list.
+  for (let i = runs.length - 1; i >= 0; i--) {
+    const r = runs[i];
+    const t = time(r);
+    if (t > now || !counts(r)) continue;
+    const k = keyOf(r.drill, r.durationMs);
+    if (!boards.has(k)) continue;
+    const bar = best.get(k);
+    if (bar !== undefined && r.score <= bar) continue;
+    best.set(k, r.score);
+    if (t >= start) newBests++;
   }
 
   return {
     runs: week.length,
-    playedMs: week.reduce((t, r) => t + playedMs(r), 0),
+    playedMs: week.reduce((sum, r) => sum + playedMs(r), 0),
     drills: new Set(week.map((r) => r.drill)).size,
     days: new Set(week.map((r) => utcDay(r.at))).size,
     newBests,

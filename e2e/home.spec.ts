@@ -8,6 +8,7 @@ import { boardHref } from '../src/app/leaderboards/logic';
 import { boardLabel } from '../src/app/u/logic';
 import { CLUSTERS_CAP_MS, clustersScore, resolveParams, type RunConfig } from '../src/sim';
 import { DEFAULT_SETTINGS, SETTINGS_KEY, type RunSummary } from '../src/store';
+import { SESSION_HINT_KEY } from '../src/account/sessionHint';
 import { asPlayer, signedIn, useFake } from './account';
 import { noSentences, playScript } from './helpers';
 import { seedHistory, summary } from './history-seed';
@@ -19,6 +20,8 @@ import { K, scriptFor } from './scripts';
 // where a run is played.
 
 const week = (page: Page) => page.getByTestId('week');
+const slotHeight = (page: Page) => page.locator('.wk-slot').evaluate((e) => e.getBoundingClientRect().height);
+const marked = (page: Page) => page.evaluate(() => document.documentElement.hasAttribute('data-session'));
 
 async function open(page: Page): Promise<void> {
   await page.clock.setFixedTime(FIXTURE_NOW);
@@ -40,15 +43,81 @@ test('signed out, or with no account service, home has no strip', async ({ page 
   await expect(page.getByTestId('drill-card')).toHaveCount(5);
   await expect(page.getByTestId('best-gridshot')).toHaveText('–');
   await expect(week(page)).toHaveCount(0);
+  expect(await slotHeight(page)).toBe(0);
+  expect(await marked(page)).toBe(false);
+  // One heading for the page, read by screen readers only.
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('home');
 
   await useFake(page, signedIn('player'));
   await page.reload();
   await expect(week(page)).toBeVisible();
+  await expect(week(page)).toHaveAttribute('aria-busy', 'false');
+  expect(await marked(page)).toBe(true);
   await fake(page, { session: null });
   await page.reload();
   await expect(page.getByRole('link', { name: 'sign in' })).toBeVisible();
   await expect(page.getByTestId('drill-card')).toHaveCount(5);
   await expect(week(page)).toHaveCount(0);
+  // The session read cleared the hint: no room is held.
+  expect(await marked(page)).toBe(false);
+  expect(await page.evaluate((k) => localStorage.getItem(k), SESSION_HINT_KEY)).toBeNull();
+  expect(await slotHeight(page)).toBe(0);
+});
+
+test('before any script runs, the strip room is held only with a session hint', async ({ page }) => {
+  // The app's scripts never load: only the layout's inline script runs. The hint is stored before
+  // each load unless the tab says not to.
+  await page.route('**/_next/static/**/*.js', (r) => r.abort());
+  await page.addInitScript((k) => {
+    if (sessionStorage.getItem('no-hint') === null) localStorage.setItem(k, '1');
+  }, SESSION_HINT_KEY);
+  await open(page);
+  expect(await marked(page)).toBe(true);
+  expect(await slotHeight(page)).toBe(83);
+  await page.evaluate((k) => {
+    sessionStorage.setItem('no-hint', '1');
+    localStorage.removeItem(k);
+  }, SESSION_HINT_KEY);
+  await page.reload();
+  expect(await marked(page)).toBe(false);
+  expect(await slotHeight(page)).toBe(0);
+});
+
+test('the profile read hanging: the strip shows the local week at once', async ({ page }) => {
+  await useFake(page, { ...signedIn('player'), stalled: ['ownProfile'] });
+  await open(page);
+  await seedHistory(page, { runs: [summary({ id: randomUUID(), at: '2026-12-01T10:00:00.000Z' }), summary({ id: randomUUID(), at: '2026-12-03T10:00:00.000Z', drill: 'flicks' })] });
+  await page.reload();
+  await expect(page.getByTestId('week-runs')).toHaveText('2');
+  await expect(page.getByTestId('week-time')).toHaveText('0:01:00');
+  await expect(page.getByTestId('week-drills')).toHaveText('2');
+  await expect(page.getByTestId('week-bests')).toHaveText('2');
+  await expect(page.getByTestId('week-places')).toHaveCount(0);
+  // Still unread: the navbar has neither the player nor sign in.
+  await expect(page.getByRole('link', { name: 'sign in' })).toHaveCount(0);
+});
+
+test('signed in with no handle yet: the strip, no placements', async ({ page }) => {
+  const me = PROVIDER_USERS.discord;
+  await useFake(page, { session: me, users: [{ id: me, avatarUrl: null }] });
+  await open(page);
+  await seedHistory(page, { runs: [summary({ id: randomUUID(), at: '2026-12-02T10:00:00.000Z' })] });
+  await page.reload();
+  await expect(page.getByTestId('week-runs')).toHaveText('1');
+  await expect(page.getByTestId('week-bests')).toHaveText('1');
+  await expect(page.getByTestId('week-places')).toHaveCount(0);
+});
+
+test('a page left open into Monday shows the new week', async ({ page }) => {
+  await page.clock.install({ time: Date.parse('2026-12-06T23:59:30.000Z') });
+  await useFake(page, signedIn('player'));
+  await page.goto('/');
+  await seedHistory(page, { runs: [summary({ id: randomUUID(), at: '2026-12-06T10:00:00.000Z' })] });
+  await page.reload();
+  await expect(page.getByTestId('week-runs')).toHaveText('1');
+  await page.clock.fastForward('01:00');
+  await expect(page.getByTestId('week-runs')).toHaveText('0');
+  await expect(page.getByTestId('week-time')).toHaveText('0:00:00');
 });
 
 test('signed in: the local week at once with the service offline, more after a pull', async ({ page }) => {

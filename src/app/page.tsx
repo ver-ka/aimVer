@@ -1,9 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { runLengthMs } from '../game/setup';
 import { DRILL_IDS, type DrillId } from '../sim';
-import { bestScore, type Settings } from '../store';
+import { bestOf, listRuns, type RunSummary, type Settings } from '../store';
 import { onLocal } from '../sync/hooks';
 import { DrillCard } from './components/DrillCard';
 import { ranksAt, useBestRows } from './components/useRanks';
@@ -17,35 +17,38 @@ type Bests = Partial<Record<DrillId, number | null>>;
 export default function Home() {
   const s = useSettings();
   const durationMs = s?.durationMs;
-  const [loaded, setLoaded] = useState<{ durationMs: number; bests: Bests } | null>(null);
-  /** Bumped when the sync engine has pulled rows in, so the bests are read again. */
-  const [pulls, setPulls] = useState(0);
+  /** The local history, read once and shared by the cards' bests and the week strip; null until read. */
+  const [history, setHistory] = useState<{ runs: RunSummary[]; at: number } | null>(null);
+  /** Bumped when the sync engine has pulled rows in or a run is saved, so the history is read again. */
+  const [reads, setReads] = useState(0);
 
-  useEffect(() => onLocal((c) => c.kind === 'pulled' && setPulls((n) => n + 1)), []);
+  useEffect(() => onLocal((c) => (c.kind === 'pulled' || c.kind === 'run' || c.kind === 'playlist') && setReads((n) => n + 1)), []);
 
   useEffect(() => {
-    if (durationMs === undefined) return;
-    let cancelled = false;
-    // Clusters' best is at its own fixed length (its cap), whatever length is chosen here.
-    Promise.all(DRILL_IDS.map((d) => bestScore(d, runLengthMs(d, durationMs)))).then((scores) => {
-      if (cancelled) return;
-      const bests: Bests = {};
-      DRILL_IDS.forEach((d, i) => (bests[d] = scores[i]));
-      setLoaded({ durationMs, bests });
-    }).catch(() => undefined); // the cards keep their dashes
+    let alive = true;
+    listRuns()
+      .then((runs) => alive && setHistory({ runs, at: Date.now() }))
+      .catch(() => undefined); // the cards and the strip keep their dashes
     return () => {
-      cancelled = true;
+      alive = false;
     };
-  }, [durationMs, pulls]);
+  }, [reads]);
 
-  const bests = loaded && loaded.durationMs === durationMs ? loaded.bests : null;
+  const bests = useMemo((): Bests | null => {
+    if (history === null || durationMs === undefined) return null;
+    const out: Bests = {};
+    // Clusters' best is at its own fixed length (its cap), whatever length is chosen here.
+    for (const d of DRILL_IDS) out[d] = bestOf(history.runs, d, runLengthMs(d, durationMs));
+    return out;
+  }, [history, durationMs]);
   // Signed in and ranked only; filled in when read, never waited on.
   const rows = useBestRows();
   const ranks = rows && durationMs !== undefined ? ranksAt(rows, durationMs) : null;
 
   return (
     <main className="page">
-      <WeekStrip rows={rows} />
+      <h1 className="home-sr">home</h1>
+      <WeekStrip history={history} rows={rows} />
       <div className="bar" role="group" aria-label="duration">
         {DURATIONS.map((d) => (
           <button

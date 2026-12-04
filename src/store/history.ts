@@ -175,15 +175,19 @@ export function listRuns(): Promise<RunSummary[]> {
   });
 }
 
-/** Best score among runs of this drill and duration played under the current rules; other runs stay in history. */
-export async function bestScore(drill: DrillId, durationMs: number): Promise<number | null> {
-  const runs = await listRuns();
+/** Best score among these runs of this drill and duration played under the current rules, playlist steps aside. */
+export function bestOf(runs: readonly RunSummary[], drill: DrillId, durationMs: number): number | null {
   let best: number | null = null;
   for (const r of runs) {
     if (r.playlistId !== undefined || !isCurrentRun(r) || r.drill !== drill || r.durationMs !== durationMs) continue;
     if (best === null || r.score > best) best = r.score;
   }
   return best;
+}
+
+/** Best score among runs of this drill and duration played under the current rules; other runs stay in history. */
+export async function bestScore(drill: DrillId, durationMs: number): Promise<number | null> {
+  return bestOf(await listRuns(), drill, durationMs);
 }
 
 export function getLog(id: string): Promise<RunLog | null> {
