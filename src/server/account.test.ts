@@ -26,6 +26,7 @@ function player(id: string, handle: string): void {
     socials: {},
     setup: null,
     finder: null,
+    banner: null,
     createdAt: AT,
     showSetup: true,
     showFinder: true,

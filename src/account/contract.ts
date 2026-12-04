@@ -137,6 +137,27 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>): 
       expect(data(await b.ownProfile())?.country).toBeNull();
     });
 
+    it('stores a banner choice: any of the list or custom, nothing else', async () => {
+      const r = await rig();
+      const b = r.backend;
+      await r.signInAs(1);
+      const h = freshHandle();
+      expect(data(await b.claimHandle(h)).banner).toBeNull();
+      // Stored as chosen, allowed or not: the public read decides what shows.
+      for (const banner of ['dusk', 'podium', 'first-clusters', 'custom', null] as const) {
+        expect(data(await b.updateProfile({ banner })).banner).toBe(banner);
+        expect(data(await b.ownProfile())?.banner).toBe(banner);
+      }
+      data(await b.updateProfile({ banner: 'dusk' }));
+      expect(await b.updateProfile({ banner: 'nope' as never })).toEqual({ ok: false, error: 'invalid' });
+      expect(await b.updateProfile({ banner: 7 as never })).toEqual({ ok: false, error: 'invalid' });
+      expect(data(await b.ownProfile())?.banner).toBe('dusk');
+      // A built-in shows; an unlockable the player has not earned does not.
+      expect(data(await b.profile(h))?.profile.banner).toBe('dusk');
+      data(await b.updateProfile({ banner: 'podium' }));
+      expect(data(await b.profile(h))?.profile.banner).toBeNull();
+    });
+
     it('an update is checked column by column before the handle is found taken', async () => {
       const r = await rig();
       const b = r.backend;

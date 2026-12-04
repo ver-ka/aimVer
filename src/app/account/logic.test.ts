@@ -22,6 +22,7 @@ const profile: OwnProfile = {
   socials: { twitch: 'demo_tv', website: 'https://demo.gg/' },
   setup: null,
   finder: null,
+  banner: null,
   createdAt: '2026-11-01T12:00:00.000Z',
   showSetup: true,
   showFinder: false,

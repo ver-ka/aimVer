@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { BestRow, BoardRow, ProfilePage, PublicRun, RecentRow, Res } from '../../src/account/backend';
+import { BANNERS, CUSTOM_BANNER, type BannerId } from '../../src/account/banners';
 import { BOARDS, PAGE_SIZE, type Board } from '../../src/account/boards';
 import { FAKE_STATE_KEY } from '../../src/account/client';
 import { FakeBackend } from '../../src/account/fake/backend';
 import { FIXTURE_NOW, fixtureState } from '../../src/account/fake/fixtures';
-import type { FakeState } from '../../src/account/fake/state';
+import { counted, ranked, type FakeRun, type FakeState } from '../../src/account/fake/state';
 import { MINTS_BOARD_HOUR_MAX, MINTS_DAY_MAX } from '../../src/account/fake/limits';
 import { PERIODS, periodStart, utcDay } from '../../src/account/periods';
 import type { RunSummary } from '../../src/store';
@@ -51,7 +52,16 @@ const SERVICE_CALLS = [
 ] as const;
 /** Functions nobody calls through the API: the trigger functions (the service role keeps Supabase's default grant on them) and the internal ones. */
 const TRIGGER_FUNCTIONS = ['docs_keep_newest()', 'docs_quota()', 'profiles_handle()', 'runs_quota()', 'stamp_updated_at()'];
-const INTERNAL_FUNCTIONS = ['board_ranked(text,integer,timestamp with time zone)', 'boards()', 'counted(runs)', 'on_board(text,integer)', 'shown(uuid)'];
+const INTERNAL_FUNCTIONS = [
+  'banner_shown(uuid,text,boolean)',
+  'banners()',
+  'board_ranked(text,integer,timestamp with time zone)',
+  'boards()',
+  'counted(runs)',
+  'on_board(text,integer)',
+  'ranks_within(uuid,text,integer,integer)',
+  'shown(uuid)',
+];
 const SERVICE_FUNCTIONS = [
   'best_score(uuid,text,integer,timestamp with time zone)',
   'clear_log_paths(jsonb)',
@@ -127,6 +137,7 @@ function profilePageOf(v: Row | null): ProfilePage | null {
       socials: v.socials as ProfilePage['profile']['socials'],
       setup: v.setup as ProfilePage['profile']['setup'],
       finder: v.finder as ProfilePage['profile']['finder'],
+      banner: v.banner as ProfilePage['profile']['banner'],
       createdAt: iso(v.created_at),
     },
     runs: v.runs as number,
@@ -231,6 +242,38 @@ describe('functions', () => {
       expect(data(await fake.profile('quiet'))!.profile.setup).toBeNull();
     }, 120_000);
 
+    it('a banner shows only while it is allowed: sql and the fake agree for every player', async () => {
+      const ids: (BannerId | null)[] = [...BANNERS.map((b) => b.id), CUSTOM_BANNER, null];
+      const sqlBanners = async () =>
+        new Map(
+          (await db.sql<{ handle: string; banner: string | null }>(`select p.handle, public.profile_page(p.handle)->>'banner' as banner from public.profiles p`)).map(
+            (r) => [r.handle, r.banner],
+          ),
+        );
+      const shownCount = new Map<string, number>();
+      for (const id of ids) {
+        await db.sql(`update public.profiles set banner = $1`, [id]);
+        const got = await sqlBanners();
+        const fake = fakeOf({ ...state, profiles: state.profiles.map((p) => ({ ...p, banner: id })) });
+        // Built-ins, custom and none are the same for every player: a few of them stand for all.
+        const players = id !== null && BANNERS.some((b) => b.id === id && b.kind === 'unlock') ? state.profiles : state.profiles.slice(0, 6);
+        for (const p of players) {
+          const want = data(await fake.profile(p.handle));
+          expect([p.handle, id, got.get(p.handle) ?? null]).toEqual([p.handle, id, want?.profile.banner ?? null]);
+        }
+        shownCount.set(String(id), [...got.values()].filter((v) => v !== null).length);
+      }
+      // Not vacuous: built-ins show for every shown player, unlocks for a few, custom for none.
+      const shownPlayers = state.profiles.length - 1;
+      expect(shownCount.get('grid')).toBe(shownPlayers);
+      expect(shownCount.get('podium')).toBeGreaterThan(3);
+      expect(shownCount.get('podium')).toBeLessThan(shownCount.get('top10')!);
+      expect(shownCount.get('top10')).toBeLessThan(shownPlayers);
+      for (const b of BANNERS.filter((x) => x.id.startsWith('first-'))) expect(shownCount.get(b.id), b.id).toBeGreaterThan(0);
+      expect(shownCount.get(CUSTOM_BANNER)).toBe(0);
+      expect(shownCount.get('null')).toBe(0);
+    }, 120_000);
+
     it('hidden, held and banned never show', async () => {
       const special = [heldRun, hiddenRun, bannedTop];
       for (const period of PERIODS) {
@@ -301,6 +344,95 @@ describe('functions', () => {
         expect(await as(who, `delete from storage.objects returning name`)).toEqual([]);
       }
       expect(await db.sql(`select count(*)::int as n from storage.objects`)).toEqual([{ n: paths.length + extra.length }]);
+    }, 60_000);
+  });
+
+  describe('banners', () => {
+    /** The players on `board` in rank order, all time. */
+    const order = (s: FakeState, board: Board) => ranked(counted(s), board, null);
+    /** A counted run of `userId` on `board` scoring `score`, at FIXTURE_NOW less `agoMs`. */
+    const runOf = (s: FakeState, userId: string, board: Board, score: number, agoMs: number, flags: Partial<FakeRun> = {}): FakeRun => {
+      const like = s.runs.find((r) => r.summary.drill === board.drill && r.summary.durationMs === board.durationMs)!;
+      const at = new Date(FIXTURE_NOW - agoMs).toISOString();
+      return { ...like, userId, summary: { ...like.summary, id: crypto.randomUUID(), at, score }, logPath: null, updatedAt: at, ...flags };
+    };
+    /** The banner `handle` shows by the database and by the fake, after loading `s`; the two must agree. */
+    const shown = async (s: FakeState, handle: string) => {
+      await db.reset();
+      await loadState(db, s);
+      const got = await one<Row | null>(ANON, `select public.profile_page($1) as v`, [handle]);
+      const want = data(await fakeOf(s).profile(handle));
+      expect(got === null ? null : (got.banner ?? null)).toEqual(want === null ? null : want.profile.banner);
+      return want === null ? null : want.profile.banner;
+    };
+    it('a podium banner on a player who drops to #4 shows none; top 10 still shows', async () => {
+      const base = fixtureState(FIXTURE_NOW);
+      // A board where the player at #3 holds no other top 3.
+      const rankOn = (b: Board, uid: string) => order(base, b).find((r) => r.userId === uid)?.rank ?? Infinity;
+      const board = BOARDS.find((b) => {
+        const third = order(base, b)[2];
+        return third !== undefined && BOARDS.every((x) => x === b || rankOn(x, third.userId) > 3);
+      })!;
+      expect(board).toBeDefined();
+      const best = order(base, board)[2];
+      const p = base.profiles.find((x) => x.id === best.userId)!;
+      const s: FakeState = { ...base, profiles: base.profiles.map((x) => (x.id === p.id ? { ...x, banner: 'podium' } : x)) };
+      expect(await shown(s, p.handle)).toBe('podium');
+
+      // Someone below passes them: #4.
+      const below = order(base, board)[5].userId;
+      const passed: FakeState = { ...s, runs: [...s.runs, runOf(s, below, board, best.score + 1, 0)] };
+      expect(order(passed, board).find((r) => r.userId === p.id)!.rank).toBe(4);
+      expect(await shown(passed, p.handle)).toBeNull();
+      // top10 still holds at #4; and a built-in always shows.
+      const top10: FakeState = { ...passed, profiles: passed.profiles.map((x) => (x.id === p.id ? { ...x, banner: 'top10' } : x)) };
+      expect(await shown(top10, p.handle)).toBe('top10');
+
+      // Runs that do not count never push anyone down: held, hidden, unverified, or a banned player's.
+      const banned = base.profiles.find((x) => x.banned)!.id;
+      for (const run of [
+        runOf(s, below, board, best.score + 1, 0, { held: true }),
+        runOf(s, below, board, best.score + 1, 0, { hidden: true }),
+        runOf(s, below, board, best.score + 1, 0, { verified: false }),
+        runOf(s, banned, board, best.score + 1, 0),
+      ]) {
+        expect(await shown({ ...s, runs: [...s.runs, run] }, p.handle)).toBe('podium');
+      }
+      // A tie on score goes to the earlier run.
+      const tieEarlier = runOf(s, below, board, best.score, FIXTURE_NOW - Date.parse(best.at) + 1000);
+      expect(await shown({ ...s, runs: [...s.runs, tieEarlier] }, p.handle)).toBeNull();
+      const tieLater = runOf(s, below, board, best.score, FIXTURE_NOW - Date.parse(best.at) - 1000);
+      expect(await shown({ ...s, runs: [...s.runs, tieLater] }, p.handle)).toBe('podium');
+    }, 60_000);
+
+    it('#1 of a drill unlocks that drill\'s banner, on any of its boards, only while it lasts', async () => {
+      const base = fixtureState(FIXTURE_NOW);
+      // A player with no #1 anywhere, placed #1 on gridshot 60 s.
+      const firsts = new Set(BOARDS.map((b) => order(base, b)[0].userId));
+      const p = base.profiles.find((x) => !x.banned && !firsts.has(x.id) && order(base, GRID60).some((r) => r.userId === x.id))!;
+      const top = order(base, GRID60)[0];
+      const s: FakeState = {
+        ...base,
+        profiles: base.profiles.map((x) => (x.id === p.id ? { ...x, banner: 'first-gridshot' } : x)),
+        runs: [...base.runs, runOf(base, p.id, GRID60, top.score + 1, 0)],
+      };
+      expect(await shown(s, p.handle)).toBe('first-gridshot');
+      for (const other of ['first-flicks', 'first-clusters'] as const) {
+        expect(await shown({ ...s, profiles: s.profiles.map((x) => (x.id === p.id ? { ...x, banner: other } : x)) }, p.handle)).toBeNull();
+      }
+      // Passed: no longer #1 anywhere in gridshot.
+      expect(await shown({ ...s, runs: [...s.runs, runOf(s, top.userId, GRID60, top.score + 2, 0)] }, p.handle)).toBeNull();
+    }, 60_000);
+
+    it('custom shows nothing yet, hidden or not; a banned player shows no page at all', async () => {
+      const base = fixtureState(FIXTURE_NOW);
+      const demo = base.profiles.find((x) => x.handle === 'demo')!;
+      for (const bannerHidden of [false, true]) {
+        const s: FakeState = { ...base, profiles: base.profiles.map((x) => (x.id === demo.id ? { ...x, banner: CUSTOM_BANNER, bannerHidden } : x)) };
+        expect(await shown(s, 'demo')).toBeNull();
+      }
+      const banned = base.profiles.find((x) => x.banned)!;
+      expect(await shown({ ...base, profiles: base.profiles.map((x) => (x.id === banned.id ? { ...x, banner: 'grid' } : x)) }, banned.handle)).toBeNull();
     }, 60_000);
   });
 
@@ -762,6 +894,26 @@ describe('functions', () => {
       const t = await timed(text, [...params]);
       expect([text, t.rows]).toEqual([text, rows]);
       expect(t.ms, text).toBeLessThan(1500);
+    }
+
+    // A banner's check ranks the player alone: the runs above their best, however far down they are
+    // (measured at about 40 ms for the last of 20000 here, against a few ms for a built-in).
+    const players = await db.sql<{ rank: number; handle: string }>(
+      `select rank::int, handle from public.board_ranked('gridshot', 30000, null) where rank in (1, 3, 4, 10000, 20000) order by rank`,
+    );
+    const page = async (handle: string) => {
+      const t0 = performance.now();
+      const [{ v }] = await as<{ v: Row }>(ANON, `select public.profile_page($1) as v`, [handle]);
+      return { ms: performance.now() - t0, banner: v.banner };
+    };
+    for (const banner of ['grid', 'podium', 'top10', 'first-gridshot']) {
+      await db.sql(`update public.profiles set banner = $1`, [banner]);
+      for (const p of players) {
+        const t = await page(p.handle);
+        const max = banner === 'grid' ? Infinity : banner === 'podium' ? 3 : banner === 'top10' ? 10 : 1;
+        expect([banner, p.rank, t.banner]).toEqual([banner, p.rank, p.rank <= max ? banner : null]);
+        expect(t.ms, `${banner} #${p.rank}`).toBeLessThan(500);
+      }
     }
   }, 120_000);
 

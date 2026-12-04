@@ -37,6 +37,7 @@ const PROFILE_ROW = {
   socials: { twitch: 'someone', bogus: 'y', x: 'a'.repeat(16) },
   setup: { mouse: 'viper', dpi: 1600, cm360: 34, gameId: null },
   finder: { state: 'found', cm360: 34 },
+  banner: 'podium',
   show_setup: false,
   show_finder: true,
   handle_changed_at: '2026-12-01T10:00:00.123456+00:00',
@@ -76,6 +77,7 @@ describe('profileOfRow', () => {
       socials: { twitch: 'someone' },
       setup: { mouse: 'viper', dpi: 1600, cm360: 34, gameId: null },
       finder: { state: 'found', cm360: 34 },
+      banner: 'podium',
       createdAt: '2026-11-01T00:00:00.000Z',
       showSetup: false,
       showFinder: true,
@@ -101,6 +103,11 @@ describe('profileOfRow', () => {
     expect(profileOfRow({ ...PROFILE_ROW, handle_changed_at: 'soon' })).toBeNull();
   });
 
+  it('a banner it does not know is none', () => {
+    for (const banner of [null, undefined, 'nope', 7, 'Grid']) expect(profileOfRow({ ...PROFILE_ROW, banner })?.banner).toBeNull();
+    expect(profileOfRow({ ...PROFILE_ROW, banner: 'custom' })?.banner).toBe('custom');
+  });
+
   it('a first handle has no change time', () => {
     expect(profileOfRow({ ...PROFILE_ROW, handle_changed_at: null })?.handleChangedAt).toBeNull();
   });
@@ -109,7 +116,7 @@ describe('profileOfRow', () => {
 describe('publicProfileOfJson', () => {
   it('maps profile_page with its counts', () => {
     const { id, handle, avatar_url, bio, country, socials, finder, created_at } = PROFILE_ROW;
-    const pub = { id, handle, avatar_url, bio, country, socials, setup: null, finder, created_at };
+    const pub = { id, handle, avatar_url, bio, country, socials, setup: null, finder, banner: 'first-flicks', created_at };
     expect(publicProfileOfJson({ ...pub, runs: 3, played_ms: 180000, drills: 3 })).toEqual({
       profile: {
         id: ID,
@@ -120,6 +127,7 @@ describe('publicProfileOfJson', () => {
         socials: { twitch: 'someone' },
         setup: null,
         finder: { state: 'found', cm360: 34 },
+        banner: 'first-flicks',
         createdAt: '2026-11-01T00:00:00.000Z',
       },
       runs: 3,

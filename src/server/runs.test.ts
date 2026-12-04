@@ -38,6 +38,7 @@ function profileOf(id: string, handle: string): FakeState['profiles'][number] {
     socials: {},
     setup: null,
     finder: null,
+    banner: null,
     createdAt: new Date(NOW).toISOString(),
     showSetup: true,
     showFinder: true,

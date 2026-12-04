@@ -6,6 +6,7 @@
 // database's text, microseconds and all, so a page never repeats or skips rows.
 
 import type { BestRow, BoardRow, Doc, DocKind, ProfilePage, PublicRun, RecentRow, RunRow, SessionUser } from '../backend';
+import { isBannerId } from '../banners';
 import { isBoard, type Board } from '../boards';
 import { avatarOk, type FinderCard, type OwnProfile, type PublicProfile, type SetupCard } from '../profile';
 import { repairSocials } from '../socials';
@@ -74,6 +75,8 @@ function publicOf(r: Row): PublicProfile | null {
     socials: repairSocials(r.socials),
     setup: setupOf(r.setup),
     finder: finderOf(r.finder),
+    // profile_page's is the banner shown; a profiles row's the stored choice. One the app does not know is none.
+    banner: isBannerId(r.banner) ? r.banner : null,
     createdAt,
   };
 }

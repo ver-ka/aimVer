@@ -18,7 +18,8 @@ export interface FakeState {
   /** The signed-in user's id. */
   session: string | null;
   users: { id: string; avatarUrl: string | null }[];
-  profiles: (OwnProfile & { banned: boolean })[];
+  /** `bannerHidden`: the owner's moderation flag for a custom banner (the database's banner_hidden); absent is false. */
+  profiles: (OwnProfile & { banned: boolean; bannerHidden?: boolean })[];
   runs: FakeRun[];
   docs: (Doc & { userId: string; updatedAt: string })[];
   /** path → base64 of the gzip bytes */

@@ -11,7 +11,11 @@
 //   [2026-01-01, now + 1 day], since a client sets the time of the runs it pushes.
 // - recent lists counted runs, plus the caller's own held runs (marked held), newest 10.
 // - log answers the bytes only when the run whose logPath it is is counted.
+// - profile shows the stored banner only while it is allowed (src/account/banners.ts shownBanner),
+//   by the player's all-time ranks on the boards: an unlockable banner whose placement is lost shows
+//   none, and a custom one none until Task 28 (never while bannerHidden).
 
+import { isBannerId, shownBanner, type Placement } from '../banners';
 import { BOARDS, PAGE_SIZE, isBoard, type Board, type RankedRun } from '../boards';
 import { handleChangeAllowedAt, handleError } from '../handle';
 import { utcDay } from '../periods';
@@ -165,7 +169,7 @@ function sessionUser(s: FakeState): SessionUser | null {
   return u ? { id: u.id, avatarUrl: u.avatarUrl } : null;
 }
 
-/** The profile as its owner sees it: without the `banned` flag. */
+/** The profile as its owner sees it: without the `banned` and `bannerHidden` flags, the banner as stored. */
 function ownOf(p: StoredProfile): OwnProfile {
   return {
     id: p.id,
@@ -176,6 +180,7 @@ function ownOf(p: StoredProfile): OwnProfile {
     socials: repairSocials(p.socials),
     setup: p.setup,
     finder: p.finder,
+    banner: p.banner ?? null,
     createdAt: p.createdAt,
     showSetup: p.showSetup,
     showFinder: p.showFinder,
@@ -195,7 +200,7 @@ const isObjectOrNull = (v: unknown) => v === null || (typeof v === 'object' && !
  */
 function patched(s: FakeState, p: StoredProfile, patch: ProfilePatch, now: number): StoredProfile | 'taken' | 'invalid' | 'cooldown' {
   const next = { ...p };
-  const { handle, bio, country, socials, setup, finder, showSetup, showFinder } = patch;
+  const { handle, bio, country, socials, setup, finder, showSetup, showFinder, banner } = patch;
   if (handle !== undefined && handle !== p.handle) {
     const e = typeof handle === 'string' ? handleError(handle) : 'invalid';
     if (e === 'taken') return 'taken';
@@ -228,6 +233,10 @@ function patched(s: FakeState, p: StoredProfile, patch: ProfilePatch, now: numbe
   if (showFinder !== undefined) {
     if (typeof showFinder !== 'boolean') return 'invalid';
     next.showFinder = showFinder;
+  }
+  if (banner !== undefined) {
+    if (banner !== null && !isBannerId(banner)) return 'invalid';
+    next.banner = banner;
   }
   if (next.handle !== p.handle && handleTaken(s, next.handle, p.id)) return 'taken';
   return next;
@@ -308,8 +317,26 @@ function withinQuota<T>(rows: readonly T[], bytes: (row: T) => number, max: numb
   return rows.length <= max && rows.reduce((t, r) => t + bytes(r), 0) <= bytesMax;
 }
 
-/** What anyone sees of a profile: setup and finder only when the player shows them. */
-function publicOf(p: StoredProfile): PublicProfile {
+/** A player's all-time rank on each board they are on (the database's board_ranked, as bests reads it). */
+function placementsOf(s: FakeState, userId: string): Placement[] {
+  const runs = counted(s);
+  const out: Placement[] = [];
+  for (const board of BOARDS) {
+    const own = ranked(runs, board, null).find((r) => r.userId === userId);
+    if (own) out.push({ board, rank: own.rank });
+  }
+  return out;
+}
+
+/** The banner a profile shows: the stored one while allowed; a custom one never while hidden (and none before Task 28). */
+function bannerShown(s: FakeState, p: StoredProfile): PublicProfile['banner'] {
+  const stored = p.banner ?? null;
+  if (stored === null || (stored === 'custom' && p.bannerHidden === true)) return null;
+  return shownBanner(stored, placementsOf(s, p.id));
+}
+
+/** What anyone sees of a profile: setup and finder only when the player shows them, the banner only while allowed. */
+function publicOf(s: FakeState, p: StoredProfile): PublicProfile {
   return {
     id: p.id,
     handle: p.handle,
@@ -319,6 +346,7 @@ function publicOf(p: StoredProfile): PublicProfile {
     socials: repairSocials(p.socials),
     setup: p.showSetup ? p.setup : null,
     finder: p.showFinder ? p.finder : null,
+    banner: bannerShown(s, p),
     createdAt: p.createdAt,
   };
 }
@@ -415,11 +443,13 @@ export class FakeBackend implements Backend {
         socials: {},
         setup: null,
         finder: null,
+        banner: null,
         createdAt: iso(now),
         showSetup: true,
         showFinder: true,
         handleChangedAt: null,
         banned: false,
+        bannerHidden: false,
       };
       s.profiles.push(p);
       return ok(ownOf(p));
@@ -445,7 +475,7 @@ export class FakeBackend implements Backend {
       // The counts take every run of the player, verified or not.
       const mine = s.runs.filter((r) => r.userId === p.id);
       return ok({
-        profile: publicOf(p),
+        profile: publicOf(s, p),
         runs: mine.length,
         // played_ms is an integer column: each run's played time rounded, as the database stores it.
         playedMs: mine.reduce((t, r) => t + Math.round(r.summary.endedAtMs ?? r.summary.durationMs), 0),

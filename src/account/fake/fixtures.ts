@@ -269,11 +269,13 @@ export function fixtureState(now: number): FakeState {
     socials: {},
     setup: null,
     finder: null,
+    banner: null,
     createdAt: new Date(now - createdAgo[i] * DAY_MS).toISOString(),
     showSetup: true,
     showFinder: true,
     handleChangedAt: null,
     banned: p === crowd[BANNED],
+    bannerHidden: false,
   }));
   const setupOf = (p: Player) => ({ mouse: p.mouse, dpi: p.dpi, cm360: p.cm360, gameId: p.gameId });
   Object.assign(profiles[0], {

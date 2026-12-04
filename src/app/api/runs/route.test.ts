@@ -27,6 +27,7 @@ beforeEach(async () => {
     socials: {},
     setup: null,
     finder: null,
+    banner: null,
     createdAt: new Date().toISOString(),
     showSetup: true,
     showFinder: true,

@@ -1,5 +1,6 @@
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { BANNERS, CUSTOM_BANNER, UNLOCK_RANK } from '../../src/account/banners';
 import { RESERVED_HANDLES } from '../../src/account/handle';
 import { AVATAR_HOSTS, AVATAR_URL_MAX, avatarOk } from '../../src/account/profile';
 import {
@@ -248,7 +249,7 @@ describe('schema', () => {
     await insertProfile(u2, 'player_two');
     expect(await db.as(user(u2), (q) => q(`update public.profiles set bio = 'x' where id = $1 returning id`, [u1]))).toEqual([]);
     expect(await db.sql(`select bio from public.profiles where id = $1`, [u1])).toEqual([{ bio: '' }]);
-    for (const set of [`banned = true`, `created_at = now()`, `handle_changed_at = null`, `id = '${u2}'`]) {
+    for (const set of [`banned = true`, `banner_hidden = true`, `created_at = now()`, `handle_changed_at = null`, `id = '${u2}'`]) {
       await expect(db.as(user(u1), (q) => q(`update public.profiles set ${set} where id = $1`, [u1]))).rejects.toThrow(DENIED);
     }
     const u3 = await db.addUser();
@@ -327,6 +328,40 @@ describe('schema', () => {
     }
     // Stricter than avatarOk, which sees no port once URL drops the default one.
     await expect(setAvatar(u1, 'https://avatars.githubusercontent.com:443/u/1')).rejects.toThrow(/profiles_avatar_url_check/);
+  });
+
+  it('banners: a client stores a banner of the list or custom, and never banner_hidden', async () => {
+    await insertProfile(u1, 'player_one');
+    const setBanner = (v: string | null) =>
+      db.as(user(u1), (q) => q<{ banner: string | null }>(`update public.profiles set banner = $1 where id = $2 returning banner`, [v, u1]));
+    // Any id may be stored; profile_page decides what shows.
+    for (const v of [...BANNERS.map((b) => b.id), CUSTOM_BANNER, null]) expect(await setBanner(v)).toEqual([{ banner: v }]);
+    for (const v of ['', 'Grid', 'nope', 'first-', 'first-gridshot ', 'first-nope']) await expect(setBanner(v)).rejects.toThrow(/profiles_banner_check/);
+    await expect(db.as(user(u1), (q) => q(`update public.profiles set banner_hidden = true where id = $1`, [u1]))).rejects.toThrow(DENIED);
+    await expect(db.as(user(u2), (q) => q(`insert into public.profiles (id, handle, banner) values ($1, 'player_two', 'grid')`, [u2]))).rejects.toThrow(
+      DENIED,
+    );
+    expect(await db.sql(`select banner, banner_hidden from public.profiles where id = $1`, [u1])).toEqual([{ banner: null, banner_hidden: false }]);
+    await db.as(SERVICE, (q) => q(`update public.profiles set banner_hidden = true where id = $1`, [u1]));
+    expect(await db.sql(`select banner_hidden from public.profiles where id = $1`, [u1])).toEqual([{ banner_hidden: true }]);
+  });
+
+  it('the database\'s banners are BANNERS', async () => {
+    // The check's list, read back from the catalog.
+    const [{ def }] = await db.sql<{ def: string }>(
+      `select pg_get_constraintdef(oid) as def from pg_constraint where conname = 'profiles_banner_check'`,
+    );
+    const ids = [...def.matchAll(/'([^']*)'::text/g)].map((m) => m[1]);
+    expect(ids).toEqual([...BANNERS.map((b) => b.id), CUSTOM_BANNER]);
+    // What unlocks each, in the same order.
+    const rows = await db.sql(`select * from public.banners()`);
+    expect(rows).toEqual(
+      BANNERS.map((b) => ({
+        id: b.id,
+        max_rank: 'unlock' in b ? UNLOCK_RANK[b.unlock.kind] : null,
+        drill: 'unlock' in b && 'drill' in b.unlock ? b.unlock.drill : null,
+      })),
+    );
   });
 
   it('docs keep the newest', async () => {

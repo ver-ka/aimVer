@@ -1,5 +1,6 @@
 import { activeMouse, currentSessions, type FinderSession, type Settings } from '../store';
 import { theme } from '../theme';
+import type { BannerId } from './banners';
 import type { Socials } from './socials';
 
 /** A bio's length in code points, so an emoji counts once. */
@@ -22,10 +23,13 @@ export interface PublicProfile {
   socials: Socials;
   setup: SetupCard | null;
   finder: FinderCard | null;
+  /** The banner the profile shows: the player's choice only while it is allowed (src/account/banners.ts), else null. */
+  banner: BannerId | null;
   createdAt: string;
 }
+/** The profile as its owner holds it: `banner` is the stored choice, allowed or not. */
 export interface OwnProfile extends PublicProfile { showSetup: boolean; showFinder: boolean; handleChangedAt: string | null }
-export type ProfilePatch = Partial<Pick<OwnProfile, 'handle' | 'bio' | 'country' | 'socials' | 'setup' | 'finder' | 'showSetup' | 'showFinder'>>;
+export type ProfilePatch = Partial<Pick<OwnProfile, 'handle' | 'bio' | 'country' | 'socials' | 'setup' | 'finder' | 'showSetup' | 'showFinder' | 'banner'>>;
 
 /**
  * The bio to store: format characters (bidi overrides, zero-width characters) removed, then each run

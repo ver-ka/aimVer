@@ -43,6 +43,7 @@ export function signedIn(handle: string, over: Partial<OwnProfile> = {}): Partia
     socials: {},
     setup: null,
     finder: null,
+    banner: null,
     createdAt: '2026-11-01T12:00:00.000Z',
     showSetup: true,
     showFinder: true,
