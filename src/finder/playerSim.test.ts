@@ -1,0 +1,227 @@
+import { describe, expect, it } from 'vitest';
+import { FINDER_RULES, TARGET_RADII } from './block';
+import { BLOCKS_PER_SESSION, RATIO, planSession } from './plan';
+import { PROFILES, type ProfileName } from './player';
+import { TRUTHS, TRUTH_GRID, accuracy, logGrid, playSession, referenceThroughput, simulate, truthCurve, truthOf, truthPeak, type Accuracy, type SimulatedSession, type TruthPoint } from './playerSim';
+
+const NAMES = Object.keys(PROFILES) as ProfileName[];
+
+describe('reference throughput', () => {
+  it('is ISO 9241-9 per condition: each distance band and size has its own effective width, then the mean', () => {
+    // Two conditions: 4 deg flicks at the small target (errors +-0.2), 30 deg flicks at the large one (errors +-1).
+    const n = 40;
+    const tr = { count: n, distanceDeg: new Float64Array(n), mtMs: new Float64Array(n), errDeg: new Float64Array(n), radius: new Float64Array(n) };
+    for (let i = 0; i < n; i++) {
+      const far = i % 2 === 1;
+      tr.distanceDeg[i] = far ? 30 : 4;
+      tr.mtMs[i] = far ? 600 : 300;
+      tr.errDeg[i] = (far ? 1 : 0.2) * (i % 4 < 2 ? 1 : -1);
+      tr.radius[i] = far ? TARGET_RADII[2] : TARGET_RADII[0];
+    }
+    const sd = (e: number) => Math.sqrt((20 * e * e) / 19);
+    const tp = (d: number, e: number, mt: number) => Math.log2(d / (4.133 * sd(e)) + 1) / mt;
+    expect(referenceThroughput(tr)).toBeCloseTo((tp(4, 0.2, 0.3) + tp(30, 1, 0.6)) / 2, 9);
+  });
+});
+
+describe('truth', () => {
+  const curve = (peak: number, cms: readonly number[]): TruthPoint[] =>
+    cms.map((cm) => ({ cm360: cm, throughput: 5 * (1 - 0.3 * Math.log(cm / peak) ** 2), flicks: 1, hitRate: 1, mtMs: 1, cycleMs: 1 }));
+
+  it('the grid runs 10 to 120 cm/360, evenly in log', () => {
+    expect(TRUTH_GRID).toHaveLength(30);
+    expect(TRUTH_GRID[0]).toBeCloseTo(10, 9);
+    expect(TRUTH_GRID[29]).toBeCloseTo(120, 9);
+    expect(TRUTH_GRID[1] / TRUTH_GRID[0]).toBeCloseTo(TRUTH_GRID[29] / TRUTH_GRID[28], 9);
+    expect(logGrid(20, 80, 3)).toEqual([20, expect.closeTo(40, 9), expect.closeTo(80, 9)]);
+  });
+
+  it('the peak is read between grid points, with the loss 1.54x either side and the values within 1%', () => {
+    const pk = truthPeak(curve(47, TRUTH_GRID));
+    expect(pk.cm360).toBeCloseTo(47, 0);
+    expect(pk.throughput).toBeCloseTo(5, 2);
+    expect(pk.lossFast).toBeCloseTo(0.3 * Math.log(1.5376) ** 2, 2);
+    expect(pk.lossSlow).toBeCloseTo(0.3 * Math.log(1.5376) ** 2, 2);
+    const t = truthOf(curve(47, TRUTH_GRID));
+    // Within 1%: |ln(cm / 47)| <= sqrt(0.01 / 0.3) = 0.18, to the grid points inside that.
+    expect(t.low).toBeGreaterThan(47 * Math.exp(-0.19));
+    expect(t.low).toBeLessThan(47 * Math.exp(-0.09));
+    expect(t.high).toBeLessThan(47 * Math.exp(0.19));
+    expect(t.high).toBeGreaterThan(47 * Math.exp(0.09));
+  });
+
+  it('every profile has a pinned truth inside the finder range, and the profiles cover both directions', () => {
+    let slower = 0;
+    let faster = 0;
+    for (const name of NAMES) {
+      const t = TRUTHS[name];
+      expect(t.cm360).toBeGreaterThan(20);
+      expect(t.cm360).toBeLessThan(110);
+      expect(t.low).toBeLessThanOrEqual(t.cm360);
+      expect(t.high).toBeGreaterThanOrEqual(t.cm360);
+      const off = Math.log(t.cm360 / PROFILES[name].currentCm);
+      if (off > 0.3) slower++;
+      if (off < -0.3) faster++;
+    }
+    // Players whose best is well away from what they use, both ways.
+    expect(slower).toBeGreaterThanOrEqual(2);
+    expect(faster).toBeGreaterThanOrEqual(2);
+  });
+
+  it('a short truth run already shows the shape: the small-pad player is best in the middle, worst fast', () => {
+    const pts = truthCurve(PROFILES.smallPad, [16, 44, 110], 1500, 3);
+    expect(pts.map((p) => p.flicks)).toEqual([1500, 1500, 1500]);
+    expect(pts[1].throughput).toBeGreaterThan(pts[0].throughput * 1.1);
+    expect(pts[1].throughput).toBeGreaterThan(pts[2].throughput * 1.05);
+    // Fast costs hits; slow costs time (lifts).
+    expect(pts[0].hitRate).toBeLessThan(pts[1].hitRate - 0.05);
+    expect(pts[2].mtMs).toBeGreaterThan(pts[1].mtMs * 1.1);
+  });
+});
+
+describe('accuracy summary', () => {
+  it('counts states, right edges, covering ranges and the estimate error against a truth', () => {
+    const truth = { cm360: 50, low: 45, high: 60, lossFast: 0, lossSlow: 0 };
+    const base = { testedMin: 22, testedMax: 52, lowOpen: false, highOpen: false, edge: null };
+    const results = [
+      { ...base, state: 'found', cm360: 50, low: 46, high: 54 },
+      { ...base, state: 'found', cm360: 40, low: 36, high: 44 },
+      { ...base, state: 'flat', cm360: 34, low: 30, high: 52, highOpen: true },
+      { ...base, state: 'edge', edge: 'slower', cm360: 52, low: 40, high: 52, highOpen: true },
+      { ...base, state: 'edge', edge: 'faster', cm360: 22, low: 22, high: 30, lowOpen: true },
+      null,
+    ] as unknown as Parameters<typeof accuracy>[0];
+    const a = accuracy(results, truth);
+    expect(a).toMatchObject({ n: 5, found: 2, flat: 1, edge: 2, edgeRight: 1, covered: 2, nearBest: 2 });
+    const offs = [50, 40, 34, 52, 22].map((v) => Math.log(v / 50));
+    expect(a.bias).toBeCloseTo(offs.reduce((x, y) => x + y, 0) / 5, 12);
+    expect(a.rms).toBeCloseTo(Math.sqrt(offs.reduce((x, y) => x + y * y, 0) / 5), 12);
+  });
+});
+
+describe('a simulated session', () => {
+  it('goes through the app flow: a warm-up and ten complete blocks at the plan values, each with a return per flick, in about five minutes', () => {
+    const p = PROFILES.arm;
+    const plan = planSession(p.currentCm, RATIO, 11);
+    const { session, playMs } = playSession(p, 5, plan);
+    expect(session.rules).toBe(FINDER_RULES);
+    expect(session.blocks).toHaveLength(BLOCKS_PER_SESSION);
+    session.blocks.forEach((b, i) => {
+      expect(b.complete).toBe(true);
+      expect(b.cm360).toBeCloseTo(plan.values[plan.order[i]], 9);
+      expect(b.mtMs).toHaveLength(20);
+      expect(b.returns.mtMs).toHaveLength(20);
+    });
+    expect(playMs).toBeGreaterThan(240000);
+    expect(playMs).toBeLessThan(330000);
+  });
+
+  it('is deterministic and replayable: the same seeds give the same session, and a block log replays to its record', () => {
+    const p = PROFILES.wrist;
+    const plan = planSession(p.currentCm, RATIO, 4);
+    const a = playSession(p, 9, plan);
+    const b = playSession(p, 9, plan);
+    expect(b.session.blocks).toEqual(a.session.blocks);
+    expect(b.playMs).toBe(a.playMs);
+    expect(playSession(p, 10, plan).session.blocks[0].mtMs).not.toEqual(a.session.blocks[0].mtMs);
+    const [first] = simulate(p, 3, 1, { refits: 50 });
+    expect(first.est).toEqual(simulate(p, 3, 1, { refits: 50 })[0].est);
+    expect(first.session.result).toBe(first.est);
+  });
+});
+
+/**
+ * The finder end to end on simulated players: SEEDS chains of two sessions per profile, each estimate
+ * against the profile's true best. Few seeds, so this pins where each profile's results fall today and
+ * bounds the errors loosely; `FINDER_LONG=1` runs the long version (playerSim.long.test.ts).
+ *
+ * Per profile and session: [found, flat, edge], right edges, ranges that hold the true best, ranges
+ * that reach a value within 1% of the best (both of found + flat), and the bias of the estimate in ln units.
+ */
+const SEEDS = 12;
+type Pin = { states: [number, number, number]; edgeRight: number; covered: number; nearBest: number; bias: number };
+const PINNED: Record<ProfileName, [Pin, Pin]> = {
+  arm: [{ states: [1, 10, 1], edgeRight: 1, covered: 9, nearBest: 10, bias: -0.23 }, { states: [3, 9, 0], edgeRight: 0, covered: 9, nearBest: 11, bias: -0.24 }],
+  wrist: [{ states: [2, 7, 3], edgeRight: 3, covered: 6, nearBest: 6, bias: -0.39 }, { states: [3, 7, 2], edgeRight: 2, covered: 7, nearBest: 7, bias: -0.28 }],
+  beginner: [{ states: [0, 1, 11], edgeRight: 11, covered: 1, nearBest: 1, bias: -0.82 }, { states: [0, 1, 11], edgeRight: 11, covered: 1, nearBest: 1, bias: -0.4 }],
+  pro: [{ states: [2, 10, 0], edgeRight: 0, covered: 12, nearBest: 12, bias: 0.01 }, { states: [2, 10, 0], edgeRight: 0, covered: 12, nearBest: 12, bias: 0.02 }],
+  largePad: [{ states: [0, 10, 2], edgeRight: 1, covered: 9, nearBest: 10, bias: 0.16 }, { states: [0, 10, 2], edgeRight: 0, covered: 9, nearBest: 10, bias: 0.15 }],
+  smallPad: [{ states: [0, 5, 7], edgeRight: 7, covered: 5, nearBest: 5, bias: 0.16 }, { states: [1, 8, 3], edgeRight: 3, covered: 9, nearBest: 9, bias: 0 }],
+  office: [{ states: [0, 8, 4], edgeRight: 4, covered: 8, nearBest: 8, bias: -0.22 }, { states: [2, 8, 2], edgeRight: 2, covered: 8, nearBest: 9, bias: -0.14 }],
+};
+/**
+ * Per profile, what must hold whatever the pins become: the second session's estimate within `bias`
+ * (ln units) of the true best on average, and at least `near` of the ranges of both sessions reaching a
+ * value within 1% of the best. The bias bounds are wide where the best is far from what the player uses
+ * (a session re-centres by one tested range at most, and familiarity pulls back); see the long test.
+ */
+const BOUNDS: Record<ProfileName, { bias: number; near: number }> = {
+  arm: { bias: 0.35, near: 0.7 },
+  wrist: { bias: 0.45, near: 0.6 },
+  beginner: { bias: 0.55, near: 1 },
+  pro: { bias: 0.1, near: 0.9 },
+  largePad: { bias: 0.2, near: 0.8 },
+  smallPad: { bias: 0.2, near: 0.8 },
+  office: { bias: 0.35, near: 0.75 },
+};
+
+function pinOf(a: Accuracy): Pin {
+  return { states: [a.found, a.flat, a.edge], edgeRight: a.edgeRight, covered: a.covered, nearBest: a.nearBest, bias: +a.bias.toFixed(2) || 0 };
+}
+
+describe('the finder on simulated players', { timeout: 120000 }, () => {
+  const runs = new Map<ProfileName, [Accuracy, Accuracy]>();
+  const run = (name: ProfileName): [Accuracy, Accuracy] => {
+    let r = runs.get(name);
+    if (!r) {
+      const chains: SimulatedSession[][] = [];
+      for (let seed = 1; seed <= SEEDS; seed++) chains.push(simulate(PROFILES[name], seed, 2));
+      r = [accuracy(chains.map((c) => c[0].est), TRUTHS[name]), accuracy(chains.map((c) => c[1].est), TRUTHS[name])];
+      runs.set(name, r);
+    }
+    return r;
+  };
+
+  it.each(NAMES)('%s: pinned states, coverage and bias over two sessions', (name) => {
+    const [first, second] = run(name);
+    expect([pinOf(first), pinOf(second)]).toEqual(PINNED[name]);
+  });
+
+  it.each(NAMES)('%s: bias and coverage inside its bounds', (name) => {
+    const [first, second] = run(name);
+    expect(Math.abs(second.bias)).toBeLessThanOrEqual(BOUNDS[name].bias);
+    const ranged = first.found + first.flat + second.found + second.flat;
+    expect((first.nearBest + second.nearBest) / ranged).toBeGreaterThanOrEqual(BOUNDS[name].near);
+  });
+
+  it('overall: most ranges hold the true best, edges point at it, and a first session is seldom called found', () => {
+    let covered = 0;
+    let near = 0;
+    let ranged = 0;
+    let edges = 0;
+    let right = 0;
+    let found = 0;
+    for (const name of NAMES) {
+      for (const a of run(name)) {
+        covered += a.covered;
+        near += a.nearBest;
+        ranged += a.found + a.flat;
+        edges += a.edge;
+        right += a.edgeRight;
+      }
+      found += run(name)[0].found;
+    }
+    // The 80% range holds the true best about as often as it says, over every profile.
+    expect(covered / ranged).toBeGreaterThanOrEqual(0.75);
+    expect(near / ranged).toBeGreaterThanOrEqual(0.85);
+    expect(right / edges).toBeGreaterThanOrEqual(0.85);
+    expect(found).toBeLessThanOrEqual(SEEDS);
+  });
+
+  it('the second session moves the estimate toward the best where the first was far off', () => {
+    for (const name of ['wrist', 'beginner', 'smallPad', 'office'] as const) {
+      const [first, second] = run(name);
+      expect(Math.abs(second.bias), name).toBeLessThan(Math.abs(first.bias));
+    }
+  });
+});
