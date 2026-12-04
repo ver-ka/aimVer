@@ -1,0 +1,159 @@
+# aimver — sens finder
+
+Date: 2026-12-03
+Status: approved to build. The owner chose the goal ("one sens to set in their game"), reviewed a critique of the first sketch, and said "ok take the good ideas and make it now". The calls marked *builder's call* are stated to the owner in the hand-off.
+
+## Intent
+
+aimver is "Monkeytype for aim" and a sens finder. The finder gives a player one cm/360 to set in their game. The result is measured, shown as a range with honest error bars and never called "mathematically optimal", and it tightens with more sessions. A first result takes about 5 minutes.
+
+## Decisions taken in the discussion
+
+- **One sens out.** There is no trade-off picture and no multi-objective optimisation.
+- **The score is effective throughput.** It is Fitts's law with effective width (ISO 9241-9), as in `src/sim/fitts.ts` `throughputOf`. It already combines speed and accuracy, so there is no weighted z-score blend. Telemetry is kept as diagnostics and for flagging bad blocks; it never goes into the score.
+- **Log spacing.** Test sens values are evenly spaced on a log scale around a centre. The fit is done in log(cm/360).
+- **Blind.** The player never sees which sens a block uses.
+- **Repeats against drift.** Each sens is tested twice, once early and once late, in a mirrored order. The first flicks of every block are unscored so the player can adapt.
+- **Drift term.** The fit is a quadratic in log sens plus a linear term in block order, which absorbs warm-up and fatigue.
+- **Bootstrap range.** Flicks are resampled within each block and the fit is redone, and the range is the percentiles. The confidence level is stated honestly at 80%. The interval is never silently shrunk or capped.
+- **No clamping at the edge.** If the peak falls outside the tested range, the result says so and offers a shifted follow-up test.
+- **Short first result.** About 5 minutes, with optional refinement sessions afterwards.
+
+## Goals
+
+### Route and flow
+
+- **Route.** `/finder`, with a `finder` link in the navbar between `history` and `settings`.
+- **Start screen.** Labels and numbers only:
+  - the current cm/360 and game from settings;
+  - the session count and the current estimate, if any;
+  - `start`.
+- **Session order:**
+  1. Warm-up: 45 s of flicks at the player's current cm/360. Unscored.
+  2. Ten blocks: 5 sens values × 2.
+     - The order is a seeded random permutation of the 5 values, then the same permutation reversed.
+     - Each block is 20 flicks. The first 4 are unscored, leaving 16 scored per block and 32 per sens value.
+  3. A 3 s countdown between blocks. It shows `block 3 / 10` and never the sens.
+- **Pointer lock.** It is held for the whole session, using the existing lock, free aim and countdown machinery.
+- **Esc.** Esc or losing the lock pauses the session. Resuming restarts the current block, and finished blocks are kept. A session left unfinished is not used for the estimate.
+
+### Sens values
+
+- **First session.** Centred on the current cm/360, with a geometric ratio of 1.24: 0.65×, 0.81×, 1×, 1.24×, 1.54×.
+- **Later sessions.** Centred on the current estimate, with a ratio of 1.12.
+  - A session that ended at an edge is shifted towards that edge (*builder's call*): the new centre is the edge value.
+- **Bounds.** All values are clamped to 10–120 cm/360.
+- **No current sens.** A player with no cm/360 set uses 35 cm/360. Settings always holds a default.
+
+### The flick task
+
+- **Trial shape.** The flicks drill's centre-and-back shape, sized for sens finding.
+  - Targets appear at seeded distances spread across short, medium and long, 3–35°, in random directions within the view. Micro flicks are included because they show high-sens control problems.
+  - Target angular radius varies per trial over a small set of sizes, so the index of difficulty has spread.
+- **What a trial is.** A trial runs from the target's appearance to the click. A miss counts as a trial with its endpoint error. Movement time and endpoint error are taken from the replayable log.
+- **Simulation.** Built on the existing simulation, so every block is a deterministic, replayable run at its own degPerCount. Each block's log is saved like a run's.
+  - These runs do not appear in drill history or bests.
+  - There are no changes to the other drills, their fixtures, or RULES_VERSION 5.
+- **Tracking.** Not in this version (*builder's call*).
+  - Throughput does not apply to tracking, and blending in a tracking metric would bring back the weighting problem that the throughput-only decision avoids.
+  - The start screen's `game` is still shown, and tracking-heavy games get the flick result.
+  - A tracking block is a later addition.
+
+### Per-block numbers
+
+- **Throughput.** Effective throughput over the 16 scored flicks.
+- **Diagnostics.** These are not used in the score:
+  - corrective submovements per flick: speed minima after the primary movement, a simple velocity-profile rule;
+  - overshoot share: the primary movement ends past the target along the flick direction;
+  - aim speed at click, in deg/s, from the moves just before the click;
+  - settle time, from the end of the primary movement to the click.
+- **Bad block.** A block is flagged when its throughput is more than 3 MADs below its pair's sens fit, or when more than half its flicks are misses. A flagged block is kept, but its weight is halved in the fit (*builder's call*), and the result screen shows the flag as a small mark.
+
+### Fit and result
+
+- **Fit.** `score = a·x² + b·x + c + d·blockIndex`, with x = ln(cm/360), fitted by least squares on the 10 blocks.
+  - With more than one session, all completed sessions' blocks are pooled, with a per-session offset term in place of a single c.
+  - Centre x before fitting, for numerical stability.
+- **Estimate.** The estimate is the vertex −b/(2a) when a < 0 and the vertex lies inside the tested range.
+- **Range.** 1000 bootstrap refits. Each one resamples flicks within each block, recomputes that block's throughput, and refits.
+  - The 10th–90th percentile of the vertices is the 80% range.
+  - Refits with a ≥ 0 or a vertex outside the range count towards `edge` (see below), not towards the percentiles.
+- **Result states:**
+  - **Found.** `34.0 cm/360` big, `31.5 – 37.0` and `80%` small, with the in-game value for the player's game and its range in the same style as the existing sens display.
+  - **Edge.** The best is at the slow or fast end, or over 30% of refits point past an edge. Shows `edge` with `slower` or `faster`, plus a `continue` that runs the shifted follow-up.
+  - **Flat.** The range is wider than ±25%. Shows `flat`, the range, and `continue` to refine.
+- **Diagnostics row.** Per tested sens value, in order of cm/360: throughput, corrections per flick, overshoot %, and click speed. Numbers only, each sens value with its own small mark, and the best highlighted.
+- **Actions.**
+  - `use`: sets aimver's cm/360 to the estimate. It asks nothing and is reversible in settings.
+  - `again`: a refinement session.
+
+### Storage
+
+- **Where.** A new IndexedDB store, `finder`, in the existing db with a version bump and migration that keeps every other store. Each completed session records:
+  - its centre, ratio and sens values;
+  - its order;
+  - its per-block flick data (enough to refit and bootstrap);
+  - its result.
+- **Logs.** Block logs are kept the same way as run logs.
+- **Clearing.** A finder session can be cleared from the finder page with `reset` (*builder's call*).
+
+### Copy and look
+
+- Labels and numbers only. Lowercase, with One Dark Pro tokens.
+- Readable on every map theme. The finder uses the player's display settings.
+
+## Non-goals
+
+- Tracking blocks.
+- Per-game recommendations beyond converting the one cm/360.
+- Accounts or sync. Sessions stay on the device.
+- Multi-objective output.
+- Bayesian optimisation machinery.
+- Mid-session adaptive placement of sens values.
+- Showing a "true" or "optimal" claim.
+
+## Anti-goals
+
+- **No sentences.** No helper text or tooltips in the UI.
+- **No false precision.** No range narrower than the evidence supports, and no hidden caps.
+- **No harm to existing drills.** No change to their scoring or replays, and no per-frame allocation in the run loop.
+- **Short enough to finish.** A first session over about 6 minutes of play is a failure.
+
+## Approaches
+
+- **A. A throughput-scored, blind, mirrored block test with a log-quadratic, drift-aware fit and a bootstrap range (chosen).** The reasons are in "Decisions taken in the discussion" above.
+- **B. Kinematic telemetry fed into multi-objective Bayesian optimisation.** This was the owner's starting idea. Rejected:
+  - the search is one-dimensional;
+  - human performance is not stationary;
+  - the output must be a single number;
+  - the useful part of the idea, the telemetry, is kept as diagnostics.
+- **C. A weighted z-score blend of throughput, settle time, corrections and error.** Rejected:
+  - it double-counts what throughput already contains;
+  - z-scoring amplifies metrics that are mostly noise;
+  - the weights still encode a speed and accuracy choice.
+
+## Testing
+
+- **Unit:**
+  - session planning: spacing, mirrored order, seeds, bounds, centring and shifting;
+  - per-trial extraction from logs: movement time, error, misses;
+  - throughput per block;
+  - diagnostics on synthetic move profiles, with known overshoot and correction counts;
+  - fit recovery on synthetic data: a known peak with noise and drift is recovered within its range in most seeds, and an edge or flat curve is reported as such;
+  - bootstrap determinism by seed;
+  - storage migration that keeps every existing store.
+- **Browser (headless, 2 workers, port 3100):**
+  - a scripted session in e2e mode, with a short override for block size and warm-up, through to a found result;
+  - `use` sets cm/360;
+  - Esc mid-block resumes that block;
+  - an edge result offers `continue`;
+  - `noSentences`.
+- **Screenshots:** the start screen, a block in progress, the countdown and each result state, at 1440x900 and 390x844.
+
+## Left to the builder
+
+- exact distances and sizes;
+- the submovement rule details;
+- page layout within the labels-only style;
+- component, file and store names;
+- the e2e overrides.
