@@ -255,6 +255,8 @@ describe('errorOf', () => {
   it('maps database errors', () => {
     expect(errorOf({ code: '23505', message: 'duplicate key value violates unique constraint "profiles_handle_key"' })).toBe('taken');
     expect(errorOf({ code: '23514', message: 'new row violates check constraint' })).toBe('invalid');
+    for (const code of ['22P02', '22003', '22001', '22021', '22007', '23502']) expect(errorOf({ code, message: 'refused' })).toBe('invalid');
+    for (const code of ['42501', '40001', '40P01', '53100', '53300', '57014', '08006', 'PGRST301', 'XX000']) expect(errorOf({ code, message: 'x' })).toBe('failed');
     expect(errorOf({ code: 'P0001', message: 'handle_reserved' })).toBe('taken');
     expect(errorOf({ code: 'P0001', message: 'handle_cooldown' })).toBe('cooldown');
     expect(errorOf({ code: 'P0001', message: 'quota' })).toBe('quota');

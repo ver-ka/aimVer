@@ -421,6 +421,19 @@ describe('sync queue', () => {
     expect(await h.queue.pending(ME)).toBe(0);
   });
 
+  it('release makes the picked held items due now, keeping their tries', async () => {
+    const h = harness(() => ({ waitUntil: 1_000_000 }));
+    await h.queue.enqueue(ME, run('r1'));
+    await h.queue.enqueue(ME, { kind: 'card' });
+    await h.queue.drain(ME);
+    h.answer = () => 'done';
+    h.clock = 10;
+    await h.queue.release(ME, (j) => j.kind === 'card');
+    await h.queue.drain(ME);
+    expect(h.keys().slice(2)).toEqual([jobKey(ME, { kind: 'card' })]);
+    expect(await h.queue.pending(ME)).toBe(1);
+  });
+
   it('a database that cannot open loses nothing else', async () => {
     vi.stubGlobal('indexedDB', {
       open: () => {

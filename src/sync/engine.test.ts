@@ -34,6 +34,23 @@ import { SUBMIT_GIVE_UP_MS } from './send';
 import { MAX_SUBMIT_BYTES } from '../account/wire';
 import { putPlaylists } from '../store';
 
+/** Turned on by a test: the page "reloads" right after the presets are replaced (the write throws). */
+const crash = vi.hoisted(() => ({ afterReplace: false }));
+vi.mock('../app/custom/components/usePresets', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../app/custom/components/usePresets')>();
+  return {
+    ...real,
+    replacePresets: (list: Parameters<typeof real.replacePresets>[0]) => {
+      const ok = real.replacePresets(list);
+      if (crash.afterReplace) {
+        crash.afterReplace = false;
+        throw new Error('reloaded');
+      }
+      return ok;
+    },
+  };
+});
+
 /** Turned on by a test: gzip answers more than a submission may carry. */
 const oversize = vi.hoisted(() => ({ on: false }));
 vi.mock('../account/gzip', async (importOriginal) => {
@@ -996,5 +1013,136 @@ describe('sync engine: fix round 3', () => {
     await live.sync();
     expect((await listRuns()).map((r) => r.id).sort()).toEqual(theirs.map((r) => r.id).sort());
     expect(calls).toBeGreaterThan(1);
+  });
+});
+
+describe('sync engine: fix round 4', () => {
+  const day = (d: number) => new Date(Date.UTC(2026, 9, 1 + d)).toISOString();
+  const presetDoc = (uid: string, p: Preset, updatedAt = p.updatedAt) => ({ kind: 'preset' as const, id: p.id, data: p, changedAt: p.updatedAt, deleted: false, userId: uid, updatedAt });
+
+  it('a reload between replacing the presets and recording them never sends a tombstone', async () => {
+    const uid = await player('discord', 'player');
+    const mine = Array.from({ length: 30 }, (_, i) => preset(`mine ${i}`, day(i)));
+    localStorage.setItem(PRESETS_KEY, JSON.stringify(mine));
+    const engine = engineOn();
+    engine.setUser(uid);
+    await engine.sync();
+    expect(fakeDocs(uid, 'preset')).toHaveLength(30);
+    // Another device's 30 newer presets arrive: the cap cuts 10 of these here.
+    const theirs = Array.from({ length: 30 }, (_, i) => preset(`theirs ${i}`, day(40 + i)));
+    const later = new Date(Date.now() + 60_000).toISOString();
+    fake.control.set({ docs: [...fake.control.get().docs, ...theirs.map((p) => presetDoc(uid, p, later))] });
+    crash.afterReplace = true;
+    clock.now += 61_000;
+    await engine.sync();
+    expect(crash.afterReplace).toBe(false);
+    expect(loadPresets()).toHaveLength(50);
+    // After the "reload": a change in the presets UI, and pulls again.
+    await engine.local({ kind: 'presets' });
+    clock.now += 61_000;
+    await engine.sync();
+    expect(fakeDocs(uid, 'preset')).toHaveLength(60);
+    expect(fakeDocs(uid, 'preset').every((d) => !d.deleted)).toBe(true);
+  });
+
+  it('a removal stays protected until its tombstone has gone up', async () => {
+    const uid = await player('discord', 'player');
+    const [x, y] = [preset('x', day(1)), preset('y', day(2))];
+    localStorage.setItem(PRESETS_KEY, JSON.stringify([x, y]));
+    const engine = engineOn();
+    engine.setUser(uid);
+    await engine.sync();
+    fake.control.set({ offline: true });
+    localStorage.setItem(PRESETS_KEY, JSON.stringify([x]));
+    clock.now += 1000;
+    await engine.local({ kind: 'presets' });
+    expect(await getMeta('presetsRemoved')).toEqual([y.id]);
+    fake.control.set({ offline: false });
+    // The account's copy of y comes past the cursor again (another device touched it): it is not taken back.
+    const later = new Date(Date.now() + 60_000).toISOString();
+    fake.control.set({ docs: fake.control.get().docs.map((d) => (d.id === y.id ? { ...d, updatedAt: later } : d)) });
+    clock.now += 61_000;
+    await engine.sync();
+    expect(loadPresets().map((p) => p.id)).toEqual([x.id]);
+    await drainAll(engine, uid);
+    expect(fakeDocs(uid, 'preset').find((d) => d.id === y.id)?.deleted).toBe(true);
+    expect(await getMeta('presetsRemoved')).toEqual([]);
+  });
+
+  it('cut presets the account refuses as a batch go up one by one; only the refused one drops', async () => {
+    const uid = await player('discord', 'player');
+    const mine = Array.from({ length: 30 }, (_, i) => preset(`mine ${i}`, day(i)));
+    const poison = mine[0].id;
+    localStorage.setItem(PRESETS_KEY, JSON.stringify(mine));
+    fake.control.set({ docs: Array.from({ length: 30 }, (_, i) => presetDoc(uid, preset(`theirs ${i}`, day(40 + i)))) });
+    const b = Object.create(fake) as FakeBackend;
+    b.pushDocs = async (docs) => (docs.some((d) => d.id === poison) ? { ok: false, error: 'invalid' } : fake.pushDocs(docs));
+    const engine = engineOn(b);
+    engine.setUser(uid);
+    await engine.sync();
+    await drainAll(engine, uid);
+    expect(fakeDocs(uid, 'preset')).toHaveLength(59);
+    expect(fakeDocs(uid, 'preset').some((d) => d.id === poison)).toBe(false);
+    expect(Object.keys((await getMeta<Record<string, unknown>>(`presetsPending:${uid}`)) ?? {})).toEqual([]);
+  });
+
+  it('a prune that makes room sends the docs held for the full account at once', async () => {
+    const uid = await player('discord', 'player');
+    const finderDoc = (s: FinderSession) => ({ kind: 'finder' as const, id: s.id, data: s, changedAt: s.at, deleted: false, userId: uid, updatedAt: s.at });
+    fake.control.set({ docs: Array.from({ length: 10 }, (_, i) => finderDoc(finderSession(day(i)))) });
+    let full = false;
+    const b = Object.create(fake) as FakeBackend;
+    b.pushDocs = async (docs) => (full ? { ok: false, error: 'quota' } : fake.pushDocs(docs));
+    const engine = engineOn(b);
+    engine.setUser(uid);
+    await engine.sync();
+    clock.now += 86_400_000 - 1000;
+    full = true;
+    await engine.local({ kind: 'settings' });
+    expect(await pending(uid)).toBe(1);
+    full = false;
+    fake.control.set({ docs: [...fake.control.get().docs, ...[20, 21].map((i) => finderDoc(finderSession(day(i))))] });
+    clock.now += 61_000;
+    await engine.sync();
+    await engine.sync();
+    expect(await pending(uid)).toBe(0);
+    expect(fakeDocs(uid, 'finder')).toHaveLength(10);
+  });
+
+  it('a tombstone goes up while the account is full, and a flag stamped ahead holds docs one window at most', async () => {
+    const uid = await player('discord', 'player');
+    const engine = engineOn();
+    engine.setUser(uid);
+    await engine.sync();
+    const s = finderSession(day(3));
+    expect(await saveFinderSession(s)).toBe(true);
+    await engine.local({ kind: 'finder', id: s.id });
+    const { setMeta } = await import('./db');
+    await setMeta(`quota-doc:${uid}`, clock.now + 10 * 86_400_000);
+    expect(await clearFinder()).toBe(true);
+    await engine.local({ kind: 'finder-reset', ids: [s.id] });
+    expect(fakeDocs(uid, 'finder').map((d) => d.deleted)).toEqual([true]);
+    await engine.local({ kind: 'settings' });
+    expect(await pending(uid)).toBeGreaterThan(0);
+    clock.now += 86_400_000 + 1;
+    await engine.sync();
+    expect(await pending(uid)).toBe(0);
+  });
+
+  it('a batch that keeps failing is split after five tries and nothing is dropped', async () => {
+    const runs = Array.from({ length: 4 }, (_, i) => accountSummary(i));
+    expect(await putSummaries(runs)).toBe(true);
+    const uid = await player('discord', 'player');
+    const calls: number[] = [];
+    const b = Object.create(fake) as FakeBackend;
+    b.pushRuns = async (list) => (calls.push(list.length), list.length > 1 ? { ok: false, error: 'failed' } : fake.pushRuns(list));
+    const engine = engineOn(b);
+    engine.setUser(uid);
+    await engine.sync();
+    await drainAll(engine, uid, 100);
+    expect(fakeRuns(uid).map((r) => r.summary.id).sort()).toEqual(runs.map((r) => r.id).sort());
+    expect(calls.slice(0, 5)).toEqual([4, 4, 4, 4, 4]);
+    expect(calls[5]).toBe(4);
+    expect(calls).toContain(1);
   });
 });

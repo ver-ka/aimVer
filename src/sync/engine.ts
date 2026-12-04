@@ -67,7 +67,15 @@ export class SyncEngine {
       later: deps.later,
       rand: deps.rand,
     });
-    const ctx: SyncCtx = { backend: deps.backend, now: deps.now, enqueue: (uid, job) => this.queue.enqueue(uid, job) };
+    const ctx: SyncCtx = {
+      backend: deps.backend,
+      now: deps.now,
+      enqueue: (uid, job) => this.queue.enqueue(uid, job),
+      release: async (uid, which) => {
+        await this.queue.release(uid, which);
+        if (this.user === uid && !this.paused) void this.queue.drain(uid);
+      },
+    };
     this.ctx = {
       ...ctx,
       alive: (uid) => {
@@ -265,6 +273,9 @@ function launch(): { refs: number; stop(): void } {
         },
       });
       engine = e;
+      // The presets as they stand now are what the player last left: a removal made before this
+      // page (with no engine running) is recorded, and the next UI change is compared against them.
+      void notePresetEdit();
       offs.push(onLocal((c) => void e.local(c)));
       offs.push(onAccount(apply));
       offs.push(onRunActive((active) => e.setPaused(active)));

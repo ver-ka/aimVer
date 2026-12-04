@@ -236,7 +236,7 @@ export function reaching<A extends unknown[]>(f: (...args: A) => Promise<Respons
  *   StorageUnknownError wrapping such a rejection, or an AuthRetryableFetchError. Any other
  *   TypeError is a fault, so failed;
  * - taken: a unique violation (23505), or a reserved handle; invalid: a value the database refuses
- *   (23514 check, 22P02 malformed, 22003 out of range, 22001 too long, 23502 missing);
+ *   (class 22 data exceptions, 23514 check, 23502 missing);
  *   cooldown: a handle changed too soon; quota: the player's storage budget (raise 'quota');
  * - failed: anything else.
  */
@@ -254,8 +254,9 @@ export function errorOf(e: unknown, online = true): ServiceError {
   const failedFetchShape = !(e instanceof Error) && r.code === '' && /^(Unreachable|TypeError):/.test(message);
   if (failedFetchShape) return 'offline';
   if (code === '23505' || message.includes('handle_reserved')) return 'taken';
-  // A check, a malformed value, a number out of range, a string too long, a missing value.
-  if (['23514', '22P02', '22003', '22001', '23502'].includes(code)) return 'invalid';
+  // Any data exception (class 22: malformed, out of range, too long, a NUL), a check, a missing value.
+  // Permissions, conflicts, resources, timeouts, connections and server errors stay `failed`.
+  if (/^22[0-9A-Z]{3}$/.test(code) || code === '23514' || code === '23502') return 'invalid';
   if (message.includes('handle_cooldown')) return 'cooldown';
   if (code === 'P0001' && message === 'quota') return 'quota';
   return 'failed';

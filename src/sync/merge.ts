@@ -152,20 +152,39 @@ function fits(v: unknown, max: number): boolean {
   }
 }
 
+/** The first instant of year 10000: a time at or past it is refused. */
+const YEAR_10000 = Date.UTC(10000, 0, 1);
+/** Whether a time is readable and before year 10000. */
+const timeOk = (x: string) => {
+  const t = Date.parse(x);
+  return Number.isFinite(t) && t < YEAR_10000;
+};
+/** Whether any string in `v` (keys included) holds U+0000, which Postgres text and jsonb refuse; true for what is not JSON. */
+function hasNul(v: unknown): boolean {
+  try {
+    return JSON.stringify(v).includes('\\u0000');
+  } catch {
+    return true;
+  }
+}
+
 /**
  * Whether the database's checks on a run row pass (src/account/fake/limits.ts): a whole length of 1 to
  * RUN_MS_MAX, a played time (endedAtMs, else the length) from 0 to the length, finite numbers, and a
- * summary of at most RUN_BYTES_MAX. One that fails would refuse its whole batch: it stays local.
+ * summary of at most RUN_BYTES_MAX, a time before year 10000, and no U+0000 in any string. One that
+ * fails would refuse its whole batch: it stays local.
  */
 export function pushable(r: RunSummary): boolean {
   const played = r.endedAtMs ?? r.durationMs;
   const numbers = [r.durationMs, r.seed, r.score, r.hits, r.shots, r.accuracy, r.dpi, r.cm360, played, r.rules ?? 0, r.total ?? 0];
   if (!numbers.every(finite)) return false;
-  return Number.isInteger(r.durationMs) && r.durationMs >= 1 && r.durationMs <= RUN_MS_MAX && played >= 0 && played <= r.durationMs && fits(r, RUN_BYTES_MAX);
+  if (!Number.isInteger(r.durationMs) || r.durationMs < 1 || r.durationMs > RUN_MS_MAX || played < 0 || played > r.durationMs) return false;
+  return timeOk(r.at) && !hasNul(r) && fits(r, RUN_BYTES_MAX);
 }
 
-/** Whether the database takes this doc: a tombstone, or data of at most DOC_BYTES_MAX. */
+/** Whether the database takes this doc: a time before year 10000, no U+0000 in any string, and a tombstone or data of at most DOC_BYTES_MAX. */
 export function docPushable(d: Doc): boolean {
+  if (!timeOk(d.changedAt) || hasNul(d)) return false;
   return d.deleted || (d.data !== null && d.data !== undefined && fits(d.data, DOC_BYTES_MAX));
 }
 

@@ -21,6 +21,7 @@ import {
 import { allSynced, getMeta, markSynced, setMeta, syncedTo } from './db';
 import { FINDER_KEEP, PLAYLIST_KEEP, groupDocs, mergePresets, playlistsToSend, pruneKeys, runsToSend, settingsWinner, summaryOfRow, toStore, toUpload } from './merge';
 import {
+  withPresets,
   PRESETS_LOCAL,
   PRESETS_REMOVED,
   SETTINGS_CHANGED_AT,
@@ -157,29 +158,36 @@ async function applySettings(localChangedAt: string | null, doc: Doc | null): Pr
 }
 
 /**
- * Applies a preset merge. Local presets the cap drops that may still go up (this player's, or no
- * account's) are pushed first. When the account is full (`quota`), the push is skipped: the flag is
- * set and their bodies are kept in meta and queued, so they go up from there later and no pull
- * stalls on them. Then the list is replaced and recorded as the one the player last saw (so the
- * drop is never taken for a removal). Throws PullFailed when the push fails otherwise, or the write.
+ * Applies a preset merge; call it under withPresets. Local presets the cap drops that may still go
+ * up (this player's, or no account's) are pushed first. When the account is full (`quota`) or refuses
+ * the batch (`invalid`), their bodies are kept in meta and each is queued on its own, so they go up
+ * from there later (only a doc refused alone is dropped) and no pull stalls on them. When the player
+ * changed the presets meanwhile, nothing is replaced (PullFailed: the pull is tried again). The list
+ * the player last left (PRESETS_LOCAL) is written as the ids both lists hold before the replace, and
+ * as the new list after it, so a reload between the two never takes a drop for a removal. Throws
+ * PullFailed when the push fails otherwise, or the write.
  */
 async function replaceMerged(ctx: PullCtx, uid: string, before: readonly Preset[], merged: ReturnType<typeof mergePresets>, owners: ReadonlyMap<string, string>): Promise<void> {
   const dropped = new Set(merged.overflow);
   const cut = before.filter((p) => dropped.has(p.id) && (owners.get(p.id) ?? uid) === uid);
   if (cut.length > 0) {
     const res = await ctx.backend.pushDocs(cut.map((p) => ({ kind: 'preset', id: p.id, data: p, changedAt: p.updatedAt, deleted: false }) satisfies Doc));
-    if (!res.ok && res.error === 'quota') {
-      await setMeta(quotaKey('doc', uid), ctx.now());
+    if (!res.ok && (res.error === 'quota' || res.error === 'invalid')) {
+      if (res.error === 'quota') await setMeta(quotaKey('doc', uid), ctx.now());
       const pending = (await getMeta<Record<string, Preset>>(presetsPendingKey(uid))) ?? {};
       for (const p of cut) pending[p.id] = p;
       await setMeta(presetsPendingKey(uid), pending);
       for (const p of cut) await ctx.enqueue(uid, { kind: 'doc', doc: 'preset', id: p.id });
-    } else if (!res.ok && res.error !== 'invalid') throw new PullFailed(res.error);
-    // `invalid`: the database can never store them; they leave this device with the cap.
+    } else if (!res.ok) throw new PullFailed(res.error);
     await markSynced(cut.map((p) => p.id), uid);
   }
   ctx.alive(uid);
-  if (!sameList(before, merged.next) && !replacePresets(merged.next)) throw new PullFailed('presets not stored');
+  if (JSON.stringify(loadPresets()) !== JSON.stringify(before)) throw new PullFailed('presets changed meanwhile');
+  if (!sameList(before, merged.next)) {
+    const next = new Set(merged.next.map((p) => p.id));
+    await setMeta(PRESETS_LOCAL, before.map((p) => p.id).filter((id) => next.has(id)));
+    if (!replacePresets(merged.next)) throw new PullFailed('presets not stored');
+  }
   await setMeta(PRESETS_LOCAL, merged.next.map((p) => p.id));
 }
 
@@ -188,7 +196,11 @@ async function replaceMerged(ctx: PullCtx, uid: string, before: readonly Preset[
  * player last left that are gone now. Only these are ever sent as tombstones; a preset that left
  * this device any other way (a cap, another account's merge) is never deleted from an account.
  */
-export async function notePresetEdit(): Promise<void> {
+export function notePresetEdit(): Promise<void> {
+  return withPresets(noteEdit);
+}
+
+async function noteEdit(): Promise<void> {
   const now = loadPresets().map((p) => p.id);
   const before = await getMeta<string[]>(PRESETS_LOCAL);
   if (before !== null) {
@@ -208,7 +220,11 @@ export async function notePresetEdit(): Promise<void> {
  * snapshot on. A removed preset of another account waits for that account's sign-in; one no account
  * has is forgotten. Throws PullFailed when ownership cannot be read.
  */
-export async function queuePresetChanges(ctx: SyncCtx, uid: string): Promise<void> {
+export function queuePresetChanges(ctx: SyncCtx, uid: string): Promise<void> {
+  return withPresets(() => queueChanges(ctx, uid));
+}
+
+async function queueChanges(ctx: SyncCtx, uid: string): Promise<void> {
   const snap = (await getMeta<Record<string, string>>(presetsKey(uid))) ?? {};
   const list = loadPresets();
   const ids = new Set(list.map((p) => p.id));
@@ -219,7 +235,9 @@ export async function queuePresetChanges(ctx: SyncCtx, uid: string): Promise<voi
   await markSynced(mine, uid);
   for (const id of mine) await ctx.enqueue(uid, { kind: 'doc', doc: 'preset', id });
   for (const id of removed) if (owners.get(id) === uid) await ctx.enqueue(uid, { kind: 'doc', doc: 'preset', id, removed: true });
-  await setMeta(PRESETS_REMOVED, removed.filter((id) => owners.has(id) && owners.get(id) !== uid));
+  // This player's stay until their tombstones go up (sendDoc), so pulls keep them away meanwhile;
+  // another account's wait for it; one no account has is forgotten.
+  await setMeta(PRESETS_REMOVED, removed.filter((id) => owners.has(id)));
   await setMeta(presetsKey(uid), snapshotOf(list));
 }
 
@@ -234,8 +252,10 @@ async function prune(ctx: PullCtx, uid: string, docs: () => Promise<readonly Doc
   const keys = pruneKeys(await docs(), now);
   if (keys.length > 0) {
     must(await ctx.backend.deleteDocs(keys));
-    // Room was made: docs may go up again.
+    // Room was made: docs go up again, those held for the full account at once.
+    const wasFull = (await getMeta<number>(quotaKey('doc', uid))) !== null;
     await setMeta(quotaKey('doc', uid), null);
+    if (wasFull) await ctx.release(uid, (job) => job.kind === 'doc');
   }
   await setMeta(prunedKey(uid), now);
 }
@@ -308,15 +328,17 @@ export async function firstSync(ctx: PullCtx, uid: string): Promise<boolean> {
   }
 
   // Presets: a local one the 50 cap drops from this device goes up now, before it is dropped.
-  const pulledPresets = await presetDocs(g.presets);
-  const presetOwners = await ownersOf([...loadPresets().map((p) => p.id), ...pulledPresets.map((d) => d.id)]);
-  const before = loadPresets();
-  const merged = mergePresets(before, pulledPresets, presetOwners, uid);
-  const dropped = new Set(merged.overflow);
-  await replaceMerged(ctx, uid, before, merged, presetOwners);
-  await markSynced([...merged.upload.map((p) => p.id), ...pulledPresets.filter((d) => !d.deleted).map((d) => d.id)], uid);
-  for (const p of merged.upload) if (!dropped.has(p.id)) await q({ kind: 'doc', doc: 'preset', id: p.id });
-  await setMeta(presetsKey(uid), snapshotOf(merged.next));
+  await withPresets(async () => {
+    const pulledPresets = await presetDocs(g.presets);
+    const presetOwners = await ownersOf([...loadPresets().map((p) => p.id), ...pulledPresets.map((d) => d.id)]);
+    const before = loadPresets();
+    const merged = mergePresets(before, pulledPresets, presetOwners, uid);
+    const dropped = new Set(merged.overflow);
+    await replaceMerged(ctx, uid, before, merged, presetOwners);
+    await markSynced([...merged.upload.map((p) => p.id), ...pulledPresets.filter((d) => !d.deleted).map((d) => d.id)], uid);
+    for (const p of merged.upload) if (!dropped.has(p.id)) await q({ kind: 'doc', doc: 'preset', id: p.id });
+    await setMeta(presetsKey(uid), snapshotOf(merged.next));
+  });
 
   const wroteFinder = await applyFinder(ctx, uid, g.finder, g.finderDeleted);
   // After the runs, so a playlist's runs are stored before it.
@@ -344,20 +366,22 @@ export async function laterPull(ctx: PullCtx, uid: string): Promise<boolean> {
   const g = groupDocs(docs.rows);
   const pulledRuns = await applyRuns(ctx, uid, runs.rows);
   await applySettings(await getMeta<string>(SETTINGS_CHANGED_AT), g.settings);
-  const pulledPresets = await presetDocs(g.presets);
-  if (pulledPresets.length > 0) {
-    // Only this pull's docs: what was changed here is queued already, so `upload` means nothing.
-    const owners = await ownersOf([...loadPresets().map((p) => p.id), ...pulledPresets.map((d) => d.id)]);
-    const before = loadPresets();
-    const merged = mergePresets(before, pulledPresets, owners, uid);
-    await replaceMerged(ctx, uid, before, merged, owners);
-    await markSynced(pulledPresets.filter((d) => !d.deleted).map((d) => d.id), uid);
-    const snap = (await getMeta<Record<string, string>>(presetsKey(uid))) ?? {};
-    const pulled = new Set(pulledPresets.map((d) => d.id));
-    for (const id of pulled) delete snap[id];
-    for (const p of merged.next) if (pulled.has(p.id)) snap[p.id] = p.updatedAt;
-    await setMeta(presetsKey(uid), snap);
-  }
+  await withPresets(async () => {
+    const pulledPresets = await presetDocs(g.presets);
+    if (pulledPresets.length > 0) {
+      // Only this pull's docs: what was changed here is queued already, so `upload` means nothing.
+      const owners = await ownersOf([...loadPresets().map((p) => p.id), ...pulledPresets.map((d) => d.id)]);
+      const before = loadPresets();
+      const merged = mergePresets(before, pulledPresets, owners, uid);
+      await replaceMerged(ctx, uid, before, merged, owners);
+      await markSynced(pulledPresets.filter((d) => !d.deleted).map((d) => d.id), uid);
+      const snap = (await getMeta<Record<string, string>>(presetsKey(uid))) ?? {};
+      const pulled = new Set(pulledPresets.map((d) => d.id));
+      for (const id of pulled) delete snap[id];
+      for (const p of merged.next) if (pulled.has(p.id)) snap[p.id] = p.updatedAt;
+      await setMeta(presetsKey(uid), snap);
+    }
+  });
   const wroteFinder = await applyFinder(ctx, uid, g.finder, g.finderDeleted);
   const wrotePlaylists = await applyPlaylists(ctx, uid, g.playlists);
   ctx.alive(uid);

@@ -37,6 +37,20 @@ export interface SyncCtx {
   backend: Backend;
   now(): number;
   enqueue(userId: string, job: Job): Promise<void>;
+  /** Makes this player's held items that `which` picks due now, and sends them (room was made). */
+  release(userId: string, which: (job: Job) => boolean): Promise<void>;
+}
+
+let presetChain: Promise<unknown> = Promise.resolve();
+
+/**
+ * Runs `fn` once every earlier preset read-modify-write of this page has finished: the stored list,
+ * the snapshot, the removals and the pending bodies are only ever read and written by one at a time.
+ */
+export function withPresets<T>(fn: () => Promise<T>): Promise<T> {
+  const p = presetChain.then(fn, fn);
+  presetChain = p.catch(() => undefined);
+  return p;
 }
 
 export const isoNow = (ctx: Pick<SyncCtx, 'now'>) => new Date(ctx.now()).toISOString();

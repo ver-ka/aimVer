@@ -15,17 +15,36 @@ import { getMeta, markSynced, setMeta, setStatus, syncedTo } from './db';
 import { isRunActive, setRunStatus, type RunStatus } from './hooks';
 import { docPushable, pushable } from './merge';
 import type { Preset } from '../preset';
-import { QUOTA_DOC_MS, SETTINGS_CHANGED_AT, SETTINGS_DIRTY, isoNow, presetsPendingKey, quotaKey, type SyncCtx } from './meta';
+import { PRESETS_REMOVED, QUOTA_DOC_MS, SETTINGS_CHANGED_AT, SETTINGS_DIRTY, isoNow, presetsPendingKey, quotaKey, withPresets, type SyncCtx } from './meta';
 import { RUN_BATCH, type QueueItem, type Sent } from './queue';
 
 /** A submit the server keeps failing goes up as an unverified summary this long after it was queued (preflight S9). */
 export const SUBMIT_GIVE_UP_MS = TICKET_TTL_MS + 600_000;
-/** One frame and one task, so encoding a log never starts in the same task as a run's last frame. */
-function yieldToPage(): Promise<void> {
-  return new Promise((resolve) => {
-    const task = () => setTimeout(resolve, 0);
-    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(task);
-    else task();
+/** A frame is not waited for longer than this: a hidden tab gives none. */
+export const FRAME_WAIT_MS = 100;
+/** A batch of runs that keeps failing is split (nothing dropped) after this many `failed` tries. */
+export const SPLIT_AFTER_FAILED = 5;
+
+/** One task. */
+const nextTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+/**
+ * One frame (or FRAME_WAIT_MS, whichever comes first; none in a hidden document, which draws none)
+ * and then one task, so encoding a log never starts in the same task as a run's last frame.
+ */
+export function yieldToPage(): Promise<void> {
+  const visible = typeof document === 'undefined' || document.visibilityState === 'visible';
+  if (!visible || typeof requestAnimationFrame !== 'function') return nextTask();
+  return new Promise<void>((resolve) => {
+    let done = false;
+    const go = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      setTimeout(resolve, 0);
+    };
+    const timer = setTimeout(go, FRAME_WAIT_MS);
+    requestAnimationFrame(go);
   });
 }
 
@@ -66,8 +85,12 @@ async function runsFull(uid: string): Promise<boolean> {
 async function docsFullUntil(ctx: SyncCtx, uid: string): Promise<number | null> {
   const at = await getMeta<number>(quotaKey('doc', uid));
   if (typeof at !== 'number') return null;
-  const until = at + QUOTA_DOC_MS;
-  return ctx.now() < until ? until : null;
+  const now = ctx.now();
+  // A flag stamped ahead of this clock (another clock, a clock set back) counts from now: it never
+  // holds docs longer than one window.
+  if (at > now) await setMeta(quotaKey('doc', uid), now);
+  const until = Math.min(at, now) + QUOTA_DOC_MS;
+  return now < until ? until : null;
 }
 
 function statusOf(r: SubmitResult): RunStatus {
@@ -100,6 +123,8 @@ async function sendSubmit(ctx: SyncCtx, uid: string, runId: string, ticket: Tick
   const summary = parseRunSummary(stored);
   const bytes = summary && log ? encodeLog(log) : null;
   if (summary === null || bytes === null) return unranked(ctx, uid, runId);
+  // A task between the encoding and gzip, so a run that started meanwhile is seen.
+  await nextTask();
   if (isRunActive()) return 'wait';
   const gz = await gzip(bytes);
   if (gz.length > MAX_SUBMIT_BYTES) return unranked(ctx, uid, runId);
@@ -128,9 +153,10 @@ async function sendSubmit(ctx: SyncCtx, uid: string, runId: string, ticket: Tick
 /**
  * One pushRuns call for the batch. `quota` stops sending runs for this player. `invalid` (the
  * database refuses a row for good) splits the batch in halves, and a single run refused is dropped
- * from sync: it stays local, and stays recorded as the player's. Any other failure is retried.
+ * from sync: it stays local, and stays recorded as the player's. Any other failure is retried; a
+ * batch that keeps failing is split after SPLIT_AFTER_FAILED tries, dropping nothing.
  */
-async function sendRuns(ctx: SyncCtx, uid: string, runIds: readonly string[]): Promise<Sent> {
+async function sendRuns(ctx: SyncCtx, uid: string, runIds: readonly string[], tries: number): Promise<Sent> {
   if (await runsFull(uid)) return 'done';
   const rows = await storedRuns(runIds);
   if (rows === null) return 'retry';
@@ -145,9 +171,10 @@ async function sendRuns(ctx: SyncCtx, uid: string, runIds: readonly string[]): P
     await setMeta(quotaKey('run', uid), ctx.now());
     return 'done';
   }
-  if (res.error === 'invalid') {
-    // One row the database refuses would hold the rest back: each half goes on its own.
-    const ids = summaries.map((s) => s.id);
+  const ids = summaries.map((s) => s.id);
+  if (res.error === 'invalid' || (res.error === 'failed' && tries >= SPLIT_AFTER_FAILED && ids.length > 1)) {
+    // One row the database refuses would hold the rest back: each half goes on its own. Only a
+    // single run refused for good (`invalid`) is dropped.
     if (ids.length === 1) return 'done';
     const half = Math.ceil(ids.length / 2);
     await queueRuns(ctx, uid, ids.slice(0, half));
@@ -186,8 +213,6 @@ async function localDoc(ctx: SyncCtx, kind: DocKind, id: string): Promise<Doc | 
  * for the end of that window. `invalid` drops it from sync (it stays local); anything else is retried.
  */
 async function sendDoc(ctx: SyncCtx, uid: string, kind: DocKind, id: string, removed: boolean): Promise<Sent> {
-  const until = await docsFullUntil(ctx, uid);
-  if (until !== null) return { waitUntil: until };
   const local = await localDoc(ctx, kind, id);
   if (local === undefined) return 'retry';
   let doc: Doc;
@@ -199,17 +224,24 @@ async function sendDoc(ctx: SyncCtx, uid: string, kind: DocKind, id: string, rem
     doc = { kind, id, data: body, changedAt: body.updatedAt, deleted: false };
     pendingBody = true;
   } else doc = { kind, id, data: null, changedAt: isoNow(ctx), deleted: true };
-  if (!docPushable(doc)) return 'done';
+  const forget = () => (pendingBody ? dropPending(uid, id) : Promise.resolve());
+  if (!docPushable(doc)) {
+    await forget();
+    return 'done';
+  }
+  // A full account still takes a tombstone (it makes room); a live doc waits for the window's end.
+  if (!doc.deleted) {
+    const until = await docsFullUntil(ctx, uid);
+    if (until !== null) return { waitUntil: until };
+  }
   const res = await ctx.backend.pushDocs([doc]);
   if (res.ok) {
     if (kind === 'settings') {
       if ((await getMeta<string>(SETTINGS_CHANGED_AT)) === doc.changedAt) await setMeta(SETTINGS_DIRTY, false);
     } else if (!doc.deleted) await markSynced([id], uid);
-    if (pendingBody) {
-      const pending = (await getMeta<Record<string, Preset>>(presetsPendingKey(uid))) ?? {};
-      delete pending[id];
-      await setMeta(presetsPendingKey(uid), pending);
-    }
+    await forget();
+    // The removal is done: until now a pull kept the account's copy from coming back.
+    if (kind === 'preset' && doc.deleted) await withPresets(async () => setMeta(PRESETS_REMOVED, ((await getMeta<string[]>(PRESETS_REMOVED)) ?? []).filter((x) => x !== id)));
     return 'done';
   }
   if (res.error === 'quota') {
@@ -217,7 +249,20 @@ async function sendDoc(ctx: SyncCtx, uid: string, kind: DocKind, id: string, rem
     await setMeta(quotaKey('doc', uid), at);
     return { waitUntil: at + QUOTA_DOC_MS };
   }
-  return res.error === 'invalid' ? 'done' : 'retry';
+  if (res.error === 'invalid') {
+    await forget();
+    return 'done';
+  }
+  return 'retry';
+}
+
+/** Forgets a kept preset body (sent, or refused for good). */
+function dropPending(uid: string, id: string): Promise<void> {
+  return withPresets(async () => {
+    const pending = (await getMeta<Record<string, Preset>>(presetsPendingKey(uid))) ?? {};
+    delete pending[id];
+    await setMeta(presetsPendingKey(uid), pending);
+  });
 }
 
 /** The setup card, and the finder card over this player's sessions (and those no account has yet). */
@@ -238,7 +283,7 @@ export function sendJob(ctx: SyncCtx, item: QueueItem): Promise<Sent> {
     case 'submit':
       return sendSubmit(ctx, uid, item.job.runId, item.job.ticket, item.job.queuedAt);
     case 'run':
-      return sendRuns(ctx, uid, item.job.runIds);
+      return sendRuns(ctx, uid, item.job.runIds, item.tries);
     case 'doc':
       return sendDoc(ctx, uid, item.job.doc, item.job.id, item.job.removed === true);
     case 'card':

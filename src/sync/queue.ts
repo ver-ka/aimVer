@@ -203,6 +203,22 @@ export class SyncQueue {
     return withSyncDb(0, async (db) => await wrap(db.transaction(QUEUE).objectStore(QUEUE).index(BY_USER).count(userRange(userId))));
   }
 
+  /**
+   * Makes this user's items that `which` picks due now (those held by a wait, or backing off), keeping
+   * their tries; an item a send holds is left alone. For a hold that ended early (room made on the
+   * account). Drain after it to send them.
+   */
+  release(userId: string, which: (job: Job) => boolean): Promise<void> {
+    const now = this.deps.now();
+    return withSyncDb(undefined, (db) =>
+      inTx(db, QUEUE, 'readwrite', async (tx) => {
+        const store = tx.objectStore(QUEUE);
+        const items = (await wrap(store.index(BY_USER).getAll(userRange(userId)))) as StoredItem[];
+        for (const i of items) if (i.claim === undefined && i.notBefore > now && which(i.job)) store.put({ ...i, notBefore: now });
+      }),
+    );
+  }
+
   /** Removes every item of this user (a deleted account), and its scheduled drain. */
   clear(userId: string): Promise<void> {
     this.cancelTimer(userId);
