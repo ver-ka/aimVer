@@ -22,8 +22,9 @@ export interface ServerStore {
    * the player: the ticket already recorded for this player and run gives 'done' once finished, and
    * while pending 'ok' (the claim renewed) once the last claim is SUBMIT_LEASE_MS old, else 'pending';
    * then a submission or ticket reuse of the player in the last SUBMIT_GAP_MS gives 'too_fast', and
-   * SUBMITS_DAY_MAX of them in a rolling day 'daily_cap'; then a ticket recorded for anything else
-   * gives 'ticket_used' (the reuse recorded); else the pending submission is recorded: 'ok'.
+   * SUBMITS_DAY_MAX of them in a rolling day 'daily_cap'; then a ticket recorded for anything else,
+   * or the run recorded under another ticket, gives 'ticket_used' (the attempt recorded); else the
+   * pending submission is recorded: 'ok'.
    */
   guard(userId: string, ticketId: string, runId: string): Promise<'ok' | 'done' | 'pending' | 'ticket_used' | 'too_fast' | 'daily_cap'>;
   /** A submission's outcome, or null while pending or unknown. */
@@ -41,6 +42,8 @@ export interface ServerStore {
   writeRun(userId: string, row: RunRow): Promise<boolean>;
   /** Stores a gzipped log at `path` in the private logs bucket, over one already there; false when it fails. */
   putLog(path: string, gz: Uint8Array): Promise<boolean>;
+  /** Forgets the run's log path (clear_log_paths), as after an upload that failed. */
+  clearLog(userId: string, runId: string): Promise<void>;
   /** The player's all-time rank on the board and the board's size, or null when they are not on it. */
   rankOf(userId: string, board: Board): Promise<{ rank: number; total: number } | null>;
 }

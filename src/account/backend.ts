@@ -49,28 +49,32 @@ export type Reason =
   | 'banned'
   | 'mismatch'
   | 'over_top'
+  /** The server failed while judging the run. */
+  | 'error'
   | `ineligible:${Ineligible}`
   | `shape:${BadShape}`
   | `inhuman:${Inhuman}`;
 export interface SubmitResult { status: 'verified' | 'held' | 'unverified'; reason: Reason | null; rank: number | null; total: number | null; logStored: boolean }
 /**
  * Why a submission was not judged: `too_fast` and `daily_cap` (the rate limits; send it later),
- * `rejected` (refused for good: too large, malformed, a ticket of another player or board, or one
- * already used for another run; sending it again cannot help, so the run goes up as an unverified
- * summary instead).
+ * `rejected` (refused for good: too large, malformed, a ticket of another player or board, or a
+ * ticket or run id already used with another; sending it again cannot help, so the run goes up as
+ * an unverified summary instead).
  */
 export type SubmitError = 'too_fast' | 'daily_cap' | 'rejected';
+/** The statuses of a submission refused for good: malformed, a ticket that is not this run's, already used, too large. */
+const REJECTED: readonly number[] = [400, 403, 409, 413];
 
 /**
  * A submit's answer from POST /api/runs's status and JSON body: 200 the result; 429 its `too_fast` or
- * `daily_cap`; any other 4xx but 401 `rejected`; anything else (401, 503 `pending` while a first call
- * holds the ticket, 5xx) `failed`, which is sent again later.
+ * `daily_cap`; 400, 403, 409 and 413 `rejected`; anything else (401, 404, 408, 503 `pending` while a
+ * first call holds the ticket, 5xx) `failed`, which is sent again later.
  */
 export function submitResOf(status: number, body: unknown): Res<SubmitResult, SubmitError> {
   const error = typeof body === 'object' && body !== null && 'error' in body ? (body as { error: unknown }).error : undefined;
   if (status === 200 && typeof body === 'object' && body !== null && error === undefined) return { ok: true, data: body as SubmitResult };
   if (status === 429) return { ok: false, error: error === 'daily_cap' ? 'daily_cap' : 'too_fast' };
-  if (status >= 400 && status < 500 && status !== 401) return { ok: false, error: 'rejected' };
+  if (REJECTED.includes(status)) return { ok: false, error: 'rejected' };
   return { ok: false, error: 'failed' };
 }
 /** Everything the account holds for the player. No email and no provider id. */

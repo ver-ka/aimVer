@@ -173,9 +173,12 @@ describe('fake backend', () => {
     const first = await b.submit(s1, t1, await gzip(encodeLog(r1.log)!));
     expect(first).toEqual({ ok: true, data: { status: 'verified', reason: null, rank: 1, total: 1, logStored: true } });
     expect(await b.submit(s1, t1, await gzip(encodeLog(r1.log)!))).toEqual(first);
-    // The same ticket for another run (409), a log past the limit (413), a ticket for another board (403).
+    // The same ticket for another run, the run under another ticket (409), a log past the limit (413),
+    // a ticket for another board (403).
     fake.control.advance(3000);
     expect(await b.submit({ ...s1, id: crypto.randomUUID() }, t1, logGz)).toEqual({ ok: false, error: 'rejected' });
+    fake.control.advance(3000);
+    expect(await b.submit(s1, t2, logGz)).toEqual({ ok: false, error: 'rejected' });
     fake.control.advance(3000);
     expect(await b.submit(summaryFor(run), t2, new Uint8Array(MAX_SUBMIT_BYTES + 1))).toEqual({ ok: false, error: 'rejected' });
     expect(await b.submit(summaryFor(run, { durationMs: 30000 }), t2, logGz)).toEqual({ ok: false, error: 'rejected' });
@@ -197,7 +200,7 @@ describe('fake backend', () => {
     expect(submitResOf(429, { error: 'too_fast' })).toEqual({ ok: false, error: 'too_fast' });
     expect(submitResOf(429, { error: 'daily_cap' })).toEqual({ ok: false, error: 'daily_cap' });
     for (const status of [400, 403, 409, 413]) expect(submitResOf(status, { error: 'x' })).toEqual({ ok: false, error: 'rejected' });
-    for (const status of [401, 500, 502, 503]) expect(submitResOf(status, { error: 'x' })).toEqual({ ok: false, error: 'failed' });
+    for (const status of [401, 404, 408, 422, 500, 502, 503]) expect(submitResOf(status, { error: 'x' })).toEqual({ ok: false, error: 'failed' });
     expect(submitResOf(200, { error: 'x' })).toEqual({ ok: false, error: 'failed' });
     expect(submitResOf(200, null)).toEqual({ ok: false, error: 'failed' });
   });

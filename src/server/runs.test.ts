@@ -274,15 +274,33 @@ describe('handleSubmit', () => {
     expect(await submit(s)).toEqual(done);
   });
 
-  it('a retry that overtakes a slow first call leaves the verified run as it is', async () => {
+  it('a retry that overtakes a first call which wrote the run but never finished claims nothing it did not write', async () => {
     const s = await played();
     expect(await submit(s)).toMatchObject({ status: 200 });
-    // As if the first call had not yet finished when a retry past the lease verified the run again.
+    // As if the first call had stopped after its write, before finishing: a retry past the lease judges again.
     state.submissions[0].outcome = null;
     elapse(SUBMIT_LEASE_MS);
-    const before = mine(s.summary.id);
-    expect(await submit(s)).toEqual({ status: 200, body: { status: 'verified', reason: null, rank: 1, total: 1, logStored: false } });
-    expect(mine(s.summary.id)).toEqual(before);
+    const before = snapshot();
+    expect(await submit(s)).toEqual(unverified('ticket_used'));
+    expect(state.runs).toEqual(before.runs);
+    expect(state.logs).toEqual(before.logs);
+    // The claim is finished: the next retry is answered from the record.
+    expect(state.submissions[0].outcome).toEqual(unverified('ticket_used').body);
+    expect(await submit(s)).toEqual(unverified('ticket_used'));
+  });
+
+  it('a retry overtaken by its first call finishing answers the first outcome', async () => {
+    const s = await played();
+    const first = await submit(s);
+    state.submissions[0].outcome = null;
+    elapse(SUBMIT_LEASE_MS);
+    // The slow first call finishes while the retry is judging.
+    const write = store.writeRun.bind(store);
+    store.writeRun = async (user, row) => {
+      await store.finish(s.ticket.id, first.body as SubmitResult, null);
+      return write(user, row);
+    };
+    expect(await submit(s)).toEqual(first);
   });
 
   it('a ticket reused for another run is refused and the first run is untouched', async () => {
@@ -301,14 +319,55 @@ describe('handleSubmit', () => {
     expect(await submit(next)).toEqual({ status: 429, body: { error: 'too_fast' } });
   });
 
-  it('an unverified write never replaces a verified run', async () => {
+  it('an unverified write never replaces a verified run: a run id under a new ticket is refused', async () => {
     const s = await played();
     expect((await submit(s)).status).toBe(200);
     const before = structuredClone(mine(s.summary.id));
     const forged = await played(honest(), { id: s.summary.id, score: 99999 });
-    expect(await submit(forged)).toEqual(unverified('mismatch'));
+    expect(await submit(forged)).toEqual({ status: 409, body: { error: 'ticket_used' } });
     expect(mine(s.summary.id)).toEqual(before);
     expect(state.runs).toHaveLength(1);
+    expect(state.reuses).toEqual([{ userId: ME, at: Date.now() }]);
+  });
+
+  it("a verified run's id under a new ticket with a higher honest run is refused, its log untouched", async () => {
+    expect(honest(12).result.score).toBeGreaterThan(honest(13).result.score);
+    const x = await played(honest(13));
+    expect(await submit(x)).toMatchObject({ status: 200, body: { status: 'verified', logStored: true } });
+    const before = snapshot();
+    const path = logPath(ME, x.summary.id);
+    expect(before.logs[path]).toBe(base64(x.logGz));
+    const higher = await played(honest(12), { id: x.summary.id });
+    expect(await submit(higher)).toEqual({ status: 409, body: { error: 'ticket_used' } });
+    expect(state.logs).toEqual(before.logs);
+    expect(state.runs).toEqual(before.runs);
+    expect(state.submissions).toEqual(before.submissions);
+  });
+
+  it('past the guard, a verified run id keeps its row and log, and nothing is claimed', async () => {
+    const x = await played(honest(13));
+    expect((await submit(x)).status).toBe(200);
+    const before = snapshot();
+    // Defence in depth: as if the guard had let the run id through under a new ticket.
+    const guard = store.guard.bind(store);
+    store.guard = async (user, ticketId) => (await guard(user, ticketId, crypto.randomUUID()), 'ok');
+    const higher = await played(honest(12), { id: x.summary.id });
+    expect(await submit(higher)).toEqual(unverified('ticket_used'));
+    expect(state.logs).toEqual(before.logs);
+    expect(state.runs).toEqual(before.runs);
+  });
+
+  it('a judge that throws leaves the run unverified (error) and the claim finished', async () => {
+    store.topScore = async () => {
+      throw new Error('boom');
+    };
+    const s = await played();
+    expect(await submit(s)).toEqual(unverified('error'));
+    expect(state.runs.map((r) => [r.summary.id, r.verified])).toEqual([[s.summary.id, false]]);
+    expect(state.submissions.map((x) => [x.outcome, x.detail])).toEqual([[unverified('error').body, { error: 'boom' }]]);
+    expect(state.logs).toEqual({});
+    elapse(SUBMIT_LEASE_MS);
+    expect(await submit(s)).toEqual(unverified('error'));
   });
 
   it('a forged summary pushed first under the run id is overwritten by the verified run', async () => {
@@ -427,6 +486,7 @@ describe('handleSubmit', () => {
     const s = await played();
     expect(await submit(s)).toEqual({ status: 200, body: { status: 'verified', reason: null, rank: 1, total: 1, logStored: false } });
     expect(mine(s.summary.id)).toMatchObject({ verified: true, logPath: null });
+    expect(state.logs).toEqual({});
     store.putLog = async () => {
       throw new Error('storage down');
     };

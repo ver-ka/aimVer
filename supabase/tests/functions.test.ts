@@ -420,6 +420,19 @@ describe('functions', () => {
       expect(await db.sql(`select count(*)::int as n from public.submissions`)).toEqual([{ n: 1 }]);
     });
 
+    it('a run already submitted under another ticket is refused as a reuse; another player may use the same id', async () => {
+      const [t1, t2, r1] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+      expect(await guard(u1, t1, r1)).toBe('ok');
+      await finish(t1);
+      await age('3 seconds');
+      expect(await guard(u1, t2, r1)).toBe('ticket_used');
+      expect(await db.sql(`select count(*)::int as n from public.ticket_reuses where user_id = $1`, [u1])).toEqual([{ n: 1 }]);
+      expect(await db.sql(`select count(*)::int as n from public.submissions`)).toEqual([{ n: 1 }]);
+      // The first ticket's own retry is unaffected.
+      expect(await guard(u1, t1, r1)).toBe('done');
+      expect(await guard(u2, t2, r1)).toBe('ok');
+    });
+
     it('a retry of a pending submission goes ahead only once the last claim is 60 seconds old', async () => {
       const [t1, r1] = [crypto.randomUUID(), crypto.randomUUID()];
       expect(await guard(u1, t1, r1)).toBe('ok');

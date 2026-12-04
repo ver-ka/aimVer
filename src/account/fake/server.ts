@@ -41,7 +41,7 @@ export class FakeServerStore implements ServerStore {
     return allowed ? 'ok' : 'too_fast';
   }
 
-  /** As submit_guard, its 60 s lease on a pending claim included. */
+  /** As submit_guard (20261204000005_run_once.sql): its 60 s lease on a pending claim, and one ticket per run. */
   async guard(userId: string, ticketId: string, runId: string): Promise<'ok' | 'done' | 'pending' | 'ticket_used' | 'too_fast' | 'daily_cap'> {
     const s = this.read();
     const now = Date.now() + s.skewMs;
@@ -58,7 +58,7 @@ export class FakeServerStore implements ServerStore {
     let answer: 'ok' | 'ticket_used' | 'too_fast' | 'daily_cap';
     if ([...subs, ...mine].some((x) => x.at > now - SUBMIT_GAP_MS)) answer = 'too_fast';
     else if (subs.filter((x) => x.at > now - DAY_MS).length + mine.length >= SUBMITS_DAY_MAX) answer = 'daily_cap';
-    else if (sub) answer = 'ticket_used';
+    else if (sub || s.submissions.some((x) => x.userId === userId && x.runId === runId && x.ticketId !== ticketId)) answer = 'ticket_used';
     else answer = 'ok';
     const submissions = [...s.submissions];
     if (answer === 'ticket_used') reuses.push({ userId, at: now });
@@ -109,6 +109,14 @@ export class FakeServerStore implements ServerStore {
     for (const b of gz) bin += String.fromCharCode(b);
     this.write({ ...s, logs: { ...s.logs, [path]: btoa(bin) } });
     return true;
+  }
+
+  /** As clear_log_paths; every write stamps updatedAt. */
+  async clearLog(userId: string, runId: string): Promise<void> {
+    const s = this.read();
+    const updatedAt = new Date(Date.now() + s.skewMs).toISOString();
+    const runs = s.runs.map((r) => (r.userId === userId && r.summary.id === runId && r.logPath !== null ? { ...r, logPath: null, updatedAt } : r));
+    this.write({ ...s, runs });
   }
 
   async rankOf(userId: string, board: Board): Promise<{ rank: number; total: number } | null> {
