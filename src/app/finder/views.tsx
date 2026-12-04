@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { FinderResultView, FinderStartView, RangeText, SensRowView } from '../../finder';
 import { CHECK_HUD } from '../check/turn';
 import { settingsHref } from '../settings/logic';
@@ -422,13 +422,16 @@ export function FinderCheckPaused(props: {
 
 /** After `no match`: the settings tabs to fix it in, and back to the start. */
 export function FinderNoMatch({ onBack }: { onBack: () => void }) {
+  // Focus starts on the first link, so a keyboard player need not tab through the navbar.
+  const first = useRef<HTMLAnchorElement>(null);
+  useEffect(() => first.current?.focus(), []);
   return (
     <main className="page fd" data-testid="finder-nomatch">
       <header className="rv-head">
         <h1 data-testid="finder-state">no match</h1>
       </header>
       <div className="fd-links">
-        <Link href={settingsHref('sens')} className="rv-restart fd-link" data-testid="finder-nomatch-sens">
+        <Link href={settingsHref('sens')} className="rv-restart fd-link" data-testid="finder-nomatch-sens" ref={first}>
           sens
         </Link>
         <Link href={settingsHref('mouse')} className="rv-restart fd-link" data-testid="finder-nomatch-mouse">

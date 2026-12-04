@@ -1,6 +1,6 @@
 import { formatSens, getGame, isValidPositive, sensFromCm360, type GameDef } from '../sens';
 import type { EdgeSide, FinderEstimate, FinderState, SensRow } from './estimate';
-import { DAYS_GOAL, daysText } from './setup';
+import { daysText } from './setup';
 
 // What the finder's start and result screens show, as text: labels and numbers only, no sentences.
 
@@ -166,16 +166,14 @@ function flatPick(est: FinderEstimate, current: number): { pick: 'keep' | 'neare
  * further (the next session repeats the set at the bound); `continue` for flat (refine) and for an
  * edge that can still move.
  */
-/** The pooled sessions' setup marks (see poolSetup); without them the result shows neither mark. */
+/** The pooled sessions' setup marks (see poolSetup). */
 export interface PoolMarks {
   days: number;
   rawOff: boolean;
 }
 
-const NO_MARKS: PoolMarks = { days: DAYS_GOAL, rawOff: false };
-
 export function resultView(
-  est: FinderEstimate, rows: readonly SensRow[], ctx: PlayerContext, sessions: number, marks: PoolMarks = NO_MARKS,
+  est: FinderEstimate, rows: readonly SensRow[], ctx: PlayerContext, sessions: number, marks: PoolMarks | null = null,
 ): FinderResultView {
   const game = gameOf(ctx);
   const found = est.state === 'found';
@@ -214,9 +212,10 @@ export function resultView(
     bound,
     inGame,
     sessions,
-    days: daysOf(marks.days),
-    early: daysText(marks.days) !== null,
-    rawOff: marks.rawOff,
+    // Unknown marks (null) show neither days nor early nor raw off.
+    days: marks ? daysOf(marks.days) : null,
+    early: marks !== null && daysText(marks.days) !== null,
+    rawOff: marks?.rawOff ?? false,
     actions: { use: useCm360 !== null, again: found || (edge && !est.canContinue), continue: est.state === 'flat' || (edge && est.canContinue) },
     useCm360,
     rows: rowViews(rows, latestFlags(est)),

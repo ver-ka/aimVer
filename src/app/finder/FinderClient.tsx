@@ -34,6 +34,7 @@ import {
   clearPassedCheck,
   currentSessions,
   listFinderSessions,
+  loadLastRaw,
   loadPassedCheck,
   saveBlockLog,
   saveFinderSession,
@@ -111,6 +112,8 @@ export default function FinderClient() {
   const [shown, setShown] = useState<Shown | null>(null);
   const [used, setUsed] = useState(false);
   const [debug, setDebug] = useState(false);
+  /** The last real raw result of a lock on any page (null before one): the start screen's mark. */
+  const [lastRaw, setLastRaw] = useState<boolean | null>(loadLastRaw);
   /** The pause overlay takes a click (a new lock) only once the browser will grant it. */
   const [canResume, setCanResume] = useState(false);
   const saverRef = useRef<SaveQueue | null>(null);
@@ -241,6 +244,7 @@ export default function FinderClient() {
         return;
       }
       setRawMissing(!locked.raw);
+      setLastRaw(locked.raw);
       setUsed(false);
       playRef.current = { progress: newProgress(plan, s.cm360, mode.lengths), settings: s };
       play(locked.e, locked.runId, locked.raw);
@@ -294,6 +298,7 @@ export default function FinderClient() {
         return;
       }
       setRawMissing(!locked.raw);
+      setLastRaw(locked.raw);
       setUsed(false);
       pendingRef.current = { plan, settings: s, runId: locked.runId, raw: locked.raw, check: null };
       runCheck(locked.e, locked.runId, locked.raw);
@@ -337,17 +342,29 @@ export default function FinderClient() {
     [checkToWarmup, engineRef],
   );
 
-  /** `match` or `skip` from the check's pause (a click): takes a new lock, then the warm-up. */
+  /**
+   * Whether the check that asked for a lock is still the pending one once the lock is granted: a
+   * `no match` or `quit` clicked while the lock was pending left it, so the lock is released, never
+   * left held over a page with nothing running.
+   */
+  const stillPending = useCallback((e: Engine, p: object): boolean => {
+    if (pendingRef.current === p) return true;
+    e.input.unlock();
+    return false;
+  }, []);
+
+  /** `match` or `skip` from the check's pause (a click or key): takes a new lock, then the warm-up. */
   const onCheckPausedGo = useCallback(
     async (pass: boolean) => {
       const p = pendingRef.current;
       if (!p) return;
       const locked = await lockForRun(engineRef, stage.current, crosshair.current, p.settings);
-      if (!locked) return;
+      if (!locked || !stillPending(locked.e, p)) return;
       if (!locked.raw) setRawMissing(true);
+      setLastRaw(locked.raw);
       checkToWarmup(locked.e, locked.runId, locked.raw, pass, true);
     },
-    [checkToWarmup, engineRef, setRawMissing],
+    [checkToWarmup, engineRef, setRawMissing, stillPending],
   );
 
   /** Turning again from the check's pause: a new lock and a fresh zero. */
@@ -355,14 +372,17 @@ export default function FinderClient() {
     const p = pendingRef.current;
     if (!p) return;
     const locked = await lockForRun(engineRef, stage.current, crosshair.current, p.settings);
-    if (!locked) return;
+    if (!locked || !stillPending(locked.e, p)) return;
     if (!locked.raw) setRawMissing(true);
+    setLastRaw(locked.raw);
     runCheck(locked.e, locked.runId, locked.raw);
-  }, [engineRef, runCheck, setRawMissing]);
+  }, [engineRef, runCheck, setRawMissing, stillPending]);
 
   /** Leaves the check (releasing the lock) for `next`: the no-match page or the start. Nothing is stored. */
   const leaveCheck = useCallback(
     (next: 'nomatch' | 'start') => {
+      // Only from the check: a key read just after `match` started the session must not abort it.
+      if (!pendingRef.current) return;
       const e = engineRef.current;
       e?.running?.abort();
       if (e) {
@@ -395,6 +415,7 @@ export default function FinderClient() {
     const locked = await lockForRun(engineRef, stage.current, crosshair.current, p.settings);
     if (!locked) return;
     if (!locked.raw) setRawMissing(true);
+    setLastRaw(locked.raw);
     play(locked.e, locked.runId, locked.raw);
   }, [engineRef, play, setRawMissing]);
 
@@ -423,21 +444,39 @@ export default function FinderClient() {
   }, [shown]);
 
   // F fullscreen and ` the debug overlay while the arena shows. Esc is the browser's: it releases the
-  // lock, which pauses. In the turn check: enter match, N no match, S skip, R or space a fresh zero.
+  // lock, which pauses. In the turn check: enter match, N no match, S skip, R or space a fresh zero; in
+  // its pause enter and S take a new lock once one can be had (a key press grants it), N no match. A
+  // chord (ctrl, cmd or alt) is left to the browser.
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
       if (view !== 'playing' && view !== 'paused' && view !== 'check' && view !== 'checkpaused') return;
-      if (view === 'check' && !ev.repeat) {
+      const chord = ev.ctrlKey || ev.metaKey || ev.altKey;
+      const enter = ev.code === 'Enter' || ev.code === 'NumpadEnter';
+      if (view === 'check' && !ev.repeat && !chord) {
+        const act = enter
+          ? () => onCheckGo(true)
+          : ev.code === 'KeyS'
+            ? () => onCheckGo(false)
+            : ev.code === 'KeyN'
+              ? () => leaveCheck('nomatch')
+              : ev.code === 'KeyR' || ev.code === 'Space'
+                ? () => pendingRef.current?.check?.reset()
+                : null;
+        if (act) {
+          ev.preventDefault();
+          act();
+          return;
+        }
+      }
+      if (view === 'checkpaused' && !ev.repeat && !chord) {
         const act =
-          ev.code === 'Enter' || ev.code === 'NumpadEnter'
-            ? () => onCheckGo(true)
-            : ev.code === 'KeyS'
-              ? () => onCheckGo(false)
+          enter && canResume
+            ? () => void onCheckPausedGo(true)
+            : ev.code === 'KeyS' && canResume
+              ? () => void onCheckPausedGo(false)
               : ev.code === 'KeyN'
                 ? () => leaveCheck('nomatch')
-                : ev.code === 'KeyR' || ev.code === 'Space'
-                  ? () => pendingRef.current?.check?.reset()
-                  : null;
+                : null;
         if (act) {
           ev.preventDefault();
           act();
@@ -452,7 +491,7 @@ export default function FinderClient() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [view, onCheckGo, leaveCheck]);
+  }, [view, canResume, onCheckGo, onCheckPausedGo, leaveCheck]);
 
   const stats = useCallback(() => engineRef.current?.running?.stats() ?? null, [engineRef]);
 
@@ -464,7 +503,7 @@ export default function FinderClient() {
           currentSessions(sessions).length,
           pooled.length > 0 ? pooled[pooled.length - 1].result : null,
           distinctDays(pooled),
-          ready ? !rawMissing : null,
+          lastRaw,
         )
       : null;
   const result = shown?.est ? resultView(shown.est, shown.rows, shown.ctx, shown.sessions, shown.marks) : null;
