@@ -446,7 +446,8 @@ test.describe('the editor', () => {
     const data = JSON.parse(text) as { profile: { id: string; handle: string }; runs: { summary: { id: string } }[]; docs: { id: string }[]; submissions: { runId: string }[] };
     expect(data.profile.handle).toBe('player');
     expect(data.runs.map((r) => r.summary.id).sort()).toEqual(['mine-1', 'mine-2']);
-    expect(data.docs.map((d) => d.id)).toEqual(['my-preset']);
+    // The sync engine may already have put this device's settings on the account: they are the caller's too.
+    expect(data.docs.map((d) => d.id).filter((id) => id !== 'settings')).toEqual(['my-preset']);
     expect(data.submissions.map((x) => x.runId)).toEqual(['mine-1']);
     expect(text).not.toContain('theirs');
     expect(text).not.toContain('their-preset');

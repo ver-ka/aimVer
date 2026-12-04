@@ -1,8 +1,18 @@
-// Changes made on this device that the sync engine (Task 17) acts on. A few lines, imported by pages;
-// imports nothing from the backend. Task 17 adds the other kinds (runs, playlists, the finder) and
-// the run statuses.
+// Changes made on this device that the sync engine (engine.ts) acts on, and the board status of runs
+// it submitted. A few lines, imported by pages; imports nothing from the backend.
+
+import type { Ticket } from '../account/backend';
+import type { RunSummary } from '../store';
 
 export type LocalChange =
+  /** A run saved locally; `ticket` when it was played on one (a ranked run). */
+  | { kind: 'run'; summary: RunSummary; ticket: Ticket | null }
+  /** A playlist play saved locally, with the runs of its steps. */
+  | { kind: 'playlist'; id: string; runIds: string[] }
+  /** A finder session saved locally. */
+  | { kind: 'finder'; id: string }
+  /** The finder's reset cleared these sessions. */
+  | { kind: 'finder-reset'; ids: string[] }
   /** The account was deleted (deleteAccount answered ok): its queued jobs and meta go, local data stays. */
   | { kind: 'account-deleted'; userId: string }
   /** The player changed their presets (never sent for presets taken from the account: preflight S10). */
@@ -27,4 +37,51 @@ export function emitLocal(c: LocalChange): void {
 export function onLocal(cb: (c: LocalChange) => void): () => void {
   listeners.add(cb);
   return () => void listeners.delete(cb);
+}
+
+/** Where a submitted run stands on its board: sent and waiting, judged, or gone up as an unranked summary. */
+export type RunStatus =
+  | { state: 'queued' }
+  | { state: 'verified'; rank: number | null; total: number | null }
+  | { state: 'held' }
+  | { state: 'unverified' };
+
+const statuses = new Map<string, RunStatus>();
+const runListeners = new Map<string, Set<(s: RunStatus) => void>>();
+const anyListeners = new Set<(runId: string, s: RunStatus) => void>();
+
+function tell<A extends unknown[]>(cbs: Iterable<(...a: A) => void>, ...args: A): void {
+  for (const cb of [...cbs]) {
+    try {
+      cb(...args);
+    } catch {
+      // As emitLocal.
+    }
+  }
+}
+
+/** Records a run's status for this page and tells its listeners; never throws. */
+export function setRunStatus(runId: string, s: RunStatus): void {
+  statuses.set(runId, s);
+  tell(runListeners.get(runId) ?? [], s);
+  tell(anyListeners, runId, s);
+}
+
+/** `cb` runs on each status of this run, at once with the last one known; returns the unsubscribe. */
+export function onRunStatus(runId: string, cb: (s: RunStatus) => void): () => void {
+  let set = runListeners.get(runId);
+  if (!set) runListeners.set(runId, (set = new Set()));
+  set.add(cb);
+  const known = statuses.get(runId);
+  if (known) tell([cb], known);
+  return () => {
+    set.delete(cb);
+    if (set.size === 0 && runListeners.get(runId) === set) runListeners.delete(runId);
+  };
+}
+
+/** `cb` runs on each status of any run (preflight S14: the home page's ranks refresh on it); returns the unsubscribe. */
+export function onAnyRunStatus(cb: (runId: string, s: RunStatus) => void): () => void {
+  anyListeners.add(cb);
+  return () => void anyListeners.delete(cb);
 }

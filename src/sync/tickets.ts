@@ -98,9 +98,15 @@ export function addTickets(tickets: readonly Ticket[], now: number = Date.now())
   save(pool);
 }
 
-export function clearTickets(): void {
+/**
+ * Drops every ticket (sign out), keeping the tombstones of taken ones, so a ticket already played
+ * never comes back into the pool. An empty pool is removed.
+ */
+export function clearTickets(now: number = Date.now()): void {
+  const { taken } = load(now);
   try {
-    localStorage.removeItem(TICKETS_KEY);
+    if (taken.length === 0) localStorage.removeItem(TICKETS_KEY);
+    else save({ tickets: [], taken });
   } catch {
     // No storage: nothing is held.
   }

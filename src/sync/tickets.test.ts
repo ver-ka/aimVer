@@ -128,8 +128,18 @@ describe('ticket pool', () => {
     addTickets([t], NOW);
     addTickets([t], NOW);
     expect(poolNeeds(ME, BOARD, NOW)).toBe(2);
-    clearTickets();
+    clearTickets(NOW);
     expect(map.has(KEY)).toBe(false);
+    expect(poolNeeds(ME, BOARD, NOW)).toBe(3);
+  });
+
+  it('clear keeps the tombstones of taken tickets, so none comes back', () => {
+    const [a, b] = [ticket(), ticket()];
+    addTickets([a, b], NOW);
+    expect(takeTicket(ME, BOARD, NOW)).toEqual(a);
+    clearTickets(NOW);
+    expect(stored()).toEqual({ tickets: [], taken: [{ id: a.id, at: NOW }] });
+    addTickets([a], NOW);
     expect(poolNeeds(ME, BOARD, NOW)).toBe(3);
   });
 

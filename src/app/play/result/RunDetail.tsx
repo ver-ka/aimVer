@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { formatScore, formatScoreFigure } from '../../../game/setup';
 import type { DrillId } from '../../../sim';
+import { topPercent } from '../../../account/boards';
+import type { RunStatus } from '../../../sync/hooks';
 import type { RunAnalysis } from '../../../stats';
 import { HitMap } from './HitMap';
 import { RunGraph } from './RunGraph';
@@ -87,6 +89,15 @@ export interface ResultNumbersProps {
   /** The best before this run, for the difference; null without one. */
   previous: number | null;
   newBest: boolean;
+  /** A ranked run's board status: its line shows the rank, `held`, or `-` while queued or unverified. Absent: no line. */
+  board?: RunStatus | null;
+}
+
+/** `#12 · top 3%` (the share only with a total), `held`, or `-`. */
+export function boardText(s: RunStatus): string {
+  if (s.state === 'held') return 'held';
+  if (s.state !== 'verified' || s.rank === null) return '-';
+  return s.total === null ? `#${s.rank}` : `#${s.rank} · top ${topPercent(s.rank, s.total)}%`;
 }
 
 /** Score (and acc for clicking drills), then the best with this run's difference to the previous best. */
@@ -107,6 +118,12 @@ export function ResultNumbers(props: ResultNumbersProps) {
         </div>
       )}
       <BestLine best={props.best === null ? '-' : formatScore(drill, props.best)} newBest={props.newBest} diff={diff === null ? null : formatDiff(drill, diff)} />
+      {props.board && (
+        <div className="rv-best">
+          <span className="rv-label">board</span>
+          <b data-testid="result-board">{boardText(props.board)}</b>
+        </div>
+      )}
     </div>
   );
 }

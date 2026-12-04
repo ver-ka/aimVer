@@ -6,7 +6,7 @@ import { CLUSTERS_CAP_MS, RULES_VERSION, Run, anglesTo, mulberry32, type DrillId
 import { DEFAULT_DISPLAY, DEFAULT_SETTINGS, MAP_THEMES, SETTINGS_KEY, START_MODES, type DisplaySettings, type RunSummary, type StartMode } from '../src/store';
 import { openHistory, playlistWithLogs, runWithLog, seedHistory, summary } from './history-seed';
 import { scriptFor, type Ev } from './scripts';
-import { firstShot, pastLockGuard, withStart } from './helpers';
+import { firstShot, pastLockGuard, playScript, withStart } from './helpers';
 import { START_COUNTDOWN_MS } from '../src/game/session';
 
 // Screenshots of the result view for review, not assertions: skipped unless SCREENS names the
@@ -66,36 +66,9 @@ async function seedBest(page: Page, drill: DrillId, ms: number, score: number): 
   );
 }
 
-/**
- * Starts the run from inside the page and sends the whole script stamped from the start, then one
- * move past the end. The page must be loaded with the countdown start (withStart), so the clock
- * starts START_COUNTDOWN_MS after the session opens, whatever the script's first event; the opening
- * is taken as the moment the session attaches to the input, a few ms at most after it opens.
- */
+/** The scripted run (playScript), then its best shown, as every screenshot here has one. */
 async function play(page: Page, evs: Ev[], ms: number): Promise<void> {
-  await expect(page.getByText('click to start')).toBeVisible();
-  await page.evaluate(
-    async ({ evs, ms, cd }) => {
-      const input = window.__aimverInput!;
-      const setSink = input.setSink.bind(input);
-      let t0 = -1;
-      input.setSink = (sink) => {
-        if (sink && t0 < 0) t0 = performance.now();
-        setSink(sink);
-      };
-      (document.querySelector('[data-testid="overlay"]') as HTMLElement).click();
-      while (t0 < 0) await new Promise((r) => setTimeout(r, 0));
-      input.emitMove(t0, 0, 0); // the sample dropped after the lock
-      t0 += cd; // the clock starts when the countdown reaches 0
-      for (const [t, kind, dx, dy] of evs) {
-        if (kind === 0) input.emitMove(t0 + t, dx, dy);
-        else input.emitDown(t0 + t);
-      }
-      input.emitMove(t0 + ms + 5, 0, 0);
-    },
-    { evs, ms, cd: START_COUNTDOWN_MS },
-  );
-  await expect(page.getByTestId('result')).toBeVisible({ timeout: 10000 + START_COUNTDOWN_MS });
+  await playScript(page, evs, ms);
   await expect(page.getByTestId('result-best')).not.toHaveText('-');
   await page.waitForTimeout(200);
 }

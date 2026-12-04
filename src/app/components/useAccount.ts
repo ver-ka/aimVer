@@ -5,9 +5,9 @@ import type { Backend, SessionUser } from '../../account/backend';
 import { loadBackend } from '../../account/client';
 import type { OwnProfile } from '../../account/profile';
 
-// One shared copy, as useSettings.ts keeps one, so the navbar and the account pages agree. Nothing
-// is read until a page asks (the play pages never do), and nothing waits on it: it is read in the
-// background and pushed to whoever listens.
+// One shared copy, as useSettings.ts keeps one, so the navbar, the account pages and the sync engine
+// agree. Nothing is read until something asks (the sync engine does on every page, once its backend
+// loads), and nothing waits on it: it is read in the background and pushed to whoever listens.
 
 export type Account =
   | { state: 'loading' }

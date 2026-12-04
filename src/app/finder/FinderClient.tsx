@@ -52,6 +52,7 @@ import { parseFinderMode, type FinderMode } from './mode';
 import { FinderCheckPaused, FinderNoMatch, FinderPaused, FinderResult, FinderStart, TurnHud } from './views';
 import { SaveQueue, computeResult } from './finish';
 import type { Target } from '../../sim';
+import { emitLocal } from '../../sync/hooks';
 
 // The sens finder page: the start screen, the turn check when one is due (before the first session and
 // after a dpi, cm/360 or game change), the session over the arena (warm-up, ten blind blocks with
@@ -118,12 +119,21 @@ export default function FinderClient() {
   const [canResume, setCanResume] = useState(false);
   const saverRef = useRef<SaveQueue | null>(null);
   const saver = (): SaveQueue => {
-    // A reset clears the passed turn check with the sessions.
-    const clear = (): Promise<boolean> => {
+    // A reset clears the passed turn check with the sessions. The sync engine hears of each session
+    // saved and of a reset (the sessions it cleared), in the background.
+    const clear = async (): Promise<boolean> => {
+      const ids = (await listFinderSessions()).map((s) => s.id);
       clearPassedCheck();
-      return clearFinder();
+      const cleared = await clearFinder();
+      if (cleared) emitLocal({ kind: 'finder-reset', ids });
+      return cleared;
     };
-    saverRef.current ??= new SaveQueue({ session: saveFinderSession, log: saveBlockLog, clear });
+    const session = async (s: FinderSession): Promise<boolean> => {
+      const saved = await saveFinderSession(s);
+      if (saved) emitLocal({ kind: 'finder', id: s.id });
+      return saved;
+    };
+    saverRef.current ??= new SaveQueue({ session, log: saveBlockLog, clear });
     return saverRef.current;
   };
 

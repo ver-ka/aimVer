@@ -50,7 +50,7 @@ export function Navbar() {
   );
 }
 
-/** The navbar's account end. Rendered off the play pages only, so a run never starts reading the account. */
+/** The navbar's account end. Rendered off the play pages only. */
 function AccountNav({ path }: { path: string }) {
   const a = useAccount();
   const on = path === '/account' ? 'on' : undefined;

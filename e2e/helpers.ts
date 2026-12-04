@@ -3,7 +3,8 @@ import { stepConfig, type Preset } from '../src/preset';
 import { degPerCount } from '../src/sens';
 import { anglesTo, Run } from '../src/sim';
 import { DEFAULT_SETTINGS, SETTINGS_KEY } from '../src/store';
-import { FIRST_SHOT_GUARD_MS } from '../src/game/session';
+import { FIRST_SHOT_GUARD_MS, START_COUNTDOWN_MS } from '../src/game/session';
+import type { Ev } from './scripts';
 
 /**
  * Mouse counts that hit the first listed target of a preset's first step `n` times, from a local
@@ -74,4 +75,37 @@ export async function firstShotWhenWaiting(page: Page, timeout = 10000): Promise
 export async function withStart(page: Page, start: 'first shot' | 'countdown'): Promise<void> {
   const value = JSON.stringify({ ...DEFAULT_SETTINGS, start });
   await page.addInitScript(([key, v]) => localStorage.setItem(key, v), [SETTINGS_KEY, value] as const);
+}
+
+/**
+ * Starts the run from inside the page and sends the whole script stamped from the start, then one
+ * move past the end (`ms`), and waits for the result view. The page must be loaded with the countdown
+ * start (withStart), so the clock starts `countdownMs` after the session opens, whatever the script's
+ * first event; the opening is taken as the moment the session attaches to the input, a few ms at most
+ * after it opens.
+ */
+export async function playScript(page: Page, evs: readonly Ev[], ms: number, countdownMs = START_COUNTDOWN_MS): Promise<void> {
+  await expect(page.getByText('click to start')).toBeVisible();
+  await page.evaluate(
+    async ({ evs, ms, cd }) => {
+      const input = window.__aimverInput!;
+      const setSink = input.setSink.bind(input);
+      let t0 = -1;
+      input.setSink = (sink) => {
+        if (sink && t0 < 0) t0 = performance.now();
+        setSink(sink);
+      };
+      (document.querySelector('[data-testid="overlay"]') as HTMLElement).click();
+      while (t0 < 0) await new Promise((r) => setTimeout(r, 0));
+      input.emitMove(t0, 0, 0); // the sample dropped after the lock
+      t0 += cd; // the clock starts when the countdown reaches 0
+      for (const [t, kind, dx, dy] of evs) {
+        if (kind === 0) input.emitMove(t0 + t, dx, dy);
+        else input.emitDown(t0 + t);
+      }
+      input.emitMove(t0 + ms + 5, 0, 0);
+    },
+    { evs, ms, cd: countdownMs },
+  );
+  await expect(page.getByTestId('result')).toBeVisible({ timeout: 10000 + countdownMs });
 }

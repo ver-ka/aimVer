@@ -25,6 +25,7 @@ import { RunResultPanel } from '../../result/RunDetail';
 import { clockLabel } from '../../result/stats';
 import { Stage, StartOverlay } from '../../ui';
 import { getSettings } from '../../../components/useSettings';
+import { emitLocal } from '../../../../sync/hooks';
 
 interface ResultView {
   rows: StepRow[];
@@ -143,6 +144,8 @@ function PresetPlayer({ preset, mode }: { preset: Preset; mode: Mode }) {
       const ids = { playlist: crypto.randomUUID(), runs: end.steps.map(() => crypto.randomUUID()) };
       const record = playlistRecord(end.steps, preset, seed, settings, end.raw, ids, new Date().toISOString());
       const saved = await savePlaylist(record.result, record.runs);
+      // Synced in the background (unranked: a playlist never takes a ticket); nothing waits on it.
+      if (saved) emitLocal({ kind: 'playlist', id: record.result.id, runIds: record.runs.map((r) => r.summary.id) });
       if (engineRef.current?.runId !== runId) return;
       const { best: shown, newBest } = bestAfterSave(previous, total, saved);
       setBest(shown);

@@ -14,6 +14,10 @@ import { ResultNumbers, RunDetail, RunResultPanel } from '../result/RunDetail';
 import { runLabel } from '../result/stats';
 import { Stage, StartOverlay } from '../ui';
 import { getSettings } from '../../components/useSettings';
+import type { Ticket } from '../../../account/backend';
+import { isBoard, type Board } from '../../../account/boards';
+import { emitLocal, onRunStatus, setRunStatus, type RunStatus } from '../../../sync/hooks';
+import { ticketFor, topUpTickets } from '../../../sync/play';
 
 interface ResultView {
   drill: DrillId;
@@ -26,6 +30,14 @@ interface ResultView {
   newBest: boolean;
   /** Null if the analysis failed: the view then shows the numbers alone. */
   analysis: RunAnalysis | null;
+  /** A ranked run's board status; absent for a run played without a ticket. */
+  board?: RunStatus;
+}
+
+/** The run's board, when its length is one (a test-mode length override never is). */
+function boardOf(drill: DrillId, durationMs: number, override: number | null): Board | null {
+  const b = { drill, durationMs };
+  return override === null && isBoard(b) ? b : null;
 }
 
 /** The run analysed from its log, after the run; never during it. */
@@ -56,6 +68,8 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
   const [best, setBest] = useState<number | null>(null);
   const [result, setResult] = useState<ResultView | null>(null);
   const [countdown, setCountdown] = useState(initialSettings.start === 'countdown');
+  /** The shown run's board status subscription. */
+  const boardSub = useRef<(() => void) | null>(null);
 
   // Idle view: the drill's opening layout, straight ahead.
   const showIdle = useCallback(
@@ -68,6 +82,14 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
   );
   const { engineRef, lastAbortAtRef, ready, rawMissing, setRawMissing } = usePlayEngine(canvas, mode, showIdle);
 
+  // The ticket pool for this page's board fills in the background; nothing waits on it.
+  useEffect(() => {
+    const board = boardOf(drill, durationMs, mode.ms);
+    if (board) topUpTickets(board);
+  }, [drill, durationMs, mode.ms]);
+
+  useEffect(() => () => boardSub.current?.(), []);
+
   useEffect(() => {
     let alive = true;
     void bestScore(drill, durationMs).then((b) => {
@@ -79,7 +101,7 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
   }, [drill, durationMs]);
 
   const onEnd = useCallback(
-    async (end: SessionEnd, settings: Settings, seed: number, runId: number) => {
+    async (end: SessionEnd, settings: Settings, seed: number, runId: number, ticket: Ticket | null) => {
       const e = engineRef.current;
       if (!e || e.runId !== runId) return;
       e.running = null;
@@ -89,16 +111,26 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
         return;
       }
       const r = end.result;
+      const queued: RunStatus | undefined = ticket ? { state: 'queued' } : undefined;
       const base = { drill: r.drill, durationMs: r.durationMs, score: r.score, accuracy: r.accuracy, analysis: analysisOf(end) };
-      setResult({ ...base, best: null, previous: null, newBest: false });
+      setResult({ ...base, best: null, previous: null, newBest: false, board: queued });
       setView('result');
       const previous = await bestScore(r.drill, r.durationMs);
       const summary = summaryOf(r, seed, settings, end.raw, crypto.randomUUID(), new Date().toISOString(), end.log.cfg.params);
       const saved = await saveRun(summary, end.log);
+      // The sync engine queues the upload and sends it in the background; nothing here waits on it.
+      if (saved) emitLocal({ kind: 'run', summary, ticket });
       if (engineRef.current?.runId !== runId) return;
       const { best: shown, newBest } = bestAfterSave(previous, r.score, saved);
       setBest(shown);
-      setResult({ ...base, best: shown, previous, newBest });
+      setResult({ ...base, best: shown, previous, newBest, board: queued });
+      if (saved && ticket) {
+        setRunStatus(summary.id, { state: 'queued' });
+        boardSub.current?.();
+        boardSub.current = onRunStatus(summary.id, (s) => {
+          if (engineRef.current?.runId === runId) setResult((cur) => (cur ? { ...cur, board: s } : cur));
+        });
+      }
     },
     [engineRef, lastAbortAtRef],
   );
@@ -106,23 +138,32 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
   /** A run under the held lock, waiting for its start; `freshLock` false for a restart in place. */
   const begin = useCallback(
     (e: Engine, runId: number, raw: boolean, settings: Settings, freshLock: boolean) => {
+      const hud = elementsOrUnlock(e, { time, primary, secondary, cue });
+      if (!hud) return;
+      const length = runLengthMs(drill, settings.durationMs, mode.ms);
+      const board = boardOf(drill, length, mode.ms);
+      // Taken from the pool at once: a run never waits for a ticket, and plays unranked without one.
+      const ticket = ticketFor(board, mode.e2e);
       const cfg: RunConfig = {
         drill,
-        seed: mode.e2e ? mode.seed : randomSeed(),
-        durationMs: runLengthMs(drill, settings.durationMs, mode.ms),
+        seed: ticket ? ticket.seed : mode.e2e ? mode.seed : randomSeed(),
+        durationMs: length,
         degPerCount: degPerCount(settings.cm360, activeMouse(settings).dpi),
         // Written out so the stored log replays the same after the defaults are retuned.
         params: resolveParams(drill),
       };
-      const hud = elementsOrUnlock(e, { time, primary, secondary, cue });
-      if (!hud) return;
+      boardSub.current?.();
+      boardSub.current = null;
       setView('playing');
       setCountdown(settings.start === 'countdown');
-      e.running = startSession(cfg, raw, sessionDeps(e, hud), (end) => void onEnd(end, settings, cfg.seed, runId), {
+      e.running = startSession(cfg, raw, sessionDeps(e, hud), (end) => void onEnd(end, settings, cfg.seed, runId, ticket), {
         start: settings.start,
         countdownMs: mode.cd ?? START_COUNTDOWN_MS,
         freshLock,
+        // A ranked run's times on whole microseconds, so its log goes up and replays exactly.
+        microClock: ticket !== null,
       });
+      if (board) topUpTickets(board);
     },
     [drill, mode, onEnd],
   );
@@ -189,6 +230,7 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
                 best={result.best}
                 previous={result.previous}
                 newBest={result.newBest}
+                board={result.board}
               />
             }
           />
