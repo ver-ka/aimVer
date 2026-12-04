@@ -10,5 +10,13 @@ export default defineConfig({
     command: 'npx next dev -p 3100',
     url: 'http://localhost:3100',
     reuseExistingServer: false,
+    // The site's own URL on this port (B3), and no Supabase keys even when .env.local has them (S16):
+    // Next does not override variables already set, so the suite always runs keyless, against the fake.
+    env: {
+      URL: 'http://localhost:3100',
+      NEXT_PUBLIC_SUPABASE_URL: '',
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: '',
+      SUPABASE_SECRET_KEY: '',
+    },
   },
 });
