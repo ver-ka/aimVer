@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import path from 'node:path';
 import { DEFAULT_DISPLAY, type MapTheme } from '../src/store';
 import { CD, LENGTHS, PLAYERS, URL, cut, drive, savedFinder, scriptSession, withSettings } from './finder-script';
+import { DEFAULT_SETTINGS } from '../src/store';
 
 // Screenshots of the sens finder for review, not assertions: skipped unless SCREENS names the
 // directory to write them to. 1440x900 and 390x844 (the phone's whole scrolled page as well).
@@ -80,4 +81,40 @@ test('finder countdown', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(150);
   await page.screenshot({ path: path.join(DIR!, 'finder-countdown-390.png') });
+});
+
+test('finder turn check and no match', async ({ page }) => {
+  await withSettings(page, { gameId: 'valorant' });
+  await page.goto(`${URL}&tc=1`);
+  await expect(page.getByTestId('finder-go')).toBeEnabled();
+  await page.getByTestId('finder-go').click();
+  await expect(page.getByTestId('finder-check')).toBeVisible();
+  // A quarter turn in: the marker off to the left.
+  const quarter = Math.round((DEFAULT_SETTINGS.cm360 / 2.54) * DEFAULT_SETTINGS.mice[0].dpi * 0.25);
+  await page.evaluate((n) => {
+    const input = window.__aimverInput!;
+    input.emitMove(performance.now(), 0, 0);
+    input.emitMove(performance.now(), n, 0);
+  }, quarter);
+  await expect(page.getByTestId('finder-check-turned')).toHaveText('90.0');
+  await shoot(page, 'finder-check', false);
+  await page.evaluate(() => window.__aimverInput!.loseLock());
+  await expect(page.getByTestId('finder-check-resume')).toHaveText('click to resume', { timeout: 3000 });
+  await shoot(page, 'finder-check-paused', false);
+  await page.getByTestId('finder-check-nomatch').click();
+  await expect(page.getByTestId('finder-nomatch')).toBeVisible();
+  await shoot(page, 'finder-nomatch');
+});
+
+test('finder result early and raw off', async ({ page }) => {
+  const s = scriptSession(PLAYERS.found);
+  await withSettings(page, { gameId: 'valorant' });
+  await page.goto(`${URL}&raw=0`);
+  await expect(page.getByTestId('finder-raw')).toHaveText('raw off');
+  await shoot(page, 'finder-start-rawoff');
+  await drive(page, s.steps);
+  await page.getByTestId('finder-go').click();
+  await expect(page.getByTestId('finder-result')).toHaveAttribute('data-state', 'found', { timeout: 20000 });
+  await page.waitForTimeout(200);
+  await shoot(page, 'finder-result-early-rawoff');
 });

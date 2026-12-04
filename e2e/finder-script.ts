@@ -143,3 +143,14 @@ export function savedFinder(page: Page): Promise<{ sessions: { rules: number; ra
     });
   });
 }
+
+/**
+ * Stores these settings on the first load only, so a change made in the test (on the settings page)
+ * holds across later loads, unlike withSettings.
+ */
+export async function settingsOnce(page: Page, over: Partial<Settings> = {}): Promise<void> {
+  const value = JSON.stringify({ ...DEFAULT_SETTINGS, start: 'countdown', ...over });
+  await page.addInitScript(([key, v]) => {
+    if (localStorage.getItem(key) === null) localStorage.setItem(key, v);
+  }, [SETTINGS_KEY, value] as const);
+}
