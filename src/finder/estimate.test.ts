@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { FIRST_RATIO, LATER_RATIO, nextPlan } from './plan';
-import { EDGE_SHARE, FLAT_SPREAD, REFITS, blockScores, estimate, percentile, sensRows, type FinderSessionData } from './estimate';
+import { CM360_MAX, CM360_MIN, LATER_RATIO, nextPlan } from './plan';
+import { FLAT_SPREAD, REFITS, blockScores, classify, estimate, percentile, sensRows, type FinderSessionData } from './estimate';
 import { syntheticFirst, syntheticSession, type Curve } from './synthetic';
 
 const CENTRE = 34;
@@ -14,6 +14,76 @@ describe('percentile', () => {
     expect(percentile(a, 0.1)).toBeCloseTo(2, 12);
     expect(percentile(a, 0.9)).toBeCloseTo(10, 12);
     expect(percentile(Float64Array.from([1, 2]), 0.5)).toBeCloseTo(1.5, 12);
+  });
+
+  it('a percentile that falls on or between an edge refit is past that edge', () => {
+    expect(percentile(Float64Array.from([-Infinity, 1, 2]), 0.25)).toBe(-Infinity);
+    expect(percentile(Float64Array.from([-Infinity, 1, 2]), 0.5)).toBe(1);
+    expect(percentile(Float64Array.from([1, 2, Infinity]), 0.75)).toBe(Infinity);
+    expect(percentile(Float64Array.from([Infinity, Infinity]), 0.5)).toBe(Infinity);
+  });
+});
+
+/** n refit positions: `slow` past the slow edge, `fast` past the fast edge, the rest spread evenly over [lo, hi] cm/360. */
+function positions(n: number, lo: number, hi: number, slow = 0, fast = 0): Float64Array {
+  const a = new Float64Array(n);
+  const mid = n - slow - fast;
+  for (let i = 0; i < mid; i++) a[i] = mid === 1 ? lo : lo + ((hi - lo) * i) / (mid - 1);
+  for (let i = 0; i < slow; i++) a[mid + i] = Infinity;
+  for (let i = 0; i < fast; i++) a[mid + slow + i] = -Infinity;
+  return a;
+}
+
+describe('classify (percentiles over every refit, edge refits beyond their end)', () => {
+  it('found: all three percentiles inside and the range within +-25% of the 50th; reports the 50th', () => {
+    const c = classify(positions(1001, 30, 38), 22, 52);
+    expect(c.state).toBe('found');
+    expect(c.edge).toBeNull();
+    expect(c.cm360).toBeCloseTo(34, 9);
+    expect(c.low).toBeCloseTo(30.8, 9);
+    expect(c.high).toBeCloseTo(37.2, 9);
+    expect(c.lowOpen).toBe(false);
+    expect(c.highOpen).toBe(false);
+    expect(c.canContinue).toBe(true);
+  });
+
+  it('edge: the 50th past an edge, whichever side', () => {
+    const slow = classify(positions(1000, 30, 38, 600), 22, 52);
+    expect(slow.state).toBe('edge');
+    expect(slow.edge).toBe('slower');
+    expect(slow.cm360).toBe(52);
+    expect(slow.highOpen).toBe(true);
+    expect(slow.high).toBe(52);
+    const fast = classify(positions(1000, 30, 38, 0, 501), 22, 52);
+    expect(fast.state).toBe('edge');
+    expect(fast.edge).toBe('faster');
+    expect(fast.cm360).toBe(22);
+    expect(fast.lowOpen).toBe(true);
+    expect(fast.low).toBe(22);
+  });
+
+  it('flat: the 10th or the 90th past an edge, the 50th inside', () => {
+    const c = classify(positions(1000, 32, 36, 150), 22, 52);
+    expect(c.state).toBe('flat');
+    expect(c.edge).toBeNull();
+    expect(c.highOpen).toBe(true);
+    expect(c.high).toBe(52);
+    expect(c.lowOpen).toBe(false);
+    expect(classify(positions(1000, 32, 36, 0, 150), 22, 52).state).toBe('flat');
+  });
+
+  it('flat: the 10th-90th range wider than +-25% of the 50th', () => {
+    expect(classify(positions(1001, 22, 46), 22, 52).state).toBe('flat');
+    // Just inside +-25% stays found.
+    expect(classify(positions(1001, 27, 41), 22, 52).state).toBe('found');
+  });
+
+  it('an edge already at the 10 or 120 bound offers no continue; one inside does', () => {
+    expect(classify(positions(1000, 90, 100, 700), 78, CM360_MAX).canContinue).toBe(false);
+    expect(classify(positions(1000, 11, 12, 0, 700), CM360_MIN, 23).canContinue).toBe(false);
+    expect(classify(positions(1000, 90, 100, 700), 70, 110).canContinue).toBe(true);
+    expect(classify(positions(1000, 11, 12, 0, 700), 10.5, 23).canContinue).toBe(true);
+    expect(classify(positions(1000, 90, 100, 150), 78, CM360_MAX).canContinue).toBe(true);
   });
 });
 
@@ -64,14 +134,16 @@ describe('estimate', () => {
     for (let seed = 1; seed <= seeds; seed++) {
       const { session } = syntheticFirst(PEAKED, CENTRE, seed);
       const e = estimate([session], { seed })!;
-      if (e.state === 'found') found++;
-      if (e.low !== null && e.high !== null && e.low <= PEAKED.peakCm && PEAKED.peakCm <= e.high) covered++;
+      if (e.state !== 'found') continue;
+      found++;
+      if (e.low <= PEAKED.peakCm && PEAKED.peakCm <= e.high) covered++;
     }
+    console.log(`known peak, ${seeds} seeds: found ${found}, truth in range ${covered}`);
     expect(covered / seeds).toBeGreaterThanOrEqual(0.7);
     expect(found / seeds).toBeGreaterThanOrEqual(0.7);
   });
 
-  it('a found result has its estimate inside its range and that range within +-25%', () => {
+  it('a found result is the bootstrap 50th percentile, inside its closed range, within +-25%', () => {
     for (let seed = 1; seed <= 20; seed++) {
       const { session } = syntheticFirst(PEAKED, CENTRE, seed);
       const e = estimate([session], { seed })!;
@@ -81,6 +153,7 @@ describe('estimate', () => {
       expect(e.high! / e.cm360).toBeLessThanOrEqual(1 + FLAT_SPREAD);
       expect(e.low! / e.cm360).toBeGreaterThanOrEqual(1 - FLAT_SPREAD);
       expect(e.edge).toBeNull();
+      expect(e.lowOpen || e.highOpen).toBe(false);
       expect(e.next).toEqual({ state: 'found', estimate: e.cm360 });
     }
   });
@@ -97,7 +170,9 @@ describe('estimate', () => {
       expect(e.cm360).toBe(plan.values[4]);
       expect(e.next).toEqual({ state: 'edge', edge: 'slower', edgeCm: plan.values[4] });
       expect(nextPlan(e.next, 1).centre).toBe(plan.values[4]);
+      expect(e.canContinue).toBe(true);
     }
+    console.log(`peak at 80 (tested to 52), 20 seeds: edge slower ${edges}`);
     expect(edges).toBeGreaterThanOrEqual(18);
   });
 
@@ -109,6 +184,7 @@ describe('estimate', () => {
       const e = estimate([session], { seed })!;
       if (e.state === 'edge' && e.edge === 'faster' && e.cm360 === plan.values[0]) edges++;
     }
+    console.log(`peak at 14 (tested from 22), 20 seeds: edge faster ${edges}`);
     expect(edges).toBeGreaterThanOrEqual(18);
   });
 
@@ -123,40 +199,38 @@ describe('estimate', () => {
       const e = estimate([a, b], { seed })!;
       if (e.state !== 'flat') continue;
       flat++;
-      expect(e.high! / e.cm360 > 1 + FLAT_SPREAD || e.low! / e.cm360 < 1 - FLAT_SPREAD).toBe(true);
+      expect(e.lowOpen || e.highOpen || e.high / e.cm360 > 1 + FLAT_SPREAD || e.low / e.cm360 < 1 - FLAT_SPREAD).toBe(true);
       expect(e.edge).toBeNull();
       expect(e.next).toEqual({ state: 'flat', estimate: e.cm360 });
     }
+    console.log(`shallow peak over a wide pooled range, ${seeds} seeds: flat ${flat}`);
     expect(flat / seeds).toBeGreaterThanOrEqual(0.5);
   });
 
-  it('a curve with no peak at all is rarely found: mostly an edge, as refits fall past either end', () => {
+  // The spec's bar is "never found". Under its rule an 80% bootstrap cannot promise that: when noise
+  // happens to bend a flat curve by more than about 1.3 of its sampling SD, 90% of refits peak in
+  // range. The within-block bootstrap is calibrated (block throughput SD 0.555 true, 0.548 bootstrap),
+  // so this is the rule's own error rate, not a bug. These tests pin the rate; the report has the numbers.
+  it('a curve with no peak at all is found in under 10% of seeds (the rule cannot promise never)', () => {
     const none: Curve = { peakCm: CENTRE, peak: 5, curvature: 0, drift: 0 };
-    let found = 0;
-    const seeds = 40;
-    for (let seed = 1; seed <= seeds; seed++) {
+    const counts = { found: 0, flat: 0, edge: 0 };
+    for (let seed = 1; seed <= 200; seed++) {
       const { session } = syntheticFirst(none, CENTRE, seed);
-      if (estimate([session], { seed })!.state === 'found') found++;
+      counts[estimate([session], { seed, refits: 400 })!.state]++;
     }
-    expect(found / seeds).toBeLessThanOrEqual(0.3);
+    console.log(`no peak, 200 seeds: ${JSON.stringify(counts)}`);
+    expect(counts.found / 200).toBeLessThan(0.1);
   });
 
-  it('over 30% of refits past an edge make an edge even when the main fit peaks inside', () => {
-    expect(EDGE_SHARE).toBe(0.3);
-    // Peak just inside the slow end: the main fit usually peaks in range, but many refits do not.
-    const nearSlow: Curve = { peakCm: CENTRE * FIRST_RATIO ** 2 * 0.97, peak: 5, curvature: 1.2, drift: 0 };
-    let checked = 0;
-    for (let seed = 1; seed <= 30; seed++) {
-      const { session } = syntheticFirst(nearSlow, CENTRE, seed);
-      const e = estimate([session], { seed })!;
-      const past = (e.slower + e.faster) / e.refits;
-      if (e.fit.a < 0 && e.fit.vertexCm >= e.testedMin && e.fit.vertexCm <= e.testedMax && past > EDGE_SHARE) {
-        checked++;
-        expect(e.state).toBe('edge');
-        expect(e.edge).toBe(e.slower >= e.faster ? 'slower' : 'faster');
-      }
+  it('a no-peak curve with drift likewise', () => {
+    const none: Curve = { peakCm: CENTRE, peak: 5, curvature: 0, drift: 0.03 };
+    let found = 0;
+    for (let seed = 1; seed <= 200; seed++) {
+      const { session } = syntheticFirst(none, CENTRE, seed);
+      if (estimate([session], { seed, refits: 400 })!.state === 'found') found++;
     }
-    expect(checked).toBeGreaterThan(0);
+    console.log(`no peak with drift, 200 seeds: found ${found}`);
+    expect(found / 200).toBeLessThan(0.1);
   });
 
   it('pools sessions with an offset each: a refinement narrows the range', () => {

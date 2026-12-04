@@ -18,16 +18,18 @@ export { blockTrials, scoredMisses, scoredThroughput, type BlockLog, type Extrac
 export { analyzeFlick, blockDiagnostics, summarise, trialMovement, type BlockDiagnostics, type FlickDiagnostics, type Movement } from './diagnostics';
 export { BAD_BLOCK_WEIGHT, BAD_MADS, BAD_MISS_SHARE, Fitter, flagBlocks, invert, type Coeffs } from './fit';
 export {
-  EDGE_SHARE,
   FLAT_SPREAD,
   RANGE_HIGH,
   RANGE_LOW,
+  RANGE_MID,
   REFITS,
   blockScores,
+  classify,
   estimate,
   percentile,
   sensRows,
   type BlockScore,
+  type Classified,
   type EdgeSide,
   type FinderBlockData,
   type FinderEstimate,
