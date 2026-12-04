@@ -1,23 +1,39 @@
 'use client';
 
-import { useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { Suspense, useState } from 'react';
 import { useSettings } from '../components/useSettings';
+import { SETTINGS_TABS, settingsTab, type SettingsTab } from './logic';
 import { CrosshairSection } from './sections/Crosshair';
 import { DisplaySection } from './sections/Display';
 import { MouseSection } from './sections/Mouse';
 import { SensSection } from './sections/Sens';
 import { SoundSection } from './sections/Sound';
 
-const SECTIONS = ['sens', 'mouse', 'crosshair', 'display', 'sound'] as const;
-type Section = (typeof SECTIONS)[number];
+// `?tab=mouse` (settingsHref) opens a tab; the query is read on the client only, so the prerendered
+// page shows the sens tab until it is known.
 
 export default function SettingsPage() {
+  return (
+    <Suspense fallback={<SettingsTabs initial="sens" />}>
+      <SettingsFromLink />
+    </Suspense>
+  );
+}
+
+function SettingsFromLink() {
+  const tab = settingsTab(useSearchParams().get('tab'));
+  // Keyed, so following another tab link from the page itself opens that tab.
+  return <SettingsTabs key={tab} initial={tab} />;
+}
+
+function SettingsTabs({ initial }: { initial: SettingsTab }) {
   const s = useSettings();
-  const [section, setSection] = useState<Section>('sens');
+  const [section, setSection] = useState<SettingsTab>(initial);
   return (
     <main className="page">
       <div className="tabs" role="tablist">
-        {SECTIONS.map((name) => (
+        {SETTINGS_TABS.map((name) => (
           <button key={name} type="button" role="tab" aria-selected={section === name} className={section === name ? 'on' : undefined} onClick={() => setSection(name)}>
             {name}
           </button>

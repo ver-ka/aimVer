@@ -10,6 +10,8 @@ import {
   formatCm360,
   formatSens,
   parseBounded,
+  settingsHref,
+  settingsTab,
   parsePositive,
   removeMouse,
   renameMouse,
@@ -367,5 +369,16 @@ describe('display', () => {
   it('outline width is a whole number from 1 to 4', () => {
     for (const w of [1, 2, 3, 4]) expect(setOutlineWidth(fresh(), w).display.target.outline.width).toBe(w);
     for (const bad of [0, 5, 2.5, NaN]) expect(setOutlineWidth(fresh(), bad)).toEqual(fresh());
+  });
+});
+
+describe('settings tab links', () => {
+  it('opens the tab a link names, else sens', () => {
+    expect(settingsTab('mouse')).toBe('mouse');
+    expect(settingsTab('sound')).toBe('sound');
+    expect(settingsTab(null)).toBe('sens');
+    expect(settingsTab('nope')).toBe('sens');
+    expect(settingsHref('mouse')).toBe('/settings?tab=mouse');
+    expect(settingsTab(new URLSearchParams(settingsHref('mouse').split('?')[1]).get('tab'))).toBe('mouse');
   });
 });
