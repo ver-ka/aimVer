@@ -14,18 +14,28 @@ export const PROVIDER_USERS: Readonly<Record<Provider, string>> = {
 
 export interface FakeRun extends RunRow { userId: string; hidden: boolean; updatedAt: string }
 
+/**
+ * A profile as the database row holds it: `bannerHidden` is the owner's moderation flag for a custom
+ * banner (banner_hidden), absent is false; the upload itself lives in FakeState.banners.
+ */
+export type StoredProfile = Omit<OwnProfile, 'bannerUpload' | 'bannerHidden'> & { banned: boolean; bannerHidden?: boolean };
+
+/** A stored custom banner (the bucket's object): its content type, its bytes as base64, and when it was written (the fake's clock, ms). */
+export interface FakeBanner { type: string; data: string; at: number }
+
 export interface FakeState {
   /** The signed-in user's id. */
   session: string | null;
   users: { id: string; avatarUrl: string | null }[];
-  /** `bannerHidden`: the owner's moderation flag for a custom banner (the database's banner_hidden); absent is false. */
-  profiles: (OwnProfile & { banned: boolean; bannerHidden?: boolean })[];
+  profiles: StoredProfile[];
   runs: FakeRun[];
   docs: (Doc & { userId: string; updatedAt: string })[];
   /** path → base64 of the gzip bytes */
   logs: Record<string, string>;
   /** path → when the log was last written (the fake's clock, ms); a log missing here has no known time, and is never an orphan. */
   logsAt: Record<string, number>;
+  /** The banners bucket: path (`<user id>/banner.<ext>`) → the object. */
+  banners: Record<string, FakeBanner>;
   /** The database's submissions, `at` and `claimedAt` (the pending claim's lease start) in ms. */
   submissions: { ticketId: string; userId: string; runId: string; at: number; claimedAt: number; outcome: SubmitResult | null; detail: unknown }[];
   /** Refused ticket reuses (the database's ticket_reuses), `at` in ms: they count toward the submission limits. */
@@ -47,7 +57,7 @@ export interface FakeState {
 }
 
 export function emptyState(): FakeState {
-  return { session: null, users: [], profiles: [], runs: [], docs: [], logs: {}, logsAt: {}, submissions: [], reuses: [], mints: [], offline: false, delayMs: 0, skewMs: 0, pageCap: 1000, failing: [] };
+  return { session: null, users: [], profiles: [], runs: [], docs: [], logs: {}, logsAt: {}, banners: {}, submissions: [], reuses: [], mints: [], offline: false, delayMs: 0, skewMs: 0, pageCap: 1000, failing: [] };
 }
 
 // The board rule over the state, which the fake's reads and its server store (server.ts) share.

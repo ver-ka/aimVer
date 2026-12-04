@@ -269,7 +269,7 @@ describe('fake profile reads', () => {
     const page = data(await b.profile('DEMO'))!;
     expect(page.profile.handle).toBe('demo');
     expect(page.profile.id).toBe(demo.id);
-    expect(Object.keys(page.profile).sort()).toEqual(['avatarUrl', 'banner', 'bio', 'country', 'createdAt', 'finder', 'handle', 'id', 'setup', 'socials'].sort());
+    expect(Object.keys(page.profile).sort()).toEqual(['avatarUrl', 'banner', 'bannerFile', 'bio', 'country', 'createdAt', 'finder', 'handle', 'id', 'setup', 'socials'].sort());
     expect(page.profile.setup).toEqual(demo.setup);
     expect(data(await b.profile('nobody'))).toBeNull();
   });

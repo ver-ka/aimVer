@@ -1,6 +1,7 @@
 import { activeMouse, currentSessions, type FinderSession, type Settings } from '../store';
 import { theme } from '../theme';
 import type { BannerId } from './banners';
+import type { BannerFile } from './bannerUpload';
 import type { Socials } from './socials';
 
 /** A bio's length in code points, so an emoji counts once. */
@@ -25,17 +26,23 @@ export interface PublicProfile {
   finder: FinderCard | null;
   /** The banner the profile shows: the player's choice only while it is allowed (src/account/banners.ts), else null. */
   banner: BannerId | null;
+  /** Where the custom banner the profile shows is stored (Backend.bannerUrl): set exactly when `banner` is `custom`. */
+  bannerFile: BannerFile | null;
   createdAt: string;
 }
 /**
  * The profile as its owner holds it. `bannerChoice` is the stored choice, allowed or not: never what
- * a profile shows (PublicProfile.banner), so the one cannot be passed for the other.
+ * a profile shows (PublicProfile.banner), so the one cannot be passed for the other. `bannerUpload`
+ * is the player's own custom banner, shown or not, and `bannerHidden` the owner's moderation flag on
+ * it (profiles.banner_hidden): while set, the custom banner shows nowhere.
  */
-export interface OwnProfile extends Omit<PublicProfile, 'banner'> {
+export interface OwnProfile extends Omit<PublicProfile, 'banner' | 'bannerFile'> {
   showSetup: boolean;
   showFinder: boolean;
   handleChangedAt: string | null;
   bannerChoice: BannerId | null;
+  bannerUpload: BannerFile | null;
+  bannerHidden: boolean;
 }
 export type ProfilePatch = Partial<Pick<OwnProfile, 'handle' | 'bio' | 'country' | 'socials' | 'setup' | 'finder' | 'showSetup' | 'showFinder' | 'bannerChoice'>>;
 

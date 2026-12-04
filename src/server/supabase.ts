@@ -1,11 +1,13 @@
 // The server's store over Supabase, as the service role (the secret key): the service_role functions
-// of the migrations through rpc, the submissions table for an outcome, and the private logs bucket.
+// of the migrations through rpc, the submissions table for an outcome, the private logs bucket, and
+// the banners bucket for a deleted player's banner and the cleanup's orphans.
 // Server only: it holds a client with the secret key, so nothing the browser loads may import it
 // (secret.test.ts checks).
 
 import { createClient, isAuthRetryableFetchError, type SupabaseClient } from '@supabase/supabase-js';
 import type { RunRow, SubmitResult } from '../account/backend';
 import type { Board } from '../account/boards';
+import { BANNER_EXTS, bannerPath } from '../account/bannerUpload';
 import { rowOfRun } from '../account/supabase/map';
 import type { ServerStore } from './store';
 
@@ -22,6 +24,9 @@ const REMOVE_MAX = 500;
 const LIST_MAX = 1000;
 /** Runs one read of logsInUse asks for. */
 const RUNS_PAGE = 1000;
+/** Ids in one `in` filter of withProfile, so its URL stays short. */
+const IDS_BATCH = 100;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** A database error as an Error, its code kept. */
 class DbError extends Error {
@@ -123,12 +128,14 @@ export class SupabaseServerStore implements ServerStore {
   }
 
   /**
-   * Every object under the player's folder of the logs bucket first (a log no run names included),
-   * then the auth user, whose rows go by cascade. A log that is not removed stops it before the user
-   * goes, so the player can try again; one an upload still on its way puts back after is an orphan
-   * for the cleanup (cleanup.ts).
+   * The player's banner and every object under their folder of the logs bucket first (a log no run
+   * names included), then the auth user, whose rows go by cascade. A banner or log that is not
+   * removed stops it before the user goes, so the player can try again; one an upload still on its
+   * way puts back after is an orphan for the cleanup (cleanup.ts).
    */
   async deleteUser(userId: string): Promise<boolean> {
+    const banners = BANNER_EXTS.map((ext) => bannerPath(userId, ext));
+    if ((await this.removeBanners(banners)).length !== banners.length) throw new DbError('deleteUser', '', 'a banner was not removed');
     const paths: string[] = [];
     let cursor: string | null = null;
     do {
@@ -162,8 +169,17 @@ export class SupabaseServerStore implements ServerStore {
    * was not cleared after its object went is cleared the next time.
    */
   async removeLogs(paths: readonly string[]): Promise<string[]> {
+    return this.removeFrom('logs', paths);
+  }
+
+  /** As removeLogs, in the banners bucket. */
+  async removeBanners(paths: readonly string[]): Promise<string[]> {
+    return this.removeFrom('banners', paths);
+  }
+
+  private async removeFrom(bucket: 'logs' | 'banners', paths: readonly string[]): Promise<string[]> {
     if (paths.length === 0) return [];
-    const { error } = await this.db.storage.from('logs').remove([...paths]);
+    const { error } = await this.db.storage.from(bucket).remove([...paths]);
     return error === null ? [...paths] : [];
   }
 
@@ -172,20 +188,42 @@ export class SupabaseServerStore implements ServerStore {
     await data('clear_log_paths', this.db.rpc('clear_log_paths', { p_refs: refs.map((x) => ({ user_id: x.userId, run_id: x.runId })) }));
   }
 
-  /** list-v2, flat (no folders). */
   async listLogs(prefix: string, cursor: string | null, limit: number): Promise<{ logs: { path: string; at: number }[]; next: string | null }> {
+    const { objects, next } = await this.listBucket('logs', prefix, cursor, limit);
+    return { logs: objects, next };
+  }
+
+  async listBanners(prefix: string, cursor: string | null, limit: number): Promise<{ banners: { path: string; at: number }[]; next: string | null }> {
+    const { objects, next } = await this.listBucket('banners', prefix, cursor, limit);
+    return { banners: objects, next };
+  }
+
+  /** list-v2, flat (no folders). */
+  private async listBucket(bucket: 'logs' | 'banners', prefix: string, cursor: string | null, limit: number): Promise<{ objects: { path: string; at: number }[]; next: string | null }> {
     const { data, error } = await this.db.storage
-      .from('logs')
+      .from(bucket)
       .listV2({ prefix, limit, sortBy: { column: 'name', order: 'asc' }, ...(cursor === null ? {} : { cursor }) });
-    if (error) throw new DbError('list_logs', '', error.message);
-    const logs = data.objects.flatMap((o) => {
+    if (error) throw new DbError(`list_${bucket}`, '', error.message);
+    const objects = data.objects.flatMap((o) => {
       // The whole path is the key where storage gives one (its name may then be the last segment).
       const path: unknown = o.key ?? o.name;
       if (typeof path !== 'string' || !path.startsWith(prefix)) return [];
       // The later of its creation and its last overwrite; NaN when either does not parse.
       return [{ path, at: Math.max(Date.parse(o.created_at), Date.parse(o.updated_at)) }];
     });
-    return { logs, next: data.hasNext && data.nextCursor ? data.nextCursor : null };
+    return { objects, next: data.hasNext && data.nextCursor ? data.nextCursor : null };
+  }
+
+  /** In batches of IDS_BATCH; an id that is no UUID has no profile. */
+  async withProfile(userIds: readonly string[]): Promise<string[]> {
+    const ids = [...new Set(userIds.filter((id) => UUID.test(id)))];
+    const found = new Set<unknown>();
+    for (let i = 0; i < ids.length; i += IDS_BATCH) {
+      const rows = await data('withProfile', this.db.from('profiles').select('id').in('id', ids.slice(i, i + IDS_BATCH)));
+      if (!Array.isArray(rows)) throw new DbError('withProfile', '', 'an answer that is no list of profiles');
+      for (const r of rows as { id?: unknown }[]) found.add(r.id);
+    }
+    return userIds.filter((id) => found.has(id));
   }
 
   /**

@@ -121,7 +121,7 @@ export class FakeServerStore implements ServerStore {
     return own ? { rank: own.rank, total: all.length } : null;
   }
 
-  /** The player's logs, then the user and every row of theirs (the database's cascade). */
+  /** The player's logs and banner, then the user and every row of theirs (the database's cascade). */
   async deleteUser(userId: string): Promise<boolean> {
     const s = this.read();
     if (!s.users.some((u) => u.id === userId)) return false;
@@ -132,6 +132,7 @@ export class FakeServerStore implements ServerStore {
       ...s,
       logs: keep(s.logs),
       logsAt: keep(s.logsAt),
+      banners: keep(s.banners ?? {}),
       users: s.users.filter((u) => u.id !== userId),
       profiles: s.profiles.filter((p) => p.id !== userId),
       runs: others(s.runs),
@@ -205,6 +206,30 @@ export class FakeServerStore implements ServerStore {
   async logsInUse(paths: readonly string[]): Promise<string[]> {
     const named = new Set(this.read().runs.map((r) => r.logPath));
     return paths.filter((path) => named.has(path));
+  }
+
+  async listBanners(prefix: string, cursor: string | null, limit: number): Promise<{ banners: { path: string; at: number }[]; next: string | null }> {
+    const banners = this.read().banners ?? {};
+    const paths = Object.keys(banners)
+      .filter((path) => path.startsWith(prefix) && (cursor === null || path > cursor))
+      .sort(cmp);
+    const page = paths.slice(0, Math.max(limit, 0));
+    const next = paths.length > page.length && page.length > 0 ? page[page.length - 1] : null;
+    return { banners: page.map((path) => ({ path, at: banners[path].at })), next };
+  }
+
+  /** Every path given is gone afterwards. */
+  async removeBanners(paths: readonly string[]): Promise<string[]> {
+    const s = this.read();
+    const banners = { ...s.banners };
+    for (const path of paths) delete banners[path];
+    this.write({ ...s, banners });
+    return [...paths];
+  }
+
+  async withProfile(userIds: readonly string[]): Promise<string[]> {
+    const ids = new Set(this.read().profiles.map((p) => p.id));
+    return userIds.filter((id) => ids.has(id));
   }
 }
 

@@ -3,8 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { FAKE_FLAG_KEY, FAKE_STATE_KEY } from '../src/account/client';
 import { fixtureState } from '../src/account/fake/fixtures';
-import { PROVIDER_USERS, emptyState, type FakeRun, type FakeState } from '../src/account/fake/state';
-import type { OwnProfile } from '../src/account/profile';
+import { PROVIDER_USERS, emptyState, type FakeRun, type FakeState, type StoredProfile } from '../src/account/fake/state';
 import { encodeLog } from '../src/account/wire';
 import { resolveParams, type RunConfig } from '../src/sim';
 import { summary } from './history-seed';
@@ -33,9 +32,9 @@ export async function useFake(page: Page, state?: Partial<FakeState>): Promise<v
  * signing out and in again with discord returns to the same player. An avatar is stored as the
  * database would, normalised to its href.
  */
-export function signedIn(handle: string, over: Partial<OwnProfile> = {}): Partial<FakeState> {
+export function signedIn(handle: string, over: Partial<StoredProfile> = {}): Partial<FakeState> {
   const avatarUrl = over.avatarUrl ? new URL(over.avatarUrl).href : null;
-  const profile: OwnProfile & { banned: boolean } = {
+  const profile: StoredProfile = {
     id: PROVIDER_USERS.discord,
     handle,
     bio: '',
@@ -90,4 +89,72 @@ export function asPlayer(state: FakeState, handle: string): FakeState {
   const p = state.profiles.find((x) => x.handle === handle);
   if (!p) throw new Error(`no fixture player ${handle}`);
   return { ...state, session: p.id };
+}
+
+/**
+ * An image drawn in the page and encoded as `type`, for a banner upload: a dusk over hills, or
+ * `bright`, a pale noon sky (to test the head's text over a light picture). The page may be
+ * about:blank.
+ */
+export async function drawnImage(page: Page, type: 'image/png' | 'image/jpeg' | 'image/webp', width = 1500, height = 500, look: 'dusk' | 'bright' = 'dusk'): Promise<Buffer> {
+  const base64 = await page.evaluate(
+    async ([type, width, height, look]) => {
+      const c = new OffscreenCanvas(width, height);
+      const g = c.getContext('2d')!;
+      const sky = g.createLinearGradient(0, 0, 0, height);
+      const stops = look === 'dusk' ? ['#1d1b3a', '#5b3a72', '#d9735b', '#f2b36b'] : ['#cfe6ff', '#eaf4ff', '#ffffff', '#fff6dd'];
+      stops.forEach((col, i) => sky.addColorStop(i / (stops.length - 1), col));
+      g.fillStyle = sky;
+      g.fillRect(0, 0, width, height);
+      // The sun, low over the hills.
+      const sun = g.createRadialGradient(width * 0.68, height * 0.7, 0, width * 0.68, height * 0.7, height * 0.5);
+      sun.addColorStop(0, look === 'dusk' ? 'rgba(255,214,150,0.95)' : 'rgba(255,255,240,1)');
+      sun.addColorStop(1, 'rgba(255,214,150,0)');
+      g.fillStyle = sun;
+      g.fillRect(0, 0, width, height);
+      // Three ranges of hills, nearer ones darker.
+      const ranges = look === 'dusk' ? ['#3b2b4f', '#2a2140', '#17142a'] : ['#d6e4d0', '#bcd3b4', '#a3c299'];
+      ranges.forEach((col, i) => {
+        g.fillStyle = col;
+        g.beginPath();
+        g.moveTo(0, height);
+        const base = height * (0.62 + i * 0.12);
+        for (let x = 0; x <= width; x += width / 60) {
+          const y = base - Math.sin(x / (width / (3 + i * 2)) + i * 1.7) * height * 0.08 - Math.sin(x / (width / (11 + i))) * height * 0.03;
+          g.lineTo(x, y);
+        }
+        g.lineTo(width, height);
+        g.closePath();
+        g.fill();
+      });
+      if (look === 'dusk') {
+        // A few stars in the upper sky.
+        g.fillStyle = 'rgba(255,255,255,0.8)';
+        for (let i = 0; i < 70; i++) {
+          const x = (Math.sin(i * 91.7) * 0.5 + 0.5) * width;
+          const y = (Math.sin(i * 47.3) * 0.5 + 0.5) * height * 0.4;
+          g.fillRect(x, y, 2, 2);
+        }
+      }
+      const blob = await c.convertToBlob({ type, quality: 0.9 });
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      let bin = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      return btoa(bin);
+    },
+    [type, width, height, look] as const,
+  );
+  return Buffer.from(base64, 'base64');
+}
+
+/** `state` with `bytes` stored as `handle`'s custom banner (of `ext`), chosen. */
+export function withCustomBanner(state: FakeState, handle: string, bytes: Buffer, ext: 'png' | 'jpg' | 'webp' = 'webp', at = Date.now()): FakeState {
+  const p = state.profiles.find((x) => x.handle === handle);
+  if (!p) throw new Error(`no player ${handle}`);
+  const type = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' }[ext];
+  return {
+    ...state,
+    profiles: state.profiles.map((x) => (x.id === p.id ? { ...x, bannerChoice: 'custom' } : x)),
+    banners: { ...state.banners, [`${p.id}/banner.${ext}`]: { type, data: bytes.toString('base64'), at } },
+  };
 }

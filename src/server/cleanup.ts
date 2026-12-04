@@ -4,7 +4,11 @@
 // objects actually removed, so a removal that fails is tried again the next day. Then one shard of
 // the bucket is swept for logs no run names, which a request that died between its run's write and
 // its log's upload, or an account deleted while a submission was on its way, leaves behind.
+// cleanupBanners sweeps the same shard of the banners bucket for custom banners whose player has no
+// profile: an account deleted while an upload was on its way, or an upload by a player who never
+// claimed a handle.
 
+import { bannerOwner } from '../account/bannerUpload';
 import { periodStart } from '../account/periods';
 import type { ServerDeps } from './store';
 
@@ -49,6 +53,40 @@ export async function cleanupLogs(deps: ServerDeps): Promise<{ removed: number; 
       const orphans = old.filter((path) => !named.has(path));
       if (orphans.length > 0) {
         const n = (await store.removeLogs(orphans)).length;
+        removed += n;
+        failed += orphans.length - n;
+      }
+    }
+    if (next === null) break;
+    cursor = next;
+  }
+  return { removed, failed };
+}
+
+/**
+ * One shard of the banners bucket (orphanShard of `startedAt`), page by page while the cleanup that
+ * started at `startedAt` is within ORPHAN_BUDGET_MS (the first page always): each banner at least
+ * ORPHAN_AGE_MS old whose player has no profile is removed. A path that is no banner's
+ * (`<user id>/banner.<ext>`) is left alone: the bucket's policies let no player write one.
+ */
+export async function cleanupBanners(deps: ServerDeps, startedAt: number): Promise<{ removed: number; failed: number }> {
+  const { store } = deps;
+  const now = deps.now();
+  let removed = 0;
+  let failed = 0;
+  let cursor: string | null = null;
+  for (let page = 0; page < ORPHAN_PAGES && (page === 0 || deps.now() - startedAt < ORPHAN_BUDGET_MS); page++) {
+    const { banners, next }: Awaited<ReturnType<typeof store.listBanners>> = await store.listBanners(orphanShard(startedAt), cursor, CLEANUP_BATCH);
+    const old = banners.flatMap((b) => {
+      const owner = bannerOwner(b.path);
+      // An unknown time (NaN) is never old enough.
+      return owner !== null && b.at <= now - ORPHAN_AGE_MS ? [{ path: b.path, owner }] : [];
+    });
+    if (old.length > 0) {
+      const players = new Set(await store.withProfile([...new Set(old.map((b) => b.owner))]));
+      const orphans = old.filter((b) => !players.has(b.owner)).map((b) => b.path);
+      if (orphans.length > 0) {
+        const n = (await store.removeBanners(orphans)).length;
         removed += n;
         failed += orphans.length - n;
       }

@@ -255,6 +255,33 @@ describe('supabase server store', () => {
     await expect(down.listLogs('0', null, 500)).rejects.toThrow('list_logs');
   });
 
+  it('listBanners pages the banners bucket as listLogs pages the logs; removeBanners deletes from it', async () => {
+    const object = { name: `${ME}/banner.png`, id: 'x', created_at: '2026-12-01T00:00:00.000Z', updated_at: '2026-12-01T02:00:00.000Z', last_accessed_at: null, metadata: null };
+    const { store, sent } = rig((s) => (s.method === 'DELETE' ? { status: 200, body: [] } : { status: 200, body: { hasNext: false, folders: [], objects: [object] } }));
+    expect(await store.listBanners('1', null, 500)).toEqual({ banners: [{ path: `${ME}/banner.png`, at: Date.parse('2026-12-01T02:00:00.000Z') }], next: null });
+    expect([sent[0].url.pathname, json(sent[0])]).toEqual(['/storage/v1/object/list-v2/banners', { prefix: '1', limit: 500, sortBy: { column: 'name', order: 'asc' } }]);
+    expect(await store.removeBanners([`${ME}/banner.png`])).toEqual([`${ME}/banner.png`]);
+    expect([sent[1].method, sent[1].url.pathname, json(sent[1])]).toEqual(['DELETE', '/storage/v1/object/banners', { prefixes: [`${ME}/banner.png`] }]);
+    const { store: down } = rig(() => ({ status: 500, body: { statusCode: '500', error: 'internal', message: 'down' } }));
+    await expect(down.listBanners('0', null, 500)).rejects.toThrow('list_banners');
+    expect(await down.removeBanners([`${ME}/banner.png`])).toEqual([]);
+  });
+
+  it('withProfile asks for the ids with a profile, 100 at a time; an id that is no UUID has none', async () => {
+    const ids = Array.from({ length: 150 }, (_, i) => `${String(i).padStart(8, '0')}-1111-4111-8111-111111111111`);
+    const { store, sent } = rig((s) => {
+      const asked = s.url.searchParams.get('id')!.slice(4, -1).split(',');
+      return { status: 200, body: asked.filter((id) => Number(id.slice(0, 8)) % 2 === 0).map((id) => ({ id })) };
+    });
+    expect(await store.withProfile([...ids, 'nope'])).toEqual(ids.filter((_, i) => i % 2 === 0));
+    expect(sent.map((s) => [s.url.pathname, s.url.searchParams.get('select'), s.url.searchParams.get('id')!.split(',').length])).toEqual([
+      ['/rest/v1/profiles', 'id', 100],
+      ['/rest/v1/profiles', 'id', 50],
+    ]);
+    expect(await store.withProfile(['nope'])).toEqual([]);
+    expect(sent).toHaveLength(2);
+  });
+
   it('logsInUse reads the log paths of the runs of the users the paths span, page by page until a page is empty', async () => {
     const THEM = '99999999-9999-4999-8999-999999999999';
     const mine = `${ME}/${RUN}.avl.gz`;
@@ -282,11 +309,14 @@ describe('supabase server store', () => {
     await expect(odd.logsInUse([mine])).rejects.toThrow('logsInUse');
   });
 
-  it('deleteUser removes every log under the player, then the auth user; false when the user is gone', async () => {
+  it('deleteUser removes the player\'s banner and every log under them, then the auth user; false when the user is gone', async () => {
     const paths = [`${ME}/${RUN}.avl.gz`, `${ME}/${TICKET}.avl.gz`];
+    const banners = [`${ME}/banner.png`, `${ME}/banner.jpg`, `${ME}/banner.webp`];
     let authStatus = 200;
     let removeStatus = 200;
+    let bannerStatus = 200;
     const { store, sent } = rig((s) => {
+      if (s.url.pathname === '/storage/v1/object/banners') return { status: bannerStatus, body: bannerStatus === 200 ? [] : { statusCode: '500', error: 'internal', message: 'down' } };
       if (s.url.pathname === '/storage/v1/object/list-v2/logs') {
         const objects = paths.map((name) => ({ name, id: name, created_at: '2026-12-01T00:00:00.000Z', updated_at: '2026-12-01T00:00:00.000Z', last_accessed_at: '2026-12-01T00:00:00.000Z', metadata: null }));
         return { status: 200, body: { hasNext: false, folders: [], objects } };
@@ -295,15 +325,16 @@ describe('supabase server store', () => {
       return { status: authStatus, body: authStatus === 200 ? { id: ME, aud: 'authenticated', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' } : { code: 'user_not_found', msg: 'User not found' } };
     });
     expect(await store.deleteUser(ME)).toBe(true);
-    expect(json(sent[0])).toMatchObject({ prefix: `${ME}/` });
-    expect([sent[1].method, sent[1].url.pathname, json(sent[1])]).toEqual(['DELETE', '/storage/v1/object/logs', { prefixes: paths }]);
+    expect([sent[0].method, sent[0].url.pathname, json(sent[0])]).toEqual(['DELETE', '/storage/v1/object/banners', { prefixes: banners }]);
+    expect(json(sent[1])).toMatchObject({ prefix: `${ME}/` });
+    expect([sent[2].method, sent[2].url.pathname, json(sent[2])]).toEqual(['DELETE', '/storage/v1/object/logs', { prefixes: paths }]);
     // auth-js reads the user before it deletes it (supabase-js issue 2751); nothing of it is kept.
-    expect(sent.slice(2).map((s) => [s.method, s.url.pathname])).toEqual([
+    expect(sent.slice(3).map((s) => [s.method, s.url.pathname])).toEqual([
       ['GET', `/auth/v1/admin/users/${ME}`],
       ['DELETE', `/auth/v1/admin/users/${ME}`],
     ]);
-    expect(json(sent[3])).toEqual({ should_soft_delete: false });
-    expect(sent[3].headers.get('authorization')).toBe(`Bearer ${SECRET}`);
+    expect(json(sent[4])).toEqual({ should_soft_delete: false });
+    expect(sent[4].headers.get('authorization')).toBe(`Bearer ${SECRET}`);
 
     authStatus = 404;
     expect(await store.deleteUser(ME)).toBe(false);
@@ -313,7 +344,14 @@ describe('supabase server store', () => {
     authStatus = 200;
     const before = sent.length;
     await expect(store.deleteUser(ME)).rejects.toThrow('deleteUser');
-    expect(sent.slice(before).map((s) => s.url.pathname)).toEqual(['/storage/v1/object/list-v2/logs', '/storage/v1/object/logs']);
+    expect(sent.slice(before).map((s) => s.url.pathname)).toEqual(['/storage/v1/object/banners', '/storage/v1/object/list-v2/logs', '/storage/v1/object/logs']);
+
+    // A banner that could not be removed stops it before anything else.
+    removeStatus = 200;
+    bannerStatus = 500;
+    const then = sent.length;
+    await expect(store.deleteUser(ME)).rejects.toThrow('deleteUser');
+    expect(sent.slice(then).map((s) => s.url.pathname)).toEqual(['/storage/v1/object/banners']);
   });
 });
 

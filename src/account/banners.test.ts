@@ -54,7 +54,7 @@ describe('bannerAllowed', () => {
     expect(bannerAllowed('first-flicks', [at(1), at(1, board('flicks', 15000))])).toBe(true);
   });
 
-  it('custom: never, until Task 28', () => {
+  it('custom: never by placements (the profile read decides it by the upload)', () => {
     expect(bannerAllowed(CUSTOM_BANNER, [at(1)])).toBe(false);
   });
 });

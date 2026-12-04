@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeServerStore } from '../account/fake/server';
 import { emptyState, type FakeRun, type FakeState } from '../account/fake/state';
 import { RULES_VERSION } from '../sim';
-import { CLEANUP_BATCH, ORPHAN_AGE_MS, ORPHAN_BUDGET_MS, ORPHAN_PAGES, cleanupLogs, orphanShard } from './cleanup';
+import { CLEANUP_BATCH, ORPHAN_AGE_MS, ORPHAN_BUDGET_MS, ORPHAN_PAGES, cleanupBanners, cleanupLogs, orphanShard } from './cleanup';
 import { logPath } from './runs';
 import type { ServerDeps, ServerStore } from './store';
 
@@ -226,6 +226,80 @@ describe('cleanupLogs', () => {
   });
 });
 
+describe('cleanupBanners', () => {
+  const P1 = '01111111-1111-4111-8111-111111111111';
+  const P2 = '02222222-2222-4222-8222-222222222222';
+  const P3 = '03333333-3333-4333-8333-333333333333';
+  const F1 = 'f1111111-1111-4111-8111-111111111111';
+  /** A banner of `userId` stored at `path`'s extension, written `ageMs` before `at`. */
+  const banner = (userId: string, ext: string, at: number, ageMs: number) => {
+    const path = `${userId}/banner.${ext}`;
+    state.banners[path] = { type: 'image/png', data: 'AA==', at: at - ageMs };
+    return path;
+  };
+  const profile = (id: string) =>
+    state.profiles.push({
+      id,
+      handle: `p_${id.slice(0, 6)}`,
+      avatarUrl: null,
+      bio: '',
+      country: null,
+      socials: {},
+      setup: null,
+      finder: null,
+      bannerChoice: 'custom',
+      createdAt: new Date(NOW).toISOString(),
+      showSetup: true,
+      showFinder: true,
+      handleChangedAt: null,
+      banned: id === P3,
+    });
+
+  it(`removes a banner whose player has no profile once it is ${ORPHAN_AGE_MS / 60_000} minutes old, on its shard's day`, async () => {
+    const at = dayOf('0', NOW);
+    profile(P1);
+    profile(P3);
+    const kept = banner(P1, 'png', at, 2 * ORPHAN_AGE_MS);
+    // A banned player keeps a profile, and their banner.
+    const banned = banner(P3, 'webp', at, 2 * ORPHAN_AGE_MS);
+    const gone = banner(P2, 'jpg', at, ORPHAN_AGE_MS + 1);
+    const young = banner(P2, 'webp', at, ORPHAN_AGE_MS - 60_000);
+    const otherShard = banner(F1, 'png', at, 2 * ORPHAN_AGE_MS);
+    // No banner's path: never touched.
+    state.banners[`${P2}/x.png`] = { type: 'image/png', data: 'AA==', at: 0 };
+
+    expect(await cleanupBanners(depsOver(fakeStore(), at), at)).toEqual({ removed: 1, failed: 0 });
+    expect(Object.keys(state.banners).sort()).toEqual([kept, banned, young, otherShard, `${P2}/x.png`].sort());
+    expect(state.banners[gone]).toBeUndefined();
+
+    expect(await cleanupBanners(depsOver(fakeStore(), dayOf('f', at)), dayOf('f', at))).toEqual({ removed: 1, failed: 0 });
+    expect(state.banners[otherShard]).toBeUndefined();
+  });
+
+  it('a removal that fails is counted; pages stop at the budget but the first always runs', async () => {
+    const at = dayOf('0', NOW);
+    for (let i = 0; i < CLEANUP_BATCH + 10; i++) banner(`0${String(i).padStart(7, '0')}-1111-4111-8111-111111111111`, 'png', at, 2 * ORPHAN_AGE_MS);
+    let t = at + ORPHAN_BUDGET_MS;
+    class Failing extends FakeServerStore {
+      override removeBanners(paths: readonly string[]): Promise<string[]> {
+        return super.removeBanners(paths.slice(1));
+      }
+      override async listBanners(prefix: string, cursor: string | null, limit: number) {
+        t += 1000;
+        return super.listBanners(prefix, cursor, limit);
+      }
+    }
+    const store = new Failing(
+      () => state,
+      (s) => void (state = s),
+    );
+    const list = vi.spyOn(store, 'listBanners');
+    expect(await cleanupBanners({ ...depsOver(store, at), now: () => t }, at)).toEqual({ removed: CLEANUP_BATCH - 1, failed: 1 });
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(Object.keys(state.banners)).toHaveLength(11);
+  });
+});
+
 describe('the scheduled function', () => {
   it('answers 503 without the server keys, and the counts with them', async () => {
     const { default: scheduled, config } = await import('../../netlify/functions/cleanup-logs.mjs');
@@ -239,8 +313,8 @@ describe('the scheduled function', () => {
     deps = depsOver(fakeStore(), NOW);
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     const on = await scheduled();
-    expect([on.status, await on.json()]).toEqual([200, { removed: 1, failed: 0 }]);
-    expect(log).toHaveBeenCalledWith('cleanup-logs', '{"removed":1,"failed":0}');
+    expect([on.status, await on.json()]).toEqual([200, { removed: 1, failed: 0, banners: { removed: 0, failed: 0 } }]);
+    expect(log).toHaveBeenCalledWith('cleanup-logs', '{"removed":1,"failed":0,"banners":{"removed":0,"failed":0}}');
     log.mockRestore();
     expect(stored(stale)).toBe(false);
   });

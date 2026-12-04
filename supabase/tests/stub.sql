@@ -1,11 +1,13 @@
 -- What Supabase provides before our migrations run, for the PGlite tests only. Never applied to a
 -- real project.
 --
--- Not modelled: storage holds only the columns our policies read, and the real storage API is not
--- here at all: how it reads an object for a download (as the reader's role, through the policies on
--- storage.objects), and any check of storage.buckets it makes on the way, are untested here; Task
--- 24 verifies a log download live (a counted run's log opens to anon, a held one does not). There
--- is no statement_timeout either, so a slow query that Supabase would cut off passes here.
+-- Not modelled: storage holds only the columns our policies and functions read, and the real
+-- storage API is not here at all: how it reads an object for a download (as the reader's role,
+-- through the policies on storage.objects), and its checks of storage.buckets on an upload
+-- (file_size_limit, allowed_mime_types), are untested here; Task 24 verifies a log download and a
+-- banner upload live (a counted run's log opens to anon, a held one does not; a banner past the
+-- limits is refused). There is no statement_timeout either, so a slow query that Supabase would cut
+-- off passes here.
 
 create role anon nologin noinherit;
 create role authenticated nologin noinherit;
@@ -21,16 +23,59 @@ create function auth.uid() returns uuid
 
 -- storage: buckets and objects as Supabase ships them: row-level security on, with no policy, and
 -- every privilege granted to the API roles, so a client reaches exactly the rows a policy opens.
+-- The columns our policies and functions read, with Supabase's types and defaults; the unique
+-- (bucket_id, name) index (bucketid_objname) and the trigger that moves updated_at on every update
+-- (update_objects_updated_at, which an upsert over an object fires); and the path helpers policies
+-- call, foldername and filename, as the storage API's migrations define them.
 create schema storage;
 grant usage on schema storage to anon, authenticated, service_role;
-create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint);
+create table storage.buckets (
+  id text primary key,
+  name text not null,
+  public boolean default false,
+  file_size_limit bigint,
+  allowed_mime_types text[]
+);
 create table storage.objects (
   id uuid primary key default gen_random_uuid(),
   bucket_id text references storage.buckets (id),
   name text,
   owner uuid,
-  created_at timestamptz default now()
+  created_at timestamptz default now(),
+  updated_at timestamptz default now(),
+  metadata jsonb
 );
+create unique index bucketid_objname on storage.objects using btree (bucket_id, name);
+create function storage.update_updated_at_column() returns trigger
+  language plpgsql
+  as $$
+begin
+  new.updated_at = now();
+  return new;
+end;
+$$;
+create trigger update_objects_updated_at before update on storage.objects
+  for each row execute function storage.update_updated_at_column();
+create function storage.foldername(name text) returns text[]
+  language plpgsql immutable
+  as $$
+declare
+  _parts text[];
+begin
+  select string_to_array(name, '/') into _parts;
+  return _parts[1:array_length(_parts, 1) - 1];
+end
+$$;
+create function storage.filename(name text) returns text
+  language plpgsql immutable
+  as $$
+declare
+  _parts text[];
+begin
+  select string_to_array(name, '/') into _parts;
+  return _parts[array_length(_parts, 1)];
+end
+$$;
 alter table storage.buckets enable row level security;
 alter table storage.objects enable row level security;
 grant all on storage.buckets, storage.objects to anon, authenticated, service_role;

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { BestRow, BoardRow, ProfilePage, PublicRun, RecentRow, Res } from '../../src/account/backend';
 import { BANNERS, CUSTOM_BANNER, type BannerId } from '../../src/account/banners';
+import { BANNER_EXTS, bannerPath, type BannerExt } from '../../src/account/bannerUpload';
 import { BOARDS, PAGE_SIZE, type Board } from '../../src/account/boards';
 import { FAKE_STATE_KEY } from '../../src/account/client';
 import { FakeBackend } from '../../src/account/fake/backend';
@@ -53,6 +54,7 @@ const SERVICE_CALLS = [
 /** Functions nobody calls through the API: the trigger functions (the service role keeps Supabase's default grant on them) and the internal ones. */
 const TRIGGER_FUNCTIONS = ['docs_keep_newest()', 'docs_quota()', 'profiles_handle()', 'runs_quota()', 'stamp_updated_at()'];
 const INTERNAL_FUNCTIONS = [
+  'banner_file(uuid)',
   'banner_shown(uuid,text,boolean)',
   'banners()',
   'board_ranked(text,integer,timestamp with time zone)',
@@ -138,6 +140,7 @@ function profilePageOf(v: Row | null): ProfilePage | null {
       setup: v.setup as ProfilePage['profile']['setup'],
       finder: v.finder as ProfilePage['profile']['finder'],
       banner: v.banner as ProfilePage['profile']['banner'],
+      bannerFile: (v.banner_file ?? null) as ProfilePage['profile']['bannerFile'],
       createdAt: iso(v.created_at),
     },
     runs: v.runs as number,
@@ -424,16 +427,112 @@ describe('functions', () => {
       expect(await shown({ ...s, runs: [...s.runs, runOf(s, top.userId, GRID60, top.score + 2, 0)] }, p.handle)).toBeNull();
     }, 60_000);
 
-    it('custom shows nothing yet, hidden or not; a banned player shows no page at all', async () => {
+    /** `s` with a banner of `ext` stored for `userId`, written `at`. */
+    const upload = (s: FakeState, userId: string, ext: BannerExt, at: number): FakeState => ({
+      ...s,
+      banners: { ...s.banners, [bannerPath(userId, ext)]: { type: 'image/png', data: 'AA==', at } },
+    });
+    const choose = (s: FakeState, id: string, over: Partial<FakeState['profiles'][number]>): FakeState => ({
+      ...s,
+      profiles: s.profiles.map((x) => (x.id === id ? { ...x, ...over } : x)),
+    });
+
+    it('custom shows while the upload exists and is not hidden; a banned player shows no page at all', async () => {
       const base = fixtureState(FIXTURE_NOW);
       const demo = base.profiles.find((x) => x.handle === 'demo')!;
+      const at = FIXTURE_NOW - 5 * DAY_MS + 123;
+      // Chosen, nothing uploaded: none, hidden or not.
       for (const bannerHidden of [false, true]) {
-        const s: FakeState = { ...base, profiles: base.profiles.map((x) => (x.id === demo.id ? { ...x, bannerChoice: CUSTOM_BANNER, bannerHidden } : x)) };
-        expect(await shown(s, 'demo')).toBeNull();
+        expect(await shown(choose(base, demo.id, { bannerChoice: CUSTOM_BANNER, bannerHidden }), 'demo')).toBeNull();
       }
+      const s = choose(upload(base, demo.id, 'webp', at), demo.id, { bannerChoice: CUSTOM_BANNER });
+      expect(await shown(s, 'demo')).toBe(CUSTOM_BANNER);
+      expect((await one<Row>(ANON, `select public.profile_page('demo') as v`)).banner_file).toEqual({ ext: 'webp', v: at });
+      expect(data(await fakeOf(s).profile('demo'))!.profile.bannerFile).toEqual({ ext: 'webp', v: at });
+      // Hidden by the owner: none, and no file named.
+      const hidden = choose(s, demo.id, { bannerHidden: true });
+      expect(await shown(hidden, 'demo')).toBeNull();
+      expect((await one<Row>(ANON, `select public.profile_page('demo') as v`)).banner_file).toBeNull();
+      // Uploaded, but another banner chosen: that one shows, and no file is named.
+      expect(await shown(choose(s, demo.id, { bannerChoice: 'grid' }), 'demo')).toBe('grid');
+      expect((await one<Row>(ANON, `select public.profile_page('demo') as v`)).banner_file).toBeNull();
+
       const banned = base.profiles.find((x) => x.banned)!;
-      expect(await shown({ ...base, profiles: base.profiles.map((x) => (x.id === banned.id ? { ...x, bannerChoice: 'grid' } : x)) }, banned.handle)).toBeNull();
+      expect(await shown(choose(upload(base, banned.id, 'png', at), banned.id, { bannerChoice: CUSTOM_BANNER }), banned.handle)).toBeNull();
+      expect(await shown(choose(base, banned.id, { bannerChoice: 'grid' }), banned.handle)).toBeNull();
     }, 60_000);
+
+    it('only the player\'s own three names count, the newest of them; the time moves on with an upsert', async () => {
+      const base = fixtureState(FIXTURE_NOW);
+      const demo = base.profiles.find((x) => x.handle === 'demo')!;
+      const quiet = base.profiles.find((x) => x.handle === 'quiet')!;
+      const s = choose(base, demo.id, { bannerChoice: CUSTOM_BANNER });
+      await db.reset();
+      await loadState(db, s);
+      const page = () => one<Row>(ANON, `select public.profile_page('demo') as v`);
+      // Not the player's names: another file in their folder, a file in another bucket, another player's banner.
+      await db.sql(`insert into storage.objects (bucket_id, name) values ('banners', $1), ('banners', $2), ('logs', $3), ('banners', $4)`, [
+        `${demo.id}/other.png`,
+        `${demo.id}/banner.gif`,
+        `${demo.id}/banner.png`,
+        bannerPath(quiet.id, 'png'),
+      ]);
+      expect((await page()).banner).toBeNull();
+      // Two of theirs (as between an upload and the removal of the other): the newer is theirs.
+      await db.sql(`insert into storage.objects (bucket_id, name, created_at, updated_at) values ('banners', $1, $3, $3), ('banners', $2, $4, $4)`, [
+        bannerPath(demo.id, 'png'),
+        bannerPath(demo.id, 'jpg'),
+        new Date(FIXTURE_NOW - 2000).toISOString(),
+        new Date(FIXTURE_NOW - 1000).toISOString(),
+      ]);
+      expect(await page()).toMatchObject({ banner: 'custom', banner_file: { ext: 'jpg', v: FIXTURE_NOW - 1000 } });
+      // An upsert over the png (storage's on conflict update): its time moves on, and it is the newest.
+      await db.sql(
+        `insert into storage.objects (bucket_id, name) values ('banners', $1)
+         on conflict (bucket_id, name) do update set metadata = '{"size":1}'`,
+        [bannerPath(demo.id, 'png')],
+      );
+      const after = (await page()).banner_file as { ext: string; v: number };
+      expect(after.ext).toBe('png');
+      expect(after.v).toBeGreaterThan(FIXTURE_NOW - 1000);
+    }, 60_000);
+
+    it('own_banner: the signed-in player\'s upload, hidden or not; nobody else\'s; not for anon', async () => {
+      const base = fixtureState(FIXTURE_NOW);
+      const demo = base.profiles.find((x) => x.handle === 'demo')!;
+      const quiet = base.profiles.find((x) => x.handle === 'quiet')!;
+      const at = FIXTURE_NOW - 1000;
+      await db.reset();
+      await loadState(db, choose(upload(base, demo.id, 'png', at), demo.id, { bannerChoice: CUSTOM_BANNER, bannerHidden: true }));
+      expect(await one(user(demo.id), `select public.own_banner() as v`)).toEqual({ ext: 'png', v: at });
+      expect(await one(user(quiet.id), `select public.own_banner() as v`)).toBeNull();
+      await expect(as(ANON, `select public.own_banner()`)).rejects.toThrow(DENIED);
+      // The profile read shows none: it is hidden.
+      expect((await one<Row>(ANON, `select public.profile_page('demo') as v`)).banner).toBeNull();
+    }, 60_000);
+
+    it('custom uploads: sql and the fake agree for every player', async () => {
+      const base = fixtureState(FIXTURE_NOW);
+      let s: FakeState = { ...base, profiles: base.profiles.map((p) => ({ ...p, bannerChoice: CUSTOM_BANNER })) };
+      // Every fourth player uploads, every third of those hidden; every fifth uploads but chose another.
+      base.profiles.forEach((p, i) => {
+        if (i % 4 === 0) s = upload(s, p.id, BANNER_EXTS[i % 3], FIXTURE_NOW - i * 1000);
+        if (i % 12 === 0) s = choose(s, p.id, { bannerHidden: true });
+        if (i % 5 === 0) s = choose(s, p.id, { bannerChoice: 'grid' });
+      });
+      await db.reset();
+      await loadState(db, s);
+      const fake = fakeOf(s);
+      let custom = 0;
+      for (const p of s.profiles) {
+        const want = data(await fake.profile(p.handle));
+        expect([p.handle, profilePageOf(await one(ANON, `select public.profile_page($1) as v`, [p.handle]))]).toEqual([p.handle, want]);
+        if (want?.profile.banner === CUSTOM_BANNER) custom++;
+      }
+      // Not vacuous.
+      expect(custom).toBeGreaterThan(10);
+      expect(custom).toBeLessThan(s.profiles.length / 4);
+    }, 120_000);
   });
 
   it('activity buckets by utc day and clamps a run\'s time to [2026-01-01, now + 1 day]', async () => {
@@ -966,8 +1065,9 @@ describe('functions', () => {
     if (process.env.BANNER_TIMINGS) console.log(JSON.stringify({ ranks: players.map((p) => p.rank), timings }));
   }, 300_000);
 
-  it('the logs bucket exists and is private', async () => {
-    expect(await db.sql(`select id, name, public, file_size_limit from storage.buckets`)).toEqual([
+  it('the logs bucket exists and is private; the banners bucket is public', async () => {
+    expect(await db.sql(`select id, name, public, file_size_limit from storage.buckets order by id`)).toEqual([
+      { id: 'banners', name: 'banners', public: true, file_size_limit: 1048576 },
       { id: 'logs', name: 'logs', public: false, file_size_limit: 4194304 },
     ]);
   });

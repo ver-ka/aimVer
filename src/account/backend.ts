@@ -3,6 +3,7 @@
 
 import type { DrillId } from '../sim';
 import type { RunSummary } from '../store';
+import type { BannerFile } from './bannerUpload';
 import type { Board } from './boards';
 import type { Inhuman } from './plausibility';
 import type { OwnProfile, ProfilePatch, PublicProfile } from './profile';
@@ -130,6 +131,17 @@ export interface Backend {
   tickets(board: Board, count: number): Promise<Res<Ticket[]>>;
   /** POST /api/runs; see submitResOf. */
   submit(summary: RunSummary, ticket: Ticket, logGz: Uint8Array): Promise<Res<SubmitResult, SubmitError>>;
+  /**
+   * Stores the player's custom banner, replacing theirs (one file a player: any of another type
+   * goes), and answers its URL. The file is checked first (bannerUpload.ts checkBanner): `invalid`
+   * when it is no PNG, JPEG or WebP by its bytes or does not decode, `too_large` past 1 MiB or
+   * 3000 × 1000 pixels; the bucket refuses the same.
+   */
+  uploadBanner(file: Blob): Promise<Res<{ url: string }, 'invalid' | 'too_large'>>;
+  /** Removes the player's custom banner; none stored is no error. */
+  removeBanner(): Promise<Res<null>>;
+  /** A stored banner's URL, from the player's id and the file's known extension alone, `?v=` its upload time; null when it cannot be built. */
+  bannerUrl(userId: string, file: BannerFile): string | null;
   exportAll(): Promise<Res<AccountExport>>;
   /** Deletes the account and everything it holds, then signs out. */
   deleteAccount(): Promise<Res<null>>;

@@ -13,9 +13,23 @@
 // - log answers the bytes only when the run whose logPath it is is counted.
 // - profile shows the stored banner only while it is allowed (src/account/banners.ts shownBanner),
 //   by the player's all-time ranks on the boards: an unlockable banner whose placement is lost shows
-//   none, and a custom one none until Task 28 (never while bannerHidden).
+//   none, and a custom one only while the player's upload is stored and bannerHidden is off.
+// - The banners bucket (FakeState.banners) keeps the bucket's rules: one of the player's own three
+//   names, PNG, JPEG or WebP, at most BANNER_BYTES_MAX bytes; the file is checked first as the
+//   Supabase adapter checks it (checkBanner). A stored banner's URL is a data: URL of its bytes.
 
-import { isBannerId, shownBanner, type Placement } from '../banners';
+import { CUSTOM_BANNER, isBannerId, shownBanner, type Placement } from '../banners';
+import {
+  BANNER_BYTES_MAX,
+  BANNER_EXTS,
+  BANNER_TYPES,
+  bannerPath,
+  checkBanner,
+  decodeImage,
+  isBannerExt,
+  type BannerFile,
+  type DecodeImage,
+} from '../bannerUpload';
 import { BOARDS, PAGE_SIZE, isBoard, type Board, type RankedRun } from '../boards';
 import { handleChangeAllowedAt, handleError } from '../handle';
 import { utcDay } from '../periods';
@@ -44,7 +58,7 @@ import type {
 } from '../backend';
 import { submitResOf } from '../backend';
 import type { RunSummary } from '../../store';
-import { PROVIDER_USERS, counted, emptyState, onBoard, ranked, shown, type FakeRun, type FakeState } from './state';
+import { PROVIDER_USERS, counted, emptyState, onBoard, ranked, shown, type FakeRun, type FakeState, type StoredProfile } from './state';
 import { fakeDeps } from './server';
 import type { ServerDeps } from '../../server/store';
 import { handleDelete } from '../../server/account';
@@ -54,7 +68,6 @@ import { DOCS_BYTES_MAX, DOCS_MAX, DOC_BYTES_MAX, RUNS_BYTES_MAX, RUNS_MAX, RUN_
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 type StoredDoc = FakeState['docs'][number];
-type StoredProfile = FakeState['profiles'][number];
 
 /** Tests and e2e specs steer the fake through this; in a browser it is also `window.__aimverFake`. */
 export interface FakeControl {
@@ -169,8 +182,21 @@ function sessionUser(s: FakeState): SessionUser | null {
   return u ? { id: u.id, avatarUrl: u.avatarUrl } : null;
 }
 
-/** The profile as its owner sees it: without the `banned` and `bannerHidden` flags, the banner choice as stored. */
-function ownOf(p: StoredProfile): OwnProfile {
+/**
+ * The player's banner object, as banner_file reads it: the newest of their three names (there is one
+ * but for a moment during an upload), or null.
+ */
+function bannerFileOf(s: FakeState, userId: string): BannerFile | null {
+  let out: BannerFile | null = null;
+  for (const ext of BANNER_EXTS) {
+    const b = (s.banners ?? {})[bannerPath(userId, ext)];
+    if (b && (out === null || b.at > out.v)) out = { ext, v: b.at };
+  }
+  return out;
+}
+
+/** The profile as its owner sees it: without the `banned` flag, the banner choice as stored, their upload shown or not. */
+function ownOf(s: FakeState, p: StoredProfile): OwnProfile {
   return {
     id: p.id,
     handle: p.handle,
@@ -181,6 +207,8 @@ function ownOf(p: StoredProfile): OwnProfile {
     setup: p.setup,
     finder: p.finder,
     bannerChoice: p.bannerChoice ?? null,
+    bannerUpload: bannerFileOf(s, p.id),
+    bannerHidden: p.bannerHidden === true,
     createdAt: p.createdAt,
     showSetup: p.showSetup,
     showFinder: p.showFinder,
@@ -328,15 +356,16 @@ function placementsOf(s: FakeState, userId: string): Placement[] {
   return out;
 }
 
-/** The banner a profile shows: the stored one while allowed; a custom one never while hidden (and none before Task 28). */
+/** The banner a profile shows: the stored one while allowed; a custom one while its upload is stored and not hidden. */
 function bannerShown(s: FakeState, p: StoredProfile): PublicProfile['banner'] {
   const stored = p.bannerChoice ?? null;
-  if (stored === null || (stored === 'custom' && p.bannerHidden === true)) return null;
+  if (stored === CUSTOM_BANNER) return p.bannerHidden !== true && bannerFileOf(s, p.id) !== null ? CUSTOM_BANNER : null;
   return shownBanner(stored, placementsOf(s, p.id));
 }
 
 /** What anyone sees of a profile: setup and finder only when the player shows them, the banner only while allowed. */
 function publicOf(s: FakeState, p: StoredProfile): PublicProfile {
+  const banner = bannerShown(s, p);
   return {
     id: p.id,
     handle: p.handle,
@@ -346,7 +375,8 @@ function publicOf(s: FakeState, p: StoredProfile): PublicProfile {
     socials: repairSocials(p.socials),
     setup: p.showSetup ? p.setup : null,
     finder: p.showFinder ? p.finder : null,
-    banner: bannerShown(s, p),
+    banner,
+    bannerFile: banner === CUSTOM_BANNER ? bannerFileOf(s, p.id) : null,
     createdAt: p.createdAt,
   };
 }
@@ -373,14 +403,40 @@ function bytesOf(base64: string): Uint8Array {
   return Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
 }
 
+function base64Of(bytes: Uint8Array): string {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+/** The bucket's checks on an upload by `uid`: one of their own names, an allowed type, within the size limit. */
+function bucketTakes(uid: string, path: string, type: string, bytes: Uint8Array): boolean {
+  const own = BANNER_EXTS.some((ext) => path === bannerPath(uid, ext));
+  return own && Object.values(BANNER_TYPES).includes(type) && bytes.length <= BANNER_BYTES_MAX;
+}
+
+/** A stored banner's bytes as a data: URL, from the id and a known extension; null when none is stored there. */
+function bannerUrlIn(s: FakeState, userId: string, file: BannerFile): string | null {
+  if (typeof userId !== 'string' || !isBannerExt(file?.ext)) return null;
+  const b = (s.banners ?? {})[bannerPath(userId, file.ext)];
+  return b ? `data:${BANNER_TYPES[file.ext]};base64,${b.data}` : null;
+}
+
+export interface FakeOptions {
+  /** How an image's pixel size is read: the browser's createImageBitmap by default. */
+  decode?: DecodeImage;
+}
+
 export class FakeBackend implements Backend {
   readonly kind = 'fake';
   readonly control: FakeControl;
   private readonly store: Store;
   private readonly listeners = new Set<(u: SessionUser | null) => void>();
+  private readonly decode: DecodeImage;
 
-  constructor(storage: Store) {
+  constructor(storage: Store, options: FakeOptions = {}) {
     this.store = storage;
+    this.decode = options.decode ?? decodeImage;
     this.control = {
       get: () => load(storage),
       set: (patch) => save(storage, { ...load(storage), ...patch }),
@@ -423,7 +479,7 @@ export class FakeBackend implements Backend {
     if (Array.isArray(stalled) && stalled.includes('ownProfile')) return new Promise(() => {});
     return own(this.store, (s, uid) => {
       const p = s.profiles.find((x) => x.id === uid);
-      return ok(p ? ownOf(p) : null);
+      return ok(p ? ownOf(s, p) : null);
     });
   }
 
@@ -452,7 +508,7 @@ export class FakeBackend implements Backend {
         bannerHidden: false,
       };
       s.profiles.push(p);
-      return ok(ownOf(p));
+      return ok(ownOf(s, p));
     });
   }
 
@@ -463,7 +519,7 @@ export class FakeBackend implements Backend {
       const next = patched(s, s.profiles[i], patch, now);
       if (typeof next === 'string') return fail(next);
       s.profiles[i] = next;
-      return ok(ownOf(next));
+      return ok(ownOf(s, next));
     });
   }
 
@@ -669,7 +725,7 @@ export class FakeBackend implements Backend {
     return own(this.store, (s, uid) => {
       const p = s.profiles.find((x) => x.id === uid);
       return ok({
-        profile: p ? ownOf(p) : null,
+        profile: p ? ownOf(s, p) : null,
         runs: s.runs.filter((r) => r.userId === uid).sort((a, b) => cmp(runKey(a), runKey(b))).map(runRowOf),
         docs: s.docs.filter((d) => d.userId === uid).sort((a, b) => cmp(docKey(a), docKey(b))).map(docOf),
         submissions: s.submissions
@@ -677,6 +733,45 @@ export class FakeBackend implements Backend {
           .map((x) => ({ ticketId: x.ticketId, runId: x.runId, at: iso(x.at), outcome: x.outcome, detail: x.detail })),
       });
     });
+  }
+
+  async uploadBanner(file: Blob): Promise<Res<{ url: string }, 'invalid' | 'too_large'>> {
+    let checked: Awaited<ReturnType<typeof checkBanner>>;
+    try {
+      checked = await checkBanner(file, this.decode);
+    } catch {
+      return FAILED;
+    }
+    if (typeof checked === 'string') return fail(checked);
+    const { ext, type, bytes } = checked;
+    return own(this.store, (s, uid, now) => {
+      const path = bannerPath(uid, ext);
+      if (!bucketTakes(uid, path, type, bytes)) return fail('invalid');
+      // Upserted, then the player's other names removed: one file a player.
+      const banners = { ...s.banners, [path]: { type, data: base64Of(bytes), at: now } };
+      for (const other of BANNER_EXTS) if (other !== ext) delete banners[bannerPath(uid, other)];
+      s.banners = banners;
+      const url = bannerUrlIn(s, uid, { ext, v: now });
+      return url === null ? FAILED : ok({ url });
+    });
+  }
+
+  removeBanner(): Promise<Res<null>> {
+    return own(this.store, (s, uid) => {
+      const banners = { ...s.banners };
+      for (const ext of BANNER_EXTS) delete banners[bannerPath(uid, ext)];
+      s.banners = banners;
+      return ok(null);
+    });
+  }
+
+  /** A data: URL of the stored bytes (the fake has no server to serve them): from the id and a known extension; null when none is stored. */
+  bannerUrl(userId: string, file: BannerFile): string | null {
+    try {
+      return bannerUrlIn(load(this.store), userId, file);
+    } catch {
+      return null;
+    }
   }
 
   /** The server's handleDelete, as POST /api/account/delete; then signs out, as the client does. */

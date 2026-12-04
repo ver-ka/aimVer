@@ -5,7 +5,8 @@ import type { Db } from './harness';
 
 /**
  * Users, profiles, runs and docs of `state` into the tables, as the superuser, plus a row in
- * storage.objects (bucket `logs`) for each stored log. Triggers are off while it loads
+ * storage.objects for each stored log (bucket `logs`) and banner (bucket `banners`, written when the
+ * fake wrote it). Triggers are off while it loads
  * (session_replication_role = replica), so `updated_at` keeps the fake's value and no quota or
  * handle check runs; the tables' own checks still do.
  */
@@ -55,6 +56,8 @@ export async function loadState(db: Db, state: FakeState): Promise<void> {
     updated_at: d.updatedAt,
   }));
   const logs = Object.keys(state.logs).map((name) => ({ name }));
+  const at = (ms: number) => new Date(ms).toISOString();
+  const banners = Object.entries(state.banners ?? {}).map(([name, b]) => ({ name, created_at: at(b.at), updated_at: at(b.at) }));
 
   await db.sql('begin');
   try {
@@ -85,6 +88,11 @@ export async function loadState(db: Db, state: FakeState): Promise<void> {
     await db.sql(`insert into storage.objects (bucket_id, name) select 'logs', x.name from jsonb_to_recordset($1::jsonb) as x(name text)`, [
       JSON.stringify(logs),
     ]);
+    await db.sql(
+      `insert into storage.objects (bucket_id, name, created_at, updated_at)
+       select 'banners', x.name, x.created_at, x.updated_at from jsonb_to_recordset($1::jsonb) as x(name text, created_at timestamptz, updated_at timestamptz)`,
+      [JSON.stringify(banners)],
+    );
     await db.sql('commit');
   } catch (e) {
     await db.sql('rollback');

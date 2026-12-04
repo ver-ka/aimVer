@@ -9,6 +9,8 @@ import type { RunSummary } from '../../store';
 import type { Ticket } from '../backend';
 import { AUTH_STORAGE_KEY, SupabaseBackend, storedUser, type Api } from './backend';
 import { reaching } from './map';
+import { BANNER_BYTES_MAX } from '../bannerUpload';
+import { headerSize, pngOf } from '../testing';
 
 const URL_ = 'https://test.supabase.co';
 const KEY = 'sb_publishable_test';
@@ -57,7 +59,8 @@ function rig(answer: (req: Sent) => Answer, opts: { signedIn?: boolean; api?: Ap
     global: { fetch: reaching(net.fetchImpl) },
   });
   const api: Api = opts.api ?? (async () => new Response(null, { status: 500 }));
-  return { b: new SupabaseBackend(db, api, () => storedUser(storage)), sent: net.sent, db };
+  // No createImageBitmap outside a browser: a PNG's size is read from its header.
+  return { b: new SupabaseBackend(db, api, () => storedUser(storage), headerSize), sent: net.sent, db };
 }
 
 const rest = (s: Sent) => s.url.pathname.startsWith('/rest/v1/');
@@ -295,11 +298,14 @@ describe('supabase backend: writes', () => {
 describe('supabase backend: profiles', () => {
   const PROFILE = { id: ME, handle: 'me_1', avatar_url: 'https://cdn.discordapp.com/avatars/1/a.png', bio: '', country: null, socials: {}, setup: null, finder: null, show_setup: true, show_finder: true, handle_changed_at: null, created_at: '2026-12-04T06:00:00.123456+00:00' };
 
+  /** The requests to the profiles table, in order (the own_banner read beside each runs at once). */
+  const table = (sent: Sent[]) => sent.filter((s) => s.url.pathname === '/rest/v1/profiles');
+
   it('claimHandle inserts the id, the handle and the normalised avatar', async () => {
     const { b, sent } = rig(() => ({ status: 201, body: PROFILE }));
     const p = await b.claimHandle('me_1');
     expect(p).toMatchObject({ ok: true, data: { id: ME, handle: 'me_1', createdAt: '2026-12-04T06:00:00.123Z', handleChangedAt: null } });
-    expect(JSON.parse(sent[0].body!)).toEqual({ id: ME, handle: 'me_1', avatar_url: 'https://cdn.discordapp.com/avatars/1/a.png' });
+    expect(JSON.parse(table(sent)[0].body!)).toEqual({ id: ME, handle: 'me_1', avatar_url: 'https://cdn.discordapp.com/avatars/1/a.png' });
   });
 
   it('claimHandle: unique and reserved are taken, a check invalid, the cooldown failed', async () => {
@@ -318,11 +324,11 @@ describe('supabase backend: profiles', () => {
     let answer: Answer = { status: 200, body: { ...PROFILE, bio: 'hi', show_setup: false } };
     const { b, sent } = rig(() => answer);
     expect(await b.updateProfile({ bio: 'hi', showSetup: false })).toMatchObject({ ok: true, data: { bio: 'hi', showSetup: false } });
-    expect(sent[0].method).toBe('PATCH');
-    expect(sent[0].url.searchParams.get('id')).toBe(`eq.${ME}`);
-    expect(JSON.parse(sent[0].body!)).toEqual({ bio: 'hi', show_setup: false });
+    expect(table(sent)[0].method).toBe('PATCH');
+    expect(table(sent)[0].url.searchParams.get('id')).toBe(`eq.${ME}`);
+    expect(JSON.parse(table(sent)[0].body!)).toEqual({ bio: 'hi', show_setup: false });
     await b.updateProfile({ socials: { twitch: 'someone', bogus: 'y' } as never });
-    expect(JSON.parse(sent[1].body!)).toEqual({ socials: { twitch: 'someone' } });
+    expect(JSON.parse(table(sent)[1].body!)).toEqual({ socials: { twitch: 'someone' } });
     answer = { status: 400, body: pgError('P0001', 'handle_cooldown') };
     expect(await b.updateProfile({ handle: 'next_1' })).toEqual({ ok: false, error: 'cooldown' });
     answer = { status: 409, body: pgError('23505', 'duplicate key value violates unique constraint "profiles_handle_key"') };
@@ -338,6 +344,97 @@ describe('supabase backend: profiles', () => {
     expect(JSON.parse(sent[0].body!)).toEqual({ p_handle: 'SomeOne' });
     body = { ...PROFILE, runs: 2, played_ms: 60000, drills: 1 };
     expect(await b.profile('me_1')).toMatchObject({ ok: true, data: { runs: 2, playedMs: 60000, drills: 1, profile: { handle: 'me_1' } } });
+  });
+});
+
+describe('supabase backend: banners', () => {
+  const PROFILE = { id: ME, handle: 'me_1', avatar_url: null, bio: '', country: null, socials: {}, setup: null, finder: null, banner: 'custom', banner_hidden: true, show_setup: true, show_finder: true, handle_changed_at: null, created_at: '2026-12-04T06:00:00+00:00' };
+  const V = 1764833000123;
+  const png = () => new Blob([new Uint8Array(pngOf(1500, 500))], { type: 'image/gif' });
+  const storage = (s: Sent) => s.url.pathname.startsWith('/storage/v1/');
+
+  it('uploadBanner checks the file first: what is refused sends nothing', async () => {
+    const { b, sent } = rig(() => ({ status: 500 }));
+    const gif = new Blob([new TextEncoder().encode('GIF89a\x01\x00\x01\x00')], { type: 'image/png' });
+    expect(await b.uploadBanner(gif)).toEqual({ ok: false, error: 'invalid' });
+    expect(await b.uploadBanner(new Blob(['<svg xmlns="http://www.w3.org/2000/svg"/>'], { type: 'image/svg+xml' }))).toEqual({ ok: false, error: 'invalid' });
+    expect(await b.uploadBanner(new Blob([new Uint8Array(pngOf(3001, 10))]))).toEqual({ ok: false, error: 'too_large' });
+    expect(await b.uploadBanner(new Blob([new Uint8Array(pngOf(10, 10, undefined, BANNER_BYTES_MAX + 1))]))).toEqual({ ok: false, error: 'too_large' });
+    expect(sent).toEqual([]);
+  });
+
+  it('uploadBanner upserts the bytes at the player\'s own name as their sniffed type, removes the other names, answers the url with ?v=', async () => {
+    const { b, sent } = rig((s) => {
+      if (s.url.pathname === '/rest/v1/rpc/own_banner') return { status: 200, body: { ext: 'png', v: V } };
+      if (s.method === 'DELETE') return { status: 200, body: [] };
+      return { status: 200, body: { Id: 'x', Key: `banners/${ME}/banner.png` } };
+    });
+    expect(await b.uploadBanner(png())).toEqual({ ok: true, data: { url: `${URL_}/storage/v1/object/public/banners/${ME}/banner.png?v=${V}` } });
+    const [up, remove, read] = sent;
+    expect([up.method, up.url.pathname, up.headers.get('x-upsert'), up.headers.get('content-type')]).toEqual(['POST', `/storage/v1/object/banners/${ME}/banner.png`, 'true', 'image/png']);
+    // The bytes themselves, not a form around them.
+    expect(up.body!.slice(1, 16)).toBe('PNG\r\n\x1a\n\x00\x00\x00\rIHDR');
+    expect(up.body).not.toContain('Content-Disposition');
+    expect([remove.method, remove.url.pathname, JSON.parse(remove.body!)]).toEqual(['DELETE', '/storage/v1/object/banners', { prefixes: [`${ME}/banner.jpg`, `${ME}/banner.webp`] }]);
+    expect(read.url.pathname).toBe('/rest/v1/rpc/own_banner');
+  });
+
+  it('uploadBanner: the storage API\'s 413 is too_large, its 415 invalid, a failed removal or anything else failed', async () => {
+    let answer: Answer = { status: 413, body: { statusCode: '413', error: 'Payload too large', message: 'The object exceeded the maximum allowed size' } };
+    const { b } = rig((s) => (s.method === 'DELETE' ? { status: 500, body: { message: 'x' } } : answer));
+    expect(await b.uploadBanner(png())).toEqual({ ok: false, error: 'too_large' });
+    answer = { status: 415, body: { statusCode: '415', error: 'invalid_mime_type', message: 'mime type image/png is not supported' } };
+    expect(await b.uploadBanner(png())).toEqual({ ok: false, error: 'invalid' });
+    answer = { status: 403, body: { statusCode: '403', error: 'Unauthorized', message: 'new row violates row-level security policy' } };
+    expect(await b.uploadBanner(png())).toEqual({ ok: false, error: 'failed' });
+    answer = { status: 200, body: { Id: 'x', Key: 'k' } };
+    expect(await b.uploadBanner(png())).toEqual({ ok: false, error: 'failed' });
+  });
+
+  it('uploadBanner and removeBanner: signed out failed, offline offline', async () => {
+    const { b, sent } = rig(() => ({ status: 200 }), { signedIn: false });
+    expect(await b.uploadBanner(png())).toEqual({ ok: false, error: 'failed' });
+    expect(await b.removeBanner()).toEqual({ ok: false, error: 'failed' });
+    expect(sent.filter(storage)).toEqual([]);
+    const off = rig(() => {
+      throw new TypeError('fetch failed');
+    });
+    expect(await off.b.uploadBanner(png())).toEqual({ ok: false, error: 'offline' });
+    expect(await off.b.removeBanner()).toEqual({ ok: false, error: 'offline' });
+  });
+
+  it('removeBanner removes all three names', async () => {
+    const { b, sent } = rig(() => ({ status: 200, body: [] }));
+    expect(await b.removeBanner()).toEqual({ ok: true, data: null });
+    expect([sent[0].method, sent[0].url.pathname, JSON.parse(sent[0].body!)]).toEqual([
+      'DELETE',
+      '/storage/v1/object/banners',
+      { prefixes: [`${ME}/banner.png`, `${ME}/banner.jpg`, `${ME}/banner.webp`] },
+    ]);
+  });
+
+  it('bannerUrl is built from a UUID and a known extension only', () => {
+    const { b } = rig(() => ({ status: 500 }));
+    expect(b.bannerUrl(ME, { ext: 'webp', v: V })).toBe(`${URL_}/storage/v1/object/public/banners/${ME}/banner.webp?v=${V}`);
+    expect(b.bannerUrl('../x', { ext: 'png', v: V })).toBeNull();
+    expect(b.bannerUrl(ME, { ext: 'svg', v: V } as never)).toBeNull();
+    expect(b.bannerUrl(ME, { ext: 'png', v: 1.5 })).toBeNull();
+  });
+
+  it('a write that landed is not failed for the upload\'s read beside it; ownProfile is', async () => {
+    const { b } = rig((s) => (s.url.pathname === '/rest/v1/rpc/own_banner' ? { status: 500, body: { code: 'XX000', message: 'down' } } : { status: 200, body: PROFILE }));
+    expect(await b.updateProfile({ bio: 'x' })).toMatchObject({ ok: true, data: { bannerUpload: null, bannerHidden: true } });
+    expect(await b.ownProfile()).toEqual({ ok: false, error: 'failed' });
+  });
+
+  it('ownProfile carries own_banner and banner_hidden; profile carries the file profile_page answers', async () => {
+    const { b } = rig((s) => {
+      if (s.url.pathname === '/rest/v1/rpc/own_banner') return { status: 200, body: { ext: 'jpg', v: V } };
+      if (s.url.pathname === '/rest/v1/rpc/profile_page') return { status: 200, body: { ...PROFILE, banner_file: { ext: 'jpg', v: V }, runs: 0, played_ms: 0, drills: 0 } };
+      return { status: 200, body: PROFILE };
+    });
+    expect(await b.ownProfile()).toMatchObject({ ok: true, data: { bannerChoice: 'custom', bannerUpload: { ext: 'jpg', v: V }, bannerHidden: true } });
+    expect(await b.profile('me_1')).toMatchObject({ ok: true, data: { profile: { banner: 'custom', bannerFile: { ext: 'jpg', v: V } } } });
   });
 });
 

@@ -1,7 +1,8 @@
 // Profile banners: the wide strip across the top of /u/<handle>. Built-in ones anyone may pick; an
 // unlockable one shows only while its player holds the placement that earns it, checked when the
 // profile is read (profile_page in SQL, the fake's profile), so a stored choice cannot be forged.
-// `custom` is the player's own upload (Task 28). The art lives in src/app/u/parts/Banner.tsx.
+// `custom` is the player's own upload (bannerUpload.ts): it shows while the upload is stored and the
+// owner has not hidden it, which the profile read decides too. The art lives in src/app/u/parts/Banner.tsx.
 //
 // The database mirrors this list: the check on profiles.banner and public.banners() in
 // supabase/migrations/20261204000007_banners.sql (a test holds them equal).
@@ -37,7 +38,7 @@ export const BANNERS = [
   { id: 'first-clusters', kind: 'unlock', unlock: { kind: 'first', drill: 'clusters' } },
 ] as const satisfies readonly BannerDef[];
 
-/** The player's own upload (Task 28). */
+/** The player's own upload (bannerUpload.ts). */
 export const CUSTOM_BANNER = 'custom';
 
 /** A banner drawn in code. */
@@ -67,7 +68,11 @@ export function unlockHeld(u: BannerUnlock, placements: readonly Placement[]): b
   return placements.some((p) => p.rank >= 1 && p.rank <= max && (u.drill === undefined || p.board.drill === u.drill));
 }
 
-/** Whether a banner may be shown for a player with these placements: built-in always, an unlockable while it is held, custom never (Task 28). */
+/**
+ * Whether a drawn banner may be shown for a player with these placements: built-in always, an
+ * unlockable while it is held. Never custom: whether an upload shows is not a matter of placements
+ * (the profile read checks the upload and the hidden flag).
+ */
 export function bannerAllowed(id: BannerId, placements: readonly Placement[]): boolean {
   if (id === CUSTOM_BANNER) return false;
   const def = bannerDef(id);
@@ -75,8 +80,9 @@ export function bannerAllowed(id: BannerId, placements: readonly Placement[]): b
 }
 
 /**
- * The banner a profile shows: the stored choice when it is allowed, else none (the plain card). A
- * stored value that is no banner shows none.
+ * The drawn banner a profile shows: the stored choice when it is allowed, else none (the plain card).
+ * A stored value that is no banner shows none, and so does custom: whether an upload shows is the
+ * profile read's to decide.
  */
 export function shownBanner(stored: string | null, placements: readonly Placement[]): BannerId | null {
   return stored !== null && isBannerId(stored) && bannerAllowed(stored, placements) ? stored : null;

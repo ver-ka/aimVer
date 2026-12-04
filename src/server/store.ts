@@ -47,8 +47,9 @@ export interface ServerStore {
   /** The player's all-time rank on the board and the board's size, or null when they are not on it. */
   rankOf(userId: string, board: Board): Promise<{ rank: number; total: number } | null>;
   /**
-   * Deletes the player: their stored logs, then their user, whose rows (profile, runs, docs,
-   * submissions, ticket mints and reuses) go with it by cascade. False when there is no such user.
+   * Deletes the player: their stored logs and custom banner, then their user, whose rows (profile,
+   * runs, docs, submissions, ticket mints and reuses) go with it by cascade. False when there is no
+   * such user.
    */
   deleteUser(userId: string): Promise<boolean>;
   /**
@@ -69,6 +70,12 @@ export interface ServerStore {
   listLogs(prefix: string, cursor: string | null, limit: number): Promise<{ logs: { path: string; at: number }[]; next: string | null }>;
   /** Those of `paths` that some run names as its log path. */
   logsInUse(paths: readonly string[]): Promise<string[]>;
+  /** One page of the banners bucket's objects whose path starts with `prefix`, as listLogs pages the logs bucket. */
+  listBanners(prefix: string, cursor: string | null, limit: number): Promise<{ banners: { path: string; at: number }[]; next: string | null }>;
+  /** Deletes objects of the banners bucket; the paths no longer stored afterwards (a path already gone counts). */
+  removeBanners(paths: readonly string[]): Promise<string[]>;
+  /** Those of `userIds` that have a profile (banned or not). */
+  withProfile(userIds: readonly string[]): Promise<string[]>;
 }
 
 export interface ServerDeps {
