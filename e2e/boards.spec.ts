@@ -3,10 +3,11 @@ import path from 'node:path';
 import { topLabel, type Board } from '../src/account/boards';
 import { FIXTURE_NOW, fixtureState } from '../src/account/fake/fixtures';
 import { counted, ranked, type FakeState } from '../src/account/fake/state';
-import { periodStart, type Period } from '../src/account/periods';
+import { periodStart, utcDay, type Period } from '../src/account/periods';
+import { boardText } from '../src/app/play/result/stats';
 import { CLUSTERS_CAP_MS } from '../src/sim';
 import { SETTINGS_KEY } from '../src/store/settings';
-import { asPlayer, useFake } from './account';
+import { asPlayer, useFake, withLoggedRun } from './account';
 import { noSentences } from './helpers';
 
 // The leaderboards at /leaderboards, against the in-page fake and its seeded fixture. The page's
@@ -305,6 +306,158 @@ test.describe('boards', () => {
   });
 });
 
+/** The local `aimver` database's run count; 0 when the database or its store was never made. */
+async function localRunCount(page: Page): Promise<number> {
+  return page.evaluate(async () => {
+    if (!(await indexedDB.databases()).some((d) => d.name === 'aimver')) return 0;
+    return new Promise<number>((resolve, reject) => {
+      const req = indexedDB.open('aimver');
+      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains('runs')) {
+          db.close();
+          resolve(0);
+          return;
+        }
+        const count = db.transaction('runs').objectStore('runs').count();
+        count.onsuccess = () => {
+          db.close();
+          resolve(count.result);
+        };
+        count.onerror = () => reject(count.error);
+      };
+    });
+  });
+}
+
+/** The fixture with a real logged run of demo's on gridshot 30 s, an hour before the fixture's now. */
+function demoRun(log: 'real' | 'none' | 'corrupt' = 'real') {
+  const base = fixtureState(FIXTURE_NOW);
+  const demo = base.profiles.find((p) => p.handle === 'demo')!;
+  return { demo, ...withLoggedRun(base, demo.id, new Date(FIXTURE_NOW - 3_600_000).toISOString(), log) };
+}
+
+test.describe('board runs', () => {
+  test('a board score opens its run', async ({ page }) => {
+    const { state, run, demo } = demoRun();
+    const all = standings(state, grid30);
+    const standing = all.find((r) => r.runId === run.summary.id)!;
+    expect(standing.hasLog).toBe(true);
+    expect(standing.rank).toBeLessThanOrEqual(100);
+    await useFake(page, state);
+    await open(page, '/leaderboards/gridshot/30');
+    const link = boards(page).locator(`a[href="/run/${demo.id}/${run.summary.id}"]`);
+    const cell = await link.innerText();
+    const workers: string[] = [];
+    page.on('worker', (w) => workers.push(w.url()));
+    await link.click();
+    await expect(page).toHaveURL(new RegExp(`/run/${demo.id}/${run.summary.id}$`));
+
+    const view = page.getByTestId('result');
+    await expect(view.getByTestId('result-score')).toHaveText(cell);
+    await expect(view.getByTestId('result-graph')).toBeVisible();
+    await expect(view.getByTestId('result-hitmap')).toBeVisible();
+    await expect(view.getByTestId('result-stat-kps')).toBeVisible();
+    // The log was replayed off the main thread (development mounts the view twice: one worker each).
+    expect(workers.length).toBeGreaterThan(0);
+    for (const url of workers) expect(decodeURIComponent(decodeURIComponent(url))).toContain('replay_worker');
+    // Read-only: no restart, no best of the viewer's own.
+    await expect(view.getByRole('button')).toHaveCount(0);
+    await expect(view.getByTestId('result-best')).toHaveCount(0);
+    // Whose run, which board, when, its rank and sensitivity.
+    await expect(view.getByRole('heading', { level: 1 })).toHaveText('gridshot');
+    await expect(view.locator('.rv-len')).toHaveText('30 s');
+    await expect(view.getByRole('link', { name: 'demo', exact: true })).toHaveAttribute('href', '/u/demo');
+    await expect(view.getByRole('img', { name: 'us' })).toHaveAttribute('src', '/flags/us.svg');
+    await expect(view.getByTestId('run-day')).toHaveText(utcDay(run.summary.at));
+    await expect(view.getByTestId('run-cm360')).toHaveText('31.5 cm/360');
+    await expect(view.getByTestId('result-board')).toHaveText(boardText({ state: 'verified', rank: standing.rank, total: all.length }));
+    await noSentences(page, 'run');
+    // Nothing of another player's run lands in this browser's history.
+    expect(await localRunCount(page)).toBe(0);
+
+    await view.getByRole('link', { name: 'board', exact: true }).click();
+    await expect(page).toHaveURL(/\/leaderboards\/gridshot\/30$/);
+    await expect(rows(page).first()).toBeVisible();
+  });
+
+  test('a run with no stored log shows its numbers alone', async ({ page }) => {
+    const { state, run, demo } = demoRun('none');
+    await useFake(page, state);
+    await open(page, `/run/${demo.id}/${run.summary.id}`);
+    const view = page.getByTestId('result');
+    await expect(view.getByTestId('result-score')).toHaveText(String(run.summary.score));
+    await expect(view.getByTestId('result-accuracy')).toHaveText(`${(run.summary.accuracy * 100).toFixed(1)}%`);
+    await expect(view.getByTestId('run-day')).toBeVisible();
+    await expect(view.getByTestId('result-graph')).toHaveCount(0);
+    await expect(view.getByTestId('result-hitmap')).toHaveCount(0);
+    await expect(view.getByTestId('run-log')).toHaveCount(0);
+  });
+
+  test('corrupt log bytes show the numbers alone', async ({ page }) => {
+    const errors: Error[] = [];
+    page.on('pageerror', (e) => errors.push(e));
+    const { state, run, demo } = demoRun('corrupt');
+    await useFake(page, state);
+    await open(page, `/run/${demo.id}/${run.summary.id}`);
+    const view = page.getByTestId('result');
+    await expect(view.getByTestId('result-score')).toHaveText(String(run.summary.score));
+    await expect(view.getByTestId('run-log')).toHaveText('failed');
+    await expect(view.getByTestId('result-graph')).toHaveCount(0);
+    await expect(view.getByTestId('result-hitmap')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('an unknown id, a malformed one, and a run off the boards show not found; offline retries', async ({ page }) => {
+    const { state, run, demo } = demoRun();
+    const held = state.runs.find((r) => r.held)!;
+    await useFake(page, state);
+    const lost = page.getByTestId('run');
+    for (const url of [
+      `/run/${demo.id}/00000000-0000-4000-8000-00000000abcd`,
+      `/run/${held.userId}/${held.summary.id}`,
+      `/run/${demo.id}/${run.summary.id.toUpperCase()}`,
+      `/run/demo/${run.summary.id}`,
+      `/run/${demo.id}/x`,
+    ]) {
+      await open(page, url);
+      await expect(lost.getByRole('heading', { level: 1 })).toHaveText('not found');
+      await expect(lost.getByRole('link', { name: 'boards' })).toHaveAttribute('href', '/leaderboards');
+    }
+
+    await page.evaluate(() => window.__aimverFake!.set({ offline: true }));
+    await open(page, `/run/${demo.id}/${run.summary.id}`);
+    await expect(lost.getByRole('heading', { level: 1 })).toHaveText('offline');
+    await page.evaluate(() => window.__aimverFake!.set({ offline: false }));
+    await lost.getByRole('button', { name: 'retry' }).click();
+    await expect(page.getByTestId('result-graph')).toBeVisible();
+  });
+
+  test('home shows the rank', async ({ page }) => {
+    const state = fixtureState(FIXTURE_NOW);
+    const demo = state.profiles.find((p) => p.handle === 'demo')!;
+    const rankOn = (b: Board) => standings(state, b).find((r) => r.userId === demo.id)!.rank;
+    const [r30, r60] = [rankOn(grid30), rankOn({ drill: 'gridshot', durationMs: 60000 })];
+    expect(r30).not.toBe(r60);
+    await useFake(page, asPlayer(state, 'demo'));
+    await open(page, '/');
+    await page.getByRole('button', { name: '30', exact: true }).click();
+    await expect(page.getByTestId('rank-gridshot')).toHaveText(`#${r30}`);
+    // Clusters at its own board, whatever the length.
+    await expect(page.getByTestId('rank-clusters')).toHaveText(`#${rankOn({ drill: 'clusters', durationMs: CLUSTERS_CAP_MS })}`);
+    await page.getByRole('button', { name: '60', exact: true }).click();
+    await expect(page.getByTestId('rank-gridshot')).toHaveText(`#${r60}`);
+
+    // Signed out: the cards as they were, no rank tag.
+    await page.evaluate(() => window.__aimverFake!.set({ session: null }));
+    await page.reload();
+    await expect(page.getByRole('link', { name: 'sign in' })).toBeVisible();
+    await expect(page.getByTestId('drill-card')).toHaveCount(5);
+    await expect(page.locator('[data-testid^="rank-"]')).toHaveCount(0);
+  });
+});
+
 // Screenshots of the boards for review, not assertions: skipped unless SCREENS names the directory
 // to write them to.
 test.describe('screens', () => {
@@ -323,6 +476,24 @@ test.describe('screens', () => {
       await page.screenshot({ path: path.join(DIR!, `boards-${name}-${w}-full.png`), fullPage: true });
     }
   }
+
+  test('run screens', async ({ page }) => {
+    const { state, run, demo } = demoRun();
+    const corrupt = withLoggedRun(state, state.profiles[10].id, new Date(FIXTURE_NOW - 7_200_000).toISOString(), 'corrupt');
+    await useFake(page, asPlayer(corrupt.state, 'demo'));
+    await open(page, `/run/${demo.id}/${run.summary.id}`);
+    await expect(page.getByTestId('result-graph')).toBeVisible();
+    await shoot(page, 'run');
+    await open(page, `/run/${corrupt.run.userId}/${corrupt.run.summary.id}`);
+    await expect(page.getByTestId('run-log')).toBeVisible();
+    await shoot(page, 'run-log-failed');
+    await open(page, `/run/${demo.id}/00000000-0000-4000-8000-00000000abcd`);
+    await expect(page.getByTestId('run').getByRole('heading')).toHaveText('not found');
+    await shoot(page, 'run-not-found');
+    await open(page, '/');
+    await expect(page.getByTestId('rank-clusters')).toBeVisible();
+    await shoot(page, 'home-ranks');
+  });
 
   test('board screens', async ({ page }) => {
     const state = fixtureState(FIXTURE_NOW);

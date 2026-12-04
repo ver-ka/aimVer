@@ -15,6 +15,8 @@
 .mode .head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 8px; margin: 0 0 14px; }
 .mode h4 { margin: 0; color: var(--hi); font-size: 16px; font-weight: 500; }
 .mode .tag { color: var(--dim); font-size: 12px; white-space: nowrap; }
+.mode .best { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.mode .rank { color: var(--fg); font-size: 13px; font-variant-numeric: tabular-nums; }
 .mode .n { font-size: 24px; color: var(--c); }
 .mode .u { color: var(--dim); font-size: 12px; }
 .mode .go { margin-top: 16px; display: inline-block; border: 1px solid var(--line); border-radius: 6px; padding: 5px 12px; color: var(--fg); text-decoration: none; }
@@ -223,6 +225,30 @@ input[aria-invalid='true'] { border-color: var(--red); outline: 1px solid var(--
   .rv-main.rv-nomap { grid-template-columns: 232px minmax(0, 1fr); }
   .rv-main.rv-compact { height: 220px; grid-template-columns: 232px minmax(0, 1fr) 220px; }
   .rv-main.rv-compact.rv-nomap { grid-template-columns: 232px minmax(0, 1fr); }
+}
+
+/* A board run, read-only (/run): the result view as a page under the navbar, not a panel over the arena. */
+.rn .rv { position: static; display: block; overflow: visible; padding: 18px 0 48px; background: none; }
+.rn .rv-wrap { margin: 0 auto; }
+.rn .rv-head { flex-wrap: wrap; row-gap: 12px; }
+.rn-who { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-left: auto; min-width: 0; font-size: 14px; }
+.rn-handle { color: var(--hi); text-decoration: none; overflow-wrap: anywhere; }
+.rn-handle:hover, .rn-handle:focus-visible { color: var(--blue); }
+.rn-meta { color: var(--dim); white-space: nowrap; margin-left: 6px; font-variant-numeric: tabular-nums; }
+.rn-wait { align-self: center; justify-self: center; color: var(--dim); }
+.rn-log { display: flex; align-self: center; justify-content: center; align-items: center; gap: 12px; color: var(--red); font-size: 14px; }
+.rn-retry { font: inherit; font-size: 13px; padding: 1px 8px; color: var(--dim); background: transparent; border: 1px solid var(--line); border-radius: 5px; cursor: pointer; }
+.rn-retry:hover, .rn-retry:focus-visible { color: var(--hi); border-color: var(--dim); }
+.rn.rn-gone { min-height: calc(100vh - 160px); display: grid; align-content: center; justify-items: center; }
+.rn-dim { color: var(--dim); }
+.rn-lost { display: grid; justify-items: center; gap: 20px; }
+.rn-state { margin: 0; font-size: 28px; font-weight: 500; color: var(--hi); }
+.rn-links { display: flex; gap: 24px; font-size: 14px; }
+.rn-links a { color: var(--dim); text-decoration: none; }
+.rn-links a:hover, .rn-links a:focus-visible { color: var(--hi); }
+@media (max-width: 820px) {
+  .rn .rv { padding: 8px 0 40px; }
+  .rn-who { margin-left: 0; flex-basis: 100%; }
 }
 
 /* History page. Quiet: big numbers first, the graph, then plain tables. */

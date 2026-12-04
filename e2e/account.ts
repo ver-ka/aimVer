@@ -1,8 +1,14 @@
 import type { Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 import { FAKE_FLAG_KEY, FAKE_STATE_KEY } from '../src/account/client';
 import { fixtureState } from '../src/account/fake/fixtures';
-import { PROVIDER_USERS, emptyState, type FakeState } from '../src/account/fake/state';
+import { PROVIDER_USERS, emptyState, type FakeRun, type FakeState } from '../src/account/fake/state';
 import type { OwnProfile } from '../src/account/profile';
+import { encodeLog } from '../src/account/wire';
+import { resolveParams, type RunConfig } from '../src/sim';
+import { summary } from './history-seed';
+import { K, logOf, microEvs, scriptFor } from './scripts';
 
 // Browser tests against the in-page fake backend. The fake keeps its whole state in localStorage, so
 // a test writes the state before the page loads and reads it back from the page.
@@ -57,6 +63,25 @@ export async function fakeState(page: Page): Promise<FakeState> {
 /** The browser tests' boards: the fixture placed against now, so `today` and `this week` hold runs. */
 export function fixture(): FakeState {
   return fixtureState(Date.now());
+}
+
+/**
+ * The state with a verified gridshot 30 s run of `userId` played at `at`, from a real scripted run
+ * (pre-flight S8: the fixture's logs are empty gzips): its times on whole microseconds, its summary
+ * the replay's numbers. `log`: `real` stores the log encoded and gzipped under its logPath, `none`
+ * stores no log, `corrupt` stores bytes that are not gzip.
+ */
+export function withLoggedRun(state: FakeState, userId: string, at: string, log: 'real' | 'none' | 'corrupt' = 'real'): { state: FakeState; run: FakeRun } {
+  const cfg: RunConfig = { drill: 'gridshot', seed: 4242, durationMs: 30000, degPerCount: K, params: resolveParams('gridshot') };
+  const played = logOf(cfg, microEvs(scriptFor(cfg).evs));
+  const { score, hits, shots, accuracy } = played.result;
+  const id = randomUUID();
+  const s = summary({ id, at, drill: cfg.drill, durationMs: cfg.durationMs, seed: cfg.seed, score, hits, shots, accuracy, cm360: 31.5 });
+  const logPath = log === 'none' ? null : `${userId}/${id}.avl.gz`;
+  const bytes = log === 'real' ? gzipSync(encodeLog(played.log)!) : Buffer.from('not a gzip stream at all');
+  const run: FakeRun = { userId, summary: s, verified: true, held: false, hidden: false, logPath, updatedAt: at };
+  const logs = logPath === null ? state.logs : { ...state.logs, [logPath]: bytes.toString('base64') };
+  return { state: { ...state, runs: [...state.runs, run], logs }, run };
 }
 
 /** The same state, signed in as the fixture player with this handle. */

@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { FakeState } from '../src/account/fake/state';
 import { formatCm360 } from '../src/app/settings/logic';
 import { heatmapCells, playedLabel, setupRows } from '../src/app/u/logic';
-import { asPlayer, fakeState, fixture, signedIn, useFake } from './account';
+import { asPlayer, fakeState, fixture, signedIn, useFake, withLoggedRun } from './account';
 import { noSentences } from './helpers';
 
 // The public profile at /u/<handle>, against the in-page fake and its seeded fixture.
@@ -111,6 +111,24 @@ test.describe('profile', () => {
     // Another's profile: no copy link, no edit.
     await expect(profile(page).getByRole('button', { name: 'copy link' })).toHaveCount(0);
     await expect(profile(page).getByRole('link', { name: 'edit' })).toHaveCount(0);
+  });
+
+  test('a recent run on a profile opens the same view', async ({ page }) => {
+    const base = fixture();
+    const demo = player(base, 'demo');
+    const { state, run } = withLoggedRun(base, demo.id, new Date(Date.now() - 60_000).toISOString());
+    await useFake(page, state);
+    await open(page, 'demo');
+    const link = page.getByTestId('profile-recent').locator(`a[href="/run/${demo.id}/${run.summary.id}"]`);
+    await expect(link).toHaveText(String(run.summary.score));
+    await link.click();
+    const view = page.getByTestId('result');
+    await expect(view.getByTestId('result-score')).toHaveText(String(run.summary.score));
+    await expect(view.getByTestId('result-graph')).toBeVisible();
+    await expect(view.getByRole('button', { name: 'restart' })).toHaveCount(0);
+    await expect(view.getByRole('link', { name: 'demo', exact: true })).toHaveAttribute('href', '/u/demo');
+    // Back goes to the run's board, wherever it was opened from.
+    await expect(view.getByRole('link', { name: 'board', exact: true })).toHaveAttribute('href', '/leaderboards/gridshot/30');
   });
 
   test('empty: dashes and no error; quiet: no setup card', async ({ page }) => {

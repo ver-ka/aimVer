@@ -6,6 +6,7 @@ import { DRILL_IDS, type DrillId } from '../sim';
 import { bestScore, type Settings } from '../store';
 import { onLocal } from '../sync/hooks';
 import { DrillCard } from './components/DrillCard';
+import { useRanks } from './components/useRanks';
 import { updateSettings, useSettings } from './components/useSettings';
 
 const DURATIONS: readonly Settings['durationMs'][] = [15000, 30000, 60000];
@@ -37,6 +38,8 @@ export default function Home() {
   }, [durationMs, pulls]);
 
   const bests = loaded && loaded.durationMs === durationMs ? loaded.bests : null;
+  // Signed in and ranked only; filled in when read, never waited on.
+  const ranks = useRanks(durationMs);
 
   return (
     <main className="page">
@@ -55,7 +58,7 @@ export default function Home() {
       </div>
       <div className="modes">
         {DRILL_IDS.map((d) => (
-          <DrillCard key={d} drill={d} best={bests ? bests[d] : undefined} />
+          <DrillCard key={d} drill={d} best={bests ? bests[d] : undefined} rank={ranks?.[d] ?? null} />
         ))}
       </div>
     </main>

@@ -90,6 +90,8 @@ export interface ResultNumbersProps {
   newBest: boolean;
   /** A ranked run's board status: its line shows the rank, `held`, or `-` while queued or unverified. Absent: no line. */
   board?: RunStatus | null;
+  /** The best line; false where the best is not the viewer's to compare (another player's run). Default true. */
+  showBest?: boolean;
 }
 
 /** Score (and acc for clicking drills), then the best with this run's difference to the previous best. */
@@ -109,7 +111,9 @@ export function ResultNumbers(props: ResultNumbersProps) {
           <b data-testid="result-accuracy">{`${(props.accuracy * 100).toFixed(1)}%`}</b>
         </div>
       )}
-      <BestLine best={props.best === null ? '-' : formatScore(drill, props.best)} newBest={props.newBest} diff={diff === null ? null : formatDiff(drill, diff)} />
+      {props.showBest !== false && (
+        <BestLine best={props.best === null ? '-' : formatScore(drill, props.best)} newBest={props.newBest} diff={diff === null ? null : formatDiff(drill, diff)} />
+      )}
       {props.board && (
         <div className="rv-best">
           <span className="rv-label">board</span>
@@ -148,9 +152,10 @@ export function RunStats({ analysis }: { analysis: RunAnalysis }) {
 
 /**
  * The left column (`numbers`), graph and (clicking drills) hit map side by side, the secondary row
- * below. `compact` is the shorter row the playlist result uses under its table.
+ * below. `compact` is the shorter row the playlist result uses under its table. `pending` stands
+ * where the graph goes while there is no analysis (a stored log still loading, or its failure).
  */
-export function RunDetail(props: { analysis: RunAnalysis | null; numbers: ReactNode; compact?: boolean }) {
+export function RunDetail(props: { analysis: RunAnalysis | null; numbers: ReactNode; compact?: boolean; pending?: ReactNode }) {
   const { analysis } = props;
   const map = analysis !== null && analysis.drill !== 'tracking';
   const cls = ['rv-main', map ? '' : 'rv-nomap', props.compact ? 'rv-compact' : ''].filter(Boolean).join(' ');
@@ -158,7 +163,7 @@ export function RunDetail(props: { analysis: RunAnalysis | null; numbers: ReactN
     <div className="rv-body">
       <div className={cls}>
         {props.numbers}
-        {analysis && <RunGraph analysis={analysis} />}
+        {analysis ? <RunGraph analysis={analysis} /> : props.pending}
         {map && <HitMap analysis={analysis} />}
       </div>
       {analysis && <RunStats analysis={analysis} />}
@@ -166,22 +171,29 @@ export function RunDetail(props: { analysis: RunAnalysis | null; numbers: ReactN
   );
 }
 
-/** The result view's frame: heading and a dim note (length), the page's content, restart and home. */
-export function RunResultPanel(props: { heading: string; note: string; onRestart: () => void; children: ReactNode }) {
+/**
+ * The result view's frame: heading and a dim note (length), with `aside` beside them; the page's
+ * content; then restart (only with `onRestart`) and a link home, or to `back` when given.
+ */
+export function RunResultPanel(props: { heading: string; note: string; aside?: ReactNode; onRestart?: () => void; back?: { href: string; label: string }; children: ReactNode }) {
+  const back = props.back ?? { href: '/', label: 'home' };
   return (
     <div data-testid="result" className="rv">
       <div className="rv-wrap">
         <header className="rv-head">
           <h1>{props.heading}</h1>
           <span className="rv-len">{props.note}</span>
+          {props.aside}
         </header>
         {props.children}
         <div className="rv-ctl">
-          <button type="button" onClick={props.onRestart} className="rv-restart">
-            restart
-          </button>
-          <Link href="/" className="rv-home">
-            home
+          {props.onRestart && (
+            <button type="button" onClick={props.onRestart} className="rv-restart">
+              restart
+            </button>
+          )}
+          <Link href={back.href} className="rv-home">
+            {back.label}
           </Link>
         </div>
       </div>

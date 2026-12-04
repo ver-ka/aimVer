@@ -5,7 +5,7 @@ import type { RunSummary } from '../store';
 const NAME_MAX = 64;
 const GAME_ID_MAX = 32;
 /** Lowercase, as crypto.randomUUID makes them and Postgres returns them, so one run has one id. */
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const str = (v: unknown, max = Infinity): v is string => typeof v === 'string' && v.length <= max;
