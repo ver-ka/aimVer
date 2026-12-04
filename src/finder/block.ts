@@ -59,7 +59,8 @@ export const FLICK_MAX_DEG = 35;
 /**
  * A click sooner than this after the outer target appears, or after the click that ended a flick, is
  * ignored (not a trial; the trial keeps running): no one reacts or moves back that fast, so it is a
- * double click, a bounce or an anticipation.
+ * double click, a bounce or an anticipation. (A slower double click after a flick is caught by where
+ * the aim is, see `FinderBlock`.)
  */
 export const ANTICIPATION_MS = 130;
 /** A block that has not finished its flicks and the return from the last by this time stops, incomplete. */
@@ -144,8 +145,10 @@ function shuffle(a: Float64Array, rng: () => number): void {
  * A flick (a trial in `trials`) runs from the outer target's appearance (the centre click) to the next
  * click, hit or miss, at least ANTICIPATION_MS later (an earlier click is ignored). That click brings
  * the centre back and starts the flick's return (a trial in `returns`): from that click, at that aim,
- * to the next click at least ANTICIPATION_MS later, hit or miss on the centre. A centre hit shows the
- * next outer target; after a missed return a click off the centre does nothing.
+ * to the next click at least ANTICIPATION_MS later, hit or miss on the centre. A click off the centre
+ * with the aim still on the flick's target (where it was) is ignored too, however late: a slow double
+ * click or a second try at a missed target, not a return. A centre hit shows the next outer target;
+ * after a missed return a click off the centre does nothing.
  * A block's distances and sizes are drawn up front: the scored flicks take one distance from each of
  * `flicks - unscored` equal log-width bands of [FLICK_MIN_DEG, FLICK_MAX_DEG] (jittered within it) and
  * the sizes in equal shares, both shuffled; the unscored flicks draw both freely. Directions are drawn
@@ -163,6 +166,8 @@ export class FinderBlock {
   private readonly rng: () => number;
   private readonly target: Target;
   private readonly list: readonly Target[];
+  /** The outer target of the flick being returned from, where it was. */
+  private readonly flicked: Target = { id: 0, x: 0, y: 0, z: 0, r: 0 };
   private readonly dir: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly tAim: Aim = { yaw: 0, pitch: 0 };
   private readonly scratch = { distanceDeg: 0, errDeg: 0 };
@@ -224,6 +229,8 @@ export class FinderBlock {
     if (!this.outer) {
       if (this.returning) {
         if (t - this.outClickT < ANTICIPATION_MS) return false;
+        // Off the centre and still on the flick's target: the hand has not started home.
+        if (!hit && rayHitsSphere(this.dir, this.flicked)) return false;
         this.returning = false;
         this.record(this.returns, t, this.outClickT, hit);
         if (this.isBlock && this.returns.count >= this.planD.length) {
@@ -245,6 +252,11 @@ export class FinderBlock {
     this.outClickT = t;
     this.fromYaw = this.aim.yaw;
     this.fromPitch = this.aim.pitch;
+    const f = this.flicked;
+    f.x = this.target.x;
+    f.y = this.target.y;
+    f.z = this.target.z;
+    f.r = this.target.r;
     this.showCentre();
     return hit;
   }

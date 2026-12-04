@@ -271,6 +271,44 @@ describe('finder block', () => {
     expect(b.outerShown).toBe(true);
   });
 
+  it('a click with the aim still on the flick\'s target is no return, however late: a slow double click, or a second try at a missed target', () => {
+    const b = new FinderBlock(cfg);
+    aimAt(b, 10);
+    b.down(20);
+    const outer = angles(b);
+    aimAt(b, 300);
+    expect(b.down(400)).toBe(true);
+    // Well past the anticipation limit, the aim where the flick left it: no return, the centre stays up.
+    expect(b.down(400 + ANTICIPATION_MS + 70)).toBe(false);
+    expect(b.down(900)).toBe(false);
+    expect(b.returns.count).toBe(0);
+    expect(b.outerShown).toBe(false);
+    expect(b.liveShots()).toBe(1);
+    // The return is still the one from the flick's click.
+    aimAt(b, 1000);
+    expect(b.down(1100)).toBe(true);
+    expect(b.returns.count).toBe(1);
+    expect(b.returns.spawnT[0]).toBe(400);
+    expect(b.returns.mtMs[0]).toBe(700);
+    expect(b.returns.hit[0]).toBe(1);
+    // A missed flick, then a second try that lands where the target was: no return either.
+    const second = angles(b);
+    aimAt(b, 1400, 3);
+    expect(b.down(1500)).toBe(false);
+    expect(b.trials.count).toBe(2);
+    const k = b.cfg.degPerCount;
+    b.move(1600, Math.round(-(second.yaw - b.aim.yaw) / k), Math.round(-(second.pitch - b.aim.pitch) / k));
+    expect(b.down(1700)).toBe(false);
+    expect(b.returns.count).toBe(1);
+    // Off that target and off the centre is a missed return, as before.
+    b.move(1800, Math.round(-(second.yaw / 2 - b.aim.yaw) / k), Math.round(-(second.pitch / 2 - b.aim.pitch) / k));
+    expect(b.down(1900)).toBe(false);
+    expect(b.returns.count).toBe(2);
+    expect(b.returns.hit[1]).toBe(0);
+    expect(b.returns.mtMs[1]).toBe(400);
+    expect(Math.hypot(outer.yaw, outer.pitch)).toBeGreaterThan(2.7);
+  });
+
   it('stops at its time cap, incomplete', () => {
     expect(cfg.durationMs).toBe(BLOCK_CAP_MS);
     const b = new FinderBlock({ ...cfg, durationMs: 1000 });
