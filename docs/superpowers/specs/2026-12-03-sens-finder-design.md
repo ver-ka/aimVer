@@ -183,6 +183,34 @@ The synthetic recovery tests draw their data from the estimator's own model (a p
   - full weight for flagged blocks: no change.
 - **Left to the owner.** A wider step between values (1.35 in place of 1.24) roughly halves the loss after three sessions in the simulation, at the cost of outer values 1.8x from the centre. It changes what the player feels, so it is a ruling, not a builder's call.
 
+## Setup check and days (2026-12-04)
+
+Owner: "do 2 and 3", from the builder's proposals: a setup check (raw input mark and a turn check before the first session) and asking for sessions on 3 different days. The accuracy pass backs the second: a result is pulled toward the sens the player uses, and pooled sessions move toward the best.
+
+### Raw input
+
+- The start screen shows `raw on` or `raw off`, from the input's own raw-support check (the same one that makes play show its raw-missing mark), in the start screen's label style. `raw off` uses the warning token.
+- A result whose pooled sessions include one played without raw input shows `raw off` beside its state, in the warning token. The stored `raw` flag on each session decides it.
+- Raw-off sessions still pool. Nothing is blocked.
+
+### Turn check
+
+- Before a player's first finder session, and again whenever their DPI, cm/360 or game in settings differs from those of the last passed check, `start` opens a turn check in place of the warm-up.
+- The check is the /check page's turn check inside the finder: the arena with the yaw-0 marker and no targets, pointer locked, turned by the player's counts at their sens (the existing `TurnCheck`). The HUD shows `turned` (degrees, unwrapped) and `360` as the goal. The player turns one full turn in aimver and compares it with one full turn in their game at the same mouse distance.
+- Two actions: `match` and `no match`.
+  - `match` stores the passed check (DPI, cm/360, game) and goes straight on to the warm-up, holding the lock.
+  - `no match` releases the lock and shows `no match` with links `sens` and `mouse` to those settings tabs. Nothing is stored.
+- `skip` is offered too (*builder's call*): it goes on without storing, so the check shows again next time.
+- Where the passed check is stored is the builder's call (it is not a finder session; reset clears it too).
+- e2e mode can pre-pass it, so existing finder e2e flows are unchanged.
+
+### Days
+
+- A finder estimate counts the distinct local calendar days of its pooled sessions (the newest 5 completed sessions of the current `FINDER_RULES`).
+- Until there are 3 days, the start screen and the result show `days 1 / 3` or `days 2 / 3`, and the result shows `early` beside its state (found, flat or edge), in the dim token. From 3 days on, neither shows.
+- Sessions on the same day still pool and still count as sessions; only a new day moves the day count.
+- Nothing about the fit, states, range or actions changes. `use` stays available on an early result.
+
 ## Left to the builder
 
 - exact distances and sizes;
