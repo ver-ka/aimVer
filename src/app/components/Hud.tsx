@@ -164,7 +164,7 @@ export function StartCue({
 
 /**
  * The sens finder's HUD, in the drills' place and style: the warm-up's time left, or the block's place
- * (`3 / 10`) and its flicks done (`7 / 20`). Never the sens. The session writes the numbers straight
+ * (`3 / 10`) and its flicks done and returned from (`7 / 20`). Never the sens. The session writes the numbers straight
  * into `step` and `count`; both stay mounted (the count hidden in the warm-up), so their refs hold.
  */
 export function FinderHud({

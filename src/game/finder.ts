@@ -39,7 +39,8 @@ export interface FinderRunner {
 
 /**
  * The HUD's two numbers: `step` shows the warm-up's time left, or the block's place (`3 / 10`);
- * `count` shows a block's flicks done (`7 / 20`). Never the sens.
+ * `count` shows a block's flicks done and returned from (`7 / 20`), so it reaches the total only as
+ * the block ends. Never the sens.
  */
 export interface FinderHudEls {
   step: HTMLElement;
@@ -77,7 +78,7 @@ function timeHud(durationMs: number, el: HTMLElement): TaskHud {
   };
 }
 
-/** A block's flicks done of its total, every text formatted up front. */
+/** A block's flicks done and returned from, of its total, every text formatted up front. */
 function countHud(block: FinderBlock, flicks: number, el: HTMLElement): TaskHud {
   const text: string[] = [];
   for (let n = 0; n <= flicks; n++) text.push(`${n} / ${flicks}`);

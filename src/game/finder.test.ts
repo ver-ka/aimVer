@@ -166,7 +166,7 @@ describe('startFinder', () => {
     expect(p.raw).toBe(true);
   });
 
-  it('opens each block on a countdown that names it, block k / 10, never its sens; the HUD shows its place and flicks done', () => {
+  it('opens each block on a countdown that names it, block k / 10, never its sens; the HUD shows its place and flicks done and returned from', () => {
     const p = newProgress(firstPlan(34, 5), 34, SHORT);
     const h = harness(p, { countdownMs: BETWEEN_BLOCKS_MS });
     h.begin();
@@ -190,6 +190,19 @@ describe('startFinder', () => {
     expect(h.hud.count.textContent).toBe('1 / 6');
     expect(h.cueHud.cue.textContent).toBe('');
     expect(h.cueHud.note.textContent).toBe('');
+  });
+
+  it('the count is of flicks returned from: after the last flick it is one short, and the block is still on', () => {
+    const p = newProgress(firstPlan(34, 5), 34, SHORT);
+    const h = harness(p, { countdownMs: BETWEEN_BLOCKS_MS });
+    h.begin();
+    h.until(() => h.steps.length === 2);
+    // The centre, then six flicks with the five returns between them: every flick clicked, the last return not.
+    playOpened(h, p, BETWEEN_BLOCKS_MS, 12);
+    h.frame(h.steps[1].at + BETWEEN_BLOCKS_MS + 30000);
+    expect(h.hud.count.textContent).toBe('5 / 6');
+    expect(h.steps).toHaveLength(2);
+    expect(h.ends).toEqual([]);
   });
 
   it('losing the lock mid-block pauses; resuming plays that block again with a fresh seed and keeps the finished ones', () => {

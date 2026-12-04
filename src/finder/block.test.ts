@@ -184,6 +184,9 @@ describe('finder block', () => {
     // Every flick is done; the centre is back up and the block waits for the last return.
     expect(b.trials.count).toBe(cfg.flicks);
     expect(b.returns.count).toBe(cfg.flicks - 1);
+    // The counter is still one short: it reaches the total only on the click that ends the block.
+    expect(b.liveScore()).toBe(cfg.flicks - 1);
+    expect(b.liveShots()).toBe(cfg.flicks);
     expect(b.finished).toBe(false);
     expect(b.result().complete).toBe(false);
     expect(angles(b).yaw).toBeCloseTo(0, 12);
@@ -192,6 +195,7 @@ describe('finder block', () => {
     expect(b.down(t)).toBe(true);
     expect(b.finished).toBe(true);
     expect(b.returns.count).toBe(cfg.flicks);
+    expect(b.liveScore()).toBe(cfg.flicks);
     const r = b.result();
     expect(r).toEqual({ kind: 'finder-block', flicks: cfg.flicks, hits: cfg.flicks, complete: true, endedAtMs: t });
     b.move(t + 10, 500, 0);
@@ -209,6 +213,8 @@ describe('finder block', () => {
     expect(b.down(400)).toBe(true);
     const from = { ...b.aim };
     expect(b.returns.count).toBe(0);
+    // The flick is done but not counted until its return is.
+    expect(b.liveScore()).toBe(0);
     // Back to the centre, 0.5 deg past it along the way home: a hit on the 1 deg centre.
     aimAt(b, 600, 0.5);
     expect(b.down(650)).toBe(true);
@@ -224,8 +230,9 @@ describe('finder block', () => {
     expect(rt.fromYaw[0]).toBe(from.yaw);
     expect(rt.targetYaw[0]).toBe(0);
     expect(rt.radius[0]).toBe(CENTRE_RADIUS);
-    // The hit showed the next target; the flick count and hits are the outward ones.
+    // The hit showed the next target; the counter moves with the return, the shots and hits are the outward ones.
     expect(b.outerShown).toBe(true);
+    expect(b.liveScore()).toBe(1);
     expect(b.liveShots()).toBe(1);
     expect(b.liveHits()).toBe(1);
     // A missed return is a return too, with its error; the centre stays until it is hit.
@@ -294,6 +301,8 @@ describe('finder block', () => {
     expect(t).toBeLessThan(45000);
     expect(w.finished).toBe(false);
     expect(w.trials.count).toBe(60);
+    // A warm-up counts its flicks as they are clicked.
+    expect(w.liveScore()).toBe(60);
     w.advance(45000);
     expect(w.finished).toBe(true);
     expect(w.result()).toMatchObject({ kind: 'finder-warmup', flicks: 60, complete: true, endedAtMs: 45000 });

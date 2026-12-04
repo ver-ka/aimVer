@@ -62,7 +62,7 @@ export const FLICK_MAX_DEG = 35;
  * double click, a bounce or an anticipation.
  */
 export const ANTICIPATION_MS = 130;
-/** A block that has not finished its flicks by this time stops, incomplete. */
+/** A block that has not finished its flicks and the return from the last by this time stops, incomplete. */
 export const BLOCK_CAP_MS = 120000;
 
 export function blockConfig(seed: number, degPerCount: number, flicks = BLOCK_FLICKS, unscored = UNSCORED_FLICKS): BlockConfig {
@@ -272,9 +272,12 @@ export class FinderBlock {
     if (!this.done && t >= this.cfg.durationMs) this.done = true;
   }
 
-  /** Allocation-free: flicks done so far. */
+  /**
+   * Allocation-free: what the counter shows. A block: flicks done and returned from, so it reaches the
+   * block's flicks only on the click that ends the block. A warm-up: flicks done.
+   */
   liveScore(): number {
-    return this.trials.count;
+    return this.isBlock ? this.returns.count : this.trials.count;
   }
 
   liveHits(): number {
