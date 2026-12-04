@@ -29,6 +29,45 @@ describe('log', () => {
     expect(replay(w.finish())).toEqual(live);
   });
 
+  it('replays moves logged at run time 0, before any tick, exactly: the free aim before a run starts', () => {
+    for (const drill of DRILL_IDS) {
+      const c: RunConfig = { drill, seed: 11, durationMs: 4000, degPerCount: 0.01 };
+      const run = new Run(c);
+      const w = new LogWriter(c);
+      const opening = run.targets().map((tg) => ({ ...tg }));
+      // Looking round before the start: past the pitch clamp and back (so the order matters), many
+      // samples, all at 0. Nothing ticks: the targets stay as they opened.
+      const free: [number, number][] = [[-12000, -15000], [300, 9000], [7, -3], [-450, 120], [2500, 0], [0, 0], [-1, 1]];
+      for (let i = 0; i < 200; i++) free.push([(i % 7) - 3, (i % 5) - 2]);
+      for (const [dx, dy] of free) {
+        run.move(0, dx, dy);
+        w.move(0, dx, dy);
+      }
+      expect(run.targets().map((tg) => ({ ...tg })), drill).toEqual(opening);
+      // The start: a click at 0 on the first listed target, then a run.
+      const tg = run.targets()[0];
+      const a = anglesTo(tg.x, tg.y, tg.z);
+      const dx = Math.round(-(a.yaw - run.aim.yaw) / 0.01);
+      const dy = Math.round(-(a.pitch - run.aim.pitch) / 0.01);
+      run.move(0, dx, dy);
+      w.move(0, dx, dy);
+      run.down(0);
+      w.down(0);
+      for (let t = 7; t < 3000; t += 13) {
+        run.move(t, (t % 9) - 4, (t % 7) - 3);
+        w.move(t, (t % 9) - 4, (t % 7) - 3);
+        if (t % 5 === 0) {
+          run.down(t);
+          w.down(t);
+        }
+      }
+      run.advance(c.durationMs);
+      const live = run.result();
+      if (drill !== 'tracking') expect(live.hits, drill).toBeGreaterThanOrEqual(1);
+      expect(replay(w.finish()), drill).toEqual(live);
+    }
+  });
+
   it('replays fractional, NaN and out-of-range counts exactly', () => {
     const run = new Run(cfg);
     const w = new LogWriter(cfg);

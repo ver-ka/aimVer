@@ -1,6 +1,6 @@
 import { stepConfig, type Preset } from '../preset';
 import type { Aim, DrillId, RunConfig, RunLog, RunResult, Target } from '../sim';
-import { startSession, type Session, type SessionDeps, type SessionEnd, type SessionStats } from './session';
+import { START_COUNTDOWN_MS, startSession, type Session, type SessionDeps, type SessionEnd, type SessionStats, type StartOn } from './session';
 
 /** The pause between two steps. */
 export const COUNTDOWN_MS = 3000;
@@ -17,8 +17,8 @@ export interface PlaylistHooks {
 }
 
 export interface Playlist {
-  /** Stops without calling onEnd and releases the lock. */
-  abort(): void;
+  /** Stops without calling onEnd and releases the lock, unless `keepLock`. */
+  abort(keepLock?: boolean): void;
   /** The running step's stats; null during a countdown or after the end. */
   stats(): SessionStats | null;
 }
@@ -29,7 +29,8 @@ const NO_TARGETS: readonly Target[] = [];
  * Plays a preset's steps in order under one pointer lock (already held), each as an ordinary
  * session, with a countdown between steps. Input during a countdown reaches no run and no log; each
  * step is a new Run, so it starts aimed at centre. Losing the lock (or the page hiding) at any point
- * ends it with `aborted`. `countdownMs` overrides the countdown length (browser tests).
+ * ends it with `aborted`. `countdownMs` overrides the countdown length (browser tests). Every step
+ * starts as `start` says (see startSession), its own countdown `startCountdownMs` long.
  */
 export function startPlaylist(
   preset: Preset,
@@ -40,6 +41,8 @@ export function startPlaylist(
   hooks: PlaylistHooks,
   onEnd: (e: PlaylistEnd) => void,
   countdownMs: number = COUNTDOWN_MS,
+  start: StartOn = 'now',
+  startCountdownMs: number = START_COUNTDOWN_MS,
 ): Playlist {
   const { input, arena } = deps;
   const cfgs = preset.steps.map((_, i) => stepConfig(preset, i, playlistSeed, degPerCount));
@@ -77,7 +80,7 @@ export function startPlaylist(
     const cfg = cfgs[index];
     hooks.onStepStart(index, total, cfg.drill);
     if (!live) return;
-    session = startSession(cfg, raw, deps, onStepEnd, true, index === 0);
+    session = startSession(cfg, raw, deps, onStepEnd, { keepLock: true, freshLock: index === 0, start, countdownMs: startCountdownMs });
   };
 
   const countdown = (): void => {
@@ -122,10 +125,10 @@ export function startPlaylist(
   startStep();
 
   return {
-    abort() {
+    abort(keepLock = false) {
       if (!live) return;
       stop();
-      input.unlock();
+      if (!keepLock) input.unlock();
     },
     stats() {
       return session?.stats() ?? null;

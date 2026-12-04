@@ -4,7 +4,7 @@ import type { Arena } from '../render/arena';
 import { repairStep, stepConfig, type Preset } from '../preset';
 import { anglesTo, replay, type Aim, type DrillId, type Target } from '../sim';
 import { COUNTDOWN_MS, startPlaylist, type PlaylistEnd } from './playlist';
-import type { SessionDeps } from './session';
+import type { SessionDeps, StartOn } from './session';
 
 const START = 1000;
 const SEED = 42;
@@ -23,7 +23,7 @@ const three = preset([
 
 type Event = ['step', number, number, DrillId] | ['countdown', number, number, DrillId, number];
 
-function harness(p: Preset, countdownMs?: number) {
+function harness(p: Preset, countdownMs?: number, start?: StartOn, startCountdownMs?: number) {
   const input = new FakeInput();
   let unlocks = 0;
   input.unlock = () => {
@@ -58,6 +58,7 @@ function harness(p: Preset, countdownMs?: number) {
       time: { textContent: '' } as HTMLElement,
       primary: { textContent: '' } as HTMLElement,
       secondary: { textContent: '' } as HTMLElement,
+      cue: { textContent: '' } as HTMLElement,
     },
     now: () => clock.now,
     raf: (cb) => {
@@ -89,6 +90,8 @@ function harness(p: Preset, countdownMs?: number) {
     },
     (e) => ends.push(e),
     countdownMs,
+    start,
+    startCountdownMs,
   );
   const frame = (at: number) => {
     clock.now = at;
@@ -111,6 +114,7 @@ function harness(p: Preset, countdownMs?: number) {
     frame,
     runUntil,
     clock,
+    cue: deps.hud.cue!,
     targets: () => targets,
     unlocks: () => unlocks,
     hasPending: () => pending !== null,
@@ -327,5 +331,57 @@ describe('startPlaylist', () => {
     if (end.kind !== 'finished') throw new Error('expected finished');
     expect(end.steps[1].result.hits).toBe(1);
     expect(replay(end.steps[1].log)).toEqual(end.steps[1].result);
+  });
+
+  it('first shot: every step waits with its targets shown, after the countdown between steps, until its first click', () => {
+    const h = harness(three, undefined, 'first shot');
+    for (let step = 0; step < 3; step++) {
+      while (h.events[h.events.length - 1][0] !== 'step' || h.events[h.events.length - 1][1] !== step) h.frame(h.clock.now + 16);
+      const opened = h.clock.now;
+      h.runUntil(opened + 3 * STEP_MS);
+      expect(h.ends, `step ${step}`).toHaveLength(0);
+      expect(h.events[h.events.length - 1], `step ${step}`).toEqual(['step', step, 3, three.steps[step].drill]);
+      expect(h.targetCounts[h.targetCounts.length - 1], `step ${step}`).toBeGreaterThan(0);
+      expect(h.cue.textContent, `step ${step}`).toBe('shoot');
+      h.input.emitMove(h.clock.now + 1, 200, 0);
+      h.input.emitDown(h.clock.now + 2);
+      expect(h.cue.textContent, `step ${step}`).toBe('');
+    }
+    h.runUntil(h.clock.now + STEP_MS + 100);
+    const end = h.ends[0];
+    if (end.kind !== 'finished') throw new Error('expected finished');
+    end.steps.forEach((s, i) => {
+      expect(Array.from(s.log.t.slice(0, 2)), `step ${i}`).toEqual(i === 0 ? [0] : [0, 0]);
+      expect(replay(s.log)).toEqual(s.result);
+    });
+    expect(end.steps[0].result.shots).toBe(1);
+    expect(end.steps[2].result.shots).toBe(0); // tracking: the click only started it
+  });
+
+  it('countdown: every step counts down with its targets shown, then its clock starts', () => {
+    const h = harness(three, 500, 'countdown', 1000);
+    while (h.events[h.events.length - 1][0] !== 'countdown') h.frame(h.clock.now + 16);
+    // the first step waited its countdown, then ran its length
+    expect(h.clock.now - START).toBeGreaterThanOrEqual(1000 + STEP_MS);
+    expect(h.clock.now - START).toBeLessThan(1000 + STEP_MS + 16);
+    while (h.events[h.events.length - 1][0] !== 'step') h.frame(h.clock.now + 16);
+    expect(h.cue.textContent).toBe('1');
+    h.frame(h.clock.now + 16);
+    expect(h.targetCounts[h.targetCounts.length - 1]).toBeGreaterThan(0);
+    h.runUntil(START + 60000);
+    const end = h.ends[0];
+    if (end.kind !== 'finished') throw new Error('expected finished');
+    for (const s of end.steps) expect(replay(s.log)).toEqual(s.result);
+  });
+
+  it('abort(true) stops it and leaves the lock held, for a restart in place', () => {
+    const h = harness(three, undefined, 'first shot');
+    h.frame(START + 16);
+    h.playlist.abort(true);
+    expect(h.unlocks()).toBe(0);
+    expect(h.hasPending()).toBe(false);
+    expect(h.ends).toHaveLength(0);
+    h.input.loseLock();
+    expect(h.ends).toHaveLength(0);
   });
 });

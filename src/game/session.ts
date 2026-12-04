@@ -2,6 +2,7 @@ import type { Sfx } from '../audio/sfx';
 import type { InputSink, InputSource } from '../input';
 import type { Arena } from '../render/arena';
 import { aimDir, LogWriter, rayHitsSphere, resolveParams, Run, type ClustersParams, type RunConfig, type RunLog, type RunResult, type Vec3 } from '../sim';
+import type { StartMode } from '../store';
 import { scoresPoints } from './setup';
 
 export type SessionEnd = { kind: 'finished'; result: RunResult; log: RunLog; raw: boolean } | { kind: 'aborted' };
@@ -11,7 +12,8 @@ export interface SessionDeps {
   arena: Arena;
   /** Read at each hit, so sound that finishes loading mid-run is used. */
   sfx: Sfx | null;
-  hud: { time: HTMLElement; primary: HTMLElement; secondary: HTMLElement };
+  /** `cue` shows the waiting state: `shoot`, or the countdown's seconds; empty once the clock runs. */
+  hud: { time: HTMLElement; primary: HTMLElement; secondary: HTMLElement; cue?: HTMLElement };
   /** performance.now, the clock event.timeStamp uses. */
   now(): number;
   raf(cb: (t: number) => void): number;
@@ -26,9 +28,26 @@ export interface SessionStats {
 }
 
 export interface Session {
-  /** Stops without calling onEnd and releases the lock (unless the session was started with keepLock). */
-  abort(): void;
+  /** Stops without calling onEnd and releases the lock, unless `keepLock` or the session was started with keepLock. */
+  abort(keepLock?: boolean): void;
   stats(): SessionStats;
+}
+
+/** When the run clock starts: at the call (`now`), or after free aim, on the first click or a countdown. */
+export type StartOn = 'now' | StartMode;
+
+/** The countdown before a run, 3, 2, 1. */
+export const START_COUNTDOWN_MS = 3000;
+
+export interface SessionOptions {
+  /** Leave the pointer lock held at the end and on abort. */
+  keepLock?: boolean;
+  /** False when the lock was taken before an earlier session: no stale first sample to drop. */
+  freshLock?: boolean;
+  /** Default `now`. */
+  start?: StartOn;
+  /** Countdown length for `countdown` (browser tests shorten it). */
+  countdownMs?: number;
 }
 
 /** Tracking's live percentage is refreshed this often (run time), not every frame. */
@@ -36,8 +55,15 @@ const TRACKING_HUD_MS = 100;
 
 /**
  * Runs one drill. Input goes to the log and the simulation inside the event handler; the frame
- * loop only advances time, draws and writes changed HUD text. Starts timing at the call, so call
- * it once the pointer lock has resolved.
+ * loop only advances time, draws and writes changed HUD text. Call it once the pointer lock has
+ * resolved: events stamped before the call are discarded.
+ *
+ * With `start` `now` the clock starts at the call. Otherwise the run waits with its clock at 0: the
+ * targets are drawn and moves turn the aim, applied and logged at run time 0, so replay(log) starts
+ * from the same aim. `first shot`: the first left click starts the clock at its own time and is the
+ * run's first event at 0, a shot like any other. `countdown`: clicks are ignored (not logged) until
+ * `countdownMs` after the call, when the clock starts; an event stamped after that counts at its own
+ * run time even if no frame has seen the start yet.
  *
  * The session ends on the first frame after its run reports finished, whether time ran out or the
  * drill ended itself (sudden death, inside an input handler or on a tick); input after the ending
@@ -50,9 +76,9 @@ export function startSession(
   raw: boolean,
   deps: SessionDeps,
   onEnd: (e: SessionEnd) => void,
-  keepLock = false,
-  freshLock = true,
+  opts: SessionOptions = {},
 ): Session {
+  const { keepLock = false, freshLock = true, start = 'now', countdownMs = START_COUNTDOWN_MS } = opts;
   const { input, arena, hud } = deps;
   const run = new Run(cfg);
   const log = new LogWriter(cfg, Math.ceil((cfg.durationMs / 1000) * 10000) + 1024);
@@ -62,7 +88,15 @@ export function startSession(
   const clusters = cfg.drill === 'clusters';
   // Gridshot, precision and clusters show their running points; flicks shows hits (its score needs the whole run).
   const points = scoresPoints(cfg.drill);
-  const startTs = deps.now();
+  const openTs = deps.now();
+  // The clock's zero: the call, the first click, or the countdown's end.
+  let startTs = openTs;
+  let waiting = start !== 'now';
+  const countdownEnd = start === 'countdown' ? openTs + countdownMs : Infinity;
+  // The countdown's whole seconds, formatted up front: '1', '2', '3'.
+  const countText: string[] = [''];
+  if (start === 'countdown') for (let n = 1; n <= Math.ceil(countdownMs / 1000); n++) countText.push(String(n));
+  let shownCount = -1;
 
   let live = true;
   let rafId = 0;
@@ -107,11 +141,25 @@ export function startSession(
   let fps = 0;
   let lastFrame = -1;
 
+  /** Run time for an event or frame at `ts`: -1 before the session opened, 0 while waiting. */
   const runTime = (ts: number): number => {
+    if (ts < openTs) return -1;
+    if (waiting) return 0;
     const t = ts - startTs;
-    if (t < 0) return -1;
     if (t > clock) clock = t;
     return clock;
+  };
+
+  /** The clock starts at `ts` (run time 0). */
+  const startClock = (ts: number): void => {
+    waiting = false;
+    startTs = ts;
+    if (hud.cue) hud.cue.textContent = '';
+  };
+
+  /** Starts the clock if the countdown has reached 0 by `ts`. */
+  const countdownDone = (ts: number): void => {
+    if (waiting && ts >= countdownEnd) startClock(countdownEnd);
   };
 
   /** First target the aim ray hits, in list order as the drills test them. Allocation-free. */
@@ -144,6 +192,7 @@ export function startSession(
 
   const sink: InputSink = {
     move(ts, dx, dy) {
+      countdownDone(ts);
       const t = runTime(ts);
       if (t < 0) return;
       if (!primed) {
@@ -155,6 +204,12 @@ export function startSession(
       run.move(t, dx, dy);
     },
     down(ts) {
+      if (ts < openTs) return;
+      countdownDone(ts);
+      if (waiting) {
+        if (start === 'countdown') return; // clicks during the countdown do nothing
+        startClock(ts); // first shot: this click starts the clock and is a shot at 0
+      }
       const t = runTime(ts);
       if (t < 0 || overAt(t)) return;
       log.down(t);
@@ -230,6 +285,14 @@ export function startSession(
     }
     lastFrame = begin;
 
+    countdownDone(begin);
+    if (waiting && start === 'countdown') {
+      const n = Math.ceil((countdownEnd - begin) / 1000);
+      if (n !== shownCount && hud.cue) {
+        shownCount = n;
+        hud.cue.textContent = countText[Math.min(n, countText.length - 1)];
+      }
+    }
     const t = runTime(begin);
     run.advance(t);
     arena.setTargets(run.targets());
@@ -256,6 +319,10 @@ export function startSession(
   hud.time.textContent = clusters ? killText[0] : timeText[tenths];
   hud.primary.textContent = tracking ? '0%' : '0';
   hud.secondary.textContent = tracking ? '' : '0%';
+  if (hud.cue) {
+    shownCount = start === 'countdown' ? countText.length - 1 : -1;
+    hud.cue.textContent = start === 'countdown' ? countText[shownCount] : start === 'first shot' ? 'shoot' : '';
+  }
   unsubscribeLost = input.onLockLost(() => {
     if (!live) return;
     stop();
@@ -265,10 +332,10 @@ export function startSession(
   rafId = deps.raf(frame);
 
   return {
-    abort() {
+    abort(hold = false) {
       if (!live) return;
       stop();
-      if (!keepLock) input.unlock();
+      if (!keepLock && !hold) input.unlock();
     },
     stats() {
       return { frameMs, fps, inputHz: input.measuredHz() };

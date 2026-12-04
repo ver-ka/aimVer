@@ -214,6 +214,41 @@ function bruteTracking(log: RunLog): { pct: number[]; streakTicks: number } {
   return { pct, streakTicks: best };
 }
 
+describe('a run started from free aim', () => {
+  it('moves at run time 0 before the opening click analyse to the live result, the opening kill at 0', () => {
+    for (const drill of DRILL_IDS) {
+      const cfg: RunConfig = { drill, seed: 5, durationMs: 3000, degPerCount: 0.01 };
+      const run = new Run(cfg);
+      const w = new LogWriter(cfg);
+      for (const [dx, dy] of [[4000, -9500], [-6000, 12000], [13, 7]] as const) {
+        run.move(0, dx, dy);
+        w.move(0, dx, dy);
+      }
+      const tg = run.targets()[0];
+      const a = anglesTo(tg.x, tg.y, tg.z);
+      const dx = Math.round(-(a.yaw - run.aim.yaw) / 0.01);
+      const dy = Math.round(-(a.pitch - run.aim.pitch) / 0.01);
+      run.move(0, dx, dy);
+      w.move(0, dx, dy);
+      run.down(0);
+      w.down(0);
+      for (let t = 10; t < 2500; t += 40) {
+        run.move(t, 30, -10);
+        w.move(t, 30, -10);
+      }
+      run.advance(cfg.durationMs);
+      const live = run.result();
+      const log = w.finish();
+      const an = analyzeRun(log);
+      expect(an.result, drill).toEqual(live);
+      expect(replay(log), drill).toEqual(live);
+      if (drill === 'tracking') continue;
+      expect(an.kills[0].t, drill).toBe(0);
+      expect(an.clicks[0], drill).toMatchObject({ t: 0, hit: true });
+    }
+  });
+});
+
 describe('tracking', () => {
   it.each([1, 2, 3])('per-second on-target and longest streak match a tick-by-tick replay (seed %i)', (k) => {
     const cfg: RunConfig = { drill: 'tracking', seed: k * 13, durationMs: 6000, degPerCount: 0.01 };

@@ -2,11 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { FakeInput } from '../input';
 import type { Arena } from '../render/arena';
 import { anglesTo, replay, Run, trackingAim, type Aim, type RunConfig, type Target } from '../sim';
-import { startSession, type SessionDeps, type SessionEnd } from './session';
+import { analyzeRun } from '../stats';
+import { START_COUNTDOWN_MS, startSession, type SessionDeps, type SessionEnd, type StartOn } from './session';
 
 const START = 1000;
 
-function harness(cfg: RunConfig, raw = true, keepLock = false, sharedHud?: SessionDeps['hud']) {
+function harness(cfg: RunConfig, raw = true, keepLock = false, sharedHud?: SessionDeps['hud'], start?: StartOn, countdownMs?: number) {
   const input = new FakeInput();
   const calls = { render: 0, setTargets: 0, hits: 0 };
   let targets: readonly Target[] = [];
@@ -38,6 +39,7 @@ function harness(cfg: RunConfig, raw = true, keepLock = false, sharedHud?: Sessi
     time: { textContent: '' } as HTMLElement,
     primary: { textContent: '' } as HTMLElement,
     secondary: { textContent: '' } as HTMLElement,
+    cue: { textContent: 'x' } as HTMLElement,
   };
   const deps: SessionDeps = {
     input,
@@ -55,7 +57,7 @@ function harness(cfg: RunConfig, raw = true, keepLock = false, sharedHud?: Sessi
     },
   };
   const ends: SessionEnd[] = [];
-  const session = startSession(cfg, raw, deps, (e) => ends.push(e), keepLock);
+  const session = startSession(cfg, raw, deps, (e) => ends.push(e), { keepLock, start, countdownMs });
   /** Runs one frame at absolute time `at`. */
   const frame = (at: number) => {
     clock.now = at;
@@ -549,5 +551,200 @@ describe('startSession', () => {
     expect(s.inputHz).toBe(1000);
     expect(s.fps).toBeGreaterThan(0);
     expect(s.frameMs).toBeGreaterThanOrEqual(0);
+  });
+});
+
+/** Counts that turn the aim from `aim` onto target `t`. */
+function countsTo(aim: Aim, t: Target, k: number): [number, number] {
+  const want = anglesTo(t.x, t.y, t.z);
+  return [Math.round(-(want.yaw - aim.yaw) / k), Math.round(-(want.pitch - aim.pitch) / k)];
+}
+
+describe('startSession waiting to start', () => {
+  it('first shot: moves turn the view and are logged at run time 0 while the clock stands still', () => {
+    const h = harness(gridshot, true, false, undefined, 'first shot');
+    expect(h.hud.cue?.textContent).toBe('shoot');
+    h.input.emitMove(START + 1, 0, 0); // dropped first sample, as in a run
+    h.input.emitMove(START + 10, 100, 0);
+    h.frame(START + 16);
+    expect(h.aims[h.aims.length - 1]).toEqual({ yaw: -1, pitch: 0 });
+    expect(h.targets().length).toBeGreaterThan(0);
+    // far past the run's length, nothing has run: no time, no end
+    h.input.emitMove(START + 5000, 0, -50);
+    for (let at = START + 32; at < START + 10000; at += 500) h.frame(at);
+    expect(h.aims[h.aims.length - 1]).toEqual({ yaw: -1, pitch: 0.5 });
+    expect(h.hud.time.textContent).toBe('3.0');
+    expect([h.hud.primary.textContent, h.hud.secondary.textContent]).toEqual(['0', '0%']);
+    expect(h.hud.cue?.textContent).toBe('shoot');
+    expect(h.ends).toHaveLength(0);
+    expect(h.hasPending()).toBe(true);
+    h.session.abort();
+    expect(h.ends).toHaveLength(0);
+  });
+
+  it('first shot: the first click starts the clock at its own time and is a shot', () => {
+    const h = harness(gridshot, true, false, undefined, 'first shot');
+    h.input.emitMove(START + 1, 0, 0);
+    h.frame(START + 16);
+    const [dx, dy] = countsTo({ yaw: 0, pitch: 0 }, h.targets()[0], gridshot.degPerCount);
+    h.input.emitMove(START + 400, dx, dy);
+    h.frame(START + 900);
+    const click = START + 1000;
+    h.input.emitDown(click); // on the target: a hit, at run time 0
+    expect(h.hud.cue?.textContent).toBe('');
+    expect(h.calls.hits).toBe(1);
+    expect(h.pops).toHaveLength(1);
+    h.frame(click + 16);
+    expect(h.hud.primary.textContent).toBe('100');
+    expect(h.hud.secondary.textContent).toBe('100%');
+    expect(h.hud.time.textContent).toBe('3.0');
+    h.frame(click + 1250);
+    expect(h.hud.time.textContent).toBe('1.8');
+    h.input.emitDown(click + 1300); // the target has moved: a miss
+    h.frame(click + 2999);
+    expect(h.ends).toHaveLength(0);
+    h.frame(click + 3000);
+    const end = h.ends[0];
+    if (end.kind !== 'finished') throw new Error('expected finished');
+    expect(end.result.shots).toBe(2);
+    expect(end.result.hits).toBe(1);
+    expect(Array.from(end.log.t)).toEqual([0, 0, 1300]);
+    expect(Array.from(end.log.kind)).toEqual([0, 1, 1]);
+    expect(replay(end.log)).toEqual(end.result);
+    expect(analyzeRun(end.log).result).toEqual(end.result);
+  });
+
+  it('first shot: a first click that misses still starts the clock and counts as a miss', () => {
+    const h = harness(gridshot, true, false, undefined, 'first shot');
+    h.input.emitMove(START + 1, 0, 0);
+    h.input.emitMove(START + 2, 0, -100000); // straight up, off every target
+    h.input.emitDown(START + 500);
+    h.frame(START + 3500);
+    const end = h.ends[0];
+    if (end.kind !== 'finished') throw new Error('expected finished');
+    expect(end.result).toMatchObject({ shots: 1, hits: 0 });
+    expect(replay(end.log)).toEqual(end.result);
+  });
+
+  it('first shot, tracking: the first click only starts it', () => {
+    const cfg: RunConfig = { drill: 'tracking', seed: 3, durationMs: 1000, degPerCount: 0.01 };
+    const h = harness(cfg, true, false, undefined, 'first shot');
+    h.frame(START + 16);
+    const before = h.targets().map((t) => ({ ...t }));
+    expect(before).toHaveLength(1);
+    h.input.emitMove(START + 1, 0, 0);
+    h.input.emitMove(START + 50, 30, -20);
+    h.frame(START + 800);
+    // the target has not moved: no tick has run
+    expect(h.targets().map((t) => ({ ...t }))).toEqual(before);
+    expect(h.hud.primary.textContent).toBe('0%');
+    h.input.emitDown(START + 900);
+    h.frame(START + 1500);
+    expect(h.ends).toHaveLength(0);
+    h.frame(START + 1900);
+    const end = h.ends[0];
+    if (end.kind !== 'finished') throw new Error('expected finished');
+    expect(end.result.shots).toBe(0);
+    expect(replay(end.log)).toEqual(end.result);
+    expect(analyzeRun(end.log).result).toEqual(end.result);
+  });
+
+  it('countdown: shows 3, 2, 1, ignores clicks, applies moves at 0, and starts the clock when it reaches 0', () => {
+    const h = harness(gridshot, true, false, undefined, 'countdown');
+    expect(START_COUNTDOWN_MS).toBe(3000);
+    expect(h.hud.cue?.textContent).toBe('3');
+    h.input.emitMove(START + 1, 0, 0);
+    h.frame(START + 16);
+    const [dx, dy] = countsTo({ yaw: 0, pitch: 0 }, h.targets()[0], gridshot.degPerCount);
+    h.input.emitDown(START + 100); // ignored
+    h.frame(START + 1100);
+    expect(h.hud.cue?.textContent).toBe('2');
+    h.input.emitMove(START + 1200, dx, dy);
+    h.input.emitDown(START + 1300); // on target, still ignored
+    h.frame(START + 2500);
+    expect(h.hud.cue?.textContent).toBe('1');
+    expect(h.calls.hits).toBe(0);
+    expect([h.hud.primary.textContent, h.hud.secondary.textContent, h.hud.time.textContent]).toEqual(['0', '0%', '3.0']);
+    // the clock starts at open + 3000 exactly, whenever the frame that sees it runs
+    h.frame(START + 3016);
+    expect(h.hud.cue?.textContent).toBe('');
+    expect(h.hud.time.textContent).toBe('3.0');
+    h.input.emitDown(START + 3020); // a hit at run time 20
+    h.frame(START + 4250);
+    expect(h.hud.time.textContent).toBe('1.8');
+    h.frame(START + 5999);
+    expect(h.ends).toHaveLength(0);
+    h.frame(START + 6000);
+    const end = h.ends[0];
+    if (end.kind !== 'finished') throw new Error('expected finished');
+    expect(end.result).toMatchObject({ shots: 1, hits: 1 });
+    expect(Array.from(end.log.t)).toEqual([0, 20]);
+    expect(Array.from(end.log.kind)).toEqual([0, 1]);
+    expect(replay(end.log)).toEqual(end.result);
+    expect(analyzeRun(end.log).result).toEqual(end.result);
+  });
+
+  it('countdown: an event stamped after it reached 0 counts at its own run time, even before a frame sees it', () => {
+    const h = harness(gridshot, true, false, undefined, 'countdown', 500);
+    expect(h.hud.cue?.textContent).toBe('1');
+    h.input.emitMove(START + 1, 0, 0);
+    h.frame(START + 16);
+    h.input.emitMove(START + 520, 10, 0);
+    expect(h.hud.cue?.textContent).toBe('');
+    h.input.emitDown(START + 530);
+    h.frame(START + 3600);
+    const end = h.ends[0];
+    if (end.kind !== 'finished') throw new Error('expected finished');
+    expect(Array.from(end.log.t)).toEqual([20, 30]);
+    expect(end.result.shots).toBe(1);
+  });
+
+  it('discards events stamped before it opened, and drops the first sample after the lock, while waiting', () => {
+    for (const start of ['first shot', 'countdown'] as const) {
+      const h = harness(gridshot, true, false, undefined, start);
+      h.input.emitMove(START - 5, 0, 0);
+      h.input.emitDown(START - 4);
+      expect(h.hud.cue?.textContent, start).not.toBe('');
+      h.input.emitMove(START + 3, 132, 242); // stale: dropped
+      h.frame(START + 16);
+      expect(h.aims[h.aims.length - 1], start).toEqual({ yaw: 0, pitch: 0 });
+      h.input.emitMove(START + 20, 100, 0);
+      h.frame(START + 32);
+      expect(h.aims[h.aims.length - 1], start).toEqual({ yaw: -1, pitch: 0 });
+    }
+  });
+
+  it('losing the lock while waiting aborts, and abort while waiting ends nothing', () => {
+    for (const start of ['first shot', 'countdown'] as const) {
+      const h = harness(gridshot, true, false, undefined, start);
+      h.frame(START + 16);
+      h.input.loseLock();
+      expect(h.ends, start).toEqual([{ kind: 'aborted' }]);
+      expect(h.hasPending(), start).toBe(false);
+    }
+  });
+
+  it('abort(true) leaves the lock held, for a restart in place', () => {
+    const h = harness(gridshot, true, false, undefined, 'first shot');
+    let unlocks = 0;
+    h.input.unlock = () => {
+      unlocks++;
+    };
+    h.frame(START + 16);
+    h.session.abort(true);
+    expect(unlocks).toBe(0);
+    expect(h.hasPending()).toBe(false);
+    expect(h.ends).toHaveLength(0);
+    const g = harness(gridshot, true, false, undefined, 'first shot');
+    g.input.unlock = () => {
+      unlocks++;
+    };
+    g.session.abort();
+    expect(unlocks).toBe(1);
+  });
+
+  it('a session started now has no cue', () => {
+    const h = harness(gridshot);
+    expect(h.hud.cue?.textContent).toBe('');
   });
 });
