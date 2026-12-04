@@ -274,22 +274,23 @@ describe('handleSubmit', () => {
     expect(await submit(s)).toEqual(done);
   });
 
-  it('a retry that overtakes a first call which verified the run but has not finished leaves the claim pending', async () => {
+  it('a retry that overtakes a first call which verified the run but never finished records its own outcome', async () => {
     const s = await played();
     expect(await submit(s)).toMatchObject({ status: 200 });
-    // As if the first call were still at work after its write (or had stopped there): a retry past the lease judges again.
+    // As if the first call had stopped after its write: a retry past the lease judges again.
     state.submissions[0].outcome = null;
     elapse(SUBMIT_LEASE_MS);
     const before = snapshot();
-    expect(await submit(s)).toEqual({ status: 503, body: { error: 'pending' } });
-    // Nothing written, uploaded or recorded: the claim stays pending (renewed by the guard) for the first call to finish.
+    const retry = { status: 200, body: { status: 'verified', reason: null, rank: 1, total: 1, logStored: false } };
+    expect(await submit(s)).toEqual(retry);
+    // Nothing written or uploaded; the claim is finished, so the next retry is answered from the record.
     expect(state.runs).toEqual(before.runs);
     expect(state.logs).toEqual(before.logs);
-    expect(state.submissions[0].outcome).toBeNull();
-    expect(await submit(s)).toEqual({ status: 503, body: { error: 'pending' } });
+    expect(state.submissions[0].outcome).toEqual(retry.body);
+    expect(await submit(s)).toEqual(retry);
   });
 
-  it('a retry overtaken by its first call finishing gets the first outcome next time', async () => {
+  it('a retry overtaken by its first call finishing answers the first outcome', async () => {
     const s = await played();
     const first = await submit(s);
     state.submissions[0].outcome = null;
@@ -300,8 +301,23 @@ describe('handleSubmit', () => {
       await store.finish(s.ticket.id, first.body as SubmitResult, null);
       return write(user, row);
     };
-    expect(await submit(s)).toEqual({ status: 503, body: { error: 'pending' } });
     expect(await submit(s)).toEqual(first);
+  });
+
+  it('an overtaking retry of a held run records held, and a rank read that throws gives no rank', async () => {
+    const s = await played(perfectRun(runCfg('gridshot', 15000, 50), 50));
+    expect(await submit(s)).toMatchObject({ status: 200, body: { status: 'held' } });
+    state.submissions[0].outcome = null;
+    elapse(SUBMIT_LEASE_MS);
+    expect(await submit(s)).toEqual({ status: 200, body: { status: 'held', reason: 'inhuman:reaction', rank: null, total: null, logStored: false } });
+    const t = await played(honest(12));
+    expect((await submit(t)).status).toBe(200);
+    state.submissions[1].outcome = null;
+    elapse(SUBMIT_LEASE_MS);
+    store.rankOf = async () => {
+      throw new Error('boom');
+    };
+    expect(await submit(t)).toEqual({ status: 200, body: { status: 'verified', reason: null, rank: null, total: null, logStored: false } });
   });
 
   it('a ticket reused for another run is refused and the first run is untouched', async () => {
@@ -353,10 +369,9 @@ describe('handleSubmit', () => {
     const guard = store.guard.bind(store);
     store.guard = async (user, ticketId) => (await guard(user, ticketId, crypto.randomUUID()), 'ok');
     const higher = await played(honest(12), { id: x.summary.id });
-    expect(await submit(higher)).toEqual({ status: 503, body: { error: 'pending' } });
+    expect(await submit(higher)).toMatchObject({ status: 200, body: { logStored: false } });
     expect(state.logs).toEqual(before.logs);
     expect(state.runs).toEqual(before.runs);
-    expect(state.submissions.find((x) => x.ticketId === higher.ticket.id)?.outcome).toBeNull();
   });
 
   it('a rank read that throws after the write still answers verified, without a rank', async () => {
