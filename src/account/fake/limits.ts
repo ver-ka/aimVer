@@ -25,6 +25,14 @@ export const RUN_MS_MAX = 600_000;
  */
 export const MINTS_BOARD_HOUR_MAX = 30;
 export const MINTS_DAY_MAX = 300;
+/**
+ * Submissions (supabase/migrations/20261204000002_functions.sql, submit_guard): one a player every
+ * SUBMIT_GAP_MS, SUBMITS_DAY_MAX in a rolling day, refused ticket reuses counted with them; a pending
+ * one's claim is a lease of SUBMIT_LEASE_MS, after which a retry may claim it again.
+ */
+export const SUBMIT_GAP_MS = 2000;
+export const SUBMITS_DAY_MAX = 1000;
+export const SUBMIT_LEASE_MS = 60_000;
 
 /**
  * The UTF-8 length of `v` as Postgres prints it as jsonb text: ", " and ": " between items, and

@@ -6,3 +6,9 @@ test('POST /api/tickets answers 503 unconfigured without keys', async ({ request
   expect(res.status()).toBe(503);
   expect(await res.json()).toEqual({ error: 'unconfigured' });
 });
+
+test('POST /api/runs answers 503 unconfigured without keys', async ({ request }) => {
+  const res = await request.post('/api/runs', { multipart: { meta: '{}', log: { name: 'log.avl.gz', mimeType: 'application/gzip', buffer: Buffer.from([]) } } });
+  expect(res.status()).toBe(503);
+  expect(await res.json()).toEqual({ error: 'unconfigured' });
+});

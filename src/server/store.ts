@@ -3,6 +3,7 @@
 // Supabase keys (env.ts); the fake backend builds it over its own state (src/account/fake/server.ts),
 // so one core answers both. Nothing here holds a secret, so the fake may import it.
 
+import type { RunRow, SubmitResult } from '../account/backend';
 import type { Board } from '../account/boards';
 
 export interface ServerStore {
@@ -16,6 +17,32 @@ export interface ServerStore {
    * recorded and 'ok'.
    */
   mintAllowed(userId: string, board: Board, count: number): Promise<'ok' | 'too_fast'>;
+  /**
+   * Whether a submission of `runId` on ticket `ticketId` may go ahead (submit_guard), under a lock on
+   * the player: the ticket already recorded for this player and run gives 'done' once finished, and
+   * while pending 'ok' (the claim renewed) once the last claim is SUBMIT_LEASE_MS old, else 'pending';
+   * then a submission or ticket reuse of the player in the last SUBMIT_GAP_MS gives 'too_fast', and
+   * SUBMITS_DAY_MAX of them in a rolling day 'daily_cap'; then a ticket recorded for anything else
+   * gives 'ticket_used' (the reuse recorded); else the pending submission is recorded: 'ok'.
+   */
+  guard(userId: string, ticketId: string, runId: string): Promise<'ok' | 'done' | 'pending' | 'ticket_used' | 'too_fast' | 'daily_cap'>;
+  /** A submission's outcome, or null while pending or unknown. */
+  outcome(ticketId: string): Promise<SubmitResult | null>;
+  /** Sets a pending submission's outcome and detail; the first one set stays. */
+  finish(ticketId: string, result: SubmitResult, detail: unknown): Promise<void>;
+  /** The board's all-time #1 score (its counted runs), or null when it is empty. */
+  topScore(board: Board): Promise<number | null>;
+  /** The player's best score of the board at or after `since` (all time when null) over verified runs that are not hidden, held ones included; null for none. */
+  bestOf(userId: string, board: Board, since: string | null): Promise<number | null>;
+  /**
+   * Inserts the run, or writes every column of it over a stored row that is not verified (the
+   * stored row's hidden flag stays). False when the stored row is verified and was left alone.
+   */
+  writeRun(userId: string, row: RunRow): Promise<boolean>;
+  /** Stores a gzipped log at `path` in the private logs bucket, over one already there; false when it fails. */
+  putLog(path: string, gz: Uint8Array): Promise<boolean>;
+  /** The player's all-time rank on the board and the board's size, or null when they are not on it. */
+  rankOf(userId: string, board: Board): Promise<{ rank: number; total: number } | null>;
 }
 
 export interface ServerDeps {

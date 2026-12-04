@@ -53,6 +53,26 @@ export type Reason =
   | `shape:${BadShape}`
   | `inhuman:${Inhuman}`;
 export interface SubmitResult { status: 'verified' | 'held' | 'unverified'; reason: Reason | null; rank: number | null; total: number | null; logStored: boolean }
+/**
+ * Why a submission was not judged: `too_fast` and `daily_cap` (the rate limits; send it later),
+ * `rejected` (refused for good: too large, malformed, a ticket of another player or board, or one
+ * already used for another run; sending it again cannot help, so the run goes up as an unverified
+ * summary instead).
+ */
+export type SubmitError = 'too_fast' | 'daily_cap' | 'rejected';
+
+/**
+ * A submit's answer from POST /api/runs's status and JSON body: 200 the result; 429 its `too_fast` or
+ * `daily_cap`; any other 4xx but 401 `rejected`; anything else (401, 503 `pending` while a first call
+ * holds the ticket, 5xx) `failed`, which is sent again later.
+ */
+export function submitResOf(status: number, body: unknown): Res<SubmitResult, SubmitError> {
+  const error = typeof body === 'object' && body !== null && 'error' in body ? (body as { error: unknown }).error : undefined;
+  if (status === 200 && typeof body === 'object' && body !== null && error === undefined) return { ok: true, data: body as SubmitResult };
+  if (status === 429) return { ok: false, error: error === 'daily_cap' ? 'daily_cap' : 'too_fast' };
+  if (status >= 400 && status < 500 && status !== 401) return { ok: false, error: 'rejected' };
+  return { ok: false, error: 'failed' };
+}
 /** Everything the account holds for the player. No email and no provider id. */
 export interface AccountExport { profile: OwnProfile | null; runs: RunRow[]; docs: Doc[]; submissions: unknown[] }
 
@@ -97,7 +117,8 @@ export interface Backend {
   /** Removes the player's own docs of these keys (pruning); a key not stored is ignored. */
   deleteDocs(keys: readonly Pick<Doc, 'kind' | 'id'>[]): Promise<Res<null>>;
   tickets(board: Board, count: number): Promise<Res<Ticket[]>>;
-  submit(summary: RunSummary, ticket: Ticket, logGz: Uint8Array): Promise<Res<SubmitResult, 'too_fast' | 'daily_cap'>>;
+  /** POST /api/runs; see submitResOf. */
+  submit(summary: RunSummary, ticket: Ticket, logGz: Uint8Array): Promise<Res<SubmitResult, SubmitError>>;
   exportAll(): Promise<Res<AccountExport>>;
   /** Deletes the account and everything it holds, then signs out. */
   deleteAccount(): Promise<Res<null>>;

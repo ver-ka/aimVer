@@ -12,7 +12,7 @@
 // - recent lists counted runs, plus the caller's own held runs (marked held), newest 10.
 // - log answers the bytes only when the run whose logPath it is is counted.
 
-import { BOARDS, PAGE_SIZE, isBoard, rankRuns, type Board, type RankableRun, type RankedRun } from '../boards';
+import { BOARDS, PAGE_SIZE, isBoard, type Board, type RankedRun } from '../boards';
 import { handleChangeAllowedAt, handleError } from '../handle';
 import { utcDay } from '../periods';
 import { BIO_MAX, avatarOk, type OwnProfile, type ProfilePatch, type PublicProfile } from '../profile';
@@ -34,13 +34,16 @@ import type {
   Res,
   RunRow,
   SessionUser,
+  SubmitError,
   SubmitResult,
   Ticket,
 } from '../backend';
+import { submitResOf } from '../backend';
 import type { RunSummary } from '../../store';
-import { emptyState, type FakeRun, type FakeState } from './state';
+import { counted, emptyState, onBoard, ranked, shown, type FakeRun, type FakeState } from './state';
 import { fakeDeps } from './server';
 import type { ServerDeps } from '../../server/store';
+import { handleSubmit } from '../../server/runs';
 import { handleTickets } from '../../server/tickets';
 import { DOCS_BYTES_MAX, DOCS_MAX, DOC_BYTES_MAX, RUNS_BYTES_MAX, RUNS_MAX, RUN_BYTES_MAX, RUN_MS_MAX, jsonbBytes } from './limits';
 
@@ -320,29 +323,7 @@ function publicOf(p: StoredProfile): PublicProfile {
   };
 }
 
-/** The players whose runs may show: those with a profile who are not banned, by id. */
-function shown(s: FakeState): Map<string, StoredProfile> {
-  return new Map(s.profiles.filter((p) => !p.banned).map((p) => [p.id, p]));
-}
-
-/** The board rule: verified, not held, not hidden runs of a board, of players with a profile who are not banned. */
-function counted(s: FakeState): FakeRun[] {
-  const players = shown(s);
-  return s.runs.filter((r) => r.verified && !r.held && !r.hidden && players.has(r.userId) && isBoard(r.summary));
-}
-
-const onBoard = (r: FakeRun, b: Board) => r.summary.drill === b.drill && r.summary.durationMs === b.durationMs;
 const boardOf = (r: FakeRun): Board => ({ drill: r.summary.drill, durationMs: r.summary.durationMs });
-
-function rankable(r: FakeRun): RankableRun {
-  const { id, score, accuracy, cm360, at } = r.summary;
-  return { userId: r.userId, runId: id, score, accuracy, cm360, at, hasLog: r.logPath !== null };
-}
-
-/** One row per counted player of `board`, ranked; runs before `since` left out. */
-function ranked(runs: readonly FakeRun[], board: Board, since: string | null): RankedRun[] {
-  return rankRuns(runs.filter((r) => onBoard(r, board)).map(rankable), since);
-}
 
 function boardRowOf(players: Map<string, StoredProfile>, r: RankedRun): BoardRow {
   const p = players.get(r.userId)!;
@@ -462,7 +443,8 @@ export class FakeBackend implements Backend {
       return ok({
         profile: publicOf(p),
         runs: mine.length,
-        playedMs: mine.reduce((t, r) => t + (r.summary.endedAtMs ?? r.summary.durationMs), 0),
+        // played_ms is an integer column: each run's played time rounded, as the database stores it.
+        playedMs: mine.reduce((t, r) => t + Math.round(r.summary.endedAtMs ?? r.summary.durationMs), 0),
         drills: new Set(mine.map((r) => r.summary.drill)).size,
       });
     });
@@ -634,9 +616,13 @@ export class FakeBackend implements Backend {
     });
   }
 
-  // Submission is filled in by Task 10.
-  submit(): Promise<Res<SubmitResult, 'too_fast' | 'daily_cap'>> {
-    return result(this.store, () => FAILED);
+  /** The server's handleSubmit, its meta through JSON as the route reads it. */
+  submit(summary: RunSummary, ticket: Ticket, logGz: Uint8Array): Promise<Res<SubmitResult, SubmitError>> {
+    return served(this.store, async (deps, session) => {
+      const meta: unknown = JSON.parse(JSON.stringify({ summary, ticket }));
+      const reply = await handleSubmit(deps, session, meta, logGz, globalThis.navigator?.userAgent);
+      return submitResOf(reply.status, reply.body);
+    });
   }
 
   exportAll(): Promise<Res<AccountExport>> {
@@ -661,6 +647,7 @@ export class FakeBackend implements Backend {
       s.runs = s.runs.filter((r) => r.userId !== uid);
       s.docs = s.docs.filter((d) => d.userId !== uid);
       s.submissions = s.submissions.filter((x) => x.userId !== uid);
+      s.reuses = s.reuses.filter((x) => x.userId !== uid);
       s.mints = s.mints.filter((x) => x.userId !== uid);
       for (const path of Object.keys(s.logs)) if (path.startsWith(`${uid}/`)) delete s.logs[path];
       s.session = null;

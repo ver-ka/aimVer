@@ -2,7 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HANDLE_COOLDOWN_MS } from '../handle';
 import { FAKE_STATE_KEY } from '../client';
 import { backendContract } from '../contract';
-import type { Backend } from '../backend';
+import { submitResOf, type Backend, type Ticket } from '../backend';
+import { gzip } from '../gzip';
+import { humanRun, runCfg, summaryFor } from '../testing';
+import { MAX_SUBMIT_BYTES, encodeLog } from '../wire';
 import { ticketKey, verifyTicket } from '../ticket';
 import { FakeBackend } from './backend';
 import { emptyState, type FakeRun } from './state';
@@ -150,6 +153,53 @@ describe('fake backend', () => {
     expect(res.data[0].id).not.toBe(res.data[1].id);
     expect(await b.tickets(board, 4)).toEqual({ ok: false, error: 'failed' });
     expect(await b.tickets({ drill: 'gridshot', durationMs: 10000 }, 1)).toEqual({ ok: false, error: 'failed' });
+  });
+
+  it('submit: answered by the server core; what sending again cannot change is rejected, the rate limits keep their names', async () => {
+    const fake = new FakeBackend(mapStorage());
+    const b: Backend = fake;
+    const board = { drill: 'gridshot', durationMs: 15000 } as const;
+    const run = humanRun(runCfg('gridshot', 15000, 1), 3);
+    const logGz = await gzip(encodeLog(run.log)!);
+    await b.signIn('discord');
+    await b.claimHandle('submitter');
+    const minted = await b.tickets(board, 2);
+    if (!minted.ok) throw new Error(minted.error);
+    const [t1, t2] = minted.data;
+    const ticketed = (t: Ticket) => humanRun(runCfg('gridshot', 15000, t.seed), 3);
+    const r1 = ticketed(t1);
+    const s1 = summaryFor(r1);
+    fake.control.advance(15000);
+    const first = await b.submit(s1, t1, await gzip(encodeLog(r1.log)!));
+    expect(first).toEqual({ ok: true, data: { status: 'verified', reason: null, rank: 1, total: 1, logStored: true } });
+    expect(await b.submit(s1, t1, await gzip(encodeLog(r1.log)!))).toEqual(first);
+    // The same ticket for another run (409), a log past the limit (413), a ticket for another board (403).
+    fake.control.advance(3000);
+    expect(await b.submit({ ...s1, id: crypto.randomUUID() }, t1, logGz)).toEqual({ ok: false, error: 'rejected' });
+    fake.control.advance(3000);
+    expect(await b.submit(summaryFor(run), t2, new Uint8Array(MAX_SUBMIT_BYTES + 1))).toEqual({ ok: false, error: 'rejected' });
+    expect(await b.submit(summaryFor(run, { durationMs: 30000 }), t2, logGz)).toEqual({ ok: false, error: 'rejected' });
+    const r2 = ticketed(t2);
+    expect(await b.submit(summaryFor(r2), t2, await gzip(encodeLog(r2.log)!))).toMatchObject({ ok: true, data: { status: 'verified' } });
+    expect(fake.control.get().runs.map((r) => r.verified)).toEqual([true, true]);
+    // A second one at once is too fast; signed out the server answers 401: failed, sent again later.
+    const more = await b.tickets(board, 1);
+    if (!more.ok) throw new Error(more.error);
+    const [t3] = more.data;
+    expect(await b.submit(summaryFor(run), t3, logGz)).toEqual({ ok: false, error: 'too_fast' });
+    await b.signOut();
+    expect(await b.submit(summaryFor(run), t3, logGz)).toEqual({ ok: false, error: 'failed' });
+  });
+
+  it('submitResOf maps the route\'s answers', () => {
+    const result = { status: 'verified', reason: null, rank: 1, total: 1, logStored: true };
+    expect(submitResOf(200, result)).toEqual({ ok: true, data: result });
+    expect(submitResOf(429, { error: 'too_fast' })).toEqual({ ok: false, error: 'too_fast' });
+    expect(submitResOf(429, { error: 'daily_cap' })).toEqual({ ok: false, error: 'daily_cap' });
+    for (const status of [400, 403, 409, 413]) expect(submitResOf(status, { error: 'x' })).toEqual({ ok: false, error: 'rejected' });
+    for (const status of [401, 500, 502, 503]) expect(submitResOf(status, { error: 'x' })).toEqual({ ok: false, error: 'failed' });
+    expect(submitResOf(200, { error: 'x' })).toEqual({ ok: false, error: 'failed' });
+    expect(submitResOf(200, null)).toEqual({ ok: false, error: 'failed' });
   });
 
   it('tickets: the mint limits hold across calls, kept in the stored state; a banned player gets none', async () => {

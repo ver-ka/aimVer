@@ -1,6 +1,8 @@
-// The fake backend's whole state, kept as JSON in storage so a reload or a second page sees it.
+// The fake backend's whole state, kept as JSON in storage so a reload or a second page sees it, and
+// the board rule over it.
 
 import type { Doc, RunRow, SubmitResult } from '../backend';
+import { isBoard, rankRuns, type Board, type RankableRun, type RankedRun } from '../boards';
 import type { OwnProfile } from '../profile';
 
 export interface FakeRun extends RunRow { userId: string; hidden: boolean; updatedAt: string }
@@ -14,7 +16,10 @@ export interface FakeState {
   docs: (Doc & { userId: string; updatedAt: string })[];
   /** path → base64 of the gzip bytes */
   logs: Record<string, string>;
-  submissions: { ticketId: string; userId: string; runId: string; at: number; outcome: SubmitResult | null; detail: unknown }[];
+  /** The database's submissions, `at` and `claimedAt` (the pending claim's lease start) in ms. */
+  submissions: { ticketId: string; userId: string; runId: string; at: number; claimedAt: number; outcome: SubmitResult | null; detail: unknown }[];
+  /** Refused ticket reuses (the database's ticket_reuses), `at` in ms: they count toward the submission limits. */
+  reuses: { userId: string; at: number }[];
   /** Tickets granted (the database's ticket_mints), `at` in ms. */
   mints: { userId: string; drill: string; durationMs: number; count: number; at: number }[];
   /** Every method that returns a result answers `offline`. */
@@ -28,5 +33,30 @@ export interface FakeState {
 }
 
 export function emptyState(): FakeState {
-  return { session: null, users: [], profiles: [], runs: [], docs: [], logs: {}, submissions: [], mints: [], offline: false, delayMs: 0, skewMs: 0, pageCap: 1000 };
+  return { session: null, users: [], profiles: [], runs: [], docs: [], logs: {}, submissions: [], reuses: [], mints: [], offline: false, delayMs: 0, skewMs: 0, pageCap: 1000 };
+}
+
+// The board rule over the state, which the fake's reads and its server store (server.ts) share.
+
+/** The players whose runs may show: those with a profile who are not banned, by id. */
+export function shown(s: FakeState): Map<string, FakeState['profiles'][number]> {
+  return new Map(s.profiles.filter((p) => !p.banned).map((p) => [p.id, p]));
+}
+
+/** The board rule: verified, not held, not hidden runs of a board, of players with a profile who are not banned. */
+export function counted(s: FakeState): FakeRun[] {
+  const players = shown(s);
+  return s.runs.filter((r) => r.verified && !r.held && !r.hidden && players.has(r.userId) && isBoard(r.summary));
+}
+
+export const onBoard = (r: FakeRun, b: Board) => r.summary.drill === b.drill && r.summary.durationMs === b.durationMs;
+
+function rankable(r: FakeRun): RankableRun {
+  const { id, score, accuracy, cm360, at } = r.summary;
+  return { userId: r.userId, runId: id, score, accuracy, cm360, at, hasLog: r.logPath !== null };
+}
+
+/** One row per counted player of `board`, ranked; runs before `since` left out. */
+export function ranked(runs: readonly FakeRun[], board: Board, since: string | null): RankedRun[] {
+  return rankRuns(runs.filter((r) => onBoard(r, board)).map(rankable), since);
 }

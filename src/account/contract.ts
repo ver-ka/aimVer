@@ -3,11 +3,14 @@
 // out and uses fresh handles, so the suite can run against a shared database.
 
 import { describe, expect, it } from 'vitest';
-import { RULES_VERSION } from '../sim';
+import { RULES_VERSION, replay } from '../sim';
 import type { RunSummary } from '../store';
 import type { Backend, Doc, Page, Res } from './backend';
 import { PAGE_SIZE, type Board } from './boards';
+import { gunzipCapped, gzip } from './gzip';
 import { periodStart } from './periods';
+import { humanRun, runCfg, summaryFor } from './testing';
+import { MAX_LOG_BYTES, decodeLog, encodeLog } from './wire';
 
 /** Each call of `rig()` gives two fresh players with no data (no profile, runs, docs or submissions), signed out. */
 export interface ContractRig {
@@ -47,6 +50,7 @@ function runOf(i: number, over: Partial<RunSummary> = {}): RunSummary {
 }
 
 const GRID30: Board = { drill: 'gridshot', durationMs: 30000 };
+const GRID15: Board = { drill: 'gridshot', durationMs: 15000 };
 
 function docOf(kind: Doc['kind'], id: string, changedAt: string, data: unknown, deleted = false): Doc {
   return { kind, id, data, changedAt, deleted };
@@ -312,6 +316,33 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>): 
       }
       expect(data(await b.log(`${crypto.randomUUID()}/${crypto.randomUUID()}.avl.gz`))).toBeNull();
     });
+
+    it('a verified run appears on its board and opens', async () => {
+      const r = await rig();
+      const b = r.backend;
+      await r.signInAs(1);
+      const me = (await b.session())!.id;
+      data(await b.claimHandle(freshHandle()));
+      const [ticket] = data(await b.tickets(GRID15, 1));
+      const run = humanRun(runCfg(GRID15.drill, GRID15.durationMs, ticket.seed), 12);
+      const summary = summaryFor(run);
+      const logGz = await gzip(encodeLog(run.log)!);
+      // A ticket's run cannot be submitted before it could have been played.
+      await r.elapse(GRID15.durationMs);
+      const res = data(await b.submit(summary, ticket, logGz));
+      expect(res).toMatchObject({ status: 'verified', reason: null, logStored: true });
+
+      await r.signOut();
+      const mine = data(await b.boardRank(GRID15, null, me));
+      expect(mine?.row).toMatchObject({ userId: me, runId: summary.id, score: run.result.score, hasLog: true });
+      expect(mine?.row.rank).toBe(res.rank);
+      expect(data(await b.board(GRID15, null, Math.ceil(mine!.row.rank / PAGE_SIZE))).rows).toContainEqual(mine!.row);
+      const pub = data(await b.run(me, summary.id));
+      expect(pub).toMatchObject({ userId: me, summary: { id: summary.id, score: run.result.score } });
+      const gz = data(await b.log(pub!.logPath!));
+      expect(gz).not.toBeNull();
+      expect(replay(decodeLog(await gunzipCapped(gz!, MAX_LOG_BYTES))).score).toBe(mine!.row.score);
+    }, 60_000);
 
     it('delete removes the account', async () => {
       const r = await rig();
