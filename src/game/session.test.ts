@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { FakeInput } from '../input';
 import type { Arena } from '../render/arena';
 import { anglesTo, mulberry32, replay, Run, trackingAim, type Aim, type RunConfig, type Target } from '../sim';
+import { encodeLog } from '../account/wire';
 import { analyzeRun } from '../stats';
 import { FIRST_SHOT_GUARD_MS, START_COUNTDOWN_MS, startSession, type SessionDeps, type SessionEnd, type StartOn } from './session';
 
@@ -16,6 +17,7 @@ function harness(
   countdownMs?: number,
   note?: string,
   freshLock?: boolean,
+  more: { microClock?: boolean; openAt?: number } = {},
 ) {
   const input = new FakeInput();
   const calls = { render: 0, setTargets: 0, hits: 0 };
@@ -40,7 +42,7 @@ function harness(
     setDisplay() {},
     dispose() {},
   };
-  const clock = { now: START };
+  const clock = { now: more.openAt ?? START };
   let pending: ((t: number) => void) | null = null;
   let nextId = 1;
   let cancelled = 0;
@@ -67,7 +69,7 @@ function harness(
     },
   };
   const ends: SessionEnd[] = [];
-  const session = startSession(cfg, raw, deps, (e) => ends.push(e), { keepLock, start, countdownMs, note, freshLock });
+  const session = startSession(cfg, raw, deps, (e) => ends.push(e), { keepLock, start, countdownMs, note, freshLock, microClock: more.microClock });
   /** Runs one frame at absolute time `at`. */
   const frame = (at: number) => {
     clock.now = at;
@@ -872,5 +874,47 @@ describe('startSession waiting to start', () => {
     g.input.emitDown(START + 5);
     g.frame(START + 16);
     expect(g.hud.cue?.textContent).toBe('');
+  });
+});
+
+describe('startSession microClock', () => {
+  const OPEN = 1000.1;
+  const onGrid = (t: number): boolean => Math.round(t * 1000) / 1000 === t;
+
+  /** A gridshot run opened at OPEN with the clock started at once, fed moves and clicks at event-like times. */
+  function play(microClock?: boolean) {
+    const h = harness(gridshot, true, false, undefined, 'now', undefined, undefined, false, { microClock, openAt: OPEN });
+    h.input.emitMove(1004.1, 5, -3);
+    h.input.emitMove(1010.123456789, 7, 2);
+    h.input.emitDown(1010.9876543);
+    h.frame(1016.6666667);
+    const [dx, dy] = countsTo(h.aims[h.aims.length - 1], h.targets()[0], gridshot.degPerCount);
+    h.input.emitMove(1020.0004999, dx, dy);
+    h.input.emitDown(1020.0005001);
+    h.frame(1033.3333333);
+    for (let i = 0; i < 400; i++) h.input.emitMove(1040 + i * 7.3333333, i % 5, -(i % 3));
+    h.input.emitDown(3999.99999);
+    h.frame(OPEN + 3000.0004);
+    const end = h.ends[0];
+    if (end?.kind !== 'finished') throw new Error('expected finished');
+    return { h, end };
+  }
+
+  it('logs and applies run time in whole microseconds', () => {
+    const { h, end } = play(true);
+    expect(end.log.t[0]).toBe(4);
+    expect(end.log.t[1]).toBe(10.023);
+    for (let i = 0; i < end.log.n; i++) if (!onGrid(end.log.t[i])) throw new Error(`t[${i}] = ${end.log.t[i]}`);
+    expect(end.result.hits).toBe(1);
+    expect(h.calls.hits).toBe(1);
+    expect(encodeLog(end.log)).not.toBeNull();
+    expect(replay(end.log)).toEqual(end.result);
+  });
+
+  it('off by default: run time is the raw difference', () => {
+    const { end } = play();
+    expect(end.log.t[0]).toBe(1004.1 - OPEN);
+    expect(end.log.t[1]).toBe(1010.123456789 - OPEN);
+    expect(replay(end.log)).toEqual(end.result);
   });
 });

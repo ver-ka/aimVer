@@ -116,6 +116,11 @@ export function scriptFor(cfg: RunConfig, salt = 0, pause: [number, number] | nu
 }
 
 
+/** The script with each time rounded to whole microseconds, as the microsecond run clock logs it (and the wire format needs). */
+export function microEvs(evs: readonly Ev[]): Ev[] {
+  return evs.map(([t, kind, dx, dy]): Ev => [Math.round(t * 1000) / 1000, kind, dx, dy]);
+}
+
 /** The log a run with this script records, and its result as the store would hold it. */
 export function logOf(cfg: RunConfig, evs: readonly Ev[]): { log: RunLog; result: RunResult } {
   const w = new LogWriter(cfg);

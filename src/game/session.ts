@@ -114,6 +114,11 @@ export interface SessionOptions {
   countdownMs?: number;
   /** Shown in `hud.note` while waiting (a playlist names its next step); default none. */
   note?: string;
+  /**
+   * Run time is Math.round(t * 1000) / 1000 (whole microseconds) before it is logged or applied, so
+   * the log fits the wire format (src/account/wire.ts) exactly. Default false.
+   */
+  microClock?: boolean;
 }
 
 /** Tracking's live percentage is refreshed this often (run time), not every frame. */
@@ -251,7 +256,7 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
   onEnd: (e: TaskEnd<R, C>) => void,
   opts: SessionOptions = {},
 ): Session {
-  const { keepLock: holdsLock = false, freshLock = true, start = 'now', countdownMs = START_COUNTDOWN_MS, note = '' } = opts;
+  const { keepLock: holdsLock = false, freshLock = true, start = 'now', countdownMs = START_COUNTDOWN_MS, note = '', microClock = false } = opts;
   const { input, arena, hud } = deps;
   const openTs = deps.now();
   // The clock's zero: the call, the first click, or the countdown's end.
@@ -297,7 +302,7 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
   const runTime = (ts: number): number => {
     if (ts < openTs) return -1;
     if (waiting) return 0;
-    const t = ts - startTs;
+    const t = microClock ? Math.round((ts - startTs) * 1000) / 1000 : ts - startTs;
     if (t > clock) clock = t;
     return clock;
   };
