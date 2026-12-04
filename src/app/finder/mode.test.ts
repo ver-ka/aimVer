@@ -19,4 +19,13 @@ describe('parseFinderMode', () => {
     expect(parseFinderMode('?e2e=1&flicks=3', false).lengths).toMatchObject({ flicks: 3, unscored: 1 });
     expect(parseFinderMode('?e2e=1&flicks=2.5&wu=-1&unscored=x', false).lengths).toEqual(DEFAULT_LENGTHS);
   });
+
+  it('checks for a due turn check outside test mode; test mode pre-passes it unless tc=1', () => {
+    expect(parseFinderMode('', false).turnCheck).toBe(true);
+    expect(parseFinderMode('?tc=0', true).turnCheck).toBe(true);
+    expect(parseFinderMode('?e2e=1', true).turnCheck).toBe(true);
+    expect(parseFinderMode('?e2e=1', false).turnCheck).toBe(false);
+    expect(parseFinderMode('?e2e=1&tc=0', false).turnCheck).toBe(false);
+    expect(parseFinderMode('?e2e=1&tc=1', false).turnCheck).toBe(true);
+  });
 });
