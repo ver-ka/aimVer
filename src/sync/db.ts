@@ -9,6 +9,8 @@ export const STATUS = 'status';
 export const SYNCED = 'synced';
 /** The queue's index on [userId, seq]: one user's jobs in the order queued. */
 export const BY_USER = 'byUser';
+/** The `synced` and `status` stores' index on userId. */
+export const OF_USER = 'ofUser';
 
 const SYNC: DbSpec = {
   name: 'aimver-sync',
@@ -16,8 +18,8 @@ const SYNC: DbSpec = {
   upgrade(db) {
     if (!db.objectStoreNames.contains(QUEUE)) db.createObjectStore(QUEUE, { keyPath: 'key' }).createIndex(BY_USER, ['userId', 'seq']);
     if (!db.objectStoreNames.contains(META)) db.createObjectStore(META, { keyPath: 'key' });
-    if (!db.objectStoreNames.contains(STATUS)) db.createObjectStore(STATUS, { keyPath: 'id' });
-    if (!db.objectStoreNames.contains(SYNCED)) db.createObjectStore(SYNCED, { keyPath: 'id' });
+    if (!db.objectStoreNames.contains(STATUS)) db.createObjectStore(STATUS, { keyPath: 'id' }).createIndex(OF_USER, 'userId');
+    if (!db.objectStoreNames.contains(SYNCED)) db.createObjectStore(SYNCED, { keyPath: 'id' }).createIndex(OF_USER, 'userId');
   },
 };
 
@@ -56,21 +58,6 @@ export function setMeta(key: string, value: unknown): Promise<void> {
   return withSyncDb(undefined, (db) => inTx(db, META, 'readwrite', async (tx) => void tx.objectStore(META).put({ key, value } satisfies MetaRow)));
 }
 
-/**
- * Removes one user's meta: every key ending in `:<userId>` (the convention for per-user keys, as in
- * `merged:<userId>`). Keys that name no user stay. For a deleted account (preflight S12).
- */
-export function clearMeta(userId: string): Promise<void> {
-  const suffix = `:${userId}`;
-  return withSyncDb(undefined, (db) =>
-    inTx(db, META, 'readwrite', async (tx) => {
-      const store = tx.objectStore(META);
-      const keys = (await wrap(store.getAllKeys())) as string[];
-      for (const k of keys) if (typeof k === 'string' && k.endsWith(suffix)) store.delete(k);
-    }),
-  );
-}
-
 interface SyncedRow { id: string; userId: string }
 
 /**
@@ -82,20 +69,63 @@ export function markSynced(ids: readonly string[], userId: string): Promise<void
   return withSyncDb(undefined, (db) =>
     inTx(db, SYNCED, 'readwrite', async (tx) => {
       const store = tx.objectStore(SYNCED);
-      const known = new Set((await wrap(store.getAllKeys())) as string[]);
-      for (const id of ids) {
-        if (known.has(id)) continue;
-        known.add(id);
-        store.put({ id, userId } satisfies SyncedRow);
-      }
+      const unique = [...new Set(ids)];
+      const found = await Promise.all(unique.map((id) => wrap(store.getKey(id))));
+      unique.forEach((id, i) => {
+        if (found[i] === undefined) store.add({ id, userId } satisfies SyncedRow);
+      });
     }),
   );
 }
 
-/** Every recorded row id and the account it went to; empty when the database cannot be read. */
-export function syncedTo(): Promise<Map<string, string>> {
+/** The account each of these ids was recorded under; an id never recorded is absent. Empty when the database cannot be read. */
+export function syncedTo(ids: readonly string[]): Promise<Map<string, string>> {
   return withSyncDb(new Map<string, string>(), async (db) => {
-    const rows = (await wrap(db.transaction(SYNCED).objectStore(SYNCED).getAll())) as SyncedRow[];
-    return new Map(rows.map((r) => [r.id, r.userId]));
+    const store = db.transaction(SYNCED).objectStore(SYNCED);
+    const rows = (await Promise.all(ids.map((id) => wrap(store.get(id))))) as (SyncedRow | undefined)[];
+    return new Map(rows.filter((r) => r !== undefined).map((r) => [r.id, r.userId]));
   });
+}
+
+interface StatusRow { id: string; userId: string; status: unknown }
+
+/** Stores a run's status (Task 17's RunStatus) under the account it was submitted to; a failure is dropped. */
+export function setStatus(runId: string, userId: string, status: unknown): Promise<void> {
+  return withSyncDb(undefined, (db) => inTx(db, STATUS, 'readwrite', async (tx) => void tx.objectStore(STATUS).put({ id: runId, userId, status } satisfies StatusRow)));
+}
+
+/** A run's stored status and its account, or null. */
+export function getStatus<T>(runId: string): Promise<{ userId: string; status: T } | null> {
+  return withSyncDb<{ userId: string; status: T } | null>(null, async (db) => {
+    const row = (await wrap(db.transaction(STATUS).objectStore(STATUS).get(runId))) as StatusRow | undefined;
+    return row === undefined ? null : { userId: row.userId, status: row.status as T };
+  });
+}
+
+/**
+ * Everything this database holds for a deleted account (preflight S12), in one transaction: its queued
+ * jobs, its meta (every key ending in `:<userId>`, the convention for per-user keys, as in
+ * `merged:<userId>`), and its synced and status rows. Local game data is not here and stays. A
+ * failure is dropped.
+ */
+export function clearUserData(userId: string): Promise<void> {
+  const suffix = `:${userId}`;
+  return withSyncDb(undefined, (db) =>
+    inTx(db, [QUEUE, META, SYNCED, STATUS], 'readwrite', async (tx) => {
+      const queue = tx.objectStore(QUEUE);
+      const meta = tx.objectStore(META);
+      const synced = tx.objectStore(SYNCED);
+      const status = tx.objectStore(STATUS);
+      const [jobs, metaKeys, syncedIds, statusIds] = await Promise.all([
+        wrap(queue.index(BY_USER).getAllKeys(userRange(userId))),
+        wrap(meta.getAllKeys()),
+        wrap(synced.index(OF_USER).getAllKeys(IDBKeyRange.only(userId))),
+        wrap(status.index(OF_USER).getAllKeys(IDBKeyRange.only(userId))),
+      ]);
+      for (const k of jobs) queue.delete(k);
+      for (const k of metaKeys) if (typeof k === 'string' && k.endsWith(suffix)) meta.delete(k);
+      for (const k of syncedIds) synced.delete(k);
+      for (const k of statusIds) status.delete(k);
+    }),
+  );
 }

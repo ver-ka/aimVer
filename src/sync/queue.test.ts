@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Ticket } from '../account/backend';
-import { clearMeta, getMeta, markSynced, setMeta, syncedTo } from './db';
+import { clearUserData, getMeta, getStatus, markSynced, setMeta, setStatus, syncedTo } from './db';
 import { BACKOFF_BASE_MS, BACKOFF_MAX_MS, LEASE_MS, SyncQueue, WAIT_MS, backoffMs, jobKey, type Job, type QueueItem, type Sent } from './queue';
 
 const ME = '00000000-0000-4000-8000-000000000001';
@@ -94,18 +94,51 @@ describe('sync queue', () => {
     expect(h.sent.map((i) => i.job)).toEqual([{ kind: 'submit', runId: 'r1', ticket: ticket(2) }, run('r2')]);
   });
 
-  it('a replaced job starts over: due now, no tries', async () => {
+  it('queueing the same content again keeps its tries and backoff', async () => {
     const h = harness(() => 'retry');
     await h.queue.enqueue(ME, run('r1'));
     await h.queue.drain(ME);
-    h.answer = () => 'done';
     h.clock = 100;
-    await h.queue.enqueue(ME, run('r1'));
+    await h.queue.enqueue(ME, { runId: 'r1', kind: 'run' });
+    await h.queue.drain(ME);
+    expect(h.sent).toHaveLength(1);
+    h.clock = 2000;
     await h.queue.drain(ME);
     expect(h.sent.map((i) => [i.tries, i.notBefore])).toEqual([
       [0, 0],
-      [0, 100],
+      [1, 2000],
     ]);
+  });
+
+  it('new content under the same key starts over: due now, no tries', async () => {
+    const h = harness(() => 'retry');
+    await h.queue.enqueue(ME, { kind: 'submit', runId: 'r1', ticket: ticket(1) });
+    await h.queue.drain(ME);
+    h.answer = () => 'done';
+    h.clock = 100;
+    await h.queue.enqueue(ME, { kind: 'submit', runId: 'r1', ticket: ticket(2) });
+    await h.queue.drain(ME);
+    expect(h.sent.map((i) => [i.tries, i.notBefore, i.job.kind === 'submit' && i.job.ticket.seed])).toEqual([
+      [0, 0, 1],
+      [0, 100, 2],
+    ]);
+  });
+
+  it('new content queued while another tab sends keeps that tab’s lease, and goes once its send ends', async () => {
+    let answerA: (s: Sent) => void = () => undefined;
+    const a = harness(() => new Promise<Sent>((r) => (answerA = r)));
+    const b = harness();
+    await a.queue.enqueue(ME, { kind: 'submit', runId: 'r1', ticket: ticket(1) });
+    const drained = a.queue.drain(ME);
+    await vi.waitFor(() => expect(a.sent).toHaveLength(1));
+    await b.queue.enqueue(ME, { kind: 'submit', runId: 'r1', ticket: ticket(2) });
+    await b.queue.drain(ME);
+    expect(b.sent).toEqual([]);
+    a.answer = () => 'done';
+    answerA('done');
+    await drained;
+    expect(a.sent.map((i) => i.job.kind === 'submit' && i.job.ticket.seed)).toEqual([1, 2]);
+    expect(await a.queue.pending(ME)).toBe(0);
   });
 
   it('retry backs off', async () => {
@@ -326,6 +359,49 @@ describe('sync queue', () => {
     expect(h.live()).toEqual([]);
   });
 
+  it('a drain after stop does not join the stopped pass, and sends while that pass is mid-send', async () => {
+    let answerR1: (s: Sent) => void = () => undefined;
+    const h = harness((item) => (item.key === jobKey(ME, run('r1')) ? new Promise<Sent>((r) => (answerR1 = r)) : 'done'));
+    await h.queue.enqueue(ME, run('r1'));
+    const old = h.queue.drain(ME);
+    await vi.waitFor(() => expect(h.sent).toHaveLength(1));
+    h.queue.stop();
+    await h.queue.enqueue(ME, run('r2'));
+    await h.queue.drain(ME);
+    expect(h.keys()).toEqual([jobKey(ME, run('r1')), jobKey(ME, run('r2'))]);
+    answerR1('done');
+    await old;
+    expect(await h.queue.pending(ME)).toBe(0);
+    expect(h.sent).toHaveLength(2);
+  });
+
+  it('a late answer from a tab whose lease ran out leaves the item to the tab that took it', async () => {
+    let answerA: (s: Sent) => void = () => undefined;
+    let answerB: (s: Sent) => void = () => undefined;
+    const a = harness(() => new Promise<Sent>((r) => (answerA = r)));
+    const b = harness(() => new Promise<Sent>((r) => (answerB = r)));
+    const c = harness();
+    await a.queue.enqueue(ME, run('r1'));
+    const drainedA = a.queue.drain(ME);
+    await vi.waitFor(() => expect(a.sent).toHaveLength(1));
+    b.clock = LEASE_MS;
+    const drainedB = b.queue.drain(ME);
+    await vi.waitFor(() => expect(b.sent).toHaveLength(1));
+    a.clock = LEASE_MS + 10;
+    answerA('done');
+    await drainedA;
+    expect(await a.queue.pending(ME)).toBe(1);
+    c.clock = LEASE_MS + 10;
+    await c.queue.drain(ME);
+    expect(c.sent).toEqual([]);
+    b.clock = LEASE_MS + 20;
+    answerB('retry');
+    await drainedB;
+    c.clock = LEASE_MS + 20 + 2000;
+    await c.queue.drain(ME);
+    expect(c.sent).toEqual([expect.objectContaining({ key: jobKey(ME, run('r1')), tries: 1, notBefore: LEASE_MS + 2020 })]);
+  });
+
   it('a database that cannot open loses nothing else', async () => {
     vi.stubGlobal('indexedDB', {
       open: () => {
@@ -339,6 +415,9 @@ describe('sync queue', () => {
     await expect(h.queue.clear(ME)).resolves.toBeUndefined();
     await expect(setMeta('k', 1)).resolves.toBeUndefined();
     await expect(getMeta('k')).resolves.toBeNull();
+    await expect(clearUserData(ME)).resolves.toBeUndefined();
+    await expect(markSynced(['a'], ME)).resolves.toBeUndefined();
+    await expect(syncedTo(['a'])).resolves.toEqual(new Map());
     expect(h.sent).toEqual([]);
     expect(h.live()).toEqual([]);
     vi.stubGlobal('indexedDB', undefined);
@@ -369,23 +448,43 @@ describe('sync database', () => {
     expect(await getMeta<{ at: string }>('cursor:runs:x')).toEqual({ at: 'c2' });
   });
 
-  it("clearMeta removes only that user's keys", async () => {
+  it("clearUserData removes that user's queue, meta, synced and status rows, and no one else's", async () => {
+    const h = harness();
+    await h.queue.enqueue(ME, run('r1'));
+    await h.queue.enqueue(ME, { kind: 'card' });
+    await h.queue.enqueue(YOU, run('r2'));
     await setMeta(`merged:${ME}`, true);
     await setMeta(`cursor:docs:${ME}`, 'c');
     await setMeta(`merged:${YOU}`, true);
     await setMeta('settingsChangedAt', 5);
-    await clearMeta(ME);
+    await markSynced(['a', 'b'], ME);
+    await markSynced(['c'], YOU);
+    await setStatus('a', ME, { state: 'verified' });
+    await setStatus('c', YOU, { state: 'held' });
+    await clearUserData(ME);
+    expect(await h.queue.pending(ME)).toBe(0);
+    expect(await h.queue.pending(YOU)).toBe(1);
     expect(await getMeta(`merged:${ME}`)).toBeNull();
     expect(await getMeta(`cursor:docs:${ME}`)).toBeNull();
     expect(await getMeta(`merged:${YOU}`)).toBe(true);
     expect(await getMeta('settingsChangedAt')).toBe(5);
+    expect(await syncedTo(['a', 'b', 'c'])).toEqual(new Map([['c', YOU]]));
+    expect(await getStatus('a')).toBeNull();
+    expect(await getStatus('c')).toEqual({ userId: YOU, status: { state: 'held' } });
+  });
+
+  it('status reads back with its account, null for a run never recorded', async () => {
+    expect(await getStatus('r1')).toBeNull();
+    await setStatus('r1', ME, { state: 'queued' });
+    await setStatus('r1', ME, { state: 'verified', rank: 1, total: 3 });
+    expect(await getStatus('r1')).toEqual({ userId: ME, status: { state: 'verified', rank: 1, total: 3 } });
   });
 
   it('synced records each id under the first account it went to', async () => {
-    expect(await syncedTo()).toEqual(new Map());
-    await markSynced(['a', 'b'], ME);
+    expect(await syncedTo(['a'])).toEqual(new Map());
+    await markSynced(['a', 'b', 'a'], ME);
     await markSynced(['b', 'c'], YOU);
-    expect(await syncedTo()).toEqual(
+    expect(await syncedTo(['a', 'b', 'c', 'd'])).toEqual(
       new Map([
         ['a', ME],
         ['b', ME],

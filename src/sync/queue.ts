@@ -4,14 +4,16 @@
 //
 // Every item names the account it belongs to, and a drain sends one user's items only, so a queue is
 // never drained into another account. Signing out leaves the items in place; a deleted account's go
-// with `clear`.
+// with `clearUserData` (db.ts).
 //
 // Tabs: each tab has its own SyncQueue on the same database. Before sending, a drain takes a lease on
 // the item in a readwrite transaction (IndexedDB runs those one at a time across tabs): it pushes the
 // item's notBefore LEASE_MS ahead, which every other tab reads as "not due", and stamps a claim token.
-// The send's outcome is written only while the token still stands, so a job replaced or cleared during
-// its send is left as it now is. A tab that closes mid-send leaves the lease to run out, and the item
-// is due again for any tab. A send still unanswered when its lease runs out counts as a retry.
+// The send's outcome is written only while the token still stands: an item cleared, or re-leased by
+// another tab after this lease ran out, is left alone. New content queued during the send keeps the
+// lease and is due as soon as the send ends. A tab that closes mid-send leaves the lease to run out,
+// and the item is due again for any tab. A send still unanswered when its lease runs out counts as a
+// retry.
 
 import type { DocKind, Ticket } from '../account/backend';
 import { BY_USER, QUEUE, inTx, userRange, withSyncDb } from './db';
@@ -44,6 +46,15 @@ interface StoredItem extends QueueItem {
 /** The item without its lease. */
 function bare(s: StoredItem): QueueItem {
   return { key: s.key, userId: s.userId, job: s.job, seq: s.seq, tries: s.tries, notBefore: s.notBefore };
+}
+
+/** Whether two jobs carry the same content (plain JSON-like values; key order does not matter). */
+function sameJob(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  const ka = Object.keys(a);
+  const kb = Object.keys(b);
+  return ka.length === kb.length && ka.every((k) => Object.hasOwn(b, k) && sameJob((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 }
 
 /** One key per job identity, so queueing the same job again replaces it. */
@@ -103,18 +114,25 @@ export class SyncQueue {
 
   constructor(private readonly deps: QueueDeps) {}
 
-  /** Queues a job for `userId`'s account. A job with a key already queued replaces it, keeps its seq, and is due now. */
+  /**
+   * Queues a job for `userId`'s account. A job with a key already queued keeps its seq: with the same
+   * content nothing changes (its tries and notBefore stand); with new content it is due now with no
+   * tries. A lease another send holds is kept, and that send's outcome then yields to the new content
+   * (see `finish`), so no two tabs send one key at once.
+   */
   enqueue(userId: string, job: Job): Promise<void> {
     const key = jobKey(userId, job);
     return withSyncDb(undefined, (db) =>
       inTx(db, QUEUE, 'readwrite', async (tx) => {
         const store = tx.objectStore(QUEUE);
         const old = (await wrap(store.get(key))) as StoredItem | undefined;
-        let seq = old?.seq;
-        if (seq === undefined) {
-          const last = await wrap(store.index(BY_USER).openCursor(userRange(userId), 'prev'));
-          seq = last ? (last.value as StoredItem).seq + 1 : 0;
+        if (old) {
+          if (sameJob(old.job, job)) return;
+          store.put(old.claim === undefined ? { ...old, job, tries: 0, notBefore: this.deps.now() } : { ...old, job });
+          return;
         }
+        const last = await wrap(store.index(BY_USER).openCursor(userRange(userId), 'prev'));
+        const seq = last ? (last.value as StoredItem).seq + 1 : 0;
         store.put({ key, userId, job, seq, tries: 0, notBefore: this.deps.now() } satisfies StoredItem);
       }),
     );
@@ -123,7 +141,8 @@ export class SyncQueue {
   /**
    * Sends this user's due items, one at a time in seq order; an item not yet due does not hold up the
    * ones after it. Then asks `later` to drain again at the earliest notBefore left. Never throws. A
-   * call while a pass runs joins it, and the pass looks again for items before it ends.
+   * call while a pass runs joins it, and the pass looks again for items before it ends. A pass that
+   * `stop` ended is not joined: a drain after stop starts a new one.
    */
   drain(userId: string): Promise<void> {
     const running = this.passes.get(userId);
@@ -131,10 +150,10 @@ export class SyncQueue {
       running.again = true;
       return running.done;
     }
+    const generation = this.generation;
     const pass: Pass = { again: true, done: Promise.resolve() };
     this.passes.set(userId, pass);
     pass.done = (async () => {
-      const generation = this.generation;
       try {
         while (pass.again && generation === this.generation) {
           pass.again = false;
@@ -142,14 +161,14 @@ export class SyncQueue {
             const claimed = await this.claimNext(userId);
             if (!claimed) break;
             const outcome = await this.sendLeased(claimed.item);
-            await this.finish(claimed.item.key, claimed.claim, outcome);
+            await this.finish(claimed.item, claimed.claim, outcome);
           }
         }
         if (generation === this.generation) await this.schedule(userId);
       } catch {
         // Never thrown to the caller; whatever is left stays queued for the next drain.
       } finally {
-        this.passes.delete(userId);
+        if (this.passes.get(userId) === pass) this.passes.delete(userId);
       }
     })();
     return pass.done;
@@ -172,9 +191,14 @@ export class SyncQueue {
     );
   }
 
-  /** Cancels every scheduled drain, and running passes end after their current send. Items stay queued; a later drain works as before. */
+  /**
+   * Cancels every scheduled drain, and running passes end after their current send. Items stay
+   * queued; a later drain starts a new pass rather than joining a stopped one (the lease keeps it
+   * off the item still being sent).
+   */
   stop(): void {
     this.generation++;
+    this.passes.clear();
     for (const cancel of this.timers.values()) cancel();
     this.timers.clear();
   }
@@ -221,8 +245,13 @@ export class SyncQueue {
     });
   }
 
-  /** Writes the outcome, unless the item was replaced, cleared or re-leased since it was claimed. */
-  private finish(key: string, claim: string, outcome: Sent): Promise<void> {
+  /**
+   * Writes the outcome and ends the lease. Nothing when the item is gone or another lease holds it
+   * (this one ran out and another tab took it). When new content was queued during the send, that
+   * content is due now with no tries, whatever this send's outcome.
+   */
+  private finish(sent: QueueItem, claim: string, outcome: Sent): Promise<void> {
+    const key = sent.key;
     return withSyncDb(undefined, (db) =>
       inTx(db, QUEUE, 'readwrite', async (tx) => {
         const store = tx.objectStore(QUEUE);
@@ -230,7 +259,8 @@ export class SyncQueue {
         if (!stored || stored.claim !== claim) return;
         const item = bare(stored);
         const now = this.deps.now();
-        if (outcome === 'done') store.delete(key);
+        if (!sameJob(item.job, sent.job)) store.put({ ...item, tries: 0, notBefore: now } satisfies StoredItem);
+        else if (outcome === 'done') store.delete(key);
         else if (outcome === 'wait') store.put({ ...item, notBefore: now + WAIT_MS } satisfies StoredItem);
         else store.put({ ...item, tries: item.tries + 1, notBefore: now + backoffMs(item.tries, this.deps.rand?.() ?? Math.random()) } satisfies StoredItem);
       }),
