@@ -14,14 +14,19 @@ import {
   type RunConfig,
   type RunLog,
   type RunResult,
+  type Target,
   type Vec3,
 } from '../sim';
 import type { StartMode } from '../store';
 import { scoresPoints } from './setup';
 
-export type SessionEnd = { kind: 'finished'; result: RunResult; log: RunLog; raw: boolean } | { kind: 'aborted' };
+/** How a task's session ends: its result and log (`C` its config), or aborted. */
+export type TaskEnd<R, C> = { kind: 'finished'; result: R; log: RunLog<C>; raw: boolean } | { kind: 'aborted' };
 
-export interface SessionDeps {
+export type SessionEnd = TaskEnd<RunResult, RunConfig>;
+
+/** What any task's session needs: input, arena, sound, the waiting cue, and the clock. */
+export interface TaskDeps {
   input: InputSource;
   arena: Arena;
   /** Read at each hit, so sound that finishes loading mid-run is used. */
@@ -30,11 +35,47 @@ export interface SessionDeps {
    * `cue` shows the waiting state: `shoot`, or the countdown's seconds; `note` shows the session's
    * `note` beside it. Both are empty once the clock runs.
    */
-  hud: { time: HTMLElement; primary: HTMLElement; secondary: HTMLElement; cue?: HTMLElement; note?: HTMLElement };
+  hud: { cue?: HTMLElement; note?: HTMLElement };
   /** performance.now, the clock event.timeStamp uses. */
   now(): number;
   raf(cb: (t: number) => void): number;
   cancelRaf(id: number): void;
+}
+
+export interface SessionDeps extends TaskDeps {
+  hud: { time: HTMLElement; primary: HTMLElement; secondary: HTMLElement; cue?: HTMLElement; note?: HTMLElement };
+}
+
+/**
+ * What a session drives: a drill's Run, or another simulation with the same members (the sens
+ * finder's block). It must be a deterministic function of its config and the events given, and its
+ * per-event and per-frame members must not allocate.
+ */
+export interface Task<R> {
+  readonly aim: Aim;
+  readonly finished: boolean;
+  targets(): readonly Target[];
+  move(t: number, dx: number, dy: number): void;
+  /** True on a hit. */
+  down(t: number): boolean;
+  advance(t: number): void;
+  /** Called once, when the task has finished. */
+  result(): R;
+}
+
+/** The numbers a task shows while it runs, written straight into its own HUD elements. */
+export interface TaskHud {
+  /** The starting numbers, written when the session opens (whatever a previous session left). */
+  reset(): void;
+  /** Each frame at run time `t`, and once at the end at the result's end time. Must not allocate. */
+  write(t: number): void;
+}
+
+/** The part of a task's config the session reads. */
+export interface TaskConfig {
+  /** The planned end: an event at or after it finishes the task (see startTask). */
+  durationMs: number;
+  degPerCount: number;
 }
 
 export interface SessionStats {
@@ -106,16 +147,112 @@ export function startSession(
   onEnd: (e: SessionEnd) => void,
   opts: SessionOptions = {},
 ): Session {
-  const { keepLock: holdsLock = false, freshLock = true, start = 'now', countdownMs = START_COUNTDOWN_MS, note = '' } = opts;
-  const { input, arena, hud } = deps;
   const run = new Run(cfg);
   const log = new LogWriter(cfg, Math.ceil((cfg.durationMs / 1000) * 10000) + 1024);
+  return startTask(cfg, run, log, drillHud(cfg, run, deps.hud), raw, deps, onEnd, opts);
+}
+
+/**
+ * A drill's HUD: the remaining time (clusters: kills of its count), the running score or hits (tracking:
+ * on target, refreshed every TRACKING_HUD_MS of run time) and accuracy. Every text it can show is
+ * formatted up front, so a frame never builds a string.
+ */
+function drillHud(cfg: RunConfig, run: Run, hud: SessionDeps['hud']): TaskHud {
   const tracking = cfg.drill === 'tracking';
   // Clusters shows its points (falling with time), accuracy, and kills of its count where the others
   // show the time: the run ends on the count.
   const clusters = cfg.drill === 'clusters';
   // Gridshot, precision and clusters show their running points; flicks shows hits (its score needs the whole run).
   const points = scoresPoints(cfg.drill);
+
+  // Remaining time in tenths of a second, formatted up front so the frame never builds a string.
+  const tenths = clusters ? 0 : Math.ceil(cfg.durationMs / 100);
+  const timeText: string[] = [];
+  for (let n = 0; n <= tenths; n++) timeText.push((n / 10).toFixed(1));
+  // Clusters: `47 / 150` for every kill count, and every score it can show (it falls every few
+  // frames), likewise up front.
+  const killText: string[] = [];
+  const scoreText: string[] = [];
+  if (clusters) {
+    const total = resolveParams('clusters', cfg.params as Partial<ClustersParams> | undefined).total;
+    for (let n = 0; n <= total; n++) killText.push(`${n} / ${total}`);
+    for (let n = 0; n <= 10 * total; n++) scoreText.push(String(n));
+  }
+  let shownTenths = -1;
+  let shownKills = -1;
+  let shownShots = -1;
+  let shownHits = -1;
+  let shownScore = NaN;
+  let shownPct = -1;
+  let nextTrackingT = 0;
+
+  return {
+    reset() {
+      // Start from this run's zeroes, whatever the elements showed before (a previous step, a late
+      // render). The caches stay unset, so the first frame writes every element again regardless.
+      hud.time.textContent = clusters ? killText[0] : timeText[tenths];
+      hud.primary.textContent = tracking ? '0%' : '0';
+      hud.secondary.textContent = tracking ? '' : '0%';
+    },
+    write(t) {
+      if (clusters) {
+        const kills = run.liveHits();
+        if (kills !== shownKills) {
+          shownKills = kills;
+          hud.time.textContent = killText[Math.min(kills, killText.length - 1)];
+        }
+      } else {
+        const remaining = cfg.durationMs - t;
+        const n = remaining > 0 ? Math.ceil(remaining / 100) : 0;
+        if (n !== shownTenths) {
+          shownTenths = n;
+          hud.time.textContent = timeText[n];
+        }
+      }
+      if (tracking) {
+        if (t < nextTrackingT && !run.finished) return;
+        nextTrackingT = t + TRACKING_HUD_MS;
+        const pct = Math.round(run.liveScore());
+        if (pct !== shownPct) {
+          shownPct = pct;
+          hud.primary.textContent = `${pct}%`;
+        }
+        return;
+      }
+      // Read from the run every frame (three number compares), so a target that expires with no click
+      // shows as the miss it is.
+      const hits = run.liveHits();
+      const shots = run.liveShots();
+      const primary = points ? run.liveScore() : hits;
+      if (primary !== shownScore) {
+        shownScore = primary;
+        hud.primary.textContent = clusters ? scoreText[Math.min(primary, scoreText.length - 1)] : String(primary);
+      }
+      if (shots !== shownShots || hits !== shownHits) {
+        shownShots = shots;
+        shownHits = hits;
+        hud.secondary.textContent = `${shots === 0 ? 0 : Math.round((100 * hits) / shots)}%`;
+      }
+    },
+  };
+}
+
+/**
+ * startSession for any task (see Task): `log` records its input (sized by the caller), `hud` writes
+ * its numbers. Everything else, the waiting start, the clock, the lock, the end, is startSession's.
+ */
+export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>(
+  cfg: C,
+  run: Task<R>,
+  log: LogWriter<C>,
+  taskHud: TaskHud,
+  raw: boolean,
+  deps: TaskDeps,
+  onEnd: (e: TaskEnd<R, C>) => void,
+  opts: SessionOptions = {},
+): Session {
+  const { keepLock: holdsLock = false, freshLock = true, start = 'now', countdownMs = START_COUNTDOWN_MS, note = '' } = opts;
+  const { input, arena, hud } = deps;
   const openTs = deps.now();
   // The clock's zero: the call, the first click, or the countdown's end.
   let startTs = openTs;
@@ -151,27 +288,6 @@ export function startSession(
   let aimedY = 0;
   let aimedZ = 0;
   let aimedR = 0;
-
-  // Remaining time in tenths of a second, formatted up front so the frame never builds a string.
-  const tenths = clusters ? 0 : Math.ceil(cfg.durationMs / 100);
-  const timeText: string[] = [];
-  for (let n = 0; n <= tenths; n++) timeText.push((n / 10).toFixed(1));
-  // Clusters: `47 / 150` for every kill count, and every score it can show (it falls every few
-  // frames), likewise up front.
-  const killText: string[] = [];
-  const scoreText: string[] = [];
-  if (clusters) {
-    const total = resolveParams('clusters', cfg.params as Partial<ClustersParams> | undefined).total;
-    for (let n = 0; n <= total; n++) killText.push(`${n} / ${total}`);
-    for (let n = 0; n <= 10 * total; n++) scoreText.push(String(n));
-  }
-  let shownTenths = -1;
-  let shownKills = -1;
-  let shownShots = -1;
-  let shownHits = -1;
-  let shownScore = NaN;
-  let shownPct = -1;
-  let nextTrackingT = 0;
 
   let frameMs = 0;
   let fps = 0;
@@ -271,47 +387,6 @@ export function startSession(
     },
   };
 
-  const writeHud = (t: number): void => {
-    if (clusters) {
-      const kills = run.liveHits();
-      if (kills !== shownKills) {
-        shownKills = kills;
-        hud.time.textContent = killText[Math.min(kills, killText.length - 1)];
-      }
-    } else {
-      const remaining = cfg.durationMs - t;
-      const n = remaining > 0 ? Math.ceil(remaining / 100) : 0;
-      if (n !== shownTenths) {
-        shownTenths = n;
-        hud.time.textContent = timeText[n];
-      }
-    }
-    if (tracking) {
-      if (t < nextTrackingT && !run.finished) return;
-      nextTrackingT = t + TRACKING_HUD_MS;
-      const pct = Math.round(run.liveScore());
-      if (pct !== shownPct) {
-        shownPct = pct;
-        hud.primary.textContent = `${pct}%`;
-      }
-      return;
-    }
-    // Read from the run every frame (three number compares), so a target that expires with no click
-    // shows as the miss it is.
-    const hits = run.liveHits();
-    const shots = run.liveShots();
-    const primary = points ? run.liveScore() : hits;
-    if (primary !== shownScore) {
-      shownScore = primary;
-      hud.primary.textContent = clusters ? scoreText[Math.min(primary, scoreText.length - 1)] : String(primary);
-    }
-    if (shots !== shownShots || hits !== shownHits) {
-      shownShots = shots;
-      shownHits = hits;
-      hud.secondary.textContent = `${shots === 0 ? 0 : Math.round((100 * hits) / shots)}%`;
-    }
-  };
-
   let unsubscribeLost: () => void = () => {};
 
   const stop = (): void => {
@@ -359,23 +434,19 @@ export function startSession(
       // The last HUD shows the run as it ended: its own end time, not this frame's (clusters: the
       // points as of its last kill).
       const result = run.result();
-      writeHud(result.endedAtMs);
+      taskHud.write(result.endedAtMs);
       frameMs = deps.now() - begin;
       stop();
       if (!holdsLock) input.unlock();
       onEnd({ kind: 'finished', result, log: log.finish(), raw });
       return;
     }
-    writeHud(t);
+    taskHud.write(t);
     frameMs = deps.now() - begin;
     rafId = deps.raf(frame);
   };
 
-  // Start from this run's zeroes, whatever the elements showed before (a previous step, a late
-  // render). The caches stay unset, so the first frame writes every element again regardless.
-  hud.time.textContent = clusters ? killText[0] : timeText[tenths];
-  hud.primary.textContent = tracking ? '0%' : '0';
-  hud.secondary.textContent = tracking ? '' : '0%';
+  taskHud.reset();
   if (hud.cue) {
     shownCount = start === 'countdown' ? countText.length - 1 : -1;
     hud.cue.textContent = start === 'countdown' ? countText[shownCount] : start === 'first shot' ? 'shoot' : '';
