@@ -292,15 +292,15 @@ const docOf = (d: Doc): Doc => ({ kind: d.kind, id: d.id, data: d.data, changedA
 
 /**
  * A doc the database takes. Its id holds no `|`, which separates a pull cursor's parts (pre-flight
- * N8); a live doc has data, and a tombstone's is not kept (the Supabase adapter cannot store a JSON
- * null in the not-null column, so neither backend keeps one).
+ * N8); a live doc has data within DOC_BYTES_MAX, and a tombstone's is not kept, so not sized (the
+ * Supabase adapter cannot store a JSON null in the not-null column, so neither backend keeps one).
  */
 function docOk(d: Doc): boolean {
   if (typeof d !== 'object' || d === null) return false;
   if (!DOC_KINDS.includes(d.kind) || typeof d.id !== 'string' || d.id === '' || d.id.includes('|') || Array.from(d.id).length > DOC_ID_MAX) return false;
   if (typeof d.changedAt !== 'string' || !Number.isFinite(Date.parse(d.changedAt)) || typeof d.deleted !== 'boolean') return false;
-  if (!d.deleted && (d.data === null || d.data === undefined)) return false;
-  return jsonbBytes(d.data) <= DOC_BYTES_MAX;
+  if (d.deleted) return true;
+  return d.data !== null && d.data !== undefined && jsonbBytes(d.data) <= DOC_BYTES_MAX;
 }
 
 /** The database's checks on a run row: its length, its played time, the summary's size. */

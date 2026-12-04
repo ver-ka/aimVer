@@ -8,6 +8,9 @@ import { supabaseServerStore } from './supabase';
 /** The shortest secret that keys tickets: a shorter one would make the ticket key guessable. */
 const SECRET_MIN = 32;
 
+/** The service client and ticket key last made, with the URL and secret they were made from. */
+let made: { url: string; secret: string; parts: Promise<Pick<ServerDeps, 'store' | 'key'>> } | null = null;
+
 /**
  * The server's dependencies, or null while its keys are not set: the project URL, and a secret key
  * of at least SECRET_MIN characters, which is also what the ticket key is made from. Time is the
@@ -17,9 +20,19 @@ export async function serverDeps(): Promise<ServerDeps | null> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const secret = process.env.SUPABASE_SECRET_KEY;
   if (!url || !secret || secret.length < SECRET_MIN) return null;
+  // One service client and one key per process (per URL and secret), not one per request.
+  if (made === null || made.url !== url || made.secret !== secret) {
+    const parts = (async () => ({ store: supabaseServerStore(url, secret), key: await ticketKey(secret) }))();
+    // A failure is not kept: the next request tries again.
+    parts.catch(() => {
+      if (made?.parts === parts) made = null;
+    });
+    made = { url, secret, parts };
+  }
+  const { store, key } = await made.parts;
   return {
-    store: supabaseServerStore(url, secret),
-    key: await ticketKey(secret),
+    store,
+    key,
     now: () => Date.now(),
     seed: () => crypto.getRandomValues(new Uint32Array(1))[0],
     uuid: () => crypto.randomUUID(),

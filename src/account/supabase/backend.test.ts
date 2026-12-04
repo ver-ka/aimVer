@@ -8,6 +8,7 @@ import { RULES_VERSION } from '../../sim';
 import type { RunSummary } from '../../store';
 import type { Ticket } from '../backend';
 import { AUTH_STORAGE_KEY, SupabaseBackend, storedUser, type Api } from './backend';
+import { reaching } from './map';
 
 const URL_ = 'https://test.supabase.co';
 const KEY = 'sb_publishable_test';
@@ -52,10 +53,11 @@ function rig(answer: (req: Sent) => Answer, opts: { signedIn?: boolean; api?: Ap
   const storage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k) };
   const db = createClient(URL_, KEY, {
     auth: { storage, storageKey: AUTH_STORAGE_KEY, persistSession: true, autoRefreshToken: false, detectSessionInUrl: false },
-    global: { fetch: net.fetchImpl },
+    // As supabaseBackend wires it: a rejected fetch is tagged Unreachable.
+    global: { fetch: reaching(net.fetchImpl) },
   });
   const api: Api = opts.api ?? (async () => new Response(null, { status: 500 }));
-  return { b: new SupabaseBackend(db, api, () => storedUser(storage)), sent: net.sent };
+  return { b: new SupabaseBackend(db, api, () => storedUser(storage)), sent: net.sent, db };
 }
 
 const rest = (s: Sent) => s.url.pathname.startsWith('/rest/v1/');
@@ -179,6 +181,53 @@ describe('supabase backend: pulls', () => {
     expect(page).toEqual({ ok: true, data: { rows: [{ kind: 'preset', id: 'a:b', data: null, changedAt: '2026-01-03T00:00:00.000Z', deleted: true }], cursor: `${at}|preset:a:b` } });
     await b.pullDocs(page.ok ? page.data.cursor : null);
     expect(sent[1].url.searchParams.get('or')).toBe(`(updated_at.gt."${at}",and(updated_at.eq."${at}",kind.gt."preset"),and(updated_at.eq."${at}",kind.eq."preset",id.gt."a:b"))`);
+  });
+});
+
+describe('supabase backend: rows the app cannot read', () => {
+  it('a doc whose id holds | is skipped, the cursor moved past it', async () => {
+    const at = '2026-12-04T06:00:00.25+00:00';
+    const good = { kind: 'preset', id: 'p1', data: { a: 1 }, changed_at: '2026-01-02T00:00:00+00:00', deleted: false, updated_at: at };
+    const stray = { ...good, id: 'p|2' };
+    const { b, sent } = rig((s) => ({ status: 200, body: s.url.searchParams.has('or') ? [] : [good, stray] }));
+    const page = await b.pullDocs(null);
+    expect(page).toEqual({ ok: true, data: { rows: [{ kind: 'preset', id: 'p1', data: { a: 1 }, changedAt: '2026-01-02T00:00:00.000Z', deleted: false }], cursor: `${at}|preset:p|2` } });
+    expect(await b.pullDocs(page.ok ? page.data.cursor : null)).toEqual({ ok: true, data: { rows: [], cursor: `${at}|preset:p|2` } });
+    expect(sent[1].url.searchParams.get('or')).toContain('id.gt."p|2"');
+  });
+
+  it('the export holds every row, one the app cannot read as the database holds it', async () => {
+    const at = '2026-12-04T06:00:00+00:00';
+    const run = summary(1);
+    const broken = { ...runRow(summary(2), at), data: { broken: true } };
+    const strayDoc = { kind: 'preset', id: 'p|2', data: { a: 1 }, changed_at: '2026-01-02T00:00:00+00:00', deleted: false, updated_at: at };
+    const { b } = rig((s) => {
+      if (s.url.searchParams.has('or') || s.url.searchParams.has('ticket_id')) return { status: 200, body: [] };
+      if (s.url.pathname === '/rest/v1/runs') return { status: 200, body: [runRow(run, at), broken] };
+      if (s.url.pathname === '/rest/v1/docs') return { status: 200, body: [strayDoc] };
+      if (s.url.pathname === '/rest/v1/submissions') return { status: 200, body: [] };
+      return { status: 200, body: null };
+    });
+    const ex = await b.exportAll();
+    expect(ex).toEqual({ ok: true, data: { profile: null, runs: [{ summary: run, verified: false, held: false, logPath: null }, broken], docs: [strayDoc], submissions: [] } });
+  });
+});
+
+describe('supabase backend: sign in', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('signIn rejects with the auth client\'s error when the sign-in cannot start', async () => {
+    vi.stubGlobal('location', { origin: 'https://aimver.test' });
+    const { b, db } = rig(() => ({ status: 500 }));
+    const error = new Error('provider is not enabled');
+    const spy = vi.spyOn(db.auth, 'signInWithOAuth').mockResolvedValue({ data: { provider: 'github', url: null }, error } as never);
+    await expect(b.signIn('github')).rejects.toBe(error);
+    expect(spy).toHaveBeenCalledWith({ provider: 'github', options: { redirectTo: 'https://aimver.test/auth/callback' } });
+    spy.mockResolvedValue({ data: { provider: 'github', url: 'https://github.com/login' }, error: null } as never);
+    await expect(b.signIn('github')).resolves.toBeUndefined();
   });
 });
 
@@ -315,7 +364,17 @@ describe('supabase backend: public reads', () => {
     expect(sent[0].url.pathname).toBe(`/storage/v1/object/logs/${ME}/${ME}.avl.gz`);
     answer = { status: 400, body: { statusCode: '404', error: 'not_found', message: 'Object not found' } };
     expect(await b.log('a/b.avl.gz')).toEqual({ ok: true, data: null });
+    answer = { status: 404, body: { statusCode: '404', code: 'NoSuchKey', message: 'Object not found' } };
+    expect(await b.log('a/b.avl.gz')).toEqual({ ok: true, data: null });
     answer = { status: 503, body: { message: 'down' } };
+    expect(await b.log('a/b.avl.gz')).toEqual({ ok: false, error: 'failed' });
+  });
+
+  it('log: a key refused is failed, not a missing log', async () => {
+    let answer: Answer = { status: 401, body: { statusCode: '401', error: 'Unauthorized', message: 'invalid signature' } };
+    const { b } = rig(() => answer);
+    expect(await b.log('a/b.avl.gz')).toEqual({ ok: false, error: 'failed' });
+    answer = { status: 403, body: { statusCode: '403', error: 'Forbidden', message: 'denied' } };
     expect(await b.log('a/b.avl.gz')).toEqual({ ok: false, error: 'failed' });
   });
 });
@@ -361,11 +420,20 @@ describe('supabase backend: the server routes', () => {
   });
 
   it('a route that cannot be reached is offline', async () => {
-    const api: Api = async () => {
+    const api: Api = reaching(async () => {
       throw new TypeError('Failed to fetch');
-    };
+    });
     const { b } = rig(() => ({ status: 500 }), { api });
     expect(await b.submit(summary(1), TICKET, new Uint8Array([1]))).toEqual({ ok: false, error: 'offline' });
     expect(await b.tickets({ drill: 'gridshot', durationMs: 30000 }, 1)).toEqual({ ok: false, error: 'offline' });
+  });
+
+  it('a TypeError thrown inside the adapter is a fault: failed, not offline', async () => {
+    // A transport that answers nothing: reading the answer's status throws a TypeError.
+    const api = (async () => undefined) as unknown as Api;
+    const { b } = rig(() => ({ status: 500 }), { api });
+    expect(await b.submit(summary(1), TICKET, new Uint8Array([1]))).toEqual({ ok: false, error: 'failed' });
+    expect(await b.tickets({ drill: 'gridshot', durationMs: 30000 }, 1)).toEqual({ ok: false, error: 'failed' });
+    expect(await b.deleteAccount()).toEqual({ ok: false, error: 'failed' });
   });
 });

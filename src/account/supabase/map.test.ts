@@ -13,11 +13,13 @@ import {
   profileOfRow,
   publicProfileOfJson,
   publicRunOf,
+  reaching,
   recentRowOf,
   rowOfDoc,
   rowOfRun,
   runRowOf,
   sessionUserOf,
+  Unreachable,
 } from './map';
 
 const ID = '11111111-1111-4111-8111-111111111111';
@@ -195,6 +197,7 @@ describe('docs', () => {
     expect(docOf(ok)).not.toBeNull();
     expect(docOf({ ...ok, kind: 'other' })).toBeNull();
     expect(docOf({ ...ok, id: '' })).toBeNull();
+    expect(docOf({ ...ok, id: 'a|b' })).toBeNull();
     expect(docOf({ ...ok, changed_at: 'later' })).toBeNull();
     expect(docOf({ ...ok, deleted: 'no' })).toBeNull();
   });
@@ -259,13 +262,36 @@ describe('errorOf', () => {
     expect(errorOf({ code: 'PGRST116', message: 'no rows' })).toBe('failed');
   });
 
-  it('a fetch that fails is offline, as is a browser that says so', () => {
-    expect(errorOf(new TypeError('Failed to fetch'))).toBe('offline');
-    // supabase-js answers a rejected fetch with this error object.
+  it('a request that could not reach the service is offline, as is a browser that says so', () => {
+    const unreachable = new Unreachable(new TypeError('Failed to fetch'));
+    expect(errorOf(unreachable)).toBe('offline');
+    // postgrest answers a rejected fetch with this object, naming the rejection: tagged, or a bare TypeError.
+    expect(errorOf({ code: '', message: 'Unreachable: unreachable: Failed to fetch', details: '', hint: '' })).toBe('offline');
     expect(errorOf({ code: '', message: 'TypeError: fetch failed', details: '', hint: '' })).toBe('offline');
     // storage-js wraps it.
+    expect(errorOf({ name: 'StorageUnknownError', message: 'Failed to fetch', originalError: unreachable })).toBe('offline');
     expect(errorOf({ name: 'StorageUnknownError', message: 'Failed to fetch', originalError: new TypeError('Failed to fetch') })).toBe('offline');
+    expect(errorOf({ name: 'AuthRetryableFetchError', message: 'Failed to fetch', status: 0 })).toBe('offline');
     expect(errorOf({ code: '23505', message: 'dup' }, false)).toBe('offline');
+  });
+
+  it('any other TypeError is a fault: failed', () => {
+    expect(errorOf(new TypeError("Cannot read properties of undefined (reading 'x')"))).toBe('failed');
+    expect(errorOf(new Error('TypeError: looks like one'))).toBe('failed');
+    expect(errorOf({ name: 'StorageUnknownError', message: 'odd', originalError: new Error('odd') })).toBe('failed');
+  });
+
+  it('reaching tags a rejected fetch Unreachable and passes an abort on', async () => {
+    const down = reaching(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    await expect(down()).rejects.toBeInstanceOf(Unreachable);
+    const aborted = reaching(async () => {
+      throw new DOMException('stop', 'AbortError');
+    });
+    await expect(aborted()).rejects.toMatchObject({ name: 'AbortError' });
+    const up = reaching(async () => new Response('x', { status: 503 }));
+    expect((await up()).status).toBe(503);
   });
 
   it('anything else is failed', () => {
@@ -283,12 +309,15 @@ describe('cursors', () => {
     expect(parseCursor(cursorOf('2026-12-04T06:00:00+00:00', 'x'))).toEqual({ updatedAt: '2026-12-04T06:00:00+00:00', id: 'x' });
   });
 
-  it('garbage gives null', () => {
-    for (const c of ['garbage', '', '|', 'x|y', '2026-12-04T06:00:00+00:00|', '2026-13-45|x', '2026-12-04T06:00:00+00:00|a|b', null]) expect(parseCursor(c)).toBeNull();
+  it('splits on the first |, so a stray id holding one still moves the cursor past its row', () => {
+    expect(parseCursor(cursorOf('2026-12-04T06:00:00+00:00', 'preset:a|b'))).toEqual({ updatedAt: '2026-12-04T06:00:00+00:00', id: 'preset:a|b' });
   });
 
-  it('refuses an id holding the separator', () => {
-    expect(() => cursorOf('2026-12-04T06:00:00+00:00', 'a|b')).toThrow();
+  it('garbage gives null', () => {
+    for (const c of ['garbage', '', '|', 'x|y', '2026-12-04T06:00:00+00:00|', '2026-13-45|x', 'a|2026-12-04T06:00:00+00:00|x', null]) expect(parseCursor(c)).toBeNull();
+  });
+
+  it('refuses an empty id', () => {
     expect(() => cursorOf('2026-12-04T06:00:00+00:00', '')).toThrow();
   });
 

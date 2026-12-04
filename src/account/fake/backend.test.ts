@@ -377,6 +377,10 @@ describe('fake backend', () => {
     it('holds DOCS_MAX docs of DOC_BYTES_MAX each, DOCS_BYTES_MAX in all', async () => {
       const { b } = await signedIn();
       expect(await b.pushDocs([docOf('big', sized(DOC_BYTES_MAX + 1))])).toEqual({ ok: false, error: 'failed' });
+      // A tombstone's data is not kept, so not sized.
+      expect(await b.pushDocs([{ ...docOf('gone', sized(DOC_BYTES_MAX + 1)), deleted: true }])).toEqual({ ok: true, data: null });
+      expect(b.control.get().docs.find((d) => d.id === 'gone')?.data).toBeNull();
+      expect(await b.deleteDocs([{ kind: 'preset', id: 'gone' }])).toEqual({ ok: true, data: null });
       const n = DOCS_BYTES_MAX / DOC_BYTES_MAX;
       expect(await b.pushDocs(Array.from({ length: n }, (_, i) => docOf(`d${i}`, sized(DOC_BYTES_MAX))))).toEqual({ ok: true, data: null });
       expect(await b.pushDocs([docOf('one_more', {})])).toEqual({ ok: false, error: 'quota' });

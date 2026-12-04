@@ -6,7 +6,7 @@
 
 import { StorageApiError, createClient, isAuthRetryableFetchError, type Session, type SupabaseClient } from '@supabase/supabase-js';
 import type { RunSummary } from '../../store';
-import type { AccountExport, Backend, BestRow, BoardRow, Doc, DocKind, Page, ProfilePage, Provider, PublicRun, RecentRow, Res, RunRow, SessionUser, SubmitError, SubmitResult, Ticket } from '../backend';
+import type { AccountExport, Backend, UnreadRow, BestRow, BoardRow, Doc, DocKind, Page, ProfilePage, Provider, PublicRun, RecentRow, Res, RunRow, SessionUser, SubmitError, SubmitResult, Ticket } from '../backend';
 import { submitResOf } from '../backend';
 import { PAGE_SIZE, type Board } from '../boards';
 import type { OwnProfile, ProfilePatch } from '../profile';
@@ -22,6 +22,7 @@ import {
   errorOf,
   inList,
   keysetAfter,
+  reaching,
   parseCursor,
   profileOfRow,
   publicProfileOfJson,
@@ -186,8 +187,10 @@ export class SupabaseBackend implements Backend {
     };
   }
 
+  /** Leaves the page for the provider; when that cannot start (the auth client's error), the promise rejects with it. */
   async signIn(provider: Provider): Promise<void> {
-    await this.db.auth.signInWithOAuth({ provider, options: { redirectTo: `${location.origin}/auth/callback` } });
+    const { error } = await this.db.auth.signInWithOAuth({ provider, options: { redirectTo: `${location.origin}/auth/callback` } });
+    if (error) throw error;
   }
 
   async signOut(): Promise<void> {
@@ -318,8 +321,10 @@ export class SupabaseBackend implements Backend {
     return this.call([], async () => {
       const { data, error } = await this.db.storage.from('logs').download(path);
       if (error) {
-        // Missing, or closed by the policy: no log. The storage service failing is an error.
-        if (error instanceof StorageApiError && error.status < 500) return ok(null);
+        // Missing, or closed by the policy (which reads as missing): no log. Anything else (a key
+        // refused, the service failing) is an error.
+        const notFound = error instanceof StorageApiError && (error.status === 404 || error.statusCode === '404' || error.code === 'NoSuchKey');
+        if (notFound) return ok(null);
         throw error;
       }
       return ok(new Uint8Array(await data.arrayBuffer()));
@@ -378,22 +383,16 @@ export class SupabaseBackend implements Backend {
     }
   }
 
-  private pullRunsOf(uid: string, cursor: string | null) {
-    return this.pull('runs', RUN_COLUMNS, ['id'], (r) => String(r.id), (id) => [id], runRowOf, uid, cursor);
+  private pullRunsOf<T>(uid: string, cursor: string | null, map: (r: Row) => T | null) {
+    return this.pull('runs', RUN_COLUMNS, ['id'], (r) => String(r.id), (id) => [id], map, uid, cursor);
   }
 
-  private pullDocsOf(uid: string, cursor: string | null) {
-    // `<kind>:<id>`: a kind holds no colon, so the first one splits them.
-    const keyOf = (id: string) => {
-      const colon = id.indexOf(':');
-      const kind = id.slice(0, colon);
-      return colon > 0 && DOC_KINDS.includes(kind as DocKind) && colon < id.length - 1 ? [kind, id.slice(colon + 1)] : null;
-    };
-    return this.pull('docs', DOC_COLUMNS, ['kind', 'id'], (r) => `${String(r.kind)}:${String(r.id)}`, keyOf, docOf, uid, cursor);
+  private pullDocsOf<T>(uid: string, cursor: string | null, map: (r: Row) => T | null) {
+    return this.pull('docs', DOC_COLUMNS, ['kind', 'id'], (r) => `${String(r.kind)}:${String(r.id)}`, docKeyOf, map, uid, cursor);
   }
 
   pullRuns(cursor: string | null): Promise<Res<Page<RunRow>>> {
-    return this.own([], (s) => this.pullRunsOf(s.user.id, cursor));
+    return this.own([], (s) => this.pullRunsOf(s.user.id, cursor, runRowOf));
   }
 
   pushDocs(docs: readonly Doc[]): Promise<Res<null, 'quota'>> {
@@ -409,7 +408,7 @@ export class SupabaseBackend implements Backend {
   }
 
   pullDocs(cursor: string | null): Promise<Res<Page<Doc>>> {
-    return this.own([], (s) => this.pullDocsOf(s.user.id, cursor));
+    return this.own([], (s) => this.pullDocsOf(s.user.id, cursor, docOf));
   }
 
   deleteDocs(keys: readonly Pick<Doc, 'kind' | 'id'>[]): Promise<Res<null>> {
@@ -466,8 +465,9 @@ export class SupabaseBackend implements Backend {
   exportAll(): Promise<Res<AccountExport>> {
     return this.own([], async (s) => {
       const uid = s.user.id;
-      const runs = await this.everything((c) => this.pullRunsOf(uid, c));
-      const docs = await this.everything((c) => this.pullDocsOf(uid, c));
+      // Everything the account holds: a row the app cannot read goes out as the database holds it.
+      const runs = await this.everything((c) => this.pullRunsOf<RunRow | UnreadRow>(uid, c, (r) => runRowOf(r) ?? r));
+      const docs = await this.everything((c) => this.pullDocsOf<Doc | UnreadRow>(uid, c, (r) => docOf(r) ?? r));
       if (!runs.ok) return runs;
       if (!docs.ok) return docs;
       const submissions: unknown[] = [];
@@ -482,7 +482,9 @@ export class SupabaseBackend implements Backend {
         }
         after = String(raw[raw.length - 1].ticket_id);
       }
-      return ok({ profile: await this.profileRow(uid), runs: runs.data, docs: docs.data, submissions });
+      const { data: p } = await this.db.from('profiles').select(PROFILE_COLUMNS).eq('id', uid).maybeSingle().throwOnError();
+      const profile = p === null ? null : (profileOfRow(p) ?? (p as UnreadRow));
+      return ok({ profile, runs: runs.data, docs: docs.data, submissions });
     });
   }
 
@@ -509,13 +511,27 @@ export class SupabaseBackend implements Backend {
   }
 }
 
+/** A doc cursor's id, `<kind>:<id>`, as its key's values: a kind holds no colon, so the first one splits them. */
+function docKeyOf(id: string): string[] | null {
+  const colon = id.indexOf(':');
+  const kind = id.slice(0, colon);
+  return colon > 0 && DOC_KINDS.includes(kind as DocKind) && colon < id.length - 1 ? [kind, id.slice(colon + 1)] : null;
+}
+
 /** A function's rows, or none. */
 function rows(data: unknown): Row[] {
   return Array.isArray(data) ? data.filter((r): r is Row => typeof r === 'object' && r !== null) : [];
 }
 
-/** The browser's backend: PKCE sign-in, the session kept in localStorage and read back from the callback URL. */
-export function supabaseBackend(url: string, publishableKey: string, api: Api = (path, init) => fetch(path, init)): Backend {
-  const db = createClient(url, publishableKey, { auth: { flowType: 'pkce', detectSessionInUrl: true, persistSession: true, storageKey: AUTH_STORAGE_KEY } });
+/**
+ * The browser's backend: PKCE sign-in, the session kept in localStorage and read back from the
+ * callback URL. Both its fetches tag a rejected request Unreachable (errorOf: offline); an `api`
+ * passed in tags its own (wrap it with reaching()), so a fault inside it stays `failed`.
+ */
+export function supabaseBackend(url: string, publishableKey: string, api: Api = reaching((path: string, init: RequestInit) => fetch(path, init))): Backend {
+  const db = createClient(url, publishableKey, {
+    auth: { flowType: 'pkce', detectSessionInUrl: true, persistSession: true, storageKey: AUTH_STORAGE_KEY },
+    global: { fetch: reaching((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init)) },
+  });
   return new SupabaseBackend(db, api, () => storedUser(localStorage));
 }

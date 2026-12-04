@@ -80,8 +80,10 @@ export function submitResOf(status: number, body: unknown): Res<SubmitResult, Su
   if (REJECTED.includes(status)) return { ok: false, error: 'rejected' };
   return { ok: false, error: 'failed' };
 }
-/** Everything the account holds for the player. No email and no provider id. */
-export interface AccountExport { profile: OwnProfile | null; runs: RunRow[]; docs: Doc[]; submissions: unknown[] }
+/** A row the app cannot read, exported as the database holds it. */
+export type UnreadRow = Record<string, unknown>;
+/** Everything the account holds for the player, unreadable rows included. No email and no provider id. */
+export interface AccountExport { profile: OwnProfile | UnreadRow | null; runs: (RunRow | UnreadRow)[]; docs: (Doc | UnreadRow)[]; submissions: unknown[] }
 
 /**
  * Methods that return `Res` answer `failed` for private data while signed out. `session`, `onSession`,

@@ -3,7 +3,7 @@
 // Server only: it holds a client with the secret key, so nothing the browser loads may import it
 // (secret.test.ts checks).
 
-import { createClient, isAuthApiError, type SupabaseClient } from '@supabase/supabase-js';
+import { createClient, isAuthRetryableFetchError, type SupabaseClient } from '@supabase/supabase-js';
 import type { RunRow, SubmitResult } from '../account/backend';
 import type { Board } from '../account/boards';
 import { rowOfRun } from '../account/supabase/map';
@@ -41,8 +41,10 @@ export class SupabaseServerStore implements ServerStore {
   async userOf(token: string): Promise<string | null> {
     const { data, error } = await this.db.auth.getUser(token);
     if (error) {
-      // A token refused (4xx) is no user; the auth server failing is an error.
-      if (isAuthApiError(error) && error.status < 500) return null;
+      // A token the auth server refuses is no user: forged or expired (4xx), or of a session signed
+      // out or revoked (session_not_found, which auth-js reports as AuthSessionMissingError, 400).
+      // The auth server failing or out of reach (AuthRetryableFetchError, 5xx) is an error.
+      if (!isAuthRetryableFetchError(error) && (error.status ?? 500) < 500) return null;
       throw error;
     }
     return data.user?.id ?? null;

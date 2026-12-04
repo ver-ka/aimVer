@@ -62,4 +62,19 @@ describe('serverDeps', () => {
     expect(deps!.uuid()).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     expect(deps!.key.algorithm.name).toBe('HMAC');
   });
+
+  it('makes one service client and key per URL and secret', async () => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', URL);
+    vi.stubEnv('SUPABASE_SECRET_KEY', SECRET);
+    const a = (await serverDeps())!;
+    const b = (await serverDeps())!;
+    expect(b.store).toBe(a.store);
+    expect(b.key).toBe(a.key);
+    vi.stubEnv('SUPABASE_SECRET_KEY', SECRET + 'x');
+    const c = (await serverDeps())!;
+    expect(c.store).not.toBe(a.store);
+    expect(c.key).not.toBe(a.key);
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://other.supabase.co');
+    expect((await serverDeps())!.store).not.toBe(c.store);
+  });
 });

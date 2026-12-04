@@ -24,7 +24,10 @@ function rig(answer: (s: Sent) => Answer) {
     const s = { method: req.method, url: new URL(req.url), headers: req.headers, body };
     sent.push(s);
     const a = answer(s);
-    return new Response(a.body === undefined ? null : JSON.stringify(a.body), { status: a.status, headers: { 'content-type': 'application/json' } });
+    const headers: Record<string, string> = { 'content-type': 'application/json' };
+    // The auth server names its API version, which is how auth-js reads its error codes.
+    if (s.url.pathname.startsWith('/auth/v1/')) headers['x-supabase-api-version'] = '2024-01-01';
+    return new Response(a.body === undefined ? null : JSON.stringify(a.body), { status: a.status, headers });
   };
   return { store: new SupabaseServerStore(serviceClient(URL_, SECRET, fetchImpl)), sent };
 }
@@ -33,18 +36,35 @@ const pgError = (code: string, message: string) => ({ code, message, details: nu
 const json = (s: Sent) => JSON.parse(s.body!);
 
 describe('supabase server store', () => {
-  it('userOf asks the auth server about the token; a token it refuses is no user', async () => {
-    let answer: Answer = { status: 200, body: { id: ME, aud: 'authenticated', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' } };
-    const { store, sent } = rig(() => answer);
+  it('userOf asks the auth server about the token', async () => {
+    const { store, sent } = rig(() => ({ status: 200, body: { id: ME, aud: 'authenticated', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' } }));
     expect(await store.userOf('tok')).toBe(ME);
     expect(sent[0].url.pathname).toBe('/auth/v1/user');
     expect(sent[0].headers.get('authorization')).toBe('Bearer tok');
-    answer = { status: 401, body: { code: 'bad_jwt', msg: 'invalid JWT' } };
+  });
+
+  it('userOf: a token the auth server refuses is no user', async () => {
+    let answer: Answer = { status: 401, body: { code: 'bad_jwt', msg: 'invalid JWT: unable to parse or verify signature, token is malformed' } };
+    const { store } = rig(() => answer);
     expect(await store.userOf('forged')).toBeNull();
-    answer = { status: 403, body: { code: 'session_not_found', msg: 'gone' } };
-    expect(await store.userOf('signed-out')).toBeNull();
-    answer = { status: 500, body: { msg: 'down' } };
-    await expect(store.userOf('tok')).rejects.toThrow();
+    answer = { status: 401, body: { code: 'bad_jwt', msg: 'invalid JWT: unable to parse or verify signature, token has invalid claims: token is expired' } };
+    expect(await store.userOf('expired')).toBeNull();
+    // A revoked or signed-out session: auth-js reports it as AuthSessionMissingError.
+    answer = { status: 403, body: { code: 'session_not_found', msg: 'Session from session_id claim in JWT does not exist' } };
+    expect(await store.userOf('revoked')).toBeNull();
+    answer = { status: 404, body: { code: 'user_not_found', msg: 'User from sub claim in JWT does not exist' } };
+    expect(await store.userOf('deleted')).toBeNull();
+  });
+
+  it('userOf: the auth server failing or out of reach is an error, not a refusal', async () => {
+    let fail: 'down' | 'gone' = 'down';
+    const { store } = rig(() => {
+      if (fail === 'gone') throw new TypeError('fetch failed');
+      return { status: 502, body: { msg: 'bad gateway' } };
+    });
+    await expect(store.userOf('tok')).rejects.toMatchObject({ name: 'AuthRetryableFetchError' });
+    fail = 'gone';
+    await expect(store.userOf('tok')).rejects.toMatchObject({ name: 'AuthRetryableFetchError' });
   });
 
   it('profileOf reads the handle and the banned flag', async () => {

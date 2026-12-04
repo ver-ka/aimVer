@@ -140,7 +140,8 @@ export function rowOfRun(userId: string, r: RunRow): Record<string, unknown> {
  */
 export function docOf(row: unknown): Doc | null {
   const r = rowOf(row);
-  if (!r || !DOC_KINDS.includes(r.kind as DocKind) || !str(r.id) || r.id === '' || typeof r.deleted !== 'boolean') return null;
+  // An id holding `|` is no doc of the app's (pre-flight N8): skipped, as any row that does not map.
+  if (!r || !DOC_KINDS.includes(r.kind as DocKind) || !str(r.id) || r.id === '' || r.id.includes('|') || typeof r.deleted !== 'boolean') return null;
   const changedAt = time(r.changed_at);
   if (changedAt === null) return null;
   return { kind: r.kind as DocKind, id: r.id, data: r.deleted ? null : r.data, changedAt, deleted: r.deleted };
@@ -200,25 +201,57 @@ export function publicRunOf(userId: string, v: unknown): PublicRun | null {
 
 export type ServiceError = 'offline' | 'failed' | 'taken' | 'invalid' | 'cooldown' | 'quota';
 
-const isTypeError = (v: unknown) => typeof v === 'object' && v !== null && (v as { name?: unknown }).name === 'TypeError';
+/**
+ * A request that could not reach the service: the fetch itself rejected (no network, DNS, CORS).
+ * reaching() tags those rejections, so only they, and not every TypeError, read as offline.
+ */
+export class Unreachable extends Error {
+  constructor(cause: unknown) {
+    super(`unreachable: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+    this.name = 'Unreachable';
+  }
+}
+
+const isUnreachable = (v: unknown) => v instanceof Unreachable || (typeof v === 'object' && v !== null && (v as { name?: unknown }).name === 'Unreachable');
+
+/** `f` with its rejections tagged Unreachable; an abort is passed on as it is. */
+export function reaching<A extends unknown[]>(f: (...args: A) => Promise<Response>): (...args: A) => Promise<Response> {
+  return async (...args) => {
+    try {
+      return await f(...args);
+    } catch (e) {
+      const name = typeof e === 'object' && e !== null ? (e as { name?: unknown }).name : undefined;
+      if (name === 'AbortError' || name === 'TimeoutError') throw e;
+      throw new Unreachable(e);
+    }
+  };
+}
 
 /**
  * What an error from Supabase or a fetch means to the app. `online` is the browser's
  * navigator.onLine (pre-flight N16: passed in, so this stays pure).
- * - offline: the browser says so, or the fetch failed (a TypeError, which supabase-js reports as
- *   an error whose message starts `TypeError` with no code, and storage-js wraps);
+ * - offline: the browser says so, or the service could not be reached: an Unreachable (a fetch
+ *   wrapped by reaching()), postgrest's answer to a fetch that rejected (a plain object with an empty
+ *   code and a message naming the rejection, `Unreachable: …` or, unwrapped, `TypeError: …`), a
+ *   StorageUnknownError wrapping such a rejection, or an AuthRetryableFetchError. Any other
+ *   TypeError is a fault, so failed;
  * - taken: a unique violation (23505), or a reserved handle; invalid: a check violation (23514);
  *   cooldown: a handle changed too soon; quota: the player's storage budget (raise 'quota');
  * - failed: anything else.
  */
 export function errorOf(e: unknown, online = true): ServiceError {
-  if (!online) return 'offline';
+  if (!online || isUnreachable(e)) return 'offline';
   // An Error is an object too: its name, code and message are read alike.
   const r = rowOf(e);
   if (r === null) return 'failed';
+  const name = str(r.name) ? r.name : '';
   const code = str(r.code) ? r.code : '';
   const message = str(r.message) ? r.message : '';
-  if (isTypeError(e) || isTypeError(r.originalError) || (code === '' && message.startsWith('TypeError'))) return 'offline';
+  if (name === 'AuthRetryableFetchError') return 'offline';
+  const fetchFailed = (x: unknown) => isUnreachable(x) || x instanceof TypeError;
+  if (name === 'StorageUnknownError' && fetchFailed(r.originalError)) return 'offline';
+  const failedFetchShape = !(e instanceof Error) && r.code === '' && /^(Unreachable|TypeError):/.test(message);
+  if (failedFetchShape) return 'offline';
   if (code === '23505' || message.includes('handle_reserved')) return 'taken';
   if (code === '23514') return 'invalid';
   if (message.includes('handle_cooldown')) return 'cooldown';
@@ -228,10 +261,11 @@ export function errorOf(e: unknown, online = true): ServiceError {
 
 /**
  * A pull cursor: the last row's `updated_at` as the database wrote it, then `|`, then its id (a
- * run's id, or a doc's `<kind>:<id>`). An id holding `|` is refused (pre-flight N8).
+ * run's id, or a doc's `<kind>:<id>`). It splits on the first `|`, which no timestamp holds, so a
+ * stray id holding `|` (which no backend stores, pre-flight N8) still moves the cursor past its row.
  */
 export function cursorOf(updatedAt: string, id: string): string {
-  if (id === '' || id.includes('|')) throw new Error('cursor id');
+  if (id === '') throw new Error('cursor id');
   return `${updatedAt}|${id}`;
 }
 
@@ -242,7 +276,7 @@ export function parseCursor(c: string | null): { updatedAt: string; id: string }
   if (bar < 0) return null;
   const updatedAt = c.slice(0, bar);
   const id = c.slice(bar + 1);
-  if (!TIMESTAMP.test(updatedAt) || !Number.isFinite(Date.parse(updatedAt)) || id === '' || id.includes('|')) return null;
+  if (!TIMESTAMP.test(updatedAt) || !Number.isFinite(Date.parse(updatedAt)) || id === '') return null;
   return { updatedAt, id };
 }
 
