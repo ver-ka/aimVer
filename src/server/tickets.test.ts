@@ -24,7 +24,7 @@ async function setup(withProfile: boolean, banned = false): Promise<ServerDeps> 
       socials: {},
       setup: null,
       finder: null,
-      banner: null,
+      bannerChoice: null,
       createdAt: new Date(NOW).toISOString(),
       showSetup: true,
       showFinder: true,

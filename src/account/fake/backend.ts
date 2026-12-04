@@ -169,7 +169,7 @@ function sessionUser(s: FakeState): SessionUser | null {
   return u ? { id: u.id, avatarUrl: u.avatarUrl } : null;
 }
 
-/** The profile as its owner sees it: without the `banned` and `bannerHidden` flags, the banner as stored. */
+/** The profile as its owner sees it: without the `banned` and `bannerHidden` flags, the banner choice as stored. */
 function ownOf(p: StoredProfile): OwnProfile {
   return {
     id: p.id,
@@ -180,7 +180,7 @@ function ownOf(p: StoredProfile): OwnProfile {
     socials: repairSocials(p.socials),
     setup: p.setup,
     finder: p.finder,
-    banner: p.banner ?? null,
+    bannerChoice: p.bannerChoice ?? null,
     createdAt: p.createdAt,
     showSetup: p.showSetup,
     showFinder: p.showFinder,
@@ -200,7 +200,7 @@ const isObjectOrNull = (v: unknown) => v === null || (typeof v === 'object' && !
  */
 function patched(s: FakeState, p: StoredProfile, patch: ProfilePatch, now: number): StoredProfile | 'taken' | 'invalid' | 'cooldown' {
   const next = { ...p };
-  const { handle, bio, country, socials, setup, finder, showSetup, showFinder, banner } = patch;
+  const { handle, bio, country, socials, setup, finder, showSetup, showFinder, bannerChoice } = patch;
   if (handle !== undefined && handle !== p.handle) {
     const e = typeof handle === 'string' ? handleError(handle) : 'invalid';
     if (e === 'taken') return 'taken';
@@ -234,9 +234,9 @@ function patched(s: FakeState, p: StoredProfile, patch: ProfilePatch, now: numbe
     if (typeof showFinder !== 'boolean') return 'invalid';
     next.showFinder = showFinder;
   }
-  if (banner !== undefined) {
-    if (banner !== null && !isBannerId(banner)) return 'invalid';
-    next.banner = banner;
+  if (bannerChoice !== undefined) {
+    if (bannerChoice !== null && !isBannerId(bannerChoice)) return 'invalid';
+    next.bannerChoice = bannerChoice;
   }
   if (next.handle !== p.handle && handleTaken(s, next.handle, p.id)) return 'taken';
   return next;
@@ -330,7 +330,7 @@ function placementsOf(s: FakeState, userId: string): Placement[] {
 
 /** The banner a profile shows: the stored one while allowed; a custom one never while hidden (and none before Task 28). */
 function bannerShown(s: FakeState, p: StoredProfile): PublicProfile['banner'] {
-  const stored = p.banner ?? null;
+  const stored = p.bannerChoice ?? null;
   if (stored === null || (stored === 'custom' && p.bannerHidden === true)) return null;
   return shownBanner(stored, placementsOf(s, p.id));
 }
@@ -443,7 +443,7 @@ export class FakeBackend implements Backend {
         socials: {},
         setup: null,
         finder: null,
-        banner: null,
+        bannerChoice: null,
         createdAt: iso(now),
         showSetup: true,
         showFinder: true,

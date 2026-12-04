@@ -77,7 +77,7 @@ describe('profileOfRow', () => {
       socials: { twitch: 'someone' },
       setup: { mouse: 'viper', dpi: 1600, cm360: 34, gameId: null },
       finder: { state: 'found', cm360: 34 },
-      banner: 'podium',
+      bannerChoice: 'podium',
       createdAt: '2026-11-01T00:00:00.000Z',
       showSetup: false,
       showFinder: true,
@@ -104,8 +104,8 @@ describe('profileOfRow', () => {
   });
 
   it('a banner it does not know is none', () => {
-    for (const banner of [null, undefined, 'nope', 7, 'Grid']) expect(profileOfRow({ ...PROFILE_ROW, banner })?.banner).toBeNull();
-    expect(profileOfRow({ ...PROFILE_ROW, banner: 'custom' })?.banner).toBe('custom');
+    for (const banner of [null, undefined, 'nope', 7, 'Grid']) expect(profileOfRow({ ...PROFILE_ROW, banner })?.bannerChoice).toBeNull();
+    expect(profileOfRow({ ...PROFILE_ROW, banner: 'custom' })?.bannerChoice).toBe('custom');
   });
 
   it('a first handle has no change time', () => {

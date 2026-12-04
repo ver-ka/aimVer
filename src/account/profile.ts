@@ -27,9 +27,17 @@ export interface PublicProfile {
   banner: BannerId | null;
   createdAt: string;
 }
-/** The profile as its owner holds it: `banner` is the stored choice, allowed or not. */
-export interface OwnProfile extends PublicProfile { showSetup: boolean; showFinder: boolean; handleChangedAt: string | null }
-export type ProfilePatch = Partial<Pick<OwnProfile, 'handle' | 'bio' | 'country' | 'socials' | 'setup' | 'finder' | 'showSetup' | 'showFinder' | 'banner'>>;
+/**
+ * The profile as its owner holds it. `bannerChoice` is the stored choice, allowed or not: never what
+ * a profile shows (PublicProfile.banner), so the one cannot be passed for the other.
+ */
+export interface OwnProfile extends Omit<PublicProfile, 'banner'> {
+  showSetup: boolean;
+  showFinder: boolean;
+  handleChangedAt: string | null;
+  bannerChoice: BannerId | null;
+}
+export type ProfilePatch = Partial<Pick<OwnProfile, 'handle' | 'bio' | 'country' | 'socials' | 'setup' | 'finder' | 'showSetup' | 'showFinder' | 'bannerChoice'>>;
 
 /**
  * The bio to store: format characters (bidi overrides, zero-width characters) removed, then each run

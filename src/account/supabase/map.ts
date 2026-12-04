@@ -75,20 +75,23 @@ function publicOf(r: Row): PublicProfile | null {
     socials: repairSocials(r.socials),
     setup: setupOf(r.setup),
     finder: finderOf(r.finder),
-    // profile_page's is the banner shown; a profiles row's the stored choice. One the app does not know is none.
-    banner: isBannerId(r.banner) ? r.banner : null,
+    // profile_page's banner is the one shown (a profiles row's is the stored choice: profileOfRow). One the app does not know is none.
+    banner: bannerOf(r.banner),
     createdAt,
   };
 }
 
-/** A `profiles` row as its owner sees it (never the banned flag). */
+const bannerOf = (v: unknown) => (isBannerId(v) ? v : null);
+
+/** A `profiles` row as its owner sees it (never the banned flag): its banner is the stored choice. */
 export function profileOfRow(row: unknown): OwnProfile | null {
   const r = rowOf(row);
   const pub = r && publicOf(r);
   if (!r || !pub || typeof r.show_setup !== 'boolean' || typeof r.show_finder !== 'boolean') return null;
   const handleChangedAt = r.handle_changed_at === null ? null : time(r.handle_changed_at);
   if (r.handle_changed_at !== null && handleChangedAt === null) return null;
-  return { ...pub, showSetup: r.show_setup, showFinder: r.show_finder, handleChangedAt };
+  const { banner, ...rest } = pub;
+  return { ...rest, showSetup: r.show_setup, showFinder: r.show_finder, handleChangedAt, bannerChoice: banner };
 }
 
 /** profile_page's JSON. */

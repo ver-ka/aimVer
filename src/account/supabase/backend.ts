@@ -95,7 +95,7 @@ function docOk(d: Doc): boolean {
 
 /** The patch as columns of public.profiles, or 'invalid' for a field of the wrong type (as the fake checks). */
 function columnsOf(patch: ProfilePatch): Row | 'invalid' {
-  const { handle, bio, country, socials, setup, finder, showSetup, showFinder, banner } = patch;
+  const { handle, bio, country, socials, setup, finder, showSetup, showFinder, bannerChoice } = patch;
   const cols: Row = {};
   if (handle !== undefined) cols.handle = handle;
   if (bio !== undefined) cols.bio = bio;
@@ -106,13 +106,13 @@ function columnsOf(patch: ProfilePatch): Row | 'invalid' {
   if (finder !== undefined) cols.finder = finder;
   if (showSetup !== undefined) cols.show_setup = showSetup;
   if (showFinder !== undefined) cols.show_finder = showFinder;
-  if (banner !== undefined) cols.banner = banner;
+  if (bannerChoice !== undefined) cols.banner = bannerChoice;
   if (bio !== undefined && typeof bio !== 'string') return 'invalid';
   if (country !== undefined && country !== null && typeof country !== 'string') return 'invalid';
   if (!isObjectOrNull(setup ?? null) || !isObjectOrNull(finder ?? null)) return 'invalid';
   if ((showSetup !== undefined && typeof showSetup !== 'boolean') || (showFinder !== undefined && typeof showFinder !== 'boolean')) return 'invalid';
   // The database's check takes only the banners' ids (and refuses anything else as invalid too).
-  if (banner !== undefined && banner !== null && !isBannerId(banner)) return 'invalid';
+  if (bannerChoice !== undefined && bannerChoice !== null && !isBannerId(bannerChoice)) return 'invalid';
   return cols;
 }
 

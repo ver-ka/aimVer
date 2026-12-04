@@ -24,7 +24,7 @@ export type EditorField = 'handle' | 'bio' | 'country' | Platform;
 
 export function formOf(p: OwnProfile): EditorForm {
   const socials = Object.fromEntries(PLATFORMS.map((k) => [k, p.socials[k] ?? ''])) as Record<Platform, string>;
-  return { handle: p.handle, bio: p.bio, country: p.country ?? '', socials, showSetup: p.showSetup, showFinder: p.showFinder, banner: p.banner };
+  return { handle: p.handle, bio: p.bio, country: p.country ?? '', socials, showSetup: p.showSetup, showFinder: p.showFinder, banner: p.bannerChoice };
 }
 
 /**
@@ -73,7 +73,7 @@ export function patchOf(form: EditorForm, p: OwnProfile): { ok: true; patch: Pro
   if (form.showSetup !== p.showSetup) patch.showSetup = form.showSetup;
   if (form.showFinder !== p.showFinder) patch.showFinder = form.showFinder;
   // Any banner of the list may be stored: the public read shows an unlockable one only while it is held.
-  if (form.banner !== p.banner) patch.banner = form.banner;
+  if (form.banner !== p.bannerChoice) patch.bannerChoice = form.banner;
   return { ok: true, patch };
 }
 

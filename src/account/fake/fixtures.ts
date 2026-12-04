@@ -270,7 +270,7 @@ export function fixtureState(now: number): FakeState {
     socials: {},
     setup: null,
     finder: null,
-    banner: null,
+    bannerChoice: null,
     createdAt: new Date(now - createdAgo[i] * DAY_MS).toISOString(),
     showSetup: true,
     showFinder: true,
@@ -295,11 +295,11 @@ export function fixtureState(now: number): FakeState {
   });
   // Banners: demo's podium is held; quiet's is a built-in; the held run's owner claims gridshot's #1
   // on a run that does not count, and the hidden run's owner a custom one: neither shows.
-  profiles[0].banner = 'podium';
-  profiles[NAMED.length + HELD_OWNER].banner = 'first-gridshot';
-  profiles[NAMED.length + HIDDEN_OWNER].banner = 'custom';
+  profiles[0].bannerChoice = 'podium';
+  profiles[NAMED.length + HELD_OWNER].bannerChoice = 'first-gridshot';
+  profiles[NAMED.length + HIDDEN_OWNER].bannerChoice = 'custom';
   Object.assign(profiles[players.indexOf(quiet)], {
-    banner: 'dusk',
+    bannerChoice: 'dusk',
     setup: setupOf(quiet),
     finder: { state: 'edge', cm360: quiet.cm360 },
     showSetup: false,

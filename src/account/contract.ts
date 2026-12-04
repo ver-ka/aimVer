@@ -142,19 +142,19 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>): 
       const b = r.backend;
       await r.signInAs(1);
       const h = freshHandle();
-      expect(data(await b.claimHandle(h)).banner).toBeNull();
+      expect(data(await b.claimHandle(h)).bannerChoice).toBeNull();
       // Stored as chosen, allowed or not: the public read decides what shows.
       for (const banner of ['dusk', 'podium', 'first-clusters', 'custom', null] as const) {
-        expect(data(await b.updateProfile({ banner })).banner).toBe(banner);
-        expect(data(await b.ownProfile())?.banner).toBe(banner);
+        expect(data(await b.updateProfile({ bannerChoice: banner })).bannerChoice).toBe(banner);
+        expect(data(await b.ownProfile())?.bannerChoice).toBe(banner);
       }
-      data(await b.updateProfile({ banner: 'dusk' }));
-      expect(await b.updateProfile({ banner: 'nope' as never })).toEqual({ ok: false, error: 'invalid' });
-      expect(await b.updateProfile({ banner: 7 as never })).toEqual({ ok: false, error: 'invalid' });
-      expect(data(await b.ownProfile())?.banner).toBe('dusk');
+      data(await b.updateProfile({ bannerChoice: 'dusk' }));
+      expect(await b.updateProfile({ bannerChoice: 'nope' as never })).toEqual({ ok: false, error: 'invalid' });
+      expect(await b.updateProfile({ bannerChoice: 7 as never })).toEqual({ ok: false, error: 'invalid' });
+      expect(data(await b.ownProfile())?.bannerChoice).toBe('dusk');
       // A built-in shows; an unlockable the player has not earned does not.
       expect(data(await b.profile(h))?.profile.banner).toBe('dusk');
-      data(await b.updateProfile({ banner: 'podium' }));
+      data(await b.updateProfile({ bannerChoice: 'podium' }));
       expect(data(await b.profile(h))?.profile.banner).toBeNull();
     });
 

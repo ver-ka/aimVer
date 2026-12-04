@@ -20,7 +20,7 @@ export async function loadState(db: Db, state: FakeState): Promise<void> {
     socials: p.socials,
     setup: p.setup,
     finder: p.finder,
-    banner: p.banner ?? null,
+    banner: p.bannerChoice ?? null,
     banner_hidden: p.bannerHidden === true,
     show_setup: p.showSetup,
     show_finder: p.showFinder,
