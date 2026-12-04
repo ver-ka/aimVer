@@ -14,6 +14,8 @@ import {
   publicProfileOfJson,
   publicRunOf,
   reaching,
+  timed,
+  FETCH_TIMEOUT_MS,
   recentRowOf,
   rowOfDoc,
   rowOfRun,
@@ -294,6 +296,24 @@ describe('errorOf', () => {
     await expect(aborted()).rejects.toMatchObject({ name: 'AbortError' });
     const up = reaching(async () => new Response('x', { status: 503 }));
     expect((await up()).status).toBe(503);
+  });
+
+  it('timed gives up a request with no answer as offline, and passes the caller\'s own abort on', async () => {
+    /** A fetch that answers only when aborted, with the abort. */
+    const hang = (_input: RequestInfo | URL, init?: RequestInit) =>
+      new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))));
+    const slow = reaching(timed(hang, 20));
+    const t = performance.now();
+    const err = await slow('https://x.test/').catch((e: unknown) => e);
+    expect(performance.now() - t).toBeLessThan(1000);
+    expect(err).toBeInstanceOf(Unreachable);
+    expect(errorOf(err)).toBe('offline');
+    const mine = new AbortController();
+    const pending = reaching(timed(hang, 10_000))('https://x.test/', { signal: mine.signal });
+    mine.abort();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    expect((await timed(async () => new Response('ok'), 20)('https://x.test/')).status).toBe(200);
+    expect(FETCH_TIMEOUT_MS).toBe(30_000);
   });
 
   it('anything else is failed', () => {

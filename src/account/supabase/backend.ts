@@ -32,6 +32,7 @@ import {
   rowOfRun,
   runRowOf,
   sessionUserOf,
+  timed,
   type ServiceError,
 } from './map';
 
@@ -537,10 +538,11 @@ function rows(data: unknown): Row[] {
  * callback URL. Both its fetches tag a rejected request Unreachable (errorOf: offline); an `api`
  * passed in tags its own (wrap it with reaching()), so a fault inside it stays `failed`.
  */
-export function supabaseBackend(url: string, publishableKey: string, api: Api = reaching((path: string, init: RequestInit) => fetch(path, init))): Backend {
+export function supabaseBackend(url: string, publishableKey: string, api: Api = reaching(timed((path, init) => fetch(path, init)))): Backend {
   const db = createClient(url, publishableKey, {
     auth: { flowType: 'pkce', detectSessionInUrl: true, persistSession: true, storageKey: AUTH_STORAGE_KEY },
-    global: { fetch: reaching((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init)) },
+    // Every request is given up after FETCH_TIMEOUT_MS (offline), so none can hold a sync pass.
+    global: { fetch: reaching(timed((input, init) => fetch(input, init))) },
   });
   return new SupabaseBackend(db, api, () => storedUser(localStorage));
 }

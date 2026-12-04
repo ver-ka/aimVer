@@ -181,11 +181,13 @@ async function replaceMerged(ctx: PullCtx, uid: string, before: readonly Preset[
     } else if (!res.ok) throw new PullFailed(res.error);
     await markSynced(cut.map((p) => p.id), uid);
   }
-  ctx.alive(uid);
-  if (JSON.stringify(loadPresets()) !== JSON.stringify(before)) throw new PullFailed('presets changed meanwhile');
   if (!sameList(before, merged.next)) {
     const next = new Set(merged.next.map((p) => p.id));
     await setMeta(PRESETS_LOCAL, before.map((p) => p.id).filter((id) => next.has(id)));
+    // No await from here to the replace: an edit made at any point before it is seen, kept, and
+    // the merge is tried again on a later pull.
+    ctx.alive(uid);
+    if (JSON.stringify(loadPresets()) !== JSON.stringify(before)) throw new PullFailed('presets changed meanwhile');
     if (!replacePresets(merged.next)) throw new PullFailed('presets not stored');
   }
   await setMeta(PRESETS_LOCAL, merged.next.map((p) => p.id));

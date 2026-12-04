@@ -241,6 +241,9 @@ describe('runs', () => {
     expect(docPushable({ kind: 'finder', id: 'f', data: { a: 1 }, changedAt: iso(1), deleted: false })).toBe(true);
     expect(docPushable({ kind: 'finder', id: 'f', data: null, changedAt: iso(1), deleted: true })).toBe(true);
     expect(pushable({ ...ok, mouseName: 'a\u0000b' })).toBe(false);
+    // The six characters backslash, u, 0, 0, 0, 0 are text like any other.
+    expect(pushable({ ...ok, mouseName: 'a\\u0000b' })).toBe(true);
+    expect(docPushable({ kind: 'preset', id: 'p', data: { name: '\\u0000' }, changedAt: iso(1), deleted: false })).toBe(true);
     expect(pushable({ ...ok, at: new Date(Date.UTC(10000, 0, 1)).toISOString() })).toBe(false);
     expect(pushable({ ...ok, at: '9999-12-31T23:59:59.999Z' })).toBe(true);
     expect(docPushable({ kind: 'finder', id: 'f', data: { note: 'x\u0000' }, changedAt: iso(1), deleted: false })).toBe(false);

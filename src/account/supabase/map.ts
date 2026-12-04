@@ -227,6 +227,37 @@ export function reaching<A extends unknown[]>(f: (...args: A) => Promise<Respons
   };
 }
 
+/** A request with no answer by then is given up. */
+export const FETCH_TIMEOUT_MS = 30_000;
+
+/**
+ * `f` given up after `ms` with no answer: the request is aborted and rejects as Unreachable (offline),
+ * so a hung request never holds the sync engine. An abort of the caller's own signal passes on as it is.
+ */
+export function timed(f: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>, ms = FETCH_TIMEOUT_MS): (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> {
+  return async (input, init) => {
+    const ctl = new AbortController();
+    const own = init?.signal;
+    if (own?.aborted) ctl.abort(own.reason);
+    const follow = () => ctl.abort(own?.reason);
+    own?.addEventListener('abort', follow);
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      ctl.abort();
+    }, ms);
+    try {
+      return await f(input, { ...init, signal: ctl.signal });
+    } catch (e) {
+      if (timedOut) throw new Unreachable(new Error(`no answer in ${ms} ms`));
+      throw e;
+    } finally {
+      clearTimeout(timer);
+      own?.removeEventListener('abort', follow);
+    }
+  };
+}
+
 /**
  * What an error from Supabase or a fetch means to the app. `online` is the browser's
  * navigator.onLine (pre-flight N16: passed in, so this stays pure).

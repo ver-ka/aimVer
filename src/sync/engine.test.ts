@@ -34,6 +34,23 @@ import { SUBMIT_GIVE_UP_MS } from './send';
 import { MAX_SUBMIT_BYTES } from '../account/wire';
 import { putPlaylists } from '../store';
 
+/** Set by a test: runs while the merge records the presets' common ids (an edit at that moment). */
+const edit = vi.hoisted(() => ({ duringLocal: null as null | (() => void) }));
+vi.mock('./db', async (importOriginal) => {
+  const real = await importOriginal<typeof import('./db')>();
+  return {
+    ...real,
+    setMeta: async (key: string, value: unknown) => {
+      await real.setMeta(key, value);
+      if (key === 'presetsLocal' && edit.duringLocal) {
+        const run = edit.duringLocal;
+        edit.duringLocal = null;
+        run();
+      }
+    },
+  };
+});
+
 /** Turned on by a test: the page "reloads" right after the presets are replaced (the write throws). */
 const crash = vi.hoisted(() => ({ afterReplace: false }));
 vi.mock('../app/custom/components/usePresets', async (importOriginal) => {
@@ -1129,20 +1146,83 @@ describe('sync engine: fix round 4', () => {
     expect(await pending(uid)).toBe(0);
   });
 
-  it('a batch that keeps failing is split after five tries and nothing is dropped', async () => {
-    const runs = Array.from({ length: 4 }, (_, i) => accountSummary(i));
+  it('a batch that keeps failing is split after five tries into halves of 50 or more, and nothing is dropped', async () => {
+    const runs = Array.from({ length: 100 }, (_, i) => accountSummary(i));
     expect(await putSummaries(runs)).toBe(true);
     const uid = await player('discord', 'player');
     const calls: number[] = [];
     const b = Object.create(fake) as FakeBackend;
-    b.pushRuns = async (list) => (calls.push(list.length), list.length > 1 ? { ok: false, error: 'failed' } : fake.pushRuns(list));
+    b.pushRuns = async (list) => (calls.push(list.length), list.length > 50 ? { ok: false, error: 'failed' } : fake.pushRuns(list));
     const engine = engineOn(b);
     engine.setUser(uid);
     await engine.sync();
     await drainAll(engine, uid, 100);
-    expect(fakeRuns(uid).map((r) => r.summary.id).sort()).toEqual(runs.map((r) => r.id).sort());
-    expect(calls.slice(0, 5)).toEqual([4, 4, 4, 4, 4]);
-    expect(calls[5]).toBe(4);
-    expect(calls).toContain(1);
+    expect(fakeRuns(uid)).toHaveLength(100);
+    expect(calls).toEqual([100, 100, 100, 100, 100, 100, 50, 50]);
+  });
+
+  it('a batch of fewer than 100 runs is never split for failing: it waits out the outage whole', async () => {
+    const runs = Array.from({ length: 99 }, (_, i) => accountSummary(i));
+    expect(await putSummaries(runs)).toBe(true);
+    const uid = await player('discord', 'player');
+    let down = true;
+    const calls: number[] = [];
+    const b = Object.create(fake) as FakeBackend;
+    b.pushRuns = async (list) => (calls.push(list.length), down ? { ok: false, error: 'failed' } : fake.pushRuns(list));
+    const engine = engineOn(b);
+    engine.setUser(uid);
+    await engine.sync();
+    for (let i = 0; i < 12; i++) {
+      clock.now += 600_000;
+      await engine.sync();
+    }
+    expect(calls.every((n) => n === 99)).toBe(true);
+    expect(await pending(uid)).toBe(1);
+    down = false;
+    await drainAll(engine, uid);
+    expect(fakeRuns(uid)).toHaveLength(99);
+  });
+
+  it('a removal whose tombstone the account refuses is no longer kept from pulls', async () => {
+    const uid = await player('discord', 'player');
+    const [x, y] = [preset('x', day(1)), preset('y', day(2))];
+    localStorage.setItem(PRESETS_KEY, JSON.stringify([x, y]));
+    const b = Object.create(fake) as FakeBackend;
+    b.pushDocs = async (docs) => (docs.some((d) => d.deleted) ? { ok: false, error: 'invalid' } : fake.pushDocs(docs));
+    const engine = engineOn(b);
+    engine.setUser(uid);
+    await engine.sync();
+    localStorage.setItem(PRESETS_KEY, JSON.stringify([x]));
+    clock.now += 1000;
+    await engine.local({ kind: 'presets' });
+    expect(await getMeta('presetsRemoved')).toEqual([]);
+    expect(await pending(uid)).toBe(0);
+  });
+
+  it('an edit made while the merge records the list survives, and the merge is tried again', async () => {
+    const uid = await player('discord', 'player');
+    const mine = Array.from({ length: 30 }, (_, i) => preset(`mine ${i}`, day(i)));
+    localStorage.setItem(PRESETS_KEY, JSON.stringify(mine));
+    const engine = engineOn();
+    engine.setUser(uid);
+    await engine.sync();
+    const theirs = Array.from({ length: 30 }, (_, i) => preset(`theirs ${i}`, day(40 + i)));
+    const later = new Date(Date.now() + 60_000).toISOString();
+    fake.control.set({ docs: [...fake.control.get().docs, ...theirs.map((p) => presetDoc(uid, p, later))] });
+    const edited = preset('edited', day(100));
+    edit.duringLocal = () => localStorage.setItem(PRESETS_KEY, JSON.stringify([...loadPresets(), edited]));
+    clock.now += 61_000;
+    await engine.sync();
+    expect(edit.duringLocal).toBeNull();
+    // The edit stands; the merge waits.
+    expect(loadPresets()).toHaveLength(31);
+    expect(loadPresets().some((p) => p.id === edited.id)).toBe(true);
+    await engine.local({ kind: 'presets' });
+    clock.now += 61_000;
+    await engine.sync();
+    expect(loadPresets()).toHaveLength(50);
+    expect(loadPresets().some((p) => p.id === edited.id)).toBe(true);
+    expect(fakeDocs(uid, 'preset').find((d) => d.id === edited.id)?.deleted).toBe(false);
+    expect(fakeDocs(uid, 'preset').every((d) => !d.deleted)).toBe(true);
   });
 });

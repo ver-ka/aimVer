@@ -159,13 +159,14 @@ const timeOk = (x: string) => {
   const t = Date.parse(x);
   return Number.isFinite(t) && t < YEAR_10000;
 };
-/** Whether any string in `v` (keys included) holds U+0000, which Postgres text and jsonb refuse; true for what is not JSON. */
-function hasNul(v: unknown): boolean {
-  try {
-    return JSON.stringify(v).includes('\\u0000');
-  } catch {
-    return true;
-  }
+/** Whether any string in `v` (object keys included) holds the character U+0000, which Postgres text and jsonb refuse. */
+function hasNul(v: unknown, depth = 0): boolean {
+  // Deeper than any stored shape (or a cycle): refused, as the database would not take it either.
+  if (depth > 64) return true;
+  if (typeof v === 'string') return v.includes('\0');
+  if (Array.isArray(v)) return v.some((x) => hasNul(x, depth + 1));
+  if (typeof v === 'object' && v !== null) return Object.entries(v).some(([k, x]) => k.includes('\0') || hasNul(x, depth + 1));
+  return false;
 }
 
 /**

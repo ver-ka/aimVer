@@ -24,6 +24,8 @@ export const SUBMIT_GIVE_UP_MS = TICKET_TTL_MS + 600_000;
 export const FRAME_WAIT_MS = 100;
 /** A batch of runs that keeps failing is split (nothing dropped) after this many `failed` tries. */
 export const SPLIT_AFTER_FAILED = 5;
+/** ...but only while each half holds at least this many runs, so an outage never fans out into single-run jobs. */
+export const SPLIT_MIN_HALF = 50;
 
 /** One task. */
 const nextTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -172,7 +174,7 @@ async function sendRuns(ctx: SyncCtx, uid: string, runIds: readonly string[], tr
     return 'done';
   }
   const ids = summaries.map((s) => s.id);
-  if (res.error === 'invalid' || (res.error === 'failed' && tries >= SPLIT_AFTER_FAILED && ids.length > 1)) {
+  if (res.error === 'invalid' || (res.error === 'failed' && tries >= SPLIT_AFTER_FAILED && Math.floor(ids.length / 2) >= SPLIT_MIN_HALF)) {
     // One row the database refuses would hold the rest back: each half goes on its own. Only a
     // single run refused for good (`invalid`) is dropped.
     if (ids.length === 1) return 'done';
@@ -224,7 +226,11 @@ async function sendDoc(ctx: SyncCtx, uid: string, kind: DocKind, id: string, rem
     doc = { kind, id, data: body, changedAt: body.updatedAt, deleted: false };
     pendingBody = true;
   } else doc = { kind, id, data: null, changedAt: isoNow(ctx), deleted: true };
-  const forget = () => (pendingBody ? dropPending(uid, id) : Promise.resolve());
+  // Refused for good: a kept body is dropped, and a removal is no longer protected from pulls.
+  const forget = async () => {
+    if (pendingBody) await dropPending(uid, id);
+    if (kind === 'preset' && doc.deleted) await clearRemoval(id);
+  };
   if (!docPushable(doc)) {
     await forget();
     return 'done';
@@ -239,9 +245,8 @@ async function sendDoc(ctx: SyncCtx, uid: string, kind: DocKind, id: string, rem
     if (kind === 'settings') {
       if ((await getMeta<string>(SETTINGS_CHANGED_AT)) === doc.changedAt) await setMeta(SETTINGS_DIRTY, false);
     } else if (!doc.deleted) await markSynced([id], uid);
+    // Sent: a kept body is dropped, and the removal is done (until now a pull kept the account's copy from coming back).
     await forget();
-    // The removal is done: until now a pull kept the account's copy from coming back.
-    if (kind === 'preset' && doc.deleted) await withPresets(async () => setMeta(PRESETS_REMOVED, ((await getMeta<string[]>(PRESETS_REMOVED)) ?? []).filter((x) => x !== id)));
     return 'done';
   }
   if (res.error === 'quota') {
@@ -254,6 +259,11 @@ async function sendDoc(ctx: SyncCtx, uid: string, kind: DocKind, id: string, rem
     return 'done';
   }
   return 'retry';
+}
+
+/** Forgets a removal (its tombstone went up, or never can). */
+function clearRemoval(id: string): Promise<void> {
+  return withPresets(async () => setMeta(PRESETS_REMOVED, ((await getMeta<string[]>(PRESETS_REMOVED)) ?? []).filter((x) => x !== id)));
 }
 
 /** Forgets a kept preset body (sent, or refused for good). */
