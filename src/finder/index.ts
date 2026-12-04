@@ -45,7 +45,6 @@ export {
   type SensRow,
 } from './estimate';
 export { blockRecord, type FinderBlockRecord } from './record';
-export { blockScript, peakedPlayer, type Ev as ScriptEvent, type ScriptedPlayer } from './scripted';
 export { WINSOR_MADS, effectiveThroughput, finderThroughput, winsorise } from './throughput';
 export { measureFlick, wrapDeg } from './measure';
 export {

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import path from 'node:path';
 import { DEFAULT_DISPLAY, type MapTheme } from '../src/store';
-import { CD, LENGTHS, PLAYERS, URL, cut, drive, scriptSession, withSettings } from './finder-script';
+import { CD, LENGTHS, PLAYERS, URL, cut, drive, savedFinder, scriptSession, withSettings } from './finder-script';
 
 // Screenshots of the sens finder for review, not assertions: skipped unless SCREENS names the
 // directory to write them to. 1440x900 and 390x844 (the phone's whole scrolled page as well).
@@ -32,7 +32,7 @@ test('finder start', async ({ page }) => {
 });
 
 for (const state of ['found', 'edge', 'flat'] as const) {
-  test(`finder result ${state}`, async ({ page }) => {
+  test(`finder result ${state === 'flat' ? 'flat-keep' : state}`, async ({ page }) => {
     const s = scriptSession(PLAYERS[state]);
     await withSettings(page, { gameId: 'valorant' });
     await page.goto(URL);
@@ -40,9 +40,10 @@ for (const state of ['found', 'edge', 'flat'] as const) {
     await page.getByTestId('finder-go').click();
     await expect(page.getByTestId('finder-result')).toHaveAttribute('data-state', state, { timeout: 20000 });
     await page.waitForTimeout(200);
-    await shoot(page, `finder-result-${state}`);
+    await shoot(page, `finder-result-${state === 'flat' ? 'flat-keep' : state}`);
     if (state !== 'found') return;
-    // The start screen with a session and its estimate.
+    // The start screen with a session and its estimate, once the session is saved.
+    await expect.poll(async () => (await savedFinder(page)).sessions.length).toBe(1);
     await page.goto(URL);
     await expect(page.getByTestId('finder-sessions')).toHaveText('1');
     await shoot(page, 'finder-start-estimate');
@@ -62,7 +63,7 @@ for (const theme of ['aimver', 'white room'] as const) {
     const tag = theme === 'aimver' ? '' : '-white';
     await shoot(page, `finder-block${tag}`, false);
     await page.evaluate(() => window.__aimverInput!.loseLock());
-    await expect(page.getByTestId('finder-paused')).toBeVisible();
+    await expect(page.getByTestId('finder-resume')).toHaveText('click to resume', { timeout: 3000 });
     await shoot(page, `finder-paused${tag}`, false);
   });
 }

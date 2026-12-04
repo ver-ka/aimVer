@@ -4,20 +4,17 @@ import {
   abandonStep,
   blockCm360,
   blockRecord,
-  blockScript,
   estimate,
   finishStep,
   firstPlan,
   newProgress,
-  peakedPlayer,
   stepConfig,
   type BlockConfig,
   type FinderEstimate,
   type FinderLengths,
   type FinderProgress,
-  type ScriptEvent,
-  type ScriptedPlayer,
 } from '../src/finder';
+import { blockScript, peakedPlayer, type Ev as ScriptEvent, type ScriptedPlayer } from '../src/finder/scripted';
 import { degPerCount } from '../src/sens';
 import { LogWriter } from '../src/sim';
 import { DEFAULT_SETTINGS, SETTINGS_KEY, type Settings } from '../src/store';
@@ -97,7 +94,7 @@ export async function withSettings(page: Page, over: Partial<Settings> = {}): Pr
 
 /**
  * Installs the in-page driver: each time a step's session attaches to the input it sends that step's
- * events, stamped from the end of its countdown (`cd`), after the sample dropped after a lock. Steps
+ * events at once, stamped from the end of its countdown (`cd`), after the sample dropped after a lock. Steps
  * past the list get nothing.
  */
 export async function drive(page: Page, steps: ScriptEvent[][], cd = CD): Promise<void> {
@@ -113,13 +110,12 @@ export async function drive(page: Page, steps: ScriptEvent[][], cd = CD): Promis
         const t0 = performance.now();
         const evs = steps[k++];
         if (!evs) return;
-        setTimeout(() => {
-          input.emitMove(t0, 0, 0);
-          for (const [t, kind, dx, dy] of evs) {
-            if (kind === 0) input.emitMove(t0 + cd + t, dx, dy);
-            else input.emitDown(t0 + cd + t);
-          }
-        }, 0);
+        // At once, while the sink is fresh: no frame can start the clock before the script's first event.
+        input.emitMove(t0, 0, 0);
+        for (const [t, kind, dx, dy] of evs) {
+          if (kind === 0) input.emitMove(t0 + cd + t, dx, dy);
+          else input.emitDown(t0 + cd + t);
+        }
       };
     },
     { steps, cd },

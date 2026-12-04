@@ -4,17 +4,16 @@ import {
   BLOCKS_PER_SESSION,
   WARMUP_MS,
   blockCm360,
-  blockScript,
   currentStep,
   firstPlan,
   newProgress,
-  peakedPlayer,
   stepConfig,
   stepSeed,
   type FinderLengths,
   type FinderProgress,
   type FinderStep,
 } from '../finder';
+import { blockScript, peakedPlayer } from '../finder/scripted';
 import { FakeInput } from '../input';
 import type { Arena } from '../render/arena';
 import { startFinder, type FinderEnd } from './finder';

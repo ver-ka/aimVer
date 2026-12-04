@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { fmtCm, roundCm, stepSeed } from '../src/finder';
+import { fmtCm, inGameSens, roundCm, stepSeed } from '../src/finder';
 import { SETTINGS_KEY } from '../src/store';
 import { noSentences } from './helpers';
 import { LENGTHS, PLAYERS, URL, cut, drive, savedFinder, scriptSession, withSettings } from './finder-script';
@@ -94,8 +94,11 @@ test('esc mid-block pauses; resuming plays that block again on a fresh seed and 
   await expect(page.getByTestId('finder-paused')).toBeVisible();
   await expect(page.getByTestId('finder-paused-place')).toHaveText('block 3 / 10');
   await noSentences(page, 'finder-paused');
-  await page.waitForTimeout(300);
-  await expect(page.getByTestId('finder-paused')).toBeVisible();
+  // No crosshair and no target behind the pause; resume is offered once a new lock can be had.
+  await expect(page.locator('[data-testid="finder-stage"] canvas + div')).toHaveCSS('visibility', 'hidden');
+  expect(await page.evaluate(() => window.__aimverArena!.drawn.visibleTargets)).toBe(0);
+  await expect(page.getByTestId('finder-resume')).toHaveText('-');
+  await expect(page.getByTestId('finder-resume')).toHaveText('click to resume', { timeout: 3000 });
   expect((await savedFinder(page)).sessions).toHaveLength(0);
 
   await page.getByTestId('finder-paused').click();
@@ -141,7 +144,7 @@ test('an edge result names its side and offers continue, which starts the shifte
   await expect(page.getByTestId('hud')).toContainText('warm-up');
 });
 
-test('a flat result shows its range with the open ends marked and offers continue', async ({ page }) => {
+test('a flat result keeps the current cm/360 when it lies in the flat range: its in-game value, the range, use and continue', async ({ page }) => {
   const s = scriptSession(PLAYERS.flat);
   expect(s.expected?.state).toBe('flat');
   await withSettings(page, { gameId: 'valorant' });
@@ -149,10 +152,41 @@ test('a flat result shows its range with the open ends marked and offers continu
   await drive(page, s.steps);
   await startSession(page);
   await resultState(page, 'flat');
+  await expect(page.getByTestId('finder-pick')).toHaveText('keep');
+  await expect(page.getByTestId('finder-value')).toHaveText('34.0');
+  await expect(page.getByTestId('finder-ingame-value')).toHaveText(inGameSens({ gameId: 'valorant', dpi: 800, cm360: 34 }, 34)!);
+  await expect(page.getByTestId('finder-range-low')).toHaveText(`<${fmtCm(s.expected!.low)}`);
   await expect(page.getByTestId('finder-continue')).toBeVisible();
-  await expect(page.getByTestId('finder-use')).toHaveCount(0);
-  await expect(page.getByTestId('finder-ingame')).toContainText('valorant');
   await noSentences(page, 'finder-result');
+  await page.getByTestId('finder-use').click();
+  await expect(page.getByTestId('finder-use')).toBeDisabled();
+  await expect(page.getByTestId('chip')).toContainText('34.0 cm/360');
+});
+
+test('a session whose save fails still shows its result and is not counted', async ({ page }) => {
+  const s = scriptSession(PLAYERS.found);
+  await withSettings(page);
+  await page.addInitScript(() => {
+    // The finder's database refuses to open; the drills' is left alone.
+    const open = indexedDB.open.bind(indexedDB);
+    indexedDB.open = (name: string, version?: number) => {
+      if (name === 'aimver-finder') throw new Error('storage unavailable');
+      return version === undefined ? open(name) : open(name, version);
+    };
+  });
+  await page.goto(URL);
+  await drive(page, s.steps);
+  await startSession(page);
+  await resultState(page, 'found');
+  await expect(page.getByTestId('finder-value')).toHaveText(fmtCm(roundCm(s.expected!.cm360)));
+  await page.waitForTimeout(500);
+  // Back to the start screen without re-reading storage: start the next session, pause, quit.
+  await page.getByTestId('finder-again').click();
+  await expect(arena(page)).toBeVisible();
+  await page.evaluate(() => window.__aimverInput!.loseLock());
+  await page.getByTestId('finder-quit').click();
+  await expect(page.getByTestId('finder-sessions')).toHaveText('0');
+  await expect(page.getByTestId('finder-estimate')).toHaveText('-');
 });
 
 test('reset clears every finder session and log', async ({ page }) => {

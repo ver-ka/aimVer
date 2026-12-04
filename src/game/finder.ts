@@ -46,7 +46,10 @@ export interface FinderHudEls {
   count: HTMLElement;
 }
 
-/** A block's log is sized for this long at 10 kHz; a longer block still grows (rare, and outside frames). */
+/**
+ * A block's log is sized for this long at 10 kHz (allocated when the step opens, never per frame). A
+ * longer block grows by doubling inside an input handler, mid-block: practically unreachable at 40 s.
+ */
 export const BLOCK_LOG_SECONDS = 40;
 
 function logCapacity(cfg: BlockConfig): number {

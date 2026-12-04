@@ -197,7 +197,9 @@ export function clearFinder(): Promise<boolean> {
 export function saveBlockLog(id: string, log: BlockLog): Promise<boolean> {
   return inTx([BLOCK_LOGS], (tx) => {
     const n = log.n;
-    const stored: StoredBlockLog = { id, cfg: log.cfg, n, t: log.t.slice(0, n), dx: log.dx.slice(0, n), dy: log.dy.slice(0, n), kind: log.kind.slice(0, n) };
+    // A finished log is already trimmed to n (LogWriter.finish): no second copy then.
+    const trim = <A extends Float64Array | Int32Array | Uint8Array>(a: A): A => (a.length === n ? a : (a.slice(0, n) as A));
+    const stored: StoredBlockLog = { id, cfg: log.cfg, n, t: trim(log.t), dx: trim(log.dx), dy: trim(log.dy), kind: trim(log.kind) };
     tx.objectStore(BLOCK_LOGS).put(stored);
   });
 }
