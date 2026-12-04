@@ -1,0 +1,59 @@
+import { describe, expect, it } from 'vitest';
+import { BOARDS } from '../../account/boards';
+import type { OgData } from '../../server/og';
+import { ogModel } from './og';
+
+const [, grid30, grid60, flicks15, , , , , , , tracking30, , clusters] = BOARDS;
+
+function data(over: Partial<OgData> = {}): OgData {
+  return {
+    handle: 'demo',
+    country: 'us',
+    cm360: 34,
+    bests: [
+      { board: grid30, score: 41250, rank: 3 },
+      { board: grid60, score: 79800, rank: 12 },
+      { board: flicks15, score: 4.1234, rank: 1 },
+      { board: tracking30, score: 71.26, rank: 40 },
+      { board: clusters, score: 18230, rank: 7 },
+    ],
+    ...over,
+  };
+}
+
+describe('ogModel', () => {
+  it('keeps the four best-ranked boards, lowest rank first', () => {
+    const m = ogModel(data());
+    expect(m.cells).toEqual([
+      { label: 'flicks 15 s', figure: '4.12 bits/s', rank: '#1' },
+      { label: 'gridshot 30 s', figure: '41250', rank: '#3' },
+      { label: 'clusters 150 kills', figure: '18230', rank: '#7' },
+      { label: 'gridshot 60 s', figure: '79800', rank: '#12' },
+    ]);
+  });
+
+  it('equal ranks keep the boards in their listed order', () => {
+    const m = ogModel(data({ bests: [{ board: grid30, score: 100, rank: 2 }, { board: tracking30, score: 50.04, rank: 2 }] }));
+    expect(m.cells.map((c) => c.label)).toEqual(['gridshot 30 s', 'tracking 30 s']);
+    expect(m.cells[1].figure).toBe('50.0%');
+  });
+
+  it('fewer bests give fewer cells, none give none', () => {
+    expect(ogModel(data({ bests: [{ board: grid30, score: 300, rank: 1 }] })).cells).toEqual([{ label: 'gridshot 30 s', figure: '300', rank: '#1' }]);
+    expect(ogModel(data({ bests: [] })).cells).toEqual([]);
+  });
+
+  it('cm/360 to one decimal, or null', () => {
+    expect(ogModel(data()).cm360).toBe('34.0');
+    expect(ogModel(data({ cm360: 41.66 })).cm360).toBe('41.7');
+    expect(ogModel(data({ cm360: null })).cm360).toBeNull();
+  });
+
+  it('the handle as given; a country only when it has a flag', () => {
+    const m = ogModel(data());
+    expect(m.handle).toBe('demo');
+    expect(m.country).toBe('us');
+    expect(ogModel(data({ country: null })).country).toBeNull();
+    expect(ogModel(data({ country: 'zz' })).country).toBeNull();
+  });
+});

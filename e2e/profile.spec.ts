@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import fs from 'node:fs';
 import path from 'node:path';
 import type { FakeState } from '../src/account/fake/state';
 import { formatCm360 } from '../src/app/settings/logic';
@@ -144,6 +145,7 @@ test.describe('profile', () => {
     for (const h of ['nobody', banned]) {
       await page.goto(`/u/${h}`);
       await expect(profile(page).getByRole('heading')).toHaveText('not found');
+      await expect(page).toHaveTitle('not found · aimver');
     }
     await expect(profile(page).getByRole('link', { name: 'boards' })).toHaveAttribute('href', '/leaderboards');
     await expect(profile(page).getByRole('link', { name: 'home' })).toHaveAttribute('href', '/');
@@ -155,12 +157,56 @@ test.describe('profile', () => {
     for (const h of ['ab', '%3Cimg%20src%3Dx%3E', 'd%C4%B1mo', 'a'.repeat(17)]) {
       await page.goto(`/u/${h}`);
       await expect(profile(page).getByRole('heading')).toHaveText('not found');
-      await expect(page).toHaveTitle('aimver');
+      await expect(page).toHaveTitle('not found · aimver');
     }
     // Even offline: no read is made for it.
     await page.evaluate(() => window.__aimverFake!.set({ offline: true }));
     await page.goto('/u/ab');
     await expect(profile(page).getByRole('heading')).toHaveText('not found');
+  });
+
+  test('share card: title, open graph and twitter tags, and a 1200 x 630 png', async ({ request }) => {
+    // As a link unfurler asks: a bot that reads the head without running scripts.
+    const bot = { 'user-agent': 'Twitterbot/1.0' };
+    const html = await (await request.get('/u/demo', { headers: bot })).text();
+    const meta = (key: string) => new RegExp(`<meta (?:property|name)="${key}" content="([^"]*)"`).exec(html)?.[1] ?? null;
+    expect(/<title>([^<]*)<\/title>/.exec(html)?.[1]).toBe('demo · aimver');
+    expect(meta('og:title')).toBe('demo · aimver');
+    expect(meta('og:type')).toBe('profile');
+    expect(meta('og:url')).toBe('http://localhost:3100/u/demo');
+    expect(meta('twitter:card')).toBe('summary_large_image');
+    expect(meta('og:image:width')).toBe('1200');
+    expect(meta('og:image:height')).toBe('630');
+    const og = meta('og:image');
+    const tw = meta('twitter:image');
+    expect(og).toMatch(/^http:\/\/localhost:3100\/u\/demo\/opengraph-image(\?|$)/);
+    expect(tw).toMatch(/^http:\/\/localhost:3100\/u\/demo\/twitter-image(\?|$)/);
+
+    // Any case reaches the same player; the canonical URL is the lowercase handle.
+    const upper = await (await request.get('/u/DEMO', { headers: bot })).text();
+    expect(/<title>([^<]*)<\/title>/.exec(upper)?.[1]).toBe('demo · aimver');
+    expect(upper).toContain('<meta property="og:url" content="http://localhost:3100/u/demo"/>');
+    const missing = await (await request.get('/u/nobody', { headers: bot })).text();
+    expect(/<title>([^<]*)<\/title>/.exec(missing)?.[1]).toBe('not found · aimver');
+    expect(/<meta property="og:title" content="([^"]*)"/.exec(missing)?.[1]).toBe('not found · aimver');
+    expect(missing).not.toContain('og:url');
+
+    /** The PNG at an image tag's URL, its path asked of this server (pre-flight B3). */
+    async function png(url: string, name: string): Promise<void> {
+      const { pathname, search } = new URL(url);
+      const res = await request.get(pathname + search);
+      expect(res.status()).toBe(200);
+      expect(res.headers()['content-type']).toBe('image/png');
+      const body = await res.body();
+      expect([...body.subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+      expect([body.readUInt32BE(16), body.readUInt32BE(20)]).toEqual([1200, 630]);
+      expect(body.length).toBeGreaterThan(10_000);
+      if (process.env.SCREENS) fs.writeFileSync(path.join(process.env.SCREENS, `og-${name}.png`), body);
+    }
+    await png(og!, 'demo');
+    await png(tw!, 'demo-twitter');
+    await png(og!.replace('/u/demo/', '/u/nobody/'), 'nobody');
+    await png(og!.replace('/u/demo/', '/u/%3Cb%3E/'), 'malformed');
   });
 
   test('a section that fails says so in place, and retries alone', async ({ page }) => {
