@@ -10,6 +10,7 @@ import { PLATFORMS } from '../../account/socials';
 import { emitLocal } from '../../sync/hooks';
 import { SocialGlyph } from '../u/parts/icons';
 import { refreshAccount, signOut } from '../components/useAccount';
+import { BannerPicker } from './BannerPicker';
 import { exportFileName, formOf, patchOf, type EditorField, type EditorForm } from './logic';
 
 type FieldError = { field: EditorField; error: 'invalid' | 'taken' | 'cooldown' };
@@ -172,6 +173,8 @@ function ProfileForm({ profile, onEdit }: { profile: OwnProfile; onEdit: () => v
       <Row label="finder">
         <OnOff label="finder" value={form.showFinder} onPick={(v) => edit({ showFinder: v })} />
       </Row>
+
+      <BannerPicker userId={profile.id} value={form.banner} onPick={(v) => edit({ banner: v })} />
 
       <div className="ac-save">
         <button type="submit" className="ac-btn" disabled={busy || !dirty}>

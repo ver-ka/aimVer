@@ -44,14 +44,23 @@ describe('formOf', () => {
       socials: { x: '', twitch: 'demo_tv', youtube: '', discord: '', tiktok: '', kovaaks: '', website: 'https://demo.gg/' },
       showSetup: true,
       showFinder: false,
+      banner: null,
     });
     expect(formOf({ ...profile, country: null }).country).toBe('');
+    expect(formOf({ ...profile, banner: 'podium' }).banner).toBe('podium');
   });
 });
 
 describe('patchOf', () => {
   it('nothing changed is an empty patch', () => {
     expect(patchOf(formOf(profile), profile)).toEqual({ ok: true, patch: {} });
+  });
+
+  it('a changed banner is the banner alone; none is null', () => {
+    expect(patchOf(edit({ banner: 'dusk' }), profile)).toEqual({ ok: true, patch: { banner: 'dusk' } });
+    const withBanner = { ...profile, banner: 'first-flicks' as const };
+    expect(patchOf(formOf(withBanner), withBanner)).toEqual({ ok: true, patch: {} });
+    expect(patchOf({ ...formOf(withBanner), banner: null }, withBanner)).toEqual({ ok: true, patch: { banner: null } });
   });
 
   it('a changed bio is the bio alone, cleaned', () => {

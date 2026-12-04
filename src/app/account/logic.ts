@@ -1,5 +1,6 @@
 import { COUNTRY_CODES } from '../../account/countries';
 import { HANDLE_RE, normaliseHandle } from '../../account/handle';
+import type { BannerId } from '../../account/banners';
 import { utcDay } from '../../account/periods';
 import { cleanBio, type OwnProfile, type ProfilePatch } from '../../account/profile';
 import { PLATFORMS, parseSocial, type Platform, type Socials } from '../../account/socials';
@@ -18,12 +19,12 @@ export function safeReturnTo(v: string | null): string {
 }
 
 /** The editor's fields as typed: a missing social or no country is an empty string. */
-export interface EditorForm { handle: string; bio: string; country: string; socials: Record<Platform, string>; showSetup: boolean; showFinder: boolean }
+export interface EditorForm { handle: string; bio: string; country: string; socials: Record<Platform, string>; showSetup: boolean; showFinder: boolean; banner: BannerId | null }
 export type EditorField = 'handle' | 'bio' | 'country' | Platform;
 
 export function formOf(p: OwnProfile): EditorForm {
   const socials = Object.fromEntries(PLATFORMS.map((k) => [k, p.socials[k] ?? ''])) as Record<Platform, string>;
-  return { handle: p.handle, bio: p.bio, country: p.country ?? '', socials, showSetup: p.showSetup, showFinder: p.showFinder };
+  return { handle: p.handle, bio: p.bio, country: p.country ?? '', socials, showSetup: p.showSetup, showFinder: p.showFinder, banner: p.banner };
 }
 
 /**
@@ -71,6 +72,8 @@ export function patchOf(form: EditorForm, p: OwnProfile): { ok: true; patch: Pro
 
   if (form.showSetup !== p.showSetup) patch.showSetup = form.showSetup;
   if (form.showFinder !== p.showFinder) patch.showFinder = form.showFinder;
+  // Any banner of the list may be stored: the public read shows an unlockable one only while it is held.
+  if (form.banner !== p.banner) patch.banner = form.banner;
   return { ok: true, patch };
 }
 

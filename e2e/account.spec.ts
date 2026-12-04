@@ -3,9 +3,11 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { HANDLE_COOLDOWN_MS } from '../src/account/handle';
 import { utcDay } from '../src/account/periods';
-import type { FakeState } from '../src/account/fake/state';
+import { BANNERS, bannerAllowed, bannerLabel, type Placement } from '../src/account/banners';
+import { BOARDS } from '../src/account/boards';
+import { counted, ranked, type FakeState } from '../src/account/fake/state';
 import { RETURN_KEY } from '../src/app/account/logic';
-import { fakeState, fixture, signedIn, useFake } from './account';
+import { asPlayer, fakeState, fixture, signedIn, useFake } from './account';
 import { noSentences } from './helpers';
 import { seedHistory, summary } from './history-seed';
 
@@ -381,6 +383,52 @@ test.describe('the editor', () => {
     expect(p.showFinder).toBe(true);
   });
 
+  test('banner: none, the built-ins, the unlockables the player holds, custom not yet', async ({ page }) => {
+    const state = asPlayer(fixture(), 'demo');
+    const demo = state.profiles.find((p) => p.handle === 'demo')!;
+    const placements: Placement[] = BOARDS.flatMap((board) => {
+      const own = ranked(counted(state), board, null).find((r) => r.userId === demo.id);
+      return own ? [{ board, rank: own.rank }] : [];
+    });
+    await useFake(page, state);
+    await page.goto('/account');
+    const picker = page.getByTestId('banner-picker');
+    const radio = (label: string) => picker.getByRole('radio', { name: label, exact: true });
+    // demo's stored podium, held: chosen.
+    await expect(radio('podium')).toBeChecked();
+    await expect(radio('none')).toBeEnabled();
+    for (const b of BANNERS) {
+      const open = bannerAllowed(b.id, placements);
+      const name = open ? bannerLabel(b.id) : `${bannerLabel(b.id)} locked`;
+      await expect(radio(name), b.id).toBeEnabled({ enabled: open });
+    }
+    // Not vacuous: some unlockable is locked for demo, and every built-in is open.
+    expect(BANNERS.some((b) => !bannerAllowed(b.id, placements))).toBe(true);
+    await expect(radio('custom')).toBeDisabled();
+    await noSentences(page, 'account');
+
+    await picker.getByTestId('banner-dusk').click();
+    await expect(radio('dusk')).toBeChecked();
+    await save(page).click();
+    await expect(page.getByTestId('saved')).toBeVisible();
+    expect((await stored(page, 'demo')).banner).toBe('dusk');
+    await page.goto('/u/demo');
+    await expect(page.getByTestId('profile-head').locator('[data-banner="dusk"]')).toBeVisible();
+  });
+
+  test('banner: a player with no placement has every unlockable locked', async ({ page }) => {
+    await useFake(page, signedIn('player'));
+    await page.goto('/account');
+    const picker = page.getByTestId('banner-picker');
+    const radio = (label: string) => picker.getByRole('radio', { name: label, exact: true });
+    await expect(radio('none')).toBeChecked();
+    for (const b of BANNERS.filter((x) => x.kind === 'unlock')) await expect(radio(`${bannerLabel(b.id)} locked`)).toBeDisabled();
+    await picker.getByTestId('banner-grid').click();
+    await save(page).click();
+    await expect(page.getByTestId('saved')).toBeVisible();
+    expect((await stored(page)).banner).toBe('grid');
+  });
+
   test('a save that cannot reach the account offers retry', async ({ page }) => {
     await useFake(page, signedIn('player'));
     await page.goto('/account');
@@ -626,6 +674,23 @@ test.describe('screens', () => {
     await page.reload();
     await expect(account(page).getByRole('button', { name: 'retry' })).toBeVisible();
     await shoot(page, 'offline');
+  });
+
+  test('banner picker', async ({ page }) => {
+    await useFake(page, asPlayer(fixture(), 'demo'));
+    await page.goto('/account');
+    const picker = page.getByTestId('banner-picker');
+    await expect(picker.getByRole('radio', { name: 'podium', exact: true })).toBeChecked();
+    await expect(picker.getByText('locked').first()).toBeVisible();
+    for (const [w, h] of [
+      [1440, 900],
+      [390, 844],
+    ] as const) {
+      await page.setViewportSize({ width: w, height: h });
+      await page.waitForTimeout(200);
+      await picker.screenshot({ path: path.join(DIR!, `account-banner-picker-${w}.png`) });
+    }
+    await shoot(page, 'banner-editor');
   });
 
   test('editor screens', async ({ page }) => {

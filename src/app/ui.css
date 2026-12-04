@@ -512,6 +512,26 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .ac-fig { color: var(--fg); }
 .ac-flag { display: block; border-radius: 2px; }
 .ac-form .dhead { margin-top: 10px; }
+/* The banner picker: a tile per choice, its picture over its label; a locked or not-yet choice dimmed. */
+.ac-bns { margin: 0; padding: 0; border: 0; min-width: 0; }
+.ac-bns > legend { width: 100%; margin-bottom: 14px; padding-top: 14px; }
+.ac-bn-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin: 0 -6px; }
+.ac-bn { position: relative; display: grid; gap: 7px; padding: 5px 5px 7px; border: 1px solid transparent; border-radius: 9px; cursor: pointer; }
+.ac-bn:hover { border-color: var(--line); }
+.ac-bn.on { border-color: var(--blue); background: var(--bg3); }
+.ac-bn.off { cursor: default; }
+.ac-bn.off:hover { border-color: transparent; }
+.ac-bn.on.off:hover { border-color: var(--blue); }
+.ac-bn.off .ac-bn-art { opacity: 0.35; filter: grayscale(0.6); }
+.ac-bn-in { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
+.ac-bn:has(.ac-bn-in:focus-visible) { outline: 1px solid var(--blue); outline-offset: 2px; }
+.ac-bn-art { display: block; aspect-ratio: 4 / 1; border-radius: 6px; background-size: cover; background-position: center; }
+.ac-bn-none { background: var(--bg); border: 1px solid var(--line); }
+.ac-bn-custom { border: 1px dashed var(--line); }
+.ac-bn-label { padding: 0 2px; font-size: 13px; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ac-bn.on .ac-bn-label { color: var(--hi); }
+.ac-bn.off .ac-bn-label { color: var(--dim); }
+.ac-bn-lock { position: absolute; top: 9px; left: 9px; padding: 0 6px; font-size: 11px; color: var(--fg); background: var(--bg2); border: 1px solid var(--line); border-radius: 5px; }
 .ac-save { display: flex; align-items: center; gap: 16px; margin-top: 10px; padding-top: 18px; border-top: 1px solid var(--line); }
 .ac-acts { justify-self: stretch; max-width: 720px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; padding: 0 20px; }
 .ac-act { display: flex; align-items: center; gap: 10px; }
@@ -568,6 +588,10 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .pf-place { display: grid; gap: 4px; margin-left: 4px; padding-left: 36px; border-left: 1px solid var(--line); }
 .pf-place .pf-label { order: -1; white-space: nowrap; }
 .pf-place b { font-size: 44px; line-height: 1; font-weight: 500; color: var(--hi); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* The banner: a strip across the card's top, bled to its edges; the avatar, ringed in the card's colour, overlaps its foot. */
+.pf-banner { grid-column: 1 / -1; aspect-ratio: 5 / 1; margin: -28px -32px 18px; border-radius: 10px 10px 0 0; background-size: cover; background-position: center; }
+.pf-has-banner .pf-id { align-items: flex-start; }
+.pf-has-banner .pf-id > .av { margin-top: -52px; box-shadow: 0 0 0 5px var(--bg2); }
 .pf-about { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 32px; margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }
 .pf-bio { margin: 0; color: var(--fg); font-size: 15px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .pf-socials { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; }
@@ -665,6 +689,9 @@ a.pf-score:hover { color: var(--blue); }
   .pf { gap: 20px; padding-top: 12px; }
   .pf-head { grid-template-columns: minmax(0, 1fr); gap: 20px; padding: 20px; }
   .pf-id { gap: 16px; }
+  /* a phone shows the middle of the drawing at a fixed height */
+  .pf-banner { aspect-ratio: auto; height: 112px; margin: -20px -20px 0; }
+  .pf-has-banner .pf-id > .av { margin-top: -44px; }
   /* a long handle stays whole: the flag goes under it first */
   .pf-handle { font-size: 22px; }
   .pf-nums { flex-wrap: wrap; gap: 16px 28px; }
