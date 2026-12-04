@@ -152,6 +152,23 @@ describe('fake backend', () => {
     expect(await b.tickets({ drill: 'gridshot', durationMs: 10000 }, 1)).toEqual({ ok: false, error: 'failed' });
   });
 
+  it('tickets: the mint limits hold across calls, kept in the stored state; a banned player gets none', async () => {
+    const fake = new FakeBackend(mapStorage());
+    const b: Backend = fake;
+    const board = { drill: 'gridshot', durationMs: 30000 } as const;
+    await b.signIn('discord');
+    await b.claimHandle('minter');
+    for (let i = 0; i < 9; i++) expect((await b.tickets(board, 3)).ok).toBe(true);
+    expect((await b.tickets(board, 2)).ok).toBe(true);
+    expect(await b.tickets(board, 2)).toEqual({ ok: false, error: 'failed' });
+    expect((await b.tickets(board, 1)).ok).toBe(true);
+    expect(fake.control.get().mints.reduce((t, m) => t + m.count, 0)).toBe(30);
+    fake.control.advance(3_600_000);
+    expect((await b.tickets(board, 3)).ok).toBe(true);
+    fake.control.set({ profiles: fake.control.get().profiles.map((p) => ({ ...p, banned: true })) });
+    expect(await b.tickets({ drill: 'flicks', durationMs: 30000 }, 1)).toEqual({ ok: false, error: 'failed' });
+  });
+
   it('advance(ms) moves the fake clock', async () => {
     const b = new FakeBackend(mapStorage());
     await b.signIn('discord');

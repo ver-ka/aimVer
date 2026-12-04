@@ -3,11 +3,19 @@
 // Supabase keys (env.ts); the fake backend builds it over its own state (src/account/fake/server.ts),
 // so one core answers both. Nothing here holds a secret, so the fake may import it.
 
+import type { Board } from '../account/boards';
+
 export interface ServerStore {
   /** The user a session token belongs to, or null. */
   userOf(token: string): Promise<string | null>;
   /** The player's profile, or null when the player has not claimed a handle. */
   profileOf(userId: string): Promise<{ handle: string; banned: boolean } | null>;
+  /**
+   * Whether the player may be given `count` more tickets of `board` (mint_guard): 'too_fast' past 30
+   * a board in a rolling hour or 300 in all in a rolling day, recording nothing; else the grant is
+   * recorded and 'ok'.
+   */
+  mintAllowed(userId: string, board: Board, count: number): Promise<'ok' | 'too_fast'>;
 }
 
 export interface ServerDeps {

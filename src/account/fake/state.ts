@@ -15,6 +15,8 @@ export interface FakeState {
   /** path → base64 of the gzip bytes */
   logs: Record<string, string>;
   submissions: { ticketId: string; userId: string; runId: string; at: number; outcome: SubmitResult | null; detail: unknown }[];
+  /** Tickets granted (the database's ticket_mints), `at` in ms. */
+  mints: { userId: string; drill: string; durationMs: number; count: number; at: number }[];
   /** Every method that returns a result answers `offline`. */
   offline: boolean;
   /** Every answer waits this long. */
@@ -26,5 +28,5 @@ export interface FakeState {
 }
 
 export function emptyState(): FakeState {
-  return { session: null, users: [], profiles: [], runs: [], docs: [], logs: {}, submissions: [], offline: false, delayMs: 0, skewMs: 0, pageCap: 1000 };
+  return { session: null, users: [], profiles: [], runs: [], docs: [], logs: {}, submissions: [], mints: [], offline: false, delayMs: 0, skewMs: 0, pageCap: 1000 };
 }

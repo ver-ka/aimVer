@@ -18,6 +18,8 @@ export const TICKET_FRESH_MS = 5_400_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const BASE64URL = /^[A-Za-z0-9_-]+$/;
 const UINT32_MAX = 2 ** 32 - 1;
+/** An HMAC-SHA-256 signature, 32 bytes, in base64url without padding. */
+const SIG_LENGTH = 43;
 
 const utf8 = (s: string) => new TextEncoder().encode(s);
 
@@ -35,10 +37,12 @@ function base64url(bytes: Uint8Array): string {
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
+/** The bytes of a canonical base64url text (the one base64url gives back for them), else null. */
 function fromBase64url(s: string): Uint8Array<ArrayBuffer> | null {
   if (!BASE64URL.test(s)) return null;
   try {
-    return Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+    const bytes = Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+    return base64url(bytes) === s ? bytes : null;
   } catch {
     return null;
   }
@@ -52,7 +56,8 @@ export async function signTicket(key: CryptoKey, t: Omit<Ticket, 'sig'>): Promis
 
 /**
  * A ticket of the right shape, its fields alone (unsigned: the browser keeps tickets it cannot
- * verify): UUID id and uid, a board, a uint32 seed, an integer iat and a base64url sig. Else null.
+ * verify): UUID id and uid, a board, a uint32 seed, an integer iat (neither -0) and a base64url sig.
+ * Else null.
  */
 export function parseTicket(v: unknown): Ticket | null {
   if (typeof v !== 'object' || v === null || Array.isArray(v)) return null;
@@ -61,15 +66,15 @@ export function parseTicket(v: unknown): Ticket | null {
   if (typeof drill !== 'string' || typeof durationMs !== 'number') return null;
   const board = { drill, durationMs };
   if (!isBoard(board)) return null;
-  if (!Number.isInteger(seed) || (seed as number) < 0 || (seed as number) > UINT32_MAX) return null;
-  if (!Number.isSafeInteger(iat) || typeof sig !== 'string' || !BASE64URL.test(sig)) return null;
+  if (!Number.isInteger(seed) || Object.is(seed, -0) || (seed as number) < 0 || (seed as number) > UINT32_MAX) return null;
+  if (!Number.isSafeInteger(iat) || Object.is(iat, -0) || typeof sig !== 'string' || !BASE64URL.test(sig)) return null;
   return { id, uid, drill: board.drill, durationMs, seed: seed as number, iat: iat as number, sig };
 }
 
-/** The ticket when its shape holds and `key` signed it, else null. */
+/** The ticket when its shape holds and `key` signed it, its signature written the one way signTicket writes it; else null. */
 export async function verifyTicket(key: CryptoKey, v: unknown): Promise<Ticket | null> {
   const t = parseTicket(v);
-  const sig = t && fromBase64url(t.sig);
+  const sig = t && t.sig.length === SIG_LENGTH ? fromBase64url(t.sig) : null;
   if (!t || !sig) return null;
   return (await crypto.subtle.verify('HMAC', key, sig, utf8(ticketMessage(t)))) ? t : null;
 }

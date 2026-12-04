@@ -1,13 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Ticket } from '../account/backend';
-import { TICKET_FRESH_MS } from '../account/ticket';
+import { TICKET_FRESH_MS, TICKET_TTL_MS } from '../account/ticket';
 import { addTickets, clearTickets, poolNeeds, takeTicket } from './tickets';
 
 const KEY = 'aimver.tickets.v1';
 const ME = '00000000-0000-4000-8000-000000000001';
 const YOU = '00000000-0000-4000-8000-000000000002';
 const BOARD = { drill: 'gridshot', durationMs: 30000 } as const;
+/** The device's clock; the tickets' iat is the server's. */
 const NOW = 1_780_000_000_000;
+const HOUR = 3_600_000;
 
 let n = 0;
 function ticket(over: Partial<Ticket> = {}): Ticket {
@@ -16,6 +18,7 @@ function ticket(over: Partial<Ticket> = {}): Ticket {
 }
 
 let map: Map<string, string>;
+const stored = () => JSON.parse(map.get(KEY)!) as { tickets: { ticket: Ticket; receivedAt: number }[]; taken: { id: string; at: number }[] };
 
 beforeEach(() => {
   map = new Map();
@@ -32,66 +35,118 @@ afterEach(() => {
 
 describe('ticket pool', () => {
   it('take returns the oldest of this user and board and removes it, never to come back', () => {
-    const newer = ticket({ iat: NOW - 1000 });
-    const older = ticket({ iat: NOW - 2000 });
-    const other = ticket({ durationMs: 15000, iat: NOW - 3000 });
-    addTickets([newer, older, other]);
+    const newer = ticket();
+    const older = ticket();
+    const other = ticket({ durationMs: 15000 });
+    addTickets([older], NOW - 2000);
+    addTickets([newer, other], NOW - 1000);
     expect(takeTicket(ME, BOARD, NOW)).toEqual(older);
     expect(takeTicket(ME, BOARD, NOW)).toEqual(newer);
     expect(takeTicket(ME, BOARD, NOW)).toBeNull();
     expect(takeTicket(ME, { drill: 'gridshot', durationMs: 15000 }, NOW)).toEqual(other);
   });
 
-  it('a ticket 90 minutes and 1 ms old is dropped; 90 minutes old is fresh', () => {
-    const stale = ticket({ iat: NOW - TICKET_FRESH_MS - 1 });
-    const fresh = ticket({ iat: NOW - TICKET_FRESH_MS });
-    addTickets([stale, fresh]);
+  it('a ticket received 90 minutes and 1 ms ago is dropped; 90 minutes ago is fresh', () => {
+    const stale = ticket();
+    const fresh = ticket();
+    addTickets([stale], NOW - TICKET_FRESH_MS - 1);
+    addTickets([fresh], NOW - TICKET_FRESH_MS);
     expect(TICKET_FRESH_MS).toBe(90 * 60_000);
     expect(poolNeeds(ME, BOARD, NOW)).toBe(2);
-    expect(JSON.parse(map.get(KEY)!)).toEqual([fresh]);
+    expect(stored().tickets).toEqual([{ ticket: fresh, receivedAt: NOW - TICKET_FRESH_MS }]);
     expect(takeTicket(ME, BOARD, NOW)).toEqual(fresh);
   });
 
+  it('freshness runs on the device clock: a clock hours fast keeps a new ticket, one hours slow still drops an old one', () => {
+    // Fast: the device reads 3 hours past the server, so iat looks 3 hours old the moment it arrives.
+    const fast = ticket({ iat: NOW - 3 * HOUR });
+    addTickets([fast], NOW);
+    expect(poolNeeds(ME, BOARD, NOW + 10 * 60_000)).toBe(2);
+    expect(takeTicket(ME, BOARD, NOW + 10 * 60_000)).toEqual(fast);
+    // Slow: the device reads 3 hours before the server, so iat stays in its future for hours.
+    const slow = ticket({ iat: NOW + 3 * HOUR });
+    addTickets([slow], NOW);
+    expect(poolNeeds(ME, BOARD, NOW + TICKET_FRESH_MS)).toBe(2);
+    expect(poolNeeds(ME, BOARD, NOW + TICKET_FRESH_MS + 1)).toBe(3);
+    expect(takeTicket(ME, BOARD, NOW + TICKET_FRESH_MS + 1)).toBeNull();
+  });
+
   it("another user's ticket is dropped", () => {
-    addTickets([ticket({ uid: YOU })]);
+    addTickets([ticket({ uid: YOU })], NOW);
     expect(takeTicket(ME, BOARD, NOW)).toBeNull();
-    expect(JSON.parse(map.get(KEY)!)).toEqual([]);
+    expect(stored().tickets).toEqual([]);
   });
 
   it('poolNeeds is 3, then 1 after adding 2', () => {
     expect(poolNeeds(ME, BOARD, NOW)).toBe(3);
-    addTickets([ticket(), ticket()]);
+    addTickets([ticket(), ticket()], NOW);
     expect(poolNeeds(ME, BOARD, NOW)).toBe(1);
     expect(poolNeeds(ME, { drill: 'flicks', durationMs: 30000 }, NOW)).toBe(3);
   });
 
   it('corrupt storage reads as empty; entries that do not parse are dropped', () => {
-    map.set(KEY, '{not json');
-    expect(poolNeeds(ME, BOARD, NOW)).toBe(3);
-    expect(takeTicket(ME, BOARD, NOW)).toBeNull();
-    const good = ticket();
-    map.set(KEY, JSON.stringify([{ ...ticket(), seed: -1 }, 'x', null, good]));
+    for (const bad of ['{not json', '[]', 'null', '{"tickets":1,"taken":"x"}']) {
+      map.set(KEY, bad);
+      expect([bad, poolNeeds(ME, BOARD, NOW)]).toEqual([bad, 3]);
+      expect(takeTicket(ME, BOARD, NOW)).toBeNull();
+    }
+    const good = { ticket: ticket(), receivedAt: NOW };
+    map.set(
+      KEY,
+      JSON.stringify({
+        tickets: [{ ticket: { ...ticket(), seed: -1 }, receivedAt: NOW }, { ticket: ticket(), receivedAt: 'now' }, { ...ticket(), receivedAt: NOW }, 'x', null, good],
+        taken: [{ id: 'a', at: 'b' }, null],
+      }),
+    );
     expect(poolNeeds(ME, BOARD, NOW)).toBe(2);
-    expect(JSON.parse(map.get(KEY)!)).toEqual([good]);
+    expect(stored()).toEqual({ tickets: [good], taken: [] });
   });
 
   it('take on an empty pool is null', () => {
     expect(takeTicket(ME, BOARD, NOW)).toBeNull();
   });
 
+  it('a taken ticket leaves a tombstone, so no tab can add it back, until the ticket has expired', () => {
+    const t = ticket();
+    addTickets([t], NOW);
+    expect(takeTicket(ME, BOARD, NOW)).toEqual(t);
+    expect(stored()).toEqual({ tickets: [], taken: [{ id: t.id, at: NOW }] });
+    // A late refill answer, or another tab's write, holding the same ticket.
+    addTickets([t], NOW + 1000);
+    expect(takeTicket(ME, BOARD, NOW + 1000)).toBeNull();
+    map.set(KEY, JSON.stringify({ tickets: [{ ticket: t, receivedAt: NOW }], taken: [{ id: t.id, at: NOW }] }));
+    expect(takeTicket(ME, BOARD, NOW + 1000)).toBeNull();
+    // The tombstone is pruned once the server would refuse the ticket anyway.
+    expect(poolNeeds(ME, BOARD, NOW + TICKET_TTL_MS)).toBe(3);
+    expect(stored().taken).toEqual([{ id: t.id, at: NOW }]);
+    expect(poolNeeds(ME, BOARD, NOW + TICKET_TTL_MS + 1)).toBe(3);
+    expect(stored().taken).toEqual([]);
+  });
+
   it('adding a ticket already held keeps one; clear empties the pool', () => {
     const t = ticket();
-    addTickets([t]);
-    addTickets([t]);
+    addTickets([t], NOW);
+    addTickets([t], NOW);
     expect(poolNeeds(ME, BOARD, NOW)).toBe(2);
     clearTickets();
     expect(map.has(KEY)).toBe(false);
     expect(poolNeeds(ME, BOARD, NOW)).toBe(3);
   });
 
+  it('received time defaults to the device clock', () => {
+    vi.useFakeTimers({ now: NOW });
+    try {
+      const t = ticket();
+      addTickets([t]);
+      expect(stored().tickets).toEqual([{ ticket: t, receivedAt: NOW }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('works without storage', () => {
     vi.stubGlobal('localStorage', undefined);
-    addTickets([ticket()]);
+    addTickets([ticket()], NOW);
     clearTickets();
     expect(poolNeeds(ME, BOARD, NOW)).toBe(3);
     expect(takeTicket(ME, BOARD, NOW)).toBeNull();

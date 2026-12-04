@@ -661,6 +661,7 @@ export class FakeBackend implements Backend {
       s.runs = s.runs.filter((r) => r.userId !== uid);
       s.docs = s.docs.filter((d) => d.userId !== uid);
       s.submissions = s.submissions.filter((x) => x.userId !== uid);
+      s.mints = s.mints.filter((x) => x.userId !== uid);
       for (const path of Object.keys(s.logs)) if (path.startsWith(`${uid}/`)) delete s.logs[path];
       s.session = null;
       return ok(null);

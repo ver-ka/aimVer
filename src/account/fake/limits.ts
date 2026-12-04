@@ -19,6 +19,12 @@ export const DOC_BYTES_MAX = 262_144;
 export const DOCS_BYTES_MAX = 4_194_304;
 /** A run's length, and so its played time, in ms. */
 export const RUN_MS_MAX = 600_000;
+/**
+ * Tickets the server mints a player (supabase/migrations/20261204000004_mint.sql, mint_guard): per
+ * board in any rolling hour, and in all in any rolling day.
+ */
+export const MINTS_BOARD_HOUR_MAX = 30;
+export const MINTS_DAY_MAX = 300;
 
 /**
  * The UTF-8 length of `v` as Postgres prints it as jsonb text: ", " and ": " between items, and

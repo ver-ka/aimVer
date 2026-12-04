@@ -1,4 +1,5 @@
-// POST /api/tickets: signed tickets for a board, for a signed-in player with a handle.
+// POST /api/tickets: signed tickets for a board, for a signed-in player with a handle who is not
+// banned, within the mint limits (mint_guard).
 
 import type { Ticket } from '../account/backend';
 import { isBoard, type Board } from '../account/boards';
@@ -18,9 +19,12 @@ function ticketRequest(body: unknown): { board: Board; count: number } | null {
 export async function handleTickets(deps: ServerDeps, token: string | null, body: unknown): Promise<Reply<{ tickets: Ticket[] }>> {
   const user = token === null ? null : await deps.store.userOf(token);
   if (user === null) return { status: 401, body: { error: 'unauthorised' } };
-  if ((await deps.store.profileOf(user)) === null) return { status: 403, body: { error: 'no_handle' } };
+  const profile = await deps.store.profileOf(user);
+  if (profile === null) return { status: 403, body: { error: 'no_handle' } };
+  if (profile.banned) return { status: 403, body: { error: 'banned' } };
   const req = ticketRequest(body);
   if (req === null) return { status: 400, body: { error: 'bad_request' } };
+  if ((await deps.store.mintAllowed(user, req.board, req.count)) !== 'ok') return { status: 429, body: { error: 'too_fast' } };
   const tickets: Ticket[] = [];
   for (let i = 0; i < req.count; i++) {
     const { drill, durationMs } = req.board;

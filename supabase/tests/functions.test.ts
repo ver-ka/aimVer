@@ -5,6 +5,7 @@ import { FAKE_STATE_KEY } from '../../src/account/client';
 import { FakeBackend } from '../../src/account/fake/backend';
 import { FIXTURE_NOW, fixtureState } from '../../src/account/fake/fixtures';
 import type { FakeState } from '../../src/account/fake/state';
+import { MINTS_BOARD_HOUR_MAX, MINTS_DAY_MAX } from '../../src/account/fake/limits';
 import { PERIODS, periodStart, utcDay } from '../../src/account/periods';
 import type { RunSummary } from '../../src/store';
 import { openDb, type Db } from './harness';
@@ -40,6 +41,7 @@ const PUBLIC_CALLS = [
 /** The server's functions: the service role only (pre-flight N30). */
 const SERVICE_CALLS = [
   [`select public.submit_guard($1, $1, $1)`, 'uid'],
+  [`select public.mint_guard($1, 'gridshot', 30000, 1)`, 'uid'],
   [`select public.submit_finish($1, '{}', null)`, 'uid'],
   [`select public.server_write_run($1, '{}')`, 'uid'],
   [`select public.best_score($1, 'gridshot', 30000, null)`, 'uid'],
@@ -53,6 +55,7 @@ const INTERNAL_FUNCTIONS = ['board_ranked(text,integer,timestamp with time zone)
 const SERVICE_FUNCTIONS = [
   'best_score(uuid,text,integer,timestamp with time zone)',
   'clear_log_paths(jsonb)',
+  'mint_guard(uuid,text,integer,integer)',
   'server_write_run(uuid,jsonb)',
   'stale_logs(timestamp with time zone,integer)',
   'submit_finish(uuid,jsonb,jsonb)',
@@ -354,7 +357,7 @@ describe('functions', () => {
   it('anon can read the public functions and no table', async () => {
     const uid = await db.addUser();
     for (const [text, arg] of PUBLIC_CALLS) await as(ANON, text, arg ? [uid] : []);
-    for (const t of ['profiles', 'runs', 'docs', 'submissions', 'reserved_handles', 'ticket_reuses']) {
+    for (const t of ['profiles', 'runs', 'docs', 'submissions', 'reserved_handles', 'ticket_reuses', 'ticket_mints']) {
       await expect(as(ANON, `select * from public.${t}`)).rejects.toThrow(DENIED);
     }
   });
@@ -489,6 +492,72 @@ describe('functions', () => {
         return q<{ n: number }>(`select count(*)::int as n from pg_locks where locktype = 'advisory' and pid = pg_backend_pid()`);
       });
       expect(locks).toEqual([{ n: 1 }]);
+    });
+  });
+
+  describe('mint_guard', () => {
+    let u1: string;
+    let u2: string;
+    beforeEach(async () => {
+      u1 = await db.addUser();
+      u2 = await db.addUser();
+    });
+    const mint = (uid: string, board: Board, count: number) =>
+      one<string>(SERVICE, `select public.mint_guard($1, $2, $3, $4) as v`, [uid, board.drill, board.durationMs, count]);
+    /** Moves every recorded mint `interval` into the past. */
+    const age = (interval: string) => db.sql(`update public.ticket_mints set at = at - $1::interval`, [interval]);
+    const minted = async (uid: string) =>
+      (await db.sql<{ n: number }>(`select coalesce(sum(count), 0)::int as n from public.ticket_mints where user_id = $1`, [uid]))[0].n;
+
+    it(`grants ${MINTS_BOARD_HOUR_MAX} tickets a board in a rolling hour, other boards and players apart`, async () => {
+      for (let i = 0; i < MINTS_BOARD_HOUR_MAX / 3; i++) expect(await mint(u1, GRID30, 3)).toBe('ok');
+      expect(await mint(u1, GRID30, 1)).toBe('too_fast');
+      // A refusal records nothing.
+      expect(await minted(u1)).toBe(MINTS_BOARD_HOUR_MAX);
+      expect(await mint(u1, GRID60, 3)).toBe('ok');
+      expect(await mint(u2, GRID30, 3)).toBe('ok');
+      await age('59 minutes');
+      expect(await mint(u1, GRID30, 1)).toBe('too_fast');
+      await age('1 minute');
+      expect(await mint(u1, GRID30, 3)).toBe('ok');
+    });
+
+    it('counts the request: 29 granted leave room for 1, not 2', async () => {
+      await db.sql(`insert into public.ticket_mints (user_id, drill, duration_ms, count) select $1, 'gridshot', 30000, 1 from generate_series(1, 29)`, [u1]);
+      expect(await mint(u1, GRID30, 2)).toBe('too_fast');
+      expect(await mint(u1, GRID30, 1)).toBe('ok');
+    });
+
+    it(`grants ${MINTS_DAY_MAX} tickets a day over every board, and prunes rows past 24 hours`, async () => {
+      // 297 in the last day, one request every 14 minutes, so no board's hour is full; and one past the day.
+      await db.sql(
+        `insert into public.ticket_mints (user_id, drill, duration_ms, count, at)
+         select $1::uuid, 'gridshot', 30000, 3, now() - (i * 14 || ' minutes')::interval from generate_series(1, 99) i
+         union all select $1, 'flicks', 30000, 3, now() - interval '24 hours 1 second'`,
+        [u1],
+      );
+      expect(await mint(u1, FLICKS60, 3)).toBe('ok');
+      expect(await mint(u1, CLUSTERS, 1)).toBe('too_fast');
+      expect(await minted(u1)).toBe(MINTS_DAY_MAX);
+      await age('22 hours');
+      // The rows now past 24 hours are gone, and room is made.
+      expect(await mint(u1, CLUSTERS, 3)).toBe('ok');
+      expect(await db.sql(`select count(*)::int as n from public.ticket_mints where user_id = $1 and at <= now() - interval '24 hours'`, [u1])).toEqual([
+        { n: 0 },
+      ]);
+    });
+
+    it('takes a lock on the player for the rest of the transaction', async () => {
+      const locks = await db.as(SERVICE, async (q) => {
+        await q(`select public.mint_guard($1, 'gridshot', 30000, 1)`, [u1]);
+        return q<{ n: number }>(`select count(*)::int as n from pg_locks where locktype = 'advisory' and pid = pg_backend_pid()`);
+      });
+      expect(locks).toEqual([{ n: 1 }]);
+    });
+
+    it('refuses a count outside 1..3', async () => {
+      await expect(mint(u1, GRID30, 0)).rejects.toThrow(/check constraint/);
+      await expect(mint(u1, GRID30, 4)).rejects.toThrow(/check constraint/);
     });
   });
 

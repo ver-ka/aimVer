@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { MINTS_BOARD_HOUR_MAX, MINTS_DAY_MAX } from '../account/fake/limits';
 import { emptyState, type FakeState } from '../account/fake/state';
 import { FakeServerStore } from '../account/fake/server';
 import { ticketKey, verifyTicket } from '../account/ticket';
@@ -8,8 +9,10 @@ import { handleTickets } from './tickets';
 const ME = '00000000-0000-4000-8000-000000000001';
 const NOW = 1_780_000_000_000;
 
-async function setup(withProfile: boolean): Promise<ServerDeps> {
-  let state: FakeState = emptyState();
+let state: FakeState;
+
+async function setup(withProfile: boolean, banned = false): Promise<ServerDeps> {
+  state = emptyState();
   state.users.push({ id: ME, avatarUrl: null });
   if (withProfile) {
     state.profiles.push({
@@ -25,7 +28,7 @@ async function setup(withProfile: boolean): Promise<ServerDeps> {
       showSetup: true,
       showFinder: true,
       handleChangedAt: null,
-      banned: false,
+      banned,
     });
   }
   let seed = 7;
@@ -52,6 +55,10 @@ describe('handleTickets', () => {
 
   it('403 without a profile', async () => {
     expect(await handleTickets(await setup(false), ME, BODY)).toEqual({ status: 403, body: { error: 'no_handle' } });
+  });
+
+  it('403 for a banned player', async () => {
+    expect(await handleTickets(await setup(true, true), ME, BODY)).toEqual({ status: 403, body: { error: 'banned' } });
   });
 
   it('400 for a body that is not a board and a count of 1 to 3', async () => {
@@ -83,5 +90,33 @@ describe('handleTickets', () => {
     expect(new Set(verified.map((t) => t!.id)).size).toBe(3);
     expect(verified.map((t) => [t!.uid, t!.drill, t!.durationMs, t!.iat])).toEqual(Array(3).fill([ME, 'gridshot', 30000, NOW]));
     expect(verified.map((t) => t!.seed)).toEqual([7, 8, 9]);
+  });
+
+  it(`429 too_fast past ${MINTS_BOARD_HOUR_MAX} tickets a board in a rolling hour; a refusal records nothing`, async () => {
+    const deps = await setup(true);
+    for (let i = 0; i < MINTS_BOARD_HOUR_MAX / 3; i++) expect((await handleTickets(deps, ME, { ...BODY, count: 3 })).status).toBe(200);
+    expect(await handleTickets(deps, ME, { ...BODY, count: 1 })).toEqual({ status: 429, body: { error: 'too_fast' } });
+    expect(state.mints.reduce((t, m) => t + m.count, 0)).toBe(MINTS_BOARD_HOUR_MAX);
+    // Another board is apart.
+    expect((await handleTickets(deps, ME, { ...BODY, durationMs: 60000, count: 3 })).status).toBe(200);
+    // An hour on, the board's first grants no longer count.
+    state = { ...state, skewMs: 3_600_000 };
+    expect((await handleTickets(deps, ME, { ...BODY, count: 3 })).status).toBe(200);
+  });
+
+  it(`429 too_fast past ${MINTS_DAY_MAX} tickets in a rolling day; grants past 24 hours are pruned`, async () => {
+    const deps = await setup(true);
+    const now = Date.now();
+    const old = { userId: ME, drill: 'flicks', durationMs: 30000, count: 3, at: now - 86_400_001 };
+    const other = { userId: '00000000-0000-4000-8000-000000000002', drill: 'gridshot', durationMs: 30000, count: 3, at: now - 86_400_001 };
+    // 300 within the day, one grant every 800 s, so no board's hour is full.
+    const day = Array.from({ length: 100 }, (_, i) => ({ userId: ME, drill: 'gridshot', durationMs: 30000, count: 3, at: now - 1000 - i * 800_000 }));
+    state.mints = [old, other, ...day];
+    expect(await handleTickets(deps, ME, { drill: 'clusters', durationMs: 120000, count: 1 })).toEqual({ status: 429, body: { error: 'too_fast' } });
+    // The player's grant past the day is gone; another player's is left for their own call.
+    expect(state.mints).toEqual([other, ...day]);
+    state.mints = day.slice(1);
+    expect((await handleTickets(deps, ME, { drill: 'clusters', durationMs: 120000, count: 3 })).status).toBe(200);
+    expect(await handleTickets(deps, ME, { drill: 'clusters', durationMs: 120000, count: 1 })).toEqual({ status: 429, body: { error: 'too_fast' } });
   });
 });

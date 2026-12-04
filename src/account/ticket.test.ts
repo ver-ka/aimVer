@@ -31,12 +31,32 @@ describe('tickets', () => {
   it('a changed field or another key does not verify', async () => {
     const key = await ticketKey('secret');
     const t = await signTicket(key, UNSIGNED);
-    for (const change of [{ seed: 1 }, { uid: '00000000-0000-4000-8000-000000000002' }, { iat: t.iat + 1 }, { drill: 'flicks' }, { durationMs: 15000 }]) {
+    for (const change of [{ id: '8c1f2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4c' }, { seed: 1 }, { uid: '00000000-0000-4000-8000-000000000002' }, { iat: t.iat + 1 }, { drill: 'flicks' }, { durationMs: 15000 }]) {
       expect([change, await verifyTicket(key, { ...t, ...change })]).toEqual([change, null]);
     }
     expect(await verifyTicket(await ticketKey('other'), t)).toBeNull();
     expect(await verifyTicket(key, { ...t, sig: t.sig.slice(1) })).toBeNull();
     expect(await verifyTicket(key, { ...t, sig: '!!!' })).toBeNull();
+  });
+
+  it('only the canonical signature and numbers verify', async () => {
+    const key = await ticketKey('secret');
+    const t = await signTicket(key, UNSIGNED);
+    // 43 base64url characters hold 258 bits: the last one's low 2 bits are padding. Another last
+    // character with the same top 4 bits decodes to the same 32 bytes but is not what signTicket writes.
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    const last = alphabet.indexOf(t.sig[42]);
+    const twin = t.sig.slice(0, 42) + alphabet[last ^ 1];
+    expect(Buffer.from(twin, 'base64url')).toEqual(Buffer.from(t.sig, 'base64url'));
+    expect(await verifyTicket(key, { ...t, sig: twin })).toBeNull();
+    // -0 prints as 0, so it signs the same message as 0, but is not the number the server signed.
+    const zero = await signTicket(key, { ...UNSIGNED, seed: 0, iat: 0 });
+    expect(await verifyTicket(key, zero)).toEqual(zero);
+    expect(await verifyTicket(key, { ...zero, seed: -0 })).toBeNull();
+    expect(await verifyTicket(key, { ...zero, iat: -0 })).toBeNull();
+    // Padded, or with more characters, the same bytes do not verify either.
+    expect(await verifyTicket(key, { ...t, sig: `${t.sig}=` })).toBeNull();
+    expect(await verifyTicket(key, { ...t, sig: `${t.sig}A` })).toBeNull();
   });
 
   it('a bad shape does not verify', async () => {
