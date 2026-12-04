@@ -411,9 +411,29 @@ test.describe('the editor', () => {
     await expect(radio('dusk')).toBeChecked();
     await save(page).click();
     await expect(page.getByTestId('saved')).toBeVisible();
-    expect((await stored(page, 'demo')).banner).toBe('dusk');
+    expect((await stored(page, 'demo')).bannerChoice).toBe('dusk');
     await page.goto('/u/demo');
     await expect(page.getByTestId('profile-head').locator('[data-banner="dusk"]')).toBeVisible();
+  });
+
+  test('banner: when the placements cannot be read, the unlockables say failed once, and retry reads them', async ({ page }) => {
+    await useFake(page, { ...asPlayer(fixture(), 'demo'), failing: ['bests'] });
+    await page.goto('/account');
+    const picker = page.getByTestId('banner-picker');
+    const failed = page.getByTestId('banner-unlocks-failed');
+    await expect(failed).toHaveText('failedretry');
+    // One label for the group: no tile says locked, and none of them can be picked.
+    await expect(picker.getByText('locked')).toHaveCount(0);
+    for (const b of BANNERS.filter((x) => x.kind === 'unlock')) await expect(picker.getByRole('radio', { name: bannerLabel(b.id), exact: true })).toBeDisabled();
+    await expect(picker.getByRole('radio', { name: 'dusk', exact: true })).toBeEnabled();
+    await noSentences(page, 'account');
+    if (process.env.SCREENS) await picker.screenshot({ path: path.join(process.env.SCREENS, 'account-banner-picker-failed-1440.png') });
+
+    await page.evaluate(() => window.__aimverFake!.set({ failing: [] }));
+    await failed.getByRole('button', { name: 'retry' }).click();
+    await expect(failed).toHaveCount(0);
+    await expect(picker.getByRole('radio', { name: 'podium', exact: true })).toBeEnabled();
+    await expect(picker.getByText('locked').first()).toBeVisible();
   });
 
   test('banner: a player with no placement has every unlockable locked', async ({ page }) => {
@@ -426,7 +446,7 @@ test.describe('the editor', () => {
     await picker.getByTestId('banner-grid').click();
     await save(page).click();
     await expect(page.getByTestId('saved')).toBeVisible();
-    expect((await stored(page)).banner).toBe('grid');
+    expect((await stored(page)).bannerChoice).toBe('grid');
   });
 
   test('a save that cannot reach the account offers retry', async ({ page }) => {

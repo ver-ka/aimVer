@@ -21,10 +21,11 @@ function Num({ label, value, testId }: { label: string; value: string; testId: s
 }
 
 /**
- * The profile's head: the banner across its top when the profile shows one (the avatar overlapping
- * its foot), then avatar, handle, flag and joined date; the three numbers (runs, time played,
- * drills played) and, when ranked, the best all-time placement large beside them; on one's own profile
- * `copy link` and `edit`. `about` (bio and socials) sits under it.
+ * The profile's head: a hero of fixed height holding avatar, handle, flag and joined date, the three
+ * numbers (runs, time played, drills played) and, when ranked, the best all-time placement large
+ * beside them; on one's own profile `copy link` and `edit`. A banner the profile shows is drawn
+ * behind the hero under a scrim, the handle and the numbers each on a panel of the card's colour.
+ * `about` (bio and socials) sits under the hero, on the card.
  */
 export function Header({ page, own, placement, about }: { page: ProfilePage; own: boolean; placement: BestRow | null; about: ReactNode }): ReactElement {
   const p = page.profile;
@@ -32,42 +33,45 @@ export function Header({ page, own, placement, about }: { page: ProfilePage; own
   const banner = p.banner === 'custom' ? null : p.banner;
   return (
     <section className={banner === null ? 'pf-head' : 'pf-head pf-has-banner'} data-testid="profile-head">
-      {banner !== null && <Banner id={banner} className="pf-banner" />}
-      <div className="pf-id">
-        <Avatar handle={p.handle} url={p.avatarUrl} size={72} />
-        <div className="pf-who">
-          <div className="pf-name">
-            <h1 className="pf-handle" data-testid="profile-handle">
-              {p.handle}
-            </h1>
-            <Flag code={p.country} />
-          </div>
-          <div className="pf-meta">
-            <span data-testid="profile-joined">
-              joined <span className="pf-fig">{utcDay(p.createdAt)}</span>
-            </span>
-            {own && (
-              <>
-                <CopyButton label="copy link" text={() => `${location.origin}/u/${p.handle}`} className="pf-copy" />
-                <Link href="/account" className="pf-copy">
-                  edit
-                </Link>
-              </>
-            )}
+      {/* A fixed-height hero, banner or not, so a banner never moves the page; bio and socials below it. */}
+      <div className="pf-top">
+        {banner !== null && <Banner id={banner} className="pf-banner" />}
+        <div className="pf-id">
+          <Avatar handle={p.handle} url={p.avatarUrl} size={72} />
+          <div className="pf-who">
+            <div className="pf-name">
+              <h1 className="pf-handle" data-testid="profile-handle">
+                {p.handle}
+              </h1>
+              <Flag code={p.country} />
+            </div>
+            <div className="pf-meta">
+              <span data-testid="profile-joined">
+                joined <span className="pf-fig">{utcDay(p.createdAt)}</span>
+              </span>
+              {own && (
+                <>
+                  <CopyButton label="copy link" text={() => `${location.origin}/u/${p.handle}`} className="pf-copy" />
+                  <Link href="/account" className="pf-copy">
+                    edit
+                  </Link>
+                </>
+              )}
+            </div>
           </div>
         </div>
-      </div>
-      <div className="pf-nums" data-testid="profile-numbers">
-        <Num label="runs" value={String(page.runs)} testId="profile-runs" />
-        <Num label="time" value={playedLabel(page.playedMs)} testId="profile-time" />
-        <Num label="drills" value={String(page.drills)} testId="profile-drills" />
-        {/* The head's one large number: the best placement, its board as the label above it. */}
-        {placement && (
-          <div className="pf-place" data-testid="profile-placement">
-            <b className={placement.rank <= 3 ? `rk-${placement.rank}` : undefined}>#{placement.rank}</b>{' '}
-            <span className="pf-label">{boardLabel(placement.board)}</span>
-          </div>
-        )}
+        <div className="pf-nums" data-testid="profile-numbers">
+          <Num label="runs" value={String(page.runs)} testId="profile-runs" />
+          <Num label="time" value={playedLabel(page.playedMs)} testId="profile-time" />
+          <Num label="drills" value={String(page.drills)} testId="profile-drills" />
+          {/* The head's one large number: the best placement, its board as the label above it. */}
+          {placement && (
+            <div className="pf-place" data-testid="profile-placement">
+              <b className={placement.rank <= 3 ? `rk-${placement.rank}` : undefined}>#{placement.rank}</b>{' '}
+              <span className="pf-label">{boardLabel(placement.board)}</span>
+            </div>
+          )}
+        </div>
       </div>
       {about}
     </section>

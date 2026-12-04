@@ -26,6 +26,77 @@ function heldOwner(state: FakeState): string {
   return state.profiles.find((p) => p.id === run.userId)!.handle;
 }
 
+/**
+ * Each banner on its own player who may show it (an unlockable on one who holds it, a built-in on a
+ * generated player), set in `state`; the handle of each.
+ */
+function withBanners(state: FakeState): Map<ArtBannerId, string> {
+  const board = (drill: string) => BOARDS.filter((b) => b.drill === drill);
+  const rows = (boards: typeof BOARDS, max: number) => boards.flatMap((b) => ranked(counted(state), b, null).filter((r) => r.rank <= max).map((r) => r.userId));
+  const candidates = (id: ArtBannerId): string[] => {
+    if (id === 'podium') return [player(state, 'demo').id];
+    if (id === 'top10') return rows(BOARDS, 10).filter((u) => rows(BOARDS, 3).every((x) => x !== u));
+    if (id.startsWith('first-')) return rows(board(id.slice('first-'.length)), 1);
+    return state.profiles.filter((p) => !p.banned && !['demo', 'empty', 'quiet'].includes(p.handle)).map((p) => p.id);
+  };
+  const used = new Set<string>();
+  const who = new Map<ArtBannerId, string>();
+  for (const b of BANNERS) {
+    const id = candidates(b.id).find((u) => !used.has(u));
+    if (id === undefined) continue;
+    used.add(id);
+    const p = state.profiles.find((x) => x.id === id)!;
+    p.bannerChoice = b.id;
+    who.set(b.id, p.handle);
+  }
+  expect(who.size).toBe(BANNERS.length);
+  return who;
+}
+
+/**
+ * The lowest contrast of the hero's text against what is drawn behind it, figures (the handle and
+ * the numbers) and labels apart: each text's colour against the brightest pixel inside its box, read
+ * from a screenshot of the hero with its text made clear. The page is left with the text clear.
+ */
+async function heroContrast(page: Page): Promise<{ figures: number; labels: number }> {
+  const items = await page.evaluate(() =>
+    [...document.querySelectorAll('.pf-top :is(.pf-handle, .pf-meta > span, .pf-label, .pf-num b, .pf-place b)')].map((el) => {
+      const r = el.getBoundingClientRect();
+      return { x: r.x, y: r.y, w: r.width, h: r.height, color: getComputedStyle(el).color, label: el.matches('.pf-label, .pf-meta > span') };
+    }),
+  );
+  expect(items.length).toBeGreaterThanOrEqual(8);
+  await page.addStyleTag({ content: '.pf-top, .pf-top * { color: transparent !important; caret-color: transparent !important; } .pf-top img.flag { visibility: hidden; }' });
+  const shot = (await page.screenshot()).toString('base64');
+  return page.evaluate(
+    async ([png, boxes]) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${png}`;
+      await img.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext('2d')!;
+      ctx.drawImage(img, 0, 0);
+      const lin = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+      const lum = (r: number, g: number, b: number) => 0.2126 * lin(r / 255) + 0.7152 * lin(g / 255) + 0.0722 * lin(b / 255);
+      const out = { figures: Infinity, labels: Infinity };
+      for (const b of boxes) {
+        const [r, g, bl] = b.color.match(/\d+/g)!.map(Number);
+        const text = lum(r, g, bl);
+        const d = ctx.getImageData(Math.round(b.x), Math.round(b.y), Math.max(1, Math.round(b.w)), Math.max(1, Math.round(b.h))).data;
+        let back = 0;
+        for (let i = 0; i < d.length; i += 4) back = Math.max(back, lum(d[i], d[i + 1], d[i + 2]));
+        const ratio = (Math.max(text, back) + 0.05) / (Math.min(text, back) + 0.05);
+        const k = b.label ? 'labels' : 'figures';
+        out[k] = Math.min(out[k], Math.round(ratio * 100) / 100);
+      }
+      return out;
+    },
+    [shot, items] as const,
+  );
+}
+
 async function open(page: Page, handle: string): Promise<void> {
   await page.goto(`/u/${handle}`);
   await expect(page.getByTestId('profile-head')).toBeVisible();
@@ -214,6 +285,61 @@ test.describe('profile', () => {
     }
     await open(page, 'empty');
     await expect(page.getByTestId('profile-head').locator('.pf-banner')).toHaveCount(0);
+  });
+
+  test('banner: the head keeps one height, banner or not, and the skeleton reserves it', async ({ page }) => {
+    const state = fixture();
+    const heights: Record<string, number[]> = { banner: [], none: [], skeleton: [] };
+    await useFake(page, state);
+    for (const key of ['banner', 'none'] as const) {
+      if (key === 'none') {
+        await page.evaluate(() => {
+          const s = window.__aimverFake!.get();
+          window.__aimverFake!.set({ profiles: s.profiles.map((p) => (p.handle === 'quiet' ? { ...p, bannerChoice: null } : p)) });
+        });
+      }
+      for (const w of [1440, 390]) {
+        await page.setViewportSize({ width: w, height: 844 });
+        await open(page, 'quiet');
+        await expect(page.getByTestId('profile-head').locator('.pf-banner')).toHaveCount(key === 'banner' ? 1 : 0);
+        heights[key].push((await page.getByTestId('profile-head').boundingBox())!.height);
+      }
+    }
+    // The skeleton, while the profile is still being read: quiet is ranked, with no bio or socials.
+    await page.evaluate(() => window.__aimverFake!.set({ delayMs: 60_000 }));
+    for (const w of [1440, 390]) {
+      await page.setViewportSize({ width: w, height: 844 });
+      await page.goto('/u/quiet');
+      heights.skeleton.push((await page.locator('.pf-skel-head').boundingBox())!.height);
+    }
+    expect(heights.banner).toEqual(heights.none);
+    // Within a pixel: the text's line heights fall on fractions.
+    heights.skeleton.forEach((h, i) => expect(Math.abs(h - heights.none[i]), `skeleton at ${[1440, 390][i]}`).toBeLessThan(1));
+  });
+
+  test('banner: the head\'s text reads on every banner, at 1440 and 390', async ({ page }) => {
+    test.setTimeout(120_000);
+    const state = fixture();
+    const who = withBanners(state);
+    await useFake(page, state);
+    const worst: Record<string, { figures: number; labels: number }> = {};
+    for (const w of [1440, 390]) {
+      await page.setViewportSize({ width: w, height: 844 });
+      // Without a banner first: the plain card's own figures.
+      await open(page, 'empty');
+      worst[`none ${w}`] = await heroContrast(page);
+      for (const [id, handle] of who) {
+        await open(page, handle);
+        await expect(page.getByTestId('profile-head').locator('.pf-banner')).toHaveAttribute('data-banner', id);
+        worst[`${id} ${w}`] = await heroContrast(page);
+      }
+    }
+    if (process.env.SCREENS) fs.writeFileSync(path.join(process.env.SCREENS, 'banner-contrast.json'), JSON.stringify(worst, null, 1));
+    for (const [k, c] of Object.entries(worst)) {
+      expect(c.figures, `${k} figures`).toBeGreaterThanOrEqual(4.5);
+      // The labels' grey (--dim) reads at 4.1 on the plain card; on a banner at least 3.7, as on the page's background.
+      expect(c.labels, `${k} labels`).toBeGreaterThanOrEqual(3.7);
+    }
   });
 
   test('share card: title, open graph and twitter tags, and a 1200 x 630 png', async ({ request }) => {
@@ -432,26 +558,7 @@ test.describe('screens', () => {
 
   test('banner screens', async ({ page }) => {
     const state = fixture();
-    // Each banner on its own player who may show it: an unlockable on one who holds it, a built-in on the generated players.
-    const board = (drill: string) => BOARDS.filter((b) => b.drill === drill);
-    const rows = (boards: typeof BOARDS, max: number) => boards.flatMap((b) => ranked(counted(state), b, null).filter((r) => r.rank <= max).map((r) => r.userId));
-    const candidates = (id: ArtBannerId): string[] => {
-      if (id === 'podium') return [player(state, 'demo').id];
-      if (id === 'top10') return rows(BOARDS, 10).filter((u) => rows(BOARDS, 3).every((x) => x !== u));
-      if (id.startsWith('first-')) return rows(board(id.slice('first-'.length)), 1);
-      return state.profiles.filter((p) => !p.banned && !['demo', 'empty', 'quiet'].includes(p.handle)).map((p) => p.id);
-    };
-    const used = new Set<string>();
-    const who = new Map<ArtBannerId, string>();
-    for (const b of BANNERS) {
-      const id = candidates(b.id).find((u) => !used.has(u));
-      if (id === undefined) continue;
-      used.add(id);
-      const p = state.profiles.find((x) => x.id === id)!;
-      p.banner = b.id;
-      who.set(b.id, p.handle);
-    }
-    expect(who.size).toBe(BANNERS.length);
+    const who = withBanners(state);
     await useFake(page, state);
     for (const [id, handle] of who) {
       await open(page, handle);

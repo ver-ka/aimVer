@@ -6,8 +6,18 @@ import { ART_IDS, BANNER_H, BANNER_W, bannerSrc, bannerSvg } from './parts/Banne
 const COLOURS = new Set<string>(Object.values(theme));
 
 describe('banner art', () => {
-  it('draws every banner of the list', () => {
+  it('draws every banner of the list, each its own picture', () => {
     expect(ART_IDS).toEqual(BANNERS.map((b) => b.id));
+    const drawings = ART_IDS.map((id) => bannerSvg(id));
+    expect(new Set(drawings).size).toBe(ART_IDS.length);
+    // More than the shared frame (the card's colour and the foot's fade): a few dozen shapes at least.
+    for (const [i, svg] of drawings.entries()) {
+      const shapes = svg.match(/<(rect|circle|line|polyline|polygon|path)\b/g) ?? [];
+      expect(shapes.length, ART_IDS[i]).toBeGreaterThan(8);
+    }
+    // Each drill's #1 is its own drill's picture under the crown, so the five differ from each other too.
+    const firsts = drawings.filter((_, i) => ART_IDS[i].startsWith('first-'));
+    expect(new Set(firsts).size).toBe(5);
   });
 
   it.each(ART_IDS)('%s: one sliced SVG of the theme colours alone, no text, no outside reference, the same each time', (id) => {

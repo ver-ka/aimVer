@@ -516,6 +516,8 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .ac-bns { margin: 0; padding: 0; border: 0; min-width: 0; }
 .ac-bns > legend { width: 100%; margin-bottom: 14px; padding-top: 14px; }
 .ac-bn-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin: 0 -6px; }
+.ac-bn-grid + .ac-bn-grid, .ac-bns .pf-failed + .ac-bn-grid { margin-top: 12px; }
+.ac-bns .pf-failed { margin-top: 16px; }
 .ac-bn { position: relative; display: grid; gap: 7px; padding: 5px 5px 7px; border: 1px solid transparent; border-radius: 9px; cursor: pointer; }
 .ac-bn:hover { border-color: var(--line); }
 .ac-bn.on { border-color: var(--blue); background: var(--bg3); }
@@ -572,7 +574,9 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .pf-hrow { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; min-height: 18px; margin: 0 0 12px; }
 .pf-unit { margin-left: 4px; font-size: 12px; font-weight: 400; color: var(--dim); }
 .pf-head, .pf-bests, .pf-setup, .pf-activity, .pf-progress, .pf-recent { background: var(--bg2); border-radius: 10px; padding: 20px 24px; }
-.pf-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 32px; padding: 28px 32px; }
+.pf-head { position: relative; padding: 28px 32px; }
+/* The hero: the same height with a banner or without, so a banner arriving never moves the page. */
+.pf-top { position: relative; isolation: isolate; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 32px; min-height: 132px; }
 .pf-id { display: flex; align-items: center; gap: 20px; min-width: 0; }
 .pf-who { display: grid; gap: 8px; min-width: 0; }
 .pf-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; }
@@ -588,11 +592,18 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .pf-place { display: grid; gap: 4px; margin-left: 4px; padding-left: 36px; border-left: 1px solid var(--line); }
 .pf-place .pf-label { order: -1; white-space: nowrap; }
 .pf-place b { font-size: 44px; line-height: 1; font-weight: 500; color: var(--hi); font-variant-numeric: tabular-nums; white-space: nowrap; }
-/* The banner: a strip across the card's top, bled to its edges; the avatar, ringed in the card's colour, overlaps its foot. */
-.pf-banner { grid-column: 1 / -1; aspect-ratio: 5 / 1; margin: -28px -32px 18px; border-radius: 10px 10px 0 0; background-size: cover; background-position: center; }
-.pf-has-banner .pf-id { align-items: flex-start; }
-.pf-has-banner .pf-id > .av { margin-top: -52px; box-shadow: 0 0 0 5px var(--bg2); }
-.pf-about { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 32px; margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }
+/*
+ * The banner: behind the hero, bled to the card's edges, under a scrim that darkens towards the foot.
+ * The handle and the numbers each sit on a panel of the card's colour (blurred behind), so their text
+ * reads on any banner; the avatar wears a ring of the card's colour.
+ */
+/* drawn a little wider than the card and shifted, so the drawing's middle falls between the handle's panel and the numbers' */
+.pf-banner { position: absolute; inset: -28px -32px -24px; z-index: -2; border-radius: 10px 10px 0 0; background-size: 118% auto; background-position: 88% 45%; }
+.pf-banner::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(to bottom, rgb(33 37 43 / 0.1), rgb(33 37 43 / 0.45) 75%, rgb(33 37 43 / 0.9)); }
+.pf-has-banner :is(.pf-who, .pf-nums) { position: relative; }
+.pf-has-banner :is(.pf-who, .pf-nums)::before { content: ''; position: absolute; inset: -12px -14px; z-index: -1; border-radius: 10px; background: rgb(33 37 43 / 0.95); backdrop-filter: blur(12px); }
+.pf-has-banner .pf-id > .av { box-shadow: 0 0 0 4px var(--bg2); }
+.pf-about { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 32px; margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }
 .pf-bio { margin: 0; color: var(--fg); font-size: 15px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .pf-socials { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; }
 .pf-social, .pf-discord { display: inline-flex; align-items: center; gap: 8px; color: var(--dim); font-size: 14px; text-decoration: none; }
@@ -679,7 +690,7 @@ a.pf-score:hover { color: var(--blue); }
 /* loading: the page's cards, empty, at their usual heights */
 .pf-skel { background: var(--bg2); border-radius: 10px; }
 /* the cards' measured heights for a ranked player with no bio or socials, at 1440 and 390 */
-.pf-skel-head { height: 128px; }
+.pf-skel-head { height: 188px; }
 .pf-skel-bests { height: 425px; }
 .pf-skel-activity { height: 247px; }
 .pf-skel-progress { height: 321px; }
@@ -687,23 +698,23 @@ a.pf-score:hover { color: var(--blue); }
 
 @media (max-width: 820px) {
   .pf { gap: 20px; padding-top: 12px; }
-  .pf-head { grid-template-columns: minmax(0, 1fr); gap: 20px; padding: 20px; }
+  .pf-head { padding: 20px; }
+  .pf-top { grid-template-columns: minmax(0, 1fr); gap: 28px; min-height: 0; }
   .pf-id { gap: 16px; }
-  /* a phone shows the middle of the drawing at a fixed height */
-  .pf-banner { aspect-ratio: auto; height: 112px; margin: -20px -20px 0; }
-  .pf-has-banner .pf-id > .av { margin-top: -44px; }
+  .pf-banner { inset: -20px -20px -20px; background-size: cover; background-position: center 30%; }
+  .pf-has-banner :is(.pf-who, .pf-nums)::before { inset: -10px -12px; }
   /* a long handle stays whole: the flag goes under it first */
   .pf-handle { font-size: 22px; }
   .pf-nums { flex-wrap: wrap; gap: 16px 28px; }
   .pf-num b { font-size: 22px; }
   .pf-place { flex-basis: 100%; margin: 4px 0 0; padding: 16px 0 0; border-left: 0; border-top: 1px solid var(--line); }
   .pf-place b { font-size: 40px; }
-  .pf-skel-head { height: 273px; }
+  .pf-skel-head { height: 281px; }
   .pf-skel-bests { height: 376px; }
   .pf-skel-activity { height: 180px; }
   .pf-skel-progress { height: 338px; }
   .pf-skel-recent { height: 543px; }
-  .pf-about { margin-top: 0; flex-direction: column; align-items: flex-start; }
+  .pf-about { margin-top: 20px; flex-direction: column; align-items: flex-start; }
   .pf-mid { grid-template-columns: minmax(0, 1fr); gap: 20px; }
   .pf-bests, .pf-setup, .pf-activity, .pf-progress, .pf-recent { padding: 16px; }
   .pf-hrow { flex-wrap: wrap; }

@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactElement } from 'react';
-import { BANNERS, bannerDef, type ArtBannerId } from '../../../account/banners';
+import { BANNERS, type ArtBannerId } from '../../../account/banners';
 import { mulberry32, type DrillId } from '../../../sim';
 import { theme } from '../../../theme';
 
@@ -423,8 +423,6 @@ function first(drill: DrillId): string {
 }
 
 function art(id: ArtBannerId): string {
-  const unlock = bannerDef(id).unlock;
-  if (unlock?.kind === 'first') return first(unlock.drill!);
   switch (id) {
     case 'grid':
       return grid();
@@ -448,8 +446,23 @@ function art(id: ArtBannerId): string {
       return aurora();
     case 'podium':
       return podium();
-    default:
+    case 'top10':
       return top10();
+    case 'first-gridshot':
+      return first('gridshot');
+    case 'first-flicks':
+      return first('flicks');
+    case 'first-precision':
+      return first('precision');
+    case 'first-tracking':
+      return first('tracking');
+    case 'first-clusters':
+      return first('clusters');
+    default: {
+      // A banner added to BANNERS without a drawing fails to compile here.
+      const missing: never = id;
+      throw new Error(`no drawing for ${String(missing)}`);
+    }
   }
 }
 
