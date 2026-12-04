@@ -42,20 +42,21 @@ const user = (uid: string): Who => ({ role: 'authenticated', uid });
 const ANON: Who = { role: 'anon' };
 const SERVICE: Who = { role: 'service_role' };
 /**
- * The functions of schema public that anon and authenticated may execute: the public reads, and
- * the check the logs bucket's read policy calls. Every other function (the trigger functions, the
- * internal ones, the server's) is closed to them.
+ * The functions of schemas public and private that anon and authenticated may execute: the public
+ * reads, and (in private, which the API does not expose) the check the logs bucket's read policy
+ * calls. Every other function (the trigger functions, the internal ones, the server's) is closed
+ * to them.
  */
 const PUBLIC_READS = [
   'board_page(text,integer,timestamp with time zone,integer,integer)',
   'board_rank(text,integer,timestamp with time zone,uuid)',
-  'log_readable(text)',
   'profile_activity(uuid,date)',
   'profile_bests(uuid)',
   'profile_page(text)',
   'profile_recent(uuid)',
   'profile_series(uuid,text,integer)',
   'public_run(uuid,uuid)',
+  'private.log_readable(text)',
 ];
 const CLIENT_FUNCTIONS: Record<'anon' | 'authenticated', string[]> = { anon: PUBLIC_READS, authenticated: PUBLIC_READS };
 const TABLES = ['profiles', 'runs', 'docs', 'submissions', 'reserved_handles'];
@@ -199,17 +200,17 @@ describe('schema', () => {
       `select p.oid::regprocedure::text as fn,
               has_function_privilege('anon', p.oid, 'execute') as anon,
               has_function_privilege('authenticated', p.oid, 'execute') as auth
-       from pg_proc p where p.pronamespace = 'public'::regnamespace`,
+       from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'private')`,
     );
     expect(fns.length).toBeGreaterThanOrEqual(5);
     expect(fns.filter((f) => f.anon).map((f) => f.fn).sort()).toEqual([...CLIENT_FUNCTIONS.anon].sort());
     expect(fns.filter((f) => f.auth).map((f) => f.fn).sort()).toEqual([...CLIENT_FUNCTIONS.authenticated].sort());
   });
 
-  it('every function of public pins its search_path, and the quotas count with definer rights', async () => {
+  it('every function of public and private pins its search_path, and the quotas count with definer rights', async () => {
     const fns = await db.sql<{ name: string; config: string[] | null; definer: boolean; owner: string }>(
       `select proname as name, proconfig as config, prosecdef as definer, pg_get_userbyid(proowner) as owner
-       from pg_proc where pronamespace = 'public'::regnamespace order by proname`,
+       from pg_proc where pronamespace in ('public'::regnamespace, 'private'::regnamespace) order by proname`,
     );
     for (const f of fns) expect([f.name, f.config]).toEqual([f.name, ['search_path=""']]);
     const quotas = fns.filter((f) => f.name.endsWith('_quota'));
@@ -579,7 +580,7 @@ describe('schema', () => {
   it('every public table has row-level security', async () => {
     const rows = await db.sql(`select relname, relrowsecurity from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r' order by relname`);
     expect(rows).toEqual(
-      ['docs', 'profiles', 'reserved_handles', 'runs', 'submissions'].map((relname) => ({ relname, relrowsecurity: true })),
+      ['docs', 'profiles', 'reserved_handles', 'runs', 'submissions', 'ticket_reuses'].map((relname) => ({ relname, relrowsecurity: true })),
     );
   });
 });

@@ -34,7 +34,7 @@ const PUBLIC_CALLS = [
   [`select * from public.profile_recent($1)`, 'uid'],
   [`select * from public.profile_series($1, 'gridshot', 30000)`, 'uid'],
   [`select public.public_run($1, $1)`, 'uid'],
-  [`select public.log_readable('x/y.avl.gz')`],
+  [`select private.log_readable('x/y.avl.gz')`],
 ] as const;
 
 /** The server's functions: the service role only (pre-flight N30). */
@@ -47,6 +47,9 @@ const SERVICE_CALLS = [
   [`select * from public.stale_logs(now(), 10)`],
   [`select public.clear_log_paths('[]')`],
 ] as const;
+/** Functions nobody calls through the API: the trigger functions (the service role keeps Supabase's default grant on them) and the internal ones. */
+const TRIGGER_FUNCTIONS = ['docs_keep_newest()', 'docs_quota()', 'profiles_handle()', 'runs_quota()', 'stamp_updated_at()'];
+const INTERNAL_FUNCTIONS = ['board_ranked(text,integer,timestamp with time zone)', 'boards()', 'counted(runs)', 'on_board(text,integer)', 'shown(uuid)'];
 const SERVICE_FUNCTIONS = [
   'best_score(uuid,text,integer,timestamp with time zone)',
   'clear_log_paths(jsonb)',
@@ -351,7 +354,7 @@ describe('functions', () => {
   it('anon can read the public functions and no table', async () => {
     const uid = await db.addUser();
     for (const [text, arg] of PUBLIC_CALLS) await as(ANON, text, arg ? [uid] : []);
-    for (const t of ['profiles', 'runs', 'docs', 'submissions', 'reserved_handles']) {
+    for (const t of ['profiles', 'runs', 'docs', 'submissions', 'reserved_handles', 'ticket_reuses']) {
       await expect(as(ANON, `select * from public.${t}`)).rejects.toThrow(DENIED);
     }
   });
@@ -368,8 +371,11 @@ describe('functions', () => {
               has_function_privilege('service_role', p.oid, 'execute') as service
        from pg_proc p where p.pronamespace = 'public'::regnamespace`,
     );
-    const serviceOnly = fns.filter((f) => f.service && !f.anon && !f.auth && !f.fn.endsWith('()')).map((f) => f.fn).sort();
+    const serviceOnly = fns.filter((f) => f.service && !f.anon && !f.auth && !TRIGGER_FUNCTIONS.includes(f.fn)).map((f) => f.fn).sort();
     expect(serviceOnly).toEqual(SERVICE_FUNCTIONS);
+    // The internal functions are closed to every API role; the names above all exist.
+    for (const name of [...INTERNAL_FUNCTIONS, ...TRIGGER_FUNCTIONS]) expect(fns.map((f) => f.fn)).toContain(name);
+    expect(fns.filter((f) => INTERNAL_FUNCTIONS.includes(f.fn) && (f.anon || f.auth || f.service))).toEqual([]);
     // The server can.
     for (const [text, arg] of SERVICE_CALLS) {
       await as(SERVICE, text, arg ? [uid] : []).catch((e: Error) => expect(e.message).not.toMatch(DENIED));
@@ -385,7 +391,11 @@ describe('functions', () => {
     });
     const guard = (uid: string, ticket: string, run: string) => one<string>(SERVICE, `select public.submit_guard($1, $2, $3) as v`, [uid, ticket, run]);
     const finish = (ticket: string) => as(SERVICE, `select public.submit_finish($1, $2, $3)`, [ticket, '{"status":"verified"}', '{"ua":"x"}']);
-    const age = (interval: string) => db.sql(`update public.submissions set at = now() - $1::interval`, [interval]);
+    /** Moves every submission, its claim and every recorded reuse `interval` into the past. */
+    const age = async (interval: string) => {
+      await db.sql(`update public.submissions set at = at - $1::interval, claimed_at = claimed_at - $1::interval`, [interval]);
+      await db.sql(`update public.ticket_reuses set at = at - $1::interval`, [interval]);
+    };
     const pending = (uid: string, n: number, interval: string) =>
       db.sql(
         `insert into public.submissions (ticket_id, user_id, run_id, at) select gen_random_uuid(), $1, gen_random_uuid(), now() - $3::interval from generate_series(1, $2)`,
@@ -394,7 +404,6 @@ describe('functions', () => {
 
     it('records a ticket once and answers a retry of the same run', async () => {
       const [t1, r1, r2] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
-      expect(await guard(u1, t1, r1)).toBe('ok');
       expect(await guard(u1, t1, r1)).toBe('ok');
       await finish(t1);
       expect(await guard(u1, t1, r1)).toBe('done');
@@ -408,6 +417,29 @@ describe('functions', () => {
       expect(await db.sql(`select count(*)::int as n from public.submissions`)).toEqual([{ n: 1 }]);
     });
 
+    it('a retry of a pending submission goes ahead only once the last claim is 60 seconds old', async () => {
+      const [t1, r1] = [crypto.randomUUID(), crypto.randomUUID()];
+      expect(await guard(u1, t1, r1)).toBe('ok');
+      expect(await guard(u1, t1, r1)).toBe('pending');
+      await age('59 seconds');
+      expect(await guard(u1, t1, r1)).toBe('pending');
+      await age('1 second');
+      expect(await guard(u1, t1, r1)).toBe('ok');
+      // That retry renewed the claim.
+      expect(await guard(u1, t1, r1)).toBe('pending');
+      expect(await db.sql(`select count(*)::int as n from public.submissions where claimed_at > now() - interval '5 seconds'`)).toEqual([{ n: 1 }]);
+      await finish(t1);
+      expect(await guard(u1, t1, r1)).toBe('done');
+    });
+
+    it('two retries at once: one goes ahead, the other is told pending', async () => {
+      const [t1, r1] = [crypto.randomUUID(), crypto.randomUUID()];
+      expect(await guard(u1, t1, r1)).toBe('ok');
+      await age('2 minutes');
+      const both = await Promise.all([guard(u1, t1, r1), guard(u1, t1, r1)]);
+      expect(both.sort()).toEqual(['ok', 'pending']);
+    });
+
     it('holds a player to one submission per 2 seconds, a reused ticket too (pre-flight N17)', async () => {
       const t1 = crypto.randomUUID();
       expect(await guard(u1, t1, crypto.randomUUID())).toBe('ok');
@@ -419,6 +451,27 @@ describe('functions', () => {
       expect(await guard(u1, crypto.randomUUID(), crypto.randomUUID())).toBe('ok');
     });
 
+    it('a refused reuse counts toward the rate limits, however spaced', async () => {
+      const t1 = crypto.randomUUID();
+      expect(await guard(u1, t1, crypto.randomUUID())).toBe('ok');
+      await age('1 hour');
+      expect(await guard(u1, t1, crypto.randomUUID())).toBe('ticket_used');
+      expect(await guard(u1, t1, crypto.randomUUID())).toBe('too_fast');
+      expect(await guard(u1, crypto.randomUUID(), crypto.randomUUID())).toBe('too_fast');
+      await age('3 seconds');
+      expect(await guard(u1, t1, crypto.randomUUID())).toBe('ticket_used');
+      expect(await db.sql(`select count(*)::int as n from public.ticket_reuses where user_id = $1`, [u1])).toEqual([{ n: 2 }]);
+      // 997 more reuses an hour ago: with the submission and the two above, 1000 in the day.
+      await db.sql(`insert into public.ticket_reuses (user_id, at) select $1, now() - interval '1 hour' from generate_series(1, 997)`, [u1]);
+      await age('3 seconds');
+      expect(await guard(u1, t1, crypto.randomUUID())).toBe('daily_cap');
+      expect(await guard(u1, crypto.randomUUID(), crypto.randomUUID())).toBe('daily_cap');
+      // Past 24 hours they no longer count, and are pruned.
+      await age('24 hours');
+      expect(await guard(u1, t1, crypto.randomUUID())).toBe('ticket_used');
+      expect(await db.sql(`select count(*)::int as n from public.ticket_reuses where user_id = $1`, [u1])).toEqual([{ n: 1 }]);
+    });
+
     it('holds a player to 1000 submissions a day', async () => {
       await pending(u1, 999, '1 hour');
       expect(await guard(u1, crypto.randomUUID(), crypto.randomUUID())).toBe('ok');
@@ -426,7 +479,7 @@ describe('functions', () => {
       expect(await guard(u1, crypto.randomUUID(), crypto.randomUUID())).toBe('daily_cap');
       const [{ ticket_id }] = await db.sql<{ ticket_id: string }>(`select ticket_id from public.submissions limit 1`);
       expect(await guard(u1, ticket_id, crypto.randomUUID())).toBe('daily_cap');
-      await age('24 hours 1 second');
+      await age('24 hours');
       expect(await guard(u1, crypto.randomUUID(), crypto.randomUUID())).toBe('ok');
     });
 
@@ -591,6 +644,38 @@ describe('functions', () => {
       ]);
     });
   });
+
+  it('a board read stays cheap with 20000 players', async () => {
+    // Before the fix round the board rule called counted() per run and took about 4 s here.
+    await db.sql('begin');
+    await db.sql('set local session_replication_role = replica');
+    await db.sql(`insert into auth.users (id) select gen_random_uuid() from generate_series(1, 20000)`);
+    await db.sql(`insert into public.profiles (id, handle) select id, 'pl_' || row_number() over () from auth.users`);
+    await db.sql(
+      `insert into public.runs (user_id, id, at, drill, duration_ms, played_ms, score, accuracy, cm360, data, verified)
+       select u.id, gen_random_uuid(), now() - make_interval(secs => random() * 30 * 86400), 'gridshot', 30000, 30000,
+         random() * 1000, 1, 30, '{}', true
+       from auth.users u, generate_series(1, 3)`,
+    );
+    await db.sql('commit');
+    await db.sql('analyze');
+    const [{ id: uid }] = await db.sql<{ id: string }>(`select id from auth.users limit 1`);
+    const timed = async (text: string, params: unknown[] = []) => {
+      const t0 = performance.now();
+      const rows = await as(ANON, text, params);
+      return { ms: performance.now() - t0, rows: rows.length };
+    };
+    for (const [text, params, rows] of [
+      [`select * from public.board_page('gridshot', 30000, null, 100, 0)`, [], 100],
+      [`select * from public.board_page('gridshot', 30000, now() - interval '7 days', 100, 0)`, [], 100],
+      [`select * from public.board_rank('gridshot', 30000, null, $1)`, [uid], 1],
+      [`select * from public.profile_bests($1)`, [uid], 1],
+    ] as const) {
+      const t = await timed(text, [...params]);
+      expect([text, t.rows]).toEqual([text, rows]);
+      expect(t.ms, text).toBeLessThan(1500);
+    }
+  }, 120_000);
 
   it('the logs bucket exists and is private', async () => {
     expect(await db.sql(`select id, name, public, file_size_limit from storage.buckets`)).toEqual([

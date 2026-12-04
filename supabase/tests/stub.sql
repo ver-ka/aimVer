@@ -1,9 +1,11 @@
 -- What Supabase provides before our migrations run, for the PGlite tests only. Never applied to a
 -- real project.
 --
--- Not modelled: storage holds only the columns our policies read, and no storage API sits in front
--- of it (Supabase's serves an object to a role that may select its row); and there is no
--- statement_timeout, so a slow query that Supabase would cut off passes here.
+-- Not modelled: storage holds only the columns our policies read, and the real storage API is not
+-- here at all: how it reads an object for a download (as the reader's role, through the policies on
+-- storage.objects), and any check of storage.buckets it makes on the way, are untested here; Task
+-- 24 verifies a log download live (a counted run's log opens to anon, a held one does not). There
+-- is no statement_timeout either, so a slow query that Supabase would cut off passes here.
 
 create role anon nologin noinherit;
 create role authenticated nologin noinherit;

@@ -11,9 +11,33 @@
 --
 -- Every function here has definer rights and search_path ''; it revokes execute from public, anon
 -- and authenticated by name, then grants it to the roles that call it: the public reads to anon,
--- authenticated and service_role; the server's (submissions, writes, logs) to service_role alone;
+-- authenticated and service_role (and private.log_readable, for the logs bucket's policy, to anon
+-- and authenticated); the server's (submissions, writes, logs) to service_role alone;
 -- the internal ones to nobody (their callers run as their owner). supabase/tests/schema.test.ts
 -- holds the client allow-list, supabase/tests/functions.test.ts the server's.
+
+-- Submissions: a pending ticket's claim, and the record of rejected ticket reuses.
+--
+-- claimed_at is when a submission last went ahead (submit_guard's 'ok'). A retry of a pending one
+-- goes ahead again only once that claim is 60 seconds old (a lease), so two retries never verify the
+-- same run at once.
+alter table public.submissions add column claimed_at timestamptz not null default now();
+
+-- A ticket reused for another run is refused ('ticket_used') and recorded here, so reuses count
+-- toward the rate limits as submissions do. Rows past 24 hours are pruned by submit_guard. The
+-- server alone reads and writes it; clients have nothing here (the default privileges of the
+-- schema migration already withhold every grant).
+create table public.ticket_reuses (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  at timestamptz not null default now()
+);
+create index ticket_reuses_user on public.ticket_reuses (user_id, at desc);
+alter table public.ticket_reuses enable row level security;
+revoke all on public.ticket_reuses from anon, authenticated;
+
+-- Each player's best run of a board in one ordered pass: the board rule's distinct on.
+create index runs_rank on public.runs (drill, duration_ms, user_id, score desc, at, id)
+  where verified and not held and not hidden;
 
 -- Internal: the 13 boards, in the order of BOARDS in src/account/boards.ts.
 create function public.boards() returns table (ord integer, drill text, duration_ms integer)
@@ -50,7 +74,10 @@ $$;
 
 -- Internal: the board rule, which every board read takes. One row per player, their best counted
 -- run of the board at or after p_since (all time when null) by (score desc, at asc, id asc), ranked
--- by row_number() in that same order, with the board's size.
+-- by row_number() in that same order, with the board's size. It spells out counted() rather than
+-- calling it per row (a definer function is never inlined; per row it made a read 15 times
+-- slower): the flags in runs_rank's terms, the board checked once, and the shown player by the
+-- join, which may come after the distinct on because it keeps or drops a player's runs together.
 create function public.board_ranked(p_drill text, p_duration_ms integer, p_since timestamptz)
   returns table (rank bigint, total bigint, user_id uuid, handle text, avatar_url text, country text, run_id uuid,
     score double precision, accuracy double precision, cm360 double precision, at timestamptz, has_log boolean)
@@ -61,12 +88,11 @@ create function public.board_ranked(p_drill text, p_duration_ms integer, p_since
   from (
     select distinct on (r.user_id) r.user_id, r.id, r.score, r.accuracy, r.cm360, r.at, r.log_path
     from public.runs r
-    -- The flags repeat counted()'s so the planner can take the runs_board index.
     where r.drill = p_drill and r.duration_ms = p_duration_ms and r.verified and not r.held and not r.hidden
-      and public.counted(r) and (p_since is null or r.at >= p_since)
+      and public.on_board(p_drill, p_duration_ms) and (p_since is null or r.at >= p_since)
     order by r.user_id, r.score desc, r.at, r.id
   ) b
-  join public.profiles p on p.id = b.user_id
+  join public.profiles p on p.id = b.user_id and not p.banned
   window w as (order by b.score desc, b.at, b.id)
   order by 1
 $$;
@@ -128,8 +154,6 @@ create function public.profile_bests(p_user uuid)
   from public.boards() b
   cross join lateral public.board_ranked(b.drill, b.duration_ms, null) x
   where x.user_id = p_user
-    and exists (select 1 from public.runs r
-                where r.user_id = p_user and r.drill = b.drill and r.duration_ms = b.duration_ms and public.counted(r))
   order by b.ord
 $$;
 
@@ -185,40 +209,49 @@ create function public.public_run(p_user uuid, p_id uuid) returns jsonb
   where r.user_id = p_user and r.id = p_id and public.counted(r)
 $$;
 
--- Whether a stored log may be read: the logs bucket's read policy (next migration) calls it. A
--- log is open when it is the log of a counted run; its path starts with the player's id, which
--- narrows the search to their runs.
-create function public.log_readable(p_path text) returns boolean
+revoke execute on function public.profile_page(text), public.board_page(text, integer, timestamptz, integer, integer),
+  public.board_rank(text, integer, timestamptz, uuid), public.profile_bests(uuid), public.profile_activity(uuid, date),
+  public.profile_recent(uuid), public.profile_series(uuid, text, integer), public.public_run(uuid, uuid)
+  from public, anon, authenticated;
+grant execute on function public.profile_page(text), public.board_page(text, integer, timestamptz, integer, integer),
+  public.board_rank(text, integer, timestamptz, uuid), public.profile_bests(uuid), public.profile_activity(uuid, date),
+  public.profile_recent(uuid), public.profile_series(uuid, text, integer), public.public_run(uuid, uuid)
+  to anon, authenticated, service_role;
+
+-- Whether a stored log may be read; the logs bucket's read policy (next migration) calls it as the
+-- reader. In schema private, which the API does not expose, so it is no endpoint of its own. A log
+-- is open while it is the log of a counted run: the path is `<user id>/<run id>.avl.gz`, read by
+-- the primary key, and must be the run's log_path.
+create schema private;
+revoke all on schema private from public;
+grant usage on schema private to anon, authenticated;
+
+create function private.log_readable(p_path text) returns boolean
   language sql stable security definer set search_path = ''
   as $$
   select exists (
     select 1 from public.runs r
-    where r.user_id = (case when split_part(p_path, '/', 1) ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    where r.user_id = (case when p_path ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/'
                             then split_part(p_path, '/', 1)::uuid end)
+      and r.id = (case when p_path ~ '^[^/]+/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.avl\.gz$'
+                       then left(split_part(p_path, '/', 2), 36)::uuid end)
       and r.log_path = p_path and public.counted(r))
 $$;
-
-revoke execute on function public.profile_page(text), public.board_page(text, integer, timestamptz, integer, integer),
-  public.board_rank(text, integer, timestamptz, uuid), public.profile_bests(uuid), public.profile_activity(uuid, date),
-  public.profile_recent(uuid), public.profile_series(uuid, text, integer), public.public_run(uuid, uuid),
-  public.log_readable(text)
-  from public, anon, authenticated;
-grant execute on function public.profile_page(text), public.board_page(text, integer, timestamptz, integer, integer),
-  public.board_rank(text, integer, timestamptz, uuid), public.profile_bests(uuid), public.profile_activity(uuid, date),
-  public.profile_recent(uuid), public.profile_series(uuid, text, integer), public.public_run(uuid, uuid),
-  public.log_readable(text)
-  to anon, authenticated, service_role;
+revoke execute on function private.log_readable(text) from public, anon, authenticated;
+grant execute on function private.log_readable(text) to anon, authenticated;
 
 -- The server's ----------------------------------------------------------------------------------
 
 -- Whether a submission may go ahead, under a lock on the player so two at once take turns:
--- - the ticket already recorded for this player and run (a retry): 'done' once its outcome is set,
---   'ok' while it is pending;
--- - another submission by the player in the last 2 seconds: 'too_fast'; 1000 or more in the last
---   24 hours: 'daily_cap';
--- - the ticket recorded for anything else: 'ticket_used';
+-- - the ticket already recorded for this player and run (a retry): 'done' once its outcome is set;
+--   while it is pending, 'ok' (the claim renewed) when the last claim is 60 seconds old or more,
+--   else 'pending' (the first is still at work: answer retry later);
+-- - the player's submissions and recorded ticket reuses: one in the last 2 seconds gives
+--   'too_fast', 1000 or more in the last 24 hours 'daily_cap';
+-- - the ticket recorded for anything else: 'ticket_used', and the reuse is recorded;
 -- - else the pending row is recorded: 'ok'.
--- The rate checks come before 'ticket_used' (pre-flight N17), so a reused ticket is held to them too.
+-- The rate checks come before 'ticket_used' (pre-flight N17), and a reuse counts toward them, so
+-- reusing a ticket is held to the same limits as submitting.
 create function public.submit_guard(p_user uuid, p_ticket uuid, p_run uuid) returns text
   language plpgsql volatile security definer set search_path = ''
   as $$
@@ -228,15 +261,26 @@ begin
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('submit:' || p_user::text));
   select * into s from public.submissions where ticket_id = p_ticket;
   if s.ticket_id is not null and s.user_id = p_user and s.run_id = p_run then
-    return case when s.outcome is null then 'ok' else 'done' end;
+    if s.outcome is not null then
+      return 'done';
+    end if;
+    if s.claimed_at > now() - interval '60 seconds' then
+      return 'pending';
+    end if;
+    update public.submissions set claimed_at = now() where ticket_id = p_ticket;
+    return 'ok';
   end if;
-  if exists (select 1 from public.submissions x where x.user_id = p_user and x.at > now() - interval '2 seconds') then
+  delete from public.ticket_reuses x where x.user_id = p_user and x.at <= now() - interval '24 hours';
+  if exists (select 1 from public.submissions x where x.user_id = p_user and x.at > now() - interval '2 seconds')
+     or exists (select 1 from public.ticket_reuses x where x.user_id = p_user and x.at > now() - interval '2 seconds') then
     return 'too_fast';
   end if;
-  if (select count(*) from public.submissions x where x.user_id = p_user and x.at > now() - interval '24 hours') >= 1000 then
+  if (select count(*) from public.submissions x where x.user_id = p_user and x.at > now() - interval '24 hours')
+     + (select count(*) from public.ticket_reuses x where x.user_id = p_user) >= 1000 then
     return 'daily_cap';
   end if;
   if s.ticket_id is not null then
+    insert into public.ticket_reuses (user_id) values (p_user);
     return 'ticket_used';
   end if;
   insert into public.submissions (ticket_id, user_id, run_id) values (p_ticket, p_user, p_run);
