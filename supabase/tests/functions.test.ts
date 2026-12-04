@@ -50,6 +50,7 @@ const SERVICE_CALLS = [
   [`select public.top_score('gridshot', 30000)`],
   [`select * from public.stale_logs(now(), 10)`],
   [`select public.clear_log_paths('[]')`],
+  [`select public.banner_claim($1, true)`, 'uid'],
 ] as const;
 /** Functions nobody calls through the API: the trigger functions (the service role keeps Supabase's default grant on them) and the internal ones. */
 const TRIGGER_FUNCTIONS = ['docs_keep_newest()', 'docs_quota()', 'profiles_handle()', 'runs_quota()', 'stamp_updated_at()'];
@@ -64,6 +65,7 @@ const INTERNAL_FUNCTIONS = [
   'shown(uuid)',
 ];
 const SERVICE_FUNCTIONS = [
+  'banner_claim(uuid,boolean)',
   'best_score(uuid,text,integer,timestamp with time zone)',
   'clear_log_paths(jsonb)',
   'mint_guard(uuid,text,integer,integer)',
@@ -496,6 +498,61 @@ describe('functions', () => {
       expect(custom).toBeGreaterThan(10);
       expect(custom).toBeLessThan(s.profiles.length / 4);
     }, 120_000);
+  });
+
+  describe('banner_claim', () => {
+    let u: string;
+    beforeEach(async () => {
+      u = await db.addUser();
+      await db.sql(`insert into public.profiles (id, handle) values ($1, 'claimer')`, [u]);
+    });
+    const claim = (upload: boolean, who = u) => one<string>(SERVICE, `select public.banner_claim($1, $2) as v`, [who, upload]);
+    const row = async () =>
+      (await db.sql<{ busy: boolean; day: string | null; n: number }>(
+        `select banner_busy_until > now() as busy, banner_day::text as day, banner_day_count as n from public.profiles where id = $1`,
+        [u],
+      ))[0];
+    /** Moves the slot `interval` into the past. */
+    const age = (interval: string) => db.sql(`update public.profiles set banner_busy_until = banner_busy_until - $2::interval where id = $1`, [u, interval]);
+    const today = async () => (await db.sql<{ d: string }>(`select (now() at time zone 'utc')::date::text as d`))[0].d;
+
+    it('one upload every 30 s; a removal holds the slot too, and counts nothing', async () => {
+      expect(await claim(true)).toBe('ok');
+      expect(await row()).toEqual({ busy: true, day: await today(), n: 1 });
+      expect(await claim(true)).toBe('too_fast');
+      expect(await claim(false)).toBe('too_fast');
+      await age('29 seconds');
+      expect(await claim(true)).toBe('too_fast');
+      await age('1 second');
+      expect(await claim(false)).toBe('ok');
+      expect(await row()).toMatchObject({ busy: true, n: 1 });
+      expect(await claim(true)).toBe('too_fast');
+      await age('30 seconds');
+      expect(await claim(true)).toBe('ok');
+      expect((await row()).n).toBe(2);
+    });
+
+    it('20 uploads a UTC day; a removal does not reset it; a new day starts over', async () => {
+      for (let i = 0; i < 20; i++) {
+        expect(await claim(true), `upload ${i + 1}`).toBe('ok');
+        await age('30 seconds');
+      }
+      expect(await claim(true)).toBe('too_fast');
+      expect(await claim(false)).toBe('ok');
+      await age('30 seconds');
+      expect(await claim(true)).toBe('too_fast');
+      expect((await row()).n).toBe(20);
+      await db.sql(`update public.profiles set banner_day = banner_day - 1 where id = $1`, [u]);
+      expect(await claim(true)).toBe('ok');
+      expect(await row()).toMatchObject({ day: await today(), n: 1 });
+    });
+
+    it('no profile is no_profile; of two claims sent together, the second finds the slot held', async () => {
+      expect(await claim(true, await db.addUser())).toBe('no_profile');
+      const [a, b] = await Promise.all([claim(true), claim(true)]);
+      expect([a, b].sort()).toEqual(['ok', 'too_fast']);
+      expect((await row()).n).toBe(1);
+    });
   });
 
   it('activity buckets by utc day and clamps a run\'s time to [2026-01-01, now + 1 day]', async () => {
@@ -1030,7 +1087,7 @@ describe('functions', () => {
 
   it('the logs bucket exists and is private; the banners bucket is public', async () => {
     expect(await db.sql(`select id, name, public, file_size_limit from storage.buckets order by id`)).toEqual([
-      { id: 'banners', name: 'banners', public: true, file_size_limit: 1048576 },
+      { id: 'banners', name: 'banners', public: true, file_size_limit: 524288 },
       { id: 'logs', name: 'logs', public: false, file_size_limit: 4194304 },
     ]);
   });

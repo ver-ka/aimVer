@@ -279,6 +279,8 @@ describe('supabase server store', () => {
       'image/webp',
     ]);
     expect(sent[0].headers.get('authorization')).toBe(`Bearer ${SECRET}`);
+    // Cached 5 minutes at most: a hidden banner's file leaves caches by then.
+    expect(sent[0].headers.get('cache-control')).toBe('max-age=300');
     expect(await store.stampBanner(ME, { ext: 'webp', v: Date.parse('2026-12-04T10:00:00.123Z') })).toBe(true);
     expect([sent[1].method, sent[1].url.searchParams.get('id'), json(sent[1])]).toEqual(['PATCH', `eq.${ME}`, { banner_ext: 'webp', banner_at: '2026-12-04T10:00:00.123Z' }]);
     expect(await store.stampBanner(ME, null)).toBe(true);
@@ -287,6 +289,19 @@ describe('supabase server store', () => {
     expect(await store.stampBanner(ME, null)).toBe(false);
     const { store: down } = rig(() => ({ status: 500, body: { statusCode: '500', error: 'internal', message: 'down' } }));
     expect(await down.putBanner(`${ME}/banner.png`, new Uint8Array([1]), 'image/png')).toBe(false);
+  });
+
+  it('claimBanner is banner_claim; an unknown answer throws', async () => {
+    let body: unknown = 'too_fast';
+    const { store, sent } = rig(() => ({ status: 200, body }));
+    expect(await store.claimBanner(ME, true)).toBe('too_fast');
+    expect([sent[0].url.pathname, json(sent[0])]).toEqual(['/rest/v1/rpc/banner_claim', { p_user: ME, p_upload: true }]);
+    for (const a of ['ok', 'no_profile'] as const) {
+      body = a;
+      expect(await store.claimBanner(ME, false)).toBe(a);
+    }
+    body = 'maybe';
+    await expect(store.claimBanner(ME, true)).rejects.toThrow('banner_claim');
   });
 
   it('bannerStamps asks for the shown players\' stamps 100 at a time; hiddenBanners and clearBannerStamps', async () => {

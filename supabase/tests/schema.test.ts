@@ -251,7 +251,17 @@ describe('schema', () => {
     await insertProfile(u2, 'player_two');
     expect(await db.as(user(u2), (q) => q(`update public.profiles set bio = 'x' where id = $1 returning id`, [u1]))).toEqual([]);
     expect(await db.sql(`select bio from public.profiles where id = $1`, [u1])).toEqual([{ bio: '' }]);
-    for (const set of [`banned = true`, `banner_hidden = true`, `created_at = now()`, `handle_changed_at = null`, `id = '${u2}'`]) {
+    for (const set of [
+      `banned = true`,
+      `banner_hidden = true`,
+      `banner_ext = 'png', banner_at = now()`,
+      `banner_busy_until = null`,
+      `banner_day = null`,
+      `banner_day_count = 0`,
+      `created_at = now()`,
+      `handle_changed_at = null`,
+      `id = '${u2}'`,
+    ]) {
       await expect(db.as(user(u1), (q) => q(`update public.profiles set ${set} where id = $1`, [u1]))).rejects.toThrow(DENIED);
     }
     const u3 = await db.addUser();
@@ -365,8 +375,11 @@ describe('schema', () => {
       // The migration's insert again, over a bucket made by hand: private, unlimited, any type.
       const migration = readFileSync(new URL('../migrations/20261204000008_banner_bucket.sql', import.meta.url), 'utf8');
       const insert = /insert into storage\.buckets[\s\S]*?;/.exec(migration)![0];
+      const limits = readFileSync(new URL('../migrations/20261204000009_banner_limits.sql', import.meta.url), 'utf8');
+      const lower = /update storage\.buckets[\s\S]*?;/.exec(limits)![0];
       await db.sql(`update storage.buckets set public = false, file_size_limit = null, allowed_mime_types = array['image/svg+xml', 'image/gif'] where id = 'banners'`);
       await db.sql(insert);
+      await db.sql(lower);
       expect(await read()).toEqual([row]);
     });
 

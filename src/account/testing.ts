@@ -177,5 +177,41 @@ export function jpegOf(width: number, height: number, before: readonly Uint8Arra
   return new Uint8Array(parts.flat());
 }
 
-/** A decoder for tests that answers `ok` for anything. */
-export const decodes = (ok: boolean) => async (): Promise<boolean> => ok;
+/** A re-encoder for tests that answers `out` for any file (null: it does not decode). */
+export const encodesTo = (out: Uint8Array | null) => async (): Promise<Uint8Array | null> => out;
+
+/** The header of an extended WebP (VP8X) of `width` × `height` pixels, its animation flag set when `animated`. */
+export function webpXOf(width: number, height: number, animated = false): Uint8Array {
+  const out = new Uint8Array(30);
+  const view = new DataView(out.buffer);
+  out.set(new TextEncoder().encode('RIFF'), 0);
+  view.setUint32(4, 22, true);
+  out.set(new TextEncoder().encode('WEBPVP8X'), 8);
+  view.setUint32(16, 10, true);
+  out[20] = animated ? 0x02 : 0;
+  for (const [at, v] of [
+    [24, width - 1],
+    [27, height - 1],
+  ]) {
+    out[at] = v & 0xff;
+    out[at + 1] = (v >>> 8) & 0xff;
+    out[at + 2] = (v >>> 16) & 0xff;
+  }
+  return out;
+}
+
+/** pngOf with an acTL chunk (an animated PNG's control) between IHDR and IDAT, or after IDAT when `late`. */
+export function apngOf(width: number, height: number, late = false): Uint8Array {
+  const png = pngOf(width, height);
+  const data = new Uint8Array(8);
+  new DataView(data.buffer).setUint32(0, 2);
+  const chunk = new Uint8Array(20);
+  const view = new DataView(chunk.buffer);
+  view.setUint32(0, 8);
+  chunk.set(new TextEncoder().encode('acTL'), 4);
+  chunk.set(data, 8);
+  view.setUint32(16, crc32(chunk.subarray(4, 16)));
+  // IHDR ends at 33; IEND is the last 12 bytes.
+  const at = late ? png.length - 12 : 33;
+  return new Uint8Array([...png.subarray(0, at), ...chunk, ...png.subarray(at)]);
+}

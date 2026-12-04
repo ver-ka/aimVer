@@ -216,8 +216,15 @@ export class SupabaseServerStore implements ServerStore {
     return { objects, next: data.hasNext && data.nextCursor ? data.nextCursor : null };
   }
 
+  async claimBanner(userId: string, upload: boolean): Promise<'ok' | 'too_fast' | 'no_profile'> {
+    const answer = await data('banner_claim', this.db.rpc('banner_claim', { p_user: userId, p_upload: upload }));
+    if (answer === 'ok' || answer === 'too_fast' || answer === 'no_profile') return answer;
+    throw new DbError('banner_claim', '', `unexpected answer ${JSON.stringify(answer)}`);
+  }
+
+  /** Cached 300 s: a hidden banner's file may be served from a cache that long after it goes. */
   async putBanner(path: string, bytes: Uint8Array, type: string): Promise<boolean> {
-    const { error } = await this.db.storage.from('banners').upload(path, bytes, { upsert: true, contentType: type });
+    const { error } = await this.db.storage.from('banners').upload(path, bytes, { upsert: true, contentType: type, cacheControl: '300' });
     return error === null;
   }
 

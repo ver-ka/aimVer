@@ -236,8 +236,8 @@ export function publicRunOf(userId: string, v: unknown): PublicRun | null {
   return { userId, handle: r.handle, summary, logPath: r.log_path };
 }
 
-/** What a call may answer. errorOf never gives `too_large`: only the banner route's refusal of an upload does (bannerResOf). */
-export type ServiceError = 'offline' | 'failed' | 'taken' | 'invalid' | 'cooldown' | 'quota' | 'too_large';
+/** What a call may answer. errorOf never gives `too_large` or `too_fast`: only the banner route's refusals do (bannerResOf). */
+export type ServiceError = 'offline' | 'failed' | 'taken' | 'invalid' | 'cooldown' | 'quota' | 'too_large' | 'too_fast';
 
 /**
  * A request that could not reach the service: the fetch itself rejected (no network, DNS, CORS).

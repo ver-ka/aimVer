@@ -391,6 +391,8 @@ describe('supabase backend: banners', () => {
     expect(await b.uploadBanner(png())).toEqual({ ok: false, error: 'invalid' });
     answer = { status: 413, body: { error: 'too_large' } };
     expect(await b.uploadBanner(png())).toEqual({ ok: false, error: 'too_large' });
+    answer = { status: 429, body: { error: 'too_fast' } };
+    expect(await b.uploadBanner(png())).toEqual({ ok: false, error: 'too_fast' });
     for (const a of [{ status: 403, body: { error: 'refused' } }, { status: 401, body: { error: 'unauthorised' } }, { status: 503 }, { status: 200, body: { ext: 'gif', v: 1 } }]) {
       answer = a;
       expect(await b.uploadBanner(png())).toEqual({ ok: false, error: 'failed' });
@@ -409,6 +411,8 @@ describe('supabase backend: banners', () => {
     const { b } = rig(() => ({ status: 500 }), { api });
     expect(await b.removeBanner()).toEqual({ ok: true, data: null });
     expect([calls[0].path, calls[0].init.method, (calls[0].init.headers as Record<string, string>).authorization]).toEqual(['/api/banner', 'DELETE', `Bearer ${TOKEN}`]);
+    status = 429;
+    expect(await b.removeBanner()).toEqual({ ok: false, error: 'too_fast' });
     status = 500;
     expect(await b.removeBanner()).toEqual({ ok: false, error: 'failed' });
   });

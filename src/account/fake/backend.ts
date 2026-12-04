@@ -19,7 +19,7 @@
 //   of its bytes (FakeState.banners).
 
 import { CUSTOM_BANNER, isBannerId, shownBanner, type Placement } from '../banners';
-import { BANNER_TYPES, bannerFileOf, bannerPath, bannerResOf, checkBanner, decodeImage, isBannerExt, type BannerFile, type DecodeImage } from '../bannerUpload';
+import { BANNER_TYPES, bannerFileOf, bannerPath, bannerResOf, checkBanner, encodeBanner, isBannerExt, type BannerFile, type EncodeBanner } from '../bannerUpload';
 import { BOARDS, PAGE_SIZE, isBoard, type Board, type RankedRun } from '../boards';
 import { handleChangeAllowedAt, handleError } from '../handle';
 import { utcDay } from '../periods';
@@ -389,8 +389,8 @@ function bannerUrlIn(s: FakeState, userId: string, file: BannerFile): string | n
 }
 
 export interface FakeOptions {
-  /** Whether an image decodes, for the client's check: the browser's createImageBitmap by default. */
-  decode?: DecodeImage;
+  /** How the client re-encodes a file before it goes up: encodeBanner by default. */
+  encode?: EncodeBanner;
 }
 
 export class FakeBackend implements Backend {
@@ -398,11 +398,11 @@ export class FakeBackend implements Backend {
   readonly control: FakeControl;
   private readonly store: Store;
   private readonly listeners = new Set<(u: SessionUser | null) => void>();
-  private readonly decode: DecodeImage;
+  private readonly encode: EncodeBanner;
 
   constructor(storage: Store, options: FakeOptions = {}) {
     this.store = storage;
-    this.decode = options.decode ?? decodeImage;
+    this.encode = options.encode ?? encodeBanner;
     this.control = {
       get: () => load(storage),
       set: (patch) => save(storage, { ...load(storage), ...patch }),
@@ -702,10 +702,10 @@ export class FakeBackend implements Backend {
   }
 
   /** The client's check, then the server's handleBanner, as POST /api/banner. */
-  async uploadBanner(file: Blob): Promise<Res<{ url: string }, 'invalid' | 'too_large'>> {
+  async uploadBanner(file: Blob): Promise<Res<{ url: string }, 'invalid' | 'too_large' | 'too_fast'>> {
     let checked: Awaited<ReturnType<typeof checkBanner>>;
     try {
-      checked = await checkBanner(file, this.decode);
+      checked = await checkBanner(file, this.encode);
     } catch {
       return FAILED;
     }
@@ -721,9 +721,10 @@ export class FakeBackend implements Backend {
   }
 
   /** The server's handleBannerDelete, as DELETE /api/banner. */
-  removeBanner(): Promise<Res<null>> {
+  removeBanner(): Promise<Res<null, 'too_fast'>> {
     return served(this.store, async (deps, session) => {
       const reply = await handleBannerDelete(deps, session);
+      if (reply.status === 429) return fail('too_fast');
       return reply.status === 200 ? ok(null) : FAILED;
     });
   }

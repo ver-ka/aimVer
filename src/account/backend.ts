@@ -132,14 +132,15 @@ export interface Backend {
   /** POST /api/runs; see submitResOf. */
   submit(summary: RunSummary, ticket: Ticket, logGz: Uint8Array): Promise<Res<SubmitResult, SubmitError>>;
   /**
-   * Stores the player's custom banner, replacing theirs (one file a player: any of another type
-   * goes), and answers its URL. The file is checked first (bannerUpload.ts checkBanner): `invalid`
-   * when it is no PNG, JPEG or WebP by its bytes or does not decode, `too_large` past 1 MiB or
-   * 3000 × 1000 pixels; the bucket refuses the same.
+   * Stores the player's custom banner through the server (POST /api/banner), replacing theirs (one
+   * file a player), and answers its URL. The player's file is checked and re-encoded first
+   * (bannerUpload.ts checkBanner): `invalid` when it is no PNG, JPEG or WebP by its bytes or does not
+   * decode, `too_large` past 1 MiB or 3000 × 1000 pixels; the server holds what is sent to its own
+   * rule again. `too_fast` past the rate limit (once every 30 s, 20 a UTC day).
    */
-  uploadBanner(file: Blob): Promise<Res<{ url: string }, 'invalid' | 'too_large'>>;
-  /** Removes the player's custom banner; none stored is no error. */
-  removeBanner(): Promise<Res<null>>;
+  uploadBanner(file: Blob): Promise<Res<{ url: string }, 'invalid' | 'too_large' | 'too_fast'>>;
+  /** Removes the player's custom banner (DELETE /api/banner); none stored is no error. `too_fast` within 30 s of an upload or removal. */
+  removeBanner(): Promise<Res<null, 'too_fast'>>;
   /** A stored banner's URL, from the player's id and the file's known extension alone, `?v=` its upload time; null when it cannot be built. */
   bannerUrl(userId: string, file: BannerFile): string | null;
   exportAll(): Promise<Res<AccountExport>>;

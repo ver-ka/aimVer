@@ -18,9 +18,18 @@ export interface FakeRun extends RunRow { userId: string; hidden: boolean; updat
 /**
  * A profile as the database row holds it: `bannerHidden` is the owner's moderation flag for a custom
  * banner (banner_hidden), absent is false; `bannerStamp` the custom banner the server last wrote
- * (banner_ext and banner_at), absent is none. The file itself lives in FakeState.banners.
+ * (banner_ext and banner_at), absent is none; the rest the banner rate limit's columns. The file itself
+ * lives in FakeState.banners.
  */
-export type StoredProfile = Omit<OwnProfile, 'bannerUpload' | 'bannerHidden'> & { banned: boolean; bannerHidden?: boolean; bannerStamp?: BannerFile | null };
+export type StoredProfile = Omit<OwnProfile, 'bannerUpload' | 'bannerHidden'> & {
+  banned: boolean;
+  bannerHidden?: boolean;
+  bannerStamp?: BannerFile | null;
+  /** The banner slot (banner_busy_until, ms), the UTC day of the last counted upload (banner_day) and that day's uploads (banner_day_count); absent is free and none. */
+  bannerBusyUntil?: number;
+  bannerDay?: string;
+  bannerDayCount?: number;
+};
 
 /** A stored custom banner (the bucket's object, which only the server writes): its content type, its bytes as base64, and when it was written (the fake's clock, ms). */
 export interface FakeBanner { type: string; data: string; at: number }

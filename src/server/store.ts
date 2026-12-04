@@ -75,7 +75,15 @@ export interface ServerStore {
   listBanners(prefix: string, cursor: string | null, limit: number): Promise<{ banners: { path: string; at: number }[]; next: string | null }>;
   /** Deletes objects of the banners bucket; the paths no longer stored afterwards (a path already gone counts). */
   removeBanners(paths: readonly string[]): Promise<string[]>;
-  /** Stores a banner at `path` in the public banners bucket as `type`, over one already there; false when it fails. */
+  /**
+   * Claims the player's banner slot (banner_claim, 20261204000009_banner_limits.sql), atomically: an
+   * upload at most once every BANNER_GAP_MS and BANNER_DAY_MAX times a UTC day, a removal not counted;
+   * either holds the slot for BANNER_GAP_MS, so an upload and a removal of one player never overlap.
+   * 'too_fast' while the slot is held or the day's uploads are spent, recording nothing; 'no_profile'
+   * for a player with no profile.
+   */
+  claimBanner(userId: string, upload: boolean): Promise<'ok' | 'too_fast' | 'no_profile'>;
+  /** Stores a banner at `path` in the public banners bucket as `type`, over one already there, cached 300 s; false when it fails. */
   putBanner(path: string, bytes: Uint8Array, type: string): Promise<boolean>;
   /**
    * Sets the player's banner stamp (profiles.banner_ext and banner_at: the file the server wrote and

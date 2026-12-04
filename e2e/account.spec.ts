@@ -499,17 +499,36 @@ test.describe('the editor', () => {
     await page.goto('/u/player');
     await expect(page.getByTestId('profile-head').locator('[data-banner="custom"] img')).toBeVisible();
 
-    // Replaced by another type: one file stays, and the profile shows the new one at once.
+    // Again at once: too fast (one upload every 30 s).
     await page.goto('/account');
     await expect(radio('custom')).toBeChecked();
     await file.setInputFiles({ name: 'b.jpg', mimeType: 'image/jpeg', buffer: jpeg });
-    await expect.poll(files).toEqual([`${me}/banner.jpg`]);
+    await expect(error).toHaveText('too fast');
+
+    // Replaced, after the slot: the JPEG is re-encoded to a WebP like every upload, so one file stays, and the profile shows the new one at once.
+    await page.evaluate(() => window.__aimverFake!.advance(30_000));
+    await file.setInputFiles({ name: 'b.jpg', mimeType: 'image/jpeg', buffer: jpeg });
+    await expect(error).toHaveCount(0);
     await expect.poll(() => preview.evaluate((el: HTMLImageElement) => (el.complete ? el.naturalWidth : 0))).toBe(1200);
+    expect(await files()).toEqual([`${me}/banner.webp`]);
     await page.goto('/u/player');
-    await expect(page.getByTestId('profile-head').locator('[data-banner="custom"] img')).toHaveAttribute('src', /^data:image\/jpeg;base64,/);
+    await expect(page.getByTestId('profile-head').locator('[data-banner="custom"] img')).toHaveAttribute('src', /^data:image\/webp;base64,/);
+
+    // What goes up is the re-encoding: a 3000 x 1000 JPEG with bytes after its end comes back a 1500 x 500 WebP without them.
+    await page.goto('/account');
+    await expect(radio('custom')).toBeChecked();
+    await page.evaluate(() => window.__aimverFake!.advance(30_000));
+    const marked = Buffer.concat([await drawnImage(page, 'image/jpeg', 3000, 1000), Buffer.from('<script>GPS 51.5N 0.1W</script>')]);
+    expect(marked.length).toBeLessThan(1024 * 1024);
+    await file.setInputFiles({ name: 'big.jpg', mimeType: 'image/jpeg', buffer: marked });
+    await expect.poll(() => preview.evaluate((el: HTMLImageElement) => (el.complete ? el.naturalWidth : 0))).toBe(1500);
+    const sentBytes = Buffer.from((await fakeState(page)).banners[`${me}/banner.webp`].data, 'base64');
+    expect(sentBytes.subarray(0, 4).toString('latin1') + sentBytes.subarray(8, 12).toString('latin1')).toBe('RIFFWEBP');
+    expect(sentBytes.includes(Buffer.from('GPS'))).toBe(false);
+    expect(sentBytes.length).toBeLessThan(512 * 1024);
 
     // Removed: nothing stored, custom cannot be picked, and the choice goes back to none until saved.
-    await page.goto('/account');
+    await page.evaluate(() => window.__aimverFake!.advance(30_000));
     await picker.getByRole('button', { name: 'remove' }).click();
     await expect.poll(files).toEqual([]);
     await expect(radio('custom')).toBeDisabled();

@@ -4,7 +4,7 @@ import { FAKE_STATE_KEY } from '../client';
 import { backendContract } from '../contract';
 import { submitResOf, type Backend, type Res, type Ticket } from '../backend';
 import { gzip } from '../gzip';
-import { decodes, humanRun, jpegOf, pngOf, runCfg, summaryFor } from '../testing';
+import { encodesTo, humanRun, jpegOf, pngOf, runCfg, summaryFor } from '../testing';
 import { MAX_SUBMIT_BYTES, encodeLog } from '../wire';
 import { ticketKey, verifyTicket } from '../ticket';
 import { FakeBackend } from './backend';
@@ -428,6 +428,10 @@ describe('fake backend', () => {
       expect(url).toBe(`data:image/png;base64,${Buffer.from(bytes).toString('base64')}`);
       expect(Object.keys(b.control.get().banners)).toEqual([`${me.id}/banner.png`]);
       expect(b.control.get().profiles[0].bannerStamp?.ext).toBe('png');
+      // At once again: too fast; after the slot, replaced.
+      expect(await b.uploadBanner(new Blob([new Uint8Array(jpegOf(800, 200))]))).toEqual({ ok: false, error: 'too_fast' });
+      expect(await b.removeBanner()).toEqual({ ok: false, error: 'too_fast' });
+      b.control.advance(30_000);
       data(await b.uploadBanner(new Blob([new Uint8Array(jpegOf(800, 200))])));
       expect(Object.keys(b.control.get().banners)).toEqual([`${me.id}/banner.jpg`]);
       expect(b.control.get().banners[`${me.id}/banner.jpg`].type).toBe('image/jpeg');
@@ -436,8 +440,17 @@ describe('fake backend', () => {
       expect(b.bannerUrl(me.id, { ext: '../x' as never, v: 1 })).toBeNull();
     });
 
+    it('the re-encoding is what goes up: its bytes are stored, never the player\'s file', async () => {
+      const sent = pngOf(300, 100, [9, 9, 9]);
+      const b = new FakeBackend(mapStorage(), { encode: encodesTo(sent) });
+      await b.signIn('discord');
+      const me = data(await b.claimHandle('reencoded'));
+      data(await b.uploadBanner(new Blob([new Uint8Array(jpegOf(3000, 1000))])));
+      expect(Buffer.from(b.control.get().banners[`${me.id}/banner.png`].data, 'base64')).toEqual(Buffer.from(sent));
+    });
+
     it('the client\'s check answers first: an image that does not decode never reaches the core', async () => {
-      const b = new FakeBackend(mapStorage(), { decode: decodes(false) });
+      const b = new FakeBackend(mapStorage(), { encode: encodesTo(null) });
       await b.signIn('discord');
       data(await b.claimHandle('nodecode'));
       expect(await b.uploadBanner(png())).toEqual({ ok: false, error: 'invalid' });

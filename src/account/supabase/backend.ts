@@ -9,7 +9,7 @@ import type { RunSummary } from '../../store';
 import type { AccountExport, Backend, UnreadRow, BestRow, BoardRow, Doc, DocKind, Page, ProfilePage, Provider, PublicRun, RecentRow, Res, RunRow, SessionUser, SubmitError, SubmitResult, Ticket } from '../backend';
 import { submitResOf } from '../backend';
 import { isBannerId } from '../banners';
-import { bannerFileOf, bannerPath, bannerResOf, checkBanner, decodeImage, isBannerExt, type BannerFile, type DecodeImage } from '../bannerUpload';
+import { bannerFileOf, bannerPath, bannerResOf, checkBanner, encodeBanner, isBannerExt, type BannerFile, type EncodeBanner } from '../bannerUpload';
 import { PAGE_SIZE, type Board } from '../boards';
 import type { OwnProfile, ProfilePatch } from '../profile';
 import { utcDay } from '../periods';
@@ -125,8 +125,8 @@ export class SupabaseBackend implements Backend {
     private readonly api: Api,
     /** The user of the session the browser holds, read without the auth client (storedUser). */
     private readonly held: () => unknown = () => null,
-    /** Whether an image decodes, for the check before an upload: the browser's createImageBitmap by default. */
-    private readonly decode: DecodeImage = decodeImage,
+    /** How a file is re-encoded before it goes up: encodeBanner by default. */
+    private readonly encode: EncodeBanner = encodeBanner,
   ) {}
 
   /**
@@ -483,10 +483,10 @@ export class SupabaseBackend implements Backend {
    * Checked first (checkBanner), for a quick answer; then POST /api/banner with the bytes, which the
    * server checks again and alone writes (src/server/banner.ts). See bannerResOf.
    */
-  async uploadBanner(file: Blob): Promise<Res<{ url: string }, 'invalid' | 'too_large'>> {
+  async uploadBanner(file: Blob): Promise<Res<{ url: string }, 'invalid' | 'too_large' | 'too_fast'>> {
     let checked: Awaited<ReturnType<typeof checkBanner>>;
     try {
-      checked = await checkBanner(file, this.decode);
+      checked = await checkBanner(file, this.encode);
     } catch {
       return FAILED;
     }
@@ -501,10 +501,11 @@ export class SupabaseBackend implements Backend {
     });
   }
 
-  /** DELETE /api/banner. */
-  removeBanner(): Promise<Res<null>> {
+  /** DELETE /api/banner: 429 is `too_fast`. */
+  removeBanner(): Promise<Res<null, 'too_fast'>> {
     return this.own([], async (s) => {
       const res = await this.route(s, '/api/banner', { method: 'DELETE' });
+      if (res.status === 429) return { ok: false, error: 'too_fast' } as const;
       return res.status === 200 ? ok(null) : FAILED;
     });
   }

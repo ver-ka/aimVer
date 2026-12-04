@@ -52,7 +52,8 @@ function stream(total: number, chunk = 65536): ReadableStream<Uint8Array> {
       if (sent >= total) return c.close();
       const n = Math.min(chunk, total - sent);
       const part = new Uint8Array(n);
-      if (sent === 0) part.set(pngOf(10, 10).subarray(0, Math.min(n, 33)));
+      // A PNG's signature, IHDR and the head of its IDAT: a header the rule reads.
+      if (sent === 0) part.set(pngOf(10, 10).subarray(0, Math.min(n, 41)));
       sent += n;
       pulled = sent;
       c.enqueue(part);
@@ -77,7 +78,7 @@ describe('/api/banner', () => {
     expect(state.profiles[0].bannerStamp?.ext).toBe('png');
   });
 
-  it('413 past 1 MiB: by its Content-Length unread, and by its bytes when it has none', async () => {
+  it('413 past 512 KiB: by its Content-Length unread, and by its bytes when it has none', async () => {
     const declared = await post(new Uint8Array(10), { 'content-length': String(BANNER_BYTES_MAX + 1) });
     expect([declared.status, await declared.json()]).toEqual([413, { error: 'too_large' }]);
     const res = await post(stream(BANNER_BYTES_MAX * 4), {}, { duplex: 'half' } as RequestInit);
@@ -90,10 +91,30 @@ describe('/api/banner', () => {
     expect([atLimit.status, (await atLimit.json()).ext]).toEqual([200, 'png']);
   });
 
+  it('401 without a player or with a token that is none, before any of the body is read', async () => {
+    for (const authorization of [undefined, 'Bearer not-a-user', 'Basic x']) {
+      const req = new Request(URL, { method: 'POST', body: stream(BANNER_BYTES_MAX * 4), headers: authorization ? { authorization } : {}, duplex: 'half' } as RequestInit);
+      // What the stream fills ahead on its own, before anyone reads it.
+      await new Promise((r) => setTimeout(r, 0));
+      const ahead = pulled;
+      const res = await POST(req);
+      expect([res.status, await res.json()]).toEqual([401, { error: 'unauthorised' }]);
+      expect(pulled).toBe(ahead);
+      expect(req.bodyUsed).toBe(false);
+    }
+  });
+
+  it('429 too_fast for a second upload within 30 s', async () => {
+    expect((await post(new Uint8Array(pngOf(10, 10)))).status).toBe(200);
+    const res = await post(new Uint8Array(pngOf(20, 10)));
+    expect([res.status, await res.json()]).toEqual([429, { error: 'too_fast' }]);
+  });
+
   it('401 without a player; DELETE removes it', async () => {
     const anon = await POST(new Request(URL, { method: 'POST', body: new Uint8Array(pngOf(10, 10)) }));
     expect(anon.status).toBe(401);
     await post(new Uint8Array(pngOf(10, 10)));
+    state = { ...state, skewMs: state.skewMs + 30_000 };
     const res = await DELETE(new Request(URL, { method: 'DELETE', headers: { authorization: `Bearer ${ME}` } }));
     expect([res.status, await res.json()]).toEqual([200, { removed: true }]);
     expect(state.banners).toEqual({});

@@ -6,6 +6,7 @@ import type { RunRow, SubmitResult } from '../backend';
 import type { Board } from '../boards';
 import type { BannerFile } from '../bannerUpload';
 import { ticketKey } from '../ticket';
+import { BANNER_DAY_MAX, BANNER_GAP_MS } from '../../server/banner';
 import { MINTS_BOARD_HOUR_MAX, MINTS_DAY_MAX, SUBMITS_DAY_MAX, SUBMIT_GAP_MS, SUBMIT_LEASE_MS } from './limits';
 import { counted, onBoard, ranked, type FakeRun, type FakeState } from './state';
 
@@ -226,6 +227,20 @@ export class FakeServerStore implements ServerStore {
     for (const path of paths) delete banners[path];
     this.write({ ...s, banners });
     return [...paths];
+  }
+
+  /** As banner_claim (20261204000009_banner_limits.sql), on the fake's clock. */
+  async claimBanner(userId: string, upload: boolean): Promise<'ok' | 'too_fast' | 'no_profile'> {
+    const s = this.read();
+    const now = Date.now() + s.skewMs;
+    const p = s.profiles.find((x) => x.id === userId);
+    if (!p) return 'no_profile';
+    const day = new Date(now).toISOString().slice(0, 10);
+    const count = p.bannerDay === day ? (p.bannerDayCount ?? 0) : 0;
+    if ((p.bannerBusyUntil ?? -Infinity) > now || (upload && count >= BANNER_DAY_MAX)) return 'too_fast';
+    const next = { ...p, bannerBusyUntil: now + BANNER_GAP_MS, ...(upload ? { bannerDay: day, bannerDayCount: count + 1 } : {}) };
+    this.write({ ...s, profiles: s.profiles.map((x) => (x === p ? next : x)) });
+    return 'ok';
   }
 
   /** As the bucket takes it: the bytes as base64, written now. */

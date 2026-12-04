@@ -13,16 +13,17 @@ import { Failed } from '../u/parts/Failed';
 // One radio group, so the arrow keys move between the choices that can be picked. Which unlockables
 // are open comes from the player's bests: until that read answers none can be picked, and when it
 // fails the unlockables say `failed` once, with a `retry`. Custom can be picked once an image is
-// stored. The image goes up through the server (POST /api/banner), which checks it again; the check
-// here is for a quick answer. One the owner has hidden says `hidden`, and no new one goes up while
+// stored. The player's file is checked here for a quick answer, then re-encoded (a WebP that fits
+// 1500 × 500, without its metadata) and sent through the server (POST /api/banner), which checks it
+// again and allows one upload every 30 s, 20 a day (`too fast`). One the owner has hidden says `hidden`, and no new one goes up while
 // it is. An upload or a removal happens at once; the choice itself is saved with the form. Styles:
 // `.ac-bn*` in ui.css.
 
 type Read = { state: 'loading' } | { state: 'failed' } | { state: 'ok'; placements: Placement[] };
-type UploadError = 'invalid' | 'too_large' | 'offline' | 'failed';
+type UploadError = 'invalid' | 'too_large' | 'too_fast' | 'offline' | 'failed';
 
 /** An error's label. */
-const ERROR_LABEL: Readonly<Record<UploadError, string>> = { invalid: 'invalid', too_large: 'too large', offline: 'offline', failed: 'failed' };
+const ERROR_LABEL: Readonly<Record<UploadError, string>> = { invalid: 'invalid', too_large: 'too large', too_fast: 'too fast', offline: 'offline', failed: 'failed' };
 /** What the file input offers; any other file is still checked by its bytes. */
 const ACCEPT = Object.values(BANNER_TYPES).join(',');
 
