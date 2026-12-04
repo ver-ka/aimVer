@@ -9,7 +9,9 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "banner:hide": "node scripts/banner.mts hide",
+    "banner:unhide": "node scripts/banner.mts unhide"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",
