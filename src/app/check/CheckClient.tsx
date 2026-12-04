@@ -121,7 +121,8 @@ export default function CheckClient() {
 
   const start = useCallback(async () => {
     const settings = getSettings();
-    const locked = await lockForRun(engineRef, stage.current, crosshair.current, settings);
+    // The check page stores nothing, the raw result included.
+    const locked = await lockForRun(engineRef, stage.current, crosshair.current, settings, { rememberRaw: false });
     if (!locked) return;
     const { e, runId, raw } = locked;
     setRawMissing(!raw);

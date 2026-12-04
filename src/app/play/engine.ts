@@ -9,7 +9,7 @@ import { createPointerLockInput, FakeInput, type InputSource, type LockResult } 
 import { arenaDrawn, createArena, type Arena, type ArenaDrawn } from '../../render/arena';
 import { mountCrosshair } from '../../render/crosshair';
 import { resolveDisplay, skyTone, type ResolvedDisplay } from '../../render/display';
-import type { Settings } from '../../store';
+import { saveLastRaw, type Settings } from '../../store';
 import { parseMode, type Mode } from './mode';
 import { getSettings } from '../components/useSettings';
 
@@ -33,6 +33,8 @@ class NoRawFakeInput extends FakeInput {
   }
   lock(el: HTMLElement): Promise<LockResult> {
     void el;
+    this.locks++;
+    this.locked = true;
     return Promise.resolve({ locked: true, raw: false });
   }
 }
@@ -174,7 +176,8 @@ export function usePlayEngine(canvasRef: RefObject<HTMLCanvasElement | null>, mo
 
 /**
  * The start sequence, called from the click or key handler: starts sound inside the gesture, locks
- * the pointer, then mounts the crosshair and sets the view for the current settings. Null when a run
+ * the pointer, then mounts the crosshair and sets the view for the current settings. The lock's raw
+ * result is remembered (saveLastRaw) unless `rememberRaw` is false. Null when a run
  * is already live or starting, the start lost a race with a newer one or the page, or the lock was refused.
  */
 export async function lockForRun(
@@ -182,6 +185,7 @@ export async function lockForRun(
   lockEl: HTMLElement | null,
   crosshairEl: HTMLElement | null,
   settings: Settings,
+  opts: { rememberRaw?: boolean } = {},
 ): Promise<{ e: Engine; runId: number; raw: boolean } | null> {
   const e = engineRef.current;
   if (!e || !lockEl || e.running || e.starting) return null;
@@ -207,6 +211,8 @@ export async function lockForRun(
   e.starting = false;
   if (engineRef.current !== e || e.runId !== runId) return null;
   if (!lock.locked) return null;
+  // The real raw result, for pages that show it before their own first lock (the finder's start screen).
+  if (opts.rememberRaw !== false) saveLastRaw(lock.raw);
 
   if (crosshairEl) mountCrosshair(crosshairEl, settings.crosshair);
   applyDisplay(e.arena, lockEl, settings);
