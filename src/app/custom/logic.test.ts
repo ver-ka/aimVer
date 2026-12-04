@@ -9,10 +9,11 @@ import {
   presetHash,
   type Preset,
 } from '../../preset';
-import { DEFAULT_PARAMS, MODIFIER_BOUNDS, resolveParams, type ClustersParams } from '../../sim';
+import { DEFAULT_PARAMS, MODIFIER_BOUNDS, clustersFit, resolveParams, type ClustersParams } from '../../sim';
 import {
   addStep,
   canAdd,
+  clustersFieldMax,
   deletePreset,
   duplicatePreset,
   formatDuration,
@@ -188,6 +189,36 @@ describe('clusters steps', () => {
     expect(setStepParam(c, 0, 'spreadYawDeg', 20, T1).steps[0].params).toMatchObject({ spreadYawDeg: 20 });
     expect(setStepParam(c, 0, 'spreadPitchDeg', 8, T1).steps[0].params).toMatchObject({ spreadPitchDeg: 8 });
   });
+  it('each field\'s max is the largest value the waves still hold beside the others: kept there, refused just past it', () => {
+    const d = DEFAULT_PARAMS.clusters;
+    const c = setStepDrill(fresh(), 0, 'clusters', T1);
+    // At the defaults: 216 kills fill the large wave's lattice; the large size stops short of its bound.
+    expect(clustersFieldMax(d, 'total')).toBe(216);
+    expect(setStepParam(c, 0, 'total', 216, T1).steps[0].params).toMatchObject({ total: 216 });
+    expect(setStepParam(c, 0, 'total', 219, T1)).toBe(c);
+    for (const key of ['radius1', 'radius2', 'radius3'] as const) {
+      const max = clustersFieldMax(d, key);
+      expect(max).toBeGreaterThanOrEqual(d[key]);
+      expect(clustersFit({ ...d, [key]: max })).toBe(true);
+      if (max < 1) {
+        expect(clustersFit({ ...d, [key]: max + 0.001 })).toBe(false);
+        expect(setStepParam(c, 0, key, max, T1).steps[0].params).toMatchObject({ [key]: max });
+        expect(setStepParam(c, 0, key, max + 0.001, T1)).toBe(c);
+      }
+    }
+    expect(clustersFieldMax(d, 'radius2')).toBeLessThan(1);
+    // Fewer kills hold bigger targets.
+    expect(clustersFieldMax({ ...d, total: 30 }, 'radius2')).toBeGreaterThan(clustersFieldMax(d, 'radius2'));
+    expect(clustersFieldMax(d, 'distance')).toBe(16);
+    const near = { ...d, total: 9, radius1: 1, radius2: 1, radius3: 1, distance: 7 };
+    expect(clustersFieldMax(near, 'total')).toBe(9);
+    // Spreads: what the waves can use, to 3 decimals.
+    const yaw = clustersFieldMax(d, 'spreadYawDeg');
+    expect(yaw).toBeLessThan(35);
+    expect(yaw).toBeGreaterThan(d.spreadYawDeg);
+    expect(resolveParams('clusters', { ...d, spreadYawDeg: 35 }).spreadYawDeg - yaw).toBeLessThan(0.001);
+  });
+
   it('switching to clusters is refused when its cap would make the preset too long', () => {
     const big = withSteps(6, 100000);
     expect(setStepDrill(big, 0, 'clusters', T1)).toBe(big);

@@ -1,10 +1,10 @@
 'use client';
 
-import { DRILL_IDS, MODIFIER_BOUNDS, PARAM_BOUNDS, type DrillId, type Modifiers, type ParamBound } from '../../../sim';
+import { DRILL_IDS, MODIFIER_BOUNDS, PARAM_BOUNDS, type ClustersParams, type DrillId, type Modifiers, type ParamBound } from '../../../sim';
 import { STEP_MAX_MS, STEP_MIN_MS, type Step } from '../../../preset';
 import { NumberField } from '../../settings/NumberField';
 import { parseBounded } from '../../settings/logic';
-import { modifierOnValue } from '../logic';
+import { clustersFieldMax, modifierOnValue } from '../logic';
 
 /** Plain lowercase labels, one per parameter key. */
 const LABELS: Record<string, string> = {
@@ -106,6 +106,7 @@ export function StepCard({ step, index, last, actions }: { step: Step; index: nu
               format={fmt}
               parse={(v) => parseIn(v, bounds[key])}
               onCommit={(n) => actions.setParam(key, n)}
+              {...(step.drill === 'clusters' ? { min: bounds[key].min, max: clustersFieldMax(step.params as ClustersParams, key as keyof ClustersParams) } : {})}
             />
             <button type="button" className="btn" aria-label={`reset ${LABELS[key]}`} data-testid={`${id}-${key}-reset`} onClick={() => actions.resetParam(key)}>reset</button>
           </div>

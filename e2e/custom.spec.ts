@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { BUILTIN_PRESETS, MAX_PRESETS, encodePreset, type Preset } from '../src/preset';
-import { newPreset } from '../src/app/custom/logic';
+import { clustersFieldMax, newPreset } from '../src/app/custom/logic';
+import { DEFAULT_PARAMS, type ClustersParams } from '../src/sim';
 import { firstStepHits } from './helpers';
 
 const PRESETS_KEY = 'aimver.presets.v1';
@@ -140,23 +141,35 @@ test('a clusters step: its length fixed at its cap, no modifiers, its own params
     await page.getByTestId(`step-1-${key}`).blur();
     await expect(page.getByTestId(`step-1-${key}`)).toHaveValue(shown);
   };
-  // Bigger wave 2 targets need fewer of them: too big for waves of 50, kept for waves of 20.
+  // Each field's max is the most the waves hold beside the others; bigger wave 2 targets need fewer of them.
+  const d = DEFAULT_PARAMS.clusters;
+  await expect(page.getByTestId('step-1-total')).toHaveAttribute('max', '216');
+  await expect(page.getByTestId('step-1-total')).toHaveAttribute('min', '3');
+  await expect(page.getByTestId('step-1-radius2')).toHaveAttribute('max', String(clustersFieldMax(d, 'radius2')));
+  await expect(page.getByTestId('step-1-distance')).toHaveAttribute('max', '16');
+  await expect(page.getByTestId('step-1-spreadYawDeg')).toHaveAttribute('max', String(clustersFieldMax(d, 'spreadYawDeg')));
+  expect(clustersFieldMax(d, 'radius2')).toBeLessThan(0.6);
   await field('radius2', '0.6', '0.45');
   await field('total', '60', '60');
+  await expect(page.getByTestId('step-1-radius2')).toHaveAttribute('max', String(clustersFieldMax({ ...d, total: 60 }, 'radius2')));
+  expect(clustersFieldMax({ ...d, total: 60 }, 'radius2')).toBeGreaterThanOrEqual(0.6);
   await field('radius2', '0.6', '0.6');
   expect((await stored(page))[0].steps[1]).toMatchObject({ drill: 'clusters', durationMs: 120000, params: { total: 60, radius2: 0.6 } });
   // Not a multiple of 3, or more than the waves hold: the field shows the last valid value again.
   await field('total', '61', '60');
   await field('total', '300', '60');
   // A spread past what the waves can use (big targets near the eye) is kept at that, and the field shows it.
-  await field('total', '15', '15');
+  await field('total', '9', '9');
   await field('distance', '7', '7');
   for (const key of ['radius1', 'radius2', 'radius3']) await field(key, '1', '1');
-  await field('spreadYawDeg', '35', '31.787');
-  await field('spreadYawDeg', '25', '25');
-  // Too narrow for 5 targets that big: refused.
-  await field('spreadYawDeg', '16', '25');
-  expect((await stored(page))[0].steps[1].params).toEqual({ total: 15, radius1: 1, radius2: 1, radius3: 1, distance: 7, spreadYawDeg: 25, spreadPitchDeg: 13 });
+  await field('spreadYawDeg', '35', '24.969');
+  await field('spreadYawDeg', '20', '20');
+  // Too narrow for 3 targets that big: refused.
+  await field('spreadYawDeg', '16', '20');
+  const kept = (await stored(page))[0].steps[1].params as ClustersParams;
+  expect(kept).toMatchObject({ total: 9, radius1: 1, radius2: 1, radius3: 1, distance: 7, spreadYawDeg: 20 });
+  // The pitch spread is reduced to what the waves can use, never past the wall.
+  expect(kept.spreadPitchDeg).toBeLessThan(9);
   // To a timed drill: its own default length, editable again.
   await page.getByTestId('step-1-drill').selectOption('precision');
   await expect(page.getByTestId('step-1-seconds')).toHaveValue('30');

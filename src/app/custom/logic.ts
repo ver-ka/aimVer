@@ -10,7 +10,18 @@ import {
   type Preset,
   type Step,
 } from '../../preset';
-import { DEFAULT_PARAMS, DEFAULT_SHRINK_LIFETIME_MS, MODIFIER_BOUNDS, PARAM_BOUNDS, type DrillId, type Modifiers, type ParamBound } from '../../sim';
+import {
+  DEFAULT_PARAMS,
+  DEFAULT_SHRINK_LIFETIME_MS,
+  MODIFIER_BOUNDS,
+  PARAM_BOUNDS,
+  clustersFit,
+  resolveParams,
+  type ClustersParams,
+  type DrillId,
+  type Modifiers,
+  type ParamBound,
+} from '../../sim';
 
 /** Every function here returns a new preset or list and never mutates its argument; a refusal returns the argument itself. */
 
@@ -110,6 +121,39 @@ export function setStepParam(p: Preset, index: number, key: string, value: numbe
   const kept = (repaired.params as unknown as Record<string, number>)[key];
   if (inBound(value, bound) && kept !== value && !(reducedOnly(s, key) && kept < value)) return p;
   return replaceStep(p, index, repaired, now);
+}
+
+/** Sizes and distance are edited to this many decimals (the field shows 3). */
+const FIELD_STEP = 1000;
+
+/**
+ * The largest value a clusters field takes beside the step's other values (`params`, which fit): its
+ * bound, or below it where the waves would no longer fit (setStepParam refuses those). Kills in whole
+ * multiples of 3; sizes and distance to 3 decimals, found by halving between the value now and the
+ * bound. A spread: the most its waves can use, which any larger one is reduced to.
+ */
+export function clustersFieldMax(params: ClustersParams, key: keyof ClustersParams): number {
+  const b = PARAM_BOUNDS.clusters[key];
+  if (key === 'spreadYawDeg' || key === 'spreadPitchDeg') {
+    return Math.floor(resolveParams('clusters', { ...params, [key]: b.max })[key] * FIELD_STEP) / FIELD_STEP;
+  }
+  const fits = (v: number): boolean => clustersFit({ ...params, [key]: v });
+  if (fits(b.max)) return b.max;
+  if (key === 'total') {
+    const step = b.multipleOf ?? 1;
+    let v = b.max;
+    while (v - step >= b.min && !fits(v)) v -= step;
+    return v;
+  }
+  let lo = Math.floor(params[key] * FIELD_STEP);
+  let hi = Math.round(b.max * FIELD_STEP);
+  if (!fits(lo / FIELD_STEP)) return params[key];
+  while (hi - lo > 1) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (fits(mid / FIELD_STEP)) lo = mid;
+    else hi = mid;
+  }
+  return lo / FIELD_STEP;
 }
 
 export function resetStepParam(p: Preset, index: number, key: string, now: string): Preset {

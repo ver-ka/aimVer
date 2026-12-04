@@ -15,8 +15,13 @@ export function NumberField({
   parse,
   onCommit,
   disabled = false,
+  min,
+  max,
 }: {
   label?: string;
+  /** The range the field takes, as the input's min and max attributes. */
+  min?: number;
+  max?: number;
   /** Shown but fixed (a value that cannot change here). */
   disabled?: boolean;
   /** Accessible name for a field with no visible label. */
@@ -36,6 +41,8 @@ export function NumberField({
         data-testid={testId}
         value={shown}
         disabled={disabled || value === null}
+        min={min}
+        max={max}
         onFocus={() => setText(value === null ? '' : format(value))}
         onChange={(e) => {
           setText(e.target.value);
