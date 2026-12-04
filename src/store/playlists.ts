@@ -63,22 +63,28 @@ export function savePlaylist(result: PlaylistResult, runs: readonly { summary: R
 
 /**
  * Writes playlists pulled from the account into the playlists store only. An id already stored is
- * left alone, and so is a playlist any of whose step runs is not stored: a playlist never points at
- * missing runs (preflight N20), so pull the runs in first. True once written.
+ * left alone. A playlist any of whose step runs is not stored is skipped: a playlist never points at
+ * missing runs (preflight N20), so pull the runs in first. Answers the ids skipped for that reason
+ * (to try again once their runs land), or null when nothing could be written.
  */
-export function putPlaylists(list: readonly PlaylistResult[]): Promise<boolean> {
-  if (list.length === 0) return Promise.resolve(true);
-  return withDb(false, async (db) => {
+export function putPlaylists(list: readonly PlaylistResult[]): Promise<string[] | null> {
+  if (list.length === 0) return Promise.resolve([]);
+  return withDb<string[] | null>(null, async (db) => {
     const tx = db.transaction([RUNS, PLAYLISTS], 'readwrite');
     const finished = done(tx);
     finished.catch(() => undefined);
+    const skipped: string[] = [];
     try {
       const playlists = tx.objectStore(PLAYLISTS);
       const [runIds, stored] = await Promise.all([wrap(tx.objectStore(RUNS).getAllKeys()), wrap(playlists.getAllKeys())]);
       const runs = new Set(runIds);
       const have = new Set(stored);
       for (const p of list) {
-        if (have.has(p.id) || !Array.isArray(p.steps) || !p.steps.every((s) => runs.has(s.runId))) continue;
+        if (have.has(p.id)) continue;
+        if (!Array.isArray(p.steps) || !p.steps.every((s) => runs.has(s.runId))) {
+          skipped.push(p.id);
+          continue;
+        }
         have.add(p.id);
         playlists.put(p);
       }
@@ -91,7 +97,7 @@ export function putPlaylists(list: readonly PlaylistResult[]): Promise<boolean> 
       throw e;
     }
     await finished;
-    return true;
+    return skipped;
   });
 }
 

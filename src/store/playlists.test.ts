@@ -259,19 +259,25 @@ describe('pulled playlists (putPlaylists)', () => {
   it('adds a playlist whose runs are stored, and leaves an existing id alone', async () => {
     await save('a', 1, [1000, 5]);
     await putSummaries(stepRuns('b', 2));
-    expect(await putPlaylists([result('a', 1, [1, 1], { presetName: 'pulled' }), result('b', 2, [3000, 7])])).toBe(true);
+    expect(await putPlaylists([result('a', 1, [1, 1], { presetName: 'pulled' }), result('b', 2, [3000, 7])])).toEqual([]);
     const got = await listPlaylists();
     expect(got).toEqual([result('b', 2, [3000, 7]), result('a', 1, [1000, 5])]);
   });
 
   it('never stores a playlist that would point at missing runs (N20)', async () => {
     await putSummaries(stepRuns('c', 3).slice(0, 1));
-    expect(await putPlaylists([result('c', 3, [1, 1]), result('d', 4, [1, 1])])).toBe(true);
+    expect(await putPlaylists([result('c', 3, [1, 1]), result('d', 4, [1, 1])])).toEqual(['c', 'd']);
     expect(await listPlaylists()).toEqual([]);
     // Once its runs have landed, the same playlist goes in.
     await putSummaries(stepRuns('c', 3));
-    await putPlaylists([result('c', 3, [1, 1])]);
+    expect(await putPlaylists([result('c', 3, [1, 1])])).toEqual([]);
     expect((await listPlaylists()).map((p) => p.id)).toEqual(['c']);
+  });
+
+  it('an empty list answers no skips; a failure answers null', async () => {
+    expect(await putPlaylists([])).toEqual([]);
+    vi.stubGlobal('indexedDB', { open: () => { throw new Error('no db'); } });
+    expect(await putPlaylists([result('a', 1, [1, 1])])).toBeNull();
   });
 
   it('writes no runs or logs', async () => {

@@ -383,7 +383,7 @@ describe('pulled summaries (putSummaries)', () => {
       result: null, mouseId: 'm', dpi: 800, raw: true, gameId: null,
     };
     expect(await putSummaries([summary(1)])).toBe(true);
-    expect(await putPlaylists([play])).toBe(true);
+    expect(await putPlaylists([play])).toEqual([]);
     expect(await putFinderSessions([session])).toBe(true);
     expect(await saveBlockLog('fs-w', { cfg: { seed: 1 } as never, n: 0, t: new Float64Array(0), dx: new Int32Array(0), dy: new Int32Array(0), kind: new Uint8Array(0) })).toBe(true);
     expect(await deleteFinderSessions(['fs'])).toBe(true);

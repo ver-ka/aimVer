@@ -9,10 +9,12 @@ import {
   TOMBSTONE_KEEP_MS,
   groupDocs,
   mergePresets,
+  playlistsToSend,
   pruneKeys,
   runsToSend,
   settingsWinner,
   summaryOfRow,
+  timeOf,
   toStore,
   toUpload,
   tombstones,
@@ -20,6 +22,7 @@ import {
 
 const T0 = Date.UTC(2026, 11, 1);
 const iso = (s: number): string => new Date(T0 + s * 1000).toISOString();
+const NONE: ReadonlyMap<string, string> = new Map();
 const uuid = (i: number): string => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`;
 
 function doc(kind: Doc['kind'], id: string, data: unknown, changedAt: string): Doc {
@@ -78,6 +81,12 @@ describe('settingsWinner', () => {
     expect(settingsWinner(iso(5), doc('settings', 'settings', {}, '2026-12-01T00:00:05.000900+00:00'))).toBe('same');
   });
 
+  it('an unreadable time never makes this device upload over the account', () => {
+    expect(settingsWinner(iso(9), doc('settings', 'settings', {}, 'garbage'))).toBe('same');
+    expect(settingsWinner('garbage', settings(5))).toBe('take');
+    expect(settingsWinner('garbage', null)).toBe('upload');
+  });
+
   it('a tombstone or a doc with no settings object counts as none', () => {
     expect(settingsWinner(null, tomb('settings', 'settings', iso(5)))).toBe('upload');
     expect(settingsWinner(null, doc('settings', 'settings', 'junk', iso(5)))).toBe('upload');
@@ -89,7 +98,7 @@ describe('mergePresets', () => {
   it('a preset only on the account is added; one only here goes up', () => {
     const mine = preset('a', 1);
     const theirs = preset('b', 2);
-    const m = mergePresets([mine], [presetDoc(theirs)]);
+    const m = mergePresets([mine], [presetDoc(theirs)], NONE, 'u1');
     expect(m.next).toEqual([mine, theirs]);
     expect(m.upload).toEqual([mine]);
     expect(m.overflow).toEqual([]);
@@ -98,20 +107,43 @@ describe('mergePresets', () => {
   it('on both, the newer updatedAt wins: the account copy is taken, a newer local copy goes up', () => {
     const older = preset('a', 1, { name: 'old' });
     const newer = preset('a', 2, { name: 'new' });
-    expect(mergePresets([older], [presetDoc(newer)])).toEqual({ next: [newer], upload: [], overflow: [] });
-    expect(mergePresets([newer], [presetDoc(older)])).toEqual({ next: [newer], upload: [newer], overflow: [] });
+    expect(mergePresets([older], [presetDoc(newer)], NONE, 'u1')).toEqual({ next: [newer], upload: [], overflow: [] });
+    expect(mergePresets([newer], [presetDoc(older)], NONE, 'u1')).toEqual({ next: [newer], upload: [newer], overflow: [] });
   });
 
   it('the same copy on both stays and does not go up', () => {
     const p = preset('a', 1);
-    expect(mergePresets([p], [presetDoc(p)])).toEqual({ next: [p], upload: [], overflow: [] });
+    expect(mergePresets([p], [presetDoc(p)], NONE, 'u1')).toEqual({ next: [p], upload: [], overflow: [] });
   });
 
   it('a tombstone newer than the local copy removes it; an older one does not, and the copy goes up', () => {
     const p = preset('a', 5);
-    expect(mergePresets([p], [tomb('preset', 'a', iso(6))])).toEqual({ next: [], upload: [], overflow: [] });
-    expect(mergePresets([p], [tomb('preset', 'a', iso(4))])).toEqual({ next: [p], upload: [p], overflow: [] });
-    expect(mergePresets([], [tomb('preset', 'a', iso(4))]).next).toEqual([]);
+    expect(mergePresets([p], [tomb('preset', 'a', iso(6))], NONE, 'u1')).toEqual({ next: [], upload: [], overflow: [] });
+    expect(mergePresets([p], [tomb('preset', 'a', iso(4))], NONE, 'u1')).toEqual({ next: [p], upload: [p], overflow: [] });
+    expect(mergePresets([], [tomb('preset', 'a', iso(4))], NONE, 'u1').next).toEqual([]);
+  });
+
+  it('a tombstone with an unreadable time never removes the local copy', () => {
+    const p = preset('a', 5);
+    expect(mergePresets([p], [tomb('preset', 'a', 'garbage')], NONE, 'u1').next).toEqual([p]);
+  });
+
+  it("another account's preset is kept here but never uploaded to this one", () => {
+    const fromA = preset('a', 1);
+    const mine = preset('b', 1);
+    const synced = new Map([['a', 'userA']]);
+    const forB = mergePresets([fromA, mine], [], synced, 'userB');
+    expect(forB.next).toEqual([fromA, mine]);
+    expect(forB.upload).toEqual([mine]);
+    expect(mergePresets([fromA, mine], [], synced, 'userA').upload).toEqual([fromA, mine]);
+  });
+
+  it('a pulled preset with no dates takes the doc time, written as toISOString writes it', () => {
+    const bare: Partial<Preset> = preset('a', 1);
+    delete bare.createdAt;
+    delete bare.updatedAt;
+    const m = mergePresets([], [doc('preset', 'a', bare, '2026-12-01T00:00:07.123456+00:00')], NONE, 'u1');
+    expect(m.next[0].updatedAt).toBe('2026-12-01T00:00:07.123Z');
   });
 
   it('pulled presets pass through repairPreset: broken ones and built-in ids are skipped', () => {
@@ -119,7 +151,7 @@ describe('mergePresets', () => {
       doc('preset', 'x', { name: 'no steps', steps: [] }, iso(1)),
       doc('preset', BUILTIN_PRESETS[0].id, BUILTIN_PRESETS[0], iso(1)),
       doc('preset', 'y', { ...preset('y', 1), name: '  spaced  ', id: 'other' }, iso(1)),
-    ]);
+    ], NONE, 'u1');
     expect(m.next.map((p) => [p.id, p.name])).toEqual([['y', 'spaced']]);
   });
 
@@ -128,7 +160,7 @@ describe('mergePresets', () => {
     // Local presets are the even seconds 0..58, account ones the odd: the 10 oldest are 0..9.
     const local = Array.from({ length: 30 }, (_, i) => preset(`l${i}`, 2 * i));
     const account = Array.from({ length: 30 }, (_, i) => presetDoc(preset(`a${i}`, 2 * i + 1)));
-    const m = mergePresets(local, account);
+    const m = mergePresets(local, account, NONE, 'u1');
     expect(m.next).toHaveLength(50);
     const cut = [...local.slice(0, 5).map((p) => p.id), ...account.slice(0, 5).map((d) => d.id)];
     expect([...m.overflow].sort()).toEqual([...cut].sort());
@@ -138,7 +170,7 @@ describe('mergePresets', () => {
   });
 
   it('keeps the local order and appends the account presets, oldest made first', () => {
-    const m = mergePresets([preset('z', 3), preset('a', 1)], [presetDoc(preset('n2', 9, { createdAt: iso(8) })), presetDoc(preset('n1', 9, { createdAt: iso(7) }))]);
+    const m = mergePresets([preset('z', 3), preset('a', 1)], [presetDoc(preset('n2', 9, { createdAt: iso(8) })), presetDoc(preset('n1', 9, { createdAt: iso(7) }))], NONE, 'u1');
     expect(m.next.map((p) => p.id)).toEqual(['z', 'a', 'n1', 'n2']);
   });
 });
@@ -158,6 +190,29 @@ describe('toUpload and toStore', () => {
 
   it('toStore returns only the ids the device lacks, each once', () => {
     expect(toStore([...items, { id: 'c' }], new Set(['a']))).toEqual([{ id: 'b' }, { id: 'c' }]);
+  });
+});
+
+describe('timeOf', () => {
+  it('reads the spellings Postgres and toISOString write as one instant', () => {
+    const t = Date.UTC(2026, 11, 1, 0, 0, 7, 123);
+    for (const x of [
+      '2026-12-01T00:00:07.123Z',
+      '2026-12-01T00:00:07.123456+00:00',
+      '2026-12-01 00:00:07.123456+00',
+      '2026-12-01T00:00:07.1239+0000',
+      '2026-12-01T05:30:07.123+05:30',
+      '2026-11-30T16:00:07.123-08:00',
+      '2026-12-01t00:00:07.123z',
+    ]) expect(timeOf(x), x).toBe(t);
+    expect(timeOf('2026-12-01T00:00:07+00:00')).toBe(t - 123);
+    expect(timeOf('2026-12-01T00:00Z')).toBe(t - 7123);
+    expect(timeOf('2026-12-01T00:00:07.1')).toBe(t - 23);
+  });
+
+  it('is NaN only for what is not a time', () => {
+    for (const x of ['', 'garbage', '2026-12-01', '2026-13-01T00:00:00Z', '2026-12-01T00:00:00+0', 'Mon, 01 Dec 2026 00:00:00 GMT']) expect(timeOf(x), x).toBeNaN();
+    expect(timeOf(null as unknown as string)).toBeNaN();
   });
 });
 
@@ -187,6 +242,17 @@ describe('runs', () => {
     expect(summaryOfRow(row({ ...summary(1), at: 'yesterday' }))).toBeNull();
     expect(summaryOfRow(row({ ...summary(1), drill: 'nope' }))).toBeNull();
     expect(summaryOfRow(row(null))).toBeNull();
+  });
+});
+
+describe('playlistsToSend', () => {
+  it('a playlist goes up only when every step run can go up', () => {
+    const ok = playlist('l1', 1);
+    const legacy = { ...playlist('l2', 2), steps: [{ ...playlist('l2', 2).steps[0], runId: 'run-7' }] };
+    const empty = { ...playlist('l3', 3), steps: [] };
+    const piped = playlist('l|4', 4);
+    const sendable = new Set(runsToSend([summary(1), summary(7, { id: 'run-7' })]).map((r) => r.id));
+    expect(playlistsToSend([ok, legacy, empty, piped], sendable)).toEqual([ok]);
   });
 });
 
@@ -256,6 +322,21 @@ describe('tombstones and pruning', () => {
     const now = T0 + TOMBSTONE_KEEP_MS + 10_000;
     const keys = pruneKeys([tomb('preset', 'old', iso(9)), tomb('finder', 'edge', iso(10)), tomb('preset', 'new', iso(11))], now);
     expect(keys).toEqual([{ kind: 'preset', id: 'old' }]);
+  });
+
+  it('a tombstone whose time cannot be read is never pruned', () => {
+    expect(pruneKeys([tomb('preset', 'p', 'garbage')], T0 + 10 * TOMBSTONE_KEEP_MS)).toEqual([]);
+  });
+
+  it('a key judged by its last doc: an old tombstone replaced by a live doc is not pruned', () => {
+    const now = T0 + TOMBSTONE_KEEP_MS + 1000 * 1000;
+    expect(pruneKeys([tomb('preset', 'p', iso(0)), presetDoc(preset('p', 999))], now)).toEqual([]);
+  });
+
+  it('a key given twice counts once toward the cap and never pushes a distinct newer doc out', () => {
+    const live = Array.from({ length: FINDER_KEEP }, (_, i) => doc('finder', `f${i}`, finder(`f${i}`, i), iso(1)));
+    const again = doc('finder', 'f9', finder('f9', 9), iso(2));
+    expect(pruneKeys([...live, again], T0 + 1000 * 1000)).toEqual([]);
   });
 
   it('tombstones do not count toward the finder cap', () => {

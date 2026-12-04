@@ -5,7 +5,8 @@
 // The order a pull is applied in matters: runs first (putSummaries), then playlists (putPlaylists
 // skips one whose runs are not stored, preflight N20). Every row a pull writes, and every row the
 // account already holds that is also here, is recorded with markSynced (preflight S11), so toUpload
-// never hands it to another account.
+// and mergePresets never hand it to another account. Preset ids are recorded too: a preset that came
+// from (or went up to) one account is never uploaded to another.
 
 import { parseRunSummary } from '../account/summary';
 import type { Doc, DocKind, RunRow } from '../account/backend';
@@ -21,24 +22,45 @@ export const TOMBSTONE_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 
 const builtinIds = new Set(BUILTIN_PRESETS.map((p) => p.id));
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-/** An instant from an ISO time in any spelling (`Z` or `+00:00`, any fraction); an unreadable one is the earliest. */
-const ms = (iso: string): number => {
-  const t = Date.parse(iso);
-  return Number.isFinite(t) ? t : -Infinity;
+/** Date, time (seconds optional), fraction (any digits), zone (`Z`, `±hh`, `±hhmm`, `±hh:mm`, or none for UTC). */
+const TIME = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::(\d{2}))?(?:\.(\d+))?(Z|[+-]\d{2}(?::?\d{2})?)?$/i;
+
+/**
+ * The instant of a time as the server or this app writes it, in milliseconds; NaN only for a time
+ * that is not one. Postgres writes `+00:00` (or `+00`) and microseconds, and Date.parse is only
+ * guaranteed on the ECMAScript form (WebKit may refuse 6 fraction digits), so the time is rewritten
+ * in that form first: `T`, seconds, the fraction cut to 3 digits, the zone as `Z` or `±hh:mm`.
+ */
+export function timeOf(x: string): number {
+  const m = typeof x === 'string' ? TIME.exec(x.trim()) : null;
+  if (m === null) return NaN;
+  const [, date, hm, sec = '00', frac = '', zone = 'Z'] = m;
+  const z = zone.toUpperCase() === 'Z' ? 'Z' : zone.length === 3 ? `${zone}:00` : zone.length === 5 ? `${zone.slice(0, 3)}:${zone.slice(3)}` : zone;
+  const t = Date.parse(`${date}T${hm}:${sec}.${(frac + '000').slice(0, 3)}${z}`);
+  return Number.isFinite(t) ? t : NaN;
+}
+
+/** For ordering: an unreadable time is the earliest, so it never wins over a readable one. */
+const ms = (x: string): number => {
+  const t = timeOf(x);
+  return Number.isNaN(t) ? -Infinity : t;
 };
 
 /**
  * Whether this device takes the account's settings, uploads its own, or has the same.
  * `localChangedAt` null: this device's settings were never synced. Then the account's doc wins when
  * there is one, else upload. Afterwards the later changedAt wins. A tombstone, or a doc whose data is
- * not an object, counts as no settings.
+ * not an object, counts as no settings. An unreadable time never sends this device's settings over the
+ * account's: an unreadable local time counts as never synced (take), an unreadable account time
+ * against a readable local one changes nothing (same).
  */
 export function settingsWinner(localChangedAt: string | null, account: Doc | null): 'take' | 'upload' | 'same' {
   const live = account !== null && !account.deleted && isObj(account.data) ? account : null;
-  if (localChangedAt === null) return live ? 'take' : 'upload';
+  const mine = localChangedAt === null ? NaN : timeOf(localChangedAt);
+  if (Number.isNaN(mine)) return live ? 'take' : 'upload';
   if (live === null) return 'upload';
-  const mine = ms(localChangedAt);
-  const theirs = ms(live.changedAt);
+  const theirs = timeOf(live.changedAt);
+  if (Number.isNaN(theirs)) return 'same';
   return mine > theirs ? 'upload' : theirs > mine ? 'take' : 'same';
 }
 
@@ -48,14 +70,25 @@ export function settingsWinner(localChangedAt: string | null, account: Doc | nul
  * Pulled presets pass through repairPreset under their doc id (an unreadable one, or a built-in id, is
  * skipped). `next` keeps the local order, the account's new presets after it, oldest made first.
  * `upload` is not cut: a local preset the cap drops from this device still goes up (preflight N27).
+ * As toUpload, a local preset recorded as synced to a different account (`syncedTo`) is never in
+ * `upload` for `userId`; it stays on this device. A time that cannot be read counts as the earliest,
+ * so an unreadable tombstone never removes a local preset.
  * On a later pull, given only that pull's docs, `upload` means nothing: changes made here are already
  * queued as they happen.
  */
-export function mergePresets(local: readonly Preset[], account: readonly Doc[], max: number = MAX_PRESETS): { next: Preset[]; upload: Preset[]; overflow: string[] } {
+export function mergePresets(
+  local: readonly Preset[],
+  account: readonly Doc[],
+  syncedTo: ReadonlyMap<string, string>,
+  userId: string,
+  max: number = MAX_PRESETS,
+): { next: Preset[]; upload: Preset[]; overflow: string[] } {
   const theirs = new Map<string, { preset: Preset | null; at: number }>();
   for (const d of account) {
     if (d.kind !== 'preset' || builtinIds.has(d.id)) continue;
-    const preset = d.deleted ? null : repairPreset(d.data, d.id, d.changedAt);
+    // A date the preset lacks falls back to when the doc changed, written as toISOString writes it.
+    const changed = timeOf(d.changedAt);
+    const preset = d.deleted ? null : repairPreset(d.data, d.id, new Date(Number.isNaN(changed) ? 0 : changed).toISOString());
     if (!d.deleted && preset === null) continue;
     const at = preset ? ms(preset.updatedAt) : ms(d.changedAt);
     const seen = theirs.get(d.id);
@@ -75,7 +108,8 @@ export function mergePresets(local: readonly Preset[], account: readonly Doc[], 
       continue;
     }
     merged.push(p);
-    if (t === undefined || t.preset === null || at > t.at) upload.push(p);
+    const theirsOrNone = t === undefined || t.preset === null || at > t.at;
+    if (theirsOrNone && (syncedTo.get(p.id) ?? userId) === userId) upload.push(p);
   }
   const added: Preset[] = [];
   for (const [id, t] of theirs) if (!mine.has(id) && t.preset) added.push(t.preset);
@@ -120,6 +154,15 @@ export function runsToSend(local: readonly RunSummary[]): RunSummary[] {
 }
 
 /**
+ * The local playlists that can go up: every step's run can go up too (its id is in `sendableRunIds`,
+ * the ids runsToSend kept), so the account never holds a playlist pointing at runs it lacks. One
+ * with no steps, or an id holding `|` (the pull cursor's separator), stays local.
+ */
+export function playlistsToSend(local: readonly PlaylistResult[], sendableRunIds: ReadonlySet<string>): PlaylistResult[] {
+  return local.filter((p) => !p.id.includes('|') && Array.isArray(p.steps) && p.steps.length > 0 && p.steps.every((s) => sendableRunIds.has(s.runId)));
+}
+
+/**
  * A pulled run as the local store keeps it, or null to skip. The database writes `at` as
  * `+00:00`, maybe with microseconds; it is written again as toISOString writes it before
  * parseRunSummary. A row with no rules stays one of older rules.
@@ -127,8 +170,8 @@ export function runsToSend(local: readonly RunSummary[]): RunSummary[] {
 export function summaryOfRow(row: RunRow): RunSummary | null {
   const s: unknown = row.summary;
   if (!isObj(s) || typeof s.at !== 'string') return null;
-  const at = Date.parse(s.at);
-  if (!Number.isFinite(at)) return null;
+  const at = timeOf(s.at);
+  if (Number.isNaN(at)) return null;
   return parseRunSummary({ ...s, at: new Date(at).toISOString() });
 }
 
@@ -159,14 +202,24 @@ export interface PulledDocs {
   finderDeleted: string[];
   /** Live playlists of a readable shape (toStore, then putPlaylists after the runs). */
   playlists: PlaylistResult[];
-  /** Every id of each kind the account sent, tombstones and unreadable docs included: toUpload's `accountIds`. */
+  /**
+   * Every id of each kind the account sent: toUpload's `accountIds`. Tombstones count, so a session
+   * deleted on the account is not sent back. Docs this app cannot read count too, on purpose: the key
+   * is taken on the account, and a local copy is not pushed over a doc that may be newer than this
+   * code understands (a later app version's shape). The local copy stays here either way.
+   */
   ids: Record<DocKind, Set<string>>;
 }
 
-/** Sorts pulled docs by kind. Pages come in update order, so a later doc of the same key replaces an earlier one. */
-export function groupDocs(docs: readonly Doc[]): PulledDocs {
+/** One doc per (kind, id): the last given. Pages come in update order, so the last is the newest. */
+function latestByKey(docs: readonly Doc[]): Doc[] {
   const last = new Map<string, Doc>();
   for (const d of docs) last.set(`${d.kind}:${d.id}`, d);
+  return [...last.values()];
+}
+
+/** Sorts pulled docs by kind; a later doc of the same key replaces an earlier one (latestByKey). */
+export function groupDocs(docs: readonly Doc[]): PulledDocs {
   const out: PulledDocs = {
     settings: null,
     presets: [],
@@ -175,7 +228,7 @@ export function groupDocs(docs: readonly Doc[]): PulledDocs {
     playlists: [],
     ids: { settings: new Set(), finder: new Set(), preset: new Set(), playlist: new Set() },
   };
-  for (const d of last.values()) {
+  for (const d of latestByKey(docs)) {
     out.ids[d.kind]?.add(d.id);
     if (d.kind === 'settings') {
       if (!d.deleted && isObj(d.data) && (out.settings === null || ms(d.changedAt) >= ms(out.settings.changedAt))) out.settings = d;
@@ -206,16 +259,21 @@ function playedAt(d: Doc): number {
 }
 
 /**
- * The docs to delete from the server (deleteDocs), given every doc the account holds: live finder
- * sessions past the newest FINDER_KEEP, playlist plays past the newest PLAYLIST_KEEP, and tombstones
- * older than TOMBSTONE_KEEP_MS at `nowMs`. In the order given.
+ * The docs to delete from the server (deleteDocs), given every doc the account holds, one per key
+ * (latestByKey: a key given twice is judged by its last doc and counted once): live finder sessions
+ * past the newest FINDER_KEEP, playlist plays past the newest PLAYLIST_KEEP, and tombstones older than
+ * TOMBSTONE_KEEP_MS at `nowMs`. A tombstone whose time cannot be read is kept. In the order given.
  */
 export function pruneKeys(docs: readonly Doc[], nowMs: number): Pick<Doc, 'kind' | 'id'>[] {
+  const latest = latestByKey(docs);
   const drop = new Set<Doc>();
-  for (const d of docs) if (d.deleted && nowMs - ms(d.changedAt) > TOMBSTONE_KEEP_MS) drop.add(d);
+  for (const d of latest) {
+    const t = timeOf(d.changedAt);
+    if (d.deleted && !Number.isNaN(t) && nowMs - t > TOMBSTONE_KEEP_MS) drop.add(d);
+  }
   for (const [kind, keep] of [['finder', FINDER_KEEP], ['playlist', PLAYLIST_KEEP]] as const) {
-    const live = docs.filter((d) => d.kind === kind && !d.deleted).sort((a, b) => playedAt(b) - playedAt(a) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const live = latest.filter((d) => d.kind === kind && !d.deleted).sort((a, b) => playedAt(b) - playedAt(a) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     for (const d of live.slice(keep)) drop.add(d);
   }
-  return docs.filter((d) => drop.has(d)).map((d) => ({ kind: d.kind, id: d.id }));
+  return latest.filter((d) => drop.has(d)).map((d) => ({ kind: d.kind, id: d.id }));
 }
