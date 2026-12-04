@@ -16,6 +16,7 @@ Today the click on the start overlay locks the mouse and starts the clock at onc
 - Every drill and every step of a playlist starts this way. R / Tab restart returns to the free-aim state (the mouse stays locked); Esc and losing the lock behave as they do today for a run that has not started (back to the overlay, nothing saved).
 - While waiting: the HUD shows its starting values; a small centred label `shoot` (first shot) or the countdown number marks the state. No sentences.
 - Replay and analysis stay exact: free-aim moves are applied and logged at run time 0 (time is frozen until the start), so `replay(log)` and `analyzeRun(log)` reproduce the run with its starting aim. No change to the log format, scoring or rules of any drill; `RULES_VERSION` stays 5. Existing stored logs replay unchanged.
+- Kill-time statistics (mean kill time, consistency) leave out the first kill's gap when that kill happened at run time 0 (an opening shot, a 0 ms gap); scores and replay are unchanged.
 - Input latency and the render loop stay as they are: drawing continues while waiting; no per-frame allocation.
 
 ## Non-goals

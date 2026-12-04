@@ -247,6 +247,72 @@ describe('a run started from free aim', () => {
       expect(an.clicks[0], drill).toMatchObject({ t: 0, hit: true });
     }
   });
+
+  /** Free aim at 0, then a hit on the first listed target at each of `hitAt` (0 is the opening shot). */
+  function hitsLog(cfg: RunConfig, hitAt: number[]): { log: RunLog; live: ReturnType<Run['result']> } {
+    const run = new Run(cfg);
+    const w = new LogWriter(cfg);
+    run.move(0, 2500, -800);
+    w.move(0, 2500, -800);
+    for (const t of hitAt) {
+      const tg = run.targets()[0];
+      const a = anglesTo(tg.x, tg.y, tg.z);
+      const dx = Math.round(-(a.yaw - run.aim.yaw) / cfg.degPerCount);
+      const dy = Math.round(-(a.pitch - run.aim.pitch) / cfg.degPerCount);
+      run.move(t, dx, dy);
+      w.move(t, dx, dy);
+      run.down(t);
+      w.down(t);
+    }
+    run.advance(cfg.durationMs);
+    return { log: w.finish(), live: run.result() };
+  }
+
+  it.each(['gridshot', 'precision', 'clusters'] as const)('%s: an opening kill at 0 is left out of the kill-time numbers, the score is not', (drill) => {
+    const cfg: RunConfig = { drill, seed: 9, durationMs: 4000, degPerCount: 0.01 };
+    const { log, live } = hitsLog(cfg, [0, 300, 700, 1300, 1500]);
+    const a = analyzeRun(log);
+    expect(a.result).toEqual(live);
+    expect(replay(log)).toEqual(live);
+    expect(live.hits).toBe(5);
+    // Every hit is still listed, the opening one with its 0 ms gap.
+    expect(a.kills.map((k) => k.t)).toEqual([0, 300, 700, 1300, 1500]);
+    expect(a.kills.map((k) => k.gapMs)).toEqual([0, 300, 400, 600, 200]);
+    const timed = [300, 400, 600, 200];
+    expect(a.meanKillMs).toBeCloseTo(sum(timed) / 4, 9);
+    expect(a.consistency).toBeCloseTo(consistencyOf(timed)!, 12);
+    // Kills a second count every hit, over the run as it ran.
+    expect(a.killsPerSec).toBeCloseTo(5 / (live.endedAtMs / 1000), 12);
+    checkInvariants(log, a);
+  });
+
+  it('an opening kill alone leaves no kill time and no consistency', () => {
+    const cfg: RunConfig = { drill: 'gridshot', seed: 9, durationMs: 3000, degPerCount: 0.01 };
+    const { log } = hitsLog(cfg, [0]);
+    const a = analyzeRun(log);
+    expect(a.kills).toEqual([{ t: 0, gapMs: 0, flickMs: null }]);
+    expect(a.meanKillMs).toBeNull();
+    expect(a.consistency).toBeNull();
+    expect(a.killsPerSec).toBeCloseTo(1 / 3, 12);
+  });
+
+  it('a first kill after run time 0 keeps its gap', () => {
+    const cfg: RunConfig = { drill: 'gridshot', seed: 9, durationMs: 3000, degPerCount: 0.01 };
+    const { log } = hitsLog(cfg, [1, 401, 1001]);
+    const a = analyzeRun(log);
+    expect(a.kills.map((k) => k.gapMs)).toEqual([1, 400, 600]);
+    expect(a.meanKillMs).toBeCloseTo(1001 / 3, 9);
+    expect(a.consistency).toBeCloseTo(consistencyOf([1, 400, 600])!, 12);
+  });
+
+  it('flicks: an opening hit at 0 is no flick, as before', () => {
+    const cfg: RunConfig = { drill: 'flicks', seed: 9, durationMs: 3000, degPerCount: 0.01 };
+    const { log } = hitsLog(cfg, [0, 350, 900]);
+    const a = analyzeRun(log);
+    expect(a.kills.map((k) => k.flickMs)).toEqual([null, 350, 550]);
+    expect(a.meanKillMs).toBeCloseTo(450, 9);
+    expect(a.consistency).toBeCloseTo(consistencyOf([350, 550])!, 12);
+  });
 });
 
 describe('tracking', () => {

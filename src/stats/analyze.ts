@@ -66,7 +66,8 @@ export interface RunAnalysis {
   endedAtMs: number;
   seconds: SecondStat[];
   /**
-   * Hit times (ms) and the gap since the previous hit or run start. `flickMs` (flicks only) is the
+   * Hit times (ms) and the gap since the previous hit or run start (every hit, a first one at run
+   * time 0 too, with gap 0; the kill-time numbers leave that one out). `flickMs` (flicks only) is the
    * time from the target's appearance to the hit, as the drill times a flick: an expired target's
    * lifetime is not counted in the next one. It is null for other drills and for the opening hit on
    * the centre target the aim starts on (the first hit, when no target expired before it).
@@ -77,12 +78,14 @@ export interface RunAnalysis {
   killsPerSec: number;
   /**
    * Mean kill gap, ms; flicks: mean flick time (the non-null `flickMs`, so without the opening hit).
-   * null if there are none.
+   * A first kill at run time 0 (an opening shot from free aim) is left out: its gap is 0 ms by
+   * construction. null if there are none.
    */
   meanKillMs: number | null;
   /**
-   * Monkeytype consistency 0..100 of kill gaps (gridshot, precision, clusters), flick times (flicks, without
-   * the opening hit) or per-second on-target % (tracking); null if fewer than 2 samples or a zero mean.
+   * Monkeytype consistency 0..100 of kill gaps (gridshot, precision, clusters; without a first kill at
+   * run time 0, as meanKillMs), flick times (flicks, without the opening hit) or per-second on-target %
+   * (tracking); null if fewer than 2 samples or a zero mean.
    */
   consistency: number | null;
   /** Mean of hypot(dx, dy) over hits, degrees (flicks: without the opening hit); null if none. */
@@ -321,7 +324,10 @@ export function analyzeRun(log: RunLog): RunAnalysis {
     kills.push({ t: k.t, gapMs: k.t - prev, flickMs: flicks && !opening ? k.t - k.spawnT : null });
     prev = k.t;
   });
-  const gaps = flicks ? kills.flatMap((k) => (k.flickMs === null ? [] : [k.flickMs])) : kills.map((k) => k.gapMs);
+  // An opening kill at run time 0 (the first shot that started a run from free aim) took no time: its
+  // 0 ms gap is left out of the kill-time numbers. Flicks leaves it out already (no flick time).
+  const timed = kills.length > 0 && kills[0].t === 0 ? kills.slice(1) : kills;
+  const gaps = flicks ? timed.flatMap((k) => (k.flickMs === null ? [] : [k.flickMs])) : timed.map((k) => k.gapMs);
   const meanKillMs = gaps.length === 0 ? null : gaps.reduce((a, b) => a + b, 0) / gaps.length;
   const killsPerSec = result.hits > 0 && result.endedAtMs > 0 ? result.hits / (result.endedAtMs / 1000) : 0;
 
