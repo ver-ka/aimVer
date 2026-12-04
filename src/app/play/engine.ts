@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { createSfx, type Sfx } from '../../audio/sfx';
-import type { SessionDeps, SessionStats } from '../../game/session';
+import type { SessionStats, TaskDeps } from '../../game/session';
 import { escapeLeaves, runVerticalFov } from '../../game/setup';
 import { createPointerLockInput, FakeInput, type InputSource, type LockResult } from '../../input';
 import { arenaDrawn, createArena, type Arena, type ArenaDrawn } from '../../render/arena';
@@ -232,7 +232,8 @@ export function elementsOrUnlock<K extends string>(
   return found;
 }
 
-export function sessionDeps(e: Engine, hud: SessionDeps['hud']): SessionDeps {
+/** A session's deps on this engine, with the page's HUD elements (a drill's, or any task's). */
+export function sessionDeps<H extends TaskDeps['hud']>(e: Engine, hud: H): TaskDeps & { hud: H } {
   return {
     input: e.input,
     arena: e.arena,

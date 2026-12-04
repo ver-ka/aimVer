@@ -23,7 +23,8 @@ const homeLink: React.CSSProperties = { display: 'inline-block', marginTop: 14, 
 
 /**
  * The arena canvas, the crosshair layer, the HUD, and the overlay or result view (`children`) above them.
- * `cue` is the start cue over the arena (see StartCue). `rKey` names what R does in the keys line.
+ * `cue` is the start cue over the arena (see StartCue). `rKey` names what R does in the keys line,
+ * `escKey` what Esc does (default: exit while playing, else home); null leaves the key out.
  */
 export function Stage({
   stage,
@@ -37,6 +38,7 @@ export function Stage({
   cue,
   children,
   rKey = 'restart',
+  escKey,
 }: {
   stage: RefObject<HTMLDivElement | null>;
   canvas: RefObject<HTMLCanvasElement | null>;
@@ -48,7 +50,8 @@ export function Stage({
   hud: ReactNode;
   cue?: ReactNode;
   children: ReactNode;
-  rKey?: string;
+  rKey?: string | null;
+  escKey?: string | null;
 }) {
   // The key line sits over the arena while playing and over the start overlay's wash, and follows the
   // sky in both (like the HUD); over the result panel it keeps the menu colours.
@@ -85,8 +88,18 @@ export function Stage({
           pointerEvents: 'none',
         }}
       >
-        <b style={keyStyle}>R</b> {rKey} &nbsp; <b style={keyStyle}>F</b> fullscreen &nbsp; <b style={keyStyle}>esc</b>{' '}
-        {view === 'playing' ? 'exit' : 'home'}
+        {rKey !== null && (
+          <>
+            <b style={keyStyle}>R</b> {rKey} &nbsp;{' '}
+          </>
+        )}
+        <b style={keyStyle}>F</b> fullscreen
+        {escKey !== null && (
+          <>
+            {' '}
+            &nbsp; <b style={keyStyle}>esc</b> {escKey ?? (view === 'playing' ? 'exit' : 'home')}
+          </>
+        )}
       </div>
     </div>
   );

@@ -161,3 +161,33 @@ export function StartCue({
     </div>
   );
 }
+
+/**
+ * The sens finder's HUD, in the drills' place and style: the warm-up's time left, or the block's place
+ * (`3 / 10`) and its flicks done (`7 / 20`). Never the sens. The session writes the numbers straight
+ * into `step` and `count`; both stay mounted (the count hidden in the warm-up), so their refs hold.
+ */
+export function FinderHud({
+  warmup,
+  step,
+  count,
+  hidden = false,
+}: {
+  warmup: boolean;
+  step: RefObject<HTMLElement | null>;
+  count: RefObject<HTMLElement | null>;
+  hidden?: boolean;
+}) {
+  return (
+    <div style={{ ...box, display: hidden ? 'none' : box.display }} data-testid="hud">
+      <div style={label}>
+        {warmup ? 'warm-up' : 'block'}
+        <b ref={step} style={value} data-testid="hud-step" />
+      </div>
+      <div style={{ ...label, display: warmup ? 'none' : undefined }}>
+        flicks
+        <b ref={count} style={value} data-testid="hud-count" />
+      </div>
+    </div>
+  );
+}
