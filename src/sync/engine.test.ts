@@ -28,7 +28,7 @@ import {
 } from '../store';
 import { getMeta, getStatus } from './db';
 import { SETTINGS_CHANGED_AT, SyncEngine, syncUserOf } from './engine';
-import { onRunStatus, type RunStatus } from './hooks';
+import { onLocal, onRunStatus, type RunStatus } from './hooks';
 import { SyncQueue } from './queue';
 
 const BOARD = { drill: 'gridshot', durationMs: 15000 } as const;
@@ -380,6 +380,83 @@ describe('sync engine: first sign-in', () => {
     expect(fakeRuns(b)).toHaveLength(0);
     expect(fakeRuns(a)).toHaveLength(3);
     expect(await listRuns()).toHaveLength(3);
+  });
+});
+
+describe('sync engine: catching up', () => {
+  it('runs played while signed out go up the next time the player signs in', async () => {
+    const uid = await player('discord', 'player');
+    const engine = engineOn();
+    engine.setUser(uid);
+    await engine.sync();
+    engine.setUser(null);
+    const offline = await localRun(4);
+    const session = finderSession('2026-11-05T00:00:00.000Z');
+    expect(await saveFinderSession(session)).toBe(true);
+    const p = preset('later', '2026-11-06T00:00:00.000Z');
+    localStorage.setItem(PRESETS_KEY, JSON.stringify([p]));
+    await engine.local({ kind: 'run', summary: offline, ticket: null });
+    expect(fakeRuns(uid)).toHaveLength(0);
+
+    engine.setUser(uid);
+    await engine.sync();
+    expect(fakeRuns(uid).map((r) => r.summary.id)).toEqual([offline.id]);
+    expect(fakeDocs(uid, 'finder').map((d) => d.id)).toEqual([session.id]);
+    expect(fakeDocs(uid, 'preset').map((d) => d.id)).toEqual([p.id]);
+    expect(await pending(uid)).toBe(0);
+    // Caught up once per sign-in: nothing is sent again.
+    clock.now += 61_000;
+    await engine.sync();
+    expect(fakeRuns(uid)).toHaveLength(1);
+  });
+
+  it('a first sign-in with 2000 local runs sends them in 4 requests', async () => {
+    expect(await putSummaries(Array.from({ length: 2000 }, (_, i) => accountSummary(i)))).toBe(true);
+    const uid = await player('discord', 'player');
+    let calls = 0;
+    const counting = Object.create(fake) as FakeBackend;
+    counting.pushRuns = (runs) => {
+      calls++;
+      return fake.pushRuns(runs);
+    };
+    const engine = engineOn(counting);
+    engine.setUser(uid);
+    await engine.sync();
+    expect(fakeRuns(uid)).toHaveLength(2000);
+    expect(calls).toBe(4);
+    expect(await pending(uid)).toBe(0);
+  }, 30_000);
+
+  it('a pull that wrote rows tells the pages; one that wrote none does not', async () => {
+    const uid = await player('discord', 'player');
+    const seen: string[] = [];
+    const off = onLocal((c) => seen.push(c.kind));
+    const engine = engineOn();
+    engine.setUser(uid);
+    await engine.sync();
+    expect(seen).toEqual([]);
+    fake.control.set({ runs: [accountRun(uid, accountSummary(1))] });
+    clock.now += 61_000;
+    await engine.sync();
+    expect(seen).toEqual(['pulled']);
+    clock.now += 61_000;
+    await engine.sync();
+    expect(seen).toEqual(['pulled']);
+    off();
+  });
+
+  it('a batch the account has no room for stops sending runs', async () => {
+    expect(await putSummaries(Array.from({ length: 600 }, (_, i) => accountSummary(i)))).toBe(true);
+    const uid = await player('discord', 'player');
+    let calls = 0;
+    const full = Object.create(fake) as FakeBackend;
+    full.pushRuns = async () => (calls++, { ok: false, error: 'quota' });
+    const engine = engineOn(full);
+    engine.setUser(uid);
+    await engine.sync();
+    expect(calls).toBe(1);
+    expect(await pending(uid)).toBe(0);
+    expect(await getMeta(`quota-run:${uid}`)).toBe(true);
   });
 });
 

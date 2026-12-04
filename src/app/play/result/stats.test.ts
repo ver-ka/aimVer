@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { formatScore } from '../../../game/setup';
 import { DRILL_IDS, LogWriter, Run, anglesTo, type DrillId } from '../../../sim';
 import { analyzeRun, type RunAnalysis } from '../../../stats';
-import { bestDiff, clockLabel, formatDiff, formatSignedDiff, lengthLabel, runLabel, scoreParts, secondaryStats } from './stats';
+import { bestDiff, boardText, clockLabel, formatDiff, formatSignedDiff, lengthLabel, runLabel, scoreParts, secondaryStats } from './stats';
 
 function analysis(drill: DrillId, over: Partial<RunAnalysis>): RunAnalysis {
   return {
@@ -203,5 +203,17 @@ describe('playlist labels', () => {
     expect(formatSignedDiff(2.34, one)).toEqual({ text: '+2.3', sign: 1 });
     expect(formatSignedDiff(-0.96, one)).toEqual({ text: '-1.0', sign: -1 });
     expect(formatSignedDiff(0.04, one)).toEqual({ text: '0.0', sign: 0 });
+  });
+});
+
+describe('boardText', () => {
+  it('the rank and share when verified, held, and a dash while queued or unverified', () => {
+    expect(boardText({ state: 'verified', rank: 12, total: 400 })).toBe('#12 · top 3%');
+    expect(boardText({ state: 'verified', rank: 1, total: 1 })).toBe('#1 · top 1%');
+    expect(boardText({ state: 'verified', rank: 7, total: null })).toBe('#7');
+    expect(boardText({ state: 'verified', rank: null, total: null })).toBe('-');
+    expect(boardText({ state: 'held' })).toBe('held');
+    expect(boardText({ state: 'queued' })).toBe('-');
+    expect(boardText({ state: 'unverified' })).toBe('-');
   });
 });

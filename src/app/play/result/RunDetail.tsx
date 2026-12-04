@@ -4,12 +4,11 @@ import Link from 'next/link';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { formatScore, formatScoreFigure } from '../../../game/setup';
 import type { DrillId } from '../../../sim';
-import { topPercent } from '../../../account/boards';
 import type { RunStatus } from '../../../sync/hooks';
 import type { RunAnalysis } from '../../../stats';
 import { HitMap } from './HitMap';
 import { RunGraph } from './RunGraph';
-import { bestDiff, formatDiff, scoreParts, secondaryStats } from './stats';
+import { bestDiff, boardText, formatDiff, scoreParts, secondaryStats } from './stats';
 
 // The result views' parts, shared by the single-drill and the playlist result: the big numbers, the
 // run graph, the hit map and the secondary row. Styles: `.rv-*` in ui.css.
@@ -91,13 +90,6 @@ export interface ResultNumbersProps {
   newBest: boolean;
   /** A ranked run's board status: its line shows the rank, `held`, or `-` while queued or unverified. Absent: no line. */
   board?: RunStatus | null;
-}
-
-/** `#12 · top 3%` (the share only with a total), `held`, or `-`. */
-export function boardText(s: RunStatus): string {
-  if (s.state === 'held') return 'held';
-  if (s.state !== 'verified' || s.rank === null) return '-';
-  return s.total === null ? `#${s.rank}` : `#${s.rank} · top ${topPercent(s.rank, s.total)}%`;
 }
 
 /** Score (and acc for clicking drills), then the best with this run's difference to the previous best. */

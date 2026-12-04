@@ -5,10 +5,15 @@ import type { Backend, Ticket } from '../account/backend';
 import type { Board } from '../account/boards';
 import { loadBackend } from '../account/client';
 import { getAccount } from '../app/components/useAccount';
+import { runLengthMs } from '../game/setup';
+import { DRILL_IDS, type DrillId } from '../sim';
+import { loadSettings } from '../store';
 import { addTickets, poolNeeds, takeTicket } from './tickets';
 
-/** After a refill fails (offline, or the server's mint limits), that board is not asked again for this long. */
-export const TOP_UP_PAUSE_MS = 60_000;
+/** After a refill fails (offline, or the server's mint limits: too fast), that board is not asked again for this long. */
+export const TOP_UP_PAUSE_MS = 300_000;
+/** localStorage key of the drill last played ranked-eligible, for the pool filled at page load. */
+export const LAST_DRILL_KEY = 'aimver.lastDrill.v1';
 
 /** The backend once loaded (undefined until then), so ticketFor can answer synchronously (preflight N10). */
 let backend: Backend | null | undefined;
@@ -46,9 +51,29 @@ export function ticketFor(board: Board | null, e2e: boolean): Ticket | null {
   return takeTicket(uid, board, Date.now());
 }
 
-/** In the background; asks for poolNeeds tickets of this board. One request per board at a time. */
+/** In the background; asks for poolNeeds tickets of this board. One request per board at a time. Remembers its drill. */
 export function topUpTickets(board: Board): void {
+  try {
+    localStorage.setItem(LAST_DRILL_KEY, board.drill);
+  } catch {
+    // No storage: page loads fill gridshot's pool.
+  }
   void topUp(board).catch(() => undefined);
+}
+
+/**
+ * In the background, at page load: tops up the player's current board, the drill last played (gridshot
+ * before any) at the length set on home (clusters at its own).
+ */
+export function topUpCurrent(): void {
+  let drill: DrillId = 'gridshot';
+  try {
+    const stored = localStorage.getItem(LAST_DRILL_KEY);
+    if (DRILL_IDS.includes(stored as DrillId)) drill = stored as DrillId;
+  } catch {
+    // No storage: gridshot.
+  }
+  void topUp({ drill, durationMs: runLengthMs(drill, loadSettings().durationMs) }).catch(() => undefined);
 }
 
 async function topUp(board: Board): Promise<void> {

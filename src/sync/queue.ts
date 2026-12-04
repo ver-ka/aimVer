@@ -21,7 +21,8 @@ import { wrap } from '../store/db';
 
 export type Job =
   | { kind: 'submit'; runId: string; ticket: Ticket }
-  | { kind: 'run'; runId: string }
+  /** Unverified summaries, sent in one pushRuns call (at most RUN_BATCH ids). */
+  | { kind: 'run'; runIds: string[] }
   | { kind: 'doc'; doc: DocKind; id: string }
   | { kind: 'card' };
 
@@ -57,13 +58,31 @@ function sameJob(a: unknown, b: unknown): boolean {
   return ka.length === kb.length && ka.every((k) => Object.hasOwn(b, k) && sameJob((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 }
 
-/** One key per job identity, so queueing the same job again replaces it. */
+/** The most runs one `run` job carries. */
+export const RUN_BATCH = 500;
+
+/** FNV-1a (32-bit) of the ids joined, in hex. */
+function idsHash(ids: readonly string[]): string {
+  let h = 0x811c9dc5;
+  const text = ids.join(',');
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16);
+}
+
+/**
+ * One key per job identity, so queueing the same job again replaces it (or, with the same content,
+ * leaves it). A run batch is named by its ids: one run by its id, more by the first, the count and a
+ * hash of them all, so the same batch queued again keeps one key and another batch never takes it.
+ */
 export function jobKey(userId: string, j: Job): string {
   switch (j.kind) {
     case 'submit':
       return `${userId}|submit:${j.runId}`;
     case 'run':
-      return `${userId}|run:${j.runId}`;
+      return j.runIds.length === 1 ? `${userId}|run:${j.runIds[0]}` : `${userId}|run:${j.runIds[0]}+${j.runIds.length - 1}:${idsHash(j.runIds)}`;
     case 'doc':
       return `${userId}|doc:${j.doc}:${j.id}`;
     case 'card':

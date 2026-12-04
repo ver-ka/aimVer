@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { runLengthMs } from '../game/setup';
 import { DRILL_IDS, type DrillId } from '../sim';
 import { bestScore, type Settings } from '../store';
+import { onLocal } from '../sync/hooks';
 import { DrillCard } from './components/DrillCard';
 import { updateSettings, useSettings } from './components/useSettings';
 
@@ -15,6 +16,10 @@ export default function Home() {
   const s = useSettings();
   const durationMs = s?.durationMs;
   const [loaded, setLoaded] = useState<{ durationMs: number; bests: Bests } | null>(null);
+  /** Bumped when the sync engine has pulled rows in, so the bests are read again. */
+  const [pulls, setPulls] = useState(0);
+
+  useEffect(() => onLocal((c) => c.kind === 'pulled' && setPulls((n) => n + 1)), []);
 
   useEffect(() => {
     if (durationMs === undefined) return;
@@ -29,7 +34,7 @@ export default function Home() {
     return () => {
       cancelled = true;
     };
-  }, [durationMs]);
+  }, [durationMs, pulls]);
 
   const bests = loaded && loaded.durationMs === durationMs ? loaded.bests : null;
 

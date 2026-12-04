@@ -87,6 +87,14 @@ export function syncedTo(ids: readonly string[]): Promise<Map<string, string>> {
   });
 }
 
+/** Every recorded id and its account (one read of the whole store); empty when the database cannot be read. */
+export function allSynced(): Promise<Map<string, string>> {
+  return withSyncDb(new Map<string, string>(), async (db) => {
+    const rows = (await wrap(db.transaction(SYNCED).objectStore(SYNCED).getAll())) as SyncedRow[];
+    return new Map(rows.map((r) => [r.id, r.userId]));
+  });
+}
+
 interface StatusRow { id: string; userId: string; status: unknown }
 
 /** Stores a run's status (Task 17's RunStatus) under the account it was submitted to; a failure is dropped. */

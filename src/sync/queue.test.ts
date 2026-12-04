@@ -42,7 +42,7 @@ function harness(answer: (item: QueueItem) => Sent | Promise<Sent> = () => 'done
   return h;
 }
 
-const run = (runId: string): Job => ({ kind: 'run', runId });
+const run = (runId: string): Job => ({ kind: 'run', runIds: [runId] });
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 
 beforeEach(() => {
@@ -57,6 +57,11 @@ describe('jobKey and backoff', () => {
   it('keys a job by its user and identity', () => {
     expect(jobKey(ME, { kind: 'submit', runId: 'r1', ticket: ticket(1) })).toBe(`${ME}|submit:r1`);
     expect(jobKey(ME, run('r1'))).toBe(`${ME}|run:r1`);
+    const batch: Job = { kind: 'run', runIds: ['r1', 'r2', 'r3'] };
+    expect(jobKey(ME, batch)).toBe(jobKey(ME, { kind: 'run', runIds: ['r1', 'r2', 'r3'] }));
+    expect(jobKey(ME, batch)).toMatch(new RegExp(`^${ME}\\|run:r1\\+2:[0-9a-f]+$`));
+    expect(jobKey(ME, batch)).not.toBe(jobKey(ME, { kind: 'run', runIds: ['r1', 'r2', 'r4'] }));
+    expect(jobKey(ME, batch)).not.toBe(jobKey(ME, run('r1')));
     expect(jobKey(ME, { kind: 'doc', doc: 'preset', id: 'p1' })).toBe(`${ME}|doc:preset:p1`);
     expect(jobKey(ME, { kind: 'card' })).toBe(`${ME}|card`);
   });
@@ -99,7 +104,7 @@ describe('sync queue', () => {
     await h.queue.enqueue(ME, run('r1'));
     await h.queue.drain(ME);
     h.clock = 100;
-    await h.queue.enqueue(ME, { runId: 'r1', kind: 'run' });
+    await h.queue.enqueue(ME, { runIds: ['r1'], kind: 'run' });
     await h.queue.drain(ME);
     expect(h.sent).toHaveLength(1);
     h.clock = 2000;
@@ -188,7 +193,7 @@ describe('sync queue', () => {
 
   it('a throwing send is a retry and later items still go', async () => {
     const h = harness((item) => {
-      if (item.job.kind === 'run' && item.job.runId === 'r1') throw new Error('network');
+      if (item.job.kind === 'run' && item.job.runIds[0] === 'r1') throw new Error('network');
       return 'done';
     });
     await h.queue.enqueue(ME, run('r1'));

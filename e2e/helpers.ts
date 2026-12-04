@@ -82,11 +82,12 @@ export async function withStart(page: Page, start: 'first shot' | 'countdown'): 
  * move past the end (`ms`), and waits for the result view. The page must be loaded with the countdown
  * start (withStart), so the clock starts `countdownMs` after the session opens, whatever the script's
  * first event; the opening is taken as the moment the session attaches to the input, a few ms at most
- * after it opens.
+ * after it opens. Answers the page's clock (performance.now) at the overlay click and when the last
+ * event was sent.
  */
-export async function playScript(page: Page, evs: readonly Ev[], ms: number, countdownMs = START_COUNTDOWN_MS): Promise<void> {
+export async function playScript(page: Page, evs: readonly Ev[], ms: number, countdownMs = START_COUNTDOWN_MS): Promise<{ clicked: number; sent: number }> {
   await expect(page.getByText('click to start')).toBeVisible();
-  await page.evaluate(
+  const sent = await page.evaluate(
     async ({ evs, ms, cd }) => {
       const input = window.__aimverInput!;
       const setSink = input.setSink.bind(input);
@@ -95,6 +96,7 @@ export async function playScript(page: Page, evs: readonly Ev[], ms: number, cou
         if (sink && t0 < 0) t0 = performance.now();
         setSink(sink);
       };
+      const clicked = performance.now();
       (document.querySelector('[data-testid="overlay"]') as HTMLElement).click();
       while (t0 < 0) await new Promise((r) => setTimeout(r, 0));
       input.emitMove(t0, 0, 0); // the sample dropped after the lock
@@ -104,8 +106,10 @@ export async function playScript(page: Page, evs: readonly Ev[], ms: number, cou
         else input.emitDown(t0 + t);
       }
       input.emitMove(t0 + ms + 5, 0, 0);
+      return { clicked, sent: performance.now() };
     },
     { evs, ms, cd: countdownMs },
   );
   await expect(page.getByTestId('result')).toBeVisible({ timeout: 10000 + countdownMs });
+  return sent;
 }

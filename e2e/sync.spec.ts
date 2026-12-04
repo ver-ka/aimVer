@@ -95,16 +95,37 @@ test.describe('signed in', () => {
     expect(runs[0].logPath).not.toBeNull();
   });
 
+  test('a run far past the board\'s best is held', async ({ page }) => {
+    const me = signedIn('player');
+    const other = '00000000-0000-4000-8000-0000000000ff';
+    const top: FakeRun = { ...accountRun(other, '2026-12-01T10:00:00.000Z'), verified: true };
+    top.summary = { ...top.summary, durationMs: MS, score: 1 };
+    await storeSettings(page);
+    await useFake(page, {
+      ...me,
+      users: [...me.users!, { id: other, avatarUrl: null }],
+      profiles: [...me.profiles!, { ...me.profiles![0], id: other, handle: 'other' }],
+      runs: [top],
+    });
+    await page.goto(PLAY);
+    const seed = await poolSeed(page);
+    await fake(page, { advance: 20000 });
+    await playScript(page, scriptOn(seed), MS);
+    await expect(page.getByTestId('result-board')).toHaveText('held', { timeout: 15000 });
+    const mine = (await fakeState(page)).runs.find((r) => r.summary.seed === seed);
+    expect(mine).toMatchObject({ verified: true, held: true });
+  });
+
   test('the result never waits', async ({ page }) => {
     await storeSettings(page);
     await useFake(page, signedIn('player'));
     await page.goto(PLAY);
     const seed = await poolSeed(page);
     await fake(page, { set: { delayMs: 5000 }, advance: 20000 });
-    const before = Date.now();
-    await playScript(page, scriptOn(seed), MS);
-    await expect(page.getByTestId('result-score')).toBeVisible();
-    expect(Date.now() - before).toBeLessThan(2000);
+    const { sent } = await playScript(page, scriptOn(seed), MS);
+    // The page's own clock from the run's last event to its score on screen.
+    const shown = await page.waitForFunction(() => document.querySelector('[data-testid="result-score"]') !== null && performance.now());
+    expect((await shown.jsonValue()) as number - sent).toBeLessThan(2000);
     await expect(page.getByTestId('result-board')).toHaveText('-');
     await expect(page.getByTestId('result-board')).toHaveText(/^#1 /, { timeout: 40000 });
   });
@@ -113,10 +134,10 @@ test.describe('signed in', () => {
     await storeSettings(page);
     await useFake(page, { ...signedIn('player'), delayMs: 5000 });
     await page.goto(PLAY);
-    const before = Date.now();
     // Not signed in yet (every answer takes 5 s) and no ticket: the run plays at once on the test seed.
-    await playScript(page, scriptOn(1), MS);
-    expect(Date.now() - before).toBeLessThan(4000);
+    // The page's own clock from the click to the whole run sent: well under one 5 s answer.
+    const { clicked, sent } = await playScript(page, scriptOn(1), MS);
+    expect(sent - clicked).toBeLessThan(2000);
     await expect(page.getByTestId('result-board')).toHaveCount(0);
     await expect.poll(async () => (await localRuns(page)).map((r) => r.seed)).toEqual([1]);
     expect(await page.evaluate((key) => localStorage.getItem(key), TICKETS_KEY)).toBeNull();
@@ -167,11 +188,13 @@ test.describe('signed in', () => {
     await page.goto('/history');
     const mine = ['2026-12-01T10:00:00.000Z', '2026-12-02T10:00:00.000Z', '2026-12-03T10:00:00.000Z'].map((at) => summary({ id: randomUUID(), at }));
     await seedHistory(page, { runs: mine });
-    await fake(page, { set: { session: me } });
+    // Signed in, with every answer slow: the page shows the local runs first, then the pulled ones
+    // once the sync engine tells it a pull wrote rows.
+    await fake(page, { set: { session: me, delayMs: 1500 } });
     await page.reload();
-    await expect.poll(async () => (await fakeState(page)).runs.length, { timeout: 15000 }).toBe(5);
-    await page.goto('/history');
-    await expect(page.getByTestId('hist-runs')).toHaveText('5');
+    await expect(page.getByTestId('hist-runs')).toHaveText('3');
+    await expect(page.getByTestId('hist-runs')).toHaveText('5', { timeout: 30000 });
+    await expect.poll(async () => (await fakeState(page)).runs.length, { timeout: 30000 }).toBe(5);
     expect(new Set((await localRuns(page)).map((r) => r.id))).toEqual(new Set([...theirs.map((r) => r.summary.id), ...mine.map((r) => r.id)]));
   });
 });

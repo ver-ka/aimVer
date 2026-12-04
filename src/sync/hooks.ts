@@ -18,7 +18,9 @@ export type LocalChange =
   /** The player changed their presets (never sent for presets taken from the account: preflight S10). */
   | { kind: 'presets' }
   /** The player changed their settings (never sent for settings taken from the account: preflight S10). */
-  | { kind: 'settings' };
+  | { kind: 'settings' }
+  /** Sent by the sync engine: a pull wrote rows into the local stores (runs, playlists, finder sessions); pages read them again. */
+  | { kind: 'pulled' };
 
 const listeners = new Set<(c: LocalChange) => void>();
 

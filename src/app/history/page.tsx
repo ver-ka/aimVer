@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { formatRating, runLengthMs } from '../../game/setup';
 import { DRILL_IDS, type DrillId } from '../../sim';
 import { listPlaylists, listRuns } from '../../store';
+import { onLocal } from '../../sync/hooks';
 import { getSettings } from '../components/useSettings';
 import { scoreParts } from '../play/result/stats';
 import {
@@ -60,17 +61,27 @@ export default function HistoryPage() {
   const [shown, setShown] = useState(PAGE_ROWS);
   const [cache] = useState<AnalysisCache>(() => new Map());
 
+  // Read on mount, and again when the sync engine has pulled rows in; the selection stays.
   useEffect(() => {
     let alive = true;
-    void Promise.all([listRuns(), listPlaylists()]).then(([runs, playlists]) => {
-      if (!alive) return;
-      const m = buildModel(runs, playlists);
-      const d = defaultSelection(m, getSettings().durationMs);
-      setModel(m);
-      setSel({ tab: d.tab, ms: d.ms, hash: m.groups[0]?.hash ?? null });
+    const load = () =>
+      void Promise.all([listRuns(), listPlaylists()]).then(([runs, playlists]) => {
+        if (!alive) return;
+        const m = buildModel(runs, playlists);
+        setModel(m);
+        setSel((cur) => {
+          if (cur) return cur;
+          const d = defaultSelection(m, getSettings().durationMs);
+          return { tab: d.tab, ms: d.ms, hash: m.groups[0]?.hash ?? null };
+        });
+      });
+    load();
+    const off = onLocal((c) => {
+      if (c.kind === 'pulled') load();
     });
     return () => {
       alive = false;
+      off();
     };
   }, []);
 

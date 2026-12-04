@@ -1,6 +1,8 @@
 import { clustersTimeText, formatScore, formatScoreFigure } from '../../../game/setup';
 import { DEFAULT_PARAMS, type DrillId } from '../../../sim';
 import type { RunAnalysis } from '../../../stats';
+import { topPercent } from '../../../account/boards';
+import type { RunStatus } from '../../../sync/hooks';
 
 // What the result view prints: the per-drill secondary numbers, the difference to the best, the
 // run's length. Pure; labels and numbers only.
@@ -101,4 +103,11 @@ export function lengthLabel(ms: number): string {
  */
 export function runLabel(drill: DrillId, ms: number, total: number = DEFAULT_PARAMS.clusters.total): string {
   return drill === 'clusters' ? `${total} kills` : lengthLabel(ms);
+}
+
+/** A ranked run's `board` line: `#12 · top 3%` (the share only with a total), `held`, or `-` while queued or unverified. */
+export function boardText(s: RunStatus): string {
+  if (s.state === 'held') return 'held';
+  if (s.state !== 'verified' || s.rank === null) return '-';
+  return s.total === null ? `#${s.rank}` : `#${s.rank} · top ${topPercent(s.rank, s.total)}%`;
 }
