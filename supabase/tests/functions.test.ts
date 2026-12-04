@@ -254,7 +254,7 @@ describe('functions', () => {
       for (const id of ids) {
         await db.sql(`update public.profiles set banner = $1`, [id]);
         const got = await sqlBanners();
-        const fake = fakeOf({ ...state, profiles: state.profiles.map((p) => ({ ...p, banner: id })) });
+        const fake = fakeOf({ ...state, profiles: state.profiles.map((p) => ({ ...p, bannerChoice: id })) });
         // Built-ins, custom and none are the same for every player: a few of them stand for all.
         const players = id !== null && BANNERS.some((b) => b.id === id && b.kind === 'unlock') ? state.profiles : state.profiles.slice(0, 6);
         for (const p of players) {
@@ -376,7 +376,7 @@ describe('functions', () => {
       expect(board).toBeDefined();
       const best = order(base, board)[2];
       const p = base.profiles.find((x) => x.id === best.userId)!;
-      const s: FakeState = { ...base, profiles: base.profiles.map((x) => (x.id === p.id ? { ...x, banner: 'podium' } : x)) };
+      const s: FakeState = { ...base, profiles: base.profiles.map((x) => (x.id === p.id ? { ...x, bannerChoice: 'podium' } : x)) };
       expect(await shown(s, p.handle)).toBe('podium');
 
       // Someone below passes them: #4.
@@ -385,7 +385,7 @@ describe('functions', () => {
       expect(order(passed, board).find((r) => r.userId === p.id)!.rank).toBe(4);
       expect(await shown(passed, p.handle)).toBeNull();
       // top10 still holds at #4; and a built-in always shows.
-      const top10: FakeState = { ...passed, profiles: passed.profiles.map((x) => (x.id === p.id ? { ...x, banner: 'top10' } : x)) };
+      const top10: FakeState = { ...passed, profiles: passed.profiles.map((x) => (x.id === p.id ? { ...x, bannerChoice: 'top10' } : x)) };
       expect(await shown(top10, p.handle)).toBe('top10');
 
       // Runs that do not count never push anyone down: held, hidden, unverified, or a banned player's.
@@ -413,12 +413,12 @@ describe('functions', () => {
       const top = order(base, GRID60)[0];
       const s: FakeState = {
         ...base,
-        profiles: base.profiles.map((x) => (x.id === p.id ? { ...x, banner: 'first-gridshot' } : x)),
+        profiles: base.profiles.map((x) => (x.id === p.id ? { ...x, bannerChoice: 'first-gridshot' } : x)),
         runs: [...base.runs, runOf(base, p.id, GRID60, top.score + 1, 0)],
       };
       expect(await shown(s, p.handle)).toBe('first-gridshot');
       for (const other of ['first-flicks', 'first-clusters'] as const) {
-        expect(await shown({ ...s, profiles: s.profiles.map((x) => (x.id === p.id ? { ...x, banner: other } : x)) }, p.handle)).toBeNull();
+        expect(await shown({ ...s, profiles: s.profiles.map((x) => (x.id === p.id ? { ...x, bannerChoice: other } : x)) }, p.handle)).toBeNull();
       }
       // Passed: no longer #1 anywhere in gridshot.
       expect(await shown({ ...s, runs: [...s.runs, runOf(s, top.userId, GRID60, top.score + 2, 0)] }, p.handle)).toBeNull();
@@ -428,11 +428,11 @@ describe('functions', () => {
       const base = fixtureState(FIXTURE_NOW);
       const demo = base.profiles.find((x) => x.handle === 'demo')!;
       for (const bannerHidden of [false, true]) {
-        const s: FakeState = { ...base, profiles: base.profiles.map((x) => (x.id === demo.id ? { ...x, banner: CUSTOM_BANNER, bannerHidden } : x)) };
+        const s: FakeState = { ...base, profiles: base.profiles.map((x) => (x.id === demo.id ? { ...x, bannerChoice: CUSTOM_BANNER, bannerHidden } : x)) };
         expect(await shown(s, 'demo')).toBeNull();
       }
       const banned = base.profiles.find((x) => x.banned)!;
-      expect(await shown({ ...base, profiles: base.profiles.map((x) => (x.id === banned.id ? { ...x, banner: 'grid' } : x)) }, banned.handle)).toBeNull();
+      expect(await shown({ ...base, profiles: base.profiles.map((x) => (x.id === banned.id ? { ...x, bannerChoice: 'grid' } : x)) }, banned.handle)).toBeNull();
     }, 60_000);
   });
 
@@ -896,26 +896,75 @@ describe('functions', () => {
       expect(t.ms, text).toBeLessThan(1500);
     }
 
-    // A banner's check ranks the player alone: the runs above their best, however far down they are
-    // (measured at about 40 ms for the last of 20000 here, against a few ms for a built-in).
-    const players = await db.sql<{ rank: number; handle: string }>(
-      `select rank::int, handle from public.board_ranked('gridshot', 30000, null) where rank in (1, 3, 4, 10000, 20000) order by rank`,
+  }, 120_000);
+
+  it('a banner\'s check costs the same at any rank: 20000 players, runs on every board', async () => {
+    // 20000 players with 20 runs each spread over the 13 boards, and 5 grinders with 2000 runs each
+    // on gridshot 30 s scoring above everyone else's, whose runs the walk must step past.
+    await db.sql('begin');
+    await db.sql('set local session_replication_role = replica');
+    await db.sql(`insert into auth.users (id) select gen_random_uuid() from generate_series(1, 20005)`);
+    await db.sql(`insert into public.profiles (id, handle) select id, 'pl_' || row_number() over () from auth.users`);
+    await db.sql(
+      `insert into public.runs (user_id, id, at, drill, duration_ms, played_ms, score, accuracy, cm360, data, verified)
+       select u.id, gen_random_uuid(), now() - make_interval(secs => random() * 30 * 86400), b.drill, b.duration_ms, 1000,
+         random() * 1000, 1, 30, '{}', true
+       from (select id, row_number() over () as n from auth.users) u
+       cross join generate_series(1, 20) k
+       join public.boards() b on b.ord = 1 + ((u.n * 7 + k * 5) % 13)
+       where u.n > 5`,
     );
+    await db.sql(
+      `insert into public.runs (user_id, id, at, drill, duration_ms, played_ms, score, accuracy, cm360, data, verified)
+       select u.id, gen_random_uuid(), now() - make_interval(secs => random() * 30 * 86400), 'gridshot', 30000, 30000,
+         1000 + random() * 100, 1, 30, '{}', true
+       from (select id, row_number() over () as n from auth.users) u cross join generate_series(1, 2000) k
+       where u.n <= 5`,
+    );
+    await db.sql('commit');
+    await db.sql('analyze');
+    const [{ n }] = await db.sql<{ n: number }>(`select count(*)::int as n from public.runs`);
+    expect(n).toBe(20000 * 20 + 5 * 2000);
+
+    const ranks = [1, 3, 4, 6, 10, 11, 100, 1000, 10000];
+    const players = await db.sql<{ rank: number; handle: string }>(
+      `select rank::int, handle from public.board_ranked('gridshot', 30000, null) where rank = any($1) order by rank`,
+      [ranks],
+    );
+    expect(players.map((p) => p.rank)).toEqual(ranks);
+    const last = await db.sql<{ rank: number; handle: string }>(
+      `select rank::int, handle from public.board_ranked('gridshot', 30000, null) order by rank desc limit 1`,
+    );
+    players.push(last[0]);
+    /** The fastest of three reads of the profile, in ms, and its banner. */
     const page = async (handle: string) => {
-      const t0 = performance.now();
-      const [{ v }] = await as<{ v: Row }>(ANON, `select public.profile_page($1) as v`, [handle]);
-      return { ms: performance.now() - t0, banner: v.banner };
+      let ms = Infinity;
+      let banner: unknown;
+      for (let i = 0; i < 3; i++) {
+        const t0 = performance.now();
+        const [{ v }] = await as<{ v: Row }>(ANON, `select public.profile_page($1) as v`, [handle]);
+        ms = Math.min(ms, performance.now() - t0);
+        banner = v.banner;
+      }
+      return { ms, banner };
     };
+    const timings: Record<string, number[]> = {};
     for (const banner of ['grid', 'podium', 'top10', 'first-gridshot']) {
       await db.sql(`update public.profiles set banner = $1`, [banner]);
+      const max = banner === 'grid' ? Infinity : banner === 'podium' ? 3 : banner === 'top10' ? 10 : 1;
+      timings[banner] = [];
       for (const p of players) {
         const t = await page(p.handle);
-        const max = banner === 'grid' ? Infinity : banner === 'podium' ? 3 : banner === 'top10' ? 10 : 1;
-        expect([banner, p.rank, t.banner]).toEqual([banner, p.rank, p.rank <= max ? banner : null]);
-        expect(t.ms, `${banner} #${p.rank}`).toBeLessThan(500);
+        // The players run on other boards too: an unlock may also come from one of those.
+        if (p.rank <= max) expect([banner, p.rank, t.banner]).toEqual([banner, p.rank, banner]);
+        timings[banner].push(Math.round(t.ms * 10) / 10);
       }
+      // Flat by rank: the last player costs about what the first does.
+      const ms = timings[banner];
+      expect(Math.max(...ms), `${banner}: ${ms.join(' ')}`).toBeLessThan(Math.max(5 * Math.min(...ms), 30));
     }
-  }, 120_000);
+    if (process.env.BANNER_TIMINGS) console.log(JSON.stringify({ ranks: players.map((p) => p.rank), timings }));
+  }, 300_000);
 
   it('the logs bucket exists and is private', async () => {
     expect(await db.sql(`select id, name, public, file_size_limit from storage.buckets`)).toEqual([

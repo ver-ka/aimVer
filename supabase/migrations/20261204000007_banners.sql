@@ -38,30 +38,43 @@ create function public.banners() returns table (id text, max_rank integer, drill
   ) as b (id, max_rank, drill)
 $$;
 
+-- The board in rank order, one counted run after the next: (score desc, at, id) within a board.
+create index runs_top on public.runs (drill, duration_ms, score desc, at, id)
+  where verified and not held and not hidden;
+
 -- Internal: whether a player's all-time rank on a board is p_max_rank or better, by the board rule
--- (board_ranked with p_since null), without ranking the whole board: the player's best counted run,
--- then the shown players with a counted run above it (by score desc, at, id), each of whom ranks
--- above the player. A player above another has a run above the other's best, and only then, so the
--- rank is one more than their number. False for a player not on the board, or not shown.
+-- (board_ranked with p_since null), at a cost that does not grow with the board: it walks the board
+-- from the top (runs_top) one new player at a time, at most p_max_rank steps. Each step takes the
+-- next counted run, after the last one taken, of a shown player not yet met; a player is met first
+-- at their best run, so the players come in rank order. True once the player is met; false when the
+-- walk ends first (or they are not on the board, or not shown).
 create function public.ranks_within(p_user uuid, p_drill text, p_duration_ms integer, p_max_rank integer) returns boolean
   language sql stable security definer set search_path = ''
   as $$
-  select coalesce((
-    select (
-      select count(distinct r.user_id)
-      from public.runs r
-      join public.profiles p on p.id = r.user_id and not p.banned
-      where r.drill = p_drill and r.duration_ms = p_duration_ms and r.verified and not r.held and not r.hidden
-        and r.score >= me.score and (r.score > me.score or (r.at, r.id) < (me.at, me.id))
-    ) < p_max_rank
-    from (
-      select r.score, r.at, r.id from public.runs r
-      where r.user_id = p_user and r.drill = p_drill and r.duration_ms = p_duration_ms and r.verified and not r.held and not r.hidden
-      order by r.score desc, r.at, r.id
-      limit 1
-    ) me
-    where public.shown(p_user) and public.on_board(p_drill, p_duration_ms)
-  ), false)
+  with recursive walk (step, user_id, score, at, id, met) as (
+    (select 1, r.user_id, r.score, r.at, r.id, array[r.user_id]
+     from public.runs r
+     where r.drill = p_drill and r.duration_ms = p_duration_ms and r.verified and not r.held and not r.hidden
+       and public.on_board(p_drill, p_duration_ms)
+       and exists (select 1 from public.profiles p where p.id = r.user_id and not p.banned)
+     order by r.score desc, r.at, r.id
+     limit 1)
+    union all
+    (select w.step + 1, x.user_id, x.score, x.at, x.id, w.met || x.user_id
+     from walk w
+     cross join lateral (
+       select r.user_id, r.score, r.at, r.id
+       from public.runs r
+       where r.drill = p_drill and r.duration_ms = p_duration_ms and r.verified and not r.held and not r.hidden
+         and r.score <= w.score and (r.score < w.score or (r.at, r.id) > (w.at, w.id))
+         and r.user_id <> all (w.met)
+         and exists (select 1 from public.profiles p where p.id = r.user_id and not p.banned)
+       order by r.score desc, r.at, r.id
+       limit 1
+     ) x
+     where w.step < p_max_rank and w.user_id <> p_user)
+  )
+  select exists (select 1 from walk w where w.user_id = p_user)
 $$;
 
 -- Internal: the banner a profile shows (see the header): the stored choice when allowed, else null.
