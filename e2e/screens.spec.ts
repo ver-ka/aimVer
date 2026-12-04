@@ -3,9 +3,11 @@ import path from 'node:path';
 import { degPerCount } from '../src/sens';
 import { BUILTIN_PRESETS, repairPreset, stepConfig, type Preset } from '../src/preset';
 import { CLUSTERS_CAP_MS, RULES_VERSION, Run, anglesTo, mulberry32, type DrillId, type RunConfig } from '../src/sim';
-import { DEFAULT_DISPLAY, DEFAULT_SETTINGS, MAP_THEMES, SETTINGS_KEY, type DisplaySettings, type RunSummary } from '../src/store';
+import { DEFAULT_DISPLAY, DEFAULT_SETTINGS, MAP_THEMES, SETTINGS_KEY, START_MODES, type DisplaySettings, type RunSummary, type StartMode } from '../src/store';
 import { openHistory, playlistWithLogs, runWithLog, seedHistory, summary } from './history-seed';
 import { scriptFor, type Ev } from './scripts';
+import { firstShot, withStart } from './helpers';
+import { START_COUNTDOWN_MS } from '../src/game/session';
 
 // Screenshots of the result view for review, not assertions: skipped unless SCREENS names the
 // directory to write them to. Each run is scripted in full ahead of time from a local mirror of
@@ -66,13 +68,14 @@ async function seedBest(page: Page, drill: DrillId, ms: number, score: number): 
 
 /**
  * Starts the run from inside the page and sends the whole script stamped from the start, then one
- * move past the end. The start is taken as the moment the session attaches to the input, a few ms
- * at most after its own clock starts.
+ * move past the end. The page must be loaded with the countdown start (withStart), so the clock
+ * starts START_COUNTDOWN_MS after the session opens, whatever the script's first event; the opening
+ * is taken as the moment the session attaches to the input, a few ms at most after it opens.
  */
 async function play(page: Page, evs: Ev[], ms: number): Promise<void> {
   await expect(page.getByText('click to start')).toBeVisible();
   await page.evaluate(
-    async ({ evs, ms }) => {
+    async ({ evs, ms, cd }) => {
       const input = window.__aimverInput!;
       const setSink = input.setSink.bind(input);
       let t0 = -1;
@@ -83,15 +86,16 @@ async function play(page: Page, evs: Ev[], ms: number): Promise<void> {
       (document.querySelector('[data-testid="overlay"]') as HTMLElement).click();
       while (t0 < 0) await new Promise((r) => setTimeout(r, 0));
       input.emitMove(t0, 0, 0); // the sample dropped after the lock
+      t0 += cd; // the clock starts when the countdown reaches 0
       for (const [t, kind, dx, dy] of evs) {
         if (kind === 0) input.emitMove(t0 + t, dx, dy);
         else input.emitDown(t0 + t);
       }
       input.emitMove(t0 + ms + 5, 0, 0);
     },
-    { evs, ms },
+    { evs, ms, cd: START_COUNTDOWN_MS },
   );
-  await expect(page.getByTestId('result')).toBeVisible({ timeout: 10000 });
+  await expect(page.getByTestId('result')).toBeVisible({ timeout: 10000 + START_COUNTDOWN_MS });
   await expect(page.getByTestId('result-best')).not.toHaveText('-');
   await page.waitForTimeout(200);
 }
@@ -130,6 +134,7 @@ const RUN_MS = 10000;
 for (const drill of ['gridshot', 'flicks', 'precision', 'tracking'] as const) {
   test(`${drill} result`, async ({ page }) => {
     const { evs, score } = scriptFor(cfgOf(drill, RUN_MS));
+    await withStart(page, 'countdown');
     await page.goto(`/play/${drill}?e2e=1&seed=${SEED}&ms=${RUN_MS}`);
     const previous = drill === 'gridshot' || drill === 'precision' ? Math.round(score * 1.08) : drill === 'tracking' ? Math.min(100, score + 4.6) : score * 1.08;
     await seedBest(page, drill, RUN_MS, previous);
@@ -190,6 +195,7 @@ for (const [wave, name] of [[0, 'medium'], [1, 'large'], [2, 'small']] as const)
 test('clusters result', async ({ page }) => {
   const cfg = cfgOf('clusters', CLUSTERS_CAP_MS);
   const { evs, score } = scriptFor(cfg);
+  await withStart(page, 'countdown');
   await page.goto(`/play/clusters?e2e=1&seed=${SEED}`);
   await seedBest(page, 'clusters', CLUSTERS_CAP_MS, Math.round(score * 1.06));
   await play(page, evs, CLUSTERS_CAP_MS);
@@ -200,6 +206,7 @@ test('clusters result', async ({ page }) => {
 
 test('clusters new best', async ({ page }) => {
   const { evs, score } = scriptFor(cfgOf('clusters', CLUSTERS_CAP_MS), 4);
+  await withStart(page, 'countdown');
   await page.goto(`/play/clusters?e2e=1&seed=${SEED}`);
   await seedBest(page, 'clusters', CLUSTERS_CAP_MS, Math.round(score * 0.9));
   await play(page, evs, CLUSTERS_CAP_MS);
@@ -233,6 +240,7 @@ test('home', async ({ page }) => {
 
 test('gridshot new best', async ({ page }) => {
   const { evs, score } = scriptFor(cfgOf('gridshot', RUN_MS));
+  await withStart(page, 'countdown');
   await page.goto(`/play/gridshot?e2e=1&seed=${SEED}&ms=${RUN_MS}`);
   await seedBest(page, 'gridshot', RUN_MS, Math.round(score * 0.91));
   await play(page, evs, RUN_MS);
@@ -254,13 +262,15 @@ for (const [drill, s] of [
   test(`${drill} ${s} s`, async ({ page }) => {
     const ms = s * 1000;
     const { evs } = scriptFor(cfgOf(drill, ms));
+    await withStart(page, 'countdown');
     await page.goto(`/play/${drill}?e2e=1&seed=${SEED}&ms=${ms}`);
     await play(page, evs, ms);
     await shoot(page, `${drill}-${s}s`, false);
   });
 }
 
-// Playlists: every step's script is sent the moment that step's session attaches to the input.
+// Playlists: every step's script is sent the moment that step's session attaches to the input, stamped
+// from the end of its countdown (the page loaded with the countdown start, cd also its length).
 
 const PL_SEED = 5;
 const CD = 300;
@@ -271,7 +281,7 @@ async function playPreset(page: Page, preset: Preset, custom: (Ev[] | null)[] = 
   const lens = preset.steps.map((s) => s.durationMs);
   await expect(page.getByText('click to start')).toBeVisible();
   await page.evaluate(
-    ({ scripts, lens }) => {
+    ({ scripts, lens, cd }) => {
       const input = window.__aimverInput!;
       const setSink = input.setSink.bind(input);
       let step = 0;
@@ -279,8 +289,9 @@ async function playPreset(page: Page, preset: Preset, custom: (Ev[] | null)[] = 
         setSink(sink);
         if (!sink || step >= scripts.length) return;
         const i = step++;
-        const t0 = performance.now();
-        if (i === 0) input.emitMove(t0, 0, 0); // the sample dropped after the lock
+        const opened = performance.now();
+        if (i === 0) input.emitMove(opened, 0, 0); // the sample dropped after the lock
+        const t0 = opened + cd;
         for (const [t, kind, dx, dy] of scripts[i]) {
           if (kind === 0) input.emitMove(t0 + t, dx, dy);
           else input.emitDown(t0 + t);
@@ -289,15 +300,16 @@ async function playPreset(page: Page, preset: Preset, custom: (Ev[] | null)[] = 
       };
       (document.querySelector('[data-testid="overlay"]') as HTMLElement).click();
     },
-    { scripts, lens },
+    { scripts, lens, cd: CD },
   );
-  await expect(page.getByTestId('result')).toBeVisible({ timeout: 10000 + preset.steps.length * (CD + 1500) });
+  await expect(page.getByTestId('result')).toBeVisible({ timeout: 10000 + preset.steps.length * (2 * CD + 1500) });
   await expect(page.getByTestId('result-best')).not.toHaveText('-');
   await page.waitForTimeout(200);
 }
 
 test('playlist result: warmup', async ({ page }) => {
   const warmup = BUILTIN_PRESETS.find((p) => p.id === 'builtin-warmup')!;
+  await withStart(page, 'countdown');
   await page.goto(`/play/custom/builtin-warmup?e2e=1&seed=${PL_SEED}&cd=${CD}`);
   await playPreset(page, warmup);
   await page.screenshot({ path: path.join(DIR!, 'playlist-warmup-1440.png'), fullPage: true });
@@ -334,6 +346,7 @@ test('playlist result: twelve steps', async ({ page }) => {
   };
   const preset = repairPreset(entry, 'twelve', entry.createdAt)!;
   await page.addInitScript((list) => localStorage.setItem('aimver.presets.v1', JSON.stringify(list)), [entry]);
+  await withStart(page, 'countdown');
   await page.goto(`/play/custom/twelve?e2e=1&seed=${PL_SEED}&cd=${CD}`);
   await playPreset(page, preset);
   await page.screenshot({ path: path.join(DIR!, 'playlist-twelve-1440.png'), fullPage: true });
@@ -372,6 +385,7 @@ test('playlist result: edge cases', async ({ page }) => {
     [[300, 1, 0, 0]],
   ];
   await page.addInitScript((list) => localStorage.setItem('aimver.presets.v1', JSON.stringify(list)), [entry]);
+  await withStart(page, 'countdown');
   await page.goto(`/play/custom/edges?e2e=1&seed=${PL_SEED}&cd=${CD}`);
   await playPreset(page, preset, custom);
   const rows = page.getByTestId('result-row');
@@ -464,9 +478,9 @@ test('history', async ({ page }) => {
 
 // Display: the settings tab in three states, and a drill's idle view in each theme.
 
-/** Loads the default settings with this display on every page of the test. */
-async function withDisplay(page: Page, display: DisplaySettings): Promise<void> {
-  const value = JSON.stringify({ ...DEFAULT_SETTINGS, display });
+/** Loads the default settings with this display (and start) on every page of the test. */
+async function withDisplay(page: Page, display: DisplaySettings, start: StartMode = 'first shot'): Promise<void> {
+  const value = JSON.stringify({ ...DEFAULT_SETTINGS, display, start });
   await page.addInitScript(([key, v]) => localStorage.setItem(key, v), [SETTINGS_KEY, value] as const);
 }
 
@@ -527,6 +541,8 @@ for (const theme of MAP_THEMES) {
     await expect(page.getByText('click to start')).toBeVisible({ timeout: 20000 }); // the dev server may still be compiling the page
     await page.getByTestId('overlay').click();
     await expect(page.getByTestId('overlay')).toBeHidden();
+    await firstShot(page);
+    await expect(page.getByTestId('start-cue')).toBeHidden();
     await expect(page.getByTestId('raw-notice')).toBeVisible();
     await shootPage(page, `display-playing-${theme.replace(' ', '-')}`);
   });
@@ -547,8 +563,47 @@ for (const [drill, theme, colour] of [
       await expect(page.getByText('click to start')).toBeVisible({ timeout: 20000 });
       await page.getByTestId('overlay').click();
       await expect(page.getByTestId('overlay')).toBeHidden();
+      await firstShot(page);
       await page.waitForTimeout(250);
       await page.screenshot({ path: path.join(DIR!, `display-playing-outline-${drill}-w${width}-1440.png`) });
     }
   });
 }
+
+// The start: free aim before the clock, in both modes, over a dark and a light room; and its settings row.
+
+for (const theme of ['aimver', 'white room'] as const) {
+  for (const start of START_MODES) {
+    test(`start waiting ${start} ${theme}`, async ({ page }) => {
+      const d = structuredClone(DEFAULT_DISPLAY);
+      d.map.theme = theme;
+      await withDisplay(page, d, start);
+      await page.goto(`/play/gridshot?e2e=1&seed=${SEED}`);
+      await expect(page.getByText('click to start')).toBeVisible({ timeout: 20000 });
+      await page.getByTestId('overlay').click();
+      await expect(page.getByTestId('overlay')).toBeHidden();
+      // looked a little up and left of the opening layout
+      await page.evaluate(() => {
+        const input = window.__aimverInput!;
+        input.emitMove(performance.now(), 0, 0);
+        input.emitMove(performance.now(), -180, -90);
+      });
+      await expect(page.getByTestId('start-cue')).toHaveText(start === 'countdown' ? '3' : 'shoot');
+      await page.waitForTimeout(150);
+      const name = `start-${start.replace(' ', '-')}-${theme.replace(' ', '-')}-1440.png`;
+      await page.screenshot({ path: path.join(DIR!, name) });
+      if (start === 'countdown') await expect(page.getByTestId('start-cue')).toHaveText(/^[32]$/);
+    });
+  }
+}
+
+test('start setting row', async ({ page }) => {
+  await page.goto('/settings');
+  await page.getByRole('tab', { name: 'mouse' }).click();
+  await expect(page.getByTestId('start')).toBeVisible();
+  await shootPage(page, 'settings-mouse-start');
+  await page.getByTestId('start-countdown').click();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: path.join(DIR!, 'settings-mouse-start-countdown-1440.png') });
+});
