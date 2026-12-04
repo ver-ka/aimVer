@@ -7,6 +7,7 @@ import { utcDay } from '../../../account/periods';
 import { Avatar } from '../../components/Avatar';
 import { Flag } from '../../components/Flag';
 import { boardLabel, playedLabel } from '../logic';
+import { Banner } from './Banner';
 import { CopyButton } from './Socials';
 
 /** A dim label over a big number. */
@@ -20,14 +21,18 @@ function Num({ label, value, testId }: { label: string; value: string; testId: s
 }
 
 /**
- * The profile's head: avatar, handle, flag and joined date; the three numbers (runs, time played,
+ * The profile's head: the banner across its top when the profile shows one (the avatar overlapping
+ * its foot), then avatar, handle, flag and joined date; the three numbers (runs, time played,
  * drills played) and, when ranked, the best all-time placement large beside them; on one's own profile
  * `copy link` and `edit`. `about` (bio and socials) sits under it.
  */
 export function Header({ page, own, placement, about }: { page: ProfilePage; own: boolean; placement: BestRow | null; about: ReactNode }): ReactElement {
   const p = page.profile;
+  // profile_page answers a custom banner only once Task 28 can draw it; until then it is never shown.
+  const banner = p.banner === 'custom' ? null : p.banner;
   return (
-    <section className="pf-head" data-testid="profile-head">
+    <section className={banner === null ? 'pf-head' : 'pf-head pf-has-banner'} data-testid="profile-head">
+      {banner !== null && <Banner id={banner} className="pf-banner" />}
       <div className="pf-id">
         <Avatar handle={p.handle} url={p.avatarUrl} size={72} />
         <div className="pf-who">

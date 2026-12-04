@@ -8,9 +8,11 @@ import { loadOgData } from '../../../server/og';
 import { DRILL_IDS, type DrillId } from '../../../sim';
 import { theme } from '../../../theme';
 import { ogModel, type OgModel } from '../og';
+import { BANNER_H, bannerSrc } from '../parts/Banner';
 
 // The share card of /u/<handle>: the handle and flag, cm/360 and the best-ranked boards, in the
-// app's One Dark colours and next/og's built-in font. A handle that is no shown player (malformed,
+// app's One Dark colours and next/og's built-in font; across its top the profile's banner when it
+// shows one (profile_page's answer: built-in or held unlockable; a custom upload is never drawn here). A handle that is no shown player (malformed,
 // unknown, banned) gets the `aimver` wordmark alone, never the text asked for.
 
 export const size = { width: 1200, height: 630 };
@@ -29,6 +31,8 @@ const CARD_CACHE = 'public, max-age=0, s-maxage=600, stale-while-revalidate=8640
 const WORDMARK_CACHE = 'public, max-age=0, s-maxage=86400, stale-while-revalidate=86400';
 
 const PAD = 64;
+/** The banner's strip: the drawing's middle 200 of its 240, so the handle below keeps clear of it. */
+const OG_BANNER_H = 200;
 const GAP = 20;
 /** Four cells fill the row; fewer keep the same width. */
 const CELL_W = (size.width - 2 * PAD - 3 * GAP) / 4;
@@ -45,9 +49,16 @@ async function flagSrc(code: string): Promise<string | null> {
   }
 }
 
-function Frame({ children }: { children: ReactElement | ReactElement[] }): ReactElement {
+function Frame({ children, banner = null }: { children: ReactElement | ReactElement[]; banner?: OgModel['banner'] }): ReactElement {
   return (
     <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: theme.bg, color: theme.fg, padding: PAD }}>
+      {banner !== null && (
+        // The banner at its drawn size across the top, its foot faded into the card's colour.
+        <div style={{ position: 'absolute', top: 0, left: 0, width: size.width, height: OG_BANNER_H, display: 'flex', overflow: 'hidden' }}>
+          <img src={bannerSrc(banner)} alt="" width={size.width} height={BANNER_H} style={{ marginTop: (OG_BANNER_H - BANNER_H) / 2 }} />
+          <div style={{ position: 'absolute', left: 0, bottom: 0, width: size.width, height: OG_BANNER_H / 2, display: 'flex', backgroundImage: `linear-gradient(to bottom, rgba(40, 44, 52, 0), ${theme.bg})` }} />
+        </div>
+      )}
       {children}
     </div>
   );
@@ -91,11 +102,24 @@ function splitFigure(figure: string): [string, string] {
 
 function Card({ m, flag }: { m: OgModel; flag: string | null }): ReactElement {
   const flagW = m.country === null ? 0 : 136;
-  const name = Math.min(144, Math.floor((size.width - 2 * PAD - flagW) / textEm(m.handle)));
+  // Under a banner the handle sits lower and a little smaller, clear of the picture.
+  const name = Math.min(m.banner === null ? 144 : 96, Math.floor((size.width - 2 * PAD - flagW) / textEm(m.handle)));
   return (
-    <Frame>
-      <div style={{ display: 'flex', color: theme.blue, fontSize: 32, letterSpacing: -1 }}>aimver</div>
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+    <Frame banner={m.banner}>
+      <div style={{ display: 'flex' }}>
+        <div
+          style={{
+            display: 'flex',
+            color: theme.blue,
+            fontSize: 32,
+            letterSpacing: -1,
+            ...(m.banner === null ? {} : { padding: '2px 16px 6px', marginLeft: -16, marginTop: -8, borderRadius: 10, background: 'rgba(33, 37, 43, 0.82)' }),
+          }}
+        >
+          aimver
+        </div>
+      </div>
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: m.banner === null ? 'center' : 'flex-end', paddingBottom: m.banner === null ? 0 : 28 }}>
         <div style={{ display: 'flex', alignItems: 'center' }}>
           <div style={{ display: 'flex', color: theme.hi, fontSize: name, letterSpacing: -0.03 * name, lineHeight: 1.1 }}>{m.handle}</div>
           {m.country !== null &&

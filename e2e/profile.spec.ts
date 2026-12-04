@@ -1,7 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { FakeState } from '../src/account/fake/state';
+import { BANNERS, type ArtBannerId } from '../src/account/banners';
+import { BOARDS } from '../src/account/boards';
+import { counted, ranked, type FakeState } from '../src/account/fake/state';
 import { formatCm360 } from '../src/app/settings/logic';
 import { heatmapCells, playedLabel, setupRows } from '../src/app/u/logic';
 import { asPlayer, fakeState, fixture, signedIn, useFake, withLoggedRun } from './account';
@@ -183,6 +185,37 @@ test.describe('profile', () => {
     await expect(profile(page).getByRole('heading')).toHaveText('not found');
   });
 
+  test('banner: across the head while allowed; an unearned one shows none', async ({ page }) => {
+    const state = fixture();
+    await useFake(page, state);
+    // demo holds a podium place; quiet's is a built-in.
+    for (const [handle, id] of [
+      ['demo', 'podium'],
+      ['quiet', 'dusk'],
+    ] as const) {
+      await open(page, handle);
+      const banner = page.getByTestId('profile-head').locator('.pf-banner');
+      await expect(banner).toHaveAttribute('data-banner', id);
+      await expect(banner).toHaveAttribute('aria-hidden', 'true');
+      // It spans the head, edge to edge, at both widths.
+      for (const w of [1440, 390]) {
+        await page.setViewportSize({ width: w, height: 844 });
+        // Once laid out at this width: nothing scrolls sideways.
+        await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), { message: `${handle} at ${w}` }).toBe(0);
+        const [b, head] = [await banner.boundingBox(), await page.getByTestId('profile-head').boundingBox()];
+        expect([b!.x, b!.y, b!.width]).toEqual([head!.x, head!.y, head!.width]);
+      }
+      await page.setViewportSize({ width: 1280, height: 720 });
+    }
+    // The held run's owner claims gridshot's #1 on a run that does not count; the hidden run's owner a custom banner.
+    for (const r of [state.runs.find((x) => x.held)!, state.runs.find((x) => x.hidden)!]) {
+      await open(page, state.profiles.find((p) => p.id === r.userId)!.handle);
+      await expect(page.getByTestId('profile-head').locator('.pf-banner')).toHaveCount(0);
+    }
+    await open(page, 'empty');
+    await expect(page.getByTestId('profile-head').locator('.pf-banner')).toHaveCount(0);
+  });
+
   test('share card: title, open graph and twitter tags, and a 1200 x 630 png', async ({ request }) => {
     // As a link unfurler asks: a bot that reads the head without running scripts.
     const bot = { 'user-agent': 'Twitterbot/1.0' };
@@ -225,7 +258,10 @@ test.describe('profile', () => {
     // A player's card is kept ten minutes by the CDN; the wordmark a day.
     const card = 'public, max-age=0, s-maxage=600, stale-while-revalidate=86400';
     const wordmark = 'public, max-age=0, s-maxage=86400, stale-while-revalidate=86400';
+    // demo's card carries the podium banner, quiet's dusk; empty has none.
     await png(og!, 'demo', card);
+    await png(og!.replace('/u/demo/', '/u/quiet/'), 'quiet', card);
+    await png(og!.replace('/u/demo/', '/u/empty/'), 'empty', card);
     await png(tw!, 'demo-twitter', card);
     await png(og!.replace('/u/demo/', '/u/nobody/'), 'nobody', wordmark);
     await png(og!.replace('/u/demo/', '/u/%3Cb%3E/'), 'malformed', wordmark);
@@ -393,6 +429,43 @@ test.describe('screens', () => {
       await page.screenshot({ path: path.join(DIR!, `profile-${name}-${w}.png`), fullPage: true });
     }
   }
+
+  test('banner screens', async ({ page }) => {
+    const state = fixture();
+    // Each banner on its own player who may show it: an unlockable on one who holds it, a built-in on the generated players.
+    const board = (drill: string) => BOARDS.filter((b) => b.drill === drill);
+    const rows = (boards: typeof BOARDS, max: number) => boards.flatMap((b) => ranked(counted(state), b, null).filter((r) => r.rank <= max).map((r) => r.userId));
+    const candidates = (id: ArtBannerId): string[] => {
+      if (id === 'podium') return [player(state, 'demo').id];
+      if (id === 'top10') return rows(BOARDS, 10).filter((u) => rows(BOARDS, 3).every((x) => x !== u));
+      if (id.startsWith('first-')) return rows(board(id.slice('first-'.length)), 1);
+      return state.profiles.filter((p) => !p.banned && !['demo', 'empty', 'quiet'].includes(p.handle)).map((p) => p.id);
+    };
+    const used = new Set<string>();
+    const who = new Map<ArtBannerId, string>();
+    for (const b of BANNERS) {
+      const id = candidates(b.id).find((u) => !used.has(u));
+      if (id === undefined) continue;
+      used.add(id);
+      const p = state.profiles.find((x) => x.id === id)!;
+      p.banner = b.id;
+      who.set(b.id, p.handle);
+    }
+    expect(who.size).toBe(BANNERS.length);
+    await useFake(page, state);
+    for (const [id, handle] of who) {
+      await open(page, handle);
+      await expect(page.getByTestId('profile-head').locator('.pf-banner')).toHaveAttribute('data-banner', id);
+      for (const [w, h] of [
+        [1440, 900],
+        [390, 844],
+      ] as const) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(150);
+        await page.screenshot({ path: path.join(DIR!, `profile-banner-${id}-${w}.png`) });
+      }
+    }
+  });
 
   test('profile screens', async ({ page }) => {
     const state = fixture();

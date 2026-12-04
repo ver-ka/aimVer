@@ -4,6 +4,7 @@
 
 import { createClient } from '@supabase/supabase-js';
 import type { Backend } from '../account/backend';
+import type { BannerId } from '../account/banners';
 import type { Board } from '../account/boards';
 import { HANDLE_RE } from '../account/handle';
 
@@ -14,6 +15,8 @@ export interface OgData {
   cm360: number | null;
   /** The player's verified all-time best on each board they are ranked on, with its rank. */
   bests: { board: Board; score: number; rank: number }[];
+  /** The banner the profile shows: profile_page's answer, already held to what is allowed. */
+  banner: BannerId | null;
 }
 
 /** A crawler waits a few seconds for an image: the reads are given up well before. */
@@ -79,6 +82,7 @@ export async function loadOgData(handle: string): Promise<OgData | null> {
     country: p.country,
     cm360: p.setup?.cm360 ?? null,
     bests: bests.data.map((b) => ({ board: b.board, score: b.score, rank: b.rank })),
+    banner: p.banner,
   };
 }
 

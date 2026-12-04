@@ -181,8 +181,9 @@ function atOf(w: When, now: number): number {
  * UUID-shaped, drawn from the same generator), each also a user, none signed in. Among them `demo`
  * (every social, country 'us', a bio, setup, finder, runs on all 13 boards, ranked 3rd or better on
  * gridshot 30 s and 11th or worse on gridshot 60 s), `empty` (a profile, no runs) and `quiet`
- * (setup and finder set, show_setup and show_finder off). Every player has a run on gridshot 30 s
- * but `empty`, so 118 are counted there (all time) and rank 105 exists. Verified runs are spread
+ * (setup and finder set, show_setup and show_finder off, banner `dusk`). demo's banner is `podium`
+ * (held), the held run's owner's `first-gridshot` (not earned) and the hidden run's owner's `custom`.
+ * Every player has a run on gridshot 30 s but `empty`, so 118 are counted there (all time) and rank 105 exists. Verified runs are spread
  * over the 52 weeks before `now`, with some today and this week on gridshot 30 s; clusters has none
  * today. One held run, one hidden run and one banned player, each of which would be #1
  * on gridshot 30 s, all played at `now`. Every other player's all-time best on each board has a
@@ -292,7 +293,13 @@ export function fixtureState(now: number): FakeState {
     setup: { ...setupOf(demo), gameId: 'valorant' },
     finder: { state: 'found', cm360: demo.cm360 },
   });
+  // Banners: demo's podium is held; quiet's is a built-in; the held run's owner claims gridshot's #1
+  // on a run that does not count, and the hidden run's owner a custom one: neither shows.
+  profiles[0].banner = 'podium';
+  profiles[NAMED.length + HELD_OWNER].banner = 'first-gridshot';
+  profiles[NAMED.length + HIDDEN_OWNER].banner = 'custom';
   Object.assign(profiles[players.indexOf(quiet)], {
+    banner: 'dusk',
     setup: setupOf(quiet),
     finder: { state: 'edge', cm360: quiet.cm360 },
     showSetup: false,

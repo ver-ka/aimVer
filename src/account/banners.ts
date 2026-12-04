@@ -27,7 +27,7 @@ export const BANNERS = [
   { id: 'contour', kind: 'builtin' },
   { id: 'pulse', kind: 'builtin' },
   { id: 'mosaic', kind: 'builtin' },
-  { id: 'ember', kind: 'builtin' },
+  { id: 'aurora', kind: 'builtin' },
   { id: 'podium', kind: 'unlock', unlock: { kind: 'podium' } },
   { id: 'top10', kind: 'unlock', unlock: { kind: 'top10' } },
   { id: 'first-gridshot', kind: 'unlock', unlock: { kind: 'first', drill: 'gridshot' } },

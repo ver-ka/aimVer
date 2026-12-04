@@ -83,7 +83,7 @@ describe('bannerLabel', () => {
       'contour',
       'pulse',
       'mosaic',
-      'ember',
+      'aurora',
       'podium',
       'top 10',
       '#1 gridshot',

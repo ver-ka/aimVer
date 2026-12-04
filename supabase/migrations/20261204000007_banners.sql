@@ -16,7 +16,7 @@ alter table public.profiles
   add column banner text,
   add column banner_hidden boolean not null default false,
   add constraint profiles_banner_check check (banner is null or banner in (
-    'grid', 'flick', 'scope', 'trace', 'swarm', 'dusk', 'contour', 'pulse', 'mosaic', 'ember',
+    'grid', 'flick', 'scope', 'trace', 'swarm', 'dusk', 'contour', 'pulse', 'mosaic', 'aurora',
     'podium', 'top10', 'first-gridshot', 'first-flicks', 'first-precision', 'first-tracking', 'first-clusters',
     'custom'));
 
@@ -31,7 +31,7 @@ create function public.banners() returns table (id text, max_rank integer, drill
   select * from (values
     ('grid', null::integer, null::text), ('flick', null, null), ('scope', null, null), ('trace', null, null),
     ('swarm', null, null), ('dusk', null, null), ('contour', null, null), ('pulse', null, null),
-    ('mosaic', null, null), ('ember', null, null),
+    ('mosaic', null, null), ('aurora', null, null),
     ('podium', 3, null), ('top10', 10, null),
     ('first-gridshot', 1, 'gridshot'), ('first-flicks', 1, 'flicks'), ('first-precision', 1, 'precision'),
     ('first-tracking', 1, 'tracking'), ('first-clusters', 1, 'clusters')
