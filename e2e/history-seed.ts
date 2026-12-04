@@ -2,6 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import { presetHash, stepConfig, type Preset } from '../src/preset';
 import { RULES_VERSION, type DrillId, type RunConfig, type RunLog } from '../src/sim';
 import type { PlaylistResult, RunSummary } from '../src/store';
+import { DB_VERSION, FINDER, FINDER_LOGS, LOGS, PLAYLISTS, RUNS } from '../src/store/db';
 import { K, logOf, scriptFor } from './scripts';
 
 // Seeding the history stores straight into IndexedDB, as the app saves them: run summaries, their
@@ -113,12 +114,12 @@ export async function seedHistory(page: Page, seed: Partial<Seed>): Promise<void
     kind: Array.from(log.kind),
   }));
   await page.evaluate(
-    ({ runs, logs, playlists }) =>
+    ({ runs, logs, playlists, version, stores }) =>
       new Promise<void>((resolve, reject) => {
-        // The app's current version (src/store/db.ts DB_VERSION) and stores: a page may already have opened it.
-        const req = indexedDB.open('aimver', 3);
+        // The app's own version and stores (src/store/db.ts): a page may already have opened it.
+        const req = indexedDB.open('aimver', version);
         req.onupgradeneeded = () => {
-          for (const name of ['runs', 'logs', 'playlists', 'finder', 'finderLogs']) {
+          for (const name of stores) {
             if (!req.result.objectStoreNames.contains(name)) req.result.createObjectStore(name, { keyPath: 'id' });
           }
         };
@@ -146,7 +147,7 @@ export async function seedHistory(page: Page, seed: Partial<Seed>): Promise<void
           tx.onerror = () => reject(tx.error);
         };
       }),
-    { runs: seed.runs ?? [], logs, playlists: seed.playlists ?? [] },
+    { runs: seed.runs ?? [], logs, playlists: seed.playlists ?? [], version: DB_VERSION, stores: [RUNS, LOGS, PLAYLISTS, FINDER, FINDER_LOGS] },
   );
 }
 
