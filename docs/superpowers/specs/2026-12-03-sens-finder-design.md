@@ -147,7 +147,7 @@ aimver is "Monkeytype for aim" and a sens finder. The finder gives a player one 
   - diagnostics on synthetic move profiles, with known overshoot and correction counts;
   - fit recovery on synthetic data: a known peak with noise and drift is recovered within its range in most seeds, and an edge or flat curve is reported as such;
   - bootstrap determinism by seed;
-  - storage migration that keeps every existing store.
+  - storage in its own database, leaving `aimver` and its stores untouched.
 - **Browser (headless, 2 workers, port 3100):**
   - a scripted session in e2e mode, with a short override for block size and warm-up, through to a found result;
   - `use` sets cm/360;
