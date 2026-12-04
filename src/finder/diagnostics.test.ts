@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { LogWriter, mulberry32 } from '../sim';
 import { turnAim } from '../sim/math';
 import { FinderBlock, blockConfig, type BlockConfig } from './block';
-import { analyzeFlick, blockDiagnostics, type Movement } from './diagnostics';
+import { PRIMARY_FROM_MS, SPREAD_MAX_MS, analyzeFlick, blockDiagnostics, type Movement } from './diagnostics';
 import { blockTrials } from './trials';
 
 /** One minimum-jerk submovement: `amp` deg along the flick, starting at `start` ms, lasting `dur` ms. */
@@ -24,8 +24,8 @@ function along(subs: readonly Sub[], t: number): number {
  * `dirDeg` from (0, 0), quantised to whole counts of `k` deg as a mouse would; `tail` adds a constant
  * speed (deg/s) along the flick over the last `tailMs`.
  */
-function synth(subs: readonly Sub[], clickMs: number, opts: { k?: number; pollMs?: number; dirDeg?: number; tail?: number; tailMs?: number } = {}): Movement {
-  const { k = 0.02, pollMs = 1, dirDeg = 30, tail = 0, tailMs = 0 } = opts;
+function synth(subs: readonly Sub[], clickMs: number, opts: { k?: number; pollMs?: number; phaseMs?: number; dirDeg?: number; tail?: number; tailMs?: number } = {}): Movement {
+  const { k = 0.02, pollMs = 1, phaseMs = 0, dirDeg = 30, tail = 0, tailMs = 0 } = opts;
   const ux = Math.cos((dirDeg * Math.PI) / 180);
   const uy = Math.sin((dirDeg * Math.PI) / 180);
   const t = [0];
@@ -33,7 +33,7 @@ function synth(subs: readonly Sub[], clickMs: number, opts: { k?: number; pollMs
   const pitch = [0];
   let cx = 0;
   let cy = 0;
-  for (let ms = pollMs; ms <= clickMs; ms += pollMs) {
+  for (let ms = phaseMs + pollMs; ms <= clickMs; ms += pollMs) {
     const extra = tail > 0 && ms > clickMs - tailMs ? (tail * (ms - (clickMs - tailMs))) / 1000 : 0;
     const p = along(subs, ms) + extra;
     // Whole counts so far, as LogWriter rounds each event.
@@ -111,6 +111,24 @@ describe('flick diagnostics on synthetic profiles', () => {
     expect(d.clickSpeed).toBeLessThan(66);
   });
 
+  it('click speed is right when the click falls part-way through a bin', () => {
+    const subs = [{ start: 50, dur: 200, amp: 15 }];
+    for (const click of [401, 402.5, 403.9]) {
+      const d = run(synth(subs, click, { tail: 60, tailMs: 60, k: 0.005 }), 15, click, 0.005);
+      expect(d.clickSpeed).toBeGreaterThan(56);
+      expect(d.clickSpeed).toBeLessThan(64);
+    }
+  });
+
+  it('leftover motion from the return, in the first 100 ms, is not taken for the primary', () => {
+    expect(PRIMARY_FROM_MS).toBe(100);
+    // The hand is still settling from the return (1.5 deg back, fast) when a 3 deg target appears.
+    const subs = [{ start: 0, dur: 70, amp: -1.5 }, { start: 160, dur: 220, amp: 4.4 }];
+    const d = run(synth(subs, 520, { k: 0.005 }), 3, 520, 0.005);
+    expect(d.corrections).toBe(0);
+    expect(d.primaryEndMs).toBeGreaterThan(300);
+  });
+
   it('the same counts at 125 Hz polling and in another direction', () => {
     const subs = [{ start: 100, dur: 240, amp: 21.2 }, { start: 400, dur: 150, amp: -1.2 }];
     const d = run(synth(subs, 600, { pollMs: 8, dirDeg: 200 }), 20, 600, 0.02, 200);
@@ -142,11 +160,16 @@ describe('flick diagnostics on synthetic profiles', () => {
 });
 
 describe('flick diagnostics over a seeded sweep of sens and polling rates', () => {
+  it('spreads a move over up to 20 ms, so one move per frame at 60-75 Hz is still one smooth flick', () => {
+    expect(SPREAD_MAX_MS).toBe(20);
+  });
+
   it('never finds a correction in one smooth movement, and finds every clear one (peak >= max(8, 150 x degPerCount) deg/s, after the primary)', () => {
     const rng = mulberry32(1);
     let total = 0;
     for (const k of [0.004, 0.01, 0.03, 0.06, 0.11]) {
-      for (const pollMs of [1, 2, 8]) {
+      // 1 kHz, 500 Hz, 125 Hz, and one move per frame at 75 Hz and 60 Hz, at a random phase.
+      for (const pollMs of [1, 2, 8, 13.333, 16.667]) {
         let clear = 0;
         let found = 0;
         for (let i = 0; i < 40; i++) {
@@ -154,7 +177,8 @@ describe('flick diagnostics over a seeded sweep of sens and polling rates', () =
           const dur = 150 + 200 * rng() * (0.4 + dist / 35);
           const one = [{ start: 80, dur, amp: dist * (0.95 + 0.04 * rng()) }];
           const click1 = 80 + dur + 100;
-          expect(run(synth(one, click1, { k, pollMs, dirDeg: 360 * rng() }), dist, click1, k).corrections).toBe(0);
+          const phaseMs = pollMs > 2 ? pollMs * rng() : 0;
+          expect(run(synth(one, click1, { k, pollMs, phaseMs, dirDeg: 360 * rng() }), dist, click1, k).corrections).toBe(0);
           const amp = Math.max(0.2, dist * 0.05 * (0.5 + rng()));
           const cDur = 100 + 100 * rng();
           const after = 40 * rng();
@@ -163,7 +187,7 @@ describe('flick diagnostics over a seeded sweep of sens and polling rates', () =
           const two = [{ start: 80, dur, amp: dist - amp }, { start: 80 + dur + after, dur: cDur, amp }];
           const click2 = 80 + dur + after + cDur + 60;
           clear++;
-          if (run(synth(two, click2, { k, pollMs, dirDeg: 0 }), dist, click2, k, 0).corrections === 1) found++;
+          if (run(synth(two, click2, { k, pollMs, phaseMs, dirDeg: 0 }), dist, click2, k, 0).corrections === 1) found++;
         }
         expect(found).toBe(clear);
         total += clear;

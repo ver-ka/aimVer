@@ -7,26 +7,31 @@ import type { ExtractedBlock, BlockLog } from './trials';
  *
  * The rule, per flick (from the target's appearance to the click):
  * 1. Speed profile. Each move event's displacement is spread evenly over the time since the previous
- *    event (at most SPREAD_MAX_MS: the poll it arrived in), binned into BIN_MS bins, and the 2D aim
+ *    event (at most SPREAD_MAX_MS: the poll or frame it arrived in, so one move per frame at 60 Hz
+ *    still reads as smooth), binned into BIN_MS bins, and the 2D aim
  *    speed per bin (deg/s) smoothed by two passes of a centred SMOOTH_BINS-bin moving average.
  * 2. Submovements. Speed peaks and the minima between them, found with a hysteresis of `delta`:
  *    a peak counts once the speed has fallen `delta` below it, a minimum once it has risen `delta`
  *    above it. delta = max(DELTA_MIN, DELTA_FRAC x peak speed, DELTA_PER_COUNT x degPerCount), the
  *    last term keeping single coarse counts at a high sens from making peaks. A rise of `delta` from
  *    the last minimum that the click cuts off still counts as a peak.
- * 3. The primary movement is the fastest peak; corrective submovements are the peaks after it (one
- *    per minimum after the primary that is followed by a rise).
+ * 3. The primary movement is the fastest peak from PRIMARY_FROM_MS on (the whole flick if it is
+ *    shorter); corrective submovements are the peaks after it (one per minimum after the primary
+ *    that is followed by a rise).
  * 4. The primary ends at the first minimum after its peak, or where the speed first falls to
  *    END_FRAC of its peak, whichever is earlier; with neither, at the click.
  * 5. Overshoot: the aim where the primary ended, projected on the line from the start aim to the
  *    target centre, lies past the centre.
  * 6. Settle time: from the primary's end to the click. Click speed: the aim's path over the last
- *    CLICK_WINDOW_MS before the click (or the whole flick if shorter), deg/s.
+ *    CLICK_WINDOW_MS before the click (or the whole flick if shorter), deg/s, divided by the time
+ *    those bins actually cover (the last bin ends at the click).
  * A flick whose peak speed stays under MOVE_MIN (deg/s) did not move: no corrections, no overshoot.
  */
 export const BIN_MS = 4;
 export const SMOOTH_BINS = 5;
-export const SPREAD_MAX_MS = 8;
+export const SPREAD_MAX_MS = 20;
+/** The primary is the fastest peak from this long after the target appeared: earlier motion is the return settling. */
+export const PRIMARY_FROM_MS = 100;
 export const DELTA_MIN = 4;
 export const DELTA_FRAC = 0.02;
 export const DELTA_PER_COUNT = 100;
@@ -126,16 +131,18 @@ export function analyzeFlick(
   for (let i = 0; i < nb; i++) raw[i] = (Math.hypot(bx[i], by[i]) * 1000) / BIN_MS;
   const s = smooth(smooth(raw, SMOOTH_BINS), SMOOTH_BINS);
 
-  // Click speed from the unsmoothed path over the last window.
+  // Click speed from the unsmoothed path over the last window; the last bin ends at the click.
+  const mt = clickT - t0;
   const wBins = Math.min(nb, Math.max(1, Math.round(CLICK_WINDOW_MS / BIN_MS)));
   let path = 0;
   for (let i = nb - wBins; i < nb; i++) path += Math.hypot(bx[i], by[i]);
-  const clickSpeed = (path * 1000) / (wBins * BIN_MS);
+  const covered = Math.max(Math.min(mt, nb * BIN_MS) - (nb - wBins) * BIN_MS, 1e-9);
+  const clickSpeed = (path * 1000) / covered;
 
-  let p = 0;
-  for (let i = 1; i < nb; i++) if (s[i] > s[p]) p = i;
+  const from = mt > PRIMARY_FROM_MS ? Math.min(Math.floor(PRIMARY_FROM_MS / BIN_MS), nb - 1) : 0;
+  let p = from;
+  for (let i = from + 1; i < nb; i++) if (s[i] > s[p]) p = i;
   const peakSpeed = s[p];
-  const mt = clickT - t0;
   if (!(peakSpeed >= MOVE_MIN)) {
     return { moved: false, corrections: 0, overshoot: false, primaryEndMs: mt, settleMs: 0, clickSpeed, peakSpeed };
   }
