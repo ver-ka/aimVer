@@ -1,0 +1,71 @@
+import { describe, expect, it } from 'vitest';
+import type { BoardRow } from '../../account/backend';
+import { CLUSTERS_CAP_MS } from '../../sim';
+import { accCell, boardHref, pageCount, pageOf, pinned } from './logic';
+
+const grid30 = { drill: 'gridshot', durationMs: 30000 } as const;
+
+function row(rank: number, userId = `u${rank}`): BoardRow {
+  return { rank, userId, handle: `p${rank}`, avatarUrl: null, country: null, runId: `r${rank}`, score: 1000 - rank, accuracy: 0.9, cm360: 34, at: '2026-12-01T10:00:00.000Z', hasLog: false };
+}
+
+describe('boardHref', () => {
+  it('leaves out all time and page 1', () => {
+    expect(boardHref(grid30, 'all')).toBe('/leaderboards/gridshot/30');
+    expect(boardHref(grid30, 'all', 1)).toBe('/leaderboards/gridshot/30');
+  });
+
+  it('names the period, then the page', () => {
+    expect(boardHref({ drill: 'flicks', durationMs: 60000 }, 'week')).toBe('/leaderboards/flicks/60?period=week');
+    expect(boardHref({ drill: 'precision', durationMs: 15000 }, 'today', 2)).toBe('/leaderboards/precision/15?period=today&page=2');
+    expect(boardHref(grid30, 'all', 3)).toBe('/leaderboards/gridshot/30?page=3');
+  });
+
+  it('gives clusters its kill count', () => {
+    expect(boardHref({ drill: 'clusters', durationMs: CLUSTERS_CAP_MS }, 'all')).toBe('/leaderboards/clusters/150');
+  });
+});
+
+describe('pageOf', () => {
+  it('reads a whole number from 1, else 1', () => {
+    expect(pageOf('2')).toBe(2);
+    expect(pageOf('17')).toBe(17);
+    for (const v of ['0', 'x', '', '-1', '1.5', '02', '2e3', ' 2', '99999999999999999999', null]) expect(pageOf(v)).toBe(1);
+  });
+});
+
+describe('pageCount', () => {
+  it('is at least 1, then one per 100 players', () => {
+    expect(pageCount(0)).toBe(1);
+    expect(pageCount(1)).toBe(1);
+    expect(pageCount(100)).toBe(1);
+    expect(pageCount(101)).toBe(2);
+    expect(pageCount(200)).toBe(2);
+    expect(pageCount(201)).toBe(3);
+  });
+});
+
+describe('pinned', () => {
+  const rows = [row(1), row(2), row(3)];
+
+  it('is the own row when it is not among the rows', () => {
+    const own = { row: row(105), total: 118 };
+    expect(pinned(rows, own)).toBe(own);
+    expect(pinned([], own)).toBe(own);
+  });
+
+  it('is null when the own row is among the rows, or there is none', () => {
+    expect(pinned(rows, { row: row(2), total: 118 })).toBeNull();
+    expect(pinned(rows, null)).toBeNull();
+  });
+});
+
+describe('accCell', () => {
+  it('is `-` for tracking, else a percentage to one place', () => {
+    expect(accCell('tracking', 0)).toBe('-');
+    expect(accCell('tracking', 0.9)).toBe('-');
+    expect(accCell('gridshot', 0.934)).toBe('93.4%');
+    expect(accCell('flicks', 1)).toBe('100.0%');
+    expect(accCell('clusters', 0)).toBe('0.0%');
+  });
+});

@@ -1,0 +1,166 @@
+'use client';
+
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
+import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
+import type { BoardRow, Res } from '../../account/backend';
+import { BOARD_LENGTHS, BOARDS, parseBoard, type Board } from '../../account/boards';
+import { loadBackend } from '../../account/client';
+import { PERIOD_LABEL, PERIODS, parsePeriod, periodStart, type Period } from '../../account/periods';
+import { CLUSTERS_CAP_MS, type DrillId } from '../../sim';
+import { DEFAULT_SETTINGS } from '../../store/settings';
+import { useAccount } from '../components/useAccount';
+import { useSettings } from '../components/useSettings';
+import { runLabel } from '../play/result/stats';
+import { BoardTable, type Own } from './BoardTable';
+import { boardHref, pageOf } from './logic';
+
+// The leaderboards page's state and reads. The URL is the whole state: the switches and the pager are
+// links. The board's page and the signed-in player's own row are read at once, each failing in its
+// own place with its own retry. Styles: `.lb-*` in ui.css.
+
+type Page = { rows: BoardRow[]; total: number };
+/** A read's answer, with the key of what it read: an answer for another board is not shown as this one's. */
+type Read<T> = { key: string; res: Res<T> } | null;
+
+const DRILLS: readonly DrillId[] = [...new Set(BOARDS.map((b) => b.drill))];
+const FAILED = { ok: false, error: 'failed' } as const;
+const OFFLINE = { ok: false, error: 'offline' } as const;
+
+/** A public read that never rejects: no backend is `offline`, a thrown call `failed`. */
+async function read<T>(call: (b: NonNullable<Awaited<ReturnType<typeof loadBackend>>>) => Promise<Res<T>>): Promise<Res<T>> {
+  try {
+    const b = await loadBackend();
+    return b === null ? OFFLINE : await call(b);
+  } catch {
+    return FAILED;
+  }
+}
+
+/** The board a drill tab opens: the current length when it has one, else the stored one. */
+function drillBoard(drill: DrillId, current: Board, storedMs: number): Board {
+  if (drill === 'clusters') return { drill, durationMs: CLUSTERS_CAP_MS };
+  return { drill, durationMs: current.drill === 'clusters' ? storedMs : current.durationMs };
+}
+
+export function BoardsClient({ segments }: { segments: string[] | undefined }): ReactElement {
+  const q = useSearchParams();
+  const settings = useSettings();
+  const storedMs = settings?.durationMs ?? DEFAULT_SETTINGS.durationMs;
+  // A timed drill without a length in the URL opens at the stored length, known after mount.
+  const needsLength = (segments?.length ?? 0) < 2 && segments?.[0] !== 'clusters';
+  if (needsLength && settings === null) return <span className="lb-dim">–</span>;
+  const board = parseBoard(segments, storedMs);
+  if (board === null) return <NotFound />;
+  return <Boards board={board} period={parsePeriod(q.get('period'))} page={pageOf(q.get('page'))} storedMs={storedMs} />;
+}
+
+function NotFound(): ReactElement {
+  return (
+    <div className="lb-lost">
+      <h1 className="lb-state">not found</h1>
+      <nav className="lb-links">
+        <Link href="/leaderboards">boards</Link>
+        <Link href="/">home</Link>
+      </nav>
+    </div>
+  );
+}
+
+function Boards({ board, period, page, storedMs }: { board: Board; period: Period; page: number; storedMs: number }): ReactElement {
+  const account = useAccount();
+  const ownId = account.state === 'in' ? account.profile.id : null;
+  // `tries` reads both again; `ownTries` the own row alone.
+  const [tries, setTries] = useState(0);
+  const [ownTries, setOwnTries] = useState(0);
+  const [rows, setRows] = useState<Read<Page>>(null);
+  const [own, setOwn] = useState<Read<Own | null>>(null);
+
+  const at = `${board.drill}|${board.durationMs}|${period}`;
+  const rowsKey = `${at}|${page}|${tries}`;
+  const ownKey = ownId === null ? null : `${at}|${ownId}|${tries}|${ownTries}`;
+
+  const { drill, durationMs } = board;
+  useEffect(() => {
+    let alive = true;
+    const since = periodStart(period, new Date());
+    void read((b) => b.board({ drill, durationMs }, since, page)).then((res) => alive && setRows({ key: rowsKey, res }));
+    return () => {
+      alive = false;
+    };
+  }, [drill, durationMs, period, page, rowsKey]);
+
+  useEffect(() => {
+    if (ownKey === null || ownId === null) return;
+    let alive = true;
+    const since = periodStart(period, new Date());
+    void read((b) => b.boardRank({ drill, durationMs }, since, ownId)).then((res) => alive && setOwn({ key: ownKey, res }));
+    return () => {
+      alive = false;
+    };
+  }, [drill, durationMs, period, ownId, ownKey]);
+
+  return (
+    <>
+      <div className="lb-controls">
+        <h1 className="lb-title">
+          {board.drill} <span>{runLabel(board.drill, board.durationMs)}</span>
+        </h1>
+        <Switch testId="lb-periods" label="period" area="lb-periods">
+          {PERIODS.map((p) => (
+            <SwitchLink key={p} href={boardHref(board, p)} on={p === period}>
+              {PERIOD_LABEL[p]}
+            </SwitchLink>
+          ))}
+        </Switch>
+        <Switch testId="lb-drills" label="drill" area="lb-drills">
+          {DRILLS.map((d) => (
+            <SwitchLink key={d} href={boardHref(drillBoard(d, board, storedMs), period)} on={d === board.drill}>
+              {d}
+            </SwitchLink>
+          ))}
+        </Switch>
+        <Switch testId="lb-lengths" label="length" area="lb-lengths">
+          {board.drill === 'clusters' ? (
+            <SwitchLink href={boardHref(board, period)} on>
+              {runLabel('clusters', CLUSTERS_CAP_MS)}
+            </SwitchLink>
+          ) : (
+            BOARD_LENGTHS.map((ms) => (
+              <SwitchLink key={ms} href={boardHref({ drill: board.drill, durationMs: ms }, period)} on={ms === board.durationMs}>
+                {runLabel(board.drill, ms)}
+              </SwitchLink>
+            ))
+          )}
+        </Switch>
+      </div>
+      <BoardTable
+        board={board}
+        period={period}
+        page={page}
+        rows={rows}
+        rowsKey={rowsKey}
+        own={ownKey === null ? null : own?.key === ownKey ? own.res : 'loading'}
+        ownId={ownId}
+        onRetry={() => setTries((n) => n + 1)}
+        onRetryOwn={() => setOwnTries((n) => n + 1)}
+      />
+    </>
+  );
+}
+
+function Switch({ testId, label, area, children }: { testId: string; label: string; area: string; children: ReactNode }): ReactElement {
+  return (
+    <nav className={`lb-switch ${area}`} data-testid={testId} aria-label={label}>
+      {children}
+    </nav>
+  );
+}
+
+function SwitchLink({ href, on, children }: { href: string; on: boolean; children: ReactNode }): ReactElement {
+  return (
+    <Link href={href} className={on ? 'on' : undefined} aria-current={on ? 'page' : undefined} scroll={false}>
+      {children}
+    </Link>
+  );
+}

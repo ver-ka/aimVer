@@ -32,6 +32,9 @@ export function Navbar() {
       <Link href="/finder" className={path.startsWith('/finder') ? 'on' : undefined}>
         finder
       </Link>
+      <Link href="/leaderboards" className={path.startsWith('/leaderboards') ? 'on' : undefined}>
+        boards
+      </Link>
       <Link href="/settings" className={path.startsWith('/settings') ? 'on' : undefined}>
         settings
       </Link>

@@ -39,7 +39,7 @@ export interface FakeState {
   skewMs: number;
   /** Rows per pull page. */
   pageCap: number;
-  /** Public reads named here (`bests`, `activity`, `recent`, `series`) answer `failed`: for browser tests of one section failing. */
+  /** Public reads named here (`bests`, `activity`, `recent`, `series`, `board`, `boardRank`) answer `failed`: for browser tests of one section failing. */
   failing: string[];
 }
 

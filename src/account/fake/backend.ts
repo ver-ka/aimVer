@@ -520,7 +520,7 @@ export class FakeBackend implements Backend {
 
   board(board: Board, since: string | null, page: number): Promise<Res<{ rows: BoardRow[]; total: number }>> {
     return result(this.store, (s) => {
-      if (!sinceOk(since) || !Number.isInteger(page) || page < 1) return FAILED;
+      if (failing(s, 'board') || !sinceOk(since) || !Number.isInteger(page) || page < 1) return FAILED;
       const all = ranked(counted(s), board, since);
       const players = shown(s);
       const rows = all.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((r) => boardRowOf(players, r));
@@ -530,7 +530,7 @@ export class FakeBackend implements Backend {
 
   boardRank(board: Board, since: string | null, userId: string): Promise<Res<{ row: BoardRow; total: number } | null>> {
     return result(this.store, (s) => {
-      if (!sinceOk(since)) return FAILED;
+      if (failing(s, 'boardRank') || !sinceOk(since)) return FAILED;
       const all = ranked(counted(s), board, since);
       const own = all.find((r) => r.userId === userId);
       return ok(own ? { row: boardRowOf(shown(s), own), total: all.length } : null);
