@@ -49,7 +49,28 @@ describe('passed turn check', () => {
       },
     });
     expect(loadPassedCheck()).toBeNull();
+    // A refused pass holds for the page, so the check is not due again at every session; clear drops it.
     expect(savePassedCheck({ dpi: 800, cm360: 34, gameId: null })).toBe(false);
+    expect(loadPassedCheck()).toEqual({ dpi: 800, cm360: 34, gameId: null });
     expect(clearPassedCheck()).toBe(false);
+    expect(loadPassedCheck()).toBeNull();
+  });
+
+  it('a pass storage refused does not outlive a later stored pass or a clear', () => {
+    let refuse = true;
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        if (refuse) throw new Error('quota');
+        store.set(k, v);
+      },
+      removeItem: (k: string) => void store.delete(k),
+    });
+    savePassedCheck({ dpi: 800, cm360: 34, gameId: null });
+    expect(loadPassedCheck()).toEqual({ dpi: 800, cm360: 34, gameId: null });
+    refuse = false;
+    savePassedCheck({ dpi: 1600, cm360: 40, gameId: null });
+    store.delete(FINDER_CHECK_KEY);
+    expect(loadPassedCheck()).toBeNull();
   });
 });
