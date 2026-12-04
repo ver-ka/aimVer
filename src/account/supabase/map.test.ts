@@ -1,0 +1,301 @@
+import { describe, expect, it } from 'vitest';
+import { RULES_VERSION } from '../../sim';
+import type { RunSummary } from '../../store';
+import {
+  avatarOf,
+  bestRowOf,
+  boardRowOf,
+  cursorOf,
+  docOf,
+  errorOf,
+  keysetAfter,
+  parseCursor,
+  profileOfRow,
+  publicProfileOfJson,
+  publicRunOf,
+  recentRowOf,
+  rowOfDoc,
+  rowOfRun,
+  runRowOf,
+  sessionUserOf,
+} from './map';
+
+const ID = '11111111-1111-4111-8111-111111111111';
+const RUN = '22222222-2222-4222-8222-222222222222';
+const AVATAR = 'https://cdn.discordapp.com/avatars/1/a.png';
+
+const PROFILE_ROW = {
+  id: ID,
+  handle: 'someone',
+  avatar_url: AVATAR,
+  bio: 'hi',
+  country: 'se',
+  socials: { twitch: 'someone', bogus: 'y', x: 'a'.repeat(16) },
+  setup: { mouse: 'viper', dpi: 1600, cm360: 34, gameId: null },
+  finder: { state: 'found', cm360: 34 },
+  show_setup: false,
+  show_finder: true,
+  handle_changed_at: '2026-12-01T10:00:00.123456+00:00',
+  created_at: '2026-11-01T00:00:00+00:00',
+};
+
+function summary(over: Partial<RunSummary> = {}): RunSummary {
+  return {
+    id: RUN,
+    at: '2026-01-01T00:00:01.000Z',
+    drill: 'gridshot',
+    durationMs: 30000,
+    seed: 1,
+    score: 101,
+    hits: 10,
+    shots: 12,
+    accuracy: 10 / 12,
+    mouseId: 'mouse-1',
+    mouseName: 'mouse',
+    dpi: 800,
+    cm360: 30,
+    gameId: null,
+    raw: true,
+    rules: RULES_VERSION,
+    ...over,
+  };
+}
+
+describe('profileOfRow', () => {
+  it('maps a profiles row, snake to camel, socials repaired and times re-serialised', () => {
+    expect(profileOfRow(PROFILE_ROW)).toEqual({
+      id: ID,
+      handle: 'someone',
+      avatarUrl: AVATAR,
+      bio: 'hi',
+      country: 'se',
+      socials: { twitch: 'someone' },
+      setup: { mouse: 'viper', dpi: 1600, cm360: 34, gameId: null },
+      finder: { state: 'found', cm360: 34 },
+      createdAt: '2026-11-01T00:00:00.000Z',
+      showSetup: false,
+      showFinder: true,
+      handleChangedAt: '2026-12-01T10:00:00.123Z',
+    });
+  });
+
+  it('never carries the banned flag', () => {
+    expect(profileOfRow({ ...PROFILE_ROW, banned: true })).not.toHaveProperty('banned');
+  });
+
+  it('drops an avatar off the hosts, a bad country, and a setup or finder of another shape', () => {
+    const p = profileOfRow({ ...PROFILE_ROW, avatar_url: 'https://evil.example/a.png', country: 'zz1', setup: [1], finder: { state: 'lost', cm360: 3 } });
+    expect(p).toMatchObject({ avatarUrl: null, country: null, setup: null, finder: null });
+  });
+
+  it('null without an id, a handle or the flags, or for a time that does not parse', () => {
+    expect(profileOfRow(null)).toBeNull();
+    expect(profileOfRow({ ...PROFILE_ROW, id: 7 })).toBeNull();
+    expect(profileOfRow({ ...PROFILE_ROW, handle: null })).toBeNull();
+    expect(profileOfRow({ ...PROFILE_ROW, show_setup: 'yes' })).toBeNull();
+    expect(profileOfRow({ ...PROFILE_ROW, created_at: 'soon' })).toBeNull();
+    expect(profileOfRow({ ...PROFILE_ROW, handle_changed_at: 'soon' })).toBeNull();
+  });
+
+  it('a first handle has no change time', () => {
+    expect(profileOfRow({ ...PROFILE_ROW, handle_changed_at: null })?.handleChangedAt).toBeNull();
+  });
+});
+
+describe('publicProfileOfJson', () => {
+  it('maps profile_page with its counts', () => {
+    const { id, handle, avatar_url, bio, country, socials, finder, created_at } = PROFILE_ROW;
+    const pub = { id, handle, avatar_url, bio, country, socials, setup: null, finder, created_at };
+    expect(publicProfileOfJson({ ...pub, runs: 3, played_ms: 180000, drills: 3 })).toEqual({
+      profile: {
+        id: ID,
+        handle: 'someone',
+        avatarUrl: AVATAR,
+        bio: 'hi',
+        country: 'se',
+        socials: { twitch: 'someone' },
+        setup: null,
+        finder: { state: 'found', cm360: 34 },
+        createdAt: '2026-11-01T00:00:00.000Z',
+      },
+      runs: 3,
+      playedMs: 180000,
+      drills: 3,
+    });
+  });
+
+  it('null for null or counts that are no numbers', () => {
+    expect(publicProfileOfJson(null)).toBeNull();
+    expect(publicProfileOfJson({ ...PROFILE_ROW, runs: '3', played_ms: 0, drills: 0 })).toBeNull();
+  });
+});
+
+describe('runs', () => {
+  const ROW = { id: RUN, data: { ...summary(), at: '2026-01-01T00:00:01+00:00' }, verified: true, held: false, log_path: `${ID}/${RUN}.avl.gz`, updated_at: '2026-12-04T06:00:00.123456+00:00' };
+
+  it('a run row maps through parseRunSummary, its time re-serialised', () => {
+    expect(runRowOf(ROW)).toEqual({ summary: summary(), verified: true, held: false, logPath: `${ID}/${RUN}.avl.gz` });
+  });
+
+  it('a run row with a broken data maps to null', () => {
+    expect(runRowOf({ ...ROW, data: { ...summary(), score: 'lots' } })).toBeNull();
+    expect(runRowOf({ ...ROW, data: { ...summary(), at: 'yesterday' } })).toBeNull();
+    expect(runRowOf({ ...ROW, data: null })).toBeNull();
+    expect(runRowOf({ ...ROW, verified: null })).toBeNull();
+    expect(runRowOf({ ...ROW, log_path: 3 })).toBeNull();
+  });
+
+  it('rowOfRun then runRowOf round-trips', () => {
+    const row = { summary: summary({ drill: 'clusters', durationMs: 120000, endedAtMs: 90000.25, total: 150 }), verified: true, held: true, logPath: 'a/b.avl.gz' };
+    expect(runRowOf(rowOfRun(ID, row))).toEqual(row);
+    const plain = { summary: summary(), verified: false, held: false, logPath: null };
+    expect(runRowOf(rowOfRun(ID, plain))).toEqual(plain);
+  });
+
+  it('rowOfRun fills the columns of public.runs, played_ms a whole number', () => {
+    const row = rowOfRun(ID, { summary: summary({ drill: 'clusters', durationMs: 120000, endedAtMs: 90000.6 }), verified: false, held: false, logPath: null });
+    expect(row).toMatchObject({
+      user_id: ID,
+      id: RUN,
+      at: '2026-01-01T00:00:01.000Z',
+      drill: 'clusters',
+      duration_ms: 120000,
+      played_ms: 90001,
+      score: 101,
+      accuracy: 10 / 12,
+      cm360: 30,
+      verified: false,
+      held: false,
+      log_path: null,
+    });
+    expect(rowOfRun(ID, { summary: summary(), verified: false, held: false, logPath: null }).played_ms).toBe(30000);
+  });
+});
+
+describe('docs', () => {
+  it('a docs row maps, its change time re-serialised', () => {
+    expect(docOf({ kind: 'preset', id: 'p1', data: { name: 'one' }, changed_at: '2026-01-02T00:00:00+00:00', deleted: false, updated_at: 'x' })).toEqual({
+      kind: 'preset',
+      id: 'p1',
+      data: { name: 'one' },
+      changedAt: '2026-01-02T00:00:00.000Z',
+      deleted: false,
+    });
+  });
+
+  it('a tombstone is stored with empty data and read back with none', () => {
+    const tomb = { kind: 'preset', id: 'p1', data: null, changedAt: '2026-01-03T00:00:00.000Z', deleted: true } as const;
+    const row = rowOfDoc(ID, tomb);
+    expect(row).toEqual({ user_id: ID, kind: 'preset', id: 'p1', data: {}, changed_at: '2026-01-03T00:00:00.000Z', deleted: true });
+    expect(docOf(row)).toEqual(tomb);
+  });
+
+  it('null for an unknown kind, an empty id or a time that does not parse', () => {
+    const ok = { kind: 'preset', id: 'p1', data: {}, changed_at: '2026-01-02T00:00:00+00:00', deleted: false };
+    expect(docOf(ok)).not.toBeNull();
+    expect(docOf({ ...ok, kind: 'other' })).toBeNull();
+    expect(docOf({ ...ok, id: '' })).toBeNull();
+    expect(docOf({ ...ok, changed_at: 'later' })).toBeNull();
+    expect(docOf({ ...ok, deleted: 'no' })).toBeNull();
+  });
+});
+
+describe('public reads', () => {
+  const BOARD = { rank: 2, total: 9, user_id: ID, handle: 'someone', avatar_url: null, country: 'se', run_id: RUN, score: 101, accuracy: 0.5, cm360: 30, at: '2026-01-01T00:00:01.5+00:00', has_log: true };
+
+  it('a board row', () => {
+    expect(boardRowOf(BOARD)).toEqual({ rank: 2, userId: ID, handle: 'someone', avatarUrl: null, country: 'se', runId: RUN, score: 101, accuracy: 0.5, cm360: 30, at: '2026-01-01T00:00:01.500Z', hasLog: true });
+    expect(boardRowOf({ ...BOARD, rank: '2' })).toBeNull();
+    expect(boardRowOf({ ...BOARD, at: 'then' })).toBeNull();
+  });
+
+  it('a bests row, on a board only', () => {
+    const row = { drill: 'gridshot', duration_ms: 30000, rank: 1, total: 4, run_id: RUN, score: 9, accuracy: 1, cm360: 30, at: '2026-01-01T00:00:00+00:00', has_log: false };
+    expect(bestRowOf(row)).toEqual({ board: { drill: 'gridshot', durationMs: 30000 }, rank: 1, total: 4, runId: RUN, score: 9, accuracy: 1, cm360: 30, at: '2026-01-01T00:00:00.000Z', hasLog: false });
+    expect(bestRowOf({ ...row, duration_ms: 45000 })).toBeNull();
+  });
+
+  it('a recent row', () => {
+    const row = { run_id: RUN, drill: 'flicks', duration_ms: 60000, score: 9, accuracy: 1, cm360: 30, at: '2026-01-01T00:00:00+00:00', has_log: false, held: true };
+    expect(recentRowOf(row)).toEqual({ runId: RUN, board: { drill: 'flicks', durationMs: 60000 }, score: 9, accuracy: 1, cm360: 30, at: '2026-01-01T00:00:00.000Z', hasLog: false, held: true });
+  });
+
+  it('a public run, its summary through parseRunSummary', () => {
+    const v = { handle: 'someone', data: { ...summary(), at: '2026-01-01T00:00:01+00:00' }, log_path: null };
+    expect(publicRunOf(ID, v)).toEqual({ userId: ID, handle: 'someone', summary: summary(), logPath: null });
+    expect(publicRunOf(ID, { ...v, data: {} })).toBeNull();
+    expect(publicRunOf(ID, null)).toBeNull();
+  });
+});
+
+describe('session and avatars', () => {
+  it('a session user is its id and avatar, never the email', () => {
+    const user = { id: ID, email: 'me@example.com', user_metadata: { avatar_url: 'https://CDN.discordapp.com:443/avatars/1/a.png', email: 'me@example.com', full_name: 'Me' } };
+    const u = sessionUserOf(user);
+    expect(u).toEqual({ id: ID, avatarUrl: AVATAR });
+    expect(JSON.stringify(u)).not.toContain('example.com');
+  });
+
+  it('an avatar off the hosts is null', () => {
+    expect(sessionUserOf({ id: ID, user_metadata: { avatar_url: 'https://evil.example/a.png' } })).toEqual({ id: ID, avatarUrl: null });
+    expect(sessionUserOf({ id: ID })).toEqual({ id: ID, avatarUrl: null });
+  });
+
+  it('avatarOf normalises to the URL href', () => {
+    expect(avatarOf('https://CDN.discordapp.com:443/avatars/1/a.png')).toBe(AVATAR);
+    expect(avatarOf('http://cdn.discordapp.com/a.png')).toBeNull();
+    expect(avatarOf(42)).toBeNull();
+  });
+});
+
+describe('errorOf', () => {
+  it('maps database errors', () => {
+    expect(errorOf({ code: '23505', message: 'duplicate key value violates unique constraint "profiles_handle_key"' })).toBe('taken');
+    expect(errorOf({ code: '23514', message: 'new row violates check constraint' })).toBe('invalid');
+    expect(errorOf({ code: 'P0001', message: 'handle_reserved' })).toBe('taken');
+    expect(errorOf({ code: 'P0001', message: 'handle_cooldown' })).toBe('cooldown');
+    expect(errorOf({ code: 'P0001', message: 'quota' })).toBe('quota');
+    expect(errorOf({ code: '42501', message: 'permission denied' })).toBe('failed');
+    expect(errorOf({ code: 'PGRST116', message: 'no rows' })).toBe('failed');
+  });
+
+  it('a fetch that fails is offline, as is a browser that says so', () => {
+    expect(errorOf(new TypeError('Failed to fetch'))).toBe('offline');
+    // supabase-js answers a rejected fetch with this error object.
+    expect(errorOf({ code: '', message: 'TypeError: fetch failed', details: '', hint: '' })).toBe('offline');
+    // storage-js wraps it.
+    expect(errorOf({ name: 'StorageUnknownError', message: 'Failed to fetch', originalError: new TypeError('Failed to fetch') })).toBe('offline');
+    expect(errorOf({ code: '23505', message: 'dup' }, false)).toBe('offline');
+  });
+
+  it('anything else is failed', () => {
+    expect(errorOf(new Error('boom'))).toBe('failed');
+    expect(errorOf(null)).toBe('failed');
+    expect(errorOf('nope')).toBe('failed');
+  });
+});
+
+describe('cursors', () => {
+  it('round-trips, keeping the timestamp as the database wrote it', () => {
+    const at = '2026-12-04T06:00:00.123456+00:00';
+    expect(parseCursor(cursorOf(at, RUN))).toEqual({ updatedAt: at, id: RUN });
+    expect(parseCursor(cursorOf(at, 'preset:a:b'))).toEqual({ updatedAt: at, id: 'preset:a:b' });
+    expect(parseCursor(cursorOf('2026-12-04T06:00:00+00:00', 'x'))).toEqual({ updatedAt: '2026-12-04T06:00:00+00:00', id: 'x' });
+  });
+
+  it('garbage gives null', () => {
+    for (const c of ['garbage', '', '|', 'x|y', '2026-12-04T06:00:00+00:00|', '2026-13-45|x', '2026-12-04T06:00:00+00:00|a|b', null]) expect(parseCursor(c)).toBeNull();
+  });
+
+  it('refuses an id holding the separator', () => {
+    expect(() => cursorOf('2026-12-04T06:00:00+00:00', 'a|b')).toThrow();
+    expect(() => cursorOf('2026-12-04T06:00:00+00:00', '')).toThrow();
+  });
+
+  it('keysetAfter is the rows after a key in order, its values quoted', () => {
+    expect(keysetAfter(['updated_at', 'id'], ['2026-12-04T06:00:00.1+00:00', RUN])).toBe(
+      `updated_at.gt."2026-12-04T06:00:00.1+00:00",and(updated_at.eq."2026-12-04T06:00:00.1+00:00",id.gt."${RUN}")`,
+    );
+    expect(keysetAfter(['a', 'b', 'c'], ['1', 'x,y', 'q"\\'])).toBe('a.gt."1",and(a.eq."1",b.gt."x,y"),and(a.eq."1",b.eq."x,y",c.gt."q\\"\\\\")');
+  });
+});

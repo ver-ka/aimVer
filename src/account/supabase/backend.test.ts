@@ -1,0 +1,371 @@
+// The Supabase backend against a stubbed network: supabase-js builds the real requests, and a fake
+// fetch answers them as PostgREST, Auth and Storage would. The adapter's behaviour against the real
+// project is the contract suite's (Task 24).
+
+import { createClient } from '@supabase/supabase-js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { RULES_VERSION } from '../../sim';
+import type { RunSummary } from '../../store';
+import type { Ticket } from '../backend';
+import { AUTH_STORAGE_KEY, SupabaseBackend, storedUser, type Api } from './backend';
+
+const URL_ = 'https://test.supabase.co';
+const KEY = 'sb_publishable_test';
+const ME = '11111111-1111-4111-8111-111111111111';
+const TOKEN = 'access-token-1';
+
+interface Sent { method: string; url: URL; headers: Headers; body: string | null }
+type Answer = { status: number; body?: unknown; bytes?: Uint8Array };
+
+/** A fetch that records each request and answers it with `answer`. */
+function network(answer: (req: Sent) => Answer) {
+  const sent: Sent[] = [];
+  const fetchImpl = async (input: RequestInfo | URL, init?: RequestInit) => {
+    const req = new Request(input, init);
+    const body = req.method === 'GET' || req.method === 'HEAD' ? null : await req.text();
+    const s: Sent = { method: req.method, url: new URL(req.url), headers: req.headers, body };
+    sent.push(s);
+    const a = answer(s);
+    if (a.bytes) return new Response(new Uint8Array(a.bytes), { status: a.status });
+    return new Response(a.body === undefined ? null : JSON.stringify(a.body), { status: a.status, headers: { 'content-type': 'application/json' } });
+  };
+  return { sent, fetchImpl };
+}
+
+/** A backend whose client holds a stored session (no network to sign in), or none. */
+function rig(answer: (req: Sent) => Answer, opts: { signedIn?: boolean; api?: Api; avatar?: string } = {}) {
+  const net = network(answer);
+  const mem = new Map<string, string>();
+  if (opts.signedIn ?? true) {
+    const user = {
+      id: ME,
+      aud: 'authenticated',
+      role: 'authenticated',
+      email: 'me@example.com',
+      app_metadata: {},
+      user_metadata: { avatar_url: opts.avatar ?? 'https://CDN.discordapp.com:443/avatars/1/a.png', email: 'me@example.com' },
+      created_at: '2026-01-01T00:00:00Z',
+    };
+    const session = { access_token: TOKEN, refresh_token: 'refresh', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user };
+    mem.set(AUTH_STORAGE_KEY, JSON.stringify(session));
+  }
+  const storage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k) };
+  const db = createClient(URL_, KEY, {
+    auth: { storage, storageKey: AUTH_STORAGE_KEY, persistSession: true, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { fetch: net.fetchImpl },
+  });
+  const api: Api = opts.api ?? (async () => new Response(null, { status: 500 }));
+  return { b: new SupabaseBackend(db, api, () => storedUser(storage)), sent: net.sent };
+}
+
+const rest = (s: Sent) => s.url.pathname.startsWith('/rest/v1/');
+
+function summary(i: number, over: Partial<RunSummary> = {}): RunSummary {
+  return {
+    id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+    at: new Date(Date.UTC(2026, 0, 1) + i * 1000).toISOString(),
+    drill: 'gridshot',
+    durationMs: 30000,
+    seed: i,
+    score: 100 + i,
+    hits: 10,
+    shots: 12,
+    accuracy: 10 / 12,
+    mouseId: 'mouse-1',
+    mouseName: 'mouse',
+    dpi: 800,
+    cm360: 30,
+    gameId: null,
+    raw: true,
+    rules: RULES_VERSION,
+    ...over,
+  };
+}
+
+const runRow = (s: RunSummary, updatedAt: string) => ({ id: s.id, data: { ...s, at: s.at.replace('.000Z', '+00:00') }, verified: false, held: false, log_path: null, updated_at: updatedAt });
+const pgError = (code: string, message: string) => ({ code, message, details: null, hint: null });
+
+describe('supabase backend: session', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('offline: the held session answers, and private calls are offline without a request', async () => {
+    vi.stubGlobal('navigator', { onLine: false });
+    const { b, sent } = rig(() => ({ status: 500 }));
+    expect(await b.session()).toEqual({ id: ME, avatarUrl: 'https://cdn.discordapp.com/avatars/1/a.png' });
+    expect(await b.ownProfile()).toEqual({ ok: false, error: 'offline' });
+    expect(await b.pushRuns([summary(1)])).toEqual({ ok: false, error: 'offline' });
+    expect(await b.submit(summary(1), { id: ME, uid: ME, drill: 'gridshot', durationMs: 30000, seed: 1, iat: 1, sig: 'a' }, new Uint8Array([1]))).toEqual({
+      ok: false,
+      error: 'offline',
+    });
+    expect(sent).toEqual([]);
+  });
+
+  it('offline and signed out: no session', async () => {
+    vi.stubGlobal('navigator', { onLine: false });
+    const { b } = rig(() => ({ status: 500 }), { signedIn: false });
+    expect(await b.session()).toBeNull();
+  });
+
+  it('maps the stored user to its id and normalised avatar, nothing else', async () => {
+    const { b, sent } = rig(() => ({ status: 500 }));
+    const u = await b.session();
+    expect(u).toEqual({ id: ME, avatarUrl: 'https://cdn.discordapp.com/avatars/1/a.png' });
+    expect(sent).toEqual([]);
+  });
+
+  it('signed out: no session, and private calls answer failed without a request', async () => {
+    const { b, sent } = rig(() => ({ status: 500 }), { signedIn: false });
+    expect(await b.session()).toBeNull();
+    expect(await b.ownProfile()).toEqual({ ok: false, error: 'failed' });
+    expect(await b.pullRuns(null)).toEqual({ ok: false, error: 'failed' });
+    expect(await b.pushDocs([])).toEqual({ ok: false, error: 'failed' });
+    expect(await b.tickets({ drill: 'gridshot', durationMs: 30000 }, 1)).toEqual({ ok: false, error: 'failed' });
+    expect(sent.filter(rest)).toEqual([]);
+  });
+});
+
+describe('supabase backend: pulls', () => {
+  it('pages on (updated_at, id) after the cursor, keeping its microseconds, and re-serialises times', async () => {
+    const at = '2026-12-04T06:00:00.123456+00:00';
+    const runs = [summary(1), summary(2)];
+    const { b, sent } = rig((s) => ({ status: 200, body: s.url.searchParams.has('or') ? [] : runs.map((r) => runRow(r, at)) }));
+    const first = await b.pullRuns(null);
+    expect(first).toEqual({ ok: true, data: { rows: runs.map((summary) => ({ summary, verified: false, held: false, logPath: null })), cursor: `${at}|${runs[1].id}` } });
+    const q = sent[0].url.searchParams;
+    expect(q.get('user_id')).toBe(`eq.${ME}`);
+    expect(q.get('order')).toBe('updated_at.asc,id.asc');
+    expect(q.get('limit')).toBe('1000');
+    expect(sent[0].headers.get('authorization')).toBe(`Bearer ${TOKEN}`);
+
+    const next = await b.pullRuns(first.ok ? first.data.cursor : null);
+    expect(next).toEqual({ ok: true, data: { rows: [], cursor: `${at}|${runs[1].id}` } });
+    expect(sent[1].url.searchParams.get('or')).toBe(`(updated_at.gt."${at}",and(updated_at.eq."${at}",id.gt."${runs[1].id}"))`);
+  });
+
+  it('a page of unmappable rows is skipped to the next, the cursor moving past them', async () => {
+    const t1 = '2026-12-04T06:00:00.000001+00:00';
+    const t2 = '2026-12-04T06:00:00.000002+00:00';
+    const junk = Array.from({ length: 3 }, (_, i) => ({ ...runRow(summary(i), t1), data: { broken: true } }));
+    const good = summary(9);
+    const { b, sent } = rig((s) => {
+      const or = s.url.searchParams.get('or');
+      if (or === null) return { status: 200, body: junk };
+      return { status: 200, body: or.includes(t1) && !or.includes(t2) ? [runRow(good, t2)] : [] };
+    });
+    const page = await b.pullRuns(null);
+    expect(page).toEqual({ ok: true, data: { rows: [{ summary: good, verified: false, held: false, logPath: null }], cursor: `${t2}|${good.id}` } });
+    expect(sent).toHaveLength(2);
+    expect(sent[1].url.searchParams.get('or')).toContain(junk[2].id);
+  });
+
+  it('a cursor that does not parse answers failed', async () => {
+    const { b } = rig(() => ({ status: 200, body: [] }));
+    expect(await b.pullRuns('garbage')).toEqual({ ok: false, error: 'failed' });
+    expect(await b.pullDocs('2026-12-04T06:00:00+00:00|a|b')).toEqual({ ok: false, error: 'failed' });
+    expect(await b.pullDocs('2026-12-04T06:00:00+00:00|nokind')).toEqual({ ok: false, error: 'failed' });
+    expect(await b.pullDocs('2026-12-04T06:00:00+00:00|other:x')).toEqual({ ok: false, error: 'failed' });
+  });
+
+  it('docs page on (updated_at, kind, id); a tombstone reads back without data', async () => {
+    const at = '2026-12-04T06:00:00.5+00:00';
+    const { b, sent } = rig((s) => ({
+      status: 200,
+      body: s.url.searchParams.has('or') ? [] : [{ kind: 'preset', id: 'a:b', data: {}, changed_at: '2026-01-03T00:00:00+00:00', deleted: true, updated_at: at }],
+    }));
+    const page = await b.pullDocs(null);
+    expect(page).toEqual({ ok: true, data: { rows: [{ kind: 'preset', id: 'a:b', data: null, changedAt: '2026-01-03T00:00:00.000Z', deleted: true }], cursor: `${at}|preset:a:b` } });
+    await b.pullDocs(page.ok ? page.data.cursor : null);
+    expect(sent[1].url.searchParams.get('or')).toBe(`(updated_at.gt."${at}",and(updated_at.eq."${at}",kind.gt."preset"),and(updated_at.eq."${at}",kind.eq."preset",id.gt."a:b"))`);
+  });
+});
+
+describe('supabase backend: writes', () => {
+  it('pushRuns inserts its own unverified rows, ignoring ids already stored, played_ms whole', async () => {
+    const { b, sent } = rig(() => ({ status: 201 }));
+    const run = summary(1, { drill: 'clusters', durationMs: 120000, endedAtMs: 90000.4 });
+    expect(await b.pushRuns([run, { ...run, score: 1 }])).toEqual({ ok: true, data: null });
+    expect(sent).toHaveLength(1);
+    expect(sent[0].method).toBe('POST');
+    expect(sent[0].url.searchParams.get('on_conflict')).toBe('user_id,id');
+    expect(sent[0].headers.get('prefer')).toContain('resolution=ignore-duplicates');
+    expect(JSON.parse(sent[0].body!)).toEqual([
+      { user_id: ME, id: run.id, at: run.at, drill: 'clusters', duration_ms: 120000, played_ms: 90000, score: run.score, accuracy: run.accuracy, cm360: 30, data: run, verified: false, held: false, log_path: null },
+    ]);
+  });
+
+  it('pushRuns: the quota exception is quota, a constraint failure failed, a summary that does not parse failed unsent', async () => {
+    let answer: Answer = { status: 400, body: pgError('P0001', 'quota') };
+    const { b, sent } = rig(() => answer);
+    expect(await b.pushRuns([summary(1)])).toEqual({ ok: false, error: 'quota' });
+    answer = { status: 400, body: pgError('23514', 'new row for relation "runs" violates check constraint') };
+    expect(await b.pushRuns([summary(1)])).toEqual({ ok: false, error: 'failed' });
+    expect(await b.pushRuns([{ ...summary(1), score: Number.NaN }])).toEqual({ ok: false, error: 'failed' });
+    expect(sent).toHaveLength(2);
+  });
+
+  it('a fetch that fails is offline', async () => {
+    const { b } = rig(() => {
+      throw new TypeError('Failed to fetch');
+    });
+    expect(await b.pushRuns([summary(1)])).toEqual({ ok: false, error: 'offline' });
+    expect(await b.profile('someone')).toEqual({ ok: false, error: 'offline' });
+  });
+
+  it('pushDocs upserts on the key, a tombstone with empty data; refuses an id with | and a key twice', async () => {
+    const { b, sent } = rig(() => ({ status: 201 }));
+    const tomb = { kind: 'preset', id: 'p1', data: null, changedAt: '2026-01-03T00:00:00Z', deleted: true } as const;
+    expect(await b.pushDocs([tomb])).toEqual({ ok: true, data: null });
+    expect(sent[0].url.searchParams.get('on_conflict')).toBe('user_id,kind,id');
+    expect(sent[0].headers.get('prefer')).toContain('resolution=merge-duplicates');
+    expect(JSON.parse(sent[0].body!)).toEqual([{ user_id: ME, kind: 'preset', id: 'p1', data: {}, changed_at: '2026-01-03T00:00:00.000Z', deleted: true }]);
+    expect(await b.pushDocs([{ ...tomb, id: 'a|b' }])).toEqual({ ok: false, error: 'failed' });
+    expect(await b.pushDocs([tomb, tomb])).toEqual({ ok: false, error: 'failed' });
+    expect(await b.pushDocs([{ ...tomb, deleted: false }])).toEqual({ ok: false, error: 'failed' });
+    expect(sent).toHaveLength(1);
+  });
+
+  it('deleteDocs deletes its own rows of each kind, ids quoted', async () => {
+    const { b, sent } = rig(() => ({ status: 204 }));
+    expect(await b.deleteDocs([{ kind: 'preset', id: 'p,1' }, { kind: 'preset', id: 'p"2' }, { kind: 'finder', id: 'f' }])).toEqual({ ok: true, data: null });
+    expect(sent.map((s) => [s.method, s.url.searchParams.get('user_id'), s.url.searchParams.get('kind'), s.url.searchParams.get('id')])).toEqual([
+      ['DELETE', `eq.${ME}`, 'eq.preset', 'in.("p,1","p\\"2")'],
+      ['DELETE', `eq.${ME}`, 'eq.finder', 'in.("f")'],
+    ]);
+  });
+});
+
+describe('supabase backend: profiles', () => {
+  const PROFILE = { id: ME, handle: 'me_1', avatar_url: 'https://cdn.discordapp.com/avatars/1/a.png', bio: '', country: null, socials: {}, setup: null, finder: null, show_setup: true, show_finder: true, handle_changed_at: null, created_at: '2026-12-04T06:00:00.123456+00:00' };
+
+  it('claimHandle inserts the id, the handle and the normalised avatar', async () => {
+    const { b, sent } = rig(() => ({ status: 201, body: PROFILE }));
+    const p = await b.claimHandle('me_1');
+    expect(p).toMatchObject({ ok: true, data: { id: ME, handle: 'me_1', createdAt: '2026-12-04T06:00:00.123Z', handleChangedAt: null } });
+    expect(JSON.parse(sent[0].body!)).toEqual({ id: ME, handle: 'me_1', avatar_url: 'https://cdn.discordapp.com/avatars/1/a.png' });
+  });
+
+  it('claimHandle: unique and reserved are taken, a check invalid, the cooldown failed', async () => {
+    let answer: Answer = { status: 409, body: pgError('23505', 'duplicate key value violates unique constraint "profiles_handle_key"') };
+    const { b } = rig(() => answer);
+    expect(await b.claimHandle('me_1')).toEqual({ ok: false, error: 'taken' });
+    answer = { status: 400, body: pgError('P0001', 'handle_reserved') };
+    expect(await b.claimHandle('admin')).toEqual({ ok: false, error: 'taken' });
+    answer = { status: 400, body: pgError('23514', 'new row for relation "profiles" violates check constraint "profiles_handle_check"') };
+    expect(await b.claimHandle('ab')).toEqual({ ok: false, error: 'invalid' });
+    answer = { status: 400, body: pgError('P0001', 'handle_cooldown') };
+    expect(await b.claimHandle('me_2')).toEqual({ ok: false, error: 'failed' });
+  });
+
+  it('updateProfile sends only the columns patched; the cooldown is cooldown', async () => {
+    let answer: Answer = { status: 200, body: { ...PROFILE, bio: 'hi', show_setup: false } };
+    const { b, sent } = rig(() => answer);
+    expect(await b.updateProfile({ bio: 'hi', showSetup: false })).toMatchObject({ ok: true, data: { bio: 'hi', showSetup: false } });
+    expect(sent[0].method).toBe('PATCH');
+    expect(sent[0].url.searchParams.get('id')).toBe(`eq.${ME}`);
+    expect(JSON.parse(sent[0].body!)).toEqual({ bio: 'hi', show_setup: false });
+    await b.updateProfile({ socials: { twitch: 'someone', bogus: 'y' } as never });
+    expect(JSON.parse(sent[1].body!)).toEqual({ socials: { twitch: 'someone' } });
+    answer = { status: 400, body: pgError('P0001', 'handle_cooldown') };
+    expect(await b.updateProfile({ handle: 'next_1' })).toEqual({ ok: false, error: 'cooldown' });
+    answer = { status: 409, body: pgError('23505', 'duplicate key value violates unique constraint "profiles_handle_key"') };
+    expect(await b.updateProfile({ handle: 'next_1' })).toEqual({ ok: false, error: 'taken' });
+    expect(await b.updateProfile({ setup: [1] as never })).toEqual({ ok: false, error: 'invalid' });
+  });
+
+  it('profile reads profile_page; null for none', async () => {
+    let body: unknown = null;
+    const { b, sent } = rig(() => ({ status: 200, body }));
+    expect(await b.profile('SomeOne')).toEqual({ ok: true, data: null });
+    expect(sent[0].url.pathname).toBe('/rest/v1/rpc/profile_page');
+    expect(JSON.parse(sent[0].body!)).toEqual({ p_handle: 'SomeOne' });
+    body = { ...PROFILE, runs: 2, played_ms: 60000, drills: 1 };
+    expect(await b.profile('me_1')).toMatchObject({ ok: true, data: { runs: 2, playedMs: 60000, drills: 1, profile: { handle: 'me_1' } } });
+  });
+});
+
+describe('supabase backend: public reads', () => {
+  it('board pages board_page and reads the size from a row; a page past the end asks for it', async () => {
+    const row = { rank: 1, total: 7, user_id: ME, handle: 'me_1', avatar_url: null, country: null, run_id: ME, score: 9, accuracy: 1, cm360: 30, at: '2026-01-01T00:00:00+00:00', has_log: false };
+    const { b, sent } = rig((s) => ({ status: 200, body: JSON.parse(s.body!).p_offset === 0 ? [row] : [] }));
+    const one = await b.board({ drill: 'gridshot', durationMs: 30000 }, null, 1);
+    expect(one).toMatchObject({ ok: true, data: { total: 7, rows: [{ rank: 1, userId: ME, at: '2026-01-01T00:00:00.000Z' }] } });
+    expect(JSON.parse(sent[0].body!)).toEqual({ p_drill: 'gridshot', p_duration_ms: 30000, p_since: null, p_limit: 100, p_offset: 0 });
+    expect(await b.board({ drill: 'gridshot', durationMs: 30000 }, null, 3)).toEqual({ ok: true, data: { rows: [], total: 7 } });
+    expect(JSON.parse(sent[2].body!)).toMatchObject({ p_limit: 1, p_offset: 0 });
+    expect(await b.board({ drill: 'gridshot', durationMs: 30000 }, null, 0)).toEqual({ ok: false, error: 'failed' });
+  });
+
+  it('a user id that is no UUID has nothing, unasked', async () => {
+    const { b, sent } = rig(() => ({ status: 500 }));
+    expect(await b.bests('nobody')).toEqual({ ok: true, data: [] });
+    expect(await b.recent('nobody')).toEqual({ ok: true, data: [] });
+    expect(await b.run('nobody', 'x')).toEqual({ ok: true, data: null });
+    expect(await b.boardRank({ drill: 'gridshot', durationMs: 30000 }, null, 'nobody')).toEqual({ ok: true, data: null });
+    expect(sent).toEqual([]);
+  });
+
+  it('log downloads from the private bucket; missing or closed is null', async () => {
+    const bytes = new Uint8Array([31, 139, 8, 0]);
+    let answer: Answer = { status: 200, bytes };
+    const { b, sent } = rig(() => answer);
+    expect(await b.log(`${ME}/${ME}.avl.gz`)).toEqual({ ok: true, data: bytes });
+    expect(sent[0].url.pathname).toBe(`/storage/v1/object/logs/${ME}/${ME}.avl.gz`);
+    answer = { status: 400, body: { statusCode: '404', error: 'not_found', message: 'Object not found' } };
+    expect(await b.log('a/b.avl.gz')).toEqual({ ok: true, data: null });
+    answer = { status: 503, body: { message: 'down' } };
+    expect(await b.log('a/b.avl.gz')).toEqual({ ok: false, error: 'failed' });
+  });
+});
+
+describe('supabase backend: the server routes', () => {
+  const TICKET: Ticket = { id: '33333333-3333-4333-8333-333333333333', uid: ME, drill: 'gridshot', durationMs: 30000, seed: 5, iat: 1_780_000_000_000, sig: 'abc_-' };
+
+  it('tickets posts the board and count with the bearer token; anything but 200 is failed, asked once', async () => {
+    const calls: { path: string; init: RequestInit }[] = [];
+    let status = 200;
+    const api: Api = async (path, init) => {
+      calls.push({ path, init });
+      return Response.json(status === 200 ? { tickets: [TICKET] } : { error: 'x' }, { status });
+    };
+    const { b } = rig(() => ({ status: 500 }), { api });
+    expect(await b.tickets({ drill: 'gridshot', durationMs: 30000 }, 1)).toEqual({ ok: true, data: [TICKET] });
+    expect(calls[0].path).toBe('/api/tickets');
+    expect(calls[0].init.method).toBe('POST');
+    expect((calls[0].init.headers as Record<string, string>).authorization).toBe(`Bearer ${TOKEN}`);
+    expect(JSON.parse(calls[0].init.body as string)).toEqual({ drill: 'gridshot', durationMs: 30000, count: 1 });
+    status = 503;
+    expect(await b.tickets({ drill: 'gridshot', durationMs: 30000 }, 1)).toEqual({ ok: false, error: 'failed' });
+    expect(calls).toHaveLength(2);
+  });
+
+  it('submit posts meta and log as a form and answers through submitResOf', async () => {
+    let reply = Response.json({ status: 'verified', reason: null, rank: 1, total: 1, logStored: true });
+    let form: FormData | null = null;
+    const api: Api = async (_path, init) => {
+      form = init.body as FormData;
+      return reply;
+    };
+    const { b } = rig(() => ({ status: 500 }), { api });
+    const s = summary(1);
+    const gz = new Uint8Array([31, 139]);
+    expect(await b.submit(s, TICKET, gz)).toEqual({ ok: true, data: { status: 'verified', reason: null, rank: 1, total: 1, logStored: true } });
+    expect(JSON.parse(form!.get('meta') as string)).toEqual({ summary: s, ticket: TICKET });
+    expect(new Uint8Array(await (form!.get('log') as Blob).arrayBuffer())).toEqual(gz);
+    reply = Response.json({ error: 'too_large' }, { status: 413 });
+    expect(await b.submit(s, TICKET, gz)).toEqual({ ok: false, error: 'rejected' });
+    reply = Response.json({ error: 'daily_cap' }, { status: 429 });
+    expect(await b.submit(s, TICKET, gz)).toEqual({ ok: false, error: 'daily_cap' });
+  });
+
+  it('a route that cannot be reached is offline', async () => {
+    const api: Api = async () => {
+      throw new TypeError('Failed to fetch');
+    };
+    const { b } = rig(() => ({ status: 500 }), { api });
+    expect(await b.submit(summary(1), TICKET, new Uint8Array([1]))).toEqual({ ok: false, error: 'offline' });
+    expect(await b.tickets({ drill: 'gridshot', durationMs: 30000 }, 1)).toEqual({ ok: false, error: 'offline' });
+  });
+});

@@ -194,6 +194,17 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>): 
       expect((await pullAll((c) => b.pullDocs(c))).rows).toEqual([]);
     });
 
+    it('a doc id holding | and a live doc without data are refused; a tombstone keeps no data', async () => {
+      const r = await rig();
+      const b = r.backend;
+      await r.signInAs(1);
+      const t = '2026-01-01T00:00:00.000Z';
+      expect(await b.pushDocs([docOf('preset', 'a|b', t, { a: 1 })])).toEqual({ ok: false, error: 'failed' });
+      expect(await b.pushDocs([docOf('preset', 'p1', t, null)])).toEqual({ ok: false, error: 'failed' });
+      data(await b.pushDocs([docOf('preset', 'p1', t, { a: 1 }, true)]));
+      expect((await pullAll((c) => b.pullDocs(c))).rows).toEqual([docOf('preset', 'p1', t, null, true)]);
+    });
+
     it('deletes only its own docs of the keys given', async () => {
       const r = await rig();
       const b = r.backend;

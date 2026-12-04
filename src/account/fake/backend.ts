@@ -290,10 +290,16 @@ function pageOf<R, T>(
 const runRowOf = (r: FakeRun): RunRow => ({ summary: r.summary, verified: r.verified, held: r.held, logPath: r.logPath });
 const docOf = (d: Doc): Doc => ({ kind: d.kind, id: d.id, data: d.data, changedAt: d.changedAt, deleted: d.deleted });
 
+/**
+ * A doc the database takes. Its id holds no `|`, which separates a pull cursor's parts (pre-flight
+ * N8); a live doc has data, and a tombstone's is not kept (the Supabase adapter cannot store a JSON
+ * null in the not-null column, so neither backend keeps one).
+ */
 function docOk(d: Doc): boolean {
   if (typeof d !== 'object' || d === null) return false;
-  if (!DOC_KINDS.includes(d.kind) || typeof d.id !== 'string' || d.id === '' || Array.from(d.id).length > DOC_ID_MAX) return false;
+  if (!DOC_KINDS.includes(d.kind) || typeof d.id !== 'string' || d.id === '' || d.id.includes('|') || Array.from(d.id).length > DOC_ID_MAX) return false;
   if (typeof d.changedAt !== 'string' || !Number.isFinite(Date.parse(d.changedAt)) || typeof d.deleted !== 'boolean') return false;
+  if (!d.deleted && (d.data === null || d.data === undefined)) return false;
   return jsonbBytes(d.data) <= DOC_BYTES_MAX;
 }
 
@@ -581,7 +587,7 @@ export class FakeBackend implements Backend {
       const next = [...s.docs];
       let wrote = false;
       for (const d of docs) {
-        const row: StoredDoc = { ...docOf(d), changedAt: iso(Date.parse(d.changedAt)), userId: uid, updatedAt };
+        const row: StoredDoc = { ...docOf(d), data: d.deleted ? null : d.data, changedAt: iso(Date.parse(d.changedAt)), userId: uid, updatedAt };
         const i = next.findIndex((x) => x.userId === uid && x.kind === d.kind && x.id === d.id);
         if (i < 0) next.push(row);
         else if (Date.parse(row.changedAt) > Date.parse(next[i].changedAt)) next[i] = row;

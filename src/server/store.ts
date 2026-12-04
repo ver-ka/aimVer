@@ -14,9 +14,9 @@ export interface ServerStore {
   /**
    * Whether the player may be given `count` more tickets of `board` (mint_guard): 'too_fast' past 30
    * a board in a rolling hour or 300 in all in a rolling day, recording nothing; else the grant is
-   * recorded and 'ok'.
+   * recorded and 'ok'; 'no_user' when the player's user is gone by then (the grant's foreign key).
    */
-  mintAllowed(userId: string, board: Board, count: number): Promise<'ok' | 'too_fast'>;
+  mintAllowed(userId: string, board: Board, count: number): Promise<'ok' | 'too_fast' | 'no_user'>;
   /**
    * Whether a submission of `runId` on ticket `ticketId` may go ahead (submit_guard), under a lock on
    * the player: the ticket already recorded for this player and run gives 'done' once finished, and

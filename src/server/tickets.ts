@@ -24,7 +24,10 @@ export async function handleTickets(deps: ServerDeps, token: string | null, body
   if (profile.banned) return { status: 403, body: { error: 'banned' } };
   const req = ticketRequest(body);
   if (req === null) return { status: 400, body: { error: 'bad_request' } };
-  if ((await deps.store.mintAllowed(user, req.board, req.count)) !== 'ok') return { status: 429, body: { error: 'too_fast' } };
+  const mint = await deps.store.mintAllowed(user, req.board, req.count);
+  // A user deleted since the token was read: answered as no user at all.
+  if (mint === 'no_user') return { status: 401, body: { error: 'unauthorised' } };
+  if (mint !== 'ok') return { status: 429, body: { error: 'too_fast' } };
   const tickets: Ticket[] = [];
   for (let i = 0; i < req.count; i++) {
     const { drill, durationMs } = req.board;

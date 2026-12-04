@@ -36,7 +36,10 @@ async function choose(): Promise<Backend | null> {
       return new FakeBackend(localStorage);
     }
   }
-  // 'supabase' is wired in Task 11.
+  if (choice === 'supabase') {
+    const { supabaseBackend } = await import('./supabase/backend');
+    return supabaseBackend(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!);
+  }
   return null;
 }
 

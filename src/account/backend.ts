@@ -21,7 +21,10 @@ export interface SessionUser { id: string; avatarUrl: string | null }
 export interface Ticket { id: string; uid: string; drill: DrillId; durationMs: number; seed: number; iat: number; sig: string }
 
 export type DocKind = 'settings' | 'finder' | 'preset' | 'playlist';
-/** A synced document: settings, a finder session, a preset or a playlist. `deleted` marks a tombstone. */
+/**
+ * A synced document: settings, a finder session, a preset or a playlist. `deleted` marks a tombstone,
+ * which carries no data (null); a live doc has some. Its id holds no `|` (the pull cursor's separator).
+ */
 export interface Doc { kind: DocKind; id: string; data: unknown; changedAt: string; deleted: boolean }
 /** One of the player's own runs as the account holds it. */
 export interface RunRow { summary: RunSummary; verified: boolean; held: boolean; logPath: string | null }

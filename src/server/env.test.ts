@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { bearer } from './env';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { bearer, serverDeps } from './env';
 
 const req = (authorization?: string) => new Request('http://localhost/api/tickets', { method: 'POST', headers: authorization === undefined ? {} : { authorization } });
 
@@ -17,5 +17,49 @@ describe('bearer', () => {
     expect(bearer(req('Basic x'))).toBeNull();
     expect(bearer(req('Bearer a b'))).toBeNull();
     expect(bearer(req('Bearerabc'))).toBeNull();
+  });
+});
+
+describe('serverDeps', () => {
+  const URL = 'https://example.supabase.co';
+  const SECRET = 'sb_secret_0123456789abcdefghijklmnop';
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('null with either variable unset or empty', async () => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', undefined);
+    vi.stubEnv('SUPABASE_SECRET_KEY', SECRET);
+    expect(await serverDeps()).toBeNull();
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', URL);
+    vi.stubEnv('SUPABASE_SECRET_KEY', undefined);
+    expect(await serverDeps()).toBeNull();
+    vi.stubEnv('SUPABASE_SECRET_KEY', '');
+    expect(await serverDeps()).toBeNull();
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', '');
+    vi.stubEnv('SUPABASE_SECRET_KEY', SECRET);
+    expect(await serverDeps()).toBeNull();
+  });
+
+  it('null for a secret shorter than 32 characters, which would make a guessable ticket key', async () => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', URL);
+    vi.stubEnv('SUPABASE_SECRET_KEY', 'x'.repeat(31));
+    expect(await serverDeps()).toBeNull();
+  });
+
+  it('with both set: the server clock, uint32 seeds and UUIDs', async () => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', URL);
+    vi.stubEnv('SUPABASE_SECRET_KEY', SECRET);
+    const deps = await serverDeps();
+    expect(deps).not.toBeNull();
+    const before = Date.now();
+    const now = deps!.now();
+    expect(now).toBeGreaterThanOrEqual(before);
+    expect(now).toBeLessThanOrEqual(Date.now());
+    const seed = deps!.seed();
+    expect(Number.isInteger(seed) && seed >= 0 && seed <= 2 ** 32 - 1).toBe(true);
+    expect(deps!.uuid()).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(deps!.key.algorithm.name).toBe('HMAC');
   });
 });

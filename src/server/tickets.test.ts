@@ -92,6 +92,12 @@ describe('handleTickets', () => {
     expect(verified.map((t) => t!.seed)).toEqual([7, 8, 9]);
   });
 
+  it('401 when the player is gone by the time the grant is recorded (mint_guard hits the user foreign key)', async () => {
+    const deps = await setup(true);
+    deps.store.mintAllowed = async () => 'no_user';
+    expect(await handleTickets(deps, ME, BODY)).toEqual({ status: 401, body: { error: 'unauthorised' } });
+  });
+
   it(`429 too_fast past ${MINTS_BOARD_HOUR_MAX} tickets a board in a rolling hour; a refusal records nothing`, async () => {
     const deps = await setup(true);
     for (let i = 0; i < MINTS_BOARD_HOUR_MAX / 3; i++) expect((await handleTickets(deps, ME, { ...BODY, count: 3 })).status).toBe(200);

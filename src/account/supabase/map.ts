@@ -1,0 +1,269 @@
+// Supabase's rows and JSON (as PostgREST returns them) to the Backend's types, and back. Pure: no
+// client, no DOM, no clock.
+//
+// PostgREST writes timestamptz as `2026-12-04T06:00:00.123456+00:00`, often without the fraction.
+// Every time handed to the app is re-serialised with toISOString; the pull cursors alone keep the
+// database's text, microseconds and all, so a page never repeats or skips rows.
+
+import type { BestRow, BoardRow, Doc, DocKind, ProfilePage, PublicRun, RecentRow, RunRow, SessionUser } from '../backend';
+import { isBoard, type Board } from '../boards';
+import { avatarOk, type FinderCard, type OwnProfile, type PublicProfile, type SetupCard } from '../profile';
+import { repairSocials } from '../socials';
+import { parseRunSummary } from '../summary';
+import type { RunSummary } from '../../store';
+
+type Row = Record<string, unknown>;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const COUNTRY = /^[a-z]{2}$/;
+const DOC_KINDS: readonly DocKind[] = ['settings', 'finder', 'preset', 'playlist'];
+const FINDER_STATES: readonly FinderCard['state'][] = ['found', 'edge', 'flat'];
+/** A timestamptz as PostgREST writes it, or an ISO time. */
+const TIMESTAMP = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}(:?\d{2})?)$/;
+
+const rowOf = (v: unknown): Row | null => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Row) : null);
+const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const count = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
+const str = (v: unknown): v is string => typeof v === 'string';
+const uuid = (v: unknown): v is string => str(v) && UUID.test(v);
+const strOrNull = (v: unknown): v is string | null => v === null || str(v);
+
+/** A time from the database as toISOString writes it, or null when it does not parse. */
+function time(v: unknown): string | null {
+  if (!str(v)) return null;
+  const ms = Date.parse(v);
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+}
+
+/** An avatar URL the profile may show, normalised to its href (the database's check takes only that form); else null. */
+export function avatarOf(v: unknown): string | null {
+  if (!str(v) || !avatarOk(v)) return null;
+  const href = new URL(v).href;
+  return avatarOk(href) ? href : null;
+}
+
+/** Who is signed in, from an auth user: the id and the provider's avatar. Nothing else is read. */
+export function sessionUserOf(user: unknown): SessionUser | null {
+  const u = rowOf(user);
+  if (u === null || !str(u.id)) return null;
+  return { id: u.id, avatarUrl: avatarOf(rowOf(u.user_metadata)?.avatar_url) };
+}
+
+function setupOf(v: unknown): SetupCard | null {
+  const s = rowOf(v);
+  if (s === null || !str(s.mouse) || !num(s.dpi) || !num(s.cm360) || !strOrNull(s.gameId)) return null;
+  return { mouse: s.mouse, dpi: s.dpi, cm360: s.cm360, gameId: s.gameId };
+}
+
+function finderOf(v: unknown): FinderCard | null {
+  const f = rowOf(v);
+  if (f === null || !FINDER_STATES.includes(f.state as FinderCard['state']) || !num(f.cm360)) return null;
+  return { state: f.state as FinderCard['state'], cm360: f.cm360 };
+}
+
+/** The public columns of a profile; a field the app would not show (an avatar off the hosts, a card of another shape) is dropped. */
+function publicOf(r: Row): PublicProfile | null {
+  const createdAt = time(r.created_at);
+  if (!uuid(r.id) || !str(r.handle) || createdAt === null) return null;
+  return {
+    id: r.id,
+    handle: r.handle,
+    avatarUrl: avatarOf(r.avatar_url),
+    bio: str(r.bio) ? r.bio : '',
+    country: str(r.country) && COUNTRY.test(r.country) ? r.country : null,
+    socials: repairSocials(r.socials),
+    setup: setupOf(r.setup),
+    finder: finderOf(r.finder),
+    createdAt,
+  };
+}
+
+/** A `profiles` row as its owner sees it (never the banned flag). */
+export function profileOfRow(row: unknown): OwnProfile | null {
+  const r = rowOf(row);
+  const pub = r && publicOf(r);
+  if (!r || !pub || typeof r.show_setup !== 'boolean' || typeof r.show_finder !== 'boolean') return null;
+  const handleChangedAt = r.handle_changed_at === null ? null : time(r.handle_changed_at);
+  if (r.handle_changed_at !== null && handleChangedAt === null) return null;
+  return { ...pub, showSetup: r.show_setup, showFinder: r.show_finder, handleChangedAt };
+}
+
+/** profile_page's JSON. */
+export function publicProfileOfJson(v: unknown): ProfilePage | null {
+  const r = rowOf(v);
+  const profile = r && publicOf(r);
+  if (!r || !profile || !count(r.runs) || !count(r.played_ms) || !count(r.drills)) return null;
+  return { profile, runs: r.runs, playedMs: r.played_ms, drills: r.drills };
+}
+
+/** A stored summary (the `data` column) through parseRunSummary, its time re-serialised. */
+function summaryOf(data: unknown): RunSummary | null {
+  const d = rowOf(data);
+  const at = d && time(d.at);
+  return d && at ? parseRunSummary({ ...d, at }) : null;
+}
+
+/** A `runs` row of the player's own. */
+export function runRowOf(row: unknown): RunRow | null {
+  const r = rowOf(row);
+  const summary = r && summaryOf(r.data);
+  if (!r || !summary || typeof r.verified !== 'boolean' || typeof r.held !== 'boolean' || !strOrNull(r.log_path)) return null;
+  return { summary, verified: r.verified, held: r.held, logPath: r.log_path };
+}
+
+/**
+ * The columns of public.runs for a run (user_id, and hidden, are the database's to keep). played_ms
+ * is an integer column: the played time rounded.
+ */
+export function rowOfRun(userId: string, r: RunRow): Record<string, unknown> {
+  const s = r.summary;
+  return {
+    user_id: userId,
+    id: s.id,
+    at: s.at,
+    drill: s.drill,
+    duration_ms: s.durationMs,
+    played_ms: Math.round(s.endedAtMs ?? s.durationMs),
+    score: s.score,
+    accuracy: s.accuracy,
+    cm360: s.cm360,
+    data: s,
+    verified: r.verified,
+    held: r.held,
+    log_path: r.logPath,
+  };
+}
+
+/**
+ * A `docs` row. A tombstone carries no data: PostgREST writes a JSON null as SQL NULL, which the
+ * not-null column refuses, so it is stored as {} (rowOfDoc) and read back as null.
+ */
+export function docOf(row: unknown): Doc | null {
+  const r = rowOf(row);
+  if (!r || !DOC_KINDS.includes(r.kind as DocKind) || !str(r.id) || r.id === '' || typeof r.deleted !== 'boolean') return null;
+  const changedAt = time(r.changed_at);
+  if (changedAt === null) return null;
+  return { kind: r.kind as DocKind, id: r.id, data: r.deleted ? null : r.data, changedAt, deleted: r.deleted };
+}
+
+/** The columns of public.docs for a doc; see docOf for a tombstone's data. */
+export function rowOfDoc(userId: string, d: Doc): Record<string, unknown> {
+  return { user_id: userId, kind: d.kind, id: d.id, data: d.deleted ? {} : d.data, changed_at: new Date(d.changedAt).toISOString(), deleted: d.deleted };
+}
+
+function boardOf(r: Row): Board | null {
+  if (!str(r.drill) || !num(r.duration_ms)) return null;
+  const b = { drill: r.drill, durationMs: r.duration_ms };
+  return isBoard(b) ? b : null;
+}
+
+/** The figures every listed run carries, or null. */
+function figuresOf(r: Row): { runId: string; score: number; accuracy: number; cm360: number; at: string; hasLog: boolean } | null {
+  const at = time(r.at);
+  if (!uuid(r.run_id) || !num(r.score) || !num(r.accuracy) || !num(r.cm360) || at === null || typeof r.has_log !== 'boolean') return null;
+  return { runId: r.run_id, score: r.score, accuracy: r.accuracy, cm360: r.cm360, at, hasLog: r.has_log };
+}
+
+/** A row of board_page or board_rank (its `total` is read by the caller). */
+export function boardRowOf(row: unknown): BoardRow | null {
+  const r = rowOf(row);
+  const f = r && figuresOf(r);
+  if (!r || !f || !count(r.rank) || !uuid(r.user_id) || !str(r.handle) || !strOrNull(r.country)) return null;
+  return { rank: r.rank, userId: r.user_id, handle: r.handle, avatarUrl: avatarOf(r.avatar_url), country: r.country, ...f };
+}
+
+/** A row of profile_bests. */
+export function bestRowOf(row: unknown): BestRow | null {
+  const r = rowOf(row);
+  const f = r && figuresOf(r);
+  const board = r && boardOf(r);
+  if (!r || !f || !board || !count(r.rank) || !count(r.total)) return null;
+  return { board, rank: r.rank, total: r.total, ...f };
+}
+
+/** A row of profile_recent. */
+export function recentRowOf(row: unknown): RecentRow | null {
+  const r = rowOf(row);
+  const f = r && figuresOf(r);
+  const board = r && boardOf(r);
+  if (!r || !f || !board || typeof r.held !== 'boolean') return null;
+  return { ...f, board, held: r.held };
+}
+
+/** public_run's JSON for the run of `userId`. */
+export function publicRunOf(userId: string, v: unknown): PublicRun | null {
+  const r = rowOf(v);
+  const summary = r && summaryOf(r.data);
+  if (!r || !summary || !str(r.handle) || !strOrNull(r.log_path)) return null;
+  return { userId, handle: r.handle, summary, logPath: r.log_path };
+}
+
+export type ServiceError = 'offline' | 'failed' | 'taken' | 'invalid' | 'cooldown' | 'quota';
+
+const isTypeError = (v: unknown) => typeof v === 'object' && v !== null && (v as { name?: unknown }).name === 'TypeError';
+
+/**
+ * What an error from Supabase or a fetch means to the app. `online` is the browser's
+ * navigator.onLine (pre-flight N16: passed in, so this stays pure).
+ * - offline: the browser says so, or the fetch failed (a TypeError, which supabase-js reports as
+ *   an error whose message starts `TypeError` with no code, and storage-js wraps);
+ * - taken: a unique violation (23505), or a reserved handle; invalid: a check violation (23514);
+ *   cooldown: a handle changed too soon; quota: the player's storage budget (raise 'quota');
+ * - failed: anything else.
+ */
+export function errorOf(e: unknown, online = true): ServiceError {
+  if (!online) return 'offline';
+  // An Error is an object too: its name, code and message are read alike.
+  const r = rowOf(e);
+  if (r === null) return 'failed';
+  const code = str(r.code) ? r.code : '';
+  const message = str(r.message) ? r.message : '';
+  if (isTypeError(e) || isTypeError(r.originalError) || (code === '' && message.startsWith('TypeError'))) return 'offline';
+  if (code === '23505' || message.includes('handle_reserved')) return 'taken';
+  if (code === '23514') return 'invalid';
+  if (message.includes('handle_cooldown')) return 'cooldown';
+  if (code === 'P0001' && message === 'quota') return 'quota';
+  return 'failed';
+}
+
+/**
+ * A pull cursor: the last row's `updated_at` as the database wrote it, then `|`, then its id (a
+ * run's id, or a doc's `<kind>:<id>`). An id holding `|` is refused (pre-flight N8).
+ */
+export function cursorOf(updatedAt: string, id: string): string {
+  if (id === '' || id.includes('|')) throw new Error('cursor id');
+  return `${updatedAt}|${id}`;
+}
+
+/** A cursor's parts, or null for null and for anything cursorOf would not write. */
+export function parseCursor(c: string | null): { updatedAt: string; id: string } | null {
+  if (typeof c !== 'string') return null;
+  const bar = c.indexOf('|');
+  if (bar < 0) return null;
+  const updatedAt = c.slice(0, bar);
+  const id = c.slice(bar + 1);
+  if (!TIMESTAMP.test(updatedAt) || !Number.isFinite(Date.parse(updatedAt)) || id === '' || id.includes('|')) return null;
+  return { updatedAt, id };
+}
+
+/** A PostgREST value in double quotes, its backslashes and quotes escaped, so any text is one value. */
+const quoted = (v: string) => `"${v.replace(/[\\"]/g, (ch) => `\\${ch}`)}"`;
+
+/** A PostgREST `in` list of these values, each quoted. */
+export function inList(values: readonly string[]): string {
+  return `(${values.map(quoted).join(',')})`;
+}
+
+/**
+ * A PostgREST `or` filter for the rows after `values` in the order of `columns` (keyset paging):
+ * c1 > v1, or c1 = v1 and c2 > v2, and so on.
+ */
+export function keysetAfter(columns: readonly string[], values: readonly string[]): string {
+  return columns
+    .map((col, i) => {
+      const eq = columns.slice(0, i).map((c, j) => `${c}.eq.${quoted(values[j])}`);
+      const gt = `${col}.gt.${quoted(values[i])}`;
+      return i === 0 ? gt : `and(${[...eq, gt].join(',')})`;
+    })
+    .join(',');
+}

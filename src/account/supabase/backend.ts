@@ -1,0 +1,521 @@
+// The Backend over Supabase, in the browser, with the publishable key: the player's own rows under
+// row-level security, the public reads through the functions of the migrations, the logs bucket's
+// reads under its policy, and the server's routes (/api/tickets, /api/runs, /api/account/delete)
+// with the session's access token. Held to the same contract as the fake (contract.ts; Task 24 runs
+// it against the real project).
+
+import { StorageApiError, createClient, isAuthRetryableFetchError, type Session, type SupabaseClient } from '@supabase/supabase-js';
+import type { RunSummary } from '../../store';
+import type { AccountExport, Backend, BestRow, BoardRow, Doc, DocKind, Page, ProfilePage, Provider, PublicRun, RecentRow, Res, RunRow, SessionUser, SubmitError, SubmitResult, Ticket } from '../backend';
+import { submitResOf } from '../backend';
+import { PAGE_SIZE, type Board } from '../boards';
+import type { OwnProfile, ProfilePatch } from '../profile';
+import { utcDay } from '../periods';
+import { repairSocials } from '../socials';
+import { parseRunSummary } from '../summary';
+import { parseTicket } from '../ticket';
+import {
+  bestRowOf,
+  boardRowOf,
+  cursorOf,
+  docOf,
+  errorOf,
+  inList,
+  keysetAfter,
+  parseCursor,
+  profileOfRow,
+  publicProfileOfJson,
+  publicRunOf,
+  recentRowOf,
+  rowOfDoc,
+  rowOfRun,
+  runRowOf,
+  sessionUserOf,
+  type ServiceError,
+} from './map';
+
+/** How the backend reaches the app's own routes: same-origin fetch, or (in the live test) the cores in-process. */
+export type Api = (path: string, init: RequestInit) => Promise<Response>;
+
+/** Where the browser keeps the session (localStorage). */
+export const AUTH_STORAGE_KEY = 'aimver.supabase.auth';
+
+/** The user of the session held in `storage`, refreshed or not; null when none is held. */
+export function storedUser(storage: Pick<Storage, 'getItem'>): unknown {
+  try {
+    const s: unknown = JSON.parse(storage.getItem(AUTH_STORAGE_KEY) ?? 'null');
+    return typeof s === 'object' && s !== null ? ((s as { user?: unknown }).user ?? null) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Rows a pull asks for at once (PostgREST's default max-rows on Supabase). */
+const PULL_MAX = 1000;
+/** Ids in one delete filter, so its URL stays short. */
+const DELETE_BATCH = 100;
+const PROFILE_COLUMNS = 'id, handle, avatar_url, bio, country, socials, setup, finder, show_setup, show_finder, handle_changed_at, created_at';
+const RUN_COLUMNS = 'id, data, verified, held, log_path, updated_at';
+const DOC_COLUMNS = 'kind, id, data, changed_at, deleted, updated_at';
+const DOC_KINDS: readonly DocKind[] = ['settings', 'finder', 'preset', 'playlist'];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+const FAILED = { ok: false, error: 'failed' } as const;
+const OFFLINE = { ok: false, error: 'offline' } as const;
+const ok = <T>(data: T) => ({ ok: true, data }) as const;
+
+type Row = Record<string, unknown>;
+type Fail<E extends string> = { ok: false; error: 'offline' | 'failed' | E };
+
+const notNull = <T>(v: T | null): v is T => v !== null;
+const isObjectOrNull = (v: unknown) => v === null || (typeof v === 'object' && !Array.isArray(v));
+const online = () => typeof navigator === 'undefined' || navigator.onLine !== false;
+
+/** A thrown error as a call's answer: its meaning when the call may answer it, else `failed`. */
+function failure<E extends ServiceError>(e: unknown, allowed: readonly E[]): Fail<E> {
+  const error = errorOf(e, online());
+  if (error === 'offline' || error === 'failed') return { ok: false, error };
+  return (allowed as readonly ServiceError[]).includes(error) ? { ok: false, error: error as E } : FAILED;
+}
+
+/** A doc the database would take, keyed so a cursor can name it (no `|` in its id, pre-flight N8). */
+function docOk(d: Doc): boolean {
+  if (typeof d !== 'object' || d === null || !DOC_KINDS.includes(d.kind) || typeof d.id !== 'string') return false;
+  if (d.id === '' || d.id.includes('|') || typeof d.deleted !== 'boolean') return false;
+  if (typeof d.changedAt !== 'string' || !Number.isFinite(Date.parse(d.changedAt))) return false;
+  // A tombstone's data is not stored (map.ts docOf); a live doc needs some.
+  return d.deleted || (d.data !== null && d.data !== undefined);
+}
+
+/** The patch as columns of public.profiles, or 'invalid' for a field of the wrong type (as the fake checks). */
+function columnsOf(patch: ProfilePatch): Row | 'invalid' {
+  const { handle, bio, country, socials, setup, finder, showSetup, showFinder } = patch;
+  const cols: Row = {};
+  if (handle !== undefined) cols.handle = handle;
+  if (bio !== undefined) cols.bio = bio;
+  if (country !== undefined) cols.country = country;
+  // Stored as the fake stores them: unknown platforms and invalid values dropped.
+  if (socials !== undefined) cols.socials = repairSocials(socials);
+  if (setup !== undefined) cols.setup = setup;
+  if (finder !== undefined) cols.finder = finder;
+  if (showSetup !== undefined) cols.show_setup = showSetup;
+  if (showFinder !== undefined) cols.show_finder = showFinder;
+  if (bio !== undefined && typeof bio !== 'string') return 'invalid';
+  if (country !== undefined && country !== null && typeof country !== 'string') return 'invalid';
+  if (!isObjectOrNull(setup ?? null) || !isObjectOrNull(finder ?? null)) return 'invalid';
+  if ((showSetup !== undefined && typeof showSetup !== 'boolean') || (showFinder !== undefined && typeof showFinder !== 'boolean')) return 'invalid';
+  return cols;
+}
+
+export class SupabaseBackend implements Backend {
+  readonly kind = 'supabase';
+
+  constructor(
+    private readonly db: SupabaseClient,
+    private readonly api: Api,
+    /** The user of the session the browser holds, read without the auth client (storedUser). */
+    private readonly held: () => unknown = () => null,
+  ) {}
+
+  /**
+   * The session, refreshed when due; `offline` when one is held but its refresh could not reach the
+   * auth server (it stays held). Never throws.
+   */
+  private async current(): Promise<{ session: Session | null; offline: boolean }> {
+    try {
+      const { data, error } = await this.db.auth.getSession();
+      return { session: data.session, offline: data.session === null && error !== null && isAuthRetryableFetchError(error) };
+    } catch {
+      return { session: null, offline: false };
+    }
+  }
+
+  /** A call whose throw is answered as its meaning (failure). */
+  private async call<T, E extends ServiceError = never>(allowed: readonly E[], fn: () => Promise<Res<T, E>>): Promise<Res<T, E>> {
+    try {
+      return await fn();
+    } catch (e) {
+      return failure(e, allowed);
+    }
+  }
+
+  /** A call on the player's own data: `failed` while signed out, `offline` (unasked) while the browser is. */
+  private own<T, E extends ServiceError = never>(allowed: readonly E[], fn: (s: Session) => Promise<Res<T, E>>): Promise<Res<T, E>> {
+    return this.call(allowed, async () => {
+      if (!online()) return OFFLINE;
+      const { session, offline } = await this.current();
+      if (session === null) return offline ? OFFLINE : FAILED;
+      return fn(session);
+    });
+  }
+
+  /**
+   * The player the browser holds a session for, online or not (pre-flight S7): offline, the held
+   * session is read as it is, without waiting on a refresh that cannot reach the auth server.
+   */
+  async session(): Promise<SessionUser | null> {
+    if (!online()) return sessionUserOf(this.held());
+    const { session, offline } = await this.current();
+    if (session) return sessionUserOf(session.user);
+    return offline ? sessionUserOf(this.held()) : null;
+  }
+
+  onSession(cb: (u: SessionUser | null) => void): () => void {
+    let live = true;
+    // undefined until the client reports the session it started with, which is not a change.
+    let last: string | null | undefined;
+    const { data } = this.db.auth.onAuthStateChange((event, session) => {
+      const user = session ? sessionUserOf(session.user) : null;
+      const id = user?.id ?? null;
+      if (event === 'INITIAL_SESSION') {
+        last = id;
+        return;
+      }
+      // A token refresh or user update keeps the player: only a change of player is reported.
+      if (id === last) return;
+      last = id;
+      // Outside the auth client's lock, so cb may call the backend at once.
+      setTimeout(() => {
+        if (live) cb(user);
+      }, 0);
+    });
+    return () => {
+      live = false;
+      data.subscription.unsubscribe();
+    };
+  }
+
+  async signIn(provider: Provider): Promise<void> {
+    await this.db.auth.signInWithOAuth({ provider, options: { redirectTo: `${location.origin}/auth/callback` } });
+  }
+
+  async signOut(): Promise<void> {
+    // This device only: it works offline, and other devices stay signed in.
+    await this.db.auth.signOut({ scope: 'local' });
+  }
+
+  private async profileRow(uid: string): Promise<OwnProfile | null> {
+    const { data } = await this.db.from('profiles').select(PROFILE_COLUMNS).eq('id', uid).maybeSingle().throwOnError();
+    if (data === null) return null;
+    const p = profileOfRow(data);
+    if (p === null) throw new Error('profile row');
+    return p;
+  }
+
+  ownProfile(): Promise<Res<OwnProfile | null>> {
+    return this.own([], async (s) => ok(await this.profileRow(s.user.id)));
+  }
+
+  claimHandle(handle: string): Promise<Res<OwnProfile, 'taken' | 'invalid'>> {
+    return this.own(['taken', 'invalid'] as const, async (s) => {
+      // The provider's avatar, normalised as the database's check needs it.
+      const row = { id: s.user.id, handle, avatar_url: sessionUserOf(s.user)?.avatarUrl ?? null };
+      const { data } = await this.db.from('profiles').insert(row).select(PROFILE_COLUMNS).single().throwOnError();
+      const p = profileOfRow(data);
+      return p ? ok(p) : FAILED;
+    });
+  }
+
+  updateProfile(patch: ProfilePatch): Promise<Res<OwnProfile, 'taken' | 'invalid' | 'cooldown'>> {
+    return this.own(['taken', 'invalid', 'cooldown'] as const, async (s) => {
+      const cols = columnsOf(patch);
+      if (cols === 'invalid') return { ok: false, error: 'invalid' };
+      if (Object.keys(cols).length === 0) {
+        const p = await this.profileRow(s.user.id);
+        return p ? ok(p) : FAILED;
+      }
+      // No profile to update: no row comes back, which single() answers as an error (failed).
+      const { data } = await this.db.from('profiles').update(cols).eq('id', s.user.id).select(PROFILE_COLUMNS).single().throwOnError();
+      const p = profileOfRow(data);
+      return p ? ok(p) : FAILED;
+    });
+  }
+
+  profile(handle: string): Promise<Res<ProfilePage | null>> {
+    return this.call([], async () => {
+      const { data } = await this.db.rpc('profile_page', { p_handle: handle }).throwOnError();
+      if (data === null) return ok(null);
+      const page = publicProfileOfJson(data);
+      return page ? ok(page) : FAILED;
+    });
+  }
+
+  bests(userId: string): Promise<Res<BestRow[]>> {
+    return this.call([], async () => {
+      if (!UUID.test(userId)) return ok([]);
+      const { data } = await this.db.rpc('profile_bests', { p_user: userId }).throwOnError();
+      return ok(rows(data).map(bestRowOf).filter(notNull));
+    });
+  }
+
+  activity(userId: string, sinceDay: string): Promise<Res<{ day: string; runs: number }[]>> {
+    return this.call([], async () => {
+      if (typeof sinceDay !== 'string' || !DAY.test(sinceDay) || !Number.isFinite(Date.parse(sinceDay)) || utcDay(sinceDay) !== sinceDay) return FAILED;
+      if (!UUID.test(userId)) return ok([]);
+      const { data } = await this.db.rpc('profile_activity', { p_user: userId, p_since: sinceDay }).throwOnError();
+      return ok(
+        rows(data)
+          .filter((r) => typeof r.day === 'string' && Number.isSafeInteger(r.runs))
+          .map((r) => ({ day: r.day as string, runs: r.runs as number })),
+      );
+    });
+  }
+
+  recent(userId: string): Promise<Res<RecentRow[]>> {
+    return this.call([], async () => {
+      if (!UUID.test(userId)) return ok([]);
+      const { data } = await this.db.rpc('profile_recent', { p_user: userId }).throwOnError();
+      return ok(rows(data).map(recentRowOf).filter(notNull));
+    });
+  }
+
+  series(userId: string, board: Board): Promise<Res<number[]>> {
+    return this.call([], async () => {
+      if (!UUID.test(userId)) return ok([]);
+      const { data } = await this.db.rpc('profile_series', { p_user: userId, p_drill: board.drill, p_duration_ms: board.durationMs }).throwOnError();
+      return ok(rows(data).map((r) => r.score).filter((x): x is number => typeof x === 'number' && Number.isFinite(x)));
+    });
+  }
+
+  private boardPage(board: Board, since: string | null, limit: number, offset: number) {
+    const args = { p_drill: board.drill, p_duration_ms: board.durationMs, p_since: since, p_limit: limit, p_offset: offset };
+    return this.db.rpc('board_page', args).throwOnError();
+  }
+
+  board(board: Board, since: string | null, page: number): Promise<Res<{ rows: BoardRow[]; total: number }>> {
+    return this.call([], async () => {
+      if ((since !== null && !Number.isFinite(Date.parse(since))) || !Number.isInteger(page) || page < 1) return FAILED;
+      const raw = rows((await this.boardPage(board, since, PAGE_SIZE, (page - 1) * PAGE_SIZE)).data);
+      // A page past the end has no row to carry the board's size: the first row is asked for it.
+      const first = raw.length > 0 || page === 1 ? raw : rows((await this.boardPage(board, since, 1, 0)).data);
+      const total = typeof first[0]?.total === 'number' ? first[0].total : 0;
+      return ok({ rows: raw.map(boardRowOf).filter(notNull), total });
+    });
+  }
+
+  boardRank(board: Board, since: string | null, userId: string): Promise<Res<{ row: BoardRow; total: number } | null>> {
+    return this.call([], async () => {
+      if (since !== null && !Number.isFinite(Date.parse(since))) return FAILED;
+      if (!UUID.test(userId)) return ok(null);
+      const args = { p_drill: board.drill, p_duration_ms: board.durationMs, p_since: since, p_user: userId };
+      const [raw] = rows((await this.db.rpc('board_rank', args).throwOnError()).data);
+      const row = raw ? boardRowOf(raw) : null;
+      return ok(row && typeof raw.total === 'number' ? { row, total: raw.total } : null);
+    });
+  }
+
+  run(userId: string, runId: string): Promise<Res<PublicRun | null>> {
+    return this.call([], async () => {
+      if (!UUID.test(userId) || !UUID.test(runId)) return ok(null);
+      const { data } = await this.db.rpc('public_run', { p_user: userId, p_id: runId }).throwOnError();
+      return ok(data === null ? null : publicRunOf(userId, data));
+    });
+  }
+
+  /** From the private logs bucket, as the reader: the bucket's policy opens only a counted run's log. */
+  log(path: string): Promise<Res<Uint8Array | null>> {
+    return this.call([], async () => {
+      const { data, error } = await this.db.storage.from('logs').download(path);
+      if (error) {
+        // Missing, or closed by the policy: no log. The storage service failing is an error.
+        if (error instanceof StorageApiError && error.status < 500) return ok(null);
+        throw error;
+      }
+      return ok(new Uint8Array(await data.arrayBuffer()));
+    });
+  }
+
+  pushRuns(runs: readonly RunSummary[]): Promise<Res<null, 'quota'>> {
+    return this.own(['quota'] as const, async (s) => {
+      const summaries = runs.map(parseRunSummary);
+      if (summaries.some((x) => x === null)) return FAILED;
+      // One id once (the first), as one insert of them would.
+      const byId = new Map<string, RunSummary>();
+      for (const x of summaries as RunSummary[]) if (!byId.has(x.id)) byId.set(x.id, x);
+      if (byId.size === 0) return ok(null);
+      const rowsIn = [...byId.values()].map((summary) => rowOfRun(s.user.id, { summary, verified: false, held: false, logPath: null }));
+      // Insert only: a run already stored is left alone.
+      await this.db.from('runs').upsert(rowsIn, { onConflict: 'user_id,id', ignoreDuplicates: true }).throwOnError();
+      return ok(null);
+    });
+  }
+
+  /**
+   * One page of the player's rows after `cursor`, in (updated_at, key…) order. A row that does not map
+   * is skipped, the cursor still moving past it; a page of such rows alone is followed by the next,
+   * so `rows` is empty only when no row remains.
+   */
+  private async pull<T>(
+    table: 'runs' | 'docs',
+    columns: string,
+    keys: readonly string[],
+    /** A row's key after updated_at, as the cursor's id (one text). */
+    idOf: (r: Row) => string,
+    /** A cursor's id back into the key's values, one per column of `keys`; null when it is none. */
+    keyOf: (id: string) => string[] | null,
+    map: (r: Row) => T | null,
+    uid: string,
+    cursor: string | null,
+  ): Promise<Res<Page<T>>> {
+    let after = parseCursor(cursor);
+    if (cursor !== null && (after === null || keyOf(after.id) === null)) return FAILED;
+    let out = cursor;
+    for (;;) {
+      let q = this.db.from(table).select(columns).eq('user_id', uid);
+      if (after !== null) q = q.or(keysetAfter(['updated_at', ...keys], [after.updatedAt, ...keyOf(after.id)!]));
+      for (const k of ['updated_at', ...keys]) q = q.order(k, { ascending: true });
+      const raw = rows((await q.limit(PULL_MAX).throwOnError()).data);
+      if (raw.length === 0) return ok({ rows: [], cursor: out });
+      const last = raw[raw.length - 1];
+      if (typeof last.updated_at !== 'string') throw new Error('row without updated_at');
+      // The database's own text of updated_at, microseconds kept.
+      out = cursorOf(last.updated_at, idOf(last));
+      after = parseCursor(out);
+      if (after === null || keyOf(after.id) === null) throw new Error('cursor');
+      const mapped = raw.map(map).filter(notNull);
+      if (mapped.length > 0) return ok({ rows: mapped, cursor: out });
+    }
+  }
+
+  private pullRunsOf(uid: string, cursor: string | null) {
+    return this.pull('runs', RUN_COLUMNS, ['id'], (r) => String(r.id), (id) => [id], runRowOf, uid, cursor);
+  }
+
+  private pullDocsOf(uid: string, cursor: string | null) {
+    // `<kind>:<id>`: a kind holds no colon, so the first one splits them.
+    const keyOf = (id: string) => {
+      const colon = id.indexOf(':');
+      const kind = id.slice(0, colon);
+      return colon > 0 && DOC_KINDS.includes(kind as DocKind) && colon < id.length - 1 ? [kind, id.slice(colon + 1)] : null;
+    };
+    return this.pull('docs', DOC_COLUMNS, ['kind', 'id'], (r) => `${String(r.kind)}:${String(r.id)}`, keyOf, docOf, uid, cursor);
+  }
+
+  pullRuns(cursor: string | null): Promise<Res<Page<RunRow>>> {
+    return this.own([], (s) => this.pullRunsOf(s.user.id, cursor));
+  }
+
+  pushDocs(docs: readonly Doc[]): Promise<Res<null, 'quota'>> {
+    return this.own(['quota'] as const, async (s) => {
+      // One upsert: any bad doc, or a key twice, fails the whole call.
+      if (!docs.every(docOk)) return FAILED;
+      if (new Set(docs.map((d) => `${d.kind}:${d.id}`)).size !== docs.length) return FAILED;
+      if (docs.length === 0) return ok(null);
+      // A doc not newer than the stored one is skipped by the docs_1_keep_newest trigger.
+      await this.db.from('docs').upsert(docs.map((d) => rowOfDoc(s.user.id, d)), { onConflict: 'user_id,kind,id' }).throwOnError();
+      return ok(null);
+    });
+  }
+
+  pullDocs(cursor: string | null): Promise<Res<Page<Doc>>> {
+    return this.own([], (s) => this.pullDocsOf(s.user.id, cursor));
+  }
+
+  deleteDocs(keys: readonly Pick<Doc, 'kind' | 'id'>[]): Promise<Res<null>> {
+    return this.own([], async (s) => {
+      const byKind = new Map<DocKind, string[]>();
+      for (const k of keys) if (DOC_KINDS.includes(k.kind) && typeof k.id === 'string') byKind.set(k.kind, [...(byKind.get(k.kind) ?? []), k.id]);
+      for (const [kind, ids] of byKind) {
+        for (let i = 0; i < ids.length; i += DELETE_BATCH) {
+          const list = inList(ids.slice(i, i + DELETE_BATCH));
+          await this.db.from('docs').delete().eq('user_id', s.user.id).eq('kind', kind).filter('id', 'in', list).throwOnError();
+        }
+      }
+      return ok(null);
+    });
+  }
+
+  /** A route of the app, as the signed-in player. */
+  private route(s: Session, path: string, init: RequestInit): Promise<Response> {
+    return this.api(path, { ...init, headers: { ...(init.headers as Record<string, string> | undefined), authorization: `Bearer ${s.access_token}` } });
+  }
+
+  /** POST /api/tickets. Any answer but 200 is `failed`, and is not sent again here. */
+  tickets(board: Board, count: number): Promise<Res<Ticket[]>> {
+    return this.own([], async (s) => {
+      const res = await this.route(s, '/api/tickets', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ drill: board.drill, durationMs: board.durationMs, count }),
+      });
+      if (res.status !== 200) return FAILED;
+      const list: unknown = ((await res.json().catch(() => null)) as { tickets?: unknown } | null)?.tickets;
+      if (!Array.isArray(list)) return FAILED;
+      const tickets = list.map(parseTicket);
+      return tickets.every(notNull) ? ok(tickets) : FAILED;
+    });
+  }
+
+  /** POST /api/runs as multipart: `meta`, the JSON of `{ summary, ticket }`, and `log`, the gzip. */
+  async submit(summary: RunSummary, ticket: Ticket, logGz: Uint8Array): Promise<Res<SubmitResult, SubmitError>> {
+    try {
+      if (!online()) return OFFLINE;
+      const { session: s, offline } = await this.current();
+      if (s === null) return offline ? OFFLINE : FAILED;
+      const form = new FormData();
+      form.set('meta', JSON.stringify({ summary, ticket }));
+      form.set('log', new Blob([new Uint8Array(logGz)], { type: 'application/gzip' }));
+      const res = await this.route(s, '/api/runs', { method: 'POST', body: form });
+      return submitResOf(res.status, await res.json().catch(() => null));
+    } catch (e) {
+      return failure(e, []);
+    }
+  }
+
+  exportAll(): Promise<Res<AccountExport>> {
+    return this.own([], async (s) => {
+      const uid = s.user.id;
+      const runs = await this.everything((c) => this.pullRunsOf(uid, c));
+      const docs = await this.everything((c) => this.pullDocsOf(uid, c));
+      if (!runs.ok) return runs;
+      if (!docs.ok) return docs;
+      const submissions: unknown[] = [];
+      for (let after: string | null = null; ; ) {
+        let q = this.db.from('submissions').select('ticket_id, run_id, at, outcome, detail').eq('user_id', uid);
+        if (after !== null) q = q.gt('ticket_id', after);
+        const raw = rows((await q.order('ticket_id', { ascending: true }).limit(PULL_MAX).throwOnError()).data);
+        if (raw.length === 0) break;
+        for (const r of raw) {
+          const at = typeof r.at === 'string' && Number.isFinite(Date.parse(r.at)) ? new Date(r.at).toISOString() : null;
+          submissions.push({ ticketId: r.ticket_id, runId: r.run_id, at, outcome: r.outcome, detail: r.detail });
+        }
+        after = String(raw[raw.length - 1].ticket_id);
+      }
+      return ok({ profile: await this.profileRow(uid), runs: runs.data, docs: docs.data, submissions });
+    });
+  }
+
+  /** Every row of a pull. */
+  private async everything<T>(pull: (cursor: string | null) => Promise<Res<Page<T>>>): Promise<Res<T[]>> {
+    const all: T[] = [];
+    for (let cursor: string | null = null; ; ) {
+      const page = await pull(cursor);
+      if (!page.ok) return page;
+      if (page.data.rows.length === 0) return ok(all);
+      all.push(...page.data.rows);
+      cursor = page.data.cursor;
+    }
+  }
+
+  /** POST /api/account/delete (Task 12), then sign out. */
+  deleteAccount(): Promise<Res<null>> {
+    return this.own([], async (s) => {
+      const res = await this.route(s, '/api/account/delete', { method: 'POST' });
+      if (res.status !== 200) return FAILED;
+      await this.signOut();
+      return ok(null);
+    });
+  }
+}
+
+/** A function's rows, or none. */
+function rows(data: unknown): Row[] {
+  return Array.isArray(data) ? data.filter((r): r is Row => typeof r === 'object' && r !== null) : [];
+}
+
+/** The browser's backend: PKCE sign-in, the session kept in localStorage and read back from the callback URL. */
+export function supabaseBackend(url: string, publishableKey: string, api: Api = (path, init) => fetch(path, init)): Backend {
+  const db = createClient(url, publishableKey, { auth: { flowType: 'pkce', detectSessionInUrl: true, persistSession: true, storageKey: AUTH_STORAGE_KEY } });
+  return new SupabaseBackend(db, api, () => storedUser(localStorage));
+}

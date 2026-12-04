@@ -35,6 +35,7 @@ describe('backendChoice', () => {
 describe('loadBackend', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
     vi.resetModules();
   });
 
@@ -51,5 +52,15 @@ describe('loadBackend', () => {
     const b = await client.loadBackend();
     expect(b?.kind).toBe('fake');
     expect(await client.loadBackend()).toBe(b);
+  });
+
+  it('in a browser with both public keys and no flag, is the Supabase backend', async () => {
+    vi.stubGlobal('window', {});
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', URL);
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY', KEY);
+    vi.resetModules();
+    const client = await import('./client');
+    expect((await client.loadBackend())?.kind).toBe('supabase');
   });
 });
