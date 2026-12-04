@@ -12,6 +12,8 @@ export const RANGE_MID = 0.5;
 export const RANGE_HIGH = 0.9;
 /** A range reaching more than this fraction above or below the 50th percentile is a flat result. */
 export const FLAT_SPREAD = 0.25;
+/** A found result also needs at least this share of refits peaking inside the tested range; else flat. */
+export const FOUND_IN_RANGE = 0.95;
 
 /** What the estimate needs of a block: its sens, its place in its session, and its flicks in play order. */
 export interface FinderBlockData {
@@ -152,7 +154,8 @@ export function percentile(a: Float64Array, q: number, n = a.length): number {
  * - edge: the 50th percentile is past an edge (that side; the value is the tested end);
  * - flat: the 10th or 90th percentile is past an edge, or the 10th-90th range reaches more than
  *   FLAT_SPREAD beyond the 50th either way;
- * - found: otherwise; the value is the 50th percentile.
+ * - found: otherwise, provided at least FOUND_IN_RANGE of refits peak inside the tested range (else
+ *   flat); the value is the 50th percentile.
  */
 export function classify(positions: Float64Array, testedMin: number, testedMax: number): Classified {
   const n = positions.length;
@@ -169,7 +172,9 @@ export function classify(positions: Float64Array, testedMin: number, testedMax: 
     const atBound = edge === 'slower' ? cm360 >= CM360_MAX * (1 - 1e-9) : cm360 <= CM360_MIN * (1 + 1e-9);
     return { state: 'edge', edge, cm360, low, high, lowOpen: lowOpen || p10 === Infinity, highOpen: highOpen || p90 === -Infinity, canContinue: !atBound };
   }
-  const wide = lowOpen || highOpen || p90 > p50 * (1 + FLAT_SPREAD) || p10 < p50 * (1 - FLAT_SPREAD);
+  let inside = 0;
+  for (let i = 0; i < n; i++) if (Number.isFinite(positions[i])) inside++;
+  const wide = lowOpen || highOpen || p90 > p50 * (1 + FLAT_SPREAD) || p10 < p50 * (1 - FLAT_SPREAD) || inside < FOUND_IN_RANGE * n;
   return { state: wide ? 'flat' : 'found', edge: null, cm360: p50, low, high, lowOpen, highOpen, canContinue: true };
 }
 

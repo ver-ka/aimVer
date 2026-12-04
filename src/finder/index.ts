@@ -19,6 +19,7 @@ export { analyzeFlick, blockDiagnostics, summarise, trialMovement, type BlockDia
 export { BAD_BLOCK_WEIGHT, BAD_MADS, BAD_MISS_SHARE, Fitter, flagBlocks, invert, type Coeffs } from './fit';
 export {
   FLAT_SPREAD,
+  FOUND_IN_RANGE,
   RANGE_HIGH,
   RANGE_LOW,
   RANGE_MID,

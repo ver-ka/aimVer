@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CM360_MAX, CM360_MIN, LATER_RATIO, nextPlan } from './plan';
-import { FLAT_SPREAD, REFITS, blockScores, classify, estimate, percentile, sensRows, type FinderSessionData } from './estimate';
+import { FLAT_SPREAD, FOUND_IN_RANGE, REFITS, blockScores, classify, estimate, percentile, sensRows, type FinderSessionData } from './estimate';
 import { syntheticFirst, syntheticSession, type Curve } from './synthetic';
 
 const CENTRE = 34;
@@ -76,6 +76,15 @@ describe('classify (percentiles over every refit, edge refits beyond their end)'
     expect(classify(positions(1001, 22, 46), 22, 52).state).toBe('flat');
     // Just inside +-25% stays found.
     expect(classify(positions(1001, 27, 41), 22, 52).state).toBe('found');
+  });
+
+  it('found also needs at least 95% of refits peaking in range, else flat', () => {
+    expect(FOUND_IN_RANGE).toBe(0.95);
+    // 10th-90th inside and narrow in both, but 6% of refits past the slow edge in the first.
+    expect(classify(positions(1000, 30, 38, 60), 22, 52).state).toBe('flat');
+    expect(classify(positions(1000, 30, 38, 0, 60), 22, 52).state).toBe('flat');
+    expect(classify(positions(1000, 30, 38, 50), 22, 52).state).toBe('found');
+    expect(classify(positions(1000, 30, 38, 40), 22, 52).state).toBe('found');
   });
 
   it('an edge already at the 10 or 120 bound offers no continue; one inside does', () => {
@@ -207,11 +216,11 @@ describe('estimate', () => {
     expect(flat / seeds).toBeGreaterThanOrEqual(0.5);
   });
 
-  // The spec's bar is "never found". Under its rule an 80% bootstrap cannot promise that: when noise
-  // happens to bend a flat curve by more than about 1.3 of its sampling SD, 90% of refits peak in
-  // range. The within-block bootstrap is calibrated (block throughput SD 0.555 true, 0.548 bootstrap),
-  // so this is the rule's own error rate, not a bug. These tests pin the rate; the report has the numbers.
-  it('a curve with no peak at all is found in under 10% of seeds (the rule cannot promise never)', () => {
+  // "Never found" is not reachable with honest noise: in about 10% of seeds noise alone bends a flat
+  // curve enough that the 10th-90th range sits inside and narrow (the within-block bootstrap is
+  // calibrated: block throughput SD 0.555 true, 0.548 bootstrap). Requiring 95% of refits to peak in
+  // range (FOUND_IN_RANGE) cuts that to a few percent; the spec's bar is under 5%.
+  it('a curve with no peak at all is found in under 5% of 200 seeds', () => {
     const none: Curve = { peakCm: CENTRE, peak: 5, curvature: 0, drift: 0 };
     const counts = { found: 0, flat: 0, edge: 0 };
     for (let seed = 1; seed <= 200; seed++) {
@@ -219,7 +228,7 @@ describe('estimate', () => {
       counts[estimate([session], { seed, refits: 400 })!.state]++;
     }
     console.log(`no peak, 200 seeds: ${JSON.stringify(counts)}`);
-    expect(counts.found / 200).toBeLessThan(0.1);
+    expect(counts.found / 200).toBeLessThan(0.05);
   });
 
   it('a no-peak curve with drift likewise', () => {
@@ -230,7 +239,21 @@ describe('estimate', () => {
       if (estimate([session], { seed, refits: 400 })!.state === 'found') found++;
     }
     console.log(`no peak with drift, 200 seeds: found ${found}`);
-    expect(found / 200).toBeLessThan(0.1);
+    expect(found / 200).toBeLessThan(0.05);
+  });
+
+  it('a known peak over 200 seeds: found with the truth in range in most', () => {
+    let found = 0;
+    let covered = 0;
+    for (let seed = 1; seed <= 200; seed++) {
+      const e = estimate([syntheticFirst(PEAKED, CENTRE, seed).session], { seed, refits: 400 })!;
+      if (e.state !== 'found') continue;
+      found++;
+      if (e.low <= PEAKED.peakCm && PEAKED.peakCm <= e.high) covered++;
+    }
+    console.log(`known peak, 200 seeds: found ${found}, found with the truth in range ${covered}`);
+    expect(found / 200).toBeGreaterThanOrEqual(0.85);
+    expect(covered / 200).toBeGreaterThanOrEqual(0.7);
   });
 
   it('pools sessions with an offset each: a refinement narrows the range', () => {
