@@ -1,5 +1,5 @@
 import { degPerCount } from '../src/sens';
-import { EYE, LogWriter, Run, anglesTo, angularRadiusDeg, mulberry32, replay, trackingAim, type RunConfig, type RunLog, type RunResult, type Target } from '../src/sim';
+import { EYE, LogWriter, Run, anglesTo, angularRadiusDeg, mulberry32, replay, trackingAim, type Aim, type RunConfig, type RunLog, type RunResult, type Target } from '../src/sim';
 import { DEFAULT_SETTINGS } from '../src/store';
 
 // Realistic scripted input for whole runs, built ahead of time from a local mirror of the run (same
@@ -12,6 +12,12 @@ export type Ev = [t: number, kind: 0 | 1, dx: number, dy: number];
 
 function gauss(rand: () => number): number {
   return (rand() + rand() + rand() + rand() - 2) / 0.58;
+}
+
+/** Counts that bring `aim` onto the centre of `target` at k degrees per count. */
+export function countsTo(aim: Aim, target: Target, k: number): [dx: number, dy: number] {
+  const want = anglesTo(target.x, target.y, target.z);
+  return [Math.round(-(want.yaw - aim.yaw) / k), Math.round(-(want.pitch - aim.pitch) / k)];
 }
 
 /** Counts that bring the mirror's aim to (yaw, pitch), applied to the mirror at t. */

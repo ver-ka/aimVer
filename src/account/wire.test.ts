@@ -75,6 +75,34 @@ describe('wire format', () => {
     expect(encodeLog(logOf([[0.3, 1], [0.3, 0, 1, 1], [1.001, 1]]))).not.toBeNull();
   });
 
+  it('refuses a kind other than move or click', () => {
+    const log = logOf([[1, 1]]);
+    log.kind[0] = 2;
+    expect(encodeLog(log)).toBeNull();
+  });
+
+  it('refuses a gap of 2^34 µs or more, and a total past MAX_SAFE_INTEGER µs', () => {
+    expect(encodeLog(logOf([[(2 ** 34 - 1) / 1000, 1]]))).not.toBeNull();
+    expect(encodeLog(logOf([[2 ** 34 / 1000, 1]]))).toBeNull();
+    // Clicks each just under 2^34 µs apart, every time on the grid, until the total passes 2^53 µs.
+    const times: number[] = [];
+    for (let us = 0; us <= Number.MAX_SAFE_INTEGER; ) {
+      let next = us + 2 ** 34 - 1000;
+      while (Math.round((next / 1000) * 1000) !== next || !onGrid(next / 1000)) next--;
+      us = next;
+      times.push(us / 1000);
+    }
+    const clicks = (ts: number[]): RunLog => ({ cfg: CFG, n: ts.length, t: Float64Array.from(ts), dx: new Int32Array(ts.length), dy: new Int32Array(ts.length), kind: new Uint8Array(ts.length).fill(1) });
+    expect(encodeLog(clicks(times.slice(0, -1)))).not.toBeNull();
+    expect(encodeLog(clicks(times))).toBeNull();
+  });
+
+  it('refuses a cfg that JSON does not carry: a number not finite anywhere in it', () => {
+    expect(encodeLog(logOf([[1, 1]], { ...CFG, degPerCount: NaN }))).toBeNull();
+    expect(encodeLog(logOf([[1, 1]], { ...CFG, durationMs: Infinity }))).toBeNull();
+    expect(encodeLog(logOf([[1, 1]], { ...CFG, params: { radius: -Infinity } } as RunConfig))).toBeNull();
+  });
+
   it('refuses a cfg longer than MAX_CFG_BYTES', () => {
     const cfg = { ...CFG, pad: 'x'.repeat(MAX_CFG_BYTES) } as RunConfig;
     expect(encodeLog(logOf([[1, 1]], cfg))).toBeNull();

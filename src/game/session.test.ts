@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { FakeInput } from '../input';
 import type { Arena } from '../render/arena';
 import { anglesTo, mulberry32, replay, Run, trackingAim, type Aim, type RunConfig, type Target } from '../sim';
+import { countsTo } from '../../e2e/scripts';
 import { encodeLog } from '../account/wire';
 import { analyzeRun } from '../stats';
 import { FIRST_SHOT_GUARD_MS, START_COUNTDOWN_MS, startSession, type SessionDeps, type SessionEnd, type StartOn } from './session';
@@ -567,11 +568,6 @@ describe('startSession', () => {
 });
 
 /** Counts that turn the aim from `aim` onto target `t`. */
-function countsTo(aim: Aim, t: Target, k: number): [number, number] {
-  const want = anglesTo(t.x, t.y, t.z);
-  return [Math.round(-(want.yaw - aim.yaw) / k), Math.round(-(want.pitch - aim.pitch) / k)];
-}
-
 describe('startSession waiting to start', () => {
   it('first shot: moves turn the view while the clock stands still', () => {
     const h = harness(gridshot, true, false, undefined, 'first shot');

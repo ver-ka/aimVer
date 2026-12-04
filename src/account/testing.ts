@@ -1,10 +1,10 @@
 // Builders for tests only: run configs as the play page makes them, and logs of honest, perfect and
 // noisy input. Every time they produce is on the microsecond grid, so encodeLog accepts each log.
 
-import { K, logOf, microEvs, scriptFor, type Ev } from '../../e2e/scripts';
+import { K, countsTo, logOf, microEvs, scriptFor, type Ev } from '../../e2e/scripts';
 import { summaryOf } from '../game/setup';
 import { degPerCount } from '../sens';
-import { anglesTo, LogWriter, mulberry32, resolveParams, Run, type DrillId, type RunConfig, type RunLog, type RunResult } from '../sim';
+import { LogWriter, mulberry32, resolveParams, Run, type DrillId, type RunConfig, type RunLog, type RunResult } from '../sim';
 import { activeMouse, DEFAULT_SETTINGS, type RunSummary } from '../store';
 
 /** degPerCount of DEFAULT_SETTINGS, params: resolveParams(drill), as the play page builds it. */
@@ -27,7 +27,6 @@ export function summaryFor(run: { log: RunLog; result: RunResult }, over: Partia
 /** One move onto the first listed target then a click, every gapMs, from a mirror Run (the pattern of e2e/helpers.ts firstStepHits). */
 export function perfectRun(cfg: RunConfig, gapMs: number): { log: RunLog; result: RunResult } {
   const run = new Run(cfg);
-  const k = cfg.degPerCount;
   const evs: Ev[] = [];
   for (let i = 1; ; i++) {
     const t = Math.round(i * gapMs * 1000) / 1000;
@@ -36,9 +35,7 @@ export function perfectRun(cfg: RunConfig, gapMs: number): { log: RunLog; result
     if (run.finished) break;
     const tg = run.targets()[0];
     if (!tg) continue; // between targets (flicks)
-    const want = anglesTo(tg.x, tg.y, tg.z);
-    const dx = Math.round(-(want.yaw - run.aim.yaw) / k);
-    const dy = Math.round(-(want.pitch - run.aim.pitch) / k);
+    const [dx, dy] = countsTo(run.aim, tg, cfg.degPerCount);
     run.move(t, dx, dy);
     run.down(t);
     evs.push([t, 0, dx, dy], [t, 1, 0, 0]);

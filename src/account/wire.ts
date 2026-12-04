@@ -43,11 +43,24 @@ function putVaruint(out: Uint8Array, pos: number, v: number): number {
 /** Zig-zag of an int32: 0, -1, 1, -2 ... to 0, 1, 2, 3 ... */
 const zigzag = (v: number): number => (v >= 0 ? v * 2 : -v * 2 - 1);
 
-/** null when a time is negative, decreasing, not finite or off the microsecond grid (Math.round(t * 1000) / 1000 !== t), or n > MAX_EVENTS. */
+/** True when every number in `v`, however deep, is finite: JSON writes the others as null. */
+function allFinite(v: unknown): boolean {
+  if (typeof v === 'number') return Number.isFinite(v);
+  if (typeof v !== 'object' || v === null) return true;
+  return Object.values(v).every(allFinite);
+}
+
+/**
+ * null when a time is negative, decreasing, not finite or off the microsecond grid (Math.round(t * 1000) / 1000 !== t), or n > MAX_EVENTS.
+ * Also null when the cfg has a number that is not finite (JSON would not carry it) or is over
+ * MAX_CFG_BYTES, a kind is not 0 or 1, a gap is 2^34 µs or more (past a 5-byte varint) or the total
+ * passes Number.MAX_SAFE_INTEGER µs: a blob decodeLog would refuse, or decode to another log.
+ */
 export function encodeLog(log: RunLog): Uint8Array | null {
   const { n, t, dx, dy, kind } = log;
   if (!Number.isInteger(n) || n < 0 || n > MAX_EVENTS) return null;
   if (t.length < n || dx.length < n || dy.length < n || kind.length < n) return null;
+  if (!allFinite(log.cfg)) return null;
   const cfg = new TextEncoder().encode(JSON.stringify(log.cfg));
   if (cfg.length > MAX_CFG_BYTES) return null;
   // At most 5 bytes for each varint: the header and n, then per event its own and dx, dy.
@@ -62,6 +75,7 @@ export function encodeLog(log: RunLog): Uint8Array | null {
     const k = kind[i];
     if (!Number.isFinite(ti) || ti < 0 || Math.round(ti * 1000) / 1000 !== ti) return null;
     const us = Math.round(ti * 1000);
+    if (us > Number.MAX_SAFE_INTEGER) return null;
     const head = (us - prevUs) * 2 + k;
     if (us < prevUs || head >= VARUINT_LIMIT || (k !== 0 && k !== 1)) return null;
     prevUs = us;
