@@ -300,8 +300,8 @@ test('a first result shows days 1 / 3 and early beside its state; the start scre
   await expect(page.getByTestId('finder-result')).toHaveAttribute('data-state', 'flat', { timeout: 20000 });
   await expect(page.getByTestId('finder-early')).toHaveText('early');
   await expect(page.getByTestId('finder-days')).toHaveText('days 1 / 3');
-  await expect(page.getByTestId('finder-early')).toHaveCSS('color', 'rgb(92, 99, 112)');
-  await expect(page.getByTestId('finder-days')).toHaveCSS('color', 'rgb(92, 99, 112)');
+  await expect(page.getByTestId('finder-early')).toHaveCSS('color', 'rgb(127, 132, 142)');
+  await expect(page.getByTestId('finder-days')).toHaveCSS('color', 'rgb(127, 132, 142)');
   await expect(page.getByTestId('finder-rawoff')).toHaveCount(0);
   // Nothing else changes: use is still offered.
   await expect(page.getByTestId('finder-use')).toBeVisible();

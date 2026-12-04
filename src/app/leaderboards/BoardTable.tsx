@@ -36,12 +36,15 @@ interface Props {
 }
 
 export function BoardTable({ rows, rowsKey, own, ownId, onRetry, onRetryOwn }: Props): ReactElement {
-  // Until the first page arrives: the table's place in its shape, a header line and empty rows.
+  // Until the first page arrives: the table's place in its shape, its header line's height and empty rows.
   if (rows === null || (rows.key !== rowsKey && !rows.res.ok))
     return (
-      <div className="lb-skel" aria-hidden="true">
+      <div className="lb-skel">
+        <span className="lb-sr" role="status">
+          loading
+        </span>
         {Array.from({ length: SKELETON_ROWS }, (_, i) => (
-          <span key={i} />
+          <i key={i} aria-hidden="true" />
         ))}
       </div>
     );

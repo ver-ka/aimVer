@@ -45,7 +45,11 @@ export function Navbar() {
       <span className="chip" data-testid="chip">
         {s && mouse ? (
           <>
-            {mouse.name} · <em>{mouse.dpi}</em> dpi · <em>{formatCm360(s.cm360)}</em> cm/360
+            {/* On a phone the chip keeps the cm/360 alone. */}
+            <span className="chip-more">
+              {mouse.name} · <em>{mouse.dpi}</em> dpi ·{' '}
+            </span>
+            <em>{formatCm360(s.cm360)}</em> cm/360
           </>
         ) : (
           '–'

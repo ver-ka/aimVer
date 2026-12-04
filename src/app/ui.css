@@ -1,11 +1,7 @@
 .nav { display: flex; align-items: center; gap: 22px; padding: 14px 22px; background: var(--bg); border-bottom: 1px solid var(--line); font-size: 14px; }
 .nav-links { display: flex; gap: 22px; }
 /* Every control on the navbar and the account pages shows a ring by keyboard. */
-:is(.nav, .ac, .pf, .lb, .rn, .modes) :focus-visible { outline: 1px solid var(--blue); outline-offset: 2px; }
-/* The podium, wherever a rank shows: gold, silver, bronze. */
-.rk-1 { color: var(--yellow) !important; }
-.rk-2 { color: var(--hi) !important; }
-.rk-3 { color: var(--orange) !important; }
+:is(.nav, .page) :focus-visible { outline: 1px solid var(--blue); outline-offset: 2px; }
 .nav a { color: var(--dim); text-decoration: none; }
 .nav a.on { color: var(--hi); }
 .nav .logo { color: var(--blue); font-weight: 700; font-size: 17px; letter-spacing: -0.5px; margin-right: 6px; }
@@ -74,13 +70,17 @@
 @media (max-width: 820px) {
   .modes { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .mode { padding: 14px 14px 16px; }
-  .mode:last-child { grid-column: 1 / -1; }
+  /* an odd card out takes the whole last row */
+  .mode:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .tabs { width: 100%; justify-content: space-between; }
   .tabs button { padding: 5px 8px; }
   /* the phone's navbar: the logo and the account end on one line, the links on the next, scrolling sideways inside it */
   .nav { flex-wrap: wrap; gap: 10px 12px; padding: 12px 16px 0; }
-  .nav .chip { display: none; }
-  .nav-links { order: 1; flex: 0 0 calc(100% + 32px); margin: 0 -16px; padding: 2px 16px 10px; gap: 14px; overflow-x: auto; scrollbar-width: none; font-size: 13px; white-space: nowrap; }
+  /* the chip keeps its cm/360 alone */
+  .nav .chip { padding: 2px 8px; font-size: 13px; }
+  .chip-more { display: none; }
+  /* the link row fades at its right edge: it scrolls */
+  .nav-links { order: 1; flex: 0 0 calc(100% + 32px); margin: 0 -16px; padding: 4px 16px 10px; gap: 14px; overflow-x: auto; scrollbar-width: none; font-size: 13px; white-space: nowrap; mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); }
   .nav-links::-webkit-scrollbar { display: none; }
   .field { grid-template-columns: 1fr; gap: 4px; }
   .field.in { grid-template-columns: 1fr; padding-left: 0; }
@@ -94,6 +94,8 @@
 .importer input, .code-out, .editor select, .step input[type='text'], .ac-input { font: inherit; background: var(--bg3); color: var(--hi); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; min-width: 0; }
 .importer input { flex: 1; }
 input[aria-invalid='true'] { border-color: var(--red); outline: 1px solid var(--red); }
+/* an invalid field keeps its red ring when focused, over the blue one */
+input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { outline: 1px solid var(--red); }
 .btn:disabled { color: var(--dim); border-color: var(--line); cursor: default; opacity: 0.5; }
 .btn { text-decoration: none; display: inline-block; }
 .plist { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
@@ -515,7 +517,7 @@ input[aria-invalid='true'] { border-color: var(--red); outline: 1px solid var(--
 .pf { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; padding-top: 28px; padding-bottom: 64px; }
 .pf.pf-gone { min-height: calc(100vh - 160px); align-content: center; justify-items: center; }
 .pf-dim { color: var(--dim); }
-.pf-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.pf-sr, .lb-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .pf-state { margin: 0; font-size: 28px; font-weight: 500; color: var(--hi); }
 .pf-err, .pf-lost { display: grid; justify-items: center; gap: 20px; }
 .pf-links { display: flex; gap: 24px; font-size: 14px; }
@@ -629,10 +631,12 @@ a.pf-score:hover { color: var(--blue); }
 .pf-held { color: var(--yellow); }
 /* loading: the page's cards, empty, at their usual heights */
 .pf-skel { background: var(--bg2); border-radius: 10px; }
-.pf-skel-head { height: 192px; }
-.pf-skel-bests { height: 464px; }
-.pf-skel-setup { height: 252px; }
-.pf-skel-activity { height: 248px; }
+/* the cards' measured heights for a ranked player with no bio or socials, at 1440 and 390 */
+.pf-skel-head { height: 128px; }
+.pf-skel-bests { height: 425px; }
+.pf-skel-activity { height: 247px; }
+.pf-skel-progress { height: 321px; }
+.pf-skel-recent { height: 422px; }
 
 @media (max-width: 820px) {
   .pf { gap: 20px; padding-top: 12px; }
@@ -644,9 +648,11 @@ a.pf-score:hover { color: var(--blue); }
   .pf-num b { font-size: 22px; }
   .pf-place { flex-basis: 100%; margin: 4px 0 0; padding: 16px 0 0; border-left: 0; border-top: 1px solid var(--line); }
   .pf-place b { font-size: 40px; }
-  .pf-skel-head { height: 300px; }
-  .pf-skel-bests { height: 400px; }
-  .pf-skel-setup { display: none; }
+  .pf-skel-head { height: 273px; }
+  .pf-skel-bests { height: 376px; }
+  .pf-skel-activity { height: 180px; }
+  .pf-skel-progress { height: 338px; }
+  .pf-skel-recent { height: 543px; }
   .pf-about { margin-top: 0; flex-direction: column; align-items: flex-start; }
   .pf-mid { grid-template-columns: minmax(0, 1fr); gap: 20px; }
   .pf-bests, .pf-setup, .pf-activity, .pf-progress, .pf-recent { padding: 16px; }
@@ -697,9 +703,6 @@ a.pf-score:hover { color: var(--blue); }
 .lb-table .lb-date { width: 124px; }
 .lb-unit { margin-left: 6px; font-size: 12px; }
 td.lb-rank { color: var(--fg); }
-.lb-r1 td.lb-rank { color: var(--yellow); }
-.lb-r2 td.lb-rank { color: var(--hi); }
-.lb-r3 td.lb-rank { color: var(--orange); }
 .lb-who { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .lb-who .av { flex: none; display: inline-grid; place-items: center; border-radius: 50%; color: var(--bg); }
 .lb-handle { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg); text-decoration: none; }
@@ -722,8 +725,6 @@ td.lb-date { color: var(--fg); }
 .lb-pinonly th { height: 0; padding-top: 0; padding-bottom: 0; font-size: 0; line-height: 0; }
 .lb-pinonly tfoot td { border-top: 0; }
 .lb-pin td.lb-rank { color: var(--hi); }
-.lb-r1.lb-pin td.lb-rank { color: var(--yellow); }
-.lb-r3.lb-pin td.lb-rank { color: var(--orange); }
 .lb-top { flex: none; margin-left: 8px; font-size: 13px; color: var(--fg); }
 .lb-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; font-size: 13px; }
 .lb-pager { display: grid; grid-template-columns: 4ch auto 4ch; grid-template-areas: 'prev page next'; align-items: center; gap: 16px; }
@@ -735,9 +736,9 @@ td.lb-date { color: var(--fg); }
 .lb-page { color: var(--hi); font-variant-numeric: tabular-nums; }
 .lb-stale { opacity: 0.55; pointer-events: none; }
 /* loading: the header line's height, then empty zebra rows of the real row height */
-.lb-skel { display: grid; padding-top: 31px; }
-.lb-skel span { height: 40px; border-radius: 6px; }
-.lb-skel span:nth-child(odd) { background: var(--bg2); }
+.lb-skel { display: grid; padding-top: 25px; }
+.lb-skel i { height: 40px; border-radius: 6px; }
+.lb-skel i:nth-of-type(odd) { background: var(--bg2); }
 .lb-panel { padding: 72px 0; background: var(--bg2); border-radius: 10px; }
 .lb-empty { display: grid; justify-items: center; gap: 8px; color: var(--dim); font-size: 14px; }
 .lb-empty b { font-size: 28px; font-weight: 500; }
@@ -767,11 +768,20 @@ td.lb-date { color: var(--fg); }
   .lb-table th, .lb-table td { padding: 0 6px; }
   .lb-table th { padding-bottom: 8px; }
   .lb-table td { height: 36px; }
-  .lb-skel { padding-top: 29px; }
-  .lb-skel span { height: 36px; }
+  .lb-skel { padding-top: 23px; }
+  .lb-skel i { height: 36px; }
   .lb-table .lb-rank { width: 40px; }
   .lb-table .lb-score { width: 72px; }
   .lb-table .lb-cm { width: 60px; }
   .lb-table .lb-acc, .lb-table .lb-date { display: none; }
   .lb-unit { display: none; }
 }
+
+/*
+ * The podium, wherever a rank shows (home's rank tag, the profile's bests and placement, a board's
+ * rank and the pinned own row): gold, silver, bronze. Last in the file and more specific than each
+ * rank's base colour, so it wins without !important.
+ */
+.mode .rank.rk-1, .pf-rank.rk-1, .pf-place b.rk-1, .lb-r1 td.lb-rank { color: var(--yellow); }
+.mode .rank.rk-2, .pf-rank.rk-2, .pf-place b.rk-2, .lb-r2 td.lb-rank { color: var(--hi); }
+.mode .rank.rk-3, .pf-rank.rk-3, .pf-place b.rk-3, .lb-r3 td.lb-rank { color: var(--orange); }

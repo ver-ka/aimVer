@@ -142,15 +142,19 @@ export function ProfileClient({ handle }: { handle: string }): ReactElement {
 function Body({ view, ownId, retry, retryPart }: { view: View; ownId: string | null; retry: () => void; retryPart: (k: Key, of: Loaded) => void }): ReactElement {
   switch (view.state) {
     case 'loading':
-      // The page's cards, empty, where they will stand: nothing moves when the profile arrives.
+      // The page's cards, empty, at the heights of a ranked player's with no bio or socials. What the
+      // profile holds is unknown until it arrives: a bio and socials make the head taller, a setup
+      // card arrives beside bests, and an unranked player has no progress card.
       return (
         <>
+          <span className="pf-sr" role="status">
+            loading
+          </span>
           <div className="pf-skel pf-skel-head" aria-hidden="true" />
-          <div className="pf-mid" aria-hidden="true">
-            <div className="pf-skel pf-skel-bests" />
-            <div className="pf-skel pf-skel-setup" />
-          </div>
+          <div className="pf-skel pf-skel-bests" aria-hidden="true" />
           <div className="pf-skel pf-skel-activity" aria-hidden="true" />
+          <div className="pf-skel pf-skel-progress" aria-hidden="true" />
+          <div className="pf-skel pf-skel-recent" aria-hidden="true" />
         </>
       );
     case 'missing':
