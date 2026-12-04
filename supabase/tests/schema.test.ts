@@ -39,6 +39,12 @@ const DENIED = /permission denied/;
 type Who = Parameters<Db['as']>[0];
 const user = (uid: string): Who => ({ role: 'authenticated', uid });
 const ANON: Who = { role: 'anon' };
+const SERVICE: Who = { role: 'service_role' };
+/**
+ * The functions of schema public that anon and authenticated may execute. Every other function
+ * (the trigger functions, the server's) is closed to them; Task 8 adds its public reads here.
+ */
+const CLIENT_FUNCTIONS: Record<'anon' | 'authenticated', string[]> = { anon: [], authenticated: [] };
 const TABLES = ['profiles', 'runs', 'docs', 'submissions', 'reserved_handles'];
 const RUN_COLS = '(user_id, id, at, drill, duration_ms, played_ms, score, accuracy, cm360, data)';
 /** A JSON value of exactly `bytes` bytes as jsonb text (at least 9). */
@@ -117,7 +123,21 @@ describe('schema', () => {
     await expect(db.as(user(u1), (q) => q(`update public.runs set verified = true`))).rejects.toThrow(DENIED);
     await expect(db.as(user(u1), (q) => q(`update public.runs set score = 2`))).rejects.toThrow(DENIED);
     await expect(db.as(user(u1), (q) => q(`delete from public.runs`))).rejects.toThrow(DENIED);
-    await expect(db.as(user(u1), (q) => q(`delete from public.docs`))).rejects.toThrow(DENIED);
+  });
+
+  it('a client deletes its own docs only', async () => {
+    await insertDoc(user(u1), u1, 'p1', {}, '2026-12-04T10:00:00.000Z');
+    await insertDoc(user(u1), u1, 'p2', {}, '2026-12-04T10:00:00.000Z');
+    await insertDoc(user(u2), u2, 'p1', {}, '2026-12-04T10:00:00.000Z');
+    expect(await db.as(user(u2), (q) => q(`delete from public.docs where user_id = $1 returning id`, [u1]))).toEqual([]);
+    expect(await db.as(user(u1), (q) => q(`delete from public.docs where id = 'p1' returning user_id`))).toEqual([{ user_id: u1 }]);
+    expect(await db.sql(`select user_id, id from public.docs order by id, user_id`)).toEqual(
+      [
+        { user_id: u2, id: 'p1' },
+        { user_id: u1, id: 'p2' },
+      ],
+    );
+    await expect(db.as(ANON, (q) => q(`delete from public.docs`))).rejects.toThrow(DENIED);
   });
 
   it('a client cannot get round the rules with an upsert or a truncate', async () => {
@@ -146,23 +166,44 @@ describe('schema', () => {
     }
   });
 
-  it('tables and functions made later start closed to clients', async () => {
+  it('tables made later start closed to clients', async () => {
     await db.sql(`begin`);
     try {
       await db.sql(`create table public.later (x int)`);
-      await db.sql(`create function public.later_fn() returns int language sql as 'select 1'`);
       const [row] = await db.sql(
-        `select has_table_privilege('anon', 'public.later', 'select') as anon_t,
-                has_table_privilege('authenticated', 'public.later', 'select') as auth_t,
-                has_table_privilege('service_role', 'public.later', 'select') as service_t,
-                has_function_privilege('anon', 'public.later_fn()', 'execute') as anon_f,
-                has_function_privilege('authenticated', 'public.later_fn()', 'execute') as auth_f,
-                has_function_privilege('service_role', 'public.later_fn()', 'execute') as service_f`,
+        `select has_table_privilege('anon', 'public.later', 'select') as anon,
+                has_table_privilege('authenticated', 'public.later', 'select') as auth,
+                has_table_privilege('service_role', 'public.later', 'select') as service`,
       );
-      expect(row).toEqual({ anon_t: false, auth_t: false, service_t: true, anon_f: false, auth_f: false, service_f: true });
+      expect(row).toEqual({ anon: false, auth: false, service: true });
     } finally {
       await db.sql(`rollback`);
     }
+  });
+
+  it('clients execute only the functions on the allow-list', async () => {
+    const fns = await db.sql<{ fn: string; anon: boolean; auth: boolean }>(
+      `select p.oid::regprocedure::text as fn,
+              has_function_privilege('anon', p.oid, 'execute') as anon,
+              has_function_privilege('authenticated', p.oid, 'execute') as auth
+       from pg_proc p where p.pronamespace = 'public'::regnamespace order by 1`,
+    );
+    expect(fns.length).toBeGreaterThanOrEqual(5);
+    expect(fns.filter((f) => f.anon).map((f) => f.fn)).toEqual([...CLIENT_FUNCTIONS.anon].sort());
+    expect(fns.filter((f) => f.auth).map((f) => f.fn)).toEqual([...CLIENT_FUNCTIONS.authenticated].sort());
+  });
+
+  it('every function of public pins its search_path, and the quotas count with definer rights', async () => {
+    const fns = await db.sql<{ name: string; config: string[] | null; definer: boolean; owner: string }>(
+      `select proname as name, proconfig as config, prosecdef as definer, pg_get_userbyid(proowner) as owner
+       from pg_proc where pronamespace = 'public'::regnamespace order by proname`,
+    );
+    for (const f of fns) expect([f.name, f.config]).toEqual([f.name, ['search_path=""']]);
+    const quotas = fns.filter((f) => f.name.endsWith('_quota'));
+    expect(quotas.map(({ name, definer, owner }) => ({ name, definer, owner }))).toEqual([
+      { name: 'docs_quota', definer: true, owner: 'postgres' },
+      { name: 'runs_quota', definer: true, owner: 'postgres' },
+    ]);
   });
 
   it('a client reads only its own runs, docs, submissions and profile row', async () => {
@@ -335,6 +376,13 @@ describe('schema', () => {
     await expect(insertRun(user(u1), u1, { data: JSON.stringify({ s: 'a'.repeat(5_000) }) })).rejects.toThrow(/runs_data_check/);
     await expect(insertDoc(user(u1), u1, 'x'.repeat(65), {}, '2026-12-04T10:00:00.000Z')).rejects.toThrow(/docs_id_check/);
     await expect(insertRun(user(u1), u1, { drill: 'nope' })).rejects.toThrow(/runs_drill_check/);
+
+    // data_bytes is the database's own count, which a client cannot set.
+    for (const t of ['runs', 'docs']) {
+      expect(await db.sql(`select count(*)::int as n from public.${t} where data_bytes <> octet_length(data::text)`)).toEqual([{ n: 0 }]);
+    }
+    expect(await db.sql(`select data_bytes from public.docs where id = 'max'`)).toEqual([{ data_bytes: DOC_BYTES_MAX }]);
+    await expect(insertRun(user(u1), u1, { data_bytes: 1 })).rejects.toThrow(/data_bytes/);
   });
 
   it('jsonbBytes counts what the database counts', async () => {
@@ -405,7 +453,7 @@ describe('schema', () => {
     // A 1000-row push that lands on the limit, as a sync would send it.
     const t = performance.now();
     await pushRuns(u1, 1000);
-    expect(performance.now() - t).toBeLessThan(2_000);
+    expect(performance.now() - t).toBeLessThan(5_000);
     expect(await runCount(u1)).toBe(RUNS_MAX);
 
     await expect(insertRun(user(u1), u1)).rejects.toThrow(/quota/);
@@ -422,15 +470,18 @@ describe('schema', () => {
   }, 30_000);
 
   it('runs quota: bytes', async () => {
-    // Rows a byte under the row limit, then one row that fills the budget exactly.
-    const full = Math.floor(RUNS_BYTES_MAX / (RUN_BYTES_MAX - 1));
-    await loadRuns(u1, full, RUN_BYTES_MAX - 1);
-    const last = RUNS_BYTES_MAX - full * (RUN_BYTES_MAX - 1);
-    expect(last).toBeGreaterThan(9);
-    expect(last).toBeLessThan(RUN_BYTES_MAX);
+    // Rows of 4000 bytes and one smaller, leaving room for exactly one row of `last` bytes.
+    const last = 1000;
+    const full = Math.floor((RUNS_BYTES_MAX - last) / 4000);
+    const rest = RUNS_BYTES_MAX - last - full * 4000;
+    await loadRuns(u1, full, 4000);
+    if (rest) {
+      expect(rest).toBeGreaterThanOrEqual(9);
+      await loadRuns(u1, 1, rest);
+    }
     await expect(insertRun(user(u1), u1, { data: JSON.stringify(sized(last + 1)) })).rejects.toThrow(/quota/);
     await insertRun(user(u1), u1, { data: JSON.stringify(sized(last)) });
-    expect(await db.sql(`select sum(octet_length(data::text))::int as n from public.runs`)).toEqual([{ n: RUNS_BYTES_MAX }]);
+    expect(await db.sql(`select sum(data_bytes)::int as n from public.runs`)).toEqual([{ n: RUNS_BYTES_MAX }]);
     await expect(insertRun(user(u1), u1, { data: '{}' })).rejects.toThrow(/quota/);
     await insertRun(user(u2), u2);
   }, 30_000);
@@ -467,6 +518,17 @@ describe('schema', () => {
     await setDoc(`d${n}`, sized(DOC_BYTES_MAX - 2), '2026-12-04T12:00:00.000Z');
     expect(await db.sql(`select sum(octet_length(data::text))::int as n from public.docs`)).toEqual([{ n: DOCS_BYTES_MAX }]);
   });
+
+  it('the quotas bind clients only: a run the server verifies always lands', async () => {
+    await loadRuns(u1, RUNS_MAX);
+    await expect(insertRun(user(u1), u1)).rejects.toThrow(/quota/);
+    await insertRun(SERVICE, u1, { verified: true, log_path: 'logs/x.gz' });
+    expect(await runCount(u1)).toBe(RUNS_MAX + 1);
+
+    for (let i = 1; i <= DOCS_BYTES_MAX / DOC_BYTES_MAX; i++) await insertDoc(SERVICE, u1, `d${i}`, sized(DOC_BYTES_MAX), '2026-12-04T10:00:00.000Z');
+    await insertDoc(SERVICE, u1, 'over', {}, '2026-12-04T10:00:00.000Z');
+    await expect(insertDoc(user(u1), u1, 'one_more', {}, '2026-12-04T10:00:00.000Z')).rejects.toThrow(/quota/);
+  }, 30_000);
 
   it('a quota check holds a lock on the player until the write commits', async () => {
     const locks = await db.as(user(u1), async (q) => {

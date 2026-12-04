@@ -4,9 +4,20 @@
 -- hidden or log_path, nor banned, created_at or handle_changed_at: only the service role (the server)
 -- does. anon has nothing here; public reads are the functions of the next migration.
 --
--- The size and quota numbers are mirrored by the fake backend in src/account/fake/limits.ts
--- (RUN_BYTES_MAX, RUNS_MAX, RUNS_BYTES_MAX, DOC_BYTES_MAX, DOCS_MAX, DOCS_BYTES_MAX, RUN_MS_MAX), and
--- AVATAR_URL_MAX in src/account/profile.ts. Bytes are octet_length(<jsonb>::text).
+-- Storage budget (owner's ruling, 2026-12-04, sized for the free tier): a player holds at most
+-- 20000 runs whose summaries take 16 MiB together, and 1000 docs of at most 256 KiB each and 4 MiB
+-- together. The client prunes its docs (Task 17: the newest 10 finder sessions and 100 playlist
+-- plays are kept, tombstones go after 30 days), so it may delete its own docs. The quotas bind
+-- clients only: a run the server verifies always lands, bounded by the ticket rate limits. A
+-- refusal raises 'quota', which the app maps to its own 'quota' error and does not retry.
+--
+-- The numbers are mirrored by the fake backend in src/account/fake/limits.ts (RUN_BYTES_MAX,
+-- RUNS_MAX, RUNS_BYTES_MAX, DOC_BYTES_MAX, DOCS_MAX, DOCS_BYTES_MAX, RUN_MS_MAX), and AVATAR_URL_MAX
+-- in src/account/profile.ts. Bytes are octet_length(<jsonb>::text).
+--
+-- Functions: every function a migration creates revokes execute from public, anon and
+-- authenticated by name, then grants what it means to (supabase/tests/schema.test.ts holds the
+-- allow-list).
 
 -- Handles nobody may claim. Must equal RESERVED_HANDLES in src/account/handle.ts (a test checks).
 create table public.reserved_handles (handle text primary key);
@@ -49,6 +60,7 @@ create table public.runs (
   accuracy double precision not null check (accuracy > '-infinity' and accuracy < 'infinity'),
   cm360 double precision not null check (cm360 > '-infinity' and cm360 < 'infinity'),
   data jsonb not null check (octet_length(data::text) <= 4096),   -- the whole RunSummary
+  data_bytes integer not null generated always as (octet_length(data::text)) stored,
   verified boolean not null default false,
   held boolean not null default false,
   hidden boolean not null default false,
@@ -66,6 +78,7 @@ create table public.docs (
   kind text not null check (kind in ('settings', 'finder', 'preset', 'playlist')),
   id text not null check (char_length(id) between 1 and 64),
   data jsonb not null check (octet_length(data::text) <= 262144),
+  data_bytes integer not null generated always as (octet_length(data::text)) stored,
   changed_at timestamptz not null,
   deleted boolean not null default false,
   updated_at timestamptz not null default now(),
@@ -129,21 +142,25 @@ begin
   return new;
 end $$;
 
--- Quotas, checked once a statement has written its rows: at most 20000 runs a player, whose
--- summaries take 10 MiB together, and 500 docs (deleted ones count) taking 2 MiB together. A lock
--- per player makes two concurrent writes take turns, so they cannot both pass on counts that leave
--- the other out. Rows an upsert skipped (on conflict do nothing, or an older doc) are not in
--- new_rows and cost nothing. Clients count under row-level security, which shows them all of their
--- own rows (and the policies refuse rows of anyone else).
+-- Quotas, checked once a statement has written its rows (budget in the header). Rows an upsert
+-- skipped (on conflict do nothing, or a doc not newer) are not in new_rows and cost nothing.
+--
+-- Two concurrent writes by one player take turns on a per-player lock. Under READ COMMITTED (the
+-- level PostgREST uses) each statement here takes a fresh snapshot, so the count that runs after
+-- the lock sees the rows the other write committed before it let go. Under REPEATABLE READ or
+-- SERIALIZABLE it would not, and both could pass.
+--
+-- Definer rights (owner postgres), so the counts see every row of the player whatever the
+-- row-level security of the writer.
 create function public.runs_quota() returns trigger
-  language plpgsql set search_path = ''
+  language plpgsql security definer set search_path = ''
   as $$
 declare
   u uuid;
 begin
   for u in select distinct n.user_id from new_rows n order by n.user_id loop
-    perform pg_advisory_xact_lock(hashtext('runs_quota:' || u::text));
-    if (select count(*) > 20000 or coalesce(sum(octet_length(r.data::text)), 0) > 10485760
+    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('runs_quota:' || u::text));
+    if (select count(*) > 20000 or coalesce(sum(r.data_bytes), 0) > 16777216
         from public.runs r where r.user_id = u) then
       raise exception 'quota';
     end if;
@@ -152,14 +169,14 @@ begin
 end $$;
 
 create function public.docs_quota() returns trigger
-  language plpgsql set search_path = ''
+  language plpgsql security definer set search_path = ''
   as $$
 declare
   u uuid;
 begin
   for u in select distinct n.user_id from new_rows n order by n.user_id loop
-    perform pg_advisory_xact_lock(hashtext('docs_quota:' || u::text));
-    if (select count(*) > 500 or coalesce(sum(octet_length(d.data::text)), 0) > 2097152
+    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('docs_quota:' || u::text));
+    if (select count(*) > 1000 or coalesce(sum(d.data_bytes), 0) > 4194304
         from public.docs d where d.user_id = u) then
       raise exception 'quota';
     end if;
@@ -174,13 +191,14 @@ create trigger docs_1_keep_newest before update on public.docs
   for each row execute function public.docs_keep_newest();
 create trigger docs_2_stamp before insert or update on public.docs
   for each row execute function public.stamp_updated_at();
+-- The quotas bind clients only (current_user is the writer's role here, not the function owner's).
 -- A trigger with a transition table takes one event, so docs needs two.
 create trigger runs_quota after insert on public.runs referencing new table as new_rows
-  for each statement execute function public.runs_quota();
+  for each statement when (current_user = 'authenticated') execute function public.runs_quota();
 create trigger docs_quota_insert after insert on public.docs referencing new table as new_rows
-  for each statement execute function public.docs_quota();
+  for each statement when (current_user = 'authenticated') execute function public.docs_quota();
 create trigger docs_quota_update after update on public.docs referencing new table as new_rows
-  for each statement execute function public.docs_quota();
+  for each statement when (current_user = 'authenticated') execute function public.docs_quota();
 
 -- Trigger functions are not for calling.
 revoke execute on function public.profiles_handle(), public.stamp_updated_at(), public.docs_keep_newest(),
@@ -213,22 +231,23 @@ create policy runs_select on public.runs for select to authenticated
 create policy runs_insert on public.runs for insert to authenticated
   with check (user_id = (select auth.uid()) and not verified and not held and not hidden and log_path is null);
 
-grant select, insert, update on public.docs to authenticated;
+grant select, insert, update, delete on public.docs to authenticated;
 create policy docs_select on public.docs for select to authenticated
   using (user_id = (select auth.uid()));
 create policy docs_insert on public.docs for insert to authenticated
   with check (user_id = (select auth.uid()));
 create policy docs_update on public.docs for update to authenticated
   using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+create policy docs_delete on public.docs for delete to authenticated
+  using (user_id = (select auth.uid()));
 
 grant select on public.submissions to authenticated;
 create policy submissions_select on public.submissions for select to authenticated
   using (user_id = (select auth.uid()));
 
 -- Deny by default: tables and functions made later in public start closed to the API roles, and
--- each migration grants what it means to. The last line is not per schema, because Postgres's own
--- execute-for-public default can only be revoked for all schemas at once.
+-- each migration grants what it means to. Postgres's own execute-for-public default on functions
+-- cannot be revoked per schema, so each function also revokes it by name (see the header).
 alter default privileges for role postgres in schema public revoke all on tables from anon, authenticated;
 alter default privileges for role postgres in schema public revoke all on sequences from anon, authenticated;
 alter default privileges for role postgres in schema public revoke execute on functions from public, anon, authenticated;
-alter default privileges for role postgres revoke execute on functions from public;

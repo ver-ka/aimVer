@@ -536,7 +536,7 @@ export class FakeBackend implements Backend {
     });
   }
 
-  pushRuns(runs: readonly RunSummary[]): Promise<Res<null>> {
+  pushRuns(runs: readonly RunSummary[]): Promise<Res<null, 'quota'>> {
     return own(this.store, (s, uid, now) => {
       const summaries = runs.map(parseRunSummary);
       if (summaries.some((x) => x === null || !runFits(x))) return FAILED;
@@ -550,7 +550,7 @@ export class FakeBackend implements Backend {
         added.push({ userId: uid, summary, verified: false, held: false, hidden: false, logPath: null, updatedAt });
       }
       // One insert in the database, checked once it has written rows: over the quota, none of it lands.
-      if (added.length && !withinQuota([...mine, ...added], (r) => jsonbBytes(r.summary), RUNS_MAX, RUNS_BYTES_MAX)) return FAILED;
+      if (added.length && !withinQuota([...mine, ...added], (r) => jsonbBytes(r.summary), RUNS_MAX, RUNS_BYTES_MAX)) return fail('quota');
       s.runs.push(...added);
       return ok(null);
     });
@@ -562,7 +562,7 @@ export class FakeBackend implements Backend {
     );
   }
 
-  pushDocs(docs: readonly Doc[]): Promise<Res<null>> {
+  pushDocs(docs: readonly Doc[]): Promise<Res<null, 'quota'>> {
     return own(this.store, (s, uid, now) => {
       // One upsert in the database: any bad row, or a key twice, fails the whole call.
       if (!docs.every(docOk)) return FAILED;
@@ -579,8 +579,16 @@ export class FakeBackend implements Backend {
         wrote = true;
       }
       const mine = next.filter((d) => d.userId === uid);
-      if (wrote && !withinQuota(mine, (d) => jsonbBytes(d.data), DOCS_MAX, DOCS_BYTES_MAX)) return FAILED;
+      if (wrote && !withinQuota(mine, (d) => jsonbBytes(d.data), DOCS_MAX, DOCS_BYTES_MAX)) return fail('quota');
       s.docs = next;
+      return ok(null);
+    });
+  }
+
+  deleteDocs(keys: readonly Pick<Doc, 'kind' | 'id'>[]): Promise<Res<null>> {
+    return own(this.store, (s, uid) => {
+      const gone = new Set(keys.map((k) => `${k.kind}:${k.id}`));
+      s.docs = s.docs.filter((d) => d.userId !== uid || !gone.has(`${d.kind}:${d.id}`));
       return ok(null);
     });
   }

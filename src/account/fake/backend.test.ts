@@ -108,6 +108,7 @@ describe('fake backend', () => {
       pullRuns: () => b.pullRuns(null),
       pushDocs: () => b.pushDocs([]),
       pullDocs: () => b.pullDocs(null),
+      deleteDocs: () => b.deleteDocs([]),
       tickets: () => b.tickets(board, 1),
       submit: () => b.submit({} as never, ticket, new Uint8Array()),
       exportAll: () => b.exportAll(),
@@ -259,11 +260,11 @@ describe('fake backend', () => {
       const { b, uid } = await signedIn();
       const runs = Array.from({ length: RUNS_MAX - 1 }, () => stored(uid, summary()));
       b.control.set({ runs });
-      expect(await b.pushRuns([summary(), summary()])).toEqual({ ok: false, error: 'failed' });
+      expect(await b.pushRuns([summary(), summary()])).toEqual({ ok: false, error: 'quota' });
       expect(b.control.get().runs.length).toBe(RUNS_MAX - 1);
       expect(await b.pushRuns([summary()])).toEqual({ ok: true, data: null });
       expect(await b.pushRuns([runs[0].summary])).toEqual({ ok: true, data: null });
-      expect(await b.pushRuns([summary()])).toEqual({ ok: false, error: 'failed' });
+      expect(await b.pushRuns([summary()])).toEqual({ ok: false, error: 'quota' });
       expect(b.control.get().runs.length).toBe(RUNS_MAX);
     });
 
@@ -276,10 +277,10 @@ describe('fake backend', () => {
       b.control.set({
         runs: [...Array.from({ length: k }, () => sizedSummary(4000)), sizedSummary(filler)].map((x) => stored(uid, { ...x, id: crypto.randomUUID() })),
       });
-      expect(await b.pushRuns([summary({ mouseName: 'mouse!' })])).toEqual({ ok: false, error: 'failed' });
+      expect(await b.pushRuns([summary({ mouseName: 'mouse!' })])).toEqual({ ok: false, error: 'quota' });
       expect(await b.pushRuns([summary()])).toEqual({ ok: true, data: null });
       expect(b.control.get().runs.reduce((t, r) => t + jsonbBytes(r.summary), 0)).toBe(RUNS_BYTES_MAX);
-      expect(await b.pushRuns([summary()])).toEqual({ ok: false, error: 'failed' });
+      expect(await b.pushRuns([summary()])).toEqual({ ok: false, error: 'quota' });
     });
 
     it('holds DOCS_MAX docs of DOC_BYTES_MAX each, DOCS_BYTES_MAX in all', async () => {
@@ -287,10 +288,10 @@ describe('fake backend', () => {
       expect(await b.pushDocs([docOf('big', sized(DOC_BYTES_MAX + 1))])).toEqual({ ok: false, error: 'failed' });
       const n = DOCS_BYTES_MAX / DOC_BYTES_MAX;
       expect(await b.pushDocs(Array.from({ length: n }, (_, i) => docOf(`d${i}`, sized(DOC_BYTES_MAX))))).toEqual({ ok: true, data: null });
-      expect(await b.pushDocs([docOf('one_more', {})])).toEqual({ ok: false, error: 'failed' });
+      expect(await b.pushDocs([docOf('one_more', {})])).toEqual({ ok: false, error: 'quota' });
       // A doc that grows past the budget on update.
       expect(await b.pushDocs([docOf('d0', {}, '2026-01-02T00:00:00.000Z'), docOf('small', {})])).toEqual({ ok: true, data: null });
-      expect(await b.pushDocs([docOf('d0', sized(DOC_BYTES_MAX - 1), '2026-01-03T00:00:00.000Z')])).toEqual({ ok: false, error: 'failed' });
+      expect(await b.pushDocs([docOf('d0', sized(DOC_BYTES_MAX - 1), '2026-01-03T00:00:00.000Z')])).toEqual({ ok: false, error: 'quota' });
       expect(await b.pushDocs([docOf('d0', sized(DOC_BYTES_MAX - 2), '2026-01-03T00:00:00.000Z')])).toEqual({ ok: true, data: null });
       // An older copy writes nothing, so it is no breach.
       expect(await b.pushDocs([docOf('d1', sized(DOC_BYTES_MAX), '2025-01-01T00:00:00.000Z')])).toEqual({ ok: true, data: null });
@@ -298,8 +299,11 @@ describe('fake backend', () => {
       const fresh = await signedIn();
       const many = Array.from({ length: DOCS_MAX }, (_, i) => docOf(`p${i}`, {}));
       expect(await fresh.b.pushDocs(many)).toEqual({ ok: true, data: null });
-      expect(await fresh.b.pushDocs([docOf('one_more', {})])).toEqual({ ok: false, error: 'failed' });
+      expect(await fresh.b.pushDocs([docOf('one_more', {})])).toEqual({ ok: false, error: 'quota' });
       expect(await fresh.b.pushDocs([docOf('p0', { v: 1 }, '2026-01-02T00:00:00.000Z')])).toEqual({ ok: true, data: null });
+      // Pruning makes room again.
+      expect(await fresh.b.deleteDocs([{ kind: 'preset', id: 'p1' }])).toEqual({ ok: true, data: null });
+      expect(await fresh.b.pushDocs([docOf('one_more', {})])).toEqual({ ok: true, data: null });
     });
   });
 

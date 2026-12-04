@@ -1,16 +1,22 @@
 // What the database lets one player store (supabase/migrations/20261204000001_schema.sql), which the
 // fake keeps too. Bytes are those of the jsonb's text, octet_length(data::text): see jsonbBytes.
 // supabase/tests/schema.test.ts checks the database against these numbers.
+//
+// Storage budget (owner's ruling, 2026-12-04, sized for the free tier): 20000 runs and 16 MiB of
+// summaries a player; 1000 docs, 256 KiB each, 4 MiB together. The client prunes its docs (Task
+// 17: newest 10 finder sessions and 100 playlist plays kept, tombstones gone after 30 days). The
+// quotas bind the player's own writes only, never a run the server verifies. Over a quota a push
+// answers 'quota', which is not retried.
 
-/** Runs a player may hold, and the bytes of all their run summaries together (10 MiB). */
+/** Runs a player may hold, and the bytes of all their run summaries together (16 MiB). */
 export const RUNS_MAX = 20_000;
-export const RUNS_BYTES_MAX = 10_485_760;
+export const RUNS_BYTES_MAX = 16_777_216;
 /** One run summary. */
 export const RUN_BYTES_MAX = 4_096;
-/** Docs a player may hold (deleted ones count), one doc (256 KiB), and all of them together (2 MiB). */
-export const DOCS_MAX = 500;
+/** Docs a player may hold (deleted ones count), one doc (256 KiB), and all of them together (4 MiB). */
+export const DOCS_MAX = 1_000;
 export const DOC_BYTES_MAX = 262_144;
-export const DOCS_BYTES_MAX = 2_097_152;
+export const DOCS_BYTES_MAX = 4_194_304;
 /** A run's length, and so its played time, in ms. */
 export const RUN_MS_MAX = 600_000;
 

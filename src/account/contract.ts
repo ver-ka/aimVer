@@ -190,6 +190,22 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>): 
       expect((await pullAll((c) => b.pullDocs(c))).rows).toEqual([]);
     });
 
+    it('deletes only its own docs of the keys given', async () => {
+      const r = await rig();
+      const b = r.backend;
+      const t = '2026-01-01T00:00:00.000Z';
+      await r.signInAs(2);
+      data(await b.pushDocs([docOf('preset', 'p1', t, { name: 'theirs' })]));
+      await r.signInAs(1);
+      data(await b.pushDocs([docOf('preset', 'p1', t, { a: 1 }), docOf('preset', 'p2', t, { a: 2 }), docOf('playlist', 'p1', t, { a: 3 })]));
+      data(await b.deleteDocs([{ kind: 'preset', id: 'p1' }, { kind: 'finder', id: 'none' }]));
+      const keys = (await pullAll((c) => b.pullDocs(c))).rows.map((d) => `${d.kind}:${d.id}`).sort();
+      expect(keys).toEqual(['playlist:p1', 'preset:p2']);
+
+      await r.signInAs(2);
+      expect((await pullAll((c) => b.pullDocs(c))).rows.map((d) => d.data)).toEqual([{ name: 'theirs' }]);
+    });
+
     it('runs are insert only', async () => {
       const r = await rig();
       const b = r.backend;

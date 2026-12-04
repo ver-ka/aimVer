@@ -82,12 +82,20 @@ export interface Backend {
   run(userId: string, runId: string): Promise<Res<PublicRun | null>>;
   /** The stored gzip bytes. */
   log(path: string): Promise<Res<Uint8Array | null>>;
-  /** Insert only, as unverified; an id already there is left alone. */
-  pushRuns(runs: readonly RunSummary[]): Promise<Res<null>>;
+  /**
+   * Insert only, as unverified; an id already there is left alone. `quota` when the player would
+   * hold more runs or bytes than the database allows: nothing lands, and a retry cannot help.
+   */
+  pushRuns(runs: readonly RunSummary[]): Promise<Res<null, 'quota'>>;
   pullRuns(cursor: string | null): Promise<Res<Page<RunRow>>>;
-  /** A doc not newer (changedAt) than the stored one is ignored. Each (kind, id) at most once per call. */
-  pushDocs(docs: readonly Doc[]): Promise<Res<null>>;
+  /**
+   * A doc not newer (changedAt) than the stored one is ignored. Each (kind, id) at most once per call.
+   * `quota` as for pushRuns.
+   */
+  pushDocs(docs: readonly Doc[]): Promise<Res<null, 'quota'>>;
   pullDocs(cursor: string | null): Promise<Res<Page<Doc>>>;
+  /** Removes the player's own docs of these keys (pruning); a key not stored is ignored. */
+  deleteDocs(keys: readonly Pick<Doc, 'kind' | 'id'>[]): Promise<Res<null>>;
   tickets(board: Board, count: number): Promise<Res<Ticket[]>>;
   submit(summary: RunSummary, ticket: Ticket, logGz: Uint8Array): Promise<Res<SubmitResult, 'too_fast' | 'daily_cap'>>;
   exportAll(): Promise<Res<AccountExport>>;
