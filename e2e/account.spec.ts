@@ -40,9 +40,11 @@ test.describe('with the fake backend', () => {
     await useFake(page);
     await page.goto('/');
     const signIn = nav(page).getByRole('link', { name: 'sign in' });
-    await expect(signIn).toHaveAttribute('href', '/account');
+    await expect(signIn).toHaveAttribute('href', '/account?from=%2F');
     await signIn.click();
-    await expect(page).toHaveURL('/account');
+    await expect(page).toHaveURL('/account?from=%2F');
+    // on the account page itself the link is plain
+    await expect(nav(page).getByRole('link', { name: 'sign in' })).toHaveAttribute('href', '/account');
     await expect(account(page).getByRole('heading')).toHaveText('sign in');
     await expect(account(page).getByRole('button')).toHaveText(['discord', 'google', 'github']);
     await noSentences(page, 'account');
@@ -56,8 +58,8 @@ test.describe('with the fake backend', () => {
     await account(page).getByRole('button', { name: 'discord' }).click();
     await expect(account(page).getByRole('textbox', { name: 'handle' })).toBeVisible();
     await expect(account(page).getByRole('button', { name: 'claim' })).toBeVisible();
-    // sign in remembered where it started, for the callback to return to
-    expect(await page.evaluate((key) => sessionStorage.getItem(key), RETURN_KEY)).toBe('/account');
+    // opened with no `from`: the callback would go home
+    expect(await page.evaluate((key) => sessionStorage.getItem(key), RETURN_KEY)).toBe('/');
     await expect(nav(page).getByRole('link', { name: 'account' })).toHaveAttribute('href', '/account');
     const s = await fakeState(page);
     expect(s.session).not.toBeNull();
@@ -78,6 +80,8 @@ test.describe('with the fake backend', () => {
     await input.fill('demo');
     await claim.click();
     await expect(error).toHaveText('taken');
+    await expect(error).toHaveAttribute('role', 'alert');
+    await expect(input).toHaveAttribute('aria-describedby', (await error.getAttribute('id'))!);
     await noSentences(page, 'account');
 
     await input.fill('ab');
@@ -88,6 +92,7 @@ test.describe('with the fake backend', () => {
     await input.pressSequentially('A_Name');
     await expect(input).toHaveValue('a_name');
     await expect(error).toHaveCount(0);
+    await expect(input).not.toHaveAttribute('aria-describedby');
     await claim.click();
     const link = nav(page).getByRole('link', { name: 'a_name' });
     await expect(link).toHaveAttribute('href', '/u/a_name');
@@ -126,6 +131,56 @@ test.describe('with the fake backend', () => {
     await noSentences(page, 'account');
   });
 
+  test('the menu gives focus back and closes when focus leaves it', async ({ page }) => {
+    await useFake(page, signedIn('player'));
+    await page.goto('/');
+    const button = nav(page).getByRole('button', { name: 'menu' });
+    await expect(button).toHaveAttribute('aria-haspopup', 'true');
+    await button.click();
+    await expect(button).toHaveAttribute('aria-expanded', 'true');
+    const menuId = await button.getAttribute('aria-controls');
+    expect(menuId).not.toBeNull();
+    await expect(page.locator(`[id="${menuId}"]`)).toContainText('sign out');
+
+    await page.keyboard.press('Escape');
+    await expect(nav(page).getByRole('button', { name: 'sign out' })).toHaveCount(0);
+    await expect(button).toBeFocused();
+    await expect(button).toHaveAttribute('aria-expanded', 'false');
+
+    // open it from the keyboard, tab through it and on past its end
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Tab');
+    await expect(nav(page).getByRole('link', { name: 'account' })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(nav(page).getByRole('button', { name: 'sign out' })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(nav(page).getByRole('button', { name: 'sign out' })).toHaveCount(0);
+    expect((await fakeState(page)).session).not.toBeNull();
+  });
+
+  test('sign in returns to the page it was opened from', async ({ page }) => {
+    // the discord player has a handle, signed out
+    await useFake(page, { ...signedIn('player'), session: null });
+    await page.goto('/history');
+    await nav(page).getByRole('link', { name: 'sign in' }).click();
+    await expect(page).toHaveURL('/account?from=%2Fhistory');
+    await account(page).getByRole('button', { name: 'discord' }).click();
+    await expect(nav(page).getByRole('link', { name: 'player' })).toBeVisible();
+    expect(await page.evaluate((key) => sessionStorage.getItem(key), RETURN_KEY)).toBe('/history');
+    // the provider's redirect lands on the callback, which goes back
+    await page.goto('/auth/callback');
+    await expect(page).toHaveURL('/history');
+    expect(await page.evaluate((key) => sessionStorage.getItem(key), RETURN_KEY)).toBeNull();
+
+    // an unsafe `from` is stored as home
+    await nav(page).getByRole('button', { name: 'menu' }).click();
+    await nav(page).getByRole('button', { name: 'sign out' }).click();
+    await page.goto('/account?from=%2F%2Fevil.com');
+    await account(page).getByRole('button', { name: 'discord' }).click();
+    await expect(nav(page).getByRole('link', { name: 'player' })).toBeVisible();
+    expect(await page.evaluate((key) => sessionStorage.getItem(key), RETURN_KEY)).toBe('/');
+  });
+
   test('offline', async ({ page }) => {
     await useFake(page, { ...signedIn('player'), offline: true });
     await page.goto('/account');
@@ -161,6 +216,15 @@ test.describe('with the fake backend', () => {
     await expect(account(page).getByRole('textbox', { name: 'handle' })).toBeVisible();
   });
 
+  test('the callback fails at once on a provider error', async ({ page }) => {
+    await useFake(page, signedIn('player'));
+    for (const url of ['/auth/callback?error=access_denied', '/auth/callback#error=access_denied&error_code=403']) {
+      await page.goto(url);
+      await expect(page.getByTestId('callback')).toContainText('failed', { timeout: 2_000 });
+      await expect(page.getByRole('link', { name: 'retry' })).toHaveAttribute('href', '/account');
+    }
+  });
+
   test('the callback fails after 10 s with no session', async ({ page }) => {
     test.setTimeout(30_000);
     await useFake(page, {});
@@ -182,6 +246,7 @@ test.describe('without a backend', () => {
     await page.goto('/account');
     await expect(account(page).getByRole('heading')).toHaveText('offline');
     await expect(account(page).getByRole('button')).toHaveCount(0);
+    await noSentences(page, 'account');
     await expect(nav(page).getByRole('link', { name: 'sign in' })).toHaveCount(0);
     await expect(nav(page).getByRole('link', { name: 'account' })).toHaveCount(0);
     await page.goto('/');

@@ -40,7 +40,7 @@ import type {
 } from '../backend';
 import { submitResOf } from '../backend';
 import type { RunSummary } from '../../store';
-import { counted, emptyState, onBoard, ranked, shown, type FakeRun, type FakeState } from './state';
+import { PROVIDER_USERS, counted, emptyState, onBoard, ranked, shown, type FakeRun, type FakeState } from './state';
 import { fakeDeps } from './server';
 import type { ServerDeps } from '../../server/store';
 import { handleDelete } from '../../server/account';
@@ -65,13 +65,6 @@ declare global {
     __aimverFake?: FakeControl;
   }
 }
-
-/** The user each provider signs in as. */
-const PROVIDER_USERS: Record<Provider, string> = {
-  discord: '00000000-0000-4000-8000-000000000001',
-  google: '00000000-0000-4000-8000-000000000002',
-  github: '00000000-0000-4000-8000-000000000003',
-};
 
 const DOC_KINDS: readonly DocKind[] = ['settings', 'finder', 'preset', 'playlist'];
 /** In code points, as the database's char_length counts. */

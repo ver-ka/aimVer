@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent } from 'react';
 import { loadBackend } from '../../account/client';
 import { handleError, normaliseHandle } from '../../account/handle';
 import { refreshAccount } from '../components/useAccount';
@@ -15,6 +15,7 @@ export function ClaimHandle() {
   const [value, setValue] = useState('');
   const [error, setError] = useState<ClaimError | null>(null);
   const [busy, setBusy] = useState(false);
+  const errorId = useId();
 
   async function claim(e: FormEvent): Promise<void> {
     e.preventDefault();
@@ -52,6 +53,7 @@ export function ClaimHandle() {
             type="text"
             aria-label="handle"
             aria-invalid={error === 'taken' || error === 'invalid'}
+          aria-describedby={error === null ? undefined : errorId}
             value={value}
             maxLength={16}
             autoComplete="off"
@@ -68,7 +70,7 @@ export function ClaimHandle() {
           </button>
         </div>
         {error !== null && (
-          <span className="ac-err" data-testid="claim-error">
+          <span className="ac-err" id={errorId} role="alert" data-testid="claim-error">
             {error}
           </span>
         )}

@@ -1,14 +1,11 @@
 import type { Page } from '@playwright/test';
 import { FAKE_FLAG_KEY, FAKE_STATE_KEY } from '../src/account/client';
 import { fixtureState } from '../src/account/fake/fixtures';
-import { emptyState, type FakeState } from '../src/account/fake/state';
+import { PROVIDER_USERS, emptyState, type FakeState } from '../src/account/fake/state';
 import type { OwnProfile } from '../src/account/profile';
 
 // Browser tests against the in-page fake backend. The fake keeps its whole state in localStorage, so
 // a test writes the state before the page loads and reads it back from the page.
-
-/** The fake's discord user (its sign in signs in as this id), so signing out and in again with discord returns to the same player. */
-const DISCORD_USER = '00000000-0000-4000-8000-000000000001';
 
 /**
  * Selects the fake backend on every page load of the test, and stores `state` (over an empty one)
@@ -25,11 +22,15 @@ export async function useFake(page: Page, state?: Partial<FakeState>): Promise<v
   );
 }
 
-/** A player with this handle and profile (over a plain one), signed in. An avatar is stored as the database would, normalised to its href. */
+/**
+ * A player with this handle and profile (over a plain one), signed in as the fake's discord user, so
+ * signing out and in again with discord returns to the same player. An avatar is stored as the
+ * database would, normalised to its href.
+ */
 export function signedIn(handle: string, over: Partial<OwnProfile> = {}): Partial<FakeState> {
   const avatarUrl = over.avatarUrl ? new URL(over.avatarUrl).href : null;
   const profile: OwnProfile & { banned: boolean } = {
-    id: DISCORD_USER,
+    id: PROVIDER_USERS.discord,
     handle,
     bio: '',
     country: null,

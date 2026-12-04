@@ -30,6 +30,8 @@ let started = false;
 let watching = false;
 /** Bumped by each read, so a slow read cannot overwrite a newer one. */
 let reads = 0;
+/** The last read threw (the backend's code could not load): `off` until a read succeeds. */
+let threw = false;
 const listeners = new Set<(a: Account) => void>();
 
 function emit(next: Account): void {
@@ -45,12 +47,12 @@ async function read(b: Backend): Promise<Account> {
   return p.data === null ? { state: 'claim', user } : { state: 'in', user, profile: p.data };
 }
 
-/** Listens, once, for the browser coming back online; true the first time. */
+/** Listens, once, for the browser coming back online, to read again what it could not; true the first time. */
 function start(): boolean {
   if (started || typeof window === 'undefined') return false;
   started = true;
   window.addEventListener('online', () => {
-    if (current.state === 'offline') void refreshAccount();
+    if (current.state === 'offline' || threw) void refreshAccount();
   });
   return true;
 }
@@ -65,6 +67,7 @@ export async function refreshAccount(): Promise<void> {
   start();
   const n = ++reads;
   let next: Account;
+  let failed = false;
   try {
     const b = await loadBackend();
     if (b !== null && !watching) {
@@ -75,18 +78,22 @@ export async function refreshAccount(): Promise<void> {
   } catch {
     // The backend's code could not load: as with no backend, until the next read.
     next = OFF;
+    failed = true;
   }
-  if (n === reads) emit(next);
+  if (n !== reads) return;
+  threw = failed;
+  emit(next);
 }
 
-/** Signs out on this device and reads the account again. Local data stays. */
+/** Signs out on this device and reads the account again; never rejects. Local data stays. */
 export async function signOut(): Promise<void> {
   try {
     const b = await loadBackend();
     await b?.signOut();
-  } finally {
-    await refreshAccount();
+  } catch {
+    // Still signed in (or the backend could not load): the read below shows whichever it is.
   }
+  await refreshAccount();
 }
 
 /** `cb` runs on each change of the account; returns the unsubscribe. */

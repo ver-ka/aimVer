@@ -1,9 +1,16 @@
 // The fake backend's whole state, kept as JSON in storage so a reload or a second page sees it, and
 // the board rule over it.
 
-import type { Doc, RunRow, SubmitResult } from '../backend';
+import type { Doc, Provider, RunRow, SubmitResult } from '../backend';
 import { isBoard, rankRuns, type Board, type RankableRun, type RankedRun } from '../boards';
 import type { OwnProfile } from '../profile';
+
+/** The user each provider signs in as, so signing in again with a provider returns to the same player. */
+export const PROVIDER_USERS: Readonly<Record<Provider, string>> = {
+  discord: '00000000-0000-4000-8000-000000000001',
+  google: '00000000-0000-4000-8000-000000000002',
+  github: '00000000-0000-4000-8000-000000000003',
+};
 
 export interface FakeRun extends RunRow { userId: string; hidden: boolean; updatedAt: string }
 

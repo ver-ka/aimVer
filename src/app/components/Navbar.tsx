@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { OwnProfile } from '../../account/profile';
 import { activeMouse } from '../../store';
 import { formatCm360 } from '../settings/logic';
@@ -56,8 +56,9 @@ function AccountNav({ path }: { path: string }) {
   const on = path === '/account' ? 'on' : undefined;
   switch (a.state) {
     case 'out':
+      // The page it was opened from, for sign in to come back to.
       return (
-        <Link href="/account" className={on}>
+        <Link href={on ? '/account' : `/account?from=${encodeURIComponent(path)}`} className={on}>
           sign in
         </Link>
       );
@@ -81,6 +82,8 @@ function AccountMenu({ path, profile }: { path: string; profile: OwnProfile }) {
   const [openOn, setOpenOn] = useState<string | null>(null);
   const open = openOn === path;
   const box = useRef<HTMLSpanElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const menuId = useId();
 
   useEffect(() => {
     if (!open) return;
@@ -89,7 +92,9 @@ function AccountMenu({ path, profile }: { path: string; profile: OwnProfile }) {
       if (!box.current?.contains(e.target as Node)) close();
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') close();
+      if (e.key !== 'Escape') return;
+      close();
+      button.current?.focus();
     };
     document.addEventListener('pointerdown', onDown);
     document.addEventListener('keydown', onKey);
@@ -101,18 +106,36 @@ function AccountMenu({ path, profile }: { path: string; profile: OwnProfile }) {
 
   const href = `/u/${profile.handle}`;
   return (
-    <span className="ac-nav" ref={box}>
+    <span
+      className="ac-nav"
+      ref={box}
+      onBlur={(e) => {
+        // Focus moved on past the menu (Tab). A click outside is the pointerdown's; a click that
+        // focuses nothing (Safari's buttons) leaves no target here, so it cannot close the menu early.
+        const to = e.relatedTarget;
+        if (open && to !== null && !e.currentTarget.contains(to)) setOpenOn(null);
+      }}
+    >
       <Link href={href} className={path === href ? 'ac-me on' : 'ac-me'}>
         <Avatar handle={profile.handle} url={profile.avatarUrl} size={22} />
         {profile.handle}
       </Link>
-      <button type="button" className="ac-menubtn" aria-label="menu" aria-expanded={open} onClick={() => setOpenOn(open ? null : path)}>
+      <button
+        ref={button}
+        type="button"
+        className="ac-menubtn"
+        aria-label="menu"
+        aria-haspopup="true"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        onClick={() => setOpenOn(open ? null : path)}
+      >
         <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
           <path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       </button>
       {open && (
-        <span className="ac-menu">
+        <span className="ac-menu" id={menuId}>
           <Link href="/account" onClick={() => setOpenOn(null)}>
             account
           </Link>

@@ -29,7 +29,7 @@
 .field input[type='color']::-webkit-color-swatch { border: 0; border-radius: 3px; }
 .field input[type='color']::-moz-color-swatch { border: 0; border-radius: 3px; }
 .field input[type='range'] { width: 100%; accent-color: var(--blue); }
-.field input:focus, .field select:focus, button:focus-visible, a:focus-visible { outline: 1px solid var(--blue); }
+.field input:focus, .field select:focus, .ac-input:focus, button:focus-visible, a:focus-visible { outline: 1px solid var(--blue); }
 .btn { font: inherit; background: transparent; color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 12px; cursor: pointer; }
 .btn:hover { border-color: var(--dim); color: var(--hi); }
 .btn.on { color: var(--blue); border-color: var(--blue); }
@@ -76,7 +76,7 @@
 
 .toolbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 0 0 16px; }
 .importer { display: flex; gap: 8px; flex: 1; min-width: 220px; max-width: 560px; }
-.importer input, .code-out, .editor select, .step input[type='text'] { font: inherit; background: var(--bg3); color: var(--hi); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; min-width: 0; }
+.importer input, .code-out, .editor select, .step input[type='text'], .ac-input { font: inherit; background: var(--bg3); color: var(--hi); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; min-width: 0; }
 .importer input { flex: 1; }
 input[aria-invalid='true'] { border-color: var(--red); outline: 1px solid var(--red); }
 .btn:disabled { color: var(--dim); border-color: var(--line); cursor: default; opacity: 0.5; }
@@ -169,8 +169,8 @@ input[aria-invalid='true'] { border-color: var(--red); outline: 1px solid var(--
 .rv-stat b { display: block; margin-top: 4px; font-size: 24px; font-weight: 500; color: var(--hi); font-variant-numeric: tabular-nums; }
 .rv-stat .rv-unit { font-size: 13px; }
 .rv-ctl { display: flex; gap: 24px; justify-content: center; align-items: center; }
-.rv-restart { font: inherit; color: var(--hi); background: var(--bg3); border: 1px solid var(--line); border-radius: 6px; padding: 6px 20px; cursor: pointer; }
-.rv-restart:hover { border-color: var(--dim); }
+.rv-restart, .ac-btn { font: inherit; color: var(--hi); background: var(--bg3); border: 1px solid var(--line); border-radius: 6px; padding: 6px 20px; cursor: pointer; }
+.rv-restart:hover, .ac-btn:hover { border-color: var(--dim); }
 .rv-home { color: var(--dim); text-decoration: none; font-size: 13px; }
 .rv-home:hover { color: var(--fg); }
 .rv-main.rv-compact { grid-template-columns: 232px minmax(0, 1fr) 260px; height: 260px; }
@@ -416,8 +416,8 @@ input[aria-invalid='true'] { border-color: var(--red); outline: 1px solid var(--
 .ac-title { margin: 0; font-size: 28px; font-weight: 500; color: var(--hi); }
 .ac-dim { color: var(--dim); }
 .ac-err { color: var(--red); }
-.ac-btn { font: inherit; display: inline-block; color: var(--hi); background: var(--bg3); border: 1px solid var(--line); border-radius: 6px; padding: 7px 20px; text-decoration: none; cursor: pointer; }
-.ac-btn:hover { border-color: var(--dim); }
+/* .ac-btn takes the result view's button (.rv-restart), .ac-input the importer's input; here only what differs */
+.ac-btn { display: inline-block; padding: 7px 20px; text-decoration: none; }
 .ac-btn:disabled { opacity: 0.5; cursor: default; }
 .ac-btn:disabled:hover { border-color: var(--line); }
 .ac-providers { display: grid; gap: 10px; width: 240px; }
@@ -425,9 +425,7 @@ input[aria-invalid='true'] { border-color: var(--red); outline: 1px solid var(--
 .ac-claim { display: grid; justify-items: start; gap: 24px; }
 .ac-field { display: grid; gap: 10px; }
 .ac-row { display: flex; gap: 10px; }
-.ac-input { font: inherit; width: 240px; background: var(--bg3); color: var(--hi); border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; min-width: 0; }
-.ac-input:focus { outline: 1px solid var(--blue); }
-.ac-input[aria-invalid='true'] { border-color: var(--red); outline: 1px solid var(--red); }
+.ac-input { width: 240px; padding: 7px 10px; }
 .ac .ac-me { display: inline-flex; align-items: center; gap: 16px; text-decoration: none; }
 .ac .ac-me:hover .ac-title { color: var(--blue); }
 

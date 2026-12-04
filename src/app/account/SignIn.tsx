@@ -3,9 +3,12 @@
 import { useState } from 'react';
 import { PROVIDERS, type Provider } from '../../account/backend';
 import { loadBackend } from '../../account/client';
-import { RETURN_KEY } from './logic';
+import { RETURN_KEY, safeReturnTo } from './logic';
 
-/** The providers, Discord first. The fake signs in at once; Supabase leaves the page for the provider. */
+/**
+ * The providers, Discord first. The fake signs in at once; Supabase leaves the page for the provider.
+ * The page sign in was opened from (`?from=`, set by the navbar link) is kept for the callback.
+ */
 export function SignIn() {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -15,18 +18,18 @@ export function SignIn() {
     setFailed(false);
     try {
       // Where to come back to after the provider (the callback reads it).
-      sessionStorage.setItem(RETURN_KEY, location.pathname + location.search);
+      sessionStorage.setItem(RETURN_KEY, safeReturnTo(new URLSearchParams(location.search).get('from')));
     } catch {
       // Storage refused: the callback goes home instead.
     }
     try {
       const b = await loadBackend();
       if (b === null) throw new Error('no backend');
+      // Signed in (the account moves on and this goes), or leaving for the provider: stays busy.
       await b.signIn(provider);
     } catch {
       // The provider could not be reached (the OAuth error), or the backend could not load.
       setFailed(true);
-    } finally {
       setBusy(false);
     }
   }
@@ -42,7 +45,11 @@ export function SignIn() {
             </button>
           ))}
         </div>
-        {failed && <span className="ac-err">failed</span>}
+        {failed && (
+          <span className="ac-err" role="alert">
+            failed
+          </span>
+        )}
       </div>
     </>
   );
