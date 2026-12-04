@@ -87,3 +87,27 @@ export function onAnyRunStatus(cb: (runId: string, s: RunStatus) => void): () =>
   anyListeners.add(cb);
   return () => void anyListeners.delete(cb);
 }
+
+let runActive = false;
+const activeListeners = new Set<(active: boolean) => void>();
+
+/**
+ * A play page sets this around a live session (from its start to its end or pause): while it is
+ * true the sync engine sends, pulls and catches up nothing, so a run never shares the main thread
+ * with sync work; it carries on when it clears. Never throws.
+ */
+export function setRunActive(active: boolean): void {
+  if (active === runActive) return;
+  runActive = active;
+  tell(activeListeners, active);
+}
+
+export function isRunActive(): boolean {
+  return runActive;
+}
+
+/** `cb` runs on each change of setRunActive; returns the unsubscribe. */
+export function onRunActive(cb: (active: boolean) => void): () => void {
+  activeListeners.add(cb);
+  return () => void activeListeners.delete(cb);
+}

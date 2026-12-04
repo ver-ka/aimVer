@@ -51,14 +51,9 @@ export function ticketFor(board: Board | null, e2e: boolean): Ticket | null {
   return takeTicket(uid, board, Date.now());
 }
 
-/** In the background; asks for poolNeeds tickets of this board. One request per board at a time. Remembers its drill. */
+/** In the background; asks for poolNeeds tickets of this board. One request per board at a time. Remembers its drill for a signed-in player. */
 export function topUpTickets(board: Board): void {
-  try {
-    localStorage.setItem(LAST_DRILL_KEY, board.drill);
-  } catch {
-    // No storage: page loads fill gridshot's pool.
-  }
-  void topUp(board).catch(() => undefined);
+  void topUp(board, true).catch(() => undefined);
 }
 
 /**
@@ -73,10 +68,10 @@ export function topUpCurrent(): void {
   } catch {
     // No storage: gridshot.
   }
-  void topUp({ drill, durationMs: runLengthMs(drill, loadSettings().durationMs) }).catch(() => undefined);
+  void topUp({ drill, durationMs: runLengthMs(drill, loadSettings().durationMs) }, false).catch(() => undefined);
 }
 
-async function topUp(board: Board): Promise<void> {
+async function topUp(board: Board, remember: boolean): Promise<void> {
   const key = keyOf(board);
   if (refilling.has(key) || Date.now() < (pausedUntil.get(key) ?? 0)) return;
   refilling.add(key);
@@ -84,6 +79,13 @@ async function topUp(board: Board): Promise<void> {
     backend = await loadBackend();
     const uid = playerId();
     if (backend === null || uid === null) return;
+    if (remember) {
+      try {
+        localStorage.setItem(LAST_DRILL_KEY, board.drill);
+      } catch {
+        // No storage: page loads fill gridshot's pool.
+      }
+    }
     const count = poolNeeds(uid, board, Date.now());
     if (count === 0) return;
     const res = await backend.tickets(board, count);

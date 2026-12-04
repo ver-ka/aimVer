@@ -30,6 +30,17 @@ import { getMeta, getStatus } from './db';
 import { SETTINGS_CHANGED_AT, SyncEngine, syncUserOf } from './engine';
 import { onLocal, onRunStatus, type RunStatus } from './hooks';
 import { SyncQueue } from './queue';
+import { SUBMIT_GIVE_UP_MS } from './send';
+import { MAX_SUBMIT_BYTES } from '../account/wire';
+import { putPlaylists } from '../store';
+
+/** Turned on by a test: gzip answers more than a submission may carry. */
+const oversize = vi.hoisted(() => ({ on: false }));
+vi.mock('../account/gzip', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../account/gzip')>();
+  const { MAX_SUBMIT_BYTES: max } = await import('../account/wire');
+  return { ...real, gzip: async (b: Uint8Array) => (oversize.on ? new Uint8Array(max + 1) : real.gzip(b)) };
+});
 
 const BOARD = { drill: 'gridshot', durationMs: 15000 } as const;
 const ME = PROVIDER_USERS.discord;
@@ -191,6 +202,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  oversize.on = false;
 });
 
 describe('sync engine: ranked runs', () => {
@@ -456,7 +468,7 @@ describe('sync engine: catching up', () => {
     await engine.sync();
     expect(calls).toBe(1);
     expect(await pending(uid)).toBe(0);
-    expect(await getMeta(`quota-run:${uid}`)).toBe(true);
+    expect(await getMeta(`quota-run:${uid}`)).toEqual(expect.any(Number));
   });
 });
 
@@ -554,5 +566,316 @@ describe('sync engine: gate and finder', () => {
     expect(fakeDocs(uid, 'preset').find((d) => d.id === b.id)?.deleted).toBe(true);
     expect(fakeDocs(uid, 'preset').find((d) => d.id === a.id)?.deleted).toBe(false);
     expect(loadPresets().map((p) => p.id)).toEqual([a.id]);
+  });
+});
+
+/** Engines whose timers are kept, to be fired by the test. */
+function timedEngine(backend: Backend = fake) {
+  const timers: { ms: number; cb: () => void; live: boolean }[] = [];
+  const engine = new SyncEngine({
+    backend,
+    now: () => clock.now,
+    later: (ms, cb) => {
+      const t = { ms, cb, live: true };
+      timers.push(t);
+      return () => void (t.live = false);
+    },
+    rand: () => 0.5,
+  });
+  return { engine, timers };
+}
+
+/** Sends until the queue is empty (or `max` rounds), moving the clock past every backoff. */
+async function drainAll(engine: SyncEngine, uid: string, max = 40): Promise<void> {
+  for (let i = 0; i < max && (await pending(uid)) > 0; i++) {
+    clock.now += 600_000;
+    await engine.sync();
+  }
+}
+
+describe('sync engine: fix round', () => {
+  it('a deleted account\'s rows are never adopted by the next account, and the local count does not change', async () => {
+    await localRun(1);
+    await localRun(2);
+    const a = await player('discord', 'first');
+    const engine = engineOn();
+    engine.setUser(a);
+    await engine.sync();
+    expect(fakeRuns(a)).toHaveLength(2);
+    expect(data(await fake.deleteAccount())).toBeNull();
+    await engine.local({ kind: 'account-deleted', userId: a });
+    engine.setUser(null);
+    expect(await getMeta(`merged:${a}`)).toBeNull();
+
+    const b = await player('google', 'second');
+    engine.setUser(b);
+    await engine.sync();
+    expect(fakeRuns(b)).toHaveLength(0);
+    expect(await listRuns()).toHaveLength(2);
+    expect(await pending(b)).toBe(0);
+  });
+
+  it('a 500-run batch with one row the database refuses sends the other 499 and leaves the queue', async () => {
+    const runs = Array.from({ length: 500 }, (_, i) => accountSummary(i));
+    runs[250] = { ...runs[250], durationMs: 700_000 };
+    expect(await putSummaries(runs)).toBe(true);
+    const uid = await player('discord', 'player');
+    const engine = engineOn();
+    engine.setUser(uid);
+    await engine.sync();
+    await engine.local({ kind: 'playlist', id: crypto.randomUUID(), runIds: runs.map((r) => r.id) });
+    expect(fakeRuns(uid)).toHaveLength(499);
+    expect(fakeRuns(uid).some((r) => r.summary.id === runs[250].id)).toBe(false);
+    expect(await pending(uid)).toBe(0);
+  }, 30_000);
+
+  it('a batch the server keeps refusing is split until only the refused run is left, which is dropped', async () => {
+    const runs = Array.from({ length: 8 }, (_, i) => accountSummary(i));
+    expect(await putSummaries(runs)).toBe(true);
+    const poison = runs[5].id;
+    const uid = await player('discord', 'player');
+    const picky = Object.create(fake) as FakeBackend;
+    picky.pushRuns = async (list) => (list.some((r) => r.id === poison) ? { ok: false, error: 'failed' } : fake.pushRuns(list));
+    const engine = engineOn(picky);
+    engine.setUser(uid);
+    await engine.sync();
+    await drainAll(engine, uid);
+    expect(fakeRuns(uid).map((r) => r.summary.id).sort()).toEqual(runs.filter((r) => r.id !== poison).map((r) => r.id).sort());
+    expect(await pending(uid)).toBe(0);
+    expect((await listRuns()).map((r) => r.id)).toContain(poison);
+  });
+
+  it('a doc the server keeps refusing is dropped after a few tries', async () => {
+    const uid = await player('discord', 'player');
+    const picky = Object.create(fake) as FakeBackend;
+    picky.pushDocs = async () => ({ ok: false, error: 'failed' });
+    const engine = engineOn(picky);
+    engine.setUser(uid);
+    await engine.sync();
+    await drainAll(engine, uid);
+    expect(await pending(uid)).toBe(0);
+  });
+
+  it('the finder card counts only this player\'s sessions, and a reset tombstones only those', async () => {
+    const a = await player('discord', 'first');
+    const engine = engineOn();
+    engine.setUser(a);
+    await engine.sync();
+    const theirs = finderSession('2026-11-10T00:00:00.000Z');
+    expect(await saveFinderSession(theirs)).toBe(true);
+    await engine.local({ kind: 'finder', id: theirs.id });
+    await fake.signOut();
+    engine.setUser(null);
+
+    const b = await player('google', 'second');
+    engine.setUser(b);
+    await engine.sync();
+    expect(fake.control.get().profiles.find((p) => p.id === b)!.finder).toBeNull();
+    expect(fakeDocs(b, 'finder')).toHaveLength(0);
+    expect(await clearFinder()).toBe(true);
+    await engine.local({ kind: 'finder-reset', ids: [theirs.id] });
+    expect(fakeDocs(b, 'finder')).toHaveLength(0);
+    expect(fakeDocs(a, 'finder').map((d) => d.deleted)).toEqual([false]);
+  });
+
+  it('a submit held by the daily cap past its give-up time goes up unverified', async () => {
+    const uid = await player('discord', 'player');
+    const capped = Object.create(fake) as FakeBackend;
+    capped.submit = async () => ({ ok: false, error: 'daily_cap' });
+    const engine = engineOn(capped);
+    engine.setUser(uid);
+    await engine.sync();
+    const run = await rankedRun();
+    await engine.local({ kind: 'run', ...run });
+    expect(await pending(uid)).toBe(1);
+    clock.now += SUBMIT_GIVE_UP_MS + 1;
+    await engine.sync();
+    expect(fakeRuns(uid).map((r) => [r.summary.id, r.verified])).toEqual([[run.summary.id, false]]);
+    expect(await pending(uid)).toBe(0);
+  });
+
+  it('a log too large to submit goes up as an unverified summary', async () => {
+    const uid = await player('discord', 'player');
+    const engine = engineOn();
+    engine.setUser(uid);
+    await engine.sync();
+    const run = await rankedRun();
+    fake.control.advance(20000);
+    oversize.on = true;
+    expect(MAX_SUBMIT_BYTES).toBeGreaterThan(0);
+    await engine.local({ kind: 'run', ...run });
+    expect(fakeRuns(uid).map((r) => r.verified)).toEqual([false]);
+    expect(fake.control.get().submissions).toHaveLength(0);
+    expect((await getStatus(run.summary.id))?.status).toEqual({ state: 'unverified' });
+  });
+
+  it('a ticket of another player makes the run an unverified summary', async () => {
+    const uid = await player('discord', 'player');
+    const engine = engineOn();
+    engine.setUser(uid);
+    await engine.sync();
+    const run = await rankedRun();
+    await engine.local({ kind: 'run', summary: run.summary, ticket: { ...run.ticket, uid: YOU } });
+    expect(fakeRuns(uid).map((r) => r.verified)).toEqual([false]);
+    expect(fake.control.get().submissions).toHaveLength(0);
+  });
+
+  it('a full account stops docs for a day', async () => {
+    const uid = await player('discord', 'player');
+    let full = true;
+    let pushes = 0;
+    const b = Object.create(fake) as FakeBackend;
+    b.pushDocs = async (docs) => (pushes++, full ? { ok: false, error: 'quota' } : fake.pushDocs(docs));
+    const engine = engineOn(b);
+    engine.setUser(uid);
+    await engine.sync();
+    const first = pushes;
+    expect(first).toBe(1);
+    expect(await getMeta(`quota-doc:${uid}`)).toEqual(expect.any(Number));
+    full = false;
+    await engine.local({ kind: 'settings' });
+    expect(pushes).toBe(first);
+    clock.now += 86_400_000;
+    await engine.local({ kind: 'settings' });
+    expect(pushes).toBe(first + 1);
+    expect(fakeDocs(uid, 'settings')).toHaveLength(1);
+  });
+
+  it('catch-up sends the newest 100 playlist plays and keeps the rest from trickling up', async () => {
+    const uid = await player('discord', 'player');
+    const engine = engineOn();
+    engine.setUser(uid);
+    await engine.sync();
+    engine.setUser(null);
+    const runs = Array.from({ length: 101 }, (_, i) => accountSummary(i));
+    expect(await putSummaries(runs)).toBe(true);
+    const plays: PlaylistResult[] = runs.map((r, i) => ({
+      id: crypto.randomUUID(),
+      at: new Date(Date.UTC(2026, 10, 1) + i * 60_000).toISOString(),
+      rules: RULES_VERSION,
+      presetId: BUILTIN_PRESETS[0].id,
+      presetHash: 'h',
+      presetName: 'p',
+      preset: structuredClone(BUILTIN_PRESETS[0]) as Preset,
+      seed: 1,
+      steps: [{ runId: r.id, drill: 'gridshot', plannedMs: 30000, endedAtMs: 30000, score: r.score, hits: r.hits, shots: r.shots, accuracy: r.accuracy }],
+      mouseId: 'm',
+      mouseName: 'mouse',
+      dpi: 800,
+      cm360: 34,
+      gameId: null,
+      raw: true,
+    }));
+    expect(await putPlaylists(plays)).toEqual([]);
+    engine.setUser(uid);
+    await engine.sync();
+    expect(fakeDocs(uid, 'playlist')).toHaveLength(100);
+    expect(fakeDocs(uid, 'playlist').some((d) => d.id === plays[0].id)).toBe(false);
+    clock.now += 61_000;
+    engine.setUser(null);
+    engine.setUser(uid);
+    await engine.sync();
+    expect(fakeDocs(uid, 'playlist')).toHaveLength(100);
+  });
+
+  it('nothing is sent or pulled while a run is live; it carries on when the run ends', async () => {
+    const uid = await player('discord', 'player');
+    const engine = engineOn();
+    engine.setUser(uid);
+    await engine.sync();
+    engine.setPaused(true);
+    const s = await localRun(3);
+    await engine.local({ kind: 'run', summary: s, ticket: null });
+    await engine.sync();
+    expect(fakeRuns(uid)).toHaveLength(0);
+    expect(await pending(uid)).toBe(1);
+    engine.setPaused(false);
+    await engine.sync();
+    expect(fakeRuns(uid)).toHaveLength(1);
+  });
+
+  it('settings changed while signed out go up at the next sign-in, and an older account doc does not replace them', async () => {
+    const uid = await player('discord', 'player');
+    const engine = engineOn();
+    engine.setUser(uid);
+    await engine.sync();
+    engine.setUser(null);
+    const older = new Date(clock.now + 1000).toISOString();
+    clock.now += 5000;
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...DEFAULT_SETTINGS, cm360: 44 }));
+    await engine.local({ kind: 'settings' });
+    // Another device's change, made before this one, lands on the account meanwhile.
+    fake.control.set({
+      docs: fake.control.get().docs.map((d) => (d.kind === 'settings' ? { ...d, data: { ...DEFAULT_SETTINGS, cm360: 20 }, changedAt: older, updatedAt: new Date(Date.now() + 60_000).toISOString() } : d)),
+    });
+    clock.now += 61_000;
+    engine.setUser(uid);
+    await engine.sync();
+    expect(loadSettings().cm360).toBe(44);
+    expect(fakeDocs(uid, 'settings').map((d) => (d.data as { cm360: number }).cm360)).toEqual([44]);
+    expect(await getMeta('settingsDirty')).toBe(false);
+  });
+
+  it('settings taken from the account are not sent back (S10)', async () => {
+    const uid = await player('discord', 'player');
+    const changedAt = '2026-11-20T10:00:00.000Z';
+    fake.control.set({ docs: [{ kind: 'settings', id: 'settings', data: { ...DEFAULT_SETTINGS, cm360: 50 }, changedAt, deleted: false, userId: uid, updatedAt: changedAt }] });
+    const seen: string[] = [];
+    const off = onLocal((c) => seen.push(c.kind));
+    const engine = engineOn();
+    engine.setUser(uid);
+    await engine.sync();
+    off();
+    expect(loadSettings().cm360).toBe(50);
+    expect(seen).not.toContain('settings');
+    expect(fakeDocs(uid, 'settings')[0].changedAt).toBe(changedAt);
+  });
+
+  it('local presets the 50 cap drops go up before they are dropped, and never as tombstones', async () => {
+    const uid = await player('discord', 'player');
+    const day = (d: number) => new Date(Date.UTC(2026, 9, 1 + d)).toISOString();
+    const mine = Array.from({ length: 30 }, (_, i) => preset(`mine ${i}`, day(i)));
+    const theirs = Array.from({ length: 30 }, (_, i) => preset(`theirs ${i}`, day(40 + i)));
+    localStorage.setItem(PRESETS_KEY, JSON.stringify(mine));
+    fake.control.set({ docs: theirs.map((p) => ({ kind: 'preset' as const, id: p.id, data: p, changedAt: p.updatedAt, deleted: false, userId: uid, updatedAt: p.updatedAt })) });
+    const engine = engineOn();
+    engine.setUser(uid);
+    await engine.sync();
+    expect(loadPresets()).toHaveLength(50);
+    expect(fakeDocs(uid, 'preset')).toHaveLength(60);
+    expect(fakeDocs(uid, 'preset').every((d) => !d.deleted)).toBe(true);
+    // A later change while signed in does not take the dropped ones for removals.
+    await engine.local({ kind: 'presets' });
+    expect(fakeDocs(uid, 'preset').every((d) => !d.deleted)).toBe(true);
+  });
+
+  it('a failed first sync is tried once more a minute on', async () => {
+    const uid = await player('discord', 'player');
+    await localRun(1);
+    fake.control.set({ offline: true });
+    const { engine, timers } = timedEngine();
+    engine.setUser(uid);
+    await engine.sync();
+    const retry = timers.filter((t) => t.live && t.ms === 60_000);
+    expect(retry).toHaveLength(1);
+    fake.control.set({ offline: false });
+    clock.now += 60_000;
+    retry[0].cb();
+    await engine.sync();
+    expect(await getMeta(`merged:${uid}`)).toBe(true);
+    expect(fakeRuns(uid)).toHaveLength(1);
+  });
+
+  it('a pulled playlist waits for its runs at most 7 days', async () => {
+    const uid = await player('discord', 'player');
+    const play = { id: crypto.randomUUID(), at: '2026-11-01T00:00:00.000Z', rules: RULES_VERSION, steps: [{ runId: crypto.randomUUID() }] };
+    fake.control.set({ docs: [{ kind: 'playlist', id: play.id, data: play, changedAt: play.at, deleted: false, userId: uid, updatedAt: play.at }] });
+    const engine = engineOn();
+    engine.setUser(uid);
+    await engine.sync();
+    expect(await getMeta<unknown[]>(`playlistsWaiting:${uid}`)).toHaveLength(1);
+    clock.now += 8 * 86_400_000;
+    await engine.sync();
+    expect(await getMeta<unknown[]>(`playlistsWaiting:${uid}`)).toEqual([]);
   });
 });

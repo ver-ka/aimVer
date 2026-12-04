@@ -110,11 +110,15 @@ export function getStatus<T>(runId: string): Promise<{ userId: string; status: T
   });
 }
 
+/** The owner a deleted account's synced rows are kept under, so no later account adopts them. */
+export const deletedOwner = (userId: string) => `deleted:${userId}`;
+
 /**
- * Everything this database holds for a deleted account (preflight S12), in one transaction: its queued
- * jobs, its meta (every key ending in `:<userId>`, the convention for per-user keys, as in
- * `merged:<userId>`), and its synced and status rows. Local game data is not here and stays. A
- * failure is dropped.
+ * Clears this database for a deleted account (preflight S12), in one transaction: its queued jobs,
+ * its meta (every key ending in `:<userId>`, the convention for per-user keys, as in
+ * `merged:<userId>`) and its status rows. Its synced rows stay, re-keyed to deletedOwner(userId):
+ * they are another account's than any that signs in later, so toUpload never hands them to it. Local
+ * game data is not here and stays. A failure is dropped.
  */
 export function clearUserData(userId: string): Promise<void> {
   const suffix = `:${userId}`;
@@ -132,7 +136,7 @@ export function clearUserData(userId: string): Promise<void> {
       ]);
       for (const k of jobs) queue.delete(k);
       for (const k of metaKeys) if (typeof k === 'string' && k.endsWith(suffix)) meta.delete(k);
-      for (const k of syncedIds) synced.delete(k);
+      for (const id of syncedIds) synced.put({ id: id as string, userId: deletedOwner(userId) } satisfies SyncedRow);
       for (const k of statusIds) status.delete(k);
     }),
   );

@@ -10,7 +10,6 @@ import {
   deleteFinderSessions,
   listFinderSessions,
   listPlaylists,
-  listRuns,
   loadPresets,
   putFinderSessions,
   putPlaylists,
@@ -20,26 +19,43 @@ import {
   type Settings,
 } from '../store';
 import { allSynced, getMeta, markSynced, setMeta, syncedTo } from './db';
-import { FINDER_KEEP, groupDocs, mergePresets, playlistsToSend, pruneKeys, runsToSend, settingsWinner, summaryOfRow, toStore, toUpload } from './merge';
+import { FINDER_KEEP, PLAYLIST_KEEP, groupDocs, mergePresets, playlistsToSend, pruneKeys, runsToSend, settingsWinner, summaryOfRow, toStore, toUpload } from './merge';
 import {
   SETTINGS_CHANGED_AT,
+  SETTINGS_DIRTY,
   SETTINGS_DOC_ID,
   docsCursorKey,
   isoNow,
   mergedKey,
+  presetsCutKey,
   presetsKey,
   prunedKey,
+  quotaKey,
   runsCursorKey,
   waitingKey,
   type SyncCtx,
 } from './meta';
-import { queueRuns } from './send';
+import { queueRuns, storedRuns } from './send';
+import { RUNS, withDb, wrap } from '../store/db';
+
+/**
+ * The ids of every stored run: keys only, as reading 20000 whole summaries takes most of a second
+ * in Chromium. Throws PullFailed when the database cannot be read.
+ */
+async function localRunIds(): Promise<Set<string>> {
+  const keys = await withDb<IDBValidKey[] | null>(null, async (db) => await wrap(db.transaction(RUNS).objectStore(RUNS).getAllKeys()));
+  if (keys === null) throw new PullFailed('runs not read');
+  return new Set(keys as string[]);
+}
 
 /** The server's copies are pruned at most this often per player and device. */
 export const PRUNE_EVERY_MS = 86_400_000;
+/** Pulled playlists waiting for their runs: at most this many, each for at most WAITING_MS. */
+export const WAITING_MAX = 100;
+export const WAITING_MS = 7 * 86_400_000;
 
 export interface PullCtx extends SyncCtx {
-  /** Throws PullFailed once `uid` is no longer the player signed in. */
+  /** Throws PullFailed once `uid` is no longer the player signed in, or while a run is live (setRunActive). */
   alive(uid: string): void;
 }
 
@@ -71,7 +87,7 @@ const newestFirst = (x: { at: string }, y: { at: string }) => (x.at < y.at ? 1 :
 /** Writes pulled runs the device lacks and records every pulled id as the player's. */
 async function applyRuns(ctx: PullCtx, uid: string, rows: readonly RunRow[]): Promise<{ ids: Set<string>; wrote: boolean }> {
   const pulled = rows.map(summaryOfRow).filter((s) => s !== null);
-  const fresh = toStore(pulled, new Set((await listRuns()).map((r) => r.id)));
+  const fresh = toStore(pulled, await localRunIds());
   ctx.alive(uid);
   if (!(await putSummaries(fresh))) throw new PullFailed('runs not stored');
   await markSynced(pulled.map((s) => s.id), uid);
@@ -80,16 +96,24 @@ async function applyRuns(ctx: PullCtx, uid: string, rows: readonly RunRow[]): Pr
 
 /** Writes pulled playlists (and those still waiting for their runs); those whose runs are missing wait for the next pull. */
 async function applyPlaylists(ctx: PullCtx, uid: string, pulled: readonly PlaylistResult[]): Promise<boolean> {
-  const waiting = (await getMeta<PlaylistResult[]>(waitingKey(uid))) ?? [];
-  const fresh = toStore([...waiting, ...pulled], new Set((await listPlaylists()).map((p) => p.id)));
+  const now = ctx.now();
+  const stored = (await getMeta<Waiting[]>(waitingKey(uid))) ?? [];
+  const waiting = stored.filter((w) => typeof w?.since === 'number' && now - w.since < WAITING_MS && w.playlist);
+  const since = new Map(waiting.map((w) => [w.playlist.id, w.since]));
+  const fresh = toStore([...waiting.map((w) => w.playlist), ...pulled], new Set((await listPlaylists()).map((p) => p.id)));
   ctx.alive(uid);
   const skipped = await putPlaylists(fresh);
   if (skipped === null) throw new PullFailed('playlists not stored');
   const left = new Set(skipped);
-  await setMeta(waitingKey(uid), fresh.filter((p) => left.has(p.id)));
+  const next = fresh.filter((p) => left.has(p.id)).map((p) => ({ playlist: p, since: since.get(p.id) ?? now }));
+  // The newest waiting ones when there are too many.
+  await setMeta(waitingKey(uid), next.sort((a, b) => b.since - a.since).slice(0, WAITING_MAX));
   await markSynced(pulled.map((p) => p.id), uid);
   return fresh.length > left.size;
 }
+
+/** A pulled playlist whose runs were not stored yet, and since when (ms) it waits. */
+interface Waiting { playlist: PlaylistResult; since: number }
 
 /** Writes pulled finder sessions the device lacks and removes those the account marked deleted. */
 async function applyFinder(ctx: PullCtx, uid: string, pulled: readonly FinderSession[], deleted: readonly string[]): Promise<boolean> {
@@ -105,8 +129,45 @@ async function applyFinder(ctx: PullCtx, uid: string, pulled: readonly FinderSes
 /** Takes the account's settings when settingsWinner says so; the answer. */
 async function applySettings(localChangedAt: string | null, doc: Doc | null): Promise<'take' | 'upload' | 'same'> {
   const winner = settingsWinner(localChangedAt, doc);
-  if (winner === 'take' && doc !== null && replaceSettings(doc.data as Settings)) await setMeta(SETTINGS_CHANGED_AT, doc.changedAt);
+  if (winner === 'take' && doc !== null && replaceSettings(doc.data as Settings)) {
+    await setMeta(SETTINGS_CHANGED_AT, doc.changedAt);
+    await setMeta(SETTINGS_DIRTY, false);
+  }
   return winner;
+}
+
+/**
+ * Applies a preset merge: local presets the cap drops that may still go up (this player's, or no
+ * account's) are pushed first, then recorded as cut so a queued doc of one is not taken for a
+ * removal, then the list is replaced. Throws PullFailed when the push or the write fails.
+ */
+async function replaceMerged(ctx: PullCtx, uid: string, before: readonly Preset[], merged: ReturnType<typeof mergePresets>, owners: ReadonlyMap<string, string>): Promise<void> {
+  const dropped = new Set(merged.overflow);
+  const cut = before.filter((p) => dropped.has(p.id) && (owners.get(p.id) ?? uid) === uid);
+  if (cut.length > 0) {
+    must(await ctx.backend.pushDocs(cut.map((p) => ({ kind: 'preset', id: p.id, data: p, changedAt: p.updatedAt, deleted: false }) satisfies Doc)));
+    await markSynced(cut.map((p) => p.id), uid);
+    const was = (await getMeta<string[]>(presetsCutKey(uid))) ?? [];
+    await setMeta(presetsCutKey(uid), [...new Set([...was, ...cut.map((p) => p.id)])]);
+  }
+  ctx.alive(uid);
+  if (!sameList(before, merged.next) && !replacePresets(merged.next)) throw new PullFailed('presets not stored');
+}
+
+/**
+ * Queues a doc per preset added, changed or removed since the snapshot (presets of another account
+ * stay local), then moves the snapshot on: the player's own edits, made signed in or not.
+ */
+export async function queuePresetChanges(ctx: SyncCtx, uid: string): Promise<void> {
+  const snap = (await getMeta<Record<string, string>>(presetsKey(uid))) ?? {};
+  const list = loadPresets();
+  const ids = new Set(list.map((p) => p.id));
+  const touched = [...list.filter((p) => snap[p.id] !== p.updatedAt).map((p) => p.id), ...Object.keys(snap).filter((id) => !ids.has(id))];
+  const owners = await syncedTo(touched);
+  const mine = touched.filter((id) => (owners.get(id) ?? uid) === uid);
+  await markSynced(mine.filter((id) => ids.has(id)), uid);
+  for (const id of mine) await ctx.enqueue(uid, { kind: 'doc', doc: 'preset', id });
+  await setMeta(presetsKey(uid), snapshotOf(list));
 }
 
 /**
@@ -118,7 +179,11 @@ async function prune(ctx: PullCtx, uid: string, docs: () => Promise<readonly Doc
   const now = ctx.now();
   if (at !== null && now - at < PRUNE_EVERY_MS) return;
   const keys = pruneKeys(await docs(), now);
-  if (keys.length > 0) must(await ctx.backend.deleteDocs(keys));
+  if (keys.length > 0) {
+    must(await ctx.backend.deleteDocs(keys));
+    // Room was made: docs may go up again.
+    await setMeta(quotaKey('doc', uid), null);
+  }
   await setMeta(prunedKey(uid), now);
 }
 
@@ -131,9 +196,11 @@ export interface AccountIds {
 
 /**
  * Queues the local rows no account has yet (none recorded in `synced`), through toUpload's rule:
- * runs as unverified summaries, the newest FINDER_KEEP finder sessions, playlists whose runs are on the
- * account or going up, and (on a later sign-in; the first sync's presets follow mergePresets) presets.
- * Runs played while signed out go up the next time a player signs in here.
+ * runs as unverified summaries, the newest FINDER_KEEP finder sessions and the newest PLAYLIST_KEEP
+ * playlist plays whose runs are on the account or going up (older ones are recorded as the
+ * player's without going up, as the server would prune them, so they never trickle up later). On a
+ * later sign-in also the settings when they changed since they last went up, and the preset changes
+ * since the snapshot. So a run played while signed out goes up the next time a player signs in.
  */
 export async function catchUp(ctx: PullCtx, uid: string, account: AccountIds | null): Promise<void> {
   const owners = await allSynced();
@@ -141,30 +208,31 @@ export async function catchUp(ctx: PullCtx, uid: string, account: AccountIds | n
   const unowned = <T extends { id: string }>(xs: readonly T[], there: ReadonlySet<string> = none) => toUpload(xs.filter((x) => !owners.has(x.id)), there, owners, uid);
   ctx.alive(uid);
 
-  const upRuns = unowned(runsToSend(await listRuns()), account?.runs).map((r) => r.id);
+  // Only the runs no account has are read whole.
+  const candidates = [...(await localRunIds())].filter((id) => !owners.has(id) && !account?.runs.has(id));
+  const rows = await storedRuns(candidates);
+  if (rows === null) throw new PullFailed('runs not read');
+  const upRuns = unowned(runsToSend(rows), account?.runs).map((r) => r.id);
   await markSynced(upRuns, uid);
   await queueRuns(ctx, uid, upRuns);
 
-  const upFinder = unowned(await listFinderSessions(), account?.finder).sort(newestFirst).slice(0, FINDER_KEEP);
-  await markSynced(upFinder.map((s) => s.id), uid);
+  const sessions = unowned(await listFinderSessions(), account?.finder).sort(newestFirst);
+  const upFinder = sessions.slice(0, FINDER_KEEP);
+  await markSynced(sessions.map((s) => s.id), uid);
   for (const s of upFinder) await ctx.enqueue(uid, { kind: 'doc', doc: 'finder', id: s.id });
 
   const runsThere = new Set([...(account?.runs ?? []), ...upRuns]);
   for (const [id, owner] of owners) if (owner === uid) runsThere.add(id);
-  const upPlaylists = playlistsToSend(unowned(await listPlaylists(), account?.playlist), runsThere);
-  await markSynced(upPlaylists.map((p) => p.id), uid);
-  for (const p of upPlaylists) await ctx.enqueue(uid, { kind: 'doc', doc: 'playlist', id: p.id });
+  const plays = playlistsToSend(unowned(await listPlaylists(), account?.playlist), runsThere).sort(newestFirst);
+  await markSynced(plays.map((p) => p.id), uid);
+  for (const p of plays.slice(0, PLAYLIST_KEEP)) await ctx.enqueue(uid, { kind: 'doc', doc: 'playlist', id: p.id });
 
   if (account === null) {
-    const upPresets = unowned(loadPresets());
-    if (upPresets.length > 0) {
-      await markSynced(upPresets.map((p) => p.id), uid);
-      for (const p of upPresets) await ctx.enqueue(uid, { kind: 'doc', doc: 'preset', id: p.id });
-      const snap = (await getMeta<Record<string, string>>(presetsKey(uid))) ?? {};
-      await setMeta(presetsKey(uid), { ...snap, ...snapshotOf(upPresets) });
-    }
+    ctx.alive(uid);
+    if (await getMeta<boolean>(SETTINGS_DIRTY)) await ctx.enqueue(uid, { kind: 'doc', doc: 'settings', id: SETTINGS_DOC_ID });
+    await queuePresetChanges(ctx, uid);
   }
-  if (upFinder.length > 0) await ctx.enqueue(uid, { kind: 'card' });
+  if (upFinder.length > 0 || account === null) await ctx.enqueue(uid, { kind: 'card' });
 }
 
 /** The first sync on this device for this player; whether it wrote pulled rows here. */
@@ -189,10 +257,7 @@ export async function firstSync(ctx: PullCtx, uid: string): Promise<boolean> {
   const before = loadPresets();
   const merged = mergePresets(before, g.presets, presetOwners, uid);
   const dropped = new Set(merged.overflow);
-  const cut = merged.upload.filter((p) => dropped.has(p.id));
-  if (cut.length > 0) must(await b.pushDocs(cut.map((p) => ({ kind: 'preset', id: p.id, data: p, changedAt: p.updatedAt, deleted: false }) satisfies Doc)));
-  ctx.alive(uid);
-  if (!sameList(before, merged.next) && !replacePresets(merged.next)) throw new PullFailed('presets not stored');
+  await replaceMerged(ctx, uid, before, merged, presetOwners);
   await markSynced([...merged.upload.map((p) => p.id), ...g.presets.filter((d) => !d.deleted).map((d) => d.id)], uid);
   for (const p of merged.upload) if (!dropped.has(p.id)) await q({ kind: 'doc', doc: 'preset', id: p.id });
   await setMeta(presetsKey(uid), snapshotOf(merged.next));
@@ -225,10 +290,10 @@ export async function laterPull(ctx: PullCtx, uid: string): Promise<boolean> {
   await applySettings(await getMeta<string>(SETTINGS_CHANGED_AT), g.settings);
   if (g.presets.length > 0) {
     // Only this pull's docs: what was changed here is queued already, so `upload` means nothing.
-    const owners = await syncedTo(g.presets.map((d) => d.id));
+    const owners = await syncedTo([...loadPresets().map((p) => p.id), ...g.presets.map((d) => d.id)]);
     const before = loadPresets();
     const merged = mergePresets(before, g.presets, owners, uid);
-    if (!sameList(before, merged.next) && !replacePresets(merged.next)) throw new PullFailed('presets not stored');
+    await replaceMerged(ctx, uid, before, merged, owners);
     await markSynced(g.presets.filter((d) => !d.deleted).map((d) => d.id), uid);
     const snap = (await getMeta<Record<string, string>>(presetsKey(uid))) ?? {};
     const pulled = new Set(g.presets.map((d) => d.id));

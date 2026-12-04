@@ -453,7 +453,7 @@ describe('sync database', () => {
     expect(await getMeta<{ at: string }>('cursor:runs:x')).toEqual({ at: 'c2' });
   });
 
-  it("clearUserData removes that user's queue, meta, synced and status rows, and no one else's", async () => {
+  it("clearUserData removes that user's queue, meta and status rows, keeps its synced rows under a deleted owner, and touches no one else's", async () => {
     const h = harness();
     await h.queue.enqueue(ME, run('r1'));
     await h.queue.enqueue(ME, { kind: 'card' });
@@ -473,7 +473,10 @@ describe('sync database', () => {
     expect(await getMeta(`cursor:docs:${ME}`)).toBeNull();
     expect(await getMeta(`merged:${YOU}`)).toBe(true);
     expect(await getMeta('settingsChangedAt')).toBe(5);
-    expect(await syncedTo(['a', 'b', 'c'])).toEqual(new Map([['c', YOU]]));
+    expect(await syncedTo(['a', 'b', 'c'])).toEqual(new Map([['a', `deleted:${ME}`], ['b', `deleted:${ME}`], ['c', YOU]]));
+    // Still owned: a later account cannot claim them.
+    await markSynced(['a'], YOU);
+    expect(await syncedTo(['a'])).toEqual(new Map([['a', `deleted:${ME}`]]));
     expect(await getStatus('a')).toBeNull();
     expect(await getStatus('c')).toEqual({ userId: YOU, status: { state: 'held' } });
   });

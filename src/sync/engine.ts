@@ -21,12 +21,11 @@
 import type { Backend } from '../account/backend';
 import { loadBackend } from '../account/client';
 import { getAccount, onAccount, type Account } from '../app/components/useAccount';
-import { loadPresets } from '../store';
 import { clearUserData, getMeta, markSynced, setMeta, syncedTo } from './db';
-import { emitLocal, onLocal, type LocalChange } from './hooks';
-import { SETTINGS_CHANGED_AT, SETTINGS_DOC_ID, isoNow, mergedKey, presetsKey, type SyncCtx } from './meta';
+import { emitLocal, isRunActive, onLocal, onRunActive, type LocalChange } from './hooks';
+import { SETTINGS_CHANGED_AT, SETTINGS_DIRTY, SETTINGS_DOC_ID, isoNow, mergedKey, type SyncCtx } from './meta';
 import { topUpCurrent } from './play';
-import { catchUp, firstSync, laterPull, PullFailed, snapshotOf, type PullCtx } from './pull';
+import { catchUp, firstSync, laterPull, PullFailed, queuePresetChanges, type PullCtx } from './pull';
 import { SyncQueue, type Job } from './queue';
 import { queueRuns, sendJob } from './send';
 import { clearTickets } from './tickets';
@@ -55,8 +54,12 @@ export class SyncEngine {
   private lastPull = -Infinity;
   /** The player whose local rows were last caught up on (once per sign-in). */
   private caughtUp: string | null = null;
+  /** A run is live (setRunActive): nothing is sent, pulled or caught up until it ends. */
+  private paused = false;
+  /** The retry of a failed first sync, once per sign-in: its cancel, or true once used. */
+  private retry: (() => void) | true | null = null;
 
-  constructor(deps: SyncDeps) {
+  constructor(private readonly deps: SyncDeps) {
     this.queue = new SyncQueue({
       // A job of another player than the one signed in waits for that player.
       send: (item) => (item.userId === this.user ? sendJob(this.ctx, item) : Promise.resolve('wait')),
@@ -69,6 +72,7 @@ export class SyncEngine {
       ...ctx,
       alive: (uid) => {
         if (this.user !== uid) throw new PullFailed('signed out');
+        if (this.paused) throw new PullFailed('a run is live');
       },
     };
   }
@@ -78,18 +82,28 @@ export class SyncEngine {
     if (signedOut) clearTickets();
     if (userId === this.user) return;
     this.queue.stop();
+    this.cancelRetry();
+    this.retry = null;
     this.user = userId;
     this.lastPull = -Infinity;
     this.caughtUp = null;
     if (userId !== null) void this.sync();
   }
 
+  /** While a run is live nothing is sent or pulled; when it ends, the engine syncs (a pull only if one is due). */
+  setPaused(paused: boolean): void {
+    if (paused === this.paused) return;
+    this.paused = paused;
+    if (paused) this.queue.stop();
+    else void this.sync();
+  }
+
   /** Pulls (when one is due) and sends what is queued, for the signed-in player; never rejects. */
   async sync(): Promise<void> {
     const uid = this.user;
-    if (uid === null) return;
+    if (uid === null || this.paused) return;
     await this.pull(uid);
-    if (this.user === uid) await this.queue.drain(uid);
+    if (this.user === uid && !this.paused) await this.queue.drain(uid);
   }
 
   /** Queues what a local change needs, then drains; never rejects. Nothing while no player is signed in. */
@@ -102,10 +116,16 @@ export class SyncEngine {
         clearTickets();
         return;
       }
+      if (c.kind === 'settings') {
+        // Signed in or not: a later pull must not take older settings over this change, and the
+        // next sign-in sends it (pull.ts catchUp).
+        await setMeta(SETTINGS_CHANGED_AT, isoNow(this.ctx));
+        await setMeta(SETTINGS_DIRTY, true);
+      }
       const uid = this.user;
       if (uid === null) return;
       await this.queueChange(uid, c);
-      if (this.user === uid) await this.queue.drain(uid);
+      if (this.user === uid && !this.paused) await this.queue.drain(uid);
     } catch {
       // Whatever was queued stays queued for the next drain.
     }
@@ -113,7 +133,12 @@ export class SyncEngine {
 
   stop(): void {
     this.queue.stop();
+    this.cancelRetry();
     this.user = null;
+  }
+
+  private cancelRetry(): void {
+    if (typeof this.retry === 'function') this.retry();
   }
 
   private async queueChange(uid: string, c: Change): Promise<void> {
@@ -122,7 +147,7 @@ export class SyncEngine {
       case 'run': {
         const id = c.summary.id;
         await markSynced([id], uid);
-        if (c.ticket !== null && c.ticket.uid === uid) await q({ kind: 'submit', runId: id, ticket: c.ticket });
+        if (c.ticket !== null && c.ticket.uid === uid) await q({ kind: 'submit', runId: id, ticket: c.ticket, queuedAt: this.deps.now() });
         else await queueRuns(this.ctx, uid, [id]);
         return;
       }
@@ -137,40 +162,30 @@ export class SyncEngine {
         await q({ kind: 'doc', doc: 'finder', id: c.id });
         await q({ kind: 'card' });
         return;
-      case 'finder-reset':
-        // Each goes up as a tombstone (no local copy is left), so no pull brings it back.
-        for (const id of c.ids) await q({ kind: 'doc', doc: 'finder', id });
+      case 'finder-reset': {
+        // Each of this player's goes up as a tombstone (no local copy is left), so no pull brings it
+        // back; another account's sessions are not this one's to delete.
+        const owners = await syncedTo(c.ids);
+        for (const id of c.ids) if (owners.get(id) === uid) await q({ kind: 'doc', doc: 'finder', id });
         await q({ kind: 'card' });
         return;
+      }
       case 'presets':
-        return this.queuePresets(uid);
+        return queuePresetChanges(this.ctx, uid);
       case 'settings':
-        await setMeta(SETTINGS_CHANGED_AT, isoNow(this.ctx));
         await q({ kind: 'doc', doc: 'settings', id: SETTINGS_DOC_ID });
         await q({ kind: 'card' });
         return;
     }
   }
 
-  /** A doc per preset added, changed or removed since the snapshot; presets of another account stay local. */
-  private async queuePresets(uid: string): Promise<void> {
-    const snap = (await getMeta<Record<string, string>>(presetsKey(uid))) ?? {};
-    const list = loadPresets();
-    const ids = new Set(list.map((p) => p.id));
-    const touched = [...list.filter((p) => snap[p.id] !== p.updatedAt).map((p) => p.id), ...Object.keys(snap).filter((id) => !ids.has(id))];
-    const owners = await syncedTo(touched);
-    const mine = touched.filter((id) => (owners.get(id) ?? uid) === uid);
-    await markSynced(mine.filter((id) => ids.has(id)), uid);
-    for (const id of mine) await this.queue.enqueue(uid, { kind: 'doc', doc: 'preset', id });
-    await setMeta(presetsKey(uid), snapshotOf(list));
-  }
-
   private pull(uid: string): Promise<void> {
     const run = async () => {
-      if (this.user !== uid || this.ctx.now() - this.lastPull < PULL_EVERY_MS) return;
+      if (this.user !== uid || this.paused || this.ctx.now() - this.lastPull < PULL_EVERY_MS) return;
       this.lastPull = this.ctx.now();
       let wrote = false;
       let merged = false;
+      let failed = false;
       try {
         merged = (await getMeta<boolean>(mergedKey(uid))) === true;
         if (merged) wrote = await laterPull(this.ctx, uid);
@@ -180,6 +195,7 @@ export class SyncEngine {
         }
       } catch {
         // Offline, failed, or the player changed: the cursors were not moved; tried again on the next pull.
+        failed = true;
       }
       if (merged && this.caughtUp !== uid) {
         try {
@@ -190,6 +206,16 @@ export class SyncEngine {
         }
       }
       if (wrote) emitLocal({ kind: 'pulled' });
+      if (this.paused) {
+        // Stopped for a live run: pulled again in full once it ends.
+        this.lastPull = -Infinity;
+      } else if (failed && !merged && this.retry === null && this.user === uid) {
+        // A first sync that failed is tried once more a minute on, even with no event to wake it.
+        this.retry = this.deps.later(PULL_EVERY_MS, () => {
+          this.retry = true;
+          void this.sync();
+        });
+      }
     };
     const p = this.pulling.then(run, run);
     this.pulling = p;
@@ -238,6 +264,8 @@ function launch(): { refs: number; stop(): void } {
       engine = e;
       offs.push(onLocal((c) => void e.local(c)));
       offs.push(onAccount(apply));
+      offs.push(onRunActive((active) => e.setPaused(active)));
+      e.setPaused(isRunActive());
       apply(getAccount());
       const wake = () => void e.sync();
       const visible = () => {

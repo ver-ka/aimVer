@@ -185,6 +185,14 @@ export function listFinderSessions(): Promise<FinderSession[]> {
   });
 }
 
+/**
+ * Every stored session, oldest first, or null when the database cannot be read (listFinderSessions
+ * answers [] then): for the sync engine, which must not take a failed read for none.
+ */
+export function readFinderSessions(): Promise<FinderSession[] | null> {
+  return withFinderDb<FinderSession[] | null>(null, async (db) => ((await wrap(db.transaction(SESSIONS).objectStore(SESSIONS).getAll())) as FinderSession[]).sort(oldestFirst));
+}
+
 /** Writes sessions pulled from the account: an id already stored is left alone, and no block log is pruned. */
 export function putFinderSessions(list: readonly FinderSession[]): Promise<boolean> {
   if (list.length === 0) return Promise.resolve(true);

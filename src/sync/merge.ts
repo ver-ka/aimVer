@@ -10,6 +10,7 @@
 
 import { parseRunSummary } from '../account/summary';
 import type { Doc, DocKind, RunRow } from '../account/backend';
+import { DOC_BYTES_MAX, RUN_BYTES_MAX, RUN_MS_MAX, jsonbBytes } from '../account/fake/limits';
 import { BUILTIN_PRESETS, MAX_PRESETS, repairPreset, type Preset } from '../preset';
 import type { FinderSession, PlaylistResult, RunSummary } from '../store';
 
@@ -140,15 +141,44 @@ export function toStore<T extends { id: string }>(account: readonly T[], localId
   });
 }
 
+const finite = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
+
+/** Whether the JSON of `v` fits `max` bytes as the database counts them; false for what is not JSON. */
+function fits(v: unknown, max: number): boolean {
+  try {
+    return jsonbBytes(v) <= max;
+  } catch {
+    return false;
+  }
+}
+
 /**
- * The local runs that can go up, as the server takes them (parseRunSummary): one that fails, such as
- * a run saved before ids were UUIDs, is left out, never an error. Read-time marks are dropped.
+ * Whether the database's checks on a run row pass (src/account/fake/limits.ts): a length of 1 to
+ * RUN_MS_MAX, a played time (endedAtMs, else the length) from 0 to the length, finite numbers, and a
+ * summary of at most RUN_BYTES_MAX. One that fails would refuse its whole batch: it stays local.
+ */
+export function pushable(r: RunSummary): boolean {
+  const played = r.endedAtMs ?? r.durationMs;
+  const numbers = [r.durationMs, r.seed, r.score, r.hits, r.shots, r.accuracy, r.dpi, r.cm360, played, r.rules ?? 0, r.total ?? 0];
+  if (!numbers.every(finite)) return false;
+  return r.durationMs >= 1 && r.durationMs <= RUN_MS_MAX && played >= 0 && played <= r.durationMs && fits(r, RUN_BYTES_MAX);
+}
+
+/** Whether the database takes this doc: a tombstone, or data of at most DOC_BYTES_MAX. */
+export function docPushable(d: Doc): boolean {
+  return d.deleted || (d.data !== null && d.data !== undefined && fits(d.data, DOC_BYTES_MAX));
+}
+
+/**
+ * The local runs that can go up, as the server takes them (parseRunSummary, then pushable): one that
+ * fails, such as a run saved before ids were UUIDs, is left out, never an error. Read-time marks are
+ * dropped.
  */
 export function runsToSend(local: readonly RunSummary[]): RunSummary[] {
   const out: RunSummary[] = [];
   for (const r of local) {
     const s = parseRunSummary(r);
-    if (s !== null) out.push(s);
+    if (s !== null && pushable(s)) out.push(s);
   }
   return out;
 }

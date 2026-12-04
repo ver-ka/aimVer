@@ -7,6 +7,8 @@ import type { Job } from './queue';
 export const SETTINGS_DOC_ID = 'settings';
 /** Meta: when this device's settings last changed or were taken from an account (ISO); settingsWinner's local time. */
 export const SETTINGS_CHANGED_AT = 'settingsChangedAt';
+/** Meta: this device's settings changed since they last went up (set signed in or not; cleared when they go up or are taken). */
+export const SETTINGS_DIRTY = 'settingsDirty';
 
 // Per-player keys end in `:<userId>`, so clearUserData removes them with the account.
 export const mergedKey = (u: string) => `merged:${u}`;
@@ -16,8 +18,11 @@ export const docsCursorKey = (u: string) => `docsCursor:${u}`;
 export const presetsKey = (u: string) => `presets:${u}`;
 /** Pulled playlists whose runs were not stored yet (putPlaylists skipped them), tried again on each pull. */
 export const waitingKey = (u: string) => `playlistsWaiting:${u}`;
-/** The account is full for this kind: nothing more of it is sent. */
+/** When the account was found full for this kind (ms): nothing more of it is sent, docs until QUOTA_DOC_MS has passed or a prune deleted some. */
 export const quotaKey = (kind: 'run' | 'doc', u: string) => `quota-${kind}:${u}`;
+export const QUOTA_DOC_MS = 86_400_000;
+/** Presets the 50 cap dropped from this device after they went up: a queued doc of one is not a removal. */
+export const presetsCutKey = (u: string) => `presetsCut:${u}`;
 /** When the server's copies were last pruned (ms). */
 export const prunedKey = (u: string) => `pruned:${u}`;
 

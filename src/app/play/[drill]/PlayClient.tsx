@@ -105,6 +105,9 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
       const e = engineRef.current;
       if (!e || e.runId !== runId) return;
       e.running = null;
+      // The pool refills once the run is over, never during it.
+      const board = boardOf(drill, runLengthMs(drill, settings.durationMs, mode.ms), mode.ms);
+      if (board) topUpTickets(board);
       if (end.kind === 'aborted') {
         lastAbortAtRef.current = performance.now();
         setView('overlay');
@@ -132,7 +135,7 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
         });
       }
     },
-    [engineRef, lastAbortAtRef],
+    [engineRef, lastAbortAtRef, drill, mode.ms],
   );
 
   /** A run under the held lock, waiting for its start; `freshLock` false for a restart in place. */
@@ -163,7 +166,6 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
         // A ranked run's times on whole microseconds, so its log goes up and replays exactly.
         microClock: ticket !== null,
       });
-      if (board) topUpTickets(board);
     },
     [drill, mode, onEnd],
   );

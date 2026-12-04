@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { emitLocal, onAnyRunStatus, onLocal, onRunStatus, setRunStatus } from './hooks';
+import { emitLocal, isRunActive, onAnyRunStatus, onLocal, onRunActive, onRunStatus, setRunActive, setRunStatus } from './hooks';
 
 describe('local changes', () => {
   it('reach each listener until it unsubscribes, past one that throws', () => {
@@ -36,5 +36,20 @@ describe('run statuses', () => {
     setRunStatus('r1', { state: 'unverified' });
     expect(early).toHaveBeenCalledTimes(2);
     expect(any).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('run active', () => {
+  it('tells listeners of each change only', () => {
+    const seen: boolean[] = [];
+    const off = onRunActive((a) => seen.push(a));
+    setRunActive(true);
+    setRunActive(true);
+    expect(isRunActive()).toBe(true);
+    setRunActive(false);
+    off();
+    setRunActive(true);
+    setRunActive(false);
+    expect(seen).toEqual([true, false]);
   });
 });

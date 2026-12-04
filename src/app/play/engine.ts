@@ -12,6 +12,7 @@ import { resolveDisplay, skyTone, type ResolvedDisplay } from '../../render/disp
 import { saveLastRaw, type Settings } from '../../store';
 import { parseMode, type Mode } from './mode';
 import { getSettings } from '../components/useSettings';
+import { setRunActive } from '../../sync/hooks';
 
 // Shared by the single-drill and the playlist play pages: test mode, the engine's lifecycle, the
 // start sequence (sound inside the gesture, then the lock) and the keys.
@@ -131,7 +132,24 @@ export function usePlayEngine(canvasRef: RefObject<HTMLCanvasElement | null>, mo
         : new FakeInput()
       : createPointerLockInput();
     if (mode.e2e) window.__aimverInput = input as FakeInput;
-    const e: Engine = { arena, input, running: null, audio: null, sfx: null, starting: false, runId: 0 };
+    // A live session tells the sync engine to hold its work (setRunActive) for as long as it runs:
+    // every page sets and clears `running`, so this one place covers runs, playlists and the finder.
+    let live: Running | null = null;
+    const e: Engine = {
+      arena,
+      input,
+      get running() {
+        return live;
+      },
+      set running(r: Running | null) {
+        live = r;
+        setRunActive(r !== null);
+      },
+      audio: null,
+      sfx: null,
+      starting: false,
+      runId: 0,
+    };
     engineRef.current = e;
     setRawMissing(!input.supportsRaw());
     setReady(true);

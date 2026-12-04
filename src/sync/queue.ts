@@ -20,7 +20,8 @@ import { BY_USER, QUEUE, inTx, userRange, withSyncDb } from './db';
 import { wrap } from '../store/db';
 
 export type Job =
-  | { kind: 'submit'; runId: string; ticket: Ticket }
+  /** `queuedAt`: the device's clock when queued, for giving up on a submit that keeps failing. */
+  | { kind: 'submit'; runId: string; ticket: Ticket; queuedAt?: number }
   /** Unverified summaries, sent in one pushRuns call (at most RUN_BATCH ids). */
   | { kind: 'run'; runIds: string[] }
   | { kind: 'doc'; doc: DocKind; id: string }

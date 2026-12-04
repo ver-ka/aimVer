@@ -11,6 +11,8 @@ import {
   mergePresets,
   playlistsToSend,
   pruneKeys,
+  docPushable,
+  pushable,
   runsToSend,
   settingsWinner,
   summaryOfRow,
@@ -222,6 +224,21 @@ describe('runs', () => {
     const marked = { ...summary(2), firstClusters: true as const };
     const legacy = summary(3, { id: 'run-3' });
     expect(runsToSend([ok, marked, legacy])).toEqual([ok, summary(2)]);
+  });
+
+  it('a run the database would refuse stays local, and so does a doc too large', () => {
+    const ok = summary(1);
+    expect(pushable(ok)).toBe(true);
+    expect(pushable({ ...ok, durationMs: 600_001 })).toBe(false);
+    expect(pushable({ ...ok, durationMs: 0 })).toBe(false);
+    expect(pushable({ ...ok, endedAtMs: ok.durationMs + 1 })).toBe(false);
+    expect(pushable({ ...ok, endedAtMs: -1 })).toBe(false);
+    expect(pushable({ ...ok, score: Infinity })).toBe(false);
+    expect(pushable({ ...ok, mouseName: 'x'.repeat(5000) })).toBe(false);
+    expect(runsToSend([ok, { ...ok, id: uuid(9), durationMs: 700_000 }])).toEqual([ok]);
+    expect(docPushable({ kind: 'finder', id: 'f', data: { a: 'x'.repeat(300_000) }, changedAt: iso(1), deleted: false })).toBe(false);
+    expect(docPushable({ kind: 'finder', id: 'f', data: { a: 1 }, changedAt: iso(1), deleted: false })).toBe(true);
+    expect(docPushable({ kind: 'finder', id: 'f', data: null, changedAt: iso(1), deleted: true })).toBe(true);
   });
 
   it('a pulled row: its +00:00 time is written as toISOString writes it', () => {
