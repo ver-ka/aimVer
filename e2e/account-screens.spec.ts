@@ -132,6 +132,18 @@ test('boards', async ({ page }) => {
   await open(page, '/leaderboards/gridshot/30');
   await expect(page.getByTestId('lb-pinned')).toBeVisible();
   await shoot(page, 'boards-all-pinned');
+  // The fold, where the own row is pinned while the rows scroll; a switch focused by keyboard.
+  await page.keyboard.press('Tab');
+  await page.getByTestId('lb-drills').getByRole('link', { name: 'flicks' }).focus();
+  for (const [w, h] of [
+    [1440, 900],
+    [390, 844],
+  ] as const) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: path.join(DIR!, `boards-fold-${w}.png`) });
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
   for (const period of ['week', 'today'] as const) {
     await open(page, `/leaderboards/gridshot/30?period=${period}`);
     await expect(rows.first()).toBeVisible();

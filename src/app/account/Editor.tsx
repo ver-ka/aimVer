@@ -120,7 +120,7 @@ function ProfileForm({ profile, onEdit }: { profile: OwnProfile; onEdit: () => v
 
   return (
     <form className="panel ac-form" onSubmit={(e) => void save(e)} noValidate>
-      <Row label="handle" htmlFor={`${id}-handle`} aux={err('handle') ?? (locked && <span className="ac-dim" id={untilId} data-testid="handle-until">until {utcDay(allowedAt)}</span>)}>
+      <Row label="handle" htmlFor={`${id}-handle`} aux={err('handle') ?? (locked && <span className="ac-dim" id={untilId} data-testid="handle-until">until <span className="ac-fig">{utcDay(allowedAt)}</span></span>)}>
         <input {...text} {...inputProps('handle')} value={form.handle} maxLength={16} disabled={locked} onChange={(e) => edit({ handle: lower(e.target.value) })} />
       </Row>
       <Row
@@ -128,7 +128,7 @@ function ProfileForm({ profile, onEdit }: { profile: OwnProfile; onEdit: () => v
         htmlFor={`${id}-bio`}
         aux={
           err('bio') ?? (
-            <span className="ac-dim ac-count" data-testid="bio-count">
+            <span className="ac-count" data-testid="bio-count">
               {codePoints(form.bio)} / {BIO_MAX}
             </span>
           )

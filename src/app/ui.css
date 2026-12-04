@@ -483,7 +483,8 @@ input[aria-invalid='true'] { border-color: var(--red); outline: 1px solid var(--
 .ac-c .ac-input { flex: 1; width: 100%; }
 .ac-c .ac-input:disabled { color: var(--dim); background: transparent; }
 .ac-a { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; }
-.ac-count { font-variant-numeric: tabular-nums; }
+.ac-count { color: var(--fg); font-variant-numeric: tabular-nums; }
+.ac-fig { color: var(--fg); }
 .ac-flag { display: block; border-radius: 2px; }
 .ac-form .dhead { margin-top: 10px; }
 .ac-save { display: flex; align-items: center; gap: 16px; margin-top: 10px; padding-top: 18px; border-top: 1px solid var(--line); }
@@ -700,7 +701,8 @@ td.lb-rank { color: var(--fg); }
 .lb-who .av { flex: none; display: inline-grid; place-items: center; border-radius: 50%; color: var(--bg); }
 .lb-handle { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg); text-decoration: none; }
 .lb-handle:hover { color: var(--blue); }
-td.lb-score, td.lb-score a { color: var(--hi); text-decoration: none; }
+/* the board's figure: brighter and heavier than the columns beside it */
+td.lb-score, td.lb-score a { color: var(--hi); font-weight: 600; text-decoration: none; }
 td.lb-score a:hover { color: var(--blue); }
 td.lb-acc { color: var(--fg); }
 /* cm/360 in the site's sens colour (the navbar chip, the setup card): it reads at a glance */
