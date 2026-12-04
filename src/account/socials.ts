@@ -75,7 +75,9 @@ function parseWebsite(input: string): string | null {
     return null;
   }
   if (url.protocol !== 'https:' || url.username !== '' || url.password !== '' || url.port !== '') return null;
-  if (!/^[a-z0-9.-]+$/.test(url.hostname) || !url.hostname.includes('.')) return null;
+  // A domain only: no IP literal (IPv6 fails the pattern, IPv4 ends in a numeric label), no empty label, no trailing dot.
+  const labels = url.hostname.split('.');
+  if (!/^[a-z0-9.-]+$/.test(url.hostname) || labels.length < 2 || labels.includes('') || /^\d+$/.test(labels[labels.length - 1])) return null;
   return url.href.length <= WEBSITE_MAX ? url.href : null;
 }
 

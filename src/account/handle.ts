@@ -29,7 +29,8 @@ export function handleError(input: string): 'invalid' | 'taken' | null {
   return RESERVED.has(input) ? 'taken' : null;
 }
 
-/** When the handle may next change, in epoch ms: 0 when it never has. */
+/** When the handle may next change, in epoch ms: 0 (now) when it never has, or the date is unreadable. */
 export function handleChangeAllowedAt(changedAt: string | null): number {
-  return changedAt === null ? 0 : Date.parse(changedAt) + HANDLE_COOLDOWN_MS;
+  const t = changedAt === null ? NaN : Date.parse(changedAt);
+  return Number.isNaN(t) ? 0 : t + HANDLE_COOLDOWN_MS;
 }

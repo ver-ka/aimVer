@@ -25,9 +25,12 @@ export interface PublicProfile {
 export interface OwnProfile extends PublicProfile { showSetup: boolean; showFinder: boolean; handleChangedAt: string | null }
 export type ProfilePatch = Partial<Pick<OwnProfile, 'handle' | 'bio' | 'country' | 'socials' | 'setup' | 'finder' | 'showSetup' | 'showFinder'>>;
 
-/** The bio to store: each run of control characters or line breaks becomes one space, trimmed; null past BIO_MAX. */
+/**
+ * The bio to store: format characters (bidi overrides, zero-width characters) removed, then each run
+ * of control characters or line breaks becomes one space, trimmed; null past BIO_MAX.
+ */
 export function cleanBio(input: string): string | null {
-  const s = input.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').trim();
+  const s = input.replace(/\p{Cf}/gu, '').replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').trim();
   return Array.from(s).length > BIO_MAX ? null : s;
 }
 

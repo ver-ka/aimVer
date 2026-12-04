@@ -39,4 +39,8 @@ describe('handles', () => {
     expect(handleChangeAllowedAt(null)).toBe(0);
     expect(handleChangeAllowedAt('2026-12-01T00:00:00.000Z')).toBe(Date.parse('2026-12-31T00:00:00.000Z'));
   });
+
+  it.each(['', 'not a date', '2026-13-45'])('an unreadable date %j allows the change', (d) => {
+    expect(handleChangeAllowedAt(d)).toBe(0);
+  });
 });

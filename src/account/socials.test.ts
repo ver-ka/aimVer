@@ -44,6 +44,14 @@ const parses: [Platform, string, string | null][] = [
   ['website', 'https://localhost', null],
   ['website', `https://example.com/${'a'.repeat(101 - 'https://example.com/'.length)}`, null],
   ['website', '', null],
+  ['website', 'https://1.2.3.4', null],
+  ['website', '1.2.3.4/a', null],
+  ['website', 'https://0x7f.1', null],
+  ['website', 'https://[::1]', null],
+  ['website', 'https://a..b.com', null],
+  ['website', 'https://.example.com', null],
+  ['website', 'https://example.com.', null],
+  ['website', 'https://a1.example2.com', 'https://a1.example2.com/'],
 ];
 
 describe('parseSocial', () => {

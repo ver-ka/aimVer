@@ -18,6 +18,13 @@ describe('cleanBio', () => {
     expect(cleanBio('')).toBe('');
   });
 
+  it('removes format characters: bidi overrides and zero-width characters', () => {
+    expect(cleanBio('a‮evil‬b')).toBe('aevilb');
+    expect(cleanBio('a​b‍c﻿d⁦e⁩')).toBe('abcde');
+    expect(cleanBio('​ a ​')).toBe('a');
+    expect(cleanBio(`${'a'.repeat(80)}​`)).toBe('a'.repeat(80));
+  });
+
   it('counts astral emoji as one each', () => {
     const forty = '😀'.repeat(40);
     expect(forty.length).toBe(80);
