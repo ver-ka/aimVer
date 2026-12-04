@@ -32,7 +32,7 @@ aimver is "Monkeytype for aim" and a sens finder. The finder gives a player one 
   1. Warm-up: 45 s of flicks at the player's current cm/360. Unscored.
   2. Ten blocks: 5 sens values × 2.
      - The order is a seeded random permutation of the 5 values, then the same permutation reversed.
-     - Each block is 20 flicks. The first 4 are unscored, leaving 16 scored per block and 32 per sens value.
+     - Each block is 20 flicks, each followed by its return to the centre; the block ends on the return from the last flick. The first 4 flicks and their returns are unscored, leaving 16 scored flicks and 16 scored returns per block, 32 of each per sens value.
   3. A 3 s countdown between blocks. It shows `block 3 / 10` and never the sens.
 - **Pointer lock.** It is held for the whole session, using the existing lock, free aim and countdown machinery.
 - **Esc.** Esc or losing the lock pauses the session. Resuming restarts the current block, and finished blocks are kept. A session left unfinished is not used for the estimate.
@@ -52,6 +52,7 @@ aimver is "Monkeytype for aim" and a sens finder. The finder gives a player one 
   - Target angular radius varies per trial over a small set of sizes, so the index of difficulty has spread.
 - **What a trial is.** A trial runs from the target's appearance to the click. A miss counts as a trial with its endpoint error. Movement time and endpoint error are taken from the replayable log.
   - A click less than 130 ms after the target appears is ignored: it is no trial and the trial keeps running (a double click, a bounce or an anticipation). The block stays deterministic and replayable.
+  - **The return is a trial too** (`FINDER_RULES` 2). It runs from the click that ended the flick, at that aim, to the next click, hit or miss on the centre target, with its own distance, movement time and endpoint error. A click less than 130 ms after the flick's click is ignored in the same way. A centre hit shows the next target; after a missed return the player clicks the centre as before, and that click is no trial. The centre target is known ahead and has one size, so a return has no reaction time: it is a second class of trial, never pooled with the flicks.
   - Long-flick directions are drawn over the arc of directions that keeps the target in view and above the floor, not clamped.
 - **Simulation.** Built on the existing simulation, so every block is a deterministic, replayable run at its own degPerCount. Each block's log is saved like a run's.
   - The finder has its own rules version, `FINDER_RULES`, on every block and session, and its own endpoint measure (yaw wrapped). Sessions pool only within one version.
@@ -64,7 +65,9 @@ aimver is "Monkeytype for aim" and a sens finder. The finder gives a player one 
 
 ### Per-block numbers
 
-- **Throughput.** Effective throughput over the 16 scored flicks, with endpoint errors winsorised at 3 scaled MADs before the SD is taken, so one stray click does not set the block. A finder-owned function; the drills' throughput is unchanged.
+- **Throughput.** Effective throughput with endpoint errors winsorised at 3 scaled MADs before the SD is taken, so one stray click does not set the block. A finder-owned function; the drills' throughput is unchanged.
+  - A block's score is the weighted mean of two such throughputs: one over its 16 scored flicks (weight 0.7), one over their 16 returns (weight 0.3). Each class has its own effective width and its own times, as ISO 9241-9 takes throughput per condition before any mean. The returns weigh less because they tell less about the sens (one known target of one size). (Accuracy pass: on simulated players this cuts the spread of the fitted curve's coefficients by about a quarter at the same session length; equal weights cut it no further and pulled results toward the sens the player already uses. See "Accuracy pass".)
+  - Within a class the effective width is pooled over the block's distances. Per-distance-band widths, distance-normalised errors and a regression measure were tried and were noisier or no better at 16 flicks.
 - **Diagnostics.** These are not used in the score:
   - corrective submovements per flick: speed minima after the primary movement, a simple velocity-profile rule;
   - overshoot share: the primary movement ends past the target along the flick direction;
@@ -77,7 +80,7 @@ aimver is "Monkeytype for aim" and a sens finder. The finder gives a player one 
 - **Fit.** `score = a·x² + b·x + c + d·blockIndex`, with x = ln(cm/360), fitted by least squares on the 10 blocks.
   - With more than one session, the blocks of the newest 5 completed sessions of the current `FINDER_RULES` are pooled, with a per-session offset term in place of a single c. (Revised after review: a player's best sens moves once they adopt a new one, so old sessions stop counting.)
   - Centre x before fitting, for numerical stability.
-- **Estimate and range.** 1000 bootstrap refits. Each one resamples flicks within each block, recomputes that block's throughput (winsorising the resample), and refits. Every refit gives a position:
+- **Estimate and range.** 1000 bootstrap refits. Each one resamples flicks within each block (a flick and its return together), recomputes that block's score (winsorising each resample), and refits. Every refit gives a position:
   - its vertex −b/(2a), when a < 0 and the vertex lies inside the tested range;
   - otherwise "past the slow edge" or "past the fast edge", whichever end that refit's curve is higher at within the range.
   - The 10th, 50th and 90th percentiles of the positions are taken over all refits, edge refits counting as beyond their end. They decide `edge`.
@@ -104,7 +107,7 @@ aimver is "Monkeytype for aim" and a sens finder. The finder gives a player one 
   - its `FINDER_RULES` version and whether raw input was on;
   - its centre, ratio and sens values;
   - its order;
-  - its per-block flick data (enough to refit and bootstrap);
+  - its per-block flick and return data (enough to refit and bootstrap);
   - its result.
 - **Logs.** Block logs are kept like run logs: those of the newest 5 sessions, pruned whole sessions at a time when a session is saved, from keys only.
 - **When.** Nothing is written during play. Once the last block is done the result is worked out, then the session record is written first and its logs after, so closing the tab during the log writes keeps the session. A session counts on the page only once its record is stored; a failed save still shows the result.
@@ -154,6 +157,7 @@ aimver is "Monkeytype for aim" and a sens finder. The finder gives a player one 
   - diagnostics on synthetic move profiles, with known overshoot and correction counts;
   - fit recovery on synthetic data: a known peak with noise and drift is recovered within its range in most seeds, and an edge or flat curve is reported as such;
   - bootstrap determinism by seed;
+  - a simulated player (`src/finder/player.ts`, test support) drives the real block move by move at the mouse's report rate (1000 Hz, and a 125 Hz case) through whole sessions, the stored records and the estimate; a short run per profile pins the states, the coverage of the 80% range and the bias against each profile's true best, and `FINDER_LONG=1` runs the long version;
   - storage in its own database, leaving `aimver` and its stores untouched.
 - **Browser (headless, 2 workers, port 3100):**
   - a scripted session in e2e mode, with a short override for block size and warm-up, through to a found result;
@@ -162,6 +166,22 @@ aimver is "Monkeytype for aim" and a sens finder. The finder gives a player one 
   - an edge result offers `continue`;
   - `noSentences`.
 - **Screenshots:** the start screen, a block in progress, the countdown and each result state, at 1440x900 and 390x844.
+
+## Accuracy pass
+
+The synthetic recovery tests draw their data from the estimator's own model (a parabola in log sens), so they cannot show how the finder does on a player whose curve is something else. The accuracy pass added a player model that is not that model, measured the finder against it, and changed what the measurements supported.
+
+- **The player.** A hand on a pad, in cm: Fitts-like submovements whose endpoint spread grows with their length, a tremor floor fixed in cm, a reach limit with lifts, corrections, reaction time, adaptation to each new sens over the first flicks, and a small bonus near the sens the player uses. A fast sens turns the floor into a large angle; a slow one runs out of pad. The best sens is not set anywhere: it comes out of a long run at each of 30 values with adaptation complete and no bonus (`TRUTHS`). Seven profiles: arm, wrist, beginner, pro, large pad, small pad, and a 125 Hz office mouse; their best is slower than what they use in four, faster in two, and about the same in one.
+- **What it showed.** The true curves are plateaus with one steep side, not parabolas: within 1% of the best over a range 1.3 to 1.8 wide. One session cannot place a peak on such a curve, so most first sessions are flat or an edge, and that is the honest answer. Pooled sessions move toward the best. A result is pulled toward the sens the player uses for as long as they are better at it.
+- **Adopted (`FINDER_RULES` 2).** Returns are scored, at weight 0.3 (above).
+- **Tried and not adopted,** each at the same session length:
+  - returns at equal weight with the flicks: the same noise as 0.3, more pull toward the sens the player uses;
+  - one target set shared by a session's blocks: no measurable change in the noise of the fit;
+  - per-distance-band, distance-normalised and regression effective widths: noisier or equal;
+  - 2, 3, 6 or 8 unscored flicks in place of 4: fewer score more flicks but lean the result toward the sens the player uses when adaptation is slow, more waste flicks;
+  - a shorter warm-up spent on more flicks: no measurable change;
+  - full weight for flagged blocks: no change.
+- **Left to the owner.** A wider step between values (1.35 in place of 1.24) roughly halves the loss after three sessions in the simulation, at the cost of outer values 1.8x from the centre. It changes what the player feels, so it is a ruling, not a builder's call.
 
 ## Left to the builder
 
