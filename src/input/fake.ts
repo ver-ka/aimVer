@@ -10,12 +10,20 @@ export class FakeInput implements InputSource {
     return true;
   }
 
+  /** Locks granted, and whether the pointer is held now: for tests of who takes and releases it. */
+  locks = 0;
+  locked = false;
+
   lock(el: HTMLElement): Promise<LockResult> {
     void el;
+    this.locks++;
+    this.locked = true;
     return Promise.resolve({ locked: true, raw: true });
   }
 
-  unlock(): void {}
+  unlock(): void {
+    this.locked = false;
+  }
 
   setSink(sink: InputSink | null): void {
     this.sink = sink;
@@ -50,6 +58,7 @@ export class FakeInput implements InputSource {
   }
 
   loseLock(): void {
+    this.locked = false;
     for (const cb of [...this.lostCallbacks]) cb();
   }
 }

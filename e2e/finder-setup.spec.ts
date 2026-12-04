@@ -16,6 +16,16 @@ const TURN = Math.round((DEFAULT_SETTINGS.cm360 / 2.54) * DEFAULT_SETTINGS.mice[
 
 const arena = (page: Page) => page.getByTestId('finder-stage').locator('canvas');
 const passed = (page: Page) => page.evaluate((key) => localStorage.getItem(key), FINDER_CHECK_KEY);
+/** Locks the test input has granted, and whether it holds one now. */
+const lockState = (page: Page) => page.evaluate(() => ({ locks: window.__aimverInput!.locks, locked: window.__aimverInput!.locked }));
+/** Sends keydowns to the page in one task, as fast as a player could not, before any re-render. */
+const keysAtOnce = (page: Page, codes: string[], repeat = false) =>
+  page.evaluate(
+    ({ codes, repeat }) => {
+      for (const code of codes) window.dispatchEvent(new KeyboardEvent('keydown', { code, key: code, repeat, bubbles: true }));
+    },
+    { codes, repeat },
+  );
 
 async function go(page: Page): Promise<void> {
   await expect(page.getByTestId('finder-go')).toBeEnabled();
@@ -93,6 +103,8 @@ test('match stores the pass and goes on to the warm-up under the same lock; the 
   await page.keyboard.press('Enter');
   await expectSession(page);
   expect(JSON.parse((await passed(page))!)).toEqual({ dpi: 800, cm360: 34, gameId: null });
+  // One lock, taken by start, held from the check into the session.
+  expect(await lockState(page)).toEqual({ locks: 1, locked: true });
   // The session after the check plays as any other.
   await expect(page.getByTestId('finder-result')).toHaveAttribute('data-state', 'found', { timeout: 20000 });
   await expect(page.getByTestId('finder-value')).toHaveText(fmtCm(roundCm(s.expected!.cm360)));
@@ -194,13 +206,91 @@ test('the check paused by a lost lock offers match, no match and skip; match tak
   await page.getByTestId('finder-check-match').click();
   await expectWarmup(page);
   expect(JSON.parse((await passed(page))!)).toEqual({ dpi: 800, cm360: 34, gameId: null });
+  // start, the resume click and match from the pause each took a lock.
+  expect(await lockState(page)).toEqual({ locks: 3, locked: true });
 });
 
-test('a first result shows days 1 / 3 and early beside its state; the start screen shows days 1 / 3 and raw on', async ({ page }) => {
+test('the check pause: skip goes on without a pass, quit goes back to the start, no match shows its page; its keys', async ({ page }) => {
+  await settingsOnce(page);
+  await page.goto(TC_LONG);
+  const pause = async () => {
+    await go(page);
+    await expectCheck(page);
+    await page.evaluate(() => window.__aimverInput!.loseLock());
+    await expect(page.getByTestId('finder-check-resume')).toHaveText('click to resume', { timeout: 3000 });
+  };
+  await pause();
+  await page.getByTestId('finder-check-skip').click();
+  await expectWarmup(page);
+  expect(await passed(page)).toBeNull();
+  await quit(page);
+
+  await pause();
+  await page.getByTestId('finder-check-quit').click();
+  await expect(page.getByTestId('finder-start')).toBeVisible();
+  await expect(arena(page)).toBeHidden();
+
+  await pause();
+  await page.getByTestId('finder-check-nomatch').click();
+  await expect(page.getByTestId('finder-nomatch')).toBeVisible();
+  await expect(page.getByTestId('finder-nomatch-sens')).toBeFocused();
+  await page.getByTestId('finder-nomatch-back').click();
+
+  // The check's keys work in its pause too: N no match, enter match (a key grants the new lock).
+  await pause();
+  await page.keyboard.press('n');
+  await expect(page.getByTestId('finder-nomatch')).toBeVisible();
+  await page.getByTestId('finder-nomatch-back').click();
+  await pause();
+  await page.keyboard.press('Enter');
+  await expectWarmup(page);
+  expect(JSON.parse((await passed(page))!)).toEqual({ dpi: 800, cm360: 34, gameId: null });
+});
+
+test('no match or quit clicked while the pause is still taking a lock leaves no lock held', async ({ page }) => {
+  await settingsOnce(page);
+  await page.goto(TC_LONG);
+  for (const leave of ['finder-check-quit', 'finder-check-nomatch']) {
+    await go(page);
+    await expectCheck(page);
+    await page.evaluate(() => window.__aimverInput!.loseLock());
+    await expect(page.getByTestId('finder-check-resume')).toHaveText('click to resume', { timeout: 3000 });
+    // match asks for a lock; the leave lands before it is granted.
+    await page.evaluate((leave) => {
+      (document.querySelector('[data-testid="finder-check-match"]') as HTMLButtonElement).click();
+      (document.querySelector(`[data-testid="${leave}"]`) as HTMLButtonElement).click();
+    }, leave);
+    await expect(page.getByTestId(leave === 'finder-check-quit' ? 'finder-start' : 'finder-nomatch')).toBeVisible();
+    await expect.poll(async () => (await lockState(page)).locked).toBe(false);
+    await expect(arena(page)).toBeHidden();
+    expect(await passed(page)).toBeNull();
+    if (leave === 'finder-check-nomatch') await page.getByTestId('finder-nomatch-back').click();
+  }
+});
+
+test('the check ignores chords and held keys, and a key read just after match cannot abort the session', async ({ page }) => {
+  await settingsOnce(page);
+  await page.goto(TC_LONG);
+  await go(page);
+  await expectCheck(page);
+  await page.keyboard.press('Control+s');
+  await page.keyboard.press('Meta+s');
+  await keysAtOnce(page, ['Enter', 'KeyS', 'KeyN'], true);
+  await expectCheck(page);
+  expect(await passed(page)).toBeNull();
+  // Enter, then N and S in the same task: the session that enter started goes on.
+  await keysAtOnce(page, ['Enter', 'KeyN', 'KeyS']);
+  await expectWarmup(page);
+  await expect(page.getByTestId('finder-nomatch')).toHaveCount(0);
+  expect(JSON.parse((await passed(page))!)).toEqual({ dpi: 800, cm360: 34, gameId: null });
+  expect(await lockState(page)).toEqual({ locks: 1, locked: true });
+});
+
+test('a first result shows days 1 / 3 and early beside its state; the start screen shows days 1 / 3, and none from three days', async ({ page }) => {
   const s = scriptSession(PLAYERS.flat);
   await withSettings(page);
   await page.goto(URL);
-  await expect(page.getByTestId('finder-raw')).toHaveText('raw on');
+  await expect(page.getByTestId('finder-go')).toBeEnabled();
   // No session yet: no days.
   await expect(page.getByTestId('finder-days')).toHaveCount(0);
   await drive(page, s.steps);
@@ -221,16 +311,70 @@ test('a first result shows days 1 / 3 and early beside its state; the start scre
   await page.goto(URL);
   await expect(page.getByTestId('finder-sessions')).toHaveText('1');
   await expect(page.getByTestId('finder-days')).toHaveText('1 / 3');
-  await expect(page.getByTestId('finder-raw')).toHaveText('raw on');
   await noSentences(page, 'finder-start');
+
+  // Copies of the session on the two days before: three days pooled, no days shown.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const req = indexedDB.open('aimver-finder');
+        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+          const db = req.result;
+          const tx = db.transaction('sessions', 'readwrite');
+          const store = tx.objectStore('sessions');
+          const all = store.getAll();
+          all.onsuccess = () => {
+            const s = all.result[0];
+            for (const back of [1, 2]) {
+              const at = new Date(new Date(s.at).getTime() - back * 86400000);
+              store.put({ ...s, id: `${s.id}-${back}`, at: at.toISOString() });
+            }
+          };
+          tx.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          tx.onerror = () => reject(tx.error);
+        };
+      }),
+  );
+  await page.goto(URL);
+  await expect(page.getByTestId('finder-sessions')).toHaveText('3');
+  await expect(page.getByTestId('finder-estimate')).not.toHaveText('-');
+  await expect(page.getByTestId('finder-days')).toHaveCount(0);
+});
+
+test('the start screen shows no raw mark before any lock, then the last real result, kept across loads and pages, and updated by each lock', async ({ page }) => {
+  await withSettings(page);
+  await page.goto(URL);
+  await expect(page.getByTestId('finder-go')).toBeEnabled();
+  await expect(page.getByTestId('finder-raw')).toHaveCount(0);
+  // A lock with raw input: raw on, live and after a reload.
+  await go(page);
+  await quit(page);
+  await expect(page.getByTestId('finder-raw')).toHaveText('raw on');
+  await page.goto(URL);
+  await expect(page.getByTestId('finder-raw')).toHaveText('raw on');
+  // A lock without raw input on a drill page counts too.
+  await page.goto('/play/gridshot?e2e=1&raw=0');
+  await expect(page.getByText('click to start')).toBeVisible();
+  await page.getByTestId('overlay').click();
+  await expect(page.getByTestId('overlay')).toBeHidden();
+  await page.goto(URL);
+  await expect(page.getByTestId('finder-raw')).toHaveText('raw off');
+  await expect(page.getByTestId('finder-raw')).toHaveCSS('color', 'rgb(229, 192, 123)');
+  await noSentences(page, 'finder-start');
+  // The next lock here, with raw input, turns it back on.
+  await go(page);
+  await quit(page);
+  await expect(page.getByTestId('finder-raw')).toHaveText('raw on');
 });
 
 test('without raw input the start screen shows raw off, and a result pooling the session shows raw off', async ({ page }) => {
   const s = scriptSession(PLAYERS.flat);
   await withSettings(page);
   await page.goto(`${URL}&raw=0`);
-  await expect(page.getByTestId('finder-raw')).toHaveText('raw off');
-  await expect(page.getByTestId('finder-raw')).toHaveCSS('color', 'rgb(229, 192, 123)');
   await drive(page, s.steps);
   await go(page);
   await expect(page.getByTestId('finder-result')).toHaveAttribute('data-state', 'flat', { timeout: 20000 });
@@ -238,7 +382,8 @@ test('without raw input the start screen shows raw off, and a result pooling the
   await expect(page.getByTestId('finder-rawoff')).toHaveCSS('color', 'rgb(229, 192, 123)');
   await noSentences(page, 'finder-result');
   await expect.poll(async () => (await savedFinder(page)).sessions.length).toBe(1);
-  // The mark on the start screen is the input's own: with raw input it is raw on again.
-  await page.goto(URL);
-  await expect(page.getByTestId('finder-raw')).toHaveText('raw on');
+  // The start screen then shows the lock's real result.
+  await page.goto(`${URL}&raw=0`);
+  await expect(page.getByTestId('finder-raw')).toHaveText('raw off');
+  await expect(page.getByTestId('finder-raw')).toHaveCSS('color', 'rgb(229, 192, 123)');
 });

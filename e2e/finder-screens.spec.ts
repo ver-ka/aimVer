@@ -1,8 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import path from 'node:path';
-import { DEFAULT_DISPLAY, type MapTheme } from '../src/store';
+import { DEFAULT_DISPLAY, DEFAULT_SETTINGS, type MapTheme } from '../src/store';
 import { CD, LENGTHS, PLAYERS, URL, cut, drive, savedFinder, scriptSession, withSettings } from './finder-script';
-import { DEFAULT_SETTINGS } from '../src/store';
 
 // Screenshots of the sens finder for review, not assertions: skipped unless SCREENS names the
 // directory to write them to. 1440x900 and 390x844 (the phone's whole scrolled page as well).
@@ -110,11 +109,14 @@ test('finder result early and raw off', async ({ page }) => {
   const s = scriptSession(PLAYERS.found);
   await withSettings(page, { gameId: 'valorant' });
   await page.goto(`${URL}&raw=0`);
-  await expect(page.getByTestId('finder-raw')).toHaveText('raw off');
-  await shoot(page, 'finder-start-rawoff');
   await drive(page, s.steps);
   await page.getByTestId('finder-go').click();
   await expect(page.getByTestId('finder-result')).toHaveAttribute('data-state', 'found', { timeout: 20000 });
   await page.waitForTimeout(200);
   await shoot(page, 'finder-result-early-rawoff');
+  // The start screen after that lock: raw off, days 1 / 3.
+  await expect.poll(async () => (await savedFinder(page)).sessions.length).toBe(1);
+  await page.goto(`${URL}&raw=0`);
+  await expect(page.getByTestId('finder-raw')).toHaveText('raw off');
+  await shoot(page, 'finder-start-rawoff');
 });
