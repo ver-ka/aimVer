@@ -59,6 +59,7 @@ function harness(p: Preset, countdownMs?: number, start?: StartOn, startCountdow
       primary: { textContent: '' } as HTMLElement,
       secondary: { textContent: '' } as HTMLElement,
       cue: { textContent: '' } as HTMLElement,
+      note: { textContent: '' } as HTMLElement,
     },
     now: () => clock.now,
     raf: (cb) => {
@@ -113,6 +114,7 @@ function harness(p: Preset, countdownMs?: number, start?: StartOn, startCountdow
     runUntil,
     clock,
     cue: deps.hud.cue!,
+    note: deps.hud.note!,
     targets: () => targets,
     unlocks: () => unlocks,
     hasPending: () => pending !== null,
@@ -343,6 +345,7 @@ describe('startPlaylist', () => {
       expect(h.cue.textContent, `step ${step}`).toBe('shoot');
       h.input.emitMove(h.clock.now + 1, 200, 0);
       h.input.emitDown(h.clock.now + 2);
+      h.frame(h.clock.now + 16);
       expect(h.cue.textContent, `step ${step}`).toBe('');
     }
     h.runUntil(h.clock.now + STEP_MS + 100);
@@ -356,20 +359,83 @@ describe('startPlaylist', () => {
     expect(end.steps[2].result.shots).toBe(0); // tracking: the click only started it
   });
 
-  it('countdown: every step counts down with its targets shown, then its clock starts', () => {
+  it('countdown: the first step counts down as a single drill does, naming nothing', () => {
     const h = harness(three, 500, 'countdown', 1000);
-    while (h.events[h.events.length - 1][0] !== 'countdown') h.frame(h.clock.now + 16);
-    // the first step waited its countdown, then ran its length
-    expect(h.clock.now - START).toBeGreaterThanOrEqual(1000 + STEP_MS);
-    expect(h.clock.now - START).toBeLessThan(1000 + STEP_MS + 16);
-    while (h.events[h.events.length - 1][0] !== 'step') h.frame(h.clock.now + 16);
+    expect(h.events).toEqual([['step', 0, 3, 'gridshot']]);
     expect(h.cue.textContent).toBe('1');
-    h.frame(h.clock.now + 16);
+    expect(h.note.textContent).toBe('');
+    h.frame(START + 16);
     expect(h.targetCounts[h.targetCounts.length - 1]).toBeGreaterThan(0);
+    h.frame(START + 1016);
+    expect(h.cue.textContent).toBe('');
+  });
+
+  it('countdown: a later step starts at once in its own countdown over its targets, which names it; no pause before it', () => {
+    // The pause between steps (500 here) is not used: the step's countdown (1000) is the only wait.
+    const h = harness(three, 500, 'countdown', 1000);
+    const opened: number[] = [START];
+    for (let step = 1; step < 3; step++) {
+      while (h.events.length <= step) h.frame(h.clock.now + 16);
+      opened.push(h.clock.now);
+      // Opened on the frame the previous step ended: its countdown, then its length.
+      expect(opened[step] - opened[step - 1], `step ${step}`).toBeGreaterThanOrEqual(1000 + STEP_MS);
+      expect(opened[step] - opened[step - 1], `step ${step}`).toBeLessThan(1000 + STEP_MS + 16);
+      expect(h.events[step]).toEqual(['step', step, 3, three.steps[step].drill]);
+      expect(h.cue.textContent, `step ${step}`).toBe('1');
+      expect(h.note.textContent, `step ${step}`).toBe(`next ${three.steps[step].drill}`);
+      h.frame(h.clock.now + 16);
+      expect(h.targetCounts[h.targetCounts.length - 1], `step ${step}`).toBeGreaterThan(0);
+      h.frame(opened[step] + 1000);
+      expect(h.cue.textContent, `step ${step}`).toBe('');
+      expect(h.note.textContent, `step ${step}`).toBe('');
+    }
     h.runUntil(START + 60000);
+    expect(h.events.every((e) => e[0] === 'step')).toBe(true);
     const end = h.ends[0];
     if (end.kind !== 'finished') throw new Error('expected finished');
     for (const s of end.steps) expect(replay(s.log)).toEqual(s.result);
+  });
+
+  it('countdown: clicks that end a step neither start nor shoot the next one; moves aim it from run time 0', () => {
+    const p = preset([
+      { drill: 'gridshot', durationMs: STEP_MS },
+      { drill: 'gridshot', durationMs: STEP_MS },
+    ]);
+    const h = harness(p, 500, 'countdown', 1000);
+    while (h.events.length < 2) h.frame(h.clock.now + 16);
+    const opened = h.clock.now;
+    // Spam right through the end of step 0 (late ones stamped before step 1 opened, too), then aim at
+    // a target of step 1 and keep clicking.
+    h.input.emitDown(opened - 3);
+    for (let t = 1; t < 400; t += 25) h.input.emitDown(opened + t);
+    h.frame(opened + 16);
+    const tg = h.targets()[0];
+    const want = anglesTo(tg.x, tg.y, tg.z);
+    h.input.emitMove(opened + 420, Math.round(-want.yaw / K), Math.round(-want.pitch / K));
+    for (let t = 430; t < 1000; t += 25) h.input.emitDown(opened + t);
+    h.frame(opened + 990);
+    expect(h.cue.textContent).toBe('1');
+    h.runUntil(opened + 1000 + STEP_MS + 100);
+    const end = h.ends[0];
+    if (end.kind !== 'finished') throw new Error('expected finished');
+    const next = end.steps[1];
+    expect(next.result.shots).toBe(0);
+    expect(next.result.endedAtMs).toBe(STEP_MS);
+    expect(Array.from(next.log.kind)).toEqual([0]);
+    expect(Array.from(next.log.t)).toEqual([0]);
+    expect(replay(next.log)).toEqual(next.result);
+  });
+
+  it('first shot: the pause between steps names the next drill; the step itself names nothing', () => {
+    const h = harness(three, 500, 'first shot');
+    h.frame(START + 16);
+    h.input.emitDown(START + 300);
+    while (h.events.length < 2) h.frame(h.clock.now + 16);
+    expect(h.events[1]).toEqual(['countdown', 1, 3, 'flicks', 1]);
+    while (h.events.length < 3) h.frame(h.clock.now + 16);
+    expect(h.events[2]).toEqual(['step', 1, 3, 'flicks']);
+    expect(h.cue.textContent).toBe('shoot');
+    expect(h.note.textContent).toBe('');
   });
 
   it('abort(true) stops it and leaves the lock held, for a restart in place', () => {

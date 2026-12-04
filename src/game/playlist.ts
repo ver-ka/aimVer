@@ -2,7 +2,7 @@ import { stepConfig, type Preset } from '../preset';
 import type { Aim, DrillId, RunConfig, RunLog, RunResult, Target } from '../sim';
 import { START_COUNTDOWN_MS, startSession, type Session, type SessionDeps, type SessionEnd, type SessionStats, type StartOn } from './session';
 
-/** The pause between two steps. */
+/** The pause between two steps (`now` and `first shot`; under `countdown` the step's own countdown is the pause). */
 export const COUNTDOWN_MS = 3000;
 
 export type PlaylistEnd =
@@ -12,19 +12,22 @@ export type PlaylistEnd =
 export interface PlaylistHooks {
   /** Called just before step `index` starts. */
   onStepStart(index: number, total: number, drill: DrillId): void;
-  /** During the countdown before step `index`, whenever the whole seconds left change: 3, 2, 1. */
+  /**
+   * During the pause before step `index`, whenever the whole seconds left change: 3, 2, 1. Not under
+   * `countdown`, where the step's own countdown names it (the session's `note`).
+   */
   onCountdown(index: number, total: number, drill: DrillId, secondsLeft: number): void;
 }
 
 export interface Playlist {
   /** Stops without calling onEnd and releases the lock, unless `keepLock`. */
   abort(keepLock?: boolean): void;
-  /** The running step's stats; null during a countdown or after the end. */
+  /** The running step's stats; null during a pause between steps or after the end. */
   stats(): SessionStats | null;
 }
 
 export interface PlaylistOptions {
-  /** The countdown between steps (browser tests shorten it). */
+  /** The pause between steps, when not `countdown` (browser tests shorten it). */
   countdownMs?: number;
   /** How each step's clock starts; default `now`. */
   start?: StartOn;
@@ -38,9 +41,12 @@ const NO_TARGETS: readonly Target[] = [];
 
 /**
  * Plays a preset's steps in order under one pointer lock (already held), each as an ordinary
- * session, with a countdown between steps. Input during a countdown reaches no run and no log; each
- * step is a new Run, so it starts aimed at centre. Losing the lock (or the page hiding) at any point
- * ends it with `aborted`. Every step starts as `opts.start` says (see startSession).
+ * session. Every step starts as `opts.start` says (see startSession), and each is a new Run, so it
+ * starts aimed at centre. Between steps, `now` and `first shot` pause `countdownMs` with no targets,
+ * naming the next drill (onCountdown); input then reaches no run and no log, so clicks that end a step
+ * cannot shoot the next one. Under `countdown` the next step starts at once in its own countdown over
+ * its targets, which names it (`note`) and ignores clicks, so that is the only pause. Losing the lock
+ * (or the page hiding) at any point ends it with `aborted`.
  */
 export function startPlaylist(
   preset: Preset,
@@ -58,6 +64,7 @@ export function startPlaylist(
   const total = cfgs.length;
   const done: { result: RunResult; log: RunLog; cfg: RunConfig }[] = [];
   const centre: Aim = { yaw: 0, pitch: 0 };
+  const notes = cfgs.map((c) => `next ${c.drill}`);
 
   let live = true;
   let index = 0;
@@ -89,7 +96,9 @@ export function startPlaylist(
     const cfg = cfgs[index];
     hooks.onStepStart(index, total, cfg.drill);
     if (!live) return;
-    session = startSession(cfg, raw, deps, onStepEnd, { keepLock: true, freshLock: freshLock && index === 0, start, countdownMs: startCountdownMs });
+    // Under countdown, a later step's countdown is the pause between steps: it names the step.
+    const note = start === 'countdown' && index > 0 ? notes[index] : '';
+    session = startSession(cfg, raw, deps, onStepEnd, { keepLock: true, freshLock: freshLock && index === 0, start, countdownMs: startCountdownMs, note });
   };
 
   const countdown = (): void => {
@@ -123,6 +132,10 @@ export function startPlaylist(
       stop();
       input.unlock();
       onEnd({ kind: 'finished', steps: done, raw });
+      return;
+    }
+    if (start === 'countdown') {
+      startStep();
       return;
     }
     countdownStart = deps.now();

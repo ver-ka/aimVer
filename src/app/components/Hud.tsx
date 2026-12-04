@@ -118,23 +118,46 @@ export function CountdownHud({
   );
 }
 
+/** The height of a HUD label's line above its number (11 px text, normal line height). */
+const LABEL_LINE = 13;
+// The top centre, from the HUD row's top edge down: the HUD's tokens and halo, so it reads on every map.
+const cueBox: React.CSSProperties = {
+  position: 'fixed',
+  top: box.top,
+  left: 0,
+  right: 0,
+  flexDirection: 'column',
+  alignItems: 'center',
+  pointerEvents: 'none',
+  textShadow: HUD_HALO,
+};
+// `shoot` at the size and height of the HUD's numbers, under their labels' line (LABEL_LINE).
+const shootCue: React.CSSProperties = { ...value, letterSpacing: 1, marginTop: LABEL_LINE };
+// The seconds as large as the countdown between steps, their top at the HUD row's.
+const countdownCue: React.CSSProperties = { ...value, fontSize: 64, lineHeight: 1 };
+const noteCue: React.CSSProperties = { ...value, fontSize: 15, letterSpacing: 1, marginTop: 4 };
+
 /**
- * The waiting state before a run's clock starts, written straight into `cue` by the session: `shoot`
- * small under the crosshair, or the countdown's seconds large above it, clear of the targets in the
- * middle of the view. Empty once the clock runs.
+ * The waiting state before a run's clock starts, written straight into `cue` (and `note`) by the
+ * session: `shoot` in line with the HUD's numbers, or the countdown's seconds large, at the top centre
+ * of the view, clear of the targets; under the seconds, `note` names a playlist's next step. Empty
+ * once the clock runs.
  */
-export function StartCue({ cue, countdown, visible }: { cue: RefObject<HTMLElement | null>; countdown: boolean; visible: boolean }) {
+export function StartCue({
+  cue,
+  note,
+  countdown,
+  visible,
+}: {
+  cue: RefObject<HTMLElement | null>;
+  note?: RefObject<HTMLElement | null>;
+  countdown: boolean;
+  visible: boolean;
+}) {
   return (
-    <div style={{ position: 'fixed', inset: 0, display: visible ? 'grid' : 'none', placeItems: 'center', pointerEvents: 'none' }}>
-      <b
-        ref={cue}
-        data-testid="start-cue"
-        style={
-          countdown
-            ? { ...value, fontSize: 64, lineHeight: 1, textShadow: HUD_HALO, transform: 'translateY(-150px)' }
-            : { ...value, fontSize: 13, letterSpacing: 2, textShadow: HUD_HALO, transform: 'translateY(40px)' }
-        }
-      />
+    <div style={{ ...cueBox, display: visible ? 'flex' : 'none' }}>
+      <b ref={cue} data-testid="start-cue" style={countdown ? countdownCue : shootCue} />
+      {note && <b ref={note} data-testid="start-note" style={noteCue} />}
     </div>
   );
 }

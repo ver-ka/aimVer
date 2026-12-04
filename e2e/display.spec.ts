@@ -3,6 +3,7 @@ import { MODE_MARKS, resolveDisplay, THEMES } from '../src/render/display';
 import { anglesTo, DEFAULT_PARAMS, Run } from '../src/sim';
 import { DEFAULT_DISPLAY, DEFAULT_SETTINGS, SETTINGS_KEY, type DisplaySettings } from '../src/store';
 import { K } from './scripts';
+import { pastLockGuard } from './helpers';
 
 /** Long enough that scripted input never races the end of the run. */
 const MS = 8000;
@@ -53,6 +54,7 @@ async function startRun(page: Page): Promise<void> {
   await expect(page.getByText('click to start')).toBeVisible({ timeout: COLD });
   await page.getByTestId('overlay').click();
   await expect(page.getByTestId('overlay')).toBeHidden();
+  await pastLockGuard(page);
 }
 
 /** Counts that aim at gridshot's first listed target and click: one hit (seed 1, default sens). */

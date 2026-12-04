@@ -3,6 +3,7 @@ import { stepConfig, type Preset } from '../src/preset';
 import { degPerCount } from '../src/sens';
 import { anglesTo, Run } from '../src/sim';
 import { DEFAULT_SETTINGS, SETTINGS_KEY } from '../src/store';
+import { FIRST_SHOT_GUARD_MS } from '../src/game/session';
 
 /**
  * Mouse counts that hit the first listed target of a preset's first step `n` times, from a local
@@ -42,11 +43,20 @@ export async function noSentences(page: Page, testId = 'result'): Promise<void> 
 }
 
 /**
- * A left click now. Under the default start (first shot) a run waits after the overlay click, its
- * clock at 0, until this: it starts the clock and is the run's first shot.
+ * Waits out the first-shot guard: under first shot, clicks this soon after the overlay's lock are
+ * ignored (a double click). Call it once the overlay is hidden, so the session has opened.
  */
-export function firstShot(page: Page): Promise<void> {
-  return page.evaluate(() => window.__aimverInput!.emitDown(performance.now()));
+export function pastLockGuard(page: Page): Promise<void> {
+  return page.waitForTimeout(FIRST_SHOT_GUARD_MS + 20);
+}
+
+/**
+ * A left click, once past the first-shot guard. Under the default start (first shot) a run waits after
+ * the overlay click, its clock at 0, until this: it starts the clock and is the run's first shot.
+ */
+export async function firstShot(page: Page): Promise<void> {
+  await pastLockGuard(page);
+  await page.evaluate(() => window.__aimverInput!.emitDown(performance.now()));
 }
 
 /** Waits until a run or playlist step is waiting for its first shot, then fires it. */

@@ -6,7 +6,7 @@ import { CLUSTERS_CAP_MS, RULES_VERSION, Run, anglesTo, mulberry32, type DrillId
 import { DEFAULT_DISPLAY, DEFAULT_SETTINGS, MAP_THEMES, SETTINGS_KEY, START_MODES, type DisplaySettings, type RunSummary, type StartMode } from '../src/store';
 import { openHistory, playlistWithLogs, runWithLog, seedHistory, summary } from './history-seed';
 import { scriptFor, type Ev } from './scripts';
-import { firstShot, withStart } from './helpers';
+import { firstShot, pastLockGuard, withStart } from './helpers';
 import { START_COUNTDOWN_MS } from '../src/game/session';
 
 // Screenshots of the result view for review, not assertions: skipped unless SCREENS names the
@@ -177,6 +177,7 @@ for (const [wave, name] of [[0, 'medium'], [1, 'large'], [2, 'small']] as const)
     await expect(page.getByText('click to start')).toBeVisible({ timeout: 20000 });
     await page.getByTestId('overlay').click();
     await expect(page.getByTestId('overlay')).toBeHidden();
+    await pastLockGuard(page);
     await page.evaluate((moves) => {
       const input = window.__aimverInput!;
       input.emitMove(performance.now(), 0, 0);
@@ -595,6 +596,38 @@ for (const theme of ['aimver', 'white room'] as const) {
       if (start === 'countdown') await expect(page.getByTestId('start-cue')).toHaveText(/^[32]$/);
     });
   }
+}
+
+// The countdown over every drill's opening layout: the cue stays above the targets.
+test('start countdown over every drill', async ({ page }) => {
+  await withDisplay(page, structuredClone(DEFAULT_DISPLAY), 'countdown');
+  for (const drill of ['gridshot', 'flicks', 'precision', 'tracking', 'clusters'] as const) {
+    await page.goto(`/play/${drill}?e2e=1&seed=${SEED}&cd=10000`);
+    await expect(page.getByText('click to start')).toBeVisible({ timeout: 20000 });
+    await page.getByTestId('overlay').click();
+    await expect(page.getByTestId('overlay')).toBeHidden();
+    await expect(page.getByTestId('start-cue')).toHaveText(/^\d+$/);
+    await page.waitForTimeout(150);
+    await page.screenshot({ path: path.join(DIR!, `start-countdown-${drill}-1440.png`) });
+  }
+});
+
+// Between playlist steps under the countdown start: the next step's own countdown over its targets, naming it.
+for (const theme of ['aimver', 'white room'] as const) {
+  test(`start playlist countdown between steps ${theme}`, async ({ page }) => {
+    const d = structuredClone(DEFAULT_DISPLAY);
+    d.map.theme = theme;
+    await withDisplay(page, d, 'countdown');
+    await page.goto(`/play/custom/builtin-warmup?e2e=1&seed=${PL_SEED}&ms=1000&cd=${START_COUNTDOWN_MS}`);
+    await expect(page.getByText('click to start')).toBeVisible({ timeout: 20000 });
+    await page.getByTestId('overlay').click();
+    await expect(page.getByTestId('overlay')).toBeHidden();
+    await expect(page.getByTestId('start-note')).toHaveText('next flicks', { timeout: START_COUNTDOWN_MS + 6000 });
+    await expect(page.getByTestId('start-cue')).toHaveText('3');
+    await page.evaluate(() => window.__aimverInput!.emitMove(performance.now(), 140, 60));
+    await page.waitForTimeout(150);
+    await page.screenshot({ path: path.join(DIR!, `start-playlist-countdown-${theme.replace(' ', '-')}-1440.png`) });
+  });
 }
 
 test('start setting row', async ({ page }) => {

@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { BUILTIN_PRESETS, MAX_PRESETS, encodePreset, type Preset } from '../src/preset';
 import { clustersFieldMax, newPreset } from '../src/app/custom/logic';
 import { DEFAULT_PARAMS, type ClustersParams } from '../src/sim';
-import { firstStepHits } from './helpers';
+import { firstStepHits, pastLockGuard } from './helpers';
 
 const PRESETS_KEY = 'aimver.presets.v1';
 /** A number as the editor's fields show it. */
@@ -350,6 +350,7 @@ test('play a custom preset to a result, see its best, edit a step to clear it, r
   await expect(page.getByText('click to start')).toBeVisible();
   await page.getByTestId('overlay').click();
   await expect(page.getByTestId('overlay')).toBeHidden();
+  await pastLockGuard(page);
   await page.evaluate((moves) => {
     const input = window.__aimverInput!;
     input.emitMove(performance.now(), 0, 0); // the first sample after the lock is dropped

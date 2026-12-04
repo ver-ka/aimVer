@@ -81,13 +81,14 @@ function PresetPlayer({ preset, mode }: { preset: Preset; mode: Mode }) {
   const countdownDrill = useRef<HTMLElement>(null);
   const countdownSeconds = useRef<HTMLElement>(null);
   const cue = useRef<HTMLElement>(null);
+  const note = useRef<HTMLElement>(null);
   /** The lock's raw flag and the settings of the playlist that took it, for a restart in place. */
   const lockedRef = useRef<{ raw: boolean; settings: Settings } | null>(null);
 
   const [view, setView] = useState<View>('overlay');
   const [best, setBest] = useState<number | null>(null);
   const [result, setResult] = useState<ResultView | null>(null);
-  // The step the HUD's labels are for (the next one during a countdown), and whether a countdown shows.
+  // The step the HUD's labels are for (the next one during a pause between steps), and whether that pause shows.
   // Changed per step, never per frame; the numbers themselves are written straight to the DOM.
   const [hudIndex, setHudIndex] = useState(0);
   const [counting, setCounting] = useState(false);
@@ -153,10 +154,10 @@ function PresetPlayer({ preset, mode }: { preset: Preset; mode: Mode }) {
   /** The playlist under the held lock, its first step waiting for its start; `freshLock` false for a restart in place. */
   const begin = useCallback(
     (e: Engine, runId: number, raw: boolean, settings: Settings, freshLock: boolean) => {
-      const els = elementsOrUnlock(e, { time, primary, secondary, step, countdownDrill, countdownSeconds, cue });
+      const els = elementsOrUnlock(e, { time, primary, secondary, step, countdownDrill, countdownSeconds, cue, note });
       if (!els) return;
       const { step: stepEl, countdownDrill: drillEl, countdownSeconds: secondsEl } = els;
-      const hud = { time: els.time, primary: els.primary, secondary: els.secondary, cue: els.cue };
+      const hud = { time: els.time, primary: els.primary, secondary: els.secondary, cue: els.cue, note: els.note };
       const seed = mode.e2e ? mode.seed : randomSeed();
       setView('playing');
       setCounting(false);
@@ -237,7 +238,7 @@ function PresetPlayer({ preset, mode }: { preset: Preset; mode: Mode }) {
           <CountdownHud drill={countdownDrill} seconds={countdownSeconds} visible={counting && view === 'playing'} />
         </>
       }
-      cue={<StartCue cue={cue} countdown={countdown} visible={!counting && view === 'playing'} />}
+      cue={<StartCue cue={cue} note={note} countdown={countdown} visible={!counting && view === 'playing'} />}
     >
       {view === 'overlay' && (
         <StartOverlay heading={preset.name} ready={ready} onStart={startNow} best={best === null ? null : formatRating(best)} />

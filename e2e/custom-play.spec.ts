@@ -3,7 +3,7 @@ import { BUILTIN_PRESETS, repairPreset, stepConfig } from '../src/preset';
 import { degPerCount } from '../src/sens';
 import { anglesTo, Run } from '../src/sim';
 import { DEFAULT_SETTINGS } from '../src/store';
-import { firstShot, firstShotWhenWaiting, firstStepHits, noSentences, withStart } from './helpers';
+import { firstShot, firstShotWhenWaiting, firstStepHits, noSentences, pastLockGuard, withStart } from './helpers';
 
 /** Step length: long enough that scripted input never races the end of a step on a loaded machine. */
 const MS = 3000;
@@ -47,6 +47,7 @@ async function startPlaylist(page: Page): Promise<void> {
   await expect(page.getByText('click to start')).toBeVisible();
   await page.getByTestId('overlay').click();
   await expect(page.getByTestId('overlay')).toBeHidden();
+  await pastLockGuard(page);
 }
 
 /** The warmup playlist as played here: every step `MS` long. */
@@ -275,16 +276,33 @@ test('R mid-playlist starts it again from its first step, waiting, with nothing 
   expect(await storeCount(page, 'playlists')).toBe(1);
 });
 
-test('countdown: every step counts down over its targets before its clock starts', async ({ page }) => {
+test('countdown: the first step counts down; each later one at once, over its targets, naming it, deaf to clicks', async ({ page }) => {
   await withStart(page, 'countdown');
   await page.goto(`/play/custom/builtin-warmup?e2e=1&seed=${SEED}&ms=1000&cd=1500`);
   await startPlaylist(page);
   await expect(page.getByTestId('start-cue')).toHaveText(/^[12]$/);
+  await expect(page.getByTestId('start-note')).toBeHidden();
   await expect(page.getByTestId('hud-time')).toHaveText('1.0');
   await expect(page.getByTestId('start-cue')).toBeHidden({ timeout: 4000 });
-  await expect(page.getByTestId('countdown-drill')).toHaveText('flicks', { timeout: 5000 });
-  await expect(page.getByTestId('hud-step')).toHaveText('2 / 3', { timeout: 5000 });
+  // The next step's countdown is the only pause: no separate one before it.
+  await expect(page.getByTestId('start-note')).toHaveText('next flicks', { timeout: 5000 });
+  await expect(page.getByTestId('hud-step')).toHaveText('2 / 3');
   await expect(page.getByTestId('start-cue')).toHaveText(/^[12]$/);
+  await expect(page.getByTestId('countdown')).toBeHidden();
+  await expect(page.getByTestId('hud')).toBeVisible();
+  await expect(page.getByTestId('hud')).toContainText('hits');
+  // clicks during it neither start the step nor count
+  await page.evaluate(() => {
+    for (let i = 0; i < 5; i++) window.__aimverInput!.emitDown(performance.now());
+  });
+  await expect(page.getByTestId('hud-primary')).toHaveText('0');
+  await expect(page.getByTestId('hud-secondary')).toHaveText('0%');
+  await expect(page.getByTestId('hud-time')).toHaveText('1.0');
+  await expect(page.getByTestId('start-cue')).toHaveText(/^[12]$/);
+  await expect(page.getByTestId('start-cue')).toBeHidden({ timeout: 4000 });
+  await expect(page.getByTestId('start-note')).toBeHidden();
+  await expect(page.getByTestId('start-note')).toHaveText('next tracking', { timeout: 5000 });
+  await expect(page.getByTestId('countdown')).toBeHidden();
   await expect(page.getByTestId('result')).toBeVisible({ timeout: PLAYLIST_TIMEOUT + 6000 });
   await expect(page.getByTestId('result-row')).toHaveCount(3);
 });

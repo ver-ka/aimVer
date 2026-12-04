@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { formatRating, formatScoreFigure, ratePlaylist } from '../src/game/setup';
 import { BUILTIN_PRESETS } from '../src/preset';
 import { anglesTo, CLUSTERS_CAP_MS, Run, RULES_VERSION } from '../src/sim';
-import { noSentences } from './helpers';
+import { noSentences, pastLockGuard } from './helpers';
 import { openHistory, playlistWithLogs, runWithLog, seedHistory, summary } from './history-seed';
 import { K } from './scripts';
 
@@ -272,6 +272,7 @@ test('a run played in test mode appears at the top of history', async ({ page })
   await expect(page.getByText('click to start')).toBeVisible();
   await page.getByTestId('overlay').click();
   await expect(page.getByTestId('overlay')).toBeHidden();
+  await pastLockGuard(page);
   await page.evaluate((moves) => {
     const input = window.__aimverInput!;
     input.emitMove(performance.now(), 0, 0);

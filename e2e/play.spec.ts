@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { degPerCount } from '../src/sens';
 import { anglesTo, CLUSTERS_CAP_MS, replay, Run, RULES_VERSION, type DrillId, type RunLog } from '../src/sim';
 import { DEFAULT_SETTINGS } from '../src/store';
-import { firstShot, noSentences, withStart } from './helpers';
+import { firstShot, noSentences, pastLockGuard, withStart } from './helpers';
 
 /** Short run for tests that only wait for the result. */
 const MS = 1500;
@@ -42,6 +42,7 @@ async function startRun(page: Page): Promise<void> {
   await expect(page.getByText('click to start')).toBeVisible();
   await page.getByTestId('overlay').click();
   await expect(page.getByTestId('overlay')).toBeHidden();
+  await pastLockGuard(page);
 }
 
 /** Mouse counts that aim at each drill's first listed target in turn, hitting `n` times, from a local mirror of the run (same seed and sens). */
@@ -260,6 +261,7 @@ test('a second run shows its difference to the previous best', async ({ page }) 
 
   await page.getByRole('button', { name: 'restart' }).click();
   await expect(page.getByTestId('result')).toBeHidden();
+  await pastLockGuard(page);
   await emitHits(page, hitScript('gridshot', 3), true);
   await expect(page.getByTestId('hud-primary')).toHaveText('300');
   await expect(page.getByTestId('result')).toBeVisible({ timeout: SCRIPTED_MS + 5000 });
@@ -422,6 +424,8 @@ test('the home link on the result view navigates home', async ({ page }) => {
 test('esc delivered to the page during a run does not leave it', async ({ page }) => {
   await page.goto(SCRIPTED_URL);
   await startRun(page);
+  await firstShot(page); // a running run, not one waiting to start
+  await expect(page.getByTestId('start-cue')).toBeHidden();
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('hud-time')).toBeVisible();
   await expect(page).toHaveURL(/\/play\/gridshot/);
@@ -430,6 +434,8 @@ test('esc delivered to the page during a run does not leave it', async ({ page }
 test('esc right after a run aborts does not leave; a later esc does', async ({ page }) => {
   await page.goto(SCRIPTED_URL);
   await startRun(page);
+  await firstShot(page); // a running run, not one waiting to start
+  await expect(page.getByTestId('start-cue')).toBeHidden();
   // The lock-lost event arrives first and React re-renders the overlay; then that same press's keydown.
   await page.evaluate(async () => {
     window.__aimverInput!.loseLock();
@@ -507,9 +513,10 @@ test('free aim turns the view before the start, with no clock running and nothin
   await expect(page.getByTestId('start-cue')).toBeHidden();
   await expect(page.getByTestId('result')).toBeVisible({ timeout: MS + 5000 });
   const [log] = await savedLogs(page);
-  expect(Array.from(log.t.slice(0, 3))).toEqual([0, 0, 0]);
-  expect(Array.from(log.kind.slice(0, 3))).toEqual([0, 0, 1]);
-  expect(Array.from(log.dx.slice(0, 2))).toEqual([-400, 0]);
+  // the whole wait as one move at 0, then the opening shot
+  expect(Array.from(log.t)).toEqual([0, 0]);
+  expect(Array.from(log.kind)).toEqual([0, 1]);
+  expect([log.dx[0], log.dy[0]]).toEqual([-400, 250]);
   const [saved] = (await savedSummaries(page)) as unknown as { score: number; shots: number }[];
   expect(replay(log)).toMatchObject({ score: saved.score, shots: saved.shots });
   expect(saved.shots).toBe(1);
@@ -572,6 +579,32 @@ test('countdown: 3, 2, 1 over free aim, clicks during it do nothing, then the cl
   expect(log.t[0]).toBe(0);
   const [saved] = (await savedSummaries(page)) as unknown as { shots: number }[];
   expect(saved.shots).toBe(0);
+});
+
+test('the start cue sits at the top centre, in line with the HUD, clear of the targets', async ({ page }) => {
+  const box = async (id: string) => (await page.getByTestId(id).boundingBox())!;
+  const view = page.viewportSize()!;
+  for (const start of ['first shot', 'countdown'] as const) {
+    await withStart(page, start);
+    await page.goto(SCRIPTED_URL);
+    await startRun(page);
+    await expect(page.getByTestId('start-cue')).toHaveText(start === 'countdown' ? /^[123]$/ : 'shoot');
+    const cue = await box('start-cue');
+    const hud = await box('hud');
+    const value = await box('hud-primary');
+    expect(Math.abs(cue.x + cue.width / 2 - view.width / 2), start).toBeLessThanOrEqual(1);
+    if (start === 'first shot') {
+      // on the line of the HUD's numbers, at their size
+      expect(Math.abs(cue.y + cue.height / 2 - (value.y + value.height / 2)), start).toBeLessThanOrEqual(1);
+      await expect(page.getByTestId('start-cue')).toHaveCSS('font-size', await page.getByTestId('hud-primary').evaluate((el) => getComputedStyle(el).fontSize));
+    } else {
+      // large, its top at the HUD row's
+      await expect(page.getByTestId('start-cue')).toHaveCSS('font-size', '64px');
+      expect(Math.abs(cue.y - hud.y), start).toBeLessThanOrEqual(1);
+    }
+    // in the top eighth of the view, above the arena's target area
+    expect(cue.y + cue.height, start).toBeLessThan(view.height / 8);
+  }
 });
 
 test('R and Tab while playing restart in place: the run waits again under the same lock, nothing saved', async ({ page }) => {
