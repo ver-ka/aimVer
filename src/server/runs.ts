@@ -60,9 +60,9 @@ async function logOf(gz: Uint8Array): Promise<RunLog | null> {
 
 /**
  * Judges a claimed submission and writes its run: unverified with a reason (the summary as sent), or
- * verified, maybe held, with the replayed summary. Every step may run twice for one ticket (a retry
- * past the claim's lease overtaking a slow first call): the write leaves a verified row alone, and
- * only the call that wrote the row uploads its log.
+ * verified, maybe held, with the replayed summary; 'pending' when the run is already verified by
+ * an earlier call on this ticket (a retry past the claim's lease overtaking a slow first call), which
+ * then writes, uploads and records nothing.
  */
 async function judge(
   deps: ServerDeps,
@@ -72,7 +72,7 @@ async function judge(
   ticket: Ticket,
   logGz: Uint8Array,
   userAgent: string | undefined,
-): Promise<{ result: SubmitResult; detail: unknown }> {
+): Promise<{ result: SubmitResult; detail: unknown } | 'pending'> {
   const unverified = async (reason: Reason, detail: unknown = null) => {
     await deps.store.writeRun(user, { summary, verified: false, held: false, logPath: null });
     return { result: result('unverified', reason, null, false), detail };
@@ -111,17 +111,19 @@ async function judge(
   const above = (best: number | null) => best === null || score > best;
   const path = above(allTime) || above(week) ? logPath(user, summary.id) : null;
 
-  // The row first, and the log only once it is written: a verified row left alone (a retry of this
-  // ticket got there first; the guard keeps a run id to one ticket) keeps its own log, and this call
-  // claims nothing it did not write.
+  // The row first, and the log only once it is written. A verified row is left alone: the guard keeps
+  // a run id to one ticket, so it is this ticket's own, written by an earlier call that has not
+  // finished (or stopped before finishing). That call's outcome is the one to record, so this one
+  // claims nothing and leaves the submission pending; it uploads nothing either.
   const row: RunRow = { summary: { ...v.summary, at }, verified: true, held, logPath: path };
-  if (!(await deps.store.writeRun(user, row))) return { result: result('unverified', 'ticket_used', null, false), detail: null };
+  if (!(await deps.store.writeRun(user, row))) return 'pending';
+  // The run is verified (or held) now: nothing after the write may turn that into an error.
   let logStored = false;
   if (path !== null) {
     logStored = await deps.store.putLog(path, logGz).catch(() => false);
-    if (!logStored) await deps.store.clearLog(user, summary.id);
+    if (!logStored) await deps.store.clearLog(user, summary.id).catch(() => {});
   }
-  const rank = held ? null : await deps.store.rankOf(user, board);
+  const rank = held ? null : await deps.store.rankOf(user, board).catch(() => null);
   return { result: result(held ? 'held' : 'verified', reason, rank, logStored), detail: null };
 }
 
@@ -131,9 +133,10 @@ async function judge(
  * with a summary that parses (and plays 0 to its length) and a ticket the server signed; 403 `ticket`
  * for a ticket of another player or of another board than the summary's. Then the guard: 429
  * `too_fast` or `daily_cap`; 409 `ticket_used` for a ticket already used for another run, or a run
- * already submitted under another ticket (nothing written); 503 `pending` while a first call holds the claim (retry later); 200 with the first
- * outcome for a retry of a finished one. Else the run is judged and written, the outcome recorded,
- * and 200 with it.
+ * already submitted under another ticket (nothing written); 503 `pending` while a first call holds
+ * the claim (retry later); 200 with the first outcome for a retry of a finished one. Else the run is
+ * judged and written, the outcome recorded, and 200 with it; 503 `pending`, nothing recorded, when an
+ * earlier call on the ticket already verified the run but has not recorded its outcome.
  */
 export async function handleSubmit(
   deps: ServerDeps,
@@ -171,13 +174,15 @@ export async function handleSubmit(
 
   // The claim is finished whatever happens: a judge that throws leaves the run unverified (`error`)
   // rather than pending, so a retry is answered from the record instead of failing the same way.
-  let judged: { result: SubmitResult; detail: unknown };
+  // Only a throw before a verified write lands here: judge catches everything after it.
+  let judged: { result: SubmitResult; detail: unknown } | 'pending';
   try {
     judged = await judge(deps, user, profile.banned, summary, ticket, logGz, userAgent);
   } catch (e) {
     await deps.store.writeRun(user, { summary, verified: false, held: false, logPath: null }).catch(() => false);
     judged = { result: result('unverified', 'error', null, false), detail: { error: e instanceof Error ? e.message : String(e) } };
   }
+  if (judged === 'pending') return { status: 503, body: { error: 'pending' } };
   await deps.store.finish(ticket.id, judged.result, judged.detail);
   // The first outcome recorded is the answer: a call overtaken by a retry of its ticket gives the same one.
   return { status: 200, body: (await deps.store.outcome(ticket.id)) ?? judged.result };

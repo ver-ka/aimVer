@@ -274,22 +274,22 @@ describe('handleSubmit', () => {
     expect(await submit(s)).toEqual(done);
   });
 
-  it('a retry that overtakes a first call which wrote the run but never finished claims nothing it did not write', async () => {
+  it('a retry that overtakes a first call which verified the run but has not finished leaves the claim pending', async () => {
     const s = await played();
     expect(await submit(s)).toMatchObject({ status: 200 });
-    // As if the first call had stopped after its write, before finishing: a retry past the lease judges again.
+    // As if the first call were still at work after its write (or had stopped there): a retry past the lease judges again.
     state.submissions[0].outcome = null;
     elapse(SUBMIT_LEASE_MS);
     const before = snapshot();
-    expect(await submit(s)).toEqual(unverified('ticket_used'));
+    expect(await submit(s)).toEqual({ status: 503, body: { error: 'pending' } });
+    // Nothing written, uploaded or recorded: the claim stays pending (renewed by the guard) for the first call to finish.
     expect(state.runs).toEqual(before.runs);
     expect(state.logs).toEqual(before.logs);
-    // The claim is finished: the next retry is answered from the record.
-    expect(state.submissions[0].outcome).toEqual(unverified('ticket_used').body);
-    expect(await submit(s)).toEqual(unverified('ticket_used'));
+    expect(state.submissions[0].outcome).toBeNull();
+    expect(await submit(s)).toEqual({ status: 503, body: { error: 'pending' } });
   });
 
-  it('a retry overtaken by its first call finishing answers the first outcome', async () => {
+  it('a retry overtaken by its first call finishing gets the first outcome next time', async () => {
     const s = await played();
     const first = await submit(s);
     state.submissions[0].outcome = null;
@@ -300,6 +300,7 @@ describe('handleSubmit', () => {
       await store.finish(s.ticket.id, first.body as SubmitResult, null);
       return write(user, row);
     };
+    expect(await submit(s)).toEqual({ status: 503, body: { error: 'pending' } });
     expect(await submit(s)).toEqual(first);
   });
 
@@ -352,9 +353,41 @@ describe('handleSubmit', () => {
     const guard = store.guard.bind(store);
     store.guard = async (user, ticketId) => (await guard(user, ticketId, crypto.randomUUID()), 'ok');
     const higher = await played(honest(12), { id: x.summary.id });
-    expect(await submit(higher)).toEqual(unverified('ticket_used'));
+    expect(await submit(higher)).toEqual({ status: 503, body: { error: 'pending' } });
     expect(state.logs).toEqual(before.logs);
     expect(state.runs).toEqual(before.runs);
+    expect(state.submissions.find((x) => x.ticketId === higher.ticket.id)?.outcome).toBeNull();
+  });
+
+  it('a rank read that throws after the write still answers verified, without a rank', async () => {
+    store.rankOf = async () => {
+      throw new Error('boom');
+    };
+    const s = await played();
+    const done = { status: 200, body: { status: 'verified', reason: null, rank: null, total: null, logStored: true } };
+    expect(await submit(s)).toEqual(done);
+    expect(mine(s.summary.id)).toMatchObject({ verified: true, logPath: logPath(ME, s.summary.id) });
+    expect(state.submissions[0].outcome).toEqual(done.body);
+  });
+
+  it('a path clear that throws after a failed upload still answers verified, the log not stored', async () => {
+    store.putLog = async () => false;
+    store.clearLog = async () => {
+      throw new Error('boom');
+    };
+    const s = await played();
+    expect(await submit(s)).toEqual({ status: 200, body: { status: 'verified', reason: null, rank: 1, total: 1, logStored: false } });
+    expect(mine(s.summary.id)?.verified).toBe(true);
+    expect(state.submissions[0].outcome?.status).toBe('verified');
+  });
+
+  it('a held run stays held when a step after its write throws', async () => {
+    store.putLog = async () => false;
+    store.clearLog = async () => {
+      throw new Error('boom');
+    };
+    const s = await played(perfectRun(runCfg('gridshot', 15000, 50), 50));
+    expect(await submit(s)).toEqual({ status: 200, body: { status: 'held', reason: 'inhuman:reaction', rank: null, total: null, logStored: false } });
   });
 
   it('a judge that throws leaves the run unverified (error) and the claim finished', async () => {
