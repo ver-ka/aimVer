@@ -59,10 +59,15 @@ export async function firstShot(page: Page): Promise<void> {
   await page.evaluate(() => window.__aimverInput!.emitDown(performance.now()));
 }
 
-/** Waits until a run or playlist step is waiting for its first shot, then fires it. */
+/**
+ * Waits until a run or playlist step is waiting for its first shot, fires it, then waits until a frame
+ * has seen the clock start (the cue empties), so a call straight after cannot take this step's stale
+ * `shoot` for the next step's and fire into the running step.
+ */
 export async function firstShotWhenWaiting(page: Page, timeout = 10000): Promise<void> {
   await expect(page.getByTestId('start-cue')).toHaveText('shoot', { timeout });
   await firstShot(page);
+  await expect(page.getByTestId('start-cue')).not.toHaveText('shoot');
 }
 
 /** Stores the default settings with this start before every page load of the test. */
