@@ -125,6 +125,21 @@ What makes it aimver's and not a copy:
 4. **Cross-engine replay.** A submitted run whose replay does not match exactly is not ranked (kept as an unverified summary), with the mismatch recorded server-side for the owner. A determinism test replays fixture logs in Playwright WebKit and Firefox and compares every result with Node's; if any engine differs, the builder reports it and that engine's runs simply do not rank — the simulation is not changed in this project.
 5. **Supabase project and OAuth.** The owner is creating the project and putting keys in `.env.local`. The build runs against the fake backend first; live steps (migrations, the smoke test, OAuth on the test site) run once the keys exist. Redirect allow-list: the Netlify test site, `http://localhost:3000`, `http://localhost:3100`, and later `https://aimver.gg`. The build ends with a written, step-by-step setup checklist for the owner covering the Discord, Google and GitHub OAuth apps, Netlify environment variables, and the scheduled cleanup.
 
+## Additions (2026-12-04, owner: "add the your week strip too", "make sure you can add banners", banners: "Both")
+
+### Your week (home)
+- Signed in only; signed-out home is unchanged. A compact strip above the drill cards: runs this week, time played this week, drills played this week, days active this week (UTC week from Monday, as the boards), and the player's best placements (e.g. `#3 gridshot 30 s`), plus `new best` count this week when there is one.
+- Built from local history (the IndexedDB runs, which the account pull fills) and the ranks the home cards already read. Home never waits on the network; the strip renders local numbers at once and ranks fill in.
+- Labels and numbers only.
+
+### Profile banners
+- A wide banner across the top of `/u/<handle>` (behind or above the header card), chosen on the account page.
+- **Built-in banners:** a set of aimver-made banners drawn in code (SVG or CSS: patterns, gradients, drill-themed motifs in One Dark tokens). No image files from third parties. Default: none (the plain card).
+- **Unlockable banners:** earned by placement, e.g. `podium` (holds a top-3 all-time rank on any board), `top 10`, and one per drill for a #1. A player may select one only while they qualify; the profile read enforces it at display time (a banner whose condition no longer holds shows as the default), so the selection cannot be forged.
+- **Custom upload:** PNG, JPEG or WebP only (no SVG, no GIF), at most 1 MB and at most 3000×1000 px, stored in a public Supabase Storage bucket `banners` at `<uid>/banner.<ext>` (one per player, replaced on upload), written only by the owner under a storage policy, bucket `allowed_mime_types` and `file_size_limit` enforced. Shown with `object-fit: cover`, decorative (`alt=""`).
+- **Moderation:** `profiles.banner_hidden` (owner-only flag in the dashboard, like `banned`) hides a custom banner everywhere; the player sees their banner as `hidden`. The owner checklist documents it.
+- The share card (OG image) uses built-in and unlocked banners; custom uploads are not drawn into the OG image (no third-party image decoding on the server).
+
 ## Left to the builder
 - Exact table, view, index and policy shapes; whether boards are views or a maintained table.
 - The fake backend's shape and the client interface it shares with Supabase.

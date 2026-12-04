@@ -1230,6 +1230,43 @@
 
 ---
 
+## Additions (owner, 2026-12-04) — run after Task 22, before Task 23
+
+Spec: the section "Additions (2026-12-04 …)" in the design doc. Same Global Constraints.
+
+### Task 26: Your week strip on home
+
+**Files:** create `src/app/components/WeekStrip.tsx`, `src/app/home/week.ts` (+ `week.test.ts`); modify `src/app/page.tsx`, `src/app/ui.css`; e2e in `e2e/boards.spec.ts` or a new `e2e/home.spec.ts`.
+
+**Interfaces:** `weekStats(runs: RunSummary[], now: number): { runs: number; playedMs: number; drills: number; days: number; newBests: number }` — pure; UTC week from `periodStart('week', now)`; `playedMs` uses `endedAtMs ?? durationMs`; `newBests` counts runs this week that were a local best on their board at the time they were played (current-rules, non-playlist). Placements come from the ranks `useRanks` already reads (best ones, e.g. top 3 by rank).
+
+- [ ] Unit tests: week boundary (Sunday 23:59 UTC vs Monday 00:00), clusters played time, playlist runs counted in runs/time but not in new bests, older rules excluded from new bests, empty week → zeros.
+- [ ] Strip renders only when signed in, from local history at once (no network wait); placements fill in when ranks arrive; hidden entirely signed out (signed-out home unchanged, e2e asserts no strip). Refreshes on `pulled` and after a saved run.
+- [ ] Screens 1440/390 via SCREENS; labels and numbers only.
+
+### Task 27: Built-in and unlockable profile banners
+
+**Files:** create `src/account/banners.ts` (+ test), `src/app/u/parts/Banner.tsx`, migration `supabase/migrations/20261204000007_banners.sql` (+ tests in `supabase/tests/`); modify profiles read path (SQL `profile_page`, fake, Supabase adapter mapping, `Profile` type), `src/account/profile.ts` (field rules), the account editor (banner picker), the profile page header, the OG image.
+
+**Interfaces:** `BANNERS: readonly BannerDef[]` with `{ id: string; kind: 'builtin' | 'unlock'; unlock?: { kind: 'podium' | 'top10' | 'first'; drill?: DrillId } }`; `profiles.banner text null` (id from the built-in/unlock list, or `'custom'`), `profiles.banner_hidden boolean not null default false` (service-role only, like `banned`). `profile_page` returns `banner` = the stored id only when allowed (built-in always; unlock only while the condition holds per `board_ranked`; `'custom'` only when an upload exists and `banner_hidden` is false), else null. Client update grant gains `banner` (check: in the id list or `'custom'`).
+
+- [ ] Banners drawn in code (SVG/CSS), at least 8 built-in and the unlockables (podium, top10, one `first` per drill); One Dark tokens; they read well behind the header on both widths.
+- [ ] Display-time enforcement tested in PGlite and the fake (a podium banner on a player who drops to #4 shows default).
+- [ ] Picker on the account page: shows built-ins, unlockables (locked ones visible but not selectable, labelled `locked`), and `custom` (Task 28). Labels only.
+- [ ] OG image draws built-in and unlocked banners.
+
+### Task 28: Custom banner upload
+
+**Files:** migration `supabase/migrations/20261204000008_banner_bucket.sql` (bucket `banners`, public read, `file_size_limit` 1 MB, `allowed_mime_types` png/jpeg/webp, insert/update/delete policies only for `(storage.foldername(name))[1] = auth.uid()::text` and name `banner.(png|jpg|webp)`), Backend `uploadBanner(file: Blob): Res<{ url }, 'invalid' | 'too_large' | 'offline' | 'failed'>` and `removeBanner()` in both backends, the picker's upload control, the profile header.
+
+- [ ] Client validates type by magic bytes (not just the extension/MIME), size ≤ 1 MB, dimensions ≤ 3000×1000 (decode via `createImageBitmap`), before upload; server/bucket enforce type and size again.
+- [ ] One file per player; re-upload replaces; delete account removes it (extend `handleDelete`/`deleteUser`).
+- [ ] `banner_hidden` hides it everywhere; the owner's own account page shows `hidden`. Document the flag in the owner checklist (Task 24).
+- [ ] Never SVG/GIF; `alt=""`; `object-fit: cover`; no URL from user input — the URL is built from the uid.
+- [ ] Storage policy tests in PGlite with the faithful storage stub.
+
+---
+
 ## Spec coverage
 
 | Spec section | Tasks |
