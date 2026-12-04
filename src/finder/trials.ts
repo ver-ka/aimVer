@@ -1,6 +1,6 @@
-import { throughputOf } from '../sim/fitts';
 import type { RunLog } from '../sim/log';
 import { FinderBlock, type BlockConfig, type BlockResult, type BlockTrials } from './block';
+import { finderThroughput } from './throughput';
 
 /** A block's (or warm-up's) input log, in the same format as a run's. */
 export type BlockLog = RunLog<BlockConfig>;
@@ -45,10 +45,10 @@ export function blockTrials(log: BlockLog): ExtractedBlock {
 
 type ScoredTrials = Pick<BlockTrials, 'count' | 'distanceDeg' | 'mtMs' | 'errDeg'>;
 
-/** Effective throughput (bits/s, `throughputOf`) over the trials after the first `unscored`; 0 below two. */
+/** Effective throughput (bits/s, `finderThroughput`) over the trials after the first `unscored`; 0 below two. */
 export function scoredThroughput(tr: ScoredTrials, unscored: number): number {
   const k = Math.min(Math.max(0, unscored), tr.count);
-  return throughputOf(tr.count - k, tr.distanceDeg.subarray(k), tr.mtMs.subarray(k), tr.errDeg.subarray(k));
+  return finderThroughput(tr.count - k, tr.distanceDeg.subarray(k), tr.mtMs.subarray(k), tr.errDeg.subarray(k));
 }
 
 /** Misses among the trials after the first `unscored`. */

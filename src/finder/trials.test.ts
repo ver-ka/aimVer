@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LogWriter, anglesTo } from '../sim';
-import { throughputOf } from '../sim/fitts';
+import { finderThroughput } from './throughput';
 import { FinderBlock, blockConfig, warmupConfig, type BlockConfig } from './block';
 import { blockTrials, scoredMisses, scoredThroughput } from './trials';
 
@@ -117,13 +117,13 @@ describe('per-trial extraction', () => {
 });
 
 describe('block throughput', () => {
-  it('is throughputOf over the trials after the first K', () => {
+  it('is finderThroughput over the trials after the first K', () => {
     const cfg = blockConfig(9, K);
     const { log } = playLogged(cfg, cfg.flicks, (i) => 0.05 * ((i * 7) % 11) - 0.25);
     const tr = blockTrials(log).trials;
     const k = cfg.unscored;
     const n = tr.count - k;
-    const expected = throughputOf(n, tr.distanceDeg.subarray(k), tr.mtMs.subarray(k), tr.errDeg.subarray(k));
+    const expected = finderThroughput(n, tr.distanceDeg.subarray(k), tr.mtMs.subarray(k), tr.errDeg.subarray(k));
     expect(scoredThroughput(tr, k)).toBe(expected);
     expect(expected).toBeGreaterThan(0);
     // The unscored flicks change nothing.
