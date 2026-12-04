@@ -1,15 +1,43 @@
 'use client';
 
 import { useLayoutEffect, useRef, useState, type ReactElement } from 'react';
-import { heatmapMonths, type HeatCell } from '../logic';
+import { heatmapMonths, type HeatCell, type Part } from '../logic';
+import { Failed } from './Failed';
 
 /**
  * Runs per UTC day over the last 52 weeks, a column per week (Monday on top), five shades. Hovering
- * a day shows its date and runs in the corner where the year's total sits.
+ * a day shows its date and runs in the corner where the year's total sits. A failed read says so.
  */
-export function Heatmap({ cells }: { cells: readonly HeatCell[] }): ReactElement {
+export function Heatmap({ part, onRetry }: { part: Part<HeatCell[]>; onRetry: () => void }): ReactElement {
   const [on, setOn] = useState<HeatCell | null>(null);
-  const total = cells.reduce((t, c) => t + c.runs, 0);
+  const cells = part.state === 'ok' ? part.data : null;
+  const total = cells?.reduce((t, c) => t + c.runs, 0) ?? 0;
+  return (
+    <section className="pf-activity" data-testid="profile-activity">
+      <div className="pf-hrow">
+        <h2 className="pf-h">activity</h2>
+        {cells && (
+          <span className="pf-readout" data-testid="heatmap-readout">
+            {on === null ? (
+              <>
+                <b>{total}</b> runs
+              </>
+            ) : (
+              <>
+                {on.day} <b>{on.runs}</b> {on.runs === 1 ? 'run' : 'runs'}
+              </>
+            )}
+          </span>
+        )}
+      </div>
+      {part.state === 'loading' && <span className="pf-dim">–</span>}
+      {part.state === 'failed' && <Failed onRetry={onRetry} testId="activity-failed" />}
+      {cells && <Year cells={cells} total={total} onShow={setOn} />}
+    </section>
+  );
+}
+
+function Year({ cells, total, onShow }: { cells: readonly HeatCell[]; total: number; onShow: (c: HeatCell | null) => void }): ReactElement {
   const months = heatmapMonths(cells);
   const box = useRef<HTMLDivElement>(null);
   // On a narrow screen the year scrolls sideways inside its box: open on the latest weeks, and go
@@ -26,22 +54,9 @@ export function Heatmap({ cells }: { cells: readonly HeatCell[] }): ReactElement
     return () => ro.disconnect();
   }, []);
   return (
-    <section className="pf-activity" data-testid="profile-activity">
-      <div className="pf-hrow">
-        <h2 className="pf-h">activity</h2>
-        <span className="pf-readout" data-testid="heatmap-readout">
-          {on === null ? (
-            <>
-              <b>{total}</b> runs
-            </>
-          ) : (
-            <>
-              {on.day} <b>{on.runs}</b> {on.runs === 1 ? 'run' : 'runs'}
-            </>
-          )}
-        </span>
-      </div>
-      <div className="pf-heat" ref={box}>
+    <>
+      {/* Focusable, so a keyboard can scroll it where it overflows. */}
+      <div className="pf-heat" ref={box} tabIndex={0} role="region" aria-label="activity year">
         <div className="pf-heatin">
           <div className="pf-months" aria-hidden="true">
             {months.map((m) => (
@@ -50,14 +65,14 @@ export function Heatmap({ cells }: { cells: readonly HeatCell[] }): ReactElement
               </span>
             ))}
           </div>
-          <div className="pf-days" role="img" aria-label="activity" onPointerLeave={() => setOn(null)}>
+          <div className="pf-days" role="img" aria-label={`activity ${total} runs`} onPointerLeave={() => onShow(null)}>
             {cells.map((c) => (
               <span
                 key={c.day}
                 className={`pf-d pf-l${c.level}`}
                 data-testid="heatmap-day"
                 style={{ gridColumn: c.col + 1, gridRow: c.row + 1 }}
-                onPointerEnter={() => setOn(c)}
+                onPointerEnter={() => onShow(c)}
               />
             ))}
           </div>
@@ -70,6 +85,6 @@ export function Heatmap({ cells }: { cells: readonly HeatCell[] }): ReactElement
         ))}
         <span>more</span>
       </div>
-    </section>
+    </>
   );
 }

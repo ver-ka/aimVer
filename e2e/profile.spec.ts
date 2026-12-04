@@ -1,8 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import path from 'node:path';
 import type { FakeState } from '../src/account/fake/state';
-import { timeLabel } from '../src/app/history/logic';
-import { heatmapCells, setupRows } from '../src/app/u/logic';
+import { formatCm360 } from '../src/app/settings/logic';
+import { heatmapCells, playedLabel, setupRows } from '../src/app/u/logic';
 import { asPlayer, fakeState, fixture, signedIn, useFake } from './account';
 import { noSentences } from './helpers';
 
@@ -40,10 +40,15 @@ test.describe('profile', () => {
     await expect(page.getByTestId('profile-head').getByRole('img', { name: 'us' })).toHaveAttribute('src', '/flags/us.svg');
     await expect(page.getByTestId('profile-runs')).toHaveText(String(mine.length));
     const playedMs = mine.reduce((t, r) => t + Math.round(r.summary.endedAtMs ?? r.summary.durationMs), 0);
-    await expect(page.getByTestId('profile-time')).toHaveText(timeLabel(playedMs));
+    await expect(page.getByTestId('profile-time')).toHaveText(playedLabel(playedMs));
+    expect(playedLabel(playedMs)).toMatch(/^\d+:\d{2}:\d{2}$/);
     await expect(page.getByTestId('profile-drills')).toHaveText(String(new Set(mine.map((r) => r.summary.drill)).size));
     await expect(page.getByTestId('profile-joined')).toHaveText(`joined ${demo.createdAt.slice(0, 10)}`);
     await expect(page.getByTestId('profile-bio')).toHaveText('low sens tracking main');
+    // demo is 3rd or better on gridshot 30 s: the head names a placement at least that good.
+    await expect(page.getByTestId('profile-placement')).toHaveText(/^#[123] [a-z]+ (\d+ s|150 kills)$/);
+    // The flag is beside the handle's heading, not in it.
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('demo');
 
     const hrefs = {
       x: 'https://x.com/demo_aim',
@@ -55,18 +60,18 @@ test.describe('profile', () => {
     };
     const socials = page.getByTestId('profile-socials');
     for (const [p, href] of Object.entries(hrefs)) {
-      const link = socials.getByRole('link', { name: p, exact: true });
+      const link = socials.getByRole('link', { name: p === 'website' ? 'website example.com' : p, exact: true });
       await expect(link).toHaveAttribute('href', href);
       await expect(link).toHaveAttribute('target', '_blank');
       const rel = (await link.getAttribute('rel'))!.split(' ');
       for (const token of ['noopener', 'noreferrer', 'nofollow', 'ugc']) expect(rel).toContain(token);
     }
-    await expect(socials.getByRole('link', { name: 'website' })).toHaveText('example.com');
+    await expect(socials.getByRole('link', { name: 'website example.com' })).toHaveText('example.com');
     await expect(socials.getByRole('link')).toHaveCount(6);
     const discord = page.getByTestId('social-discord');
     await expect(discord).toContainText('demo.aim');
     await expect(discord.locator('a')).toHaveCount(0);
-    await expect(discord.getByRole('button', { name: 'copy' })).toBeVisible();
+    await expect(discord.getByRole('button', { name: 'copy discord' })).toHaveText('copy');
 
     const setup = page.getByTestId('profile-setup');
     const rows = Object.fromEntries(setupRows(demo.setup, demo.finder).map((r) => [r.label, r.value]));
@@ -76,13 +81,25 @@ test.describe('profile', () => {
     for (const label of ['mouse', 'dpi', 'finder']) await expect(setup.getByTestId(`setup-${label}`)).toHaveText(`${label}${rows[label]}`);
     await expect(setup.getByTestId('setup-finder')).toHaveText(/^finder\d+\.\d found$/);
 
-    await expect(page.getByTestId('best-gridshot-30000')).toHaveText(/^\d+#\d+ top \d+%\d{4}-\d{2}-\d{2}$/);
-    await expect(page.getByTestId('best-clusters')).not.toHaveText('-');
+    // A cell is the score and the rank; hover shows the board, top n% and the day in the readout.
+    const cell = page.getByTestId('best-gridshot-30000');
+    await expect(cell).toHaveText(/^\d+#[123]$/);
+    await expect(page.getByTestId('bests-readout')).toHaveText('');
+    await cell.hover();
+    await expect(page.getByTestId('bests-readout')).toHaveText(/^gridshot 30 stop \d+%\d{4}-\d{2}-\d{2}$/);
+    await page.getByTestId('best-clusters').locator('a, [tabindex="0"]').focus();
+    await expect(page.getByTestId('bests-readout')).toHaveText(/^clusters 150 kills(top \d+%)?\d{4}-\d{2}-\d{2}$/);
+    await expect(page.getByTestId('profile-bests').getByRole('columnheader', { name: '30 s' })).toBeVisible();
+    await expect(page.getByTestId('profile-bests').getByRole('rowheader', { name: 'gridshot' })).toBeVisible();
 
     await expect(page.getByTestId('heatmap-day')).toHaveCount(heatmapCells([], new Date()).length);
     await expect(page.getByTestId('hist-graph').locator('svg')).toBeVisible();
 
     await expect(page.getByTestId('recent-row')).toHaveCount(10);
+    // Every run here is at the setup card's cm/360: no cm/360 column.
+    expect(new Set(mine.map((r) => formatCm360(r.summary.cm360)))).toEqual(new Set([formatCm360(demo.setup!.cm360)]));
+    await expect(page.getByTestId('profile-recent').getByRole('columnheader', { name: 'cm/360' })).toHaveCount(0);
+    await expect(page.getByTestId('profile-recent').getByRole('columnheader')).toHaveText(['score', 'unit', 'drill', 'acc', 'date']);
     const newest = [...mine].filter((r) => !r.held && !r.hidden).sort((a, b) => Date.parse(b.summary.at) - Date.parse(a.summary.at)).slice(0, 10);
     const logged = newest.filter((r) => r.logPath !== null);
     const links = page.getByTestId('recent-open');
@@ -99,10 +116,12 @@ test.describe('profile', () => {
     await useFake(page, fixture());
     await open(page, 'empty');
     await expect(page.getByTestId('profile-runs')).toHaveText('0');
-    await expect(page.getByTestId('profile-time')).toHaveText('0:00');
+    await expect(page.getByTestId('profile-time')).toHaveText('0:00:00');
+    await expect(page.getByTestId('profile-placement')).toHaveCount(0);
     await expect(page.getByTestId('profile-drills')).toHaveText('0');
-    await expect(page.getByTestId('best-gridshot-30000')).toHaveText('-');
-    await expect(page.getByTestId('best-clusters')).toHaveText('-');
+    // No bests: one dash, not a grid of them.
+    await expect(page.getByTestId('profile-bests')).toHaveText('bests-');
+    await expect(page.getByTestId('heatmap-day')).toHaveCount(heatmapCells([], new Date()).length);
     await expect(page.getByTestId('profile-recent')).toHaveText('recent-');
     await expect(page.getByTestId('profile-progress')).toHaveCount(0);
     await expect(page.getByTestId('profile-setup')).toHaveCount(0);
@@ -121,10 +140,71 @@ test.describe('profile', () => {
     await useFake(page, state);
     await open(page, 'DEMO');
     await expect(page.getByTestId('profile-handle')).toHaveText('demo');
+    await expect(page).toHaveTitle('demo · aimver');
     for (const h of ['nobody', banned]) {
       await page.goto(`/u/${h}`);
-      await expect(profile(page)).toHaveText('not found');
+      await expect(profile(page).getByRole('heading')).toHaveText('not found');
     }
+    await expect(profile(page).getByRole('link', { name: 'boards' })).toHaveAttribute('href', '/leaderboards');
+    await expect(profile(page).getByRole('link', { name: 'home' })).toHaveAttribute('href', '/');
+    await noSentences(page, 'profile');
+  });
+
+  test('a malformed handle is not found without a lookup, and never in the title', async ({ page }) => {
+    await useFake(page, fixture());
+    for (const h of ['ab', '%3Cimg%20src%3Dx%3E', 'd%C4%B1mo', 'a'.repeat(17)]) {
+      await page.goto(`/u/${h}`);
+      await expect(profile(page).getByRole('heading')).toHaveText('not found');
+      await expect(page).toHaveTitle('aimver');
+    }
+    // Even offline: no read is made for it.
+    await page.evaluate(() => window.__aimverFake!.set({ offline: true }));
+    await page.goto('/u/ab');
+    await expect(profile(page).getByRole('heading')).toHaveText('not found');
+  });
+
+  test('a section that fails says so in place, and retries alone', async ({ page }) => {
+    await useFake(page, { ...fixture(), failing: ['bests', 'recent'] });
+    await open(page, 'demo');
+    await expect(page.getByTestId('bests-failed')).toHaveText('failedretry');
+    await expect(page.getByTestId('recent-failed')).toBeVisible();
+    await expect(page.getByTestId('profile-bests').getByText('-', { exact: true })).toHaveCount(0);
+    // The rest of the page stands; with no bests there is no graph.
+    await expect(page.getByTestId('heatmap-day').first()).toBeVisible();
+    await expect(page.getByTestId('profile-setup')).toBeVisible();
+    await expect(page.getByTestId('profile-progress')).toHaveCount(0);
+    await expect(profile(page).getByRole('heading', { level: 1 })).toHaveText('demo');
+
+    await page.evaluate(() => window.__aimverFake!.set({ failing: ['recent'] }));
+    await page.getByTestId('bests-failed').getByRole('button', { name: 'retry' }).click();
+    await expect(page.getByTestId('best-gridshot-30000')).toHaveText(/^\d+#\d+$/);
+    await expect(page.getByTestId('profile-progress')).toBeVisible();
+    await expect(page.getByTestId('recent-failed')).toBeVisible();
+    await page.evaluate(() => window.__aimverFake!.set({ failing: [] }));
+    await page.getByTestId('recent-failed').getByRole('button', { name: 'retry' }).click();
+    await expect(page.getByTestId('recent-row')).toHaveCount(10);
+
+    await page.evaluate(() => window.__aimverFake!.set({ failing: ['activity', 'series'] }));
+    await page.reload();
+    await expect(page.getByTestId('activity-failed')).toBeVisible();
+    await expect(page.getByTestId('heatmap-day')).toHaveCount(0);
+    await expect(page.getByTestId('progress-failed')).toHaveText('failedretry');
+    await page.evaluate(() => window.__aimverFake!.set({ failing: [] }));
+    await page.getByTestId('progress-failed').getByRole('button', { name: 'retry' }).click();
+    await expect(page.getByTestId('hist-graph').locator('svg')).toBeVisible();
+    await page.getByTestId('activity-failed').getByRole('button', { name: 'retry' }).click();
+    await expect(page.getByTestId('heatmap-day')).toHaveCount(heatmapCells([], new Date()).length);
+  });
+
+  test('a section read that is offline takes the page offline', async ({ page }) => {
+    await useFake(page, fixture());
+    await open(page, 'demo');
+    await page.evaluate(() => window.__aimverFake!.set({ failing: ['bests'] }));
+    await page.reload();
+    await expect(page.getByTestId('bests-failed')).toBeVisible();
+    await page.evaluate(() => window.__aimverFake!.set({ failing: [], offline: true }));
+    await page.getByTestId('bests-failed').getByRole('button', { name: 'retry' }).click();
+    await expect(profile(page).getByRole('heading')).toHaveText('offline');
   });
 
   test('a renamed handle', async ({ page }) => {
@@ -136,7 +216,7 @@ test.describe('profile', () => {
     await page.getByTestId('account').getByRole('button', { name: 'save' }).click();
     await expect(nav(page).getByRole('link', { name: 'demo_two' })).toHaveAttribute('href', '/u/demo_two');
     await page.goto('/u/demo');
-    await expect(profile(page)).toHaveText('not found');
+    await expect(profile(page).getByRole('heading')).toHaveText('not found');
     await open(page, 'demo_two');
     await expect(page.getByTestId('profile-handle')).toHaveText('demo_two');
     await expect(nav(page).getByRole('link', { name: 'demo_two' })).toHaveAttribute('href', '/u/demo_two');
@@ -181,6 +261,19 @@ test.describe('profile', () => {
     await open(page, owner);
     await expect(page.getByTestId('recent-row').first()).toBeVisible();
     await expect(page.getByTestId('profile-recent')).not.toContainText('held');
+  });
+
+  test('signing out on one\'s own profile reads it again', async ({ page }) => {
+    const state = fixture();
+    const owner = heldOwner(state);
+    await useFake(page, asPlayer(state, owner));
+    await open(page, owner);
+    await expect(page.getByTestId('recent-row').filter({ hasText: 'held' })).toHaveCount(1);
+    await nav(page).getByRole('button', { name: 'menu' }).click();
+    await nav(page).getByRole('button', { name: 'sign out' }).click();
+    await expect(profile(page).getByRole('button', { name: 'copy link' })).toHaveCount(0);
+    await expect(page.getByTestId('profile-recent')).not.toContainText('held');
+    await expect(page.getByTestId('recent-row').first()).toBeVisible();
   });
 
   test('discord copies its username', async ({ page, context }) => {
@@ -251,9 +344,13 @@ test.describe('screens', () => {
     await open(page, 'empty');
     await shoot(page, 'empty');
     await page.goto('/u/nobody');
-    await expect(profile(page)).toHaveText('not found');
+    await expect(profile(page).getByRole('heading')).toHaveText('not found');
     await shoot(page, 'not-found');
-    await page.evaluate(() => window.__aimverFake!.set({ offline: true }));
+    await page.evaluate(() => window.__aimverFake!.set({ failing: ['bests', 'recent'] }));
+    await open(page, 'demo');
+    await expect(page.getByTestId('bests-failed')).toBeVisible();
+    await shoot(page, 'section-failed');
+    await page.evaluate(() => window.__aimverFake!.set({ failing: [], offline: true }));
     await page.goto('/u/demo');
     await expect(profile(page).getByRole('button', { name: 'retry' })).toBeVisible();
     await shoot(page, 'offline');

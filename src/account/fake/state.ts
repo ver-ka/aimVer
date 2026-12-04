@@ -39,10 +39,12 @@ export interface FakeState {
   skewMs: number;
   /** Rows per pull page. */
   pageCap: number;
+  /** Public reads named here (`bests`, `activity`, `recent`, `series`) answer `failed`: for browser tests of one section failing. */
+  failing: string[];
 }
 
 export function emptyState(): FakeState {
-  return { session: null, users: [], profiles: [], runs: [], docs: [], logs: {}, logsAt: {}, submissions: [], reuses: [], mints: [], offline: false, delayMs: 0, skewMs: 0, pageCap: 1000 };
+  return { session: null, users: [], profiles: [], runs: [], docs: [], logs: {}, logsAt: {}, submissions: [], reuses: [], mints: [], offline: false, delayMs: 0, skewMs: 0, pageCap: 1000, failing: [] };
 }
 
 // The board rule over the state, which the fake's reads and its server store (server.ts) share.

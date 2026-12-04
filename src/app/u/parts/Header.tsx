@@ -2,11 +2,11 @@
 
 import Link from 'next/link';
 import type { ReactElement, ReactNode } from 'react';
-import type { ProfilePage } from '../../../account/backend';
+import type { BestRow, ProfilePage } from '../../../account/backend';
 import { utcDay } from '../../../account/periods';
 import { Avatar } from '../../components/Avatar';
 import { Flag } from '../../components/Flag';
-import { timeLabel } from '../../history/logic';
+import { boardLabel, playedLabel } from '../logic';
 import { CopyButton } from './Socials';
 
 /** A dim label over a big number. */
@@ -21,19 +21,22 @@ function Num({ label, value, testId }: { label: string; value: string; testId: s
 
 /**
  * The profile's head: avatar, handle, flag and joined date; the three numbers (runs, time played,
- * drills played); on one's own profile `copy link` and `edit`. `about` (socials and bio) sits under it.
+ * drills played) with the best all-time placement beside them when ranked; on one's own profile
+ * `copy link` and `edit`. `about` (bio and socials) sits under it.
  */
-export function Header({ page, own, about }: { page: ProfilePage; own: boolean; about: ReactNode }): ReactElement {
+export function Header({ page, own, placement, about }: { page: ProfilePage; own: boolean; placement: BestRow | null; about: ReactNode }): ReactElement {
   const p = page.profile;
   return (
     <section className="pf-head" data-testid="profile-head">
       <div className="pf-id">
         <Avatar handle={p.handle} url={p.avatarUrl} size={72} />
         <div className="pf-who">
-          <h1 className="pf-handle">
-            <span data-testid="profile-handle">{p.handle}</span>
+          <div className="pf-name">
+            <h1 className="pf-handle" data-testid="profile-handle">
+              {p.handle}
+            </h1>
             <Flag code={p.country} />
-          </h1>
+          </div>
           <div className="pf-meta">
             <span data-testid="profile-joined">joined {utcDay(p.createdAt)}</span>
             {own && (
@@ -48,8 +51,13 @@ export function Header({ page, own, about }: { page: ProfilePage; own: boolean; 
         </div>
       </div>
       <div className="pf-nums" data-testid="profile-numbers">
+        {placement && (
+          <span className={placement.rank <= 3 ? 'pf-chip pf-podium' : 'pf-chip'} data-testid="profile-placement">
+            <b>#{placement.rank}</b> {boardLabel(placement.board)}
+          </span>
+        )}
         <Num label="runs" value={String(page.runs)} testId="profile-runs" />
-        <Num label="time" value={timeLabel(page.playedMs)} testId="profile-time" />
+        <Num label="time" value={playedLabel(page.playedMs)} testId="profile-time" />
         <Num label="drills" value={String(page.drills)} testId="profile-drills" />
       </div>
       {about}

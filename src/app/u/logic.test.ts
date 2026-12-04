@@ -3,7 +3,8 @@ import type { BestRow } from '../../account/backend';
 import { BOARDS, type Board } from '../../account/boards';
 import { getGame, sensFromCm360, formatSens } from '../../sens';
 import { CLUSTERS_CAP_MS } from '../../sim';
-import { bestsGrid, heatmapCells, heatmapMonths, heatmapSince, setupRows } from './logic';
+import type { RecentRow } from '../../account/backend';
+import { bestPlacement, bestsGrid, boardLabel, firstBoard, heatmapCells, heatmapMonths, heatmapSince, playedLabel, setupRows, topLabel } from './logic';
 
 // 2026-12-04 is a Friday.
 const FRIDAY = new Date('2026-12-04T15:30:00.000Z');
@@ -52,6 +53,35 @@ describe('heatmapCells', () => {
     );
     expect(cells.every((c) => c.runs === 0)).toBe(true);
     expect(cells).toHaveLength(369);
+  });
+});
+
+describe('heatmapCells at the year edges', () => {
+  it('ends on 2026-12-31, a Thursday', () => {
+    const cells = heatmapCells([{ day: '2026-12-31', runs: 2 }], new Date('2026-12-31T23:59:59.999Z'));
+    expect(cells).toHaveLength(52 * 7 + 4);
+    expect(cells.at(-1)).toMatchObject({ day: '2026-12-31', col: 52, row: 3, runs: 2, level: 1 });
+    expect(cells[0].day).toBe('2025-12-29');
+  });
+
+  it('ends on 2027-01-01, a Friday, across the new year', () => {
+    const cells = heatmapCells([{ day: '2026-12-28', runs: 7 }], new Date('2027-01-01T00:00:00.000Z'));
+    expect(cells).toHaveLength(369);
+    expect(cells[0].day).toBe(heatmapSince(new Date('2027-01-01T00:00:00.000Z')));
+    expect(cells[0].day).toBe('2025-12-29');
+    const last = cells.filter((c) => c.col === 52);
+    expect(last.map((c) => c.day)).toEqual(['2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01']);
+    expect(last[0].level).toBe(3);
+  });
+
+  it('ends on 2028-02-29, a leap day and a Tuesday', () => {
+    const cells = heatmapCells([{ day: '2028-02-29', runs: 11 }], new Date('2028-02-29T12:00:00.000Z'));
+    expect(cells).toHaveLength(52 * 7 + 2);
+    expect(cells.at(-1)).toMatchObject({ day: '2028-02-29', col: 52, row: 1, level: 4 });
+    expect(cells[0].day).toBe('2027-03-01');
+    // Every day appears once, in order.
+    expect(new Set(cells.map((c) => c.day)).size).toBe(cells.length);
+    expect(cells.map((c) => c.day)).toEqual([...cells.map((c) => c.day)].sort());
   });
 });
 
@@ -117,5 +147,42 @@ describe('setupRows', () => {
     expect(rows.find((r) => r.label === 'sens')!.value).toBe(`${formatSens(sensFromCm360(fortnite, 30, 800))}%`);
     expect(setupRows(null, { state: 'edge', cm360: 51.25 })).toEqual([{ label: 'finder', value: '51.3 edge' }]);
     expect(setupRows(null, null)).toEqual([]);
+  });
+});
+
+describe('header and readout labels', () => {
+  it('prints time played as h:mm:ss always', () => {
+    expect(playedLabel(0)).toBe('0:00:00');
+    expect(playedLabel(1_107_400)).toBe('0:18:27');
+    expect(playedLabel(43_449_000)).toBe('12:04:09');
+    expect(playedLabel(Number.NaN)).toBe('0:00:00');
+  });
+
+  it('shows top n% up to 50 only', () => {
+    expect(topLabel(1, 400)).toBe('top 1%');
+    expect(topLabel(12, 400)).toBe('top 3%');
+    expect(topLabel(50, 100)).toBe('top 50%');
+    expect(topLabel(51, 100)).toBeNull();
+  });
+
+  it('names a board', () => {
+    expect(boardLabel({ drill: 'gridshot', durationMs: 30000 })).toBe('gridshot 30 s');
+    expect(boardLabel({ drill: 'clusters', durationMs: CLUSTERS_CAP_MS })).toBe('clusters 150 kills');
+  });
+
+  it('picks the best placement: lowest rank, then the bigger board', () => {
+    const [a, b, c] = BOARDS;
+    expect(bestPlacement([])).toBeNull();
+    expect(bestPlacement([best(a, { rank: 9 }), best(b, { rank: 3, total: 50 }), best(c, { rank: 3, total: 90 })])?.board).toEqual(c);
+  });
+});
+
+describe('firstBoard', () => {
+  const recent = (board: Board, held: boolean): RecentRow => ({ runId: 'r', board, score: 1, accuracy: 1, cm360: 30, at: '2026-12-01T00:00:00.000Z', hasLog: false, held });
+  it('opens on the newest run that is not held, else the best placement, else gridshot 30 s', () => {
+    const [a, b, c] = BOARDS;
+    expect(firstBoard([], [recent(a, true), recent(b, false)])).toEqual(b);
+    expect(firstBoard([best(c, { rank: 2 }), best(a, { rank: 5 })], [recent(a, true)])).toEqual(c);
+    expect(firstBoard([], [])).toEqual({ drill: 'gridshot', durationMs: 30000 });
   });
 });

@@ -1,13 +1,17 @@
-import type { BestRow } from '../../account/backend';
-import { BOARD_LENGTHS } from '../../account/boards';
+import type { BestRow, RecentRow } from '../../account/backend';
+import { BOARD_LENGTHS, topPercent, type Board } from '../../account/boards';
 import { utcDay } from '../../account/periods';
 import type { FinderCard, SetupCard } from '../../account/profile';
 import { formatSens, getGame, sensFromCm360 } from '../../sens';
 import type { DrillId } from '../../sim';
+import { runLabel } from '../play/result/stats';
 import { formatCm360 } from '../settings/logic';
 
 // The profile page's numbers, from the account's public reads alone. Pure; no DOM. Dates are UTC
 // days through utcDay (pre-flight S15: one helper for every `yyyy-mm-dd`).
+
+/** A section's read on the page: loading, failed, or its data. */
+export type Part<T> = { state: 'loading' } | { state: 'failed' } | { state: 'ok'; data: T };
 
 const DAY_MS = 86_400_000;
 const WEEKS = 53;
@@ -104,4 +108,39 @@ export function setupRows(setup: SetupCard | null, finder: FinderCard | null): {
   }
   if (finder) out.push({ label: 'finder', value: `${formatCm360(finder.cm360)} ${finder.state}` });
   return out;
+}
+
+/** Time played, always `h:mm:ss`: `0:18:27`, `12:04:09`. */
+export function playedLabel(ms: number): string {
+  const total = Math.max(0, Math.floor((Number.isFinite(ms) ? ms : 0) / 1000));
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${Math.floor(total / 3600)}:${pad(Math.floor((total % 3600) / 60))}:${pad(total % 60)}`;
+}
+
+/** Above this share a placement is no boast: `top n%` is left out. */
+export const TOP_SHOWN_MAX = 50;
+
+/** `top 3%`, or null past TOP_SHOWN_MAX. */
+export function topLabel(rank: number, total: number): string | null {
+  const p = topPercent(rank, total);
+  return p > TOP_SHOWN_MAX ? null : `top ${p}%`;
+}
+
+/** A board as a label: `gridshot 30 s`, `clusters 150 kills`. */
+export function boardLabel(b: Board): string {
+  return `${b.drill} ${runLabel(b.drill, b.durationMs)}`;
+}
+
+/** The player's best all-time placement: the lowest rank, then the most players on the board, then the first listed; null unranked. */
+export function bestPlacement(rows: readonly BestRow[]): BestRow | null {
+  let best: BestRow | null = null;
+  for (const r of rows) if (best === null || r.rank < best.rank || (r.rank === best.rank && r.total > best.total)) best = r;
+  return best;
+}
+
+/** The graph opens on the board last played (a held run aside), else the best-placed one, else gridshot 30 s. */
+export function firstBoard(bests: readonly BestRow[], recent: readonly RecentRow[]): Board {
+  const played = recent.find((r) => !r.held);
+  if (played) return played.board;
+  return bestPlacement(bests)?.board ?? { drill: 'gridshot', durationMs: 30000 };
 }

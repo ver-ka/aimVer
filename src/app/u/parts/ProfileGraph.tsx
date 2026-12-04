@@ -6,40 +6,46 @@ import { BOARD_LENGTHS, type Board } from '../../../account/boards';
 import { CLUSTERS_CAP_MS, DRILL_IDS, type DrillId } from '../../../sim';
 import { lengthOptionLabel } from '../../history/logic';
 import { ProgressGraph } from '../../history/ProgressGraph';
+import { Failed } from './Failed';
 
 const GRAPH_LABEL: Record<DrillId, string> = { gridshot: 'score', flicks: 'bits/s', precision: 'score', tracking: 'on target %', clusters: 'score' };
+/** Under this many runs the rolling average says nothing: the dots and the best line only. */
+const TREND_MIN = 5;
 
 const keyOf = (b: Board) => `${b.drill}:${b.durationMs}`;
 const lengthsOf = (drill: DrillId): readonly number[] => (drill === 'clusters' ? [CLUSTERS_CAP_MS] : BOARD_LENGTHS);
 
+type Series = readonly number[] | 'failed';
+
 /**
  * The player's verified scores over time on one board, with drill tabs and a length bar as on the
- * history page. Each board's series is read once, when first shown.
+ * history page. Each board's series is read once, when first shown; a failed read offers `retry`.
  */
 export function ProfileGraph({ initial, series }: { initial: Board; series: (b: Board) => Promise<Res<number[]>> }): ReactElement {
   const [board, setBoard] = useState<Board>(initial);
-  const [loaded, setLoaded] = useState<ReadonlyMap<string, readonly number[]>>(() => new Map());
+  const [loaded, setLoaded] = useState<ReadonlyMap<string, Series>>(() => new Map());
   const key = keyOf(board);
 
   useEffect(() => {
     if (loaded.has(key)) return;
     let alive = true;
-    void series(board).then((r) => {
-      // A failed read draws an empty graph, and is tried again when the board is picked again.
-      if (alive && r.ok) setLoaded((m) => new Map(m).set(key, r.data));
-    });
+    // `series` never rejects (the page wraps it); a rejection here would still read as failed.
+    void series(board)
+      .catch(() => ({ ok: false }) as const)
+      .then((r) => {
+        if (alive) setLoaded((m) => new Map(m).set(key, r.ok ? r.data : 'failed'));
+      });
     return () => {
       alive = false;
     };
   }, [board, key, loaded, series]);
 
-  const values = loaded.get(key) ?? [];
+  const got = loaded.get(key);
+  const values = got === undefined || got === 'failed' ? [] : got;
   return (
     <section className="pf-progress" data-testid="profile-progress">
-      <div className="pf-hrow">
-        <h2 className="pf-h">progress</h2>
-      </div>
       <div className="pf-graphbar">
+        <h2 className="pf-h">progress</h2>
         <div className="tabs" role="tablist">
           {DRILL_IDS.map((d) => (
             <button
@@ -65,9 +71,24 @@ export function ProfileGraph({ initial, series }: { initial: Board; series: (b: 
           ))}
         </div>
       </div>
-      <div className="pf-graph">
-        <ProgressGraph values={values} label={GRAPH_LABEL[board.drill]} minSpan={board.drill === 'tracking' ? 10 : 0} />
-      </div>
+      {got === 'failed' ? (
+        <div className="pf-graph pf-graphfail">
+          <Failed
+            testId="progress-failed"
+            onRetry={() =>
+              setLoaded((m) => {
+                const next = new Map(m);
+                next.delete(key);
+                return next;
+              })
+            }
+          />
+        </div>
+      ) : (
+        <div className={values.length < TREND_MIN ? 'pf-graph pf-few' : 'pf-graph'}>
+          <ProgressGraph values={values} label={GRAPH_LABEL[board.drill]} minSpan={board.drill === 'tracking' ? 10 : 0} />
+        </div>
+      )}
     </section>
   );
 }

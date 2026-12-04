@@ -7,8 +7,11 @@ import { SocialGlyph } from './icons';
 /** How long a copy button reads `copied`. */
 const COPIED_MS = 1500;
 
-/** A button that puts `text()` on the clipboard and reads `copied` (or `failed`) for 1.5 s. */
-export function CopyButton({ label, text, className }: { label: string; text: () => string; className?: string }): ReactElement {
+/**
+ * A button that puts `text()` on the clipboard and reads `copied` (or `failed`) for 1.5 s. `name`,
+ * when given, is its accessible name while it reads `label`.
+ */
+export function CopyButton({ label, name, text, className }: { label: string; name?: string; text: () => string; className?: string }): ReactElement {
   const [said, setSaid] = useState<'copied' | 'failed' | null>(null);
   useEffect(() => {
     if (said === null) return;
@@ -19,6 +22,7 @@ export function CopyButton({ label, text, className }: { label: string; text: ()
     <button
       type="button"
       className={className ?? 'btn'}
+      aria-label={said === null ? name : undefined}
       onClick={() => {
         // No clipboard outside a secure context (a plain http address other than localhost).
         if (!navigator.clipboard) {
@@ -62,7 +66,7 @@ export function Socials({ socials }: { socials: SocialsData }): ReactElement | n
         </a>
       ))}
       {site !== null && (
-        <a className="pf-social pf-site" href={site} target="_blank" rel={REL} aria-label="website" data-testid="social-website">
+        <a className="pf-social pf-site" href={site} target="_blank" rel={REL} aria-label={`website ${socialText('website', site)}`} data-testid="social-website">
           <SocialGlyph platform="website" />
           <span>{socialText('website', site)}</span>
         </a>
@@ -71,7 +75,7 @@ export function Socials({ socials }: { socials: SocialsData }): ReactElement | n
         <span className="pf-discord" data-testid="social-discord">
           <SocialGlyph platform="discord" />
           <span className="pf-discordname">{socialText('discord', discord)}</span>
-          <CopyButton label="copy" text={() => discord} className="pf-copy" />
+          <CopyButton label="copy" name="copy discord" text={() => discord} className="pf-copy" />
         </span>
       )}
     </div>

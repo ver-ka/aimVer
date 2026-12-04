@@ -336,6 +336,8 @@ function byTime(a: FakeRun, b: FakeRun): number {
   return d !== 0 ? d : cmp([a.summary.id], [b.summary.id]);
 }
 
+/** A read the test state names in `failing` answers `failed`. */
+const failing = (s: FakeState, read: string) => Array.isArray(s.failing) && s.failing.includes(read);
 const sinceOk = (since: string | null) => since === null || (typeof since === 'string' && Number.isFinite(Date.parse(since)));
 const dayOk = (day: string) => typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day) && Number.isFinite(Date.parse(day)) && utcDay(day) === day;
 
@@ -452,6 +454,7 @@ export class FakeBackend implements Backend {
 
   bests(userId: string): Promise<Res<BestRow[]>> {
     return result(this.store, (s) => {
+      if (failing(s, 'bests')) return FAILED;
       const runs = counted(s);
       const rows: BestRow[] = [];
       for (const board of BOARDS) {
@@ -468,6 +471,7 @@ export class FakeBackend implements Backend {
 
   activity(userId: string, sinceDay: string): Promise<Res<{ day: string; runs: number }[]>> {
     return result(this.store, (s, now) => {
+      if (failing(s, 'activity')) return FAILED;
       if (!dayOk(sinceDay)) return FAILED;
       if (!shown(s).has(userId)) return ok([]);
       const days = new Map<string, number>();
@@ -483,6 +487,7 @@ export class FakeBackend implements Backend {
 
   recent(userId: string): Promise<Res<RecentRow[]>> {
     return result(this.store, (s) => {
+      if (failing(s, 'recent')) return FAILED;
       // Every listed run must open (pre-flight N7): nothing of a banned player, and only runs on a board.
       if (!shown(s).has(userId)) return ok([]);
       const mine = signedIn(s) === userId;
@@ -501,13 +506,15 @@ export class FakeBackend implements Backend {
 
   series(userId: string, board: Board): Promise<Res<number[]>> {
     return result(this.store, (s) =>
-      ok(
-        counted(s)
-          .filter((r) => r.userId === userId && onBoard(r, board))
-          .sort(byTime)
-          .slice(-SERIES_MAX)
-          .map((r) => r.summary.score),
-      ),
+      failing(s, 'series')
+        ? FAILED
+        : ok(
+            counted(s)
+              .filter((r) => r.userId === userId && onBoard(r, board))
+              .sort(byTime)
+              .slice(-SERIES_MAX)
+              .map((r) => r.summary.score),
+          ),
     );
   }
 
