@@ -182,3 +182,15 @@ test('the navbar links the finder between history and settings', async ({ page }
   await expect(page).toHaveURL(/\/finder$/);
   await expect(page.getByTestId('finder-start')).toBeVisible();
 });
+
+test('a session played without raw input is saved as not raw', async ({ page }) => {
+  const s = scriptSession(PLAYERS.flat);
+  await withSettings(page);
+  await page.goto(`${URL}&raw=0`);
+  await drive(page, s.steps);
+  await startSession(page);
+  await expect(page.getByTestId('raw-notice')).toBeVisible();
+  await resultState(page, 'flat');
+  await expect.poll(async () => (await savedFinder(page)).sessions.length).toBe(1);
+  expect((await savedFinder(page)).sessions[0].raw).toBe(false);
+});
