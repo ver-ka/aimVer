@@ -2,10 +2,12 @@ import {
   estimate,
   logIds,
   pooledSessions,
+  poolSetup,
   sensRows,
   sessionRecord,
   type FinderEstimate,
   type FinderProgress,
+  type PoolMarks,
   type SensRow,
   type SessionMeta,
 } from '../../finder';
@@ -23,6 +25,8 @@ export interface Computed {
   rows: SensRow[];
   /** Sessions pooled into the estimate, this one included. */
   pooled: number;
+  /** The pooled sessions' distinct local days and whether any was played without raw input. */
+  marks: PoolMarks;
 }
 
 /**
@@ -47,7 +51,7 @@ export function computeResult(progress: FinderProgress, meta: SessionMeta, befor
     est = null;
   }
   rec.result = est;
-  return { rec, est, rows, pooled: pool.length };
+  return { rec, est, rows, pooled: pool.length, marks: poolSetup(pool) };
 }
 
 /** The finder store's writes (src/store/finder.ts), each resolving false on failure. */

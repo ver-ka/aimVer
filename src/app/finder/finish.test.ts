@@ -114,6 +114,24 @@ describe('computeResult', () => {
     expect(computeResult(finished(5), { ...META, id: 's2' }, [{ ...old, rules: first.rec.rules }])!.est).toEqual(r.est);
   });
 
+  it("counts the pooled sessions' local days and marks raw off when one was played without raw input", () => {
+    const day = (d: number, h: number) => new Date(2026, 11, d, h).toISOString();
+    const first = computeResult(finished(), { ...META, at: day(1, 20) }, [])!;
+    expect(first.marks).toEqual({ days: 1, rawOff: false });
+    // Same day, raw off: still one day, now raw off.
+    const noRaw = finished(5);
+    noRaw.raw = false;
+    const second = computeResult(noRaw, { ...META, id: 's2', at: day(1, 23) }, [first.rec])!;
+    expect(second.rec.raw).toBe(false);
+    expect(second.marks).toEqual({ days: 1, rawOff: true });
+    // The next day: two days.
+    const third = computeResult(finished(7), { ...META, id: 's3', at: day(2, 0) }, [first.rec, second.rec])!;
+    expect(third.marks).toEqual({ days: 2, rawOff: true });
+    // Only the pooled sessions count: a session of other rules is neither a day nor a raw-off mark.
+    const old: FinderSession = { ...second.rec, id: 'old', rules: 1, at: day(3, 9) };
+    expect(computeResult(finished(9), { ...META, id: 's4', at: day(4, 9) }, [old])!.marks).toEqual({ days: 1, rawOff: false });
+  });
+
   it('gives null rather than throwing when the session cannot be built', () => {
     const p = finished();
     p.logs[3] = null;

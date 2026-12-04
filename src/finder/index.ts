@@ -81,6 +81,8 @@ export {
   type FinderStartView,
   type InGameView,
   type PlayerContext,
+  type PoolMarks,
   type RangeText,
   type SensRowView,
 } from './view';
+export { DAYS_GOAL, checkDue, daysText, distinctDays, localDay, parseSetupKey, poolSetup, type SetupKey } from './setup';

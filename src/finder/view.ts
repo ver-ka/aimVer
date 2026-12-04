@@ -1,5 +1,6 @@
 import { formatSens, getGame, isValidPositive, sensFromCm360, type GameDef } from '../sens';
 import type { EdgeSide, FinderEstimate, FinderState, SensRow } from './estimate';
+import { DAYS_GOAL, daysText } from './setup';
 
 // What the finder's start and result screens show, as text: labels and numbers only, no sentences.
 
@@ -61,6 +62,12 @@ export interface FinderResultView {
   inGame: InGameView | null;
   /** Sessions pooled into this estimate. */
   sessions: number;
+  /** `days 1 / 3` while the pooled sessions span fewer than three local calendar days, else null. */
+  days: string | null;
+  /** Shown beside the state while `days` shows: the estimate is not yet spread over three days. */
+  early: boolean;
+  /** A pooled session was played without raw input. */
+  rawOff: boolean;
   actions: { use: boolean; again: boolean; continue: boolean };
   /** What `use` sets cm/360 to: the estimate or nearest end to 0.1, as settings show it, or the kept value as it is. */
   useCm360: number | null;
@@ -159,7 +166,17 @@ function flatPick(est: FinderEstimate, current: number): { pick: 'keep' | 'neare
  * further (the next session repeats the set at the bound); `continue` for flat (refine) and for an
  * edge that can still move.
  */
-export function resultView(est: FinderEstimate, rows: readonly SensRow[], ctx: PlayerContext, sessions: number): FinderResultView {
+/** The pooled sessions' setup marks (see poolSetup); without them the result shows neither mark. */
+export interface PoolMarks {
+  days: number;
+  rawOff: boolean;
+}
+
+const NO_MARKS: PoolMarks = { days: DAYS_GOAL, rawOff: false };
+
+export function resultView(
+  est: FinderEstimate, rows: readonly SensRow[], ctx: PlayerContext, sessions: number, marks: PoolMarks = NO_MARKS,
+): FinderResultView {
   const game = gameOf(ctx);
   const found = est.state === 'found';
   const edge = est.state === 'edge';
@@ -197,10 +214,18 @@ export function resultView(est: FinderEstimate, rows: readonly SensRow[], ctx: P
     bound,
     inGame,
     sessions,
+    days: daysOf(marks.days),
+    early: daysText(marks.days) !== null,
+    rawOff: marks.rawOff,
     actions: { use: useCm360 !== null, again: found || (edge && !est.canContinue), continue: est.state === 'flat' || (edge && est.canContinue) },
     useCm360,
     rows: rowViews(rows, latestFlags(est)),
   };
+}
+
+function daysOf(days: number): string | null {
+  const t = daysText(days);
+  return t === null ? null : `days ${t}`;
 }
 
 export interface FinderStartView {
@@ -211,15 +236,26 @@ export interface FinderStartView {
   sessions: number;
   /** The latest pooled session's result: its state and, when found, its value. */
   estimate: { state: FinderState; edge: EdgeSide | null; value: string | null } | null;
+  /** `1 / 3` while the pooled sessions span fewer than three local calendar days (and at least one), else null. */
+  days: string | null;
+  /** The input's raw support (`raw on` / `raw off`), or null before it is known. */
+  raw: 'raw on' | 'raw off' | null;
 }
 
-/** The start screen: current cm/360 and game, sessions played, and the current estimate if any. */
-export function startView(cm360: number, ctx: PlayerContext, sessions: number, latest: FinderEstimate | null): FinderStartView {
+/**
+ * The start screen: current cm/360 and game, sessions played, the current estimate if any, the pooled
+ * sessions' days (`pooledDays`), and whether raw input is on (`raw`, null before the input exists).
+ */
+export function startView(
+  cm360: number, ctx: PlayerContext, sessions: number, latest: FinderEstimate | null, pooledDays = 0, raw: boolean | null = null,
+): FinderStartView {
   return {
     cm360: fmtCm(cm360),
     game: gameName(ctx.gameId),
     inGame: inGameSens(ctx, cm360),
     sessions,
     estimate: latest ? { state: latest.state, edge: latest.edge, value: latest.state === 'found' ? fmtCm(roundCm(latest.cm360)) : null } : null,
+    days: daysText(pooledDays),
+    raw: raw === null ? null : raw ? 'raw on' : 'raw off',
   };
 }
