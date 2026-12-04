@@ -172,16 +172,19 @@ export class SupabaseServerStore implements ServerStore {
     await data('clear_log_paths', this.db.rpc('clear_log_paths', { p_refs: refs.map((x) => ({ user_id: x.userId, run_id: x.runId })) }));
   }
 
-  /** list-v2, flat (no folders): every object's name is its whole path. */
+  /** list-v2, flat (no folders). */
   async listLogs(prefix: string, cursor: string | null, limit: number): Promise<{ logs: { path: string; at: number }[]; next: string | null }> {
     const { data, error } = await this.db.storage
       .from('logs')
       .listV2({ prefix, limit, sortBy: { column: 'name', order: 'asc' }, ...(cursor === null ? {} : { cursor }) });
     if (error) throw new DbError('list_logs', '', error.message);
-    const logs = data.objects
-      .filter((o) => typeof o.name === 'string' && o.name.startsWith(prefix))
+    const logs = data.objects.flatMap((o) => {
+      // The whole path is the key where storage gives one (its name may then be the last segment).
+      const path: unknown = o.key ?? o.name;
+      if (typeof path !== 'string' || !path.startsWith(prefix)) return [];
       // The later of its creation and its last overwrite; NaN when either does not parse.
-      .map((o) => ({ path: o.name, at: Math.max(Date.parse(o.created_at), Date.parse(o.updated_at)) }));
+      return [{ path, at: Math.max(Date.parse(o.created_at), Date.parse(o.updated_at)) }];
+    });
     return { logs, next: data.hasNext && data.nextCursor ? data.nextCursor : null };
   }
 
@@ -200,7 +203,8 @@ export class SupabaseServerStore implements ServerStore {
       let q = this.db.from('runs').select('user_id, id, log_path').gte('user_id', users[0]).lte('user_id', users[users.length - 1]).not('log_path', 'is', null);
       if (after) q = q.or(`user_id.gt.${after.userId},and(user_id.eq.${after.userId},id.gt.${after.id})`);
       const rows = await data('logsInUse', q.order('user_id').order('id').limit(RUNS_PAGE));
-      if (!Array.isArray(rows) || rows.length === 0) break;
+      if (!Array.isArray(rows)) throw new DbError('logsInUse', '', 'an answer that is no list of runs');
+      if (rows.length === 0) break;
       for (const r of rows as { log_path?: unknown }[]) named.add(r.log_path);
       const last = rows[rows.length - 1] as { user_id?: unknown; id?: unknown };
       if (typeof last.user_id !== 'string' || typeof last.id !== 'string') throw new DbError('logsInUse', '', 'a run without its key');

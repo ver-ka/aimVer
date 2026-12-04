@@ -33,7 +33,7 @@ export interface ServerStore {
   finish(ticketId: string, result: SubmitResult, detail: unknown): Promise<void>;
   /** The board's all-time #1 score (its counted runs), or null when it is empty. */
   topScore(board: Board): Promise<number | null>;
-  /** The player's best score of the board at or after `since` (all time when null) over verified runs that are not hidden, held ones included; null for none. */
+  /** The player's best score of the board at or after `since` (all time when null) over verified runs that are not hidden or held; null for none. */
   bestOf(userId: string, board: Board, since: string | null): Promise<number | null>;
   /**
    * Inserts the run, or writes every column of it over a stored row that is not verified (the
@@ -52,8 +52,9 @@ export interface ServerStore {
    */
   deleteUser(userId: string): Promise<boolean>;
   /**
-   * Stored logs whose run is no longer its player's best of its board (verified, not hidden; held
-   * included) for all time or since `weekStart` (stale_logs), by user and run, `limit` at most.
+   * Stored logs whose run is no longer its player's best of its board (verified, not hidden, not
+   * held) for all time or since `weekStart` (stale_logs), by user and run, `limit` at most. A held
+   * run's own log is never stale: its owner may still open it.
    */
   staleLogs(weekStart: string, limit: number): Promise<{ userId: string; runId: string; path: string }[]>;
   /** Deletes objects of the logs bucket; the paths no longer stored afterwards (a path already gone counts). */

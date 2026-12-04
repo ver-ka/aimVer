@@ -139,6 +139,21 @@ describe('handleSubmit', () => {
     expect(mine(s.summary.id)?.logPath).toBe(logPath(ME, s.summary.id));
   });
 
+  it('a run below a held one stores its log when it is the counted best', async () => {
+    // A held run counts for nothing: it is no best, so the lower verified run is the player's best.
+    const held = verifyRun(summaryFor(honest(12), { at: new Date(NOW - 60_000).toISOString() }), honest(12).log);
+    if (!held.ok) throw new Error('the run does not verify');
+    const heldPath = logPath(ME, held.summary.id);
+    state.runs.push({ userId: ME, summary: held.summary, verified: true, held: true, hidden: false, logPath: heldPath, updatedAt: held.summary.at });
+    state.logs[heldPath] = 'AA==';
+    expect(honest(13).result.score).toBeLessThan(honest(12).result.score);
+    const s = await played(honest(13));
+    expect(await submit(s)).toMatchObject({ status: 200, body: { status: 'verified', logStored: true } });
+    expect(mine(s.summary.id)?.logPath).toBe(logPath(ME, s.summary.id));
+    // The cleanup keeps both: the counted best's, and the held run's own.
+    expect(await store.staleLogs(new Date(NOW).toISOString(), 10)).toEqual([]);
+  });
+
   it('a forged score is unverified', async () => {
     const s = await played(honest(), { score: 99999 });
     expect(await submit(s)).toEqual(unverified('mismatch'));

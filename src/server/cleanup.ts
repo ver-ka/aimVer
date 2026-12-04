@@ -1,9 +1,9 @@
 // The daily log cleanup (netlify/functions/cleanup-logs.mts). A log is kept only while its run is the
-// player's best of its board for all time or this week: the logs that stopped being one are removed,
-// and their runs forget the path, but only for the objects actually removed, so a removal that fails
-// is tried again the next day. Then one shard of the bucket is swept for logs no run names, which a
-// request that died between its run's write and its log's upload, or an account deleted while a
-// submission was on its way, leaves behind.
+// player's best of its board for all time or this week; a held run is no best, but keeps its own log.
+// The logs that stopped being a best are removed, and their runs forget the path, but only for the
+// objects actually removed, so a removal that fails is tried again the next day. Then one shard of
+// the bucket is swept for logs no run names, which a request that died between its run's write and
+// its log's upload, or an account deleted while a submission was on its way, leaves behind.
 
 import { periodStart } from '../account/periods';
 import type { ServerDeps } from './store';
@@ -17,6 +17,8 @@ export const CLEANUP_BATCH = 500;
 export const ORPHAN_AGE_MS = 3_600_000;
 /** Pages of the bucket swept a call at most: the scheduled function has 30 s. */
 export const ORPHAN_PAGES = 10;
+/** No orphan page is started once this long has passed since the cleanup started (of its 30 s). */
+export const ORPHAN_BUDGET_MS = 20_000;
 
 const DAY_MS = 86_400_000;
 /** A log's path starts with its player's id, a lowercase UUID: its first digit picks its shard. */
@@ -38,7 +40,7 @@ export async function cleanupLogs(deps: ServerDeps): Promise<{ removed: number; 
   let failed = stale.length - cleared.length;
 
   let cursor: string | null = null;
-  for (let page = 0; page < ORPHAN_PAGES; page++) {
+  for (let page = 0; page < ORPHAN_PAGES && deps.now() - now < ORPHAN_BUDGET_MS; page++) {
     const { logs, next }: Awaited<ReturnType<typeof store.listLogs>> = await store.listLogs(orphanShard(now), cursor, CLEANUP_BATCH);
     // An unknown time (NaN) is never old enough.
     const old = logs.filter((l) => l.at <= now - ORPHAN_AGE_MS).map((l) => l.path);

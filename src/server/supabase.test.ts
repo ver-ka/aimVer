@@ -246,6 +246,10 @@ describe('supabase server store', () => {
     expect(await store.listLogs('1', 'c1', 500)).toEqual({ logs: [], next: null });
     expect(json(sent[1])).toEqual({ prefix: '1', limit: 500, sortBy: { column: 'name', order: 'asc' }, cursor: 'c1' });
 
+    // The object's whole path is its key where storage gives one, its name being the last segment.
+    body = { hasNext: false, folders: [], objects: [{ ...object('x.avl.gz', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z'), key: `${ME}/x.avl.gz` }] };
+    expect((await store.listLogs('1', null, 500)).logs.map((l) => l.path)).toEqual([`${ME}/x.avl.gz`]);
+
     body = { statusCode: '500', error: 'internal', message: 'down' };
     const { store: down } = rig(() => ({ status: 500, body }));
     await expect(down.listLogs('0', null, 500)).rejects.toThrow('list_logs');
@@ -272,6 +276,10 @@ describe('supabase server store', () => {
 
     expect(await store.logsInUse(['not-a-user/x.avl.gz'])).toEqual([]);
     expect(sent).toHaveLength(3);
+
+    // An answer that is no list of runs says nothing about which logs are in use.
+    const { store: odd } = rig(() => ({ status: 200, body: { log_path: mine } }));
+    await expect(odd.logsInUse([mine])).rejects.toThrow('logsInUse');
   });
 
   it('deleteUser removes every log under the player, then the auth user; false when the user is gone', async () => {

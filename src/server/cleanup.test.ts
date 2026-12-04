@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeServerStore } from '../account/fake/server';
 import { emptyState, type FakeRun, type FakeState } from '../account/fake/state';
 import { RULES_VERSION } from '../sim';
-import { CLEANUP_BATCH, ORPHAN_AGE_MS, ORPHAN_PAGES, cleanupLogs, orphanShard } from './cleanup';
+import { CLEANUP_BATCH, ORPHAN_AGE_MS, ORPHAN_BUDGET_MS, ORPHAN_PAGES, cleanupLogs, orphanShard } from './cleanup';
 import { logPath } from './runs';
 import type { ServerDeps, ServerStore } from './store';
 
@@ -114,13 +114,17 @@ describe('cleanupLogs', () => {
     expect(stored(theirs)).toBe(true);
   });
 
-  it('a best is verified and not hidden; a held run counts', async () => {
+  it('a best is verified, not hidden and not held; a held run keeps its own log', async () => {
     const unverified = run(ME, 500, 1, { verified: false });
     const hidden = run(ME, 400, 1, { hidden: true });
     const held = run(ME, 300, 1, { held: true });
+    const heldLower = run(ME, 100, 1, { held: true });
+    // The counted best, though a held run scores more.
     const below = run(ME, 200, 1);
-    expect(await cleanupLogs(depsOver(fakeStore(), NOW))).toEqual({ removed: 3, failed: 0 });
-    expect([unverified, hidden, held, below].map(stored)).toEqual([false, false, true, false]);
+    expect(await cleanupLogs(depsOver(fakeStore(), NOW))).toEqual({ removed: 2, failed: 0 });
+    expect([unverified, hidden, held, heldLower, below].map(stored)).toEqual([false, false, true, true, true]);
+    expect(await cleanupLogs(depsOver(fakeStore(), NOW + WEEK_MS))).toEqual({ removed: 0, failed: 0 });
+    expect([held, heldLower, below].map(stored)).toEqual([true, true, true]);
   });
 
   it('a removal that fails leaves the log path set and is counted as failed', async () => {
@@ -189,6 +193,36 @@ describe('cleanupLogs', () => {
     expect(await cleanupLogs(depsOver(store, at))).toEqual({ removed: ORPHAN_PAGES * CLEANUP_BATCH - 1, failed: 1 });
     expect(list).toHaveBeenCalledTimes(ORPHAN_PAGES);
     expect(Object.keys(state.logs)).toHaveLength(11);
+  });
+
+  it(`starts no orphan page once ${ORPHAN_BUDGET_MS / 1000} s have passed`, async () => {
+    const at = dayOf('0', NOW);
+    for (let i = 0; i < ORPHAN_PAGES * CLEANUP_BATCH; i++) orphan(`${ME}/${String(i).padStart(6, '0')}.avl.gz`, at, 2 * ORPHAN_AGE_MS);
+    let t = at;
+    class Slow extends FakeServerStore {
+      override async listLogs(prefix: string, cursor: string | null, limit: number) {
+        t += 6000;
+        return super.listLogs(prefix, cursor, limit);
+      }
+    }
+    const store = new Slow(
+      () => state,
+      (s) => void (state = s),
+    );
+    const list = vi.spyOn(store, 'listLogs');
+    const result = await cleanupLogs({ ...depsOver(store, at), now: () => t });
+    // Pages start at 0, 6, 12 and 18 s; at 24 s none starts.
+    expect(list).toHaveBeenCalledTimes(4);
+    expect(result).toEqual({ removed: 4 * CLEANUP_BATCH, failed: 0 });
+  });
+
+  it('a log with no known write time is never an orphan', async () => {
+    const at = dayOf('0', NOW);
+    const path = orphan(`${ME}/11111111-1111-4111-8111-111111111111.avl.gz`, at, 2 * ORPHAN_AGE_MS);
+    delete state.logsAt[path];
+    expect((await fakeStore().listLogs('0', null, 10)).logs[0].at).toBeNaN();
+    expect(await cleanupLogs(depsOver(fakeStore(), at))).toEqual({ removed: 0, failed: 0 });
+    expect(Object.keys(state.logs)).toEqual([path]);
   });
 });
 

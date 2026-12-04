@@ -16,7 +16,7 @@ export interface FakeState {
   docs: (Doc & { userId: string; updatedAt: string })[];
   /** path → base64 of the gzip bytes */
   logs: Record<string, string>;
-  /** path → when the log was last written (the fake's clock, ms); a log missing here is old. */
+  /** path → when the log was last written (the fake's clock, ms); a log missing here has no known time, and is never an orphan. */
   logsAt: Record<string, number>;
   /** The database's submissions, `at` and `claimedAt` (the pending claim's lease start) in ms. */
   submissions: { ticketId: string; userId: string; runId: string; at: number; claimedAt: number; outcome: SubmitResult | null; detail: unknown }[];

@@ -642,7 +642,7 @@ describe('functions', () => {
     });
   });
 
-  it('best_score counts held runs and leaves out hidden and unverified ones', async () => {
+  it('best_score leaves out held, hidden and unverified runs', async () => {
     const uid = await db.addUser();
     const add = (score: number, at: string, flags: string) =>
       db.sql(
@@ -657,8 +657,12 @@ describe('functions', () => {
     await add(200, '2026-12-02T00:00:00Z', 'true, true, false');
     await add(900, '2026-12-02T00:00:00Z', 'true, false, true');
     await add(800, '2026-12-03T00:00:00Z', 'false, false, false');
-    expect(await best(null)).toBe(200);
-    expect(await best('2026-12-02T00:00:00Z')).toBe(200);
+    // The held 200 counts for nothing: the counted best is 100, and this week has none.
+    expect(await best(null)).toBe(100);
+    expect(await best('2026-12-02T00:00:00Z')).toBeNull();
+    await add(150, '2026-12-02T00:00:00Z', 'true, false, false');
+    expect(await best(null)).toBe(150);
+    expect(await best('2026-12-02T00:00:00Z')).toBe(150);
     expect(await best('2026-12-02T00:00:01Z')).toBeNull();
     expect(await best(null, 'flicks')).toBeNull();
   });
@@ -696,19 +700,21 @@ describe('functions', () => {
       const neither = await add(u1, GRID30, 800, T - DAY_MS);
       const tie = await add(u1, GRID30, 1000, T - 2 * DAY_MS);
       await add(u2, GRID30, 5000, T - 3 * DAY_MS);
+      // A held run is no best, and its own log is never stale.
       const held = await add(u1, GRID60, 100, T - 3 * DAY_MS, { held: true });
+      const heldBelow = await add(u1, GRID60, 10, T - 5 * DAY_MS, { held: true });
       const belowHeld = await add(u1, GRID60, 50, T - 4 * DAY_MS);
+      const heldThisWeek = await add(u1, GRID30, 2000, T + DAY_MS, { held: true });
       const hidden = await add(u1, GRID60, 5000, T - 4 * DAY_MS, { hidden: true });
       const unverified = await add(u1, GRID60, 6000, T - 4 * DAY_MS, { verified: false });
       await db.sql(`insert into public.runs (user_id, id, at, drill, duration_ms, played_ms, score, accuracy, cm360, data, verified)
         values ($1, gen_random_uuid(), now(), 'gridshot', 30000, 30000, 1, 1, 30, '{}', true)`, [u1]);
 
-      const always = [neither, tie, belowHeld, hidden, unverified];
+      const always = [neither, tie, hidden, unverified];
       expect(await stale(T)).toEqual([...always].sort());
       expect(await stale(T + 1.5 * DAY_MS)).toEqual([...always, weekly].sort());
       expect(await stale(T + 3 * DAY_MS)).toEqual([...always, weekly].sort());
-      expect(always.concat(weekly)).not.toContain(allTime);
-      expect(always.concat(weekly)).not.toContain(held);
+      for (const kept of [allTime, belowHeld, held, heldBelow, heldThisWeek]) expect(always.concat(weekly)).not.toContain(kept);
       expect(await stale(T, 2)).toHaveLength(2);
       expect(await stale(T, 0)).toEqual([]);
     });
