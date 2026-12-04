@@ -40,7 +40,7 @@ aimver is "Monkeytype for aim" and a sens finder. The finder gives a player one 
 ### Sens values
 
 - **First session.** Centred on the current cm/360, with a geometric ratio of 1.24: 0.65×, 0.81×, 1×, 1.24×, 1.54×.
-- **Later sessions.** Centred on the current estimate, with a ratio of 1.12.
+- **Later sessions.** Centred on the current estimate, with the same ratio of 1.24. (Revised after review: 1.12 spans only ±25% and carries little information on curvature, so a second session barely tightened the result.)
   - A session that ended at an edge is shifted towards that edge (*builder's call*): the new centre is the edge value.
 - **Bounds.** All values are clamped to 10–120 cm/360.
 - **No current sens.** A player with no cm/360 set uses 35 cm/360. Settings always holds a default.
@@ -51,7 +51,10 @@ aimver is "Monkeytype for aim" and a sens finder. The finder gives a player one 
   - Targets appear at seeded distances spread across short, medium and long, 3–35°, in random directions within the view. Micro flicks are included because they show high-sens control problems.
   - Target angular radius varies per trial over a small set of sizes, so the index of difficulty has spread.
 - **What a trial is.** A trial runs from the target's appearance to the click. A miss counts as a trial with its endpoint error. Movement time and endpoint error are taken from the replayable log.
+  - A click less than 130 ms after the target appears is ignored: it is no trial and the trial keeps running (a double click, a bounce or an anticipation). The block stays deterministic and replayable.
+  - Long-flick directions are drawn over the arc of directions that keeps the target in view and above the floor, not clamped.
 - **Simulation.** Built on the existing simulation, so every block is a deterministic, replayable run at its own degPerCount. Each block's log is saved like a run's.
+  - The finder has its own rules version, `FINDER_RULES`, on every block and session, and its own endpoint measure (yaw wrapped). Sessions pool only within one version.
   - These runs do not appear in drill history or bests.
   - There are no changes to the other drills, their fixtures, or RULES_VERSION 5.
 - **Tracking.** Not in this version (*builder's call*).
@@ -61,7 +64,7 @@ aimver is "Monkeytype for aim" and a sens finder. The finder gives a player one 
 
 ### Per-block numbers
 
-- **Throughput.** Effective throughput over the 16 scored flicks.
+- **Throughput.** Effective throughput over the 16 scored flicks, with endpoint errors winsorised at 3 scaled MADs before the SD is taken, so one stray click does not set the block. A finder-owned function; the drills' throughput is unchanged.
 - **Diagnostics.** These are not used in the score:
   - corrective submovements per flick: speed minima after the primary movement, a simple velocity-profile rule;
   - overshoot share: the primary movement ends past the target along the flick direction;
@@ -74,15 +77,16 @@ aimver is "Monkeytype for aim" and a sens finder. The finder gives a player one 
 - **Fit.** `score = a·x² + b·x + c + d·blockIndex`, with x = ln(cm/360), fitted by least squares on the 10 blocks.
   - With more than one session, all completed sessions' blocks are pooled, with a per-session offset term in place of a single c.
   - Centre x before fitting, for numerical stability.
-- **Estimate and range.** 1000 bootstrap refits. Each one resamples flicks within each block, recomputes that block's throughput, and refits. Every refit gives a position:
+- **Estimate and range.** 1000 bootstrap refits. Each one resamples flicks within each block, recomputes that block's throughput (winsorising the resample), and refits. Every refit gives a position:
   - its vertex −b/(2a), when a < 0 and the vertex lies inside the tested range;
   - otherwise "past the slow edge" or "past the fast edge", whichever end that refit's curve is higher at within the range.
-  - The 10th, 50th and 90th percentiles are taken over all refits, edge refits counting as beyond their end. (Revised after part 1: leaving edge refits out made `flat` unreachable and let a curve with no peak report a confident `found`.)
+  - The 10th, 50th and 90th percentiles of the positions are taken over all refits, edge refits counting as beyond their end. They decide `edge`.
+  - **Range.** The 80% range is a Fieller interval for the peak: every v with (b + 2av)² ≤ z²·Var(b + 2av), z = 1.2816, using the refits' covariance of a and b around the fit on the data as played. (Revised after review: percentiles of the vertex gave ranges that were too narrow and pulled towards the session centre on shallow curves.) An end outside the tested range, or a set with no bounds (a not clearly below 0), shows as the tested bound with an open mark.
 - **Result states**, checked in this order:
-  - **Edge.** The 50th percentile is past an edge. Shows `edge` with `slower` or `faster`, plus a `continue` that runs the shifted follow-up (not offered when the edge is already at the 10 or 120 bound).
-  - **Flat.** The 10th or 90th percentile is past an edge, or the 10th–90th range is wider than ±25% of the 50th. Shows `flat`, the range (an end past an edge shows as the tested bound with an open mark), and `continue` to refine.
-  - **Found.** Otherwise, and at least 95% of refits peak inside the tested range (else `flat`). `34.0 cm/360` big (the bootstrap 50th percentile), `31.5 – 37.0` and `80%` small, with the in-game value for the player's game and its range in the same style as the existing sens display.
-- **Recovery bar (tested).** A known peak with noise and drift gives `found` with the truth inside the range in most seeds. A curve with no peak is `found` in under 5% of seeds (measured 3.5% of 200; "never" is not reachable with honest noise, and 95% keeps a true peak found about 90% of the time). A peak beyond an end gives `edge` towards it in most seeds.
+  - **Edge.** The 50th percentile is past an edge and the opposite tail is not past the other edge (for `slower`, the 10th is not past the fast edge; the mirror for `faster`). Shows `edge` with `slower` or `faster`, plus a `continue` that runs the shifted follow-up (not offered when the edge is already at the 10 or 120 bound). A 50th past an edge with the other tail open is `flat`: the data point both ways.
+  - **Found.** The fit peaks inside the tested range, its Fieller range is bounded, inside the tested range and within ±25% of the peak, and at least 95% of refits peak inside the tested range. `34.0 cm/360` big (the fitted peak), `31.5 – 37.0` and `80%` small, with the in-game value for the player's game and its range in the same style as the existing sens display.
+  - **Flat.** Otherwise. Shows `flat`, the range (open ends marked), and `continue` to refine. Its value is the fitted peak if the fit peaks in range, else the refits' 50th percentile, else the middle of the tested range.
+- **Recovery bar (tested, pinned).** A known peak with noise and drift gives `found` with the truth inside the range in most seeds. A curve with no peak is `found` in under 5% of seeds ("never" is not reachable with honest noise). A peak beyond an end gives `edge` towards it in most seeds. The found and coverage rates for shallower curves are pinned in the tests, so the limits stay visible: on a shallow curve `found` is rare, and a found range covers the truth less than 80% of the time.
 - **Diagnostics row.** Per tested sens value, in order of cm/360: throughput, corrections per flick, overshoot %, and click speed. Numbers only, each sens value with its own small mark, and the best highlighted.
 - **Actions.**
   - `use`: sets aimver's cm/360 to the estimate. It asks nothing and is reversible in settings.
@@ -90,12 +94,13 @@ aimver is "Monkeytype for aim" and a sens finder. The finder gives a player one 
 
 ### Storage
 
-- **Where.** A new IndexedDB store, `finder`, in the existing db with a version bump and migration that keeps every other store. Each completed session records:
+- **Where.** Its own IndexedDB database, `aimver-finder`, with a `sessions` store and a `logs` store. The `aimver` database is unchanged at version 2, so a tab still running older code is never locked out. (Revised after review: a version bump of `aimver` would make stale tabs silently drop runs.) Each completed session records:
+  - its `FINDER_RULES` version and whether raw input was on;
   - its centre, ratio and sens values;
   - its order;
   - its per-block flick data (enough to refit and bootstrap);
   - its result.
-- **Logs.** Block logs are kept the same way as run logs.
+- **Logs.** Block logs are kept like run logs: those of the newest 5 sessions, pruned whole sessions at a time when a session is saved, from keys only.
 - **Clearing.** A finder session can be cleared from the finder page with `reset` (*builder's call*).
 
 ### Copy and look

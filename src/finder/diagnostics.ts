@@ -65,7 +65,7 @@ export interface BlockDiagnostics {
   flicks: number;
   /** Mean corrective submovements per flick. */
   corrections: number;
-  /** Share (0..1) of the flicks that moved whose primary movement overshot. */
+  /** Share (0..1) of the flicks that moved whose primary movement overshot (past the centre, so 0.5 is neutral). */
   overshootShare: number;
   /** Median aim speed at the click, deg/s. */
   clickSpeed: number;
