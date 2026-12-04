@@ -198,8 +198,15 @@ export class SupabaseBackend implements Backend {
     await this.db.auth.signOut({ scope: 'local' });
   }
 
-  private async profileRow(uid: string): Promise<OwnProfile | null> {
+  /** The player's `profiles` row as the database holds it, or null for none. */
+  private async rawProfile(uid: string): Promise<UnreadRow | null> {
     const { data } = await this.db.from('profiles').select(PROFILE_COLUMNS).eq('id', uid).maybeSingle().throwOnError();
+    return data as UnreadRow | null;
+  }
+
+  /** The player's profile, or null for none; a row that does not map is an error. */
+  private async profileRow(uid: string): Promise<OwnProfile | null> {
+    const data = await this.rawProfile(uid);
     if (data === null) return null;
     const p = profileOfRow(data);
     if (p === null) throw new Error('profile row');
@@ -482,8 +489,8 @@ export class SupabaseBackend implements Backend {
         }
         after = String(raw[raw.length - 1].ticket_id);
       }
-      const { data: p } = await this.db.from('profiles').select(PROFILE_COLUMNS).eq('id', uid).maybeSingle().throwOnError();
-      const profile = p === null ? null : (profileOfRow(p) ?? (p as UnreadRow));
+      const p = await this.rawProfile(uid);
+      const profile = p === null ? null : (profileOfRow(p) ?? p);
       return ok({ profile, runs: runs.data, docs: docs.data, submissions });
     });
   }

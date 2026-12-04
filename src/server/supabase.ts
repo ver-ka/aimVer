@@ -10,6 +10,8 @@ import { rowOfRun } from '../account/supabase/map';
 import type { ServerStore } from './store';
 
 const GUARD_ANSWERS = ['ok', 'done', 'pending', 'ticket_used', 'too_fast', 'daily_cap'] as const;
+/** The auth server's statuses that refuse a token itself. */
+const TOKEN_REFUSED: readonly number[] = [400, 401, 403, 404];
 /** foreign_key_violation: a row naming a user that is gone. */
 const FK_VIOLATION = '23503';
 
@@ -41,10 +43,12 @@ export class SupabaseServerStore implements ServerStore {
   async userOf(token: string): Promise<string | null> {
     const { data, error } = await this.db.auth.getUser(token);
     if (error) {
-      // A token the auth server refuses is no user: forged or expired (4xx), or of a session signed
-      // out or revoked (session_not_found, which auth-js reports as AuthSessionMissingError, 400).
-      // The auth server failing or out of reach (AuthRetryableFetchError, 5xx) is an error.
-      if (!isAuthRetryableFetchError(error) && (error.status ?? 500) < 500) return null;
+      // A token the auth server refuses is no user: malformed (400), forged or expired (401), of a
+      // session signed out or revoked (session_not_found, which auth-js reports as
+      // AuthSessionMissingError, 400; or 403), or of a user deleted (404). Anything else, a rate
+      // limit (429) or the auth server failing or out of reach (AuthRetryableFetchError, 5xx), is an
+      // error, not an answer about the token.
+      if (!isAuthRetryableFetchError(error) && TOKEN_REFUSED.includes(error.status ?? 0)) return null;
       throw error;
     }
     return data.user?.id ?? null;

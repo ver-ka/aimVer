@@ -56,12 +56,16 @@ describe('supabase server store', () => {
     expect(await store.userOf('deleted')).toBeNull();
   });
 
-  it('userOf: the auth server failing or out of reach is an error, not a refusal', async () => {
-    let fail: 'down' | 'gone' = 'down';
+  it('userOf: a rate limit, or the auth server failing or out of reach, is an error, not a refusal', async () => {
+    let fail: 'down' | 'gone' | 'limited' = 'limited';
     const { store } = rig(() => {
       if (fail === 'gone') throw new TypeError('fetch failed');
+      if (fail === 'limited') return { status: 429, body: { code: 'over_request_rate_limit', msg: 'Request rate limit reached' } };
       return { status: 502, body: { msg: 'bad gateway' } };
     });
+    // A rate limit says nothing about the token: it is no 401.
+    await expect(store.userOf('tok')).rejects.toMatchObject({ name: 'AuthApiError', status: 429 });
+    fail = 'down';
     await expect(store.userOf('tok')).rejects.toMatchObject({ name: 'AuthRetryableFetchError' });
     fail = 'gone';
     await expect(store.userOf('tok')).rejects.toMatchObject({ name: 'AuthRetryableFetchError' });
