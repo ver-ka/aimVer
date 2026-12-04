@@ -8,9 +8,9 @@ import { DRILL_IDS, type DrillId } from '../../sim';
 import { onAnyRunStatus, onLocal } from '../../sync/hooks';
 import { useAccount } from './useAccount';
 
-// The signed-in player's all-time rank on each drill's board, for the home page's cards. Read in the
-// background (the home page never waits on it), once per player as the page opens, and again when
-// a run of this session is verified (pre-flight S14) or the sync engine has pulled rows in.
+// The signed-in player's all-time rank on each board, for the home page's cards and its week strip.
+// Read in the background (the home page never waits on it), once per player as the page opens, and
+// again when a run of this session is verified (pre-flight S14) or the sync engine has pulled rows in.
 
 export type Ranks = Partial<Record<DrillId, number>>;
 
@@ -25,8 +25,11 @@ export function ranksAt(rows: readonly BestRow[], durationMs: number): Ranks {
   return ranks;
 }
 
-/** The signed-in player's ranks at this length; null signed out, without a handle, or before they load. */
-export function useRanks(durationMs: number | undefined): Ranks | null {
+/**
+ * The signed-in player's all-time bests on every board, with their ranks; null signed out, without a
+ * handle, or before they load.
+ */
+export function useBestRows(): BestRow[] | null {
   const account = useAccount();
   const userId = account.state === 'in' ? account.profile.id : null;
   const [read, setRead] = useState<{ userId: string; rows: BestRow[] } | null>(null);
@@ -58,6 +61,6 @@ export function useRanks(durationMs: number | undefined): Ranks | null {
     };
   }, [userId, reads]);
 
-  if (userId === null || durationMs === undefined || read === null || read.userId !== userId) return null;
-  return ranksAt(read.rows, durationMs);
+  if (userId === null || read === null || read.userId !== userId) return null;
+  return read.rows;
 }

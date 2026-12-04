@@ -6,7 +6,7 @@ import type { BestRow } from '../../account/backend';
 import type { Board } from '../../account/boards';
 import { CLUSTERS_CAP_MS } from '../../sim';
 import { emitLocal, setRunStatus } from '../../sync/hooks';
-import { ranksAt, useRanks, type Ranks } from './useRanks';
+import { ranksAt, useBestRows, type Ranks } from './useRanks';
 
 const row = (board: Board, rank: number): BestRow => ({ board, rank, total: 200, runId: 'r', score: 1, accuracy: 1, cm360: 30, at: '2026-12-01T00:00:00.000Z', hasLog: false });
 
@@ -33,12 +33,13 @@ describe('ranksAt', () => {
   });
 });
 
-describe('useRanks', () => {
+describe('useBestRows', () => {
   let seen: (Ranks | null)[] = [];
   let unmount: () => void = () => {};
 
   function Probe() {
-    seen.push(useRanks(30000));
+    const rows = useBestRows();
+    seen.push(rows && ranksAt(rows, 30000));
     return null;
   }
 

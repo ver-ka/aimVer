@@ -6,8 +6,9 @@ import { DRILL_IDS, type DrillId } from '../sim';
 import { bestScore, type Settings } from '../store';
 import { onLocal } from '../sync/hooks';
 import { DrillCard } from './components/DrillCard';
-import { useRanks } from './components/useRanks';
+import { ranksAt, useBestRows } from './components/useRanks';
 import { updateSettings, useSettings } from './components/useSettings';
+import { WeekStrip } from './components/WeekStrip';
 
 const DURATIONS: readonly Settings['durationMs'][] = [15000, 30000, 60000];
 
@@ -39,10 +40,12 @@ export default function Home() {
 
   const bests = loaded && loaded.durationMs === durationMs ? loaded.bests : null;
   // Signed in and ranked only; filled in when read, never waited on.
-  const ranks = useRanks(durationMs);
+  const rows = useBestRows();
+  const ranks = rows && durationMs !== undefined ? ranksAt(rows, durationMs) : null;
 
   return (
     <main className="page">
+      <WeekStrip rows={rows} />
       <div className="bar" role="group" aria-label="duration">
         {DURATIONS.map((d) => (
           <button
