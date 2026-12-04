@@ -1,139 +1,24 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import type { SessionStats } from '../../game/session';
 import { runVerticalFov } from '../../game/setup';
-import { formatSteps, stepsOf, TurnCheck } from '../../game/turncheck';
-import type { InputSink } from '../../input';
+import { TurnCheck } from '../../game/turncheck';
 import type { Arena } from '../../render/arena';
 import { degPerCount } from '../../sens';
 import { activeMouse } from '../../store';
-import { HUD_HALO } from '../components/Hud';
 import { getSettings } from '../components/useSettings';
 import { formatCm360 } from '../settings/logic';
-import { elementsOrUnlock, lockForRun, readMode, usePlayEngine, usePlayKeys, type Engine, type Running, type View } from '../play/engine';
+import { elementsOrUnlock, lockForRun, readMode, usePlayEngine, usePlayKeys, type View } from '../play/engine';
 import { Stage, StartOverlay } from '../play/ui';
+import { CHECK_HUD, startCheck } from './turn';
 
 // The turn check: the arena with a marker at yaw 0 and no targets, turned by raw counts at the
-// current settings exactly as a run turns (TurnCheck uses the simulation's own turnAim). Nothing is saved.
+// current settings exactly as a run turns (TurnCheck uses the simulation's own turnAim; the loop is
+// startCheck, shared with the finder's turn check). Nothing is saved.
 
 const NO_TARGETS: readonly never[] = [];
 
-interface CheckHudEls {
-  turned: HTMLElement;
-  counts: HTMLElement;
-  cm: HTMLElement;
-  hz: HTMLElement;
-  pitch: HTMLElement;
-}
-
-/**
- * Feeds input to `check` and draws it every frame, writing HUD text only when a shown number
- * changes. The first movement sample after the lock is dropped, as a run drops it (see startSession).
- */
-function startCheck(e: Engine, check: TurnCheck, hud: CheckHudEls, onLost: () => void): Running {
-  const { input, arena } = e;
-  let live = true;
-  let rafId = 0;
-  let primed = false;
-  let shownTurned = NaN;
-  let shownCounts = NaN;
-  let shownCm = NaN;
-  let shownPitch = NaN;
-  let shownHz = NaN;
-  let frameMs = 0;
-  let fps = 0;
-  let lastFrame = -1;
-
-  const sink: InputSink = {
-    move(ts, dx, dy) {
-      void ts;
-      if (!primed) {
-        primed = true;
-        return;
-      }
-      check.move(dx, dy);
-    },
-    down() {},
-  };
-
-  const writeHud = (): void => {
-    const turned = stepsOf(check.turned(), 1);
-    if (turned !== shownTurned) {
-      shownTurned = turned;
-      hud.turned.textContent = formatSteps(turned, 1);
-    }
-    if (check.counts !== shownCounts) {
-      shownCounts = check.counts;
-      hud.counts.textContent = String(check.counts);
-    }
-    const cm = stepsOf(check.cm(), 2);
-    if (cm !== shownCm) {
-      shownCm = cm;
-      hud.cm.textContent = formatSteps(cm, 2);
-    }
-    const pitch = stepsOf(check.aim.pitch, 1);
-    if (pitch !== shownPitch) {
-      shownPitch = pitch;
-      hud.pitch.textContent = formatSteps(pitch, 1);
-    }
-    const hz = input.measuredHz();
-    if (hz !== shownHz) {
-      shownHz = hz;
-      hud.hz.textContent = String(hz);
-    }
-  };
-
-  let unsubscribeLost: () => void = () => {};
-  const stop = (): void => {
-    live = false;
-    if (rafId !== 0) cancelAnimationFrame(rafId);
-    rafId = 0;
-    input.setSink(null);
-    unsubscribeLost();
-  };
-
-  const frame = (): void => {
-    rafId = 0;
-    if (!live) return;
-    const begin = performance.now();
-    if (lastFrame >= 0) {
-      const dt = begin - lastFrame;
-      if (dt > 0) fps = fps === 0 ? 1000 / dt : fps * 0.9 + (1000 / dt) * 0.1;
-    }
-    lastFrame = begin;
-    arena.render(check.aim);
-    writeHud();
-    frameMs = performance.now() - begin;
-    rafId = requestAnimationFrame(frame);
-  };
-
-  unsubscribeLost = input.onLockLost(() => {
-    if (!live) return;
-    stop();
-    onLost();
-  });
-  input.setSink(sink);
-  writeHud();
-  rafId = requestAnimationFrame(frame);
-
-  return {
-    abort() {
-      if (!live) return;
-      stop();
-      input.unlock();
-    },
-    stats(): SessionStats {
-      return { frameMs, fps, inputHz: input.measuredHz() };
-    },
-  };
-}
-
-const box: React.CSSProperties = { position: 'fixed', top: 16, left: 20, display: 'flex', alignItems: 'flex-end', gap: 26, pointerEvents: 'none' };
-const label: React.CSSProperties = { color: 'var(--hud-label, var(--dim))', textShadow: HUD_HALO, fontSize: 11, letterSpacing: 1.2 };
-const value: React.CSSProperties = { display: 'block', color: 'var(--hud-value, var(--hi))', fontSize: 22, letterSpacing: 0, fontWeight: 500 };
-const big: React.CSSProperties = { ...value, fontSize: 44, color: 'var(--blue)' };
-const small: React.CSSProperties = { ...value, fontSize: 13 };
+const { box, label, value, big, small } = CHECK_HUD;
 
 /** Static markup; the check writes the live numbers straight into these elements. */
 function CheckHud({
