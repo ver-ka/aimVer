@@ -370,7 +370,11 @@ test.describe('profile', () => {
     await page.evaluate((data) => {
       const s = window.__aimverFake!.get();
       const path = Object.keys(s.banners)[0].replace(/webp$/, 'png');
-      window.__aimverFake!.set({ banners: { [path]: { type: 'image/png', data, at: Date.now() } } });
+      const v = Date.now();
+      window.__aimverFake!.set({
+        banners: { [path]: { type: 'image/png', data, at: v } },
+        profiles: s.profiles.map((p) => (p.handle === 'quiet' ? { ...p, bannerStamp: { ext: 'png', v } } : p)),
+      });
     }, bright.toString('base64'));
     for (const w of [1440, 390]) {
       await page.setViewportSize({ width: w, height: 844 });
@@ -394,7 +398,7 @@ test.describe('profile', () => {
     expect(heights.custom).toEqual(heights.none);
     await page.evaluate(() => {
       const s = window.__aimverFake!.get();
-      window.__aimverFake!.set({ banners: {}, profiles: s.profiles.map((p) => (p.handle === 'quiet' ? { ...p, bannerHidden: false } : p)) });
+      window.__aimverFake!.set({ banners: {}, profiles: s.profiles.map((p) => (p.handle === 'quiet' ? { ...p, bannerHidden: false, bannerStamp: null } : p)) });
     });
     await open(page, 'quiet');
     await expect(banner).toHaveCount(0);

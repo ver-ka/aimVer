@@ -13,8 +13,10 @@ import { Failed } from '../u/parts/Failed';
 // One radio group, so the arrow keys move between the choices that can be picked. Which unlockables
 // are open comes from the player's bests: until that read answers none can be picked, and when it
 // fails the unlockables say `failed` once, with a `retry`. Custom can be picked once an image is
-// stored; a stored one the owner has hidden says `hidden`. An upload or a removal happens at once;
-// the choice itself is saved with the form. Styles: `.ac-bn*` in ui.css.
+// stored. The image goes up through the server (POST /api/banner), which checks it again; the check
+// here is for a quick answer. One the owner has hidden says `hidden`, and no new one goes up while
+// it is. An upload or a removal happens at once; the choice itself is saved with the form. Styles:
+// `.ac-bn*` in ui.css.
 
 type Read = { state: 'loading' } | { state: 'failed' } | { state: 'ok'; placements: Placement[] };
 type UploadError = 'invalid' | 'too_large' | 'offline' | 'failed';
@@ -146,7 +148,7 @@ export function BannerPicker({
           label="custom"
           checked={value === CUSTOM_BANNER}
           disabled={!has}
-          pill={has && hidden ? 'hidden' : null}
+          pill={hidden ? 'hidden' : null}
           onPick={onPick}
           art={
             has ? (
@@ -159,14 +161,14 @@ export function BannerPicker({
         />
         <div className="ac-bn-acts">
           {/* The file input is the label's: its text is the control's name. */}
-          <label className={custom.busy ? 'ac-btn ac-file off' : 'ac-btn ac-file'} aria-busy={custom.busy}>
+          <label className={custom.busy || hidden ? 'ac-btn ac-file off' : 'ac-btn ac-file'} aria-busy={custom.busy}>
             upload
             <input
               ref={fileRef}
               type="file"
               className="ac-file-in"
               accept={ACCEPT}
-              disabled={custom.busy}
+              disabled={custom.busy || hidden}
               data-testid="banner-file"
               onChange={(e) => void chosen(e.target.files?.[0])}
             />

@@ -544,6 +544,8 @@ test.describe('the editor', () => {
     await page.reload();
     await expect(picker.getByRole('radio', { name: 'custom hidden', exact: true })).toBeChecked();
     await expect(picker.getByText('hidden', { exact: true })).toBeVisible();
+    // No new image goes up while it is hidden; the server would refuse it too.
+    await expect(file).toBeDisabled();
     await page.goto('/u/player');
     await expect(page.getByTestId('profile-head')).toBeVisible();
     await expect(page.getByTestId('profile-head').locator('.pf-banner')).toHaveCount(0);
@@ -851,18 +853,18 @@ test.describe('screens', () => {
     await expect(picker.getByRole('radio', { name: 'custom', exact: true })).toBeChecked();
     await expect.poll(() => custom.locator('img').evaluate((el: HTMLImageElement) => (el.complete ? el.naturalWidth : 0))).toBe(1500);
     await snap('uploaded');
+    await page.evaluate(() => window.__aimverFake!.set({ offline: true }));
+    await file.setInputFiles({ name: 'b.webp', mimeType: 'image/webp', buffer: webp });
+    await expect(picker.getByTestId('banner-error')).toHaveText('offline');
+    await snap('offline');
     await page.evaluate(() => {
       const s = window.__aimverFake!.get();
-      window.__aimverFake!.set({ profiles: s.profiles.map((p) => ({ ...p, bannerChoice: 'custom', bannerHidden: true })) });
+      window.__aimverFake!.set({ offline: false, profiles: s.profiles.map((p) => ({ ...p, bannerChoice: 'custom', bannerHidden: true })) });
     });
     await page.reload();
     await expect(picker.getByRole('radio', { name: 'custom hidden', exact: true })).toBeChecked();
     await expect.poll(() => custom.locator('img').evaluate((el: HTMLImageElement) => (el.complete ? el.naturalWidth : 0))).toBe(1500);
     await snap('hidden');
-    await page.evaluate(() => window.__aimverFake!.set({ offline: true }));
-    await file.setInputFiles({ name: 'b.webp', mimeType: 'image/webp', buffer: webp });
-    await expect(picker.getByTestId('banner-error')).toHaveText('offline');
-    await snap('offline');
   });
 
   test('editor screens', async ({ page }) => {
