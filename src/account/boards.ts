@@ -34,7 +34,7 @@ export function parseBoard(segments: readonly string[] | undefined, fallbackMs: 
     if (secs !== undefined && secs !== CLUSTERS_SEGMENT) return null;
     durationMs = CLUSTERS_CAP_MS;
   } else if (secs === undefined) durationMs = fallbackMs;
-  else if (/^\d+$/.test(secs)) durationMs = Number(secs) * 1000;
+  else if (/^\d+$/.test(secs) && String(Number(secs)) === secs) durationMs = Number(secs) * 1000;
   else return null;
   const board = { drill, durationMs };
   return isBoard(board) ? board : null;
@@ -58,15 +58,18 @@ export interface RankedRun extends RankableRun {
 
 function compare(a: RankableRun, b: RankableRun): number {
   if (a.score !== b.score) return b.score - a.score;
-  if (a.at !== b.at) return a.at < b.at ? -1 : 1;
+  const ta = Date.parse(a.at);
+  const tb = Date.parse(b.at);
+  if (ta !== tb) return ta - tb;
   return a.runId < b.runId ? -1 : a.runId > b.runId ? 1 : 0;
 }
 
 /** One row per player: their best by (score desc, at asc, runId asc), ranked from 1 in that same order. Runs before `since` are left out; a run at `since` counts. */
 export function rankRuns(runs: readonly RankableRun[], since: string | null): RankedRun[] {
+  const sinceMs = since === null ? null : Date.parse(since);
   const best = new Map<string, RankableRun>();
   for (const r of runs) {
-    if (since !== null && r.at < since) continue;
+    if (sinceMs !== null && Date.parse(r.at) < sinceMs) continue;
     const cur = best.get(r.userId);
     if (!cur || compare(r, cur) < 0) best.set(r.userId, r);
   }
@@ -75,6 +78,7 @@ export function rankRuns(runs: readonly RankableRun[], since: string | null): Ra
 
 /** Rank 1 is always the top 1%; otherwise the share rounds up. */
 export function topPercent(rank: number, total: number): number {
+  if (total <= 0 || total < rank) return 100;
   if (rank <= 1) return 1;
   return Math.max(1, Math.ceil((100 * rank) / total));
 }

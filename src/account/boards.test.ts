@@ -30,6 +30,7 @@ describe('boards', () => {
     expect(parseBoard(['nope'], 60000)).toBeNull();
     expect(parseBoard(['gridshot', '30', 'x'], 60000)).toBeNull();
     expect(parseBoard(['gridshot', '30.0'], 60000)).toBeNull();
+    expect(parseBoard(['gridshot', '030'], 60000)).toBeNull();
   });
   it('boardSegments round-trips', () => {
     expect(boardSegments({ drill: 'gridshot', durationMs: 30000 })).toEqual(['gridshot', '30']);
@@ -67,6 +68,16 @@ describe('rankRuns', () => {
     expect(r).toHaveLength(1);
     expect(r[0]).toMatchObject({ userId: 'a', runId: 'in', rank: 1 });
   });
+  it('compares instants, not strings, across +00:00 and Z forms', () => {
+    const since = '2026-12-01T00:00:00Z';
+    const r = rankRuns([
+      run({ userId: 'a', runId: 'b', at: '2026-12-01T00:00:00+00:00' }),
+      run({ userId: 'b', runId: 'a', at: '2026-12-01T00:00:00.000Z' }),
+      run({ userId: 'c', runId: 'c', at: '2026-11-30T23:59:59.999Z' }),
+      run({ userId: 'd', runId: 'd', score: 100, at: '2026-12-01T00:00:00.500+00:00' }),
+    ], since);
+    expect(r.map((x) => x.userId)).toEqual(['b', 'a', 'd']);
+  });
   it('ranks 1..n and handles empty', () => {
     expect(rankRuns([], null)).toEqual([]);
     const r = rankRuns([1, 2, 3, 4].map((n) => run({ userId: `u${n}`, score: n })), null);
@@ -81,5 +92,8 @@ describe('topPercent', () => {
     expect(topPercent(12, 400)).toBe(3);
     expect(topPercent(400, 400)).toBe(100);
     expect(topPercent(1, 1000)).toBe(1);
+    expect(topPercent(5, 3)).toBe(100);
+    expect(topPercent(1, 0)).toBe(100);
+    expect(topPercent(3, -1)).toBe(100);
   });
 });
