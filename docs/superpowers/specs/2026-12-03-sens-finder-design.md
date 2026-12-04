@@ -74,14 +74,15 @@ aimver is "Monkeytype for aim" and a sens finder. The finder gives a player one 
 - **Fit.** `score = a·x² + b·x + c + d·blockIndex`, with x = ln(cm/360), fitted by least squares on the 10 blocks.
   - With more than one session, all completed sessions' blocks are pooled, with a per-session offset term in place of a single c.
   - Centre x before fitting, for numerical stability.
-- **Estimate.** The estimate is the vertex −b/(2a) when a < 0 and the vertex lies inside the tested range.
-- **Range.** 1000 bootstrap refits. Each one resamples flicks within each block, recomputes that block's throughput, and refits.
-  - The 10th–90th percentile of the vertices is the 80% range.
-  - Refits with a ≥ 0 or a vertex outside the range count towards `edge` (see below), not towards the percentiles.
-- **Result states:**
-  - **Found.** `34.0 cm/360` big, `31.5 – 37.0` and `80%` small, with the in-game value for the player's game and its range in the same style as the existing sens display.
-  - **Edge.** The best is at the slow or fast end, or over 30% of refits point past an edge. Shows `edge` with `slower` or `faster`, plus a `continue` that runs the shifted follow-up.
-  - **Flat.** The range is wider than ±25%. Shows `flat`, the range, and `continue` to refine.
+- **Estimate and range.** 1000 bootstrap refits. Each one resamples flicks within each block, recomputes that block's throughput, and refits. Every refit gives a position:
+  - its vertex −b/(2a), when a < 0 and the vertex lies inside the tested range;
+  - otherwise "past the slow edge" or "past the fast edge", whichever end that refit's curve is higher at within the range.
+  - The 10th, 50th and 90th percentiles are taken over all refits, edge refits counting as beyond their end. (Revised after part 1: leaving edge refits out made `flat` unreachable and let a curve with no peak report a confident `found`.)
+- **Result states**, checked in this order:
+  - **Edge.** The 50th percentile is past an edge. Shows `edge` with `slower` or `faster`, plus a `continue` that runs the shifted follow-up (not offered when the edge is already at the 10 or 120 bound).
+  - **Flat.** The 10th or 90th percentile is past an edge, or the 10th–90th range is wider than ±25% of the 50th. Shows `flat`, the range (an end past an edge shows as the tested bound with an open mark), and `continue` to refine.
+  - **Found.** Otherwise. `34.0 cm/360` big (the bootstrap 50th percentile), `31.5 – 37.0` and `80%` small, with the in-game value for the player's game and its range in the same style as the existing sens display.
+- **Recovery bar (tested).** A known peak with noise and drift gives `found` with the truth inside the range in most seeds. A curve with no peak is never `found`. A peak beyond an end gives `edge` towards it in most seeds.
 - **Diagnostics row.** Per tested sens value, in order of cm/360: throughput, corrections per flick, overshoot %, and click speed. Numbers only, each sens value with its own small mark, and the best highlighted.
 - **Actions.**
   - `use`: sets aimver's cm/360 to the estimate. It asks nothing and is reversible in settings.
