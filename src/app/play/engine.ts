@@ -19,8 +19,8 @@ import { getSettings } from '../components/useSettings';
 declare global {
   interface Window {
     __aimverInput?: FakeInput;
-    /** Test mode only: what the arena was last told to draw, what it draws, and how many hit pops it has started. */
-    __aimverArena?: { display: ResolvedDisplay | null; drawn: ArenaDrawn; popCount: number };
+    /** Test mode only: what the arena was last told to draw, what it draws, how many hit pops it has started, and the aim it last drew. */
+    __aimverArena?: { display: ResolvedDisplay | null; drawn: ArenaDrawn; popCount: number; aim: { yaw: number; pitch: number } };
   }
 }
 
@@ -47,7 +47,8 @@ export function randomSeed(): number {
 
 /** A live single run or playlist. */
 export interface Running {
-  abort(): void;
+  /** Stops it; the lock is released unless `keepLock`. */
+  abort(keepLock?: boolean): void;
   stats(): SessionStats | null;
 }
 
@@ -98,7 +99,7 @@ export function usePlayEngine(canvasRef: RefObject<HTMLCanvasElement | null>, mo
   useEffect(() => {
     const el = canvasRef.current;
     if (!el) return;
-    const probe = mode.e2e ? { display: null as ResolvedDisplay | null, drawn: arenaDrawn(), popCount: 0 } : null;
+    const probe = mode.e2e ? { display: null as ResolvedDisplay | null, drawn: arenaDrawn(), popCount: 0, aim: { yaw: 0, pitch: 0 } } : null;
     if (probe) window.__aimverArena = probe;
     const arena = createArena(
       el,
@@ -114,6 +115,14 @@ export function usePlayEngine(canvasRef: RefObject<HTMLCanvasElement | null>, mo
           }
         : {},
     );
+    if (probe) {
+      const draw = arena.render;
+      arena.render = (aim) => {
+        probe.aim.yaw = aim.yaw;
+        probe.aim.pitch = aim.pitch;
+        draw(aim);
+      };
+    }
     const input: InputSource = mode.e2e
       ? mode.noRaw
         ? new NoRawFakeInput()
@@ -240,9 +249,15 @@ export function sessionDeps(e: Engine, hud: SessionDeps['hud']): SessionDeps {
 /**
  * The play pages' keys: backquote toggles the debug overlay (returned as `debug`), F fullscreen,
  * Esc home (see escapeLeaves, with `lastAbortAtRef` from usePlayEngine), R or Tab restart from the
- * overlay or result.
+ * overlay or result, and while playing `restart` if given (a held key restarts once).
  */
-export function usePlayKeys(view: View, engineRef: RefObject<Engine | null>, lastAbortAtRef: RefObject<number>, start: () => void): boolean {
+export function usePlayKeys(
+  view: View,
+  engineRef: RefObject<Engine | null>,
+  lastAbortAtRef: RefObject<number>,
+  start: () => void,
+  restart?: () => void,
+): boolean {
   const router = useRouter();
   const [debug, setDebug] = useState(false);
 
@@ -265,11 +280,13 @@ export function usePlayKeys(view: View, engineRef: RefObject<Engine | null>, las
         return;
       }
       if (ev.code === 'Tab') ev.preventDefault();
-      if ((ev.code === 'KeyR' || ev.code === 'Tab') && view !== 'playing') start();
+      if (ev.code !== 'KeyR' && ev.code !== 'Tab') return;
+      if (view !== 'playing') start();
+      else if (restart && !ev.repeat) restart();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [start, view, router, engineRef, lastAbortAtRef]);
+  }, [start, restart, view, router, engineRef, lastAbortAtRef]);
 
   return debug;
 }

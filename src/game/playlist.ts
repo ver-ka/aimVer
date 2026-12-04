@@ -23,14 +23,24 @@ export interface Playlist {
   stats(): SessionStats | null;
 }
 
+export interface PlaylistOptions {
+  /** The countdown between steps (browser tests shorten it). */
+  countdownMs?: number;
+  /** How each step's clock starts; default `now`. */
+  start?: StartOn;
+  /** Each step's own countdown, for `countdown`. */
+  startCountdownMs?: number;
+  /** False when the lock was already held before (a restart in place): no stale first sample to drop. */
+  freshLock?: boolean;
+}
+
 const NO_TARGETS: readonly Target[] = [];
 
 /**
  * Plays a preset's steps in order under one pointer lock (already held), each as an ordinary
  * session, with a countdown between steps. Input during a countdown reaches no run and no log; each
  * step is a new Run, so it starts aimed at centre. Losing the lock (or the page hiding) at any point
- * ends it with `aborted`. `countdownMs` overrides the countdown length (browser tests). Every step
- * starts as `start` says (see startSession), its own countdown `startCountdownMs` long.
+ * ends it with `aborted`. Every step starts as `opts.start` says (see startSession).
  */
 export function startPlaylist(
   preset: Preset,
@@ -40,10 +50,9 @@ export function startPlaylist(
   deps: SessionDeps,
   hooks: PlaylistHooks,
   onEnd: (e: PlaylistEnd) => void,
-  countdownMs: number = COUNTDOWN_MS,
-  start: StartOn = 'now',
-  startCountdownMs: number = START_COUNTDOWN_MS,
+  opts: PlaylistOptions = {},
 ): Playlist {
+  const { countdownMs = COUNTDOWN_MS, start = 'now', startCountdownMs = START_COUNTDOWN_MS, freshLock = true } = opts;
   const { input, arena } = deps;
   const cfgs = preset.steps.map((_, i) => stepConfig(preset, i, playlistSeed, degPerCount));
   const total = cfgs.length;
@@ -80,7 +89,7 @@ export function startPlaylist(
     const cfg = cfgs[index];
     hooks.onStepStart(index, total, cfg.drill);
     if (!live) return;
-    session = startSession(cfg, raw, deps, onStepEnd, { keepLock: true, freshLock: index === 0, start, countdownMs: startCountdownMs });
+    session = startSession(cfg, raw, deps, onStepEnd, { keepLock: true, freshLock: freshLock && index === 0, start, countdownMs: startCountdownMs });
   };
 
   const countdown = (): void => {

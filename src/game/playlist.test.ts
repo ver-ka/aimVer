@@ -89,9 +89,7 @@ function harness(p: Preset, countdownMs?: number, start?: StartOn, startCountdow
       },
     },
     (e) => ends.push(e),
-    countdownMs,
-    start,
-    startCountdownMs,
+    { countdownMs, start, startCountdownMs },
   );
   const frame = (at: number) => {
     clock.now = at;

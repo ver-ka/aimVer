@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { COUNTDOWN_MS, startPlaylist, type PlaylistEnd } from '../../../../game/playlist';
+import { START_COUNTDOWN_MS } from '../../../../game/session';
 import {
   bestAfterSave,
   formatRating,
@@ -17,8 +18,8 @@ import { degPerCount } from '../../../../sens';
 import { Run, type ClustersParams, type DrillId, type RunLog } from '../../../../sim';
 import { analyzeRun, type RunAnalysis } from '../../../../stats';
 import { activeMouse, bestPlaylistTotal, findPreset, savePlaylist, type Settings } from '../../../../store';
-import { CountdownHud, Hud } from '../../../components/Hud';
-import { elementsOrUnlock, lockForRun, randomSeed, readMode, sessionDeps, usePlayEngine, usePlayKeys, type Mode, type View } from '../../engine';
+import { CountdownHud, Hud, StartCue } from '../../../components/Hud';
+import { elementsOrUnlock, lockForRun, randomSeed, readMode, sessionDeps, usePlayEngine, usePlayKeys, type Engine, type Mode, type View } from '../../engine';
 import { PlaylistResult, type StepRow } from '../../result/PlaylistResult';
 import { RunResultPanel } from '../../result/RunDetail';
 import { clockLabel } from '../../result/stats';
@@ -79,6 +80,9 @@ function PresetPlayer({ preset, mode }: { preset: Preset; mode: Mode }) {
   const step = useRef<HTMLElement>(null);
   const countdownDrill = useRef<HTMLElement>(null);
   const countdownSeconds = useRef<HTMLElement>(null);
+  const cue = useRef<HTMLElement>(null);
+  /** The lock's raw flag and the settings of the playlist that took it, for a restart in place. */
+  const lockedRef = useRef<{ raw: boolean; settings: Settings } | null>(null);
 
   const [view, setView] = useState<View>('overlay');
   const [best, setBest] = useState<number | null>(null);
@@ -87,6 +91,7 @@ function PresetPlayer({ preset, mode }: { preset: Preset; mode: Mode }) {
   // Changed per step, never per frame; the numbers themselves are written straight to the DOM.
   const [hudIndex, setHudIndex] = useState(0);
   const [counting, setCounting] = useState(false);
+  const [countdown, setCountdown] = useState(initialSettings.start === 'countdown');
 
   // Idle view: the first step's opening layout, straight ahead.
   const showIdle = useCallback(
@@ -145,47 +150,66 @@ function PresetPlayer({ preset, mode }: { preset: Preset; mode: Mode }) {
     [engineRef, lastAbortAtRef, hash, preset],
   );
 
+  /** The playlist under the held lock, its first step waiting for its start; `freshLock` false for a restart in place. */
+  const begin = useCallback(
+    (e: Engine, runId: number, raw: boolean, settings: Settings, freshLock: boolean) => {
+      const els = elementsOrUnlock(e, { time, primary, secondary, step, countdownDrill, countdownSeconds, cue });
+      if (!els) return;
+      const { step: stepEl, countdownDrill: drillEl, countdownSeconds: secondsEl } = els;
+      const hud = { time: els.time, primary: els.primary, secondary: els.secondary, cue: els.cue };
+      const seed = mode.e2e ? mode.seed : randomSeed();
+      setView('playing');
+      setCounting(false);
+      setHudIndex(0);
+      setCountdown(settings.start === 'countdown');
+      e.running = startPlaylist(
+        preset,
+        seed,
+        degPerCount(settings.cm360, activeMouse(settings).dpi),
+        raw,
+        sessionDeps(e, hud),
+        {
+          onStepStart(index, total) {
+            stepEl.textContent = `${index + 1} / ${total}`;
+            setHudIndex(index);
+            setCounting(false);
+          },
+          onCountdown(index, total, drill, secondsLeft) {
+            drillEl.textContent = drill;
+            secondsEl.textContent = String(secondsLeft);
+            setHudIndex(index);
+            setCounting(true);
+          },
+        },
+        (end) => void onEnd(end, settings, seed, runId),
+        { countdownMs: mode.cd ?? COUNTDOWN_MS, start: settings.start, startCountdownMs: mode.cd ?? START_COUNTDOWN_MS, freshLock },
+      );
+    },
+    [preset, mode, onEnd],
+  );
+
   const start = useCallback(async () => {
     const settings = getSettings();
     const locked = await lockForRun(engineRef, stage.current, crosshair.current, settings);
     if (!locked) return;
     const { e, runId, raw } = locked;
     setRawMissing(!raw);
+    lockedRef.current = { raw, settings };
+    begin(e, runId, raw, settings, true);
+  }, [engineRef, setRawMissing, begin]);
 
-    const els = elementsOrUnlock(e, { time, primary, secondary, step, countdownDrill, countdownSeconds });
-    if (!els) return;
-    const { step: stepEl, countdownDrill: drillEl, countdownSeconds: secondsEl } = els;
-    const hud = { time: els.time, primary: els.primary, secondary: els.secondary };
-    const seed = mode.e2e ? mode.seed : randomSeed();
-    setView('playing');
-    setCounting(false);
-    setHudIndex(0);
-    e.running = startPlaylist(
-      preset,
-      seed,
-      degPerCount(settings.cm360, activeMouse(settings).dpi),
-      raw,
-      sessionDeps(e, hud),
-      {
-        onStepStart(index, total) {
-          stepEl.textContent = `${index + 1} / ${total}`;
-          setHudIndex(index);
-          setCounting(false);
-        },
-        onCountdown(index, total, drill, secondsLeft) {
-          drillEl.textContent = drill;
-          secondsEl.textContent = String(secondsLeft);
-          setHudIndex(index);
-          setCounting(true);
-        },
-      },
-      (end) => void onEnd(end, settings, seed, runId),
-      mode.cd ?? COUNTDOWN_MS,
-    );
-  }, [preset, mode, onEnd, engineRef, setRawMissing]);
+  // R or Tab while playing: the playlist from its first step, waiting again, under the same lock.
+  const restart = useCallback(() => {
+    const e = engineRef.current;
+    const locked = lockedRef.current;
+    if (!e || !e.running || e.starting || !locked) return;
+    e.running.abort(true);
+    e.running = null;
+    begin(e, ++e.runId, locked.raw, locked.settings, false);
+  }, [engineRef, begin]);
 
   const startNow = useCallback(() => void start(), [start]);
-  const debug = usePlayKeys(view, engineRef, lastAbortAtRef, startNow);
+  const debug = usePlayKeys(view, engineRef, lastAbortAtRef, startNow, restart);
   const stats = useCallback(() => engineRef.current?.running?.stats() ?? null, [engineRef]);
 
   const hudStep = preset.steps[hudIndex];
@@ -213,6 +237,7 @@ function PresetPlayer({ preset, mode }: { preset: Preset; mode: Mode }) {
           <CountdownHud drill={countdownDrill} seconds={countdownSeconds} visible={counting && view === 'playing'} />
         </>
       }
+      cue={<StartCue cue={cue} countdown={countdown} visible={!counting && view === 'playing'} />}
     >
       {view === 'overlay' && (
         <StartOverlay heading={preset.name} ready={ready} onStart={startNow} best={best === null ? null : formatRating(best)} />

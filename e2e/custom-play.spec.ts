@@ -3,7 +3,7 @@ import { BUILTIN_PRESETS, repairPreset, stepConfig } from '../src/preset';
 import { degPerCount } from '../src/sens';
 import { anglesTo, Run } from '../src/sim';
 import { DEFAULT_SETTINGS } from '../src/store';
-import { firstStepHits, noSentences } from './helpers';
+import { firstShot, firstShotWhenWaiting, firstStepHits, noSentences, withStart } from './helpers';
 
 /** Step length: long enough that scripted input never races the end of a step on a loaded machine. */
 const MS = 3000;
@@ -13,6 +13,8 @@ const SEED = 1;
 const URL = `/play/custom/builtin-warmup?e2e=1&seed=${SEED}&ms=${MS}&cd=${CD}`;
 /** The whole warmup playlist with these overrides, plus slack. */
 const PLAYLIST_TIMEOUT = 3 * MS + 2 * CD + 8000;
+/** Until a step after a countdown is waiting for its first shot. */
+const NEXT_STEP_TIMEOUT = MS + CD + 5000;
 
 /** Records in an IndexedDB store, read without creating the database. */
 function storeCount(page: Page, store: 'runs' | 'playlists'): Promise<number> {
@@ -70,6 +72,13 @@ test('warmup plays its three steps to a result with a total, which becomes the b
 
   await expect(page.getByTestId('countdown-drill')).toHaveText('flicks', { timeout: MS + 5000 });
   await expect(page.getByTestId('hud-step')).toHaveText('2 / 3', { timeout: CD + 5000 });
+  // every step waits for its own first shot
+  await page.waitForTimeout(500);
+  await expect(page.getByTestId('hud-step')).toHaveText('2 / 3');
+  await expect(page.getByTestId('hud-time')).toHaveText('3.0');
+  await firstShotWhenWaiting(page);
+  await expect(page.getByTestId('hud-step')).toHaveText('3 / 3', { timeout: NEXT_STEP_TIMEOUT });
+  await firstShotWhenWaiting(page); // tracking: the click only starts it
 
   await expect(page.getByTestId('result')).toBeVisible({ timeout: PLAYLIST_TIMEOUT });
   const rows = page.getByTestId('result-row');
@@ -164,6 +173,7 @@ test('a playlist with a clusters step: its count on the HUD, the step ends on it
   // No length override: the gridshot step is 5 s, the clusters step its 120 s cap, ended by its count.
   await page.goto(`/play/custom/clu?e2e=1&seed=${SEED}&cd=${CD}`);
   await startPlaylist(page);
+  await firstShot(page);
   await expect(page.getByTestId('countdown-drill')).toHaveText('clusters', { timeout: 5000 + 5000 });
   await expect(page.getByTestId('hud-step')).toHaveText('2 / 2', { timeout: CD + 5000 });
   await expect(page.getByTestId('hud-primary')).toHaveText('0');
@@ -195,6 +205,7 @@ test('a playlist with a clusters step: its count on the HUD, the step ends on it
 test('esc during a countdown returns to the overlay and saves nothing; a second esc goes home', async ({ page }) => {
   await page.goto(`/play/custom/builtin-warmup?e2e=1&seed=${SEED}&ms=1000&cd=20000`);
   await startPlaylist(page);
+  await firstShot(page);
   await expect(page.getByTestId('countdown')).toBeVisible({ timeout: 6000 });
   await expect(page.getByTestId('countdown-drill')).toHaveText('flicks');
   await expect(page.getByTestId('countdown-seconds')).toHaveText(/^\d+$/);
@@ -232,6 +243,7 @@ test('a failed save still shows the result, without a new best', async ({ page }
   });
   await page.goto(`/play/custom/builtin-warmup?e2e=1&seed=${SEED}&ms=1000&cd=${CD}`);
   await startPlaylist(page);
+  for (let i = 0; i < 3; i++) await firstShotWhenWaiting(page);
   await expect(page.getByTestId('result')).toBeVisible({ timeout: PLAYLIST_TIMEOUT });
   await expect(page.getByTestId('result-row')).toHaveCount(3);
   await expect(page.getByTestId('result-total')).toHaveText(/^\d+\.\d$/);
@@ -240,4 +252,39 @@ test('a failed save still shows the result, without a new best', async ({ page }
   await expect(page.getByTestId('result')).not.toContainText('new best');
   await expect(page.getByTestId('result-best')).toHaveText('-');
   await expect(page.getByTestId('result-diff')).toHaveCount(0);
+});
+
+test('R mid-playlist starts it again from its first step, waiting, with nothing saved', async ({ page }) => {
+  await page.goto(URL);
+  await startPlaylist(page);
+  await firstShot(page);
+  await expect(page.getByTestId('countdown-drill')).toHaveText('flicks', { timeout: MS + 5000 });
+  await firstShotWhenWaiting(page, NEXT_STEP_TIMEOUT);
+  await expect(page.getByTestId('hud-step')).toHaveText('2 / 3');
+  await page.keyboard.press('r');
+  await expect(page.getByTestId('hud-step')).toHaveText('1 / 3');
+  await expect(page.getByTestId('start-cue')).toHaveText('shoot');
+  await expect(page.getByTestId('hud')).toContainText('score');
+  await expect(page.getByTestId('hud-time')).toHaveText('3.0');
+  await expect(page.getByTestId('overlay')).toBeHidden();
+  await page.waitForTimeout(500);
+  await expect(page.getByTestId('hud-time')).toHaveText('3.0');
+  expect(await storeCount(page, 'runs')).toBe(0);
+  for (let i = 0; i < 3; i++) await firstShotWhenWaiting(page, NEXT_STEP_TIMEOUT);
+  await expect(page.getByTestId('result')).toBeVisible({ timeout: PLAYLIST_TIMEOUT });
+  expect(await storeCount(page, 'playlists')).toBe(1);
+});
+
+test('countdown: every step counts down over its targets before its clock starts', async ({ page }) => {
+  await withStart(page, 'countdown');
+  await page.goto(`/play/custom/builtin-warmup?e2e=1&seed=${SEED}&ms=1000&cd=1500`);
+  await startPlaylist(page);
+  await expect(page.getByTestId('start-cue')).toHaveText(/^[12]$/);
+  await expect(page.getByTestId('hud-time')).toHaveText('1.0');
+  await expect(page.getByTestId('start-cue')).toBeHidden({ timeout: 4000 });
+  await expect(page.getByTestId('countdown-drill')).toHaveText('flicks', { timeout: 5000 });
+  await expect(page.getByTestId('hud-step')).toHaveText('2 / 3', { timeout: 5000 });
+  await expect(page.getByTestId('start-cue')).toHaveText(/^[12]$/);
+  await expect(page.getByTestId('result')).toBeVisible({ timeout: PLAYLIST_TIMEOUT + 6000 });
+  await expect(page.getByTestId('result-row')).toHaveCount(3);
 });

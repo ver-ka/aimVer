@@ -23,7 +23,7 @@ const homeLink: React.CSSProperties = { display: 'inline-block', marginTop: 14, 
 
 /**
  * The arena canvas, the crosshair layer, the HUD, and the overlay or result view (`children`) above them.
- * `rKey` names what R does in the keys line.
+ * `cue` is the start cue over the arena (see StartCue). `rKey` names what R does in the keys line.
  */
 export function Stage({
   stage,
@@ -34,6 +34,7 @@ export function Stage({
   debug,
   stats,
   hud,
+  cue,
   children,
   rKey = 'restart',
 }: {
@@ -45,6 +46,7 @@ export function Stage({
   debug: boolean;
   stats: () => SessionStats | null;
   hud: ReactNode;
+  cue?: ReactNode;
   children: ReactNode;
   rKey?: string;
 }) {
@@ -59,6 +61,7 @@ export function Stage({
       <canvas ref={canvas} style={{ ...fill, width: '100vw', height: '100vh', display: 'block' }} />
       <div ref={crosshair} style={{ ...fill, position: 'fixed', pointerEvents: 'none' }} />
       {hud}
+      {cue}
       {rawMissing && (
         <div
           data-testid="raw-notice"

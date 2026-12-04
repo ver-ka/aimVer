@@ -2,7 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import { stepConfig, type Preset } from '../src/preset';
 import { degPerCount } from '../src/sens';
 import { anglesTo, Run } from '../src/sim';
-import { DEFAULT_SETTINGS } from '../src/store';
+import { DEFAULT_SETTINGS, SETTINGS_KEY } from '../src/store';
 
 /**
  * Mouse counts that hit the first listed target of a preset's first step `n` times, from a local
@@ -39,4 +39,24 @@ export async function noSentences(page: Page, testId = 'result'): Promise<void> 
     .evaluateAll((els) => els.flatMap((e) => [e.getAttribute('placeholder'), e.getAttribute('aria-label')]).filter((v): v is string => v !== null));
   // a colour swatch is named by its hex
   for (const label of labels) expect(label).toMatch(/^([a-z0-9 -]{1,24}|#[0-9a-f]{6})$/);
+}
+
+/**
+ * A left click now. Under the default start (first shot) a run waits after the overlay click, its
+ * clock at 0, until this: it starts the clock and is the run's first shot.
+ */
+export function firstShot(page: Page): Promise<void> {
+  return page.evaluate(() => window.__aimverInput!.emitDown(performance.now()));
+}
+
+/** Waits until a run or playlist step is waiting for its first shot, then fires it. */
+export async function firstShotWhenWaiting(page: Page, timeout = 10000): Promise<void> {
+  await expect(page.getByTestId('start-cue')).toHaveText('shoot', { timeout });
+  await firstShot(page);
+}
+
+/** Stores the default settings with this start before every page load of the test. */
+export async function withStart(page: Page, start: 'first shot' | 'countdown'): Promise<void> {
+  const value = JSON.stringify({ ...DEFAULT_SETTINGS, start });
+  await page.addInitScript(([key, v]) => localStorage.setItem(key, v), [SETTINGS_KEY, value] as const);
 }

@@ -3,7 +3,7 @@ export interface Mode {
   seed: number;
   /** Run (or every step's) length override, e2e only. */
   ms: number | null;
-  /** Countdown length override between playlist steps, e2e only. */
+  /** Countdown length override, e2e only: between playlist steps and before a run's clock (the countdown start). */
   cd: number | null;
   /** e2e only: the fake input reports no raw support (`&raw=0`). */
   noRaw: boolean;

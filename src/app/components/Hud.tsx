@@ -117,3 +117,24 @@ export function CountdownHud({
     </div>
   );
 }
+
+/**
+ * The waiting state before a run's clock starts, written straight into `cue` by the session: `shoot`
+ * small under the crosshair, or the countdown's seconds large above it, clear of the targets in the
+ * middle of the view. Empty once the clock runs.
+ */
+export function StartCue({ cue, countdown, visible }: { cue: RefObject<HTMLElement | null>; countdown: boolean; visible: boolean }) {
+  return (
+    <div style={{ position: 'fixed', inset: 0, display: visible ? 'grid' : 'none', placeItems: 'center', pointerEvents: 'none' }}>
+      <b
+        ref={cue}
+        data-testid="start-cue"
+        style={
+          countdown
+            ? { ...value, fontSize: 64, lineHeight: 1, textShadow: HUD_HALO, transform: 'translateY(-150px)' }
+            : { ...value, fontSize: 13, letterSpacing: 2, textShadow: HUD_HALO, transform: 'translateY(40px)' }
+        }
+      />
+    </div>
+  );
+}

@@ -1,15 +1,15 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { startSession, type SessionEnd } from '../../../game/session';
+import { START_COUNTDOWN_MS, startSession, type SessionEnd } from '../../../game/session';
 import { bestAfterSave, formatScore, runLengthMs, runVerticalFov, summaryOf } from '../../../game/setup';
 import type { Arena } from '../../../render/arena';
 import { degPerCount } from '../../../sens';
 import { DEFAULT_PARAMS, resolveParams, Run, type DrillId, type RunConfig } from '../../../sim';
 import { analyzeRun, type RunAnalysis } from '../../../stats';
 import { activeMouse, bestScore, saveRun, type Settings } from '../../../store';
-import { Hud } from '../../components/Hud';
-import { elementsOrUnlock, lockForRun, randomSeed, readMode, sessionDeps, usePlayEngine, usePlayKeys, type View } from '../engine';
+import { Hud, StartCue } from '../../components/Hud';
+import { elementsOrUnlock, lockForRun, randomSeed, readMode, sessionDeps, usePlayEngine, usePlayKeys, type Engine, type View } from '../engine';
 import { ResultNumbers, RunDetail, RunResultPanel } from '../result/RunDetail';
 import { runLabel } from '../result/stats';
 import { Stage, StartOverlay } from '../ui';
@@ -48,10 +48,14 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
   const time = useRef<HTMLElement>(null);
   const primary = useRef<HTMLElement>(null);
   const secondary = useRef<HTMLElement>(null);
+  const cue = useRef<HTMLElement>(null);
+  /** The lock's raw flag and the settings of the run that took it, for a restart in place. */
+  const lockedRef = useRef<{ raw: boolean; settings: Settings } | null>(null);
 
   const [view, setView] = useState<View>('overlay');
   const [best, setBest] = useState<number | null>(null);
   const [result, setResult] = useState<ResultView | null>(null);
+  const [countdown, setCountdown] = useState(initialSettings.start === 'countdown');
 
   // Idle view: the drill's opening layout, straight ahead.
   const showIdle = useCallback(
@@ -99,29 +103,52 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
     [engineRef, lastAbortAtRef],
   );
 
+  /** A run under the held lock, waiting for its start; `freshLock` false for a restart in place. */
+  const begin = useCallback(
+    (e: Engine, runId: number, raw: boolean, settings: Settings, freshLock: boolean) => {
+      const cfg: RunConfig = {
+        drill,
+        seed: mode.e2e ? mode.seed : randomSeed(),
+        durationMs: runLengthMs(drill, settings.durationMs, mode.ms),
+        degPerCount: degPerCount(settings.cm360, activeMouse(settings).dpi),
+        // Written out so the stored log replays the same after the defaults are retuned.
+        params: resolveParams(drill),
+      };
+      const hud = elementsOrUnlock(e, { time, primary, secondary, cue });
+      if (!hud) return;
+      setView('playing');
+      setCountdown(settings.start === 'countdown');
+      e.running = startSession(cfg, raw, sessionDeps(e, hud), (end) => void onEnd(end, settings, cfg.seed, runId), {
+        start: settings.start,
+        countdownMs: mode.cd ?? START_COUNTDOWN_MS,
+        freshLock,
+      });
+    },
+    [drill, mode, onEnd],
+  );
+
   const start = useCallback(async () => {
     const settings = getSettings();
     const locked = await lockForRun(engineRef, stage.current, crosshair.current, settings);
     if (!locked) return;
     const { e, runId, raw } = locked;
     setRawMissing(!raw);
+    lockedRef.current = { raw, settings };
+    begin(e, runId, raw, settings, true);
+  }, [engineRef, setRawMissing, begin]);
 
-    const cfg: RunConfig = {
-      drill,
-      seed: mode.e2e ? mode.seed : randomSeed(),
-      durationMs: runLengthMs(drill, settings.durationMs, mode.ms),
-      degPerCount: degPerCount(settings.cm360, activeMouse(settings).dpi),
-      // Written out so the stored log replays the same after the defaults are retuned.
-      params: resolveParams(drill),
-    };
-    const hud = elementsOrUnlock(e, { time, primary, secondary });
-    if (!hud) return;
-    setView('playing');
-    e.running = startSession(cfg, raw, sessionDeps(e, hud), (end) => void onEnd(end, settings, cfg.seed, runId));
-  }, [drill, mode, onEnd, engineRef, setRawMissing]);
+  // R or Tab while playing: a fresh run, waiting again, under the same lock.
+  const restart = useCallback(() => {
+    const e = engineRef.current;
+    const locked = lockedRef.current;
+    if (!e || !e.running || e.starting || !locked) return;
+    e.running.abort(true);
+    e.running = null;
+    begin(e, ++e.runId, locked.raw, locked.settings, false);
+  }, [engineRef, begin]);
 
   const startNow = useCallback(() => void start(), [start]);
-  const debug = usePlayKeys(view, engineRef, lastAbortAtRef, startNow);
+  const debug = usePlayKeys(view, engineRef, lastAbortAtRef, startNow, restart);
 
   const stats = useCallback(() => engineRef.current?.running?.stats() ?? null, [engineRef]);
 
@@ -145,6 +172,7 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
           hidden={view === 'result'}
         />
       }
+      cue={<StartCue cue={cue} countdown={countdown} visible={view === 'playing'} />}
     >
       {view === 'overlay' && (
         <StartOverlay heading={drill} ready={ready} onStart={startNow} best={best === null ? null : formatScore(drill, best)} />
