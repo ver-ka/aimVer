@@ -21,11 +21,14 @@ export const COUNTRY_CODES: readonly string[] = [
 
 let names: Intl.DisplayNames | null = null;
 
-/** The English name of a region code, lowercased; the code itself when it is not one. */
+/**
+ * The English name of a region code, lowercased and without full stops, as a label (`st lucia`,
+ * `us virgin islands`); the code itself when it is not one.
+ */
 export function countryName(code: string): string {
   names ??= new Intl.DisplayNames('en', { type: 'region', fallback: 'none' });
   try {
-    return names.of(code.toUpperCase())?.toLowerCase() ?? code;
+    return names.of(code.toUpperCase())?.toLowerCase().replace(/\./g, '') ?? code;
   } catch {
     return code;
   }

@@ -20,6 +20,12 @@ describe('countries', () => {
     for (const c of COUNTRY_CODES) expect(countryName(c), c).not.toBe(c);
   });
 
+  it('a name is a label: no full stops', () => {
+    expect(countryName('lc')).toBe('st lucia');
+    expect(countryName('vi')).toBe('us virgin islands');
+    for (const c of COUNTRY_CODES) expect(countryName(c), c).not.toContain('.');
+  });
+
   it('leaves out exceptionally reserved codes and keeps kosovo', () => {
     for (const c of ['cp', 'dg', 'ic', 'eu', 'un']) expect(COUNTRY_CODES, c).not.toContain(c);
     expect(COUNTRY_CODES).toContain('xk');
