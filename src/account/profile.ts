@@ -1,0 +1,78 @@
+import { activeMouse, currentSessions, type FinderSession, type Settings } from '../store';
+import { theme } from '../theme';
+import type { Socials } from './socials';
+
+/** A bio's length in code points, so an emoji counts once. */
+export const BIO_MAX = 80;
+/** Where an avatar may load from: the OAuth providers' image hosts. */
+export const AVATAR_HOSTS = ['cdn.discordapp.com', 'lh3.googleusercontent.com', 'avatars.githubusercontent.com'] as const;
+/** A setup card's mouse name, in code points. */
+const MOUSE_NAME_MAX = 32;
+
+export interface SetupCard { mouse: string; dpi: number; cm360: number; gameId: string | null }
+export interface FinderCard { state: 'found' | 'edge' | 'flat'; cm360: number }
+export interface PublicProfile {
+  id: string;
+  handle: string;
+  avatarUrl: string | null;
+  bio: string;
+  country: string | null;
+  socials: Socials;
+  setup: SetupCard | null;
+  finder: FinderCard | null;
+  createdAt: string;
+}
+export interface OwnProfile extends PublicProfile { showSetup: boolean; showFinder: boolean; handleChangedAt: string | null }
+export type ProfilePatch = Partial<Pick<OwnProfile, 'handle' | 'bio' | 'country' | 'socials' | 'setup' | 'finder' | 'showSetup' | 'showFinder'>>;
+
+/** The bio to store: each run of control characters or line breaks becomes one space, trimmed; null past BIO_MAX. */
+export function cleanBio(input: string): string | null {
+  const s = input.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').trim();
+  return Array.from(s).length > BIO_MAX ? null : s;
+}
+
+/** No avatar, or an https URL on exactly one of AVATAR_HOSTS (no subdomain, credentials or port). */
+export function avatarOk(url: string | null): boolean {
+  if (url === null) return true;
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return false;
+  }
+  return (
+    u.protocol === 'https:' &&
+    u.username === '' &&
+    u.password === '' &&
+    u.port === '' &&
+    (AVATAR_HOSTS as readonly string[]).includes(u.hostname)
+  );
+}
+
+/** The setup card from settings: the active mouse, its name cut to MOUSE_NAME_MAX code points. */
+export function setupCardOf(s: Settings): SetupCard {
+  const m = activeMouse(s);
+  return { mouse: Array.from(m.name).slice(0, MOUSE_NAME_MAX).join(''), dpi: m.dpi, cm360: s.cm360, gameId: s.gameId };
+}
+
+/** The newest current-rules session's result (null if it has none), or null with no such session. */
+export function finderCardOf(sessions: readonly FinderSession[]): FinderCard | null {
+  let newest: FinderSession | null = null;
+  for (const s of currentSessions(sessions)) {
+    if (newest === null || s.at > newest.at || (s.at === newest.at && s.id > newest.id)) newest = s;
+  }
+  const r = newest?.result;
+  return r ? { state: r.state, cm360: r.cm360 } : null;
+}
+
+const TINTS = [theme.green, theme.blue, theme.yellow, theme.purple, theme.cyan, theme.orange] as const;
+
+/** The disc colour of a generated avatar: FNV-1a (32-bit) of the handle picks one of six theme colours. */
+export function avatarTint(handle: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < handle.length; i++) {
+    h ^= handle.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return TINTS[h % TINTS.length];
+}

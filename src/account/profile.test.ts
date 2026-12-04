@@ -1,0 +1,128 @@
+import { describe, expect, it } from 'vitest';
+import { FINDER_RULES } from '../finder/block';
+import type { FinderEstimate } from '../finder/estimate';
+import { DEFAULT_SETTINGS, type FinderSession, type Settings } from '../store';
+import { theme } from '../theme';
+import { avatarOk, avatarTint, cleanBio, finderCardOf, setupCardOf } from './profile';
+
+describe('cleanBio', () => {
+  it('allows 80 code points and refuses 81', () => {
+    expect(cleanBio('a'.repeat(80))).toBe('a'.repeat(80));
+    expect(cleanBio('a'.repeat(81))).toBeNull();
+  });
+
+  it('turns control characters and newlines into one space, trimmed', () => {
+    expect(cleanBio('a\nb\u0000c')).toBe('a b c');
+    expect(cleanBio('  a\r\n\tb  ')).toBe('a b');
+    expect(cleanBio('a b')).toBe('a b');
+    expect(cleanBio('')).toBe('');
+  });
+
+  it('counts astral emoji as one each', () => {
+    const forty = '😀'.repeat(40);
+    expect(forty.length).toBe(80);
+    expect(cleanBio(forty)).toBe(forty);
+    expect(cleanBio('😀'.repeat(80))).toBe('😀'.repeat(80));
+    expect(cleanBio('😀'.repeat(81))).toBeNull();
+  });
+});
+
+describe('avatarOk', () => {
+  it.each([
+    [null, true],
+    ['https://cdn.discordapp.com/avatars/1/a.png', true],
+    ['https://lh3.googleusercontent.com/a/x=s96-c', true],
+    ['https://avatars.githubusercontent.com/u/1?v=4', true],
+    ['https://cdn.discordapp.com.evil.com/a.png', false],
+    ['http://cdn.discordapp.com/a.png', false],
+    ['https://evil.com/x', false],
+    ['https://evil.cdn.discordapp.com/a.png', false],
+    ['https://u@cdn.discordapp.com/a.png', false],
+    ['https://cdn.discordapp.com:8443/a.png', false],
+    ['not a url', false],
+    ['', false],
+  ])('%j → %s', (url, ok) => {
+    expect(avatarOk(url)).toBe(ok);
+  });
+});
+
+describe('setupCardOf', () => {
+  it('reads the active mouse', () => {
+    expect(setupCardOf(DEFAULT_SETTINGS)).toEqual({ mouse: 'mouse', dpi: 800, cm360: 34, gameId: null });
+    const s: Settings = {
+      ...DEFAULT_SETTINGS,
+      gameId: 'valorant',
+      cm360: 41.5,
+      mice: [{ id: 'a', name: 'a', dpi: 400 }, { id: 'b', name: 'x'.repeat(40), dpi: 1600 }],
+      activeMouseId: 'b',
+    };
+    expect(setupCardOf(s)).toEqual({ mouse: 'x'.repeat(32), dpi: 1600, cm360: 41.5, gameId: 'valorant' });
+  });
+
+  it('cuts the name by code points', () => {
+    const s: Settings = { ...DEFAULT_SETTINGS, mice: [{ id: 'default', name: '😀'.repeat(40), dpi: 800 }] };
+    expect(setupCardOf(s).mouse).toBe('😀'.repeat(32));
+  });
+});
+
+function result(state: 'found' | 'edge' | 'flat', cm360: number): FinderEstimate {
+  return { state, cm360 } as FinderEstimate;
+}
+
+function session(i: number, over: Partial<FinderSession> = {}): FinderSession {
+  return {
+    id: `fs-${i}`,
+    at: new Date(1_700_000_000_000 + i * 1000).toISOString(),
+    rules: FINDER_RULES,
+    seed: i,
+    centre: 34,
+    ratio: 1.24,
+    values: [],
+    order: [],
+    warmupLogId: null,
+    blocks: [],
+    result: null,
+    mouseId: 'default',
+    dpi: 800,
+    raw: true,
+    gameId: null,
+    ...over,
+  };
+}
+
+describe('finderCardOf', () => {
+  it('is null with no sessions', () => {
+    expect(finderCardOf([])).toBeNull();
+  });
+
+  it("takes the newest current-rules session's result", () => {
+    const sessions = [session(2, { result: result('found', 34.04) }), session(1, { result: result('flat', 20) })];
+    expect(finderCardOf(sessions)).toEqual({ state: 'found', cm360: 34.04 });
+  });
+
+  it('ignores a newer session of older rules', () => {
+    const sessions = [session(1, { result: result('found', 34.04) }), session(2, { rules: FINDER_RULES - 1, result: result('edge', 60) })];
+    expect(finderCardOf(sessions)).toEqual({ state: 'found', cm360: 34.04 });
+    expect(finderCardOf([sessions[1]])).toBeNull();
+  });
+});
+
+describe('avatarTint', () => {
+  const tints: string[] = [theme.green, theme.blue, theme.yellow, theme.purple, theme.cyan, theme.orange];
+
+  it('is stable and one of the six colours', () => {
+    const seen = new Set<string>();
+    for (let i = 0; i < 200; i++) {
+      const h = `player_${i}`;
+      expect(avatarTint(h)).toBe(avatarTint(h));
+      expect(tints).toContain(avatarTint(h));
+      seen.add(avatarTint(h));
+    }
+    expect(seen.size).toBe(6);
+  });
+
+  it('hashes with FNV-1a', () => {
+    // FNV-1a 32-bit of "a" is 0xe40c292c = 3826002220; 3826002220 % 6 = 4.
+    expect(avatarTint('a')).toBe(tints[4]);
+  });
+});
