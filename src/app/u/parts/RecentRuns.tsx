@@ -23,7 +23,7 @@ export function RecentRuns({ part, userId, setupCm, onRetry }: { part: Part<Rece
   return (
     <section className="pf-recent" data-testid="profile-recent">
       <h2 className="pf-h">recent</h2>
-      {part.state === 'loading' && <span className="pf-dim">–</span>}
+      {part.state === 'loading' && <span className="pf-dim">-</span>}
       {part.state === 'failed' && <Failed onRetry={onRetry} testId="recent-failed" />}
       {part.state === 'ok' && (part.data.length === 0 ? <span className="pf-dim">-</span> : <Table rows={part.data.slice(0, RECENT_ROWS)} userId={userId} setupCm={setupCm} />)}
     </section>

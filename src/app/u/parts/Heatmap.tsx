@@ -30,7 +30,7 @@ export function Heatmap({ part, onRetry }: { part: Part<HeatCell[]>; onRetry: ()
           </span>
         )}
       </div>
-      {part.state === 'loading' && <span className="pf-dim">–</span>}
+      {part.state === 'loading' && <span className="pf-dim">-</span>}
       {part.state === 'failed' && <Failed onRetry={onRetry} testId="activity-failed" />}
       {cells && <Year cells={cells} total={total} onShow={setOn} />}
     </section>

@@ -15,6 +15,8 @@ import { accCell, boardHref, pageCount, pinned } from './logic';
 // under, as on the profile).
 
 export type Own = { row: BoardRow; total: number };
+/** Empty rows drawn while the first page loads. */
+const SKELETON_ROWS = 12;
 type Page = { rows: BoardRow[]; total: number };
 /**
  * The last board page read and what it was read for. While another loads, it stays on screen dimmed
@@ -34,7 +36,15 @@ interface Props {
 }
 
 export function BoardTable({ rows, rowsKey, own, ownId, onRetry, onRetryOwn }: Props): ReactElement {
-  if (rows === null || (rows.key !== rowsKey && !rows.res.ok)) return <span className="lb-dim lb-wait">-</span>;
+  // Until the first page arrives: the table's place in its shape, a header line and empty rows.
+  if (rows === null || (rows.key !== rowsKey && !rows.res.ok))
+    return (
+      <div className="lb-skel" aria-hidden="true">
+        {Array.from({ length: SKELETON_ROWS }, (_, i) => (
+          <span key={i} />
+        ))}
+      </div>
+    );
   const { board, period, page, res } = rows;
   if (!res.ok) return <Failed testId="lb-failed" label={res.error} onRetry={onRetry} panel />;
   const data = res.data;
@@ -97,11 +107,20 @@ export function BoardTable({ rows, rowsKey, own, ownId, onRetry, onRetryOwn }: P
             {data.total} players
           </span>
           <nav className="lb-pager" data-testid="lb-pager" aria-label="pages">
-            {page > 1 && <Link href={boardHref(board, period, Math.min(page - 1, pages))}>prev</Link>}
+            {/* prev, the page and next keep their places whether or not prev and next show */}
+            {page > 1 && (
+              <Link href={boardHref(board, period, Math.min(page - 1, pages))} className="lb-prev">
+                prev
+              </Link>
+            )}
             <span className="lb-page" data-testid="lb-page">
               {page} / {pages}
             </span>
-            {page < pages && <Link href={boardHref(board, period, page + 1)}>next</Link>}
+            {page < pages && (
+              <Link href={boardHref(board, period, page + 1)} className="lb-next">
+                next
+              </Link>
+            )}
           </nav>
         </div>
       )}

@@ -14,7 +14,8 @@ import { SignIn } from './SignIn';
 export default function AccountPage() {
   const a = useAccount();
   return (
-    <main className="page ac" data-testid="account">
+    // Signed out, claiming or offline: one card in the middle of the page; signed in, the editor.
+    <main className={a.state === 'in' ? 'page ac' : 'page ac ac-entry'} data-testid="account">
       <Body a={a} />
     </main>
   );
@@ -23,9 +24,13 @@ export default function AccountPage() {
 function Body({ a }: { a: Account }) {
   switch (a.state) {
     case 'loading':
-      return <span className="ac-dim">–</span>;
+      return <span className="ac-dim">-</span>;
     case 'off':
-      return <h1 className="ac-title">offline</h1>;
+      return (
+        <div className="ac-card">
+          <h1 className="ac-title">offline</h1>
+        </div>
+      );
     case 'out':
       return <SignIn />;
     case 'claim':
@@ -49,7 +54,7 @@ function Body({ a }: { a: Account }) {
 function Offline() {
   const [busy, setBusy] = useState(false);
   return (
-    <>
+    <div className="ac-card">
       <h1 className="ac-title">offline</h1>
       <button
         type="button"
@@ -62,6 +67,6 @@ function Offline() {
       >
         retry
       </button>
-    </>
+    </div>
   );
 }

@@ -20,24 +20,27 @@ export function Navbar() {
       <Link href="/" className="logo">
         aimver
       </Link>
-      <Link href="/" className={path === '/' ? 'on' : undefined}>
-        home
-      </Link>
-      <Link href="/custom" className={path.startsWith('/custom') ? 'on' : undefined}>
-        custom
-      </Link>
-      <Link href="/history" className={path.startsWith('/history') ? 'on' : undefined}>
-        history
-      </Link>
-      <Link href="/finder" className={path.startsWith('/finder') ? 'on' : undefined}>
-        finder
-      </Link>
-      <Link href="/leaderboards" className={path.startsWith('/leaderboards') ? 'on' : undefined}>
-        boards
-      </Link>
-      <Link href="/settings" className={path.startsWith('/settings') ? 'on' : undefined}>
-        settings
-      </Link>
+      {/* On a phone the links take their own line, which scrolls sideways inside itself. */}
+      <span className="nav-links">
+        <Link href="/" className={path === '/' ? 'on' : undefined}>
+          home
+        </Link>
+        <Link href="/custom" className={path.startsWith('/custom') ? 'on' : undefined}>
+          custom
+        </Link>
+        <Link href="/history" className={path.startsWith('/history') ? 'on' : undefined}>
+          history
+        </Link>
+        <Link href="/finder" className={path.startsWith('/finder') ? 'on' : undefined}>
+          finder
+        </Link>
+        <Link href="/leaderboards" className={path.startsWith('/leaderboards') ? 'on' : undefined}>
+          boards
+        </Link>
+        <Link href="/settings" className={path.startsWith('/settings') ? 'on' : undefined}>
+          settings
+        </Link>
+      </span>
       <span className="sp" />
       <span className="chip" data-testid="chip">
         {s && mouse ? (

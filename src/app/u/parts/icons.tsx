@@ -1,4 +1,5 @@
 import type { ReactElement, ReactNode } from 'react';
+import type { Provider } from '../../../account/backend';
 import type { Platform } from '../../../account/socials';
 
 // The socials' glyphs: simple monochrome outlines drawn here (no icon dependency), 20 px in
@@ -70,4 +71,21 @@ const GLYPHS: Record<Platform, ReactNode> = {
 
 export function SocialGlyph({ platform }: { platform: Platform }): ReactElement {
   return <Glyph>{GLYPHS[platform]}</Glyph>;
+}
+
+/** The sign in providers' glyphs, in the same outline style: discord's is the social one. */
+const PROVIDER_GLYPHS: Record<Exclude<Provider, 'discord'>, ReactNode> = {
+  // An open G: a ring broken at the top right, its bar reaching in.
+  google: <path d="M19.6 10.6c.1.5.1.9.1 1.4 0 4.5-3.2 7.8-7.7 7.8a7.8 7.8 0 1 1 5.2-13.6M12.4 11.6h7.2" />,
+  // A cat's head and its tail: the github mark in outline.
+  github: (
+    <>
+      <path d="M9.2 20.5v-2.6c0-.8.2-1.4.6-1.8-2.7-.3-5.3-1.3-5.3-5.6 0-1.2.4-2.3 1.2-3.1-.2-.4-.5-1.6.1-3.2 0 0 1-.3 3.3 1.2a11 11 0 0 1 5.8 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.6.3 2.8.1 3.2.8.8 1.2 1.9 1.2 3.1 0 4.3-2.6 5.3-5.3 5.6.4.4.7 1.1.7 2v2.4" />
+      <path d="M9.2 18.4c-2.8.9-3.4-1.4-4.7-1.8" />
+    </>
+  ),
+};
+
+export function ProviderGlyph({ provider }: { provider: Provider }): ReactElement {
+  return provider === 'discord' ? <SocialGlyph platform="discord" /> : <Glyph>{PROVIDER_GLYPHS[provider]}</Glyph>;
 }

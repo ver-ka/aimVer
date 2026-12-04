@@ -8,6 +8,7 @@ import { utcDay } from '../../account/periods';
 import { BIO_MAX, type OwnProfile } from '../../account/profile';
 import { PLATFORMS } from '../../account/socials';
 import { emitLocal } from '../../sync/hooks';
+import { SocialGlyph } from '../u/parts/icons';
 import { refreshAccount, signOut } from '../components/useAccount';
 import { exportFileName, formOf, patchOf, type EditorField, type EditorForm } from './logic';
 
@@ -159,7 +160,7 @@ function ProfileForm({ profile, onEdit }: { profile: OwnProfile; onEdit: () => v
 
       <div className="dhead">socials</div>
       {PLATFORMS.map((p) => (
-        <Row key={p} label={p} htmlFor={`${id}-${p}`} aux={err(p)}>
+        <Row key={p} label={p} glyph={<SocialGlyph platform={p} />} htmlFor={`${id}-${p}`} aux={err(p)}>
           <input {...text} {...inputProps(p)} value={form.socials[p]} onChange={(e) => edit({ socials: { ...form.socials, [p]: e.target.value } })} />
         </Row>
       ))}
@@ -192,11 +193,18 @@ function ProfileForm({ profile, onEdit }: { profile: OwnProfile; onEdit: () => v
   );
 }
 
-/** A label over its control, with a slot beside it for a count, a date or an error. */
-function Row({ label, htmlFor, aux, children }: { label: string; htmlFor?: string; aux?: ReactNode; children: ReactNode }) {
+/** A label (after its glyph, if any) over its control, with a slot beside it for a count, a date or an error. */
+function Row({ label, glyph, htmlFor, aux, children }: { label: string; glyph?: ReactNode; htmlFor?: string; aux?: ReactNode; children: ReactNode }) {
   return (
     <div className="ac-f">
-      {htmlFor === undefined ? <span className="ac-l">{label}</span> : <label className="ac-l" htmlFor={htmlFor}>{label}</label>}
+      {htmlFor === undefined ? (
+        <span className="ac-l">{label}</span>
+      ) : (
+        <label className="ac-l" htmlFor={htmlFor}>
+          {glyph}
+          {label}
+        </label>
+      )}
       <div className="ac-c">{children}</div>
       <div className="ac-a">{aux}</div>
     </div>

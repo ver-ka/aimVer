@@ -21,7 +21,7 @@ function Num({ label, value, testId }: { label: string; value: string; testId: s
 
 /**
  * The profile's head: avatar, handle, flag and joined date; the three numbers (runs, time played,
- * drills played) with the best all-time placement beside them when ranked; on one's own profile
+ * drills played) and, when ranked, the best all-time placement large beside them; on one's own profile
  * `copy link` and `edit`. `about` (bio and socials) sits under it.
  */
 export function Header({ page, own, placement, about }: { page: ProfilePage; own: boolean; placement: BestRow | null; about: ReactNode }): ReactElement {
@@ -38,7 +38,9 @@ export function Header({ page, own, placement, about }: { page: ProfilePage; own
             <Flag code={p.country} />
           </div>
           <div className="pf-meta">
-            <span data-testid="profile-joined">joined {utcDay(p.createdAt)}</span>
+            <span data-testid="profile-joined">
+              joined <span className="pf-fig">{utcDay(p.createdAt)}</span>
+            </span>
             {own && (
               <>
                 <CopyButton label="copy link" text={() => `${location.origin}/u/${p.handle}`} className="pf-copy" />
@@ -51,14 +53,16 @@ export function Header({ page, own, placement, about }: { page: ProfilePage; own
         </div>
       </div>
       <div className="pf-nums" data-testid="profile-numbers">
-        {placement && (
-          <span className={placement.rank <= 3 ? 'pf-chip pf-podium' : 'pf-chip'} data-testid="profile-placement">
-            <b>#{placement.rank}</b> {boardLabel(placement.board)}
-          </span>
-        )}
         <Num label="runs" value={String(page.runs)} testId="profile-runs" />
         <Num label="time" value={playedLabel(page.playedMs)} testId="profile-time" />
         <Num label="drills" value={String(page.drills)} testId="profile-drills" />
+        {/* The head's one large number: the best placement, its board as the label above it. */}
+        {placement && (
+          <div className="pf-place" data-testid="profile-placement">
+            <b className={placement.rank <= 3 ? `rk-${placement.rank}` : undefined}>#{placement.rank}</b>{' '}
+            <span className="pf-label">{boardLabel(placement.board)}</span>
+          </div>
+        )}
       </div>
       {about}
     </section>

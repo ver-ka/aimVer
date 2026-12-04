@@ -44,7 +44,7 @@ export function ClaimHandle() {
   }
 
   return (
-    <form className="ac-claim" onSubmit={(e) => void claim(e)}>
+    <form className="ac-card ac-claim" onSubmit={(e) => void claim(e)}>
       <h1 className="ac-title">handle</h1>
       <div className="ac-field">
         <div className="ac-row">

@@ -5,6 +5,7 @@ import type { ReactElement } from 'react';
 import { COUNTRY_CODES } from '../../../account/countries';
 import { normaliseHandle } from '../../../account/handle';
 import { loadOgData } from '../../../server/og';
+import { DRILL_IDS, type DrillId } from '../../../sim';
 import { theme } from '../../../theme';
 import { ogModel, type OgModel } from '../og';
 
@@ -67,6 +68,21 @@ function textEm(s: string): number {
   return em;
 }
 
+const DRILL_COLOR: Record<DrillId, string> = { gridshot: theme.green, flicks: theme.blue, precision: theme.yellow, tracking: theme.purple, clusters: theme.cyan };
+/** The podium's colours, as on the boards: gold, silver, bronze; any other rank plain. */
+const PODIUM = [theme.yellow, theme.hi, theme.orange];
+
+/** A cell's drill colour, from its label (`gridshot 30 s`). */
+function drillColor(label: string): string {
+  const d = DRILL_IDS.find((x) => label.startsWith(`${x} `));
+  return d === undefined ? theme.line : DRILL_COLOR[d];
+}
+
+/** `#2` in silver, `#12` plain. */
+function rankColor(rank: string): string {
+  return PODIUM[Number(rank.slice(1)) - 1] ?? theme.fg;
+}
+
 /** A figure's number and its unit (`4.82 bits/s`, `81.6%`), so the unit can be drawn smaller. */
 function splitFigure(figure: string): [string, string] {
   const m = /^([\d.]+)\s*(.*)$/.exec(figure);
@@ -91,7 +107,7 @@ function Card({ m, flag }: { m: OgModel; flag: string | null }): ReactElement {
         </div>
         {m.cm360 !== null && (
           <div style={{ display: 'flex', alignItems: 'baseline', marginTop: 8, fontSize: 44 }}>
-            <span style={{ color: theme.fg }}>{m.cm360}</span>
+            <span style={{ color: theme.orange }}>{m.cm360}</span>
             <span style={{ color: theme.dim, marginLeft: 12, fontSize: 32 }}>cm/360</span>
           </div>
         )}
@@ -102,14 +118,23 @@ function Card({ m, flag }: { m: OgModel; flag: string | null }): ReactElement {
           return (
             <div
               key={c.label}
-              style={{ width: CELL_W, display: 'flex', flexDirection: 'column', marginLeft: i === 0 ? 0 : GAP, padding: '18px 22px 20px', background: theme.bg2, borderRadius: 14 }}
+              style={{
+                width: CELL_W,
+                display: 'flex',
+                flexDirection: 'column',
+                marginLeft: i === 0 ? 0 : GAP,
+                padding: '16px 22px 20px',
+                background: theme.bg2,
+                borderRadius: 14,
+                borderTop: `5px solid ${drillColor(c.label)}`,
+              }}
             >
               <span style={{ color: theme.dim, fontSize: 22 }}>{c.label}</span>
               <div style={{ display: 'flex', alignItems: 'baseline', marginTop: 10 }}>
                 <span style={{ color: theme.hi, fontSize: 54, letterSpacing: -2, lineHeight: 1 }}>{n}</span>
                 {unit !== '' && <span style={{ color: theme.dim, fontSize: 22, marginLeft: unit === '%' ? 2 : 8 }}>{unit}</span>}
               </div>
-              <span style={{ color: theme.yellow, fontSize: 34, marginTop: 8 }}>{c.rank}</span>
+              <span style={{ color: rankColor(c.rank), fontSize: 34, marginTop: 8 }}>{c.rank}</span>
             </div>
           );
         })}

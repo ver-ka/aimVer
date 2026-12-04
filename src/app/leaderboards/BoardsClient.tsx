@@ -2,13 +2,14 @@
 
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import type { Res } from '../../account/backend';
 import { BOARD_LENGTHS, BOARDS, parseBoard, type Board } from '../../account/boards';
 import { loadBackend } from '../../account/client';
 import { PERIOD_LABEL, PERIODS, parsePeriod, periodStart, type Period } from '../../account/periods';
 import { CLUSTERS_CAP_MS, type DrillId } from '../../sim';
 import { DEFAULT_SETTINGS } from '../../store/settings';
+import { DRILL_COLOR } from '../components/DrillCard';
 import { useAccount } from '../components/useAccount';
 import { useSettings } from '../components/useSettings';
 import { runLabel } from '../play/result/stats';
@@ -101,7 +102,8 @@ function Boards({ board, period, page, storedMs }: { board: Board; period: Perio
   }, [drill, durationMs, period, ownId, ownKey]);
 
   return (
-    <>
+    // The board wears its drill's colour (the home card's): its title, its switches and the own row.
+    <div className="lb-in" style={{ '--c': DRILL_COLOR[board.drill] } as CSSProperties}>
       <div className="lb-controls">
         <h1 className="lb-title">
           {board.drill} <span>{runLabel(board.drill, board.durationMs)}</span>
@@ -142,7 +144,7 @@ function Boards({ board, period, page, storedMs }: { board: Board; period: Perio
         onRetry={() => setTries((n) => n + 1)}
         onRetryOwn={() => setOwnTries((n) => n + 1)}
       />
-    </>
+    </div>
   );
 }
 

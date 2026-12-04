@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState, type ReactElement } from 'react';
+import { useId, useState, type ReactElement } from 'react';
 import type { BestRow } from '../../../account/backend';
 import { BOARD_LENGTHS, topLabel } from '../../../account/boards';
 import { utcDay } from '../../../account/periods';
@@ -14,17 +14,18 @@ import { Failed } from './Failed';
  * A board's best: the score (a link to its run when the log is stored) and `#12`, 1 to 3 in the
  * podium colour as on the boards. Hover or focus shows the rest in the card's readout.
  */
-function Cell({ row, userId, testId, onShow }: { row: BestRow | null; userId: string; testId: string; onShow: (r: BestRow | null) => void }): ReactElement {
+/** `span` and `headers`: clusters' cell, across the length columns and headed by its row alone. */
+function Cell({ row, userId, testId, onShow, span, headers }: { row: BestRow | null; userId: string; testId: string; onShow: (r: BestRow | null) => void; span?: number; headers?: string }): ReactElement {
   if (row === null)
     return (
-      <td className="pf-cell pf-none" data-testid={testId}>
+      <td className="pf-cell pf-none" colSpan={span} headers={headers} data-testid={testId}>
         -
       </td>
     );
   const score = compactScore(row.board.drill, row.score);
   const show = () => onShow(row);
   return (
-    <td className="pf-cell" data-testid={testId} onPointerEnter={show} onFocus={show} onBlur={() => onShow(null)}>
+    <td className="pf-cell" colSpan={span} headers={headers} data-testid={testId} onPointerEnter={show} onFocus={show} onBlur={() => onShow(null)}>
       {row.hasLog ? (
         <Link className="pf-score" href={`/run/${userId}/${row.runId}`}>
           {score}
@@ -35,7 +36,7 @@ function Cell({ row, userId, testId, onShow }: { row: BestRow | null; userId: st
           {score}
         </span>
       )}
-      <b className={row.rank <= 3 ? 'pf-rank pf-podium' : 'pf-rank'}>#{row.rank}</b>
+      <b className={row.rank <= 3 ? `pf-rank rk-${row.rank}` : 'pf-rank'}>#{row.rank}</b>
     </td>
   );
 }
@@ -65,7 +66,7 @@ export function Bests({ part, userId, onRetry }: { part: Part<BestRow[]>; userId
         <h2 className="pf-h">bests</h2>
         <Readout row={on} />
       </div>
-      {part.state === 'loading' && <span className="pf-dim">–</span>}
+      {part.state === 'loading' && <span className="pf-dim">-</span>}
       {part.state === 'failed' && <Failed onRetry={onRetry} testId="bests-failed" />}
       {part.state === 'ok' && part.data.length === 0 && <span className="pf-dim">-</span>}
       {part.state === 'ok' && part.data.length > 0 && <Grid rows={part.data} userId={userId} onShow={setOn} />}
@@ -75,6 +76,7 @@ export function Bests({ part, userId, onRetry }: { part: Part<BestRow[]>; userId
 
 function Grid({ rows, userId, onShow }: { rows: readonly BestRow[]; userId: string; onShow: (r: BestRow | null) => void }): ReactElement {
   const g = bestsGrid(rows);
+  const clustersId = useId();
   return (
     <table className="pf-btable" onPointerLeave={() => onShow(null)}>
       <thead>
@@ -100,19 +102,14 @@ function Grid({ rows, userId, onShow }: { rows: readonly BestRow[]; userId: stri
           </tr>
         ))}
       </tbody>
-      {/* Clusters is played to a count, not for seconds: its best sits under its own heading. */}
+      {/* Clusters is played to a count, not for seconds: its count under its name, its best across the lengths. */}
       <tbody className="pf-bfixed">
         <tr>
-          <td />
-          <th scope="col">{runLabel('clusters', 0)}</th>
-          <td />
-          <td />
-        </tr>
-        <tr>
-          <th scope="row">clusters</th>
-          <Cell row={g.clusters} userId={userId} testId="best-clusters" onShow={onShow} />
-          <td />
-          <td />
+          <th scope="row" id={clustersId}>
+            clusters
+            <span className="pf-unit">{runLabel('clusters', 0)}</span>
+          </th>
+          <Cell row={g.clusters} userId={userId} testId="best-clusters" onShow={onShow} span={BOARD_LENGTHS.length} headers={clustersId} />
         </tr>
       </tbody>
     </table>

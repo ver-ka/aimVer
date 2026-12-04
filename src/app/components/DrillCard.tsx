@@ -3,7 +3,8 @@ import { formatScoreFigure, runLengthMs, scoreUnit } from '../../game/setup';
 import { DEFAULT_PARAMS, type DrillId } from '../../sim';
 import { runLabel } from '../play/result/stats';
 
-const COLOR: Record<DrillId, string> = { gridshot: 'var(--green)', flicks: 'var(--blue)', precision: 'var(--yellow)', tracking: 'var(--purple)', clusters: 'var(--cyan)' };
+/** Each drill's colour, as the home cards and the boards wear it. */
+export const DRILL_COLOR: Record<DrillId, string> = { gridshot: 'var(--green)', flicks: 'var(--blue)', precision: 'var(--yellow)', tracking: 'var(--purple)', clusters: 'var(--cyan)' };
 
 /**
  * `best` is undefined until the stored runs have loaded, null when there is none. Clusters, whose
@@ -13,7 +14,7 @@ const COLOR: Record<DrillId, string> = { gridshot: 'var(--green)', flicks: 'var(
  */
 export function DrillCard({ drill, best, rank, durationMs }: { drill: DrillId; best: number | null | undefined; rank?: number | null; durationMs?: number }) {
   return (
-    <div className="mode" style={{ '--c': COLOR[drill] } as React.CSSProperties} data-testid="drill-card">
+    <div className="mode" style={{ '--c': DRILL_COLOR[drill] } as React.CSSProperties} data-testid="drill-card">
       <div className="head">
         <h4>{drill}</h4>
         {drill === 'clusters' && <span className="tag" data-testid="card-count">{`${DEFAULT_PARAMS.clusters.total} kills`}</span>}
@@ -24,7 +25,7 @@ export function DrillCard({ drill, best, rank, durationMs }: { drill: DrillId; b
         </div>
         {typeof rank === 'number' && (
           <span
-            className="tag rank"
+            className={rank <= 3 ? `tag rank rk-${rank}` : 'tag rank'}
             data-testid={`rank-${drill}`}
             aria-label={durationMs === undefined ? `rank ${rank} ${drill}` : `rank ${rank} ${drill} ${runLabel(drill, runLengthMs(drill, durationMs))}`}
           >

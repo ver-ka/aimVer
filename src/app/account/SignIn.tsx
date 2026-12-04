@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { PROVIDERS, type Provider } from '../../account/backend';
 import { loadBackend } from '../../account/client';
+import { ProviderGlyph } from '../u/parts/icons';
 import { RETURN_KEY, safeReturnTo } from './logic';
 
 /**
@@ -35,12 +36,13 @@ export function SignIn() {
   }
 
   return (
-    <>
+    <div className="ac-card">
       <h1 className="ac-title">sign in</h1>
       <div className="ac-field">
         <div className="ac-providers">
           {PROVIDERS.map((p) => (
             <button key={p} type="button" className="ac-btn ac-provider" disabled={busy} onClick={() => void signIn(p)}>
+              <ProviderGlyph provider={p} />
               {p}
             </button>
           ))}
@@ -51,6 +53,6 @@ export function SignIn() {
           </span>
         )}
       </div>
-    </>
+    </div>
   );
 }

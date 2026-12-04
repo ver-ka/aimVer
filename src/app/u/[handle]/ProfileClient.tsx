@@ -125,7 +125,7 @@ export function ProfileClient({ handle }: { handle: string }): ReactElement {
   }, []);
 
   return (
-    <main className={view.state === 'ok' ? 'page pf' : 'page pf pf-gone'} data-testid="profile">
+    <main className={view.state === 'ok' || view.state === 'loading' ? 'page pf' : 'page pf pf-gone'} data-testid="profile">
       <Body
         view={view}
         ownId={account.state === 'in' ? account.profile.id : null}
@@ -142,7 +142,17 @@ export function ProfileClient({ handle }: { handle: string }): ReactElement {
 function Body({ view, ownId, retry, retryPart }: { view: View; ownId: string | null; retry: () => void; retryPart: (k: Key, of: Loaded) => void }): ReactElement {
   switch (view.state) {
     case 'loading':
-      return <span className="pf-dim">–</span>;
+      // The page's cards, empty, where they will stand: nothing moves when the profile arrives.
+      return (
+        <>
+          <div className="pf-skel pf-skel-head" aria-hidden="true" />
+          <div className="pf-mid" aria-hidden="true">
+            <div className="pf-skel pf-skel-bests" />
+            <div className="pf-skel pf-skel-setup" />
+          </div>
+          <div className="pf-skel pf-skel-activity" aria-hidden="true" />
+        </>
+      );
     case 'missing':
       return (
         <div className="pf-lost">
