@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { createSfx, type Sfx } from '../../audio/sfx';
 import type { SessionStats, TaskDeps } from '../../game/session';
-import { escapeLeaves, runVerticalFov } from '../../game/setup';
+import { escapeLeavesOn, runVerticalFov } from '../../game/setup';
 import { createPointerLockInput, FakeInput, type InputSource, type LockResult } from '../../input';
 import { arenaDrawn, createArena, type Arena, type ArenaDrawn } from '../../render/arena';
 import { mountCrosshair } from '../../render/crosshair';
@@ -277,7 +277,7 @@ export function usePlayKeys(
         // During a run the browser consumes Esc to release the lock, which aborts the run; that same
         // press must not also leave, whichever of the lock-lost event and the keydown comes first.
         const running = view === 'playing' || !!engineRef.current?.running;
-        if (escapeLeaves(ev.repeat, running, performance.now(), lastAbortAtRef.current)) router.push('/');
+        if (escapeLeavesOn(ev, running, lastAbortAtRef.current)) router.push('/');
         return;
       }
       if (ev.code === 'Tab') ev.preventDefault();

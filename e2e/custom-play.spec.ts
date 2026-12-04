@@ -210,13 +210,15 @@ test('esc during a countdown returns to the overlay and saves nothing; a second 
   await expect(page.getByTestId('countdown')).toBeVisible({ timeout: 6000 });
   await expect(page.getByTestId('countdown-drill')).toHaveText('flicks');
   await expect(page.getByTestId('countdown-seconds')).toHaveText(/^\d+$/);
-  // The lock-lost event arrives first and React re-renders the overlay; then that same press's keydown.
+  // The lock-lost event arrives first and React re-renders the overlay; then that same press's keydown,
+  // built at the press (its timeStamp is the press's time) and delivered once the overlay is up.
   await page.evaluate(async () => {
     window.__aimverInput!.loseLock();
+    const esc = new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape' });
     const frame = () => new Promise((r) => requestAnimationFrame(r));
     for (let i = 0; i < 30 && !document.querySelector('[data-testid="overlay"]'); i++) await frame();
     await frame();
-    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape' }));
+    window.dispatchEvent(esc);
   });
   await expect(page.getByTestId('overlay')).toBeVisible();
   await expect(page.getByTestId('countdown')).toBeHidden();

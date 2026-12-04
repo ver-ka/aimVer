@@ -61,6 +61,14 @@ export function escapeLeaves(repeat: boolean, running: boolean, now: number, las
 }
 
 /**
+ * escapeLeaves for a keydown, timed by the press itself (`timeStamp`, on performance.now's clock),
+ * so a press handled late on a busy main thread is still the press that released the lock.
+ */
+export function escapeLeavesOn(ev: { repeat: boolean; timeStamp: number }, running: boolean, lastAbortAt: number): boolean {
+  return escapeLeaves(ev.repeat, running, ev.timeStamp, lastAbortAt);
+}
+
+/**
  * Vertical FOV for a run. No game (or an unknown id): the stored fov on DEFAULT_FOV's axis and
  * aspect, or DEFAULT_FOV.value if it is not finite within 30..170. Adjustable game: the stored fov
  * clamped to the game's range, or its default if not finite. Fixed game: always its default.

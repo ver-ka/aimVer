@@ -7,6 +7,7 @@ import {
   ESC_AFTER_ABORT_MS,
   bestAfterSave,
   escapeLeaves,
+  escapeLeavesOn,
   formatRating,
   formatScore,
   formatScoreFigure,
@@ -88,6 +89,14 @@ describe('escapeLeaves', () => {
     expect(escapeLeaves(false, false, 1000, 1000)).toBe(false);
     expect(escapeLeaves(false, false, 1299, 1000)).toBe(false);
     expect(escapeLeaves(false, false, 1300, 1000)).toBe(true);
+  });
+  it("times a keydown by the press's own timeStamp, not by when it is handled", () => {
+    // Pressed 100 ms after the abort, handled long after on a busy main thread: still the same press.
+    const late = { repeat: false, timeStamp: 1100 };
+    expect(escapeLeavesOn(late, false, 1000)).toBe(false);
+    expect(escapeLeavesOn({ repeat: false, timeStamp: 1300 }, false, 1000)).toBe(true);
+    expect(escapeLeavesOn({ repeat: true, timeStamp: 5000 }, false, 1000)).toBe(false);
+    expect(escapeLeavesOn({ repeat: false, timeStamp: 5000 }, true, 1000)).toBe(false);
   });
 });
 

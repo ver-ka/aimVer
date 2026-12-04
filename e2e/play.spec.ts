@@ -512,6 +512,7 @@ test('free aim turns the view before the start, with no clock running and nothin
   await firstShot(page);
   await expect(page.getByTestId('start-cue')).toBeHidden();
   await expect(page.getByTestId('result')).toBeVisible({ timeout: MS + 5000 });
+  await expect.poll(() => savedRuns(page)).toBe(1);
   const [log] = await savedLogs(page);
   // the whole wait as one move at 0, then the opening shot
   expect(Array.from(log.t)).toEqual([0, 0]);
@@ -545,6 +546,7 @@ test('first shot: the opening click starts the clock and is a shot, a hit when a
   await expect(page.getByTestId('result')).toBeVisible({ timeout: SCRIPTED_MS + 5000 });
   await expect(page.getByTestId('result-stat-hits')).toHaveText('1');
   await expect(page.getByTestId('result-stat-misses')).toHaveText('0');
+  await expect.poll(() => savedRuns(page)).toBe(1);
   const [log] = await savedLogs(page);
   expect(Array.from(log.t.slice(0, 2))).toEqual([0, 0]);
   expect(Array.from(log.kind.slice(0, 2))).toEqual([0, 1]);
@@ -574,6 +576,7 @@ test('countdown: 3, 2, 1 over free aim, clicks during it do nothing, then the cl
   await expect(page.getByTestId('start-cue')).toBeHidden({ timeout: 3000 });
   await expect(page.getByTestId('hud-time')).not.toHaveText('1.5');
   await expect(page.getByTestId('result')).toBeVisible({ timeout: MS + 5000 });
+  await expect.poll(() => savedRuns(page)).toBe(1);
   const [log] = await savedLogs(page);
   expect(Array.from(log.kind)).toEqual([0]); // the aim, at 0; the click was not logged
   expect(log.t[0]).toBe(0);
