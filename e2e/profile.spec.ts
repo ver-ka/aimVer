@@ -1,0 +1,261 @@
+import { expect, test, type Page } from '@playwright/test';
+import path from 'node:path';
+import type { FakeState } from '../src/account/fake/state';
+import { timeLabel } from '../src/app/history/logic';
+import { heatmapCells, setupRows } from '../src/app/u/logic';
+import { asPlayer, fakeState, fixture, signedIn, useFake } from './account';
+import { noSentences } from './helpers';
+
+// The public profile at /u/<handle>, against the in-page fake and its seeded fixture.
+
+const profile = (page: Page) => page.getByTestId('profile');
+const nav = (page: Page) => page.locator('nav');
+
+function player(state: FakeState, handle: string) {
+  const p = state.profiles.find((x) => x.handle === handle);
+  if (!p) throw new Error(`no fixture player ${handle}`);
+  return p;
+}
+
+/** The handle of the player whose run the fixture holds for review. */
+function heldOwner(state: FakeState): string {
+  const run = state.runs.find((r) => r.held)!;
+  return state.profiles.find((p) => p.id === run.userId)!.handle;
+}
+
+async function open(page: Page, handle: string): Promise<void> {
+  await page.goto(`/u/${handle}`);
+  await expect(page.getByTestId('profile-head')).toBeVisible();
+}
+
+test.describe('profile', () => {
+  test('demo: numbers, socials, setup, bests, activity and recent runs', async ({ page }) => {
+    const state = fixture();
+    const demo = player(state, 'demo');
+    const mine = state.runs.filter((r) => r.userId === demo.id);
+    await useFake(page, state);
+    await open(page, 'demo');
+
+    await expect(page.getByTestId('profile-handle')).toHaveText('demo');
+    await expect(page.getByTestId('profile-head').getByRole('img', { name: 'us' })).toHaveAttribute('src', '/flags/us.svg');
+    await expect(page.getByTestId('profile-runs')).toHaveText(String(mine.length));
+    const playedMs = mine.reduce((t, r) => t + Math.round(r.summary.endedAtMs ?? r.summary.durationMs), 0);
+    await expect(page.getByTestId('profile-time')).toHaveText(timeLabel(playedMs));
+    await expect(page.getByTestId('profile-drills')).toHaveText(String(new Set(mine.map((r) => r.summary.drill)).size));
+    await expect(page.getByTestId('profile-joined')).toHaveText(`joined ${demo.createdAt.slice(0, 10)}`);
+    await expect(page.getByTestId('profile-bio')).toHaveText('low sens tracking main');
+
+    const hrefs = {
+      x: 'https://x.com/demo_aim',
+      twitch: 'https://twitch.tv/demo_aim',
+      youtube: 'https://youtube.com/@demoaim',
+      tiktok: 'https://tiktok.com/@demo.aim',
+      kovaaks: 'https://steamcommunity.com/id/demo-aim',
+      website: 'https://example.com/',
+    };
+    const socials = page.getByTestId('profile-socials');
+    for (const [p, href] of Object.entries(hrefs)) {
+      const link = socials.getByRole('link', { name: p, exact: true });
+      await expect(link).toHaveAttribute('href', href);
+      await expect(link).toHaveAttribute('target', '_blank');
+      const rel = (await link.getAttribute('rel'))!.split(' ');
+      for (const token of ['noopener', 'noreferrer', 'nofollow', 'ugc']) expect(rel).toContain(token);
+    }
+    await expect(socials.getByRole('link', { name: 'website' })).toHaveText('example.com');
+    await expect(socials.getByRole('link')).toHaveCount(6);
+    const discord = page.getByTestId('social-discord');
+    await expect(discord).toContainText('demo.aim');
+    await expect(discord.locator('a')).toHaveCount(0);
+    await expect(discord.getByRole('button', { name: 'copy' })).toBeVisible();
+
+    const setup = page.getByTestId('profile-setup');
+    const rows = Object.fromEntries(setupRows(demo.setup, demo.finder).map((r) => [r.label, r.value]));
+    expect(Object.keys(rows)).toEqual(['mouse', 'dpi', 'cm/360', 'game', 'sens', 'finder']);
+    await expect(setup.getByTestId('setup-cm360')).toHaveText(`${rows['cm/360']}cm/360`);
+    await expect(setup.getByTestId('setup-sens')).toHaveText(`${rows.sens}valorant`);
+    for (const label of ['mouse', 'dpi', 'finder']) await expect(setup.getByTestId(`setup-${label}`)).toHaveText(`${label}${rows[label]}`);
+    await expect(setup.getByTestId('setup-finder')).toHaveText(/^finder\d+\.\d found$/);
+
+    await expect(page.getByTestId('best-gridshot-30000')).toHaveText(/^\d+#\d+ top \d+%\d{4}-\d{2}-\d{2}$/);
+    await expect(page.getByTestId('best-clusters')).not.toHaveText('-');
+
+    await expect(page.getByTestId('heatmap-day')).toHaveCount(heatmapCells([], new Date()).length);
+    await expect(page.getByTestId('hist-graph').locator('svg')).toBeVisible();
+
+    await expect(page.getByTestId('recent-row')).toHaveCount(10);
+    const newest = [...mine].filter((r) => !r.held && !r.hidden).sort((a, b) => Date.parse(b.summary.at) - Date.parse(a.summary.at)).slice(0, 10);
+    const logged = newest.filter((r) => r.logPath !== null);
+    const links = page.getByTestId('recent-open');
+    await expect(links).toHaveCount(logged.length);
+    for (const r of logged) await expect(page.locator(`a[href="/run/${demo.id}/${r.summary.id}"]`).first()).toBeVisible();
+
+    for (const id of ['profile-numbers', 'profile-bests', 'profile-setup', 'profile-recent']) await noSentences(page, id);
+    // Another's profile: no copy link, no edit.
+    await expect(profile(page).getByRole('button', { name: 'copy link' })).toHaveCount(0);
+    await expect(profile(page).getByRole('link', { name: 'edit' })).toHaveCount(0);
+  });
+
+  test('empty: dashes and no error; quiet: no setup card', async ({ page }) => {
+    await useFake(page, fixture());
+    await open(page, 'empty');
+    await expect(page.getByTestId('profile-runs')).toHaveText('0');
+    await expect(page.getByTestId('profile-time')).toHaveText('0:00');
+    await expect(page.getByTestId('profile-drills')).toHaveText('0');
+    await expect(page.getByTestId('best-gridshot-30000')).toHaveText('-');
+    await expect(page.getByTestId('best-clusters')).toHaveText('-');
+    await expect(page.getByTestId('profile-recent')).toHaveText('recent-');
+    await expect(page.getByTestId('profile-progress')).toHaveCount(0);
+    await expect(page.getByTestId('profile-setup')).toHaveCount(0);
+    await expect(page.getByTestId('profile-socials')).toHaveCount(0);
+    await expect(profile(page).getByRole('button', { name: 'retry' })).toHaveCount(0);
+    await noSentences(page, 'profile');
+
+    await open(page, 'quiet');
+    await expect(page.getByTestId('profile-handle')).toHaveText('quiet');
+    await expect(page.getByTestId('profile-setup')).toHaveCount(0);
+  });
+
+  test('handles in any case; unknown and banned players are not found', async ({ page }) => {
+    const state = fixture();
+    const banned = state.profiles.find((p) => p.banned)!.handle;
+    await useFake(page, state);
+    await open(page, 'DEMO');
+    await expect(page.getByTestId('profile-handle')).toHaveText('demo');
+    for (const h of ['nobody', banned]) {
+      await page.goto(`/u/${h}`);
+      await expect(profile(page)).toHaveText('not found');
+    }
+  });
+
+  test('a renamed handle', async ({ page }) => {
+    await useFake(page, asPlayer(fixture(), 'demo'));
+    await page.goto('/account');
+    const handle = page.getByTestId('account').getByRole('textbox', { name: 'handle', exact: true });
+    await expect(handle).toBeEnabled();
+    await handle.fill('demo_two');
+    await page.getByTestId('account').getByRole('button', { name: 'save' }).click();
+    await expect(nav(page).getByRole('link', { name: 'demo_two' })).toHaveAttribute('href', '/u/demo_two');
+    await page.goto('/u/demo');
+    await expect(profile(page)).toHaveText('not found');
+    await open(page, 'demo_two');
+    await expect(page.getByTestId('profile-handle')).toHaveText('demo_two');
+    await expect(nav(page).getByRole('link', { name: 'demo_two' })).toHaveAttribute('href', '/u/demo_two');
+  });
+
+  test('hostile text is text', async ({ page }) => {
+    const bio = '<img src=x onerror=alert(1)>';
+    let dialogs = 0;
+    page.on('dialog', (d) => {
+      dialogs++;
+      void d.dismiss();
+    });
+    await useFake(page, { ...signedIn('player', { bio }), session: null });
+    await open(page, 'player');
+    await expect(page.getByTestId('profile-bio')).toHaveText(bio);
+    await expect(profile(page).locator('img[src="x"]')).toHaveCount(0);
+    expect(dialogs).toBe(0);
+  });
+
+  test('own profile: copy link and edit; held runs only to their owner', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const state = fixture();
+    const owner = heldOwner(state);
+    await useFake(page, asPlayer(state, owner));
+    await open(page, owner);
+    const copy = profile(page).getByRole('button', { name: 'copy link' });
+    await copy.click();
+    await expect(profile(page).getByRole('button', { name: 'copied' })).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`http://localhost:3100/u/${owner}`);
+    await expect(copy).toHaveText('copy link', { timeout: 3000 });
+    await expect(profile(page).getByRole('link', { name: 'edit' })).toHaveAttribute('href', '/account');
+
+    const held = page.getByTestId('recent-row').filter({ hasText: 'held' });
+    await expect(held).toHaveCount(1);
+    await expect(held.locator('a')).toHaveCount(0);
+
+    await open(page, 'empty');
+    await expect(profile(page).getByRole('button', { name: 'copy link' })).toHaveCount(0);
+    await expect(profile(page).getByRole('link', { name: 'edit' })).toHaveCount(0);
+
+    await page.evaluate(() => window.__aimverFake!.set({ session: null }));
+    await open(page, owner);
+    await expect(page.getByTestId('recent-row').first()).toBeVisible();
+    await expect(page.getByTestId('profile-recent')).not.toContainText('held');
+  });
+
+  test('discord copies its username', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await useFake(page, fixture());
+    await open(page, 'demo');
+    await page.getByTestId('social-discord').getByRole('button', { name: 'copy' }).click();
+    await expect(page.getByTestId('social-discord').getByRole('button', { name: 'copied' })).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('demo.aim');
+  });
+
+  test('offline', async ({ page }) => {
+    await useFake(page, { ...fixture(), offline: true });
+    await page.goto('/u/demo');
+    await expect(profile(page).getByRole('heading')).toHaveText('offline');
+    const retry = profile(page).getByRole('button', { name: 'retry' });
+    await expect(retry).toBeVisible();
+    await noSentences(page, 'profile');
+    await page.evaluate(() => window.__aimverFake!.set({ offline: false }));
+    await retry.click();
+    await expect(page.getByTestId('profile-handle')).toHaveText('demo');
+    expect((await fakeState(page)).offline).toBe(false);
+  });
+
+  test('no horizontal scroll at 390 x 844', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await useFake(page, fixture());
+    await open(page, 'demo');
+    await expect(page.getByTestId('heatmap-day').first()).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  });
+});
+
+// Screenshots of the profile for review, not assertions: skipped unless SCREENS names the directory
+// to write them to.
+test.describe('screens', () => {
+  const DIR = process.env.SCREENS;
+  test.skip(!DIR, 'set SCREENS to a directory to write profile screenshots');
+  test.use({ reducedMotion: 'reduce' });
+
+  async function shoot(page: Page, name: string): Promise<void> {
+    for (const [w, h] of [
+      [1440, 900],
+      [390, 844],
+    ] as const) {
+      await page.setViewportSize({ width: w, height: h });
+      // The graph sizes itself to its box after a resize.
+      await page.waitForTimeout(200);
+      await page.screenshot({ path: path.join(DIR!, `profile-${name}-${w}.png`), fullPage: true });
+    }
+  }
+
+  test('profile screens', async ({ page }) => {
+    const state = fixture();
+    const owner = heldOwner(state);
+    // Another player: a generated one with a setup card, among the middle of the boards.
+    const other = state.profiles[40].handle;
+    state.profiles[40] = { ...state.profiles[40], setup: { mouse: 'superlight 2', dpi: 800, cm360: 41.6, gameId: 'cs2' }, finder: { state: 'found', cm360: 40.9 } };
+    await useFake(page, asPlayer(state, owner));
+
+    await open(page, owner);
+    await shoot(page, 'own');
+    await page.evaluate(() => window.__aimverFake!.set({ session: null }));
+    await open(page, other);
+    await shoot(page, 'other');
+    await open(page, 'demo');
+    await shoot(page, 'socials');
+    await open(page, 'empty');
+    await shoot(page, 'empty');
+    await page.goto('/u/nobody');
+    await expect(profile(page)).toHaveText('not found');
+    await shoot(page, 'not-found');
+    await page.evaluate(() => window.__aimverFake!.set({ offline: true }));
+    await page.goto('/u/demo');
+    await expect(profile(page).getByRole('button', { name: 'retry' })).toBeVisible();
+    await shoot(page, 'offline');
+  });
+});

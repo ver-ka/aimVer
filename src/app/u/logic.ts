@@ -1,0 +1,107 @@
+import type { BestRow } from '../../account/backend';
+import { BOARD_LENGTHS } from '../../account/boards';
+import { utcDay } from '../../account/periods';
+import type { FinderCard, SetupCard } from '../../account/profile';
+import { formatSens, getGame, sensFromCm360 } from '../../sens';
+import type { DrillId } from '../../sim';
+import { formatCm360 } from '../settings/logic';
+
+// The profile page's numbers, from the account's public reads alone. Pure; no DOM. Dates are UTC
+// days through utcDay (pre-flight S15: one helper for every `yyyy-mm-dd`).
+
+const DAY_MS = 86_400_000;
+const WEEKS = 53;
+
+export type Level = 0 | 1 | 2 | 3 | 4;
+export interface HeatCell {
+  day: string;
+  runs: number;
+  level: Level;
+  col: number;
+  row: number;
+}
+
+function levelOf(runs: number): Level {
+  if (runs <= 0) return 0;
+  if (runs <= 2) return 1;
+  if (runs <= 5) return 2;
+  if (runs <= 10) return 3;
+  return 4;
+}
+
+/** Midnight UTC of the Monday 52 weeks before today's Monday. */
+function firstMs(today: Date): number {
+  const day = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
+  const sinceMonday = (today.getUTCDay() + 6) % 7;
+  return day - (sinceMonday + (WEEKS - 1) * 7) * DAY_MS;
+}
+
+/** The first cell's day: the Monday 52 weeks before the Monday of `today` (UTC). */
+export function heatmapSince(today: Date): string {
+  return utcDay(firstMs(today));
+}
+
+/**
+ * 53 columns of 7 (Monday first, UTC), the last column holding `today`; days after today are left
+ * out. level: 0 for 0 runs, 1 for 1-2, 2 for 3-5, 3 for 6-10, 4 for 11 or more.
+ */
+export function heatmapCells(days: readonly { day: string; runs: number }[], today: Date): HeatCell[] {
+  const runs = new Map(days.map((d) => [d.day, d.runs]));
+  const start = firstMs(today);
+  const last = utcDay(today.getTime());
+  const out: HeatCell[] = [];
+  for (let i = 0; i < WEEKS * 7; i++) {
+    const day = utcDay(start + i * DAY_MS);
+    if (day > last) break;
+    const n = runs.get(day) ?? 0;
+    out.push({ day, runs: n, level: levelOf(n), col: Math.floor(i / 7), row: i % 7 });
+  }
+  return out;
+}
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+/** A month label needs this many columns before the next one. */
+const MONTH_COLS = 3;
+
+/** A label for each column whose Monday falls in a new month; the first is dropped when the next is too close. */
+export function heatmapMonths(cells: readonly HeatCell[]): { col: number; label: string }[] {
+  const out: { col: number; label: string }[] = [];
+  let prev = -1;
+  for (const c of cells) {
+    if (c.row !== 0) continue;
+    const m = Number(c.day.slice(5, 7)) - 1;
+    if (m !== prev) out.push({ col: c.col, label: MONTHS[m] });
+    prev = m;
+  }
+  if (out.length > 1 && out[1].col - out[0].col < MONTH_COLS) out.shift();
+  return out;
+}
+
+const TIMED: readonly DrillId[] = ['gridshot', 'flicks', 'precision', 'tracking'];
+
+/** The bests by board: the four timed drills by 15, 30 and 60 s (null where none), and clusters' one. */
+export function bestsGrid(rows: readonly BestRow[]): { rows: { drill: DrillId; cells: (BestRow | null)[] }[]; clusters: BestRow | null } {
+  const at = (drill: DrillId, ms: number | null) => rows.find((r) => r.board.drill === drill && (ms === null || r.board.durationMs === ms)) ?? null;
+  return {
+    rows: TIMED.map((drill) => ({ drill, cells: BOARD_LENGTHS.map((ms) => at(drill, ms)) })),
+    clusters: at('clusters', null),
+  };
+}
+
+/**
+ * The setup card's rows: mouse, dpi, cm/360, then game and in-game sens with a known game, then the
+ * finder's latest result (`34.0 found`). Empty when the player shows neither.
+ */
+export function setupRows(setup: SetupCard | null, finder: FinderCard | null): { label: string; value: string }[] {
+  const out: { label: string; value: string }[] = [];
+  if (setup) {
+    out.push({ label: 'mouse', value: setup.mouse }, { label: 'dpi', value: String(setup.dpi) }, { label: 'cm/360', value: formatCm360(setup.cm360) });
+    const game = setup.gameId === null ? undefined : getGame(setup.gameId);
+    if (game) {
+      const sens = sensFromCm360(game, setup.cm360, setup.dpi);
+      out.push({ label: 'game', value: game.name.toLowerCase() }, { label: 'sens', value: `${formatSens(sens)}${game.sensIsPercent ? '%' : ''}` });
+    }
+  }
+  if (finder) out.push({ label: 'finder', value: `${formatCm360(finder.cm360)} ${finder.state}` });
+  return out;
+}

@@ -1,0 +1,121 @@
+import { describe, expect, it } from 'vitest';
+import type { BestRow } from '../../account/backend';
+import { BOARDS, type Board } from '../../account/boards';
+import { getGame, sensFromCm360, formatSens } from '../../sens';
+import { CLUSTERS_CAP_MS } from '../../sim';
+import { bestsGrid, heatmapCells, heatmapMonths, heatmapSince, setupRows } from './logic';
+
+// 2026-12-04 is a Friday.
+const FRIDAY = new Date('2026-12-04T15:30:00.000Z');
+
+function best(board: Board, over: Partial<BestRow> = {}): BestRow {
+  return { board, rank: 12, total: 400, runId: `${board.drill}-${board.durationMs}`, score: 1000, accuracy: 0.9, cm360: 34, at: '2026-11-02T10:00:00.000Z', hasLog: true, ...over };
+}
+
+describe('heatmapCells', () => {
+  it('has 53 columns of 7, Monday first, the last holding today and nothing after it', () => {
+    const cells = heatmapCells([], FRIDAY);
+    expect(cells).toHaveLength(369);
+    const cols = new Set(cells.map((c) => c.col));
+    expect(cols.size).toBe(53);
+    const last = cells.filter((c) => c.col === 52);
+    expect(last.map((c) => c.row)).toEqual([0, 1, 2, 3, 4]);
+    expect(last[0].day).toBe('2026-11-30');
+    expect(last[4].day).toBe('2026-12-04');
+    expect(cells[0]).toMatchObject({ day: heatmapSince(FRIDAY), col: 0, row: 0 });
+    expect(new Date(`${cells[0].day}T00:00:00Z`).getUTCDay()).toBe(1);
+  });
+
+  it('starts 52 weeks before the Monday of today', () => {
+    expect(heatmapSince(FRIDAY)).toBe('2025-12-01');
+    // A Monday's own column holds one cell; a Sunday's seven.
+    expect(heatmapCells([], new Date('2026-11-30T00:00:00.000Z')).filter((c) => c.col === 52)).toHaveLength(1);
+    expect(heatmapCells([], new Date('2026-12-06T23:59:59.000Z'))).toHaveLength(371);
+  });
+
+  it('levels runs per day: 0, 1-2, 3-5, 6-10, 11 or more', () => {
+    const counts = [0, 1, 2, 3, 5, 6, 10, 11];
+    const days = counts.map((runs, i) => ({ day: `2026-11-${String(i + 10).padStart(2, '0')}`, runs }));
+    const cells = heatmapCells(days, FRIDAY);
+    const level = (day: string) => cells.find((c) => c.day === day)!.level;
+    expect(days.map((d) => level(d.day))).toEqual([0, 1, 1, 2, 2, 3, 3, 4]);
+    expect(cells.find((c) => c.day === '2026-11-13')!.runs).toBe(3);
+  });
+
+  it('ignores a day outside the window', () => {
+    const cells = heatmapCells(
+      [
+        { day: '2025-11-30', runs: 4 },
+        { day: '2026-12-05', runs: 4 },
+      ],
+      FRIDAY,
+    );
+    expect(cells.every((c) => c.runs === 0)).toBe(true);
+    expect(cells).toHaveLength(369);
+  });
+});
+
+describe('heatmapMonths', () => {
+  it('labels a column whose Monday opens a new month, not one too close to the next', () => {
+    const months = heatmapMonths(heatmapCells([], FRIDAY));
+    // 2025-12-01 is a Monday: december opens the first column; the last column's Monday is 2026-11-30.
+    expect(months[0]).toEqual({ col: 0, label: 'dec' });
+    expect(months.map((m) => m.label)).toEqual(['dec', 'jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov']);
+    // The first Monday of january 2026 is the 5th: column 5.
+    expect(months[1]).toEqual({ col: 5, label: 'jan' });
+    // Starting mid-month, the first label is left out when the next comes within 3 columns.
+    const late = heatmapMonths(heatmapCells([], new Date('2026-12-24T00:00:00.000Z')));
+    // Its first Monday is 2025-12-22 and january's first is the 5th, two columns on: december goes.
+    expect(late[0]).toEqual({ col: 2, label: 'jan' });
+  });
+});
+
+describe('bestsGrid', () => {
+  it('places 13 rows: four timed drills by 15, 30 and 60, and clusters', () => {
+    const rows = BOARDS.map((b) => best(b));
+    const g = bestsGrid([...rows].reverse());
+    expect(g.rows.map((r) => r.drill)).toEqual(['gridshot', 'flicks', 'precision', 'tracking']);
+    for (const r of g.rows) {
+      expect(r.cells.map((c) => c?.board)).toEqual([15000, 30000, 60000].map((durationMs) => ({ drill: r.drill, durationMs })));
+    }
+    expect(g.clusters?.board).toEqual({ drill: 'clusters', durationMs: CLUSTERS_CAP_MS });
+  });
+
+  it('leaves gaps null', () => {
+    const g = bestsGrid([best({ drill: 'flicks', durationMs: 60000 })]);
+    expect(g.rows[1].cells.map((c) => c !== null)).toEqual([false, false, true]);
+    expect(g.rows[0].cells).toEqual([null, null, null]);
+    expect(g.clusters).toBeNull();
+  });
+});
+
+describe('setupRows', () => {
+  it('lists mouse, dpi, cm/360 and the finder without a game', () => {
+    expect(setupRows({ mouse: 'viper', dpi: 1600, cm360: 34, gameId: null }, { state: 'found', cm360: 34.04 })).toEqual([
+      { label: 'mouse', value: 'viper' },
+      { label: 'dpi', value: '1600' },
+      { label: 'cm/360', value: '34.0' },
+      { label: 'finder', value: '34.0 found' },
+    ]);
+  });
+
+  it('adds game and sens with a known game', () => {
+    const valorant = getGame('valorant')!;
+    expect(setupRows({ mouse: 'viper', dpi: 800, cm360: 34, gameId: 'valorant' }, null)).toEqual([
+      { label: 'mouse', value: 'viper' },
+      { label: 'dpi', value: '800' },
+      { label: 'cm/360', value: '34.0' },
+      { label: 'game', value: 'valorant' },
+      { label: 'sens', value: formatSens(sensFromCm360(valorant, 34, 800)) },
+    ]);
+    expect(setupRows({ mouse: 'viper', dpi: 800, cm360: 34, gameId: 'nope' }, null).map((r) => r.label)).toEqual(['mouse', 'dpi', 'cm/360']);
+  });
+
+  it('marks a percent sens, and a finder alone or nothing', () => {
+    const fortnite = getGame('fortnite')!;
+    const rows = setupRows({ mouse: 'm', dpi: 800, cm360: 30, gameId: 'fortnite' }, null);
+    expect(rows.find((r) => r.label === 'sens')!.value).toBe(`${formatSens(sensFromCm360(fortnite, 30, 800))}%`);
+    expect(setupRows(null, { state: 'edge', cm360: 51.25 })).toEqual([{ label: 'finder', value: '51.3 edge' }]);
+    expect(setupRows(null, null)).toEqual([]);
+  });
+});

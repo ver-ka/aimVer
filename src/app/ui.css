@@ -464,3 +464,127 @@ input[aria-invalid='true'] { border-color: var(--red); outline: 1px solid var(--
   .ac-acts { padding: 0; gap: 10px; }
   .ac-acts .ac-btn { padding: 7px 14px; }
 }
+
+/* Profile (/u/<handle>): the head card, bests beside the setup card, the year's activity, progress and recent runs. */
+.flag { display: inline-block; flex: none; border-radius: 2px; }
+.pf { display: grid; grid-template-columns: minmax(0, 1fr); gap: 40px; padding-top: 28px; padding-bottom: 64px; }
+.pf-dim { color: var(--dim); }
+.pf-state { margin: 0; font-size: 28px; font-weight: 500; color: var(--hi); }
+.pf-err { display: grid; justify-items: start; gap: 20px; }
+.pf-h { margin: 0; font-size: 14px; font-weight: 400; color: var(--dim); }
+.pf-hrow { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin: 0 0 14px; }
+.pf-recent .pf-h { margin-bottom: 14px; }
+.pf-unit { margin-left: 4px; font-size: 12px; font-weight: 400; color: var(--dim); }
+.pf-head, .pf-bests, .pf-setup, .pf-activity { background: var(--bg2); border-radius: 10px; }
+.pf-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 32px; padding: 28px 32px; }
+.pf-id { display: flex; align-items: center; gap: 20px; min-width: 0; }
+.pf-who { display: grid; gap: 8px; min-width: 0; }
+.pf-handle { display: flex; align-items: center; gap: 12px; margin: 0; font-size: 32px; line-height: 1.1; font-weight: 500; color: var(--hi); overflow-wrap: anywhere; }
+.pf-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; font-size: 14px; color: var(--dim); }
+.pf-meta > span:first-child { margin-right: 8px; }
+.pf-nums { display: flex; gap: 48px; }
+.pf-num { display: grid; gap: 4px; }
+.pf-label { color: var(--dim); font-size: 14px; }
+.pf-num b { font-size: 32px; line-height: 1.1; font-weight: 500; color: var(--hi); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pf-about { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 32px; margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }
+.pf-bio { margin: 0; color: var(--fg); font-size: 15px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.pf-socials { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; }
+.pf-social, .pf-discord { display: inline-flex; align-items: center; gap: 8px; color: var(--dim); font-size: 14px; text-decoration: none; }
+.pf-social:hover { color: var(--hi); }
+.pf-glyph { display: block; flex: none; }
+.pf-discordname { color: var(--fg); }
+.pf-copy { font: inherit; font-size: 13px; padding: 1px 8px; color: var(--dim); background: transparent; border: 1px solid var(--line); border-radius: 5px; cursor: pointer; text-decoration: none; }
+.pf-copy:hover { color: var(--hi); border-color: var(--dim); }
+.pf-mid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 24px; align-items: stretch; }
+.pf-mid.pf-solo { grid-template-columns: minmax(0, 1fr); }
+.pf-bests { padding: 20px 24px 8px; }
+.pf-bests .pf-h, .pf-setup .pf-h { margin-bottom: 8px; }
+.pf-line { display: grid; grid-template-columns: 120px repeat(3, minmax(0, 1fr)); align-items: center; gap: 0 16px; padding: 12px 0; border-top: 1px solid var(--bg3); }
+.pf-colhead { padding: 0 0 8px; border-top: 0; color: var(--dim); font-size: 13px; }
+.pf-colhead span, .pf-cell { justify-self: center; text-align: center; }
+.pf-drill { display: grid; color: var(--fg); }
+.pf-drill .pf-unit { margin: 0; }
+.pf-cell { display: grid; gap: 2px; min-width: 0; font-size: 12px; color: var(--dim); white-space: nowrap; }
+.pf-score { font-size: 22px; line-height: 1.15; font-weight: 500; color: var(--hi); text-decoration: none; font-variant-numeric: tabular-nums; }
+a.pf-score:hover { color: var(--blue); }
+.pf-rank b { font-weight: 400; color: var(--fg); }
+.pf-rank b.pf-podium { color: var(--yellow); }
+.pf-none { font-size: 22px; }
+.pf-setup { display: grid; align-content: start; padding: 20px 24px; }
+.pf-hero { display: grid; gap: 10px; padding: 4px 0 20px; }
+.pf-cm, .pf-sens { display: flex; align-items: baseline; gap: 2px; }
+.pf-cm b { font-size: 48px; line-height: 1; font-weight: 500; color: var(--orange); font-variant-numeric: tabular-nums; }
+.pf-sens b { font-size: 24px; line-height: 1.1; font-weight: 500; color: var(--hi); font-variant-numeric: tabular-nums; }
+.pf-hero .pf-unit { margin-left: 6px; font-size: 15px; }
+.pf-rows { display: grid; margin: 0; }
+.pf-row { display: flex; justify-content: space-between; gap: 16px; padding: 9px 0; border-top: 1px solid var(--bg3); font-size: 14px; }
+.pf-row dt { color: var(--dim); }
+.pf-row dd { margin: 0; color: var(--hi); text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.pf-finder dd { color: var(--blue); }
+.pf-activity { padding: 20px 24px; }
+.pf-readout { font-size: 13px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.pf-readout b { font-weight: 400; color: var(--hi); }
+.pf-heat { overflow-x: auto; }
+.pf-months, .pf-days { display: grid; grid-template-columns: repeat(53, minmax(0, 1fr)); column-gap: 3px; }
+.pf-months { height: 18px; font-size: 12px; color: var(--dim); }
+.pf-months span { white-space: nowrap; }
+.pf-days { grid-template-rows: repeat(7, auto); row-gap: 3px; }
+.pf-d { display: block; aspect-ratio: 1; border-radius: 2px; background: var(--bg3); }
+.pf-l1 { background: color-mix(in srgb, var(--blue) 28%, var(--bg3)); }
+.pf-l2 { background: color-mix(in srgb, var(--blue) 50%, var(--bg3)); }
+.pf-l3 { background: color-mix(in srgb, var(--blue) 75%, var(--bg3)); }
+.pf-l4 { background: var(--blue); }
+.pf-days .pf-d:hover { outline: 1px solid var(--hi); }
+.pf-legend { display: flex; justify-content: flex-end; align-items: center; gap: 3px; margin-top: 12px; font-size: 12px; color: var(--dim); }
+.pf-legend .pf-d { width: 11px; }
+.pf-legend span:first-child { margin-right: 6px; }
+.pf-legend span:last-child { margin-left: 6px; }
+.pf-graphbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; margin: 0 0 12px; }
+.pf-graphbar .tabs, .pf-graphbar .bar { margin: 0; }
+.pf-graph { height: 260px; }
+.pf-graph .hs-graph { height: 100%; }
+.pf-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.pf-table th { padding: 0 12px 8px; font-weight: 400; color: var(--dim); text-align: left; }
+.pf-table td { padding: 8px 12px; border-top: 1px solid var(--bg3); white-space: nowrap; }
+.pf-table tbody tr:hover td { background: var(--bg2); }
+.pf-table th:first-child, .pf-table td:first-child { padding-left: 0; }
+.pf-tday { color: var(--dim); }
+.pf-tdrill { color: var(--fg); }
+.pf-table .pf-tnum { text-align: right; font-variant-numeric: tabular-nums; }
+.pf-tscore, .pf-tscore a { color: var(--hi); text-decoration: none; }
+.pf-table .pf-tscore { padding-right: 0; }
+.pf-tunit { width: 64px; color: var(--dim); font-size: 12px; }
+.pf-table .pf-tunit { padding-left: 6px; }
+.pf-tlen { color: var(--dim); }
+.pf-tscore a:hover { color: var(--blue); }
+.pf-tmark { width: 48px; text-align: right; }
+.pf-table td.pf-tmark { padding-right: 0; }
+.pf-held { color: var(--yellow); }
+
+@media (max-width: 820px) {
+  .pf { gap: 28px; padding-top: 12px; }
+  .pf-head { grid-template-columns: minmax(0, 1fr); gap: 24px; padding: 20px; }
+  .pf-id { gap: 16px; }
+  /* a long handle stays whole: the flag goes under it first */
+  .pf-handle { flex-wrap: wrap; gap: 4px 10px; font-size: 22px; }
+  .pf-nums { gap: 32px; }
+  .pf-num b { font-size: 24px; }
+  .pf-about { margin-top: 0; flex-direction: column; align-items: flex-start; }
+  .pf-mid { grid-template-columns: minmax(0, 1fr); }
+  .pf-bests { padding: 16px 16px 4px; }
+  .pf-line { grid-template-columns: 84px repeat(3, minmax(0, 1fr)); gap: 0 6px; }
+  .pf-drill { font-size: 13px; }
+  .pf-score, .pf-none { font-size: 17px; }
+  .pf-cell { font-size: 11px; }
+  .pf-top { display: block; }
+  .pf-setup, .pf-activity { padding: 16px; }
+  .pf-heatin { min-width: 580px; }
+  .pf-graphbar .tabs { flex-wrap: wrap; justify-content: flex-start; }
+  .pf-graph { height: 200px; }
+  .pf-table { font-size: 13px; }
+  .pf-table th, .pf-table td { padding-left: 6px; padding-right: 6px; }
+  .pf-tacc, .pf-tunit { display: none; }
+  .pf-table .pf-tscore { padding-right: 6px; }
+  .pf-tlen { display: block; font-size: 12px; }
+  .pf-tmark { width: auto; }
+}
