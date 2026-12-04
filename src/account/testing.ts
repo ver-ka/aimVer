@@ -1,11 +1,13 @@
 // Builders for tests only: run configs as the play page makes them, and logs of honest, perfect and
 // noisy input. Every time they produce is on the microsecond grid, so encodeLog accepts each log.
 
+import { crc32, deflateSync } from 'node:zlib';
 import { K, countsTo, logOf, microEvs, scriptFor, type Ev } from '../../e2e/scripts';
 import { summaryOf } from '../game/setup';
 import { degPerCount } from '../sens';
 import { LogWriter, mulberry32, resolveParams, Run, type DrillId, type RunConfig, type RunLog, type RunResult } from '../sim';
 import { activeMouse, DEFAULT_SETTINGS, type RunSummary } from '../store';
+import type { DecodeImage } from './bannerUpload';
 
 /** degPerCount of DEFAULT_SETTINGS, params: resolveParams(drill), as the play page builds it. */
 export function runCfg(drill: DrillId, durationMs: number, seed: number): RunConfig {
@@ -109,3 +111,68 @@ export function mouseNoise(hz: number, ms: number, clicks: number): RunLog {
   }
   return w.finish();
 }
+
+/** A valid PNG of `width` × `height` pixels (truecolour, every pixel `rgb`), whose bytes are padded past `minBytes` with a trailing chunk when asked. */
+export function pngOf(width: number, height: number, rgb: readonly [number, number, number] = [40, 44, 52], minBytes = 0): Uint8Array {
+  const chunk = (type: string, data: Uint8Array) => {
+    const out = new Uint8Array(12 + data.length);
+    const view = new DataView(out.buffer);
+    view.setUint32(0, data.length);
+    out.set(new TextEncoder().encode(type), 4);
+    out.set(data, 8);
+    view.setUint32(8 + data.length, crc32(out.subarray(4, 8 + data.length)));
+    return out;
+  };
+  const ihdr = new Uint8Array(13);
+  new DataView(ihdr.buffer).setUint32(0, width);
+  new DataView(ihdr.buffer).setUint32(4, height);
+  ihdr.set([8, 2, 0, 0, 0], 8);
+  const row = new Uint8Array(1 + width * 3);
+  for (let x = 0; x < width; x++) row.set(rgb, 1 + x * 3);
+  const raw = new Uint8Array(row.length * height);
+  for (let y = 0; y < height; y++) raw.set(row, y * row.length);
+  const parts = [new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw))];
+  const size = parts.reduce((t, p) => t + p.length, 0) + 12;
+  // An ancillary chunk (lowercase first letter) that decoders skip.
+  if (minBytes > size) parts.push(chunk('tEXt', new Uint8Array(minBytes - size)));
+  parts.push(chunk('IEND', new Uint8Array(0)));
+  const out = new Uint8Array(parts.reduce((t, p) => t + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}
+
+/**
+ * The header of a lossless WebP (VP8L) of `width` × `height` pixels, padded with zero bytes to
+ * `minBytes`: its type and size read as a real one's do, though no decoder would draw it.
+ */
+export function webpOf(width: number, height: number, minBytes = 30): Uint8Array {
+  const out = new Uint8Array(Math.max(minBytes, 30));
+  const view = new DataView(out.buffer);
+  out.set(new TextEncoder().encode('RIFF'), 0);
+  view.setUint32(4, out.length - 8, true);
+  out.set(new TextEncoder().encode('WEBPVP8L'), 8);
+  view.setUint32(16, out.length - 20, true);
+  out[20] = 0x2f;
+  view.setUint32(21, ((width - 1) & 0x3fff) | (((height - 1) & 0x3fff) << 14), true);
+  return out;
+}
+
+/**
+ * A decoder for tests outside a browser: the size in a PNG's header (IHDR) or a lossless WebP's
+ * (VP8L); anything else does not decode.
+ */
+export const headerSize: DecodeImage = async (file) => {
+  const b = new Uint8Array(await file.arrayBuffer());
+  const view = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const text = (at: number, n: number) => String.fromCharCode(...b.subarray(at, at + n));
+  if (b.length >= 24 && b[0] === 0x89 && text(12, 4) === 'IHDR') return { width: view.getUint32(16), height: view.getUint32(20) };
+  if (b.length >= 25 && text(0, 4) === 'RIFF' && text(8, 8) === 'WEBPVP8L' && b[20] === 0x2f) {
+    const bits = view.getUint32(21, true);
+    return { width: (bits & 0x3fff) + 1, height: ((bits >>> 14) & 0x3fff) + 1 };
+  }
+  return null;
+};
