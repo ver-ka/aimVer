@@ -144,10 +144,10 @@ function draftOf(p: Player, board: Board, rand: () => number, perf = clamp01(p.s
 
 const onBoard = (d: Draft, b: Board) => d.summary.drill === b.drill && d.summary.durationMs === b.durationMs;
 
-/** Each player's best score on `b`, highest first. */
-function bestScores(drafts: readonly Draft[], b: Board, except: string): number[] {
+/** Each player's best score on `b`, highest first, leaving out the players in `except`. */
+function bestScores(drafts: readonly Draft[], b: Board, except: readonly string[]): number[] {
   const best = new Map<string, number>();
-  for (const d of drafts) if (onBoard(d, b) && d.userId !== except) best.set(d.userId, Math.max(best.get(d.userId) ?? -Infinity, d.summary.score));
+  for (const d of drafts) if (onBoard(d, b) && !except.includes(d.userId)) best.set(d.userId, Math.max(best.get(d.userId) ?? -Infinity, d.summary.score));
   return [...best.values()].sort((x, y) => y - x);
 }
 
@@ -220,14 +220,15 @@ export function fixtureState(now: number): FakeState {
     }
   }
 
-  // demo: above the 3rd best on gridshot 30 s, below the 10th on gridshot 60 s.
-  const others30 = bestScores(drafts, grid30, demo.id);
-  const others60 = bestScores(drafts, grid60, demo.id);
+  // demo: above the 3rd best on gridshot 30 s, below the 10th on gridshot 60 s, among the counted players.
+  const bannedId = crowd[BANNED].id;
+  const others30 = bestScores(drafts, grid30, [demo.id, bannedId]);
+  const others60 = bestScores(drafts, grid60, [demo.id, bannedId]);
   pin(drafts, demo.id, grid30, others30[2] + 50, rand);
   pin(drafts, demo.id, grid60, Math.max(0, others60[Math.min(9, others60.length - 1)] - 50), rand);
 
   // Three runs that would top gridshot 30 s and must never show there.
-  const top = bestScores(drafts, grid30, '')[0];
+  const top = bestScores(drafts, grid30, [bannedId])[0];
   const special = (p: Player, over: number, flags: Partial<Draft>) => {
     const d = draftOf(p, grid30, rand, 1);
     const score = top + over;

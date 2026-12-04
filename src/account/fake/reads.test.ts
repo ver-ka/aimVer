@@ -404,6 +404,40 @@ describe('fake profile reads', () => {
     expect(data(await fake({ runs: [...state.runs, extra] }).run(demo.id, extra.summary.id))).toBeNull();
   });
 
+  it('log: only the log of a counted run', async () => {
+    const unverified = unverifiedRun(demo.id);
+    const owned = [heldRun, hiddenRun, bannedTop, unverified];
+    const pathOf = (r: FakeRun) => `${r.userId}/${r.summary.id}.avl.gz`;
+    const logs = { ...state.logs };
+    for (const r of owned) logs[pathOf(r)] = 'H4sIAAAAAAAAAwMAAAAAAAAAAAA=';
+    const runs = [...state.runs, unverified].map((r) => (owned.some((o) => o.summary.id === r.summary.id) ? { ...r, logPath: pathOf(r) } : r));
+    const b = fake({ runs, logs });
+    for (const r of owned) expect(data(await b.log(pathOf(r)))).toBeNull();
+    const counted = state.runs.find((r) => r.userId === demo.id && r.logPath !== null)!;
+    expect(data(await b.log(counted.logPath!))).toBeInstanceOf(Uint8Array);
+    // A stored object no run points at does not answer either.
+    expect(data(await fake({ logs: { ...state.logs, 'x/y.avl.gz': 'H4sIAAAAAAAAAwMAAAAAAAAAAAA=' } }).log('x/y.avl.gz'))).toBeNull();
+  });
+
+  it('nothing about a banned player is public', async () => {
+    const b = fake({ session: banned.id });
+    expect(data(await b.profile(banned.handle))).toBeNull();
+    expect(data(await b.profile(banned.handle.toUpperCase()))).toBeNull();
+    expect(data(await b.activity(banned.id, utcDay(FIXTURE_NOW - 365 * 86_400_000)))).toEqual([]);
+    expect(data(await b.recent(banned.id))).toEqual([]);
+    expect(data(await b.bests(banned.id))).toEqual([]);
+    expect(data(await b.series(banned.id, GRID30))).toEqual([]);
+    expect(state.runs.some((r) => r.userId === banned.id && r.summary.id !== bannedTop.summary.id)).toBe(true);
+  });
+
+  it('recent lists only runs on a board', async () => {
+    const off = { ...unverifiedRun(demo.id, { durationMs: 45000, at: new Date(FIXTURE_NOW).toISOString() }), verified: true };
+    const recent = data(await fake({ runs: [...state.runs, off], session: demo.id }).recent(demo.id));
+    expect(recent).toHaveLength(10);
+    expect(recent.some((r) => r.runId === off.summary.id)).toBe(false);
+    expect(recent).toEqual(data(await fake().recent(demo.id)));
+  });
+
   it('a rename moves the profile and the board row (Review Focus 5)', async () => {
     const b = fake({ session: demo.id });
     data(await b.updateProfile({ handle: 'renamed' }));

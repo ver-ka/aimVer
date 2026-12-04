@@ -1,6 +1,14 @@
 // The backend that runs in the page, for tests and local play. Its whole state lives in one storage
 // entry, read at the start of every call and written back at the end, so a reload or a second page
 // sees the same account. It keeps the database's rules for what it stores (Task 7) and reads (Task 8).
+//
+// The public reads' rules, which Task 8's SQL functions copy:
+// - A run is counted (boards, bests, series, run, log) when it is verified, not held, not hidden, on
+//   a board, and its player has a profile and is not banned.
+// - Nothing about a banned player is public: profile is null, activity and recent are empty, and
+//   none of their runs or logs answer.
+// - recent lists counted runs, plus the caller's own held runs (marked held), newest 10.
+// - log answers the bytes only when the run whose logPath it is is counted.
 
 import { BOARDS, PAGE_SIZE, isBoard, rankRuns, type Board, type RankableRun, type RankedRun } from '../boards';
 import { handleChangeAllowedAt, handleError } from '../handle';
@@ -411,7 +419,7 @@ export class FakeBackend implements Backend {
     return result(this.store, (s) => {
       const h = handle.toLowerCase();
       const p = s.profiles.find((x) => x.handle === h);
-      if (!p) return ok(null);
+      if (!p || p.banned) return ok(null);
       // The counts take every run of the player, verified or not.
       const mine = s.runs.filter((r) => r.userId === p.id);
       return ok({
@@ -442,6 +450,7 @@ export class FakeBackend implements Backend {
   activity(userId: string, sinceDay: string): Promise<Res<{ day: string; runs: number }[]>> {
     return result(this.store, (s) => {
       if (!dayOk(sinceDay)) return FAILED;
+      if (s.profiles.some((p) => p.id === userId && p.banned)) return ok([]);
       const days = new Map<string, number>();
       for (const r of s.runs) {
         if (r.userId !== userId) continue;
@@ -454,12 +463,12 @@ export class FakeBackend implements Backend {
 
   recent(userId: string): Promise<Res<RecentRow[]>> {
     return result(this.store, (s) => {
-      // A banned player's runs would open as not found (pre-flight N7), so they are left out here too.
+      // Every listed run must open (pre-flight N7): nothing of a banned player, and only runs on a board.
       if (!shown(s).has(userId)) return ok([]);
       const mine = signedIn(s) === userId;
       return ok(
         s.runs
-          .filter((r) => r.userId === userId && r.verified && !r.hidden && (!r.held || mine))
+          .filter((r) => r.userId === userId && r.verified && !r.hidden && (!r.held || mine) && isBoard(r.summary))
           .sort((a, b) => byTime(b, a))
           .slice(0, RECENT_MAX)
           .map((r) => {
@@ -511,7 +520,10 @@ export class FakeBackend implements Backend {
   }
 
   log(path: string): Promise<Res<Uint8Array | null>> {
-    return result(this.store, (s) => ok(Object.hasOwn(s.logs, path) ? bytesOf(s.logs[path]) : null));
+    return result(this.store, (s) => {
+      const open = counted(s).some((r) => r.logPath === path);
+      return ok(open && Object.hasOwn(s.logs, path) ? bytesOf(s.logs[path]) : null);
+    });
   }
 
   pushRuns(runs: readonly RunSummary[]): Promise<Res<null>> {
