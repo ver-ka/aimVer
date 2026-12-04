@@ -1,0 +1,320 @@
+'use client';
+
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { loadBackend } from '../../account/client';
+import { COUNTRY_CODES, countryName } from '../../account/countries';
+import { handleChangeAllowedAt } from '../../account/handle';
+import { utcDay } from '../../account/periods';
+import { BIO_MAX, type OwnProfile } from '../../account/profile';
+import { PLATFORMS } from '../../account/socials';
+import { emitLocal } from '../../sync/hooks';
+import { refreshAccount, signOut } from '../components/useAccount';
+import { exportFileName, formOf, patchOf, type EditorField, type EditorForm } from './logic';
+
+type FieldError = { field: EditorField; error: 'invalid' | 'taken' | 'cooldown' };
+type CallError = 'offline' | 'failed';
+
+/** Capital letters become small ones as they are typed, as in the claim. */
+const lower = (v: string) => v.replace(/[A-Z]/g, (c) => c.toLowerCase());
+/** The first BIO_MAX code points: the bio stops there, an emoji counting once. */
+const capBio = (v: string) => Array.from(v).slice(0, BIO_MAX).join('');
+const codePoints = (v: string) => Array.from(v).length;
+
+let countries: readonly (readonly [string, string])[] | null = null;
+/** The countries by name. */
+function countryOptions(): readonly (readonly [string, string])[] {
+  countries ??= COUNTRY_CODES.map((c) => [c, countryName(c)] as const).sort((a, b) => a[1].localeCompare(b[1]));
+  return countries;
+}
+
+/** The signed-in account: the profile's fields and save, then export, delete and sign out. */
+export function Editor({ profile }: { profile: OwnProfile }) {
+  return (
+    <>
+      <ProfileForm profile={profile} />
+      <Actions profile={profile} />
+    </>
+  );
+}
+
+function ProfileForm({ profile }: { profile: OwnProfile }) {
+  const [form, setForm] = useState<EditorForm>(() => formOf(profile));
+  const [fieldError, setFieldError] = useState<FieldError | null>(null);
+  const [saveError, setSaveError] = useState<'invalid' | CallError | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [busy, setBusy] = useState(false);
+  // When the page opened: the handle stays locked until its cooldown ends, read again on the next visit.
+  const [openedAt] = useState(() => Date.now());
+  const id = useId();
+
+  const allowedAt = handleChangeAllowedAt(profile.handleChangedAt);
+  const locked = openedAt < allowedAt;
+  const check = patchOf(form, profile);
+  const dirty = !check.ok || Object.keys(check.patch).length > 0;
+
+  function edit(next: Partial<EditorForm>): void {
+    setForm((f) => ({ ...f, ...next }));
+    setFieldError(null);
+    setSaveError(null);
+    setSaved(false);
+  }
+
+  async function save(e: FormEvent): Promise<void> {
+    e.preventDefault();
+    if (busy) return;
+    if (!check.ok) {
+      setFieldError({ field: check.field, error: 'invalid' });
+      return;
+    }
+    if (Object.keys(check.patch).length === 0) return;
+    setBusy(true);
+    setFieldError(null);
+    setSaveError(null);
+    try {
+      const b = await loadBackend();
+      const res = b === null ? ({ ok: false, error: 'offline' } as const) : await b.updateProfile(check.patch);
+      if (res.ok) {
+        // The navbar and this page read the new profile; the form shows it as stored.
+        await refreshAccount();
+        setForm(formOf(res.data));
+        setSaved(true);
+      } else if (res.error === 'taken' || res.error === 'cooldown') {
+        setFieldError({ field: 'handle', error: res.error });
+      } else {
+        setSaveError(res.error);
+      }
+    } catch {
+      setSaveError('failed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** The error beside a field, if it is this field's. */
+  const errorOf = (field: EditorField) => (fieldError?.field === field ? fieldError.error : null);
+  const errId = (field: EditorField) => `${id}-${field}-err`;
+  const inputProps = (field: EditorField) => {
+    const err = errorOf(field);
+    return {
+      id: `${id}-${field}`,
+      'aria-invalid': err !== null,
+      'aria-describedby': err === null ? undefined : errId(field),
+    };
+  };
+  const err = (field: EditorField): ReactNode => {
+    const e = errorOf(field);
+    return e === null ? null : (
+      <span className="ac-err" id={errId(field)} role="alert" data-testid={`${field}-error`}>
+        {e}
+      </span>
+    );
+  };
+  const text = { type: 'text', className: 'ac-input', autoComplete: 'off', autoCapitalize: 'none', spellCheck: false } as const;
+
+  return (
+    <form className="panel ac-form" onSubmit={(e) => void save(e)} noValidate>
+      <Row label="handle" htmlFor={`${id}-handle`} aux={err('handle') ?? (locked && <span className="ac-dim" data-testid="handle-until">until {utcDay(allowedAt)}</span>)}>
+        <input {...text} {...inputProps('handle')} value={form.handle} maxLength={16} disabled={locked} onChange={(e) => edit({ handle: lower(e.target.value) })} />
+      </Row>
+      <Row
+        label="bio"
+        htmlFor={`${id}-bio`}
+        aux={
+          err('bio') ?? (
+            <span className="ac-dim ac-count" data-testid="bio-count">
+              {codePoints(form.bio)} / {BIO_MAX}
+            </span>
+          )
+        }
+      >
+        <input {...text} {...inputProps('bio')} value={form.bio} onChange={(e) => edit({ bio: capBio(e.target.value) })} />
+      </Row>
+      <Row
+        label="country"
+        htmlFor={`${id}-country`}
+        aux={
+          err('country') ??
+          (form.country !== '' && COUNTRY_CODES.includes(form.country) && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img className="ac-flag" src={`/flags/${form.country}.svg`} alt="" width={20} height={15} />
+          ))
+        }
+      >
+        <select className="ac-input" {...inputProps('country')} value={form.country} onChange={(e) => edit({ country: e.target.value })}>
+          <option value="">-</option>
+          {form.country !== '' && !COUNTRY_CODES.includes(form.country) && <option value={form.country}>{form.country}</option>}
+          {countryOptions().map(([code, name]) => (
+            <option key={code} value={code}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </Row>
+
+      <div className="dhead">socials</div>
+      {PLATFORMS.map((p) => (
+        <Row key={p} label={p} htmlFor={`${id}-${p}`} aux={err(p)}>
+          <input {...text} {...inputProps(p)} value={form.socials[p]} onChange={(e) => edit({ socials: { ...form.socials, [p]: e.target.value } })} />
+        </Row>
+      ))}
+
+      <div className="dhead">cards</div>
+      <Row label="setup">
+        <OnOff label="setup" value={form.showSetup} onPick={(v) => edit({ showSetup: v })} />
+      </Row>
+      <Row label="finder">
+        <OnOff label="finder" value={form.showFinder} onPick={(v) => edit({ showFinder: v })} />
+      </Row>
+
+      <div className="ac-save">
+        <button type="submit" className="ac-btn" disabled={busy || !dirty}>
+          {saveError === 'offline' || saveError === 'failed' ? 'retry' : 'save'}
+        </button>
+        {saveError !== null ? (
+          <span className="ac-err" role="alert" data-testid="save-error">
+            {saveError}
+          </span>
+        ) : (
+          saved && (
+            <span className="ac-dim" role="status" data-testid="saved">
+              saved
+            </span>
+          )
+        )}
+      </div>
+    </form>
+  );
+}
+
+/** A label over its control, with a slot beside it for a count, a date or an error. */
+function Row({ label, htmlFor, aux, children }: { label: string; htmlFor?: string; aux?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="ac-f">
+      {htmlFor === undefined ? <span className="ac-l">{label}</span> : <label className="ac-l" htmlFor={htmlFor}>{label}</label>}
+      <div className="ac-c">{children}</div>
+      <div className="ac-a">{aux}</div>
+    </div>
+  );
+}
+
+function OnOff({ label, value, onPick }: { label: string; value: boolean; onPick: (v: boolean) => void }) {
+  return (
+    <div className="btns" role="group" aria-label={label}>
+      {([true, false] as const).map((v) => (
+        <button key={String(v)} type="button" className={v === value ? 'btn on' : 'btn'} aria-pressed={v === value} onClick={() => onPick(v)}>
+          {v ? 'on' : 'off'}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Export, delete (pressed once it asks `confirm` or `cancel`) and sign out. Local data stays on each. */
+function Actions({ profile }: { profile: OwnProfile }) {
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<CallError | null>(null);
+  const [armed, setArmed] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<CallError | null>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const deleteRef = useRef<HTMLButtonElement>(null);
+  const wasArmed = useRef(false);
+
+  // Keyboard focus follows the swap: to `cancel` when armed (the safe choice), back to `delete` after.
+  useEffect(() => {
+    if (armed) cancelRef.current?.focus();
+    else if (wasArmed.current) deleteRef.current?.focus();
+    wasArmed.current = armed;
+  }, [armed]);
+
+  async function download(): Promise<void> {
+    setExporting(true);
+    setExportError(null);
+    try {
+      const b = await loadBackend();
+      const res = b === null ? ({ ok: false, error: 'offline' } as const) : await b.exportAll();
+      if (!res.ok) {
+        setExportError(res.error);
+        return;
+      }
+      const url = URL.createObjectURL(new Blob([JSON.stringify(res.data, null, 2)], { type: 'application/json' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = exportFileName(profile.handle, new Date());
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } catch {
+      setExportError('failed');
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  async function remove(): Promise<void> {
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      const b = await loadBackend();
+      const res = b === null ? ({ ok: false, error: 'offline' } as const) : await b.deleteAccount();
+      if (!res.ok) {
+        setDeleteError(res.error);
+        setDeleting(false);
+        return;
+      }
+      // The sync engine drops this account's queue; then signed out (if the backend has not already), and this page goes.
+      emitLocal({ kind: 'account-deleted', userId: profile.id });
+      await signOut();
+    } catch {
+      setDeleteError('failed');
+      setDeleting(false);
+    }
+  }
+
+  return (
+    <div className="ac-acts">
+      <div className="ac-act">
+        <button type="button" className="ac-btn" disabled={exporting} onClick={() => void download()}>
+          export
+        </button>
+        {exportError !== null && (
+          <span className="ac-err" role="alert" data-testid="export-error">
+            {exportError}
+          </span>
+        )}
+      </div>
+      <div className="ac-act">
+        {armed ? (
+          <>
+            <button type="button" className="ac-btn ac-danger on" disabled={deleting} onClick={() => void remove()}>
+              confirm
+            </button>
+            <button
+              type="button"
+              className="ac-btn"
+              ref={cancelRef}
+              disabled={deleting}
+              onClick={() => {
+                setArmed(false);
+                setDeleteError(null);
+              }}
+            >
+              cancel
+            </button>
+          </>
+        ) : (
+          <button type="button" className="ac-btn ac-danger" ref={deleteRef} onClick={() => setArmed(true)}>
+            delete
+          </button>
+        )}
+        {deleteError !== null && (
+          <span className="ac-err" role="alert" data-testid="delete-error">
+            {deleteError}
+          </span>
+        )}
+      </div>
+      <button type="button" className="ac-btn ac-out" onClick={() => void signOut()}>
+        sign out
+      </button>
+    </div>
+  );
+}

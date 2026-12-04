@@ -3,12 +3,13 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { Avatar } from '../components/Avatar';
-import { refreshAccount, signOut, useAccount, type Account } from '../components/useAccount';
+import { refreshAccount, useAccount, type Account } from '../components/useAccount';
 import { ClaimHandle } from './ClaimHandle';
+import { Editor } from './Editor';
 import { SignIn } from './SignIn';
 
-// The account page by state: sign in, the handle claim, the account (Task 14 adds its editor), or
-// offline. With no backend at all it is offline for good.
+// The account page by state: sign in, the handle claim, the account and its editor, or offline.
+// With no backend at all it is offline for good.
 
 export default function AccountPage() {
   const a = useAccount();
@@ -38,9 +39,8 @@ function Body({ a }: { a: Account }) {
             <Avatar handle={a.profile.handle} url={a.profile.avatarUrl} size={48} />
             <h1 className="ac-title">{a.profile.handle}</h1>
           </Link>
-          <button type="button" className="ac-btn" onClick={() => void signOut()}>
-            sign out
-          </button>
+          {/* Keyed by player: another account's form never carries over. */}
+          <Editor key={a.user.id} profile={a.profile} />
         </>
       );
   }

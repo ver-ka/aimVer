@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { safeReturnTo } from './logic';
+import type { OwnProfile } from '../../account/profile';
+import { exportFileName, formOf, patchOf, safeReturnTo, type EditorForm } from './logic';
 
 describe('safeReturnTo', () => {
   it('keeps a path on this site', () => {
@@ -9,5 +10,101 @@ describe('safeReturnTo', () => {
 
   it('sends anything else home', () => {
     for (const v of ['//evil.com', 'https://evil.com', '/\\evil', '', null, 'u/a', '/a//b', '/a\\b', '/\t/evil.com', '/\n/evil.com']) expect(safeReturnTo(v)).toBe('/');
+  });
+});
+
+const profile: OwnProfile = {
+  id: 'u1',
+  handle: 'demo',
+  avatarUrl: null,
+  bio: 'flicks',
+  country: 'se',
+  socials: { twitch: 'demo_tv', website: 'https://demo.gg/' },
+  setup: null,
+  finder: null,
+  createdAt: '2026-11-01T12:00:00.000Z',
+  showSetup: true,
+  showFinder: false,
+  handleChangedAt: null,
+};
+
+const edit = (over: Partial<EditorForm>): EditorForm => ({ ...formOf(profile), ...over });
+const socials = (over: Partial<EditorForm['socials']>): EditorForm => {
+  const f = formOf(profile);
+  return { ...f, socials: { ...f.socials, ...over } };
+};
+
+describe('formOf', () => {
+  it('shows each field, an empty string for a missing social or no country', () => {
+    expect(formOf(profile)).toEqual({
+      handle: 'demo',
+      bio: 'flicks',
+      country: 'se',
+      socials: { x: '', twitch: 'demo_tv', youtube: '', discord: '', tiktok: '', kovaaks: '', website: 'https://demo.gg/' },
+      showSetup: true,
+      showFinder: false,
+    });
+    expect(formOf({ ...profile, country: null }).country).toBe('');
+  });
+});
+
+describe('patchOf', () => {
+  it('nothing changed is an empty patch', () => {
+    expect(patchOf(formOf(profile), profile)).toEqual({ ok: true, patch: {} });
+  });
+
+  it('a changed bio is the bio alone, cleaned', () => {
+    expect(patchOf(edit({ bio: 'tracking ' }), profile)).toEqual({ ok: true, patch: { bio: 'tracking' } });
+    // only trailing space added: cleaned, it is the stored bio
+    expect(patchOf(edit({ bio: 'flicks ' }), profile)).toEqual({ ok: true, patch: {} });
+  });
+
+  it('a bio past 80 code points is invalid; 80 emoji are not', () => {
+    expect(patchOf(edit({ bio: 'a'.repeat(81) }), profile)).toEqual({ ok: false, field: 'bio' });
+    expect(patchOf(edit({ bio: '🎯'.repeat(80) }), profile)).toEqual({ ok: true, patch: { bio: '🎯'.repeat(80) } });
+  });
+
+  it('a social is stored as parsed, with the others kept', () => {
+    const r = patchOf(socials({ x: '@Jack' }), profile);
+    expect(r).toEqual({ ok: true, patch: { socials: { x: 'Jack', twitch: 'demo_tv', website: 'https://demo.gg/' } } });
+    if (r.ok) expect(r.patch.socials?.x).toBe('Jack');
+  });
+
+  it('an emptied social is removed', () => {
+    const r = patchOf(socials({ twitch: '  ' }), profile);
+    expect(r).toEqual({ ok: true, patch: { socials: { website: 'https://demo.gg/' } } });
+    if (r.ok) expect(r.patch.socials).not.toHaveProperty('twitch');
+  });
+
+  it('an invalid social names its platform', () => {
+    expect(patchOf(socials({ website: 'http://a.b' }), profile)).toEqual({ ok: false, field: 'website' });
+    expect(patchOf(socials({ x: 'https://evil.com/jack' }), profile)).toEqual({ ok: false, field: 'x' });
+  });
+
+  it('the handle: lowercased, checked for shape only', () => {
+    expect(patchOf(edit({ handle: 'ab' }), profile)).toEqual({ ok: false, field: 'handle' });
+    expect(patchOf(edit({ handle: ' New_Name ' }), profile)).toEqual({ ok: true, patch: { handle: 'new_name' } });
+    // a reserved handle goes to the server, which answers `taken`
+    expect(patchOf(edit({ handle: 'admin' }), profile)).toEqual({ ok: true, patch: { handle: 'admin' } });
+  });
+
+  it('the country: none is null, an unknown code is invalid', () => {
+    expect(patchOf(edit({ country: '' }), profile)).toEqual({ ok: true, patch: { country: null } });
+    expect(patchOf(edit({ country: 'jp' }), profile)).toEqual({ ok: true, patch: { country: 'jp' } });
+    expect(patchOf(edit({ country: 'zz' }), profile)).toEqual({ ok: false, field: 'country' });
+    // a stored code the editor does not offer is kept while untouched
+    const odd = { ...profile, country: 'zz' };
+    expect(patchOf(formOf(odd), odd)).toEqual({ ok: true, patch: {} });
+  });
+
+  it('the cards', () => {
+    expect(patchOf(edit({ showSetup: false, showFinder: true }), profile)).toEqual({ ok: true, patch: { showSetup: false, showFinder: true } });
+  });
+});
+
+describe('exportFileName', () => {
+  it('is the handle and the UTC day', () => {
+    expect(exportFileName('demo', new Date('2026-12-04T10:00:00Z'))).toBe('aimver-demo-2026-12-04.json');
+    expect(exportFileName('demo', new Date('2026-12-04T23:30:00-05:00'))).toBe('aimver-demo-2026-12-05.json');
   });
 });

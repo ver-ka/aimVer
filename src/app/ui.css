@@ -428,6 +428,24 @@ input[aria-invalid='true'] { border-color: var(--red); outline: 1px solid var(--
 .ac-input { width: 240px; padding: 7px 10px; }
 .ac .ac-me { display: inline-flex; align-items: center; gap: 16px; text-decoration: none; }
 .ac .ac-me:hover .ac-title { color: var(--blue); }
+/* The account's editor: a label, its control and a slot beside it (a count, a date, a flag, an error). */
+.ac-form { justify-self: stretch; max-width: 720px; gap: 14px; padding: 20px; }
+.ac-f { display: grid; grid-template-columns: 112px minmax(0, 340px) minmax(0, 1fr); align-items: center; gap: 16px; }
+.ac-l { color: var(--dim); }
+.ac-c { display: flex; min-width: 0; }
+.ac-c .ac-input { flex: 1; width: 100%; }
+.ac-c .ac-input:disabled { color: var(--dim); background: transparent; }
+.ac-a { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; }
+.ac-count { font-variant-numeric: tabular-nums; }
+.ac-flag { display: block; border-radius: 2px; }
+.ac-form .dhead { margin-top: 10px; }
+.ac-save { display: flex; align-items: center; gap: 16px; margin-top: 10px; padding-top: 18px; border-top: 1px solid var(--line); }
+.ac-acts { justify-self: stretch; max-width: 720px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; padding: 0 20px; }
+.ac-act { display: flex; align-items: center; gap: 10px; }
+.ac-out { margin-left: auto; }
+.ac-danger { color: var(--red); }
+.ac-danger.on { color: var(--bg); background: var(--red); border-color: var(--red); }
+.ac-danger.on:hover { border-color: var(--hi); }
 
 @media (max-width: 820px) {
   .ac { padding-top: 12px; }
@@ -437,4 +455,12 @@ input[aria-invalid='true'] { border-color: var(--red); outline: 1px solid var(--
   .ac-providers { width: 100%; max-width: 320px; }
   .ac-row { width: 100%; max-width: 360px; }
   .ac-input { flex: 1; width: auto; }
+  .ac-form { padding: 16px; }
+  /* the label and its slot on one line, the control below at full width */
+  .ac-f { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'l a' 'c c'; gap: 6px 12px; }
+  .ac-l { grid-area: l; }
+  .ac-c { grid-area: c; }
+  .ac-a { grid-area: a; justify-content: flex-end; }
+  .ac-acts { padding: 0; gap: 10px; }
+  .ac-acts .ac-btn { padding: 7px 14px; }
 }

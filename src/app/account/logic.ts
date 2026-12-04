@@ -1,3 +1,9 @@
+import { COUNTRY_CODES } from '../../account/countries';
+import { HANDLE_RE, normaliseHandle } from '../../account/handle';
+import { utcDay } from '../../account/periods';
+import { cleanBio, type OwnProfile, type ProfilePatch } from '../../account/profile';
+import { PLATFORMS, parseSocial, type Platform, type Socials } from '../../account/socials';
+
 /** sessionStorage key: the path sign in started from, for the callback to return to. */
 export const RETURN_KEY = 'aimver.returnTo';
 
@@ -9,4 +15,58 @@ export const RETURN_KEY = 'aimver.returnTo';
 export function safeReturnTo(v: string | null): string {
   if (v === null || !v.startsWith('/') || v.includes('//') || v.includes('\\') || /[\x00-\x1f\x7f]/.test(v)) return '/';
   return v;
+}
+
+/** The editor's fields as typed: a missing social or no country is an empty string. */
+export interface EditorForm { handle: string; bio: string; country: string; socials: Record<Platform, string>; showSetup: boolean; showFinder: boolean }
+export type EditorField = 'handle' | 'bio' | 'country' | Platform;
+
+export function formOf(p: OwnProfile): EditorForm {
+  const socials = Object.fromEntries(PLATFORMS.map((k) => [k, p.socials[k] ?? ''])) as Record<Platform, string>;
+  return { handle: p.handle, bio: p.bio, country: p.country ?? '', socials, showSetup: p.showSetup, showFinder: p.showFinder };
+}
+
+/**
+ * The patch that turns `p` into `form`, or the first invalid field. Unchanged fields are left out; an
+ * emptied social is removed. The handle is checked for its shape only: a reserved one goes to the
+ * server, which answers `taken`.
+ */
+export function patchOf(form: EditorForm, p: OwnProfile): { ok: true; patch: ProfilePatch } | { ok: false; field: EditorField } {
+  const patch: ProfilePatch = {};
+
+  const handle = normaliseHandle(form.handle);
+  if (handle !== p.handle) {
+    if (!HANDLE_RE.test(handle)) return { ok: false, field: 'handle' };
+    patch.handle = handle;
+  }
+
+  const bio = cleanBio(form.bio);
+  if (bio === null) return { ok: false, field: 'bio' };
+  if (bio !== p.bio) patch.bio = bio;
+
+  // A stored code the editor does not offer (the database takes any two letters) stays while untouched.
+  const country = form.country === '' ? null : form.country;
+  if (country !== p.country) {
+    if (country !== null && !COUNTRY_CODES.includes(country)) return { ok: false, field: 'country' };
+    patch.country = country;
+  }
+
+  const socials: Socials = {};
+  for (const k of PLATFORMS) {
+    const typed = form.socials[k].trim();
+    if (typed === '') continue;
+    const v = parseSocial(k, typed);
+    if (v === null) return { ok: false, field: k };
+    socials[k] = v;
+  }
+  if (PLATFORMS.some((k) => socials[k] !== p.socials[k])) patch.socials = socials;
+
+  if (form.showSetup !== p.showSetup) patch.showSetup = form.showSetup;
+  if (form.showFinder !== p.showFinder) patch.showFinder = form.showFinder;
+  return { ok: true, patch };
+}
+
+/** The export's download name: `aimver-<handle>-<yyyy-mm-dd>.json`, the day in UTC. */
+export function exportFileName(handle: string, now: Date): string {
+  return `aimver-${handle}-${utcDay(now.getTime())}.json`;
 }

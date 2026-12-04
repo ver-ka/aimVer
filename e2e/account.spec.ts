@@ -1,14 +1,28 @@
 import { expect, test, type Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { HANDLE_COOLDOWN_MS } from '../src/account/handle';
+import { utcDay } from '../src/account/periods';
 import { RETURN_KEY } from '../src/app/account/logic';
 import { fakeState, fixture, signedIn, useFake } from './account';
 import { noSentences } from './helpers';
 import { seedHistory, summary } from './history-seed';
 
-// Sign in, the handle claim, the navbar's account menu and sign out, against the in-page fake.
+// Sign in, the handle claim, the navbar's account menu, the account's editor, export, delete and sign
+// out, against the in-page fake.
 
 const nav = (page: Page) => page.locator('nav');
 const account = (page: Page) => page.getByTestId('account');
+
+const field = (page: Page, name: string) => account(page).getByRole('textbox', { name, exact: true });
+const save = (page: Page) => account(page).getByRole('button', { name: 'save' });
+
+/** The signed-in player's profile as the fake holds it. */
+async function stored(page: Page, handle = 'player') {
+  const p = (await fakeState(page)).profiles.find((x) => x.handle === handle);
+  if (!p) throw new Error(`no profile ${handle}`);
+  return p;
+}
 
 /** Two runs in the local history, as the app saved them before any sign in. */
 async function seedTwoRuns(page: Page): Promise<void> {
@@ -241,6 +255,204 @@ test.describe('with the fake backend', () => {
   });
 });
 
+test.describe('the editor', () => {
+  test('edits save and show again after a reload', async ({ page }) => {
+    await useFake(page, signedIn('player'));
+    await page.goto('/account');
+    await field(page, 'bio').fill('flicks and tracking');
+    await account(page).getByRole('combobox', { name: 'country' }).selectOption('se');
+    await field(page, 'x').fill('@Jack');
+    await field(page, 'twitch').fill('Twitch.tv/Shroud');
+    await field(page, 'website').fill('demo.gg');
+    await save(page).click();
+    await expect(page.getByTestId('saved')).toHaveText('saved');
+    await expect(save(page)).toBeDisabled();
+    // shown as stored
+    await expect(field(page, 'twitch')).toHaveValue('shroud');
+    await noSentences(page, 'account');
+
+    await page.reload();
+    await expect(field(page, 'bio')).toHaveValue('flicks and tracking');
+    await expect(account(page).getByRole('combobox', { name: 'country' })).toHaveValue('se');
+    await expect(field(page, 'x')).toHaveValue('Jack');
+    await expect(field(page, 'twitch')).toHaveValue('shroud');
+    await expect(field(page, 'website')).toHaveValue('https://demo.gg/');
+    const p = await stored(page);
+    expect(p.bio).toBe('flicks and tracking');
+    expect(p.country).toBe('se');
+    expect(p.socials).toEqual({ x: 'Jack', twitch: 'shroud', website: 'https://demo.gg/' });
+
+    // an emptied social is removed
+    await field(page, 'twitch').fill('');
+    await save(page).click();
+    await expect(page.getByTestId('saved')).toBeVisible();
+    expect((await stored(page)).socials).toEqual({ x: 'Jack', website: 'https://demo.gg/' });
+  });
+
+  test('an invalid social is refused before the account sees it', async ({ page }) => {
+    await useFake(page, signedIn('player', { bio: 'kept', socials: { x: 'Jack' } }));
+    await page.goto('/account');
+    await field(page, 'bio').fill('changed');
+    await field(page, 'website').fill('http://a.b');
+    await save(page).click();
+    const error = page.getByTestId('website-error');
+    await expect(error).toHaveText('invalid');
+    await expect(field(page, 'website')).toHaveAttribute('aria-invalid', 'true');
+    await expect(field(page, 'website')).toHaveAttribute('aria-describedby', (await error.getAttribute('id'))!);
+    await noSentences(page, 'account');
+    const p = await stored(page);
+    expect(p.bio).toBe('kept');
+    expect(p.socials).toEqual({ x: 'Jack' });
+    // editing clears it
+    await field(page, 'website').fill('https://a.bc');
+    await expect(error).toHaveCount(0);
+  });
+
+  test('the bio stops at 80 code points', async ({ page }) => {
+    await useFake(page, signedIn('player'));
+    await page.goto('/account');
+    const bio = field(page, 'bio');
+    const count = page.getByTestId('bio-count');
+    await expect(count).toHaveText('0 / 80');
+    await bio.fill('a'.repeat(12));
+    await expect(count).toHaveText('12 / 80');
+    await bio.fill('a'.repeat(100));
+    await expect(bio).toHaveValue('a'.repeat(80));
+    await expect(count).toHaveText('80 / 80');
+    await bio.press('End');
+    await bio.press('b');
+    await expect(bio).toHaveValue('a'.repeat(80));
+    // an emoji counts once
+    await bio.fill('🎯'.repeat(90));
+    await expect(bio).toHaveValue('🎯'.repeat(80));
+    await expect(count).toHaveText('80 / 80');
+    await save(page).click();
+    await expect(page.getByTestId('saved')).toBeVisible();
+    expect((await stored(page)).bio).toBe('🎯'.repeat(80));
+  });
+
+  test('a handle change moves the navbar, then the handle waits 30 days', async ({ page }) => {
+    await useFake(page, signedIn('player'));
+    await page.goto('/account');
+    const handle = field(page, 'handle');
+    await expect(handle).toBeEnabled();
+    await expect(page.getByTestId('handle-until')).toHaveCount(0);
+
+    await handle.fill('ab');
+    await save(page).click();
+    await expect(page.getByTestId('handle-error')).toHaveText('invalid');
+    await handle.fill('admin');
+    await save(page).click();
+    await expect(page.getByTestId('handle-error')).toHaveText('taken');
+    expect((await stored(page)).handleChangedAt).toBeNull();
+
+    await handle.fill('');
+    await handle.pressSequentially('New_Name');
+    await expect(handle).toHaveValue('new_name');
+    await save(page).click();
+    await expect(nav(page).getByRole('link', { name: 'new_name' })).toHaveAttribute('href', '/u/new_name');
+    await expect(account(page).getByRole('link', { name: 'new_name' })).toHaveAttribute('href', '/u/new_name');
+    const changedAt = (await stored(page, 'new_name')).handleChangedAt;
+    expect(changedAt).not.toBeNull();
+    const until = utcDay(Date.parse(changedAt!) + HANDLE_COOLDOWN_MS);
+    await expect(handle).toBeDisabled();
+    await expect(handle).toHaveValue('new_name');
+    await expect(page.getByTestId('handle-until')).toHaveText(`until ${until}`);
+    await noSentences(page, 'account');
+
+    await page.reload();
+    await expect(field(page, 'handle')).toBeDisabled();
+    await expect(page.getByTestId('handle-until')).toHaveText(`until ${until}`);
+  });
+
+  test('the cards turn off and on', async ({ page }) => {
+    await useFake(page, signedIn('player'));
+    await page.goto('/account');
+    const setup = account(page).getByRole('group', { name: 'setup' });
+    await expect(setup.getByRole('button', { name: 'on' })).toHaveAttribute('aria-pressed', 'true');
+    await setup.getByRole('button', { name: 'off' }).click();
+    await expect(setup.getByRole('button', { name: 'off' })).toHaveAttribute('aria-pressed', 'true');
+    await save(page).click();
+    await expect(page.getByTestId('saved')).toBeVisible();
+    const p = await stored(page);
+    expect(p.showSetup).toBe(false);
+    expect(p.showFinder).toBe(true);
+  });
+
+  test('a save that cannot reach the account offers retry', async ({ page }) => {
+    await useFake(page, signedIn('player'));
+    await page.goto('/account');
+    await expect(field(page, 'bio')).toBeVisible();
+    await page.evaluate(() => window.__aimverFake!.set({ offline: true }));
+    await field(page, 'bio').fill('later');
+    await save(page).click();
+    await expect(page.getByTestId('save-error')).toHaveText('offline');
+    const retry = account(page).getByRole('button', { name: 'retry' });
+    await expect(retry).toBeVisible();
+    await noSentences(page, 'account');
+    await page.evaluate(() => window.__aimverFake!.set({ offline: false }));
+    await retry.click();
+    await expect(page.getByTestId('saved')).toBeVisible();
+    expect((await stored(page)).bio).toBe('later');
+  });
+
+  test('export downloads everything the account holds, without an email', async ({ page }) => {
+    await useFake(page, signedIn('player', { bio: 'mine', socials: { x: 'Jack' } }));
+    await page.goto('/account');
+    const downloading = page.waitForEvent('download');
+    await account(page).getByRole('button', { name: 'export' }).click();
+    const download = await downloading;
+    expect(download.suggestedFilename()).toBe(`aimver-player-${utcDay(Date.now())}.json`);
+    const text = await readFile((await download.path())!, 'utf8');
+    const data = JSON.parse(text) as Record<string, unknown>;
+    expect(Object.keys(data).sort()).toEqual(['docs', 'profile', 'runs', 'submissions']);
+    expect((data.profile as { handle: string; bio: string }).handle).toBe('player');
+    expect((data.profile as { handle: string; bio: string }).bio).toBe('mine');
+    expect(text).not.toMatch(/email/i);
+    // pretty-printed, two spaces
+    expect(text).toContain('\n  "profile"');
+  });
+
+  test('delete asks to confirm; cancel keeps everything', async ({ page }) => {
+    await useFake(page, signedIn('player'));
+    await page.goto('/');
+    await seedTwoRuns(page);
+    await page.goto('/account');
+    const del = account(page).getByRole('button', { name: 'delete' });
+    await del.click();
+    await expect(del).toHaveCount(0);
+    const cancel = account(page).getByRole('button', { name: 'cancel' });
+    await expect(account(page).getByRole('button', { name: 'confirm' })).toBeVisible();
+    await expect(cancel).toBeFocused();
+    await noSentences(page, 'account');
+    await cancel.click();
+    await expect(account(page).getByRole('button', { name: 'confirm' })).toHaveCount(0);
+    await expect(del).toBeFocused();
+    let s = await fakeState(page);
+    expect(s.session).not.toBeNull();
+    expect(s.profiles.map((p) => p.handle)).toEqual(['player']);
+
+    // confirmed: the account goes, signed out, and the local runs stay
+    await del.click();
+    await account(page).getByRole('button', { name: 'confirm' }).click();
+    await expect(account(page).getByRole('heading')).toHaveText('sign in');
+    await expect(nav(page).getByRole('link', { name: 'sign in' })).toBeVisible();
+    s = await fakeState(page);
+    expect(s.session).toBeNull();
+    expect(s.profiles).toHaveLength(0);
+    expect(await localRuns(page)).toBe(2);
+  });
+
+  test('sign out from the account page', async ({ page }) => {
+    await useFake(page, signedIn('player'));
+    await page.goto('/account');
+    await account(page).getByRole('button', { name: 'sign out' }).click();
+    await expect(account(page).getByRole('heading')).toHaveText('sign in');
+    expect((await fakeState(page)).session).toBeNull();
+    expect((await fakeState(page)).profiles).toHaveLength(1);
+  });
+});
+
 test.describe('without a backend', () => {
   test('no sign in, and the account page is offline', async ({ page }) => {
     await page.goto('/account');
@@ -302,6 +514,50 @@ test.describe('screens', () => {
     await page.reload();
     await expect(account(page).getByRole('button', { name: 'retry' })).toBeVisible();
     await shoot(page, 'offline');
+  });
+
+  test('editor screens', async ({ page }) => {
+    await useFake(page, signedIn('player'));
+    await page.goto('/account');
+    await expect(field(page, 'handle')).toBeEnabled();
+    await shoot(page, 'editor-empty');
+  });
+
+  test('editor screens, filled', async ({ page }) => {
+    await useFake(
+      page,
+      signedIn('player', {
+        bio: 'flicks, tracking and the odd 1v5',
+        country: 'se',
+        socials: { x: 'Jack', twitch: 'shroud', kovaaks: '76561198000000000', website: 'https://demo.gg/' },
+        handleChangedAt: new Date(Date.now() - 10 * 86_400_000).toISOString(),
+        showFinder: false,
+      }),
+    );
+    await page.goto('/account');
+    await expect(page.getByTestId('handle-until')).toBeVisible();
+    await shoot(page, 'editor-filled');
+
+    await field(page, 'website').fill('http://a.b');
+    await save(page).click();
+    await expect(page.getByTestId('website-error')).toBeVisible();
+    await shoot(page, 'editor-invalid');
+
+    await field(page, 'website').fill('demo.gg');
+    await field(page, 'bio').fill('flicks');
+    await page.evaluate(() => window.__aimverFake!.set({ offline: true }));
+    await save(page).click();
+    await expect(page.getByTestId('save-error')).toBeVisible();
+    await shoot(page, 'editor-offline');
+
+    await page.evaluate(() => window.__aimverFake!.set({ offline: false }));
+    await account(page).getByRole('button', { name: 'retry' }).click();
+    await expect(page.getByTestId('saved')).toBeVisible();
+    await shoot(page, 'editor-saved');
+
+    await account(page).getByRole('button', { name: 'delete' }).click();
+    await expect(account(page).getByRole('button', { name: 'confirm' })).toBeVisible();
+    await shoot(page, 'editor-delete-armed');
   });
 
   test('navbar signed out', async ({ page }) => {
