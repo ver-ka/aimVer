@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { FINDER_RULES, TARGET_RADII } from './block';
+import { FINDER_RULES, TARGET_RADII, blockConfig } from './block';
 import { BLOCKS_PER_SESSION, RATIO, planSession } from './plan';
-import { PROFILES, type ProfileName } from './player';
+import { PROFILES, SimPlayer, dpcOf, type ProfileName } from './player';
+import { blockRecord } from './record';
+import type { BlockLog } from './trials';
 import { TRUTHS, TRUTH_GRID, accuracy, logGrid, playSession, referenceThroughput, simulate, truthCurve, truthOf, truthPeak, type Accuracy, type SimulatedSession, type TruthPoint } from './playerSim';
 
 const NAMES = Object.keys(PROFILES) as ProfileName[];
@@ -110,13 +112,33 @@ describe('a simulated session', () => {
       expect(b.complete).toBe(true);
       expect(b.cm360).toBeCloseTo(plan.values[plan.order[i]], 9);
       expect(b.mtMs).toHaveLength(20);
-      expect(b.returns.mtMs).toHaveLength(20);
+      expect(b.returns!.mtMs).toHaveLength(20);
     });
     expect(playMs).toBeGreaterThan(240000);
     expect(playMs).toBeLessThan(330000);
   });
 
-  it('is deterministic and replayable: the same seeds give the same session, and a block log replays to its record', () => {
+  it('a block as the player played it is what its stored record holds: every flick and every return', () => {
+    const p = PROFILES.wrist;
+    const cfg = blockConfig(31, dpcOf(p, 30));
+    const { block, log } = new SimPlayer(p, 6).play(cfg);
+    // The record is built from a replay of the log alone; the live block never reaches it.
+    const rec = blockRecord(log as BlockLog, 0, 30, null);
+    expect(rec.complete).toBe(true);
+    const n = cfg.flicks;
+    const live = (tr: typeof block.trials) => ({
+      distanceDeg: Array.from(tr.distanceDeg.subarray(0, n)),
+      mtMs: Array.from(tr.mtMs.subarray(0, n)),
+      errDeg: Array.from(tr.errDeg.subarray(0, n)),
+      hit: Array.from(tr.hit.subarray(0, n)),
+    });
+    expect(block.trials.count).toBe(n);
+    expect(block.returns.count).toBe(n);
+    expect({ distanceDeg: rec.distanceDeg, mtMs: rec.mtMs, errDeg: rec.errDeg, hit: rec.hit }).toEqual(live(block.trials));
+    expect(rec.returns).toEqual(live(block.returns));
+  });
+
+  it('is deterministic: the same seeds give the same session and the same estimate', () => {
     const p = PROFILES.wrist;
     const plan = planSession(p.currentCm, RATIO, 4);
     const a = playSession(p, 9, plan);
@@ -135,10 +157,18 @@ describe('a simulated session', () => {
  * against the profile's true best. Few seeds, so this pins where each profile's results fall today and
  * bounds the errors loosely; `FINDER_LONG=1` runs the long version (playerSim.long.test.ts).
  *
+ * The pins hold to a tolerance (PIN_COUNT on every count, PIN_BIAS on the bias): the simulation is
+ * deterministic, but one last-digit change in any sum can move one session across a state boundary.
+ * A change that moves them further is a change in behaviour: run with PRINT_PINS=1 to print the
+ * current values, and replace PINNED with them knowingly.
+ *
  * Per profile and session: [found, flat, edge], right edges, ranges that hold the true best, ranges
  * that reach a value within 1% of the best (both of found + flat), and the bias of the estimate in ln units.
  */
 const SEEDS = 12;
+/** How far a count (of SEEDS sessions) and a bias (ln units) may sit from its pin. */
+const PIN_COUNT = 1;
+const PIN_BIAS = 0.03;
 type Pin = { states: [number, number, number]; edgeRight: number; covered: number; nearBest: number; bias: number };
 const PINNED: Record<ProfileName, [Pin, Pin]> = {
   arm: [{ states: [1, 10, 1], edgeRight: 1, covered: 9, nearBest: 10, bias: -0.23 }, { states: [3, 9, 0], edgeRight: 0, covered: 9, nearBest: 11, bias: -0.24 }],
@@ -182,9 +212,15 @@ describe('the finder on simulated players', { timeout: 120000 }, () => {
     return r;
   };
 
-  it.each(NAMES)('%s: pinned states, coverage and bias over two sessions', (name) => {
-    const [first, second] = run(name);
-    expect([pinOf(first), pinOf(second)]).toEqual(PINNED[name]);
+  it.each(NAMES)('%s: states, coverage and bias over two sessions, within a session or two of the pins', (name) => {
+    const got = run(name).map(pinOf);
+    if (process.env.PRINT_PINS === '1') console.log(`  ${name}: [${got.map((g) => JSON.stringify(g)).join(', ')}],`);
+    got.forEach((g, k) => {
+      const want = PINNED[name][k];
+      g.states.forEach((n, i) => expect(Math.abs(n - want.states[i]), `session ${k + 1} state ${i}`).toBeLessThanOrEqual(PIN_COUNT));
+      for (const key of ['edgeRight', 'covered', 'nearBest'] as const) expect(Math.abs(g[key] - want[key]), `session ${k + 1} ${key}`).toBeLessThanOrEqual(PIN_COUNT);
+      expect(Math.abs(g.bias - want.bias), `session ${k + 1} bias`).toBeLessThanOrEqual(PIN_BIAS);
+    });
   });
 
   it.each(NAMES)('%s: bias and coverage inside its bounds', (name) => {
