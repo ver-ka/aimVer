@@ -3,6 +3,7 @@ import { HANDLE_COOLDOWN_MS } from '../handle';
 import { FAKE_STATE_KEY } from '../client';
 import { backendContract } from '../contract';
 import type { Backend } from '../backend';
+import { ticketKey, verifyTicket } from '../ticket';
 import { FakeBackend } from './backend';
 import { emptyState, type FakeRun } from './state';
 import { DOCS_BYTES_MAX, DOCS_MAX, DOC_BYTES_MAX, RUNS_BYTES_MAX, RUNS_MAX, RUN_BYTES_MAX, jsonbBytes } from './limits';
@@ -125,10 +126,30 @@ describe('fake backend', () => {
     expect(fake.control.get().profiles).toEqual([]);
   });
 
-  it('answers failed from the calls later tasks fill in', async () => {
-    const b: Backend = new FakeBackend(mapStorage());
+  it('tickets: signed by the fake key for the player, failed while signed out, without a handle or for a bad request', async () => {
+    const fake = new FakeBackend(mapStorage());
+    const b: Backend = fake;
+    const board = { drill: 'gridshot', durationMs: 30000 } as const;
+    expect(await b.tickets(board, 1)).toEqual({ ok: false, error: 'failed' });
     await b.signIn('discord');
-    expect(await b.tickets({ drill: 'gridshot', durationMs: 30000 }, 1)).toEqual({ ok: false, error: 'failed' });
+    expect(await b.tickets(board, 1)).toEqual({ ok: false, error: 'failed' });
+    await b.claimHandle('ticketed');
+    const me = await b.session();
+    fake.control.advance(60_000);
+    const before = Date.now() + 60_000;
+    const res = await b.tickets(board, 2);
+    if (!res.ok) throw new Error(res.error);
+    expect(res.data).toHaveLength(2);
+    const key = await ticketKey('fake');
+    for (const t of res.data) {
+      expect(await verifyTicket(key, t)).toEqual(t);
+      expect([t.uid, t.drill, t.durationMs]).toEqual([me!.id, 'gridshot', 30000]);
+      expect(t.iat).toBeGreaterThanOrEqual(before);
+      expect(t.iat).toBeLessThanOrEqual(Date.now() + 60_000);
+    }
+    expect(res.data[0].id).not.toBe(res.data[1].id);
+    expect(await b.tickets(board, 4)).toEqual({ ok: false, error: 'failed' });
+    expect(await b.tickets({ drill: 'gridshot', durationMs: 10000 }, 1)).toEqual({ ok: false, error: 'failed' });
   });
 
   it('advance(ms) moves the fake clock', async () => {

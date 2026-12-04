@@ -39,6 +39,9 @@ import type {
 } from '../backend';
 import type { RunSummary } from '../../store';
 import { emptyState, type FakeRun, type FakeState } from './state';
+import { fakeDeps } from './server';
+import type { ServerDeps } from '../../server/store';
+import { handleTickets } from '../../server/tickets';
 import { DOCS_BYTES_MAX, DOCS_MAX, DOC_BYTES_MAX, RUNS_BYTES_MAX, RUNS_MAX, RUN_BYTES_MAX, RUN_MS_MAX, jsonbBytes } from './limits';
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
@@ -124,6 +127,25 @@ async function result<T, E extends string = never>(store: Store, fn: (s: FakeSta
     const out = fn(s, Date.now() + s.skewMs);
     save(store, s);
     return out;
+  } catch {
+    return FAILED;
+  }
+}
+
+/**
+ * A call the server's core answers, as the route handler would: `offline` while the fake is offline,
+ * `failed` when it throws. The core reads and writes the state through fakeDeps; the session's user
+ * id is its token.
+ */
+async function served<T, E extends string = never>(
+  store: Store,
+  fn: (deps: ServerDeps, session: string | null) => Promise<Res<T, E>>,
+): Promise<Res<T, E>> {
+  await wait(store);
+  try {
+    const s = load(store);
+    if (s.offline) return OFFLINE;
+    return await fn(await fakeDeps(() => load(store), (next) => save(store, next)), s.session);
   } catch {
     return FAILED;
   }
@@ -605,11 +627,14 @@ export class FakeBackend implements Backend {
     );
   }
 
-  // Tickets and submission are filled in by Tasks 9 and 10.
-  tickets(): Promise<Res<Ticket[]>> {
-    return result(this.store, () => FAILED);
+  tickets(board: Board, count: number): Promise<Res<Ticket[]>> {
+    return served(this.store, async (deps, session) => {
+      const reply = await handleTickets(deps, session, { drill: board.drill, durationMs: board.durationMs, count });
+      return reply.status === 200 && 'tickets' in reply.body ? ok(reply.body.tickets) : FAILED;
+    });
   }
 
+  // Submission is filled in by Task 10.
   submit(): Promise<Res<SubmitResult, 'too_fast' | 'daily_cap'>> {
     return result(this.store, () => FAILED);
   }
