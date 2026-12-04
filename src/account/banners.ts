@@ -1,8 +1,8 @@
 // Profile banners: the wide strip across the top of /u/<handle>. Built-in ones anyone may pick; an
 // unlockable one shows only while its player holds the placement that earns it, checked when the
 // profile is read (profile_page in SQL, the fake's profile), so a stored choice cannot be forged.
-// `custom` is the player's own upload (bannerUpload.ts): it shows while the upload is stored and the
-// owner has not hidden it, which the profile read decides too. The art lives in src/app/u/parts/Banner.tsx.
+// `custom` is the player's own upload (bannerUpload.ts): it shows while the server's stamp of it is
+// set and the owner has not hidden it, which the profile read decides too. The art lives in src/app/u/parts/Banner.tsx.
 //
 // The database mirrors this list: the check on profiles.banner and public.banners() in
 // supabase/migrations/20261204000007_banners.sql (a test holds them equal).
@@ -71,7 +71,7 @@ export function unlockHeld(u: BannerUnlock, placements: readonly Placement[]): b
 /**
  * Whether a drawn banner may be shown for a player with these placements: built-in always, an
  * unlockable while it is held. Never custom: whether an upload shows is not a matter of placements
- * (the profile read checks the upload and the hidden flag).
+ * (the profile read checks the server's stamp and the hidden flag).
  */
 export function bannerAllowed(id: BannerId, placements: readonly Placement[]): boolean {
   if (id === CUSTOM_BANNER) return false;

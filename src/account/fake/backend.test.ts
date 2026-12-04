@@ -4,7 +4,7 @@ import { FAKE_STATE_KEY } from '../client';
 import { backendContract } from '../contract';
 import { submitResOf, type Backend, type Res, type Ticket } from '../backend';
 import { gzip } from '../gzip';
-import { humanRun, headerSize, pngOf, runCfg, summaryFor, webpOf } from '../testing';
+import { decodes, humanRun, jpegOf, pngOf, runCfg, summaryFor } from '../testing';
 import { MAX_SUBMIT_BYTES, encodeLog } from '../wire';
 import { ticketKey, verifyTicket } from '../ticket';
 import { FakeBackend } from './backend';
@@ -28,7 +28,7 @@ function data<T>(r: Res<T, string>): T {
 }
 
 backendContract('fake', async () => {
-  const backend = new FakeBackend(mapStorage(), { decode: headerSize });
+  const backend = new FakeBackend(mapStorage());
   return {
     backend,
     signInAs: (n) => backend.signIn(PLAYERS[n]),
@@ -93,7 +93,7 @@ describe('fake backend', () => {
   });
 
   it('offline answers offline from every method that returns a result; the session stays', async () => {
-    const fake = new FakeBackend(mapStorage(), { decode: headerSize });
+    const fake = new FakeBackend(mapStorage());
     const b: Backend = fake;
     await b.signIn('discord');
     const me = await b.session();
@@ -412,44 +412,65 @@ describe('fake backend', () => {
   describe('custom banners', () => {
     const png = () => new Blob([new Uint8Array(pngOf(1500, 500))]);
     async function player(handle = 'bannered') {
-      const b = new FakeBackend(mapStorage(), { decode: headerSize });
+      const b = new FakeBackend(mapStorage());
       await b.signIn('discord');
       const me = data(await b.claimHandle(handle));
       data(await b.updateProfile({ bannerChoice: 'custom' }));
       return { b, me };
     }
+    const setProfile = (b: FakeBackend, over: Partial<FakeState['profiles'][number]>) =>
+      b.control.set({ profiles: b.control.get().profiles.map((p) => ({ ...p, ...over })) });
 
-    it('keeps one file a player, its bytes as uploaded; the url is a data: url of them', async () => {
+    it('the server core writes one file a player and the stamp; the url is a data: url of the bytes', async () => {
       const { b, me } = await player();
       const bytes = pngOf(1500, 500);
-      const { url } = data(await b.uploadBanner(new Blob([new Uint8Array(bytes)])));
+      const { url } = data(await b.uploadBanner(new Blob([new Uint8Array(bytes)], { type: 'image/svg+xml' })));
       expect(url).toBe(`data:image/png;base64,${Buffer.from(bytes).toString('base64')}`);
       expect(Object.keys(b.control.get().banners)).toEqual([`${me.id}/banner.png`]);
-      data(await b.uploadBanner(new Blob([new Uint8Array(webpOf(800, 200))])));
-      expect(Object.keys(b.control.get().banners)).toEqual([`${me.id}/banner.webp`]);
-      expect(b.control.get().banners[`${me.id}/banner.webp`].type).toBe('image/webp');
+      expect(b.control.get().profiles[0].bannerStamp?.ext).toBe('png');
+      data(await b.uploadBanner(new Blob([new Uint8Array(jpegOf(800, 200))])));
+      expect(Object.keys(b.control.get().banners)).toEqual([`${me.id}/banner.jpg`]);
+      expect(b.control.get().banners[`${me.id}/banner.jpg`].type).toBe('image/jpeg');
       // The URL of a name not stored is none.
       expect(b.bannerUrl(me.id, { ext: 'png', v: 1 })).toBeNull();
       expect(b.bannerUrl(me.id, { ext: '../x' as never, v: 1 })).toBeNull();
     });
 
-    it('banner_hidden hides it from every reader; its owner still sees the upload, flagged', async () => {
-      const { b, me } = await player();
-      data(await b.uploadBanner(png()));
-      expect(data(await b.profile('bannered'))?.profile.banner).toBe('custom');
-      b.control.set({ profiles: b.control.get().profiles.map((p) => ({ ...p, bannerHidden: true })) });
-      expect(data(await b.profile('bannered'))?.profile).toMatchObject({ banner: null, bannerFile: null });
-      expect(data(await b.ownProfile())).toMatchObject({ bannerChoice: 'custom', bannerUpload: { ext: 'png' }, bannerHidden: true });
-      await b.signOut();
-      expect(data(await b.profile('bannered'))?.profile.banner).toBeNull();
-      expect(me.bannerHidden).toBe(false);
+    it('the client\'s check answers first: an image that does not decode never reaches the core', async () => {
+      const b = new FakeBackend(mapStorage(), { decode: decodes(false) });
+      await b.signIn('discord');
+      data(await b.claimHandle('nodecode'));
+      expect(await b.uploadBanner(png())).toEqual({ ok: false, error: 'invalid' });
+      expect(b.control.get().banners).toEqual({});
     });
 
-    it('a banned player\'s banner shows nowhere, as their page does not', async () => {
+    it('a stamp is what shows: an upload alone (as the bucket might hold) shows nothing', async () => {
+      const { b, me } = await player();
+      b.control.set({ banners: { [`${me.id}/banner.png`]: { type: 'image/png', data: 'AA==', at: 1 } } });
+      expect(data(await b.profile('bannered'))?.profile.banner).toBeNull();
+      expect(data(await b.ownProfile())?.bannerUpload).toBeNull();
+    });
+
+    it('banner_hidden hides it at once from every reader, its owner sees it flagged, and no new upload is taken', async () => {
       const { b } = await player();
       data(await b.uploadBanner(png()));
-      b.control.set({ profiles: b.control.get().profiles.map((p) => ({ ...p, banned: true })) });
-      expect(data(await b.profile('bannered'))).toBeNull();
+      expect(data(await b.profile('bannered'))?.profile.banner).toBe('custom');
+      setProfile(b, { bannerHidden: true });
+      expect(data(await b.profile('bannered'))?.profile).toMatchObject({ banner: null, bannerFile: null });
+      expect(data(await b.ownProfile())).toMatchObject({ bannerChoice: 'custom', bannerUpload: { ext: 'png' }, bannerHidden: true });
+      expect(await b.uploadBanner(png())).toEqual({ ok: false, error: 'failed' });
+      await b.signOut();
+      expect(data(await b.profile('bannered'))?.profile.banner).toBeNull();
+    });
+
+    it('a banned player and one with no handle are refused; a banned player\'s page shows nothing', async () => {
+      const b = new FakeBackend(mapStorage());
+      await b.signIn('discord');
+      expect(await b.uploadBanner(png())).toEqual({ ok: false, error: 'failed' });
+      data(await b.claimHandle('bannedone'));
+      setProfile(b, { banned: true });
+      expect(await b.uploadBanner(png())).toEqual({ ok: false, error: 'failed' });
+      expect(b.control.get().banners).toEqual({});
     });
 
     it('deleting the account removes the banner', async () => {
@@ -465,7 +486,7 @@ describe('fake backend', () => {
       const old: Partial<FakeState> = emptyState();
       delete old.banners;
       s.setItem(FAKE_STATE_KEY, JSON.stringify(old));
-      const b = new FakeBackend(s, { decode: headerSize });
+      const b = new FakeBackend(s);
       await b.signIn('discord');
       expect(data(await b.claimHandle('older')).bannerUpload).toBeNull();
       expect(data(await b.uploadBanner(png())).url).toMatch(/^data:image\/png;base64,/);

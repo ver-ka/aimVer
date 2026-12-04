@@ -54,7 +54,6 @@ const SERVICE_CALLS = [
 /** Functions nobody calls through the API: the trigger functions (the service role keeps Supabase's default grant on them) and the internal ones. */
 const TRIGGER_FUNCTIONS = ['docs_keep_newest()', 'docs_quota()', 'profiles_handle()', 'runs_quota()', 'stamp_updated_at()'];
 const INTERNAL_FUNCTIONS = [
-  'banner_file(uuid)',
   'banner_shown(uuid,text,boolean)',
   'banners()',
   'board_ranked(text,integer,timestamp with time zone)',
@@ -427,94 +426,58 @@ describe('functions', () => {
       expect(await shown({ ...s, runs: [...s.runs, runOf(s, top.userId, GRID60, top.score + 2, 0)] }, p.handle)).toBeNull();
     }, 60_000);
 
-    /** `s` with a banner of `ext` stored for `userId`, written `at`. */
+    /** `s` with `userId`'s banner stamped as `ext`, written `at` (the file stored too, as the server writes both). */
     const upload = (s: FakeState, userId: string, ext: BannerExt, at: number): FakeState => ({
       ...s,
       banners: { ...s.banners, [bannerPath(userId, ext)]: { type: 'image/png', data: 'AA==', at } },
+      profiles: s.profiles.map((x) => (x.id === userId ? { ...x, bannerStamp: { ext, v: at } } : x)),
     });
     const choose = (s: FakeState, id: string, over: Partial<FakeState['profiles'][number]>): FakeState => ({
       ...s,
       profiles: s.profiles.map((x) => (x.id === id ? { ...x, ...over } : x)),
     });
+    const page = () => one<Row>(ANON, `select public.profile_page('demo') as v`);
 
-    it('custom shows while the upload exists and is not hidden; a banned player shows no page at all', async () => {
+    it('custom shows while the server\'s stamp is set and the banner is not hidden; a banned player shows no page at all', async () => {
       const base = fixtureState(FIXTURE_NOW);
       const demo = base.profiles.find((x) => x.handle === 'demo')!;
       const at = FIXTURE_NOW - 5 * DAY_MS + 123;
-      // Chosen, nothing uploaded: none, hidden or not.
+      // Chosen, nothing stamped: none, hidden or not.
       for (const bannerHidden of [false, true]) {
         expect(await shown(choose(base, demo.id, { bannerChoice: CUSTOM_BANNER, bannerHidden }), 'demo')).toBeNull();
       }
       const s = choose(upload(base, demo.id, 'webp', at), demo.id, { bannerChoice: CUSTOM_BANNER });
       expect(await shown(s, 'demo')).toBe(CUSTOM_BANNER);
-      expect((await one<Row>(ANON, `select public.profile_page('demo') as v`)).banner_file).toEqual({ ext: 'webp', v: at });
+      expect((await page()).banner_file).toEqual({ ext: 'webp', v: at });
       expect(data(await fakeOf(s).profile('demo'))!.profile.bannerFile).toEqual({ ext: 'webp', v: at });
-      // Hidden by the owner: none, and no file named.
-      const hidden = choose(s, demo.id, { bannerHidden: true });
-      expect(await shown(hidden, 'demo')).toBeNull();
-      expect((await one<Row>(ANON, `select public.profile_page('demo') as v`)).banner_file).toBeNull();
-      // Uploaded, but another banner chosen: that one shows, and no file is named.
+      // Hidden by the owner: none at once, and no file named.
+      expect(await shown(choose(s, demo.id, { bannerHidden: true }), 'demo')).toBeNull();
+      expect((await page()).banner_file).toBeNull();
+      // Stamped, but another banner chosen: that one shows, and no file is named.
       expect(await shown(choose(s, demo.id, { bannerChoice: 'grid' }), 'demo')).toBe('grid');
-      expect((await one<Row>(ANON, `select public.profile_page('demo') as v`)).banner_file).toBeNull();
+      expect((await page()).banner_file).toBeNull();
 
       const banned = base.profiles.find((x) => x.banned)!;
       expect(await shown(choose(upload(base, banned.id, 'png', at), banned.id, { bannerChoice: CUSTOM_BANNER }), banned.handle)).toBeNull();
       expect(await shown(choose(base, banned.id, { bannerChoice: 'grid' }), banned.handle)).toBeNull();
     }, 60_000);
 
-    it('only the player\'s own three names count, the newest of them; the time moves on with an upsert', async () => {
+    it('an object in the bucket without a stamp shows nothing: the stamp is what profile_page reads', async () => {
       const base = fixtureState(FIXTURE_NOW);
       const demo = base.profiles.find((x) => x.handle === 'demo')!;
-      const quiet = base.profiles.find((x) => x.handle === 'quiet')!;
-      const s = choose(base, demo.id, { bannerChoice: CUSTOM_BANNER });
       await db.reset();
-      await loadState(db, s);
-      const page = () => one<Row>(ANON, `select public.profile_page('demo') as v`);
-      // Not the player's names: another file in their folder, a file in another bucket, another player's banner.
-      await db.sql(`insert into storage.objects (bucket_id, name) values ('banners', $1), ('banners', $2), ('logs', $3), ('banners', $4)`, [
-        `${demo.id}/other.png`,
-        `${demo.id}/banner.gif`,
-        `${demo.id}/banner.png`,
-        bannerPath(quiet.id, 'png'),
-      ]);
-      expect((await page()).banner).toBeNull();
-      // Two of theirs (as between an upload and the removal of the other): the newer is theirs.
-      await db.sql(`insert into storage.objects (bucket_id, name, created_at, updated_at) values ('banners', $1, $3, $3), ('banners', $2, $4, $4)`, [
-        bannerPath(demo.id, 'png'),
-        bannerPath(demo.id, 'jpg'),
-        new Date(FIXTURE_NOW - 2000).toISOString(),
-        new Date(FIXTURE_NOW - 1000).toISOString(),
-      ]);
-      expect(await page()).toMatchObject({ banner: 'custom', banner_file: { ext: 'jpg', v: FIXTURE_NOW - 1000 } });
-      // An upsert over the png (storage's on conflict update): its time moves on, and it is the newest.
-      await db.sql(
-        `insert into storage.objects (bucket_id, name) values ('banners', $1)
-         on conflict (bucket_id, name) do update set metadata = '{"size":1}'`,
-        [bannerPath(demo.id, 'png')],
-      );
-      const after = (await page()).banner_file as { ext: string; v: number };
-      expect(after.ext).toBe('png');
-      expect(after.v).toBeGreaterThan(FIXTURE_NOW - 1000);
-    }, 60_000);
-
-    it('own_banner: the signed-in player\'s upload, hidden or not; nobody else\'s; not for anon', async () => {
-      const base = fixtureState(FIXTURE_NOW);
-      const demo = base.profiles.find((x) => x.handle === 'demo')!;
-      const quiet = base.profiles.find((x) => x.handle === 'quiet')!;
-      const at = FIXTURE_NOW - 1000;
-      await db.reset();
-      await loadState(db, choose(upload(base, demo.id, 'png', at), demo.id, { bannerChoice: CUSTOM_BANNER, bannerHidden: true }));
-      expect(await one(user(demo.id), `select public.own_banner() as v`)).toEqual({ ext: 'png', v: at });
-      expect(await one(user(quiet.id), `select public.own_banner() as v`)).toBeNull();
-      await expect(as(ANON, `select public.own_banner()`)).rejects.toThrow(DENIED);
-      // The profile read shows none: it is hidden.
-      expect((await one<Row>(ANON, `select public.profile_page('demo') as v`)).banner).toBeNull();
+      await loadState(db, choose(base, demo.id, { bannerChoice: CUSTOM_BANNER }));
+      await db.sql(`insert into storage.objects (bucket_id, name) values ('banners', $1)`, [bannerPath(demo.id, 'png')]);
+      expect(await page()).toMatchObject({ banner: null, banner_file: null });
+      // Stamped by the server: then it shows, its time to the millisecond.
+      await db.as(SERVICE, (q) => q(`update public.profiles set banner_ext = 'png', banner_at = $2 where id = $1`, [demo.id, new Date(FIXTURE_NOW - 1).toISOString()]));
+      expect(await page()).toMatchObject({ banner: 'custom', banner_file: { ext: 'png', v: FIXTURE_NOW - 1 } });
     }, 60_000);
 
     it('custom uploads: sql and the fake agree for every player', async () => {
       const base = fixtureState(FIXTURE_NOW);
       let s: FakeState = { ...base, profiles: base.profiles.map((p) => ({ ...p, bannerChoice: CUSTOM_BANNER })) };
-      // Every fourth player uploads, every third of those hidden; every fifth uploads but chose another.
+      // Every fourth player has a banner, every third of those hidden; every fifth has one but chose another.
       base.profiles.forEach((p, i) => {
         if (i % 4 === 0) s = upload(s, p.id, BANNER_EXTS[i % 3], FIXTURE_NOW - i * 1000);
         if (i % 12 === 0) s = choose(s, p.id, { bannerHidden: true });

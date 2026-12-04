@@ -7,7 +7,7 @@
 import { createClient, isAuthRetryableFetchError, type SupabaseClient } from '@supabase/supabase-js';
 import type { RunRow, SubmitResult } from '../account/backend';
 import type { Board } from '../account/boards';
-import { BANNER_EXTS, bannerPath } from '../account/bannerUpload';
+import { bannerFileOf, bannerPaths, type BannerFile } from '../account/bannerUpload';
 import { rowOfRun } from '../account/supabase/map';
 import type { ServerStore } from './store';
 
@@ -24,7 +24,7 @@ const REMOVE_MAX = 500;
 const LIST_MAX = 1000;
 /** Runs one read of logsInUse asks for. */
 const RUNS_PAGE = 1000;
-/** Ids in one `in` filter of withProfile, so its URL stays short. */
+/** Ids in one `in` filter of a profiles read or write, so its URL stays short. */
 const IDS_BATCH = 100;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -67,9 +67,11 @@ export class SupabaseServerStore implements ServerStore {
     return data.user?.id ?? null;
   }
 
-  async profileOf(userId: string): Promise<{ handle: string; banned: boolean } | null> {
-    const row = (await data('profileOf', this.db.from('profiles').select('handle, banned').eq('id', userId).maybeSingle())) as { handle?: unknown; banned?: unknown } | null;
-    return row && typeof row.handle === 'string' && typeof row.banned === 'boolean' ? { handle: row.handle, banned: row.banned } : null;
+  async profileOf(userId: string): Promise<{ handle: string; banned: boolean; bannerHidden: boolean } | null> {
+    const row = (await data('profileOf', this.db.from('profiles').select('handle, banned, banner_hidden').eq('id', userId).maybeSingle())) as Record<string, unknown> | null;
+    return row && typeof row.handle === 'string' && typeof row.banned === 'boolean' && typeof row.banner_hidden === 'boolean'
+      ? { handle: row.handle, banned: row.banned, bannerHidden: row.banner_hidden }
+      : null;
   }
 
   async mintAllowed(userId: string, board: Board, count: number): Promise<'ok' | 'too_fast' | 'no_user'> {
@@ -134,7 +136,7 @@ export class SupabaseServerStore implements ServerStore {
    * way puts back after is an orphan for the cleanup (cleanup.ts).
    */
   async deleteUser(userId: string): Promise<boolean> {
-    const banners = BANNER_EXTS.map((ext) => bannerPath(userId, ext));
+    const banners = bannerPaths(userId);
     if ((await this.removeBanners(banners)).length !== banners.length) throw new DbError('deleteUser', '', 'a banner was not removed');
     const paths: string[] = [];
     let cursor: string | null = null;
@@ -214,16 +216,44 @@ export class SupabaseServerStore implements ServerStore {
     return { objects, next: data.hasNext && data.nextCursor ? data.nextCursor : null };
   }
 
-  /** In batches of IDS_BATCH; an id that is no UUID has no profile. */
-  async withProfile(userIds: readonly string[]): Promise<string[]> {
-    const ids = [...new Set(userIds.filter((id) => UUID.test(id)))];
-    const found = new Set<unknown>();
-    for (let i = 0; i < ids.length; i += IDS_BATCH) {
-      const rows = await data('withProfile', this.db.from('profiles').select('id').in('id', ids.slice(i, i + IDS_BATCH)));
-      if (!Array.isArray(rows)) throw new DbError('withProfile', '', 'an answer that is no list of profiles');
-      for (const r of rows as { id?: unknown }[]) found.add(r.id);
+  async putBanner(path: string, bytes: Uint8Array, type: string): Promise<boolean> {
+    const { error } = await this.db.storage.from('banners').upload(path, bytes, { upsert: true, contentType: type });
+    return error === null;
+  }
+
+  async stampBanner(userId: string, file: BannerFile | null): Promise<boolean> {
+    const stamp = file === null ? { banner_ext: null, banner_at: null } : { banner_ext: file.ext, banner_at: new Date(file.v).toISOString() };
+    const rows = await data('stampBanner', this.db.from('profiles').update(stamp).eq('id', userId).select('id'));
+    return Array.isArray(rows) && rows.length > 0;
+  }
+
+  async clearBannerStamps(userIds: readonly string[]): Promise<void> {
+    for (let i = 0; i < userIds.length; i += IDS_BATCH) {
+      await data('clearBannerStamps', this.db.from('profiles').update({ banner_ext: null, banner_at: null }).in('id', userIds.slice(i, i + IDS_BATCH)));
     }
-    return userIds.filter((id) => found.has(id));
+  }
+
+  /** In batches of IDS_BATCH; an id that is no UUID has none. */
+  async bannerStamps(userIds: readonly string[]): Promise<{ userId: string; file: BannerFile }[]> {
+    const ids = [...new Set(userIds.filter((id) => UUID.test(id)))];
+    const out: { userId: string; file: BannerFile }[] = [];
+    for (let i = 0; i < ids.length; i += IDS_BATCH) {
+      const q = this.db.from('profiles').select('id, banner_ext, banner_at').in('id', ids.slice(i, i + IDS_BATCH)).eq('banned', false).eq('banner_hidden', false).not('banner_ext', 'is', null);
+      const rows = await data('bannerStamps', q);
+      if (!Array.isArray(rows)) throw new DbError('bannerStamps', '', 'an answer that is no list of profiles');
+      for (const r of rows as Record<string, unknown>[]) {
+        const file = bannerFileOf({ ext: r.banner_ext, v: typeof r.banner_at === 'string' ? Date.parse(r.banner_at) : null });
+        if (typeof r.id === 'string' && file !== null) out.push({ userId: r.id, file });
+      }
+    }
+    return out;
+  }
+
+  async hiddenBanners(limit: number): Promise<string[]> {
+    const q = this.db.from('profiles').select('id').not('banner_ext', 'is', null).or('banned.is.true,banner_hidden.is.true').order('id').limit(limit);
+    const rows = await data('hiddenBanners', q);
+    if (!Array.isArray(rows)) throw new DbError('hiddenBanners', '', 'an answer that is no list of profiles');
+    return (rows as { id?: unknown }[]).flatMap((r) => (typeof r.id === 'string' ? [r.id] : []));
   }
 
   /**

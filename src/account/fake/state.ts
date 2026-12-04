@@ -3,6 +3,7 @@
 
 import type { Doc, Provider, RunRow, SubmitResult } from '../backend';
 import { isBoard, rankRuns, type Board, type RankableRun, type RankedRun } from '../boards';
+import type { BannerFile } from '../bannerUpload';
 import type { OwnProfile } from '../profile';
 
 /** The user each provider signs in as, so signing in again with a provider returns to the same player. */
@@ -16,11 +17,12 @@ export interface FakeRun extends RunRow { userId: string; hidden: boolean; updat
 
 /**
  * A profile as the database row holds it: `bannerHidden` is the owner's moderation flag for a custom
- * banner (banner_hidden), absent is false; the upload itself lives in FakeState.banners.
+ * banner (banner_hidden), absent is false; `bannerStamp` the custom banner the server last wrote
+ * (banner_ext and banner_at), absent is none. The file itself lives in FakeState.banners.
  */
-export type StoredProfile = Omit<OwnProfile, 'bannerUpload' | 'bannerHidden'> & { banned: boolean; bannerHidden?: boolean };
+export type StoredProfile = Omit<OwnProfile, 'bannerUpload' | 'bannerHidden'> & { banned: boolean; bannerHidden?: boolean; bannerStamp?: BannerFile | null };
 
-/** A stored custom banner (the bucket's object): its content type, its bytes as base64, and when it was written (the fake's clock, ms). */
+/** A stored custom banner (the bucket's object, which only the server writes): its content type, its bytes as base64, and when it was written (the fake's clock, ms). */
 export interface FakeBanner { type: string; data: string; at: number }
 
 export interface FakeState {

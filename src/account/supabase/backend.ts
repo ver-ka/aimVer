@@ -1,7 +1,7 @@
 // The Backend over Supabase, in the browser, with the publishable key: the player's own rows under
 // row-level security, the public reads through the functions of the migrations, the logs bucket's
-// reads under its policy, the player's own custom banner in the public banners bucket, and the server's routes (/api/tickets, /api/runs, /api/account/delete)
-// with the session's access token. Held to the same contract as the fake (contract.ts; Task 24 runs
+// reads under its policy, the public banners bucket's URLs, and the server's routes (/api/tickets,
+// /api/runs, /api/banner, /api/account/delete) with the session's access token. Held to the same contract as the fake (contract.ts; Task 24 runs
 // it against the real project).
 
 import { StorageApiError, createClient, isAuthRetryableFetchError, type Session, type SupabaseClient } from '@supabase/supabase-js';
@@ -9,7 +9,7 @@ import type { RunSummary } from '../../store';
 import type { AccountExport, Backend, UnreadRow, BestRow, BoardRow, Doc, DocKind, Page, ProfilePage, Provider, PublicRun, RecentRow, Res, RunRow, SessionUser, SubmitError, SubmitResult, Ticket } from '../backend';
 import { submitResOf } from '../backend';
 import { isBannerId } from '../banners';
-import { BANNER_EXTS, bannerFileOf, bannerPath, checkBanner, decodeImage, isBannerExt, type BannerFile, type DecodeImage } from '../bannerUpload';
+import { bannerFileOf, bannerPath, bannerResOf, checkBanner, decodeImage, isBannerExt, type BannerFile, type DecodeImage } from '../bannerUpload';
 import { PAGE_SIZE, type Board } from '../boards';
 import type { OwnProfile, ProfilePatch } from '../profile';
 import { utcDay } from '../periods';
@@ -58,7 +58,7 @@ export function storedUser(storage: Pick<Storage, 'getItem'>): unknown {
 const PULL_MAX = 1000;
 /** Ids in one delete filter, so its URL stays short. */
 const DELETE_BATCH = 100;
-const PROFILE_COLUMNS = 'id, handle, avatar_url, bio, country, socials, setup, finder, banner, banner_hidden, show_setup, show_finder, handle_changed_at, created_at';
+const PROFILE_COLUMNS = 'id, handle, avatar_url, bio, country, socials, setup, finder, banner, banner_hidden, banner_ext, banner_at, show_setup, show_finder, handle_changed_at, created_at';
 const RUN_COLUMNS = 'id, data, verified, held, log_path, updated_at';
 const DOC_COLUMNS = 'kind, id, data, changed_at, deleted, updated_at';
 const DOC_KINDS: readonly DocKind[] = ['settings', 'finder', 'preset', 'playlist'];
@@ -125,7 +125,7 @@ export class SupabaseBackend implements Backend {
     private readonly api: Api,
     /** The user of the session the browser holds, read without the auth client (storedUser). */
     private readonly held: () => unknown = () => null,
-    /** How an image's pixel size is read: the browser's createImageBitmap by default. */
+    /** Whether an image decodes, for the check before an upload: the browser's createImageBitmap by default. */
     private readonly decode: DecodeImage = decodeImage,
   ) {}
 
@@ -216,28 +216,9 @@ export class SupabaseBackend implements Backend {
 
   /** The player's profile, or null for none; a row that does not map is an error. */
   private async profileRow(uid: string): Promise<OwnProfile | null> {
-    const [data, upload] = await Promise.all([this.rawProfile(uid), this.ownBanner()]);
+    const data = await this.rawProfile(uid);
     if (data === null) return null;
-    return this.ownOf(data, upload);
-  }
-
-  /** The signed-in player's custom banner, hidden or not (own_banner), or null. */
-  private async ownBanner(): Promise<BannerFile | null> {
-    const { data } = await this.db.rpc('own_banner').throwOnError();
-    return bannerFileOf(data);
-  }
-
-  /**
-   * ownBanner beside a write: a write that landed is not answered `failed` for this read alone, so
-   * one that fails reads as no upload (the account page reads the profile again after a save).
-   */
-  private ownBannerBeside(): Promise<BannerFile | null> {
-    return this.ownBanner().catch(() => null);
-  }
-
-  /** A profiles row with the player's upload; a row that does not map is an error. */
-  private ownOf(row: unknown, upload: BannerFile | null): OwnProfile {
-    const p = profileOfRow(row, upload);
+    const p = profileOfRow(data);
     if (p === null) throw new Error('profile row');
     return p;
   }
@@ -250,8 +231,8 @@ export class SupabaseBackend implements Backend {
     return this.own(['taken', 'invalid'] as const, async (s) => {
       // The provider's avatar, normalised as the database's check needs it.
       const row = { id: s.user.id, handle, avatar_url: sessionUserOf(s.user)?.avatarUrl ?? null };
-      const [{ data }, upload] = await Promise.all([this.db.from('profiles').insert(row).select(PROFILE_COLUMNS).single().throwOnError(), this.ownBannerBeside()]);
-      const p = profileOfRow(data, upload);
+      const { data } = await this.db.from('profiles').insert(row).select(PROFILE_COLUMNS).single().throwOnError();
+      const p = profileOfRow(data);
       return p ? ok(p) : FAILED;
     });
   }
@@ -265,11 +246,8 @@ export class SupabaseBackend implements Backend {
         return p ? ok(p) : FAILED;
       }
       // No profile to update: no row comes back, which single() answers as an error (failed).
-      const [{ data }, upload] = await Promise.all([
-        this.db.from('profiles').update(cols).eq('id', s.user.id).select(PROFILE_COLUMNS).single().throwOnError(),
-        this.ownBannerBeside(),
-      ]);
-      const p = profileOfRow(data, upload);
+      const { data } = await this.db.from('profiles').update(cols).eq('id', s.user.id).select(PROFILE_COLUMNS).single().throwOnError();
+      const p = profileOfRow(data);
       return p ? ok(p) : FAILED;
     });
   }
@@ -502,9 +480,8 @@ export class SupabaseBackend implements Backend {
   }
 
   /**
-   * Checked first (checkBanner), then upserted at the player's own name for its type, as those bytes
-   * under that type; then the player's other names removed, so one file stays. The storage API's own
-   * refusals: 413 (past file_size_limit) is `too_large`, 415 (a type off allowed_mime_types) `invalid`.
+   * Checked first (checkBanner), for a quick answer; then POST /api/banner with the bytes, which the
+   * server checks again and alone writes (src/server/banner.ts). See bannerResOf.
    */
   async uploadBanner(file: Blob): Promise<Res<{ url: string }, 'invalid' | 'too_large'>> {
     let checked: Awaited<ReturnType<typeof checkBanner>>;
@@ -514,29 +491,21 @@ export class SupabaseBackend implements Backend {
       return FAILED;
     }
     if (typeof checked === 'string') return { ok: false, error: checked };
-    const { ext, type, bytes } = checked;
-    return this.own(['invalid', 'too_large'] as const, async (s) => {
-      const uid = s.user.id;
-      const bucket = this.db.storage.from('banners');
-      const up = await bucket.upload(bannerPath(uid, ext), bytes, { upsert: true, contentType: type });
-      if (up.error) {
-        const refused = storageRefusal(up.error);
-        if (refused !== null) return { ok: false, error: refused };
-        throw up.error;
-      }
-      const gone = await bucket.remove(BANNER_EXTS.filter((x) => x !== ext).map((x) => bannerPath(uid, x)));
-      if (gone.error) throw gone.error;
-      const stored = await this.ownBanner();
-      const url = stored === null ? null : this.bannerUrl(uid, stored);
+    const { bytes, type } = checked;
+    return this.own([], async (s) => {
+      const res = await this.route(s, '/api/banner', { method: 'POST', headers: { 'content-type': type }, body: new Uint8Array(bytes) });
+      const answer = bannerResOf(res.status, await res.json().catch(() => null), bannerFileOf);
+      if (!answer.ok) return answer;
+      const url = this.bannerUrl(s.user.id, answer.data);
       return url === null ? FAILED : ok({ url });
     });
   }
 
+  /** DELETE /api/banner. */
   removeBanner(): Promise<Res<null>> {
     return this.own([], async (s) => {
-      const { error } = await this.db.storage.from('banners').remove(BANNER_EXTS.map((x) => bannerPath(s.user.id, x)));
-      if (error) throw error;
-      return ok(null);
+      const res = await this.route(s, '/api/banner', { method: 'DELETE' });
+      return res.status === 200 ? ok(null) : FAILED;
     });
   }
 
@@ -567,8 +536,8 @@ export class SupabaseBackend implements Backend {
         }
         after = String(raw[raw.length - 1].ticket_id);
       }
-      const [p, upload] = await Promise.all([this.rawProfile(uid), this.ownBanner()]);
-      const profile = p === null ? null : (profileOfRow(p, upload) ?? p);
+      const p = await this.rawProfile(uid);
+      const profile = p === null ? null : (profileOfRow(p) ?? p);
       return ok({ profile, runs: runs.data, docs: docs.data, submissions });
     });
   }
@@ -601,15 +570,6 @@ function docKeyOf(id: string): string[] | null {
   const colon = id.indexOf(':');
   const kind = id.slice(0, colon);
   return colon > 0 && DOC_KINDS.includes(kind as DocKind) && colon < id.length - 1 ? [kind, id.slice(colon + 1)] : null;
-}
-
-/** What the storage API's refusal of an upload means: past the size limit, or a type it does not take; null for anything else. */
-function storageRefusal(e: unknown): 'too_large' | 'invalid' | null {
-  if (!(e instanceof StorageApiError)) return null;
-  const status = e.status ?? Number(e.statusCode);
-  if (status === 413 || e.code === 'EntityTooLarge') return 'too_large';
-  if (status === 415 || e.code === 'InvalidMimeType') return 'invalid';
-  return null;
 }
 
 /** A function's rows, or none. */

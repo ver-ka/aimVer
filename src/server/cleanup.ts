@@ -4,11 +4,10 @@
 // objects actually removed, so a removal that fails is tried again the next day. Then one shard of
 // the bucket is swept for logs no run names, which a request that died between its run's write and
 // its log's upload, or an account deleted while a submission was on its way, leaves behind.
-// cleanupBanners sweeps the same shard of the banners bucket for custom banners whose player has no
-// profile: an account deleted while an upload was on its way, or an upload by a player who never
-// claimed a handle.
+// cleanupBanners removes the custom banners of banned players and hidden ones, every day, and sweeps
+// the same shard of the banners bucket for files no player's banner stamp names.
 
-import { bannerOwner } from '../account/bannerUpload';
+import { bannerOfPath, bannerPaths } from '../account/bannerUpload';
 import { periodStart } from '../account/periods';
 import type { ServerDeps } from './store';
 
@@ -64,27 +63,44 @@ export async function cleanupLogs(deps: ServerDeps): Promise<{ removed: number; 
 }
 
 /**
- * One shard of the banners bucket (orphanShard of `startedAt`), page by page while the cleanup that
- * started at `startedAt` is within ORPHAN_BUDGET_MS (the first page always): each banner at least
- * ORPHAN_AGE_MS old whose player has no profile is removed. A path that is no banner's
- * (`<user id>/banner.<ext>`) is left alone: the bucket's policies let no player write one.
+ * The custom banners: first every player with a banner stamp who is banned or whose banner is
+ * hidden loses the file and the stamp, a batch at a time (so a hidden banner is gone within a day);
+ * then one shard of the bucket (orphanShard of `startedAt`) is swept for files no stamp of a player
+ * who may show one names: no profile, banned, hidden, or another extension than the stamp's (left
+ * by an upload whose removal or stamp failed), once ORPHAN_AGE_MS old (an upload stamps after it
+ * writes). Pages go on while the cleanup that started at `startedAt` is within ORPHAN_BUDGET_MS; the
+ * first of each part always runs. A path that is no banner's is left alone: only the server writes.
  */
 export async function cleanupBanners(deps: ServerDeps, startedAt: number): Promise<{ removed: number; failed: number }> {
   const { store } = deps;
   const now = deps.now();
+  const within = (page: number) => page === 0 || deps.now() - startedAt < ORPHAN_BUDGET_MS;
   let removed = 0;
   let failed = 0;
+
+  for (let page = 0; page < ORPHAN_PAGES && within(page); page++) {
+    const players = await store.hiddenBanners(CLEANUP_BATCH);
+    if (players.length === 0) break;
+    const gone = new Set(await store.removeBanners(players.flatMap(bannerPaths)));
+    const cleared = players.filter((id) => bannerPaths(id).every((p) => gone.has(p)));
+    if (cleared.length > 0) await store.clearBannerStamps(cleared);
+    removed += cleared.length;
+    failed += players.length - cleared.length;
+    // Nothing cleared: the same players would come back.
+    if (cleared.length === 0) break;
+  }
+
   let cursor: string | null = null;
-  for (let page = 0; page < ORPHAN_PAGES && (page === 0 || deps.now() - startedAt < ORPHAN_BUDGET_MS); page++) {
+  for (let page = 0; page < ORPHAN_PAGES && within(page); page++) {
     const { banners, next }: Awaited<ReturnType<typeof store.listBanners>> = await store.listBanners(orphanShard(startedAt), cursor, CLEANUP_BATCH);
     const old = banners.flatMap((b) => {
-      const owner = bannerOwner(b.path);
+      const of = bannerOfPath(b.path);
       // An unknown time (NaN) is never old enough.
-      return owner !== null && b.at <= now - ORPHAN_AGE_MS ? [{ path: b.path, owner }] : [];
+      return of !== null && b.at <= now - ORPHAN_AGE_MS ? [{ path: b.path, ...of }] : [];
     });
     if (old.length > 0) {
-      const players = new Set(await store.withProfile([...new Set(old.map((b) => b.owner))]));
-      const orphans = old.filter((b) => !players.has(b.owner)).map((b) => b.path);
+      const stamps = new Map((await store.bannerStamps([...new Set(old.map((b) => b.userId))])).map((x) => [x.userId, x.file.ext]));
+      const orphans = old.filter((b) => stamps.get(b.userId) !== b.ext).map((b) => b.path);
       if (orphans.length > 0) {
         const n = (await store.removeBanners(orphans)).length;
         removed += n;

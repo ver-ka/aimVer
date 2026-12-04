@@ -88,11 +88,18 @@ function publicOf(r: Row): PublicProfile | null {
 
 const bannerOf = (v: unknown) => (isBannerId(v) ? v : null);
 
+/** profiles.banner_ext and banner_at as a BannerFile, `v` the time in ms; null when either does not read. */
+function stampOf(ext: unknown, at: unknown): BannerFile | null {
+  const v = typeof at === 'string' ? Date.parse(at) : NaN;
+  return Number.isFinite(v) ? bannerFileOf({ ext, v }) : null;
+}
+
 /**
  * A `profiles` row as its owner sees it (never the banned flag): its banner is the stored choice,
- * banner_hidden the moderation flag, and `upload` the player's custom banner (own_banner).
+ * banner_hidden the moderation flag, and banner_ext with banner_at the custom banner the server last
+ * wrote (none when either does not read).
  */
-export function profileOfRow(row: unknown, upload: BannerFile | null): OwnProfile | null {
+export function profileOfRow(row: unknown): OwnProfile | null {
   const r = rowOf(row);
   const pub = r && publicOf({ ...r, banner_file: null });
   if (!r || !pub || typeof r.show_setup !== 'boolean' || typeof r.show_finder !== 'boolean') return null;
@@ -113,7 +120,7 @@ export function profileOfRow(row: unknown, upload: BannerFile | null): OwnProfil
     showFinder: r.show_finder,
     handleChangedAt,
     bannerChoice: bannerOf(r.banner),
-    bannerUpload: upload,
+    bannerUpload: stampOf(r.banner_ext, r.banner_at),
     bannerHidden: r.banner_hidden === true,
   };
 }
@@ -229,7 +236,7 @@ export function publicRunOf(userId: string, v: unknown): PublicRun | null {
   return { userId, handle: r.handle, summary, logPath: r.log_path };
 }
 
-/** What a call may answer. errorOf never gives `too_large`: only the storage API's refusal of an upload does (backend.ts storageRefusal). */
+/** What a call may answer. errorOf never gives `too_large`: only the banner route's refusal of an upload does (bannerResOf). */
 export type ServiceError = 'offline' | 'failed' | 'taken' | 'invalid' | 'cooldown' | 'quota' | 'too_large';
 
 /**

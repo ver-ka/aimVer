@@ -61,9 +61,7 @@ const PUBLIC_READS = [
   'public_run(uuid,uuid)',
   'private.log_readable(text)',
 ];
-/** The signed-in player's own reads. */
-const OWN_READS = ['own_banner()'];
-const CLIENT_FUNCTIONS: Record<'anon' | 'authenticated', string[]> = { anon: PUBLIC_READS, authenticated: [...PUBLIC_READS, ...OWN_READS] };
+const CLIENT_FUNCTIONS: Record<'anon' | 'authenticated', string[]> = { anon: PUBLIC_READS, authenticated: PUBLIC_READS };
 const TABLES = ['profiles', 'runs', 'docs', 'submissions', 'reserved_handles'];
 const RUN_COLS = '(user_id, id, at, drill, duration_ms, played_ms, score, accuracy, cm360, data)';
 /** A JSON value of exactly `bytes` bytes as jsonb text (at least 9). */
@@ -351,7 +349,7 @@ describe('schema', () => {
   });
 
   describe('the banners bucket', () => {
-    // No `returning`: it would ask the select policy too, which would hide what the insert policy allows.
+    // No `returning`: it would ask the select policy too, and the insert's own refusal is the point.
     const put = async (who: Who, name: string, bucket = 'banners') => {
       await db.as(who, (q) => q(`insert into storage.objects (bucket_id, name) values ($1, $2)`, [bucket, name]));
       return db.sql(`select name from storage.objects where bucket_id = $1 and name = $2`, [bucket, name]);
@@ -372,73 +370,56 @@ describe('schema', () => {
       expect(await read()).toEqual([row]);
     });
 
-    it('a player writes only their own banner.png, banner.jpg and banner.webp', async () => {
-      for (const ext of BANNER_EXTS) expect(await put(user(u1), `${u1}/banner.${ext}`)).toEqual([{ name: `${u1}/banner.${ext}` }]);
-      for (const name of [
-        `${u2}/banner.png`,
-        `${u1}/banner.gif`,
-        `${u1}/banner.svg`,
-        `${u1}/banner.jpeg`,
-        `${u1}/Banner.png`,
-        `${u1}/banner.png.svg`,
-        `${u1}/x.png`,
-        `${u1}/sub/banner.png`,
-        `${u1}/banner.png/x`,
-        `x/${u1}/banner.png`,
-        'banner.png',
-        `${u1}`,
-      ]) {
-        await expect(put(user(u1), name), name).rejects.toThrow(RLS);
+    it('no client writes, reads or removes an object of it, not even under their own names; the server does', async () => {
+      for (const who of [user(u1), ANON]) {
+        for (const ext of BANNER_EXTS) await expect(put(who, `${u1}/banner.${ext}`), `${who.role} ${ext}`).rejects.toThrow(RLS);
       }
-      // Not in another bucket, and never signed out.
-      await expect(put(user(u1), `${u1}/banner.png`, 'logs')).rejects.toThrow(RLS);
-      await expect(put(ANON, `${u1}/banner.webp`)).rejects.toThrow(RLS);
-      // The server writes anything.
-      expect(await put(SERVICE, `${u2}/banner.png`)).toEqual([{ name: `${u2}/banner.png` }]);
+      for (const ext of BANNER_EXTS) expect(await put(SERVICE, `${u1}/banner.${ext}`)).toEqual([{ name: `${u1}/banner.${ext}` }]);
+      await put(SERVICE, `${u2}/banner.png`);
+      for (const who of [user(u1), user(u2), ANON]) {
+        expect(await names(who)).toEqual([]);
+        expect(await db.as(who, (q) => q(`update storage.objects set metadata = null, name = name where bucket_id = 'banners' returning name`))).toEqual([]);
+        expect(await db.as(who, (q) => q(`delete from storage.objects where bucket_id = 'banners' returning name`))).toEqual([]);
+      }
+      expect(await db.sql(`select count(*)::int as n from storage.objects where bucket_id = 'banners'`)).toEqual([{ n: 4 }]);
+      const all = (await db.as(SERVICE, (q) => q<{ name: string }>(`delete from storage.objects where bucket_id = 'banners' returning name`))).map((r) => r.name);
+      expect(all).toHaveLength(4);
     });
 
-    it('a player reads, overwrites and deletes only their own; anon reaches none through the table', async () => {
-      await put(SERVICE, `${u1}/banner.png`);
-      await put(SERVICE, `${u1}/banner.webp`);
-      await put(SERVICE, `${u2}/banner.jpg`);
-      await put(SERVICE, `${u1}/other.png`);
-      expect(await names(user(u1))).toEqual([`${u1}/banner.png`, `${u1}/banner.webp`]);
-      expect(await names(user(u2))).toEqual([`${u2}/banner.jpg`]);
-      expect(await names(ANON)).toEqual([]);
-
-      const update = (who: Who, set: string, where = 'true') =>
-        db.as(who, (q) => q<{ name: string }>(`update storage.objects set ${set} where bucket_id = 'banners' and ${where} returning name`));
-      // An upsert over their own: the row's metadata, its time moved on by storage's trigger.
-      expect((await update(user(u1), `metadata = '{"mimetype":"image/png"}'`)).map((r) => r.name).sort()).toEqual([`${u1}/banner.png`, `${u1}/banner.webp`]);
-      expect(await update(user(u2), `metadata = null`, `name like '${u1}%'`)).toEqual([]);
-      // Never moved out of their names.
-      await expect(update(user(u1), `name = '${u2}/banner.png'`, `name = '${u1}/banner.png'`)).rejects.toThrow(RLS);
-      await expect(update(user(u1), `name = '${u1}/banner.gif'`, `name = '${u1}/banner.png'`)).rejects.toThrow(RLS);
-      expect(await update(ANON, `metadata = null`)).toEqual([]);
-
-      const del = (who: Who) => db.as(who, (q) => q<{ name: string }>(`delete from storage.objects where bucket_id = 'banners' returning name`));
-      expect(await del(ANON)).toEqual([]);
-      expect(await del(user(u2))).toEqual([{ name: `${u2}/banner.jpg` }]);
-      expect((await del(user(u1))).map((r) => r.name).sort()).toEqual([`${u1}/banner.png`, `${u1}/banner.webp`]);
-      expect(await db.sql(`select name from storage.objects`)).toEqual([{ name: `${u1}/other.png` }]);
-    });
-
-    it('each write policy holds on its own, whatever the select policy shows', async () => {
+    it('a write stays refused even were a select policy to open the bucket\'s rows', async () => {
       // A delete or an update reaches only rows a select policy shows: opened here for the test, so
-      // the write policies are what stop the player.
+      // the missing write policies are what stop the player.
       await db.sql(`create policy test_open on storage.objects for select to authenticated using (true)`);
       try {
         await put(SERVICE, `${u1}/banner.png`);
-        await put(SERVICE, `${u1}/other.png`);
-        expect(await names(user(u2))).toEqual([`${u1}/banner.png`, `${u1}/other.png`]);
-        expect(await db.as(user(u2), (q) => q(`delete from storage.objects where bucket_id = 'banners' returning name`))).toEqual([]);
-        expect(await db.as(user(u2), (q) => q(`update storage.objects set metadata = null where bucket_id = 'banners' returning name`))).toEqual([]);
-        expect(await db.as(user(u1), (q) => q(`delete from storage.objects where bucket_id = 'banners' returning name`))).toEqual([{ name: `${u1}/banner.png` }]);
-        await expect(put(user(u1), `${u1}/x.png`)).rejects.toThrow(RLS);
+        expect(await names(user(u1))).toEqual([`${u1}/banner.png`]);
+        expect(await db.as(user(u1), (q) => q(`delete from storage.objects where bucket_id = 'banners' returning name`))).toEqual([]);
+        expect(await db.as(user(u1), (q) => q(`update storage.objects set metadata = null where bucket_id = 'banners' returning name`))).toEqual([]);
+        await expect(put(user(u1), `${u1}/banner.webp`)).rejects.toThrow(RLS);
       } finally {
         await db.sql(`drop policy test_open on storage.objects`);
       }
     });
+  });
+
+  it('the banner stamp is the server\'s: no client sets it, both columns go together, a known extension only', async () => {
+    await insertProfile(u1, 'player_one');
+    const stamp = (who: Who, ext: string | null, at: string | null) =>
+      db.as(who, (q) => q(`update public.profiles set banner_ext = $1, banner_at = $2 where id = $3`, [ext, at, u1]));
+    await expect(stamp(user(u1), 'png', '2026-12-04T10:00:00Z')).rejects.toThrow(DENIED);
+    await expect(db.as(user(u2), (q) => q(`insert into public.profiles (id, handle, banner_ext, banner_at) values ($1, 'player_two', 'png', now())`, [u2]))).rejects.toThrow(DENIED);
+    await stamp(SERVICE, 'webp', '2026-12-04T10:00:00.123Z');
+    // The owner reads their own stamp.
+    expect(await db.as(user(u1), (q) => q(`select banner_ext, banner_at from public.profiles`))).toEqual([{ banner_ext: 'webp', banner_at: new Date('2026-12-04T10:00:00.123Z') }]);
+    await stamp(SERVICE, null, null);
+    for (const [ext, at] of [
+      ['png', null],
+      [null, '2026-12-04T10:00:00Z'],
+      ['gif', '2026-12-04T10:00:00Z'],
+      ['jpeg', '2026-12-04T10:00:00Z'],
+    ] as const) {
+      await expect(stamp(SERVICE, ext, at), `${ext} ${at}`).rejects.toThrow(/profiles_banner_stamp_check/);
+    }
   });
 
   it('the database\'s banners are BANNERS', async () => {

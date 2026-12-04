@@ -7,7 +7,6 @@ import { summaryOf } from '../game/setup';
 import { degPerCount } from '../sens';
 import { LogWriter, mulberry32, resolveParams, Run, type DrillId, type RunConfig, type RunLog, type RunResult } from '../sim';
 import { activeMouse, DEFAULT_SETTINGS, type RunSummary } from '../store';
-import type { DecodeImage } from './bannerUpload';
 
 /** degPerCount of DEFAULT_SETTINGS, params: resolveParams(drill), as the play page builds it. */
 export function runCfg(drill: DrillId, durationMs: number, seed: number): RunConfig {
@@ -112,7 +111,7 @@ export function mouseNoise(hz: number, ms: number, clicks: number): RunLog {
   return w.finish();
 }
 
-/** A valid PNG of `width` × `height` pixels (truecolour, every pixel `rgb`), whose bytes are padded past `minBytes` with a trailing chunk when asked. */
+/** A valid PNG of `width` × `height` pixels (truecolour, every pixel `rgb`); asked for `minBytes`, it is padded with an ancillary chunk to exactly minBytes + 12. */
 export function pngOf(width: number, height: number, rgb: readonly [number, number, number] = [40, 44, 52], minBytes = 0): Uint8Array {
   const chunk = (type: string, data: Uint8Array) => {
     const out = new Uint8Array(12 + data.length);
@@ -162,17 +161,21 @@ export function webpOf(width: number, height: number, minBytes = 30): Uint8Array
 }
 
 /**
- * A decoder for tests outside a browser: the size in a PNG's header (IHDR) or a lossless WebP's
- * (VP8L); anything else does not decode.
+ * The header of a baseline JPEG of `width` × `height` pixels: SOI, a JFIF APP0, a start of frame
+ * (SOF0), then a scan and EOI. Its type and size read as a real one's do, though no decoder would
+ * draw it. `before` puts other segments ahead of the frame.
  */
-export const headerSize: DecodeImage = async (file) => {
-  const b = new Uint8Array(await file.arrayBuffer());
-  const view = new DataView(b.buffer, b.byteOffset, b.byteLength);
-  const text = (at: number, n: number) => String.fromCharCode(...b.subarray(at, at + n));
-  if (b.length >= 24 && b[0] === 0x89 && text(12, 4) === 'IHDR') return { width: view.getUint32(16), height: view.getUint32(20) };
-  if (b.length >= 25 && text(0, 4) === 'RIFF' && text(8, 8) === 'WEBPVP8L' && b[20] === 0x2f) {
-    const bits = view.getUint32(21, true);
-    return { width: (bits & 0x3fff) + 1, height: ((bits >>> 14) & 0x3fff) + 1 };
-  }
-  return null;
-};
+export function jpegOf(width: number, height: number, before: readonly Uint8Array[] = []): Uint8Array {
+  const parts = [
+    [0xff, 0xd8],
+    [0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00],
+    ...before.map((b) => [...b]),
+    [0xff, 0xc0, 0x00, 0x11, 0x08, height >> 8, height & 0xff, width >> 8, width & 0xff, 0x03, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1],
+    [0xff, 0xda, 0x00, 0x0c, 0x03, 1, 0, 2, 0x11, 3, 0x11, 0, 0x3f, 0, 0x00, 0x00],
+    [0xff, 0xd9],
+  ];
+  return new Uint8Array(parts.flat());
+}
+
+/** A decoder for tests that answers `ok` for anything. */
+export const decodes = (ok: boolean) => async (): Promise<boolean> => ok;

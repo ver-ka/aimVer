@@ -4,6 +4,7 @@
 import type { ServerDeps, ServerStore } from '../../server/store';
 import type { RunRow, SubmitResult } from '../backend';
 import type { Board } from '../boards';
+import type { BannerFile } from '../bannerUpload';
 import { ticketKey } from '../ticket';
 import { MINTS_BOARD_HOUR_MAX, MINTS_DAY_MAX, SUBMITS_DAY_MAX, SUBMIT_GAP_MS, SUBMIT_LEASE_MS } from './limits';
 import { counted, onBoard, ranked, type FakeRun, type FakeState } from './state';
@@ -22,9 +23,9 @@ export class FakeServerStore implements ServerStore {
     return this.read().users.some((u) => u.id === token) ? token : null;
   }
 
-  async profileOf(userId: string): Promise<{ handle: string; banned: boolean } | null> {
+  async profileOf(userId: string): Promise<{ handle: string; banned: boolean; bannerHidden: boolean } | null> {
     const p = this.read().profiles.find((x) => x.id === userId);
-    return p ? { handle: p.handle, banned: p.banned } : null;
+    return p ? { handle: p.handle, banned: p.banned, bannerHidden: p.bannerHidden === true } : null;
   }
 
   /** As mint_guard: rows past 24 hours pruned, then the hour's board limit and the day's limit. */
@@ -227,9 +228,39 @@ export class FakeServerStore implements ServerStore {
     return [...paths];
   }
 
-  async withProfile(userIds: readonly string[]): Promise<string[]> {
-    const ids = new Set(this.read().profiles.map((p) => p.id));
-    return userIds.filter((id) => ids.has(id));
+  /** As the bucket takes it: the bytes as base64, written now. */
+  async putBanner(path: string, bytes: Uint8Array, type: string): Promise<boolean> {
+    const s = this.read();
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    this.write({ ...s, banners: { ...s.banners, [path]: { type, data: btoa(bin), at: Date.now() + s.skewMs } } });
+    return true;
+  }
+
+  async stampBanner(userId: string, file: BannerFile | null): Promise<boolean> {
+    const s = this.read();
+    if (!s.profiles.some((p) => p.id === userId)) return false;
+    this.write({ ...s, profiles: s.profiles.map((p) => (p.id === userId ? { ...p, bannerStamp: file } : p)) });
+    return true;
+  }
+
+  async clearBannerStamps(userIds: readonly string[]): Promise<void> {
+    const s = this.read();
+    const ids = new Set(userIds);
+    this.write({ ...s, profiles: s.profiles.map((p) => (ids.has(p.id) ? { ...p, bannerStamp: null } : p)) });
+  }
+
+  async bannerStamps(userIds: readonly string[]): Promise<{ userId: string; file: BannerFile }[]> {
+    const ids = new Set(userIds);
+    return this.read().profiles.flatMap((p) => (ids.has(p.id) && !p.banned && p.bannerHidden !== true && p.bannerStamp ? [{ userId: p.id, file: p.bannerStamp }] : []));
+  }
+
+  async hiddenBanners(limit: number): Promise<string[]> {
+    return this.read()
+      .profiles.filter((p) => p.bannerStamp && (p.banned || p.bannerHidden === true))
+      .map((p) => p.id)
+      .sort(cmp)
+      .slice(0, Math.max(limit, 0));
   }
 }
 

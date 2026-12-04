@@ -23,6 +23,8 @@ export async function loadState(db: Db, state: FakeState): Promise<void> {
     finder: p.finder,
     banner: p.bannerChoice ?? null,
     banner_hidden: p.bannerHidden === true,
+    banner_ext: p.bannerStamp?.ext ?? null,
+    banner_at: p.bannerStamp ? new Date(p.bannerStamp.v).toISOString() : null,
     show_setup: p.showSetup,
     show_finder: p.showFinder,
     handle_changed_at: p.handleChangedAt,
@@ -65,9 +67,10 @@ export async function loadState(db: Db, state: FakeState): Promise<void> {
     await db.sql(`insert into auth.users (id) select x.id from jsonb_to_recordset($1::jsonb) as x(id uuid)`, [JSON.stringify(users)]);
     await db.sql(
       `insert into public.profiles (id, handle, avatar_url, bio, country, socials, setup, finder, banner, banner_hidden,
-         show_setup, show_finder, handle_changed_at, banned, created_at)
+         banner_ext, banner_at, show_setup, show_finder, handle_changed_at, banned, created_at)
        select * from jsonb_to_recordset($1::jsonb) as x(id uuid, handle text, avatar_url text, bio text, country text,
-         socials jsonb, setup jsonb, finder jsonb, banner text, banner_hidden boolean, show_setup boolean, show_finder boolean,
+         socials jsonb, setup jsonb, finder jsonb, banner text, banner_hidden boolean, banner_ext text, banner_at timestamptz,
+         show_setup boolean, show_finder boolean,
          handle_changed_at timestamptz, banned boolean, created_at timestamptz)`,
       [JSON.stringify(profiles)],
     );

@@ -68,7 +68,7 @@ function summary(over: Partial<RunSummary> = {}): RunSummary {
 
 describe('profileOfRow', () => {
   it('maps a profiles row, snake to camel, socials repaired and times re-serialised', () => {
-    expect(profileOfRow(PROFILE_ROW, null)).toEqual({
+    expect(profileOfRow(PROFILE_ROW)).toEqual({
       id: ID,
       handle: 'someone',
       avatarUrl: AVATAR,
@@ -87,39 +87,47 @@ describe('profileOfRow', () => {
     });
   });
 
-  it('carries the player\'s upload as given and the hidden flag, the choice as stored', () => {
-    const upload = { ext: 'webp', v: 1764800000123 } as const;
-    expect(profileOfRow({ ...PROFILE_ROW, banner: 'custom', banner_hidden: true }, upload)).toMatchObject({ bannerChoice: 'custom', bannerUpload: upload, bannerHidden: true });
-    // A custom choice stays custom with no upload: only what a profile shows needs the file.
-    expect(profileOfRow({ ...PROFILE_ROW, banner: 'custom' }, null)).toMatchObject({ bannerChoice: 'custom', bannerUpload: null, bannerHidden: false });
-    expect(profileOfRow({ ...PROFILE_ROW, banner_file: { ext: 'png', v: 1 } }, null)).not.toHaveProperty('bannerFile');
+  it('carries the server\'s stamp as the upload, the hidden flag, and the choice as stored', () => {
+    const row = { ...PROFILE_ROW, banner: 'custom', banner_hidden: true, banner_ext: 'webp', banner_at: '2026-12-04T06:00:00.123+00:00' };
+    expect(profileOfRow(row)).toMatchObject({ bannerChoice: 'custom', bannerUpload: { ext: 'webp', v: Date.parse('2026-12-04T06:00:00.123Z') }, bannerHidden: true });
+    // A custom choice stays custom with no stamp: only what a profile shows needs the file.
+    expect(profileOfRow({ ...PROFILE_ROW, banner: 'custom' })).toMatchObject({ bannerChoice: 'custom', bannerUpload: null, bannerHidden: false });
+    for (const [banner_ext, banner_at] of [
+      ['gif', '2026-12-04T06:00:00+00:00'],
+      ['png', null],
+      [null, '2026-12-04T06:00:00+00:00'],
+      ['png', 'soon'],
+    ]) {
+      expect(profileOfRow({ ...PROFILE_ROW, banner_ext, banner_at })?.bannerUpload).toBeNull();
+    }
+    expect(profileOfRow({ ...PROFILE_ROW, banner_file: { ext: 'png', v: 1 } })).not.toHaveProperty('bannerFile');
   });
 
   it('never carries the banned flag', () => {
-    expect(profileOfRow({ ...PROFILE_ROW, banned: true }, null)).not.toHaveProperty('banned');
+    expect(profileOfRow({ ...PROFILE_ROW, banned: true })).not.toHaveProperty('banned');
   });
 
   it('drops an avatar off the hosts, a bad country, and a setup or finder of another shape', () => {
-    const p = profileOfRow({ ...PROFILE_ROW, avatar_url: 'https://evil.example/a.png', country: 'zz1', setup: [1], finder: { state: 'lost', cm360: 3 } }, null);
+    const p = profileOfRow({ ...PROFILE_ROW, avatar_url: 'https://evil.example/a.png', country: 'zz1', setup: [1], finder: { state: 'lost', cm360: 3 } });
     expect(p).toMatchObject({ avatarUrl: null, country: null, setup: null, finder: null });
   });
 
   it('null without an id, a handle or the flags, or for a time that does not parse', () => {
-    expect(profileOfRow(null, null)).toBeNull();
-    expect(profileOfRow({ ...PROFILE_ROW, id: 7 }, null)).toBeNull();
-    expect(profileOfRow({ ...PROFILE_ROW, handle: null }, null)).toBeNull();
-    expect(profileOfRow({ ...PROFILE_ROW, show_setup: 'yes' }, null)).toBeNull();
-    expect(profileOfRow({ ...PROFILE_ROW, created_at: 'soon' }, null)).toBeNull();
-    expect(profileOfRow({ ...PROFILE_ROW, handle_changed_at: 'soon' }, null)).toBeNull();
+    expect(profileOfRow(null)).toBeNull();
+    expect(profileOfRow({ ...PROFILE_ROW, id: 7 })).toBeNull();
+    expect(profileOfRow({ ...PROFILE_ROW, handle: null })).toBeNull();
+    expect(profileOfRow({ ...PROFILE_ROW, show_setup: 'yes' })).toBeNull();
+    expect(profileOfRow({ ...PROFILE_ROW, created_at: 'soon' })).toBeNull();
+    expect(profileOfRow({ ...PROFILE_ROW, handle_changed_at: 'soon' })).toBeNull();
   });
 
   it('a banner it does not know is none', () => {
-    for (const banner of [null, undefined, 'nope', 7, 'Grid']) expect(profileOfRow({ ...PROFILE_ROW, banner }, null)?.bannerChoice).toBeNull();
-    expect(profileOfRow({ ...PROFILE_ROW, banner: 'custom' }, null)?.bannerChoice).toBe('custom');
+    for (const banner of [null, undefined, 'nope', 7, 'Grid']) expect(profileOfRow({ ...PROFILE_ROW, banner })?.bannerChoice).toBeNull();
+    expect(profileOfRow({ ...PROFILE_ROW, banner: 'custom' })?.bannerChoice).toBe('custom');
   });
 
   it('a first handle has no change time', () => {
-    expect(profileOfRow({ ...PROFILE_ROW, handle_changed_at: null }, null)?.handleChangedAt).toBeNull();
+    expect(profileOfRow({ ...PROFILE_ROW, handle_changed_at: null })?.handleChangedAt).toBeNull();
   });
 });
 

@@ -147,14 +147,14 @@ export async function drawnImage(page: Page, type: 'image/png' | 'image/jpeg' | 
   return Buffer.from(base64, 'base64');
 }
 
-/** `state` with `bytes` stored as `handle`'s custom banner (of `ext`), chosen. */
+/** `state` with `bytes` stored as `handle`'s custom banner (of `ext`), stamped and chosen, as the server leaves it. */
 export function withCustomBanner(state: FakeState, handle: string, bytes: Buffer, ext: 'png' | 'jpg' | 'webp' = 'webp', at = Date.now()): FakeState {
   const p = state.profiles.find((x) => x.handle === handle);
   if (!p) throw new Error(`no player ${handle}`);
   const type = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' }[ext];
   return {
     ...state,
-    profiles: state.profiles.map((x) => (x.id === p.id ? { ...x, bannerChoice: 'custom' } : x)),
+    profiles: state.profiles.map((x) => (x.id === p.id ? { ...x, bannerChoice: 'custom', bannerStamp: { ext, v: at } } : x)),
     banners: { ...state.banners, [`${p.id}/banner.${ext}`]: { type, data: bytes.toString('base64'), at } },
   };
 }

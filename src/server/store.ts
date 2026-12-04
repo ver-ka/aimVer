@@ -5,12 +5,13 @@
 
 import type { RunRow, SubmitResult } from '../account/backend';
 import type { Board } from '../account/boards';
+import type { BannerFile } from '../account/bannerUpload';
 
 export interface ServerStore {
   /** The user a session token belongs to, or null. */
   userOf(token: string): Promise<string | null>;
-  /** The player's profile, or null when the player has not claimed a handle. */
-  profileOf(userId: string): Promise<{ handle: string; banned: boolean } | null>;
+  /** The player's profile, or null when the player has not claimed a handle; `bannerHidden` is the owner's flag on their custom banner. */
+  profileOf(userId: string): Promise<{ handle: string; banned: boolean; bannerHidden: boolean } | null>;
   /**
    * Whether the player may be given `count` more tickets of `board` (mint_guard): 'too_fast' past 30
    * a board in a rolling hour or 300 in all in a rolling day, recording nothing; else the grant is
@@ -74,8 +75,19 @@ export interface ServerStore {
   listBanners(prefix: string, cursor: string | null, limit: number): Promise<{ banners: { path: string; at: number }[]; next: string | null }>;
   /** Deletes objects of the banners bucket; the paths no longer stored afterwards (a path already gone counts). */
   removeBanners(paths: readonly string[]): Promise<string[]>;
-  /** Those of `userIds` that have a profile (banned or not). */
-  withProfile(userIds: readonly string[]): Promise<string[]>;
+  /** Stores a banner at `path` in the public banners bucket as `type`, over one already there; false when it fails. */
+  putBanner(path: string, bytes: Uint8Array, type: string): Promise<boolean>;
+  /**
+   * Sets the player's banner stamp (profiles.banner_ext and banner_at: the file the server wrote and
+   * when), or clears it for null; false when the player has no profile.
+   */
+  stampBanner(userId: string, file: BannerFile | null): Promise<boolean>;
+  /** Clears the banner stamps of these players. */
+  clearBannerStamps(userIds: readonly string[]): Promise<void>;
+  /** The stamped banners of those of `userIds` whose banner may show: a profile, not banned, not hidden. */
+  bannerStamps(userIds: readonly string[]): Promise<{ userId: string; file: BannerFile }[]>;
+  /** Players with a banner stamp who are banned or whose banner is hidden, `limit` at most. */
+  hiddenBanners(limit: number): Promise<string[]>;
 }
 
 export interface ServerDeps {

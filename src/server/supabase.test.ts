@@ -71,10 +71,11 @@ describe('supabase server store', () => {
     await expect(store.userOf('tok')).rejects.toMatchObject({ name: 'AuthRetryableFetchError' });
   });
 
-  it('profileOf reads the handle and the banned flag', async () => {
-    let body: unknown = { handle: 'me_1', banned: false };
+  it('profileOf reads the handle, the banned flag and the banner\'s hidden flag', async () => {
+    let body: unknown = { handle: 'me_1', banned: false, banner_hidden: true };
     const { store, sent } = rig(() => ({ status: 200, body }));
-    expect(await store.profileOf(ME)).toEqual({ handle: 'me_1', banned: false });
+    expect(await store.profileOf(ME)).toEqual({ handle: 'me_1', banned: false, bannerHidden: true });
+    expect(sent[0].url.searchParams.get('select')).toBe('handle,banned,banner_hidden');
     expect(sent[0].url.pathname).toBe('/rest/v1/profiles');
     expect(sent[0].url.searchParams.get('id')).toBe(`eq.${ME}`);
     expect(sent[0].headers.get('apikey')).toBe(SECRET);
@@ -267,19 +268,49 @@ describe('supabase server store', () => {
     expect(await down.removeBanners([`${ME}/banner.png`])).toEqual([]);
   });
 
-  it('withProfile asks for the ids with a profile, 100 at a time; an id that is no UUID has none', async () => {
+  it('putBanner upserts the bytes as the type given; stampBanner sets or clears the stamp', async () => {
+    let rows: unknown = [{ id: ME }];
+    const { store, sent } = rig((s) => (s.url.pathname.startsWith('/storage/') ? { status: 200, body: { Id: 'x', Key: 'k' } } : { status: 200, body: rows }));
+    expect(await store.putBanner(`${ME}/banner.webp`, new Uint8Array([1, 2, 3]), 'image/webp')).toBe(true);
+    expect([sent[0].method, sent[0].url.pathname, sent[0].headers.get('x-upsert'), sent[0].headers.get('content-type')]).toEqual([
+      'POST',
+      `/storage/v1/object/banners/${ME}/banner.webp`,
+      'true',
+      'image/webp',
+    ]);
+    expect(sent[0].headers.get('authorization')).toBe(`Bearer ${SECRET}`);
+    expect(await store.stampBanner(ME, { ext: 'webp', v: Date.parse('2026-12-04T10:00:00.123Z') })).toBe(true);
+    expect([sent[1].method, sent[1].url.searchParams.get('id'), json(sent[1])]).toEqual(['PATCH', `eq.${ME}`, { banner_ext: 'webp', banner_at: '2026-12-04T10:00:00.123Z' }]);
+    expect(await store.stampBanner(ME, null)).toBe(true);
+    expect(json(sent[2])).toEqual({ banner_ext: null, banner_at: null });
+    rows = [];
+    expect(await store.stampBanner(ME, null)).toBe(false);
+    const { store: down } = rig(() => ({ status: 500, body: { statusCode: '500', error: 'internal', message: 'down' } }));
+    expect(await down.putBanner(`${ME}/banner.png`, new Uint8Array([1]), 'image/png')).toBe(false);
+  });
+
+  it('bannerStamps asks for the shown players\' stamps 100 at a time; hiddenBanners and clearBannerStamps', async () => {
     const ids = Array.from({ length: 150 }, (_, i) => `${String(i).padStart(8, '0')}-1111-4111-8111-111111111111`);
     const { store, sent } = rig((s) => {
+      if (s.method === 'PATCH') return { status: 204 };
+      if (s.url.searchParams.get('or')) return { status: 200, body: [{ id: ids[3] }, { id: 7 }] };
       const asked = s.url.searchParams.get('id')!.slice(4, -1).split(',');
-      return { status: 200, body: asked.filter((id) => Number(id.slice(0, 8)) % 2 === 0).map((id) => ({ id })) };
+      return { status: 200, body: asked.filter((id) => Number(id.slice(0, 8)) % 2 === 0).map((id) => ({ id, banner_ext: 'png', banner_at: '2026-12-04T10:00:00+00:00' })) };
     });
-    expect(await store.withProfile([...ids, 'nope'])).toEqual(ids.filter((_, i) => i % 2 === 0));
-    expect(sent.map((s) => [s.url.pathname, s.url.searchParams.get('select'), s.url.searchParams.get('id')!.split(',').length])).toEqual([
-      ['/rest/v1/profiles', 'id', 100],
-      ['/rest/v1/profiles', 'id', 50],
+    const got = await store.bannerStamps([...ids, 'nope']);
+    expect(got.map((x) => x.userId)).toEqual(ids.filter((_, i) => i % 2 === 0));
+    expect(got[0].file).toEqual({ ext: 'png', v: Date.parse('2026-12-04T10:00:00Z') });
+    expect(sent.map((s) => [s.url.searchParams.get('select'), s.url.searchParams.get('id')!.split(',').length, s.url.searchParams.get('banned'), s.url.searchParams.get('banner_hidden'), s.url.searchParams.get('banner_ext')])).toEqual([
+      ['id,banner_ext,banner_at', 100, 'eq.false', 'eq.false', 'not.is.null'],
+      ['id,banner_ext,banner_at', 50, 'eq.false', 'eq.false', 'not.is.null'],
     ]);
-    expect(await store.withProfile(['nope'])).toEqual([]);
-    expect(sent).toHaveLength(2);
+    expect(await store.hiddenBanners(500)).toEqual([ids[3]]);
+    expect([sent[2].url.searchParams.get('or'), sent[2].url.searchParams.get('banner_ext'), sent[2].url.searchParams.get('limit')]).toEqual(['(banned.is.true,banner_hidden.is.true)', 'not.is.null', '500']);
+    await store.clearBannerStamps(ids.slice(0, 120));
+    expect(sent.slice(3).map((s) => [s.method, s.url.searchParams.get('id')!.split(',').length, json(s)])).toEqual([
+      ['PATCH', 100, { banner_ext: null, banner_at: null }],
+      ['PATCH', 20, { banner_ext: null, banner_at: null }],
+    ]);
   });
 
   it('logsInUse reads the log paths of the runs of the users the paths span, page by page until a page is empty', async () => {

@@ -15,8 +15,8 @@ import { MAX_LOG_BYTES, decodeLog, encodeLog } from './wire';
 
 /**
  * Each call of `rig()` gives two fresh players with no data (no profile, runs, docs, submissions or
- * banner), signed out. Outside a browser the backend must read an image's size with headerSize
- * (testing.ts), as there is no createImageBitmap.
+ * banner), signed out. Outside a browser there is no createImageBitmap, so a banner upload is held
+ * to its header's rule alone before the server's check.
  */
 export interface ContractRig {
   backend: Backend;
@@ -163,7 +163,7 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>): 
       expect(data(await b.profile(h))?.profile.banner).toBeNull();
     });
 
-    it('a custom banner: upload, replace with another type, remove; it shows only while stored', async () => {
+    it('a custom banner: upload, replace with another type, remove; it shows only while the server has it', async () => {
       const r = await rig();
       const b = r.backend;
       await r.signInAs(1);
@@ -201,12 +201,14 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>): 
       expect(data(await b.removeBanner())).toBeNull();
     });
 
-    it('a banner upload refuses what is no png, jpeg or webp by its bytes, past 1 MiB, or past 3000 × 1000; signed out it fails', async () => {
+    it('a banner upload refuses what is no png, jpeg or webp by its bytes, past 1 MiB, or past 3000 × 1000; with no handle or signed out it fails', async () => {
       const r = await rig();
       const b = r.backend;
       await r.signInAs(1);
-      data(await b.claimHandle(freshHandle()));
       const blob = (bytes: Uint8Array | string, type: string) => new Blob([typeof bytes === 'string' ? bytes : new Uint8Array(bytes)], { type });
+      // No handle yet: the server takes no banner.
+      expect(await b.uploadBanner(blob(pngOf(10, 10), 'image/png'))).toEqual({ ok: false, error: 'failed' });
+      data(await b.claimHandle(freshHandle()));
       expect(await b.uploadBanner(blob('GIF89a\x01\x00\x01\x00\x00\x00\x00', 'image/png'))).toEqual({ ok: false, error: 'invalid' });
       expect(await b.uploadBanner(blob('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>', 'image/png'))).toEqual({ ok: false, error: 'invalid' });
       expect(await b.uploadBanner(blob(new Uint8Array(0), 'image/png'))).toEqual({ ok: false, error: 'invalid' });
