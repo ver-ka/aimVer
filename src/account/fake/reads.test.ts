@@ -354,6 +354,21 @@ describe('fake profile reads', () => {
     expect(await fake().activity(demo.id, 'soon')).toEqual({ ok: false, error: 'failed' });
   });
 
+  it('activity holds a run\'s time to [2026-01-01, now + 1 day], and a player with no profile has none', async () => {
+    const quiet = byHandle(state, 'quiet');
+    const at = (iso: string, id: string) => ({ ...unverifiedRun(quiet.id, { at: iso }), summary: { ...unverifiedRun(quiet.id).summary, id, at: iso } });
+    const runs = [at('2020-05-05T00:00:00.000Z', 'a'), at('2026-03-02T04:30:00.000Z', 'b'), at('3000-01-01T00:00:00.000Z', 'c')];
+    const skewMs = FIXTURE_NOW - Date.now();
+    const b = fake({ runs: [...state.runs.filter((r) => r.userId !== quiet.id), ...runs], skewMs });
+    expect(data(await b.activity(quiet.id, '2000-01-01'))).toEqual([
+      { day: '2026-01-01', runs: 1 },
+      { day: '2026-03-02', runs: 1 },
+      { day: utcDay(FIXTURE_NOW + 86_400_000), runs: 1 },
+    ]);
+    const noProfile = fake({ profiles: state.profiles.filter((p) => p.id !== demo.id) });
+    expect(data(await noProfile.activity(demo.id, '2000-01-01'))).toEqual([]);
+  });
+
   it('recent: at most 10, newest first; the held run only for its owner; nothing of a banned player', async () => {
     const owner = heldRun.userId;
     const out = fake();

@@ -6,7 +6,9 @@
 // - A run is counted (boards, bests, series, run, log) when it is verified, not held, not hidden, on
 //   a board, and its player has a profile and is not banned.
 // - Nothing about a banned player is public: profile is null, activity and recent are empty, and
-//   none of their runs or logs answer.
+//   none of their runs or logs answer. A player with no profile has no activity or recent either.
+// - activity counts every run (verified or not) per UTC day, its time held to
+//   [2026-01-01, now + 1 day], since a client sets the time of the runs it pushes.
 // - recent lists counted runs, plus the caller's own held runs (marked held), newest 10.
 // - log answers the bytes only when the run whose logPath it is is counted.
 
@@ -70,6 +72,9 @@ const DOC_ID_MAX = 64;
 const COUNTRY = /^[a-z]{2}$/;
 const RECENT_MAX = 10;
 const SERIES_MAX = 200;
+const DAY_MS = 86_400_000;
+/** No run is counted on a day before this one in the activity (the database's 2026-01-01). */
+const ACTIVITY_FROM_MS = Date.parse('2026-01-01T00:00:00.000Z');
 
 const OFFLINE = { ok: false, error: 'offline' } as const;
 const FAILED = { ok: false, error: 'failed' } as const;
@@ -458,13 +463,14 @@ export class FakeBackend implements Backend {
   }
 
   activity(userId: string, sinceDay: string): Promise<Res<{ day: string; runs: number }[]>> {
-    return result(this.store, (s) => {
+    return result(this.store, (s, now) => {
       if (!dayOk(sinceDay)) return FAILED;
-      if (s.profiles.some((p) => p.id === userId && p.banned)) return ok([]);
+      if (!shown(s).has(userId)) return ok([]);
       const days = new Map<string, number>();
       for (const r of s.runs) {
         if (r.userId !== userId) continue;
-        const day = utcDay(r.summary.at);
+        // A client sets the time of the runs it pushes, so it is held to [ACTIVITY_FROM, now + 1 day].
+        const day = utcDay(Math.min(Math.max(Date.parse(r.summary.at), ACTIVITY_FROM_MS), now + DAY_MS));
         if (day >= sinceDay) days.set(day, (days.get(day) ?? 0) + 1);
       }
       return ok([...days.keys()].sort().map((day) => ({ day, runs: days.get(day)! })));

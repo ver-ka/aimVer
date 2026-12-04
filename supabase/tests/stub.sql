@@ -1,9 +1,9 @@
 -- What Supabase provides before our migrations run, for the PGlite tests only. Never applied to a
 -- real project.
 --
--- Not modelled: storage.objects here has no row-level security and no grants, unlike Supabase's
--- (a test of storage policies needs a more faithful stub), and there is no statement_timeout, so a
--- slow query that Supabase would cut off passes here.
+-- Not modelled: storage holds only the columns our policies read, and no storage API sits in front
+-- of it (Supabase's serves an object to a role that may select its row); and there is no
+-- statement_timeout, so a slow query that Supabase would cut off passes here.
 
 create role anon nologin noinherit;
 create role authenticated nologin noinherit;
@@ -17,7 +17,8 @@ create function auth.uid() returns uuid
   language sql stable
   as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
 
--- storage: buckets, and an objects table with no rows.
+-- storage: buckets and objects as Supabase ships them: row-level security on, with no policy, and
+-- every privilege granted to the API roles, so a client reaches exactly the rows a policy opens.
 create schema storage;
 grant usage on schema storage to anon, authenticated, service_role;
 create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint);
@@ -28,6 +29,9 @@ create table storage.objects (
   owner uuid,
   created_at timestamptz default now()
 );
+alter table storage.buckets enable row level security;
+alter table storage.objects enable row level security;
+grant all on storage.buckets, storage.objects to anon, authenticated, service_role;
 
 -- Supabase's defaults: the API roles may use public and everything in it, now and later. The
 -- migrations revoke what a role must not have.

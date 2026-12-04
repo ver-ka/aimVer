@@ -30,7 +30,8 @@ describe('pglite', () => {
     await expect(pg.query(`insert into t values ('b')`)).rejects.toThrow(/row-level security/);
     await pg.exec('rollback');
     await pg.close();
-  });
+    // A fresh PGlite takes seconds to boot while the other database suites run beside it.
+  }, 30_000);
 });
 
 const RLS = /row-level security/;
@@ -41,10 +42,22 @@ const user = (uid: string): Who => ({ role: 'authenticated', uid });
 const ANON: Who = { role: 'anon' };
 const SERVICE: Who = { role: 'service_role' };
 /**
- * The functions of schema public that anon and authenticated may execute. Every other function
- * (the trigger functions, the server's) is closed to them; Task 8 adds its public reads here.
+ * The functions of schema public that anon and authenticated may execute: the public reads, and
+ * the check the logs bucket's read policy calls. Every other function (the trigger functions, the
+ * internal ones, the server's) is closed to them.
  */
-const CLIENT_FUNCTIONS: Record<'anon' | 'authenticated', string[]> = { anon: [], authenticated: [] };
+const PUBLIC_READS = [
+  'board_page(text,integer,timestamp with time zone,integer,integer)',
+  'board_rank(text,integer,timestamp with time zone,uuid)',
+  'log_readable(text)',
+  'profile_activity(uuid,date)',
+  'profile_bests(uuid)',
+  'profile_page(text)',
+  'profile_recent(uuid)',
+  'profile_series(uuid,text,integer)',
+  'public_run(uuid,uuid)',
+];
+const CLIENT_FUNCTIONS: Record<'anon' | 'authenticated', string[]> = { anon: PUBLIC_READS, authenticated: PUBLIC_READS };
 const TABLES = ['profiles', 'runs', 'docs', 'submissions', 'reserved_handles'];
 const RUN_COLS = '(user_id, id, at, drill, duration_ms, played_ms, score, accuracy, cm360, data)';
 /** A JSON value of exactly `bytes` bytes as jsonb text (at least 9). */
@@ -186,11 +199,11 @@ describe('schema', () => {
       `select p.oid::regprocedure::text as fn,
               has_function_privilege('anon', p.oid, 'execute') as anon,
               has_function_privilege('authenticated', p.oid, 'execute') as auth
-       from pg_proc p where p.pronamespace = 'public'::regnamespace order by 1`,
+       from pg_proc p where p.pronamespace = 'public'::regnamespace`,
     );
     expect(fns.length).toBeGreaterThanOrEqual(5);
-    expect(fns.filter((f) => f.anon).map((f) => f.fn)).toEqual([...CLIENT_FUNCTIONS.anon].sort());
-    expect(fns.filter((f) => f.auth).map((f) => f.fn)).toEqual([...CLIENT_FUNCTIONS.authenticated].sort());
+    expect(fns.filter((f) => f.anon).map((f) => f.fn).sort()).toEqual([...CLIENT_FUNCTIONS.anon].sort());
+    expect(fns.filter((f) => f.auth).map((f) => f.fn).sort()).toEqual([...CLIENT_FUNCTIONS.authenticated].sort());
   });
 
   it('every function of public pins its search_path, and the quotas count with definer rights', async () => {

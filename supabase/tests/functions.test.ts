@@ -1,0 +1,600 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { BestRow, BoardRow, ProfilePage, PublicRun, RecentRow, Res } from '../../src/account/backend';
+import { BOARDS, PAGE_SIZE, type Board } from '../../src/account/boards';
+import { FAKE_STATE_KEY } from '../../src/account/client';
+import { FakeBackend } from '../../src/account/fake/backend';
+import { FIXTURE_NOW, fixtureState } from '../../src/account/fake/fixtures';
+import type { FakeState } from '../../src/account/fake/state';
+import { PERIODS, periodStart, utcDay } from '../../src/account/periods';
+import type { RunSummary } from '../../src/store';
+import { openDb, type Db } from './harness';
+import { loadState } from './load';
+
+type Who = Parameters<Db['as']>[0];
+type Row = Record<string, unknown>;
+const user = (uid: string): Who => ({ role: 'authenticated', uid });
+const ANON: Who = { role: 'anon' };
+const SERVICE: Who = { role: 'service_role' };
+const DENIED = /permission denied/;
+const RLS = /row-level security/;
+const DAY_MS = 86_400_000;
+
+const GRID30: Board = { drill: 'gridshot', durationMs: 30000 };
+const GRID60: Board = { drill: 'gridshot', durationMs: 60000 };
+const FLICKS60: Board = { drill: 'flicks', durationMs: 60000 };
+const CLUSTERS = BOARDS[BOARDS.length - 1];
+
+/** The public reads, called with a valid argument each: what anon and authenticated may execute. */
+const PUBLIC_CALLS = [
+  [`select public.profile_page('demo')`],
+  [`select * from public.board_page('gridshot', 30000, null, 100, 0)`],
+  [`select * from public.board_rank('gridshot', 30000, null, $1)`, 'uid'],
+  [`select * from public.profile_bests($1)`, 'uid'],
+  [`select * from public.profile_activity($1, '2026-01-01')`, 'uid'],
+  [`select * from public.profile_recent($1)`, 'uid'],
+  [`select * from public.profile_series($1, 'gridshot', 30000)`, 'uid'],
+  [`select public.public_run($1, $1)`, 'uid'],
+  [`select public.log_readable('x/y.avl.gz')`],
+] as const;
+
+/** The server's functions: the service role only (pre-flight N30). */
+const SERVICE_CALLS = [
+  [`select public.submit_guard($1, $1, $1)`, 'uid'],
+  [`select public.submit_finish($1, '{}', null)`, 'uid'],
+  [`select public.server_write_run($1, '{}')`, 'uid'],
+  [`select public.best_score($1, 'gridshot', 30000, null)`, 'uid'],
+  [`select public.top_score('gridshot', 30000)`],
+  [`select * from public.stale_logs(now(), 10)`],
+  [`select public.clear_log_paths('[]')`],
+] as const;
+const SERVICE_FUNCTIONS = [
+  'best_score(uuid,text,integer,timestamp with time zone)',
+  'clear_log_paths(jsonb)',
+  'server_write_run(uuid,jsonb)',
+  'stale_logs(timestamp with time zone,integer)',
+  'submit_finish(uuid,jsonb,jsonb)',
+  'submit_guard(uuid,uuid,uuid)',
+  'top_score(text,integer)',
+];
+
+function data<T>(r: Res<T, string>): T {
+  if (!r.ok) throw new Error(`expected ok, got ${r.error}`);
+  return r.data;
+}
+
+/** An instant from the database (a Date, or a `+00:00` string out of jsonb) as the fake writes it. */
+const iso = (v: unknown) => new Date(v as string | Date).toISOString();
+
+/** A fake over `state` whose clock reads FIXTURE_NOW. */
+function fakeOf(state: FakeState): FakeBackend {
+  const s: FakeState = { ...state, skewMs: FIXTURE_NOW - Date.now() };
+  const map = new Map([[FAKE_STATE_KEY, JSON.stringify(s)]]);
+  return new FakeBackend({ getItem: (k) => map.get(k) ?? null, setItem: (k, v) => void map.set(k, v) });
+}
+
+const boardRowOf = (r: Row): BoardRow => ({
+  rank: Number(r.rank),
+  userId: r.user_id as string,
+  handle: r.handle as string,
+  avatarUrl: r.avatar_url as string | null,
+  country: r.country as string | null,
+  runId: r.run_id as string,
+  score: r.score as number,
+  accuracy: r.accuracy as number,
+  cm360: r.cm360 as number,
+  at: iso(r.at),
+  hasLog: r.has_log as boolean,
+});
+
+const bestRowOf = (r: Row): BestRow => ({
+  board: { drill: r.drill as Board['drill'], durationMs: r.duration_ms as number },
+  rank: Number(r.rank),
+  total: Number(r.total),
+  runId: r.run_id as string,
+  score: r.score as number,
+  accuracy: r.accuracy as number,
+  cm360: r.cm360 as number,
+  at: iso(r.at),
+  hasLog: r.has_log as boolean,
+});
+
+const recentRowOf = (r: Row): RecentRow => ({
+  runId: r.run_id as string,
+  board: { drill: r.drill as Board['drill'], durationMs: r.duration_ms as number },
+  score: r.score as number,
+  accuracy: r.accuracy as number,
+  cm360: r.cm360 as number,
+  at: iso(r.at),
+  hasLog: r.has_log as boolean,
+  held: r.held as boolean,
+});
+
+function profilePageOf(v: Row | null): ProfilePage | null {
+  if (v === null) return null;
+  return {
+    profile: {
+      id: v.id as string,
+      handle: v.handle as string,
+      avatarUrl: v.avatar_url as string | null,
+      bio: v.bio as string,
+      country: v.country as string | null,
+      socials: v.socials as ProfilePage['profile']['socials'],
+      setup: v.setup as ProfilePage['profile']['setup'],
+      finder: v.finder as ProfilePage['profile']['finder'],
+      createdAt: iso(v.created_at),
+    },
+    runs: v.runs as number,
+    playedMs: v.played_ms as number,
+    drills: v.drills as number,
+  };
+}
+
+function publicRunOf(userId: string, v: Row | null): PublicRun | null {
+  if (v === null) return null;
+  const summary = v.data as RunSummary;
+  return { userId, handle: v.handle as string, summary: { ...summary, at: iso(summary.at) }, logPath: v.log_path as string | null };
+}
+
+describe('functions', () => {
+  let db: Db;
+  const state = fixtureState(FIXTURE_NOW);
+  const byHandle = (h: string) => state.profiles.find((p) => p.handle === h)!;
+  const heldRun = state.runs.find((r) => r.held)!;
+  const hiddenRun = state.runs.find((r) => r.hidden)!;
+  const banned = state.profiles.find((p) => p.banned)!;
+  const bannedTop = state.runs
+    .filter((r) => r.userId === banned.id && r.summary.drill === 'gridshot' && r.summary.durationMs === 30000)
+    .sort((a, b) => b.summary.score - a.summary.score)[0];
+
+  beforeAll(async () => {
+    db = await openDb();
+  }, 30_000);
+  afterAll(async () => {
+    await db.close();
+  });
+  beforeEach(async () => {
+    await db.reset();
+  });
+
+  const as = <T = Row>(who: Who, text: string, params: unknown[] = []) => db.as(who, (q) => q<T>(text, params));
+  const one = async <T>(who: Who, text: string, params: unknown[] = []) => (await as<{ v: T }>(who, text, params))[0].v;
+
+  const sqlBoard = async (who: Who, b: Board, since: string | null, limit: number, offset: number) =>
+    as(who, `select * from public.board_page($1, $2, $3, $4, $5)`, [b.drill, b.durationMs, since, limit, offset]);
+  const sqlRank = async (b: Board, since: string | null, uid: string) =>
+    as(ANON, `select * from public.board_rank($1, $2, $3, $4)`, [b.drill, b.durationMs, since, uid]);
+
+  describe('on the fixtures', () => {
+    beforeEach(async () => {
+      await loadState(db, state);
+    });
+
+    it('sql and the fake agree', async () => {
+      const fake = fakeOf(state);
+      const now = new Date(FIXTURE_NOW);
+      const sizes: Record<string, number> = {};
+      for (const board of [GRID30, FLICKS60, CLUSTERS]) {
+        for (const period of PERIODS) {
+          const since = periodStart(period, now);
+          const fakeAll: BoardRow[] = [];
+          for (const page of [1, 2]) {
+            const want = data(await fake.board(board, since, page));
+            const got = await sqlBoard(ANON, board, since, PAGE_SIZE, (page - 1) * PAGE_SIZE);
+            expect(got.map(boardRowOf)).toEqual(want.rows);
+            for (const r of got) expect(Number(r.total)).toBe(want.total);
+            fakeAll.push(...want.rows);
+          }
+          sizes[`${board.drill}${board.durationMs}/${period}`] = fakeAll.length;
+          const ids = [1, 100, 105].map((rank) => fakeAll[rank - 1]?.userId).filter((x) => x !== undefined);
+          for (const uid of [...ids, byHandle('empty').id]) {
+            const want = data(await fake.boardRank(board, since, uid));
+            const got = await sqlRank(board, since, uid);
+            expect(got.map((r) => ({ row: boardRowOf(r), total: Number(r.total) }))).toEqual(want === null ? [] : [want]);
+          }
+        }
+      }
+      // Not vacuous: two pages and rank 105 all time, and an empty board.
+      expect(sizes['gridshot30000/all']).toBeGreaterThanOrEqual(106);
+      expect(sizes['clusters120000/today']).toBe(0);
+      expect(sizes['gridshot30000/today']).toBeGreaterThan(0);
+
+      for (const handle of ['demo', 'empty', 'quiet', banned.handle]) {
+        const uid = byHandle(handle).id;
+        expect(profilePageOf(await one(ANON, `select public.profile_page($1) as v`, [handle.toUpperCase()]))).toEqual(
+          data(await fake.profile(handle.toUpperCase())),
+        );
+        expect((await as(ANON, `select * from public.profile_bests($1)`, [uid])).map(bestRowOf)).toEqual(data(await fake.bests(uid)));
+        expect((await as(ANON, `select * from public.profile_recent($1)`, [uid])).map(recentRowOf)).toEqual(data(await fake.recent(uid)));
+        for (const since of [utcDay(FIXTURE_NOW - 30 * DAY_MS), utcDay(FIXTURE_NOW - 364 * DAY_MS)]) {
+          const got = await as<{ day: Date; runs: number }>(ANON, `select * from public.profile_activity($1, $2)`, [uid, since]);
+          expect(got.map((r) => ({ day: utcDay(r.day.getTime()), runs: r.runs }))).toEqual(data(await fake.activity(uid, since)));
+        }
+        for (const board of BOARDS) {
+          const got = await as<{ score: number }>(ANON, `select * from public.profile_series($1, $2, $3)`, [uid, board.drill, board.durationMs]);
+          expect(got.map((r) => r.score)).toEqual(data(await fake.series(uid, board)));
+        }
+        for (const r of state.runs.filter((x) => x.userId === uid)) {
+          const got = await one<Row | null>(ANON, `select public.public_run($1, $2) as v`, [uid, r.summary.id]);
+          expect(publicRunOf(uid, got)).toEqual(data(await fake.run(uid, r.summary.id)));
+        }
+      }
+      // Not vacuous: demo has a page, a best on every board, ten recent runs and a series.
+      const demo = byHandle('demo').id;
+      expect(data(await fake.bests(demo))).toHaveLength(BOARDS.length);
+      expect(data(await fake.recent(demo))).toHaveLength(10);
+      expect(data(await fake.profile('quiet'))!.profile.setup).toBeNull();
+    }, 120_000);
+
+    it('hidden, held and banned never show', async () => {
+      const special = [heldRun, hiddenRun, bannedTop];
+      for (const period of PERIODS) {
+        const rows = await sqlBoard(ANON, GRID30, periodStart(period, new Date(FIXTURE_NOW)), 100, 0);
+        expect(rows.length).toBeGreaterThan(0);
+        for (const r of special) expect(rows.some((x) => x.run_id === r.summary.id)).toBe(false);
+      }
+      for (const r of special) {
+        const bests = await as(ANON, `select * from public.profile_bests($1)`, [r.userId]);
+        expect(bests.some((x) => x.run_id === r.summary.id)).toBe(false);
+        expect(await one(ANON, `select public.public_run($1, $2) as v`, [r.userId, r.summary.id])).toBeNull();
+      }
+      expect(await one(ANON, `select public.profile_page($1) as v`, [banned.handle])).toBeNull();
+      expect(await as(ANON, `select * from public.profile_activity($1, '2025-01-01')`, [banned.id])).toEqual([]);
+      expect(await as(user(banned.id), `select * from public.profile_recent($1)`, [banned.id])).toEqual([]);
+
+      await db.sql(`update public.runs set held = false where user_id = $1 and id = $2`, [heldRun.userId, heldRun.summary.id]);
+      const [top] = await sqlBoard(ANON, GRID30, null, 1, 0);
+      expect([top.rank, top.run_id]).toEqual([1, heldRun.summary.id]);
+      expect(await one(SERVICE, `select public.top_score('gridshot', 30000) as v`)).toBe(heldRun.summary.score);
+    });
+
+    it('profile_recent shows a held run only to its owner', async () => {
+      const owner = heldRun.userId;
+      const held = (rows: Row[]) => rows.filter((r) => r.run_id === heldRun.summary.id).map((r) => r.held);
+      expect(held(await as(user(owner), `select * from public.profile_recent($1)`, [owner]))).toEqual([true]);
+      expect(held(await as(user(byHandle('demo').id), `select * from public.profile_recent($1)`, [owner]))).toEqual([]);
+      expect(held(await as(ANON, `select * from public.profile_recent($1)`, [owner]))).toEqual([]);
+      const mine = await as(user(owner), `select * from public.profile_recent($1)`, [owner]);
+      const fake = fakeOf({ ...state, session: owner });
+      expect(mine.map(recentRowOf)).toEqual(data(await fake.recent(owner)));
+    });
+
+    it('logs open only for counted runs, to anyone, and clients write none', async () => {
+      const fake = fakeOf(state);
+      const paths = Object.keys(state.logs);
+      const open: string[] = [];
+      for (const p of paths) if (data(await fake.log(p)) !== null) open.push(p);
+      expect(open.length).toBeGreaterThan(100);
+
+      // Logs of the held, hidden and banned runs, of an unverified run, and an object no run points at.
+      const unverified = crypto.randomUUID();
+      await db.sql(
+        `insert into public.runs (user_id, id, at, drill, duration_ms, played_ms, score, accuracy, cm360, data)
+         values ($1, $2, now(), 'gridshot', 30000, 30000, 1, 1, 30, '{}')`,
+        [byHandle('demo').id, unverified],
+      );
+      const closed = [...[heldRun, hiddenRun, bannedTop].map((r) => [r.userId, r.summary.id]), [byHandle('demo').id, unverified]];
+      for (const [uid, rid] of closed) {
+        await db.sql(`update public.runs set log_path = $1 where user_id = $2 and id = $3`, [`${uid}/${rid}.avl.gz`, uid, rid]);
+      }
+      const extra = [...closed.map(([uid, rid]) => `${uid}/${rid}.avl.gz`), `${byHandle('demo').id}/nothing.avl.gz`, 'not-a-uuid/x.avl.gz'];
+      await db.sql(`insert into storage.objects (bucket_id, name) select 'logs', unnest($1::text[])`, [extra]);
+
+      const visible = async (who: Who) =>
+        (await as<{ name: string }>(who, `select name from storage.objects where bucket_id = 'logs'`)).map((r) => r.name).sort();
+      expect(await visible(ANON)).toEqual([...open].sort());
+      expect(await visible(user(heldRun.userId))).toEqual([...open].sort());
+
+      await db.sql(`update public.runs set held = false where user_id = $1 and id = $2`, [heldRun.userId, heldRun.summary.id]);
+      expect(await visible(ANON)).toEqual([...open, `${heldRun.userId}/${heldRun.summary.id}.avl.gz`].sort());
+
+      const owner = byHandle('demo').id;
+      await expect(as(user(owner), `insert into storage.objects (bucket_id, name) values ('logs', $1)`, [`${owner}/new.avl.gz`])).rejects.toThrow(RLS);
+      await expect(as(ANON, `insert into storage.objects (bucket_id, name) values ('logs', 'x/new.avl.gz')`)).rejects.toThrow(RLS);
+      for (const who of [ANON, user(owner)]) {
+        expect(await as(who, `update storage.objects set name = name || '.x' returning name`)).toEqual([]);
+        expect(await as(who, `delete from storage.objects returning name`)).toEqual([]);
+      }
+      expect(await db.sql(`select count(*)::int as n from storage.objects`)).toEqual([{ n: paths.length + extra.length }]);
+    }, 60_000);
+  });
+
+  it('activity buckets by utc day and clamps a run\'s time to [2026-01-01, now + 1 day]', async () => {
+    const u = await db.addUser();
+    await db.sql(`insert into public.profiles (id, handle) values ($1, 'clock_test')`, [u]);
+    const ats = ['2020-05-05T00:00:00Z', '2026-03-01T23:30:00-05:00', '2026-03-01T00:30:00+02:00', '3000-01-01T00:00:00Z'];
+    for (const at of ats) {
+      await db.sql(
+        `insert into public.runs (user_id, id, at, drill, duration_ms, played_ms, score, accuracy, cm360, data)
+         values ($1, gen_random_uuid(), $2, 'gridshot', 30000, 30000, 1, 1, 30, '{}')`,
+        [u, at],
+      );
+    }
+    const [{ tomorrow }] = await db.sql<{ tomorrow: Date }>(`select ((now() + interval '24 hours') at time zone 'utc')::date as tomorrow`);
+    const got = await as<{ day: Date; runs: number }>(ANON, `select * from public.profile_activity($1, '2000-01-01')`, [u]);
+    expect(got.map((r) => [utcDay(r.day.getTime()), r.runs])).toEqual([
+      ['2026-01-01', 1],
+      ['2026-02-28', 1],
+      ['2026-03-02', 1],
+      [utcDay(tomorrow.getTime()), 1],
+    ]);
+    // A player with no profile shows no activity.
+    await db.sql(`delete from public.profiles where id = $1`, [u]);
+    expect(await as(ANON, `select * from public.profile_activity($1, '2000-01-01')`, [u])).toEqual([]);
+  });
+
+  it('board_page holds its limit to 1..100', async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < 102; i++) ids.push(await db.addUser());
+    await db.sql(
+      `insert into public.profiles (id, handle) select id, 'p_' || n from unnest($1::uuid[]) with ordinality as x(id, n)`,
+      [ids],
+    );
+    await db.sql(
+      `insert into public.runs (user_id, id, at, drill, duration_ms, played_ms, score, accuracy, cm360, data, verified)
+       select id, gen_random_uuid(), now(), 'gridshot', 30000, 30000, n, 1, 30, '{}', true from unnest($1::uuid[]) with ordinality as x(id, n)`,
+      [ids],
+    );
+    const count = async (limit: number | null, offset: number | null) => (await sqlBoard(ANON, GRID30, null, limit as number, offset as number)).length;
+    expect(await count(1000, 0)).toBe(100);
+    expect(await count(0, 0)).toBe(1);
+    expect(await count(-5, 0)).toBe(1);
+    expect(await count(null, null)).toBe(100);
+    expect(await count(100, 100)).toBe(2);
+    expect(await count(10, -3)).toBe(10);
+    const [first] = await sqlBoard(ANON, GRID30, null, 1, 101);
+    expect([first.rank, first.total, first.score]).toEqual([102, 102, 1]);
+    // A length that is no board has no board.
+    await db.sql(`update public.runs set duration_ms = 45000`);
+    expect(await count(100, 0)).toBe(0);
+  });
+
+  it('anon can read the public functions and no table', async () => {
+    const uid = await db.addUser();
+    for (const [text, arg] of PUBLIC_CALLS) await as(ANON, text, arg ? [uid] : []);
+    for (const t of ['profiles', 'runs', 'docs', 'submissions', 'reserved_handles']) {
+      await expect(as(ANON, `select * from public.${t}`)).rejects.toThrow(DENIED);
+    }
+  });
+
+  it('clients cannot call the server functions', async () => {
+    const uid = await db.addUser();
+    for (const [text, arg] of SERVICE_CALLS) {
+      for (const who of [ANON, user(uid)]) await expect(as(who, text, arg ? [uid] : [])).rejects.toThrow(DENIED);
+    }
+    const fns = await db.sql<{ fn: string; anon: boolean; auth: boolean; service: boolean }>(
+      `select p.oid::regprocedure::text as fn,
+              has_function_privilege('anon', p.oid, 'execute') as anon,
+              has_function_privilege('authenticated', p.oid, 'execute') as auth,
+              has_function_privilege('service_role', p.oid, 'execute') as service
+       from pg_proc p where p.pronamespace = 'public'::regnamespace`,
+    );
+    const serviceOnly = fns.filter((f) => f.service && !f.anon && !f.auth && !f.fn.endsWith('()')).map((f) => f.fn).sort();
+    expect(serviceOnly).toEqual(SERVICE_FUNCTIONS);
+    // The server can.
+    for (const [text, arg] of SERVICE_CALLS) {
+      await as(SERVICE, text, arg ? [uid] : []).catch((e: Error) => expect(e.message).not.toMatch(DENIED));
+    }
+  });
+
+  describe('submit_guard', () => {
+    let u1: string;
+    let u2: string;
+    beforeEach(async () => {
+      u1 = await db.addUser();
+      u2 = await db.addUser();
+    });
+    const guard = (uid: string, ticket: string, run: string) => one<string>(SERVICE, `select public.submit_guard($1, $2, $3) as v`, [uid, ticket, run]);
+    const finish = (ticket: string) => as(SERVICE, `select public.submit_finish($1, $2, $3)`, [ticket, '{"status":"verified"}', '{"ua":"x"}']);
+    const age = (interval: string) => db.sql(`update public.submissions set at = now() - $1::interval`, [interval]);
+    const pending = (uid: string, n: number, interval: string) =>
+      db.sql(
+        `insert into public.submissions (ticket_id, user_id, run_id, at) select gen_random_uuid(), $1, gen_random_uuid(), now() - $3::interval from generate_series(1, $2)`,
+        [uid, n, interval],
+      );
+
+    it('records a ticket once and answers a retry of the same run', async () => {
+      const [t1, r1, r2] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+      expect(await guard(u1, t1, r1)).toBe('ok');
+      expect(await guard(u1, t1, r1)).toBe('ok');
+      await finish(t1);
+      expect(await guard(u1, t1, r1)).toBe('done');
+      expect(await db.sql(`select outcome, detail from public.submissions`)).toEqual([{ outcome: { status: 'verified' }, detail: { ua: 'x' } }]);
+      // The first outcome stays.
+      await as(SERVICE, `select public.submit_finish($1, '{"status":"held"}', null)`, [t1]);
+      expect(await db.sql(`select outcome from public.submissions`)).toEqual([{ outcome: { status: 'verified' } }]);
+      await age('3 seconds');
+      expect(await guard(u1, t1, r2)).toBe('ticket_used');
+      expect(await guard(u2, t1, r1)).toBe('ticket_used');
+      expect(await db.sql(`select count(*)::int as n from public.submissions`)).toEqual([{ n: 1 }]);
+    });
+
+    it('holds a player to one submission per 2 seconds, a reused ticket too (pre-flight N17)', async () => {
+      const t1 = crypto.randomUUID();
+      expect(await guard(u1, t1, crypto.randomUUID())).toBe('ok');
+      await age('1 second');
+      expect(await guard(u1, crypto.randomUUID(), crypto.randomUUID())).toBe('too_fast');
+      expect(await guard(u1, t1, crypto.randomUUID())).toBe('too_fast');
+      expect(await guard(u2, crypto.randomUUID(), crypto.randomUUID())).toBe('ok');
+      await db.sql(`update public.submissions set at = now() - interval '3 seconds' where user_id = $1`, [u1]);
+      expect(await guard(u1, crypto.randomUUID(), crypto.randomUUID())).toBe('ok');
+    });
+
+    it('holds a player to 1000 submissions a day', async () => {
+      await pending(u1, 999, '1 hour');
+      expect(await guard(u1, crypto.randomUUID(), crypto.randomUUID())).toBe('ok');
+      await age('1 hour');
+      expect(await guard(u1, crypto.randomUUID(), crypto.randomUUID())).toBe('daily_cap');
+      const [{ ticket_id }] = await db.sql<{ ticket_id: string }>(`select ticket_id from public.submissions limit 1`);
+      expect(await guard(u1, ticket_id, crypto.randomUUID())).toBe('daily_cap');
+      await age('24 hours 1 second');
+      expect(await guard(u1, crypto.randomUUID(), crypto.randomUUID())).toBe('ok');
+    });
+
+    it('takes a lock on the player for the rest of the transaction', async () => {
+      const locks = await db.as(SERVICE, async (q) => {
+        await q(`select public.submit_guard($1, $2, $3)`, [u1, crypto.randomUUID(), crypto.randomUUID()]);
+        return q<{ n: number }>(`select count(*)::int as n from pg_locks where locktype = 'advisory' and pid = pg_backend_pid()`);
+      });
+      expect(locks).toEqual([{ n: 1 }]);
+    });
+  });
+
+  describe('server_write_run', () => {
+    const write = (uid: string, run: Row) => one<boolean>(SERVICE, `select public.server_write_run($1, $2) as v`, [uid, JSON.stringify(run)]);
+    const runOf = (id: string, over: Row = {}): Row => ({
+      id,
+      at: '2026-12-04T10:00:00.000Z',
+      drill: 'gridshot',
+      duration_ms: 30000,
+      played_ms: 30000,
+      score: 500,
+      accuracy: 0.5,
+      cm360: 20,
+      data: { score: 500 },
+      verified: false,
+      held: false,
+      log_path: null,
+      ...over,
+    });
+    const stored = (uid: string) =>
+      db.sql(`select at, played_ms, score, accuracy, cm360, data, verified, held, hidden, log_path from public.runs where user_id = $1`, [uid]);
+
+    it('never changes a verified row', async () => {
+      const uid = await db.addUser();
+      const id = crypto.randomUUID();
+      expect(await write(uid, runOf(id))).toBe(true);
+      const verified = runOf(id, {
+        at: '2026-12-04T10:00:05.000Z',
+        played_ms: 29000,
+        score: 1000,
+        accuracy: 0.9,
+        cm360: 30,
+        data: { score: 1000 },
+        verified: true,
+        held: true,
+        hidden: true,
+        log_path: `${uid}/${id}.avl.gz`,
+      });
+      expect(await write(uid, verified)).toBe(true);
+      const want = [
+        {
+          at: new Date('2026-12-04T10:00:05.000Z'),
+          played_ms: 29000,
+          score: 1000,
+          accuracy: 0.9,
+          cm360: 30,
+          data: { score: 1000 },
+          verified: true,
+          held: true,
+          hidden: false,
+          log_path: `${uid}/${id}.avl.gz`,
+        },
+      ];
+      expect(await stored(uid)).toEqual(want);
+      expect(await write(uid, runOf(id, { score: 99999 }))).toBe(false);
+      expect(await write(uid, { ...verified, score: 2000 })).toBe(false);
+      expect(await stored(uid)).toEqual(want);
+    });
+
+    it('writes past the client quotas', async () => {
+      const uid = await db.addUser();
+      await db.sql(
+        `insert into public.runs (user_id, id, at, drill, duration_ms, played_ms, score, accuracy, cm360, data)
+         select $1, gen_random_uuid(), now(), 'gridshot', 30000, 30000, 1, 1, 30, '{}' from generate_series(1, 20000)`,
+        [uid],
+      );
+      expect(await write(uid, runOf(crypto.randomUUID(), { verified: true }))).toBe(true);
+    });
+  });
+
+  it('best_score counts held runs and leaves out hidden and unverified ones', async () => {
+    const uid = await db.addUser();
+    const add = (score: number, at: string, flags: string) =>
+      db.sql(
+        `insert into public.runs (user_id, id, at, drill, duration_ms, played_ms, score, accuracy, cm360, data, verified, held, hidden)
+         values ($1, gen_random_uuid(), $2, 'gridshot', 30000, 30000, $3, 1, 30, '{}', ${flags})`,
+        [uid, at, score],
+      );
+    const best = (since: string | null, drill = 'gridshot') =>
+      one<number | null>(SERVICE, `select public.best_score($1, $2, 30000, $3) as v`, [uid, drill, since]);
+    expect(await best(null)).toBeNull();
+    await add(100, '2026-11-01T00:00:00Z', 'true, false, false');
+    await add(200, '2026-12-02T00:00:00Z', 'true, true, false');
+    await add(900, '2026-12-02T00:00:00Z', 'true, false, true');
+    await add(800, '2026-12-03T00:00:00Z', 'false, false, false');
+    expect(await best(null)).toBe(200);
+    expect(await best('2026-12-02T00:00:00Z')).toBe(200);
+    expect(await best('2026-12-02T00:00:01Z')).toBeNull();
+    expect(await best(null, 'flicks')).toBeNull();
+  });
+
+  describe('stale_logs', () => {
+    let u1: string;
+    let u2: string;
+    const T = Date.parse('2026-11-30T00:00:00Z');
+    const at = (ms: number) => new Date(ms).toISOString();
+    beforeEach(async () => {
+      u1 = await db.addUser();
+      u2 = await db.addUser();
+    });
+    /** A run with a stored log; returns its id. */
+    const add = async (uid: string, board: Board, score: number, when: number, flags: Partial<Record<'verified' | 'held' | 'hidden', boolean>> = {}) => {
+      const id = crypto.randomUUID();
+      await db.sql(
+        `insert into public.runs (user_id, id, at, drill, duration_ms, played_ms, score, accuracy, cm360, data, verified, held, hidden, log_path)
+         values ($1, $2, $3, $4, $5, $5, $6, 1, 30, '{}', $7, $8, $9, $10)`,
+        [uid, id, at(when), board.drill, board.durationMs, score, flags.verified ?? true, flags.held ?? false, flags.hidden ?? false, `${uid}/${id}.avl.gz`],
+      );
+      return id;
+    };
+    const stale = async (weekStart: number, limit = 100) =>
+      (await as<{ user_id: string; run_id: string; log_path: string }>(SERVICE, `select * from public.stale_logs($1, $2)`, [at(weekStart), limit]))
+        .map((r) => {
+          expect(r.log_path).toBe(`${r.user_id}/${r.run_id}.avl.gz`);
+          return r.run_id;
+        })
+        .sort();
+
+    it('lists the logs of runs that are no best of their player', async () => {
+      const allTime = await add(u1, GRID30, 1000, T - 3 * DAY_MS);
+      const weekly = await add(u1, GRID30, 900, T + DAY_MS);
+      const neither = await add(u1, GRID30, 800, T - DAY_MS);
+      const tie = await add(u1, GRID30, 1000, T - 2 * DAY_MS);
+      await add(u2, GRID30, 5000, T - 3 * DAY_MS);
+      const held = await add(u1, GRID60, 100, T - 3 * DAY_MS, { held: true });
+      const belowHeld = await add(u1, GRID60, 50, T - 4 * DAY_MS);
+      const hidden = await add(u1, GRID60, 5000, T - 4 * DAY_MS, { hidden: true });
+      const unverified = await add(u1, GRID60, 6000, T - 4 * DAY_MS, { verified: false });
+      await db.sql(`insert into public.runs (user_id, id, at, drill, duration_ms, played_ms, score, accuracy, cm360, data, verified)
+        values ($1, gen_random_uuid(), now(), 'gridshot', 30000, 30000, 1, 1, 30, '{}', true)`, [u1]);
+
+      const always = [neither, tie, belowHeld, hidden, unverified];
+      expect(await stale(T)).toEqual([...always].sort());
+      expect(await stale(T + 1.5 * DAY_MS)).toEqual([...always, weekly].sort());
+      expect(await stale(T + 3 * DAY_MS)).toEqual([...always, weekly].sort());
+      expect(always.concat(weekly)).not.toContain(allTime);
+      expect(always.concat(weekly)).not.toContain(held);
+      expect(await stale(T, 2)).toHaveLength(2);
+      expect(await stale(T, 0)).toEqual([]);
+    });
+
+    it('clear_log_paths clears the listed logs', async () => {
+      const a = await add(u1, GRID30, 1, T);
+      const b = await add(u1, GRID30, 2, T);
+      const c = await add(u2, GRID30, 3, T);
+      const refs = [{ user_id: u1, run_id: a }, { user_id: u2, run_id: b }, { user_id: u2, run_id: c }];
+      expect(await one(SERVICE, `select public.clear_log_paths($1) as v`, [JSON.stringify(refs)])).toBe(2);
+      expect(await db.sql(`select id, log_path is null as cleared from public.runs order by score`)).toEqual([
+        { id: a, cleared: true },
+        { id: b, cleared: false },
+        { id: c, cleared: true },
+      ]);
+    });
+  });
+
+  it('the logs bucket exists and is private', async () => {
+    expect(await db.sql(`select id, name, public, file_size_limit from storage.buckets`)).toEqual([
+      { id: 'logs', name: 'logs', public: false, file_size_limit: 4194304 },
+    ]);
+  });
+});

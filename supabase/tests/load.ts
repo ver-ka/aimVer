@@ -1,0 +1,91 @@
+// A fake backend's state as table rows, so the database's reads can be compared with the fake's.
+
+import type { FakeState } from '../../src/account/fake/state';
+import type { Db } from './harness';
+
+/**
+ * Users, profiles, runs and docs of `state` into the tables, as the superuser, plus a row in
+ * storage.objects (bucket `logs`) for each stored log. Triggers are off while it loads
+ * (session_replication_role = replica), so `updated_at` keeps the fake's value and no quota or
+ * handle check runs; the tables' own checks still do.
+ */
+export async function loadState(db: Db, state: FakeState): Promise<void> {
+  const users = state.users.map((u) => ({ id: u.id }));
+  const profiles = state.profiles.map((p) => ({
+    id: p.id,
+    handle: p.handle,
+    avatar_url: p.avatarUrl,
+    bio: p.bio,
+    country: p.country,
+    socials: p.socials,
+    setup: p.setup,
+    finder: p.finder,
+    show_setup: p.showSetup,
+    show_finder: p.showFinder,
+    handle_changed_at: p.handleChangedAt,
+    banned: p.banned,
+    created_at: p.createdAt,
+  }));
+  const runs = state.runs.map((r) => ({
+    user_id: r.userId,
+    id: r.summary.id,
+    at: r.summary.at,
+    drill: r.summary.drill,
+    duration_ms: r.summary.durationMs,
+    played_ms: r.summary.endedAtMs ?? r.summary.durationMs,
+    score: r.summary.score,
+    accuracy: r.summary.accuracy,
+    cm360: r.summary.cm360,
+    data: r.summary,
+    verified: r.verified,
+    held: r.held,
+    hidden: r.hidden,
+    log_path: r.logPath,
+    updated_at: r.updatedAt,
+  }));
+  const docs = state.docs.map((d) => ({
+    user_id: d.userId,
+    kind: d.kind,
+    id: d.id,
+    data: d.data,
+    changed_at: d.changedAt,
+    deleted: d.deleted,
+    updated_at: d.updatedAt,
+  }));
+  const logs = Object.keys(state.logs).map((name) => ({ name }));
+
+  await db.sql('begin');
+  try {
+    await db.sql('set local session_replication_role = replica');
+    await db.sql(`insert into auth.users (id) select x.id from jsonb_to_recordset($1::jsonb) as x(id uuid)`, [JSON.stringify(users)]);
+    await db.sql(
+      `insert into public.profiles (id, handle, avatar_url, bio, country, socials, setup, finder, show_setup, show_finder,
+         handle_changed_at, banned, created_at)
+       select * from jsonb_to_recordset($1::jsonb) as x(id uuid, handle text, avatar_url text, bio text, country text,
+         socials jsonb, setup jsonb, finder jsonb, show_setup boolean, show_finder boolean, handle_changed_at timestamptz,
+         banned boolean, created_at timestamptz)`,
+      [JSON.stringify(profiles)],
+    );
+    await db.sql(
+      `insert into public.runs (user_id, id, at, drill, duration_ms, played_ms, score, accuracy, cm360, data, verified, held,
+         hidden, log_path, updated_at)
+       select * from jsonb_to_recordset($1::jsonb) as x(user_id uuid, id uuid, at timestamptz, drill text, duration_ms integer,
+         played_ms integer, score double precision, accuracy double precision, cm360 double precision, data jsonb,
+         verified boolean, held boolean, hidden boolean, log_path text, updated_at timestamptz)`,
+      [JSON.stringify(runs)],
+    );
+    await db.sql(
+      `insert into public.docs (user_id, kind, id, data, changed_at, deleted, updated_at)
+       select * from jsonb_to_recordset($1::jsonb) as x(user_id uuid, kind text, id text, data jsonb, changed_at timestamptz,
+         deleted boolean, updated_at timestamptz)`,
+      [JSON.stringify(docs)],
+    );
+    await db.sql(`insert into storage.objects (bucket_id, name) select 'logs', x.name from jsonb_to_recordset($1::jsonb) as x(name text)`, [
+      JSON.stringify(logs),
+    ]);
+    await db.sql('commit');
+  } catch (e) {
+    await db.sql('rollback');
+    throw e;
+  }
+}
