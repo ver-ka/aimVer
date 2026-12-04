@@ -1,8 +1,8 @@
-import { measureTrial } from '../sim/drills/flicks';
 import { aimDir, rayHitsSphere, turnAim } from '../sim/math';
 import { angularRadiusDeg, minPitchDeg, viewPitchLimitDeg } from '../sim/params';
 import { mulberry32 } from '../sim/rng';
 import { EYE, type Aim, type Target, type Vec3 } from '../sim/types';
+import { measureFlick } from './measure';
 import { BLOCK_FLICKS, UNSCORED_FLICKS } from './plan';
 
 /**
@@ -54,6 +54,11 @@ export const TARGET_RADII: readonly number[] = [0.15, 0.25, 0.4];
 /** Outer target distance from the centre, degrees: micro to long flicks. */
 export const FLICK_MIN_DEG = 3;
 export const FLICK_MAX_DEG = 35;
+/**
+ * A click sooner than this after the outer target appears is ignored (not a trial; the trial keeps
+ * running): no one reacts that fast, so it is a double click, a bounce or an anticipation.
+ */
+export const ANTICIPATION_MS = 130;
 /** A block that has not finished its flicks by this time stops, incomplete. */
 export const BLOCK_CAP_MS = 120000;
 
@@ -101,17 +106,22 @@ export function allocTrials(cap: number): BlockTrials {
 const LOG_SPAN = Math.log(FLICK_MAX_DEG / FLICK_MIN_DEG);
 
 /**
- * Places an outer target `d` degrees from the centre in direction `theta`: pitch is held within the
- * view and above the floor for its radius, and yaw is solved after so the distance is kept.
+ * Places an outer target `d` degrees from the centre. The direction is drawn uniformly (`u` in
+ * [0, 1)) over the arc of directions whose pitch keeps the target in view and above the floor for
+ * its radius: right or left half, then an angle within that half's allowed arc. Nothing is clamped,
+ * so long flicks do not pile up at the pitch limits.
  */
-function place(d: number, theta: number, r: number, out: Aim): void {
+function place(d: number, u: number, r: number, out: Aim): void {
   const hi = viewPitchLimitDeg(r, FINDER_DISTANCE);
   const lo = minPitchDeg(r, FINDER_DISTANCE);
-  const raw = d * Math.sin(theta);
-  const pitch = raw > hi ? hi : raw < lo ? lo : raw;
-  const yaw = Math.sqrt(Math.max(0, d * d - pitch * pitch));
-  out.yaw = Math.cos(theta) < 0 ? -yaw : yaw;
-  out.pitch = pitch;
+  const a = Math.asin(Math.max(-1, Math.min(1, lo / d)));
+  const b = Math.asin(Math.max(-1, Math.min(1, hi / d)));
+  const right = u < 0.5;
+  const v = right ? 2 * u : 2 * u - 1;
+  const theta = a + (b - a) * v;
+  out.pitch = d * Math.sin(theta);
+  const yaw = d * Math.cos(theta);
+  out.yaw = right ? yaw : -yaw;
 }
 
 /** Shuffles in place with `rng` (Fisher-Yates). */
@@ -128,7 +138,8 @@ function shuffle(a: Float64Array, rng: () => number): void {
  * A block, driven like a Run: `move`, `down`, `advance` with run times, `targets()` to draw. Every
  * buffer is sized at construction; nothing allocates per event or per frame.
  *
- * A trial runs from the outer target's appearance (the centre click) to the next click, hit or miss.
+ * A trial runs from the outer target's appearance (the centre click) to the next click, hit or miss,
+ * at least ANTICIPATION_MS later (an earlier click is ignored).
  * A hit or miss on the outer target brings the centre back; a click off the centre does nothing.
  * A block's distances and sizes are drawn up front: the scored flicks take one distance from each of
  * `flicks - unscored` equal log-width bands of [FLICK_MIN_DEG, FLICK_MAX_DEG] (jittered within it) and
@@ -200,10 +211,11 @@ export class FinderBlock {
       if (hit) this.showOuter(t);
       return hit;
     }
+    if (t - this.spawnT < ANTICIPATION_MS) return false;
     const tr = this.trials;
     if (tr.count === tr.spawnT.length) return false;
     const i = tr.count++;
-    measureTrial(this.fromYaw, this.fromPitch, this.tAim.yaw, this.tAim.pitch, this.aim.yaw, this.aim.pitch, this.scratch);
+    measureFlick(this.fromYaw, this.fromPitch, this.tAim.yaw, this.tAim.pitch, this.aim.yaw, this.aim.pitch, this.scratch);
     tr.spawnT[i] = this.spawnT;
     tr.clickT[i] = t;
     tr.mtMs[i] = t - this.spawnT;
@@ -295,7 +307,7 @@ export class FinderBlock {
     const i = this.trials.count;
     const d = this.isBlock ? this.planD[i] : this.freeDistance();
     const r = this.isBlock ? this.planR[i] : this.freeRadius();
-    place(d, this.rng() * 2 * Math.PI, r, this.tAim);
+    place(d, this.rng(), r, this.tAim);
     this.outer = true;
     this.spawnT = t;
     this.fromYaw = this.aim.yaw;

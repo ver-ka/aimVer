@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { DRILL_IDS, LogWriter, RULES_VERSION, anglesTo, type Aim } from '../sim';
 import { angularRadiusDeg, minPitchDeg, viewPitchLimitDeg, viewYawLimitDeg } from '../sim/params';
 import {
+  ANTICIPATION_MS,
   BLOCK_CAP_MS,
+  FINDER_RULES,
   CENTRE_RADIUS,
   FINDER_DISTANCE,
   FLICK_MAX_DEG,
@@ -13,8 +15,19 @@ import {
   warmupConfig,
   type BlockConfig,
 } from './block';
+import { measureFlick, wrapDeg } from './measure';
+import { scoredThroughput } from './trials';
 
 const K = 0.01;
+
+// Pinned under FINDER_RULES 1: change these only with a FINDER_RULES bump.
+const PINNED_TARGETS: number[][] = [
+  [5.439335, 1.857447, 0.15],
+  [-13.732552, 1.685197, 0.4],
+  [-1.580597, 5.15295, 0.4],
+  [-5.61291, 16.595725, 0.25],
+];
+const PINNED_THROUGHPUT = 11.36523461633981;
 const cfg: BlockConfig = blockConfig(11, K);
 
 function angles(b: FinderBlock): Aim {
@@ -98,7 +111,7 @@ describe('finder block', () => {
         expect(Math.abs(a.yaw)).toBeLessThanOrEqual(viewYawLimitDeg(tg.r, FINDER_DISTANCE) + 1e-9);
         expect(a.pitch).toBeLessThanOrEqual(viewPitchLimitDeg(tg.r, FINDER_DISTANCE) + 1e-9);
         expect(a.pitch).toBeGreaterThanOrEqual(minPitchDeg(tg.r, FINDER_DISTANCE) - 1e-9);
-        aimAt(b, (t += 10));
+        aimAt(b, (t += 150));
         expect(b.down((t += 10))).toBe(true);
         if (i < cfg.flicks - 1) expect(angles(b).yaw).toBeCloseTo(0, 12);
       }
@@ -196,8 +209,100 @@ describe('finder block', () => {
     expect(w.result()).toMatchObject({ kind: 'finder-warmup', flicks: 60, complete: true, endedAtMs: 45000 });
   });
 
+  it('carries the finder rules version, not a drill rules version', () => {
+    expect(FINDER_RULES).toBe(1);
+    expect(cfg.rules).toBe(FINDER_RULES);
+    expect(warmupConfig(1, K, 1000).rules).toBe(FINDER_RULES);
+  });
+
+  it('ignores a click sooner than a reaction after the outer target appears; the trial keeps running', () => {
+    expect(ANTICIPATION_MS).toBe(130);
+    const b = new FinderBlock(cfg);
+    b.down(100); // centre click: the outer target appears at 100
+    expect(b.outerShown).toBe(true);
+    // A double click on the centre, 80 ms later: nothing happens.
+    expect(b.down(180)).toBe(false);
+    expect(b.down(100 + ANTICIPATION_MS - 0.001)).toBe(false);
+    expect(b.trials.count).toBe(0);
+    expect(b.liveShots()).toBe(0);
+    expect(b.outerShown).toBe(true);
+    aimAt(b, 300);
+    expect(b.down(400)).toBe(true);
+    expect(b.trials.count).toBe(1);
+    expect(b.trials.mtMs[0]).toBe(300);
+    // At exactly the gap, a click counts.
+    const c = new FinderBlock(cfg);
+    c.down(0);
+    expect(c.down(ANTICIPATION_MS)).toBe(false);
+    expect(c.trials.count).toBe(1);
+  });
+
+  it('long flicks are spread over the directions that fit the view, not piled at the pitch limits', () => {
+    let long = 0;
+    let atLimit = 0;
+    const pitches = new Set<string>();
+    for (let seed = 1; seed <= 60; seed++) {
+      const b = new FinderBlock(blockConfig(seed, K));
+      play(b, cfg.flicks);
+      const tr = b.trials;
+      for (let i = 0; i < tr.count; i++) {
+        const d = Math.hypot(tr.targetYaw[i], tr.targetPitch[i]);
+        if (d < 25) continue;
+        long++;
+        const r = tr.radius[i];
+        const hi = viewPitchLimitDeg(r, FINDER_DISTANCE);
+        const lo = minPitchDeg(r, FINDER_DISTANCE);
+        if (Math.abs(tr.targetPitch[i] - hi) < 1e-9 || Math.abs(tr.targetPitch[i] - lo) < 1e-9) atLimit++;
+        pitches.add(tr.targetPitch[i].toFixed(9));
+      }
+    }
+    expect(long).toBeGreaterThan(100);
+    expect(atLimit).toBe(0);
+    expect(pitches.size).toBe(long);
+  });
+
+  it('pinned: seed 1 shows these first targets, and this scripted block scores this throughput', () => {
+    const b = new FinderBlock(blockConfig(1, 0.02));
+    const seen: number[][] = [];
+    // Click the centre, read the target, land 0.1 deg past it at 250 ms, click; the next centre.
+    let t = 0;
+    for (let i = 0; i < 20; i++) {
+      aimAt(b, (t += 50));
+      b.down((t += 10));
+      const a = angles(b);
+      if (i < 4) seen.push([+a.yaw.toFixed(6), +a.pitch.toFixed(6), b.targets()[0].r]);
+      aimAt(b, t + 200, 0.1 * ((i % 5) - 2));
+      b.down((t += 250 + 10 * i));
+    }
+    expect(seen).toEqual(PINNED_TARGETS);
+    expect(scoredThroughput(b.trials, 4)).toBeCloseTo(PINNED_THROUGHPUT, 9);
+  });
+
   it('target sizes are small enough that a 3 deg flick from the centre edge still needs a move', () => {
     const centre = angularRadiusDeg(CENTRE_RADIUS, FINDER_DISTANCE);
     for (const r of TARGET_RADII) expect(FLICK_MIN_DEG - centre).toBeGreaterThan(angularRadiusDeg(r, FINDER_DISTANCE));
+  });
+});
+
+describe('finder endpoint measure', () => {
+  it('distance from the start aim, error along the flick axis, overshoot positive', () => {
+    const out = { distanceDeg: 0, errDeg: 0 };
+    measureFlick(0, 0, 3, 4, 3.6, 4.8, out);
+    expect(out.distanceDeg).toBeCloseTo(5, 12);
+    expect(out.errDeg).toBeCloseTo(1, 12);
+    measureFlick(0, 0, 3, 4, 3 - 0.8, 4 + 0.6, out);
+    expect(out.errDeg).toBeCloseTo(0, 12);
+  });
+
+  it('wraps yaw, so a hit after a full turn is not 360 deg off', () => {
+    expect(wrapDeg(359)).toBeCloseTo(-1, 12);
+    expect(wrapDeg(-540)).toBeCloseTo(-180, 12);
+    const out = { distanceDeg: 0, errDeg: 0 };
+    measureFlick(0, 0, 10, 0, 370.5, 0, out);
+    expect(out.distanceDeg).toBeCloseTo(10, 12);
+    expect(out.errDeg).toBeCloseTo(0.5, 12);
+    measureFlick(720, 0, 10, 0, 10.5, 0, out);
+    expect(out.distanceDeg).toBeCloseTo(10, 12);
+    expect(out.errDeg).toBeCloseTo(0.5, 12);
   });
 });

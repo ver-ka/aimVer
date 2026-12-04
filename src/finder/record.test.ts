@@ -27,6 +27,7 @@ function played(cfg: BlockConfig) {
     glide(0);
     w.down((t += 40));
     b.down(t);
+    t += 100;
     glide(0.1 * ((i % 5) - 2));
     w.down((t += 40 + i));
     b.down(t);

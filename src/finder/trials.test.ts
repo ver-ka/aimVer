@@ -83,6 +83,31 @@ describe('per-trial extraction', () => {
     expect(scoredMisses(ex, 7)).toBe(0);
   });
 
+  it('a click too soon after the target appears is in the log but no trial, live and in replay', () => {
+    const cfg = blockConfig(6, K);
+    const b = new FinderBlock(cfg);
+    const w = new LogWriter<BlockConfig>(cfg);
+    const down = (t: number) => {
+      w.down(t);
+      return b.down(t);
+    };
+    down(10); // centre: the target appears
+    expect(down(90)).toBe(false); // a double click
+    const tg = b.targets()[0];
+    const a = anglesTo(tg.x, tg.y, tg.z);
+    const dx = Math.round(-a.yaw / K);
+    const dy = Math.round(-a.pitch / K);
+    w.move(200, dx, dy);
+    b.move(200, dx, dy);
+    expect(down(300)).toBe(true);
+    const ex = blockTrials(w.finish());
+    expect(ex.trials.count).toBe(1);
+    expect(ex.trials.mtMs[0]).toBe(290);
+    expect(ex.startIdx[0]).toBe(0);
+    expect(ex.endIdx[0]).toBe(3);
+    expect(Array.from(ex.trials.errDeg.subarray(0, 1))).toEqual(Array.from(b.trials.errDeg.subarray(0, 1)));
+  });
+
   it('a warm-up log replays too', () => {
     const cfg = warmupConfig(2, K, 45000);
     const { block, log } = playLogged(cfg, 12, () => 0);
