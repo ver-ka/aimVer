@@ -16,6 +16,34 @@
 -- (src/server/cleanup.ts) then removes the file and the stamp of every hidden or banned player. The
 -- fake (src/account/fake) keeps the same rules.
 
+-- A database that ran this migration's first draft (clients writing their own banner under storage
+-- policies, never applied to a real project) converges to the same state: its policies and functions
+-- go, and banner_shown is as 20261204000007_banners.sql made it (custom: null, which profile_page
+-- below decides itself). supabase/tests/drafts holds that draft; a test applies it, then this.
+drop policy if exists banners_insert on storage.objects;
+drop policy if exists banners_update on storage.objects;
+drop policy if exists banners_delete on storage.objects;
+drop policy if exists banners_select on storage.objects;
+drop function if exists public.own_banner();
+drop function if exists public.banner_file(uuid);
+create or replace function public.banner_shown(p_user uuid, p_banner text, p_hidden boolean) returns text
+  language sql stable security definer set search_path = ''
+  as $$
+  select case
+    when p_banner is null then null
+    -- Custom is profile_page's to decide, by the server's stamp (below).
+    when p_banner = 'custom' then null
+    else (
+      select b.id from public.banners() b
+      where b.id = p_banner
+        and (b.max_rank is null or exists (
+          select 1 from public.boards() x
+          where (b.drill is null or x.drill = b.drill) and public.ranks_within(p_user, x.drill, x.duration_ms, b.max_rank)))
+    )
+  end
+$$;
+revoke execute on function public.banner_shown(uuid, text, boolean) from public, anon, authenticated, service_role;
+
 -- A bucket made before (by hand, or private) gets these settings too.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
   values ('banners', 'banners', true, 1048576, array['image/png', 'image/jpeg', 'image/webp'])

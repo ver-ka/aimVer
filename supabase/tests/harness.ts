@@ -25,12 +25,17 @@ const DIR = fileURLToPath(new URL('..', import.meta.url));
 /** Tables the migrations fill; reset keeps their rows. */
 const SEEDED = new Set(['public.reserved_handles', 'storage.buckets']);
 
-/** PGlite in memory: stub.sql, then every file of supabase/migrations in name order. */
-export async function openDb(): Promise<Db> {
+/**
+ * PGlite in memory: stub.sql, then every file of supabase/migrations in name order. `before` names
+ * files (paths from supabase/) to run just before a migration, as a database that once ran an
+ * earlier draft of it would have.
+ */
+export async function openDb(opts: { before?: Record<string, readonly string[]> } = {}): Promise<Db> {
   const pg = new PGlite();
   await pg.exec(readFileSync(join(DIR, 'tests', 'stub.sql'), 'utf8'));
   const migrations = join(DIR, 'migrations');
   for (const f of readdirSync(migrations).filter((f) => f.endsWith('.sql')).sort()) {
+    for (const extra of opts.before?.[f] ?? []) await pg.exec(readFileSync(join(DIR, extra), 'utf8'));
     await pg.exec(readFileSync(join(migrations, f), 'utf8'));
   }
 

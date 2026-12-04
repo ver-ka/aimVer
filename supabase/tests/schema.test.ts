@@ -695,3 +695,43 @@ describe('schema', () => {
     );
   });
 });
+
+describe('a database that ran the first draft of 000008 (clients writing their own banner)', () => {
+  let db: Db;
+  beforeAll(async () => {
+    db = await openDb({ before: { '20261204000008_banner_bucket.sql': ['tests/drafts/20261204000008_banner_bucket.first-draft.sql'] } });
+  }, 30_000);
+  afterAll(async () => {
+    await db.close();
+  });
+
+  it('converges: no banner policy or draft function is left, and clients still cannot write the bucket', async () => {
+    // The draft did run: its function would be there had the final migration not dropped it.
+    const draft = readFileSync(new URL('./drafts/20261204000008_banner_bucket.first-draft.sql', import.meta.url), 'utf8');
+    expect(draft).toContain('create policy banners_insert');
+    expect(await db.sql(`select policyname from pg_policies where schemaname = 'storage' and tablename = 'objects' order by policyname`)).toEqual([{ policyname: 'logs_read' }]);
+    expect(await db.sql(`select proname from pg_proc where pronamespace = 'public'::regnamespace and proname in ('own_banner', 'banner_file')`)).toEqual([]);
+
+    const u = await db.addUser();
+    await db.sql(`insert into public.profiles (id, handle, banner) values ($1, 'drafted', 'custom')`, [u]);
+    const put = (who: Who, name: string) => db.as(who, (q) => q(`insert into storage.objects (bucket_id, name) values ('banners', $1)`, [name]));
+    for (const ext of BANNER_EXTS) {
+      await expect(put(user(u), `${u}/banner.${ext}`), ext).rejects.toThrow(RLS);
+      await expect(put(ANON, `${u}/banner.${ext}`), ext).rejects.toThrow(RLS);
+    }
+    await put(SERVICE, `${u}/banner.png`);
+    for (const who of [user(u), ANON]) {
+      expect(await db.as(who, (q) => q(`select name from storage.objects where bucket_id = 'banners'`))).toEqual([]);
+      expect(await db.as(who, (q) => q(`update storage.objects set metadata = null where bucket_id = 'banners' returning name`))).toEqual([]);
+      expect(await db.as(who, (q) => q(`delete from storage.objects where bucket_id = 'banners' returning name`))).toEqual([]);
+    }
+    await expect(db.as(user(u), (q) => q(`update public.profiles set banner_ext = 'png', banner_at = now() where id = $1`, [u]))).rejects.toThrow(DENIED);
+
+    // An object alone shows nothing (the draft would have shown it); the server's stamp does, and banner_shown works for every kind.
+    const page = async () => (await db.as(ANON, (q) => q<{ v: Record<string, unknown> }>(`select public.profile_page('drafted') as v`)))[0].v;
+    expect(await page()).toMatchObject({ banner: null, banner_file: null });
+    await db.as(SERVICE, (q) => q(`update public.profiles set banner_ext = 'png', banner_at = '2026-12-04T10:00:00.123Z' where id = $1`, [u]));
+    expect(await page()).toMatchObject({ banner: 'custom', banner_file: { ext: 'png', v: Date.parse('2026-12-04T10:00:00.123Z') } });
+    expect(await db.sql(`select public.banner_shown($1, 'custom', false) as a, public.banner_shown($1, 'grid', false) as b`, [u])).toEqual([{ a: null, b: 'grid' }]);
+  });
+});
