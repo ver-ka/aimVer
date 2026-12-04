@@ -2,3 +2,4 @@ export * from './settings';
 export * from './history';
 export * from './presets';
 export * from './playlists';
+export * from './finder';

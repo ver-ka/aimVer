@@ -4,18 +4,22 @@ export const OPEN_ATTEMPTS = 2;
 export const RUNS = 'runs';
 export const LOGS = 'logs';
 export const PLAYLISTS = 'playlists';
+/** Sens finder sessions, and the finder's block logs (kept apart from run logs, which are pruned by run). */
+export const FINDER = 'finder';
+export const FINDER_LOGS = 'finderLogs';
 
 const DB_NAME = 'aimver';
-const DB_VERSION = 2;
+/** 1: runs, logs. 2: + playlists. 3: + finder, finderLogs. */
+export const DB_VERSION = 3;
 
 function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
     let abandoned = false;
     req.onupgradeneeded = () => {
-      // Add only what is missing so a version-1 database keeps its runs and logs.
+      // Add only what is missing so an older database keeps every store it has.
       const db = req.result;
-      for (const name of [RUNS, LOGS, PLAYLISTS]) {
+      for (const name of [RUNS, LOGS, PLAYLISTS, FINDER, FINDER_LOGS]) {
         if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: 'id' });
       }
     };

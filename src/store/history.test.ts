@@ -227,14 +227,14 @@ describe('history database upgrade', () => {
     vi.stubGlobal('indexedDB', f);
     expect(await listRuns()).toEqual([summary(1)]);
     expect((await getLog('run-001'))!.n).toBe(2);
-    expect(await storeNames(f)).toEqual(['logs', 'playlists', 'runs']);
+    expect(await storeNames(f)).toEqual(['finder', 'finderLogs', 'logs', 'playlists', 'runs']);
   });
 
   it('creates every store on a fresh database and re-opens an upgraded one', async () => {
     const f = new IDBFactory();
     vi.stubGlobal('indexedDB', f);
     expect(await saveRun(summary(1), log(1))).toBe(true);
-    expect(await storeNames(f)).toEqual(['logs', 'playlists', 'runs']);
+    expect(await storeNames(f)).toEqual(['finder', 'finderLogs', 'logs', 'playlists', 'runs']);
     expect(await saveRun(summary(2), log(1))).toBe(true);
     expect((await listRuns()).map((r) => r.seed)).toEqual([2, 1]);
   });

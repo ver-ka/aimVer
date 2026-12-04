@@ -115,9 +115,10 @@ export async function seedHistory(page: Page, seed: Partial<Seed>): Promise<void
   await page.evaluate(
     ({ runs, logs, playlists }) =>
       new Promise<void>((resolve, reject) => {
-        const req = indexedDB.open('aimver', 2);
+        // The app's current version (src/store/db.ts DB_VERSION) and stores: a page may already have opened it.
+        const req = indexedDB.open('aimver', 3);
         req.onupgradeneeded = () => {
-          for (const name of ['runs', 'logs', 'playlists']) {
+          for (const name of ['runs', 'logs', 'playlists', 'finder', 'finderLogs']) {
             if (!req.result.objectStoreNames.contains(name)) req.result.createObjectStore(name, { keyPath: 'id' });
           }
         };
