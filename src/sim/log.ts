@@ -2,9 +2,9 @@ import { normCounts } from './math';
 import { Run } from './run';
 import type { RunConfig, RunResult } from './types';
 
-/** kind 0 = move, 1 = down. Arrays are trimmed to n. */
-export interface RunLog {
-  cfg: RunConfig;
+/** kind 0 = move, 1 = down. Arrays are trimmed to n. `C` is the recorded config: a run's, or another simulation's (the sens finder's blocks). */
+export interface RunLog<C = RunConfig> {
+  cfg: C;
   n: number;
   t: Float64Array;
   dx: Int32Array;
@@ -16,21 +16,22 @@ const DEFAULT_CAPACITY = 1024;
 // Only guards against a RangeError from an absurd request; growth by doubling still applies beyond it.
 const MAX_CAPACITY = 1 << 24;
 
-export class LogWriter {
+export class LogWriter<C extends object = RunConfig> {
   private n = 0;
   private t: Float64Array;
   private dx: Int32Array;
   private dy: Int32Array;
   private kind: Uint8Array;
 
-  private readonly cfg: RunConfig;
+  private readonly cfg: C;
 
   /** `capacity` pre-sizes the buffers so a run within it never reallocates; exceeding it still grows by doubling. */
-  constructor(cfg: RunConfig, capacity?: number) {
-    // params and modifiers are the only nested objects: copy them too so the caller cannot change a recorded run.
-    const copy: RunConfig = { ...cfg };
-    if (cfg.params) copy.params = { ...cfg.params };
-    if (cfg.modifiers) copy.modifiers = { ...cfg.modifiers };
+  constructor(cfg: C, capacity?: number) {
+    // A RunConfig's params and modifiers are its only nested objects: copy them too so the caller cannot change a recorded run.
+    const copy = { ...cfg } as C & { params?: object; modifiers?: object };
+    const src = cfg as { params?: object; modifiers?: object };
+    if (src.params) copy.params = { ...src.params };
+    if (src.modifiers) copy.modifiers = { ...src.modifiers };
     this.cfg = copy;
     const size =
       capacity !== undefined && Number.isFinite(capacity) && capacity >= 1 ? Math.min(Math.ceil(capacity), MAX_CAPACITY) : DEFAULT_CAPACITY;
@@ -53,7 +54,7 @@ export class LogWriter {
     this.push(t, 0, 0, 1);
   }
 
-  finish(): RunLog {
+  finish(): RunLog<C> {
     const n = this.n;
     return {
       cfg: this.cfg,

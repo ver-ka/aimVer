@@ -1,0 +1,302 @@
+import { measureTrial } from '../sim/drills/flicks';
+import { aimDir, rayHitsSphere, turnAim } from '../sim/math';
+import { angularRadiusDeg, minPitchDeg, viewPitchLimitDeg } from '../sim/params';
+import { mulberry32 } from '../sim/rng';
+import { EYE, type Aim, type Target, type Vec3 } from '../sim/types';
+import { BLOCK_FLICKS, UNSCORED_FLICKS } from './plan';
+
+/**
+ * The sens finder's flick task. It is not a drill: it has no DrillId, never enters DRILL_IDS, drill
+ * history or bests, and leaves every drill and RULES_VERSION alone. It is the flicks drill's
+ * centre-and-back shape, sized for finding a sens, and like a Run it is a deterministic function of
+ * its config and its input log (see `blockTrials`).
+ *
+ * - `finder-block`: ends after `flicks` flicks (or at its time cap, `durationMs`, incomplete).
+ * - `finder-warmup`: the same task for `durationMs`, any number of flicks.
+ */
+export interface BlockConfig {
+  kind: 'finder-block' | 'finder-warmup';
+  seed: number;
+  degPerCount: number;
+  /** A block's time cap, or the warm-up's length. */
+  durationMs: number;
+  /** Flicks in a block; a warm-up ignores it. */
+  flicks: number;
+  /** The leading flicks that adapt the player and are not scored; their distances are drawn freely. */
+  unscored: number;
+}
+
+export interface BlockResult {
+  kind: BlockConfig['kind'];
+  /** Flicks done (trials). */
+  flicks: number;
+  hits: number;
+  /** A block: all its flicks were done before the cap. A warm-up: always true. */
+  complete: boolean;
+  /** The last flick's click for a complete block, else durationMs. */
+  endedAtMs: number;
+}
+
+/** World distance from EYE to every finder target (as the flicks drill's default). */
+export const FINDER_DISTANCE = 14;
+/** The centre target's radius, world units (about 1.0 deg). */
+export const CENTRE_RADIUS = 0.25;
+/** Outer target radii, world units: about 0.6, 1.0 and 1.6 deg at FINDER_DISTANCE. */
+export const TARGET_RADII: readonly number[] = [0.15, 0.25, 0.4];
+/** Outer target distance from the centre, degrees: micro to long flicks. */
+export const FLICK_MIN_DEG = 3;
+export const FLICK_MAX_DEG = 35;
+/** A block that has not finished its flicks by this time stops, incomplete. */
+export const BLOCK_CAP_MS = 120000;
+
+export function blockConfig(seed: number, degPerCount: number, flicks = BLOCK_FLICKS, unscored = UNSCORED_FLICKS): BlockConfig {
+  return { kind: 'finder-block', seed, degPerCount, durationMs: BLOCK_CAP_MS, flicks, unscored };
+}
+
+export function warmupConfig(seed: number, degPerCount: number, durationMs: number): BlockConfig {
+  return { kind: 'finder-warmup', seed, degPerCount, durationMs, flicks: 0, unscored: 0 };
+}
+
+/**
+ * Per-flick data in typed arrays, filled in play order; entries at and past `count` are unused.
+ * Angles in degrees, times in run ms. `from` is the aim when the outer target appeared (the centre
+ * click), `target` the outer target's centre, `click` the aim at the click.
+ */
+export interface BlockTrials {
+  count: number;
+  spawnT: Float64Array;
+  clickT: Float64Array;
+  mtMs: Float64Array;
+  distanceDeg: Float64Array;
+  /** Signed click offset from the target centre along the flick axis, overshoot positive. */
+  errDeg: Float64Array;
+  hit: Uint8Array;
+  fromYaw: Float64Array;
+  fromPitch: Float64Array;
+  targetYaw: Float64Array;
+  targetPitch: Float64Array;
+  clickYaw: Float64Array;
+  clickPitch: Float64Array;
+  /** The outer target's radius, world units (one of TARGET_RADII). */
+  radius: Float64Array;
+}
+
+export function allocTrials(cap: number): BlockTrials {
+  const f = () => new Float64Array(cap);
+  return {
+    count: 0,
+    spawnT: f(), clickT: f(), mtMs: f(), distanceDeg: f(), errDeg: f(), hit: new Uint8Array(cap),
+    fromYaw: f(), fromPitch: f(), targetYaw: f(), targetPitch: f(), clickYaw: f(), clickPitch: f(), radius: f(),
+  };
+}
+
+const LOG_SPAN = Math.log(FLICK_MAX_DEG / FLICK_MIN_DEG);
+
+/**
+ * Places an outer target `d` degrees from the centre in direction `theta`: pitch is held within the
+ * view and above the floor for its radius, and yaw is solved after so the distance is kept.
+ */
+function place(d: number, theta: number, r: number, out: Aim): void {
+  const hi = viewPitchLimitDeg(r, FINDER_DISTANCE);
+  const lo = minPitchDeg(r, FINDER_DISTANCE);
+  const raw = d * Math.sin(theta);
+  const pitch = raw > hi ? hi : raw < lo ? lo : raw;
+  const yaw = Math.sqrt(Math.max(0, d * d - pitch * pitch));
+  out.yaw = Math.cos(theta) < 0 ? -yaw : yaw;
+  out.pitch = pitch;
+}
+
+/** Shuffles in place with `rng` (Fisher-Yates). */
+function shuffle(a: Float64Array, rng: () => number): void {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = a[i];
+    a[i] = a[j];
+    a[j] = tmp;
+  }
+}
+
+/**
+ * A block, driven like a Run: `move`, `down`, `advance` with run times, `targets()` to draw. Every
+ * buffer is sized at construction; nothing allocates per event or per frame.
+ *
+ * A trial runs from the outer target's appearance (the centre click) to the next click, hit or miss.
+ * A hit or miss on the outer target brings the centre back; a click off the centre does nothing.
+ * A block's distances and sizes are drawn up front: the scored flicks take one distance from each of
+ * `flicks - unscored` equal log-width bands of [FLICK_MIN_DEG, FLICK_MAX_DEG] (jittered within it) and
+ * the sizes in equal shares, both shuffled; the unscored flicks draw both freely. Directions are drawn
+ * per flick. A warm-up draws everything per flick.
+ */
+export class FinderBlock {
+  readonly cfg: BlockConfig;
+  readonly aim: Aim = { yaw: 0, pitch: 0 };
+  readonly trials: BlockTrials;
+  private readonly rng: () => number;
+  private readonly target: Target;
+  private readonly list: readonly Target[];
+  private readonly dir: Vec3 = { x: 0, y: 0, z: 0 };
+  private readonly tAim: Aim = { yaw: 0, pitch: 0 };
+  private readonly scratch = { distanceDeg: 0, errDeg: 0 };
+  private readonly planD: Float64Array;
+  private readonly planR: Float64Array;
+  private readonly isBlock: boolean;
+  private outer = false;
+  private done = false;
+  private endedAtMs: number;
+  private nextId = 1;
+  private spawnT = 0;
+  private fromYaw = 0;
+  private fromPitch = 0;
+  private hits = 0;
+
+  constructor(cfg: BlockConfig) {
+    this.cfg = { ...cfg };
+    this.isBlock = cfg.kind === 'finder-block';
+    this.endedAtMs = cfg.durationMs;
+    this.rng = mulberry32(cfg.seed);
+    const flicks = this.isBlock ? Math.max(0, Math.floor(cfg.flicks)) : 0;
+    this.trials = allocTrials(this.isBlock ? flicks : Math.ceil(cfg.durationMs / 20) + 1);
+    this.planD = new Float64Array(flicks);
+    this.planR = new Float64Array(flicks);
+    if (this.isBlock) this.drawPlan(flicks, Math.min(flicks, Math.max(0, Math.floor(cfg.unscored))));
+    this.target = { id: 0, x: 0, y: 0, z: 0, r: CENTRE_RADIUS };
+    this.list = [this.target];
+    this.showCentre();
+  }
+
+  get finished(): boolean {
+    return this.done;
+  }
+
+  /** True while the outer target is up (a trial is running). */
+  get outerShown(): boolean {
+    return this.outer;
+  }
+
+  targets(): readonly Target[] {
+    return this.list;
+  }
+
+  move(t: number, dx: number, dy: number): void {
+    this.advance(t);
+    if (this.done) return;
+    turnAim(this.aim, dx, dy, this.cfg.degPerCount);
+  }
+
+  down(t: number): boolean {
+    this.advance(t);
+    if (this.done) return false;
+    aimDir(this.aim, this.dir);
+    const hit = rayHitsSphere(this.dir, this.target);
+    if (!this.outer) {
+      if (hit) this.showOuter(t);
+      return hit;
+    }
+    const tr = this.trials;
+    if (tr.count === tr.spawnT.length) return false;
+    const i = tr.count++;
+    measureTrial(this.fromYaw, this.fromPitch, this.tAim.yaw, this.tAim.pitch, this.aim.yaw, this.aim.pitch, this.scratch);
+    tr.spawnT[i] = this.spawnT;
+    tr.clickT[i] = t;
+    tr.mtMs[i] = t - this.spawnT;
+    tr.distanceDeg[i] = this.scratch.distanceDeg;
+    tr.errDeg[i] = this.scratch.errDeg;
+    tr.hit[i] = hit ? 1 : 0;
+    tr.fromYaw[i] = this.fromYaw;
+    tr.fromPitch[i] = this.fromPitch;
+    tr.targetYaw[i] = this.tAim.yaw;
+    tr.targetPitch[i] = this.tAim.pitch;
+    tr.clickYaw[i] = this.aim.yaw;
+    tr.clickPitch[i] = this.aim.pitch;
+    tr.radius[i] = this.target.r;
+    if (hit) this.hits++;
+    if (this.isBlock && tr.count >= this.planD.length) {
+      this.done = true;
+      this.endedAtMs = t;
+    } else this.showCentre();
+    return hit;
+  }
+
+  advance(t: number): void {
+    if (!this.done && t >= this.cfg.durationMs) this.done = true;
+  }
+
+  /** Allocation-free: flicks done so far. */
+  liveScore(): number {
+    return this.trials.count;
+  }
+
+  liveHits(): number {
+    return this.hits;
+  }
+
+  liveShots(): number {
+    return this.trials.count;
+  }
+
+  result(): BlockResult {
+    const flicks = this.trials.count;
+    const complete = this.isBlock ? flicks >= this.planD.length : true;
+    return { kind: this.cfg.kind, flicks, hits: this.hits, complete, endedAtMs: this.endedAtMs };
+  }
+
+  private drawPlan(flicks: number, unscored: number): void {
+    const rng = this.rng;
+    const m = flicks - unscored;
+    const d = new Float64Array(m);
+    const r = new Float64Array(m);
+    for (let k = 0; k < m; k++) {
+      d[k] = FLICK_MIN_DEG * Math.exp((LOG_SPAN * (k + rng())) / m);
+      r[k] = TARGET_RADII[k % TARGET_RADII.length];
+    }
+    shuffle(d, rng);
+    shuffle(r, rng);
+    for (let i = 0; i < unscored; i++) {
+      this.planD[i] = this.freeDistance();
+      this.planR[i] = this.freeRadius();
+    }
+    this.planD.set(d, unscored);
+    this.planR.set(r, unscored);
+  }
+
+  private freeDistance(): number {
+    return FLICK_MIN_DEG * Math.exp(LOG_SPAN * this.rng());
+  }
+
+  private freeRadius(): number {
+    return TARGET_RADII[Math.floor(this.rng() * TARGET_RADII.length)];
+  }
+
+  private placeTarget(r: number): void {
+    aimDir(this.tAim, this.dir);
+    this.target.x = EYE.x + this.dir.x * FINDER_DISTANCE;
+    this.target.y = EYE.y + this.dir.y * FINDER_DISTANCE;
+    this.target.z = EYE.z + this.dir.z * FINDER_DISTANCE;
+    this.target.r = r;
+    this.target.id = this.nextId++;
+  }
+
+  private showCentre(): void {
+    this.outer = false;
+    this.tAim.yaw = 0;
+    this.tAim.pitch = 0;
+    this.placeTarget(CENTRE_RADIUS);
+  }
+
+  private showOuter(t: number): void {
+    const i = this.trials.count;
+    const d = this.isBlock ? this.planD[i] : this.freeDistance();
+    const r = this.isBlock ? this.planR[i] : this.freeRadius();
+    place(d, this.rng() * 2 * Math.PI, r, this.tAim);
+    this.outer = true;
+    this.spawnT = t;
+    this.fromYaw = this.aim.yaw;
+    this.fromPitch = this.aim.pitch;
+    this.placeTarget(r);
+  }
+}
+
+/** Angular radius (degrees) of an outer target of world radius `r`. */
+export function radiusDeg(r: number): number {
+  return angularRadiusDeg(r, FINDER_DISTANCE);
+}
