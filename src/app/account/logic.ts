@@ -28,8 +28,9 @@ export function formOf(p: OwnProfile): EditorForm {
 
 /**
  * The patch that turns `p` into `form`, or the first invalid field. Unchanged fields are left out; an
- * emptied social is removed. The handle is checked for its shape only: a reserved one goes to the
- * server, which answers `taken`.
+ * emptied social is removed. Only changed fields are checked, so a stored value that no longer passes
+ * never blocks a save. The handle is checked for its shape only: a reserved one goes to the server,
+ * which answers `taken`.
  */
 export function patchOf(form: EditorForm, p: OwnProfile): { ok: true; patch: ProfilePatch } | { ok: false; field: EditorField } {
   const patch: ProfilePatch = {};
@@ -40,9 +41,11 @@ export function patchOf(form: EditorForm, p: OwnProfile): { ok: true; patch: Pro
     patch.handle = handle;
   }
 
-  const bio = cleanBio(form.bio);
-  if (bio === null) return { ok: false, field: 'bio' };
-  if (bio !== p.bio) patch.bio = bio;
+  if (form.bio !== p.bio) {
+    const bio = cleanBio(form.bio);
+    if (bio === null) return { ok: false, field: 'bio' };
+    if (bio !== p.bio) patch.bio = bio;
+  }
 
   // A stored code the editor does not offer (the database takes any two letters) stays while untouched.
   const country = form.country === '' ? null : form.country;
@@ -53,6 +56,11 @@ export function patchOf(form: EditorForm, p: OwnProfile): { ok: true; patch: Pro
 
   const socials: Socials = {};
   for (const k of PLATFORMS) {
+    const stored = p.socials[k];
+    if (stored !== undefined && form.socials[k] === stored) {
+      socials[k] = stored;
+      continue;
+    }
     const typed = form.socials[k].trim();
     if (typed === '') continue;
     const v = parseSocial(k, typed);

@@ -97,6 +97,21 @@ describe('patchOf', () => {
     expect(patchOf(formOf(odd), odd)).toEqual({ ok: true, patch: {} });
   });
 
+  it('an unchanged stored value is not checked again, so it never blocks a save', () => {
+    const odd: OwnProfile = { ...profile, bio: 'b'.repeat(81), socials: { x: 'not a handle!', twitch: 'demo_tv' } };
+    expect(patchOf(formOf(odd), odd)).toEqual({ ok: true, patch: {} });
+    expect(patchOf({ ...formOf(odd), showSetup: false }, odd)).toEqual({ ok: true, patch: { showSetup: false } });
+    // another social changed: the untouched one goes back as stored
+    const f = formOf(odd);
+    expect(patchOf({ ...f, socials: { ...f.socials, youtube: '@mkbhd' } }, odd)).toEqual({
+      ok: true,
+      patch: { socials: { x: 'not a handle!', twitch: 'demo_tv', youtube: 'mkbhd' } },
+    });
+    // once edited, it is checked
+    expect(patchOf({ ...f, socials: { ...f.socials, x: 'still not!' } }, odd)).toEqual({ ok: false, field: 'x' });
+    expect(patchOf({ ...f, bio: 'b'.repeat(82) }, odd)).toEqual({ ok: false, field: 'bio' });
+  });
+
   it('the cards', () => {
     expect(patchOf(edit({ showSetup: false, showFinder: true }), profile)).toEqual({ ok: true, patch: { showSetup: false, showFinder: true } });
   });

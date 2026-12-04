@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { HANDLE_COOLDOWN_MS } from '../src/account/handle';
 import { utcDay } from '../src/account/periods';
+import type { FakeState } from '../src/account/fake/state';
 import { RETURN_KEY } from '../src/app/account/logic';
 import { fakeState, fixture, signedIn, useFake } from './account';
 import { noSentences } from './helpers';
@@ -358,6 +359,7 @@ test.describe('the editor', () => {
     await expect(handle).toBeDisabled();
     await expect(handle).toHaveValue('new_name');
     await expect(page.getByTestId('handle-until')).toHaveText(`until ${until}`);
+    await expect(handle).toHaveAttribute('aria-describedby', (await page.getByTestId('handle-until').getAttribute('id'))!);
     await noSentences(page, 'account');
 
     await page.reload();
@@ -413,6 +415,47 @@ test.describe('the editor', () => {
     expect(text).toContain('\n  "profile"');
   });
 
+  test('export holds only the caller\'s rows, and no provider id', async ({ page }) => {
+    const me = signedIn('player');
+    const OTHER = '00000000-0000-4000-8000-0000000000ff';
+    const other = { ...me.profiles![0], id: OTHER, handle: 'other', banned: false };
+    const run = (userId: string, id: string) => ({
+      summary: summary({ id, at: '2026-12-01T10:00:00.000Z' }),
+      verified: false,
+      held: false,
+      logPath: null,
+      userId,
+      hidden: false,
+      updatedAt: '2026-12-01T10:00:01.000Z',
+    });
+    const doc = (userId: string, id: string) => ({ kind: 'preset' as const, id, data: { name: id }, changedAt: '2026-12-01T10:00:00.000Z', deleted: false, userId, updatedAt: '2026-12-01T10:00:01.000Z' });
+    const sub = (userId: string, runId: string) => ({ ticketId: `t-${runId}`, userId, runId, at: 1, claimedAt: 1, outcome: null, detail: null });
+    const state: Partial<FakeState> = {
+      ...me,
+      users: [...me.users!, { id: OTHER, avatarUrl: null }],
+      profiles: [...me.profiles!, other],
+      runs: [run(me.session!, 'mine-1'), run(OTHER, 'theirs-1'), run(me.session!, 'mine-2'), run(OTHER, 'theirs-2')],
+      docs: [doc(me.session!, 'my-preset'), doc(OTHER, 'their-preset')],
+      submissions: [sub(me.session!, 'mine-1'), sub(OTHER, 'theirs-1')],
+    };
+    await useFake(page, state);
+    await page.goto('/account');
+    const downloading = page.waitForEvent('download');
+    await account(page).getByRole('button', { name: 'export' }).click();
+    const text = await readFile((await (await downloading).path())!, 'utf8');
+    const data = JSON.parse(text) as { profile: { id: string; handle: string }; runs: { summary: { id: string } }[]; docs: { id: string }[]; submissions: { runId: string }[] };
+    expect(data.profile.handle).toBe('player');
+    expect(data.runs.map((r) => r.summary.id).sort()).toEqual(['mine-1', 'mine-2']);
+    expect(data.docs.map((d) => d.id)).toEqual(['my-preset']);
+    expect(data.submissions.map((x) => x.runId)).toEqual(['mine-1']);
+    expect(text).not.toContain('theirs');
+    expect(text).not.toContain('their-preset');
+    expect(text).not.toContain(OTHER);
+    expect(text).not.toContain('"other"');
+    // no email, and nothing from the sign-in provider
+    expect(text).not.toMatch(/email|provider|identit|discord|google|github/i);
+  });
+
   test('delete asks to confirm; cancel keeps everything', async ({ page }) => {
     await useFake(page, signedIn('player'));
     await page.goto('/');
@@ -441,6 +484,74 @@ test.describe('the editor', () => {
     expect(s.session).toBeNull();
     expect(s.profiles).toHaveLength(0);
     expect(await localRuns(page)).toBe(2);
+  });
+
+  test('a double click on delete deletes nothing', async ({ page }) => {
+    await useFake(page, signedIn('player'));
+    await page.goto('/account');
+    const group = account(page).getByRole('group', { name: 'delete' });
+    await group.getByRole('button', { name: 'delete' }).dblclick();
+    // the second click landed on `cancel`, which took the place of `delete`
+    await expect(group.getByRole('button', { name: 'delete' })).toBeVisible();
+    await expect(group.getByRole('button', { name: 'confirm' })).toHaveCount(0);
+    await page.waitForTimeout(500);
+    const s = await fakeState(page);
+    expect(s.session).not.toBeNull();
+    expect(s.profiles.map((p) => p.handle)).toEqual(['player']);
+  });
+
+  test('confirm waits 400 ms, and the armed delete goes on escape, focus leaving, an edit or a failure', async ({ page }) => {
+    await useFake(page, signedIn('player'));
+    await page.goto('/account');
+    const group = account(page).getByRole('group', { name: 'delete' });
+    const del = group.getByRole('button', { name: 'delete' });
+    const confirm = group.getByRole('button', { name: 'confirm' });
+    const cancel = group.getByRole('button', { name: 'cancel' });
+
+    // cancel first, in delete's place; confirm opens after a moment
+    await del.click();
+    await expect(group.getByRole('button')).toHaveText(['cancel', 'confirm']);
+    await expect(confirm).toBeDisabled();
+    await expect(confirm).toBeEnabled();
+
+    await page.keyboard.press('Escape');
+    await expect(confirm).toHaveCount(0);
+    await expect(del).toBeFocused();
+
+    // focus leaving the group: tab past confirm to sign out
+    await del.click();
+    await expect(confirm).toBeEnabled();
+    await expect(cancel).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(confirm).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(confirm).toHaveCount(0);
+    await expect(account(page).getByRole('button', { name: 'sign out' })).toBeFocused();
+
+    // a press elsewhere
+    await del.click();
+    await expect(cancel).toBeVisible();
+    await account(page).getByText('socials', { exact: true }).click();
+    await expect(confirm).toHaveCount(0);
+
+    // an edit of the form
+    await del.click();
+    await expect(cancel).toBeVisible();
+    await field(page, 'bio').fill('edited');
+    await expect(confirm).toHaveCount(0);
+
+    // a failed delete: the error, and delete again
+    await del.click();
+    await page.evaluate(() => window.__aimverFake!.set({ offline: true }));
+    await confirm.click();
+    await expect(page.getByTestId('delete-error')).toHaveText('offline');
+    await expect(confirm).toHaveCount(0);
+    await expect(del).toBeEnabled();
+    await expect(del).toBeFocused();
+    await noSentences(page, 'account');
+    const s = await fakeState(page);
+    expect(s.session).not.toBeNull();
+    expect(s.profiles).toHaveLength(1);
   });
 
   test('sign out from the account page', async ({ page }) => {
@@ -556,7 +667,7 @@ test.describe('screens', () => {
     await shoot(page, 'editor-saved');
 
     await account(page).getByRole('button', { name: 'delete' }).click();
-    await expect(account(page).getByRole('button', { name: 'confirm' })).toBeVisible();
+    await expect(account(page).getByRole('button', { name: 'confirm' })).toBeEnabled();
     await shoot(page, 'editor-delete-armed');
   });
 

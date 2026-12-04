@@ -29,15 +29,17 @@ function countryOptions(): readonly (readonly [string, string])[] {
 
 /** The signed-in account: the profile's fields and save, then export, delete and sign out. */
 export function Editor({ profile }: { profile: OwnProfile }) {
+  // Whether `delete` is waiting for `confirm`; here so that any edit of the form disarms it.
+  const [armed, setArmed] = useState(false);
   return (
     <>
-      <ProfileForm profile={profile} />
-      <Actions profile={profile} />
+      <ProfileForm profile={profile} onEdit={() => setArmed(false)} />
+      <Actions profile={profile} armed={armed} setArmed={setArmed} />
     </>
   );
 }
 
-function ProfileForm({ profile }: { profile: OwnProfile }) {
+function ProfileForm({ profile, onEdit }: { profile: OwnProfile; onEdit: () => void }) {
   const [form, setForm] = useState<EditorForm>(() => formOf(profile));
   const [fieldError, setFieldError] = useState<FieldError | null>(null);
   const [saveError, setSaveError] = useState<'invalid' | CallError | null>(null);
@@ -57,6 +59,7 @@ function ProfileForm({ profile }: { profile: OwnProfile }) {
     setFieldError(null);
     setSaveError(null);
     setSaved(false);
+    onEdit();
   }
 
   async function save(e: FormEvent): Promise<void> {
@@ -93,12 +96,15 @@ function ProfileForm({ profile }: { profile: OwnProfile }) {
   /** The error beside a field, if it is this field's. */
   const errorOf = (field: EditorField) => (fieldError?.field === field ? fieldError.error : null);
   const errId = (field: EditorField) => `${id}-${field}-err`;
+  const untilId = `${id}-handle-until`;
   const inputProps = (field: EditorField) => {
     const err = errorOf(field);
+    // The locked handle is described by the date it opens again.
+    const plain = field === 'handle' && locked ? untilId : undefined;
     return {
       id: `${id}-${field}`,
       'aria-invalid': err !== null,
-      'aria-describedby': err === null ? undefined : errId(field),
+      'aria-describedby': err === null ? plain : errId(field),
     };
   };
   const err = (field: EditorField): ReactNode => {
@@ -113,7 +119,7 @@ function ProfileForm({ profile }: { profile: OwnProfile }) {
 
   return (
     <form className="panel ac-form" onSubmit={(e) => void save(e)} noValidate>
-      <Row label="handle" htmlFor={`${id}-handle`} aux={err('handle') ?? (locked && <span className="ac-dim" data-testid="handle-until">until {utcDay(allowedAt)}</span>)}>
+      <Row label="handle" htmlFor={`${id}-handle`} aux={err('handle') ?? (locked && <span className="ac-dim" id={untilId} data-testid="handle-until">until {utcDay(allowedAt)}</span>)}>
         <input {...text} {...inputProps('handle')} value={form.handle} maxLength={16} disabled={locked} onChange={(e) => edit({ handle: lower(e.target.value) })} />
       </Row>
       <Row
@@ -209,23 +215,65 @@ function OnOff({ label, value, onPick }: { label: string; value: boolean; onPick
   );
 }
 
-/** Export, delete (pressed once it asks `confirm` or `cancel`) and sign out. Local data stays on each. */
-function Actions({ profile }: { profile: OwnProfile }) {
+/** How long `confirm` stays disabled after `delete` is pressed, so a double click cannot delete. */
+const ARM_MS = 400;
+
+/**
+ * Export, delete and sign out. Local data stays on each. `delete` asks first: in its place `cancel`,
+ * then `confirm` (disabled for ARM_MS). It disarms on Escape, when focus or a press leaves the group,
+ * after a failed delete, and on any edit of the form (`armed` lives in Editor for that).
+ */
+function Actions({ profile, armed, setArmed }: { profile: OwnProfile; armed: boolean; setArmed: (v: boolean) => void }) {
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<CallError | null>(null);
-  const [armed, setArmed] = useState(false);
+  const [ready, setReady] = useState(false);
+  // Once deleteAccount answers ok this stays true: the account is gone, whatever signing out does.
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<CallError | null>(null);
+  const groupRef = useRef<HTMLDivElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const deleteRef = useRef<HTMLButtonElement>(null);
-  const wasArmed = useRef(false);
+  /** Focus goes back to `delete` on the next disarm (cancel, Escape, a failed delete), not on a form edit. */
+  const refocus = useRef(false);
+  /** A press inside the group is under way: a browser that does not focus buttons on click blurs `cancel` first. */
+  const pressing = useRef(false);
 
-  // Keyboard focus follows the swap: to `cancel` when armed (the safe choice), back to `delete` after.
   useEffect(() => {
-    if (armed) cancelRef.current?.focus();
-    else if (wasArmed.current) deleteRef.current?.focus();
-    wasArmed.current = armed;
-  }, [armed]);
+    if (!armed) {
+      if (refocus.current) deleteRef.current?.focus();
+      refocus.current = false;
+      return;
+    }
+    // Armed: focus on `cancel` (the safe choice); `confirm` opens after ARM_MS; a press elsewhere disarms.
+    cancelRef.current?.focus();
+    const timer = setTimeout(() => setReady(true), ARM_MS);
+    const down = (e: PointerEvent) => {
+      if (!groupRef.current?.contains(e.target as Node)) setArmed(false);
+    };
+    // A press that started in the group and ends outside it.
+    const up = () => {
+      pressing.current = false;
+    };
+    document.addEventListener('pointerdown', down);
+    document.addEventListener('pointerup', up);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('pointerdown', down);
+      document.removeEventListener('pointerup', up);
+      pressing.current = false;
+    };
+  }, [armed, setArmed]);
+
+  function arm(): void {
+    setReady(false);
+    setDeleteError(null);
+    setArmed(true);
+  }
+
+  function disarm(): void {
+    refocus.current = true;
+    setArmed(false);
+  }
 
   async function download(): Promise<void> {
     setExporting(true);
@@ -253,27 +301,34 @@ function Actions({ profile }: { profile: OwnProfile }) {
   async function remove(): Promise<void> {
     setDeleting(true);
     setDeleteError(null);
+    let error: CallError | null;
     try {
       const b = await loadBackend();
       const res = b === null ? ({ ok: false, error: 'offline' } as const) : await b.deleteAccount();
-      if (!res.ok) {
-        setDeleteError(res.error);
-        setDeleting(false);
-        return;
-      }
-      // The sync engine drops this account's queue; then signed out (if the backend has not already), and this page goes.
-      emitLocal({ kind: 'account-deleted', userId: profile.id });
+      error = res.ok ? null : res.error;
+    } catch {
+      error = 'failed';
+    }
+    if (error !== null) {
+      setDeleteError(error);
+      setDeleting(false);
+      disarm();
+      return;
+    }
+    // Deleted. The sync engine drops this account's queue; then signed out (if the backend has not
+    // already), and this page goes. Nothing after this point can bring the buttons back.
+    emitLocal({ kind: 'account-deleted', userId: profile.id });
+    try {
       await signOut();
     } catch {
-      setDeleteError('failed');
-      setDeleting(false);
+      // signOut never rejects; and the account is gone either way.
     }
   }
 
   return (
     <div className="ac-acts">
       <div className="ac-act">
-        <button type="button" className="ac-btn" disabled={exporting} onClick={() => void download()}>
+        <button type="button" className="ac-btn" disabled={exporting || deleting} onClick={() => void download()}>
           export
         </button>
         {exportError !== null && (
@@ -282,27 +337,40 @@ function Actions({ profile }: { profile: OwnProfile }) {
           </span>
         )}
       </div>
-      <div className="ac-act">
+      <div
+        className="ac-act"
+        role="group"
+        aria-label="delete"
+        ref={groupRef}
+        onPointerDown={() => {
+          pressing.current = true;
+        }}
+        onPointerUp={() => {
+          pressing.current = false;
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape' && armed && !deleting) {
+            e.preventDefault();
+            disarm();
+          }
+        }}
+        onBlur={(e) => {
+          if (!armed || deleting || pressing.current) return;
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setArmed(false);
+        }}
+      >
         {armed ? (
           <>
-            <button type="button" className="ac-btn ac-danger on" disabled={deleting} onClick={() => void remove()}>
-              confirm
-            </button>
-            <button
-              type="button"
-              className="ac-btn"
-              ref={cancelRef}
-              disabled={deleting}
-              onClick={() => {
-                setArmed(false);
-                setDeleteError(null);
-              }}
-            >
+            {/* `cancel` takes the place of `delete`, so a second click of a double click lands on it. */}
+            <button type="button" className="ac-btn" ref={cancelRef} disabled={deleting} onClick={disarm}>
               cancel
+            </button>
+            <button type="button" className="ac-btn ac-danger on" disabled={deleting || !ready} onClick={() => void remove()}>
+              confirm
             </button>
           </>
         ) : (
-          <button type="button" className="ac-btn ac-danger" ref={deleteRef} onClick={() => setArmed(true)}>
+          <button type="button" className="ac-btn ac-danger" ref={deleteRef} disabled={deleting} onClick={arm}>
             delete
           </button>
         )}
@@ -312,7 +380,7 @@ function Actions({ profile }: { profile: OwnProfile }) {
           </span>
         )}
       </div>
-      <button type="button" className="ac-btn ac-out" onClick={() => void signOut()}>
+      <button type="button" className="ac-btn ac-out" disabled={deleting} onClick={() => void signOut()}>
         sign out
       </button>
     </div>
