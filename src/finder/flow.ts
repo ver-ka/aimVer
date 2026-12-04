@@ -1,6 +1,6 @@
 import { mulberry32 } from '../sim/rng';
 import { FINDER_RULES, blockConfig, warmupConfig, type BlockConfig } from './block';
-import type { FinderEstimate } from './estimate';
+import { usableBlock, type FinderBlockData, type FinderEstimate } from './estimate';
 import { BLOCK_FLICKS, BLOCKS_PER_SESSION, UNSCORED_FLICKS, WARMUP_MS, firstPlan, nextPlan, type SessionPlan } from './plan';
 import { blockRecord } from './record';
 import type { BlockLog } from './trials';
@@ -171,15 +171,16 @@ export function sessionRecord(p: FinderProgress, meta: SessionMeta): FinderSessi
 export const POOLED_SESSIONS = 5;
 
 /**
- * The sessions to pool, oldest first: of the current FINDER_RULES, complete (every block played to its
- * end), the newest POOLED_SESSIONS. `sessions` must be oldest first, as the store lists them. A
- * player's best sens moves once they adopt a new one, so older sessions stop counting.
+ * The sessions to pool, oldest first: of the current FINDER_RULES, complete (every block there, and
+ * every block one the estimate uses: played to its end, with its returns, see `usableBlock`), the
+ * newest POOLED_SESSIONS. `sessions` must be oldest first, as the store lists them. A player's best
+ * sens moves once they adopt a new one, so older sessions stop counting.
  */
-export function pooledSessions<T extends { rules: number; blocks: readonly { complete?: boolean }[] }>(
+export function pooledSessions<T extends { rules: number; blocks: readonly FinderBlockData[] }>(
   sessions: readonly T[],
   max = POOLED_SESSIONS,
 ): T[] {
-  const ok = sessions.filter((s) => s.rules === FINDER_RULES && s.blocks.length === BLOCKS_PER_SESSION && s.blocks.every((b) => b.complete !== false));
+  const ok = sessions.filter((s) => s.rules === FINDER_RULES && s.blocks.length === BLOCKS_PER_SESSION && s.blocks.every((b) => usableBlock(b, s.rules)));
   return ok.slice(Math.max(0, ok.length - max));
 }
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LogWriter } from '../sim';
 import { FINDER_RULES, FinderBlock, type BlockConfig } from './block';
-import type { FinderEstimate } from './estimate';
+import { usableBlock, usableSessions, type FinderBlockData, type FinderEstimate } from './estimate';
 import {
   DEFAULT_LENGTHS,
   POOLED_SESSIONS,
@@ -205,15 +205,38 @@ describe('what a session saves', () => {
 });
 
 describe('pooling', () => {
-  const full = (n: number, complete = true) => Array.from({ length: n }, () => ({ complete }));
+  const flicks = () => ({ distanceDeg: [10, 12, 14], mtMs: [300, 320, 340], errDeg: [0.1, -0.1, 0], hit: [1, 1, 1] });
+  const block = (index: number, complete = true): FinderBlockData => ({ index, cm360: 30, unscored: 1, ...flicks(), returns: flicks(), complete });
+  const full = (n: number, complete = true) => Array.from({ length: n }, (_, i) => block(i, complete));
   const s = (id: string, rules = FINDER_RULES, blocks = full(BLOCKS_PER_SESSION)) => ({ id, rules, blocks });
 
   it(`pools only the newest ${POOLED_SESSIONS} complete sessions of the current rules, oldest first`, () => {
-    const list = [s('a'), s('b'), s('old', FINDER_RULES + 1), s('c'), s('short', FINDER_RULES, full(7)), s('d'), s('cut', FINDER_RULES, [...full(9), { complete: false }]), s('e'), s('f'), s('g')];
+    const list = [s('a'), s('b'), s('old', FINDER_RULES + 1), s('c'), s('short', FINDER_RULES, full(7)), s('d'), s('cut', FINDER_RULES, [...full(9), block(9, false)]), s('e'), s('f'), s('g')];
     expect(pooledSessions(list).map((x) => x.id)).toEqual(['c', 'd', 'e', 'f', 'g']);
     expect(pooledSessions(list.slice(0, 4)).map((x) => x.id)).toEqual(['a', 'b', 'c']);
     expect(pooledSessions([])).toEqual([]);
     expect(POOLED_SESSIONS).toBe(5);
+  });
+
+  it('a session pools only if the estimate would use every block of it: a block without a return for every flick keeps its session out', () => {
+    const bare = (i: number): FinderBlockData => ({ ...block(i), returns: undefined });
+    const shortReturns = (i: number): FinderBlockData => ({ ...block(i), returns: { ...flicks(), mtMs: [300, 320] } });
+    const oneScored = (i: number): FinderBlockData => ({ ...block(i), unscored: 2 });
+    const list = [
+      s('a'),
+      s('none', FINDER_RULES, full(BLOCKS_PER_SESSION).map((_, i) => bare(i))),
+      s('one', FINDER_RULES, [...full(9), bare(9)]),
+      s('short', FINDER_RULES, [...full(9), shortReturns(9)]),
+      s('thin', FINDER_RULES, [...full(9), oneScored(9)]),
+      s('b'),
+    ];
+    expect(pooledSessions(list).map((x) => x.id)).toEqual(['a', 'b']);
+    // The same rule as the estimate's: what pools is exactly what the estimate keeps whole.
+    for (const x of list) expect(pooledSessions([x]).length === 1, x.id).toBe(usableSessions([x])[0]?.blocks.length === BLOCKS_PER_SESSION);
+    for (const x of list) for (const b of x.blocks) expect(usableBlock(b, x.rules), x.id).toBe(usableSessions([{ rules: x.rules, blocks: [b] }]).length === 1);
+    // A session left out takes none of the newest places.
+    const many = [s('a'), s('b'), s('c'), s('d'), s('e'), s('none', FINDER_RULES, full(BLOCKS_PER_SESSION).map((_, i) => bare(i)))];
+    expect(pooledSessions(many).map((x) => x.id)).toEqual(['a', 'b', 'c', 'd', 'e']);
   });
 
   it('plans around the current cm/360 with nothing pooled, else where the latest result points', () => {

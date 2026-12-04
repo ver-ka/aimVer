@@ -37,7 +37,7 @@ export interface FinderBlockData {
   diag?: readonly FlickDiagnostics[];
   /**
    * The return after each flick, entry k after flick k. Only data with no rules version (synthetic
-   * sessions) may leave it out, and such a block is scored on its flicks alone; see `usableSessions`.
+   * sessions) may leave it out, and such a block is scored on its flicks alone; see `usableBlock`.
    */
   returns?: { distanceDeg: ArrayLike<number>; mtMs: ArrayLike<number>; errDeg: ArrayLike<number>; hit: ArrayLike<number> };
 }
@@ -66,7 +66,7 @@ function hasReturns(b: FinderBlockData): boolean {
 /**
  * Block `b`'s score (as `blockThroughput`: its flicks' throughput and its returns', weighted) over
  * the scored flicks `picks[0..m-1]`, each counted from the first scored one; a pick takes a flick and
- * its return together. A block without returns (synthetic data only, see `usableSessions`) scores its
+ * its return together. A block without returns (synthetic data only, see `usableBlock`) scores its
  * flicks alone. Allocates nothing.
  */
 function scoreBlock(b: FinderBlockData, v: ScoreBuffers, picks: Int32Array): number {
@@ -290,20 +290,27 @@ function peakOf(f: Fitter, c: Coeffs): number | EdgeSide {
 }
 
 /**
+ * Whether a block of a session under `rules` can go into a fit: complete, with at least two scored
+ * flicks and a return for every flick. The returns are part of the score, and a block scored on its
+ * flicks alone would sit on another scale in the same fit. Only a session with no rules version
+ * (synthetic data) may hold blocks with no `returns` at all; returns that do not match the flicks are
+ * never usable. The one rule for the estimate (`usableSessions`) and for what counts as a pooled
+ * session (`pooledSessions`).
+ */
+export function usableBlock(b: FinderBlockData, rules: number | undefined): boolean {
+  if (b.complete === false || scoredCount(b) < 2) return false;
+  return hasReturns(b) || (rules === undefined && b.returns === undefined);
+}
+
+/**
  * What can be pooled: sessions of the current FINDER_RULES (or with none given), and in them only
- * complete blocks with at least two scored flicks. A block must also have a return for every flick:
- * the returns are part of the score, and a block scored on its flicks alone would sit on another scale
- * in the same fit. Only a session with no rules version (synthetic data) may hold blocks with no
- * `returns` at all; returns that do not match the flicks are never usable. Sessions left with no block
- * are dropped.
+ * the blocks `usableBlock` passes. Sessions left with no block are dropped.
  */
 export function usableSessions(sessions: readonly FinderSessionData[]): FinderSessionData[] {
   const out: FinderSessionData[] = [];
   for (const s of sessions) {
     if (s.rules !== undefined && s.rules !== FINDER_RULES) continue;
-    const blocks = s.blocks.filter(
-      (b) => b.complete !== false && scoredCount(b) >= 2 && (hasReturns(b) || (s.rules === undefined && b.returns === undefined)),
-    );
+    const blocks = s.blocks.filter((b) => usableBlock(b, s.rules));
     if (blocks.length > 0) out.push(blocks.length === s.blocks.length ? s : { ...s, blocks });
   }
   return out;
