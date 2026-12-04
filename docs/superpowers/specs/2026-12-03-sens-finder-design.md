@@ -70,12 +70,12 @@ aimver is "Monkeytype for aim" and a sens finder. The finder gives a player one 
   - overshoot share: the primary movement ends past the target along the flick direction;
   - aim speed at click, in deg/s, from the moves just before the click;
   - settle time, from the end of the primary movement to the click.
-- **Bad block.** A block is flagged when its throughput is more than 3 MADs below its pair's sens fit, or when more than half its flicks are misses. A flagged block is kept, but its weight is halved in the fit (*builder's call*), and the result screen shows the flag as a small mark.
+- **Bad block.** A block is flagged when its throughput is more than 3 MADs below its pair's sens fit, or when more than half its flicks are misses. A flagged block is kept, but its weight is halved in the fit (*builder's call*), and the result screen shows the flag as a small mark, taken from the pooled estimate's own flags for the latest session's blocks, so the marks match the weights the fit used.
 
 ### Fit and result
 
 - **Fit.** `score = a·x² + b·x + c + d·blockIndex`, with x = ln(cm/360), fitted by least squares on the 10 blocks.
-  - With more than one session, all completed sessions' blocks are pooled, with a per-session offset term in place of a single c.
+  - With more than one session, the blocks of the newest 5 completed sessions of the current `FINDER_RULES` are pooled, with a per-session offset term in place of a single c. (Revised after review: a player's best sens moves once they adopt a new one, so old sessions stop counting.)
   - Centre x before fitting, for numerical stability.
 - **Estimate and range.** 1000 bootstrap refits. Each one resamples flicks within each block, recomputes that block's throughput (winsorising the resample), and refits. Every refit gives a position:
   - its vertex −b/(2a), when a < 0 and the vertex lies inside the tested range;
@@ -85,12 +85,18 @@ aimver is "Monkeytype for aim" and a sens finder. The finder gives a player one 
 - **Result states**, checked in this order:
   - **Edge.** The 50th percentile is past an edge and the opposite tail is not past the other edge (for `slower`, the 10th is not past the fast edge; the mirror for `faster`). Shows `edge` with `slower` or `faster`, plus a `continue` that runs the shifted follow-up (not offered when the edge is already at the 10 or 120 bound). A 50th past an edge with the other tail open is `flat`: the data point both ways.
   - **Found.** The fit peaks inside the tested range, its Fieller range is bounded, inside the tested range and within ±25% of the peak, and at least 95% of refits peak inside the tested range. `34.0 cm/360` big (the fitted peak), `31.5 – 37.0` and `80%` small, with the in-game value for the player's game and its range in the same style as the existing sens display.
-  - **Flat.** Otherwise. Shows `flat`, the range (open ends marked), and `continue` to refine. Its value is the fitted peak if the fit peaks in range, else the refits' 50th percentile, else the middle of the tested range.
+  - **Flat.** Otherwise. Flat means sens values across the range perform about the same. (Revised by the owner after review: most first results are flat, so flat must still give the player one value to set.) Shows `flat` and the range (open ends marked, an open end reaching past its tested bound), and:
+    - when the player's current cm/360 lies in the range: `keep` with the current value big (for example `keep 34.0`), its in-game value, and `use`, which sets that same value (a confirm, kept for consistency);
+    - when it lies outside: `nearest` with the nearer end of the range big (to 0.1), its in-game value, and `use`, which sets it;
+    - `continue` to refine.
+    The estimate's own value (the fitted peak if the fit peaks in range, else the refits' 50th percentile, else the middle of the tested range) is where `continue` centres the next session; it is not shown.
 - **Recovery bar (tested, pinned).** A known peak with noise and drift gives `found` with the truth inside the range in most seeds. A curve with no peak is `found` in under 5% of seeds ("never" is not reachable with honest noise). A peak beyond an end gives `edge` towards it in most seeds. The found and coverage rates for shallower curves are pinned in the tests, so the limits stay visible: on a shallow curve `found` is rare, and a found range covers the truth less than 80% of the time.
 - **Diagnostics row.** Per tested sens value, in order of cm/360: throughput, corrections per flick, overshoot %, and click speed. Numbers only, each sens value with its own small mark, and the best highlighted.
 - **Actions.**
-  - `use`: sets aimver's cm/360 to the estimate. It asks nothing and is reversible in settings.
-  - `again`: a refinement session.
+  - `use`: on `found`, sets aimver's cm/360 to the estimate; on `flat`, to the kept or nearest value. Never on `edge`. It asks nothing and is reversible in settings.
+  - `again`: a refinement session, on `found`, and on an edge already at the 10 or 120 bound (where `continue` is not offered).
+  - `continue`: on `flat` (refine) and on an edge that can still move (the shifted follow-up).
+  - `reset`: clears every finder session and log, after any save still running.
 
 ### Storage
 
@@ -101,6 +107,7 @@ aimver is "Monkeytype for aim" and a sens finder. The finder gives a player one 
   - its per-block flick data (enough to refit and bootstrap);
   - its result.
 - **Logs.** Block logs are kept like run logs: those of the newest 5 sessions, pruned whole sessions at a time when a session is saved, from keys only.
+- **When.** Nothing is written during play. Once the last block is done the result is worked out, then the session record is written first and its logs after, so closing the tab during the log writes keeps the session. A session counts on the page only once its record is stored; a failed save still shows the result.
 - **Clearing.** A finder session can be cleared from the finder page with `reset` (*builder's call*).
 
 ### Copy and look

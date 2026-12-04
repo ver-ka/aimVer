@@ -49,3 +49,8 @@ export function verticalFovDeg(
   const half = (fov * Math.PI) / 360;
   return (2 * Math.atan(Math.tan(half) / refAspect) * 180) / Math.PI;
 }
+
+/** In-game sens as the app shows it: three decimals, trailing zeros trimmed. */
+export function formatSens(v: number): string {
+  return String(Number(v.toFixed(3)));
+}

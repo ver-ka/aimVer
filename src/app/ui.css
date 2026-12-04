@@ -342,7 +342,10 @@ input[aria-invalid='true'] { border-color: var(--red); outline: 1px solid var(--
 .fd-marks .fd-td.fd-best { border-radius: 6px 6px 0 0; }
 .fd-mark { display: block; width: 8px; border-radius: 2px; background: var(--line); }
 .fd-mark.fd-markbest { background: var(--blue); }
-.fd-flag { position: absolute; top: 7px; right: 3px; width: 5px; height: 5px; border-radius: 50%; background: var(--yellow); }
+.fd-flag { width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--yellow); flex: none; }
+.fd-pick { margin-right: 14px; font-size: 22px; font-weight: 400; vertical-align: 0.5em; }
+.fd-pick-keep { color: var(--green); }
+.fd-pick-nearest { color: var(--cyan); }
 .fd-pause { position: fixed; inset: 0; display: grid; place-items: center; background: var(--overlay-bg, rgba(33, 37, 43, 0.72)); }
 .fd-pausebox { text-align: center; }
 .fd-pausebox h1 { margin: 0 0 6px; font-size: 30px; font-weight: 500; color: var(--overlay-hi, var(--hi)); }
@@ -372,5 +375,6 @@ input[aria-invalid='true'] { border-color: var(--red); outline: 1px solid var(--
   .fd-th { padding-left: 8px; }
   .fd-th { flex-wrap: wrap; font-size: 12px; }
   .fd-td { padding: 6px 4px; }
-  .fd-flag { top: 3px; right: -1px; }
+  .fd-flag { margin-right: 3px; }
+  .fd-pick { font-size: 18px; margin-right: 10px; }
 }

@@ -27,10 +27,8 @@ export function formatCm360(v: number): string {
   return v.toFixed(1);
 }
 
-/** Three decimals, trailing zeros trimmed. */
-export function formatSens(v: number): string {
-  return String(Number(v.toFixed(3)));
-}
+/** Three decimals, trailing zeros trimmed (shared with the finder's in-game value). */
+export { formatSens } from '../../sens';
 
 /** Sets the game and the sens typed for it with the active mouse. The game's default fov is applied. */
 export function applyGameSens(s: Settings, gameId: string, sens: number): Settings {

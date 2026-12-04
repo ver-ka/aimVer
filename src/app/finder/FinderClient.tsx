@@ -8,16 +8,13 @@ import {
   FinderBlock,
   blockConfig,
   blockLabel,
-  estimate,
-  logIds,
   newProgress,
   nextPlan,
   planFor,
   pooledSessions,
   resultView,
-  sensRows,
-  sessionRecord,
   startView,
+  type SensRow,
   type FinderEstimate,
   type FinderProgress,
   type FinderStep,
@@ -43,6 +40,8 @@ import { Stage } from '../play/ui';
 import { setCm360 } from '../settings/logic';
 import { parseFinderMode, type FinderMode } from './mode';
 import { FinderPaused, FinderResult, FinderStart } from './views';
+import { SaveQueue, computeResult } from './finish';
+import type { Target } from '../../sim';
 
 // The sens finder page: the start screen, the session over the arena (warm-up, ten blind blocks with
 // countdowns, a pause on Esc or a lost lock), and the result. Sessions and block logs are saved in the
@@ -53,7 +52,7 @@ type View = 'start' | 'playing' | 'paused' | 'result';
 interface Shown {
   est: FinderEstimate | null;
   /** The finished session's own rows (its five values). */
-  rows: ReturnType<typeof sensRows>;
+  rows: SensRow[];
   sessions: number;
   ctx: PlayerContext;
 }
@@ -63,8 +62,12 @@ function readFinderMode(): FinderMode {
 }
 
 function playerOf(s: Settings): PlayerContext {
-  return { gameId: s.gameId, dpi: activeMouse(s).dpi };
+  return { gameId: s.gameId, dpi: activeMouse(s).dpi, cm360: s.cm360 };
 }
+
+const NO_TARGETS: readonly Target[] = [];
+/** Chrome refuses a new pointer lock for about a second after Esc releases one: resume is offered after this. */
+const RELOCK_MS = 1100;
 
 export default function FinderClient() {
   const [mode] = useState(readFinderMode);
@@ -88,6 +91,13 @@ export default function FinderClient() {
   const [shown, setShown] = useState<Shown | null>(null);
   const [used, setUsed] = useState(false);
   const [debug, setDebug] = useState(false);
+  /** The pause overlay takes a click (a new lock) only once the browser will grant it. */
+  const [canResume, setCanResume] = useState(false);
+  const saverRef = useRef<SaveQueue | null>(null);
+  const saver = (): SaveQueue => {
+    saverRef.current ??= new SaveQueue({ session: saveFinderSession, log: saveBlockLog, clear: clearFinder });
+    return saverRef.current;
+  };
 
   const showIdle = useCallback((arena: Arena) => {
     arena.setVerticalFov(runVerticalFov(getSettings()));
@@ -117,29 +127,21 @@ export default function FinderClient() {
     if (shell.current) shell.current.style.visibility = on ? 'visible' : 'hidden';
   };
 
-  /** Works out and shows the result, then saves the logs and the session. After play, never in a frame. */
-  const finish = useCallback(
-    async (progress: FinderProgress, s: Settings, before: FinderSession[]) => {
-      const mouse = activeMouse(s);
-      const meta = { id: crypto.randomUUID(), at: new Date().toISOString(), mouseId: mouse.id, dpi: mouse.dpi, gameId: s.gameId };
-      const rec = sessionRecord(progress, meta);
-      const pool = pooledSessions([...currentSessions(before), rec]);
-      let est: FinderEstimate | null = null;
-      try {
-        est = estimate(pool, { seed: rec.seed });
-      } catch {
-        est = null;
-      }
-      rec.result = est;
-      setShown({ est, rows: sensRows([rec]), sessions: pool.length, ctx: playerOf(s) });
-      setSessions([...before, rec]);
-      const ids = logIds(meta.id, progress.logs.length);
-      const logs = [saveBlockLog(ids.warmup, progress.warmupLog!), ...progress.logs.map((log, i) => saveBlockLog(ids.blocks[i], log!))];
-      await Promise.all(logs);
-      await saveFinderSession(rec);
-    },
-    [],
-  );
+  /**
+   * Works out and shows the result (after play, never in a frame), then saves the session, record first
+   * and logs after. The session counts on this page only once its record is stored.
+   */
+  const finish = useCallback(async (progress: FinderProgress, s: Settings, before: FinderSession[]) => {
+    const mouse = activeMouse(s);
+    const meta = { id: crypto.randomUUID(), at: new Date().toISOString(), mouseId: mouse.id, dpi: mouse.dpi, gameId: s.gameId };
+    const r = computeResult(progress, meta, currentSessions(before));
+    if (!r) {
+      setShown({ est: null, rows: [], sessions: 0, ctx: playerOf(s) });
+      return;
+    }
+    setShown({ est: r.est, rows: r.rows, sessions: r.pooled, ctx: playerOf(s) });
+    if (await saver().save(r.rec, progress)) setSessions((cur) => [...(cur ?? before), r.rec]);
+  }, []);
 
   const onEnd = useCallback(
     (end: FinderEnd, runId: number) => {
@@ -148,8 +150,16 @@ export default function FinderClient() {
       if (!e || e.runId !== runId || !play) return;
       e.running = null;
       if (end.kind === 'paused') {
+        // The arena behind the pause: no crosshair and no targets (the step starts over on a new seed).
+        if (crosshair.current) crosshair.current.style.visibility = 'hidden';
+        e.arena.setTargets(NO_TARGETS);
+        e.arena.render({ yaw: 0, pitch: 0 });
         setStep(end.step);
+        setCanResume(false);
         setView('paused');
+        setTimeout(() => {
+          if (engineRef.current === e) setCanResume(true);
+        }, RELOCK_MS);
         return;
       }
       showStage(false);
@@ -171,6 +181,7 @@ export default function FinderClient() {
       if (!els) return;
       const s = p.settings;
       const dpi = activeMouse(s).dpi;
+      if (crosshair.current) crosshair.current.style.visibility = '';
       setView('playing');
       e.running = startFinder(
         p.progress,
@@ -240,15 +251,16 @@ export default function FinderClient() {
     setView('start');
   }, [engineRef]);
 
+  // Waits for any save still running, so a session being written cannot come back after the reset.
   const onReset = useCallback(async () => {
-    await clearFinder();
-    setSessions([]);
+    await saver().reset();
+    setSessions(await listFinderSessions());
     setShown(null);
     setView('start');
   }, []);
 
   const onUse = useCallback(() => {
-    const cm = shown?.est && shown.est.state === 'found' ? resultView(shown.est, shown.rows, shown.ctx, shown.sessions).useCm360 : null;
+    const cm = shown?.est ? resultView(shown.est, shown.rows, shown.ctx, shown.sessions).useCm360 : null;
     if (cm === null) return;
     updateSettings((cur) => setCm360(cur, cm));
     setUsed(true);
@@ -300,7 +312,7 @@ export default function FinderClient() {
             </div>
           }
         >
-          {view === 'paused' && <FinderPaused place={place} ready={ready} onResume={() => void onResume()} onQuit={onQuit} />}
+          {view === 'paused' && <FinderPaused place={place} ready={ready && canResume} onResume={() => void onResume()} onQuit={onQuit} />}
         </Stage>
       </div>
     </>

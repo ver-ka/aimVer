@@ -113,10 +113,11 @@ function Rows({ rows }: { rows: readonly SensRowView[] }) {
   );
   return (
     <div className="fd-table" data-testid="finder-rows" style={{ ['--cols' as string]: rows.length }}>
-      <div className="fd-tr fd-marks" aria-hidden="true">
+      <div className="fd-tr fd-marks">
         <span className="fd-th" />
         {rows.map((r, i) => (
-          <span key={i} className="fd-td">
+          <span key={i} className={r.best ? 'fd-td fd-best' : 'fd-td'}>
+            {r.flagged && <i className="fd-flag" data-testid="finder-flag" />}
             <i className={r.best ? 'fd-mark fd-markbest' : 'fd-mark'} style={{ height: `${4 + Math.round(20 * r.mark)}px` }} />
           </span>
         ))}
@@ -126,7 +127,6 @@ function Rows({ rows }: { rows: readonly SensRowView[] }) {
         {rows.map((r, i) => (
           <span key={i} className={r.best ? 'fd-td fd-best' : 'fd-td'}>
             {r.cm}
-            {r.flagged && <i className="fd-flag" data-testid="finder-flag" />}
           </span>
         ))}
       </div>
@@ -175,8 +175,8 @@ export function FinderResult(props: {
             {v.edge}
           </span>
         )}
-        <span className="rv-len" data-testid="finder-sessions">
-          sessions {v.sessions}
+        <span className="rv-len" data-testid="finder-pooled">
+          pooled {v.sessions}
         </span>
       </header>
       <div className="fd-main">
@@ -184,8 +184,13 @@ export function FinderResult(props: {
           <div>
             <span className="rv-label">cm/360</span>
             {v.value !== null ? (
-              <b className="fd-big" data-testid="finder-value">
-                {v.value}
+              <b className="fd-big">
+                {v.pick && (
+                  <span className={`fd-pick fd-pick-${v.pick}`} data-testid="finder-pick">
+                    {v.pick}
+                  </span>
+                )}
+                <span data-testid="finder-value">{v.value}</span>
               </b>
             ) : v.bound ? (
               <b className="fd-big" data-testid="finder-bound">
@@ -194,18 +199,13 @@ export function FinderResult(props: {
             ) : (
               v.range && (
                 <b className="fd-big fd-bigrange">
-                  <Range r={v.range} testId="finder-range" />
+                  <Range r={v.range} testId="finder-range" /> <span className="fd-pct">80%</span>
                 </b>
               )
             )}
             {v.value !== null && v.range && (
               <span className="fd-ci">
                 <Range r={v.range} testId="finder-range" />
-                <span className="fd-pct">80%</span>
-              </span>
-            )}
-            {v.value === null && v.range && (
-              <span className="fd-ci">
                 <span className="fd-pct">80%</span>
               </span>
             )}
@@ -262,7 +262,7 @@ export function FinderResult(props: {
   );
 }
 
-/** Over the arena while paused: where the session stands, click to resume (the block starts over), quit. */
+/** Over the arena while paused: where the session stands, click to resume once a new lock can be had (the block starts over), quit. */
 export function FinderPaused(props: { place: string; ready: boolean; onResume: () => void; onQuit: () => void }) {
   return (
     <div data-testid="finder-paused" className="fd-pause" onClick={props.ready ? props.onResume : undefined} style={{ cursor: props.ready ? 'pointer' : 'default' }}>
@@ -271,8 +271,14 @@ export function FinderPaused(props: { place: string; ready: boolean; onResume: (
         <p className="fd-place" data-testid="finder-paused-place">
           {props.place}
         </p>
-        <p className="fd-resume">
-          <b>click</b> to resume
+        <p className="fd-resume" data-testid="finder-resume">
+          {props.ready ? (
+            <>
+              <b>click</b> to resume
+            </>
+          ) : (
+            '-'
+          )}
         </p>
         <button
           type="button"
