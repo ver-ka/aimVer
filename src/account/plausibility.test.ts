@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DRILL_IDS, CLUSTERS_CAP_MS, type RunLog } from '../sim';
+import { analyzeRun } from '../stats';
 import { beatsTopTooFar, inhuman, inhumanFrom, inputStats, type InputStats } from './plausibility';
 import { humanRun, perfectRun, runCfg } from './testing';
 
@@ -12,13 +13,14 @@ function kills(count: number, bare: readonly number[]): InputStats {
   return stats({ killTimes, killMs: killTimes.map(() => 300), moveTimes, moveSizes: moveTimes.map((_, i) => [i % 7, 3] as [number, number]) });
 }
 
-/** `log` with a missed click `afterMs` after each kill. */
-function withClicksAfterKills(log: RunLog, afterMs: number): RunLog {
+/** `log` with a missed click `afterMs` after each kill (the k-th, from 0, where `which(k)`). */
+function withClicksAfterKills(log: RunLog, afterMs: number, which: (k: number) => boolean = () => true): RunLog {
   const out: [number, number, number, number][] = [];
   const killed = new Set(inputStats(log).killTimes);
+  let k = 0;
   for (let i = 0; i < log.n; i++) {
     out.push([log.t[i], log.kind[i], log.dx[i], log.dy[i]]);
-    if (log.kind[i] === 1 && killed.has(log.t[i])) out.push([log.t[i] + afterMs, 1, 0, 0]);
+    if (log.kind[i] === 1 && killed.has(log.t[i]) && which(k++)) out.push([Math.round((log.t[i] + afterMs) * 1000) / 1000, 1, 0, 0]);
   }
   out.sort((a, b) => a[0] - b[0]);
   return {
@@ -98,10 +100,31 @@ describe('inputStats and inhuman on logs', { timeout: 30000 }, () => {
     expect(s.killMs.length).toBe(p.result.hits - 1);
     expect(s.killMs.every((ms) => ms === 300)).toBe(true);
     expect(inhuman(p.log)).toBeNull();
-    // A click 20 ms after each target appears, before the flick lands, is the first input.
-    const spray = withClicksAfterKills(p.log, 20);
-    expect(inputStats(spray).killMs.every((ms) => ms === 20)).toBe(true);
+    // A click 60 ms after each target appears, before the flick lands, is the first input.
+    const spray = withClicksAfterKills(p.log, 60);
+    expect(inputStats(spray).killMs.every((ms) => ms === 60)).toBe(true);
     expect(inhuman(spray)).toBe('reaction');
+    // From 50 ms on a click counts; under it, it is the hit's own press bouncing and is passed over.
+    expect(inputStats(withClicksAfterKills(p.log, 50)).killMs.every((ms) => ms === 50)).toBe(true);
+    const chatter = withClicksAfterKills(p.log, 49.999);
+    expect(inputStats(chatter).killMs.every((ms) => ms === 300)).toBe(true);
+    expect(inhuman(chatter)).toBeNull();
+  });
+
+  it('flicks: an honest run with switch chatter after most hits is not held', () => {
+    const run = humanRun(runCfg('flicks', 30000, 4), 4);
+    const chatter = withClicksAfterKills(run.log, 12, (k) => k % 4 !== 0);
+    expect(chatter.n - run.log.n).toBeGreaterThan(20);
+    expect(inhuman(chatter)).toBeNull();
+    // Without the chatter rule these would be most of the values, at 12 ms.
+    expect(inputStats(chatter).killMs).toEqual(inputStats(run.log).killMs);
+  });
+
+  it('takes the analysis verifyRun made instead of simulating again', () => {
+    const p = perfectRun(runCfg('gridshot', 30000, 50), 50);
+    const a = analyzeRun(p.log);
+    expect(inputStats(p.log, a)).toEqual(inputStats(p.log));
+    expect(inhuman(p.log, a)).toBe('reaction');
   });
 });
 

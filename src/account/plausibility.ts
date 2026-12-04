@@ -1,11 +1,13 @@
 import type { RunLog } from '../sim';
-import { analyzeRun } from '../stats';
+import { analyzeRun, type RunAnalysis } from '../stats';
 
 // Fixed checks that hold a verified run for the owner to look at: a log that does not look like a
 // person's hand, or a score far past the board's best. They catch a careless bot, not a careful one.
 
 /** A median kill time (flicks: time to the first click) under this, ms, is faster than a person. */
 export const REACTION_MS = 80;
+/** Flicks: a click this soon after a hit is the same press bouncing (a double tap, switch chatter), not a reaction to the next target. */
+export const CHATTER_MS = 50;
 /** The reaction check needs at least this many timed kills. */
 export const REACTION_MIN_KILLS = 10;
 /** This many kills in a row with no move before each is held. */
@@ -20,37 +22,41 @@ export type Inhuman = 'reaction' | 'no_input' | 'uniform';
 /**
  * - killTimes: every kill's time, ms, in order.
  * - killMs: per timed kill, how long it took. Flicks: from the target's appearance to the first
- *   click after it, hit or miss (the opening hit on the centre target left out). Other clicking
- *   drills: the gap since the previous kill or the run's start (a first kill at time 0 left out).
+ *   click after it, hit or miss, not counting a click under CHATTER_MS after the previous hit (the
+ *   opening hit on the centre target left out). Other clicking drills: the gap since the previous
+ *   kill or the run's start (a first kill at time 0 left out).
  *   Tracking: none.
  * - moveTimes, moveSizes: the log's move events, in order, and their [dx, dy] counts.
  */
 export interface InputStats { killTimes: number[]; killMs: number[]; moveTimes: number[]; moveSizes: [number, number][] }
 
-export function inputStats(log: RunLog): InputStats {
-  const a = analyzeRun(log);
+/** `analysis` must be analyzeRun(log) (verifyRun returns it), so the log is simulated once. */
+export function inputStats(log: RunLog, analysis?: RunAnalysis): InputStats {
+  const a = analysis ?? analyzeRun(log);
   const killTimes = a.kills.map((k) => k.t);
   let killMs: number[];
   if (a.drill === 'tracking') killMs = [];
   else if (a.drill === 'flicks') {
     // Each kill is a hit click, in order. A target appears flickMs before its kill (at the previous
-    // hit, or an expiry); its first click is the first one after the previous hit's click and not
-    // before that (a click at an expiry's time comes after it), the kill's own at the latest. Times
-    // are compared as spans back from the kill, as flickMs is measured, so the kill's own click
-    // gives flickMs exactly.
+    // hit, or an expiry); its first click is the first one after the previous hit's click, not before
+    // the appearance (a click at an expiry's time comes after it) and not chatter of the previous hit,
+    // the kill's own at the latest. Times are compared as spans back from the kill, as flickMs is
+    // measured, so the kill's own click gives flickMs exactly.
     killMs = [];
     let k = 0;
     let after = 0;
+    let prevHit = -Infinity;
     a.clicks.forEach((c, i) => {
       if (!c.hit) return;
       const kill = a.kills[k++];
       const flick = kill.flickMs;
       if (flick !== null) {
         let j = after;
-        while (kill.t - a.clicks[j].t > flick) j++;
+        while (j < i && (kill.t - a.clicks[j].t > flick || a.clicks[j].t - prevHit < CHATTER_MS)) j++;
         killMs.push(flick - (kill.t - a.clicks[j].t));
       }
       after = i + 1;
+      prevHit = c.t;
     });
   } else killMs = (a.kills.length > 0 && a.kills[0].t === 0 ? a.kills.slice(1) : a.kills).map((k) => k.gapMs);
   const moveTimes: number[] = [];
@@ -106,8 +112,9 @@ export function inhumanFrom(s: InputStats): Inhuman | null {
   return count >= UNIFORM_MIN_MOVES ? 'uniform' : null;
 }
 
-export function inhuman(log: RunLog): Inhuman | null {
-  return inhumanFrom(inputStats(log));
+/** `analysis` as for inputStats. */
+export function inhuman(log: RunLog, analysis?: RunAnalysis): Inhuman | null {
+  return inhumanFrom(inputStats(log, analysis));
 }
 
 /** Whether `score` beats a positive board top by more than HOLD_OVER_TOP times it. */

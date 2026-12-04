@@ -1,12 +1,13 @@
 import { CM360_MAX, CM360_MIN, DPI_MAX, DPI_MIN } from '../app/settings/bounds';
 import { degPerCount } from '../sens';
-import { DEFAULT_PARAMS, NO_MODIFIERS, RULES_VERSION, replay, resolveModifiers, resolveParams, type ClustersParams, type Modifiers, type RunConfig, type RunLog, type RunResult } from '../sim';
+import { DEFAULT_PARAMS, NO_MODIFIERS, RULES_VERSION, TICK_MS, resolveModifiers, resolveParams, type ClustersParams, type Modifiers, type RunConfig, type RunLog, type RunResult } from '../sim';
+import { analyzeRun, type RunAnalysis } from '../stats';
 import type { RunSummary } from '../store';
 import { isBoard } from './boards';
 
 // Whether a submitted run can rank: its summary and config are a board's unmodified default drill
-// (ineligible), its log is one a mouse could have made inside the run (badShape), and the log replays
-// to exactly the submitted numbers (verifyRun).
+// (ineligible), its log is one a mouse and a hand could have made inside the run (badShape), and the
+// log replays to exactly the submitted numbers (verifyRun).
 
 /** The most input events per second of the run, on average over the whole run. */
 export const EVENTS_PER_SEC_AVG = 8000;
@@ -14,9 +15,13 @@ export const EVENTS_PER_SEC_AVG = 8000;
 export const EVENTS_PER_SEC_PEAK = 16000;
 /** How far past the run's end the one event that ends it may be. */
 export const LATE_EVENT_MS = 1000;
+/** The most clicks per second of the run, on average over the whole run. No hand clicks faster for long. */
+export const CLICKS_PER_SEC_AVG = 20;
+/** The most clicks in any one second, [t, t + 1000). */
+export const CLICKS_PER_SEC_PEAK = 30;
 
 export type Ineligible = 'drill' | 'length' | 'params' | 'modifiers' | 'rules' | 'playlist' | 'sens';
-export type BadShape = 'arrays' | 'kind' | 'times' | 'late' | 'rate' | 'peak';
+export type BadShape = 'cfg' | 'arrays' | 'kind' | 'times' | 'late' | 'rate' | 'peak' | 'clicks';
 export interface Numbers { score: number; hits: number; shots: number; accuracy: number; endedAtMs: number }
 export type VerifyFailure = { kind: 'ineligible'; why: Ineligible } | { kind: 'shape'; why: BadShape } | { kind: 'mismatch'; submitted: Numbers; replayed: Numbers };
 
@@ -39,6 +44,17 @@ function noModifiers(cfg: RunConfig): boolean {
 }
 
 const within = (v: number, min: number, max: number): boolean => v >= min && v <= max;
+
+const CFG_KEYS: readonly string[] = ['drill', 'seed', 'durationMs', 'degPerCount', 'params', 'modifiers'] satisfies (keyof RunConfig)[];
+
+/** Whether more than `max` of the first `n` times fall in any [t, t + 1000); times non-decreasing. */
+function crowded(t: ArrayLike<number>, n: number, max: number): boolean {
+  for (let i = 0, j = 0; i < n; i++) {
+    while (j < n && t[j] < t[i] + 1000) j++;
+    if (j - i > max) return true;
+  }
+  return false;
+}
 
 /**
  * Why the run cannot rank, in this order, or null:
@@ -67,16 +83,21 @@ export function ineligible(summary: RunSummary, cfg: RunConfig): Ineligible | nu
 
 /**
  * What is wrong with the log's shape, in this order, or null:
+ * - cfg: a cfg key that is not a RunConfig's;
  * - arrays: n not a whole number, or a typed array shorter than n;
  * - kind: a kind other than 0 (move) or 1 (click), or a click with dx or dy not 0;
  * - times: one not finite, negative, or before the one before it;
  * - late: one past the end + LATE_EVENT_MS, or more than one at or after the end;
  * - rate: more than EVENTS_PER_SEC_AVG per second of the run;
- * - peak: more than EVENTS_PER_SEC_PEAK in any [t, t + 1000).
+ * - peak: more than EVENTS_PER_SEC_PEAK in any [t, t + 1000);
+ * - clicks: more than CLICKS_PER_SEC_AVG clicks per second of the run, or more than
+ *   CLICKS_PER_SEC_PEAK in any [t, t + 1000).
+ * Events after a drill's early end need the replay: verifyRun refuses them as `late`.
  */
 export function badShape(log: RunLog): BadShape | null {
   const { n, t, dx, dy, kind } = log;
   const end = log.cfg.durationMs;
+  if (!Object.keys(log.cfg).every((k) => CFG_KEYS.includes(k))) return 'cfg';
   if (!Number.isInteger(n) || n < 0 || t.length < n || dx.length < n || dy.length < n || kind.length < n) return 'arrays';
   for (let i = 0; i < n; i++) {
     const k = kind[i];
@@ -95,11 +116,11 @@ export function badShape(log: RunLog): BadShape | null {
     if (t[i] >= end && ++atEnd > 1) return 'late';
   }
   if (n > (EVENTS_PER_SEC_AVG * end) / 1000) return 'rate';
-  // Times are non-decreasing: for each start i, j runs to the first event at or past t[i] + 1000.
-  for (let i = 0, j = 0; i < n; i++) {
-    while (j < n && t[j] < t[i] + 1000) j++;
-    if (j - i > EVENTS_PER_SEC_PEAK) return 'peak';
-  }
+  if (crowded(t, n, EVENTS_PER_SEC_PEAK)) return 'peak';
+  const clicks: number[] = [];
+  for (let i = 0; i < n; i++) if (kind[i] === 1) clicks.push(t[i]);
+  if (clicks.length > (CLICKS_PER_SEC_AVG * end) / 1000) return 'clicks';
+  if (crowded(clicks, clicks.length, CLICKS_PER_SEC_PEAK)) return 'clicks';
   return null;
 }
 
@@ -112,23 +133,29 @@ const numbersOf = (r: Pick<RunResult, 'score' | 'hits' | 'shots' | 'accuracy' | 
 });
 
 /**
- * Ineligible, then a bad shape, then the replay: score, hits, shots and accuracy must be identical to
- * replay(log)'s, and the summary's end (endedAtMs, else durationMs) to the replay's. On success
- * `summary` is the submitted one with drill, durationMs and seed from the log's cfg, the numbers from
- * the replay, endedAtMs present exactly when the replay ended early, total (clusters only) from the
- * cfg's params, and no firstClusters.
+ * Ineligible, then a bad shape, then the replay (analyzeRun, whose result is replay(log)'s; its
+ * analysis is returned for the plausibility checks, so the log is simulated once). A drill that ended
+ * early must have no event after the one that ended it: one at or past the end's tick + TICK_MS is
+ * `late` (the session logs nothing after the ending event, which falls inside that tick). Then score,
+ * hits, shots and accuracy must be identical to the replay's, and the summary's end (endedAtMs, else
+ * durationMs) to the replay's. On success `summary` is the submitted one with drill, durationMs and
+ * seed from the log's cfg, the numbers from the replay, endedAtMs present exactly when the replay
+ * ended early, total (clusters only) from the cfg's params, and no firstClusters.
  */
 export function verifyRun(
   summary: RunSummary,
   log: RunLog,
-): { ok: true; summary: RunSummary; result: RunResult } | { ok: false; failure: VerifyFailure } {
+): { ok: true; summary: RunSummary; result: RunResult; analysis: RunAnalysis } | { ok: false; failure: VerifyFailure } {
   const cfg = log.cfg;
   const why = ineligible(summary, cfg);
   if (why) return { ok: false, failure: { kind: 'ineligible', why } };
   const shape = badShape(log);
   if (shape) return { ok: false, failure: { kind: 'shape', why: shape } };
 
-  const result = replay(log);
+  const analysis = analyzeRun(log);
+  const result = analysis.result;
+  const early = result.endedAtMs < cfg.durationMs;
+  if (early && log.n > 0 && log.t[log.n - 1] >= result.endedAtMs + TICK_MS) return { ok: false, failure: { kind: 'shape', why: 'late' } };
   const submitted = numbersOf({ ...summary, endedAtMs: summary.endedAtMs ?? summary.durationMs });
   const replayed = numbersOf(result);
   if ((Object.keys(replayed) as (keyof Numbers)[]).some((k) => submitted[k] !== replayed[k])) {
@@ -148,7 +175,7 @@ export function verifyRun(
   delete verified.endedAtMs;
   delete verified.total;
   delete verified.firstClusters;
-  if (result.endedAtMs < cfg.durationMs) verified.endedAtMs = result.endedAtMs;
+  if (early) verified.endedAtMs = result.endedAtMs;
   if (cfg.drill === 'clusters') verified.total = resolveParams('clusters', cfg.params as Partial<ClustersParams>).total;
-  return { ok: true, summary: verified, result };
+  return { ok: true, summary: verified, result, analysis };
 }

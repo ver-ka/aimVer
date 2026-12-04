@@ -1,17 +1,34 @@
 import { describe, expect, it } from 'vitest';
 import { analyzeRun } from '../stats';
 import { degPerCount } from '../sens';
-import { replay, resolveParams, type DrillId, type RunConfig, type RunLog } from '../sim';
+import { mulberry32, replay, resolveParams, type DrillId, type RunConfig, type RunLog } from '../sim';
 import { BOARDS } from './boards';
+import { inhuman } from './plausibility';
+import { parseRunSummary } from './summary';
 import { badShape, ineligible, verifyRun, type VerifyFailure } from './verify';
 import { humanRun, perfectRun, runCfg, summaryFor } from './testing';
 
-/** A log of `times` alternating move and click, under cfg. */
-function logAt(cfg: RunConfig, times: ArrayLike<number>): RunLog {
+/** A log of `times` under cfg: moves of no counts, or clicks where `click(i)`. */
+function logAt(cfg: RunConfig, times: ArrayLike<number>, click: (i: number) => boolean = () => false): RunLog {
   const n = times.length;
   const kind = new Uint8Array(n);
-  for (let i = 0; i < n; i++) kind[i] = i % 2;
+  for (let i = 0; i < n; i++) kind[i] = click(i) ? 1 : 0;
   return { cfg, n, t: Float64Array.from(times), dx: new Int32Array(n), dy: new Int32Array(n), kind };
+}
+
+/** `count` times from `from`, evenly over `span` ms (the last at from + span), on the microsecond grid. */
+const spread = (count: number, from: number, span: number): number[] =>
+  Array.from({ length: count }, (_, i) => Math.round((from + (count === 1 ? 0 : (i * span) / (count - 1))) * 1000) / 1000);
+
+/** `log` with a move of no counts appended at `t`. */
+function withMoveAt(log: RunLog, t: number): RunLog {
+  const grow = <A extends Float64Array | Int32Array | Uint8Array>(a: A, v: number): A => {
+    const out = new (a.constructor as new (n: number) => A)(log.n + 1);
+    out.set(a.subarray(0, log.n));
+    out[log.n] = v;
+    return out;
+  };
+  return { cfg: log.cfg, n: log.n + 1, t: grow(log.t, t), dx: grow(log.dx, 0), dy: grow(log.dy, 0), kind: grow(log.kind, 0) };
 }
 
 function failure(r: ReturnType<typeof verifyRun>): VerifyFailure | null {
@@ -27,6 +44,10 @@ function honest(drill: DrillId, ms: number): ReturnType<typeof humanRun> {
   return run;
 }
 
+// Clusters cleared early: a perfect run at 120 ms a kill, built once.
+let clearedRun: ReturnType<typeof perfectRun> | undefined;
+const cleared = (): ReturnType<typeof perfectRun> => (clearedRun ??= perfectRun(runCfg('clusters', 120000, 5), 120));
+
 describe('verifyRun: honest runs', { timeout: 30000 }, () => {
   it.each(BOARDS.map((b) => [b.drill, b.durationMs] as const))('%s %i verifies with the replayed numbers', (drill, ms) => {
     const run = honest(drill, ms);
@@ -35,12 +56,13 @@ describe('verifyRun: honest runs', { timeout: 30000 }, () => {
     if (!r.ok) return;
     const res = replay(run.log);
     expect(r.result).toEqual(res);
+    expect(r.analysis.result).toBe(r.result);
     expect(r.summary).toMatchObject({ drill, durationMs: ms, seed: 11, score: res.score, hits: res.hits, shots: res.shots, accuracy: res.accuracy });
     expect('endedAtMs' in r.summary).toBe(res.endedAtMs < ms);
   });
 
   it('clusters cleared early verifies with endedAtMs set, under the cap, and total recomputed', () => {
-    const run = perfectRun(runCfg('clusters', 120000, 5), 120);
+    const run = cleared();
     const r = verifyRun(summaryFor(run, { total: 99 }), run.log);
     expect(failure(r)).toBeNull();
     if (!r.ok) return;
@@ -90,13 +112,24 @@ describe('verifyRun: refused', { timeout: 30000 }, () => {
 
   it('endedAtMs must be the replay’s exactly when it ended early (S5)', () => {
     expect(failure(verifyRun({ ...s, endedAtMs: 29000 }, run.log))).toMatchObject({ kind: 'mismatch', submitted: { endedAtMs: 29000 }, replayed: { endedAtMs: 30000 } });
-    const early = perfectRun(runCfg('clusters', 120000, 5), 120);
+    const early = cleared();
     const es = summaryFor(early);
     const end = es.endedAtMs!;
     expect(failure(verifyRun({ ...es, endedAtMs: end + 2 }, early.log))?.kind).toBe('mismatch');
     const noEnd = { ...es };
     delete noEnd.endedAtMs;
     expect(failure(verifyRun(noEnd, early.log))).toMatchObject({ kind: 'mismatch', submitted: { endedAtMs: 120000 }, replayed: { endedAtMs: end } });
+  });
+
+  it('an event after a drill ended early is late; one inside the ending tick is not', () => {
+    const run = cleared();
+    const s = summaryFor(run);
+    const last = run.log.t[run.log.n - 1];
+    expect(last).toBeGreaterThanOrEqual(s.endedAtMs!);
+    expect(last).toBeLessThan(s.endedAtMs! + 2);
+    expect(failure(verifyRun(s, withMoveAt(run.log, s.endedAtMs! + 2)))).toEqual({ kind: 'shape', why: 'late' });
+    expect(failure(verifyRun(s, withMoveAt(run.log, 60000)))).toEqual({ kind: 'shape', why: 'late' });
+    expect(failure(verifyRun(s, withMoveAt(run.log, s.endedAtMs! + 1.999)))).toBeNull();
   });
 
   it('ineligible runs, each for its reason', () => {
@@ -106,6 +139,12 @@ describe('verifyRun: refused', { timeout: 30000 }, () => {
     expect(why(s, withCfg({ params: undefined }))).toEqual({ kind: 'ineligible', why: 'params' });
     expect(why(s, withCfg({ modifiers: { suddenDeath: true } }))).toEqual({ kind: 'ineligible', why: 'modifiers' });
     expect(why({ ...s, rules: 4 }, run.log)).toEqual({ kind: 'ineligible', why: 'rules' });
+    // An older local summary without rules parses (history) but never verifies.
+    const noRules: Record<string, unknown> = { ...s };
+    delete noRules.rules;
+    const parsed = parseRunSummary(noRules);
+    expect(parsed).not.toBeNull();
+    expect(why(parsed!, run.log)).toEqual({ kind: 'ineligible', why: 'rules' });
     expect(why({ ...s, playlistId: 'p' }, run.log)).toEqual({ kind: 'ineligible', why: 'playlist' });
     expect(why({ ...s, durationMs: 10000 }, withCfg({ durationMs: 10000 }))).toEqual({ kind: 'ineligible', why: 'length' });
     expect(why({ ...s, durationMs: 15000 }, run.log)).toEqual({ kind: 'ineligible', why: 'length' });
@@ -113,7 +152,7 @@ describe('verifyRun: refused', { timeout: 30000 }, () => {
     expect(why({ ...s, seed: s.seed + 1 }, run.log)).toEqual({ kind: 'ineligible', why: 'drill' });
     expect(why({ ...s, drill: 'flicks' }, run.log)).toEqual({ kind: 'ineligible', why: 'drill' });
 
-    const c = perfectRun(runCfg('clusters', 120000, 5), 120);
+    const c = cleared();
     const cl = { ...c.log, cfg: { ...c.log.cfg, params: { ...c.log.cfg.params, perWave: 10 } as unknown as RunConfig['params'] } };
     expect(why(summaryFor(c), cl)).toEqual({ kind: 'ineligible', why: 'params' });
   });
@@ -182,11 +221,17 @@ describe('badShape', { timeout: 30000 }, () => {
     expect(badShape({ ...log, n: 1.5 })).toBe('arrays');
   });
 
+  it('cfg: a key a RunConfig does not have', () => {
+    expect(badShape(logAt({ ...cfg60, modifiers: {} }, [1]))).toBeNull();
+    expect(badShape(logAt({ ...cfg60, extra: 1 } as RunConfig, [1]))).toBe('cfg');
+  });
+
   it('kind: other than 0 or 1, or a click that moves', () => {
     const log = logAt(cfg60, [1, 2, 3]);
     log.kind[2] = 2;
     expect(badShape(log)).toBe('kind');
-    const click = logAt(cfg60, [1, 2, 3]);
+    const click = logAt(cfg60, [1, 2, 3], (i) => i === 1);
+    expect(badShape(click)).toBeNull();
     click.dx[1] = 1;
     expect(badShape(click)).toBe('kind');
   });
@@ -221,13 +266,28 @@ describe('badShape', { timeout: 30000 }, () => {
     expect(badShape(burst(16001, 1000))).toBeNull();
   });
 
-  it('checks in order arrays, kind, times, late, rate, peak', () => {
+  it('clicks: more than 20 a second over the run, or more than 30 in any [t, t + 1000)', () => {
+    const cfg = runCfg('gridshot', 15000, 1);
+    const clicks = (times: number[]) => logAt(cfg, times, () => true);
+    expect(badShape(clicks(spread(300, 0, 14999)))).toBeNull();
+    expect(badShape(clicks(spread(301, 0, 14999)))).toBe('clicks');
+    expect(badShape(clicks(spread(30, 5000, 999.999)))).toBeNull();
+    expect(badShape(clicks(spread(31, 5000, 999.999)))).toBe('clicks');
+    expect(badShape(clicks(spread(31, 5000, 1000)))).toBeNull();
+    // Moves do not count toward it.
+    expect(badShape(logAt(cfg, spread(31, 5000, 999.999), (i) => i < 30))).toBeNull();
+  });
+
+  it('checks in order cfg, arrays, kind, times, late, rate, peak, clicks', () => {
     const log = logAt(cfg60, [3, 2, 70000]);
     log.kind[0] = 5;
     expect(badShape(log)).toBe('kind');
     expect(badShape({ ...log, n: 4 })).toBe('arrays');
+    expect(badShape({ ...log, n: 4, cfg: { ...cfg60, extra: 1 } as RunConfig })).toBe('cfg');
     log.kind[0] = 0;
     expect(badShape(log)).toBe('times');
+    const busy = logAt(runCfg('gridshot', 15000, 1), spread(16001, 0, 999), () => true);
+    expect(badShape(busy)).toBe('peak');
   });
 
   it('verifyRun refuses a bad shape before replaying', () => {
@@ -235,5 +295,39 @@ describe('badShape', { timeout: 30000 }, () => {
     const log = { ...run.log, t: run.log.t.slice() };
     log.t[5] = log.t[4] - 1;
     expect(failure(verifyRun(summaryFor(run), log))).toEqual({ kind: 'shape', why: 'times' });
+  });
+});
+
+describe('cost of a maximal legal log', { timeout: 60000 }, () => {
+  it('a clusters log at every budget verifies and is checked for plausibility in under 1 s', () => {
+    // 8000 events a second over the 120 s cap, 20 of them clicks a second, moves of up to 3 counts.
+    const ms = 120000;
+    const n = (8000 * ms) / 1000;
+    const clicks = (20 * ms) / 1000;
+    const every = n / clicks;
+    const rand = mulberry32(7);
+    const t = new Float64Array(n);
+    const dx = new Int32Array(n);
+    const dy = new Int32Array(n);
+    const kind = new Uint8Array(n);
+    for (let i = 0; i < n; i++) {
+      t[i] = Math.round((i * ms * 1000) / n) / 1000;
+      if (i % every === every - 1) kind[i] = 1;
+      else {
+        dx[i] = Math.floor(rand() * 7) - 3;
+        dy[i] = Math.floor(rand() * 7) - 3;
+      }
+    }
+    const log: RunLog = { cfg: runCfg('clusters', ms, 9), n, t, dx, dy, kind };
+    expect(badShape(log)).toBeNull();
+    const s = summaryFor({ log, result: replay(log) });
+
+    const t0 = performance.now();
+    const r = verifyRun(s, log);
+    const held = r.ok ? inhuman(log, r.analysis) : 'failed';
+    const done = performance.now();
+    expect(failure(r)).toBeNull();
+    expect(held).toBeNull();
+    expect(done - t0).toBeLessThan(1000);
   });
 });

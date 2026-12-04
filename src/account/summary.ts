@@ -1,7 +1,8 @@
 import { DRILL_IDS, type DrillId } from '../sim';
 import type { RunSummary } from '../store';
 
-const MOUSE_NAME_MAX = 64;
+/** mouseId, mouseName and playlistId. */
+const NAME_MAX = 64;
 const GAME_ID_MAX = 32;
 /** Lowercase, as crypto.randomUUID makes them and Postgres returns them, so one run has one id. */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -9,29 +10,38 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const str = (v: unknown, max = Infinity): v is string => typeof v === 'string' && v.length <= max;
 
+/** Whether `at` is a time exactly as toISOString writes it. */
+function isoTime(at: string): boolean {
+  const ms = Date.parse(at);
+  return Number.isFinite(ms) && new Date(ms).toISOString() === at;
+}
+
 /**
  * A run summary from untrusted input (a submission, a pulled row), or null. Every field is
- * type-checked: id a lowercase UUID, `at` a date string, drill a drill id, numbers finite, mouseName
- * at most 64 and gameId at most 32 characters (or null). The optional playlistId, endedAtMs and total
- * are left out when absent or null and refused when of another type. Unknown keys and
- * `firstClusters` (set only when read from the local store) are dropped.
+ * type-checked: id a lowercase UUID, `at` exactly a toISOString time, drill a drill id, numbers
+ * finite, mouseId, mouseName and playlistId at most 64 and gameId at most 32 characters (or null).
+ * The optional playlistId, endedAtMs and total, and rules, are left out when absent or null and
+ * refused when of another type: summaries saved before RULES_VERSION existed lack rules, and the
+ * stores read such a run as one of older rules (isCurrentRun is false, verifyRun refuses it).
+ * Unknown keys and `firstClusters` (set only when read from the local store) are dropped.
  */
 export function parseRunSummary(v: unknown): RunSummary | null {
   if (typeof v !== 'object' || v === null || Array.isArray(v)) return null;
   const r = v as Record<string, unknown>;
-  const { id, at, drill, mouseId, mouseName, gameId, raw, playlistId, endedAtMs, total } = r;
+  const { id, at, drill, mouseId, mouseName, gameId, raw, rules, playlistId, endedAtMs, total } = r;
   if (!str(id) || !UUID.test(id)) return null;
-  if (!str(at) || !Number.isFinite(Date.parse(at))) return null;
+  if (!str(at) || !isoTime(at)) return null;
   if (!DRILL_IDS.includes(drill as DrillId)) return null;
-  for (const k of ['durationMs', 'seed', 'score', 'hits', 'shots', 'accuracy', 'dpi', 'cm360', 'rules'] as const) if (!num(r[k])) return null;
-  if (!str(mouseId) || !str(mouseName, MOUSE_NAME_MAX)) return null;
+  for (const k of ['durationMs', 'seed', 'score', 'hits', 'shots', 'accuracy', 'dpi', 'cm360'] as const) if (!num(r[k])) return null;
+  if (!str(mouseId, NAME_MAX) || !str(mouseName, NAME_MAX)) return null;
   if (gameId !== null && !str(gameId, GAME_ID_MAX)) return null;
   if (typeof raw !== 'boolean') return null;
   const absent = (x: unknown) => x === undefined || x === null;
-  if (!absent(playlistId) && !str(playlistId)) return null;
+  if (!absent(rules) && !num(rules)) return null;
+  if (!absent(playlistId) && !str(playlistId, NAME_MAX)) return null;
   if (!absent(endedAtMs) && !num(endedAtMs)) return null;
   if (!absent(total) && !num(total)) return null;
-  return {
+  const out = {
     id,
     at,
     drill: drill as DrillId,
@@ -47,9 +57,11 @@ export function parseRunSummary(v: unknown): RunSummary | null {
     cm360: r.cm360 as number,
     gameId,
     raw,
-    rules: r.rules as number,
+    ...(absent(rules) ? {} : { rules: rules as number }),
     ...(absent(playlistId) ? {} : { playlistId: playlistId as string }),
     ...(absent(endedAtMs) ? {} : { endedAtMs: endedAtMs as number }),
     ...(absent(total) ? {} : { total: total as number }),
   };
+  // RunSummary types rules as always present; stored summaries from before it existed lack it.
+  return out as RunSummary;
 }

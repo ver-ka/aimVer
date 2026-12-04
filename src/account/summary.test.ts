@@ -29,11 +29,30 @@ describe('parseRunSummary', () => {
     expect(parseRunSummary({ ...s, drill: 'aimlab' })).toBeNull();
     expect(parseRunSummary({ ...s, raw: 1 })).toBeNull();
     expect(parseRunSummary({ ...s, at: 'yesterday' })).toBeNull();
+    expect(parseRunSummary({ ...s, at: '2026-12-04T10:00:00Z' })).toBeNull();
+    expect(parseRunSummary({ ...s, at: '2026-12-04T10:00:00.000+00:00' })).toBeNull();
+    expect(parseRunSummary({ ...s, at: '2026-12-04' })).toBeNull();
+    expect(parseRunSummary({ ...s, at: '2026-02-30T10:00:00.000Z' })).toBeNull();
+    expect(parseRunSummary({ ...s, at: '2026-12-04T10:00:00.000Z' })).not.toBeNull();
+    expect(parseRunSummary({ ...s, mouseId: 'i'.repeat(64) })).not.toBeNull();
+    expect(parseRunSummary({ ...s, mouseId: 'i'.repeat(65) })).toBeNull();
+    expect(parseRunSummary({ ...s, playlistId: 'p'.repeat(64) })).not.toBeNull();
+    expect(parseRunSummary({ ...s, playlistId: 'p'.repeat(65) })).toBeNull();
+    expect(parseRunSummary({ ...s, rules: '5' })).toBeNull();
     expect(parseRunSummary({ ...s, endedAtMs: '9000' })).toBeNull();
     expect(parseRunSummary({ ...s, playlistId: 3 })).toBeNull();
     expect(parseRunSummary(null)).toBeNull();
     expect(parseRunSummary([s])).toBeNull();
     expect(parseRunSummary('x')).toBeNull();
+  });
+
+  it('a summary saved before rules existed parses without it, as the store holds it', () => {
+    const old: Record<string, unknown> = { ...s };
+    delete old.rules;
+    const out = parseRunSummary(old);
+    expect(out).toEqual(old);
+    expect(out && 'rules' in out).toBe(false);
+    expect(parseRunSummary({ ...s, rules: null })).toEqual(old);
   });
 
   it('drops unknown keys and firstClusters; a null optional field is absent', () => {
