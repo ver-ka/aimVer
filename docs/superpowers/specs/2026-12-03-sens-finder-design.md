@@ -81,8 +81,8 @@ aimver is "Monkeytype for aim" and a sens finder. The finder gives a player one 
 - **Result states**, checked in this order:
   - **Edge.** The 50th percentile is past an edge. Shows `edge` with `slower` or `faster`, plus a `continue` that runs the shifted follow-up (not offered when the edge is already at the 10 or 120 bound).
   - **Flat.** The 10th or 90th percentile is past an edge, or the 10th–90th range is wider than ±25% of the 50th. Shows `flat`, the range (an end past an edge shows as the tested bound with an open mark), and `continue` to refine.
-  - **Found.** Otherwise. `34.0 cm/360` big (the bootstrap 50th percentile), `31.5 – 37.0` and `80%` small, with the in-game value for the player's game and its range in the same style as the existing sens display.
-- **Recovery bar (tested).** A known peak with noise and drift gives `found` with the truth inside the range in most seeds. A curve with no peak is never `found`. A peak beyond an end gives `edge` towards it in most seeds.
+  - **Found.** Otherwise, and at least 95% of refits peak inside the tested range (else `flat`). `34.0 cm/360` big (the bootstrap 50th percentile), `31.5 – 37.0` and `80%` small, with the in-game value for the player's game and its range in the same style as the existing sens display.
+- **Recovery bar (tested).** A known peak with noise and drift gives `found` with the truth inside the range in most seeds. A curve with no peak is `found` in under 5% of seeds (measured 3.5% of 200; "never" is not reachable with honest noise, and 95% keeps a true peak found about 90% of the time). A peak beyond an end gives `edge` towards it in most seeds.
 - **Diagnostics row.** Per tested sens value, in order of cm/360: throughput, corrections per flick, overshoot %, and click speed. Numbers only, each sens value with its own small mark, and the best highlighted.
 - **Actions.**
   - `use`: sets aimver's cm/360 to the estimate. It asks nothing and is reversible in settings.
