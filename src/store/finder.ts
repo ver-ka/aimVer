@@ -185,6 +185,36 @@ export function listFinderSessions(): Promise<FinderSession[]> {
   });
 }
 
+/** Writes sessions pulled from the account: an id already stored is left alone, and no block log is pruned. */
+export function putFinderSessions(list: readonly FinderSession[]): Promise<boolean> {
+  if (list.length === 0) return Promise.resolve(true);
+  return inTx([SESSIONS], async (tx) => {
+    const sessions = tx.objectStore(SESSIONS);
+    const stored = new Set(await wrap(sessions.getAllKeys()));
+    for (const s of list) {
+      if (stored.has(s.id)) continue;
+      stored.add(s.id);
+      sessions.put(s);
+    }
+  });
+}
+
+/** Removes these sessions and their block logs (warm-up and blocks); an id not stored is ignored. */
+export function deleteFinderSessions(ids: readonly string[]): Promise<boolean> {
+  if (ids.length === 0) return Promise.resolve(true);
+  return inTx([SESSIONS, BLOCK_LOGS], async (tx) => {
+    const sessions = tx.objectStore(SESSIONS);
+    const logs = tx.objectStore(BLOCK_LOGS);
+    const found = (await Promise.all(ids.map((id) => wrap(sessions.get(id))))) as (FinderSession | undefined)[];
+    for (const s of found) {
+      if (s === undefined) continue;
+      sessions.delete(s.id);
+      if (s.warmupLogId) logs.delete(s.warmupLogId);
+      for (const b of s.blocks ?? []) if (b.logId) logs.delete(b.logId);
+    }
+  });
+}
+
 /** Removes every finder session and block log (the finder page's `reset`). */
 export function clearFinder(): Promise<boolean> {
   return inTx([SESSIONS, BLOCK_LOGS], (tx) => {

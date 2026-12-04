@@ -4,7 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FIRST_CLUSTERS_KEYS } from '../preset';
 import { CLUSTERS_CAP_MS, DEFAULT_PARAMS, RULES_VERSION, type RunLog } from '../sim';
 import { OPEN_ATTEMPTS } from './db';
-import { MAX_LOGS, OPEN_TIMEOUT_MS, bestScore, getLog, isCurrentRun, listRuns, saveRun, scoredAsClusters, type RunSummary } from './history';
+import { FINDER_DB, deleteFinderSessions, listFinderSessions, putFinderSessions, saveBlockLog, type FinderSession } from './finder';
+import { MAX_LOGS, OPEN_TIMEOUT_MS, bestScore, getLog, isCurrentRun, listRuns, putSummaries, saveRun, scoredAsClusters, type RunSummary } from './history';
+import { putPlaylists, type PlaylistResult } from './playlists';
 
 function summary(i: number, over: Partial<RunSummary> = {}): RunSummary {
   return {
@@ -321,5 +323,73 @@ describe("clusters runs under clusters' first rules", () => {
     const runs = await listRuns();
     expect(runs.every((r) => r.firstClusters === undefined)).toBe(true);
     expect(await bestScore('gridshot', 30000)).toBe(7);
+  });
+});
+
+describe('pulled summaries (putSummaries)', () => {
+  let factory: IDBFactory;
+  beforeEach(() => {
+    factory = new IDBFactory();
+    vi.stubGlobal('indexedDB', factory);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('adds new ids, never overwrites a stored one, and leaves its log in place', async () => {
+    const mine = summary(1);
+    await saveRun(mine, log(3));
+    expect(await putSummaries([summary(1, { score: 9999 }), summary(2), summary(3)])).toBe(true);
+    const runs = await listRuns();
+    expect(runs.map((r) => r.id)).toEqual(['run-003', 'run-002', 'run-001']);
+    expect(runs.find((r) => r.id === 'run-001')).toEqual(mine);
+    expect((await getLog('run-001'))!.n).toBe(3);
+    expect(await getLog('run-002')).toBeNull();
+  });
+
+  it('a pulled clusters summary with no log is still listed', async () => {
+    const pulled = summary(1, { id: 'pulled-c', drill: 'clusters', durationMs: CLUSTERS_CAP_MS, endedAtMs: 34300, total: 150, hits: 150, shots: 151, score: 1152 });
+    expect(await putSummaries([pulled])).toBe(true);
+    expect(await listRuns()).toEqual([pulled]);
+    expect(await bestScore('clusters', CLUSTERS_CAP_MS)).toBe(1152);
+  });
+
+  it('an empty list writes nothing and succeeds', async () => {
+    expect(await putSummaries([])).toBe(true);
+    expect(await listRuns()).toEqual([]);
+  });
+
+  it('pulled summaries newer than every local run do not push the local logs out', async () => {
+    for (let i = 1; i <= 3; i++) await saveRun(summary(i), log(2));
+    await putSummaries(Array.from({ length: MAX_LOGS }, (_, k) => summary(1000 + k)));
+    await saveRun(summary(2000), log(2));
+    for (const id of ['run-001', 'run-002', 'run-003', 'run-2000']) expect(await getLog(id)).not.toBeNull();
+  });
+
+  it('degrades without indexedDB', async () => {
+    vi.stubGlobal('indexedDB', { open: () => { throw new Error('no db'); } });
+    expect(await putSummaries([summary(1)])).toBe(false);
+  });
+
+  it('after every pull write, aimver is still at version 2', async () => {
+    const at = summary(1).at;
+    const play: PlaylistResult = {
+      id: 'pl', at, rules: RULES_VERSION, presetId: 'p', presetHash: 'h', presetName: 'p', preset: { id: 'p', name: 'p', steps: [], createdAt: at, updatedAt: at },
+      seed: 1, steps: [{ runId: 'run-001', drill: 'gridshot', plannedMs: 30000, endedAtMs: 30000, score: 1, hits: 1, shots: 1, accuracy: 1 }],
+      mouseId: 'm', mouseName: 'mouse', dpi: 800, cm360: 34, gameId: null, raw: true,
+    };
+    const session: FinderSession = {
+      id: 'fs', at, rules: 2, seed: 1, centre: 34, ratio: 1.24, values: [34], order: [0], warmupLogId: 'fs-w', blocks: [],
+      result: null, mouseId: 'm', dpi: 800, raw: true, gameId: null,
+    };
+    expect(await putSummaries([summary(1)])).toBe(true);
+    expect(await putPlaylists([play])).toBe(true);
+    expect(await putFinderSessions([session])).toBe(true);
+    expect(await saveBlockLog('fs-w', { cfg: { seed: 1 } as never, n: 0, t: new Float64Array(0), dx: new Int32Array(0), dy: new Int32Array(0), kind: new Uint8Array(0) })).toBe(true);
+    expect(await deleteFinderSessions(['fs'])).toBe(true);
+    expect(await listFinderSessions()).toEqual([]);
+    const dbs = await factory.databases();
+    expect(dbs.find((d) => d.name === 'aimver')?.version).toBe(2);
+    expect(dbs.find((d) => d.name === FINDER_DB)?.version).toBe(1);
   });
 });

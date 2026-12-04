@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from 'react';
 import { PRESETS_KEY, loadPresets, savePresets } from '../../../store';
 import type { Preset } from '../../../preset';
+import { emitLocal } from '../../../sync/hooks';
 
 // One shared copy of the player's presets so the list and the editor agree. Storage does not exist during
 // server rendering, so the server snapshot is null and consumers show a dash until mounted.
@@ -35,6 +36,19 @@ function snapshot(): Preset[] {
 }
 
 /**
+ * Saves `next` as the list and tells subscribers; with `emit`, also the sync engine. Presets taken
+ * from the account never emit (preflight S10). A refused write changes nothing; returns whether the
+ * list was stored.
+ */
+function commit(next: Preset[], { emit }: { emit: boolean }): boolean {
+  if (!savePresets(next)) return false;
+  current = next;
+  for (const l of listeners) l();
+  if (emit) emitLocal({ kind: 'presets' });
+  return true;
+}
+
+/**
  * Applies a pure update to the stored list and saves immediately. A refused update (same list) or a refused
  * write changes nothing; returns whether the new list was stored.
  */
@@ -42,10 +56,12 @@ export function updatePresets(fn: (list: readonly Preset[]) => Preset[]): boolea
   const cur = snapshot();
   const next = fn(cur);
   if (next === cur) return false;
-  if (!savePresets(next)) return false;
-  current = next;
-  for (const l of listeners) l();
-  return true;
+  return commit(next, { emit: true });
+}
+
+/** Takes the list merged from the account (mergePresets): saved and shared as updatePresets does, never sent back. */
+export function replacePresets(list: readonly Preset[]): boolean {
+  return commit([...list], { emit: false });
 }
 
 /** The player's presets, or null before mount. */

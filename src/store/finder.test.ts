@@ -11,8 +11,10 @@ import {
   SESSIONS,
   clearFinder,
   currentSessions,
+  deleteFinderSessions,
   getBlockLog,
   listFinderSessions,
+  putFinderSessions,
   saveBlockLog,
   saveFinderSession,
   type FinderSession,
@@ -194,5 +196,53 @@ describe('finder store', () => {
     expect(await saveFinderSession(session(1))).toBe(false);
     expect(await listFinderSessions()).toEqual([]);
     expect(await getBlockLog('b-1')).toBeNull();
+  });
+});
+
+describe('pulled finder sessions', () => {
+  beforeEach(() => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('putFinderSessions adds new ids and leaves an existing one alone', async () => {
+    await saveFinderSession(session(1));
+    expect(await putFinderSessions([session(1, { centre: 99 }), session(2)])).toBe(true);
+    expect(await listFinderSessions()).toEqual([session(1), session(2)]);
+  });
+
+  it('putFinderSessions prunes no block logs', async () => {
+    for (let i = 1; i <= MAX_FINDER_LOG_SESSIONS; i++) {
+      await saveBlockLog(`fs-${i}-b0`, blockLog(2, i));
+      await saveFinderSession(session(i));
+    }
+    await putFinderSessions([10, 11, 12].map((i) => session(i)));
+    for (let i = 1; i <= MAX_FINDER_LOG_SESSIONS; i++) expect(await getBlockLog(`fs-${i}-b0`)).not.toBeNull();
+  });
+
+  it('deleteFinderSessions removes the sessions and their block logs, and no others', async () => {
+    for (const i of [1, 2, 3]) {
+      await saveBlockLog(`fs-${i}-w`, blockLog(2, i));
+      await saveBlockLog(`fs-${i}-b0`, blockLog(2, i));
+      await saveFinderSession(session(i));
+    }
+    await saveBlockLog('next-b0', blockLog(2));
+    expect(await deleteFinderSessions([session(1).id, session(3).id, 'never-stored'])).toBe(true);
+    expect((await listFinderSessions()).map((s) => s.id)).toEqual([session(2).id]);
+    for (const i of [1, 3]) {
+      expect(await getBlockLog(`fs-${i}-w`)).toBeNull();
+      expect(await getBlockLog(`fs-${i}-b0`)).toBeNull();
+    }
+    expect(await getBlockLog('fs-2-w')).not.toBeNull();
+    expect(await getBlockLog('fs-2-b0')).not.toBeNull();
+    expect(await getBlockLog('next-b0')).not.toBeNull();
+  });
+
+  it('a failure resolves to false', async () => {
+    vi.stubGlobal('indexedDB', { open: () => { throw new Error('no db'); } });
+    expect(await putFinderSessions([session(1)])).toBe(false);
+    expect(await deleteFinderSessions(['x'])).toBe(false);
   });
 });

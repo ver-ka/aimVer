@@ -1,10 +1,14 @@
 // Changes made on this device that the sync engine (Task 17) acts on. A few lines, imported by pages;
-// imports nothing from the backend. Task 17 adds the other kinds (runs, playlists, the finder,
-// presets, settings) and the run statuses.
+// imports nothing from the backend. Task 17 adds the other kinds (runs, playlists, the finder) and
+// the run statuses.
 
 export type LocalChange =
   /** The account was deleted (deleteAccount answered ok): its queued jobs and meta go, local data stays. */
-  { kind: 'account-deleted'; userId: string };
+  | { kind: 'account-deleted'; userId: string }
+  /** The player changed their presets (never sent for presets taken from the account: preflight S10). */
+  | { kind: 'presets' }
+  /** The player changed their settings (never sent for settings taken from the account: preflight S10). */
+  | { kind: 'settings' };
 
 const listeners = new Set<(c: LocalChange) => void>();
 

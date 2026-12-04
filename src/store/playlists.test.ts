@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BUILTIN_PRESETS, playlistTotal, presetHash, stepRating } from '../preset';
 import { DEFAULT_PARAMS, NO_MODIFIERS, RULES_VERSION, type RunLog } from '../sim';
 import { OPEN_ATTEMPTS } from './db';
-import { OPEN_TIMEOUT_MS, bestScore, getLog, listRuns, type RunSummary } from './history';
-import { bestPlaylistTotal, bestPlaylistTotals, isCurrentPlaylist, listPlaylists, savePlaylist, type PlaylistResult } from './playlists';
+import { OPEN_TIMEOUT_MS, bestScore, getLog, listRuns, putSummaries, type RunSummary } from './history';
+import { bestPlaylistTotal, bestPlaylistTotals, isCurrentPlaylist, listPlaylists, putPlaylists, savePlaylist, type PlaylistResult } from './playlists';
 
 const preset = BUILTIN_PRESETS[1]; // precision 45 s, flicks 45 s
 const hash = presetHash(preset);
@@ -243,5 +243,41 @@ describe('playlists', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('pulled playlists (putPlaylists)', () => {
+  beforeEach(() => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const stepRuns = (id: string, i: number): RunSummary[] => runs(id, i, [1, 1]).map((r) => ({ ...r.summary, playlistId: id }));
+
+  it('adds a playlist whose runs are stored, and leaves an existing id alone', async () => {
+    await save('a', 1, [1000, 5]);
+    await putSummaries(stepRuns('b', 2));
+    expect(await putPlaylists([result('a', 1, [1, 1], { presetName: 'pulled' }), result('b', 2, [3000, 7])])).toBe(true);
+    const got = await listPlaylists();
+    expect(got).toEqual([result('b', 2, [3000, 7]), result('a', 1, [1000, 5])]);
+  });
+
+  it('never stores a playlist that would point at missing runs (N20)', async () => {
+    await putSummaries(stepRuns('c', 3).slice(0, 1));
+    expect(await putPlaylists([result('c', 3, [1, 1]), result('d', 4, [1, 1])])).toBe(true);
+    expect(await listPlaylists()).toEqual([]);
+    // Once its runs have landed, the same playlist goes in.
+    await putSummaries(stepRuns('c', 3));
+    await putPlaylists([result('c', 3, [1, 1])]);
+    expect((await listPlaylists()).map((p) => p.id)).toEqual(['c']);
+  });
+
+  it('writes no runs or logs', async () => {
+    await putSummaries(stepRuns('e', 5));
+    await putPlaylists([result('e', 5, [1, 1])]);
+    expect(await listRuns()).toHaveLength(2);
+    expect(await getLog('e-0')).toBeNull();
   });
 });

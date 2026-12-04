@@ -101,13 +101,17 @@ export function putRun(tx: IDBTransaction, summary: RunSummary, log: RunLog): vo
   tx.objectStore(LOGS).put(stored);
 }
 
-/** Drops logs beyond the newest MAX_LOGS runs; summaries stay. Call after the puts, inside the same transaction. */
+/**
+ * Keeps the logs of the newest MAX_LOGS runs that have one; summaries stay. Runs with no log (pulled
+ * from the account, or pruned before) do not count, so pulling newer runs never pushes this device's
+ * logs out. A log with no summary goes. Call after the puts, inside the same transaction.
+ */
 export async function pruneLogs(tx: IDBTransaction): Promise<void> {
   const logs = tx.objectStore(LOGS);
+  const keys = new Set((await wrap(logs.getAllKeys())) as string[]);
   const all = (await wrap(tx.objectStore(RUNS).getAll())) as RunSummary[];
-  const keep = new Set(all.sort(newestFirst).slice(0, MAX_LOGS).map((r) => r.id));
-  const keys = await wrap(logs.getAllKeys());
-  for (const k of keys) if (!keep.has(k as string)) logs.delete(k);
+  const keep = new Set(all.filter((r) => keys.has(r.id)).sort(newestFirst).slice(0, MAX_LOGS).map((r) => r.id));
+  for (const k of keys) if (!keep.has(k)) logs.delete(k);
 }
 
 export function saveRun(summary: RunSummary, log: RunLog): Promise<boolean> {
@@ -118,6 +122,37 @@ export function saveRun(summary: RunSummary, log: RunLog): Promise<boolean> {
     try {
       putRun(tx, summary, log);
       await pruneLogs(tx);
+    } catch (e) {
+      try {
+        tx.abort();
+      } catch {
+        // already finished
+      }
+      throw e;
+    }
+    await finished;
+    return true;
+  });
+}
+
+/**
+ * Writes summaries pulled from the account into the runs store only: an id already stored is left
+ * alone, and no log is written or pruned. True once written (an empty list writes nothing).
+ */
+export function putSummaries(list: readonly RunSummary[]): Promise<boolean> {
+  if (list.length === 0) return Promise.resolve(true);
+  return withDb(false, async (db) => {
+    const tx = db.transaction(RUNS, 'readwrite');
+    const finished = done(tx);
+    finished.catch(() => undefined);
+    try {
+      const runs = tx.objectStore(RUNS);
+      const stored = new Set(await wrap(runs.getAllKeys()));
+      for (const r of list) {
+        if (stored.has(r.id)) continue;
+        stored.add(r.id);
+        runs.put(r);
+      }
     } catch (e) {
       try {
         tx.abort();

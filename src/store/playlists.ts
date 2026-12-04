@@ -61,6 +61,40 @@ export function savePlaylist(result: PlaylistResult, runs: readonly { summary: R
   });
 }
 
+/**
+ * Writes playlists pulled from the account into the playlists store only. An id already stored is
+ * left alone, and so is a playlist any of whose step runs is not stored: a playlist never points at
+ * missing runs (preflight N20), so pull the runs in first. True once written.
+ */
+export function putPlaylists(list: readonly PlaylistResult[]): Promise<boolean> {
+  if (list.length === 0) return Promise.resolve(true);
+  return withDb(false, async (db) => {
+    const tx = db.transaction([RUNS, PLAYLISTS], 'readwrite');
+    const finished = done(tx);
+    finished.catch(() => undefined);
+    try {
+      const playlists = tx.objectStore(PLAYLISTS);
+      const [runIds, stored] = await Promise.all([wrap(tx.objectStore(RUNS).getAllKeys()), wrap(playlists.getAllKeys())]);
+      const runs = new Set(runIds);
+      const have = new Set(stored);
+      for (const p of list) {
+        if (have.has(p.id) || !Array.isArray(p.steps) || !p.steps.every((s) => runs.has(s.runId))) continue;
+        have.add(p.id);
+        playlists.put(p);
+      }
+    } catch (e) {
+      try {
+        tx.abort();
+      } catch {
+        // already finished
+      }
+      throw e;
+    }
+    await finished;
+    return true;
+  });
+}
+
 export function listPlaylists(): Promise<PlaylistResult[]> {
   return withDb<PlaylistResult[]>([], async (db) => {
     const all = (await wrap(db.transaction(PLAYLISTS).objectStore(PLAYLISTS).getAll())) as PlaylistResult[];
