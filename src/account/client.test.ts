@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { backendChoice, loadBackend } from './client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { FAKE_FLAG_KEY, backendChoice, loadBackend } from './client';
 
 const URL = 'https://example.supabase.co';
 const KEY = 'sb_publishable_x';
@@ -33,7 +33,23 @@ describe('backendChoice', () => {
 });
 
 describe('loadBackend', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
   it('is null on the server', async () => {
     expect(await loadBackend()).toBeNull();
+  });
+
+  it('in a browser with the fake flag, is the fake, made once', async () => {
+    const map = new Map([[FAKE_FLAG_KEY, 'fake']]);
+    vi.stubGlobal('window', {});
+    vi.stubGlobal('localStorage', { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v) });
+    vi.resetModules();
+    const client = await import('./client');
+    const b = await client.loadBackend();
+    expect(b?.kind).toBe('fake');
+    expect(await client.loadBackend()).toBe(b);
   });
 });

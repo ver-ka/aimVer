@@ -163,6 +163,31 @@ describe('fake backend', () => {
     expect(b.control.get().docs).toEqual([]);
   });
 
+  it('counts a doc id in code points', async () => {
+    const b = new FakeBackend(mapStorage());
+    await b.signIn('discord');
+    const doc = (id: string) => ({ kind: 'preset', id, data: {}, changedAt: '2026-01-01T00:00:00.000Z', deleted: false }) as const;
+    expect(await b.pushDocs([doc('🎯'.repeat(64))])).toEqual({ ok: true, data: null });
+    expect(await b.pushDocs([doc('🎯'.repeat(65))])).toEqual({ ok: false, error: 'failed' });
+  });
+
+  it('a call that throws answers failed and saves nothing', async () => {
+    const s = mapStorage();
+    const b = new FakeBackend(s);
+    await b.signIn('discord');
+    const cyclic: Record<string, unknown> = {};
+    cyclic.self = cyclic;
+    const doc = { kind: 'preset', id: 'p1', data: cyclic, changedAt: '2026-01-01T00:00:00.000Z', deleted: false } as const;
+    expect(await b.pushDocs([doc])).toEqual({ ok: false, error: 'failed' });
+    expect(b.control.get().docs).toEqual([]);
+
+    const before = s.map.get(FAKE_STATE_KEY);
+    const full = { getItem: s.getItem, setItem: () => { throw new DOMException('full', 'QuotaExceededError'); } };
+    expect(await new FakeBackend(full).claimHandle('no_room')).toEqual({ ok: false, error: 'failed' });
+    expect(s.map.get(FAKE_STATE_KEY)).toBe(before);
+    expect(b.control.get().profiles).toEqual([]);
+  });
+
   it('an empty page keeps the cursor it was given', async () => {
     const b = new FakeBackend(mapStorage());
     await b.signIn('discord');

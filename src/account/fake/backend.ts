@@ -54,6 +54,7 @@ const PROVIDER_USERS: Record<Provider, string> = {
 };
 
 const DOC_KINDS: readonly DocKind[] = ['settings', 'finder', 'preset', 'playlist'];
+/** In code points, as the database's char_length counts. */
 const DOC_ID_MAX = 64;
 const DOC_BYTES_MAX = 524_288;
 const COUNTRY = /^[a-z]{2}$/;
@@ -80,19 +81,35 @@ function save(store: Store, s: FakeState): void {
   store.setItem(FAKE_STATE_KEY, JSON.stringify(s));
 }
 
-/** One call: wait delayMs, read the state, change it, write it back. Nothing awaits in between. */
-async function step<T>(store: Store, fn: (s: FakeState, now: number) => T): Promise<T> {
+async function wait(store: Store): Promise<void> {
   const delay = load(store).delayMs;
   if (delay > 0) await new Promise((r) => setTimeout(r, delay));
+}
+
+/** One call: wait delayMs, read the state, change it, write it back. Nothing awaits in between. */
+async function step<T>(store: Store, fn: (s: FakeState, now: number) => T): Promise<T> {
+  await wait(store);
   const s = load(store);
   const out = fn(s, Date.now() + s.skewMs);
   save(store, s);
   return out;
 }
 
-/** A call that returns a result: `offline` while the fake is offline. */
-function result<T, E extends string = never>(store: Store, fn: (s: FakeState, now: number) => Res<T, E>): Promise<Res<T, E>> {
-  return step(store, (s, now) => (s.offline ? OFFLINE : fn(s, now)));
+/**
+ * A call that returns a result, as `step`: `offline` while the fake is offline, and `failed`, with
+ * nothing saved, when the change or the write throws (data that is no JSON, a full storage).
+ */
+async function result<T, E extends string = never>(store: Store, fn: (s: FakeState, now: number) => Res<T, E>): Promise<Res<T, E>> {
+  await wait(store);
+  try {
+    const s = load(store);
+    if (s.offline) return OFFLINE;
+    const out = fn(s, Date.now() + s.skewMs);
+    save(store, s);
+    return out;
+  } catch {
+    return FAILED;
+  }
 }
 
 /** A call on the player's own data: `failed` while signed out. */
@@ -138,7 +155,7 @@ const isObjectOrNull = (v: unknown) => v === null || (typeof v === 'object' && !
 
 /**
  * The profile after `patch`, or why not, in the database's order: the handle trigger (reserved,
- * cooldown), then the column checks, then the unique handle.
+ * cooldown), then the column checks (the handle's format among them), then the unique handle.
  */
 function patched(s: FakeState, p: StoredProfile, patch: ProfilePatch, now: number): StoredProfile | 'taken' | 'invalid' | 'cooldown' {
   const next = { ...p };
@@ -148,7 +165,6 @@ function patched(s: FakeState, p: StoredProfile, patch: ProfilePatch, now: numbe
     if (e === 'taken') return 'taken';
     if (now < handleChangeAllowedAt(p.handleChangedAt)) return 'cooldown';
     if (e === 'invalid') return 'invalid';
-    if (handleTaken(s, handle, p.id)) return 'taken';
     next.handle = handle;
     next.handleChangedAt = iso(now);
   }
@@ -177,6 +193,7 @@ function patched(s: FakeState, p: StoredProfile, patch: ProfilePatch, now: numbe
     if (typeof showFinder !== 'boolean') return 'invalid';
     next.showFinder = showFinder;
   }
+  if (next.handle !== p.handle && handleTaken(s, next.handle, p.id)) return 'taken';
   return next;
 }
 
@@ -233,7 +250,7 @@ const docOf = (d: Doc): Doc => ({ kind: d.kind, id: d.id, data: d.data, changedA
 
 function docOk(d: Doc): boolean {
   if (typeof d !== 'object' || d === null) return false;
-  if (!DOC_KINDS.includes(d.kind) || typeof d.id !== 'string' || d.id.length < 1 || d.id.length > DOC_ID_MAX) return false;
+  if (!DOC_KINDS.includes(d.kind) || typeof d.id !== 'string' || d.id === '' || Array.from(d.id).length > DOC_ID_MAX) return false;
   if (typeof d.changedAt !== 'string' || !Number.isFinite(Date.parse(d.changedAt)) || typeof d.deleted !== 'boolean') return false;
   const json = JSON.stringify(d.data);
   return json !== undefined && new TextEncoder().encode(json).length <= DOC_BYTES_MAX;

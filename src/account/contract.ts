@@ -7,6 +7,7 @@ import { RULES_VERSION } from '../sim';
 import type { RunSummary } from '../store';
 import type { Backend, Doc, Page, Res } from './backend';
 
+/** Each call of `rig()` gives two fresh players with no data (no profile, runs, docs or submissions), signed out. */
 export interface ContractRig {
   backend: Backend;
   /** Signs in as one of two distinct players. */
@@ -126,6 +127,22 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>): 
       expect(await b.updateProfile({ country: 'zz1' })).toEqual({ ok: false, error: 'invalid' });
       expect(data(await b.updateProfile({ bio: 'a'.repeat(80), country: null })).bio).toBe('a'.repeat(80));
       expect(data(await b.ownProfile())?.country).toBeNull();
+    });
+
+    it('an update is checked column by column before the handle is found taken', async () => {
+      const r = await rig();
+      const b = r.backend;
+      const theirs = freshHandle();
+      await r.signInAs(2);
+      data(await b.claimHandle(theirs));
+      await r.signInAs(1);
+      const mine = freshHandle();
+      data(await b.claimHandle(mine));
+      expect(await b.updateProfile({ handle: theirs, bio: 'a'.repeat(81) })).toEqual({ ok: false, error: 'invalid' });
+      expect(await b.updateProfile({ handle: theirs })).toEqual({ ok: false, error: 'taken' });
+      const p = data(await b.ownProfile());
+      expect(p?.handle).toBe(mine);
+      expect(p?.handleChangedAt).toBeNull();
     });
 
     it('handle change has a 30 day cooldown', async () => {

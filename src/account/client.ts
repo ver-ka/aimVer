@@ -45,6 +45,10 @@ let loaded: Promise<Backend | null> | null = null;
 /** The backend of this page, made once. Null on the server and when none is configured. */
 export function loadBackend(): Promise<Backend | null> {
   if (typeof window === 'undefined') return Promise.resolve(null);
-  loaded ??= choose();
+  // A failed load is not kept, so the next call tries again.
+  loaded ??= choose().catch((e: unknown) => {
+    loaded = null;
+    throw e;
+  });
   return loaded;
 }

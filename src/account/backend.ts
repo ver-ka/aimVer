@@ -28,6 +28,10 @@ export interface RunRow { summary: RunSummary; verified: boolean; held: boolean;
 /**
  * One page of a pull: at most 1000 rows. Pass `cursor` back until `rows` is empty; an empty page
  * returns the cursor it was given, so a stored cursor carries on from where the last pull ended.
+ * The cursor is opaque to callers and keeps the database's full timestamp precision (microseconds
+ * in Postgres), or a page could repeat or skip rows. An adapter that drops rows it cannot map still
+ * builds the cursor from the last raw row it read, and never answers an empty `rows` while more
+ * rows remain.
  */
 export interface Page<T> { rows: T[]; cursor: string | null }
 export interface BoardRow { rank: number; userId: string; handle: string; avatarUrl: string | null; country: string | null; runId: string; score: number; accuracy: number; cm360: number; at: string; hasLog: boolean }
