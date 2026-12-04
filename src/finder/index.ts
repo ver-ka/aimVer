@@ -16,7 +16,7 @@ export {
   type BlockResult,
   type BlockTrials,
 } from './block';
-export { blockTrials, scoredMisses, scoredThroughput, type BlockLog, type ExtractedBlock } from './trials';
+export { RETURN_WEIGHT, blockThroughput, blockTrials, scoredMisses, scoredThroughput, type BlockLog, type ExtractedBlock } from './trials';
 export { analyzeFlick, blockDiagnostics, summarise, trialMovement, type BlockDiagnostics, type FlickDiagnostics, type Movement } from './diagnostics';
 export { BAD_BLOCK_WEIGHT, BAD_MADS, BAD_MISS_SHARE, Fitter, flagBlocks, invert, type Coeffs } from './fit';
 export {

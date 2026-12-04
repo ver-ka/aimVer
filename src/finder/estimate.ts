@@ -2,6 +2,7 @@ import { mulberry32 } from '../sim/rng';
 import { summarise, type FlickDiagnostics } from './diagnostics';
 import { BAD_BLOCK_WEIGHT, Fitter, flagBlocks, type Coeffs } from './fit';
 import { finderThroughput } from './throughput';
+import { RETURN_WEIGHT } from './trials';
 import { FINDER_RULES } from './block';
 import { CM360_MAX, CM360_MIN, type NextFrom } from './plan';
 
@@ -34,6 +35,55 @@ export interface FinderBlockData {
   complete?: boolean;
   /** Diagnostics of the scored flicks, if kept (the per-sens rows use them). */
   diag?: readonly FlickDiagnostics[];
+  /**
+   * The return after each flick, entry k after flick k. Without it (synthetic data) the block is scored
+   * on its flicks alone.
+   */
+  returns?: { distanceDeg: ArrayLike<number>; mtMs: ArrayLike<number>; errDeg: ArrayLike<number>; hit: ArrayLike<number> };
+}
+
+/** Buffers for one block's scored flicks and returns (or a resample of them), sized once. */
+interface ScoreBuffers {
+  dist: Float64Array;
+  mt: Float64Array;
+  err: Float64Array;
+  scratch: Float64Array;
+  clamped: Float64Array;
+}
+
+function newBuffers(m: number): ScoreBuffers {
+  const f = () => new Float64Array(m);
+  return { dist: f(), mt: f(), err: f(), scratch: f(), clamped: f() };
+}
+
+function hasReturns(b: FinderBlockData): boolean {
+  return b.returns !== undefined && b.returns.distanceDeg.length >= b.distanceDeg.length;
+}
+
+/**
+ * Block `b`'s score (as `blockThroughput`: its flicks' throughput and its returns', weighted) over
+ * the scored flicks `picks[0..m-1]`, each counted from the first scored one; a pick takes a flick and
+ * its return together. A block without returns scores its flicks alone. Allocates nothing.
+ */
+function scoreBlock(b: FinderBlockData, v: ScoreBuffers, picks: Int32Array): number {
+  const k = Math.min(Math.max(0, b.unscored), b.distanceDeg.length);
+  const m = scoredCount(b);
+  for (let j = 0; j < m; j++) {
+    const i = k + picks[j];
+    v.dist[j] = b.distanceDeg[i];
+    v.mt[j] = b.mtMs[i];
+    v.err[j] = b.errDeg[i];
+  }
+  const out = finderThroughput(m, v.dist, v.mt, v.err, v.scratch, v.clamped);
+  if (!hasReturns(b)) return out;
+  const r = b.returns!;
+  for (let j = 0; j < m; j++) {
+    const i = k + picks[j];
+    v.dist[j] = r.distanceDeg[i];
+    v.mt[j] = r.mtMs[i];
+    v.err[j] = r.errDeg[i];
+  }
+  return (1 - RETURN_WEIGHT) * out + RETURN_WEIGHT * finderThroughput(m, v.dist, v.mt, v.err, v.scratch, v.clamped);
 }
 
 export interface FinderSessionData {
@@ -46,7 +96,7 @@ export interface BlockScore {
   session: number;
   index: number;
   cm360: number;
-  /** Effective throughput over the scored flicks, bits/s. */
+  /** The block's score over its scored flicks and their returns (`blockThroughput`), bits/s. */
   throughput: number;
   missShare: number;
   flagged: boolean;
@@ -126,10 +176,9 @@ export function blockScores(sessions: readonly FinderSessionData[]): BlockScore[
       const m = scoredCount(b);
       let miss = 0;
       for (let i = k; i < b.hit.length; i++) if (b.hit[i] === 0) miss++;
-      const dist = Float64Array.from(b.distanceDeg).subarray(k);
-      const mt = Float64Array.from(b.mtMs).subarray(k);
-      const err = Float64Array.from(b.errDeg).subarray(k);
-      out.push({ session: si, index: b.index, cm360: b.cm360, throughput: finderThroughput(m, dist, mt, err), missShare: m === 0 ? 1 : miss / m, flagged: false, weight: 1 });
+      const picks = new Int32Array(m);
+      for (let j = 0; j < m; j++) picks[j] = j;
+      out.push({ session: si, index: b.index, cm360: b.cm360, throughput: scoreBlock(b, newBuffers(m), picks), missShare: m === 0 ? 1 : miss / m, flagged: false, weight: 1 });
     }
   });
   if (out.length === 0) return out;
@@ -253,15 +302,17 @@ export function usableSessions(sessions: readonly FinderSessionData[]): FinderSe
 /**
  * The sens estimate over the given sessions (see `usableSessions`), pooled with an offset per session:
  * - the fit on the blocks as played (bad blocks at half weight);
- * - REFITS bootstrap refits, each resampling every block's scored flicks with replacement,
- *   recomputing its throughput as the block's own is computed (`finderThroughput`, winsorising the
+ * - REFITS bootstrap refits, each resampling every block's scored flicks with replacement (a flick
+ *   and its return together), recomputing its score as the block's own is computed (winsorising the
  *   resample) and refitting with the same weights. Each
  *   refit's position is its peak when a < 0 and the peak is in the tested range, else past the end its
  *   curve is higher at; the refits also give the covariance of a and b;
  * - the state, value and 80% range (`classify`).
  * Seeded and deterministic. Null when no block is usable or the fit cannot be solved.
  */
-export function estimate(input: readonly FinderSessionData[], opts: { seed?: number; refits?: number } = {}): FinderEstimate | null {
+export function estimate(
+  input: readonly FinderSessionData[], opts: { seed?: number; refits?: number } = {},
+): FinderEstimate | null {
   const { seed = 1 } = opts;
   const refits = Math.max(1, Math.floor(opts.refits ?? REFITS));
   const sessions = usableSessions(input);
@@ -285,18 +336,9 @@ export function estimate(input: readonly FinderSessionData[], opts: { seed?: num
   const rng = mulberry32(seed);
   let maxM = 0;
   for (const b of blocks) maxM = Math.max(maxM, scoredCount(b));
-  const offs = blocks.map((b) => Math.min(Math.max(0, b.unscored), b.distanceDeg.length));
   const ms = blocks.map(scoredCount);
-  const dist = blocks.map((b) => Float64Array.from(b.distanceDeg));
-  const mt = blocks.map((b) => Float64Array.from(b.mtMs));
-  // Each resample is winsorised afresh, as the block's own throughput is: resampling errors clamped
-  // once would hide how much the clamp limits themselves vary and understate the spread.
-  const err = blocks.map((b) => Float64Array.from(b.errDeg));
-  const rd = new Float64Array(maxM);
-  const rm = new Float64Array(maxM);
-  const re = new Float64Array(maxM);
-  const scratch = new Float64Array(maxM);
-  const clamped = new Float64Array(maxM);
+  const buffers = newBuffers(maxM);
+  const picks = new Int32Array(maxM);
   const y = new Float64Array(n);
   const c: Coeffs = { a: 0, b: 0, d: 0, offsets: new Float64Array(sessions.length) };
   const peaks = new Float64Array(refits);
@@ -311,14 +353,8 @@ export function estimate(input: readonly FinderSessionData[], opts: { seed?: num
   for (let r = 0; r < refits; r++) {
     for (let i = 0; i < n; i++) {
       const m = ms[i];
-      const o = offs[i];
-      for (let j = 0; j < m; j++) {
-        const k = o + Math.floor(rng() * m);
-        rd[j] = dist[i][k];
-        rm[j] = mt[i][k];
-        re[j] = err[i][k];
-      }
-      y[i] = finderThroughput(m, rd, rm, re, scratch, clamped);
+      for (let j = 0; j < m; j++) picks[j] = Math.floor(rng() * m);
+      y[i] = scoreBlock(blocks[i], buffers, picks);
     }
     fitter.fit(y, c);
     // Deviations from the main fit keep the sums well conditioned.

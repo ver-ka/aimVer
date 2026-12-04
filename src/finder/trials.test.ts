@@ -2,12 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { LogWriter, anglesTo } from '../sim';
 import { finderThroughput } from './throughput';
 import { FinderBlock, blockConfig, warmupConfig, type BlockConfig } from './block';
-import { blockTrials, scoredMisses, scoredThroughput } from './trials';
+import { blockThroughput, blockTrials, scoredMisses, scoredThroughput } from './trials';
 
 const K = 0.01;
 
 /** Plays a block through a LogWriter as a session would: log first, then the block. */
-function playLogged(cfg: BlockConfig, count: number, off: (i: number) => number) {
+function playLogged(cfg: BlockConfig, count: number, off: (i: number) => number, back: (i: number) => number = () => 0) {
   const b = new FinderBlock(cfg);
   const w = new LogWriter<BlockConfig>(cfg);
   const move = (t: number, dx: number, dy: number) => {
@@ -34,10 +34,18 @@ function playLogged(cfg: BlockConfig, count: number, off: (i: number) => number)
     }
     return t;
   };
+  // Each centre click is the return from the flick before, 150 ms and more after its click; `back`
+  // is how far past the centre it lands. A block's last return ends it.
   let t = 0;
-  for (let i = 0; i < count; i++) {
-    t = glide(t, 0, 5);
+  for (let i = 0; i <= count; i++) {
+    t = glide(t + 100, i === 0 ? 0 : back(i - 1), 5);
     down((t += 30));
+    if (i === count) break;
+    if (!b.outerShown) {
+      // A missed return: onto the centre, and click it.
+      t = glide(t + 50, 0, 5);
+      down((t += 30));
+    }
     t = glide(t + 100, off(i), 40);
     down((t += 20 + i));
   }
@@ -47,7 +55,7 @@ function playLogged(cfg: BlockConfig, count: number, off: (i: number) => number)
 describe('per-trial extraction', () => {
   it('replays a block log to the same trials as the live block', () => {
     const cfg = blockConfig(21, K);
-    const { block, log } = playLogged(cfg, cfg.flicks, (i) => (i % 3 === 0 ? 3 : 0.1 * (i % 5)));
+    const { block, log } = playLogged(cfg, cfg.flicks, (i) => (i % 3 === 0 ? 3 : 0.1 * (i % 5)), (i) => (i % 4 === 0 ? 2 : 0.1 * (i % 3)));
     const ex = blockTrials(log);
     const live = block.trials;
     expect(ex.trials.count).toBe(cfg.flicks);
@@ -55,6 +63,28 @@ describe('per-trial extraction', () => {
       expect(Array.from(ex.trials[key].subarray(0, ex.trials.count))).toEqual(Array.from(live[key].subarray(0, live.count)));
     }
     expect(ex.result).toEqual(block.result());
+    expect(ex.result.complete).toBe(true);
+  });
+
+  it('replays the returns too: one per flick, from the flick click to the next click', () => {
+    const cfg = blockConfig(21, K);
+    const { block, log } = playLogged(cfg, cfg.flicks, (i) => (i % 3 === 0 ? 3 : 0.1 * (i % 5)), (i) => (i % 4 === 0 ? 2 : 0.1 * (i % 3)));
+    const ex = blockTrials(log);
+    const rt = ex.returns;
+    expect(rt.count).toBe(cfg.flicks);
+    for (const key of ['spawnT', 'clickT', 'mtMs', 'distanceDeg', 'errDeg', 'hit', 'fromYaw', 'clickYaw'] as const) {
+      expect(Array.from(rt[key].subarray(0, rt.count))).toEqual(Array.from(block.returns[key].subarray(0, rt.count)));
+    }
+    for (let i = 0; i < rt.count; i++) {
+      expect(rt.spawnT[i]).toBe(ex.trials.clickT[i]);
+      expect(rt.mtMs[i]).toBe(rt.clickT[i] - ex.trials.clickT[i]);
+      expect(rt.fromYaw[i]).toBe(ex.trials.clickYaw[i]);
+      expect(rt.targetYaw[i]).toBe(0);
+      expect(rt.hit[i]).toBe(i % 4 === 0 ? 0 : 1);
+    }
+    expect(rt.errDeg[4]).toBeCloseTo(2, 1);
+    // The missed returns were followed by a second click on the centre, which is no trial.
+    expect(ex.returns.clickT[4]).toBeLessThan(ex.trials.spawnT[5]);
   });
 
   it('gives each trial its log span: the centre click that showed the target, and the click that ended it', () => {
@@ -129,6 +159,20 @@ describe('block throughput', () => {
     // The unscored flicks change nothing.
     tr.mtMs[0] = 99999;
     expect(scoredThroughput(tr, k)).toBe(expected);
+  });
+
+  it('a block scores its flicks and its returns, each with its own spread and times, the returns at 0.3', () => {
+    const cfg = blockConfig(9, K);
+    const { log } = playLogged(cfg, cfg.flicks, (i) => 0.05 * ((i * 7) % 11) - 0.25, (i) => 0.08 * ((i * 5) % 7) - 0.24);
+    const ex = blockTrials(log);
+    const out = scoredThroughput(ex.trials, cfg.unscored);
+    const back = scoredThroughput(ex.returns, cfg.unscored);
+    expect(back).toBeGreaterThan(0);
+    expect(back).not.toBe(out);
+    expect(blockThroughput(ex, cfg.unscored)).toBe(0.7 * out + 0.3 * back);
+    // The returns of the unscored flicks change nothing.
+    ex.returns.mtMs[0] = 99999;
+    expect(blockThroughput(ex, cfg.unscored)).toBe(0.7 * out + 0.3 * back);
   });
 
   it('is 0 with fewer than two scored trials', () => {

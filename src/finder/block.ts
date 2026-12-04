@@ -11,7 +11,8 @@ import { BLOCK_FLICKS, UNSCORED_FLICKS } from './plan';
  * centre-and-back shape, sized for finding a sens, and like a Run it is a deterministic function of
  * its config and its input log (see `blockTrials`).
  *
- * - `finder-block`: ends after `flicks` flicks (or at its time cap, `durationMs`, incomplete).
+ * - `finder-block`: ends after `flicks` flicks and the return from the last (or at its time cap,
+ *   `durationMs`, incomplete).
  * - `finder-warmup`: the same task for `durationMs`, any number of flicks.
  */
 export interface BlockConfig {
@@ -30,12 +31,13 @@ export interface BlockConfig {
 
 export interface BlockResult {
   kind: BlockConfig['kind'];
-  /** Flicks done (trials). */
+  /** Flicks done (outward trials). */
   flicks: number;
+  /** Outer targets hit. */
   hits: number;
-  /** A block: all its flicks were done before the cap. A warm-up: always true. */
+  /** A block: all its flicks and their returns were done before the cap. A warm-up: always true. */
   complete: boolean;
-  /** The last flick's click for a complete block, else durationMs. */
+  /** The last return's click for a complete block, else durationMs. */
   endedAtMs: number;
 }
 
@@ -43,7 +45,7 @@ export interface BlockResult {
  * The finder's own rules version, bumped whenever the task or the measure changes (targets, sizes,
  * distances, unscored flicks, the trial rule, the throughput). Sessions pool only within one version.
  */
-export const FINDER_RULES = 1;
+export const FINDER_RULES = 2;
 
 /** World distance from EYE to every finder target (as the flicks drill's default). */
 export const FINDER_DISTANCE = 14;
@@ -55,8 +57,9 @@ export const TARGET_RADII: readonly number[] = [0.15, 0.25, 0.4];
 export const FLICK_MIN_DEG = 3;
 export const FLICK_MAX_DEG = 35;
 /**
- * A click sooner than this after the outer target appears is ignored (not a trial; the trial keeps
- * running): no one reacts that fast, so it is a double click, a bounce or an anticipation.
+ * A click sooner than this after the outer target appears, or after the click that ended a flick, is
+ * ignored (not a trial; the trial keeps running): no one reacts or moves back that fast, so it is a
+ * double click, a bounce or an anticipation.
  */
 export const ANTICIPATION_MS = 130;
 /** A block that has not finished its flicks by this time stops, incomplete. */
@@ -138,9 +141,11 @@ function shuffle(a: Float64Array, rng: () => number): void {
  * A block, driven like a Run: `move`, `down`, `advance` with run times, `targets()` to draw. Every
  * buffer is sized at construction; nothing allocates per event or per frame.
  *
- * A trial runs from the outer target's appearance (the centre click) to the next click, hit or miss,
- * at least ANTICIPATION_MS later (an earlier click is ignored).
- * A hit or miss on the outer target brings the centre back; a click off the centre does nothing.
+ * A flick (a trial in `trials`) runs from the outer target's appearance (the centre click) to the next
+ * click, hit or miss, at least ANTICIPATION_MS later (an earlier click is ignored). That click brings
+ * the centre back and starts the flick's return (a trial in `returns`): from that click, at that aim,
+ * to the next click at least ANTICIPATION_MS later, hit or miss on the centre. A centre hit shows the
+ * next outer target; after a missed return a click off the centre does nothing.
  * A block's distances and sizes are drawn up front: the scored flicks take one distance from each of
  * `flicks - unscored` equal log-width bands of [FLICK_MIN_DEG, FLICK_MAX_DEG] (jittered within it) and
  * the sizes in equal shares, both shuffled; the unscored flicks draw both freely. Directions are drawn
@@ -150,6 +155,11 @@ export class FinderBlock {
   readonly cfg: BlockConfig;
   readonly aim: Aim = { yaw: 0, pitch: 0 };
   readonly trials: BlockTrials;
+  /**
+   * The returns: entry k is the movement back to the centre after flick k, in the same fields as
+   * `trials` (`from` is the aim at the outer click, `target` the centre, `spawnT` the outer click).
+   */
+  readonly returns: BlockTrials;
   private readonly rng: () => number;
   private readonly target: Target;
   private readonly list: readonly Target[];
@@ -159,6 +169,9 @@ export class FinderBlock {
   private readonly planD: Float64Array;
   private readonly planR: Float64Array;
   private readonly isBlock: boolean;
+  /** An outer click whose return has not been clicked yet. */
+  private returning = false;
+  private outClickT = 0;
   private outer = false;
   private done = false;
   private endedAtMs: number;
@@ -175,6 +188,7 @@ export class FinderBlock {
     this.rng = mulberry32(cfg.seed);
     const flicks = this.isBlock ? Math.max(0, Math.floor(cfg.flicks)) : 0;
     this.trials = allocTrials(this.isBlock ? flicks : Math.ceil(cfg.durationMs / 20) + 1);
+    this.returns = allocTrials(this.trials.spawnT.length);
     this.planD = new Float64Array(flicks);
     this.planR = new Float64Array(flicks);
     if (this.isBlock) this.drawPlan(flicks, Math.min(flicks, Math.max(0, Math.floor(cfg.unscored))));
@@ -208,17 +222,40 @@ export class FinderBlock {
     aimDir(this.aim, this.dir);
     const hit = rayHitsSphere(this.dir, this.target);
     if (!this.outer) {
+      if (this.returning) {
+        if (t - this.outClickT < ANTICIPATION_MS) return false;
+        this.returning = false;
+        this.record(this.returns, t, this.outClickT, hit);
+        if (this.isBlock && this.returns.count >= this.planD.length) {
+          this.done = true;
+          this.endedAtMs = t;
+          return hit;
+        }
+      }
       if (hit) this.showOuter(t);
       return hit;
     }
     if (t - this.spawnT < ANTICIPATION_MS) return false;
     const tr = this.trials;
     if (tr.count === tr.spawnT.length) return false;
+    this.record(tr, t, this.spawnT, hit);
+    if (hit) this.hits++;
+    // The return starts here: from this click, at this aim, back to the centre.
+    this.returning = true;
+    this.outClickT = t;
+    this.fromYaw = this.aim.yaw;
+    this.fromPitch = this.aim.pitch;
+    this.showCentre();
+    return hit;
+  }
+
+  /** Writes the trial that ends with the click at `t` (from `fromYaw/Pitch`, begun at `startT`, to the target now up). */
+  private record(tr: BlockTrials, t: number, startT: number, hit: boolean): void {
     const i = tr.count++;
     measureFlick(this.fromYaw, this.fromPitch, this.tAim.yaw, this.tAim.pitch, this.aim.yaw, this.aim.pitch, this.scratch);
-    tr.spawnT[i] = this.spawnT;
+    tr.spawnT[i] = startT;
     tr.clickT[i] = t;
-    tr.mtMs[i] = t - this.spawnT;
+    tr.mtMs[i] = t - startT;
     tr.distanceDeg[i] = this.scratch.distanceDeg;
     tr.errDeg[i] = this.scratch.errDeg;
     tr.hit[i] = hit ? 1 : 0;
@@ -229,12 +266,6 @@ export class FinderBlock {
     tr.clickYaw[i] = this.aim.yaw;
     tr.clickPitch[i] = this.aim.pitch;
     tr.radius[i] = this.target.r;
-    if (hit) this.hits++;
-    if (this.isBlock && tr.count >= this.planD.length) {
-      this.done = true;
-      this.endedAtMs = t;
-    } else this.showCentre();
-    return hit;
   }
 
   advance(t: number): void {
@@ -256,7 +287,7 @@ export class FinderBlock {
 
   result(): BlockResult {
     const flicks = this.trials.count;
-    const complete = this.isBlock ? flicks >= this.planD.length : true;
+    const complete = this.isBlock ? this.returns.count >= this.planD.length : true;
     return { kind: this.cfg.kind, flicks, hits: this.hits, complete, endedAtMs: this.endedAtMs };
   }
 
@@ -309,6 +340,7 @@ export class FinderBlock {
     const r = this.isBlock ? this.planR[i] : this.freeRadius();
     place(d, this.rng(), r, this.tAim);
     this.outer = true;
+    this.returning = false;
     this.spawnT = t;
     this.fromYaw = this.aim.yaw;
     this.fromPitch = this.aim.pitch;

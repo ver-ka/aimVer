@@ -4,7 +4,7 @@ import { FinderBlock, blockConfig, type BlockConfig } from './block';
 import { blockDiagnostics } from './diagnostics';
 import { blockScores } from './estimate';
 import { blockRecord } from './record';
-import { blockTrials, scoredThroughput } from './trials';
+import { blockThroughput, blockTrials, scoredThroughput } from './trials';
 
 function played(cfg: BlockConfig) {
   const b = new FinderBlock(cfg);
@@ -23,10 +23,13 @@ function played(cfg: BlockConfig) {
       b.move(t, dx, dy);
     }
   };
-  for (let i = 0; i < cfg.flicks; i++) {
-    glide(0);
+  for (let i = 0; i <= cfg.flicks; i++) {
+    // The centre click is the return from the flick before, 190 ms after its click.
+    t += 100;
+    glide(i === 0 ? 0 : 0.05 * ((i % 4) - 1));
     w.down((t += 40));
     b.down(t);
+    if (i === cfg.flicks) break;
     t += 100;
     glide(0.1 * ((i % 5) - 2));
     w.down((t += 40 + i));
@@ -36,7 +39,7 @@ function played(cfg: BlockConfig) {
 }
 
 describe('block record', () => {
-  it('keeps what the estimate needs from a block log: sens, place, every flick, and the scored flicks diagnostics', () => {
+  it('keeps what the estimate needs from a block log: sens, place, every flick and its return, and the scored flicks diagnostics', () => {
     const cfg = blockConfig(5, 0.012);
     const log = played(cfg);
     const r = blockRecord(log, 3, 41.5, 'blk-1');
@@ -53,7 +56,19 @@ describe('block record', () => {
     expect(r.errDeg).toEqual(Array.from(ex.trials.errDeg.subarray(0, ex.trials.count)));
     expect(r.hit).toEqual(Array.from(ex.trials.hit.subarray(0, ex.trials.count)));
     expect(r.diag).toEqual(blockDiagnostics(log, ex, cfg.unscored).perFlick);
-    expect(blockScores([{ blocks: [r] }])[0].throughput).toBeCloseTo(scoredThroughput(ex.trials, cfg.unscored), 12);
+    const rt = ex.returns;
+    expect(rt.count).toBe(cfg.flicks);
+    expect(r.returns).toEqual({
+      distanceDeg: Array.from(rt.distanceDeg.subarray(0, rt.count)),
+      mtMs: Array.from(rt.mtMs.subarray(0, rt.count)),
+      errDeg: Array.from(rt.errDeg.subarray(0, rt.count)),
+      hit: Array.from(rt.hit.subarray(0, rt.count)),
+    });
+    // The estimate scores the record as the block is scored: flicks and returns, weighted.
+    expect(blockScores([{ blocks: [r] }])[0].throughput).toBeCloseTo(blockThroughput(ex, cfg.unscored), 12);
+    expect(blockThroughput(ex, cfg.unscored)).not.toBeCloseTo(scoredThroughput(ex.trials, cfg.unscored), 3);
+    // Without the returns (synthetic data), the flicks alone.
+    expect(blockScores([{ blocks: [{ ...r, returns: undefined }] }])[0].throughput).toBeCloseTo(scoredThroughput(ex.trials, cfg.unscored), 12);
     // Plain arrays and numbers: structured-clone and JSON safe.
     expect(JSON.parse(JSON.stringify(r))).toEqual(r);
   });

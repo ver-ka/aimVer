@@ -3,9 +3,11 @@
  * sens, from a local mirror of the block (same config). For the session runner's unit tests and the
  * browser tests and screenshots. Not used by the app.
  *
- * Each flick: back to the centre and click it, then, after a reaction time, a smooth (minimum-jerk)
- * movement to an endpoint off the target along the flick axis, polled every POLL_MS, and a click.
- * Movement time follows Fitts's law, scaled by how far the block's sens is from the player's best.
+ * Each flick: after a reaction time, a smooth (minimum-jerk) movement to an endpoint off the target
+ * along the flick axis, polled every POLL_MS, and a click; then its return, the same kind of movement
+ * back to the centre (no reaction time: the centre is known) and a click, which shows the next target.
+ * Movement times follow Fitts's law, scaled by how far the block's sens is from the player's best, out
+ * and back alike. A return that misses the centre is followed by a plain move onto it and a click.
  */
 import { anglesTo } from '../sim/math';
 import { mulberry32 } from '../sim/rng';
@@ -38,7 +40,10 @@ export function peakedPlayer(bestCm: number, curvature: number, errSd = 0.45, mt
 /** Polling interval of the scripted mouse. */
 export const POLL_MS = 8;
 const REACTION_MS = 160;
+/** The plain move onto the centre at the start, and after a return that missed it. */
 const RETURN_MS = 140;
+/** The pause on the outer target before the return starts. */
+const DWELL_MS = 60;
 
 function normal(rng: () => number): number {
   const u = 1 - rng();
@@ -48,7 +53,7 @@ function normal(rng: () => number): number {
 
 /**
  * The events of one block (or a warm-up until `untilMs`) played at `cm360`, run times from 0. A block
- * script ends on its last click; a warm-up's flicks stop before its end.
+ * script ends on its last click (the return from its last flick); a warm-up's flicks stop before its end.
  */
 export function blockScript(cfg: BlockConfig, cm360: number, player: ScriptedPlayer, salt = 0, untilMs = cfg.durationMs - 400): Ev[] {
   const rng = mulberry32((cfg.seed ^ Math.imul(salt + 1, 0x2545f491)) >>> 0);
@@ -78,30 +83,36 @@ export function blockScript(cfg: BlockConfig, cm360: number, player: ScriptedPla
     evs.push([at, 1, 0, 0]);
   };
   const slow = player.slowness(cm360);
-  while (!b.finished && t < untilMs) {
-    // Back to the centre and click it: the outer target appears.
-    glide(0, 0, t, RETURN_MS);
-    t += RETURN_MS + 30;
-    click(t);
-    if (b.finished) break;
-    const tg = b.targets()[0];
-    const at = anglesTo(tg.x, tg.y, tg.z);
-    const dYaw = at.yaw - b.aim.yaw;
-    const dPitch = at.pitch - b.aim.pitch;
+  /** A movement to (yaw, pitch) with the player's endpoint error and Fitts time, from `start`; returns its end. */
+  const flick = (yaw: number, pitch: number, start: number): number => {
+    const dYaw = yaw - b.aim.yaw;
+    const dPitch = pitch - b.aim.pitch;
     const dist = Math.hypot(dYaw, dPitch) || 1;
     const err = player.errSd * normal(rng);
     const side = 0.3 * player.errSd * normal(rng);
     const ux = dYaw / dist;
     const uy = dPitch / dist;
-    const endYaw = at.yaw + ux * err - uy * side;
-    const endPitch = at.pitch + uy * err + ux * side;
     const id = Math.log2(dist / 1.5 + 1);
     const mt = (90 + 130 * id) * slow * Math.exp(player.mtNoise * normal(rng));
-    const start = t + REACTION_MS;
-    glide(endYaw, endPitch, start, mt);
-    t = start + mt + 25;
+    glide(yaw + ux * err - uy * side, pitch + uy * err + ux * side, start, mt);
+    return start + mt;
+  };
+  while (!b.finished && t < untilMs) {
+    if (!b.outerShown) {
+      // Onto the centre and click it, at the start and after a return that missed it: the next target appears.
+      glide(0, 0, t, RETURN_MS);
+      t += RETURN_MS + 30;
+      click(t);
+      continue;
+    }
+    const tg = b.targets()[0];
+    const at = anglesTo(tg.x, tg.y, tg.z);
+    t = flick(at.yaw, at.pitch, t + REACTION_MS) + 25;
     click(t);
-    t += 60;
+    if (t >= untilMs) break;
+    // The return.
+    t = flick(0, 0, t + DWELL_MS) + 25;
+    click(t);
   }
   return evs;
 }

@@ -16,18 +16,20 @@ import {
   type BlockConfig,
 } from './block';
 import { measureFlick, wrapDeg } from './measure';
-import { scoredThroughput } from './trials';
+import { RETURN_WEIGHT, blockThroughput, scoredThroughput } from './trials';
 
 const K = 0.01;
 
-// Pinned under FINDER_RULES 1: change these only with a FINDER_RULES bump.
+// Pinned under FINDER_RULES 2: change these only with a FINDER_RULES bump.
 const PINNED_TARGETS: number[][] = [
   [5.439335, 1.857447, 0.15],
   [-13.732552, 1.685197, 0.4],
   [-1.580597, 5.15295, 0.4],
   [-5.61291, 16.595725, 0.25],
 ];
-const PINNED_THROUGHPUT = 11.36523461633981;
+const PINNED_FLICKS = 11.360678461769139;
+const PINNED_RETURNS = 28.7982955496574;
+const PINNED_THROUGHPUT = 16.591963588136082;
 const cfg: BlockConfig = blockConfig(11, K);
 
 function angles(b: FinderBlock): Aim {
@@ -55,14 +57,21 @@ function click(b: FinderBlock, t: number, w?: LogWriter<BlockConfig>): boolean {
   return b.down(t);
 }
 
-/** Plays `count` flicks: click the centre, move onto the outer target (plus `off`), click. */
-function play(b: FinderBlock, count: number, off: (i: number) => number = () => 0, w?: LogWriter<BlockConfig>, t0 = 0): number {
+/**
+ * Plays `count` flicks: click the centre (the return from the flick before, 160 ms after its click),
+ * move onto the outer target (plus `off`), click. `home` adds the return from the last one.
+ */
+function play(b: FinderBlock, count: number, off: (i: number) => number = () => 0, w?: LogWriter<BlockConfig>, t0 = 0, home = false): number {
   let t = t0;
   for (let i = 0; i < count; i++) {
-    aimAt(b, (t += 50), 0, w);
+    aimAt(b, (t += 150), 0, w);
     expect(click(b, (t += 10), w)).toBe(true);
     aimAt(b, (t += 200), off(i), w);
     click(b, (t += 100), w);
+  }
+  if (home) {
+    aimAt(b, (t += 150), 0, w);
+    click(b, (t += 10), w);
   }
   return t;
 }
@@ -98,9 +107,10 @@ describe('finder block', () => {
       const list = b.targets();
       const target = list[0];
       let t = 0;
-      for (let i = 0; i < cfg.flicks; i++) {
-        aimAt(b, (t += 10));
+      for (let i = 0; i <= cfg.flicks; i++) {
+        aimAt(b, (t += 150));
         expect(b.down((t += 10))).toBe(true);
+        if (i === cfg.flicks) break;
         const tg = b.targets()[0];
         const a = angles(b);
         const d = Math.hypot(a.yaw, a.pitch);
@@ -113,7 +123,7 @@ describe('finder block', () => {
         expect(a.pitch).toBeGreaterThanOrEqual(minPitchDeg(tg.r, FINDER_DISTANCE) - 1e-9);
         aimAt(b, (t += 150));
         expect(b.down((t += 10))).toBe(true);
-        if (i < cfg.flicks - 1) expect(angles(b).yaw).toBeCloseTo(0, 12);
+        expect(angles(b).yaw).toBeCloseTo(0, 12);
       }
       expect(b.finished).toBe(true);
       // One target object, one list, reused for the whole block.
@@ -168,15 +178,90 @@ describe('finder block', () => {
     expect(angles(b).yaw).toBeCloseTo(0, 12);
   });
 
-  it('ends after its flicks, at the last click, and ignores input after', () => {
+  it('ends after its flicks on the return from the last one, and ignores input after', () => {
     const b = new FinderBlock(cfg);
-    const t = play(b, cfg.flicks);
+    const last = play(b, cfg.flicks);
+    // Every flick is done; the centre is back up and the block waits for the last return.
+    expect(b.trials.count).toBe(cfg.flicks);
+    expect(b.returns.count).toBe(cfg.flicks - 1);
+    expect(b.finished).toBe(false);
+    expect(b.result().complete).toBe(false);
+    expect(angles(b).yaw).toBeCloseTo(0, 12);
+    aimAt(b, last + 150);
+    const t = last + 160;
+    expect(b.down(t)).toBe(true);
     expect(b.finished).toBe(true);
+    expect(b.returns.count).toBe(cfg.flicks);
     const r = b.result();
     expect(r).toEqual({ kind: 'finder-block', flicks: cfg.flicks, hits: cfg.flicks, complete: true, endedAtMs: t });
     b.move(t + 10, 500, 0);
-    expect(b.down(t + 20)).toBe(false);
+    expect(b.down(t + 200)).toBe(false);
     expect(b.trials.count).toBe(cfg.flicks);
+    expect(b.returns.count).toBe(cfg.flicks);
+  });
+
+  it('the click after a flick ends its return, a miss too: timed from the flick click, measured from that aim to the centre', () => {
+    const b = new FinderBlock(cfg);
+    aimAt(b, 10);
+    b.down(20);
+    const a = angles(b);
+    aimAt(b, 300, 0.2);
+    expect(b.down(400)).toBe(true);
+    const from = { ...b.aim };
+    expect(b.returns.count).toBe(0);
+    // Back to the centre, 0.5 deg past it along the way home: a hit on the 1 deg centre.
+    aimAt(b, 600, 0.5);
+    expect(b.down(650)).toBe(true);
+    const rt = b.returns;
+    expect(rt.count).toBe(1);
+    expect(rt.spawnT[0]).toBe(400);
+    expect(rt.clickT[0]).toBe(650);
+    expect(rt.mtMs[0]).toBe(250);
+    expect(rt.distanceDeg[0]).toBeCloseTo(Math.hypot(from.yaw, from.pitch), 9);
+    expect(rt.distanceDeg[0]).toBeCloseTo(Math.hypot(a.yaw, a.pitch) + 0.2, 1);
+    expect(rt.errDeg[0]).toBeCloseTo(0.5, 1);
+    expect(rt.hit[0]).toBe(1);
+    expect(rt.fromYaw[0]).toBe(from.yaw);
+    expect(rt.targetYaw[0]).toBe(0);
+    expect(rt.radius[0]).toBe(CENTRE_RADIUS);
+    // The hit showed the next target; the flick count and hits are the outward ones.
+    expect(b.outerShown).toBe(true);
+    expect(b.liveShots()).toBe(1);
+    expect(b.liveHits()).toBe(1);
+    // A missed return is a return too, with its error; the centre stays until it is hit.
+    aimAt(b, 900);
+    b.down(1000);
+    aimAt(b, 1200, 3);
+    expect(b.down(1300)).toBe(false);
+    expect(rt.count).toBe(2);
+    expect(rt.hit[1]).toBe(0);
+    expect(rt.errDeg[1]).toBeCloseTo(3, 1);
+    expect(rt.mtMs[1]).toBe(300);
+    expect(b.down(1500)).toBe(false);
+    expect(rt.count).toBe(2);
+    expect(b.outerShown).toBe(false);
+    aimAt(b, 1600);
+    expect(b.down(1700)).toBe(true);
+    expect(rt.count).toBe(2);
+    expect(b.outerShown).toBe(true);
+  });
+
+  it('ignores a click sooner than a movement after a flick click; the return keeps running', () => {
+    const b = new FinderBlock(cfg);
+    aimAt(b, 10);
+    b.down(20);
+    aimAt(b, 300);
+    expect(b.down(400)).toBe(true);
+    // A double click on the outer target, and a jump home faster than anyone moves.
+    expect(b.down(480)).toBe(false);
+    aimAt(b, 500);
+    expect(b.down(400 + ANTICIPATION_MS - 0.001)).toBe(false);
+    expect(b.returns.count).toBe(0);
+    expect(b.outerShown).toBe(false);
+    expect(b.down(400 + ANTICIPATION_MS)).toBe(true);
+    expect(b.returns.count).toBe(1);
+    expect(b.returns.mtMs[0]).toBe(ANTICIPATION_MS);
+    expect(b.outerShown).toBe(true);
   });
 
   it('stops at its time cap, incomplete', () => {
@@ -186,6 +271,11 @@ describe('finder block', () => {
     b.advance(1000);
     expect(b.finished).toBe(true);
     expect(b.result()).toMatchObject({ flicks: 2, complete: false, endedAtMs: 1000 });
+    // All the flicks but not the last return: still incomplete.
+    const c = new FinderBlock({ ...cfg, flicks: 2, unscored: 0, durationMs: 2000 });
+    play(c, 2);
+    c.advance(2000);
+    expect(c.result()).toMatchObject({ flicks: 2, complete: false, endedAtMs: 2000 });
   });
 
   it('is deterministic by seed', () => {
@@ -210,7 +300,7 @@ describe('finder block', () => {
   });
 
   it('carries the finder rules version, not a drill rules version', () => {
-    expect(FINDER_RULES).toBe(1);
+    expect(FINDER_RULES).toBe(2);
     expect(cfg.rules).toBe(FINDER_RULES);
     expect(warmupConfig(1, K, 1000).rules).toBe(FINDER_RULES);
   });
@@ -266,16 +356,23 @@ describe('finder block', () => {
     const seen: number[][] = [];
     // Click the centre, read the target, land 0.1 deg past it at 250 ms, click; the next centre.
     let t = 0;
-    for (let i = 0; i < 20; i++) {
-      aimAt(b, (t += 50));
-      b.down((t += 10));
+    for (let i = 0; i <= 20; i++) {
+      // The return lands 0.05 deg short or long of the centre, 180 to 240 ms after the flick's click.
+      aimAt(b, t + 100, 0.05 * ((i % 3) - 1));
+      b.down((t += 180 + 20 * (i % 4)));
+      if (i === 20) break;
       const a = angles(b);
       if (i < 4) seen.push([+a.yaw.toFixed(6), +a.pitch.toFixed(6), b.targets()[0].r]);
       aimAt(b, t + 200, 0.1 * ((i % 5) - 2));
       b.down((t += 250 + 10 * i));
     }
+    expect(b.finished).toBe(true);
     expect(seen).toEqual(PINNED_TARGETS);
-    expect(scoredThroughput(b.trials, 4)).toBeCloseTo(PINNED_THROUGHPUT, 9);
+    expect(scoredThroughput(b.trials, 4)).toBeCloseTo(PINNED_FLICKS, 9);
+    expect(scoredThroughput(b.returns, 4)).toBeCloseTo(PINNED_RETURNS, 9);
+    expect(blockThroughput(b, 4)).toBeCloseTo(PINNED_THROUGHPUT, 9);
+    expect(RETURN_WEIGHT).toBe(0.3);
+    expect(PINNED_THROUGHPUT).toBeCloseTo(0.7 * PINNED_FLICKS + 0.3 * PINNED_RETURNS, 12);
   });
 
   it('target sizes are small enough that a 3 deg flick from the centre edge still needs a move', () => {

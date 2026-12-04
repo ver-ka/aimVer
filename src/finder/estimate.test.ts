@@ -29,6 +29,23 @@ const PINNED_RATES: Record<string, { found: number; flat: number; edge: number; 
   '0': { found: 1, flat: 173, edge: 26, covered: 1, toward: 0.08 },
 };
 
+/**
+ * `session` with a return after every flick: the flick's own distance (or `distance`), an endpoint error from `err(i)`
+ * and a movement time of `mt(cm360, i)` ms, i the flick's place in its block.
+ */
+function withReturns(
+  session: FinderSessionData, mt: (cm360: number, i: number) => number, err: (i: number) => number, distance?: number,
+): FinderSessionData {
+  return {
+    ...session,
+    blocks: session.blocks.map((b) => {
+      const n = b.distanceDeg.length;
+      const at = (f: (i: number) => number) => Array.from({ length: n }, (_, i) => f(i));
+      return { ...b, returns: { distanceDeg: distance === undefined ? Array.from(b.distanceDeg) : at(() => distance), mtMs: at((i) => mt(b.cm360, i)), errDeg: at(err), hit: at(() => 1) } };
+    }),
+  };
+}
+
 /** A peak inside the first session's range, warming up as it goes. */
 const PEAKED: Curve = { peakCm: 30, peak: 5, curvature: 1.6, drift: 0.02 };
 
@@ -207,6 +224,26 @@ describe('block scores', () => {
     expect(s.map((b) => b.index)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
   });
 
+  it('a block with returns scores its flicks throughput and its returns, the returns at 0.3', () => {
+    const { session } = syntheticFirst(PEAKED, CENTRE, 1);
+    const flicks = blockScores([session]);
+    // Returns the reverse of the flicks in each block: the same throughput in another order of flicks.
+    const mirrored: FinderSessionData = {
+      blocks: session.blocks.map((b) => {
+        const k = b.unscored;
+        const rev = (a: ArrayLike<number>) => [...Array.from(a).slice(0, k), ...Array.from(a).slice(k).reverse()];
+        return { ...b, returns: { distanceDeg: rev(b.distanceDeg), mtMs: rev(b.mtMs), errDeg: rev(b.errDeg), hit: rev(b.hit) } };
+      }),
+    };
+    blockScores([mirrored]).forEach((b, i) => expect(b.throughput).toBeCloseTo(flicks[i].throughput, 9));
+    // Returns twice as fast as that: 0.7 of one throughput and 0.3 of the other, not a throughput of the two pooled.
+    const fast: FinderSessionData = { blocks: mirrored.blocks.map((b) => ({ ...b, returns: { ...b.returns!, mtMs: Array.from(b.returns!.mtMs, (v) => v / 2) } })) };
+    blockScores([fast]).forEach((b, i) => expect(b.throughput).toBeCloseTo(1.3 * flicks[i].throughput, 9));
+    // Too few returns for the flicks (not a record the app writes): the flicks alone.
+    const short: FinderSessionData = { blocks: fast.blocks.map((b) => ({ ...b, returns: { ...b.returns!, distanceDeg: Array.from(b.returns!.distanceDeg).slice(1) } })) };
+    blockScores([short]).forEach((b, i) => expect(b.throughput).toBe(flicks[i].throughput));
+  });
+
   it('a block with most flicks missed is flagged and halved', () => {
     const { session } = syntheticFirst(PEAKED, CENTRE, 1);
     const blocks = session.blocks.map((b, i) => (i === 3 ? { ...b, hit: Array.from(b.hit, () => 0) } : b));
@@ -225,6 +262,40 @@ describe('estimate', { timeout: 60000 }, () => {
     const c = estimate([session], { seed: 8 });
     expect(a).toEqual(b);
     expect(a!.low).not.toBe(c!.low);
+  });
+
+  it('the returns feed the fit: flicks that are flat across sens and returns that peak give a peak', () => {
+    const FLAT: Curve = { peakCm: 30, peak: 5, curvature: 0, drift: 0 };
+    let found = 0;
+    let near = 0;
+    for (let seed = 1; seed <= 20; seed++) {
+      const { session } = syntheticFirst(FLAT, CENTRE, seed);
+      expect(estimate([session], { seed })!.state).not.toBe('found');
+      // Returns slower by 12 x (ln of the distance from 30 cm)^2, with a little noise by flick.
+      const peaked = withReturns(session, (cm, i) => 300 * (1 + 12 * Math.log(cm / 30) ** 2) * (1 + 0.02 * ((i * 7) % 5)), (i) => 0.3 * (((i * 5) % 7) - 3));
+      const e = estimate([peaked], { seed })!;
+      expect(e.fit.a).toBeLessThan(0);
+      if (e.state === 'found') found++;
+      if (Math.abs(Math.log(e.cm360 / 30)) < 0.1) near++;
+    }
+    expect(found).toBeGreaterThanOrEqual(10);
+    expect(near).toBeGreaterThanOrEqual(15);
+  });
+
+  it('resamples a flick and its return together, on the draws the flicks alone would take', () => {
+    const { session } = syntheticFirst(PEAKED, CENTRE, 3);
+    const alone = estimate([session], { seed: 7 })!;
+    // Returns that score the same whatever is drawn (one distance, one time, no spread): every block's
+    // score is 0.7 of its flicks' throughput plus a constant, so the fit scales by 0.7 and its variance by 0.49.
+    const same = estimate([withReturns(session, () => 300, () => 0, 10)], { seed: 7 })!;
+    expect(same.fit.a).toBeCloseTo(0.7 * alone.fit.a, 9);
+    expect(same.fit.b).toBeCloseTo(0.7 * alone.fit.b, 9);
+    expect(same.fit.vaa).toBeCloseTo(0.49 * alone.fit.vaa, 9);
+    expect(same.fit.vbb).toBeCloseTo(0.49 * alone.fit.vbb, 9);
+    expect(same.cm360).toBeCloseTo(alone.cm360, 9);
+    expect(same.low).toBeCloseTo(alone.low, 9);
+    expect(same.high).toBeCloseTo(alone.high, 9);
+    expect(same.state).toBe(alone.state);
   });
 
   it('runs 1000 refits by default and accounts for each', () => {
@@ -389,7 +460,10 @@ describe('estimate', { timeout: 60000 }, () => {
 
   it(`runs ${REFITS} refits over three pooled sessions well under 100 ms (the fastest of seven under 75)`, () => {
     const sessions: FinderSessionData[] = [];
-    for (let s = 0; s < 3; s++) sessions.push(syntheticFirst(PEAKED, CENTRE * (1 + 0.05 * s), 10 + s).session);
+    // With returns, as the app's records have: two throughputs per block and refit.
+    for (let s = 0; s < 3; s++) {
+      sessions.push(withReturns(syntheticFirst(PEAKED, CENTRE * (1 + 0.05 * s), 10 + s).session, (cm, i) => 250 + 9 * ((i * 7) % 11), (i) => 0.2 * (((i * 5) % 7) - 3)));
+    }
     estimate(sessions, { seed: 1 }); // warm the JIT, as a second result view would be
     const times: number[] = [];
     for (let i = 0; i < 7; i++) {

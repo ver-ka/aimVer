@@ -34,6 +34,7 @@ function session(i: number, over: Partial<FinderSession> = {}): FinderSession {
       {
         index: 0, cm360: 34, seed: 9, degPerCount: 0.0168, unscored: 4, complete: true, logId: `fs-${i}-b0`,
         distanceDeg: [3, 10, 20], mtMs: [300, 420, 610], errDeg: [0.1, -0.4, 0.8], hit: [1, 1, 0], diag: [],
+        returns: { distanceDeg: [3.1, 9.6, 20.8], mtMs: [280, 390, 520], errDeg: [-0.1, 0.2, 0.3], hit: [1, 1, 1] },
       },
     ],
     result: null,

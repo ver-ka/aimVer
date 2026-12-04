@@ -51,10 +51,12 @@ test('a scripted session plays the warm-up and ten blocks to a found result, and
   await expect.poll(async () => (await savedFinder(page)).sessions.length).toBe(1);
   const saved = await savedFinder(page);
   const session = saved.sessions[0];
-  expect(session.rules).toBe(1);
+  expect(session.rules).toBe(2);
   expect(session.raw).toBe(true);
   expect(session.seed).toBe(s.progress.plan.seed);
   expect(session.blocks.map((b) => b.seed)).toEqual(s.progress.plan.blockSeeds);
+  // Every block ended on the return from its last flick: a return saved for each flick.
+  expect(session.blocks.map((b) => [b.mtMs.length, b.returns.mtMs.length])).toEqual(session.blocks.map(() => [LENGTHS.flicks, LENGTHS.flicks]));
   expect(session.result?.state).toBe('found');
   expect(saved.logs).toBe(11);
 

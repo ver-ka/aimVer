@@ -123,7 +123,7 @@ export async function drive(page: Page, steps: ScriptEvent[][], cd = CD): Promis
 }
 
 /** Saved finder sessions and block logs, read straight from the finder's database. */
-export function savedFinder(page: Page): Promise<{ sessions: { rules: number; raw: boolean; seed: number; blocks: { seed: number; logId: string }[]; result: { state: string } | null }[]; logs: number }> {
+export function savedFinder(page: Page): Promise<{ sessions: { rules: number; raw: boolean; seed: number; blocks: { seed: number; logId: string; mtMs: number[]; returns: { mtMs: number[] } }[]; result: { state: string } | null }[]; logs: number }> {
   return page.evaluate(async () => {
     if (!(await indexedDB.databases()).some((d) => d.name === 'aimver-finder')) return { sessions: [], logs: 0 };
     return new Promise((resolve, reject) => {

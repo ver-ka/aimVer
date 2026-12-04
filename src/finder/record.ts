@@ -15,6 +15,8 @@ export interface FinderBlockRecord extends FinderBlockData {
   errDeg: number[];
   hit: number[];
   diag: FlickDiagnostics[];
+  /** The return after each flick (entry k after flick k), as the flicks' own fields. */
+  returns: { distanceDeg: number[]; mtMs: number[]; errDeg: number[]; hit: number[] };
 }
 
 /** A block's record from its log: `index` is its place in the session's order, `cm360` its sens. */
@@ -22,6 +24,7 @@ export function blockRecord(log: BlockLog, index: number, cm360: number, logId: 
   const ex = blockTrials(log);
   const tr = ex.trials;
   const n = tr.count;
+  const rt = ex.returns;
   return {
     index,
     cm360,
@@ -35,5 +38,11 @@ export function blockRecord(log: BlockLog, index: number, cm360: number, logId: 
     errDeg: Array.from(tr.errDeg.subarray(0, n)),
     hit: Array.from(tr.hit.subarray(0, n)),
     diag: blockDiagnostics(log, ex, log.cfg.unscored).perFlick,
+    returns: {
+      distanceDeg: Array.from(rt.distanceDeg.subarray(0, rt.count)),
+      mtMs: Array.from(rt.mtMs.subarray(0, rt.count)),
+      errDeg: Array.from(rt.errDeg.subarray(0, rt.count)),
+      hit: Array.from(rt.hit.subarray(0, rt.count)),
+    },
   };
 }
