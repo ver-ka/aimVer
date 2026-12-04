@@ -2,6 +2,13 @@
 export type HitSound = 'thock' | 'tone' | 'click' | 'off';
 export const HIT_SOUNDS: readonly HitSound[] = ['thock', 'tone', 'click', 'off'];
 
+/**
+ * How a run starts once the mouse is locked: the player aims freely with the clock stopped, then the
+ * first left click starts it (and is a shot), or a 3 s countdown does.
+ */
+export type StartMode = 'first shot' | 'countdown';
+export const START_MODES: readonly StartMode[] = ['first shot', 'countdown'];
+
 export interface MouseProfile { id: string; name: string; dpi: number }
 export interface CrosshairSettings {
   color: string;
@@ -30,6 +37,7 @@ export interface Settings {
   sound: { volume: number; muted: boolean; hit: HitSound };
   durationMs: 15000 | 30000 | 60000;
   display: DisplaySettings;
+  start: StartMode;
 }
 
 /** localStorage key of the settings. */
@@ -66,6 +74,7 @@ function makeDefaults(): Settings {
   sound: { volume: 0.6, muted: false, hit: 'thock' },
   durationMs: 30000,
   display: makeDisplay(),
+  start: 'first shot',
   };
 }
 
@@ -164,6 +173,7 @@ function merge(raw: unknown): Settings {
     sound: { volume: unit(s.volume, d.sound.volume), muted: bool(s.muted, d.sound.muted), hit: hitSound(s.hit, d.sound.hit) },
     durationMs: dur === 15000 || dur === 30000 || dur === 60000 ? dur : d.durationMs,
     display: display(r.display),
+    start: START_MODES.find((m) => m === r.start) ?? d.start,
   };
 }
 

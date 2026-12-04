@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_DISPLAY, DEFAULT_SETTINGS, HIT_SOUNDS, activeMouse, loadSettings, saveSettings } from './settings';
+import { DEFAULT_DISPLAY, DEFAULT_SETTINGS, HIT_SOUNDS, START_MODES, activeMouse, loadSettings, saveSettings } from './settings';
 
 const KEY = 'aimver.settings.v1';
 
@@ -35,6 +35,7 @@ describe('settings', () => {
     expect(DEFAULT_SETTINGS.crosshair.color).toBe('#98c379');
     expect(DEFAULT_SETTINGS.sound).toEqual({ volume: 0.6, muted: false, hit: 'thock' });
     expect(DEFAULT_SETTINGS.durationMs).toBe(30000);
+    expect(DEFAULT_SETTINGS.start).toBe('first shot');
   });
 
   it('round-trips', () => {
@@ -97,6 +98,33 @@ describe('settings', () => {
   it('round-trips the hit sound', () => {
     expect(saveSettings({ ...DEFAULT_SETTINGS, sound: { ...DEFAULT_SETTINGS.sound, hit: 'off' } })).toBe(true);
     expect(loadSettings().sound.hit).toBe('off');
+  });
+
+  it('loads stored settings from before the start setting with first shot', () => {
+    store.set(KEY, '{"cm360":40,"durationMs":60000}');
+    const s = loadSettings();
+    expect(s.cm360).toBe(40);
+    expect(s.durationMs).toBe(60000);
+    expect(s.start).toBe('first shot');
+  });
+
+  it('keeps every valid start and repairs invalid ones to first shot', () => {
+    expect(START_MODES).toEqual(['first shot', 'countdown']);
+    for (const start of START_MODES) {
+      store.set(KEY, JSON.stringify({ cm360: 40, start }));
+      expect(loadSettings().start).toBe(start);
+    }
+    for (const bad of ['Countdown', 'first-shot', '', 3, null, true, {}, ['countdown'], 'toString', 'constructor']) {
+      store.set(KEY, JSON.stringify({ cm360: 40, start: bad }));
+      const s = loadSettings();
+      expect(s.start).toBe('first shot');
+      expect(s.cm360).toBe(40);
+    }
+  });
+
+  it('round-trips the start', () => {
+    expect(saveSettings({ ...DEFAULT_SETTINGS, start: 'countdown' })).toBe(true);
+    expect(loadSettings().start).toBe('countdown');
   });
 
   it('falls back to the first mouse when active id is missing', () => {

@@ -191,6 +191,26 @@ test('the hit sound choice previews once, persists across a reload and off plays
   await expect(page.getByTestId('hit-tone')).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('the start choice sits on the mouse tab, defaults to first shot and persists across a reload', async ({ page }) => {
+  const stored = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? '{}').start ?? null, SETTINGS_KEY);
+  await page.goto('/settings');
+  await page.getByRole('tab', { name: 'mouse' }).click();
+  await expect(page.getByTestId('start').getByRole('button')).toHaveText(['first shot', 'countdown']);
+  await expect(page.getByTestId('start-first-shot')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('start-countdown')).toHaveAttribute('aria-pressed', 'false');
+  await noSentences(page, 'mouse-panel');
+
+  await page.getByTestId('start-countdown').click();
+  await expect(page.getByTestId('start-countdown')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('start-first-shot')).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(stored).toBe('countdown');
+  await page.reload();
+  await page.getByRole('tab', { name: 'mouse' }).click();
+  await expect(page.getByTestId('start-countdown')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('start-first-shot').click();
+  await expect.poll(stored).toBe('first shot');
+});
+
 async function openDisplay(page: Page): Promise<void> {
   await page.goto('/settings');
   await page.getByRole('tab', { name: 'display' }).click();

@@ -37,6 +37,7 @@
 .field input[type='checkbox'] { accent-color: var(--blue); justify-self: start; }
 .mouse-row { display: grid; grid-template-columns: 1fr 90px auto auto; gap: 8px; align-items: center; }
 .mouse-row input[type='text'] { font: inherit; background: var(--bg3); color: var(--hi); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; min-width: 0; width: 100%; }
+.mfoot { margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--line); }
 .preview { width: 120px; height: 120px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; position: relative; }
 
 /* Display tab: a live preview, then option rows grouped under targets and map. */
