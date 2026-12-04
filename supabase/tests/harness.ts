@@ -1,0 +1,59 @@
+// An in-memory Postgres (PGlite) with Supabase's roles and auth stubbed (stub.sql) and every
+// migration applied, for testing the schema and its row-level security without Docker.
+
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { PGlite } from '@electric-sql/pglite';
+
+type Role = 'anon' | 'authenticated' | 'service_role';
+const ROLES: readonly Role[] = ['anon', 'authenticated', 'service_role'];
+
+export interface Db {
+  /** Runs one statement as the superuser. */
+  sql<T = Record<string, unknown>>(text: string, params?: unknown[]): Promise<T[]>;
+  /** Runs `fn` in one transaction as `role`, with auth.uid() = `uid` (null when absent). */
+  as<T>(who: { role: Role; uid?: string }, fn: (q: Db['sql']) => Promise<T>): Promise<T>;
+  /** A row in auth.users; returns its id. */
+  addUser(): Promise<string>;
+  /** Empties every table but the ones the migrations seed. */
+  reset(): Promise<void>;
+  close(): Promise<void>;
+}
+
+const DIR = fileURLToPath(new URL('..', import.meta.url));
+/** Tables the migrations fill; reset keeps their rows. */
+const SEEDED = new Set(['public.reserved_handles', 'storage.buckets']);
+
+/** PGlite in memory: stub.sql, then every file of supabase/migrations in name order. */
+export async function openDb(): Promise<Db> {
+  const pg = new PGlite();
+  await pg.exec(readFileSync(join(DIR, 'tests', 'stub.sql'), 'utf8'));
+  const migrations = join(DIR, 'migrations');
+  for (const f of readdirSync(migrations).filter((f) => f.endsWith('.sql')).sort()) {
+    await pg.exec(readFileSync(join(migrations, f), 'utf8'));
+  }
+
+  const sql: Db['sql'] = async <T>(text: string, params?: unknown[]) => (await pg.query<T>(text, params)).rows;
+
+  return {
+    sql,
+    as: (who, fn) => {
+      if (!ROLES.includes(who.role)) throw new Error(`unknown role ${who.role}`);
+      return pg.transaction(async (tx) => {
+        await tx.query(`select set_config('request.jwt.claim.sub', $1, true)`, [who.uid ?? '']);
+        await tx.exec(`set local role ${who.role}`);
+        return fn(async <T>(text: string, params?: unknown[]) => (await tx.query<T>(text, params)).rows);
+      });
+    },
+    addUser: async () => (await sql<{ id: string }>(`insert into auth.users default values returning id`))[0].id,
+    reset: async () => {
+      const tables = await sql<{ name: string }>(
+        `select format('%I.%I', schemaname, tablename) as name from pg_tables where schemaname in ('public', 'auth', 'storage')`,
+      );
+      const names = tables.map((t) => t.name).filter((n) => !SEEDED.has(n));
+      if (names.length) await pg.exec(`truncate ${names.join(', ')} cascade`);
+    },
+    close: () => pg.close(),
+  };
+}
