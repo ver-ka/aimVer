@@ -121,11 +121,10 @@ describe('fake backend', () => {
     expect(fake.control.get().profiles).toEqual([]);
   });
 
-  it('answers failed from the reads later tasks fill in', async () => {
+  it('answers failed from the calls later tasks fill in', async () => {
     const b: Backend = new FakeBackend(mapStorage());
     await b.signIn('discord');
-    expect(await b.profile('someone')).toEqual({ ok: false, error: 'failed' });
-    expect(await b.board({ drill: 'gridshot', durationMs: 30000 }, null, 1)).toEqual({ ok: false, error: 'failed' });
+    expect(await b.tickets({ drill: 'gridshot', durationMs: 30000 }, 1)).toEqual({ ok: false, error: 'failed' });
   });
 
   it('advance(ms) moves the fake clock', async () => {

@@ -1,9 +1,11 @@
 // The backend that runs in the page, for tests and local play. Its whole state lives in one storage
 // entry, read at the start of every call and written back at the end, so a reload or a second page
-// sees the same account. It keeps the database's rules (Task 7) for what it stores.
+// sees the same account. It keeps the database's rules for what it stores (Task 7) and reads (Task 8).
 
+import { BOARDS, PAGE_SIZE, isBoard, rankRuns, type Board, type RankableRun, type RankedRun } from '../boards';
 import { handleChangeAllowedAt, handleError } from '../handle';
-import { BIO_MAX, avatarOk, type OwnProfile, type ProfilePatch } from '../profile';
+import { utcDay } from '../periods';
+import { BIO_MAX, avatarOk, type OwnProfile, type ProfilePatch, type PublicProfile } from '../profile';
 import { repairSocials } from '../socials';
 import { parseRunSummary } from '../summary';
 import { FAKE_STATE_KEY } from '../client';
@@ -58,6 +60,8 @@ const DOC_KINDS: readonly DocKind[] = ['settings', 'finder', 'preset', 'playlist
 const DOC_ID_MAX = 64;
 const DOC_BYTES_MAX = 524_288;
 const COUNTRY = /^[a-z]{2}$/;
+const RECENT_MAX = 10;
+const SERIES_MAX = 200;
 
 const OFFLINE = { ok: false, error: 'offline' } as const;
 const FAILED = { ok: false, error: 'failed' } as const;
@@ -256,6 +260,63 @@ function docOk(d: Doc): boolean {
   return json !== undefined && new TextEncoder().encode(json).length <= DOC_BYTES_MAX;
 }
 
+/** What anyone sees of a profile: setup and finder only when the player shows them. */
+function publicOf(p: StoredProfile): PublicProfile {
+  return {
+    id: p.id,
+    handle: p.handle,
+    avatarUrl: p.avatarUrl,
+    bio: p.bio,
+    country: p.country,
+    socials: repairSocials(p.socials),
+    setup: p.showSetup ? p.setup : null,
+    finder: p.showFinder ? p.finder : null,
+    createdAt: p.createdAt,
+  };
+}
+
+/** The players whose runs may show: those with a profile who are not banned, by id. */
+function shown(s: FakeState): Map<string, StoredProfile> {
+  return new Map(s.profiles.filter((p) => !p.banned).map((p) => [p.id, p]));
+}
+
+/** The board rule: verified, not held, not hidden runs of a board, of players with a profile who are not banned. */
+function counted(s: FakeState): FakeRun[] {
+  const players = shown(s);
+  return s.runs.filter((r) => r.verified && !r.held && !r.hidden && players.has(r.userId) && isBoard(r.summary));
+}
+
+const onBoard = (r: FakeRun, b: Board) => r.summary.drill === b.drill && r.summary.durationMs === b.durationMs;
+const boardOf = (r: FakeRun): Board => ({ drill: r.summary.drill, durationMs: r.summary.durationMs });
+
+function rankable(r: FakeRun): RankableRun {
+  const { id, score, accuracy, cm360, at } = r.summary;
+  return { userId: r.userId, runId: id, score, accuracy, cm360, at, hasLog: r.logPath !== null };
+}
+
+/** One row per counted player of `board`, ranked; runs before `since` left out. */
+function ranked(runs: readonly FakeRun[], board: Board, since: string | null): RankedRun[] {
+  return rankRuns(runs.filter((r) => onBoard(r, board)).map(rankable), since);
+}
+
+function boardRowOf(players: Map<string, StoredProfile>, r: RankedRun): BoardRow {
+  const p = players.get(r.userId)!;
+  return { ...r, handle: p.handle, avatarUrl: p.avatarUrl, country: p.country };
+}
+
+/** Oldest first by `at` as an instant, then by id. */
+function byTime(a: FakeRun, b: FakeRun): number {
+  const d = Date.parse(a.summary.at) - Date.parse(b.summary.at);
+  return d !== 0 ? d : cmp([a.summary.id], [b.summary.id]);
+}
+
+const sinceOk = (since: string | null) => since === null || (typeof since === 'string' && Number.isFinite(Date.parse(since)));
+const dayOk = (day: string) => typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day) && Number.isFinite(Date.parse(day)) && utcDay(day) === day;
+
+function bytesOf(base64: string): Uint8Array {
+  return Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+}
+
 export class FakeBackend implements Backend {
   readonly kind = 'fake';
   readonly control: FakeControl;
@@ -346,41 +407,111 @@ export class FakeBackend implements Backend {
     });
   }
 
-  // The public reads, tickets and submission are filled in by Tasks 6, 9 and 10.
-  profile(): Promise<Res<ProfilePage | null>> {
-    return result(this.store, () => FAILED);
+  profile(handle: string): Promise<Res<ProfilePage | null>> {
+    return result(this.store, (s) => {
+      const h = handle.toLowerCase();
+      const p = s.profiles.find((x) => x.handle === h);
+      if (!p) return ok(null);
+      // The counts take every run of the player, verified or not.
+      const mine = s.runs.filter((r) => r.userId === p.id);
+      return ok({
+        profile: publicOf(p),
+        runs: mine.length,
+        playedMs: mine.reduce((t, r) => t + (r.summary.endedAtMs ?? r.summary.durationMs), 0),
+        drills: new Set(mine.map((r) => r.summary.drill)).size,
+      });
+    });
   }
 
-  bests(): Promise<Res<BestRow[]>> {
-    return result(this.store, () => FAILED);
+  bests(userId: string): Promise<Res<BestRow[]>> {
+    return result(this.store, (s) => {
+      const runs = counted(s);
+      const rows: BestRow[] = [];
+      for (const board of BOARDS) {
+        const all = ranked(runs, board, null);
+        const own = all.find((r) => r.userId === userId);
+        if (own) {
+          const { rank, runId, score, accuracy, cm360, at, hasLog } = own;
+          rows.push({ board: { ...board }, rank, total: all.length, runId, score, accuracy, cm360, at, hasLog });
+        }
+      }
+      return ok(rows);
+    });
   }
 
-  activity(): Promise<Res<{ day: string; runs: number }[]>> {
-    return result(this.store, () => FAILED);
+  activity(userId: string, sinceDay: string): Promise<Res<{ day: string; runs: number }[]>> {
+    return result(this.store, (s) => {
+      if (!dayOk(sinceDay)) return FAILED;
+      const days = new Map<string, number>();
+      for (const r of s.runs) {
+        if (r.userId !== userId) continue;
+        const day = utcDay(r.summary.at);
+        if (day >= sinceDay) days.set(day, (days.get(day) ?? 0) + 1);
+      }
+      return ok([...days.keys()].sort().map((day) => ({ day, runs: days.get(day)! })));
+    });
   }
 
-  recent(): Promise<Res<RecentRow[]>> {
-    return result(this.store, () => FAILED);
+  recent(userId: string): Promise<Res<RecentRow[]>> {
+    return result(this.store, (s) => {
+      // A banned player's runs would open as not found (pre-flight N7), so they are left out here too.
+      if (!shown(s).has(userId)) return ok([]);
+      const mine = signedIn(s) === userId;
+      return ok(
+        s.runs
+          .filter((r) => r.userId === userId && r.verified && !r.hidden && (!r.held || mine))
+          .sort((a, b) => byTime(b, a))
+          .slice(0, RECENT_MAX)
+          .map((r) => {
+            const { id, score, accuracy, cm360, at } = r.summary;
+            return { runId: id, board: boardOf(r), score, accuracy, cm360, at, hasLog: r.logPath !== null, held: r.held };
+          }),
+      );
+    });
   }
 
-  series(): Promise<Res<number[]>> {
-    return result(this.store, () => FAILED);
+  series(userId: string, board: Board): Promise<Res<number[]>> {
+    return result(this.store, (s) =>
+      ok(
+        counted(s)
+          .filter((r) => r.userId === userId && onBoard(r, board))
+          .sort(byTime)
+          .slice(-SERIES_MAX)
+          .map((r) => r.summary.score),
+      ),
+    );
   }
 
-  board(): Promise<Res<{ rows: BoardRow[]; total: number }>> {
-    return result(this.store, () => FAILED);
+  board(board: Board, since: string | null, page: number): Promise<Res<{ rows: BoardRow[]; total: number }>> {
+    return result(this.store, (s) => {
+      if (!sinceOk(since) || !Number.isInteger(page) || page < 1) return FAILED;
+      const all = ranked(counted(s), board, since);
+      const players = shown(s);
+      const rows = all.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((r) => boardRowOf(players, r));
+      return ok({ rows, total: all.length });
+    });
   }
 
-  boardRank(): Promise<Res<{ row: BoardRow; total: number } | null>> {
-    return result(this.store, () => FAILED);
+  boardRank(board: Board, since: string | null, userId: string): Promise<Res<{ row: BoardRow; total: number } | null>> {
+    return result(this.store, (s) => {
+      if (!sinceOk(since)) return FAILED;
+      const all = ranked(counted(s), board, since);
+      const own = all.find((r) => r.userId === userId);
+      return ok(own ? { row: boardRowOf(shown(s), own), total: all.length } : null);
+    });
   }
 
-  run(): Promise<Res<PublicRun | null>> {
-    return result(this.store, () => FAILED);
+  run(userId: string, runId: string): Promise<Res<PublicRun | null>> {
+    return result(this.store, (s) => {
+      const r = counted(s).find((x) => x.userId === userId && x.summary.id === runId);
+      if (!r) return ok(null);
+      const handle = shown(s).get(userId)!.handle;
+      return ok({ userId, handle, summary: r.summary, logPath: r.logPath });
+    });
   }
 
-  log(): Promise<Res<Uint8Array | null>> {
-    return result(this.store, () => FAILED);
+  log(path: string): Promise<Res<Uint8Array | null>> {
+    return result(this.store, (s) => ok(Object.hasOwn(s.logs, path) ? bytesOf(s.logs[path]) : null));
   }
 
   pushRuns(runs: readonly RunSummary[]): Promise<Res<null>> {
@@ -426,6 +557,7 @@ export class FakeBackend implements Backend {
     );
   }
 
+  // Tickets and submission are filled in by Tasks 9 and 10.
   tickets(): Promise<Res<Ticket[]>> {
     return result(this.store, () => FAILED);
   }

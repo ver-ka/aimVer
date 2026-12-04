@@ -6,6 +6,8 @@ import { describe, expect, it } from 'vitest';
 import { RULES_VERSION } from '../sim';
 import type { RunSummary } from '../store';
 import type { Backend, Doc, Page, Res } from './backend';
+import { PAGE_SIZE, type Board } from './boards';
+import { periodStart } from './periods';
 
 /** Each call of `rig()` gives two fresh players with no data (no profile, runs, docs or submissions), signed out. */
 export interface ContractRig {
@@ -43,6 +45,8 @@ function runOf(i: number, over: Partial<RunSummary> = {}): RunSummary {
     ...over,
   };
 }
+
+const GRID30: Board = { drill: 'gridshot', durationMs: 30000 };
 
 function docOf(kind: Doc['kind'], id: string, changedAt: string, data: unknown, deleted = false): Doc {
   return { kind, id, data, changedAt, deleted };
@@ -228,6 +232,69 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>): 
       expect(ex.docs).toEqual([doc]);
       expect(Array.isArray(ex.submissions)).toBe(true);
       expect(JSON.stringify(ex)).not.toContain('email');
+    });
+
+    it('a profile reads by handle in any case, signed out, and counts unverified runs', async () => {
+      const r = await rig();
+      const b = r.backend;
+      await r.signInAs(1);
+      const id = (await b.session())!.id;
+      const h = freshHandle();
+      data(await b.claimHandle(h));
+      const setup = { mouse: 'viper', dpi: 1600, cm360: 34, gameId: null };
+      const finder = { state: 'found' as const, cm360: 34 };
+      data(await b.updateProfile({ bio: 'hi', setup, finder, showSetup: false }));
+      data(await b.pushRuns([runOf(1), runOf(2, { drill: 'flicks', durationMs: 60000 }), runOf(3, { drill: 'clusters', durationMs: 120000, endedAtMs: 90000 })]));
+      await r.signOut();
+
+      const page = data(await b.profile(h.toUpperCase()));
+      expect(page?.profile).toMatchObject({ id, handle: h, bio: 'hi', setup: null, finder });
+      expect(page).toMatchObject({ runs: 3, playedMs: 30000 + 60000 + 90000, drills: 3 });
+      expect(data(await b.profile(freshHandle()))).toBeNull();
+    });
+
+    it('unverified runs stay off every public read but the activity', async () => {
+      const r = await rig();
+      const b = r.backend;
+      await r.signInAs(1);
+      const id = (await b.session())!.id;
+      data(await b.claimHandle(freshHandle()));
+      const run = runOf(1);
+      data(await b.pushRuns([run, runOf(2)]));
+      expect(data(await b.recent(id))).toEqual([]);
+      await r.signOut();
+
+      expect(data(await b.bests(id))).toEqual([]);
+      expect(data(await b.recent(id))).toEqual([]);
+      expect(data(await b.series(id, GRID30))).toEqual([]);
+      expect(data(await b.run(id, run.id))).toBeNull();
+      expect(data(await b.boardRank(GRID30, null, id))).toBeNull();
+      expect(data(await b.activity(id, '2026-01-01'))).toEqual([{ day: '2026-01-01', runs: 2 }]);
+      expect(data(await b.activity(id, '2026-01-02'))).toEqual([]);
+    });
+
+    it('a renamed handle moves the profile', async () => {
+      const r = await rig();
+      const b = r.backend;
+      await r.signInAs(1);
+      const old = freshHandle();
+      const p = data(await b.claimHandle(old));
+      const next = freshHandle();
+      data(await b.updateProfile({ handle: next }));
+      expect(data(await b.profile(old))).toBeNull();
+      expect(data(await b.profile(next))?.profile.id).toBe(p.id);
+    });
+
+    it('boards read signed out, ranked from 1', async () => {
+      const r = await rig();
+      const b = r.backend;
+      for (const since of [null, periodStart('week', new Date()), periodStart('today', new Date())]) {
+        const { rows, total } = data(await b.board(GRID30, since, 1));
+        expect(rows.length).toBeLessThanOrEqual(PAGE_SIZE);
+        expect(total).toBeGreaterThanOrEqual(rows.length);
+        expect(rows.map((x) => x.rank)).toEqual(rows.map((_, i) => i + 1));
+      }
+      expect(data(await b.log(`${crypto.randomUUID()}/${crypto.randomUUID()}.avl.gz`))).toBeNull();
     });
 
     it('delete removes the account', async () => {
