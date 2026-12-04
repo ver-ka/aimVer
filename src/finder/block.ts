@@ -16,6 +16,8 @@ import { BLOCK_FLICKS, UNSCORED_FLICKS } from './plan';
  */
 export interface BlockConfig {
   kind: 'finder-block' | 'finder-warmup';
+  /** FINDER_RULES when it was played: a log under other rules replays to other trials. */
+  rules: number;
   seed: number;
   degPerCount: number;
   /** A block's time cap, or the warm-up's length. */
@@ -37,6 +39,12 @@ export interface BlockResult {
   endedAtMs: number;
 }
 
+/**
+ * The finder's own rules version, bumped whenever the task or the measure changes (targets, sizes,
+ * distances, unscored flicks, the trial rule, the throughput). Sessions pool only within one version.
+ */
+export const FINDER_RULES = 1;
+
 /** World distance from EYE to every finder target (as the flicks drill's default). */
 export const FINDER_DISTANCE = 14;
 /** The centre target's radius, world units (about 1.0 deg). */
@@ -50,11 +58,11 @@ export const FLICK_MAX_DEG = 35;
 export const BLOCK_CAP_MS = 120000;
 
 export function blockConfig(seed: number, degPerCount: number, flicks = BLOCK_FLICKS, unscored = UNSCORED_FLICKS): BlockConfig {
-  return { kind: 'finder-block', seed, degPerCount, durationMs: BLOCK_CAP_MS, flicks, unscored };
+  return { kind: 'finder-block', rules: FINDER_RULES, seed, degPerCount, durationMs: BLOCK_CAP_MS, flicks, unscored };
 }
 
 export function warmupConfig(seed: number, degPerCount: number, durationMs: number): BlockConfig {
-  return { kind: 'finder-warmup', seed, degPerCount, durationMs, flicks: 0, unscored: 0 };
+  return { kind: 'finder-warmup', rules: FINDER_RULES, seed, degPerCount, durationMs, flicks: 0, unscored: 0 };
 }
 
 /**

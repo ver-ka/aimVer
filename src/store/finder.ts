@@ -1,13 +1,26 @@
-import type { BlockConfig } from '../finder/block';
+import { FINDER_RULES, type BlockConfig } from '../finder/block';
 import type { FinderEstimate } from '../finder/estimate';
 import type { FinderBlockRecord } from '../finder/record';
 import type { BlockLog } from '../finder/trials';
-import { FINDER, FINDER_LOGS, done, wrap, withDb } from './db';
+import { OPEN_ATTEMPTS, OPEN_TIMEOUT_MS, done, wrap } from './db';
 
-/** A completed sens finder session as stored. Finder sessions never appear in run history or bests. */
+/**
+ * The sens finder keeps its own database, apart from `aimver`: the drills' database keeps its version,
+ * so a tab still running older code is never locked out of it. Finder sessions never appear in run
+ * history or bests.
+ */
+export const FINDER_DB = 'aimver-finder';
+export const SESSIONS = 'sessions';
+export const BLOCK_LOGS = 'logs';
+/** 1: sessions, logs. */
+const FINDER_DB_VERSION = 1;
+
+/** A completed sens finder session as stored. */
 export interface FinderSession {
   id: string;
   at: string;
+  /** FINDER_RULES when played; only sessions of the current rules pool (`currentSessions`). */
+  rules: number;
   seed: number;
   centre: number;
   ratio: number;
@@ -15,21 +28,24 @@ export interface FinderSession {
   values: number[];
   /** Indices into `values`, in play order. */
   order: number[];
+  /** The warm-up's log id, or null if it was not kept. */
+  warmupLogId: string | null;
   /** Per block, in play order: its flicks and diagnostics, enough to refit and bootstrap. */
   blocks: FinderBlockRecord[];
   /** The estimate over every session up to and including this one, as shown when it ended. */
   result: FinderEstimate | null;
   mouseId: string;
   dpi: number;
+  /** Raw input was in use: without it OS acceleration applies and a cm/360 is not well defined. */
+  raw: boolean;
   gameId: string | null;
 }
 
-/** Block logs kept: the newest this many; sessions keep their flick data regardless. */
-export const MAX_FINDER_LOGS = 50;
+/** Block logs are kept for the newest this many sessions (about 55 logs, as history keeps 50). */
+export const MAX_FINDER_LOG_SESSIONS = 5;
 
 interface StoredBlockLog {
   id: string;
-  at: string;
   cfg: BlockConfig;
   n: number;
   t: Float64Array;
@@ -38,11 +54,87 @@ interface StoredBlockLog {
   kind: Uint8Array;
 }
 
-const oldestFirst = (a: { at: string; id: string }, b: { at: string; id: string }): number =>
+const oldestFirst = (a: FinderSession, b: FinderSession): number =>
   a.at < b.at ? -1 : a.at > b.at ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 
-async function inTx(stores: string[], fn: (tx: IDBTransaction) => Promise<void> | void): Promise<boolean> {
-  return withDb(false, async (db) => {
+function open(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(FINDER_DB, FINDER_DB_VERSION);
+    let abandoned = false;
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      for (const name of [SESSIONS, BLOCK_LOGS]) {
+        if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: 'id' });
+      }
+    };
+    req.onsuccess = () => {
+      const db = req.result;
+      if (abandoned) {
+        db.close();
+        return;
+      }
+      db.onversionchange = () => db.close();
+      resolve(db);
+    };
+    req.onerror = () => reject(req.error);
+    req.onblocked = () => {
+      abandoned = true;
+      reject(new Error('blocked'));
+    };
+  });
+}
+
+class OpenTimedOut extends Error {}
+
+function openWithTimeout(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      settled = true;
+      reject(new OpenTimedOut('open timed out'));
+    }, OPEN_TIMEOUT_MS);
+    open().then(
+      (db) => {
+        clearTimeout(timer);
+        if (settled) db.close();
+        else {
+          settled = true;
+          resolve(db);
+        }
+      },
+      (e: unknown) => {
+        clearTimeout(timer);
+        if (!settled) {
+          settled = true;
+          reject(e);
+        }
+      },
+    );
+  });
+}
+
+/** As `withDb` in db.ts, on the finder's database: any failure resolves to the fallback. */
+async function withFinderDb<T>(fallback: T, fn: (db: IDBDatabase) => Promise<T>): Promise<T> {
+  let db: IDBDatabase | undefined;
+  try {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        db = await openWithTimeout();
+        break;
+      } catch (e) {
+        if (!(e instanceof OpenTimedOut) || attempt >= OPEN_ATTEMPTS) throw e;
+      }
+    }
+    return await fn(db);
+  } catch {
+    return fallback;
+  } finally {
+    db?.close();
+  }
+}
+
+function inTx(stores: string[], fn: (tx: IDBTransaction) => Promise<void> | void): Promise<boolean> {
+  return withFinderDb(false, async (db) => {
     const tx = db.transaction(stores, 'readwrite');
     const finished = done(tx);
     finished.catch(() => undefined);
@@ -61,46 +153,58 @@ async function inTx(stores: string[], fn: (tx: IDBTransaction) => Promise<void> 
   });
 }
 
-/** Saves (or replaces, by id) a completed session. */
+/** The sessions played under the current FINDER_RULES, in the order given: the ones to pool. */
+export function currentSessions<T extends { rules: number }>(sessions: readonly T[]): T[] {
+  return sessions.filter((s) => s.rules === FINDER_RULES);
+}
+
+/**
+ * Saves (or replaces, by id) a completed session, then keeps only the block logs of the newest
+ * MAX_FINDER_LOG_SESSIONS sessions. It reads log keys only, never their bodies.
+ */
 export function saveFinderSession(s: FinderSession): Promise<boolean> {
-  return inTx([FINDER], (tx) => {
-    tx.objectStore(FINDER).put(s);
+  return inTx([SESSIONS, BLOCK_LOGS], async (tx) => {
+    const sessions = tx.objectStore(SESSIONS);
+    sessions.put(s);
+    const all = ((await wrap(sessions.getAll())) as FinderSession[]).sort(oldestFirst);
+    const keep = new Set<string>();
+    for (const k of all.slice(-MAX_FINDER_LOG_SESSIONS)) {
+      if (k.warmupLogId) keep.add(k.warmupLogId);
+      for (const b of k.blocks ?? []) if (b.logId) keep.add(b.logId);
+    }
+    const logs = tx.objectStore(BLOCK_LOGS);
+    for (const key of await wrap(logs.getAllKeys())) if (!keep.has(key as string)) logs.delete(key);
   });
 }
 
-/** Every stored session, oldest first: the order they pool in. */
+/** Every stored session, oldest first; pass them through `currentSessions` before pooling. */
 export function listFinderSessions(): Promise<FinderSession[]> {
-  return withDb<FinderSession[]>([], async (db) => {
-    const all = (await wrap(db.transaction(FINDER).objectStore(FINDER).getAll())) as FinderSession[];
+  return withFinderDb<FinderSession[]>([], async (db) => {
+    const all = (await wrap(db.transaction(SESSIONS).objectStore(SESSIONS).getAll())) as FinderSession[];
     return all.sort(oldestFirst);
   });
 }
 
-/** Removes every finder session and block log (the finder page's `reset`); runs and playlists are untouched. */
+/** Removes every finder session and block log (the finder page's `reset`). */
 export function clearFinder(): Promise<boolean> {
-  return inTx([FINDER, FINDER_LOGS], (tx) => {
-    tx.objectStore(FINDER).clear();
-    tx.objectStore(FINDER_LOGS).clear();
+  return inTx([SESSIONS, BLOCK_LOGS], (tx) => {
+    tx.objectStore(SESSIONS).clear();
+    tx.objectStore(BLOCK_LOGS).clear();
   });
 }
 
-/** Saves a block's (or warm-up's) log, as a run's log is kept, then drops all but the newest MAX_FINDER_LOGS. */
-export function saveBlockLog(id: string, log: BlockLog, at: string = new Date().toISOString()): Promise<boolean> {
-  return inTx([FINDER_LOGS], async (tx) => {
+/** Saves a block's (or warm-up's) log, as a run's log is kept. Pruning happens when a session is saved. */
+export function saveBlockLog(id: string, log: BlockLog): Promise<boolean> {
+  return inTx([BLOCK_LOGS], (tx) => {
     const n = log.n;
-    const stored: StoredBlockLog = { id, at, cfg: log.cfg, n, t: log.t.slice(0, n), dx: log.dx.slice(0, n), dy: log.dy.slice(0, n), kind: log.kind.slice(0, n) };
-    const store = tx.objectStore(FINDER_LOGS);
-    store.put(stored);
-    const all = (await wrap(store.getAll())) as StoredBlockLog[];
-    if (all.length <= MAX_FINDER_LOGS) return;
-    all.sort(oldestFirst);
-    for (let i = 0; i < all.length - MAX_FINDER_LOGS; i++) store.delete(all[i].id);
+    const stored: StoredBlockLog = { id, cfg: log.cfg, n, t: log.t.slice(0, n), dx: log.dx.slice(0, n), dy: log.dy.slice(0, n), kind: log.kind.slice(0, n) };
+    tx.objectStore(BLOCK_LOGS).put(stored);
   });
 }
 
 export function getBlockLog(id: string): Promise<BlockLog | null> {
-  return withDb<BlockLog | null>(null, async (db) => {
-    const rec = (await wrap(db.transaction(FINDER_LOGS).objectStore(FINDER_LOGS).get(id))) as StoredBlockLog | undefined;
+  return withFinderDb<BlockLog | null>(null, async (db) => {
+    const rec = (await wrap(db.transaction(BLOCK_LOGS).objectStore(BLOCK_LOGS).get(id))) as StoredBlockLog | undefined;
     if (!rec) return null;
     return { cfg: rec.cfg, n: rec.n, t: rec.t, dx: rec.dx, dy: rec.dy, kind: rec.kind };
   });
