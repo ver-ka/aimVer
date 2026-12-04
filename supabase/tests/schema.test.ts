@@ -1,7 +1,17 @@
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { RESERVED_HANDLES } from '../../src/account/handle';
-import { AVATAR_HOSTS, avatarOk } from '../../src/account/profile';
+import { AVATAR_HOSTS, AVATAR_URL_MAX, avatarOk } from '../../src/account/profile';
+import {
+  DOCS_BYTES_MAX,
+  DOCS_MAX,
+  DOC_BYTES_MAX,
+  RUNS_BYTES_MAX,
+  RUNS_MAX,
+  RUN_BYTES_MAX,
+  RUN_MS_MAX,
+  jsonbBytes,
+} from '../../src/account/fake/limits';
 import { openDb, type Db } from './harness';
 
 describe('pglite', () => {
@@ -29,6 +39,10 @@ const DENIED = /permission denied/;
 type Who = Parameters<Db['as']>[0];
 const user = (uid: string): Who => ({ role: 'authenticated', uid });
 const ANON: Who = { role: 'anon' };
+const TABLES = ['profiles', 'runs', 'docs', 'submissions', 'reserved_handles'];
+const RUN_COLS = '(user_id, id, at, drill, duration_ms, played_ms, score, accuracy, cm360, data)';
+/** A JSON value of exactly `bytes` bytes as jsonb text (at least 9). */
+const sized = (bytes: number) => ({ s: 'a'.repeat(bytes - 9) });
 
 describe('schema', () => {
   let db: Db;
@@ -106,6 +120,51 @@ describe('schema', () => {
     await expect(db.as(user(u1), (q) => q(`delete from public.docs`))).rejects.toThrow(DENIED);
   });
 
+  it('a client cannot get round the rules with an upsert or a truncate', async () => {
+    await insertRun(user(u1), u1);
+    const [{ id }] = await db.sql<{ id: string }>(`select id from public.runs`);
+    const upsert = (runId: string, tail: string) =>
+      db.as(user(u1), (q) =>
+        q(`insert into public.runs ${RUN_COLS} values ($1, $2, now(), 'gridshot', 60000, 60000, 1, 1, 34, '{}') ${tail}`, [u1, runId]),
+      );
+    await expect(upsert(id, `on conflict (user_id, id) do update set verified = true`)).rejects.toThrow(DENIED);
+    await expect(upsert(id, `on conflict (user_id, id) do update set score = 2`)).rejects.toThrow(DENIED);
+    for (const runId of [id, crypto.randomUUID()]) {
+      await expect(
+        db.as(user(u1), (q) =>
+          q(
+            `insert into public.runs (user_id, id, at, drill, duration_ms, played_ms, score, accuracy, cm360, data, verified)
+             values ($1, $2, now(), 'gridshot', 60000, 60000, 1, 1, 34, '{}', true) on conflict do nothing`,
+            [u1, runId],
+          ),
+        ),
+      ).rejects.toThrow(RLS);
+    }
+    expect(await db.sql(`select verified, score from public.runs`)).toEqual([{ verified: false, score: 1000 }]);
+    for (const who of [user(u1), ANON]) {
+      for (const t of TABLES) await expect(db.as(who, (q) => q(`truncate public.${t}`))).rejects.toThrow(DENIED);
+    }
+  });
+
+  it('tables and functions made later start closed to clients', async () => {
+    await db.sql(`begin`);
+    try {
+      await db.sql(`create table public.later (x int)`);
+      await db.sql(`create function public.later_fn() returns int language sql as 'select 1'`);
+      const [row] = await db.sql(
+        `select has_table_privilege('anon', 'public.later', 'select') as anon_t,
+                has_table_privilege('authenticated', 'public.later', 'select') as auth_t,
+                has_table_privilege('service_role', 'public.later', 'select') as service_t,
+                has_function_privilege('anon', 'public.later_fn()', 'execute') as anon_f,
+                has_function_privilege('authenticated', 'public.later_fn()', 'execute') as auth_f,
+                has_function_privilege('service_role', 'public.later_fn()', 'execute') as service_f`,
+      );
+      expect(row).toEqual({ anon_t: false, auth_t: false, service_t: true, anon_f: false, auth_f: false, service_f: true });
+    } finally {
+      await db.sql(`rollback`);
+    }
+  });
+
   it('a client reads only its own runs, docs, submissions and profile row', async () => {
     await insertProfile(u1, 'player_one');
     await insertRun(user(u1), u1);
@@ -120,7 +179,7 @@ describe('schema', () => {
       expect(await db.as(user(u1), (q) => q(`select count(*)::int as n from public.${t}`))).toEqual([{ n: 1 }]);
       expect(await db.as(user(u2), (q) => q(`select count(*)::int as n from public.${t}`))).toEqual([{ n: 0 }]);
     }
-    for (const t of [...tables, 'reserved_handles']) {
+    for (const t of TABLES) {
       await expect(db.as(ANON, (q) => q(`select * from public.${t}`))).rejects.toThrow(DENIED);
     }
     await expect(db.as(user(u1), (q) => q(`select * from public.reserved_handles`))).rejects.toThrow(DENIED);
@@ -198,6 +257,19 @@ describe('schema', () => {
       expect([url, ok]).toEqual([url, avatarOk(url)]);
     }
     expect(AVATAR_HOSTS.every((h) => avatarOk(`https://${h}/a.png`))).toBe(true);
+    // At most AVATAR_URL_MAX characters, in both.
+    const base = 'https://cdn.discordapp.com/';
+    for (const len of [AVATAR_URL_MAX, AVATAR_URL_MAX + 1]) {
+      const url = base + 'é'.repeat(len - base.length);
+      const ok = await setAvatar(u1, url).then(
+        () => true,
+        (e: Error) => {
+          expect(e.message).toMatch(/profiles_avatar_url_length/);
+          return false;
+        },
+      );
+      expect([len, ok, avatarOk(url)]).toEqual([len, len === AVATAR_URL_MAX, len === AVATAR_URL_MAX]);
+    }
     // Stricter than avatarOk, which sees no port once URL drops the default one.
     await expect(setAvatar(u1, 'https://avatars.githubusercontent.com:443/u/1')).rejects.toThrow(/profiles_avatar_url_check/);
   });
@@ -250,23 +322,125 @@ describe('schema', () => {
     }
   });
 
-  it('sizes and quotas', async () => {
+  it('sizes', async () => {
     await insertProfile(u1, 'player_one');
     const setBio = (bio: string) => db.as(user(u1), (q) => q(`update public.profiles set bio = $1 where id = $2`, [bio, u1]));
     await setBio('é'.repeat(80));
     await expect(setBio('a'.repeat(81))).rejects.toThrow(/profiles_bio_check/);
-    await expect(insertDoc(user(u1), u1, 'big', { s: 'a'.repeat(600_000) }, '2026-12-04T10:00:00.000Z')).rejects.toThrow(
-      /docs_data_check/,
-    );
+    await insertDoc(user(u1), u1, 'max', sized(DOC_BYTES_MAX), '2026-12-04T10:00:00.000Z');
+    await expect(insertDoc(user(u1), u1, 'big', sized(DOC_BYTES_MAX + 1), '2026-12-04T10:00:00.000Z')).rejects.toThrow(/docs_data_check/);
+    await expect(insertDoc(user(u1), u1, 'big', { s: 'a'.repeat(600_000) }, '2026-12-04T10:00:00.000Z')).rejects.toThrow(/docs_data_check/);
+    await insertRun(user(u1), u1, { data: JSON.stringify(sized(RUN_BYTES_MAX)) });
+    await expect(insertRun(user(u1), u1, { data: JSON.stringify(sized(RUN_BYTES_MAX + 1)) })).rejects.toThrow(/runs_data_check/);
     await expect(insertRun(user(u1), u1, { data: JSON.stringify({ s: 'a'.repeat(5_000) }) })).rejects.toThrow(/runs_data_check/);
     await expect(insertDoc(user(u1), u1, 'x'.repeat(65), {}, '2026-12-04T10:00:00.000Z')).rejects.toThrow(/docs_id_check/);
     await expect(insertRun(user(u1), u1, { drill: 'nope' })).rejects.toThrow(/runs_drill_check/);
+  });
 
-    // 2000 docs, then one more.
-    await db.sql(
-      `insert into public.docs (user_id, kind, id, data, changed_at) select $1, 'preset', 'd' || n, '{}', now() from generate_series(1, 2000) n`,
-      [u1],
+  it('jsonbBytes counts what the database counts', async () => {
+    const values = [
+      {},
+      [],
+      sized(100),
+      { a: [1, { b: null }], 'k"': true, n: -0.5 },
+      1e21,
+      1.5e-7,
+      -2.5e30,
+      5e-324,
+      'é🎯\n\u0001\u007f"\\/',
+      { drill: 'gridshot', at: '2026-12-04T10:00:00.000Z', score: 1234.5678, raw: false, gameId: null },
+    ];
+    for (const v of values) {
+      const [{ n }] = await db.sql<{ n: number }>(`select octet_length($1::jsonb::text) as n`, [JSON.stringify(v)]);
+      expect([v, jsonbBytes(v)]).toEqual([v, n]);
+    }
+  });
+
+  it('a run is finite and plays no longer than its length', async () => {
+    for (const col of ['score', 'accuracy', 'cm360']) {
+      for (const bad of ['NaN', 'Infinity', '-Infinity']) {
+        await expect(insertRun(user(u1), u1, { [col]: bad })).rejects.toThrow(new RegExp(`runs_${col}_check`));
+      }
+    }
+    await expect(insertRun(user(u1), u1, { played_ms: 60_001 })).rejects.toThrow(/runs_played_check/);
+    await expect(insertRun(user(u1), u1, { duration_ms: RUN_MS_MAX + 1, played_ms: 1 })).rejects.toThrow(/runs_duration_ms_check/);
+    // Clusters ends at its kill count, inside its 120 s cap.
+    await insertRun(user(u1), u1, { drill: 'clusters', duration_ms: 120_000, played_ms: 90_000 });
+    await insertRun(user(u1), u1, { played_ms: 0 });
+    expect(await db.sql(`select count(*)::int as n from public.runs`)).toEqual([{ n: 2 }]);
+  });
+
+  /** `n` runs of `bytes` each for `uid`, loaded without the triggers. */
+  const loadRuns = async (uid: string, n: number, bytes = 2) => {
+    await db.sql(`set session_replication_role = replica`);
+    try {
+      await db.sql(
+        `insert into public.runs ${RUN_COLS}
+         select $1, gen_random_uuid(), now(), 'gridshot', 60000, 60000, 1, 1, 34,
+                case when $3::int = 2 then '{}'::jsonb else jsonb_build_object('s', repeat('a', $3::int - 9)) end
+         from generate_series(1, $2::int)`,
+        [uid, n, bytes],
+      );
+    } finally {
+      await db.sql(`reset session_replication_role`);
+    }
+  };
+  /** One statement of `n` new runs, as the client of `uid`. */
+  const pushRuns = (uid: string, n: number) =>
+    db.as(user(uid), (q) =>
+      q(
+        `insert into public.runs ${RUN_COLS}
+         select $1, gen_random_uuid(), now(), 'gridshot', 60000, 60000, 1, 1, 34, '{}' from generate_series(1, $2::int)`,
+        [uid, n],
+      ),
     );
+  const runCount = async (uid: string) =>
+    (await db.sql<{ n: number }>(`select count(*)::int as n from public.runs where user_id = $1`, [uid]))[0].n;
+
+  it('runs quota: a count', async () => {
+    await loadRuns(u1, RUNS_MAX - 1000);
+    await expect(pushRuns(u1, 1001)).rejects.toThrow(/quota/);
+    expect(await runCount(u1)).toBe(RUNS_MAX - 1000);
+
+    // A 1000-row push that lands on the limit, as a sync would send it.
+    const t = performance.now();
+    await pushRuns(u1, 1000);
+    expect(performance.now() - t).toBeLessThan(2_000);
+    expect(await runCount(u1)).toBe(RUNS_MAX);
+
+    await expect(insertRun(user(u1), u1)).rejects.toThrow(/quota/);
+    await insertRun(user(u2), u2);
+    // Pushing a run that exists again (an upsert that ignores duplicates) is not one more.
+    const [{ id }] = await db.sql<{ id: string }>(`select id from public.runs where user_id = $1 limit 1`, [u1]);
+    await db.as(user(u1), (q) =>
+      q(`insert into public.runs ${RUN_COLS} values ($1, $2, now(), 'gridshot', 60000, 60000, 1, 1, 34, '{}') on conflict (user_id, id) do nothing`, [
+        u1,
+        id,
+      ]),
+    );
+    expect(await runCount(u1)).toBe(RUNS_MAX);
+  }, 30_000);
+
+  it('runs quota: bytes', async () => {
+    // Rows a byte under the row limit, then one row that fills the budget exactly.
+    const full = Math.floor(RUNS_BYTES_MAX / (RUN_BYTES_MAX - 1));
+    await loadRuns(u1, full, RUN_BYTES_MAX - 1);
+    const last = RUNS_BYTES_MAX - full * (RUN_BYTES_MAX - 1);
+    expect(last).toBeGreaterThan(9);
+    expect(last).toBeLessThan(RUN_BYTES_MAX);
+    await expect(insertRun(user(u1), u1, { data: JSON.stringify(sized(last + 1)) })).rejects.toThrow(/quota/);
+    await insertRun(user(u1), u1, { data: JSON.stringify(sized(last)) });
+    expect(await db.sql(`select sum(octet_length(data::text))::int as n from public.runs`)).toEqual([{ n: RUNS_BYTES_MAX }]);
+    await expect(insertRun(user(u1), u1, { data: '{}' })).rejects.toThrow(/quota/);
+    await insertRun(user(u2), u2);
+  }, 30_000);
+
+  it('docs quota: a count', async () => {
+    await db.sql(
+      `insert into public.docs (user_id, kind, id, data, changed_at) select $1, 'preset', 'd' || n, '{}', now() from generate_series(1, $2::int) n`,
+      [u1, DOCS_MAX - 1],
+    );
+    await insertDoc(user(u1), u1, 'last', {}, '2026-12-04T10:00:00.000Z');
     await expect(insertDoc(user(u1), u1, 'one_more', {}, '2026-12-04T10:00:00.000Z')).rejects.toThrow(/quota/);
     await insertDoc(user(u2), u2, 'p1', {}, '2026-12-04T10:00:00.000Z');
     // An upsert of a doc that exists is an update, not one more.
@@ -278,28 +452,35 @@ describe('schema', () => {
       ),
     );
     expect(await db.sql(`select data from public.docs where id = 'd1'`)).toEqual([{ data: { v: 1 } }]);
+  });
 
-    // 100000 runs (loaded without the triggers, which would count 100000 times), then one more.
-    await db.sql(`set session_replication_role = replica`);
-    await db.sql(
-      `insert into public.runs (user_id, id, at, drill, duration_ms, played_ms, score, accuracy, cm360, data)
-       select $1, gen_random_uuid(), now(), 'gridshot', 60000, 60000, 1, 1, 34, '{}' from generate_series(1, 100000)`,
+  it('docs quota: bytes, on insert and on update', async () => {
+    const n = DOCS_BYTES_MAX / DOC_BYTES_MAX;
+    expect(Number.isInteger(n)).toBe(true);
+    for (let i = 1; i <= n; i++) await insertDoc(user(u1), u1, `d${i}`, sized(DOC_BYTES_MAX), '2026-12-04T10:00:00.000Z');
+    await expect(insertDoc(user(u1), u1, 'one_more', {}, '2026-12-04T10:00:00.000Z')).rejects.toThrow(/quota/);
+    const setDoc = (id: string, data: unknown, changedAt: string) =>
+      db.as(user(u1), (q) => q(`update public.docs set data = $1::jsonb, changed_at = $2 where id = $3`, [JSON.stringify(data), changedAt, id]));
+    await setDoc(`d${n}`, {}, '2026-12-04T11:00:00.000Z');
+    await insertDoc(user(u1), u1, 'small', {}, '2026-12-04T10:00:00.000Z');
+    await expect(setDoc(`d${n}`, sized(DOC_BYTES_MAX - 1), '2026-12-04T12:00:00.000Z')).rejects.toThrow(/quota/);
+    await setDoc(`d${n}`, sized(DOC_BYTES_MAX - 2), '2026-12-04T12:00:00.000Z');
+    expect(await db.sql(`select sum(octet_length(data::text))::int as n from public.docs`)).toEqual([{ n: DOCS_BYTES_MAX }]);
+  });
+
+  it('a quota check holds a lock on the player until the write commits', async () => {
+    const locks = await db.as(user(u1), async (q) => {
+      await q(`insert into public.runs ${RUN_COLS} values ($1, gen_random_uuid(), now(), 'gridshot', 60000, 60000, 1, 1, 34, '{}')`, [u1]);
+      await q(`insert into public.docs (user_id, kind, id, data, changed_at) values ($1, 'preset', 'p1', '{}', now())`, [u1]);
+      return q<{ objid: number }>(`select objid::int from pg_locks where locktype = 'advisory' and pid = pg_backend_pid() order by objid`);
+    });
+    const [{ runs, docs }] = await db.sql<{ runs: number; docs: number }>(
+      `select hashtext('runs_quota:' || $1) as runs, hashtext('docs_quota:' || $1) as docs`,
       [u1],
     );
-    await db.sql(`reset session_replication_role`);
-    await expect(insertRun(user(u1), u1)).rejects.toThrow(/quota/);
-    await insertRun(user(u2), u2);
-    // Pushing a run that exists again (an upsert that ignores duplicates) is not one more.
-    const [{ id }] = await db.sql<{ id: string }>(`select id from public.runs where user_id = $1 limit 1`, [u1]);
-    await db.as(user(u1), (q) =>
-      q(
-        `insert into public.runs (user_id, id, at, drill, duration_ms, played_ms, score, accuracy, cm360, data)
-         values ($1, $2, now(), 'gridshot', 60000, 60000, 1, 1, 34, '{}') on conflict (user_id, id) do nothing`,
-        [u1, id],
-      ),
-    );
-    expect(await db.sql(`select count(*)::int as n from public.runs where user_id = $1`, [u1])).toEqual([{ n: 100_000 }]);
-  }, 60_000);
+    expect(locks.map((l) => l.objid | 0).sort()).toEqual([runs, docs].map((h) => h >>> 0 | 0).sort());
+    expect(await db.sql(`select count(*)::int as n from pg_locks where locktype = 'advisory'`)).toEqual([{ n: 0 }]);
+  });
 
   it('deleting the auth user removes everything', async () => {
     for (const uid of [u1, u2]) {

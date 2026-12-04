@@ -3,6 +3,10 @@
 -- A client (role authenticated) reads and writes only its own rows, and never sets verified, held,
 -- hidden or log_path, nor banned, created_at or handle_changed_at: only the service role (the server)
 -- does. anon has nothing here; public reads are the functions of the next migration.
+--
+-- The size and quota numbers are mirrored by the fake backend in src/account/fake/limits.ts
+-- (RUN_BYTES_MAX, RUNS_MAX, RUNS_BYTES_MAX, DOC_BYTES_MAX, DOCS_MAX, DOCS_BYTES_MAX, RUN_MS_MAX), and
+-- AVATAR_URL_MAX in src/account/profile.ts. Bytes are octet_length(<jsonb>::text).
 
 -- Handles nobody may claim. Must equal RESERVED_HANDLES in src/account/handle.ts (a test checks).
 create table public.reserved_handles (handle text primary key);
@@ -20,6 +24,7 @@ create table public.profiles (
   handle text not null unique check (handle ~ '^[a-z0-9_]{3,16}$'),
   -- AVATAR_HOSTS of src/account/profile.ts; the "/" right after the host refuses a port or credentials.
   avatar_url text check (avatar_url is null or avatar_url ~ '^https://(cdn\.discordapp\.com|lh3\.googleusercontent\.com|avatars\.githubusercontent\.com)/'),
+  constraint profiles_avatar_url_length check (char_length(avatar_url) <= 512),
   bio text not null default '' check (char_length(bio) <= 80),
   country text check (country ~ '^[a-z]{2}$'),
   socials jsonb not null default '{}' check (octet_length(socials::text) <= 2048),
@@ -39,16 +44,19 @@ create table public.runs (
   drill text not null check (drill in ('gridshot', 'flicks', 'precision', 'tracking', 'clusters')),
   duration_ms integer not null check (duration_ms between 1 and 600000),
   played_ms integer not null check (played_ms between 0 and 600000),
-  score double precision not null,
-  accuracy double precision not null,
-  cm360 double precision not null,
+  -- Finite: NaN sorts above every number in Postgres, and would top a board.
+  score double precision not null check (score > '-infinity' and score < 'infinity'),
+  accuracy double precision not null check (accuracy > '-infinity' and accuracy < 'infinity'),
+  cm360 double precision not null check (cm360 > '-infinity' and cm360 < 'infinity'),
   data jsonb not null check (octet_length(data::text) <= 4096),   -- the whole RunSummary
   verified boolean not null default false,
   held boolean not null default false,
   hidden boolean not null default false,
   log_path text,
   updated_at timestamptz not null default now(),
-  primary key (user_id, id)
+  primary key (user_id, id),
+  -- A run that ends early (clusters at its kill count) plays less than its length, never more.
+  constraint runs_played_check check (played_ms <= duration_ms)
 );
 create index runs_board on public.runs (drill, duration_ms, score desc) where verified and not held and not hidden;
 create index runs_pull on public.runs (user_id, updated_at, id);
@@ -57,7 +65,7 @@ create table public.docs (
   user_id uuid not null references auth.users (id) on delete cascade,
   kind text not null check (kind in ('settings', 'finder', 'preset', 'playlist')),
   id text not null check (char_length(id) between 1 and 64),
-  data jsonb not null check (octet_length(data::text) <= 524288),
+  data jsonb not null check (octet_length(data::text) <= 262144),
   changed_at timestamptz not null,
   deleted boolean not null default false,
   updated_at timestamptz not null default now(),
@@ -102,7 +110,7 @@ create trigger profiles_handle before insert or update of handle on public.profi
 
 -- Pulls page on updated_at, so every write stamps it.
 create function public.stamp_updated_at() returns trigger
-  language plpgsql
+  language plpgsql set search_path = ''
   as $$
 begin
   new.updated_at := now();
@@ -112,7 +120,7 @@ end $$;
 -- A doc keeps the newest edit: an update whose changed_at is not later than the stored one is
 -- skipped, and so leaves updated_at alone.
 create function public.docs_keep_newest() returns trigger
-  language plpgsql
+  language plpgsql set search_path = ''
   as $$
 begin
   if new.changed_at <= old.changed_at then
@@ -121,42 +129,58 @@ begin
   return new;
 end $$;
 
--- At most 100000 runs and 2000 docs a user. A row that already exists is let through, so that an
--- upsert of it (which fires this before finding the conflict) still works at the limit. Clients
--- count under row-level security, which shows them all of their own rows.
+-- Quotas, checked once a statement has written its rows: at most 20000 runs a player, whose
+-- summaries take 10 MiB together, and 500 docs (deleted ones count) taking 2 MiB together. A lock
+-- per player makes two concurrent writes take turns, so they cannot both pass on counts that leave
+-- the other out. Rows an upsert skipped (on conflict do nothing, or an older doc) are not in
+-- new_rows and cost nothing. Clients count under row-level security, which shows them all of their
+-- own rows (and the policies refuse rows of anyone else).
 create function public.runs_quota() returns trigger
-  language plpgsql
+  language plpgsql set search_path = ''
   as $$
+declare
+  u uuid;
 begin
-  if not exists (select 1 from public.runs r where r.user_id = new.user_id and r.id = new.id)
-     and (select count(*) from public.runs r where r.user_id = new.user_id) >= 100000 then
-    raise exception 'quota';
-  end if;
-  return new;
+  for u in select distinct n.user_id from new_rows n order by n.user_id loop
+    perform pg_advisory_xact_lock(hashtext('runs_quota:' || u::text));
+    if (select count(*) > 20000 or coalesce(sum(octet_length(r.data::text)), 0) > 10485760
+        from public.runs r where r.user_id = u) then
+      raise exception 'quota';
+    end if;
+  end loop;
+  return null;
 end $$;
 
 create function public.docs_quota() returns trigger
-  language plpgsql
+  language plpgsql set search_path = ''
   as $$
+declare
+  u uuid;
 begin
-  if not exists (select 1 from public.docs d where d.user_id = new.user_id and d.kind = new.kind and d.id = new.id)
-     and (select count(*) from public.docs d where d.user_id = new.user_id) >= 2000 then
-    raise exception 'quota';
-  end if;
-  return new;
+  for u in select distinct n.user_id from new_rows n order by n.user_id loop
+    perform pg_advisory_xact_lock(hashtext('docs_quota:' || u::text));
+    if (select count(*) > 500 or coalesce(sum(octet_length(d.data::text)), 0) > 2097152
+        from public.docs d where d.user_id = u) then
+      raise exception 'quota';
+    end if;
+  end loop;
+  return null;
 end $$;
 
--- Before-row triggers fire in name order: the quota and the skip before the stamp.
-create trigger runs_1_quota before insert on public.runs
-  for each row execute function public.runs_quota();
-create trigger runs_2_stamp before insert or update on public.runs
+-- Before-row triggers fire in name order: the skip before the stamp.
+create trigger runs_stamp before insert or update on public.runs
   for each row execute function public.stamp_updated_at();
-create trigger docs_1_quota before insert on public.docs
-  for each row execute function public.docs_quota();
 create trigger docs_1_keep_newest before update on public.docs
   for each row execute function public.docs_keep_newest();
 create trigger docs_2_stamp before insert or update on public.docs
   for each row execute function public.stamp_updated_at();
+-- A trigger with a transition table takes one event, so docs needs two.
+create trigger runs_quota after insert on public.runs referencing new table as new_rows
+  for each statement execute function public.runs_quota();
+create trigger docs_quota_insert after insert on public.docs referencing new table as new_rows
+  for each statement execute function public.docs_quota();
+create trigger docs_quota_update after update on public.docs referencing new table as new_rows
+  for each statement execute function public.docs_quota();
 
 -- Trigger functions are not for calling.
 revoke execute on function public.profiles_handle(), public.stamp_updated_at(), public.docs_keep_newest(),
@@ -200,3 +224,11 @@ create policy docs_update on public.docs for update to authenticated
 grant select on public.submissions to authenticated;
 create policy submissions_select on public.submissions for select to authenticated
   using (user_id = (select auth.uid()));
+
+-- Deny by default: tables and functions made later in public start closed to the API roles, and
+-- each migration grants what it means to. The last line is not per schema, because Postgres's own
+-- execute-for-public default can only be revoked for all schemas at once.
+alter default privileges for role postgres in schema public revoke all on tables from anon, authenticated;
+alter default privileges for role postgres in schema public revoke all on sequences from anon, authenticated;
+alter default privileges for role postgres in schema public revoke execute on functions from public, anon, authenticated;
+alter default privileges for role postgres revoke execute on functions from public;

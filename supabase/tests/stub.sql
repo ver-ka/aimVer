@@ -1,5 +1,9 @@
 -- What Supabase provides before our migrations run, for the PGlite tests only. Never applied to a
 -- real project.
+--
+-- Not modelled: storage.objects here has no row-level security and no grants, unlike Supabase's
+-- (a test of storage policies needs a more faithful stub), and there is no statement_timeout, so a
+-- slow query that Supabase would cut off passes here.
 
 create role anon nologin noinherit;
 create role authenticated nologin noinherit;

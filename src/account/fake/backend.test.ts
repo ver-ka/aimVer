@@ -4,7 +4,10 @@ import { FAKE_STATE_KEY } from '../client';
 import { backendContract } from '../contract';
 import type { Backend } from '../backend';
 import { FakeBackend } from './backend';
-import { emptyState } from './state';
+import { emptyState, type FakeRun } from './state';
+import { DOCS_BYTES_MAX, DOCS_MAX, DOC_BYTES_MAX, RUNS_BYTES_MAX, RUNS_MAX, RUN_BYTES_MAX, jsonbBytes } from './limits';
+import { RULES_VERSION } from '../../sim';
+import type { RunSummary } from '../../store';
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 
@@ -196,6 +199,108 @@ describe('fake backend', () => {
     const cursor = first.ok ? first.data.cursor : null;
     expect(cursor).toMatch(/\|preset:p1$/);
     expect(await b.pullDocs(cursor)).toEqual({ ok: true, data: { rows: [], cursor } });
+  });
+
+  describe('the database\'s limits', () => {
+    const summary = (over: Partial<RunSummary> = {}): RunSummary => ({
+      id: crypto.randomUUID(),
+      at: '2026-01-01T00:00:00.000Z',
+      drill: 'gridshot',
+      durationMs: 30000,
+      seed: 1,
+      score: 100,
+      hits: 10,
+      shots: 12,
+      accuracy: 10 / 12,
+      mouseId: 'mouse-1',
+      mouseName: 'mouse',
+      dpi: 800,
+      cm360: 30,
+      gameId: null,
+      raw: true,
+      rules: RULES_VERSION,
+      ...over,
+    });
+    /** A stored summary of exactly `bytes` bytes, padded in mouseName past what a push may send. */
+    const sizedSummary = (bytes: number): RunSummary => {
+      const base = summary({ mouseName: '' });
+      const out = { ...base, mouseName: 'm'.repeat(bytes - jsonbBytes(base)) };
+      expect(jsonbBytes(out)).toBe(bytes);
+      return out;
+    };
+    const stored = (uid: string, s: RunSummary): FakeRun => ({
+      userId: uid, summary: s, verified: false, held: false, hidden: false, logPath: null, updatedAt: '2026-01-01T00:00:00.000Z',
+    });
+    const docOf = (id: string, data: unknown, changedAt = '2026-01-01T00:00:00.000Z') =>
+      ({ kind: 'preset', id, data, changedAt, deleted: false }) as const;
+    const sized = (bytes: number) => ({ s: 'a'.repeat(bytes - 9) });
+    const signedIn = async () => {
+      const b = new FakeBackend(mapStorage());
+      await b.signIn('discord');
+      const uid = (await b.session())!.id;
+      return { b, uid };
+    };
+
+    it('refuses a run that plays past its length', async () => {
+      const { b } = await signedIn();
+      expect(await b.pushRuns([summary({ endedAtMs: 30001 })])).toEqual({ ok: false, error: 'failed' });
+      expect(await b.pushRuns([summary({ durationMs: 600_001 })])).toEqual({ ok: false, error: 'failed' });
+      expect(await b.pushRuns([summary({ endedAtMs: 30000 }), summary({ drill: 'clusters', durationMs: 120000, endedAtMs: 90000 })])).toEqual({
+        ok: true,
+        data: null,
+      });
+      // parseRunSummary caps every field, so no summary a push sends reaches RUN_BYTES_MAX.
+      expect(jsonbBytes(summary({ mouseId: 'i'.repeat(64), mouseName: 'n'.repeat(64), playlistId: 'p'.repeat(64), gameId: 'g'.repeat(32) }))).toBeLessThan(
+        RUN_BYTES_MAX / 4,
+      );
+    });
+
+    it('holds RUNS_MAX runs, and a repeat push at the limit is fine', async () => {
+      const { b, uid } = await signedIn();
+      const runs = Array.from({ length: RUNS_MAX - 1 }, () => stored(uid, summary()));
+      b.control.set({ runs });
+      expect(await b.pushRuns([summary(), summary()])).toEqual({ ok: false, error: 'failed' });
+      expect(b.control.get().runs.length).toBe(RUNS_MAX - 1);
+      expect(await b.pushRuns([summary()])).toEqual({ ok: true, data: null });
+      expect(await b.pushRuns([runs[0].summary])).toEqual({ ok: true, data: null });
+      expect(await b.pushRuns([summary()])).toEqual({ ok: false, error: 'failed' });
+      expect(b.control.get().runs.length).toBe(RUNS_MAX);
+    });
+
+    it('holds RUNS_BYTES_MAX of run summaries', async () => {
+      const { b, uid } = await signedIn();
+      // Stored runs that leave room for exactly one summary(), however the numbers fall.
+      const room = jsonbBytes(summary());
+      const k = Math.floor((RUNS_BYTES_MAX - room - 1000) / 4000);
+      const filler = RUNS_BYTES_MAX - room - k * 4000;
+      b.control.set({
+        runs: [...Array.from({ length: k }, () => sizedSummary(4000)), sizedSummary(filler)].map((x) => stored(uid, { ...x, id: crypto.randomUUID() })),
+      });
+      expect(await b.pushRuns([summary({ mouseName: 'mouse!' })])).toEqual({ ok: false, error: 'failed' });
+      expect(await b.pushRuns([summary()])).toEqual({ ok: true, data: null });
+      expect(b.control.get().runs.reduce((t, r) => t + jsonbBytes(r.summary), 0)).toBe(RUNS_BYTES_MAX);
+      expect(await b.pushRuns([summary()])).toEqual({ ok: false, error: 'failed' });
+    });
+
+    it('holds DOCS_MAX docs of DOC_BYTES_MAX each, DOCS_BYTES_MAX in all', async () => {
+      const { b } = await signedIn();
+      expect(await b.pushDocs([docOf('big', sized(DOC_BYTES_MAX + 1))])).toEqual({ ok: false, error: 'failed' });
+      const n = DOCS_BYTES_MAX / DOC_BYTES_MAX;
+      expect(await b.pushDocs(Array.from({ length: n }, (_, i) => docOf(`d${i}`, sized(DOC_BYTES_MAX))))).toEqual({ ok: true, data: null });
+      expect(await b.pushDocs([docOf('one_more', {})])).toEqual({ ok: false, error: 'failed' });
+      // A doc that grows past the budget on update.
+      expect(await b.pushDocs([docOf('d0', {}, '2026-01-02T00:00:00.000Z'), docOf('small', {})])).toEqual({ ok: true, data: null });
+      expect(await b.pushDocs([docOf('d0', sized(DOC_BYTES_MAX - 1), '2026-01-03T00:00:00.000Z')])).toEqual({ ok: false, error: 'failed' });
+      expect(await b.pushDocs([docOf('d0', sized(DOC_BYTES_MAX - 2), '2026-01-03T00:00:00.000Z')])).toEqual({ ok: true, data: null });
+      // An older copy writes nothing, so it is no breach.
+      expect(await b.pushDocs([docOf('d1', sized(DOC_BYTES_MAX), '2025-01-01T00:00:00.000Z')])).toEqual({ ok: true, data: null });
+
+      const fresh = await signedIn();
+      const many = Array.from({ length: DOCS_MAX }, (_, i) => docOf(`p${i}`, {}));
+      expect(await fresh.b.pushDocs(many)).toEqual({ ok: true, data: null });
+      expect(await fresh.b.pushDocs([docOf('one_more', {})])).toEqual({ ok: false, error: 'failed' });
+      expect(await fresh.b.pushDocs([docOf('p0', { v: 1 }, '2026-01-02T00:00:00.000Z')])).toEqual({ ok: true, data: null });
+    });
   });
 
   it('exposes its control on window in a browser', () => {

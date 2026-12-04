@@ -6,6 +6,8 @@ import type { Socials } from './socials';
 export const BIO_MAX = 80;
 /** Where an avatar may load from: the OAuth providers' image hosts. */
 export const AVATAR_HOSTS = ['cdn.discordapp.com', 'lh3.googleusercontent.com', 'avatars.githubusercontent.com'] as const;
+/** An avatar URL's length, in code points, as the database's char_length counts. */
+export const AVATAR_URL_MAX = 512;
 /** A setup card's mouse name, in code points. */
 const MOUSE_NAME_MAX = 32;
 
@@ -34,9 +36,13 @@ export function cleanBio(input: string): string | null {
   return Array.from(s).length > BIO_MAX ? null : s;
 }
 
-/** No avatar, or an https URL on exactly one of AVATAR_HOSTS (no subdomain, credentials or port). */
+/**
+ * No avatar, or an https URL on exactly one of AVATAR_HOSTS (no subdomain, credentials or port), at
+ * most AVATAR_URL_MAX code points long.
+ */
 export function avatarOk(url: string | null): boolean {
   if (url === null) return true;
+  if (Array.from(url).length > AVATAR_URL_MAX) return false;
   let u: URL;
   try {
     u = new URL(url);

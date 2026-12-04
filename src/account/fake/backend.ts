@@ -37,6 +37,7 @@ import type {
 } from '../backend';
 import type { RunSummary } from '../../store';
 import { emptyState, type FakeRun, type FakeState } from './state';
+import { DOCS_BYTES_MAX, DOCS_MAX, DOC_BYTES_MAX, RUNS_BYTES_MAX, RUNS_MAX, RUN_BYTES_MAX, RUN_MS_MAX, jsonbBytes } from './limits';
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 type StoredDoc = FakeState['docs'][number];
@@ -66,7 +67,6 @@ const PROVIDER_USERS: Record<Provider, string> = {
 const DOC_KINDS: readonly DocKind[] = ['settings', 'finder', 'preset', 'playlist'];
 /** In code points, as the database's char_length counts. */
 const DOC_ID_MAX = 64;
-const DOC_BYTES_MAX = 524_288;
 const COUNTRY = /^[a-z]{2}$/;
 const RECENT_MAX = 10;
 const SERIES_MAX = 200;
@@ -264,8 +264,18 @@ function docOk(d: Doc): boolean {
   if (typeof d !== 'object' || d === null) return false;
   if (!DOC_KINDS.includes(d.kind) || typeof d.id !== 'string' || d.id === '' || Array.from(d.id).length > DOC_ID_MAX) return false;
   if (typeof d.changedAt !== 'string' || !Number.isFinite(Date.parse(d.changedAt)) || typeof d.deleted !== 'boolean') return false;
-  const json = JSON.stringify(d.data);
-  return json !== undefined && new TextEncoder().encode(json).length <= DOC_BYTES_MAX;
+  return jsonbBytes(d.data) <= DOC_BYTES_MAX;
+}
+
+/** The database's checks on a run row: its length, its played time, the summary's size. */
+function runFits(r: RunSummary): boolean {
+  const played = r.endedAtMs ?? r.durationMs;
+  return r.durationMs >= 1 && r.durationMs <= RUN_MS_MAX && played >= 0 && played <= r.durationMs && jsonbBytes(r) <= RUN_BYTES_MAX;
+}
+
+/** The database's quotas on one player's rows: a count and their summed bytes. */
+function withinQuota<T>(rows: readonly T[], bytes: (row: T) => number, max: number, bytesMax: number): boolean {
+  return rows.length <= max && rows.reduce((t, r) => t + bytes(r), 0) <= bytesMax;
 }
 
 /** What anyone sees of a profile: setup and finder only when the player shows them. */
@@ -529,14 +539,19 @@ export class FakeBackend implements Backend {
   pushRuns(runs: readonly RunSummary[]): Promise<Res<null>> {
     return own(this.store, (s, uid, now) => {
       const summaries = runs.map(parseRunSummary);
-      if (summaries.some((x) => x === null)) return FAILED;
-      const have = new Set(s.runs.filter((r) => r.userId === uid).map((r) => r.summary.id));
+      if (summaries.some((x) => x === null || !runFits(x))) return FAILED;
+      const mine = s.runs.filter((r) => r.userId === uid);
+      const have = new Set(mine.map((r) => r.summary.id));
       const updatedAt = iso(now);
+      const added: FakeRun[] = [];
       for (const summary of summaries as RunSummary[]) {
         if (have.has(summary.id)) continue;
         have.add(summary.id);
-        s.runs.push({ userId: uid, summary, verified: false, held: false, hidden: false, logPath: null, updatedAt });
+        added.push({ userId: uid, summary, verified: false, held: false, hidden: false, logPath: null, updatedAt });
       }
+      // One insert in the database, checked once it has written rows: over the quota, none of it lands.
+      if (added.length && !withinQuota([...mine, ...added], (r) => jsonbBytes(r.summary), RUNS_MAX, RUNS_BYTES_MAX)) return FAILED;
+      s.runs.push(...added);
       return ok(null);
     });
   }
@@ -553,12 +568,19 @@ export class FakeBackend implements Backend {
       if (!docs.every(docOk)) return FAILED;
       if (new Set(docs.map((d) => `${d.kind}:${d.id}`)).size !== docs.length) return FAILED;
       const updatedAt = iso(now);
+      const next = [...s.docs];
+      let wrote = false;
       for (const d of docs) {
         const row: StoredDoc = { ...docOf(d), changedAt: iso(Date.parse(d.changedAt)), userId: uid, updatedAt };
-        const i = s.docs.findIndex((x) => x.userId === uid && x.kind === d.kind && x.id === d.id);
-        if (i < 0) s.docs.push(row);
-        else if (Date.parse(row.changedAt) > Date.parse(s.docs[i].changedAt)) s.docs[i] = row;
+        const i = next.findIndex((x) => x.userId === uid && x.kind === d.kind && x.id === d.id);
+        if (i < 0) next.push(row);
+        else if (Date.parse(row.changedAt) > Date.parse(next[i].changedAt)) next[i] = row;
+        else continue;
+        wrote = true;
       }
+      const mine = next.filter((d) => d.userId === uid);
+      if (wrote && !withinQuota(mine, (d) => jsonbBytes(d.data), DOCS_MAX, DOCS_BYTES_MAX)) return FAILED;
+      s.docs = next;
       return ok(null);
     });
   }

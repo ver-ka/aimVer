@@ -3,7 +3,7 @@ import { FINDER_RULES } from '../finder/block';
 import type { FinderEstimate } from '../finder/estimate';
 import { DEFAULT_SETTINGS, type FinderSession, type Settings } from '../store';
 import { theme } from '../theme';
-import { avatarOk, avatarTint, cleanBio, finderCardOf, setupCardOf } from './profile';
+import { AVATAR_URL_MAX, avatarOk, avatarTint, cleanBio, finderCardOf, setupCardOf } from './profile';
 
 describe('cleanBio', () => {
   it('allows 80 code points and refuses 81', () => {
@@ -50,6 +50,12 @@ describe('avatarOk', () => {
     ['', false],
   ])('%j → %s', (url, ok) => {
     expect(avatarOk(url)).toBe(ok);
+  });
+
+  it(`allows ${AVATAR_URL_MAX} code points and refuses one more`, () => {
+    const base = 'https://cdn.discordapp.com/';
+    expect(avatarOk(base + '🎯'.repeat(AVATAR_URL_MAX - base.length))).toBe(true);
+    expect(avatarOk(base + '🎯'.repeat(AVATAR_URL_MAX - base.length + 1))).toBe(false);
   });
 });
 
