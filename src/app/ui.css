@@ -871,3 +871,17 @@ td.lb-date { color: var(--fg); }
 .mode .rank.rk-1, .pf-rank.rk-1, .pf-place b.rk-1, .wk-places b.rk-1, .lb-r1 td.lb-rank, .rv-rank.rk-1 { color: var(--yellow); }
 .mode .rank.rk-2, .pf-rank.rk-2, .pf-place b.rk-2, .wk-places b.rk-2, .lb-r2 td.lb-rank, .rv-rank.rk-2 { color: var(--silver); }
 .mode .rank.rk-3, .pf-rank.rk-3, .pf-place b.rk-3, .wk-places b.rk-3, .lb-r3 td.lb-rank, .rv-rank.rk-3 { color: var(--orange); }
+
+/* The privacy page (app/privacy/page.tsx): the one page of sentences, in a quiet reading column. */
+.pv { max-width: 680px; }
+.pv-title { margin: 0 0 4px; font-size: 28px; font-weight: 500; color: var(--hi); }
+.pv-date { margin: 0 0 28px; color: var(--dim); font-size: 13px; }
+.pv section { margin: 0 0 26px; }
+.pv h2 { margin: 0 0 8px; font-size: 16px; font-weight: 500; color: var(--hi); }
+.pv p, .pv li { margin: 0 0 8px; line-height: 1.6; color: var(--fg); font-size: 14px; }
+.pv ul { margin: 0 0 8px; padding-left: 20px; }
+.pv a { color: var(--blue); text-decoration: none; }
+.pv a:hover, .pv a:focus-visible { text-decoration: underline; }
+/* A quiet link under a card or in the account menu. */
+.ac-card .ac-privacy { justify-self: center; color: var(--dim); font-size: 13px; text-decoration: none; }
+.ac-card .ac-privacy:hover, .ac-card .ac-privacy:focus-visible { color: var(--fg); }

@@ -165,6 +165,9 @@ function AccountMenu({ path, children }: { path: string; children: ReactNode }) 
           <Link href="/account" onClick={() => setOpenOn(null)}>
             account
           </Link>
+          <Link href="/privacy" onClick={() => setOpenOn(null)}>
+            privacy
+          </Link>
           <button
             type="button"
             onClick={() => {

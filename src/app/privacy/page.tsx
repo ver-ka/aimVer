@@ -1,0 +1,110 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
+
+// The privacy page: the one page with full sentences (owner's ruling, 2026-12-05). A server page with
+// no data reads, so it renders statically and with no Supabase configuration. Every claim here is
+// checked against supabase/migrations/, src/server/ and src/account/; change them together.
+
+export const metadata: Metadata = { title: 'privacy · aimver' };
+
+export default function PrivacyPage() {
+  return (
+    <main className="page pv" data-testid="privacy">
+      <h1 className="pv-title">privacy</h1>
+      <p className="pv-date">last updated 2026-12-05</p>
+
+      <section>
+        <h2>signed out</h2>
+        <p>
+          aimver works without an account. Your runs, history, settings, custom presets and finder results stay in this browser (in
+          IndexedDB and localStorage). Nothing is sent to aimver while you are signed out.
+        </p>
+      </section>
+
+      <section>
+        <h2>signed in</h2>
+        <p>
+          You can sign in with Discord, Google or GitHub, through Supabase Auth. Once you have a handle, aimver stores this for your
+          account:
+        </p>
+        <ul>
+          <li>your handle, and the avatar link your sign-in provider gives (the link only, not a copy of the picture);</li>
+          <li>
+            the profile details you choose to add: country, a short bio, social handles and one website, and a setup card (mouse name,
+            dpi, cm/360, game and in-game sens) and finder result;
+          </li>
+          <li>your runs: date, drill, length, score, accuracy, cm/360 and the settings the run used;</li>
+          <li>your settings, custom presets, playlists and finder sessions, so they follow you to another device;</li>
+          <li>
+            for ranked runs, the input log of the run (a recording of your mouse and clicks, compressed). It is kept only while the run
+            is your best on its board for all time or this week; a daily cleanup deletes the rest;
+          </li>
+          <li>a custom banner image, if you upload one.</li>
+        </ul>
+        <p>Your runs, history and settings are saved in this browser first. Syncing never holds up play.</p>
+      </section>
+
+      <section>
+        <h2>what is public</h2>
+        <p>Public, to anyone with the link:</p>
+        <ul>
+          <li>
+            your profile: handle, avatar, country, bio, socials, joined date, your banner, and your setup card and finder result unless
+            you hide them;
+          </li>
+          <li>how many runs you have, your time played, your drills played, and how many runs you played on each day;</li>
+          <li>
+            your ranked runs that count, with their scores, and the input logs of those that are stored, which anyone can replay. A
+            run&apos;s mouse, dpi and game show only while your setup card is shown;
+          </li>
+          <li>the boards your ranked runs appear on.</li>
+        </ul>
+        <p>
+          Private to you: your settings, presets, playlists and finder sessions; the scores of runs that are not ranked; and a run held
+          for review (its log is closed to everyone while it is held). Other people cannot read these.
+        </p>
+      </section>
+
+      <section>
+        <h2>email</h2>
+        <p>
+          Your sign-in provider passes an email address to Supabase Auth, which keeps it with your login. aimver never reads, shows or
+          uses it. It appears on no page and in no response aimver sends.
+        </p>
+      </section>
+
+      <section>
+        <h2>ranked-run checks</h2>
+        <p>
+          To rank a run, aimver&apos;s server replays its input log and checks the score. For each ranked submission it keeps a short
+          record (the run, the time and the outcome), deleted after 7 days. If the replay does not match the submitted score, the
+          record also keeps both sets of numbers and the first 256 characters of your browser&apos;s user-agent, deleted after 30 days.
+          It also keeps a count of the tickets issued to you in the last 24 hours, to limit abuse.
+        </p>
+      </section>
+
+      <section>
+        <h2>hosting</h2>
+        <p>
+          aimver runs on Netlify (the site) and Supabase (database, sign-in and file storage). They process your requests and may keep
+          standard request logs, such as IP addresses, under their own policies. When a profile shows an avatar, your browser loads it
+          from your provider&apos;s image host.
+        </p>
+        <p>
+          aimver has no ads, no analytics and no tracking cookies, and nothing is sold. Your sign-in session is kept in this
+          browser&apos;s local storage.
+        </p>
+      </section>
+
+      <section>
+        <h2>your controls</h2>
+        <p>
+          On the <Link href="/account">account</Link> page you can edit or hide your profile details, export everything aimver holds
+          for you as a JSON file, and delete your account. Deleting removes your profile, runs, settings, presets, playlists, finder
+          sessions, ranked-run records, stored logs and banner, and your login with Supabase Auth. Data in this browser is not
+          touched; sign out and clear it from your browser if you want that gone too.
+        </p>
+      </section>
+    </main>
+  );
+}

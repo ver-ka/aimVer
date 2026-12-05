@@ -171,6 +171,8 @@ test.describe('with the fake backend', () => {
     await page.keyboard.press('Tab');
     await expect(nav(page).getByRole('link', { name: 'account' })).toBeFocused();
     await page.keyboard.press('Tab');
+    await expect(nav(page).getByRole('link', { name: 'privacy' })).toBeFocused();
+    await page.keyboard.press('Tab');
     await expect(nav(page).getByRole('button', { name: 'sign out' })).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(nav(page).getByRole('button', { name: 'sign out' })).toHaveCount(0);
