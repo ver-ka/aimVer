@@ -6,7 +6,9 @@ import { DRILL_IDS, Run, anglesTo, resolveParams, type Aim, type DrillId, type D
 //
 // The cards show a still at low opacity behind their text, so each scene is framed for large,
 // plain silhouettes: a narrow fov on the targets that say what the drill is, aimed a little off
-// them, with the targets kept inside the middle of the frame (a card crops its sides).
+// them, with the targets kept inside the middle of the frame (a card crops its sides). A card's
+// text sits down its left side and its rank at the top right, so the targets keep to the middle
+// and the right, clear of both, at 1440 and at 390 (e2e/home.spec.ts checks the files).
 
 export type StillName = DrillId | 'finder' | 'custom';
 
@@ -66,30 +68,39 @@ const finderBlock = () => new FinderBlock(blockConfig(SEED, DEG_PER_COUNT));
 export function stillScene(name: StillName): StillScene {
   switch (name) {
     // One hit in: the three targets make an L on the grid's cells (at the start they stand in a line).
+    // At 390 its lower left target is behind the card's unit and start link: no framing of the L keeps
+    // clear of the text there without the wall's edge running down the card's side.
     case 'gridshot':
       return { targets: play(run('gridshot'), 1), aim: { yaw: -1.5, pitch: 2.5 }, fov: 18 };
-    // The drill's two places at once: the centre target and its sixth outer target, a long flick to the left.
+    // The drill's two places at once: the centre target, low on the right under the rank, and its
+    // fourth outer target, a flick up and to the left.
     case 'flicks':
-      return { targets: [...play(run('flicks'), 0), ...play(run('flicks'), 11)], aim: { yaw: 9.1, pitch: -1.2 }, fov: 18 };
-    // Fifteen hits in, four of the six small targets stand apart in the middle of the arena: close on
-    // them, so they read as small against the wall's grid (the other two are out of frame).
-    case 'precision':
-      return { targets: play(run('precision'), 15).slice(1, 5), aim: { yaw: -0.7, pitch: 0.6 }, fov: 14 };
-    // 1.2 s in, close on the target, a little off it, with a pillar behind it.
+      return { targets: [...play(run('flicks'), 0), ...play(run('flicks'), 7)], aim: { yaw: 10.6, pitch: 5 }, fov: 22 };
+    // Twenty-four hits in, three of the six small targets stand apart in the middle of the arena: close
+    // on them, so they read as small against the wall's grid (the other three are out of frame).
+    case 'precision': {
+      const up = play(run('precision'), 24);
+      return { targets: [up[0], up[4], up[5]], aim: { yaw: -2.8, pitch: -5.1 }, fov: 14 };
+    }
+    // 1.2 s in, close on the target, low on the right, with a pillar behind it (and the next wall's
+    // edge past the card's right side).
     case 'tracking': {
       const r = run('tracking');
       r.advance(1200);
-      return { targets: play(r, 0), aim: { yaw: 23.5, pitch: -3 }, fov: 14 };
+      return { targets: play(r, 0), aim: { yaw: 25.7, pitch: -1.2 }, fov: 14 };
     }
     // The whole first wave.
     case 'clusters':
       return { targets: play(run('clusters'), 0), aim: { yaw: 0.3, pitch: 3.2 }, fov: 28 };
-    // The centre target and one flick target: the fifth, larger than the centre, just to its left.
+    // The centre target and one flick target: the fifth, larger than the centre, just to its left; both
+    // right of the card's figures.
     case 'finder':
-      return { targets: [...play(finderBlock(), 0), ...play(finderBlock(), 9)], aim: { yaw: 3.3, pitch: 0.5 }, fov: 12 };
-    // A preset of gridshot that is not the default: five live targets of radius 0.35.
+      return { targets: [...play(finderBlock(), 0), ...play(finderBlock(), 9)], aim: { yaw: 6.7, pitch: 0.5 }, fov: 12 };
+    // A preset of gridshot that is not the default: five live targets of radius 0.35, two hits in.
+    // Square on the back wall and close enough that its outline is out of frame on both sides (at the
+    // frame's edge it read as a stray border inside the card).
     case 'custom':
-      return { targets: play(run('gridshot', resolveParams('gridshot', { live: 5, radius: 0.35 })), 0), aim: { yaw: 1, pitch: 0 }, fov: 20 };
+      return { targets: play(run('gridshot', resolveParams('gridshot', { live: 5, radius: 0.35 })), 2), aim: { yaw: 0, pitch: 0.8 }, fov: 18 };
   }
 }
 

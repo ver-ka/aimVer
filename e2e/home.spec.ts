@@ -354,6 +354,74 @@ test('the custom card counts the presets /custom lists and the playlists, and op
   await expect(page.getByTestId('preset-row')).toHaveCount(BUILTIN_PRESETS.length + mine.length);
 });
 
+test('at 1440 and 390 no still puts a target under its card\'s text, nor an outline along a card\'s edge', async ({ page }) => {
+  // Each still file, drawn as the card draws it (cover, centred, on the padding box), read back pixel by
+  // pixel: a target is red (r well over g); the arena's outline is blue (b well over r and over g; the grid is grey).
+  // Clusters is left out: its still is the whole first wave, behind everything on purpose; and gridshot
+  // at 390, whose L cannot clear the text there (src/app/dev/still/scene.ts).
+  await useFake(page, asPlayer(fixtureState(FIXTURE_NOW), 'demo'));
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await open(page);
+    await expect(page.getByTestId('week-place')).toHaveCount(3);
+    for (const d of ['gridshot', 'flicks', 'precision', 'tracking']) await expect(page.getByTestId(`rank-${d}`)).toBeVisible();
+    // the bests read: every drill's figure, not its dash
+    await expect.poll(() => page.locator('[data-testid="drill-card"] .n').allTextContents()).not.toContain('-');
+    const found = await page.locator(CARDS).evaluateAll(async (cards, phone) => {
+      const out: string[] = [];
+      for (const card of cards) {
+        const name = card.getAttribute('data-drill') ?? card.getAttribute('data-testid')!;
+        if (name === 'clusters' || (phone && name === 'gridshot')) continue;
+        const src = /url\("?([^")]+)"?\)/.exec(getComputedStyle(card, '::before').backgroundImage)![1];
+        const img = new Image();
+        img.src = src;
+        await img.decode();
+        const cv = document.createElement('canvas');
+        [cv.width, cv.height] = [img.naturalWidth, img.naturalHeight];
+        const ctx = cv.getContext('2d', { willReadFrequently: true })!;
+        ctx.drawImage(img, 0, 0);
+        const b = card.getBoundingClientRect();
+        const left = b.left + card.clientLeft;
+        const top = b.top + card.clientTop;
+        const s = Math.max(card.clientWidth / cv.width, card.clientHeight / cv.height);
+        const ox = (cv.width * s - card.clientWidth) / 2;
+        const oy = (cv.height * s - card.clientHeight) / 2;
+        // the still's pixels under a page rectangle that `hit`: how many, and the most in one column
+        const count = (x0: number, y0: number, x1: number, y1: number, hit: (r: number, g: number, bl: number) => boolean) => {
+          const ix = Math.max(0, Math.floor((x0 - left + ox) / s));
+          const iy = Math.max(0, Math.floor((y0 - top + oy) / s));
+          const iw = Math.min(cv.width, Math.ceil((x1 - left + ox) / s)) - ix;
+          const ih = Math.min(cv.height, Math.ceil((y1 - top + oy) / s)) - iy;
+          if (iw <= 0 || ih <= 0) return { n: 0, column: 0 };
+          const px = ctx.getImageData(ix, iy, iw, ih).data;
+          const cols = new Array<number>(iw).fill(0);
+          for (let i = 0; i < px.length; i += 4) if (hit(px[i], px[i + 1], px[i + 2])) cols[(i / 4) % iw]++;
+          return { n: cols.reduce((a, c) => a + c, 0), column: Math.max(...cols) / ih };
+        };
+        const red = (r: number, g: number) => r - g > 50;
+        const outline = (r: number, g: number, bl: number) => bl > 90 && bl - r > 35 && bl - g > 15;
+        // the text on the still: its title, figures, units, tags and the start link (framed, not filled)
+        for (const el of card.querySelectorAll('h3, .n, .u, .tag, .go')) {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const t = range.getBoundingClientRect();
+          const { n } = count(t.left - 2, t.top - 2, t.right + 2, t.bottom + 2, red);
+          if (n > 0) out.push(`${name}: ${n} target px under "${el.textContent}"`);
+        }
+        // the card's own sides, 12 px in: no outline runs down them (a wall's top or bottom edge
+        // crossing a side is a few rows; one running down it is most of a column)
+        const edge = 12;
+        for (const [side, x0] of [['left', left], ['right', left + card.clientWidth - edge]] as const) {
+          const { column } = count(x0, top, x0 + edge, top + card.clientHeight, outline);
+          if (column > 0.25) out.push(`${name}: an outline down its ${side} side (${Math.round(column * 100)}% of a column)`);
+        }
+      }
+      return out;
+    }, width === 390);
+    expect(found, `at ${width}`).toEqual([]);
+  }
+});
+
 test('the stills do not hold up first paint', async ({ page }) => {
   // No still is preloaded by the page's HTML.
   const html = await (await page.request.get('/')).text();
