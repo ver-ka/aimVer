@@ -165,6 +165,11 @@ test.describe('profile', () => {
     await expect(page.getByTestId('bests-readout')).toHaveText('');
     await cell.hover();
     await expect(page.getByTestId('bests-readout')).toHaveText(/^gridshot 30 stop \d+%\d{4}-\d{2}-\d{2}$/);
+    // The pointer off the table first, to the page's far left edge, where no cell can ever be: focus
+    // scrolls the page, and a pointer left on a cell would then leave the table or enter another cell
+    // and overwrite the focused cell's readout, as the browser sends those after the scroll.
+    await page.mouse.move(0, 400);
+    await expect(page.getByTestId('bests-readout')).toHaveText('');
     await page.getByTestId('best-clusters').locator('a, [tabindex="0"]').focus();
     await expect(page.getByTestId('bests-readout')).toHaveText(/^clusters 150 kills(top \d+%)?\d{4}-\d{2}-\d{2}$/);
     await expect(page.getByTestId('profile-bests').getByRole('columnheader', { name: '30 s' })).toBeVisible();
