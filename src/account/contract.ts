@@ -2,7 +2,7 @@
 // the Supabase adapter against the real project (Task 24). Each case gets a fresh rig, starts signed
 // out and uses fresh handles, so the suite can run against a shared database.
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, type TestContext } from 'vitest';
 import { RULES_VERSION, replay } from '../sim';
 import type { RunSummary } from '../store';
 import { overlapCursor, type Backend, type Doc, type Page, type Res } from './backend';
@@ -11,7 +11,8 @@ import { PAGE_SIZE, type Board } from './boards';
 import { gunzipCapped, gzip } from './gzip';
 import { periodStart } from './periods';
 import { ORIGINAL_BYTES_MAX } from './bannerUpload';
-import { humanRun, pngOf, runCfg, summaryFor, webpOf, webpXOf } from './testing';
+import { HOLD_OVER_TOP } from './plausibility';
+import { humanRunUnder, pngOf, runCfg, summaryFor, webpOf, webpXOf } from './testing';
 import { MAX_LOG_BYTES, decodeLog, encodeLog } from './wire';
 
 /**
@@ -93,7 +94,7 @@ async function ready(r: ContractRig, n: 1 | 2): Promise<void> {
  */
 export function backendContract(name: string, rig: () => Promise<ContractRig>, skip: Readonly<Record<string, string>> = {}): void {
   const titles = new Set<string>();
-  const check = (title: string, fn: () => Promise<void>, timeout?: number) => {
+  const check = (title: string, fn: (ctx: TestContext) => Promise<void>, timeout?: number) => {
     titles.add(title);
     if (title in skip) it.skip(`${title} (skipped: ${skip[title]})`, fn);
     else it(title, fn, timeout);
@@ -520,14 +521,17 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>, s
       expect(data(await b.log(`${crypto.randomUUID()}/${crypto.randomUUID()}.avl.gz`))).toBeNull();
     });
 
-    check('a verified run appears on its board and opens', async () => {
+    check('a verified run appears on its board and opens', async (ctx) => {
       const r = await rig();
       const b = r.backend;
       await r.signInAs(1);
       const me = (await b.session())!.id;
       data(await b.claimHandle(freshHandle()));
       const [ticket] = data(await b.tickets(GRID15, 1));
-      const run = humanRun(runCfg(GRID15.drill, GRID15.durationMs, ticket.seed), 12);
+      // A shared board's top holds a run far past it (HOLD_OVER_TOP): the run is one that top does not hold.
+      const top = data(await b.board(GRID15, null, 1)).rows[0]?.score ?? null;
+      const run = humanRunUnder(runCfg(GRID15.drill, GRID15.durationMs, ticket.seed), top, 12);
+      if (run === null) return ctx.skip(`every honest run scores past ${HOLD_OVER_TOP} × the board's top of ${top}`);
       const summary = summaryFor(run);
       const logGz = await gzip(encodeLog(run.log)!);
       // A ticket's run cannot be submitted before it could have been played.

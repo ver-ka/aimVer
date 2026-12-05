@@ -6,7 +6,7 @@ import { BOARDS } from './boards';
 import { inhuman } from './plausibility';
 import { parseRunSummary } from './summary';
 import { badShape, ineligible, verifyRun, type VerifyFailure } from './verify';
-import { humanRun, perfectRun, runCfg, summaryFor } from './testing';
+import { humanRun, humanRuns, perfectRun, runCfg, summaryFor, underTop } from './testing';
 
 /** A log of `times` under cfg: moves of no counts, or clicks where `click(i)`. */
 function logAt(cfg: RunConfig, times: ArrayLike<number>, click: (i: number) => boolean = () => false): RunLog {
@@ -77,6 +77,22 @@ describe('verifyRun: honest runs', { timeout: 30000 }, () => {
     expect(failure(r)).toBeNull();
     expect(r.ok && 'total' in r.summary).toBe(false);
     expect(r.ok && 'firstClusters' in r.summary).toBe(false);
+  });
+  it('humanRuns (the live suite picks one under a real board top): every one verifies and none looks inhuman, down to a few hits', () => {
+    const cfg = runCfg('gridshot', 15000, 4242);
+    const scores: number[] = [];
+    for (const run of humanRuns(cfg)) {
+      const r = verifyRun(summaryFor(run), run.log);
+      expect(failure(r)).toBeNull();
+      if (r.ok) expect(inhuman(run.log, r.analysis)).toBeNull();
+      scores.push(run.result.score);
+    }
+    // The idle stretches bring the score down to a fraction of the plain runs'.
+    expect(Math.min(...scores)).toBeLessThan(Math.max(...scores) / 5);
+    expect(underTop(Math.min(...scores), Math.max(...scores) / 5)).toBe(true);
+    expect(underTop(100, 90)).toBe(false);
+    expect(underTop(99, 90)).toBe(true);
+    expect(underTop(1e9, null)).toBe(true);
   });
 });
 

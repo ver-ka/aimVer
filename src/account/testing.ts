@@ -7,6 +7,7 @@ import { summaryOf } from '../game/setup';
 import { degPerCount } from '../sens';
 import { LogWriter, mulberry32, resolveParams, Run, type DrillId, type RunConfig, type RunLog, type RunResult } from '../sim';
 import { activeMouse, DEFAULT_SETTINGS, type RunSummary } from '../store';
+import { beatsTopTooFar } from './plausibility';
 
 /** degPerCount of DEFAULT_SETTINGS, params: resolveParams(drill), as the play page builds it. */
 export function runCfg(drill: DrillId, durationMs: number, seed: number): RunConfig {
@@ -83,13 +84,37 @@ function splitMoves(evs: readonly Ev[], rand: () => number): Ev[] {
 /**
  * An honest run: e2e/scripts.ts scriptFor (a mirror Run, gaussian aim offsets, overshoots that miss),
  * each flick split into 3 to 6 unequal moves, on the microsecond grid. Tracking follows trackingAim
- * with drift and is not split. `seed` varies the clicking script. `cfg` must aim under the default
- * settings (runCfg), as the script does.
+ * with drift and is not split. `seed` varies the clicking script; `idle` ([at, ms]) puts a stretch with
+ * no input in a clicking script, which lowers its score. `cfg` must aim under the default settings
+ * (runCfg), as the script does.
  */
-export function humanRun(cfg: RunConfig, seed = 1): { log: RunLog; result: RunResult } {
+export function humanRun(cfg: RunConfig, seed = 1, idle: [at: number, ms: number] | null = null): { log: RunLog; result: RunResult } {
   if (cfg.degPerCount !== K) throw new Error('humanRun: cfg.degPerCount must be that of DEFAULT_SETTINGS (use runCfg)');
-  const { evs } = scriptFor(cfg, seed);
+  const { evs } = scriptFor(cfg, seed, idle);
   return logOf(cfg, microEvs(cfg.drill === 'tracking' ? evs : splitMoves(evs, mulberry32(seed))));
+}
+
+/** Whether the server keeps `score` off hold for the board's top (plausibility.ts beatsTopTooFar): at most HOLD_OVER_TOP × a positive top. */
+export function underTop(score: number, top: number | null): boolean {
+  return !beatsTopTooFar(score, top);
+}
+
+/**
+ * Honest runs of a clicking `cfg`, from high scores to low: humanRun of seeds 1 to 12, then seed 1
+ * with an idle stretch from 1 s of 1 s, 2 s, … up to the run's last 1.5 s. A test against a real
+ * board picks from them a run the board's top does not hold (underTop).
+ */
+export function* humanRuns(cfg: RunConfig): Generator<{ log: RunLog; result: RunResult }> {
+  for (let seed = 1; seed <= 12; seed++) yield humanRun(cfg, seed);
+  for (let ms = 1000; ms <= cfg.durationMs - 2500; ms += 1000) yield humanRun(cfg, 1, [1000, ms]);
+}
+
+/** humanRun of `seed` when the board's `top` would not hold it, else the first of humanRuns that it would not; null when it holds them all. */
+export function humanRunUnder(cfg: RunConfig, top: number | null, seed = 1): { log: RunLog; result: RunResult } | null {
+  const own = humanRun(cfg, seed);
+  if (underTop(own.result.score, top)) return own;
+  for (const run of humanRuns(cfg)) if (underTop(run.result.score, top)) return run;
+  return null;
 }
 
 /** Moves of up to ±3 counts every 1e6 / hz microseconds for `ms`, and `clicks` clicks spread evenly, for size tests. */

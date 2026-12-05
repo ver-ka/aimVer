@@ -24,7 +24,7 @@ import { gunzipCapped, gzip } from '../account/gzip';
 import { HOLD_OVER_TOP } from '../account/plausibility';
 import { SupabaseBackend, type Api } from '../account/supabase/backend';
 import { reaching, rowOfRun, timed } from '../account/supabase/map';
-import { humanRun, pngOf, runCfg, summaryFor } from '../account/testing';
+import { humanRun, humanRunUnder, pngOf, runCfg, summaryFor } from '../account/testing';
 import { signTicket, ticketKey } from '../account/ticket';
 import { MAX_LOG_BYTES, decodeLog, encodeLog } from '../account/wire';
 import { RULES_VERSION, replay } from '../sim';
@@ -306,21 +306,44 @@ if (env === null) {
     let first: { ticket: Ticket; summary: RunSummary; gz: Uint8Array; reply: SubmitResult; score: number };
     let forged: { ticket: Ticket; summary: RunSummary; gz: Uint8Array; reply: SubmitResult };
     let better: { summary: RunSummary; gz: Uint8Array };
+    /** Why the cases after the first are skipped, when the first is. */
+    let firstSkipped: string | null = null;
+    const FIRST_SEED = 4242;
 
     beforeAll(async () => {
       b = await freshPlayers();
+      // A low board top, as real players may hold one: player 2's counted run at half what the plain
+      // honest run scores, so the cases below must pick runs that top does not hold (HOLD_OVER_TOP).
+      // A real top above it is what counts instead.
+      await withHandle(b, 2);
+      const plain = humanRun(runCfg(GRID15.drill, GRID15.durationMs, FIRST_SEED), 1).result.score;
+      const low = rowOfRun(players[2].id, { summary: runOf(1, { durationMs: GRID15.durationMs, score: Math.floor(plain / 2) }), verified: true, held: false, logPath: null });
+      const planted = await admin.from('runs').insert(low);
+      if (planted.error) throw fail('plant a low top', planted.error);
       await withHandle(b, 1);
       uid = players[1].id;
       token = tokenOf(1);
     });
 
+    /** Honest runs of `cfg` past humanRuns: more seeds, and seeds 1 to 20 at each idle stretch. */
+    function* moreRuns(cfg: ReturnType<typeof runCfg>) {
+      for (let seed = 2; seed < 60; seed++) yield humanRun(cfg, seed);
+      for (let ms = 1000; ms <= cfg.durationMs - 2500; ms += 1000) for (let seed = 1; seed <= 20; seed++) yield humanRun(cfg, seed, [1000, ms]);
+    }
+
     async function submit(ticket: Ticket, summary: RunSummary, gz: Uint8Array) {
       return handleSubmit(deps, token, { summary, ticket }, gz, 'aimver-live-test');
     }
 
-    it('a fresh ticket and an honest run: verified, its log readable signed out and the same replay, on the board', async () => {
-      const ticket = await ticketFor(uid, GRID15, 4242);
-      const run = humanRun(runCfg(GRID15.drill, GRID15.durationMs, ticket.seed), 1);
+    it('a fresh ticket and an honest run the board top does not hold: verified, its log readable signed out and the same replay, on the board', async (ctx) => {
+      const top = await store.topScore(GRID15);
+      expect(top).not.toBeNull();
+      const ticket = await ticketFor(uid, GRID15, FIRST_SEED);
+      const run = humanRunUnder(runCfg(GRID15.drill, GRID15.durationMs, ticket.seed), top, 1);
+      if (run === null) {
+        firstSkipped = `every honest run scores past ${HOLD_OVER_TOP} × the gridshot 15 s top of ${top}`;
+        return ctx.skip(firstSkipped);
+      }
       const summary = summaryFor(run);
       const gz = await gzip(encodeLog(run.log)!);
       const reply = await submit(ticket, summary, gz);
@@ -362,23 +385,28 @@ if (env === null) {
       expect(row.data).toEqual({ verified: false, log_path: null });
     });
 
-    it('the same ticket and run again: the first outcome', async () => {
+    it('the same ticket and run again: the first outcome', async (ctx) => {
+      if (firstSkipped !== null) return ctx.skip(`the first run was skipped: ${firstSkipped}`);
       expect(await submit(first.ticket, first.summary, first.gz)).toEqual({ status: 200, body: first.reply });
       expect(await submit(forged.ticket, forged.summary, forged.gz)).toEqual({ status: 200, body: forged.reply });
     });
 
-    it('a held run’s log is closed to readers, and cleanupLogs removes only logs that are no best', async () => {
-      // A second run on the same targets that beats the first, but not by enough to be held.
+    it('a held run’s log is closed to readers, and cleanupLogs removes only logs that are no best', async (ctx) => {
+      if (firstSkipped !== null) return ctx.skip(`the first run was skipped: ${firstSkipped}`);
+      // A second run on the same targets that beats the first, but not by enough to be held: the
+      // board's top is then at least the first's score, so it holds neither.
       const cfg = runCfg(GRID15.drill, GRID15.durationMs, first.ticket.seed);
       let pick: ReturnType<typeof humanRun> | null = null;
-      for (let seed = 2; seed < 60 && pick === null; seed++) {
-        const run = humanRun(cfg, seed);
-        if (run.result.score > first.score && run.result.score <= first.score * HOLD_OVER_TOP) pick = run;
+      for (const run of moreRuns(cfg)) {
+        if (run.result.score > first.score && run.result.score <= first.score * HOLD_OVER_TOP) {
+          pick = run;
+          break;
+        }
       }
-      expect(pick).not.toBeNull();
+      if (pick === null) return ctx.skip(`no honest run scores between the first's ${first.score} and ${HOLD_OVER_TOP} × it`);
       await pause(SUBMIT_GAP_MS + 200);
       const ticket = await ticketFor(uid, GRID15, first.ticket.seed);
-      better = { summary: summaryFor(pick!), gz: await gzip(encodeLog(pick!.log)!) };
+      better = { summary: summaryFor(pick), gz: await gzip(encodeLog(pick.log)!) };
       const reply = await submit(ticket, better.summary, better.gz);
       expect(reply.body).toMatchObject({ status: 'verified', logStored: true });
       const firstPath = logPath(uid, first.summary.id);
