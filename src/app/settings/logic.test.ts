@@ -11,6 +11,7 @@ import {
   formatSens,
   parseBounded,
   settingsHref,
+  SETTINGS_TABS,
   settingsTab,
   parsePositive,
   removeMouse,
@@ -373,11 +374,13 @@ describe('display', () => {
 });
 
 describe('settings tab links', () => {
-  it('opens the tab a link names, else sens', () => {
+  it('opens the tab a link names, else general', () => {
     expect(settingsTab('mouse')).toBe('mouse');
     expect(settingsTab('sound')).toBe('sound');
-    expect(settingsTab(null)).toBe('sens');
-    expect(settingsTab('nope')).toBe('sens');
+    expect(settingsTab(null)).toBe('general');
+    expect(settingsTab('nope')).toBe('general');
+    expect(settingsTab('sens')).toBe('sens');
+    expect([...SETTINGS_TABS]).toEqual(['general', 'sens', 'mouse', 'crosshair', 'display', 'sound']);
     expect(settingsHref('mouse')).toBe('/settings?tab=mouse');
     expect(settingsTab(new URLSearchParams(settingsHref('mouse').split('?')[1]).get('tab'))).toBe('mouse');
   });

@@ -5,12 +5,12 @@ import { DEFAULT_DISPLAY, activeMouse, isHex, type ColourBlind, type DisplaySett
 import { CM360_MAX, CM360_MIN, DPI_MAX, DPI_MIN, FREE_FOV_MAX, FREE_FOV_MIN, VOLUME_MAX, VOLUME_MIN, inRange } from './bounds';
 
 /** The settings page's tabs, in order. */
-export const SETTINGS_TABS = ['sens', 'mouse', 'crosshair', 'display', 'sound'] as const;
+export const SETTINGS_TABS = ['general', 'sens', 'mouse', 'crosshair', 'display', 'sound'] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 
-/** The tab a `?tab=` value opens: one of the tabs, else `sens`. */
+/** The tab a `?tab=` value opens: one of the tabs, else `general`. */
 export function settingsTab(v: string | null): SettingsTab {
-  return SETTINGS_TABS.find((t) => t === v) ?? 'sens';
+  return SETTINGS_TABS.find((t) => t === v) ?? 'general';
 }
 
 /** A link to the settings page open at `tab`. */

@@ -172,7 +172,7 @@ test('the check shows again after cm/360 changes; skip goes on without storing a
   await expectWarmup(page);
   await quit(page);
 
-  await page.goto('/settings');
+  await page.goto('/settings?tab=sens');
   await page.getByTestId('cm360').fill('40');
   await page.getByTestId('cm360').blur();
   await expect(page.getByTestId('chip')).toContainText('40.0 cm/360');

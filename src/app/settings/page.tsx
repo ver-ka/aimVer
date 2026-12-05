@@ -6,17 +6,18 @@ import { useSettings } from '../components/useSettings';
 import { SETTINGS_TABS, settingsTab, type SettingsTab } from './logic';
 import { CrosshairSection } from './sections/Crosshair';
 import { DisplaySection } from './sections/Display';
+import { GeneralSection } from './sections/General';
 import { MouseSection } from './sections/Mouse';
 import { SensSection } from './sections/Sens';
 import { SoundSection } from './sections/Sound';
 import { DASH } from '../components/dash';
 
 // `?tab=mouse` (settingsHref) opens a tab; the query is read on the client only, so the prerendered
-// page shows the sens tab until it is known.
+// page shows the general tab until it is known.
 
 export default function SettingsPage() {
   return (
-    <Suspense fallback={<SettingsTabs initial="sens" />}>
+    <Suspense fallback={<SettingsTabs initial="general" />}>
       <SettingsFromLink />
     </Suspense>
   );
@@ -42,6 +43,8 @@ function SettingsTabs({ initial }: { initial: SettingsTab }) {
       </div>
       {s === null ? (
         <div className="panel">{DASH}</div>
+      ) : section === 'general' ? (
+        <GeneralSection s={s} />
       ) : section === 'sens' ? (
         <SensSection s={s} />
       ) : section === 'mouse' ? (

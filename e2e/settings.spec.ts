@@ -4,7 +4,7 @@ import { DEFAULT_DISPLAY, SETTINGS_KEY, type DisplaySettings } from '../src/stor
 import { noSentences } from './helpers';
 
 async function setValorant(page: Page): Promise<void> {
-  await page.goto('/settings');
+  await page.goto('/settings?tab=sens');
   await page.getByTestId('game').selectOption('valorant');
   await page.getByTestId('sens').fill('0.35');
 }
@@ -51,7 +51,7 @@ test('the crosshair preview follows the colour', async ({ page }) => {
 });
 
 test('a fixed-fov game has no fov field', async ({ page }) => {
-  await page.goto('/settings');
+  await page.goto('/settings?tab=sens');
   await expect(page.getByTestId('fov')).toBeVisible();
   await page.getByTestId('game').selectOption('valorant');
   await expect(page.getByTestId('fov')).toHaveCount(0);
@@ -106,7 +106,7 @@ test('invalid sens and cm/360 are not saved and the field restores on blur', asy
 });
 
 test('invalid fov is not saved and the field restores on blur', async ({ page }) => {
-  await page.goto('/settings');
+  await page.goto('/settings?tab=sens');
   const fov = page.getByTestId('fov');
   await expect(fov).toHaveValue('103');
   for (const bad of [...BAD, '29', '171']) {
@@ -140,7 +140,7 @@ test('a blank mouse name falls back to mouse', async ({ page }) => {
 });
 
 test('a game whose sens is a percent says so on the field', async ({ page }) => {
-  await page.goto('/settings');
+  await page.goto('/settings?tab=sens');
   await page.getByTestId('game').selectOption('fortnite');
   await expect(page.getByLabel('in-game sens %', { exact: true })).toBeVisible();
   await page.getByTestId('game').selectOption('valorant');
@@ -191,24 +191,43 @@ test('the hit sound choice previews once, persists across a reload and off plays
   await expect(page.getByTestId('hit-tone')).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('the start choice sits on the mouse tab, defaults to first shot and persists across a reload', async ({ page }) => {
-  const stored = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? '{}').start ?? null, SETTINGS_KEY);
+test('general: start and length persist across reload', async ({ page }) => {
+  const stored = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? '{}'), SETTINGS_KEY);
   await page.goto('/settings');
-  await page.getByRole('tab', { name: 'mouse' }).click();
+  await expect(page.getByRole('tab', { name: 'general' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab')).toHaveText(['general', 'sens', 'mouse', 'crosshair', 'display', 'sound']);
   await expect(page.getByTestId('start').getByRole('button')).toHaveText(['first shot', 'countdown']);
+  await expect(page.getByTestId('length').getByRole('button')).toHaveText(['15', '30', '60']);
   await expect(page.getByTestId('start-first-shot')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('start-countdown')).toHaveAttribute('aria-pressed', 'false');
-  await noSentences(page, 'mouse-panel');
+  await expect(page.getByTestId('length-30000')).toHaveAttribute('aria-pressed', 'true');
+  await noSentences(page, 'general-panel');
 
   await page.getByTestId('start-countdown').click();
+  await page.getByTestId('length-60000').click();
   await expect(page.getByTestId('start-countdown')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('start-first-shot')).toHaveAttribute('aria-pressed', 'false');
-  await expect.poll(stored).toBe('countdown');
+  await expect(page.getByTestId('length-60000')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('length-30000')).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(async () => (await stored()).start).toBe('countdown');
+  await expect.poll(async () => (await stored()).durationMs).toBe(60000);
+
   await page.reload();
-  await page.getByRole('tab', { name: 'mouse' }).click();
   await expect(page.getByTestId('start-countdown')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('length-60000')).toHaveAttribute('aria-pressed', 'true');
+
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: '60' })).toHaveAttribute('aria-pressed', 'true');
+  await page.goto('/settings');
   await page.getByTestId('start-first-shot').click();
-  await expect.poll(stored).toBe('first shot');
+  await expect.poll(async () => (await stored()).start).toBe('first shot');
+});
+
+test('the mouse tab has no start row', async ({ page }) => {
+  await page.goto('/settings');
+  await page.getByRole('tab', { name: 'mouse' }).click();
+  await expect(page.getByTestId('mouse-panel')).toBeVisible();
+  await expect(page.getByTestId('start')).toHaveCount(0);
 });
 
 async function openDisplay(page: Page): Promise<void> {
@@ -228,7 +247,7 @@ const pressed = (page: Page, id: string) => expect(page.getByTestId(id)).toHaveA
 
 test('the display tab sits after crosshair and shows a preview and labels only', async ({ page }) => {
   await openDisplay(page);
-  await expect(page.getByRole('tab')).toHaveText(['sens', 'mouse', 'crosshair', 'display', 'sound']);
+  await expect(page.getByRole('tab')).toHaveText(['general', 'sens', 'mouse', 'crosshair', 'display', 'sound']);
   await expect(page.getByTestId('display-preview').locator('canvas')).toHaveCount(1);
   await noSentences(page, 'display-panel');
   const lines = (await page.getByTestId('display-panel').innerText()).split('\n').map((l) => l.trim()).filter(Boolean);

@@ -604,8 +604,7 @@ for (const theme of ['aimver', 'white room'] as const) {
 }
 
 test('start setting row', async ({ page }) => {
-  await page.goto('/settings');
-  await page.getByRole('tab', { name: 'mouse' }).click();
+  await page.goto('/settings?tab=general');
   await expect(page.getByTestId('start')).toBeVisible();
   await shootPage(page, 'settings-mouse-start');
   await page.getByTestId('start-countdown').click();

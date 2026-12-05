@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { START_MODES, type Settings } from '../../../store';
+import type { Settings } from '../../../store';
 import { updateSettings } from '../../components/useSettings';
 import { NumberField } from '../NumberField';
 import { DPI_MAX, DPI_MIN } from '../bounds';
@@ -72,23 +72,6 @@ export function MouseSection({ s }: { s: Settings }) {
         >
           add
         </button>
-      </div>
-      <div className="field mfoot">
-        start
-        <div className="btns" role="group" aria-label="start" data-testid="start">
-          {START_MODES.map((m) => (
-            <button
-              key={m}
-              type="button"
-              className={s.start === m ? 'btn on' : 'btn'}
-              aria-pressed={s.start === m}
-              data-testid={`start-${m.replace(' ', '-')}`}
-              onClick={() => updateSettings((cur) => (cur.start === m ? cur : { ...cur, start: m }))}
-            >
-              {m}
-            </button>
-          ))}
-        </div>
       </div>
     </div>
   );

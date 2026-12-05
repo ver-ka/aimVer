@@ -37,7 +37,7 @@ async function expectTurn(page: Page, turned: string, counts: number, cm: string
 }
 
 test('one cm/360 of counts turns 360 degrees; R and space reset; the lock restarts', async ({ page }) => {
-  await page.goto('/settings');
+  await page.goto('/settings?tab=sens');
   await page.getByTestId('check-link').click();
   await expect(page).toHaveURL(/\/check$/);
 
