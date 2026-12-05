@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import type { SessionStats } from '../../game/session';
+import { DASH } from './dash';
 
 const POLL_MS = 250;
 
@@ -14,9 +15,9 @@ export function DebugOverlay({ stats }: { stats: () => SessionStats | null }) {
   useEffect(() => {
     const tick = () => {
       const s = stats();
-      if (frame.current) frame.current.textContent = s ? s.frameMs.toFixed(2) : '-';
-      if (fps.current) fps.current.textContent = s ? s.fps.toFixed(0) : '-';
-      if (hz.current) hz.current.textContent = s ? String(s.inputHz) : '-';
+      if (frame.current) frame.current.textContent = s ? s.frameMs.toFixed(2) : DASH;
+      if (fps.current) fps.current.textContent = s ? s.fps.toFixed(0) : DASH;
+      if (hz.current) hz.current.textContent = s ? String(s.inputHz) : DASH;
     };
     tick();
     const id = setInterval(tick, POLL_MS);

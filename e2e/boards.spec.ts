@@ -479,7 +479,8 @@ test.describe('board runs', () => {
     await open(page, '/');
     await page.getByRole('button', { name: '30', exact: true }).click();
     await expect(page.getByTestId('rank-gridshot')).toHaveText(`#${r30}`);
-    await expect(page.getByTestId('rank-gridshot')).toHaveAttribute('aria-label', `rank ${r30} gridshot 30 s`);
+    // Read as words by a screen reader (hidden text, not a name on a span).
+    await expect(page.getByText(`rank ${r30} gridshot 30 s`, { exact: true })).toBeAttached();
     // Clusters at its own board, whatever the length.
     await expect(page.getByTestId('rank-clusters')).toHaveText(`#${rankOn({ drill: 'clusters', durationMs: CLUSTERS_CAP_MS })}`);
     await page.getByRole('button', { name: '60', exact: true }).click();

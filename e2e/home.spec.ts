@@ -41,7 +41,7 @@ function accountRun(userId: string, s: RunSummary): FakeRun {
 test('signed out, or with no account service, home has no strip', async ({ page }) => {
   await open(page);
   await expect(page.getByTestId('drill-card')).toHaveCount(5);
-  await expect(page.getByTestId('best-gridshot')).toHaveText('–');
+  await expect(page.getByTestId('best-gridshot')).toHaveText('-');
   await expect(week(page)).toHaveCount(0);
   expect(await slotHeight(page)).toBe(0);
   expect(await marked(page)).toBe(false);

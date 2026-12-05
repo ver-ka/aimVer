@@ -1,8 +1,9 @@
 import { clustersTimeText, formatScore, formatScoreFigure } from '../../../game/setup';
 import { DEFAULT_PARAMS, type DrillId } from '../../../sim';
 import type { RunAnalysis } from '../../../stats';
-import { topPercent } from '../../../account/boards';
+import { topLabel } from '../../../account/boards';
 import type { RunStatus } from '../../../sync/hooks';
+import { DASH } from '../../components/dash';
 
 // What the result view prints: the per-drill secondary numbers, the difference to the best, the
 // run's length. Pure; labels and numbers only.
@@ -17,7 +18,7 @@ export interface StatCell {
   unit: string;
 }
 
-const NONE = '-';
+const NONE = DASH;
 
 function cell(key: string, label: string, v: number | null, digits: number, unit = ''): StatCell {
   if (v === null || !Number.isFinite(v)) return { key, label, value: NONE, unit: '' };
@@ -105,9 +106,13 @@ export function runLabel(drill: DrillId, ms: number, total: number = DEFAULT_PAR
   return drill === 'clusters' ? `${total} kills` : lengthLabel(ms);
 }
 
-/** A ranked run's `board` line: `#12 · top 3%` (the share only with a total), `held`, or `-` while queued or unverified. */
+/**
+ * A ranked run's `board` line: `#12 · top 3%` (the share only with a total, and only up to
+ * TOP_SHOWN_MAX, as the profile and the boards show it), `held`, or `-` while queued or unverified.
+ */
 export function boardText(s: RunStatus): string {
   if (s.state === 'held') return 'held';
-  if (s.state !== 'verified' || s.rank === null) return '-';
-  return s.total === null ? `#${s.rank}` : `#${s.rank} · top ${topPercent(s.rank, s.total)}%`;
+  if (s.state !== 'verified' || s.rank === null) return DASH;
+  const top = s.total === null ? null : topLabel(s.rank, s.total);
+  return top === null ? `#${s.rank}` : `#${s.rank} · ${top}`;
 }

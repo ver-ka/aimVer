@@ -282,10 +282,10 @@ describe('clusters', () => {
 
 describe('formatting', () => {
   it('time played', () => {
-    expect(timeLabel(0)).toBe('0:00');
-    expect(timeLabel(65000)).toBe('1:05');
+    expect(timeLabel(0)).toBe('0:00:00');
+    expect(timeLabel(65000)).toBe('0:01:05');
     expect(timeLabel(6440000)).toBe('1:47:20');
-    expect(timeLabel(NaN)).toBe('0:00');
+    expect(timeLabel(NaN)).toBe('0:00:00');
   });
 
   it('dates: local, compact; the year only when it is not this one', () => {

@@ -16,7 +16,7 @@
 .modes { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
 .mode { background: var(--bg2); border-radius: 8px; padding: 18px 16px; border-top: 3px solid var(--c); }
 .mode .head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 8px; margin: 0 0 14px; }
-.mode h4 { margin: 0; color: var(--hi); font-size: 16px; font-weight: 500; }
+.mode h3 { margin: 0; color: var(--hi); font-size: 16px; font-weight: 500; }
 .mode .tag { color: var(--dim); font-size: 12px; white-space: nowrap; }
 .mode .best { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .mode .rank { color: var(--fg); font-size: 13px; font-variant-numeric: tabular-nums; }
@@ -275,12 +275,9 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .rn-meta { color: var(--fg); white-space: nowrap; margin-left: 6px; font-variant-numeric: tabular-nums; }
 .rn-wait { align-self: center; justify-self: center; color: var(--dim); }
 .rn-log { display: flex; align-self: center; justify-content: center; align-items: center; gap: 12px; color: var(--red); font-size: 14px; }
-.rn-retry { font: inherit; font-size: 13px; padding: 1px 8px; color: var(--dim); background: transparent; border: 1px solid var(--line); border-radius: 5px; cursor: pointer; }
-.rn-retry:hover, .rn-retry:focus-visible { color: var(--hi); border-color: var(--dim); }
 .rn.rn-gone { min-height: calc(100vh - 160px); display: grid; align-content: center; justify-items: center; }
 .rn-dim { color: var(--dim); }
 .rn-lost { display: grid; justify-items: center; gap: 20px; }
-.rn-state { margin: 0; font-size: 28px; font-weight: 500; color: var(--hi); }
 .rn-links { display: flex; gap: 24px; font-size: 14px; }
 .rn-links a { color: var(--dim); text-decoration: none; }
 .rn-links a:hover, .rn-links a:focus-visible { color: var(--hi); }
@@ -410,7 +407,7 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .fd-pick { margin-right: 14px; font-size: 22px; font-weight: 400; vertical-align: 0.5em; }
 .fd-pick-keep { color: var(--green); }
 .fd-pick-nearest { color: var(--cyan); }
-.fd-pause { position: fixed; inset: 0; display: grid; place-items: center; background: var(--overlay-bg, rgba(33, 37, 43, 0.72)); }
+.fd-pause { position: fixed; inset: 0; display: grid; place-items: center; background: var(--overlay-bg, color-mix(in srgb, var(--bg2) 72%, transparent)); }
 .fd-pausebox { text-align: center; }
 .fd-pausebox h1 { margin: 0 0 6px; font-size: 30px; font-weight: 500; color: var(--overlay-hi, var(--hi)); }
 .fd-place { margin: 0 0 14px; color: var(--overlay-fg, var(--fg)); font-variant-numeric: tabular-nums; }
@@ -486,6 +483,9 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 /* .ac-btn takes the result view's button (.rv-restart), .ac-input the importer's input; here only what differs */
 .ac-btn { display: inline-block; padding: 7px 20px; text-decoration: none; }
 .ac-btn:disabled { opacity: 0.5; cursor: default; }
+.ac-out { justify-self: center; font: inherit; color: var(--dim); background: none; border: 0; padding: 2px 4px; cursor: pointer; }
+.ac-out:hover { color: var(--fg); }
+.ac-out:disabled { opacity: 0.5; cursor: default; }
 .ac-btn:disabled:hover { border-color: var(--line); }
 .ac-providers { display: grid; gap: 10px; }
 .ac-provider { display: flex; align-items: center; gap: 14px; padding: 9px 16px; text-align: left; }
@@ -512,6 +512,9 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .ac-fig { color: var(--fg); }
 .ac-flag { display: block; border-radius: 2px; }
 .ac-form .dhead { margin-top: 10px; }
+/* socials and cards: each a fieldset named by its legend, its rows spaced as the form's. */
+.ac-set { display: grid; gap: 14px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.ac-set > legend { width: 100%; margin-bottom: 14px; }
 /* The banner picker: a tile per choice, its picture over its label; a locked or not-yet choice dimmed. */
 .ac-bns { margin: 0; padding: 0; border: 0; min-width: 0; }
 .ac-bns > legend { width: 100%; margin-bottom: 14px; padding-top: 14px; }
@@ -573,8 +576,6 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .pf { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; padding-top: 28px; padding-bottom: 64px; }
 .pf.pf-gone { min-height: calc(100vh - 160px); align-content: center; justify-items: center; }
 .pf-dim { color: var(--dim); }
-.pf-sr, .lb-sr, .home-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.pf-state { margin: 0; font-size: 28px; font-weight: 500; color: var(--hi); }
 .pf-err, .pf-lost { display: grid; justify-items: center; gap: 20px; }
 .pf-links { display: flex; gap: 24px; font-size: 14px; }
 .pf-links a { color: var(--dim); text-decoration: none; }
@@ -610,23 +611,21 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
  */
 /* drawn a little wider than the card and shifted, so the drawing's middle falls between the handle's panel and the numbers' */
 .pf-banner { position: absolute; inset: -28px -32px -24px; z-index: -2; border-radius: 10px 10px 0 0; background-size: 118% auto; background-position: 88% 45%; }
-.pf-banner::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(to bottom, rgb(33 37 43 / 0.1), rgb(33 37 43 / 0.45) 75%, rgb(33 37 43 / 0.9)); }
+.pf-banner::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(to bottom, color-mix(in srgb, var(--bg2) 10%, transparent), color-mix(in srgb, var(--bg2) 45%, transparent) 75%, color-mix(in srgb, var(--bg2) 90%, transparent)); }
 /* a player's own image: the whole strip, cropped to fill, under the same scrim; it may be any picture, white included, so the panels are solid */
 .pf-banner-own { overflow: hidden; background: var(--bg); }
 .pf-banner-own img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.pf-has-banner.pf-own-banner :is(.pf-who, .pf-nums)::before { background: rgb(33 37 43); }
+.pf-has-banner.pf-own-banner :is(.pf-who, .pf-nums)::before { background: var(--bg2); }
 .pf-has-banner :is(.pf-who, .pf-nums) { position: relative; }
-.pf-has-banner :is(.pf-who, .pf-nums)::before { content: ''; position: absolute; inset: -12px -14px; z-index: -1; border-radius: 10px; background: rgb(33 37 43 / 0.95); backdrop-filter: blur(12px); }
+.pf-has-banner :is(.pf-who, .pf-nums)::before { content: ''; position: absolute; inset: -12px -14px; z-index: -1; border-radius: 10px; background: color-mix(in srgb, var(--bg2) 95%, transparent); backdrop-filter: blur(12px); }
 .pf-has-banner .pf-id > .av { box-shadow: 0 0 0 4px var(--bg2); }
 .pf-about { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 32px; margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }
-.pf-bio { margin: 0; color: var(--fg); font-size: 15px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.pf-bio { margin: 0; color: var(--fg); font-size: 15px; overflow-wrap: anywhere; }
 .pf-socials { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; }
 .pf-social, .pf-discord { display: inline-flex; align-items: center; gap: 8px; color: var(--dim); font-size: 14px; text-decoration: none; }
 .pf-social:hover, .pf-social:focus-visible { color: var(--hi); }
 .pf-glyph { display: block; flex: none; }
 .pf-discordname { color: var(--fg); }
-.pf-copy { font: inherit; font-size: 13px; padding: 1px 8px; color: var(--dim); background: transparent; border: 1px solid var(--line); border-radius: 5px; cursor: pointer; text-decoration: none; }
-.pf-copy:hover, .pf-copy:focus-visible { color: var(--hi); border-color: var(--dim); }
 .pf-mid { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 28px; align-items: start; }
 .pf-mid.pf-solo { grid-template-columns: minmax(0, 1fr); }
 .pf-readout { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px 12px; font-size: 13px; color: var(--dim); font-variant-numeric: tabular-nums; }
@@ -681,7 +680,7 @@ a.pf-score:hover { color: var(--blue); }
 .pf-graph { height: 240px; }
 .pf-graph .hs-graph { height: 100%; }
 .pf-graph .hs-dot { fill: var(--fg); fill-opacity: 0.85; r: 3px; }
-.pf-few .rv-line { display: none; }
+.pf-few .rv-line, .pf-few .hs-best { display: none; }
 .pf-graphfail { display: grid; place-items: center; }
 .pf-table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .pf-table th { padding: 0 12px 8px; font-weight: 400; color: var(--dim); text-align: left; }
@@ -791,7 +790,7 @@ td.lb-acc { color: var(--fg); }
 td.lb-cm { color: var(--orange); }
 td.lb-date { color: var(--fg); }
 .lb-me .lb-handle { color: var(--c, var(--blue)); }
-.lb-table tr.lb-me td { background: color-mix(in srgb, var(--c, var(--blue)) 12%, var(--bg)); }
+.lb-table tbody tr.lb-me td { background: color-mix(in srgb, var(--c, var(--blue)) 12%, var(--bg)); }
 /* the own row, pinned: in view at the bottom while the rows scroll, then resting under them */
 .lb-table tfoot td { border-top: 8px solid var(--bg); }
 .lb-table tfoot .lb-pin td { position: sticky; bottom: 0; }
@@ -820,10 +819,7 @@ td.lb-date { color: var(--fg); }
 .lb-empty b { font-size: 28px; font-weight: 500; }
 .lb-failed { display: flex; align-items: center; gap: 12px; padding: 4px 0; color: var(--red); font-size: 14px; }
 .lb-failed.lb-panel { justify-content: center; padding: 72px 0; }
-.lb-retry { font: inherit; font-size: 13px; padding: 1px 8px; color: var(--dim); background: transparent; border: 1px solid var(--line); border-radius: 5px; cursor: pointer; }
-.lb-retry:hover, .lb-retry:focus-visible { color: var(--hi); border-color: var(--dim); }
 .lb-lost { min-height: calc(100vh - 160px); display: grid; align-content: center; justify-items: center; gap: 20px; }
-.lb-state { margin: 0; font-size: 28px; font-weight: 500; color: var(--hi); }
 .lb-links { display: flex; gap: 24px; font-size: 14px; }
 .lb-links a { color: var(--dim); text-decoration: none; }
 .lb-links a:hover, .lb-links a:focus-visible { color: var(--hi); }
@@ -854,10 +850,24 @@ td.lb-date { color: var(--fg); }
 }
 
 /*
+ * Shared by the account pages (profile, run, boards, home): text for screen readers only; a page's
+ * state heading (not found, offline, failed); a small quiet button (retry, copy).
+ */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.state { margin: 0; font-size: 28px; font-weight: 500; color: var(--hi); }
+.mini-btn { font: inherit; font-size: 13px; padding: 1px 8px; color: var(--dim); background: transparent; border: 1px solid var(--line); border-radius: 5px; cursor: pointer; text-decoration: none; }
+.mini-btn:hover, .mini-btn:focus-visible { color: var(--hi); border-color: var(--dim); }
+/* A page no route answers (app/not-found.tsx): the state in the middle of the page, its links quiet. */
+.lost { min-height: calc(100vh - 160px); display: grid; align-content: center; justify-items: center; gap: 20px; }
+.lost-links { display: flex; gap: 24px; font-size: 14px; }
+.lost-links a { color: var(--dim); text-decoration: none; }
+.lost-links a:hover, .lost-links a:focus-visible { color: var(--hi); }
+
+/*
  * The podium, wherever a rank shows (home's rank tag and week placements, the profile's bests and
- * placement, a board's rank and the pinned own row): gold, silver, bronze. Last in the file and more
+ * placement, a board's rank and the pinned own row, a run's board line): gold, silver, bronze. Last in the file and more
  * specific than each rank's base colour, so it wins without !important.
  */
-.mode .rank.rk-1, .pf-rank.rk-1, .pf-place b.rk-1, .wk-places b.rk-1, .lb-r1 td.lb-rank { color: var(--yellow); }
-.mode .rank.rk-2, .pf-rank.rk-2, .pf-place b.rk-2, .wk-places b.rk-2, .lb-r2 td.lb-rank { color: var(--hi); }
-.mode .rank.rk-3, .pf-rank.rk-3, .pf-place b.rk-3, .wk-places b.rk-3, .lb-r3 td.lb-rank { color: var(--orange); }
+.mode .rank.rk-1, .pf-rank.rk-1, .pf-place b.rk-1, .wk-places b.rk-1, .lb-r1 td.lb-rank, .rv-rank.rk-1 { color: var(--yellow); }
+.mode .rank.rk-2, .pf-rank.rk-2, .pf-place b.rk-2, .wk-places b.rk-2, .lb-r2 td.lb-rank, .rv-rank.rk-2 { color: var(--silver); }
+.mode .rank.rk-3, .pf-rank.rk-3, .pf-place b.rk-3, .wk-places b.rk-3, .lb-r3 td.lb-rank, .rv-rank.rk-3 { color: var(--orange); }

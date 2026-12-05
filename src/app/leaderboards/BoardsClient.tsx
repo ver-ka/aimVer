@@ -15,6 +15,7 @@ import { useSettings } from '../components/useSettings';
 import { runLabel } from '../play/result/stats';
 import { BoardTable, type Own, type RowsRead } from './BoardTable';
 import { boardHref, pageOf } from './logic';
+import { DASH } from '../components/dash';
 
 // The leaderboards page's state and reads. The URL is the whole state: the switches and the pager are
 // links. The board's page and the signed-in player's own row are read at once, each failing in its
@@ -49,7 +50,7 @@ export function BoardsClient({ segments }: { segments: string[] | undefined }): 
   const storedMs = settings?.durationMs ?? DEFAULT_SETTINGS.durationMs;
   // A timed drill without a length in the URL opens at the stored length, known after mount.
   const needsLength = (segments?.length ?? 0) < 2 && segments?.[0] !== 'clusters';
-  if (needsLength && settings === null) return <span className="lb-dim">-</span>;
+  if (needsLength && settings === null) return <span className="lb-dim">{DASH}</span>;
   const board = parseBoard(segments, storedMs);
   if (board === null) return <NotFound />;
   return <Boards board={board} period={parsePeriod(q.get('period'))} page={pageOf(q.get('page'))} storedMs={storedMs} />;
@@ -57,8 +58,8 @@ export function BoardsClient({ segments }: { segments: string[] | undefined }): 
 
 function NotFound(): ReactElement {
   return (
-    <div className="lb-lost">
-      <h1 className="lb-state">not found</h1>
+    <div className="lb-lost" role="alert">
+      <h1 className="state">not found</h1>
       <nav className="lb-links">
         <Link href="/leaderboards">boards</Link>
         <Link href="/">home</Link>

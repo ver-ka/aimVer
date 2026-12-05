@@ -41,7 +41,7 @@ const rows = (page: Page) => page.getByTestId('hist-row');
 test('empty history: tabs and dashes', async ({ page }) => {
   await page.goto('/history');
   await expect(page.getByTestId('hist-runs')).toHaveText('0');
-  await expect(page.getByTestId('hist-time')).toHaveText('0:00');
+  await expect(page.getByTestId('hist-time')).toHaveText('0:00:00');
   for (const t of ['gridshot', 'flicks', 'precision', 'tracking', 'clusters', 'playlists']) await expect(tab(page, t)).toBeVisible();
   await expect(tab(page, 'gridshot')).toHaveAttribute('aria-selected', 'true');
   await expect(option(page, '30')).toHaveAttribute('aria-pressed', 'true');
@@ -64,7 +64,7 @@ test('numbers, bests table and switching drill and length', async ({ page }) => 
   await expect(page.getByTestId('hist-runs')).toHaveText('9');
   const played = 30000 * 4 + 15000 + 60000 + f.pl.steps.reduce((s, x) => s + x.endedAtMs, 0);
   const total = Math.floor(played / 1000);
-  await expect(page.getByTestId('hist-time')).toHaveText(`${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`);
+  await expect(page.getByTestId('hist-time')).toHaveText(`0:${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`);
 
   // Opens on the newest single-drill run's drill and length.
   await expect(tab(page, 'tracking')).toHaveAttribute('aria-selected', 'true');
@@ -209,7 +209,7 @@ test('clusters: its own tab and length, its own row of bests, its time to the en
   await seedHistory(page, { runs: [c1.run, c0, g], logs: [{ id: 'c1', log: c1.log }] });
   await openHistory(page);
   const total = Math.floor((c1.run.endedAtMs! + 70000 + 30000) / 1000);
-  await expect(page.getByTestId('hist-time')).toHaveText(`${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`);
+  await expect(page.getByTestId('hist-time')).toHaveText(`0:${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`);
 
   // Opens on the newest run: clusters, at its one length, labelled by its count.
   await expect(tab(page, 'clusters')).toHaveAttribute('aria-selected', 'true');
@@ -251,7 +251,7 @@ test('home shows the clusters best at every chosen length', async ({ page }) => 
   for (const len of ['15', '30', '60']) {
     await page.getByRole('button', { name: len, exact: true }).click();
     await expect(page.getByTestId('best-clusters')).toHaveText('1086');
-    await expect(page.getByTestId('best-gridshot')).toHaveText('–');
+    await expect(page.getByTestId('best-gridshot')).toHaveText('-');
   }
 });
 

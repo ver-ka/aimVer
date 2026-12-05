@@ -3,6 +3,8 @@ import { CLUSTERS_CAP_MS, DRILL_IDS, type DrillId } from '../../sim';
 import { isCurrentPlaylist, isCurrentRun, type PlaylistResult, type RunSummary } from '../../store';
 import { formatCm360 } from '../settings/logic';
 import { clockLabel, runLabel, scoreParts } from '../play/result/stats';
+import { DASH } from '../components/dash';
+import { playedLabel } from '../u/logic';
 
 // The history page's numbers, from the stored summaries alone: series for the progress graph, bests,
 // totals and the recent rows. Pure; no DOM, no store access.
@@ -236,22 +238,15 @@ export function bestsTable(model: HistoryModel): {
   };
 }
 
-/** A time played as h:mm:ss, or m:ss under an hour. */
-export function timeLabel(ms: number): string {
-  const total = Math.max(0, Math.floor((Number.isFinite(ms) ? ms : 0) / 1000));
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = total % 60;
-  const ss = String(s).padStart(2, '0');
-  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
-}
+/** A time played as h:mm:ss: playedLabel, the one format the profile and home's week use too. */
+export const timeLabel = playedLabel;
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
 /** Local date and time, compact: `12-03 14:02` this year, `2025-12-03 14:02` before. */
 export function dateLabel(iso: string, now: Date): string {
   const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '-';
+  if (Number.isNaN(d.getTime())) return DASH;
   const day = `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
   return d.getFullYear() === now.getFullYear() ? day : `${d.getFullYear()}-${day}`;
 }
@@ -300,8 +295,8 @@ export function rowText(e: Entry, played: ReadonlyMap<string, PlayedEntry>, now:
       length: runLabel(r.drill, r.durationMs, clustersTotalOf(r)),
       figure,
       unit,
-      acc: r.drill === 'tracking' || !Number.isFinite(r.accuracy) ? '-' : pct(r.accuracy),
-      cm360: Number.isFinite(r.cm360) ? formatCm360(r.cm360) : '-',
+      acc: r.drill === 'tracking' || !Number.isFinite(r.accuracy) ? DASH : pct(r.accuracy),
+      cm360: Number.isFinite(r.cm360) ? formatCm360(r.cm360) : DASH,
       pb: played.get(r.id)?.pb ?? false,
       old: !isCurrentRun(r),
     };
@@ -317,12 +312,12 @@ export function rowText(e: Entry, played: ReadonlyMap<string, PlayedEntry>, now:
   }
   return {
     date: dateLabel(p.at, now),
-    name: typeof p.presetName === 'string' ? p.presetName : '-',
+    name: typeof p.presetName === 'string' ? p.presetName : DASH,
     length: clockLabel(steps.reduce((sum, s) => sum + s.plannedMs, 0)),
-    figure: e.total === null ? '-' : formatRating(e.total),
+    figure: e.total === null ? DASH : formatRating(e.total),
     unit: '',
-    acc: shots > 0 ? pct(hits / shots) : '-',
-    cm360: Number.isFinite(p.cm360) ? formatCm360(p.cm360) : '-',
+    acc: shots > 0 ? pct(hits / shots) : DASH,
+    cm360: Number.isFinite(p.cm360) ? formatCm360(p.cm360) : DASH,
     pb: played.get(p.id)?.pb ?? false,
     old: !isCurrentPlaylist(p),
   };

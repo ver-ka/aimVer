@@ -9,6 +9,7 @@ import type { RunAnalysis } from '../../../stats';
 import { HitMap } from './HitMap';
 import { RunGraph } from './RunGraph';
 import { bestDiff, boardText, formatDiff, scoreParts, secondaryStats } from './stats';
+import { DASH } from '../../components/dash';
 
 // The result views' parts, shared by the single-drill and the playlist result: the big numbers, the
 // run graph, the hit map and the secondary row. Styles: `.rv-*` in ui.css.
@@ -112,16 +113,23 @@ export function ResultNumbers(props: ResultNumbersProps) {
         </div>
       )}
       {props.showBest !== false && (
-        <BestLine best={props.best === null ? '-' : formatScore(drill, props.best)} newBest={props.newBest} diff={diff === null ? null : formatDiff(drill, diff)} />
+        <BestLine best={props.best === null ? DASH : formatScore(drill, props.best)} newBest={props.newBest} diff={diff === null ? null : formatDiff(drill, diff)} />
       )}
       {props.board && (
         <div className="rv-best">
           <span className="rv-label">board</span>
-          <b data-testid="result-board">{boardText(props.board)}</b>
+          <b data-testid="result-board" className={podium(props.board)}>
+            {boardText(props.board)}
+          </b>
         </div>
       )}
     </div>
   );
+}
+
+/** The podium's colour (ui.css `.rv-rank.rk-n`) for a verified rank of 1 to 3. */
+function podium(s: RunStatus): string | undefined {
+  return s.state === 'verified' && s.rank !== null && s.rank <= 3 ? `rv-rank rk-${s.rank}` : undefined;
 }
 
 /** Stable formatters per drill, so the count-up's effect does not restart on a re-render. */

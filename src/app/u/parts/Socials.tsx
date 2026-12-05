@@ -36,6 +36,10 @@ export function CopyButton({ label, name, text, className }: { label: string; na
       }}
     >
       {said ?? label}
+      {/* The feedback is announced as it appears; the button keeps its own name. */}
+      <span className="sr-only" role="status">
+        {said ?? ''}
+      </span>
     </button>
   );
 }
@@ -75,7 +79,7 @@ export function Socials({ socials }: { socials: SocialsData }): ReactElement | n
         <span className="pf-discord" data-testid="social-discord">
           <SocialGlyph platform="discord" />
           <span className="pf-discordname">{socialText('discord', discord)}</span>
-          <CopyButton label="copy" name="copy discord" text={() => discord} className="pf-copy" />
+          <CopyButton label="copy" name="copy discord" text={() => discord} className="mini-btn" />
         </span>
       )}
     </div>

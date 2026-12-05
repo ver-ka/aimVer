@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { DASH } from '../components/dash';
 
 /**
  * Text input for a number. Valid input is committed as it is typed; invalid input is not,
@@ -33,7 +34,7 @@ export function NumberField({
   onCommit: (n: number) => void;
 }) {
   const [text, setText] = useState<string | null>(null);
-  const shown = text ?? (value === null ? '–' : format(value));
+  const shown = text ?? (value === null ? DASH : format(value));
   const input = (
       <input
         type="text"

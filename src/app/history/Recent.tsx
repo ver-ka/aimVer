@@ -8,6 +8,7 @@ import { getLog, isCurrentPlaylist, isCurrentRun, type PlaylistResult as Playlis
 import { PlaylistResult, type StepRow } from '../play/result/PlaylistResult';
 import { ResultNumbers, RunDetail } from '../play/result/RunDetail';
 import { keyOf, rowText, type Entry, type HistoryModel } from './logic';
+import { DASH } from '../components/dash';
 
 // The recent list: a row per single-drill run or playlist, newest first; a row opens its result view
 // under it. Styles: `.hs-*` in ui.css.
@@ -127,7 +128,7 @@ export function Recent(props: {
         <span className="hs-pbcell" />
       </div>
       <span className="hs-label hs-mobilelabel">recent</span>
-      {rows.length === 0 && <div className="hs-none">-</div>}
+      {rows.length === 0 && <div className="hs-none">{DASH}</div>}
       {rows.map((e) => {
         const id = entryId(e);
         const t = rowText(e, model.played, now);

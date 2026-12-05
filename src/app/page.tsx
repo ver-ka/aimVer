@@ -47,7 +47,7 @@ export default function Home() {
 
   return (
     <main className="page">
-      <h1 className="home-sr">home</h1>
+      <h1 className="sr-only">home</h1>
       <WeekStrip history={history} rows={rows} />
       <div className="bar" role="group" aria-label="duration">
         {DURATIONS.map((d) => (

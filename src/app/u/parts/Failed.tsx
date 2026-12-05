@@ -4,8 +4,8 @@ import type { ReactElement } from 'react';
 export function Failed({ onRetry, testId }: { onRetry: () => void; testId: string }): ReactElement {
   return (
     <div className="pf-failed" data-testid={testId}>
-      <span>failed</span>
-      <button type="button" className="pf-copy" onClick={onRetry}>
+      <span role="alert">failed</span>
+      <button type="button" className="mini-btn" onClick={onRetry}>
         retry
       </button>
     </div>

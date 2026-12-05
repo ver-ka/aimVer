@@ -211,6 +211,9 @@ describe('boardText', () => {
     expect(boardText({ state: 'verified', rank: 12, total: 400 })).toBe('#12 · top 3%');
     expect(boardText({ state: 'verified', rank: 1, total: 1 })).toBe('#1 · top 1%');
     expect(boardText({ state: 'verified', rank: 7, total: null })).toBe('#7');
+    // Past the top half the share is left out, as on the profile and the boards.
+    expect(boardText({ state: 'verified', rank: 50, total: 100 })).toBe('#50 · top 50%');
+    expect(boardText({ state: 'verified', rank: 51, total: 100 })).toBe('#51');
     expect(boardText({ state: 'verified', rank: null, total: null })).toBe('-');
     expect(boardText({ state: 'held' })).toBe('held');
     expect(boardText({ state: 'queued' })).toBe('-');

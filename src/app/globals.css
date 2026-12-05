@@ -6,6 +6,8 @@
   --fg: #abb2bf;
   --dim: #7f848e;
   --hi: #d7dae0;
+  /* The podium's second place: a cool grey between --fg and --hi, apart from both. */
+  --silver: #c8ccd4;
   --red: #e06c75;
   --green: #98c379;
   --yellow: #e5c07b;

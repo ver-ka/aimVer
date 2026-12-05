@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { bestPlaylistTotals } from '../../../store';
+import { DASH } from '../../components/dash';
 
 /**
  * Best total per preset hash: undefined while loading, null when there is none. Read after mount, in
@@ -28,4 +29,4 @@ export function useBests(presetHashes: readonly string[]): Record<string, number
   return bests;
 }
 
-export const formatBest = (v: number | null | undefined): string => (v === null || v === undefined ? '–' : v.toFixed(1));
+export const formatBest = (v: number | null | undefined): string => (v === null || v === undefined ? DASH : v.toFixed(1));

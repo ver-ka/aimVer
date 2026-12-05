@@ -42,7 +42,7 @@ test('the list shows the three built-ins without edit or delete, and the navbar 
   await expect(row(page, 'warmup').getByTestId('preset-steps')).toHaveText('3');
   await expect(row(page, 'warmup').getByTestId('preset-time')).toHaveText('1:30');
   await expect(row(page, 'precision').getByTestId('preset-time')).toHaveText('1:30');
-  await expect(page.getByTestId('preset-best')).toHaveText(['–', '–', '–']);
+  await expect(page.getByTestId('preset-best')).toHaveText(['-', '-', '-']);
   await expect(page.getByRole('link', { name: 'edit' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'delete' })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'play' })).toHaveCount(3);
@@ -373,7 +373,7 @@ test('play a custom preset to a result, see its best, edit a step to clear it, r
   await page.getByTestId('step-0-seconds').fill('6');
   await page.getByTestId('step-0-seconds').blur();
   await page.getByRole('link', { name: 'custom', exact: true }).click();
-  await expect(row(page, 'mine').getByTestId('preset-best')).toHaveText('–');
+  await expect(row(page, 'mine').getByTestId('preset-best')).toHaveText('-');
 
   await row(page, 'mine').getByRole('link', { name: 'edit' }).click();
   await page.getByTestId('step-0-seconds').fill('5');

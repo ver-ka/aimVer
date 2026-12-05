@@ -7,6 +7,8 @@ import { runLabel } from '../../play/result/stats';
 import { formatCm360 } from '../../settings/logic';
 import type { Part } from '../logic';
 import { Failed } from './Failed';
+import { DASH } from '../../components/dash';
+import { runHref } from '../../leaderboards/logic';
 
 /** At most this many rows: the newest. */
 const RECENT_ROWS = 10;
@@ -23,9 +25,9 @@ export function RecentRuns({ part, userId, setupCm, onRetry }: { part: Part<Rece
   return (
     <section className="pf-recent" data-testid="profile-recent">
       <h2 className="pf-h">recent</h2>
-      {part.state === 'loading' && <span className="pf-dim">-</span>}
+      {part.state === 'loading' && <span className="pf-dim">{DASH}</span>}
       {part.state === 'failed' && <Failed onRetry={onRetry} testId="recent-failed" />}
-      {part.state === 'ok' && (part.data.length === 0 ? <span className="pf-dim">-</span> : <Table rows={part.data.slice(0, RECENT_ROWS)} userId={userId} setupCm={setupCm} />)}
+      {part.state === 'ok' && (part.data.length === 0 ? <span className="pf-dim">{DASH}</span> : <Table rows={part.data.slice(0, RECENT_ROWS)} userId={userId} setupCm={setupCm} />)}
     </section>
   );
 }
@@ -43,7 +45,7 @@ function Table({ rows, userId, setupCm }: { rows: readonly RecentRow[]; userId: 
         <tr>
           <th className="pf-tnum pf-tscore">score</th>
           <th className="pf-tunit">
-            <span className="pf-sr">unit</span>
+            <span className="sr-only">unit</span>
           </th>
           <th className="pf-tdrill">drill</th>
           <th className="pf-tnum pf-tacc">acc</th>
@@ -51,7 +53,7 @@ function Table({ rows, userId, setupCm }: { rows: readonly RecentRow[]; userId: 
           <th className="pf-tday">date</th>
           {held && (
             <th className="pf-tmark">
-              <span className="pf-sr">status</span>
+              <span className="sr-only">status</span>
             </th>
           )}
         </tr>
@@ -63,7 +65,7 @@ function Table({ rows, userId, setupCm }: { rows: readonly RecentRow[]; userId: 
             <tr key={r.runId} data-testid="recent-row">
               <td className="pf-tnum pf-tscore">
                 {r.hasLog && !r.held ? (
-                  <Link href={`/run/${userId}/${r.runId}`} data-testid="recent-open">
+                  <Link href={runHref(userId, r.runId)} data-testid="recent-open">
                     {figure}
                   </Link>
                 ) : (
@@ -74,7 +76,7 @@ function Table({ rows, userId, setupCm }: { rows: readonly RecentRow[]; userId: 
               <td className="pf-tdrill">
                 {r.board.drill} <span className="pf-tlen">{runLabel(r.board.drill, r.board.durationMs)}</span>
               </td>
-              <td className="pf-tnum pf-tacc">{r.board.drill === 'tracking' ? '-' : pct(r.accuracy)}</td>
+              <td className="pf-tnum pf-tacc">{r.board.drill === 'tracking' ? DASH : pct(r.accuracy)}</td>
               {withCm && <td className="pf-tnum pf-tcm">{cmOf(r) ?? ''}</td>}
               <td className="pf-tday">{utcDay(r.at)}</td>
               {held && <td className="pf-tmark">{r.held && <span className="pf-held">held</span>}</td>}

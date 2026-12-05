@@ -3,6 +3,7 @@
 import { useLayoutEffect, useRef, useState, type ReactElement } from 'react';
 import { heatmapMonths, type HeatCell, type Part } from '../logic';
 import { Failed } from './Failed';
+import { DASH } from '../../components/dash';
 
 /**
  * Runs per UTC day over the last 52 weeks, a column per week (Monday on top), five shades. Hovering
@@ -30,7 +31,7 @@ export function Heatmap({ part, onRetry }: { part: Part<HeatCell[]>; onRetry: ()
           </span>
         )}
       </div>
-      {part.state === 'loading' && <span className="pf-dim">-</span>}
+      {part.state === 'loading' && <span className="pf-dim">{DASH}</span>}
       {part.state === 'failed' && <Failed onRetry={onRetry} testId="activity-failed" />}
       {cells && <Year cells={cells} total={total} onShow={setOn} />}
     </section>

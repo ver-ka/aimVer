@@ -17,6 +17,7 @@ import { ResultNumbers, RunDetail, RunResultPanel } from '../../../play/result/R
 import { runLabel } from '../../../play/result/stats';
 import { formatCm360 } from '../../../settings/logic';
 import { replayStored } from './replay';
+import { DASH } from '../../../components/dash';
 
 // Another player's (or one's own) board run, read-only, from the account's public reads: the stored
 // summary's numbers, and the graph, hit map and stats replayed from its stored log when that replays
@@ -55,15 +56,15 @@ async function load(user: string, id: string): Promise<View> {
   // Only counted runs answer (held, hidden, banned and unverified ones do not), and each is on a board.
   const run = r.data;
   if (run === null || !isBoard(run.summary)) return { state: 'missing' };
-  const [profile, bests] = await Promise.all([safe(() => backend.profile(run.handle)), safe(() => backend.bests(user))]);
-  const who = profile.ok && profile.data !== null ? profile.data.profile : null;
+  // The player's avatar and country come with the run (public_run); only the rank is read besides.
+  const bests = await safe(() => backend.bests(user));
   let rank: RunStatus | null = null;
   if (bests.ok) {
     // A run that is not the player's best on its board holds no place there: `-`.
     const row = bests.data.find((b) => b.runId === id && b.board.drill === run.summary.drill && b.board.durationMs === run.summary.durationMs);
     rank = { state: 'verified', rank: row?.rank ?? null, total: row?.total ?? null };
   }
-  return { state: 'ok', backend, run, avatarUrl: who?.avatarUrl ?? null, country: who?.country ?? null, rank };
+  return { state: 'ok', backend, run, avatarUrl: run.avatarUrl, country: run.country, rank };
 }
 
 export function RunClient({ user, id }: { user: string; id: string }): ReactElement {
@@ -100,11 +101,11 @@ export function RunClient({ user, id }: { user: string; id: string }): ReactElem
 function Body({ view, retry }: { view: View; retry: () => void }): ReactElement {
   switch (view.state) {
     case 'loading':
-      return <span className="rn-dim">-</span>;
+      return <span className="rn-dim">{DASH}</span>;
     case 'missing':
       return (
         <div className="rn-lost" role="alert">
-          <h1 className="rn-state">not found</h1>
+          <h1 className="state">not found</h1>
           <nav className="rn-links">
             <Link href="/leaderboards">boards</Link>
             <Link href="/">home</Link>
@@ -114,7 +115,7 @@ function Body({ view, retry }: { view: View; retry: () => void }): ReactElement 
     case 'error':
       return (
         <div className="rn-lost" role="alert">
-          <h1 className="rn-state">{view.error}</h1>
+          <h1 className="state">{view.error}</h1>
           <button type="button" className="btn" onClick={retry}>
             retry
           </button>
@@ -163,7 +164,7 @@ function RunView({ shown }: { shown: Shown }): ReactElement {
         {log.error === 'offline' && (
           <button
             type="button"
-            className="rn-retry"
+            className="mini-btn"
             onClick={() => {
               setLog({ state: 'loading' });
               setTries((n) => n + 1);
@@ -184,7 +185,7 @@ function RunView({ shown }: { shown: Shown }): ReactElement {
       aside={
         <span className="rn-who" data-testid="run-player">
           <Avatar handle={run.handle} url={shown.avatarUrl} size={24} />
-          <Flag code={shown.country} named />
+          <Flag code={shown.country} />
           <Link href={`/u/${encodeURIComponent(run.handle)}`} className="rn-handle">
             {run.handle}
           </Link>

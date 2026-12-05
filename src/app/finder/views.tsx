@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { FinderResultView, FinderStartView, RangeText, SensRowView } from '../../finder';
 import { CHECK_HUD } from '../check/turn';
 import { settingsHref } from '../settings/logic';
+import { DASH } from '../components/dash';
 
 // The finder's screens: start, result, the turn check (its HUD, its pause, no match), and the pause over
 // the arena. Labels and numbers only.
@@ -61,10 +62,10 @@ export function FinderStart(props: { view: FinderStartView | null; ready: boolea
       <div className="fd-hero">
         <span className="rv-label">cm/360</span>
         <b className="fd-big" data-testid="finder-cm360">
-          {v ? v.cm360 : '-'}
+          {v ? v.cm360 : DASH}
         </b>
         <span className="fd-game">
-          <span data-testid="finder-game">{v ? v.game : '-'}</span>
+          <span data-testid="finder-game">{v ? v.game : DASH}</span>
           {v?.inGame && (
             <span className="fd-sens" data-testid="finder-game-sens">
               {v.inGame}
@@ -80,7 +81,7 @@ export function FinderStart(props: { view: FinderStartView | null; ready: boolea
       <div className="fd-stats">
         <div className="fd-stat">
           <span className="rv-label">sessions</span>
-          <b data-testid="finder-sessions">{v ? v.sessions : '-'}</b>
+          <b data-testid="finder-sessions">{v ? v.sessions : DASH}</b>
         </div>
         <div className="fd-stat">
           <span className="rv-label">estimate</span>
@@ -91,7 +92,7 @@ export function FinderStart(props: { view: FinderStartView | null; ready: boolea
                 {v.estimate.value !== null ? <span className="rv-unit"> cm/360</span> : v.estimate.edge && <span className="fd-side"> {v.estimate.edge}</span>}
               </>
             ) : (
-              '-'
+              DASH
             )}
           </b>
         </div>
@@ -169,7 +170,7 @@ export function FinderResult(props: {
     return (
       <main className="page fd" data-testid="finder-result" data-state={props.computing ? 'computing' : 'none'}>
         <header className="rv-head">
-          <h1 data-testid="finder-state">-</h1>
+          <h1 data-testid="finder-state">{DASH}</h1>
         </header>
         {!props.computing && (
           <div className="fd-ctl">
@@ -311,7 +312,7 @@ export function FinderPaused(props: { place: string; ready: boolean; onResume: (
               <b>click</b> to resume
             </>
           ) : (
-            '-'
+            DASH
           )}
         </p>
         <button
@@ -398,7 +399,7 @@ export function FinderCheckPaused(props: {
               <b>click</b> to resume
             </>
           ) : (
-            '-'
+            DASH
           )}
         </p>
         <div className="fd-checkbtns">

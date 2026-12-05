@@ -2,9 +2,15 @@ import type { BoardRow } from '../../account/backend';
 import { PAGE_SIZE, boardSegments, type Board } from '../../account/boards';
 import type { Period } from '../../account/periods';
 import type { DrillId } from '../../sim';
+import { DASH } from '../components/dash';
 
 // The leaderboards page's URLs and cells. Pure; no DOM. The URL is the page's whole state:
 // `/leaderboards/<drill>/<length>?period=week&page=2`, all time and page 1 left out.
+
+/** A run's page: `/run/<user id>/<run id>`, each part encoded. */
+export function runHref(userId: string, runId: string): string {
+  return `/run/${encodeURIComponent(userId)}/${encodeURIComponent(runId)}`;
+}
 
 /** A board's URL at a period and page. */
 export function boardHref(b: Board, p: Period, page = 1): string {
@@ -35,5 +41,5 @@ export function pinned(rows: readonly BoardRow[], own: { row: BoardRow; total: n
 
 /** The accuracy cell: tracking has none (`-`); else `93.4%`. */
 export function accCell(drill: DrillId, accuracy: number): string {
-  return drill === 'tracking' ? '-' : `${(accuracy * 100).toFixed(1)}%`;
+  return drill === 'tracking' ? DASH : `${(accuracy * 100).toFixed(1)}%`;
 }

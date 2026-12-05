@@ -11,6 +11,7 @@ import { runLabel } from '../play/result/stats';
 import { playedLabel } from '../u/logic';
 import { allSynced } from '../../sync/db';
 import { useAccount, useSessionKnown } from './useAccount';
+import { DASH } from './dash';
 
 /** A dim label over a number: a dash until the history is read (hidden from screen readers), dim while it is nothing. */
 function Num({ label, value, none, testId, className }: { label: string; value: string | null; none: boolean; testId: string; className?: string }): ReactElement {
@@ -18,7 +19,7 @@ function Num({ label, value, none, testId, className }: { label: string; value: 
     <div className={className ? `wk-num ${className}` : 'wk-num'}>
       <span className="wk-label">{label}</span>
       <b className={none ? 'wk-none' : undefined} data-testid={testId} aria-hidden={value === null || undefined}>
-        {value ?? '–'}
+        {value ?? DASH}
       </b>
     </div>
   );

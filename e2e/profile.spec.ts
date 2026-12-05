@@ -111,7 +111,7 @@ test.describe('profile', () => {
     await open(page, 'demo');
 
     await expect(page.getByTestId('profile-handle')).toHaveText('demo');
-    await expect(page.getByTestId('profile-head').getByRole('img', { name: 'us' })).toHaveAttribute('src', '/flags/us.svg');
+    await expect(page.getByTestId('profile-head').getByRole('img', { name: 'united states' })).toHaveAttribute('src', '/flags/us.svg');
     await expect(page.getByTestId('profile-runs')).toHaveText(String(mine.length));
     const playedMs = mine.reduce((t, r) => t + Math.round(r.summary.endedAtMs ?? r.summary.durationMs), 0);
     await expect(page.getByTestId('profile-time')).toHaveText(playedLabel(playedMs));
@@ -204,15 +204,15 @@ test.describe('profile', () => {
     await expect(view.getByRole('link', { name: 'board gridshot 30 s', exact: true })).toHaveAttribute('href', '/leaderboards/gridshot/30');
   });
 
-  test('empty: dashes and no error; quiet: no setup card', async ({ page }) => {
+  test('empty: unranked and dashes, no error; quiet: no setup card', async ({ page }) => {
     await useFake(page, fixture());
     await open(page, 'empty');
     await expect(page.getByTestId('profile-runs')).toHaveText('0');
     await expect(page.getByTestId('profile-time')).toHaveText('0:00:00');
     await expect(page.getByTestId('profile-placement')).toHaveCount(0);
     await expect(page.getByTestId('profile-drills')).toHaveText('0');
-    // No bests: one dash, not a grid of them.
-    await expect(page.getByTestId('profile-bests')).toHaveText('bests-');
+    // No bests: one quiet unranked, not a grid of dashes.
+    await expect(page.getByTestId('profile-bests')).toHaveText('bestsunranked');
     await expect(page.getByTestId('heatmap-day')).toHaveCount(heatmapCells([], new Date()).length);
     await expect(page.getByTestId('profile-recent')).toHaveText('recent-');
     await expect(page.getByTestId('profile-progress')).toHaveCount(0);

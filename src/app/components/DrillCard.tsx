@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { formatScoreFigure, runLengthMs, scoreUnit } from '../../game/setup';
 import { DEFAULT_PARAMS, type DrillId } from '../../sim';
 import { runLabel } from '../play/result/stats';
+import { DASH } from './dash';
 
 /** Each drill's colour, as the home cards and the boards wear it. */
 export const DRILL_COLOR: Record<DrillId, string> = { gridshot: 'var(--green)', flicks: 'var(--blue)', precision: 'var(--yellow)', tracking: 'var(--purple)', clusters: 'var(--cyan)' };
@@ -9,27 +10,24 @@ export const DRILL_COLOR: Record<DrillId, string> = { gridshot: 'var(--green)', 
 /**
  * `best` is undefined until the stored runs have loaded, null when there is none. Clusters, whose
  * length is its kill count rather than the chosen seconds, shows the count beside its name. `rank`
- * is the signed-in player's place on the drill's board at the chosen `durationMs` (`#12`, named
- * `rank 12 gridshot 30 s`), beside the best; none without one.
+ * is the signed-in player's place on the drill's board at the chosen `durationMs` (`#12`, read as
+ * `rank 12 gridshot 30 s` by a screen reader), beside the best; none without one.
  */
 export function DrillCard({ drill, best, rank, durationMs }: { drill: DrillId; best: number | null | undefined; rank?: number | null; durationMs?: number }) {
   return (
     <div className="mode" style={{ '--c': DRILL_COLOR[drill] } as React.CSSProperties} data-testid="drill-card">
       <div className="head">
-        <h4>{drill}</h4>
+        <h3>{drill}</h3>
         {drill === 'clusters' && <span className="tag" data-testid="card-count">{`${DEFAULT_PARAMS.clusters.total} kills`}</span>}
       </div>
       <div className="best">
         <div className="n" data-testid={`best-${drill}`}>
-          {typeof best === 'number' ? formatScoreFigure(drill, best) : '–'}
+          {typeof best === 'number' ? formatScoreFigure(drill, best) : DASH}
         </div>
         {typeof rank === 'number' && (
-          <span
-            className={rank <= 3 ? `tag rank rk-${rank}` : 'tag rank'}
-            data-testid={`rank-${drill}`}
-            aria-label={durationMs === undefined ? `rank ${rank} ${drill}` : `rank ${rank} ${drill} ${runLabel(drill, runLengthMs(drill, durationMs))}`}
-          >
-            {`#${rank}`}
+          <span className={rank <= 3 ? `tag rank rk-${rank}` : 'tag rank'}>
+            <span aria-hidden="true" data-testid={`rank-${drill}`}>{`#${rank}`}</span>
+            <span className="sr-only">{durationMs === undefined ? `rank ${rank} ${drill}` : `rank ${rank} ${drill} ${runLabel(drill, runLengthMs(drill, durationMs))}`}</span>
           </span>
         )}
       </div>

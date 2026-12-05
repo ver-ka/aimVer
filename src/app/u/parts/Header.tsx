@@ -73,8 +73,8 @@ export function Header({
               </span>
               {own && (
                 <>
-                  <CopyButton label="copy link" text={() => `${location.origin}/u/${p.handle}`} className="pf-copy" />
-                  <Link href="/account" className="pf-copy">
+                  <CopyButton label="copy link" text={() => `${location.origin}/u/${p.handle}`} className="mini-btn" />
+                  <Link href="/account" className="mini-btn">
                     edit
                   </Link>
                 </>

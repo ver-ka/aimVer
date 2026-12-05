@@ -12,6 +12,7 @@ import { SocialGlyph } from '../u/parts/icons';
 import { refreshAccount, signOut } from '../components/useAccount';
 import { BannerPicker } from './BannerPicker';
 import { exportFileName, formOf, patchOf, type EditorField, type EditorForm } from './logic';
+import { DASH } from '../components/dash';
 
 type FieldError = { field: EditorField; error: 'invalid' | 'taken' | 'cooldown' };
 type CallError = 'offline' | 'failed';
@@ -149,7 +150,7 @@ function ProfileForm({ profile, onEdit }: { profile: OwnProfile; onEdit: () => v
         }
       >
         <select className="ac-input" {...inputProps('country')} value={form.country} onChange={(e) => edit({ country: e.target.value })}>
-          <option value="">-</option>
+          <option value="">{DASH}</option>
           {form.country !== '' && !COUNTRY_CODES.includes(form.country) && <option value={form.country}>{form.country}</option>}
           {countryOptions().map(([code, name]) => (
             <option key={code} value={code}>
@@ -159,20 +160,24 @@ function ProfileForm({ profile, onEdit }: { profile: OwnProfile; onEdit: () => v
         </select>
       </Row>
 
-      <div className="dhead">socials</div>
-      {PLATFORMS.map((p) => (
-        <Row key={p} label={p} glyph={<SocialGlyph platform={p} />} htmlFor={`${id}-${p}`} aux={err(p)}>
-          <input {...text} {...inputProps(p)} value={form.socials[p]} onChange={(e) => edit({ socials: { ...form.socials, [p]: e.target.value } })} />
-        </Row>
-      ))}
+      <fieldset className="ac-set">
+        <legend className="dhead">socials</legend>
+        {PLATFORMS.map((p) => (
+          <Row key={p} label={p} glyph={<SocialGlyph platform={p} />} htmlFor={`${id}-${p}`} aux={err(p)}>
+            <input {...text} {...inputProps(p)} value={form.socials[p]} onChange={(e) => edit({ socials: { ...form.socials, [p]: e.target.value } })} />
+          </Row>
+        ))}
+      </fieldset>
 
-      <div className="dhead">cards</div>
-      <Row label="setup">
-        <OnOff label="setup" value={form.showSetup} onPick={(v) => edit({ showSetup: v })} />
-      </Row>
-      <Row label="finder">
-        <OnOff label="finder" value={form.showFinder} onPick={(v) => edit({ showFinder: v })} />
-      </Row>
+      <fieldset className="ac-set">
+        <legend className="dhead">cards</legend>
+        <Row label="setup">
+          <OnOff label="setup" value={form.showSetup} onPick={(v) => edit({ showSetup: v })} />
+        </Row>
+        <Row label="finder">
+          <OnOff label="finder" value={form.showFinder} onPick={(v) => edit({ showFinder: v })} />
+        </Row>
+      </fieldset>
 
       <BannerPicker userId={profile.id} value={form.banner} onPick={(v) => edit({ banner: v })} upload={profile.bannerUpload} hidden={profile.bannerHidden} />
 

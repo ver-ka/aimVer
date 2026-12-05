@@ -6,6 +6,7 @@ import type { SessionStats } from '../../game/session';
 import { DebugOverlay } from '../components/DebugOverlay';
 import { HUD_HALO } from '../components/Hud';
 import type { View } from './engine';
+import { DASH } from '../components/dash';
 
 // Markup and styling shared by the single-drill and the playlist play pages.
 
@@ -118,7 +119,7 @@ export function StartOverlay(props: { heading: string; ready: boolean; onStart: 
               <b style={{ color: 'var(--overlay-key, var(--blue))', fontWeight: 500 }}>click</b> to start
             </>
           ) : (
-            '-'
+            DASH
           )}
         </p>
         <Link href="/" onClick={(ev) => ev.stopPropagation()} style={homeLink}>

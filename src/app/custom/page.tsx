@@ -7,6 +7,7 @@ import { canAdd, deletePreset, duplicatePreset, newPreset, upsertPreset } from '
 import { PresetRow } from './components/PresetRow';
 import { newId, nowIso, updatePresets, usePresets } from './components/usePresets';
 import { useBests } from './components/useBests';
+import { DASH } from '../components/dash';
 
 export default function CustomPage() {
   const router = useRouter();
@@ -55,7 +56,7 @@ export default function CustomPage() {
         </span>
       </div>
       {all === null ? (
-        <div className="panel">–</div>
+        <div className="panel">{DASH}</div>
       ) : (
         <>
           <div className="prow phead" data-testid="preset-head">

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { RETURN_KEY, safeReturnTo } from '../../account/logic';
 import { getAccount, refreshAccount } from '../../components/useAccount';
+import { DASH } from '../../components/dash';
 
 /** How long the provider's redirect may take to become a session. */
 const WAIT_MS = 10_000;
@@ -68,7 +69,7 @@ export default function AuthCallback() {
           </Link>
         </>
       ) : (
-        <span className="ac-dim">–</span>
+        <span className="ac-dim">{DASH}</span>
       )}
     </main>
   );

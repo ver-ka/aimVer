@@ -7,6 +7,7 @@ import { NAME_MAX, type Preset } from '../../../preset';
 import { addStep, formatDuration, moveStep, removeStep, renamePreset, resetStepParam, setStepDrill, setStepDuration, setStepModifier, setStepParam, totalMs, upsertPreset } from '../logic';
 import { StepCard } from '../components/StepCard';
 import { nowIso, updatePresets, usePresets } from '../components/usePresets';
+import { DASH } from '../../components/dash';
 
 /** Applies one pure edit to the stored preset and saves it. */
 function edit(id: string, fn: (p: Preset, now: string) => Preset): void {
@@ -43,7 +44,7 @@ export default function EditorPage({ params }: { params: Promise<{ id: string }>
   const { id } = use(params);
   const mine = usePresets();
   const [drill, setDrill] = useState<DrillId>('gridshot');
-  if (mine === null) return <main className="page"><div className="panel">–</div></main>;
+  if (mine === null) return <main className="page"><div className="panel">{DASH}</div></main>;
   const preset = mine.find((p) => p.id === id);
   if (!preset) return <main className="page"><div className="panel">not found</div></main>;
   const last = preset.steps.length - 1;

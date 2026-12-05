@@ -81,7 +81,9 @@ function textEm(s: string): number {
 
 const DRILL_COLOR: Record<DrillId, string> = { gridshot: theme.green, flicks: theme.blue, precision: theme.yellow, tracking: theme.purple, clusters: theme.cyan };
 /** The podium's colours, as on the boards: gold, silver, bronze; any other rank plain. */
-const PODIUM = [theme.yellow, theme.hi, theme.orange];
+/** The card's labels: One Dark Pro's comment grey, as the site's --dim (theme.dim, the game's, stays as it is). */
+const LABEL = '#7f848e';
+const PODIUM = [theme.yellow, '#c8ccd4', theme.orange];
 
 /** A cell's drill colour, from its label (`gridshot 30 s`). */
 function drillColor(label: string): string {
@@ -132,7 +134,7 @@ function Card({ m, flag }: { m: OgModel; flag: string | null }): ReactElement {
         {m.cm360 !== null && (
           <div style={{ display: 'flex', alignItems: 'baseline', marginTop: 8, fontSize: 44 }}>
             <span style={{ color: theme.orange }}>{m.cm360}</span>
-            <span style={{ color: theme.dim, marginLeft: 12, fontSize: 32 }}>cm/360</span>
+            <span style={{ color: LABEL, marginLeft: 12, fontSize: 32 }}>cm/360</span>
           </div>
         )}
       </div>
@@ -153,10 +155,10 @@ function Card({ m, flag }: { m: OgModel; flag: string | null }): ReactElement {
                 borderTop: `5px solid ${drillColor(c.label)}`,
               }}
             >
-              <span style={{ color: theme.dim, fontSize: 22 }}>{c.label}</span>
+              <span style={{ color: LABEL, fontSize: 22 }}>{c.label}</span>
               <div style={{ display: 'flex', alignItems: 'baseline', marginTop: 10 }}>
                 <span style={{ color: theme.hi, fontSize: 54, letterSpacing: -2, lineHeight: 1 }}>{n}</span>
-                {unit !== '' && <span style={{ color: theme.dim, fontSize: 22, marginLeft: unit === '%' ? 2 : 8 }}>{unit}</span>}
+                {unit !== '' && <span style={{ color: LABEL, fontSize: 22, marginLeft: unit === '%' ? 2 : 8 }}>{unit}</span>}
               </div>
               <span style={{ color: rankColor(c.rank), fontSize: 34, marginTop: 8 }}>{c.rank}</span>
             </div>

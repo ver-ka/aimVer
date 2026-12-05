@@ -7,7 +7,8 @@ import { Avatar } from '../components/Avatar';
 import { Flag } from '../components/Flag';
 import { compactScore } from '../history/logic';
 import { formatCm360 } from '../settings/logic';
-import { accCell, boardHref, pageCount, pinned } from './logic';
+import { accCell, boardHref, pageCount, pinned, runHref } from './logic';
+import { DASH } from '../components/dash';
 
 // A board's page as a table: rank, player, score, accuracy, cm/360 and the UTC day (pre-flight N19).
 // Ranks 1 to 3 in the podium colours. A score opens its run when the log is stored. The signed-in
@@ -40,7 +41,7 @@ export function BoardTable({ rows, rowsKey, own, ownId, onRetry, onRetryOwn }: P
   if (rows === null || (rows.key !== rowsKey && !rows.res.ok))
     return (
       <div className="lb-skel">
-        <span className="lb-sr" role="status">
+        <span className="sr-only" role="status">
           loading
         </span>
         {Array.from({ length: SKELETON_ROWS }, (_, i) => (
@@ -61,7 +62,7 @@ export function BoardTable({ rows, rowsKey, own, ownId, onRetry, onRetryOwn }: P
     <section className={stale ? 'lb-board lb-stale' : 'lb-board'} aria-busy={stale} inert={stale}>
       {empty && (
         <div className="lb-empty lb-panel" data-testid="lb-empty">
-          <b>-</b>
+          <b>{DASH}</b>
           <span>{period === 'all' ? 'no runs' : `no runs ${PERIOD_LABEL[period]}`}</span>
         </div>
       )}
@@ -155,7 +156,7 @@ function Row({ row, board, me, pinnedTotal }: { row: BoardRow; board: Board; me:
       <td className="lb-num lb-score" data-testid="lb-score">
         {row.hasLog ? (
           // Named by its score and player (`8750 lazy_fox`), from the cells themselves.
-          <Link href={`/run/${encodeURIComponent(row.userId)}/${encodeURIComponent(row.runId)}`} id={`${id}s`} aria-labelledby={`${id}s ${id}h`}>
+          <Link href={runHref(row.userId, row.runId)} id={`${id}s`} aria-labelledby={`${id}s ${id}h`}>
             {score}
           </Link>
         ) : (
@@ -172,8 +173,8 @@ function Row({ row, board, me, pinnedTotal }: { row: BoardRow; board: Board; me:
 function Failed({ testId, label, onRetry, panel = false }: { testId: string; label: string; onRetry: () => void; panel?: boolean }): ReactElement {
   return (
     <div className={panel ? 'lb-failed lb-panel' : 'lb-failed'} data-testid={testId}>
-      <span>{label}</span>
-      <button type="button" className="lb-retry" onClick={onRetry}>
+      <span role="alert">{label}</span>
+      <button type="button" className="mini-btn" onClick={onRetry}>
         retry
       </button>
     </div>

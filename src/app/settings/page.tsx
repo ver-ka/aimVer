@@ -9,6 +9,7 @@ import { DisplaySection } from './sections/Display';
 import { MouseSection } from './sections/Mouse';
 import { SensSection } from './sections/Sens';
 import { SoundSection } from './sections/Sound';
+import { DASH } from '../components/dash';
 
 // `?tab=mouse` (settingsHref) opens a tab; the query is read on the client only, so the prerendered
 // page shows the sens tab until it is known.
@@ -40,7 +41,7 @@ function SettingsTabs({ initial }: { initial: SettingsTab }) {
         ))}
       </div>
       {s === null ? (
-        <div className="panel">–</div>
+        <div className="panel">{DASH}</div>
       ) : section === 'sens' ? (
         <SensSection s={s} />
       ) : section === 'mouse' ? (

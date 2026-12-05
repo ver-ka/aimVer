@@ -7,6 +7,7 @@ import type { RunAnalysis } from '../../../stats';
 import { sparkPath } from './geometry';
 import { BestLine, CountUp, RunDetail } from './RunDetail';
 import { bestDiff, formatSignedDiff, scoreParts } from './stats';
+import { DASH } from '../../components/dash';
 
 // The playlist result: the total and best, a row per step (with a sparkline of its graph), and the
 // selected step's detail below. Styles: `.pr-*` and `.rv-*` in ui.css.
@@ -105,7 +106,7 @@ export function PlaylistResult(props: {
             <CountUp value={props.total} format={formatRating} newBest={props.newBest} testId="result-total" />
           </div>
           <BestLine
-            best={props.best === null ? '-' : formatRating(props.best)}
+            best={props.best === null ? DASH : formatRating(props.best)}
             newBest={props.newBest}
             diff={diff === null ? null : formatSignedDiff(diff, formatRating)}
           />

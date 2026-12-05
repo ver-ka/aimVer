@@ -122,11 +122,11 @@ test('invalid fov is not saved and the field restores on blur', async ({ page })
 
 test('drill cards show a dash with no best and the duration survives a reload', async ({ page }) => {
   await page.goto('/');
-  for (const d of ['gridshot', 'flicks', 'precision', 'tracking', 'clusters']) await expect(page.getByTestId(`best-${d}`)).toHaveText('–');
+  for (const d of ['gridshot', 'flicks', 'precision', 'tracking', 'clusters']) await expect(page.getByTestId(`best-${d}`)).toHaveText('-');
   await page.getByRole('button', { name: '15' }).click();
   await page.reload();
   await expect(page.getByRole('button', { name: '15' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByTestId('best-gridshot')).toHaveText('–');
+  await expect(page.getByTestId('best-gridshot')).toHaveText('-');
 });
 
 test('a blank mouse name falls back to mouse', async ({ page }) => {
