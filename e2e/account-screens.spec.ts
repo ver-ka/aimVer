@@ -49,9 +49,9 @@ test('sign in and the handle claim', async ({ page }) => {
   await useFake(page, base());
   await open(page, '/account');
   const account = page.getByTestId('account');
-  await expect(account.getByRole('button', { name: 'discord' })).toBeVisible();
+  await expect(account.getByRole('button', { name: 'Discord' })).toBeVisible();
   await shoot(page, 'sign-in');
-  await account.getByRole('button', { name: 'discord' }).click();
+  await account.getByRole('button', { name: 'Discord' }).click();
   const input = account.getByRole('textbox', { name: 'handle' });
   await expect(input).toBeVisible();
   await shoot(page, 'claim');

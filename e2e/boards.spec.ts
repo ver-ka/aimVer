@@ -43,7 +43,7 @@ test.describe('boards', () => {
     await expect(current('lb-lengths')).toHaveText('60 s');
     await expect(current('lb-periods')).toHaveText('all time');
     await expect(rows(page).first()).toBeVisible();
-    await expect(page).toHaveTitle('boards · aimver');
+    await expect(page).toHaveTitle('leaderboard · aimver');
     // The switches are groups; the pager is the page's one navigation landmark.
     for (const name of ['drill', 'length', 'period']) await expect(boards(page).getByRole('group', { name })).toBeVisible();
     await expect(boards(page).getByRole('navigation')).toHaveCount(1);
@@ -242,11 +242,11 @@ test.describe('boards', () => {
     for (const bad of ['/leaderboards/gridshot/45', '/leaderboards/aim/30', '/leaderboards/clusters/120', '/leaderboards/gridshot/30/x']) {
       await page.goto(bad);
       await expect(boards(page).getByRole('heading', { level: 1 })).toHaveText('not found');
-      await expect(boards(page).getByRole('link', { name: 'boards' })).toHaveAttribute('href', '/leaderboards');
+      await expect(boards(page).getByRole('link', { name: 'leaderboard' })).toHaveAttribute('href', '/leaderboards');
     }
     // The profile's not-found links here, and it resolves.
     await page.goto('/u/nobody');
-    await page.getByTestId('profile').getByRole('link', { name: 'boards' }).click();
+    await page.getByTestId('profile').getByRole('link', { name: 'leaderboard' }).click();
     await expect(page).toHaveURL(/\/leaderboards$/);
     await expect(rows(page).first()).toBeVisible();
   });
@@ -369,7 +369,7 @@ test.describe('board runs', () => {
     await expect(view.getByRole('heading', { level: 1 })).toHaveText('gridshot');
     await expect(view.locator('.rv-len')).toHaveText('30 s');
     await expect(view.getByRole('link', { name: 'demo', exact: true })).toHaveAttribute('href', '/u/demo');
-    await expect(view.getByRole('img', { name: 'united states' })).toHaveAttribute('src', '/flags/us.svg');
+    await expect(view.getByRole('img', { name: 'United States' })).toHaveAttribute('src', '/flags/us.svg');
     await expect(view.getByTestId('run-day')).toHaveText(utcDay(run.summary.at));
     await expect(view.getByTestId('run-cm360')).toHaveText('31.5 cm/360');
     await expect(view.getByTestId('result-board')).toHaveText(boardText({ state: 'verified', rank: standing.rank, total: all.length }));
@@ -426,7 +426,7 @@ test.describe('board runs', () => {
     ]) {
       await open(page, url);
       await expect(lost.getByRole('alert').getByRole('heading', { level: 1 })).toHaveText('not found');
-      await expect(lost.getByRole('link', { name: 'boards' })).toHaveAttribute('href', '/leaderboards');
+      await expect(lost.getByRole('link', { name: 'leaderboard' })).toHaveAttribute('href', '/leaderboards');
     }
 
     // The last of those reads nothing: wait for the fake to have loaded before steering it.

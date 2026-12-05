@@ -18,6 +18,11 @@ import { seedHistory, summary } from './history-seed';
 const nav = (page: Page) => page.locator('nav');
 const account = (page: Page) => page.getByTestId('account');
 
+/** noSentences over the account view; the editor's country names (the browser's own spelling) are proper nouns. */
+async function noSentencesIn(page: Page): Promise<void> {
+  const countries = await page.getByTestId('account').locator('select option').allTextContents();
+  await noSentences(page, 'account', countries);
+}
 const field = (page: Page, name: string) => account(page).getByRole('textbox', { name, exact: true });
 const save = (page: Page) => account(page).getByRole('button', { name: 'save' });
 
@@ -64,8 +69,8 @@ test.describe('with the fake backend', () => {
     // on the account page itself the link is plain
     await expect(nav(page).getByRole('link', { name: 'sign in' })).toHaveAttribute('href', '/account');
     await expect(account(page).getByRole('heading')).toHaveText('sign in');
-    await expect(account(page).getByRole('button')).toHaveText(['discord', 'google', 'x']);
-    await noSentences(page, 'account');
+    await expect(account(page).getByRole('button')).toHaveText(['Discord', 'Google', 'X']);
+    await noSentencesIn(page);
   });
 
   test('sign in, then a handle before anything syncs', async ({ page }) => {
@@ -73,7 +78,7 @@ test.describe('with the fake backend', () => {
     await page.goto('/');
     await seedTwoRuns(page);
     await page.goto('/account');
-    await account(page).getByRole('button', { name: 'discord' }).click();
+    await account(page).getByRole('button', { name: 'Discord' }).click();
     await expect(account(page).getByRole('textbox', { name: 'handle' })).toBeVisible();
     await expect(account(page).getByRole('button', { name: 'claim' })).toBeVisible();
     // opened with no `from`: the callback would go home
@@ -83,13 +88,13 @@ test.describe('with the fake backend', () => {
     expect(s.session).not.toBeNull();
     expect(s.runs).toHaveLength(0);
     expect(s.docs).toHaveLength(0);
-    await noSentences(page, 'account');
+    await noSentencesIn(page);
   });
 
   test('claim', async ({ page }) => {
     await useFake(page, fixture());
     await page.goto('/account');
-    await account(page).getByRole('button', { name: 'discord' }).click();
+    await account(page).getByRole('button', { name: 'Discord' }).click();
     const input = account(page).getByRole('textbox', { name: 'handle' });
     const claim = account(page).getByRole('button', { name: 'claim' });
     const error = page.getByTestId('claim-error');
@@ -100,7 +105,7 @@ test.describe('with the fake backend', () => {
     await expect(error).toHaveText('taken');
     await expect(error).toHaveAttribute('role', 'alert');
     await expect(input).toHaveAttribute('aria-describedby', (await error.getAttribute('id'))!);
-    await noSentences(page, 'account');
+    await noSentencesIn(page);
 
     await input.fill('ab');
     await claim.click();
@@ -115,7 +120,7 @@ test.describe('with the fake backend', () => {
     const link = nav(page).getByRole('link', { name: 'a_name' });
     await expect(link).toHaveAttribute('href', '/u/a_name');
     expect((await fakeState(page)).profiles.filter((p) => p.handle === 'a_name')).toHaveLength(1);
-    await noSentences(page, 'account');
+    await noSentencesIn(page);
 
     await page.reload();
     await expect(nav(page).getByRole('link', { name: 'a_name' })).toHaveAttribute('href', '/u/a_name');
@@ -146,7 +151,7 @@ test.describe('with the fake backend', () => {
     await expect(page).toHaveURL('/account');
     await expect(nav(page).getByRole('link', { name: 'account' })).toHaveCount(0);
     await expect(account(page)).toContainText('player');
-    await noSentences(page, 'account');
+    await noSentencesIn(page);
   });
 
   test('the menu gives focus back and closes when focus leaves it', async ({ page }) => {
@@ -185,7 +190,7 @@ test.describe('with the fake backend', () => {
     await page.goto('/history');
     await nav(page).getByRole('link', { name: 'sign in' }).click();
     await expect(page).toHaveURL('/account?from=%2Fhistory');
-    await account(page).getByRole('button', { name: 'discord' }).click();
+    await account(page).getByRole('button', { name: 'Discord' }).click();
     await expect(nav(page).getByRole('link', { name: 'player' })).toBeVisible();
     expect(await page.evaluate((key) => sessionStorage.getItem(key), RETURN_KEY)).toBe('/history');
     // the provider's redirect lands on the callback, which goes back
@@ -197,7 +202,7 @@ test.describe('with the fake backend', () => {
     await nav(page).getByRole('button', { name: 'menu' }).click();
     await nav(page).getByRole('button', { name: 'sign out' }).click();
     await page.goto('/account?from=%2F%2Fevil.com');
-    await account(page).getByRole('button', { name: 'discord' }).click();
+    await account(page).getByRole('button', { name: 'Discord' }).click();
     await expect(nav(page).getByRole('link', { name: 'player' })).toBeVisible();
     expect(await page.evaluate((key) => sessionStorage.getItem(key), RETURN_KEY)).toBe('/');
   });
@@ -208,7 +213,7 @@ test.describe('with the fake backend', () => {
     await expect(account(page).getByRole('heading')).toHaveText('offline');
     const retry = account(page).getByRole('button', { name: 'retry' });
     await expect(retry).toBeVisible();
-    await noSentences(page, 'account');
+    await noSentencesIn(page);
     await page.evaluate(() => window.__aimverFake!.set({ offline: false }));
     await retry.click();
     await expect(retry).toHaveCount(0);
@@ -268,21 +273,21 @@ test.describe('the editor', () => {
     await page.goto('/account');
     await field(page, 'bio').fill('flicks and tracking');
     await account(page).getByRole('combobox', { name: 'country' }).selectOption('se');
-    await field(page, 'x').fill('@Jack');
-    await field(page, 'twitch').fill('Twitch.tv/Shroud');
+    await field(page, 'X').fill('@Jack');
+    await field(page, 'Twitch').fill('Twitch.tv/Shroud');
     await field(page, 'website').fill('demo.gg');
     await save(page).click();
     await expect(page.getByTestId('saved')).toHaveText('saved');
     await expect(save(page)).toBeDisabled();
     // shown as stored
-    await expect(field(page, 'twitch')).toHaveValue('shroud');
-    await noSentences(page, 'account');
+    await expect(field(page, 'Twitch')).toHaveValue('shroud');
+    await noSentencesIn(page);
 
     await page.reload();
     await expect(field(page, 'bio')).toHaveValue('flicks and tracking');
     await expect(account(page).getByRole('combobox', { name: 'country' })).toHaveValue('se');
-    await expect(field(page, 'x')).toHaveValue('Jack');
-    await expect(field(page, 'twitch')).toHaveValue('shroud');
+    await expect(field(page, 'X')).toHaveValue('Jack');
+    await expect(field(page, 'Twitch')).toHaveValue('shroud');
     await expect(field(page, 'website')).toHaveValue('https://demo.gg/');
     const p = await stored(page);
     expect(p.bio).toBe('flicks and tracking');
@@ -290,7 +295,7 @@ test.describe('the editor', () => {
     expect(p.socials).toEqual({ x: 'Jack', twitch: 'shroud', website: 'https://demo.gg/' });
 
     // an emptied social is removed
-    await field(page, 'twitch').fill('');
+    await field(page, 'Twitch').fill('');
     await save(page).click();
     await expect(page.getByTestId('saved')).toBeVisible();
     expect((await stored(page)).socials).toEqual({ x: 'Jack', website: 'https://demo.gg/' });
@@ -306,7 +311,7 @@ test.describe('the editor', () => {
     await expect(error).toHaveText('invalid');
     await expect(field(page, 'website')).toHaveAttribute('aria-invalid', 'true');
     await expect(field(page, 'website')).toHaveAttribute('aria-describedby', (await error.getAttribute('id'))!);
-    await noSentences(page, 'account');
+    await noSentencesIn(page);
     const p = await stored(page);
     expect(p.bio).toBe('kept');
     expect(p.socials).toEqual({ x: 'Jack' });
@@ -366,7 +371,7 @@ test.describe('the editor', () => {
     await expect(handle).toHaveValue('new_name');
     await expect(page.getByTestId('handle-until')).toHaveText(`until ${until}`);
     await expect(handle).toHaveAttribute('aria-describedby', (await page.getByTestId('handle-until').getAttribute('id'))!);
-    await noSentences(page, 'account');
+    await noSentencesIn(page);
 
     await page.reload();
     await expect(field(page, 'handle')).toBeDisabled();
@@ -409,7 +414,7 @@ test.describe('the editor', () => {
     // Not vacuous: some unlockable is locked for demo, and every built-in is open.
     expect(BANNERS.some((b) => !bannerAllowed(b.id, placements))).toBe(true);
     await expect(radio('custom')).toBeDisabled();
-    await noSentences(page, 'account');
+    await noSentencesIn(page);
 
     await picker.getByTestId('banner-dusk').click();
     await expect(radio('dusk')).toBeChecked();
@@ -430,7 +435,7 @@ test.describe('the editor', () => {
     await expect(picker.getByText('locked')).toHaveCount(0);
     for (const b of BANNERS.filter((x) => x.kind === 'unlock')) await expect(picker.getByRole('radio', { name: bannerLabel(b.id), exact: true })).toBeDisabled();
     await expect(picker.getByRole('radio', { name: 'dusk', exact: true })).toBeEnabled();
-    await noSentences(page, 'account');
+    await noSentencesIn(page);
     if (process.env.SCREENS) await picker.screenshot({ path: path.join(process.env.SCREENS, 'account-banner-picker-failed-1440.png') });
 
     await page.evaluate(() => window.__aimverFake!.set({ failing: [] }));
@@ -483,7 +488,7 @@ test.describe('the editor', () => {
       await expect(radio('custom')).toBeDisabled();
     }
     expect(await files()).toEqual([]);
-    await noSentences(page, 'account');
+    await noSentencesIn(page);
 
     await file.setInputFiles({ name: 'whatever.gif', mimeType: 'image/gif', buffer: webp });
     await expect(error).toHaveCount(0);
@@ -591,7 +596,7 @@ test.describe('the editor', () => {
     await expect(page.getByTestId('save-error')).toHaveText('offline');
     const retry = account(page).getByRole('button', { name: 'retry' });
     await expect(retry).toBeVisible();
-    await noSentences(page, 'account');
+    await noSentencesIn(page);
     await page.evaluate(() => window.__aimverFake!.set({ offline: false }));
     await retry.click();
     await expect(page.getByTestId('saved')).toBeVisible();
@@ -668,7 +673,7 @@ test.describe('the editor', () => {
     const cancel = account(page).getByRole('button', { name: 'cancel' });
     await expect(account(page).getByRole('button', { name: 'confirm' })).toBeVisible();
     await expect(cancel).toBeFocused();
-    await noSentences(page, 'account');
+    await noSentencesIn(page);
     await cancel.click();
     await expect(account(page).getByRole('button', { name: 'confirm' })).toHaveCount(0);
     await expect(del).toBeFocused();
@@ -749,7 +754,7 @@ test.describe('the editor', () => {
     await expect(confirm).toHaveCount(0);
     await expect(del).toBeEnabled();
     await expect(del).toBeFocused();
-    await noSentences(page, 'account');
+    await noSentencesIn(page);
     const s = await fakeState(page);
     expect(s.session).not.toBeNull();
     expect(s.profiles).toHaveLength(1);
@@ -770,7 +775,7 @@ test.describe('without a backend', () => {
     await page.goto('/account');
     await expect(account(page).getByRole('heading')).toHaveText('offline');
     await expect(account(page).getByRole('button')).toHaveCount(0);
-    await noSentences(page, 'account');
+    await noSentencesIn(page);
     await expect(nav(page).getByRole('link', { name: 'sign in' })).toHaveCount(0);
     await expect(nav(page).getByRole('link', { name: 'account' })).toHaveCount(0);
     await page.goto('/');
@@ -799,10 +804,10 @@ test.describe('screens', () => {
   test('account screens', async ({ page }) => {
     await useFake(page, fixture());
     await page.goto('/account');
-    await expect(account(page).getByRole('button', { name: 'discord' })).toBeVisible();
+    await expect(account(page).getByRole('button', { name: 'Discord' })).toBeVisible();
     await shoot(page, 'sign-in');
 
-    await account(page).getByRole('button', { name: 'discord' }).click();
+    await account(page).getByRole('button', { name: 'Discord' }).click();
     const input = account(page).getByRole('textbox', { name: 'handle' });
     await expect(input).toBeVisible();
     await shoot(page, 'claim');

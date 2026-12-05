@@ -71,7 +71,6 @@ export {
 export {
   fmtCm,
   fmtSens,
-  gameName,
   inGameSens,
   resultView,
   roundCm,

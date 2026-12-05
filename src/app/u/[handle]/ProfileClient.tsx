@@ -181,7 +181,7 @@ function Body({ view, ownId, retry, retryPart }: { view: View; ownId: string | n
         <div className="pf-lost" role="alert">
           <h1 className="state">not found</h1>
           <nav className="pf-links">
-            <Link href="/leaderboards">boards</Link>
+            <Link href="/leaderboards">leaderboard</Link>
             <Link href="/">home</Link>
           </nav>
         </div>

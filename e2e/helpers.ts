@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { stepConfig, type Preset } from '../src/preset';
+import { labelCaseOk } from '../src/app/copy';
 import { degPerCount } from '../src/sens';
 import { anglesTo, Run } from '../src/sim';
 import { DEFAULT_SETTINGS, SETTINGS_KEY } from '../src/store';
@@ -28,12 +29,16 @@ export function firstStepHits(preset: Preset, seed: number, n: number): [number,
   return script;
 }
 
-/** A view's text (the result view by default) is labels and numbers: no sentence punctuation, titles or wordy labels. */
-export async function noSentences(page: Page, testId = 'result'): Promise<void> {
+/**
+ * A view's text (the result view by default) is labels and numbers: no sentence punctuation, titles or
+ * wordy labels, and capitals only on proper nouns (`src/app/copy.ts`, plus `extra`, e.g. country names).
+ */
+export async function noSentences(page: Page, testId = 'result', extra: readonly string[] = []): Promise<void> {
   const view = page.getByTestId(testId);
   const text = await view.innerText();
   // a full stop may only sit inside a number
   expect(text).not.toMatch(/\.(?!\d)|!|\?|;/);
+  expect(labelCaseOk(text, extra), text).toBe(true);
   await expect(view.locator('[title]')).toHaveCount(0);
   await expect(view.locator('title')).toHaveCount(0);
   const labels = await view
@@ -41,7 +46,10 @@ export async function noSentences(page: Page, testId = 'result'): Promise<void> 
     .evaluateAll((els) => els.flatMap((e) => [e.getAttribute('placeholder'), e.getAttribute('aria-label')]).filter((v): v is string => v !== null));
   // a colour swatch is named by its hex; a score link by its number and board (`4.48 flicks 15 s`,
   // `81.9% tracking 30 s`): a full stop only inside a number
-  for (const label of labels) expect(label).toMatch(/^((?:[a-z0-9 %-]|(?<=\d)\.(?=\d)){1,32}|#[0-9a-f]{6})$/);
+  for (const label of labels) {
+    expect(label).toMatch(/^((?:[A-Za-z0-9 %'-]|(?<=\d)\.(?=\d)){1,32}|#[0-9a-f]{6})$/);
+    expect(labelCaseOk(label, extra), label).toBe(true);
+  }
 }
 
 /**

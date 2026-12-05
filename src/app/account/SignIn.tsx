@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { PROVIDERS, type Provider } from '../../account/backend';
 import { loadBackend } from '../../account/client';
+import { PROVIDER_LABEL } from '../copy';
 import { ProviderGlyph } from '../u/parts/icons';
 import { RETURN_KEY, safeReturnTo } from './logic';
 
@@ -44,7 +45,7 @@ export function SignIn() {
           {PROVIDERS.map((p) => (
             <button key={p} type="button" className="ac-btn ac-provider" disabled={busy} onClick={() => void signIn(p)}>
               <ProviderGlyph provider={p} />
-              {p}
+              {PROVIDER_LABEL[p]}
             </button>
           ))}
         </div>

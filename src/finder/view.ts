@@ -1,3 +1,4 @@
+import { gameLabel } from '../app/copy';
 import { formatSens, getGame, isValidPositive, sensFromCm360, type GameDef } from '../sens';
 import type { EdgeSide, FinderEstimate, FinderState, SensRow } from './estimate';
 import { daysText } from './setup';
@@ -103,12 +104,6 @@ export function inGameSens(ctx: PlayerContext, cm360: number): string | null {
   return game ? fmtSens(sensAt(game, cm360, ctx.dpi)) : null;
 }
 
-/** The player's game name, lowercase, or `none`. */
-export function gameName(gameId: string | null): string {
-  const game = gameId === null ? undefined : getGame(gameId);
-  return game ? game.name.toLowerCase() : 'none';
-}
-
 function fmtNum(v: number, digits: number): string {
   return Number.isFinite(v) ? v.toFixed(digits) : '-';
 }
@@ -191,7 +186,7 @@ export function resultView(
   if (game) {
     const s = (cm: number) => fmtSens(sensAt(game, cm, ctx.dpi));
     inGame = {
-      game: game.name.toLowerCase(),
+      game: game.name,
       unit: game.sensIsPercent ? '%' : '',
       value: useCm360 === null ? null : s(useCm360),
       // More cm/360 is less in-game sens: the cm range's high end is the sens range's low end.
@@ -250,7 +245,7 @@ export function startView(
 ): FinderStartView {
   return {
     cm360: fmtCm(cm360),
-    game: gameName(ctx.gameId),
+    game: gameLabel(ctx.gameId),
     inGame: inGameSens(ctx, cm360),
     sessions,
     estimate: latest ? { state: latest.state, edge: latest.edge, value: latest.state === 'found' ? fmtCm(roundCm(latest.cm360)) : null } : null,

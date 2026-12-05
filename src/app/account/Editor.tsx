@@ -8,6 +8,7 @@ import { utcDay } from '../../account/periods';
 import { BIO_MAX, type OwnProfile } from '../../account/profile';
 import { PLATFORMS } from '../../account/socials';
 import { emitLocal } from '../../sync/hooks';
+import { PLATFORM_LABEL } from '../copy';
 import { SocialGlyph } from '../u/parts/icons';
 import { refreshAccount, signOut } from '../components/useAccount';
 import { BannerPicker } from './BannerPicker';
@@ -163,7 +164,7 @@ function ProfileForm({ profile, onEdit }: { profile: OwnProfile; onEdit: () => v
       <fieldset className="ac-set">
         <legend className="dhead">socials</legend>
         {PLATFORMS.map((p) => (
-          <Row key={p} label={p} glyph={<SocialGlyph platform={p} />} htmlFor={`${id}-${p}`} aux={err(p)}>
+          <Row key={p} label={PLATFORM_LABEL[p]} glyph={<SocialGlyph platform={p} />} htmlFor={`${id}-${p}`} aux={err(p)}>
             <input {...text} {...inputProps(p)} value={form.socials[p]} onChange={(e) => edit({ socials: { ...form.socials, [p]: e.target.value } })} />
           </Row>
         ))}

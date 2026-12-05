@@ -103,7 +103,7 @@ export function setupRows(setup: SetupCard | null, finder: FinderCard | null): {
     const game = setup.gameId === null ? undefined : getGame(setup.gameId);
     if (game) {
       const sens = sensFromCm360(game, setup.cm360, setup.dpi);
-      out.push({ label: 'game', value: game.name.toLowerCase() }, { label: 'sens', value: `${formatSens(sens)}${game.sensIsPercent ? '%' : ''}` });
+      out.push({ label: 'game', value: game.name }, { label: 'sens', value: `${formatSens(sens)}${game.sensIsPercent ? '%' : ''}` });
     }
   }
   if (finder) out.push({ label: 'finder', value: `${formatCm360(finder.cm360)} ${finder.state}` });

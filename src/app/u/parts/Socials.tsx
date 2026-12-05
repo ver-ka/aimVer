@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ReactElement } from 'react';
 import { socialLink, socialText, type Platform, type Socials as SocialsData } from '../../../account/socials';
+import { PLATFORM_LABEL } from '../../copy';
 import { SocialGlyph } from './icons';
 
 /** How long a copy button reads `copied`. */
@@ -65,7 +66,7 @@ export function Socials({ socials }: { socials: SocialsData }): ReactElement | n
   return (
     <div className="pf-socials" data-testid="profile-socials">
       {links.map(({ p, href }) => (
-        <a key={p} className="pf-social" href={href} target="_blank" rel={REL} aria-label={p} data-testid={`social-${p}`}>
+        <a key={p} className="pf-social" href={href} target="_blank" rel={REL} aria-label={PLATFORM_LABEL[p]} data-testid={`social-${p}`}>
           <SocialGlyph platform={p} />
         </a>
       ))}

@@ -4,6 +4,8 @@ import path from 'node:path';
 import { BANNERS, type ArtBannerId } from '../src/account/banners';
 import { BOARDS } from '../src/account/boards';
 import { counted, ranked, type FakeState } from '../src/account/fake/state';
+import { PLATFORM_LABEL } from '../src/app/copy';
+import type { Platform } from '../src/account/socials';
 import { formatCm360 } from '../src/app/settings/logic';
 import { heatmapCells, playedLabel, setupRows } from '../src/app/u/logic';
 import { asPlayer, drawnImage, fakeState, fixture, signedIn, useFake, withCustomBanner, withLoggedRun } from './account';
@@ -111,7 +113,7 @@ test.describe('profile', () => {
     await open(page, 'demo');
 
     await expect(page.getByTestId('profile-handle')).toHaveText('demo');
-    await expect(page.getByTestId('profile-head').getByRole('img', { name: 'united states' })).toHaveAttribute('src', '/flags/us.svg');
+    await expect(page.getByTestId('profile-head').getByRole('img', { name: 'United States' })).toHaveAttribute('src', '/flags/us.svg');
     await expect(page.getByTestId('profile-runs')).toHaveText(String(mine.length));
     const playedMs = mine.reduce((t, r) => t + Math.round(r.summary.endedAtMs ?? r.summary.durationMs), 0);
     await expect(page.getByTestId('profile-time')).toHaveText(playedLabel(playedMs));
@@ -134,7 +136,7 @@ test.describe('profile', () => {
     };
     const socials = page.getByTestId('profile-socials');
     for (const [p, href] of Object.entries(hrefs)) {
-      const link = socials.getByRole('link', { name: p === 'website' ? 'website example.com' : p, exact: true });
+      const link = socials.getByRole('link', { name: p === 'website' ? 'website example.com' : PLATFORM_LABEL[p as Platform], exact: true });
       await expect(link).toHaveAttribute('href', href);
       await expect(link).toHaveAttribute('target', '_blank');
       const rel = (await link.getAttribute('rel'))!.split(' ');
@@ -151,7 +153,7 @@ test.describe('profile', () => {
     const rows = Object.fromEntries(setupRows(demo.setup, demo.finder).map((r) => [r.label, r.value]));
     expect(Object.keys(rows)).toEqual(['mouse', 'dpi', 'cm/360', 'game', 'sens', 'finder']);
     await expect(setup.getByTestId('setup-cm360')).toHaveText(`${rows['cm/360']}cm/360`);
-    await expect(setup.getByTestId('setup-sens')).toHaveText(`${rows.sens}valorant`);
+    await expect(setup.getByTestId('setup-sens')).toHaveText(`${rows.sens}Valorant`);
     for (const label of ['mouse', 'dpi', 'finder']) await expect(setup.getByTestId(`setup-${label}`)).toHaveText(`${label}${rows[label]}`);
     await expect(setup.getByTestId('setup-finder')).toHaveText(/^finder\d+\.\d found$/);
 
@@ -238,7 +240,7 @@ test.describe('profile', () => {
       await expect(profile(page).getByRole('heading')).toHaveText('not found');
       await expect(page).toHaveTitle('not found · aimver');
     }
-    await expect(profile(page).getByRole('link', { name: 'boards' })).toHaveAttribute('href', '/leaderboards');
+    await expect(profile(page).getByRole('link', { name: 'leaderboard' })).toHaveAttribute('href', '/leaderboards');
     await expect(profile(page).getByRole('link', { name: 'home' })).toHaveAttribute('href', '/');
     await noSentences(page, 'profile');
   });

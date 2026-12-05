@@ -135,7 +135,7 @@ describe('setupRows', () => {
       { label: 'mouse', value: 'viper' },
       { label: 'dpi', value: '800' },
       { label: 'cm/360', value: '34.0' },
-      { label: 'game', value: 'valorant' },
+      { label: 'game', value: 'Valorant' },
       { label: 'sens', value: formatSens(sensFromCm360(valorant, 34, 800)) },
     ]);
     expect(setupRows({ mouse: 'viper', dpi: 800, cm360: 34, gameId: 'nope' }, null).map((r) => r.label)).toEqual(['mouse', 'dpi', 'cm/360']);

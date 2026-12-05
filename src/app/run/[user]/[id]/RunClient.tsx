@@ -107,7 +107,7 @@ function Body({ view, retry }: { view: View; retry: () => void }): ReactElement 
         <div className="rn-lost" role="alert">
           <h1 className="state">not found</h1>
           <nav className="rn-links">
-            <Link href="/leaderboards">boards</Link>
+            <Link href="/leaderboards">leaderboard</Link>
             <Link href="/">home</Link>
           </nav>
         </div>

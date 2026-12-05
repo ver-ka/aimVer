@@ -61,7 +61,7 @@ function NotFound(): ReactElement {
     <div className="lb-lost" role="alert">
       <h1 className="state">not found</h1>
       <nav className="lb-links">
-        <Link href="/leaderboards">boards</Link>
+        <Link href="/leaderboards">leaderboard</Link>
         <Link href="/">home</Link>
       </nav>
     </div>

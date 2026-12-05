@@ -16,13 +16,13 @@ describe('countries', () => {
   });
 
   it('names every code', () => {
-    expect(countryName('us')).toBe('united states');
+    expect(countryName('us')).toBe('United States');
     for (const c of COUNTRY_CODES) expect(countryName(c), c).not.toBe(c);
   });
 
   it('a name is a label: no full stops', () => {
-    expect(countryName('lc')).toBe('st lucia');
-    expect(countryName('vi')).toBe('us virgin islands');
+    expect(countryName('lc')).toBe('St Lucia');
+    expect(countryName('vi')).toBe('US Virgin Islands');
     for (const c of COUNTRY_CODES) expect(countryName(c), c).not.toContain('.');
   });
 

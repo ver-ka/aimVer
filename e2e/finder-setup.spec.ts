@@ -7,6 +7,8 @@ import { PLAYERS, URL, drive, savedFinder, scriptSession, settingsOnce, withSett
 // The finder's setup check and days: the raw input mark, the turn check before the first session and
 // after a settings change (test mode pre-passes it; `tc=1` turns it on), and days n / 3 with early.
 
+/** The turn check draws its action keys as caps. */
+const KEY_CAPS = ['N', 'S', 'R'];
 /** The finder in test mode with the turn check on. */
 const TC = `${URL}&tc=1`;
 /** As TC with a warm-up long enough to be seen, for tests that play no session. */
@@ -80,8 +82,9 @@ test('the turn check opens on a first session in place of the warm-up: no target
   await expect(page.getByTestId('finder-check-goal')).toHaveText('360');
   await expect(page.getByTestId('finder-check-actions').locator(':scope > span')).toHaveText(['enter match', 'N no match', 'S skip']);
   expect(await page.evaluate(() => window.__aimverArena!.drawn.visibleTargets)).toBe(0);
-  await noSentences(page, 'finder-check');
-  await noSentences(page, 'finder-check-actions');
+  // the action keys are drawn as caps
+  await noSentences(page, 'finder-check', KEY_CAPS);
+  await noSentences(page, 'finder-check-actions', KEY_CAPS);
   // One cm/360 of counts at the player's sens turns one full turn, unwrapped past it.
   await emitTurn(page, TURN);
   await expect(page.getByTestId('finder-check-turned')).toHaveText('360.0');

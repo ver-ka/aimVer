@@ -9,7 +9,7 @@ export default function NotFound() {
       <h1 className="state">not found</h1>
       <nav className="lost-links">
         <Link href="/">home</Link>
-        <Link href="/leaderboards">boards</Link>
+        <Link href="/leaderboards">leaderboard</Link>
       </nav>
     </main>
   );

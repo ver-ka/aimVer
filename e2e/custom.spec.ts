@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { BUILTIN_PRESETS, MAX_PRESETS, encodePreset, type Preset } from '../src/preset';
+import { labelCaseOk } from '../src/app/copy';
 import { clustersFieldMax, newPreset } from '../src/app/custom/logic';
 import { DEFAULT_PARAMS, type ClustersParams } from '../src/sim';
 import { firstStepHits, pastLockGuard } from './helpers';
@@ -27,6 +28,7 @@ async function noSentences(page: Page): Promise<void> {
   const text = await main.innerText();
   // a full stop may only sit inside a number; the one question mark allowed is the literal `delete?`
   expect(text.replace(/delete\?/g, '')).not.toMatch(/\.(?!\d)|!|\?|;/);
+  expect(labelCaseOk(text.replace(/delete\?/g, ''), [])).toBe(true);
   await expect(main.locator('[title]')).toHaveCount(0);
   const hidden = await main
     .locator('[placeholder], [aria-label]')
