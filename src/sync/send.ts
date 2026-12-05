@@ -13,9 +13,9 @@ import { loadPresets, loadSettings, readFinderSessions, type PlaylistResult, typ
 import { LOGS, PLAYLISTS, RUNS, withDb, wrap } from '../store/db';
 import { getMeta, markSynced, setMeta, setStatus, syncedTo } from './db';
 import { isRunActive, setRunStatus, type RunStatus } from './hooks';
-import { docPushable, pushable } from './merge';
+import { docPushable, pushable, timeOf } from './merge';
 import type { Preset } from '../preset';
-import { PRESETS_REMOVED, QUOTA_DOC_MS, SETTINGS_CHANGED_AT, SETTINGS_DIRTY, cardKey, isoNow, presetsPendingKey, quotaKey, withPresets, type SyncCtx } from './meta';
+import { PRESETS_REMOVED, QUOTA_DOC_MS, SETTINGS_CHANGED_AT, SETTINGS_DIRTY, cardKey, finderRemovedKey, isoNow, presetsPendingKey, quotaKey, withPresets, type SyncCtx } from './meta';
 import { RUN_BATCH, type QueueItem, type Sent } from './queue';
 
 /** A submit the server keeps failing goes up as an unverified summary this long after it was queued (preflight S9). */
@@ -80,23 +80,29 @@ function storedPlaylist(id: string): Promise<PlaylistResult | null | undefined> 
   return withDb<PlaylistResult | null | undefined>(undefined, async (db) => ((await wrap(db.transaction(PLAYLISTS).objectStore(PLAYLISTS).get(id))) as PlaylistResult | undefined) ?? null);
 }
 
-/** Whether the account was found full of runs: runs are not sent again. */
-async function runsFull(uid: string): Promise<boolean> {
-  const at = await getMeta<number | boolean>(quotaKey('run', uid));
-  return at !== null && at !== false;
-}
-
-/** Until when docs wait because the account was found full (QUOTA_DOC_MS from then, or until a prune clears it); null when they need not. */
-async function docsFullUntil(ctx: SyncCtx, uid: string): Promise<number | null> {
-  const at = await getMeta<number>(quotaKey('doc', uid));
-  if (typeof at !== 'number') return null;
+/**
+ * Until when this kind waits because the account was found full (QUOTA_DOC_MS from then; docs also
+ * until a prune clears it); null when it need not. Runs and docs alike: the flag expires, so a player
+ * who made room (or whose budget was raised) syncs again a day later.
+ */
+async function fullUntil(ctx: SyncCtx, kind: 'run' | 'doc', uid: string): Promise<number | null> {
+  const at = await getMeta<number | boolean>(quotaKey(kind, uid));
   const now = ctx.now();
+  // A flag of an older version (true) counts from now, once.
+  if (at === true) {
+    await setMeta(quotaKey(kind, uid), now);
+    return now + QUOTA_DOC_MS;
+  }
+  if (typeof at !== 'number') return null;
   // A flag stamped ahead of this clock (another clock, a clock set back) counts from now: it never
-  // holds docs longer than one window.
-  if (at > now) await setMeta(quotaKey('doc', uid), now);
+  // holds a kind longer than one window.
+  if (at > now) await setMeta(quotaKey(kind, uid), now);
   const until = Math.min(at, now) + QUOTA_DOC_MS;
   return now < until ? until : null;
 }
+
+/** A full database (`capacity`): everyone's, for a while; this job is sent again later, with no flag set and nothing dropped. */
+const capacityWait = (ctx: SyncCtx): Sent => ({ waitUntil: ctx.now() + QUOTA_DOC_MS });
 
 function statusOf(r: SubmitResult): RunStatus {
   if (r.status === 'verified') return { state: 'verified', rank: r.rank, total: r.total };
@@ -156,13 +162,15 @@ async function sendSubmit(ctx: SyncCtx, uid: string, runId: string, ticket: Tick
 }
 
 /**
- * One pushRuns call for the batch. `quota` stops sending runs for this player. `invalid` (the
+ * One pushRuns call for the batch. `quota` holds this player's runs for QUOTA_DOC_MS (the flag, kept
+ * jobs); `capacity` holds this job as long, with no flag. `invalid` (the
  * database refuses a row for good) splits the batch in halves, and a single run refused is dropped
  * from sync: it stays local, and stays recorded as the player's. Any other failure is retried; a
  * batch that keeps failing is split after SPLIT_AFTER_FAILED tries, dropping nothing.
  */
 async function sendRuns(ctx: SyncCtx, uid: string, runIds: readonly string[], tries: number): Promise<Sent> {
-  if (await runsFull(uid)) return 'done';
+  const full = await fullUntil(ctx, 'run', uid);
+  if (full !== null) return { waitUntil: full };
   const rows = await storedRuns(runIds);
   if (rows === null) return 'retry';
   const summaries = rows.map(parseRunSummary).filter((s) => s !== null && pushable(s)) as RunSummary[];
@@ -173,9 +181,11 @@ async function sendRuns(ctx: SyncCtx, uid: string, runIds: readonly string[], tr
     return 'done';
   }
   if (res.error === 'quota') {
-    await setMeta(quotaKey('run', uid), ctx.now());
-    return 'done';
+    const at = ctx.now();
+    await setMeta(quotaKey('run', uid), at);
+    return { waitUntil: at + QUOTA_DOC_MS };
   }
+  if (res.error === 'capacity') return capacityWait(ctx);
   const ids = summaries.map((s) => s.id);
   if (res.error === 'invalid' || (res.error === 'failed' && tries >= SPLIT_AFTER_FAILED && Math.floor(ids.length / 2) >= SPLIT_MIN_HALF)) {
     // One row the database refuses would hold the rest back: each half goes on its own. Only a
@@ -222,17 +232,20 @@ async function sendDoc(ctx: SyncCtx, uid: string, kind: DocKind, id: string, rem
   if (local === undefined) return 'retry';
   let doc: Doc;
   let pendingBody = false;
-  if (local !== null) doc = local;
-  else if (kind === 'preset' && !removed) {
-    const body = ((await getMeta<Record<string, Preset>>(presetsPendingKey(uid))) ?? {})[id];
-    if (body === undefined) return 'done';
-    doc = { kind, id, data: body, changedAt: body.updatedAt, deleted: false };
+  // A kept body (presetsPending) and a local copy may both be there: the newer edit goes.
+  const kept = kind === 'preset' && !removed ? ((await getMeta<Record<string, Preset>>(presetsPendingKey(uid))) ?? {})[id] : undefined;
+  if (local !== null && (kept === undefined || instant(local.changedAt) >= instant(kept.updatedAt))) doc = local;
+  else if (kept !== undefined) {
+    doc = { kind, id, data: kept, changedAt: kept.updatedAt, deleted: false };
     pendingBody = true;
-  } else doc = { kind, id, data: null, changedAt: isoNow(ctx), deleted: true };
+  } else if (kind === 'preset' && !removed) return 'done';
+  else doc = { kind, id, data: null, changedAt: isoNow(ctx), deleted: true };
   // Refused for good: a kept body is dropped, and a removal is no longer protected from pulls.
   const forget = async () => {
-    if (pendingBody) await dropPending(uid, id);
+    // A kept body goes once the newer of the two has gone up (or never can).
+    if (pendingBody || kept !== undefined) await dropPending(uid, id);
     if (kind === 'preset' && doc.deleted) await clearRemoval(id);
+    if (kind === 'finder' && doc.deleted) await clearFinderRemoval(uid, id);
   };
   if (!docPushable(doc)) {
     await forget();
@@ -240,7 +253,7 @@ async function sendDoc(ctx: SyncCtx, uid: string, kind: DocKind, id: string, rem
   }
   // A full account still takes a tombstone (it makes room); a live doc waits for the window's end.
   if (!doc.deleted) {
-    const until = await docsFullUntil(ctx, uid);
+    const until = await fullUntil(ctx, 'doc', uid);
     if (until !== null) return { waitUntil: until };
   }
   const res = await ctx.backend.pushDocs([doc]);
@@ -257,11 +270,24 @@ async function sendDoc(ctx: SyncCtx, uid: string, kind: DocKind, id: string, rem
     await setMeta(quotaKey('doc', uid), at);
     return { waitUntil: at + QUOTA_DOC_MS };
   }
+  if (res.error === 'capacity') return capacityWait(ctx);
   if (res.error === 'invalid') {
     await forget();
     return 'done';
   }
   return 'retry';
+}
+
+/** A time for comparing edits: an unreadable one is the earliest. */
+function instant(x: string): number {
+  const t = timeOf(x);
+  return Number.isNaN(t) ? -Infinity : t;
+}
+
+/** Forgets a finder reset's id (its tombstone went up, or never can): pulls may bring the account's copy again. */
+async function clearFinderRemoval(uid: string, id: string): Promise<void> {
+  const left = ((await getMeta<string[]>(finderRemovedKey(uid))) ?? []).filter((x) => x !== id);
+  await setMeta(finderRemovedKey(uid), left);
 }
 
 /** Forgets a removal (its tombstone went up, or never can). */

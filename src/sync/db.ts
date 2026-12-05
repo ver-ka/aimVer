@@ -2,7 +2,7 @@
 // so the game's stores never wait on, or break with, anything here.
 
 import { done, withDatabase, wrap, type DbSpec } from '../store/db';
-import { docsCursorKey, runsCursorKey } from './meta';
+import { docsCursorKey, gaveUpKey, runsCursorKey, waitingKey } from './meta';
 
 export const QUEUE = 'queue';
 export const META = 'meta';
@@ -101,8 +101,9 @@ export function pulledRows(keep: string | null): Promise<{ id: string; userId: s
 }
 
 /**
- * Forgets these rows' records and the cursors of their accounts, in one transaction, once their
- * local copies are gone: the next pull of each account starts over and brings them back.
+ * Forgets these rows' records and the cursors, waiting playlists and given-up playlists of their
+ * accounts, in one transaction, once their local copies are gone: the next pull of each account
+ * starts over and brings them back.
  */
 export function forgetPulled(rows: readonly { id: string; userId: string }[]): Promise<boolean> {
   return withSyncDb(false, (db) =>
@@ -113,6 +114,9 @@ export function forgetPulled(rows: readonly { id: string; userId: string }[]): P
       for (const u of new Set(rows.map((r) => r.userId))) {
         meta.delete(runsCursorKey(u));
         meta.delete(docsCursorKey(u));
+        // Their pulled playlists still waiting (or given up on) are theirs too, and a later pull starts over.
+        meta.delete(waitingKey(u));
+        meta.delete(gaveUpKey(u));
       }
       return true;
     }),

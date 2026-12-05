@@ -26,11 +26,12 @@ import {
   type PlaylistResult,
   type RunSummary,
 } from '../store';
-import { getMeta, getStatus } from './db';
+import { getMeta, getStatus, setMeta } from './db';
 import { SETTINGS_CHANGED_AT, SyncEngine, syncUserOf } from './engine';
 import { onLocal, onRunStatus, type RunStatus } from './hooks';
 import { SyncQueue } from './queue';
 import { SUBMIT_GIVE_UP_MS } from './send';
+import { QUOTA_DOC_MS } from './meta';
 import { MAX_SUBMIT_BYTES } from '../account/wire';
 import { putPlaylists } from '../store';
 
@@ -491,7 +492,7 @@ describe('sync engine: catching up', () => {
     off();
   });
 
-  it('a batch the account has no room for stops sending runs', async () => {
+  it('a batch the account has no room for holds the player\'s runs for a day, then they go', async () => {
     expect(await putSummaries(Array.from({ length: 600 }, (_, i) => accountSummary(i)))).toBe(true);
     const uid = await player('discord', 'player');
     let calls = 0;
@@ -501,8 +502,37 @@ describe('sync engine: catching up', () => {
     engine.setUser(uid);
     await engine.sync();
     expect(calls).toBe(1);
-    expect(await pending(uid)).toBe(0);
+    // Kept, not dropped: both batches wait out the flag.
+    expect(await pending(uid)).toBe(2);
     expect(await getMeta(`quota-run:${uid}`)).toEqual(expect.any(Number));
+    // A day on, the flag has run out and the room is there: they go.
+    full.pushRuns = (runs) => fake.pushRuns(runs);
+    clock.now += QUOTA_DOC_MS + 1;
+    await engine.sync();
+    expect(await pending(uid)).toBe(0);
+    expect(fakeRuns(uid)).toHaveLength(600);
+  });
+
+  it('a full database (capacity) holds each job a while, with no flag, and drops nothing', async () => {
+    const uid = await player('discord', 'player');
+    const engine = engineOn();
+    engine.setUser(uid);
+    await engine.sync();
+    fake.control.set({ capacityFull: true });
+    await engine.local({ kind: 'run', summary: await localRun(3), ticket: null });
+    localStorage.setItem(PRESETS_KEY, JSON.stringify([preset('one', '2026-11-01T00:00:00.000Z')]));
+    await engine.local({ kind: 'presets' });
+    expect(fakeRuns(uid)).toEqual([]);
+    expect(fakeDocs(uid, 'preset')).toEqual([]);
+    expect(await getMeta(`quota-run:${uid}`)).toBeNull();
+    expect(await getMeta(`quota-doc:${uid}`)).toBeNull();
+    expect(await pending(uid)).toBe(2);
+    fake.control.set({ capacityFull: false });
+    clock.now += QUOTA_DOC_MS + 1;
+    await engine.sync();
+    expect(fakeRuns(uid)).toHaveLength(1);
+    expect(fakeDocs(uid, 'preset')).toHaveLength(1);
+    expect(await pending(uid)).toBe(0);
   });
 });
 
@@ -1295,12 +1325,17 @@ describe('sync engine: final fixes', () => {
     const later = await localRun(2);
     await engine.local({ kind: 'run', summary: later, ticket: null });
 
+    await setMeta(`playlistsWaiting:${a}`, [{ playlist: { id: 'x' }, since: clock.now }]);
+    await setMeta(`playlistsGaveUp:${a}`, ['y']);
     await fake.signOut();
     engine.setSession(null);
     engine.setUser(null);
     await engine.purgePulled(null);
     expect(await localIds()).toEqual([own.id, later.id].sort());
     expect(await listFinderSessions()).toEqual([]);
+    // Their waiting and given-up playlists go too.
+    expect(await getMeta(`playlistsWaiting:${a}`)).toBeNull();
+    expect(await getMeta(`playlistsGaveUp:${a}`)).toBeNull();
 
     // Another player on the device sees none of the first one's history, and uploads none of it.
     const b = await player('google', 'second');
@@ -1432,5 +1467,46 @@ describe('sync engine: final fixes', () => {
     await engine.sync();
     expect(pulls).not.toHaveBeenCalled();
     expect(retries).toBe(0);
+  });
+
+  it('a finder reset whose tombstone has not gone up is not undone by an overlapping pull, nor sent up live', async () => {
+    const uid = await player('discord', 'player');
+    const engine = engineOn();
+    engine.setUser(uid);
+    await engine.sync();
+    const session = finderSession('2026-11-03T00:00:00.000Z');
+    expect(await saveFinderSession(session)).toBe(true);
+    await engine.local({ kind: 'finder', id: session.id });
+    expect(fakeDocs(uid, 'finder').map((d) => [d.id, d.deleted])).toEqual([[session.id, false]]);
+    clock.now += 61_000;
+    await engine.sync();
+    // The reset, with the service out of reach: its tombstone waits in the queue.
+    expect(await clearFinder()).toBe(true);
+    fake.control.set({ offline: true });
+    await engine.local({ kind: 'finder-reset', ids: [session.id] });
+    expect(await getMeta(`finderRemoved:${uid}`)).toEqual([session.id]);
+    fake.control.set({ offline: false });
+    // The next pull overlaps the last one and brings the live session again; then the queue drains.
+    const stamp = fake.control.get().docs.find((d) => d.id === session.id)!.updatedAt;
+    expect(Date.parse((await getMeta<string>(`docsCursor:${uid}`))!.split('|')[0]) - Date.parse(stamp)).toBeLessThan(300_000);
+    clock.now += 61_000;
+    await engine.sync();
+    expect(await listFinderSessions()).toEqual([]);
+    expect(fakeDocs(uid, 'finder').map((d) => [d.id, d.deleted])).toEqual([[session.id, true]]);
+    expect(await getMeta(`finderRemoved:${uid}`)).toEqual([]);
+  });
+
+  it('a preset with a kept body and a local copy goes up as whichever was edited later', async () => {
+    const uid = await player('discord', 'player');
+    const engine = engineOn();
+    engine.setUser(uid);
+    await engine.sync();
+    const older = preset('local', '2026-11-01T00:00:00.000Z');
+    const newer = { ...older, name: 'kept', updatedAt: '2026-11-05T00:00:00.000Z' };
+    localStorage.setItem(PRESETS_KEY, JSON.stringify([older]));
+    await setMeta(`presetsPending:${uid}`, { [older.id]: newer });
+    await engine.local({ kind: 'presets' });
+    expect(fakeDocs(uid, 'preset').map((d) => (d.data as Preset).name)).toEqual(['kept']);
+    expect(await getMeta(`presetsPending:${uid}`)).toEqual({});
   });
 });

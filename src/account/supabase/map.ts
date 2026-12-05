@@ -248,7 +248,7 @@ export function publicRunOf(userId: string, v: unknown): PublicRun | null {
 }
 
 /** What a call may answer. errorOf never gives `too_large` or `too_fast`: only the banner route's refusals do (bannerResOf). */
-export type ServiceError = 'offline' | 'failed' | 'taken' | 'invalid' | 'cooldown' | 'quota' | 'too_large' | 'too_fast';
+export type ServiceError = 'offline' | 'failed' | 'taken' | 'invalid' | 'cooldown' | 'quota' | 'capacity' | 'too_large' | 'too_fast';
 
 /**
  * A request that could not reach the service: the fetch itself rejected (no network, DNS, CORS).
@@ -318,6 +318,7 @@ export function timed(f: (input: RequestInfo | URL, init?: RequestInit) => Promi
  * - taken: a unique violation (23505), or a reserved handle; invalid: a value the database refuses
  *   (class 22 data exceptions, 23514 check, 23502 missing);
  *   cooldown: a handle changed too soon; quota: the player's storage budget (raise 'quota');
+ *   capacity: the whole database is full (raise 'capacity'), for a while;
  * - failed: anything else.
  */
 export function errorOf(e: unknown, online = true): ServiceError {
@@ -339,6 +340,7 @@ export function errorOf(e: unknown, online = true): ServiceError {
   if (/^22[0-9A-Z]{3}$/.test(code) || code === '23514' || code === '23502') return 'invalid';
   if (message.includes('handle_cooldown')) return 'cooldown';
   if (code === 'P0001' && message === 'quota') return 'quota';
+  if (code === 'P0001' && message === 'capacity') return 'capacity';
   return 'failed';
 }
 

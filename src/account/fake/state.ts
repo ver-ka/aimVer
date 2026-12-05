@@ -65,6 +65,8 @@ export interface FakeState {
   failing: string[];
   /** Calls named here (`ownProfile`) never answer: for browser tests of a read that hangs rather than fails. */
   stalled?: string[];
+  /** Test only: the whole database is full (20261204000011_capacity.sql): a push that would write rows answers `capacity`. */
+  capacityFull?: boolean;
 }
 
 export function emptyState(): FakeState {

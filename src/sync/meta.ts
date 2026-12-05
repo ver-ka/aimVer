@@ -30,6 +30,11 @@ export const QUOTA_DOC_MS = 86_400_000;
 export const PRESETS_LOCAL = 'presetsLocal';
 /** Meta (device-wide): preset ids the player removed through the presets UI, not yet sent as tombstones. */
 export const PRESETS_REMOVED = 'presetsRemoved';
+/**
+ * Finder sessions this player reset here whose tombstones have not been acknowledged yet: a pull
+ * (an overlapping one above all) never brings them back, and so never sends them up live again.
+ */
+export const finderRemovedKey = (u: string) => `finderRemoved:${u}`;
 /** Bodies of presets the 50 cap dropped here while the account was full: they still go up, from here. */
 export const presetsPendingKey = (u: string) => `presetsPending:${u}`;
 /** When the server's copies were last pruned (ms). */

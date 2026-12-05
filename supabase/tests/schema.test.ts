@@ -151,42 +151,37 @@ describe('schema', () => {
     expect(await db.sql(`select (select count(*)::int from public.runs) as runs, (select count(*)::int from public.docs) as docs`)).toEqual([{ runs: 1, docs: 1 }]);
   });
 
-  it('a full database takes no more client writes, but the server\'s and a client\'s deletes', async () => {
+  it('a full database takes no more client writes (capacity), but the server\'s and a client\'s deletes', async () => {
     await insertRun(user(u1), u1);
     await insertDoc(user(u1), u1, 'p1', {}, '2026-12-04T10:00:00.000Z');
     expect(await db.sql(`select public.capacity_full() as full`)).toEqual([{ full: false }]);
-    await db.sql(`begin`);
-    try {
-      // The size test itself reads pg_database_size; here the database is made to look full.
-      await db.sql(`create or replace function public.capacity_full() returns boolean language sql stable security definer set search_path = '' as $$ select true $$`);
-      await db.sql(`savepoint s`);
-      const asClient = async (text: string, params: unknown[]) => {
-        await db.sql(`select set_config('request.jwt.claim.sub', $1, true)`, [u1]);
-        await db.sql(`set local role authenticated`);
-        // On an error the savepoint's rollback undoes the role too.
-        const rows = await db.sql(text, params);
-        await db.sql(`reset role`);
-        return rows;
-      };
-      const fails = async (text: string, params: unknown[]) => {
-        await expect(asClient(text, params)).rejects.toThrow(/quota/);
-        await db.sql(`rollback to savepoint s`);
-      };
-      await fails(`insert into public.runs ${RUN_COLS} values ($1, gen_random_uuid(), now(), 'gridshot', 60000, 60000, 1, 1, 34, '{}')`, [u1]);
-      await fails(`insert into public.docs (user_id, kind, id, data, changed_at) values ($1, 'preset', 'p2', '{}', now())`, [u1]);
-      await fails(`update public.docs set data = '{"v": 1}', changed_at = '2030-01-01T00:00:00Z' where id = 'p1'`, []);
-      // Nothing written is nothing refused: a push of runs already there passes.
-      const [{ id }] = await db.sql<{ id: string }>(`select id from public.runs`);
-      await asClient(`insert into public.runs ${RUN_COLS} values ($1, $2, now(), 'gridshot', 60000, 60000, 1, 1, 34, '{}') on conflict do nothing`, [u1, id]);
-      expect(await asClient(`delete from public.docs where id = 'p1' returning id`, [])).toEqual([{ id: 'p1' }]);
-      await db.sql(`set local role service_role`);
-      await db.sql(`insert into public.runs ${RUN_COLS.replace(')', ', verified)')} values ($1, gen_random_uuid(), now(), 'gridshot', 60000, 60000, 1, 1, 34, '{}', true)`, [u1]);
-      await db.sql(`reset role`);
-      expect(await db.sql(`select count(*)::int as n from public.runs`)).toEqual([{ n: 2 }]);
-    } finally {
-      await db.sql(`rollback`);
+    // The guard's answer as cached a moment ago: full.
+    await db.sql(`insert into public.capacity (id, full_now, checked_at) values (1, true, now()) on conflict (id) do update set full_now = true, checked_at = now()`);
+    const row = `values ($1, gen_random_uuid(), now(), 'gridshot', 60000, 60000, 1, 1, 34, '{}')`;
+    await expect(db.as(user(u1), (q) => q(`insert into public.runs ${RUN_COLS} ${row}`, [u1]))).rejects.toThrow(/capacity/);
+    await expect(
+      db.as(user(u1), (q) => q(`insert into public.docs (user_id, kind, id, data, changed_at) values ($1, 'preset', 'p2', '{}', now())`, [u1])),
+    ).rejects.toThrow(/capacity/);
+    await expect(db.as(user(u1), (q) => q(`update public.docs set data = '{"v": 1}', changed_at = '2030-01-01T00:00:00Z' where id = 'p1'`))).rejects.toThrow(/capacity/);
+    // Nothing written is nothing refused: a push of runs already there passes.
+    const [{ id }] = await db.sql<{ id: string }>(`select id from public.runs`);
+    await db.as(user(u1), (q) => q(`insert into public.runs ${RUN_COLS} values ($1, $2, now(), 'gridshot', 60000, 60000, 1, 1, 34, '{}') on conflict do nothing`, [u1, id]));
+    expect(await db.as(user(u1), (q) => q(`delete from public.docs where id = 'p1' returning id`))).toEqual([{ id: 'p1' }]);
+    await insertRun(SERVICE, u1, { verified: true });
+    expect(await db.sql(`select count(*)::int as n from public.runs`)).toEqual([{ n: 2 }]);
+    // A cached answer older than 60 s is measured again (this database is small): writes go on.
+    await db.sql(`update public.capacity set checked_at = now() - interval '61 seconds'`);
+    await db.as(user(u1), (q) => q(`insert into public.runs ${RUN_COLS} ${row}`, [u1]));
+    const [cache] = await db.sql<{ full_now: boolean; age: number }>(`select full_now, extract(epoch from now() - checked_at)::float as age from public.capacity`);
+    expect(cache.full_now).toBe(false);
+    expect(cache.age).toBeLessThan(5);
+  });
+
+  it('the capacity cache is no client\'s to read or write', async () => {
+    for (const who of [user(u1), ANON]) {
+      await expect(db.as(who, (q) => q(`select * from public.capacity`))).rejects.toThrow(DENIED);
+      await expect(db.as(who, (q) => q(`update public.capacity set full_now = false`))).rejects.toThrow(DENIED);
     }
-    expect(await db.sql(`select public.capacity_full() as full`)).toEqual([{ full: false }]);
   });
 
   it('the service role reads and writes every table, now and later', async () => {
@@ -785,7 +780,7 @@ describe('schema', () => {
   it('every public table has row-level security', async () => {
     const rows = await db.sql(`select relname, relrowsecurity from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r' order by relname`);
     expect(rows).toEqual(
-      ['docs', 'profiles', 'reserved_handles', 'runs', 'submissions', 'ticket_mints', 'ticket_reuses'].map((relname) => ({ relname, relrowsecurity: true })),
+      ['capacity', 'docs', 'profiles', 'reserved_handles', 'runs', 'submissions', 'ticket_mints', 'ticket_reuses'].map((relname) => ({ relname, relrowsecurity: true })),
     );
   });
 });

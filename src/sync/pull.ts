@@ -37,6 +37,7 @@ import {
   runsCursorKey,
   waitingKey,
   gaveUpKey,
+  finderRemovedKey,
   type SyncCtx,
 } from './meta';
 import { queueRuns, storedRuns } from './send';
@@ -169,7 +170,10 @@ async function applyPlaylists(ctx: PullCtx, uid: string, pulled: readonly Playli
 interface Waiting { playlist: PlaylistResult; since: number }
 
 /** Writes pulled finder sessions the device lacks and removes those the account marked deleted. */
-async function applyFinder(ctx: PullCtx, uid: string, pulled: readonly FinderSession[], deleted: readonly string[]): Promise<boolean> {
+async function applyFinder(ctx: PullCtx, uid: string, all: readonly FinderSession[], deleted: readonly string[]): Promise<boolean> {
+  // A session reset here whose tombstone has not gone up yet stays gone (finderRemovedKey).
+  const removing = new Set((await getMeta<string[]>(finderRemovedKey(uid))) ?? []);
+  const pulled = all.filter((s) => !removing.has(s.id));
   const local = new Set((await listFinderSessions()).map((s) => s.id));
   const fresh = toStore(pulled, local);
   ctx.alive(uid);
@@ -219,7 +223,8 @@ async function replaceMerged(ctx: PullCtx, uid: string, before: readonly Preset[
   const cut = before.filter((p) => dropped.has(p.id) && (owners.get(p.id) ?? uid) === uid);
   if (cut.length > 0) {
     const res = await ctx.backend.pushDocs(cut.map((p) => ({ kind: 'preset', id: p.id, data: p, changedAt: p.updatedAt, deleted: false }) satisfies Doc));
-    if (!res.ok && (res.error === 'quota' || res.error === 'invalid')) {
+    // A full database (capacity) is kept and queued as a full account is, with no flag.
+    if (!res.ok && (res.error === 'quota' || res.error === 'capacity' || res.error === 'invalid')) {
       if (res.error === 'quota') await setMeta(quotaKey('doc', uid), ctx.now());
       const pending = (await getMeta<Record<string, Preset>>(presetsPendingKey(uid))) ?? {};
       for (const p of cut) pending[p.id] = p;

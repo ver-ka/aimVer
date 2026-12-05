@@ -350,8 +350,8 @@ export class SupabaseBackend implements Backend {
     });
   }
 
-  pushRuns(runs: readonly RunSummary[]): Promise<Res<null, 'quota' | 'invalid'>> {
-    return this.own(['quota', 'invalid'] as const, async (s) => {
+  pushRuns(runs: readonly RunSummary[]): Promise<Res<null, 'quota' | 'capacity' | 'invalid'>> {
+    return this.own(['quota', 'capacity', 'invalid'] as const, async (s) => {
       const summaries = runs.map(parseRunSummary);
       if (summaries.some((x) => x === null)) return INVALID;
       // One id once (the first), as one insert of them would.
@@ -414,8 +414,8 @@ export class SupabaseBackend implements Backend {
     return this.own([], (s) => this.pullRunsOf(s.user.id, cursor, runRowOf));
   }
 
-  pushDocs(docs: readonly Doc[]): Promise<Res<null, 'quota' | 'invalid'>> {
-    return this.own(['quota', 'invalid'] as const, async (s) => {
+  pushDocs(docs: readonly Doc[]): Promise<Res<null, 'quota' | 'capacity' | 'invalid'>> {
+    return this.own(['quota', 'capacity', 'invalid'] as const, async (s) => {
       // One upsert: any bad doc, or a key twice, refuses the whole call.
       if (!docs.every(docOk)) return INVALID;
       if (new Set(docs.map((d) => `${d.kind}:${d.id}`)).size !== docs.length) return INVALID;

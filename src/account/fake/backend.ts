@@ -2,7 +2,7 @@
 // entry, read at the start of every call and written back at the end, so a reload or a second page
 // sees the same account. It keeps the database's rules for what it stores (Task 7) and reads (Task 8).
 // A player pushes runs and docs only once they have a profile (20261204000010); the database's
-// whole-size guard (400 MiB) is not modelled.
+// whole-size guard (20261204000011) answers `capacity` while the test state sets capacityFull.
 //
 // The public reads' rules, which Task 8's SQL functions copy:
 // - A run is counted (boards, bests, series, run, log) when it is verified, not held, not hidden, on
@@ -612,7 +612,7 @@ export class FakeBackend implements Backend {
     });
   }
 
-  pushRuns(runs: readonly RunSummary[]): Promise<Res<null, 'quota' | 'invalid'>> {
+  pushRuns(runs: readonly RunSummary[]): Promise<Res<null, 'quota' | 'capacity' | 'invalid'>> {
     return own(this.store, (s, uid, now) => {
       // The insert policy wants a profile (a row-level security refusal: failed).
       if (!s.profiles.some((p) => p.id === uid)) return FAILED;
@@ -628,7 +628,8 @@ export class FakeBackend implements Backend {
         have.add(summary.id);
         added.push({ userId: uid, summary, verified: false, held: false, hidden: false, logPath: null, updatedAt });
       }
-      // One insert in the database, checked once it has written rows: over the quota, none of it lands.
+      // One insert in the database, checked once it has written rows: a full database, or over the quota, and none of it lands.
+      if (added.length && s.capacityFull === true) return fail('capacity');
       if (added.length && !withinQuota([...mine, ...added], (r) => jsonbBytes(r.summary), RUNS_MAX, RUNS_BYTES_MAX)) return fail('quota');
       s.runs.push(...added);
       return ok(null);
@@ -641,7 +642,7 @@ export class FakeBackend implements Backend {
     );
   }
 
-  pushDocs(docs: readonly Doc[]): Promise<Res<null, 'quota' | 'invalid'>> {
+  pushDocs(docs: readonly Doc[]): Promise<Res<null, 'quota' | 'capacity' | 'invalid'>> {
     return own(this.store, (s, uid, now) => {
       if (!s.profiles.some((p) => p.id === uid)) return FAILED;
       // One upsert in the database: any bad row, or a key twice, refuses the whole call.
@@ -659,6 +660,7 @@ export class FakeBackend implements Backend {
         wrote = true;
       }
       const mine = next.filter((d) => d.userId === uid);
+      if (wrote && s.capacityFull === true) return fail('capacity');
       if (wrote && !withinQuota(mine, (d) => jsonbBytes(d.data), DOCS_MAX, DOCS_BYTES_MAX)) return fail('quota');
       s.docs = next;
       return ok(null);

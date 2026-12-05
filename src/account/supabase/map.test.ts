@@ -319,6 +319,7 @@ describe('errorOf', () => {
     expect(errorOf({ code: 'P0001', message: 'handle_reserved' })).toBe('taken');
     expect(errorOf({ code: 'P0001', message: 'handle_cooldown' })).toBe('cooldown');
     expect(errorOf({ code: 'P0001', message: 'quota' })).toBe('quota');
+    expect(errorOf({ code: 'P0001', message: 'capacity' })).toBe('capacity');
     expect(errorOf({ code: '42501', message: 'permission denied' })).toBe('failed');
     expect(errorOf({ code: 'PGRST116', message: 'no rows' })).toBe('failed');
   });

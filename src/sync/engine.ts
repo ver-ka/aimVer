@@ -29,7 +29,7 @@ import { loadBackend, sessionMaybeHeld } from '../account/client';
 import { getAccount, getSessionKnown, onAccount, onSessionKnown, type Account } from '../app/components/useAccount';
 import { clearUserData, forgetPulled, getMeta, pulledRows, setMeta, syncDbOpens, syncedTo } from './db';
 import { emitLocal, isRunActive, onLocal, onRunActive, type LocalChange } from './hooks';
-import { SETTINGS_CHANGED_AT, SETTINGS_DIRTY, SETTINGS_DOC_ID, isoNow, mergedKey, type SyncCtx } from './meta';
+import { SETTINGS_CHANGED_AT, SETTINGS_DIRTY, SETTINGS_DOC_ID, finderRemovedKey, isoNow, mergedKey, type SyncCtx } from './meta';
 import { topUpCurrent } from './play';
 import { catchUp, firstSync, laterPull, notePresetEdit, PullFailed, queuePresetChanges, type PullCtx } from './pull';
 import { SyncQueue, type Job } from './queue';
@@ -214,7 +214,10 @@ export class SyncEngine {
         const owners = await syncedTo(c.ids);
         // Unreadable: no tombstone (never delete what may be another account's).
         if (owners === null) return;
-        for (const id of c.ids) if (owners.get(id) === uid) await q({ kind: 'doc', doc: 'finder', id });
+        const mine = c.ids.filter((id) => owners.get(id) === uid);
+        // Kept from pulls until each tombstone is acknowledged (sendDoc), written before they are queued.
+        await setMeta(finderRemovedKey(uid), [...new Set([...((await getMeta<string[]>(finderRemovedKey(uid))) ?? []), ...mine])]);
+        for (const id of mine) await q({ kind: 'doc', doc: 'finder', id });
         await q({ kind: 'card' });
         return;
       }
