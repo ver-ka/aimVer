@@ -109,7 +109,7 @@ html[data-session] .wk-slot:empty { height: 83px; margin: 0 0 16px; background: 
   .tabs button { padding: 5px 8px; }
   /* the phone's navbar: the mark, the three links and the account end wrap to two rows at most */
   .nav { flex-wrap: wrap; gap: 8px 14px; padding: 10px 16px; }
-  .nav .logo-word { display: none; }
+  .nav .logo-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .nav-links { gap: 14px; font-size: 13px; }
   /* the chip keeps its cm/360 alone */
   .nav .chip { padding: 2px 8px; font-size: 13px; }
