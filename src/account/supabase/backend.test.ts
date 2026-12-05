@@ -225,11 +225,11 @@ describe('supabase backend: sign in', () => {
     vi.stubGlobal('location', { origin: 'https://aimver.test' });
     const { b, db } = rig(() => ({ status: 500 }));
     const error = new Error('provider is not enabled');
-    const spy = vi.spyOn(db.auth, 'signInWithOAuth').mockResolvedValue({ data: { provider: 'github', url: null }, error } as never);
-    await expect(b.signIn('github')).rejects.toBe(error);
-    expect(spy).toHaveBeenCalledWith({ provider: 'github', options: { redirectTo: 'https://aimver.test/auth/callback' } });
-    spy.mockResolvedValue({ data: { provider: 'github', url: 'https://github.com/login' }, error: null } as never);
-    await expect(b.signIn('github')).resolves.toBeUndefined();
+    const spy = vi.spyOn(db.auth, 'signInWithOAuth').mockResolvedValue({ data: { provider: 'x', url: null }, error } as never);
+    await expect(b.signIn('x')).rejects.toBe(error);
+    expect(spy).toHaveBeenCalledWith({ provider: 'x', options: { redirectTo: 'https://aimver.test/auth/callback' } });
+    spy.mockResolvedValue({ data: { provider: 'x', url: 'https://x.com/i/oauth2/authorize' }, error: null } as never);
+    await expect(b.signIn('x')).resolves.toBeUndefined();
   });
 });
 

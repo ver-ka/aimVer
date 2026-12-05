@@ -7,7 +7,7 @@ import type { Socials } from './socials';
 /** A bio's length in code points, so an emoji counts once. */
 export const BIO_MAX = 80;
 /** Where an avatar may load from: the OAuth providers' image hosts. */
-export const AVATAR_HOSTS = ['cdn.discordapp.com', 'lh3.googleusercontent.com', 'avatars.githubusercontent.com'] as const;
+export const AVATAR_HOSTS = ['cdn.discordapp.com', 'lh3.googleusercontent.com', 'pbs.twimg.com'] as const;
 /** An avatar URL's length, in code points, as the database's char_length counts. */
 export const AVATAR_URL_MAX = 512;
 /** A setup card's mouse name, in code points. */

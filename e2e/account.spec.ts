@@ -64,7 +64,7 @@ test.describe('with the fake backend', () => {
     // on the account page itself the link is plain
     await expect(nav(page).getByRole('link', { name: 'sign in' })).toHaveAttribute('href', '/account');
     await expect(account(page).getByRole('heading')).toHaveText('sign in');
-    await expect(account(page).getByRole('button')).toHaveText(['discord', 'google', 'github']);
+    await expect(account(page).getByRole('button')).toHaveText(['discord', 'google', 'x']);
     await noSentences(page, 'account');
   });
 
@@ -654,7 +654,7 @@ test.describe('the editor', () => {
     expect(text).not.toContain(OTHER);
     expect(text).not.toContain('"other"');
     // no email, and nothing from the sign-in provider
-    expect(text).not.toMatch(/email|provider|identit|discord|google|github/i);
+    expect(text).not.toMatch(/email|provider|identit|discord|google|\bx\b/i);
   });
 
   test('delete asks to confirm; cancel keeps everything', async ({ page }) => {

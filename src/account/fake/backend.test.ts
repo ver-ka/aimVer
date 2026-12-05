@@ -56,7 +56,7 @@ describe('fake backend', () => {
   it('signs in as one fixed UUID per provider', async () => {
     const b = new FakeBackend(mapStorage());
     const ids: string[] = [];
-    for (const p of ['discord', 'google', 'github', 'discord'] as const) {
+    for (const p of ['discord', 'google', 'x', 'discord'] as const) {
       await b.signIn(p);
       ids.push((await b.session())!.id);
     }
@@ -70,10 +70,10 @@ describe('fake backend', () => {
     const b = new FakeBackend(mapStorage());
     const seen: (string | null)[] = [];
     const off = b.onSession((u) => seen.push(u?.id ?? null));
-    await b.signIn('github');
+    await b.signIn('x');
     await b.signOut();
     off();
-    await b.signIn('github');
+    await b.signIn('x');
     expect(seen).toEqual([b.control.get().session, null]);
   });
 

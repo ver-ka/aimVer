@@ -44,11 +44,16 @@ export function avatarOf(v: unknown): string | null {
   return avatarOk(href) ? href : null;
 }
 
+/** X hands out the 48 px `_normal` picture; the same file at `_400x400` is the one to show. */
+function biggerTwimg(v: unknown): unknown {
+  return str(v) ? v.replace(/^(https:\/\/pbs\.twimg\.com\/[^?#]*)_normal(\.\w+)(?=$|[?#])/, '$1_400x400$2') : v;
+}
+
 /** Who is signed in, from an auth user: the id and the provider's avatar. Nothing else is read. */
 export function sessionUserOf(user: unknown): SessionUser | null {
   const u = rowOf(user);
   if (u === null || !str(u.id)) return null;
-  return { id: u.id, avatarUrl: avatarOf(rowOf(u.user_metadata)?.avatar_url) };
+  return { id: u.id, avatarUrl: avatarOf(biggerTwimg(rowOf(u.user_metadata)?.avatar_url)) };
 }
 
 function setupOf(v: unknown): SetupCard | null {

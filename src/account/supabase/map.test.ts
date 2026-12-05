@@ -303,6 +303,13 @@ describe('session and avatars', () => {
     expect(sessionUserOf({ id: ID })).toEqual({ id: ID, avatarUrl: null });
   });
 
+  it('an x avatar is the 400 px picture, and only on pbs.twimg.com', () => {
+    const x = (avatar_url: string) => sessionUserOf({ id: ID, user_metadata: { avatar_url } })?.avatarUrl;
+    expect(x('https://pbs.twimg.com/profile_images/123/abc_normal.jpg')).toBe('https://pbs.twimg.com/profile_images/123/abc_400x400.jpg');
+    expect(x('https://pbs.twimg.com/profile_images/123/abc.png')).toBe('https://pbs.twimg.com/profile_images/123/abc.png');
+    expect(x('https://evil.example/a_normal.jpg')).toBeNull();
+  });
+
   it('avatarOf normalises to the URL href', () => {
     expect(avatarOf('https://CDN.discordapp.com:443/avatars/1/a.png')).toBe(AVATAR);
     expect(avatarOf('http://cdn.discordapp.com/a.png')).toBeNull();

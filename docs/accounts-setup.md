@@ -56,7 +56,7 @@ Never paste a key into a file that is committed, a chat or an issue. `.env.local
 
 ---
 
-## 3. Sign-in providers: Discord, Google, GitHub
+## 3. Sign-in providers: Discord, Google, X
 
 Each provider needs an OAuth app. Every app gets the same single callback URL:
 
@@ -82,20 +82,26 @@ Supabase also shows this URL on each provider's settings page (**Callback URL (f
 5. Under **Audience**, click **Publish app** so it leaves **Testing**. While in Testing, only the test users you list can sign in.
 6. In Supabase: **Authentication → Sign In / Providers → Google**. Turn it on, paste the Client ID and Client Secret, and click **Save**.
 
-### GitHub
+### X
 
-1. Go to https://github.com/settings/developers → **OAuth Apps** → **New OAuth App**.
-2. **Homepage URL**: the test site. **Authorization callback URL**: the callback URL. Click **Register application**.
-3. Copy the **Client ID**. Click **Generate a new client secret** and copy it.
-4. In Supabase: **Authentication → Sign In / Providers → GitHub**. Turn it on, paste both and click **Save**.
+1. Go to https://developer.x.com → **Projects & Apps**, open your app (or create a project and app), then **User authentication settings** → **Set up**.
+2. **App permissions**: **Read**. **Type of App**: **Web App, Automated App or Bot**.
+3. **Callback URI / Redirect URL**: the callback URL. **Website URL**: the test site. Click **Save**.
+4. Copy the **Client ID**, and click **Generate** for the **Client Secret**; copy it.
+5. In Supabase: **Authentication → Sign In / Providers → X / Twitter (OAuth 2.0)** (not the OAuth 1.0a one). Turn it on, paste the Client ID and Client Secret, turn on **Allow users without an email** (X OAuth 2.0 usually returns none; aimver never reads it) and click **Save**.
+6. If X rejects sign-in with a 400 about the email scope, turn on **Request email from users** in the X app's user authentication settings. It needs a **Privacy policy URL**: `<site>/privacy`.
+
+### GitHub (turn off)
+
+aimver no longer signs in with GitHub. In Supabase: **Authentication → Sign In / Providers → GitHub**, turn it off. The GitHub OAuth app, if you made one, can be deleted.
 
 ### Email
 
 Leave the **Email** provider turned on, with **Confirm email** on. `npm run live` signs its two test users in with email and password. The app itself never offers email sign-in.
 
-Leave the project-wide **Allow new users to sign up** switch on: it also controls new players signing up through Discord, Google and GitHub.
+Leave the project-wide **Allow new users to sign up** switch on: it also controls new players signing up through Discord, Google and X.
 
-**Done when:** Discord, Google and GitHub show as enabled in **Sign In / Providers**, the Google app is published, and signing in with each on the test site lands back on aimver signed in.
+**Done when:** Discord, Google and X show as enabled in **Sign In / Providers**, the Google app is published, and signing in with each on the test site lands back on aimver signed in.
 
 ---
 

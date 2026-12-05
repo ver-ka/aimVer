@@ -412,7 +412,7 @@ describe('schema', () => {
       expect([len, ok, avatarOk(url)]).toEqual([len, len === AVATAR_URL_MAX, len === AVATAR_URL_MAX]);
     }
     // Stricter than avatarOk, which sees no port once URL drops the default one.
-    await expect(setAvatar(u1, 'https://avatars.githubusercontent.com:443/u/1')).rejects.toThrow(/profiles_avatar_url_check/);
+    await expect(setAvatar(u1, 'https://pbs.twimg.com:443/u/1')).rejects.toThrow(/profiles_avatar_url_check/);
   });
 
   it('banners: a client stores a banner of the list or custom, and never banner_hidden', async () => {

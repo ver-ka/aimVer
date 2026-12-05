@@ -16,7 +16,7 @@ What makes it aimver's and not a copy:
 
 ### Accounts
 - **Sign in is optional.** Every drill, custom mode, history, the finder and settings work signed out exactly as today, and stay local-first when signed in: the game never waits on the network.
-- **Providers:** Discord, Google and GitHub through Supabase Auth (OAuth). Discord first in the list (the audience lives there). Email sign-in is not offered (Supabase's built-in mailer is limited and needs SMTP setup).
+- **Providers:** Discord, Google and X through Supabase Auth (OAuth). Discord first in the list (the audience lives there). Email sign-in is not offered (Supabase's built-in mailer is limited and needs SMTP setup).
 - **Handle.** Chosen on first sign-in, before anything else syncs: 3–16 characters, `a-z 0-9 _`, unique case-insensitively, not on a reserved list (routes, `admin`, `aimver`, `support`, `null`, and similar). Changeable from the account page at most once every 30 days. The handle is the public name; there is no separate display name.
 - **Profile URL:** `/u/<handle>`.
 - **Sign out, delete account** (deletes the profile, runs, logs, settings, finder sessions and presets on the server; local data stays in the browser), **export** (a JSON download of everything the server holds for the player).
@@ -123,7 +123,9 @@ What makes it aimver's and not a copy:
    - Free-tier budget: about 150 KB per 60 s run at 1000 Hz; the builder reports the measured size.
 3. **What is public.** Public: verified, non-hidden, non-held runs in full; and for every synced run of a player only (date, drill, length) for the heatmap and the counts (runs, time played, drills played). Unverified scores are private to their owner. The profile's bests grid, recent runs and progress graph use verified runs only; the dim "unverified best" cells are dropped.
 4. **Cross-engine replay.** A submitted run whose replay does not match exactly is not ranked (kept as an unverified summary), with the mismatch recorded server-side for the owner. A determinism test replays fixture logs in Playwright WebKit and Firefox and compares every result with Node's; if any engine differs, the builder reports it and that engine's runs simply do not rank — the simulation is not changed in this project.
-5. **Supabase project and OAuth.** The owner is creating the project and putting keys in `.env.local`. The build runs against the fake backend first; live steps (migrations, the smoke test, OAuth on the test site) run once the keys exist. Redirect allow-list: the Netlify test site, `http://localhost:3000`, `http://localhost:3100`, and later `https://aimver.gg`. The build ends with a written, step-by-step setup checklist for the owner covering the Discord, Google and GitHub OAuth apps, Netlify environment variables, and the scheduled cleanup.
+5. **Supabase project and OAuth.** The owner is creating the project and putting keys in `.env.local`. The build runs against the fake backend first; live steps (migrations, the smoke test, OAuth on the test site) run once the keys exist. Redirect allow-list: the Netlify test site, `http://localhost:3000`, `http://localhost:3100`, and later `https://aimver.gg`. The build ends with a written, step-by-step setup checklist for the owner covering the Discord, Google and X OAuth apps, Netlify environment variables, and the scheduled cleanup.
+
+- 2026-12-05 owner: sign-in providers are Discord, Google, X (GitHub dropped). The avatar host list swaps `avatars.githubusercontent.com` for `pbs.twimg.com` (migration 12); X's `_normal` picture is upgraded to `_400x400`.
 
 ## Additions (2026-12-04, owner: "add the your week strip too", "make sure you can add banners", banners: "Both")
 

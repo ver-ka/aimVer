@@ -24,7 +24,7 @@ export default function PrivacyPage() {
       <section>
         <h2>signed in</h2>
         <p>
-          You can sign in with Discord, Google or GitHub, through Supabase Auth. Once you have a handle, aimver stores this for your
+          You can sign in with Discord, Google or X, through Supabase Auth. Once you have a handle, aimver stores this for your
           account:
         </p>
         <ul>

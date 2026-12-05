@@ -9,9 +9,9 @@ import type { Inhuman } from './plausibility';
 import type { OwnProfile, ProfilePatch, PublicProfile } from './profile';
 import type { BadShape, Ineligible } from './verify';
 
-export type Provider = 'discord' | 'google' | 'github';
+export type Provider = 'discord' | 'google' | 'x';
 /** The sign-in buttons, in this order. */
-export const PROVIDERS: readonly Provider[] = ['discord', 'google', 'github'];
+export const PROVIDERS: readonly Provider[] = ['discord', 'google', 'x'];
 
 /** A call's answer: the data, or why not. `offline` when the service cannot be reached, `failed` for anything else unnamed. */
 export type Res<T, E extends string = never> = { ok: true; data: T } | { ok: false; error: 'offline' | 'failed' | E };

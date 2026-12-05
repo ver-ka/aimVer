@@ -10,7 +10,7 @@ import type { OwnProfile } from '../profile';
 export const PROVIDER_USERS: Readonly<Record<Provider, string>> = {
   discord: '00000000-0000-4000-8000-000000000001',
   google: '00000000-0000-4000-8000-000000000002',
-  github: '00000000-0000-4000-8000-000000000003',
+  x: '00000000-0000-4000-8000-000000000003',
 };
 
 export interface FakeRun extends RunRow { userId: string; hidden: boolean; updatedAt: string }
