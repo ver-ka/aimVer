@@ -147,7 +147,7 @@ export default function HistoryPage() {
         </div>
       </header>
 
-      <div className="bar hs-bar" role="group" aria-label={s.tab === 'playlists' ? 'preset' : 'length'} data-testid="hist-options">
+      <div className="seg hs-bar" role="group" aria-label={s.tab === 'playlists' ? 'preset' : 'length'} data-testid="hist-options">
         {s.tab === 'playlists'
           ? m.groups.map((g) => (
               <button key={g.hash} type="button" className={g.hash === s.hash ? 'on' : undefined} aria-pressed={g.hash === s.hash} onClick={() => select({ hash: g.hash })}>

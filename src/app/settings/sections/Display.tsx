@@ -14,9 +14,9 @@ const slug = (v: string) => v.replace('#', '').replace(/ /g, '-');
 /** A row of option buttons, one pressed, each `display-<id>-<option>`. */
 function Options<T extends string | number | boolean>({ id, label, options, value, onPick }: { id: string; label: string; options: readonly (readonly [T, string])[]; value: T; onPick: (v: T) => void }) {
   return (
-    <div className="btns" role="group" aria-label={label}>
+    <div className="seg" role="group" aria-label={label}>
       {options.map(([v, text]) => (
-        <button key={text} type="button" className={v === value ? 'btn on' : 'btn'} aria-pressed={v === value} data-testid={`display-${id}-${slug(text)}`} onClick={() => onPick(v)}>
+        <button key={text} type="button" aria-pressed={v === value} data-testid={`display-${id}-${slug(text)}`} onClick={() => onPick(v)}>
           {text}
         </button>
       ))}

@@ -66,7 +66,7 @@ export function ProfileGraph({ initial, series }: { initial: Board; series: (b: 
             </button>
           ))}
         </div>
-        <div className="bar" role="group" aria-label="length">
+        <div className="seg" role="group" aria-label="length">
           {lengthsOf(board.drill).map((ms) => (
             <button key={ms} type="button" className={ms === board.durationMs ? 'on' : undefined} aria-pressed={ms === board.durationMs} onClick={() => setBoard({ drill: board.drill, durationMs: ms })}>
               {lengthOptionLabel(board.drill, ms)}

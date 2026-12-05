@@ -49,7 +49,7 @@ export default function Home() {
     <main className="page">
       <h1 className="sr-only">home</h1>
       <WeekStrip history={history} rows={rows} />
-      <div className="bar" role="group" aria-label="duration">
+      <div className="seg bar" role="group" aria-label="duration">
         {DURATIONS.map((d) => (
           <button
             key={d}

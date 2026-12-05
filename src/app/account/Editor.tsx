@@ -223,9 +223,9 @@ function Row({ label, glyph, htmlFor, aux, children }: { label: string; glyph?: 
 
 function OnOff({ label, value, onPick }: { label: string; value: boolean; onPick: (v: boolean) => void }) {
   return (
-    <div className="btns" role="group" aria-label={label}>
+    <div className="seg" role="group" aria-label={label}>
       {([true, false] as const).map((v) => (
-        <button key={String(v)} type="button" className={v === value ? 'btn on' : 'btn'} aria-pressed={v === value} onClick={() => onPick(v)}>
+        <button key={String(v)} type="button" aria-pressed={v === value} onClick={() => onPick(v)}>
           {v ? 'on' : 'off'}
         </button>
       ))}

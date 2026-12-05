@@ -93,12 +93,11 @@ export function SoundSection({ s }: { s: Settings }) {
       </div>
       <div className="field">
         hit
-        <div className="btns" role="group" aria-label="hit" data-testid="hit">
+        <div className="seg" role="group" aria-label="hit" data-testid="hit">
           {HIT_SOUNDS.map((h) => (
             <button
               key={h}
               type="button"
-              className={s.sound.hit === h ? 'btn on' : 'btn'}
               aria-pressed={s.sound.hit === h}
               data-testid={`hit-${h}`}
               onClick={() => choose(h)}

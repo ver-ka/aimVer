@@ -32,7 +32,10 @@ test('selecting another mouse keeps cm/360 and changes the in-game sens', async 
   await page.getByTestId('new-name').fill('high');
   await page.getByTestId('new-dpi').fill('1600');
   await page.getByTestId('add').click();
+  await expect(page.getByTestId('select-default')).toHaveAttribute('aria-checked', 'true');
   await page.getByTestId('select-mouse-2').click();
+  await expect(page.getByTestId('select-mouse-2')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByTestId('select-default')).toHaveAttribute('aria-checked', 'false');
   await expect(page.getByTestId('chip')).toContainText('46.7 cm/360');
   await expect(page.getByTestId('chip')).toContainText('1600');
   await page.getByRole('tab', { name: 'sens' }).click();

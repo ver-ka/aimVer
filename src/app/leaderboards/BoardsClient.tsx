@@ -151,7 +151,7 @@ function Boards({ board, period, page, storedMs }: { board: Board; period: Perio
 
 function Switch({ testId, label, area, children }: { testId: string; label: string; area: string; children: ReactNode }): ReactElement {
   return (
-    <div role="group" className={`lb-switch ${area}`} data-testid={testId} aria-label={label}>
+    <div role="group" className={`seg lb-switch ${area}`} data-testid={testId} aria-label={label}>
       {children}
     </div>
   );

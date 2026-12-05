@@ -7,6 +7,7 @@ import { BANNER_TYPES, type BannerFile } from '../../account/bannerUpload';
 import { loadBackend } from '../../account/client';
 import { Banner } from '../u/parts/Banner';
 import { Failed } from '../u/parts/Failed';
+import { CheckIcon } from '../components/icons';
 
 // The account's banner choice: none, the built-ins, the unlockables (a locked one is shown, labelled
 // `locked`, and cannot be picked), then custom: the player's own image, with `upload` and `remove`.
@@ -17,7 +18,7 @@ import { Failed } from '../u/parts/Failed';
 // 1500 × 500, without its metadata) and sent through the server (POST /api/banner), which checks it
 // again and allows one upload every 30 s, 20 a day (`too fast`). One the owner has hidden says `hidden`, and no new one goes up while
 // it is. An upload or a removal happens at once; the choice itself is saved with the form. Styles:
-// `.ac-bn*` in ui.css.
+// `.ac-bn*` in ui.css; each tile is an `.opt`, the chosen one filled, outlined and checked.
 
 type Read = { state: 'loading' } | { state: 'failed' } | { state: 'ok'; placements: Placement[] };
 type UploadError = 'invalid' | 'too_large' | 'too_fast' | 'offline' | 'failed';
@@ -210,7 +211,7 @@ function Choice({
   art?: ReactNode;
 }): ReactElement {
   const drawn = value === null || value === CUSTOM_BANNER ? null : (value as ArtBannerId);
-  const cls = ['ac-bn', checked && 'on', disabled && 'off', pill === 'locked' && 'locked'].filter(Boolean).join(' ');
+  const cls = ['opt ac-bn', checked && 'on', disabled && 'off', pill === 'locked' && 'locked'].filter(Boolean).join(' ');
   return (
     <label className={cls} data-testid={`banner-${value ?? 'none'}`}>
       <input type="radio" name="banner" className="ac-bn-in" checked={checked} disabled={disabled} onChange={() => onPick(value)} />
@@ -220,15 +221,20 @@ function Choice({
         ) : (
           <Banner id={drawn} className="ac-bn-art" />
         ))}
-      <span className="ac-bn-label">
-        {label}
-        {/* The space keeps the radio's name two words: `podium locked`, `custom hidden`. */}
-        {pill !== null && (
-          <>
-            {' '}
-            <span className="ac-bn-lock">{pill}</span>
-          </>
-        )}
+      <span className="ac-bn-foot">
+        <span className="ac-bn-label">
+          {label}
+          {/* The space keeps the radio's name two words: `podium locked`, `custom hidden`. */}
+          {pill !== null && (
+            <>
+              {' '}
+              <span className="ac-bn-lock">{pill}</span>
+            </>
+          )}
+        </span>
+        <span className="opt-check">
+          <CheckIcon size={14} />
+        </span>
       </span>
     </label>
   );
