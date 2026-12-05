@@ -91,13 +91,18 @@ describe('POST /api/runs', () => {
     const res = await post(bytes, { 'content-type': multipart.headers.get('content-type')! });
     expect([res.status, await res.json()]).toEqual([413, { error: 'too_large' }]);
     const declared = await POST(
-      new Request(URL, { method: 'POST', body: 'x', headers: { 'content-length': String(MAX_SUBMIT_BYTES + 65537) } }),
+      new Request(URL, { method: 'POST', body: 'x', headers: { authorization: `Bearer ${ME}`, 'content-length': String(MAX_SUBMIT_BYTES + 65537) } }),
     );
     expect(declared.status).toBe(413);
   });
 
-  it('the core answers the rest: 401 without a token', async () => {
-    const res = await POST(new Request(URL, { method: 'POST', body: form('{}', new Blob([])) }));
-    expect([res.status, await res.json()]).toEqual([401, { error: 'unauthorised' }]);
+  it('401 without a token or with one of no user, before any of the body is read', async () => {
+    for (const headers of [{}, { authorization: 'Bearer nobody' }] as Record<string, string>[]) {
+      const req = new Request(URL, { method: 'POST', body: form('{}', new Blob([])), headers });
+      const res = await POST(req);
+      expect([res.status, await res.json()]).toEqual([401, { error: 'unauthorised' }]);
+      expect([req.bodyUsed, req.body?.locked]).toEqual([false, false]);
+    }
+    expect(state.submissions).toEqual([]);
   });
 });

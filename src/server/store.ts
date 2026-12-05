@@ -45,6 +45,13 @@ export interface ServerStore {
   putLog(path: string, gz: Uint8Array): Promise<boolean>;
   /** Forgets the run's log path (clear_log_paths), as after an upload that failed. */
   clearLog(userId: string, runId: string): Promise<void>;
+  /** Whether the player's stored run is verified and held, or null when there is no such run. */
+  runFlags(userId: string, runId: string): Promise<{ verified: boolean; held: boolean } | null>;
+  /**
+   * Forgets up to `limit` submissions past their keep (prune_submissions,
+   * 20261204000010_final_fixes.sql): 7 days, or 30 for one with a detail. How many it forgot.
+   */
+  pruneSubmissions(limit: number): Promise<number>;
   /** The player's all-time rank on the board and the board's size, or null when they are not on it. */
   rankOf(userId: string, board: Board): Promise<{ rank: number; total: number } | null>;
   /**

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeServerStore } from '../account/fake/server';
 import { emptyState, type FakeRun, type FakeState } from '../account/fake/state';
 import { RULES_VERSION } from '../sim';
-import { CLEANUP_BATCH, ORPHAN_AGE_MS, ORPHAN_BUDGET_MS, ORPHAN_PAGES, cleanupBanners, cleanupLogs, orphanShard } from './cleanup';
+import { CLEANUP_BATCH, ORPHAN_AGE_MS, ORPHAN_BUDGET_MS, ORPHAN_PAGES, STALE_BUDGET_MS, SUBMISSIONS_BATCH, cleanupBanners, cleanupLogs, cleanupSubmissions, orphanShard } from './cleanup';
 import { logPath } from './runs';
 import type { ServerDeps, ServerStore } from './store';
 
@@ -146,16 +146,36 @@ describe('cleanupLogs', () => {
     expect(rowOf(goes).logPath).toBeNull();
   });
 
-  it(`removes ${CLEANUP_BATCH} stale logs a call at most`, async () => {
+  it(`removes stale logs ${CLEANUP_BATCH} a batch, batch after batch while full ones come back`, async () => {
     run(ME, 10_000, 30);
-    for (let i = 0; i < CLEANUP_BATCH + 100; i++) run(ME, i, 30);
+    for (let i = 0; i < 2 * CLEANUP_BATCH + 100; i++) run(ME, i, 30);
     const store = fakeStore();
     const stale = vi.spyOn(store, 'staleLogs');
-    expect(await cleanupLogs(depsOver(store, NOW))).toEqual({ removed: CLEANUP_BATCH, failed: 0 });
+    expect(await cleanupLogs(depsOver(store, NOW))).toEqual({ removed: 2 * CLEANUP_BATCH + 100, failed: 0 });
     // Monday 00:00 UTC of NOW's week.
     expect(stale).toHaveBeenCalledWith('2026-11-30T00:00:00.000Z', CLEANUP_BATCH);
-    expect(await cleanupLogs(depsOver(store, NOW))).toEqual({ removed: 100, failed: 0 });
+    expect(stale).toHaveBeenCalledTimes(3);
     expect(state.runs.filter((r) => r.logPath !== null)).toHaveLength(1);
+  });
+
+  it(`starts no further batch of stale logs once ${STALE_BUDGET_MS / 1000} s have passed, nor after one that removed nothing`, async () => {
+    run(ME, 10_000, 30);
+    for (let i = 0; i < 2 * CLEANUP_BATCH; i++) run(ME, i, 30);
+    const store = fakeStore();
+    let t = NOW;
+    const deps = { ...depsOver(store, NOW), now: () => t };
+    const stale = vi.spyOn(store, 'staleLogs').mockImplementation(async (...args) => {
+      const out = await FakeServerStore.prototype.staleLogs.apply(store, args);
+      t += STALE_BUDGET_MS;
+      return out;
+    });
+    expect(await cleanupLogs(deps)).toMatchObject({ removed: CLEANUP_BATCH });
+    stale.mockRestore();
+    // A removal that fails: the same batch would come back, so one call tries it once.
+    vi.spyOn(store, 'removeLogs').mockResolvedValue([]);
+    const again = vi.spyOn(store, 'staleLogs');
+    expect(await cleanupLogs(depsOver(store, NOW))).toEqual({ removed: 0, failed: CLEANUP_BATCH });
+    expect(again).toHaveBeenCalledTimes(1);
   });
 
   it(`removes a log no run names once it is ${ORPHAN_AGE_MS / 60_000} minutes old, on its shard's day`, async () => {
@@ -330,6 +350,33 @@ describe('cleanupBanners', () => {
   });
 });
 
+describe('cleanupSubmissions', () => {
+  const submission = (daysAgo: number, detail: unknown = null) =>
+    state.submissions.push({ ticketId: crypto.randomUUID(), userId: ME, runId: crypto.randomUUID(), at: NOW - daysAgo * DAY_MS, claimedAt: 0, outcome: null, detail });
+
+  it('forgets submissions past 7 days, and past 30 with a detail, batch after batch', async () => {
+    vi.useFakeTimers({ now: NOW });
+    try {
+      for (const d of [1, 6, 8, 20]) submission(d);
+      for (const d of [8, 29, 31]) submission(d, { submitted: {}, replayed: {} });
+      const store = fakeStore();
+      const prune = vi.spyOn(store, 'pruneSubmissions');
+      expect(await cleanupSubmissions(depsOver(store, NOW), NOW)).toBe(3);
+      expect(prune).toHaveBeenCalledWith(SUBMISSIONS_BATCH);
+      expect(state.submissions.map((x) => [(NOW - x.at) / DAY_MS, x.detail !== null])).toEqual([
+        [1, false],
+        [6, false],
+        [8, true],
+        [29, true],
+      ]);
+      prune.mockResolvedValueOnce(SUBMISSIONS_BATCH).mockResolvedValueOnce(SUBMISSIONS_BATCH).mockResolvedValueOnce(2);
+      expect(await cleanupSubmissions(depsOver(store, NOW), NOW)).toBe(2 * SUBMISSIONS_BATCH + 2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('the scheduled function', () => {
   it('answers 503 without the server keys, and the counts with them', async () => {
     const { default: scheduled, config } = await import('../../netlify/functions/cleanup-logs.mjs');
@@ -343,8 +390,8 @@ describe('the scheduled function', () => {
     deps = depsOver(fakeStore(), NOW);
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     const on = await scheduled();
-    expect([on.status, await on.json()]).toEqual([200, { removed: 1, failed: 0, banners: { removed: 0, failed: 0 } }]);
-    expect(log).toHaveBeenCalledWith('cleanup-logs', '{"removed":1,"failed":0,"banners":{"removed":0,"failed":0}}');
+    expect([on.status, await on.json()]).toEqual([200, { removed: 1, failed: 0, banners: { removed: 0, failed: 0 }, submissions: 0 }]);
+    expect(log).toHaveBeenCalledWith('cleanup-logs', '{"removed":1,"failed":0,"banners":{"removed":0,"failed":0},"submissions":0}');
     log.mockRestore();
     expect(stored(stale)).toBe(false);
   });

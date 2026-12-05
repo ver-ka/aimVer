@@ -1,7 +1,7 @@
 import { MAX_SUBMIT_BYTES } from '../../../account/wire';
 import { bodyUpTo } from '../../../server/body';
 import { bearer, serverDeps } from '../../../server/env';
-import { handleSubmit } from '../../../server/runs';
+import { handleSubmitAs, submitUser } from '../../../server/runs';
 
 /** The most a request may be: the log, and room for the meta and the multipart framing. */
 const BODY_MAX = MAX_SUBMIT_BYTES + 65536;
@@ -13,6 +13,9 @@ const badRequest = () => Response.json({ error: 'bad_request' }, { status: 400 }
 export async function POST(request: Request): Promise<Response> {
   const deps = await serverDeps();
   if (deps === null) return Response.json({ error: 'unconfigured' }, { status: 503 });
+  // The player first, before any of the body is read.
+  const user = await submitUser(deps, bearer(request));
+  if (user === null) return Response.json({ error: 'unauthorised' }, { status: 401 });
   // A body sent without a Content-Length is held to BODY_MAX too.
   const body = await bodyUpTo(request, BODY_MAX);
   if (body === null) return tooLarge();
@@ -32,6 +35,6 @@ export async function POST(request: Request): Promise<Response> {
     return badRequest();
   }
   const logGz = new Uint8Array(await log.arrayBuffer());
-  const reply = await handleSubmit(deps, bearer(request), parsed, logGz, request.headers.get('user-agent') ?? undefined);
+  const reply = await handleSubmitAs(deps, user, parsed, logGz, request.headers.get('user-agent') ?? undefined);
   return Response.json(reply.body, { status: reply.status });
 }

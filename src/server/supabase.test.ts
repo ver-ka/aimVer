@@ -291,6 +291,18 @@ describe('supabase server store', () => {
     expect(await down.putBanner(`${ME}/banner.png`, new Uint8Array([1]), 'image/png')).toBe(false);
   });
 
+  it('runFlags reads the run\'s verified and held flags; pruneSubmissions is prune_submissions', async () => {
+    let body: unknown = { verified: true, held: false };
+    const { store, sent } = rig((s) => ({ status: 200, body: s.url.pathname.endsWith('prune_submissions') ? 7 : body }));
+    expect(await store.runFlags(ME, RUN)).toEqual({ verified: true, held: false });
+    expect(sent[0].url.pathname).toBe('/rest/v1/runs');
+    expect([sent[0].url.searchParams.get('user_id'), sent[0].url.searchParams.get('id')]).toEqual([`eq.${ME}`, `eq.${RUN}`]);
+    body = null;
+    expect(await store.runFlags(ME, RUN)).toBeNull();
+    expect(await store.pruneSubmissions(5000)).toBe(7);
+    expect([sent[2].url.pathname, json(sent[2])]).toEqual(['/rest/v1/rpc/prune_submissions', { p_limit: 5000 }]);
+  });
+
   it('claimBanner is banner_claim; an unknown answer throws', async () => {
     let body: unknown = 'too_fast';
     const { store, sent } = rig(() => ({ status: 200, body }));

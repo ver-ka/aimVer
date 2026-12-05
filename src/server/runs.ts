@@ -18,6 +18,8 @@ import type { RunSummary } from '../store';
 import type { Reply, ServerDeps } from './store';
 
 const UINT32_MAX = 2 ** 32 - 1;
+/** The most of a user agent a mismatch's detail keeps. */
+export const USER_AGENT_MAX = 256;
 
 /** Where a run's gzipped log is kept in the logs bucket. */
 export function logPath(userId: string, runId: string): string {
@@ -62,7 +64,10 @@ async function logOf(gz: Uint8Array): Promise<RunLog | null> {
  * Judges a claimed submission and writes its run: unverified with a reason (the summary as sent), or
  * verified, maybe held, with the replayed summary. When an earlier call on this ticket already
  * verified the run (a retry past the claim's lease overtaking a slow first call), nothing is
- * written or uploaded and the outcome is this replay's, with logStored false.
+ * written or uploaded and the outcome is this replay's, with logStored false; a retry the ticket's
+ * timing (or a ban since) would answer unverified answers from the stored verified row instead.
+ * `planned.path` is set to the log's path just before the verified write, so a caller whose judge
+ * threw from there on can forget a path whose log may never have gone up.
  */
 async function judge(
   deps: ServerDeps,
@@ -72,6 +77,7 @@ async function judge(
   ticket: Ticket,
   logGz: Uint8Array,
   userAgent: string | undefined,
+  planned: { path: string | null },
 ): Promise<{ result: SubmitResult; detail: unknown }> {
   const unverified = async (reason: Reason, detail: unknown = null) => {
     await deps.store.writeRun(user, { summary, verified: false, held: false, logPath: null });
@@ -92,13 +98,22 @@ async function judge(
     return unverified(f.kind === 'ineligible' ? `ineligible:${f.why}` : `shape:${f.why}`);
   }
   const now = deps.now();
-  const timing = ticketTiming(ticket, v.result.endedAtMs, now);
-  if (timing !== 'ok') return unverified(timing);
-  if (banned) return unverified('banned');
-
   const board: Board = { drill: cfg.drill, durationMs: cfg.durationMs };
-  const score = v.summary.score;
   const kind = inhuman(log, v.analysis);
+  const timing = ticketTiming(ticket, v.result.endedAtMs, now);
+  if (timing !== 'ok' || banned) {
+    // A retry after the ticket's time (or a ban) of a run an earlier call on this ticket verified:
+    // the stored row stands, and is the answer, as the first call's would have been.
+    const stored = await deps.store.runFlags(user, summary.id);
+    if (stored?.verified) {
+      const why: Reason | null = stored.held ? (kind !== null ? `inhuman:${kind}` : 'over_top') : null;
+      const rank = stored.held ? null : await deps.store.rankOf(user, board).catch(() => null);
+      return { result: result(stored.held ? 'held' : 'verified', why, rank, false), detail: null };
+    }
+    return unverified(timing !== 'ok' ? timing : 'banned');
+  }
+
+  const score = v.summary.score;
   const reason: Reason | null = kind !== null ? `inhuman:${kind}` : beatsTopTooFar(score, await deps.store.topScore(board)) ? 'over_top' : null;
   const held = reason !== null;
 
@@ -117,6 +132,7 @@ async function judge(
   // that call's: it is recorded (the first one recorded stays), without an upload, so no claim is
   // left pending for good.
   const row: RunRow = { summary: { ...v.summary, at }, verified: true, held, logPath: path };
+  planned.path = path;
   const wrote = await deps.store.writeRun(user, row);
   // The run is verified (or held) now: nothing after the write may turn that into an error.
   let logStored = false;
@@ -128,8 +144,26 @@ async function judge(
   return { result: result(held ? 'held' : 'verified', reason, rank, logStored), detail: null };
 }
 
+/** handleSubmitAs for the player of `token`: 401 `unauthorised` without one. */
+export async function handleSubmit(
+  deps: ServerDeps,
+  token: string | null,
+  meta: unknown,
+  logGz: Uint8Array,
+  userAgent?: string,
+): Promise<Reply<SubmitResult>> {
+  const user = await submitUser(deps, token);
+  if (user === null) return { status: 401, body: { error: 'unauthorised' } };
+  return handleSubmitAs(deps, user, meta, logGz, userAgent);
+}
+
+/** The user of a session token, or null; checked before any of a submission's body is read (the route). */
+export async function submitUser(deps: ServerDeps, token: string | null): Promise<string | null> {
+  return token === null ? null : deps.store.userOf(token);
+}
+
 /**
- * In order: 401 `unauthorised` without a user for the token, 403 `no_handle` without a profile;
+ * As the signed-in `user` (submitUser), in order: 403 `no_handle` without a profile;
  * 413 `too_large` past MAX_SUBMIT_BYTES; 400 `bad_request` for meta that is not `{ summary, ticket }`
  * with a summary that parses (and plays 0 to its length) and a ticket the server signed; 403 `ticket`
  * for a ticket of another player or of another board than the summary's. Then the guard: 429
@@ -138,15 +172,13 @@ async function judge(
  * the claim (retry later); 200 with the first outcome for a retry of a finished one. Else the run is
  * judged and written, the outcome recorded, and 200 with the first outcome recorded.
  */
-export async function handleSubmit(
+export async function handleSubmitAs(
   deps: ServerDeps,
-  token: string | null,
+  user: string,
   meta: unknown,
   logGz: Uint8Array,
   userAgent?: string,
 ): Promise<Reply<SubmitResult>> {
-  const user = token === null ? null : await deps.store.userOf(token);
-  if (user === null) return { status: 401, body: { error: 'unauthorised' } };
   const profile = await deps.store.profileOf(user);
   if (profile === null) return { status: 403, body: { error: 'no_handle' } };
   if (logGz.length > MAX_SUBMIT_BYTES) return { status: 413, body: { error: 'too_large' } };
@@ -174,11 +206,14 @@ export async function handleSubmit(
 
   // The claim is finished whatever happens: a judge that throws leaves the run unverified (`error`)
   // rather than pending, so a retry is answered from the record instead of failing the same way.
-  // Only a throw before a verified write lands here: judge catches everything after it.
+  // Only a throw up to the verified write lands here: judge catches everything after it.
   let judged: { result: SubmitResult; detail: unknown };
+  const planned: { path: string | null } = { path: null };
   try {
-    judged = await judge(deps, user, profile.banned, summary, ticket, logGz, userAgent);
+    judged = await judge(deps, user, profile.banned, summary, ticket, logGz, userAgent?.slice(0, USER_AGENT_MAX), planned);
   } catch (e) {
+    // The verified write itself threw: it may have landed, naming a log that never went up.
+    if (planned.path !== null) await deps.store.clearLog(user, summary.id).catch(() => {});
     await deps.store.writeRun(user, { summary, verified: false, held: false, logPath: null }).catch(() => false);
     judged = { result: result('unverified', 'error', null, false), detail: { error: e instanceof Error ? e.message : String(e) } };
   }

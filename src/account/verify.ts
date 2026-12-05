@@ -45,7 +45,9 @@ function noModifiers(cfg: RunConfig): boolean {
 
 const within = (v: number, min: number, max: number): boolean => v >= min && v <= max;
 
-const CFG_KEYS: readonly string[] = ['drill', 'seed', 'durationMs', 'degPerCount', 'params', 'modifiers'] satisfies (keyof RunConfig)[];
+/** Every key of RunConfig, and nothing else: a key added to RunConfig fails to compile here until it is listed. */
+const CFG_KEY_SET: Record<keyof RunConfig, true> = { drill: true, seed: true, durationMs: true, degPerCount: true, params: true, modifiers: true };
+const CFG_KEYS: readonly string[] = Object.keys(CFG_KEY_SET);
 
 /** Whether more than `max` of the first `n` times fall in any [t, t + 1000); times non-decreasing. */
 function crowded(t: ArrayLike<number>, n: number, max: number): boolean {

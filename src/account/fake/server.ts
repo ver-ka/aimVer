@@ -117,6 +117,24 @@ export class FakeServerStore implements ServerStore {
     await this.clearLogPaths([{ userId, runId }]);
   }
 
+  async runFlags(userId: string, runId: string): Promise<{ verified: boolean; held: boolean } | null> {
+    const r = this.read().runs.find((x) => x.userId === userId && x.summary.id === runId);
+    return r ? { verified: r.verified, held: r.held } : null;
+  }
+
+  /** As prune_submissions: past 7 days, or 30 with a detail; the oldest first, `limit` at most. */
+  async pruneSubmissions(limit: number): Promise<number> {
+    const s = this.read();
+    const now = Date.now() + s.skewMs;
+    const old = s.submissions
+      .filter((x) => x.at < now - 7 * DAY_MS && (x.detail === null || x.detail === undefined || x.at < now - 30 * DAY_MS))
+      .sort((a, b) => a.at - b.at)
+      .slice(0, Math.max(limit, 0));
+    const gone = new Set(old.map((x) => x.ticketId));
+    this.write({ ...s, submissions: s.submissions.filter((x) => !gone.has(x.ticketId)) });
+    return gone.size;
+  }
+
   async rankOf(userId: string, board: Board): Promise<{ rank: number; total: number } | null> {
     const all = ranked(counted(this.read()), board, null);
     const own = all.find((r) => r.userId === userId);

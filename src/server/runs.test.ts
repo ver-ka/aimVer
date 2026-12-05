@@ -306,6 +306,44 @@ describe('handleSubmit', () => {
     expect(await submit(s)).toEqual(retry);
   });
 
+  it('an overtaking retry past the ticket\'s time answers from the run its first call verified', async () => {
+    const s = await played();
+    expect(await submit(s)).toMatchObject({ status: 200, body: { status: 'verified' } });
+    state.submissions[0].outcome = null;
+    // Past the ticket's 2 hours: the timing check would answer expired, but the stored run is verified.
+    elapse(7_200_001);
+    const before = snapshot();
+    expect(await submit(s)).toEqual({ status: 200, body: { status: 'verified', reason: null, rank: 1, total: 1, logStored: false } });
+    expect(state.runs).toEqual(before.runs);
+    expect(state.logs).toEqual(before.logs);
+    // Banned meanwhile: the same.
+    state.submissions[0].outcome = null;
+    state.profiles = state.profiles.map((p) => (p.id === ME ? { ...p, banned: true } : p));
+    elapse(SUBMIT_LEASE_MS);
+    expect(await submit(s)).toMatchObject({ status: 200, body: { status: 'verified', logStored: false } });
+    expect(mine(s.summary.id)?.verified).toBe(true);
+  });
+
+  it('a verified write that throws after landing forgets the log path it planned', async () => {
+    const write = store.writeRun.bind(store);
+    store.writeRun = async (user, row) => {
+      await write(user, row);
+      if (row.verified) throw new Error('lost answer');
+      return true;
+    };
+    const s = await played();
+    expect(await submit(s)).toEqual(unverified('error'));
+    // The row landed verified (an unverified write never replaces it) but names no log that never went up.
+    expect(mine(s.summary.id)).toMatchObject({ verified: true, logPath: null });
+    expect(state.logs).toEqual({});
+  });
+
+  it('a user agent is kept to 256 characters in a mismatch\'s detail', async () => {
+    const s = await played(honest(), { score: 99999 });
+    await handleSubmit(deps, ME, s.meta, s.logGz, 'a'.repeat(1000));
+    expect((state.submissions[0].detail as { userAgent: string }).userAgent).toBe('a'.repeat(256));
+  });
+
   it('a retry overtaken by its first call finishing answers the first outcome', async () => {
     const s = await played();
     const first = await submit(s);

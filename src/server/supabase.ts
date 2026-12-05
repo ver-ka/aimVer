@@ -120,6 +120,17 @@ export class SupabaseServerStore implements ServerStore {
     await this.clearLogPaths([{ userId, runId }]);
   }
 
+  async runFlags(userId: string, runId: string): Promise<{ verified: boolean; held: boolean } | null> {
+    const row = (await data('runFlags', this.db.from('runs').select('verified, held').eq('user_id', userId).eq('id', runId).maybeSingle())) as Record<string, unknown> | null;
+    return row && typeof row.verified === 'boolean' && typeof row.held === 'boolean' ? { verified: row.verified, held: row.held } : null;
+  }
+
+  async pruneSubmissions(limit: number): Promise<number> {
+    const n = await data('prune_submissions', this.db.rpc('prune_submissions', { p_limit: limit }));
+    if (typeof n !== 'number' || !Number.isSafeInteger(n)) throw new DbError('prune_submissions', '', `unexpected answer ${JSON.stringify(n)}`);
+    return n;
+  }
+
   async rankOf(userId: string, board: Board): Promise<{ rank: number; total: number } | null> {
     const args = { p_drill: board.drill, p_duration_ms: board.durationMs, p_since: null, p_user: userId };
     const rows = await data('board_rank', this.db.rpc('board_rank', args));

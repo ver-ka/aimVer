@@ -4,8 +4,10 @@
 // objects actually removed, so a removal that fails is tried again the next day. Then one shard of
 // the bucket is swept for logs no run names, which a request that died between its run's write and
 // its log's upload, or an account deleted while a submission was on its way, leaves behind.
+// The stale logs go a batch at a time while full batches come back, within STALE_BUDGET_MS.
 // cleanupBanners removes the custom banners of banned players and hidden ones, every day, and sweeps
-// the same shard of the banners bucket for files no player's banner stamp names.
+// the same shard of the banners bucket for files no player's banner stamp names. cleanupSubmissions
+// forgets old submissions (prune_submissions).
 
 import { bannerOfPath, bannerPaths } from '../account/bannerUpload';
 import { periodStart } from '../account/periods';
@@ -22,6 +24,12 @@ export const ORPHAN_AGE_MS = 3_600_000;
 export const ORPHAN_PAGES = 10;
 /** No orphan page is started once this long has passed since the cleanup started (of its 30 s). */
 export const ORPHAN_BUDGET_MS = 20_000;
+/** No further batch of stale logs is started once this long has passed (the first always runs), so the sweeps keep some of the 30 s. */
+export const STALE_BUDGET_MS = 10_000;
+/** Stale-log batches a call at most. */
+export const STALE_BATCHES = 20;
+/** Submissions forgotten a call of prune_submissions at most. */
+export const SUBMISSIONS_BATCH = 5000;
 
 const DAY_MS = 86_400_000;
 /** A log's path starts with its player's id, a lowercase UUID: its first digit picks its shard. */
@@ -35,12 +43,19 @@ export function orphanShard(now: number): string {
 export async function cleanupLogs(deps: ServerDeps): Promise<{ removed: number; failed: number }> {
   const now = deps.now();
   const { store } = deps;
-  const stale = await store.staleLogs(periodStart('week', new Date(now))!, CLEANUP_BATCH);
-  const gone = new Set(stale.length > 0 ? await store.removeLogs(stale.map((l) => l.path)) : []);
-  const cleared = stale.filter((l) => gone.has(l.path));
-  if (cleared.length > 0) await store.clearLogPaths(cleared.map(({ userId, runId }) => ({ userId, runId })));
-  let removed = cleared.length;
-  let failed = stale.length - cleared.length;
+  const weekStart = periodStart('week', new Date(now))!;
+  let removed = 0;
+  let failed = 0;
+  // Batches while full ones come back and the budget allows; a batch that cleared nothing would come back the same.
+  for (let batch = 0; batch < STALE_BATCHES && (batch === 0 || deps.now() - now < STALE_BUDGET_MS); batch++) {
+    const stale = await store.staleLogs(weekStart, CLEANUP_BATCH);
+    const gone = new Set(stale.length > 0 ? await store.removeLogs(stale.map((l) => l.path)) : []);
+    const cleared = stale.filter((l) => gone.has(l.path));
+    if (cleared.length > 0) await store.clearLogPaths(cleared.map(({ userId, runId }) => ({ userId, runId })));
+    removed += cleared.length;
+    failed += stale.length - cleared.length;
+    if (stale.length < CLEANUP_BATCH || cleared.length === 0) break;
+  }
 
   let cursor: string | null = null;
   for (let page = 0; page < ORPHAN_PAGES && deps.now() - now < ORPHAN_BUDGET_MS; page++) {
@@ -111,4 +126,19 @@ export async function cleanupBanners(deps: ServerDeps, startedAt: number): Promi
     cursor = next;
   }
   return { removed, failed };
+}
+
+/**
+ * Forgets submissions past their keep (7 days, 30 with a detail), SUBMISSIONS_BATCH a call, while full
+ * batches come back and the cleanup that started at `startedAt` is within ORPHAN_BUDGET_MS (the first
+ * always runs). How many it forgot.
+ */
+export async function cleanupSubmissions(deps: ServerDeps, startedAt: number): Promise<number> {
+  let pruned = 0;
+  for (let batch = 0; batch < ORPHAN_PAGES && (batch === 0 || deps.now() - startedAt < ORPHAN_BUDGET_MS); batch++) {
+    const n = await deps.store.pruneSubmissions(SUBMISSIONS_BATCH);
+    pruned += n;
+    if (n < SUBMISSIONS_BATCH) break;
+  }
+  return pruned;
 }
