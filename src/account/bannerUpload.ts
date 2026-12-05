@@ -201,14 +201,17 @@ export function encodeSize(width: number, height: number): { width: number; heig
 /** The bytes the client sends for the player's file, or null when it does not decode. */
 export type EncodeBanner = (file: Blob) => Promise<Uint8Array | null>;
 
+/** What encodeDrawn draws: the source rectangle (sx, sy, sw × sh) of the decoded image, at width × height. */
+export interface DrawPlan { sx: number; sy: number; sw: number; sh: number; width: number; height: number }
+
 /**
- * The browser's re-encoding: decoded (createImageBitmap; an animation's first frame), drawn at
- * encodeSize on an OffscreenCanvas (a canvas where there is none), then a WebP at ENCODE_QUALITY. A
- * browser that cannot write WebP gives another type: then a JPEG at the same quality. Nothing of the
- * file but its pixels survives. Outside a browser (no createImageBitmap) the file goes as it is, and
- * the server's rule alone decides.
+ * The browser's re-encoding: decoded (createImageBitmap; an animation's first frame), the rectangle
+ * `plan` picks for its size drawn on an OffscreenCanvas (a canvas where there is none), then a WebP
+ * at `quality`. A browser that cannot write WebP gives another type: then a JPEG at the same
+ * quality. Nothing of the file but its pixels survives. Outside a browser (no createImageBitmap) the
+ * file goes as it is, and the server's rule alone decides. Null when the file does not decode.
  */
-export const encodeBanner: EncodeBanner = async (file) => {
+export async function encodeDrawn(file: Blob, plan: (width: number, height: number) => DrawPlan, quality: number): Promise<Uint8Array | null> {
   if (typeof createImageBitmap !== 'function') return new Uint8Array(await file.arrayBuffer());
   let bitmap: ImageBitmap;
   try {
@@ -217,22 +220,22 @@ export const encodeBanner: EncodeBanner = async (file) => {
     return null;
   }
   try {
-    const { width, height } = encodeSize(bitmap.width, bitmap.height);
+    const { sx, sy, sw, sh, width, height } = plan(bitmap.width, bitmap.height);
     const encode = async (type: string): Promise<Blob | null> => {
       if (typeof OffscreenCanvas === 'function') {
         const canvas = new OffscreenCanvas(width, height);
         const ctx = canvas.getContext('2d');
         if (ctx === null) return null;
-        ctx.drawImage(bitmap, 0, 0, width, height);
-        return canvas.convertToBlob({ type, quality: ENCODE_QUALITY });
+        ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, width, height);
+        return canvas.convertToBlob({ type, quality });
       }
       const canvas = document.createElement('canvas');
       canvas.width = width;
       canvas.height = height;
       const ctx = canvas.getContext('2d');
       if (ctx === null) return null;
-      ctx.drawImage(bitmap, 0, 0, width, height);
-      return new Promise((resolve) => canvas.toBlob(resolve, type, ENCODE_QUALITY));
+      ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, width, height);
+      return new Promise((resolve) => canvas.toBlob(resolve, type, quality));
     };
     let out = await encode(ENCODE_TYPE);
     if (out !== null && out.type !== ENCODE_TYPE) out = await encode('image/jpeg');
@@ -240,7 +243,10 @@ export const encodeBanner: EncodeBanner = async (file) => {
   } finally {
     bitmap.close();
   }
-};
+}
+
+/** encodeDrawn of the whole image at encodeSize, at ENCODE_QUALITY. */
+export const encodeBanner: EncodeBanner = (file) => encodeDrawn(file, (w, h) => ({ sx: 0, sy: 0, sw: w, sh: h, ...encodeSize(w, h) }), ENCODE_QUALITY);
 
 /**
  * The client's check and re-encoding before an upload: the player's file against originalRule (its

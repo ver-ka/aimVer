@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeServerStore } from '../account/fake/server';
 import { emptyState, type FakeRun, type FakeState } from '../account/fake/state';
 import { RULES_VERSION } from '../sim';
-import { CLEANUP_BATCH, ORPHAN_AGE_MS, ORPHAN_BUDGET_MS, ORPHAN_PAGES, STALE_BUDGET_MS, SUBMISSIONS_BATCH, cleanupBanners, cleanupLogs, cleanupSubmissions, orphanShard } from './cleanup';
+import { storageAvatarUrl } from '../account/avatarUpload';
+import { FAKE_STORAGE_ORIGIN } from '../account/fake/state';
+import { CLEANUP_BATCH, ORPHAN_AGE_MS, ORPHAN_BUDGET_MS, ORPHAN_PAGES, STALE_BUDGET_MS, SUBMISSIONS_BATCH, cleanupAvatars, cleanupBanners, cleanupLogs, cleanupSubmissions, orphanShard } from './cleanup';
 import { logPath } from './runs';
 import type { ServerDeps, ServerStore } from './store';
 
@@ -350,6 +352,113 @@ describe('cleanupBanners', () => {
   });
 });
 
+describe('cleanupAvatars', () => {
+  const P1 = '01111111-1111-4111-8111-111111111111';
+  const P2 = '02222222-2222-4222-8222-222222222222';
+  const P3 = '03333333-3333-4333-8333-333333333333';
+  const P4 = '04444444-4444-4444-8444-444444444444';
+  const F1 = 'f1111111-1111-4111-8111-111111111111';
+  const DISCORD = 'https://cdn.discordapp.com/avatars/1/abc.png';
+  /** An avatar of `userId` stored at `ext`, written `ageMs` before `at`. */
+  const avatar = (userId: string, ext: string, at: number, ageMs: number) => {
+    const path = `${userId}/avatar.${ext}`;
+    state.avatars[path] = { type: 'image/webp', data: 'AA==', at: at - ageMs };
+    return path;
+  };
+  /** A profile whose avatar_url is its storage avatar at `ext` (`url` for anything else). */
+  const profile = (id: string, ext: 'webp' | 'jpg' | null, over: { banned?: boolean; avatarHidden?: boolean; avatarUrl?: string | null } = {}) =>
+    state.profiles.push({
+      id,
+      handle: `p_${id.slice(0, 6)}`,
+      avatarUrl: ext === null ? null : storageAvatarUrl(FAKE_STORAGE_ORIGIN, id, ext, NOW),
+      bio: '',
+      country: null,
+      socials: {},
+      setup: null,
+      finder: null,
+      bannerChoice: null,
+      createdAt: new Date(NOW).toISOString(),
+      showSetup: true,
+      showFinder: true,
+      handleChangedAt: null,
+      banned: false,
+      ...over,
+    });
+  const urlOf = (id: string) => state.profiles.find((p) => p.id === id)!.avatarUrl;
+
+  it('removes the files and clears the URL of every banned player with a storage avatar, whatever their shard, the same day', async () => {
+    const at = dayOf('0', NOW);
+    profile(P1, 'webp');
+    profile(F1, 'jpg', { banned: true });
+    // Banned, but showing a provider picture: nothing of theirs to remove, and the URL stays.
+    profile(P3, null, { banned: true, avatarUrl: DISCORD });
+    const kept = avatar(P1, 'webp', at, 0);
+    avatar(F1, 'jpg', at, 0);
+    expect(await cleanupAvatars(depsOver(fakeStore(), at), at)).toEqual({ removed: 1, failed: 0 });
+    expect(Object.keys(state.avatars)).toEqual([kept]);
+    expect([urlOf(P1), urlOf(F1), urlOf(P3)]).toEqual([storageAvatarUrl(FAKE_STORAGE_ORIGIN, P1, 'webp', NOW), null, DISCORD]);
+    // Done: they are not asked for again.
+    const store = fakeStore();
+    const hidden = vi.spyOn(store, 'hiddenAvatars');
+    expect(await cleanupAvatars(depsOver(store, at), at)).toEqual({ removed: 0, failed: 0 });
+    expect(hidden).toHaveBeenCalledTimes(1);
+  });
+
+  it(`sweeps its shard for files no avatar_url names, once ${ORPHAN_AGE_MS / 60_000} minutes old: a hidden player's among them`, async () => {
+    const at = dayOf('0', NOW);
+    profile(P1, 'webp');
+    profile(P2, null, { avatarHidden: true });
+    profile(P3, null, { avatarUrl: DISCORD });
+    profile(P4, 'webp');
+    const kept = avatar(P1, 'webp', at, 2 * ORPHAN_AGE_MS);
+    // Another extension than the URL's: left by an upload whose removal failed.
+    const stale = avatar(P1, 'jpg', at, 2 * ORPHAN_AGE_MS);
+    // Hidden (the URL cleared, a removal that failed); a provider picture; no profile at all.
+    const hidden = avatar(P2, 'webp', at, ORPHAN_AGE_MS + 1);
+    const provider = avatar(P3, 'jpg', at, 2 * ORPHAN_AGE_MS);
+    const noProfile = avatar('05555555-5555-4555-8555-555555555555', 'webp', at, 2 * ORPHAN_AGE_MS);
+    // Not yet old: an upload about to set its URL.
+    const young = avatar(P4, 'jpg', at, ORPHAN_AGE_MS - 60_000);
+    const otherShard = avatar(F1, 'webp', at, 2 * ORPHAN_AGE_MS);
+    // No avatar's path: never touched.
+    state.avatars[`${P2}/x.webp`] = { type: 'image/webp', data: 'AA==', at: 0 };
+    state.avatars[`${P2}/avatar.png`] = { type: 'image/png', data: 'AA==', at: 0 };
+
+    expect(await cleanupAvatars(depsOver(fakeStore(), at), at)).toEqual({ removed: 4, failed: 0 });
+    expect(Object.keys(state.avatars).sort()).toEqual([kept, young, otherShard, `${P2}/x.webp`, `${P2}/avatar.png`].sort());
+    for (const p of [stale, hidden, provider, noProfile]) expect(state.avatars[p]).toBeUndefined();
+    expect(urlOf(P1)).toBe(storageAvatarUrl(FAKE_STORAGE_ORIGIN, P1, 'webp', NOW));
+
+    expect(await cleanupAvatars(depsOver(fakeStore(), dayOf('f', at)), dayOf('f', at))).toEqual({ removed: 1, failed: 0 });
+    expect(state.avatars[otherShard]).toBeUndefined();
+  });
+
+  it('a removal that fails is counted and keeps the URL; pages stop at the budget but the first of each part runs', async () => {
+    const at = dayOf('0', NOW);
+    profile(P2, 'webp', { banned: true });
+    avatar(P2, 'webp', at, 0);
+    for (let i = 0; i < CLEANUP_BATCH + 10; i++) avatar(`0${String(i).padStart(7, '0')}-1111-4111-8111-111111111111`, 'webp', at, 2 * ORPHAN_AGE_MS);
+    let t = at + ORPHAN_BUDGET_MS;
+    class Failing extends FakeServerStore {
+      override removeAvatars(paths: readonly string[]): Promise<string[]> {
+        return super.removeAvatars(paths.filter((p) => !p.startsWith(P2) && !p.startsWith('00000000')));
+      }
+      override async listAvatars(prefix: string, cursor: string | null, limit: number) {
+        t += 1000;
+        return super.listAvatars(prefix, cursor, limit);
+      }
+    }
+    const store = new Failing(
+      () => state,
+      (s) => void (state = s),
+    );
+    const list = vi.spyOn(store, 'listAvatars');
+    expect(await cleanupAvatars({ ...depsOver(store, at), now: () => t }, at)).toEqual({ removed: CLEANUP_BATCH - 1, failed: 2 });
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(urlOf(P2)).toBe(storageAvatarUrl(FAKE_STORAGE_ORIGIN, P2, 'webp', NOW));
+  });
+});
+
 describe('cleanupSubmissions', () => {
   const submission = (daysAgo: number, detail: unknown = null) =>
     state.submissions.push({ ticketId: crypto.randomUUID(), userId: ME, runId: crypto.randomUUID(), at: NOW - daysAgo * DAY_MS, claimedAt: 0, outcome: null, detail });
@@ -390,8 +499,8 @@ describe('the scheduled function', () => {
     deps = depsOver(fakeStore(), NOW);
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     const on = await scheduled();
-    expect([on.status, await on.json()]).toEqual([200, { removed: 1, failed: 0, banners: { removed: 0, failed: 0 }, submissions: 0 }]);
-    expect(log).toHaveBeenCalledWith('cleanup-logs', '{"removed":1,"failed":0,"banners":{"removed":0,"failed":0},"submissions":0}');
+    expect([on.status, await on.json()]).toEqual([200, { removed: 1, failed: 0, banners: { removed: 0, failed: 0 }, avatars: { removed: 0, failed: 0 }, submissions: 0 }]);
+    expect(log).toHaveBeenCalledWith('cleanup-logs', '{"removed":1,"failed":0,"banners":{"removed":0,"failed":0},"avatars":{"removed":0,"failed":0},"submissions":0}');
     log.mockRestore();
     expect(stored(stale)).toBe(false);
   });
@@ -401,14 +510,16 @@ describe('the scheduled function', () => {
     const store = fakeStore();
     vi.spyOn(store, 'staleLogs').mockRejectedValue(new Error('down'));
     vi.spyOn(store, 'hiddenBanners').mockRejectedValue(new Error('down'));
+    vi.spyOn(store, 'hiddenAvatars').mockRejectedValue(new Error('down'));
     const prune = vi.spyOn(store, 'pruneSubmissions');
     deps = depsOver(store, NOW);
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
     const res = await scheduled();
-    expect(await res.json()).toEqual({ logs: 'error', banners: 'error', submissions: 0 });
+    expect(await res.json()).toEqual({ logs: 'error', banners: 'error', avatars: 'error', submissions: 0 });
     expect(prune).toHaveBeenCalled();
     expect(err).toHaveBeenCalledWith('cleanup-logs', 'logs', 'down');
+    expect(err).toHaveBeenCalledWith('cleanup-logs', 'avatars', 'down');
     log.mockRestore();
     err.mockRestore();
   });

@@ -16,10 +16,19 @@ export const PROVIDER_USERS: Readonly<Record<Provider, string>> = {
 export interface FakeRun extends RunRow { userId: string; hidden: boolean; updatedAt: string }
 
 /**
+ * The origin the fake's storage avatars are written under, as a Supabase project's URL would be:
+ * avatar_url holds a storage-shaped URL (isStorageAvatar of this origin) as the database does, and
+ * the fake's reads give the stored file (FakeState.avatars) as a `data:` URL in its place.
+ */
+export const FAKE_STORAGE_ORIGIN = 'https://fakefakefakefakefake.supabase.co';
+
+/**
  * A profile as the database row holds it: `bannerHidden` is the owner's moderation flag for a custom
  * banner (banner_hidden), absent is false; `bannerStamp` the custom banner the server last wrote
  * (banner_ext and banner_at), absent is none; the rest the banner rate limit's columns. The file itself
- * lives in FakeState.banners.
+ * lives in FakeState.banners. `avatarHidden` and the avatar slot's columns are the avatar's
+ * (avatar_hidden, avatar_busy_until, avatar_day, avatar_day_count), absent false and free; a custom
+ * avatar is `avatarUrl` pointing at its file in FakeState.avatars.
  */
 export type StoredProfile = Omit<OwnProfile, 'bannerUpload' | 'bannerHidden'> & {
   banned: boolean;
@@ -29,14 +38,22 @@ export type StoredProfile = Omit<OwnProfile, 'bannerUpload' | 'bannerHidden'> & 
   bannerBusyUntil?: number;
   bannerDay?: string;
   bannerDayCount?: number;
+  avatarHidden?: boolean;
+  avatarBusyUntil?: number;
+  avatarDay?: string;
+  avatarDayCount?: number;
 };
 
 /** A stored custom banner (the bucket's object, which only the server writes): its content type, its bytes as base64, and when it was written (the fake's clock, ms). */
 export interface FakeBanner { type: string; data: string; at: number }
 
+/** A stored custom avatar, as FakeBanner: its content type, its bytes as base64, and when it was written. */
+export interface FakeAvatar { type: string; data: string; at: number }
+
 export interface FakeState {
   /** The signed-in user's id. */
   session: string | null;
+  /** Auth users: `avatarUrl` is the provider's picture in their metadata (which a player can write). */
   users: { id: string; avatarUrl: string | null }[];
   profiles: StoredProfile[];
   runs: FakeRun[];
@@ -47,6 +64,8 @@ export interface FakeState {
   logsAt: Record<string, number>;
   /** The banners bucket: path (`<user id>/banner.<ext>`) → the object. */
   banners: Record<string, FakeBanner>;
+  /** The avatars bucket: path (`<user id>/avatar.<ext>`) → the object. */
+  avatars: Record<string, FakeAvatar>;
   /** The database's submissions, `at` and `claimedAt` (the pending claim's lease start) in ms. */
   submissions: { ticketId: string; userId: string; runId: string; at: number; claimedAt: number; outcome: SubmitResult | null; detail: unknown }[];
   /** Refused ticket reuses (the database's ticket_reuses), `at` in ms: they count toward the submission limits. */
@@ -70,7 +89,7 @@ export interface FakeState {
 }
 
 export function emptyState(): FakeState {
-  return { session: null, users: [], profiles: [], runs: [], docs: [], logs: {}, logsAt: {}, banners: {}, submissions: [], reuses: [], mints: [], offline: false, delayMs: 0, skewMs: 0, pageCap: 1000, failing: [] };
+  return { session: null, users: [], profiles: [], runs: [], docs: [], logs: {}, logsAt: {}, banners: {}, avatars: {}, submissions: [], reuses: [], mints: [], offline: false, delayMs: 0, skewMs: 0, pageCap: 1000, failing: [] };
 }
 
 // The board rule over the state, which the fake's reads and its server store (server.ts) share.

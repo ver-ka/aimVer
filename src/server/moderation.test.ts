@@ -1,7 +1,9 @@
-// scripts/banner.mts (npm run banner:hide / banner:unhide) against a stubbed network: supabase-js
-// builds the real requests as the service role, and a fake fetch answers them.
+// scripts/banner.mts (npm run banner:hide / banner:unhide) and scripts/avatar.mts (avatar:hide /
+// avatar:unhide) against a stubbed network: supabase-js builds the real requests as the service role,
+// and a fake fetch answers them.
 
 import { describe, expect, it } from 'vitest';
+import { hideAvatar, unhideAvatar } from '../../scripts/avatar.mjs';
 import { hideBanner, unhideBanner } from '../../scripts/banner.mjs';
 import { serviceClient } from './supabase';
 
@@ -64,5 +66,50 @@ describe('banner:hide and banner:unhide', () => {
     expect(await hideBanner(dbDown.db, 'some_one')).toMatchObject({ ok: false, error: 'failed', detail: expect.stringMatching(/^profiles: /) });
     // The flag did not set: nothing was deleted either.
     expect(dbDown.sent.map((s) => s.method)).toEqual(['GET', 'PATCH']);
+  });
+});
+
+describe('avatar:hide and avatar:unhide', () => {
+  it('hide sets the flag and clears avatar_url in one update, then deletes both names, as the service role', async () => {
+    const { db, sent } = rig(ok);
+    expect(await hideAvatar(db, 'Some_One')).toEqual({ ok: true, userId: ME, removed: [`${ME}/avatar.webp`, `${ME}/avatar.jpg`] });
+    expect(sent.map((s) => [s.method, s.url.pathname])).toEqual([
+      ['GET', '/rest/v1/profiles'],
+      ['PATCH', '/rest/v1/profiles'],
+      ['DELETE', '/storage/v1/object/avatars'],
+    ]);
+    expect(sent[0].url.searchParams.get('handle')).toBe('eq.some_one');
+    expect([sent[1].url.searchParams.get('id'), JSON.parse(sent[1].body!)]).toEqual([`eq.${ME}`, { avatar_hidden: true, avatar_url: null }]);
+    expect(JSON.parse(sent[2].body!)).toEqual({ prefixes: [`${ME}/avatar.webp`, `${ME}/avatar.jpg`] });
+    for (const s of sent) expect(s.headers.get('apikey')).toBe(SECRET);
+  });
+
+  it('unhide clears the flag only', async () => {
+    const { db, sent } = rig(ok);
+    expect(await unhideAvatar(db, 'some_one')).toEqual({ ok: true, userId: ME, removed: [] });
+    expect(sent.map((s) => s.method)).toEqual(['GET', 'PATCH']);
+    expect(JSON.parse(sent[1].body!)).toEqual({ avatar_hidden: false });
+  });
+
+  it('a bad handle asks nothing; an unknown player is no_player; a failure says where, and a hidden flag stays set', async () => {
+    const { db, sent } = rig(ok);
+    for (const h of ['ab', '../x', 'a b c', '']) {
+      expect(await hideAvatar(db, h)).toEqual({ ok: false, error: 'bad_handle' });
+      expect(await unhideAvatar(db, h)).toEqual({ ok: false, error: 'bad_handle' });
+    }
+    expect(sent).toEqual([]);
+    const none = rig((s) => (s.method === 'GET' ? { status: 200, body: null } : { status: 500 }));
+    expect(await hideAvatar(none.db, 'nobody')).toEqual({ ok: false, error: 'no_player' });
+    expect(await unhideAvatar(none.db, 'nobody')).toEqual({ ok: false, error: 'no_player' });
+    expect(none.sent).toHaveLength(2);
+    const storageDown = rig((s) => (s.method === 'DELETE' ? { status: 500, body: { statusCode: '500', error: 'internal', message: 'down' } } : ok(s)));
+    expect(await hideAvatar(storageDown.db, 'some_one')).toMatchObject({ ok: false, error: 'failed', detail: expect.stringMatching(/^storage: .*hidden; run again/) });
+    const dbDown = rig((s) => (s.method === 'PATCH' ? { status: 500, body: { code: 'XX000', message: 'down' } } : ok(s)));
+    expect(await hideAvatar(dbDown.db, 'some_one')).toMatchObject({ ok: false, error: 'failed', detail: expect.stringMatching(/^profiles: /) });
+    expect(dbDown.sent.map((s) => s.method)).toEqual(['GET', 'PATCH']);
+    expect(await unhideAvatar(dbDown.db, 'some_one')).toMatchObject({ ok: false, error: 'failed', detail: expect.stringMatching(/^profiles: /) });
+    const readDown = rig((s) => (s.method === 'GET' ? { status: 500, body: { code: 'XX000', message: 'down' } } : ok(s)));
+    expect(await hideAvatar(readDown.db, 'some_one')).toMatchObject({ ok: false, error: 'failed' });
+    expect(readDown.sent.map((s) => s.method)).toEqual(['GET']);
   });
 });

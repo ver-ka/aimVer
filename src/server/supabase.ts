@@ -1,14 +1,15 @@
 // The server's store over Supabase, as the service role (the secret key): the service_role functions
-// of the migrations through rpc, the submissions table for an outcome, the private logs bucket, and
-// the banners bucket for a deleted player's banner and the cleanup's orphans.
+// of the migrations through rpc, the submissions table for an outcome, the private logs bucket, the
+// banners and avatars buckets, and the auth admin API for a provider's picture and a deletion.
 // Server only: it holds a client with the secret key, so nothing the browser loads may import it
 // (secret.test.ts checks).
 
 import { createClient, isAuthRetryableFetchError, type SupabaseClient } from '@supabase/supabase-js';
 import type { RunRow, SubmitResult } from '../account/backend';
 import type { Board } from '../account/boards';
+import { AVATAR_BUCKET, avatarOfPath, avatarPaths, storageAvatarUrl } from '../account/avatarUpload';
 import { bannerFileOf, bannerPaths, type BannerFile } from '../account/bannerUpload';
-import { rowOfRun } from '../account/supabase/map';
+import { avatarOf, biggerTwimg, rowOfRun } from '../account/supabase/map';
 import type { ServerStore } from './store';
 
 const GUARD_ANSWERS = ['ok', 'done', 'pending', 'ticket_used', 'too_fast', 'daily_cap'] as const;
@@ -27,6 +28,9 @@ const RUNS_PAGE = 1000;
 /** Ids in one `in` filter of a profiles read or write, so its URL stays short. */
 const IDS_BATCH = 100;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** A PostgREST `like` pattern for an avatar_url in the avatars bucket (`*` is its `%`). */
+const STORAGE_AVATAR_LIKE = `*/storage/v1/object/public/${AVATAR_BUCKET}/*`;
+type Bucket = 'logs' | 'banners' | typeof AVATAR_BUCKET;
 
 /** A database error as an Error, its code kept. */
 class DbError extends Error {
@@ -50,7 +54,16 @@ async function data(call: string, q: PromiseLike<{ data: unknown; error: { code?
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
 export class SupabaseServerStore implements ServerStore {
-  constructor(private readonly db: SupabaseClient) {}
+  /** The project's origin, from its configured URL: the only one a storage avatar URL is written under. */
+  private readonly origin: string;
+
+  constructor(
+    private readonly db: SupabaseClient,
+    /** The project's URL (NEXT_PUBLIC_SUPABASE_URL). */
+    projectUrl: string,
+  ) {
+    this.origin = new URL(projectUrl).origin;
+  }
 
   /** The auth server checks the token (signature, expiry, a session not signed out); it is never decoded here. */
   async userOf(token: string): Promise<string | null> {
@@ -67,10 +80,11 @@ export class SupabaseServerStore implements ServerStore {
     return data.user?.id ?? null;
   }
 
-  async profileOf(userId: string): Promise<{ handle: string; banned: boolean; bannerHidden: boolean } | null> {
-    const row = (await data('profileOf', this.db.from('profiles').select('handle, banned, banner_hidden').eq('id', userId).maybeSingle())) as Record<string, unknown> | null;
-    return row && typeof row.handle === 'string' && typeof row.banned === 'boolean' && typeof row.banner_hidden === 'boolean'
-      ? { handle: row.handle, banned: row.banned, bannerHidden: row.banner_hidden }
+  async profileOf(userId: string): Promise<{ handle: string; banned: boolean; bannerHidden: boolean; avatarHidden: boolean } | null> {
+    const q = this.db.from('profiles').select('handle, banned, banner_hidden, avatar_hidden').eq('id', userId).maybeSingle();
+    const row = (await data('profileOf', q)) as Record<string, unknown> | null;
+    return row && typeof row.handle === 'string' && typeof row.banned === 'boolean' && typeof row.banner_hidden === 'boolean' && typeof row.avatar_hidden === 'boolean'
+      ? { handle: row.handle, banned: row.banned, bannerHidden: row.banner_hidden, avatarHidden: row.avatar_hidden }
       : null;
   }
 
@@ -141,14 +155,16 @@ export class SupabaseServerStore implements ServerStore {
   }
 
   /**
-   * The player's banner and every object under their folder of the logs bucket first (a log no run
-   * names included), then the auth user, whose rows go by cascade. A banner or log that is not
-   * removed stops it before the user goes, so the player can try again; one an upload still on its
-   * way puts back after is an orphan for the cleanup (cleanup.ts).
+   * The player's banner, their avatar and every object under their folder of the logs bucket first (a
+   * log no run names included), then the auth user, whose rows go by cascade. A banner, avatar or log
+   * that is not removed stops it before the user goes, so the player can try again; one an upload
+   * still on its way puts back after is an orphan for the cleanup (cleanup.ts).
    */
   async deleteUser(userId: string): Promise<boolean> {
     const banners = bannerPaths(userId);
     if ((await this.removeBanners(banners)).length !== banners.length) throw new DbError('deleteUser', '', 'a banner was not removed');
+    const avatars = avatarPaths(userId);
+    if ((await this.removeAvatars(avatars)).length !== avatars.length) throw new DbError('deleteUser', '', 'an avatar was not removed');
     const paths: string[] = [];
     let cursor: string | null = null;
     do {
@@ -190,7 +206,12 @@ export class SupabaseServerStore implements ServerStore {
     return this.removeFrom('banners', paths);
   }
 
-  private async removeFrom(bucket: 'logs' | 'banners', paths: readonly string[]): Promise<string[]> {
+  /** As removeLogs, in the avatars bucket. */
+  async removeAvatars(paths: readonly string[]): Promise<string[]> {
+    return this.removeFrom(AVATAR_BUCKET, paths);
+  }
+
+  private async removeFrom(bucket: Bucket, paths: readonly string[]): Promise<string[]> {
     if (paths.length === 0) return [];
     const { error } = await this.db.storage.from(bucket).remove([...paths]);
     return error === null ? [...paths] : [];
@@ -211,8 +232,13 @@ export class SupabaseServerStore implements ServerStore {
     return { banners: objects, next };
   }
 
+  async listAvatars(prefix: string, cursor: string | null, limit: number): Promise<{ avatars: { path: string; at: number }[]; next: string | null }> {
+    const { objects, next } = await this.listBucket(AVATAR_BUCKET, prefix, cursor, limit);
+    return { avatars: objects, next };
+  }
+
   /** list-v2, flat (no folders). */
-  private async listBucket(bucket: 'logs' | 'banners', prefix: string, cursor: string | null, limit: number): Promise<{ objects: { path: string; at: number }[]; next: string | null }> {
+  private async listBucket(bucket: Bucket, prefix: string, cursor: string | null, limit: number): Promise<{ objects: { path: string; at: number }[]; next: string | null }> {
     const { data, error } = await this.db.storage
       .from(bucket)
       .listV2({ prefix, limit, sortBy: { column: 'name', order: 'asc' }, ...(cursor === null ? {} : { cursor }) });
@@ -274,6 +300,74 @@ export class SupabaseServerStore implements ServerStore {
     return (rows as { id?: unknown }[]).flatMap((r) => (typeof r.id === 'string' ? [r.id] : []));
   }
 
+  async claimAvatar(userId: string, upload: boolean): Promise<'ok' | 'too_fast' | 'no_profile'> {
+    const answer = await data('avatar_claim', this.db.rpc('avatar_claim', { p_user: userId, p_upload: upload }));
+    if (answer === 'ok' || answer === 'too_fast' || answer === 'no_profile') return answer;
+    throw new DbError('avatar_claim', '', `unexpected answer ${JSON.stringify(answer)}`);
+  }
+
+  /** Cached 300 s: a hidden avatar's file may be served from a cache that long after it goes. */
+  async putAvatar(path: string, bytes: Uint8Array, type: string): Promise<boolean> {
+    const { error } = await this.db.storage.from(AVATAR_BUCKET).upload(path, bytes, { upsert: true, contentType: type, cacheControl: '300' });
+    return error === null;
+  }
+
+  /** Built from this project's origin and the path's id and extension alone; a path that is no avatar's throws. */
+  avatarPublicUrl(path: string, v: number): string {
+    const of = avatarOfPath(path);
+    if (of === null) throw new Error(`avatarPublicUrl: no avatar's path: ${JSON.stringify(path)}`);
+    return storageAvatarUrl(this.origin, of.userId, of.ext, v);
+  }
+
+  async setAvatarUrl(userId: string, url: string | null): Promise<boolean> {
+    const rows = await data('setAvatarUrl', this.db.from('profiles').update({ avatar_url: url }).eq('id', userId).select('id'));
+    return Array.isArray(rows) && rows.length > 0;
+  }
+
+  /**
+   * user_metadata.avatar_url of the auth user, read with the service role, X's `_normal` picture
+   * upgraded and held to the providers' hosts as the client's sessionUserOf does (avatarOf with no
+   * storage origin): the player can write their metadata, so a storage URL, of any project, is none.
+   */
+  async providerAvatar(userId: string): Promise<string | null> {
+    const { data: got, error } = await this.db.auth.admin.getUserById(userId);
+    if (error) {
+      if (error.status === 404) return null;
+      throw error;
+    }
+    const meta: unknown = got.user?.user_metadata;
+    const url = typeof meta === 'object' && meta !== null ? (meta as Record<string, unknown>).avatar_url : undefined;
+    return avatarOf(biggerTwimg(url));
+  }
+
+  /** In batches of IDS_BATCH; an id that is no UUID has none. */
+  async avatarUrlsOf(userIds: readonly string[]): Promise<{ userId: string; url: string | null }[]> {
+    const ids = [...new Set(userIds.filter((id) => UUID.test(id)))];
+    const out: { userId: string; url: string | null }[] = [];
+    for (let i = 0; i < ids.length; i += IDS_BATCH) {
+      const rows = await data('avatarUrlsOf', this.db.from('profiles').select('id, avatar_url').in('id', ids.slice(i, i + IDS_BATCH)));
+      if (!Array.isArray(rows)) throw new DbError('avatarUrlsOf', '', 'an answer that is no list of profiles');
+      for (const r of rows as Record<string, unknown>[]) {
+        if (typeof r.id === 'string') out.push({ userId: r.id, url: typeof r.avatar_url === 'string' ? r.avatar_url : null });
+      }
+    }
+    return out;
+  }
+
+  async hiddenAvatars(limit: number): Promise<string[]> {
+    const q = this.db.from('profiles').select('id').like('avatar_url', STORAGE_AVATAR_LIKE).or('banned.is.true,avatar_hidden.is.true').order('id').limit(limit);
+    const rows = await data('hiddenAvatars', q);
+    if (!Array.isArray(rows)) throw new DbError('hiddenAvatars', '', 'an answer that is no list of profiles');
+    return (rows as { id?: unknown }[]).flatMap((r) => (typeof r.id === 'string' ? [r.id] : []));
+  }
+
+  /** Only a storage avatar is cleared: a provider's picture set since stays. */
+  async clearAvatarUrls(userIds: readonly string[]): Promise<void> {
+    for (let i = 0; i < userIds.length; i += IDS_BATCH) {
+      await data('clearAvatarUrls', this.db.from('profiles').update({ avatar_url: null }).in('id', userIds.slice(i, i + IDS_BATCH)).like('avatar_url', STORAGE_AVATAR_LIKE));
+    }
+  }
+
   /**
    * The log paths of the runs of every user from the paths' lowest user id to their highest (the
    * primary key's range, so a page of the bucket in path order is one read), in pages by key. Only
@@ -309,5 +403,5 @@ export function serviceClient(url: string, secretKey: string, fetchImpl?: typeof
 }
 
 export function supabaseServerStore(url: string, secretKey: string): ServerStore {
-  return new SupabaseServerStore(serviceClient(url, secretKey));
+  return new SupabaseServerStore(serviceClient(url, secretKey), url);
 }

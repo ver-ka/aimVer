@@ -14,7 +14,7 @@ const AT = '2026-12-01T00:00:00.000Z';
 let state: FakeState;
 let deps: ServerDeps;
 
-/** A player with a profile, a run with its log, a stray log, every kind of doc, a submission, a ticket mint and a reuse. */
+/** A player with a profile, a run with its log, a stray log, both avatar files, every kind of doc, a submission, a ticket mint and a reuse. */
 function player(id: string, handle: string): void {
   state.users.push({ id, avatarUrl: null });
   state.profiles.push({
@@ -64,6 +64,7 @@ function player(id: string, handle: string): void {
   });
   state.logs[path] = 'AA==';
   state.logs[logPath(id, crypto.randomUUID())] = 'AA==';
+  for (const ext of ['webp', 'jpg']) state.avatars[`${id}/avatar.${ext}`] = { type: 'image/webp', data: 'AA==', at: 0 };
   for (const kind of ['settings', 'finder', 'preset', 'playlist'] as const) {
     state.docs.push({ userId: id, kind, id: `${kind}-1`, data: {}, changedAt: AT, deleted: false, updatedAt: AT });
   }
@@ -84,6 +85,7 @@ function of(s: FakeState, id: string) {
     mints: mine(s.mints),
     reuses: mine(s.reuses),
     logs: Object.keys(s.logs).filter((p) => p.startsWith(`${id}/`)),
+    avatars: Object.keys(s.avatars).filter((p) => p.startsWith(`${id}/`)),
   };
 }
 
@@ -105,11 +107,12 @@ describe('handleDelete', () => {
     expect(state).toEqual(before);
   });
 
-  it("deletes the player's profile, runs, docs, submissions, mints and logs; the other player's all stay", async () => {
+  it("deletes the player's profile, runs, docs, submissions, mints, logs and avatar files; the other player's all stay", async () => {
     const theirs = structuredClone(of(state, THEM));
     expect(of(state, ME).logs).toHaveLength(2);
+    expect(of(state, ME).avatars).toHaveLength(2);
     expect(await handleDelete(deps, ME)).toEqual({ status: 200, body: { deleted: true } });
-    expect(of(state, ME)).toEqual({ users: [], profiles: [], runs: [], docs: [], submissions: [], mints: [], reuses: [], logs: [] });
+    expect(of(state, ME)).toEqual({ users: [], profiles: [], runs: [], docs: [], submissions: [], mints: [], reuses: [], logs: [], avatars: [] });
     expect(of(state, THEM)).toEqual(theirs);
     // The user is gone, so the token is no user's now.
     expect(await handleDelete(deps, ME)).toEqual({ status: 401, body: { error: 'unauthorised' } });
@@ -135,7 +138,7 @@ describe("the fake backend's deleteAccount", () => {
     expect(await b.session()).toBeNull();
     expect(seen).toEqual([null]);
     const s = b.control.get();
-    expect(of(s, ME)).toEqual({ users: [], profiles: [], runs: [], docs: [], submissions: [], mints: [], reuses: [], logs: [] });
+    expect(of(s, ME)).toEqual({ users: [], profiles: [], runs: [], docs: [], submissions: [], mints: [], reuses: [], logs: [], avatars: [] });
     expect(of(s, THEM)).toEqual(of(state, THEM));
 
     // Signed out, there is nothing to delete.

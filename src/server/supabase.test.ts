@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { RULES_VERSION } from '../sim';
 import type { RunSummary } from '../store';
+import { isStorageAvatar } from '../account/avatarUpload';
 import { SupabaseServerStore, serviceClient } from './supabase';
 
 const URL_ = 'https://test.supabase.co';
@@ -29,7 +30,7 @@ function rig(answer: (s: Sent) => Answer) {
     if (s.url.pathname.startsWith('/auth/v1/')) headers['x-supabase-api-version'] = '2024-01-01';
     return new Response(a.body === undefined ? null : JSON.stringify(a.body), { status: a.status, headers });
   };
-  return { store: new SupabaseServerStore(serviceClient(URL_, SECRET, fetchImpl)), sent };
+  return { store: new SupabaseServerStore(serviceClient(URL_, SECRET, fetchImpl), URL_), sent };
 }
 
 const pgError = (code: string, message: string) => ({ code, message, details: null, hint: null });
@@ -71,11 +72,11 @@ describe('supabase server store', () => {
     await expect(store.userOf('tok')).rejects.toMatchObject({ name: 'AuthRetryableFetchError' });
   });
 
-  it('profileOf reads the handle, the banned flag and the banner\'s hidden flag', async () => {
-    let body: unknown = { handle: 'me_1', banned: false, banner_hidden: true };
+  it('profileOf reads the handle, the banned flag and the banner\'s and avatar\'s hidden flags', async () => {
+    let body: unknown = { handle: 'me_1', banned: false, banner_hidden: true, avatar_hidden: false };
     const { store, sent } = rig(() => ({ status: 200, body }));
-    expect(await store.profileOf(ME)).toEqual({ handle: 'me_1', banned: false, bannerHidden: true });
-    expect(sent[0].url.searchParams.get('select')).toBe('handle,banned,banner_hidden');
+    expect(await store.profileOf(ME)).toEqual({ handle: 'me_1', banned: false, bannerHidden: true, avatarHidden: false });
+    expect(sent[0].url.searchParams.get('select')).toBe('handle,banned,banner_hidden,avatar_hidden');
     expect(sent[0].url.pathname).toBe('/rest/v1/profiles');
     expect(sent[0].url.searchParams.get('id')).toBe(`eq.${ME}`);
     expect(sent[0].headers.get('apikey')).toBe(SECRET);
@@ -367,14 +368,17 @@ describe('supabase server store', () => {
     await expect(odd.logsInUse([mine])).rejects.toThrow('logsInUse');
   });
 
-  it('deleteUser removes the player\'s banner and every log under them, then the auth user; false when the user is gone', async () => {
+  it('deleteUser removes the player\'s banner, avatar and every log under them, then the auth user; false when the user is gone', async () => {
     const paths = [`${ME}/${RUN}.avl.gz`, `${ME}/${TICKET}.avl.gz`];
     const banners = [`${ME}/banner.png`, `${ME}/banner.jpg`, `${ME}/banner.webp`];
+    const avatars = [`${ME}/avatar.webp`, `${ME}/avatar.jpg`];
     let authStatus = 200;
     let removeStatus = 200;
     let bannerStatus = 200;
+    let avatarStatus = 200;
     const { store, sent } = rig((s) => {
       if (s.url.pathname === '/storage/v1/object/banners') return { status: bannerStatus, body: bannerStatus === 200 ? [] : { statusCode: '500', error: 'internal', message: 'down' } };
+      if (s.url.pathname === '/storage/v1/object/avatars') return { status: avatarStatus, body: avatarStatus === 200 ? [] : { statusCode: '500', error: 'internal', message: 'down' } };
       if (s.url.pathname === '/storage/v1/object/list-v2/logs') {
         const objects = paths.map((name) => ({ name, id: name, created_at: '2026-12-01T00:00:00.000Z', updated_at: '2026-12-01T00:00:00.000Z', last_accessed_at: '2026-12-01T00:00:00.000Z', metadata: null }));
         return { status: 200, body: { hasNext: false, folders: [], objects } };
@@ -384,15 +388,16 @@ describe('supabase server store', () => {
     });
     expect(await store.deleteUser(ME)).toBe(true);
     expect([sent[0].method, sent[0].url.pathname, json(sent[0])]).toEqual(['DELETE', '/storage/v1/object/banners', { prefixes: banners }]);
-    expect(json(sent[1])).toMatchObject({ prefix: `${ME}/` });
-    expect([sent[2].method, sent[2].url.pathname, json(sent[2])]).toEqual(['DELETE', '/storage/v1/object/logs', { prefixes: paths }]);
+    expect([sent[1].method, sent[1].url.pathname, json(sent[1])]).toEqual(['DELETE', '/storage/v1/object/avatars', { prefixes: avatars }]);
+    expect(json(sent[2])).toMatchObject({ prefix: `${ME}/` });
+    expect([sent[3].method, sent[3].url.pathname, json(sent[3])]).toEqual(['DELETE', '/storage/v1/object/logs', { prefixes: paths }]);
     // auth-js reads the user before it deletes it (supabase-js issue 2751); nothing of it is kept.
-    expect(sent.slice(3).map((s) => [s.method, s.url.pathname])).toEqual([
+    expect(sent.slice(4).map((s) => [s.method, s.url.pathname])).toEqual([
       ['GET', `/auth/v1/admin/users/${ME}`],
       ['DELETE', `/auth/v1/admin/users/${ME}`],
     ]);
-    expect(json(sent[4])).toEqual({ should_soft_delete: false });
-    expect(sent[4].headers.get('authorization')).toBe(`Bearer ${SECRET}`);
+    expect(json(sent[5])).toEqual({ should_soft_delete: false });
+    expect(sent[5].headers.get('authorization')).toBe(`Bearer ${SECRET}`);
 
     authStatus = 404;
     expect(await store.deleteUser(ME)).toBe(false);
@@ -402,14 +407,155 @@ describe('supabase server store', () => {
     authStatus = 200;
     const before = sent.length;
     await expect(store.deleteUser(ME)).rejects.toThrow('deleteUser');
-    expect(sent.slice(before).map((s) => s.url.pathname)).toEqual(['/storage/v1/object/banners', '/storage/v1/object/list-v2/logs', '/storage/v1/object/logs']);
+    expect(sent.slice(before).map((s) => s.url.pathname)).toEqual(['/storage/v1/object/banners', '/storage/v1/object/avatars', '/storage/v1/object/list-v2/logs', '/storage/v1/object/logs']);
+
+    // An avatar that could not be removed stops it before the logs or the user.
+    removeStatus = 200;
+    avatarStatus = 500;
+    const mid = sent.length;
+    await expect(store.deleteUser(ME)).rejects.toThrow('deleteUser');
+    expect(sent.slice(mid).map((s) => s.url.pathname)).toEqual(['/storage/v1/object/banners', '/storage/v1/object/avatars']);
 
     // A banner that could not be removed stops it before anything else.
-    removeStatus = 200;
+    avatarStatus = 200;
     bannerStatus = 500;
     const then = sent.length;
     await expect(store.deleteUser(ME)).rejects.toThrow('deleteUser');
     expect(sent.slice(then).map((s) => s.url.pathname)).toEqual(['/storage/v1/object/banners']);
   });
-});
 
+  it('claimAvatar is avatar_claim; an unknown answer throws', async () => {
+    let body: unknown = 'too_fast';
+    const { store, sent } = rig(() => ({ status: 200, body }));
+    expect(await store.claimAvatar(ME, true)).toBe('too_fast');
+    expect([sent[0].url.pathname, json(sent[0])]).toEqual(['/rest/v1/rpc/avatar_claim', { p_user: ME, p_upload: true }]);
+    for (const a of ['ok', 'no_profile'] as const) {
+      body = a;
+      expect(await store.claimAvatar(ME, false)).toBe(a);
+    }
+    expect(json(sent[2])).toEqual({ p_user: ME, p_upload: false });
+    body = 'maybe';
+    await expect(store.claimAvatar(ME, true)).rejects.toThrow('avatar_claim');
+  });
+
+  it('putAvatar upserts into the avatars bucket as the type given, cached 300 s; listAvatars and removeAvatars page and delete it', async () => {
+    const object = { name: `${ME}/avatar.webp`, id: 'x', created_at: '2026-12-01T00:00:00.000Z', updated_at: '2026-12-01T02:00:00.000Z', last_accessed_at: null, metadata: null };
+    const { store, sent } = rig((s) => {
+      if (s.method === 'DELETE') return { status: 200, body: [] };
+      if (s.url.pathname.startsWith('/storage/v1/object/list-v2/')) return { status: 200, body: { hasNext: false, folders: [], objects: [object] } };
+      return { status: 200, body: { Id: 'x', Key: 'k' } };
+    });
+    expect(await store.putAvatar(`${ME}/avatar.webp`, new Uint8Array([1, 2, 3]), 'image/webp')).toBe(true);
+    expect([sent[0].method, sent[0].url.pathname, sent[0].headers.get('x-upsert'), sent[0].headers.get('content-type'), sent[0].headers.get('cache-control')]).toEqual([
+      'POST',
+      `/storage/v1/object/avatars/${ME}/avatar.webp`,
+      'true',
+      'image/webp',
+      'max-age=300',
+    ]);
+    expect(sent[0].headers.get('authorization')).toBe(`Bearer ${SECRET}`);
+    expect(await store.listAvatars('1', null, 500)).toEqual({ avatars: [{ path: `${ME}/avatar.webp`, at: Date.parse('2026-12-01T02:00:00.000Z') }], next: null });
+    expect([sent[1].url.pathname, json(sent[1])]).toEqual(['/storage/v1/object/list-v2/avatars', { prefix: '1', limit: 500, sortBy: { column: 'name', order: 'asc' } }]);
+    expect(await store.removeAvatars([`${ME}/avatar.webp`, `${ME}/avatar.jpg`])).toEqual([`${ME}/avatar.webp`, `${ME}/avatar.jpg`]);
+    expect([sent[2].method, sent[2].url.pathname, json(sent[2])]).toEqual(['DELETE', '/storage/v1/object/avatars', { prefixes: [`${ME}/avatar.webp`, `${ME}/avatar.jpg`] }]);
+    const { store: down } = rig(() => ({ status: 500, body: { statusCode: '500', error: 'internal', message: 'down' } }));
+    expect(await down.putAvatar(`${ME}/avatar.webp`, new Uint8Array([1]), 'image/webp')).toBe(false);
+    expect(await down.removeAvatars([`${ME}/avatar.webp`])).toEqual([]);
+    await expect(down.listAvatars('0', null, 500)).rejects.toThrow('list_avatars');
+  });
+
+  it('avatarPublicUrl is the file under this project\'s own origin, ?v= given; setAvatarUrl writes avatar_url', async () => {
+    let rows: unknown = [{ id: ME }];
+    const { store, sent } = rig(() => ({ status: 200, body: rows }));
+    const url = store.avatarPublicUrl(`${ME}/avatar.webp`, 1764849600123);
+    expect(url).toBe(`${URL_}/storage/v1/object/public/avatars/${ME}/avatar.webp?v=1764849600123`);
+    expect(isStorageAvatar(url, URL_)).toBe(true);
+    // Only an avatar's path has one.
+    expect(() => store.avatarPublicUrl(`${ME}/banner.png`, 1)).toThrow();
+    expect(() => store.avatarPublicUrl(`../${ME}/avatar.webp`, 1)).toThrow();
+    // The origin of the configured URL, whatever path it was given with.
+    const other = new SupabaseServerStore(serviceClient(URL_, SECRET, async () => new Response(null)), `${URL_}/`);
+    expect(other.avatarPublicUrl(`${ME}/avatar.jpg`, 2)).toBe(`${URL_}/storage/v1/object/public/avatars/${ME}/avatar.jpg?v=2`);
+
+    expect(await store.setAvatarUrl(ME, url)).toBe(true);
+    expect([sent[0].method, sent[0].url.pathname, sent[0].url.searchParams.get('id'), json(sent[0])]).toEqual(['PATCH', '/rest/v1/profiles', `eq.${ME}`, { avatar_url: url }]);
+    expect(await store.setAvatarUrl(ME, null)).toBe(true);
+    expect(json(sent[1])).toEqual({ avatar_url: null });
+    rows = [];
+    expect(await store.setAvatarUrl(ME, null)).toBe(false);
+  });
+
+  it('providerAvatar reads the auth user\'s metadata as the service role, X normalised as the client does', async () => {
+    let meta: unknown = { avatar_url: 'https://pbs.twimg.com/profile_images/1/me_normal.jpg' };
+    let status = 200;
+    const { store, sent } = rig(() =>
+      status === 200
+        ? { status, body: { id: ME, aud: 'authenticated', app_metadata: { provider: 'twitter' }, user_metadata: meta, created_at: '2026-01-01T00:00:00Z' } }
+        : { status, body: { code: status === 404 ? 'user_not_found' : 'unexpected_failure', msg: 'x' } },
+    );
+    expect(await store.providerAvatar(ME)).toBe('https://pbs.twimg.com/profile_images/1/me_400x400.jpg');
+    expect([sent[0].method, sent[0].url.pathname, sent[0].headers.get('authorization')]).toEqual(['GET', `/auth/v1/admin/users/${ME}`, `Bearer ${SECRET}`]);
+    meta = { avatar_url: 'https://cdn.discordapp.com/avatars/1/abc.png' };
+    expect(await store.providerAvatar(ME)).toBe('https://cdn.discordapp.com/avatars/1/abc.png');
+    meta = { avatar_url: 'https://lh3.googleusercontent.com/a/xyz=s96-c' };
+    expect(await store.providerAvatar(ME)).toBe('https://lh3.googleusercontent.com/a/xyz=s96-c');
+    for (const m of [{}, null, { avatar_url: 7 }, { picture: 'https://cdn.discordapp.com/avatars/1/abc.png' }]) {
+      meta = m;
+      expect(await store.providerAvatar(ME), JSON.stringify(m)).toBeNull();
+    }
+    status = 404;
+    expect(await store.providerAvatar(ME)).toBeNull();
+    status = 500;
+    await expect(store.providerAvatar(ME)).rejects.toMatchObject({ status: 500 });
+  });
+
+  it('providerAvatar refuses a storage URL on any project, this one included, and any host but the providers\': the player writes their own metadata', async () => {
+    let meta: unknown = null;
+    const { store } = rig(() => ({ status: 200, body: { id: ME, aud: 'authenticated', app_metadata: {}, user_metadata: meta, created_at: '2026-01-01T00:00:00Z' } }));
+    for (const forged of [
+      `https://zzzzzzzzzzzzzzzzzzzz.supabase.co/storage/v1/object/public/avatars/${ME}/x.webp`,
+      `https://zzzzzzzzzzzzzzzzzzzz.supabase.co/storage/v1/object/public/avatars/${ME}/avatar.webp?v=1`,
+      `${URL_}/storage/v1/object/public/avatars/${ME}/avatar.webp?v=1`,
+      'https://evil.example/me.png',
+      'https://cdn.discordapp.com.evil.example/a.png',
+      'https://user@cdn.discordapp.com/a.png',
+      'https://cdn.discordapp.com:8443/a.png',
+      'http://cdn.discordapp.com/a.png',
+      'data:image/png;base64,AAAA',
+      'javascript:alert(1)',
+    ]) {
+      meta = { avatar_url: forged };
+      expect(await store.providerAvatar(ME), forged).toBeNull();
+    }
+  });
+
+  it('avatarUrlsOf reads avatar_url 100 ids at a time; hiddenAvatars and clearAvatarUrls touch only storage avatars', async () => {
+    const ids = Array.from({ length: 150 }, (_, i) => `${String(i).padStart(8, '0')}-1111-4111-8111-111111111111`);
+    const { store, sent } = rig((s) => {
+      if (s.method === 'PATCH') return { status: 204 };
+      if (s.url.searchParams.get('or')) return { status: 200, body: [{ id: ids[3] }, { id: 7 }] };
+      const asked = s.url.searchParams.get('id')!.slice(4, -1).split(',');
+      return { status: 200, body: asked.map((id, i) => ({ id, avatar_url: i % 2 === 0 ? `u${id}` : null })) };
+    });
+    const got = await store.avatarUrlsOf([...ids, 'nope', ids[0]]);
+    expect(got).toHaveLength(150);
+    expect(got[0]).toEqual({ userId: ids[0], url: `u${ids[0]}` });
+    expect(got[1]).toEqual({ userId: ids[1], url: null });
+    expect(sent.map((s) => [s.url.searchParams.get('select'), s.url.searchParams.get('id')!.split(',').length])).toEqual([
+      ['id,avatar_url', 100],
+      ['id,avatar_url', 50],
+    ]);
+    expect(await store.hiddenAvatars(500)).toEqual([ids[3]]);
+    expect([sent[2].url.searchParams.get('or'), sent[2].url.searchParams.get('avatar_url'), sent[2].url.searchParams.get('limit'), sent[2].url.searchParams.get('order')]).toEqual([
+      '(banned.is.true,avatar_hidden.is.true)',
+      'like.*/storage/v1/object/public/avatars/*',
+      '500',
+      'id.asc',
+    ]);
+    await store.clearAvatarUrls(ids.slice(0, 120));
+    expect(sent.slice(3).map((s) => [s.method, s.url.searchParams.get('id')!.split(',').length, s.url.searchParams.get('avatar_url'), json(s)])).toEqual([
+      ['PATCH', 100, 'like.*/storage/v1/object/public/avatars/*', { avatar_url: null }],
+      ['PATCH', 20, 'like.*/storage/v1/object/public/avatars/*', { avatar_url: null }],
+    ]);
+  });
+});

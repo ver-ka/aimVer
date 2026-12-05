@@ -1,0 +1,190 @@
+import { describe, expect, it } from 'vitest';
+import {
+  AVATAR_BYTES_MAX,
+  AVATAR_ORIGINAL_BYTES_MAX,
+  AVATAR_TYPES,
+  avatarOfPath,
+  avatarOriginalRule,
+  avatarPath,
+  avatarPaths,
+  avatarRule,
+  checkAvatar,
+  isStorageAvatar,
+  squareCrop,
+  storageAvatarUrl,
+} from './avatarUpload';
+import { apngOf, encodesTo, jpegOf, pngOf, webpOf, webpXOf } from './testing';
+
+const UID = '0b8f1c2e-1d2a-4c3b-9e8f-0123456789ab';
+const ORIGIN = 'https://abcdefghijklmnopqrst.supabase.co';
+const blob = (b: Uint8Array | string, type = '') => new Blob([typeof b === 'string' ? b : new Uint8Array(b)], { type });
+
+describe('avatarRule: what the server stores', () => {
+  it('a 256 × 256 WebP or JPEG passes as its sniffed type', () => {
+    const webp = webpOf(256, 256);
+    expect(avatarRule(webp)).toEqual({ ext: 'webp', type: 'image/webp', bytes: webp });
+    expect(avatarRule(webpXOf(256, 256))).toMatchObject({ ext: 'webp', type: 'image/webp' });
+    const jpeg = jpegOf(256, 256);
+    expect(avatarRule(jpeg)).toEqual({ ext: 'jpg', type: 'image/jpeg', bytes: jpeg });
+    expect(AVATAR_TYPES).toEqual({ webp: 'image/webp', jpg: 'image/jpeg' });
+  });
+
+  it('a PNG, an animation, a GIF, an SVG, a cut header and an empty body are invalid', () => {
+    expect(avatarRule(pngOf(256, 256))).toBe('invalid');
+    expect(avatarRule(apngOf(256, 256))).toBe('invalid');
+    expect(avatarRule(webpXOf(256, 256, true))).toBe('invalid');
+    expect(avatarRule(blobBytes('GIF89a\x00\x01\x00\x01\x00\x00\x00\x00'))).toBe('invalid');
+    expect(avatarRule(blobBytes('<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"/>'))).toBe('invalid');
+    expect(avatarRule(webpOf(256, 256).subarray(0, 24))).toBe('invalid');
+    expect(avatarRule(new Uint8Array(0))).toBe('invalid');
+  });
+
+  it('any size but exactly 256 × 256 is invalid', () => {
+    for (const [w, h] of [
+      [255, 256],
+      [256, 255],
+      [257, 256],
+      [512, 512],
+      [256, 128],
+      [1, 1],
+    ]) {
+      expect(avatarRule(webpOf(w, h)), `${w}×${h}`).toBe('invalid');
+      expect(avatarRule(jpegOf(w, h)), `jpeg ${w}×${h}`).toBe('invalid');
+    }
+  });
+
+  it(`past ${AVATAR_BYTES_MAX} bytes is too large, before the header is read`, () => {
+    expect(avatarRule(webpOf(256, 256, AVATAR_BYTES_MAX))).toMatchObject({ ext: 'webp' });
+    expect(avatarRule(webpOf(256, 256, AVATAR_BYTES_MAX + 1))).toBe('too_large');
+    // No image at all, but too many bytes: the size answers first.
+    expect(avatarRule(new Uint8Array(AVATAR_BYTES_MAX + 1))).toBe('too_large');
+  });
+});
+
+/** A string's char codes as bytes. */
+function blobBytes(s: string): Uint8Array {
+  return new Uint8Array([...s].map((c) => c.charCodeAt(0)));
+}
+
+describe('avatarOriginalRule: the player\'s own file', () => {
+  it('png, jpeg or webp, animated or not, at most 8 MiB and 6000 px a side', () => {
+    expect(avatarOriginalRule(pngOf(300, 200))).toEqual({ width: 300, height: 200 });
+    expect(avatarOriginalRule(jpegOf(6000, 4000))).toEqual({ width: 6000, height: 4000 });
+    expect(avatarOriginalRule(webpXOf(6000, 6000, true))).toEqual({ width: 6000, height: 6000 });
+    expect(avatarOriginalRule(apngOf(100, 30))).toEqual({ width: 100, height: 30 });
+    expect(avatarOriginalRule(webpXOf(6001, 10))).toBe('too_large');
+    expect(avatarOriginalRule(jpegOf(10, 6001))).toBe('too_large');
+    expect(avatarOriginalRule(webpOf(10, 10, AVATAR_ORIGINAL_BYTES_MAX + 1))).toBe('too_large');
+    expect(avatarOriginalRule(webpOf(10, 10, AVATAR_ORIGINAL_BYTES_MAX))).toEqual({ width: 10, height: 10 });
+    expect(avatarOriginalRule(blobBytes('GIF89a\x10\x00\x10\x00\x00\x00\x00'))).toBe('invalid');
+    expect(avatarOriginalRule(pngOf(0, 10))).toBe('invalid');
+    expect(avatarOriginalRule(new Uint8Array(0))).toBe('invalid');
+  });
+});
+
+describe('squareCrop', () => {
+  it('the centred square of the shorter side', () => {
+    expect(squareCrop(400, 300)).toEqual({ sx: 50, sy: 0, side: 300 });
+    expect(squareCrop(300, 400)).toEqual({ sx: 0, sy: 50, side: 300 });
+    expect(squareCrop(256, 256)).toEqual({ sx: 0, sy: 0, side: 256 });
+    expect(squareCrop(301, 300)).toEqual({ sx: 0, sy: 0, side: 300 });
+  });
+});
+
+describe('checkAvatar', () => {
+  it('checks the player\'s file by its bytes, then sends what the re-encoding gives, held to the server\'s rule', async () => {
+    const encoded = webpOf(256, 256);
+    let given: Blob | null = null;
+    const encode = async (b: Blob) => ((given = b), encoded);
+    const original = jpegOf(4000, 3000);
+    expect(await checkAvatar(new File([new Uint8Array(original)], 'x.gif', { type: 'image/gif' }), encode)).toEqual({ ext: 'webp', type: 'image/webp', bytes: encoded });
+    expect(given!.type).toBe('image/jpeg');
+    expect(new Uint8Array(await given!.arrayBuffer())).toEqual(original);
+    // A JPEG where the browser writes no WebP.
+    expect(await checkAvatar(blob(pngOf(300, 200)), encodesTo(jpegOf(256, 256)))).toMatchObject({ ext: 'jpg', type: 'image/jpeg' });
+  });
+
+  it('refuses what the original rule or the server rule refuses, and what does not decode', async () => {
+    const encode = encodesTo(webpOf(256, 256));
+    expect(await checkAvatar(null, encode)).toBe('invalid');
+    expect(await checkAvatar(blob(new Uint8Array(0)), encode)).toBe('invalid');
+    expect(await checkAvatar(blob('GIF89a\x01\x00\x01\x00', 'image/png'), encode)).toBe('invalid');
+    expect(await checkAvatar(blob(webpXOf(6001, 10)), encode)).toBe('too_large');
+    expect(await checkAvatar(blob(pngOf(10, 10)), encodesTo(null))).toBe('invalid');
+    expect(await checkAvatar(blob(pngOf(10, 10)), encodesTo(webpOf(255, 256)))).toBe('invalid');
+    expect(await checkAvatar(blob(pngOf(10, 10)), encodesTo(pngOf(256, 256)))).toBe('invalid');
+    expect(await checkAvatar(blob(pngOf(10, 10)), encodesTo(webpOf(256, 256, AVATAR_BYTES_MAX + 1)))).toBe('too_large');
+  });
+
+  it('a file past 8 MiB is too large before its bytes are read', async () => {
+    const big = blob(webpOf(10, 10, AVATAR_ORIGINAL_BYTES_MAX + 1));
+    let read = false;
+    Object.defineProperty(big, 'arrayBuffer', { value: () => ((read = true), Promise.reject(new Error('read'))) });
+    expect(await checkAvatar(big, encodesTo(webpOf(256, 256)))).toBe('too_large');
+    expect(read).toBe(false);
+  });
+});
+
+describe('avatar paths', () => {
+  it('one name a type under the player\'s id, read back; anything else is no avatar\'s', () => {
+    expect(avatarPath(UID, 'webp')).toBe(`${UID}/avatar.webp`);
+    expect(avatarPaths(UID)).toEqual([`${UID}/avatar.webp`, `${UID}/avatar.jpg`]);
+    for (const p of avatarPaths(UID)) expect(avatarPath(avatarOfPath(p)!.userId, avatarOfPath(p)!.ext)).toBe(p);
+    for (const p of [
+      `${UID}/avatar.png`,
+      `${UID}/banner.webp`,
+      `${UID}/avatar.webp.png`,
+      `../${UID}/avatar.webp`,
+      `${UID}/../avatar.webp`,
+      `x/${UID}/avatar.webp`,
+      `${UID.toUpperCase()}/avatar.webp`,
+      `${UID}/avatar.jpeg`,
+      'avatar.webp',
+      '',
+    ]) {
+      expect(avatarOfPath(p), p).toBeNull();
+    }
+  });
+});
+
+describe('storageAvatarUrl and isStorageAvatar', () => {
+  it('the public URL of the file under the project\'s origin, ?v= its upload time', () => {
+    const url = storageAvatarUrl(ORIGIN, UID, 'webp', 1764849600123);
+    expect(url).toBe(`${ORIGIN}/storage/v1/object/public/avatars/${UID}/avatar.webp?v=1764849600123`);
+    expect(isStorageAvatar(url, ORIGIN)).toBe(true);
+    expect(isStorageAvatar(storageAvatarUrl(ORIGIN, UID, 'jpg', 1), ORIGIN)).toBe(true);
+    // The origin as configured, with a trailing slash.
+    expect(isStorageAvatar(url, `${ORIGIN}/`)).toBe(true);
+  });
+
+  it('refuses another host, another path, another type, a non-uuid, and anything after the version', () => {
+    const good = `${ORIGIN}/storage/v1/object/public/avatars/${UID}/avatar.webp?v=1`;
+    expect(isStorageAvatar(good, null)).toBe(false);
+    expect(isStorageAvatar(good, 'https://zzzzzzzzzzzzzzzzzzzz.supabase.co')).toBe(false);
+    expect(isStorageAvatar(good, 'not a url')).toBe(false);
+    for (const url of [
+      good.replace(ORIGIN, 'https://zzzzzzzzzzzzzzzzzzzz.supabase.co'),
+      good.replace(ORIGIN, 'http://abcdefghijklmnopqrst.supabase.co'),
+      good.replace(ORIGIN, `${ORIGIN}.evil.com`),
+      good.replace('https://', 'https://user@'),
+      good.replace('.supabase.co', '.supabase.co:444'),
+      good.replace('avatar.webp', 'avatar.png'),
+      good.replace('avatar.webp', 'banner.webp'),
+      good.replace('/avatars/', '/banners/'),
+      good.replace(UID, 'not-a-uuid'),
+      good.replace(UID, UID.toUpperCase()),
+      good.replace(UID, `${UID}/..`),
+      `${good}&x`,
+      `${good}#x`,
+      good.replace('?v=1', '?v=1x'),
+      good.replace('?v=1', '?v='),
+      good.replace('?v=1', '?v=1234567890123456'),
+      good.replace('?v=1', ''),
+      good.replace('?v=1', '?w=1'),
+      ` ${good}`,
+      `${good}\n`,
+    ]) {
+      expect(isStorageAvatar(url, ORIGIN), url).toBe(false);
+    }
+  });
+});

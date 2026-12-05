@@ -45,7 +45,7 @@ export function avatarOf(v: unknown): string | null {
 }
 
 /** X hands out the 48 px `_normal` picture; the same file at `_400x400` is the one to show. */
-function biggerTwimg(v: unknown): unknown {
+export function biggerTwimg(v: unknown): unknown {
   return str(v) ? v.replace(/^(https:\/\/pbs\.twimg\.com\/[^?#]*)_normal(\.\w+)(?=$|[?#])/, '$1_400x400$2') : v;
 }
 

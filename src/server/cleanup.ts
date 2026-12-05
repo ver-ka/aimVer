@@ -6,9 +6,11 @@
 // its log's upload, or an account deleted while a submission was on its way, leaves behind.
 // The stale logs go a batch at a time while full batches come back, within STALE_BUDGET_MS.
 // cleanupBanners removes the custom banners of banned players and hidden ones, every day, and sweeps
-// the same shard of the banners bucket for files no player's banner stamp names. cleanupSubmissions
-// forgets old submissions (prune_submissions).
+// the same shard of the banners bucket for files no player's banner stamp names. cleanupAvatars does
+// the same for custom avatars, with avatar_url in place of the stamp. cleanupSubmissions forgets old
+// submissions (prune_submissions).
 
+import { AVATAR_BUCKET, avatarOfPath, avatarPaths } from '../account/avatarUpload';
 import { bannerOfPath, bannerPaths } from '../account/bannerUpload';
 import { periodStart } from '../account/periods';
 import type { ServerDeps } from './store';
@@ -118,6 +120,68 @@ export async function cleanupBanners(deps: ServerDeps, startedAt: number): Promi
       const orphans = old.filter((b) => stamps.get(b.userId) !== b.ext).map((b) => b.path);
       if (orphans.length > 0) {
         const n = (await store.removeBanners(orphans)).length;
+        removed += n;
+        failed += orphans.length - n;
+      }
+    }
+    if (next === null) break;
+    cursor = next;
+  }
+  return { removed, failed };
+}
+
+/** The bucket path a storage avatar URL names (its pathname past the bucket's), or null for any other URL. */
+function avatarPathOfUrl(url: string | null): string | null {
+  if (url === null) return null;
+  try {
+    const prefix = `/storage/v1/object/public/${AVATAR_BUCKET}/`;
+    const { pathname } = new URL(url);
+    return pathname.startsWith(prefix) ? pathname.slice(prefix.length) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The custom avatars, as cleanupBanners the banners: first every player whose avatar_url is a storage
+ * avatar and who is banned or whose avatar is hidden loses both files, then the URL, a batch at a
+ * time; then one shard of the bucket (orphanShard of `startedAt`) is swept for files no profile's
+ * avatar_url names (no profile, a provider's picture or none, a hidden player's whose removal failed,
+ * or the other extension, left by an upload whose removal failed), once ORPHAN_AGE_MS old (an upload
+ * sets the URL after it writes). A path that is no avatar's is left alone: only the server writes.
+ */
+export async function cleanupAvatars(deps: ServerDeps, startedAt: number): Promise<{ removed: number; failed: number }> {
+  const { store } = deps;
+  const now = deps.now();
+  const within = (page: number) => page === 0 || deps.now() - startedAt < ORPHAN_BUDGET_MS;
+  let removed = 0;
+  let failed = 0;
+
+  for (let page = 0; page < ORPHAN_PAGES && within(page); page++) {
+    const players = await store.hiddenAvatars(CLEANUP_BATCH);
+    if (players.length === 0) break;
+    const gone = new Set(await store.removeAvatars(players.flatMap(avatarPaths)));
+    const cleared = players.filter((id) => avatarPaths(id).every((p) => gone.has(p)));
+    if (cleared.length > 0) await store.clearAvatarUrls(cleared);
+    removed += cleared.length;
+    failed += players.length - cleared.length;
+    // Nothing cleared: the same players would come back.
+    if (cleared.length === 0) break;
+  }
+
+  let cursor: string | null = null;
+  for (let page = 0; page < ORPHAN_PAGES && within(page); page++) {
+    const { avatars, next }: Awaited<ReturnType<typeof store.listAvatars>> = await store.listAvatars(orphanShard(startedAt), cursor, CLEANUP_BATCH);
+    const old = avatars.flatMap((a) => {
+      const of = avatarOfPath(a.path);
+      // An unknown time (NaN) is never old enough.
+      return of !== null && a.at <= now - ORPHAN_AGE_MS ? [{ path: a.path, userId: of.userId }] : [];
+    });
+    if (old.length > 0) {
+      const named = new Set((await store.avatarUrlsOf([...new Set(old.map((a) => a.userId))])).map((x) => avatarPathOfUrl(x.url)));
+      const orphans = old.filter((a) => !named.has(a.path)).map((a) => a.path);
+      if (orphans.length > 0) {
+        const n = (await store.removeAvatars(orphans)).length;
         removed += n;
         failed += orphans.length - n;
       }

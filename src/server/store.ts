@@ -10,8 +10,11 @@ import type { BannerFile } from '../account/bannerUpload';
 export interface ServerStore {
   /** The user a session token belongs to, or null. */
   userOf(token: string): Promise<string | null>;
-  /** The player's profile, or null when the player has not claimed a handle; `bannerHidden` is the owner's flag on their custom banner. */
-  profileOf(userId: string): Promise<{ handle: string; banned: boolean; bannerHidden: boolean } | null>;
+  /**
+   * The player's profile, or null when the player has not claimed a handle; `bannerHidden` and
+   * `avatarHidden` are the owner's flags on their custom banner and avatar.
+   */
+  profileOf(userId: string): Promise<{ handle: string; banned: boolean; bannerHidden: boolean; avatarHidden: boolean } | null>;
   /**
    * Whether the player may be given `count` more tickets of `board` (mint_guard): 'too_fast' past 30
    * a board in a rolling hour or 300 in all in a rolling day, recording nothing; else the grant is
@@ -55,7 +58,7 @@ export interface ServerStore {
   /** The player's all-time rank on the board and the board's size, or null when they are not on it. */
   rankOf(userId: string, board: Board): Promise<{ rank: number; total: number } | null>;
   /**
-   * Deletes the player: their stored logs and custom banner, then their user, whose rows (profile,
+   * Deletes the player: their stored logs, custom banner and custom avatar, then their user, whose rows (profile,
    * runs, docs, submissions, ticket mints and reuses) go with it by cascade. False when there is no
    * such user.
    */
@@ -103,6 +106,34 @@ export interface ServerStore {
   bannerStamps(userIds: readonly string[]): Promise<{ userId: string; file: BannerFile }[]>;
   /** Players with a banner stamp who are banned or whose banner is hidden, `limit` at most. */
   hiddenBanners(limit: number): Promise<string[]>;
+  /**
+   * Claims the player's avatar slot (avatar_claim, 20261204000013_avatars.sql), as claimBanner the
+   * banner's: an upload at most once every AVATAR_GAP_MS and AVATAR_DAY_MAX times a UTC day, a removal
+   * not counted, either holding the slot for AVATAR_GAP_MS.
+   */
+  claimAvatar(userId: string, upload: boolean): Promise<'ok' | 'too_fast' | 'no_profile'>;
+  /** Stores an avatar at `path` in the public avatars bucket as `type`, over one already there, cached 300 s; false when it fails. */
+  putAvatar(path: string, bytes: Uint8Array, type: string): Promise<boolean>;
+  /** Deletes objects of the avatars bucket; the paths no longer stored afterwards (a path already gone counts). */
+  removeAvatars(paths: readonly string[]): Promise<string[]>;
+  /** The public URL of the avatar at `path` (an avatar's path, src/account/avatarUpload.ts), under the project's own origin, `?v=` `v`. */
+  avatarPublicUrl(path: string, v: number): string;
+  /** Sets the player's avatar_url (null for none); false when the player has no profile. */
+  setAvatarUrl(userId: string, url: string | null): Promise<boolean>;
+  /**
+   * The picture of the player's sign-in provider, from their auth user (user_metadata.avatar_url, as
+   * the client normalises it): only a URL on one of the providers' hosts (AVATAR_HOSTS), never a
+   * storage URL, since a player can write their own metadata; null for none.
+   */
+  providerAvatar(userId: string): Promise<string | null>;
+  /** One page of the avatars bucket's objects whose path starts with `prefix`, as listLogs pages the logs bucket. */
+  listAvatars(prefix: string, cursor: string | null, limit: number): Promise<{ avatars: { path: string; at: number }[]; next: string | null }>;
+  /** The avatar_url of each of `userIds` that has a profile. */
+  avatarUrlsOf(userIds: readonly string[]): Promise<{ userId: string; url: string | null }[]>;
+  /** Players whose avatar_url is a storage avatar and who are banned or whose avatar is hidden, `limit` at most. */
+  hiddenAvatars(limit: number): Promise<string[]>;
+  /** Clears the avatar_url of these players where it is a storage avatar. */
+  clearAvatarUrls(userIds: readonly string[]): Promise<void>;
 }
 
 export interface ServerDeps {
