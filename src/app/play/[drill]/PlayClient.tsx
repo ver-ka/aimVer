@@ -7,7 +7,7 @@ import type { Arena } from '../../../render/arena';
 import { degPerCount } from '../../../sens';
 import { DEFAULT_PARAMS, resolveParams, Run, type DrillId, type RunConfig } from '../../../sim';
 import { analyzeRun, type RunAnalysis } from '../../../stats';
-import { activeMouse, bestScore, saveRun, type Settings } from '../../../store';
+import { activeMouse, bestKey, bestScore, bestsOf, listRuns, saveRun, type Settings } from '../../../store';
 import { Hud, StartCue } from '../../components/Hud';
 import { elementsOrUnlock, lockForRun, randomSeed, readMode, sessionDeps, usePlayEngine, usePlayKeys, type Engine, type View } from '../engine';
 import { ResultNumbers, RunDetail, RunResultPanel } from '../result/RunDetail';
@@ -16,7 +16,7 @@ import { Stage, StartOverlay } from '../ui';
 import { getSettings } from '../../components/useSettings';
 import type { Ticket } from '../../../account/backend';
 import { isBoard, type Board } from '../../../account/boards';
-import { emitLocal, onRunStatus, setRunStatus, type RunStatus } from '../../../sync/hooks';
+import { emitLocal, onLocal, onRunStatus, setRunStatus, type RunStatus } from '../../../sync/hooks';
 import { ticketFor, topUpTickets } from '../../../sync/play';
 
 interface ResultView {
@@ -90,13 +90,25 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
 
   useEffect(() => () => boardSub.current?.(), []);
 
+  // The device's bests, read once here (and again when a pull wrote runs), then kept up to date from
+  // each saved run: a run's end never reads every stored run again.
+  const bestsRef = useRef<Map<string, number> | null>(null);
   useEffect(() => {
     let alive = true;
-    void bestScore(drill, durationMs).then((b) => {
-      if (alive) setBest(b);
+    const read = () =>
+      void listRuns().then((runs) => {
+        if (!alive) return;
+        const bests = bestsOf(runs);
+        bestsRef.current = bests;
+        setBest(bests.get(bestKey(drill, durationMs)) ?? null);
+      });
+    read();
+    const off = onLocal((c) => {
+      if (c.kind === 'pulled') read();
     });
     return () => {
       alive = false;
+      off();
     };
   }, [drill, durationMs]);
 
@@ -118,9 +130,12 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
       const base = { drill: r.drill, durationMs: r.durationMs, score: r.score, accuracy: r.accuracy, analysis: analysisOf(end) };
       setResult({ ...base, best: null, previous: null, newBest: false, board: queued });
       setView('result');
-      const previous = await bestScore(r.drill, r.durationMs);
+      const key = bestKey(r.drill, r.durationMs);
+      const known = bestsRef.current;
+      const previous = known ? (known.get(key) ?? null) : await bestScore(r.drill, r.durationMs);
       const summary = summaryOf(r, seed, settings, end.raw, crypto.randomUUID(), new Date().toISOString(), end.log.cfg.params);
       const saved = await saveRun(summary, end.log);
+      if (saved && bestsRef.current && (previous === null || r.score > previous)) bestsRef.current.set(key, r.score);
       // The sync engine queues the upload and sends it in the background; nothing here waits on it.
       if (saved) emitLocal({ kind: 'run', summary, ticket });
       if (engineRef.current?.runId !== runId) return;

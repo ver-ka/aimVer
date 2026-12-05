@@ -9,7 +9,8 @@ import { nextWeekStart, topPlacements, weekStats } from '../home/week';
 import { boardHref } from '../leaderboards/logic';
 import { runLabel } from '../play/result/stats';
 import { playedLabel } from '../u/logic';
-import { useSessionKnown } from './useAccount';
+import { allSynced } from '../../sync/db';
+import { useAccount, useSessionKnown } from './useAccount';
 
 /** A dim label over a number: a dash until the history is read (hidden from screen readers), dim while it is nothing. */
 function Num({ label, value, none, testId, className }: { label: string; value: string | null; none: boolean; testId: string; className?: string }): ReactElement {
@@ -39,17 +40,50 @@ function useWeekTick(): number {
 }
 
 /**
+ * The rows of `history` that are the player's: recorded as theirs, or as no account's (played here
+ * signed out); another account's runs on this device never count. Undefined until read, null when
+ * the records cannot be read.
+ */
+function useOwnRuns(history: { runs: readonly RunSummary[] } | null, uid: string | null): readonly RunSummary[] | null | undefined {
+  const [owners, setOwners] = useState<{ uid: string; map: Map<string, string> | null } | undefined>(undefined);
+  useEffect(() => {
+    if (uid === null || history === null) return;
+    let alive = true;
+    void allSynced().then((map) => alive && setOwners({ uid, map }));
+    return () => {
+      alive = false;
+    };
+  }, [history, uid]);
+  return useMemo(() => {
+    if (history === null || owners === undefined || owners.uid !== uid) return undefined;
+    const map = owners.map;
+    if (map === null) return null;
+    return history.runs.filter((r) => {
+      const o = map.get(r.id);
+      return o === undefined || o === uid;
+    });
+  }, [history, owners, uid]);
+}
+
+/**
  * The home page's "this week": runs, time, drills and days played this UTC week and the new bests set
- * in it, from `history` (home's one read of the local history, and when it was read), then the best placements from `rows`
- * (useBestRows) when they arrive. Shown once the session is read (storage, never the profile's network
- * read); signed out it renders an empty slot, which holds the strip's room only while <html
+ * in it, from `history` (home's one read of the local history, and when it was read) less other
+ * accounts' runs (useOwnRuns), then the best placements from `rows` (useBestRows) when they arrive.
+ * Shown once the session is read (storage, never the profile's network read) and for as long as the
+ * account read agrees (loading, in, no handle yet, or the profile out of reach: the local week needs no
+ * network); signed out it renders an empty slot, which holds the strip's room only while <html
  * data-session> (sessionHint.ts) says a session is likely.
  */
 export function WeekStrip({ history, rows }: { history: { runs: readonly RunSummary[]; at: number } | null; rows: readonly BestRow[] | null }): ReactElement {
-  const signedIn = useSessionKnown() != null;
+  const session = useSessionKnown();
+  const account = useAccount();
+  const uid = session?.id ?? null;
+  // The session's player while the account agrees: not once it is read as signed out, or as another player.
+  const signedIn = uid !== null && account.state !== 'out' && account.state !== 'off' && !('user' in account && account.user.id !== uid);
+  const own = useOwnRuns(history, signedIn ? uid : null);
   const tick = useWeekTick();
   // As of the later of the history's read (a run pulled in may be newer than the page) and the clock's tick.
-  const stats = useMemo(() => (signedIn && history !== null ? weekStats(history.runs, Math.max(history.at, tick)) : null), [signedIn, history, tick]);
+  const stats = useMemo(() => (signedIn && history !== null && own ? weekStats(own, Math.max(history.at, tick)) : null), [signedIn, history, own, tick]);
   if (!signedIn) return <div className="wk-slot" />;
   const n = (v: number | undefined) => (v === undefined ? null : String(v));
   const none = !stats || stats.runs === 0;

@@ -65,12 +65,42 @@ async function read(b: Backend, n: number): Promise<Account> {
   return p.data === null ? { state: 'claim', user } : { state: 'in', user, profile: p.data };
 }
 
-/** Listens, once, for the browser coming back online, to read again what it could not; true the first time. */
+/** After a read that could not reach the profile (offline) or load the backend: read again after these, then every last one. */
+export const RETRY_MS: readonly number[] = [5_000, 30_000, 120_000];
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+let retries = 0;
+
+/** Whether the last read failed in a way a later read may not (the profile out of reach, the backend's code not loaded). */
+const unread = () => current.state === 'offline' || threw;
+
+/** After a failed read, the next one on the backoff (RETRY_MS); after a good one, none and the backoff starts over. */
+function scheduleRetry(): void {
+  if (retryTimer !== null) clearTimeout(retryTimer);
+  retryTimer = null;
+  if (!unread()) {
+    retries = 0;
+    return;
+  }
+  const ms = RETRY_MS[Math.min(retries, RETRY_MS.length - 1)];
+  retries++;
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    void refreshAccount();
+  }, ms);
+}
+
+/**
+ * Listens, once, for the browser coming back online and the page becoming visible, to read again what
+ * it could not; true the first time.
+ */
 function start(): boolean {
   if (started || typeof window === 'undefined') return false;
   started = true;
   window.addEventListener('online', () => {
-    if (current.state === 'offline' || threw) void refreshAccount();
+    if (unread()) void refreshAccount();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && unread()) void refreshAccount();
   });
   return true;
 }
@@ -102,6 +132,7 @@ export async function refreshAccount(): Promise<void> {
   threw = failed;
   if (next.state === 'off') publishSession(n, null);
   emit(next);
+  scheduleRetry();
 }
 
 /** Signs out on this device and reads the account again; never rejects. Local data stays. */

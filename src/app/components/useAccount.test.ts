@@ -36,3 +36,38 @@ describe('the session, known before the profile', () => {
     expect(document.documentElement.hasAttribute('data-session')).toBe(false);
   });
 });
+
+describe('a profile out of reach', () => {
+  it('is read again at 5 s, 30 s, 2 min and then every 2 min, and when the page becomes visible, until it answers', async () => {
+    vi.useFakeTimers();
+    try {
+      const { RETRY_MS } = await import('./useAccount');
+      expect(RETRY_MS).toEqual([5_000, 30_000, 120_000]);
+      session = user;
+      backend.ownProfile.mockImplementation(() => Promise.resolve({ ok: false, error: 'offline' }));
+      await refreshAccount();
+      expect(getAccount()).toEqual({ state: 'offline', user });
+      const reads = () => backend.ownProfile.mock.calls.length;
+      const before = reads();
+      for (const [ms, n] of [[4_999, 0], [1, 1], [30_000, 2], [120_000, 3], [120_000, 4]] as const) {
+        await vi.advanceTimersByTimeAsync(ms);
+        expect(reads() - before).toBe(n);
+      }
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(reads() - before).toBe(5);
+
+      // It answers: in, and no further reads are scheduled.
+      backend.ownProfile.mockImplementation(() => Promise.resolve({ ok: true, data: { id: 'u1', handle: 'me' } }));
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(getAccount()).toMatchObject({ state: 'in' });
+      const settled = reads();
+      await vi.advanceTimersByTimeAsync(600_000);
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(reads()).toBe(settled);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
