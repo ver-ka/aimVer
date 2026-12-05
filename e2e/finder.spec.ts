@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { fmtCm, inGameSens, roundCm, stepSeed } from '../src/finder';
 import { SETTINGS_KEY } from '../src/store';
-import { noSentences } from './helpers';
+import { noSentences, paletteColour } from './helpers';
 import { LENGTHS, PLAYERS, URL, cut, drive, loseLockAndRead, savedFinder, scriptSession, seedBefore, withSettings } from './finder-script';
 
 // The sens finder, end to end in test mode: short warm-up, countdowns and blocks, each step's input
@@ -304,13 +304,27 @@ test('three sessions: the graph has three points and the history three rows; use
   await expect(page.getByTestId('finder-estimate')).toHaveText(`${value} cm/360`);
   await expect(page.getByTestId('chip')).toContainText('34.0 cm/360');
   await expect(page.getByTestId('finder-use')).toHaveText('use');
+  const before = await page.getByTestId('finder-session').allTextContents();
   await page.getByTestId('finder-use').click();
   await expect(page.getByTestId('chip')).toContainText(`${value} cm/360`);
   await expect(page.getByTestId('finder-cm360')).toHaveText(value);
   await expect(page.getByTestId('finder-use')).toHaveText('in use');
   await expect(page.getByTestId('finder-use')).toBeDisabled();
+  // quiet beside the one primary action: the grey, not new session's blue
+  await expect(page.getByTestId('finder-use')).toHaveCSS('color', await paletteColour(page, '--dim'));
+  await expect(page.getByTestId('finder-go')).toHaveCSS('color', await paletteColour(page, '--blue'));
+  // the history is the sessions' own results: a use changes none of it
+  expect(await page.getByTestId('finder-session').allTextContents()).toEqual(before);
   const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).cm360, SETTINGS_KEY);
   expect(stored).toBe(roundCm(s.expected!.cm360));
+  // in use is read from the settings alone: another tab changing cm/360 offers use again
+  await page.evaluate((key) => {
+    const v = JSON.parse(localStorage.getItem(key)!);
+    localStorage.setItem(key, JSON.stringify({ ...v, cm360: v.cm360 + 5 }));
+    window.dispatchEvent(new StorageEvent('storage', { key, storageArea: localStorage }));
+  }, SETTINGS_KEY);
+  await expect(page.getByTestId('finder-use')).toHaveText('use');
+  await expect(page.getByTestId('finder-use')).toBeEnabled();
 });
 
 test("another dpi's session lists dimmed and is not plotted", async ({ page }) => {
@@ -333,5 +347,12 @@ test("another dpi's session lists dimmed and is not plotted", async ({ page }) =
   await expect(other).toContainText('none · 1600 dpi');
   await expect(page.getByTestId('finder-graph').getByTestId('finder-point')).toHaveCount(2);
   await expect(page.getByTestId('finder-sessions')).toHaveText('2');
+  // the axis numbers the plotted sessions only: session 2 keeps its place as a gap, unnumbered
+  await expect(page.getByTestId('finder-graph-session')).toHaveText(['1', '3']);
   await noSentences(page, 'finder-start');
+  // On a phone the rows bleed past the edge for their stripes; the history label stays on the edge with the others.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const left = async (sel: string) => (await page.locator(sel).first().boundingBox())!.x;
+  await expect.poll(() => left('.fd-rhist')).toBe(await left('.fd-rn'));
+  expect(await left('.fd-rhist')).toBe(await left('.fd-est .rv-label'));
 });

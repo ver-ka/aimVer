@@ -2,13 +2,15 @@
 
 import { useLayoutEffect, useRef, useState, type ReactElement } from 'react';
 import { fmtCm, type EstimatePoint } from '../../finder';
-import { runTicks } from '../history/logic';
 import { linear } from '../play/result/geometry';
+import { DOT_R, loneBand, sessionTicks } from './graph';
 
 // The finder dashboard's graph: each plotted session's stored result over the sessions (numbered as in
-// the history), cm/360 on a log scale. The 80% range as a band with a thin line through the estimates,
-// found as a filled dot, flat as a hollow one, an edge as a chevron at the tested end pointing past it,
-// and the settings' cm/360 as a dashed line. The history graph's tokens.
+// the history), cm/360 on a log scale. The 80% range as a band with a thin line through the estimates
+// (a result alone in its band as a bar wider than its dot), found as a filled dot, flat as a hollow one,
+// an edge as a chevron at the tested end pointing past it, and the settings' cm/360 as a dashed line.
+// The x axis numbers only the sessions it plots: another setup's session keeps its place, as a gap.
+// The history graph's tokens.
 // Styles: `.fd-graph`, `.fd-g*` in ui.css.
 
 /** Room for the y numbers and the axis label above, the session numbers and their label below, the current value right. */
@@ -144,14 +146,17 @@ function Plot({ points, current, w, h }: { points: readonly EstimatePoint[]; cur
       <text x={0} y={y0 + 16} className="rv-tick">
         session
       </text>
-      {runTicks(first, last).map((t) => (
-        <text key={`x${t}`} x={sx(t)} y={y0 + 16} textAnchor="middle" className="rv-tick">
+      {sessionTicks(
+        points.map((p) => p.n),
+        sx,
+      ).map((t) => (
+        <text key={`x${t}`} x={sx(t)} y={y0 + 16} textAnchor="middle" className="rv-tick" data-testid="finder-graph-session">
           {t}
         </text>
       ))}
       {bandRuns(points).map((run) =>
         run.length === 1 ? (
-          <rect key={`b${run[0].n}`} x={r(sx(run[0].n) - 4)} y={r(y(run[0].high))} width={8} height={Math.max(1, r(y(run[0].low) - y(run[0].high)))} rx={2} className="fd-gband" />
+          <LoneBand key={`b${run[0].n}`} {...loneBand(r(sx(run[0].n)), r(y(run[0].high)), r(y(run[0].low)))} />
         ) : (
           <path
             key={`b${run[0].n}`}
@@ -184,8 +189,12 @@ function Plot({ points, current, w, h }: { points: readonly EstimatePoint[]; cur
           const k = p.edge === 'slower' ? -1 : 1;
           return <path key={p.n} d={`M${cx - 5} ${cy - 3 * k}L${cx} ${cy + 3 * k}L${cx + 5} ${cy - 3 * k}`} className="fd-gedge" data-testid="finder-point" data-state="edge" />;
         }
-        return <circle key={p.n} cx={cx} cy={cy} r={4.5} className={p.state === 'found' ? 'fd-gfound' : 'fd-gflat'} data-testid="finder-point" data-state={p.state} />;
+        return <circle key={p.n} cx={cx} cy={cy} r={DOT_R} className={p.state === 'found' ? 'fd-gfound' : 'fd-gflat'} data-testid="finder-point" data-state={p.state} />;
       })}
     </svg>
   );
+}
+
+function LoneBand(b: { x: number; y: number; width: number; height: number }) {
+  return <rect x={b.x} y={b.y} width={b.width} height={b.height} rx={3} className="fd-gband" data-testid="finder-graph-loneband" />;
 }

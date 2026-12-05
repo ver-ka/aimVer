@@ -7,7 +7,7 @@ import { FINDER_RULES } from './block';
 import type { FinderEstimate, SensRow } from './estimate';
 import { BLOCKS_PER_SESSION } from './plan';
 import type { FinderBlockRecord } from './record';
-import { dashboardView, estimateValue, fmtSens, inGameSens, resultView, roundCm, rowViews } from './view';
+import { dashboardView, estimateValue, fmtSens, inGameLabel, inGameSens, resultView, roundCm, rowViews } from './view';
 
 const VALORANT = getGame('valorant')!;
 const FORTNITE = getGame('fortnite')!;
@@ -56,6 +56,15 @@ function texts(v: unknown): string[] {
   if (v && typeof v === 'object') return Object.values(v).flatMap(texts);
   return [];
 }
+
+describe('in-game label', () => {
+  it("names the player's game with its sens unit, a percent game's '%'; null without a game", () => {
+    expect(inGameLabel({ gameId: 'valorant', dpi: 800, cm360: 34 })).toEqual({ game: getGame('valorant')!.name, unit: '' });
+    expect(inGameLabel({ gameId: 'fortnite', dpi: 800, cm360: 34 })).toEqual({ game: getGame('fortnite')!.name, unit: '%' });
+    expect(inGameLabel({ gameId: null, dpi: 800, cm360: 34 })).toBeNull();
+    expect(inGameLabel({ gameId: 'no-such-game', dpi: 800, cm360: 34 })).toBeNull();
+  });
+});
 
 describe('result view', () => {
   it('found: the estimate to 0.1, its 80% range, use and new session, the in-game value and range for the game', () => {
@@ -279,10 +288,24 @@ describe('dashboard view', () => {
     expect(v.rows.map((r) => r.id)).toEqual(['s2', 's1', 's0']);
     expect(v.rows.map((r) => r.n)).toEqual([3, 2, 1]);
     expect(v.rows[0]).toEqual({ id: 's2', n: 3, at: dateLabel(list[2].at, NOW), setup: 'none · 800 dpi', state: 'found', edge: null, value: '33.7', rawOff: false, pooled: true });
-    // a flat row's value is as the result shows it: the current cm/360 kept
-    expect(v.rows[1]).toMatchObject({ state: 'flat', value: '34.0' });
+    // a flat row's value is the session's own stored cm/360, where its point sits, not the cm/360 kept today
+    expect(v.rows[1]).toMatchObject({ state: 'flat', value: '32.0' });
     expect(v.rows[2].at).toMatch(/^12-04 20:\d\d$/);
     expect(v.yours.raw).toBe('raw on');
+  });
+
+  it('a row shows its own stored cm/360 whatever the settings hold, so a use leaves the history as it was', () => {
+    const list = [session('f', est({ state: 'flat', cm360: 32.04, low: 24.36, high: 41.34 })), session('g', est({ cm360: 33.74 })), session('e', est({ state: 'edge', edge: 'faster' }))];
+    const rows = (cm360: number) => dashboardView({ ...CTX, cm360 }, list, KEY, null, NOW).rows.map((r) => r.value);
+    // edge, found, flat (newest first): the flat row is 32.0 at every current cm/360, inside its range or not
+    expect(rows(34)).toEqual([null, '33.7', '32.0']);
+    expect(rows(60)).toEqual(rows(34));
+    // after a use of the found estimate, and of the flat range's nearer end
+    expect(rows(33.7)).toEqual(rows(34));
+    expect(rows(41.3)).toEqual(rows(34));
+    // and each value is its graph point's, to the 0.1 shown
+    const v = dashboardView(CTX, list, KEY, null, NOW);
+    expect(v.points.filter((p) => p.state !== 'edge').map((p) => roundCm(p.cm360).toFixed(1))).toEqual(['32.0', '33.7']);
   });
 
   it('the in-game value and the date of an older year', () => {

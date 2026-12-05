@@ -506,8 +506,8 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .fd-row-other, .fd-row-other > *, .fd-row-other .fd-side { color: var(--dim); }
 .fd-foot { margin: 24px 0 0; }
 .fd .rv-restart.fd-used { opacity: 1; color: var(--blue); border-color: var(--blue); }
-/* On the dashboard `in use` stays quiet beside the one primary button. */
-.fd .rv-restart.fd-use.fd-used { background: transparent; border-color: var(--line); }
+/* On the dashboard `in use` stays quiet beside the one primary button: the quiet grey, not the action's blue. */
+.fd .rv-restart.fd-use.fd-used { color: var(--dim); background: transparent; border-color: var(--line); }
 .fd-quiet { font: inherit; font-size: 13px; color: var(--dim); background: none; border: 0; padding: 6px 4px; cursor: pointer; }
 .fd-quiet:hover { color: var(--fg); }
 .fd-ask { display: inline-flex; gap: 10px; align-items: center; }
@@ -585,7 +585,8 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
   .fd-graph { height: 180px; margin-top: 36px; }
   .fd-hist { margin-top: 36px; }
   .fd-rows { margin: 0 -8px; }
-  .fd-rowhead { display: block; padding: 0 8px 8px; }
+  /* the rows bleed 8 px past the page edge for their stripes; the history label stays on the edge, with every other label */
+  .fd-row.fd-rowhead { display: block; padding: 0 0 8px; }
   .fd-rowhead > :not(.fd-rhist) { display: none; }
   /* A row on two lines: number, result, value and raw; then date and setup. */
   .fd-row { grid-template-columns: 24px auto minmax(0, 1fr) auto; grid-template-areas: 'n state raw value' '. date setup setup'; gap: 2px 12px; padding: 8px; }

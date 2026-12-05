@@ -75,6 +75,7 @@ export {
   estimateValue,
   fmtCm,
   fmtSens,
+  inGameLabel,
   inGameSens,
   resultView,
   roundCm,

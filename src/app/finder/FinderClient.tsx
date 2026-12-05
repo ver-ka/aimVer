@@ -533,7 +533,6 @@ export default function FinderClient() {
         <FinderDashboard
           view={dash}
           ready={ready}
-          used={used}
           onStart={onStart}
           onUse={() => applyCm360(dash?.estimate?.useCm360 ?? null)}
           onReset={() => void onReset()}

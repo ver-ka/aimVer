@@ -25,7 +25,7 @@ export interface RangeText {
 }
 
 export interface InGameView {
-  /** The game's name, lowercase. */
+  /** The game's name, as it writes it (`Valorant`). */
   game: string;
   /** `%` for games that show their sens as a percent, else empty. */
   unit: string;
@@ -97,6 +97,15 @@ function gameOf(ctx: PlayerContext): GameDef | null {
 
 function sensAt(game: GameDef, cm: number, dpi: number): number {
   return isValidPositive(cm) ? sensFromCm360(game, cm, dpi) : NaN;
+}
+
+/**
+ * How the player's game labels an in-game value: its name and its sens unit (`%` for a game that shows
+ * its sens as a percent, else empty); null without a game. The result, the dashboard and home's finder card.
+ */
+export function inGameLabel(ctx: PlayerContext): { game: string; unit: string } | null {
+  const game = gameOf(ctx);
+  return game ? { game: game.name, unit: game.sensIsPercent ? '%' : '' } : null;
 }
 
 /** The in-game sens at `cm360` for the player's game and mouse, or null without a game. */
@@ -180,6 +189,11 @@ export function estimateValue(est: FinderEstimate, ctx: PlayerContext): Estimate
   };
 }
 
+/** A history row's value: the session's own estimate to 0.1 (found and flat), none for an edge. */
+function rowValue(est: FinderEstimate): string | null {
+  return est.state === 'edge' ? null : fmtCm(roundCm(est.cm360));
+}
+
 /** Found and flat: the 80% range, cm/360. */
 function rangeOf(est: FinderEstimate): RangeText | null {
   return est.state === 'edge' ? null : { low: fmtCm(est.low), high: fmtCm(est.high), lowOpen: est.lowOpen, highOpen: est.highOpen };
@@ -196,12 +210,12 @@ function boundOf(est: FinderEstimate): RangeText | null {
 /** The result in the player's game: its value, range or bound in in-game sens. */
 function inGameOf(est: FinderEstimate, ctx: PlayerContext, value: EstimateValue): InGameView | null {
   const game = gameOf(ctx);
-  if (!game) return null;
+  const label = inGameLabel(ctx);
+  if (!game || !label) return null;
   const s = (cm: number) => fmtSens(sensAt(game, cm, ctx.dpi));
   const edge = est.state === 'edge';
   return {
-    game: game.name,
-    unit: game.sensIsPercent ? '%' : '',
+    ...label,
     value: value.inGame,
     // More cm/360 is less in-game sens: the cm range's high end is the sens range's low end.
     range: edge ? null : { low: s(est.high), high: s(est.low), lowOpen: est.highOpen, highOpen: est.lowOpen },
@@ -271,10 +285,16 @@ export interface SessionRowView {
   /** Its stored result's state, or null when it has none. */
   state: FinderState | null;
   edge: EdgeSide | null;
-  /** As the result shows it (estimateValue at the current settings), or null. */
+  /**
+   * Its own stored result's cm/360 to the 0.1 shown (found and flat: where its graph point sits), or
+   * null for an edge or no result. Never re-read at the current settings, so a `use` leaves the history as it was.
+   */
   value: string | null;
   rawOff: boolean;
-  /** Played at the current dpi and game: it pools and plots. Other setups list dimmed. */
+  /**
+   * Played at the same setup as the current settings (dpi and game): it plots, and it pools while among
+   * the newest POOLED_SESSIONS of that setup. Other setups list dimmed.
+   */
   pooled: boolean;
 }
 
@@ -343,7 +363,7 @@ export function dashboardView(ctx: PlayerContext, sessions: readonly FinderSessi
       setup: `${gameLabel(s.gameId)} · ${s.dpi} dpi`,
       state: r ? r.state : null,
       edge: r ? r.edge : null,
-      value: r ? estimateValue(r, ctx).value : null,
+      value: r ? rowValue(r) : null,
       rawOff: s.raw === false,
       pooled,
     });

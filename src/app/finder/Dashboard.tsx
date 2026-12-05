@@ -33,12 +33,13 @@ function Row({ r }: { r: SessionRowView }) {
   );
 }
 
-export function FinderDashboard(p: { view: FinderDashboardView | null; ready: boolean; used: boolean; onStart(): void; onUse(): void; onReset(): void }): ReactElement {
+export function FinderDashboard(p: { view: FinderDashboardView | null; ready: boolean; onStart(): void; onUse(): void; onReset(): void }): ReactElement {
   const v = p.view;
   const e = v?.estimate ?? null;
   // An edge has no value: its tested end shows big, without the 80%.
   const big = e ? (e.value ?? (e.state === 'edge' ? e.range : null)) : null;
-  const inUse = e !== null && (e.inUse || p.used);
+  // From the settings alone (dashboardView), so it follows a cm/360 changed anywhere, `use` included.
+  const inUse = e !== null && e.inUse;
   return (
     <main className="page fd" data-testid="finder-start">
       <section className="fd-top">
