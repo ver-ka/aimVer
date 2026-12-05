@@ -265,8 +265,21 @@ describe('public reads', () => {
 
   it('a public run, its summary through parseRunSummary', () => {
     const v = { handle: 'someone', data: { ...summary(), at: '2026-01-01T00:00:01+00:00' }, log_path: null };
-    expect(publicRunOf(ID, v)).toEqual({ userId: ID, handle: 'someone', summary: summary(), logPath: null });
+    expect(publicRunOf(ID, v)).toEqual({ userId: ID, handle: 'someone', avatarUrl: null, country: null, summary: summary(), logPath: null });
     expect(publicRunOf(ID, { ...v, data: {} })).toBeNull();
+    // A hidden setup: public_run leaves its fields out, and HIDDEN_SETUP stands in. Avatar and country as profile_page's.
+    const { mouseId, mouseName, dpi, gameId, ...rest } = { ...summary(), at: '2026-01-01T00:00:01+00:00' };
+    void [mouseId, mouseName, dpi, gameId];
+    const avatar = 'https://cdn.discordapp.com/avatars/1/a.png';
+    expect(publicRunOf(ID, { ...v, data: rest, avatar_url: avatar, country: 'se' })).toEqual({
+      userId: ID,
+      handle: 'someone',
+      avatarUrl: avatar,
+      country: 'se',
+      summary: { ...summary(), mouseId: '', mouseName: '', dpi: 0, gameId: null },
+      logPath: null,
+    });
+    expect(publicRunOf(ID, { ...v, avatar_url: 'https://evil.example/a.png', country: 'SWE' })).toMatchObject({ avatarUrl: null, country: null });
     expect(publicRunOf(ID, null)).toBeNull();
   });
 });

@@ -256,6 +256,7 @@ describe('fake backend', () => {
   it('refuses a malformed batch whole', async () => {
     const b = new FakeBackend(mapStorage());
     await b.signIn('discord');
+    await b.claimHandle('player_one');
     const ok = { kind: 'preset', id: 'p1', data: {}, changedAt: '2026-01-01T00:00:00.000Z', deleted: false } as const;
     expect(await b.pushDocs([ok, { ...ok, id: '' }])).toEqual({ ok: false, error: 'invalid' });
     expect(await b.pushDocs([ok, ok])).toEqual({ ok: false, error: 'invalid' });
@@ -267,6 +268,7 @@ describe('fake backend', () => {
   it('counts a doc id in code points', async () => {
     const b = new FakeBackend(mapStorage());
     await b.signIn('discord');
+    await b.claimHandle('player_one');
     const doc = (id: string) => ({ kind: 'preset', id, data: {}, changedAt: '2026-01-01T00:00:00.000Z', deleted: false }) as const;
     expect(await b.pushDocs([doc('🎯'.repeat(64))])).toEqual({ ok: true, data: null });
     expect(await b.pushDocs([doc('🎯'.repeat(65))])).toEqual({ ok: false, error: 'invalid' });
@@ -292,6 +294,7 @@ describe('fake backend', () => {
   it('an empty page keeps the cursor it was given', async () => {
     const b = new FakeBackend(mapStorage());
     await b.signIn('discord');
+    await b.claimHandle('player_one');
     await b.pushDocs([{ kind: 'preset', id: 'p1', data: {}, changedAt: '2026-01-01T00:00:00.000Z', deleted: false }]);
     const first = await b.pullDocs(null);
     expect(first.ok && first.data.rows.length).toBe(1);
@@ -336,6 +339,7 @@ describe('fake backend', () => {
     const signedIn = async () => {
       const b = new FakeBackend(mapStorage());
       await b.signIn('discord');
+      await b.claimHandle('limits');
       const uid = (await b.session())!.id;
       return { b, uid };
     };

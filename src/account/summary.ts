@@ -17,6 +17,12 @@ function isoTime(at: string): boolean {
 }
 
 /**
+ * The setup fields of a summary as a public read gives them when the player hides their setup
+ * (show_setup off): public_run leaves them out, and the reads put these in their place.
+ */
+export const HIDDEN_SETUP = { mouseId: '', mouseName: '', dpi: 0, gameId: null } as const satisfies Partial<RunSummary>;
+
+/**
  * A run summary from untrusted input (a submission, a pulled row), or null. Every field is
  * type-checked: id a lowercase UUID, `at` exactly a toISOString time, drill a drill id, numbers
  * finite, mouseId, mouseName and playlistId at most 64 and gameId at most 32 characters (or null).

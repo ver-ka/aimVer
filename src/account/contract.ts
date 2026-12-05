@@ -80,6 +80,12 @@ async function pullAll<T>(pull: (cursor: string | null) => Promise<Res<Page<T>>>
   throw new Error('pull did not end');
 }
 
+/** Signs in as player `n` and claims a fresh handle unless they have one: a player pushes runs and docs only with a profile. */
+async function ready(r: ContractRig, n: 1 | 2): Promise<void> {
+  await r.signInAs(n);
+  if (data(await r.backend.ownProfile()) === null) data(await r.backend.claimHandle(freshHandle()));
+}
+
 export function backendContract(name: string, rig: () => Promise<ContractRig>): void {
   describe(`backend contract: ${name}`, () => {
     it('signed out reads no private data', async () => {
@@ -261,7 +267,7 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>): 
     it('docs round trip', async () => {
       const r = await rig();
       const b = r.backend;
-      await r.signInAs(1);
+      await ready(r, 1);
       const t0 = '2026-01-01T00:00:00.000Z';
       const t1 = '2026-01-02T00:00:00.000Z';
       const t2 = '2026-01-03T00:00:00.000Z';
@@ -282,14 +288,14 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>): 
       expect(docs.get('settings:settings')).toEqual(settings);
       expect(docs.get('preset:p1')).toEqual(docOf('preset', 'p1', t2, null, true));
 
-      await r.signInAs(2);
+      await ready(r, 2);
       expect((await pullAll((c) => b.pullDocs(c))).rows).toEqual([]);
     });
 
     it('a doc id holding | and a live doc without data are refused; a tombstone keeps no data', async () => {
       const r = await rig();
       const b = r.backend;
-      await r.signInAs(1);
+      await ready(r, 1);
       const t = '2026-01-01T00:00:00.000Z';
       expect(await b.pushDocs([docOf('preset', 'a|b', t, { a: 1 })])).toEqual({ ok: false, error: 'invalid' });
       expect(await b.pushDocs([docOf('preset', 'p1', t, null)])).toEqual({ ok: false, error: 'invalid' });
@@ -301,36 +307,48 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>): 
       const r = await rig();
       const b = r.backend;
       const t = '2026-01-01T00:00:00.000Z';
-      await r.signInAs(2);
+      await ready(r, 2);
       data(await b.pushDocs([docOf('preset', 'p1', t, { name: 'theirs' })]));
-      await r.signInAs(1);
+      await ready(r, 1);
       data(await b.pushDocs([docOf('preset', 'p1', t, { a: 1 }), docOf('preset', 'p2', t, { a: 2 }), docOf('playlist', 'p1', t, { a: 3 })]));
       data(await b.deleteDocs([{ kind: 'preset', id: 'p1' }, { kind: 'finder', id: 'none' }]));
       const keys = (await pullAll((c) => b.pullDocs(c))).rows.map((d) => `${d.kind}:${d.id}`).sort();
       expect(keys).toEqual(['playlist:p1', 'preset:p2']);
 
-      await r.signInAs(2);
+      await ready(r, 2);
       expect((await pullAll((c) => b.pullDocs(c))).rows.map((d) => d.data)).toEqual([{ name: 'theirs' }]);
+    });
+
+    it('a player with no profile pushes no runs or docs', async () => {
+      const r = await rig();
+      const b = r.backend;
+      await r.signInAs(1);
+      expect((await b.pushRuns([runOf(1)])).ok).toBe(false);
+      expect((await b.pushDocs([docOf('preset', 'p1', '2026-01-01T00:00:00.000Z', { a: 1 })])).ok).toBe(false);
+      data(await b.claimHandle(freshHandle()));
+      expect((await pullAll((c) => b.pullRuns(c))).rows).toEqual([]);
+      expect((await pullAll((c) => b.pullDocs(c))).rows).toEqual([]);
+      data(await b.pushRuns([runOf(1)]));
     });
 
     it('runs are insert only', async () => {
       const r = await rig();
       const b = r.backend;
-      await r.signInAs(1);
+      await ready(r, 1);
       const run = runOf(1);
       data(await b.pushRuns([run]));
       data(await b.pushRuns([{ ...run, score: 9999 }]));
       const { rows } = await pullAll((c) => b.pullRuns(c));
       expect(rows).toEqual([{ summary: run, verified: false, held: false, logPath: null }]);
 
-      await r.signInAs(2);
+      await ready(r, 2);
       expect((await pullAll((c) => b.pullRuns(c))).rows).toEqual([]);
     });
 
     it('pull pages past 1000', async () => {
       const r = await rig();
       const b = r.backend;
-      await r.signInAs(1);
+      await ready(r, 1);
       const runs = Array.from({ length: 1001 }, (_, i) => runOf(i));
       for (let i = 0; i < runs.length; i += 250) data(await b.pushRuns(runs.slice(i, i + 250)));
       const { rows, pages } = await pullAll((c) => b.pullRuns(c));

@@ -9,9 +9,9 @@ import type { BestRow, BoardRow, Doc, DocKind, ProfilePage, PublicRun, RecentRow
 import { CUSTOM_BANNER, isBannerId } from '../banners';
 import { bannerFileOf, type BannerFile } from '../bannerUpload';
 import { isBoard, type Board } from '../boards';
-import { avatarOk, type FinderCard, type OwnProfile, type PublicProfile, type SetupCard } from '../profile';
+import { avatarOk, cleanBio, type FinderCard, type OwnProfile, type PublicProfile, type SetupCard } from '../profile';
 import { repairSocials } from '../socials';
-import { parseRunSummary } from '../summary';
+import { HIDDEN_SETUP, parseRunSummary } from '../summary';
 import type { RunSummary } from '../../store';
 
 type Row = Record<string, unknown>;
@@ -74,7 +74,8 @@ function publicOf(r: Row): PublicProfile | null {
     id: r.id,
     handle: r.handle,
     avatarUrl: avatarOf(r.avatar_url),
-    bio: str(r.bio) ? r.bio : '',
+    // Repaired on read too: a bio stored before cleanBio, or past its length, reads as cleanBio's text or none.
+    bio: str(r.bio) ? (cleanBio(r.bio) ?? '') : '',
     country: str(r.country) && COUNTRY.test(r.country) ? r.country : null,
     socials: repairSocials(r.socials),
     setup: setupOf(r.setup),
@@ -231,9 +232,12 @@ export function recentRowOf(row: unknown): RecentRow | null {
 /** public_run's JSON for the run of `userId`. */
 export function publicRunOf(userId: string, v: unknown): PublicRun | null {
   const r = rowOf(v);
-  const summary = r && summaryOf(r.data);
+  const data = r && rowOf(r.data);
+  // A player who hides their setup has it left out of the summary: HIDDEN_SETUP stands in.
+  const summary = data && summaryOf({ ...HIDDEN_SETUP, ...data });
   if (!r || !summary || !str(r.handle) || !strOrNull(r.log_path)) return null;
-  return { userId, handle: r.handle, summary, logPath: r.log_path };
+  const country = str(r.country) && COUNTRY.test(r.country) ? r.country : null;
+  return { userId, handle: r.handle, avatarUrl: avatarOf(r.avatar_url), country, summary, logPath: r.log_path };
 }
 
 /** What a call may answer. errorOf never gives `too_large` or `too_fast`: only the banner route's refusals do (bannerResOf). */

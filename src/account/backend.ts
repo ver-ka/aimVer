@@ -42,7 +42,8 @@ export interface BoardRow { rank: number; userId: string; handle: string; avatar
 export interface BestRow { board: Board; rank: number; total: number; runId: string; score: number; accuracy: number; cm360: number; at: string; hasLog: boolean }
 export interface RecentRow { runId: string; board: Board; score: number; accuracy: number; cm360: number; at: string; hasLog: boolean; held: boolean }
 export interface ProfilePage { profile: PublicProfile; runs: number; playedMs: number; drills: number }
-export interface PublicRun { userId: string; handle: string; summary: RunSummary; logPath: string | null }
+/** A counted run, with its player's handle, avatar and country; the summary's setup fields are HIDDEN_SETUP when the player hides their setup. */
+export interface PublicRun { userId: string; handle: string; avatarUrl: string | null; country: string | null; summary: RunSummary; logPath: string | null }
 /** Why a submitted run is held or unverified. */
 export type Reason =
   | 'ticket_used'

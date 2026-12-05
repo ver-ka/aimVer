@@ -84,8 +84,16 @@ describe('schema', () => {
     u2 = await db.addUser();
   });
 
-  /** Inserts a run as `who`; `over` replaces columns of a valid row of `uid`. */
-  const insertRun = (who: Who, uid: string, over: Record<string, unknown> = {}) => {
+  /**
+   * A client writes runs and docs only once it has a profile (20261204000010_final_fixes.sql): gives
+   * `uid` one (as the superuser) unless it has one already.
+   */
+  const ensureProfile = (uid: string) =>
+    db.sql(`insert into public.profiles (id, handle) values ($1, $2) on conflict (id) do nothing`, [uid, `p${uid.replace(/-/g, '').slice(0, 15)}`]);
+
+  /** Inserts a run as `who` (giving `uid` a profile first); `over` replaces columns of a valid row of `uid`. */
+  const insertRun = async (who: Who, uid: string, over: Record<string, unknown> = {}) => {
+    await ensureProfile(uid);
     const row: Record<string, unknown> = {
       user_id: uid,
       id: crypto.randomUUID(),
@@ -103,8 +111,9 @@ describe('schema', () => {
     const text = `insert into public.runs (${cols.join(', ')}) values (${cols.map((c, i) => (c === 'data' ? `$${i + 1}::jsonb` : `$${i + 1}`)).join(', ')})`;
     return db.as(who, (q) => q(text, Object.values(row)));
   };
-  const insertDoc = (who: Who, uid: string, id: string, data: unknown, changedAt: string) =>
-    db.as(who, (q) =>
+  const insertDoc = async (who: Who, uid: string, id: string, data: unknown, changedAt: string) => {
+    await ensureProfile(uid);
+    return db.as(who, (q) =>
       q(`insert into public.docs (user_id, kind, id, data, changed_at) values ($1, 'preset', $2, $3::jsonb, $4)`, [
         uid,
         id,
@@ -112,6 +121,7 @@ describe('schema', () => {
         changedAt,
       ]),
     );
+  };
   const insertProfile = (uid: string, handle: string) =>
     db.as(user(uid), (q) => q(`insert into public.profiles (id, handle) values ($1, $2)`, [uid, handle]));
   const setHandle = (uid: string, handle: string) =>
@@ -127,6 +137,74 @@ describe('schema', () => {
     await expect(insertRun(user(u1), u1, { log_path: 'logs/x.gz' })).rejects.toThrow(RLS);
     await expect(insertRun(user(u1), u2)).rejects.toThrow(RLS);
     expect(await db.sql(`select user_id from public.runs`)).toEqual([{ user_id: u1 }]);
+  });
+
+  it('a client without a profile writes no run or doc', async () => {
+    const row = `values ($1, gen_random_uuid(), now(), 'gridshot', 60000, 60000, 1, 1, 34, '{}')`;
+    await expect(db.as(user(u1), (q) => q(`insert into public.runs ${RUN_COLS} ${row}`, [u1]))).rejects.toThrow(RLS);
+    await expect(
+      db.as(user(u1), (q) => q(`insert into public.docs (user_id, kind, id, data, changed_at) values ($1, 'preset', 'p1', '{}', now())`, [u1])),
+    ).rejects.toThrow(RLS);
+    await insertProfile(u1, 'player_one');
+    await db.as(user(u1), (q) => q(`insert into public.runs ${RUN_COLS} ${row}`, [u1]));
+    await db.as(user(u1), (q) => q(`insert into public.docs (user_id, kind, id, data, changed_at) values ($1, 'preset', 'p1', '{}', now())`, [u1]));
+    expect(await db.sql(`select (select count(*)::int from public.runs) as runs, (select count(*)::int from public.docs) as docs`)).toEqual([{ runs: 1, docs: 1 }]);
+  });
+
+  it('a full database takes no more client writes, but the server\'s and a client\'s deletes', async () => {
+    await insertRun(user(u1), u1);
+    await insertDoc(user(u1), u1, 'p1', {}, '2026-12-04T10:00:00.000Z');
+    expect(await db.sql(`select public.capacity_full() as full`)).toEqual([{ full: false }]);
+    await db.sql(`begin`);
+    try {
+      // The size test itself reads pg_database_size; here the database is made to look full.
+      await db.sql(`create or replace function public.capacity_full() returns boolean language sql stable security definer set search_path = '' as $$ select true $$`);
+      await db.sql(`savepoint s`);
+      const asClient = async (text: string, params: unknown[]) => {
+        await db.sql(`select set_config('request.jwt.claim.sub', $1, true)`, [u1]);
+        await db.sql(`set local role authenticated`);
+        // On an error the savepoint's rollback undoes the role too.
+        const rows = await db.sql(text, params);
+        await db.sql(`reset role`);
+        return rows;
+      };
+      const fails = async (text: string, params: unknown[]) => {
+        await expect(asClient(text, params)).rejects.toThrow(/quota/);
+        await db.sql(`rollback to savepoint s`);
+      };
+      await fails(`insert into public.runs ${RUN_COLS} values ($1, gen_random_uuid(), now(), 'gridshot', 60000, 60000, 1, 1, 34, '{}')`, [u1]);
+      await fails(`insert into public.docs (user_id, kind, id, data, changed_at) values ($1, 'preset', 'p2', '{}', now())`, [u1]);
+      await fails(`update public.docs set data = '{"v": 1}', changed_at = '2030-01-01T00:00:00Z' where id = 'p1'`, []);
+      // Nothing written is nothing refused: a push of runs already there passes.
+      const [{ id }] = await db.sql<{ id: string }>(`select id from public.runs`);
+      await asClient(`insert into public.runs ${RUN_COLS} values ($1, $2, now(), 'gridshot', 60000, 60000, 1, 1, 34, '{}') on conflict do nothing`, [u1, id]);
+      expect(await asClient(`delete from public.docs where id = 'p1' returning id`, [])).toEqual([{ id: 'p1' }]);
+      await db.sql(`set local role service_role`);
+      await db.sql(`insert into public.runs ${RUN_COLS.replace(')', ', verified)')} values ($1, gen_random_uuid(), now(), 'gridshot', 60000, 60000, 1, 1, 34, '{}', true)`, [u1]);
+      await db.sql(`reset role`);
+      expect(await db.sql(`select count(*)::int as n from public.runs`)).toEqual([{ n: 2 }]);
+    } finally {
+      await db.sql(`rollback`);
+    }
+    expect(await db.sql(`select public.capacity_full() as full`)).toEqual([{ full: false }]);
+  });
+
+  it('the service role reads and writes every table, now and later', async () => {
+    const tables = await db.sql<{ t: string; ok: boolean }>(
+      `select tablename as t,
+              has_table_privilege('service_role', format('public.%I', tablename), 'select, insert, update, delete') as ok
+       from pg_tables where schemaname = 'public'`,
+    );
+    expect(tables.length).toBeGreaterThanOrEqual(TABLES.length);
+    expect(tables.filter((x) => !x.ok)).toEqual([]);
+    expect(await db.sql(`select count(*)::int as n from pg_indexes where indexname = 'runs_board'`)).toEqual([{ n: 0 }]);
+  });
+
+  it('a bio holds no control characters', async () => {
+    await insertProfile(u1, 'player_one');
+    const setBio = (bio: string) => db.as(user(u1), (q) => q(`update public.profiles set bio = $1 where id = $2`, [bio, u1]));
+    await setBio('a b é');
+    for (const bad of ['a\nb', 'a\tb', 'a\u0007b', 'a\rb']) await expect(setBio(bad)).rejects.toThrow(/profiles_bio_plain/);
   });
 
   it('the service role sets verified, held and hidden', async () => {
@@ -571,15 +649,17 @@ describe('schema', () => {
       await db.sql(`reset session_replication_role`);
     }
   };
-  /** One statement of `n` new runs, as the client of `uid`. */
-  const pushRuns = (uid: string, n: number) =>
-    db.as(user(uid), (q) =>
+  /** One statement of `n` new runs, as the client of `uid` (given a profile first). */
+  const pushRuns = async (uid: string, n: number) => {
+    await ensureProfile(uid);
+    return db.as(user(uid), (q) =>
       q(
         `insert into public.runs ${RUN_COLS}
          select $1, gen_random_uuid(), now(), 'gridshot', 60000, 60000, 1, 1, 34, '{}' from generate_series(1, $2::int)`,
         [uid, n],
       ),
     );
+  };
   const runCount = async (uid: string) =>
     (await db.sql<{ n: number }>(`select count(*)::int as n from public.runs where user_id = $1`, [uid]))[0].n;
 
@@ -669,6 +749,7 @@ describe('schema', () => {
   }, 30_000);
 
   it('a quota check holds a lock on the player until the write commits', async () => {
+    await ensureProfile(u1);
     const locks = await db.as(user(u1), async (q) => {
       await q(`insert into public.runs ${RUN_COLS} values ($1, gen_random_uuid(), now(), 'gridshot', 60000, 60000, 1, 1, 34, '{}')`, [u1]);
       await q(`insert into public.docs (user_id, kind, id, data, changed_at) values ($1, 'preset', 'p1', '{}', now())`, [u1]);

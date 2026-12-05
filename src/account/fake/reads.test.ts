@@ -408,6 +408,8 @@ describe('fake profile reads', () => {
     expect(data(await b.run(demo.id, counted.summary.id))).toEqual({
       userId: demo.id,
       handle: 'demo',
+      avatarUrl: demo.avatarUrl,
+      country: demo.country,
       summary: counted.summary,
       logPath: counted.logPath,
     });

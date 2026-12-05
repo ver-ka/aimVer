@@ -1,6 +1,8 @@
 // The backend that runs in the page, for tests and local play. Its whole state lives in one storage
 // entry, read at the start of every call and written back at the end, so a reload or a second page
 // sees the same account. It keeps the database's rules for what it stores (Task 7) and reads (Task 8).
+// A player pushes runs and docs only once they have a profile (20261204000010); the database's
+// whole-size guard (400 MiB) is not modelled.
 //
 // The public reads' rules, which Task 8's SQL functions copy:
 // - A run is counted (boards, bests, series, run, log) when it is verified, not held, not hidden, on
@@ -23,9 +25,9 @@ import { BANNER_TYPES, bannerFileOf, bannerPath, bannerResOf, checkBanner, encod
 import { BOARDS, PAGE_SIZE, isBoard, type Board, type RankedRun } from '../boards';
 import { handleChangeAllowedAt, handleError } from '../handle';
 import { utcDay } from '../periods';
-import { BIO_MAX, avatarOk, type OwnProfile, type ProfilePatch, type PublicProfile } from '../profile';
+import { BIO_MAX, avatarOk, cleanBio, type OwnProfile, type ProfilePatch, type PublicProfile } from '../profile';
 import { repairSocials } from '../socials';
-import { parseRunSummary } from '../summary';
+import { HIDDEN_SETUP, parseRunSummary } from '../summary';
 import { FAKE_STATE_KEY } from '../client';
 import type {
   AccountExport,
@@ -179,7 +181,7 @@ function ownOf(p: StoredProfile): OwnProfile {
     id: p.id,
     handle: p.handle,
     avatarUrl: p.avatarUrl,
-    bio: p.bio,
+    bio: cleanBio(p.bio) ?? '',
     country: p.country,
     socials: repairSocials(p.socials),
     setup: p.setup,
@@ -348,7 +350,7 @@ function publicOf(s: FakeState, p: StoredProfile): PublicProfile {
     id: p.id,
     handle: p.handle,
     avatarUrl: p.avatarUrl,
-    bio: p.bio,
+    bio: cleanBio(p.bio) ?? '',
     country: p.country,
     socials: repairSocials(p.socials),
     setup: p.showSetup ? p.setup : null,
@@ -595,8 +597,10 @@ export class FakeBackend implements Backend {
     return result(this.store, (s) => {
       const r = counted(s).find((x) => x.userId === userId && x.summary.id === runId);
       if (!r) return ok(null);
-      const handle = shown(s).get(userId)!.handle;
-      return ok({ userId, handle, summary: r.summary, logPath: r.logPath });
+      const p = shown(s).get(userId)!;
+      // The setup only when the player shows it, as public_run.
+      const summary = p.showSetup ? r.summary : { ...r.summary, ...HIDDEN_SETUP };
+      return ok({ userId, handle: p.handle, avatarUrl: p.avatarUrl, country: p.country, summary, logPath: r.logPath });
     });
   }
 
@@ -609,6 +613,8 @@ export class FakeBackend implements Backend {
 
   pushRuns(runs: readonly RunSummary[]): Promise<Res<null, 'quota' | 'invalid'>> {
     return own(this.store, (s, uid, now) => {
+      // The insert policy wants a profile (a row-level security refusal: failed).
+      if (!s.profiles.some((p) => p.id === uid)) return FAILED;
       const summaries = runs.map(parseRunSummary);
       // The database's checks refuse the whole insert.
       if (summaries.some((x) => x === null || !runFits(x))) return fail('invalid');
@@ -636,6 +642,7 @@ export class FakeBackend implements Backend {
 
   pushDocs(docs: readonly Doc[]): Promise<Res<null, 'quota' | 'invalid'>> {
     return own(this.store, (s, uid, now) => {
+      if (!s.profiles.some((p) => p.id === uid)) return FAILED;
       // One upsert in the database: any bad row, or a key twice, refuses the whole call.
       if (!docs.every(docOk)) return fail('invalid');
       if (new Set(docs.map((d) => `${d.kind}:${d.id}`)).size !== docs.length) return fail('invalid');

@@ -10,6 +10,7 @@ import { counted, ranked, type FakeRun, type FakeState } from '../../src/account
 import { MINTS_BOARD_HOUR_MAX, MINTS_DAY_MAX } from '../../src/account/fake/limits';
 import { PERIODS, periodStart, utcDay } from '../../src/account/periods';
 import type { RunSummary } from '../../src/store';
+import { HIDDEN_SETUP } from '../../src/account/summary';
 import { openDb, type Db } from './harness';
 import { loadState } from './load';
 
@@ -51,6 +52,7 @@ const SERVICE_CALLS = [
   [`select * from public.stale_logs(now(), 10)`],
   [`select public.clear_log_paths('[]')`],
   [`select public.banner_claim($1, true)`, 'uid'],
+  [`select public.prune_submissions(10)`],
 ] as const;
 /** Functions nobody calls through the API: the trigger functions (the service role keeps Supabase's default grant on them) and the internal ones. */
 const TRIGGER_FUNCTIONS = ['docs_keep_newest()', 'docs_quota()', 'profiles_handle()', 'runs_quota()', 'stamp_updated_at()'];
@@ -59,6 +61,7 @@ const INTERNAL_FUNCTIONS = [
   'banners()',
   'board_ranked(text,integer,timestamp with time zone)',
   'boards()',
+  'capacity_full()',
   'counted(runs)',
   'on_board(text,integer)',
   'ranks_within(uuid,text,integer,integer)',
@@ -69,6 +72,7 @@ const SERVICE_FUNCTIONS = [
   'best_score(uuid,text,integer,timestamp with time zone)',
   'clear_log_paths(jsonb)',
   'mint_guard(uuid,text,integer,integer)',
+  'prune_submissions(integer)',
   'server_write_run(uuid,jsonb)',
   'stale_logs(timestamp with time zone,integer)',
   'submit_finish(uuid,jsonb,jsonb)',
@@ -152,8 +156,15 @@ function profilePageOf(v: Row | null): ProfilePage | null {
 
 function publicRunOf(userId: string, v: Row | null): PublicRun | null {
   if (v === null) return null;
-  const summary = v.data as RunSummary;
-  return { userId, handle: v.handle as string, summary: { ...summary, at: iso(summary.at) }, logPath: v.log_path as string | null };
+  const summary = { ...HIDDEN_SETUP, ...(v.data as RunSummary) };
+  return {
+    userId,
+    handle: v.handle as string,
+    avatarUrl: v.avatar_url as string | null,
+    country: v.country as string | null,
+    summary: { ...summary, at: iso(summary.at) },
+    logPath: v.log_path as string | null,
+  };
 }
 
 describe('functions', () => {
@@ -237,6 +248,10 @@ describe('functions', () => {
         for (const r of state.runs.filter((x) => x.userId === uid)) {
           const got = await one<Row | null>(ANON, `select public.public_run($1, $2) as v`, [uid, r.summary.id]);
           expect(publicRunOf(uid, got)).toEqual(data(await fake.run(uid, r.summary.id)));
+          // A player who hides their setup has it left out of the stored summary, not only blanked.
+          if (got !== null && !byHandle(handle).showSetup) {
+            for (const k of ['mouseName', 'mouseId', 'dpi', 'gameId']) expect(Object.keys(got.data as Row)).not.toContain(k);
+          }
         }
       }
       // Not vacuous: demo has a page, a best on every board, ten recent runs and a series.
@@ -916,6 +931,28 @@ describe('functions', () => {
     expect(await best('2026-12-02T00:00:00Z')).toBe(150);
     expect(await best('2026-12-02T00:00:01Z')).toBeNull();
     expect(await best(null, 'flicks')).toBeNull();
+  });
+
+  describe('prune_submissions', () => {
+    it('forgets submissions after 7 days, and those with a detail after 30, a batch at a time', async () => {
+      const uid = await db.addUser();
+      const add = (daysAgo: number, detail: unknown) =>
+        db.sql(`insert into public.submissions (ticket_id, user_id, run_id, at, outcome, detail) values ($1, $2, $1, now() - make_interval(days => $3), '{}', $4)`, [
+          crypto.randomUUID(),
+          uid,
+          daysAgo,
+          detail === null ? null : JSON.stringify(detail),
+        ]);
+      for (const d of [1, 6, 8, 9, 10]) await add(d, null);
+      for (const d of [8, 29, 31, 40]) await add(d, { submitted: [1], replayed: [2] });
+      const left = async () => (await db.sql<{ d: number; detail: boolean }>(
+        `select round(extract(epoch from now() - at) / 86400)::int as d, detail is not null as detail from public.submissions order by at desc`,
+      )).map((r) => `${r.d}${r.detail ? 'd' : ''}`);
+      expect(await one(SERVICE, `select public.prune_submissions(2) as v`)).toBe(2);
+      expect(await one(SERVICE, `select public.prune_submissions(100) as v`)).toBe(3);
+      expect(await one(SERVICE, `select public.prune_submissions(100) as v`)).toBe(0);
+      expect(await left()).toEqual(['1', '6', '8d', '29d']);
+    });
   });
 
   describe('stale_logs', () => {
