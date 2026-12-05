@@ -47,21 +47,47 @@ footer.foot a:hover, footer.foot a:focus-visible, footer.foot a.on { color: var(
 .opt:is(.on, [aria-checked='true'], [aria-pressed='true']) { background: var(--bg3); border-color: var(--blue); }
 .opt-check { display: inline-grid; place-items: center; flex: none; color: var(--blue); visibility: hidden; }
 .opt:is(.on, [aria-checked='true'], [aria-pressed='true']) .opt-check { visibility: visible; }
-/* home's length, history's options: a group's room under it */
-.bar { margin: 0 0 16px; }
 .tabs button { font: inherit; border: 0; background: transparent; color: var(--dim); padding: 5px 14px; border-radius: 5px; cursor: pointer; }
 .tabs button.on { color: var(--blue); background: var(--bg3); }
+/* Home: the drills (the length bar on their label's line), then the tools; each section labelled small. */
+.home-sec + .home-sec { margin-top: 28px; }
+.home-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; min-height: 36px; margin: 0 0 12px; }
+.home-h { margin: 0; font-size: 14px; font-weight: 400; color: var(--dim); }
 .modes { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
-.mode { background: var(--bg2); border-radius: 8px; padding: 18px 16px; border-top: 3px solid var(--c); }
+/*
+ * A home card. Its figures (--card-n) and labels (--card-dim) sit over its still, so ice lifts the labels
+ * a little towards the ink and frost deepens both: each clears 4.5:1 on the card with its still.
+ */
+.mode { --card-n: var(--c); --card-dim: color-mix(in srgb, var(--dim) 80%, var(--hi)); position: relative; isolation: isolate; overflow: hidden; background: var(--bg2); border-radius: 8px; padding: 18px 16px; border-top: 3px solid var(--c); }
+[data-mode='light'] .mode { --card-n: color-mix(in srgb, var(--c) 65%, var(--hi)); --card-dim: color-mix(in srgb, var(--dim) 70%, var(--hi)); }
+/*
+ * Its still (--still, a static import set on the card): faint on a layer of its own, under a --bg2
+ * gradient that keeps the figures' corner calm. A CSS background, so it never holds up first paint.
+ * Frost draws the dark arena inverted, a light room, so the card stays light.
+ */
+.mode::before, .mode::after { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+.mode::before { background: var(--still) center / cover no-repeat; opacity: 0.16; }
+/* precision's targets are small: its still a little stronger, or it is gone */
+.mode[data-drill='precision']::before { opacity: 0.26; }
+.mode::after { background: linear-gradient(to top right, var(--bg2) 20%, transparent 75%); }
+[data-mode='light'] .mode::before { filter: invert(1) hue-rotate(180deg); }
 .mode .head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 8px; margin: 0 0 14px; }
 .mode h3 { margin: 0; color: var(--hi); font-size: 16px; font-weight: 500; }
-.mode .tag { color: var(--dim); font-size: 12px; white-space: nowrap; }
+.mode .tag { color: var(--card-dim); font-size: 12px; white-space: nowrap; }
 .mode .best { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .mode .rank { color: var(--fg); font-size: 13px; font-variant-numeric: tabular-nums; }
-.mode .n { font-size: 24px; color: var(--c); }
-.mode .u { color: var(--dim); font-size: 12px; }
+.mode .n { font-size: 24px; color: var(--card-n); }
+.mode .u { color: var(--card-dim); font-size: 12px; }
 .mode .go { margin-top: 16px; display: inline-block; border: 1px solid var(--line); border-radius: 6px; padding: 5px 12px; color: var(--fg); text-decoration: none; }
 .mode .go:hover { border-color: var(--dim); color: var(--hi); }
+/* the tools: the finder and custom cards, two to the row, their figures side by side */
+.tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.tool { display: flex; flex-direction: column; }
+.tool .go { align-self: flex-start; margin-top: auto; }
+.tool-stats { display: flex; flex-wrap: wrap; gap: 8px 40px; margin: 0 0 16px; }
+.tool-stat { display: grid; align-content: start; }
+.tool-fig { display: flex; align-items: baseline; gap: 10px; }
+.tool-state { color: var(--fg); font-size: 13px; white-space: nowrap; }
 /* Home's "this week", signed in only: a card in the profile head's manner, its numbers then the best placements past a rule. */
 .wk { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px 40px; margin: 0 0 16px; padding: 20px 24px; background: var(--bg2); border-radius: 10px; }
 .wk-h { align-self: center; margin: 0; min-width: 72px; font-size: 16px; font-weight: 500; color: var(--hi); }
@@ -134,6 +160,7 @@ html[data-session] .wk-slot:empty { height: 83px; margin: 0 0 16px; background: 
   .mode { padding: 14px 14px 16px; }
   /* an odd card out takes the whole last row */
   .mode:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .tools { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .wk { display: grid; gap: 14px; margin-bottom: 12px; padding: 16px; }
   html[data-session] .wk-slot:empty { height: 159px; margin-bottom: 12px; }
   /* numbers and placements on one three-column grid */
@@ -343,7 +370,9 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .hs-totals b { color: var(--hi); font-weight: 500; font-variant-numeric: tabular-nums; }
 .hs-dim { color: var(--dim); }
 .hs-bar { flex-wrap: wrap; margin: 0 0 28px; min-height: 42px; }
-.hs-bar > .hs-nopreset { padding: 4px 14px; color: var(--dim); cursor: default; }
+/* no preset played: the label alone where the options go, without their track */
+.hs-bar:has(> .hs-nopreset) { align-items: center; padding-left: 0; background: transparent; }
+.hs-bar > .hs-nopreset { padding: 0; color: var(--dim); cursor: default; }
 .hs-label { color: var(--dim); font-size: 14px; font-weight: 400; }
 .hs-top { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 40px; height: 260px; margin: 0 0 40px; }
 .hs-nums { display: grid; align-content: start; gap: 22px; }
@@ -921,8 +950,7 @@ td.lb-date { color: var(--fg); }
 .lb-skel i { height: 40px; border-radius: 6px; }
 .lb-skel i:nth-of-type(odd) { background: var(--bg2); }
 .lb-panel { padding: 72px 0; background: var(--bg2); border-radius: 10px; }
-.lb-empty { display: grid; justify-items: center; gap: 8px; color: var(--dim); font-size: 14px; }
-.lb-empty b { font-size: 28px; font-weight: 500; }
+.lb-empty { display: grid; justify-items: center; }
 .lb-failed { display: flex; align-items: center; gap: 12px; padding: 4px 0; color: var(--red); font-size: 14px; }
 .lb-failed.lb-panel { justify-content: center; padding: 72px 0; }
 .lb-lost { min-height: calc(100vh - 160px); display: grid; align-content: center; justify-items: center; gap: 20px; }
@@ -961,6 +989,8 @@ td.lb-date { color: var(--fg); }
  */
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .state { margin: 0; font-size: 28px; font-weight: 500; color: var(--hi); }
+/* The one empty-state label, for a list with nothing in it (`no runs`, `no presets`, `no scores`): quiet, in place of a lone dash. */
+.state-empty { color: var(--dim); font-size: 14px; white-space: nowrap; }
 .mini-btn { font: inherit; font-size: 13px; padding: 1px 8px; color: var(--dim); background: transparent; border: 1px solid var(--line); border-radius: 5px; cursor: pointer; text-decoration: none; }
 .mini-btn:hover, .mini-btn:focus-visible { color: var(--hi); border-color: var(--dim); }
 /* A page no route answers (app/not-found.tsx): the state in the middle of the page, its links quiet. */
@@ -977,9 +1007,11 @@ td.lb-date { color: var(--fg); }
 .mode .rank.rk-1, .pf-rank.rk-1, .pf-place b.rk-1, .wk-places b.rk-1, .lb-r1 td.lb-rank, .rv-rank.rk-1 { color: var(--yellow); }
 .mode .rank.rk-2, .pf-rank.rk-2, .pf-place b.rk-2, .wk-places b.rk-2, .lb-r2 td.lb-rank, .rv-rank.rk-2 { color: var(--silver); }
 .mode .rank.rk-3, .pf-rank.rk-3, .pf-place b.rk-3, .wk-places b.rk-3, .lb-r3 td.lb-rank, .rv-rank.rk-3 { color: var(--orange); }
-/* frost: the head's big placement in gold or bronze, deepened towards the ink so it clears 4.5:1 on the card */
-[data-mode='light'] .pf-place b.rk-1 { color: color-mix(in srgb, var(--yellow) 70%, var(--hi)); }
-[data-mode='light'] .pf-place b.rk-3 { color: color-mix(in srgb, var(--orange) 70%, var(--hi)); }
+/* frost: the profile head's big placement and home's rank tag in gold or bronze, deepened towards the ink so they clear 4.5:1 on the card */
+[data-mode='light'] :is(.pf-place b, .mode .rank).rk-1 { color: color-mix(in srgb, var(--yellow) 70%, var(--hi)); }
+[data-mode='light'] :is(.pf-place b, .mode .rank).rk-3 { color: color-mix(in srgb, var(--orange) 70%, var(--hi)); }
+/* and home's silver, which sits over the card's still */
+[data-mode='light'] .mode .rank.rk-2 { color: color-mix(in srgb, var(--silver) 80%, var(--hi)); }
 
 /* The privacy page (app/privacy/page.tsx): the one page of sentences, in a quiet reading column. */
 .pv { max-width: 680px; }

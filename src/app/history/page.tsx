@@ -159,7 +159,15 @@ export default function HistoryPage() {
                 {lengthOptionLabel(s.tab as DrillId, ms)}
               </button>
             ))}
-        {s.tab === 'playlists' && m.groups.length === 0 && <span className="hs-dim hs-nopreset">{DASH}</span>}
+        {s.tab === 'playlists' &&
+          m.groups.length === 0 &&
+          (model ? (
+            <span className="hs-nopreset state-empty" data-testid="hist-nopreset">
+              no presets
+            </span>
+          ) : (
+            <span className="hs-dim hs-nopreset">{DASH}</span>
+          ))}
       </div>
 
       <div className="hs-top">
@@ -237,6 +245,7 @@ export default function HistoryPage() {
 
       <Recent
         model={m}
+        loaded={model !== null}
         shown={shown}
         open={open}
         cache={cache}

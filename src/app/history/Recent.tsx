@@ -106,6 +106,8 @@ function PlaylistOpen({ result, total, model, cache }: { result: PlaylistRecord;
 
 export function Recent(props: {
   model: HistoryModel;
+  /** The history has been read: an empty list then says so. */
+  loaded: boolean;
   shown: number;
   open: string | null;
   onToggle: (id: string) => void;
@@ -128,7 +130,14 @@ export function Recent(props: {
         <span className="hs-pbcell" />
       </div>
       <span className="hs-label hs-mobilelabel">recent</span>
-      {rows.length === 0 && <div className="hs-none">{DASH}</div>}
+      {rows.length === 0 &&
+        (props.loaded ? (
+          <div className="hs-none state-empty" data-testid="hist-empty">
+            no runs
+          </div>
+        ) : (
+          <div className="hs-none">{DASH}</div>
+        ))}
       {rows.map((e) => {
         const id = entryId(e);
         const t = rowText(e, model.played, now);

@@ -373,7 +373,10 @@ test('play a custom preset to a result, see its best, edit a step to clear it, r
   await row(page, 'mine').getByRole('link', { name: 'edit' }).click();
   await page.getByTestId('step-0-seconds').fill('6');
   await page.getByTestId('step-0-seconds').blur();
-  await page.goto('/custom');
+  // Back to the list through home: the mark, then the custom card.
+  await page.locator('nav.nav a.logo').click();
+  await page.getByTestId('custom-card').getByRole('link', { name: 'open' }).click();
+  await expect(page).toHaveURL(/\/custom$/);
   await expect(row(page, 'mine').getByTestId('preset-best')).toHaveText('-');
 
   await row(page, 'mine').getByRole('link', { name: 'edit' }).click();

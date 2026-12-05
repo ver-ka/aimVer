@@ -228,7 +228,8 @@ test.describe('boards', () => {
     expect(standings(state, clusters, 'today')).toHaveLength(0);
     await useFake(page, state);
     await open(page, '/leaderboards/clusters/150?period=today');
-    await expect(page.getByTestId('lb-empty')).toContainText('-');
+    await expect(page.getByTestId('lb-empty')).toHaveText('no scores');
+    await expect(page.getByTestId('lb-empty').locator('.state-empty')).toHaveCount(1);
     await expect(rows(page)).toHaveCount(0);
     await expect(page.getByTestId('lb-lengths')).toHaveText('150 kills');
     await expect(page.getByTestId('lb-page')).toHaveCount(0);

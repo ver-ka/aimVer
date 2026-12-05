@@ -1,3 +1,4 @@
+import type { StaticImageData } from 'next/image';
 import Link from 'next/link';
 import { formatScoreFigure, runLengthMs, scoreUnit } from '../../game/setup';
 import { DEFAULT_PARAMS, type DrillId } from '../../sim';
@@ -7,15 +8,21 @@ import { DASH } from './dash';
 /** Each drill's colour, as the home cards and the boards wear it. */
 export const DRILL_COLOR: Record<DrillId, string> = { gridshot: 'var(--green)', flicks: 'var(--blue)', precision: 'var(--yellow)', tracking: 'var(--purple)', clusters: 'var(--cyan)' };
 
+/** A home card's own custom properties: its colour and its still (a CSS background, so it never holds up first paint). */
+export function cardStyle(colour: string, still: StaticImageData): React.CSSProperties {
+  return { '--c': colour, '--still': `url(${still.src})` } as React.CSSProperties;
+}
+
 /**
  * `best` is undefined until the stored runs have loaded, null when there is none. Clusters, whose
  * length is its kill count rather than the chosen seconds, shows the count beside its name. `rank`
  * is the signed-in player's place on the drill's board at the chosen `durationMs` (`#12`, read as
- * `rank 12 gridshot 30 s` by a screen reader), beside the best; none without one.
+ * `rank 12 gridshot 30 s` by a screen reader), beside the best; none without one. `still` is the
+ * drill's arena still, drawn faintly behind the card.
  */
-export function DrillCard({ drill, best, rank, durationMs }: { drill: DrillId; best: number | null | undefined; rank?: number | null; durationMs?: number }) {
+export function DrillCard({ drill, best, rank, durationMs, still }: { drill: DrillId; best: number | null | undefined; rank?: number | null; durationMs?: number; still: StaticImageData }) {
   return (
-    <div className="mode" style={{ '--c': DRILL_COLOR[drill] } as React.CSSProperties} data-testid="drill-card">
+    <div className="mode" style={cardStyle(DRILL_COLOR[drill], still)} data-drill={drill} data-testid="drill-card">
       <div className="head">
         <h3>{drill}</h3>
         {drill === 'clusters' && <span className="tag" data-testid="card-count">{`${DEFAULT_PARAMS.clusters.total} kills`}</span>}

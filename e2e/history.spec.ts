@@ -53,9 +53,14 @@ test('empty history: tabs and dashes', async ({ page }) => {
   await expect(page.getByTestId('hist-best-gridshot-30000')).toHaveText('-');
   await expect(page.getByTestId('hist-best-clusters-120000')).toHaveText('-');
   await expect(rows(page)).toHaveCount(0);
+  // Nothing played: one empty-state label, not a lone dash.
+  await expect(page.getByTestId('hist-empty')).toHaveText('no runs');
+  await expect(page.getByTestId('hist-empty')).toHaveClass(/state-empty/);
   await expect(page.getByTestId('hist-more')).toHaveCount(0);
   await tab(page, 'playlists').click();
   await expect(page.getByTestId('hist-best')).toHaveText('-');
+  await expect(page.getByTestId('hist-nopreset')).toHaveText('no presets');
+  await expect(page.getByTestId('hist-nopreset')).toHaveClass(/state-empty/);
   await noSentences(page, 'history');
 });
 

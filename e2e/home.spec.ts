@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { BOARDS } from '../src/account/boards';
@@ -6,12 +6,16 @@ import { FIXTURE_NOW, fixtureState } from '../src/account/fake/fixtures';
 import { PROVIDER_USERS, counted, ranked, type FakeRun } from '../src/account/fake/state';
 import { boardHref } from '../src/app/leaderboards/logic';
 import { boardLabel } from '../src/app/u/logic';
-import { CLUSTERS_CAP_MS, clustersScore, resolveParams, type RunConfig } from '../src/sim';
-import { DEFAULT_SETTINGS, SETTINGS_KEY, type RunSummary } from '../src/store';
+import { fmtCm, inGameSens, roundCm, sessionRecord, type FinderEstimate } from '../src/finder';
+import { BUILTIN_PRESETS } from '../src/preset';
+import { CLUSTERS_CAP_MS, DRILL_IDS, clustersScore, resolveParams, type RunConfig } from '../src/sim';
+import { DEFAULT_SETTINGS, PRESETS_KEY, SETTINGS_KEY, type FinderSession, type RunSummary } from '../src/store';
 import { SESSION_HINT_KEY } from '../src/account/sessionHint';
+import { newPreset } from '../src/app/custom/logic';
 import { asPlayer, signedIn, useFake } from './account';
+import { PLAYERS, scriptSession } from './finder-script';
 import { noSentences, playScript } from './helpers';
-import { seedHistory, summary } from './history-seed';
+import { playlistWithLogs, seedHistory, summary } from './history-seed';
 import { K, scriptFor } from './scripts';
 
 // Home's "this week" strip: signed in only, from the local history at once (the network can be gone),
@@ -218,6 +222,137 @@ test('a run saved and home again: the strip counts it', async ({ page }) => {
   await expect(page.getByTestId('week-bests')).toHaveText('1');
 });
 
+// The cards: the drills, then the tools (the finder and custom), each over its still.
+
+const CARDS = '[data-testid="drill-card"], [data-testid="finder-card"], [data-testid="custom-card"]';
+const finderCard = (page: Page) => page.getByTestId('finder-card');
+const customCard = (page: Page) => page.getByTestId('custom-card');
+
+/** A first finder session played by the found player (finder-script's), as the page saves it, with its result. */
+function foundSession(gameId: string | null): { rec: FinderSession; est: FinderEstimate } {
+  const s = scriptSession(PLAYERS.found);
+  const mouse = DEFAULT_SETTINGS.mice[0];
+  const rec = sessionRecord(s.progress, { id: 'found-1', at: '2026-12-03T18:00:00.000Z', mouseId: mouse.id, dpi: mouse.dpi, gameId });
+  rec.result = s.expected;
+  return { rec, est: s.expected! };
+}
+
+/** Stores finder sessions straight into the finder's database, creating its stores as the app would. Reload to read them. */
+async function storeFinder(page: Page, sessions: readonly FinderSession[]): Promise<void> {
+  await page.evaluate(
+    (list) =>
+      new Promise<void>((resolve, reject) => {
+        const req = indexedDB.open('aimver-finder', 1);
+        req.onupgradeneeded = () => {
+          for (const name of ['sessions', 'logs']) {
+            if (!req.result.objectStoreNames.contains(name)) req.result.createObjectStore(name, { keyPath: 'id' });
+          }
+        };
+        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+          const db = req.result;
+          const tx = db.transaction('sessions', 'readwrite');
+          for (const s of list) tx.objectStore('sessions').put(s);
+          tx.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          tx.onerror = () => reject(tx.error);
+        };
+      }),
+    sessions,
+  );
+}
+
+test('home: drills then tools, each card with its still', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByTestId('drill-card')).toHaveCount(5);
+  await expect(finderCard(page)).toBeVisible();
+  await expect(customCard(page)).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText(['drills', 'tools']);
+  // The length bar sits on the drills line.
+  await expect(page.locator('.home-line').first().getByRole('group', { name: 'duration' })).toBeVisible();
+  // Each card's still, its own: a statically imported WebP drawn on the card's ::before layer.
+  const names = [...DRILL_IDS, 'finder', 'custom'];
+  const stills = await page.locator(CARDS).evaluateAll((els) => els.map((e) => ({ v: getComputedStyle(e).getPropertyValue('--still').trim(), bg: getComputedStyle(e, '::before').backgroundImage })));
+  expect(stills).toHaveLength(names.length);
+  stills.forEach((s, i) => {
+    expect(s.v).toMatch(new RegExp(`^url\\(["']?/_next/static/media/${names[i]}\\.[^/]+\\.webp["']?\\)$`));
+    expect(s.bg).toMatch(new RegExp(`^url\\("http://localhost:3100/_next/static/media/${names[i]}\\.[^/]+\\.webp"\\)$`));
+  });
+  await expect(finderCard(page).getByRole('heading', { level: 3 })).toHaveText('finder');
+  await expect(customCard(page).getByRole('heading', { level: 3 })).toHaveText('custom');
+  // Nothing played: dashes and zeros.
+  await expect(page.getByTestId('finder-card-value')).toHaveText('-');
+  await expect(page.getByTestId('finder-card-state')).toHaveCount(0);
+  await expect(page.getByTestId('finder-card-ingame')).toHaveCount(0);
+  await expect(page.getByTestId('finder-card-sessions')).toHaveText('0');
+  await expect(page.getByTestId('custom-card-presets')).toHaveText('0');
+  await expect(page.getByTestId('custom-card-playlists')).toHaveText('0');
+  await noSentences(page, 'finder-card');
+  await noSentences(page, 'custom-card');
+});
+
+test('the finder card shows the estimate and opens /finder', async ({ page }) => {
+  await page.addInitScript(([key, v]) => localStorage.setItem(key, v), [SETTINGS_KEY, JSON.stringify({ ...DEFAULT_SETTINGS, gameId: 'valorant' })] as const);
+  const { rec, est } = foundSession('valorant');
+  expect(est.state).toBe('found');
+  await page.goto('/');
+  await expect(page.getByTestId('finder-card-sessions')).toHaveText('0');
+  await storeFinder(page, [rec]);
+  await page.reload();
+  const value = fmtCm(roundCm(est.cm360));
+  await expect(page.getByTestId('finder-card-value')).toHaveText(value);
+  await expect(page.getByTestId('finder-card-state')).toHaveText('found');
+  const ctx = { gameId: 'valorant', dpi: DEFAULT_SETTINGS.mice[0].dpi, cm360: DEFAULT_SETTINGS.cm360 };
+  await expect(page.getByTestId('finder-card-ingame')).toHaveText(inGameSens(ctx, roundCm(est.cm360))!);
+  await expect(page.getByTestId('finder-card-game')).toHaveText('Valorant');
+  await expect(page.getByTestId('finder-card-sessions')).toHaveText('1');
+  await noSentences(page, 'finder-card');
+  await finderCard(page).getByRole('link', { name: 'open' }).click();
+  await expect(page).toHaveURL(/\/finder$/);
+  await expect(page.getByTestId('finder-estimate')).toHaveText(`${value} cm/360`);
+});
+
+test('the custom card counts presets and playlists and opens /custom', async ({ page }) => {
+  const mine = [newPreset('a0000000-0000-4000-8000-000000000001', '2026-12-01T10:00:00.000Z'), newPreset('a0000000-0000-4000-8000-000000000002', '2026-12-01T10:00:00.000Z')];
+  await page.addInitScript(([key, v]) => localStorage.setItem(key, v), [PRESETS_KEY, JSON.stringify(mine)] as const);
+  await page.goto('/');
+  await expect(page.getByTestId('custom-card-presets')).toHaveText('2');
+  await expect(page.getByTestId('custom-card-playlists')).toHaveText('0');
+  const pl = playlistWithLogs('pl-1', '2026-12-02T10:00:00.000Z', BUILTIN_PRESETS[0]);
+  await seedHistory(page, { runs: pl.runs, logs: pl.logs, playlists: [pl.result] });
+  await page.reload();
+  await expect(page.getByTestId('custom-card-playlists')).toHaveText('1');
+  await noSentences(page, 'custom-card');
+  await customCard(page).getByRole('link', { name: 'open' }).click();
+  await expect(page).toHaveURL(/\/custom$/);
+  await expect(page.getByTestId('preset-row')).toHaveCount(BUILTIN_PRESETS.length + mine.length);
+});
+
+test('the stills do not hold up first paint', async ({ page }) => {
+  // No still is preloaded by the page's HTML.
+  const html = await (await page.request.get('/')).text();
+  expect(html).toContain('/_next/static/media/gridshot.');
+  expect(html).not.toMatch(/<link[^>]*\.webp/);
+  // Every still request is held until the end: the cards' text paints without them.
+  const held: Route[] = [];
+  await page.route('**/*.webp', (route) => {
+    held.push(route);
+  });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  const first = page.getByTestId('drill-card').first();
+  await expect(first.getByRole('heading', { level: 3 })).toBeVisible({ timeout: 1000 });
+  await expect(first.getByRole('link', { name: 'start' })).toBeVisible({ timeout: 1000 });
+  await expect.poll(() => held.length).toBeGreaterThan(0);
+  // A still asked for and still held, the cards' text is on screen.
+  await expect(page.getByTestId('drill-card')).toHaveCount(5);
+  for (const card of await page.locator(CARDS).all()) await expect(card.getByRole('heading', { level: 3 })).toBeVisible();
+  expect(held.length).toBeGreaterThan(0);
+  for (const r of held) await r.continue();
+  await page.unroute('**/*.webp');
+});
+
 // Screenshots of the strip for review, not assertions: skipped unless SCREENS names the directory.
 test.describe('screens', () => {
   const DIR = process.env.SCREENS;
@@ -254,4 +389,32 @@ test.describe('screens', () => {
     await expect(page.getByTestId('week-runs')).toHaveText('0');
     await shoot(page, 'week-new');
   });
+
+  // The cards over their stills in both modes, signed out: nothing played, then a finder result and bests.
+  for (const mode of ['dark', 'light'] as const) {
+    test(`home cards (${mode})`, async ({ page }) => {
+      if (mode === 'light') await page.addInitScript(() => localStorage.setItem('aimver.mode', 'light'));
+      await page.addInitScript(([key, v]) => localStorage.setItem(key, v), [SETTINGS_KEY, JSON.stringify({ ...DEFAULT_SETTINGS, gameId: 'valorant' })] as const);
+      await open(page);
+      await expect(page.getByTestId('finder-card-sessions')).toHaveText('0');
+      // The dev server's indicator is not the page: kept off the cards. Every still decodes before the shot.
+      await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
+      await page.waitForLoadState('load');
+      await shoot(page, `cards-empty-${mode}`);
+      const scores = { gridshot: 3120, flicks: 4.48, precision: 1370, tracking: 81.9 };
+      const runs = DRILL_IDS.map((drill, i) =>
+        drill === 'clusters'
+          ? summary({ id: randomUUID(), at: `2026-12-0${i + 1}T10:00:00.000Z`, drill, durationMs: CLUSTERS_CAP_MS, endedAtMs: 45_000, score: clustersScore(90, 10, 45_000) })
+          : summary({ id: randomUUID(), at: `2026-12-0${i + 1}T10:00:00.000Z`, drill, score: scores[drill] }),
+      );
+      await seedHistory(page, { runs });
+      await storeFinder(page, [foundSession('valorant').rec]);
+      await page.reload();
+      await expect(page.getByTestId('finder-card-state')).toHaveText('found');
+      await expect(page.getByTestId('best-gridshot')).not.toHaveText('-');
+      await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
+      await page.waitForLoadState('load');
+      await shoot(page, `cards-found-${mode}`);
+    });
+  }
 });

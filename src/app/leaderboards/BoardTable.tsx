@@ -2,14 +2,13 @@ import Link from 'next/link';
 import { useId, type ReactElement } from 'react';
 import type { BoardRow, Res } from '../../account/backend';
 import { topLabel, type Board } from '../../account/boards';
-import { PERIOD_LABEL, utcDay, type Period } from '../../account/periods';
+import { utcDay, type Period } from '../../account/periods';
 import { Avatar } from '../components/Avatar';
 import { Flag } from '../components/Flag';
 import { ChevronIcon } from '../components/icons';
 import { compactScore } from '../history/logic';
 import { formatCm360 } from '../settings/logic';
 import { accCell, boardHref, pageCount, pinned, runHref } from './logic';
-import { DASH } from '../components/dash';
 
 // A board's page as a table: rank, player, score, accuracy, cm/360 and the UTC day (pre-flight N19).
 // Ranks 1 to 3 in the podium colours. A score opens its run when the log is stored. The signed-in
@@ -63,8 +62,7 @@ export function BoardTable({ rows, rowsKey, own, ownId, onRetry, onRetryOwn }: P
     <section className={stale ? 'lb-board lb-stale' : 'lb-board'} aria-busy={stale} inert={stale}>
       {empty && (
         <div className="lb-empty lb-panel" data-testid="lb-empty">
-          <b>{DASH}</b>
-          <span>{period === 'all' ? 'no runs' : `no runs ${PERIOD_LABEL[period]}`}</span>
+          <span className="state-empty">no scores</span>
         </div>
       )}
       {/* Past the last page the own row still shows, under the empty page. */}

@@ -3,12 +3,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import { runLengthMs } from '../game/setup';
 import { DRILL_IDS, type DrillId } from '../sim';
-import { bestOf, listRuns, type RunSummary, type Settings } from '../store';
+import { bestOf, listFinderSessions, listPlaylists, listRuns, type FinderSession, type RunSummary, type Settings } from '../store';
 import { onLocal } from '../sync/hooks';
 import { DrillCard } from './components/DrillCard';
 import { ranksAt, useBestRows } from './components/useRanks';
 import { updateSettings, useSettings } from './components/useSettings';
 import { WeekStrip } from './components/WeekStrip';
+import { usePresets } from './custom/components/usePresets';
+import { CustomCard } from './home/CustomCard';
+import { finderCardView } from './home/finder';
+import { FinderCard } from './home/FinderCard';
+import { STILLS } from './home/stills';
 
 const DURATIONS: readonly Settings['durationMs'][] = [15000, 30000, 60000];
 
@@ -21,6 +26,10 @@ export default function Home() {
   const [history, setHistory] = useState<{ runs: RunSummary[]; at: number } | null>(null);
   /** Bumped when the sync engine has pulled rows in or a run is saved, so the history is read again. */
   const [reads, setReads] = useState(0);
+  /** The tools cards' reads: playlists played and the finder's sessions; null until read. */
+  const [playlists, setPlaylists] = useState<number | null>(null);
+  const [finder, setFinder] = useState<FinderSession[] | null>(null);
+  const presets = usePresets();
 
   useEffect(() => onLocal((c) => (c.kind === 'pulled' || c.kind === 'run' || c.kind === 'playlist') && setReads((n) => n + 1)), []);
 
@@ -29,6 +38,12 @@ export default function Home() {
     listRuns()
       .then((runs) => alive && setHistory({ runs, at: Date.now() }))
       .catch(() => undefined); // the cards and the strip keep their dashes
+    listPlaylists()
+      .then((list) => alive && setPlaylists(list.length))
+      .catch(() => undefined);
+    listFinderSessions()
+      .then((list) => alive && setFinder(list))
+      .catch(() => undefined);
     return () => {
       alive = false;
     };
@@ -44,29 +59,44 @@ export default function Home() {
   // Signed in and ranked only; filled in when read, never waited on.
   const rows = useBestRows();
   const ranks = rows && durationMs !== undefined ? ranksAt(rows, durationMs) : null;
+  const finderView = useMemo(() => (finder && s ? finderCardView(finder, s) : null), [finder, s]);
 
   return (
     <main className="page">
       <h1 className="sr-only">home</h1>
       <WeekStrip history={history} rows={rows} />
-      <div className="seg bar" role="group" aria-label="duration">
-        {DURATIONS.map((d) => (
-          <button
-            key={d}
-            type="button"
-            className={d === durationMs ? 'on' : undefined}
-            aria-pressed={d === durationMs}
-            onClick={() => updateSettings((cur) => ({ ...cur, durationMs: d }))}
-          >
-            {d / 1000}
-          </button>
-        ))}
-      </div>
-      <div className="modes">
-        {DRILL_IDS.map((d) => (
-          <DrillCard key={d} drill={d} best={bests ? bests[d] : undefined} rank={ranks?.[d] ?? null} durationMs={durationMs} />
-        ))}
-      </div>
+      <section className="home-sec">
+        <div className="home-line">
+          <h2 className="home-h">drills</h2>
+          <div className="seg" role="group" aria-label="duration">
+            {DURATIONS.map((d) => (
+              <button
+                key={d}
+                type="button"
+                className={d === durationMs ? 'on' : undefined}
+                aria-pressed={d === durationMs}
+                onClick={() => updateSettings((cur) => ({ ...cur, durationMs: d }))}
+              >
+                {d / 1000}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="modes">
+          {DRILL_IDS.map((d) => (
+            <DrillCard key={d} drill={d} best={bests ? bests[d] : undefined} rank={ranks?.[d] ?? null} durationMs={durationMs} still={STILLS[d]} />
+          ))}
+        </div>
+      </section>
+      <section className="home-sec">
+        <div className="home-line">
+          <h2 className="home-h">tools</h2>
+        </div>
+        <div className="tools">
+          <FinderCard view={finderView} />
+          <CustomCard presets={presets ? presets.length : null} playlists={playlists} />
+        </div>
+      </section>
     </main>
   );
 }

@@ -211,10 +211,13 @@ test('reset clears every finder session and log', async ({ page }) => {
   expect(saved.logs).toBe(0);
 });
 
-test('the finder is not in the navbar, and opens by its address', async ({ page }) => {
-  await page.goto('/finder');
+test('the finder is not in the navbar, and opens from its home card', async ({ page }) => {
+  await page.goto('/');
   await expect(page.locator('nav.nav a', { hasText: 'finder' })).toHaveCount(0);
+  await page.getByTestId('finder-card').getByRole('link', { name: 'open' }).click();
+  await expect(page).toHaveURL(/\/finder$/);
   await expect(page.getByTestId('finder-start')).toBeVisible();
+  await expect(page.locator('nav.nav a', { hasText: 'finder' })).toHaveCount(0);
 });
 
 test('a session played without raw input is saved as not raw', async ({ page }) => {
