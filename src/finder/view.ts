@@ -177,6 +177,14 @@ export interface EstimateValue {
   inGame: string | null;
 }
 
+/**
+ * Whether the settings' cm/360 already holds `useCm360`, to the 0.1 they show: `use` would change nothing,
+ * so it reads `in use` (the dashboard, and a result, a flat `keep` from the start).
+ */
+export function holdsCm360(cm360: number, useCm360: number | null): boolean {
+  return useCm360 !== null && isValidPositive(cm360) && roundCm(cm360) === roundCm(useCm360);
+}
+
 /** Found: the estimate; flat: the kept or nearest value; edge: none. */
 export function estimateValue(est: FinderEstimate, ctx: PlayerContext): EstimateValue {
   const flat = est.state === 'flat' && isValidPositive(ctx.cm360) ? flatPick(est, ctx.cm360) : null;
@@ -344,7 +352,7 @@ export function dashboardView(ctx: PlayerContext, sessions: readonly FinderSessi
       inGame: inGameOf(latest, ctx, v),
       rawOff: poolMarks(pool).rawOff,
       useCm360: v.useCm360,
-      inUse: v.useCm360 !== null && isValidPositive(ctx.cm360) && roundCm(ctx.cm360) === roundCm(v.useCm360),
+      inUse: holdsCm360(ctx.cm360, v.useCm360),
     };
   }
   const current = sessions.filter((s) => s.rules === FINDER_RULES);

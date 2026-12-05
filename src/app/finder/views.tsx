@@ -223,11 +223,11 @@ export function FinderResult(props: {
         </div>
         {v.rows.length > 0 && <Rows rows={v.rows} />}
       </div>
-      {/* One primary: `use` while it would change the settings, else `new session`. */}
+      {/* One primary: `use` while it would change the settings, else `new session`; `in use` as on the dashboard. */}
       <div className="fd-ctl">
         {v.actions.use && (
           <button type="button" className={props.used ? 'rv-restart fd-used' : 'rv-restart fd-primary'} data-testid="finder-use" disabled={props.used} onClick={props.onUse}>
-            use
+            {props.used ? 'in use' : 'use'}
           </button>
         )}
         <NextBack next={v.actions.next} primary={!v.actions.use || props.used} onNext={props.onNext} onBack={props.onBack} />

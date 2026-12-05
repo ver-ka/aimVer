@@ -84,6 +84,7 @@ test('use sets cm/360 to the estimate', async ({ page }) => {
   await page.getByTestId('finder-use').click();
   await expect(page.getByTestId('finder-use')).toBeDisabled();
   // Used, it goes quiet and `new session` is the primary.
+  await expect(page.getByTestId('finder-use')).toHaveText('in use');
   await expect(page.getByTestId('finder-use')).toHaveCSS('color', dim);
   await expect(page.getByTestId('finder-next')).toHaveCSS('color', blue);
   await expect(page.getByTestId('chip')).toContainText(`${value} cm/360`);
@@ -158,7 +159,7 @@ test('an edge result names its side and offers new session, which starts the shi
   await expect(page.getByTestId('hud')).toContainText('warm-up');
 });
 
-test('a flat result keeps the current cm/360 when it lies in the flat range: its in-game value, the range, use and new session', async ({ page }) => {
+test('a flat result keeps the current cm/360 when it lies in the flat range: its in-game value, the range, in use and new session the primary', async ({ page }) => {
   const s = scriptSession(PLAYERS.flat);
   expect(s.expected?.state).toBe('flat');
   await withSettings(page, { gameId: 'valorant' });
@@ -172,8 +173,16 @@ test('a flat result keeps the current cm/360 when it lies in the flat range: its
   await expect(page.getByTestId('finder-range-low')).toHaveText(`<${fmtCm(s.expected!.low)}`);
   await expect(page.getByTestId('finder-next')).toBeVisible();
   await noSentences(page, 'finder-result');
-  await page.getByTestId('finder-use').click();
+  // Keep is the cm/360 the settings hold: `use` would change nothing, so it reads in use, quiet and
+  // disabled from the start, and `new session` is the one primary (as the dashboard has it).
+  await expect(page.getByTestId('chip')).toContainText('34.0 cm/360');
+  await expect(page.getByTestId('finder-use')).toHaveText('in use');
   await expect(page.getByTestId('finder-use')).toBeDisabled();
+  await expect(page.getByTestId('finder-use')).toHaveCSS('color', await paletteColour(page, '--dim'));
+  await expect(page.getByTestId('finder-next')).toHaveCSS('color', await paletteColour(page, '--blue'));
+  await expect(page.getByTestId('finder-back')).toHaveCSS('color', await paletteColour(page, '--hi'));
+  await page.goto(URL);
+  await expect(page.getByTestId('finder-use')).toHaveText('in use');
   await expect(page.getByTestId('chip')).toContainText('34.0 cm/360');
 });
 

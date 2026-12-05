@@ -11,6 +11,7 @@ import {
   blockLabel,
   checkDue,
   dashboardView,
+  holdsCm360,
   newProgress,
   nextPlan,
   planFor,
@@ -522,6 +523,8 @@ export default function FinderClient() {
     [settings, sessions, lastRaw],
   );
   const result = shown?.est ? resultView(shown.est, shown.rows, shown.ctx, shown.sessions, shown.marks) : null;
+  // `in use` once used here, or whenever the settings already hold the value (a flat `keep` from the start), as on the dashboard.
+  const resultUsed = used || (settings !== null && result !== null && holdsCm360(settings.cm360, result.useCm360));
   const checking = view === 'check' || view === 'checkpaused';
   const arena = view === 'playing' || view === 'paused' || checking;
   const live = view === 'playing' || view === 'check';
@@ -542,7 +545,7 @@ export default function FinderClient() {
         <FinderResult
           view={result}
           computing={shown === null}
-          used={used}
+          used={resultUsed}
           onUse={() => applyCm360(result?.useCm360 ?? null)}
           onNext={onNext}
           onBack={onBack}

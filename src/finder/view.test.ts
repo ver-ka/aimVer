@@ -7,7 +7,7 @@ import { FINDER_RULES } from './block';
 import type { FinderEstimate, SensRow } from './estimate';
 import { BLOCKS_PER_SESSION } from './plan';
 import type { FinderBlockRecord } from './record';
-import { dashboardView, estimateValue, fmtSens, inGameLabel, inGameSens, resultView, roundCm, rowViews } from './view';
+import { dashboardView, estimateValue, fmtSens, holdsCm360, inGameLabel, inGameSens, resultView, roundCm, rowViews } from './view';
 
 const VALORANT = getGame('valorant')!;
 const FORTNITE = getGame('fortnite')!;
@@ -368,6 +368,17 @@ describe('dashboard view', () => {
     // a flat result inside the range keeps the current value: in use
     const flat = [session('f', est({ state: 'flat', low: 24.36, high: 41.34 }))];
     expect(dashboardView({ ...CTX, cm360: 36.25 }, flat, KEY, null, NOW).estimate).toMatchObject({ value: '36.3', useCm360: 36.25, inUse: true });
+  });
+
+  it('holdsCm360: the settings hold a value to the 0.1 they show; nothing to use, or no valid cm/360, holds nothing', () => {
+    expect(holdsCm360(33.7, 33.7)).toBe(true);
+    expect(holdsCm360(33.71, 33.7)).toBe(true);
+    expect(holdsCm360(33.8, 33.7)).toBe(false);
+    // a flat keep's value is the current cm/360 as it is: held from the start
+    expect(holdsCm360(36.25, estimateValue(est({ state: 'flat', low: 24.36, high: 41.34 }), { ...CTX, cm360: 36.25 }).useCm360)).toBe(true);
+    expect(holdsCm360(34, null)).toBe(false);
+    expect(holdsCm360(NaN, 34)).toBe(false);
+    expect(holdsCm360(0, 0)).toBe(false);
   });
 
   it('an edge: the state and side, the tested end it lies past as the range, no value and no use', () => {

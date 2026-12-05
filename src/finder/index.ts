@@ -77,6 +77,7 @@ export {
   fmtSens,
   inGameLabel,
   inGameSens,
+  holdsCm360,
   resultView,
   roundCm,
   rowViews,
