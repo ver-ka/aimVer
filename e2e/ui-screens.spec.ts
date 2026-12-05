@@ -1,0 +1,324 @@
+import { expect, test, type Page } from '@playwright/test';
+import fs from 'node:fs';
+import path from 'node:path';
+import { FIXTURE_NOW, fixtureState } from '../src/account/fake/fixtures';
+import { counted, ranked, type FakeState } from '../src/account/fake/state';
+import { periodStart } from '../src/account/periods';
+import { sessionRecord, type FinderEstimate } from '../src/finder';
+import { BUILTIN_PRESETS } from '../src/preset';
+import { DEFAULT_SETTINGS, PRESETS_KEY, type FinderSession, type Settings } from '../src/store';
+import { newPreset } from '../src/app/custom/logic';
+import { MODE_KEY } from '../src/app/mode';
+import { asPlayer, drawnImage, signedIn, useFake } from './account';
+import { PLAYERS, URL as FINDER_URL, drive, scriptSession, withSettings } from './finder-script';
+import { openHistory, playlistWithLogs, runWithLog, seedHistory, summary } from './history-seed';
+
+// Screenshots of every page for the design critique, not assertions: skipped unless SCREENS names the
+// directory to write them to. Each state is shot whole at 1440 x 900 and 390 x 844, in the dark mode
+// (ice, the default) as `<SCREENS>/<page>-<state>-<width>.png` and in the light mode (frost) under
+// `<SCREENS>/light/` with the same name. Nothing may scroll sideways at either width (a soft check, so
+// one bad page does not stop the others). The account pages run at the fixture's clock.
+
+const DIR = process.env.SCREENS;
+test.skip(!DIR, 'set SCREENS to a directory to write page screenshots');
+test.use({ reducedMotion: 'reduce', viewport: { width: 1440, height: 900 } });
+test.describe.configure({ mode: 'parallel' });
+
+const WIDTHS = [
+  [1440, 900],
+  [390, 844],
+] as const;
+const MODES = ['dark', 'light'] as const;
+
+test.beforeAll(() => {
+  fs.mkdirSync(path.join(DIR!, 'light'), { recursive: true });
+});
+
+/** Shows the page in a mode now, as the navbar's toggle would: stored, marked on <html>, and told to every subscriber. */
+async function showMode(page: Page, mode: (typeof MODES)[number]): Promise<void> {
+  await page.evaluate(
+    ([key, m]) => {
+      localStorage.setItem(key, m);
+      if (m === 'light') document.documentElement.setAttribute('data-mode', 'light');
+      else document.documentElement.removeAttribute('data-mode');
+      window.dispatchEvent(new StorageEvent('storage', { key }));
+    },
+    [MODE_KEY, mode] as const,
+  );
+}
+
+/** The page in both modes at both widths, whole. `<page>-<state>` names it. */
+async function shoot(page: Page, name: string): Promise<void> {
+  // The dev server's indicator is not the page.
+  await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
+  await page.waitForLoadState('load');
+  for (const mode of MODES) {
+    await showMode(page, mode);
+    for (const [w, h] of WIDTHS) {
+      await page.setViewportSize({ width: w, height: h });
+      await page.waitForTimeout(200);
+      const file = mode === 'dark' ? path.join(DIR!, `${name}-${w}.png`) : path.join(DIR!, 'light', `${name}-${w}.png`);
+      await page.screenshot({ path: file, fullPage: true });
+      const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect.soft(over, `${name} (${mode}) at ${w} scrolls sideways`).toBeLessThanOrEqual(0);
+    }
+  }
+  await showMode(page, 'dark');
+  await page.setViewportSize({ width: 1440, height: 900 });
+}
+
+const base = (): FakeState => fixtureState(FIXTURE_NOW);
+
+/** Opens `url` with the page's clock pinned to the fixture's. */
+async function openAt(page: Page, url: string): Promise<void> {
+  await page.clock.setFixedTime(FIXTURE_NOW);
+  await page.goto(url);
+}
+
+const valorant: Partial<Settings> = { gameId: 'valorant' };
+
+// Home
+
+test('home', async ({ page }) => {
+  await useFake(page, asPlayer(base(), 'demo'));
+  await withSettings(page, valorant);
+  await openAt(page, '/');
+  await expect(page.getByTestId('week-place')).toHaveCount(3);
+  await expect(page.getByTestId('rank-gridshot')).toBeVisible();
+  await shoot(page, 'home-signedin');
+  await page.evaluate(() => window.__aimverFake!.set({ session: null }));
+  await openAt(page, '/');
+  await expect(page.locator('nav').getByRole('link', { name: 'sign in' })).toBeVisible();
+  await shoot(page, 'home-signedout');
+});
+
+// Finder
+
+/** A first session of a scripted player, as the page saves it, with its result scaled by `scale`. */
+function finderRecord(player: keyof typeof PLAYERS, id: string, at: string, over: { dpi?: number; scale?: number } = {}): FinderSession {
+  const s = scriptSession(PLAYERS[player]);
+  const mouse = DEFAULT_SETTINGS.mice[0];
+  const rec = sessionRecord(s.progress, { id, at, mouseId: mouse.id, dpi: over.dpi ?? mouse.dpi, gameId: 'valorant' });
+  const r = s.expected!;
+  const k = over.scale ?? 1;
+  const scaled: FinderEstimate = { ...r, cm360: r.cm360 * k, low: r.low * k, high: r.high * k, testedMin: r.testedMin * k, testedMax: r.testedMax * k };
+  rec.result = scaled;
+  return rec;
+}
+
+/** Stores finder sessions straight into the finder's database, creating its stores as the app would. Reload to read them. */
+async function storeFinder(page: Page, sessions: readonly FinderSession[]): Promise<void> {
+  await page.evaluate(
+    (list) =>
+      new Promise<void>((resolve, reject) => {
+        const req = indexedDB.open('aimver-finder', 1);
+        req.onupgradeneeded = () => {
+          for (const name of ['sessions', 'logs']) {
+            if (!req.result.objectStoreNames.contains(name)) req.result.createObjectStore(name, { keyPath: 'id' });
+          }
+        };
+        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+          const db = req.result;
+          const tx = db.transaction('sessions', 'readwrite');
+          for (const s of list) tx.objectStore('sessions').put(s);
+          tx.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          tx.onerror = () => reject(tx.error);
+        };
+      }),
+    sessions,
+  );
+}
+
+const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+
+test('finder dashboard', async ({ page }) => {
+  await withSettings(page, valorant);
+  await page.goto(FINDER_URL);
+  await expect(page.getByTestId('finder-go')).toBeEnabled();
+  await shoot(page, 'finder-dashboard-empty');
+  // Three of this setup and one at another dpi (dimmed, not plotted).
+  await storeFinder(page, [
+    finderRecord('found', 'f1', minutesAgo(3000), { scale: 1.16 }),
+    finderRecord('found', 'f2', minutesAgo(1500), { dpi: 1600, scale: 1.4 }),
+    finderRecord('found', 'f3', minutesAgo(40), { scale: 1.07 }),
+    finderRecord('found', 'f4', minutesAgo(5)),
+  ]);
+  await page.reload();
+  await expect(page.getByTestId('finder-graph').getByTestId('finder-point')).toHaveCount(3);
+  await shoot(page, 'finder-dashboard-three');
+});
+
+test('finder dashboard, mixed results', async ({ page }) => {
+  await withSettings(page, valorant);
+  await page.goto(FINDER_URL);
+  await expect(page.getByTestId('finder-go')).toBeEnabled();
+  // found, another dpi, an edge, then a flat: each band a run of one.
+  await storeFinder(page, [
+    finderRecord('found', 'm1', minutesAgo(4000), { scale: 1.1 }),
+    finderRecord('found', 'm2', minutesAgo(3000), { dpi: 1600 }),
+    finderRecord('edge', 'm3', minutesAgo(1500)),
+    finderRecord('flat', 'm4', minutesAgo(30)),
+  ]);
+  await page.reload();
+  await expect(page.getByTestId('finder-graph').getByTestId('finder-point')).toHaveCount(3);
+  await shoot(page, 'finder-dashboard-mixed');
+});
+
+for (const state of ['found', 'flat', 'edge'] as const) {
+  test(`finder result ${state}`, async ({ page }) => {
+    const s = scriptSession(PLAYERS[state]);
+    await withSettings(page, valorant);
+    await page.goto(FINDER_URL);
+    await drive(page, s.steps);
+    await page.getByTestId('finder-go').click();
+    await expect(page.getByTestId('finder-result')).toHaveAttribute('data-state', state, { timeout: 20000 });
+    await page.waitForTimeout(200);
+    await shoot(page, `finder-result-${state}`);
+  });
+}
+
+// Settings
+
+for (const tab of ['general', 'sens', 'mouse', 'crosshair', 'display', 'sound'] as const) {
+  test(`settings ${tab}`, async ({ page }) => {
+    const mice = tab === 'mouse' ? [DEFAULT_SETTINGS.mice[0], { id: 'mouse-2', name: 'Logitech G Pro X Superlight 2 Dex', dpi: 1600 }] : DEFAULT_SETTINGS.mice;
+    await withSettings(page, { ...valorant, mice });
+    await page.goto(`/settings?tab=${tab}`);
+    await expect(page.getByRole('tab', { name: tab, exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('.panel').first()).not.toHaveText('-');
+    await shoot(page, `settings-${tab}`);
+  });
+}
+
+// Account
+
+const PROVIDER = 'https://cdn.discordapp.com/avatars/1/provider.png';
+const AVATAR = path.join(__dirname, 'fixtures', 'avatar.png');
+
+test('account sign in', async ({ page }) => {
+  await useFake(page, base());
+  await openAt(page, '/account');
+  await expect(page.getByTestId('account').getByRole('button', { name: 'Discord' })).toBeVisible();
+  await shoot(page, 'account-signin');
+});
+
+test('account editor', async ({ page }) => {
+  await page.route('https://cdn.discordapp.com/**', (route) => route.fulfill({ status: 200, contentType: 'image/png', body: fs.readFileSync(AVATAR) }));
+  await useFake(
+    page,
+    signedIn('player', {
+      avatarUrl: PROVIDER,
+      bio: 'flicks, tracking and the odd 1v5',
+      country: 'se',
+      socials: { x: 'player_aim', twitch: 'player', kovaaks: '76561198000000000', website: 'https://demo.gg/' },
+    }),
+  );
+  await openAt(page, '/account');
+  const picker = page.getByTestId('avatar-picker');
+  await expect(picker).toBeVisible();
+  await expect(picker.getByTestId('avatar-reset')).toHaveCount(0);
+  await shoot(page, 'account-avatarprovider');
+  const image = await drawnImage(page, 'image/png', 512, 512);
+  await picker.getByTestId('avatar-file').setInputFiles({ name: 'me.png', mimeType: 'image/png', buffer: image });
+  await expect(picker.getByTestId('avatar-reset')).toHaveText('use Discord picture');
+  await shoot(page, 'account-avatarcustom');
+});
+
+// Profile
+
+test('profile', async ({ page }) => {
+  const state = base();
+  state.profiles[40] = { ...state.profiles[40], setup: { mouse: 'superlight 2', dpi: 800, cm360: 41.6, gameId: 'cs2' }, finder: { state: 'found', cm360: 40.9 } };
+  const other = state.profiles[40].handle;
+  await useFake(page, asPlayer(state, 'demo'));
+  await openAt(page, '/u/demo');
+  await expect(page.getByTestId('profile-head')).toBeVisible();
+  await page.waitForTimeout(300);
+  await shoot(page, 'profile-own');
+  await openAt(page, `/u/${other}`);
+  await expect(page.getByTestId('profile-head')).toBeVisible();
+  await page.waitForTimeout(300);
+  await shoot(page, 'profile-other');
+});
+
+// Leaderboard
+
+test('leaderboard', async ({ page }) => {
+  const state = base();
+  const all = ranked(counted(state), { drill: 'gridshot', durationMs: 30000 }, periodStart('all', new Date(FIXTURE_NOW)));
+  await useFake(page, state);
+  await openAt(page, '/leaderboards/gridshot/30');
+  await expect(page.getByTestId('lb-row').first()).toBeVisible();
+  await shoot(page, 'leaderboard-filled');
+  await openAt(page, '/leaderboards/clusters/150?period=today');
+  await expect(page.getByTestId('lb-empty')).toBeVisible();
+  await shoot(page, 'leaderboard-empty');
+  await page.evaluate((id) => window.__aimverFake!.set({ session: id }), all[104].userId);
+  await openAt(page, '/leaderboards/gridshot/30');
+  await expect(page.getByTestId('lb-pinned')).toBeVisible();
+  await shoot(page, 'leaderboard-pinned');
+});
+
+// History
+
+const HOUR = 3_600_000;
+const ago = (h: number) => new Date(Date.now() - h * HOUR).toISOString();
+
+test('history', async ({ page }) => {
+  await page.goto('/history');
+  await expect(page.getByTestId('hist-runs')).toHaveText('0');
+  await expect(page.getByTestId('hist-empty')).toHaveText('no runs');
+  await shoot(page, 'history-empty');
+  await page.getByRole('tab', { name: 'playlists', exact: true }).click();
+  await expect(page.getByTestId('hist-nopreset')).toHaveText('no presets');
+  await shoot(page, 'history-empty-playlists');
+
+  const warmup = BUILTIN_PRESETS.find((p) => p.id === 'builtin-warmup')!;
+  const scores = [2610, 2790, 2720, 2950, 3010, 2980, 3150, 3240];
+  const grid = scores.map((score, i) => summary({ id: `g${i}`, at: ago(24 * (8 - i) + 3), score, hits: 80 + i, shots: 92 + i, accuracy: (80 + i) / (92 + i) }));
+  const logged = runWithLog('g-log', ago(2), 'gridshot', 30000);
+  const flicks = runWithLog('f1', ago(1.5), 'flicks', 15000);
+  const pl = playlistWithLogs('pl', ago(0.5), warmup);
+  await seedHistory(page, {
+    runs: [...grid, logged.run, flicks.run, summary({ id: 't1', at: ago(1), drill: 'tracking', durationMs: 60000, score: 71.24, hits: 0, shots: 0, accuracy: 0 }), ...pl.runs],
+    logs: [{ id: 'g-log', log: logged.log }, { id: 'f1', log: flicks.log }, ...pl.logs],
+    playlists: [pl.result],
+  });
+  await openHistory(page);
+  await expect(page.getByTestId('hist-row').first()).toBeVisible();
+  await shoot(page, 'history-seeded');
+});
+
+// Custom
+
+test('custom', async ({ page }) => {
+  await page.goto('/custom');
+  await expect(page.getByTestId('preset-row')).toHaveCount(BUILTIN_PRESETS.length);
+  await shoot(page, 'custom-empty');
+  const mine = [
+    { ...newPreset('a0000000-0000-4000-8000-000000000001', '2026-12-01T10:00:00.000Z'), name: 'flick warmup' },
+    { ...newPreset('a0000000-0000-4000-8000-000000000002', '2026-12-02T10:00:00.000Z'), name: 'tracking long' },
+  ];
+  await page.evaluate(([key, v]) => localStorage.setItem(key, v), [PRESETS_KEY, JSON.stringify(mine)] as const);
+  await page.reload();
+  await expect(page.getByTestId('preset-row')).toHaveCount(BUILTIN_PRESETS.length + mine.length);
+  await shoot(page, 'custom-presets');
+});
+
+// Privacy and an address no page answers
+
+test('privacy', async ({ page }) => {
+  await page.goto('/privacy');
+  await expect(page.getByTestId('privacy')).toBeVisible();
+  await shoot(page, 'privacy-default');
+});
+
+test('not found', async ({ page }) => {
+  await page.goto('/no-such-page');
+  await expect(page.getByTestId('not-found')).toBeVisible();
+  await shoot(page, 'notfound-default');
+});
