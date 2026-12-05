@@ -150,6 +150,23 @@ describe('a simulated session', () => {
     expect(first.est).toEqual(simulate(p, 3, 1, { refits: 50 })[0].est);
     expect(first.session.result).toBe(first.est);
   });
+
+  it('a chain takes the decay and pool given, and with adopt the player takes the use value (the profile untouched)', () => {
+    const p = PROFILES.wrist;
+    const before = { ...p };
+    const kept = simulate(p, 3, 3, { refits: 50 });
+    const rolled = simulate(p, 3, 3, { refits: 50, decay: 0.5, pooled: 2 });
+    expect(rolled[2].est!.fit.offsets).toHaveLength(2);
+    expect(rolled[2].est!.sessionWeights).toEqual([0.5, 1]);
+    expect(kept[2].est!.fit.offsets).toHaveLength(3);
+    const adopted = simulate(p, 3, 3, { refits: 50, adopt: true });
+    expect(p).toEqual(before);
+    expect(adopted[0].session.blocks).toEqual(kept[0].session.blocks);
+    // The first result moved the player's sens, so the next session plays differently (familiarity follows it).
+    expect(kept[0].useCm360).not.toBeNull();
+    expect(kept[0].useCm360).not.toBe(p.currentCm);
+    expect(adopted[1].session.blocks[0].mtMs).not.toEqual(kept[1].session.blocks[0].mtMs);
+  });
 });
 
 /**

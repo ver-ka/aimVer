@@ -5,17 +5,20 @@ import {
   FLAT_SPREAD,
   FOUND_IN_RANGE,
   REFITS,
+  SESSION_DECAY,
   blockScores,
   classify,
   estimate,
   fieller,
   percentile,
   sensRows,
+  sessionWeights,
   usableSessions,
   type FinderSessionData,
   type PeakStats,
 } from './estimate';
 import { FINDER_RULES } from './block';
+import { BAD_BLOCK_WEIGHT } from './fit';
 import { syntheticFirst, syntheticSession, type Curve } from './synthetic';
 
 const CENTRE = 34;
@@ -542,6 +545,109 @@ describe('estimate', { timeout: 60000 }, () => {
     // it is about 40 ms; under full-suite load on the 8 GB machine it has reached 98 ms, so the bound
     // guards against a regression of several times, not against load.
     expect(times[0]).toBeLessThan(200);
+  });
+});
+
+/**
+ * Five pooled sessions against PEAKED, re-centred around it, each a little lower overall (another day),
+ * with one block of the third session missed throughout (flagged, half weight).
+ */
+function fiveSessions(): FinderSessionData[] {
+  const centres = [34, 30, 32, 28, 31];
+  return centres.map((c, k) => {
+    const s = syntheticSession({ ...PEAKED, peak: PEAKED.peak - 0.1 * k }, planSession(c, RATIO, 40 + k), 500 + k);
+    return k === 2 ? { blocks: s.blocks.map((b, i) => (i === 6 ? { ...b, hit: Array.from(b.hit, () => 0) } : b)) } : s;
+  });
+}
+
+/** `estimate(fiveSessions(), { seed: 9 })` as computed before rolling weights (equal weights, every session 1). */
+const BEFORE_ROLLING = {
+  state: 'found', edge: null, cm360: 29.942453623287058, low: 29.56630724513412, high: 30.31070438567444, lowOpen: false, highOpen: false, canContinue: true,
+  refits: 1000, inRange: 1000, slower: 0, faster: 0, testedMin: 15.363511659807953, testedMax: 61.96500000000001,
+  fit: {
+    a: -8.181017173630387, b: -0.5337259242470433, d: -0.0005130759893208561,
+    offsets: [5.130331832943258, 5.101064026898665, 5.005012817733172, 5.05197109330624, 4.827819141462489],
+    xMean: 3.431897104747676, indexMean: 4.5, vertexCm: 29.942453623287058, vaa: 0.21375171513736743, vbb: 0.023752643556167408, vab: -0.0030097087474995985,
+  },
+  next: { state: 'found', estimate: 29.942453623287058 },
+};
+const BEFORE_ROLLING_BLOCKS = { n: 50, throughput: 175.8891395044256, weight: 49.5, missShare: 12.0625, flagged: [26] };
+
+/** Two sessions on one plan (20-67 cm/360), true peaks `first` then `second`, little noise, no drift. */
+function twoPeaks(first: number, second: number): FinderSessionData[] {
+  const plan = planSession(Math.sqrt(30 * 45), RATIO, 5);
+  const curve = (peakCm: number): Curve => ({ peakCm, peak: 5, curvature: 0.8, drift: 0 });
+  return [syntheticSession(curve(first), plan, 61, { mtNoise: 0.05 }), syntheticSession(curve(second), plan, 62, { mtNoise: 0.05 })];
+}
+
+describe('rolling weights', { timeout: 60000 }, () => {
+  it('session weights run oldest first, the newest 1, each older one decay times the next', () => {
+    expect(sessionWeights(3, 0.5)).toEqual([0.25, 0.5, 1]);
+    expect(sessionWeights(1)).toEqual([1]);
+    expect(sessionWeights(0)).toEqual([]);
+    expect(sessionWeights(4)).toEqual([SESSION_DECAY ** 3, SESSION_DECAY ** 2, SESSION_DECAY, 1]);
+  });
+
+  it('decay 1 is the estimate before rolling weights, exactly', () => {
+    const { blocks, sessionWeights: w, ...rest } = estimate(fiveSessions(), { seed: 9, decay: 1 })!;
+    expect(rest).toEqual(BEFORE_ROLLING);
+    expect(w).toEqual([1, 1, 1, 1, 1]);
+    expect({
+      n: blocks.length,
+      throughput: blocks.reduce((s, b) => s + b.throughput, 0),
+      weight: blocks.reduce((s, b) => s + b.weight, 0),
+      missShare: blocks.reduce((s, b) => s + b.missShare, 0),
+      flagged: blocks.flatMap((b, i) => (b.flagged ? [i] : [])),
+    }).toEqual(BEFORE_ROLLING_BLOCKS);
+  });
+
+  it('a newer session pulls the peak towards its own', () => {
+    const [p30, p45] = twoPeaks(30, 45);
+    const off = (e: ReturnType<typeof estimate>, cm: number) => Math.abs(Math.log(e!.fit.vertexCm / cm));
+    const equal = estimate([p30, p45], { seed: 3, decay: 1 });
+    const rolling = estimate([p30, p45], { seed: 3, decay: 0.5 });
+    expect(off(rolling, 45)).toBeLessThan(off(equal, 45));
+    const equalRev = estimate([p45, p30], { seed: 3, decay: 1 });
+    const rollingRev = estimate([p45, p30], { seed: 3, decay: 0.5 });
+    expect(off(rollingRev, 30)).toBeLessThan(off(equalRev, 30));
+    // Equal weights do not care about the order.
+    expect(equalRev!.fit.vertexCm).toBeCloseTo(equal!.fit.vertexCm, 9);
+  });
+
+  it('the weights reach the main fit and every refit: an old session weighted near 0 leaves the newest alone', () => {
+    const [p30, p45] = twoPeaks(30, 45);
+    const alone = estimate([p45], { seed: 4 })!;
+    const faded = estimate([p30, p45], { seed: 4, decay: 1e-6 })!;
+    const equal = estimate([p30, p45], { seed: 4, decay: 1 })!;
+    expect(faded.blocks.every((b) => !b.flagged)).toBe(true);
+    // The main fit (the same tested values in both, so x is centred alike).
+    for (const key of ['a', 'b', 'vertexCm'] as const) expect(Math.abs(faded.fit[key] / alone.fit[key] - 1), key).toBeLessThan(1e-4);
+    // The refits: the range sits where the newest session's own does, and is as wide.
+    for (const e of [alone, faded, equal]) expect(e.lowOpen || e.highOpen).toBe(false);
+    const mid = (e: typeof alone) => Math.sqrt(e.low * e.high);
+    const width = (e: typeof alone) => Math.log(e.high / e.low);
+    expect(Math.abs(Math.log(mid(faded) / mid(alone)))).toBeLessThan(0.25 * Math.abs(Math.log(mid(equal) / mid(alone))));
+    expect(Math.abs(width(faded) / width(alone) - 1)).toBeLessThan(0.15);
+    // With equal weights the old session counts in full: a narrower range.
+    expect(width(equal)).toBeLessThan(0.85 * width(alone));
+  });
+
+  it('records the session weights; a block weighs its flag weight times its session weight', () => {
+    for (const decay of [undefined, 0.5]) {
+      const e = estimate(fiveSessions(), { seed: 9, refits: 50, decay })!;
+      const w = sessionWeights(5, decay ?? SESSION_DECAY);
+      expect(e.sessionWeights).toEqual(w);
+      expect(e.blocks.some((b) => b.flagged)).toBe(true);
+      for (const b of e.blocks) {
+        expect(b.sessionWeight).toBe(w[b.session]);
+        expect(b.weight).toBe((b.flagged ? BAD_BLOCK_WEIGHT : 1) * w[b.session]);
+      }
+    }
+    // Given no weights, every session weighs 1.
+    for (const b of blockScores(fiveSessions())) expect(b.weight).toBe(b.flagged ? BAD_BLOCK_WEIGHT : 1);
+    // Sessions left out are not weighted: the newest usable one is 1.
+    const e = estimate([...fiveSessions(), { rules: FINDER_RULES + 1, blocks: fiveSessions()[0].blocks }], { seed: 9, refits: 50, decay: 0.5 })!;
+    expect(e.sessionWeights).toEqual(sessionWeights(5, 0.5));
   });
 });
 

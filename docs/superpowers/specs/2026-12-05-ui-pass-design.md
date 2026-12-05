@@ -240,4 +240,45 @@ The values are checked on the simulator before they are kept (Decisions: rolling
 
 ## As built
 
-(Filled in by the implementer: the rolling-weights simulation table and the variant kept; any deviation from this spec with its reason.)
+### Rolling weights (Task 9, 2026-12-05)
+
+**Kept: `SESSION_DECAY` = 1, `POOLED_SESSIONS` = 8 (the pre-registered fallback).** No candidate passed both bars, so every pooled session weighs the same, over the newest 8 of the same key. This departs from Decision A (0.8) by the spec's own rule. The code for rolling weights is in place (`sessionWeights`, `estimate(..., { decay })`, `FinderEstimate.sessionWeights`, `SimOptions.decay` / `pooled` / `adopt`), so a later decay is a one-constant change. `src/finder/rolling.long.test.ts` asserts the pick.
+
+Run: `FINDER_LONG=1 npx vitest run src/finder/rolling.long.test.ts`, 40 seeds × 7 profiles × 6 sessions, pooled over profiles (280 results per cell). Per pre-registration (preflight P19) the candidates were 0.7/8, 0.8/8, 0.9/8 and 0.8/6, and today is 1/5. 1/8 (the fallback) was played as well. Each cell gives rms of ln(estimate / true best), covered / ranged, near-best / ranged, and the share of peak throughput lost at the estimate and at the value `use` sets (keeping one's own sens on an edge). The two loss columns are a scratch measurement against smoothed truth curves (`truthCurve`, 30 000 flicks a grid value). They were not a bar. Edges pointed the right way in 0.974 of first sessions and in 1.000 of every later one, in every variant. The found share at session 1 is 0.061 in every variant: session 1 does not depend on the weights.
+
+*stationary* (rms · covered · near-best · loss at estimate · loss at use)
+
+| session | today 1/5 | 0.7/8 | 0.8/8 | 0.9/8 | 0.8/6 | 1/8 |
+|---|---|---|---|---|---|---|
+| 1 | 0.340 · 0.861 · 0.970 · 2.14% · 6.47% | 0.340 · 0.861 · 0.970 · 2.14% · 6.47% | 0.340 · 0.861 · 0.970 · 2.14% · 6.47% | 0.340 · 0.861 · 0.970 · 2.14% · 6.47% | 0.340 · 0.861 · 0.970 · 2.14% · 6.47% | 0.340 · 0.861 · 0.970 · 2.14% · 6.47% |
+| 2 | 0.213 · 0.803 · 0.970 · 0.57% · 4.72% | 0.208 · 0.831 · 0.979 · 0.56% · 4.47% | 0.207 · 0.823 · 0.979 · 0.57% · 4.45% | 0.211 · 0.809 · 0.979 · 0.57% · 4.53% | 0.207 · 0.823 · 0.979 · 0.57% · 4.45% | 0.213 · 0.803 · 0.970 · 0.57% · 4.72% |
+| 3 | 0.206 · 0.772 · 0.985 · 0.64% · 1.37% | 0.192 · 0.802 · 0.985 · 0.54% · 1.45% | 0.196 · 0.784 · 0.985 · 0.58% · 1.40% | 0.202 · 0.792 · 0.981 · 0.60% · 1.43% | 0.196 · 0.784 · 0.985 · 0.58% · 1.40% | 0.206 · 0.772 · 0.985 · 0.64% · 1.37% |
+| 4 | 0.182 · 0.737 · 0.989 · 0.48% · 0.79% | 0.182 · 0.789 · 0.989 · 0.47% · 0.89% | 0.183 · 0.762 · 0.978 · 0.48% · 0.90% | 0.184 · 0.749 · 0.989 · 0.49% · 0.88% | 0.183 · 0.762 · 0.978 · 0.48% · 0.90% | 0.182 · 0.737 · 0.989 · 0.48% · 0.79% |
+| 5 | 0.175 · 0.699 · 0.996 · 0.43% · 0.63% | 0.186 · 0.764 · 0.996 · 0.47% · 0.87% | 0.176 · 0.744 · 0.985 · 0.41% · 0.62% | 0.183 · 0.679 · 0.989 · 0.45% · 0.66% | 0.176 · 0.744 · 0.985 · 0.41% · 0.62% | 0.175 · 0.699 · 0.996 · 0.43% · 0.63% |
+| 6 | 0.178 · 0.753 · 1.000 · 0.42% · 1.00% | 0.186 · 0.770 · 0.996 · 0.43% · 0.83% | 0.169 · 0.713 · 0.985 · 0.39% · 0.62% | 0.165 · 0.673 · 0.996 · 0.37% · 0.65% | 0.169 · 0.713 · 0.985 · 0.39% · 0.62% | 0.160 · 0.696 · 0.996 · 0.35% · 0.56% |
+
+*adopt* (rms · covered · near-best · loss at estimate · loss at use)
+
+| session | today 1/5 | 0.7/8 | 0.8/8 | 0.9/8 | 0.8/6 | 1/8 |
+|---|---|---|---|---|---|---|
+| 1 | 0.340 · 0.861 · 0.970 · 2.14% · 6.47% | 0.340 · 0.861 · 0.970 · 2.14% · 6.47% | 0.340 · 0.861 · 0.970 · 2.14% · 6.47% | 0.340 · 0.861 · 0.970 · 2.14% · 6.47% | 0.340 · 0.861 · 0.970 · 2.14% · 6.47% | 0.340 · 0.861 · 0.970 · 2.14% · 6.47% |
+| 2 | 0.212 · 0.807 · 0.975 · 0.56% · 4.63% | 0.206 · 0.826 · 0.975 · 0.55% · 4.36% | 0.206 · 0.826 · 0.975 · 0.55% · 4.35% | 0.210 · 0.817 · 0.975 · 0.56% · 4.43% | 0.206 · 0.826 · 0.975 · 0.55% · 4.35% | 0.212 · 0.807 · 0.975 · 0.56% · 4.63% |
+| 3 | 0.202 · 0.756 · 0.978 · 0.61% · 1.16% | 0.189 · 0.796 · 0.993 · 0.52% · 1.04% | 0.193 · 0.793 · 0.981 · 0.54% · 1.07% | 0.199 · 0.757 · 0.978 · 0.56% · 1.17% | 0.193 · 0.793 · 0.981 · 0.54% · 1.07% | 0.202 · 0.756 · 0.978 · 0.61% · 1.16% |
+| 4 | 0.178 · 0.724 · 0.989 · 0.44% · 0.63% | 0.181 · 0.750 · 1.000 · 0.45% · 0.54% | 0.176 · 0.745 · 0.989 · 0.45% · 0.65% | 0.176 · 0.739 · 0.989 · 0.44% · 0.70% | 0.176 · 0.745 · 0.989 · 0.45% · 0.65% | 0.178 · 0.724 · 0.989 · 0.44% · 0.63% |
+| 5 | 0.169 · 0.711 · 0.989 · 0.37% · 0.52% | 0.173 · 0.729 · 0.996 · 0.36% · 0.41% | 0.172 · 0.733 · 0.985 · 0.37% · 0.41% | 0.178 · 0.736 · 0.985 · 0.40% · 0.43% | 0.172 · 0.733 · 0.985 · 0.37% · 0.41% | 0.169 · 0.711 · 0.989 · 0.37% · 0.52% |
+| 6 | 0.157 · 0.704 · 0.996 · 0.33% · 0.35% | 0.167 · 0.725 · 0.989 · 0.37% · 0.35% | 0.164 · 0.676 · 0.989 · 0.35% · 0.35% | 0.159 · 0.684 · 0.996 · 0.35% · 0.36% | 0.164 · 0.676 · 0.989 · 0.35% · 0.35% | 0.156 · 0.662 · 0.993 · 0.33% · 0.35% |
+
+Bars (against today): (a) stationary: rms ≤ today + 0.005 and covered / near-best ≥ today − 0.02 at every session; (b) adopt: rms ≤ today at sessions 4–6.
+
+| variant | result | adopt rms, session 6 |
+|---|---|---|
+| 0.7/8 | fails: stationary rms at 5 and 6; adopt rms at 4, 5 and 6 | 0.167 |
+| 0.8/8 | fails: stationary covered at 6 (0.713 vs 0.753); adopt rms at 5 (0.172 vs 0.169) and 6 (0.164 vs 0.157) | 0.164 |
+| 0.9/8 | fails: stationary rms at 5, covered at 6; adopt rms at 5 and 6 | 0.159 |
+| 0.8/6 | the same as 0.8/8: a chain of 6 sessions never pools more than 6 | 0.164 |
+| 1/8 (fallback, no bars asserted) | would fail stationary covered at 6 (0.696) | 0.156 |
+
+Notes for the next ruling:
+- On throughput the decays did no harm. Mean loss at the value `use` sets over sessions 2–6: stationary today 1.70%, 0.8/8 1.60%, 1/8 1.61%; adopt today 1.46%, 0.8/8 1.36%, 1/8 1.46%. Loss at the estimate: 0.51% / 0.48% / 0.49% and 0.46% / 0.45% / 0.46%. The kept 1/8 is the same as today through session 5 and level or better at session 6 (stationary loss at use 1.00% → 0.56%).
+- The failing margins are within seed noise at 280 results per cell: the standard error of a share near 0.72 is about 0.03, and of rms about 0.01. Coverage at session 6 falls as more sessions pool (found results get narrower), so any pool over 5 fails the covered bar there, the fallback included.
+- 0.8/6 cannot differ from 0.8/8 over 6 sessions. A pool-size comparison needs longer chains.

@@ -18,6 +18,17 @@ export const FIELLER_Z = 1.2816;
 export const FLAT_SPREAD = 0.25;
 /** A found result also needs at least this share of refits peaking inside the tested range; else flat. */
 export const FOUND_IN_RANGE = 0.95;
+/**
+ * Rolling weights: a pooled session k places from the newest weighs SESSION_DECAY^k in the fit and in
+ * every refit. 1 weighs every pooled session alike: no decay tried (0.7, 0.8, 0.9) passed the bars set
+ * before the acceptance run on the simulated players (rolling.long.test.ts; the spec's "As built").
+ */
+export const SESSION_DECAY = 1;
+
+/** The weight of each of `n` pooled sessions, oldest first: decay^(n - 1 - i), the newest 1. */
+export function sessionWeights(n: number, decay = SESSION_DECAY): number[] {
+  return Array.from({ length: n }, (_, i) => decay ** (n - 1 - i));
+}
 
 /** What the estimate needs of a block: its sens, its place in its session, and its flicks in play order. */
 export interface FinderBlockData {
@@ -104,6 +115,9 @@ export interface BlockScore {
   throughput: number;
   missShare: number;
   flagged: boolean;
+  /** Its session's weight (`sessionWeights`). */
+  sessionWeight: number;
+  /** Its weight in the fit: its session's weight, halved when flagged (BAD_BLOCK_WEIGHT). */
   weight: number;
 }
 
@@ -147,6 +161,8 @@ export interface FinderEstimate extends Classified {
   /** The fit on the data as played (not used for the state); x = ln(cm/360) - xMean, blockIndex - indexMean. vertexCm is NaN unless a < 0. */
   fit: { a: number; b: number; d: number; offsets: number[]; xMean: number; indexMean: number; vertexCm: number; vaa: number; vbb: number; vab: number };
   blocks: BlockScore[];
+  /** Each pooled session's weight, oldest first (`sessionWeights`). Results stored before rolling weights lack it. */
+  sessionWeights?: number[];
   /** Where the next session centres (see nextPlan). */
   next: NextFrom;
 }
@@ -171,8 +187,11 @@ function scoredCount(b: FinderBlockData): number {
   return Math.max(0, b.distanceDeg.length - Math.max(0, b.unscored));
 }
 
-/** Each block's throughput, miss share and flag, sessions in the order given, blocks in each session's order. */
-export function blockScores(sessions: readonly FinderSessionData[]): BlockScore[] {
+/**
+ * Each block's throughput, miss share, flag and weight, sessions in the order given, blocks in each
+ * session's order. `weights` gives each session's weight (every one 1 when left out).
+ */
+export function blockScores(sessions: readonly FinderSessionData[], weights?: readonly number[]): BlockScore[] {
   const out: BlockScore[] = [];
   sessions.forEach((s, si) => {
     for (const b of s.blocks) {
@@ -182,7 +201,8 @@ export function blockScores(sessions: readonly FinderSessionData[]): BlockScore[
       for (let i = k; i < b.hit.length; i++) if (b.hit[i] === 0) miss++;
       const picks = new Int32Array(m);
       for (let j = 0; j < m; j++) picks[j] = j;
-      out.push({ session: si, index: b.index, cm360: b.cm360, throughput: scoreBlock(b, newBuffers(m), picks), missShare: m === 0 ? 1 : miss / m, flagged: false, weight: 1 });
+      const sessionWeight = weights?.[si] ?? 1;
+      out.push({ session: si, index: b.index, cm360: b.cm360, throughput: scoreBlock(b, newBuffers(m), picks), missShare: m === 0 ? 1 : miss / m, flagged: false, sessionWeight, weight: sessionWeight });
     }
   });
   if (out.length === 0) return out;
@@ -191,7 +211,7 @@ export function blockScores(sessions: readonly FinderSessionData[]): BlockScore[
   );
   out.forEach((b, i) => {
     b.flagged = flags[i];
-    b.weight = flags[i] ? BAD_BLOCK_WEIGHT : 1;
+    b.weight = (flags[i] ? BAD_BLOCK_WEIGHT : 1) * b.sessionWeight;
   });
   return out;
 }
@@ -317,8 +337,10 @@ export function usableSessions(sessions: readonly FinderSessionData[]): FinderSe
 }
 
 /**
- * The sens estimate over the given sessions (see `usableSessions`), pooled with an offset per session:
- * - the fit on the blocks as played (bad blocks at half weight);
+ * The sens estimate over the given sessions (see `usableSessions`, oldest first), pooled with an offset
+ * per session:
+ * - the fit on the blocks as played, each block weighted by its session (`sessionWeights` with `decay`,
+ *   SESSION_DECAY by default; 1 weighs every session alike) and halved when bad;
  * - REFITS bootstrap refits, each resampling every block's scored flicks with replacement (a flick
  *   and its return together), recomputing its score as the block's own is computed (winsorising the
  *   resample) and refitting with the same weights. Each
@@ -328,9 +350,9 @@ export function usableSessions(sessions: readonly FinderSessionData[]): FinderSe
  * Seeded and deterministic. Null when no block is usable or the fit cannot be solved.
  */
 export function estimate(
-  input: readonly FinderSessionData[], opts: { seed?: number; refits?: number } = {},
+  input: readonly FinderSessionData[], opts: { seed?: number; refits?: number; decay?: number } = {},
 ): FinderEstimate | null {
-  const { seed = 1 } = opts;
+  const { seed = 1, decay = SESSION_DECAY } = opts;
   const refits = Math.max(1, Math.floor(opts.refits ?? REFITS));
   const sessions = usableSessions(input);
   const blocks: FinderBlockData[] = [];
@@ -343,7 +365,8 @@ export function estimate(
   });
   const n = blocks.length;
   if (n === 0) return null;
-  const scores = blockScores(sessions);
+  const weights = sessionWeights(sessions.length, decay);
+  const scores = blockScores(sessions, weights);
   const x = blocks.map((b) => Math.log(b.cm360));
   const fitter = new Fitter(x, sess, blocks.map((b) => b.index), scores.map((b) => b.weight), sessions.length);
   const main: Coeffs = { a: 0, b: 0, d: 0, offsets: new Float64Array(sessions.length) };
@@ -416,6 +439,7 @@ export function estimate(
     testedMax,
     fit: { a: main.a, b: main.b, d: main.d, offsets: Array.from(main.offsets), xMean: fitter.xMean, indexMean: fitter.indexMean, vertexCm: Number.isNaN(vertex) ? NaN : Math.exp(vertex), vaa: stats.vaa, vbb: stats.vbb, vab: stats.vab },
     blocks: scores,
+    sessionWeights: weights,
     next: result.state === 'edge' ? { state: 'edge', edge: result.edge as EdgeSide, edgeCm: result.cm360 } : { state: result.state, estimate: result.cm360 },
   };
 }

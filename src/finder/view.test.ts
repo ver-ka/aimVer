@@ -133,7 +133,7 @@ describe('result view', () => {
   });
 
   it("marks a value flagged when the estimate halved one of the latest session's blocks there, whatever the rows say", () => {
-    const b = (session: number, cm360: number, flagged: boolean) => ({ session, index: 0, cm360, throughput: 4, missShare: 0, flagged, weight: flagged ? 0.5 : 1 });
+    const b = (session: number, cm360: number, flagged: boolean) => ({ session, index: 0, cm360, throughput: 4, missShare: 0, flagged, sessionWeight: 1, weight: flagged ? 0.5 : 1 });
     const pooled = est({ blocks: [b(0, 22.11, true), b(0, 34, false), b(1, 34, true), b(1, 42.16, false), b(1, 22.11, false)] });
     const v = resultView(pooled, ROWS, { gameId: null, dpi: 800, cm360: 34 }, 2);
     expect(v.rows.map((r) => r.flagged)).toEqual([false, false, true, false, false]);

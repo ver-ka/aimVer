@@ -168,8 +168,8 @@ export function sessionRecord(p: FinderProgress, meta: SessionMeta): FinderSessi
   };
 }
 
-/** The newest completed sessions of the current FINDER_RULES that pool into an estimate. */
-export const POOLED_SESSIONS = 5;
+/** The newest completed sessions of the current FINDER_RULES that pool into an estimate (weighted, see SESSION_DECAY). */
+export const POOLED_SESSIONS = 8;
 
 /**
  * The sessions to pool, oldest first: of the current FINDER_RULES, complete (every block there, and

@@ -5,7 +5,7 @@
 import type { FinderSession } from '../store/finder';
 import { FLICK_MAX_DEG, FLICK_MIN_DEG, TARGET_RADII, warmupConfig, type BlockTrials } from './block';
 import { estimate, type FinderEstimate } from './estimate';
-import { DEFAULT_LENGTHS, currentStep, finishStep, newProgress, planFor, pooledSessions, sessionRecord, stepConfig, type FinderLengths } from './flow';
+import { DEFAULT_LENGTHS, POOLED_SESSIONS, currentStep, finishStep, newProgress, planFor, pooledSessions, sessionRecord, stepConfig, type FinderLengths } from './flow';
 import { BETWEEN_BLOCKS_MS, planSession, type SessionPlan } from './plan';
 import { SimPlayer, dpcOf, type PlayerProfile, type ProfileName } from './player';
 import type { BlockLog } from './trials';
@@ -301,13 +301,19 @@ export interface PlayedSession {
   playMs: number;
 }
 
-/** What a simulation may vary: nothing by default (the app's own lengths, refits and ratio). */
+/** What a simulation may vary: nothing by default (the app's own lengths, refits, ratio, weights and pool). */
 export interface SimOptions {
   lengths?: FinderLengths;
   /** Bootstrap refits per estimate. */
   refits?: number;
   /** The geometric step between test values, in place of the plan's own. */
   ratio?: number;
+  /** The estimate's session decay, in place of SESSION_DECAY. */
+  decay?: number;
+  /** Sessions pooled, in place of POOLED_SESSIONS. */
+  pooled?: number;
+  /** After each session the player takes the result's `use` value as their own cm/360, when there is one. */
+  adopt?: boolean;
 }
 
 /**
@@ -344,21 +350,26 @@ function mix(seed: number, k: number, salt: number): number {
  * `count` sessions in a row by one player, as the app chains them: the first centred on the player's
  * own cm/360, each later one where the last result points (`planFor`), each estimate pooled over the
  * newest sessions (`pooledSessions`) with the session's seed. The player keeps their own cm/360
- * throughout (they do not adopt a result between sessions).
+ * throughout, unless `opts.adopt`: then after each session they take what `use` would set, when it
+ * sets anything (a copy of the profile changes; `profile` is not touched).
  */
 export function simulate(profile: PlayerProfile, seed: number, count: number, opts: SimOptions = {}): SimulatedSession[] {
   const out: SimulatedSession[] = [];
   const stored: FinderSession[] = [];
+  const max = opts.pooled ?? POOLED_SESSIONS;
+  let player = profile;
   for (let k = 0; k < count; k++) {
-    let plan = planFor(profile.currentCm, pooledSessions(stored, null), mix(seed, k, 0x51ed270b));
+    let plan = planFor(player.currentCm, pooledSessions(stored, null, max), mix(seed, k, 0x51ed270b));
     if (opts.ratio !== undefined) plan = planSession(plan.centre, opts.ratio, plan.seed);
-    const played = playSession(profile, mix(seed, k, 0x2545f491), plan, opts, `sim-${seed}-${k}`);
+    const played = playSession(player, mix(seed, k, 0x2545f491), plan, opts, `sim-${seed}-${k}`);
     // Sessions sort by time in the store; give them a rising one.
     played.session.at = new Date(k * 1000).toISOString();
-    const est = estimate(pooledSessions([...stored, played.session], null), { seed: plan.seed, refits: opts.refits });
+    const est = estimate(pooledSessions([...stored, played.session], null, max), { seed: plan.seed, refits: opts.refits, decay: opts.decay });
     played.session.result = est;
     stored.push(played.session);
-    out.push({ ...played, est, useCm360: est ? resultView(est, [], { gameId: null, dpi: profile.dpi, cm360: profile.currentCm }, stored.length).useCm360 : null });
+    const useCm360 = est ? resultView(est, [], { gameId: null, dpi: player.dpi, cm360: player.currentCm }, stored.length).useCm360 : null;
+    out.push({ ...played, est, useCm360 });
+    if (opts.adopt && useCm360 !== null) player = { ...player, currentCm: useCm360 };
   }
   return out;
 }
