@@ -1,4 +1,5 @@
-import { activeMouse, currentSessions, type FinderSession, type Settings } from '../store';
+import { currentEstimate } from '../finder/view';
+import { activeMouse, type FinderSession, type Settings } from '../store';
 import { theme } from '../theme';
 import type { BannerId } from './banners';
 import { isStorageAvatar } from './avatarUpload';
@@ -90,13 +91,12 @@ export function setupCardOf(s: Settings): SetupCard {
   return { mouse: Array.from(m.name).slice(0, MOUSE_NAME_MAX).join(''), dpi: m.dpi, cm360: s.cm360, gameId: s.gameId };
 }
 
-/** The newest current-rules session's result (null if it has none), or null with no such session. */
-export function finderCardOf(sessions: readonly FinderSession[]): FinderCard | null {
-  let newest: FinderSession | null = null;
-  for (const s of currentSessions(sessions)) {
-    if (newest === null || s.at > newest.at || (s.at === newest.at && s.id > newest.id)) newest = s;
-  }
-  const r = newest?.result;
+/**
+ * The finder card: the current estimate of the settings' setup (currentEstimate, as the finder's
+ * dashboard and home's card show it), or null with none. `sessions` oldest first, as the store lists them.
+ */
+export function finderCardOf(sessions: readonly FinderSession[], s: Settings): FinderCard | null {
+  const r = currentEstimate(sessions, s).result;
   return r ? { state: r.state, cm360: r.cm360 } : null;
 }
 

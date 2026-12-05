@@ -7,6 +7,8 @@ import { PROVIDER_USERS, type FakeRun } from '../account/fake/state';
 import type { OwnProfile } from '../account/profile';
 import { humanRun, runCfg, summaryFor } from '../account/testing';
 import { TICKET_TTL_MS } from '../account/ticket';
+import { BLOCKS_PER_SESSION } from '../finder/plan';
+import type { FinderBlockRecord } from '../finder/record';
 import { BUILTIN_PRESETS, repairPreset, type Preset } from '../preset';
 import { RULES_VERSION } from '../sim';
 import {
@@ -150,6 +152,9 @@ function preset(name: string, updatedAt: string): Preset {
   return repairPreset({ ...BUILTIN_PRESETS[0], name, updatedAt, createdAt: updatedAt }, crypto.randomUUID(), updatedAt)!;
 }
 
+const flicks = () => ({ distanceDeg: [10, 12, 14], mtMs: [300, 320, 340], errDeg: [0.1, -0.1, 0], hit: [1, 1, 1] });
+
+/** A complete session at the default settings' setup (800 dpi, no game), so it pools for the finder card. */
 function finderSession(at: string): FinderSession {
   return {
     id: crypto.randomUUID(),
@@ -161,7 +166,7 @@ function finderSession(at: string): FinderSession {
     values: [30, 34, 38],
     order: [0, 1, 2],
     warmupLogId: null,
-    blocks: [],
+    blocks: Array.from({ length: BLOCKS_PER_SESSION }, (_, index) => ({ index, cm360: 30, unscored: 1, ...flicks(), returns: flicks(), complete: true }) as unknown as FinderBlockRecord),
     result: { state: 'found', cm360: 35 } as FinderSession['result'],
     mouseId: 'm',
     dpi: 800,
@@ -765,6 +770,23 @@ describe('sync engine: fix round', () => {
     await engine.local({ kind: 'finder-reset', ids: [theirs.id] });
     expect(fakeDocs(b, 'finder')).toHaveLength(0);
     expect(fakeDocs(a, 'finder').map((d) => d.deleted)).toEqual([false]);
+  });
+
+  it("the finder card is the settings' setup's current estimate, and follows a settings change", async () => {
+    // 35.0 found at 800 dpi, then one newer session at 1600 dpi (an edge): at 800 the card stays 35.0 found.
+    const at800 = finderSession('2026-11-03T00:00:00.000Z');
+    const at1600: FinderSession = { ...finderSession('2026-11-04T00:00:00.000Z'), dpi: 1600, result: { state: 'edge', cm360: 52.28 } as FinderSession['result'] };
+    for (const s of [at800, at1600]) expect(await saveFinderSession(s)).toBe(true);
+    const uid = await player('discord', 'player');
+    const engine = engineOn();
+    engine.setUser(uid);
+    await engine.sync();
+    const card = () => fake.control.get().profiles.find((p) => p.id === uid)!.finder;
+    expect(card()).toEqual({ state: 'found', cm360: 35 });
+    // the player moves to the 1600 dpi mouse: the card re-sends with that setup's estimate
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...DEFAULT_SETTINGS, mice: [{ id: 'default', name: 'mouse', dpi: 1600 }] }));
+    await engine.local({ kind: 'settings' });
+    expect(card()).toEqual({ state: 'edge', cm360: 52.28 });
   });
 
   it('a submit held by the daily cap past its give-up time goes up unverified', async () => {

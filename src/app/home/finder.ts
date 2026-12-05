@@ -1,12 +1,10 @@
 import type { EdgeSide, FinderState } from '../../finder/estimate';
-import { pooledSessions } from '../../finder/flow';
-import { poolKeyOf } from '../../finder/setup';
-import { estimateValue, inGameLabel } from '../../finder/view';
-import { activeMouse, currentSessions, type FinderSession, type Settings } from '../../store';
+import { currentEstimate, estimateValue, inGameLabel, playerContext } from '../../finder/view';
+import { currentSessions, type FinderSession, type Settings } from '../../store';
 
 // Home's finder card, as text: the current estimate of the settings' setup as the finder's dashboard
-// shows it (the newest pooled session's stored result; nothing is refitted on home), and how many
-// sessions of the current finder were played. Pure.
+// shows it (currentEstimate: the newest pooled session's stored result; nothing is refitted on home),
+// and how many sessions of the current finder were played. Pure.
 
 export interface FinderCardView {
   /** The value the result offers (estimateValue: found the estimate, flat the kept or nearest value), cm/360; null for an edge or with no result. */
@@ -23,12 +21,10 @@ export interface FinderCardView {
 
 /** The card from the stored sessions (oldest first, as listFinderSessions gives them) and the settings. */
 export function finderCardView(sessions: readonly FinderSession[], s: Settings): FinderCardView {
-  const dpi = activeMouse(s).dpi;
   const played = currentSessions(sessions).length;
-  const pool = pooledSessions(sessions, poolKeyOf({ dpi, gameId: s.gameId }));
-  const latest = pool.length > 0 ? pool[pool.length - 1].result : null;
+  const latest = currentEstimate(sessions, s).result;
   if (!latest) return { value: null, state: null, edge: null, inGame: null, game: null, sessions: played };
-  const ctx = { gameId: s.gameId, dpi, cm360: s.cm360 };
+  const ctx = playerContext(s);
   const v = estimateValue(latest, ctx);
   const label = inGameLabel(ctx);
   const inGame = label && v.inGame !== null ? { inGame: `${v.inGame}${label.unit}`, game: label.game } : { inGame: null, game: null };

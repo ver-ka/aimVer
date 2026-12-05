@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { FINDER_RULES } from '../finder/block';
 import type { FinderEstimate } from '../finder/estimate';
+import { BLOCKS_PER_SESSION } from '../finder/plan';
+import type { FinderBlockRecord } from '../finder/record';
 import { DEFAULT_SETTINGS, type FinderSession, type Settings } from '../store';
 import { theme } from '../theme';
 import { AVATAR_URL_MAX, avatarOk, avatarTint, cleanBio, finderCardOf, setupCardOf } from './profile';
@@ -94,6 +96,11 @@ function result(state: 'found' | 'edge' | 'flat', cm360: number): FinderEstimate
   return { state, cm360 } as FinderEstimate;
 }
 
+const flicks = () => ({ distanceDeg: [10, 12, 14], mtMs: [300, 320, 340], errDeg: [0.1, -0.1, 0], hit: [1, 1, 1] });
+/** A block the estimate keeps (complete, two scored flicks, a return for each). */
+const block = (index: number) => ({ index, cm360: 30, unscored: 1, ...flicks(), returns: flicks(), complete: true }) as unknown as FinderBlockRecord;
+
+/** A complete session at 800 dpi and no game (the default settings' setup), played `i` seconds in. */
 function session(i: number, over: Partial<FinderSession> = {}): FinderSession {
   return {
     id: `fs-${i}`,
@@ -105,7 +112,7 @@ function session(i: number, over: Partial<FinderSession> = {}): FinderSession {
     values: [],
     order: [],
     warmupLogId: null,
-    blocks: [],
+    blocks: Array.from({ length: BLOCKS_PER_SESSION }, (_, b) => block(b)),
     result: null,
     mouseId: 'default',
     dpi: 800,
@@ -116,19 +123,34 @@ function session(i: number, over: Partial<FinderSession> = {}): FinderSession {
 }
 
 describe('finderCardOf', () => {
+  /** Valorant at 800 dpi. */
+  const VAL800: Settings = { ...DEFAULT_SETTINGS, gameId: 'valorant' };
+
   it('is null with no sessions', () => {
-    expect(finderCardOf([])).toBeNull();
+    expect(finderCardOf([], DEFAULT_SETTINGS)).toBeNull();
   });
 
-  it("takes the newest current-rules session's result", () => {
-    const sessions = [session(2, { result: result('found', 34.04) }), session(1, { result: result('flat', 20) })];
-    expect(finderCardOf(sessions)).toEqual({ state: 'found', cm360: 34.04 });
+  it("takes the newest current-rules session's result of the settings' setup (oldest first, as the store lists them)", () => {
+    const sessions = [session(1, { result: result('flat', 20) }), session(2, { result: result('found', 34.04) })];
+    expect(finderCardOf(sessions, DEFAULT_SETTINGS)).toEqual({ state: 'found', cm360: 34.04 });
   });
 
   it('ignores a newer session of older rules', () => {
     const sessions = [session(1, { result: result('found', 34.04) }), session(2, { rules: FINDER_RULES - 1, result: result('edge', 60) })];
-    expect(finderCardOf(sessions)).toEqual({ state: 'found', cm360: 34.04 });
-    expect(finderCardOf([sessions[1]])).toBeNull();
+    expect(finderCardOf(sessions, DEFAULT_SETTINGS)).toEqual({ state: 'found', cm360: 34.04 });
+    expect(finderCardOf([sessions[1]], DEFAULT_SETTINGS)).toBeNull();
+  });
+
+  it('34.0 found at 800 dpi Valorant, one 1600 dpi edge, back to 800: the card shows 34.0 found, as the dashboard and home do', () => {
+    const sessions = [
+      session(1, { gameId: 'valorant', result: result('found', 34.0) }),
+      session(2, { gameId: 'valorant', dpi: 1600, result: result('edge', 52.28) }),
+    ];
+    expect(finderCardOf(sessions, VAL800)).toEqual({ state: 'found', cm360: 34.0 });
+    // at 1600 dpi it is the edge; at another game, nothing
+    const at1600: Settings = { ...VAL800, mice: [{ id: 'default', name: 'mouse', dpi: 1600 }] };
+    expect(finderCardOf(sessions, at1600)).toEqual({ state: 'edge', cm360: 52.28 });
+    expect(finderCardOf(sessions, { ...VAL800, gameId: 'cs2' })).toBeNull();
   });
 });
 

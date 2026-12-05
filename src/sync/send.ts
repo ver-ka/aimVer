@@ -305,8 +305,10 @@ function dropPending(uid: string, id: string): Promise<void> {
 }
 
 /**
- * The setup card, and the finder card over this player's sessions (and those no account has yet):
- * only when they differ from the cards last sent from here (cardKey), so a page load sends nothing.
+ * The setup card, and the finder card over this player's sessions (and those no account has yet) at
+ * the settings' setup: only when they differ from the cards last sent from here (cardKey), so a page
+ * load sends nothing. A settings change queues this job again (engine.ts), so the finder card follows a
+ * change of mouse or game.
  */
 async function sendCard(ctx: SyncCtx, uid: string): Promise<Sent> {
   const sessions = await readFinderSessions();
@@ -314,7 +316,8 @@ async function sendCard(ctx: SyncCtx, uid: string): Promise<Sent> {
   const owners = await syncedTo(sessions.map((s) => s.id));
   if (owners === null) return 'retry';
   const mine = sessions.filter((s) => (owners.get(s.id) ?? uid) === uid);
-  const cards = { setup: setupCardOf(loadSettings()), finder: finderCardOf(mine) };
+  const settings = loadSettings();
+  const cards = { setup: setupCardOf(settings), finder: finderCardOf(mine, settings) };
   const text = JSON.stringify(cards);
   if ((await getMeta<string>(cardKey(uid))) === text) return 'done';
   const res = await ctx.backend.updateProfile(cards);

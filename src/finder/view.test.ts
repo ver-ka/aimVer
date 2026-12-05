@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest';
+import { finderCardOf } from '../account/profile';
 import { labelCaseOk } from '../app/copy';
 import { dateLabel } from '../app/history/logic';
+import { finderCardView } from '../app/home/finder';
 import { getGame, sensFromCm360 } from '../sens';
-import type { FinderSession } from '../store/finder';
+import { DEFAULT_SETTINGS, type FinderSession, type Settings } from '../store';
 import { FINDER_RULES } from './block';
 import type { FinderEstimate, SensRow } from './estimate';
 import { BLOCKS_PER_SESSION } from './plan';
 import type { FinderBlockRecord } from './record';
-import { dashboardView, estimateValue, fmtSens, holdsCm360, inGameLabel, inGameSens, resultView, roundCm, rowViews } from './view';
+import { currentEstimate, dashboardView, estimateValue, fmtSens, holdsCm360, inGameLabel, inGameSens, playerContext, resultView, roundCm, rowViews, type PlayerContext } from './view';
 
 const VALORANT = getGame('valorant')!;
 const FORTNITE = getGame('fortnite')!;
@@ -230,9 +232,13 @@ describe('estimate value', () => {
   });
 });
 
+/** Settings whose game, active mouse's dpi and cm/360 are the context's. */
+function settingsAt(ctx: PlayerContext): Settings {
+  return { ...DEFAULT_SETTINGS, gameId: ctx.gameId, cm360: ctx.cm360, mice: [{ id: 'm', name: 'mouse', dpi: ctx.dpi }], activeMouseId: 'm' };
+}
+
 describe('dashboard view', () => {
   const NOW = new Date(2026, 11, 5, 12, 0);
-  const KEY = { dpi: 800, gameId: null };
   const CTX = { gameId: null, dpi: 800, cm360: 34 };
   const flicks = () => ({ distanceDeg: [10, 12, 14], mtMs: [300, 320, 340], errDeg: [0.1, -0.1, 0], hit: [1, 1, 1] });
   /** A block the estimate keeps (complete, two scored flicks, a return for each). */
@@ -259,7 +265,7 @@ describe('dashboard view', () => {
   });
 
   it('no sessions: no estimate, no points, no rows; your sens from settings', () => {
-    const v = dashboardView({ gameId: 'valorant', dpi: 800, cm360: 34 }, [], { dpi: 800, gameId: 'valorant' }, null, NOW);
+    const v = dashboardView(settingsAt({ gameId: 'valorant', dpi: 800, cm360: 34 }), [], null, NOW);
     expect(v.estimate).toBeNull();
     expect(v.points).toEqual([]);
     expect(v.rows).toEqual([]);
@@ -270,7 +276,7 @@ describe('dashboard view', () => {
   it('three sessions of the key: a point each from its stored result, the estimate from the newest, rows newest first with dates', () => {
     const results = [est({ cm360: 30.1, low: 26, high: 35 }), est({ state: 'flat', cm360: 32, low: 24.36, high: 41.34, lowOpen: true }), est({ cm360: 33.74 })];
     const list = results.map((r, i) => session(`s${i}`, r));
-    const v = dashboardView(CTX, list, KEY, true, NOW);
+    const v = dashboardView(settingsAt(CTX), list, true, NOW);
     expect(v.points.map((p) => p.n)).toEqual([1, 2, 3]);
     expect(v.points[1]).toEqual({ n: 2, cm360: 32, low: 24.36, high: 41.34, lowOpen: true, highOpen: false, state: 'flat', edge: null, testedMin: 22.11, testedMax: 52.28 });
     expect(v.points.map((p) => p.cm360)).toEqual([30.1, 32, 33.74]);
@@ -296,7 +302,7 @@ describe('dashboard view', () => {
 
   it('a row shows its own stored cm/360 whatever the settings hold, so a use leaves the history as it was', () => {
     const list = [session('f', est({ state: 'flat', cm360: 32.04, low: 24.36, high: 41.34 })), session('g', est({ cm360: 33.74 })), session('e', est({ state: 'edge', edge: 'faster' }))];
-    const rows = (cm360: number) => dashboardView({ ...CTX, cm360 }, list, KEY, null, NOW).rows.map((r) => r.value);
+    const rows = (cm360: number) => dashboardView(settingsAt({ ...CTX, cm360 }), list, null, NOW).rows.map((r) => r.value);
     // edge, found, flat (newest first): the flat row is 32.0 at every current cm/360, inside its range or not
     expect(rows(34)).toEqual([null, '33.7', '32.0']);
     expect(rows(60)).toEqual(rows(34));
@@ -304,14 +310,14 @@ describe('dashboard view', () => {
     expect(rows(33.7)).toEqual(rows(34));
     expect(rows(41.3)).toEqual(rows(34));
     // and each value is its graph point's, to the 0.1 shown
-    const v = dashboardView(CTX, list, KEY, null, NOW);
+    const v = dashboardView(settingsAt(CTX), list, null, NOW);
     expect(v.points.filter((p) => p.state !== 'edge').map((p) => roundCm(p.cm360).toFixed(1))).toEqual(['32.0', '33.7']);
   });
 
   it('the in-game value and the date of an older year', () => {
     const list = [session('a', est({}), { gameId: 'valorant', at: new Date(2025, 10, 30, 9, 5).toISOString() })];
     const ctx = { gameId: 'valorant', dpi: 800, cm360: 34 };
-    const v = dashboardView(ctx, list, { dpi: 800, gameId: 'valorant' }, false, NOW);
+    const v = dashboardView(settingsAt(ctx), list, false, NOW);
     expect(v.rows[0].at).toBe('2025-11-30 09:05');
     expect(v.rows[0].setup).toBe('Valorant · 800 dpi');
     expect(v.estimate!.inGame).toEqual({
@@ -326,7 +332,7 @@ describe('dashboard view', () => {
 
   it('a session of another dpi is listed, not pooled, not plotted, not counted', () => {
     const list = [session('other', est({ cm360: 50 }), { dpi: 1600 }), session('a', est({ cm360: 30 })), session('b', est({}))];
-    const v = dashboardView(CTX, list, KEY, null, NOW);
+    const v = dashboardView(settingsAt(CTX), list, null, NOW);
     expect(v.rows.map((r) => [r.id, r.pooled])).toEqual([['b', true], ['a', true], ['other', false]]);
     expect(v.rows[2].setup).toBe('none · 1600 dpi');
     expect(v.points.map((p) => p.cm360)).toEqual([30, 33.74]);
@@ -335,7 +341,7 @@ describe('dashboard view', () => {
     expect(v.rows.filter((r) => r.pooled).map((r) => r.n).reverse()).toEqual([2, 3]);
     expect(v.sessions).toBe(2);
     // only another key's session: listed, and nothing of the key's
-    const only = dashboardView(CTX, [list[0]], KEY, null, NOW);
+    const only = dashboardView(settingsAt(CTX), [list[0]], null, NOW);
     expect(only.estimate).toBeNull();
     expect(only.points).toEqual([]);
     expect(only.sessions).toBe(0);
@@ -344,7 +350,7 @@ describe('dashboard view', () => {
 
   it('a session without a result is listed with no state, and not plotted', () => {
     const list = [session('a', est({ cm360: 30 })), session('none', null)];
-    const v = dashboardView(CTX, list, KEY, null, NOW);
+    const v = dashboardView(settingsAt(CTX), list, null, NOW);
     expect(v.rows[0]).toMatchObject({ id: 'none', state: null, edge: null, value: null, pooled: true });
     expect(v.points.map((p) => p.cm360)).toEqual([30]);
     // the newest pooled session holds the current estimate: it has none
@@ -353,7 +359,7 @@ describe('dashboard view', () => {
 
   it('sessions of an older finder are not listed; the pool is the newest five', () => {
     const list = [session('old', est({}), { rules: FINDER_RULES - 1 }), ...Array.from({ length: 7 }, (_, i) => session(`s${i}`, est({ cm360: 30 + i })))];
-    const v = dashboardView(CTX, list, KEY, null, NOW);
+    const v = dashboardView(settingsAt(CTX), list, null, NOW);
     expect(v.rows.map((r) => r.id)).not.toContain('old');
     expect(v.rows).toHaveLength(7);
     expect(v.points).toHaveLength(7);
@@ -362,12 +368,12 @@ describe('dashboard view', () => {
 
   it('in use when the settings hold what use sets, to the 0.1 they show', () => {
     const list = [session('a', est({ cm360: 33.74 }))];
-    expect(dashboardView({ ...CTX, cm360: 33.7 }, list, KEY, null, NOW).estimate).toMatchObject({ useCm360: 33.7, inUse: true });
-    expect(dashboardView({ ...CTX, cm360: 33.71 }, list, KEY, null, NOW).estimate!.inUse).toBe(true);
-    expect(dashboardView(CTX, list, KEY, null, NOW).estimate!.inUse).toBe(false);
+    expect(dashboardView(settingsAt({ ...CTX, cm360: 33.7 }), list, null, NOW).estimate).toMatchObject({ useCm360: 33.7, inUse: true });
+    expect(dashboardView(settingsAt({ ...CTX, cm360: 33.71 }), list, null, NOW).estimate!.inUse).toBe(true);
+    expect(dashboardView(settingsAt(CTX), list, null, NOW).estimate!.inUse).toBe(false);
     // a flat result inside the range keeps the current value: in use
     const flat = [session('f', est({ state: 'flat', low: 24.36, high: 41.34 }))];
-    expect(dashboardView({ ...CTX, cm360: 36.25 }, flat, KEY, null, NOW).estimate).toMatchObject({ value: '36.3', useCm360: 36.25, inUse: true });
+    expect(dashboardView(settingsAt({ ...CTX, cm360: 36.25 }), flat, null, NOW).estimate).toMatchObject({ value: '36.3', useCm360: 36.25, inUse: true });
   });
 
   it('holdsCm360: the settings hold a value to the 0.1 they show; nothing to use, or no valid cm/360, holds nothing', () => {
@@ -383,7 +389,7 @@ describe('dashboard view', () => {
 
   it('an edge: the state and side, the tested end it lies past as the range, no value and no use', () => {
     const list = [session('e', est({ state: 'edge', edge: 'slower', cm360: 52.28 }))];
-    const v = dashboardView(CTX, list, KEY, null, NOW);
+    const v = dashboardView(settingsAt(CTX), list, null, NOW);
     expect(v.estimate).toMatchObject({ state: 'edge', edge: 'slower', value: null, useCm360: null, inUse: false, range: { low: '', high: '52.3', lowOpen: false, highOpen: true } });
     expect(v.rows[0]).toMatchObject({ state: 'edge', edge: 'slower', value: null });
     expect(v.points[0]).toMatchObject({ state: 'edge', edge: 'slower' });
@@ -391,21 +397,69 @@ describe('dashboard view', () => {
 
   it('raw off when a pooled session was played without raw input, and on its row', () => {
     const list = [session('a', est({}), { raw: false }), session('b', est({}))];
-    const v = dashboardView(CTX, list, KEY, null, NOW);
+    const v = dashboardView(settingsAt(CTX), list, null, NOW);
     expect(v.estimate!.rawOff).toBe(true);
     expect(v.rows.map((r) => r.rawOff)).toEqual([false, true]);
     // another key's session without raw input does not mark this key's estimate
-    const other = dashboardView(CTX, [session('o', est({}), { raw: false, dpi: 1600 }), session('c', est({}))], KEY, null, NOW);
+    const other = dashboardView(settingsAt(CTX), [session('o', est({}), { raw: false, dpi: 1600 }), session('c', est({}))], null, NOW);
     expect(other.estimate!.rawOff).toBe(false);
   });
 
   it('holds labels and numbers only', () => {
     const list = [session('a', est({}), { gameId: 'valorant' }), session('b', est({ state: 'edge', edge: 'faster' })), session('c', null, { raw: false })];
-    const v = dashboardView({ gameId: 'valorant', dpi: 800, cm360: 34 }, list, { dpi: 800, gameId: 'valorant' }, false, NOW);
+    const v = dashboardView(settingsAt({ gameId: 'valorant', dpi: 800, cm360: 34 }), list, false, NOW);
     // ids are keys, not shown
     for (const t of texts({ ...v, rows: v.rows.map((r) => ({ ...r, id: '' })) })) {
       expect(t).toMatch(/^[A-Za-z0-9 .%:·/-]*$/);
       expect(labelCaseOk(t), t).toBe(true);
     }
+  });
+
+  describe('current estimate', () => {
+    const VAL800: PlayerContext = { gameId: 'valorant', dpi: 800, cm360: 34 };
+    /** 34.0 found at 800 dpi Valorant, then one session at 1600 dpi (an edge), then back to 800. */
+    const story = () => [session('found', est({ cm360: 34.0 }), { gameId: 'valorant' }), session('edge', est({ state: 'edge', edge: 'slower', cm360: 52.28 }), { gameId: 'valorant', dpi: 1600 })];
+
+    it("is the newest pooled session's stored result of the settings' setup: the active mouse's dpi and the game", () => {
+      const list = story();
+      const at800 = currentEstimate(list, settingsAt(VAL800));
+      expect(at800.key).toEqual({ dpi: 800, gameId: 'valorant' });
+      expect(at800.pool.map((x) => x.id)).toEqual(['found']);
+      expect(at800.result).toBe(list[0].result);
+      expect(currentEstimate(list, settingsAt({ ...VAL800, dpi: 1600 })).result).toBe(list[1].result);
+      // the active mouse's dpi, not the first mouse's
+      const two: Settings = { ...settingsAt(VAL800), mice: [{ id: 'a', name: 'a', dpi: 800 }, { id: 'b', name: 'b', dpi: 1600 }], activeMouseId: 'b' };
+      expect(currentEstimate(list, two).pool.map((x) => x.id)).toEqual(['edge']);
+      // another game, or none: nothing of this setup
+      expect(currentEstimate(list, settingsAt({ ...VAL800, gameId: 'cs2' }))).toEqual({ key: { dpi: 800, gameId: 'cs2' }, pool: [], result: null });
+      expect(currentEstimate(list, settingsAt({ ...VAL800, gameId: null })).result).toBeNull();
+      expect(currentEstimate([], settingsAt(VAL800)).result).toBeNull();
+    });
+
+    it('takes current rules and complete sessions only; the newest pooled session without a result has none', () => {
+      const old = session('old', est({ cm360: 40 }), { gameId: 'valorant', rules: FINDER_RULES - 1 });
+      const short = session('short', est({ cm360: 41 }), { gameId: 'valorant', blocks: [] });
+      const kept = session('kept', est({ cm360: 30 }), { gameId: 'valorant' });
+      expect(currentEstimate([kept, old, short], settingsAt(VAL800)).pool.map((x) => x.id)).toEqual(['kept']);
+      expect(currentEstimate([kept, session('none', null, { gameId: 'valorant' })], settingsAt(VAL800)).result).toBeNull();
+    });
+
+    it("the dashboard, home's finder card and the profile's finder card all show it: 34.0 found after a 1600 dpi edge and back to 800", () => {
+      const list = story();
+      const s = settingsAt(VAL800);
+      expect(dashboardView(s, list, null, NOW).estimate).toMatchObject({ state: 'found', value: '34.0' });
+      expect(finderCardView(list, s)).toMatchObject({ state: 'found', value: '34.0' });
+      expect(finderCardOf(list, s)).toEqual({ state: 'found', cm360: 34.0 });
+      // at 1600 every one of them shows the edge
+      const s1600 = settingsAt({ ...VAL800, dpi: 1600 });
+      expect(dashboardView(s1600, list, null, NOW).estimate).toMatchObject({ state: 'edge', edge: 'slower' });
+      expect(finderCardView(list, s1600)).toMatchObject({ state: 'edge', edge: 'slower' });
+      expect(finderCardOf(list, s1600)).toEqual({ state: 'edge', cm360: 52.28 });
+    });
+
+    it('playerContext reads the game, the active mouse and the cm/360', () => {
+      const s: Settings = { ...DEFAULT_SETTINGS, gameId: 'valorant', cm360: 41.5, mice: [{ id: 'a', name: 'a', dpi: 400 }, { id: 'b', name: 'b', dpi: 1600 }], activeMouseId: 'b' };
+      expect(playerContext(s)).toEqual({ gameId: 'valorant', dpi: 1600, cm360: 41.5 });
+    });
   });
 });

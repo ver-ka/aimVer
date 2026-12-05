@@ -15,6 +15,7 @@ import {
   newProgress,
   nextPlan,
   planFor,
+  playerContext,
   poolKeyOf,
   pooledSessions,
   resultView,
@@ -76,10 +77,6 @@ interface Shown {
 
 function readFinderMode(): FinderMode {
   return parseFinderMode(window.location.search, process.env.NODE_ENV === 'production');
-}
-
-function playerOf(s: Settings): PlayerContext {
-  return { gameId: s.gameId, dpi: activeMouse(s).dpi, cm360: s.cm360 };
 }
 
 /** What a turn check is passed at, from settings. */
@@ -180,10 +177,10 @@ export default function FinderClient() {
     const meta = { id: crypto.randomUUID(), at: new Date().toISOString(), mouseId: mouse.id, dpi: mouse.dpi, gameId: s.gameId };
     const r = computeResult(progress, meta, currentSessions(before));
     if (!r) {
-      setShown({ est: null, rows: [], sessions: 0, ctx: playerOf(s), marks: { rawOff: false } });
+      setShown({ est: null, rows: [], sessions: 0, ctx: playerContext(s), marks: { rawOff: false } });
       return;
     }
-    setShown({ est: r.est, rows: r.rows, sessions: r.pooled, ctx: playerOf(s), marks: r.marks });
+    setShown({ est: r.est, rows: r.rows, sessions: r.pooled, ctx: playerContext(s), marks: r.marks });
     if (await saver().save(r.rec, progress)) setSessions((cur) => [...(cur ?? before), r.rec]);
   }, []);
 
@@ -519,7 +516,7 @@ export default function FinderClient() {
 
   // The year in the history's dates is read off the clock when the list or settings change.
   const dash = useMemo(
-    () => (settings && sessions ? dashboardView(playerOf(settings), sessions, poolKeyOf({ dpi: activeMouse(settings).dpi, gameId: settings.gameId }), lastRaw, new Date()) : null),
+    () => (settings && sessions ? dashboardView(settings, sessions, lastRaw, new Date()) : null),
     [settings, sessions, lastRaw],
   );
   const result = shown?.est ? resultView(shown.est, shown.rows, shown.ctx, shown.sessions, shown.marks) : null;

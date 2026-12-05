@@ -71,6 +71,7 @@ export {
   type SessionMeta,
 } from './flow';
 export {
+  currentEstimate,
   dashboardView,
   estimateValue,
   fmtCm,
@@ -78,9 +79,11 @@ export {
   inGameLabel,
   inGameSens,
   holdsCm360,
+  playerContext,
   resultView,
   roundCm,
   rowViews,
+  type CurrentEstimate,
   type EstimatePoint,
   type EstimateValue,
   type FinderDashboardView,

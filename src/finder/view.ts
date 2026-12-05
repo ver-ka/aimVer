@@ -2,6 +2,7 @@ import { gameLabel } from '../app/copy';
 import { dateLabel } from '../app/history/logic';
 import { formatSens, getGame, isValidPositive, sensFromCm360, type GameDef } from '../sens';
 import type { FinderSession } from '../store/finder';
+import { activeMouse, type Settings } from '../store/settings';
 import { FINDER_RULES } from './block';
 import type { EdgeSide, FinderEstimate, FinderState, SensRow } from './estimate';
 import { pooledSessions } from './flow';
@@ -14,6 +15,32 @@ export interface PlayerContext {
   gameId: string | null;
   dpi: number;
   cm360: number;
+}
+
+/** The player's context from the settings: their game, the active mouse's dpi and their cm/360. */
+export function playerContext(s: Settings): PlayerContext {
+  return { gameId: s.gameId, dpi: activeMouse(s).dpi, cm360: s.cm360 };
+}
+
+/** The finder's current estimate and what it is drawn from. */
+export interface CurrentEstimate {
+  /** The settings' setup: the active mouse's dpi and the game. */
+  key: PoolKey;
+  /** The sessions that pool now: pooledSessions of `key` (current rules, complete, the newest POOLED_SESSIONS), oldest first. */
+  pool: FinderSession[];
+  /** The newest pooled session's stored result: null with no such session, or when it has none. */
+  result: FinderEstimate | null;
+}
+
+/**
+ * The current estimate of the settings' setup: the newest pooled session's stored result, never a
+ * refit. The one rule of the finder's dashboard, home's finder card and the public profile's finder
+ * card, so the three show the same result. `sessions` oldest first, as the store lists them.
+ */
+export function currentEstimate(sessions: readonly FinderSession[], s: Settings): CurrentEstimate {
+  const key = poolKeyOf({ dpi: activeMouse(s).dpi, gameId: s.gameId });
+  const pool = pooledSessions(sessions, key);
+  return { key, pool, result: pool.length > 0 ? pool[pool.length - 1].result : null };
 }
 
 /** A range as shown: an open end is the tested bound, marked (`<22.0` low, `>52.0` high). */
@@ -334,13 +361,13 @@ export interface FinderDashboardView {
 }
 
 /**
- * The finder's dashboard from the stored sessions (oldest first, as the store lists them): the estimate
- * and graph of the current setup (`key`), every session of the current finder in the history, and the
- * settings beside them. `now` picks the date format (dateLabel).
+ * The finder's dashboard from the stored sessions (oldest first, as the store lists them) and the
+ * settings: the current estimate (currentEstimate) and the graph of the settings' setup, every session
+ * of the current finder in the history, and the settings beside them. `now` picks the date format (dateLabel).
  */
-export function dashboardView(ctx: PlayerContext, sessions: readonly FinderSession[], key: PoolKey, raw: boolean | null, now: Date): FinderDashboardView {
-  const pool = pooledSessions(sessions, key);
-  const latest = pool.length > 0 ? pool[pool.length - 1].result : null;
+export function dashboardView(settings: Settings, sessions: readonly FinderSession[], raw: boolean | null, now: Date): FinderDashboardView {
+  const ctx = playerContext(settings);
+  const { key, pool, result: latest } = currentEstimate(sessions, settings);
   let estimate: FinderDashboardView['estimate'] = null;
   if (latest) {
     const v = estimateValue(latest, ctx);
