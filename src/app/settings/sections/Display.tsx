@@ -5,6 +5,8 @@ import { COLOUR_BLIND, MAP_THEMES, type Settings } from '../../../store';
 import { updateSettings } from '../../components/useSettings';
 import { resetDisplay, setColourBlind, setMapColour, setMapTheme, setOutlineColour, setOutlineWidth, setTargetColour, withMap, withTarget, type MapColour } from '../logic';
 import { DisplayPreview } from './DisplayPreview';
+import { useState } from 'react';
+import { MODES, readMode, setMode, type Mode } from '../../mode';
 
 const MAP_COLOURS: readonly MapColour[] = ['walls', 'floor', 'grid', 'accent'];
 const WIDTHS = [1, 2, 3, 4] as const;
@@ -32,11 +34,18 @@ export function DisplaySection({ s }: { s: Settings }) {
   const { target, map } = d;
   const shown = resolveDisplay(d).map;
   const swatched = TARGET_SWATCHES.includes(target.colour);
+  // The site's light or dark mode: this browser's, in its own key (mode.ts). The section renders only
+  // once the settings have loaded in the browser, so storage is there to read.
+  const [mode, pickMode] = useState<Mode>(readMode);
   return (
     <div className="panel display" data-testid="display-panel">
       <div className="field top">
         preview
         <DisplayPreview display={d} crosshair={s.crosshair} />
+      </div>
+      <div className="field">
+        mode
+        <Options id="mode" label="mode" options={MODES.map((m) => [m, m] as const)} value={mode} onPick={(m) => { setMode(m); pickMode(m); }} />
       </div>
       <div className="field">
         colour blind

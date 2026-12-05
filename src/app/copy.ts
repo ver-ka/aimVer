@@ -24,6 +24,8 @@ export const PROPER_NOUNS: readonly string[] = [
     ...PROVIDERS.map((p) => PROVIDER_LABEL[p]),
     ...PLATFORMS.filter((p) => p !== 'website').map((p) => PLATFORM_LABEL[p]),
     'Steam',
+    // The brand, written with a capital V.
+    'aimVer',
     ...GAMES.map((g) => g.name),
   ]),
 ].sort((a, b) => b.length - a.length);

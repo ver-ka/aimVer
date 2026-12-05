@@ -19,14 +19,17 @@ function Svg({ size = 16, children }: { size?: number; children: ReactNode }): R
   );
 }
 
-/** The favicon's reticle: ring and ticks in the current colour, the dot yellow. */
+/**
+ * The aimVer cat: a winking cat with a crosshair eye, in the current colour. This is the small cut of
+ * the mark (thicker lines, no mouth), the one drawn at 32 px and under, as in the navbar and the favicon.
+ */
 export function MarkIcon({ size }: { size?: number }): ReactElement {
   return (
-    <Svg size={size}>
-      <circle cx="8" cy="8" r="4.5" />
-      <path d="M8 1.75v2.5M8 11.75v2.5M1.75 8h2.5M11.75 8h2.5" />
-      <circle cx="8" cy="8" r="1.25" fill="var(--yellow)" stroke="none" />
-    </Svg>
+    <svg width={size} height={size} viewBox="-80 -82 160 146" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <path d="M-22,-46 Q0,-51 22,-46 L47,-66 Q57,-73 59,-62 Q70,-30 70,2 C70,32 45,50 0,50 C-45,50 -70,32 -70,2 Q-70,-30 -59,-62 Q-57,-73 -47,-66 Z" strokeWidth="15" />
+      <path d="M-44,6 Q-30,-9 -16,6" strokeWidth="13" />
+      <path d="M30,-8V-20M30,12V24M20,2H8M40,2H52" strokeWidth="11" />
+    </svg>
   );
 }
 

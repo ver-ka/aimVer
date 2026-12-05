@@ -1,17 +1,61 @@
-:root {
-  --bg: #282c34;
-  --bg2: #21252b;
-  --bg3: #2c313a;
-  --line: #3e4451;
-  --fg: #abb2bf;
-  --dim: #7f848e;
-  --hi: #d7dae0;
+:root,
+/* The play stage keeps the dark palette in either mode: its HUD sits over the arena, not the page. */
+[data-sky] {
+  /* Ice: the dark mode, and the default. */
+  color-scheme: dark;
+  --bg: #1b2230;
+  --bg2: #151b27;
+  --bg3: #222b3b;
+  --line: #33405a;
+  --fg: #a9bad0;
+  --dim: #7587a3;
+  --hi: #e6f1fb;
   /* The podium's second place: a cool grey between --fg and --hi, apart from both. */
-  --silver: #c8ccd4;
+  --silver: #c3d0df;
   --red: #e06c75;
   --green: #98c379;
   --yellow: #e5c07b;
-  --blue: #61afef;
+  --blue: #5cc2ff;
+  --purple: #c678dd;
+  --cyan: #56b6c2;
+  --orange: #d19a66;
+}
+
+/* Frost: the light mode, marked on <html> by the layout's inline script (mode.ts). */
+[data-mode='light'] {
+  color-scheme: light;
+  --bg: #eef3f8;
+  --bg2: #e3eaf2;
+  --bg3: #f7fafd;
+  --line: #c5d1df;
+  --fg: #3b4b63;
+  --dim: #64748d;
+  --hi: #0d1b33;
+  --silver: #56657d;
+  --red: #cc3d4a;
+  --green: #3d8a2c;
+  --yellow: #a87708;
+  --blue: #1f84dc;
+  --purple: #9447be;
+  --cyan: #18808f;
+  --orange: #b9631a;
+}
+
+/* The light mode's play stage: the dark palette again, as above (this rule outranks the one before). */
+[data-mode='light'] [data-sky] {
+  color-scheme: dark;
+  --bg: #1b2230;
+  --bg2: #151b27;
+  --bg3: #222b3b;
+  --line: #33405a;
+  --fg: #a9bad0;
+  --dim: #7587a3;
+  --hi: #e6f1fb;
+  --silver: #c3d0df;
+  --red: #e06c75;
+  --green: #98c379;
+  --yellow: #e5c07b;
+  --blue: #5cc2ff;
   --purple: #c678dd;
   --cyan: #56b6c2;
   --orange: #d19a66;

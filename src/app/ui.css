@@ -9,6 +9,9 @@
 .nav .logo { display: inline-flex; align-items: center; gap: 8px; }
 .nav .logo svg { flex: none; }
 .nav .logo:hover, .nav .logo:focus-visible { color: var(--hi); }
+/* The wordmark: aimVer in Lexend Deca, the word in the text colour and the V in the accent. */
+.nav .logo-word { font-family: var(--font-wordmark), ui-sans-serif, system-ui, sans-serif; font-weight: 400; font-size: 20px; letter-spacing: -0.3px; color: var(--hi); }
+.nav .logo-v { color: var(--blue); }
 .nav .ac-menu button { display: flex; align-items: center; gap: 8px; width: 100%; }
 /* the site footer; the plain .foot is the custom editor's button row */
 footer.foot { display: block; margin-top: 40px; padding: 18px 22px 28px; text-align: center; font-size: 13px; line-height: 1; }

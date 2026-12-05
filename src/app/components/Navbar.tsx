@@ -20,8 +20,10 @@ export function Navbar() {
   return (
     <nav className="nav">
       <Link href="/" className="logo" aria-current={navActive(path, '/') ? 'page' : undefined}>
-        <MarkIcon size={18} />
-        <span className="logo-word">aimver</span>
+        <MarkIcon size={24} />
+        <span className="logo-word">
+          aim<span className="logo-v">V</span>er
+        </span>
       </Link>
       {/* On a phone the links share the first row's space and the navbar wraps to two rows at most. */}
       <span className="nav-links">

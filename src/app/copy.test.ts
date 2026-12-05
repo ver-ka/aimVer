@@ -12,11 +12,11 @@ describe('copy', () => {
   });
 
   it('labelCaseOk accepts names and lowercase', () => {
-    for (const t of ['sign in with Discord', 'Valorant 0.312', "KovaaK's", 'X', 'Counter-Strike 2 · 800 dpi', 'aimver']) expect(labelCaseOk(t), t).toBe(true);
+    for (const t of ['sign in with Discord', 'Valorant 0.312', "KovaaK's", 'X', 'Counter-Strike 2 · 800 dpi', 'aimver', 'aimVer']) expect(labelCaseOk(t), t).toBe(true);
   });
 
   it('labelCaseOk refuses other capitals', () => {
-    for (const t of ['Home', 'Sign out', 'XP', 'Leaderboard', 'aimVer']) expect(labelCaseOk(t), t).toBe(false);
+    for (const t of ['Home', 'Sign out', 'XP', 'Leaderboard', 'AimVer', 'AIMVER']) expect(labelCaseOk(t), t).toBe(false);
     expect(labelCaseOk('St Lucia')).toBe(false);
     expect(labelCaseOk('St Lucia', ['St Lucia'])).toBe(true);
   });
