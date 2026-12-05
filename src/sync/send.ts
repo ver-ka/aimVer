@@ -15,7 +15,7 @@ import { getMeta, markSynced, setMeta, setStatus, syncedTo } from './db';
 import { isRunActive, setRunStatus, type RunStatus } from './hooks';
 import { docPushable, pushable } from './merge';
 import type { Preset } from '../preset';
-import { PRESETS_REMOVED, QUOTA_DOC_MS, SETTINGS_CHANGED_AT, SETTINGS_DIRTY, isoNow, presetsPendingKey, quotaKey, withPresets, type SyncCtx } from './meta';
+import { PRESETS_REMOVED, QUOTA_DOC_MS, SETTINGS_CHANGED_AT, SETTINGS_DIRTY, cardKey, isoNow, presetsPendingKey, quotaKey, withPresets, type SyncCtx } from './meta';
 import { RUN_BATCH, type QueueItem, type Sent } from './queue';
 
 /** A submit the server keeps failing goes up as an unverified summary this long after it was queued (preflight S9). */
@@ -50,9 +50,12 @@ export function yieldToPage(): Promise<void> {
   });
 }
 
-/** Queues these runs as unverified summaries, RUN_BATCH to a job, in order. */
-export async function queueRuns(ctx: SyncCtx, uid: string, ids: readonly string[]): Promise<void> {
-  for (let i = 0; i < ids.length; i += RUN_BATCH) await ctx.enqueue(uid, { kind: 'run', runIds: ids.slice(i, i + RUN_BATCH) });
+/** Queues these runs as unverified summaries, RUN_BATCH to a job, in order; `mark` records each batch as the player's with its job. */
+export async function queueRuns(ctx: SyncCtx, uid: string, ids: readonly string[], mark = false): Promise<void> {
+  for (let i = 0; i < ids.length; i += RUN_BATCH) {
+    const runIds = ids.slice(i, i + RUN_BATCH);
+    await ctx.enqueue(uid, { kind: 'run', runIds }, mark ? runIds : []);
+  }
 }
 
 /** Stored summaries by id (the store's rows as written), those found, in order; null when the database cannot be read. */
@@ -275,19 +278,39 @@ function dropPending(uid: string, id: string): Promise<void> {
   });
 }
 
-/** The setup card, and the finder card over this player's sessions (and those no account has yet). */
+/**
+ * The setup card, and the finder card over this player's sessions (and those no account has yet):
+ * only when they differ from the cards last sent from here (cardKey), so a page load sends nothing.
+ */
 async function sendCard(ctx: SyncCtx, uid: string): Promise<Sent> {
   const sessions = await readFinderSessions();
   if (sessions === null) return 'retry';
   const owners = await syncedTo(sessions.map((s) => s.id));
   if (owners === null) return 'retry';
   const mine = sessions.filter((s) => (owners.get(s.id) ?? uid) === uid);
-  const res = await ctx.backend.updateProfile({ setup: setupCardOf(loadSettings()), finder: finderCardOf(mine) });
+  const cards = { setup: setupCardOf(loadSettings()), finder: finderCardOf(mine) };
+  const text = JSON.stringify(cards);
+  if ((await getMeta<string>(cardKey(uid))) === text) return 'done';
+  const res = await ctx.backend.updateProfile(cards);
+  if (res.ok) await setMeta(cardKey(uid), text);
   return res.ok || (res.error !== 'offline' && res.error !== 'failed') ? 'done' : 'retry';
 }
 
-/** Sends one queued job of `item.userId`, who must be the player signed in (the engine checks). */
-export function sendJob(ctx: SyncCtx, item: QueueItem): Promise<Sent> {
+/** How long a job waits when the backend's session is not its player's. */
+export const SESSION_WAIT_MS = 30_000;
+
+/**
+ * Sends one queued job of `item.userId`, who must be the player signed in (the engine checks, and so
+ * does this, against the backend's own session: a session switched in another tab, or since the
+ * account was last read, sends nothing; the job waits SESSION_WAIT_MS).
+ */
+export async function sendJob(ctx: SyncCtx, item: QueueItem): Promise<Sent> {
+  const session = await ctx.backend.session().catch(() => null);
+  if (session?.id !== item.userId) return { waitUntil: ctx.now() + SESSION_WAIT_MS };
+  return sendAs(ctx, item);
+}
+
+function sendAs(ctx: SyncCtx, item: QueueItem): Promise<Sent> {
   const uid = item.userId;
   switch (item.job.kind) {
     case 'submit':

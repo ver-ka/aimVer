@@ -2,7 +2,7 @@
 // account lacks onto the queue. The first sync on a device joins everything; later pulls carry on from
 // stored cursors; every sign-in catches up on local rows no account has yet.
 
-import type { Doc, Page, Res, RunRow } from '../account/backend';
+import { overlapCursor, type Doc, type Page, type Res, type RunRow } from '../account/backend';
 import { replacePresets } from '../app/custom/components/usePresets';
 import { replaceSettings } from '../app/components/useSettings';
 import type { Preset } from '../preset';
@@ -36,6 +36,7 @@ import {
   quotaKey,
   runsCursorKey,
   waitingKey,
+  gaveUpKey,
   type SyncCtx,
 } from './meta';
 import { queueRuns, storedRuns } from './send';
@@ -101,16 +102,38 @@ async function pullAll<T>(ctx: PullCtx, uid: string, pull: (c: string | null) =>
   }
 }
 
+/**
+ * pullAll from PULL_OVERLAP_MS before the stored cursor (overlapCursor), so a row written with an
+ * earlier time than the cursor but committed after the last pull read past it is still seen; what
+ * comes twice is joined harmlessly (runs and pulled rows by id, docs by their newest edit, presets
+ * merged again). When nothing comes, the stored cursor stays as it was (never moved back).
+ */
+async function pullOverlapping<T>(ctx: PullCtx, uid: string, pull: (c: string | null) => Promise<Res<Page<T>>>, stored: string | null): Promise<{ rows: T[]; cursor: string | null }> {
+  const got = await pullAll(ctx, uid, pull, overlapCursor(stored, PULL_OVERLAP_MS));
+  return got.rows.length > 0 ? got : { rows: [], cursor: stored };
+}
+
+/** One task. */
+const nextTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+/** Local runs catchUp reads whole at once. */
+export const CATCH_UP_CHUNK = 1000;
+/** How far before its stored cursor a later pull starts. */
+export const PULL_OVERLAP_MS = 5 * 60_000;
+
 export const snapshotOf = (list: readonly Preset[]): Record<string, string> => Object.fromEntries(list.map((p) => [p.id, p.updatedAt]));
 const sameList = (a: readonly Preset[], b: readonly Preset[]) => a.length === b.length && a.every((p, i) => p === b[i]);
 const newestFirst = (x: { at: string }, y: { at: string }) => (x.at < y.at ? 1 : x.at > y.at ? -1 : 0);
 
-/** Writes pulled runs the device lacks and records every pulled id as the player's. */
+/**
+ * Writes pulled runs the device lacks and records every pulled id as the player's: those it wrote as
+ * `pulled` (they leave with the player: purgePulled), those it already had as the device's own.
+ */
 async function applyRuns(ctx: PullCtx, uid: string, rows: readonly RunRow[]): Promise<{ ids: Set<string>; wrote: boolean }> {
   const pulled = rows.map(summaryOfRow).filter((s) => s !== null);
   const fresh = toStore(pulled, await localRunIds());
   ctx.alive(uid);
   if (!(await putSummaries(fresh))) throw new PullFailed('runs not stored');
+  await markSynced(fresh.map((s) => s.id), uid, true);
   await markSynced(pulled.map((s) => s.id), uid);
   return { ids: new Set(pulled.map((s) => s.id)), wrote: fresh.length > 0 };
 }
@@ -121,7 +144,13 @@ async function applyPlaylists(ctx: PullCtx, uid: string, pulled: readonly Playli
   const stored = (await getMeta<Waiting[]>(waitingKey(uid))) ?? [];
   const waiting = stored.filter((w) => typeof w?.since === 'number' && now - w.since < WAITING_MS && w.playlist);
   const since = new Map(waiting.map((w) => [w.playlist.id, w.since]));
-  const fresh = toStore([...waiting.map((w) => w.playlist), ...pulled], new Set((await listPlaylists()).map((p) => p.id)));
+  // Given up on: a later pull's overlap (pullOverlapping) may bring one again, which must not start its wait over.
+  const gaveUp = new Set([
+    ...((await getMeta<string[]>(gaveUpKey(uid))) ?? []),
+    ...stored.filter((w) => typeof w?.since === 'number' && now - w.since >= WAITING_MS && w.playlist).map((w) => w.playlist.id),
+  ]);
+  await setMeta(gaveUpKey(uid), [...gaveUp].slice(-WAITING_MAX));
+  const fresh = toStore([...waiting.map((w) => w.playlist), ...pulled.filter((p) => !gaveUp.has(p.id))], new Set((await listPlaylists()).map((p) => p.id)));
   ctx.alive(uid);
   const skipped = await putPlaylists(fresh);
   if (skipped === null) throw new PullFailed('playlists not stored');
@@ -129,7 +158,10 @@ async function applyPlaylists(ctx: PullCtx, uid: string, pulled: readonly Playli
   const next = fresh.filter((p) => left.has(p.id)).map((p) => ({ playlist: p, since: since.get(p.id) ?? now }));
   // The newest waiting ones when there are too many.
   await setMeta(waitingKey(uid), next.sort((a, b) => b.since - a.since).slice(0, WAITING_MAX));
-  await markSynced(pulled.map((p) => p.id), uid);
+  // Those written now came only by pull; those the device had are its own; waiting ones are recorded once written.
+  const freshIds = new Set(fresh.map((p) => p.id));
+  await markSynced([...freshIds].filter((id) => !left.has(id)), uid, true);
+  await markSynced(pulled.map((p) => p.id).filter((id) => !freshIds.has(id)), uid);
   return fresh.length > left.size;
 }
 
@@ -143,6 +175,7 @@ async function applyFinder(ctx: PullCtx, uid: string, pulled: readonly FinderSes
   ctx.alive(uid);
   if (!(await putFinderSessions(fresh))) throw new PullFailed('finder not stored');
   if (!(await deleteFinderSessions(deleted))) throw new PullFailed('finder not deleted');
+  await markSynced(fresh.map((s) => s.id), uid, true);
   await markSynced(pulled.map((s) => s.id), uid);
   return fresh.length > 0 || deleted.some((id) => local.has(id));
 }
@@ -169,6 +202,20 @@ async function applySettings(localChangedAt: string | null, doc: Doc | null): Pr
  */
 async function replaceMerged(ctx: PullCtx, uid: string, before: readonly Preset[], merged: ReturnType<typeof mergePresets>, owners: ReadonlyMap<string, string>): Promise<void> {
   const dropped = new Set(merged.overflow);
+  // Another account's presets the cap drops here are never lost: each body is kept for that account
+  // (presetsPending), and a job queued under it sends the body once that player signs in, whether
+  // or not the account already holds it (an older copy is replaced, a newer one stays).
+  const theirs = new Map<string, Preset[]>();
+  for (const p of before) {
+    const owner = owners.get(p.id);
+    if (dropped.has(p.id) && owner !== undefined && owner !== uid) theirs.set(owner, [...(theirs.get(owner) ?? []), p]);
+  }
+  for (const [owner, list] of theirs) {
+    const pending = (await getMeta<Record<string, Preset>>(presetsPendingKey(owner))) ?? {};
+    for (const p of list) pending[p.id] = p;
+    await setMeta(presetsPendingKey(owner), pending);
+    for (const p of list) await ctx.enqueue(owner, { kind: 'doc', doc: 'preset', id: p.id });
+  }
   const cut = before.filter((p) => dropped.has(p.id) && (owners.get(p.id) ?? uid) === uid);
   if (cut.length > 0) {
     const res = await ctx.backend.pushDocs(cut.map((p) => ({ kind: 'preset', id: p.id, data: p, changedAt: p.updatedAt, deleted: false }) satisfies Doc));
@@ -285,24 +332,31 @@ export async function catchUp(ctx: PullCtx, uid: string, account: AccountIds | n
   const unowned = <T extends { id: string }>(xs: readonly T[], there: ReadonlySet<string> = none) => toUpload(xs.filter((x) => !owners.has(x.id)), there, owners, uid);
   ctx.alive(uid);
 
-  // Only the runs no account has are read whole.
+  // Only the runs no account has are read whole, CATCH_UP_CHUNK at a time with a task between, so
+  // 20000 of them never hold the page; each chunk is recorded and queued with its jobs.
   const candidates = [...(await localRunIds())].filter((id) => !owners.has(id) && !account?.runs.has(id));
-  const rows = await storedRuns(candidates);
-  if (rows === null) throw new PullFailed('runs not read');
-  const upRuns = unowned(runsToSend(rows), account?.runs).map((r) => r.id);
-  await markSynced(upRuns, uid);
-  await queueRuns(ctx, uid, upRuns);
+  const upRuns: string[] = [];
+  for (let i = 0; i < candidates.length; i += CATCH_UP_CHUNK) {
+    const rows = await storedRuns(candidates.slice(i, i + CATCH_UP_CHUNK));
+    if (rows === null) throw new PullFailed('runs not read');
+    ctx.alive(uid);
+    const up = unowned(runsToSend(rows), account?.runs).map((r) => r.id);
+    await queueRuns(ctx, uid, up, true);
+    upRuns.push(...up);
+    if (i + CATCH_UP_CHUNK < candidates.length) await nextTask();
+  }
 
   const sessions = unowned(await listFinderSessions(), account?.finder).sort(newestFirst);
   const upFinder = sessions.slice(0, FINDER_KEEP);
-  await markSynced(sessions.map((s) => s.id), uid);
-  for (const s of upFinder) await ctx.enqueue(uid, { kind: 'doc', doc: 'finder', id: s.id });
+  for (const s of upFinder) await ctx.enqueue(uid, { kind: 'doc', doc: 'finder', id: s.id }, [s.id]);
+  // The older ones are the player's too, but stay here: the server would prune them.
+  await markSynced(sessions.slice(FINDER_KEEP).map((s) => s.id), uid);
 
   const runsThere = new Set([...(account?.runs ?? []), ...upRuns]);
   for (const [id, owner] of owners) if (owner === uid) runsThere.add(id);
   const plays = playlistsToSend(unowned(await listPlaylists(), account?.playlist), runsThere).sort(newestFirst);
-  await markSynced(plays.map((p) => p.id), uid);
-  for (const p of plays.slice(0, PLAYLIST_KEEP)) await ctx.enqueue(uid, { kind: 'doc', doc: 'playlist', id: p.id });
+  for (const p of plays.slice(0, PLAYLIST_KEEP)) await ctx.enqueue(uid, { kind: 'doc', doc: 'playlist', id: p.id }, [p.id]);
+  await markSynced(plays.slice(PLAYLIST_KEEP).map((p) => p.id), uid);
 
   if (account === null) {
     ctx.alive(uid);
@@ -312,16 +366,22 @@ export async function catchUp(ctx: PullCtx, uid: string, account: AccountIds | n
   if (upFinder.length > 0 || account === null) await ctx.enqueue(uid, { kind: 'card' });
 }
 
-/** The first sync on this device for this player; whether it wrote pulled rows here. */
+/**
+ * The first sync on this device for this player; whether it wrote pulled rows here. The runs carry on
+ * from a cursor an earlier first sync stored once its runs were written and recorded, so a first sync
+ * that failed later on never pulls them all again.
+ */
 export async function firstSync(ctx: PullCtx, uid: string): Promise<boolean> {
   const b = ctx.backend;
-  const runs = await pullAll(ctx, uid, (c) => b.pullRuns(c), null);
+  const runs = await pullAll(ctx, uid, (c) => b.pullRuns(c), await getMeta<string>(runsCursorKey(uid)));
   const docs = await pullAll(ctx, uid, (c) => b.pullDocs(c), null);
   ctx.alive(uid);
   const g = groupDocs(docs.rows);
   const q = (job: Parameters<SyncCtx['enqueue']>[1]) => ctx.enqueue(uid, job);
 
   const pulledRuns = await applyRuns(ctx, uid, runs.rows);
+  // Written and recorded: a retry of this first sync starts after them.
+  await setMeta(runsCursorKey(uid), runs.cursor);
 
   // Settings: the account's win when it has some (the device never synced to it).
   if ((await applySettings(null, g.settings)) === 'upload') {
@@ -351,7 +411,6 @@ export async function firstSync(ctx: PullCtx, uid: string): Promise<boolean> {
   await q({ kind: 'card' });
 
   ctx.alive(uid);
-  await setMeta(runsCursorKey(uid), runs.cursor);
   await setMeta(docsCursorKey(uid), docs.cursor);
   await setMeta(mergedKey(uid), true);
   // A prune that fails is tried again on a later pull; what was pulled stands.
@@ -362,8 +421,8 @@ export async function firstSync(ctx: PullCtx, uid: string): Promise<boolean> {
 /** A pull from the stored cursors; whether it wrote pulled rows here. */
 export async function laterPull(ctx: PullCtx, uid: string): Promise<boolean> {
   const b = ctx.backend;
-  const runs = await pullAll(ctx, uid, (c) => b.pullRuns(c), await getMeta<string>(runsCursorKey(uid)));
-  const docs = await pullAll(ctx, uid, (c) => b.pullDocs(c), await getMeta<string>(docsCursorKey(uid)));
+  const runs = await pullOverlapping(ctx, uid, (c) => b.pullRuns(c), await getMeta<string>(runsCursorKey(uid)));
+  const docs = await pullOverlapping(ctx, uid, (c) => b.pullDocs(c), await getMeta<string>(docsCursorKey(uid)));
   ctx.alive(uid);
   const g = groupDocs(docs.rows);
   const pulledRuns = await applyRuns(ctx, uid, runs.rows);

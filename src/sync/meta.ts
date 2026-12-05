@@ -18,6 +18,8 @@ export const docsCursorKey = (u: string) => `docsCursor:${u}`;
 export const presetsKey = (u: string) => `presets:${u}`;
 /** Pulled playlists whose runs were not stored yet (putPlaylists skipped them), tried again on each pull. */
 export const waitingKey = (u: string) => `playlistsWaiting:${u}`;
+/** Pulled playlists whose runs never came within WAITING_MS (the newest WAITING_MAX ids): not waited for again. */
+export const gaveUpKey = (u: string) => `playlistsGaveUp:${u}`;
 /** When the account was found full for this kind (ms): nothing more of it is sent, docs until QUOTA_DOC_MS has passed or a prune deleted some. */
 export const quotaKey = (kind: 'run' | 'doc', u: string) => `quota-${kind}:${u}`;
 export const QUOTA_DOC_MS = 86_400_000;
@@ -32,11 +34,14 @@ export const PRESETS_REMOVED = 'presetsRemoved';
 export const presetsPendingKey = (u: string) => `presetsPending:${u}`;
 /** When the server's copies were last pruned (ms). */
 export const prunedKey = (u: string) => `pruned:${u}`;
+/** The profile cards last sent (their JSON): a card job sends only when they changed. */
+export const cardKey = (u: string) => `card:${u}`;
 
 export interface SyncCtx {
   backend: Backend;
   now(): number;
-  enqueue(userId: string, job: Job): Promise<void>;
+  /** Queues `job` for `userId`, recording `mark` as that player's rows in the same transaction. */
+  enqueue(userId: string, job: Job, mark?: readonly string[]): Promise<void>;
   /** Makes this player's held items that `which` picks due now, and sends them (room was made). */
   release(userId: string, which: (job: Job) => boolean): Promise<void>;
 }

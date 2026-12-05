@@ -1,6 +1,6 @@
 import { firstClustersParams } from '../preset';
 import { RULES_VERSION, clustersScore, type DrillId, type RunLog } from '../sim';
-import { LOGS, OPEN_TIMEOUT_MS, RUNS, done, wrap, withDb } from './db';
+import { LOGS, OPEN_TIMEOUT_MS, PLAYLISTS, RUNS, done, wrap, withDb } from './db';
 
 export interface RunSummary {
   id: string;
@@ -108,10 +108,33 @@ export function putRun(tx: IDBTransaction, summary: RunSummary, log: RunLog): vo
  */
 export async function pruneLogs(tx: IDBTransaction): Promise<void> {
   const logs = tx.objectStore(LOGS);
-  const keys = new Set((await wrap(logs.getAllKeys())) as string[]);
-  const all = (await wrap(tx.objectStore(RUNS).getAll())) as RunSummary[];
-  const keep = new Set(all.filter((r) => keys.has(r.id)).sort(newestFirst).slice(0, MAX_LOGS).map((r) => r.id));
+  const keys = (await wrap(logs.getAllKeys())) as string[];
+  // Only the summaries of runs that have a log (about MAX_LOGS + 1), never every stored run.
+  const runs = tx.objectStore(RUNS);
+  const found = (await Promise.all(keys.map((k) => wrap(runs.get(k))))) as (RunSummary | undefined)[];
+  const withLog = found.filter((r) => r !== undefined);
+  const keep = new Set(withLog.sort(newestFirst).slice(0, MAX_LOGS).map((r) => r.id));
   for (const k of keys) if (!keep.has(k)) logs.delete(k);
+}
+
+/**
+ * Removes these runs (summaries and any logs) and playlist plays; an id not stored is ignored. For
+ * rows only a pull brought here, when their player signs out (sync's purgePulled). True once done.
+ */
+export function deleteRows(ids: readonly string[]): Promise<boolean> {
+  if (ids.length === 0) return Promise.resolve(true);
+  return withDb(false, async (db) => {
+    const tx = db.transaction([RUNS, LOGS, PLAYLISTS], 'readwrite');
+    const finished = done(tx);
+    finished.catch(() => undefined);
+    for (const id of ids) {
+      tx.objectStore(RUNS).delete(id);
+      tx.objectStore(LOGS).delete(id);
+      tx.objectStore(PLAYLISTS).delete(id);
+    }
+    await finished;
+    return true;
+  });
 }
 
 export function saveRun(summary: RunSummary, log: RunLog): Promise<boolean> {
@@ -183,6 +206,21 @@ export function bestOf(runs: readonly RunSummary[], drill: DrillId, durationMs: 
     if (best === null || r.score > best) best = r.score;
   }
   return best;
+}
+
+/** A drill and length as one key of bestsOf. */
+export const bestKey = (drill: DrillId, durationMs: number): string => `${drill}:${durationMs}`;
+
+/** bestOf for every drill and length at once, by bestKey: one pass, for a page that keeps the bests in memory. */
+export function bestsOf(runs: readonly RunSummary[]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const r of runs) {
+    if (r.playlistId !== undefined || !isCurrentRun(r)) continue;
+    const k = bestKey(r.drill, r.durationMs);
+    const b = out.get(k);
+    if (b === undefined || r.score > b) out.set(k, r.score);
+  }
+  return out;
 }
 
 /** Best score among runs of this drill and duration played under the current rules; other runs stay in history. */

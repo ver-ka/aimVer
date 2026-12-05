@@ -2,6 +2,7 @@
 // so the game's stores never wait on, or break with, anything here.
 
 import { done, withDatabase, wrap, type DbSpec } from '../store/db';
+import { docsCursorKey, runsCursorKey } from './meta';
 
 export const QUEUE = 'queue';
 export const META = 'meta';
@@ -58,22 +59,62 @@ export function setMeta(key: string, value: unknown): Promise<void> {
   return withSyncDb(undefined, (db) => inTx(db, META, 'readwrite', async (tx) => void tx.objectStore(META).put({ key, value } satisfies MetaRow)));
 }
 
-interface SyncedRow { id: string; userId: string }
+/**
+ * A row recorded as an account's. `pulled`: a pull wrote it here and this device never had it before
+ * (it is not this browser's own data), so signing out removes it again (purgePulled).
+ */
+interface SyncedRow { id: string; userId: string; pulled?: true }
+
+/** markSynced's writes, in a transaction over SYNCED that the caller holds (queue.ts records a job's rows with it). */
+export async function markIn(store: IDBObjectStore, ids: readonly string[], userId: string, pulled = false): Promise<void> {
+  const unique = [...new Set(ids)];
+  const found = await Promise.all(unique.map((id) => wrap(store.getKey(id))));
+  unique.forEach((id, i) => {
+    if (found[i] === undefined) store.add((pulled ? { id, userId, pulled: true } : { id, userId }) satisfies SyncedRow);
+  });
+}
 
 /**
  * Records that these rows (runs, finder sessions, playlists) are on `userId`'s account: every row a
  * pull wrote and every successful upload (preflight S11). An id already recorded keeps its first
- * account, so a row of one account is never handed to another.
+ * account (and origin), so a row of one account is never handed to another. `pulled` for rows a pull
+ * wrote that this device lacked.
  */
-export function markSynced(ids: readonly string[], userId: string): Promise<void> {
-  return withSyncDb(undefined, (db) =>
-    inTx(db, SYNCED, 'readwrite', async (tx) => {
-      const store = tx.objectStore(SYNCED);
-      const unique = [...new Set(ids)];
-      const found = await Promise.all(unique.map((id) => wrap(store.getKey(id))));
-      unique.forEach((id, i) => {
-        if (found[i] === undefined) store.add({ id, userId } satisfies SyncedRow);
-      });
+export function markSynced(ids: readonly string[], userId: string, pulled = false): Promise<void> {
+  return withSyncDb(undefined, (db) => inTx(db, SYNCED, 'readwrite', (tx) => markIn(tx.objectStore(SYNCED), ids, userId, pulled)));
+}
+
+/** Whether the sync database opens at all (no IndexedDB, or a broken one, answers false). */
+export function syncDbOpens(): Promise<boolean> {
+  return withSyncDb(false, async () => true);
+}
+
+/**
+ * The rows only a pull brought here (recorded `pulled`) whose account is not `keep`: every such row
+ * when `keep` is null (signed out). Null when the database cannot be read.
+ */
+export function pulledRows(keep: string | null): Promise<{ id: string; userId: string }[] | null> {
+  return withSyncDb<{ id: string; userId: string }[] | null>(null, async (db) => {
+    const rows = (await wrap(db.transaction(SYNCED).objectStore(SYNCED).getAll())) as SyncedRow[];
+    return rows.filter((r) => r.pulled === true && r.userId !== keep).map((r) => ({ id: r.id, userId: r.userId }));
+  });
+}
+
+/**
+ * Forgets these rows' records and the cursors of their accounts, in one transaction, once their
+ * local copies are gone: the next pull of each account starts over and brings them back.
+ */
+export function forgetPulled(rows: readonly { id: string; userId: string }[]): Promise<boolean> {
+  return withSyncDb(false, (db) =>
+    inTx(db, [SYNCED, META], 'readwrite', async (tx) => {
+      const synced = tx.objectStore(SYNCED);
+      const meta = tx.objectStore(META);
+      for (const r of rows) synced.delete(r.id);
+      for (const u of new Set(rows.map((r) => r.userId))) {
+        meta.delete(runsCursorKey(u));
+        meta.delete(docsCursorKey(u));
+      }
+      return true;
     }),
   );
 }

@@ -89,6 +89,14 @@ describe('sync queue', () => {
     expect(h.live()).toEqual([]);
   });
 
+  it('a job queued with rows to mark records them as its player\'s in the same transaction', async () => {
+    const h = harness();
+    await markSynced(['b'], YOU);
+    await h.queue.enqueue(ME, run('a'), ['a', 'b']);
+    expect(await syncedTo(['a', 'b'])).toEqual(new Map([['a', ME], ['b', YOU]]));
+    expect(await h.queue.pending(ME)).toBe(1);
+  });
+
   it('a job with the same key replaces the old one in place', async () => {
     const h = harness();
     await h.queue.enqueue(ME, { kind: 'submit', runId: 'r1', ticket: ticket(1) });

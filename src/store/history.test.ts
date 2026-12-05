@@ -98,6 +98,19 @@ describe('history', () => {
     for (let i = 6; i <= 55; i++) expect(await getLog(`run-${String(i).padStart(3, '0')}`)).not.toBeNull();
   });
 
+  it('saving a run reads only the summaries of runs with a log, never every run', async () => {
+    const pulled = Array.from({ length: 300 }, (_, i) => summary(100 + i));
+    expect(await putSummaries(pulled)).toBe(true);
+    const getAll = vi.spyOn(IDBObjectStore.prototype, 'getAll');
+    try {
+      await saveRun(summary(1), log(2));
+      expect(getAll).not.toHaveBeenCalled();
+    } finally {
+      getAll.mockRestore();
+    }
+    expect(await getLog('run-001')).not.toBeNull();
+  });
+
   it('getLog returns equal typed arrays', async () => {
     const l = log(6);
     await saveRun(summary(1), l);

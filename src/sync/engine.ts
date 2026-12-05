@@ -13,15 +13,21 @@
 //   signed out goes up the next time a player signs in.
 // - A pull that wrote rows here tells the pages (LocalChange `pulled`), which read their stores again.
 // - A local change (hooks.ts) queues its jobs and drains. Every queued row is recorded as the
-//   player's (markSynced) when it is queued, so it can never go to another account on this device
-//   (preflight S11, Review Focus 2), even if the player signs out before it is sent.
-// - Sign out stops the queue and drops the ticket pool; queued jobs stay under their player. A
-//   deleted account's jobs and meta go (clearUserData); local stores are untouched.
+//   player's (markSynced) in the same transaction as its job, so it can never go to another account
+//   on this device (preflight S11, Review Focus 2), even if the player signs out before it is sent.
+//   While a session's player is not `in` yet (no handle, or the profile not read), their changes are
+//   recorded and queued the same way, and go up once they are `in`: no row played under a session
+//   is left to no account. A ranked run goes to its ticket's player, whoever is signed in.
+// - Sign out stops the queue and drops the ticket pool; queued jobs stay under their player. Rows
+//   only a pull brought here (recorded `pulled`) leave the device with their player (purgePulled):
+//   when nobody is signed in, every such row; when a player is, every other player's. Their account's
+//   cursors go with them, so the next sign-in pulls them back. A deleted account's jobs and meta go
+//   (clearUserData); the rest of the local stores are untouched.
 
 import type { Backend } from '../account/backend';
 import { loadBackend } from '../account/client';
 import { getAccount, onAccount, type Account } from '../app/components/useAccount';
-import { clearUserData, getMeta, markSynced, setMeta, syncedTo } from './db';
+import { clearUserData, forgetPulled, getMeta, pulledRows, setMeta, syncDbOpens, syncedTo } from './db';
 import { emitLocal, isRunActive, onLocal, onRunActive, type LocalChange } from './hooks';
 import { SETTINGS_CHANGED_AT, SETTINGS_DIRTY, SETTINGS_DOC_ID, isoNow, mergedKey, type SyncCtx } from './meta';
 import { topUpCurrent } from './play';
@@ -29,6 +35,7 @@ import { catchUp, firstSync, laterPull, notePresetEdit, PullFailed, queuePresetC
 import { SyncQueue, type Job } from './queue';
 import { queueRuns, sendJob } from './send';
 import { clearTickets } from './tickets';
+import { deleteFinderSessions, deleteRows } from '../store';
 
 export { SETTINGS_CHANGED_AT, SETTINGS_DOC_ID } from './meta';
 
@@ -49,6 +56,12 @@ export class SyncEngine {
   private readonly queue: SyncQueue;
   private readonly ctx: PullCtx;
   private user: string | null = null;
+  /** The player of the session the browser holds, `in` or not (setSession); null signed out. */
+  private session: string | null = null;
+  /** The sync database would not open: nothing is pulled or sent, and nothing is retried. */
+  private dead = false;
+  /** Purges of pulled rows, one at a time. */
+  private purging: Promise<void> = Promise.resolve();
   /** Pulls, one at a time. */
   private pulling: Promise<void> = Promise.resolve();
   private lastPull = -Infinity;
@@ -70,7 +83,7 @@ export class SyncEngine {
     const ctx: SyncCtx = {
       backend: deps.backend,
       now: deps.now,
-      enqueue: (uid, job) => this.queue.enqueue(uid, job),
+      enqueue: (uid, job, mark) => this.queue.enqueue(uid, job, mark),
       release: async (uid, which) => {
         await this.queue.release(uid, which);
         if (this.user === uid && !this.paused) void this.queue.drain(uid);
@@ -98,6 +111,37 @@ export class SyncEngine {
     if (userId !== null) void this.sync();
   }
 
+  /** The player of the session the browser holds, whatever their account state; null when signed out. */
+  setSession(userId: string | null): void {
+    this.session = userId;
+  }
+
+  /**
+   * Removes from this device the rows only a pull brought here (runs, playlist plays, finder
+   * sessions) of every player but `keep` (all of them when null: nobody is signed in), with their
+   * records and their accounts' cursors. Waits for a pull in progress, so its rows are recorded
+   * first. Tells the pages when it removed some. Never rejects.
+   */
+  purgePulled(keep: string | null): Promise<void> {
+    const run = async () => {
+      try {
+        await this.pulling;
+        const rows = await pulledRows(keep);
+        if (rows === null || rows.length === 0) return;
+        const ids = rows.map((r) => r.id);
+        // Records go only once the copies are gone: a failure leaves both, for the next purge.
+        if (!(await deleteRows(ids)) || !(await deleteFinderSessions(ids))) return;
+        await forgetPulled(rows);
+        emitLocal({ kind: 'pulled' });
+      } catch {
+        // Tried again on the next change of account.
+      }
+    };
+    const p = this.purging.then(run, run);
+    this.purging = p;
+    return p;
+  }
+
   /** While a run is live nothing is sent or pulled; when it ends, the engine syncs (a pull only if one is due). */
   setPaused(paused: boolean): void {
     if (paused === this.paused) return;
@@ -109,12 +153,16 @@ export class SyncEngine {
   /** Pulls (when one is due) and sends what is queued, for the signed-in player; never rejects. */
   async sync(): Promise<void> {
     const uid = this.user;
-    if (uid === null || this.paused) return;
+    if (uid === null || this.paused || this.dead) return;
     await this.pull(uid);
     if (this.user === uid && !this.paused) await this.queue.drain(uid);
   }
 
-  /** Queues what a local change needs, then drains; never rejects. Nothing while no player is signed in. */
+  /**
+   * Queues what a local change needs, then drains; never rejects. Queued for the player `in`, else
+   * for the session's player (sent once they are `in`); a ranked run for its ticket's player. Nothing
+   * else while no session is held.
+   */
   async local(c: LocalChange): Promise<void> {
     try {
       if (c.kind === 'pulled') return;
@@ -131,10 +179,11 @@ export class SyncEngine {
         await setMeta(SETTINGS_CHANGED_AT, isoNow(this.ctx));
         await setMeta(SETTINGS_DIRTY, true);
       }
-      const uid = this.user;
+      // A ranked run belongs to the player its ticket was made for, signed in or not.
+      const uid = c.kind === 'run' && c.ticket !== null ? c.ticket.uid : (this.user ?? this.session);
       if (uid === null) return;
       await this.queueChange(uid, c);
-      if (this.user === uid && !this.paused) await this.queue.drain(uid);
+      if (this.user === uid && !this.paused && !this.dead) await this.queue.drain(uid);
     } catch {
       // Whatever was queued stays queued for the next drain.
     }
@@ -155,20 +204,18 @@ export class SyncEngine {
     switch (c.kind) {
       case 'run': {
         const id = c.summary.id;
-        await markSynced([id], uid);
-        if (c.ticket !== null && c.ticket.uid === uid) await q({ kind: 'submit', runId: id, ticket: c.ticket, queuedAt: this.deps.now() });
-        else await queueRuns(this.ctx, uid, [id]);
+        // `uid` is the ticket's player for a ranked run (local).
+        if (c.ticket !== null) await this.queue.enqueue(uid, { kind: 'submit', runId: id, ticket: c.ticket, queuedAt: this.deps.now() }, [id]);
+        else await queueRuns(this.ctx, uid, [id], true);
         return;
       }
       case 'playlist':
         // Its runs first, so the account never holds a playlist pointing at runs it lacks.
-        await markSynced([...c.runIds, c.id], uid);
-        await queueRuns(this.ctx, uid, c.runIds);
-        await q({ kind: 'doc', doc: 'playlist', id: c.id });
+        await queueRuns(this.ctx, uid, c.runIds, true);
+        await this.queue.enqueue(uid, { kind: 'doc', doc: 'playlist', id: c.id }, [c.id]);
         return;
       case 'finder':
-        await markSynced([c.id], uid);
-        await q({ kind: 'doc', doc: 'finder', id: c.id });
+        await this.queue.enqueue(uid, { kind: 'doc', doc: 'finder', id: c.id }, [c.id]);
         await q({ kind: 'card' });
         return;
       case 'finder-reset': {
@@ -192,8 +239,15 @@ export class SyncEngine {
 
   private pull(uid: string): Promise<void> {
     const run = async () => {
-      if (this.user !== uid || this.paused || this.ctx.now() - this.lastPull < PULL_EVERY_MS) return;
+      if (this.user !== uid || this.paused || this.dead || this.ctx.now() - this.lastPull < PULL_EVERY_MS) return;
       this.lastPull = this.ctx.now();
+      // A sync database that will not open can store no cursor or flag: every pull would be a first
+      // sync again, so none is made (nor retried) on this page.
+      if (!(await syncDbOpens())) {
+        this.dead = true;
+        this.queue.stop();
+        return;
+      }
       let wrote = false;
       let merged = false;
       let failed = false;
@@ -239,10 +293,12 @@ export class SyncEngine {
 /**
  * Whom the engine syncs for: the player in state `in` (a session and a handle), else nobody.
  * `signedOut` (no session, or no backend) also drops the ticket pool; a player still loading, without
- * a handle, or whose profile could not be read keeps it.
+ * a handle, or whose profile could not be read keeps it. `session`: the session's player whatever
+ * their state (null signed out; undefined while loading or with no backend, when it is not known).
  */
-export function syncUserOf(a: Account): { userId: string | null; signedOut: boolean } {
-  return { userId: a.state === 'in' ? a.user.id : null, signedOut: a.state === 'out' || a.state === 'off' };
+export function syncUserOf(a: Account): { userId: string | null; signedOut: boolean; session: string | null | undefined } {
+  const session = a.state === 'in' || a.state === 'claim' || a.state === 'offline' ? a.user.id : a.state === 'out' ? null : undefined;
+  return { userId: a.state === 'in' ? a.user.id : null, signedOut: a.state === 'out' || a.state === 'off', session };
 }
 
 let mounted: { refs: number; stop(): void } | null = null;
@@ -253,7 +309,12 @@ function launch(): { refs: number; stop(): void } {
   let toppedUp = false;
   const offs: (() => void)[] = [];
   const apply = (a: Account) => {
-    const { userId, signedOut } = syncUserOf(a);
+    const { userId, signedOut, session } = syncUserOf(a);
+    if (engine && session !== undefined) {
+      engine.setSession(session);
+      // Another player's pulled rows leave the device (all of them once nobody is signed in).
+      void engine.purgePulled(session);
+    }
     engine?.setUser(userId, signedOut);
     // Once per page: the pool for the player's current board fills in the background (preflight N18).
     if (userId !== null && !toppedUp) {

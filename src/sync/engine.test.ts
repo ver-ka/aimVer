@@ -522,12 +522,12 @@ describe('sync engine: gate and finder', () => {
     expect(await pending(ME)).toBe(0);
 
     const user = { id: ME, avatarUrl: null };
-    expect(syncUserOf({ state: 'claim', user })).toEqual({ userId: null, signedOut: false });
-    expect(syncUserOf({ state: 'offline', user })).toEqual({ userId: null, signedOut: false });
-    expect(syncUserOf({ state: 'loading' })).toEqual({ userId: null, signedOut: false });
-    expect(syncUserOf({ state: 'out' })).toEqual({ userId: null, signedOut: true });
-    expect(syncUserOf({ state: 'off' })).toEqual({ userId: null, signedOut: true });
-    expect(syncUserOf({ state: 'in', user, profile: {} as OwnProfile })).toEqual({ userId: ME, signedOut: false });
+    expect(syncUserOf({ state: 'claim', user })).toEqual({ userId: null, signedOut: false, session: ME });
+    expect(syncUserOf({ state: 'offline', user })).toEqual({ userId: null, signedOut: false, session: ME });
+    expect(syncUserOf({ state: 'loading' })).toEqual({ userId: null, signedOut: false, session: undefined });
+    expect(syncUserOf({ state: 'out' })).toEqual({ userId: null, signedOut: true, session: null });
+    expect(syncUserOf({ state: 'off' })).toEqual({ userId: null, signedOut: true, session: undefined });
+    expect(syncUserOf({ state: 'in', user, profile: {} as OwnProfile })).toEqual({ userId: ME, signedOut: false, session: ME });
   });
 
   it('a finder reset removes the account\'s sessions, and a second device\'s pull deletes them locally', async () => {
@@ -766,15 +766,62 @@ describe('sync engine: fix round', () => {
     expect((await getStatus(run.summary.id))?.status).toEqual({ state: 'unverified' });
   });
 
-  it('a ticket of another player makes the run an unverified summary', async () => {
+  it('a run on another player\'s ticket goes to that player, not to the one signed in', async () => {
     const uid = await player('discord', 'player');
     const engine = engineOn();
     engine.setUser(uid);
     await engine.sync();
     const run = await rankedRun();
     await engine.local({ kind: 'run', summary: run.summary, ticket: { ...run.ticket, uid: YOU } });
-    expect(fakeRuns(uid).map((r) => r.verified)).toEqual([false]);
+    expect(fakeRuns(uid)).toEqual([]);
     expect(fake.control.get().submissions).toHaveLength(0);
+    // Recorded as the ticket's player's and queued under them, so no catch-up hands it to this one.
+    expect((await getStatus(run.summary.id)) ?? null).toBeNull();
+    expect(await pending(YOU)).toBe(1);
+    expect(await pending(uid)).toBe(0);
+    engine.setUser(null);
+    engine.setUser(uid);
+    await engine.sync();
+    expect(fakeRuns(uid)).toEqual([]);
+  });
+
+  it('a run finished while the player has a session but is not in yet is recorded as theirs and goes up once they are', async () => {
+    await fake.signIn('discord');
+    const engine = engineOn();
+    engine.setSession(ME);
+    engine.setUser(null, false);
+    const summary = await localRun(5);
+    await engine.local({ kind: 'run', summary, ticket: null });
+    expect(fakeRuns(ME)).toEqual([]);
+    expect(await pending(ME)).toBe(1);
+    // Another player signing in on this device later never gets it.
+    await fake.signOut();
+    engine.setSession(null);
+    const you = await player('google', 'other');
+    engine.setSession(you);
+    engine.setUser(you);
+    await engine.sync();
+    expect(fakeRuns(you)).toEqual([]);
+    await fake.signOut();
+    engine.setUser(null);
+    // Back as the first player, with a handle now: it goes up.
+    await player('discord', 'first');
+    engine.setSession(ME);
+    engine.setUser(ME);
+    await engine.sync();
+    expect(fakeRuns(ME).map((r) => r.summary.id)).toEqual([summary.id]);
+  });
+
+  it('a job of a player whose session the backend no longer holds waits', async () => {
+    const uid = await player('discord', 'player');
+    const engine = engineOn();
+    engine.setUser(uid);
+    await engine.sync();
+    // Another tab switched the session; this engine has not heard yet.
+    await fake.signIn('google');
+    await engine.local({ kind: 'run', summary: await localRun(6), ticket: null });
+    expect(fake.control.get().runs).toEqual([]);
+    expect(await pending(uid)).toBe(1);
   });
 
   it('a full account stops docs for a day', async () => {
@@ -1224,5 +1271,166 @@ describe('sync engine: fix round 4', () => {
     expect(loadPresets().some((p) => p.id === edited.id)).toBe(true);
     expect(fakeDocs(uid, 'preset').find((d) => d.id === edited.id)?.deleted).toBe(false);
     expect(fakeDocs(uid, 'preset').every((d) => !d.deleted)).toBe(true);
+  });
+});
+
+describe('sync engine: final fixes', () => {
+  const accountRunsOf = (uid: string, n: number) => fake.control.set({ runs: [...fake.control.get().runs, ...Array.from({ length: n }, (_, i) => accountRun(uid, accountSummary(i)))] });
+  const localIds = async () => (await listRuns()).map((r) => r.id).sort();
+
+  it('a shared device: sign-out removes the rows that came only by pull, keeps its own, and the next sign-in pulls them back', async () => {
+    const a = await player('discord', 'first');
+    accountRunsOf(a, 3);
+    const pulledIds = fake.control.get().runs.map((r) => r.summary.id).sort();
+    const finder = finderSession('2026-11-03T00:00:00.000Z');
+    fake.control.set({ docs: [{ kind: 'finder', id: finder.id, data: finder, changedAt: finder.at, deleted: false, userId: a, updatedAt: finder.at }] });
+    const own = await localRun(1);
+    const engine = engineOn();
+    engine.setSession(a);
+    engine.setUser(a);
+    await engine.sync();
+    expect(await localIds()).toEqual([...pulledIds, own.id].sort());
+    expect((await listFinderSessions()).map((s) => s.id)).toEqual([finder.id]);
+    // A run played here while signed in stays too.
+    const later = await localRun(2);
+    await engine.local({ kind: 'run', summary: later, ticket: null });
+
+    await fake.signOut();
+    engine.setSession(null);
+    engine.setUser(null);
+    await engine.purgePulled(null);
+    expect(await localIds()).toEqual([own.id, later.id].sort());
+    expect(await listFinderSessions()).toEqual([]);
+
+    // Another player on the device sees none of the first one's history, and uploads none of it.
+    const b = await player('google', 'second');
+    engine.setSession(b);
+    await engine.purgePulled(b);
+    engine.setUser(b);
+    await engine.sync();
+    expect(fakeRuns(b)).toEqual([]);
+    await fake.signOut();
+    engine.setSession(null);
+    engine.setUser(null);
+    await engine.purgePulled(null);
+
+    // The first player back: pulled again in full.
+    await fake.signIn('discord');
+    engine.setSession(a);
+    engine.setUser(a);
+    clock.now += 61_000;
+    await engine.sync();
+    expect(await localIds()).toEqual([...pulledIds, own.id, later.id].sort());
+    expect((await listFinderSessions()).map((s) => s.id)).toEqual([finder.id]);
+  });
+
+  it('another account\'s presets the cap drops here are kept for it and sent when it signs in', async () => {
+    const a = await player('discord', 'first');
+    const day = (d: number) => new Date(Date.UTC(2026, 9, 1 + d)).toISOString();
+    const mine = Array.from({ length: 30 }, (_, i) => preset(`a ${i}`, day(i)));
+    localStorage.setItem(PRESETS_KEY, JSON.stringify(mine));
+    const engine = engineOn();
+    engine.setUser(a);
+    await engine.sync();
+    // The account loses its copies (as if pruned elsewhere): only this device holds them now.
+    fake.control.set({ docs: fake.control.get().docs.filter((d) => d.kind !== 'preset') });
+    await fake.signOut();
+    engine.setUser(null);
+
+    const c = await player('google', 'third');
+    const theirs = Array.from({ length: 30 }, (_, i) => preset(`c ${i}`, day(40 + i)));
+    fake.control.set({ docs: [...fake.control.get().docs, ...theirs.map((p) => ({ kind: 'preset' as const, id: p.id, data: p, changedAt: p.updatedAt, deleted: false, userId: c, updatedAt: p.updatedAt }))] });
+    engine.setUser(c);
+    await engine.sync();
+    expect(loadPresets()).toHaveLength(50);
+    const cut = mine.slice(0, 10).map((p) => p.id);
+    expect(Object.keys((await getMeta<Record<string, Preset>>(`presetsPending:${a}`)) ?? {}).sort()).toEqual([...cut].sort());
+    expect(await pending(a)).toBe(10);
+    await fake.signOut();
+    engine.setUser(null);
+
+    await fake.signIn('discord');
+    engine.setUser(a);
+    await engine.sync();
+    expect(fakeDocs(a, 'preset').map((d) => d.id).sort()).toEqual(expect.arrayContaining([...cut].sort()));
+  });
+
+  it('the profile cards go up only when they changed', async () => {
+    const uid = await player('discord', 'player');
+    const engine = engineOn();
+    engine.setUser(uid);
+    await engine.sync();
+    const update = vi.spyOn(fake, 'updateProfile');
+    // A new sign-in or page load queues a card again: nothing changed, nothing is sent.
+    engine.setUser(null);
+    engine.setUser(uid);
+    await engine.sync();
+    expect(update).not.toHaveBeenCalled();
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...DEFAULT_SETTINGS, cm360: 41 }));
+    await engine.local({ kind: 'settings' });
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(fake.control.get().profiles.find((p) => p.id === uid)!.setup).toMatchObject({ cm360: 41 });
+  });
+
+  it('a first sync that fails after its runs carries on from them: they are not pulled again', async () => {
+    const uid = await player('discord', 'player');
+    accountRunsOf(uid, 5);
+    // A later step of the first sync fails (the finder sessions cannot be stored): it is not finished.
+    const store = await import('../store');
+    const put = vi.spyOn(store, 'putFinderSessions').mockResolvedValue(false);
+    const finder = finderSession('2026-11-03T00:00:00.000Z');
+    fake.control.set({ docs: [{ kind: 'finder', id: finder.id, data: finder, changedAt: finder.at, deleted: false, userId: uid, updatedAt: finder.at }] });
+    const engine = engineOn();
+    engine.setUser(uid);
+    await engine.sync();
+    expect(await getMeta(`merged:${uid}`)).toBeNull();
+    expect(await localIds()).toHaveLength(5);
+    const cursor = await getMeta<string>(`runsCursor:${uid}`);
+    expect(cursor).not.toBeNull();
+    put.mockRestore();
+
+    const pulls = vi.spyOn(fake, 'pullRuns');
+    clock.now += 61_000;
+    await engine.sync();
+    expect(await getMeta(`merged:${uid}`)).toBe(true);
+    // The retry starts from the stored cursor, and so brings no run again.
+    expect(pulls.mock.calls[0][0]).toBe(cursor);
+    expect((await Promise.all(pulls.mock.results.map((r) => r.value))).flatMap((r) => (r.ok ? r.data.rows : []))).toEqual([]);
+  });
+
+  it('a later pull overlaps the last one by 5 minutes, and a row stamped inside the window but committed after it is seen', async () => {
+    const uid = await player('discord', 'player');
+    accountRunsOf(uid, 1);
+    const engine = engineOn();
+    engine.setUser(uid);
+    await engine.sync();
+    const cursor = await getMeta<string>(`runsCursor:${uid}`);
+    expect(cursor).not.toBeNull();
+    // A row written with a time 1 minute before the cursor, landing only now (a late commit).
+    const late = accountSummary(9);
+    const stamp = new Date(Date.parse(cursor!.split('|')[0]) - 60_000).toISOString();
+    fake.control.set({ runs: [...fake.control.get().runs, { ...accountRun(uid, late), updatedAt: stamp }] });
+    clock.now += 61_000;
+    await engine.sync();
+    expect(await localIds()).toContain(late.id);
+    // Nothing new: the stored cursor is never moved back.
+    const after = await getMeta<string>(`runsCursor:${uid}`);
+    clock.now += 61_000;
+    await engine.sync();
+    expect(await getMeta<string>(`runsCursor:${uid}`)).toBe(after);
+  });
+
+  it('a sync database that will not open stops the engine: no pull, and no retry', async () => {
+    const uid = await player('discord', 'player');
+    vi.stubGlobal('indexedDB', undefined);
+    const pulls = vi.spyOn(fake, 'pullRuns');
+    let retries = 0;
+    const engine = new SyncEngine({ backend: fake, now: () => clock.now, later: () => (retries++, () => undefined) });
+    engine.setUser(uid);
+    await engine.sync();
+    clock.now += 61_000;
+    await engine.sync();
+    expect(pulls).not.toHaveBeenCalled();
+    expect(retries).toBe(0);
   });
 });

@@ -16,7 +16,7 @@
 // retry.
 
 import type { DocKind, Ticket } from '../account/backend';
-import { BY_USER, QUEUE, inTx, userRange, withSyncDb } from './db';
+import { BY_USER, QUEUE, SYNCED, inTx, markIn, userRange, withSyncDb } from './db';
 import { wrap } from '../store/db';
 
 export type Job =
@@ -142,12 +142,14 @@ export class SyncQueue {
    * Queues a job for `userId`'s account. A job with a key already queued keeps its seq: with the same
    * content nothing changes (its tries and notBefore stand); with new content it is due now with no
    * tries. A lease another send holds is kept, and that send's outcome then yields to the new content
-   * (see `finish`), so no two tabs send one key at once.
+   * (see `finish`), so no two tabs send one key at once. `mark`: ids recorded as `userId`'s (markSynced)
+   * in the same transaction, so a row is never queued without being recorded, nor recorded without its job.
    */
-  enqueue(userId: string, job: Job): Promise<void> {
+  enqueue(userId: string, job: Job, mark: readonly string[] = []): Promise<void> {
     const key = jobKey(userId, job);
     return withSyncDb(undefined, (db) =>
-      inTx(db, QUEUE, 'readwrite', async (tx) => {
+      inTx(db, mark.length > 0 ? [QUEUE, SYNCED] : QUEUE, 'readwrite', async (tx) => {
+        if (mark.length > 0) await markIn(tx.objectStore(SYNCED), mark, userId);
         const store = tx.objectStore(QUEUE);
         const old = (await wrap(store.get(key))) as StoredItem | undefined;
         if (old) {
