@@ -43,6 +43,30 @@ async function choose(): Promise<Backend | null> {
   return null;
 }
 
+/** Where the browser keeps the Supabase session (localStorage); the Supabase adapter stores it there. */
+export const AUTH_STORAGE_KEY = 'aimver.supabase.auth';
+
+/**
+ * Whether this page may hold a session: false only for Supabase with no stored session and no
+ * sign-in callback to finish (`/auth/`), so a signed-out visitor's account read answers `out`
+ * without downloading the Supabase client. The fake, and storage that cannot be read, say true.
+ */
+export function sessionMaybeHeld(): boolean {
+  if (typeof window === 'undefined') return false;
+  const choice = backendChoice({
+    production: process.env.NODE_ENV === 'production',
+    flag: readFlag(),
+    url: process.env.NEXT_PUBLIC_SUPABASE_URL,
+    key: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+  });
+  if (choice !== 'supabase') return true;
+  try {
+    return localStorage.getItem(AUTH_STORAGE_KEY) !== null || location.pathname.startsWith('/auth/');
+  } catch {
+    return true;
+  }
+}
+
 let loaded: Promise<Backend | null> | null = null;
 
 /** The backend of this page, made once. Null on the server and when none is configured. */

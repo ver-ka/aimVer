@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
-import type { Backend, BestRow, ProfilePage, RecentRow, Res } from '../../../account/backend';
+import type { Backend, BestRow, ProfileInitial, ProfilePage, RecentRow, Res } from '../../../account/backend';
 import type { Board } from '../../../account/boards';
 import { loadBackend } from '../../../account/client';
 import { HANDLE_RE, normaliseHandle } from '../../../account/handle';
@@ -25,11 +25,14 @@ import { Socials } from '../parts/Socials';
 type Key = 'bests' | 'activity' | 'recent';
 
 interface Loaded {
-  backend: Backend;
+  /** Null while the page shows the server's first paint (`initial`) and its own reads are on their way. */
+  backend: Backend | null;
   page: ProfilePage;
   bests: Part<BestRow[]>;
   activity: Part<HeatCell[]>;
   recent: Part<RecentRow[]>;
+  /** The server's custom banner URL, for the first paint. */
+  customUrl?: string | null;
 }
 
 type View = { state: 'loading' } | { state: 'missing' } | { state: 'error'; error: 'offline' | 'failed' } | ({ state: 'ok' } & Loaded);
@@ -81,11 +84,16 @@ async function load(handle: string): Promise<View> {
   };
 }
 
-export function ProfileClient({ handle }: { handle: string }): ReactElement {
+/** The server's first paint: the profile and its bests at once, the rest loading until the page's own reads answer. */
+function firstPaint(initial: ProfileInitial): View {
+  return { state: 'ok', backend: null, page: initial.page, bests: { state: 'ok', data: initial.bests }, activity: { state: 'loading' }, recent: { state: 'loading' }, customUrl: initial.customUrl };
+}
+
+export function ProfileClient({ handle, initial = null }: { handle: string; initial?: ProfileInitial | null }): ReactElement {
   // Only a well-formed handle is looked up: anything else is no player.
   const name = normaliseHandle(handle);
   const valid = HANDLE_RE.test(name);
-  const [view, setView] = useState<View>(valid ? { state: 'loading' } : { state: 'missing' });
+  const [view, setView] = useState<View>(() => (!valid ? { state: 'missing' } : initial !== null && initial.page.profile.handle === name ? firstPaint(initial) : { state: 'loading' }));
   const [tries, setTries] = useState(0);
   const account = useAccount();
 
@@ -112,10 +120,12 @@ export function ProfileClient({ handle }: { handle: string }): ReactElement {
 
   /** Reads one section of the page shown again; an `offline` answer takes the whole page offline. */
   const retryPart = useCallback((key: Key, of: Loaded) => {
+    const backend = of.backend;
+    if (backend === null) return;
     const id = of.page.profile.id;
     const same = (v: View): v is { state: 'ok' } & Loaded => v.state === 'ok' && v.page.profile.id === id;
     setView((v) => (same(v) ? { ...v, [key]: { state: 'loading' } } : v));
-    void readPart(of.backend, id, key).then((r) =>
+    void readPart(backend, id, key).then((r) =>
       setView((v) => {
         if (!same(v)) return v;
         if (!r.ok && r.error === 'offline') return OFFLINE;
@@ -147,7 +157,7 @@ function Body({ view, ownId, retry, retryPart }: { view: View; ownId: string | n
       // card arrives beside bests, and an unranked player has no progress card.
       return (
         <>
-          <span className="pf-sr" role="status">
+          <span className="sr-only" role="status">
             loading
           </span>
           <div className="pf-skel pf-skel-head" aria-hidden="true" />
@@ -159,8 +169,8 @@ function Body({ view, ownId, retry, retryPart }: { view: View; ownId: string | n
       );
     case 'missing':
       return (
-        <div className="pf-lost">
-          <h1 className="pf-state">not found</h1>
+        <div className="pf-lost" role="alert">
+          <h1 className="state">not found</h1>
           <nav className="pf-links">
             <Link href="/leaderboards">boards</Link>
             <Link href="/">home</Link>
@@ -169,8 +179,8 @@ function Body({ view, ownId, retry, retryPart }: { view: View; ownId: string | n
       );
     case 'error':
       return (
-        <div className="pf-err">
-          <h1 className="pf-state">{view.error}</h1>
+        <div className="pf-err" role="alert">
+          <h1 className="state">{view.error}</h1>
           <button type="button" className="btn" onClick={retry}>
             retry
           </button>
@@ -185,9 +195,20 @@ function Profile({ data, own, retryPart }: { data: Loaded; own: boolean; retryPa
   const { backend, page, bests, activity, recent } = data;
   const p = page.profile;
   const rows = setupRows(p.setup, p.finder);
-  const series = useCallback((b: Board) => safe(() => backend.series(p.id, b)), [backend, p.id]);
-  // From the player's id and the file's known extension alone; once per read.
-  const customUrl = useMemo(() => (p.bannerFile === null ? null : backend.bannerUrl(p.id, p.bannerFile)), [backend, p.id, p.bannerFile]);
+  // While the first paint shows, the graph's read waits for the page's backend.
+  const series = useCallback(
+    (b: Board) =>
+      safe(async () => {
+        const reads = backend ?? (await loadBackend().catch(() => null));
+        return reads ? reads.series(p.id, b) : FAILED;
+      }),
+    [backend, p.id],
+  );
+  // From the player's id and the file's known extension alone; once per read (the server's, on the first paint).
+  const customUrl = useMemo(
+    () => (p.bannerFile === null ? null : backend !== null ? backend.bannerUrl(p.id, p.bannerFile) : (data.customUrl ?? null)),
+    [backend, p.id, p.bannerFile, data.customUrl],
+  );
   const ranked = bests.state === 'ok' ? bests.data : [];
   const about =
     p.bio !== '' || Object.keys(p.socials).length > 0 ? (

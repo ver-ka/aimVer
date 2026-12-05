@@ -10,7 +10,9 @@ const backend = {
   ownProfile: vi.fn(() => new Promise(() => {})),
   onSession: vi.fn(() => () => {}),
 };
-vi.mock('../../account/client', () => ({ loadBackend: () => Promise.resolve(backend) }));
+const held = { maybe: true };
+const loads = vi.fn(() => Promise.resolve(backend));
+vi.mock('../../account/client', () => ({ loadBackend: loads, sessionMaybeHeld: () => held.maybe, AUTH_STORAGE_KEY: 'aimver.supabase.auth' }));
 
 const { getAccount, getSessionKnown, onSessionKnown, refreshAccount } = await import('./useAccount');
 
@@ -69,5 +71,20 @@ describe('a profile out of reach', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('no session stored', () => {
+  it('reads as signed out without loading the backend, and loads it once a session may be held', async () => {
+    held.maybe = false;
+    loads.mockClear();
+    await refreshAccount();
+    expect(getAccount()).toEqual({ state: 'out' });
+    expect(getSessionKnown()).toBeNull();
+    expect(loads).not.toHaveBeenCalled();
+    held.maybe = true;
+    session = null;
+    await refreshAccount();
+    expect(loads).toHaveBeenCalled();
   });
 });

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, type ReactElement } from 'react';
-import type { Res } from '../../../account/backend';
+import type { Res, SeriesPoint } from '../../../account/backend';
 import { BOARD_LENGTHS, type Board } from '../../../account/boards';
 import { CLUSTERS_CAP_MS, DRILL_IDS, type DrillId } from '../../../sim';
 import { lengthOptionLabel } from '../../history/logic';
@@ -9,19 +9,20 @@ import { ProgressGraph } from '../../history/ProgressGraph';
 import { Failed } from './Failed';
 
 const GRAPH_LABEL: Record<DrillId, string> = { gridshot: 'score', flicks: 'bits/s', precision: 'score', tracking: 'on target %', clusters: 'score' };
-/** Under this many runs the rolling average says nothing: the dots and the best line only. */
+/** Under this many runs the lines say nothing: the dots only. */
 const TREND_MIN = 5;
 
 const keyOf = (b: Board) => `${b.drill}:${b.durationMs}`;
 const lengthsOf = (drill: DrillId): readonly number[] => (drill === 'clusters' ? [CLUSTERS_CAP_MS] : BOARD_LENGTHS);
 
-type Series = readonly number[] | 'failed';
+type Series = readonly SeriesPoint[] | 'failed';
 
 /**
- * The player's verified scores over time on one board, with drill tabs and a length bar as on the
- * history page. Each board's series is read once, when first shown; a failed read offers `retry`.
+ * The player's verified scores over time on one board, along the days they were played, with drill
+ * tabs and a length bar as on the history page. Each board's series is read once, when first shown;
+ * a failed read offers `retry`.
  */
-export function ProfileGraph({ initial, series }: { initial: Board; series: (b: Board) => Promise<Res<number[]>> }): ReactElement {
+export function ProfileGraph({ initial, series }: { initial: Board; series: (b: Board) => Promise<Res<SeriesPoint[]>> }): ReactElement {
   const [board, setBoard] = useState<Board>(initial);
   const [loaded, setLoaded] = useState<ReadonlyMap<string, Series>>(() => new Map());
   const key = keyOf(board);
@@ -41,7 +42,9 @@ export function ProfileGraph({ initial, series }: { initial: Board; series: (b: 
   }, [board, key, loaded, series]);
 
   const got = loaded.get(key);
-  const values = got === undefined || got === 'failed' ? [] : got;
+  const points = got === undefined || got === 'failed' ? [] : got;
+  const values = points.map((p) => p.score);
+  const times = points.map((p) => Date.parse(p.at));
   return (
     <section className="pf-progress" data-testid="profile-progress">
       <div className="pf-graphbar">
@@ -86,7 +89,7 @@ export function ProfileGraph({ initial, series }: { initial: Board; series: (b: 
         </div>
       ) : (
         <div className={values.length < TREND_MIN ? 'pf-graph pf-few' : 'pf-graph'}>
-          <ProgressGraph values={values} label={GRAPH_LABEL[board.drill]} minSpan={board.drill === 'tracking' ? 10 : 0} />
+          <ProgressGraph values={values} times={times} label={GRAPH_LABEL[board.drill]} minSpan={board.drill === 'tracking' ? 10 : 0} />
         </div>
       )}
     </section>

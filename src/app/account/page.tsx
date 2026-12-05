@@ -3,10 +3,11 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { Avatar } from '../components/Avatar';
-import { refreshAccount, useAccount, type Account } from '../components/useAccount';
+import { refreshAccount, signOut, useAccount, type Account } from '../components/useAccount';
 import { ClaimHandle } from './ClaimHandle';
 import { Editor } from './Editor';
 import { SignIn } from './SignIn';
+import { DASH } from '../components/dash';
 
 // The account page by state: sign in, the handle claim, the account and its editor, or offline.
 // With no backend at all it is offline for good.
@@ -24,7 +25,7 @@ export default function AccountPage() {
 function Body({ a }: { a: Account }) {
   switch (a.state) {
     case 'loading':
-      return <span className="ac-dim">-</span>;
+      return <span className="ac-dim">{DASH}</span>;
     case 'off':
       return (
         <div className="ac-card">
@@ -34,7 +35,7 @@ function Body({ a }: { a: Account }) {
     case 'out':
       return <SignIn />;
     case 'claim':
-      return <ClaimHandle />;
+      return <ClaimHandle footer={<SignOut />} />;
     case 'offline':
       return <Offline />;
     case 'in':
@@ -67,6 +68,25 @@ function Offline() {
       >
         retry
       </button>
+      <SignOut />
     </div>
+  );
+}
+
+/** Signs out on this device (local data stays): a player with no handle yet, or whose profile is out of reach, may leave too. */
+function SignOut() {
+  const [busy, setBusy] = useState(false);
+  return (
+    <button
+      type="button"
+      className="ac-out"
+      disabled={busy}
+      onClick={() => {
+        setBusy(true);
+        void signOut().finally(() => setBusy(false));
+      }}
+    >
+      sign out
+    </button>
   );
 }

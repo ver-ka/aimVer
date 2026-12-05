@@ -6,7 +6,7 @@
 
 import { StorageApiError, createClient, isAuthRetryableFetchError, type Session, type SupabaseClient } from '@supabase/supabase-js';
 import type { RunSummary } from '../../store';
-import type { AccountExport, Backend, UnreadRow, BestRow, BoardRow, Doc, DocKind, Page, ProfilePage, Provider, PublicRun, RecentRow, Res, RunRow, SessionUser, SubmitError, SubmitResult, Ticket } from '../backend';
+import type { AccountExport, Backend, UnreadRow, BestRow, BoardRow, Doc, DocKind, Page, ProfilePage, Provider, PublicRun, RecentRow, Res, RunRow, SeriesPoint, SessionUser, SubmitError, SubmitResult, Ticket } from '../backend';
 import { submitResOf } from '../backend';
 import { isBannerId } from '../banners';
 import { bannerFileOf, bannerPath, bannerResOf, checkBanner, encodeBanner, isBannerExt, type BannerFile, type EncodeBanner } from '../bannerUpload';
@@ -33,6 +33,7 @@ import {
   rowOfDoc,
   rowOfRun,
   runRowOf,
+  seriesPointOf,
   sessionUserOf,
   timed,
   type ServiceError,
@@ -41,8 +42,9 @@ import {
 /** How the backend reaches the app's own routes: same-origin fetch, or (in the live test) the cores in-process. */
 export type Api = (path: string, init: RequestInit) => Promise<Response>;
 
-/** Where the browser keeps the session (localStorage). */
-export const AUTH_STORAGE_KEY = 'aimver.supabase.auth';
+// Where the browser keeps the session (localStorage): client.ts, which reads it without this chunk.
+import { AUTH_STORAGE_KEY } from '../client';
+export { AUTH_STORAGE_KEY };
 
 /** The user of the session held in `storage`, refreshed or not; null when none is held. */
 export function storedUser(storage: Pick<Storage, 'getItem'>): unknown {
@@ -290,11 +292,11 @@ export class SupabaseBackend implements Backend {
     });
   }
 
-  series(userId: string, board: Board): Promise<Res<number[]>> {
+  series(userId: string, board: Board): Promise<Res<SeriesPoint[]>> {
     return this.call([], async () => {
       if (!UUID.test(userId)) return ok([]);
       const { data } = await this.db.rpc('profile_series', { p_user: userId, p_drill: board.drill, p_duration_ms: board.durationMs }).throwOnError();
-      return ok(rows(data).map((r) => r.score).filter((x): x is number => typeof x === 'number' && Number.isFinite(x)));
+      return ok(rows(data).map(seriesPointOf).filter(notNull));
     });
   }
 

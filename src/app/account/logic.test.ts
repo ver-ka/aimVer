@@ -10,6 +10,8 @@ describe('safeReturnTo', () => {
 
   it('sends anything else home', () => {
     for (const v of ['//evil.com', 'https://evil.com', '/\\evil', '', null, 'u/a', '/a//b', '/a\\b', '/\t/evil.com', '/\n/evil.com']) expect(safeReturnTo(v)).toBe('/');
+    for (const v of ['/account', '/account?from=/u/a', '/account/x', '/auth/callback?code=1', '/auth']) expect(safeReturnTo(v)).toBe('/');
+    expect(safeReturnTo('/accounts')).toBe('/accounts');
   });
 });
 

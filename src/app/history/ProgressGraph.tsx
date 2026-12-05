@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useRef, useState } from 'react';
 import { curvePath, linear, type Pt } from '../play/result/geometry';
+import { utcDay } from '../../account/periods';
 import { graphPoints, niceRange, runTicks, type GraphPoint } from './logic';
 
 /** Room for the y numbers, the axis label above the plot and the run numbers below. */
@@ -12,9 +13,11 @@ const INSET = 6;
 /**
  * Score over time for one drill and length (or a preset's totals): each run a dim dot at its run
  * number, the rolling average of 10 as the blue line, the running best as a thin yellow step line.
- * The newest MAX_GRAPH_POINTS runs only. The y axis spans at least `minSpan`. Sized to its box in pixels so text and lines stay crisp.
+ * With `times` (ms, one per value, oldest first) the runs sit along their days instead, the axis
+ * labelled by date, and the scores get some room above and below. The newest MAX_GRAPH_POINTS runs
+ * only. The y axis spans at least `minSpan`. Sized to its box in pixels so text and lines stay crisp.
  */
-export function ProgressGraph(props: { values: readonly number[]; label: string; minSpan?: number }) {
+export function ProgressGraph(props: { values: readonly number[]; times?: readonly number[]; label: string; minSpan?: number }) {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
 
@@ -34,7 +37,7 @@ export function ProgressGraph(props: { values: readonly number[]; label: string;
   return (
     <div ref={box} className="hs-graph" data-testid="hist-graph">
       {size && size.w > PAD.left + PAD.right + 2 * INSET && size.h > PAD.top + PAD.bottom && (
-        <Plot pts={pts} label={props.label} minSpan={props.minSpan ?? 0} w={size.w} h={size.h} />
+        <Plot pts={pts} times={props.times} label={props.label} minSpan={props.minSpan ?? 0} w={size.w} h={size.h} />
       )}
     </div>
   );
@@ -51,7 +54,10 @@ function stepPath(pts: readonly Pt[], sx: (v: number) => number, sy: (v: number)
   return `${d}H${r(sx(pts[pts.length - 1].x))}`;
 }
 
-function Plot({ pts, label, minSpan, w, h }: { pts: GraphPoint[]; label: string; minSpan: number; w: number; h: number }) {
+/** A day on the time axis, `mm-dd` in UTC. */
+const dayTick = (ms: number) => utcDay(ms).slice(5);
+
+function Plot({ pts, times, label, minSpan, w, h }: { pts: GraphPoint[]; times?: readonly number[]; label: string; minSpan: number; w: number; h: number }) {
   const x0 = PAD.left + INSET;
   const x1 = w - PAD.right - INSET;
   const y0 = h - PAD.bottom;
@@ -69,13 +75,23 @@ function Plot({ pts, label, minSpan, w, h }: { pts: GraphPoint[]; label: string;
     lo = Math.max(0, mid - minSpan / 2);
     hi = lo + minSpan;
   }
+  // Along dates: a run's x is its time, and the scores are kept off the plot's edges.
+  const dated = times !== undefined && times.length > 0 && pts.every((p) => Number.isFinite(times[p.n - 1]));
+  if (dated && !empty) {
+    const room = hi > lo ? (hi - lo) * 0.12 : Math.max(Math.abs(hi) * 0.05, 1);
+    lo = lo >= 0 ? Math.max(0, lo - room) : lo - room;
+    hi += room;
+  }
   const y = niceRange(lo, hi);
-  const first = empty ? 1 : pts[0].n;
-  const last = empty ? 1 : pts[pts.length - 1].n;
-  const sx = linear(first, last, x0, x1);
+  const xOf = (p: GraphPoint) => (dated ? times![p.n - 1] : p.n);
+  const first = empty ? 1 : xOf(pts[0]);
+  const last = empty ? 1 : xOf(pts[pts.length - 1]);
+  // One run, or all at one time: in the middle.
+  const sx = first === last ? () => (x0 + x1) / 2 : linear(first, last, x0, x1);
   const sy = linear(y.min, y.max, y0, y1);
   const crisp = (v: number) => Math.round(v) + 0.5;
-  const ticks = empty ? [] : runTicks(first, last);
+  const ticks = empty || dated ? [] : runTicks(first, last);
+  const days = dated && !empty ? [...new Set(first === last ? [first] : [first, (first + last) / 2, last])] : [];
   return (
     <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img" aria-label="progress graph" className="rv-svg">
       <text x={0} y={y1 - 14} className="rv-tick rv-axis">
@@ -91,21 +107,28 @@ function Plot({ pts, label, minSpan, w, h }: { pts: GraphPoint[]; label: string;
           )}
         </g>
       ))}
-      <text x={PAD.left - 8} y={y0 + 16} textAnchor="end" className="rv-tick">
-        run
-      </text>
+      {!dated && (
+        <text x={PAD.left - 8} y={y0 + 16} textAnchor="end" className="rv-tick">
+          run
+        </text>
+      )}
+      {days.map((t, i) => (
+        <text key={`d${t}`} x={sx(t)} y={y0 + 16} textAnchor={days.length === 1 ? 'middle' : i === 0 ? 'start' : i === days.length - 1 ? 'end' : 'middle'} className="rv-tick" data-testid="graph-day">
+          {dayTick(t)}
+        </text>
+      ))}
       {ticks.map((t) => (
         <text key={`x${t}`} x={sx(t)} y={y0 + 16} textAnchor="middle" className="rv-tick">
           {t}
         </text>
       ))}
       {pts.map((p) => (
-        <circle key={p.n} cx={sx(p.n)} cy={sy(p.value)} r={2} className="hs-dot" data-testid="hist-dot" />
+        <circle key={p.n} cx={sx(xOf(p))} cy={sy(p.value)} r={2} className="hs-dot" data-testid="hist-dot" />
       ))}
       {pts.length > 1 && (
         <>
-          <path d={stepPath(pts.map((p) => ({ x: p.n, y: p.best })), sx, sy)} className="hs-best" data-testid="hist-bestline" />
-          <path d={curvePath(pts.map((p) => ({ x: p.n, y: p.avg })), sx, sy)} className="rv-line" data-testid="hist-avgline" />
+          <path d={stepPath(pts.map((p) => ({ x: xOf(p), y: p.best })), sx, sy)} className="hs-best" data-testid="hist-bestline" />
+          <path d={curvePath(pts.map((p) => ({ x: xOf(p), y: p.avg })), sx, sy)} className="rv-line" data-testid="hist-avgline" />
         </>
       )}
     </svg>

@@ -74,6 +74,8 @@ export function topUpCurrent(): void {
 async function topUp(board: Board, remember: boolean): Promise<void> {
   const key = keyOf(board);
   if (refilling.has(key) || Date.now() < (pausedUntil.get(key) ?? 0)) return;
+  // Signed out (or no handle): nothing to ask for, and the backend is not loaded for it.
+  if (playerId() === null) return;
   refilling.add(key);
   try {
     backend = await loadBackend();

@@ -321,7 +321,7 @@ describe('fake profile reads', () => {
     const mine = state.runs
       .filter((r) => r.userId === demo.id && r.summary.drill === 'gridshot' && r.summary.durationMs === 30000)
       .sort((x, y) => Date.parse(x.summary.at) - Date.parse(y.summary.at));
-    expect(data(await b.series(demo.id, GRID30))).toEqual(mine.map((r) => r.summary.score));
+    expect(data(await b.series(demo.id, GRID30))).toEqual(mine.map((r) => ({ score: r.summary.score, at: r.summary.at })));
 
     const many = Array.from({ length: 205 }, (_, i) => ({
       ...unverifiedRun(demo.id, {
@@ -335,7 +335,7 @@ describe('fake profile reads', () => {
     }));
     const unverified = unverifiedRun(demo.id, { drill: 'precision', durationMs: 15000, score: 7777 });
     const series = data(await fake({ runs: [...state.runs, ...many, unverified] }).series(demo.id, { drill: 'precision', durationMs: 15000 }));
-    expect(series).toEqual(Array.from({ length: 200 }, (_, i) => i + 5));
+    expect(series.map((p) => p.score)).toEqual(Array.from({ length: 200 }, (_, i) => i + 5));
   });
 
   it('activity counts every run per utc day from the day given', async () => {

@@ -15,6 +15,7 @@
 -- 6. A bio holds no control characters (the app stores cleanBio's text; a row written before is
 --    repaired here first).
 -- 7. The service role's table rights are stated, not left to the project's defaults.
+-- 8. profile_series answers each score with its time (the profile's graph runs along dates).
 --
 -- A correction to 20261204000006_held_bests.sql's header, which this file cannot edit: a held run's
 -- log is kept (stale_logs never lists it), but neither its owner nor anyone else can open it while
@@ -133,3 +134,21 @@ alter table public.profiles add constraint profiles_bio_plain check (bio !~ '[[:
 -- bind it (bypassrls). Tables made later get the same from the default privileges.
 grant select, insert, update, delete on all tables in schema public to service_role;
 alter default privileges for role postgres in schema public grant select, insert, update, delete on tables to service_role;
+
+-- 8. profile_series answers each score with its time, so the profile's progress graph runs along
+-- dates. Its answer's shape changes, so it is made again (and its grants stated again).
+drop function public.profile_series(uuid, text, integer);
+create function public.profile_series(p_user uuid, p_drill text, p_duration_ms integer)
+  returns table (score double precision, at timestamptz)
+  language sql stable security definer set search_path = ''
+  as $$
+  select s.score, s.at from (
+    select r.score, r.at, r.id from public.runs r
+    where r.user_id = p_user and r.drill = p_drill and r.duration_ms = p_duration_ms and public.counted(r)
+    order by r.at desc, r.id desc
+    limit 200
+  ) s
+  order by s.at, s.id
+$$;
+revoke execute on function public.profile_series(uuid, text, integer) from public, anon, authenticated;
+grant execute on function public.profile_series(uuid, text, integer) to anon, authenticated, service_role;

@@ -242,8 +242,8 @@ describe('functions', () => {
           expect(got.map((r) => ({ day: utcDay(r.day.getTime()), runs: r.runs }))).toEqual(data(await fake.activity(uid, since)));
         }
         for (const board of BOARDS) {
-          const got = await as<{ score: number }>(ANON, `select * from public.profile_series($1, $2, $3)`, [uid, board.drill, board.durationMs]);
-          expect(got.map((r) => r.score)).toEqual(data(await fake.series(uid, board)));
+          const got = await as<{ score: number; at: Date }>(ANON, `select * from public.profile_series($1, $2, $3)`, [uid, board.drill, board.durationMs]);
+          expect(got.map((r) => ({ score: r.score, at: iso(r.at) }))).toEqual(data(await fake.series(uid, board)));
         }
         for (const r of state.runs.filter((x) => x.userId === uid)) {
           const got = await one<Row | null>(ANON, `select public.public_run($1, $2) as v`, [uid, r.summary.id]);

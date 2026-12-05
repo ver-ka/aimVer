@@ -6,7 +6,9 @@ import { profileMetadata } from '../og';
 import { ProfileClient } from './ProfileClient';
 
 // A player's public profile at /u/<handle>. The page reads the account in the browser (the fake
-// backend lives there); the server sets only the metadata and the share card (opengraph-image.tsx).
+// backend lives there); the server sets the metadata and the share card (opengraph-image.tsx), and
+// hands the profile and bests it read for them (cachedOgData, the same answer) to the page, so a
+// shared link paints its head and bests before any read of the browser's.
 
 type Props = { params: Promise<{ handle: string }> };
 
@@ -20,6 +22,8 @@ export default async function ProfilePage({ params }: Props) {
   // One URL per player: a well-formed handle in another case (or with spaces around it) moves to its own.
   const canonical = normaliseHandle(handle);
   if (HANDLE_RE.test(canonical) && canonical !== handle) permanentRedirect(`/u/${canonical}`);
+  // Read for the metadata already (cached a minute): never waited on past a failure, which leaves the page to read.
+  const og = HANDLE_RE.test(canonical) ? await cachedOgData(canonical).catch(() => null) : null;
   // Keyed: another player's page starts from loading, never showing the last one's.
-  return <ProfileClient key={handle} handle={handle} />;
+  return <ProfileClient key={handle} handle={handle} initial={og?.initial ?? null} />;
 }

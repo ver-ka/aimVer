@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { FAKE_FLAG_KEY, backendChoice, loadBackend } from './client';
+import { AUTH_STORAGE_KEY, FAKE_FLAG_KEY, backendChoice, loadBackend, sessionMaybeHeld } from './client';
 
 const URL = 'https://example.supabase.co';
 const KEY = 'sb_publishable_x';
@@ -62,5 +62,38 @@ describe('loadBackend', () => {
     vi.resetModules();
     const client = await import('./client');
     expect((await client.loadBackend())?.kind).toBe('supabase');
+  });
+});
+
+describe('sessionMaybeHeld', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it('with Supabase: false only with no stored session and no callback to finish', () => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', URL);
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY', KEY);
+    const map = new Map<string, string>();
+    vi.stubGlobal('window', {});
+    vi.stubGlobal('localStorage', { getItem: (k: string) => map.get(k) ?? null });
+    vi.stubGlobal('location', { pathname: '/' });
+    expect(sessionMaybeHeld()).toBe(false);
+    vi.stubGlobal('location', { pathname: '/auth/callback' });
+    expect(sessionMaybeHeld()).toBe(true);
+    vi.stubGlobal('location', { pathname: '/leaderboards' });
+    map.set(AUTH_STORAGE_KEY, '{}');
+    expect(sessionMaybeHeld()).toBe(true);
+  });
+
+  it('the fake or no backend: true (nothing to spare), and storage that throws: true', () => {
+    vi.stubGlobal('window', {});
+    vi.stubGlobal('localStorage', { getItem: () => null });
+    vi.stubGlobal('location', { pathname: '/' });
+    expect(sessionMaybeHeld()).toBe(true);
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', URL);
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY', KEY);
+    vi.stubGlobal('localStorage', { getItem: () => { throw new Error('denied'); } });
+    expect(sessionMaybeHeld()).toBe(true);
   });
 });

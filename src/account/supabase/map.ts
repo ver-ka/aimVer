@@ -5,7 +5,7 @@
 // Every time handed to the app is re-serialised with toISOString; the pull cursors alone keep the
 // database's text, microseconds and all, so a page never repeats or skips rows.
 
-import type { BestRow, BoardRow, Doc, DocKind, ProfilePage, PublicRun, RecentRow, RunRow, SessionUser } from '../backend';
+import type { BestRow, BoardRow, Doc, DocKind, ProfilePage, PublicRun, RecentRow, RunRow, SeriesPoint, SessionUser } from '../backend';
 import { CUSTOM_BANNER, isBannerId } from '../banners';
 import { bannerFileOf, type BannerFile } from '../bannerUpload';
 import { isBoard, type Board } from '../boards';
@@ -227,6 +227,13 @@ export function recentRowOf(row: unknown): RecentRow | null {
   const board = r && boardOf(r);
   if (!r || !f || !board || typeof r.held !== 'boolean') return null;
   return { ...f, board, held: r.held };
+}
+
+/** A profile_series row: a finite score and a readable time (as toISOString writes it); else null. */
+export function seriesPointOf(row: unknown): SeriesPoint | null {
+  const r = rowOf(row);
+  const at = r && time(r.at);
+  return r && at && num(r.score) ? { score: r.score, at } : null;
 }
 
 /** public_run's JSON for the run of `userId`. */

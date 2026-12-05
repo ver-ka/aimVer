@@ -61,7 +61,11 @@ export function overlapCursor(cursor: string | null, ms: number): string | null 
 export interface BoardRow { rank: number; userId: string; handle: string; avatarUrl: string | null; country: string | null; runId: string; score: number; accuracy: number; cm360: number; at: string; hasLog: boolean }
 export interface BestRow { board: Board; rank: number; total: number; runId: string; score: number; accuracy: number; cm360: number; at: string; hasLog: boolean }
 export interface RecentRow { runId: string; board: Board; score: number; accuracy: number; cm360: number; at: string; hasLog: boolean; held: boolean }
+/** A run on a player's progress graph: its score and when it was played. */
+export interface SeriesPoint { score: number; at: string }
 export interface ProfilePage { profile: PublicProfile; runs: number; playedMs: number; drills: number }
+/** What the profile page paints before its own reads (from the server's public reads): the profile, its bests, and a custom banner's URL. */
+export interface ProfileInitial { page: ProfilePage; bests: BestRow[]; customUrl: string | null }
 /** A counted run, with its player's handle, avatar and country; the summary's setup fields are HIDDEN_SETUP when the player hides their setup. */
 export interface PublicRun { userId: string; handle: string; avatarUrl: string | null; country: string | null; summary: RunSummary; logPath: string | null }
 /** Why a submitted run is held or unverified. */
@@ -127,7 +131,8 @@ export interface Backend {
   bests(userId: string): Promise<Res<BestRow[]>>;
   activity(userId: string, sinceDay: string): Promise<Res<{ day: string; runs: number }[]>>;
   recent(userId: string): Promise<Res<RecentRow[]>>;
-  series(userId: string, board: Board): Promise<Res<number[]>>;
+  /** The scores of the player's newest 200 counted runs of the board, oldest first, each with its time. */
+  series(userId: string, board: Board): Promise<Res<SeriesPoint[]>>;
   board(board: Board, since: string | null, page: number): Promise<Res<{ rows: BoardRow[]; total: number }>>;
   boardRank(board: Board, since: string | null, userId: string): Promise<Res<{ row: BoardRow; total: number } | null>>;
   run(userId: string, runId: string): Promise<Res<PublicRun | null>>;

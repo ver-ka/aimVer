@@ -104,13 +104,18 @@ describe('loadOgData with the publishable key', () => {
   it('reads profile_page then profile_bests, as anyone signed out', async () => {
     const sent = network((path) => ({ status: 200, body: path.endsWith('/profile_page') ? PAGE : [BEST] }));
     // The banner is profile_page's, which the database already held to what is allowed.
-    expect(await loadOgData('me_1')).toEqual({
+    const got = await loadOgData('me_1');
+    expect(got).toMatchObject({
       handle: 'me_1',
       country: 'se',
       cm360: 34,
       bests: [{ board: { drill: 'gridshot', durationMs: 30000 }, score: 9100, rank: 12 }],
       banner: 'top10',
     });
+    // The profile page's first paint: the same reads, as the browser maps them.
+    expect(got?.initial?.page.profile).toMatchObject({ id: ID, handle: 'me_1', country: 'se' });
+    expect(got?.initial?.bests).toEqual([expect.objectContaining({ board: { drill: 'gridshot', durationMs: 30000 }, score: 9100, rank: 12 })]);
+    expect(got?.initial?.customUrl).toBeNull();
     expect(sent.map((s) => [s.path, s.body])).toEqual([
       ['/rest/v1/rpc/profile_page', { p_handle: 'me_1' }],
       ['/rest/v1/rpc/profile_bests', { p_user: ID }],

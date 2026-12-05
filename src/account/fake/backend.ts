@@ -43,6 +43,7 @@ import type {
   RecentRow,
   Res,
   RunRow,
+  SeriesPoint,
   SessionUser,
   SubmitError,
   SubmitResult,
@@ -560,7 +561,7 @@ export class FakeBackend implements Backend {
     });
   }
 
-  series(userId: string, board: Board): Promise<Res<number[]>> {
+  series(userId: string, board: Board): Promise<Res<SeriesPoint[]>> {
     return result(this.store, (s) =>
       failing(s, 'series')
         ? FAILED
@@ -569,7 +570,7 @@ export class FakeBackend implements Backend {
               .filter((r) => r.userId === userId && onBoard(r, board))
               .sort(byTime)
               .slice(-SERIES_MAX)
-              .map((r) => r.summary.score),
+              .map((r) => ({ score: r.summary.score, at: r.summary.at })),
           ),
     );
   }

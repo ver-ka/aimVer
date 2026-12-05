@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from 'react';
 import type { Backend, SessionUser } from '../../account/backend';
-import { loadBackend } from '../../account/client';
+import { AUTH_STORAGE_KEY, loadBackend, sessionMaybeHeld } from '../../account/client';
 import type { OwnProfile } from '../../account/profile';
 import { setSessionHint } from '../../account/sessionHint';
 
@@ -102,6 +102,10 @@ function start(): boolean {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && unread()) void refreshAccount();
   });
+  // Signed in or out in another tab while this one never loaded the backend (sessionMaybeHeld).
+  window.addEventListener('storage', (e) => {
+    if (e.key === AUTH_STORAGE_KEY && !watching) void refreshAccount();
+  });
   return true;
 }
 
@@ -117,6 +121,15 @@ export async function refreshAccount(): Promise<void> {
   let next: Account;
   let failed = false;
   try {
+    // Signed out for sure (no stored session): `out`, without downloading the backend's client.
+    if (!sessionMaybeHeld()) {
+      if (n !== reads) return;
+      threw = false;
+      publishSession(n, null);
+      emit(OUT);
+      scheduleRetry();
+      return;
+    }
     const b = await loadBackend();
     if (b !== null && !watching) {
       watching = true;

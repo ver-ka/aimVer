@@ -13,6 +13,7 @@ import {
   profileOfRow,
   publicProfileOfJson,
   publicRunOf,
+  seriesPointOf,
   reaching,
   timed,
   FETCH_TIMEOUT_MS,
@@ -261,6 +262,11 @@ describe('public reads', () => {
   it('a recent row', () => {
     const row = { run_id: RUN, drill: 'flicks', duration_ms: 60000, score: 9, accuracy: 1, cm360: 30, at: '2026-01-01T00:00:00+00:00', has_log: false, held: true };
     expect(recentRowOf(row)).toEqual({ runId: RUN, board: { drill: 'flicks', durationMs: 60000 }, score: 9, accuracy: 1, cm360: 30, at: '2026-01-01T00:00:00.000Z', hasLog: false, held: true });
+  });
+
+  it('a series point: a finite score and a readable time', () => {
+    expect(seriesPointOf({ score: 12.5, at: '2026-01-01T00:00:00.123456+00:00' })).toEqual({ score: 12.5, at: '2026-01-01T00:00:00.123Z' });
+    for (const bad of [{ score: 'x', at: '2026-01-01T00:00:00+00:00' }, { score: 1, at: 'nope' }, { score: Infinity, at: '2026-01-01T00:00:00+00:00' }, null]) expect(seriesPointOf(bad)).toBeNull();
   });
 
   it('a public run, its summary through parseRunSummary', () => {

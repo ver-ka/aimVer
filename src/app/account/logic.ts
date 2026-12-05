@@ -12,9 +12,13 @@ export const RETURN_KEY = 'aimver.returnTo';
  * Where the callback may send the player: a path on this site (one leading `/`, no `//` and no `\`
  * anywhere, so no browser reads it as another host); anything else goes home. Control characters are
  * refused too, since a browser drops tabs and line breaks from a URL (`/\t/evil.com` is `//evil.com`).
+ * The query and fragment are kept; the account page and the auth callback themselves go home.
  */
 export function safeReturnTo(v: string | null): string {
   if (v === null || !v.startsWith('/') || v.includes('//') || v.includes('\\') || /[\x00-\x1f\x7f]/.test(v)) return '/';
+  // Never back to sign in itself or the callback: it would only loop.
+  const path = v.split(/[?#]/)[0];
+  if (path === '/account' || path.startsWith('/account/') || path === '/auth' || path.startsWith('/auth/')) return '/';
   return v;
 }
 

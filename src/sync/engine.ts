@@ -25,8 +25,8 @@
 //   (clearUserData); the rest of the local stores are untouched.
 
 import type { Backend } from '../account/backend';
-import { loadBackend } from '../account/client';
-import { getAccount, onAccount, type Account } from '../app/components/useAccount';
+import { loadBackend, sessionMaybeHeld } from '../account/client';
+import { getAccount, getSessionKnown, onAccount, onSessionKnown, type Account } from '../app/components/useAccount';
 import { clearUserData, forgetPulled, getMeta, pulledRows, setMeta, syncDbOpens, syncedTo } from './db';
 import { emitLocal, isRunActive, onLocal, onRunActive, type LocalChange } from './hooks';
 import { SETTINGS_CHANGED_AT, SETTINGS_DIRTY, SETTINGS_DOC_ID, isoNow, mergedKey, type SyncCtx } from './meta';
@@ -124,18 +124,8 @@ export class SyncEngine {
    */
   purgePulled(keep: string | null): Promise<void> {
     const run = async () => {
-      try {
-        await this.pulling;
-        const rows = await pulledRows(keep);
-        if (rows === null || rows.length === 0) return;
-        const ids = rows.map((r) => r.id);
-        // Records go only once the copies are gone: a failure leaves both, for the next purge.
-        if (!(await deleteRows(ids)) || !(await deleteFinderSessions(ids))) return;
-        await forgetPulled(rows);
-        emitLocal({ kind: 'pulled' });
-      } catch {
-        // Tried again on the next change of account.
-      }
+      await this.pulling;
+      await purgePulledRows(keep);
     };
     const p = this.purging.then(run, run);
     this.purging = p;
@@ -288,6 +278,25 @@ export class SyncEngine {
   }
 }
 
+/**
+ * Removes the rows only a pull brought here of every player but `keep` (every one when null), with
+ * their records and their accounts' cursors (SyncEngine.purgePulled, which also waits for a pull).
+ * Tells the pages when it removed some. Never rejects.
+ */
+export async function purgePulledRows(keep: string | null): Promise<void> {
+  try {
+    const rows = await pulledRows(keep);
+    if (rows === null || rows.length === 0) return;
+    const ids = rows.map((r) => r.id);
+    // Records go only once the copies are gone: a failure leaves both, for the next purge.
+    if (!(await deleteRows(ids)) || !(await deleteFinderSessions(ids))) return;
+    await forgetPulled(rows);
+    emitLocal({ kind: 'pulled' });
+  } catch {
+    // Tried again on the next change of account.
+  }
+}
+
 // The page's one engine, mounted by SyncMount in the root layout.
 
 /**
@@ -322,37 +331,50 @@ function launch(): { refs: number; stop(): void } {
       topUpCurrent();
     }
   };
-  loadBackend().then(
-    (backend) => {
-      if (!alive || backend === null) return;
-      const e = new SyncEngine({
-        backend,
-        now: () => Date.now(),
-        later: (ms, cb) => {
-          const t = setTimeout(cb, ms);
-          return () => clearTimeout(t);
-        },
-      });
-      engine = e;
-      // The presets as they stand now are what the player last left: a removal made before this
-      // page (with no engine running) is recorded, and the next UI change is compared against them.
-      void notePresetEdit();
-      offs.push(onLocal((c) => void e.local(c)));
-      offs.push(onAccount(apply));
-      offs.push(onRunActive((active) => e.setPaused(active)));
-      e.setPaused(isRunActive());
-      apply(getAccount());
-      const wake = () => void e.sync();
-      const visible = () => {
-        if (document.visibilityState === 'visible') wake();
-      };
-      window.addEventListener('online', wake);
-      document.addEventListener('visibilitychange', visible);
-      offs.push(() => window.removeEventListener('online', wake));
-      offs.push(() => document.removeEventListener('visibilitychange', visible));
-    },
-    () => undefined,
-  );
+  const go = () =>
+    loadBackend().then(
+      (backend) => {
+        if (!alive || backend === null) return;
+        const e = new SyncEngine({
+          backend,
+          now: () => Date.now(),
+          later: (ms, cb) => {
+            const t = setTimeout(cb, ms);
+            return () => clearTimeout(t);
+          },
+        });
+        engine = e;
+        // The presets as they stand now are what the player last left: a removal made before this
+        // page (with no engine running) is recorded, and the next UI change is compared against them.
+        void notePresetEdit();
+        offs.push(onLocal((c) => void e.local(c)));
+        offs.push(onAccount(apply));
+        offs.push(onRunActive((active) => e.setPaused(active)));
+        e.setPaused(isRunActive());
+        apply(getAccount());
+        const wake = () => void e.sync();
+        const visible = () => {
+          if (document.visibilityState === 'visible') wake();
+        };
+        window.addEventListener('online', wake);
+        document.addEventListener('visibilitychange', visible);
+        offs.push(() => window.removeEventListener('online', wake));
+        offs.push(() => document.removeEventListener('visibilitychange', visible));
+      },
+      () => undefined,
+    );
+  if (sessionMaybeHeld()) void go();
+  else {
+    // Signed out with no session stored: no backend is downloaded until one is. Rows a pull left
+    // here go now (a session that ended without this page seeing it).
+    void purgePulledRows(null);
+    const off = onSessionKnown(() => {
+      if (getSessionKnown() == null) return;
+      off();
+      if (alive) void go();
+    });
+    offs.push(off);
+  }
   return {
     refs: 0,
     stop() {

@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { loadBackend } from '../../account/client';
 import { handleError, normaliseHandle } from '../../account/handle';
 import { refreshAccount } from '../components/useAccount';
@@ -11,7 +11,7 @@ type ClaimError = 'taken' | 'invalid' | 'offline' | 'failed';
 const lower = (v: string) => v.replace(/[A-Z]/g, (c) => c.toLowerCase());
 
 /** The handle, chosen on first sign in before anything syncs. */
-export function ClaimHandle() {
+export function ClaimHandle({ footer }: { footer?: ReactNode }) {
   const [value, setValue] = useState('');
   const [error, setError] = useState<ClaimError | null>(null);
   const [busy, setBusy] = useState(false);
@@ -75,6 +75,7 @@ export function ClaimHandle() {
           </span>
         )}
       </div>
+      {footer}
     </form>
   );
 }
