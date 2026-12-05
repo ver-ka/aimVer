@@ -84,4 +84,4 @@ export {
   type RangeText,
   type SensRowView,
 } from './view';
-export { DAYS_GOAL, checkDue, daysText, distinctDays, localDay, parseSetupKey, poolSetup, type SetupKey } from './setup';
+export { checkDue, parseSetupKey, poolKeyOf, poolMarks, samePool, type PoolKey, type SetupKey } from './setup';

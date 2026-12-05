@@ -350,12 +350,12 @@ export function simulate(profile: PlayerProfile, seed: number, count: number, op
   const out: SimulatedSession[] = [];
   const stored: FinderSession[] = [];
   for (let k = 0; k < count; k++) {
-    let plan = planFor(profile.currentCm, pooledSessions(stored), mix(seed, k, 0x51ed270b));
+    let plan = planFor(profile.currentCm, pooledSessions(stored, null), mix(seed, k, 0x51ed270b));
     if (opts.ratio !== undefined) plan = planSession(plan.centre, opts.ratio, plan.seed);
     const played = playSession(profile, mix(seed, k, 0x2545f491), plan, opts, `sim-${seed}-${k}`);
     // Sessions sort by time in the store; give them a rising one.
     played.session.at = new Date(k * 1000).toISOString();
-    const est = estimate(pooledSessions([...stored, played.session]), { seed: plan.seed, refits: opts.refits });
+    const est = estimate(pooledSessions([...stored, played.session], null), { seed: plan.seed, refits: opts.refits });
     played.session.result = est;
     stored.push(played.session);
     out.push({ ...played, est, useCm360: est ? resultView(est, [], { gameId: null, dpi: profile.dpi, cm360: profile.currentCm }, stored.length).useCm360 : null });

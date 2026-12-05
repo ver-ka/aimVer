@@ -103,7 +103,7 @@ describe('computeResult', () => {
         return rest;
       }),
     };
-    expect(pooledSessions([old])).toEqual([]);
+    expect(pooledSessions([old], null)).toEqual([]);
     expect(estimate([old])).toBeNull();
     expect(sensRows([old])).toEqual([]);
     const r = computeResult(finished(5), { ...META, id: 's2' }, [old])!;
@@ -114,22 +114,27 @@ describe('computeResult', () => {
     expect(computeResult(finished(5), { ...META, id: 's2' }, [{ ...old, rules: first.rec.rules }])!.est).toEqual(r.est);
   });
 
-  it("counts the pooled sessions' local days and marks raw off when one was played without raw input", () => {
-    const day = (d: number, h: number) => new Date(2026, 11, d, h).toISOString();
-    const first = computeResult(finished(), { ...META, at: day(1, 20) }, [])!;
-    expect(first.marks).toEqual({ days: 1, rawOff: false });
-    // Same day, raw off: still one day, now raw off.
+  it('marks raw off when a pooled session was played without raw input', () => {
+    const first = computeResult(finished(), META, [])!;
+    expect(first.marks).toEqual({ rawOff: false });
     const noRaw = finished(5);
     noRaw.raw = false;
-    const second = computeResult(noRaw, { ...META, id: 's2', at: day(1, 23) }, [first.rec])!;
+    const second = computeResult(noRaw, { ...META, id: 's2' }, [first.rec])!;
     expect(second.rec.raw).toBe(false);
-    expect(second.marks).toEqual({ days: 1, rawOff: true });
-    // The next day: two days.
-    const third = computeResult(finished(7), { ...META, id: 's3', at: day(2, 0) }, [first.rec, second.rec])!;
-    expect(third.marks).toEqual({ days: 2, rawOff: true });
-    // Only the pooled sessions count: a session of other rules is neither a day nor a raw-off mark.
-    const old: FinderSession = { ...second.rec, id: 'old', rules: 1, at: day(3, 9) };
-    expect(computeResult(finished(9), { ...META, id: 's4', at: day(4, 9) }, [old])!.marks).toEqual({ days: 1, rawOff: false });
+    expect(second.marks).toEqual({ rawOff: true });
+    // Only the pooled sessions count: a session of other rules is not a raw-off mark.
+    const old: FinderSession = { ...second.rec, id: 'old', rules: 1 };
+    expect(computeResult(finished(9), { ...META, id: 's4' }, [old])!.marks).toEqual({ rawOff: false });
+  });
+
+  it('a stored session at another dpi or game does not enter the pool', () => {
+    const first = computeResult(finished(), META, [])!;
+    const other = computeResult(finished(5), { ...META, id: 's2', dpi: 1600 }, [first.rec])!;
+    expect(other.pooled).toBe(1);
+    const game = computeResult(finished(7), { ...META, id: 's3', gameId: 'valorant' }, [first.rec, other.rec])!;
+    expect(game.pooled).toBe(1);
+    // Back at the first setup: its own session pools, the others do not.
+    expect(computeResult(finished(9), { ...META, id: 's4' }, [first.rec, other.rec, game.rec])!.pooled).toBe(2);
   });
 
   it('gives null rather than throwing when the session cannot be built', () => {

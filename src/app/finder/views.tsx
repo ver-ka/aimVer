@@ -96,14 +96,6 @@ export function FinderStart(props: { view: FinderStartView | null; ready: boolea
             )}
           </b>
         </div>
-        {v?.days && (
-          <div className="fd-stat">
-            <span className="rv-label">days</span>
-            <b className="fd-dim" data-testid="finder-days">
-              {v.days}
-            </b>
-          </div>
-        )}
       </div>
       <div className="fd-ctl">
         <button type="button" className="rv-restart fd-go" data-testid="finder-go" disabled={!props.ready || !v} onClick={props.onStart}>
@@ -193,22 +185,12 @@ export function FinderResult(props: {
             {v.edge}
           </span>
         )}
-        {v.early && (
-          <span className="fd-mark-early" data-testid="finder-early">
-            early
-          </span>
-        )}
         {v.rawOff && (
           <span className="fd-mark-raw" data-testid="finder-rawoff">
             raw off
           </span>
         )}
         <span className="fd-tail">
-          {v.days && (
-            <span className="fd-dim" data-testid="finder-days">
-              {v.days}
-            </span>
-          )}
           <span className="rv-len" data-testid="finder-pooled">
             pooled {v.sessions}
           </span>

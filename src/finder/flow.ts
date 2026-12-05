@@ -3,6 +3,7 @@ import { FINDER_RULES, blockConfig, warmupConfig, type BlockConfig } from './blo
 import { usableBlock, type FinderBlockData, type FinderEstimate } from './estimate';
 import { BLOCK_FLICKS, BLOCKS_PER_SESSION, UNSCORED_FLICKS, WARMUP_MS, firstPlan, nextPlan, type SessionPlan } from './plan';
 import { blockRecord } from './record';
+import { poolKeyOf, samePool, type PoolKey } from './setup';
 import type { BlockLog } from './trials';
 import type { FinderSession } from '../store/finder';
 
@@ -173,14 +174,15 @@ export const POOLED_SESSIONS = 5;
 /**
  * The sessions to pool, oldest first: of the current FINDER_RULES, complete (every block there, and
  * every block one the estimate uses: played to its end, with its returns, see `usableBlock`), the
- * newest POOLED_SESSIONS. `sessions` must be oldest first, as the store lists them. A player's best
+ * newest POOLED_SESSIONS. Only sessions of `key` (the same dpi and game) pool; null keeps every key. `sessions` must be oldest first, as the store lists them. A player's best
  * sens moves once they adopt a new one, so older sessions stop counting.
  */
-export function pooledSessions<T extends { rules: number; blocks: readonly FinderBlockData[] }>(
+export function pooledSessions<T extends { rules: number; blocks: readonly FinderBlockData[]; dpi: number; gameId: string | null }>(
   sessions: readonly T[],
+  key: PoolKey | null,
   max = POOLED_SESSIONS,
 ): T[] {
-  const ok = sessions.filter((s) => s.rules === FINDER_RULES && s.blocks.length === BLOCKS_PER_SESSION && s.blocks.every((b) => usableBlock(b, s.rules)));
+  const ok = sessions.filter((s) => (key === null || samePool(poolKeyOf(s), key)) && s.rules === FINDER_RULES && s.blocks.length === BLOCKS_PER_SESSION && s.blocks.every((b) => usableBlock(b, s.rules)));
   return ok.slice(Math.max(0, ok.length - max));
 }
 

@@ -161,70 +161,48 @@ describe('result view', () => {
 describe('start view', () => {
   it('the current cm/360 and game, sessions, and the latest estimate', () => {
     const v = startView(34, { gameId: 'valorant', dpi: 800, cm360: 34 }, 2, est({}));
-    expect(v).toEqual({ cm360: '34.0', game: 'Valorant', inGame: fmtSens(sensFromCm360(VALORANT, 34, 800)), sessions: 2, estimate: { state: 'found', edge: null, value: '33.7' }, days: null, raw: null });
-    expect(startView(34, { gameId: null, dpi: 800, cm360: 34 }, 0, null)).toEqual({ cm360: '34.0', game: 'none', inGame: null, sessions: 0, estimate: null, days: null, raw: null });
+    expect(v).toEqual({ cm360: '34.0', game: 'Valorant', inGame: fmtSens(sensFromCm360(VALORANT, 34, 800)), sessions: 2, estimate: { state: 'found', edge: null, value: '33.7' }, raw: null });
+    expect(startView(34, { gameId: null, dpi: 800, cm360: 34 }, 0, null)).toEqual({ cm360: '34.0', game: 'none', inGame: null, sessions: 0, estimate: null, raw: null });
     expect(startView(34, { gameId: null, dpi: 800, cm360: 34 }, 1, est({ state: 'edge', edge: 'slower' })).estimate).toEqual({ state: 'edge', edge: 'slower', value: null });
     expect(startView(34, { gameId: null, dpi: 800, cm360: 34 }, 1, est({ state: 'flat' })).estimate).toEqual({ state: 'flat', edge: null, value: null });
   });
 
-  it('days 1 / 3 and 2 / 3 while the pooled sessions span fewer than three days; none before a session or from the third day', () => {
-    const ctx = { gameId: null, dpi: 800, cm360: 34 };
-    expect(startView(34, ctx, 0, null, 0).days).toBeNull();
-    expect(startView(34, ctx, 1, est({}), 1).days).toBe('1 / 3');
-    expect(startView(34, ctx, 4, est({}), 2).days).toBe('2 / 3');
-    expect(startView(34, ctx, 3, est({}), 3).days).toBeNull();
-    expect(startView(34, ctx, 5, est({}), 5).days).toBeNull();
+  it('has no days', () => {
+    expect(startView(34, { gameId: null, dpi: 800, cm360: 34 }, 1, est({}))).not.toHaveProperty('days');
   });
 
   it('raw on or raw off from the input, nothing before it is known', () => {
     const ctx = { gameId: null, dpi: 800, cm360: 34 };
-    expect(startView(34, ctx, 0, null, 0, true).raw).toBe('raw on');
-    expect(startView(34, ctx, 0, null, 0, false).raw).toBe('raw off');
-    expect(startView(34, ctx, 0, null, 0, null).raw).toBeNull();
+    expect(startView(34, ctx, 0, null, true).raw).toBe('raw on');
+    expect(startView(34, ctx, 0, null, false).raw).toBe('raw off');
+    expect(startView(34, ctx, 0, null, null).raw).toBeNull();
   });
 });
 
 describe('result marks', () => {
   const ctx = { gameId: null, dpi: 800, cm360: 34 };
 
-  it('early and days n / 3 beside every state until the pooled sessions span three days', () => {
+  it('a result is final: no days, no early, after any session', () => {
     for (const state of ['found', 'flat', 'edge'] as const) {
-      const e = est({ state, edge: state === 'edge' ? 'slower' : null });
-      for (const [days, text] of [
-        [1, 'days 1 / 3'],
-        [2, 'days 2 / 3'],
-      ] as const) {
-        const v = resultView(e, ROWS, ctx, 1, { days, rawOff: false });
-        expect(v.early).toBe(true);
-        expect(v.days).toBe(text);
-      }
-      for (const days of [3, 4]) {
-        const v = resultView(e, ROWS, ctx, 5, { days, rawOff: false });
-        expect(v.early).toBe(false);
-        expect(v.days).toBeNull();
-      }
+      const v = resultView(est({ state, edge: state === 'edge' ? 'slower' : null }), ROWS, ctx, 1, { rawOff: false });
+      expect(v).not.toHaveProperty('days');
+      expect(v).not.toHaveProperty('early');
+      expect(v.actions.use).toBe(state !== 'edge');
     }
   });
 
-  it('an early result changes nothing else: the same value, range and actions, use included', () => {
-    const late = resultView(est({}), ROWS, ctx, 3, { days: 3, rawOff: false });
-    const early = resultView(est({}), ROWS, ctx, 3, { days: 1, rawOff: false });
-    expect({ ...early, days: null, early: false }).toEqual(late);
-    expect(early.actions.use).toBe(true);
-  });
-
   it('raw off when a pooled session was played without raw input', () => {
-    expect(resultView(est({}), ROWS, ctx, 2, { days: 2, rawOff: true }).rawOff).toBe(true);
-    expect(resultView(est({}), ROWS, ctx, 2, { days: 2, rawOff: false }).rawOff).toBe(false);
+    expect(resultView(est({}), ROWS, ctx, 2, { rawOff: true }).rawOff).toBe(true);
+    expect(resultView(est({}), ROWS, ctx, 2, { rawOff: false }).rawOff).toBe(false);
   });
 
-  it('without marks, neither early nor raw off', () => {
+  it('without marks, no raw off', () => {
     const v = resultView(est({}), ROWS, ctx, 1);
-    expect(v).toMatchObject({ early: false, days: null, rawOff: false });
+    expect(v).toMatchObject({ rawOff: false });
   });
 
   it('holds labels and numbers only', () => {
-    const v = resultView(est({}), ROWS, ctx, 1, { days: 1, rawOff: true });
+    const v = resultView(est({}), ROWS, ctx, 1, { rawOff: true });
     for (const t of texts(v)) expect(t).toMatch(/^[a-z0-9 .%/-]*$/);
   });
 });

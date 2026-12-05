@@ -2,7 +2,8 @@ import {
   estimate,
   logIds,
   pooledSessions,
-  poolSetup,
+  poolKeyOf,
+  poolMarks,
   sensRows,
   sessionRecord,
   type FinderEstimate,
@@ -25,13 +26,13 @@ export interface Computed {
   rows: SensRow[];
   /** Sessions pooled into the estimate, this one included. */
   pooled: number;
-  /** The pooled sessions' distinct local days and whether any was played without raw input. */
+  /** Whether any pooled session was played without raw input. */
   marks: PoolMarks;
 }
 
 /**
  * The record of a finished session, the estimate over it and the stored sessions (`before`, oldest
- * first; the newest POOLED_SESSIONS of the current rules pool), and its rows. Null when the record
+ * first; the newest POOLED_SESSIONS of the current rules, at this session's dpi and game, pool), and its rows. Null when the record
  * cannot be built; an estimate that fails gives `est` null. Never throws.
  */
 export function computeResult(progress: FinderProgress, meta: SessionMeta, before: readonly FinderSession[]): Computed | null {
@@ -43,7 +44,7 @@ export function computeResult(progress: FinderProgress, meta: SessionMeta, befor
   } catch {
     return null;
   }
-  const pool = pooledSessions([...before, rec]);
+  const pool = pooledSessions([...before, rec], poolKeyOf(meta));
   let est: FinderEstimate | null = null;
   try {
     est = estimate(pool, { seed: rec.seed });
@@ -51,7 +52,7 @@ export function computeResult(progress: FinderProgress, meta: SessionMeta, befor
     est = null;
   }
   rec.result = est;
-  return { rec, est, rows, pooled: pool.length, marks: poolSetup(pool) };
+  return { rec, est, rows, pooled: pool.length, marks: poolMarks(pool) };
 }
 
 /** The finder store's writes (src/store/finder.ts), each resolving false on failure. */

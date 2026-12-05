@@ -208,14 +208,27 @@ describe('pooling', () => {
   const flicks = () => ({ distanceDeg: [10, 12, 14], mtMs: [300, 320, 340], errDeg: [0.1, -0.1, 0], hit: [1, 1, 1] });
   const block = (index: number, complete = true): FinderBlockData => ({ index, cm360: 30, unscored: 1, ...flicks(), returns: flicks(), complete });
   const full = (n: number, complete = true) => Array.from({ length: n }, (_, i) => block(i, complete));
-  const s = (id: string, rules = FINDER_RULES, blocks = full(BLOCKS_PER_SESSION)) => ({ id, rules, blocks });
+  const s = (id: string, rules = FINDER_RULES, blocks = full(BLOCKS_PER_SESSION), dpi = 800, gameId: string | null = null) => ({ id, rules, blocks, dpi, gameId });
+  const K = { dpi: 800, gameId: null };
 
   it(`pools only the newest ${POOLED_SESSIONS} complete sessions of the current rules, oldest first`, () => {
     const list = [s('a'), s('b'), s('old', FINDER_RULES + 1), s('c'), s('short', FINDER_RULES, full(7)), s('d'), s('cut', FINDER_RULES, [...full(9), block(9, false)]), s('e'), s('f'), s('g')];
-    expect(pooledSessions(list).map((x) => x.id)).toEqual(['c', 'd', 'e', 'f', 'g']);
-    expect(pooledSessions(list.slice(0, 4)).map((x) => x.id)).toEqual(['a', 'b', 'c']);
-    expect(pooledSessions([])).toEqual([]);
+    expect(pooledSessions(list, null).map((x) => x.id)).toEqual(['c', 'd', 'e', 'f', 'g']);
+    expect(pooledSessions(list.slice(0, 4), null).map((x) => x.id)).toEqual(['a', 'b', 'c']);
+    expect(pooledSessions([], null)).toEqual([]);
     expect(POOLED_SESSIONS).toBe(5);
+  });
+
+  it('with a key only sessions of that dpi and game pool (newest max); with null every key does; an old ratio still pools', () => {
+    const list = [s('a'), s('b', FINDER_RULES, full(BLOCKS_PER_SESSION), 1600), s('c', FINDER_RULES, full(BLOCKS_PER_SESSION), 800, 'valorant'), s('d'), s('e'), s('f', FINDER_RULES, full(BLOCKS_PER_SESSION), 1600)];
+    expect(pooledSessions(list, K).map((x) => x.id)).toEqual(['a', 'd', 'e']);
+    expect(pooledSessions(list, K, 2).map((x) => x.id)).toEqual(['d', 'e']);
+    expect(pooledSessions(list, { dpi: 1600, gameId: null }).map((x) => x.id)).toEqual(['b', 'f']);
+    expect(pooledSessions(list, { dpi: 800, gameId: 'valorant' }).map((x) => x.id)).toEqual(['c']);
+    expect(pooledSessions(list, null).map((x) => x.id)).toEqual(['b', 'c', 'd', 'e', 'f']);
+    // A record from a finder with another step ratio stores its own values and pools like any other.
+    const old = { ...s('old'), blocks: full(BLOCKS_PER_SESSION).map((b) => ({ ...b, cm360: 30 * 1.24 })) };
+    expect(pooledSessions([old], K).map((x) => x.id)).toEqual(['old']);
   });
 
   it('a session pools only if the estimate would use every block of it: a block without a return for every flick keeps its session out', () => {
@@ -230,13 +243,13 @@ describe('pooling', () => {
       s('thin', FINDER_RULES, [...full(9), oneScored(9)]),
       s('b'),
     ];
-    expect(pooledSessions(list).map((x) => x.id)).toEqual(['a', 'b']);
+    expect(pooledSessions(list, null).map((x) => x.id)).toEqual(['a', 'b']);
     // The same rule as the estimate's: what pools is exactly what the estimate keeps whole.
-    for (const x of list) expect(pooledSessions([x]).length === 1, x.id).toBe(usableSessions([x])[0]?.blocks.length === BLOCKS_PER_SESSION);
+    for (const x of list) expect(pooledSessions([x], null).length === 1, x.id).toBe(usableSessions([x])[0]?.blocks.length === BLOCKS_PER_SESSION);
     for (const x of list) for (const b of x.blocks) expect(usableBlock(b, x.rules), x.id).toBe(usableSessions([{ rules: x.rules, blocks: [b] }]).length === 1);
     // A session left out takes none of the newest places.
     const many = [s('a'), s('b'), s('c'), s('d'), s('e'), s('none', FINDER_RULES, full(BLOCKS_PER_SESSION).map((_, i) => bare(i)))];
-    expect(pooledSessions(many).map((x) => x.id)).toEqual(['a', 'b', 'c', 'd', 'e']);
+    expect(pooledSessions(many, null).map((x) => x.id)).toEqual(['a', 'b', 'c', 'd', 'e']);
   });
 
   it('plans around the current cm/360 with nothing pooled, else where the latest result points', () => {

@@ -1,5 +1,7 @@
-// The finder's setup marks, outside the fit: whether a turn check is due, how many local calendar days
-// the pooled sessions span, and whether any of them was played without raw input. Pure.
+// The finder's setup marks, outside the fit: whether a turn check is due, which sessions pool together
+// (the same dpi and game), and whether any of them was played without raw input. Pure.
+
+import type { PoolMarks } from './view';
 
 /** What a passed turn check was done at: the active mouse's dpi, the cm/360 and the game in settings. */
 export interface SetupKey {
@@ -7,9 +9,6 @@ export interface SetupKey {
   cm360: number;
   gameId: string | null;
 }
-
-/** A result is `early` until its pooled sessions span this many local calendar days. */
-export const DAYS_GOAL = 3;
 
 /**
  * A turn check is due before the first session (nothing passed yet) and whenever the dpi, cm/360 or
@@ -30,29 +29,22 @@ export function parseSetupKey(v: unknown): SetupKey | null {
   return { dpi: r.dpi, cm360: r.cm360, gameId: r.gameId };
 }
 
-/** The local calendar day of an ISO time, `y-m-d`, or null for a time that does not parse. */
-export function localDay(iso: string): string | null {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return null;
-  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+/** What sessions pool by: the mouse's dpi and the game they were played for. */
+export interface PoolKey {
+  dpi: number;
+  gameId: string | null;
 }
 
-/** Distinct local calendar days among these sessions' times; a time that does not parse counts for none. */
-export function distinctDays(sessions: readonly { at: string }[]): number {
-  const days = new Set<string>();
-  for (const s of sessions) {
-    const d = localDay(s.at);
-    if (d !== null) days.add(d);
-  }
-  return days.size;
+export function poolKeyOf(s: { dpi: number; gameId: string | null }): PoolKey {
+  return { dpi: s.dpi, gameId: s.gameId };
 }
 
-/** The pooled sessions' setup marks: their distinct days, and whether any was played without raw input. */
-export function poolSetup(pooled: readonly { at: string; raw: boolean }[]): { days: number; rawOff: boolean } {
-  return { days: distinctDays(pooled), rawOff: pooled.some((s) => s.raw === false) };
+/** Sessions pool together only at the same dpi and game. */
+export function samePool(a: PoolKey, b: PoolKey): boolean {
+  return a.dpi === b.dpi && a.gameId === b.gameId;
 }
 
-/** `1 / 3` while sessions span fewer than DAYS_GOAL days (and at least one), else null: from then on it is not shown. */
-export function daysText(days: number): string | null {
-  return days >= 1 && days < DAYS_GOAL ? `${days} / ${DAYS_GOAL}` : null;
+/** The pooled sessions' setup marks: whether any was played without raw input. */
+export function poolMarks(pooled: readonly { raw: boolean }[]): PoolMarks {
+  return { rawOff: pooled.some((s) => s.raw === false) };
 }

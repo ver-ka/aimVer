@@ -457,14 +457,11 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .fd-quit { margin-top: 14px; font: inherit; font-size: 12px; color: var(--overlay-dim, var(--dim)); background: none; border: 0; cursor: pointer; }
 .fd-quit:hover { color: var(--overlay-fg, var(--fg)); }
 .fd-quit:disabled { opacity: 0.5; cursor: default; }
-/* The setup marks: raw on in the label style, raw off in the warning token; days and early dim. */
+/* The setup marks: raw on in the label style, raw off in the warning token. */
 .fd-raw { color: var(--dim); font-size: 14px; }
 .fd-raw.fd-warn { color: var(--yellow); }
-.fd-stat b.fd-dim { color: var(--dim); }
-.fd-mark-early { color: var(--dim); font-size: 20px; }
 .fd-mark-raw { color: var(--yellow); font-size: 20px; }
 .fd .rv-head .fd-tail { display: flex; gap: 16px; align-items: baseline; margin-left: auto; }
-.fd-tail .fd-dim { color: var(--dim); font-size: 15px; white-space: nowrap; }
 .fd .rv-head .fd-tail .rv-len { margin-left: 0; white-space: nowrap; }
 /* The turn check: its actions' keys at the bottom centre over the arena, its pause's buttons, no match's links. */
 .fd-checkkeys {

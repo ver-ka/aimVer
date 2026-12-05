@@ -105,7 +105,7 @@ test('finder turn check and no match', async ({ page }) => {
   await shoot(page, 'finder-nomatch');
 });
 
-test('finder result early and raw off', async ({ page }) => {
+test('finder result raw off', async ({ page }) => {
   const s = scriptSession(PLAYERS.found);
   await withSettings(page, { gameId: 'valorant' });
   await page.goto(`${URL}&raw=0`);
@@ -113,8 +113,8 @@ test('finder result early and raw off', async ({ page }) => {
   await page.getByTestId('finder-go').click();
   await expect(page.getByTestId('finder-result')).toHaveAttribute('data-state', 'found', { timeout: 20000 });
   await page.waitForTimeout(200);
-  await shoot(page, 'finder-result-early-rawoff');
-  // The start screen after that lock: raw off, days 1 / 3.
+  await shoot(page, 'finder-result-rawoff');
+  // The start screen after that lock: raw off.
   await expect.poll(async () => (await savedFinder(page)).sessions.length).toBe(1);
   await page.goto(`${URL}&raw=0`);
   await expect(page.getByTestId('finder-raw')).toHaveText('raw off');

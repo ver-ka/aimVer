@@ -2,10 +2,10 @@ import { expect, test, type Page } from '@playwright/test';
 import { fmtCm, roundCm } from '../src/finder';
 import { DEFAULT_SETTINGS, FINDER_CHECK_KEY } from '../src/store';
 import { noSentences } from './helpers';
-import { PLAYERS, URL, drive, savedFinder, scriptSession, settingsOnce, withSettings } from './finder-script';
+import { PLAYERS, SEED, URL, drive, savedFinder, scriptSession, settingsOnce, withSettings } from './finder-script';
 
-// The finder's setup check and days: the raw input mark, the turn check before the first session and
-// after a settings change (test mode pre-passes it; `tc=1` turns it on), and days n / 3 with early.
+// The finder's setup check and pooling: the raw input mark, the turn check before the first session and
+// after a settings change (test mode pre-passes it; `tc=1` turns it on), and sessions pooling by dpi and game.
 
 /** The turn check draws its action keys as caps. */
 const KEY_CAPS = ['N', 'S', 'R'];
@@ -289,34 +289,42 @@ test('the check ignores chords and held keys, and a key read just after match ca
   expect(await lockState(page)).toEqual({ locks: 1, locked: true });
 });
 
-test('a first result shows days 1 / 3 and early beside its state; the start screen shows days 1 / 3, and none from three days', async ({ page }) => {
+test('a first result is final: no days, no early, on the result and the start screen', async ({ page }) => {
   const s = scriptSession(PLAYERS.flat);
   await withSettings(page);
   await page.goto(URL);
   await expect(page.getByTestId('finder-go')).toBeEnabled();
-  // No session yet: no days.
   await expect(page.getByTestId('finder-days')).toHaveCount(0);
   await drive(page, s.steps);
   await go(page);
   // Test mode pre-passes the turn check: straight to the session.
   await expectSession(page);
   await expect(page.getByTestId('finder-result')).toHaveAttribute('data-state', 'flat', { timeout: 20000 });
-  await expect(page.getByTestId('finder-early')).toHaveText('early');
-  await expect(page.getByTestId('finder-days')).toHaveText('days 1 / 3');
-  await expect(page.getByTestId('finder-early')).toHaveCSS('color', 'rgb(127, 132, 142)');
-  await expect(page.getByTestId('finder-days')).toHaveCSS('color', 'rgb(127, 132, 142)');
+  await expect(page.getByTestId('finder-early')).toHaveCount(0);
+  await expect(page.getByTestId('finder-days')).toHaveCount(0);
   await expect(page.getByTestId('finder-rawoff')).toHaveCount(0);
-  // Nothing else changes: use is still offered.
+  // Nothing is held back: use is offered after the first session.
   await expect(page.getByTestId('finder-use')).toBeVisible();
   await noSentences(page, 'finder-result');
   await expect.poll(async () => (await savedFinder(page)).sessions.length).toBe(1);
 
   await page.goto(URL);
   await expect(page.getByTestId('finder-sessions')).toHaveText('1');
-  await expect(page.getByTestId('finder-days')).toHaveText('1 / 3');
+  await expect(page.getByTestId('finder-estimate')).not.toHaveText('-');
+  await expect(page.getByTestId('finder-days')).toHaveCount(0);
+  await expect(page.getByTestId('finder-early')).toHaveCount(0);
   await noSentences(page, 'finder-start');
+});
 
-  // Copies of the session on the two days before: three days pooled, no days shown.
+test('a session at another dpi does not pool', async ({ page }) => {
+  const first = scriptSession(PLAYERS.flat);
+  await withSettings(page);
+  await page.goto(URL);
+  await drive(page, first.steps);
+  await go(page);
+  await expect(page.getByTestId('finder-result')).toBeVisible({ timeout: 20000 });
+  await expect.poll(async () => (await savedFinder(page)).sessions.length).toBe(1);
+  // The stored session was played at another dpi than the settings now have.
   await page.evaluate(
     () =>
       new Promise<void>((resolve, reject) => {
@@ -328,11 +336,7 @@ test('a first result shows days 1 / 3 and early beside its state; the start scre
           const store = tx.objectStore('sessions');
           const all = store.getAll();
           all.onsuccess = () => {
-            const s = all.result[0];
-            for (const back of [1, 2]) {
-              const at = new Date(new Date(s.at).getTime() - back * 86400000);
-              store.put({ ...s, id: `${s.id}-${back}`, at: at.toISOString() });
-            }
+            for (const s of all.result) store.put({ ...s, dpi: 1600 });
           };
           tx.oncomplete = () => {
             db.close();
@@ -342,10 +346,17 @@ test('a first result shows days 1 / 3 and early beside its state; the start scre
         };
       }),
   );
+  // Played at the default settings: the other session is stored but not pooled, so the plan starts afresh
+  // (the seed follows the stored count).
+  const second = scriptSession(PLAYERS.flat, null, SEED + 1);
   await page.goto(URL);
-  await expect(page.getByTestId('finder-sessions')).toHaveText('3');
-  await expect(page.getByTestId('finder-estimate')).not.toHaveText('-');
-  await expect(page.getByTestId('finder-days')).toHaveCount(0);
+  await expect(page.getByTestId('finder-sessions')).toHaveText('1');
+  await expect(page.getByTestId('finder-estimate')).toHaveText('-');
+  await drive(page, second.steps);
+  await go(page);
+  await expect(page.getByTestId('finder-result')).toBeVisible({ timeout: 20000 });
+  await expect(page.getByTestId('finder-pooled')).toHaveText('pooled 1');
+  await expect.poll(async () => (await savedFinder(page)).sessions.length).toBe(2);
 });
 
 test('the start screen shows no raw mark before any lock, then the last real result, kept across loads and pages, and updated by each lock', async ({ page }) => {
@@ -366,7 +377,7 @@ test('the start screen shows no raw mark before any lock, then the last real res
   await expect(page.getByTestId('overlay')).toBeHidden();
   await page.goto(URL);
   await expect(page.getByTestId('finder-raw')).toHaveText('raw off');
-  await expect(page.getByTestId('finder-raw')).toHaveCSS('color', 'rgb(229, 192, 123)');
+  await expect(page.getByTestId('finder-raw')).toHaveCSS('color', 'rgb(168, 119, 8)');
   await noSentences(page, 'finder-start');
   // The next lock here, with raw input, turns it back on.
   await go(page);
@@ -382,11 +393,11 @@ test('without raw input the start screen shows raw off, and a result pooling the
   await go(page);
   await expect(page.getByTestId('finder-result')).toHaveAttribute('data-state', 'flat', { timeout: 20000 });
   await expect(page.getByTestId('finder-rawoff')).toHaveText('raw off');
-  await expect(page.getByTestId('finder-rawoff')).toHaveCSS('color', 'rgb(229, 192, 123)');
+  await expect(page.getByTestId('finder-rawoff')).toHaveCSS('color', 'rgb(168, 119, 8)');
   await noSentences(page, 'finder-result');
   await expect.poll(async () => (await savedFinder(page)).sessions.length).toBe(1);
   // The start screen then shows the lock's real result.
   await page.goto(`${URL}&raw=0`);
   await expect(page.getByTestId('finder-raw')).toHaveText('raw off');
-  await expect(page.getByTestId('finder-raw')).toHaveCSS('color', 'rgb(229, 192, 123)');
+  await expect(page.getByTestId('finder-raw')).toHaveCSS('color', 'rgb(168, 119, 8)');
 });

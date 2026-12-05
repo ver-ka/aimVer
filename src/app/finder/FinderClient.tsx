@@ -10,10 +10,10 @@ import {
   blockConfig,
   blockLabel,
   checkDue,
-  distinctDays,
   newProgress,
   nextPlan,
   planFor,
+  poolKeyOf,
   pooledSessions,
   resultView,
   startView,
@@ -153,7 +153,10 @@ export default function FinderClient() {
     };
   }, []);
 
-  const pooled = useMemo(() => (sessions ? pooledSessions(sessions) : []), [sessions]);
+  // Sessions pool only at the current mouse's dpi and game.
+  const dpi = settings ? activeMouse(settings).dpi : null;
+  const gameId = settings?.gameId ?? null;
+  const pooled = useMemo(() => (sessions && dpi !== null ? pooledSessions(sessions, poolKeyOf({ dpi, gameId })) : []), [sessions, dpi, gameId]);
   // The list as it stands when a session ends, whatever render its callbacks came from.
   const sessionsRef = useRef<FinderSession[] | null>(null);
   useEffect(() => {
@@ -174,7 +177,7 @@ export default function FinderClient() {
     const meta = { id: crypto.randomUUID(), at: new Date().toISOString(), mouseId: mouse.id, dpi: mouse.dpi, gameId: s.gameId };
     const r = computeResult(progress, meta, currentSessions(before));
     if (!r) {
-      setShown({ est: null, rows: [], sessions: 0, ctx: playerOf(s), marks: { days: 0, rawOff: false } });
+      setShown({ est: null, rows: [], sessions: 0, ctx: playerOf(s), marks: { rawOff: false } });
       return;
     }
     setShown({ est: r.est, rows: r.rows, sessions: r.pooled, ctx: playerOf(s), marks: r.marks });
@@ -512,7 +515,6 @@ export default function FinderClient() {
           playerOf(settings),
           currentSessions(sessions).length,
           pooled.length > 0 ? pooled[pooled.length - 1].result : null,
-          distinctDays(pooled),
           lastRaw,
         )
       : null;
