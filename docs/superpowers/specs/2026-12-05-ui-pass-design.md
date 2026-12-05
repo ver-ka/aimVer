@@ -240,6 +240,24 @@ The values are checked on the simulator before they are kept (Decisions: rolling
 
 ## As built
 
+### Carried items (Task 13a, 2026-12-05)
+
+- **Palette.** `--dim` is #8394ad (ice, was #7587a3) and #5a697f (frost, was #64748d), so information in it clears 4.5:1 on `--bg`, `--bg2` and `--bg3` in both palettes (ice 5.16 / 5.59 / 4.61, frost 5.00 / 4.60 / 5.33). `--line` is unchanged. It draws decorative rules and the outlines of text buttons, which WCAG 1.4.11 exempts. The HUD over a light sky also uses ice `--line` as label ink, so raising it would hurt those labels. A new token, `--edge` (ice #647797, frost #73869b), is at least 3:1 on all three backgrounds. It borders the controls whose edge is the affordance: text inputs, selects, colour wells and option cards.
+- **Layout.** body is a flex column at least the viewport tall, and a regular page's `main` grows to fill it. On a short page the footer sits at the bottom of the screen, which replaces the per-page `min-height: calc(100vh - 160px)` guesses. Settings is one centred 764 px column: the tabs and every panel share its edges, and fields keep their 360 px.
+- **Controls.** A pressed `theme` toggle uses the one selected look: filled `--bg3`, a `--blue` border and `--hi` ink. The mouse radiogroup moves with the arrow keys (roving tabindex, wrapping). At 600 px and below, a mouse card gives the name the card's width and puts dpi and remove under it.
+- **Finder.**
+  - A history row shows the session's own stored cm/360, flat results included, so a `use` changes no row.
+  - The dashboard's `in use` comes from the settings alone and reads in `--dim`, so `new session` is the page's only blue action.
+  - The x axis stays the session number, so another setup's session keeps its gap. The axis numbers only the sessions that have a point, at least 24 px apart, and always marks the newest.
+  - A lone point draws its range as a 14 px bar; its dot is 9 px.
+- **Empty states (line 221).** One empty-state style, `.state-empty`, at two weights. In a list's place (history's `no runs` and `no presets`) it is the quiet 14 px `--dim` row, at a row's size. The leaderboard's empty board is the page's whole answer, so its `no scores` takes `--fg` at the section labels' 16 px in the 72 px panel; the small dim label read as a glitch there. The 28 px `.state` heading stays for a page's own state (not found, offline).
+- **No list shows `no sessions`.** The finder dashboard follows line 201: empty means the hero shows `-`, with no graph and no history, and `new session` stands alone.
+- **Home.** The custom card counts the presets /custom lists, built-ins included. The week strip's placements and new bests take the cards' deepened frost gold and bronze.
+- **Stills.**
+  - flicks, precision, finder, tracking and custom were recomposed and drawn again. Their targets keep to the middle and the right of a card, clear of its title, figures, units, rank and start link at 1440 and 390; e2e/home.spec.ts reads the files under the real card text.
+  - custom's back-wall outline is now out of frame on both sides.
+  - gridshot is unchanged. At 390 its lower left target sits behind `points` and `start`. No framing of its L (fov 18 to 26) clears the text there without the wall's edge running down the card's side.
+
 ### Rolling weights (Task 9, 2026-12-05)
 
 **Kept: `SESSION_DECAY` = 1, `POOLED_SESSIONS` = 5, today's rolling window: the newest 5 sessions of the same key, weighted equally.** No decay passed both bars, and neither did the larger pool. The pre-registered fallback, decay 1 over 8, fails stationary covered at session 6: 0.696 against today's 0.753, with a slack of 0.02. Adopt covered at session 6 is lower too, 0.662 against 0.704. Its point estimate gains a little (rms 0.160 against 0.178), but a range that covers the truth less often is the worse trade for players. The controller ruled on 2026-12-05 to keep newest-5 equal weights, which passes every bar by construction. This departs from Decision A (0.8, pool 8) and from the fallback the spec names. The code for rolling weights stays in place (`sessionWeights`, `estimate(..., { decay })`, `FinderEstimate.sessionWeights`, `SimOptions.decay` / `pooled` / `adopt`), so a later decay or pool is one constant plus a new pre-registered run. `src/finder/rolling.long.test.ts` asserts that every decay and the 1/8 pool fail a bar, and that the exported constants are the rule's pick.
