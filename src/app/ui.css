@@ -586,13 +586,13 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .ac-file.off { opacity: 0.5; cursor: default; }
 .ac-file-in { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
 .ac-file:has(.ac-file-in:focus-visible) { outline: 1px solid var(--blue); outline-offset: 2px; }
-.ac-save { display: flex; align-items: center; gap: 16px; margin-top: 10px; padding-top: 18px; border-top: 1px solid var(--line); }
-.ac-acts { justify-self: stretch; max-width: 720px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; padding: 0 20px; }
-.ac-act { display: flex; align-items: center; gap: 10px; }
 .ac-av-row { display: flex; align-items: center; gap: 16px; padding-bottom: 12px; }
 .ac-av-acts { padding-bottom: 0; }
 .ac-file.btn:hover { border-color: var(--dim); color: var(--hi); }
 .ac-file.btn.off:hover { border-color: var(--line); color: var(--fg); }
+.ac-save { display: flex; align-items: center; gap: 16px; margin-top: 10px; padding-top: 18px; border-top: 1px solid var(--line); }
+.ac-acts { justify-self: stretch; max-width: 720px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; padding: 0 20px; }
+.ac-act { display: flex; align-items: center; gap: 10px; }
 .ac-out { margin-left: auto; }
 .ac-danger { color: var(--red); }
 .ac-danger.on { color: var(--bg); background: var(--red); border-color: var(--red); }
@@ -650,18 +650,17 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .pf-place b { font-size: 44px; line-height: 1; font-weight: 500; color: var(--hi); font-variant-numeric: tabular-nums; white-space: nowrap; }
 /*
  * The banner: behind the hero, bled to the card's edges, under a scrim that darkens towards the foot.
- * The handle and the numbers each sit on a panel of the card's colour (blurred behind), so their text
+ * The handle and the numbers each sit on a solid panel of the card's colour, so their text
  * reads on any banner; the avatar wears a ring of the card's colour.
  */
 /* drawn a little wider than the card and shifted, so the drawing's middle falls between the handle's panel and the numbers' */
 .pf-banner { position: absolute; inset: -28px -32px -24px; z-index: -2; border-radius: 10px 10px 0 0; background-size: 118% auto; background-position: 88% 45%; }
 .pf-banner::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(to bottom, color-mix(in srgb, var(--bg2) 10%, transparent), color-mix(in srgb, var(--bg2) 45%, transparent) 75%, color-mix(in srgb, var(--bg2) 90%, transparent)); }
-/* a player's own image: the whole strip, cropped to fill, under the same scrim; it may be any picture, white included, so the panels are solid */
+/* a player's own image: the whole strip, cropped to fill, under the same scrim; it may be any picture, white included */
 .pf-banner-own { overflow: hidden; background: var(--bg); }
 .pf-banner-own img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.pf-has-banner.pf-own-banner :is(.pf-who, .pf-nums)::before { background: var(--bg2); }
 .pf-has-banner :is(.pf-who, .pf-nums) { position: relative; }
-.pf-has-banner :is(.pf-who, .pf-nums)::before { content: ''; position: absolute; inset: -12px -14px; z-index: -1; border-radius: 10px; background: color-mix(in srgb, var(--bg2) 95%, transparent); backdrop-filter: blur(12px); }
+.pf-has-banner :is(.pf-who, .pf-nums)::before { content: ''; position: absolute; inset: -12px -14px; z-index: -1; border-radius: 10px; background: var(--bg2); }
 .pf-has-banner .pf-id > .av { box-shadow: 0 0 0 4px var(--bg2); }
 .pf-about { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 32px; margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }
 .pf-bio { margin: 0; color: var(--fg); font-size: 15px; overflow-wrap: anywhere; }
@@ -913,6 +912,9 @@ td.lb-date { color: var(--fg); }
 .mode .rank.rk-1, .pf-rank.rk-1, .pf-place b.rk-1, .wk-places b.rk-1, .lb-r1 td.lb-rank, .rv-rank.rk-1 { color: var(--yellow); }
 .mode .rank.rk-2, .pf-rank.rk-2, .pf-place b.rk-2, .wk-places b.rk-2, .lb-r2 td.lb-rank, .rv-rank.rk-2 { color: var(--silver); }
 .mode .rank.rk-3, .pf-rank.rk-3, .pf-place b.rk-3, .wk-places b.rk-3, .lb-r3 td.lb-rank, .rv-rank.rk-3 { color: var(--orange); }
+/* frost: the head's big placement in gold or bronze, deepened towards the ink so it clears 4.5:1 on the card */
+[data-mode='light'] .pf-place b.rk-1 { color: color-mix(in srgb, var(--yellow) 70%, var(--hi)); }
+[data-mode='light'] .pf-place b.rk-3 { color: color-mix(in srgb, var(--orange) 70%, var(--hi)); }
 
 /* The privacy page (app/privacy/page.tsx): the one page of sentences, in a quiet reading column. */
 .pv { max-width: 680px; }

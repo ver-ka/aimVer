@@ -321,8 +321,10 @@ test.describe('profile', () => {
     heights.skeleton.forEach((h, i) => expect(Math.abs(h - heights.none[i]), `skeleton at ${[1440, 390][i]}`).toBeLessThan(1));
   });
 
-  test('banner: the head\'s text reads on every banner, at 1440 and 390', async ({ page }) => {
+  for (const mode of ['dark', 'light'] as const) {
+  test(`banner: the head\'s text reads on every banner, at 1440 and 390, in ${mode} mode`, async ({ page }) => {
     test.setTimeout(120_000);
+    await page.addInitScript((m) => localStorage.setItem('aimver.mode', m), mode);
     const state = fixture();
     const who = withBanners(state);
     await useFake(page, state);
@@ -338,13 +340,14 @@ test.describe('profile', () => {
         worst[`${id} ${w}`] = await heroContrast(page);
       }
     }
-    if (process.env.SCREENS) fs.writeFileSync(path.join(process.env.SCREENS, 'banner-contrast.json'), JSON.stringify(worst, null, 1));
+    if (process.env.SCREENS) fs.writeFileSync(path.join(process.env.SCREENS, `banner-contrast-${mode}.json`), JSON.stringify(worst, null, 1));
     for (const [k, c] of Object.entries(worst)) {
       expect(c.figures, `${k} figures`).toBeGreaterThanOrEqual(4.5);
       // The labels' grey (--dim) reads at 4.1 on the plain card; on a banner at least 3.7, as on the page's background.
       expect(c.labels, `${k} labels`).toBeGreaterThanOrEqual(3.7);
     }
   });
+}
 
   test('custom banner: the player\'s image across the head, cropped to fill, decorative; the head keeps its height and its text reads', async ({ page }) => {
     const dusk = await drawnImage(page, 'image/webp');
