@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "e2e": "playwright test",
+    "e2e:engines": "playwright test -c playwright.engines.config.ts",
     "banner:hide": "node scripts/banner.mts hide",
     "banner:unhide": "node scripts/banner.mts unhide"
   },

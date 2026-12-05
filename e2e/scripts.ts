@@ -21,7 +21,7 @@ export function countsTo(aim: Aim, target: Target, k: number): [dx: number, dy: 
 }
 
 /** Counts that bring the mirror's aim to (yaw, pitch), applied to the mirror at t. */
-function moveTo(run: Run, evs: Ev[], t: number, yaw: number, pitch: number): void {
+export function moveTo(run: Run, evs: Ev[], t: number, yaw: number, pitch: number): void {
   const dx = Math.round(-(yaw - run.aim.yaw) / K);
   const dy = Math.round(-(pitch - run.aim.pitch) / K);
   run.move(t, dx, dy);
