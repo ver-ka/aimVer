@@ -36,7 +36,7 @@ export function PresetRow({
         {editable &&
           (asking ? (
             <>
-              <span className="ask">delete?</span>
+              <span className="ask" data-testid="preset-ask">delete</span>
               <button type="button" className="btn" onClick={onDelete}>yes</button>
               <button type="button" className="btn" onClick={() => setAsking(false)}>no</button>
             </>

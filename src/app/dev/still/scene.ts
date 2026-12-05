@@ -67,13 +67,14 @@ const finderBlock = () => new FinderBlock(blockConfig(SEED, DEG_PER_COUNT));
 
 export function stillScene(name: StillName): StillScene {
   switch (name) {
-    // One hit in: the three targets make an L on the grid's cells (at the start they stand in a line).
-    // At 390 its lower left target is behind the card's unit and start link: no framing of the L keeps
-    // clear of the text there without the wall's edge running down the card's side.
+    // Fifty-four hits in, the three targets stand in the grid's right column: framed down the card's
+    // right, between the text and the rank, at 1440 and at 390 (an L of three, as one hit in, cannot
+    // clear the text at 390 without the wall's edge running down the card's side).
     case 'gridshot':
-      return { targets: play(run('gridshot'), 1), aim: { yaw: -1.5, pitch: 2.5 }, fov: 18 };
+      return { targets: play(run('gridshot'), 54), aim: { yaw: -2.1, pitch: 0.5 }, fov: 20 };
     // The drill's two places at once: the centre target, low on the right under the rank, and its
-    // fourth outer target, a flick up and to the left.
+    // fourth outer target, a flick up and to the left. No closer: under fov 22 the back wall's left
+    // edge runs down the card's left side at 390.
     case 'flicks':
       return { targets: [...play(run('flicks'), 0), ...play(run('flicks'), 7)], aim: { yaw: 10.6, pitch: 5 }, fov: 22 };
     // Twenty-four hits in, three of the six small targets stand apart in the middle of the arena: close

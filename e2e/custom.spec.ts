@@ -3,7 +3,7 @@ import { BUILTIN_PRESETS, MAX_PRESETS, encodePreset, type Preset } from '../src/
 import { labelCaseOk } from '../src/app/copy';
 import { clustersFieldMax, newPreset } from '../src/app/custom/logic';
 import { DEFAULT_PARAMS, type ClustersParams } from '../src/sim';
-import { firstStepHits, pastLockGuard } from './helpers';
+import { firstStepHits, paletteColour, pastLockGuard } from './helpers';
 
 const PRESETS_KEY = 'aimver.presets.v1';
 /** A number as the editor's fields show it. */
@@ -26,9 +26,9 @@ async function newOne(page: Page): Promise<string> {
 async function noSentences(page: Page): Promise<void> {
   const main = page.locator('main');
   const text = await main.innerText();
-  // a full stop may only sit inside a number; the one question mark allowed is the literal `delete?`
-  expect(text.replace(/delete\?/g, '')).not.toMatch(/\.(?!\d)|!|\?|;/);
-  expect(labelCaseOk(text.replace(/delete\?/g, ''), [])).toBe(true);
+  // a full stop may only sit inside a number
+  expect(text).not.toMatch(/\.(?!\d)|!|\?|;/);
+  expect(labelCaseOk(text, [])).toBe(true);
   await expect(main.locator('[title]')).toHaveCount(0);
   const hidden = await main
     .locator('[placeholder], [aria-label]')
@@ -285,7 +285,7 @@ test('copy code then paste code creates an equal preset; bad codes mark the fiel
     await page.getByTestId('code').fill(bad);
     await page.getByRole('button', { name: 'import' }).click();
     await expect(page.getByTestId('code')).toHaveAttribute('aria-invalid', 'true');
-    await expect(page.getByTestId('code')).toHaveCSS('border-top-color', 'rgb(224, 108, 117)');
+    await expect(page.getByTestId('code')).toHaveCSS('border-top-color', await paletteColour(page, '--red'));
     await expect(page.getByTestId('preset-row')).toHaveCount(4);
     await expect(page).toHaveURL(/\/custom$/);
     await noSentences(page); // no message appears with the red outline
@@ -388,7 +388,9 @@ test('play a custom preset to a result, see its best, edit a step to clear it, r
 
   const r = row(page, 'renamed');
   await r.getByRole('button', { name: 'delete', exact: true }).click();
-  await expect(r.getByText('delete?')).toBeVisible();
+  // asked as the finder's reset asks: the label in red, then yes and no (no question mark)
+  await expect(r.getByTestId('preset-ask')).toHaveText('delete');
+  await expect(r.getByTestId('preset-ask')).toHaveCSS('color', await paletteColour(page, '--red'));
   await noSentences(page);
   await r.getByRole('button', { name: 'no' }).click();
   await expect(page.getByTestId('preset-row')).toHaveCount(4);

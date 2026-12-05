@@ -192,3 +192,25 @@ test('selectable cards are checked', async ({ page }) => {
   await expect(other.locator('.opt-check')).toBeVisible();
   await expect(picker.getByTestId('banner-podium').locator('.opt-check')).toBeHidden();
 });
+
+test('a placeholder, a field\'s only label, reads in the labels\' --dim in both modes', async ({ page }) => {
+  for (const mode of ['dark', 'light']) {
+    await page.addInitScript((m) => localStorage.setItem('aimver.mode', m), mode);
+    for (const [url, testId] of [
+      ['/settings?tab=mouse', 'new-name'],
+      ['/settings?tab=mouse', 'new-dpi'],
+    ] as const) {
+      await page.goto(url);
+      const field = page.getByTestId(testId);
+      await expect(field).toHaveAttribute('placeholder', /.+/);
+      const shown = await field.evaluate((e) => {
+        const p = getComputedStyle(e, '::placeholder');
+        return { color: p.color, opacity: p.opacity };
+      });
+      expect(shown).toEqual({ color: await paletteColour(page, '--dim'), opacity: '1' });
+    }
+  }
+  await page.goto('/custom');
+  const code = page.getByPlaceholder('paste code');
+  expect(await code.evaluate((e) => getComputedStyle(e, '::placeholder').color)).toBe(await paletteColour(page, '--dim'));
+});

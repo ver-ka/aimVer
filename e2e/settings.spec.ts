@@ -53,6 +53,42 @@ test('the crosshair preview follows the colour', async ({ page }) => {
   expect(await fills()).not.toContain('#98c379');
 });
 
+test('the crosshair\'s parts are groups: each toggle a head over a rule, its numbers indented under it in short fields, at 1440 and 390', async ({ page }) => {
+  const groups = { inner: ['length', 'thickness', 'offset', 'opacity'], dot: ['size', 'opacity'], outline: ['thickness', 'opacity'] } as const;
+  /** The box of a field's own label text (its first text node). */
+  const labelText = (field: import('@playwright/test').Locator) =>
+    field.evaluate((e) => {
+      const r = document.createRange();
+      r.selectNodeContents(e.firstChild!);
+      const b = r.getBoundingClientRect();
+      return { x: b.x, mid: b.y + b.height / 2 };
+    });
+  const mid = (b: { y: number; height: number }) => b.y + b.height / 2;
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/settings?tab=crosshair');
+    const panel = page.getByTestId('crosshair-panel');
+    for (const [part, keys] of Object.entries(groups)) {
+      const head = panel.locator('.field').filter({ has: page.getByTestId(`${part}-on`) });
+      const box = (await page.getByTestId(`${part}-on`).boundingBox())!;
+      const headText = await labelText(head);
+      // the head: a rule above it, its checkbox on its label's line
+      expect(await head.evaluate((e) => getComputedStyle(e).borderTopStyle)).toBe('solid');
+      expect(Math.abs(mid(box) - headText.mid)).toBeLessThanOrEqual(4);
+      for (const key of keys) {
+        const input = page.getByTestId(`${part}-${key}`);
+        const ib = (await input.boundingBox())!;
+        const text = await labelText(panel.locator('label.field').filter({ has: input }));
+        // indented under the head, the input in the checkbox's column beside its label, and short
+        expect(text.x - headText.x).toBeGreaterThanOrEqual(12);
+        expect(Math.abs(ib.x - box.x)).toBeLessThanOrEqual(6);
+        expect(Math.abs(mid(ib) - text.mid)).toBeLessThanOrEqual(4);
+        expect(ib.width).toBeLessThanOrEqual(96);
+      }
+    }
+  }
+});
+
 test('a fixed-fov game has no fov field', async ({ page }) => {
   await page.goto('/settings?tab=sens');
   await expect(page.getByTestId('fov')).toBeVisible();

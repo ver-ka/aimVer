@@ -2,9 +2,10 @@
 /* The play stage keeps the dark palette in either mode: its HUD sits over the arena, not the page. */
 [data-sky] {
   /*
-   * Ice: the dark mode, and the default. In both palettes --dim (labels) clears 4.5:1 on --bg, --bg2
-   * and --bg3; --edge, a control's own boundary (a field, a selectable card), clears 3:1 on each; --line
-   * is the quiet rule between parts and a text button's outline, decoration rather than a boundary.
+   * Ice: the dark mode, and the default. In both palettes --dim (labels) and every accent clear 4.5:1
+   * as text on --bg, --bg2 and --bg3; --edge, a control's own boundary (a field, a selectable card),
+   * clears 3:1 on each; --line is the quiet rule between parts and a text button's outline, decoration
+   * rather than a boundary.
    */
   color-scheme: dark;
   --bg: #1b2230;
@@ -17,7 +18,7 @@
   --hi: #e6f1fb;
   /* The podium's second place: a cool grey between --fg and --hi, apart from both. */
   --silver: #c3d0df;
-  --red: #e06c75;
+  --red: #e0717a;
   --green: #98c379;
   --yellow: #e5c07b;
   --blue: #5cc2ff;
@@ -38,13 +39,14 @@
   --dim: #5a697f;
   --hi: #0d1b33;
   --silver: #56657d;
-  --red: #cc3d4a;
-  --green: #3d8a2c;
-  --yellow: #a87708;
-  --blue: #1f84dc;
-  --purple: #9447be;
-  --cyan: #18808f;
-  --orange: #b9631a;
+  /* the accents, deepened towards --hi in their own hue: each clears 4.5:1 as text on --bg, --bg2 and --bg3 */
+  --red: #b93a48;
+  --green: #34752d;
+  --yellow: #846212;
+  --blue: #1a6ab2;
+  --purple: #8f45b8;
+  --cyan: #167282;
+  --orange: #9a561f;
 }
 
 /* The light mode's play stage: the dark palette again, as above (this rule outranks the one before). */
@@ -59,7 +61,7 @@
   --dim: #8394ad;
   --hi: #e6f1fb;
   --silver: #c3d0df;
-  --red: #e06c75;
+  --red: #e0717a;
   --green: #98c379;
   --yellow: #e5c07b;
   --blue: #5cc2ff;

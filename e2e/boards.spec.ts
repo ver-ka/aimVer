@@ -186,13 +186,19 @@ test.describe('boards', () => {
     expect(topLabel(105, all.length)).toBeNull();
     await expect(pin).not.toContainText('top');
     await expect(pin.getByRole('link', { name: handleOf(state, own.userId), exact: true })).toBeVisible();
+    // It sticks to the screen's foot over the rows, so its cells are opaque: the rows never show through.
+    const fills = await pin.locator('td').evaluateAll((tds) => tds.map((td) => getComputedStyle(td).backgroundColor));
+    // no alpha: neither `rgba(...)` nor `color(srgb ... / a)`
+    for (const fill of fills) expect(fill).not.toMatch(/rgba|\/|transparent/);
+    const pinFill = fills[0];
 
     await page.getByTestId('lb-pager').getByRole('link', { name: 'next' }).click();
     await expect(rows(page).first().getByTestId('lb-rank')).toHaveText('101');
     await expect(pin).toHaveCount(0);
-    // On its page the own row is marked in place.
+    // On its page the own row is marked in place, in the pinned row's tint.
     await expect(page.locator('[data-testid="lb-row"].lb-me')).toHaveCount(1);
     await expect(page.locator('[data-testid="lb-row"].lb-me').getByTestId('lb-rank')).toHaveText('105');
+    expect(await page.locator('[data-testid="lb-row"].lb-me td').first().evaluate((td) => getComputedStyle(td).backgroundColor)).toBe(pinFill);
   });
 
   test('a top-10 player: in place on page 1, pinned with top n% on page 2 and past the last page', async ({ page }) => {

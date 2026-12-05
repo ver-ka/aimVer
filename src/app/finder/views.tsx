@@ -96,12 +96,12 @@ function Rows({ rows }: { rows: readonly SensRowView[] }) {
   );
 }
 
-/** `new session` (its plan where the result points) and `back` to the dashboard. */
-function NextBack({ next = true, onNext, onBack }: { next?: boolean; onNext: () => void; onBack: () => void }) {
+/** `new session` (its plan where the result points; the page's primary when `primary`) and `back` to the dashboard. */
+function NextBack({ next = true, primary = false, onNext, onBack }: { next?: boolean; primary?: boolean; onNext: () => void; onBack: () => void }) {
   return (
     <>
       {next && (
-        <button type="button" className="rv-restart" data-testid="finder-next" onClick={onNext}>
+        <button type="button" className={primary ? 'rv-restart fd-primary' : 'rv-restart'} data-testid="finder-next" onClick={onNext}>
           new session
         </button>
       )}
@@ -223,13 +223,14 @@ export function FinderResult(props: {
         </div>
         {v.rows.length > 0 && <Rows rows={v.rows} />}
       </div>
+      {/* One primary: `use` while it would change the settings, else `new session`. */}
       <div className="fd-ctl">
         {v.actions.use && (
-          <button type="button" className={props.used ? 'rv-restart fd-used' : 'rv-restart'} data-testid="finder-use" disabled={props.used} onClick={props.onUse}>
+          <button type="button" className={props.used ? 'rv-restart fd-used' : 'rv-restart fd-primary'} data-testid="finder-use" disabled={props.used} onClick={props.onUse}>
             use
           </button>
         )}
-        <NextBack next={v.actions.next} onNext={props.onNext} onBack={props.onBack} />
+        <NextBack next={v.actions.next} primary={!v.actions.use || props.used} onNext={props.onNext} onBack={props.onBack} />
         <Reset onReset={props.onReset} />
       </div>
     </main>

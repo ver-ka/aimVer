@@ -14,7 +14,7 @@ import { SESSION_HINT_KEY } from '../src/account/sessionHint';
 import { newPreset } from '../src/app/custom/logic';
 import { asPlayer, signedIn, useFake } from './account';
 import { PLAYERS, scriptSession } from './finder-script';
-import { noSentences, playScript } from './helpers';
+import { contrast, noSentences, playScript } from './helpers';
 import { playlistWithLogs, seedHistory, summary } from './history-seed';
 import { K, scriptFor } from './scripts';
 
@@ -201,16 +201,6 @@ test('the best three placements, podium coloured, each linking its board', async
   await expect(page).toHaveURL(new RegExp(`${boardHref(mine[0].board, 'all')}$`));
 });
 
-/** WCAG contrast of two computed `rgb(...)` colours. */
-function contrast(a: string, b: string): number {
-  const lum = (c: string) => {
-    const [r, g, bl] = c.match(/\d+(\.\d+)?/g)!.slice(0, 3).map((v) => Number(v) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
-    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
-  };
-  const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
-  return (x + 0.05) / (y + 0.05);
-}
-
 test('frost: the strip\'s podium placements and its new bests clear 4.5:1 on the strip', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('aimver.mode', 'light'));
   await useFake(page, asPlayer(fixtureState(FIXTURE_NOW), 'demo'));
@@ -357,8 +347,7 @@ test('the custom card counts the presets /custom lists and the playlists, and op
 test('at 1440 and 390 no still puts a target under its card\'s text, nor an outline along a card\'s edge', async ({ page }) => {
   // Each still file, drawn as the card draws it (cover, centred, on the padding box), read back pixel by
   // pixel: a target is red (r well over g); the arena's outline is blue (b well over r and over g; the grid is grey).
-  // Clusters is left out: its still is the whole first wave, behind everything on purpose; and gridshot
-  // at 390, whose L cannot clear the text there (src/app/dev/still/scene.ts).
+  // Clusters is left out: its still is the whole first wave, behind everything on purpose.
   await useFake(page, asPlayer(fixtureState(FIXTURE_NOW), 'demo'));
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
@@ -367,11 +356,11 @@ test('at 1440 and 390 no still puts a target under its card\'s text, nor an outl
     for (const d of ['gridshot', 'flicks', 'precision', 'tracking']) await expect(page.getByTestId(`rank-${d}`)).toBeVisible();
     // the bests read: every drill's figure, not its dash
     await expect.poll(() => page.locator('[data-testid="drill-card"] .n').allTextContents()).not.toContain('-');
-    const found = await page.locator(CARDS).evaluateAll(async (cards, phone) => {
+    const found = await page.locator(CARDS).evaluateAll(async (cards) => {
       const out: string[] = [];
       for (const card of cards) {
         const name = card.getAttribute('data-drill') ?? card.getAttribute('data-testid')!;
-        if (name === 'clusters' || (phone && name === 'gridshot')) continue;
+        if (name === 'clusters') continue;
         const src = /url\("?([^")]+)"?\)/.exec(getComputedStyle(card, '::before').backgroundImage)![1];
         const img = new Image();
         img.src = src;
@@ -417,7 +406,7 @@ test('at 1440 and 390 no still puts a target under its card\'s text, nor an outl
         }
       }
       return out;
-    }, width === 390);
+    });
     expect(found, `at ${width}`).toEqual([]);
   }
 });

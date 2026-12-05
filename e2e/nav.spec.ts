@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { asPlayer, fixture, useFake } from './account';
-import { noSentences } from './helpers';
+import { contrast, noSentences, paletteColour } from './helpers';
 
 test('the navbar: mark home, history, leaderboard, settings, then the account end', async ({ page }) => {
   await page.goto('/');
@@ -171,5 +171,22 @@ test('the toggle shows a keyboard focus ring in both modes', async ({ page }) =>
     const ring = await btn.evaluate((e) => ({ style: getComputedStyle(e).outlineStyle, width: getComputedStyle(e).outlineWidth }));
     expect(ring).toEqual({ style: 'solid', width: '1px' });
     await page.locator('nav.nav').screenshot({ path: `.superpowers/sdd/2026-12-05-ui-pass/t8b-shots/focus-${mode}.png` });
+  }
+});
+
+test('every text token reads at 4.5:1 or more on each page background, in both modes', async ({ page }) => {
+  // The labels, the ink and the accents (figures, sens, links, a selected tab, a warning, an error) as
+  // the browser computes them, on --bg, --bg2 and --bg3.
+  const inks = ['--fg', '--dim', '--hi', '--silver', '--red', '--green', '--yellow', '--blue', '--purple', '--cyan', '--orange'] as const;
+  for (const mode of ['dark', 'light']) {
+    await page.addInitScript((m) => localStorage.setItem('aimver.mode', m), mode);
+    await page.goto('/');
+    const grounds = [await paletteColour(page, '--bg'), await paletteColour(page, '--bg2'), await paletteColour(page, '--bg3')];
+    const low: string[] = [];
+    for (const ink of inks) {
+      const c = await paletteColour(page, ink);
+      for (const [i, g] of grounds.entries()) if (contrast(c, g) < 4.5) low.push(`${mode} ${ink} on bg${i ? i + 1 : ''}: ${contrast(c, g).toFixed(2)}`);
+    }
+    expect(low).toEqual([]);
   }
 });

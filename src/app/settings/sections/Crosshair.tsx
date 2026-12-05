@@ -42,7 +42,7 @@ export function CrosshairSection({ s }: { s: Settings }) {
     if (preview.current) mountCrosshair(preview.current, c);
   }, [c]);
   return (
-    <div className="panel">
+    <div className="panel crosshair" data-testid="crosshair-panel">
       <div ref={preview} className="preview" data-testid="preview" />
       <label className="field">
         color

@@ -59,6 +59,22 @@ test('empty history: tabs and dashes', async ({ page }) => {
   // in the list's place, at a row's size: quiet
   await expect(page.getByTestId('hist-empty')).toHaveCSS('color', await paletteColour(page, '--dim'));
   await expect(page.getByTestId('hist-empty')).toHaveCSS('font-size', '14px');
+  // and on the column's edge with the numbers, under the list's `recent` label, at 1440 and on a phone
+  const textLeft = (sel: string) =>
+    page.locator(sel).evaluate((e) => {
+      const r = document.createRange();
+      r.selectNodeContents(e);
+      return r.getBoundingClientRect().x;
+    });
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const label = width === 1440 ? '.hs-rowhead .hs-date' : '.hs-mobilelabel';
+    await expect(page.locator(label)).toBeVisible();
+    const edge = (await page.locator('.hs-top').boundingBox())!.x;
+    expect(Math.abs((await textLeft('[data-testid="hist-empty"]')) - edge)).toBeLessThan(1);
+    expect(Math.abs((await textLeft(label)) - edge)).toBeLessThan(1);
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
   await expect(page.getByTestId('hist-more')).toHaveCount(0);
   await tab(page, 'playlists').click();
   await expect(page.getByTestId('hist-best')).toHaveText('-');

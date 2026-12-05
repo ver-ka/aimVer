@@ -76,8 +76,16 @@ test('use sets cm/360 to the estimate', async ({ page }) => {
   const value = fmtCm(roundCm(s.expected!.cm360));
   expect(value).not.toBe('34.0');
   await expect(page.getByTestId('chip')).toContainText('34.0 cm/360');
+  // One primary: `use` in the blue, `new session` and `back` plain.
+  const [blue, dim, hi] = [await paletteColour(page, '--blue'), await paletteColour(page, '--dim'), await paletteColour(page, '--hi')];
+  await expect(page.getByTestId('finder-use')).toHaveCSS('color', blue);
+  await expect(page.getByTestId('finder-next')).toHaveCSS('color', hi);
+  await expect(page.getByTestId('finder-back')).toHaveCSS('color', hi);
   await page.getByTestId('finder-use').click();
   await expect(page.getByTestId('finder-use')).toBeDisabled();
+  // Used, it goes quiet and `new session` is the primary.
+  await expect(page.getByTestId('finder-use')).toHaveCSS('color', dim);
+  await expect(page.getByTestId('finder-next')).toHaveCSS('color', blue);
   await expect(page.getByTestId('chip')).toContainText(`${value} cm/360`);
   const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).cm360, SETTINGS_KEY);
   expect(stored).toBe(roundCm(s.expected!.cm360));
@@ -141,6 +149,9 @@ test('an edge result names its side and offers new session, which starts the shi
   await expect(page.getByTestId('finder-edge')).toHaveText('slower');
   await expect(page.getByTestId('finder-bound')).toHaveText(`>${fmtCm(s.expected!.testedMax)}`);
   await expect(page.getByTestId('finder-use')).toHaveCount(0);
+  // No `use` on an edge: `new session` is the primary.
+  await expect(page.getByTestId('finder-next')).toHaveCSS('color', await paletteColour(page, '--blue'));
+  await expect(page.getByTestId('finder-back')).toHaveCSS('color', await paletteColour(page, '--hi'));
   await noSentences(page, 'finder-result');
   await page.getByTestId('finder-next').click();
   await expect(arena(page)).toBeVisible();
@@ -350,9 +361,20 @@ test("another dpi's session lists dimmed and is not plotted", async ({ page }) =
   // the axis numbers the plotted sessions only: session 2 keeps its place as a gap, unnumbered
   await expect(page.getByTestId('finder-graph-session')).toHaveText(['1', '3']);
   await noSentences(page, 'finder-start');
-  // On a phone the rows bleed past the edge for their stripes; the history label stays on the edge with the others.
-  await page.setViewportSize({ width: 390, height: 844 });
+  // The rows bleed past the edge for their stripes; the history label, the rows' text and reset's word
+  // stay on the edge with the estimate's label, at 1440 and on a phone.
   const left = async (sel: string) => (await page.locator(sel).first().boundingBox())!.x;
-  await expect.poll(() => left('.fd-rhist')).toBe(await left('.fd-rn'));
-  expect(await left('.fd-rhist')).toBe(await left('.fd-est .rv-label'));
+  const word = () =>
+    page.getByTestId('finder-reset').evaluate((e) => {
+      const r = document.createRange();
+      r.selectNodeContents(e);
+      return r.getBoundingClientRect().x;
+    });
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const edge = await left('.fd-est .rv-label');
+    await expect.poll(() => left('.fd-rhist')).toBe(edge);
+    expect(await left('.fd-rn')).toBe(edge);
+    expect(Math.abs((await word()) - edge)).toBeLessThan(1);
+  }
 });
