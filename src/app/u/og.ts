@@ -38,13 +38,13 @@ export function ogModel(d: OgData): OgModel {
   };
 }
 
-const NOT_FOUND: Metadata = { title: 'not found · aimver' };
+const NOT_FOUND: Metadata = { title: 'not found · aimVer' };
 /** A read failed: no claim either way about the player, and no share tags. */
-const UNKNOWN: Metadata = { title: 'aimver' };
+const UNKNOWN: Metadata = { title: 'aimVer' };
 
 /**
- * The tags of /u/<raw>: a shown player's title, Open Graph and Twitter card; `not found · aimver` for
- * a malformed handle or no such player (never echoing the input); plain `aimver` when the read fails.
+ * The tags of /u/<raw>: a shown player's title, Open Graph and Twitter card; `not found · aimVer` for
+ * a malformed handle or no such player (never echoing the input); plain `aimVer` when the read fails.
  */
 export async function profileMetadata(raw: string, load: (handle: string) => Promise<OgData | null>): Promise<Metadata> {
   const handle = normaliseHandle(raw);
@@ -56,7 +56,7 @@ export async function profileMetadata(raw: string, load: (handle: string) => Pro
     return UNKNOWN;
   }
   if (data === null) return NOT_FOUND;
-  const title = `${data.handle} · aimver`;
+  const title = `${data.handle} · aimVer`;
   return {
     title,
     openGraph: { title, type: 'profile', url: `/u/${data.handle}` },

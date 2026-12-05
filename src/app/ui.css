@@ -121,7 +121,8 @@ html[data-session] .wk-slot:empty { height: 83px; margin: 0 0 16px; background: 
 .btn:hover { border-color: var(--dim); color: var(--hi); }
 /* a page's one primary action (custom's new): the blue ink and edge, as the finder's */
 .btn.primary { color: var(--blue); border-color: var(--blue); }
-.btn.primary:hover { color: var(--blue); background: color-mix(in srgb, var(--blue) 12%, var(--bg3)); }
+/* :enabled, so a disabled primary (custom's new at the preset cap) keeps .btn:disabled's look under the pointer */
+.btn.primary:enabled:hover { color: var(--blue); background: color-mix(in srgb, var(--blue) 12%, var(--bg3)); }
 .btns { display: flex; flex-wrap: wrap; gap: 8px; }
 .field input[type='checkbox'] { accent-color: var(--blue); justify-self: start; }
 /* The mouse picker: a card per mouse (check, name, dpi, remove), then the add row under a rule. */
@@ -532,7 +533,7 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .fd-foot > .fd-quiet:first-child { margin-left: -4px; }
 /* A result's one primary action (`use`, else `new session`): the dashboard's blue ink and edge. */
 .fd .rv-restart.fd-primary { color: var(--blue); border-color: var(--blue); }
-.fd .rv-restart.fd-primary:hover { background: color-mix(in srgb, var(--blue) 12%, var(--bg3)); }
+.fd .rv-restart.fd-primary:enabled:hover { background: color-mix(in srgb, var(--blue) 12%, var(--bg3)); }
 /* `in use` stays quiet beside the primary, on the dashboard and on a result: the quiet grey, not the action's blue. */
 .fd .rv-restart.fd-used { opacity: 1; color: var(--dim); background: transparent; border-color: var(--line); }
 .fd-quiet { font: inherit; font-size: 13px; color: var(--dim); background: none; border: 0; padding: 6px 4px; cursor: pointer; }
@@ -972,6 +973,8 @@ td.lb-cm { color: var(--orange); }
 td.lb-date { color: var(--fg); }
 .lb-me .lb-handle { color: var(--c, var(--blue)); }
 .lb-table tbody tr.lb-me td, .lb-table tfoot tr.lb-pin td { background: color-mix(in srgb, var(--c, var(--blue)) 12%, var(--bg)); }
+/* frost: a lighter tint, so the handle in the drill's colour and cm/360 in --orange keep 4.5:1 on it */
+[data-mode='light'] .lb-table tbody tr.lb-me td, [data-mode='light'] .lb-table tfoot tr.lb-pin td { background: color-mix(in srgb, var(--c, var(--blue)) 8%, var(--bg)); }
 /* the own row, pinned: in view at the bottom while the rows scroll, then resting under them */
 .lb-table tfoot td { border-top: 8px solid var(--bg); }
 .lb-table tfoot .lb-pin td { position: sticky; bottom: 0; }

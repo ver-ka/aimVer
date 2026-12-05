@@ -4,6 +4,8 @@ import { contrast, noSentences, paletteColour } from './helpers';
 
 test('the navbar: mark home, history, leaderboard, settings, then the account end', async ({ page }) => {
   await page.goto('/');
+  // the tab spells the brand as the wordmark does
+  await expect(page).toHaveTitle('aimVer');
   const nav = page.locator('nav.nav');
   // signed out with no backend there is no account end; the links start with these four
   await expect(nav.getByRole('link').filter({ hasNotText: /^sign in$/ })).toHaveText(['aimVer', 'history', 'leaderboard', 'settings']);
@@ -87,26 +89,27 @@ test('the sun and moon toggle flips the mode, persists, and syncs with the displ
   await page.goto('/');
   const html = page.locator('html');
   const nav = page.locator('nav.nav');
-  // pinned dark: a moon, and the button offers light
+  // one fixed name, `light mode`, pressed while the page is light: dark now, so not pressed
   await expect(html).not.toHaveAttribute('data-mode', 'light');
-  const toggle = nav.getByRole('button', { name: 'light mode' });
+  const toggle = nav.getByRole('button', { name: 'light mode', exact: true });
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   await expect(toggle).not.toHaveAttribute('title');
   await toggle.click();
   await expect(html).toHaveAttribute('data-mode', 'light');
-  await expect(nav.getByRole('button', { name: 'dark mode' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(nav.getByRole('button', { name: 'dark mode' })).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('aimver.mode'))).toBe('light');
   await page.reload();
   await expect(html).toHaveAttribute('data-mode', 'light');
-  await expect(nav.getByRole('button', { name: 'dark mode' })).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   // the display setting shows it, and changing it moves the toggle
   await page.goto('/settings');
   await page.getByRole('tab', { name: 'display' }).click();
   await expect(page.getByTestId('display-mode-light')).toHaveAttribute('aria-pressed', 'true');
   await page.getByTestId('display-mode-dark').click();
   await expect(html).not.toHaveAttribute('data-mode', 'light');
-  await expect(nav.getByRole('button', { name: 'light mode' })).toHaveAttribute('aria-pressed', 'false');
-  await nav.getByRole('button', { name: 'light mode' }).click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await toggle.click();
   await expect(page.getByTestId('display-mode-light')).toHaveAttribute('aria-pressed', 'true');
 });
 
@@ -114,8 +117,11 @@ test('from the system choice the first press sets the opposite explicit mode', a
   await page.emulateMedia({ colorScheme: 'light' });
   await page.goto('/');
   await expect(page.locator('html')).toHaveAttribute('data-mode', 'light');
-  await page.locator('nav.nav').getByRole('button', { name: 'dark mode' }).click();
+  const toggle = page.locator('nav.nav').getByRole('button', { name: 'light mode', exact: true });
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await toggle.click();
   await expect(page.locator('html')).not.toHaveAttribute('data-mode', 'light');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   expect(await page.evaluate(() => localStorage.getItem('aimver.mode'))).toBe('dark');
 });
 
@@ -142,21 +148,23 @@ test('on the system choice the page and the toggle follow a live colour-scheme c
   await page.emulateMedia({ colorScheme: 'light' });
   await page.goto('/');
   const html = page.locator('html');
-  const nav = page.locator('nav.nav');
+  const toggle = page.locator('nav.nav').getByRole('button', { name: 'light mode', exact: true });
   await expect(html).toHaveAttribute('data-mode', 'light');
-  await expect(nav.getByRole('button', { name: 'dark mode' })).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(html).not.toHaveAttribute('data-mode', 'light');
-  await expect(nav.getByRole('button', { name: 'light mode' })).toHaveAttribute('aria-pressed', 'false');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   await page.emulateMedia({ colorScheme: 'light' });
   await expect(html).toHaveAttribute('data-mode', 'light');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   // an explicit mode does not follow
-  await nav.getByRole('button', { name: 'dark mode' }).click();
+  await toggle.click();
   await page.emulateMedia({ colorScheme: 'light' });
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(html).not.toHaveAttribute('data-mode', 'light');
   await page.emulateMedia({ colorScheme: 'light' });
   await expect(html).not.toHaveAttribute('data-mode', 'light');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
 });
 
 test('the toggle shows a keyboard focus ring in both modes', async ({ page }) => {

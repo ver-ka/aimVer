@@ -411,7 +411,15 @@ test('at 50 presets new, duplicate and import are disabled and do nothing', asyn
   await page.addInitScript((json) => localStorage.setItem('aimver.presets.v1', json), JSON.stringify(list));
   await page.goto('/custom');
   await expect(page.getByTestId('preset-row')).toHaveCount(MAX_PRESETS + 3);
-  await expect(page.getByRole('button', { name: 'new', exact: true })).toBeDisabled();
+  const add = page.getByRole('button', { name: 'new', exact: true });
+  await expect(add).toBeDisabled();
+  // the disabled primary keeps its disabled look under the pointer: the quiet ink and edge, no fill
+  const look = () => add.evaluate((e) => ({ color: getComputedStyle(e).color, fill: getComputedStyle(e).backgroundColor, edge: getComputedStyle(e).borderTopColor }));
+  const resting = await look();
+  expect([resting.color, resting.edge]).toEqual([await paletteColour(page, '--dim'), await paletteColour(page, '--line')]);
+  await add.hover({ force: true });
+  await expect(add).toHaveCSS('cursor', 'default');
+  expect(await look()).toEqual(resting);
   await expect(page.getByRole('button', { name: 'import' })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'duplicate' }).first()).toBeDisabled();
   await expect(page.getByRole('button', { name: 'duplicate' }).last()).toBeDisabled();

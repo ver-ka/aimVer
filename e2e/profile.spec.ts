@@ -244,11 +244,11 @@ test.describe('profile', () => {
     await useFake(page, state);
     await open(page, 'DEMO');
     await expect(page.getByTestId('profile-handle')).toHaveText('demo');
-    await expect(page).toHaveTitle('demo · aimver');
+    await expect(page).toHaveTitle('demo · aimVer');
     for (const h of ['nobody', banned]) {
       await page.goto(`/u/${h}`);
       await expect(profile(page).getByRole('heading')).toHaveText('not found');
-      await expect(page).toHaveTitle('not found · aimver');
+      await expect(page).toHaveTitle('not found · aimVer');
     }
     await expect(profile(page).getByRole('link', { name: 'leaderboard' })).toHaveAttribute('href', '/leaderboards');
     await expect(profile(page).getByRole('link', { name: 'home' })).toHaveAttribute('href', '/');
@@ -260,7 +260,7 @@ test.describe('profile', () => {
     for (const h of ['ab', '%3Cimg%20src%3Dx%3E', 'd%C4%B1mo', 'a'.repeat(17)]) {
       await page.goto(`/u/${h}`);
       await expect(profile(page).getByRole('heading')).toHaveText('not found');
-      await expect(page).toHaveTitle('not found · aimver');
+      await expect(page).toHaveTitle('not found · aimVer');
     }
     // Even offline: no read is made for it.
     await page.evaluate(() => window.__aimverFake!.set({ offline: true }));
@@ -424,8 +424,8 @@ test.describe('profile', () => {
     const bot = { 'user-agent': 'Twitterbot/1.0' };
     const html = await (await request.get('/u/demo', { headers: bot })).text();
     const meta = (key: string) => new RegExp(`<meta (?:property|name)="${key}" content="([^"]*)"`).exec(html)?.[1] ?? null;
-    expect(/<title>([^<]*)<\/title>/.exec(html)?.[1]).toBe('demo · aimver');
-    expect(meta('og:title')).toBe('demo · aimver');
+    expect(/<title>([^<]*)<\/title>/.exec(html)?.[1]).toBe('demo · aimVer');
+    expect(meta('og:title')).toBe('demo · aimVer');
     expect(meta('og:type')).toBe('profile');
     expect(meta('og:url')).toBe('http://localhost:3100/u/demo');
     expect(meta('twitter:card')).toBe('summary_large_image');
@@ -441,8 +441,8 @@ test.describe('profile', () => {
     expect(upper.status()).toBe(308);
     expect(upper.headers()['location']).toBe('/u/demo');
     const missing = await (await request.get('/u/nobody', { headers: bot })).text();
-    expect(/<title>([^<]*)<\/title>/.exec(missing)?.[1]).toBe('not found · aimver');
-    expect(/<meta property="og:title" content="([^"]*)"/.exec(missing)?.[1]).toBe('not found · aimver');
+    expect(/<title>([^<]*)<\/title>/.exec(missing)?.[1]).toBe('not found · aimVer');
+    expect(/<meta property="og:title" content="([^"]*)"/.exec(missing)?.[1]).toBe('not found · aimVer');
     expect(missing).not.toContain('og:url');
 
     /** The PNG at an image tag's URL, its path asked of this server (pre-flight B3). */

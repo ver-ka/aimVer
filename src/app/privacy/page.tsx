@@ -5,7 +5,7 @@ import Link from 'next/link';
 // no data reads, so it renders statically and with no Supabase configuration. Every claim here is
 // checked against supabase/migrations/, src/server/ and src/account/; change them together.
 
-export const metadata: Metadata = { title: 'privacy · aimver' };
+export const metadata: Metadata = { title: 'privacy · aimVer' };
 
 export default function PrivacyPage() {
   return (

@@ -65,7 +65,6 @@ export function AvatarPicker({
     });
   }
 
-  const shownError = hidden ? 'hidden' : error === null ? null : ERROR_LABEL[error];
   return (
     <fieldset className="ac-bns ac-av" data-testid="avatar-picker">
       <legend className="dhead">avatar</legend>
@@ -93,10 +92,17 @@ export function AvatarPicker({
               {provider === null ? 'remove' : `use ${PROVIDER_LABEL[provider]} picture`}
             </button>
           )}
-          {shownError !== null && (
-            <span className="ac-err" role="alert" data-testid="avatar-error">
-              {shownError}
+          {/* `hidden` is a state the page loads in: shown, not announced on every load; an action's error is announced. */}
+          {hidden ? (
+            <span className="ac-err" data-testid="avatar-error">
+              hidden
             </span>
+          ) : (
+            error !== null && (
+              <span className="ac-err" role="alert" data-testid="avatar-error">
+                {ERROR_LABEL[error]}
+              </span>
+            )
           )}
         </div>
       </div>

@@ -55,6 +55,8 @@ test('too fast and too large', async ({ page }) => {
   await expect(picker(page).getByTestId('avatar-reset')).toBeVisible();
   await upload(page);
   await expect(picker(page).getByTestId('avatar-error')).toHaveText('too fast');
+  // an action's error is announced
+  await expect(picker(page).getByTestId('avatar-error')).toHaveAttribute('role', 'alert');
   await picker(page).getByTestId('avatar-file').setInputFiles({ name: 'big.png', mimeType: 'image/png', buffer: Buffer.alloc(9 * 1024 * 1024) });
   await expect(picker(page).getByTestId('avatar-error')).toHaveText('too large');
   await noSentences(page, 'avatar-picker');
@@ -63,6 +65,9 @@ test('too fast and too large', async ({ page }) => {
 test('hidden', async ({ page }) => {
   await setUp(page, { avatarHidden: true });
   await expect(picker(page).getByTestId('avatar-error')).toHaveText('hidden');
+  // a state the page loads in, not an action's error: shown, never announced on every load
+  await expect(picker(page).getByTestId('avatar-error')).not.toHaveAttribute('role');
+  await expect(picker(page).getByRole('alert')).toHaveCount(0);
   await expect(picker(page).getByTestId('avatar-file')).toBeDisabled();
   await noSentences(page, 'avatar-picker');
 });

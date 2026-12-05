@@ -1,5 +1,8 @@
 :root,
-/* The play stage keeps the dark palette in either mode: its HUD sits over the arena, not the page. */
+/*
+ * The play stage keeps the dark palette in either mode: its HUD sits over the arena, not the page.
+ * Frost below matches <html> alone, and the values declared here on the stage beat those it inherits.
+ */
 [data-sky] {
   /*
    * Ice: the dark mode, and the default. In both palettes --dim (labels) and every accent clear 4.5:1
@@ -47,27 +50,6 @@
   --purple: #8f45b8;
   --cyan: #167282;
   --orange: #9a561f;
-}
-
-/* The light mode's play stage: the dark palette again, as above (this rule outranks the one before). */
-[data-mode='light'] [data-sky] {
-  color-scheme: dark;
-  --bg: #1b2230;
-  --bg2: #151b27;
-  --bg3: #222b3b;
-  --line: #33405a;
-  --edge: #647797;
-  --fg: #a9bad0;
-  --dim: #8394ad;
-  --hi: #e6f1fb;
-  --silver: #c3d0df;
-  --red: #e0717a;
-  --green: #98c379;
-  --yellow: #e5c07b;
-  --blue: #5cc2ff;
-  --purple: #c678dd;
-  --cyan: #56b6c2;
-  --orange: #d19a66;
 }
 
 /*

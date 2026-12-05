@@ -16,7 +16,7 @@ const wordmark = Lexend_Deca({ subsets: ['latin'], weight: '400', variable: '--f
 export const metadata: Metadata = {
   // Share tags carry absolute URLs: the site's own origin (pre-flight B3: the e2e server sets URL to its port).
   metadataBase: new URL(siteUrl()),
-  title: 'aimver',
+  title: 'aimVer',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

@@ -1,14 +1,14 @@
 import { expect, test, type Page } from '@playwright/test';
 import path from 'node:path';
-import { topLabel, type Board } from '../src/account/boards';
+import { BOARDS, boardSegments, topLabel, type Board } from '../src/account/boards';
 import { FIXTURE_NOW, fixtureState } from '../src/account/fake/fixtures';
 import { counted, ranked, type FakeState } from '../src/account/fake/state';
 import { periodStart, utcDay, type Period } from '../src/account/periods';
 import { boardText } from '../src/app/play/result/stats';
-import { CLUSTERS_CAP_MS } from '../src/sim';
+import { CLUSTERS_CAP_MS, DRILL_IDS } from '../src/sim';
 import { SETTINGS_KEY } from '../src/store/settings';
 import { asPlayer, useFake, withLoggedRun } from './account';
-import { noSentences, paletteColour } from './helpers';
+import { contrast, noSentences, paletteColour } from './helpers';
 
 // The leaderboards at /leaderboards, against the in-page fake and its seeded fixture. The page's
 // clock (and so the fake's) is pinned to the fixture's Friday: on a Monday this week would be today.
@@ -43,7 +43,7 @@ test.describe('boards', () => {
     await expect(current('lb-lengths')).toHaveText('60 s');
     await expect(current('lb-periods')).toHaveText('all time');
     await expect(rows(page).first()).toBeVisible();
-    await expect(page).toHaveTitle('leaderboard · aimver');
+    await expect(page).toHaveTitle('leaderboard · aimVer');
     // The switches are groups; the pager is the page's one navigation landmark.
     for (const name of ['drill', 'length', 'period']) await expect(boards(page).getByRole('group', { name })).toBeVisible();
     await expect(boards(page).getByRole('navigation')).toHaveCount(1);
@@ -199,6 +199,49 @@ test.describe('boards', () => {
     await expect(page.locator('[data-testid="lb-row"].lb-me')).toHaveCount(1);
     await expect(page.locator('[data-testid="lb-row"].lb-me').getByTestId('lb-rank')).toHaveText('105');
     expect(await page.locator('[data-testid="lb-row"].lb-me td').first().evaluate((td) => getComputedStyle(td).backgroundColor)).toBe(pinFill);
+  });
+
+  test("the own row's text reads at 4.5:1 or more on its tint in every drill's colour, in both modes", async ({ page }) => {
+    // demo plays every board: in place on gridshot's first page (on the podium), pinned or in place on the others.
+    await useFake(page, asPlayer(fixtureState(FIXTURE_NOW), 'demo'));
+    const low: string[] = [];
+    for (const mode of ['dark', 'light'] as const) {
+      await page.addInitScript((m) => localStorage.setItem('aimver.mode', m), mode);
+      for (const drill of DRILL_IDS) {
+        const board = BOARDS.find((b) => b.drill === drill && (drill === 'clusters' || b.durationMs === 30000))!;
+        await open(page, `/leaderboards/${boardSegments(board).join('/')}`);
+        const own = page.locator('tr.lb-me').first();
+        await expect(own).toBeVisible();
+        await expect(boards(page).locator('.lb-board')).not.toHaveClass(/\blb-stale\b/);
+        // Every text in the row against its cell's fill, both read back as pixels (the fill is a
+        // color-mix); the avatar's initial sits on its own disc.
+        const pairs = await own.evaluate((tr) => {
+          const px = (c: string) => {
+            const cv = document.createElement('canvas');
+            cv.width = cv.height = 1;
+            const g = cv.getContext('2d')!;
+            g.fillStyle = c;
+            g.fillRect(0, 0, 1, 1);
+            const [r, gr, b] = g.getImageData(0, 0, 1, 1).data;
+            return `rgb(${r}, ${gr}, ${b})`;
+          };
+          const out: { text: string; ink: string; fill: string }[] = [];
+          for (const td of tr.querySelectorAll('td')) {
+            const fill = px(getComputedStyle(td).backgroundColor);
+            const walk = document.createTreeWalker(td, NodeFilter.SHOW_TEXT);
+            for (let n = walk.nextNode(); n !== null; n = walk.nextNode()) {
+              const el = n.parentElement!;
+              if (n.textContent!.trim() === '' || el.closest('.av') !== null) continue;
+              out.push({ text: n.textContent!.trim(), ink: px(getComputedStyle(el).color), fill });
+            }
+          }
+          return out;
+        });
+        expect(pairs.length).toBeGreaterThanOrEqual(5);
+        for (const p of pairs) if (contrast(p.ink, p.fill) < 4.5) low.push(`${mode} ${drill} ${p.text}: ${contrast(p.ink, p.fill).toFixed(2)}`);
+      }
+    }
+    expect(low).toEqual([]);
   });
 
   test('a top-10 player: in place on page 1, pinned with top n% on page 2 and past the last page', async ({ page }) => {

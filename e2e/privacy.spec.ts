@@ -5,7 +5,7 @@ import { useFake } from './account';
 
 test('the privacy page renders its sections', async ({ page }) => {
   await page.goto('/privacy');
-  await expect(page).toHaveTitle(/^privacy/);
+  await expect(page).toHaveTitle('privacy · aimVer');
   const view = page.getByTestId('privacy');
   await expect(view.getByRole('heading', { level: 1 })).toHaveText('privacy');
   await expect(view.getByRole('heading', { level: 2 })).toHaveText([

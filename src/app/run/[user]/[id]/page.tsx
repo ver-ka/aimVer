@@ -4,7 +4,7 @@ import { RunClient } from './RunClient';
 // A board run at /run/<userId>/<runId>, read-only. The page reads the account in the browser (the
 // fake backend lives there); the ids are checked there before any read.
 
-export const metadata: Metadata = { title: 'run · aimver' };
+export const metadata: Metadata = { title: 'run · aimVer' };
 
 type Props = { params: Promise<{ user: string; id: string }> };
 

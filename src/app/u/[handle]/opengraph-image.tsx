@@ -13,11 +13,11 @@ import { BANNER_H, bannerSrc } from '../parts/Banner';
 // The share card of /u/<handle>: the handle and flag, cm/360 and the best-ranked boards, in the
 // app's One Dark colours and next/og's built-in font; across its top the profile's banner when it
 // shows one (profile_page's answer: built-in or held unlockable; a custom upload is never drawn here). A handle that is no shown player (malformed,
-// unknown, banned) gets the `aimver` wordmark alone, never the text asked for.
+// unknown, banned) gets the `aimVer` wordmark alone, never the text asked for.
 
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
-export const alt = 'aimver';
+export const alt = 'aimVer';
 // Its twin twitter-image.tsx re-exports this file and repeats its route segment config: keep both in step.
 
 // Drawn on every request the CDN passes on; nothing is kept on the server, so junk handles leave no
@@ -67,7 +67,7 @@ function Frame({ children, banner = null }: { children: ReactElement | ReactElem
 function Wordmark(): ReactElement {
   return (
     <Frame>
-      <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: theme.blue, fontSize: 160, letterSpacing: -6 }}>aimver</div>
+      <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: theme.blue, fontSize: 160, letterSpacing: -6 }}>aimVer</div>
     </Frame>
   );
 }
@@ -118,7 +118,7 @@ function Card({ m, flag }: { m: OgModel; flag: string | null }): ReactElement {
             ...(m.banner === null ? {} : { padding: '2px 16px 6px', marginLeft: -16, marginTop: -8, borderRadius: 10, background: 'rgba(33, 37, 43, 0.82)' }),
           }}
         >
-          aimver
+          aimVer
         </div>
       </div>
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: m.banner === null ? 'center' : 'flex-end', paddingBottom: m.banner === null ? 0 : 28 }}>

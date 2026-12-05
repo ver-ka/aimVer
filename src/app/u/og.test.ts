@@ -75,20 +75,20 @@ describe('profileMetadata', () => {
 
   it("a player's title, open graph and twitter card, from any case", async () => {
     expect(await profileMetadata('DEMO', load)).toEqual({
-      title: 'demo · aimver',
-      openGraph: { title: 'demo · aimver', type: 'profile', url: '/u/demo' },
+      title: 'demo · aimVer',
+      openGraph: { title: 'demo · aimVer', type: 'profile', url: '/u/demo' },
       twitter: { card: 'summary_large_image' },
     });
   });
 
   it('not found for no player, and for a malformed handle without a read', async () => {
     asked.length = 0;
-    expect(await profileMetadata('nobody', load)).toEqual({ title: 'not found · aimver' });
-    for (const h of ['ab', '<b>', 'd\u0131mo', 'a'.repeat(17)]) expect(await profileMetadata(h, load)).toEqual({ title: 'not found · aimver' });
+    expect(await profileMetadata('nobody', load)).toEqual({ title: 'not found · aimVer' });
+    for (const h of ['ab', '<b>', 'd\u0131mo', 'a'.repeat(17)]) expect(await profileMetadata(h, load)).toEqual({ title: 'not found · aimVer' });
     expect(asked).toEqual(['nobody']);
   });
 
-  it('a failed read is not "not found": plain aimver, no share tags', async () => {
-    expect(await profileMetadata('down', load)).toEqual({ title: 'aimver' });
+  it('a failed read is not "not found": plain aimVer, no share tags', async () => {
+    expect(await profileMetadata('down', load)).toEqual({ title: 'aimVer' });
   });
 });
