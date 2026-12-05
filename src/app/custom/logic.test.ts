@@ -17,6 +17,7 @@ import {
   deletePreset,
   duplicatePreset,
   formatDuration,
+  listedPresets,
   modifierOnValue,
   moveStep,
   newPreset,
@@ -41,6 +42,14 @@ const withSteps = (n: number, ms = 30000): Preset => {
   return { ...p, steps: p.steps.map((s) => ({ ...s, durationMs: ms })) };
 };
 const snapshot = (p: unknown): string => JSON.stringify(p);
+
+describe('listedPresets', () => {
+  it('lists the built-ins, then the player\'s own, so a new player has the built-ins to count', () => {
+    expect(listedPresets([])).toEqual(BUILTIN_PRESETS);
+    const mine = [newPreset('a', T0), newPreset('b', T1)];
+    expect(listedPresets(mine).map((p) => p.id)).toEqual([...BUILTIN_PRESETS.map((p) => p.id), 'a', 'b']);
+  });
+});
 
 describe('newPreset', () => {
   it('has the default name and one default gridshot step', () => {

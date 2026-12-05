@@ -2,8 +2,8 @@
 
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
-import { BUILTIN_PRESETS, decodePreset, presetHash, type Preset } from '../../preset';
-import { canAdd, deletePreset, duplicatePreset, newPreset, upsertPreset } from './logic';
+import { decodePreset, presetHash, type Preset } from '../../preset';
+import { canAdd, deletePreset, duplicatePreset, listedPresets, newPreset, upsertPreset } from './logic';
 import { PresetRow } from './components/PresetRow';
 import { newId, nowIso, updatePresets, usePresets } from './components/usePresets';
 import { useBests } from './components/useBests';
@@ -12,7 +12,7 @@ import { DASH } from '../components/dash';
 export default function CustomPage() {
   const router = useRouter();
   const mine = usePresets();
-  const all = useMemo(() => (mine === null ? null : [...BUILTIN_PRESETS, ...mine]), [mine]);
+  const all = useMemo(() => (mine === null ? null : listedPresets(mine)), [mine]);
   const hashes = useMemo(() => (all === null ? [] : all.map(presetHash)), [all]);
   const bests = useBests(hashes);
   const [code, setCode] = useState('');

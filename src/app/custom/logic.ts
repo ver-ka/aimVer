@@ -1,4 +1,5 @@
 import {
+  BUILTIN_PRESETS,
   MAX_PRESETS,
   MAX_STEPS,
   PRESET_MAX_MS,
@@ -181,6 +182,11 @@ export function modifierOnValue(key: NumericModifier): number {
 
 /** Whether another preset may be saved (new, duplicate or import). */
 export const canAdd = (list: readonly unknown[]): boolean => list.length < MAX_PRESETS;
+
+/** Every preset /custom lists: the built-ins, then the player's own. Home's custom card counts the same list. */
+export function listedPresets(mine: readonly Preset[]): Preset[] {
+  return [...BUILTIN_PRESETS, ...mine];
+}
 
 /** Replaces the preset with the same id, else appends it; a new preset is refused (same list) at the limit. */
 export function upsertPreset(list: readonly Preset[], p: Preset): Preset[] {

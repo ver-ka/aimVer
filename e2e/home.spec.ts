@@ -201,6 +201,28 @@ test('the best three placements, podium coloured, each linking its board', async
   await expect(page).toHaveURL(new RegExp(`${boardHref(mine[0].board, 'all')}$`));
 });
 
+/** WCAG contrast of two computed `rgb(...)` colours. */
+function contrast(a: string, b: string): number {
+  const lum = (c: string) => {
+    const [r, g, bl] = c.match(/\d+(\.\d+)?/g)!.slice(0, 3).map((v) => Number(v) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  };
+  const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+}
+
+test('frost: the strip\'s podium placements and its new bests clear 4.5:1 on the strip', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('aimver.mode', 'light'));
+  await useFake(page, asPlayer(fixtureState(FIXTURE_NOW), 'demo'));
+  await open(page);
+  await expect(page.getByTestId('week-place')).toHaveCount(3);
+  await expect(page.getByTestId('week-bests')).toBeVisible();
+  const strip = await week(page).evaluate((e) => getComputedStyle(e).backgroundColor);
+  const figures = page.locator('.wk-places b[class^="rk-"], .wk-pb b');
+  expect(await figures.count()).toBeGreaterThan(1);
+  for (const c of await figures.evaluateAll((els) => els.map((e) => getComputedStyle(e).color))) expect(contrast(c, strip)).toBeGreaterThanOrEqual(4.5);
+});
+
 test('a run saved and home again: the strip counts it', async ({ page }) => {
   const MS = 15000;
   const value = JSON.stringify({ ...DEFAULT_SETTINGS, durationMs: MS, start: 'countdown' });
@@ -287,7 +309,8 @@ test('home: drills then tools, each card with its still', async ({ page }) => {
   await expect(page.getByTestId('finder-card-state')).toHaveCount(0);
   await expect(page.getByTestId('finder-card-ingame')).toHaveCount(0);
   await expect(page.getByTestId('finder-card-sessions')).toHaveText('0');
-  await expect(page.getByTestId('custom-card-presets')).toHaveText('0');
+  // The built-ins are presets /custom lists: counted from the first visit.
+  await expect(page.getByTestId('custom-card-presets')).toHaveText(String(BUILTIN_PRESETS.length));
   await expect(page.getByTestId('custom-card-playlists')).toHaveText('0');
   await noSentences(page, 'finder-card');
   await noSentences(page, 'custom-card');
@@ -314,11 +337,11 @@ test('the finder card shows the estimate and opens /finder', async ({ page }) =>
   await expect(page.getByTestId('finder-estimate')).toHaveText(`${value} cm/360`);
 });
 
-test('the custom card counts presets and playlists and opens /custom', async ({ page }) => {
+test('the custom card counts the presets /custom lists and the playlists, and opens /custom', async ({ page }) => {
   const mine = [newPreset('a0000000-0000-4000-8000-000000000001', '2026-12-01T10:00:00.000Z'), newPreset('a0000000-0000-4000-8000-000000000002', '2026-12-01T10:00:00.000Z')];
   await page.addInitScript(([key, v]) => localStorage.setItem(key, v), [PRESETS_KEY, JSON.stringify(mine)] as const);
   await page.goto('/');
-  await expect(page.getByTestId('custom-card-presets')).toHaveText('2');
+  await expect(page.getByTestId('custom-card-presets')).toHaveText(String(BUILTIN_PRESETS.length + mine.length));
   await expect(page.getByTestId('custom-card-playlists')).toHaveText('0');
   const pl = playlistWithLogs('pl-1', '2026-12-02T10:00:00.000Z', BUILTIN_PRESETS[0]);
   await seedHistory(page, { runs: pl.runs, logs: pl.logs, playlists: [pl.result] });
@@ -327,6 +350,7 @@ test('the custom card counts presets and playlists and opens /custom', async ({ 
   await noSentences(page, 'custom-card');
   await customCard(page).getByRole('link', { name: 'open' }).click();
   await expect(page).toHaveURL(/\/custom$/);
+  // The card's count is the list's length.
   await expect(page.getByTestId('preset-row')).toHaveCount(BUILTIN_PRESETS.length + mine.length);
 });
 

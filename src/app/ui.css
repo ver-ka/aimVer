@@ -1022,9 +1022,12 @@ td.lb-date { color: var(--fg); }
 .mode .rank.rk-1, .pf-rank.rk-1, .pf-place b.rk-1, .wk-places b.rk-1, .lb-r1 td.lb-rank, .rv-rank.rk-1 { color: var(--yellow); }
 .mode .rank.rk-2, .pf-rank.rk-2, .pf-place b.rk-2, .wk-places b.rk-2, .lb-r2 td.lb-rank, .rv-rank.rk-2 { color: var(--silver); }
 .mode .rank.rk-3, .pf-rank.rk-3, .pf-place b.rk-3, .wk-places b.rk-3, .lb-r3 td.lb-rank, .rv-rank.rk-3 { color: var(--orange); }
-/* frost: the profile head's big placement and home's rank tag in gold or bronze, deepened towards the ink so they clear 4.5:1 on the card */
-[data-mode='light'] :is(.pf-place b, .mode .rank).rk-1 { color: color-mix(in srgb, var(--yellow) 70%, var(--hi)); }
-[data-mode='light'] :is(.pf-place b, .mode .rank).rk-3 { color: color-mix(in srgb, var(--orange) 70%, var(--hi)); }
+/*
+ * frost: the profile head's big placement, home's rank tag and its week strip's placements and new bests
+ * in gold or bronze, deepened towards the ink so they clear 4.5:1 on their card
+ */
+[data-mode='light'] :is(.pf-place b, .mode .rank, .wk-places b).rk-1, [data-mode='light'] .wk-pb b { color: color-mix(in srgb, var(--yellow) 70%, var(--hi)); }
+[data-mode='light'] :is(.pf-place b, .mode .rank, .wk-places b).rk-3 { color: color-mix(in srgb, var(--orange) 70%, var(--hi)); }
 /* and home's silver, which sits over the card's still */
 [data-mode='light'] .mode .rank.rk-2 { color: color-mix(in srgb, var(--silver) 80%, var(--hi)); }
 

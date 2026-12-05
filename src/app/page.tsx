@@ -10,6 +10,7 @@ import { ranksAt, useBestRows } from './components/useRanks';
 import { updateSettings, useSettings } from './components/useSettings';
 import { WeekStrip } from './components/WeekStrip';
 import { usePresets } from './custom/components/usePresets';
+import { listedPresets } from './custom/logic';
 import { CustomCard } from './home/CustomCard';
 import { finderCardView } from './home/finder';
 import { FinderCard } from './home/FinderCard';
@@ -94,7 +95,7 @@ export default function Home() {
         </div>
         <div className="tools">
           <FinderCard view={finderView} />
-          <CustomCard presets={presets ? presets.length : null} playlists={playlists} />
+          <CustomCard presets={presets ? listedPresets(presets).length : null} playlists={playlists} />
         </div>
       </section>
     </main>

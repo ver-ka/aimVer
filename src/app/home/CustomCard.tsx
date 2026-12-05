@@ -4,8 +4,8 @@ import { cardStyle } from '../components/DrillCard';
 import { DASH } from '../components/dash';
 import { STILLS } from './stills';
 
-// Home's custom card: the player's own presets and the playlists played, counted, and `open` to
-// /custom. Each count is null until read.
+// Home's custom card: the presets /custom lists (built-ins included) and the playlists played, counted,
+// and `open` to /custom. Each count is null until read.
 
 export function CustomCard(p: { presets: number | null; playlists: number | null }): ReactElement {
   return (
