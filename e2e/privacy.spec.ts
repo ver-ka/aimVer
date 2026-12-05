@@ -18,6 +18,10 @@ test('the privacy page renders its sections', async ({ page }) => {
     'your controls',
   ]);
   await expect(view).toContainText('last updated 2026-12-05');
+  // an uploaded avatar: kept in aimver's storage at Supabase, loaded from there, and deleted with the account
+  await expect(view.getByRole('listitem').filter({ hasText: 'your handle' })).toContainText('or a picture you upload, which aimver keeps in its own file storage at Supabase');
+  await expect(view).toContainText("for a picture you uploaded, from aimver's storage at Supabase");
+  await expect(view).toContainText('stored logs, banner and uploaded avatar, and your login with Supabase Auth');
   await expect(view.getByRole('link', { name: 'account' })).toHaveAttribute('href', '/account');
 });
 

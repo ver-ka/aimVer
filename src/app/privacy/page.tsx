@@ -28,7 +28,10 @@ export default function PrivacyPage() {
           account:
         </p>
         <ul>
-          <li>your handle, and the avatar link your sign-in provider gives (the link only, not a copy of the picture);</li>
+          <li>
+            your handle, and your avatar: either the link your sign-in provider gives (the link only, not a copy of the picture), or a
+            picture you upload, which aimver keeps in its own file storage at Supabase;
+          </li>
           <li>
             the profile details you choose to add: country, a short bio, social handles and one website, and a setup card (mouse name,
             dpi, cm/360, game and in-game sens) and finder result;
@@ -91,7 +94,7 @@ export default function PrivacyPage() {
         <p>
           aimver runs on Netlify (the site) and Supabase (database, sign-in and file storage). They process your requests and may keep
           standard request logs, such as IP addresses, under their own policies. When a profile shows an avatar, your browser loads it
-          from your provider&apos;s image host.
+          from your provider&apos;s image host or, for a picture you uploaded, from aimver&apos;s storage at Supabase.
         </p>
         <p>
           aimver has no ads, no analytics and no tracking cookies, and nothing is sold. Your sign-in session is kept in this
@@ -104,8 +107,10 @@ export default function PrivacyPage() {
         <p>
           On the <Link href="/account">account</Link> page you can edit your profile, hide your setup card and finder result, export everything aimver holds
           for you as a JSON file, and delete your account. Deleting removes your profile, runs, settings, presets, playlists, finder
-          sessions, ranked-run records, stored logs and banner, and your login with Supabase Auth. Data in this browser is not
-          touched; sign out and clear it from your browser if you want that gone too.
+          sessions, ranked-run records, stored logs, banner and uploaded avatar, and your login with Supabase Auth. A copy of your
+          banner or avatar that a browser or Supabase&apos;s network has cached can still be served for up to 5 minutes, and one that
+          was still uploading as you deleted is removed by the daily cleanup within 17 days. Data in this browser is not touched;
+          sign out and clear it from your browser if you want that gone too.
         </p>
       </section>
     </main>
