@@ -51,6 +51,7 @@ const SERVICE_CALLS = [
   [`select public.top_score('gridshot', 30000)`],
   [`select * from public.stale_logs(now(), 10)`],
   [`select public.clear_log_paths('[]')`],
+  [`select public.avatar_claim($1, true)`, 'uid'],
   [`select public.banner_claim($1, true)`, 'uid'],
   [`select public.prune_submissions(10)`],
 ] as const;
@@ -68,6 +69,7 @@ const INTERNAL_FUNCTIONS = [
   'shown(uuid)',
 ];
 const SERVICE_FUNCTIONS = [
+  'avatar_claim(uuid,boolean)',
   'banner_claim(uuid,boolean)',
   'best_score(uuid,text,integer,timestamp with time zone)',
   'clear_log_paths(jsonb)',
@@ -1122,8 +1124,9 @@ describe('functions', () => {
     if (process.env.BANNER_TIMINGS) console.log(JSON.stringify({ ranks: players.map((p) => p.rank), timings }));
   }, 300_000);
 
-  it('the logs bucket exists and is private; the banners bucket is public', async () => {
+  it('the logs bucket exists and is private; the avatars and banners buckets are public', async () => {
     expect(await db.sql(`select id, name, public, file_size_limit from storage.buckets order by id`)).toEqual([
+      { id: 'avatars', name: 'avatars', public: true, file_size_limit: 65536 },
       { id: 'banners', name: 'banners', public: true, file_size_limit: 524288 },
       { id: 'logs', name: 'logs', public: false, file_size_limit: 4194304 },
     ]);

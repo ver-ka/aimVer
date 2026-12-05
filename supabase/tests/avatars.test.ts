@@ -1,0 +1,269 @@
+// 20261204000013_avatars.sql: the avatars bucket, a storage avatar only the service role writes for
+// its own row, the moderation flag, and avatar_claim.
+
+import { readFileSync } from 'node:fs';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { openDb, type Db } from './harness';
+
+type Who = Parameters<Db['as']>[0];
+const user = (uid: string): Who => ({ role: 'authenticated', uid });
+const ANON: Who = { role: 'anon' };
+const SERVICE: Who = { role: 'service_role' };
+const DENIED = /permission denied/;
+const RLS = /row-level security/;
+/** The trigger's refusal of a storage avatar set by anyone but the server. */
+const GUARD = { code: '42501', message: 'avatar_url' };
+
+const HOST = 'https://abcdefghijklmnopqrst.supabase.co';
+/** The public URL of `uid`'s avatar in the bucket, as the server stores it. */
+const url = (uid: string, ext = 'webp', v: number | string = 1, host = HOST) =>
+  `${host}/storage/v1/object/public/avatars/${uid}/avatar.${ext}?v=${v}`;
+const DISCORD = 'https://cdn.discordapp.com/avatars/1/a.png';
+
+describe('avatars', () => {
+  let db: Db;
+  let u1: string;
+  let u2: string;
+
+  beforeAll(async () => {
+    db = await openDb();
+  }, 30_000);
+  afterAll(async () => {
+    await db.close();
+  });
+  beforeEach(async () => {
+    await db.reset();
+    u1 = await db.addUser();
+    u2 = await db.addUser();
+  });
+
+  const profile = (uid: string, handle: string) => db.sql(`insert into public.profiles (id, handle) values ($1, $2)`, [uid, handle]);
+  const setAvatar = (who: Who, uid: string, v: string | null) =>
+    db.as(who, (q) => q(`update public.profiles set avatar_url = $1 where id = $2 returning id`, [v, uid]));
+  const avatarOf = async (uid: string) =>
+    (await db.sql<{ avatar_url: string | null }>(`select avatar_url from public.profiles where id = $1`, [uid]))[0].avatar_url;
+
+  describe('the avatars bucket', () => {
+    const ROW = { id: 'avatars', name: 'avatars', public: true, file_size_limit: 65536, allowed_mime_types: ['image/webp', 'image/jpeg'] };
+    const read = () => db.sql(`select id, name, public, file_size_limit, allowed_mime_types from storage.buckets where id = 'avatars'`);
+    // No `returning`: it would ask a select policy too, and the insert's own refusal is the point.
+    const put = async (who: Who, name: string) => {
+      await db.as(who, (q) => q(`insert into storage.objects (bucket_id, name) values ('avatars', $1)`, [name]));
+      return db.sql(`select name from storage.objects where bucket_id = 'avatars' and name = $1`, [name]);
+    };
+
+    it('is public, 64 KiB at most, webp and jpeg only, whatever a bucket made before held', async () => {
+      expect(await read()).toEqual([ROW]);
+      // The migration's insert again, over a bucket made by hand: private and unlimited.
+      const migration = readFileSync(new URL('../migrations/20261204000013_avatars.sql', import.meta.url), 'utf8');
+      const insert = /insert into storage\.buckets[\s\S]*?;/.exec(migration)![0];
+      await db.sql(`update storage.buckets set public = false, file_size_limit = null, allowed_mime_types = array['image/png'] where id = 'avatars'`);
+      await db.sql(insert);
+      expect(await read()).toEqual([ROW]);
+    });
+
+    it('no client writes, reads or removes an object of it, not even its own; the server does', async () => {
+      for (const who of [user(u1), ANON]) {
+        for (const ext of ['webp', 'jpg']) await expect(put(who, `${u1}/avatar.${ext}`), `${who.role} ${ext}`).rejects.toThrow(RLS);
+      }
+      expect(await put(SERVICE, `${u1}/avatar.webp`)).toEqual([{ name: `${u1}/avatar.webp` }]);
+      for (const who of [user(u1), ANON]) {
+        expect(await db.as(who, (q) => q(`select name from storage.objects where bucket_id = 'avatars'`))).toEqual([]);
+        expect(await db.as(who, (q) => q(`update storage.objects set metadata = null where bucket_id = 'avatars' returning name`))).toEqual([]);
+        expect(await db.as(who, (q) => q(`delete from storage.objects where bucket_id = 'avatars' returning name`))).toEqual([]);
+      }
+      expect(await db.sql(`select count(*)::int as n from storage.objects where bucket_id = 'avatars'`)).toEqual([{ n: 1 }]);
+      // No policy names the bucket.
+      const policies = await db.sql<{ def: string }>(
+        `select coalesce(qual, '') || coalesce(with_check, '') as def from pg_policies where schemaname = 'storage' and tablename = 'objects'`,
+      );
+      expect(policies.filter((p) => p.def.includes('avatars'))).toEqual([]);
+    });
+  });
+
+  describe('a client cannot set a storage avatar', () => {
+    it('not on insert', async () => {
+      await expect(db.as(user(u1), (q) => q(`insert into public.profiles (id, handle, avatar_url) values ($1, 'player_one', $2)`, [u1, url(u1)]))).rejects.toMatchObject(
+        GUARD,
+      );
+      expect(await db.sql(`select id from public.profiles`)).toEqual([]);
+      // A provider picture or none, as before.
+      await db.as(user(u1), (q) => q(`insert into public.profiles (id, handle, avatar_url) values ($1, 'player_one', $2)`, [u1, DISCORD]));
+      await db.as(user(u2), (q) => q(`insert into public.profiles (id, handle, avatar_url) values ($1, 'player_two', null)`, [u2]));
+    });
+
+    it('not on update: its own file, another\'s, or another project\'s', async () => {
+      await profile(u1, 'player_one');
+      for (const v of [url(u1), url(u1, 'jpg', 1733300000000), url(u2), url(u1, 'webp', 1, HOST.replace('abc', 'zzz'))]) {
+        await expect(setAvatar(user(u1), u1, v), v).rejects.toMatchObject(GUARD);
+      }
+      expect(await avatarOf(u1)).toBe(null);
+      expect(await setAvatar(user(u1), u1, DISCORD)).toEqual([{ id: u1 }]);
+      expect(await avatarOf(u1)).toBe(DISCORD);
+      expect(await setAvatar(user(u1), u1, null)).toEqual([{ id: u1 }]);
+      expect(await avatarOf(u1)).toBe(null);
+    });
+
+    it('keeps the one the server set: other columns change freely, and it may leave it for a provider picture', async () => {
+      await profile(u1, 'player_one');
+      await setAvatar(SERVICE, u1, url(u1));
+      await db.as(user(u1), (q) => q(`update public.profiles set bio = 'hi' where id = $1`, [u1]));
+      await db.as(user(u1), (q) => q(`update public.profiles set avatar_url = avatar_url where id = $1`, [u1]));
+      expect(await avatarOf(u1)).toBe(url(u1));
+      // A new version of its own file is still the server's to set.
+      await expect(setAvatar(user(u1), u1, url(u1, 'webp', 2))).rejects.toMatchObject(GUARD);
+      expect(await setAvatar(user(u1), u1, DISCORD)).toEqual([{ id: u1 }]);
+    });
+  });
+
+  it('the service role sets a storage avatar for the row\'s own id only, and only the exact shape', async () => {
+    await profile(u1, 'player_one');
+    for (const v of [url(u1), url(u1, 'jpg', 1733300000000), url(u1, 'webp', '999999999999999')]) {
+      expect(await setAvatar(SERVICE, u1, v), v).toEqual([{ id: u1 }]);
+    }
+    for (const v of [
+      url(u2),
+      url(u1, 'png'),
+      url(u1).replace(/\?v=1$/, ''),
+      url(u1, 'webp', ''),
+      url(u1, 'webp', '1000000000000000'),
+      url(u1, 'webp', '1x'),
+      url(u1, 'webp', 1, HOST.replace('abc', 'ab')),
+      url(u1, 'webp', 1, HOST.replace('abc', 'ABC')),
+      url(u1, 'webp', 1, 'https://abcdefghijklmnopqrst.supabase.co.evil.com'),
+      url(u1, 'webp', 1, 'http://abcdefghijklmnopqrst.supabase.co'),
+      url(u1).replace('/public/avatars/', '/public/banners/'),
+    ]) {
+      await expect(setAvatar(SERVICE, u1, v), v).rejects.toThrow(/profiles_avatar_url_check/);
+    }
+    // The server inserts one too.
+    await db.as(SERVICE, (q) => q(`insert into public.profiles (id, handle, avatar_url) values ($1, 'player_two', $2)`, [u2, url(u2)]));
+    expect(await avatarOf(u2)).toBe(url(u2));
+  });
+
+  it('a hidden avatar holds no storage URL; only the server sets the flag and the claim columns', async () => {
+    await profile(u1, 'player_one');
+    await setAvatar(SERVICE, u1, url(u1));
+    const hide = (set: string) => db.as(SERVICE, (q) => q(`update public.profiles set ${set} where id = $1`, [u1]));
+    await expect(hide(`avatar_hidden = true`)).rejects.toThrow(/profiles_avatar_hidden_check/);
+    // As the hide script does: the flag and no picture, in one update.
+    await hide(`avatar_hidden = true, avatar_url = null`);
+    expect(await db.sql(`select avatar_hidden, avatar_url from public.profiles where id = $1`, [u1])).toEqual([{ avatar_hidden: true, avatar_url: null }]);
+    await expect(setAvatar(SERVICE, u1, url(u1))).rejects.toThrow(/profiles_avatar_hidden_check/);
+    // A provider picture is still the player's to set.
+    expect(await setAvatar(user(u1), u1, DISCORD)).toEqual([{ id: u1 }]);
+    await hide(`avatar_hidden = false`);
+    expect(await setAvatar(SERVICE, u1, url(u1))).toEqual([{ id: u1 }]);
+
+    for (const set of [`avatar_hidden = false`, `avatar_busy_until = null`, `avatar_day = null`, `avatar_day_count = 0`]) {
+      await expect(db.as(user(u1), (q) => q(`update public.profiles set ${set} where id = $1`, [u1])), set).rejects.toThrow(DENIED);
+    }
+    await expect(db.as(user(u2), (q) => q(`insert into public.profiles (id, handle, avatar_hidden) values ($1, 'player_two', false)`, [u2]))).rejects.toThrow(
+      DENIED,
+    );
+    await expect(hide(`avatar_day_count = -1`)).rejects.toThrow(/avatar_day_count/);
+    expect(await db.sql(`select avatar_hidden, avatar_busy_until, avatar_day, avatar_day_count from public.profiles where id = $1`, [u1])).toEqual([
+      { avatar_hidden: false, avatar_busy_until: null, avatar_day: null, avatar_day_count: 0 },
+    ]);
+  });
+
+  describe('avatar_claim', () => {
+    beforeEach(async () => {
+      await profile(u1, 'claimer');
+    });
+    const claim = async (upload: boolean, who = u1) =>
+      (await db.as(SERVICE, (q) => q<{ v: string }>(`select public.avatar_claim($1, $2) as v`, [who, upload])))[0].v;
+    const row = async () =>
+      (await db.sql<{ busy: boolean; day: string | null; n: number }>(
+        `select avatar_busy_until > now() as busy, avatar_day::text as day, avatar_day_count as n from public.profiles where id = $1`,
+        [u1],
+      ))[0];
+    /** Moves the slot `interval` into the past. */
+    const age = (interval: string) => db.sql(`update public.profiles set avatar_busy_until = avatar_busy_until - $2::interval where id = $1`, [u1, interval]);
+    const today = async () => (await db.sql<{ d: string }>(`select (now() at time zone 'utc')::date::text as d`))[0].d;
+
+    it('no_profile for a player with no profile', async () => {
+      expect(await claim(true, u2)).toBe('no_profile');
+      expect(await claim(false, u2)).toBe('no_profile');
+    });
+
+    it('one upload every 30 s; a removal holds the slot too, and counts nothing', async () => {
+      expect(await claim(true)).toBe('ok');
+      expect(await row()).toEqual({ busy: true, day: await today(), n: 1 });
+      expect(await claim(true)).toBe('too_fast');
+      expect(await claim(false)).toBe('too_fast');
+      await age('29 seconds');
+      expect(await claim(true)).toBe('too_fast');
+      await age('2 seconds');
+      expect(await claim(true)).toBe('ok');
+      expect((await row()).n).toBe(2);
+      await age('31 seconds');
+      expect(await claim(false)).toBe('ok');
+      expect(await row()).toMatchObject({ busy: true, n: 2 });
+      expect(await claim(true)).toBe('too_fast');
+      // The banner's slot is another.
+      expect(await db.sql(`select banner_busy_until, banner_day_count from public.profiles where id = $1`, [u1])).toEqual([
+        { banner_busy_until: null, banner_day_count: 0 },
+      ]);
+    });
+
+    it('20 uploads a UTC day; a removal does not reset it; a new day starts over', async () => {
+      for (let i = 0; i < 20; i++) {
+        expect(await claim(true), `upload ${i + 1}`).toBe('ok');
+        await age('30 seconds');
+      }
+      expect(await claim(true), 'upload 21').toBe('too_fast');
+      expect(await claim(false)).toBe('ok');
+      await age('30 seconds');
+      expect(await claim(true)).toBe('too_fast');
+      expect((await row()).n).toBe(20);
+      await db.sql(`update public.profiles set avatar_day = avatar_day - 1 where id = $1`, [u1]);
+      expect(await claim(true)).toBe('ok');
+      expect(await row()).toMatchObject({ day: await today(), n: 1 });
+    });
+
+    it('clients cannot execute it', async () => {
+      for (const who of [user(u1), ANON]) {
+        await expect(db.as(who, (q) => q(`select public.avatar_claim($1, true)`, [u1])), who.role).rejects.toThrow(DENIED);
+      }
+      expect((await row()).n).toBe(0);
+    });
+  });
+
+  it('the guard is closed to every API role and pins its search_path', async () => {
+    const [fn] = await db.sql<{ config: string[]; definer: boolean; anon: boolean; auth: boolean }>(
+      `select proconfig as config, prosecdef as definer,
+              has_function_privilege('anon', p.oid, 'execute') as anon,
+              has_function_privilege('authenticated', p.oid, 'execute') as auth
+       from pg_proc p where p.oid = 'private.avatar_guard()'::regprocedure`,
+    );
+    expect(fn).toEqual({ config: ['search_path=""'], definer: false, anon: false, auth: false });
+  });
+});
+
+describe('a database with provider avatars before 000013', () => {
+  let db: Db;
+  beforeAll(async () => {
+    db = await openDb({ before: { '20261204000013_avatars.sql': ['tests/drafts/20261204000013_avatars.existing-rows.sql'] } });
+  }, 30_000);
+  afterAll(async () => {
+    await db.close();
+  });
+
+  it('keeps them through the migration, and they still validate', async () => {
+    // The migration ran over the rows: its column is there, and its check names the bucket.
+    const [{ def }] = await db.sql<{ def: string }>(`select pg_get_constraintdef(oid) as def from pg_constraint where conname = 'profiles_avatar_url_check'`);
+    expect(def).toContain('avatars');
+    expect(await db.sql(`select handle, avatar_url, avatar_hidden from public.profiles order by handle`)).toEqual([
+      { handle: 'from_discord', avatar_url: 'https://cdn.discordapp.com/avatars/1/a.png', avatar_hidden: false },
+      { handle: 'from_google', avatar_url: 'https://lh3.googleusercontent.com/a/b=s96-c', avatar_hidden: false },
+      { handle: 'from_x', avatar_url: 'https://pbs.twimg.com/profile_images/1/a_400x400.jpg', avatar_hidden: false },
+    ]);
+    const x = '00000000-0000-4000-8000-000000000001';
+    await db.as(user(x), (q) => q(`update public.profiles set bio = bio where id = $1`, [x]));
+    // The player sets its own picture again: the trigger and the re-added check both pass it.
+    expect(await db.as(user(x), (q) => q(`update public.profiles set avatar_url = avatar_url where id = $1 returning avatar_url`, [x]))).toEqual([
+      { avatar_url: 'https://pbs.twimg.com/profile_images/1/a_400x400.jpg' },
+    ]);
+  });
+});
