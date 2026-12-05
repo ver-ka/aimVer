@@ -9,7 +9,7 @@ import { counted, ranked, type FakeState } from '../src/account/fake/state';
 import { RETURN_KEY } from '../src/app/account/logic';
 import { asPlayer, drawnImage, fakeState, fixture, signedIn, useFake } from './account';
 import { pngOf } from '../src/account/testing';
-import { noSentences } from './helpers';
+import { noSentences, paletteColour } from './helpers';
 import { seedHistory, summary } from './history-seed';
 
 // Sign in, the handle claim, the navbar's account menu, the account's editor, export, delete and sign
@@ -274,6 +274,9 @@ test.describe('the editor', () => {
     await field(page, 'X').fill('@Jack');
     await field(page, 'Twitch').fill('Twitch.tv/Shroud');
     await field(page, 'website').fill('demo.gg');
+    // with changes to save, save is the page's one primary: the blue ink and edge
+    await expect(save(page)).toHaveCSS('color', await paletteColour(page, '--blue'));
+    await expect(save(page)).toHaveCSS('border-top-color', await paletteColour(page, '--blue'));
     await save(page).click();
     await expect(page.getByTestId('saved')).toHaveText('saved');
     await expect(save(page)).toBeDisabled();

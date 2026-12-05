@@ -119,6 +119,9 @@ html[data-session] .wk-slot:empty { height: 83px; margin: 0 0 16px; background: 
 .field input:focus, .field select:focus, .ac-input:focus, button:focus-visible, a:focus-visible { outline: 1px solid var(--blue); }
 .btn { font: inherit; background: transparent; color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 12px; cursor: pointer; }
 .btn:hover { border-color: var(--dim); color: var(--hi); }
+/* a page's one primary action (custom's new): the blue ink and edge, as the finder's */
+.btn.primary { color: var(--blue); border-color: var(--blue); }
+.btn.primary:hover { color: var(--blue); background: color-mix(in srgb, var(--blue) 12%, var(--bg3)); }
 .btns { display: flex; flex-wrap: wrap; gap: 8px; }
 .field input[type='checkbox'] { accent-color: var(--blue); justify-self: start; }
 /* The mouse picker: a card per mouse (check, name, dpi, remove), then the add row under a rule. */
@@ -195,7 +198,7 @@ html[data-session] .wk-slot:empty { height: 83px; margin: 0 0 16px; background: 
   .field { grid-template-columns: 1fr; gap: 4px; }
   .field.in { grid-template-columns: 1fr; padding-left: 0; }
   /* a checkbox stays on its label's line, in the column the fields' inputs take; a crosshair number beside its label */
-  .field:has(> input[type='checkbox']) { grid-template-columns: 140px 1fr; gap: 12px; }
+  .field:has(> input[type='checkbox']), .panel.crosshair > .field:has(> input[type='color']) { grid-template-columns: 140px 1fr; gap: 12px; }
   .panel.crosshair > label.field:has(> input[type='text']) { gap: 12px; }
   .dcolours { grid-template-columns: max-content; }
   .page > .tabs button { padding: 5px 6px; font-size: 14px; }
@@ -723,6 +726,9 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .ac-file.btn:hover { border-color: var(--dim); color: var(--hi); }
 .ac-file.btn.off:hover { border-color: var(--line); color: var(--fg); }
 .ac-save { display: flex; align-items: center; gap: 16px; margin-top: 10px; padding-top: 18px; border-top: 1px solid var(--line); }
+/* with changes to save, save (or retry) is the page's one primary: the blue ink and edge, as the finder's */
+.ac-save > .ac-btn:enabled { color: var(--blue); border-color: var(--blue); }
+.ac-save > .ac-btn:enabled:hover { background: color-mix(in srgb, var(--blue) 12%, var(--bg3)); }
 .ac-acts { justify-self: stretch; max-width: 720px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; padding: 0 20px; }
 .ac-act { display: flex; align-items: center; gap: 10px; }
 .ac-out { margin-left: auto; }

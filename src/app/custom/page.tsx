@@ -35,7 +35,7 @@ export default function CustomPage() {
   return (
     <main className="page">
       <div className="toolbar">
-        <button type="button" className="btn" disabled={!room} onClick={() => add(newPreset(newId(), nowIso()))}>new</button>
+        <button type="button" className="btn primary" disabled={!room} onClick={() => add(newPreset(newId(), nowIso()))}>new</button>
         <span className="importer">
           <input
             type="text"

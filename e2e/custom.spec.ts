@@ -48,6 +48,11 @@ test('the list shows the three built-ins without edit or delete', async ({ page 
   await expect(page.getByRole('button', { name: 'delete' })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'play' })).toHaveCount(3);
   await expect(row(page, 'warmup').getByRole('link', { name: 'play' })).toHaveAttribute('href', '/play/custom/builtin-warmup');
+  // one primary: new in the blue; import and the rows' actions plain
+  const blue = await paletteColour(page, '--blue');
+  await expect(page.getByRole('button', { name: 'new', exact: true })).toHaveCSS('color', blue);
+  await expect(page.getByRole('button', { name: 'import' })).not.toHaveCSS('color', blue);
+  await expect(row(page, 'warmup').getByRole('link', { name: 'play' })).not.toHaveCSS('color', blue);
   await noSentences(page);
 });
 

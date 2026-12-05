@@ -68,6 +68,10 @@ test('the crosshair\'s parts are groups: each toggle a head over a rule, its num
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/settings?tab=crosshair');
     const panel = page.getByTestId('crosshair-panel');
+    // the colour swatch beside its label too, in the checkboxes' column
+    const colour = (await page.getByTestId('color').boundingBox())!;
+    expect(Math.abs(mid(colour) - (await labelText(panel.locator('label.field').filter({ has: page.getByTestId('color') }))).mid)).toBeLessThanOrEqual(4);
+    expect(Math.abs(colour.x - (await page.getByTestId('inner-on').boundingBox())!.x)).toBeLessThanOrEqual(6);
     for (const [part, keys] of Object.entries(groups)) {
       const head = panel.locator('.field').filter({ has: page.getByTestId(`${part}-on`) });
       const box = (await page.getByTestId(`${part}-on`).boundingBox())!;
