@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { fmtCm, inGameSens, roundCm, stepSeed } from '../src/finder';
 import { SETTINGS_KEY } from '../src/store';
 import { noSentences } from './helpers';
-import { LENGTHS, PLAYERS, URL, cut, drive, savedFinder, scriptSession, withSettings } from './finder-script';
+import { LENGTHS, PLAYERS, URL, cut, drive, loseLockAndRead, savedFinder, scriptSession, withSettings } from './finder-script';
 
 // The sens finder, end to end in test mode: short warm-up, countdowns and blocks, each step's input
 // scripted from a local mirror and sent as the step opens.
@@ -92,14 +92,15 @@ test('esc mid-block pauses; resuming plays that block again on a fresh seed and 
   // Block 3: two flicks in (centre, flick, centre, flick, centre), then the lock goes.
   await expect(page.getByTestId('hud-step')).toHaveText('3 / 10', { timeout: 15000 });
   await expect(page.getByTestId('hud-count')).toHaveText(`2 / ${LENGTHS.flicks}`);
-  await page.evaluate(() => window.__aimverInput!.loseLock());
+  // Resume is offered once a new lock can be had: not as the pause first paints.
+  const first = await loseLockAndRead(page, ['finder-resume']);
+  expect(first['finder-resume'].text).toBe('-');
   await expect(page.getByTestId('finder-paused')).toBeVisible();
   await expect(page.getByTestId('finder-paused-place')).toHaveText('block 3 / 10');
   await noSentences(page, 'finder-paused');
-  // No crosshair and no target behind the pause; resume is offered once a new lock can be had.
+  // No crosshair and no target behind the pause.
   await expect(page.locator('[data-testid="finder-stage"] canvas + div')).toHaveCSS('visibility', 'hidden');
   expect(await page.evaluate(() => window.__aimverArena!.drawn.visibleTargets)).toBe(0);
-  await expect(page.getByTestId('finder-resume')).toHaveText('-');
   await expect(page.getByTestId('finder-resume')).toHaveText('click to resume', { timeout: 3000 });
   expect((await savedFinder(page)).sessions).toHaveLength(0);
 

@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { fmtCm, roundCm } from '../src/finder';
 import { DEFAULT_SETTINGS, FINDER_CHECK_KEY } from '../src/store';
 import { noSentences, paletteColour } from './helpers';
-import { PLAYERS, SEED, URL, drive, savedFinder, scriptSession, settingsOnce, withSettings } from './finder-script';
+import { PLAYERS, SEED, URL, drive, loseLockAndRead, savedFinder, scriptSession, settingsOnce, withSettings } from './finder-script';
 
 // The finder's setup check and pooling: the raw input mark, the turn check before the first session and
 // after a settings change (test mode pre-passes it; `tc=1` turns it on), and sessions pooling by dpi and game.
@@ -194,10 +194,11 @@ test('the check paused by a lost lock offers match, no match and skip; match tak
   await page.goto(TC_LONG);
   await go(page);
   await expectCheck(page);
-  await page.evaluate(() => window.__aimverInput!.loseLock());
+  // As the pause first paints: no resume and no match until a new lock can be had.
+  const first = await loseLockAndRead(page, ['finder-check-resume', 'finder-check-match']);
+  expect(first['finder-check-resume'].text).toBe('-');
+  expect(first['finder-check-match'].disabled).toBe(true);
   await expect(page.getByTestId('finder-check-paused')).toBeVisible();
-  await expect(page.getByTestId('finder-check-resume')).toHaveText('-');
-  await expect(page.getByTestId('finder-check-match')).toBeDisabled();
   await expect(page.getByTestId('finder-check-resume')).toHaveText('click to resume', { timeout: 3000 });
   await noSentences(page, 'finder-check-paused');
   // A click turns again from a fresh zero.

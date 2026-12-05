@@ -154,3 +154,21 @@ export async function settingsOnce(page: Page, over: Partial<Settings> = {}): Pr
     if (localStorage.getItem(key) === null) localStorage.setItem(key, v);
   }, [SETTINGS_KEY, value] as const);
 }
+
+/**
+ * Loses the lock and reads the pause as it first paints: each element's text and whether it is
+ * disabled. Resume is offered RELOCK_MS after the pause opens, so a check made from the test after a
+ * few round trips can miss the first state on a slow run; this one cannot.
+ */
+export function loseLockAndRead(page: Page, ids: readonly string[]): Promise<Record<string, { text: string; disabled: boolean }>> {
+  return page.evaluate(async (ids) => {
+    window.__aimverInput!.loseLock();
+    for (;;) {
+      const els = ids.map((id) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`));
+      if (els.every((e) => e !== null)) {
+        return Object.fromEntries(ids.map((id, i) => [id, { text: els[i]!.textContent ?? '', disabled: (els[i] as HTMLButtonElement).disabled === true }]));
+      }
+      await new Promise((r) => setTimeout(r, 5));
+    }
+  }, ids);
+}
