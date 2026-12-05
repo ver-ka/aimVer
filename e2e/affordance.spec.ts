@@ -88,21 +88,51 @@ test('the mouse radio group: one tab stop, the arrow keys move the choice and th
   await expect(page.getByTestId('name-mouse-2')).toBeFocused();
 });
 
-test('on a phone the mouse card gives its name the card\'s width, the dpi and remove under it', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+test('a 33-character mouse name shows whole: one line at 1440; on a phone it wraps under its radio across the card, the dpi and remove below', async ({ page }) => {
+  // the screens' own long name, 33 characters; a name has no length cap, and the field wraps a longer one
+  // onto more lines (proven here up to 61 characters)
+  const NAME = 'Logitech G Pro X Superlight 2 Dex';
+  const LONGER = 'Logitech G Pro X Superlight 2 Dex Wireless Gaming Mouse White';
+  expect([NAME.length, LONGER.length]).toEqual([33, 61]);
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/settings?tab=mouse');
-  await addMouse(page, 'Razer DeathAdder V3 Pro', '1600');
+  await addMouse(page, NAME, '1600');
   const card = page.getByTestId('mouse-mouse-2');
   const name = page.getByTestId('name-mouse-2');
-  const [c, n, d, r] = [await card.boundingBox(), await name.boundingBox(), await page.getByTestId('dpi-mouse-2').boundingBox(), await page.getByTestId('remove-mouse-2').boundingBox()];
+  const dpi = page.getByTestId('dpi-mouse-2');
+  const whole = () => name.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight);
+  await expect(name).toHaveValue(NAME);
+  // at 1440: one line, as tall as the dpi field beside it
+  expect(await whole()).toBe(true);
+  expect(Math.abs((await name.boundingBox())!.height - (await dpi.boundingBox())!.height)).toBeLessThanOrEqual(1);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  // the field wraps the name onto a second line, and nothing of it is cut off
+  await expect.poll(async () => (await name.boundingBox())!.height).toBeGreaterThan((await dpi.boundingBox())!.height * 1.4);
+  expect(await whole()).toBe(true);
+  const [c, n, d, r] = [await card.boundingBox(), await name.boundingBox(), await dpi.boundingBox(), await page.getByTestId('remove-mouse-2').boundingBox()];
   // the name runs to the card's right padding (most of the card), and the dpi and remove sit on the line below it
   expect(n!.x + n!.width).toBeGreaterThan(c!.x + c!.width - 16);
   expect(n!.width).toBeGreaterThan(c!.width * 0.8);
   expect(d!.y).toBeGreaterThan(n!.y + n!.height - 1);
   expect(r!.y).toBeGreaterThan(n!.y + n!.height - 1);
-  // a long mouse name shows whole
-  expect(await name.evaluate((el) => (el as HTMLInputElement).scrollWidth - (el as HTMLInputElement).clientWidth)).toBeLessThanOrEqual(0);
+  // the radio sits on the name's first line
+  const radio = (await page.getByTestId('select-mouse-2').boundingBox())!;
+  expect(radio.y + radio.height).toBeLessThan(n!.y + n!.height / 2 + 2);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+
+  // Enter adds no line; a longer name grows the field again, still whole, and is saved on blur
+  await name.click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await expect(name).toHaveValue(NAME);
+  await name.fill(LONGER);
+  await name.blur();
+  await expect(name).toHaveValue(LONGER);
+  await expect.poll(whole).toBe(true);
+  await page.reload();
+  await expect(page.getByTestId('name-mouse-2')).toHaveValue(LONGER);
+  await expect.poll(whole).toBe(true);
 });
 
 test('the display\'s theme toggles: a colour that follows the theme is chosen in the one selected look', async ({ page }) => {

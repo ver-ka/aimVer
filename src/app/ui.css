@@ -124,7 +124,9 @@ html[data-session] .wk-slot:empty { height: 83px; margin: 0 0 16px; background: 
 /* The mouse picker: a card per mouse (check, name, dpi, remove), then the add row under a rule. */
 .mouse-cards { display: grid; gap: 8px; }
 .mouse-card { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 12px; align-items: center; padding: 10px 10px 10px 12px; }
-.mouse-card input[type='text'], .mouse-add input[type='text'] { font: inherit; background: var(--bg); color: var(--hi); border: 1px solid var(--edge); border-radius: 6px; padding: 5px 8px; min-width: 0; width: 100%; }
+.mouse-card input[type='text'], .mouse-card textarea.mouse-name, .mouse-add input[type='text'] { font: inherit; background: var(--bg); color: var(--hi); border: 1px solid var(--edge); border-radius: 6px; padding: 5px 8px; min-width: 0; width: 100%; }
+/* the name wraps rather than clipping: a one-line field that grows a line at a time (Mouse.tsx sizes it) */
+.mouse-card textarea.mouse-name { display: block; resize: none; overflow: hidden; }
 .mouse-dpi { display: flex; align-items: center; gap: 8px; color: var(--dim); }
 .mouse-dpi input[type='text'] { width: 72px; }
 .opt-radio { display: grid; place-items: center; width: 20px; height: 20px; padding: 0; background: transparent; border: 1px solid var(--dim); border-radius: 50%; cursor: pointer; }
@@ -193,10 +195,10 @@ html[data-session] .wk-slot:empty { height: 83px; margin: 0 0 16px; background: 
   .mouse-dpi input[type='text'] { width: 56px; }
   .mouse-add { grid-template-columns: minmax(0, 1fr) 72px auto; }
 }
-/* A phone's mouse card: the name across the card, the dpi and remove under it, so a long name has room. */
+/* A phone's mouse card: the name across the card (wrapping, its radio on its first line), the dpi and remove under it. */
 @media (max-width: 600px) {
   .mouse-card { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: 'pick name name' '. dpi drop'; row-gap: 6px; }
-  .mouse-card .opt-radio { grid-area: pick; }
+  .mouse-card .opt-radio { grid-area: pick; align-self: start; margin-top: 6px; }
   .mouse-card .mouse-name { grid-area: name; }
   .mouse-card .mouse-dpi { grid-area: dpi; }
   .mouse-card .icon-btn { grid-area: drop; }

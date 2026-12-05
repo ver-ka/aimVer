@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { Settings } from '../../../store';
 import { CheckIcon, CrossIcon } from '../../components/icons';
 import { updateSettings } from '../../components/useSettings';
@@ -36,7 +36,7 @@ export function MouseSection({ s }: { s: Settings }) {
               key={m.id}
               data-testid={`mouse-${m.id}`}
               onClick={(e) => {
-                if (!(e.target as Element).closest('input, button')) select(m.id);
+                if (!(e.target as Element).closest('input, textarea, button')) select(m.id);
               }}
             >
               <button
@@ -54,18 +54,7 @@ export function MouseSection({ s }: { s: Settings }) {
                   <CheckIcon size={12} />
                 </span>
               </button>
-              <input
-                key={m.name}
-                type="text"
-                className="mouse-name"
-                aria-label="name"
-                data-testid={`name-${m.id}`}
-                defaultValue={m.name}
-                onBlur={(e) => {
-                  updateSettings((cur) => renameMouse(cur, m.id, e.target.value));
-                  e.target.value = e.target.value.trim() || 'mouse';
-                }}
-              />
+              <NameField key={m.name} id={m.id} name={m.name} />
               <span className="mouse-dpi">
                 <NumberField
                   testId={`dpi-${m.id}`}
@@ -110,5 +99,55 @@ export function MouseSection({ s }: { s: Settings }) {
         </button>
       </div>
     </div>
+  );
+}
+
+/** A field's height to its wrapped lines (border-box: the content and padding, plus the borders). */
+function fitHeight(el: HTMLTextAreaElement): void {
+  el.style.height = 'auto';
+  el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
+}
+
+/**
+ * A mouse's name: one line of text that wraps instead of clipping, so a long name shows whole in a
+ * phone's card. Enter adds no line and a pasted line break becomes a space; it is saved on blur.
+ */
+function NameField({ id, name }: { id: string; name: string }) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    // a new width wraps the name again (a change of height alone needs nothing)
+    let width = -1;
+    const ro = new ResizeObserver(() => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      fitHeight(el);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return (
+    <textarea
+      ref={ref}
+      rows={1}
+      className="mouse-name"
+      aria-label="name"
+      data-testid={`name-${id}`}
+      defaultValue={name}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') e.preventDefault();
+      }}
+      onInput={(e) => {
+        const el = e.currentTarget;
+        if (/[\r\n]/.test(el.value)) el.value = el.value.replace(/[\r\n]+/g, ' ');
+        fitHeight(el);
+      }}
+      onBlur={(e) => {
+        updateSettings((cur) => renameMouse(cur, id, e.target.value));
+        e.target.value = e.target.value.trim() || 'mouse';
+        fitHeight(e.target);
+      }}
+    />
   );
 }
