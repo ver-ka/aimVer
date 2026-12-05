@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CM360_MAX, CM360_MIN, RATIO, nextPlan } from './plan';
+import { CM360_MAX, CM360_MIN, RATIO, nextPlan, planSession } from './plan';
 import {
   FIELLER_Z,
   FLAT_SPREAD,
@@ -22,11 +22,11 @@ const CENTRE = 34;
 
 /** See 'pinned recovery rates by curvature'. */
 const PINNED_RATES: Record<string, { found: number; flat: number; edge: number; covered: number; toward: number }> = {
-  '1.6': { found: 157, flat: 42, edge: 1, covered: 147, toward: 0.89 },
-  '0.9': { found: 56, flat: 130, edge: 14, covered: 47, toward: 0.55 },
-  '0.5': { found: 23, flat: 157, edge: 20, covered: 15, toward: 0.29 },
-  '0.3': { found: 10, flat: 172, edge: 18, covered: 5, toward: 0.21 },
-  '0': { found: 1, flat: 173, edge: 26, covered: 1, toward: 0.08 },
+  '1.6': { found: 200, flat: 0, edge: 0, covered: 184, toward: 1 },
+  '0.9': { found: 177, flat: 23, edge: 0, covered: 167, toward: 0.93 },
+  '0.5': { found: 71, flat: 120, edge: 9, covered: 62, toward: 0.57 },
+  '0.3': { found: 27, flat: 161, edge: 12, covered: 20, toward: 0.34 },
+  '0': { found: 1, flat: 173, edge: 26, covered: 1, toward: 0.12 },
 };
 
 /**
@@ -234,7 +234,8 @@ describe('block scores', () => {
     const s = blockScores([session]);
     expect(s).toHaveLength(10);
     for (const b of s) {
-      expect(b.throughput).toBeGreaterThan(2);
+      // Plausible bits/s; the 1.35 step puts the outer values 1.82x from the centre, well off the peak.
+      expect(b.throughput).toBeGreaterThan(0.5);
       expect(b.throughput).toBeLessThan(8);
       expect(b.weight).toBe(b.flagged ? 0.5 : 1);
     }
@@ -493,6 +494,27 @@ describe('estimate', { timeout: 60000 }, () => {
     console.log(`median width ln(high/low): one session ${median(firstW).toFixed(3)}, two ${median(bothW).toFixed(3)}`);
     expect(firstW.length).toBeGreaterThan(10);
     expect(median(bothW)).toBeLessThan(0.8 * median(firstW));
+  });
+
+  it('pools a stored 1.24 session with a 1.35 one by each block\'s own cm/360, assuming no shared ratio', () => {
+    const old = planSession(CENTRE, 1.24, 7);
+    const wide = planSession(CENTRE, 1.35, 8);
+    expect(old.values[4] / old.values[2]).toBeCloseTo(1.24 ** 2, 12);
+    expect(wide.values[4] / wide.values[2]).toBeCloseTo(1.35 ** 2, 12);
+    const a = syntheticSession(PEAKED, old, 11);
+    const b = syntheticSession(PEAKED, wide, 12);
+    const rows = sensRows([a, b]);
+    // Every distinct tested value of both sessions is its own row, none merged or dropped.
+    const want = new Set([...old.values, ...wide.values].map((v) => v.toFixed(6)));
+    expect(new Set(rows.map((r) => r.cm360.toFixed(6)))).toEqual(want);
+    const scores = blockScores([a, b]);
+    expect(scores.filter((s) => s.session === 0).map((s) => s.cm360).sort((x, y) => x - y)).toEqual([...old.values, ...old.values].sort((x, y) => x - y));
+    expect(scores.filter((s) => s.session === 1).map((s) => s.cm360).sort((x, y) => x - y)).toEqual([...wide.values, ...wide.values].sort((x, y) => x - y));
+    const both = estimate([a, b], { seed: 3, refits: 400 })!;
+    expect(both.fit.offsets).toHaveLength(2);
+    expect(both.cm360).toBeGreaterThan(old.values[0]);
+    expect(both.cm360).toBeLessThan(wide.values[4]);
+    expect(Math.abs(Math.log(both.cm360 / PEAKED.peakCm))).toBeLessThan(0.25);
   });
 
   it('is null without enough blocks to fit', () => {

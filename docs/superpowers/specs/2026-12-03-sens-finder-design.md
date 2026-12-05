@@ -40,8 +40,8 @@ aimver is "Monkeytype for aim" and a sens finder. The finder gives a player one 
 
 ### Sens values
 
-- **First session.** Centred on the current cm/360, with a geometric ratio of 1.24: 0.65×, 0.81×, 1×, 1.24×, 1.54×.
-- **Later sessions.** Centred on the current estimate, with the same ratio of 1.24. (Revised after review: 1.12 spans only ±25% and carries little information on curvature, so a second session barely tightened the result.)
+- **First session.** Centred on the current cm/360, with a geometric ratio of 1.35: 0.55×, 0.74×, 1×, 1.35×, 1.82×.
+- **Later sessions.** Centred on the current estimate, with the same ratio of 1.35. (Revised after review: 1.12 spans only ±25% and carries little information on curvature, so a second session barely tightened the result. 1.24 was the ratio until 2026-12-05; sessions stored before then keep their own ratio and values.)
   - A session that ended at an edge is shifted towards that edge (*builder's call*): the new centre is the edge value.
 - **Bounds.** All values are clamped to 10–120 cm/360.
 - **No current sens.** A player with no cm/360 set uses 35 cm/360. Settings always holds a default.
@@ -185,7 +185,7 @@ The synthetic recovery tests draw their data from the estimator's own model (a p
   - 2, 3, 6 or 8 unscored flicks in place of 4: fewer score more flicks but lean the result toward the sens the player uses when adaptation is slow, more waste flicks;
   - a shorter warm-up spent on more flicks: no measurable change;
   - full weight for flagged blocks: no change.
-- **Left to the owner.** A wider step between values (1.35 in place of 1.24) roughly halves the loss after three sessions in the simulation, at the cost of outer values 1.8x from the centre. It changes what the player feels, so it is a ruling, not a builder's call.
+- **2026-12-05 owner: ratio 1.35.** A wider step between values (1.35 in place of 1.24); outer values sit 1.82x from the centre, which the centre-fitting keeps within 10-120 cm/360. Sessions stored at 1.24 are pooled by each block's own cm/360.
 
 ## Setup check and days (2026-12-04)
 

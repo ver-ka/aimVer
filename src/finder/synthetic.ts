@@ -7,7 +7,7 @@
  */
 import { mulberry32 } from '../sim/rng';
 import type { FinderBlockData, FinderSessionData } from './estimate';
-import { BLOCK_FLICKS, UNSCORED_FLICKS, planSession, type SessionPlan } from './plan';
+import { BLOCK_FLICKS, UNSCORED_FLICKS, RATIO, planSession, type SessionPlan } from './plan';
 
 export interface Curve {
   /** cm/360 of the true peak. */
@@ -57,8 +57,8 @@ export function syntheticSession(c: Curve, plan: SessionPlan, seed: number, opts
   return { blocks: plan.order.map((v, k) => syntheticBlock(c, plan.values[v], k, rng, opts)) };
 }
 
-/** A first session centred on `centre` (ratio 1.24), against `c`. */
+/** A first session centred on `centre` (at RATIO), against `c`. */
 export function syntheticFirst(c: Curve, centre: number, seed: number, opts: { errSd?: number; mtNoise?: number } = {}): { plan: SessionPlan; session: FinderSessionData } {
-  const plan = planSession(centre, 1.24, seed);
+  const plan = planSession(centre, RATIO, seed);
   return { plan, session: syntheticSession(c, plan, seed ^ 0x5bd1e995, opts) };
 }

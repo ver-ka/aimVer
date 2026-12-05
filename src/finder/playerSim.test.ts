@@ -171,13 +171,13 @@ const PIN_COUNT = 1;
 const PIN_BIAS = 0.03;
 type Pin = { states: [number, number, number]; edgeRight: number; covered: number; nearBest: number; bias: number };
 const PINNED: Record<ProfileName, [Pin, Pin]> = {
-  arm: [{ states: [1, 10, 1], edgeRight: 1, covered: 9, nearBest: 10, bias: -0.23 }, { states: [3, 9, 0], edgeRight: 0, covered: 9, nearBest: 11, bias: -0.24 }],
-  wrist: [{ states: [2, 7, 3], edgeRight: 3, covered: 6, nearBest: 6, bias: -0.39 }, { states: [3, 7, 2], edgeRight: 2, covered: 7, nearBest: 7, bias: -0.28 }],
-  beginner: [{ states: [0, 1, 11], edgeRight: 11, covered: 1, nearBest: 1, bias: -0.82 }, { states: [0, 1, 11], edgeRight: 11, covered: 1, nearBest: 1, bias: -0.4 }],
-  pro: [{ states: [2, 10, 0], edgeRight: 0, covered: 12, nearBest: 12, bias: 0.01 }, { states: [2, 10, 0], edgeRight: 0, covered: 12, nearBest: 12, bias: 0.02 }],
-  largePad: [{ states: [0, 10, 2], edgeRight: 1, covered: 9, nearBest: 10, bias: 0.16 }, { states: [0, 10, 2], edgeRight: 0, covered: 9, nearBest: 10, bias: 0.15 }],
-  smallPad: [{ states: [0, 5, 7], edgeRight: 7, covered: 5, nearBest: 5, bias: 0.16 }, { states: [1, 8, 3], edgeRight: 3, covered: 9, nearBest: 9, bias: 0 }],
-  office: [{ states: [0, 8, 4], edgeRight: 4, covered: 8, nearBest: 8, bias: -0.22 }, { states: [2, 8, 2], edgeRight: 2, covered: 8, nearBest: 9, bias: -0.14 }],
+  arm: [{ states: [1, 8, 3], edgeRight: 3, covered: 8, nearBest: 9, bias: -0.14 }, { states: [3, 9, 0], edgeRight: 0, covered: 8, nearBest: 12, bias: -0.19 }],
+  wrist: [{ states: [1, 9, 2], edgeRight: 2, covered: 8, nearBest: 9, bias: -0.31 }, { states: [1, 9, 2], edgeRight: 2, covered: 8, nearBest: 9, bias: -0.11 }],
+  beginner: [{ states: [0, 1, 11], edgeRight: 11, covered: 1, nearBest: 1, bias: -0.64 }, { states: [0, 3, 9], edgeRight: 9, covered: 3, nearBest: 3, bias: -0.08 }],
+  pro: [{ states: [1, 11, 0], edgeRight: 0, covered: 12, nearBest: 12, bias: -0.04 }, { states: [3, 9, 0], edgeRight: 0, covered: 12, nearBest: 12, bias: 0 }],
+  largePad: [{ states: [0, 11, 1], edgeRight: 0, covered: 11, nearBest: 11, bias: 0.06 }, { states: [1, 11, 0], edgeRight: 0, covered: 11, nearBest: 12, bias: 0.1 }],
+  smallPad: [{ states: [0, 11, 1], edgeRight: 1, covered: 11, nearBest: 11, bias: 0.1 }, { states: [5, 6, 1], edgeRight: 1, covered: 9, nearBest: 11, bias: 0.03 }],
+  office: [{ states: [1, 10, 1], edgeRight: 1, covered: 8, nearBest: 11, bias: -0.23 }, { states: [3, 8, 1], edgeRight: 1, covered: 7, nearBest: 11, bias: -0.09 }],
 };
 /**
  * Per profile, what must hold whatever the pins become: the second session's estimate within `bias`

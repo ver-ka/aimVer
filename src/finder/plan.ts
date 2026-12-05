@@ -9,7 +9,7 @@ export const DEFAULT_CM360 = 35;
  * Geometric step between neighbouring test values, for every session: a refinement keeps the same
  * spacing and is re-centred on the estimate (a narrow spacing carries little information on curvature).
  */
-export const RATIO = 1.24;
+export const RATIO = 1.35;
 /** Test values per session; each is played twice (mirrored order), so a session is 2 x this many blocks. */
 export const SENS_COUNT = 5;
 export const BLOCKS_PER_SESSION = 2 * SENS_COUNT;

@@ -15,11 +15,11 @@ import {
 } from './plan';
 
 describe('sens values', () => {
-  it('are log spaced around the centre: 0.65x, 0.81x, 1x, 1.24x, 1.54x at the first ratio', () => {
+  it('are log spaced around the centre: 0.55x, 0.74x, 1x, 1.35x, 1.82x at the first ratio', () => {
     const v = sensValues(34, RATIO);
     expect(v).toHaveLength(SENS_COUNT);
     const x = v.map((c) => c / 34);
-    expect(x.map((r) => r.toFixed(2))).toEqual(['0.65', '0.81', '1.00', '1.24', '1.54']);
+    expect(x.map((r) => r.toFixed(2))).toEqual(['0.55', '0.74', '1.00', '1.35', '1.82']);
     for (let i = 1; i < v.length; i++) expect(Math.log(v[i]) - Math.log(v[i - 1])).toBeCloseTo(Math.log(RATIO), 12);
     expect(v[2]).toBe(34);
   });
@@ -97,7 +97,7 @@ describe('session plan', () => {
     expect(p.values[2]).toBe(p.centre);
   });
 
-  it('first plan: centred on the current cm/360 at 1.24, or on 35', () => {
+  it('first plan: centred on the current cm/360 at the ratio, or on 35', () => {
     expect(firstPlan(30, 5).values).toEqual(sensValues(30, RATIO));
     expect(firstPlan(null, 5).centre).toBe(35);
     expect(firstPlan(30, 5).ratio).toBe(RATIO);
@@ -105,11 +105,11 @@ describe('session plan', () => {
 });
 
 describe('next plan', () => {
-  it('the ratio is always 1.24', () => {
-    expect(RATIO).toBe(1.24);
+  it('the ratio is always 1.35', () => {
+    expect(RATIO).toBe(1.35);
   });
 
-  it('centres a found or flat result on its estimate, at the same 1.24', () => {
+  it('centres a found or flat result on its estimate, at the same ratio', () => {
     for (const state of ['found', 'flat'] as const) {
       const p = nextPlan({ state, estimate: 31.5 }, 3);
       expect(p.centre).toBe(31.5);
@@ -128,5 +128,19 @@ describe('next plan', () => {
   it('still keeps every value within bounds', () => {
     const p = nextPlan({ state: 'edge', edge: 'slower', edgeCm: 120 }, 3);
     expect(Math.max(...p.values)).toBeCloseTo(CM360_MAX, 12);
+  });
+
+  it('at 1.35 a centre near either edge moves so the 1.82x outer value lands on the bound, not past it', () => {
+    const hi = nextPlan({ state: 'edge', edge: 'slower', edgeCm: 110 }, 3);
+    expect(hi.centre).toBeCloseTo(CM360_MAX / 1.35 ** 2, 10);
+    expect(hi.values[4]).toBeCloseTo(CM360_MAX, 10);
+    const lo = nextPlan({ state: 'found', estimate: 12 }, 3);
+    expect(lo.centre).toBeCloseTo(CM360_MIN * 1.35 ** 2, 10);
+    expect(lo.values[0]).toBeCloseTo(CM360_MIN, 10);
+    for (const c of [1, 10, 17, 18.3, 30, 65, 66, 120, 1000]) {
+      const v = sensValues(c, RATIO);
+      expect(Math.min(...v)).toBeGreaterThanOrEqual(CM360_MIN - 1e-9);
+      expect(Math.max(...v)).toBeLessThanOrEqual(CM360_MAX + 1e-9);
+    }
   });
 });
