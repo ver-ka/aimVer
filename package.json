@@ -16,7 +16,8 @@
     "banner:hide": "node scripts/banner.mts hide",
     "banner:unhide": "node scripts/banner.mts unhide",
     "avatar:hide": "node scripts/avatar.mts hide",
-    "avatar:unhide": "node scripts/avatar.mts unhide"
+    "avatar:unhide": "node scripts/avatar.mts unhide",
+    "stills": "node scripts/stills.mts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",

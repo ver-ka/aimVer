@@ -1,0 +1,95 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { DRILL_IDS, EYE, anglesTo, trackingAim, type Aim, type Target } from '../../../sim';
+import { STILL_BYTES_MAX, STILL_HEIGHT, STILL_NAMES, STILL_WIDTH, isStillName, stillScene } from './scene';
+
+const DEG = Math.PI / 180;
+
+/**
+ * Whether a target's whole silhouette is within a frame of vertical fov `fov` (16:9) looking along
+ * `aim`, vertically and horizontally, and how far in front of the eye it is along the view axis.
+ * The camera turns by yaw, then pitch (three's 'YXZ'), so undoing them in reverse gives camera space.
+ */
+function inView(t: Target, aim: Aim, fov: number): { vertical: boolean; horizontal: boolean; depth: number } {
+  const x = t.x - EYE.x;
+  const y = t.y - EYE.y;
+  const z = t.z - EYE.z;
+  const cy = Math.cos(aim.yaw * DEG);
+  const sy = Math.sin(aim.yaw * DEG);
+  const x1 = cy * x - sy * z;
+  const z1 = sy * x + cy * z;
+  const cp = Math.cos(aim.pitch * DEG);
+  const sp = Math.sin(aim.pitch * DEG);
+  const y2 = cp * y + sp * z1;
+  const z2 = -sp * y + cp * z1;
+  const depth = -z2;
+  const ang = Math.asin(t.r / Math.hypot(x, y, z)) / DEG;
+  const halfV = fov / 2;
+  const halfH = Math.atan(Math.tan(halfV * DEG) * (STILL_WIDTH / STILL_HEIGHT)) / DEG;
+  return {
+    vertical: Math.abs(Math.atan2(y2, depth) / DEG) + ang <= halfV,
+    horizontal: Math.abs(Math.atan2(x1, depth) / DEG) + ang <= halfH,
+    depth,
+  };
+}
+
+describe('still scenes', () => {
+  it('names the five drills in their order, then finder and custom', () => {
+    expect(STILL_NAMES).toEqual([...DRILL_IDS, 'finder', 'custom']);
+  });
+
+  it.each(STILL_NAMES)('%s: at least one target, every one in front of the eye and wholly in frame', (name) => {
+    const { targets, aim, fov } = stillScene(name);
+    expect(targets.length).toBeGreaterThan(0);
+    for (const t of targets) {
+      expect(t.z).toBeLessThan(EYE.z);
+      const v = inView(t, aim, fov);
+      expect(v.depth).toBeGreaterThan(0);
+      expect(v.vertical).toBe(true);
+      expect(v.horizontal).toBe(true);
+    }
+  });
+
+  it.each(STILL_NAMES)('%s: the same scene every time', (name) => {
+    expect(stillScene(name)).toEqual(stillScene(name));
+  });
+
+  it('custom shows five live gridshot targets of radius 0.35', () => {
+    const { targets } = stillScene('custom');
+    expect(targets).toHaveLength(5);
+    for (const t of targets) expect(t.r).toBe(0.35);
+  });
+
+  it('finder shows its centre target and one flick target', () => {
+    const { targets } = stillScene('finder');
+    expect(targets).toHaveLength(2);
+    expect(targets[0]).toMatchObject({ x: EYE.x, y: EYE.y });
+    expect(Math.hypot(targets[1].x - EYE.x, targets[1].y - EYE.y)).toBeGreaterThan(0);
+  });
+
+  it('tracking shows its target where the drill has it 1.2 s in, with seed 0x5717', () => {
+    const { targets } = stillScene('tracking');
+    expect(targets).toHaveLength(1);
+    const at = anglesTo(targets[0].x, targets[0].y, targets[0].z);
+    const want = trackingAim(0x5717, 1200);
+    expect(at.yaw).toBeCloseTo(want.yaw, 9);
+    expect(at.pitch).toBeCloseTo(want.pitch, 9);
+    // Off its start (straight ahead): it has moved.
+    expect(Math.hypot(want.yaw, want.pitch)).toBeGreaterThan(2);
+  });
+
+  it('isStillName', () => {
+    for (const n of STILL_NAMES) expect(isStillName(n)).toBe(true);
+    for (const n of ['', 'Gridshot', 'replay', 'gridshot ', '__proto__', 'toString']) expect(isStillName(n)).toBe(false);
+  });
+
+  // Node runs scripts/stills.mts by type stripping, so it imports nothing from the app and writes the
+  // names and the cap out itself (pre-flight P24): they must stay what this module says.
+  it("scripts/stills.mts has this module's names and byte cap", () => {
+    const text = readFileSync('scripts/stills.mts', 'utf8');
+    const names = /const NAMES = \[([^\]]*)\]/.exec(text)?.[1];
+    const cap = /const BYTES_MAX = ([\d_]+);/.exec(text)?.[1];
+    expect(names && [...names.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual(STILL_NAMES);
+    expect(cap && Number(cap.replaceAll('_', ''))).toBe(STILL_BYTES_MAX);
+  });
+});
