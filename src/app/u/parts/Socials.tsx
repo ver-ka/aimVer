@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useState, type ReactElement } from 'react';
+import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import { socialLink, socialText, type Platform, type Socials as SocialsData } from '../../../account/socials';
+import { CopyIcon } from '../../components/icons';
 import { PLATFORM_LABEL } from '../../copy';
 import { SocialGlyph } from './icons';
 
@@ -12,7 +13,7 @@ const COPIED_MS = 1500;
  * A button that puts `text()` on the clipboard and reads `copied` (or `failed`) for 1.5 s. `name`,
  * when given, is its accessible name while it reads `label`.
  */
-export function CopyButton({ label, name, text, className }: { label: string; name?: string; text: () => string; className?: string }): ReactElement {
+export function CopyButton({ label, name, text, className }: { label: ReactNode; name?: string; text: () => string; className?: string }): ReactElement {
   const [said, setSaid] = useState<'copied' | 'failed' | null>(null);
   useEffect(() => {
     if (said === null) return;
@@ -80,7 +81,7 @@ export function Socials({ socials }: { socials: SocialsData }): ReactElement | n
         <span className="pf-discord" data-testid="social-discord">
           <SocialGlyph platform="discord" />
           <span className="pf-discordname">{socialText('discord', discord)}</span>
-          <CopyButton label="copy" name="copy discord" text={() => discord} className="mini-btn" />
+          <CopyButton label={<CopyIcon size={14} />} name="copy discord" text={() => discord} className="mini-btn" />
         </span>
       )}
     </div>

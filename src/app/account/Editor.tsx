@@ -10,6 +10,7 @@ import { PLATFORMS } from '../../account/socials';
 import { emitLocal } from '../../sync/hooks';
 import { PLATFORM_LABEL } from '../copy';
 import { SocialGlyph } from '../u/parts/icons';
+import { SignOutIcon } from '../components/icons';
 import { refreshAccount, signOut } from '../components/useAccount';
 import { BannerPicker } from './BannerPicker';
 import { exportFileName, formOf, patchOf, type EditorField, type EditorForm } from './logic';
@@ -398,6 +399,7 @@ function Actions({ profile, armed, setArmed }: { profile: OwnProfile; armed: boo
         )}
       </div>
       <button type="button" className="ac-btn ac-out" disabled={deleting} onClick={() => void signOut()}>
+        <SignOutIcon size={14} />
         sign out
       </button>
     </div>

@@ -1,8 +1,7 @@
 import { expect, test } from '@playwright/test';
-import { fixture, asPlayer, useFake } from './account';
+import { useFake } from './account';
 
-// /privacy renders (keyless, as the whole suite runs) with its headings, and is linked from sign in
-// and from the signed-in account menu.
+// /privacy renders (keyless, as the whole suite runs) with its headings, and is linked from the footer.
 
 test('the privacy page renders its sections', async ({ page }) => {
   await page.goto('/privacy');
@@ -22,24 +21,16 @@ test('the privacy page renders its sections', async ({ page }) => {
   await expect(view.getByRole('link', { name: 'account' })).toHaveAttribute('href', '/account');
 });
 
-test('sign in links to it', async ({ page }) => {
+test('the footer links to it from the sign in page', async ({ page }) => {
   await useFake(page);
   await page.goto('/account');
-  await page.getByTestId('account').getByRole('link', { name: 'privacy' }).click();
+  await page.getByTestId('footer').getByRole('link', { name: 'privacy' }).click();
   await expect(page).toHaveURL('/privacy');
 });
 
-test('the signed-in menu links to it', async ({ page }) => {
-  await useFake(page, asPlayer(fixture(), 'demo'));
+test('the footer links to it on the home page, signed out, in the server HTML', async ({ page }) => {
   await page.goto('/');
-  await page.locator('nav').getByRole('button', { name: 'menu' }).click();
-  await expect(page.locator('nav .ac-menu').getByRole('link', { name: 'privacy' })).toHaveAttribute('href', '/privacy');
-});
-
-test('the navbar links to it on the home page, signed out', async ({ page }) => {
-  await page.goto('/');
-  await expect(page.locator('nav').getByRole('link', { name: 'privacy' })).toHaveAttribute('href', '/privacy');
-  // in the server-rendered markup, not added by the client
+  await expect(page.getByTestId('footer').getByRole('link', { name: 'privacy' })).toHaveAttribute('href', '/privacy');
   const html = await (await page.request.get('/')).text();
   expect(html).toContain('href="/privacy"');
 });

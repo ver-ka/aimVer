@@ -66,7 +66,7 @@ test('home shows five drill cards in order and no login or leaderboard', async (
   // clusters is played to its count: the card says so, and its start goes to its page
   await expect(page.getByTestId('card-count')).toHaveText('150 kills');
   await expect(page.getByTestId('drill-card').nth(4).getByRole('link', { name: 'start' })).toHaveAttribute('href', '/play/clusters');
-  await expect(page.getByText(/login|leaderboard/i)).toHaveCount(0);
+  await expect(page.locator('main').getByText(/login|leaderboard/i)).toHaveCount(0);
   // fits a phone: no sideways scroll at 390 px
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);

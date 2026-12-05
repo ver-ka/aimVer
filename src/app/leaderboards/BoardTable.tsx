@@ -5,6 +5,7 @@ import { topLabel, type Board } from '../../account/boards';
 import { PERIOD_LABEL, utcDay, type Period } from '../../account/periods';
 import { Avatar } from '../components/Avatar';
 import { Flag } from '../components/Flag';
+import { ChevronIcon } from '../components/icons';
 import { compactScore } from '../history/logic';
 import { formatCm360 } from '../settings/logic';
 import { accCell, boardHref, pageCount, pinned, runHref } from './logic';
@@ -113,16 +114,16 @@ export function BoardTable({ rows, rowsKey, own, ownId, onRetry, onRetryOwn }: P
           <nav className="lb-pager" data-testid="lb-pager" aria-label="pages">
             {/* prev, the page and next keep their places whether or not prev and next show */}
             {page > 1 && (
-              <Link href={boardHref(board, period, Math.min(page - 1, pages))} className="lb-prev">
-                prev
+              <Link href={boardHref(board, period, Math.min(page - 1, pages))} className="lb-prev" aria-label="prev">
+                <ChevronIcon dir="left" />
               </Link>
             )}
             <span className="lb-page" data-testid="lb-page">
               {page} / {pages}
             </span>
             {page < pages && (
-              <Link href={boardHref(board, period, page + 1)} className="lb-next">
-                next
+              <Link href={boardHref(board, period, page + 1)} className="lb-next" aria-label="next">
+                <ChevronIcon dir="right" />
               </Link>
             )}
           </nav>

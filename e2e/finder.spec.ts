@@ -210,12 +210,9 @@ test('reset clears every finder session and log', async ({ page }) => {
   expect(saved.logs).toBe(0);
 });
 
-test('the navbar links the finder between history and boards, then settings', async ({ page }) => {
-  await page.goto('/');
-  const links = await page.locator('nav.nav a').allInnerTexts();
-  expect(links.slice(links.indexOf('history'), links.indexOf('settings') + 1)).toEqual(['history', 'finder', 'boards', 'settings']);
-  await page.locator('nav.nav a', { hasText: 'finder' }).click();
-  await expect(page).toHaveURL(/\/finder$/);
+test('the finder is not in the navbar, and opens by its address', async ({ page }) => {
+  await page.goto('/finder');
+  await expect(page.locator('nav.nav a', { hasText: 'finder' })).toHaveCount(0);
   await expect(page.getByTestId('finder-start')).toBeVisible();
 });
 

@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { Avatar } from '../components/Avatar';
 import { refreshAccount, signOut, useAccount, type Account } from '../components/useAccount';
 import { ClaimHandle } from './ClaimHandle';
+import { SignOutIcon } from '../components/icons';
 import { Editor } from './Editor';
 import { SignIn } from './SignIn';
 import { DASH } from '../components/dash';
@@ -86,6 +87,7 @@ function SignOut() {
         void signOut().finally(() => setBusy(false));
       }}
     >
+      <SignOutIcon size={14} />
       sign out
     </button>
   );

@@ -36,9 +36,8 @@ async function noSentences(page: Page): Promise<void> {
   for (const label of hidden) expect(label).toMatch(/^[a-z0-9 -]{1,24}$/);
 }
 
-test('the list shows the three built-ins without edit or delete, and the navbar has custom', async ({ page }) => {
+test('the list shows the three built-ins without edit or delete', async ({ page }) => {
   await page.goto('/custom');
-  await expect(page.getByRole('link', { name: 'custom', exact: true })).toHaveClass(/on/);
   await expect(page.getByTestId('preset-row')).toHaveCount(3);
   await expect(page.getByTestId('preset-name')).toHaveText(['warmup', 'precision', 'reflex']);
   await expect(row(page, 'warmup').getByTestId('preset-steps')).toHaveText('3');
@@ -374,14 +373,14 @@ test('play a custom preset to a result, see its best, edit a step to clear it, r
   await row(page, 'mine').getByRole('link', { name: 'edit' }).click();
   await page.getByTestId('step-0-seconds').fill('6');
   await page.getByTestId('step-0-seconds').blur();
-  await page.getByRole('link', { name: 'custom', exact: true }).click();
+  await page.goto('/custom');
   await expect(row(page, 'mine').getByTestId('preset-best')).toHaveText('-');
 
   await row(page, 'mine').getByRole('link', { name: 'edit' }).click();
   await page.getByTestId('step-0-seconds').fill('5');
   await page.getByTestId('step-0-seconds').blur();
   await page.getByTestId('name').fill('renamed');
-  await page.getByRole('link', { name: 'custom', exact: true }).click();
+  await page.goto('/custom');
   await expect(row(page, 'renamed').getByTestId('preset-best')).toHaveText(total);
 
   const r = row(page, 'renamed');

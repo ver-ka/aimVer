@@ -4,6 +4,7 @@ import './ui.css';
 import { SESSION_HINT_SCRIPT } from '../account/sessionHint';
 import { siteUrl } from '../server/site';
 import { DisplayMarks } from './components/DisplayMarks';
+import { Footer } from './components/Footer';
 import { Navbar } from './components/Navbar';
 import { SyncMount } from './components/SyncMount';
 
@@ -26,6 +27,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <Navbar />
         <SyncMount />
         {children}
+        <Footer />
       </body>
     </html>
   );

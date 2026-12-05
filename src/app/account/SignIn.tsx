@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useState } from 'react';
 import { PROVIDERS, type Provider } from '../../account/backend';
 import { loadBackend } from '../../account/client';
@@ -55,9 +54,6 @@ export function SignIn() {
           </span>
         )}
       </div>
-      <Link href="/privacy" className="ac-privacy">
-        privacy
-      </Link>
     </div>
   );
 }

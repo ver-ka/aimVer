@@ -9,37 +9,27 @@ import { Avatar } from './Avatar';
 import { signOut, useAccount } from './useAccount';
 import { useSettings } from './useSettings';
 import { DASH } from './dash';
+import { NAV_LINKS, navActive, navShown } from './chrome';
+import { ChevronIcon, MarkIcon, SignOutIcon } from './icons';
 
 export function Navbar() {
   const path = usePathname();
   const s = useSettings();
-  if (path.startsWith('/play')) return null;
+  if (!navShown(path)) return null;
   const mouse = s ? activeMouse(s) : null;
   return (
     <nav className="nav">
-      <Link href="/" className="logo">
-        aimver
+      <Link href="/" className="logo" aria-current={navActive(path, '/') ? 'page' : undefined}>
+        <MarkIcon size={18} />
+        <span className="logo-word">aimver</span>
       </Link>
-      {/* On a phone the links take their own line, which scrolls sideways inside itself. */}
+      {/* On a phone the links share the first row's space and the navbar wraps to two rows at most. */}
       <span className="nav-links">
-        <Link href="/" className={path === '/' ? 'on' : undefined} aria-current={path === '/' ? 'page' : undefined}>
-          home
-        </Link>
-        <Link href="/custom" className={path.startsWith('/custom') ? 'on' : undefined} aria-current={path.startsWith('/custom') ? 'page' : undefined}>
-          custom
-        </Link>
-        <Link href="/history" className={path.startsWith('/history') ? 'on' : undefined} aria-current={path.startsWith('/history') ? 'page' : undefined}>
-          history
-        </Link>
-        <Link href="/finder" className={path.startsWith('/finder') ? 'on' : undefined} aria-current={path.startsWith('/finder') ? 'page' : undefined}>
-          finder
-        </Link>
-        <Link href="/leaderboards" className={path.startsWith('/leaderboards') ? 'on' : undefined} aria-current={path.startsWith('/leaderboards') ? 'page' : undefined}>
-          boards
-        </Link>
-        <Link href="/settings" className={path.startsWith('/settings') ? 'on' : undefined} aria-current={path.startsWith('/settings') ? 'page' : undefined}>
-          settings
-        </Link>
+        {NAV_LINKS.map((l) => (
+          <Link key={l.href} href={l.href} className={navActive(path, l.href) ? 'on' : undefined} aria-current={navActive(path, l.href) ? 'page' : undefined}>
+            {l.label}
+          </Link>
+        ))}
       </span>
       <span className="sp" />
       <span className="chip" data-testid="chip">
@@ -56,9 +46,6 @@ export function Navbar() {
         )}
       </span>
       <AccountNav path={path} />
-      <Link href="/privacy" className={path === '/privacy' ? 'on nav-privacy' : 'nav-privacy'} aria-current={path === '/privacy' ? 'page' : undefined}>
-        privacy
-      </Link>
     </nav>
   );
 }
@@ -159,17 +146,12 @@ function AccountMenu({ path, children }: { path: string; children: ReactNode }) 
         aria-controls={open ? menuId : undefined}
         onClick={() => setOpenOn(open ? null : path)}
       >
-        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
-          <path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      </button>
+        <ChevronIcon dir="down" size={12} />
+</button>
       {open && (
         <span className="ac-menu" id={menuId}>
           <Link href="/account" onClick={() => setOpenOn(null)}>
             account
-          </Link>
-          <Link href="/privacy" onClick={() => setOpenOn(null)}>
-            privacy
           </Link>
           <button
             type="button"
@@ -178,6 +160,7 @@ function AccountMenu({ path, children }: { path: string; children: ReactNode }) 
               void signOut();
             }}
           >
+            <SignOutIcon size={14} />
             sign out
           </button>
         </span>

@@ -147,7 +147,9 @@ test.describe('profile', () => {
     const discord = page.getByTestId('social-discord');
     await expect(discord).toContainText('demo.aim');
     await expect(discord.locator('a')).toHaveCount(0);
-    await expect(discord.getByRole('button', { name: 'copy discord' })).toHaveText('copy');
+    const copy = discord.getByRole('button', { name: 'copy discord' });
+    await expect(copy.locator('svg')).toHaveCount(1);
+    await expect(copy).toHaveAccessibleName('copy discord');
 
     const setup = page.getByTestId('profile-setup');
     const rows = Object.fromEntries(setupRows(demo.setup, demo.finder).map((r) => [r.label, r.value]));

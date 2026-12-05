@@ -72,14 +72,14 @@ test.describe('boards', () => {
     await expect(page.getByTestId('lb-page')).toHaveText('1 / 2');
     await expect(page.getByRole('status')).toHaveText(`${all.length} players`);
     // No way back from page 1: nothing there at all.
-    await expect(page.getByTestId('lb-pager')).toHaveText('1 / 2next');
+    await expect(page.getByTestId('lb-pager')).toHaveText('1 / 2');
 
     await page.getByTestId('lb-pager').getByRole('link', { name: 'next' }).click();
     await expect(page).toHaveURL(/\/leaderboards\/gridshot\/30\?page=2$/);
     await expect(rows(page)).toHaveCount(all.length - 100);
     await expect(rows(page).first().getByTestId('lb-rank')).toHaveText('101');
     await expect(page.getByTestId('lb-page')).toHaveText('2 / 2');
-    await expect(page.getByTestId('lb-pager')).toHaveText('prev2 / 2');
+    await expect(page.getByTestId('lb-pager')).toHaveText('2 / 2');
     await page.getByTestId('lb-pager').getByRole('link', { name: 'prev' }).click();
     await expect(page).toHaveURL(/\/leaderboards\/gridshot\/30$/);
     await expect(rows(page)).toHaveCount(100);
@@ -218,7 +218,7 @@ test.describe('boards', () => {
     await expect(rows(page)).toHaveCount(0);
     await expect(pin.getByTestId('lb-rank')).toHaveText(`#${mine.rank}`);
     await expect(pin).toContainText(topLabel(mine.rank, all.length)!);
-    await expect(page.getByTestId('lb-pager')).toHaveText('prev3 / 2');
+    await expect(page.getByTestId('lb-pager')).toHaveText('3 / 2');
     await expect(page.getByTestId('lb-pager').getByRole('link', { name: 'prev' })).toHaveAttribute('href', '/leaderboards/gridshot/30?page=2');
   });
 
