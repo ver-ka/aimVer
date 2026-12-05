@@ -56,6 +56,9 @@ export function Navbar() {
         )}
       </span>
       <AccountNav path={path} />
+      <Link href="/privacy" className={path === '/privacy' ? 'on nav-privacy' : 'nav-privacy'} aria-current={path === '/privacy' ? 'page' : undefined}>
+        privacy
+      </Link>
     </nav>
   );
 }

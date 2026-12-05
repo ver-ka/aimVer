@@ -33,5 +33,13 @@ test('the signed-in menu links to it', async ({ page }) => {
   await useFake(page, asPlayer(fixture(), 'demo'));
   await page.goto('/');
   await page.locator('nav').getByRole('button', { name: 'menu' }).click();
+  await expect(page.locator('nav .ac-menu').getByRole('link', { name: 'privacy' })).toHaveAttribute('href', '/privacy');
+});
+
+test('the navbar links to it on the home page, signed out', async ({ page }) => {
+  await page.goto('/');
   await expect(page.locator('nav').getByRole('link', { name: 'privacy' })).toHaveAttribute('href', '/privacy');
+  // in the server-rendered markup, not added by the client
+  const html = await (await page.request.get('/')).text();
+  expect(html).toContain('href="/privacy"');
 });

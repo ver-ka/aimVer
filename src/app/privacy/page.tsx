@@ -17,7 +17,7 @@ export default function PrivacyPage() {
         <h2>signed out</h2>
         <p>
           aimver works without an account. Your runs, history, settings, custom presets and finder results stay in this browser (in
-          IndexedDB and localStorage). Nothing is sent to aimver while you are signed out.
+          IndexedDB and localStorage). None of your runs, settings or results are sent to aimver while you are signed out.
         </p>
       </section>
 
@@ -79,7 +79,10 @@ export default function PrivacyPage() {
           To rank a run, aimver&apos;s server replays its input log and checks the score. For each ranked submission it keeps a short
           record (the run, the time and the outcome), deleted after 7 days. If the replay does not match the submitted score, the
           record also keeps both sets of numbers and the first 256 characters of your browser&apos;s user-agent, deleted after 30 days.
-          It also keeps a count of the tickets issued to you in the last 24 hours, to limit abuse.
+          If the check itself fails, the record keeps the error message for 30 days. To limit abuse, the server also keeps a record
+          of each ranked-run ticket issued to you (the drill, the length and the time) and of each reused ticket (the time). Those
+          records older than 24 hours are cleared the next time you request a ticket or submit a ranked run, or when you delete your
+          account.
         </p>
       </section>
 
@@ -99,7 +102,7 @@ export default function PrivacyPage() {
       <section>
         <h2>your controls</h2>
         <p>
-          On the <Link href="/account">account</Link> page you can edit or hide your profile details, export everything aimver holds
+          On the <Link href="/account">account</Link> page you can edit your profile, hide your setup card and finder result, export everything aimver holds
           for you as a JSON file, and delete your account. Deleting removes your profile, runs, settings, presets, playlists, finder
           sessions, ranked-run records, stored logs and banner, and your login with Supabase Auth. Data in this browser is not
           touched; sign out and clear it from your browser if you want that gone too.

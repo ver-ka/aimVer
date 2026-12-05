@@ -6,6 +6,9 @@
 .nav a.on { color: var(--hi); }
 .nav .logo { color: var(--blue); font-weight: 700; font-size: 17px; letter-spacing: -0.5px; margin-right: 6px; }
 .nav .sp { flex: 1; }
+.nav a.nav-privacy { font-size: 13px; }
+.nav a.nav-privacy:hover, .nav a.nav-privacy:focus-visible { color: var(--fg); }
+.nav a.nav-privacy.on { color: var(--hi); }
 .chip { border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; color: var(--fg); }
 .chip em { color: var(--orange); font-style: normal; }
 
