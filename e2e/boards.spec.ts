@@ -8,7 +8,7 @@ import { boardText } from '../src/app/play/result/stats';
 import { CLUSTERS_CAP_MS } from '../src/sim';
 import { SETTINGS_KEY } from '../src/store/settings';
 import { asPlayer, useFake, withLoggedRun } from './account';
-import { noSentences } from './helpers';
+import { noSentences, paletteColour } from './helpers';
 
 // The leaderboards at /leaderboards, against the in-page fake and its seeded fixture. The page's
 // clock (and so the fake's) is pinned to the fixture's Friday: on a Monday this week would be today.
@@ -230,6 +230,10 @@ test.describe('boards', () => {
     await open(page, '/leaderboards/clusters/150?period=today');
     await expect(page.getByTestId('lb-empty')).toHaveText('no scores');
     await expect(page.getByTestId('lb-empty').locator('.state-empty')).toHaveCount(1);
+    // the board's whole answer: in ink, at the section labels' size (a list's empty row stays quiet)
+    const label = page.getByTestId('lb-empty').locator('.state-empty');
+    await expect(label).toHaveCSS('color', await paletteColour(page, '--fg'));
+    await expect(label).toHaveCSS('font-size', '16px');
     await expect(rows(page)).toHaveCount(0);
     await expect(page.getByTestId('lb-lengths')).toHaveText('150 kills');
     await expect(page.getByTestId('lb-page')).toHaveCount(0);

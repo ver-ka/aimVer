@@ -965,6 +965,8 @@ td.lb-date { color: var(--fg); }
 .lb-skel i:nth-of-type(odd) { background: var(--bg2); }
 .lb-panel { padding: 72px 0; background: var(--bg2); border-radius: 10px; }
 .lb-empty { display: grid; justify-items: center; }
+/* An empty board is the page's whole answer: its label in ink and at the section labels' size, not a list's quiet row. */
+.lb-empty .state-empty { font-size: 16px; color: var(--fg); }
 .lb-failed { display: flex; align-items: center; gap: 12px; padding: 4px 0; color: var(--red); font-size: 14px; }
 .lb-failed.lb-panel { justify-content: center; padding: 72px 0; }
 .lb:has(> .lb-lost) { align-content: center; }
@@ -1004,7 +1006,7 @@ td.lb-date { color: var(--fg); }
  */
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .state { margin: 0; font-size: 28px; font-weight: 500; color: var(--hi); }
-/* The one empty-state label, for a list with nothing in it (`no runs`, `no presets`, `no scores`): quiet, in place of a lone dash. */
+/* The one empty-state label, for a list with nothing in it (`no runs`, `no presets`, `no scores`): quiet, in place of a lone dash, at a row's size where a row would be (an empty board lifts it, below). */
 .state-empty { color: var(--dim); font-size: 14px; white-space: nowrap; }
 .mini-btn { font: inherit; font-size: 13px; padding: 1px 8px; color: var(--dim); background: transparent; border: 1px solid var(--line); border-radius: 5px; cursor: pointer; text-decoration: none; }
 .mini-btn:hover, .mini-btn:focus-visible { color: var(--hi); border-color: var(--dim); }

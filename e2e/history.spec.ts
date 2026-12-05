@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { formatRating, formatScoreFigure, ratePlaylist } from '../src/game/setup';
 import { BUILTIN_PRESETS } from '../src/preset';
 import { anglesTo, CLUSTERS_CAP_MS, Run, RULES_VERSION } from '../src/sim';
-import { noSentences, pastLockGuard } from './helpers';
+import { noSentences, paletteColour, pastLockGuard } from './helpers';
 import { openHistory, playlistWithLogs, runWithLog, seedHistory, summary } from './history-seed';
 import { K } from './scripts';
 
@@ -56,6 +56,9 @@ test('empty history: tabs and dashes', async ({ page }) => {
   // Nothing played: one empty-state label, not a lone dash.
   await expect(page.getByTestId('hist-empty')).toHaveText('no runs');
   await expect(page.getByTestId('hist-empty')).toHaveClass(/state-empty/);
+  // in the list's place, at a row's size: quiet
+  await expect(page.getByTestId('hist-empty')).toHaveCSS('color', await paletteColour(page, '--dim'));
+  await expect(page.getByTestId('hist-empty')).toHaveCSS('font-size', '14px');
   await expect(page.getByTestId('hist-more')).toHaveCount(0);
   await tab(page, 'playlists').click();
   await expect(page.getByTestId('hist-best')).toHaveText('-');
