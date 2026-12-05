@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "e2e": "playwright test",
-    "e2e:engines": "playwright test -c playwright.engines.config.ts",
+    "e2e:engines": "playwright test -c playwright.engines.config.ts --project=chromium --project=webkit",
+    "e2e:engines:firefox": "playwright test -c playwright.engines.config.ts --project=firefox",
     "banner:hide": "node scripts/banner.mts hide",
     "banner:unhide": "node scripts/banner.mts unhide"
   },
@@ -34,5 +35,8 @@
     "jsdom": "^31.0.1",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": "24.x"
   }
 }

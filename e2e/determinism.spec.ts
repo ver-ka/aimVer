@@ -10,7 +10,8 @@ import { K, countsTo, logOf, microEvs, moveTo, scriptFor, type Ev } from './scri
 // only if that engine replays it to the very same numbers: each fixture is replayed in the page
 // (/dev/replay) and in this process, and the result and final aim must be bit-identical (the analysis
 // close, see below). Each test's annotations count what is not bit-identical.
-// Run by the chromium project of the default suite; `npm run e2e:engines` adds firefox and webkit.
+// Run by the chromium project of the default suite; `npm run e2e:engines` (chromium, webkit) and
+// `npm run e2e:engines:firefox` run it in the other engines.
 
 /**
  * Tracking that follows the target, then spins two turns left, follows there (yaw near +720), spins
