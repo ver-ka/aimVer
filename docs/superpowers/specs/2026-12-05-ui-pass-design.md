@@ -258,6 +258,42 @@ The values are checked on the simulator before they are kept (Decisions: rolling
   - custom's back-wall outline is now out of frame on both sides.
   - gridshot is unchanged. At 390 its lower left target sits behind `points` and `start`. No framing of its L (fov 18 to 26) clears the text there without the wall's edge running down the card's side.
 
+### Design critique (Task 13b, 2026-12-05)
+
+There were three rounds of critique, shot from committed heads at 1440 and 390 in both modes. Round 1 found 5 major and 6 minor. Round 2 found 1 major and 2 minor. Round 3 found 1 minor. These are the changes from the design as written; the minors left, with reasons, are in the task's report.
+
+- **Palette (frost accents, ice red).** Each frost accent is deepened towards `--hi` within its own hue, by the least amount that clears 4.6:1 on `--bg2`, the darkest light ground. That gives about 5.0 on `--bg` and 5.35 on `--bg3`.
+  - red #b93a48 (was #cc3d4a)
+  - green #34752d (#3d8a2c)
+  - yellow #846212 (#a87708)
+  - blue #1a6ab2 (#1f84dc)
+  - purple #8f45b8 (#9447be)
+  - cyan #167282 (#18808f)
+  - orange #9a561f (#b9631a)
+
+  Before, frost blue was 3.21 on `--bg2`, orange 3.56, yellow 3.26, green 3.56 and red 4.00. Those colours carry information: cm/360 and the in-game sens, ranks, the selected tab, `check`, errors and `delete`. Ice red moves from #e06c75 to #e0717a (4.45 to 4.61 on `--bg3`). `src/theme.ts` (the arena's target colour) keeps #e06c75. 13a's deepening for the home rank tag, the week strip and the profile placement stays. An e2e test (nav.spec) checks every text token against all three backgrounds in both modes. Placeholders, the only label on `paste code`, `name` and `dpi`, read in `--dim` at full opacity.
+- **One primary action per page.** A page's primary takes the dashboard's blue ink and blue edge:
+  - a finder result: `use` while it would change the settings, then `new session` once it is used, or on an edge, which has no `use`. A used result's `in use` is quiet, as on the dashboard.
+  - custom's `new` (`.btn.primary`)
+  - the account editor's `save` or `retry`, while there are changes
+
+  Home stays without one: it launches sibling drills.
+- **Crosshair settings.** Each part (inner, dot, outline) is a group, in the manner of the display tab: its toggle is a head over a rule, and its fields are indented 16 px under it, with short (96 px) number fields in the toggle's column. At 820 px and below a checkbox, sound's `mute` included, and the crosshair's colour well sit on their label's line.
+- **Edges.**
+  - The finder dashboard's history rows bleed 12 px at desktop widths, so their text keeps the column's edge. `reset`'s word sits on the edge.
+  - History's recent list bleeds by its rows' padding plus their 2 px marker (14 px, 10 px at 820 and below), and the empty row and the phone's `recent` label match it.
+  - The account editor's legends lose a legend's default 2 px inline padding.
+- **Leaderboard.** The pinned own row's cells take the own row's opaque tint, so rows no longer show through it while it is pinned.
+- **Copy.** Custom's delete asks with `delete` in red, then `yes` and `no`. It was `delete?`, which broke the labels-only rule.
+- **Stills.** gridshot is recomposed, and this replaces 13a's note above. It is now 54 hits in, with the three targets standing in the grid's right column (fov 20, aim yaw -2.1, pitch 0.5), clear of the text and the rank at 1440 and 390. e2e/home.spec.ts now checks gridshot at 390 too. flicks keeps fov 22: under it, the back wall's left edge runs down the card's left side at 390 (fov 17–21 were searched).
+- **Unit-test timing (not a spec change; recorded for the next builder).**
+  - The diagnosis was CPU oversubscription. vitest's default of 7 workers on the M1's 4 performance and 4 efficiency cores, with other load, drove the load average to 28–47, and the heavy files ran at 5 to 8 times their time alone.
+  - `vitest.config.mts` now runs 4 workers.
+  - Three performance guards measure this thread's CPU time, the work, instead of the wall clock: the finder bootstrap (200 ms), the maximal clusters verify (1 s) and the busy-run analysis (500 ms).
+  - The bulk tests in the sync engine, the clusters wave test and the schema's PGlite boot carry explicit limits, as their files' other bulk tests do.
+  - Never run the unit suite beside a Playwright run, a build or the stills script.
+- **Screens spec.** e2e/ui-screens.spec.ts settles each shot on `document.fonts.ready`, decoded images and CSS backgrounds, and two animation frames, plus the profile's own content for the profile shots. No fixed sleeps remain.
+
 ### Rolling weights (Task 9, 2026-12-05)
 
 **Kept: `SESSION_DECAY` = 1, `POOLED_SESSIONS` = 5, today's rolling window: the newest 5 sessions of the same key, weighted equally.** No decay passed both bars, and neither did the larger pool. The pre-registered fallback, decay 1 over 8, fails stationary covered at session 6: 0.696 against today's 0.753, with a slack of 0.02. Adopt covered at session 6 is lower too, 0.662 against 0.704. Its point estimate gains a little (rms 0.160 against 0.178), but a range that covers the truth less often is the worse trade for players. The controller ruled on 2026-12-05 to keep newest-5 equal weights, which passes every bar by construction. This departs from Decision A (0.8, pool 8) and from the fallback the spec names. The code for rolling weights stays in place (`sessionWeights`, `estimate(..., { decay })`, `FinderEstimate.sessionWeights`, `SimOptions.decay` / `pooled` / `adopt`), so a later decay or pool is one constant plus a new pre-registered run. `src/finder/rolling.long.test.ts` asserts that every decay and the 1/8 pool fail a bar, and that the exported constants are the rule's pick.
