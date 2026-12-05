@@ -68,13 +68,30 @@ function onStorage(e: StorageEvent): void {
   emit();
 }
 
+/** The system's colour scheme changed: a page on the system's choice follows it. */
+function onSystem(): void {
+  if (readMode() !== 'system') return;
+  applyMode('system');
+  emit();
+}
+
+let query: MediaQueryList | null = null;
+
 /** Calls `l` whenever the mode changes: by `setMode` on this page, or in another tab. Returns the unsubscribe. */
 export function subscribeMode(l: () => void): () => void {
-  if (listeners.size === 0) window.addEventListener('storage', onStorage);
+  if (listeners.size === 0) {
+    window.addEventListener('storage', onStorage);
+    query = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: light)') : null;
+    query?.addEventListener('change', onSystem);
+  }
   listeners.add(l);
   return () => {
     listeners.delete(l);
-    if (listeners.size === 0) window.removeEventListener('storage', onStorage);
+    if (listeners.size === 0) {
+      window.removeEventListener('storage', onStorage);
+      query?.removeEventListener('change', onSystem);
+      query = null;
+    }
   };
 }
 

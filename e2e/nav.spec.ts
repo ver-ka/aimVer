@@ -112,3 +112,39 @@ test('at 390 the mode toggle fits on the navbar', async ({ page }) => {
   const box = await page.locator('nav.nav .modebtn').boundingBox();
   expect(box!.x + box!.width).toBeLessThanOrEqual(390);
 });
+
+test('on the system choice the page and the toggle follow a live colour-scheme change', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('/');
+  const html = page.locator('html');
+  const nav = page.locator('nav.nav');
+  await expect(html).toHaveAttribute('data-mode', 'light');
+  await expect(nav.getByRole('button', { name: 'dark mode' })).toBeVisible();
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(html).not.toHaveAttribute('data-mode', 'light');
+  await expect(nav.getByRole('button', { name: 'light mode' })).toHaveAttribute('aria-pressed', 'false');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(html).toHaveAttribute('data-mode', 'light');
+  // an explicit mode does not follow
+  await nav.getByRole('button', { name: 'dark mode' }).click();
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(html).not.toHaveAttribute('data-mode', 'light');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(html).not.toHaveAttribute('data-mode', 'light');
+});
+
+test('the toggle shows a keyboard focus ring in both modes', async ({ page }) => {
+  for (const mode of ['dark', 'light']) {
+    await page.addInitScript((m) => localStorage.setItem('aimver.mode', m), mode);
+    await page.goto('/');
+    const btn = page.locator('nav.nav .modebtn');
+    await btn.focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    await expect(btn).toBeFocused();
+    const ring = await btn.evaluate((e) => ({ style: getComputedStyle(e).outlineStyle, width: getComputedStyle(e).outlineWidth }));
+    expect(ring).toEqual({ style: 'solid', width: '1px' });
+    await page.locator('nav.nav').screenshot({ path: `.superpowers/sdd/2026-12-05-ui-pass/t8b-shots/focus-${mode}.png` });
+  }
+});
