@@ -153,7 +153,8 @@ test.describe('with the fake backend', () => {
     await useFake(page, signedIn('player'));
     await page.goto('/');
     const button = nav(page).getByRole('button', { name: 'menu' });
-    await expect(button).toHaveAttribute('aria-haspopup', 'true');
+    // A disclosure, not an ARIA menu: no aria-haspopup.
+    await expect(button).not.toHaveAttribute('aria-haspopup');
     await button.click();
     await expect(button).toHaveAttribute('aria-expanded', 'true');
     const menuId = await button.getAttribute('aria-controls');

@@ -39,8 +39,9 @@ export async function noSentences(page: Page, testId = 'result'): Promise<void> 
   const labels = await view
     .locator('[placeholder], [aria-label]')
     .evaluateAll((els) => els.flatMap((e) => [e.getAttribute('placeholder'), e.getAttribute('aria-label')]).filter((v): v is string => v !== null));
-  // a colour swatch is named by its hex
-  for (const label of labels) expect(label).toMatch(/^([a-z0-9 -]{1,24}|#[0-9a-f]{6})$/);
+  // a colour swatch is named by its hex; a score link by its number and board (`4.48 flicks 15 s`,
+  // `81.9% tracking 30 s`): a full stop only inside a number
+  for (const label of labels) expect(label).toMatch(/^((?:[a-z0-9 %-]|(?<=\d)\.(?=\d)){1,32}|#[0-9a-f]{6})$/);
 }
 
 /**

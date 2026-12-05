@@ -186,6 +186,13 @@ test('home', async ({ page }) => {
   await shoot(page, 'home-signed-out');
 });
 
+test('an address no page answers', async ({ page }) => {
+  await useFake(page, base());
+  await open(page, '/no-such-page');
+  await expect(page.getByTestId('not-found')).toBeVisible();
+  await shoot(page, 'not-found');
+});
+
 test('the share card', async ({ request }) => {
   const res = await request.get('/u/demo/opengraph-image');
   expect(res.status()).toBe(200);
