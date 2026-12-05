@@ -47,6 +47,33 @@ async function showMode(page: Page, mode: (typeof MODES)[number]): Promise<void>
   );
 }
 
+/**
+ * Waits until the page is drawn as it will stay: its fonts loaded, every image and every CSS background
+ * (the home stills) decoded, then two frames, so a resize's layout and the observers it wakes (the mouse
+ * name's height) have run and painted.
+ */
+async function settle(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    const urls = new Set<string>();
+    for (const el of document.querySelectorAll('body *')) {
+      for (const pseudo of [null, '::before', '::after']) {
+        for (const m of getComputedStyle(el, pseudo).backgroundImage.matchAll(/url\("?([^")]+)"?\)/g)) urls.add(m[1]);
+      }
+    }
+    const decode = (img: HTMLImageElement) => img.decode().catch(() => undefined);
+    await Promise.all([
+      ...Array.from(document.images, decode),
+      ...Array.from(urls, (u) => {
+        const img = new Image();
+        img.src = u;
+        return decode(img);
+      }),
+    ]);
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  });
+}
+
 /** The page in both modes at both widths, whole. `<page>-<state>` names it. */
 async function shoot(page: Page, name: string): Promise<void> {
   // The dev server's indicator is not the page.
@@ -56,7 +83,7 @@ async function shoot(page: Page, name: string): Promise<void> {
     await showMode(page, mode);
     for (const [w, h] of WIDTHS) {
       await page.setViewportSize({ width: w, height: h });
-      await page.waitForTimeout(200);
+      await settle(page);
       const file = mode === 'dark' ? path.join(DIR!, `${name}-${w}.png`) : path.join(DIR!, 'light', `${name}-${w}.png`);
       await page.screenshot({ path: file, fullPage: true });
       const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -176,7 +203,6 @@ for (const state of ['found', 'flat', 'edge'] as const) {
     await drive(page, s.steps);
     await page.getByTestId('finder-go').click();
     await expect(page.getByTestId('finder-result')).toHaveAttribute('data-state', state, { timeout: 20000 });
-    await page.waitForTimeout(200);
     await shoot(page, `finder-result-${state}`);
   });
 }
@@ -230,18 +256,23 @@ test('account editor', async ({ page }) => {
 
 // Profile
 
+/** The head drawn and the page's own reads answered: the activity's total and the recent runs shown (both fixture players have runs). */
+async function profileLoaded(page: Page): Promise<void> {
+  await expect(page.getByTestId('profile-head')).toBeVisible();
+  await expect(page.getByTestId('heatmap-readout')).toBeVisible();
+  await expect(page.getByTestId('recent-row').first()).toBeVisible();
+}
+
 test('profile', async ({ page }) => {
   const state = base();
   state.profiles[40] = { ...state.profiles[40], setup: { mouse: 'superlight 2', dpi: 800, cm360: 41.6, gameId: 'cs2' }, finder: { state: 'found', cm360: 40.9 } };
   const other = state.profiles[40].handle;
   await useFake(page, asPlayer(state, 'demo'));
   await openAt(page, '/u/demo');
-  await expect(page.getByTestId('profile-head')).toBeVisible();
-  await page.waitForTimeout(300);
+  await profileLoaded(page);
   await shoot(page, 'profile-own');
   await openAt(page, `/u/${other}`);
-  await expect(page.getByTestId('profile-head')).toBeVisible();
-  await page.waitForTimeout(300);
+  await profileLoaded(page);
   await shoot(page, 'profile-other');
 });
 
