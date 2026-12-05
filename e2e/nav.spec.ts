@@ -27,6 +27,31 @@ test('the footer links privacy in the server HTML of home, and not on play pages
   }
 });
 
+test('on a page shorter than the screen the footer sits at its foot; on a longer one it follows the content', async ({ page }) => {
+  for (const [w, h] of [
+    [1440, 900],
+    [390, 844],
+  ] as const) {
+    await page.setViewportSize({ width: w, height: h });
+    for (const path of ['/settings', '/no-such-page', '/account']) {
+      await page.goto(path);
+      const foot = page.getByTestId('footer');
+      await expect(foot).toBeVisible();
+      // the page does not scroll, and the footer's bottom is the screen's
+      expect(await page.evaluate(() => document.documentElement.scrollHeight), `${path} at ${w}`).toBe(h);
+      const box = (await foot.boundingBox())!;
+      expect(Math.round(box.y + box.height), `${path} at ${w}`).toBe(h);
+    }
+  }
+  // the privacy page is longer than the screen: the footer comes after its text
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/privacy');
+  const text = (await page.getByTestId('privacy').boundingBox())!;
+  const foot = (await page.getByTestId('footer').boundingBox())!;
+  expect(text.y + text.height).toBeGreaterThan(900);
+  expect(foot.y).toBeGreaterThanOrEqual(text.y + text.height);
+});
+
 test('the footer link is current on privacy only', async ({ page }) => {
   await page.goto('/privacy');
   await expect(page.getByTestId('footer').getByRole('link', { name: 'privacy' })).toHaveAttribute('aria-current', 'page');

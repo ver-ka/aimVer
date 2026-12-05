@@ -385,3 +385,22 @@ test('display reset restores the defaults', async ({ page }) => {
   await pressed(page, 'display-walls-theme');
   await pressed(page, 'display-scenery-on');
 });
+
+test('at 1440 every settings tab sits in one centred column: the tabs and each panel share its edges', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/settings');
+  const tabs = page.getByRole('tablist');
+  const edges: number[][] = [];
+  for (const name of ['general', 'sens', 'mouse', 'crosshair', 'display', 'sound']) {
+    await page.getByRole('tab', { name, exact: true }).click();
+    const panel = page.locator('main .panel').first();
+    await expect(panel).toBeVisible();
+    const b = (await panel.boundingBox())!;
+    edges.push([Math.round(b.x), Math.round(b.x + b.width)]);
+  }
+  // the same column on every tab, centred on the page
+  for (const e of edges) expect(e).toEqual(edges[0]);
+  const [left, right] = edges[0];
+  expect(Math.abs(left - (1440 - right))).toBeLessThanOrEqual(1);
+  expect(Math.round((await tabs.boundingBox())!.x)).toBe(left);
+});

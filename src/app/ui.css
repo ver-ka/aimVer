@@ -31,6 +31,8 @@ footer.foot a:hover, footer.foot a:focus-visible, footer.foot a.on { color: var(
 .chip em { color: var(--orange); font-style: normal; }
 
 .page { max-width: 1120px; margin: 0 auto; padding: 22px; }
+/* A regular page fills the room between the navbar and the footer, so the footer sits at the bottom of a short page; a centred state (not found, sign in) centres in it. */
+body > main.page { flex: 1 0 auto; width: 100%; }
 /*
  * The affordance vocabulary. A segmented group (.seg): one of a few values, the chosen one filled and
  * ringed in blue, the rest quiet text on the group's track. A selectable row or card (.opt): a raised
@@ -135,6 +137,10 @@ html[data-session] .wk-slot:empty { height: 83px; margin: 0 0 16px; background: 
 
 /* Display tab: a live preview, then option rows grouped under targets and map. */
 .panel.display { max-width: 720px; }
+/* Settings: one centred column as wide as its widest tab (display), so the tabs and every panel line up and nothing jumps between tabs; a field's box stays a field's width. */
+.st { max-width: 764px; }
+.st > .panel { max-width: none; }
+.st .field > :is(input[type='text'], select) { max-width: 360px; }
 .field.top { align-items: start; }
 .field.base { align-items: baseline; }
 .dpreview { position: relative; height: 200px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
@@ -352,7 +358,7 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .rn-meta { color: var(--fg); white-space: nowrap; margin-left: 6px; font-variant-numeric: tabular-nums; }
 .rn-wait { align-self: center; justify-self: center; color: var(--dim); }
 .rn-log { display: flex; align-self: center; justify-content: center; align-items: center; gap: 12px; color: var(--red); font-size: 14px; }
-.rn.rn-gone { min-height: calc(100vh - 160px); display: grid; align-content: center; justify-items: center; }
+.rn.rn-gone { display: grid; align-content: center; justify-items: center; }
 .rn-dim { color: var(--dim); }
 .rn-lost { display: grid; justify-items: center; gap: 20px; }
 .rn-links { display: flex; gap: 24px; font-size: 14px; }
@@ -610,7 +616,7 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .ac-menu a:hover, .ac-menu button:hover { color: var(--hi); background: var(--bg3); }
 .ac { max-width: 764px; display: grid; justify-items: start; align-content: start; gap: 24px; padding-top: 28px; padding-bottom: 64px; }
 /* signed out, claiming or offline: one card in the middle of the viewport */
-.ac.ac-entry { max-width: none; min-height: calc(100vh - 160px); align-content: center; justify-items: center; padding-top: 0; }
+.ac.ac-entry { max-width: none; align-content: center; justify-items: center; padding-top: 0; }
 .ac-card { display: grid; gap: 24px; width: 100%; max-width: 360px; padding: 32px; background: var(--bg2); border-radius: 10px; }
 .ac-title { margin: 0; font-size: 28px; font-weight: 500; color: var(--hi); }
 .ac-dim { color: var(--dim); }
@@ -712,7 +718,7 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 /* Profile (/u/<handle>): the head card, bests beside the setup card, the year's activity, progress and recent runs, each a card. */
 .flag { display: inline-block; flex: none; border-radius: 2px; }
 .pf { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; padding-top: 28px; padding-bottom: 64px; }
-.pf.pf-gone { min-height: calc(100vh - 160px); align-content: center; justify-items: center; }
+.pf.pf-gone { align-content: center; justify-items: center; }
 .pf-dim { color: var(--dim); }
 .pf-err, .pf-lost { display: grid; justify-items: center; gap: 20px; }
 .pf-links { display: flex; gap: 24px; font-size: 14px; }
@@ -953,7 +959,8 @@ td.lb-date { color: var(--fg); }
 .lb-empty { display: grid; justify-items: center; }
 .lb-failed { display: flex; align-items: center; gap: 12px; padding: 4px 0; color: var(--red); font-size: 14px; }
 .lb-failed.lb-panel { justify-content: center; padding: 72px 0; }
-.lb-lost { min-height: calc(100vh - 160px); display: grid; align-content: center; justify-items: center; gap: 20px; }
+.lb:has(> .lb-lost) { align-content: center; }
+.lb-lost { display: grid; align-content: center; justify-items: center; gap: 20px; }
 .lb-links { display: flex; gap: 24px; font-size: 14px; }
 .lb-links a { color: var(--dim); text-decoration: none; }
 .lb-links a:hover, .lb-links a:focus-visible { color: var(--hi); }
@@ -994,7 +1001,7 @@ td.lb-date { color: var(--fg); }
 .mini-btn { font: inherit; font-size: 13px; padding: 1px 8px; color: var(--dim); background: transparent; border: 1px solid var(--line); border-radius: 5px; cursor: pointer; text-decoration: none; }
 .mini-btn:hover, .mini-btn:focus-visible { color: var(--hi); border-color: var(--dim); }
 /* A page no route answers (app/not-found.tsx): the state in the middle of the page, its links quiet. */
-.lost { min-height: calc(100vh - 160px); display: grid; align-content: center; justify-items: center; gap: 20px; }
+.lost { display: grid; align-content: center; justify-items: center; gap: 20px; }
 .lost-links { display: flex; gap: 24px; font-size: 14px; }
 .lost-links a { color: var(--dim); text-decoration: none; }
 .lost-links a:hover, .lost-links a:focus-visible { color: var(--hi); }

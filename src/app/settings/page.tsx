@@ -33,7 +33,7 @@ function SettingsTabs({ initial }: { initial: SettingsTab }) {
   const s = useSettings();
   const [section, setSection] = useState<SettingsTab>(initial);
   return (
-    <main className="page">
+    <main className="page st">
       <div className="tabs" role="tablist">
         {SETTINGS_TABS.map((name) => (
           <button key={name} type="button" role="tab" aria-selected={section === name} className={section === name ? 'on' : undefined} onClick={() => setSection(name)}>

@@ -91,7 +91,12 @@ body {
   min-height: 100%;
 }
 
+/* A column at least the viewport tall: a regular page's main grows (ui.css), so a short page keeps the footer at the bottom. */
 body {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
   background: var(--bg);
   color: var(--fg);
   font-family: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
