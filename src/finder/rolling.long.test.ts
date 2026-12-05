@@ -14,8 +14,10 @@ import { TRUTHS, accuracy, simulate } from './playerSim';
  * The bars were set before the run. The kept variant, pooled over profiles, must (a) in stationary have
  * rms at most RMS_SLACK above today's at every session and coverage and near-best shares at most
  * SHARE_SLACK below; (b) in adopt have rms at or below today's at sessions 4 to 6. Among the candidates
- * passing both, the lowest adopt rms at the last session is kept, 0.8 / 8 winning a tie; with none
- * passing, decay 1 over a pool of 8. The exported SESSION_DECAY and POOLED_SESSIONS must be that pick.
+ * passing both, the lowest adopt rms at the last session is kept, 0.8 / 8 winning a tie. The
+ * pre-registered fallback, decay 1 over a pool of 8 (LARGER_POOL), is played too: it failed covered at
+ * session 6, so with no candidate passing, today's equal weights over the newest 5 are kept (controller
+ * ruling, 2026-12-05). The exported SESSION_DECAY and POOLED_SESSIONS must be that pick.
  */
 const LONG = process.env.FINDER_LONG === '1';
 const NAMES = Object.keys(PROFILES) as ProfileName[];
@@ -33,7 +35,8 @@ interface Variant {
 const TODAY: Variant = { decay: 1, pooled: 5 };
 const DEFAULT: Variant = { decay: 0.8, pooled: 8 };
 const CANDIDATES: readonly Variant[] = [{ decay: 0.7, pooled: 8 }, DEFAULT, { decay: 0.9, pooled: 8 }, { decay: 0.8, pooled: 6 }];
-const FALLBACK: Variant = { decay: 1, pooled: 8 };
+/** Equal weights over a larger pool: kept only if it passes the bars like any candidate. */
+const LARGER_POOL: Variant = { decay: 1, pooled: 8 };
 const KEPT: Variant = { decay: SESSION_DECAY, pooled: POOLED_SESSIONS };
 const same = (a: Variant, b: Variant) => a.decay === b.decay && a.pooled === b.pooled;
 const label = (v: Variant) => `${v.decay}/${v.pooled}`;
@@ -95,7 +98,7 @@ function failures(v: Variant, rows: (v: Variant, s: Scenario) => Pooled[]): stri
 }
 
 describe.runIf(LONG)('long: rolling weights on the simulated players', { timeout: 3_600_000 }, () => {
-  const variants = [TODAY, ...CANDIDATES];
+  const variants = [TODAY, ...CANDIDATES, LARGER_POOL];
   if (!variants.some((v) => same(v, KEPT))) variants.push(KEPT);
   const cache = new Map<string, Pooled[]>();
   const rows = (v: Variant, s: Scenario): Pooled[] => {
@@ -116,25 +119,19 @@ describe.runIf(LONG)('long: rolling weights on the simulated players', { timeout
     for (const s of SCENARIOS) for (const v of variants) expect(rows(v, s)[0]).toEqual(rows(TODAY, s)[0]);
   });
 
-  it(`the kept variant (${label(KEPT)}) passes the bars set before the run`, () => {
-    if (same(KEPT, FALLBACK) && !CANDIDATES.some((v) => same(v, KEPT))) {
-      console.log(`kept ${label(KEPT)}: the fallback, no bars asserted`);
-      return;
+  it(same(KEPT, TODAY) ? 'kept today (1/5): every decay and the larger pool fail a bar' : `the kept variant (${label(KEPT)}) passes the bars set before the run`, () => {
+    for (const v of [...CANDIDATES, LARGER_POOL]) console.log(`${label(v)}: ${failures(v, rows).join(', ') || 'passes'}; adopt rms at session ${SESSIONS} ${rows(v, 'adopt')[SESSIONS - 1].rms.toFixed(4)}`);
+    if (same(KEPT, TODAY)) {
+      for (const v of [...CANDIDATES, LARGER_POOL]) expect(failures(v, rows), label(v)).not.toEqual([]);
+    } else {
+      expect(failures(KEPT, rows)).toEqual([]);
     }
-    expect(failures(KEPT, rows)).toEqual([]);
   });
 
-  it('the kept variant is the passing candidate with the lowest adopt rms at the last session', () => {
-    const passing = CANDIDATES.filter((v) => failures(v, rows).length === 0);
-    for (const v of CANDIDATES) console.log(`${label(v)}: ${failures(v, rows).join(', ') || 'passes'}; adopt rms at session ${SESSIONS} ${rows(v, 'adopt')[SESSIONS - 1].rms.toFixed(4)}`);
+  it('the kept variant is the passing candidate with the lowest adopt rms at the last session, or today with none passing', () => {
+    const passing = [...CANDIDATES, LARGER_POOL].filter((v) => failures(v, rows).length === 0);
     const last = (v: Variant) => rows(v, 'adopt')[SESSIONS - 1].rms;
-    const pick = passing.length === 0 ? FALLBACK : passing.reduce((best, v) => (last(v) < last(best) || (last(v) === last(best) && same(v, DEFAULT)) ? v : best));
+    const pick = passing.length === 0 ? TODAY : passing.reduce((best, v) => (last(v) < last(best) || (last(v) === last(best) && same(v, DEFAULT)) ? v : best));
     expect(KEPT).toEqual(pick);
-  });
-});
-
-describe.skipIf(LONG)('long rolling-weights run', () => {
-  it('is off without FINDER_LONG=1', () => {
-    expect(LONG).toBe(false);
   });
 });

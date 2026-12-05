@@ -21,7 +21,8 @@ export const FOUND_IN_RANGE = 0.95;
 /**
  * Rolling weights: a pooled session k places from the newest weighs SESSION_DECAY^k in the fit and in
  * every refit. 1 weighs every pooled session alike: no decay tried (0.7, 0.8, 0.9) passed the bars set
- * before the acceptance run on the simulated players (rolling.long.test.ts; the spec's "As built").
+ * before the acceptance run on the simulated players (rolling.long.test.ts; the spec's "As built"), so
+ * the estimate stays a rolling window of the newest POOLED_SESSIONS, equally weighted.
  */
 export const SESSION_DECAY = 1;
 

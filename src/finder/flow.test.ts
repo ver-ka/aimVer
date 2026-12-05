@@ -213,9 +213,9 @@ describe('pooling', () => {
 
   it(`pools only the newest ${POOLED_SESSIONS} complete sessions of the current rules, oldest first`, () => {
     const list = [s('a'), s('b'), s('old', FINDER_RULES + 1), s('c'), s('short', FINDER_RULES, full(7)), s('d'), s('cut', FINDER_RULES, [...full(9), block(9, false)]), s('e'), s('f'), s('g'), s('h'), s('i'), s('j')];
-    expect(POOLED_SESSIONS).toBe(8);
-    expect(pooledSessions(list, null).map((x) => x.id)).toEqual(['c', 'd', 'e', 'f', 'g', 'h', 'i', 'j']);
-    expect(pooledSessions(list, null, 5).map((x) => x.id)).toEqual(['f', 'g', 'h', 'i', 'j']);
+    expect(POOLED_SESSIONS).toBe(5);
+    expect(pooledSessions(list, null).map((x) => x.id)).toEqual(['f', 'g', 'h', 'i', 'j']);
+    expect(pooledSessions(list, null, 8).map((x) => x.id)).toEqual(['c', 'd', 'e', 'f', 'g', 'h', 'i', 'j']);
     expect(pooledSessions(list.slice(0, 4), null).map((x) => x.id)).toEqual(['a', 'b', 'c']);
     expect(pooledSessions([], null)).toEqual([]);
   });
@@ -226,8 +226,8 @@ describe('pooling', () => {
     expect(pooledSessions(list, K, 2).map((x) => x.id)).toEqual(['d', 'e']);
     expect(pooledSessions(list, { dpi: 1600, gameId: null }).map((x) => x.id)).toEqual(['b', 'f']);
     expect(pooledSessions(list, { dpi: 800, gameId: 'valorant' }).map((x) => x.id)).toEqual(['c']);
-    expect(pooledSessions(list, null).map((x) => x.id)).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
-    expect(pooledSessions(list, null, 5).map((x) => x.id)).toEqual(['b', 'c', 'd', 'e', 'f']);
+    expect(pooledSessions(list, null).map((x) => x.id)).toEqual(['b', 'c', 'd', 'e', 'f']);
+    expect(pooledSessions(list, null, 8).map((x) => x.id)).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
     // A record from a finder with another step ratio stores its own values and pools like any other.
     const old = { ...s('old'), blocks: full(BLOCKS_PER_SESSION).map((b) => ({ ...b, cm360: 30 * 1.24 })) };
     expect(pooledSessions([old], K).map((x) => x.id)).toEqual(['old']);
