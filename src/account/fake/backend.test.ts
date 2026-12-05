@@ -4,11 +4,12 @@ import { FAKE_STATE_KEY } from '../client';
 import { backendContract } from '../contract';
 import { submitResOf, type Backend, type Res, type Ticket } from '../backend';
 import { gzip } from '../gzip';
-import { encodesTo, humanRun, jpegOf, pngOf, runCfg, summaryFor } from '../testing';
+import { encodesTo, humanRun, jpegOf, pngOf, runCfg, summaryFor, webpOf } from '../testing';
 import { MAX_SUBMIT_BYTES, encodeLog } from '../wire';
 import { ticketKey, verifyTicket } from '../ticket';
 import { FakeBackend } from './backend';
-import { emptyState, type FakeRun, type FakeState } from './state';
+import { FAKE_STORAGE_ORIGIN, emptyState, type FakeRun, type FakeState } from './state';
+import { isStorageAvatar } from '../avatarUpload';
 import { DOCS_BYTES_MAX, DOCS_MAX, DOC_BYTES_MAX, RUNS_BYTES_MAX, RUNS_MAX, RUN_BYTES_MAX, jsonbBytes } from './limits';
 import { RULES_VERSION } from '../../sim';
 import type { RunSummary } from '../../store';
@@ -122,6 +123,8 @@ describe('fake backend', () => {
       submit: () => b.submit({} as never, ticket, new Uint8Array()),
       uploadBanner: () => b.uploadBanner(new Blob([new Uint8Array(pngOf(300, 100))])),
       removeBanner: () => b.removeBanner(),
+      uploadAvatar: () => b.uploadAvatar(new Blob([new Uint8Array(webpOf(256, 256))])),
+      removeAvatar: () => b.removeAvatar(),
       exportAll: () => b.exportAll(),
       deleteAccount: () => b.deleteAccount(),
     };
@@ -410,6 +413,90 @@ describe('fake backend', () => {
       // Pruning makes room again.
       expect(await fresh.b.deleteDocs([{ kind: 'preset', id: 'p1' }])).toEqual({ ok: true, data: null });
       expect(await fresh.b.pushDocs([docOf('one_more', {})])).toEqual({ ok: true, data: null });
+    });
+  });
+
+  describe('custom avatars', () => {
+    const PROVIDER = 'https://cdn.discordapp.com/avatars/1/a.png';
+    const file = (rgb = 1) => new Blob([new Uint8Array(webpOf(256, 256, 30 + rgb))]);
+    async function player() {
+      const storage = mapStorage();
+      const b = new FakeBackend(storage);
+      await b.signIn('discord');
+      b.control.set({ users: b.control.get().users.map((u) => ({ ...u, avatarUrl: PROVIDER })) });
+      const me = data(await b.claimHandle('avatared'));
+      return { b, me };
+    }
+    const setProfile = (b: FakeBackend, over: Partial<FakeState['profiles'][number]>) =>
+      b.control.set({ profiles: b.control.get().profiles.map((p) => ({ ...p, ...over })) });
+
+    it('the session knows its provider', async () => {
+      const b = new FakeBackend(mapStorage());
+      for (const p of ['discord', 'google', 'x'] as const) {
+        await b.signIn(p);
+        expect((await b.session())?.provider).toBe(p);
+      }
+    });
+
+    it('stores a storage-shaped url under the fake origin; every read shows the stored file as a data: url', async () => {
+      const { b, me } = await player();
+      expect(data(await b.ownProfile())).toMatchObject({ avatarUrl: PROVIDER, avatarCustom: false });
+      const { url } = data(await b.uploadAvatar(file()));
+      expect(url).toBe(`data:image/webp;base64,${Buffer.from(webpOf(256, 256, 31)).toString('base64')}`);
+      const stored = b.control.get().profiles[0].avatarUrl!;
+      expect(isStorageAvatar(stored, FAKE_STORAGE_ORIGIN)).toBe(true);
+      expect(stored).not.toBe(url);
+      expect(data(await b.ownProfile())).toMatchObject({ avatarUrl: url, avatarCustom: true });
+      expect(data(await b.profile('avatared'))?.profile.avatarUrl).toBe(url);
+      expect(Object.keys(b.control.get().avatars)).toEqual([`${me.id}/avatar.webp`]);
+      // A file that is gone reads as no avatar, not a broken url.
+      b.control.set({ avatars: {} });
+      expect(data(await b.ownProfile())).toMatchObject({ avatarUrl: null, avatarCustom: true });
+    });
+
+    it('the boards and a run show the data: url too', async () => {
+      const { b, me } = await player();
+      const summary = summaryFor(humanRun(runCfg('gridshot', 30000, 1)));
+      data(await b.pushRuns([summary]));
+      b.control.set({ runs: b.control.get().runs.map((r) => ({ ...r, verified: true })) });
+      const { url } = data(await b.uploadAvatar(file()));
+      const board = { drill: 'gridshot', durationMs: 30000 } as const;
+      expect(data(await b.board(board, null, 1)).rows[0].avatarUrl).toBe(url);
+      expect(data(await b.boardRank(board, null, me.id))?.row.avatarUrl).toBe(url);
+      expect(data(await b.run(me.id, summary.id))?.avatarUrl).toBe(url);
+    });
+
+    it('removal puts the provider picture back and drops the file', async () => {
+      const { b } = await player();
+      data(await b.uploadAvatar(file()));
+      b.control.advance(31_000);
+      expect(data(await b.removeAvatar())).toEqual({ url: PROVIDER });
+      expect(data(await b.ownProfile())).toMatchObject({ avatarUrl: PROVIDER, avatarCustom: false });
+      expect(b.control.get().avatars).toEqual({});
+    });
+
+    it('avatar_hidden shows on the own profile and takes no new upload; a banned player is refused', async () => {
+      const { b } = await player();
+      setProfile(b, { avatarHidden: true });
+      expect(data(await b.ownProfile())).toMatchObject({ avatarHidden: true });
+      expect(await b.uploadAvatar(file())).toEqual({ ok: false, error: 'failed' });
+      setProfile(b, { avatarHidden: false, banned: true });
+      expect(await b.uploadAvatar(file())).toEqual({ ok: false, error: 'failed' });
+      expect(b.control.get().avatars).toEqual({});
+    });
+
+    it('the re-encoding is what goes up, and one that does not decode never reaches the core', async () => {
+      const sent = webpOf(256, 256, 99);
+      const b = new FakeBackend(mapStorage(), { encodeAvatar: encodesTo(sent) });
+      await b.signIn('discord');
+      const me = data(await b.claimHandle('reencoded'));
+      data(await b.uploadAvatar(new Blob([new Uint8Array(pngOf(300, 200))])));
+      expect(Buffer.from(b.control.get().avatars[`${me.id}/avatar.webp`].data, 'base64')).toEqual(Buffer.from(sent));
+      const none = new FakeBackend(mapStorage(), { encodeAvatar: encodesTo(null) });
+      await none.signIn('discord');
+      data(await none.claimHandle('nodecode'));
+      expect(await none.uploadAvatar(new Blob([new Uint8Array(pngOf(300, 200))]))).toEqual({ ok: false, error: 'invalid' });
+      expect(none.control.get().avatars).toEqual({});
     });
   });
 

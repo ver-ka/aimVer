@@ -551,7 +551,7 @@ describe('sync engine: gate and finder', () => {
     expect(fake.control.get().docs).toHaveLength(0);
     expect(await pending(ME)).toBe(0);
 
-    const user = { id: ME, avatarUrl: null };
+    const user = { id: ME, avatarUrl: null, provider: null };
     expect(syncUserOf({ state: 'claim', user })).toEqual({ userId: null, signedOut: false, session: ME });
     expect(syncUserOf({ state: 'offline', user })).toEqual({ userId: null, signedOut: false, session: ME });
     expect(syncUserOf({ state: 'loading' })).toEqual({ userId: null, signedOut: false, session: undefined });

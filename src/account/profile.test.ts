@@ -53,6 +53,17 @@ describe('avatarOk', () => {
     expect(avatarOk(url)).toBe(ok);
   });
 
+  it('a storage avatar passes only with its origin', () => {
+    const origin = 'https://abcdefghijklmnopqrst.supabase.co';
+    const url = `${origin}/storage/v1/object/public/avatars/11111111-1111-4111-8111-111111111111/avatar.webp?v=1`;
+    expect(avatarOk(url)).toBe(false);
+    expect(avatarOk(url, null)).toBe(false);
+    expect(avatarOk(url, origin)).toBe(true);
+    expect(avatarOk(url, 'https://zzzzzzzzzzzzzzzzzzzz.supabase.co')).toBe(false);
+    expect(avatarOk('https://cdn.discordapp.com/a.png', origin)).toBe(true);
+    expect(avatarOk(null, origin)).toBe(true);
+  });
+
   it(`allows ${AVATAR_URL_MAX} code points and refuses one more`, () => {
     const base = 'https://cdn.discordapp.com/';
     expect(avatarOk(base + '🎯'.repeat(AVATAR_URL_MAX - base.length))).toBe(true);

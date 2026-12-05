@@ -50,7 +50,7 @@ function emit(next: Account): void {
 function publishSession(n: number, user: SessionUser | null): void {
   if (n !== reads) return;
   setSessionHint(user !== null);
-  const same = user === null ? session === null : session != null && session.id === user.id && session.avatarUrl === user.avatarUrl;
+  const same = user === null ? session === null : session != null && session.id === user.id && session.avatarUrl === user.avatarUrl && session.provider === user.provider;
   if (same) return;
   session = user;
   for (const l of [...sessionListeners]) l();

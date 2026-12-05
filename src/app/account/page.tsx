@@ -47,7 +47,7 @@ function Body({ a }: { a: Account }) {
             <h1 className="ac-title">{a.profile.handle}</h1>
           </Link>
           {/* Keyed by player: another account's form never carries over. */}
-          <Editor key={a.user.id} profile={a.profile} />
+          <Editor key={a.user.id} profile={a.profile} provider={a.user.provider} />
         </>
       );
   }

@@ -81,6 +81,8 @@ describe('profileOfRow', () => {
       bannerChoice: 'podium',
       bannerUpload: null,
       bannerHidden: false,
+      avatarCustom: false,
+      avatarHidden: false,
       createdAt: '2026-11-01T00:00:00.000Z',
       showSetup: false,
       showFinder: true,
@@ -294,13 +296,13 @@ describe('session and avatars', () => {
   it('a session user is its id and avatar, never the email', () => {
     const user = { id: ID, email: 'me@example.com', user_metadata: { avatar_url: 'https://CDN.discordapp.com:443/avatars/1/a.png', email: 'me@example.com', full_name: 'Me' } };
     const u = sessionUserOf(user);
-    expect(u).toEqual({ id: ID, avatarUrl: AVATAR });
+    expect(u).toEqual({ id: ID, avatarUrl: AVATAR, provider: null });
     expect(JSON.stringify(u)).not.toContain('example.com');
   });
 
   it('an avatar off the hosts is null', () => {
-    expect(sessionUserOf({ id: ID, user_metadata: { avatar_url: 'https://evil.example/a.png' } })).toEqual({ id: ID, avatarUrl: null });
-    expect(sessionUserOf({ id: ID })).toEqual({ id: ID, avatarUrl: null });
+    expect(sessionUserOf({ id: ID, user_metadata: { avatar_url: 'https://evil.example/a.png' } })).toEqual({ id: ID, avatarUrl: null, provider: null });
+    expect(sessionUserOf({ id: ID })).toEqual({ id: ID, avatarUrl: null, provider: null });
   });
 
   it('an x avatar is the 400 px picture, and only on pbs.twimg.com', () => {
@@ -308,6 +310,37 @@ describe('session and avatars', () => {
     expect(x('https://pbs.twimg.com/profile_images/123/abc_normal.jpg')).toBe('https://pbs.twimg.com/profile_images/123/abc_400x400.jpg');
     expect(x('https://pbs.twimg.com/profile_images/123/abc.png')).toBe('https://pbs.twimg.com/profile_images/123/abc.png');
     expect(x('https://evil.example/a_normal.jpg')).toBeNull();
+  });
+
+  it('the provider comes from app_metadata.provider: discord, google, x (twitter is x), else null', () => {
+    const p = (provider: unknown) => sessionUserOf({ id: ID, app_metadata: { provider } })?.provider;
+    expect(p('discord')).toBe('discord');
+    expect(p('google')).toBe('google');
+    expect(p('x')).toBe('x');
+    expect(p('twitter')).toBe('x');
+    expect(p('github')).toBeNull();
+    expect(p(7)).toBeNull();
+    expect(sessionUserOf({ id: ID })?.provider).toBeNull();
+    expect(sessionUserOf({ id: ID, user_metadata: { provider: 'discord' } })?.provider).toBeNull();
+  });
+
+  it('avatarOf takes a storage avatar of the given origin only', () => {
+    const origin = 'https://abcdefghijklmnopqrst.supabase.co';
+    const url = `${origin}/storage/v1/object/public/avatars/${ID}/avatar.webp?v=1764900000000`;
+    expect(avatarOf(url, origin)).toBe(url);
+    expect(avatarOf(url, 'https://zzzzzzzzzzzzzzzzzzzz.supabase.co')).toBeNull();
+    expect(avatarOf(url, null)).toBeNull();
+    expect(avatarOf(url)).toBeNull();
+    expect(avatarOf(AVATAR, origin)).toBe(AVATAR);
+  });
+
+  it('profile rows carry avatarCustom (a storage avatar of the origin) and avatarHidden', () => {
+    const origin = 'https://abcdefghijklmnopqrst.supabase.co';
+    const url = `${origin}/storage/v1/object/public/avatars/${ID}/avatar.jpg?v=5`;
+    expect(profileOfRow(PROFILE_ROW, origin)).toMatchObject({ avatarUrl: AVATAR, avatarCustom: false, avatarHidden: false });
+    expect(profileOfRow({ ...PROFILE_ROW, avatar_url: url, avatar_hidden: true }, origin)).toMatchObject({ avatarUrl: url, avatarCustom: true, avatarHidden: true });
+    expect(profileOfRow({ ...PROFILE_ROW, avatar_url: url })).toMatchObject({ avatarUrl: null, avatarCustom: false });
+    expect(publicProfileOfJson({ ...PROFILE_ROW, avatar_url: url, runs: 0, played_ms: 0, drills: 0 }, origin)?.profile.avatarUrl).toBe(url);
   });
 
   it('avatarOf normalises to the URL href', () => {

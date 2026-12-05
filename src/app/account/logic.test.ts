@@ -27,6 +27,8 @@ const profile: OwnProfile = {
   bannerChoice: null,
   bannerUpload: null,
   bannerHidden: false,
+  avatarCustom: false,
+  avatarHidden: false,
   createdAt: '2026-11-01T12:00:00.000Z',
   showSetup: true,
   showFinder: false,

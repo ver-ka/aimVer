@@ -586,6 +586,10 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .ac-save { display: flex; align-items: center; gap: 16px; margin-top: 10px; padding-top: 18px; border-top: 1px solid var(--line); }
 .ac-acts { justify-self: stretch; max-width: 720px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; padding: 0 20px; }
 .ac-act { display: flex; align-items: center; gap: 10px; }
+.ac-av-row { display: flex; align-items: center; gap: 16px; padding-bottom: 12px; }
+.ac-av-acts { padding-bottom: 0; }
+.ac-file.btn:hover { border-color: var(--dim); color: var(--hi); }
+.ac-file.btn.off:hover { border-color: var(--line); color: var(--fg); }
 .ac-out { margin-left: auto; }
 .ac-danger { color: var(--red); }
 .ac-danger.on { color: var(--bg); background: var(--red); border-color: var(--red); }

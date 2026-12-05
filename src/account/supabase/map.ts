@@ -5,7 +5,8 @@
 // Every time handed to the app is re-serialised with toISOString; the pull cursors alone keep the
 // database's text, microseconds and all, so a page never repeats or skips rows.
 
-import type { BestRow, BoardRow, Doc, DocKind, ProfilePage, PublicRun, RecentRow, RunRow, SeriesPoint, SessionUser } from '../backend';
+import type { BestRow, BoardRow, Doc, DocKind, ProfilePage, Provider, PublicRun, RecentRow, RunRow, SeriesPoint, SessionUser } from '../backend';
+import { isStorageAvatar } from '../avatarUpload';
 import { CUSTOM_BANNER, isBannerId } from '../banners';
 import { bannerFileOf, type BannerFile } from '../bannerUpload';
 import { isBoard, type Board } from '../boards';
@@ -38,10 +39,16 @@ function time(v: unknown): string | null {
 }
 
 /** An avatar URL the profile may show, normalised to its href (the database's check takes only that form); else null. */
-export function avatarOf(v: unknown): string | null {
-  if (!str(v) || !avatarOk(v)) return null;
+export function avatarOf(v: unknown, storageOrigin: string | null = null): string | null {
+  if (!str(v) || !avatarOk(v, storageOrigin)) return null;
   const href = new URL(v).href;
-  return avatarOk(href) ? href : null;
+  return avatarOk(href, storageOrigin) ? href : null;
+}
+
+/** The sign-in provider of an auth user's app_metadata.provider: X's older name `twitter` is `x`; anything else null. */
+function providerOf(v: unknown): Provider | null {
+  if (v === 'twitter') return 'x';
+  return v === 'discord' || v === 'google' || v === 'x' ? v : null;
 }
 
 /** X hands out the 48 px `_normal` picture; the same file at `_400x400` is the one to show. */
@@ -49,11 +56,11 @@ export function biggerTwimg(v: unknown): unknown {
   return str(v) ? v.replace(/^(https:\/\/pbs\.twimg\.com\/[^?#]*)_normal(\.\w+)(?=$|[?#])/, '$1_400x400$2') : v;
 }
 
-/** Who is signed in, from an auth user: the id and the provider's avatar. Nothing else is read. */
+/** Who is signed in, from an auth user: the id, the provider's avatar and which provider it is. Nothing else is read. */
 export function sessionUserOf(user: unknown): SessionUser | null {
   const u = rowOf(user);
   if (u === null || !str(u.id)) return null;
-  return { id: u.id, avatarUrl: avatarOf(biggerTwimg(rowOf(u.user_metadata)?.avatar_url)) };
+  return { id: u.id, avatarUrl: avatarOf(biggerTwimg(rowOf(u.user_metadata)?.avatar_url)), provider: providerOf(rowOf(u.app_metadata)?.provider) };
 }
 
 function setupOf(v: unknown): SetupCard | null {
@@ -69,7 +76,7 @@ function finderOf(v: unknown): FinderCard | null {
 }
 
 /** The public columns of a profile; a field the app would not show (an avatar off the hosts, a card of another shape) is dropped. */
-function publicOf(r: Row): PublicProfile | null {
+function publicOf(r: Row, origin: string | null): PublicProfile | null {
   const createdAt = time(r.created_at);
   if (!uuid(r.id) || !str(r.handle) || createdAt === null) return null;
   // A custom banner shows only with where it is stored (profile_page's banner_file); without it, none.
@@ -78,7 +85,7 @@ function publicOf(r: Row): PublicProfile | null {
   return {
     id: r.id,
     handle: r.handle,
-    avatarUrl: avatarOf(r.avatar_url),
+    avatarUrl: avatarOf(r.avatar_url, origin),
     // Repaired on read too: a bio stored before cleanBio, or past its length, reads as cleanBio's text or none.
     bio: str(r.bio) ? (cleanBio(r.bio) ?? '') : '',
     country: str(r.country) && COUNTRY.test(r.country) ? r.country : null,
@@ -105,9 +112,9 @@ function stampOf(ext: unknown, at: unknown): BannerFile | null {
  * banner_hidden the moderation flag, and banner_ext with banner_at the custom banner the server last
  * wrote (none when either does not read).
  */
-export function profileOfRow(row: unknown): OwnProfile | null {
+export function profileOfRow(row: unknown, storageOrigin: string | null = null): OwnProfile | null {
   const r = rowOf(row);
-  const pub = r && publicOf({ ...r, banner_file: null });
+  const pub = r && publicOf({ ...r, banner_file: null }, storageOrigin);
   if (!r || !pub || typeof r.show_setup !== 'boolean' || typeof r.show_finder !== 'boolean') return null;
   const handleChangedAt = r.handle_changed_at === null ? null : time(r.handle_changed_at);
   if (r.handle_changed_at !== null && handleChangedAt === null) return null;
@@ -128,13 +135,15 @@ export function profileOfRow(row: unknown): OwnProfile | null {
     bannerChoice: bannerOf(r.banner),
     bannerUpload: stampOf(r.banner_ext, r.banner_at),
     bannerHidden: r.banner_hidden === true,
+    avatarCustom: pub.avatarUrl !== null && isStorageAvatar(pub.avatarUrl, storageOrigin),
+    avatarHidden: r.avatar_hidden === true,
   };
 }
 
 /** profile_page's JSON. */
-export function publicProfileOfJson(v: unknown): ProfilePage | null {
+export function publicProfileOfJson(v: unknown, storageOrigin: string | null = null): ProfilePage | null {
   const r = rowOf(v);
-  const profile = r && publicOf(r);
+  const profile = r && publicOf(r, storageOrigin);
   if (!r || !profile || !count(r.runs) || !count(r.played_ms) || !count(r.drills)) return null;
   return { profile, runs: r.runs, playedMs: r.played_ms, drills: r.drills };
 }
@@ -209,11 +218,11 @@ function figuresOf(r: Row): { runId: string; score: number; accuracy: number; cm
 }
 
 /** A row of board_page or board_rank (its `total` is read by the caller). */
-export function boardRowOf(row: unknown): BoardRow | null {
+export function boardRowOf(row: unknown, storageOrigin: string | null = null): BoardRow | null {
   const r = rowOf(row);
   const f = r && figuresOf(r);
   if (!r || !f || !count(r.rank) || !uuid(r.user_id) || !str(r.handle) || !strOrNull(r.country)) return null;
-  return { rank: r.rank, userId: r.user_id, handle: r.handle, avatarUrl: avatarOf(r.avatar_url), country: r.country, ...f };
+  return { rank: r.rank, userId: r.user_id, handle: r.handle, avatarUrl: avatarOf(r.avatar_url, storageOrigin), country: r.country, ...f };
 }
 
 /** A row of profile_bests. */
@@ -242,14 +251,14 @@ export function seriesPointOf(row: unknown): SeriesPoint | null {
 }
 
 /** public_run's JSON for the run of `userId`. */
-export function publicRunOf(userId: string, v: unknown): PublicRun | null {
+export function publicRunOf(userId: string, v: unknown, storageOrigin: string | null = null): PublicRun | null {
   const r = rowOf(v);
   const data = r && rowOf(r.data);
   // A player who hides their setup has it left out of the summary: HIDDEN_SETUP stands in.
   const summary = data && summaryOf({ ...HIDDEN_SETUP, ...data });
   if (!r || !summary || !str(r.handle) || !strOrNull(r.log_path)) return null;
   const country = str(r.country) && COUNTRY.test(r.country) ? r.country : null;
-  return { userId, handle: r.handle, avatarUrl: avatarOf(r.avatar_url), country, summary, logPath: r.log_path };
+  return { userId, handle: r.handle, avatarUrl: avatarOf(r.avatar_url, storageOrigin), country, summary, logPath: r.log_path };
 }
 
 /** What a call may answer. errorOf never gives `too_large` or `too_fast`: only the banner route's refusals do (bannerResOf). */

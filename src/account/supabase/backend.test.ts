@@ -10,7 +10,7 @@ import type { Ticket } from '../backend';
 import { AUTH_STORAGE_KEY, SupabaseBackend, storedUser, type Api } from './backend';
 import { reaching } from './map';
 import { BANNER_BYTES_MAX } from '../bannerUpload';
-import { pngOf } from '../testing';
+import { pngOf, webpOf } from '../testing';
 
 const URL_ = 'https://test.supabase.co';
 const KEY = 'sb_publishable_test';
@@ -45,7 +45,7 @@ function rig(answer: (req: Sent) => Answer, opts: { signedIn?: boolean; api?: Ap
       aud: 'authenticated',
       role: 'authenticated',
       email: 'me@example.com',
-      app_metadata: {},
+      app_metadata: { provider: 'discord' },
       user_metadata: { avatar_url: opts.avatar ?? 'https://CDN.discordapp.com:443/avatars/1/a.png', email: 'me@example.com' },
       created_at: '2026-01-01T00:00:00Z',
     };
@@ -97,7 +97,7 @@ describe('supabase backend: session', () => {
   it('offline: the held session answers, and private calls are offline without a request', async () => {
     vi.stubGlobal('navigator', { onLine: false });
     const { b, sent } = rig(() => ({ status: 500 }));
-    expect(await b.session()).toEqual({ id: ME, avatarUrl: 'https://cdn.discordapp.com/avatars/1/a.png' });
+    expect(await b.session()).toEqual({ id: ME, avatarUrl: 'https://cdn.discordapp.com/avatars/1/a.png', provider: 'discord' });
     expect(await b.ownProfile()).toEqual({ ok: false, error: 'offline' });
     expect(await b.pushRuns([summary(1)])).toEqual({ ok: false, error: 'offline' });
     expect(await b.submit(summary(1), { id: ME, uid: ME, drill: 'gridshot', durationMs: 30000, seed: 1, iat: 1, sig: 'a' }, new Uint8Array([1]))).toEqual({
@@ -116,7 +116,7 @@ describe('supabase backend: session', () => {
   it('maps the stored user to its id and normalised avatar, nothing else', async () => {
     const { b, sent } = rig(() => ({ status: 500 }));
     const u = await b.session();
-    expect(u).toEqual({ id: ME, avatarUrl: 'https://cdn.discordapp.com/avatars/1/a.png' });
+    expect(u).toEqual({ id: ME, avatarUrl: 'https://cdn.discordapp.com/avatars/1/a.png', provider: 'discord' });
     expect(sent).toEqual([]);
   });
 
@@ -536,5 +536,75 @@ describe('supabase backend: the server routes', () => {
     expect(await b.submit(summary(1), TICKET, new Uint8Array([1]))).toEqual({ ok: false, error: 'failed' });
     expect(await b.tickets({ drill: 'gridshot', durationMs: 30000 }, 1)).toEqual({ ok: false, error: 'failed' });
     expect(await b.deleteAccount()).toEqual({ ok: false, error: 'failed' });
+  });
+});
+
+describe('supabase backend: avatars', () => {
+  const V = 1764833000123;
+  const STORED = `${URL_}/storage/v1/object/public/avatars/${ME}/avatar.webp?v=${V}`;
+  const PROVIDER = 'https://cdn.discordapp.com/avatars/1/a.png';
+  const file = () => new Blob([new Uint8Array(webpOf(256, 256))], { type: 'image/gif' });
+  function routes(answer: (path: string, init: RequestInit) => { status: number; body?: unknown }) {
+    const calls: { path: string; init: RequestInit }[] = [];
+    const api: Api = async (path, init) => {
+      calls.push({ path, init });
+      const a = answer(path, init);
+      return new Response(a.body === undefined ? null : JSON.stringify(a.body), { status: a.status });
+    };
+    return { api, calls };
+  }
+
+  it('uploadAvatar posts the checked bytes to /api/avatar as the player, under their sniffed type, and answers the storage url', async () => {
+    const { api, calls } = routes(() => ({ status: 200, body: { url: STORED } }));
+    const { b, sent } = rig(() => ({ status: 500 }), { api });
+    expect(await b.uploadAvatar(file())).toEqual({ ok: true, data: { url: STORED } });
+    const [{ path, init }] = calls;
+    const headers = init.headers as Record<string, string>;
+    expect([path, init.method, headers.authorization, headers['content-type']]).toEqual(['/api/avatar', 'POST', `Bearer ${TOKEN}`, 'image/webp']);
+    expect(init.body).toEqual(webpOf(256, 256));
+    expect(sent).toEqual([]);
+  });
+
+  it('uploadAvatar refuses what the check refuses without sending, and maps the route\'s refusals', async () => {
+    let answer: { status: number; body?: unknown } = { status: 429, body: { error: 'too_fast' } };
+    const { api, calls } = routes(() => answer);
+    const { b } = rig(() => ({ status: 500 }), { api });
+    expect(await b.uploadAvatar(new Blob(['<svg xmlns="http://www.w3.org/2000/svg"/>']))).toEqual({ ok: false, error: 'invalid' });
+    expect(await b.uploadAvatar(new Blob([new Uint8Array(pngOf(6001, 10))]))).toEqual({ ok: false, error: 'too_large' });
+    expect(calls).toEqual([]);
+    expect(await b.uploadAvatar(file())).toEqual({ ok: false, error: 'too_fast' });
+    answer = { status: 400, body: { error: 'invalid' } };
+    expect(await b.uploadAvatar(file())).toEqual({ ok: false, error: 'invalid' });
+    answer = { status: 403, body: { error: 'refused' } };
+    expect(await b.uploadAvatar(file())).toEqual({ ok: false, error: 'failed' });
+    // A url that is not this project's storage avatar is not taken.
+    answer = { status: 200, body: { url: 'https://evil.example/a.webp' } };
+    expect(await b.uploadAvatar(file())).toEqual({ ok: false, error: 'failed' });
+  });
+
+  it('removeAvatar is DELETE /api/avatar: the provider picture (or null), 429 too_fast, a storage url never', async () => {
+    let answer: { status: number; body?: unknown } = { status: 200, body: { url: PROVIDER } };
+    const { api, calls } = routes(() => answer);
+    const { b } = rig(() => ({ status: 500 }), { api });
+    expect(await b.removeAvatar()).toEqual({ ok: true, data: { url: PROVIDER } });
+    expect([calls[0].path, calls[0].init.method, (calls[0].init.headers as Record<string, string>).authorization]).toEqual(['/api/avatar', 'DELETE', `Bearer ${TOKEN}`]);
+    answer = { status: 200, body: { url: null } };
+    expect(await b.removeAvatar()).toEqual({ ok: true, data: { url: null } });
+    answer = { status: 200, body: { url: STORED } };
+    expect(await b.removeAvatar()).toEqual({ ok: false, error: 'failed' });
+    answer = { status: 429, body: { error: 'too_fast' } };
+    expect(await b.removeAvatar()).toEqual({ ok: false, error: 'too_fast' });
+    answer = { status: 500 };
+    expect(await b.removeAvatar()).toEqual({ ok: false, error: 'failed' });
+  });
+
+  it('ownProfile reads avatar_hidden and shows a storage avatar of this project as custom; another project\'s is none', async () => {
+    const row = (avatar_url: string) => ({ id: ME, handle: 'me_1', avatar_url, avatar_hidden: true, bio: '', country: null, socials: {}, setup: null, finder: null, banner: null, banner_hidden: false, banner_ext: null, banner_at: null, show_setup: true, show_finder: true, handle_changed_at: null, created_at: '2026-12-04T06:00:00+00:00' });
+    let url = STORED;
+    const { b, sent } = rig(() => ({ status: 200, body: row(url) }));
+    expect(await b.ownProfile()).toMatchObject({ ok: true, data: { avatarUrl: STORED, avatarCustom: true, avatarHidden: true } });
+    expect(sent[0].url.searchParams.get('select')).toContain('avatar_hidden');
+    url = STORED.replace('test.supabase.co', 'other.supabase.co');
+    expect(await b.ownProfile()).toMatchObject({ ok: true, data: { avatarUrl: null, avatarCustom: false } });
   });
 });

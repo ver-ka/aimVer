@@ -30,7 +30,7 @@ export const FAKE_STORAGE_ORIGIN = 'https://fakefakefakefakefake.supabase.co';
  * (avatar_hidden, avatar_busy_until, avatar_day, avatar_day_count), absent false and free; a custom
  * avatar is `avatarUrl` pointing at its file in FakeState.avatars.
  */
-export type StoredProfile = Omit<OwnProfile, 'bannerUpload' | 'bannerHidden'> & {
+export type StoredProfile = Omit<OwnProfile, 'bannerUpload' | 'bannerHidden' | 'avatarCustom' | 'avatarHidden'> & {
   banned: boolean;
   bannerHidden?: boolean;
   bannerStamp?: BannerFile | null;

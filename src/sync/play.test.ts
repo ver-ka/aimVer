@@ -4,7 +4,7 @@ import type { Account } from '../app/components/useAccount';
 
 const ME = '00000000-0000-4000-8000-000000000001';
 const BOARD = { drill: 'gridshot', durationMs: 30000 } as const;
-const USER = { id: ME, avatarUrl: null };
+const USER = { id: ME, avatarUrl: null, provider: null };
 /** The tickets' issue time: fresh on the device's clock. */
 const IAT = Date.now();
 

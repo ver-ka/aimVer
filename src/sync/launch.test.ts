@@ -51,7 +51,7 @@ describe('the mounted engine and a live run', () => {
     const profile = await fake.claimHandle('player');
     if (!profile.ok) throw new Error(profile.error);
     state.fake = fake;
-    state.account = { state: 'in', user: { id: ME, avatarUrl: null }, profile: profile.data } satisfies Account;
+    state.account = { state: 'in', user: { id: ME, avatarUrl: null, provider: null }, profile: profile.data } satisfies Account;
     const stop = startSync();
     try {
       await vi.waitFor(async () => expect(await getMeta(`merged:${ME}`)).toBe(true));

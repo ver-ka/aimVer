@@ -1,13 +1,14 @@
 // The Backend over Supabase, in the browser, with the publishable key: the player's own rows under
 // row-level security, the public reads through the functions of the migrations, the logs bucket's
 // reads under its policy, the public banners bucket's URLs, and the server's routes (/api/tickets,
-// /api/runs, /api/banner, /api/account/delete) with the session's access token. Held to the same contract as the fake (contract.ts; Task 24 runs
+// /api/runs, /api/banner, /api/avatar, /api/account/delete) with the session's access token. Held to the same contract as the fake (contract.ts; Task 24 runs
 // it against the real project).
 
 import { StorageApiError, createClient, isAuthRetryableFetchError, type Session, type SupabaseClient } from '@supabase/supabase-js';
 import type { RunSummary } from '../../store';
 import type { AccountExport, Backend, UnreadRow, BestRow, BoardRow, Doc, DocKind, Page, ProfilePage, Provider, PublicRun, RecentRow, Res, RunRow, SeriesPoint, SessionUser, SubmitError, SubmitResult, Ticket } from '../backend';
 import { submitResOf } from '../backend';
+import { checkAvatar, encodeAvatar, isStorageAvatar, type EncodeAvatar } from '../avatarUpload';
 import { isBannerId } from '../banners';
 import { bannerFileOf, bannerPath, bannerResOf, checkBanner, encodeBanner, isBannerExt, type BannerFile, type EncodeBanner } from '../bannerUpload';
 import { PAGE_SIZE, type Board } from '../boards';
@@ -25,6 +26,7 @@ import {
   inList,
   keysetAfter,
   reaching,
+  avatarOf,
   parseCursor,
   profileOfRow,
   publicProfileOfJson,
@@ -60,7 +62,7 @@ export function storedUser(storage: Pick<Storage, 'getItem'>): unknown {
 const PULL_MAX = 1000;
 /** Ids in one delete filter, so its URL stays short. */
 const DELETE_BATCH = 100;
-const PROFILE_COLUMNS = 'id, handle, avatar_url, bio, country, socials, setup, finder, banner, banner_hidden, banner_ext, banner_at, show_setup, show_finder, handle_changed_at, created_at';
+const PROFILE_COLUMNS = 'id, handle, avatar_url, bio, country, socials, setup, finder, banner, banner_hidden, banner_ext, banner_at, avatar_hidden, show_setup, show_finder, handle_changed_at, created_at';
 const RUN_COLUMNS = 'id, data, verified, held, log_path, updated_at';
 const DOC_COLUMNS = 'kind, id, data, changed_at, deleted, updated_at';
 const DOC_KINDS: readonly DocKind[] = ['settings', 'finder', 'preset', 'playlist'];
@@ -129,7 +131,18 @@ export class SupabaseBackend implements Backend {
     private readonly held: () => unknown = () => null,
     /** How a file is re-encoded before it goes up: encodeBanner by default. */
     private readonly encode: EncodeBanner = encodeBanner,
+    /** How an avatar is cropped and re-encoded before it goes up: encodeAvatar by default. */
+    private readonly encodeAvatarFile: EncodeAvatar = encodeAvatar,
   ) {}
+
+  /** The project's storage origin (its URL's), which a custom avatar's URL must be under; null when it does not read. */
+  private get origin(): string | null {
+    try {
+      return new URL(this.db.storage.from('avatars').getPublicUrl('x').data.publicUrl).origin;
+    } catch {
+      return null;
+    }
+  }
 
   /**
    * The session, refreshed when due; `offline` when one is held but its refresh could not reach the
@@ -220,7 +233,7 @@ export class SupabaseBackend implements Backend {
   private async profileRow(uid: string): Promise<OwnProfile | null> {
     const data = await this.rawProfile(uid);
     if (data === null) return null;
-    const p = profileOfRow(data);
+    const p = profileOfRow(data, this.origin);
     if (p === null) throw new Error('profile row');
     return p;
   }
@@ -234,7 +247,7 @@ export class SupabaseBackend implements Backend {
       // The provider's avatar, normalised as the database's check needs it.
       const row = { id: s.user.id, handle, avatar_url: sessionUserOf(s.user)?.avatarUrl ?? null };
       const { data } = await this.db.from('profiles').insert(row).select(PROFILE_COLUMNS).single().throwOnError();
-      const p = profileOfRow(data);
+      const p = profileOfRow(data, this.origin);
       return p ? ok(p) : FAILED;
     });
   }
@@ -249,7 +262,7 @@ export class SupabaseBackend implements Backend {
       }
       // No profile to update: no row comes back, which single() answers as an error (failed).
       const { data } = await this.db.from('profiles').update(cols).eq('id', s.user.id).select(PROFILE_COLUMNS).single().throwOnError();
-      const p = profileOfRow(data);
+      const p = profileOfRow(data, this.origin);
       return p ? ok(p) : FAILED;
     });
   }
@@ -258,7 +271,7 @@ export class SupabaseBackend implements Backend {
     return this.call([], async () => {
       const { data } = await this.db.rpc('profile_page', { p_handle: handle }).throwOnError();
       if (data === null) return ok(null);
-      const page = publicProfileOfJson(data);
+      const page = publicProfileOfJson(data, this.origin);
       return page ? ok(page) : FAILED;
     });
   }
@@ -312,7 +325,7 @@ export class SupabaseBackend implements Backend {
       // A page past the end has no row to carry the board's size: the first row is asked for it.
       const first = raw.length > 0 || page === 1 ? raw : rows((await this.boardPage(board, since, 1, 0)).data);
       const total = typeof first[0]?.total === 'number' ? first[0].total : 0;
-      return ok({ rows: raw.map(boardRowOf).filter(notNull), total });
+      return ok({ rows: raw.map((r) => boardRowOf(r, this.origin)).filter(notNull), total });
     });
   }
 
@@ -322,7 +335,7 @@ export class SupabaseBackend implements Backend {
       if (!UUID.test(userId)) return ok(null);
       const args = { p_drill: board.drill, p_duration_ms: board.durationMs, p_since: since, p_user: userId };
       const [raw] = rows((await this.db.rpc('board_rank', args).throwOnError()).data);
-      const row = raw ? boardRowOf(raw) : null;
+      const row = raw ? boardRowOf(raw, this.origin) : null;
       return ok(row && typeof raw.total === 'number' ? { row, total: raw.total } : null);
     });
   }
@@ -331,7 +344,7 @@ export class SupabaseBackend implements Backend {
     return this.call([], async () => {
       if (!UUID.test(userId) || !UUID.test(runId)) return ok(null);
       const { data } = await this.db.rpc('public_run', { p_user: userId, p_id: runId }).throwOnError();
-      return ok(data === null ? null : publicRunOf(userId, data));
+      return ok(data === null ? null : publicRunOf(userId, data, this.origin));
     });
   }
 
@@ -512,6 +525,44 @@ export class SupabaseBackend implements Backend {
     });
   }
 
+  /**
+   * Checked first (checkAvatar: the centre square re-encoded at 256 × 256), for a quick answer; then
+   * POST /api/avatar with the bytes, which the server checks again and alone writes. The URL it answers
+   * must be a storage avatar of this project.
+   */
+  async uploadAvatar(file: Blob): Promise<Res<{ url: string }, 'invalid' | 'too_large' | 'too_fast'>> {
+    let checked: Awaited<ReturnType<typeof checkAvatar>>;
+    try {
+      checked = await checkAvatar(file, this.encodeAvatarFile);
+    } catch {
+      return FAILED;
+    }
+    if (typeof checked === 'string') return { ok: false, error: checked };
+    const { bytes, type } = checked;
+    return this.own([], async (s) => {
+      const res = await this.route(s, '/api/avatar', { method: 'POST', headers: { 'content-type': type }, body: new Uint8Array(bytes) });
+      const answer = bannerResOf(res.status, await res.json().catch(() => null), (b) => {
+        const url = typeof b === 'object' && b !== null ? (b as { url?: unknown }).url : null;
+        return typeof url === 'string' && isStorageAvatar(url, this.origin) ? url : null;
+      });
+      return answer.ok ? ok({ url: answer.data }) : answer;
+    });
+  }
+
+  /** DELETE /api/avatar: 200 the URL now shown (the provider's picture, or null); 429 is `too_fast`. */
+  removeAvatar(): Promise<Res<{ url: string | null }, 'too_fast'>> {
+    return this.own([], async (s) => {
+      const res = await this.route(s, '/api/avatar', { method: 'DELETE' });
+      if (res.status === 429) return { ok: false, error: 'too_fast' } as const;
+      if (res.status !== 200) return FAILED;
+      const body: unknown = await res.json().catch(() => null);
+      const url = typeof body === 'object' && body !== null && 'url' in body ? (body as { url: unknown }).url : undefined;
+      // The provider's picture or none: a storage URL is not what a removal answers.
+      const shown = url === null ? null : avatarOf(url);
+      return url === null || shown !== null ? ok({ url: shown }) : FAILED;
+    });
+  }
+
   /** The bucket's public URL of `<id>/banner.<ext>`, `?v=` the upload time; null for an id that is no UUID or an unknown extension. */
   bannerUrl(userId: string, file: BannerFile): string | null {
     if (!UUID.test(userId) || !isBannerExt(file?.ext) || !Number.isSafeInteger(file.v)) return null;
@@ -540,7 +591,7 @@ export class SupabaseBackend implements Backend {
         after = String(raw[raw.length - 1].ticket_id);
       }
       const p = await this.rawProfile(uid);
-      const profile = p === null ? null : (profileOfRow(p) ?? p);
+      const profile = p === null ? null : (profileOfRow(p, this.origin) ?? p);
       return ok({ profile, runs: runs.data, docs: docs.data, submissions });
     });
   }

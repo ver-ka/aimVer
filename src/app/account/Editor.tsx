@@ -12,6 +12,8 @@ import { PLATFORM_LABEL } from '../copy';
 import { SocialGlyph } from '../u/parts/icons';
 import { SignOutIcon } from '../components/icons';
 import { refreshAccount, signOut } from '../components/useAccount';
+import type { Provider } from '../../account/backend';
+import { AvatarPicker } from './AvatarPicker';
 import { BannerPicker } from './BannerPicker';
 import { exportFileName, formOf, patchOf, type EditorField, type EditorForm } from './logic';
 import { DASH } from '../components/dash';
@@ -33,18 +35,18 @@ function countryOptions(): readonly (readonly [string, string])[] {
 }
 
 /** The signed-in account: the profile's fields and save, then export, delete and sign out. */
-export function Editor({ profile }: { profile: OwnProfile }) {
+export function Editor({ profile, provider }: { profile: OwnProfile; provider: Provider | null }) {
   // Whether `delete` is waiting for `confirm`; here so that any edit of the form disarms it.
   const [armed, setArmed] = useState(false);
   return (
     <>
-      <ProfileForm profile={profile} onEdit={() => setArmed(false)} />
+      <ProfileForm profile={profile} provider={provider} onEdit={() => setArmed(false)} />
       <Actions profile={profile} armed={armed} setArmed={setArmed} />
     </>
   );
 }
 
-function ProfileForm({ profile, onEdit }: { profile: OwnProfile; onEdit: () => void }) {
+function ProfileForm({ profile, provider, onEdit }: { profile: OwnProfile; provider: Provider | null; onEdit: () => void }) {
   const [form, setForm] = useState<EditorForm>(() => formOf(profile));
   const [fieldError, setFieldError] = useState<FieldError | null>(null);
   const [saveError, setSaveError] = useState<'invalid' | CallError | null>(null);
@@ -180,6 +182,8 @@ function ProfileForm({ profile, onEdit }: { profile: OwnProfile; onEdit: () => v
           <OnOff label="finder" value={form.showFinder} onPick={(v) => edit({ showFinder: v })} />
         </Row>
       </fieldset>
+
+      <AvatarPicker handle={profile.handle} url={profile.avatarUrl} custom={profile.avatarCustom} hidden={profile.avatarHidden} provider={provider} />
 
       <BannerPicker userId={profile.id} value={form.banner} onPick={(v) => edit({ banner: v })} upload={profile.bannerUpload} hidden={profile.bannerHidden} />
 

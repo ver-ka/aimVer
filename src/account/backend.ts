@@ -16,8 +16,8 @@ export const PROVIDERS: readonly Provider[] = ['discord', 'google', 'x'];
 /** A call's answer: the data, or why not. `offline` when the service cannot be reached, `failed` for anything else unnamed. */
 export type Res<T, E extends string = never> = { ok: true; data: T } | { ok: false; error: 'offline' | 'failed' | E };
 
-/** Who is signed in. Never the email or the provider's id. */
-export interface SessionUser { id: string; avatarUrl: string | null }
+/** Who is signed in, and with which provider (null when it is none of ours). Never the email or the provider's id. */
+export interface SessionUser { id: string; avatarUrl: string | null; provider: Provider | null }
 /** A signed, single-use permission to submit one run of a board (Task 9). */
 export interface Ticket { id: string; uid: string; drill: DrillId; durationMs: number; seed: number; iat: number; sig: string }
 
@@ -169,6 +169,21 @@ export interface Backend {
   uploadBanner(file: Blob): Promise<Res<{ url: string }, 'invalid' | 'too_large' | 'too_fast'>>;
   /** Removes the player's custom banner (DELETE /api/banner); none stored is no error. `too_fast` within 30 s of an upload or removal. */
   removeBanner(): Promise<Res<null, 'too_fast'>>;
+  /**
+   * Stores the player's custom avatar through the server (POST /api/avatar), replacing theirs, and
+   * answers its URL. The file is checked and re-encoded first (avatarUpload.ts checkAvatar: the
+   * centre square at 256 × 256, a WebP, no metadata): `invalid` when it is no PNG, JPEG or WebP by its
+   * bytes or does not decode, `too_large` past 8 MiB or 6000 pixels a side. `too_fast` past the rate
+   * limit (once every 30 s, 20 a UTC day). Refused for a player with no handle, banned, or whose
+   * avatar is hidden (`failed`).
+   */
+  uploadAvatar(file: Blob): Promise<Res<{ url: string }, 'invalid' | 'too_large' | 'too_fast'>>;
+  /**
+   * Removes the custom avatar (DELETE /api/avatar): the profile shows the provider's picture again,
+   * and the answer is its URL (null when there is none). None stored is no error. `too_fast` within
+   * 30 s of an upload or removal.
+   */
+  removeAvatar(): Promise<Res<{ url: string | null }, 'too_fast'>>;
   /** A stored banner's URL, from the player's id and the file's known extension alone, `?v=` its upload time; null when it cannot be built. */
   bannerUrl(userId: string, file: BannerFile): string | null;
   exportAll(): Promise<Res<AccountExport>>;

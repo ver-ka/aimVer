@@ -1,6 +1,7 @@
 import { activeMouse, currentSessions, type FinderSession, type Settings } from '../store';
 import { theme } from '../theme';
 import type { BannerId } from './banners';
+import { isStorageAvatar } from './avatarUpload';
 import type { BannerFile } from './bannerUpload';
 import type { Socials } from './socials';
 
@@ -43,6 +44,10 @@ export interface OwnProfile extends Omit<PublicProfile, 'banner' | 'bannerFile'>
   bannerChoice: BannerId | null;
   bannerUpload: BannerFile | null;
   bannerHidden: boolean;
+  /** `avatarUrl` is a storage avatar of this project: the player's own upload, not the provider's picture. */
+  avatarCustom: boolean;
+  /** The owner has hidden the player's avatar (profiles.avatar_hidden): no new upload while it is set. */
+  avatarHidden: boolean;
 }
 export type ProfilePatch = Partial<Pick<OwnProfile, 'handle' | 'bio' | 'country' | 'socials' | 'setup' | 'finder' | 'showSetup' | 'showFinder' | 'bannerChoice'>>;
 
@@ -57,11 +62,13 @@ export function cleanBio(input: string): string | null {
 
 /**
  * No avatar, or an https URL on exactly one of AVATAR_HOSTS (no subdomain, credentials or port), at
- * most AVATAR_URL_MAX code points long.
+ * most AVATAR_URL_MAX code points long; or, given the project's `storageOrigin`, one of its storage
+ * avatars (isStorageAvatar). Without an origin only the providers' hosts pass.
  */
-export function avatarOk(url: string | null): boolean {
+export function avatarOk(url: string | null, storageOrigin: string | null = null): boolean {
   if (url === null) return true;
   if (Array.from(url).length > AVATAR_URL_MAX) return false;
+  if (isStorageAvatar(url, storageOrigin)) return true;
   let u: URL;
   try {
     u = new URL(url);

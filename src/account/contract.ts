@@ -12,7 +12,7 @@ import { gunzipCapped, gzip } from './gzip';
 import { periodStart } from './periods';
 import { ORIGINAL_BYTES_MAX } from './bannerUpload';
 import { HOLD_OVER_TOP } from './plausibility';
-import { humanRunUnder, pngOf, runCfg, summaryFor, webpOf, webpXOf } from './testing';
+import { humanRunUnder, jpegOf, pngOf, runCfg, summaryFor, webpOf, webpXOf } from './testing';
 import { MAX_LOG_BYTES, decodeLog, encodeLog } from './wire';
 
 /**
@@ -245,6 +245,49 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>, s
       await r.signOut();
       expect(await b.uploadBanner(blob(pngOf(10, 10), 'image/png'))).toEqual({ ok: false, error: 'failed' });
       expect(await b.removeBanner()).toEqual({ ok: false, error: 'failed' });
+    });
+
+    check('a custom avatar: upload shows as the profile\'s own, a second within 30 s is too fast, removal gives the provider picture back', async () => {
+      const r = await rig();
+      const b = r.backend;
+      await r.signInAs(1);
+      const h = freshHandle();
+      data(await b.claimHandle(h));
+      const provider = data(await b.ownProfile())!.avatarUrl;
+      expect(await b.session()).toMatchObject({ avatarUrl: provider });
+      expect(data(await b.ownProfile())).toMatchObject({ avatarCustom: false, avatarHidden: false });
+      // A text file is no image.
+      expect(await b.uploadAvatar(new Blob(['not an image'], { type: 'image/png' }))).toEqual({ ok: false, error: 'invalid' });
+
+      const first = data(await b.uploadAvatar(new Blob([new Uint8Array(webpOf(256, 256))], { type: 'image/png' })));
+      expect(data(await b.ownProfile())).toMatchObject({ avatarUrl: first.url, avatarCustom: true });
+      expect(data(await b.profile(h))?.profile.avatarUrl).toBe(first.url);
+      // Signed out, anyone reads the same.
+      await r.signOut();
+      expect(data(await b.profile(h))?.profile.avatarUrl).toBe(first.url);
+      await r.signInAs(1);
+
+      // One upload every 30 s (a removal waits too, so it cannot race the upload).
+      expect(await b.uploadAvatar(new Blob([new Uint8Array(webpOf(256, 256))]))).toEqual({ ok: false, error: 'too_fast' });
+      expect(await b.removeAvatar()).toEqual({ ok: false, error: 'too_fast' });
+      // Replaced by a file of another type.
+      await r.elapse(31_000);
+      const second = data(await b.uploadAvatar(new Blob([new Uint8Array(jpegOf(256, 256))])));
+      expect(second.url).not.toBe(first.url);
+      expect(data(await b.ownProfile())).toMatchObject({ avatarUrl: second.url, avatarCustom: true });
+
+      await r.elapse(31_000);
+      const removed = data(await b.removeAvatar());
+      expect(removed.url).toBe(provider);
+      expect(data(await b.ownProfile())).toMatchObject({ avatarUrl: provider, avatarCustom: false });
+      expect(data(await b.profile(h))?.profile.avatarUrl).toBe(provider);
+      // None stored is no error.
+      await r.elapse(31_000);
+      expect(data(await b.removeAvatar()).url).toBe(provider);
+
+      await r.signOut();
+      expect(await b.uploadAvatar(new Blob([new Uint8Array(webpOf(256, 256))]))).toEqual({ ok: false, error: 'failed' });
+      expect(await b.removeAvatar()).toEqual({ ok: false, error: 'failed' });
     });
 
     check('an update is checked column by column before the handle is found taken', async () => {
