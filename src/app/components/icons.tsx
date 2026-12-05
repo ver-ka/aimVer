@@ -75,3 +75,22 @@ export function CopyIcon({ size }: { size?: number }): ReactElement {
     </Svg>
   );
 }
+
+/** The sun: shown while the page is light. */
+export function SunIcon({ size }: { size?: number }): ReactElement {
+  return (
+    <Svg size={size}>
+      <circle cx="8" cy="8" r="2.75" />
+      <path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1.05 1.05M11.55 11.55l1.05 1.05M3.4 12.6l1.05-1.05M11.55 4.45l1.05-1.05" />
+    </Svg>
+  );
+}
+
+/** The moon: shown while the page is dark. */
+export function MoonIcon({ size }: { size?: number }): ReactElement {
+  return (
+    <Svg size={size}>
+      <path d="M13.25 9.4A5.5 5.5 0 0 1 6.6 2.75a5.5 5.5 0 1 0 6.65 6.65Z" />
+    </Svg>
+  );
+}

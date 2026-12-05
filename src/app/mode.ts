@@ -50,4 +50,35 @@ export function setMode(mode: Mode): void {
     // Storage unavailable: the mode holds for this page only.
   }
   applyMode(mode);
+  emit();
+}
+
+/** The mode a toggle switches to: the opposite of what the page shows now (so `system` flips to the explicit other one). */
+export function nextMode(mode: Mode, systemLight: boolean): 'dark' | 'light' {
+  return isLight(mode, systemLight) ? 'dark' : 'light';
+}
+
+const listeners = new Set<() => void>();
+const emit = () => listeners.forEach((l) => l());
+
+/** Another tab changed the mode: show it here too. */
+function onStorage(e: StorageEvent): void {
+  if (e.key !== null && e.key !== MODE_KEY) return;
+  applyMode(readMode());
+  emit();
+}
+
+/** Calls `l` whenever the mode changes: by `setMode` on this page, or in another tab. Returns the unsubscribe. */
+export function subscribeMode(l: () => void): () => void {
+  if (listeners.size === 0) window.addEventListener('storage', onStorage);
+  listeners.add(l);
+  return () => {
+    listeners.delete(l);
+    if (listeners.size === 0) window.removeEventListener('storage', onStorage);
+  };
+}
+
+/** Switches the page between dark and light, from whatever it shows now. */
+export function toggleMode(): void {
+  setMode(nextMode(readMode(), systemLight()));
 }

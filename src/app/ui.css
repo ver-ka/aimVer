@@ -12,6 +12,15 @@
 /* The wordmark: aimVer in Lexend Deca, the word in the text colour and the V in the accent. */
 .nav .logo-word { font-family: var(--font-wordmark), ui-sans-serif, system-ui, sans-serif; font-weight: 400; font-size: 20px; letter-spacing: -0.3px; color: var(--hi); }
 .nav .logo-v { color: var(--blue); }
+.nav .modebtn { display: inline-grid; place-items: center; width: 30px; height: 30px; padding: 0; color: var(--dim); background: transparent; border: 0; border-radius: 6px; cursor: pointer; }
+.nav .modebtn:hover { color: var(--hi); background: var(--bg3); }
+.nav .modebtn svg { grid-area: 1 / 1; transition: opacity 0.18s ease, transform 0.18s ease; }
+.nav .modebtn svg:first-child { opacity: 0; transform: rotate(-90deg); }
+.nav .modebtn svg:last-child { opacity: 1; }
+.nav .modebtn[aria-pressed='true'] svg:first-child { opacity: 1; transform: none; }
+.nav .modebtn[aria-pressed='true'] svg:last-child { opacity: 0; transform: rotate(90deg); }
+.nav .modeph { display: inline-block; width: 30px; height: 30px; }
+@media (prefers-reduced-motion: reduce) { .nav .modebtn svg { transition: none; } }
 .nav .ac-menu button { display: flex; align-items: center; gap: 8px; width: 100%; }
 /* the site footer; the plain .foot is the custom editor's button row */
 footer.foot { display: block; margin-top: 40px; padding: 18px 22px 28px; text-align: center; font-size: 13px; line-height: 1; }

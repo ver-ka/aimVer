@@ -6,7 +6,7 @@ test('the navbar: mark home, history, leaderboard, settings, then the account en
   await page.goto('/');
   const nav = page.locator('nav.nav');
   // signed out with no backend there is no account end; the links start with these four
-  await expect(nav.getByRole('link').filter({ hasNotText: /^sign in$/ })).toHaveText(['aimver', 'history', 'leaderboard', 'settings']);
+  await expect(nav.getByRole('link').filter({ hasNotText: /^sign in$/ })).toHaveText(['aimVer', 'history', 'leaderboard', 'settings']);
   for (const name of ['home', 'finder', 'custom', 'privacy', 'boards']) await expect(nav.getByRole('link', { name, exact: true })).toHaveCount(0);
   const mark = nav.getByRole('link', { name: 'aimver' });
   await expect(mark).toHaveAttribute('aria-current', 'page');
@@ -56,4 +56,59 @@ test('at 390 the navbar takes at most two rows', async ({ page }) => {
 test('the footer is labels only', async ({ page }) => {
   await page.goto('/');
   await noSentences(page, 'footer');
+});
+
+test('the sun and moon toggle flips the mode, persists, and syncs with the display setting', async ({ page }) => {
+  await page.goto('/');
+  const html = page.locator('html');
+  const nav = page.locator('nav.nav');
+  // pinned dark: a moon, and the button offers light
+  await expect(html).not.toHaveAttribute('data-mode', 'light');
+  const toggle = nav.getByRole('button', { name: 'light mode' });
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(toggle).not.toHaveAttribute('title');
+  await toggle.click();
+  await expect(html).toHaveAttribute('data-mode', 'light');
+  await expect(nav.getByRole('button', { name: 'dark mode' })).toHaveAttribute('aria-pressed', 'true');
+  expect(await page.evaluate(() => localStorage.getItem('aimver.mode'))).toBe('light');
+  await page.reload();
+  await expect(html).toHaveAttribute('data-mode', 'light');
+  await expect(nav.getByRole('button', { name: 'dark mode' })).toBeVisible();
+  // the display setting shows it, and changing it moves the toggle
+  await page.goto('/settings');
+  await page.getByRole('tab', { name: 'display' }).click();
+  await expect(page.getByTestId('display-mode-light')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('display-mode-dark').click();
+  await expect(html).not.toHaveAttribute('data-mode', 'light');
+  await expect(nav.getByRole('button', { name: 'light mode' })).toHaveAttribute('aria-pressed', 'false');
+  await nav.getByRole('button', { name: 'light mode' }).click();
+  await expect(page.getByTestId('display-mode-light')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('from the system choice the first press sets the opposite explicit mode', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-mode', 'light');
+  await page.locator('nav.nav').getByRole('button', { name: 'dark mode' }).click();
+  await expect(page.locator('html')).not.toHaveAttribute('data-mode', 'light');
+  expect(await page.evaluate(() => localStorage.getItem('aimver.mode'))).toBe('dark');
+});
+
+test('the play stage stays dark in light mode, and has no toggle', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('aimver.mode', 'light'));
+  await page.goto('/play/gridshot?e2e=1');
+  await expect(page.locator('html')).toHaveAttribute('data-mode', 'light');
+  await expect(page.locator('nav.nav')).toHaveCount(0);
+  const stage = page.locator('[data-sky]').first();
+  await expect(stage).toBeAttached();
+  // the stage keeps ice's palette while the page's is frost's
+  expect(await stage.evaluate((e) => getComputedStyle(e).getPropertyValue('--bg').trim())).toBe('#1b2230');
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--bg').trim())).toBe('#eef3f8');
+});
+
+test('at 390 the mode toggle fits on the navbar', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  const box = await page.locator('nav.nav .modebtn').boundingBox();
+  expect(box!.x + box!.width).toBeLessThanOrEqual(390);
 });

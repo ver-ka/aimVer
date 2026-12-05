@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { fmtCm, roundCm } from '../src/finder';
 import { DEFAULT_SETTINGS, FINDER_CHECK_KEY } from '../src/store';
-import { noSentences } from './helpers';
+import { noSentences, paletteColour } from './helpers';
 import { PLAYERS, SEED, URL, drive, savedFinder, scriptSession, settingsOnce, withSettings } from './finder-script';
 
 // The finder's setup check and pooling: the raw input mark, the turn check before the first session and
@@ -377,7 +377,7 @@ test('the start screen shows no raw mark before any lock, then the last real res
   await expect(page.getByTestId('overlay')).toBeHidden();
   await page.goto(URL);
   await expect(page.getByTestId('finder-raw')).toHaveText('raw off');
-  await expect(page.getByTestId('finder-raw')).toHaveCSS('color', 'rgb(168, 119, 8)');
+  await expect(page.getByTestId('finder-raw')).toHaveCSS('color', await paletteColour(page, '--yellow'));
   await noSentences(page, 'finder-start');
   // The next lock here, with raw input, turns it back on.
   await go(page);
@@ -393,11 +393,11 @@ test('without raw input the start screen shows raw off, and a result pooling the
   await go(page);
   await expect(page.getByTestId('finder-result')).toHaveAttribute('data-state', 'flat', { timeout: 20000 });
   await expect(page.getByTestId('finder-rawoff')).toHaveText('raw off');
-  await expect(page.getByTestId('finder-rawoff')).toHaveCSS('color', 'rgb(168, 119, 8)');
+  await expect(page.getByTestId('finder-rawoff')).toHaveCSS('color', await paletteColour(page, '--yellow'));
   await noSentences(page, 'finder-result');
   await expect.poll(async () => (await savedFinder(page)).sessions.length).toBe(1);
   // The start screen then shows the lock's real result.
   await page.goto(`${URL}&raw=0`);
   await expect(page.getByTestId('finder-raw')).toHaveText('raw off');
-  await expect(page.getByTestId('finder-raw')).toHaveCSS('color', 'rgb(168, 119, 8)');
+  await expect(page.getByTestId('finder-raw')).toHaveCSS('color', await paletteColour(page, '--yellow'));
 });

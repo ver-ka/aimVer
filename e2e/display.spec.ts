@@ -3,7 +3,7 @@ import { MODE_MARKS, resolveDisplay, THEMES } from '../src/render/display';
 import { anglesTo, DEFAULT_PARAMS, Run } from '../src/sim';
 import { DEFAULT_DISPLAY, DEFAULT_SETTINGS, SETTINGS_KEY, type DisplaySettings } from '../src/store';
 import { K } from './scripts';
-import { pastLockGuard } from './helpers';
+import { paletteColour, pastLockGuard } from './helpers';
 
 /** Long enough that scripted input never races the end of the run. */
 const MS = 8000;
@@ -94,7 +94,7 @@ test('a run uses display changed in another tab', async ({ page }) => {
   await expect.poll(() => drawn(page)).toEqual(drawnChanged(LIVE));
   // The HUD over a light sky turns dark.
   await expect(page.locator('[data-sky="light"]')).toHaveCount(1);
-  await expect(page.getByTestId('hud-primary')).toHaveCSS('color', 'rgb(40, 44, 52)');
+  await expect(page.getByTestId('hud-primary')).toHaveCSS('color', await paletteColour(page, '--bg', '[data-sky]'));
 });
 
 test('idle view reflects display on load', async ({ page }) => {
@@ -108,7 +108,7 @@ test('idle view reflects display on load', async ({ page }) => {
   await expect(page.locator('[data-sky="light"]')).toHaveCount(1);
   // Over a light sky the start overlay is a light wash with dark text.
   await expect(page.getByTestId('overlay')).toHaveCSS('background-color', 'rgba(250, 250, 250, 0.72)');
-  await expect(page.getByTestId('overlay').locator('h1')).toHaveCSS('color', 'rgb(40, 44, 52)');
+  await expect(page.getByTestId('overlay').locator('h1')).toHaveCSS('color', await paletteColour(page, '--bg', '[data-sky]'));
 });
 
 for (const on of [true, false]) {

@@ -11,6 +11,7 @@ import { useSettings } from './useSettings';
 import { DASH } from './dash';
 import { NAV_LINKS, navActive, navShown } from './chrome';
 import { ChevronIcon, MarkIcon, SignOutIcon } from './icons';
+import { ModeToggle } from './ModeToggle';
 
 export function Navbar() {
   const path = usePathname();
@@ -47,6 +48,7 @@ export function Navbar() {
           DASH
         )}
       </span>
+      <ModeToggle />
       <AccountNav path={path} />
     </nav>
   );

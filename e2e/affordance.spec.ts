@@ -1,14 +1,11 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { FIXTURE_NOW, fixtureState } from '../src/account/fake/fixtures';
 import { asPlayer, fixture, useFake } from './account';
-import { noSentences } from './helpers';
+import { noSentences, paletteColour } from './helpers';
 
 // One affordance vocabulary (ui.css): a selectable card (.opt) is filled, outlined and checked when
 // chosen; a segmented group (.seg) fills and rings its chosen option, the rest on a bare track.
 
-const BG2 = 'rgb(33, 37, 43)';
-const BG3 = 'rgb(44, 49, 58)';
-const BLUE = 'rgb(97, 175, 239)';
 const TRANSPARENT = 'rgba(0, 0, 0, 0)';
 
 const css = (l: Locator, prop: string) => l.evaluate((e, p) => getComputedStyle(e).getPropertyValue(p), prop);
@@ -31,11 +28,11 @@ test('the mouse card: a click on its body selects the whole mouse', async ({ pag
   // its padding: inside the card, outside every field and button
   await second.click({ position: { x: 4, y: 4 } });
   await expect(page.getByTestId('select-mouse-2')).toHaveAttribute('aria-checked', 'true');
-  await expect.poll(() => css(second, 'background-color')).toBe(BG3);
-  expect(await css(second, 'border-color')).toBe(BLUE);
+  await expect.poll(() => css(second, 'background-color')).toBe(await paletteColour(page, '--bg3'));
+  expect(await css(second, 'border-color')).toBe(await paletteColour(page, '--blue'));
   await expect(second.locator('.opt-check')).toBeVisible();
   await expect(page.getByTestId('select-default')).toHaveAttribute('aria-checked', 'false');
-  expect(await css(first, 'background-color')).toBe(BG2);
+  expect(await css(first, 'background-color')).toBe(await paletteColour(page, '--bg2'));
   await expect(first.locator('.opt-check')).toBeHidden();
   await expect(page.getByTestId('chip')).toContainText('high · 1600 dpi');
 
@@ -62,8 +59,8 @@ test('the mouse card: a click on its body selects the whole mouse', async ({ pag
 async function segmented(group: Locator, chosen: string): Promise<void> {
   const on = group.locator(chosen);
   await expect(on).toHaveCount(1);
-  await expect.poll(() => css(on, 'background-color')).toBe(BG3);
-  expect(await css(on, 'box-shadow')).toContain(BLUE);
+  await expect.poll(() => css(on, 'background-color')).toBe(await paletteColour(group.page(), '--bg3'));
+  expect(await css(on, 'box-shadow')).toContain(await paletteColour(group.page(), '--blue'));
   const off = group.locator(`> :not(${chosen})`).first();
   expect(await css(off, 'background-color')).toBe(TRANSPARENT);
   expect(await css(off, 'box-shadow')).toBe('none');
@@ -94,7 +91,7 @@ test('selectable cards are checked', async ({ page }) => {
   const chosen = picker.locator('.ac-bn.on');
   await expect(chosen).toHaveCount(1);
   await expect(chosen.locator('.opt-check')).toBeVisible();
-  await expect.poll(() => css(chosen, 'border-color')).toBe(BLUE);
+  await expect.poll(() => css(chosen, 'border-color')).toBe(await paletteColour(page, '--blue'));
   const other = picker.getByTestId('banner-dusk');
   await expect(other.locator('.opt-check')).toBeHidden();
 
