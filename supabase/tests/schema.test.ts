@@ -72,9 +72,10 @@ describe('schema', () => {
   let u1: string;
   let u2: string;
 
+  // A fresh PGlite takes seconds to boot while the other database suites run beside it (as below).
   beforeAll(async () => {
     db = await openDb();
-  });
+  }, 30_000);
   afterAll(async () => {
     await db.close();
   });

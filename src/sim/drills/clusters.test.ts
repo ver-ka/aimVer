@@ -386,7 +386,7 @@ describe('clusters layout', () => {
     // The defaults reach close to the wall's bottom edge.
     expect(worst.bottom).toBeLessThan(0.05);
     expect(checked).toBeGreaterThan(30000);
-  });
+  }, 20000); // slow by design (over 30 000 targets, 48 points each): about 1.3 s alone, over 6 s beside the database suites
 
   it('scatters each wave over most of the wall; medium and large targets come close together', () => {
     for (let seed = 1; seed <= 20; seed++) {

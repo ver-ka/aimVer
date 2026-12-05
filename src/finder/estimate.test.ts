@@ -526,25 +526,31 @@ describe('estimate', { timeout: 60000 }, () => {
     expect(estimate([{ blocks: session.blocks.slice(0, 2) }])).toBeNull();
   });
 
-  it(`runs ${REFITS} refits over three pooled sessions quickly (the fastest of seven under 200 ms, even under suite load)`, () => {
+  it(`runs ${REFITS} refits over three pooled sessions quickly (the fastest of seven under 200 ms of this thread's CPU time)`, () => {
     const sessions: FinderSessionData[] = [];
     // With returns, as the app's records have: two throughputs per block and refit.
     for (let s = 0; s < 3; s++) {
       sessions.push(withReturns(syntheticFirst(PEAKED, CENTRE * (1 + 0.05 * s), 10 + s).session, (cm, i) => 250 + 9 * ((i * 7) % 11), (i) => 0.2 * (((i * 5) % 7) - 3)));
     }
     estimate(sessions, { seed: 1 }); // warm the JIT, as a second result view would be
-    const times: number[] = [];
+    const cpu: number[] = [];
+    const wall: number[] = [];
     for (let i = 0; i < 7; i++) {
+      const c0 = process.threadCpuUsage();
       const t0 = performance.now();
       estimate(sessions, { seed: i + 1 });
-      times.push(performance.now() - t0);
+      wall.push(performance.now() - t0);
+      const c = process.threadCpuUsage(c0);
+      cpu.push((c.user + c.system) / 1000);
     }
-    times.sort((a, b) => a - b);
-    console.log(`bootstrap, 3 sessions x 10 blocks, ${REFITS} refits: min ${times[0].toFixed(2)} ms, median ${times[3].toFixed(2)} ms`);
-    // The fastest of seven: the suite runs many files at once, which slows any single timing. Alone
-    // it is about 40 ms; under full-suite load on the 8 GB machine it has reached 98 ms, so the bound
-    // guards against a regression of several times, not against load.
-    expect(times[0]).toBeLessThan(200);
+    cpu.sort((a, b) => a - b);
+    wall.sort((a, b) => a - b);
+    console.log(`bootstrap, 3 sessions x 10 blocks, ${REFITS} refits: cpu min ${cpu[0].toFixed(2)} ms, median ${cpu[3].toFixed(2)} ms; wall min ${wall[0].toFixed(2)} ms`);
+    // The work, not the machine's load: this thread's CPU time, which other processes and the suite's
+    // other files do not stretch as they stretch the wall clock (under a loaded suite the wall clock's
+    // fastest of seven reached 204 ms). Alone it costs about 50 ms, so the bound still catches a
+    // regression of four times.
+    expect(cpu[0]).toBeLessThan(200);
   });
 });
 

@@ -511,7 +511,9 @@ describe('sync engine: catching up', () => {
     await engine.sync();
     expect(await pending(uid)).toBe(0);
     expect(fakeRuns(uid)).toHaveLength(600);
-  });
+    // A bulk test, as the 1001- and 2000-run ones: 600 rows through the IndexedDB fake take under a second
+    // alone and have taken over 5 s beside the database suites.
+  }, 30_000);
 
   it('a full database (capacity) holds each job a while, with no flag, and drops nothing', async () => {
     const uid = await player('discord', 'player');
@@ -912,7 +914,8 @@ describe('sync engine: fix round', () => {
     engine.setUser(uid);
     await engine.sync();
     expect(fakeDocs(uid, 'playlist')).toHaveLength(100);
-  });
+    // A bulk test (101 runs and 101 plays): about 0.7 s alone, over 4 s beside the database suites.
+  }, 30_000);
 
   it('nothing is sent or pulled while a run is live; it carries on when the run ends', async () => {
     const uid = await player('discord', 'player');
