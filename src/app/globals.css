@@ -1,14 +1,19 @@
 :root,
 /* The play stage keeps the dark palette in either mode: its HUD sits over the arena, not the page. */
 [data-sky] {
-  /* Ice: the dark mode, and the default. */
+  /*
+   * Ice: the dark mode, and the default. In both palettes --dim (labels) clears 4.5:1 on --bg, --bg2
+   * and --bg3; --edge, a control's own boundary (a field, a selectable card), clears 3:1 on each; --line
+   * is the quiet rule between parts and a text button's outline, decoration rather than a boundary.
+   */
   color-scheme: dark;
   --bg: #1b2230;
   --bg2: #151b27;
   --bg3: #222b3b;
   --line: #33405a;
+  --edge: #647797;
   --fg: #a9bad0;
-  --dim: #7587a3;
+  --dim: #8394ad;
   --hi: #e6f1fb;
   /* The podium's second place: a cool grey between --fg and --hi, apart from both. */
   --silver: #c3d0df;
@@ -28,8 +33,9 @@
   --bg2: #e3eaf2;
   --bg3: #f7fafd;
   --line: #c5d1df;
+  --edge: #73869b;
   --fg: #3b4b63;
-  --dim: #64748d;
+  --dim: #5a697f;
   --hi: #0d1b33;
   --silver: #56657d;
   --red: #cc3d4a;
@@ -48,8 +54,9 @@
   --bg2: #151b27;
   --bg3: #222b3b;
   --line: #33405a;
+  --edge: #647797;
   --fg: #a9bad0;
-  --dim: #7587a3;
+  --dim: #8394ad;
   --hi: #e6f1fb;
   --silver: #c3d0df;
   --red: #e06c75;

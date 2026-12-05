@@ -14,6 +14,7 @@ import {
   SETTINGS_TABS,
   settingsTab,
   parsePositive,
+  radioStep,
   removeMouse,
   renameMouse,
   resetDisplay,
@@ -383,5 +384,20 @@ describe('settings tab links', () => {
     expect([...SETTINGS_TABS]).toEqual(['general', 'sens', 'mouse', 'crosshair', 'display', 'sound']);
     expect(settingsHref('mouse')).toBe('/settings?tab=mouse');
     expect(settingsTab(new URLSearchParams(settingsHref('mouse').split('?')[1]).get('tab'))).toBe('mouse');
+  });
+});
+
+describe('radioStep', () => {
+  it('moves down and right to the next radio and up and left to the one before, wrapping at the ends', () => {
+    expect(radioStep('ArrowDown', 0, 3)).toBe(1);
+    expect(radioStep('ArrowRight', 1, 3)).toBe(2);
+    expect(radioStep('ArrowDown', 2, 3)).toBe(0);
+    expect(radioStep('ArrowUp', 0, 3)).toBe(2);
+    expect(radioStep('ArrowLeft', 2, 3)).toBe(1);
+  });
+
+  it('ignores every other key, and a group with no radios', () => {
+    for (const key of ['Enter', ' ', 'Tab', 'Home', 'a']) expect(radioStep(key, 0, 3)).toBeNull();
+    expect(radioStep('ArrowDown', 0, 0)).toBeNull();
   });
 });

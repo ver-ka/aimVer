@@ -180,3 +180,11 @@ export function setMapColour(s: Settings, key: MapColour, hex: string | null): S
   if (hex === null) return withMap(s, { [key]: null });
   return isHex(hex) ? withMap(s, { [key]: hex.toLowerCase() }) : s;
 }
+
+/** The radio an arrow key moves to from radio `i` of `n` (a radio group's keys): down and right the next, up and left the one before, wrapping; null for any other key. */
+export function radioStep(key: string, i: number, n: number): number | null {
+  if (n <= 0) return null;
+  if (key === 'ArrowDown' || key === 'ArrowRight') return (i + 1) % n;
+  if (key === 'ArrowUp' || key === 'ArrowLeft') return (i - 1 + n) % n;
+  return null;
+}

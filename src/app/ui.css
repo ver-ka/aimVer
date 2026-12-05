@@ -44,7 +44,7 @@ body > main.page { flex: 1 0 auto; width: 100%; }
 .seg > * { font: inherit; color: var(--dim); background: transparent; border: 0; border-radius: 5px; padding: 4px 14px; cursor: pointer; text-decoration: none; white-space: nowrap; }
 .seg > *:hover { color: var(--fg); }
 .seg > :is([aria-pressed='true'], [aria-current='page'], .on) { color: var(--hi); background: var(--bg3); box-shadow: inset 0 0 0 1px var(--blue); }
-.opt { background: var(--bg2); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.opt { background: var(--bg2); border: 1px solid var(--edge); border-radius: 8px; cursor: pointer; }
 .opt:hover { border-color: var(--dim); }
 .opt:is(.on, [aria-checked='true'], [aria-pressed='true']) { background: var(--bg3); border-color: var(--blue); }
 .opt-check { display: inline-grid; place-items: center; flex: none; color: var(--blue); visibility: hidden; }
@@ -110,8 +110,8 @@ html[data-session] .wk-slot:empty { height: 83px; margin: 0 0 16px; background: 
 .tabs { display: flex; gap: 4px; margin: 0 0 16px; background: var(--bg2); border-radius: 8px; padding: 6px; width: max-content; max-width: 100%; }
 .panel { background: var(--bg2); border-radius: 8px; padding: 16px; display: grid; gap: 12px; max-width: 560px; }
 .field { display: grid; grid-template-columns: 140px 1fr; align-items: center; gap: 12px; color: var(--dim); }
-.field input[type='text'], .field select { font: inherit; background: var(--bg3); color: var(--hi); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; width: 100%; min-width: 0; }
-.field input[type='color'] { width: 44px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--bg3); }
+.field input[type='text'], .field select { font: inherit; background: var(--bg3); color: var(--hi); border: 1px solid var(--edge); border-radius: 6px; padding: 5px 8px; width: 100%; min-width: 0; }
+.field input[type='color'] { width: 44px; height: 28px; padding: 0; border: 1px solid var(--edge); border-radius: 6px; background: var(--bg3); }
 .field input[type='color']::-webkit-color-swatch-wrapper { padding: 3px; }
 .field input[type='color']::-webkit-color-swatch { border: 0; border-radius: 3px; }
 .field input[type='color']::-moz-color-swatch { border: 0; border-radius: 3px; }
@@ -124,7 +124,7 @@ html[data-session] .wk-slot:empty { height: 83px; margin: 0 0 16px; background: 
 /* The mouse picker: a card per mouse (check, name, dpi, remove), then the add row under a rule. */
 .mouse-cards { display: grid; gap: 8px; }
 .mouse-card { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 12px; align-items: center; padding: 10px 10px 10px 12px; }
-.mouse-card input[type='text'], .mouse-add input[type='text'] { font: inherit; background: var(--bg); color: var(--hi); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; min-width: 0; width: 100%; }
+.mouse-card input[type='text'], .mouse-add input[type='text'] { font: inherit; background: var(--bg); color: var(--hi); border: 1px solid var(--edge); border-radius: 6px; padding: 5px 8px; min-width: 0; width: 100%; }
 .mouse-dpi { display: flex; align-items: center; gap: 8px; color: var(--dim); }
 .mouse-dpi input[type='text'] { width: 72px; }
 .opt-radio { display: grid; place-items: center; width: 20px; height: 20px; padding: 0; background: transparent; border: 1px solid var(--dim); border-radius: 50%; cursor: pointer; }
@@ -156,9 +156,8 @@ html[data-session] .wk-slot:empty { height: 83px; margin: 0 0 16px; background: 
 /* map colours: label, picker and theme button groups, two to a line, pickers in step */
 .dcolours { display: grid; grid-template-columns: repeat(2, max-content); gap: 10px 32px; }
 .dcolours label { min-width: 6ch; }
-/* "theme" while the colour follows the theme: pressed, but quieter than a normal button */
-.btn.quiet[aria-pressed='true'] { color: var(--dim); background: var(--bg3); border-color: var(--bg3); }
-.btn.quiet[aria-pressed='true']:hover { color: var(--fg); border-color: var(--line); }
+/* "theme" while the colour follows the theme: chosen, in the one selected look (filled, a blue edge, the ink) */
+.btn.quiet[aria-pressed='true'] { color: var(--hi); background: var(--bg3); border-color: var(--blue); cursor: default; }
 .dfoot { margin-top: 8px; padding-top: 14px; border-top: 1px solid var(--line); }
 
 @media (max-width: 820px) {
@@ -194,10 +193,18 @@ html[data-session] .wk-slot:empty { height: 83px; margin: 0 0 16px; background: 
   .mouse-dpi input[type='text'] { width: 56px; }
   .mouse-add { grid-template-columns: minmax(0, 1fr) 72px auto; }
 }
+/* A phone's mouse card: the name across the card, the dpi and remove under it, so a long name has room. */
+@media (max-width: 600px) {
+  .mouse-card { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: 'pick name name' '. dpi drop'; row-gap: 6px; }
+  .mouse-card .opt-radio { grid-area: pick; }
+  .mouse-card .mouse-name { grid-area: name; }
+  .mouse-card .mouse-dpi { grid-area: dpi; }
+  .mouse-card .icon-btn { grid-area: drop; }
+}
 
 .toolbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 0 0 16px; }
 .importer { display: flex; gap: 8px; flex: 1; min-width: 220px; max-width: 560px; }
-.importer input, .code-out, .editor select, .step input[type='text'], .ac-input { font: inherit; background: var(--bg3); color: var(--hi); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; min-width: 0; }
+.importer input, .code-out, .editor select, .step input[type='text'], .ac-input { font: inherit; background: var(--bg3); color: var(--hi); border: 1px solid var(--edge); border-radius: 6px; padding: 5px 8px; min-width: 0; }
 .importer input { flex: 1; }
 input[aria-invalid='true'] { border-color: var(--red); outline: 1px solid var(--red); }
 /* an invalid field keeps its red ring when focused, over the blue one */
