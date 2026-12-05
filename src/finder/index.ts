@@ -71,19 +71,23 @@ export {
   type SessionMeta,
 } from './flow';
 export {
+  dashboardView,
+  estimateValue,
   fmtCm,
   fmtSens,
   inGameSens,
   resultView,
   roundCm,
   rowViews,
-  startView,
+  type EstimatePoint,
+  type EstimateValue,
+  type FinderDashboardView,
   type FinderResultView,
-  type FinderStartView,
   type InGameView,
   type PlayerContext,
   type PoolMarks,
   type RangeText,
   type SensRowView,
+  type SessionRowView,
 } from './view';
 export { checkDue, parseSetupKey, poolKeyOf, poolMarks, samePool, type PoolKey, type SetupKey } from './setup';

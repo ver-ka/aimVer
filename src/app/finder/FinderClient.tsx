@@ -10,13 +10,13 @@ import {
   blockConfig,
   blockLabel,
   checkDue,
+  dashboardView,
   newProgress,
   nextPlan,
   planFor,
   poolKeyOf,
   pooledSessions,
   resultView,
-  startView,
   type SensRow,
   type FinderEstimate,
   type FinderProgress,
@@ -49,17 +49,19 @@ import { elementsOrUnlock, lockForRun, randomSeed, sessionDeps, usePlayEngine, t
 import { Stage } from '../play/ui';
 import { setCm360 } from '../settings/logic';
 import { parseFinderMode, type FinderMode } from './mode';
-import { FinderCheckPaused, FinderNoMatch, FinderPaused, FinderResult, FinderStart, TurnHud } from './views';
+import { FinderDashboard } from './Dashboard';
+import { FinderCheckPaused, FinderNoMatch, FinderPaused, FinderResult, TurnHud } from './views';
 import { SaveQueue, computeResult } from './finish';
 import type { Target } from '../../sim';
 import { emitLocal } from '../../sync/hooks';
 
-// The sens finder page: the start screen, the turn check when one is due (before the first session and
-// after a dpi, cm/360 or game change), the session over the arena (warm-up, ten blind blocks with
-// countdowns, a pause on Esc or a lost lock), and the result. Sessions and block logs are saved in the
-// finder's own database once a session is complete; an unfinished session is never saved.
+// The sens finder page: the dashboard (the rolling estimate, its graph, the history, `new session`), the
+// turn check when one is due (before the first session and after a dpi, cm/360 or game change), the
+// session over the arena (warm-up, ten blind blocks with countdowns, a pause on Esc or a lost lock), and
+// the result, with `back` to the dashboard. Sessions and block logs are saved in the finder's own
+// database once a session is complete; an unfinished session is never saved.
 
-/** `check` turns under the lock; `checkpaused` is the check after its lock went; `nomatch` a page. */
+/** `start` is the dashboard; `check` turns under the lock; `checkpaused` is the check after its lock went; `nomatch` a page. */
 type View = 'start' | 'check' | 'checkpaused' | 'nomatch' | 'playing' | 'paused' | 'result';
 
 interface Shown {
@@ -113,7 +115,7 @@ export default function FinderClient() {
   const [shown, setShown] = useState<Shown | null>(null);
   const [used, setUsed] = useState(false);
   const [debug, setDebug] = useState(false);
-  /** The last real raw result of a lock on any page (null before one): the start screen's mark. */
+  /** The last real raw result of a lock on any page (null before one): the dashboard's mark. */
   const [lastRaw, setLastRaw] = useState<boolean | null>(loadLastRaw);
   /** The pause overlay takes a click (a new lock) only once the browser will grant it. */
   const [canResume, setCanResume] = useState(false);
@@ -163,7 +165,7 @@ export default function FinderClient() {
     sessionsRef.current = sessions;
   }, [sessions]);
 
-  /** The arena shows only while a session runs or waits paused; the start and result screens are pages. */
+  /** The arena shows only while a session runs or waits paused; the dashboard and the result are pages. */
   const showStage = (on: boolean) => {
     if (shell.current) shell.current.style.visibility = on ? 'visible' : 'hidden';
   };
@@ -449,12 +451,18 @@ export default function FinderClient() {
     setView('start');
   }, []);
 
-  const onUse = useCallback(() => {
-    const cm = shown?.est ? resultView(shown.est, shown.rows, shown.ctx, shown.sessions).useCm360 : null;
+  /** `use`, on the result and on the dashboard: cm/360 set to the value that view offers. */
+  const applyCm360 = useCallback((cm: number | null) => {
     if (cm === null) return;
     updateSettings((cur) => setCm360(cur, cm));
     setUsed(true);
-  }, [shown]);
+  }, []);
+
+  /** From the result to the dashboard; a `use` there does not carry over to the estimate shown. */
+  const onBack = useCallback(() => {
+    setUsed(false);
+    setView('start');
+  }, []);
 
   // F fullscreen and ` the debug overlay while the arena shows. Esc is the browser's: it releases the
   // lock, which pauses. In the turn check: enter match, N no match, S skip, R or space a fresh zero; in
@@ -508,16 +516,11 @@ export default function FinderClient() {
 
   const stats = useCallback(() => engineRef.current?.running?.stats() ?? null, [engineRef]);
 
-  const start =
-    settings && sessions
-      ? startView(
-          settings.cm360,
-          playerOf(settings),
-          currentSessions(sessions).length,
-          pooled.length > 0 ? pooled[pooled.length - 1].result : null,
-          lastRaw,
-        )
-      : null;
+  // The year in the history's dates is read off the clock when the list or settings change.
+  const dash = useMemo(
+    () => (settings && sessions ? dashboardView(playerOf(settings), sessions, poolKeyOf({ dpi: activeMouse(settings).dpi, gameId: settings.gameId }), lastRaw, new Date()) : null),
+    [settings, sessions, lastRaw],
+  );
   const result = shown?.est ? resultView(shown.est, shown.rows, shown.ctx, shown.sessions, shown.marks) : null;
   const checking = view === 'check' || view === 'checkpaused';
   const arena = view === 'playing' || view === 'paused' || checking;
@@ -526,9 +529,26 @@ export default function FinderClient() {
 
   return (
     <>
-      {view === 'start' && <FinderStart view={start} ready={ready} onStart={onStart} onReset={() => void onReset()} />}
+      {view === 'start' && (
+        <FinderDashboard
+          view={dash}
+          ready={ready}
+          used={used}
+          onStart={onStart}
+          onUse={() => applyCm360(dash?.estimate?.useCm360 ?? null)}
+          onReset={() => void onReset()}
+        />
+      )}
       {view === 'result' && (
-        <FinderResult view={result} computing={shown === null} used={used} onUse={onUse} onNext={onNext} onReset={() => void onReset()} />
+        <FinderResult
+          view={result}
+          computing={shown === null}
+          used={used}
+          onUse={() => applyCm360(result?.useCm360 ?? null)}
+          onNext={onNext}
+          onBack={onBack}
+          onReset={() => void onReset()}
+        />
       )}
       {view === 'nomatch' && <FinderNoMatch onBack={() => setView('start')} />}
       <div ref={shell} style={{ visibility: arena ? 'visible' : 'hidden' }} data-testid="finder-stage">

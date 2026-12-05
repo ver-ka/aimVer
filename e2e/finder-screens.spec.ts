@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import path from 'node:path';
 import { DEFAULT_DISPLAY, DEFAULT_SETTINGS, type MapTheme } from '../src/store';
-import { CD, LENGTHS, PLAYERS, URL, cut, drive, savedFinder, scriptSession, withSettings } from './finder-script';
+import { CD, LENGTHS, PLAYERS, URL, cut, drive, savedFinder, scriptSession, seedBefore, withSettings } from './finder-script';
 
 // Screenshots of the sens finder for review, not assertions: skipped unless SCREENS names the
 // directory to write them to. 1440x900 and 390x844 (the phone's whole scrolled page as well).
@@ -24,12 +24,35 @@ async function shoot(page: Page, name: string, full = true): Promise<void> {
 
 const display = (theme: MapTheme) => ({ ...DEFAULT_DISPLAY, map: { ...DEFAULT_DISPLAY.map, theme } });
 
-test('finder start', async ({ page }) => {
-  await withSettings(page, { gameId: 'valorant' });
-  await page.goto(URL);
-  await expect(page.getByTestId('finder-go')).toBeEnabled();
-  await shoot(page, 'finder-start');
-});
+// The dashboard in both modes: empty, after one session (back from its result), and with older
+// sessions stored (three of this setup, one of another dpi, dimmed).
+for (const mode of ['dark', 'light'] as const) {
+  test(`finder dashboard (${mode})`, async ({ page }) => {
+    if (mode === 'light') await page.addInitScript(() => localStorage.setItem('aimver.mode', 'light'));
+    await withSettings(page, { gameId: 'valorant' });
+    await page.goto(URL);
+    await expect(page.getByTestId('finder-go')).toBeEnabled();
+    await shoot(page, `finder-dash-empty-${mode}`);
+    const s = scriptSession(PLAYERS.found);
+    await drive(page, s.steps);
+    await page.getByTestId('finder-go').click();
+    await expect(page.getByTestId('finder-result')).toHaveAttribute('data-state', 'found', { timeout: 20000 });
+    await expect.poll(async () => (await savedFinder(page)).sessions.length).toBe(1);
+    await page.waitForTimeout(200);
+    await shoot(page, `finder-result-found-${mode}`);
+    await page.getByTestId('finder-back').click();
+    await expect(page.getByTestId('finder-session')).toHaveCount(1);
+    await shoot(page, `finder-dash-one-${mode}`);
+    await seedBefore(page, [
+      { minutes: 3000, scale: 1.16 },
+      { minutes: 1500, dpi: 1600, scale: 1.4 },
+      { minutes: 40, scale: 1.07 },
+    ]);
+    await page.goto(URL);
+    await expect(page.getByTestId('finder-graph').getByTestId('finder-point')).toHaveCount(3);
+    await shoot(page, `finder-dash-three-${mode}`);
+  });
+}
 
 for (const state of ['found', 'edge', 'flat'] as const) {
   test(`finder result ${state === 'flat' ? 'flat-keep' : state}`, async ({ page }) => {
@@ -41,12 +64,12 @@ for (const state of ['found', 'edge', 'flat'] as const) {
     await expect(page.getByTestId('finder-result')).toHaveAttribute('data-state', state, { timeout: 20000 });
     await page.waitForTimeout(200);
     await shoot(page, `finder-result-${state === 'flat' ? 'flat-keep' : state}`);
-    if (state !== 'found') return;
-    // The start screen with a session and its estimate, once the session is saved.
+    if (state === 'found') return;
+    // The dashboard with that session, once it is saved: a flat or an edge estimate.
     await expect.poll(async () => (await savedFinder(page)).sessions.length).toBe(1);
-    await page.goto(URL);
+    await page.getByTestId('finder-back').click();
     await expect(page.getByTestId('finder-sessions')).toHaveText('1');
-    await shoot(page, 'finder-start-estimate');
+    await shoot(page, `finder-dash-${state}`);
   });
 }
 
@@ -114,9 +137,9 @@ test('finder result raw off', async ({ page }) => {
   await expect(page.getByTestId('finder-result')).toHaveAttribute('data-state', 'found', { timeout: 20000 });
   await page.waitForTimeout(200);
   await shoot(page, 'finder-result-rawoff');
-  // The start screen after that lock: raw off.
+  // The dashboard after that lock: raw off.
   await expect.poll(async () => (await savedFinder(page)).sessions.length).toBe(1);
   await page.goto(`${URL}&raw=0`);
   await expect(page.getByTestId('finder-raw')).toHaveText('raw off');
-  await shoot(page, 'finder-start-rawoff');
+  await shoot(page, 'finder-dash-rawoff');
 });

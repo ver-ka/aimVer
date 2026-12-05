@@ -2,13 +2,13 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import type { FinderResultView, FinderStartView, RangeText, SensRowView } from '../../finder';
+import type { FinderResultView, RangeText, SensRowView } from '../../finder';
 import { CHECK_HUD } from '../check/turn';
 import { settingsHref } from '../settings/logic';
 import { DASH } from '../components/dash';
 
-// The finder's screens: start, result, the turn check (its HUD, its pause, no match), and the pause over
-// the arena. Labels and numbers only.
+// The finder's screens: the result, the turn check (its HUD, its pause, no match), and the pause over
+// the arena (the dashboard is Dashboard.tsx). Labels and numbers only.
 // Styles: `.fd-*` in ui.css.
 
 /** A range, open ends marked: `<22.1 – 41.3`. */
@@ -33,7 +33,7 @@ export function Range({ r, testId }: { r: RangeText; testId?: string }) {
 }
 
 /** `reset`, then `yes` / `no` before it clears anything. */
-function Reset({ onReset }: { onReset: () => void }) {
+export function Reset({ onReset }: { onReset: () => void }) {
   const [asking, setAsking] = useState(false);
   if (!asking) {
     return (
@@ -52,58 +52,6 @@ function Reset({ onReset }: { onReset: () => void }) {
         no
       </button>
     </span>
-  );
-}
-
-export function FinderStart(props: { view: FinderStartView | null; ready: boolean; onStart: () => void; onReset: () => void }) {
-  const { view: v } = props;
-  return (
-    <main className="page fd" data-testid="finder-start">
-      <div className="fd-hero">
-        <span className="rv-label">cm/360</span>
-        <b className="fd-big" data-testid="finder-cm360">
-          {v ? v.cm360 : DASH}
-        </b>
-        <span className="fd-game">
-          <span data-testid="finder-game">{v ? v.game : DASH}</span>
-          {v?.inGame && (
-            <span className="fd-sens" data-testid="finder-game-sens">
-              {v.inGame}
-            </span>
-          )}
-          {v?.raw && (
-            <span className={v.raw === 'raw off' ? 'fd-raw fd-warn' : 'fd-raw'} data-testid="finder-raw">
-              {v.raw}
-            </span>
-          )}
-        </span>
-      </div>
-      <div className="fd-stats">
-        <div className="fd-stat">
-          <span className="rv-label">sessions</span>
-          <b data-testid="finder-sessions">{v ? v.sessions : DASH}</b>
-        </div>
-        <div className="fd-stat">
-          <span className="rv-label">estimate</span>
-          <b data-testid="finder-estimate">
-            {v?.estimate ? (
-              <>
-                {v.estimate.value ?? v.estimate.state}
-                {v.estimate.value !== null ? <span className="rv-unit"> cm/360</span> : v.estimate.edge && <span className="fd-side"> {v.estimate.edge}</span>}
-              </>
-            ) : (
-              DASH
-            )}
-          </b>
-        </div>
-      </div>
-      <div className="fd-ctl">
-        <button type="button" className="rv-restart fd-go" data-testid="finder-go" disabled={!props.ready || !v} onClick={props.onStart}>
-          start
-        </button>
-        {v !== null && v.sessions > 0 && <Reset onReset={props.onReset} />}
-      </div>
-    </main>
   );
 }
 
@@ -148,13 +96,33 @@ function Rows({ rows }: { rows: readonly SensRowView[] }) {
   );
 }
 
-/** The result: the state, its numbers, the in-game value, the diagnostics row, and the actions. Null `view` while it is worked out (or when no fit was possible). */
+/** `new session` (its plan where the result points) and `back` to the dashboard. */
+function NextBack({ next = true, onNext, onBack }: { next?: boolean; onNext: () => void; onBack: () => void }) {
+  return (
+    <>
+      {next && (
+        <button type="button" className="rv-restart" data-testid="finder-next" onClick={onNext}>
+          new session
+        </button>
+      )}
+      <button type="button" className="rv-restart" data-testid="finder-back" onClick={onBack}>
+        back
+      </button>
+    </>
+  );
+}
+
+/**
+ * The result: the state, its numbers, the in-game value, the diagnostics row, and the actions (`use`,
+ * `new session`, `back`). Null `view` while it is worked out (or when no fit was possible).
+ */
 export function FinderResult(props: {
   view: FinderResultView | null;
   computing: boolean;
   used: boolean;
   onUse: () => void;
   onNext: () => void;
+  onBack: () => void;
   onReset: () => void;
 }) {
   const { view: v } = props;
@@ -166,9 +134,7 @@ export function FinderResult(props: {
         </header>
         {!props.computing && (
           <div className="fd-ctl">
-            <button type="button" className="rv-restart" data-testid="finder-again" onClick={props.onNext}>
-              again
-            </button>
+            <NextBack onNext={props.onNext} onBack={props.onBack} />
             <Reset onReset={props.onReset} />
           </div>
         )}
@@ -263,16 +229,7 @@ export function FinderResult(props: {
             use
           </button>
         )}
-        {v.actions.again && (
-          <button type="button" className="rv-restart" data-testid="finder-again" onClick={props.onNext}>
-            again
-          </button>
-        )}
-        {v.actions.continue && (
-          <button type="button" className="rv-restart" data-testid="finder-continue" onClick={props.onNext}>
-            continue
-          </button>
-        )}
+        <NextBack next={v.actions.next} onNext={props.onNext} onBack={props.onBack} />
         <Reset onReset={props.onReset} />
       </div>
     </main>

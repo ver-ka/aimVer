@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { fmtCm, inGameSens, roundCm, stepSeed } from '../src/finder';
 import { SETTINGS_KEY } from '../src/store';
 import { noSentences } from './helpers';
-import { LENGTHS, PLAYERS, URL, cut, drive, loseLockAndRead, savedFinder, scriptSession, withSettings } from './finder-script';
+import { LENGTHS, PLAYERS, URL, cut, drive, loseLockAndRead, savedFinder, scriptSession, seedBefore, withSettings } from './finder-script';
 
 // The sens finder, end to end in test mode: short warm-up, countdowns and blocks, each step's input
 // scripted from a local mirror and sent as the step opens.
@@ -43,8 +43,8 @@ test('a scripted session plays the warm-up and ten blocks to a found result, and
   await expect(page.getByTestId('finder-row-cm').locator('.fd-td')).toHaveText(cms);
   await expect(page.getByTestId('finder-row-cm').locator('.fd-best')).toHaveCount(1);
   await expect(page.getByTestId('finder-use')).toBeVisible();
-  await expect(page.getByTestId('finder-again')).toBeVisible();
-  await expect(page.getByTestId('finder-continue')).toHaveCount(0);
+  await expect(page.getByTestId('finder-next')).toHaveText('new session');
+  await expect(page.getByTestId('finder-back')).toHaveText('back');
   await expect(arena(page)).toBeHidden();
   await noSentences(page, 'finder-result');
 
@@ -60,7 +60,7 @@ test('a scripted session plays the warm-up and ten blocks to a found result, and
   expect(session.result?.state).toBe('found');
   expect(saved.logs).toBe(11);
 
-  // Back on the start screen the session and its estimate show.
+  // Back on the dashboard the session and its estimate show.
   await page.goto(URL);
   await expect(page.getByTestId('finder-sessions')).toHaveText('1');
   await expect(page.getByTestId('finder-estimate')).toHaveText(`${fmtCm(roundCm(s.expected!.cm360))} cm/360`);
@@ -115,7 +115,7 @@ test('esc mid-block pauses; resuming plays that block again on a fresh seed and 
   expect(blocks.filter((_, i) => i !== 2).map((b) => b.seed)).toEqual(plan.blockSeeds.filter((_, i) => i !== 2));
 });
 
-test('quitting while paused saves nothing and goes back to the start', async ({ page }) => {
+test('quitting while paused saves nothing and goes back to the dashboard', async ({ page }) => {
   const s = scriptSession(PLAYERS.found);
   await withSettings(page);
   await page.goto(URL);
@@ -130,7 +130,7 @@ test('quitting while paused saves nothing and goes back to the start', async ({ 
   expect((await savedFinder(page)).sessions).toHaveLength(0);
 });
 
-test('an edge result names its side and offers continue, which starts the shifted session', async ({ page }) => {
+test('an edge result names its side and offers new session, which starts the shifted session', async ({ page }) => {
   const s = scriptSession(PLAYERS.edge);
   expect(s.expected?.state).toBe('edge');
   await withSettings(page);
@@ -142,12 +142,12 @@ test('an edge result names its side and offers continue, which starts the shifte
   await expect(page.getByTestId('finder-bound')).toHaveText(`>${fmtCm(s.expected!.testedMax)}`);
   await expect(page.getByTestId('finder-use')).toHaveCount(0);
   await noSentences(page, 'finder-result');
-  await page.getByTestId('finder-continue').click();
+  await page.getByTestId('finder-next').click();
   await expect(arena(page)).toBeVisible();
   await expect(page.getByTestId('hud')).toContainText('warm-up');
 });
 
-test('a flat result keeps the current cm/360 when it lies in the flat range: its in-game value, the range, use and continue', async ({ page }) => {
+test('a flat result keeps the current cm/360 when it lies in the flat range: its in-game value, the range, use and new session', async ({ page }) => {
   const s = scriptSession(PLAYERS.flat);
   expect(s.expected?.state).toBe('flat');
   await withSettings(page, { gameId: 'valorant' });
@@ -159,7 +159,7 @@ test('a flat result keeps the current cm/360 when it lies in the flat range: its
   await expect(page.getByTestId('finder-value')).toHaveText('34.0');
   await expect(page.getByTestId('finder-ingame-value')).toHaveText(inGameSens({ gameId: 'valorant', dpi: 800, cm360: 34 }, 34)!);
   await expect(page.getByTestId('finder-range-low')).toHaveText(`<${fmtCm(s.expected!.low)}`);
-  await expect(page.getByTestId('finder-continue')).toBeVisible();
+  await expect(page.getByTestId('finder-next')).toBeVisible();
   await noSentences(page, 'finder-result');
   await page.getByTestId('finder-use').click();
   await expect(page.getByTestId('finder-use')).toBeDisabled();
@@ -183,8 +183,8 @@ test('a session whose save fails still shows its result and is not counted', asy
   await resultState(page, 'found');
   await expect(page.getByTestId('finder-value')).toHaveText(fmtCm(roundCm(s.expected!.cm360)));
   await page.waitForTimeout(500);
-  // Back to the start screen without re-reading storage: start the next session, pause, quit.
-  await page.getByTestId('finder-again').click();
+  // Back to the dashboard without re-reading storage: start the next session, pause, quit.
+  await page.getByTestId('finder-next').click();
   await expect(arena(page)).toBeVisible();
   await page.evaluate(() => window.__aimverInput!.loseLock());
   await page.getByTestId('finder-quit').click();
@@ -227,4 +227,108 @@ test('a session played without raw input is saved as not raw', async ({ page }) 
   await resultState(page, 'flat');
   await expect.poll(async () => (await savedFinder(page)).sessions.length).toBe(1);
   expect((await savedFinder(page)).sessions[0].raw).toBe(false);
+});
+
+test('empty finder: the hero dashes, no graph, no history, new session', async ({ page }) => {
+  await withSettings(page, { gameId: 'valorant' });
+  await page.goto(URL);
+  await expect(page.getByTestId('finder-go')).toBeEnabled();
+  await expect(page.getByTestId('finder-go')).toHaveText('new session');
+  await expect(page.getByTestId('finder-estimate')).toHaveText('-');
+  await expect(page.getByTestId('finder-use')).toHaveCount(0);
+  await expect(page.getByTestId('finder-graph')).toHaveCount(0);
+  await expect(page.getByTestId('finder-history')).toHaveCount(0);
+  await expect(page.getByTestId('finder-session')).toHaveCount(0);
+  await expect(page.getByTestId('finder-reset')).toHaveCount(0);
+  // your sens from settings
+  await expect(page.getByTestId('finder-cm360')).toHaveText('34.0');
+  await expect(page.getByTestId('finder-game')).toHaveText('Valorant');
+  await expect(page.getByTestId('finder-game-sens')).toHaveText(inGameSens({ gameId: 'valorant', dpi: 800, cm360: 34 }, 34)!);
+  await noSentences(page, 'finder-start');
+});
+
+test('after a session: result then back to the dashboard', async ({ page }) => {
+  const s = scriptSession(PLAYERS.found);
+  await withSettings(page);
+  await page.goto(URL);
+  await drive(page, s.steps);
+  await startSession(page);
+  await resultState(page, 'found');
+  await expect(page.getByTestId('finder-use')).toHaveText('use');
+  await expect(page.getByTestId('finder-next')).toHaveText('new session');
+  await expect(page.getByTestId('finder-back')).toHaveText('back');
+  await expect(page.getByTestId('finder-again')).toHaveCount(0);
+  await expect(page.getByTestId('finder-continue')).toHaveCount(0);
+  await expect(page.getByTestId('finder-result')).not.toContainText('again');
+  await expect(page.getByTestId('finder-result')).not.toContainText('continue');
+  await expect.poll(async () => (await savedFinder(page)).sessions.length).toBe(1);
+  await page.getByTestId('finder-back').click();
+  await expect(page.getByTestId('finder-start')).toBeVisible();
+  const value = fmtCm(roundCm(s.expected!.cm360));
+  await expect(page.getByTestId('finder-estimate')).toHaveText(`${value} cm/360`);
+  await expect(page.getByTestId('finder-state')).toHaveText('found');
+  await expect(page.getByTestId('finder-range-low')).toHaveText(fmtCm(s.expected!.low));
+  await expect(page.getByTestId('finder-sessions')).toHaveText('1');
+  await expect(page.getByTestId('finder-session')).toHaveCount(1);
+  await expect(page.getByTestId('finder-session')).toContainText(value);
+  await expect(page.getByTestId('finder-session')).toContainText('none · 800 dpi');
+  // one session: no graph
+  await expect(page.getByTestId('finder-graph')).toHaveCount(0);
+  await noSentences(page, 'finder-start');
+});
+
+test('three sessions: the graph has three points and the history three rows; use sets cm/360', async ({ page }) => {
+  const s = scriptSession(PLAYERS.found);
+  await withSettings(page);
+  await page.goto(URL);
+  await drive(page, s.steps);
+  await startSession(page);
+  await resultState(page, 'found');
+  await expect.poll(async () => (await savedFinder(page)).sessions.length).toBe(1);
+  // Two sessions of the same dpi and game played before it.
+  await seedBefore(page, [
+    { minutes: 60, scale: 1.12 },
+    { minutes: 30, scale: 1.05 },
+  ]);
+  await page.goto(URL);
+  await expect(page.getByTestId('finder-session')).toHaveCount(3);
+  await expect(page.getByTestId('finder-session').and(page.locator('[data-pooled="true"]'))).toHaveCount(3);
+  await expect(page.getByTestId('finder-graph').getByTestId('finder-point')).toHaveCount(3);
+  await expect(page.getByTestId('finder-sessions')).toHaveText('3');
+  await noSentences(page, 'finder-start');
+  // use sets cm/360 to the newest estimate, then reads in use
+  const value = fmtCm(roundCm(s.expected!.cm360));
+  await expect(page.getByTestId('finder-estimate')).toHaveText(`${value} cm/360`);
+  await expect(page.getByTestId('chip')).toContainText('34.0 cm/360');
+  await expect(page.getByTestId('finder-use')).toHaveText('use');
+  await page.getByTestId('finder-use').click();
+  await expect(page.getByTestId('chip')).toContainText(`${value} cm/360`);
+  await expect(page.getByTestId('finder-cm360')).toHaveText(value);
+  await expect(page.getByTestId('finder-use')).toHaveText('in use');
+  await expect(page.getByTestId('finder-use')).toBeDisabled();
+  const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).cm360, SETTINGS_KEY);
+  expect(stored).toBe(roundCm(s.expected!.cm360));
+});
+
+test("another dpi's session lists dimmed and is not plotted", async ({ page }) => {
+  const s = scriptSession(PLAYERS.found);
+  await withSettings(page);
+  await page.goto(URL);
+  await drive(page, s.steps);
+  await startSession(page);
+  await resultState(page, 'found');
+  await expect.poll(async () => (await savedFinder(page)).sessions.length).toBe(1);
+  // One session at the same setup and one, with its stored result, at another dpi.
+  await seedBefore(page, [
+    { minutes: 60, scale: 1.1 },
+    { minutes: 30, dpi: 1600, scale: 1.4 },
+  ]);
+  await page.goto(URL);
+  await expect(page.getByTestId('finder-session')).toHaveCount(3);
+  const other = page.getByTestId('finder-session').and(page.locator('[data-pooled="false"]'));
+  await expect(other).toHaveCount(1);
+  await expect(other).toContainText('none · 1600 dpi');
+  await expect(page.getByTestId('finder-graph').getByTestId('finder-point')).toHaveCount(2);
+  await expect(page.getByTestId('finder-sessions')).toHaveText('2');
+  await noSentences(page, 'finder-start');
 });

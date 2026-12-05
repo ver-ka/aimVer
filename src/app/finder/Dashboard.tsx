@@ -1,0 +1,144 @@
+'use client';
+
+import type { ReactElement } from 'react';
+import type { FinderDashboardView, SessionRowView } from '../../finder';
+import { DASH } from '../components/dash';
+import { EstimateGraph } from './EstimateGraph';
+import { Range, Reset } from './views';
+
+// The finder's dashboard: the rolling estimate of the current setup and the settings beside it, one
+// `new session`, the graph over sessions and the session history. Labels and numbers only.
+// Styles: `.fd-*` in ui.css.
+
+/** `edge` with its side in the warning token, else the state. */
+function StateText({ state, edge }: { state: string; edge: string | null }) {
+  return (
+    <>
+      {state}
+      {edge && <span className="fd-side"> {edge}</span>}
+    </>
+  );
+}
+
+function Row({ r }: { r: SessionRowView }) {
+  return (
+    <li className={r.pooled ? 'fd-row' : 'fd-row fd-row-other'} data-testid="finder-session" data-pooled={String(r.pooled)}>
+      <span className="fd-rn">{r.n}</span>
+      <span className="fd-rdate">{r.at}</span>
+      <span className="fd-rsetup">{r.setup}</span>
+      <span className="fd-rstate">{r.state ? <StateText state={r.state} edge={r.edge} /> : DASH}</span>
+      <span className="fd-rvalue">{r.value ?? ''}</span>
+      <span className="fd-rraw">{r.rawOff ? 'raw off' : ''}</span>
+    </li>
+  );
+}
+
+export function FinderDashboard(p: { view: FinderDashboardView | null; ready: boolean; used: boolean; onStart(): void; onUse(): void; onReset(): void }): ReactElement {
+  const v = p.view;
+  const e = v?.estimate ?? null;
+  // An edge has no value: its tested end shows big, without the 80%.
+  const big = e ? (e.value ?? (e.state === 'edge' ? e.range : null)) : null;
+  const inUse = e !== null && (e.inUse || p.used);
+  return (
+    <main className="page fd" data-testid="finder-start">
+      <section className="fd-top">
+        <div className="fd-est">
+          <span className="rv-label">estimate</span>
+          <div className="fd-estline">
+            <b className="fd-big" data-testid="finder-estimate">
+              {big === null ? DASH : typeof big === 'string' ? big : <Range r={big} />}
+              {big !== null && <span className="rv-unit"> cm/360</span>}
+            </b>
+            {e && (
+              <span className="fd-state" data-testid="finder-state">
+                <StateText state={e.state} edge={e.edge} />
+              </span>
+            )}
+          </div>
+          {e && (e.state !== 'edge' || e.inGame || e.rawOff) && (
+            <div className="fd-estmeta">
+              {e.state !== 'edge' && e.range && (
+                <span className="fd-ci">
+                  <Range r={e.range} testId="finder-range" />
+                  <span className="fd-pct">80%</span>
+                </span>
+              )}
+              {e.inGame && (e.inGame.value !== null || e.inGame.bound) && (
+                <span className="fd-ig" data-testid="finder-ingame">
+                  <span>{e.inGame.game}</span>
+                  <span className="fd-sens">{e.inGame.value ?? <Range r={e.inGame.bound!} />}</span>
+                  {e.inGame.unit && <span className="fd-pct">{e.inGame.unit}</span>}
+                </span>
+              )}
+              {e.rawOff && (
+                <span className="fd-raw fd-warn" data-testid="finder-rawoff">
+                  raw off
+                </span>
+              )}
+            </div>
+          )}
+          {e && e.useCm360 !== null && (
+            <button type="button" className={inUse ? 'rv-restart fd-use fd-used' : 'rv-restart fd-use'} data-testid="finder-use" disabled={inUse} onClick={p.onUse}>
+              {inUse ? 'in use' : 'use'}
+            </button>
+          )}
+        </div>
+        <div className="fd-side-stats">
+          <div className="fd-yours" data-testid="finder-yours">
+            <span className="rv-label">your sens</span>
+            <b className="fd-stat-v">
+              <span data-testid="finder-cm360">{v ? v.yours.cm360 : DASH}</span>
+              <span className="rv-unit"> cm/360</span>
+            </b>
+            <span className="fd-game">
+              <span data-testid="finder-game">{v ? v.yours.game : DASH}</span>
+              {v?.yours.inGame && (
+                <span className="fd-sens" data-testid="finder-game-sens">
+                  {v.yours.inGame}
+                </span>
+              )}
+            </span>
+            {v?.yours.raw && (
+              <span className={v.yours.raw === 'raw off' ? 'fd-raw fd-warn' : 'fd-raw'} data-testid="finder-raw">
+                {v.yours.raw}
+              </span>
+            )}
+          </div>
+          <div className="fd-pooled">
+            <span className="rv-label">pooled</span>
+            <b className="fd-stat-v" data-testid="finder-sessions">
+              {v ? v.sessions : DASH}
+            </b>
+          </div>
+        </div>
+      </section>
+      <div className="fd-ctl">
+        <button type="button" className="fd-go" data-testid="finder-go" disabled={!p.ready || !v} onClick={p.onStart}>
+          new session
+        </button>
+      </div>
+      {/* The settings' cm/360 as they show it, to 0.1: the dashed line. */}
+      {v && <EstimateGraph points={v.points} current={Number(v.yours.cm360)} />}
+      {v && v.rows.length > 0 && (
+        <section className="fd-hist" data-testid="finder-history">
+          <div className="fd-row fd-rowhead">
+            <span className="fd-rhist">history</span>
+            <span className="fd-rsetup">setup</span>
+            <span className="fd-rstate">result</span>
+            <span className="fd-rvalue">cm/360</span>
+          </div>
+          <ol className="fd-rows">
+            {v.rows.map((r) => (
+              <Row key={r.id} r={r} />
+            ))}
+          </ol>
+        </section>
+      )}
+      {v && v.rows.length > 0 && (
+        <div className="fd-foot">
+          <Reset onReset={p.onReset} />
+        </div>
+      )}
+    </main>
+  );
+}

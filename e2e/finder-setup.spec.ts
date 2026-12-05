@@ -53,7 +53,7 @@ async function expectWarmup(page: Page): Promise<void> {
   await expect(page.getByTestId('hud')).toContainText('warm-up');
 }
 
-/** Pauses the session and quits back to the start screen. */
+/** Pauses the session and quits back to the dashboard. */
 async function quit(page: Page): Promise<void> {
   await page.evaluate(() => window.__aimverInput!.loseLock());
   await page.getByTestId('finder-quit').click();
@@ -142,7 +142,7 @@ test('no match releases the lock and shows no match with the sens and mouse sett
   await noSentences(page, 'finder-nomatch');
   expect(await passed(page)).toBeNull();
 
-  // back goes to the start; the check shows again.
+  // back goes to the dashboard; the check shows again.
   await page.getByTestId('finder-nomatch-back').click();
   await expect(page.getByTestId('finder-start')).toBeVisible();
   await go(page);
@@ -214,7 +214,7 @@ test('the check paused by a lost lock offers match, no match and skip; match tak
   expect(await lockState(page)).toEqual({ locks: 3, locked: true });
 });
 
-test('the check pause: skip goes on without a pass, quit goes back to the start, no match shows its page; its keys', async ({ page }) => {
+test('the check pause: skip goes on without a pass, quit goes back to the dashboard, no match shows its page; its keys', async ({ page }) => {
   await settingsOnce(page);
   await page.goto(TC_LONG);
   const pause = async () => {
@@ -290,7 +290,7 @@ test('the check ignores chords and held keys, and a key read just after match ca
   expect(await lockState(page)).toEqual({ locks: 1, locked: true });
 });
 
-test('a first result is final: no days, no early, on the result and the start screen', async ({ page }) => {
+test('a first result is final: no days, no early, on the result and the dashboard', async ({ page }) => {
   const s = scriptSession(PLAYERS.flat);
   await withSettings(page);
   await page.goto(URL);
@@ -317,7 +317,7 @@ test('a first result is final: no days, no early, on the result and the start sc
   await noSentences(page, 'finder-start');
 });
 
-test('a session at another dpi does not pool', async ({ page }) => {
+test('a session at another dpi does not pool, and lists dimmed', async ({ page }) => {
   const first = scriptSession(PLAYERS.flat);
   await withSettings(page);
   await page.goto(URL);
@@ -348,19 +348,29 @@ test('a session at another dpi does not pool', async ({ page }) => {
       }),
   );
   // Played at the default settings: the other session is stored but not pooled, so the plan starts afresh
-  // (the seed follows the stored count).
+  // (the seed follows the stored count). The dashboard counts what pools: none.
   const second = scriptSession(PLAYERS.flat, null, SEED + 1);
   await page.goto(URL);
-  await expect(page.getByTestId('finder-sessions')).toHaveText('1');
+  await expect(page.getByTestId('finder-sessions')).toHaveText('0');
   await expect(page.getByTestId('finder-estimate')).toHaveText('-');
+  await expect(page.getByTestId('finder-session')).toHaveCount(1);
+  await expect(page.getByTestId('finder-session')).toHaveAttribute('data-pooled', 'false');
+  await expect(page.getByTestId('finder-session')).toContainText('none · 1600 dpi');
+  await expect(page.getByTestId('finder-session')).toHaveCSS('color', await paletteColour(page, '--dim'));
   await drive(page, second.steps);
   await go(page);
   await expect(page.getByTestId('finder-result')).toBeVisible({ timeout: 20000 });
   await expect(page.getByTestId('finder-pooled')).toHaveText('pooled 1');
   await expect.poll(async () => (await savedFinder(page)).sessions.length).toBe(2);
+  // Back on the dashboard: both listed, the other dimmed; one point of this setup, so no graph.
+  await page.getByTestId('finder-back').click();
+  await expect(page.getByTestId('finder-session')).toHaveCount(2);
+  await expect(page.getByTestId('finder-session').and(page.locator('[data-pooled="false"]'))).toHaveCount(1);
+  await expect(page.getByTestId('finder-sessions')).toHaveText('1');
+  await expect(page.getByTestId('finder-graph')).toHaveCount(0);
 });
 
-test('the start screen shows no raw mark before any lock, then the last real result, kept across loads and pages, and updated by each lock', async ({ page }) => {
+test('the dashboard shows no raw mark before any lock, then the last real result, kept across loads and pages, and updated by each lock', async ({ page }) => {
   await withSettings(page);
   await page.goto(URL);
   await expect(page.getByTestId('finder-go')).toBeEnabled();
@@ -386,7 +396,7 @@ test('the start screen shows no raw mark before any lock, then the last real res
   await expect(page.getByTestId('finder-raw')).toHaveText('raw on');
 });
 
-test('without raw input the start screen shows raw off, and a result pooling the session shows raw off', async ({ page }) => {
+test('without raw input the dashboard shows raw off, and a result and the estimate pooling the session show raw off', async ({ page }) => {
   const s = scriptSession(PLAYERS.flat);
   await withSettings(page);
   await page.goto(`${URL}&raw=0`);
@@ -397,8 +407,12 @@ test('without raw input the start screen shows raw off, and a result pooling the
   await expect(page.getByTestId('finder-rawoff')).toHaveCSS('color', await paletteColour(page, '--yellow'));
   await noSentences(page, 'finder-result');
   await expect.poll(async () => (await savedFinder(page)).sessions.length).toBe(1);
-  // The start screen then shows the lock's real result.
+  // The dashboard then shows the lock's real result, and the estimate pooling that session is marked.
   await page.goto(`${URL}&raw=0`);
   await expect(page.getByTestId('finder-raw')).toHaveText('raw off');
   await expect(page.getByTestId('finder-raw')).toHaveCSS('color', await paletteColour(page, '--yellow'));
+  await expect(page.getByTestId('finder-rawoff')).toHaveText('raw off');
+  await expect(page.getByTestId('finder-rawoff')).toHaveCSS('color', await paletteColour(page, '--yellow'));
+  await expect(page.getByTestId('finder-session').locator('.fd-rraw')).toHaveText('raw off');
+  await noSentences(page, 'finder-start');
 });

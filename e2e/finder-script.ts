@@ -156,6 +156,43 @@ export async function settingsOnce(page: Page, over: Partial<Settings> = {}): Pr
 }
 
 /**
+ * Stores copies of the newest saved session as sessions played before it: each `minutes` earlier, at
+ * its own `dpi` (the copied one's when left out), its stored result scaled by `scale` (cm/360, range
+ * and tested ends), so the dashboard has older sessions to list and plot. Reload the page to see them.
+ */
+export async function seedBefore(page: Page, copies: { minutes: number; dpi?: number; scale?: number }[]): Promise<void> {
+  await page.evaluate(
+    (copies) =>
+      new Promise<void>((resolve, reject) => {
+        const req = indexedDB.open('aimver-finder');
+        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+          const db = req.result;
+          const tx = db.transaction('sessions', 'readwrite');
+          const store = tx.objectStore('sessions');
+          const all = store.getAll();
+          all.onsuccess = () => {
+            const list = all.result as { id: string; at: string; dpi: number; result: Record<string, unknown> | null }[];
+            const newest = list.reduce((a, b) => (b.at > a.at ? b : a));
+            copies.forEach((c, i) => {
+              const k = c.scale ?? 1;
+              const r = newest.result;
+              const scaled = r && { ...r, cm360: (r.cm360 as number) * k, low: (r.low as number) * k, high: (r.high as number) * k, testedMin: (r.testedMin as number) * k, testedMax: (r.testedMax as number) * k };
+              store.put({ ...newest, id: `${newest.id}-${i}`, at: new Date(Date.parse(newest.at) - c.minutes * 60000).toISOString(), dpi: c.dpi ?? newest.dpi, result: scaled });
+            });
+          };
+          tx.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          tx.onerror = () => reject(tx.error);
+        };
+      }),
+    copies,
+  );
+}
+
+/**
  * Loses the lock and reads the pause as it first paints: each element's text and whether it is
  * disabled. Resume is offered RELOCK_MS after the pause opens, so a check made from the test after a
  * few round trips can miss the first state on a slow run; this one cannot.

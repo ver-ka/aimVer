@@ -1,8 +1,13 @@
 import { gameLabel } from '../app/copy';
+import { dateLabel } from '../app/history/logic';
 import { formatSens, getGame, isValidPositive, sensFromCm360, type GameDef } from '../sens';
+import type { FinderSession } from '../store/finder';
+import { FINDER_RULES } from './block';
 import type { EdgeSide, FinderEstimate, FinderState, SensRow } from './estimate';
+import { pooledSessions } from './flow';
+import { poolKeyOf, poolMarks, samePool, type PoolKey } from './setup';
 
-// What the finder's start and result screens show, as text: labels and numbers only, no sentences.
+// What the finder's dashboard and result screens show, as text: labels and numbers only, no sentences.
 
 /** The player's context: the game (for the in-game value), the mouse's dpi, and the current cm/360. */
 export interface PlayerContext {
@@ -64,7 +69,8 @@ export interface FinderResultView {
   sessions: number;
   /** A pooled session was played without raw input. */
   rawOff: boolean;
-  actions: { use: boolean; again: boolean; continue: boolean };
+  /** `use` (found and flat), and `new session`: always, its plan centred where this result points. */
+  actions: { use: boolean; next: boolean };
   /** What `use` sets cm/360 to: the estimate or nearest end to 0.1, as settings show it, or the kept value as it is. */
   useCm360: number | null;
   rows: SensRowView[];
@@ -150,90 +156,203 @@ function flatPick(est: FinderEstimate, current: number): { pick: 'keep' | 'neare
   return { pick: 'nearest', cm360: roundCm(above ? est.high : est.low) };
 }
 
-/**
- * The result screen. Actions: `use` for found (the estimate) and flat (keep the current value, or the
- * nearer end of the flat range); never for edge. `again` for found, and for an edge that cannot move
- * further (the next session repeats the set at the bound); `continue` for flat (refine) and for an
- * edge that can still move.
- */
+/** What a result offers to set: the one value rule of the result, the dashboard and home's finder card. */
+export interface EstimateValue {
+  /** Flat: `keep` the current cm/360 or the `nearest` end of the range; null for found and edge. */
+  pick: 'keep' | 'nearest' | null;
+  /** What `use` sets cm/360 to: the estimate or nearest end to 0.1, as settings show it, or the kept value as it is. */
+  useCm360: number | null;
+  /** That value as shown, cm/360. */
+  value: string | null;
+  /** Its in-game sens for the player's game, or null without a game (or a value). */
+  inGame: string | null;
+}
+
+/** Found: the estimate; flat: the kept or nearest value; edge: none. */
+export function estimateValue(est: FinderEstimate, ctx: PlayerContext): EstimateValue {
+  const flat = est.state === 'flat' && isValidPositive(ctx.cm360) ? flatPick(est, ctx.cm360) : null;
+  const useCm360 = est.state === 'found' ? roundCm(est.cm360) : flat ? flat.cm360 : null;
+  return {
+    pick: flat ? flat.pick : null,
+    useCm360,
+    value: useCm360 === null ? null : fmtCm(useCm360),
+    inGame: useCm360 === null ? null : inGameSens(ctx, useCm360),
+  };
+}
+
+/** Found and flat: the 80% range, cm/360. */
+function rangeOf(est: FinderEstimate): RangeText | null {
+  return est.state === 'edge' ? null : { low: fmtCm(est.low), high: fmtCm(est.high), lowOpen: est.lowOpen, highOpen: est.highOpen };
+}
+
+/** Edge: the tested end the best lies past, cm/360, marked open on that side. */
+function boundOf(est: FinderEstimate): RangeText | null {
+  if (est.state !== 'edge') return null;
+  return est.edge === 'slower'
+    ? { low: '', high: fmtCm(est.testedMax), lowOpen: false, highOpen: true }
+    : { low: fmtCm(est.testedMin), high: '', lowOpen: true, highOpen: false };
+}
+
+/** The result in the player's game: its value, range or bound in in-game sens. */
+function inGameOf(est: FinderEstimate, ctx: PlayerContext, value: EstimateValue): InGameView | null {
+  const game = gameOf(ctx);
+  if (!game) return null;
+  const s = (cm: number) => fmtSens(sensAt(game, cm, ctx.dpi));
+  const edge = est.state === 'edge';
+  return {
+    game: game.name,
+    unit: game.sensIsPercent ? '%' : '',
+    value: value.inGame,
+    // More cm/360 is less in-game sens: the cm range's high end is the sens range's low end.
+    range: edge ? null : { low: s(est.high), high: s(est.low), lowOpen: est.highOpen, highOpen: est.lowOpen },
+    bound: edge
+      ? est.edge === 'slower'
+        ? { low: s(est.testedMax), high: '', lowOpen: true, highOpen: false }
+        : { low: '', high: s(est.testedMin), lowOpen: false, highOpen: true }
+      : null,
+  };
+}
+
 /** The pooled sessions' setup marks (see poolMarks). */
 export interface PoolMarks {
   rawOff: boolean;
 }
 
+/**
+ * The result screen. Actions: `use` for found (the estimate) and flat (keep the current value, or the
+ * nearer end of the flat range); never for edge. `new session` always: its plan is the result's next
+ * (centred on the estimate, or shifted past an edge, or the set at the bound repeated).
+ */
 export function resultView(
   est: FinderEstimate, rows: readonly SensRow[], ctx: PlayerContext, sessions: number, marks: PoolMarks | null = null,
 ): FinderResultView {
-  const game = gameOf(ctx);
-  const found = est.state === 'found';
-  const edge = est.state === 'edge';
-  const range: RangeText | null = edge ? null : { low: fmtCm(est.low), high: fmtCm(est.high), lowOpen: est.lowOpen, highOpen: est.highOpen };
-  const slower = est.edge === 'slower';
-  const bound: RangeText | null = edge
-    ? slower
-      ? { low: '', high: fmtCm(est.testedMax), lowOpen: false, highOpen: true }
-      : { low: fmtCm(est.testedMin), high: '', lowOpen: true, highOpen: false }
-    : null;
-  const flat = est.state === 'flat' && isValidPositive(ctx.cm360) ? flatPick(est, ctx.cm360) : null;
-  const useCm360 = found ? roundCm(est.cm360) : flat ? flat.cm360 : null;
-  let inGame: InGameView | null = null;
-  if (game) {
-    const s = (cm: number) => fmtSens(sensAt(game, cm, ctx.dpi));
-    inGame = {
-      game: game.name,
-      unit: game.sensIsPercent ? '%' : '',
-      value: useCm360 === null ? null : s(useCm360),
-      // More cm/360 is less in-game sens: the cm range's high end is the sens range's low end.
-      range: range === null ? null : { low: s(est.high), high: s(est.low), lowOpen: est.highOpen, highOpen: est.lowOpen },
-      bound: edge
-        ? slower
-          ? { low: s(est.testedMax), high: '', lowOpen: true, highOpen: false }
-          : { low: '', high: s(est.testedMin), lowOpen: false, highOpen: true }
-        : null,
-    };
-  }
+  const v = estimateValue(est, ctx);
   return {
     state: est.state,
     edge: est.edge,
-    pick: flat ? flat.pick : null,
-    value: useCm360 === null ? null : fmtCm(useCm360),
-    range,
-    bound,
-    inGame,
+    pick: v.pick,
+    value: v.value,
+    range: rangeOf(est),
+    bound: boundOf(est),
+    inGame: inGameOf(est, ctx, v),
     sessions,
     // Unknown marks (null) show no raw off.
     rawOff: marks?.rawOff ?? false,
-    actions: { use: useCm360 !== null, again: found || (edge && !est.canContinue), continue: est.state === 'flat' || (edge && est.canContinue) },
-    useCm360,
+    actions: { use: v.useCm360 !== null, next: true },
+    useCm360: v.useCm360,
     rows: rowViews(rows, latestFlags(est)),
   };
 }
 
-export interface FinderStartView {
-  cm360: string;
-  game: string;
-  /** The current in-game sens, or null without a game. */
-  inGame: string | null;
+/** One session's stored result on the dashboard's graph, raw cm/360 (the graph scales them). */
+export interface EstimatePoint {
+  /** Its number in the history (SessionRowView.n), so the graph and the list agree; 1 for the first played. */
+  n: number;
+  cm360: number;
+  low: number;
+  high: number;
+  lowOpen: boolean;
+  highOpen: boolean;
+  state: FinderState;
+  edge: EdgeSide | null;
+  testedMin: number;
+  testedMax: number;
+}
+
+/** A row of the dashboard's history. */
+export interface SessionRowView {
+  id: string;
+  /** Its number in play order among the current finder's sessions, from 1. */
+  n: number;
+  /** When it was played (dateLabel). */
+  at: string;
+  /** `Valorant · 800 dpi`, `none · 800 dpi` without a game. */
+  setup: string;
+  /** Its stored result's state, or null when it has none. */
+  state: FinderState | null;
+  edge: EdgeSide | null;
+  /** As the result shows it (estimateValue at the current settings), or null. */
+  value: string | null;
+  rawOff: boolean;
+  /** Played at the current dpi and game: it pools and plots. Other setups list dimmed. */
+  pooled: boolean;
+}
+
+export interface FinderDashboardView {
+  /** The settings: cm/360, game, in-game sens, and the last lock's raw mark (null before one). */
+  yours: { cm360: string; game: string; inGame: string | null; raw: 'raw on' | 'raw off' | null };
+  /**
+   * The current estimate: the newest pooled session's stored result. `range` is the 80% range for found
+   * and flat, and for an edge the tested end it lies past (open on that side). Null with none.
+   */
+  estimate: {
+    state: FinderState;
+    edge: EdgeSide | null;
+    value: string | null;
+    range: RangeText | null;
+    inGame: InGameView | null;
+    /** A pooled session was played without raw input. */
+    rawOff: boolean;
+    useCm360: number | null;
+    /** The settings already hold `useCm360` (to the 0.1 they show). */
+    inUse: boolean;
+  } | null;
+  /** The current key's current-rules sessions with a result, oldest first, numbered as in the history (from 1). */
+  points: EstimatePoint[];
+  /** Every current-rules session, newest first; `pooled` false for other keys. */
+  rows: SessionRowView[];
+  /** Sessions that pool now: the current key's, current rules, the newest POOLED_SESSIONS. */
   sessions: number;
-  /** The latest pooled session's result: its state and, when found, its value. */
-  estimate: { state: FinderState; edge: EdgeSide | null; value: string | null } | null;
-  /** The input's raw support (`raw on` / `raw off`), or null before it is known. */
-  raw: 'raw on' | 'raw off' | null;
 }
 
 /**
- * The start screen: current cm/360 and game, sessions played, the current estimate if any, the pooled
- * and whether raw input is on (`raw`, null before the input exists).
+ * The finder's dashboard from the stored sessions (oldest first, as the store lists them): the estimate
+ * and graph of the current setup (`key`), every session of the current finder in the history, and the
+ * settings beside them. `now` picks the date format (dateLabel).
  */
-export function startView(
-  cm360: number, ctx: PlayerContext, sessions: number, latest: FinderEstimate | null, raw: boolean | null = null,
-): FinderStartView {
+export function dashboardView(ctx: PlayerContext, sessions: readonly FinderSession[], key: PoolKey, raw: boolean | null, now: Date): FinderDashboardView {
+  const pool = pooledSessions(sessions, key);
+  const latest = pool.length > 0 ? pool[pool.length - 1].result : null;
+  let estimate: FinderDashboardView['estimate'] = null;
+  if (latest) {
+    const v = estimateValue(latest, ctx);
+    estimate = {
+      state: latest.state,
+      edge: latest.edge,
+      value: v.value,
+      range: rangeOf(latest) ?? boundOf(latest),
+      inGame: inGameOf(latest, ctx, v),
+      rawOff: poolMarks(pool).rawOff,
+      useCm360: v.useCm360,
+      inUse: v.useCm360 !== null && isValidPositive(ctx.cm360) && roundCm(ctx.cm360) === roundCm(v.useCm360),
+    };
+  }
+  const current = sessions.filter((s) => s.rules === FINDER_RULES);
+  const points: EstimatePoint[] = [];
+  const rows: SessionRowView[] = [];
+  current.forEach((s, i) => {
+    const pooled = samePool(poolKeyOf(s), key);
+    const r = s.result;
+    if (pooled && r) {
+      points.push({ n: i + 1, cm360: r.cm360, low: r.low, high: r.high, lowOpen: r.lowOpen, highOpen: r.highOpen, state: r.state, edge: r.edge, testedMin: r.testedMin, testedMax: r.testedMax });
+    }
+    rows.push({
+      id: s.id,
+      n: i + 1,
+      at: dateLabel(s.at, now),
+      setup: `${gameLabel(s.gameId)} · ${s.dpi} dpi`,
+      state: r ? r.state : null,
+      edge: r ? r.edge : null,
+      value: r ? estimateValue(r, ctx).value : null,
+      rawOff: s.raw === false,
+      pooled,
+    });
+  });
   return {
-    cm360: fmtCm(cm360),
-    game: gameLabel(ctx.gameId),
-    inGame: inGameSens(ctx, cm360),
-    sessions,
-    estimate: latest ? { state: latest.state, edge: latest.edge, value: latest.state === 'found' ? fmtCm(roundCm(latest.cm360)) : null } : null,
-    raw: raw === null ? null : raw ? 'raw on' : 'raw off',
+    yours: { cm360: fmtCm(ctx.cm360), game: gameLabel(ctx.gameId), inGame: inGameSens(ctx, ctx.cm360), raw: raw === null ? null : raw ? 'raw on' : 'raw off' },
+    estimate,
+    points,
+    rows: rows.reverse(),
+    sessions: pool.length,
   };
 }
