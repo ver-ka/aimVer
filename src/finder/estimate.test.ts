@@ -548,8 +548,9 @@ describe('estimate', { timeout: 60000 }, () => {
     console.log(`bootstrap, 3 sessions x 10 blocks, ${REFITS} refits: cpu min ${cpu[0].toFixed(2)} ms, median ${cpu[3].toFixed(2)} ms; wall min ${wall[0].toFixed(2)} ms`);
     // The work, not the machine's load: this thread's CPU time, which other processes and the suite's
     // other files do not stretch as they stretch the wall clock (under a loaded suite the wall clock's
-    // fastest of seven reached 204 ms). Alone it costs about 50 ms, so the bound still catches a
-    // regression of four times.
+    // fastest of seven reached 204 ms). It costs about 50 to 60 ms on one of the M1's performance cores
+    // and about 110 ms when the worker runs on an efficiency core, so the bound still catches a
+    // regression of two times there and of three to four times on a fast core.
     expect(cpu[0]).toBeLessThan(200);
   });
 });

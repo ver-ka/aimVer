@@ -757,9 +757,13 @@ describe('performance', () => {
     const log = busyLog(drill, modifiers);
     expect(log.n).toBeGreaterThan(25000);
     analyzeRun(log); // warm up
-    const t0 = performance.now();
+    // The work, not the machine's load: this thread's CPU time, which the suite's other files and other
+    // processes do not stretch as they stretch the wall clock. Alone the slowest drill (precision) costs
+    // about 70 ms, so the bound still catches a regression of seven times.
+    const c0 = process.threadCpuUsage();
     const a = analyzeRun(log);
-    const ms = performance.now() - t0;
+    const c = process.threadCpuUsage(c0);
+    const ms = (c.user + c.system) / 1000;
     expect(a.result).toEqual(replay(log));
     expect(a.seconds).toHaveLength(120);
     expect(ms).toBeLessThan(500);

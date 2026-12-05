@@ -338,12 +338,15 @@ describe('cost of a maximal legal log', { timeout: 60000 }, () => {
     expect(badShape(log)).toBeNull();
     const s = summaryFor({ log, result: replay(log) });
 
-    const t0 = performance.now();
+    // The work, not the machine's load: this thread's CPU time. Under a loaded suite the wall clock
+    // stretched the whole test to 2.6 s (it takes 0.3 s alone). Alone the timed part costs about 190 ms,
+    // so the bound still catches a regression of five times.
+    const c0 = process.threadCpuUsage();
     const r = verifyRun(s, log);
     const held = r.ok ? inhuman(log, r.analysis) : 'failed';
-    const done = performance.now();
+    const c = process.threadCpuUsage(c0);
     expect(failure(r)).toBeNull();
     expect(held).toBeNull();
-    expect(done - t0).toBeLessThan(1000);
+    expect((c.user + c.system) / 1000).toBeLessThan(1000);
   });
 });
