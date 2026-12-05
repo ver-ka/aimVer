@@ -107,7 +107,7 @@ describe('handleAvatar, handleAvatarAs and handleAvatarDelete', () => {
     expect((await handleAvatarAs(deps, ME, webpOf(256, 256))).status).toBe(200);
   });
 
-  it('a write or removal that fails answers 500 and leaves avatar_url as it was', async () => {
+  it('a write that fails answers 500 and leaves avatar_url and the file as they were; a failed removal of the other file still answers the new URL', async () => {
     class Failing extends FakeServerStore {
       fail: 'put' | 'remove' | 'none' = 'put';
       override async putAvatar(path: string, b: Uint8Array, type: string) {
@@ -123,18 +123,37 @@ describe('handleAvatar, handleAvatarAs and handleAvatarDelete', () => {
     );
     const failing = { ...deps, store };
     expect(await handleAvatarAs(failing, ME, webpOf(256, 256))).toEqual({ status: 500, body: { error: 'failed' } });
-    store.fail = 'remove';
-    wait();
-    expect(await handleAvatarAs(failing, ME, webpOf(256, 256))).toEqual({ status: 500, body: { error: 'failed' } });
     expect(me().avatarUrl).toBe(DISCORD);
-    // A removal: avatar_url goes back to the provider's first, so the custom one shows no more even then.
+    expect(stored()).toEqual([]);
+    // The new file is written and avatar_url moved to it before the other extension goes: when that
+    // removal fails the upload has still taken, and the cleanup removes the file no avatar_url names.
     store.fail = 'none';
     wait();
     expect((await handleAvatarAs(failing, ME, webpOf(256, 256))).status).toBe(200);
     store.fail = 'remove';
     wait();
+    failing.now = () => NOW + 5000;
+    expect(await handleAvatarAs(failing, ME, jpegOf(256, 256))).toEqual({ status: 200, body: { url: url('jpg', NOW + 5000) } });
+    expect(me().avatarUrl).toBe(url('jpg', NOW + 5000));
+    expect(stored()).toEqual([`${ME}/avatar.jpg`, `${ME}/avatar.webp`]);
+    // A removal: avatar_url goes back to the provider's first, so the custom one shows no more even then.
+    wait();
     expect(await handleAvatarDelete(failing, ME)).toEqual({ status: 500, body: { error: 'failed' } });
     expect(me().avatarUrl).toBe(DISCORD);
+  });
+
+  it('a change of extension keeps the old file until avatar_url has moved off it', async () => {
+    expect((await handleAvatarAs(deps, ME, webpOf(256, 256))).status).toBe(200);
+    const before = me().avatarUrl;
+    // A transient database error while setting the URL (the route answers 500): the profile still names
+    // the old file, and the old file is still there.
+    wait();
+    deps.store.setAvatarUrl = async () => {
+      throw new Error('database down');
+    };
+    await expect(handleAvatarAs(deps, ME, jpegOf(256, 256))).rejects.toThrow('database down');
+    expect(me().avatarUrl).toBe(before);
+    expect(stored()).toContain(`${ME}/avatar.webp`);
   });
 
   it('a player gone before avatar_url is set answers 401', async () => {
@@ -178,11 +197,18 @@ describe('handleAvatar, handleAvatarAs and handleAvatarDelete', () => {
     }
   });
 
-  it('delete for a player with no profile removes the files and shows nothing', async () => {
+  it('delete for a player with no profile answers no picture at once: no auth read, storage call or write, so it needs no slot', async () => {
     state.profiles = [];
     state.avatars[`${ME}/avatar.webp`] = { type: 'image/webp', data: 'AA==', at: NOW };
-    expect(await handleAvatarDelete(deps, ME)).toEqual({ status: 200, body: { url: null } });
-    expect(stored()).toEqual([]);
+    const provider = vi.spyOn(deps.store, 'providerAvatar');
+    const remove = vi.spyOn(deps.store, 'removeAvatars');
+    const set = vi.spyOn(deps.store, 'setAvatarUrl');
+    for (let i = 0; i < 3; i++) expect(await handleAvatarDelete(deps, ME)).toEqual({ status: 200, body: { url: null } });
+    expect(provider).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+    expect(set).not.toHaveBeenCalled();
+    // a file no profile names: the cleanup's to remove
+    expect(stored()).toEqual([`${ME}/avatar.webp`]);
   });
 
   it(`rate limit: one upload every ${AVATAR_GAP_MS / 1000} s; a removal holds the slot too, so the two never overlap`, async () => {

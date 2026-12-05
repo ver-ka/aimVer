@@ -4,9 +4,9 @@
 // animated, exactly 256 × 256 by its own header, at most 64 KiB. It may go up once every 30 s and 20
 // times a UTC day (the store's claimAvatar, which also keeps an upload and a removal of one player
 // from overlapping). It is stored at `<user id>/avatar.<ext>` under the sniffed type (never one the
-// client sent), the other name is removed, and avatar_url is set to the file's public URL under the
-// project's own origin with `?v=` the upload time. A banned player, one with no handle, or one whose
-// avatar the owner has hidden is refused.
+// client sent), avatar_url is set to the file's public URL under the project's own origin with `?v=`
+// the upload time, and only then is the other name removed, so the profile never names a file that
+// is gone. A banned player, one with no handle, or one whose avatar the owner has hidden is refused.
 //
 // A removal puts back the picture of the player's sign-in provider, read from their auth user by the
 // service role. The player can write their own user_metadata, so only a URL on one of the providers'
@@ -42,7 +42,9 @@ export async function handleAvatar(deps: ServerDeps, token: string | null, body:
  * Stores `body` as the avatar of `user` (a signed-in player): 200 its URL, now the profile's
  * avatar_url; 400 `invalid` or `too_large` (its pixels), 413 `too_large` (its bytes); 403 for a player
  * with no handle, banned, or whose avatar is hidden; 429 `too_fast` past the rate limit (only an
- * upload the rule takes counts); 500 when storage fails (avatar_url is left as it was).
+ * upload the rule takes counts); 500 when the write fails (avatar_url is left as it was). The file of
+ * the other extension goes after avatar_url has moved: a removal that fails leaves a file no
+ * avatar_url names, which the daily cleanup removes, and the upload still answers 200.
  */
 export async function handleAvatarAs(deps: ServerDeps, user: string, body: Uint8Array): Promise<Reply<{ url: string }>> {
   const profile = await deps.store.profileOf(user);
@@ -56,11 +58,11 @@ export async function handleAvatarAs(deps: ServerDeps, user: string, body: Uint8
   const { ext, type, bytes } = checked;
   const path = avatarPath(user, ext);
   if (!(await deps.store.putAvatar(path, bytes, type))) return FAILED;
-  const others = avatarPaths(user).filter((p) => p !== path);
-  if ((await deps.store.removeAvatars(others)).length !== others.length) return FAILED;
   const url = deps.store.avatarPublicUrl(path, deps.now());
   // The player gone since (deleted in another tab): their file goes too, by the cleanup if not here.
   if (!(await deps.store.setAvatarUrl(user, url))) return UNAUTHORISED;
+  // Only now the other extension's file, which avatar_url no longer names; left behind, the cleanup's.
+  await deps.store.removeAvatars(avatarPaths(user).filter((p) => p !== path));
   return { status: 200, body: { url } };
 }
 
@@ -68,13 +70,16 @@ export async function handleAvatarAs(deps: ServerDeps, user: string, body: Uint8
  * Removes the player's custom avatar: avatar_url becomes their provider's picture (null when there is
  * none, or none on a provider's host), then both files go. 200 the URL now shown; 401 without a
  * player; 429 `too_fast` while the slot is held (an upload of theirs may be under way); 500 when
- * storage fails. A removal holds the slot too but counts toward no limit, nor resets one.
+ * storage fails. A removal holds the slot too but counts toward no limit, nor resets one. A player
+ * with no profile shows no avatar and holds no slot: 200 no picture at once, with nothing read or
+ * written (a file of theirs is one no avatar_url names, which the daily cleanup removes).
  */
 export async function handleAvatarDelete(deps: ServerDeps, token: string | null): Promise<Reply<{ url: string | null }>> {
   const user = await avatarUser(deps, token);
   if (user === null) return UNAUTHORISED;
-  // A player with no profile shows no avatar, and nothing an upload of theirs could be doing.
-  if ((await deps.store.claimAvatar(user, false)) === 'too_fast') return TOO_FAST;
+  const claim = await deps.store.claimAvatar(user, false);
+  if (claim === 'too_fast') return TOO_FAST;
+  if (claim === 'no_profile') return { status: 200, body: { url: null } };
   const provider = await deps.store.providerAvatar(user);
   // Again here, whatever the store: the provider's hosts only, never a storage URL.
   const restored = provider !== null && avatarOk(provider) ? provider : null;
