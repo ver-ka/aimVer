@@ -234,6 +234,13 @@ test.describe('boards', () => {
     const label = page.getByTestId('lb-empty').locator('.state-empty');
     await expect(label).toHaveCSS('color', await paletteColour(page, '--fg'));
     await expect(label).toHaveCSS('font-size', '16px');
+    // on a screen taller than the page, the board's rows stack from the top: the panel follows the drills
+    // switch, not pushed down by the main growing to the viewport
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const drills = (await page.getByTestId('lb-drills').boundingBox())!;
+    const panel = (await page.getByTestId('lb-empty').boundingBox())!;
+    expect(panel.y - (drills.y + drills.height)).toBeLessThanOrEqual(40);
+    expect(panel.y + panel.height).toBeLessThan(600);
     await expect(rows(page)).toHaveCount(0);
     await expect(page.getByTestId('lb-lengths')).toHaveText('150 kills');
     await expect(page.getByTestId('lb-page')).toHaveCount(0);

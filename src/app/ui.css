@@ -725,7 +725,7 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 
 /* Profile (/u/<handle>): the head card, bests beside the setup card, the year's activity, progress and recent runs, each a card. */
 .flag { display: inline-block; flex: none; border-radius: 2px; }
-.pf { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; padding-top: 28px; padding-bottom: 64px; }
+.pf { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 28px; padding-top: 28px; padding-bottom: 64px; }
 .pf.pf-gone { align-content: center; justify-items: center; }
 .pf-dim { color: var(--dim); }
 .pf-err, .pf-lost { display: grid; justify-items: center; gap: 20px; }
@@ -902,7 +902,8 @@ a.pf-score:hover { color: var(--blue); }
 }
 
 /* Leaderboards (/leaderboards): the board's switches over a quiet fixed-width table, zebra rows, numbers right-aligned in tabular figures. */
-.lb { max-width: 904px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding-top: 28px; padding-bottom: 64px; }
+/* its rows stack from the top: the main grows to the viewport (body > main.page), and a grid would share the spare height between them */
+.lb { max-width: 904px; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 16px; padding-top: 28px; padding-bottom: 64px; }
 .lb-dim { color: var(--dim); }
 .lb-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'title periods' 'drills lengths'; align-items: center; gap: 14px 24px; margin-bottom: 8px; }
 .lb-title { grid-area: title; }

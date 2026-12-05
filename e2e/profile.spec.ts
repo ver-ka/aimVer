@@ -113,6 +113,9 @@ test.describe('profile', () => {
     await open(page, 'demo');
 
     await expect(page.getByTestId('profile-handle')).toHaveText('demo');
+    // the page's cards stack from the top, as its loading cards do: the main grows to the viewport, and a
+    // grid would otherwise share the spare height of a short state between its rows
+    await expect(page.getByTestId('profile')).toHaveCSS('align-content', 'start');
     await expect(page.getByTestId('profile-head').getByRole('img', { name: 'United States' })).toHaveAttribute('src', '/flags/us.svg');
     await expect(page.getByTestId('profile-runs')).toHaveText(String(mine.length));
     const playedMs = mine.reduce((t, r) => t + Math.round(r.summary.endedAtMs ?? r.summary.durationMs), 0);
