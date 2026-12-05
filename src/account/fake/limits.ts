@@ -64,3 +64,15 @@ function plain(n: number): string {
   if (point >= digits.length) return sign + digits + '0'.repeat(point - digits.length);
   return `${sign}${digits.slice(0, point)}.${digits.slice(point)}`;
 }
+
+/**
+ * Whether any string in `v` (object keys included) holds U+0000, which Postgres's text and jsonb
+ * refuse (22P05, which the app reads as `invalid`). Deeper than 64 levels counts as holding one.
+ */
+export function hasNul(v: unknown, depth = 0): boolean {
+  if (depth > 64) return true;
+  if (typeof v === 'string') return v.includes('\0');
+  if (Array.isArray(v)) return v.some((x) => hasNul(x, depth + 1));
+  if (typeof v === 'object' && v !== null) return Object.entries(v).some(([k, x]) => k.includes('\0') || hasNul(x, depth + 1));
+  return false;
+}

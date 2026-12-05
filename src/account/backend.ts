@@ -38,6 +38,26 @@ export interface RunRow { summary: RunSummary; verified: boolean; held: boolean;
  * rows remain.
  */
 export interface Page<T> { rows: T[]; cursor: string | null }
+
+/** A cursor's time as both backends write it: ISO (the fake) or Postgres's text (`2026-12-04 10:00:00.123456+00`). */
+const CURSOR_TIME = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}(?::?\d{2})?)$/i;
+
+/**
+ * A pull cursor moved `ms` earlier, for a pull that overlaps the last one (a row stamped before the
+ * cursor but committed after that pull read past it is seen). Both backends read it: the time as
+ * toISOString writes it (milliseconds, a little earlier still), the key after it unchanged. A cursor
+ * that does not read is given back as it is.
+ */
+export function overlapCursor(cursor: string | null, ms: number): string | null {
+  if (cursor === null) return null;
+  const bar = cursor.indexOf('|');
+  const m = bar < 0 ? null : CURSOR_TIME.exec(cursor.slice(0, bar));
+  if (m === null) return cursor;
+  const [, date, time, frac = '', zone] = m;
+  const z = zone.toUpperCase() === 'Z' ? 'Z' : zone.length === 3 ? `${zone}:00` : zone.length === 5 ? `${zone.slice(0, 3)}:${zone.slice(3)}` : zone;
+  const t = Date.parse(`${date}T${time}.${(frac + '000').slice(0, 3)}${z}`);
+  return Number.isFinite(t) ? `${new Date(t - ms).toISOString()}${cursor.slice(bar)}` : cursor;
+}
 export interface BoardRow { rank: number; userId: string; handle: string; avatarUrl: string | null; country: string | null; runId: string; score: number; accuracy: number; cm360: number; at: string; hasLog: boolean }
 export interface BestRow { board: Board; rank: number; total: number; runId: string; score: number; accuracy: number; cm360: number; at: string; hasLog: boolean }
 export interface RecentRow { runId: string; board: Board; score: number; accuracy: number; cm360: number; at: string; hasLog: boolean; held: boolean }

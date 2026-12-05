@@ -57,7 +57,7 @@ import { handleDelete } from '../../server/account';
 import { handleBanner, handleBannerDelete } from '../../server/banner';
 import { handleSubmit } from '../../server/runs';
 import { handleTickets } from '../../server/tickets';
-import { DOCS_BYTES_MAX, DOCS_MAX, DOC_BYTES_MAX, RUNS_BYTES_MAX, RUNS_MAX, RUN_BYTES_MAX, RUN_MS_MAX, jsonbBytes } from './limits';
+import { DOCS_BYTES_MAX, DOCS_MAX, DOC_BYTES_MAX, RUNS_BYTES_MAX, RUNS_MAX, RUN_BYTES_MAX, RUN_MS_MAX, hasNul, jsonbBytes } from './limits';
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 type StoredDoc = FakeState['docs'][number];
@@ -310,14 +310,14 @@ function docOk(d: Doc): boolean {
   if (typeof d !== 'object' || d === null) return false;
   if (!DOC_KINDS.includes(d.kind) || typeof d.id !== 'string' || d.id === '' || d.id.includes('|') || Array.from(d.id).length > DOC_ID_MAX) return false;
   if (typeof d.changedAt !== 'string' || !Number.isFinite(Date.parse(d.changedAt)) || typeof d.deleted !== 'boolean') return false;
-  if (d.deleted) return true;
-  return d.data !== null && d.data !== undefined && jsonbBytes(d.data) <= DOC_BYTES_MAX;
+  if (d.deleted) return !d.id.includes('\0');
+  return d.data !== null && d.data !== undefined && !hasNul(d) && jsonbBytes(d.data) <= DOC_BYTES_MAX;
 }
 
 /** The database's checks on a run row: its length, its played time, the summary's size. */
 function runFits(r: RunSummary): boolean {
   const played = r.endedAtMs ?? r.durationMs;
-  return r.durationMs >= 1 && r.durationMs <= RUN_MS_MAX && played >= 0 && played <= r.durationMs && jsonbBytes(r) <= RUN_BYTES_MAX;
+  return r.durationMs >= 1 && r.durationMs <= RUN_MS_MAX && played >= 0 && played <= r.durationMs && !hasNul(r) && jsonbBytes(r) <= RUN_BYTES_MAX;
 }
 
 /** The database's quotas on one player's rows: a count and their summed bytes. */

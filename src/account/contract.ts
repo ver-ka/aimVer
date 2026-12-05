@@ -5,7 +5,8 @@
 import { describe, expect, it } from 'vitest';
 import { RULES_VERSION, replay } from '../sim';
 import type { RunSummary } from '../store';
-import type { Backend, Doc, Page, Res } from './backend';
+import { overlapCursor, type Backend, type Doc, type Page, type Res } from './backend';
+import { DOCS_BYTES_MAX, DOC_BYTES_MAX, RUNS_MAX, RUN_MS_MAX } from './fake/limits';
 import { PAGE_SIZE, type Board } from './boards';
 import { gunzipCapped, gzip } from './gzip';
 import { periodStart } from './periods';
@@ -329,6 +330,77 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>): 
       expect((await pullAll((c) => b.pullRuns(c))).rows).toEqual([]);
       expect((await pullAll((c) => b.pullDocs(c))).rows).toEqual([]);
       data(await b.pushRuns([runOf(1)]));
+    });
+
+    it('quota: a push past the budget lands nothing and answers quota', async () => {
+      const r = await rig();
+      const b = r.backend;
+      await ready(r, 1);
+      // Docs: DOCS_BYTES_MAX / DOC_BYTES_MAX docs of the most a doc may be fill the budget.
+      const big = (i: number) => docOf('preset', `big${i}`, '2026-01-01T00:00:00.000Z', { s: 'a'.repeat(DOC_BYTES_MAX - 9) });
+      for (let i = 0; i < DOCS_BYTES_MAX / DOC_BYTES_MAX; i++) data(await b.pushDocs([big(i)]));
+      expect(await b.pushDocs([docOf('preset', 'one_more', '2026-01-01T00:00:00.000Z', { a: 1 })])).toEqual({ ok: false, error: 'quota' });
+      expect((await pullAll((c) => b.pullDocs(c))).rows.map((d) => d.id)).not.toContain('one_more');
+      // Runs: RUNS_MAX of them, then one more.
+      for (let i = 0; i < RUNS_MAX; i += 1000) data(await b.pushRuns(Array.from({ length: 1000 }, (_, j) => runOf(i + j))));
+      const extra = runOf(RUNS_MAX);
+      expect(await b.pushRuns([extra])).toEqual({ ok: false, error: 'quota' });
+    }, 300_000);
+
+    it('invalid: rows the client sends past its own filter that the database refuses (a check, a NUL)', async () => {
+      const r = await rig();
+      const b = r.backend;
+      await ready(r, 1);
+      // 23514: a length past RUN_MS_MAX; 22P05: U+0000 in a string.
+      expect(await b.pushRuns([runOf(1, { durationMs: RUN_MS_MAX + 1 })])).toEqual({ ok: false, error: 'invalid' });
+      expect(await b.pushRuns([runOf(2, { mouseName: 'a\u0000b' })])).toEqual({ ok: false, error: 'invalid' });
+      expect(await b.pushDocs([docOf('preset', 'p1', '2026-01-01T00:00:00.000Z', { name: 'a\u0000b' })])).toEqual({ ok: false, error: 'invalid' });
+      expect((await pullAll((c) => b.pullRuns(c))).rows).toEqual([]);
+      expect((await pullAll((c) => b.pullDocs(c))).rows).toEqual([]);
+    });
+
+    it('a docs cursor resumed after a new write gives that write alone; a cursor moved back repeats the window', async () => {
+      const r = await rig();
+      const b = r.backend;
+      await ready(r, 1);
+      data(await b.pushDocs([docOf('preset', 'p1', '2026-01-01T00:00:00.000Z', { a: 1 })]));
+      let cursor: string | null = null;
+      for (;;) {
+        const page: Page<Doc> = data(await b.pullDocs(cursor));
+        if (page.rows.length === 0) break;
+        cursor = page.cursor;
+      }
+      expect(cursor).not.toBeNull();
+      await r.elapse(10);
+      data(await b.pushDocs([docOf('preset', 'p2', '2026-01-01T00:00:00.000Z', { a: 2 })]));
+      expect(data(await b.pullDocs(cursor)).rows.map((d) => d.id)).toEqual(['p2']);
+      // overlapCursor (a later pull's 5 minutes back) reads on this backend and brings both again.
+      expect(data(await b.pullDocs(overlapCursor(cursor, 300_000))).rows.map((d) => d.id).sort()).toEqual(['p1', 'p2']);
+    });
+
+    it('deletes docs whose ids need quoting in the delete\'s list', async () => {
+      const r = await rig();
+      const b = r.backend;
+      await ready(r, 1);
+      const ids = ['a,b', 'q"x', 'p(1)', 'back\\slash', 'sp ace', 'keep,me'];
+      data(await b.pushDocs(ids.map((id) => docOf('preset', id, '2026-01-01T00:00:00.000Z', { id }))));
+      data(await b.deleteDocs(ids.slice(0, 5).map((id) => ({ kind: 'preset' as const, id }))));
+      expect((await pullAll((c) => b.pullDocs(c))).rows.map((d) => d.id)).toEqual(['keep,me']);
+    });
+
+    it('a tombstone round trip: a tombstone replaces an older live doc, an older live doc does not replace it, a newer one does', async () => {
+      const r = await rig();
+      const b = r.backend;
+      await ready(r, 1);
+      const at = (d: number) => new Date(Date.UTC(2026, 0, d)).toISOString();
+      const pulled = async () => (await pullAll((c) => b.pullDocs(c))).rows;
+      data(await b.pushDocs([docOf('finder', 'f1', at(1), { v: 1 })]));
+      data(await b.pushDocs([docOf('finder', 'f1', at(3), null, true)]));
+      expect(await pulled()).toEqual([docOf('finder', 'f1', at(3), null, true)]);
+      data(await b.pushDocs([docOf('finder', 'f1', at(2), { v: 2 })]));
+      expect(await pulled()).toEqual([docOf('finder', 'f1', at(3), null, true)]);
+      data(await b.pushDocs([docOf('finder', 'f1', at(4), { v: 4 })]));
+      expect(await pulled()).toEqual([docOf('finder', 'f1', at(4), { v: 4 })]);
     });
 
     it('runs are insert only', async () => {
