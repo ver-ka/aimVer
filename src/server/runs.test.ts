@@ -324,18 +324,30 @@ describe('handleSubmit', () => {
     expect(mine(s.summary.id)?.verified).toBe(true);
   });
 
-  it('a verified write that throws after landing forgets the log path it planned', async () => {
+  it('a log path is forgotten only when this call\'s write landed and its upload never ran', async () => {
+    // The write throws (it may or may not have landed): nothing is cleared.
     const write = store.writeRun.bind(store);
     store.writeRun = async (user, row) => {
       await write(user, row);
       if (row.verified) throw new Error('lost answer');
       return true;
     };
+    const clear = vi.spyOn(store, 'clearLog');
     const s = await played();
     expect(await submit(s)).toEqual(unverified('error'));
-    // The row landed verified (an unverified write never replaces it) but names no log that never went up.
-    expect(mine(s.summary.id)).toMatchObject({ verified: true, logPath: null });
-    expect(state.logs).toEqual({});
+    expect(clear).not.toHaveBeenCalled();
+    store.writeRun = write;
+    // The write lands, then the upload step throws before running: the path goes.
+    state.runs = [];
+    state.submissions = [];
+    elapse(SUBMIT_LEASE_MS);
+    store.putLog = () => {
+      throw new Error('no upload');
+    };
+    const t = await played(honest(13));
+    expect(await submit(t)).toEqual(unverified('error'));
+    expect(clear).toHaveBeenCalledWith(ME, t.summary.id);
+    expect(mine(t.summary.id)).toMatchObject({ verified: true, logPath: null });
   });
 
   it('a user agent is kept to 256 characters in a mismatch\'s detail', async () => {

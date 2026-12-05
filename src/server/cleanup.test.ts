@@ -395,4 +395,21 @@ describe('the scheduled function', () => {
     log.mockRestore();
     expect(stored(stale)).toBe(false);
   });
+
+  it('a stage that throws is reported and logged, and the stages after it still run', async () => {
+    const { default: scheduled } = await import('../../netlify/functions/cleanup-logs.mjs');
+    const store = fakeStore();
+    vi.spyOn(store, 'staleLogs').mockRejectedValue(new Error('down'));
+    vi.spyOn(store, 'hiddenBanners').mockRejectedValue(new Error('down'));
+    const prune = vi.spyOn(store, 'pruneSubmissions');
+    deps = depsOver(store, NOW);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await scheduled();
+    expect(await res.json()).toEqual({ logs: 'error', banners: 'error', submissions: 0 });
+    expect(prune).toHaveBeenCalled();
+    expect(err).toHaveBeenCalledWith('cleanup-logs', 'logs', 'down');
+    log.mockRestore();
+    err.mockRestore();
+  });
 });

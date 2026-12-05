@@ -84,6 +84,9 @@ async function load(handle: string): Promise<View> {
   };
 }
 
+/** Whether the page shows the server's first paint, its own reads not answered yet. */
+const painted = (v: View): v is { state: 'ok' } & Loaded => v.state === 'ok' && v.backend === null;
+
 /** The server's first paint: the profile and its bests at once, the rest loading until the page's own reads answer. */
 function firstPaint(initial: ProfileInitial): View {
   return { state: 'ok', backend: null, page: initial.page, bests: { state: 'ok', data: initial.bests }, activity: { state: 'loading' }, recent: { state: 'loading' }, customUrl: initial.customUrl };
@@ -109,9 +112,13 @@ export function ProfileClient({ handle, initial = null }: { handle: string; init
   useEffect(() => {
     if (!valid) return;
     let alive = true;
+    // Over the server's first paint, a load that fails keeps the head and bests it painted: only the
+    // sections it had not read yet (activity and recent) are failed, each with its retry.
+    const settle = (v: View) =>
+      setView((cur) => (v.state === 'error' && painted(cur) ? { ...cur, activity: { state: 'failed' }, recent: { state: 'failed' } } : v));
     void load(name).then(
-      (v) => alive && setView(v),
-      () => alive && setView({ state: 'error', error: 'failed' }),
+      (v) => alive && settle(v),
+      () => alive && settle({ state: 'error', error: 'failed' }),
     );
     return () => {
       alive = false;
@@ -120,18 +127,20 @@ export function ProfileClient({ handle, initial = null }: { handle: string; init
 
   /** Reads one section of the page shown again; an `offline` answer takes the whole page offline. */
   const retryPart = useCallback((key: Key, of: Loaded) => {
-    const backend = of.backend;
-    if (backend === null) return;
     const id = of.page.profile.id;
     const same = (v: View): v is { state: 'ok' } & Loaded => v.state === 'ok' && v.page.profile.id === id;
     setView((v) => (same(v) ? { ...v, [key]: { state: 'loading' } } : v));
-    void readPart(backend, id, key).then((r) =>
+    void (async () => {
+      // On the first paint the page's own backend may not be loaded yet.
+      const backend = of.backend ?? (await loadBackend().catch(() => null));
+      const r: Res<unknown> = backend === null ? { ok: false, error: 'offline' } : await readPart(backend, id, key);
       setView((v) => {
         if (!same(v)) return v;
-        if (!r.ok && r.error === 'offline') return OFFLINE;
-        return { ...v, [key]: partOf(r) };
-      }),
-    );
+        // Offline takes the whole page, except over the first paint, which keeps what it shows.
+        if (!r.ok && r.error === 'offline') return painted(v) ? { ...v, [key]: { state: 'failed' } } : OFFLINE;
+        return { ...v, backend: v.backend ?? backend, [key]: partOf(r) };
+      });
+    })();
   }, []);
 
   return (
@@ -229,8 +238,8 @@ function Profile({ data, own, retryPart }: { data: Loaded; own: boolean; retryPa
         <SetupCard rows={rows} />
       </div>
       <Heatmap part={activity} onRetry={() => retryPart('activity', data)} />
-      {/* With no verified best (or none read) there is nothing to draw. */}
-      {ranked.length > 0 && <ProfileGraph initial={firstBoard(ranked, recent.state === 'ok' ? recent.data : [])} series={series} />}
+      {/* With no verified best (or none read) there is nothing to draw; on the first paint it opens once recent has settled, on the right board (a retry of recent later keeps it). */}
+      {ranked.length > 0 && (recent.state !== 'loading' || backend !== null) && <ProfileGraph initial={firstBoard(ranked, recent.state === 'ok' ? recent.data : [])} series={series} />}
       <RecentRuns part={recent} userId={p.id} setupCm={p.setup ? formatCm360(p.setup.cm360) : null} onRetry={() => retryPart('recent', data)} />
     </>
   );

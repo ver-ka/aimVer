@@ -66,8 +66,9 @@ async function logOf(gz: Uint8Array): Promise<RunLog | null> {
  * verified the run (a retry past the claim's lease overtaking a slow first call), nothing is
  * written or uploaded and the outcome is this replay's, with logStored false; a retry the ticket's
  * timing (or a ban since) would answer unverified answers from the stored verified row instead.
- * `planned.path` is set to the log's path just before the verified write, so a caller whose judge
- * threw from there on can forget a path whose log may never have gone up.
+ * `landed` is set once this call's verified write has landed naming a log path, and `uploaded` once
+ * that log's upload has run, so a caller whose judge threw in between can forget a path whose log
+ * never went up (a throw from the write itself says nothing of whether it landed: nothing is cleared).
  */
 async function judge(
   deps: ServerDeps,
@@ -77,7 +78,7 @@ async function judge(
   ticket: Ticket,
   logGz: Uint8Array,
   userAgent: string | undefined,
-  planned: { path: string | null },
+  planned: { landed: boolean; uploaded: boolean },
 ): Promise<{ result: SubmitResult; detail: unknown }> {
   const unverified = async (reason: Reason, detail: unknown = null) => {
     await deps.store.writeRun(user, { summary, verified: false, held: false, logPath: null });
@@ -132,12 +133,13 @@ async function judge(
   // that call's: it is recorded (the first one recorded stays), without an upload, so no claim is
   // left pending for good.
   const row: RunRow = { summary: { ...v.summary, at }, verified: true, held, logPath: path };
-  planned.path = path;
   const wrote = await deps.store.writeRun(user, row);
   // The run is verified (or held) now: nothing after the write may turn that into an error.
   let logStored = false;
   if (wrote && path !== null) {
+    planned.landed = true;
     logStored = await deps.store.putLog(path, logGz).catch(() => false);
+    planned.uploaded = true;
     if (!logStored) await deps.store.clearLog(user, summary.id).catch(() => {});
   }
   const rank = held ? null : await deps.store.rankOf(user, board).catch(() => null);
@@ -208,12 +210,12 @@ export async function handleSubmitAs(
   // rather than pending, so a retry is answered from the record instead of failing the same way.
   // Only a throw up to the verified write lands here: judge catches everything after it.
   let judged: { result: SubmitResult; detail: unknown };
-  const planned: { path: string | null } = { path: null };
+  const planned = { landed: false, uploaded: false };
   try {
     judged = await judge(deps, user, profile.banned, summary, ticket, logGz, userAgent?.slice(0, USER_AGENT_MAX), planned);
   } catch (e) {
-    // The verified write itself threw: it may have landed, naming a log that never went up.
-    if (planned.path !== null) await deps.store.clearLog(user, summary.id).catch(() => {});
+    // This call's verified write landed naming a log, and its upload never ran: forget the path.
+    if (planned.landed && !planned.uploaded) await deps.store.clearLog(user, summary.id).catch(() => {});
     await deps.store.writeRun(user, { summary, verified: false, held: false, logPath: null }).catch(() => false);
     judged = { result: result('unverified', 'error', null, false), detail: { error: e instanceof Error ? e.message : String(e) } };
   }

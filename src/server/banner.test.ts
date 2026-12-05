@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BANNER_BYTES_MAX, bannerRule, imageInfo } from '../account/bannerUpload';
 import { fakeDeps, FakeServerStore } from '../account/fake/server';
 import { emptyState, type FakeState } from '../account/fake/state';
@@ -154,7 +154,14 @@ describe('handleBanner and handleBannerDelete', () => {
   /** Moves the fake's clock (which the slot is kept on) past the slot. */
   const wait = (ms = BANNER_GAP_MS) => void (state = { ...state, skewMs: state.skewMs + ms });
 
+  // The fake's clock is Date.now() + skewMs: pinned, so only wait() moves it (a slow machine's real
+  // milliseconds never slip a check past the slot's end).
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   beforeEach(async () => {
+    vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
     state = emptyState();
     state.users.push({ id: ME, avatarUrl: null });
     state.profiles.push({
