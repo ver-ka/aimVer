@@ -87,9 +87,19 @@ async function ready(r: ContractRig, n: 1 | 2): Promise<void> {
   if (data(await r.backend.ownProfile()) === null) data(await r.backend.claimHandle(freshHandle()));
 }
 
-export function backendContract(name: string, rig: () => Promise<ContractRig>): void {
+/**
+ * The contract's cases for `name`. `skip` names cases a backend cannot run, by title, each with the
+ * reason (the live suite skips the one that needs 20000 rows): they show as skipped, with the reason.
+ */
+export function backendContract(name: string, rig: () => Promise<ContractRig>, skip: Readonly<Record<string, string>> = {}): void {
+  const titles = new Set<string>();
+  const check = (title: string, fn: () => Promise<void>, timeout?: number) => {
+    titles.add(title);
+    if (title in skip) it.skip(`${title} (skipped: ${skip[title]})`, fn);
+    else it(title, fn, timeout);
+  };
   describe(`backend contract: ${name}`, () => {
-    it('signed out reads no private data', async () => {
+    check('signed out reads no private data', async () => {
       const r = await rig();
       const b = r.backend;
       await r.signInAs(1);
@@ -107,7 +117,7 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>): 
       expect(!docs.ok || docs.data.rows.length === 0).toBe(true);
     });
 
-    it('claims a handle', async () => {
+    check('claims a handle', async () => {
       const r = await rig();
       const b = r.backend;
       const h = freshHandle();
@@ -130,7 +140,7 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>): 
       expect(data(await b.ownProfile())?.handle).toBe(h);
     });
 
-    it('updates a profile', async () => {
+    check('updates a profile', async () => {
       const r = await rig();
       const b = r.backend;
       await r.signInAs(1);
@@ -149,7 +159,7 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>): 
       expect(data(await b.ownProfile())?.country).toBeNull();
     });
 
-    it('stores a banner choice: any of the list or custom, nothing else', async () => {
+    check('stores a banner choice: any of the list or custom, nothing else', async () => {
       const r = await rig();
       const b = r.backend;
       await r.signInAs(1);
@@ -170,7 +180,7 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>): 
       expect(data(await b.profile(h))?.profile.banner).toBeNull();
     });
 
-    it('a custom banner: upload, replace with another type, remove; it shows only while the server has it', async () => {
+    check('a custom banner: upload, replace with another type, remove; it shows only while the server has it', async () => {
       const r = await rig();
       const b = r.backend;
       await r.signInAs(1);
@@ -213,7 +223,7 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>): 
       expect(data(await b.removeBanner())).toBeNull();
     });
 
-    it('a banner upload refuses what is no png, jpeg or webp by its bytes, past 1 MiB, or past 3000 × 1000; with no handle or signed out it fails', async () => {
+    check('a banner upload refuses what is no png, jpeg or webp by its bytes, past 1 MiB, or past 3000 × 1000; with no handle or signed out it fails', async () => {
       const r = await rig();
       const b = r.backend;
       await r.signInAs(1);
@@ -236,7 +246,7 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>): 
       expect(await b.removeBanner()).toEqual({ ok: false, error: 'failed' });
     });
 
-    it('an update is checked column by column before the handle is found taken', async () => {
+    check('an update is checked column by column before the handle is found taken', async () => {
       const r = await rig();
       const b = r.backend;
       const theirs = freshHandle();
@@ -252,7 +262,7 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>): 
       expect(p?.handleChangedAt).toBeNull();
     });
 
-    it('handle change has a 30 day cooldown', async () => {
+    check('handle change has a 30 day cooldown', async () => {
       const r = await rig();
       const b = r.backend;
       await r.signInAs(1);
@@ -265,7 +275,7 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>): 
       expect(data(await b.ownProfile())?.handle).toBe(h2);
     });
 
-    it('docs round trip', async () => {
+    check('docs round trip', async () => {
       const r = await rig();
       const b = r.backend;
       await ready(r, 1);
@@ -293,7 +303,7 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>): 
       expect((await pullAll((c) => b.pullDocs(c))).rows).toEqual([]);
     });
 
-    it('a doc id holding | and a live doc without data are refused; a tombstone keeps no data', async () => {
+    check('a doc id holding | and a live doc without data are refused; a tombstone keeps no data', async () => {
       const r = await rig();
       const b = r.backend;
       await ready(r, 1);
@@ -304,7 +314,7 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>): 
       expect((await pullAll((c) => b.pullDocs(c))).rows).toEqual([docOf('preset', 'p1', t, null, true)]);
     });
 
-    it('deletes only its own docs of the keys given', async () => {
+    check('deletes only its own docs of the keys given', async () => {
       const r = await rig();
       const b = r.backend;
       const t = '2026-01-01T00:00:00.000Z';
@@ -320,7 +330,7 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>): 
       expect((await pullAll((c) => b.pullDocs(c))).rows.map((d) => d.data)).toEqual([{ name: 'theirs' }]);
     });
 
-    it('a player with no profile pushes no runs or docs', async () => {
+    check('a player with no profile pushes no runs or docs', async () => {
       const r = await rig();
       const b = r.backend;
       await r.signInAs(1);
@@ -332,7 +342,7 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>): 
       data(await b.pushRuns([runOf(1)]));
     });
 
-    it('quota: a push past the budget lands nothing and answers quota', async () => {
+    check('quota: a push past the budget lands nothing and answers quota', async () => {
       const r = await rig();
       const b = r.backend;
       await ready(r, 1);
@@ -347,7 +357,7 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>): 
       expect(await b.pushRuns([extra])).toEqual({ ok: false, error: 'quota' });
     }, 300_000);
 
-    it('invalid: rows the client sends past its own filter that the database refuses (a check, a NUL)', async () => {
+    check('invalid: rows the client sends past its own filter that the database refuses (a check, a NUL)', async () => {
       const r = await rig();
       const b = r.backend;
       await ready(r, 1);
@@ -359,7 +369,7 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>): 
       expect((await pullAll((c) => b.pullDocs(c))).rows).toEqual([]);
     });
 
-    it('a docs cursor resumed after a new write gives that write alone; a cursor moved back repeats the window', async () => {
+    check('a docs cursor resumed after a new write gives that write alone; a cursor moved back repeats the window', async () => {
       const r = await rig();
       const b = r.backend;
       await ready(r, 1);
@@ -378,7 +388,7 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>): 
       expect(data(await b.pullDocs(overlapCursor(cursor, 300_000))).rows.map((d) => d.id).sort()).toEqual(['p1', 'p2']);
     });
 
-    it('deletes docs whose ids need quoting in the delete\'s list', async () => {
+    check('deletes docs whose ids need quoting in the delete\'s list', async () => {
       const r = await rig();
       const b = r.backend;
       await ready(r, 1);
@@ -388,7 +398,7 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>): 
       expect((await pullAll((c) => b.pullDocs(c))).rows.map((d) => d.id)).toEqual(['keep,me']);
     });
 
-    it('a tombstone round trip: a tombstone replaces an older live doc, an older live doc does not replace it, a newer one does', async () => {
+    check('a tombstone round trip: a tombstone replaces an older live doc, an older live doc does not replace it, a newer one does', async () => {
       const r = await rig();
       const b = r.backend;
       await ready(r, 1);
@@ -403,7 +413,7 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>): 
       expect(await pulled()).toEqual([docOf('finder', 'f1', at(4), { v: 4 })]);
     });
 
-    it('runs are insert only', async () => {
+    check('runs are insert only', async () => {
       const r = await rig();
       const b = r.backend;
       await ready(r, 1);
@@ -417,7 +427,7 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>): 
       expect((await pullAll((c) => b.pullRuns(c))).rows).toEqual([]);
     });
 
-    it('pull pages past 1000', async () => {
+    check('pull pages past 1000', async () => {
       const r = await rig();
       const b = r.backend;
       await ready(r, 1);
@@ -429,7 +439,7 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>): 
       expect(new Set(rows.map((x) => x.summary.id))).toEqual(new Set(runs.map((x) => x.id)));
     }, 60_000);
 
-    it('export holds everything and no email', async () => {
+    check('export holds everything and no email', async () => {
       const r = await rig();
       const b = r.backend;
       await r.signInAs(1);
@@ -447,7 +457,7 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>): 
       expect(JSON.stringify(ex)).not.toContain('email');
     });
 
-    it('a profile reads by handle in any case, signed out, and counts unverified runs', async () => {
+    check('a profile reads by handle in any case, signed out, and counts unverified runs', async () => {
       const r = await rig();
       const b = r.backend;
       await r.signInAs(1);
@@ -466,7 +476,7 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>): 
       expect(data(await b.profile(freshHandle()))).toBeNull();
     });
 
-    it('unverified runs stay off every public read but the activity', async () => {
+    check('unverified runs stay off every public read but the activity', async () => {
       const r = await rig();
       const b = r.backend;
       await r.signInAs(1);
@@ -486,7 +496,7 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>): 
       expect(data(await b.activity(id, '2026-01-02'))).toEqual([]);
     });
 
-    it('a renamed handle moves the profile', async () => {
+    check('a renamed handle moves the profile', async () => {
       const r = await rig();
       const b = r.backend;
       await r.signInAs(1);
@@ -498,7 +508,7 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>): 
       expect(data(await b.profile(next))?.profile.id).toBe(p.id);
     });
 
-    it('boards read signed out, ranked from 1', async () => {
+    check('boards read signed out, ranked from 1', async () => {
       const r = await rig();
       const b = r.backend;
       for (const since of [null, periodStart('week', new Date()), periodStart('today', new Date())]) {
@@ -510,7 +520,7 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>): 
       expect(data(await b.log(`${crypto.randomUUID()}/${crypto.randomUUID()}.avl.gz`))).toBeNull();
     });
 
-    it('a verified run appears on its board and opens', async () => {
+    check('a verified run appears on its board and opens', async () => {
       const r = await rig();
       const b = r.backend;
       await r.signInAs(1);
@@ -537,7 +547,7 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>): 
       expect(replay(decodeLog(await gunzipCapped(gz!, MAX_LOG_BYTES))).score).toBe(mine!.row.score);
     }, 60_000);
 
-    it('delete removes the account', async () => {
+    check('delete removes the account', async () => {
       const r = await rig();
       const b = r.backend;
       await r.signInAs(2);
@@ -559,5 +569,8 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>): 
       await r.signInAs(2);
       expect(data(await b.ownProfile())?.handle).toBe(other);
     });
+
+    const unknown = Object.keys(skip).filter((t) => !titles.has(t));
+    if (unknown.length > 0) throw new Error(`backendContract: no case is titled ${unknown.join(', ')}`);
   });
 }
