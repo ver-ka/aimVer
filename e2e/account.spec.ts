@@ -274,6 +274,16 @@ test.describe('the editor', () => {
     await field(page, 'X').fill('@Jack');
     await field(page, 'Twitch').fill('Twitch.tv/Shroud');
     await field(page, 'website').fill('demo.gg');
+    // each group's legend on the labels' edge (a legend has 2px of inline padding by default)
+    const textLeft = (l: import('@playwright/test').Locator) =>
+      l.evaluate((e) => {
+        const r = document.createRange();
+        r.selectNodeContents(e);
+        return r.getBoundingClientRect().x;
+      });
+    const edge = await textLeft(account(page).locator('label.ac-l', { hasText: 'bio' }));
+    for (const legend of await account(page).locator('legend').all()) expect(Math.abs((await textLeft(legend)) - edge)).toBeLessThan(1);
+    expect(await account(page).locator('legend').count()).toBe(4);
     // with changes to save, save is the page's one primary: the blue ink and edge
     await expect(save(page)).toHaveCSS('color', await paletteColour(page, '--blue'));
     await expect(save(page)).toHaveCSS('border-top-color', await paletteColour(page, '--blue'));

@@ -690,10 +690,11 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .ac-form .dhead { margin-top: 10px; }
 /* socials and cards: each a fieldset named by its legend, its rows spaced as the form's. */
 .ac-set { display: grid; gap: 14px; margin: 0; padding: 0; border: 0; min-width: 0; }
-.ac-set > legend { width: 100%; margin-bottom: 14px; }
+/* no inline padding (a legend's default 2px): its word on the labels' edge */
+.ac-set > legend { width: 100%; margin-bottom: 14px; padding-inline: 0; }
 /* The banner picker: a tile per choice, its picture over its label; a locked or not-yet choice dimmed. */
 .ac-bns { margin: 0; padding: 0; border: 0; min-width: 0; }
-.ac-bns > legend { width: 100%; margin-bottom: 14px; padding-top: 14px; }
+.ac-bns > legend { width: 100%; margin-bottom: 14px; padding: 14px 0 0; }
 .ac-bn-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin: 0 -6px; }
 .ac-bn-grid + .ac-bn-grid, .ac-bns .pf-failed + .ac-bn-grid { margin-top: 12px; }
 .ac-bns .pf-failed { margin-top: 16px; }
