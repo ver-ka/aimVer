@@ -15,7 +15,7 @@ import { addTickets, poolNeeds, takeTicket } from './tickets';
 
 /** After a refill fails (offline, or the server's mint limits: too fast), that board is not asked again for this long. */
 export const TOP_UP_PAUSE_MS = 300_000;
-/** The longest a start waits for its board's ticket when the pool has none. */
+/** The longest a start waits for its board's ticket when the pool has none, the cold-load account wait included (one budget for both). */
 export const TICKET_WAIT_MS = 2000;
 /** localStorage key of the drill last played ranked-eligible, for the pool filled at page load. */
 export const LAST_DRILL_KEY = 'aimver.lastDrill.v1';

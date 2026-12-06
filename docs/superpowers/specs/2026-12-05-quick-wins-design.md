@@ -266,9 +266,9 @@ What shipped where it differs from or adds to the sections above. Decision numbe
 - **Decision 11, converter image.** It is a route handler, `/convert/image`, because an `opengraph-image` file gets no search params. The canonical URL is `/convert`.
 - **Decision 12, share cards.** The run and converter cards draw from `ICE`, a TS constant a unit test holds equal to the ice block. The profile card keeps its One Dark look.
 - **Decision 13, avatar on the run card.**
-  - It is fetched and inlined by the server: https or the fake's `data:`, PNG, JPEG or WebP, at most 256 KiB, within 2 s.
+  - It is fetched and inlined by the server: https or the fake's `data:`, PNG, JPEG or WebP. Only a fetched (https) avatar is byte-capped, at 256 KiB, within 2 s. `data:` avatars come from the fake backend only and have no byte cap.
   - A pixel limit was added: over 1024 px a side is refused and the initial is shown. Only PNG, JPEG (SOF0 and SOF2) and WebP headers are read.
-  - Bytes and time alone do not bound decode cost.
+  - The pixel bound applies to both fetched and `data:` avatars. Bytes and time alone do not bound decode cost.
 - **Decision 14, theme pickers.** `.opt` radio cards, test ids `display-dark-theme-*` and `display-light-theme-*`. Swatch strips carry `data-theme`.
 - **Decision 15, podium colours.** "Distinct" means a CIE76 ΔE of at least 15 for each pair of `--yellow`, `--silver` and `--orange`. Closest pairs: ice 16.1, frost 18.0.
 - **Decision 16, convert card.** No still. Colour `var(--cyan)`. The tools grid is three columns.
@@ -347,8 +347,9 @@ Local, `next start`, three runs each, no backend. Baseline `1ffd7cd`, after `af3
 ### Final checks (2026-12-06)
 
 - **Suite.** vitest 2838 passed. Playwright, headless, 2 workers: 328 passed, 118 skipped, 2 failed. Both failures passed twice on their own: `profile.spec` "a malformed handle..." and `settings.spec` "at 1440 every settings tab...". Both were test-side races, fixed: the first used `window.__aimverFake` right after a `goto` that waits only for the server-rendered heading, and the second read a panel's box right after the tab switch re-mounted it. Each test now waits for the condition it needs.
-- **Build.** Succeeds. `grep -rl SUPABASE_SECRET_KEY .next/static` prints nothing. `grep -rl sb_secret_` prints one chunk: supabase-js's own prefix check (`startsWith("sb_secret_")`), not a key. No `sb_secret_` followed by key characters appears.
+- **Build.** Succeeds. `grep -rl SUPABASE_SECRET_KEY .next/static` prints nothing. `grep -rl sb_secret_` prints one chunk: supabase-js's own prefix check (`startsWith("sb_secret_")`), not a key. No `sb_secret_` followed by key characters appears. The build gate is the key-shaped grep: `grep -rlE 'sb_secret_[A-Za-z0-9_-]{20,}' .next/static` prints nothing. The bare `sb_secret_` prefix also matches supabase-js's own guard string, so it is not the gate.
 - **Production, `next start -p 3100`.** `/dev/still/gridshot` and `/dev/replay` 404. `/convert?game=cs2&sens=1.2&dpi=400` 200 with `86.6`. `/leaderboards/seasons` 200, titled `past seasons · aimVer`. `/leaderboards/gridshot/15` 200, titled `leaderboard · aimVer`. All 19 board paths 200. `/play/nope` 404.
+- **Unknown leaderboard paths 404 (final fix wave).** `src/app/leaderboards/[[...board]]/page.tsx` sets `dynamicParams = false`, so a path outside the 19 prerendered boards and `/leaderboards/seasons` is Next's 404, never rendered or cached. This closes Task 10's concern that unknown paths get one cache entry each, so no deploy gate is needed for it.
 
 ### Deploy gates, in order
 

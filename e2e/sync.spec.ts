@@ -197,8 +197,8 @@ test.describe('signed in', () => {
     await share.click();
     await expect(share).toHaveText('copied');
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await runUrl(page));
-    await page.waitForTimeout(2500);
-    await expect(share).toHaveText('share');
+    // Auto-waits for the label to revert (the button's own timer decides when).
+    await expect(share).toHaveText('share', { timeout: 5000 });
   });
 
   test('share uses the system share sheet where there is one', async ({ page }) => {

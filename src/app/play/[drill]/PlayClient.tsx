@@ -269,8 +269,8 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
     if (!e || !e.running || e.starting || !locked) return;
     e.running.abort(true);
     e.running = null;
-    // The aborted run spent its ticket: the pool is asked for one more now (a fetch only; the next
-    // run waits for it only when the pool holds none).
+    // A run that took its ticket spent it (an aborted wait spent none): the pool is asked for one more
+    // now (a fetch only; the next run waits for it only when the pool holds none).
     const board = boardOf(drill, runLengthMs(drill, locked.settings.durationMs, mode.ms), mode.ms);
     if (board) topUpTickets(board);
     begin(e, ++e.runId, locked.raw, locked.settings, false);
