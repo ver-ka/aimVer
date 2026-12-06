@@ -380,16 +380,28 @@ Four migrations (000015 to 000018) and one pending file (`avatars_final.sql`), o
   - The owner's own dashboard deletions keep no ban hash. Ban through the script.
   - A ban set while that player's deletion is in flight can be lost.
   - A banned player's provider URL with no file stays until the final step. Public reads mask it.
+  - An old-format Google picture URL (`.../s96-c/photo.jpg`) gets `=s256-c` appended, which probably answers 404. It then counts as gone and the profile's picture is cleared (`src/account/adoptAvatar.ts:40-44`). Gate 5 checks a real Google sign-in.
+  - `avatarPathsOf` keeps any matching path, not only one under the row's own id (`src/server/supabase.ts`, `src/account/fake/server.ts`). Live's check constraint prevents a foreign path.
+  - The fake's `publicAvatarShown` does not tie the URL to the row's id, as `avatar_shown` does (`src/account/fake/backend.ts`).
+  - `client_footprints(p_limit)` accepts null and negative numbers. It is an owner tool.
 - **Test fact:** in Playwright, `route.fulfill` echoes the request's Origin, so a blocked cross-origin route must send a foreign `access-control-allow-origin`.
 - **The report's claims found wrong** are in "Where the report is wrong" and the Calls. They stand.
 
-**Run-summary size behind the allowance.** Measured on `summaryFor` of a replayed run (`src/account/testing.ts`): 284 bytes for gridshot 15 s and 315 for clusters 60 s as compact JSON, and 423 to 454 with `mouseName` and `playlistId` at their 64-character caps. jsonb's text form is longer (a space after each colon and comma), which is where the design's 412 and about 700 come from. The day-0 allowance of 5,000 runs and 3 MiB holds with room on both counts.
+**Run-summary size behind the allowance.** Measured in PGlite on 2026-12-06 as `octet_length(summary::jsonb::text)`, the expression the quota trigger sums (`data_bytes`). The summary came from `summaryFor` of a replayed run (`src/account/testing.ts`):
+
+| run | typical | `mouseName` and `playlistId` at 64 characters |
+|---|---|---|
+| gridshot, 15 s | 315 bytes | 456 bytes |
+| clusters, 60 s | 350 bytes | 491 bytes |
+
+- On day 0 the 5,000-run count binds first for all four: 3 MiB holds about 8,990 runs of 350 bytes and about 6,400 of 491 bytes.
+- The design's figures (412 typical, about 700 at the name caps) are higher than this fixture gives, and were not reproduced here. At about 700 bytes the 3 MiB binds first, at about 4,490 runs, so a player with heavy summaries lands fewer than 5,000 on day 0 and the rest wait for the allowance to grow.
 
 **Checks (2026-12-06).**
 - `tsc` and lint clean. vitest 2902 passed, 30 skipped.
 - Playwright, headless, 2 workers, port 3100: 337 passed, 118 skipped, 0 failed, 8.6 min.
 - `npm run build` succeeds. `grep -rlE 'sb_secret_[A-Za-z0-9_-]{20,}' .next/static` and `grep -rl SUPABASE_SECRET_KEY .next/static` print nothing.
-- `next start -p 3100`: `/privacy`, `/convert?game=cs2&sens=1.2&dpi=400`, `/api/seasons`, `/flags/us.svg`, `/u/nobody/opengraph-image` (the wordmark answer, no data configured) and a 404 (`/nope`) each answer with `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'` and `Referrer-Policy: strict-origin-when-cross-origin`. Locally `/flags/us.svg` carries the week-long cache. That does not hold on Netlify (gate 4).
+- `next start -p 3100`: `/privacy`, `/convert?game=cs2&sens=1.2&dpi=400`, `/api/seasons`, `/flags/us.svg`, `/u/nobody/opengraph-image` (the wordmark answer, no data configured) and a 404 (`/nope`, status 404) each answer with `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'` and `Referrer-Policy: strict-origin-when-cross-origin`. Locally `/flags/us.svg` carries the week-long cache. That does not hold on Netlify (gate 4).
 
 **Deploy gates, in order.** Recorded here, not run.
 
@@ -404,13 +416,25 @@ Four migrations (000015 to 000018) and one pending file (`avatars_final.sql`), o
    - a bytea sent as `\x<hex>`;
    - the auth admin identity `id` being `provider_id`;
    - the quota case.
-4. **Deploy** from a clean scratch copy to the Netlify test site with `deploy --build`, then fetch a `/_next/static` asset.
-   - The copy's `netlify.toml` gains the `[[headers]]` fallback if gate 5 shows a page without the three headers.
+4. **Deploy** (the owner's go; the owner sends the deploy command) from a clean scratch copy to the Netlify test site with `deploy --build`, then fetch a `/_next/static` asset.
+   - The copy's `netlify.toml` gains the `[[headers]]` fallback (as in "Frame and referrer headers") if gate 5 shows a page without the three headers.
    - Separately, it gains the week-long cache for `/flags/*`, `/sfx/*`, `/icon.svg` and `/apple-icon.png`: `next.config.mjs` headers do not reach `public/` files on Netlify (seen on the 7dde7bc deploy).
-5. **Post-deploy checks.**
-   - The three headers on a static page, a dynamic page, an API route, a share card and a public file.
-   - A real sign-in on each provider copies its picture. The CDNs' answer to a `cors` fetch with no credentials and no referrer is unverified.
-   - A legacy `/u/<handle>` page and a run card served after 000015 carry no provider URL, CDN-cached copies included.
-   - The share card draws a real stored avatar, and shows `cache-control: public, max-age=0, s-maxage=600`.
-   - `curl -s /api/seasons | grep -cE 'cdn\.discordapp|googleusercontent|twimg'` prints 0.
-6. **The final avatar step:** at least 14 days after the deploy, record the provider-URL count again, then move `supabase/pending/avatars_final.sql` into `supabase/migrations/` under the next free number, with the owner's go. Then `avatars.test.ts` is repointed, as the pending file's header says.
+5. **Post-deploy checks** (read-only, run by the controller; the sign-ins by the owner).
+   - **Headers.** `curl -sI` on each shows `X-Frame-Options`, `Content-Security-Policy` and `Referrer-Policy`:
+     - a static page: `/privacy`;
+     - a dynamic page: `/convert?game=cs2&sens=1.2&dpi=400`, and `/u/<a real handle>`;
+     - an API route: `/api/seasons`, and a POST to `/api/account/delete` with no token, which answers 401;
+     - a run share card;
+     - a public file: `/flags/us.svg`.
+     If any page, route or image lacks them, add the toml fallback, redeploy and check again. Record the public file's result.
+   - **No provider URL in public answers.**
+     - `curl -s /api/seasons | grep -cE 'cdn\.discordapp|googleusercontent|twimg'` prints 0.
+     - `profile_page` as anon for a known Discord player returns `avatar_url` null or a storage URL.
+     - A legacy `/u/<handle>` page and a run card served after 000015 carry no provider URL, CDN-cached copies included.
+   - **Conversion with real providers.**
+     - The owner signs in on each provider: Discord, Google (also checks the old-format Google URL case) and X if possible, with a row that holds a provider URL.
+     - After the load the row holds a storage URL. The CDNs' answer to a `cors` fetch with no credentials and no referrer is unverified until then.
+   - **Share card.**
+     - A run card for a player with a storage avatar draws the avatar.
+     - `curl -sI` on the card shows `cache-control: public, max-age=0, s-maxage=600`.
+6. **The final avatar step:** at least 14 days after the deploy, record the provider-URL count again, then move `supabase/pending/avatars_final.sql` into `supabase/migrations/` under the next free number and push it (the controller, with the owner's go). Then `avatars.test.ts` is repointed, as the pending file's header says.
