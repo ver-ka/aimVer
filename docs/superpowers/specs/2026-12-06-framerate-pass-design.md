@@ -232,7 +232,7 @@ Each removes work the code shows is wasted. Each stays unless the probe shows it
 **B4. Unchanged targets cost nothing.**
 - `setTargets` compares each target's x, y, z and r, and the count, with what it last wrote.
 - When nothing changed, and no resize, fov change or outline change came since, it writes nothing and uploads nothing.
-- Otherwise it rewrites the instance matrices and uploads only the used range.
+- Otherwise it rewrites the instance matrices and uploads each changed mesh's buffer whole (6.4 KB). An update range for the used part would leave garbage on every write in three 0.187, against the rule that nothing a frame runs allocates.
 - A moving or shrinking target writes every frame (tracking). Still targets write only after a hit.
 
 **B5. Scenery in two draws.** The 9 boxes are translated into place and merged into one geometry per material, pillars and low blocks (`mergeGeometries` from `three/addons/utils/BufferGeometryUtils.js`). Two draws instead of nine, with the same vertices, normals and flat shading.

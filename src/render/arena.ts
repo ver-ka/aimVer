@@ -39,6 +39,7 @@ export interface Arena {
   /**
    * Places the targets in instanced meshes, one per sphere level (spec B2). Writes and uploads
    * nothing when the targets are as last written; a resize, fov or outline change rewrites them itself.
+   * Allocation-free.
    */
   setTargets(targets: readonly Target[]): void;
   /** A brief expanding, fading ring at a destroyed target's position, drawn by the next renders. Allocation-free. */
@@ -342,24 +343,22 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
   let stretch = edgeStretch(camera.fov * DEG, camera.aspect);
 
   /**
-   * Draws the first n instances of m, uploading only those; none hides it. Not free of garbage in three
-   * 0.187: addUpdateRange makes a range object, the emptied range list grows again, and the upload sorts
-   * the list with a new comparator. So it runs only when a write is due.
+   * Draws the first n instances of m (none hides it), and marks its matrices for upload. Allocation-free:
+   * three uploads the whole buffer (6.4 KB) when no update range is set. An update range for the used
+   * part only would leave garbage on every write in three 0.187 (a range object, the range list grown
+   * again after each upload, a sort comparator), and a moving target writes every frame.
    */
   const show = (m: InstancedMesh, n: number): void => {
     m.count = n;
     m.visible = n > 0;
-    if (n === 0) return;
-    const attr = m.instanceMatrix;
-    attr.clearUpdateRanges();
-    attr.addUpdateRange(0, n * 16);
-    attr.needsUpdate = true;
+    if (n > 0) m.instanceMatrix.needsUpdate = true;
   };
 
   /**
    * Writes every kept target, and its hull when outlines are on, into the mesh of its sphere level, and
-   * uploads each mesh's used range. The level is the coarsest within half a buffer pixel of a true
-   * sphere (detail.ts), from the hull's radius when outlines are on, so a target and its hull share it.
+   * marks each mesh in use for upload. Allocation-free. The level is the coarsest within half a buffer
+   * pixel of a true sphere (detail.ts), from the hull's radius when outlines are on, so a target and its
+   * hull share it.
    */
   const writeTargets = (): void => {
     counts.fill(0);
@@ -567,7 +566,7 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
       hooks.onPop?.();
     },
     setTargets(targets) {
-      // Compares with what it last wrote, keeping the new values where they differ: nothing changed, nothing written.
+      // Allocation-free. Compares with what it last wrote, keeping the new values where they differ: nothing changed, nothing written.
       const n = Math.min(targets.length, POOL);
       let changed = n !== kept;
       for (let i = 0; i < n; i++) {

@@ -35,7 +35,9 @@ export function edgeStretch(vfovRad: number, aspect: number): number {
 
 /** On-screen radius, in drawing-buffer pixels, of a sphere of radius r at distance d from the eye, seen at the centre. Infinity when the eye is inside it. */
 export function projectedRadiusPx(r: number, d: number, vfovRad: number, bufferHeight: number): number {
-  if (d <= r) return Infinity;
+  // Number.POSITIVE_INFINITY, not the global Infinity: V8's optimizing compiler keeps the global's value as a
+  // boxed number, and then boxes every radius below as well, one heap number per target written.
+  if (d <= r) return Number.POSITIVE_INFINITY;
   return ((r / Math.sqrt(d * d - r * r)) / Math.tan(vfovRad / 2)) * (bufferHeight / 2);
 }
 

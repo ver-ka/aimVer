@@ -1,3 +1,5 @@
+import { constants, PerformanceObserver } from 'node:perf_hooks';
+import { getHeapSpaceStatistics } from 'node:v8';
 import { BackSide, Color, DynamicDrawUsage, type InstancedMesh, type Material, type Scene, type SphereGeometry } from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { verticalFovDeg } from '../sens';
@@ -425,8 +427,9 @@ describe('createArena instanced targets', () => {
     expect(m.instanceMatrix.array[0]).toBe(-7);
   });
 
-  it('a moved target rewrites and uploads only the used range', async () => {
-    const { a, targetMeshes } = await sized();
+  it('a moved or removed target rewrites, and its buffer uploads whole (no update ranges, which allocate)', async () => {
+    const { a, all, targetMeshes } = await sized();
+    a.setDisplay(resolveDisplay(DEFAULT_DISPLAY)); // the warm-up writes too
     a.setTargets(grid(5));
     const m = targetMeshes.find((x) => x.visible)!;
     const v = m.instanceMatrix.version;
@@ -434,13 +437,41 @@ describe('createArena instanced targets', () => {
     moved[2].x += 0.25;
     a.setTargets(moved);
     expect(m.instanceMatrix.version).toBe(v + 1);
-    expect(m.instanceMatrix.updateRanges).toEqual([{ start: 0, count: 5 * 16 }]);
+    expect(m.instanceMatrix.updateRanges).toEqual([]);
     expect(m.instanceMatrix.array[2 * 16 + 12]).toBeCloseTo(moved[2].x, 5);
     // a removed target rewrites too: four left
     a.setTargets(moved.slice(0, 4));
     expect(m.instanceMatrix.version).toBe(v + 2);
-    expect(m.instanceMatrix.updateRanges).toEqual([{ start: 0, count: 4 * 16 }]);
+    expect(m.instanceMatrix.updateRanges).toEqual([]);
     expect(shown(targetMeshes)).toEqual([[32, 4]]);
+    // with outlines, hulls too
+    a.setDisplay(outlined());
+    for (const x of all) expect(x.instanceMatrix.updateRanges).toEqual([]);
+  });
+
+  it('moving targets allocate nothing: over 100,000 writes, no scavenge and the young heap does not grow', async () => {
+    const { a } = await sized();
+    a.setDisplay(outlined()); // target and hull meshes both written
+    const left = [at(1, 0.5, 12, -1), at(2, 0.09, 14, 3)];
+    const right = [at(1, 0.5, 12, 1), at(2, 0.09, 14, 4)];
+    for (let i = 0; i < 20_000; i++) a.setTargets(i & 1 ? left : right); // until optimized
+    const scavenges: number[] = [];
+    const watch = new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) {
+        if ((e as unknown as { detail?: { kind?: number } }).detail?.kind === constants.NODE_PERFORMANCE_GC_MINOR) scavenges.push(e.startTime);
+      }
+    });
+    watch.observe({ entryTypes: ['gc'] });
+    const young = () => getHeapSpaceStatistics().find((s) => s.space_name === 'new_space')!.space_used_size;
+    const before = young();
+    const start = performance.now();
+    for (let i = 0; i < 100_000; i++) a.setTargets(i & 1 ? left : right); // a write each call
+    const end = performance.now();
+    const grown = young() - before;
+    await new Promise((resolve) => setTimeout(resolve, 50)); // gc entries arrive after the loop
+    watch.disconnect();
+    expect(scavenges.filter((t) => t >= start && t <= end)).toEqual([]);
+    expect(grown).toBeLessThan(64 * 1024); // one heap number a write would be 1.6 MB
   });
 
   it('a resize with unchanged targets rewrites the hulls', async () => {
