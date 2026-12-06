@@ -407,6 +407,20 @@ describe('avatarSrc', () => {
     }
   });
 
+  it('aborts the request on an early return, so the body is not left open', async () => {
+    let signal: AbortSignal | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        void input;
+        signal = init?.signal ?? undefined;
+        return new Response('gone', { status: 404, headers: { 'content-type': 'image/png' } });
+      }),
+    );
+    expect(await avatarSrc(AT)).toBeNull();
+    expect(signal?.aborted).toBe(true);
+  });
+
   it('a fetch with no answer in 2000 ms is null', async () => {
     vi.useFakeTimers();
     let aborted = false;

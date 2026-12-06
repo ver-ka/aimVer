@@ -310,6 +310,8 @@ export async function avatarSrc(url: string | null): Promise<string | null> {
     return await Promise.race([fetchAvatar(u.href, ctl.signal).catch(() => null), late]);
   } finally {
     clearTimeout(timer);
+    // An early return leaves the body unread; aborting after completion is harmless.
+    ctl.abort();
   }
 }
 
