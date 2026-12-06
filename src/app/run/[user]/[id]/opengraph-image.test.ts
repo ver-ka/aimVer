@@ -82,7 +82,7 @@ describe('the run share image', () => {
   it('a WebP avatar is never drawn (no render path of next/og draws one): the initial instead', async () => {
     const initial = await drawn(DATA);
     // A lossless WebP of 256 x 256: RIFF, WEBP, one VP8L chunk (signature byte, then width - 1 and height - 1).
-    const chunk = Buffer.from([0x2f, 0xff, 0xff, 0x3f, 0x00]);
+    const chunk = Buffer.from([0x2f, 0xff, 0xc0, 0x3f, 0x00]);
     const body = Buffer.concat([Buffer.from('WEBPVP8L', 'ascii'), Buffer.from([chunk.length, 0, 0, 0]), chunk, Buffer.from([0])]);
     const riff = Buffer.concat([Buffer.from('RIFF', 'ascii'), Buffer.from([body.length, 0, 0, 0]), body]);
     const webp = `data:image/webp;base64,${riff.toString('base64')}`;
