@@ -387,3 +387,23 @@ test("another dpi's session lists dimmed and is not plotted", async ({ page }) =
     expect(Math.abs((await word()) - edge)).toBeLessThan(1);
   }
 });
+
+test("the dashboard links convert with the player's game, sens and dpi", async ({ page }) => {
+  await withSettings(page, { gameId: 'valorant' });
+  await page.goto(URL);
+  const sens = await page.getByTestId('finder-game-sens').innerText();
+  const link = page.getByTestId('finder-convert');
+  await expect(link).toHaveAttribute('href', `/convert?game=valorant&sens=${sens}&dpi=800`);
+  await link.click();
+  await expect(page).toHaveURL(`/convert?game=valorant&sens=${sens}&dpi=800`);
+  await expect(page.getByTestId('convert-game')).toHaveValue('valorant');
+  await expect(page.getByTestId('convert-sens')).toHaveValue(sens);
+  await expect(page.getByTestId('convert-dpi')).toHaveValue('800');
+});
+
+test('with no game the dashboard has no convert link', async ({ page }) => {
+  await withSettings(page, { gameId: null });
+  await page.goto(URL);
+  await expect(page.getByTestId('finder-yours')).toBeVisible();
+  await expect(page.getByTestId('finder-convert')).toHaveCount(0);
+});

@@ -264,13 +264,18 @@ describe('dashboard view', () => {
     ...over,
   });
 
+  it('your sens carries the game id and dpi for a link into the converter, null without a game', () => {
+    expect(dashboardView(settingsAt({ gameId: 'valorant', dpi: 1600, cm360: 34 }), [], null, NOW).yours).toMatchObject({ gameId: 'valorant', dpi: 1600 });
+    expect(dashboardView(settingsAt({ gameId: null, dpi: 800, cm360: 34 }), [], null, NOW).yours).toMatchObject({ gameId: null, dpi: 800 });
+  });
+
   it('no sessions: no estimate, no points, no rows; your sens from settings', () => {
     const v = dashboardView(settingsAt({ gameId: 'valorant', dpi: 800, cm360: 34 }), [], null, NOW);
     expect(v.estimate).toBeNull();
     expect(v.points).toEqual([]);
     expect(v.rows).toEqual([]);
     expect(v.sessions).toBe(0);
-    expect(v.yours).toEqual({ cm360: '34.0', game: 'Valorant', inGame: fmtSens(sensFromCm360(VALORANT, 34, 800)), raw: null });
+    expect(v.yours).toEqual({ cm360: '34.0', game: 'Valorant', inGame: fmtSens(sensFromCm360(VALORANT, 34, 800)), raw: null, gameId: 'valorant', dpi: 800 });
   });
 
   it('three sessions of the key: a point each from its stored result, the estimate from the newest, rows newest first with dates', () => {

@@ -234,7 +234,7 @@ test('a run saved and home again: the strip counts it', async ({ page }) => {
   await expect(page.getByTestId('week-bests')).toHaveText('1');
 });
 
-// The cards: the drills, then the tools (the finder and custom), each over its still.
+// The cards: the drills, then the tools (the finder, custom and convert). The drills, finder and custom wear a still; convert has none.
 
 const CARDS = '[data-testid="drill-card"], [data-testid="finder-card"], [data-testid="custom-card"]';
 const finderCard = (page: Page) => page.getByTestId('finder-card');
@@ -276,11 +276,27 @@ async function storeFinder(page: Page, sessions: readonly FinderSession[]): Prom
   );
 }
 
-test('home: drills then tools, each card with its still', async ({ page }) => {
+test('the convert card shows cm/360 and the in-game sens and opens /convert', async ({ page }) => {
+  await page.addInitScript(([key, v]) => localStorage.setItem(key, v), [SETTINGS_KEY, JSON.stringify({ ...DEFAULT_SETTINGS, gameId: 'valorant', cm360: 34 })] as const);
+  await page.goto('/');
+  const card = page.getByTestId('convert-card');
+  await expect(card.getByRole('heading', { level: 3 })).toHaveText('convert');
+  await expect(page.getByTestId('convert-card-cm360')).toHaveText('34.0');
+  await expect(page.getByTestId('convert-card-ingame')).toHaveText(inGameSens({ gameId: 'valorant', dpi: 800, cm360: 34 }, 34)!);
+  await expect(card).toContainText('Valorant');
+  await noSentences(page, 'convert-card');
+  await card.getByRole('link', { name: 'open' }).click();
+  await expect(page).toHaveURL('/convert');
+});
+
+test('home: drills then tools; each drill, finder and custom card with its still', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByTestId('drill-card')).toHaveCount(5);
   await expect(finderCard(page)).toBeVisible();
   await expect(customCard(page)).toBeVisible();
+  // The convert card has no still: nothing set, and nothing drawn behind it.
+  await expect(page.getByTestId('convert-card')).toBeVisible();
+  expect(await page.getByTestId('convert-card').evaluate((e) => [getComputedStyle(e).getPropertyValue('--still').trim(), getComputedStyle(e, '::before').backgroundImage])).toEqual(['', 'none']);
   await expect(page.getByRole('heading', { level: 2 })).toHaveText(['drills', 'tools']);
   // The length bar sits on the drills line.
   await expect(page.locator('.home-line').first().getByRole('group', { name: 'duration' })).toBeVisible();

@@ -27,3 +27,14 @@ export function navShown(path: string): boolean {
 export function footerShown(path: string): boolean {
   return !(under(path, '/play') || under(path, '/check') || under(path, '/dev'));
 }
+
+export interface FooterLink {
+  href: '/convert' | '/privacy';
+  label: 'convert' | 'privacy';
+}
+
+/** The footer's links, in order. */
+export const FOOTER_LINKS: readonly FooterLink[] = [
+  { href: '/convert', label: 'convert' },
+  { href: '/privacy', label: 'privacy' },
+];

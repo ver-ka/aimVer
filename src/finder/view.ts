@@ -334,8 +334,8 @@ export interface SessionRowView {
 }
 
 export interface FinderDashboardView {
-  /** The settings: cm/360, game, in-game sens, and the last lock's raw mark (null before one). */
-  yours: { cm360: string; game: string; inGame: string | null; raw: 'raw on' | 'raw off' | null };
+  /** The settings: cm/360, game, in-game sens, and the last lock's raw mark (null before one); the game's id and the mouse's dpi for a link into the converter. */
+  yours: { cm360: string; game: string; inGame: string | null; raw: 'raw on' | 'raw off' | null; gameId: string | null; dpi: number };
   /**
    * The current estimate: the newest pooled session's stored result. `range` is the 80% range for found
    * and flat, and for an edge the tested end it lies past (open on that side). Null with none.
@@ -404,7 +404,7 @@ export function dashboardView(settings: Settings, sessions: readonly FinderSessi
     });
   });
   return {
-    yours: { cm360: fmtCm(ctx.cm360), game: gameLabel(ctx.gameId), inGame: inGameSens(ctx, ctx.cm360), raw: raw === null ? null : raw ? 'raw on' : 'raw off' },
+    yours: { cm360: fmtCm(ctx.cm360), game: gameLabel(ctx.gameId), inGame: inGameSens(ctx, ctx.cm360), raw: raw === null ? null : raw ? 'raw on' : 'raw off', gameId: ctx.gameId, dpi: ctx.dpi },
     estimate,
     points,
     rows: rows.reverse(),

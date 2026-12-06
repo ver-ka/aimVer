@@ -23,7 +23,7 @@
 @media (prefers-reduced-motion: reduce) { .nav .modebtn svg { transition: none; } }
 .nav .ac-menu button { display: flex; align-items: center; gap: 8px; width: 100%; }
 /* the site footer; the plain .foot is the custom editor's button row */
-footer.foot { display: block; margin-top: 40px; padding: 18px 22px 28px; text-align: center; font-size: 13px; line-height: 1; }
+footer.foot { display: flex; justify-content: center; gap: 22px; margin-top: 40px; padding: 18px 22px 28px; text-align: center; font-size: 13px; line-height: 1; }
 footer.foot a { color: var(--dim); text-decoration: none; }
 footer.foot a:hover, footer.foot a:focus-visible, footer.foot a.on { color: var(--fg); }
 .lb-prev, .lb-next { display: inline-grid; place-items: center; }
@@ -82,8 +82,8 @@ body > main.page { flex: 1 0 auto; width: 100%; }
 .mode .u { color: var(--card-dim); font-size: 12px; }
 .mode .go { margin-top: 16px; display: inline-block; border: 1px solid var(--line); border-radius: 6px; padding: 5px 12px; color: var(--fg); text-decoration: none; }
 .mode .go:hover { border-color: var(--dim); color: var(--hi); }
-/* the tools: the finder and custom cards, two to the row, their figures side by side */
-.tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+/* the tools: the finder, custom and convert cards, three to the row, their figures side by side */
+.tools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .tool { display: flex; flex-direction: column; }
 .tool .go { align-self: flex-start; margin-top: auto; }
 .tool-stats { display: flex; flex-wrap: wrap; gap: 8px 40px; margin: 0 0 16px; }
@@ -477,6 +477,8 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .fd-big { display: block; margin-top: 2px; font-size: 64px; line-height: 1; font-weight: 500; color: var(--hi); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .fd-game { display: flex; gap: 14px; align-items: baseline; margin-top: 10px; color: var(--fg); font-size: 16px; }
 .fd-sens { color: var(--orange); font-variant-numeric: tabular-nums; }
+.fd-convert { color: var(--dim); text-decoration: none; font-size: 13px; }
+.fd-convert:hover, .fd-convert:focus-visible { color: var(--fg); }
 .fd-side { font-size: 15px; font-weight: 400; color: var(--yellow); }
 .fd-ctl { display: flex; flex-wrap: wrap; gap: 16px 24px; align-items: center; }
 .fd .rv-restart:disabled { opacity: 0.5; cursor: default; }

@@ -1,8 +1,10 @@
 'use client';
 
+import Link from 'next/link';
 import type { ReactElement } from 'react';
 import type { FinderDashboardView, SessionRowView } from '../../finder';
 import { DASH } from '../components/dash';
+import { convertHref } from '../convert/logic';
 import { EstimateGraph } from './EstimateGraph';
 import { Range, Reset } from './views';
 
@@ -97,6 +99,11 @@ export function FinderDashboard(p: { view: FinderDashboardView | null; ready: bo
                 <span className="fd-sens" data-testid="finder-game-sens">
                   {v.yours.inGame}
                 </span>
+              )}
+              {v?.yours.inGame && v.yours.gameId && (
+                <Link className="fd-convert" data-testid="finder-convert" href={convertHref({ game: v.yours.gameId, sens: v.yours.inGame, dpi: String(v.yours.dpi) })}>
+                  convert
+                </Link>
               )}
             </span>
             {v?.yours.raw && (

@@ -11,6 +11,8 @@ import { updateSettings, useSettings } from './components/useSettings';
 import { WeekStrip } from './components/WeekStrip';
 import { usePresets } from './custom/components/usePresets';
 import { listedPresets } from './custom/logic';
+import { ConvertCard } from './home/ConvertCard';
+import { convertCardView } from './home/convert';
 import { CustomCard } from './home/CustomCard';
 import { finderCardView } from './home/finder';
 import { FinderCard } from './home/FinderCard';
@@ -60,6 +62,7 @@ export default function Home() {
   // Signed in and ranked only; filled in when read, never waited on.
   const rows = useBestRows();
   const ranks = rows && durationMs !== undefined ? ranksAt(rows, durationMs) : null;
+  const convertView = useMemo(() => (s ? convertCardView(s) : null), [s]);
   const finderView = useMemo(() => (finder && s ? finderCardView(finder, s) : null), [finder, s]);
 
   return (
@@ -96,6 +99,7 @@ export default function Home() {
         <div className="tools">
           <FinderCard view={finderView} />
           <CustomCard presets={presets ? listedPresets(presets).length : null} playlists={playlists} />
+          <ConvertCard view={convertView} />
         </div>
       </section>
     </main>

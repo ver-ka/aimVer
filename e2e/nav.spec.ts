@@ -18,6 +18,7 @@ test('the navbar: mark home, history, leaderboard, settings, then the account en
 test('the footer links privacy in the server HTML of home, and not on play pages', async ({ page }) => {
   const html = await (await page.request.get('/')).text();
   expect(html).toContain('data-testid="footer"');
+  expect(html).toContain('href="/convert"');
   expect(html).toContain('href="/privacy"');
   for (const path of ['/play/gridshot', '/check']) {
     await page.goto(path);
@@ -54,11 +55,18 @@ test('on a page shorter than the screen the footer sits at its foot; on a longer
   expect(foot.y).toBeGreaterThanOrEqual(text.y + text.height);
 });
 
-test('the footer link is current on privacy only', async ({ page }) => {
+test('the footer links convert then privacy, each current on its own page', async ({ page }) => {
+  const link = (name: string) => page.getByTestId('footer').getByRole('link', { name, exact: true });
   await page.goto('/privacy');
-  await expect(page.getByTestId('footer').getByRole('link', { name: 'privacy' })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByTestId('footer').getByRole('link')).toHaveText(['convert', 'privacy']);
+  await expect(link('privacy')).toHaveAttribute('aria-current', 'page');
+  await expect(link('convert')).not.toHaveAttribute('aria-current');
+  await page.goto('/convert');
+  await expect(link('convert')).toHaveAttribute('aria-current', 'page');
+  await expect(link('privacy')).not.toHaveAttribute('aria-current');
   await page.goto('/');
-  await expect(page.getByTestId('footer').getByRole('link', { name: 'privacy' })).not.toHaveAttribute('aria-current');
+  await expect(link('convert')).not.toHaveAttribute('aria-current');
+  await expect(link('privacy')).not.toHaveAttribute('aria-current');
 });
 
 test('the account menu: account and sign out with its icon, no privacy', async ({ page }) => {

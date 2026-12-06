@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { footerShown, NAV_LINKS, navActive, navShown } from './chrome';
+import { FOOTER_LINKS, footerShown, NAV_LINKS, navActive, navShown } from './chrome';
 
 describe('chrome', () => {
   it('lists history, leaderboard and settings', () => {
     expect(NAV_LINKS.map((l) => l.label)).toEqual(['history', 'leaderboard', 'settings']);
+  });
+
+  it('lists convert then privacy in the footer', () => {
+    expect(FOOTER_LINKS.map((l) => l.label)).toEqual(['convert', 'privacy']);
+    expect(FOOTER_LINKS.map((l) => l.href)).toEqual(['/convert', '/privacy']);
   });
 
   it('marks a link active on its page and the pages under it', () => {

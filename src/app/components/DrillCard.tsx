@@ -8,9 +8,10 @@ import { DASH } from './dash';
 /** Each drill's colour, as the home cards and the boards wear it. */
 export const DRILL_COLOR: Record<DrillId, string> = { gridshot: 'var(--green)', flicks: 'var(--blue)', precision: 'var(--yellow)', tracking: 'var(--purple)', clusters: 'var(--cyan)' };
 
-/** A home card's own custom properties: its colour and its still (a CSS background, so it never holds up first paint). */
-export function cardStyle(colour: string, still: StaticImageData): React.CSSProperties {
-  return { '--c': colour, '--still': `url(${still.src})` } as React.CSSProperties;
+/** A home card's own custom properties: its colour and its still (a CSS background, so it never holds up first paint); a card with no still sets none. */
+export function cardStyle(colour: string, still?: StaticImageData): React.CSSProperties {
+  const vars: Record<string, string> = still ? { '--c': colour, '--still': `url(${still.src})` } : { '--c': colour };
+  return vars as React.CSSProperties;
 }
 
 /**
