@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 import type { Backend, BestRow, ProfileInitial, ProfilePage, RecentRow, Res, SeriesPoint } from '../../../account/backend';
 import type { Board } from '../../../account/boards';
-import { loadBackend } from '../../../account/client';
+import { loadBackend, sessionMaybeHeld } from '../../../account/client';
 import { HANDLE_RE, normaliseHandle } from '../../../account/handle';
 import { useAccount, useSessionKnown } from '../../components/useAccount';
 import { formatCm360 } from '../../settings/logic';
@@ -158,9 +158,10 @@ export function ProfileClient({ handle, initial = null }: { handle: string; init
 
   // Over the server's first paint, whether this is the owner's own page, decided once, from the session
   // (read from storage, with no network read: the account's profile comes later). The reads wait for it,
-  // so they are made once; the backend's reads wait on the same session read anyway.
+  // so they are made once; the backend's reads wait on the same session read anyway. With no session
+  // stored (signed out for sure) it is known at once: no one's own page.
   const session = useSessionKnown();
-  const [own, setOwn] = useState<boolean | undefined>(undefined);
+  const [own, setOwn] = useState<boolean | undefined>(() => (shown !== null && !sessionMaybeHeld() ? false : undefined));
   if (shown !== null && own === undefined && session !== undefined) setOwn(session !== null && session.id === shown.page.profile.id);
   /** What the next load reads: over the first paint once its owner is known, else everything. */
   const plan = tries > 0 || shown === null ? 'all' : own === undefined ? 'wait' : own ? 'own' : 'over';

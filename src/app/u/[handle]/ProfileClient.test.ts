@@ -6,9 +6,10 @@ import type { BestRow, ProfileInitial, RecentRow } from '../../../account/backen
 import type { Board } from '../../../account/boards';
 
 // The account store: the account (its profile a network read) and the session (read from storage,
-// sooner), each pushed to the page as it changes, as useAccount.ts does. Signed out by default.
-const reads = vi.hoisted(() => ({ backend: null as unknown, account: { state: 'out' } as unknown, session: null as unknown, listeners: new Set<() => void>() }));
-vi.mock('../../../account/client', () => ({ loadBackend: async () => reads.backend }));
+// sooner), each pushed to the page as it changes, as useAccount.ts does; and whether a session may be
+// stored at all (false: signed out for sure). Signed out by default.
+const reads = vi.hoisted(() => ({ backend: null as unknown, account: { state: 'out' } as unknown, session: null as unknown, held: true, listeners: new Set<() => void>() }));
+vi.mock('../../../account/client', () => ({ loadBackend: async () => reads.backend, sessionMaybeHeld: () => reads.held }));
 vi.mock('../../components/useAccount', async () => {
   const { useSyncExternalStore } = await import('react');
   const subscribe = (l: () => void) => {
@@ -55,6 +56,7 @@ afterEach(() => {
   host = null;
   reads.account = { state: 'out' };
   reads.session = null;
+  reads.held = true;
 });
 
 /** The account store answers (the session, then the account), and the page hears it. */
@@ -178,6 +180,18 @@ describe('the profile reads over the first paint', () => {
     await d.answer('recent', [played(best.board)]);
     expect(byId(el, 'best-gridshot-30000')?.textContent).toContain('9100');
     expect(d.calls).toHaveLength(5);
+  });
+
+  it('signed out for sure (no session stored), the reads start at once, before the session is read', async () => {
+    const d = deferred();
+    reads.backend = d.backend;
+    reads.account = { state: 'loading' };
+    reads.session = undefined;
+    reads.held = false;
+    await render();
+    expect(d.names()).toEqual(['activity', 'recent', 'series']);
+    await known({ session: null, account: { state: 'out' } });
+    expect(d.names()).toEqual(['activity', 'recent', 'series']);
   });
 
   it('another player\'s page, signed in, reads activity, recent and the graph once, and nothing again when the account answers', async () => {
