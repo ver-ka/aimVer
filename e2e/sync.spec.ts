@@ -323,6 +323,11 @@ test.describe('signed in', () => {
   });
 
   test('the result never waits', async ({ page }) => {
+    // Every backend call takes 5 s here and the queue sends one job at a time: a submit queued behind
+    // a card and a settings doc (10 s each: the session read, then the call) and then its own 10 s
+    // lands at 30 s or more. The board waits up to 40 s below, after about 10 s of setup and play, so
+    // the test's limit is that wait and the setup, not the default 30 s.
+    test.setTimeout(60_000);
     await storeSettings(page);
     await useFake(page, signedIn('player'));
     await page.goto(PLAY);
