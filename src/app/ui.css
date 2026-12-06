@@ -1056,8 +1056,11 @@ td.lb-date { color: var(--fg); }
 .ss-top .lb-links { font-size: 14px; }
 .ss-month { padding: 20px 24px; background: var(--bg2); border-radius: 10px; }
 .ss-h { margin: 0 0 12px; font-size: 18px; font-weight: 500; color: var(--hi); }
-.ss-boards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 32px; }
-.ss-board { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: baseline; gap: 12px; font-size: 14px; }
+/* A month's boards in two columns of label and places. Each board takes its column's two tracks
+   (subgrid), so the labels of a column share one width, that of its longest label (`clusters 150
+   kills`): every label stays on its line, clear of the places beside it. */
+.ss-boards { display: grid; grid-template-columns: repeat(2, max-content minmax(0, 1fr)); gap: 10px 32px; }
+.ss-board { display: grid; grid-column: span 2; grid-template-columns: subgrid; align-items: baseline; column-gap: 12px; font-size: 14px; }
 .ss-label { color: var(--dim); white-space: nowrap; }
 .ss-places { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 0; list-style: none; min-width: 0; }
 .ss-places li { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
@@ -1081,7 +1084,7 @@ td.lb-date { color: var(--fg); }
   .lb-switch > a { padding: 4px 5px; }
   /* the pinned row keeps the handle and its share: no avatar */
   .ss-month { padding: 16px; }
-  .ss-boards { grid-template-columns: minmax(0, 1fr); }
+  .ss-boards { grid-template-columns: max-content minmax(0, 1fr); }
   .lb-pin .av { display: none; }
   .lb-top { font-size: 12px; }
   .lb-table { font-size: 13px; }

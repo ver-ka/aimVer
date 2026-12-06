@@ -535,6 +535,57 @@ test.describe('past seasons', () => {
     await noSentences(page, 'seasons');
   });
 
+  // Each board's label keeps to its own column: whole, on one line, clear of the places beside it.
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+  ] as const) {
+    test(`at ${width} every board label keeps to its column, clear of its places`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await useFake(page, withJanuaryRuns(fixtureState(FIXTURE_NOW)));
+      await page.clock.setFixedTime(SEASONS_NOW);
+      await page.goto('/leaderboards/seasons');
+      await expect(page.getByTestId('season')).toHaveCount(2);
+      const months = await page.getByTestId('season').evaluateAll((els) =>
+        els.map((month) =>
+          [...month.querySelectorAll('[data-testid="season-board"]')].map((board) => {
+            const box = (r: DOMRect) => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom });
+            const label = board.querySelector('.ss-label')!;
+            // The text's own extent, not its cell's.
+            const range = document.createRange();
+            range.selectNodeContents(label);
+            return {
+              label: label.textContent ?? '',
+              text: box(range.getBoundingClientRect()),
+              lines: range.getClientRects().length,
+              clipped: label.scrollWidth > label.clientWidth,
+              cell: box(label.getBoundingClientRect()),
+              places: box(board.querySelector('.ss-places')!.getBoundingClientRect()),
+              board: box(board.getBoundingClientRect()),
+              width: document.documentElement.clientWidth,
+            };
+          }),
+        ),
+      );
+      const all = months.flat();
+      // Not vacuous: December's boards, clusters' label the longest of them.
+      expect(months[1].length).toBe(BOARDS.length);
+      expect(all.map((b) => b.label)).toContain('clusters 150 kills');
+      for (const b of all) {
+        expect(b.lines, `${b.label} wraps`).toBe(1);
+        expect(b.clipped, `${b.label} overflows its column`).toBe(false);
+        expect(b.text.right <= b.cell.right + 0.5, `${b.label} runs past its column`).toBe(true);
+        expect(b.text.right <= b.places.left + 0.5, `${b.label} runs into its places`).toBe(true);
+        expect(b.text.left >= b.board.left - 0.5 && b.board.right <= b.width, `${b.label} is off its board or the screen`).toBe(true);
+      }
+      // In a month every board's places start at one edge per column: its labels' column fits the longest.
+      for (const boards of months) {
+        const columns = width === 1440 ? Math.min(2, boards.length) : 1;
+        expect(new Set(boards.map((b) => Math.round(b.places.left))).size).toBe(columns);
+      }
+    });
+  }
+
   test('a read that fails says so in place, and retries', async ({ page }) => {
     await useFake(page, { ...fixtureState(FIXTURE_NOW), failing: ['seasons'] });
     await open(page, '/leaderboards/seasons');
