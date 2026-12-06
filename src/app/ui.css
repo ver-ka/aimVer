@@ -1179,3 +1179,8 @@ td.lb-date { color: var(--fg); }
   .cv-n { font-size: 32px; }
   .cv-table td { padding: 9px 6px; }
 }
+
+/* The start cue under the HUD's numbers where the view is too narrow to keep it beside them (390 px). */
+@media (max-width: 520px) {
+  .start-cue-box { transform: translateY(44px); }
+}

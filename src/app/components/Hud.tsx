@@ -155,7 +155,7 @@ export function StartCue({
   visible: boolean;
 }) {
   return (
-    <div style={{ ...cueBox, display: visible ? 'flex' : 'none' }}>
+    <div className="start-cue-box" style={{ ...cueBox, display: visible ? 'flex' : 'none' }}>
       <b ref={cue} data-testid="start-cue" style={countdown ? countdownCue : shootCue} />
       {note && <b ref={note} data-testid="start-note" style={noteCue} />}
     </div>

@@ -780,3 +780,30 @@ test('esc while waiting returns to the overlay and saves nothing; a later esc go
   await page.keyboard.press('Escape');
   await expect(page).toHaveURL(/\/$/);
 });
+
+// The start cue sits at the top centre, clear of the HUD's numbers at the left, at a phone's width too.
+for (const [width, height] of [
+  [1440, 900],
+  [390, 844],
+] as const) {
+  test(`the start cue clears the HUD at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto(URL);
+    await startRun(page);
+    await expect(page.getByTestId('start-cue')).toHaveText('shoot');
+    const read = await page.evaluate(() => {
+      const rect = (e: Element) => e.getBoundingClientRect().toJSON() as { left: number; right: number; top: number; bottom: number };
+      return {
+        cue: rect(document.querySelector('[data-testid="start-cue"]')!),
+        hud: [...document.querySelectorAll('[data-testid="hud"] > div')].map(rect),
+        width: document.documentElement.clientWidth,
+      };
+    });
+    expect(read.hud.length).toBeGreaterThan(1);
+    for (const h of read.hud) {
+      const apart = read.cue.right <= h.left || h.right <= read.cue.left || read.cue.bottom <= h.top || h.bottom <= read.cue.top;
+      expect(apart, `the cue overlaps a HUD number (${JSON.stringify([read.cue, h])})`).toBe(true);
+    }
+    expect(read.cue.left >= 0 && read.cue.right <= read.width).toBe(true);
+  });
+}
