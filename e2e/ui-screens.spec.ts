@@ -2,16 +2,20 @@ import { expect, test, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { FIXTURE_NOW, fixtureState } from '../src/account/fake/fixtures';
-import { counted, ranked, type FakeState } from '../src/account/fake/state';
+import { counted, ranked, seasonStandings, type FakeState } from '../src/account/fake/state';
 import { periodStart } from '../src/account/periods';
 import { sessionRecord, type FinderEstimate } from '../src/finder';
 import { BUILTIN_PRESETS } from '../src/preset';
 import { DEFAULT_SETTINGS, PRESETS_KEY, type FinderSession, type Settings } from '../src/store';
 import { newPreset } from '../src/app/custom/logic';
 import { DARK_THEME_KEY, LIGHT_THEME_KEY, MODE_KEY, themeAttr } from '../src/app/mode';
-import { asPlayer, drawnImage, signedIn, useFake } from './account';
+import { resolveParams, type RunConfig } from '../src/sim';
+import { TICKETS_KEY } from '../src/sync/tickets';
+import { SEASONS_NOW, asPlayer, drawnImage, signedIn, useFake, withJanuaryRuns } from './account';
 import { PLAYERS, URL as FINDER_URL, drive, scriptSession, withSettings } from './finder-script';
-import { THEMES } from './helpers';
+import { THEMES, playScript } from './helpers';
+import { K, microEvs, scriptFor } from './scripts';
+import { profileSeasons } from '../src/app/u/logic';
 import { openHistory, playlistWithLogs, runWithLog, seedHistory, summary } from './history-seed';
 
 // Screenshots of every page for the design critique, not assertions: skipped unless SCREENS names the
@@ -396,4 +400,163 @@ test('not found', async ({ page }) => {
   await page.goto('/no-such-page');
   await expect(page.getByTestId('not-found')).toBeVisible();
   await shoot(page, 'notfound-default');
+});
+
+// Quick wins: the converter, past seasons, a profile with seasons, the result's share and unranked
+// labels, the ranking cue, the settings pickers, home at a mid width, and the themed pages.
+
+test('convert linked', async ({ page }) => {
+  await page.goto('/convert?game=cs2&sens=1.2&dpi=400');
+  await expect(page.getByTestId('convert-cm360')).toHaveText('86.6');
+  await shoot(page, 'convert-linked');
+});
+
+test('convert bad', async ({ page }) => {
+  await page.goto('/convert?game=cs2&sens=abc&dpi=400');
+  await expect(page.getByTestId('convert-cm360')).toHaveText('-');
+  await shoot(page, 'convert-bad');
+});
+
+test('past seasons', async ({ page }) => {
+  await useFake(page, base());
+  await openAt(page, '/leaderboards/seasons');
+  await expect(page.locator('.state-empty')).toHaveText('no seasons');
+  await shoot(page, 'seasons-empty');
+});
+
+test('past seasons filled', async ({ page }) => {
+  await useFake(page, withJanuaryRuns(base()));
+  await page.clock.setFixedTime(SEASONS_NOW);
+  await page.goto('/leaderboards/seasons');
+  await expect(page.getByTestId('season')).toHaveCount(2);
+  await shoot(page, 'seasons-filled');
+});
+
+test('profile with seasons', async ({ page }) => {
+  const state = withJanuaryRuns(base());
+  const rows = seasonStandings(state, Date.parse(SEASONS_NOW)).map((r) => {
+    const p = state.profiles.find((x) => x.id === r.userId)!;
+    return { month: r.month, board: r.board, rank: r.rank, userId: r.userId, handle: p.handle, avatarUrl: p.avatarUrl, score: r.score };
+  });
+  const who = state.profiles.find((p) => profileSeasons(rows, p.id).length > 1)!;
+  await useFake(page, state);
+  await page.clock.setFixedTime(SEASONS_NOW);
+  await page.goto(`/u/${who.handle}`);
+  await expect(page.getByTestId('profile-seasons')).toBeVisible();
+  await expect(page.getByTestId('heatmap-readout')).toBeVisible();
+  await shoot(page, 'profile-seasons');
+});
+
+test('settings display with the pickers', async ({ page }) => {
+  await page.goto('/settings?tab=display');
+  await expect(page.getByTestId('display-dark-theme-ice')).toBeVisible();
+  await page.getByTestId('display-dark-theme-ember').click();
+  await page.getByTestId('display-light-theme-paper').click();
+  await shoot(page, 'settings-display-pickers');
+});
+
+test('home at 1024', async ({ page }) => {
+  await useFake(page, asPlayer(base(), 'demo'));
+  await withSettings(page, valorant);
+  await openAt(page, '/');
+  await expect(page.getByTestId('rank-gridshot')).toBeVisible();
+  await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
+  for (const mode of MODES) {
+    await showMode(page, mode);
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await settle(page);
+    await page.screenshot({ path: path.join(DIR!, mode === 'dark' ? 'home-1024.png' : 'light/home-1024.png'), fullPage: true });
+  }
+});
+
+/** Home and past seasons in ember (dark) and paper (light), the palette button closed and open, at both widths: `<SCREENS>/themes/<page>-<theme>-<width>[-palette].png`. */
+for (const t of THEMES.filter((x) => x.theme === 'ember' || x.theme === 'paper')) {
+  for (const [name, url] of [['home', '/'], ['seasons', '/leaderboards/seasons']] as const) {
+    test(`${name} in ${t.theme}`, async ({ page }) => {
+      fs.mkdirSync(path.join(DIR!, 'themes'), { recursive: true });
+      await useFake(page, withJanuaryRuns(asPlayer(base(), 'demo')));
+      await page.addInitScript(
+        ([mode, dk, lk, theme, modeKey]) => {
+          localStorage.setItem(modeKey, mode);
+          localStorage.setItem(mode === 'dark' ? dk : lk, theme);
+        },
+        [t.mode, DARK_THEME_KEY, LIGHT_THEME_KEY, t.theme, MODE_KEY] as const,
+      );
+      await page.clock.setFixedTime(SEASONS_NOW);
+      await page.goto(url);
+      await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
+      if (name === 'seasons') await expect(page.getByTestId('season')).toHaveCount(2);
+      else await expect(page.getByTestId('rank-gridshot')).toBeVisible();
+      for (const [w, h] of WIDTHS) {
+        await page.setViewportSize({ width: w, height: h });
+        await settle(page);
+        await page.screenshot({ path: path.join(DIR!, 'themes', `${name}-${t.theme}-${w}.png`), fullPage: true });
+        await page.getByTestId('footer-theme').click();
+        await expect(page.getByTestId('theme-pop')).toBeVisible();
+        await page.getByTestId('theme-pop').scrollIntoViewIfNeeded();
+        await page.screenshot({ path: path.join(DIR!, 'themes', `${name}-${t.theme}-${w}-palette.png`) });
+        await page.keyboard.press('Escape');
+      }
+    });
+  }
+}
+
+// The play stage and the result, on the fake's tickets: a ranked run's `share`, a start waiting for its
+// ticket (`ranking…`), and a run that played unranked.
+
+const RUN_MS = 15000;
+
+async function storeRunSettings(page: Page): Promise<void> {
+  const value = JSON.stringify({ ...DEFAULT_SETTINGS, durationMs: RUN_MS, start: 'countdown' });
+  await page.addInitScript(([key, v]) => {
+    if (localStorage.getItem(key) === null) localStorage.setItem(key, v);
+  }, ['aimver.settings.v1', value] as const);
+}
+
+test('result with share', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'share', { value: undefined, configurable: true }));
+  await storeRunSettings(page);
+  await useFake(page, signedIn('player'));
+  await page.goto('/play/gridshot?e2e=1');
+  const handle = await page.waitForFunction(
+    (key) => {
+      const pool = JSON.parse(localStorage.getItem(key) ?? 'null') as { tickets: { ticket: { seed: number } }[] } | null;
+      return pool && pool.tickets.length > 0 ? pool.tickets[0].ticket.seed : null;
+    },
+    TICKETS_KEY,
+    { timeout: 15000 },
+  );
+  const seed = (await handle.jsonValue()) as number;
+  const cfg: RunConfig = { drill: 'gridshot', seed, durationMs: RUN_MS, degPerCount: K, params: resolveParams('gridshot') };
+  await page.evaluate(() => window.__aimverFake!.advance(20000));
+  await playScript(page, microEvs(scriptFor(cfg).evs), RUN_MS);
+  await expect(page.getByTestId('result-board')).toHaveText(/^#1/, { timeout: 15000 });
+  await expect(page.getByTestId('result-share')).toHaveText('share');
+  await shoot(page, 'result-share');
+});
+
+for (const [w, h] of WIDTHS) {
+  test(`play stage ranking cue at ${w}`, async ({ page }) => {
+    await page.setViewportSize({ width: w, height: h });
+    await storeRunSettings(page);
+    await useFake(page, { ...signedIn('player'), ticketsHeld: true });
+    await page.goto('/play/gridshot?e2e=1');
+    await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
+    await expect(page.getByText('click to start')).toBeVisible();
+    await page.waitForFunction(() => window.__aimverFake!.get().mints.length === 1);
+    await page.evaluate(() => (document.querySelector('[data-testid="overlay"]') as HTMLElement).click());
+    await expect(page.getByTestId('start-cue')).toHaveText('ranking…');
+    await page.screenshot({ path: path.join(DIR!, `play-ranking-${w}.png`) });
+  });
+}
+
+test('result unranked', async ({ page }) => {
+  await storeRunSettings(page);
+  await useFake(page, { ...signedIn('player'), ticketsHeld: true });
+  await page.goto('/play/gridshot?e2e=1');
+  await page.waitForFunction(() => window.__aimverFake?.get().mints.length === 1);
+  const cfg: RunConfig = { drill: 'gridshot', seed: 1, durationMs: RUN_MS, degPerCount: K, params: resolveParams('gridshot') };
+  await playScript(page, microEvs(scriptFor(cfg).evs), RUN_MS);
+  await expect(page.getByTestId('result-board')).toHaveText('unranked');
+  await shoot(page, 'result-unranked');
 });
