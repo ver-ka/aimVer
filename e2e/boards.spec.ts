@@ -163,6 +163,25 @@ test.describe('boards', () => {
     await expect(board).not.toHaveAttribute('inert');
   });
 
+  test('this month: its tab, its URL and its players', async ({ page }) => {
+    const state = fixtureState(FIXTURE_NOW);
+    const month = standings(state, grid30, 'month');
+    // Not vacuous: the month holds players, and not those of all time or of the week.
+    expect(month.length).toBeGreaterThan(3);
+    expect(month.length).toBeLessThan(standings(state, grid30, 'week').length);
+    await useFake(page, state);
+    await open(page, '/leaderboards/gridshot/30');
+    const periods = boards(page).getByRole('group', { name: 'period' });
+    await expect(periods.getByRole('link')).toHaveText(['all time', 'this month', 'this week', 'today']);
+
+    await periods.getByRole('link', { name: 'this month' }).click();
+    await expect(page).toHaveURL(/\/leaderboards\/gridshot\/30\?period=month$/);
+    await expect(periods.getByRole('link', { name: 'this month' })).toHaveAttribute('aria-current', 'page');
+    await expect(rows(page)).toHaveCount(Math.min(month.length, 100));
+    const first = month.slice(0, 5).map((r) => handleOf(state, r.userId));
+    expect((await rows(page).locator('.lb-handle').allInnerTexts()).slice(0, first.length)).toEqual(first);
+  });
+
   test('an unknown period is all time', async ({ page }) => {
     await useFake(page, fixtureState(FIXTURE_NOW));
     await open(page, '/leaderboards/gridshot/30?period=bogus');

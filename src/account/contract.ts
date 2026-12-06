@@ -9,7 +9,7 @@ import { overlapCursor, type Backend, type Doc, type Page, type Res } from './ba
 import { DOCS_BYTES_MAX, DOC_BYTES_MAX, RUNS_MAX, RUN_MS_MAX } from './fake/limits';
 import { PAGE_SIZE, type Board } from './boards';
 import { gunzipCapped, gzip } from './gzip';
-import { periodStart } from './periods';
+import { PERIODS, periodStart } from './periods';
 import { ORIGINAL_BYTES_MAX } from './bannerUpload';
 import { HOLD_OVER_TOP } from './plausibility';
 import { humanRunUnder, jpegOf, pngOf, runCfg, summaryFor, webpOf, webpXOf } from './testing';
@@ -555,7 +555,7 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>, s
     check('boards read signed out, ranked from 1', async () => {
       const r = await rig();
       const b = r.backend;
-      for (const since of [null, periodStart('week', new Date()), periodStart('today', new Date())]) {
+      for (const since of PERIODS.map((p) => periodStart(p, new Date()))) {
         const { rows, total } = data(await b.board(GRID30, since, 1));
         expect(rows.length).toBeLessThanOrEqual(PAGE_SIZE);
         expect(total).toBeGreaterThanOrEqual(rows.length);

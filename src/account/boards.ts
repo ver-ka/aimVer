@@ -64,12 +64,18 @@ function compare(a: RankableRun, b: RankableRun): number {
   return a.runId < b.runId ? -1 : a.runId > b.runId ? 1 : 0;
 }
 
-/** One row per player: their best by (score desc, at asc, runId asc), ranked from 1 in that same order. Runs before `since` are left out; a run at `since` counts. */
-export function rankRuns(runs: readonly RankableRun[], since: string | null): RankedRun[] {
+/**
+ * One row per player: their best by (score desc, at asc, runId asc), ranked from 1 in that same order.
+ * Runs before `since` and runs at or after `until` are left out (a run at `since` counts); either end
+ * is open when null.
+ */
+export function rankRuns(runs: readonly RankableRun[], since: string | null, until: string | null = null): RankedRun[] {
   const sinceMs = since === null ? null : Date.parse(since);
+  const untilMs = until === null ? null : Date.parse(until);
   const best = new Map<string, RankableRun>();
   for (const r of runs) {
-    if (sinceMs !== null && Date.parse(r.at) < sinceMs) continue;
+    const at = Date.parse(r.at);
+    if ((sinceMs !== null && at < sinceMs) || (untilMs !== null && at >= untilMs)) continue;
     const cur = best.get(r.userId);
     if (!cur || compare(r, cur) < 0) best.set(r.userId, r);
   }

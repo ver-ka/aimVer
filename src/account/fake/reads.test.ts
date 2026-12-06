@@ -10,7 +10,7 @@ import { periodStart, utcDay } from '../periods';
 import { repairSocials } from '../socials';
 import { FakeBackend } from './backend';
 import { FIXTURE_NOW, fixtureState } from './fixtures';
-import type { FakeRun, FakeState } from './state';
+import { seasonStandings, type FakeRun, type FakeState } from './state';
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 
@@ -465,5 +465,52 @@ describe('fake profile reads', () => {
     const page = data(await b.board(GRID30, null, 1));
     expect(page.rows.find((r) => r.userId === demo.id)?.handle).toBe('renamed');
     expect(data(await b.run(demo.id, own.row.runId))?.handle).toBe('renamed');
+  });
+});
+
+describe('fake seasons', () => {
+  it('seasonStandings: the top 3 of each board in each finished month, by the board rule', () => {
+    const [a, b, c, d] = state.profiles.filter((p) => !p.banned).map((p) => p.id);
+    let n = 0;
+    const runOn = (userId: string, board: Board, score: number, at: string, flags: Partial<FakeRun> = {}): FakeRun => ({
+      ...unverifiedRun(userId, { id: `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`, at, score, drill: board.drill, durationMs: board.durationMs }),
+      verified: true,
+      ...flags,
+    });
+    const s: FakeState = {
+      ...state,
+      runs: [
+        // December on gridshot 30 s: a, d, b on the podium and c fourth; the runs that do not count would top it.
+        runOn(a, GRID30, 500, '2026-12-10T00:00:00.000Z'),
+        runOn(a, GRID30, 900, '2026-12-14T00:00:00.000Z', { verified: false }),
+        runOn(b, GRID30, 400, '2026-12-11T00:00:00.000Z'),
+        runOn(b, GRID30, 950, '2026-12-12T00:00:00.000Z', { held: true }),
+        runOn(c, GRID30, 300, '2026-12-13T00:00:00.000Z'),
+        runOn(c, GRID30, 990, '2026-12-13T01:00:00.000Z', { hidden: true }),
+        runOn(d, GRID30, 450, '2026-12-20T00:00:00.000Z'),
+        runOn(banned.id, GRID30, 999, '2026-12-15T00:00:00.000Z'),
+        // January: d's all-time best, and b.
+        runOn(d, GRID30, 2000, '2027-01-05T00:00:00.000Z'),
+        runOn(b, GRID30, 100, '2027-01-06T00:00:00.000Z'),
+        // A board with one player in December.
+        runOn(c, GRID60, 70, '2026-12-31T23:59:59.999Z'),
+        // Before the first season, and in the month not yet over: in no season.
+        runOn(a, GRID30, 5000, '2026-11-30T23:59:59.999Z'),
+        runOn(a, GRID30, 3000, '2027-02-01T00:00:00.000Z'),
+      ],
+    };
+    expect(seasonStandings(s, Date.parse('2027-02-02'))).toEqual([
+      { month: '2027-01', board: GRID30, rank: 1, userId: d, score: 2000 },
+      { month: '2027-01', board: GRID30, rank: 2, userId: b, score: 100 },
+      { month: '2026-12', board: GRID30, rank: 1, userId: a, score: 500 },
+      { month: '2026-12', board: GRID30, rank: 2, userId: d, score: 450 },
+      { month: '2026-12', board: GRID30, rank: 3, userId: b, score: 400 },
+      { month: '2026-12', board: GRID60, rank: 1, userId: c, score: 70 },
+    ]);
+    // A banned player never counts, whenever the ban came.
+    const later: FakeState = { ...s, profiles: s.profiles.map((p) => (p.id === a ? { ...p, banned: true } : p)) };
+    const dec30 = seasonStandings(later, Date.parse('2027-02-02')).filter((r) => r.month === '2026-12' && r.board.durationMs === GRID30.durationMs);
+    expect(dec30.map((r) => [r.rank, r.userId])).toEqual([[1, d], [2, b], [3, c]]);
+    expect(seasonStandings(s, Date.parse('2026-12-31T23:59:59.999Z'))).toEqual([]);
   });
 });

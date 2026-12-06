@@ -68,6 +68,7 @@ describe('ownTop', () => {
 
   it('is null on another period, under 20 players or past half', () => {
     expect(ownTop('week', 2, 20)).toBeNull();
+    expect(ownTop('month', 2, 20)).toBeNull();
     expect(ownTop('today', 2, 20)).toBeNull();
     expect(ownTop('all', 2, 19)).toBeNull();
     expect(ownTop('all', 15, 20)).toBeNull();

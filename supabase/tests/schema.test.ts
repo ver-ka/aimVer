@@ -59,6 +59,7 @@ const PUBLIC_READS = [
   'profile_recent(uuid)',
   'profile_series(uuid,text,integer)',
   'public_run(uuid,uuid)',
+  'season_podiums()',
   'private.log_readable(text)',
 ];
 const CLIENT_FUNCTIONS: Record<'anon' | 'authenticated', string[]> = { anon: PUBLIC_READS, authenticated: PUBLIC_READS };

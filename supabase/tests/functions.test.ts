@@ -39,6 +39,7 @@ const PUBLIC_CALLS = [
   [`select * from public.profile_series($1, 'gridshot', 30000)`, 'uid'],
   [`select public.public_run($1, $1)`, 'uid'],
   [`select private.log_readable('x/y.avl.gz')`],
+  [`select * from public.season_podiums()`],
 ] as const;
 
 /** The server's functions: the service role only (pre-flight N30). */
@@ -61,11 +62,13 @@ const INTERNAL_FUNCTIONS = [
   'banner_shown(uuid,text,boolean)',
   'banners()',
   'board_ranked(text,integer,timestamp with time zone)',
+  'board_window(text,integer,timestamp with time zone,timestamp with time zone)',
   'boards()',
   'capacity_full()',
   'counted(runs)',
   'on_board(text,integer)',
   'ranks_within(uuid,text,integer,integer)',
+  'season_podiums_at(timestamp with time zone)',
   'shown(uuid)',
 ];
 const SERVICE_FUNCTIONS = [
@@ -1025,14 +1028,17 @@ describe('functions', () => {
 
   it('a board read stays cheap with 20000 players', async () => {
     // Before the fix round the board rule called counted() per run and took about 4 s here.
+    // The runs fill the 12 seasons from 2026-12, the 7-day board is their last week and the podiums
+    // are read at the 12th season's end: every instant is named, so the guard measures the same work
+    // whatever the day it runs.
     await db.sql('begin');
     await db.sql('set local session_replication_role = replica');
     await db.sql(`insert into auth.users (id) select gen_random_uuid() from generate_series(1, 20000)`);
     await db.sql(`insert into public.profiles (id, handle) select id, 'pl_' || row_number() over () from auth.users`);
     await db.sql(
       `insert into public.runs (user_id, id, at, drill, duration_ms, played_ms, score, accuracy, cm360, data, verified)
-       select u.id, gen_random_uuid(), now() - make_interval(secs => random() * 30 * 86400), 'gridshot', 30000, 30000,
-         random() * 1000, 1, 30, '{}', true
+       select u.id, gen_random_uuid(), timestamptz '2026-12-01 00:00:00+00' + make_interval(secs => random() * 365 * 86400),
+         'gridshot', 30000, 30000, random() * 1000, 1, 30, '{}', true
        from auth.users u, generate_series(1, 3)`,
     );
     await db.sql('commit');
@@ -1045,7 +1051,7 @@ describe('functions', () => {
     };
     for (const [text, params, rows] of [
       [`select * from public.board_page('gridshot', 30000, null, 100, 0)`, [], 100],
-      [`select * from public.board_page('gridshot', 30000, now() - interval '7 days', 100, 0)`, [], 100],
+      [`select * from public.board_page('gridshot', 30000, '2027-11-24 00:00:00+00', 100, 0)`, [], 100],
       [`select * from public.board_rank('gridshot', 30000, null, $1)`, [uid], 1],
       [`select * from public.profile_bests($1)`, [uid], 1],
     ] as const) {
@@ -1053,7 +1059,13 @@ describe('functions', () => {
       expect([text, t.rows]).toEqual([text, rows]);
       expect(t.ms, text).toBeLessThan(1500);
     }
-
+    // The podiums of the 12 seasons, as the superuser (season_podiums_at is internal): 12 boards
+    // without a run, and gridshot 30 s's 60000 runs a month at a time.
+    const t0 = performance.now();
+    const podiums = await db.sql(`select * from public.season_podiums_at('2027-12-01 00:00:00+00')`);
+    const ms = performance.now() - t0;
+    expect(podiums).toHaveLength(12 * 3);
+    expect(ms, 'season_podiums_at').toBeLessThan(1500);
   }, 120_000);
 
   it('a banner\'s check costs the same at any rank: 20000 players, runs on every board', async () => {

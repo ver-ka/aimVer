@@ -78,6 +78,23 @@ describe('rankRuns', () => {
     ], since);
     expect(r.map((x) => x.userId)).toEqual(['b', 'a', 'd']);
   });
+  it('rankRuns leaves out runs at or after until', () => {
+    const since = '2026-12-01T00:00:00.000Z';
+    const until = '2027-01-01T00:00:00.000Z';
+    const r = rankRuns([
+      run({ userId: 'a', runId: 'at-until', score: 999, at: until }),
+      run({ userId: 'a', runId: 'a-in', score: 10, at: '2026-12-20T00:00:00.000Z' }),
+      run({ userId: 'b', runId: 'last-ms', score: 20, at: '2026-12-31T23:59:59.999Z' }),
+      run({ userId: 'b', runId: 'b-lower', score: 5, at: '2026-12-02T00:00:00.000Z' }),
+      run({ userId: 'c', runId: 'after', score: 500, at: '2027-01-02T00:00:00.000Z' }),
+    ], since, until);
+    expect(r.map((x) => [x.userId, x.runId, x.rank])).toEqual([
+      ['b', 'last-ms', 1],
+      ['a', 'a-in', 2],
+    ]);
+    // Without until the window is open: the runs after it count.
+    expect(rankRuns([run({ runId: 'late', at: '2030-01-01T00:00:00.000Z' })], since).map((x) => x.runId)).toEqual(['late']);
+  });
   it('ranks 1..n and handles empty', () => {
     expect(rankRuns([], null)).toEqual([]);
     const r = rankRuns([1, 2, 3, 4].map((n) => run({ userId: `u${n}`, score: n })), null);

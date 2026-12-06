@@ -2,8 +2,9 @@
 // the board rule over it.
 
 import type { Doc, Provider, RunRow, SubmitResult } from '../backend';
-import { isBoard, rankRuns, type Board, type RankableRun, type RankedRun } from '../boards';
+import { BOARDS, isBoard, rankRuns, type Board, type RankableRun, type RankedRun } from '../boards';
 import type { BannerFile } from '../bannerUpload';
+import { finishedSeasons, seasonWindow } from '../periods';
 import type { OwnProfile } from '../profile';
 
 /** The user each provider signs in as, so signing in again with a provider returns to the same player. */
@@ -112,7 +113,23 @@ function rankable(r: FakeRun): RankableRun {
   return { userId: r.userId, runId: id, score, accuracy, cm360, at, hasLog: r.logPath !== null };
 }
 
-/** One row per counted player of `board`, ranked; runs before `since` left out. */
-export function ranked(runs: readonly FakeRun[], board: Board, since: string | null): RankedRun[] {
-  return rankRuns(runs.filter((r) => onBoard(r, board)).map(rankable), since);
+/** One row per counted player of `board`, ranked; runs before `since` and at or after `until` left out. */
+export function ranked(runs: readonly FakeRun[], board: Board, since: string | null, until: string | null = null): RankedRun[] {
+  return rankRuns(runs.filter((r) => onBoard(r, board)).map(rankable), since, until);
+}
+
+/** A podium place of a finished season (`yyyy-mm`) on a board. */
+export interface SeasonStanding { month: string; board: Board; rank: 1 | 2 | 3; userId: string; score: number }
+
+/** Each season finished by `now` (ms), newest first, then each board in BOARDS order: its top 3 by the board rule inside the month (season_podiums_at). */
+export function seasonStandings(s: FakeState, now: number): SeasonStanding[] {
+  const runs = counted(s);
+  return finishedSeasons(new Date(now)).flatMap((month) => {
+    const { since, until } = seasonWindow(month);
+    return BOARDS.flatMap((board) =>
+      ranked(runs, board, since, until)
+        .slice(0, 3)
+        .map((r) => ({ month, board, rank: r.rank as SeasonStanding['rank'], userId: r.userId, score: r.score })),
+    );
+  });
 }

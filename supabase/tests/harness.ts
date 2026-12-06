@@ -12,6 +12,8 @@ const ROLES: readonly Role[] = ['anon', 'authenticated', 'service_role'];
 export interface Db {
   /** Runs one statement as the superuser. */
   sql<T = Record<string, unknown>>(text: string, params?: unknown[]): Promise<T[]>;
+  /** Runs several statements as the superuser (a migration file's, say). */
+  exec(text: string): Promise<void>;
   /** Runs `fn` in one transaction as `role`, with auth.uid() = `uid` (null when absent). */
   as<T>(who: { role: Role; uid?: string }, fn: (q: Db['sql']) => Promise<T>): Promise<T>;
   /** A row in auth.users; returns its id. */
@@ -26,15 +28,19 @@ const DIR = fileURLToPath(new URL('..', import.meta.url));
 const SEEDED = new Set(['public.reserved_handles', 'storage.buckets']);
 
 /**
- * PGlite in memory: stub.sql, then every file of supabase/migrations in name order. `before` names
- * files (paths from supabase/) to run just before a migration, as a database that once ran an
- * earlier draft of it would have.
+ * PGlite in memory: stub.sql, then every file of supabase/migrations in name order; with `through` (a
+ * file's name), only those up to and including it, as the database stood before the later ones.
+ * `before` names files (paths from supabase/) to run just before a migration, as a database that
+ * once ran an earlier draft of it would have.
  */
-export async function openDb(opts: { before?: Record<string, readonly string[]> } = {}): Promise<Db> {
+export async function openDb(opts: { before?: Record<string, readonly string[]>; through?: string } = {}): Promise<Db> {
+  const migrations = join(DIR, 'migrations');
+  const files = readdirSync(migrations).filter((f) => f.endsWith('.sql')).sort();
+  const { through } = opts;
+  if (through !== undefined && !files.includes(through)) throw new Error(`no migration ${through}`);
   const pg = new PGlite();
   await pg.exec(readFileSync(join(DIR, 'tests', 'stub.sql'), 'utf8'));
-  const migrations = join(DIR, 'migrations');
-  for (const f of readdirSync(migrations).filter((f) => f.endsWith('.sql')).sort()) {
+  for (const f of through === undefined ? files : files.filter((name) => name <= through)) {
     for (const extra of opts.before?.[f] ?? []) await pg.exec(readFileSync(join(DIR, extra), 'utf8'));
     await pg.exec(readFileSync(join(migrations, f), 'utf8'));
   }
@@ -43,6 +49,9 @@ export async function openDb(opts: { before?: Record<string, readonly string[]> 
 
   return {
     sql,
+    exec: async (text) => {
+      await pg.exec(text);
+    },
     as: (who, fn) => {
       if (!ROLES.includes(who.role)) throw new Error(`unknown role ${who.role}`);
       return pg.transaction(async (tx) => {
