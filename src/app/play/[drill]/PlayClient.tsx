@@ -18,7 +18,7 @@ import { getSettings } from '../../components/useSettings';
 import type { Ticket } from '../../../account/backend';
 import { isBoard, type Board } from '../../../account/boards';
 import { emitLocal, onLocal, onRunStatus, setRunStatus, type RunStatus } from '../../../sync/hooks';
-import { startTicket, topUpTickets } from '../../../sync/play';
+import { keepTopped, rankable, startTicket, ticketFor, topUpTickets } from '../../../sync/play';
 
 interface ResultView {
   drill: DrillId;
@@ -31,7 +31,7 @@ interface ResultView {
   newBest: boolean;
   /** Null if the analysis failed: the view then shows the numbers alone. `pending` until it has run, after the view's first paint. */
   analysis: RunAnalysis | null | 'pending';
-  /** A ranked run's board status; `unverified` for one that waited for its ticket in vain; absent for a run that could not rank. */
+  /** A ranked run's board status; `unverified` for one that could have ranked but had no ticket (rankable); absent for a run that could not rank. */
   board?: RunStatus;
   /** A ranked run once saved: whose it is (the ticket's player) and its id, for its run page's link. */
   run?: { userId: string; runId: string };
@@ -95,10 +95,11 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
   );
   const { engineRef, lastAbortAtRef, ready, rawMissing, setRawMissing } = usePlayEngine(canvas, mode, showIdle);
 
-  // The ticket pool for this page's board fills in the background; a start waits on it only when it holds none (startTicket).
+  // The ticket pool for this page's board fills in the background, and again once the account turns
+  // `in` (keepTopped); a start waits on it only when it holds none (startTicket).
   useEffect(() => {
     const board = boardOf(drill, durationMs, mode.ms);
-    if (board) topUpTickets(board);
+    return board ? keepTopped(board) : undefined;
   }, [drill, durationMs, mode.ms]);
 
   useEffect(() => () => boardSub.current?.(), []);
@@ -126,7 +127,7 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
   }, [drill, durationMs]);
 
   const onEnd = useCallback(
-    async (end: SessionEnd, settings: Settings, seed: number, runId: number, ticket: Ticket | null, missed: boolean) => {
+    async (end: SessionEnd, settings: Settings, seed: number, runId: number, ticket: Ticket | null) => {
       const e = engineRef.current;
       if (!e || e.runId !== runId) return;
       e.running = null;
@@ -139,8 +140,10 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
         return;
       }
       const r = end.result;
-      // Queued until judged; a run that waited for its ticket in vain went up unranked, and says so.
-      const status: RunStatus | undefined = ticket ? { state: 'queued' } : missed ? { state: 'unverified' } : undefined;
+      // Queued until judged. Without a ticket, a run that could have ranked (signed in, or the account
+      // still being read with a session held) went up unranked, and says so; even if the account
+      // turned `in` only after it started.
+      const status: RunStatus | undefined = ticket ? { state: 'queued' } : rankable(board) ? { state: 'unverified' } : undefined;
       const base = { drill: r.drill, durationMs: r.durationMs, score: r.score, accuracy: r.accuracy };
       setResult({ ...base, analysis: 'pending', best: null, previous: null, newBest: false, board: status });
       setView('result');
@@ -184,8 +187,8 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
       boardSub.current?.();
       boardSub.current = null;
       setView('playing');
-      /** The session, on `ticket`: unranked without one, and `missed` when it waited for one in vain. */
-      const play = (ticket: Ticket | null, missed: boolean) => {
+      /** The session, on `ticket`: unranked without one. */
+      const play = (ticket: Ticket | null) => {
         const cfg: RunConfig = {
           drill,
           seed: ticket ? ticket.seed : mode.e2e ? mode.seed : randomSeed(),
@@ -195,9 +198,10 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
           params: resolveParams(drill),
         };
         setCountdown(settings.start === 'countdown');
-        e.running = startSession(cfg, raw, sessionDeps(e, hud), (end) => void onEnd(end, settings, cfg.seed, runId, ticket, missed), {
+        e.running = startSession(cfg, raw, sessionDeps(e, hud), (end) => void onEnd(end, settings, cfg.seed, runId, ticket), {
           start: settings.start,
           countdownMs: mode.cd ?? START_COUNTDOWN_MS,
+          // True after a ticket wait too, on purpose: the lock's first move may carry the pre-lock offset; a click within 200 ms is from the wait.
           freshLock,
           // A ranked run's times on whole microseconds, so its log goes up and replays exactly.
           microClock: ticket !== null,
@@ -206,12 +210,14 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
       // From the pool at once: a run whose ticket is pooled, or that cannot rank, starts here with nothing awaited.
       const ticket = startTicket(board, mode.e2e);
       if (!(ticket instanceof Promise)) {
-        play(ticket, false);
+        play(ticket);
         return;
       }
-      // The pool is empty. The run's seed is its ticket's, so it waits under the held lock, the cue
-      // showing and no target drawn, for the board's top-up (TICKET_WAIT_MS at most); without a
-      // ticket by then it plays unranked. A lost lock or an abort (a restart, the page going) ends the wait.
+      // The pool is empty, or the account is still being read (a cold load). The run's seed is its
+      // ticket's, so it waits under the held lock, the cue showing and no target drawn, for the
+      // board's top-up (TICKET_WAIT_MS at most); without a ticket by then it plays unranked. A lost
+      // lock or an abort (a restart, the page going) ends the wait; the ticket is taken only once the
+      // wait is over and still this run's, so an ended wait leaves it in the pool.
       setCountdown(false);
       hud.cue.textContent = RANKING_CUE;
       e.arena.setTargets([]);
@@ -225,7 +231,7 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
       offLost = e.input.onLockLost(() => {
         if (!waiting) return;
         stop();
-        void onEnd({ kind: 'aborted' }, settings, 0, runId, null, false);
+        void onEnd({ kind: 'aborted' }, settings, 0, runId, null);
       });
       e.running = {
         abort(keepLock = false) {
@@ -236,11 +242,11 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
         stats: () => null,
       };
       void ticket
-        .catch(() => null)
-        .then((t) => {
+        .catch(() => undefined)
+        .then(() => {
           if (!waiting || engineRef.current !== e || e.runId !== runId) return;
           stop();
-          play(t, t === null);
+          play(ticketFor(board, mode.e2e));
         });
     },
     [drill, mode, onEnd, engineRef],

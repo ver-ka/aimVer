@@ -12,7 +12,8 @@ import { seedHistory, summary } from './history-seed';
 import { K, microEvs, scriptFor, type Ev } from './scripts';
 
 // Background sync against the in-page fake: ranked runs on server tickets, a start that waits for its
-// ticket only when the pool has none (2 s at most), the result screen that never waits for them,
+// ticket only when the pool has none or the account is still being read (2 s at most in all), the
+// result screen that never waits for them,
 // offline runs sent after a reload, settings and history that follow the account, and nothing at all
 // while signed out.
 
@@ -90,10 +91,11 @@ async function runUrl(page: Page): Promise<string> {
 
 /**
  * From now on, records every text the start cue is given, in order (cuesShown reads them). With
- * `release`, the fake's held tickets answer (ticketsHeld) goes out once the cue shows `ranking…`:
- * the start is waiting for it by then.
+ * `release`, that change is set on the fake once the cue shows `ranking…` (the start is waiting by
+ * then): `{ ticketsHeld: false }` lets a held tickets answer go, `{ stalled: [] }` a held profile read.
  */
-async function recordCues(page: Page, release = false): Promise<void> {
+async function recordCues(page: Page, release?: Record<string, unknown>): Promise<void> {
+  await page.getByTestId('start-cue').waitFor({ state: 'attached' });
   await page.evaluate((release) => {
     const cue = document.querySelector('[data-testid="start-cue"]')!;
     const seen: string[] = [];
@@ -102,10 +104,28 @@ async function recordCues(page: Page, release = false): Promise<void> {
       for (const r of records)
         for (const n of r.addedNodes) {
           seen.push(n.textContent ?? '');
-          if (release && n.textContent === 'ranking…') window.__aimverFake!.set({ ticketsHeld: false });
+          if (release && n.textContent === 'ranking…') window.__aimverFake!.set(release);
         }
     }).observe(cue, { childList: true });
-  }, release);
+  }, release ?? null);
+}
+
+/**
+ * Once the fake has minted (its answer held: ticketsHeld), moves its clock past a run's length and
+ * lets the answer go, in the page: for a ticket minted after the click, which the run, played at once
+ * from the script, must still outlast on the fake's clock.
+ */
+async function releaseTicketsOnMint(page: Page): Promise<void> {
+  await page.waitForFunction(() => window.__aimverFake !== undefined);
+  await page.evaluate(() => {
+    const f = window.__aimverFake!;
+    const poll = setInterval(() => {
+      if (f.get().mints.length === 0) return;
+      clearInterval(poll);
+      f.advance(20000);
+      f.set({ ticketsHeld: false });
+    }, 10);
+  });
 }
 
 function cuesShown(page: Page): Promise<string[]> {
@@ -255,7 +275,7 @@ test.describe('signed in', () => {
     await fake(page, { advance: 20000 });
     // The answer goes out once the stage shows the cue. The ticket's seed is not known here, so the
     // script is any run's: it is ranked whatever it scores.
-    await recordCues(page, true);
+    await recordCues(page, { ticketsHeld: false });
     await playScript(page, scriptOn(1), MS);
     expect((await cuesShown(page)).slice(0, 2)).toEqual(['ranking…', '3']);
     await expect(page.getByTestId('result-board')).toHaveText('#1', { timeout: 15000 });
@@ -316,17 +336,47 @@ test.describe('signed in', () => {
     await expect(page.getByTestId('result-board')).toHaveText('#1', { timeout: 40000 });
   });
 
-  test('starting never waits', async ({ page }) => {
+  test('a cold load, the account still being read past 2 s: the start waits 2 s, then the run plays unranked, and says so', async ({ page }) => {
     await storeSettings(page);
     await useFake(page, { ...signedIn('player'), delayMs: 5000 });
     await page.goto(PLAY);
-    // Not signed in yet (every answer takes 5 s) and no ticket: the run plays at once on the test seed.
-    // The page's own clock from the click to the whole run sent: well under one 5 s answer.
+    await recordCues(page);
+    // A session is held, but every answer takes 5 s: the account is read neither within the start's
+    // 2 s nor by the run's end. The page's own clock from the click to the whole run sent: the 2 s.
     const { clicked, sent } = await playScript(page, scriptOn(1), MS);
-    expect(sent - clicked).toBeLessThan(2000);
-    await expect(page.getByTestId('result-board')).toHaveCount(0);
+    expect(sent - clicked).toBeGreaterThanOrEqual(TICKET_WAIT_MS - 5);
+    expect(sent - clicked).toBeLessThan(TICKET_WAIT_MS + 1000);
+    expect((await cuesShown(page)).slice(0, 2)).toEqual(['ranking…', '3']);
+    await expect(page.getByTestId('result-board')).toHaveText('unranked');
+    await noSentences(page);
     await expect.poll(async () => (await localRuns(page)).map((r) => r.seed)).toEqual([1]);
-    expect(await page.evaluate((key) => localStorage.getItem(key), TICKETS_KEY)).toBeNull();
+    // Once the account is read, the run goes up as an unranked summary; nothing is submitted.
+    await fake(page, { set: { delayMs: 0 } });
+    await expect.poll(async () => (await fakeState(page)).runs.map((r) => [r.summary.seed, r.verified]), { timeout: 30000 }).toEqual([[1, false]]);
+    expect((await fakeState(page)).submissions).toEqual([]);
+  });
+
+  test('a cold load, the account read within the 2 s: the start waits for it, then for its ticket, and the run is ranked', async ({ page }) => {
+    await storeSettings(page);
+    // The profile read held, so the account stays unread until the stage shows the cue; the tickets
+    // answer held until its mint is recorded.
+    await useFake(page, { ...signedIn('player'), stalled: ['ownProfile'], ticketsHeld: true });
+    await page.goto(PLAY);
+    await recordCues(page, { stalled: [] });
+    await releaseTicketsOnMint(page);
+    // Unread before the click: nothing asked for.
+    expect((await fakeState(page)).mints).toEqual([]);
+    const { clicked, sent } = await playScript(page, scriptOn(1), MS);
+    expect(sent - clicked).toBeLessThan(TICKET_WAIT_MS);
+    expect((await cuesShown(page)).slice(0, 2)).toEqual(['ranking…', '3']);
+    await expect(page.getByTestId('result-board')).toHaveText('#1', { timeout: 15000 });
+    const state = await fakeState(page);
+    // The pool's three, asked for once the account was read at the start (the run's end asks for one more).
+    expect(state.mints[0]).toMatchObject({ drill: 'gridshot', durationMs: MS, count: 3 });
+    expect(state.runs).toHaveLength(1);
+    expect(state.runs[0]).toMatchObject({ verified: true, held: false });
+    // Played on the ticket's seed, not the test's.
+    expect(state.runs[0].summary.seed).not.toBe(1);
   });
 
   test('an offline run is sent after a reload', async ({ page }) => {

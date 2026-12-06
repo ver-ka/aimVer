@@ -90,8 +90,8 @@ const DAY_MS = 86_400_000;
 /** No run is counted on a day before this one in the activity (the database's 2026-01-01). */
 const ACTIVITY_FROM_MS = Date.parse('2026-01-01T00:00:00.000Z');
 
-/** How often a held tickets answer looks again whether it may go (ticketsHeld). */
-const TICKETS_HELD_POLL_MS = 20;
+/** How often a held answer looks again whether it may go (ticketsHeld, stalled). */
+const HELD_POLL_MS = 20;
 
 const OFFLINE = { ok: false, error: 'offline' } as const;
 const FAILED = { ok: false, error: 'failed' } as const;
@@ -113,6 +113,12 @@ function load(store: Store): FakeState {
 
 function save(store: Store, s: FakeState): void {
   store.setItem(FAKE_STATE_KEY, JSON.stringify(s));
+}
+
+/** Whether the call `name` is held back (stalled). */
+function stalledOn(store: Store, name: string): boolean {
+  const stalled = load(store).stalled;
+  return Array.isArray(stalled) && stalled.includes(name);
 }
 
 async function wait(store: Store): Promise<void> {
@@ -472,9 +478,8 @@ export class FakeBackend implements Backend {
     for (const cb of [...this.listeners]) cb(null);
   }
 
-  ownProfile(): Promise<Res<OwnProfile | null>> {
-    const stalled = load(this.store).stalled;
-    if (Array.isArray(stalled) && stalled.includes('ownProfile')) return new Promise(() => {});
+  async ownProfile(): Promise<Res<OwnProfile | null>> {
+    while (stalledOn(this.store, 'ownProfile')) await new Promise((r) => setTimeout(r, HELD_POLL_MS));
     return own(this.store, (s, uid) => {
       const p = s.profiles.find((x) => x.id === uid);
       return ok(p ? ownOf(s, p) : null);
@@ -727,7 +732,7 @@ export class FakeBackend implements Backend {
   tickets(board: Board, count: number): Promise<Res<Ticket[]>> {
     return served(this.store, async (deps, session) => {
       const reply = await handleTickets(deps, session, { drill: board.drill, durationMs: board.durationMs, count });
-      while (load(this.store).ticketsHeld === true) await new Promise((r) => setTimeout(r, TICKETS_HELD_POLL_MS));
+      while (load(this.store).ticketsHeld === true) await new Promise((r) => setTimeout(r, HELD_POLL_MS));
       return reply.status === 200 && 'tickets' in reply.body ? ok(reply.body.tickets) : FAILED;
     });
   }

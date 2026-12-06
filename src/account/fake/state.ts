@@ -83,7 +83,10 @@ export interface FakeState {
   pageCap: number;
   /** Public reads named here (`bests`, `activity`, `recent`, `series`, `board`, `boardRank`, `seasons`) answer `failed`: for browser tests of one section failing. */
   failing: string[];
-  /** Calls named here (`ownProfile`) never answer: for browser tests of a read that hangs rather than fails. */
+  /**
+   * Calls named here (`ownProfile`) do not answer while named: for browser tests of a read that hangs
+   * rather than fails, and (the name taken out) of one that answers late.
+   */
   stalled?: string[];
   /**
    * Test only: while set, a tickets answer is held back once the server has minted it (the mint is

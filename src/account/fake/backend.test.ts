@@ -274,6 +274,21 @@ describe('fake backend', () => {
     expect(data(await answer)).toHaveLength(2);
   });
 
+  it('stalled holds back the profile read while named; it answers once the name is taken out', async () => {
+    const b = new FakeBackend(mapStorage());
+    await b.signIn('discord');
+    await b.claimHandle('stalled');
+    b.control.set({ stalled: ['ownProfile'] });
+    let settled = false;
+    const answer = b.ownProfile().then((r) => ((settled = true), r));
+    // Meanwhile another call answers.
+    expect(await b.session()).not.toBeNull();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(settled).toBe(false);
+    b.control.set({ stalled: [] });
+    expect(data(await answer)).toMatchObject({ handle: 'stalled' });
+  });
+
   it('refuses a malformed batch whole', async () => {
     const b = new FakeBackend(mapStorage());
     await b.signIn('discord');

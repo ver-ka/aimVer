@@ -1,15 +1,16 @@
 // The play page's side of ranked runs: a ticket taken from the pool at the start, and the pool refilled
 // in the background. A start that finds its board's pool empty may wait, up to TICKET_WAIT_MS, for the
-// board's top-up rather than play unranked without a word (the owner's report of 2026-12-06); a start
-// whose ticket is pooled waits on nothing.
+// board's top-up rather than play unranked without a word (the owner's report of 2026-12-06); on a
+// cold load the same wait covers reading the account first. A start whose ticket is pooled waits on nothing.
 
 import type { Backend, Ticket } from '../account/backend';
 import type { Board } from '../account/boards';
-import { loadBackend } from '../account/client';
-import { getAccount } from '../app/components/useAccount';
+import { loadBackend, sessionMaybeHeld } from '../account/client';
+import { getAccount, onAccount } from '../app/components/useAccount';
 import { runLengthMs } from '../game/setup';
 import { DRILL_IDS, type DrillId } from '../sim';
 import { loadSettings } from '../store';
+import { isRunActive } from './hooks';
 import { addTickets, poolNeeds, takeTicket } from './tickets';
 
 /** After a refill fails (offline, or the server's mint limits: too fast), that board is not asked again for this long. */
@@ -31,6 +32,20 @@ const keyOf = (b: Board) => `${b.drill}:${b.durationMs}`;
 function playerId(): string | null {
   const a = getAccount();
   return a.state === 'in' ? a.user.id : null;
+}
+
+/** A cold load: the account still being read, with a session that may be held, so it may yet turn `in`. */
+function maybeIn(): boolean {
+  return getAccount().state === 'loading' && sessionMaybeHeld();
+}
+
+/**
+ * Whether a run on `board` ranks once it has a ticket: a board, and signed in with a handle, or maybe
+ * (maybeIn). A run that ends with no ticket while this holds went up unranked, and its result says so;
+ * signed out, or without a handle, a run never ranks and says nothing.
+ */
+export function rankable(board: Board | null): boolean {
+  return board !== null && (playerId() !== null || maybeIn());
 }
 
 /** Starts loading the backend if nobody has; its kind is known on a later call. */
@@ -58,35 +73,69 @@ export function ticketFor(board: Board | null, e2e: boolean): Ticket | null {
 
 /**
  * A run's ticket at its start. From the pool when it holds one, synchronously: nothing is awaited.
- * Null, synchronously, when the run cannot rank: not signed in with a handle, `board` null, or `e2e`
- * with a backend known not to be the fake. Else (the pool is empty) a promise of the ticket that the
- * board's top-up brings, the one in flight or one asked for now, within TICKET_WAIT_MS; of null once
- * that top-up has brought none, or when the time is up. A late answer fills the pool for the next run.
+ * Null, synchronously, when the run cannot rank (rankable), or with `e2e` on a backend known not to be
+ * the fake. Else a promise that settles, with no ticket, once the start may take its own (ticketFor):
+ * when the board's top-up has answered, the one in flight or one asked for now; at once when the
+ * account is read as anything but `in`; at TICKET_WAIT_MS at the latest. On a cold load (maybeIn) the
+ * same TICKET_WAIT_MS covers reading the account first. The start takes its ticket only if it is still
+ * live then, so a wait left behind (a restart, Escape, the page going) leaves it in the pool; so does
+ * an answer after the time is up, for the next run.
  */
-export function startTicket(board: Board | null, e2e: boolean): Ticket | null | Promise<Ticket | null> {
+export function startTicket(board: Board | null, e2e: boolean): Ticket | null | Promise<void> {
+  if (board === null || !rankable(board)) return null;
   const pooled = ticketFor(board, e2e);
-  if (pooled !== null || board === null || playerId() === null) return pooled;
-  // e2e before the backend is known: the top-up loads it, and ticketFor then asks it again.
-  if (e2e && backend !== undefined && backend?.kind !== 'fake') return null;
-  return ticketWithin(board, e2e, TICKET_WAIT_MS);
+  if (pooled !== null) return pooled;
+  // No backend at all; or e2e on a known backend that is not the fake. Before the backend is known,
+  // e2e waits: the top-up loads it, and ticketFor then asks it again.
+  if (backend === null || (e2e && backend !== undefined && backend.kind !== 'fake')) return null;
+  return readyWithin(board, TICKET_WAIT_MS);
 }
 
-async function ticketWithin(board: Board, e2e: boolean, ms: number): Promise<Ticket | null> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<void>((resolve) => {
-    timer = setTimeout(resolve, ms);
+/** Settles once the board's top-up has answered, the account read first if it is still loading, or after `ms`, whichever is sooner. */
+function readyWithin(board: Board, ms: number): Promise<void> {
+  return new Promise<void>((resolve) => {
+    let off = () => {};
+    let asked = false;
+    const done = () => {
+      clearTimeout(timer);
+      off();
+      resolve();
+    };
+    // Read as anything but `in`, the top-up settles at once (topUp), and the wait with it.
+    const ask = () => {
+      if (asked) return;
+      asked = true;
+      off();
+      void topUp(board, true)
+        .catch(() => undefined)
+        .then(done);
+    };
+    const timer = setTimeout(done, ms);
+    if (getAccount().state === 'loading') {
+      off = onAccount((a) => {
+        if (a.state !== 'loading') ask();
+      });
+      if (getAccount().state === 'loading') return;
+    }
+    ask();
   });
-  try {
-    await Promise.race([topUp(board, true).catch(() => undefined), late]);
-  } finally {
-    clearTimeout(timer);
-  }
-  return ticketFor(board, e2e);
 }
 
 /** In the background; asks for poolNeeds tickets of this board. One request per board at a time. Remembers its drill for a signed-in player. */
 export function topUpTickets(board: Board): void {
   void topUp(board, true).catch(() => undefined);
+}
+
+/**
+ * The play page's board, in the background: topped up now, and again whenever the account turns `in`
+ * (a cold load reads it after the page is up), unless a run is live: its end tops it up. Returns the
+ * unsubscribe.
+ */
+export function keepTopped(board: Board): () => void {
+  topUpTickets(board);
+  return onAccount((a) => {
+    if (a.state === 'in' && !isRunActive()) topUpTickets(board);
+  });
 }
 
 /**
