@@ -3,8 +3,9 @@ import { PLATFORMS, type Platform } from '../account/socials';
 import { GAMES, getGame } from '../sens/games';
 
 // The one source of the names the UI capitalizes. Labels are lowercase except proper nouns: the sign in
-// providers, the social platforms, the games and the mouse brands. `aimver`, drill names, theme names and
-// `leaderboard` stay lowercase.
+// providers, the social platforms, Steam, the games and the brand `aimVer` (with its capital V). Drill
+// names, theme names and `leaderboard` stay lowercase. Player content (handles, bios, mouse names, and
+// with them a mouse's brand) is the player's own text, exempt from the rule, and no list here holds it.
 
 export const PROVIDER_LABEL: Readonly<Record<Provider, string>> = { discord: 'Discord', google: 'Google', x: 'X' };
 

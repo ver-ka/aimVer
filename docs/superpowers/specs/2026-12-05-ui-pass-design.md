@@ -5,21 +5,21 @@ Status: approved by the **owner** (design below, 2026-12-05), who added: "go —
 
 ## Intent
 
-aimver works, but it reads like a prototype in places: every word is lowercase even where a name wants a capital (`discord`, `valorant`, `kovaaks`), words stand in for icons (`home`, `sign out`), selected and unselected rows look alike (the mouse picker worst of all), the navbar carries links that belong on the home page, home is a row of five plain cards, the profile picture can only come from the sign-in provider, and the sens finder makes players come back on three different days before its result stops being "early". This pass makes the site feel finished and makes the finder something a player can use whenever they like: one session gives a final result, and every later session refines a rolling estimate that trusts recent play more.
+aimver works, but it reads like a prototype in places: every word is lowercase even where a name wants a capital (`discord`, `valorant`, `kovaaks`), words stand in for icons (`home`, `sign out`), selected and unselected rows look alike (the mouse picker worst of all), the navbar carries links that belong on the home page, home is a row of five plain cards, the profile picture can only come from the sign-in provider, and the sens finder makes players come back on three different days before its result stops being "early". This pass makes the site feel finished and makes the finder something a player can use whenever they like: one session gives a final result, and every later session refines a rolling estimate that trusts recent play more. *(as built: newest-5 equal weights (`POOLED_SESSIONS` 5, `SESSION_DECAY` 1), see As built.)*
 
 ## Goals
 
 ### Look and wording (owner)
 
-- **Proper nouns capitalized.** Discord, Google, X, Twitch, YouTube, TikTok, Steam, KovaaK's, game names (Valorant, Counter-Strike 2, Rainbow Six Siege, Overwatch 2, Apex Legends, Fortnite), country names, and brand names aimver itself writes. Everything else stays lowercase; `aimver` is always lowercase. This **relaxes** the earlier "labels only, all lowercase" rule: the UI is still labels and numbers only (no sentences, helper text, tooltips, `title=`), but proper nouns take their capitals. The whole UI is swept.
+- **Proper nouns capitalized.** Discord, Google, X, Twitch, YouTube, TikTok, Steam, KovaaK's, game names (Valorant, Counter-Strike 2, Rainbow Six Siege, Overwatch 2, Apex Legends, Fortnite), country names, and brand names aimver itself writes. Everything else stays lowercase; `aimver` is always lowercase *(as built: the brand is `aimVer`, a proper noun in `src/app/copy.ts`; see As built, Owner changes)*. This **relaxes** the earlier "labels only, all lowercase" rule: the UI is still labels and numbers only (no sentences, helper text, tooltips, `title=`), but proper nouns take their capitals. The whole UI is swept.
   - *Builder's call:* aimver's own names stay lowercase: drill names (`gridshot`, `flicks`, `precision`, `tracking`, `clusters`), map themes (`white room`), banner names, `finder`, `custom`. They are aimver's labels, not names of outside things.
   - *Builder's call:* units and abbreviations stay as they are today (`dpi`, `cm/360`, `fov`, `bits/s`, `°/s`). Dates are numeric already (`12-03 14:02`), so no month names arise.
   - Player content (handles, bios, mouse names) is the player's own text and exempt, as before.
 - **Icons where a word stands in for one,** drawn in code (inline SVG, `currentColor`, One Dark Pro tokens), each with an accessible name:
-  - the aimver mark (the reticle of `src/app/icon.svg`) with the `aimver` wordmark is the home button; the `home` nav word goes;
+  - the aimver mark (the reticle of `src/app/icon.svg`) with the `aimver` wordmark is the home button; the `home` nav word goes *(as built: the aimVer cat mark and the Lexend Deca `aimVer` wordmark; see As built, Owner changes)*;
   - `sign out` gets an exit icon (icon and word in the account menu and on the account page: *builder's call*, since an icon alone in a two-row text menu reads as decoration; the word is its accessible name);
   - *builder addition:* the leaderboard pager's `prev` / `next` become chevrons, the mouse list's `remove` a cross, the profile's Discord `copy` a copy glyph; each keeps its word as its accessible name (`aria-label`), so tests that find them by name are unchanged.
-- **"boards" becomes "leaderboard"** in every label, heading, link and page title (`leaderboard · aimver`); the URL `/leaderboards` stays.
+- **"boards" becomes "leaderboard"** in every label, heading, link and page title (`leaderboard · aimver`, *as built `leaderboard · aimVer`*); the URL `/leaderboards` stays.
   - *Builder's call:* lowercase `leaderboard`, not `Leaderboard`: it is not a proper noun, and the owner's own page title is lowercase.
 - **Privacy leaves the navbar** for a quiet footer on regular content pages. Not on the play pages, the turn check page, or the dev pages (the finder's arena is a fixed full-viewport stage and covers the footer during a session). The footer is in the server HTML of the home page (Google checks it). The privacy links in the sign-in card and the account menu go: the footer is on `/account` and on every page the menu opens from, so it covers both.
 - **Clear affordance and hierarchy.** Every picker, list and toggle shows what can be clicked and what is selected:
@@ -58,7 +58,7 @@ aimver works, but it reads like a prototype in places: every word is lowercase e
 ### Sens finder (owner)
 
 - **No more days or early.** `DAYS_GOAL`, `daysText`, the `early` mark and `days n / 3` go everywhere (start screen, result, view models, tests). A result is final right after any session.
-- **Optional sessions whenever.** Each new session updates a **rolling estimate** in which recent sessions weigh more (Decisions: rolling weights). Accuracy on the simulated players is at least today's.
+- **Optional sessions whenever.** Each new session updates a **rolling estimate** in which recent sessions weigh more (Decisions: rolling weights) *(as built: newest-5 equal weights (`POOLED_SESSIONS` 5, `SESSION_DECAY` 1), see As built.)* Accuracy on the simulated players is at least today's.
 - **Different setups do not pool.** Sessions played at a different dpi or game pool apart.
   - *Builder finding:* the owner's design says this is existing logic; it is not. Today `pooledSessions` pools the newest five sessions of the current rules whatever their setup; the setup key only decides when a turn check is due. This pass adds it (Decisions: pool key).
 - **The finder page** (left to the builder by the owner): the current estimate and its range up top, a small graph of the estimate over sessions, the session history list, and a big `new session` button. The raw input mark and the turn check stay as they are.
@@ -70,8 +70,8 @@ aimver works, but it reads like a prototype in places: every word is lowercase e
 - A manual crop (drag or zoom) for avatars; animated avatars; avatars in the OG image.
 - Deleting a single finder session (sync tombstones for one session are a separate change).
 - Tracking blocks in the finder; per-game advice beyond converting the one cm/360.
-- A light UI theme; changing the One Dark Pro tokens.
-- Touching the privacy page's prose (it is the one page of sentences; its date and wording stay).
+- A light UI theme; changing the One Dark Pro tokens. *(As built: overridden by the owner's ice and frost palettes and light mode; see As built, Owner changes.)*
+- Touching the privacy page's prose (it is the one page of sentences; its date and wording stay). *(As built: the uploaded avatar's facts are corrected; see As built, Final review fix wave.)*
 
 ## Anti-goals
 
@@ -87,7 +87,7 @@ aimver works, but it reads like a prototype in places: every word is lowercase e
 - Next.js 16, React 19, TypeScript, three.js, Supabase. Read `node_modules/next/dist/docs/` before Next code (static image imports: `01-app/01-getting-started/12-images.md`; `public` is served `max-age=0`: `03-api-reference/03-file-conventions/public-folder.md`; route handlers: `01-getting-started/15-route-handlers.md`).
 - Never push to GitHub; commit locally on `overhaul`; no Co-Authored-By or "Generated with" lines; `AGENTS.md` is never committed.
 - `RULES_VERSION` 5, `FINDER_RULES` 2, `aimver` IndexedDB v2 and `aimver-finder` v1 unchanged.
-- One Dark Pro tokens (`src/app/globals.css`); UI copy labels and numbers only, lowercase except proper nouns.
+- One Dark Pro tokens (`src/app/globals.css`) *(as built: the ice and frost palettes; see As built, Owner changes)*; UI copy labels and numbers only, lowercase except proper nouns.
 - Browser tests headless, at most 2 workers, port 3100, never port 3000, one Playwright run at a time (the stills script uses port 3100 too, never at the same time as the suite).
 - The Supabase secret key only in `src/server/**` (and the owner's `scripts/*.mts`, which read `.env.local` on the owner's machine).
 - Per-game sens values keep their verified sources (`src/sens/games.ts`); this pass changes how game names are shown, not their numbers.
@@ -116,7 +116,7 @@ aimver works, but it reads like a prototype in places: every word is lowercase e
 
 ### Avatar storage and the avatar_url check
 
-- **A. The server writes a storage URL into `profiles.avatar_url`; a check ties its path to the row's own id and a trigger lets only the service role set such a URL (chosen).** Every public read (profile page, boards, runs, navbar) already returns `avatar_url`, so no read function changes. The check allows `https://<20 lowercase alphanumerics>.supabase.co/storage/v1/object/public/avatars/<this row's id>/avatar.(webp|jpg)?v=<digits>`; the trigger refuses any insert or update that sets a storage-shaped URL unless the role is `service_role` or `postgres`, so a client cannot point its avatar at a file the server did not write, at another player's file, or at another project (the server builds the URL from its own `NEXT_PUBLIC_SUPABASE_URL`). A client may still set a provider URL or none, as today.
+- **A. The server writes a storage URL into `profiles.avatar_url`; a check ties its path to the row's own id and a trigger lets only the service role set such a URL (chosen).** Every public read (profile page, boards, runs, navbar) already returns `avatar_url`, so no read function changes. The check allows `https://<20 lowercase alphanumerics>.supabase.co/storage/v1/object/public/avatars/<this row's id>/avatar.(webp|jpg)?v=<digits>`; the trigger refuses any insert or update that sets a storage-shaped URL unless the role is `service_role` or `postgres` (*as built: or `supabase_admin`, a third maintenance role; migration 000013*), so a client cannot point its avatar at a file the server did not write, at another player's file, or at another project (the server builds the URL from its own `NEXT_PUBLIC_SUPABASE_URL`). A client may still set a provider URL or none, as today.
 - B. A server stamp (`avatar_ext`, `avatar_at`) as banners have, resolved in every read. Rejected: `profile_page`, the board functions and `public_run` would all be recreated to compute the avatar; a large SQL change for the same result.
 - C. Widen the check to any Supabase storage URL with the client's update grant left as is. Rejected: a client could point its avatar at an image on any Supabase project (no magic-byte check, no moderation).
 - D. Revoke the client's update of `avatar_url`. Rejected: nothing would then let a client keep its provider picture current or clear it, and the check still could not pin the host.
@@ -131,7 +131,7 @@ aimver works, but it reads like a prototype in places: every word is lowercase e
 
 - **A. Exponential decay by session index inside the weighted fit (chosen).** The pool is the newest `POOLED_SESSIONS` = 8 sessions of the current rules and setup; session k places from the newest (0 = newest) weighs `SESSION_DECAY^k` with `SESSION_DECAY` = 0.8 (half-weight after about 3.1 sessions). A block's weight in the fit is its session's weight times its flag weight (0.5 when flagged). The fit already is weighted least squares with an offset per session (`Fitter` takes per-block weights), so the offsets still absorb each session's level and the weights act only on the shared curve and drift; the bootstrap refits with the same weights, so the 80% range widens honestly when old sessions count for less. Weights 0.8^0..0.8^7 have an effective sample size (Σw)²/Σw² of about 6.4 sessions against today's 5 equal ones, so on a player whose best does not move, the estimate should be no noisier, while a player whose best moves (they adopt a new sens; the model's "bonus near the sens they use" follows it) is tracked sooner. The weights are deterministic, so every test stays seeded.
 - B. Decay by age in days (half-life of, say, 30 days). Rejected for now: the simulated players have no clock, so it cannot be measured; it makes the estimate change while nobody plays; and it makes tests depend on the clock. A combined index and age weight is a later option.
-- C. Keep equal weights over a sliding window (today's 5). Rejected: does not do what the owner asked ("recent sessions weigh more").
+- C. Keep equal weights over a sliding window (today's 5). Rejected: does not do what the owner asked ("recent sessions weigh more"). *(as built: newest-5 equal weights (`POOLED_SESSIONS` 5, `SESSION_DECAY` 1), see As built.)* No weighting passed the pre-registered bars, and the controller ruled to keep this window.
 - D. A Kalman-style filter on the peak. Rejected: needs a model of how fast a best moves that nothing measures, and loses the per-block bootstrap the range relies on.
 
 The values are checked on the simulator before they are kept (Decisions: rolling weights, acceptance).
@@ -155,7 +155,7 @@ The values are checked on the simulator before they are kept (Decisions: rolling
 
 - `src/app/components/icons.tsx`: `MarkIcon`, `SignOutIcon`, `CheckIcon`, `ChevronIcon` (`left` | `right` | `down`), `CrossIcon`, `CopyIcon`; 16 px default, `aria-hidden`, `focusable="false"`, stroke `currentColor` (the mark's dot `--yellow`, as in `icon.svg`).
 - `src/app/components/chrome.ts` (pure): `NAV_LINKS` (history, leaderboard, settings), `navActive(path, href)`, `navShown(path)` (false on `/play*`), `footerShown(path)` (false on `/play*`, `/check*`, `/dev*`).
-- The logo link is the mark plus `aimver`, `aria-current="page"` on `/`. Its accessible name is `aimver`.
+- The logo link is the mark plus `aimver`, `aria-current="page"` on `/`. Its accessible name is `aimver` *(as built: `aimVer`, the wordmark's text)*.
 - The account menu holds `account` and `sign out` (with `SignOutIcon`); `privacy` leaves it. The account page's own sign out shows the icon too.
 - `Footer` (`src/app/components/Footer.tsx`): one quiet line, `privacy` in `--dim`, brightening on hover and focus; `aria-current` on `/privacy`. Rendered in the root layout after `{children}`.
 
@@ -175,7 +175,7 @@ The values are checked on the simulator before they are kept (Decisions: rolling
 ### Avatars
 
 - Files and limits (`src/account/avatarUpload.ts`): stored at `<user id>/avatar.<webp|jpg>` in a public bucket `avatars`; exactly 256 × 256 px; at most 64 KiB (65 536 bytes); WebP or JPEG by magic bytes; never animated. The player's file before re-encoding: PNG, JPEG or WebP, at most 8 MiB and 6000 px on a side (a phone photo fits). Re-encoding draws the centre square of the decoded first frame at 256 × 256, WebP at quality 0.85, JPEG where the browser cannot write WebP (Safari); nothing but pixels survives (no EXIF or GPS).
-- Server (`src/server/avatar.ts`, `POST` / `DELETE /api/avatar`): the bearer checked before the body; the body read only up to 64 KiB; refused for no handle, banned, or hidden (403); one upload or removal every 30 s and 20 uploads a UTC day (`avatar_claim`, as `banner_claim`); stored under the sniffed type with `cacheControl` 300; the other extension removed; then `avatar_url` set to the bucket's public URL `?v=<ms>`. `DELETE` holds the same slot, removes both files, and sets `avatar_url` to the provider's picture read from the auth user's metadata with the service role (normalised as the client does today: X's `_normal` upgraded to `_400x400`), or null when there is none; it answers the URL now shown.
+- Server (`src/server/avatar.ts`, `POST` / `DELETE /api/avatar`): the bearer checked before the body; the body read only up to 64 KiB; refused for no handle, banned, or hidden (403); one upload or removal every 30 s and 20 uploads a UTC day (`avatar_claim`, as `banner_claim`); stored under the sniffed type with `cacheControl` 300; the other extension removed; then `avatar_url` set to the bucket's public URL `?v=<ms>` *(as built: `avatar_url` is set first, then the other extension removed; see As built, Final review fix wave)*. `DELETE` holds the same slot, removes both files, and sets `avatar_url` to the provider's picture read from the auth user's metadata with the service role (normalised as the client does today: X's `_normal` upgraded to `_400x400`), or null when there is none; it answers the URL now shown *(as built: for a player with no profile it answers null at once, with no slot, read or write)*.
 - The migration also adds `profiles.avatar_hidden` (the owner's flag, no client grant), and a check that a hidden profile holds no storage-shaped URL. The daily cleanup removes the files of hidden and banned players' avatars and files no profile's `avatar_url` names (one shard a day, as banners). Deleting an account deletes its avatar files.
 - The client: `SessionUser.provider` (`discord` | `google` | `x` | null, from `app_metadata.provider`; `twitter` reads as `x`); `OwnProfile.avatarCustom` (the avatar is our storage URL) and `OwnProfile.avatarHidden`; `Backend.uploadAvatar(file)` and `Backend.removeAvatar()`; `avatarOk(url, storageOrigin)` accepts a storage avatar URL on the configured project's origin as well as the three provider hosts. The fake backend keeps uploaded bytes in its state and answers a `data:` URL, as its banners do.
 - The account editor gains an `avatar` fieldset beside `banner`: the picture (64 px), `upload` (a file input's label), `use Discord picture` (shown while the avatar is custom), and one error label (`invalid`, `too large`, `too fast`, `hidden`, `failed`).
@@ -206,7 +206,7 @@ The values are checked on the simulator before they are kept (Decisions: rolling
 
 - Card stills: `src/app/home/stills/<name>.webp` for the five drills, `finder` and `custom`, imported statically in `src/app/home/stills.ts`; each card sets `--still: url(...)` and draws it on a `::before` layer at about 0.16 opacity under a `--bg2` gradient, so text contrast holds (checked in the critique task: at least 4.5:1 for the score and labels).
 - Scenes (`src/app/dev/still/scene.ts`, pure): each drill's targets from its own factory with a fixed seed at run time 0 (tracking: 1.2 s in, mid-path); `finder` the centre target and one flick target; `custom` a non-default gridshot preset (5 targets, radius 0.35). Default display settings (theme `aimver`), aim a few degrees off centre for composition; no crosshair.
-- Finder card: `finderCardView(sessions, settings)` (pure, `src/app/home/finder.ts`) from the stored sessions of the current key (the newest's stored result), no estimate recomputed on home.
+- Finder card: `finderCardView(sessions, settings)` (pure, `src/app/home/finder.ts`) from the stored sessions of the current key (the newest's stored result), no estimate recomputed on home. *(As built: through `currentEstimate`, shared with the dashboard and the profile's card; see As built, Final review fix wave.)*
 - Custom card: counts from `usePresets()` and the playlists store.
 
 ## Builder additions (each marked where it appears above)
@@ -216,7 +216,7 @@ The values are checked on the simulator before they are kept (Decisions: rolling
 3. Stills for the finder and custom cards too; section labels on home.
 4. `length` in the `general` tab.
 5. The pool key is implemented (it did not exist).
-6. Pool of 8 with decay, chosen by a pre-registered simulation with an *adopt* scenario that today's tests lack.
+6. Pool of 8 with decay, chosen by a pre-registered simulation with an *adopt* scenario that today's tests lack. *(as built: newest-5 equal weights (`POOLED_SESSIONS` 5, `SESSION_DECAY` 1), see As built.)*
 7. `use` and the settings line on the finder dashboard; one `new session` action replacing `again` / `continue`.
 8. One focus ring and one empty-state style everywhere: lists with nothing in them show a single `.state`-style label (`no runs`, `no sessions`, `no presets`, `no scores`) instead of a blank or a lone dash.
 9. A navbar of at most two lines at 390 px.
@@ -240,6 +240,26 @@ The values are checked on the simulator before they are kept (Decisions: rolling
 
 ## As built
 
+### Deploy (gates on the live deploy, not on this branch's merge)
+
+In this order:
+
+1. **Audit the live `storage.objects` policies** and confirm each is scoped to one bucket. The avatars bucket's safety rests on no live policy being bucket-agnostic: an unscoped insert or update policy would let a client overwrite the very file whose URL the server approved, with bytes nobody checked.
+2. **Push migration 000013** (`20261204000013_avatars.sql`).
+3. **Run the live avatar cases:** an upload, a reset (`use <Provider> picture`), and the refusal of storage-shaped metadata (a storage URL in the auth user's metadata is never restored). They do not exist yet in `src/server/live.test.ts`: they are a gate to write and then run against the live project before the deploy.
+4. **Deploy the app.** The order matters: from 306b8f3 on, the client (`PROFILE_COLUMNS`, `src/account/supabase/backend.ts`) and the server (`profileOf`) select `avatar_hidden`, so the app deployed before the migration fails every own-profile read, ticket and run submission with an unknown column. Migration first is safe: the old app keeps working on the new database.
+
+And one more gate: the owner reviews the privacy page's wording (Final review fix wave, privacy) before the avatar feature goes live.
+
+### Owner changes (f611aec, 2026-12-05)
+
+The owner's own commit, after this spec was approved. It overrides the lines it names.
+
+- **The brand is `aimVer`**, with a capital V. It is a proper noun in `src/app/copy.ts` (`PROPER_NOUNS`), so `labelCaseOk` allows it. The navbar wordmark, the tab titles and the profile's share card write it so. This overrides line 14 ("`aimver` is always lowercase") and the plan's lowercase brand. Names in code stay lowercase (`aimver.settings.v1`, the `aimver` IndexedDB, `aimver.mode`, the `__aimver*` probes).
+- **A light mode, with the ice and frost palettes.** `src/app/globals.css` holds two palettes under the same token names: ice (dark, the default) and frost (light). The mode is picked under settings, display, `mode` (system, dark, light), kept per browser in localStorage `aimver.mode` (not a settings field), and applied before the first paint by the layout's inline script (`src/app/mode.ts`). Task 8b added the navbar's sun and moon toggle. The play stage keeps ice in either mode. This overrides Non-goals line 73 and the One Dark Pro tokens of Constraints line 90.
+- **The cat mark replaces the reticle:** a winking cat with a crosshair eye, as the navbar mark (`MarkIcon`), the favicon (`src/app/icon.svg`) and the app icon (`src/app/apple-icon.png`). This overrides line 19.
+- **The wordmark is Lexend Deca:** `aimVer` beside the mark, its V in blue, through `next/font` (fetched at build time, self-hosted at run time).
+
 ### Carried items (Task 13a, 2026-12-05)
 
 - **Palette.** `--dim` is #8394ad (ice, was #7587a3) and #5a697f (frost, was #64748d), so information in it clears 4.5:1 on `--bg`, `--bg2` and `--bg3` in both palettes (ice 5.16 / 5.59 / 4.61, frost 5.00 / 4.60 / 5.33). `--line` is unchanged. It draws decorative rules and the outlines of text buttons, which WCAG 1.4.11 exempts. The HUD over a light sky also uses ice `--line` as label ink, so raising it would hurt those labels. A new token, `--edge` (ice #647797, frost #73869b), is at least 3:1 on all three backgrounds. It borders the controls whose edge is the affordance: text inputs, selects, colour wells and option cards.
@@ -256,7 +276,7 @@ The values are checked on the simulator before they are kept (Decisions: rolling
 - **Stills.**
   - flicks, precision, finder, tracking and custom were recomposed and drawn again. Their targets keep to the middle and the right of a card, clear of its title, figures, units, rank and start link at 1440 and 390; e2e/home.spec.ts reads the files under the real card text.
   - custom's back-wall outline is now out of frame on both sides.
-  - gridshot is unchanged. At 390 its lower left target sits behind `points` and `start`. No framing of its L (fov 18 to 26) clears the text there without the wall's edge running down the card's side.
+  - ~~gridshot is unchanged. At 390 its lower left target sits behind `points` and `start`. No framing of its L (fov 18 to 26) clears the text there without the wall's edge running down the card's side.~~ Superseded: 13b recomposed gridshot (Design critique, Stills, below).
 
 ### Design critique (Task 13b, 2026-12-05)
 
@@ -336,3 +356,18 @@ Notes for the next ruling:
 - On throughput the decays did no harm. Mean loss at the value `use` sets over sessions 2–6: stationary today 1.70%, 0.8/8 1.60%, 1/8 1.61%; adopt today 1.46%, 0.8/8 1.36%, 1/8 1.46%. Loss at the estimate: 0.51% / 0.48% / 0.49% and 0.46% / 0.45% / 0.46%. The kept 1/5 is today's estimate, unchanged.
 - The failing margins are within seed noise at 280 results per cell: the standard error of a share near 0.72 is about 0.03, and of rms about 0.01. Coverage at session 6 falls as more sessions pool (found results get narrower), so any pool over 5 fails the covered bar there, 1/8 included.
 - 0.8/6 cannot differ from 0.8/8 over 6 sessions. A pool-size comparison needs longer chains.
+
+### Final review fix wave (2026-12-05)
+
+The fixes from the final whole-branch review, with the controller's rulings.
+
+- **One current estimate.** `currentEstimate(sessions, settings)` in `src/finder/view.ts` gives the newest pooled session's stored result at the settings' key (`poolKeyOf({ dpi: activeMouse(s).dpi, gameId: s.gameId })`), and the pool behind it. The finder dashboard (`dashboardView` now takes the settings), home's finder card and the public profile's finder card (`finderCardOf(sessions, settings)`) all call it. Before, the profile card took the newest current-rules session at any dpi and game, so a player back at 800 dpi after one 1600 dpi edge showed the edge under an 800 dpi setup card. The card job reads the settings, and a local settings change already queues it again (`src/sync/engine.ts`). Settings taken from the account do not queue it, as before (preflight S10).
+- **Avatar route.** An upload writes the file, sets `avatar_url`, and only then removes the other extension. A removal that fails still answers 200, and the daily cleanup removes the leftover that no `avatar_url` names. `DELETE` for a player with no profile answers `{ url: null }` at once: no auth read, no storage call, no write, and no slot.
+- **Privacy page.** Factual corrections only, so line 74 no longer holds for these facts. An uploaded avatar is kept in aimver's own storage at Supabase and served from there. A provider's picture is still a link only. Deleting the account removes the uploaded avatar: `deleteUser` removes both files before the login goes, and stops if one is not removed. A cached copy may be served for up to 5 minutes (`cacheControl` 300), and a file still uploading as the account goes is an orphan for the daily sweep: one shard of 16 a day, once an hour old, so within 17 days. The page's date stays 2026-12-05, which is today's date. The owner reviews the wording before the avatar feature goes live (Deploy).
+- **Leaderboard own row.** In frost, the own row's and the pinned row's tint is 8% of the drill's colour (ice keeps 12%). Every text in the row then clears 4.5:1 in every drill's colour: frost at least 4.51, ice at least 4.54. Before, frost was 4.27 to 4.33. e2e/boards.spec.ts reads every text in the row against its cell's fill, in both modes.
+- **Primaries.** `.btn.primary:enabled:hover` (and the finder's `.fd-primary`), so a disabled primary keeps `.btn:disabled`'s look under the pointer, as custom's `new` does at the preset cap.
+- **Mode toggle.** Its accessible name is always `light mode`, with `aria-pressed` true while the page is light. Before, light mode read "dark mode, pressed". The sun and moon are unchanged.
+- **Palette.** The play stage's ice palette is declared once (`:root, [data-sky]`). The `[data-mode='light'] [data-sky]` copy had no effect, because frost matches only `<html>`.
+- **Titles.** The tab titles and the profile's Open Graph text write `aimVer`: `aimVer`, `leaderboard · aimVer`, `privacy · aimVer`, `run · aimVer`, `<handle> · aimVer`, `not found · aimVer`, and the share card's `alt` and wordmark.
+- **Avatar `hidden`.** The loaded `hidden` state shows without `role="alert"`, so it is not announced on every load of the account page. An action's error is still announced.
+- **Left for after merge:** tests for the graph helpers and for the cross-tab mode path, and the wordmark hidden up to 820 px rather than only on phones.
