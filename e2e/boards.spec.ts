@@ -418,9 +418,9 @@ test.describe('boards', () => {
     await expect(page.getByTestId('lb-drills').getByRole('link', { name: 'gridshot' })).toHaveAttribute('href', '/leaderboards/gridshot/30');
 
     for (const bad of ['/leaderboards/gridshot/45', '/leaderboards/aim/30', '/leaderboards/clusters/120', '/leaderboards/gridshot/30/x']) {
-      await page.goto(bad);
-      await expect(boards(page).getByRole('heading', { level: 1 })).toHaveText('not found');
-      await expect(boards(page).getByRole('link', { name: 'leaderboard' })).toHaveAttribute('href', '/leaderboards');
+      // Outside the prerendered boards the path is Next's 404, not the in-page not-found.
+      expect((await page.goto(bad))?.status(), bad).toBe(404);
+      await expect(boards(page)).toHaveCount(0);
     }
     // The profile's not-found links here, and it resolves.
     await page.goto('/u/nobody');
