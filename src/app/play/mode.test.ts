@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { parseMode } from './mode';
+import { honoursTestMode, parseMode } from './mode';
+
+describe('honoursTestMode', () => {
+  it('a probe build honours test mode; a production build without the flag does not', () => {
+    expect(honoursTestMode('production', '1')).toBe(true);
+    expect(honoursTestMode('production', undefined)).toBe(false);
+    expect(honoursTestMode('production', '0')).toBe(false);
+    expect(honoursTestMode('development', undefined)).toBe(true);
+    // only the exact string: a flag that looks on is still off
+    for (const almost of ['', 'true', 'yes', ' 1', '1 ', '01']) expect(honoursTestMode('production', almost), almost).toBe(false);
+  });
+});
 
 describe('parseMode', () => {
   it('is off with an empty query', () => {

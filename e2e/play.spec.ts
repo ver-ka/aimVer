@@ -850,3 +850,12 @@ test('the debug overlay: dashes before a run, the run\'s numbers after it', asyn
   expect((await rows()).values[LABELS.indexOf('gpu ms')]).toBe(DASH);
   await noSentences(page, 'debug');
 });
+
+test('the test hooks report draws', async ({ page }) => {
+  await page.goto(URL);
+  // the prompt shows once the engine exists, and the engine draws the idle view as it starts
+  await expect(page.getByText('click to start')).toBeVisible();
+  const draws = () => page.evaluate(() => (window.__aimverArena?.draws ? { ...window.__aimverArena.draws } : null));
+  await expect.poll(async () => (await draws())?.calls ?? 0).toBeGreaterThan(0);
+  expect((await draws())!.triangles).toBeGreaterThan(0);
+});

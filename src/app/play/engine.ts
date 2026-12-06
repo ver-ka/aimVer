@@ -7,11 +7,11 @@ import { FrameStats } from '../../game/frames';
 import type { TaskDeps } from '../../game/session';
 import { escapeLeavesOn, runVerticalFov } from '../../game/setup';
 import { createPointerLockInput, FakeInput, type InputSource, type LockResult } from '../../input';
-import { arenaDrawn, createArena, type Arena, type ArenaDrawn } from '../../render/arena';
+import { arenaDrawn, createArena, drawInfo, type Arena, type ArenaDrawn, type DrawInfo } from '../../render/arena';
 import { mountCrosshair } from '../../render/crosshair';
 import { resolveDisplay, skyTone, type ResolvedDisplay } from '../../render/display';
 import { saveLastRaw, type Settings } from '../../store';
-import { parseMode, type Mode } from './mode';
+import { honoursTestMode, parseMode, type Mode } from './mode';
 import { getSettings } from '../components/useSettings';
 import { liveSlot } from './live';
 
@@ -21,8 +21,11 @@ import { liveSlot } from './live';
 declare global {
   interface Window {
     __aimverInput?: FakeInput;
-    /** Test mode only: what the arena was last told to draw, what it draws, how many hit pops it has started, and the aim it last drew. */
-    __aimverArena?: { display: ResolvedDisplay | null; drawn: ArenaDrawn; popCount: number; aim: { yaw: number; pitch: number } };
+    /**
+     * Test mode only: what the arena was last told to draw, what it draws, how many hit pops it has
+     * started, the aim it last drew, and the last render's draw calls and triangles.
+     */
+    __aimverArena?: { display: ResolvedDisplay | null; drawn: ArenaDrawn; popCount: number; aim: { yaw: number; pitch: number }; draws: DrawInfo };
   }
 }
 
@@ -42,7 +45,8 @@ class NoRawFakeInput extends FakeInput {
 }
 
 export function readMode(): Mode {
-  return parseMode(window.location.search, process.env.NODE_ENV === 'production');
+  // Both are inlined at build time: next.config.mjs sets the probe flag in every build, '' outside the probe.
+  return parseMode(window.location.search, !honoursTestMode(process.env.NODE_ENV, process.env.NEXT_PUBLIC_AIMVER_PROBE));
 }
 
 export function randomSeed(): number {
@@ -138,7 +142,7 @@ export function usePlayEngine(canvasRef: RefObject<HTMLCanvasElement | null>, mo
   useEffect(() => {
     const el = canvasRef.current;
     if (!el) return;
-    const probe = mode.e2e ? { display: null as ResolvedDisplay | null, drawn: arenaDrawn(), popCount: 0, aim: { yaw: 0, pitch: 0 } } : null;
+    const probe = mode.e2e ? { display: null as ResolvedDisplay | null, drawn: arenaDrawn(), popCount: 0, aim: { yaw: 0, pitch: 0 }, draws: drawInfo() } : null;
     if (probe) window.__aimverArena = probe;
     const arena = createArena(
       el,
@@ -160,6 +164,7 @@ export function usePlayEngine(canvasRef: RefObject<HTMLCanvasElement | null>, mo
         probe.aim.yaw = aim.yaw;
         probe.aim.pitch = aim.pitch;
         draw(aim);
+        arena.drawInfo(probe.draws);
       };
     }
     const input: InputSource = mode.e2e

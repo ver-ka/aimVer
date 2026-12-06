@@ -18,7 +18,8 @@
     "avatar:hide": "node scripts/avatar.mts hide",
     "avatar:unhide": "node scripts/avatar.mts unhide",
     "footprints": "node scripts/footprints.mts",
-    "stills": "node scripts/stills.mts"
+    "stills": "node scripts/stills.mts",
+    "probe": "playwright test -c playwright.probe.config.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",

@@ -2,7 +2,7 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
-    include: ['src/**/*.test.ts', 'supabase/tests/**/*.test.ts'],
+    include: ['src/**/*.test.ts', 'supabase/tests/**/*.test.ts', 'perf/**/*.test.ts'],
     // The development machine is an M1 with 8 GB: 4 performance cores and 4 efficiency cores. The
     // default (one worker per core but one, 7) puts three files on the slow cores and drives the
     // load average past 40, and the files that do seconds of work then ran 5 to 8 times their own
