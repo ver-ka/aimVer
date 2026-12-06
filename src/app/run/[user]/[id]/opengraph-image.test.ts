@@ -1,3 +1,4 @@
+import { crc32, deflateSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
 import type { RunOgData } from '../../../../server/og';
 import { CARD_CACHE, WORDMARK_CACHE } from '../../../og/ice';
@@ -15,8 +16,31 @@ const params = Promise.resolve({ user: '11111111-1111-4111-8111-111111111111', i
 const DATA: RunOgData = { handle: 'demo', avatarUrl: null, drill: 'gridshot', durationMs: 30000, score: 41250, accuracy: 0.934, rank: { rank: 2, total: 400 } };
 /** A 1 x 1 PNG. */
 const PIXEL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
-/** A JPEG's first bytes, then nothing a decoder can read. */
-const BROKEN = `data:image/jpeg;base64,${Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from('not a picture at all')]).toString('base64')}`;
+/** A JPEG whose header reads (SOI, then a 16 x 16 baseline frame header), then nothing a decoder can read. */
+const BROKEN = `data:image/jpeg;base64,${Buffer.concat([
+  Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, 0, 16, 0, 16, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]),
+  Buffer.from('not a picture at all'),
+]).toString('base64')}`;
+/** A whole grey PNG, `w` x `h` px: one that draws, its size aside. */
+function greyPng(w: number, h: number): string {
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+    const out = Buffer.alloc(body.length + 8);
+    out.writeUInt32BE(data.length, 0);
+    body.copy(out, 4);
+    out.writeUInt32BE(crc32(body), body.length + 4);
+    return out;
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr.set([8, 0, 0, 0, 0], 8);
+  // Each row: filter byte 0, then a grey byte per pixel.
+  const rows = Buffer.alloc((w + 1) * h, 0x80);
+  for (let y = 0; y < h; y++) rows[y * (w + 1)] = 0;
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
+  return `data:image/png;base64,${png.toString('base64')}`;
+}
 
 async function drawn(data: RunOgData | null): Promise<{ cache: string | null; type: string | null; png: Buffer }> {
   reads.data = data;
@@ -37,6 +61,15 @@ describe('the run share image', () => {
     const broken = await drawn({ ...DATA, avatarUrl: BROKEN });
     expect(broken).toMatchObject({ cache: CARD_CACHE, type: 'image/png' });
     expect(broken.png.equals(initial.png)).toBe(true);
+  });
+
+  it('an avatar over 1024 px a side is never drawn: the initial instead', async () => {
+    const initial = await drawn(DATA);
+    // At the limit the picture draws; one pixel past it, the card is the initial's.
+    expect((await drawn({ ...DATA, avatarUrl: greyPng(1024, 1) })).png.equals(initial.png)).toBe(false);
+    const over = await drawn({ ...DATA, avatarUrl: greyPng(1025, 1) });
+    expect(over).toMatchObject({ cache: CARD_CACHE, type: 'image/png' });
+    expect(over.png.equals(initial.png)).toBe(true);
   });
 
   it('no run to show: the wordmark, kept a day', async () => {

@@ -147,14 +147,80 @@ export async function loadRunOgData(userId: string, runId: string): Promise<RunO
 const AVATAR_TIMEOUT_MS = 2000;
 /** An avatar's largest size, 256 KiB. */
 const AVATAR_MAX_BYTES = 262_144;
-/** The pictures a card draws, each by its first bytes (WebP: `RIFF`, a size, then `WEBP`). */
-const AVATAR_TYPES: Record<string, (b: Uint8Array) => boolean> = {
-  'image/png': (b) => [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((x, i) => b[i] === x),
-  'image/jpeg': (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
-  'image/webp': (b) => String.fromCharCode(...b.subarray(0, 4)) === 'RIFF' && String.fromCharCode(...b.subarray(8, 12)) === 'WEBP',
-};
-/** The fake's stored avatar, as its reads give it. */
-const DATA_AVATAR = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+/**
+ * An avatar's largest side, as its header declares it. The byte cap bounds the file, not the picture:
+ * a small file can declare 30000 x 30000 px, which takes the card seconds of CPU to draw.
+ */
+const AVATAR_MAX_PX = 1024;
+/** The fake's stored avatar, as its reads give it: the type and the base64 bytes. */
+const DATA_AVATAR = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/;
+
+interface PictureSize {
+  width: number;
+  height: number;
+}
+
+const ascii = (b: Uint8Array, at: number, n: number) => String.fromCharCode(...b.subarray(at, at + n));
+const be16 = (b: Uint8Array, at: number) => (b[at] << 8) | b[at + 1];
+const le16 = (b: Uint8Array, at: number) => b[at] | (b[at + 1] << 8);
+const le24 = (b: Uint8Array, at: number) => b[at] | (b[at + 1] << 8) | (b[at + 2] << 16);
+const be32 = (b: Uint8Array, at: number) => ((b[at] << 24) | (b[at + 1] << 16) | (b[at + 2] << 8) | b[at + 3]) >>> 0;
+
+/** PNG: the signature, then the IHDR chunk's width and height. */
+function pngSize(b: Uint8Array): PictureSize | null {
+  const signed = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((x, i) => b[i] === x);
+  return b.length >= 24 && signed && ascii(b, 12, 4) === 'IHDR' ? { width: be32(b, 16), height: be32(b, 20) } : null;
+}
+
+/**
+ * JPEG: the markers walked from SOI to the frame header, baseline (SOF0) or progressive (SOF2). Any
+ * other frame type, or a scan, an end or bytes out of step before one, reads as no size.
+ */
+function jpegSize(b: Uint8Array): PictureSize | null {
+  if (b[0] !== 0xff || b[1] !== 0xd8) return null;
+  let i = 2;
+  while (i + 1 < b.length) {
+    if (b[i] !== 0xff) return null;
+    const m = b[i + 1];
+    // A fill byte, then markers that carry no length (TEM, RST0-7).
+    if (m === 0xff) i += 1;
+    else if (m === 0x01 || (m >= 0xd0 && m <= 0xd7)) i += 2;
+    // The frame header: its length, the sample precision, then the height and the width.
+    else if (m === 0xc0 || m === 0xc2) return i + 8 < b.length ? { width: be16(b, i + 7), height: be16(b, i + 5) } : null;
+    // The other frame types (all of C0-CF but the tables C4, C8 and CC), another SOI, the scan or the end.
+    else if ((m >= 0xc1 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) || m === 0xd8 || m === 0xd9 || m === 0xda) return null;
+    else {
+      if (i + 3 >= b.length || be16(b, i + 2) < 2) return null;
+      i += 2 + be16(b, i + 2);
+    }
+  }
+  return null;
+}
+
+/** WebP: `RIFF`, a size, `WEBP`, then the first chunk's canvas: lossy (VP8), lossless (VP8L) or extended (VP8X). */
+function webpSize(b: Uint8Array): PictureSize | null {
+  if (b.length < 16 || ascii(b, 0, 4) !== 'RIFF' || ascii(b, 8, 4) !== 'WEBP') return null;
+  const chunk = ascii(b, 12, 4);
+  // A key frame's start code, then 14-bit width and height.
+  if (chunk === 'VP8 ' && b.length >= 30 && b[23] === 0x9d && b[24] === 0x01 && b[25] === 0x2a) return { width: le16(b, 26) & 0x3fff, height: le16(b, 28) & 0x3fff };
+  // The signature byte, then width - 1 and height - 1 in 14 bits each.
+  if (chunk === 'VP8L' && b.length >= 25 && b[20] === 0x2f) {
+    const bits = (b[21] | (b[22] << 8) | (b[23] << 16) | (b[24] << 24)) >>> 0;
+    return { width: (bits & 0x3fff) + 1, height: ((bits >>> 14) & 0x3fff) + 1 };
+  }
+  // Flags and reserved bytes, then the canvas's width - 1 and height - 1 in 24 bits each.
+  if (chunk === 'VP8X' && b.length >= 30) return { width: le24(b, 24) + 1, height: le24(b, 27) + 1 };
+  return null;
+}
+
+/** The pictures a card draws, each read from its own header: its size, or null when the bytes are not that picture. */
+const AVATAR_TYPES: Record<string, (b: Uint8Array) => PictureSize | null> = { 'image/png': pngSize, 'image/jpeg': jpegSize, 'image/webp': webpSize };
+
+/** `bytes` are a `type` picture a card may draw: one of AVATAR_TYPES whose header reads, 1 to AVATAR_MAX_PX a side. */
+function drawable(type: string, bytes: Uint8Array): boolean {
+  const size = Object.hasOwn(AVATAR_TYPES, type) ? AVATAR_TYPES[type](bytes) : null;
+  return size !== null && [size.width, size.height].every((n) => n >= 1 && n <= AVATAR_MAX_PX);
+}
 
 /** The body read up to `max` bytes; null past that. */
 async function bodyUpTo(res: Response, max: number): Promise<Uint8Array | null> {
@@ -188,22 +254,25 @@ async function fetchAvatar(url: string, signal: AbortSignal): Promise<string | n
   const res = await fetch(url, { signal, redirect: 'error', headers: { accept: 'image/png, image/jpeg, image/webp' } });
   if (!res.ok) return null;
   const type = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
-  const isType = Object.hasOwn(AVATAR_TYPES, type) ? AVATAR_TYPES[type] : null;
-  if (isType === null) return null;
+  if (!Object.hasOwn(AVATAR_TYPES, type)) return null;
   const bytes = await bodyUpTo(res, AVATAR_MAX_BYTES);
-  if (bytes === null || !isType(bytes)) return null;
+  if (bytes === null || !drawable(type, bytes)) return null;
   return `data:${type};base64,${Buffer.from(bytes).toString('base64')}`;
 }
 
 /**
- * The avatar as a data URI a card can draw: an https URL fetched (within AVATAR_TIMEOUT_MS, a PNG,
- * JPEG or WebP whose bytes are what the answer names, at most AVATAR_MAX_BYTES), or the fake's
- * `data:image/(png|jpeg|webp);base64,…` URL as it is. Anything else, and any failure, is null: the card
- * then draws the handle's initial. Never rejects.
+ * The avatar as a data URI a card can draw: an https URL fetched (within AVATAR_TIMEOUT_MS, at most
+ * AVATAR_MAX_BYTES), or the fake's `data:image/(png|jpeg|webp);base64,…` URL as it is. Either way the
+ * bytes must be the PNG, JPEG or WebP their type names, with a header that declares at most
+ * AVATAR_MAX_PX a side. Anything else, and any failure, is null: the card then draws the handle's
+ * initial. Never rejects.
  */
 export async function avatarSrc(url: string | null): Promise<string | null> {
   if (url === null) return null;
-  if (url.startsWith('data:')) return DATA_AVATAR.test(url) ? url : null;
+  if (url.startsWith('data:')) {
+    const m = DATA_AVATAR.exec(url);
+    return m !== null && drawable(m[1], Buffer.from(m[2], 'base64')) ? url : null;
+  }
   let u: URL;
   try {
     u = new URL(url);

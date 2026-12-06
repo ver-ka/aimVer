@@ -265,15 +265,40 @@ describe('loadRunOgData with the publishable key', () => {
   });
 });
 
+// Picture headers, just long enough to declare a size: what a card's checks read before anything draws.
+const bytesBE = (n: number, k: number) => Array.from({ length: k }, (_, i) => (n >>> (8 * (k - 1 - i))) & 255);
+const bytesLE = (n: number, k: number) => Array.from({ length: k }, (_, i) => (n >>> (8 * i)) & 255);
+const ascii = (s: string) => [...s].map((c) => c.charCodeAt(0));
+/** A PNG: the signature and an IHDR chunk. */
+function png(w: number, h: number): Uint8Array {
+  return new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...bytesBE(13, 4), ...ascii('IHDR'), ...bytesBE(w, 4), ...bytesBE(h, 4), 8, 6, 0, 0, 0, 0, 0, 0, 0]);
+}
+/** A JPEG: SOI, a JFIF segment, then a frame header of type `sof` (SOF0 baseline unless given). */
+function jpeg(w: number, h: number, sof = 0xc0): Uint8Array {
+  const jfif = [0xff, 0xe0, 0, 16, ...ascii('JFIF'), 0, 1, 1, 0, 0, 1, 0, 1, 0, 0];
+  return new Uint8Array([0xff, 0xd8, ...jfif, 0xff, sof, 0, 17, 8, ...bytesBE(h, 2), ...bytesBE(w, 2), 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]);
+}
+/** A WebP: RIFF, WEBP, then one chunk. */
+function webp(chunk: 'VP8 ' | 'VP8L' | 'VP8X', data: number[]): Uint8Array {
+  const body = [...ascii('WEBP'), ...ascii(chunk), ...bytesLE(data.length, 4), ...data];
+  return new Uint8Array([...ascii('RIFF'), ...bytesLE(body.length, 4), ...body]);
+}
+const vp8 = (w: number, h: number) => webp('VP8 ', [0, 0, 0, 0x9d, 0x01, 0x2a, ...bytesLE(w, 2), ...bytesLE(h, 2)]);
+const vp8l = (w: number, h: number) => webp('VP8L', [0x2f, ...bytesLE((w - 1) | ((h - 1) << 14), 4)]);
+const vp8x = (w: number, h: number) => webp('VP8X', [0, 0, 0, 0, ...bytesLE(w - 1, 3), ...bytesLE(h - 1, 3)]);
+const dataUrl = (type: string, b: Uint8Array) => `data:${type};base64,${Buffer.from(b).toString('base64')}`;
+
 describe('avatarSrc', () => {
-  const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+  const PNG = png(256, 256);
   const AT = 'https://cdn.discordapp.com/avatars/1/a.png';
 
-  function answer(body: BodyInit, type: string) {
+  function answer(body: BodyInit | Uint8Array, type: string) {
+    // A copy of a view's bytes is a body on its own buffer.
+    const sent = body instanceof Uint8Array ? Uint8Array.from(body) : body;
     const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       void input;
       void init;
-      return new Response(body, { status: 200, headers: { 'content-type': type } });
+      return new Response(sent, { status: 200, headers: { 'content-type': type } });
     });
     vi.stubGlobal('fetch', fetch);
     return fetch;
@@ -316,9 +341,70 @@ describe('avatarSrc', () => {
 
   it("the fake's data: URL as it is; any other data: URL null", async () => {
     const fetch = answer(PNG, 'image/png');
-    expect(await avatarSrc('data:image/webp;base64,AAAA')).toBe('data:image/webp;base64,AAAA');
-    for (const bad of ['data:text/html,<b>x</b>', 'data:image/svg+xml;base64,AAAA', 'data:image/png,raw', 'data:image/png;base64,<>']) expect(await avatarSrc(bad), bad).toBeNull();
+    const fake = dataUrl('image/webp', vp8l(256, 256));
+    expect(await avatarSrc(fake)).toBe(fake);
+    for (const bad of [
+      'data:text/html,<b>x</b>',
+      'data:image/svg+xml;base64,AAAA',
+      'data:image/png,raw',
+      'data:image/png;base64,<>',
+      // Bytes that are no picture, or not the one named.
+      'data:image/webp;base64,AAAA',
+      dataUrl('image/jpeg', PNG),
+    ]) {
+      expect(await avatarSrc(bad), bad).toBeNull();
+    }
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('a picture whose header declares more than 1024 px a side is refused; 1024 x 1024 draws', async () => {
+    const cases: [string, string, Uint8Array, boolean][] = [
+      ['png 30000 x 30000', 'image/png', png(30000, 30000), false],
+      ['png 1025 x 1', 'image/png', png(1025, 1), false],
+      ['png 1 x 1025', 'image/png', png(1, 1025), false],
+      ['png 1024 x 1024', 'image/png', png(1024, 1024), true],
+      ['png 0 x 10', 'image/png', png(0, 10), false],
+      ['jpeg 12000 x 12000', 'image/jpeg', jpeg(12000, 12000), false],
+      ['jpeg 2000 x 100', 'image/jpeg', jpeg(2000, 100), false],
+      ['jpeg 1024 x 1024', 'image/jpeg', jpeg(1024, 1024), true],
+      ['progressive jpeg 1025 x 8', 'image/jpeg', jpeg(1025, 8, 0xc2), false],
+      ['progressive jpeg 1024 x 1024', 'image/jpeg', jpeg(1024, 1024, 0xc2), true],
+      ['webp vp8 2000 x 10', 'image/webp', vp8(2000, 10), false],
+      ['webp vp8 1024 x 1024', 'image/webp', vp8(1024, 1024), true],
+      ['webp vp8l 1025 x 1', 'image/webp', vp8l(1025, 1), false],
+      ['webp vp8l 1024 x 1024', 'image/webp', vp8l(1024, 1024), true],
+      ['webp vp8x 30000 x 30000', 'image/webp', vp8x(30000, 30000), false],
+      ['webp vp8x 1024 x 1024', 'image/webp', vp8x(1024, 1024), true],
+    ];
+    for (const [name, type, bytes, draws] of cases) {
+      answer(bytes, type);
+      expect(await avatarSrc(AT), `${name} fetched`).toBe(draws ? dataUrl(type, bytes) : null);
+      // The fake's data: URL is held to the same limit.
+      expect(await avatarSrc(dataUrl(type, bytes)), `${name} as data:`).toBe(draws ? dataUrl(type, bytes) : null);
+    }
+  });
+
+  it('a header that cannot be read is refused', async () => {
+    const cut = png(256, 256).subarray(0, 23);
+    const noIhdr = png(256, 256);
+    noIhdr.set(ascii('IDAT'), 12);
+    // A JPEG with no frame header before its scan, one of another frame type (SOF1), and one cut short.
+    const scanFirst = new Uint8Array([0xff, 0xd8, 0xff, 0xda, 0, 8, 1, 1, 0, 0, 63, 0]);
+    const vp8Mangled = vp8(16, 16);
+    vp8Mangled[23] = 0;
+    for (const [name, type, bytes] of [
+      ['png cut short', 'image/png', cut],
+      ['png without IHDR', 'image/png', noIhdr],
+      ['jpeg scan first', 'image/jpeg', scanFirst],
+      ['jpeg sof1', 'image/jpeg', jpeg(16, 16, 0xc1)],
+      ['jpeg cut in its frame header', 'image/jpeg', jpeg(16, 16).subarray(0, 28)],
+      ['jpeg magic alone', 'image/jpeg', new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x6e, 0x6f])],
+      ['webp without its start code', 'image/webp', vp8Mangled],
+      ['webp of an unknown chunk', 'image/webp', vp8x(16, 16).map((x, i) => (i === 15 ? 0x59 : x))],
+    ] as const) {
+      answer(bytes, type);
+      expect(await avatarSrc(AT), name).toBeNull();
+    }
   });
 
   it('a fetch with no answer in 2000 ms is null', async () => {
