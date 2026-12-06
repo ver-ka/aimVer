@@ -177,7 +177,7 @@ export interface Backend {
   /**
    * Stores the player's custom avatar through the server (POST /api/avatar), replacing theirs, and
    * answers its URL. The file is checked and re-encoded first (avatarUpload.ts checkAvatar: the
-   * centre square at 256 × 256, a WebP, no metadata): `invalid` when it is no PNG, JPEG or WebP by its
+   * centre square at 256 × 256, a JPEG, no metadata): `invalid` when it is no PNG, JPEG or WebP by its
    * bytes or does not decode, `too_large` past 8 MiB or 6000 pixels a side. `too_fast` past the rate
    * limit (once every 30 s, 20 a UTC day). Refused for a player with no handle, banned, or whose
    * avatar is hidden (`failed`).

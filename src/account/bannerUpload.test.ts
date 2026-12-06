@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   BANNER_BYTES_MAX,
   ORIGINAL_BYTES_MAX,
@@ -8,6 +8,8 @@ import {
   bannerPaths,
   bannerResOf,
   checkBanner,
+  encodeBanner,
+  encodeDrawn,
   encodeSize,
   originalRule,
 } from './bannerUpload';
@@ -104,5 +106,53 @@ describe('paths and files', () => {
   it('a stored file reads back only with a known extension and a whole-ms time', () => {
     expect(bannerFileOf({ ext: 'png', v: 1764800000123 })).toEqual({ ext: 'png', v: 1764800000123 });
     for (const v of [null, 'png', { ext: 'gif', v: 1 }, { ext: 'png', v: 1.5 }, { ext: 'png', v: -1 }, { ext: 'png', v: '1' }, { ext: '../x', v: 1 }]) expect(bannerFileOf(v)).toBeNull();
+  });
+});
+
+describe('encodeDrawn: the browser\'s re-encoding', () => {
+  /** A browser that writes `writes` (and gives PNG for any other type), recording each canvas call. */
+  function browser(writes: string[]) {
+    const calls: string[] = [];
+    class Canvas {
+      constructor(readonly width: number, readonly height: number) {}
+      getContext() {
+        return {
+          set fillStyle(v: string) { calls.push(`fillStyle ${v}`); },
+          fillRect: (x: number, y: number, w: number, h: number) => calls.push(`fillRect ${x} ${y} ${w} ${h}`),
+          drawImage: () => calls.push('drawImage'),
+        };
+      }
+      async convertToBlob({ type }: { type: string }) {
+        calls.push(`convert ${type}`);
+        return new Blob([new Uint8Array([1])], { type: writes.includes(type) ? type : 'image/png' });
+      }
+    }
+    vi.stubGlobal('createImageBitmap', async () => ({ width: 40, height: 20, close() {} }));
+    vi.stubGlobal('OffscreenCanvas', Canvas);
+    return calls;
+  }
+  const plan = (w: number, h: number) => ({ sx: 0, sy: 0, sw: w, sh: h, width: 10, height: 10 });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('asked for JPEG, it fills the canvas with the ice background, draws, and encodes JPEG', async () => {
+    const calls = browser(['image/webp', 'image/jpeg']);
+    expect(await encodeDrawn(blob('x'), plan, 0.85, 'image/jpeg')).toEqual(new Uint8Array([1]));
+    expect(calls).toEqual(['fillStyle #1b2230', 'fillRect 0 0 10 10', 'drawImage', 'convert image/jpeg']);
+  });
+
+  it('with no type, it asks for WebP first and falls back to JPEG, never filling: a banner as it was', async () => {
+    let calls = browser(['image/webp', 'image/jpeg']);
+    await encodeDrawn(blob('x'), plan, 0.85);
+    expect(calls).toEqual(['drawImage', 'convert image/webp']);
+    calls = browser(['image/jpeg']);
+    await encodeDrawn(blob('x'), plan, 0.85);
+    expect(calls).toEqual(['drawImage', 'convert image/webp', 'drawImage', 'convert image/jpeg']);
+  });
+
+  it('the banner encoder asks for WebP first', async () => {
+    const calls = browser(['image/webp', 'image/jpeg']);
+    await encodeBanner(blob('x'));
+    expect(calls).toEqual(['drawImage', 'convert image/webp']);
   });
 });

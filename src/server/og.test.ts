@@ -352,8 +352,8 @@ describe('avatarSrc', () => {
     fetch.mockClear();
     expect(await avatarSrc(AT, null)).toBeNull();
     expect(fetch).not.toHaveBeenCalled();
-    const fake = dataUrl('image/webp', vp8l(256, 256));
-    expect(await avatarSrc(fake, null)).toBe(fake);
+    const fake = dataUrl('image/jpeg', jpeg(256, 256));
+    expect(await avatarSrc(fake, null)).not.toBeNull();
   });
 
   it('a PNG answer becomes a data URI', async () => {
@@ -391,7 +391,7 @@ describe('avatarSrc', () => {
 
   it("the fake's data: URL as it is; any other data: URL null", async () => {
     const fetch = answer(PNG, 'image/png');
-    const fake = dataUrl('image/webp', vp8l(256, 256));
+    const fake = dataUrl('image/png', PNG);
     expect(await avatarSrc(fake, ORIGIN)).toBe(fake);
     for (const bad of [
       'data:text/html,<b>x</b>',
@@ -419,13 +419,6 @@ describe('avatarSrc', () => {
       ['jpeg 256 x 256', 'image/jpeg', jpeg(256, 256), true],
       ['progressive jpeg 257 x 256', 'image/jpeg', jpeg(257, 256, 0xc2), false],
       ['progressive jpeg 256 x 256', 'image/jpeg', jpeg(256, 256, 0xc2), true],
-      ['webp vp8 257 x 256', 'image/webp', vp8(257, 256), false],
-      ['webp vp8 256 x 256', 'image/webp', vp8(256, 256), true],
-      ['webp vp8l 257 x 256', 'image/webp', vp8l(257, 256), false],
-      ['webp vp8l 256 x 256', 'image/webp', vp8l(256, 256), true],
-      ['webp vp8x 30000 x 30000', 'image/webp', vp8x(30000, 30000), false],
-      ['webp vp8x 257 x 256', 'image/webp', vp8x(257, 256), false],
-      ['webp vp8x 256 x 256', 'image/webp', vp8x(256, 256), true],
     ];
     for (const [name, type, bytes, draws] of cases) {
       // A JPEG reaches the renderer rebuilt, without its JFIF segment (bytes 2 to 20).
@@ -437,14 +430,22 @@ describe('avatarSrc', () => {
     }
   });
 
+  it('a WebP is never drawn: the renderer draws none, so the card draws the initial', async () => {
+    // Neither of next/og's render paths (sharp's librsvg, resvg-wasm) draws a WebP embedded in the SVG.
+    for (const [name, bytes] of [['vp8', vp8(256, 256)], ['vp8l', vp8l(256, 256)], ['vp8x', vp8x(256, 256)], ['vp8l 16 x 16', vp8l(16, 16)]] as const) {
+      const fetch = answer(bytes, 'image/webp');
+      expect(await avatarSrc(AT, ORIGIN), `${name} fetched`).toBeNull();
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(await avatarSrc(dataUrl('image/webp', bytes), null), `${name} as data:`).toBeNull();
+    }
+  });
+
   it('a header that cannot be read is refused', async () => {
     const cut = png(256, 256).subarray(0, 23);
     const noIhdr = png(256, 256);
     noIhdr.set(ascii('IDAT'), 12);
     // A JPEG with no frame header before its scan, one of another frame type (SOF1), and one cut short.
     const scanFirst = new Uint8Array([0xff, 0xd8, 0xff, 0xda, 0, 8, 1, 1, 0, 0, 63, 0]);
-    const vp8Mangled = vp8(16, 16);
-    vp8Mangled[23] = 0;
     for (const [name, type, bytes] of [
       ['png cut short', 'image/png', cut],
       ['png without IHDR', 'image/png', noIhdr],
@@ -452,8 +453,6 @@ describe('avatarSrc', () => {
       ['jpeg sof1', 'image/jpeg', jpeg(16, 16, 0xc1)],
       ['jpeg cut in its frame header', 'image/jpeg', jpeg(16, 16).subarray(0, 28)],
       ['jpeg magic alone', 'image/jpeg', new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x6e, 0x6f])],
-      ['webp without its start code', 'image/webp', vp8Mangled],
-      ['webp of an unknown chunk', 'image/webp', vp8x(16, 16).map((x, i) => (i === 15 ? 0x59 : x))],
     ] as const) {
       answer(bytes, type);
       expect(await avatarSrc(AT, ORIGIN), name).toBeNull();

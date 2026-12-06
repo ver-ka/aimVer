@@ -5,8 +5,9 @@
 // its declared type), not animated, exactly AVATAR_SIDE × AVATAR_SIDE pixels read from the image's own
 // header (imageInfo, src/account/bannerUpload.ts), at most AVATAR_BYTES_MAX bytes. The client first
 // checks the player's file against avatarOriginalRule (PNG, JPEG or WebP; larger limits, for a quick
-// answer), then re-encodes it (encodeAvatar: the centre square drawn at 256 × 256, a WebP at
-// AVATAR_QUALITY, a JPEG where the browser writes no WebP), which drops its metadata, any animation
+// answer), then re-encodes it (encodeAvatar: the centre square drawn at 256 × 256, always a JPEG at
+// AVATAR_QUALITY, since a share card's renderer draws no WebP; a WebP stored before still passes
+// avatarRule, and a card draws the initial for it), which drops its metadata, any animation
 // and any bytes after the image, and sends that; the server's answer is the one that counts.
 //
 // Once stored, the server sets profiles.avatar_url to storageAvatarUrl: the project's own origin (its
@@ -92,7 +93,7 @@ export function squareCrop(width: number, height: number): { sx: number; sy: num
 /** The bytes the client sends for the player's file, or null when it does not decode. */
 export type EncodeAvatar = (file: Blob) => Promise<Uint8Array | null>;
 
-/** encodeDrawn of the centre square (squareCrop) at AVATAR_SIDE × AVATAR_SIDE, at AVATAR_QUALITY. */
+/** encodeDrawn of the centre square (squareCrop) at AVATAR_SIDE × AVATAR_SIDE, a JPEG at AVATAR_QUALITY. */
 export const encodeAvatar: EncodeAvatar = (file) =>
   encodeDrawn(
     file,
@@ -101,6 +102,7 @@ export const encodeAvatar: EncodeAvatar = (file) =>
       return { sx, sy, sw: side, sh: side, width: AVATAR_SIDE, height: AVATAR_SIDE };
     },
     AVATAR_QUALITY,
+    'image/jpeg',
   );
 
 /**

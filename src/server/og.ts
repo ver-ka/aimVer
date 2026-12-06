@@ -194,7 +194,7 @@ const AVATAR_MAX_PX = AVATAR_SIDE;
  */
 export const JPEG_SCANS_MAX = 32;
 /** The fake's stored avatar, as its reads give it: the type and the base64 bytes. */
-const DATA_AVATAR = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/;
+const DATA_AVATAR = /^data:(image\/(?:png|jpeg));base64,([A-Za-z0-9+/]+={0,2})$/;
 
 interface PictureSize {
   width: number;
@@ -203,8 +203,6 @@ interface PictureSize {
 
 const ascii = (b: Uint8Array, at: number, n: number) => String.fromCharCode(...b.subarray(at, at + n));
 const be16 = (b: Uint8Array, at: number) => (b[at] << 8) | b[at + 1];
-const le16 = (b: Uint8Array, at: number) => b[at] | (b[at + 1] << 8);
-const le24 = (b: Uint8Array, at: number) => b[at] | (b[at + 1] << 8) | (b[at + 2] << 16);
 const be32 = (b: Uint8Array, at: number) => ((b[at] << 24) | (b[at + 1] << 16) | (b[at + 2] << 8) | b[at + 3]) >>> 0;
 
 /** PNG: the signature, then the IHDR chunk's width and height. */
@@ -304,29 +302,17 @@ function segmentMarker(b: Uint8Array, at: number): boolean {
   return b[at] === 0xff && m !== 0x00 && m !== 0xff && (m < 0xd0 || m > 0xd7);
 }
 
-/** WebP: `RIFF`, a size, `WEBP`, then the first chunk's canvas: lossy (VP8), lossless (VP8L) or extended (VP8X). */
-function webpSize(b: Uint8Array): PictureSize | null {
-  if (b.length < 16 || ascii(b, 0, 4) !== 'RIFF' || ascii(b, 8, 4) !== 'WEBP') return null;
-  const chunk = ascii(b, 12, 4);
-  // A key frame's start code, then 14-bit width and height.
-  if (chunk === 'VP8 ' && b.length >= 30 && b[23] === 0x9d && b[24] === 0x01 && b[25] === 0x2a) return { width: le16(b, 26) & 0x3fff, height: le16(b, 28) & 0x3fff };
-  // The signature byte, then width - 1 and height - 1 in 14 bits each.
-  if (chunk === 'VP8L' && b.length >= 25 && b[20] === 0x2f) {
-    const bits = (b[21] | (b[22] << 8) | (b[23] << 16) | (b[24] << 24)) >>> 0;
-    return { width: (bits & 0x3fff) + 1, height: ((bits >>> 14) & 0x3fff) + 1 };
-  }
-  // Flags and reserved bytes, then the canvas's width - 1 and height - 1 in 24 bits each.
-  if (chunk === 'VP8X' && b.length >= 30) return { width: le24(b, 24) + 1, height: le24(b, 27) + 1 };
-  return null;
-}
-
-/** The pictures a card draws, each read from its own header: its size, or null when the bytes are not that picture. */
-const AVATAR_TYPES: Record<string, (b: Uint8Array) => PictureSize | null> = { 'image/png': pngSize, 'image/jpeg': jpegSize, 'image/webp': webpSize };
+/**
+ * The pictures a card draws, each read from its own header: its size, or null when the bytes are not
+ * that picture. No WebP: neither of next/og's render paths (sharp's librsvg, the bundled resvg-wasm)
+ * draws one embedded in the SVG, so a stored WebP avatar is not drawable and the card draws the initial.
+ */
+const AVATAR_TYPES: Record<string, (b: Uint8Array) => PictureSize | null> = { 'image/png': pngSize, 'image/jpeg': jpegSize };
 
 /**
  * The bytes a card hands its renderer for a `type` picture, or null when it may not draw them: one of
  * AVATAR_TYPES whose header reads, 1 to AVATAR_MAX_PX a side. A JPEG is rebuilt from its walk
- * (jpegDrawn), and the rebuilt bytes are the ones read; a PNG or WebP goes as it is.
+ * (jpegDrawn), and the rebuilt bytes are the ones read; a PNG goes as it is. A WebP is null.
  */
 function drawable(type: string, bytes: Uint8Array): Uint8Array | null {
   const picture = type === 'image/jpeg' ? jpegDrawn(bytes) : bytes;
@@ -365,7 +351,7 @@ async function bodyUpTo(res: Response, max: number): Promise<Uint8Array | null> 
 
 async function fetchAvatar(url: string, signal: AbortSignal): Promise<string | null> {
   // No redirects: the project's storage answer only, never wherever it points.
-  const res = await fetch(url, { signal, redirect: 'error', headers: { accept: 'image/png, image/jpeg, image/webp' } });
+  const res = await fetch(url, { signal, redirect: 'error', headers: { accept: 'image/png, image/jpeg' } });
   if (!res.ok) return null;
   const type = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
   if (!Object.hasOwn(AVATAR_TYPES, type)) return null;
@@ -378,8 +364,8 @@ async function fetchAvatar(url: string, signal: AbortSignal): Promise<string | n
  * The avatar as a data URI a card can draw: this project's own storage avatar fetched, only when the
  * raw URL is exactly one under `storageOrigin` (isStorageAvatar; ogStorageOrigin) and https (within
  * AVATAR_TIMEOUT_MS, at most AVATAR_MAX_BYTES), or the bytes of the fake's
- * `data:image/(png|jpeg|webp);base64,…` URL. No other URL is ever fetched: never one a player chose.
- * Either way the bytes must be the PNG, JPEG or WebP their type names, with a header that declares at
+ * `data:image/(png|jpeg);base64,…` URL (a `data:image/webp` one is null). No other URL is ever fetched: never one a player chose.
+ * Either way the bytes must be the PNG or JPEG their type names (a WebP, which no renderer draws, is null), with a header that declares at
  * most AVATAR_MAX_PX a side (and a JPEG at most JPEG_SCANS_MAX scans, ended), and they are handed over
  * as drawable gives them: a JPEG rebuilt from its walk. Anything else, and any failure, is null: the
  * card then draws the handle's initial. Never rejects.

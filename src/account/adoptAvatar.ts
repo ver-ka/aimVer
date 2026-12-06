@@ -3,7 +3,7 @@
 // provider (a Discord one carries their Discord user id), so a profile never stores one: after a
 // claim, and on a later load for a profile from before 000015 that still holds one, the browser
 // downloads the picture and sends it through the ordinary upload (Backend.uploadAvatar: checkAvatar
-// re-encodes it to a 256 px WebP, then POST /api/avatar), and the profile holds the stored copy.
+// re-encodes it to a 256 px JPEG, then POST /api/avatar), and the profile holds the stored copy.
 //
 // The browser fetches it, never the server: the server fetches no URL a player chose. All three hosts
 // answer with CORS headers (Discord and Google `*`, X the Origin), so a `cors` fetch with no

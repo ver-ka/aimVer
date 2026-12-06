@@ -1,6 +1,6 @@
 // POST and DELETE /api/avatar: the player's custom avatar, written by the server alone (the bucket
 // gives clients no write, and a trigger lets only the service role set a storage URL as avatar_url).
-// An upload is held to avatarRule (src/account/avatarUpload.ts): WebP or JPEG by its first bytes, not
+// An upload is held to avatarRule (src/account/avatarUpload.ts): WebP or JPEG by its first bytes (the client sends a JPEG; a stored WebP stays valid), not
 // animated, exactly 256 × 256 by its own header, at most 64 KiB. It may go up once every 30 s and 20
 // times a UTC day (the store's claimAvatar, which also keeps an upload and a removal of one player
 // from overlapping). It is stored at `<user id>/avatar.<ext>` under the sniffed type (never one the

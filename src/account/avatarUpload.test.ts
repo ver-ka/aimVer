@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   AVATAR_BYTES_MAX,
   AVATAR_ORIGINAL_BYTES_MAX,
@@ -9,6 +9,7 @@ import {
   avatarPaths,
   avatarRule,
   checkAvatar,
+  encodeAvatar,
   isStorageAvatar,
   squareCrop,
   storageAvatarPath,
@@ -212,5 +213,31 @@ describe('storageAvatarUrl and isStorageAvatar', () => {
       expect(storageAvatarPath(url, ORIGIN), String(url)).toBeNull();
     }
     expect(storageAvatarPath(`${ORIGIN}/storage/v1/object/public/avatars/${UID}/avatar.webp?v=1`, null)).toBeNull();
+  });
+});
+
+describe('encodeAvatar', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('asks the browser for JPEG, never WebP, on a cleared #1b2230 square', async () => {
+    const calls: string[] = [];
+    class Canvas {
+      constructor(readonly width: number, readonly height: number) {}
+      getContext() {
+        return {
+          set fillStyle(v: string) { calls.push(`fillStyle ${v}`); },
+          fillRect: (x: number, y: number, w: number, h: number) => calls.push(`fillRect ${x} ${y} ${w} ${h}`),
+          drawImage: (...a: number[]) => calls.push(`drawImage ${a.slice(1).join(' ')}`),
+        };
+      }
+      async convertToBlob({ type }: { type: string }) {
+        calls.push(`convert ${type}`);
+        return new Blob([new Uint8Array([1])], { type });
+      }
+    }
+    vi.stubGlobal('createImageBitmap', async () => ({ width: 400, height: 300, close() {} }));
+    vi.stubGlobal('OffscreenCanvas', Canvas);
+    expect(await encodeAvatar(blob(pngOf(400, 300), 'image/png'))).toEqual(new Uint8Array([1]));
+    expect(calls).toEqual(['fillStyle #1b2230', 'fillRect 0 0 256 256', 'drawImage 50 0 300 300 0 0 256 256', 'convert image/jpeg']);
   });
 });

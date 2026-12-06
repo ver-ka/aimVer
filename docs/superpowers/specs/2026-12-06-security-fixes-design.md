@@ -72,7 +72,7 @@ Close the report's findings without losing anyone's data:
 - **At handle claim:**
   - The claim insert no longer carries `avatar_url`.
   - After a successful claim, the browser downloads the session's provider picture: `fetch` with `mode: 'cors'`, `credentials: 'omit'` and `referrerPolicy: 'no-referrer'`, within 5 s.
-  - It sends the picture through the existing upload: `Backend.uploadAvatar`, then `checkAvatar`, which re-encodes it to a 256 px WebP of at most 64 KiB, then POST `/api/avatar`.
+  - It sends the picture through the existing upload: `Backend.uploadAvatar`, then `checkAvatar`, which re-encodes it to a 256 px JPEG of at most 64 KiB (a WebP as first designed; see "As built"), then POST `/api/avatar`.
   - On any failure the player has no picture.
   - The request asks for the picture's 256 px size where the host offers one: Discord `?size=256`, Google `=s256-c`, X `_400x400`.
 - **Removal:** DELETE `/api/avatar` sets `avatar_url` to null and answers `{ url: null }`. `ServerStore.providerAvatar` goes. The picker's reset button reads `remove`.
@@ -369,6 +369,7 @@ Four migrations (000015 to 000018) and one pending file (`avatars_final.sql`), o
   - A frame header that would come first after SOI moves after the tables, because satori's size probe needs that for Safari-written files.
   - A second frame header refuses the file.
   - Known cost: rare JPEGs that need APP14 (Adobe-RGB with unusual component ids, YCCK) draw with wrong colours, on share cards only.
+- **Avatars are encoded as JPEG, and a stored WebP draws the initial on cards.** The card cannot draw a WebP on either render path of next/og (sharp's librsvg and the bundled resvg-wasm 2.4.1 each drew 0 pixels of a 256 px WebP, and the same picture as a JPEG or a PNG in full). The browser now always encodes an avatar as JPEG, on a `#1b2230` fill, and `src/server/og.ts` treats a WebP avatar as not drawable. An existing WebP avatar shows its picture on cards again once the player uploads again; the server still accepts a stored WebP, and nothing was migrated.
 - **Animated Discord pictures are copied through their still `.png`.** A `.gif` fetched as a GIF was refused as invalid, and the profile's picture was cleared.
 - **`hiddenAvatars` throws** on an answer element that is not a string. A wrong answer shape would otherwise make the banned-file removal do nothing without a sound.
 - **Task 3 additions:**
