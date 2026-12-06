@@ -4,7 +4,7 @@ import { notFound } from 'next/navigation';
 import { use, useEffect, useRef } from 'react';
 import { createArena } from '../../../../render/arena';
 import { resolveDisplay } from '../../../../render/display';
-import { STILL_HEIGHT, STILL_QUALITY, STILL_WIDTH, isStillLook, isStillName, lookDisplay, stillScene, type StillName } from '../scene';
+import { STILL_HEIGHT, STILL_QUALITY, STILL_WIDTH, extraDisplay, extraStill, isStillLook, isStillName, lookDisplay, stillScene, type StillName } from '../scene';
 
 // One home-card still drawn by the arena, for scripts/stills.mts: a fixed 640 × 360 canvas, the
 // default display, no crosshair. `?look=outlined|flat` and `&detail=full` are for scripts/look.mts. Not in production: there it is the app's not-found page.
@@ -42,11 +42,18 @@ function Still({ name }: { name: StillName }) {
     const { targets, aim, fov } = stillScene(name);
     const query = new URLSearchParams(location.search);
     const look = query.get('look') ?? 'default';
-    const arena = createArena(canvas, { fullDetail: query.get('detail') === 'full' });
-    arena.setDisplay(resolveDisplay(lookDisplay(isStillLook(look) ? look : 'default')));
+    const extra = extraStill(query.get('extra'));
+    // An extra still's hit rings age by this clock, not the real one: set to the ring's age after they start.
+    let clockMs = 0;
+    const arena = createArena(canvas, { fullDetail: query.get('detail') === 'full', ...(extra ? { clock: () => clockMs } : {}) });
+    arena.setDisplay(resolveDisplay(extra && extra.scene === name ? extraDisplay(extra) : lookDisplay(isStillLook(look) ? look : 'default')));
     arena.setVerticalFov(fov);
     arena.setTargets(targets);
     arena.resize();
+    if (extra && extra.scene === name && extra.ringAge !== undefined) {
+      for (const t of targets.slice(0, 3)) arena.pop(t.x, t.y, t.z, t.r);
+      clockMs = extra.ringAge;
+    }
     arena.render(aim);
     // The drawing buffer is not preserved past the frame it was drawn in, so draw again, then encode.
     window.__aimverStill = () => {

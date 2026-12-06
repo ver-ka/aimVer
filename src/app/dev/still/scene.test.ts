@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { DRILL_IDS, EYE, anglesTo, trackingAim, type Aim, type Target } from '../../../sim';
 import { DEFAULT_DISPLAY } from '../../../store';
-import { STILL_BYTES_MAX, STILL_HEIGHT, STILL_LOOKS, STILL_NAMES, STILL_WIDTH, isStillLook, isStillName, lookDisplay, stillScene } from './scene';
+import { POP_MS } from '../../../render/pop';
+import { EXTRA_STILLS, STILL_BYTES_MAX, STILL_HEIGHT, STILL_LOOKS, STILL_NAMES, STILL_WIDTH, isStillLook, extraDisplay, isStillName, lookDisplay, stillScene } from './scene';
 
 const DEG = Math.PI / 180;
 
@@ -120,5 +121,43 @@ describe('still scenes', () => {
     const looks = /const LOOKS = \[([^\]]*)\]/.exec(text)?.[1];
     expect(names && [...names.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual(STILL_NAMES);
     expect(looks && [...looks.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual([...STILL_LOOKS]);
+  });
+  it('extra stills: unique names that clash with no name-look file, rings at frozen ages inside the pop, early and late, lit and flat, outlined with a ring, and a white room', () => {
+    const names = EXTRA_STILLS.map((e) => e.name);
+    expect(new Set(names).size).toBe(names.length);
+    const stems = new Set(STILL_NAMES.flatMap((n) => STILL_LOOKS.map((l) => `${n}-${l}`)));
+    for (const e of EXTRA_STILLS) {
+      expect(stems.has(e.name)).toBe(false);
+      expect(isStillName(e.scene)).toBe(true);
+      if (e.ringAge !== undefined) {
+        expect(e.ringAge).toBeGreaterThan(0);
+        expect(e.ringAge).toBeLessThan(POP_MS);
+      }
+    }
+    const rings = EXTRA_STILLS.filter((e) => e.ringAge !== undefined);
+    expect(rings.some((e) => e.look === 'default' && e.ringAge! <= 40)).toBe(true);
+    expect(rings.some((e) => e.look === 'default' && e.ringAge! >= 80)).toBe(true);
+    expect(rings.some((e) => e.look === 'flat' && e.ringAge! <= 40)).toBe(true);
+    expect(rings.some((e) => e.look === 'flat' && e.ringAge! >= 80)).toBe(true);
+    expect(rings.some((e) => e.look === 'outlined')).toBe(true);
+    expect(EXTRA_STILLS.some((e) => e.theme === 'white room')).toBe(true);
+    // Every ring still has targets to put a ring on, and the ring is over one of them.
+    for (const e of rings) expect(stillScene(e.scene).targets.length).toBeGreaterThan(0);
+  });
+
+  it('extraDisplay: the look, and the extra map theme when it has one', () => {
+    for (const e of EXTRA_STILLS) {
+      const d = extraDisplay(e);
+      const want = lookDisplay(e.look);
+      want.map.theme = e.theme ?? want.map.theme;
+      expect(d).toEqual(want);
+    }
+    expect(lookDisplay('default').map.theme).toBe('aimver');
+  });
+
+  it("scripts/look.mts has this module's extra stills", () => {
+    const text = readFileSync('scripts/look.mts', 'utf8');
+    const list = /const EXTRAS = \[([^\]]*)\]/.exec(text)?.[1];
+    expect(list && [...list.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual(EXTRA_STILLS.map((e) => `${e.name}:${e.scene}`));
   });
 });

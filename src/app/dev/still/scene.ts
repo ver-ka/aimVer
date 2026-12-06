@@ -1,5 +1,5 @@
 import { FinderBlock, blockConfig } from '../../../finder';
-import { DEFAULT_DISPLAY, type DisplaySettings } from '../../../store';
+import { DEFAULT_DISPLAY, type DisplaySettings, type MapTheme } from '../../../store';
 import { DRILL_IDS, Run, anglesTo, resolveParams, type Aim, type DrillId, type DrillParamsOf, type Target } from '../../../sim';
 
 // The home cards' stills: one scene per drill, the finder and custom mode, drawn by the arena on
@@ -123,5 +123,40 @@ export function lookDisplay(look: StillLook): DisplaySettings {
   const d = structuredClone(DEFAULT_DISPLAY);
   if (look === 'outlined') d.target.outline.on = true;
   if (look === 'flat') d.target.shading = 'flat';
+  return d;
+}
+
+/**
+ * Stills for the look check only (scripts/look.mts), over one of the scenes above: a hit ring on each
+ * of the scene's first three targets, frozen `ringAge` ms into its 120 ms life (the page gives the arena
+ * a fixed clock, so the age never comes from the real one), and/or another map theme.
+ * Each is a file `<name>.png` and `<name>-full.png`, in `?extra=<name>` on /dev/still/<scene>.
+ */
+export interface ExtraStill {
+  name: string;
+  scene: StillName;
+  look: StillLook;
+  theme?: MapTheme;
+  ringAge?: number;
+}
+
+export const EXTRA_STILLS: readonly ExtraStill[] = [
+  { name: 'ring-early', scene: 'clusters', look: 'default', ringAge: 20 },
+  { name: 'ring-late', scene: 'clusters', look: 'default', ringAge: 80 },
+  { name: 'ring-flat-early', scene: 'clusters', look: 'flat', ringAge: 20 },
+  { name: 'ring-flat-late', scene: 'clusters', look: 'flat', ringAge: 80 },
+  { name: 'ring-outlined', scene: 'clusters', look: 'outlined', ringAge: 60 },
+  { name: 'white-room', scene: 'clusters', look: 'default', theme: 'white room' },
+  { name: 'white-room-ring', scene: 'clusters', look: 'default', theme: 'white room', ringAge: 60 },
+];
+
+export function extraStill(name: string | null): ExtraStill | undefined {
+  return EXTRA_STILLS.find((e) => e.name === name);
+}
+
+/** The display an extra still draws with: its look, on its map theme. */
+export function extraDisplay(e: ExtraStill): DisplaySettings {
+  const d = lookDisplay(e.look);
+  if (e.theme) d.map.theme = e.theme;
   return d;
 }

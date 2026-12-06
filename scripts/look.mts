@@ -4,8 +4,8 @@
 //   npm run look -- capture <dir>             starts `next dev` on port 3100 (nothing else may be
 //                                             listening there, and no Playwright or probe run may be
 //                                             active), opens /dev/still/<name>?look=<look>[&detail=full]
-//                                             for each of 7 names x 3 looks x 2 detail settings, writes
-//                                             42 PNGs of 640 x 360 to <dir>, then stops the server:
+//                                             for each of 7 names x 3 looks x 2 detail settings, and the 7
+//                                             extra stills x 2, writes 56 PNGs of 640 x 360 to <dir>, then stops the server:
 //                                               <name>-<look>.png         the app's own sphere detail
 //                                               <name>-<look>-full.png    every sphere pinned at 48 x 32
 //   LOOK_URL=<origin> npm run look -- capture <dir>   uses a dev server already running at <origin>.
@@ -28,6 +28,8 @@ import { PORT, answers, startServer, stopServer, waitUntilUp } from './devServer
 
 const NAMES = ['gridshot', 'flicks', 'precision', 'tracking', 'clusters', 'finder', 'custom'] as const;
 const LOOKS = ['default', 'outlined', 'flat'] as const;
+/** Extra stills, `<name>:<scene>`: hit rings frozen at an age, and a light map theme (EXTRA_STILLS in scene.ts). */
+const EXTRAS = ['ring-early:clusters', 'ring-late:clusters', 'ring-flat-early:clusters', 'ring-flat-late:clusters', 'ring-outlined:clusters', 'white-room:clusters', 'white-room-ring:clusters'];
 
 const WIDTH = 640;
 const HEIGHT = 360;
@@ -56,6 +58,12 @@ function stills(): Still[] {
         const file = `${name}-${look}${full ? '-full' : ''}.png`;
         out.push({ file, query: `?look=${look}${full ? '&detail=full' : ''}`, full, path: `/dev/still/${name}` });
       }
+    }
+  }
+  for (const extra of EXTRAS) {
+    const [name, scene] = extra.split(':');
+    for (const full of [false, true]) {
+      out.push({ file: `${name}${full ? '-full' : ''}.png`, query: `?extra=${name}${full ? '&detail=full' : ''}`, full, path: `/dev/still/${scene}` });
     }
   }
   return out;

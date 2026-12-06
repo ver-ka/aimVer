@@ -92,6 +92,8 @@ export interface ArenaHooks {
   drawn?: ArenaDrawn;
   /** Pins every sphere at 48 × 32 (the look check's exact set). Until sphere detail varies, every sphere is. */
   fullDetail?: boolean;
+  /** Dev stills only: the time in ms that hit pops start and age by, in place of `performance.now()` (the look check freezes a ring's age). */
+  clock?: () => number;
 }
 
 /** Screen pixels (CSS) of outline per width step: width 2 is about 2.3 px. */
@@ -299,6 +301,7 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
     placeHulls();
   };
   let hitEffect = true;
+  const popNow = (): number => (hooks.clock ? hooks.clock() : performance.now());
 
   // hit pops: flat rings facing the eye, each with its own material for its own opacity
   const popGeo = own(new RingGeometry(POP_INNER, 1, 48));
@@ -449,7 +452,7 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
     },
     pop(x, y, z, r) {
       if (!hitEffect) return;
-      const i = popTimes.claim(performance.now());
+      const i = popTimes.claim(popNow());
       popR[i] = r;
       const m = pops[i];
       m.position.set(x, y, z);
@@ -475,7 +478,7 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
     },
     render(aim) {
       camera.rotation.set(aim.pitch * DEG, aim.yaw * DEG, 0);
-      updatePops(performance.now());
+      updatePops(popNow());
       report();
       if (gpuTimer) gpuTimer.begin(performance.now());
       renderer.render(scene, camera);
