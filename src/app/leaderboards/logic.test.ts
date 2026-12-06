@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { BoardRow } from '../../account/backend';
 import { BOARDS, parseBoard } from '../../account/boards';
 import { CLUSTERS_CAP_MS } from '../../sim';
-import { accCell, boardHref, pageCount, pageOf, pinned, prerenderedBoards } from './logic';
+import { accCell, boardHref, pageCount, ownTop, pageOf, pinned, prerenderedBoards } from './logic';
 
 const grid30 = { drill: 'gridshot', durationMs: 30000 } as const;
 
@@ -58,6 +58,19 @@ describe('pinned', () => {
   it('is null when the own row is among the rows, or there is none', () => {
     expect(pinned(rows, { row: row(2), total: 118 })).toBeNull();
     expect(pinned(rows, null)).toBeNull();
+  });
+});
+
+describe('ownTop', () => {
+  it('is top n% on the all-time board of 20 or more', () => {
+    expect(ownTop('all', 2, 20)).toBe('top 10%');
+  });
+
+  it('is null on another period, under 20 players or past half', () => {
+    expect(ownTop('week', 2, 20)).toBeNull();
+    expect(ownTop('today', 2, 20)).toBeNull();
+    expect(ownTop('all', 2, 19)).toBeNull();
+    expect(ownTop('all', 15, 20)).toBeNull();
   });
 });
 

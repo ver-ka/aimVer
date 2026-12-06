@@ -1,19 +1,19 @@
 import Link from 'next/link';
 import { useId, type ReactElement } from 'react';
 import type { BoardRow, Res } from '../../account/backend';
-import { topLabel, type Board } from '../../account/boards';
+import type { Board } from '../../account/boards';
 import { utcDay, type Period } from '../../account/periods';
 import { Avatar } from '../components/Avatar';
 import { Flag } from '../components/Flag';
 import { ChevronIcon } from '../components/icons';
 import { compactScore } from '../history/logic';
 import { formatCm360 } from '../settings/logic';
-import { accCell, boardHref, pageCount, pinned, runHref } from './logic';
+import { accCell, boardHref, ownTop, pageCount, pinned, runHref } from './logic';
 
 // A board's page as a table: rank, player, score, accuracy, cm/360 and the UTC day (pre-flight N19).
 // Ranks 1 to 3 in the podium colours. A score opens its run when the log is stored. The signed-in
-// player's row, when not on this page, is pinned under the rows with its rank and `top n%` (50 or
-// under, as on the profile). A row's links are not prefetched: a page of 100 rows would ask the server
+// player's row, in place or pinned under the rows, carries `top n%` on the all-time board (20 players
+// or more, 50 or under, as on the profile). A row's links are not prefetched: a page of 100 rows would ask the server
 // for a profile and a run per row in view.
 
 export type Own = { row: BoardRow; total: number };
@@ -94,12 +94,12 @@ export function BoardTable({ rows, rowsKey, own, ownId, onRetry, onRetryOwn }: P
           </thead>
           <tbody>
             {data.rows.map((r) => (
-              <Row key={r.userId} row={r} board={board} me={r.userId === ownId} />
+              <Row key={r.userId} row={r} board={board} me={r.userId === ownId} top={r.userId === ownId ? ownTop(period, r.rank, data.total) : null} />
             ))}
           </tbody>
           {pinRow !== null && (
             <tfoot>
-              <Row row={pinRow.row} board={board} me pinnedTotal={pinRow.total} />
+              <Row row={pinRow.row} board={board} me pin top={ownTop(period, pinRow.row.rank, pinRow.total)} />
             </tfoot>
           )}
         </table>
@@ -132,11 +132,9 @@ export function BoardTable({ rows, rowsKey, own, ownId, onRetry, onRetryOwn }: P
   );
 }
 
-function Row({ row, board, me, pinnedTotal }: { row: BoardRow; board: Board; me: boolean; pinnedTotal?: number }): ReactElement {
+function Row({ row, board, me, pin = false, top }: { row: BoardRow; board: Board; me: boolean; pin?: boolean; top: string | null }): ReactElement {
   const id = useId();
   const podium = row.rank <= 3 ? ` lb-r${row.rank}` : '';
-  const pin = pinnedTotal !== undefined;
-  const top = pin ? topLabel(row.rank, pinnedTotal) : null;
   const score = compactScore(board.drill, row.score);
   return (
     <tr className={`lb-tr${podium}${me ? ' lb-me' : ''}${pin ? ' lb-pin' : ''}`} data-testid={pin ? 'lb-pinned' : 'lb-row'}>

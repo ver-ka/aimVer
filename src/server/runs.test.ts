@@ -78,7 +78,7 @@ async function played(run: Played = honest(), over: Partial<RunSummary> = {}, ti
 }
 
 const submit = (s: Pick<Submission, 'meta' | 'logGz'>, token: string | null = ME) => handleSubmit(deps, token, s.meta, s.logGz, AGENT);
-const unverified = (reason: SubmitResult['reason']) => ({ status: 200, body: { status: 'unverified', reason, rank: null, total: null, logStored: false } });
+const unverified = (reason: SubmitResult['reason']) => ({ status: 200, body: { status: 'unverified', reason, rank: null, total: null, logStored: false, newBest: false } });
 const base64 = (b: Uint8Array) => btoa(String.fromCharCode(...b));
 const snapshot = () => structuredClone({ runs: state.runs, logs: state.logs, submissions: state.submissions, reuses: state.reuses });
 const mine = (id: string) => state.runs.find((r) => r.userId === ME && r.summary.id === id);
@@ -110,14 +110,14 @@ afterEach(() => {
 describe('handleSubmit', () => {
   it('an honest run is verified', async () => {
     const s = await played();
-    expect(await submit(s)).toEqual({ status: 200, body: { status: 'verified', reason: null, rank: 1, total: 1, logStored: true } });
+    expect(await submit(s)).toEqual({ status: 200, body: { status: 'verified', reason: null, rank: 1, total: 1, logStored: true, newBest: true } });
     const path = logPath(ME, s.summary.id);
     expect(path).toBe(`${ME}/${s.summary.id}.avl.gz`);
     expect(state.runs).toEqual([{ userId: ME, summary: replayed(s), verified: true, held: false, hidden: false, logPath: path, updatedAt: new Date(NOW + 15000).toISOString() }]);
     expect(state.runs[0].summary.score).toBe(honest().result.score);
     expect(state.logs).toEqual({ [path]: base64(s.logGz) });
     expect(state.submissions).toEqual([
-      { ticketId: s.ticket.id, userId: ME, runId: s.summary.id, at: NOW + 15000, claimedAt: NOW + 15000, outcome: { status: 'verified', reason: null, rank: 1, total: 1, logStored: true }, detail: null },
+      { ticketId: s.ticket.id, userId: ME, runId: s.summary.id, at: NOW + 15000, claimedAt: NOW + 15000, outcome: { status: 'verified', reason: null, rank: 1, total: 1, logStored: true, newBest: true }, detail: null },
     ]);
   });
 
@@ -125,9 +125,31 @@ describe('handleSubmit', () => {
     expect(honest(13).result.score).toBeLessThan(honest(12).result.score);
     expect((await submit(await played(honest(12)))).status).toBe(200);
     const s = await played(honest(13));
-    expect(await submit(s)).toEqual({ status: 200, body: { status: 'verified', reason: null, rank: 1, total: 1, logStored: false } });
+    expect(await submit(s)).toEqual({ status: 200, body: { status: 'verified', reason: null, rank: 1, total: 1, logStored: false, newBest: false } });
     expect(mine(s.summary.id)).toMatchObject({ verified: true, held: false, logPath: null });
     expect(Object.keys(state.logs)).toHaveLength(1);
+  });
+
+  it('newBest: a first counted run is a new best, a higher one is, an equal or lower one is not', async () => {
+    const newBestOf = async (s: Submission) => ((await submit(s)).body as SubmitResult).newBest;
+    const [low, mid, high] = [honest(13), honest(11), honest(12)];
+    expect(low.result.score).toBeLessThan(mid.result.score);
+    expect(mid.result.score).toBeLessThan(high.result.score);
+    expect(await newBestOf(await played(mid))).toBe(true);
+    expect(await newBestOf(await played(low))).toBe(false);
+    expect(await newBestOf(await played(high, {}))).toBe(true);
+    // The same seed again is a second ticket at an equal score.
+    expect(await newBestOf(await played(high, { id: crypto.randomUUID() }))).toBe(false);
+    expect(await newBestOf(await played(mid))).toBe(false);
+  });
+
+  it('newBest: held and unverified runs are not new bests', async () => {
+    const held = await played(perfectRun(runCfg('gridshot', 15000, 50), 50));
+    expect(await submit(held)).toMatchObject({ body: { status: 'held', newBest: false } });
+    const bad = await played(honest(12), { score: 1 });
+    expect(await submit(bad)).toMatchObject({ body: { status: 'unverified', newBest: false } });
+    // Neither counts: the next honest run is still a first counted run.
+    expect(await submit(await played(honest(13)))).toMatchObject({ body: { status: 'verified', newBest: true } });
   });
 
   it('a run above the week best but not the all-time best stores its log', async () => {
@@ -285,7 +307,7 @@ describe('handleSubmit', () => {
     expect(state.runs).toEqual([]);
     elapse(1);
     const done = await submit(s);
-    expect(done).toEqual({ status: 200, body: { status: 'verified', reason: null, rank: 1, total: 1, logStored: true } });
+    expect(done).toEqual({ status: 200, body: { status: 'verified', reason: null, rank: 1, total: 1, logStored: true, newBest: true } });
     expect(mine(s.summary.id)?.verified).toBe(true);
     expect(await submit(s)).toEqual(done);
   });
@@ -297,7 +319,7 @@ describe('handleSubmit', () => {
     state.submissions[0].outcome = null;
     elapse(SUBMIT_LEASE_MS);
     const before = snapshot();
-    const retry = { status: 200, body: { status: 'verified', reason: null, rank: 1, total: 1, logStored: false } };
+    const retry = { status: 200, body: { status: 'verified', reason: null, rank: 1, total: 1, logStored: false, newBest: false } };
     expect(await submit(s)).toEqual(retry);
     // Nothing written or uploaded; the claim is finished, so the next retry is answered from the record.
     expect(state.runs).toEqual(before.runs);
@@ -313,7 +335,7 @@ describe('handleSubmit', () => {
     // Past the ticket's 2 hours: the timing check would answer expired, but the stored run is verified.
     elapse(7_200_001);
     const before = snapshot();
-    expect(await submit(s)).toEqual({ status: 200, body: { status: 'verified', reason: null, rank: 1, total: 1, logStored: false } });
+    expect(await submit(s)).toEqual({ status: 200, body: { status: 'verified', reason: null, rank: 1, total: 1, logStored: false, newBest: false } });
     expect(state.runs).toEqual(before.runs);
     expect(state.logs).toEqual(before.logs);
     // Banned meanwhile: the same.
@@ -375,7 +397,7 @@ describe('handleSubmit', () => {
     expect(await submit(s)).toMatchObject({ status: 200, body: { status: 'held' } });
     state.submissions[0].outcome = null;
     elapse(SUBMIT_LEASE_MS);
-    expect(await submit(s)).toEqual({ status: 200, body: { status: 'held', reason: 'inhuman:reaction', rank: null, total: null, logStored: false } });
+    expect(await submit(s)).toEqual({ status: 200, body: { status: 'held', reason: 'inhuman:reaction', rank: null, total: null, logStored: false, newBest: false } });
     const t = await played(honest(12));
     expect((await submit(t)).status).toBe(200);
     state.submissions[1].outcome = null;
@@ -383,7 +405,7 @@ describe('handleSubmit', () => {
     store.rankOf = async () => {
       throw new Error('boom');
     };
-    expect(await submit(t)).toEqual({ status: 200, body: { status: 'verified', reason: null, rank: null, total: null, logStored: false } });
+    expect(await submit(t)).toEqual({ status: 200, body: { status: 'verified', reason: null, rank: null, total: null, logStored: false, newBest: false } });
   });
 
   it('a ticket reused for another run is refused and the first run is untouched', async () => {
@@ -445,7 +467,7 @@ describe('handleSubmit', () => {
       throw new Error('boom');
     };
     const s = await played();
-    const done = { status: 200, body: { status: 'verified', reason: null, rank: null, total: null, logStored: true } };
+    const done = { status: 200, body: { status: 'verified', reason: null, rank: null, total: null, logStored: true, newBest: true } };
     expect(await submit(s)).toEqual(done);
     expect(mine(s.summary.id)).toMatchObject({ verified: true, logPath: logPath(ME, s.summary.id) });
     expect(state.submissions[0].outcome).toEqual(done.body);
@@ -457,7 +479,7 @@ describe('handleSubmit', () => {
       throw new Error('boom');
     };
     const s = await played();
-    expect(await submit(s)).toEqual({ status: 200, body: { status: 'verified', reason: null, rank: 1, total: 1, logStored: false } });
+    expect(await submit(s)).toEqual({ status: 200, body: { status: 'verified', reason: null, rank: 1, total: 1, logStored: false, newBest: true } });
     expect(mine(s.summary.id)?.verified).toBe(true);
     expect(state.submissions[0].outcome?.status).toBe('verified');
   });
@@ -468,7 +490,7 @@ describe('handleSubmit', () => {
       throw new Error('boom');
     };
     const s = await played(perfectRun(runCfg('gridshot', 15000, 50), 50));
-    expect(await submit(s)).toEqual({ status: 200, body: { status: 'held', reason: 'inhuman:reaction', rank: null, total: null, logStored: false } });
+    expect(await submit(s)).toEqual({ status: 200, body: { status: 'held', reason: 'inhuman:reaction', rank: null, total: null, logStored: false, newBest: false } });
   });
 
   it('a judge that throws leaves the run unverified (error) and the claim finished', async () => {
@@ -574,7 +596,7 @@ describe('handleSubmit', () => {
     state.runs.push(top);
     expect(honest(11).result.score).toBeGreaterThan(low.result.score * 1.1);
     const s = await played(honest(11));
-    expect(await submit(s)).toEqual({ status: 200, body: { status: 'held', reason: 'over_top', rank: null, total: null, logStored: true } });
+    expect(await submit(s)).toEqual({ status: 200, body: { status: 'held', reason: 'over_top', rank: null, total: null, logStored: true, newBest: false } });
     expect(mine(s.summary.id)).toMatchObject({ verified: true, held: true });
     expect(await store.rankOf(ME, G15)).toBeNull();
     expect(await store.topScore(G15)).toBe(low.result.score);
@@ -583,7 +605,7 @@ describe('handleSubmit', () => {
   it('an inhuman log is held', async () => {
     const run = perfectRun(runCfg('gridshot', 15000, 50), 50);
     const s = await played(run);
-    expect(await submit(s)).toEqual({ status: 200, body: { status: 'held', reason: 'inhuman:reaction', rank: null, total: null, logStored: true } });
+    expect(await submit(s)).toEqual({ status: 200, body: { status: 'held', reason: 'inhuman:reaction', rank: null, total: null, logStored: true, newBest: false } });
     expect(mine(s.summary.id)).toMatchObject({ verified: true, held: true });
     expect(await store.topScore(G15)).toBeNull();
   });
@@ -598,7 +620,7 @@ describe('handleSubmit', () => {
   it('a failed log upload still verifies', async () => {
     store.putLog = async () => false;
     const s = await played();
-    expect(await submit(s)).toEqual({ status: 200, body: { status: 'verified', reason: null, rank: 1, total: 1, logStored: false } });
+    expect(await submit(s)).toEqual({ status: 200, body: { status: 'verified', reason: null, rank: 1, total: 1, logStored: false, newBest: true } });
     expect(mine(s.summary.id)).toMatchObject({ verified: true, logPath: null });
     expect(state.logs).toEqual({});
     store.putLog = async () => {

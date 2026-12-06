@@ -42,12 +42,13 @@ function playedFits(s: RunSummary): boolean {
   return played >= 0 && played <= s.durationMs;
 }
 
-const result = (status: SubmitResult['status'], reason: Reason | null, rank: { rank: number; total: number } | null, logStored: boolean): SubmitResult => ({
+const result = (status: SubmitResult['status'], reason: Reason | null, rank: { rank: number; total: number } | null, logStored: boolean, newBest = false): SubmitResult => ({
   status,
   reason,
   rank: rank?.rank ?? null,
   total: rank?.total ?? null,
   logStored,
+  newBest,
 });
 
 /** The log in the gzip, or null when it is no gzip, gunzips past MAX_LOG_BYTES or is no whole log. */
@@ -143,7 +144,9 @@ async function judge(
     if (!logStored) await deps.store.clearLog(user, summary.id).catch(() => {});
   }
   const rank = held ? null : await deps.store.rankOf(user, board).catch(() => null);
-  return { result: result(held ? 'held' : 'verified', reason, rank, logStored), detail: null };
+  // A new best: counted (verified, not held) and above the all-time best read before the write; an equal score is not.
+  const newBest = !held && above(allTime);
+  return { result: result(held ? 'held' : 'verified', reason, rank, logStored, newBest), detail: null };
 }
 
 /** handleSubmitAs for the player of `token`: 401 `unauthorised` without one. */

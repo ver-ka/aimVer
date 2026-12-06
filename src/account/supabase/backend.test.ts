@@ -502,7 +502,7 @@ describe('supabase backend: the server routes', () => {
   });
 
   it('submit posts meta and log as a form and answers through submitResOf', async () => {
-    let reply = Response.json({ status: 'verified', reason: null, rank: 1, total: 1, logStored: true });
+    let reply = Response.json({ status: 'verified', reason: null, rank: 1, total: 1, logStored: true, newBest: true });
     let form: FormData | null = null;
     const api: Api = async (_path, init) => {
       form = init.body as FormData;
@@ -511,7 +511,7 @@ describe('supabase backend: the server routes', () => {
     const { b } = rig(() => ({ status: 500 }), { api });
     const s = summary(1);
     const gz = new Uint8Array([31, 139]);
-    expect(await b.submit(s, TICKET, gz)).toEqual({ ok: true, data: { status: 'verified', reason: null, rank: 1, total: 1, logStored: true } });
+    expect(await b.submit(s, TICKET, gz)).toEqual({ ok: true, data: { status: 'verified', reason: null, rank: 1, total: 1, logStored: true, newBest: true } });
     expect(JSON.parse(form!.get('meta') as string)).toEqual({ summary: s, ticket: TICKET });
     expect(new Uint8Array(await (form!.get('log') as Blob).arrayBuffer())).toEqual(gz);
     reply = Response.json({ error: 'too_large' }, { status: 413 });

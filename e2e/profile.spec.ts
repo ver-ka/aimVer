@@ -2,12 +2,13 @@ import { expect, test, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { BANNERS, type ArtBannerId } from '../src/account/banners';
-import { BOARDS } from '../src/account/boards';
+import { BOARDS, topLabel } from '../src/account/boards';
 import { counted, ranked, type FakeState } from '../src/account/fake/state';
 import { PLATFORM_LABEL } from '../src/app/copy';
+import type { BestRow } from '../src/account/backend';
 import type { Platform } from '../src/account/socials';
 import { formatCm360 } from '../src/app/settings/logic';
-import { heatmapCells, playedLabel, setupRows } from '../src/app/u/logic';
+import { bestPlacement, boardLabel, heatmapCells, playedLabel, setupRows } from '../src/app/u/logic';
 import { asPlayer, drawnImage, fakeState, fixture, signedIn, useFake, withCustomBanner, withLoggedRun } from './account';
 import { expectPng, noSentences } from './helpers';
 
@@ -62,9 +63,9 @@ function withBanners(state: FakeState): Map<ArtBannerId, string> {
  */
 async function heroContrast(page: Page): Promise<{ figures: number; labels: number }> {
   const items = await page.evaluate(() =>
-    [...document.querySelectorAll('.pf-top :is(.pf-handle, .pf-meta > span, .pf-label, .pf-num b, .pf-place b)')].map((el) => {
+    [...document.querySelectorAll('.pf-top :is(.pf-handle, .pf-meta > span, .pf-label, .pf-pct, .pf-num b, .pf-place b)')].map((el) => {
       const r = el.getBoundingClientRect();
-      return { x: r.x, y: r.y, w: r.width, h: r.height, color: getComputedStyle(el).color, label: el.matches('.pf-label, .pf-meta > span') };
+      return { x: r.x, y: r.y, w: r.width, h: r.height, color: getComputedStyle(el).color, label: el.matches('.pf-label, .pf-pct, .pf-meta > span') };
     }),
   );
   expect(items.length).toBeGreaterThanOrEqual(8);
@@ -125,7 +126,7 @@ test.describe('profile', () => {
     await expect(page.getByTestId('profile-joined')).toHaveText(`joined ${demo.createdAt.slice(0, 10)}`);
     await expect(page.getByTestId('profile-bio')).toHaveText('low sens tracking main');
     // demo is 3rd or better on gridshot 30 s: the head names a placement at least that good.
-    await expect(page.getByTestId('profile-placement')).toHaveText(/^#[123] [a-z]+ (\d+ s|150 kills)$/);
+    await expect(page.getByTestId('profile-placement')).toHaveText(/^#[123] [a-z]+ (\d+ s|150 kills)( top \d+%)?$/);
     // The flag is beside the handle's heading, not in it.
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('demo');
 
@@ -164,7 +165,7 @@ test.describe('profile', () => {
 
     // A cell is the score and the rank; hover shows the board, top n% and the day in the readout.
     const cell = page.getByTestId('best-gridshot-30000');
-    await expect(cell).toHaveText(/^\d+#[123]$/);
+    await expect(cell).toHaveText(/^\d+#[123](top \d+%)?$/);
     await expect(page.getByTestId('bests-readout')).toHaveText('');
     await cell.hover();
     await expect(page.getByTestId('bests-readout')).toHaveText(/^gridshot 30 stop \d+%\d{4}-\d{2}-\d{2}$/);
@@ -196,6 +197,45 @@ test.describe('profile', () => {
     // Another's profile: no copy link, no edit.
     await expect(profile(page).getByRole('button', { name: 'copy link' })).toHaveCount(0);
     await expect(profile(page).getByRole('link', { name: 'edit' })).toHaveCount(0);
+  });
+
+  test('best cells carry top n% beside the rank on boards of 20 or more', async ({ page }) => {
+    const state = fixture();
+    const demo = player(state, 'demo');
+    const placements = BOARDS.flatMap((board) => {
+      const r = ranked(counted(state), board, null);
+      const mine = r.find((x) => x.userId === demo.id);
+      return mine === undefined ? [] : [{ board, rank: mine.rank, total: r.length }];
+    });
+    const grid = placements.find((p) => p.board.drill === 'gridshot' && p.board.durationMs === 30000)!;
+    // The fixture's board is a full one, so its percentile shows (demo is in its top half).
+    expect(grid.total).toBeGreaterThanOrEqual(20);
+    const label = topLabel(grid.rank, grid.total);
+    expect(label).not.toBeNull();
+    await useFake(page, state);
+    await open(page, 'demo');
+    const cell = page.getByTestId('best-gridshot-30000');
+    await expect(cell).toContainText(`#${grid.rank}${label}`);
+    await expect(cell.locator('.pf-pct')).toHaveText(label!);
+    // The head's placement is the best one, with its percentile after its board.
+    const best = bestPlacement(placements as BestRow[])!;
+    const text = `#${best.rank} ${boardLabel(best.board)}`;
+    const head = topLabel(best.rank, best.total);
+    await expect(page.getByTestId('profile-placement')).toHaveText(head === null ? text : `${text} ${head}`);
+    if (head !== null) await expect(page.getByTestId('profile-placement').locator('.pf-pct')).toHaveText(head);
+  });
+
+  test('a board of 19 players gives its cell the rank only', async ({ page }) => {
+    const small = fixture();
+    const them = player(small, 'demo');
+    const board = BOARDS.find((b) => b.drill === 'gridshot' && b.durationMs === 30000)!;
+    const rest = ranked(counted(small), board, null).filter((r) => r.userId !== them.id).slice(0, 18).map((r) => r.userId);
+    small.runs = small.runs.filter((r) => !(r.summary.drill === 'gridshot' && r.summary.durationMs === 30000) || r.userId === them.id || rest.includes(r.userId));
+    expect(ranked(counted(small), board, null)).toHaveLength(19);
+    await useFake(page, small);
+    await open(page, 'demo');
+    await expect(page.getByTestId('best-gridshot-30000').locator('.pf-pct')).toHaveCount(0);
+    await expect(page.getByTestId('best-gridshot-30000')).toHaveText(/^\d+#\d+$/);
   });
 
   test('a recent run on a profile opens the same view', async ({ page }) => {
@@ -471,7 +511,7 @@ test.describe('profile', () => {
 
     await page.evaluate(() => window.__aimverFake!.set({ failing: ['recent'] }));
     await page.getByTestId('bests-failed').getByRole('button', { name: 'retry' }).click();
-    await expect(page.getByTestId('best-gridshot-30000')).toHaveText(/^\d+#\d+$/);
+    await expect(page.getByTestId('best-gridshot-30000')).toHaveText(/^\d+#\d+(top \d+%)?$/);
     await expect(page.getByTestId('profile-progress')).toBeVisible();
     await expect(page.getByTestId('recent-failed')).toBeVisible();
     await page.evaluate(() => window.__aimverFake!.set({ failing: [] }));

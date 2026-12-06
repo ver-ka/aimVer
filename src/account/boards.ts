@@ -79,15 +79,18 @@ export function rankRuns(runs: readonly RankableRun[], since: string | null): Ra
 /** Above this share a placement is no boast: `top n%` is left out (the profile and the boards). */
 export const TOP_SHOWN_MAX = 50;
 
-/** `top 3%`, or null past TOP_SHOWN_MAX. */
-export function topLabel(rank: number, total: number): string | null {
-  const p = topPercent(rank, total);
-  return p > TOP_SHOWN_MAX ? null : `top ${p}%`;
+/** The fewest players a board needs before a placement carries a percentile. */
+export const PERCENTILE_MIN_TOTAL = 20;
+
+/** The share a placement is in, rounded up (rank 12 of 400 is 3), or null under PERCENTILE_MIN_TOTAL players or off the board. */
+export function percentileOf(rank: number, total: number): number | null {
+  if (!Number.isInteger(rank) || !Number.isInteger(total)) return null;
+  if (total < PERCENTILE_MIN_TOTAL || rank < 1 || rank > total) return null;
+  return Math.max(1, Math.ceil((100 * rank) / total));
 }
 
-/** Rank 1 is always the top 1%; otherwise the share rounds up. */
-export function topPercent(rank: number, total: number): number {
-  if (total <= 0 || total < rank) return 100;
-  if (rank <= 1) return 1;
-  return Math.max(1, Math.ceil((100 * rank) / total));
+/** `top 3%`, or null without a percentile or past TOP_SHOWN_MAX. */
+export function topLabel(rank: number, total: number): string | null {
+  const p = percentileOf(rank, total);
+  return p === null || p > TOP_SHOWN_MAX ? null : `top ${p}%`;
 }

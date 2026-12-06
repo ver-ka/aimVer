@@ -104,8 +104,9 @@ async function fullUntil(ctx: SyncCtx, kind: 'run' | 'doc', uid: string): Promis
 /** A full database (`capacity`): everyone's, for a while; this job is sent again later, with no flag set and nothing dropped. */
 const capacityWait = (ctx: SyncCtx): Sent => ({ waitUntil: ctx.now() + QUOTA_DOC_MS });
 
-function statusOf(r: SubmitResult): RunStatus {
-  if (r.status === 'verified') return { state: 'verified', rank: r.rank, total: r.total };
+/** A run's status from the server's outcome; an outcome from before `newBest` reads false. */
+export function statusOf(r: SubmitResult): RunStatus {
+  if (r.status === 'verified') return { state: 'verified', rank: r.rank, total: r.total, newBest: r.newBest === true };
   return r.status === 'held' ? { state: 'held' } : { state: 'unverified' };
 }
 

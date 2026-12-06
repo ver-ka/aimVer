@@ -127,10 +127,10 @@ async function player(provider: 'discord' | 'google', handle: string): Promise<s
   return PROVIDER_USERS[provider];
 }
 
-/** A ranked run on a fresh ticket, saved locally with its log. */
-async function rankedRun(): Promise<{ summary: RunSummary; ticket: Ticket }> {
+/** A ranked run on a fresh ticket, saved locally with its log (`idle` lowers its score). */
+async function rankedRun(idle: [at: number, ms: number] | null = null): Promise<{ summary: RunSummary; ticket: Ticket }> {
   const [ticket] = data(await fake.tickets(BOARD, 1));
-  const run = humanRun(runCfg('gridshot', 15000, ticket.seed), 3);
+  const run = humanRun(runCfg('gridshot', 15000, ticket.seed), 3, idle);
   const summary = summaryFor(run);
   expect(await saveRun(summary, run.log)).toBe(true);
   return { summary, ticket };
@@ -260,10 +260,27 @@ describe('sync engine: ranked runs', () => {
     expect(row.summary.id).toBe(summary.id);
     expect(row.verified).toBe(true);
     expect(row.logPath).not.toBeNull();
-    const verified = { state: 'verified', rank: 1, total: 1 };
+    const verified = { state: 'verified', rank: 1, total: 1, newBest: true };
     expect(seen).toEqual([verified]);
     expect(await getStatus(summary.id)).toEqual({ userId: uid, status: verified });
     expect(await pending(uid)).toBe(0);
+  });
+
+  it('a second, lower ranked run records newBest false', async () => {
+    const uid = await player('discord', 'player');
+    const engine = engineOn();
+    engine.setUser(uid);
+    await engine.sync();
+    const first = await rankedRun();
+    fake.control.advance(20000);
+    await engine.local({ kind: 'run', ...first });
+    const second = await rankedRun([1000, 9000]);
+    expect(second.summary.score).toBeLessThan(first.summary.score);
+    fake.control.advance(20000);
+    clock.now += 20000;
+    await engine.local({ kind: 'run', ...second });
+    expect((await getStatus(first.summary.id))?.status).toEqual({ state: 'verified', rank: 1, total: 1, newBest: true });
+    expect((await getStatus(second.summary.id))?.status).toEqual({ state: 'verified', rank: 1, total: 1, newBest: false });
   });
 
   it('offline keeps it queued; back online it is sent once', async () => {

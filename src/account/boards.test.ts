@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CLUSTERS_CAP_MS } from '../sim';
-import { BOARDS, boardSegments, isBoard, PAGE_SIZE, parseBoard, rankRuns, topLabel, topPercent, type RankableRun } from './boards';
+import { BOARDS, boardSegments, isBoard, PAGE_SIZE, parseBoard, percentileOf, rankRuns, topLabel, type RankableRun } from './boards';
 
 const run = (o: Partial<RankableRun>): RankableRun => ({
   userId: 'u1', runId: 'r1', score: 100, accuracy: 0.9, cm360: 30, at: '2026-12-01T00:00:00.000Z', hasLog: true, ...o,
@@ -87,23 +87,42 @@ describe('rankRuns', () => {
 });
 
 describe('topLabel', () => {
-  it('shows top n% up to 50 only', () => {
+  it('shows top n% from 20 players, up to 50 only', () => {
+    expect(topLabel(10, 20)).toBe('top 50%');
+    expect(topLabel(11, 20)).toBeNull();
+    expect(topLabel(1, 19)).toBeNull();
     expect(topLabel(1, 400)).toBe('top 1%');
     expect(topLabel(12, 400)).toBe('top 3%');
-    expect(topLabel(50, 100)).toBe('top 50%');
-    expect(topLabel(51, 100)).toBeNull();
+    expect(topLabel(200, 400)).toBe('top 50%');
+    expect(topLabel(201, 400)).toBeNull();
     expect(topLabel(105, 118)).toBeNull();
+  });
+
+  it('keeps the 50% cap: rank 15 of 20 shows the rank only', () => {
+    expect(percentileOf(15, 20)).toBe(75);
+    expect(topLabel(15, 20)).toBeNull();
   });
 });
 
-describe('topPercent', () => {
-  it('rounds up, min 1', () => {
-    expect(topPercent(1, 1)).toBe(1);
-    expect(topPercent(12, 400)).toBe(3);
-    expect(topPercent(400, 400)).toBe(100);
-    expect(topPercent(1, 1000)).toBe(1);
-    expect(topPercent(5, 3)).toBe(100);
-    expect(topPercent(1, 0)).toBe(100);
-    expect(topPercent(3, -1)).toBe(100);
+describe('percentileOf', () => {
+  it('at the bounds', () => {
+    expect(percentileOf(1, 20)).toBe(5);
+    expect(percentileOf(20, 20)).toBe(100);
+    expect(percentileOf(1, 19)).toBeNull();
+    expect(percentileOf(19, 20)).toBe(95);
+    expect(percentileOf(12, 400)).toBe(3);
+    expect(percentileOf(1, 1000)).toBe(1);
+  });
+
+  it('is exact where the float quotient is not', () => {
+    expect(percentileOf(7, 25)).toBe(28);
+    expect(percentileOf(7, 50)).toBe(14);
+    expect(percentileOf(11, 20)).toBe(55);
+  });
+
+  it('is null off the board', () => {
+    expect(percentileOf(0, 30)).toBeNull();
+    expect(percentileOf(31, 30)).toBeNull();
+    expect(percentileOf(3, -1)).toBeNull();
   });
 });

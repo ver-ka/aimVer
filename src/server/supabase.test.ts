@@ -108,7 +108,7 @@ describe('supabase server store', () => {
   });
 
   it('outcome reads the submission; finish is submit_finish', async () => {
-    const result = { status: 'verified', reason: null, rank: 1, total: 2, logStored: true } as const;
+    const result = { status: 'verified', reason: null, rank: 1, total: 2, logStored: true, newBest: true } as const;
     let body: unknown = { outcome: result };
     const { store, sent } = rig(() => ({ status: 200, body }));
     expect(await store.outcome(TICKET)).toEqual(result);

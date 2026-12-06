@@ -418,7 +418,7 @@ if (env === null) {
       const summary = summaryFor(run, { score: run.result.score + 1 });
       const gz = await gzip(encodeLog(run.log)!);
       const reply = await submit(ticket, summary, gz);
-      expect(reply).toEqual({ status: 200, body: { status: 'unverified', reason: 'mismatch', rank: null, total: null, logStored: false } });
+      expect(reply).toEqual({ status: 200, body: { status: 'unverified', reason: 'mismatch', rank: null, total: null, logStored: false, newBest: false } });
       forged = { ticket, summary, gz, reply: reply.body as SubmitResult };
       const { data, error } = await admin.from('submissions').select('outcome, detail').eq('ticket_id', ticket.id).single();
       expect(error).toBeNull();

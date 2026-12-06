@@ -87,7 +87,7 @@ test.describe('signed in', () => {
     const seed = await poolSeed(page);
     await fake(page, { advance: 20000 });
     await playScript(page, scriptOn(seed), MS);
-    await expect(page.getByTestId('result-board')).toHaveText(/^#1 · top 1%$/, { timeout: 15000 });
+    await expect(page.getByTestId('result-board')).toHaveText('#1', { timeout: 15000 });
     const runs = (await fakeState(page)).runs;
     expect(runs).toHaveLength(1);
     expect(runs[0].summary.seed).toBe(seed);
@@ -145,7 +145,7 @@ test.describe('signed in', () => {
     const shown = await page.waitForFunction(() => document.querySelector('[data-testid="result-score"]') !== null && performance.now());
     expect((await shown.jsonValue()) as number - sent).toBeLessThan(2000);
     await expect(page.getByTestId('result-board')).toHaveText('-');
-    await expect(page.getByTestId('result-board')).toHaveText(/^#1 /, { timeout: 40000 });
+    await expect(page.getByTestId('result-board')).toHaveText('#1', { timeout: 40000 });
   });
 
   test('starting never waits', async ({ page }) => {

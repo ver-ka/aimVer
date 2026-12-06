@@ -580,7 +580,7 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>, s
       // A ticket's run cannot be submitted before it could have been played.
       await r.elapse(GRID15.durationMs);
       const res = data(await b.submit(summary, ticket, logGz));
-      expect(res).toMatchObject({ status: 'verified', reason: null, logStored: true });
+      expect(res).toMatchObject({ status: 'verified', reason: null, logStored: true, newBest: true });
 
       await r.signOut();
       const mine = data(await b.boardRank(GRID15, null, me));

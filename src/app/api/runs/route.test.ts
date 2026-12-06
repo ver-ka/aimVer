@@ -66,7 +66,7 @@ describe('POST /api/runs', () => {
     const summary = summaryFor(run);
     const gz = await gzip(encodeLog(run.log)!);
     const res = await post(form(JSON.stringify({ summary, ticket }), new Blob([gz as Uint8Array<ArrayBuffer>])), { 'user-agent': 'agent' });
-    expect([res.status, await res.json()]).toEqual([200, { status: 'verified', reason: null, rank: 1, total: 1, logStored: true }]);
+    expect([res.status, await res.json()]).toEqual([200, { status: 'verified', reason: null, rank: 1, total: 1, logStored: true, newBest: true }]);
     expect(state.runs.map((r) => [r.summary.id, r.verified])).toEqual([[summary.id, true]]);
   });
 

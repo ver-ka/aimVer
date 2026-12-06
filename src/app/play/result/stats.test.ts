@@ -209,7 +209,9 @@ describe('playlist labels', () => {
 describe('boardText', () => {
   it('the rank and share when verified, held, and a dash while queued or unverified', () => {
     expect(boardText({ state: 'verified', rank: 12, total: 400 })).toBe('#12 · top 3%');
-    expect(boardText({ state: 'verified', rank: 1, total: 1 })).toBe('#1 · top 1%');
+    expect(boardText({ state: 'verified', rank: 1, total: 19 })).toBe('#1');
+    expect(boardText({ state: 'verified', rank: 1, total: 1 })).toBe('#1');
+    expect(boardText({ state: 'verified', rank: 12, total: null })).toBe('#12');
     expect(boardText({ state: 'verified', rank: 7, total: null })).toBe('#7');
     // Past the top half the share is left out, as on the profile and the boards.
     expect(boardText({ state: 'verified', rank: 50, total: 100 })).toBe('#50 · top 50%');

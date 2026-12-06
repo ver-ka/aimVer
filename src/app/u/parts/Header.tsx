@@ -4,6 +4,7 @@ import Link from 'next/link';
 import type { ReactElement, ReactNode } from 'react';
 import type { BestRow, ProfilePage } from '../../../account/backend';
 import { CUSTOM_BANNER } from '../../../account/banners';
+import { topLabel } from '../../../account/boards';
 import { utcDay } from '../../../account/periods';
 import { Avatar } from '../../components/Avatar';
 import { Flag } from '../../components/Flag';
@@ -45,6 +46,7 @@ export function Header({
   customUrl: string | null;
 }): ReactElement {
   const p = page.profile;
+  const top = placement === null ? null : topLabel(placement.rank, placement.total);
   const banner = p.banner === CUSTOM_BANNER ? (customUrl === null ? null : CUSTOM_BANNER) : p.banner;
   return (
     <section className={banner === null ? 'pf-head' : banner === CUSTOM_BANNER ? 'pf-head pf-has-banner pf-own-banner' : 'pf-head pf-has-banner'} data-testid="profile-head">
@@ -91,6 +93,12 @@ export function Header({
             <div className="pf-place" data-testid="profile-placement">
               <b className={placement.rank <= 3 ? `rk-${placement.rank}` : undefined}>#{placement.rank}</b>{' '}
               <span className="pf-label">{boardLabel(placement.board)}</span>
+              {top !== null && (
+                <>
+                  {' '}
+                  <span className="pf-pct">{top}</span>
+                </>
+              )}
             </div>
           )}
         </div>

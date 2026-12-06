@@ -829,6 +829,8 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 a.pf-score:hover { color: var(--blue); }
 .pf-score:focus-visible { outline: 1px solid var(--blue); border-radius: 3px; }
 .pf-rank { display: block; margin-top: 2px; font-size: 12px; font-weight: 400; color: var(--fg); }
+.pf-pct { display: block; font-size: 12px; color: var(--fg); white-space: nowrap; }
+.pf-place .pf-pct { font-size: 13px; }
 .pf-none { color: var(--dim); font-size: 18px; }
 .pf-setup { display: grid; align-content: start; }
 .pf-hero { display: grid; gap: 8px; padding: 2px 0 16px; }

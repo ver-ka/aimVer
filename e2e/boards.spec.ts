@@ -271,6 +271,51 @@ test.describe('boards', () => {
     await expect(page.getByTestId('lb-pager').getByRole('link', { name: 'prev' })).toHaveAttribute('href', '/leaderboards/gridshot/30?page=2');
   });
 
+  // demo's logged run is second on gridshot 30 among `n` players, one verified run each.
+  const withPlayers = (n: number) => {
+    const base = fixtureState(FIXTURE_NOW);
+    const demo = base.profiles.find((p) => p.handle === 'demo')!;
+    const { state, run } = withLoggedRun(base, demo.id, new Date(FIXTURE_NOW - 3_600_000).toISOString());
+    const others = state.profiles.filter((p) => p.id !== demo.id && !p.banned).slice(0, n - 1);
+    expect(others).toHaveLength(n - 1);
+    const theirs = others.map((p, i) => ({ ...run, userId: p.id, logPath: null, summary: { ...run.summary, id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, score: run.summary.score + (i === 0 ? 100 : -(i + 1)) } }));
+    return { state: asPlayer({ ...state, runs: [run, ...theirs] }, 'demo'), demo, run };
+  };
+  for (const [n, label] of [
+    [20, 'top 10%'],
+    [19, null],
+  ] as const) {
+    test(`a board of ${n} players ${label === null ? 'gives no top n%' : 'gives top n%'}`, async ({ page }) => {
+      const { state, demo, run } = withPlayers(n);
+      const all = standings(state, grid30);
+      expect(all).toHaveLength(n);
+      expect(all.find((r) => r.userId === demo.id)!.rank).toBe(2);
+      await useFake(page, state);
+      await open(page, '/leaderboards/gridshot/30');
+      const mine = page.locator('[data-testid="lb-row"].lb-me');
+      await expect(mine).toHaveCount(1);
+      if (label === null) await expect(mine).not.toContainText('top');
+      else await expect(mine.locator('.lb-top')).toHaveText(label);
+      // Other players' rows carry none.
+      await expect(page.locator('.lb-top')).toHaveCount(label === null ? 0 : 1);
+      await page.goto(`/run/${demo.id}/${run.summary.id}`);
+      await expect(page.getByTestId('result-board')).toHaveText(label === null ? '#2' : `#2 · ${label}`);
+    });
+  }
+
+  test('this week\'s pinned row has no top n%', async ({ page }) => {
+    const state = fixtureState(FIXTURE_NOW);
+    const demo = state.profiles.find((p) => p.handle === 'demo')!;
+    const mine = standings(state, grid30, 'week').find((r) => r.userId === demo.id)!;
+    expect(mine).toBeDefined();
+    await useFake(page, asPlayer(state, 'demo'));
+    // Past the last page the own row is pinned, as on the all-time board, where it carries top n%.
+    await open(page, '/leaderboards/gridshot/30?period=week&page=2');
+    const pin = page.getByTestId('lb-pinned');
+    await expect(pin.getByTestId('lb-rank')).toHaveText(`#${mine.rank}`);
+    await expect(pin.locator('.lb-top')).toHaveCount(0);
+  });
+
   test('an empty board, a bad path, and clusters', async ({ page }) => {
     const state = fixtureState(FIXTURE_NOW);
     const clusters: Board = { drill: 'clusters', durationMs: CLUSTERS_CAP_MS };

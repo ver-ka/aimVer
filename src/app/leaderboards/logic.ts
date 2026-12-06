@@ -1,5 +1,5 @@
 import type { BoardRow } from '../../account/backend';
-import { BOARDS, PAGE_SIZE, boardSegments, type Board } from '../../account/boards';
+import { BOARDS, PAGE_SIZE, boardSegments, topLabel, type Board } from '../../account/boards';
 import type { Period } from '../../account/periods';
 import type { DrillId } from '../../sim';
 import { DASH } from '../components/dash';
@@ -51,4 +51,9 @@ export function pinned(rows: readonly BoardRow[], own: { row: BoardRow; total: n
 /** The accuracy cell: tracking has none (`-`); else `93.4%`. */
 export function accCell(drill: DrillId, accuracy: number): string {
   return drill === 'tracking' ? DASH : `${(accuracy * 100).toFixed(1)}%`;
+}
+
+/** `top n%` beside a rank on the all-time board only (a shorter period has none), else null. */
+export function ownTop(period: Period, rank: number, total: number): string | null {
+  return period === 'all' ? topLabel(rank, total) : null;
 }

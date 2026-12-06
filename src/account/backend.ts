@@ -83,7 +83,8 @@ export type Reason =
   | `ineligible:${Ineligible}`
   | `shape:${BadShape}`
   | `inhuman:${Inhuman}`;
-export interface SubmitResult { status: 'verified' | 'held' | 'unverified'; reason: Reason | null; rank: number | null; total: number | null; logStored: boolean }
+/** `newBest`: verified, not held, and above the player's counted all-time best read before the write (none: a first counted run); an equal score is not. False otherwise. */
+export interface SubmitResult { status: 'verified' | 'held' | 'unverified'; reason: Reason | null; rank: number | null; total: number | null; logStored: boolean; newBest: boolean }
 /**
  * Why a submission was not judged: `too_fast` and `daily_cap` (the rate limits; send it later),
  * `rejected` (refused for good: too large, malformed, a ticket of another player or board, or a

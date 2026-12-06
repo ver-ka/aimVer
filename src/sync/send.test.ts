@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { withPresets } from './meta';
-import { FRAME_WAIT_MS, yieldToPage } from './send';
+import type { SubmitResult } from '../account/backend';
+import { FRAME_WAIT_MS, statusOf, yieldToPage } from './send';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -51,5 +52,22 @@ describe('withPresets', () => {
     await expect(a).rejects.toThrow('a');
     await b;
     expect(seen).toEqual(['a in', 'a out', 'b in', 'b out']);
+  });
+});
+
+describe('statusOf', () => {
+  it('passes newBest through', () => {
+    const r: SubmitResult = { status: 'verified', reason: null, rank: 2, total: 30, logStored: true, newBest: true };
+    expect(statusOf(r)).toEqual({ state: 'verified', rank: 2, total: 30, newBest: true });
+    expect(statusOf({ ...r, newBest: false })).toEqual({ state: 'verified', rank: 2, total: 30, newBest: false });
+  });
+
+  it('an outcome without newBest reads false', () => {
+    expect(statusOf({ status: 'verified', reason: null, rank: 2, total: 30, logStored: false } as SubmitResult)).toEqual({ state: 'verified', rank: 2, total: 30, newBest: false });
+  });
+
+  it('held and unverified carry no newBest', () => {
+    expect(statusOf({ status: 'held', reason: 'over_top', rank: null, total: null, logStored: true, newBest: false })).toEqual({ state: 'held' });
+    expect(statusOf({ status: 'unverified', reason: 'mismatch', rank: null, total: null, logStored: false, newBest: false })).toEqual({ state: 'unverified' });
   });
 });

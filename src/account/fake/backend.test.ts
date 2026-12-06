@@ -181,7 +181,7 @@ describe('fake backend', () => {
     const s1 = summaryFor(r1);
     fake.control.advance(15000);
     const first = await b.submit(s1, t1, await gzip(encodeLog(r1.log)!));
-    expect(first).toEqual({ ok: true, data: { status: 'verified', reason: null, rank: 1, total: 1, logStored: true } });
+    expect(first).toEqual({ ok: true, data: { status: 'verified', reason: null, rank: 1, total: 1, logStored: true, newBest: true } });
     expect(await b.submit(s1, t1, await gzip(encodeLog(r1.log)!))).toEqual(first);
     // The same ticket for another run, the run under another ticket (409), a log past the limit (413),
     // a ticket for another board (403).
@@ -205,7 +205,7 @@ describe('fake backend', () => {
   });
 
   it('submitResOf maps the route\'s answers', () => {
-    const result = { status: 'verified', reason: null, rank: 1, total: 1, logStored: true };
+    const result = { status: 'verified', reason: null, rank: 1, total: 1, logStored: true, newBest: true };
     expect(submitResOf(200, result)).toEqual({ ok: true, data: result });
     expect(submitResOf(429, { error: 'too_fast' })).toEqual({ ok: false, error: 'too_fast' });
     expect(submitResOf(429, { error: 'daily_cap' })).toEqual({ ok: false, error: 'daily_cap' });

@@ -13,8 +13,8 @@ import { DASH } from '../../components/dash';
 import { Failed } from './Failed';
 
 /**
- * A board's best: the score (a link to its run when the log is stored) and `#12`, 1 to 3 in the
- * podium colour as on the boards. Hover or focus shows the rest in the card's readout.
+ * A board's best: the score (a link to its run when the log is stored), `#12`, 1 to 3 in the
+ * podium colour as on the boards, and `top 3%` on a board of 20 or more (50 or under). Hover or focus shows the rest in the card's readout.
  */
 /** `span` and `headers`: clusters' cell, across the length columns and headed by its row alone. */
 function Cell({ row, userId, testId, onShow, span, headers }: { row: BestRow | null; userId: string; testId: string; onShow: (r: BestRow | null) => void; span?: number; headers?: string }): ReactElement {
@@ -25,6 +25,7 @@ function Cell({ row, userId, testId, onShow, span, headers }: { row: BestRow | n
       </td>
     );
   const score = compactScore(row.board.drill, row.score);
+  const top = topLabel(row.rank, row.total);
   const show = () => onShow(row);
   return (
     <td className="pf-cell" colSpan={span} headers={headers} data-testid={testId} onPointerEnter={show} onFocus={show} onBlur={() => onShow(null)}>
@@ -39,6 +40,7 @@ function Cell({ row, userId, testId, onShow, span, headers }: { row: BestRow | n
         </span>
       )}
       <b className={row.rank <= 3 ? `pf-rank rk-${row.rank}` : 'pf-rank'}>#{row.rank}</b>
+      {top !== null && <span className="pf-pct">{top}</span>}
     </td>
   );
 }

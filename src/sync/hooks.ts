@@ -44,7 +44,7 @@ export function onLocal(cb: (c: LocalChange) => void): () => void {
 /** Where a submitted run stands on its board: sent and waiting, judged, or gone up as an unranked summary. */
 export type RunStatus =
   | { state: 'queued' }
-  | { state: 'verified'; rank: number | null; total: number | null }
+  | { state: 'verified'; rank: number | null; total: number | null; newBest?: boolean }
   | { state: 'held' }
   | { state: 'unverified' };
 
