@@ -1,3 +1,5 @@
+import { ImageResponse } from 'next/og';
+import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Board } from '../account/boards';
 import { FIXTURE_NOW, fixtureState } from '../account/fake/fixtures';
@@ -426,10 +428,12 @@ describe('avatarSrc', () => {
       ['webp vp8x 256 x 256', 'image/webp', vp8x(256, 256), true],
     ];
     for (const [name, type, bytes, draws] of cases) {
+      // A JPEG reaches the renderer rebuilt, without its JFIF segment (bytes 2 to 20).
+      const drawn = type === 'image/jpeg' ? new Uint8Array([...bytes.subarray(0, 2), ...bytes.subarray(20)]) : bytes;
       answer(bytes, type);
-      expect(await avatarSrc(AT, ORIGIN), `${name} fetched`).toBe(draws ? dataUrl(type, bytes) : null);
+      expect(await avatarSrc(AT, ORIGIN), `${name} fetched`).toBe(draws ? dataUrl(type, drawn) : null);
       // The fake's data: URL is held to the same limit.
-      expect(await avatarSrc(dataUrl(type, bytes), ORIGIN), `${name} as data:`).toBe(draws ? dataUrl(type, bytes) : null);
+      expect(await avatarSrc(dataUrl(type, bytes), ORIGIN), `${name} as data:`).toBe(draws ? dataUrl(type, drawn) : null);
     }
   });
 
@@ -496,8 +500,9 @@ describe('avatarSrc', () => {
 /**
  * Real encoders' files of one 16 x 16 noise picture, made for these tests: libjpeg-turbo 3.2.0's cjpeg
  * (`-quality 85 -sample 1x1 -restart 1B`, progressive and baseline: a restart marker after every MCU,
- * stuffed FF 00 bytes, a DRI segment), and sharp 0.35.6's progressive and mozjpeg output of the same
- * picture. Each draws on the card.
+ * stuffed FF 00 bytes, a DRI segment), sharp 0.35.6's progressive and mozjpeg output of the same
+ * picture, and macOS ImageIO's (`sips`, quality 92: JFIF and Exif segments, then the frame header
+ * before its tables, a DRI segment). Each draws on the card.
  */
 const REAL: [string, string[]][] = [
   ['cjpeg progressive, restart markers', [
@@ -547,6 +552,20 @@ const REAL: [string, string[]][] = [
     'g9ZKx9eUkrzpHXthElkihesNdDJCSO22x5Yq2rrx1//EABwRAQEAAgIDAAAAAAAAAAAAAAECAxEABRIiMf/aAAgBAgEBPwDsTPdErm0xZZXk6Gyb9lsHYOvn',
     'P//EAB0RAAMAAQUBAAAAAAAAAAAAAAECAxMAERIiQUL/2gAIAQMBAT8AWUa5ENhRg005bE4y6diSF+vVGv/Z',
   ]],
+  ['ImageIO (sips) baseline', [
+    '/9j/4AAQSkZJRgABAQAASABIAAD/4QBMRXhpZgAATU0AKgAAAAgAAYdpAAQAAAABAAAAGgAAAAAAA6ABAAMAAAABAAEAAKACAAQAAAABAAAAEKADAAQAAAAB',
+    'AAAAEAAAAAD/wAARCAAQABADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIh',
+    'MUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKT',
+    'lJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQF',
+    'BgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZH',
+    'SElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq',
+    '8vP09fb3+Pn6/9sAQwABAQEBAQECAQECAwICAgMEAwMDAwQEBAQEBAQEBQQEBAQEBAUFBQUFBQUFBgYGBgYGCAgICAgICAgICAgICAgI/9sAQwEBAQECAgIE',
+    'AgIECQYFBgkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJ/90ABAAB/9oADAMBAAIRAxEAPwDzPxh8DYfF/wAMfiBb',
+    '/GvR5r3xNo+teRbWOoyav9udEmvks/ES3k80N3e3Mz6hYvcwahM9+kf2t4LtD9nsIfbPGE8d/pl/+0D8amvrC01XUbGPSNYazi0TS7TUrnRxc3lzeT2V/DLJ',
+    'eXFmI7G+vGtjb2qiSTTbm3EoNll2XwR8G3Hwg0fUfiPNe6b4f8VXFzPon2TW5nVL2RrfyNIYTObYrcSWcjwJZW1xb4juAZrjAln474veKVXTvGWteDtRgsNB',
+    '8WLbWd9d6fpt1oqGI2jajoDyodJuRcyAK8lxJZ3qwX1soiMCiSO4g6PFehmeIrqhN1bONTnU3NtJ1Y06z9pKdaEXzU4TVP8AhNOcakqi/eHThcowOLVXC1MQ',
+    'qs4yp0+a0n7KVSilVcpRpuKVZScZ0acVbkm4pwqSU//Z',
+  ]],
 ];
 
 describe('jpegSize', () => {
@@ -595,7 +614,7 @@ describe('jpegSize', () => {
     expect(jpegSize(jpegOf(frame(), SCAN, ...between, SCAN))).toEqual(SIZE);
   });
 
-  it("jpegSize reads real encoders' files: libjpeg-turbo progressive and baseline with restart markers, sharp, mozjpeg", () => {
+  it("jpegSize reads real encoders' files: libjpeg-turbo progressive and baseline with restart markers, sharp, mozjpeg, ImageIO", () => {
     for (const [name, parts] of REAL) {
       const bytes = new Uint8Array(Buffer.from(parts.join(''), 'base64'));
       expect(jpegSize(bytes), name).toEqual({ width: 16, height: 16 });
@@ -608,6 +627,81 @@ describe('jpegSize', () => {
     // RST7, and a fill byte before the next marker (the next scan's SOS, or EOI after the last).
     const entropy = [0x12, 0xff, 0x00, 0x34, ...[0xd0, 0xd1, 0xd2, 0xd3, 0xd4, 0xd5, 0xd6, 0xd7].flatMap((rst) => [0x56, 0xff, rst]), 0x78, 0xff];
     expect(jpegSize(scanned(10, { scan: [...SCAN.slice(0, 10), ...entropy] }))).toEqual(SIZE);
+  });
+});
+
+describe('the JPEG a card hands its renderer', () => {
+  /** One component's quantization table: 64 ones. */
+  const DQT = [0xff, 0xdb, 0, 0x43, 0, ...Array<number>(64).fill(1)];
+  /** Huffman tables DC 0 and AC 0, each one 1-bit code for symbol 0. */
+  const DHT = [0xff, 0xc4, 0, 0x26, 0, 1, ...Array<number>(15).fill(0), 0, 0x10, 1, ...Array<number>(15).fill(0), 0];
+  /** The DC scan of one component, one byte of data. */
+  const DC = [0xff, 0xda, 0, 8, 1, 1, 0, 0, 0, 0, 0x00];
+  /** The bytes avatarSrc hands the renderer for `bytes` as the fake's data: URL. */
+  async function handed(bytes: Uint8Array): Promise<Uint8Array | null> {
+    const src = await avatarSrc(dataUrl('image/jpeg', bytes), null);
+    return src === null ? null : new Uint8Array(Buffer.from(src.slice(src.indexOf(',') + 1), 'base64'));
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('an APP0 of length 6, then a COM holding 99 scans (what zune-jpeg misreads): neither reaches the renderer', async () => {
+    // Sharp's renderer (librsvg, zune-jpeg) reads an APP0 of length 6 one byte past its end, then the
+    // scans inside the COM: 100 decoded where the walk counts one.
+    const ONE_AC = [0xff, 0xda, 0, 8, 1, 1, 0, 1, 1, 0, 0x00];
+    const hidden = Array.from({ length: 99 }, () => ONE_AC).flat();
+    const file = jpegOf(DQT, frame(), DHT, [0xff, 0xe0, 0, 6, 0, 0, 0, 0], [0xff, 0xfe, ...bytesBE(2 + hidden.length, 2)], hidden, DC);
+    expect(file.length).toBe(1238);
+    expect(jpegSize(file)).toEqual({ width: 256, height: 256 });
+    // The tables and the frame header as they came, then the one scan.
+    const sent = jpegOf(DQT, frame(), DHT, DC);
+    expect(await handed(file)).toEqual(sent);
+    // Fetched from storage, the same.
+    const ORIGIN = 'https://abcdefghijklmnopqrst.supabase.co';
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(Uint8Array.from(file), { status: 200, headers: { 'content-type': 'image/jpeg' } })));
+    expect(await avatarSrc(`${ORIGIN}/storage/v1/object/public/avatars/0b8f1c2e-1d2a-4c3b-9e8f-0123456789ab/avatar.jpg?v=1`, ORIGIN)).toBe(dataUrl('image/jpeg', sent));
+  });
+
+  it('APPn and COM segments, their payloads, and fill bytes between segments never reach the renderer', async () => {
+    const jfif = [0xff, 0xe0, 0, 16, ...ascii('JFIF'), 0, 1, 1, 0, 0, 1, 0, 1, 0, 0];
+    const exif = [0xff, 0xe1, 0, 14, ...ascii('Exif'), 0, 0, ...SCAN.slice(0, 6)];
+    const adobe = [0xff, 0xee, 0, 14, ...ascii('Adobe'), 0, 100, 0, 0, 0, 0, 1];
+    const com = [0xff, 0xfe, 0, 16, ...SCAN, 0xff, 0xd9];
+    const file = jpegOf(jfif, exif, adobe, com, [0xff, 0xff], DQT, frame(), DHT, DC, com, [0xff], DC);
+    expect(await handed(file)).toEqual(jpegOf(DQT, frame(), DHT, DC, DC));
+    // ImageIO's order: a frame header that would come first, straight after SOI, follows the tables
+    // before the first scan instead, because satori's own size probe never reads the first segment as one.
+    const dri = [0xff, 0xdd, 0, 4, 0, 1];
+    expect(await handed(jpegOf(jfif, exif, frame(), DHT, DQT, dri, DC, DHT, DC))).toEqual(jpegOf(DHT, DQT, dri, frame(), DC, DHT, DC));
+    // With no table, it stays first; with no scan, it comes before EOI.
+    expect(await handed(jpegOf(jfif, frame(), SCAN))).toEqual(jpegOf(frame(), SCAN));
+    expect(await handed(jpegOf(com, frame(), DQT))).toEqual(jpegOf(DQT, frame()));
+  });
+
+  it("real encoders' files, rebuilt, draw the same picture through the card's renderer", async () => {
+    // The card's own renderer: sharp (librsvg, zune-jpeg) when it loads, else resvg-wasm (jpeg-decoder).
+    const draw = async (src: string | null) =>
+      Buffer.from(
+        await new ImageResponse(
+          createElement('div', { style: { display: 'flex', width: 16, height: 16, background: '#fff' } }, src === null ? null : createElement('img', { src, width: 16, height: 16 })),
+          { width: 16, height: 16 },
+        ).arrayBuffer(),
+      );
+    const blank = await draw(null);
+    const changed: string[] = [];
+    for (const [name, parts] of REAL) {
+      const file = new Uint8Array(Buffer.from(parts.join(''), 'base64'));
+      const src = await avatarSrc(dataUrl('image/jpeg', file), null);
+      expect(src, name).not.toBeNull();
+      if (src !== dataUrl('image/jpeg', file)) changed.push(name);
+      const original = await draw(dataUrl('image/jpeg', file));
+      expect(original.equals(blank), `${name} draws`).toBe(false);
+      expect((await draw(src)).equals(original), `${name} rebuilt draws the same`).toBe(true);
+    }
+    // sharp writes no APPn segment; cjpeg writes JFIF, and ImageIO JFIF and Exif before its frame header.
+    expect(changed).toEqual(['cjpeg progressive, restart markers', 'cjpeg baseline, restart markers', 'ImageIO (sips) baseline']);
   });
 });
 

@@ -215,19 +215,31 @@ function pngSize(b: Uint8Array): PictureSize | null {
 
 /**
  * JPEG: the markers walked from SOI through one frame header, baseline (SOF0) or progressive (SOF2),
- * and on to EOI, counting the scans: its size, or null past JPEG_SCANS_MAX scans or with no EOI. Each
- * scan's entropy-coded data is skipped up to the next marker: a stuffed `FF 00`, a restart marker
- * (RST0-7) and fill bytes are its data, not markers. Between segments the walk is strict, because the
- * card's decoder is not: it skips a stray byte, `FF 00` and fill bytes there and reads whatever follows,
- * so a walk that took `FF 00 <length>` for a segment would miss every scan behind it. Only fill bytes
- * before a marker, a segment of a kind the decoder reads or skips by its own length (lengthSegment),
- * the frame header, a scan after it, and EOI may stand there. Anything else (a stray byte, `FF 00`, a
- * restart marker or TEM outside a scan, DNL, DAC, JPGn, any other frame type, a second frame header,
- * another SOI, a scan or an end before the frame header) reads as no size.
+ * and on to EOI, counting the scans: its size and the segments kept (below), or null past
+ * JPEG_SCANS_MAX scans or with no EOI. Each scan's entropy-coded data is skipped up to the next marker:
+ * a stuffed `FF 00`, a restart marker (RST0-7) and fill bytes are its data, not markers. Between
+ * segments the walk is strict, because the card's decoders are not: they skip a stray byte, `FF 00` and
+ * fill bytes there and read whatever follows, so a walk that took `FF 00 <length>` for a segment would
+ * miss every scan behind it. Only fill bytes before a marker, a table (DQT, DHT), DRI, an APPn or COM
+ * segment, the frame header, a scan after it, and EOI may stand there. Anything else (a stray byte,
+ * `FF 00`, a restart marker or TEM outside a scan, DNL, DAC, JPGn, any other frame type, a second frame
+ * header, another SOI, a scan or an end before the frame header) reads as no size.
+ *
+ * Kept: SOI, the tables and DRI, the frame header, each scan with its data, and EOI, each segment's
+ * bytes as read. That is all the card hands its renderer (jpegDrawn): APPn and COM segments, and fill
+ * bytes between segments, are dropped, so no byte the walk skipped by a length reaches a decoder. The
+ * card draws through sharp (librsvg, zune-jpeg) when sharp loads, else resvg-wasm (jpeg-decoder), and
+ * either may read such bytes as markers: zune reads an APP0 of length 6 one byte past its end, then the
+ * markers inside the next segment. The segments keep their order, but for a frame header that would
+ * come first, straight after SOI, where satori's own size probe never reads one: it follows the tables
+ * before the first scan instead (the syntax allows tables before it).
  */
-export function jpegSize(b: Uint8Array): PictureSize | null {
+function jpegWalk(b: Uint8Array): { size: PictureSize; kept: Uint8Array[] } | null {
   if (b[0] !== 0xff || b[1] !== 0xd8) return null;
   let size: PictureSize | null = null;
+  // A frame header that would come first, held back until the first scan (or EOI).
+  let held: Uint8Array | null = null;
+  const kept = [b.subarray(0, 2)];
   let scans = 0;
   let i = 2;
   while (i + 1 < b.length) {
@@ -235,13 +247,21 @@ export function jpegSize(b: Uint8Array): PictureSize | null {
     const m = b[i + 1];
     const frame = m === 0xc0 || m === 0xc2;
     const scan = m === 0xda;
-    // A fill byte before a marker: the decoder skips it too.
+    const dropped = m === 0xfe || (m >= 0xe0 && m <= 0xef);
+    // A fill byte before a marker: the decoders skip it too.
     if (m === 0xff) i += 1;
-    // The end: the size once a frame header was read.
-    else if (m === 0xd9) return size;
-    else if (!frame && !scan && !lengthSegment(m)) return null;
+    // The end, once a frame header was read.
+    else if (m === 0xd9) {
+      if (size === null) return null;
+      if (held !== null) kept.push(held);
+      kept.push(b.subarray(i, i + 2));
+      return { size, kept };
+    }
+    // Besides those, only the tables (DHT, DQT) and DRI.
+    else if (!frame && !scan && !dropped && m !== 0xc4 && m !== 0xdb && m !== 0xdd) return null;
     else {
       if (i + 3 >= b.length || be16(b, i + 2) < 2) return null;
+      const at = i;
       if (frame) {
         // The one frame header: its length, the sample precision, then the height and the width.
         if (size !== null || i + 8 >= b.length) return null;
@@ -254,18 +274,28 @@ export function jpegSize(b: Uint8Array): PictureSize | null {
       i += 2 + be16(b, i + 2);
       // A scan's header is followed by its entropy-coded data, up to the next marker.
       if (scan) while (i + 1 < b.length && !segmentMarker(b, i)) i += 1;
+      if (frame && kept.length === 1) held = b.subarray(at, i);
+      else if (!dropped) {
+        if (scan && held !== null) {
+          kept.push(held);
+          held = null;
+        }
+        kept.push(b.subarray(at, i));
+      }
     }
   }
   return null;
 }
 
-/**
- * The segments besides the frame's and the scans' that may stand between them: DHT, DQT, DRI, APP0-15
- * and COM. The card's decoder reads each by its length (a table that does not fill it is refused) or
- * skips it whole, so nothing in one is read as a marker.
- */
-function lengthSegment(m: number): boolean {
-  return m === 0xc4 || m === 0xdb || m === 0xdd || m === 0xfe || (m >= 0xe0 && m <= 0xef);
+/** A JPEG's size as its walk reads it (jpegWalk), or null. */
+export function jpegSize(b: Uint8Array): PictureSize | null {
+  return jpegWalk(b)?.size ?? null;
+}
+
+/** The JPEG a card hands its renderer: the segments its walk kept (jpegWalk), or null. */
+function jpegDrawn(b: Uint8Array): Uint8Array | null {
+  const walk = jpegWalk(b);
+  return walk === null ? null : Buffer.concat(walk.kept);
 }
 
 /** Whether `b` at `at` is a marker that ends entropy-coded data: FF, then anything but 00 (stuffing), FF (fill) or RST0-7. */
@@ -293,11 +323,18 @@ function webpSize(b: Uint8Array): PictureSize | null {
 /** The pictures a card draws, each read from its own header: its size, or null when the bytes are not that picture. */
 const AVATAR_TYPES: Record<string, (b: Uint8Array) => PictureSize | null> = { 'image/png': pngSize, 'image/jpeg': jpegSize, 'image/webp': webpSize };
 
-/** `bytes` are a `type` picture a card may draw: one of AVATAR_TYPES whose header reads, 1 to AVATAR_MAX_PX a side. */
-function drawable(type: string, bytes: Uint8Array): boolean {
-  const size = Object.hasOwn(AVATAR_TYPES, type) ? AVATAR_TYPES[type](bytes) : null;
-  return size !== null && [size.width, size.height].every((n) => n >= 1 && n <= AVATAR_MAX_PX);
+/**
+ * The bytes a card hands its renderer for a `type` picture, or null when it may not draw them: one of
+ * AVATAR_TYPES whose header reads, 1 to AVATAR_MAX_PX a side. A JPEG is rebuilt from its walk
+ * (jpegDrawn), and the rebuilt bytes are the ones read; a PNG or WebP goes as it is.
+ */
+function drawable(type: string, bytes: Uint8Array): Uint8Array | null {
+  const picture = type === 'image/jpeg' ? jpegDrawn(bytes) : bytes;
+  const size = picture !== null && Object.hasOwn(AVATAR_TYPES, type) ? AVATAR_TYPES[type](picture) : null;
+  return size !== null && [size.width, size.height].every((n) => n >= 1 && n <= AVATAR_MAX_PX) ? picture : null;
 }
+
+const dataUri = (type: string, bytes: Uint8Array) => `data:${type};base64,${Buffer.from(bytes).toString('base64')}`;
 
 /** The body read up to `max` bytes; null past that. */
 async function bodyUpTo(res: Response, max: number): Promise<Uint8Array | null> {
@@ -333,24 +370,26 @@ async function fetchAvatar(url: string, signal: AbortSignal): Promise<string | n
   const type = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
   if (!Object.hasOwn(AVATAR_TYPES, type)) return null;
   const bytes = await bodyUpTo(res, AVATAR_MAX_BYTES);
-  if (bytes === null || !drawable(type, bytes)) return null;
-  return `data:${type};base64,${Buffer.from(bytes).toString('base64')}`;
+  const picture = bytes === null ? null : drawable(type, bytes);
+  return picture === null ? null : dataUri(type, picture);
 }
 
 /**
  * The avatar as a data URI a card can draw: this project's own storage avatar fetched, only when the
  * raw URL is exactly one under `storageOrigin` (isStorageAvatar; ogStorageOrigin) and https (within
- * AVATAR_TIMEOUT_MS, at most AVATAR_MAX_BYTES), or the fake's `data:image/(png|jpeg|webp);base64,…` URL
- * as it is. No other URL is ever fetched: never one a player chose. Either way the bytes must be the
- * PNG, JPEG or WebP their type names, with a header that declares at most AVATAR_MAX_PX a side (and a
- * JPEG at most JPEG_SCANS_MAX scans, ended). Anything else, and any failure, is null: the card then
- * draws the handle's initial. Never rejects.
+ * AVATAR_TIMEOUT_MS, at most AVATAR_MAX_BYTES), or the bytes of the fake's
+ * `data:image/(png|jpeg|webp);base64,…` URL. No other URL is ever fetched: never one a player chose.
+ * Either way the bytes must be the PNG, JPEG or WebP their type names, with a header that declares at
+ * most AVATAR_MAX_PX a side (and a JPEG at most JPEG_SCANS_MAX scans, ended), and they are handed over
+ * as drawable gives them: a JPEG rebuilt from its walk. Anything else, and any failure, is null: the
+ * card then draws the handle's initial. Never rejects.
  */
 export async function avatarSrc(url: string | null, storageOrigin: string | null): Promise<string | null> {
   if (url === null) return null;
   if (url.startsWith('data:')) {
     const m = DATA_AVATAR.exec(url);
-    return m !== null && drawable(m[1], Buffer.from(m[2], 'base64')) ? url : null;
+    const picture = m === null ? null : drawable(m[1], Buffer.from(m[2], 'base64'));
+    return m === null || picture === null ? null : dataUri(m[1], picture);
   }
   if (!isStorageAvatar(url, storageOrigin) || !url.startsWith('https://')) return null;
   const ctl = new AbortController();
