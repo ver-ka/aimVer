@@ -846,5 +846,7 @@ test('the debug overlay: dashes before a run, the run\'s numbers after it', asyn
     expect(at('dropped')).toMatch(/^\d+$/);
   }).toPass();
   expect((await rows()).labels).toEqual(LABELS);
+  // Headless Chromium has no timer extension: the gpu row stays a dash.
+  expect((await rows()).values[LABELS.indexOf('gpu ms')]).toBe(DASH);
   await noSentences(page, 'debug');
 });

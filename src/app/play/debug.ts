@@ -22,6 +22,6 @@ export function debugStats(e: Engine | null, out: DebugReadout): boolean {
   if (!e || !e.frames.read(out)) return false;
   e.arena.drawInfo(out);
   out.inputHz = e.input.measuredHz();
-  out.gpuMs = null;
+  out.gpuMs = e.arena.gpuMs(performance.now());
   return true;
 }

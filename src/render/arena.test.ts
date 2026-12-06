@@ -16,6 +16,10 @@ vi.mock('three', async (importOriginal) => {
     /** The renderer made last, for the tests that set what it reports. */
     static last: FakeRenderer | null = null;
     info = { render: { calls: 0, triangles: 0 } };
+    /** What `getContext().getExtension` answers; the timer test sets it. */
+    static ext: unknown = null;
+    begun = 0;
+    ended = 0;
     private scissor = false;
     constructor() {
       FakeRenderer.last = this;
@@ -33,11 +37,22 @@ vi.mock('three', async (importOriginal) => {
       });
       FakeRenderer.compiled.push(seen);
     }
+    getContext() {
+      return {
+        getExtension: () => FakeRenderer.ext,
+        createQuery: () => ({}),
+        deleteQuery() {},
+        beginQuery: () => this.begun++,
+        endQuery: () => this.ended++,
+        getQueryParameter: () => false,
+        getParameter: () => false,
+      };
+    }
     setPixelRatio(): void {}
     setSize(): void {}
     dispose(): void {}
   }
-  return { ...three, WebGLRenderer: FakeRenderer, __compiled: FakeRenderer.compiled, __renderer: () => FakeRenderer.last };
+  return { ...three, WebGLRenderer: FakeRenderer, __compiled: FakeRenderer.compiled, __renderer: () => FakeRenderer.last, __setExt: (e: unknown) => (FakeRenderer.ext = e) };
 });
 
 function display(map: Partial<DisplaySettings['map']>): ReturnType<typeof resolveDisplay> {
@@ -149,6 +164,29 @@ describe('createArena setDisplay', () => {
     a.setDisplay(resolveDisplay(DEFAULT_DISPLAY));
     expect(compiled).toHaveLength(1);
     expect(drawn).toMatchObject({ visibleTargets: 3, visibleHulls: 0, popsVisible: 0 });
+  });
+
+  it('render is wrapped in the timer\'s begin and end when the context has the extension', async () => {
+    const three = (await import('three')) as unknown as { __renderer: () => { begun: number; ended: number }; __setExt: (e: unknown) => void };
+    three.__setExt({ TIME_ELAPSED_EXT: 1, GPU_DISJOINT_EXT: 2 });
+    try {
+      const { a } = arena();
+      const r = three.__renderer();
+      expect(a.gpuMs(performance.now())).toBeNull();
+      a.render({ yaw: 0, pitch: 0 });
+      expect(r.begun).toBe(1);
+      expect(r.ended).toBe(1);
+    } finally {
+      three.__setExt(null);
+    }
+  });
+
+  it('has no gpu time without the extension, and never queries', async () => {
+    const three = (await import('three')) as unknown as { __renderer: () => { begun: number } };
+    const { a } = arena();
+    expect(a.gpuMs(0)).toBeNull();
+    a.render({ yaw: 0, pitch: 0 });
+    expect(three.__renderer().begun).toBe(0);
   });
 
   it('drawInfo copies the last render\'s calls and triangles', async () => {

@@ -44,6 +44,7 @@ function harness(
     setMarker() {},
     setDisplay() {},
     drawInfo: (out) => out,
+    gpuMs: () => null,
     dispose() {},
   };
   const clock = { now: more.openAt ?? START };

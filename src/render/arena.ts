@@ -26,6 +26,7 @@ import { theme } from '../theme';
 import { BLOCKS, LOW, PILLAR } from './blocks';
 import { deltaE2000 } from './colour';
 import { THEMES, type ResolvedDisplay } from './display';
+import { createGpuTimer } from './gpuTimer';
 import { POP_POOL, PopTimes, popOpacity, popScale } from './pop';
 import { aspectOf, renderSize } from './view';
 
@@ -48,6 +49,8 @@ export interface Arena {
   setDisplay(d: ResolvedDisplay): void;
   /** Fills `out` from the last render's `renderer.info.render` and answers it. Allocation-free. */
   drawInfo(out: DrawInfo): DrawInfo;
+  /** Mean GPU ms per frame since the last call, or null; the first call starts the timing. Null without the timer extension. */
+  gpuMs(now: number): number | null;
   dispose(): void;
 }
 
@@ -168,6 +171,7 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
     powerPreference: 'high-performance',
   });
   renderer.setPixelRatio(1);
+  const gpuTimer = createGpuTimer(renderer.getContext() as WebGL2RenderingContext);
 
   const scene = new Scene();
   const sky = new Color(theme.bg2);
@@ -471,7 +475,9 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
       camera.rotation.set(aim.pitch * DEG, aim.yaw * DEG, 0);
       updatePops(performance.now());
       report();
+      if (gpuTimer) gpuTimer.begin(performance.now());
       renderer.render(scene, camera);
+      if (gpuTimer) gpuTimer.end();
     },
     resize() {
       const cssW = canvas.clientWidth;
@@ -495,7 +501,11 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
       out.triangles = renderer.info.render.triangles;
       return out;
     },
+    gpuMs(now) {
+      return gpuTimer ? gpuTimer.read(now) : null;
+    },
     dispose() {
+      gpuTimer?.dispose();
       for (const d of disposables) d.dispose();
       renderer.dispose();
     },

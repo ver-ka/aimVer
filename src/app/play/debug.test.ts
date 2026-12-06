@@ -6,7 +6,7 @@ import { debugReadout, debugStats } from './debug';
 import type { Engine } from './engine';
 
 function engine(): Engine {
-  const arena = { drawInfo: (out: { calls: number; triangles: number }) => ((out.calls = 12), (out.triangles = 3456), out) } as unknown as Arena;
+  const arena = { gpuMs: (now: number) => (now >= 0 ? 1.5 : null), drawInfo: (out: { calls: number; triangles: number }) => ((out.calls = 12), (out.triangles = 3456), out) } as unknown as Arena;
   const input = { measuredHz: () => 1000 } as unknown as InputSource;
   return { arena, input, frames: new FrameStats() } as unknown as Engine;
 }
@@ -21,14 +21,13 @@ describe('debugStats', () => {
     expect(debugStats(e, out)).toBe(false);
   });
 
-  it('after a run: the frame readout, the arena\'s draw info and the input rate; gpu ms null', () => {
+  it('after a run: the frame readout, the arena\'s draw info and the input rate', () => {
     const e = engine();
     for (let i = 0; i < 100; i++) {
       e.frames.frame(i * 8);
       e.frames.work(2);
     }
     const out = debugReadout();
-    expect(out.gpuMs).toBeNull();
     expect(debugStats(e, out)).toBe(true);
     expect(out.frames).toBe(99);
     expect(Math.abs(out.fps - 125)).toBeLessThan(0.5);
@@ -36,6 +35,16 @@ describe('debugStats', () => {
     expect(out.calls).toBe(12);
     expect(out.triangles).toBe(3456);
     expect(out.inputHz).toBe(1000);
+  });
+
+  it('gpu ms comes from arena.gpuMs', () => {
+    const e = engine();
+    for (let i = 0; i < 100; i++) e.frames.frame(i * 8);
+    const out = debugReadout();
+    expect(debugStats(e, out)).toBe(true);
+    expect(out.gpuMs).toBe(1.5);
+    (e.arena as unknown as { gpuMs: () => null }).gpuMs = () => null;
+    debugStats(e, out);
     expect(out.gpuMs).toBeNull();
   });
 });
