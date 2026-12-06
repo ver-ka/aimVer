@@ -3,6 +3,7 @@ import { permanentRedirect } from 'next/navigation';
 import { HANDLE_RE, normaliseHandle } from '../../../account/handle';
 import { cachedOgData } from '../../../server/og';
 import { profileMetadata } from '../og';
+import { SupabaseHints } from '../../components/SupabaseHints';
 import { ProfileClient } from './ProfileClient';
 
 // A player's public profile at /u/<handle>. The page reads the account in the browser (the fake
@@ -25,5 +26,10 @@ export default async function ProfilePage({ params }: Props) {
   // Read for the metadata already (cached a minute): never waited on past a failure, which leaves the page to read.
   const og = HANDLE_RE.test(canonical) ? await cachedOgData(canonical).catch(() => null) : null;
   // Keyed: another player's page starts from loading, never showing the last one's.
-  return <ProfileClient key={handle} handle={handle} initial={og?.initial ?? null} />;
+  return (
+    <>
+      <SupabaseHints />
+      <ProfileClient key={handle} handle={handle} initial={og?.initial ?? null} />
+    </>
+  );
 }

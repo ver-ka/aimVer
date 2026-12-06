@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
-import type { Backend, BestRow, ProfileInitial, ProfilePage, RecentRow, Res } from '../../../account/backend';
+import type { Backend, BestRow, ProfileInitial, ProfilePage, RecentRow, Res, SeriesPoint } from '../../../account/backend';
 import type { Board } from '../../../account/boards';
 import { loadBackend } from '../../../account/client';
 import { HANDLE_RE, normaliseHandle } from '../../../account/handle';
@@ -33,6 +33,8 @@ interface Loaded {
   recent: Part<RecentRow[]>;
   /** The server's custom banner URL, for the first paint. */
   customUrl?: string | null;
+  /** The graph's series read ahead of its opening, for the board it will likely open on. */
+  ahead?: Ahead;
 }
 
 type View = { state: 'loading' } | { state: 'missing' } | { state: 'error'; error: 'offline' | 'failed' } | ({ state: 'ok' } & Loaded);
@@ -65,6 +67,17 @@ function readPart(b: Backend, id: string, key: Key): Promise<Res<BestRow[] | Hea
 
 const partOf = <T,>(r: Res<T>): Part<T> => (r.ok ? { state: 'ok', data: r.data } : { state: 'failed' });
 
+/** A series read started ahead, answered for its own board; a failed answer is not kept, so a retry reads again. */
+type Ahead = (b: Board) => Promise<Res<SeriesPoint[]>> | null;
+
+function readAhead(backend: Backend, id: string, board: Board): Ahead {
+  let read: Promise<Res<SeriesPoint[]>> | null = safe(() => backend.series(id, board)).then((r) => {
+    if (!r.ok) read = null;
+    return r;
+  });
+  return (b) => (read !== null && b.drill === board.drill && b.durationMs === board.durationMs ? read : null);
+}
+
 async function load(handle: string): Promise<View> {
   const backend = await loadBackend().catch(() => null);
   if (backend === null) return OFFLINE;
@@ -84,6 +97,29 @@ async function load(handle: string): Promise<View> {
   };
 }
 
+/**
+ * The reads over the server's first paint, whose profile and bests are kept: activity and recent, and
+ * at once with them the series of the board the graph will likely open on (it opens on the board last
+ * played, known only once recent answers: the best placed one until then).
+ */
+async function loadOver(initial: ProfileInitial): Promise<View> {
+  const backend = await loadBackend().catch(() => null);
+  if (backend === null) return OFFLINE;
+  const id = initial.page.profile.id;
+  const ahead = initial.bests.length > 0 ? readAhead(backend, id, firstBoard(initial.bests, [])) : undefined;
+  const [activity, recent] = await Promise.all((['activity', 'recent'] as const).map((k) => readPart(backend, id, k)));
+  if ([activity, recent].some((r) => !r.ok && r.error === 'offline')) return OFFLINE;
+  return {
+    state: 'ok',
+    backend,
+    page: initial.page,
+    bests: { state: 'ok', data: initial.bests },
+    activity: partOf(activity) as Part<HeatCell[]>,
+    recent: partOf(recent) as Part<RecentRow[]>,
+    ahead,
+  };
+}
+
 /** Whether the page shows the server's first paint, its own reads not answered yet. */
 const painted = (v: View): v is { state: 'ok' } & Loaded => v.state === 'ok' && v.backend === null;
 
@@ -96,17 +132,20 @@ export function ProfileClient({ handle, initial = null }: { handle: string; init
   // Only a well-formed handle is looked up: anything else is no player.
   const name = normaliseHandle(handle);
   const valid = HANDLE_RE.test(name);
-  const [view, setView] = useState<View>(() => (!valid ? { state: 'missing' } : initial !== null && initial.page.profile.handle === name ? firstPaint(initial) : { state: 'loading' }));
+  /** The server's read of this player, painted first. */
+  const shown = valid && initial !== null && initial.page.profile.handle === name ? initial : null;
+  const [view, setView] = useState<View>(() => (!valid ? { state: 'missing' } : shown !== null ? firstPaint(shown) : { state: 'loading' }));
   const [tries, setTries] = useState(0);
   const account = useAccount();
 
   // Signing in or out (or as another player) can change what the reads answer (a held run): read
-  // again when the account's id changes after it was first known.
+  // again when the account's id changes after it was first known. The owner's own page reads its
+  // profile and bests again too: the server's may be a minute old, and the owner may just have changed them.
   const accountId = account.state === 'loading' ? undefined : 'user' in account ? account.user.id : null;
   const [seenId, setSeenId] = useState<string | null | undefined>(undefined);
   if (accountId !== undefined && accountId !== seenId) {
     setSeenId(accountId);
-    if (seenId !== undefined) setTries((n) => n + 1);
+    if (seenId !== undefined || (shown !== null && accountId === shown.page.profile.id)) setTries((n) => n + 1);
   }
 
   useEffect(() => {
@@ -116,14 +155,15 @@ export function ProfileClient({ handle, initial = null }: { handle: string; init
     // sections it had not read yet (activity and recent) are failed, each with its retry.
     const settle = (v: View) =>
       setView((cur) => (v.state === 'error' && painted(cur) ? { ...cur, activity: { state: 'failed' }, recent: { state: 'failed' } } : v));
-    void load(name).then(
+    // The first load keeps the server's profile and bests; a retry or a change of account reads them again.
+    void (tries === 0 && shown !== null ? loadOver(shown) : load(name)).then(
       (v) => alive && settle(v),
       () => alive && settle({ state: 'error', error: 'failed' }),
     );
     return () => {
       alive = false;
     };
-  }, [name, valid, tries]);
+  }, [name, valid, tries, shown]);
 
   /** Reads one section of the page shown again; an `offline` answer takes the whole page offline. */
   const retryPart = useCallback((key: Key, of: Loaded) => {
@@ -201,17 +241,18 @@ function Body({ view, ownId, retry, retryPart }: { view: View; ownId: string | n
 }
 
 function Profile({ data, own, retryPart }: { data: Loaded; own: boolean; retryPart: (k: Key, of: Loaded) => void }): ReactElement {
-  const { backend, page, bests, activity, recent } = data;
+  const { backend, page, bests, activity, recent, ahead } = data;
   const p = page.profile;
   const rows = setupRows(p.setup, p.finder);
-  // While the first paint shows, the graph's read waits for the page's backend.
+  // While the first paint shows, the graph's read waits for the page's backend; a board read ahead is not read again.
   const series = useCallback(
     (b: Board) =>
+      ahead?.(b) ??
       safe(async () => {
         const reads = backend ?? (await loadBackend().catch(() => null));
         return reads ? reads.series(p.id, b) : FAILED;
       }),
-    [backend, p.id],
+    [backend, p.id, ahead],
   );
   // From the player's id and the file's known extension alone; once per read (the server's, on the first paint).
   const customUrl = useMemo(

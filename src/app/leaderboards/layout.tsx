@@ -1,9 +1,15 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
+import { SupabaseHints } from '../components/SupabaseHints';
 
-// The leaderboard page is a client page: its title is set here.
+// The leaderboard's title, for every board's path.
 export const metadata: Metadata = { title: 'leaderboard · aimVer' };
 
 export default function LeaderboardsLayout({ children }: { children: ReactNode }) {
-  return children;
+  return (
+    <>
+      <SupabaseHints />
+      {children}
+    </>
+  );
 }
