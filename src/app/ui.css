@@ -287,6 +287,9 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .rv-bestrow { display: flex; align-items: baseline; gap: 12px; margin-top: 2px; }
 .rv-best b { font-size: 20px; font-weight: 500; color: var(--fg); }
 .rv-diff { font-size: 15px; color: var(--dim); }
+/* `share` after the board's rank on a verified new best (ShareButton.tsx): a text button on the line's baseline */
+.rv-share { margin-left: 12px; font: inherit; font-size: 14px; line-height: 1.2; color: var(--blue); background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 2px 12px; cursor: pointer; }
+.rv-share:hover { border-color: var(--dim); }
 .rv-up { color: var(--green); }
 .rv-down { color: var(--red); }
 .rv-graph { position: relative; min-width: 0; height: 100%; }

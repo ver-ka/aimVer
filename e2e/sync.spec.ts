@@ -79,6 +79,20 @@ function accountRun(userId: string, at: string): FakeRun {
   return { userId, summary: summary({ id: randomUUID(), at }), verified: false, held: false, hidden: false, logPath: null, updatedAt: at };
 }
 
+/** The account's one run as its page's URL on this server. */
+async function runUrl(page: Page): Promise<string> {
+  const [run] = (await fakeState(page)).runs;
+  return `http://localhost:3100/run/${run.userId}/${run.summary.id}`;
+}
+
+/** A ranked gridshot 15 s run on the pool's next ticket, from the play page's load to its result. */
+async function playRanked(page: Page): Promise<void> {
+  await page.goto(PLAY);
+  const seed = await poolSeed(page);
+  await fake(page, { advance: 20000 });
+  await playScript(page, scriptOn(seed), MS);
+}
+
 test.describe('signed in', () => {
   test('a ranked run', async ({ page }) => {
     await storeSettings(page);
@@ -93,6 +107,56 @@ test.describe('signed in', () => {
     expect(runs[0].summary.seed).toBe(seed);
     expect(runs[0].verified).toBe(true);
     expect(runs[0].logPath).not.toBeNull();
+  });
+
+  test("a first ranked run: share on the new best copies the run's link", async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    // No system share sheet: the link is copied.
+    await page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'share', { value: undefined, configurable: true }));
+    await storeSettings(page);
+    await useFake(page, signedIn('player'));
+    await playRanked(page);
+    await expect(page.getByTestId('result-board')).toHaveText('#1', { timeout: 15000 });
+    const share = page.getByTestId('result-share');
+    await expect(share).toHaveText('share');
+    await share.click();
+    await expect(share).toHaveText('copied');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await runUrl(page));
+    await page.waitForTimeout(2500);
+    await expect(share).toHaveText('share');
+  });
+
+  test('share uses the system share sheet where there is one', async ({ page }) => {
+    await page.addInitScript(() => {
+      const shared: unknown[] = [];
+      Object.defineProperty(window, '__shared', { value: shared });
+      Object.defineProperty(Navigator.prototype, 'share', {
+        configurable: true,
+        value: (d: unknown) => {
+          shared.push(d);
+          return Promise.resolve();
+        },
+      });
+    });
+    await storeSettings(page);
+    await useFake(page, signedIn('player'));
+    await playRanked(page);
+    await expect(page.getByTestId('result-board')).toHaveText('#1', { timeout: 15000 });
+    const share = page.getByTestId('result-share');
+    await share.click();
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __shared: unknown[] }).__shared)).toEqual([{ url: await runUrl(page) }]);
+    await expect(share).toHaveText('share');
+  });
+
+  test("a run below the player's best has no share", async ({ page }) => {
+    const best: FakeRun = { ...accountRun(PROVIDER_USERS.discord, '2026-12-01T10:00:00.000Z'), verified: true };
+    best.summary = { ...best.summary, durationMs: MS, score: 1e9 };
+    await storeSettings(page);
+    await useFake(page, { ...signedIn('player'), runs: [best] });
+    await playRanked(page);
+    // Ranked by the player's best, which this run does not beat.
+    await expect(page.getByTestId('result-board')).toHaveText(/^#1/, { timeout: 15000 });
+    await expect(page.getByTestId('result-share')).toHaveCount(0);
   });
 
   test('a run far past the board\'s best is held', async ({ page }) => {
@@ -223,6 +287,7 @@ test('signed out, nothing changes', async ({ page }) => {
   await playScript(page, scriptOn(1), MS);
   await expect(page.getByTestId('result-best')).not.toHaveText('-');
   await expect(page.getByTestId('result-board')).toHaveCount(0);
+  await expect(page.getByTestId('result-share')).toHaveCount(0);
   await expect.poll(async () => (await localRuns(page)).length).toBe(1);
   expect(await page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name))).not.toContain('aimver-sync');
 });

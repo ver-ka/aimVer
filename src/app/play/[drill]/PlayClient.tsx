@@ -11,6 +11,7 @@ import { activeMouse, bestKey, bestScore, bestsOf, listRuns, saveRun, type Setti
 import { Hud, StartCue } from '../../components/Hud';
 import { elementsOrUnlock, lockForRun, randomSeed, readMode, sessionDeps, usePlayEngine, usePlayKeys, type Engine, type View } from '../engine';
 import { ResultNumbers, RunDetail, RunResultPanel } from '../result/RunDetail';
+import { runShareUrl, shareShown } from '../result/share';
 import { runLabel } from '../result/stats';
 import { Stage, StartOverlay } from '../ui';
 import { getSettings } from '../../components/useSettings';
@@ -32,6 +33,8 @@ interface ResultView {
   analysis: RunAnalysis | null | 'pending';
   /** A ranked run's board status; absent for a run played without a ticket. */
   board?: RunStatus;
+  /** A ranked run once saved: whose it is (the ticket's player) and its id, for its run page's link. */
+  run?: { userId: string; runId: string };
 }
 
 /** The run's board, when its length is one (a test-mode length override never is). */
@@ -152,7 +155,8 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
       if (engineRef.current?.runId !== runId) return;
       const { best: shown, newBest } = bestAfterSave(previous, r.score, saved);
       setBest(shown);
-      setResult((cur) => ({ ...base, analysis: cur ? cur.analysis : 'pending', best: shown, previous, newBest, board: queued }));
+      const run = saved && ticket ? { userId: ticket.uid, runId: summary.id } : undefined;
+      setResult((cur) => ({ ...base, analysis: cur ? cur.analysis : 'pending', best: shown, previous, newBest, board: queued, run }));
       if (saved && ticket) {
         setRunStatus(summary.id, { state: 'queued' });
         boardSub.current?.();
@@ -263,6 +267,7 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
                 previous={result.previous}
                 newBest={result.newBest}
                 board={result.board}
+                shareUrl={result.run && shareShown(result.board) ? runShareUrl(location.origin, result.run.userId, result.run.runId) : null}
               />
             }
           />

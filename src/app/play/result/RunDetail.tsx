@@ -8,6 +8,7 @@ import type { RunStatus } from '../../../sync/hooks';
 import type { RunAnalysis } from '../../../stats';
 import { HitMap } from './HitMap';
 import { RunGraph } from './RunGraph';
+import { ShareButton } from './ShareButton';
 import { bestDiff, boardText, formatDiff, scoreParts, secondaryStats } from './stats';
 import { DASH } from '../../components/dash';
 
@@ -93,6 +94,8 @@ export interface ResultNumbersProps {
   board?: RunStatus | null;
   /** The best line; false where the best is not the viewer's to compare (another player's run). Default true. */
   showBest?: boolean;
+  /** The run page's URL on a verified new best: `share` after the board's rank. Absent or null: none. */
+  shareUrl?: string | null;
 }
 
 /** Score (and acc for clicking drills), then the best with this run's difference to the previous best. */
@@ -121,6 +124,7 @@ export function ResultNumbers(props: ResultNumbersProps) {
           <b data-testid="result-board" className={podium(props.board)}>
             {boardText(props.board)}
           </b>
+          {props.shareUrl && <ShareButton url={props.shareUrl} />}
         </div>
       )}
     </div>

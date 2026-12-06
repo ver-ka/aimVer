@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Board } from '../account/boards';
 import { FIXTURE_NOW, fixtureState } from '../account/fake/fixtures';
-import { loadOgData, memoized } from './og';
+import { counted, ranked } from '../account/fake/state';
+import { avatarSrc, loadOgData, loadRunOgData, memoized } from './og';
 
 // Keyless, outside production: the share card reads the fake's fixture (pre-flight N14).
 
@@ -132,6 +134,213 @@ describe('loadOgData with the publishable key', () => {
     await expect(loadOgData('me_1')).rejects.toThrow('profile_page');
     vi.stubGlobal('fetch', () => Promise.reject(new TypeError('fetch failed')));
     await expect(loadOgData('me_1')).rejects.toThrow();
+  });
+});
+
+describe('loadRunOgData without keys', () => {
+  const grid30: Board = { drill: 'gridshot', durationMs: 30000 };
+  const demo = state.profiles.find((p) => p.handle === 'demo')!;
+  const board = ranked(counted(state), grid30, null);
+  const best = board.find((r) => r.userId === demo.id)!;
+
+  beforeEach(() => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', '');
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY', '');
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("demo's best gridshot 30 s run: its numbers, with the rank and total of demo's bests row", async () => {
+    const run = state.runs.find((r) => r.summary.id === best.runId)!;
+    expect(await loadRunOgData(demo.id, best.runId)).toEqual({
+      handle: 'demo',
+      avatarUrl: null,
+      drill: 'gridshot',
+      durationMs: 30000,
+      score: run.summary.score,
+      accuracy: run.summary.accuracy,
+      rank: { rank: best.rank, total: board.length },
+    });
+  });
+
+  it("another counted run of demo's on that board holds no rank", async () => {
+    const other = counted(state).find((r) => r.userId === demo.id && r.summary.drill === 'gridshot' && r.summary.durationMs === 30000 && r.summary.id !== best.runId)!;
+    expect(other).toBeDefined();
+    expect(await loadRunOgData(demo.id, other.summary.id)).toMatchObject({ handle: 'demo', score: other.summary.score, rank: null });
+  });
+
+  it("held and hidden runs, a banned player's run, and malformed ids are null", async () => {
+    const held = state.runs.find((r) => r.held)!;
+    const hidden = state.runs.find((r) => r.hidden)!;
+    const bannedId = state.profiles.find((p) => p.banned)!.id;
+    const banned = state.runs.find((r) => r.userId === bannedId)!;
+    for (const r of [held, hidden, banned]) expect(await loadRunOgData(r.userId, r.summary.id)).toBeNull();
+    for (const [u, id] of [
+      ['demo', best.runId],
+      [demo.id, 'x'],
+      [demo.id, best.runId.toUpperCase()],
+      ['', ''],
+    ]) {
+      expect(await loadRunOgData(u, id)).toBeNull();
+    }
+  });
+});
+
+describe('loadRunOgData with the publishable key', () => {
+  const URL_ = 'https://og.supabase.co';
+  const KEY = 'sb_publishable_og';
+  const USER = '11111111-1111-4111-8111-111111111111';
+  const RUN = '22222222-2222-4222-8222-222222222222';
+  const SUMMARY = {
+    id: RUN,
+    at: '2026-01-02T00:00:00+00:00',
+    drill: 'gridshot',
+    durationMs: 30000,
+    seed: 1,
+    score: 9100,
+    hits: 90,
+    shots: 100,
+    accuracy: 0.9,
+    mouseId: 'mouse-1',
+    mouseName: 'mouse',
+    dpi: 800,
+    cm360: 34,
+    gameId: null,
+    raw: true,
+    rules: 5,
+  };
+  const RUN_ROW = { handle: 'me_1', avatar_url: 'https://cdn.discordapp.com/avatars/1/a.png', country: 'se', data: SUMMARY, log_path: null };
+  const BEST = { drill: 'gridshot', duration_ms: 30000, rank: 12, total: 400, run_id: RUN, score: 9100, accuracy: 0.9, cm360: 34, at: '2026-01-02T00:00:00+00:00', has_log: false };
+
+  function network(answer: (path: string) => { status: number; body: unknown }) {
+    const sent: { path: string; body: unknown; headers: Headers }[] = [];
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const req = new Request(input, init);
+      const path = new URL(req.url).pathname;
+      sent.push({ path, body: JSON.parse((await req.text()) || 'null'), headers: req.headers });
+      const a = answer(path);
+      return new Response(JSON.stringify(a.body), { status: a.status, headers: { 'content-type': 'application/json' } });
+    });
+    return sent;
+  }
+
+  beforeEach(() => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', URL_);
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY', KEY);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it('reads public_run then profile_bests, as anyone signed out', async () => {
+    const sent = network((path) => ({ status: 200, body: path.endsWith('/public_run') ? RUN_ROW : [BEST] }));
+    expect(await loadRunOgData(USER, RUN)).toEqual({
+      handle: 'me_1',
+      avatarUrl: 'https://cdn.discordapp.com/avatars/1/a.png',
+      drill: 'gridshot',
+      durationMs: 30000,
+      score: 9100,
+      accuracy: 0.9,
+      rank: { rank: 12, total: 400 },
+    });
+    expect(sent.map((s) => [s.path, s.body])).toEqual([
+      ['/rest/v1/rpc/public_run', { p_user: USER, p_id: RUN }],
+      ['/rest/v1/rpc/profile_bests', { p_user: USER }],
+    ]);
+    for (const s of sent) expect(s.headers.get('apikey')).toBe(KEY);
+  });
+
+  it('no such run, or one off the boards, is null; a failed read throws, never taken as missing', async () => {
+    const none = network(() => ({ status: 200, body: null }));
+    expect(await loadRunOgData(USER, RUN)).toBeNull();
+    expect(none.map((s) => s.path)).toEqual(['/rest/v1/rpc/public_run']);
+    network((path) => ({ status: 200, body: path.endsWith('/public_run') ? { ...RUN_ROW, data: { ...SUMMARY, durationMs: 45000 } } : [BEST] }));
+    expect(await loadRunOgData(USER, RUN)).toBeNull();
+    network((path) => (path.endsWith('/public_run') ? { status: 200, body: RUN_ROW } : { status: 500, body: { message: 'down' } }));
+    await expect(loadRunOgData(USER, RUN)).rejects.toThrow('profile_bests');
+    network(() => ({ status: 503, body: { message: 'down' } }));
+    await expect(loadRunOgData(USER, RUN)).rejects.toThrow('public_run');
+  });
+});
+
+describe('avatarSrc', () => {
+  const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+  const AT = 'https://cdn.discordapp.com/avatars/1/a.png';
+
+  function answer(body: BodyInit, type: string) {
+    const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      void input;
+      void init;
+      return new Response(body, { status: 200, headers: { 'content-type': type } });
+    });
+    vi.stubGlobal('fetch', fetch);
+    return fetch;
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it('a PNG answer becomes a data URI', async () => {
+    const fetch = answer(PNG, 'image/png');
+    expect(await avatarSrc(AT)).toBe(`data:image/png;base64,${Buffer.from(PNG).toString('base64')}`);
+    expect(fetch.mock.calls[0][0]).toBe(AT);
+  });
+
+  it('a page, a picture past 256 KiB, a refused answer, and plain http are null', async () => {
+    answer('<html></html>', 'text/html');
+    expect(await avatarSrc(AT)).toBeNull();
+    const big = new Uint8Array(262_145);
+    big.set(PNG);
+    answer(big, 'image/png');
+    expect(await avatarSrc(AT)).toBeNull();
+    // Exactly the limit passes.
+    answer(big.subarray(0, 262_144), 'image/png');
+    expect(await avatarSrc(AT)).toMatch(/^data:image\/png;base64,/);
+    // Bytes that are not the picture the answer names.
+    answer(PNG, 'image/jpeg');
+    expect(await avatarSrc(AT)).toBeNull();
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('gone', { status: 404, headers: { 'content-type': 'image/png' } })));
+    expect(await avatarSrc(AT)).toBeNull();
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('fetch failed'))));
+    expect(await avatarSrc(AT)).toBeNull();
+    const fetch = answer(PNG, 'image/png');
+    expect(await avatarSrc('http://cdn.discordapp.com/avatars/1/a.png')).toBeNull();
+    expect(await avatarSrc(null)).toBeNull();
+    expect(await avatarSrc('not a url')).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("the fake's data: URL as it is; any other data: URL null", async () => {
+    const fetch = answer(PNG, 'image/png');
+    expect(await avatarSrc('data:image/webp;base64,AAAA')).toBe('data:image/webp;base64,AAAA');
+    for (const bad of ['data:text/html,<b>x</b>', 'data:image/svg+xml;base64,AAAA', 'data:image/png,raw', 'data:image/png;base64,<>']) expect(await avatarSrc(bad), bad).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('a fetch with no answer in 2000 ms is null', async () => {
+    vi.useFakeTimers();
+    let aborted = false;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (input: RequestInfo | URL, init?: RequestInit) =>
+          new Promise<Response>(() => {
+            void input;
+            init?.signal?.addEventListener('abort', () => (aborted = true));
+          }),
+      ),
+    );
+    const got = avatarSrc(AT);
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await got).toBeNull();
+    // The request itself is given up, not left running.
+    expect(aborted).toBe(true);
   });
 });
 

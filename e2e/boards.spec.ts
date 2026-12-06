@@ -8,7 +8,7 @@ import { boardText } from '../src/app/play/result/stats';
 import { CLUSTERS_CAP_MS, DRILL_IDS } from '../src/sim';
 import { SETTINGS_KEY } from '../src/store/settings';
 import { asPlayer, useFake, withLoggedRun } from './account';
-import { contrast, noSentences, paletteColour } from './helpers';
+import { contrast, expectPng, noSentences, paletteColour } from './helpers';
 
 // The leaderboards at /leaderboards, against the in-page fake and its seeded fixture. The page's
 // clock (and so the fake's) is pinned to the fixture's Friday: on a Monday this week would be today.
@@ -573,6 +573,39 @@ test.describe('board runs', () => {
     // The log read answers meanwhile; nothing replays it.
     await page.waitForTimeout(2500);
     expect(workers).toEqual([]);
+  });
+
+  test('run share card: twitter card, open graph image and a 1200 x 630 png; the wordmark for runs that are not shown', async ({ request }) => {
+    // As a link unfurler asks: a bot that reads the head without running scripts. The server reads the fixture.
+    const bot = { 'user-agent': 'Twitterbot/1.0' };
+    const state = fixtureState(FIXTURE_NOW);
+    const demo = state.profiles.find((p) => p.handle === 'demo')!;
+    const best = standings(state, grid30).find((r) => r.userId === demo.id)!;
+    const path = `/run/${demo.id}/${best.runId}`;
+    const html = await (await request.get(path, { headers: bot })).text();
+    const meta = (key: string) => new RegExp(`<meta (?:property|name)="${key}" content="([^"]*)"`).exec(html)?.[1] ?? null;
+    expect(/<title>([^<]*)<\/title>/.exec(html)?.[1]).toBe('run · aimVer');
+    expect(meta('twitter:card')).toBe('summary_large_image');
+    const og = meta('og:image');
+    const tw = meta('twitter:image');
+    expect(og).toMatch(new RegExp(`^http://localhost:3100${path}/opengraph-image(\\?|$)`));
+    expect(tw).toMatch(new RegExp(`^http://localhost:3100${path}/twitter-image(\\?|$)`));
+
+    // A run's card is kept ten minutes by the CDN; the wordmark, for any run not shown, a day.
+    const card = 'public, max-age=0, s-maxage=600, stale-while-revalidate=86400';
+    const wordmark = 'public, max-age=0, s-maxage=86400, stale-while-revalidate=86400';
+    await expectPng(request, og!, 'run', card);
+    await expectPng(request, tw!, 'run-twitter', card);
+    const held = state.runs.find((r) => r.held)!;
+    const hidden = state.runs.find((r) => r.hidden)!;
+    for (const [name, other] of [
+      ['run-held', `/run/${held.userId}/${held.summary.id}`],
+      ['run-hidden', `/run/${hidden.userId}/${hidden.summary.id}`],
+      ['run-unknown', '/run/00000000-0000-4000-8000-00000000abcd/00000000-0000-4000-8000-00000000abce'],
+      ['run-malformed', '/run/x/y'],
+    ]) {
+      await expectPng(request, og!.replace(path, other), name, wordmark);
+    }
   });
 
   test('home shows the rank', async ({ page }) => {

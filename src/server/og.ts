@@ -1,12 +1,15 @@
-// What a profile's share card shows, read on the server through the public reads alone (the
-// publishable key, no session): the same answers anyone signed out gets, so a banned player has no
-// profile, held and hidden runs never count, and a hidden setup card has no cm/360. No secret key.
+// What a profile's or a run's share card shows, read on the server through the public reads alone
+// (the publishable key, no session): the same answers anyone signed out gets, so a banned player has
+// no profile and no runs, held and hidden runs never count, and a hidden setup card has no cm/360. No
+// secret key.
 
 import { createClient } from '@supabase/supabase-js';
 import type { Backend, ProfileInitial } from '../account/backend';
 import type { BannerId } from '../account/banners';
-import type { Board } from '../account/boards';
+import { isBoard, type Board } from '../account/boards';
 import { HANDLE_RE } from '../account/handle';
+import { UUID } from '../account/summary';
+import type { DrillId } from '../sim';
 
 export interface OgData {
   handle: string;
@@ -93,6 +96,135 @@ export async function loadOgData(handle: string): Promise<OgData | null> {
     banner: p.banner,
     ...(liveReads ? { initial: { page: page.data, bests: bests.data, customUrl } } : {}),
   };
+}
+
+export interface RunOgData {
+  handle: string;
+  /** The player's avatar as public_run gives it (already held to the allowed hosts), or null. */
+  avatarUrl: string | null;
+  drill: DrillId;
+  durationMs: number;
+  /** A clusters run's kills. */
+  total?: number;
+  score: number;
+  accuracy: number;
+  /** The player's all-time place on the run's board, only while this run is the best that holds it; else null. */
+  rank: { rank: number; total: number } | null;
+}
+
+/**
+ * Through `public_run` and `profile_bests` with the publishable key (no session); with no keys outside
+ * production, from fixtureState(FIXTURE_NOW). Null when there is no run to show: ids that are not
+ * UUIDs (nothing read), a run that is not counted (missing, hidden, held, a banned player's) or on no
+ * board, or production without keys. A read that fails throws, so a failure is never taken (or
+ * cached) as "not found".
+ */
+export async function loadRunOgData(userId: string, runId: string): Promise<RunOgData | null> {
+  if (!UUID.test(userId) || !UUID.test(runId)) return null;
+  const reads = await publicReads();
+  if (reads === null) return null;
+  const run = await reads.run(userId, runId);
+  if (!run.ok) throw new Error(`public_run: ${run.error}`);
+  if (run.data === null || !isBoard(run.data.summary)) return null;
+  const { handle, avatarUrl, summary: s } = run.data;
+  const bests = await reads.bests(userId);
+  if (!bests.ok) throw new Error(`profile_bests: ${bests.error}`);
+  // The board's place is the best run's: any other run of the board holds none.
+  const row = bests.data.find((b) => b.runId === runId && b.board.drill === s.drill && b.board.durationMs === s.durationMs);
+  return {
+    handle,
+    avatarUrl,
+    drill: s.drill,
+    durationMs: s.durationMs,
+    ...(s.total === undefined ? {} : { total: s.total }),
+    score: s.score,
+    accuracy: s.accuracy,
+    rank: row === undefined ? null : { rank: row.rank, total: row.total },
+  };
+}
+
+/** An avatar's longest wait: the card draws the initial instead. */
+const AVATAR_TIMEOUT_MS = 2000;
+/** An avatar's largest size, 256 KiB. */
+const AVATAR_MAX_BYTES = 262_144;
+/** The pictures a card draws, each by its first bytes (WebP: `RIFF`, a size, then `WEBP`). */
+const AVATAR_TYPES: Record<string, (b: Uint8Array) => boolean> = {
+  'image/png': (b) => [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((x, i) => b[i] === x),
+  'image/jpeg': (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
+  'image/webp': (b) => String.fromCharCode(...b.subarray(0, 4)) === 'RIFF' && String.fromCharCode(...b.subarray(8, 12)) === 'WEBP',
+};
+/** The fake's stored avatar, as its reads give it. */
+const DATA_AVATAR = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+
+/** The body read up to `max` bytes; null past that. */
+async function bodyUpTo(res: Response, max: number): Promise<Uint8Array | null> {
+  const declared = Number(res.headers.get('content-length'));
+  if (Number.isFinite(declared) && declared > max) return null;
+  if (res.body === null) return new Uint8Array(0);
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  const reader = res.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      void reader.cancel().catch(() => {});
+      return null;
+    }
+    parts.push(value);
+  }
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const p of parts) {
+    all.set(p, at);
+    at += p.byteLength;
+  }
+  return all;
+}
+
+async function fetchAvatar(url: string, signal: AbortSignal): Promise<string | null> {
+  // No redirects: an allowed host's answer only, never wherever it points.
+  const res = await fetch(url, { signal, redirect: 'error', headers: { accept: 'image/png, image/jpeg, image/webp' } });
+  if (!res.ok) return null;
+  const type = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
+  const isType = Object.hasOwn(AVATAR_TYPES, type) ? AVATAR_TYPES[type] : null;
+  if (isType === null) return null;
+  const bytes = await bodyUpTo(res, AVATAR_MAX_BYTES);
+  if (bytes === null || !isType(bytes)) return null;
+  return `data:${type};base64,${Buffer.from(bytes).toString('base64')}`;
+}
+
+/**
+ * The avatar as a data URI a card can draw: an https URL fetched (within AVATAR_TIMEOUT_MS, a PNG,
+ * JPEG or WebP whose bytes are what the answer names, at most AVATAR_MAX_BYTES), or the fake's
+ * `data:image/(png|jpeg|webp);base64,…` URL as it is. Anything else, and any failure, is null: the card
+ * then draws the handle's initial. Never rejects.
+ */
+export async function avatarSrc(url: string | null): Promise<string | null> {
+  if (url === null) return null;
+  if (url.startsWith('data:')) return DATA_AVATAR.test(url) ? url : null;
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== 'https:') return null;
+  const ctl = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // Given up at the limit even if the fetch ignores its signal.
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => {
+      ctl.abort();
+      resolve(null);
+    }, AVATAR_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([fetchAvatar(u.href, ctl.signal).catch(() => null), late]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**

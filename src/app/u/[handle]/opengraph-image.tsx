@@ -5,10 +5,12 @@ import type { ReactElement } from 'react';
 import { COUNTRY_CODES } from '../../../account/countries';
 import { normaliseHandle } from '../../../account/handle';
 import { loadOgData } from '../../../server/og';
-import { DRILL_IDS, type DrillId } from '../../../sim';
+import { DRILL_IDS } from '../../../sim';
 import { theme } from '../../../theme';
 import { ogModel, type OgModel } from '../og';
+import { drillColour, rankColour, splitFigure } from '../../og/parts';
 import { Frame as SharedFrame, OG_PAD, Wordmark } from '../../og/frame';
+import { CARD_CACHE, WORDMARK_CACHE } from '../../og/ice';
 import { BANNER_H, bannerSrc } from '../parts/Banner';
 
 // The share card of /u/<handle>: the handle and flag, cm/360 and the best-ranked boards, in the
@@ -21,15 +23,9 @@ export const contentType = 'image/png';
 export const alt = 'aimVer';
 // Its twin twitter-image.tsx re-exports this file and repeats its route segment config: keep both in step.
 
-// Drawn on every request the CDN passes on; nothing is kept on the server, so junk handles leave no
-// entries behind. The CDN keeps a player's card ten minutes (a rename or a new best reaches a fresh
-// unfurl within that, and a widely posted link is drawn at most once per ten minutes, not once per
-// crawler; the unfurlers keep their own copy for days anyway) and the wordmark a day. A failed read
-// throws: the error response is never cached, so a failure is never served as "not found".
+// Drawn on every request the CDN passes on, kept by it as CARD_CACHE and WORDMARK_CACHE say (og/ice.tsx).
+// A failed read throws: the error response is never cached, so a failure is never served as "not found".
 export const dynamic = 'force-dynamic';
-
-const CARD_CACHE = 'public, max-age=0, s-maxage=600, stale-while-revalidate=86400';
-const WORDMARK_CACHE = 'public, max-age=0, s-maxage=86400, stale-while-revalidate=86400';
 
 const PAD = OG_PAD;
 /** The banner's strip: the drawing's middle 200 of its 240, so the handle below keeps clear of it. */
@@ -73,27 +69,20 @@ function textEm(s: string): number {
   return em;
 }
 
-const DRILL_COLOR: Record<DrillId, string> = { gridshot: theme.green, flicks: theme.blue, precision: theme.yellow, tracking: theme.purple, clusters: theme.cyan };
-/** The podium's colours, as on the boards: gold, silver, bronze; any other rank plain. */
 /** The card's labels: One Dark Pro's comment grey, as the site's --dim (theme.dim, the game's, stays as it is). */
 const LABEL = '#7f848e';
-const PODIUM = [theme.yellow, '#c8ccd4', theme.orange];
+/** One Dark with the podium's silver, which `theme` lacks: One Dark Pro's light grey. */
+const PODIUM_PALETTE = { ...theme, silver: '#c8ccd4' };
 
 /** A cell's drill colour, from its label (`gridshot 30 s`). */
 function drillColor(label: string): string {
   const d = DRILL_IDS.find((x) => label.startsWith(`${x} `));
-  return d === undefined ? theme.line : DRILL_COLOR[d];
+  return d === undefined ? theme.line : drillColour(d, theme);
 }
 
 /** `#2` in silver, `#12` plain. */
 function rankColor(rank: string): string {
-  return PODIUM[Number(rank.slice(1)) - 1] ?? theme.fg;
-}
-
-/** A figure's number and its unit (`4.82 bits/s`, `81.6%`), so the unit can be drawn smaller. */
-function splitFigure(figure: string): [string, string] {
-  const m = /^([\d.]+)\s*(.*)$/.exec(figure);
-  return m ? [m[1], m[2]] : [figure, ''];
+  return rankColour(Number(rank.slice(1)), PODIUM_PALETTE);
 }
 
 function Card({ m, flag }: { m: OgModel; flag: string | null }): ReactElement {
