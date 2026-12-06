@@ -358,3 +358,59 @@ These are recorded here, not run. The controller runs them, with the owner's go 
 - The synthetic JPEG builder used by the scan-count tests.
 - How `useAccount` remembers that it already tried a conversion on this load (for example, a module flag keyed by user id).
 - Code comments, as long as they are true.
+
+## As built
+
+Four migrations (000015 to 000018) and one pending file (`avatars_final.sql`), one commit per task, 0877152 to 669e221, plus fix commits 2a1dfe5, 5167843 and 2d5fd2b. Where the build differs from the design above:
+
+- **The share card rebuilds a JPEG.**
+  - The design was a scan cap in the header reader. A cap alone can be bypassed where the reader and a decoder disagree: `FF 00 <len>` on resvg, and an APP0 of length 6 on sharp's zune-jpeg.
+  - The strict walk now returns the byte ranges it understood, and the renderer receives a JPEG rebuilt from only those: SOI, the tables, DRI, the one frame header, at most 32 scans, EOI. Every APPn and COM segment is dropped.
+  - A frame header that would come first after SOI moves after the tables, because satori's size probe needs that for Safari-written files.
+  - A second frame header refuses the file.
+  - Known cost: rare JPEGs that need APP14 (Adobe-RGB with unusual component ids, YCCK) draw with wrong colours, on share cards only.
+- **Animated Discord pictures are copied through their still `.png`.** A `.gif` fetched as a GIF was refused as invalid, and the profile's picture was cleared.
+- **`hiddenAvatars` throws** on an answer element that is not a string. A wrong answer shape would otherwise make the banned-file removal do nothing without a sound.
+- **Task 3 additions:**
+  - `client_footprints` is `security definer`, service role only.
+  - `client_allowance` is revoked from `service_role` too, since the server never calls it.
+  - `npm run footprints` prints a footprint's age from `created_at`, not `quota_from`.
+- **The ban is checked at profile claim only.** A banned identity linked afterwards is not caught. The app has no anonymous sign-in or identity linking, and both are off by default in Supabase. Gate 1 asks the owner to confirm. A trigger on `auth.identities` would close the gap.
+- **Known and accepted:**
+  - The owner's own dashboard deletions keep no ban hash. Ban through the script.
+  - A ban set while that player's deletion is in flight can be lost.
+  - A banned player's provider URL with no file stays until the final step. Public reads mask it.
+- **Test fact:** in Playwright, `route.fulfill` echoes the request's Origin, so a blocked cross-origin route must send a foreign `access-control-allow-origin`.
+- **The report's claims found wrong** are in "Where the report is wrong" and the Calls. They stand.
+
+**Run-summary size behind the allowance.** Measured on `summaryFor` of a replayed run (`src/account/testing.ts`): 284 bytes for gridshot 15 s and 315 for clusters 60 s as compact JSON, and 423 to 454 with `mouseName` and `playlistId` at their 64-character caps. jsonb's text form is longer (a space after each colon and comma), which is where the design's 412 and about 700 come from. The day-0 allowance of 5,000 runs and 3 MiB holds with room on both counts.
+
+**Checks (2026-12-06).**
+- `tsc` and lint clean. vitest 2902 passed, 30 skipped.
+- Playwright, headless, 2 workers, port 3100: 337 passed, 118 skipped, 0 failed, 8.6 min.
+- `npm run build` succeeds. `grep -rlE 'sb_secret_[A-Za-z0-9_-]{20,}' .next/static` and `grep -rl SUPABASE_SECRET_KEY .next/static` print nothing.
+- `next start -p 3100`: `/privacy`, `/convert?game=cs2&sens=1.2&dpi=400`, `/api/seasons`, `/flags/us.svg`, `/u/nobody/opengraph-image` (the wordmark answer, no data configured) and a 404 (`/nope`) each answer with `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'` and `Referrer-Policy: strict-origin-when-cross-origin`. Locally `/flags/us.svg` carries the week-long cache. That does not hold on Netlify (gate 4).
+
+**Deploy gates, in order.** Recorded here, not run.
+
+1. **Read-only audit before any push.**
+   - Done by the controller on 2026-12-06: `postgres` can select `auth.identities` and `storage.objects` and has `rolbypassrls = true`; 0 anonymous users; at most 1 identity per user.
+   - For the owner: confirm in the Supabase dashboard that anonymous sign-ins and manual identity linking are off.
+   - Still to do, as the design says: `pg_get_functiondef` of `profile_page`, `board_window`, `public_run`, `runs_quota`, `docs_quota` and `private.avatar_guard` equals the repo's latest bodies; column grants on `public.profiles` and execute grants on public functions match 000001 to 000014; record the database size, the 20 largest footprints (the select inline) and how many rows hold a provider-host `avatar_url`.
+2. **Push 000015 to 000018 in one `supabase db push`, before the app deploys** (the controller, with the owner's go). The new app's account deletion answers 500 until `keep_ban` exists.
+3. **Run the live suite** (`npm run live`, owner-authorised) after the push. It must cover:
+   - the new cleanup case (PostgREST's answer shape for `setof uuid`);
+   - `keep_ban` and the ban trigger under the live owner;
+   - a bytea sent as `\x<hex>`;
+   - the auth admin identity `id` being `provider_id`;
+   - the quota case.
+4. **Deploy** from a clean scratch copy to the Netlify test site with `deploy --build`, then fetch a `/_next/static` asset.
+   - The copy's `netlify.toml` gains the `[[headers]]` fallback if gate 5 shows a page without the three headers.
+   - Separately, it gains the week-long cache for `/flags/*`, `/sfx/*`, `/icon.svg` and `/apple-icon.png`: `next.config.mjs` headers do not reach `public/` files on Netlify (seen on the 7dde7bc deploy).
+5. **Post-deploy checks.**
+   - The three headers on a static page, a dynamic page, an API route, a share card and a public file.
+   - A real sign-in on each provider copies its picture. The CDNs' answer to a `cors` fetch with no credentials and no referrer is unverified.
+   - A legacy `/u/<handle>` page and a run card served after 000015 carry no provider URL, CDN-cached copies included.
+   - The share card draws a real stored avatar, and shows `cache-control: public, max-age=0, s-maxage=600`.
+   - `curl -s /api/seasons | grep -cE 'cdn\.discordapp|googleusercontent|twimg'` prints 0.
+6. **The final avatar step:** at least 14 days after the deploy, record the provider-URL count again, then move `supabase/pending/avatars_final.sql` into `supabase/migrations/` under the next free number, with the owner's go. Then `avatars.test.ts` is repointed, as the pending file's header says.
