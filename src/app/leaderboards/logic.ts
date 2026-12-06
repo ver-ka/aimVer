@@ -1,5 +1,5 @@
 import type { BoardRow } from '../../account/backend';
-import { PAGE_SIZE, boardSegments, type Board } from '../../account/boards';
+import { BOARDS, PAGE_SIZE, boardSegments, type Board } from '../../account/boards';
 import type { Period } from '../../account/periods';
 import type { DrillId } from '../../sim';
 import { DASH } from '../components/dash';
@@ -19,6 +19,15 @@ export function boardHref(b: Board, p: Period, page = 1): string {
   if (page > 1) q.set('page', String(page));
   const query = q.toString();
   return `/leaderboards/${boardSegments(b).join('/')}${query === '' ? '' : `?${query}`}`;
+}
+
+/**
+ * The leaderboards' paths prerendered as static files: the bare one and each drill alone (both at the
+ * stored length, known in the browser), and each board.
+ */
+export function prerenderedBoards(): { board: string[] }[] {
+  const drills = [...new Set(BOARDS.map((b) => b.drill))];
+  return [{ board: [] }, ...drills.map((d) => ({ board: [d] })), ...BOARDS.map((b) => ({ board: boardSegments(b) }))];
 }
 
 /** A page number from the URL: a whole number from 1 as written (no sign, no leading zero), else 1. */

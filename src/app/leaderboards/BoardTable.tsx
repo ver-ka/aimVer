@@ -13,7 +13,8 @@ import { accCell, boardHref, pageCount, pinned, runHref } from './logic';
 // A board's page as a table: rank, player, score, accuracy, cm/360 and the UTC day (pre-flight N19).
 // Ranks 1 to 3 in the podium colours. A score opens its run when the log is stored. The signed-in
 // player's row, when not on this page, is pinned under the rows with its rank and `top n%` (50 or
-// under, as on the profile).
+// under, as on the profile). A row's links are not prefetched: a page of 100 rows would ask the server
+// for a profile and a run per row in view.
 
 export type Own = { row: BoardRow; total: number };
 /** Empty rows drawn while the first page loads. */
@@ -146,7 +147,7 @@ function Row({ row, board, me, pinnedTotal }: { row: BoardRow; board: Board; me:
         <span className="lb-who">
           <Avatar handle={row.handle} url={row.avatarUrl} size={20} />
           <Flag code={row.country} />
-          <Link href={`/u/${encodeURIComponent(row.handle)}`} className="lb-handle" id={`${id}h`}>
+          <Link href={`/u/${encodeURIComponent(row.handle)}`} className="lb-handle" id={`${id}h`} prefetch={false}>
             {row.handle}
           </Link>
           {top !== null && <span className="lb-top">{top}</span>}
@@ -155,7 +156,7 @@ function Row({ row, board, me, pinnedTotal }: { row: BoardRow; board: Board; me:
       <td className="lb-num lb-score" data-testid="lb-score">
         {row.hasLog ? (
           // Named by its score and player (`8750 lazy_fox`), from the cells themselves.
-          <Link href={runHref(row.userId, row.runId)} id={`${id}s`} aria-labelledby={`${id}s ${id}h`}>
+          <Link href={runHref(row.userId, row.runId)} id={`${id}s`} aria-labelledby={`${id}s ${id}h`} prefetch={false}>
             {score}
           </Link>
         ) : (

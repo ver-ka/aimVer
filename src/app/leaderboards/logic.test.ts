@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { BoardRow } from '../../account/backend';
+import { BOARDS, parseBoard } from '../../account/boards';
 import { CLUSTERS_CAP_MS } from '../../sim';
-import { accCell, boardHref, pageCount, pageOf, pinned } from './logic';
+import { accCell, boardHref, pageCount, pageOf, pinned, prerenderedBoards } from './logic';
 
 const grid30 = { drill: 'gridshot', durationMs: 30000 } as const;
 
@@ -67,5 +68,15 @@ describe('accCell', () => {
     expect(accCell('gridshot', 0.934)).toBe('93.4%');
     expect(accCell('flicks', 1)).toBe('100.0%');
     expect(accCell('clusters', 0)).toBe('0.0%');
+  });
+});
+
+describe('prerenderedBoards', () => {
+  it('is the bare path, each drill alone and each board, every one a board the page shows', () => {
+    const paths = prerenderedBoards().map((p) => `/leaderboards/${p.board.join('/')}`.replace(/\/$/, ''));
+    expect(paths.slice(0, 6)).toEqual(['/leaderboards', '/leaderboards/gridshot', '/leaderboards/flicks', '/leaderboards/precision', '/leaderboards/tracking', '/leaderboards/clusters']);
+    for (const b of BOARDS) expect(paths).toContain(boardHref(b, 'all'));
+    expect(paths).toHaveLength(6 + BOARDS.length);
+    for (const p of prerenderedBoards()) expect(parseBoard(p.board, 30000)).not.toBeNull();
   });
 });
