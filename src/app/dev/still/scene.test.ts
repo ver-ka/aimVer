@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { DRILL_IDS, EYE, anglesTo, trackingAim, type Aim, type Target } from '../../../sim';
-import { STILL_BYTES_MAX, STILL_HEIGHT, STILL_NAMES, STILL_WIDTH, isStillName, stillScene } from './scene';
+import { DEFAULT_DISPLAY } from '../../../store';
+import { STILL_BYTES_MAX, STILL_HEIGHT, STILL_LOOKS, STILL_NAMES, STILL_WIDTH, isStillLook, isStillName, lookDisplay, stillScene } from './scene';
 
 const DEG = Math.PI / 180;
 
@@ -91,5 +92,33 @@ describe('still scenes', () => {
     const cap = /const BYTES_MAX = ([\d_]+);/.exec(text)?.[1];
     expect(names && [...names.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual(STILL_NAMES);
     expect(cap && Number(cap.replaceAll('_', ''))).toBe(STILL_BYTES_MAX);
+  });
+  it('lookDisplay: default is DEFAULT_DISPLAY; outlined turns the outline on and nothing else; flat sets flat shading and nothing else', () => {
+    expect(lookDisplay('default')).toEqual(DEFAULT_DISPLAY);
+    const outlined = structuredClone(DEFAULT_DISPLAY);
+    outlined.target.outline.on = true;
+    expect(lookDisplay('outlined')).toEqual(outlined);
+    expect(outlined).not.toEqual(DEFAULT_DISPLAY);
+    const flat = structuredClone(DEFAULT_DISPLAY);
+    flat.target.shading = 'flat';
+    expect(lookDisplay('flat')).toEqual(flat);
+    expect(flat).not.toEqual(DEFAULT_DISPLAY);
+    // The shared default is not touched.
+    expect(DEFAULT_DISPLAY.target.outline.on).toBe(false);
+    expect(DEFAULT_DISPLAY.target.shading).toBe('lit');
+  });
+
+  it('isStillLook', () => {
+    for (const l of STILL_LOOKS) expect(isStillLook(l)).toBe(true);
+    for (const l of ['', 'Default', 'flat ', '__proto__', 'toString', 3, null, undefined]) expect(isStillLook(l)).toBe(false);
+  });
+
+  // scripts/look.mts, like stills.mts, imports nothing from the app (pre-flight P24).
+  it("scripts/look.mts has this module's names and looks", () => {
+    const text = readFileSync('scripts/look.mts', 'utf8');
+    const names = /const NAMES = \[([^\]]*)\]/.exec(text)?.[1];
+    const looks = /const LOOKS = \[([^\]]*)\]/.exec(text)?.[1];
+    expect(names && [...names.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual(STILL_NAMES);
+    expect(looks && [...looks.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual([...STILL_LOOKS]);
   });
 });

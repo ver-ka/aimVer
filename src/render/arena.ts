@@ -90,6 +90,8 @@ export interface ArenaHooks {
   onPop?(): void;
   /** Written in place after each `setDisplay`, `setTargets` and `render`. */
   drawn?: ArenaDrawn;
+  /** Pins every sphere at 48 × 32 (the look check's exact set). Until sphere detail varies, every sphere is. */
+  fullDetail?: boolean;
 }
 
 /** Screen pixels (CSS) of outline per width step: width 2 is about 2.3 px. */

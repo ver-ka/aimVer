@@ -1,4 +1,5 @@
 import { FinderBlock, blockConfig } from '../../../finder';
+import { DEFAULT_DISPLAY, type DisplaySettings } from '../../../store';
 import { DRILL_IDS, Run, anglesTo, resolveParams, type Aim, type DrillId, type DrillParamsOf, type Target } from '../../../sim';
 
 // The home cards' stills: one scene per drill, the finder and custom mode, drawn by the arena on
@@ -107,4 +108,20 @@ export function stillScene(name: StillName): StillScene {
 
 export function isStillName(v: string): v is StillName {
   return (STILL_NAMES as readonly string[]).includes(v);
+}
+
+/** The looks the look check draws each still in (scripts/look.mts): the defaults, the outline on, flat shading. */
+export const STILL_LOOKS = ['default', 'outlined', 'flat'] as const;
+export type StillLook = (typeof STILL_LOOKS)[number];
+
+export function isStillLook(v: unknown): v is StillLook {
+  return typeof v === 'string' && (STILL_LOOKS as readonly string[]).includes(v);
+}
+
+/** The display a look draws with: the defaults, changed in the one setting the look names. */
+export function lookDisplay(look: StillLook): DisplaySettings {
+  const d = structuredClone(DEFAULT_DISPLAY);
+  if (look === 'outlined') d.target.outline.on = true;
+  if (look === 'flat') d.target.shading = 'flat';
+  return d;
 }
