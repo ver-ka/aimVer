@@ -109,11 +109,12 @@ describe('handleAvatar, handleAvatarAs and handleAvatarDelete', () => {
 
   it('a write that fails answers 500 and leaves avatar_url and the file as they were; a failed removal of the other file still answers the new URL', async () => {
     class Failing extends FakeServerStore {
-      fail: 'put' | 'remove' | 'none' = 'put';
+      fail: 'put' | 'remove' | 'throw' | 'none' = 'put';
       override async putAvatar(path: string, b: Uint8Array, type: string) {
         return this.fail === 'put' ? false : super.putAvatar(path, b, type);
       }
       override async removeAvatars(paths: readonly string[]) {
+        if (this.fail === 'throw') throw new Error('storage down');
         return this.fail === 'remove' ? [] : super.removeAvatars(paths);
       }
     }
@@ -136,6 +137,13 @@ describe('handleAvatar, handleAvatarAs and handleAvatarDelete', () => {
     expect(await handleAvatarAs(failing, ME, jpegOf(256, 256))).toEqual({ status: 200, body: { url: url('jpg', NOW + 5000) } });
     expect(me().avatarUrl).toBe(url('jpg', NOW + 5000));
     expect(stored()).toEqual([`${ME}/avatar.jpg`, `${ME}/avatar.webp`]);
+    // and when the removal throws
+    store.fail = 'throw';
+    wait();
+    failing.now = () => NOW + 10_000;
+    expect(await handleAvatarAs(failing, ME, webpOf(256, 256))).toEqual({ status: 200, body: { url: url('webp', NOW + 10_000) } });
+    expect(me().avatarUrl).toBe(url('webp', NOW + 10_000));
+    store.fail = 'remove';
     // A removal: avatar_url goes back to the provider's first, so the custom one shows no more even then.
     wait();
     expect(await handleAvatarDelete(failing, ME)).toEqual({ status: 500, body: { error: 'failed' } });

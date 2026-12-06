@@ -61,8 +61,9 @@ export async function handleAvatarAs(deps: ServerDeps, user: string, body: Uint8
   const url = deps.store.avatarPublicUrl(path, deps.now());
   // The player gone since (deleted in another tab): their file goes too, by the cleanup if not here.
   if (!(await deps.store.setAvatarUrl(user, url))) return UNAUTHORISED;
-  // Only now the other extension's file, which avatar_url no longer names; left behind, the cleanup's.
-  await deps.store.removeAvatars(avatarPaths(user).filter((p) => p !== path));
+  // Only now the other extension's file, which avatar_url no longer names; left behind (refused, or
+  // thrown), the cleanup's: the upload has taken either way.
+  await deps.store.removeAvatars(avatarPaths(user).filter((p) => p !== path)).catch(() => []);
   return { status: 200, body: { url } };
 }
 
