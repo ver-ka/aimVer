@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Backend, Ticket } from '../account/backend';
 import type { Account } from '../app/components/useAccount';
+import { TICKET_WAIT_MS } from './play';
 
 const ME = '00000000-0000-4000-8000-000000000001';
 const BOARD = { drill: 'gridshot', durationMs: 30000 } as const;
@@ -100,5 +101,123 @@ describe('ticketFor', () => {
     topUpTickets(BOARD);
     await settle();
     expect(asked).toBe(1);
+  });
+});
+
+describe('startTicket', () => {
+  /** The answer of a start's wait as it settles: undefined until then. */
+  function watch(got: Ticket | null | Promise<Ticket | null>): { answer: Ticket | null | undefined } {
+    expect(got).toBeInstanceOf(Promise);
+    const w: { answer: Ticket | null | undefined } = { answer: undefined };
+    void (got as Promise<Ticket | null>).then((t) => (w.answer = t));
+    return w;
+  }
+
+  /** Tickets answered after `ms` (never, for null), counting the asks. */
+  function slowBackend(ms: number | null): { asked: number } {
+    const n = { asked: 0 };
+    backend = {
+      kind: 'fake',
+      tickets: (_board, count) => {
+        n.asked++;
+        if (ms === null) return new Promise(() => {});
+        return new Promise((r) => setTimeout(() => r({ ok: true, data: Array.from({ length: count }, () => ticket(++minted)) }), ms));
+      },
+    };
+    return n;
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  describe('waits for an in-flight ticket at the start, up to 2 s', () => {
+    it('the pool is empty and the top-up in flight answers at 300 ms: the run gets that ticket', async () => {
+      expect(TICKET_WAIT_MS).toBe(2000);
+      vi.useFakeTimers();
+      const n = slowBackend(300);
+      const play = await fresh();
+      // The page's top-up: the start waits for that one, asking for none of its own.
+      play.topUpTickets(BOARD);
+      const w = watch(play.startTicket(BOARD, false));
+      await vi.advanceTimersByTimeAsync(299);
+      expect(w.answer).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(w.answer).toEqual(ticket(1));
+      expect(n.asked).toBe(1);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('the top-up never answers: after 2000 ms, no ticket, and the run plays unranked', async () => {
+      vi.useFakeTimers();
+      const n = slowBackend(null);
+      const play = await fresh();
+      // None in flight: the start asks for one.
+      const w = watch(play.startTicket(BOARD, false));
+      await vi.advanceTimersByTimeAsync(1999);
+      expect(w.answer).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(w.answer).toBeNull();
+      expect(n.asked).toBe(1);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('the pool already holds a ticket: taken at once, no top-up awaited', async () => {
+      const n = slowBackend(0);
+      const play = await fresh();
+      play.topUpTickets(BOARD);
+      await settle();
+      await settle();
+      expect(n.asked).toBe(1);
+      vi.useFakeTimers();
+      // A ticket, not a promise: nothing to await, and no timer set.
+      expect(play.startTicket(BOARD, false)).toEqual(ticket(1));
+      expect(vi.getTimerCount()).toBe(0);
+      expect(n.asked).toBe(1);
+    });
+  });
+
+  it('a top-up that brings none ends the wait when it answers, and a paused board waits for nothing', async () => {
+    vi.useFakeTimers();
+    let asked = 0;
+    backend = { kind: 'fake', tickets: () => (asked++, new Promise((r) => setTimeout(() => r({ ok: false, error: 'failed' }), 100))) };
+    const play = await fresh();
+    const w = watch(play.startTicket(BOARD, false));
+    await vi.advanceTimersByTimeAsync(100);
+    expect(w.answer).toBeNull();
+    // Refused: the board is paused, so the next start's wait ends at once, asking nothing.
+    const again = watch(play.startTicket(BOARD, false));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(again.answer).toBeNull();
+    expect(asked).toBe(1);
+  });
+
+  it('null at once when the run cannot rank: signed out, no handle, no board, or e2e on a Supabase-kind backend', async () => {
+    const n = slowBackend(null);
+    let play = await fresh();
+    expect(play.startTicket(null, false)).toBeNull();
+    account = { state: 'out' };
+    expect(play.startTicket(BOARD, false)).toBeNull();
+    account = { state: 'claim', user: USER };
+    expect(play.startTicket(BOARD, false)).toBeNull();
+    expect(n.asked).toBe(0);
+
+    account = { state: 'in', user: USER, profile: {} as never };
+    backend = backendOf('supabase');
+    play = await fresh();
+    play.topUpTickets(BOARD);
+    await settle();
+    play.ticketFor(BOARD, false);
+    play.ticketFor(BOARD, false);
+    play.ticketFor(BOARD, false);
+    // The pool is empty, but e2e input never reaches a real board: no wait.
+    expect(play.startTicket(BOARD, true)).toBeNull();
+  });
+
+  it('e2e before the backend is known: waits for the top-up, which loads it, and ranks on the fake', async () => {
+    const play = await fresh();
+    const w = watch(play.startTicket(BOARD, true));
+    await settle();
+    expect(w.answer).toEqual(ticket(1));
   });
 });

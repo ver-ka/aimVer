@@ -381,7 +381,8 @@ if (env === null) {
     }
 
     it('a fresh ticket and an honest run the board top does not hold: verified, its log readable signed out and the same replay, on the board', async (ctx) => {
-      const top = await store.topScore(GRID15);
+      // The board's top, whatever its size: a run that top does not hold is held on no board.
+      const { top } = await store.boardTop(GRID15);
       expect(top).not.toBeNull();
       const ticket = await ticketFor(uid, GRID15, FIRST_SEED);
       const run = humanRunUnder(runCfg(GRID15.drill, GRID15.durationMs, ticket.seed), top, 1);

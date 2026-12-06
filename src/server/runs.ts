@@ -8,7 +8,7 @@ import type { Reason, RunRow, SubmitResult, Ticket } from '../account/backend';
 import type { Board } from '../account/boards';
 import { GzipError, gunzipCapped } from '../account/gzip';
 import { periodStart } from '../account/periods';
-import { beatsTopTooFar, inhuman } from '../account/plausibility';
+import { holdsOverTop, inhuman } from '../account/plausibility';
 import { parseRunSummary } from '../account/summary';
 import { ticketTiming, verifyTicket } from '../account/ticket';
 import { verifyRun } from '../account/verify';
@@ -115,8 +115,9 @@ async function judge(
     return unverified(timing !== 'ok' ? timing : 'banned');
   }
 
+  // An inhuman log is held on every board; a score far over #1 only on a board of enough players.
   const score = v.summary.score;
-  const reason: Reason | null = kind !== null ? `inhuman:${kind}` : beatsTopTooFar(score, await deps.store.topScore(board)) ? 'over_top' : null;
+  const reason: Reason | null = kind !== null ? `inhuman:${kind}` : holdsOverTop(score, await deps.store.boardTop(board)) ? 'over_top' : null;
   const held = reason !== null;
 
   // The device's clock sets the summary's time: kept only between the ticket's issue and now.

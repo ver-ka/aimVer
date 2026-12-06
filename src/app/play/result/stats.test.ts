@@ -207,7 +207,7 @@ describe('playlist labels', () => {
 });
 
 describe('boardText', () => {
-  it('the rank and share when verified, held, and a dash while queued or unverified', () => {
+  it('the rank and share when verified, held, unranked once it went up unranked, and a dash while queued', () => {
     expect(boardText({ state: 'verified', rank: 12, total: 400 })).toBe('#12 · top 3%');
     expect(boardText({ state: 'verified', rank: 1, total: 19 })).toBe('#1');
     expect(boardText({ state: 'verified', rank: 1, total: 1 })).toBe('#1');
@@ -219,6 +219,7 @@ describe('boardText', () => {
     expect(boardText({ state: 'verified', rank: null, total: null })).toBe('-');
     expect(boardText({ state: 'held' })).toBe('held');
     expect(boardText({ state: 'queued' })).toBe('-');
-    expect(boardText({ state: 'unverified' })).toBe('-');
+    // Judged unverified, or played without the ticket it waited for: said plainly.
+    expect(boardText({ state: 'unverified' })).toBe('unranked');
   });
 });

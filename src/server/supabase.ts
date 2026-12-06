@@ -112,8 +112,16 @@ export class SupabaseServerStore implements ServerStore {
     await data('submit_finish', this.db.rpc('submit_finish', { p_ticket: ticketId, p_outcome: result, p_detail: detail ?? null }));
   }
 
-  async topScore(board: Board): Promise<number | null> {
-    return num(await data('top_score', this.db.rpc('top_score', { p_drill: board.drill, p_duration_ms: board.durationMs })));
+  /** board_page's first all-time row (the board rule's #1, with the board's size): no row is an empty board. */
+  async boardTop(board: Board): Promise<{ top: number | null; total: number }> {
+    const args = { p_drill: board.drill, p_duration_ms: board.durationMs, p_since: null, p_limit: 1, p_offset: 0 };
+    const rows = await data('board_page', this.db.rpc('board_page', args));
+    if (!Array.isArray(rows)) throw new DbError('board_page', '', `unexpected answer ${JSON.stringify(rows)}`);
+    if (rows.length === 0) return { top: null, total: 0 };
+    const { score, total } = (typeof rows[0] === 'object' && rows[0] !== null ? rows[0] : {}) as Record<string, unknown>;
+    const top = num(score);
+    if (top === null || typeof total !== 'number' || !Number.isSafeInteger(total)) throw new DbError('board_page', '', `unexpected row ${JSON.stringify(rows[0])}`);
+    return { top, total };
   }
 
   async bestOf(userId: string, board: Board, since: string | null): Promise<number | null> {

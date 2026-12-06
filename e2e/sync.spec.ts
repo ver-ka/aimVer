@@ -4,15 +4,17 @@ import { PROVIDER_USERS, type FakeRun } from '../src/account/fake/state';
 import { resolveParams, type RunConfig } from '../src/sim';
 import { DEFAULT_SETTINGS, SETTINGS_KEY, type RunSummary } from '../src/store';
 import { themeAttr } from '../src/app/mode';
+import { TICKET_WAIT_MS } from '../src/sync/play';
 import { TICKETS_KEY } from '../src/sync/tickets';
 import { fakeState, signedIn, useFake } from './account';
-import { THEMES, playScript, textContrasts } from './helpers';
+import { THEMES, noSentences, playScript, textContrasts } from './helpers';
 import { seedHistory, summary } from './history-seed';
 import { K, microEvs, scriptFor, type Ev } from './scripts';
 
-// Background sync against the in-page fake: ranked runs on server tickets, the result screen that
-// never waits for them, offline runs sent after a reload, settings and history that follow the
-// account, and nothing at all while signed out.
+// Background sync against the in-page fake: ranked runs on server tickets, a start that waits for its
+// ticket only when the pool has none (2 s at most), the result screen that never waits for them,
+// offline runs sent after a reload, settings and history that follow the account, and nothing at all
+// while signed out.
 
 const MS = 15000;
 const PLAY = '/play/gridshot?e2e=1';
@@ -86,6 +88,35 @@ async function runUrl(page: Page): Promise<string> {
   return `http://localhost:3100/run/${run.userId}/${run.summary.id}`;
 }
 
+/**
+ * From now on, records every text the start cue is given, in order (cuesShown reads them). With
+ * `release`, the fake's held tickets answer (ticketsHeld) goes out once the cue shows `ranking…`:
+ * the start is waiting for it by then.
+ */
+async function recordCues(page: Page, release = false): Promise<void> {
+  await page.evaluate((release) => {
+    const cue = document.querySelector('[data-testid="start-cue"]')!;
+    const seen: string[] = [];
+    (window as unknown as { __cues: string[] }).__cues = seen;
+    new MutationObserver((records) => {
+      for (const r of records)
+        for (const n of r.addedNodes) {
+          seen.push(n.textContent ?? '');
+          if (release && n.textContent === 'ranking…') window.__aimverFake!.set({ ticketsHeld: false });
+        }
+    }).observe(cue, { childList: true });
+  }, release);
+}
+
+function cuesShown(page: Page): Promise<string[]> {
+  return page.evaluate(() => (window as unknown as { __cues: string[] }).__cues);
+}
+
+/** The pool's tickets (none when nothing is stored). */
+function pooled(page: Page): Promise<unknown[]> {
+  return page.evaluate((key) => (JSON.parse(localStorage.getItem(key) ?? '{"tickets":[]}') as { tickets: unknown[] }).tickets, TICKETS_KEY);
+}
+
 /** A ranked gridshot 15 s run on the pool's next ticket, from the play page's load to its result. */
 async function playRanked(page: Page): Promise<void> {
   await page.goto(PLAY);
@@ -101,7 +132,12 @@ test.describe('signed in', () => {
     await page.goto(PLAY);
     const seed = await poolSeed(page);
     await fake(page, { advance: 20000 });
+    await recordCues(page);
     await playScript(page, scriptOn(seed), MS);
+    // Its ticket was in the pool: the start went straight to the countdown, with no ranking cue.
+    const cues = await cuesShown(page);
+    expect(cues).toContain('3');
+    expect(cues).not.toContain('ranking…');
     await expect(page.getByTestId('result-board')).toHaveText('#1', { timeout: 15000 });
     const runs = (await fakeState(page)).runs;
     expect(runs).toHaveLength(1);
@@ -178,25 +214,74 @@ test.describe('signed in', () => {
     await expect(page.getByTestId('result-share')).toHaveCount(0);
   });
 
-  test('a run far past the board\'s best is held', async ({ page }) => {
-    const me = signedIn('player');
-    const other = '00000000-0000-4000-8000-0000000000ff';
-    const top: FakeRun = { ...accountRun(other, '2026-12-01T10:00:00.000Z'), verified: true };
-    top.summary = { ...top.summary, durationMs: MS, score: 1 };
-    await storeSettings(page);
-    await useFake(page, {
-      ...me,
-      users: [...me.users!, { id: other, avatarUrl: null }],
-      profiles: [...me.profiles!, { ...me.profiles![0], id: other, handle: 'other' }],
-      runs: [top],
+  // A run far past #1 is held only on a board of 20 players or more: on fewer it counts.
+  for (const [others, shown, held] of [
+    [20, 'held', true],
+    [19, '#1 · top 5%', false],
+  ] as const) {
+    test(`a run far past the #1 of a board of ${others}: ${held ? 'held' : 'counted'}`, async ({ page }) => {
+      const me = signedIn('player');
+      const ids = Array.from({ length: others }, (_, i) => `00000000-0000-4000-8000-0000000001${String(i).padStart(2, '0')}`);
+      const runs = ids.map((id, i) => {
+        const r: FakeRun = { ...accountRun(id, `2026-12-01T10:00:${String(i).padStart(2, '0')}.000Z`), verified: true };
+        r.summary = { ...r.summary, durationMs: MS, score: 1 };
+        return r;
+      });
+      await storeSettings(page);
+      await useFake(page, {
+        ...me,
+        users: [...me.users!, ...ids.map((id) => ({ id, avatarUrl: null }))],
+        profiles: [...me.profiles!, ...ids.map((id, i) => ({ ...me.profiles![0], id, handle: `other${i}` }))],
+        runs,
+      });
+      await page.goto(PLAY);
+      const seed = await poolSeed(page);
+      await fake(page, { advance: 20000 });
+      await playScript(page, scriptOn(seed), MS);
+      await expect(page.getByTestId('result-board')).toHaveText(shown, { timeout: 15000 });
+      const mine = (await fakeState(page)).runs.find((r) => r.summary.seed === seed);
+      expect(mine).toMatchObject({ verified: true, held });
     });
+  }
+
+  test('an empty pool: the start waits for its board\'s ticket, ranking… on the stage, then the run is ranked', async ({ page }) => {
+    await storeSettings(page);
+    await useFake(page, { ...signedIn('player'), ticketsHeld: true });
     await page.goto(PLAY);
-    const seed = await poolSeed(page);
+    // Signed in, and the board's top-up asked for: minted, its answer held, the pool empty.
+    await expect.poll(async () => (await fakeState(page)).mints.length).toBe(1);
+    expect(await pooled(page)).toEqual([]);
+    // The run is sent as soon as it ends: the fake's clock moves past the ticket's length first.
     await fake(page, { advance: 20000 });
-    await playScript(page, scriptOn(seed), MS);
-    await expect(page.getByTestId('result-board')).toHaveText('held', { timeout: 15000 });
-    const mine = (await fakeState(page)).runs.find((r) => r.summary.seed === seed);
-    expect(mine).toMatchObject({ verified: true, held: true });
+    // The answer goes out once the stage shows the cue. The ticket's seed is not known here, so the
+    // script is any run's: it is ranked whatever it scores.
+    await recordCues(page, true);
+    await playScript(page, scriptOn(1), MS);
+    expect((await cuesShown(page)).slice(0, 2)).toEqual(['ranking…', '3']);
+    await expect(page.getByTestId('result-board')).toHaveText('#1', { timeout: 15000 });
+    const [run] = (await fakeState(page)).runs;
+    expect(run).toMatchObject({ verified: true, held: false });
+    // Played on the ticket's seed, not the test's.
+    expect(run.summary.seed).not.toBe(1);
+  });
+
+  test('a ticket held past 2 s: the run plays unranked, and its result says so', async ({ page }) => {
+    await storeSettings(page);
+    await useFake(page, { ...signedIn('player'), ticketsHeld: true });
+    await page.goto(PLAY);
+    await expect.poll(async () => (await fakeState(page)).mints.length).toBe(1);
+    await recordCues(page);
+    // No ticket within the wait: the run plays on the test seed.
+    const { clicked, sent } = await playScript(page, scriptOn(1), MS);
+    expect(sent - clicked).toBeGreaterThanOrEqual(TICKET_WAIT_MS - 5);
+    expect((await cuesShown(page)).slice(0, 2)).toEqual(['ranking…', '3']);
+    await expect(page.getByTestId('result-board')).toHaveText('unranked');
+    await expect(page.getByTestId('result-share')).toHaveCount(0);
+    await noSentences(page);
+    await expect.poll(async () => (await localRuns(page)).map((r) => r.seed)).toEqual([1]);
+    // It goes up as an unranked summary; nothing is submitted.
+    await expect.poll(async () => (await fakeState(page)).runs.map((r) => [r.summary.seed, r.verified]), { timeout: 15000 }).toEqual([[1, false]]);
+    expect((await fakeState(page)).submissions).toEqual([]);
   });
 
   test('restarts in a row keep the pool: the run after five of them still takes a ticket', async ({ page }) => {

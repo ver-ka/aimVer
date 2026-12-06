@@ -35,8 +35,8 @@ export interface ServerStore {
   outcome(ticketId: string): Promise<SubmitResult | null>;
   /** Sets a pending submission's outcome and detail; the first one set stays. */
   finish(ticketId: string, result: SubmitResult, detail: unknown): Promise<void>;
-  /** The board's all-time #1 score (its counted runs), or null when it is empty. */
-  topScore(board: Board): Promise<number | null>;
+  /** The board's all-time #1 score (its counted runs; null when it is empty) and how many players it counts. */
+  boardTop(board: Board): Promise<{ top: number | null; total: number }>;
   /** The player's best score of the board at or after `since` (all time when null) over verified runs that are not hidden or held; null for none. */
   bestOf(userId: string, board: Board, since: string | null): Promise<number | null>;
   /**

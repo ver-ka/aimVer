@@ -584,7 +584,8 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>, s
       const me = (await b.session())!.id;
       data(await b.claimHandle(freshHandle()));
       const [ticket] = data(await b.tickets(GRID15, 1));
-      // A shared board's top holds a run far past it (HOLD_OVER_TOP): the run is one that top does not hold.
+      // A shared board of 20 players or more holds a run far past its top (HOLD_OVER_TOP, holdsOverTop): the
+      // run is one that top does not hold, whatever the board's size when it is judged.
       const top = data(await b.board(GRID15, null, 1)).rows[0]?.score ?? null;
       const run = humanRunUnder(runCfg(GRID15.drill, GRID15.durationMs, ticket.seed), top, 12);
       if (run === null) return ctx.skip(`every honest run scores past ${HOLD_OVER_TOP} × the board's top of ${top}`);

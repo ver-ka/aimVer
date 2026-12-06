@@ -258,6 +258,22 @@ describe('fake backend', () => {
     expect(performance.now() - t).toBeGreaterThanOrEqual(110);
   });
 
+  it('ticketsHeld holds back a tickets answer until cleared, the mint recorded at once; other answers go', async () => {
+    const b = new FakeBackend(mapStorage());
+    await b.signIn('discord');
+    await b.claimHandle('ticketed');
+    b.control.set({ ticketsHeld: true });
+    let settled = false;
+    const answer = b.tickets({ drill: 'gridshot', durationMs: 30000 }, 2).then((r) => ((settled = true), r));
+    await vi.waitFor(() => expect(b.control.get().mints).toHaveLength(1));
+    // Minted, not answered; meanwhile another call answers.
+    expect(await b.session()).not.toBeNull();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(settled).toBe(false);
+    b.control.set({ ticketsHeld: false });
+    expect(data(await answer)).toHaveLength(2);
+  });
+
   it('refuses a malformed batch whole', async () => {
     const b = new FakeBackend(mapStorage());
     await b.signIn('discord');

@@ -90,7 +90,7 @@ export interface ResultNumbersProps {
   /** The best before this run, for the difference; null without one. */
   previous: number | null;
   newBest: boolean;
-  /** A ranked run's board status: its line shows the rank, `held`, or `-` while queued or unverified. Absent: no line. */
+  /** A ranked run's board status: its line shows the rank, `held`, `unranked`, or `-` while queued (boardText). Absent: no line. */
   board?: RunStatus | null;
   /** The best line; false where the best is not the viewer's to compare (another player's run). Default true. */
   showBest?: boolean;

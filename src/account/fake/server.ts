@@ -82,8 +82,9 @@ export class FakeServerStore implements ServerStore {
     this.write({ ...s, submissions });
   }
 
-  async topScore(board: Board): Promise<number | null> {
-    return ranked(counted(this.read()), board, null)[0]?.score ?? null;
+  async boardTop(board: Board): Promise<{ top: number | null; total: number }> {
+    const all = ranked(counted(this.read()), board, null);
+    return { top: all[0]?.score ?? null, total: all.length };
   }
 
   async bestOf(userId: string, board: Board, since: string | null): Promise<number | null> {

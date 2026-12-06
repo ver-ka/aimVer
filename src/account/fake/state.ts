@@ -85,6 +85,12 @@ export interface FakeState {
   failing: string[];
   /** Calls named here (`ownProfile`) never answer: for browser tests of a read that hangs rather than fails. */
   stalled?: string[];
+  /**
+   * Test only: while set, a tickets answer is held back once the server has minted it (the mint is
+   * recorded at once), and goes out when it is cleared: for browser tests of a start that waits for
+   * its board's ticket.
+   */
+  ticketsHeld?: boolean;
   /** Test only: the whole database is full (20261204000011_capacity.sql): a push that would write rows answers `capacity`. */
   capacityFull?: boolean;
 }

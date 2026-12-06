@@ -90,6 +90,9 @@ const DAY_MS = 86_400_000;
 /** No run is counted on a day before this one in the activity (the database's 2026-01-01). */
 const ACTIVITY_FROM_MS = Date.parse('2026-01-01T00:00:00.000Z');
 
+/** How often a held tickets answer looks again whether it may go (ticketsHeld). */
+const TICKETS_HELD_POLL_MS = 20;
+
 const OFFLINE = { ok: false, error: 'offline' } as const;
 const FAILED = { ok: false, error: 'failed' } as const;
 const ok = <T>(data: T) => ({ ok: true, data }) as const;
@@ -724,6 +727,7 @@ export class FakeBackend implements Backend {
   tickets(board: Board, count: number): Promise<Res<Ticket[]>> {
     return served(this.store, async (deps, session) => {
       const reply = await handleTickets(deps, session, { drill: board.drill, durationMs: board.durationMs, count });
+      while (load(this.store).ticketsHeld === true) await new Promise((r) => setTimeout(r, TICKETS_HELD_POLL_MS));
       return reply.status === 200 && 'tickets' in reply.body ? ok(reply.body.tickets) : FAILED;
     });
   }

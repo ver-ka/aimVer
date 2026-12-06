@@ -94,7 +94,10 @@ export function humanRun(cfg: RunConfig, seed = 1, idle: [at: number, ms: number
   return logOf(cfg, microEvs(cfg.drill === 'tracking' ? evs : splitMoves(evs, mulberry32(seed))));
 }
 
-/** Whether the server keeps `score` off hold for the board's top (plausibility.ts beatsTopTooFar): at most HOLD_OVER_TOP × a positive top. */
+/**
+ * Whether the server keeps `score` off hold for the board's top on a board of any size (plausibility.ts
+ * beatsTopTooFar): at most HOLD_OVER_TOP × a positive top. A board under 20 players holds none (holdsOverTop).
+ */
 export function underTop(score: number, top: number | null): boolean {
   return !beatsTopTooFar(score, top);
 }

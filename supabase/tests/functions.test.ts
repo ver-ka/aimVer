@@ -318,6 +318,13 @@ describe('functions', () => {
       const [top] = await sqlBoard(ANON, GRID30, null, 1, 0);
       expect([top.rank, top.run_id]).toEqual([1, heldRun.summary.id]);
       expect(await one(SERVICE, `select public.top_score('gridshot', 30000) as v`)).toBe(heldRun.summary.score);
+      // The server's boardTop (src/server/supabase.ts): board_page's first row, as the service role, is
+      // top_score's #1 with the board's size.
+      const [first] = await sqlBoard(SERVICE, GRID30, null, 1, 0);
+      const players = (await sqlBoard(SERVICE, GRID30, null, 100, 0)).length + (await sqlBoard(SERVICE, GRID30, null, 100, 100)).length;
+      expect(players).toBeGreaterThan(100);
+      expect(players).toBeLessThan(200);
+      expect([first.score, first.total]).toEqual([heldRun.summary.score, players]);
     });
 
     it('profile_recent shows a held run only to its owner', async () => {

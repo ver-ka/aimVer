@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { DRILL_IDS, CLUSTERS_CAP_MS, type RunLog } from '../sim';
 import { analyzeRun } from '../stats';
-import { beatsTopTooFar, inhuman, inhumanFrom, inputStats, type InputStats } from './plausibility';
+import { PERCENTILE_MIN_TOTAL } from './boards';
+import { beatsTopTooFar, holdsOverTop, inhuman, inhumanFrom, inputStats, type InputStats } from './plausibility';
 import { humanRun, perfectRun, runCfg } from './testing';
 
 const stats = (over: Partial<InputStats>): InputStats => ({ killTimes: [], killMs: [], moveTimes: [], moveSizes: [], ...over });
@@ -134,5 +135,21 @@ describe('beatsTopTooFar', () => {
     expect(beatsTopTooFar(110, 100)).toBe(false);
     expect(beatsTopTooFar(5, null)).toBe(false);
     expect(beatsTopTooFar(5, 0)).toBe(false);
+  });
+});
+
+describe('holdsOverTop', () => {
+  it('holds a run far over the top only on a board of 20 or more', () => {
+    // The owner's gridshot 15: a friend's 2750 at #1, the owner's honest 8100.
+    expect(PERCENTILE_MIN_TOTAL).toBe(20);
+    expect(holdsOverTop(8100, { top: 2750, total: 1 })).toBe(false);
+    expect(holdsOverTop(8100, { top: 2750, total: 19 })).toBe(false);
+    expect(holdsOverTop(8100, { top: 2750, total: 20 })).toBe(true);
+    expect(holdsOverTop(8100, { top: 2750, total: 400 })).toBe(true);
+    // Under 1.1 × the top, held on no board.
+    expect(holdsOverTop(3000, { top: 2750, total: 20 })).toBe(false);
+    // An empty board, or a top of 0, holds nothing.
+    expect(holdsOverTop(8100, { top: null, total: 0 })).toBe(false);
+    expect(holdsOverTop(8100, { top: 0, total: 20 })).toBe(false);
   });
 });

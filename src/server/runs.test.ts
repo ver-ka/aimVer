@@ -187,7 +187,7 @@ describe('handleSubmit', () => {
     expect(state.submissions[0].outcome).toEqual(unverified('mismatch').body);
     expect(state.runs).toEqual([{ userId: ME, summary: s.summary, verified: false, held: false, hidden: false, logPath: null, updatedAt: new Date(NOW + 15000).toISOString() }]);
     expect(await store.rankOf(ME, G15)).toBeNull();
-    expect(await store.topScore(G15)).toBeNull();
+    expect(await store.boardTop(G15)).toEqual({ top: null, total: 0 });
     expect(state.logs).toEqual({});
   });
 
@@ -494,7 +494,7 @@ describe('handleSubmit', () => {
   });
 
   it('a judge that throws leaves the run unverified (error) and the claim finished', async () => {
-    store.topScore = async () => {
+    store.boardTop = async () => {
       throw new Error('boom');
     };
     const s = await played();
@@ -517,7 +517,7 @@ describe('handleSubmit', () => {
     state.runs.push({ userId: ME, summary: forged, verified: false, held: false, hidden: false, logPath: null, updatedAt: pushedAt });
     expect(await submit(s)).toMatchObject({ status: 200, body: { status: 'verified', rank: 1 } });
     expect(state.runs).toEqual([{ userId: ME, summary: replayed(s), verified: true, held: false, hidden: false, logPath: logPath(ME, s.summary.id), updatedAt: new Date(NOW + 15000).toISOString() }]);
-    expect(await store.topScore(G15)).toBe(run.result.score);
+    expect(await store.boardTop(G15)).toEqual({ top: run.result.score, total: 1 });
   });
 
   it('too soon and expired are unverified, written once and finished', async () => {
@@ -582,24 +582,60 @@ describe('handleSubmit', () => {
     expect((await submit(second)).status).toBe(200);
   });
 
-  it('a score more than 10% over the board\'s best is held', async () => {
+  /**
+   * A board of `players` others: THEM at #1 with honest(13)'s score, the rest under them. Its top is
+   * then honest(13)'s, and honest(11) beats it by more than 10%.
+   */
+  function boardOf(players: number): number {
     const low = honest(13);
-    const top: FakeRun = {
-      userId: THEM,
-      summary: { ...summaryFor(low), at: new Date(NOW - 60_000).toISOString() },
+    const at = new Date(NOW - 60_000).toISOString();
+    const runOf = (userId: string, score: number): FakeRun => ({
+      userId,
+      summary: { ...summaryFor(low), id: crypto.randomUUID(), score, at },
       verified: true,
       held: false,
       hidden: false,
       logPath: null,
-      updatedAt: new Date(NOW).toISOString(),
-    };
-    state.runs.push(top);
+      updatedAt: at,
+    });
+    state.runs.push(runOf(THEM, low.result.score));
+    for (let i = 1; i < players; i++) {
+      const id = `00000000-0000-4000-8000-1${String(i).padStart(11, '0')}`;
+      state.profiles.push(profileOf(id, `p${i}`));
+      state.runs.push(runOf(id, 100 + i));
+    }
     expect(honest(11).result.score).toBeGreaterThan(low.result.score * 1.1);
+    return low.result.score;
+  }
+
+  it('holds a run far over the top only on a board of 20 or more', async () => {
+    const top = boardOf(20);
+    expect(await store.boardTop(G15)).toEqual({ top, total: 20 });
     const s = await played(honest(11));
     expect(await submit(s)).toEqual({ status: 200, body: { status: 'held', reason: 'over_top', rank: null, total: null, logStored: true, newBest: false } });
     expect(mine(s.summary.id)).toMatchObject({ verified: true, held: true });
     expect(await store.rankOf(ME, G15)).toBeNull();
-    expect(await store.topScore(G15)).toBe(low.result.score);
+    expect(await store.boardTop(G15)).toEqual({ top, total: 20 });
+  });
+
+  it('on a board of 19 a run far over the top counts: verified, ranked #1 and a new best', async () => {
+    const top = boardOf(19);
+    expect(await store.boardTop(G15)).toEqual({ top, total: 19 });
+    const s = await played(honest(11));
+    expect(await submit(s)).toEqual({ status: 200, body: { status: 'verified', reason: null, rank: 1, total: 20, logStored: true, newBest: true } });
+    expect(mine(s.summary.id)).toMatchObject({ verified: true, held: false });
+    expect(await store.boardTop(G15)).toEqual({ top: honest(11).result.score, total: 20 });
+  });
+
+  it('on a board of 1 an inhuman log is still held, and a run far over the top counts', async () => {
+    const top = boardOf(1);
+    const bot = await played(perfectRun(runCfg('gridshot', 15000, 50), 50));
+    expect(await submit(bot)).toEqual({ status: 200, body: { status: 'held', reason: 'inhuman:reaction', rank: null, total: null, logStored: true, newBest: false } });
+    expect(mine(bot.summary.id)).toMatchObject({ verified: true, held: true });
+    // The held run counts for nothing: the board is still THEM's alone.
+    expect(await store.boardTop(G15)).toEqual({ top, total: 1 });
+    const s = await played(honest(11));
+    expect(await submit(s)).toEqual({ status: 200, body: { status: 'verified', reason: null, rank: 1, total: 2, logStored: true, newBest: true } });
   });
 
   it('an inhuman log is held', async () => {
@@ -607,7 +643,7 @@ describe('handleSubmit', () => {
     const s = await played(run);
     expect(await submit(s)).toEqual({ status: 200, body: { status: 'held', reason: 'inhuman:reaction', rank: null, total: null, logStored: true, newBest: false } });
     expect(mine(s.summary.id)).toMatchObject({ verified: true, held: true });
-    expect(await store.topScore(G15)).toBeNull();
+    expect(await store.boardTop(G15)).toEqual({ top: null, total: 0 });
   });
 
   it("a banned player's run is unverified", async () => {

@@ -18,7 +18,7 @@ import { getSettings } from '../../components/useSettings';
 import type { Ticket } from '../../../account/backend';
 import { isBoard, type Board } from '../../../account/boards';
 import { emitLocal, onLocal, onRunStatus, setRunStatus, type RunStatus } from '../../../sync/hooks';
-import { ticketFor, topUpTickets } from '../../../sync/play';
+import { startTicket, topUpTickets } from '../../../sync/play';
 
 interface ResultView {
   drill: DrillId;
@@ -31,7 +31,7 @@ interface ResultView {
   newBest: boolean;
   /** Null if the analysis failed: the view then shows the numbers alone. `pending` until it has run, after the view's first paint. */
   analysis: RunAnalysis | null | 'pending';
-  /** A ranked run's board status; absent for a run played without a ticket. */
+  /** A ranked run's board status; `unverified` for one that waited for its ticket in vain; absent for a run that could not rank. */
   board?: RunStatus;
   /** A ranked run once saved: whose it is (the ticket's player) and its id, for its run page's link. */
   run?: { userId: string; runId: string };
@@ -56,6 +56,11 @@ function analysisOf(end: Extract<SessionEnd, { kind: 'finished' }>): RunAnalysis
 function afterNextPaint(fn: () => void): void {
   requestAnimationFrame(() => setTimeout(fn, 0));
 }
+
+/** The stage's cue while a start waits for its board's ticket. */
+const RANKING_CUE = 'ranking…';
+/** The view while a start waits for its ticket: straight ahead, with no target. */
+const AHEAD = { yaw: 0, pitch: 0 };
 
 export default function PlayClient({ drill }: { drill: DrillId }) {
   const [mode] = useState(readMode);
@@ -90,7 +95,7 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
   );
   const { engineRef, lastAbortAtRef, ready, rawMissing, setRawMissing } = usePlayEngine(canvas, mode, showIdle);
 
-  // The ticket pool for this page's board fills in the background; nothing waits on it.
+  // The ticket pool for this page's board fills in the background; a start waits on it only when it holds none (startTicket).
   useEffect(() => {
     const board = boardOf(drill, durationMs, mode.ms);
     if (board) topUpTickets(board);
@@ -121,7 +126,7 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
   }, [drill, durationMs]);
 
   const onEnd = useCallback(
-    async (end: SessionEnd, settings: Settings, seed: number, runId: number, ticket: Ticket | null) => {
+    async (end: SessionEnd, settings: Settings, seed: number, runId: number, ticket: Ticket | null, missed: boolean) => {
       const e = engineRef.current;
       if (!e || e.runId !== runId) return;
       e.running = null;
@@ -134,9 +139,10 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
         return;
       }
       const r = end.result;
-      const queued: RunStatus | undefined = ticket ? { state: 'queued' } : undefined;
+      // Queued until judged; a run that waited for its ticket in vain went up unranked, and says so.
+      const status: RunStatus | undefined = ticket ? { state: 'queued' } : missed ? { state: 'unverified' } : undefined;
       const base = { drill: r.drill, durationMs: r.durationMs, score: r.score, accuracy: r.accuracy };
-      setResult({ ...base, analysis: 'pending', best: null, previous: null, newBest: false, board: queued });
+      setResult({ ...base, analysis: 'pending', best: null, previous: null, newBest: false, board: status });
       setView('result');
       // The analysis replays the whole log: it runs once the result has painted, not in the run's last frame.
       afterNextPaint(() => {
@@ -156,7 +162,7 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
       const { best: shown, newBest } = bestAfterSave(previous, r.score, saved);
       setBest(shown);
       const run = saved && ticket ? { userId: ticket.uid, runId: summary.id } : undefined;
-      setResult((cur) => ({ ...base, analysis: cur ? cur.analysis : 'pending', best: shown, previous, newBest, board: queued, run }));
+      setResult((cur) => ({ ...base, analysis: cur ? cur.analysis : 'pending', best: shown, previous, newBest, board: status, run }));
       if (saved && ticket) {
         setRunStatus(summary.id, { state: 'queued' });
         boardSub.current?.();
@@ -175,29 +181,69 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
       if (!hud) return;
       const length = runLengthMs(drill, settings.durationMs, mode.ms);
       const board = boardOf(drill, length, mode.ms);
-      // Taken from the pool at once: a run never waits for a ticket, and plays unranked without one.
-      const ticket = ticketFor(board, mode.e2e);
-      const cfg: RunConfig = {
-        drill,
-        seed: ticket ? ticket.seed : mode.e2e ? mode.seed : randomSeed(),
-        durationMs: length,
-        degPerCount: degPerCount(settings.cm360, activeMouse(settings).dpi),
-        // Written out so the stored log replays the same after the defaults are retuned.
-        params: resolveParams(drill),
-      };
       boardSub.current?.();
       boardSub.current = null;
       setView('playing');
-      setCountdown(settings.start === 'countdown');
-      e.running = startSession(cfg, raw, sessionDeps(e, hud), (end) => void onEnd(end, settings, cfg.seed, runId, ticket), {
-        start: settings.start,
-        countdownMs: mode.cd ?? START_COUNTDOWN_MS,
-        freshLock,
-        // A ranked run's times on whole microseconds, so its log goes up and replays exactly.
-        microClock: ticket !== null,
+      /** The session, on `ticket`: unranked without one, and `missed` when it waited for one in vain. */
+      const play = (ticket: Ticket | null, missed: boolean) => {
+        const cfg: RunConfig = {
+          drill,
+          seed: ticket ? ticket.seed : mode.e2e ? mode.seed : randomSeed(),
+          durationMs: length,
+          degPerCount: degPerCount(settings.cm360, activeMouse(settings).dpi),
+          // Written out so the stored log replays the same after the defaults are retuned.
+          params: resolveParams(drill),
+        };
+        setCountdown(settings.start === 'countdown');
+        e.running = startSession(cfg, raw, sessionDeps(e, hud), (end) => void onEnd(end, settings, cfg.seed, runId, ticket, missed), {
+          start: settings.start,
+          countdownMs: mode.cd ?? START_COUNTDOWN_MS,
+          freshLock,
+          // A ranked run's times on whole microseconds, so its log goes up and replays exactly.
+          microClock: ticket !== null,
+        });
+      };
+      // From the pool at once: a run whose ticket is pooled, or that cannot rank, starts here with nothing awaited.
+      const ticket = startTicket(board, mode.e2e);
+      if (!(ticket instanceof Promise)) {
+        play(ticket, false);
+        return;
+      }
+      // The pool is empty. The run's seed is its ticket's, so it waits under the held lock, the cue
+      // showing and no target drawn, for the board's top-up (TICKET_WAIT_MS at most); without a
+      // ticket by then it plays unranked. A lost lock or an abort (a restart, the page going) ends the wait.
+      setCountdown(false);
+      hud.cue.textContent = RANKING_CUE;
+      e.arena.setTargets([]);
+      e.arena.render(AHEAD);
+      let waiting = true;
+      let offLost = () => {};
+      const stop = () => {
+        waiting = false;
+        offLost();
+      };
+      offLost = e.input.onLockLost(() => {
+        if (!waiting) return;
+        stop();
+        void onEnd({ kind: 'aborted' }, settings, 0, runId, null, false);
       });
+      e.running = {
+        abort(keepLock = false) {
+          if (!waiting) return;
+          stop();
+          if (!keepLock) e.input.unlock();
+        },
+        stats: () => null,
+      };
+      void ticket
+        .catch(() => null)
+        .then((t) => {
+          if (!waiting || engineRef.current !== e || e.runId !== runId) return;
+          stop();
+          play(t, t === null);
+        });
     },
-    [drill, mode, onEnd],
+    [drill, mode, onEnd, engineRef],
   );
 
   const start = useCallback(async () => {
@@ -217,8 +263,8 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
     if (!e || !e.running || e.starting || !locked) return;
     e.running.abort(true);
     e.running = null;
-    // The aborted run spent its ticket: the pool is asked for one more now (a fetch only; the
-    // countdown or first shot of the next run does not wait for it).
+    // The aborted run spent its ticket: the pool is asked for one more now (a fetch only; the next
+    // run waits for it only when the pool holds none).
     const board = boardOf(drill, runLengthMs(drill, locked.settings.durationMs, mode.ms), mode.ms);
     if (board) topUpTickets(board);
     begin(e, ++e.runId, locked.raw, locked.settings, false);

@@ -85,7 +85,7 @@ export function rankRuns(runs: readonly RankableRun[], since: string | null, unt
 /** Above this share a placement is no boast: `top n%` is left out (the profile and the boards). */
 export const TOP_SHOWN_MAX = 50;
 
-/** The fewest players a board needs before a placement carries a percentile. */
+/** The fewest players a board needs before a placement carries a percentile, and before its #1 can hold a run (plausibility.ts holdsOverTop). */
 export const PERCENTILE_MIN_TOTAL = 20;
 
 /** The share a placement is in, rounded up (rank 12 of 400 is 3), or null under PERCENTILE_MIN_TOTAL players or off the board. */

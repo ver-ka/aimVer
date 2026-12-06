@@ -1,8 +1,10 @@
 import type { RunLog } from '../sim';
 import { analyzeRun, type RunAnalysis } from '../stats';
+import { PERCENTILE_MIN_TOTAL } from './boards';
 
 // Fixed checks that hold a verified run for the owner to look at: a log that does not look like a
-// person's hand, or a score far past the board's best. They catch a careless bot, not a careful one.
+// person's hand, or a score far past the best of a board with enough players. They catch a careless
+// bot, not a careful one.
 
 /** A median kill time (flicks: time to the first click) under this, ms, is faster than a person. */
 export const REACTION_MS = 80;
@@ -14,7 +16,7 @@ export const REACTION_MIN_KILLS = 10;
 export const NO_INPUT_STREAK = 5;
 /** The uniform check needs at least this many moves. */
 export const UNIFORM_MIN_MOVES = 100;
-/** A score over the board's #1 times this is held. */
+/** A score over the board's #1 times this is held, on a board of PERCENTILE_MIN_TOTAL players or more (holdsOverTop). */
 export const HOLD_OVER_TOP = 1.1;
 
 export type Inhuman = 'reaction' | 'no_input' | 'uniform';
@@ -120,4 +122,13 @@ export function inhuman(log: RunLog, analysis?: RunAnalysis): Inhuman | null {
 /** Whether `score` beats a positive board top by more than HOLD_OVER_TOP times it. */
 export function beatsTopTooFar(score: number, top: number | null): boolean {
   return top !== null && top > 0 && score > top * HOLD_OVER_TOP;
+}
+
+/**
+ * Whether a verified run of `score` is held as over_top on a board whose all-time #1 scores `top`
+ * and which counts `total` players: beatsTopTooFar, on a board of PERCENTILE_MIN_TOTAL players or
+ * more. On fewer, #1 says nothing about what a hand can do (the owner's amendment of 2026-12-06).
+ */
+export function holdsOverTop(score: number, board: { top: number | null; total: number }): boolean {
+  return board.total >= PERCENTILE_MIN_TOTAL && beatsTopTooFar(score, board.top);
 }

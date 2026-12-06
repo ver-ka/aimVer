@@ -122,15 +122,26 @@ describe('supabase server store', () => {
     expect(json(sent[2])).toEqual({ p_ticket: TICKET, p_outcome: result, p_detail: null });
   });
 
-  it('topScore and bestOf are top_score and best_score', async () => {
-    let body: unknown = 120.5;
+  it("boardTop is board_page's first all-time row: its score and the board's total; an empty board is null of 0", async () => {
+    const row = { rank: 1, total: 23, user_id: ME, handle: 'me', avatar_url: null, country: null, run_id: RUN, score: 120.5, accuracy: 0.9, cm360: 30, at: '2026-01-01T00:00:01+00:00', has_log: true };
+    let body: unknown = [row];
     const { store, sent } = rig(() => ({ status: 200, body }));
-    expect(await store.topScore(GRID30)).toBe(120.5);
-    expect(json(sent[0])).toEqual({ p_drill: 'gridshot', p_duration_ms: 30000 });
-    body = null;
+    expect(await store.boardTop(GRID30)).toEqual({ top: 120.5, total: 23 });
+    expect(sent[0].url.pathname).toBe('/rest/v1/rpc/board_page');
+    expect(json(sent[0])).toEqual({ p_drill: 'gridshot', p_duration_ms: 30000, p_since: null, p_limit: 1, p_offset: 0 });
+    body = [];
+    expect(await store.boardTop(GRID30)).toEqual({ top: null, total: 0 });
+    body = [{ ...row, total: '23' }];
+    await expect(store.boardTop(GRID30)).rejects.toThrow(/board_page/);
+    body = { error: 'not rows' };
+    await expect(store.boardTop(GRID30)).rejects.toThrow(/board_page/);
+  });
+
+  it('bestOf is best_score', async () => {
+    const { store, sent } = rig(() => ({ status: 200, body: null }));
     expect(await store.bestOf(ME, GRID30, '2026-11-30T00:00:00.000Z')).toBeNull();
-    expect(sent[1].url.pathname).toBe('/rest/v1/rpc/best_score');
-    expect(json(sent[1])).toEqual({ p_user: ME, p_drill: 'gridshot', p_duration_ms: 30000, p_since: '2026-11-30T00:00:00.000Z' });
+    expect(sent[0].url.pathname).toBe('/rest/v1/rpc/best_score');
+    expect(json(sent[0])).toEqual({ p_user: ME, p_drill: 'gridshot', p_duration_ms: 30000, p_since: '2026-11-30T00:00:00.000Z' });
   });
 
   it('writeRun is server_write_run with the columns of the run, played_ms whole', async () => {
