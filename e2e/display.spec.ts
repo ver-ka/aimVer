@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { MODE_MARKS, resolveDisplay, THEMES } from '../src/render/display';
 import { anglesTo, DEFAULT_PARAMS, Run } from '../src/sim';
 import { DEFAULT_DISPLAY, DEFAULT_SETTINGS, SETTINGS_KEY, type DisplaySettings } from '../src/store';
-import { DARK_THEME_KEY, DARK_THEMES, LIGHT_THEMES } from '../src/app/mode';
+import { DARK_THEME_KEY, DARK_THEMES, LIGHT_THEMES, themeLabel } from '../src/app/mode';
 import { K } from './scripts';
 import { noSentences, paletteColour, pastLockGuard } from './helpers';
 
@@ -200,7 +200,7 @@ test('each option names its theme with six swatches, in the selected-state vocab
     const options = group.locator('.theme-opt');
     await expect(options).toHaveCount(themes.length);
     expect(await options.evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')))).toEqual(themes.map((t) => `display-${id}-${t}`));
-    await expect(options).toHaveText([...themes]);
+    await expect(options).toHaveText(themes.map(themeLabel));
     await expect(group.getByRole('radio')).toHaveCount(themes.length);
     for (const t of themes) await expect(page.getByTestId(`display-${id}-${t}`).locator('.theme-strip > i')).toHaveCount(6);
   }
@@ -214,4 +214,18 @@ test('each option names its theme with six swatches, in the selected-state vocab
   expect(await css('display-dark-theme-ember', 'border-top-color')).toBe(await paletteColour(page, '--edge'));
   await expect(page.getByTestId('display-light-theme-frost').locator('.opt-check')).toBeVisible();
   await noSentences(page, 'display-panel');
+});
+
+test('the settings pickers name the defaults aimVer, and a pick there leaves the mode alone', async ({ page }) => {
+  await page.goto('/settings?tab=display');
+  await expect(page.getByTestId('display-dark-theme-ice')).toContainText('aimVer dark');
+  await expect(page.getByTestId('display-light-theme-frost')).toContainText('aimVer light');
+  // the page is dark: a light pick is kept for the light side, and the page stays dark and ice
+  await page.getByTestId('display-light-theme-mint').click();
+  await expect(page.getByTestId('display-light-theme-mint').getByRole('radio')).toBeChecked();
+  await expect(page.getByTestId('display-mode-system')).toHaveAttribute('aria-pressed', 'true');
+  const html = page.locator('html');
+  await expect(html).not.toHaveAttribute('data-mode');
+  await expect(html).not.toHaveAttribute('data-theme');
+  await expect(page.getByTestId('footer-theme')).toHaveText('aimVer dark');
 });

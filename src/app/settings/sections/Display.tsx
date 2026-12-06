@@ -54,11 +54,11 @@ export function DisplaySection({ s }: { s: Settings }) {
         mode
         <Options id="mode" label="mode" options={MODES.map((m) => [m, m] as const)} value={mode} onPick={setMode} />
       </div>
-      <div className="field">
+      <div className="field base">
         dark theme
         <ThemePicker id="dark-theme" label="dark theme" themes={DARK_THEMES} value={darkTheme} onPick={setDarkTheme} />
       </div>
-      <div className="field">
+      <div className="field base">
         light theme
         <ThemePicker id="light-theme" label="light theme" themes={LIGHT_THEMES} value={lightTheme} onPick={setLightTheme} />
       </div>

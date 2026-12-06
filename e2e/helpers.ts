@@ -164,3 +164,19 @@ export async function expectPng(request: APIRequestContext, url: string, name: s
   expect(body.length).toBeGreaterThan(10_000);
   if (process.env.SCREENS) fs.writeFileSync(path.join(process.env.SCREENS, `og-${name}.png`), body);
 }
+
+/**
+ * Hides the dev server's indicator (Next's dev tools badge, at the screen's bottom left) on every load of
+ * the test: it is not the page, and it sits over the footer's palette button, taking its clicks.
+ */
+export async function withoutDevIndicator(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const hide = () => {
+      const style = document.createElement('style');
+      style.textContent = 'nextjs-portal { display: none !important; }';
+      document.head.append(style);
+    };
+    if (document.head) hide();
+    else document.addEventListener('DOMContentLoaded', hide);
+  });
+}

@@ -22,10 +22,30 @@
 .nav .modeph { display: inline-block; width: 30px; height: 30px; }
 @media (prefers-reduced-motion: reduce) { .nav .modebtn svg { transition: none; } }
 .nav .ac-menu button { display: flex; align-items: center; gap: 8px; width: 100%; }
-/* the site footer; the plain .foot is the custom editor's button row */
-footer.foot { display: flex; justify-content: center; gap: 22px; margin-top: 40px; padding: 18px 22px 28px; text-align: center; font-size: 13px; line-height: 1; }
+/* the site footer: the palette button at its left, the links centred on the page; the plain .foot is the custom editor's button row */
+footer.foot { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 14px 22px; margin-top: 40px; padding: 18px 22px 28px; text-align: center; font-size: 13px; line-height: 1; }
+footer.foot > :first-child { justify-self: start; }
+.foot-links { display: flex; justify-content: center; gap: 22px; }
 footer.foot a { color: var(--dim); text-decoration: none; }
 footer.foot a:hover, footer.foot a:focus-visible, footer.foot a.on { color: var(--fg); }
+/* the palette button (ThemeButton.tsx) and its blank while the mode is unknown, one height */
+.theme-ph { display: block; width: 96px; height: 14px; }
+.theme-wrap { position: relative; }
+.theme-btn { display: inline-flex; align-items: center; gap: 6px; height: 14px; padding: 0; font: inherit; line-height: 1; color: var(--dim); background: transparent; border: 0; cursor: pointer; white-space: nowrap; }
+.theme-btn:hover, .theme-btn:focus-visible, .theme-btn[aria-expanded='true'] { color: var(--fg); }
+.theme-btn svg { flex: none; }
+/* its panel, above it: the dark themes then the light, each a selectable card */
+.theme-pop { position: absolute; bottom: calc(100% + 10px); left: 0; z-index: 10; display: grid; gap: 12px; width: max-content; padding: 10px; text-align: left; background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; }
+.theme-group { display: grid; gap: 6px; }
+.theme-side { padding: 0 2px 2px; color: var(--dim); }
+.theme-pop .theme-opt { font: inherit; line-height: 1; width: 100%; padding: 7px 10px; text-align: left; }
+.theme-pop .theme-opt .opt-check { margin-left: auto; }
+/* a narrow screen: the button on its own line above the links, its panel centred over it */
+@media (max-width: 520px) {
+  footer.foot { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+  footer.foot > :first-child { justify-self: center; }
+  .theme-pop { left: 50%; transform: translateX(-50%); }
+}
 .lb-prev, .lb-next { display: inline-grid; place-items: center; }
 .chip { border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; color: var(--fg); }
 .chip em { color: var(--orange); font-style: normal; }

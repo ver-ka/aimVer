@@ -56,6 +56,13 @@ export function themeAttr(t: Theme): Theme | null {
   return t === 'ice' || t === 'frost' ? null : t;
 }
 
+/** A theme's name as shown: the defaults are the brand's own, `aimVer dark` (ice) and `aimVer light` (frost). */
+export function themeLabel(t: Theme): string {
+  if (t === 'ice') return 'aimVer dark';
+  if (t === 'frost') return 'aimVer light';
+  return t;
+}
+
 const marked = (themes: readonly Theme[]) => JSON.stringify(themes.filter((t) => themeAttr(t) !== null));
 
 /**
@@ -141,6 +148,19 @@ export function setLightTheme(t: LightTheme): void {
   if (typeof window === 'undefined') return;
   store(LIGHT_THEME_KEY, themeAttr(t));
   applyMode(readMode());
+  emit();
+}
+
+/**
+ * The footer's palette button: stores the theme as its side's pick and that side as the mode, so the page
+ * always shows the theme pressed; applies once and notifies once. Never throws.
+ */
+export function pickTheme(t: Theme): void {
+  if (typeof window === 'undefined') return;
+  const side = isDarkTheme(t) ? 'dark' : 'light';
+  store(side === 'dark' ? DARK_THEME_KEY : LIGHT_THEME_KEY, themeAttr(t));
+  store(MODE_KEY, side);
+  applyMode(side);
   emit();
 }
 

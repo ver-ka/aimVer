@@ -284,3 +284,53 @@ describe('theme picks', () => {
     expect(m.readLightTheme()).toBe('frost');
   });
 });
+
+describe('the palette button', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('themeLabel names the defaults aimVer', async () => {
+    const m = await fresh();
+    expect(m.themeLabel('ice')).toBe('aimVer dark');
+    expect(m.themeLabel('frost')).toBe('aimVer light');
+    expect(m.themeLabel('moss')).toBe('moss');
+  });
+
+  it("pickTheme sets the pick and that side's mode", async () => {
+    const m = await fresh();
+    const t = stub();
+    const seen = vi.fn();
+    const off = m.subscribeMode(seen);
+    m.pickTheme('ember');
+    expect(t.items.get(DARK_THEME_KEY)).toBe('ember');
+    expect(t.items.get(MODE_KEY)).toBe('dark');
+    expect(t.attrs.get('data-theme')).toBe('ember');
+    expect(t.attrs.has('data-mode')).toBe(false);
+    expect(seen).toHaveBeenCalledTimes(1);
+    m.pickTheme('paper');
+    expect(t.items.get(LIGHT_THEME_KEY)).toBe('paper');
+    expect(t.items.get(MODE_KEY)).toBe('light');
+    expect(t.attrs.get('data-mode')).toBe('light');
+    expect(t.attrs.get('data-theme')).toBe('paper');
+    m.pickTheme('ice');
+    expect(t.items.has(DARK_THEME_KEY)).toBe(false);
+    expect(t.items.get(MODE_KEY)).toBe('dark');
+    expect(t.attrs.has('data-theme')).toBe(false);
+    expect(t.attrs.has('data-mode')).toBe(false);
+    off();
+  });
+
+  it('pickTheme without storage still shows the pick, and does not throw', async () => {
+    const m = await fresh();
+    const t = stub({}, { refuse: true });
+    expect(() => m.pickTheme('paper')).not.toThrow();
+    expect(t.attrs.get('data-mode')).toBe('light');
+    expect(t.attrs.get('data-theme')).toBe('paper');
+    expect(() => m.pickTheme('dusk')).not.toThrow();
+    expect(t.attrs.has('data-mode')).toBe(false);
+    expect(t.attrs.get('data-theme')).toBe('dusk');
+    // the mode is held for the page too: the toggle flips from what the page shows (dark, dusk) to light, paper
+    m.toggleMode();
+    expect(t.attrs.get('data-mode')).toBe('light');
+    expect(t.attrs.get('data-theme')).toBe('paper');
+  });
+});

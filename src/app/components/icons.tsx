@@ -94,3 +94,13 @@ export function MoonIcon({ size }: { size?: number }): ReactElement {
     </Svg>
   );
 }
+
+/** A painter's palette, its thumb hole at the lower right: the footer's theme button. */
+export function PaletteIcon({ size }: { size?: number }): ReactElement {
+  return (
+    <Svg size={size}>
+      <path d="M8 1.75a6.25 6.25 0 0 0 0 12.5c.8 0 1.3-.55 1.3-1.2 0-.35-.13-.65-.35-.9-.22-.25-.35-.55-.35-.9 0-.7.55-1.25 1.25-1.25h1.4A2.75 2.75 0 0 0 14 7.25C14 4.2 11.3 1.75 8 1.75Z" />
+      <path d="M4.75 8.25h.01M6 5h.01M9 4.25h.01M11.5 5.75h.01" />
+    </Svg>
+  );
+}
