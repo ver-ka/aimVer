@@ -19,7 +19,8 @@
     "avatar:unhide": "node scripts/avatar.mts unhide",
     "footprints": "node scripts/footprints.mts",
     "stills": "node scripts/stills.mts",
-    "probe": "playwright test -c playwright.probe.config.ts"
+    "probe": "playwright test -c playwright.probe.config.ts",
+    "probe:compare": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON perf/compare.mts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",
