@@ -4,17 +4,21 @@
 // src/server/ because it holds the secret key (pre-flight B2; secret.test.ts).
 //
 // Everything it makes belongs to two test users, live-test-<uuid>@example.invalid, and goes with them
-// in afterAll, which then checks that no row, user or stored object of theirs is left. A run that died
-// part way is cleaned up by the next one (beforeAll removes every user of that pattern first).
+// in afterAll, which then checks that no row, user or stored object of theirs is left. The avatar cases
+// make users of their own, of the same pattern, and remove each in afterEach with its profile and its
+// stored files. A run that died part way is cleaned up by the next one (beforeAll removes every user of
+// that pattern first).
 // Nothing here prints a key or a token.
 
 import { resolve } from 'node:path';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { POST as deletePost } from '../app/api/account/delete/route';
+import { DELETE as avatarDelete, POST as avatarPost } from '../app/api/avatar/route';
 import { DELETE as bannerDelete, POST as bannerPost } from '../app/api/banner/route';
 import { POST as runsPost } from '../app/api/runs/route';
 import { POST as ticketsPost } from '../app/api/tickets/route';
+import { AVATAR_BYTES_MAX, avatarPath, avatarRule, storageAvatarUrl, type AvatarExt } from '../account/avatarUpload';
 import type { Doc, SubmitResult, Ticket } from '../account/backend';
 import { bannerPath, bannerPaths } from '../account/bannerUpload';
 import type { Board } from '../account/boards';
@@ -24,11 +28,12 @@ import { gunzipCapped, gzip } from '../account/gzip';
 import { HOLD_OVER_TOP } from '../account/plausibility';
 import { SupabaseBackend, type Api } from '../account/supabase/backend';
 import { reaching, rowOfRun, timed } from '../account/supabase/map';
-import { humanRun, humanRunUnder, pngOf, runCfg, summaryFor } from '../account/testing';
+import { humanRun, humanRunUnder, pngOf, runCfg, summaryFor, webpOf } from '../account/testing';
 import { signTicket, ticketKey } from '../account/ticket';
 import { MAX_LOG_BYTES, decodeLog, encodeLog } from '../account/wire';
 import { RULES_VERSION, replay } from '../sim';
 import type { RunSummary } from '../store';
+import { AVATAR_GAP_MS } from './avatar';
 import { cleanupLogs } from './cleanup';
 import { handleSubmit, logPath } from './runs';
 import type { ServerDeps, ServerStore } from './store';
@@ -51,6 +56,42 @@ const PLAYER_TABLES = [
 ] as const;
 const GRID15: Board = { drill: 'gridshot', durationMs: 15000 };
 const GRID60: Board = { drill: 'gridshot', durationMs: 60000 };
+
+const fromBase64 = (parts: readonly string[]): Uint8Array<ArrayBuffer> => new Uint8Array(Buffer.from(parts.join(''), 'base64'));
+// Two real pictures the avatar route takes, 256 × 256 (a disc on the dark ground), made with sharp
+// 0.35.6 (libvips) and decoded at 256 × 256 by sharp and by macOS ImageIO (sips) before they were
+// put here: a lossy WebP (VP8) of 992 bytes and a baseline JPEG of 1683 bytes.
+const AVATAR_WEBP = fromBase64([
+  'UklGRtgDAABXRUJQVlA4IMwDAABwJACdASoAAQABPu12s1Spp6SjJBOIaTAdiWVu4XVQ8Fs/6rVZPLb7nMofKDF7ZXzO+ct5ym+3b0JgsO+DXztJ+wGUxFRZECtIeh7z38z//+AwJYeC',
+  'aZgrAnfEOpUG3VBt05QQ+G3V418NunJxcfsF08XCIiMJRlrkw7fNJ0cj2pOT576nIDYeGkupRukH+PEHT1sTD01xuWi6RhtGNOGjqO98J30P8TAlyJUW983oKbO51I9dwhJbg6khs4W4',
+  'Fpn+scQJBdORgEp/vEgaQFxLIjr2hZI3PC7i2ZlpNBXBuRHXo3o0g2ODqZRjOQmB3zESSTLXgsYod4C5r30oXEcJanB/hV9WOwRuD56QLJWTkTaw2B9vT5DOACKSRsD5r4bdOTviHUnJ',
+  '3xDqRwAA/v7QitUpJykQ992x0bLDDeSSpUA1k+wAOoTTADJcsoD7QAsneNHlWHIcTZD5llmjRdu/lUI/gPpMk1c2M5ZZJjKY0dwUHaJ4oUniE+e4Brukig1sPMperCoRyVAp00fEJ9Ut',
+  'PhbpCvdZ90fJoxz4X4P5JC//BdpRXSzNakY01mb06l24n2h5ilORfGqjy4OPDxYia2Ni8TGb0MOqt+XP9ju9R+XfDGZJ1y983bCxc4/2xODzp9rjFK538FQFIHdolEgcxyML3+spL59w',
+  'IwnZ+HXJLx8lspJZ7ZEYSHIux8XfTFcOazFs2CNE2V57R/9gWBoJkUzrPhGJjW18oIIZ6+5G1dC3EQAMUeIuyTSf0N50znByR/iq7IvdcsTtEr7MoMJE2EFvqViO8pSYEmwko3pMCe/P',
+  '8YybgnkxIYwQjBMIWqe+w7AtdqHovxM35uwNc5xWh6O20P5u/1pG/t+qR4jGkItqLxbYYeio/9UKkhe6nTEFQSEbwKZIi/4Xav1FHcdF8x650wrsyporB++LYlBUExpPThw07xtZyVrM',
+  'euklrfyjieQ4vOI5sZ+gEEmQ60BZrMcV+wjcvpK/IjnrHK9vWoQ+Q+Lk99HKsvE/xve40cJvJiwv1xraPo3DWc+LdEev+pdwQR2rxV8cTEoonqtXbzj05F612WHjX1DViZQ0zhWlOw3G',
+  '6W5H5iRvHyQtmNKUjF3j3AL6DYDA6fQ7qBvIBO4F1MKRpnZR4I57kY0UavPXZoN3S5dc1e5pO0DPwT+aTVy6xc3mseiDEUNEOeM/8OJofPva+BT909g7k96vbF1Rn/Lgi7rBg2XpAQsh',
+  '8m1Htz0hoyj9rm0VQJAoMzrBk6LZg09X83oN4jEevvjEndlaQPgAAAAAAAAAAAA=',
+]);
+const AVATAR_JPEG = fromBase64([
+  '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',
+  'H//Z',
+]);
 
 /** The project's URL and keys, when LIVE=1 and .env.local holds all three; else null. */
 function liveEnv(): { url: string; pub: string; secret: string } | null {
@@ -150,6 +191,7 @@ if (env === null) {
     '/api/tickets': { POST: ticketsPost },
     '/api/runs': { POST: runsPost },
     '/api/banner': { POST: bannerPost, DELETE: bannerDelete },
+    '/api/avatar': { POST: avatarPost, DELETE: avatarDelete },
     '/api/account/delete': { POST: deletePost },
   };
 
@@ -278,6 +320,7 @@ if (env === null) {
     for (const id of ids) {
       expect((await store.listLogs(`${id}/`, null, 10)).logs).toEqual([]);
       expect((await store.listBanners(`${id}/`, null, 10)).banners).toEqual([]);
+      expect((await store.listAvatars(`${id}/`, null, 10)).avatars).toEqual([]);
     }
   });
 
@@ -502,6 +545,7 @@ if (env === null) {
         ['server_write_run', { p_user: u1, p_run: {} }],
         ['mint_guard', { p_user: u1, p_drill: 'gridshot', p_duration_ms: 15000, p_count: 1 }],
         ['banner_claim', { p_user: u1, p_upload: true }],
+        ['avatar_claim', { p_user: u1, p_upload: true }],
         ['clear_log_paths', { p_refs: [] }],
         ['stale_logs', { p_week_start: new Date().toISOString(), p_limit: 1 }],
         ['prune_submissions', { p_limit: 1 }],
@@ -609,6 +653,269 @@ if (env === null) {
       for (const name of ['log_readable', 'private', 'submit_guard', 'mint_guard', 'server_write_run', 'banner_claim', 'ticket_mints', 'ticket_reuses', 'submissions']) {
         expect({ name, listed: text.toLowerCase().includes(name.toLowerCase()) }).toEqual({ name, listed: false });
       }
+    });
+  });
+
+  // 20261204000013_avatars.sql on the real project: the route's upload and reset, the check and the
+  // trigger that keep a storage URL the server's, and the bucket's own limits. Each case makes its own
+  // players (never players 1 and 2), and afterEach removes them with their profiles and stored files.
+  describe('live: avatars', () => {
+    /** The users the running case made, for afterEach. */
+    const mine: string[] = [];
+    const projectOrigin = new URL(url).origin;
+    /** Another Supabase project's origin: a host the database's check takes, that is not this project's. */
+    const otherProject = ['abcdefghijklmnopqrst', 'tsrqponmlkjihgfedcba'].map((r) => `https://${r}.supabase.co`).find((o) => o !== projectOrigin)!;
+    const DISCORD = 'https://cdn.discordapp.com/avatars/1/abc.png';
+    /** The trigger's refusal of a storage avatar_url set by anyone but the server. */
+    const GUARD = { code: '42501', message: 'avatar_url' };
+    const freshHandle = () => `lt_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
+
+    interface AvatarPlayer {
+      id: string;
+      /** The publishable key's client, holding the player's session as the browser does. */
+      client: SupabaseClient;
+      backend: SupabaseBackend;
+      token: () => Promise<string>;
+    }
+
+    /** A confirmed user of the test pattern, `meta` its user_metadata, not signed in; removed in afterEach. */
+    async function throwaway(meta?: Record<string, unknown>): Promise<{ id: string; email: string; password: string }> {
+      const email = `${EMAIL_PREFIX}${crypto.randomUUID()}${EMAIL_DOMAIN}`;
+      const password = Buffer.from(crypto.getRandomValues(new Uint8Array(24))).toString('base64url');
+      const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true, ...(meta ? { user_metadata: meta } : {}) });
+      if (error || !data.user) throw fail('createUser', error);
+      made.add(data.user.id);
+      mine.push(data.user.id);
+      return { id: data.user.id, email, password };
+    }
+
+    /** throwaway, signed in with its password on a client of its own. */
+    async function avatarPlayer(meta?: Record<string, unknown>): Promise<AvatarPlayer> {
+      const { id, email, password } = await throwaway(meta);
+      const held = new Map<string, string>();
+      const client = createClient(url, pub, {
+        auth: {
+          storage: { getItem: (k) => held.get(k) ?? null, setItem: (k, v) => void held.set(k, v), removeItem: (k) => void held.delete(k) },
+          persistSession: true,
+          autoRefreshToken: false,
+          detectSessionInUrl: false,
+        },
+      });
+      const signIn = await client.auth.signInWithPassword({ email, password });
+      if (signIn.error || !signIn.data.session) throw fail('signInWithPassword', signIn.error);
+      const token = async () => {
+        const { data } = await client.auth.getSession();
+        if (!data.session) throw new Error('no session');
+        return data.session.access_token;
+      };
+      return { id, client, backend: new SupabaseBackend(client, api), token };
+    }
+
+    /** The player's first profile row by the app's own path, claimHandle, which copies the session's provider picture into it. */
+    async function withProfile(p: AvatarPlayer): Promise<void> {
+      const claimed = await p.backend.claimHandle(freshHandle());
+      if (!claimed.ok) throw new Error(`claimHandle: ${claimed.error}`);
+    }
+
+    /** The profile's avatar_url as the service role reads it; undefined when there is no row. */
+    async function avatarUrlOf(id: string): Promise<string | null | undefined> {
+      const { data, error } = await admin.from('profiles').select('avatar_url').eq('id', id).maybeSingle();
+      if (error) throw fail('read avatar_url', error);
+      return data === null ? undefined : (data.avatar_url as string | null);
+    }
+
+    /** POST (with `body`) or DELETE /api/avatar through the route handler itself, as the player of `token`. */
+    async function avatarRoute(method: 'POST' | 'DELETE', token: string, body?: Uint8Array<ArrayBuffer>, type?: string): Promise<{ status: number; body: unknown }> {
+      const headers: Record<string, string> = { authorization: `Bearer ${token}` };
+      if (type) headers['content-type'] = type;
+      const res = await (method === 'POST' ? avatarPost : avatarDelete)(new Request('http://localhost/api/avatar', { method, headers, body }));
+      return { status: res.status, body: await res.json() };
+    }
+
+    /** A client of the publishable key with this access token: the authenticated role, as that player. */
+    const asToken = (token: string) => createClient(url, pub, { accessToken: async () => token });
+
+    const avatarsOf = async (id: string) => (await store.listAvatars(`${id}/`, null, 10)).avatars.map((a) => a.path).sort();
+
+    /** A whole file of its type: a WebP's RIFF size covers every byte; a JPEG runs from its SOI to its EOI. */
+    function whole(bytes: Uint8Array, ext: AvatarExt): boolean {
+      if (ext === 'webp') return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(4, true) + 8 === bytes.length;
+      return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[bytes.length - 2] === 0xff && bytes[bytes.length - 1] === 0xd9;
+    }
+
+    afterEach(async () => {
+      const ids = mine.splice(0);
+      if (ids.length === 0) return;
+      const failed: string[] = [];
+      for (const id of ids) {
+        try {
+          await store.deleteUser(id);
+        } catch {
+          failed.push(id);
+        }
+      }
+      expect(failed).toEqual([]);
+      const users = await testUsers();
+      expect(ids.filter((id) => users.includes(id))).toEqual([]);
+      expect(await rowsOf(ids)).toEqual(Object.fromEntries(PLAYER_TABLES.map(([t]) => [t, 0])));
+      for (const id of ids) expect(await avatarsOf(id)).toEqual([]);
+    });
+
+    it('upload: a real WebP and a real JPEG through POST /api/avatar are stored under the player’s id, named by avatar_url with ?v=, served as their type cached 300 s, the very bytes; the player’s own client cannot overwrite or remove the file', async () => {
+      for (const [ext, bytes, type] of [['webp', AVATAR_WEBP, 'image/webp'], ['jpg', AVATAR_JPEG, 'image/jpeg']] as const) {
+        const p = await avatarPlayer();
+        await withProfile(p);
+        const token = await p.token();
+        const before = Date.now();
+        const res = await avatarRoute('POST', token, bytes, type);
+        const after = Date.now();
+        expect({ ext, status: res.status }).toEqual({ ext, status: 200 });
+        const got = (res.body as { url: string }).url;
+        const u = new URL(got);
+        expect(u.origin).toBe(projectOrigin);
+        expect(u.pathname).toBe(`/storage/v1/object/public/avatars/${p.id}/avatar.${ext}`);
+        expect(u.search).toMatch(/^\?v=[0-9]{1,15}$/);
+        const v = Number(u.searchParams.get('v'));
+        expect(v).toBeGreaterThanOrEqual(before);
+        expect(v).toBeLessThanOrEqual(after);
+        expect(got).toBe(storageAvatarUrl(url, p.id, ext, v));
+        expect(await avatarUrlOf(p.id)).toBe(got);
+        const path = avatarPath(p.id, ext);
+        expect(await avatarsOf(p.id)).toEqual([path]);
+
+        // Served publicly as its own type, cached 300 s (putAvatar's cacheControl), byte for byte.
+        const served = await fetch(got);
+        expect(served.status).toBe(200);
+        expect(served.headers.get('content-type')).toBe(type);
+        expect(served.headers.get('cache-control')).toContain('max-age=300');
+        const back = new Uint8Array(await served.arrayBuffer());
+        expect(back).toEqual(bytes);
+        expect(avatarRule(back)).toMatchObject({ ext, type });
+        expect(whole(back, ext)).toBe(true);
+
+        // The upload holds the player's slot: a removal at once is too fast and changes nothing.
+        expect(await avatarRoute('DELETE', token)).toEqual({ status: 429, body: { error: 'too_fast' } });
+        expect(await avatarUrlOf(p.id)).toBe(got);
+
+        // The player's own client writes nothing in the bucket: no new file, no overwrite, no removal.
+        const theirs = p.client.storage.from('avatars');
+        expect((await theirs.upload(avatarPath(p.id, ext === 'webp' ? 'jpg' : 'webp'), bytes, { contentType: type })).error).not.toBeNull();
+        expect((await theirs.upload(path, webpOf(256, 256), { contentType: 'image/webp', upsert: true })).error).not.toBeNull();
+        expect((await theirs.remove([path])).data ?? []).toEqual([]);
+        expect(await avatarsOf(p.id)).toEqual([path]);
+        const kept = await admin.storage.from('avatars').download(path);
+        expect(kept.error).toBeNull();
+        expect(new Uint8Array(await kept.data!.arrayBuffer())).toEqual(bytes);
+      }
+    });
+
+    it('reset: after an upload and its 30 s slot, DELETE /api/avatar puts back the provider’s picture from the auth metadata, and the stored file is gone', async () => {
+      const p = await avatarPlayer({ avatar_url: DISCORD });
+      await withProfile(p);
+      // The sign-in path took the provider's picture.
+      expect(await avatarUrlOf(p.id)).toBe(DISCORD);
+      const token = await p.token();
+      const up = await avatarRoute('POST', token, AVATAR_WEBP, 'image/webp');
+      expect(up.status).toBe(200);
+      expect(await avatarUrlOf(p.id)).toBe((up.body as { url: string }).url);
+      const path = avatarPath(p.id, 'webp');
+      expect(await avatarsOf(p.id)).toEqual([path]);
+
+      await pause(AVATAR_GAP_MS + 1000);
+      expect(await avatarRoute('DELETE', token)).toEqual({ status: 200, body: { url: DISCORD } });
+      expect(await avatarUrlOf(p.id)).toBe(DISCORD);
+      expect(await avatarsOf(p.id)).toEqual([]);
+      expect((await admin.storage.from('avatars').download(path)).error).not.toBeNull();
+    });
+
+    it('refused: a signed-in client sets no storage URL as its own avatar_url, whether of its own id, another player’s or another project’s host', async () => {
+      const a = await avatarPlayer();
+      const b = await throwaway();
+      await withProfile(a);
+      const c = asToken(await a.token());
+      // The client's grant itself works: a provider's picture is its to set.
+      expect((await c.from('profiles').update({ avatar_url: DISCORD }).eq('id', a.id)).error).toBeNull();
+      expect(await avatarUrlOf(a.id)).toBe(DISCORD);
+      const urls = [
+        ['its own id', storageAvatarUrl(url, a.id, 'webp', Date.now())],
+        ['another player’s id', storageAvatarUrl(url, b.id, 'webp', Date.now())],
+        ['another project’s host', storageAvatarUrl(otherProject, a.id, 'webp', Date.now())],
+      ] as const;
+      for (const [what, v] of urls) {
+        const { error } = await c.from('profiles').update({ avatar_url: v }).eq('id', a.id);
+        expect({ what, code: error?.code, message: error?.message }).toEqual({ what, ...GUARD });
+      }
+      expect(await avatarUrlOf(a.id)).toBe(DISCORD);
+    });
+
+    it('refused: a storage URL the player writes into their own auth metadata is copied neither by the sign-in path nor by the reset', async () => {
+      for (const [what, origin] of [['this project', url], ['another project', otherProject]] as const) {
+        const p = await avatarPlayer();
+        const planted = storageAvatarUrl(origin, p.id, 'webp', 1);
+        // user_metadata is the player's own to write.
+        expect((await p.client.auth.updateUser({ data: { avatar_url: planted } })).error).toBeNull();
+        expect((await admin.auth.admin.getUserById(p.id)).data.user?.user_metadata.avatar_url).toBe(planted);
+        // A new session carries it, as a provider's sign-in carries its picture.
+        const refreshed = await p.client.auth.refreshSession();
+        expect(refreshed.error).toBeNull();
+        expect(refreshed.data.session?.user.user_metadata.avatar_url).toBe(planted);
+
+        // The first row straight from the client, past the app: the trigger refuses it.
+        const h = freshHandle();
+        const direct = await asToken(await p.token()).from('profiles').insert({ id: p.id, handle: h, avatar_url: planted });
+        expect({ what, code: direct.error?.code, message: direct.error?.message }).toEqual({ what, ...GUARD });
+        expect(await avatarUrlOf(p.id)).toBeUndefined();
+        // The app's sign-in path (claimHandle copies the session's picture): no avatar.
+        expect(await p.backend.claimHandle(h)).toMatchObject({ ok: true, data: { avatarUrl: null } });
+        expect(await avatarUrlOf(p.id)).toBeNull();
+
+        // The reset reads the metadata with the service role: none, over a storage avatar of their own.
+        expect(await store.providerAvatar(p.id)).toBeNull();
+        expect(await store.setAvatarUrl(p.id, store.avatarPublicUrl(avatarPath(p.id, 'webp'), Date.now()))).toBe(true);
+        expect(await avatarRoute('DELETE', await p.token())).toEqual({ status: 200, body: { url: null } });
+        expect(await avatarUrlOf(p.id)).toBeNull();
+      }
+    });
+
+    it('the service role: a storage URL under another row’s id fails the check; under the row’s own id it is set, and a reset with no provider picture clears it', async () => {
+      const a = await avatarPlayer();
+      const b = await throwaway();
+      await withProfile(a);
+      const theirs = await admin.from('profiles').update({ avatar_url: storageAvatarUrl(url, b.id, 'webp', Date.now()) }).eq('id', a.id);
+      expect(theirs.error?.code).toBe('23514');
+      expect(theirs.error?.message).toContain('profiles_avatar_url_check');
+      expect(await avatarUrlOf(a.id)).toBeNull();
+
+      const own = storageAvatarUrl(url, a.id, 'jpg', Date.now());
+      const set = await admin.from('profiles').update({ avatar_url: own }).eq('id', a.id).select('avatar_url');
+      expect(set.error).toBeNull();
+      expect(set.data).toEqual([{ avatar_url: own }]);
+      expect(await avatarRoute('DELETE', await a.token())).toEqual({ status: 200, body: { url: null } });
+      expect(await avatarUrlOf(a.id)).toBeNull();
+    });
+
+    it('the avatars bucket refuses another type and past 64 KiB even for service_role; exactly 64 KiB of WebP and a JPEG are taken', async () => {
+      const { id } = await throwaway();
+      const bucket = admin.storage.from('avatars');
+      const webp = avatarPath(id, 'webp');
+      const jpg = avatarPath(id, 'jpg');
+      const refused: [string, Uint8Array, string][] = [
+        ['image/png', pngOf(256, 256), 'image/png'],
+        ['text/plain', new TextEncoder().encode('not an image'), 'text/plain'],
+        ['image/svg+xml', new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>'), 'image/svg+xml'],
+        ['a byte past 64 KiB', webpOf(256, 256, AVATAR_BYTES_MAX + 1), 'image/webp'],
+      ];
+      for (const [what, bytes, type] of refused) {
+        const { error } = await bucket.upload(webp, bytes, { contentType: type, upsert: true });
+        expect({ what, refused: error !== null }).toEqual({ what, refused: true });
+      }
+      expect(await avatarsOf(id)).toEqual([]);
+
+      expect((await bucket.upload(webp, webpOf(256, 256, AVATAR_BYTES_MAX), { contentType: 'image/webp', upsert: true })).error).toBeNull();
+      expect((await bucket.upload(jpg, AVATAR_JPEG, { contentType: 'image/jpeg', upsert: true })).error).toBeNull();
+      expect(await avatarsOf(id)).toEqual([jpg, webp].sort());
+      expect(await store.removeAvatars([webp, jpg])).toEqual([webp, jpg]);
+      expect(await avatarsOf(id)).toEqual([]);
     });
   });
 }
