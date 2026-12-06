@@ -4,7 +4,7 @@
 import type { ServerDeps, ServerStore } from '../../server/store';
 import type { RunRow, SubmitResult } from '../backend';
 import type { Board } from '../boards';
-import { avatarOfPath, isStorageAvatar, storageAvatarUrl } from '../avatarUpload';
+import { avatarOfPath, avatarPaths, storageAvatarPath, storageAvatarUrl } from '../avatarUpload';
 import type { BannerFile } from '../bannerUpload';
 import { ticketKey } from '../ticket';
 import { AVATAR_DAY_MAX, AVATAR_GAP_MS } from '../../server/avatar';
@@ -356,14 +356,20 @@ export class FakeServerStore implements ServerStore {
     return { avatars: page.map((path) => ({ path, at: avatars[path].at })), next };
   }
 
-  async avatarUrlsOf(userIds: readonly string[]): Promise<{ userId: string; url: string | null }[]> {
+  /** storageAvatarPath under FAKE_STORAGE_ORIGIN, for a player neither banned nor hidden. */
+  async avatarPathsOf(userIds: readonly string[]): Promise<{ userId: string; path: string | null }[]> {
     const ids = new Set(userIds);
-    return this.read().profiles.flatMap((p) => (ids.has(p.id) ? [{ userId: p.id, url: p.avatarUrl }] : []));
+    return this.read().profiles.flatMap((p) =>
+      ids.has(p.id) ? [{ userId: p.id, path: !p.banned && p.avatarHidden !== true ? storageAvatarPath(p.avatarUrl, FAKE_STORAGE_ORIGIN) : null }] : [],
+    );
   }
 
+  /** As hidden_avatar_owners (20261204000016_avatar_cleanup.sql): by the files in the bucket, whatever avatarUrl holds. */
   async hiddenAvatars(limit: number): Promise<string[]> {
-    return this.read()
-      .profiles.filter((p) => p.avatarUrl !== null && isStorageAvatar(p.avatarUrl, FAKE_STORAGE_ORIGIN) && (p.banned || p.avatarHidden === true))
+    const s = this.read();
+    const files = s.avatars ?? {};
+    return s.profiles
+      .filter((p) => (p.banned || p.avatarHidden === true) && avatarPaths(p.id).some((path) => Object.hasOwn(files, path)))
       .map((p) => p.id)
       .sort(cmp)
       .slice(0, Math.max(limit, 0));
@@ -372,8 +378,7 @@ export class FakeServerStore implements ServerStore {
   async clearAvatarUrls(userIds: readonly string[]): Promise<void> {
     const s = this.read();
     const ids = new Set(userIds);
-    const clear = (p: FakeState['profiles'][number]) => ids.has(p.id) && p.avatarUrl !== null && isStorageAvatar(p.avatarUrl, FAKE_STORAGE_ORIGIN);
-    this.write({ ...s, profiles: s.profiles.map((p) => (clear(p) ? { ...p, avatarUrl: null } : p)) });
+    this.write({ ...s, profiles: s.profiles.map((p) => (ids.has(p.id) ? { ...p, avatarUrl: null } : p)) });
   }
 }
 

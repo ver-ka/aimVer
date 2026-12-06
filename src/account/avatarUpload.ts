@@ -130,14 +130,30 @@ export function storageAvatarUrl(origin: string, userId: string, ext: AvatarExt,
  * of 1 to 15 digits with nothing after. False for no origin, and for an origin that does not parse.
  */
 export function isStorageAvatar(url: string, origin: string | null): boolean {
-  if (origin === null) return false;
+  return storageAvatarMatch(url, origin) !== null;
+}
+
+/**
+ * The bucket path (`<uuid>/avatar.<ext>`) of `url` when isStorageAvatar(url, origin), else null. Read
+ * from the raw string alone: the URL is never parsed, so one whose parsed path would be the bucket's
+ * (`..`, `%2e%2e`, `\` or a tab in it) names no file.
+ */
+export function storageAvatarPath(url: string | null, origin: string | null): string | null {
+  return url === null ? null : storageAvatarMatch(url, origin);
+}
+
+const STORAGE_TAIL = new RegExp(`^(${UUID}/avatar\\.(?:webp|jpg))\\?v=[0-9]{1,15}$`);
+
+/** isStorageAvatar's match: the path past the origin's bucket prefix, or null. */
+function storageAvatarMatch(url: string, origin: string | null): string | null {
+  if (origin === null) return null;
   let base: string;
   try {
     base = new URL(origin).origin;
   } catch {
-    return false;
+    return null;
   }
-  if (base === 'null') return false;
+  if (base === 'null') return null;
   const prefix = `${base}/storage/v1/object/public/${AVATAR_BUCKET}/`;
-  return url.startsWith(prefix) && new RegExp(`^${UUID}/avatar\\.(webp|jpg)\\?v=[0-9]{1,15}$`).test(url.slice(prefix.length));
+  return url.startsWith(prefix) ? (STORAGE_TAIL.exec(url.slice(prefix.length))?.[1] ?? null) : null;
 }

@@ -126,11 +126,18 @@ export interface ServerStore {
   setAvatarUrl(userId: string, url: string | null): Promise<boolean>;
   /** One page of the avatars bucket's objects whose path starts with `prefix`, as listLogs pages the logs bucket. */
   listAvatars(prefix: string, cursor: string | null, limit: number): Promise<{ avatars: { path: string; at: number }[]; next: string | null }>;
-  /** The avatar_url of each of `userIds` that has a profile. */
-  avatarUrlsOf(userIds: readonly string[]): Promise<{ userId: string; url: string | null }[]>;
-  /** Players whose avatar_url is a storage avatar and who are banned or whose avatar is hidden, `limit` at most. */
+  /**
+   * For each of `userIds` that has a profile, the bucket path its avatar_url names: storageAvatarPath
+   * under the project's own origin (an exact match of the raw URL), and only for a player neither
+   * banned nor hidden; null for anyone else.
+   */
+  avatarPathsOf(userIds: readonly string[]): Promise<{ userId: string; path: string | null }[]>;
+  /**
+   * Players who are banned or whose avatar is hidden and who have a file in the avatars bucket,
+   * whatever avatar_url holds (hidden_avatar_owners, 20261204000016_avatar_cleanup.sql), `limit` at most.
+   */
   hiddenAvatars(limit: number): Promise<string[]>;
-  /** Clears the avatar_url of these players where it is a storage avatar. */
+  /** Clears the avatar_url of these players, whatever it holds. */
   clearAvatarUrls(userIds: readonly string[]): Promise<void>;
 }
 

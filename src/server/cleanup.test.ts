@@ -359,6 +359,8 @@ describe('cleanupAvatars', () => {
   const P4 = '04444444-4444-4444-8444-444444444444';
   const F1 = 'f1111111-1111-4111-8111-111111111111';
   const DISCORD = 'https://cdn.discordapp.com/avatars/1/abc.png';
+  /** The report's crafted URL: written raw (a PATCH before 000015), its parsed path is `id`'s file in the bucket. */
+  const CRAFTED = (id: string) => `https://cdn.discordapp.com/storage/v1/object/public/x/../avatars/${id}/avatar.webp`;
   /** An avatar of `userId` stored at `ext`, written `ageMs` before `at`. */
   const avatar = (userId: string, ext: string, at: number, ageMs: number) => {
     const path = `${userId}/avatar.${ext}`;
@@ -386,17 +388,24 @@ describe('cleanupAvatars', () => {
     });
   const urlOf = (id: string) => state.profiles.find((p) => p.id === id)!.avatarUrl;
 
-  it('removes the files and clears the URL of every banned player with a storage avatar, whatever their shard, the same day', async () => {
+  it('removes the files and clears avatar_url of every banned or hidden player, whatever avatar_url holds', async () => {
     const at = dayOf('0', NOW);
+    const [B1, B2, B3, B4, H1] = ['1', '5', '9', 'c', 'e'].map((d) => `${d}1111111-1111-4111-8111-111111111111`);
+    // Banned players' URLs as rows from before 000015 may hold them, written straight into the state:
+    // their own storage avatar, the crafted URL whose parsed path is the bucket's, a provider picture, none.
+    profile(B1, 'webp', { banned: true });
+    profile(B2, null, { banned: true, avatarUrl: CRAFTED(B2) });
+    profile(B3, null, { banned: true, avatarUrl: DISCORD });
+    profile(B4, null, { banned: true });
+    // Hidden: the flag and no URL, as the hide script leaves it, with the file still there.
+    profile(H1, null, { avatarHidden: true });
     profile(P1, 'webp');
-    profile(F1, 'jpg', { banned: true });
-    // Banned, but showing a provider picture: nothing of theirs to remove, and the URL stays.
-    profile(P3, null, { banned: true, avatarUrl: DISCORD });
+    for (const id of [B1, B2, B3, B4, H1]) avatar(id, 'webp', at, 0);
     const kept = avatar(P1, 'webp', at, 0);
-    avatar(F1, 'jpg', at, 0);
-    expect(await cleanupAvatars(depsOver(fakeStore(), at), at)).toEqual({ removed: 1, failed: 0 });
+    expect(await cleanupAvatars(depsOver(fakeStore(), at), at)).toEqual({ removed: 5, failed: 0 });
     expect(Object.keys(state.avatars)).toEqual([kept]);
-    expect([urlOf(P1), urlOf(F1), urlOf(P3)]).toEqual([storageAvatarUrl(FAKE_STORAGE_ORIGIN, P1, 'webp', NOW), null, DISCORD]);
+    expect([B1, B2, B3, B4, H1].map(urlOf)).toEqual([null, null, null, null, null]);
+    expect(urlOf(P1)).toBe(storageAvatarUrl(FAKE_STORAGE_ORIGIN, P1, 'webp', NOW));
     // Done: they are not asked for again.
     const store = fakeStore();
     const hidden = vi.spyOn(store, 'hiddenAvatars');
@@ -404,17 +413,28 @@ describe('cleanupAvatars', () => {
     expect(hidden).toHaveBeenCalledTimes(1);
   });
 
-  it(`sweeps its shard for files no avatar_url names, once ${ORPHAN_AGE_MS / 60_000} minutes old: a hidden player's among them`, async () => {
+  it("the sweep keeps a file only for its shown player's own storage URL", async () => {
     const at = dayOf('0', NOW);
     profile(P1, 'webp');
-    profile(P2, null, { avatarHidden: true });
+    profile(P2, null, { avatarUrl: CRAFTED(P2) });
+    const kept = avatar(P1, 'webp', at, 2 * ORPHAN_AGE_MS);
+    const crafted = avatar(P2, 'webp', at, 2 * ORPHAN_AGE_MS);
+    expect(await cleanupAvatars(depsOver(fakeStore(), at), at)).toEqual({ removed: 1, failed: 0 });
+    expect(Object.keys(state.avatars)).toEqual([kept]);
+    expect(state.avatars[crafted]).toBeUndefined();
+  });
+
+  it(`sweeps its shard for files no shown player's own storage URL names, once ${ORPHAN_AGE_MS / 60_000} minutes old`, async () => {
+    const at = dayOf('0', NOW);
+    profile(P1, 'webp');
+    profile(P2, null);
     profile(P3, null, { avatarUrl: DISCORD });
     profile(P4, 'webp');
     const kept = avatar(P1, 'webp', at, 2 * ORPHAN_AGE_MS);
     // Another extension than the URL's: left by an upload whose removal failed.
     const stale = avatar(P1, 'jpg', at, 2 * ORPHAN_AGE_MS);
-    // Hidden (the URL cleared, a removal that failed); a provider picture; no profile at all.
-    const hidden = avatar(P2, 'webp', at, ORPHAN_AGE_MS + 1);
+    // No URL (an upload whose URL was never set); a provider picture; no profile at all.
+    const unnamed = avatar(P2, 'webp', at, ORPHAN_AGE_MS + 1);
     const provider = avatar(P3, 'jpg', at, 2 * ORPHAN_AGE_MS);
     const noProfile = avatar('05555555-5555-4555-8555-555555555555', 'webp', at, 2 * ORPHAN_AGE_MS);
     // Not yet old: an upload about to set its URL.
@@ -426,7 +446,7 @@ describe('cleanupAvatars', () => {
 
     expect(await cleanupAvatars(depsOver(fakeStore(), at), at)).toEqual({ removed: 4, failed: 0 });
     expect(Object.keys(state.avatars).sort()).toEqual([kept, young, otherShard, `${P2}/x.webp`, `${P2}/avatar.png`].sort());
-    for (const p of [stale, hidden, provider, noProfile]) expect(state.avatars[p]).toBeUndefined();
+    for (const p of [stale, unnamed, provider, noProfile]) expect(state.avatars[p]).toBeUndefined();
     expect(urlOf(P1)).toBe(storageAvatarUrl(FAKE_STORAGE_ORIGIN, P1, 'webp', NOW));
 
     expect(await cleanupAvatars(depsOver(fakeStore(), dayOf('f', at)), dayOf('f', at))).toEqual({ removed: 1, failed: 0 });

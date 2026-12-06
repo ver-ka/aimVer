@@ -496,33 +496,45 @@ describe('supabase server store', () => {
     expect(await store.setAvatarUrl(ME, null)).toBe(false);
   });
 
-  it('avatarUrlsOf reads avatar_url 100 ids at a time; hiddenAvatars and clearAvatarUrls touch only storage avatars', async () => {
+  it("avatarPathsOf reads avatar_url and the flags 100 ids at a time, a path only for a shown player's own storage avatar; hiddenAvatars is hidden_avatar_owners; clearAvatarUrls clears whatever avatar_url holds", async () => {
     const ids = Array.from({ length: 150 }, (_, i) => `${String(i).padStart(8, '0')}-1111-4111-8111-111111111111`);
+    const own = (id: string) => `${URL_}/storage/v1/object/public/avatars/${id}/avatar.webp?v=1`;
+    /** Each row by its place among the ids: a shown player's own storage avatar, then the ones that name no file. */
+    const rowOf = (id: string, i: number) =>
+      [
+        { id, avatar_url: own(id), banned: false, avatar_hidden: false },
+        { id, avatar_url: own(id), banned: true, avatar_hidden: false },
+        { id, avatar_url: `https://cdn.discordapp.com/storage/v1/object/public/x/../avatars/${id}/avatar.webp`, banned: false, avatar_hidden: false },
+        { id, avatar_url: own(id).replace('test', 'tsrqponmlkjihgfedcba'), banned: false, avatar_hidden: false },
+        { id, avatar_url: null, banned: false, avatar_hidden: true },
+      ][i % 5];
     const { store, sent } = rig((s) => {
       if (s.method === 'PATCH') return { status: 204 };
-      if (s.url.searchParams.get('or')) return { status: 200, body: [{ id: ids[3] }, { id: 7 }] };
+      if (s.url.pathname === '/rest/v1/rpc/hidden_avatar_owners') return { status: 200, body: [ids[3], 7] };
       const asked = s.url.searchParams.get('id')!.slice(4, -1).split(',');
-      return { status: 200, body: asked.map((id, i) => ({ id, avatar_url: i % 2 === 0 ? `u${id}` : null })) };
+      return { status: 200, body: asked.map((id) => rowOf(id, ids.indexOf(id))) };
     });
-    const got = await store.avatarUrlsOf([...ids, 'nope', ids[0]]);
+    const got = await store.avatarPathsOf([...ids, 'nope', ids[0]]);
     expect(got).toHaveLength(150);
-    expect(got[0]).toEqual({ userId: ids[0], url: `u${ids[0]}` });
-    expect(got[1]).toEqual({ userId: ids[1], url: null });
+    expect(got.slice(0, 6)).toEqual([
+      { userId: ids[0], path: `${ids[0]}/avatar.webp` },
+      { userId: ids[1], path: null },
+      { userId: ids[2], path: null },
+      { userId: ids[3], path: null },
+      { userId: ids[4], path: null },
+      { userId: ids[5], path: `${ids[5]}/avatar.webp` },
+    ]);
+    expect(got.filter((x) => x.path !== null)).toHaveLength(30);
     expect(sent.map((s) => [s.url.searchParams.get('select'), s.url.searchParams.get('id')!.split(',').length])).toEqual([
-      ['id,avatar_url', 100],
-      ['id,avatar_url', 50],
+      ['id,avatar_url,banned,avatar_hidden', 100],
+      ['id,avatar_url,banned,avatar_hidden', 50],
     ]);
     expect(await store.hiddenAvatars(500)).toEqual([ids[3]]);
-    expect([sent[2].url.searchParams.get('or'), sent[2].url.searchParams.get('avatar_url'), sent[2].url.searchParams.get('limit'), sent[2].url.searchParams.get('order')]).toEqual([
-      '(banned.is.true,avatar_hidden.is.true)',
-      'like.*/storage/v1/object/public/avatars/*',
-      '500',
-      'id.asc',
-    ]);
+    expect([sent[2].method, sent[2].url.pathname, json(sent[2])]).toEqual(['POST', '/rest/v1/rpc/hidden_avatar_owners', { p_limit: 500 }]);
     await store.clearAvatarUrls(ids.slice(0, 120));
     expect(sent.slice(3).map((s) => [s.method, s.url.searchParams.get('id')!.split(',').length, s.url.searchParams.get('avatar_url'), json(s)])).toEqual([
-      ['PATCH', 100, 'like.*/storage/v1/object/public/avatars/*', { avatar_url: null }],
-      ['PATCH', 20, 'like.*/storage/v1/object/public/avatars/*', { avatar_url: null }],
+      ['PATCH', 100, null, { avatar_url: null }],
+      ['PATCH', 20, null, { avatar_url: null }],
     ]);
   });
 });

@@ -1,8 +1,9 @@
 // 20261204000013_avatars.sql: the avatars bucket, a storage avatar only the service role writes for
 // its own row, the moderation flag, and avatar_claim. 20261204000015_avatars_own.sql: a provider's
 // picture is stored as none, clients no longer update avatar_url, and the public reads show only the
-// player's own storage avatar (avatar_shown); supabase/pending/avatars_final.sql, the step after the
-// conversion window.
+// player's own storage avatar (avatar_shown); 20261204000016_avatar_cleanup.sql: hidden_avatar_owners,
+// the cleanup's list of banned or hidden players by their files; supabase/pending/avatars_final.sql,
+// the step after the conversion window.
 
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -271,6 +272,32 @@ describe('avatars', () => {
        from pg_proc p where p.oid = 'private.avatar_guard()'::regprocedure`,
     );
     expect(fn).toEqual({ config: ['search_path=""'], definer: false, anon: false, auth: false });
+  });
+
+  it('hidden_avatar_owners lists banned or hidden players with a file, whatever avatar_url holds', async () => {
+    const [banned, hidden, shown, bare] = [u1, u2, await db.addUser(), await db.addUser()];
+    for (const [uid, handle] of [[banned, 'banned_one'], [hidden, 'hidden_one'], [shown, 'shown_one'], [bare, 'bare_one']]) await profile(uid, handle);
+    await db.sql(`update public.profiles set banned = true where id = any($1)`, [[banned, bare]]);
+    await db.sql(`update public.profiles set avatar_hidden = true where id = $1`, [hidden]);
+    await setAvatar(SERVICE, shown, url(shown));
+    // The banned player's file is there with no avatar_url naming it; the other banned player has no file.
+    for (const name of [`${banned}/avatar.webp`, `${hidden}/avatar.jpg`, `${shown}/avatar.webp`, 'junk/avatar.webp']) {
+      await db.sql(`insert into storage.objects (bucket_id, name) values ('avatars', $1)`, [name]);
+    }
+    expect(await avatarOf(banned)).toBe(null);
+    const owners = async (limit: number) =>
+      (await db.as(SERVICE, (q) => q<{ id: string }>(`select id::text from public.hidden_avatar_owners($1) as id`, [limit]))).map((r) => r.id);
+    expect(await owners(500)).toEqual([banned, hidden].sort());
+    expect(await owners(1)).toEqual([[banned, hidden].sort()[0]]);
+    for (const who of [user(u1), ANON]) {
+      await expect(db.as(who, (q) => q(`select public.hidden_avatar_owners(500)`)), who.role).rejects.toMatchObject({ code: '42501' });
+    }
+    const [fn] = await db.sql(
+      `select proconfig as config, prosecdef as definer, provolatile as volatile,
+              has_function_privilege('service_role', p.oid, 'execute') as service
+       from pg_proc p where p.oid = 'public.hidden_avatar_owners(integer)'::regprocedure`,
+    );
+    expect(fn).toEqual({ config: ['search_path=""'], definer: true, volatile: 's', service: true });
   });
 });
 

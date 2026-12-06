@@ -4,6 +4,7 @@
 // secret key.
 
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { AVATAR_BYTES_MAX, AVATAR_SIDE, isStorageAvatar } from '../account/avatarUpload';
 import { reaching, timed } from '../account/supabase/map';
 import type { Backend, ProfileInitial } from '../account/backend';
 import type { BannerId } from '../account/banners';
@@ -54,6 +55,21 @@ export function publicDb(): SupabaseClient | null {
     client = { url, key, db };
   }
   return client.db;
+}
+
+/**
+ * The origin this project's storage avatars are written under (NEXT_PUBLIC_SUPABASE_URL's) while the
+ * public reads are Supabase's (the publishable key and its URL set, as publicDb); null otherwise: the
+ * fake's reads give its avatars as `data:` URLs.
+ */
+export function ogStorageOrigin(): string | null {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  if (!url || !process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY) return null;
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
 }
 
 /** The public reads: Supabase with the publishable key, or keyless outside production the fake's fixture; null otherwise. */
@@ -117,7 +133,7 @@ export async function loadOgData(handle: string): Promise<OgData | null> {
 
 export interface RunOgData {
   handle: string;
-  /** The player's avatar as public_run gives it (already held to the allowed hosts), or null. */
+  /** The player's avatar as public_run gives it (their own storage avatar; the fake's reads give a `data:` URL), or null. */
   avatarUrl: string | null;
   drill: DrillId;
   durationMs: number;
@@ -162,13 +178,21 @@ export async function loadRunOgData(userId: string, runId: string): Promise<RunO
 
 /** An avatar's longest wait: the card draws the initial instead. */
 const AVATAR_TIMEOUT_MS = 2000;
-/** An avatar's largest size, 256 KiB. */
-const AVATAR_MAX_BYTES = 262_144;
+/** An avatar's largest size: what the bucket stores at most (the upload rule's 64 KiB). */
+const AVATAR_MAX_BYTES = AVATAR_BYTES_MAX;
 /**
- * An avatar's largest side, as its header declares it. The byte cap bounds the file, not the picture:
- * a small file can declare 30000 x 30000 px, which takes the card seconds of CPU to draw.
+ * An avatar's largest side, as its header declares it: what the upload rule stores (256 px). The byte
+ * cap bounds the file, not the picture: a small file can declare 30000 x 30000 px, which takes the card
+ * seconds of CPU to draw.
  */
-const AVATAR_MAX_PX = 1024;
+const AVATAR_MAX_PX = AVATAR_SIDE;
+/**
+ * A JPEG's most scans. libjpeg's progressive scripts use 10 (colour) or 6 (grey), and this leaves room
+ * for tuned encoders. A decoder walks every block a scan covers, however few bytes the scan holds, so a
+ * file of thousands of tiny scans (about 5,000 fit in 64 KiB) costs the card thousands of passes over
+ * the picture.
+ */
+export const JPEG_SCANS_MAX = 32;
 /** The fake's stored avatar, as its reads give it: the type and the base64 bytes. */
 const DATA_AVATAR = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/;
 
@@ -190,11 +214,16 @@ function pngSize(b: Uint8Array): PictureSize | null {
 }
 
 /**
- * JPEG: the markers walked from SOI to the frame header, baseline (SOF0) or progressive (SOF2). Any
- * other frame type, or a scan, an end or bytes out of step before one, reads as no size.
+ * JPEG: the markers walked from SOI through one frame header, baseline (SOF0) or progressive (SOF2),
+ * and on to EOI, counting the scans: its size, or null past JPEG_SCANS_MAX scans or with no EOI. Each
+ * scan's entropy-coded data is skipped up to the next marker: a stuffed `FF 00`, a restart marker
+ * (RST0-7) and fill bytes are its data, not markers. Any other frame type, a second frame header,
+ * another SOI, a scan or an end before the frame header, or bytes out of step, read as no size.
  */
-function jpegSize(b: Uint8Array): PictureSize | null {
+export function jpegSize(b: Uint8Array): PictureSize | null {
   if (b[0] !== 0xff || b[1] !== 0xd8) return null;
+  let size: PictureSize | null = null;
+  let scans = 0;
   let i = 2;
   while (i + 1 < b.length) {
     if (b[i] !== 0xff) return null;
@@ -202,16 +231,34 @@ function jpegSize(b: Uint8Array): PictureSize | null {
     // A fill byte, then markers that carry no length (TEM, RST0-7).
     if (m === 0xff) i += 1;
     else if (m === 0x01 || (m >= 0xd0 && m <= 0xd7)) i += 2;
-    // The frame header: its length, the sample precision, then the height and the width.
-    else if (m === 0xc0 || m === 0xc2) return i + 8 < b.length ? { width: be16(b, i + 7), height: be16(b, i + 5) } : null;
-    // The other frame types (all of C0-CF but the tables C4, C8 and CC), another SOI, the scan or the end.
-    else if ((m >= 0xc1 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) || m === 0xd8 || m === 0xd9 || m === 0xda) return null;
+    // The end: the size once a frame header was read.
+    else if (m === 0xd9) return size;
+    // The other frame types (all of C0-CF but SOF0, SOF2 and the tables C4, C8 and CC), another SOI.
+    else if ((m >= 0xc1 && m <= 0xcf && m !== 0xc2 && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) || m === 0xd8) return null;
     else {
       if (i + 3 >= b.length || be16(b, i + 2) < 2) return null;
+      if (m === 0xc0 || m === 0xc2) {
+        // The one frame header: its length, the sample precision, then the height and the width.
+        if (size !== null || i + 8 >= b.length) return null;
+        size = { width: be16(b, i + 7), height: be16(b, i + 5) };
+      }
+      const scan = m === 0xda;
+      if (scan) {
+        scans += 1;
+        if (size === null || scans > JPEG_SCANS_MAX) return null;
+      }
       i += 2 + be16(b, i + 2);
+      // A scan's header is followed by its entropy-coded data, up to the next marker.
+      if (scan) while (i + 1 < b.length && !segmentMarker(b, i)) i += 1;
     }
   }
   return null;
+}
+
+/** Whether `b` at `at` is a marker that ends entropy-coded data: FF, then anything but 00 (stuffing), FF (fill) or RST0-7. */
+function segmentMarker(b: Uint8Array, at: number): boolean {
+  const m = b[at + 1];
+  return b[at] === 0xff && m !== 0x00 && m !== 0xff && (m < 0xd0 || m > 0xd7);
 }
 
 /** WebP: `RIFF`, a size, `WEBP`, then the first chunk's canvas: lossy (VP8), lossless (VP8L) or extended (VP8X). */
@@ -267,7 +314,7 @@ async function bodyUpTo(res: Response, max: number): Promise<Uint8Array | null> 
 }
 
 async function fetchAvatar(url: string, signal: AbortSignal): Promise<string | null> {
-  // No redirects: an allowed host's answer only, never wherever it points.
+  // No redirects: the project's storage answer only, never wherever it points.
   const res = await fetch(url, { signal, redirect: 'error', headers: { accept: 'image/png, image/jpeg, image/webp' } });
   if (!res.ok) return null;
   const type = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
@@ -278,25 +325,21 @@ async function fetchAvatar(url: string, signal: AbortSignal): Promise<string | n
 }
 
 /**
- * The avatar as a data URI a card can draw: an https URL fetched (within AVATAR_TIMEOUT_MS, at most
- * AVATAR_MAX_BYTES), or the fake's `data:image/(png|jpeg|webp);base64,…` URL as it is. Either way the
- * bytes must be the PNG, JPEG or WebP their type names, with a header that declares at most
- * AVATAR_MAX_PX a side. Anything else, and any failure, is null: the card then draws the handle's
- * initial. Never rejects.
+ * The avatar as a data URI a card can draw: this project's own storage avatar fetched, only when the
+ * raw URL is exactly one under `storageOrigin` (isStorageAvatar; ogStorageOrigin) and https (within
+ * AVATAR_TIMEOUT_MS, at most AVATAR_MAX_BYTES), or the fake's `data:image/(png|jpeg|webp);base64,…` URL
+ * as it is. No other URL is ever fetched: never one a player chose. Either way the bytes must be the
+ * PNG, JPEG or WebP their type names, with a header that declares at most AVATAR_MAX_PX a side (and a
+ * JPEG at most JPEG_SCANS_MAX scans, ended). Anything else, and any failure, is null: the card then
+ * draws the handle's initial. Never rejects.
  */
-export async function avatarSrc(url: string | null): Promise<string | null> {
+export async function avatarSrc(url: string | null, storageOrigin: string | null): Promise<string | null> {
   if (url === null) return null;
   if (url.startsWith('data:')) {
     const m = DATA_AVATAR.exec(url);
     return m !== null && drawable(m[1], Buffer.from(m[2], 'base64')) ? url : null;
   }
-  let u: URL;
-  try {
-    u = new URL(url);
-  } catch {
-    return null;
-  }
-  if (u.protocol !== 'https:') return null;
+  if (!isStorageAvatar(url, storageOrigin) || !url.startsWith('https://')) return null;
   const ctl = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   // Given up at the limit even if the fetch ignores its signal.
@@ -307,7 +350,7 @@ export async function avatarSrc(url: string | null): Promise<string | null> {
     }, AVATAR_TIMEOUT_MS);
   });
   try {
-    return await Promise.race([fetchAvatar(u.href, ctl.signal).catch(() => null), late]);
+    return await Promise.race([fetchAvatar(url, ctl.signal).catch(() => null), late]);
   } finally {
     clearTimeout(timer);
     // An early return leaves the body unread; aborting after completion is harmless.

@@ -11,6 +11,7 @@ import {
   checkAvatar,
   isStorageAvatar,
   squareCrop,
+  storageAvatarPath,
   storageAvatarUrl,
 } from './avatarUpload';
 import { apngOf, encodesTo, jpegOf, pngOf, webpOf, webpXOf } from './testing';
@@ -186,5 +187,30 @@ describe('storageAvatarUrl and isStorageAvatar', () => {
     ]) {
       expect(isStorageAvatar(url, ORIGIN), url).toBe(false);
     }
+  });
+
+  it('storageAvatarPath takes only the exact raw URL', () => {
+    expect(storageAvatarPath(`${ORIGIN}/storage/v1/object/public/avatars/${UID}/avatar.webp?v=1`, ORIGIN)).toBe(`${UID}/avatar.webp`);
+    expect(storageAvatarPath(storageAvatarUrl(ORIGIN, UID, 'jpg', 1764849600123), ORIGIN)).toBe(`${UID}/avatar.jpg`);
+    // The report's crafted URLs: each one's parsed path is the bucket's, and none is taken.
+    const crafted = [
+      `https://cdn.discordapp.com/storage/v1/object/public/x/../avatars/${UID}/avatar.webp`,
+      `https://cdn.discordapp.com/storage/v1/object/public/x/%2e%2e/avatars/${UID}/avatar.webp`,
+      `https://cdn.discordapp.com/storage/v1/object/public/x\\..\\avatars/${UID}/avatar.webp`,
+      `https://cdn.discordapp.com/storage/v1/object/public/x/.\t./avatars/${UID}/avatar.webp`,
+    ];
+    for (const url of crafted) expect(new URL(url).pathname, url).toBe(`/storage/v1/object/public/avatars/${UID}/avatar.webp`);
+    for (const url of [
+      ...crafted,
+      `${ORIGIN}/storage/v1/object/public/x/../avatars/${UID}/avatar.webp?v=1`,
+      `https://tsrqponmlkjihgfedcba.supabase.co/storage/v1/object/public/avatars/${UID}/avatar.webp?v=1`,
+      `${ORIGIN}/storage/v1/object/public/avatars/${UID}/avatar.webp`,
+      `${ORIGIN}/storage/v1/object/public/avatars/${UID}/avatar.webp?v=1&x=2`,
+      `${ORIGIN}/storage/v1/object/public/avatars/${UID.toUpperCase()}/avatar.webp?v=1`,
+      null,
+    ]) {
+      expect(storageAvatarPath(url, ORIGIN), String(url)).toBeNull();
+    }
+    expect(storageAvatarPath(`${ORIGIN}/storage/v1/object/public/avatars/${UID}/avatar.webp?v=1`, null)).toBeNull();
   });
 });

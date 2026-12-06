@@ -1,6 +1,6 @@
 import { crc32, deflateSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
-import type { RunOgData } from '../../../../server/og';
+import { avatarSrc, type RunOgData } from '../../../../server/og';
 import { CARD_CACHE, WORDMARK_CACHE } from '../../../og/ice';
 import Image from './opengraph-image';
 
@@ -16,10 +16,15 @@ const params = Promise.resolve({ user: '11111111-1111-4111-8111-111111111111', i
 const DATA: RunOgData = { handle: 'demo', avatarUrl: null, drill: 'gridshot', durationMs: 30000, score: 41250, accuracy: 0.934, rank: { rank: 2, total: 400 } };
 /** A 1 x 1 PNG. */
 const PIXEL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
-/** A JPEG whose header reads (SOI, then a 16 x 16 baseline frame header), then nothing a decoder can read. */
+/**
+ * A JPEG whose markers read (SOI, a 16 x 16 baseline frame header, one scan's header, EOI), with nothing
+ * a decoder can read as its scan's data.
+ */
 const BROKEN = `data:image/jpeg;base64,${Buffer.concat([
   Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, 0, 16, 0, 16, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]),
+  Buffer.from([0xff, 0xda, 0, 8, 1, 1, 0, 0, 63, 0]),
   Buffer.from('not a picture at all'),
+  Buffer.from([0xff, 0xd9]),
 ]).toString('base64')}`;
 /** A whole grey PNG, `w` x `h` px: one that draws, its size aside. */
 function greyPng(w: number, h: number): string {
@@ -58,16 +63,18 @@ describe('the run share image', () => {
     expect(pictured.cache).toBe(CARD_CACHE);
     expect(pictured.png.equals(initial.png)).toBe(false);
 
+    // Its markers pass the avatar's own checks, so it reaches the renderer, which cannot read it.
+    expect(await avatarSrc(BROKEN, null)).toBe(BROKEN);
     const broken = await drawn({ ...DATA, avatarUrl: BROKEN });
     expect(broken).toMatchObject({ cache: CARD_CACHE, type: 'image/png' });
     expect(broken.png.equals(initial.png)).toBe(true);
   });
 
-  it('an avatar over 1024 px a side is never drawn: the initial instead', async () => {
+  it('an avatar over 256 px a side is never drawn: the initial instead', async () => {
     const initial = await drawn(DATA);
     // At the limit the picture draws; one pixel past it, the card is the initial's.
-    expect((await drawn({ ...DATA, avatarUrl: greyPng(1024, 1) })).png.equals(initial.png)).toBe(false);
-    const over = await drawn({ ...DATA, avatarUrl: greyPng(1025, 1) });
+    expect((await drawn({ ...DATA, avatarUrl: greyPng(256, 1) })).png.equals(initial.png)).toBe(false);
+    const over = await drawn({ ...DATA, avatarUrl: greyPng(257, 1) });
     expect(over).toMatchObject({ cache: CARD_CACHE, type: 'image/png' });
     expect(over.png.equals(initial.png)).toBe(true);
   });

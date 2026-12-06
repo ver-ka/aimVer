@@ -1,6 +1,6 @@
 import { ImageResponse } from 'next/og';
 import type { ReactElement } from 'react';
-import { avatarSrc, loadRunOgData } from '../../../../server/og';
+import { avatarSrc, loadRunOgData, ogStorageOrigin } from '../../../../server/og';
 import { CARD_CACHE, ICE, IceFrame, IceWordmark, OG_SIZE, WORDMARK_CACHE } from '../../../og/ice';
 import { OG_PAD } from '../../../og/frame';
 import { drillColour, rankColour, splitFigure } from '../../../og/parts';
@@ -104,7 +104,8 @@ export default async function Image({ params }: { params: Promise<{ user: string
   const data = await loadRunOgData(user, id);
   if (data === null) return new ImageResponse(<IceWordmark />, { ...OG_SIZE, headers: { 'cache-control': WORDMARK_CACHE } });
   const m = runOgModel(data);
-  const avatar = await avatarSrc(data.avatarUrl);
+  // Only this project's own storage avatar is fetched (or the fake's data: URL taken), never another URL.
+  const avatar = await avatarSrc(data.avatarUrl, ogStorageOrigin());
   // An avatar that will not draw: the card again with the initial.
   const png = await drawn(<Card m={m} avatar={avatar} />).catch((e: unknown) => {
     if (avatar === null) throw e;

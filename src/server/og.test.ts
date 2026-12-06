@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Board } from '../account/boards';
 import { FIXTURE_NOW, fixtureState } from '../account/fake/fixtures';
 import { counted, ranked } from '../account/fake/state';
-import { avatarSrc, loadOgData, loadRunOgData, memoized } from './og';
+import { JPEG_SCANS_MAX, avatarSrc, jpegSize, loadOgData, loadRunOgData, memoized, ogStorageOrigin } from './og';
 
 // Keyless, outside production: the share card reads the fake's fixture (pre-flight N14).
 
@@ -275,10 +275,25 @@ const ascii = (s: string) => [...s].map((c) => c.charCodeAt(0));
 function png(w: number, h: number): Uint8Array {
   return new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...bytesBE(13, 4), ...ascii('IHDR'), ...bytesBE(w, 4), ...bytesBE(h, 4), 8, 6, 0, 0, 0, 0, 0, 0, 0]);
 }
-/** A JPEG: SOI, a JFIF segment, then a frame header of type `sof` (SOF0 baseline unless given). */
+/** A scan: its SOS header (one component, the whole spectrum), then two bytes of entropy-coded data. */
+const SCAN = [0xff, 0xda, 0, 8, 1, 1, 0, 0, 63, 0, 0x12, 0x34];
+/** A JPEG: SOI, a JFIF segment, a frame header of type `sof` (SOF0 baseline unless given), then one scan and EOI. */
 function jpeg(w: number, h: number, sof = 0xc0): Uint8Array {
   const jfif = [0xff, 0xe0, 0, 16, ...ascii('JFIF'), 0, 1, 1, 0, 0, 1, 0, 1, 0, 0];
-  return new Uint8Array([0xff, 0xd8, ...jfif, 0xff, sof, 0, 17, 8, ...bytesBE(h, 2), ...bytesBE(w, 2), 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]);
+  const frame = [0xff, sof, 0, 17, 8, ...bytesBE(h, 2), ...bytesBE(w, 2), 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1];
+  return new Uint8Array([0xff, 0xd8, ...jfif, ...frame, ...SCAN, 0xff, 0xd9]);
+}
+/**
+ * A JPEG of `n` scans, each `scan`: SOI, a 256 x 256 frame header of type `sof` (SOF2, progressive,
+ * unless given), the scans, then EOI unless `eoi` is false.
+ */
+function scanned(n: number, { sof = 0xc2, scan = SCAN, eoi = true }: { sof?: number; scan?: readonly number[]; eoi?: boolean } = {}): Uint8Array {
+  const head = [0xff, 0xd8, 0xff, sof, 0, 11, 8, ...bytesBE(256, 2), ...bytesBE(256, 2), 1, 1, 0x11, 0];
+  const out = new Uint8Array(head.length + n * scan.length + (eoi ? 2 : 0));
+  out.set(head);
+  for (let k = 0; k < n; k++) out.set(scan, head.length + k * scan.length);
+  if (eoi) out.set([0xff, 0xd9], out.length - 2);
+  return out;
 }
 /** A WebP: RIFF, WEBP, then one chunk. */
 function webp(chunk: 'VP8 ' | 'VP8L' | 'VP8X', data: number[]): Uint8Array {
@@ -292,7 +307,10 @@ const dataUrl = (type: string, b: Uint8Array) => `data:${type};base64,${Buffer.f
 
 describe('avatarSrc', () => {
   const PNG = png(256, 256);
-  const AT = 'https://cdn.discordapp.com/avatars/1/a.png';
+  const ORIGIN = 'https://abcdefghijklmnopqrst.supabase.co';
+  const ID = '0b8f1c2e-1d2a-4c3b-9e8f-0123456789ab';
+  /** This project's storage avatar: the one kind of URL a card fetches. */
+  const AT = `${ORIGIN}/storage/v1/object/public/avatars/${ID}/avatar.webp?v=1`;
 
   function answer(body: BodyInit | Uint8Array, type: string) {
     // A copy of a view's bytes is a body on its own buffer.
@@ -311,40 +329,64 @@ describe('avatarSrc', () => {
     vi.useRealTimers();
   });
 
+  it("avatarSrc fetches only this project's storage avatars", async () => {
+    const fetch = answer(PNG, 'image/png');
+    for (const url of [
+      'https://cdn.discordapp.com/avatars/412345678901234567/ab12.png',
+      // The report's crafted URL: its parsed path is the bucket's, its raw string is not this project's.
+      `https://cdn.discordapp.com/storage/v1/object/public/x/../avatars/${ID}/avatar.webp`,
+      `https://tsrqponmlkjihgfedcba.supabase.co/storage/v1/object/public/avatars/${ID}/avatar.webp?v=1`,
+    ]) {
+      expect(await avatarSrc(url, ORIGIN), url).toBeNull();
+    }
+    expect(fetch).not.toHaveBeenCalled();
+    expect(await avatarSrc(AT, ORIGIN)).toBe(dataUrl('image/png', PNG));
+    expect(fetch.mock.calls.map((c) => c[0])).toEqual([AT]);
+    // The fake's reads (no storage origin): its data: URL alone.
+    fetch.mockClear();
+    expect(await avatarSrc(AT, null)).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+    const fake = dataUrl('image/webp', vp8l(256, 256));
+    expect(await avatarSrc(fake, null)).toBe(fake);
+  });
+
   it('a PNG answer becomes a data URI', async () => {
     const fetch = answer(PNG, 'image/png');
-    expect(await avatarSrc(AT)).toBe(`data:image/png;base64,${Buffer.from(PNG).toString('base64')}`);
+    expect(await avatarSrc(AT, ORIGIN)).toBe(`data:image/png;base64,${Buffer.from(PNG).toString('base64')}`);
     expect(fetch.mock.calls[0][0]).toBe(AT);
   });
 
-  it('a page, a picture past 256 KiB, a refused answer, and plain http are null', async () => {
+  it('a page, a picture past 64 KiB, a refused answer, and plain http are null', async () => {
     answer('<html></html>', 'text/html');
-    expect(await avatarSrc(AT)).toBeNull();
-    const big = new Uint8Array(262_145);
+    expect(await avatarSrc(AT, ORIGIN)).toBeNull();
+    const big = new Uint8Array(65_537);
     big.set(PNG);
     answer(big, 'image/png');
-    expect(await avatarSrc(AT)).toBeNull();
+    expect(await avatarSrc(AT, ORIGIN)).toBeNull();
     // Exactly the limit passes.
-    answer(big.subarray(0, 262_144), 'image/png');
-    expect(await avatarSrc(AT)).toMatch(/^data:image\/png;base64,/);
+    answer(big.subarray(0, 65_536), 'image/png');
+    expect(await avatarSrc(AT, ORIGIN)).toMatch(/^data:image\/png;base64,/);
     // Bytes that are not the picture the answer names.
     answer(PNG, 'image/jpeg');
-    expect(await avatarSrc(AT)).toBeNull();
+    expect(await avatarSrc(AT, ORIGIN)).toBeNull();
     vi.stubGlobal('fetch', vi.fn(async () => new Response('gone', { status: 404, headers: { 'content-type': 'image/png' } })));
-    expect(await avatarSrc(AT)).toBeNull();
+    expect(await avatarSrc(AT, ORIGIN)).toBeNull();
     vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('fetch failed'))));
-    expect(await avatarSrc(AT)).toBeNull();
+    expect(await avatarSrc(AT, ORIGIN)).toBeNull();
     const fetch = answer(PNG, 'image/png');
-    expect(await avatarSrc('http://cdn.discordapp.com/avatars/1/a.png')).toBeNull();
-    expect(await avatarSrc(null)).toBeNull();
-    expect(await avatarSrc('not a url')).toBeNull();
+    expect(await avatarSrc(AT.replace('https:', 'http:'), ORIGIN)).toBeNull();
+    // Even under a storage origin of plain http (a local project), https alone is fetched.
+    const local = 'http://127.0.0.1:54321';
+    expect(await avatarSrc(AT.replace(ORIGIN, local), local)).toBeNull();
+    expect(await avatarSrc(null, ORIGIN)).toBeNull();
+    expect(await avatarSrc('not a url', ORIGIN)).toBeNull();
     expect(fetch).not.toHaveBeenCalled();
   });
 
   it("the fake's data: URL as it is; any other data: URL null", async () => {
     const fetch = answer(PNG, 'image/png');
     const fake = dataUrl('image/webp', vp8l(256, 256));
-    expect(await avatarSrc(fake)).toBe(fake);
+    expect(await avatarSrc(fake, ORIGIN)).toBe(fake);
     for (const bad of [
       'data:text/html,<b>x</b>',
       'data:image/svg+xml;base64,AAAA',
@@ -354,35 +396,36 @@ describe('avatarSrc', () => {
       'data:image/webp;base64,AAAA',
       dataUrl('image/jpeg', PNG),
     ]) {
-      expect(await avatarSrc(bad), bad).toBeNull();
+      expect(await avatarSrc(bad, ORIGIN), bad).toBeNull();
     }
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it('a picture whose header declares more than 1024 px a side is refused; 1024 x 1024 draws', async () => {
+  it('a picture whose header declares more than 256 px a side is refused; 256 x 256 draws', async () => {
     const cases: [string, string, Uint8Array, boolean][] = [
       ['png 30000 x 30000', 'image/png', png(30000, 30000), false],
-      ['png 1025 x 1', 'image/png', png(1025, 1), false],
-      ['png 1 x 1025', 'image/png', png(1, 1025), false],
-      ['png 1024 x 1024', 'image/png', png(1024, 1024), true],
+      ['png 257 x 256', 'image/png', png(257, 256), false],
+      ['png 256 x 257', 'image/png', png(256, 257), false],
+      ['png 256 x 256', 'image/png', png(256, 256), true],
       ['png 0 x 10', 'image/png', png(0, 10), false],
       ['jpeg 12000 x 12000', 'image/jpeg', jpeg(12000, 12000), false],
-      ['jpeg 2000 x 100', 'image/jpeg', jpeg(2000, 100), false],
-      ['jpeg 1024 x 1024', 'image/jpeg', jpeg(1024, 1024), true],
-      ['progressive jpeg 1025 x 8', 'image/jpeg', jpeg(1025, 8, 0xc2), false],
-      ['progressive jpeg 1024 x 1024', 'image/jpeg', jpeg(1024, 1024, 0xc2), true],
-      ['webp vp8 2000 x 10', 'image/webp', vp8(2000, 10), false],
-      ['webp vp8 1024 x 1024', 'image/webp', vp8(1024, 1024), true],
-      ['webp vp8l 1025 x 1', 'image/webp', vp8l(1025, 1), false],
-      ['webp vp8l 1024 x 1024', 'image/webp', vp8l(1024, 1024), true],
+      ['jpeg 257 x 256', 'image/jpeg', jpeg(257, 256), false],
+      ['jpeg 256 x 256', 'image/jpeg', jpeg(256, 256), true],
+      ['progressive jpeg 257 x 256', 'image/jpeg', jpeg(257, 256, 0xc2), false],
+      ['progressive jpeg 256 x 256', 'image/jpeg', jpeg(256, 256, 0xc2), true],
+      ['webp vp8 257 x 256', 'image/webp', vp8(257, 256), false],
+      ['webp vp8 256 x 256', 'image/webp', vp8(256, 256), true],
+      ['webp vp8l 257 x 256', 'image/webp', vp8l(257, 256), false],
+      ['webp vp8l 256 x 256', 'image/webp', vp8l(256, 256), true],
       ['webp vp8x 30000 x 30000', 'image/webp', vp8x(30000, 30000), false],
-      ['webp vp8x 1024 x 1024', 'image/webp', vp8x(1024, 1024), true],
+      ['webp vp8x 257 x 256', 'image/webp', vp8x(257, 256), false],
+      ['webp vp8x 256 x 256', 'image/webp', vp8x(256, 256), true],
     ];
     for (const [name, type, bytes, draws] of cases) {
       answer(bytes, type);
-      expect(await avatarSrc(AT), `${name} fetched`).toBe(draws ? dataUrl(type, bytes) : null);
+      expect(await avatarSrc(AT, ORIGIN), `${name} fetched`).toBe(draws ? dataUrl(type, bytes) : null);
       // The fake's data: URL is held to the same limit.
-      expect(await avatarSrc(dataUrl(type, bytes)), `${name} as data:`).toBe(draws ? dataUrl(type, bytes) : null);
+      expect(await avatarSrc(dataUrl(type, bytes), ORIGIN), `${name} as data:`).toBe(draws ? dataUrl(type, bytes) : null);
     }
   });
 
@@ -405,7 +448,7 @@ describe('avatarSrc', () => {
       ['webp of an unknown chunk', 'image/webp', vp8x(16, 16).map((x, i) => (i === 15 ? 0x59 : x))],
     ] as const) {
       answer(bytes, type);
-      expect(await avatarSrc(AT), name).toBeNull();
+      expect(await avatarSrc(AT, ORIGIN), name).toBeNull();
     }
   });
 
@@ -419,7 +462,7 @@ describe('avatarSrc', () => {
         return new Response('gone', { status: 404, headers: { 'content-type': 'image/png' } });
       }),
     );
-    expect(await avatarSrc(AT)).toBeNull();
+    expect(await avatarSrc(AT, ORIGIN)).toBeNull();
     expect(signal?.aborted).toBe(true);
   });
 
@@ -436,13 +479,59 @@ describe('avatarSrc', () => {
           }),
       ),
     );
-    const got = avatarSrc(AT);
+    const got = avatarSrc(AT, ORIGIN);
     await vi.advanceTimersByTimeAsync(1999);
     expect(aborted).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
     expect(await got).toBeNull();
     // The request itself is given up, not left running.
     expect(aborted).toBe(true);
+  });
+});
+
+describe('jpegSize', () => {
+  const SIZE = { width: 256, height: 256 };
+  /** A scan of one AC coefficient (Ss = Se = 1) with one byte of data: the report's attack, scan after scan. */
+  const ONE_AC = [0xff, 0xda, 0, 8, 1, 1, 0, 1, 1, 0, 0x00];
+
+  it('jpegSize counts the scans', () => {
+    expect(JPEG_SCANS_MAX).toBe(32);
+    // The own-bucket version of the report's attack: as many scans as fit the bucket's 64 KiB.
+    const attack = scanned(5000, { scan: ONE_AC });
+    expect(attack.length).toBeLessThan(65_536);
+    const rows: [string, Uint8Array, typeof SIZE | null][] = [
+      ['10 scans', scanned(10), SIZE],
+      ['32 scans', scanned(32), SIZE],
+      ['33 scans', scanned(33), null],
+      ['baseline SOF0 with 1 scan', scanned(1, { sof: 0xc0 }), SIZE],
+      ['5,000 one-AC scans in under 64 KiB', attack, null],
+      ['no EOI after the last scan', scanned(10, { eoi: false }), null],
+    ];
+    for (const [name, bytes, size] of rows) expect(jpegSize(bytes), name).toEqual(size);
+  });
+
+  it('jpegSize skips stuffing and restart markers', () => {
+    // Entropy-coded bytes as an encoder writes them: a stuffed FF 00, each restart marker RST0 to
+    // RST7, and a fill byte before the next marker (the next scan's SOS, or EOI after the last).
+    const entropy = [0x12, 0xff, 0x00, 0x34, ...[0xd0, 0xd1, 0xd2, 0xd3, 0xd4, 0xd5, 0xd6, 0xd7].flatMap((rst) => [0x56, 0xff, rst]), 0x78, 0xff];
+    expect(jpegSize(scanned(10, { scan: [...SCAN.slice(0, 10), ...entropy] }))).toEqual(SIZE);
+  });
+});
+
+describe('ogStorageOrigin', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("is the project's origin while the public reads are Supabase's, and none for the fake's", () => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://og.supabase.co/');
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY', 'sb_publishable_og');
+    expect(ogStorageOrigin()).toBe('https://og.supabase.co');
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY', '');
+    expect(ogStorageOrigin()).toBeNull();
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', '');
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY', 'sb_publishable_og');
+    expect(ogStorageOrigin()).toBeNull();
   });
 });
 

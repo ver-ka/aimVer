@@ -552,6 +552,7 @@ if (env === null) {
         ['clear_log_paths', { p_refs: [] }],
         ['stale_logs', { p_week_start: new Date().toISOString(), p_limit: 1 }],
         ['prune_submissions', { p_limit: 1 }],
+        ['hidden_avatar_owners', { p_limit: 1 }],
         ['best_score', { p_user: u1, p_drill: 'gridshot', p_duration_ms: 15000, p_since: null }],
         ['top_score', { p_drill: 'gridshot', p_duration_ms: 15000 }],
       ];
@@ -901,6 +902,28 @@ if (env === null) {
       expect(set.data).toEqual([{ avatar_url: own }]);
       expect(await avatarRoute('DELETE', await a.token())).toEqual({ status: 200, body: { url: null } });
       expect(await avatarUrlOf(a.id)).toBeNull();
+    });
+
+    // 20261204000016_avatar_cleanup.sql: the cleanup finds a hidden player by their file, not their URL.
+    it('cleanup: hiddenAvatars (hidden_avatar_owners) lists a hidden player by their stored file, with no avatar_url naming it; avatarPathsOf names only a shown player’s own storage avatar', async () => {
+      const hidden = await avatarPlayer();
+      const shown = await avatarPlayer();
+      for (const p of [hidden, shown]) {
+        await withProfile(p);
+        expect(await store.putAvatar(avatarPath(p.id, 'webp'), AVATAR_WEBP, 'image/webp')).toBe(true);
+      }
+      expect(await store.setAvatarUrl(shown.id, store.avatarPublicUrl(avatarPath(shown.id, 'webp'), Date.now()))).toBe(true);
+      // As the hide script does: the flag and no URL, in one update; the file stays until the cleanup.
+      expect((await admin.from('profiles').update({ avatar_hidden: true, avatar_url: null }).eq('id', hidden.id)).error).toBeNull();
+      const listed = await store.hiddenAvatars(1000);
+      expect([listed.includes(hidden.id), listed.includes(shown.id)]).toEqual([true, false]);
+      const paths = await store.avatarPathsOf([hidden.id, shown.id]);
+      expect(paths.sort((a, b) => (a.userId < b.userId ? -1 : 1))).toEqual(
+        [
+          { userId: hidden.id, path: null },
+          { userId: shown.id, path: avatarPath(shown.id, 'webp') },
+        ].sort((a, b) => (a.userId < b.userId ? -1 : 1)),
+      );
     });
 
     it('the avatars bucket refuses another type and past 64 KiB even for service_role; exactly 64 KiB of WebP and a JPEG are taken', async () => {

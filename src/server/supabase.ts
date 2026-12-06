@@ -7,7 +7,7 @@
 import { createClient, isAuthRetryableFetchError, type SupabaseClient } from '@supabase/supabase-js';
 import type { RunRow, SubmitResult } from '../account/backend';
 import type { Board } from '../account/boards';
-import { AVATAR_BUCKET, avatarOfPath, avatarPaths, storageAvatarUrl } from '../account/avatarUpload';
+import { AVATAR_BUCKET, avatarOfPath, avatarPaths, storageAvatarPath, storageAvatarUrl } from '../account/avatarUpload';
 import { bannerFileOf, bannerPaths, type BannerFile } from '../account/bannerUpload';
 import { rowOfRun } from '../account/supabase/map';
 import type { ServerStore } from './store';
@@ -28,8 +28,6 @@ const RUNS_PAGE = 1000;
 /** Ids in one `in` filter of a profiles read or write, so its URL stays short. */
 const IDS_BATCH = 100;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-/** A PostgREST `like` pattern for an avatar_url in the avatars bucket (`*` is its `%`). */
-const STORAGE_AVATAR_LIKE = `*/storage/v1/object/public/${AVATAR_BUCKET}/*`;
 type Bucket = 'logs' | 'banners' | typeof AVATAR_BUCKET;
 
 /** A database error as an Error, its code kept. */
@@ -332,31 +330,31 @@ export class SupabaseServerStore implements ServerStore {
     return Array.isArray(rows) && rows.length > 0;
   }
 
-  /** In batches of IDS_BATCH; an id that is no UUID has none. */
-  async avatarUrlsOf(userIds: readonly string[]): Promise<{ userId: string; url: string | null }[]> {
+  /** In batches of IDS_BATCH; an id that is no UUID has none. A path only where both flags read false. */
+  async avatarPathsOf(userIds: readonly string[]): Promise<{ userId: string; path: string | null }[]> {
     const ids = [...new Set(userIds.filter((id) => UUID.test(id)))];
-    const out: { userId: string; url: string | null }[] = [];
+    const out: { userId: string; path: string | null }[] = [];
     for (let i = 0; i < ids.length; i += IDS_BATCH) {
-      const rows = await data('avatarUrlsOf', this.db.from('profiles').select('id, avatar_url').in('id', ids.slice(i, i + IDS_BATCH)));
-      if (!Array.isArray(rows)) throw new DbError('avatarUrlsOf', '', 'an answer that is no list of profiles');
+      const rows = await data('avatarPathsOf', this.db.from('profiles').select('id, avatar_url, banned, avatar_hidden').in('id', ids.slice(i, i + IDS_BATCH)));
+      if (!Array.isArray(rows)) throw new DbError('avatarPathsOf', '', 'an answer that is no list of profiles');
       for (const r of rows as Record<string, unknown>[]) {
-        if (typeof r.id === 'string') out.push({ userId: r.id, url: typeof r.avatar_url === 'string' ? r.avatar_url : null });
+        if (typeof r.id !== 'string') continue;
+        const shown = r.banned === false && r.avatar_hidden === false;
+        out.push({ userId: r.id, path: shown && typeof r.avatar_url === 'string' ? storageAvatarPath(r.avatar_url, this.origin) : null });
       }
     }
     return out;
   }
 
   async hiddenAvatars(limit: number): Promise<string[]> {
-    const q = this.db.from('profiles').select('id').like('avatar_url', STORAGE_AVATAR_LIKE).or('banned.is.true,avatar_hidden.is.true').order('id').limit(limit);
-    const rows = await data('hiddenAvatars', q);
-    if (!Array.isArray(rows)) throw new DbError('hiddenAvatars', '', 'an answer that is no list of profiles');
-    return (rows as { id?: unknown }[]).flatMap((r) => (typeof r.id === 'string' ? [r.id] : []));
+    const rows = await data('hidden_avatar_owners', this.db.rpc('hidden_avatar_owners', { p_limit: limit }));
+    if (!Array.isArray(rows)) throw new DbError('hidden_avatar_owners', '', 'an answer that is no list of ids');
+    return rows.filter((id): id is string => typeof id === 'string');
   }
 
-  /** Only a storage avatar is cleared: a provider's picture set since stays. */
   async clearAvatarUrls(userIds: readonly string[]): Promise<void> {
     for (let i = 0; i < userIds.length; i += IDS_BATCH) {
-      await data('clearAvatarUrls', this.db.from('profiles').update({ avatar_url: null }).in('id', userIds.slice(i, i + IDS_BATCH)).like('avatar_url', STORAGE_AVATAR_LIKE));
+      await data('clearAvatarUrls', this.db.from('profiles').update({ avatar_url: null }).in('id', userIds.slice(i, i + IDS_BATCH)));
     }
   }
 
