@@ -303,7 +303,8 @@ test.describe('profile', () => {
       await expect(profile(page).getByRole('heading')).toHaveText('not found');
       await expect(page).toHaveTitle('not found · aimVer');
     }
-    // Even offline: no read is made for it.
+    // Even offline: no read is made for it. The fake is installed once the page has loaded its backend.
+    await page.waitForFunction(() => window.__aimverFake !== undefined);
     await page.evaluate(() => window.__aimverFake!.set({ offline: true }));
     await page.goto('/u/ab');
     await expect(profile(page).getByRole('heading')).toHaveText('not found');

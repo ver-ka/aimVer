@@ -346,7 +346,7 @@ Local, `next start`, three runs each, no backend. Baseline `1ffd7cd`, after `af3
 
 ### Final checks (2026-12-06)
 
-- **Suite.** vitest 2838 passed. Playwright, headless, 2 workers: 328 passed, 118 skipped, 2 failed. Both failures passed twice on their own: `profile.spec` "a malformed handle..." and `settings.spec` "at 1440 every settings tab...". Both failed within 1.3 s of starting, which reads as a cold dev-server race.
+- **Suite.** vitest 2838 passed. Playwright, headless, 2 workers: 328 passed, 118 skipped, 2 failed. Both failures passed twice on their own: `profile.spec` "a malformed handle..." and `settings.spec` "at 1440 every settings tab...". Both were test-side races, fixed: the first used `window.__aimverFake` right after a `goto` that waits only for the server-rendered heading, and the second read a panel's box right after the tab switch re-mounted it. Each test now waits for the condition it needs.
 - **Build.** Succeeds. `grep -rl SUPABASE_SECRET_KEY .next/static` prints nothing. `grep -rl sb_secret_` prints one chunk: supabase-js's own prefix check (`startsWith("sb_secret_")`), not a key. No `sb_secret_` followed by key characters appears.
 - **Production, `next start -p 3100`.** `/dev/still/gridshot` and `/dev/replay` 404. `/convert?game=cs2&sens=1.2&dpi=400` 200 with `86.6`. `/leaderboards/seasons` 200, titled `past seasons · aimVer`. `/leaderboards/gridshot/15` 200, titled `leaderboard · aimVer`. All 19 board paths 200. `/play/nope` 404.
 

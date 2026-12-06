@@ -454,6 +454,17 @@ test('at 1440 every settings tab sits in one centred column: the tabs and each p
     await page.getByRole('tab', { name, exact: true }).click();
     const panel = page.locator('main .panel').first();
     await expect(panel).toBeVisible();
+    // The tab switch re-mounts the panel: read its box once it is attached and has stopped moving.
+    let last = '';
+    await expect
+      .poll(async () => {
+        const box = await panel.boundingBox();
+        const now = box ? `${Math.round(box.x)},${Math.round(box.width)}` : '';
+        const settled = now !== '' && now === last;
+        last = now;
+        return settled;
+      })
+      .toBe(true);
     const b = (await panel.boundingBox())!;
     edges.push([Math.round(b.x), Math.round(b.x + b.width)]);
   }
