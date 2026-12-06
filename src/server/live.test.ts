@@ -10,6 +10,7 @@
 // that pattern first).
 // Nothing here prints a key or a token.
 
+import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -534,10 +535,18 @@ if (env === null) {
 
     it('anon selects nothing of runs, docs, profiles, submissions or the server’s tables', async () => {
       const c = anon();
-      for (const table of ['runs', 'docs', 'profiles', 'submissions', 'ticket_mints', 'ticket_reuses', 'capacity', 'reserved_handles']) {
+      for (const table of ['runs', 'docs', 'profiles', 'submissions', 'ticket_mints', 'ticket_reuses', 'capacity', 'reserved_handles', 'banned_identities']) {
         const { error } = await c.from(table).select('*').limit(1);
         expect({ table, code: error?.code }).toEqual({ table, code: '42501' });
       }
+    });
+
+    it('a signed-in client reads, adds and removes no kept identity', async () => {
+      const c = asPlayer(1);
+      const hash = `\\x${'00'.repeat(32)}`;
+      expect((await c.from('banned_identities').select('*').limit(1)).error?.code).toBe('42501');
+      expect((await c.from('banned_identities').insert({ hash })).error?.code).toBe('42501');
+      expect((await c.from('banned_identities').delete().eq('hash', hash)).error?.code).toBe('42501');
     });
 
     it('a client cannot call submit_guard or any other service-role function', async () => {
@@ -553,6 +562,7 @@ if (env === null) {
         ['stale_logs', { p_week_start: new Date().toISOString(), p_limit: 1 }],
         ['prune_submissions', { p_limit: 1 }],
         ['hidden_avatar_owners', { p_limit: 1 }],
+        ['keep_ban', { p_user: u1 }],
         ['best_score', { p_user: u1, p_drill: 'gridshot', p_duration_ms: 15000, p_since: null }],
         ['top_score', { p_drill: 'gridshot', p_duration_ms: 15000 }],
       ];
@@ -562,6 +572,71 @@ if (env === null) {
           expect({ who, fn, code: error?.code }).toEqual({ who, fn, code: '42501' });
         }
       }
+    });
+  });
+
+  // 20261204000018_ban_identities.sql on the real project: keep_ban and the claim's trigger read
+  // auth.identities with the owner's rights, and hash its provider and provider_id as the auth server
+  // reports them. Every hash a case keeps is deleted again before the case ends.
+  describe('live: bans', () => {
+    /** The user's sign-in identities as `provider:provider_id` (the auth server's identity `id` is its provider_id). */
+    async function identityKeys(id: string): Promise<string[]> {
+      const { data, error } = await admin.auth.admin.getUserById(id);
+      if (error || !data.user) throw fail('getUserById', error);
+      return (data.user.identities ?? []).map((i) => `${i.provider}:${i.id}`);
+    }
+    /** A key's hash as PostgREST reads and writes the bytea: sha256 of the key in UTF-8, `\x` and hex. */
+    const hashOf = (key: string) => `\\x${createHash('sha256').update(key, 'utf8').digest('hex')}`;
+    /** Those of `hashes` that banned_identities holds. */
+    async function keptOf(hashes: readonly string[]): Promise<string[]> {
+      const out: string[] = [];
+      for (const hash of hashes) {
+        const { data, error } = await admin.from('banned_identities').select('hash').eq('hash', hash);
+        if (error) throw fail('read banned_identities', error);
+        if ((data ?? []).length > 0) out.push(hash);
+      }
+      return out;
+    }
+    async function forget(hashes: readonly string[]): Promise<void> {
+      for (const hash of hashes) {
+        const { error } = await admin.from('banned_identities').delete().eq('hash', hash);
+        if (error) throw fail('forget a kept identity', error);
+      }
+    }
+
+    it('deleting a banned player through the route keeps the hash of each of their sign-in identities; a player not banned keeps none', async () => {
+      const b = await freshPlayers();
+      await withHandle(b, 1);
+      const id = players[1].id;
+      const hashes = (await identityKeys(id)).map(hashOf);
+      expect(hashes.length).toBeGreaterThan(0);
+      try {
+        await store.keepBan(id);
+        expect(await keptOf(hashes)).toEqual([]);
+        expect((await admin.from('profiles').update({ banned: true }).eq('id', id)).error).toBeNull();
+        expect(await b.deleteAccount()).toEqual({ ok: true, data: null });
+        expect((await admin.auth.admin.getUserById(id)).data.user).toBeNull();
+        expect(await keptOf(hashes)).toEqual(hashes);
+      } finally {
+        await forget(hashes);
+      }
+      expect(await keptOf(hashes)).toEqual([]);
+    });
+
+    it('a claim by a user whose identity is kept starts banned, and their page shows nothing', async () => {
+      const b = await freshPlayers();
+      const id = players[2].id;
+      const hashes = (await identityKeys(id)).map(hashOf);
+      expect(hashes.length).toBeGreaterThan(0);
+      try {
+        for (const hash of hashes) expect((await admin.from('banned_identities').insert({ hash })).error).toBeNull();
+        const handle = await withHandle(b, 2);
+        expect((await admin.from('profiles').select('banned').eq('id', id)).data).toEqual([{ banned: true }]);
+        expect(await anon().rpc('profile_page', { p_handle: handle })).toMatchObject({ error: null, data: null });
+      } finally {
+        await forget(hashes);
+      }
+      expect(await keptOf(hashes)).toEqual([]);
     });
   });
 
@@ -625,7 +700,7 @@ if (env === null) {
     });
 
     it('service_role reads, writes, updates and deletes every table of the app', async () => {
-      for (const table of ['profiles', 'runs', 'docs', 'submissions', 'ticket_mints', 'ticket_reuses', 'capacity', 'reserved_handles']) {
+      for (const table of ['profiles', 'runs', 'docs', 'submissions', 'ticket_mints', 'ticket_reuses', 'capacity', 'reserved_handles', 'banned_identities']) {
         expect({ table, error: (await admin.from(table).select('*').limit(1)).error }).toEqual({ table, error: null });
       }
       const run = rowOfRun(u1, { summary: runOf(9), verified: false, held: false, logPath: null });
@@ -654,7 +729,7 @@ if (env === null) {
         body: JSON.stringify({ query: '{ __schema { types { name } queryType { fields { name } } mutationType { fields { name } } } }' }),
       });
       const text = await res.text();
-      for (const name of ['log_readable', 'private', 'submit_guard', 'mint_guard', 'server_write_run', 'banner_claim', 'ticket_mints', 'ticket_reuses', 'submissions']) {
+      for (const name of ['log_readable', 'private', 'submit_guard', 'mint_guard', 'server_write_run', 'banner_claim', 'keep_ban', 'ticket_mints', 'ticket_reuses', 'submissions', 'banned_identities']) {
         expect({ name, listed: text.toLowerCase().includes(name.toLowerCase()) }).toEqual({ name, listed: false });
       }
     });

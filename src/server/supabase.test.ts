@@ -435,6 +435,23 @@ describe('supabase server store', () => {
     expect(sent.slice(then).map((s) => s.url.pathname)).toEqual(['/storage/v1/object/banners']);
   });
 
+  it('keepBan is keep_ban; an error, or an answer that is no count, throws', async () => {
+    let answer: Answer = { status: 200, body: 2 };
+    const { store, sent } = rig(() => answer);
+    await store.keepBan(ME);
+    expect([sent[0].method, sent[0].url.pathname, json(sent[0])]).toEqual(['POST', '/rest/v1/rpc/keep_ban', { p_user: ME }]);
+    expect(sent[0].headers.get('apikey')).toBe(SECRET);
+    answer = { status: 200, body: 0 };
+    await store.keepBan(ME);
+    // The function missing (a server ahead of its migration), or the database failing.
+    answer = { status: 404, body: { code: 'PGRST202', message: 'Could not find the function public.keep_ban(p_user) in the schema cache', details: null, hint: null } };
+    await expect(store.keepBan(ME)).rejects.toThrow('keep_ban');
+    answer = { status: 500, body: pgError('XX000', 'down') };
+    await expect(store.keepBan(ME)).rejects.toThrow('keep_ban');
+    answer = { status: 200, body: null };
+    await expect(store.keepBan(ME)).rejects.toThrow('keep_ban');
+  });
+
   it('claimAvatar is avatar_claim; an unknown answer throws', async () => {
     let body: unknown = 'too_fast';
     const { store, sent } = rig(() => ({ status: 200, body }));

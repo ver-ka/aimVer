@@ -11,7 +11,7 @@ import { signTicket, ticketKey } from '../account/ticket';
 import { humanRun, perfectRun, runCfg, summaryFor } from '../account/testing';
 import { verifyRun } from '../account/verify';
 import { MAX_SUBMIT_BYTES, encodeLog } from '../account/wire';
-import { handleSubmit, logPath } from './runs';
+import { handleSubmit, logPath, runAt } from './runs';
 import type { ServerDeps } from './store';
 
 const ME = '00000000-0000-4000-8000-000000000001';
@@ -668,18 +668,53 @@ describe('handleSubmit', () => {
     expect(state.logs).toEqual({});
   });
 
-  it("a run's time is clamped to the ticket's issue and now", async () => {
-    const early = await played(honest(), { at: new Date(NOW - 86_400_000).toISOString() });
-    expect((await submit(early)).status).toBe(200);
-    expect(mine(early.summary.id)?.summary.at).toBe(new Date(Date.now()).toISOString());
-    const late = await played(honest(11), { at: new Date(Date.now() + 86_400_000).toISOString() });
-    expect((await submit(late)).status).toBe(200);
-    expect(mine(late.summary.id)?.summary.at).toBe(new Date(Date.now()).toISOString());
-    const ticket = await ticketOf(honest(13).log.cfg);
+  it("a verified run's time is never before its ticket plus its replayed length, nor before today", async () => {
+    // Backdated to the ticket's issue time: dated where its replayed play ends.
+    const ticket = await ticketOf(honest().log.cfg);
     elapse(15000);
-    const at = new Date(Date.now() - 1000).toISOString();
-    const s = await submitOf(honest(13), ticket, { at });
-    expect((await submit(s)).status).toBe(200);
+    const s = await submitOf(honest(), ticket, { at: new Date(ticket.iat).toISOString() });
+    expect(await submit(s)).toMatchObject({ status: 200, body: { status: 'verified' } });
+    const v = verifyRun(s.summary, honest().log);
+    if (!v.ok) throw new Error('the run does not verify');
+    expect(mine(s.summary.id)?.summary.at).toBe(new Date(ticket.iat + v.result.endedAtMs).toISOString());
+
+    // Played before midnight and sent after it, as it was played: dated 00:00 of the day it is sent.
+    clock(Date.parse('2026-12-02T23:59:30.000Z'));
+    const late = await ticketOf(honest(11).log.cfg);
+    elapse(15000);
+    const playedAt = new Date(Date.now()).toISOString();
+    elapse(30_000);
+    const t = await submitOf(honest(11), late, { at: playedAt });
+    expect(await submit(t)).toMatchObject({ status: 200, body: { status: 'verified' } });
+    expect(mine(t.summary.id)?.summary.at).toBe('2026-12-03T00:00:00.000Z');
+  });
+
+  it("an offline run sent later inside its ticket's 2 hours keeps its own time", async () => {
+    const ticket = await ticketOf(honest().log.cfg);
+    elapse(90 * 60_000);
+    const at = new Date(ticket.iat + 15000 + 1000).toISOString();
+    const s = await submitOf(honest(), ticket, { at });
+    expect(await submit(s)).toMatchObject({ status: 200, body: { status: 'verified' } });
     expect(mine(s.summary.id)?.summary.at).toBe(at);
+  });
+});
+
+describe('runAt', () => {
+  it('runAt dates a run within its ticket, its play and today', () => {
+    const I = Date.parse('2027-01-10T12:00:00.000Z');
+    const iso = (ms: number) => new Date(ms).toISOString();
+    const rows: [claimedAt: string, iat: number, playedMs: number, now: number, at: string][] = [
+      // The report's backdate: the ticket's issue time.
+      [iso(I), I, 60_000, I + 600_000, iso(I + 60_000)],
+      [iso(I - 86_400_000), I, 60_000, I + 600_000, iso(I + 60_000)],
+      [iso(I + 86_400_000), I, 60_000, I + 600_000, iso(I + 600_000)],
+      [iso(I + 300_000), I, 60_000, I + 600_000, iso(I + 300_000)],
+      // A closed season: played in January, sent in February.
+      ['2027-01-31T23:59:30.000Z', Date.parse('2027-01-31T23:58:00.000Z'), 60_000, Date.parse('2027-02-01T00:10:00.000Z'), '2027-02-01T00:00:00.000Z'],
+      // The ticket's issue plus the play is 1.5 s ahead of now (ticket timing allows 2 s).
+      [iso(I), I, 61_500, I + 60_000, iso(I + 61_500)],
+      ['not a time', I, 60_000, I + 600_000, iso(I + 600_000)],
+    ];
+    for (const [claimedAt, iat, playedMs, now, at] of rows) expect(runAt(claimedAt, iat, playedMs, now), claimedAt).toBe(at);
   });
 });

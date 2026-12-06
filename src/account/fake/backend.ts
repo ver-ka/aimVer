@@ -22,6 +22,9 @@
 // - An avatar is a storage avatar or none (20261204000015_avatars_own.sql): the claim stores none,
 //   and the public reads show a storage avatar only (publicAvatarShown). A profile from before that
 //   may still hold a provider's picture, which its owner alone reads, for the browser to copy.
+// - A ban outlives the account (20261204000018_ban_identities.sql): deleting a banned player keeps
+//   their sign-in identity (the server store's keepBan), and a claim by a user with a kept identity
+//   starts banned.
 
 import { CUSTOM_BANNER, isBannerId, shownBanner, type Placement } from '../banners';
 import { AVATAR_TYPES, avatarOfPath, checkAvatar, encodeAvatar, isStorageAvatar, type EncodeAvatar } from '../avatarUpload';
@@ -56,7 +59,7 @@ import type {
 } from '../backend';
 import { submitResOf } from '../backend';
 import type { RunSummary } from '../../store';
-import { FAKE_STORAGE_ORIGIN, PROVIDER_USERS, counted, emptyState, onBoard, ranked, seasonStandings, shown, type FakeRun, type FakeState, type StoredProfile } from './state';
+import { FAKE_STORAGE_ORIGIN, PROVIDER_USERS, counted, emptyState, identityOf, onBoard, ranked, seasonStandings, shown, type FakeRun, type FakeState, type StoredProfile } from './state';
 import { fakeDeps } from './server';
 import type { ServerDeps } from '../../server/store';
 import { handleDelete } from '../../server/account';
@@ -505,7 +508,9 @@ export class FakeBackend implements Backend {
       if (e !== null) return fail(e);
       // A second claim hits the primary key, which the database reports as a unique violation.
       if (s.profiles.some((p) => p.id === uid) || handleTaken(s, handle, uid)) return fail('taken');
-      // No avatar: the browser copies the provider's picture into storage afterwards (adoptAvatar).
+      // No avatar: the browser copies the provider's picture into storage afterwards (adoptAvatar). A
+      // sign-in identity kept of a banned player starts the profile banned (profiles_ban_returning).
+      const identity = identityOf(s, uid);
       const p: StoredProfile = {
         id: uid,
         handle,
@@ -520,7 +525,7 @@ export class FakeBackend implements Backend {
         showSetup: true,
         showFinder: true,
         handleChangedAt: null,
-        banned: false,
+        banned: identity !== null && (s.bannedIdentities ?? []).includes(identity),
         bannerHidden: false,
       };
       s.profiles.push(p);

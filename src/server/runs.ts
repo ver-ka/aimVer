@@ -36,6 +36,19 @@ async function submission(deps: ServerDeps, meta: unknown): Promise<{ summary: R
   return ticket === null ? null : { summary, ticket };
 }
 
+/**
+ * When a verified run is dated: the time the device claims, kept to `now` at the latest, and to no
+ * earlier than its ticket's issue time plus its replayed play, nor than the start of the UTC day it
+ * is judged on, so that it lands in no day, week, month or season that has closed. The lower bound
+ * wins over `now`: a run whose issue plus play is ahead of the server's clock (as ticket timing
+ * allows, by TICKET_EARLY_MS) is dated there. A claim that is no time reads as `now`.
+ */
+export function runAt(claimedAt: string, iat: number, playedMs: number, now: number): string {
+  const claimed = Date.parse(claimedAt);
+  const lo = Math.max(iat + playedMs, Date.parse(periodStart('today', new Date(now))!));
+  return new Date(Math.max(lo, Math.min(Number.isNaN(claimed) ? now : claimed, now))).toISOString();
+}
+
 /** The played time the runs table allows: 0 to the run's length. */
 function playedFits(s: RunSummary): boolean {
   const played = s.endedAtMs ?? s.durationMs;
@@ -120,9 +133,8 @@ async function judge(
   const reason: Reason | null = kind !== null ? `inhuman:${kind}` : holdsOverTop(score, await deps.store.boardTop(board)) ? 'over_top' : null;
   const held = reason !== null;
 
-  // The device's clock sets the summary's time: kept only between the ticket's issue and now.
-  const atMs = Date.parse(summary.at);
-  const at = atMs >= ticket.iat && atMs <= now ? summary.at : new Date(now).toISOString();
+  // The device's clock sets the summary's time, kept within the ticket, the replayed play and today.
+  const at = runAt(summary.at, ticket.iat, v.result.endedAtMs, now);
 
   // The log is kept for the player's best of the board, all time or this week (read before the write).
   const [allTime, week] = await Promise.all([deps.store.bestOf(user, board, null), deps.store.bestOf(user, board, periodStart('week', new Date(now)))]);

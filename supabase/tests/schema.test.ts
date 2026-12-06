@@ -801,7 +801,7 @@ describe('schema', () => {
   it('every public table has row-level security', async () => {
     const rows = await db.sql(`select relname, relrowsecurity from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r' order by relname`);
     expect(rows).toEqual(
-      ['capacity', 'docs', 'profiles', 'reserved_handles', 'runs', 'submissions', 'ticket_mints', 'ticket_reuses'].map((relname) => ({ relname, relrowsecurity: true })),
+      ['banned_identities', 'capacity', 'docs', 'profiles', 'reserved_handles', 'runs', 'submissions', 'ticket_mints', 'ticket_reuses'].map((relname) => ({ relname, relrowsecurity: true })),
     );
   });
 });

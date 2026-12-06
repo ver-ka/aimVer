@@ -9,8 +9,9 @@ import { MAX_SUBMIT_BYTES, encodeLog } from '../wire';
 import { ticketKey, verifyTicket } from '../ticket';
 import { FakeBackend } from './backend';
 import { FIXTURE_NOW, fixtureState } from './fixtures';
-import { FakeServerStore } from './server';
-import { FAKE_STORAGE_ORIGIN, emptyState, type FakeRun, type FakeState } from './state';
+import { FakeServerStore, fakeDeps } from './server';
+import { FAKE_STORAGE_ORIGIN, PROVIDER_USERS, emptyState, type FakeRun, type FakeState } from './state';
+import { handleTickets } from '../../server/tickets';
 import { isStorageAvatar } from '../avatarUpload';
 import { DOCS_BYTES_MAX, DOCS_MAX, DOC_BYTES_MAX, RUNS_BYTES_MAX, RUNS_MAX, RUN_BYTES_MAX, jsonbBytes } from './limits';
 import { RULES_VERSION } from '../../sim';
@@ -233,6 +234,41 @@ describe('fake backend', () => {
     expect((await b.tickets(board, 3)).ok).toBe(true);
     fake.control.set({ profiles: fake.control.get().profiles.map((p) => ({ ...p, banned: true })) });
     expect(await b.tickets({ drill: 'flicks', durationMs: 30000 }, 1)).toEqual({ ok: false, error: 'failed' });
+  });
+
+  it('a claim with a kept identity starts banned', async () => {
+    const fake = new FakeBackend(mapStorage());
+    const b: Backend = fake;
+    const board = { drill: 'gridshot', durationMs: 30000 } as const;
+    const deps = () => fakeDeps(() => fake.control.get(), (s) => fake.control.set(s));
+    // A banned Discord player deletes their account: their identity is kept.
+    await b.signIn('discord');
+    data(await b.claimHandle('returner'));
+    fake.control.set({ profiles: fake.control.get().profiles.map((p) => ({ ...p, banned: true })) });
+    expect(data(await b.deleteAccount())).toBeNull();
+    expect(fake.control.get().bannedIdentities).toEqual([`discord:${PROVIDER_USERS.discord}`]);
+
+    // The same Discord account signs in again and claims the handle the deletion freed.
+    await b.signIn('discord');
+    const me = data(await b.claimHandle('returner'));
+    expect(fake.control.get().profiles).toMatchObject([{ id: me.id, handle: 'returner', banned: true }]);
+    expect(data(await b.profile('returner'))).toBeNull();
+    expect(await b.tickets(board, 1)).toEqual({ ok: false, error: 'failed' });
+    expect(await handleTickets(await deps(), me.id, { ...board, count: 1 })).toEqual({ status: 403, body: { error: 'banned' } });
+
+    // A user whose identity is set (`provider:providerId`) is matched by it; another provider's account starts unbanned.
+    const kept = 'google:109876543210987654321';
+    fake.control.set({ bannedIdentities: [...(fake.control.get().bannedIdentities ?? []), kept] });
+    await b.signIn('google');
+    fake.control.set({ users: fake.control.get().users.map((u) => (u.id === PROVIDER_USERS.google ? { ...u, identity: kept } : u)) });
+    data(await b.claimHandle('same_google'));
+    await b.signIn('x');
+    data(await b.claimHandle('newcomer'));
+    expect(fake.control.get().profiles.map((p) => [p.handle, p.banned])).toEqual([
+      ['returner', true],
+      ['same_google', true],
+      ['newcomer', false],
+    ]);
   });
 
   it('advance(ms) moves the fake clock', async () => {

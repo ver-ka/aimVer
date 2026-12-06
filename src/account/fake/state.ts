@@ -56,8 +56,11 @@ export interface FakeAvatar { type: string; data: string; at: number }
 export interface FakeState {
   /** The signed-in user's id. */
   session: string | null;
-  /** Auth users: `avatarUrl` is the provider's picture in their metadata (which a player can write). */
-  users: { id: string; avatarUrl: string | null }[];
+  /**
+   * Auth users: `avatarUrl` is the provider's picture in their metadata (which a player can write);
+   * `identity` their sign-in identity, `provider:providerId` as auth.identities holds it (identityOf).
+   */
+  users: { id: string; avatarUrl: string | null; identity?: string }[];
   profiles: StoredProfile[];
   runs: FakeRun[];
   docs: (Doc & { userId: string; updatedAt: string })[];
@@ -98,10 +101,28 @@ export interface FakeState {
   ticketsHeld?: boolean;
   /** Test only: the whole database is full (20261204000011_capacity.sql): a push that would write rows answers `capacity`. */
   capacityFull?: boolean;
+  /**
+   * The sign-in identities of banned players kept at their deletion (the database's banned_identities),
+   * as the keys (identityOf), unhashed; absent is none.
+   */
+  bannedIdentities?: string[];
 }
 
 export function emptyState(): FakeState {
   return { session: null, users: [], profiles: [], runs: [], docs: [], logs: {}, logsAt: {}, banners: {}, avatars: {}, submissions: [], reuses: [], mints: [], offline: false, delayMs: 0, skewMs: 0, pageCap: 1000, failing: [] };
+}
+
+/**
+ * The sign-in identity of user `id`, `provider:providerId` (the key banned_identities hashes): their
+ * `identity`, else `${provider}:${id}` for a provider's own user (PROVIDER_USERS); null for no such
+ * user, or one of no provider.
+ */
+export function identityOf(s: FakeState, id: string): string | null {
+  const u = s.users.find((x) => x.id === id);
+  if (u === undefined) return null;
+  if (u.identity !== undefined) return u.identity;
+  const provider = (Object.keys(PROVIDER_USERS) as Provider[]).find((p) => PROVIDER_USERS[p] === id);
+  return provider === undefined ? null : `${provider}:${id}`;
 }
 
 // The board rule over the state, which the fake's reads and its server store (server.ts) share.

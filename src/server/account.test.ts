@@ -122,6 +122,47 @@ describe('handleDelete', () => {
     deps.store.deleteUser = async () => false;
     expect(await handleDelete(deps, ME)).toEqual({ status: 401, body: { error: 'unauthorised' } });
   });
+
+  it('deleting a banned player keeps their identity, and a new account with it starts banned', async () => {
+    const identity = 'discord:412345678901234567';
+    state.users = state.users.map((u) => (u.id === ME ? { ...u, identity } : u));
+    state.profiles = state.profiles.map((p) => (p.id === ME ? { ...p, handle: 'returner', banned: true } : p));
+    expect(await handleDelete(deps, ME)).toEqual({ status: 200, body: { deleted: true } });
+    expect(of(state, ME).users).toEqual([]);
+    expect(state.bannedIdentities).toEqual([identity]);
+
+    // The same Discord account signs up again, a new user, and claims the handle the deletion freed.
+    const again = '00000000-0000-4000-8000-000000000009';
+    const map = new Map<string, string>();
+    const b = new FakeBackend({ getItem: (k) => map.get(k) ?? null, setItem: (k, v) => void map.set(k, v) });
+    b.control.set({ ...state, users: [...state.users, { id: again, avatarUrl: null, identity }], session: again });
+    expect(await b.claimHandle('returner')).toMatchObject({ ok: true, data: { id: again, handle: 'returner' } });
+    expect(b.control.get().profiles.find((p) => p.id === again)?.banned).toBe(true);
+    expect(await b.profile('returner')).toEqual({ ok: true, data: null });
+  });
+
+  it('a keepBan that throws answers 500 and deletes nothing', async () => {
+    state.profiles = state.profiles.map((p) => (p.id === ME ? { ...p, banned: true } : p));
+    const before = structuredClone(state);
+    const deleted: string[] = [];
+    deps.store.keepBan = async () => {
+      throw new Error('database down');
+    };
+    deps.store.deleteUser = async (id) => {
+      deleted.push(id);
+      return true;
+    };
+    expect(await handleDelete(deps, ME)).toEqual({ status: 500, body: { error: 'failed' } });
+    expect(deleted).toEqual([]);
+    expect(state).toEqual(before);
+    expect(of(state, ME).users).toHaveLength(1);
+  });
+
+  it('deleting a player not banned keeps nothing', async () => {
+    expect(await handleDelete(deps, ME)).toEqual({ status: 200, body: { deleted: true } });
+    expect(of(state, ME).users).toEqual([]);
+    expect(state.bannedIdentities ?? []).toEqual([]);
+  });
 });
 
 describe("the fake backend's deleteAccount", () => {

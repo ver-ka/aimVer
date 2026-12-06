@@ -160,6 +160,11 @@ export class SupabaseServerStore implements ServerStore {
     return typeof rank === 'number' && typeof total === 'number' ? { rank, total } : null;
   }
 
+  async keepBan(userId: string): Promise<void> {
+    const n = await data('keep_ban', this.db.rpc('keep_ban', { p_user: userId }));
+    if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < 0) throw new DbError('keep_ban', '', `unexpected answer ${JSON.stringify(n)}`);
+  }
+
   /**
    * The player's banner, their avatar and every object under their folder of the logs bucket first (a
    * log no run names included), then the auth user, whose rows go by cascade. A banner, avatar or log

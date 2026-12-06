@@ -10,7 +10,7 @@ import { ticketKey } from '../ticket';
 import { AVATAR_DAY_MAX, AVATAR_GAP_MS } from '../../server/avatar';
 import { BANNER_DAY_MAX, BANNER_GAP_MS } from '../../server/banner';
 import { MINTS_BOARD_HOUR_MAX, MINTS_DAY_MAX, SUBMITS_DAY_MAX, SUBMIT_GAP_MS, SUBMIT_LEASE_MS } from './limits';
-import { counted, FAKE_STORAGE_ORIGIN, onBoard, ranked, type FakeRun, type FakeState } from './state';
+import { counted, FAKE_STORAGE_ORIGIN, identityOf, onBoard, ranked, type FakeRun, type FakeState } from './state';
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
@@ -168,6 +168,15 @@ export class FakeServerStore implements ServerStore {
       mints: others(s.mints),
     });
     return true;
+  }
+
+  /** As keep_ban (20261204000018_ban_identities.sql): a banned player's identity is kept, by its key, unhashed; nothing for anyone else. */
+  async keepBan(userId: string): Promise<void> {
+    const s = this.read();
+    const key = identityOf(s, userId);
+    const kept = s.bannedIdentities ?? [];
+    if (key === null || kept.includes(key) || !s.profiles.some((p) => p.id === userId && p.banned)) return;
+    this.write({ ...s, bannedIdentities: [...kept, key] });
   }
 
   /**

@@ -108,7 +108,9 @@ export default function PrivacyPage() {
         <p>
           On the <Link href="/account">account</Link> page you can edit your profile, hide your setup card and finder result, export everything aimver holds
           for you as a JSON file, and delete your account. Deleting removes your profile, runs, settings, presets, playlists, finder
-          sessions, ranked-run records, stored logs, banner and avatar, and your login with Supabase Auth. A copy of your
+          sessions, ranked-run records, stored logs, banner and avatar, and your login with Supabase Auth. If a banned account
+          is deleted, aimVer keeps a one-way hash of its sign-in identity (the provider and your account id there), so that a new
+          account with the same sign-in starts banned. A copy of your
           banner or avatar that a browser or Supabase&apos;s network has cached can still be served for up to 5 minutes, and one that
           was still uploading as you deleted is removed by the daily cleanup within 17 days. Data in this browser is not touched;
           sign out and clear it from your browser if you want that gone too.

@@ -57,6 +57,7 @@ const SERVICE_CALLS = [
   [`select public.prune_submissions(10)`],
   [`select * from public.hidden_avatar_owners(10)`],
   [`select * from public.client_footprints(10)`],
+  [`select public.keep_ban($1)`, 'uid'],
 ] as const;
 /** Functions nobody calls through the API: the trigger functions (the service role keeps Supabase's default grant on them) and the internal ones. */
 const TRIGGER_FUNCTIONS = ['docs_keep_newest()', 'docs_quota()', 'profiles_handle()', 'runs_quota()', 'stamp_updated_at()'];
@@ -82,6 +83,7 @@ const SERVICE_FUNCTIONS = [
   'clear_log_paths(jsonb)',
   'client_footprints(integer)',
   'hidden_avatar_owners(integer)',
+  'keep_ban(uuid)',
   'mint_guard(uuid,text,integer,integer)',
   'prune_submissions(integer)',
   'server_write_run(uuid,jsonb)',

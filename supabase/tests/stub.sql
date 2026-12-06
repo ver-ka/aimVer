@@ -13,13 +13,23 @@ create role anon nologin noinherit;
 create role authenticated nologin noinherit;
 create role service_role nologin noinherit bypassrls;
 
--- auth: the users table (id only) and auth.uid(), which reads the JWT's subject.
+-- auth: the users table (id only), auth.uid(), which reads the JWT's subject, and the identities table.
 create schema auth;
 grant usage on schema auth to anon, authenticated, service_role;
 create table auth.users (id uuid primary key default gen_random_uuid());
 create function auth.uid() returns uuid
   language sql stable
   as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+-- auth.identities: a user's sign-in identities (the provider, and the user's id at that provider), with
+-- the columns and the unique key Supabase ships them with that 20261204000018_ban_identities.sql reads.
+-- As auth.users, nothing on it is granted to the API roles.
+create table auth.identities (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users on delete cascade,
+  provider text not null,
+  provider_id text not null,
+  unique (provider_id, provider)
+);
 
 -- storage: buckets and objects as Supabase ships them: row-level security on, with no policy, and
 -- every privilege granted to the API roles, so a client reaches exactly the rows a policy opens.

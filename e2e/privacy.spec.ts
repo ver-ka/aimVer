@@ -27,6 +27,10 @@ test('the privacy page renders its sections', async ({ page }) => {
     "When a profile shows an avatar, your browser loads it from aimVer's storage at Supabase. To make the copy, your browser downloads your provider's picture once from your provider's image host.",
   );
   await expect(view).toContainText('stored logs, banner and avatar, and your login with Supabase Auth');
+  // a ban outlives the account: deleting a banned account keeps a hash of its sign-in identity
+  await expect(view).toContainText(
+    'If a banned account is deleted, aimVer keeps a one-way hash of its sign-in identity (the provider and your account id there), so that a new account with the same sign-in starts banned.',
+  );
   await expect(view).not.toContainText('the link only, not a copy of the picture');
   await expect(view.getByRole('link', { name: 'account' })).toHaveAttribute('href', '/account');
 });

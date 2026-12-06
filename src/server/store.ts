@@ -64,6 +64,12 @@ export interface ServerStore {
    */
   deleteUser(userId: string): Promise<boolean>;
   /**
+   * Keeps a one-way hash of each sign-in identity of the player when their profile is banned
+   * (keep_ban, 20261204000018_ban_identities.sql), so that a new account with one of them starts
+   * banned; nothing for a player who is not banned. Throws when it cannot.
+   */
+  keepBan(userId: string): Promise<void>;
+  /**
    * Stored logs whose run is no longer its player's best of its board (verified, not hidden, not
    * held) for all time or since `weekStart` (stale_logs), by user and run, `limit` at most. A held
    * run's own log is never stale: its owner may still open it.
