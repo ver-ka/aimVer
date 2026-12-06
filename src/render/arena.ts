@@ -4,11 +4,13 @@ import {
   Color,
   DirectionalLight,
   DoubleSide,
+  DynamicDrawUsage,
   EdgesGeometry,
   Fog,
   GridHelper,
   Group,
   HemisphereLight,
+  InstancedMesh,
   LineBasicMaterial,
   LineSegments,
   Mesh,
@@ -20,18 +22,24 @@ import {
   Scene,
   SphereGeometry,
   WebGLRenderer,
+  type Material,
+  type TypedArray,
 } from 'three';
 import { CLUSTERS_WAVES, EYE, PARAM_BOUNDS, WALL, type Aim, type Target } from '../sim';
 import { theme } from '../theme';
 import { BLOCKS, LOW, PILLAR } from './blocks';
 import { deltaE2000 } from './colour';
+import { DETAIL_LEVELS, edgeStretch, heightSegments, projectedRadiusPx, sphereDetail } from './detail';
 import { THEMES, type ResolvedDisplay } from './display';
 import { createGpuTimer } from './gpuTimer';
 import { POP_POOL, PopTimes, popOpacity, popScale } from './pop';
 import { aspectOf, renderSize } from './view';
 
 export interface Arena {
-  /** Reuses pooled meshes; never creates per call. */
+  /**
+   * Places the targets in instanced meshes, one per sphere level (spec B2). Writes and uploads
+   * nothing when the targets are as last written; a resize, fov or outline change rewrites them itself.
+   */
   setTargets(targets: readonly Target[]): void;
   /** A brief expanding, fading ring at a destroyed target's position, drawn by the next renders. Allocation-free. */
   pop(x: number, y: number, z: number, r: number): void;
@@ -72,7 +80,9 @@ export interface ArenaDrawn {
   sceneryVisible: boolean;
   /** The material every target mesh uses; 'mixed' would be a bug. */
   targetMaterial: 'lit' | 'flat' | 'mixed';
+  /** Targets drawn: the instances of every target mesh. */
   visibleTargets: number;
+  /** Outline hulls drawn: the instances of every hull mesh. */
   visibleHulls: number;
   popsVisible: number;
 }
@@ -90,7 +100,7 @@ export interface ArenaHooks {
   onPop?(): void;
   /** Written in place after each `setDisplay`, `setTargets` and `render`. */
   drawn?: ArenaDrawn;
-  /** Pins every sphere at 48 × 32 (the look check's exact set). Until sphere detail varies, every sphere is. */
+  /** Pins every target and hull sphere at 48 × 32, the finest level (the look check's exact set). */
   fullDetail?: boolean;
   /** Dev stills only: the time in ms that hit pops start and age by, in place of `performance.now()` (the look check freezes a ring's age). */
   clock?: () => number;
@@ -135,7 +145,7 @@ export function markerColour(d: ResolvedDisplay): string {
   return best;
 }
 
-/** Target meshes: the most live targets any drill's parameters allow (a whole clusters wave). */
+/** Instances per sphere-level mesh: the most live targets any drill's parameters allow (a whole clusters wave). */
 const POOL = Math.max(PARAM_BOUNDS.gridshot.live.max, PARAM_BOUNDS.precision.live.max, PARAM_BOUNDS.clusters.total.max / CLUSTERS_WAVES);
 /** Ring thickness as a share of its outer radius. */
 const POP_INNER = 0.78;
@@ -143,6 +153,32 @@ const DEG = Math.PI / 180;
 const WALL_Z = WALL.z;
 /** Turn check marker width in world units: about 0.2 degrees seen from the eye. */
 const MARKER_W = 0.06;
+/** Sphere levels: one target mesh and one hull mesh each. */
+const LEVELS = DETAIL_LEVELS.length;
+/** Index in DETAIL_LEVELS of the finest sphere, 48 × 32: ArenaHooks.fullDetail pins every target there. */
+const FINEST = LEVELS - 1;
+
+/** Writes a translation (x, y, z) and uniform scale s as instance `i`'s matrix, column-major as three's Matrix4. */
+function place(a: TypedArray, i: number, x: number, y: number, z: number, s: number): void {
+  const o = i * 16;
+  a[o] = s;
+  a[o + 1] = 0;
+  a[o + 2] = 0;
+  a[o + 3] = 0;
+  a[o + 4] = 0;
+  a[o + 5] = s;
+  a[o + 6] = 0;
+  a[o + 7] = 0;
+  a[o + 8] = 0;
+  a[o + 9] = 0;
+  a[o + 10] = s;
+  a[o + 11] = 0;
+  a[o + 12] = x;
+  a[o + 13] = y;
+  a[o + 14] = z;
+  a[o + 15] = 1;
+}
+
 /**
  * The WebGL2 context: opaque (alpha false; the scene's background colour fills every frame), so the
  * compositor can skip blending the canvas. Not `desynchronized`: that presents frames outside the
@@ -259,46 +295,107 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
   }
   scene.add(scenery);
 
-  // target pool: unit sphere scaled by r, smooth-shaded when lit, unlit when flat
-  const targetGeo = own(new SphereGeometry(1, 48, 32));
+  // Targets (spec B2): per sphere level, one instanced mesh of unit spheres, each instance placed and
+  // scaled by its target's r, smooth-shaded when lit, unlit when flat; and one of outline hulls, a
+  // slightly larger sphere per target drawn from the inside, so only its rim shows round the target.
+  // Not frustum-culled: the cached bounding sphere would go stale as targets move, and the GPU clips
+  // what is off screen. Only levels in use draw (visible = count > 0).
   const litMat = own(new MeshLambertMaterial({ color: theme.red }));
   const flatMat = own(new MeshBasicMaterial({ color: theme.red }));
-  // outlines: a slightly larger sphere per target, drawn from the inside, so only its rim shows round the target
   const hullMat = own(new MeshBasicMaterial({ color: '#ffffff', side: BackSide }));
-  const pool: Mesh[] = [];
-  const hulls: Mesh[] = [];
-  for (let i = 0; i < POOL; i++) {
-    const m = new Mesh(targetGeo, litMat);
+  const instanced = (geo: SphereGeometry, mat: Material): InstancedMesh => {
+    const m = own(new InstancedMesh(geo, mat, POOL));
+    m.instanceMatrix.setUsage(DynamicDrawUsage);
+    m.frustumCulled = false;
+    m.count = 0;
     m.visible = false;
     scene.add(m);
-    pool.push(m);
-    const h = new Mesh(targetGeo, hullMat);
-    h.visible = false;
-    scene.add(h);
-    hulls.push(h);
+    return m;
+  };
+  /** Per level, in DETAIL_LEVELS order. */
+  const targetMeshes: InstancedMesh[] = [];
+  const hullMeshes: InstancedMesh[] = [];
+  for (const n of DETAIL_LEVELS) {
+    const geo = own(new SphereGeometry(1, n, heightSegments(n)));
+    targetMeshes.push(instanced(geo, litMat));
+    hullMeshes.push(instanced(geo, hullMat));
   }
+  let targetMat: Material = litMat;
+
+  /** The targets last written (x, y, z, r) and their number: an unchanged set writes nothing. */
+  const keptX = new Float64Array(POOL);
+  const keptY = new Float64Array(POOL);
+  const keptZ = new Float64Array(POOL);
+  const keptR = new Float64Array(POOL);
+  let kept = 0;
+  /** Instances per level in the write under way. */
+  const counts = new Int32Array(LEVELS);
+
   /** Outline width 1-4, or 0 for none. */
   let outlineWidth = 0;
-  /** See pxToWorldOf; kept current by resize and setVerticalFov. */
+  // What a target's sphere level and hull scale depend on besides the target, as last written.
+  /** See pxToWorldOf; from the fov and the CSS height. */
   let pxToWorld = pxToWorldOf(camera.fov, canvas.clientHeight);
-  const placeHull = (i: number): void => {
-    const m = pool[i];
-    const h = hulls[i];
-    h.visible = m.visible && outlineWidth > 0;
-    if (!h.visible) return;
-    const p = m.position;
-    const dx = p.x - EYE.x;
-    const dy = p.y - EYE.y;
-    const dz = p.z - EYE.z;
-    h.position.copy(p);
-    h.scale.setScalar(outlineScale(m.scale.x, outlineWidth, Math.sqrt(dx * dx + dy * dy + dz * dz), pxToWorld));
+  /** Drawing-buffer height: the canvas's until the first resize. */
+  let bufferH = canvas.height;
+  /** See edgeStretch; from the fov and the aspect. */
+  let stretch = edgeStretch(camera.fov * DEG, camera.aspect);
+
+  /**
+   * Draws the first n instances of m, uploading only those; none hides it. Not free of garbage in three
+   * 0.187: addUpdateRange makes a range object, the emptied range list grows again, and the upload sorts
+   * the list with a new comparator. So it runs only when a write is due.
+   */
+  const show = (m: InstancedMesh, n: number): void => {
+    m.count = n;
+    m.visible = n > 0;
+    if (n === 0) return;
+    const attr = m.instanceMatrix;
+    attr.clearUpdateRanges();
+    attr.addUpdateRange(0, n * 16);
+    attr.needsUpdate = true;
   };
-  const placeHulls = (): void => {
-    for (let i = 0; i < POOL; i++) placeHull(i);
+
+  /**
+   * Writes every kept target, and its hull when outlines are on, into the mesh of its sphere level, and
+   * uploads each mesh's used range. The level is the coarsest within half a buffer pixel of a true
+   * sphere (detail.ts), from the hull's radius when outlines are on, so a target and its hull share it.
+   */
+  const writeTargets = (): void => {
+    counts.fill(0);
+    const outlined = outlineWidth > 0;
+    const vfov = camera.fov * DEG;
+    for (let i = 0; i < kept; i++) {
+      const x = keptX[i];
+      const y = keptY[i];
+      const z = keptZ[i];
+      const r = keptR[i];
+      const dx = x - EYE.x;
+      const dy = y - EYE.y;
+      const dz = z - EYE.z;
+      const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      const hull = outlined ? outlineScale(r, outlineWidth, dist, pxToWorld) : 0;
+      const level = hooks.fullDetail ? FINEST : DETAIL_LEVELS.indexOf(sphereDetail(projectedRadiusPx(outlined ? hull : r, dist, vfov, bufferH), stretch));
+      const slot = counts[level]++;
+      place(targetMeshes[level].instanceMatrix.array, slot, x, y, z, r);
+      if (outlined) place(hullMeshes[level].instanceMatrix.array, slot, x, y, z, hull);
+    }
+    for (let l = 0; l < LEVELS; l++) {
+      show(targetMeshes[l], counts[l]);
+      show(hullMeshes[l], outlined ? counts[l] : 0);
+    }
+    report();
   };
-  const updatePxToWorld = (): void => {
-    pxToWorld = pxToWorldOf(camera.fov, canvas.clientHeight);
-    placeHulls();
+
+  /** After a resize or fov change: rewrites the targets if their level or hull scale may have moved. */
+  const viewChanged = (h: number): void => {
+    const px = pxToWorldOf(camera.fov, canvas.clientHeight);
+    const k = edgeStretch(camera.fov * DEG, camera.aspect);
+    if (h === bufferH && px === pxToWorld && k === stretch) return;
+    bufferH = h;
+    pxToWorld = px;
+    stretch = k;
+    writeTargets();
   };
   let hitEffect = true;
   const popNow = (): number => (hooks.clock ? hooks.clock() : performance.now());
@@ -357,14 +454,14 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
     let flats = 0;
     let targets = 0;
     let shownHulls = 0;
-    for (let i = 0; i < POOL; i++) {
-      const m = pool[i];
+    for (let l = 0; l < LEVELS; l++) {
+      const m = targetMeshes[l];
       if (m.material === litMat) lit++;
       else if (m.material === flatMat) flats++;
-      if (m.visible) targets++;
-      if (hulls[i].visible) shownHulls++;
+      if (m.visible) targets += m.count;
+      if (hullMeshes[l].visible) shownHulls += hullMeshes[l].count;
     }
-    drawn.targetMaterial = lit === POOL ? 'lit' : flats === POOL ? 'flat' : 'mixed';
+    drawn.targetMaterial = lit === LEVELS ? 'lit' : flats === LEVELS ? 'flat' : 'mixed';
     drawn.visibleTargets = targets;
     drawn.visibleHulls = shownHulls;
     let shownPops = 0;
@@ -373,50 +470,53 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
   };
 
   /**
-   * Draws every material a run can show once before the run, not on first use: a hit ring first
-   * drawn mid-run stalled that frame about 230 ms in Chromium (shader compile and link; slower under
-   * ANGLE on Windows), and `renderer.compile` alone did not help, since the browser finishes the work
-   * at the first real draw. One lit target, one flat target, an outline and a ring are put in view
-   * and drawn into a single pixel (scissor), then everything is put back. Once per arena.
+   * Draws every material and sphere a run can show once before the run, not on first use: a hit ring
+   * first drawn mid-run stalled that frame about 230 ms in Chromium (shader compile and link; slower
+   * under ANGLE on Windows), and `renderer.compile` alone did not help, since the browser finishes the
+   * work at the first real draw. Every sphere level is put in view, lit with every hull level and a
+   * ring, then flat, and drawn into a single pixel (scissor), twice; then everything is put back.
+   * Once per arena.
    */
   let warmed = false;
   const warm = (): void => {
     if (warmed) return;
     warmed = true;
-    const t0 = pool[0];
-    const t1 = pool[1];
-    const h = hulls[0];
     const p = pops[0];
-    const show = [t0, t1, h, p];
-    const visible = show.map((o) => o.visible);
-    const pos = show.map((o) => o.position.clone());
-    const scale = show.map((o) => o.scale.clone());
-    const quat = p.quaternion.clone();
-    const mats = [t0.material, t1.material];
+    const ringVisible = p.visible;
+    const ringPos = p.position.clone();
+    const ringScale = p.scale.clone();
+    const ringQuat = p.quaternion.clone();
     const rot = camera.rotation.clone();
-    t0.material = litMat;
-    t1.material = flatMat;
-    for (const o of show) {
-      o.visible = true;
-      o.position.set(EYE.x, EYE.y, EYE.z - 10);
-      o.scale.setScalar(0.5);
+    const ahead = EYE.z - 10;
+    for (let l = 0; l < LEVELS; l++) {
+      targetMeshes[l].material = litMat;
+      place(targetMeshes[l].instanceMatrix.array, 0, EYE.x, EYE.y, ahead, 0.5);
+      show(targetMeshes[l], 1);
+      place(hullMeshes[l].instanceMatrix.array, 0, EYE.x, EYE.y, ahead, 0.55);
+      show(hullMeshes[l], 1);
     }
-    h.scale.setScalar(0.55);
+    p.visible = true;
+    p.position.set(EYE.x, EYE.y, ahead);
+    p.scale.setScalar(0.5);
     p.lookAt(EYE.x, EYE.y, EYE.z);
     camera.rotation.set(0, 0, 0);
     renderer.setScissorTest(true);
     renderer.setScissor(0, 0, 1, 1);
     renderer.render(scene, camera);
+    for (let l = 0; l < LEVELS; l++) {
+      targetMeshes[l].material = flatMat;
+      hullMeshes[l].visible = false;
+    }
+    p.visible = false;
+    renderer.render(scene, camera);
     renderer.setScissorTest(false);
     camera.rotation.copy(rot);
-    t0.material = mats[0];
-    t1.material = mats[1];
-    for (let i = 0; i < show.length; i++) {
-      show[i].visible = visible[i];
-      show[i].position.copy(pos[i]);
-      show[i].scale.copy(scale[i]);
-    }
-    p.quaternion.copy(quat);
+    p.visible = ringVisible;
+    p.position.copy(ringPos);
+    p.scale.copy(ringScale);
+    p.quaternion.copy(ringQuat);
+    for (let l = 0; l < LEVELS; l++) targetMeshes[l].material = targetMat;
+    writeTargets();
   };
 
   return {
@@ -425,11 +525,14 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
       paint(litMat.color, d.target);
       paint(flatMat.color, d.target);
       for (let i = 0; i < POP_POOL; i++) paint(popMats[i].color, d.target);
-      const targetMat = d.flat ? flatMat : litMat;
-      for (let i = 0; i < POOL; i++) pool[i].material = targetMat;
+      targetMat = d.flat ? flatMat : litMat;
+      for (let l = 0; l < LEVELS; l++) targetMeshes[l].material = targetMat;
       if (d.outline) paint(hullMat.color, d.outline.colour);
-      outlineWidth = d.outline ? d.outline.width : 0;
-      placeHulls();
+      const width = d.outline ? d.outline.width : 0;
+      if (width !== outlineWidth) {
+        outlineWidth = width;
+        writeTargets();
+      }
       hitEffect = d.hitEffect;
 
       const { map } = d;
@@ -464,21 +567,21 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
       hooks.onPop?.();
     },
     setTargets(targets) {
-      // Allocation-free; the radius is applied every call since it varies by drill and parameters.
-      for (let i = 0; i < POOL; i++) {
-        const m = pool[i];
-        const t = i < targets.length ? targets[i] : undefined;
-        if (t === undefined) {
-          m.visible = false;
-          hulls[i].visible = false;
-          continue;
-        }
-        m.visible = true;
-        m.position.set(t.x, t.y, t.z);
-        m.scale.setScalar(t.r);
-        placeHull(i);
+      // Compares with what it last wrote, keeping the new values where they differ: nothing changed, nothing written.
+      const n = Math.min(targets.length, POOL);
+      let changed = n !== kept;
+      for (let i = 0; i < n; i++) {
+        const t = targets[i];
+        if (t.x === keptX[i] && t.y === keptY[i] && t.z === keptZ[i] && t.r === keptR[i]) continue;
+        changed = true;
+        keptX[i] = t.x;
+        keptY[i] = t.y;
+        keptZ[i] = t.z;
+        keptR[i] = t.r;
       }
-      report();
+      if (!changed) return;
+      kept = n;
+      writeTargets();
     },
     render(aim) {
       camera.rotation.set(aim.pitch * DEG, aim.yaw * DEG, 0);
@@ -495,12 +598,12 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
       renderer.setSize(w, h, false);
       camera.aspect = aspectOf(cssW, cssH);
       camera.updateProjectionMatrix();
-      updatePxToWorld();
+      viewChanged(h);
     },
     setVerticalFov(deg) {
       camera.fov = deg;
       camera.updateProjectionMatrix();
-      updatePxToWorld();
+      viewChanged(bufferH);
     },
     setMarker(visible) {
       marker.visible = visible;

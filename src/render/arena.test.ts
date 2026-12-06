@@ -1,11 +1,21 @@
-import { Color } from 'three';
-import { describe, expect, it, vi } from 'vitest';
+import { BackSide, Color, DynamicDrawUsage, type InstancedMesh, type Material, type Scene, type SphereGeometry } from 'three';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { verticalFovDeg } from '../sens';
 import { DEFAULT_PARAMS, EYE, type Target } from '../sim';
 import { DEFAULT_DISPLAY, MAP_THEMES, type DisplaySettings } from '../store';
 import { theme } from '../theme';
-import { arenaDrawn, createArena, drawInfo, lowLatencyContext, markerColour, outlineScale, PX_PER_STEP, pxToWorldOf } from './arena';
+import { arenaDrawn, createArena, drawInfo, lowLatencyContext, markerColour, outlineScale, PX_PER_STEP, pxToWorldOf, type ArenaHooks } from './arena';
 import { deltaE2000 } from './colour';
+import { DETAIL_LEVELS } from './detail';
 import { resolveDisplay } from './display';
+
+/** One mesh in a scissored draw, as it was at that draw. */
+interface WarmDraw {
+  material: Material;
+  /** The sphere level (width segments), or null for any other geometry. */
+  level: number | null;
+  instanced: boolean;
+}
 
 // No GPU here: the renderer is a stub, everything else is real three.
 vi.mock('three', async (importOriginal) => {
@@ -13,6 +23,8 @@ vi.mock('three', async (importOriginal) => {
   class FakeRenderer {
     /** Per scissored draw (the warm-up): the materials of every visible mesh. */
     static compiled: Set<import('three').Material>[] = [];
+    /** Per scissored draw: every visible mesh, its material, sphere level and whether it is instanced. */
+    static warmDraws: WarmDraw[][] = [];
     /** The renderer made last, for the tests that set what it reports. */
     static last: FakeRenderer | null = null;
     /** The scene of the latest render, for the tests that look at every object in it. */
@@ -34,11 +46,19 @@ vi.mock('three', async (importOriginal) => {
       FakeRenderer.scene = scene;
       if (!this.scissor) return;
       const seen = new Set<import('three').Material>();
+      const draws: WarmDraw[] = [];
       scene.traverseVisible((o) => {
-        const m = (o as import('three').Mesh).material;
-        if (m) for (const x of Array.isArray(m) ? m : [m]) seen.add(x);
+        const mesh = o as import('three').Mesh;
+        const m = mesh.material;
+        if (!m) return;
+        for (const x of Array.isArray(m) ? m : [m]) {
+          seen.add(x);
+          const g = mesh.geometry as import('three').SphereGeometry;
+          draws.push({ material: x, level: g.type === 'SphereGeometry' ? g.parameters.widthSegments : null, instanced: (o as import('three').InstancedMesh).isInstancedMesh === true });
+        }
       });
       FakeRenderer.compiled.push(seen);
+      FakeRenderer.warmDraws.push(draws);
     }
     getContext() {
       return {
@@ -55,7 +75,7 @@ vi.mock('three', async (importOriginal) => {
     setSize(): void {}
     dispose(): void {}
   }
-  return { ...three, WebGLRenderer: FakeRenderer, __compiled: FakeRenderer.compiled, __renderer: () => FakeRenderer.last, __scene: () => FakeRenderer.scene, __setExt: (e: unknown) => (FakeRenderer.ext = e) };
+  return { ...three, WebGLRenderer: FakeRenderer, __compiled: FakeRenderer.compiled, __warmDraws: FakeRenderer.warmDraws, __renderer: () => FakeRenderer.last, __scene: () => FakeRenderer.scene, __setExt: (e: unknown) => (FakeRenderer.ext = e) };
 });
 
 function display(map: Partial<DisplaySettings['map']>): ReturnType<typeof resolveDisplay> {
@@ -142,23 +162,6 @@ describe('createArena setDisplay', () => {
     return d;
   }
 
-  it('draws every material a run can show once up front (hit ring, outline, lit and flat targets), leaving the scene as it was', async () => {
-    const compiled = ((await import('three')) as unknown as { __compiled: Set<import('three').Material>[] }).__compiled;
-    compiled.length = 0;
-    const { a, drawn } = arena();
-    a.setDisplay(resolveDisplay(DEFAULT_DISPLAY));
-    expect(compiled).toHaveLength(1);
-    const types = [...compiled[0]].map((m) => `${m.type}:${m.transparent ? 't' : 'o'}:${m.side}`);
-    expect(types).toContain('MeshLambertMaterial:o:0'); // lit targets
-    expect(types).toContain('MeshBasicMaterial:t:2'); // hit ring (DoubleSide)
-    expect(types).toContain('MeshBasicMaterial:o:1'); // outline hull (BackSide)
-    expect(types).toContain('MeshBasicMaterial:o:0'); // flat targets
-    a.setTargets(targets(3));
-    expect(drawn).toEqual({ gridVisible: true, wallGridVisible: true, sceneryVisible: true, targetMaterial: 'lit', visibleTargets: 3, visibleHulls: 0, popsVisible: 0 });
-    a.setDisplay(resolveDisplay(DEFAULT_DISPLAY));
-    expect(compiled).toHaveLength(1);
-  });
-
   it('every hit ring material is single-pass and double-sided', async () => {
     const three = (await import('three')) as unknown as { __scene: () => import('three').Scene | null };
     const { a } = arena();
@@ -188,7 +191,7 @@ describe('createArena setDisplay', () => {
     const { a, drawn } = arena();
     a.setTargets(targets(3));
     a.setDisplay(resolveDisplay(DEFAULT_DISPLAY));
-    expect(compiled).toHaveLength(1);
+    expect(compiled).toHaveLength(2); // the warm-up's lit draw, then its flat draw
     expect(drawn).toMatchObject({ visibleTargets: 3, visibleHulls: 0, popsVisible: 0 });
   });
 
@@ -279,6 +282,271 @@ describe('createArena setDisplay', () => {
       setRGB.mockRestore();
       setHex.mockRestore();
     }
+  });
+});
+
+describe('createArena instanced targets', () => {
+  /** The probe's view (spec B2's examples): 103 degrees horizontal at 16:9. */
+  const FOV = verticalFovDeg(103, 'horizontal', 16 / 9);
+  const AHEAD = { yaw: 0, pitch: 0 };
+  type Three = { __scene: () => Scene | null; __warmDraws: WarmDraw[][]; __compiled: Set<Material>[] };
+  const three = async () => (await import('three')) as unknown as Three;
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /**
+   * An arena on a 1280 × 720 canvas at DPR 1 (`window` stubbed: resize reads devicePixelRatio), at FOV,
+   * resized and drawn once, so the renderer stub holds its scene.
+   */
+  async function sized(hooks: ArenaHooks = {}) {
+    vi.stubGlobal('window', { devicePixelRatio: 1 });
+    const canvas = { getContext: () => null, clientWidth: 1280, clientHeight: 720, addEventListener() {}, removeEventListener() {} } as { clientWidth: number; clientHeight: number };
+    const drawn = arenaDrawn();
+    const a = createArena(canvas as unknown as HTMLCanvasElement, { drawn, ...hooks });
+    a.setVerticalFov(FOV);
+    a.resize();
+    a.render(AHEAD);
+    const scene = (await three()).__scene()!;
+    const all: InstancedMesh[] = [];
+    scene.traverse((o) => {
+      if ((o as InstancedMesh).isInstancedMesh) all.push(o as InstancedMesh);
+    });
+    const isHull = (m: InstancedMesh) => (m.material as Material).side === BackSide;
+    return { a, canvas, drawn, scene, all, targetMeshes: all.filter((m) => !isHull(m)), hullMeshes: all.filter(isHull) };
+  }
+  const level = (m: InstancedMesh) => (m.geometry as SphereGeometry).parameters.widthSegments;
+  /** [level, instance count] of each mesh that draws. */
+  const shown = (ms: InstancedMesh[]) => ms.filter((m) => m.visible).map((m) => [level(m), m.count]);
+  const versions = (ms: InstancedMesh[]) => ms.map((m) => m.instanceMatrix.version);
+  /** A target of radius r at distance d from the eye, `deg` degrees to the right of straight ahead. */
+  const at = (id: number, r: number, d: number, deg = 0): Target => ({ id, x: EYE.x + d * Math.sin(deg * DEG_RAD), y: EYE.y, z: EYE.z - d * Math.cos(deg * DEG_RAD), r });
+  const DEG_RAD = Math.PI / 180;
+  /** Gridshot's size: r 0.5 at distance 12, side by side. */
+  const grid = (n: number): Target[] => Array.from({ length: n }, (_, i) => ({ id: i + 1, x: EYE.x + i - 1, y: EYE.y, z: EYE.z - 12, r: 0.5 }));
+  /** Clusters wave 3's size: r 0.09 at distance 14. */
+  const wave3 = (n: number): Target[] => Array.from({ length: n }, (_, i) => at(i + 1, 0.09, 14, i));
+  function outlined(width = 2) {
+    const d = structuredClone(DEFAULT_DISPLAY);
+    d.target.outline.on = true;
+    d.target.outline.width = width;
+    return resolveDisplay(d);
+  }
+  /** The hull scale written for slot `i` of a mesh: the instance matrix's x scale. */
+  const scaleAt = (m: InstancedMesh, i: number) => m.instanceMatrix.array[i * 16];
+
+  it("five targets at gridshot's size (r 0.5 at distance 12) draw as one instanced mesh of five", async () => {
+    const { a, targetMeshes, drawn } = await sized();
+    a.setTargets(grid(5));
+    expect(shown(targetMeshes)).toEqual([[32, 5]]);
+    expect(drawn.visibleTargets).toBe(5);
+    // each instance is its target: position and uniform scale r
+    const m = targetMeshes.find((x) => x.visible)!;
+    const t = grid(5);
+    for (let i = 0; i < 5; i++) {
+      const e = m.instanceMatrix.array.slice(i * 16, i * 16 + 16);
+      expect(Array.from(e)).toEqual(Array.from(new Float32Array([0.5, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 0.5, 0, t[i].x, t[i].y, t[i].z, 1])));
+    }
+  });
+
+  it('mixed sizes draw one mesh per level with the right counts', async () => {
+    const { a, targetMeshes, drawn } = await sized();
+    a.setTargets([at(1, 0.1, 14), at(2, 1.0, 14)]);
+    expect(shown(targetMeshes)).toEqual([
+      [16, 1],
+      [48, 1],
+    ]);
+    expect(drawn.visibleTargets).toBe(2);
+    // three of one size and two of the other
+    a.setTargets([at(1, 0.1, 14), at(2, 1.0, 14), at(3, 0.1, 14, 2), at(4, 1.0, 14, 4), at(5, 0.1, 14, 6)]);
+    expect(shown(targetMeshes)).toEqual([
+      [16, 3],
+      [48, 2],
+    ]);
+  });
+
+  it("outlined targets: the hull mesh shares the target's level and count", async () => {
+    const { a, targetMeshes, hullMeshes, drawn } = await sized();
+    a.setTargets(wave3(4));
+    expect(shown(targetMeshes)).toEqual([[16, 4]]);
+    expect(shown(hullMeshes)).toEqual([]);
+    // the hull (R about 5.6 px) misses N = 16's bound, so target and hull both take 24
+    a.setDisplay(outlined());
+    expect(shown(targetMeshes)).toEqual([[24, 4]]);
+    expect(shown(hullMeshes)).toEqual([[24, 4]]);
+    expect(drawn).toMatchObject({ visibleTargets: 4, visibleHulls: 4 });
+    const hull = hullMeshes.find((m) => m.visible)!;
+    const t = wave3(4);
+    for (let i = 0; i < 4; i++) {
+      expect(scaleAt(hull, i)).toBeCloseTo(outlineScale(0.09, 2, 14, pxToWorldOf(FOV, 720)), 6);
+      expect(hull.instanceMatrix.array[i * 16 + 12]).toBeCloseTo(t[i].x, 5);
+    }
+    // outlines off: back to the target's own level, no hulls
+    a.setDisplay(resolveDisplay(DEFAULT_DISPLAY));
+    expect(shown(targetMeshes)).toEqual([[16, 4]]);
+    expect(shown(hullMeshes)).toEqual([]);
+  });
+
+  it('instanced meshes are not frustum-culled', async () => {
+    const { all, targetMeshes, hullMeshes } = await sized();
+    expect(targetMeshes.map(level)).toEqual([...DETAIL_LEVELS]);
+    expect(hullMeshes.map(level)).toEqual([...DETAIL_LEVELS]);
+    for (const m of all) {
+      expect(m.frustumCulled).toBe(false);
+      expect(m.instanceMatrix.usage).toBe(DynamicDrawUsage);
+      expect(m.instanceMatrix.count).toBe(100);
+    }
+  });
+
+  it('ArenaDrawn counts instances', () => {
+    // guard: today's meaning, the number of targets and hulls drawn
+    const canvas = { getContext: () => null, clientWidth: 1440, clientHeight: 900, addEventListener() {}, removeEventListener() {} } as unknown as HTMLCanvasElement;
+    const drawn = arenaDrawn();
+    const a = createArena(canvas, { drawn });
+    a.setDisplay(outlined());
+    a.setTargets([at(1, 0.1, 14), at(2, 1.0, 14), at(3, 0.5, 12), at(4, 0.09, 14), at(5, 1.5, 4), at(6, 0.05, 16), at(7, 0.3, 8)]);
+    expect(drawn).toMatchObject({ visibleTargets: 7, visibleHulls: 7 });
+    a.setTargets(grid(2));
+    expect(drawn).toMatchObject({ visibleTargets: 2, visibleHulls: 2 });
+    a.setTargets([]);
+    expect(drawn).toMatchObject({ visibleTargets: 0, visibleHulls: 0 });
+  });
+
+  it('unchanged targets write and upload nothing', async () => {
+    const { a, all, targetMeshes } = await sized();
+    a.setTargets(grid(5));
+    const before = versions(all);
+    // a mark in the used range: a write would put the target's scale back over it
+    const m = targetMeshes.find((x) => x.visible)!;
+    m.instanceMatrix.array[0] = -7;
+    a.setTargets(grid(5)); // a new array of equal targets
+    expect(versions(all)).toEqual(before);
+    expect(m.instanceMatrix.array[0]).toBe(-7);
+  });
+
+  it('a moved target rewrites and uploads only the used range', async () => {
+    const { a, targetMeshes } = await sized();
+    a.setTargets(grid(5));
+    const m = targetMeshes.find((x) => x.visible)!;
+    const v = m.instanceMatrix.version;
+    const moved = grid(5);
+    moved[2].x += 0.25;
+    a.setTargets(moved);
+    expect(m.instanceMatrix.version).toBe(v + 1);
+    expect(m.instanceMatrix.updateRanges).toEqual([{ start: 0, count: 5 * 16 }]);
+    expect(m.instanceMatrix.array[2 * 16 + 12]).toBeCloseTo(moved[2].x, 5);
+    // a removed target rewrites too: four left
+    a.setTargets(moved.slice(0, 4));
+    expect(m.instanceMatrix.version).toBe(v + 2);
+    expect(m.instanceMatrix.updateRanges).toEqual([{ start: 0, count: 4 * 16 }]);
+    expect(shown(targetMeshes)).toEqual([[32, 4]]);
+  });
+
+  it('a resize with unchanged targets rewrites the hulls', async () => {
+    const { a, canvas, all, hullMeshes } = await sized();
+    a.setDisplay(outlined());
+    a.setTargets(grid(3));
+    const t = grid(3);
+    const dist = (i: number) => Math.hypot(t[i].x - EYE.x, t[i].y - EYE.y, t[i].z - EYE.z);
+    const hull720 = hullMeshes.find((m) => m.visible)!;
+    expect(scaleAt(hull720, 0)).toBeCloseTo(outlineScale(0.5, 2, dist(0), pxToWorldOf(FOV, 720)), 6);
+    const before = versions(all);
+    canvas.clientHeight = 900; // a taller window: the same rim takes fewer world units
+    a.resize();
+    expect(versions(all)).not.toEqual(before);
+    const hull = hullMeshes.find((m) => m.visible)!;
+    for (let i = 0; i < 3; i++) expect(scaleAt(hull, i)).toBeCloseTo(outlineScale(0.5, 2, dist(i), pxToWorldOf(FOV, 900)), 6);
+    expect(shown(hullMeshes)).toEqual([[48, 3]]);
+  });
+
+  it('a resize to the same size writes nothing', async () => {
+    const { a, all } = await sized();
+    a.setDisplay(outlined());
+    a.setTargets(grid(3));
+    const before = versions(all);
+    a.resize();
+    expect(versions(all)).toEqual(before);
+  });
+
+  it('a pixel-ratio or width change with unchanged targets re-picks the level', async () => {
+    const { a, canvas, targetMeshes } = await sized();
+    a.setTargets(wave3(3));
+    expect(shown(targetMeshes)).toEqual([[16, 3]]);
+    // the same CSS size on a 2x screen: twice the buffer, a finer level
+    vi.stubGlobal('window', { devicePixelRatio: 2 });
+    a.resize();
+    expect(shown(targetMeshes)).toEqual([[24, 3]]);
+    // a square window at 1x: less corner stretch, a coarser level
+    vi.stubGlobal('window', { devicePixelRatio: 1 });
+    canvas.clientWidth = 720;
+    a.resize();
+    expect(shown(targetMeshes)).toEqual([[12, 3]]);
+  });
+
+  it('a fov or outline change with unchanged targets rewrites', async () => {
+    const { a, all, hullMeshes } = await sized();
+    a.setDisplay(outlined());
+    a.setTargets(grid(3));
+    const t = grid(3);
+    const d0 = Math.hypot(t[0].x - EYE.x, t[0].y - EYE.y, t[0].z - EYE.z);
+    let before = versions(all);
+    a.setVerticalFov(FOV - 10);
+    expect(versions(all)).not.toEqual(before);
+    expect(scaleAt(hullMeshes.find((m) => m.visible)!, 0)).toBeCloseTo(outlineScale(0.5, 2, d0, pxToWorldOf(FOV - 10, 720)), 6);
+    before = versions(all);
+    a.setVerticalFov(FOV - 10); // the same fov
+    expect(versions(all)).toEqual(before);
+    a.setDisplay(outlined(4));
+    expect(versions(all)).not.toEqual(before);
+    expect(scaleAt(hullMeshes.find((m) => m.visible)!, 0)).toBeCloseTo(outlineScale(0.5, 4, d0, pxToWorldOf(FOV - 10, 720)), 6);
+    before = versions(all);
+    a.setDisplay(outlined(4)); // the same outline
+    expect(versions(all)).toEqual(before);
+  });
+
+  it('fullDetail pins every target at 48', async () => {
+    const { a, targetMeshes, hullMeshes } = await sized({ fullDetail: true });
+    a.setTargets([...wave3(3), at(4, 0.05, 16), at(5, 0.5, 12)]);
+    expect(shown(targetMeshes)).toEqual([[48, 5]]);
+    a.setDisplay(outlined());
+    expect(shown(targetMeshes)).toEqual([[48, 5]]);
+    expect(shown(hullMeshes)).toEqual([[48, 5]]);
+  });
+
+  it('the warm-up draws every level, lit and flat, every hull level and a ring, and leaves the scene as it was', async () => {
+    const t = await three();
+    const { a, all, scene, drawn } = await sized();
+    a.setTargets(grid(3));
+    /** Every instanced mesh's draw state and used instances, and every other mesh's visibility and place. */
+    const state = () => {
+      const out: unknown[] = all.map((m) => [m.visible, m.count, m.material, Array.from(m.instanceMatrix.array.slice(0, m.count * 16))]);
+      scene.traverse((o) => {
+        if (!(o as InstancedMesh).isInstancedMesh) out.push([o.visible, o.position.toArray(), o.scale.toArray(), o.quaternion.toArray()]);
+      });
+      return out;
+    };
+    const before = state();
+    t.__warmDraws.length = 0;
+    a.setDisplay(resolveDisplay(DEFAULT_DISPLAY));
+    expect(t.__warmDraws).toHaveLength(2);
+    const [lit, flat] = t.__warmDraws;
+    const levels = (draws: WarmDraw[], kind: (d: WarmDraw) => boolean) => draws.filter(kind).map((d) => d.level);
+    const isLit = (d: WarmDraw) => d.instanced && d.material.type === 'MeshLambertMaterial';
+    const isFlat = (d: WarmDraw) => d.instanced && d.material.type === 'MeshBasicMaterial' && d.material.side !== BackSide;
+    const isHull = (d: WarmDraw) => d.instanced && d.material.side === BackSide;
+    const isRing = (d: WarmDraw) => !d.instanced && d.material.transparent && d.material.side === 2;
+    expect(levels(lit, isLit)).toEqual([...DETAIL_LEVELS]);
+    expect(levels(lit, isHull)).toEqual([...DETAIL_LEVELS]);
+    expect(lit.filter(isRing)).toHaveLength(1);
+    expect(levels(flat, isFlat)).toEqual([...DETAIL_LEVELS]);
+    // targets draw only through the instanced meshes
+    for (const d of [...lit, ...flat]) if (d.level !== null) expect(d.instanced).toBe(true);
+    expect(state()).toEqual(before);
+    expect(drawn).toMatchObject({ targetMaterial: 'lit', visibleTargets: 3, visibleHulls: 0, popsVisible: 0 });
+    // once per arena
+    a.setDisplay(resolveDisplay(DEFAULT_DISPLAY));
+    expect(t.__warmDraws).toHaveLength(2);
   });
 });
 
