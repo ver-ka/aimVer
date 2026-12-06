@@ -24,7 +24,7 @@ import type { Doc, SubmitResult, Ticket } from '../account/backend';
 import { bannerPath, bannerPaths } from '../account/bannerUpload';
 import type { Board } from '../account/boards';
 import { backendContract, type ContractRig } from '../account/contract';
-import { DOCS_BYTES_MAX, DOC_BYTES_MAX, SUBMIT_GAP_MS } from '../account/fake/limits';
+import { DOC_BYTES_MAX, SUBMIT_GAP_MS, clientAllowance } from '../account/fake/limits';
 import { gunzipCapped, gzip } from '../account/gzip';
 import { HOLD_OVER_TOP } from '../account/plausibility';
 import { SupabaseBackend, type Api } from '../account/supabase/backend';
@@ -326,18 +326,18 @@ if (env === null) {
     }
   });
 
-  // 20000 runs (and 16 MiB of summaries) on a shared free-tier project: the docs half runs below.
+  // The contract's quota case pushes 5000 runs of a day-0 account onto a shared free-tier project: the docs half runs below.
   backendContract('supabase (live)', rig, {
-    'quota: a push past the budget lands nothing and answers quota': 'needs 20000 runs on the live project; the docs half runs in the live suite',
+    'quota: a push past the budget lands nothing and answers quota': 'pushes 5000 runs of a day-0 account onto the shared live project; the docs half runs in the live suite',
   });
 
   describe('live: quota', () => {
-    it('docs: a push past the 4 MiB budget lands nothing and answers quota', async () => {
+    it('docs: a push past a day-0 account\'s 2 MiB budget lands nothing and answers quota', async () => {
       const b = await freshPlayers();
       await withHandle(b, 1);
       const at = '2026-01-01T00:00:00.000Z';
       const big = (i: number): Doc => ({ kind: 'preset', id: `big${i}`, data: { s: 'a'.repeat(DOC_BYTES_MAX - 9) }, changedAt: at, deleted: false });
-      for (let i = 0; i < DOCS_BYTES_MAX / DOC_BYTES_MAX; i++) expect(await b.pushDocs([big(i)])).toEqual({ ok: true, data: null });
+      for (let i = 0; i < clientAllowance(0).docBytes / DOC_BYTES_MAX; i++) expect(await b.pushDocs([big(i)])).toEqual({ ok: true, data: null });
       expect(await b.pushDocs([{ kind: 'preset', id: 'one_more', data: { a: 1 }, changedAt: at, deleted: false }])).toEqual({ ok: false, error: 'quota' });
       const { data } = await admin.from('docs').select('id').eq('user_id', players[1].id).eq('id', 'one_more');
       expect(data).toEqual([]);

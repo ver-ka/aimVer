@@ -17,6 +17,7 @@
     "banner:unhide": "node scripts/banner.mts unhide",
     "avatar:hide": "node scripts/avatar.mts hide",
     "avatar:unhide": "node scripts/avatar.mts unhide",
+    "footprints": "node scripts/footprints.mts",
     "stills": "node scripts/stills.mts"
   },
   "dependencies": {

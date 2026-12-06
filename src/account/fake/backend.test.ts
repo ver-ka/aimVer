@@ -380,6 +380,13 @@ describe('fake backend', () => {
       const uid = (await b.session())!.id;
       return { b, uid };
     };
+    /** The same, an account counted from 30 days back, so it holds the full caps. */
+    const signedInAged = async () => {
+      const { b, uid } = await signedIn();
+      const from = new Date(Date.now() + b.control.get().skewMs - 30 * 86_400_000).toISOString();
+      b.control.set({ profiles: b.control.get().profiles.map((p) => ({ ...p, quotaFrom: from })) });
+      return { b, uid };
+    };
 
     it('refuses a run that plays past its length', async () => {
       const { b } = await signedIn();
@@ -395,8 +402,19 @@ describe('fake backend', () => {
       );
     });
 
+    it('a day-0 account stops at its allowance and takes more a day later', async () => {
+      const { b } = await signedIn();
+      const batch = (from: number, n: number) => Array.from({ length: n }, (_, i) => summary({ seed: from + i }));
+      for (let i = 0; i < 5; i++) expect(await b.pushRuns(batch(i * 1000, 1000))).toEqual({ ok: true, data: null });
+      expect(await b.pushRuns([summary()])).toEqual({ ok: false, error: 'quota' });
+      b.control.advance(86_400_000);
+      expect(await b.pushRuns(batch(5000, 1000))).toEqual({ ok: true, data: null });
+      expect(await b.pushRuns([summary()])).toEqual({ ok: false, error: 'quota' });
+      expect(b.control.get().runs.length).toBe(6000);
+    });
+
     it('holds RUNS_MAX runs, and a repeat push at the limit is fine', async () => {
-      const { b, uid } = await signedIn();
+      const { b, uid } = await signedInAged();
       const runs = Array.from({ length: RUNS_MAX - 1 }, () => stored(uid, summary()));
       b.control.set({ runs });
       expect(await b.pushRuns([summary(), summary()])).toEqual({ ok: false, error: 'quota' });
@@ -408,7 +426,7 @@ describe('fake backend', () => {
     });
 
     it('holds RUNS_BYTES_MAX of run summaries', async () => {
-      const { b, uid } = await signedIn();
+      const { b, uid } = await signedInAged();
       // Stored runs that leave room for exactly one summary(), however the numbers fall.
       const room = jsonbBytes(summary());
       const k = Math.floor((RUNS_BYTES_MAX - room - 1000) / 4000);
@@ -423,7 +441,7 @@ describe('fake backend', () => {
     });
 
     it('holds DOCS_MAX docs of DOC_BYTES_MAX each, DOCS_BYTES_MAX in all', async () => {
-      const { b } = await signedIn();
+      const { b } = await signedInAged();
       expect(await b.pushDocs([docOf('big', sized(DOC_BYTES_MAX + 1))])).toEqual({ ok: false, error: 'invalid' });
       // A tombstone's data is not kept, so not sized.
       expect(await b.pushDocs([{ ...docOf('gone', sized(DOC_BYTES_MAX + 1)), deleted: true }])).toEqual({ ok: true, data: null });
@@ -439,7 +457,7 @@ describe('fake backend', () => {
       // An older copy writes nothing, so it is no breach.
       expect(await b.pushDocs([docOf('d1', sized(DOC_BYTES_MAX), '2025-01-01T00:00:00.000Z')])).toEqual({ ok: true, data: null });
 
-      const fresh = await signedIn();
+      const fresh = await signedInAged();
       const many = Array.from({ length: DOCS_MAX }, (_, i) => docOf(`p${i}`, {}));
       expect(await fresh.b.pushDocs(many)).toEqual({ ok: true, data: null });
       expect(await fresh.b.pushDocs([docOf('one_more', {})])).toEqual({ ok: false, error: 'quota' });

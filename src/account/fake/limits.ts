@@ -6,7 +6,9 @@
 // summaries a player; 1000 docs, 256 KiB each, 4 MiB together. The client prunes its docs (Task
 // 17: newest 10 finder sessions and 100 playlist plays kept, tombstones gone after 30 days). The
 // quotas bind the player's own writes only, never a run the server verifies. Over a quota a push
-// answers 'quota', which is not retried.
+// answers 'quota', which the sync engine holds for a day and then sends again. A new account starts
+// with a smaller allowance that grows to these caps (clientAllowance, supabase/migrations/
+// 20261204000017_allowance.sql).
 
 /** Runs a player may hold, and the bytes of all their run summaries together (16 MiB). */
 export const RUNS_MAX = 20_000;
@@ -17,6 +19,25 @@ export const RUN_BYTES_MAX = 4_096;
 export const DOCS_MAX = 1_000;
 export const DOC_BYTES_MAX = 262_144;
 export const DOCS_BYTES_MAX = 4_194_304;
+/** What an account holds at most: a count and the bytes of the rows, for runs and for docs. */
+export interface ClientAllowance { runs: number; runBytes: number; docs: number; docBytes: number }
+
+const DAY_MS = 86_400_000;
+
+/**
+ * What an account counted from `quota_from` may hold `ageMs` later: each value is min(cap, start + per
+ * day x whole days), and an age below zero is day 0. The database's client_allowance keeps the same table.
+ */
+export function clientAllowance(ageMs: number): ClientAllowance {
+  const d = Math.max(0, Math.floor(ageMs / DAY_MS));
+  return {
+    runs: Math.min(RUNS_MAX, 5000 + 1000 * d),
+    runBytes: Math.min(RUNS_BYTES_MAX, 3_145_728 + 1_048_576 * d),
+    docs: Math.min(DOCS_MAX, 250 + 50 * d),
+    docBytes: Math.min(DOCS_BYTES_MAX, 2_097_152 + 262_144 * d),
+  };
+}
+
 /** A run's length, and so its played time, in ms. */
 export const RUN_MS_MAX = 600_000;
 /**

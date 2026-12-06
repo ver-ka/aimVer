@@ -56,6 +56,7 @@ const SERVICE_CALLS = [
   [`select public.banner_claim($1, true)`, 'uid'],
   [`select public.prune_submissions(10)`],
   [`select * from public.hidden_avatar_owners(10)`],
+  [`select * from public.client_footprints(10)`],
 ] as const;
 /** Functions nobody calls through the API: the trigger functions (the service role keeps Supabase's default grant on them) and the internal ones. */
 const TRIGGER_FUNCTIONS = ['docs_keep_newest()', 'docs_quota()', 'profiles_handle()', 'runs_quota()', 'stamp_updated_at()'];
@@ -67,6 +68,7 @@ const INTERNAL_FUNCTIONS = [
   'board_window(text,integer,timestamp with time zone,timestamp with time zone)',
   'boards()',
   'capacity_full()',
+  'client_allowance(timestamp with time zone,timestamp with time zone)',
   'counted(runs)',
   'on_board(text,integer)',
   'ranks_within(uuid,text,integer,integer)',
@@ -78,6 +80,7 @@ const SERVICE_FUNCTIONS = [
   'banner_claim(uuid,boolean)',
   'best_score(uuid,text,integer,timestamp with time zone)',
   'clear_log_paths(jsonb)',
+  'client_footprints(integer)',
   'hidden_avatar_owners(integer)',
   'mint_guard(uuid,text,integer,integer)',
   'prune_submissions(integer)',

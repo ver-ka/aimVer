@@ -6,7 +6,7 @@ import { describe, expect, it, type TestContext } from 'vitest';
 import { RULES_VERSION, replay } from '../sim';
 import type { RunSummary } from '../store';
 import { overlapCursor, type Backend, type Doc, type Page, type Res } from './backend';
-import { DOCS_BYTES_MAX, DOC_BYTES_MAX, RUNS_MAX, RUN_MS_MAX } from './fake/limits';
+import { DOC_BYTES_MAX, RUN_MS_MAX, clientAllowance, jsonbBytes } from './fake/limits';
 import { PAGE_SIZE, isBoard, type Board } from './boards';
 import { gunzipCapped, gzip } from './gzip';
 import { FIRST_SEASON, PERIODS, periodStart, utcDay } from './periods';
@@ -390,14 +390,17 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>, s
       const r = await rig();
       const b = r.backend;
       await ready(r, 1);
-      // Docs: DOCS_BYTES_MAX / DOC_BYTES_MAX docs of the most a doc may be fill the budget.
+      // A new account holds the day-0 allowance (the live project's accounts are made just now).
+      const day0 = clientAllowance(0);
+      // Docs: day0.docBytes / DOC_BYTES_MAX docs of the most a doc may be fill the budget.
       const big = (i: number) => docOf('preset', `big${i}`, '2026-01-01T00:00:00.000Z', { s: 'a'.repeat(DOC_BYTES_MAX - 9) });
-      for (let i = 0; i < DOCS_BYTES_MAX / DOC_BYTES_MAX; i++) data(await b.pushDocs([big(i)]));
+      for (let i = 0; i < day0.docBytes / DOC_BYTES_MAX; i++) data(await b.pushDocs([big(i)]));
       expect(await b.pushDocs([docOf('preset', 'one_more', '2026-01-01T00:00:00.000Z', { a: 1 })])).toEqual({ ok: false, error: 'quota' });
       expect((await pullAll((c) => b.pullDocs(c))).rows.map((d) => d.id)).not.toContain('one_more');
-      // Runs: RUNS_MAX of them, then one more.
-      for (let i = 0; i < RUNS_MAX; i += 1000) data(await b.pushRuns(Array.from({ length: 1000 }, (_, j) => runOf(i + j))));
-      const extra = runOf(RUNS_MAX);
+      // Runs: the day-0 count binds before its bytes, then one more.
+      expect(day0.runs * jsonbBytes(runOf(0))).toBeLessThanOrEqual(day0.runBytes);
+      for (let i = 0; i < day0.runs; i += 1000) data(await b.pushRuns(Array.from({ length: 1000 }, (_, j) => runOf(i + j))));
+      const extra = runOf(day0.runs);
       expect(await b.pushRuns([extra])).toEqual({ ok: false, error: 'quota' });
     }, 300_000);
 

@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { hideAvatar, unhideAvatar } from '../../scripts/avatar.mjs';
 import { hideBanner, unhideBanner } from '../../scripts/banner.mjs';
+import { footprintTable, footprints } from '../../scripts/footprints.mjs';
 import { serviceClient } from './supabase';
 
 const URL_ = 'https://test.supabase.co';
@@ -111,5 +112,52 @@ describe('avatar:hide and avatar:unhide', () => {
     const readDown = rig((s) => (s.method === 'GET' ? { status: 500, body: { code: 'XX000', message: 'down' } } : ok(s)));
     expect(await hideAvatar(readDown.db, 'some_one')).toMatchObject({ ok: false, error: 'failed' });
     expect(readDown.sent.map((s) => s.method)).toEqual(['GET']);
+  });
+});
+
+describe('footprints', () => {
+  const row = (over: Record<string, unknown> = {}) => ({
+    user_id: ME,
+    handle: 'some_one',
+    created_at: '2026-12-01T00:00:00+00:00',
+    quota_from: '2026-12-01T00:00:00+00:00',
+    banned: false,
+    runs: 5000,
+    unverified: 4990,
+    run_bytes: 16_777_216,
+    docs: 12,
+    doc_bytes: 524_288,
+    ...over,
+  });
+
+  it('footprints asks client_footprints and footprintTable prints one line a player', async () => {
+    const { db, sent } = rig(() => ({ status: 200, body: [row(), row({ handle: 'other', banned: true, runs: 3, unverified: 0, run_bytes: 1_572_864 })] }));
+    const rows = await footprints(db, 20);
+    expect([sent[0].method, sent[0].url.pathname, sent[0].body]).toEqual(['POST', '/rest/v1/rpc/client_footprints', '{"p_limit":20}']);
+    expect(sent[0].headers.get('apikey')).toBe(SECRET);
+    expect(rows[0]).toEqual({
+      userId: ME,
+      handle: 'some_one',
+      createdAt: '2026-12-01T00:00:00+00:00',
+      quotaFrom: '2026-12-01T00:00:00+00:00',
+      banned: false,
+      runs: 5000,
+      unverified: 4990,
+      runBytes: 16_777_216,
+      docs: 12,
+      docBytes: 524_288,
+    });
+    const lines = footprintTable(rows).split('\n');
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain('some_one');
+    expect(lines[0]).toContain('16.0');
+    expect(lines[0]).toContain('5000 (4990)');
+    expect(lines[1]).toContain('1.5');
+    expect(lines[1]).toContain('banned');
+  });
+
+  it('an error from the database throws', async () => {
+    const { db } = rig(() => ({ status: 500, body: { code: 'XX000', message: 'down' } }));
+    await expect(footprints(db, 5)).rejects.toThrow(/client_footprints: down/);
   });
 });

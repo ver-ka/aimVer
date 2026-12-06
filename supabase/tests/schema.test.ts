@@ -93,6 +93,12 @@ describe('schema', () => {
   const ensureProfile = (uid: string) =>
     db.sql(`insert into public.profiles (id, handle) values ($1, $2) on conflict (id) do nothing`, [uid, `p${uid.replace(/-/g, '').slice(0, 15)}`]);
 
+  /** Counts `uid`'s allowance from 30 days back (giving it a profile first), so the quota tests meet today's full caps. */
+  const aged = async (uid: string) => {
+    await ensureProfile(uid);
+    await db.sql(`update public.profiles set quota_from = now() - interval '30 days' where id = $1`, [uid]);
+  };
+
   /** Inserts a run as `who` (giving `uid` a profile first); `over` replaces columns of a valid row of `uid`. */
   const insertRun = async (who: Who, uid: string, over: Record<string, unknown> = {}) => {
     await ensureProfile(uid);
@@ -666,6 +672,8 @@ describe('schema', () => {
     (await db.sql<{ n: number }>(`select count(*)::int as n from public.runs where user_id = $1`, [uid]))[0].n;
 
   it('runs quota: a count', async () => {
+    await aged(u1);
+    await aged(u2);
     await loadRuns(u1, RUNS_MAX - 1000);
     await expect(pushRuns(u1, 1001)).rejects.toThrow(/quota/);
     expect(await runCount(u1)).toBe(RUNS_MAX - 1000);
@@ -690,6 +698,8 @@ describe('schema', () => {
   }, 30_000);
 
   it('runs quota: bytes', async () => {
+    await aged(u1);
+    await aged(u2);
     // Rows of 4000 bytes and one smaller, leaving room for exactly one row of `last` bytes.
     const last = 1000;
     const full = Math.floor((RUNS_BYTES_MAX - last) / 4000);
@@ -707,6 +717,8 @@ describe('schema', () => {
   }, 30_000);
 
   it('docs quota: a count', async () => {
+    await aged(u1);
+    await aged(u2);
     await db.sql(
       `insert into public.docs (user_id, kind, id, data, changed_at) select $1, 'preset', 'd' || n, '{}', now() from generate_series(1, $2::int) n`,
       [u1, DOCS_MAX - 1],
@@ -726,6 +738,7 @@ describe('schema', () => {
   });
 
   it('docs quota: bytes, on insert and on update', async () => {
+    await aged(u1);
     const n = DOCS_BYTES_MAX / DOC_BYTES_MAX;
     expect(Number.isInteger(n)).toBe(true);
     for (let i = 1; i <= n; i++) await insertDoc(user(u1), u1, `d${i}`, sized(DOC_BYTES_MAX), '2026-12-04T10:00:00.000Z');
@@ -740,6 +753,7 @@ describe('schema', () => {
   });
 
   it('the quotas bind clients only: a run the server verifies always lands', async () => {
+    await aged(u1);
     await loadRuns(u1, RUNS_MAX);
     await expect(insertRun(user(u1), u1)).rejects.toThrow(/quota/);
     await insertRun(SERVICE, u1, { verified: true, log_path: 'logs/x.gz' });

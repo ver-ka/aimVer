@@ -43,6 +43,8 @@ export type StoredProfile = Omit<OwnProfile, 'bannerUpload' | 'bannerHidden' | '
   avatarBusyUntil?: number;
   avatarDay?: string;
   avatarDayCount?: number;
+  /** When the account's allowance counts from (the database's quota_from, ISO); absent reads as createdAt. */
+  quotaFrom?: string;
 };
 
 /** A stored custom banner (the bucket's object, which only the server writes): its content type, its bytes as base64, and when it was written (the fake's clock, ms). */

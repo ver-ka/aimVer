@@ -64,7 +64,7 @@ import { handleAvatar, handleAvatarDelete } from '../../server/avatar';
 import { handleBanner, handleBannerDelete } from '../../server/banner';
 import { handleSubmit } from '../../server/runs';
 import { handleTickets } from '../../server/tickets';
-import { DOCS_BYTES_MAX, DOCS_MAX, DOC_BYTES_MAX, RUNS_BYTES_MAX, RUNS_MAX, RUN_BYTES_MAX, RUN_MS_MAX, hasNul, jsonbBytes } from './limits';
+import { DOC_BYTES_MAX, RUN_BYTES_MAX, RUN_MS_MAX, clientAllowance, hasNul, jsonbBytes, type ClientAllowance } from './limits';
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 type StoredDoc = FakeState['docs'][number];
@@ -358,6 +358,11 @@ function docOk(d: Doc): boolean {
 function runFits(r: RunSummary): boolean {
   const played = r.endedAtMs ?? r.durationMs;
   return r.durationMs >= 1 && r.durationMs <= RUN_MS_MAX && played >= 0 && played <= r.durationMs && !hasNul(r) && jsonbBytes(r) <= RUN_BYTES_MAX;
+}
+
+/** What the player may hold now: the allowance of their account's age (quota_from, else created_at). */
+function allowanceOf(p: StoredProfile, now: number): ClientAllowance {
+  return clientAllowance(now - Date.parse(p.quotaFrom ?? p.createdAt));
 }
 
 /** The database's quotas on one player's rows: a count and their summed bytes. */
@@ -671,7 +676,8 @@ export class FakeBackend implements Backend {
   pushRuns(runs: readonly RunSummary[]): Promise<Res<null, 'quota' | 'capacity' | 'invalid'>> {
     return own(this.store, (s, uid, now) => {
       // The insert policy wants a profile (a row-level security refusal: failed).
-      if (!s.profiles.some((p) => p.id === uid)) return FAILED;
+      const profile = s.profiles.find((p) => p.id === uid);
+      if (!profile) return FAILED;
       const summaries = runs.map(parseRunSummary);
       // The database's checks refuse the whole insert.
       if (summaries.some((x) => x === null || !runFits(x))) return fail('invalid');
@@ -686,7 +692,7 @@ export class FakeBackend implements Backend {
       }
       // One insert in the database, checked once it has written rows: a full database, or over the quota, and none of it lands.
       if (added.length && s.capacityFull === true) return fail('capacity');
-      if (added.length && !withinQuota([...mine, ...added], (r) => jsonbBytes(r.summary), RUNS_MAX, RUNS_BYTES_MAX)) return fail('quota');
+      if (added.length && !withinQuota([...mine, ...added], (r) => jsonbBytes(r.summary), allowanceOf(profile, now).runs, allowanceOf(profile, now).runBytes)) return fail('quota');
       s.runs.push(...added);
       return ok(null);
     });
@@ -700,7 +706,8 @@ export class FakeBackend implements Backend {
 
   pushDocs(docs: readonly Doc[]): Promise<Res<null, 'quota' | 'capacity' | 'invalid'>> {
     return own(this.store, (s, uid, now) => {
-      if (!s.profiles.some((p) => p.id === uid)) return FAILED;
+      const profile = s.profiles.find((p) => p.id === uid);
+      if (!profile) return FAILED;
       // One upsert in the database: any bad row, or a key twice, refuses the whole call.
       if (!docs.every(docOk)) return fail('invalid');
       if (new Set(docs.map((d) => `${d.kind}:${d.id}`)).size !== docs.length) return fail('invalid');
@@ -717,7 +724,7 @@ export class FakeBackend implements Backend {
       }
       const mine = next.filter((d) => d.userId === uid);
       if (wrote && s.capacityFull === true) return fail('capacity');
-      if (wrote && !withinQuota(mine, (d) => jsonbBytes(d.data), DOCS_MAX, DOCS_BYTES_MAX)) return fail('quota');
+      if (wrote && !withinQuota(mine, (d) => jsonbBytes(d.data), allowanceOf(profile, now).docs, allowanceOf(profile, now).docBytes)) return fail('quota');
       s.docs = next;
       return ok(null);
     });

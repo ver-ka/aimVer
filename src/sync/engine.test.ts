@@ -537,6 +537,25 @@ describe('sync engine: catching up', () => {
     // alone and have taken over 5 s beside the database suites.
   }, 30_000);
 
+  it('a first sign-in past the day-0 allowance lands 5000, holds the rest a day, then sends them', async () => {
+    expect(await putSummaries(Array.from({ length: 6000 }, (_, i) => accountSummary(i)))).toBe(true);
+    const uid = await player('discord', 'player');
+    const engine = engineOn();
+    engine.setUser(uid);
+    await engine.sync();
+    // The batch that crosses the allowance landed nothing; the runs before it did.
+    expect(fakeRuns(uid)).toHaveLength(5000);
+    expect(await getMeta(`quota-run:${uid}`)).toEqual(expect.any(Number));
+    expect(await pending(uid)).toBeGreaterThan(0);
+    // A day on (the engine's clock and the fake's), the allowance has grown and the rest goes.
+    clock.now += QUOTA_DOC_MS + 1;
+    fake.control.advance(QUOTA_DOC_MS + 1);
+    await engine.sync();
+    expect(fakeRuns(uid)).toHaveLength(6000);
+    expect(await pending(uid)).toBe(0);
+    expect(await listRuns()).toHaveLength(6000);
+  }, 120_000);
+
   it('a full database (capacity) holds each job a while, with no flag, and drops nothing', async () => {
     const uid = await player('discord', 'player');
     const engine = engineOn();
