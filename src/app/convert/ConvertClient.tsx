@@ -75,6 +75,11 @@ export function ConvertClient({ initial, fromLink }: { initial: ConvertInput; fr
             {view.cm360}
           </span>
           <span className="cv-u">cm/360</span>
+          {view.sourceProvisional && (
+            <span className="cv-prov" data-testid="convert-cm360-provisional">
+              provisional
+            </span>
+          )}
         </div>
         <div className="cv-fig">
           <span className="cv-n" data-testid="convert-in360">

@@ -90,6 +90,14 @@ test('provisional and source on each row', async ({ page }) => {
   }
 });
 
+test('the cm/360 figure is marked provisional when the source yaw is', async ({ page }) => {
+  await page.goto('/convert?game=valorant&sens=0.4&dpi=800');
+  await expect(page.getByTestId('convert-cm360-provisional')).toHaveText('provisional');
+  await page.goto(CS2);
+  await expect(page.getByTestId('convert-cm360')).not.toHaveText('-');
+  await expect(page.getByTestId('convert-cm360-provisional')).toHaveCount(0);
+});
+
 test('labels only', async ({ page }) => {
   await page.goto(CS2);
   await noSentences(page, 'convert');
