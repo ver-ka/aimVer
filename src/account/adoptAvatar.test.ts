@@ -81,6 +81,9 @@ describe('adoptAvatar', () => {
     expect(providerPictureUrl('https://cdn.discordapp.com/avatars/1/a.png?size=64')).toBe('https://cdn.discordapp.com/avatars/1/a.png?size=256');
     expect(providerPictureUrl('https://lh3.googleusercontent.com/a/x')).toBe('https://lh3.googleusercontent.com/a/x=s256-c');
     expect(providerPictureUrl('https://pbs.twimg.com/profile_images/1/a_400x400.jpg')).toBe('https://pbs.twimg.com/profile_images/1/a_400x400.jpg');
+    // An animated Discord picture (`a_` hash, `.gif`) as its still PNG: checkAvatar reads no GIF.
+    expect(providerPictureUrl('https://cdn.discordapp.com/avatars/1/a_ab12.gif')).toBe('https://cdn.discordapp.com/avatars/1/a_ab12.png?size=256');
+    expect(providerPictureUrl('https://cdn.discordapp.com/avatars/1/a_ab12.gif?size=64')).toBe('https://cdn.discordapp.com/avatars/1/a_ab12.png?size=256');
     // Only exactly the providers' hosts, over https, with no port or credentials; never a storage URL.
     for (const url of ['http://cdn.discordapp.com/a.png', 'https://cdn.discordapp.com:8443/a.png', 'https://u@cdn.discordapp.com/a.png', 'https://cdn.discordapp.com.evil.com/a.png', STORED, 'not a url']) {
       expect(providerPictureUrl(url), url).toBeNull();
@@ -96,6 +99,24 @@ describe('adoptAvatar', () => {
     expect(f).toHaveBeenCalledTimes(1);
     expect(f).toHaveBeenCalledWith(sized(DISCORD), expect.objectContaining({ mode: 'cors', credentials: 'omit', referrerPolicy: 'no-referrer' }));
     expect(f.mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('an animated Discord picture is copied through its PNG, never cleared', async () => {
+    const gif = 'https://cdn.discordapp.com/avatars/412345678901234567/a_ab12.gif';
+    const still = 'https://cdn.discordapp.com/avatars/412345678901234567/a_ab12.png?size=256';
+    // The GIF itself is never asked for: were it, the stub would throw, and that would be `later`.
+    const { b, uploaded } = stubBackend();
+    const f = stubFetch({ [still]: 200 });
+    expect(await adoptAvatar(b, [gif], f)).toBe('adopted');
+    expect(f).toHaveBeenCalledWith(still, expect.anything());
+    expect(uploaded).toHaveLength(1);
+    expect(new Uint8Array(await uploaded[0].arrayBuffer())).toEqual(PNG);
+
+    // A legacy profile holding one: copied, and the removal never called.
+    const legacy = stubBackend();
+    expect(await convertLegacyAvatar(legacy.b, own({ avatarUrl: gif }), stubFetch({ [still]: 200 }))).toBe('adopted');
+    expect(legacy.uploaded).toHaveLength(1);
+    expect(legacy.removals()).toBe(0);
   });
 
   it('a gone first source falls through to the next', async () => {

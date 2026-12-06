@@ -27,14 +27,16 @@ export const ADOPT_TIMEOUT_MS = 5000;
 
 /**
  * The picture of `url` (on exactly one of AVATAR_HOSTS, as avatarOk takes it) at the size the stored
- * avatar is drawn from, 256 px where the host serves sizes: Discord's `?size=256`, Google's `=s256-c`
- * (square), X's `_400x400` (its next size up). Null for a URL on no provider's host, a storage URL
- * among them.
+ * avatar is drawn from, 256 px where the host serves sizes: Discord's `?size=256` (an animated one's
+ * `.gif` as `.png`), Google's `=s256-c` (square), X's `_400x400` (its next size up). Null for a URL on
+ * no provider's host, a storage URL among them.
  */
 export function providerPictureUrl(url: string): string | null {
   if (typeof url !== 'string' || !avatarOk(url)) return null;
   const u = new URL(url);
   if (u.hostname === 'cdn.discordapp.com') {
+    // An animated picture (`a_<hash>.gif`) as its still PNG: checkAvatar reads no GIF, and would refuse it.
+    u.pathname = u.pathname.replace(/\.gif$/i, '.png');
     u.searchParams.set('size', '256');
   } else if (u.hostname === 'lh3.googleusercontent.com') {
     // The options follow the `=` in the path's last segment (`=s96-c`); a picture with none gets them.
