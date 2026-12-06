@@ -8,7 +8,7 @@ import { boardText } from '../src/app/play/result/stats';
 import { CLUSTERS_CAP_MS, DRILL_IDS } from '../src/sim';
 import { SETTINGS_KEY } from '../src/store/settings';
 import { SEASONS_NOW, asPlayer, useFake, withJanuaryRuns, withLoggedRun } from './account';
-import { contrast, expectPng, noSentences, paletteColour } from './helpers';
+import { THEMES, contrast, expectPng, noSentences, paletteColour, withTheme } from './helpers';
 
 // The leaderboards at /leaderboards, against the in-page fake and its seeded fixture. The page's
 // clock (and so the fake's) is pinned to the fixture's Friday: on a Monday this week would be today.
@@ -273,12 +273,12 @@ test.describe('boards', () => {
     expect(await page.locator('[data-testid="lb-row"].lb-me td').first().evaluate((td) => getComputedStyle(td).backgroundColor)).toBe(pinFill);
   });
 
-  test("the own row's text reads at 4.5:1 or more on its tint in every drill's colour, in both modes", async ({ page }) => {
-    // demo plays every board: in place on gridshot's first page (on the podium), pinned or in place on the others.
-    await useFake(page, asPlayer(fixtureState(FIXTURE_NOW), 'demo'));
-    const low: string[] = [];
-    for (const mode of ['dark', 'light'] as const) {
-      await page.addInitScript((m) => localStorage.setItem('aimver.mode', m), mode);
+  for (const t of THEMES) {
+    test(`the own row's text reads at 4.5:1 or more on its tint in every drill's colour, in every theme (${t.theme})`, async ({ page }) => {
+      // demo plays every board: in place on gridshot's first page (on the podium), pinned or in place on the others.
+      await useFake(page, asPlayer(fixtureState(FIXTURE_NOW), 'demo'));
+      await withTheme(page, t);
+      const low: string[] = [];
       for (const drill of DRILL_IDS) {
         const board = BOARDS.find((b) => b.drill === drill && (drill === 'clusters' || b.durationMs === 30000))!;
         await open(page, `/leaderboards/${boardSegments(board).join('/')}`);
@@ -310,11 +310,11 @@ test.describe('boards', () => {
           return out;
         });
         expect(pairs.length).toBeGreaterThanOrEqual(5);
-        for (const p of pairs) if (contrast(p.ink, p.fill) < 4.5) low.push(`${mode} ${drill} ${p.text}: ${contrast(p.ink, p.fill).toFixed(2)}`);
+        for (const p of pairs) if (contrast(p.ink, p.fill) < 4.5) low.push(`${t.theme} ${drill} ${p.text}: ${contrast(p.ink, p.fill).toFixed(2)}`);
       }
-    }
-    expect(low).toEqual([]);
-  });
+      expect(low).toEqual([]);
+    });
+  }
 
   test('a top-10 player: in place on page 1, pinned with top n% on page 2 and past the last page', async ({ page }) => {
     const state = fixtureState(FIXTURE_NOW);

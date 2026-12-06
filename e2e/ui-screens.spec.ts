@@ -8,9 +8,10 @@ import { sessionRecord, type FinderEstimate } from '../src/finder';
 import { BUILTIN_PRESETS } from '../src/preset';
 import { DEFAULT_SETTINGS, PRESETS_KEY, type FinderSession, type Settings } from '../src/store';
 import { newPreset } from '../src/app/custom/logic';
-import { MODE_KEY } from '../src/app/mode';
+import { DARK_THEME_KEY, LIGHT_THEME_KEY, MODE_KEY, themeAttr } from '../src/app/mode';
 import { asPlayer, drawnImage, signedIn, useFake } from './account';
 import { PLAYERS, URL as FINDER_URL, drive, scriptSession, withSettings } from './finder-script';
+import { THEMES } from './helpers';
 import { openHistory, playlistWithLogs, runWithLog, seedHistory, summary } from './history-seed';
 
 // Screenshots of every page for the design critique, not assertions: skipped unless SCREENS names the
@@ -117,6 +118,49 @@ test('home', async ({ page }) => {
   await openAt(page, '/');
   await expect(page.locator('nav').getByRole('link', { name: 'sign in' })).toBeVisible();
   await shoot(page, 'home-signedout');
+});
+
+// Every theme's home at 1440, and the light themes past frost (whose stills' inversion keys on
+// data-mode) at 390 too: `<SCREENS>/themes/home-<theme>-<width>.png`, the palette button's panel open.
+
+test('home in every theme', async ({ page }) => {
+  await useFake(page, asPlayer(base(), 'demo'));
+  await withSettings(page, valorant);
+  await openAt(page, '/');
+  await expect(page.getByTestId('week-place')).toHaveCount(3);
+  await expect(page.getByTestId('rank-gridshot')).toBeVisible();
+  await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
+  await page.waitForLoadState('load');
+  fs.mkdirSync(path.join(DIR!, 'themes'), { recursive: true });
+  for (const t of THEMES) {
+    // shown as the palette button shows it: stored, marked on <html>, and told to every subscriber
+    await page.evaluate(
+      ([mode, key, theme, attr, modeKey]) => {
+        localStorage.setItem(modeKey, mode);
+        localStorage.setItem(key, theme);
+        const html = document.documentElement;
+        if (mode === 'light') html.setAttribute('data-mode', 'light');
+        else html.removeAttribute('data-mode');
+        if (attr === null) html.removeAttribute('data-theme');
+        else html.setAttribute('data-theme', attr);
+        window.dispatchEvent(new StorageEvent('storage', { key }));
+      },
+      [t.mode, t.mode === 'dark' ? DARK_THEME_KEY : LIGHT_THEME_KEY, t.theme, themeAttr(t.theme), MODE_KEY] as const,
+    );
+    const widths = t.theme === 'paper' || t.theme === 'mint' ? WIDTHS : WIDTHS.slice(0, 1);
+    for (const [w, h] of widths) {
+      await page.setViewportSize({ width: w, height: h });
+      await settle(page);
+      await page.screenshot({ path: path.join(DIR!, 'themes', `home-${t.theme}-${w}.png`), fullPage: true });
+      // the panel over the page's foot, at the screen's size
+      await page.getByTestId('footer-theme').click();
+      await expect(page.getByTestId('theme-pop')).toBeVisible();
+      await page.getByTestId('theme-pop').scrollIntoViewIfNeeded();
+      await page.screenshot({ path: path.join(DIR!, 'themes', `home-${t.theme}-${w}-palette.png`) });
+      await page.keyboard.press('Escape');
+    }
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
 });
 
 // Finder

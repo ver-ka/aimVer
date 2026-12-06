@@ -14,7 +14,7 @@ import { SESSION_HINT_KEY } from '../src/account/sessionHint';
 import { newPreset } from '../src/app/custom/logic';
 import { asPlayer, signedIn, useFake } from './account';
 import { PLAYERS, scriptSession } from './finder-script';
-import { contrast, noSentences, playScript } from './helpers';
+import { contrast, noSentences, playScript, withTheme } from './helpers';
 import { playlistWithLogs, seedHistory, summary } from './history-seed';
 import { K, scriptFor } from './scripts';
 
@@ -201,17 +201,20 @@ test('the best three placements, podium coloured, each linking its board', async
   await expect(page).toHaveURL(new RegExp(`${boardHref(mine[0].board, 'all')}$`));
 });
 
-test('frost: the strip\'s podium placements and its new bests clear 4.5:1 on the strip', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('aimver.mode', 'light'));
-  await useFake(page, asPlayer(fixtureState(FIXTURE_NOW), 'demo'));
-  await open(page);
-  await expect(page.getByTestId('week-place')).toHaveCount(3);
-  await expect(page.getByTestId('week-bests')).toBeVisible();
-  const strip = await week(page).evaluate((e) => getComputedStyle(e).backgroundColor);
-  const figures = page.locator('.wk-places b[class^="rk-"], .wk-pb b');
-  expect(await figures.count()).toBeGreaterThan(1);
-  for (const c of await figures.evaluateAll((els) => els.map((e) => getComputedStyle(e).color))) expect(contrast(c, strip)).toBeGreaterThanOrEqual(4.5);
-});
+for (const theme of ['frost', 'paper', 'mint'] as const) {
+  test(`${theme}: the strip's podium placements and its new bests clear 4.5:1 on the strip`, async ({ page }) => {
+    await withTheme(page, { theme, mode: 'light' });
+    await useFake(page, asPlayer(fixtureState(FIXTURE_NOW), 'demo'));
+    await open(page);
+    await expect(page.locator('html')).toHaveAttribute('data-mode', 'light');
+    await expect(page.getByTestId('week-place')).toHaveCount(3);
+    await expect(page.getByTestId('week-bests')).toBeVisible();
+    const strip = await week(page).evaluate((e) => getComputedStyle(e).backgroundColor);
+    const figures = page.locator('.wk-places b[class^="rk-"], .wk-pb b');
+    expect(await figures.count()).toBeGreaterThan(1);
+    for (const c of await figures.evaluateAll((els) => els.map((e) => getComputedStyle(e).color))) expect(contrast(c, strip)).toBeGreaterThanOrEqual(4.5);
+  });
+}
 
 test('a run saved and home again: the strip counts it', async ({ page }) => {
   const MS = 15000;

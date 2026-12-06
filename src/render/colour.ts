@@ -41,6 +41,13 @@ function hexToLab(hex: string): Lab {
   return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
 }
 
+/** CIE76 colour difference between two sRGB hex colours: their straight distance in CIELAB. */
+export function deltaE76(a: string, b: string): number {
+  const [L1, a1, b1] = hexToLab(a);
+  const [L2, a2, b2] = hexToLab(b);
+  return Math.hypot(L1 - L2, a1 - a2, b1 - b2);
+}
+
 const RAD = Math.PI / 180;
 
 /** CIEDE2000 colour difference (kL = kC = kH = 1), after Sharma, Wu and Dalal 2005. */

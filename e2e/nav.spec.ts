@@ -1,7 +1,20 @@
-import { expect, test } from '@playwright/test';
-import { DARK_THEME_KEY, LIGHT_THEME_KEY, MODE_KEY } from '../src/app/mode';
-import { asPlayer, fixture, useFake } from './account';
-import { contrast, noSentences, paletteColour } from './helpers';
+import { expect, test, type Page } from '@playwright/test';
+import { FIXTURE_NOW, fixtureState } from '../src/account/fake/fixtures';
+import { seasonStandings } from '../src/account/fake/state';
+import { DARK_THEME_KEY, LIGHT_THEME_KEY, MODE_KEY, themeAttr, type Theme } from '../src/app/mode';
+import { profileSeasons } from '../src/app/u/logic';
+import { SEASONS_NOW, asPlayer, fixture, useFake, withJanuaryRuns } from './account';
+import { THEMES, contrast, declaredToken, noSentences, paletteColour, textContrasts, withTheme, withoutDevIndicator } from './helpers';
+
+/** <html> marked for a theme: data-mode on the light side, data-theme for any but the defaults. */
+async function expectMarked(page: Page, t: { theme: Theme; mode: 'dark' | 'light' }): Promise<void> {
+  const html = page.locator('html');
+  if (t.mode === 'light') await expect(html).toHaveAttribute('data-mode', 'light');
+  else await expect(html).not.toHaveAttribute('data-mode');
+  const attr = themeAttr(t.theme);
+  if (attr === null) await expect(html).not.toHaveAttribute('data-theme');
+  else await expect(html).toHaveAttribute('data-theme', attr);
+}
 
 test('the navbar: mark home, history, leaderboard, settings, then the account end', async ({ page }) => {
   await page.goto('/');
@@ -135,15 +148,22 @@ test('from the system choice the first press sets the opposite explicit mode', a
 });
 
 test('the play stage stays dark in light mode, and has no toggle', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('aimver.mode', 'light'));
-  await page.goto('/play/gridshot?e2e=1');
-  await expect(page.locator('html')).toHaveAttribute('data-mode', 'light');
-  await expect(page.locator('nav.nav')).toHaveCount(0);
-  const stage = page.locator('[data-sky]').first();
-  await expect(stage).toBeAttached();
-  // the stage keeps ice's palette while the page's is frost's
-  expect(await stage.evaluate((e) => getComputedStyle(e).getPropertyValue('--bg').trim())).toBe('#1b2230');
-  expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--bg').trim())).toBe('#eef3f8');
+  // frost (the light mode), then a dark theme and another light one
+  for (const t of [
+    { theme: 'frost', mode: 'light' },
+    { theme: 'ember', mode: 'dark' },
+    { theme: 'paper', mode: 'light' },
+  ] as const) {
+    await withTheme(page, t);
+    await page.goto('/play/gridshot?e2e=1');
+    await expectMarked(page, t);
+    await expect(page.locator('nav.nav')).toHaveCount(0);
+    const stage = page.locator('[data-sky]').first();
+    await expect(stage).toBeAttached();
+    // the stage keeps ice's palette while the page's is the theme's
+    expect(await stage.evaluate((e) => getComputedStyle(e).getPropertyValue('--bg').trim()), t.theme).toBe('#1b2230');
+    expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()), t.theme).toBe(declaredToken(t.theme, '--bg'));
+  }
 });
 
 test('the pre-paint theme does not flash', async ({ context, request }) => {
@@ -241,19 +261,78 @@ test('the toggle shows a keyboard focus ring in both modes', async ({ page }) =>
   }
 });
 
-test('every text token reads at 4.5:1 or more on each page background, in both modes', async ({ page }) => {
-  // The labels, the ink and the accents (figures, sens, links, a selected tab, a warning, an error) as
-  // the browser computes them, on --bg, --bg2 and --bg3.
-  const inks = ['--fg', '--dim', '--hi', '--silver', '--red', '--green', '--yellow', '--blue', '--purple', '--cyan', '--orange'] as const;
-  for (const mode of ['dark', 'light']) {
-    await page.addInitScript((m) => localStorage.setItem('aimver.mode', m), mode);
-    await page.goto('/');
-    const grounds = [await paletteColour(page, '--bg'), await paletteColour(page, '--bg2'), await paletteColour(page, '--bg3')];
+// The labels, the ink and the accents (figures, sens, links, a selected tab, a warning, an error) as the
+// browser computes them, on --bg, --bg2 and --bg3; and a control's edge.
+const INKS = ['--fg', '--dim', '--hi', '--silver', '--red', '--green', '--yellow', '--blue', '--purple', '--cyan', '--orange'] as const;
+
+for (const t of THEMES) {
+  test(`every theme (${t.theme}): each text token reads at 4.5:1 and --edge at 3:1 on --bg, --bg2 and --bg3, on home, settings, leaderboards and the finder`, async ({ page }) => {
+    await withTheme(page, t);
     const low: string[] = [];
-    for (const ink of inks) {
-      const c = await paletteColour(page, ink);
-      for (const [i, g] of grounds.entries()) if (contrast(c, g) < 4.5) low.push(`${mode} ${ink} on bg${i ? i + 1 : ''}: ${contrast(c, g).toFixed(2)}`);
+    for (const url of ['/', '/settings', '/leaderboards', '/finder']) {
+      await page.goto(url);
+      await expectMarked(page, t);
+      const grounds = [await paletteColour(page, '--bg'), await paletteColour(page, '--bg2'), await paletteColour(page, '--bg3')];
+      const name = (i: number) => `bg${i ? i + 1 : ''}`;
+      for (const ink of INKS) {
+        const c = await paletteColour(page, ink);
+        for (const [i, g] of grounds.entries()) if (contrast(c, g) < 4.5) low.push(`${t.theme} ${url} ${ink} on ${name(i)}: ${contrast(c, g).toFixed(2)}`);
+      }
+      const edge = await paletteColour(page, '--edge');
+      for (const [i, g] of grounds.entries()) if (contrast(edge, g) < 3) low.push(`${t.theme} ${url} --edge on ${name(i)}: ${contrast(edge, g).toFixed(2)}`);
     }
     expect(low).toEqual([]);
-  }
-});
+  });
+
+  // What this plan added, each text read on what is drawn behind it: the footer's palette button and its
+  // open panel, home's convert card, the converter, the boards' controls row and own row (its top n%), past seasons in the podium
+  // colours, and a profile's percentiles and season lines.
+  test(`every theme (${t.theme}): the palette, the converter, the boards' controls, past seasons and a profile's percentiles and seasons read at 4.5:1`, async ({ page }) => {
+    await withTheme(page, t);
+    await withoutDevIndicator(page);
+    const state = withJanuaryRuns(fixtureState(FIXTURE_NOW));
+    await useFake(page, asPlayer(state, 'demo'));
+    await page.clock.setFixedTime(SEASONS_NOW);
+    const low: string[] = [];
+    const read = async (where: string, selector: string, atLeast: number) => {
+      const all = await textContrasts(page, selector);
+      expect(all.length, `${where}: texts read`).toBeGreaterThanOrEqual(atLeast);
+      for (const p of all) if (p.ratio < 4.5) low.push(`${t.theme} ${where} ${p.text}: ${p.ratio.toFixed(2)}`);
+    };
+
+    await page.goto('/');
+    await expectMarked(page, t);
+    await page.getByTestId('footer-theme').click();
+    await expect(page.getByTestId('theme-pop')).toBeVisible();
+    await read('footer', '[data-testid="footer"]', 13);
+    await read('convert card', '[data-testid="convert-card"]', 4);
+
+    await page.goto('/convert?game=valorant&sens=0.4&dpi=800');
+    await expect(page.getByTestId('convert-cm360')).not.toHaveText('-');
+    await read('convert', '[data-testid="convert"]', 20);
+
+    await page.goto('/leaderboards/gridshot/30');
+    await expect(page.getByTestId('lb-row').first()).toBeVisible();
+    await read('controls', '.lb-controls', 10);
+    // demo's own row, on its drill's tint, with its top n%
+    await expect(page.locator('tr.lb-me .lb-top')).toBeVisible();
+    await read('own row', 'tr.lb-me', 6);
+
+    await page.goto('/leaderboards/seasons');
+    await expect(page.getByTestId('season')).toHaveCount(2);
+    for (const rank of [1, 2, 3]) expect(await page.locator(`.ss-place.rk-${rank}`).count(), `seasons rk-${rank}`).toBeGreaterThan(0);
+    await read('seasons', '[data-testid="seasons"]', 20);
+
+    // a player with season lines in more than one podium colour; demo's best cells carry top n%
+    const standing = seasonStandings(state, Date.parse(SEASONS_NOW)).map((r) => ({ ...r, handle: state.profiles.find((p) => p.id === r.userId)!.handle, avatarUrl: null }));
+    const who = state.profiles.find((p) => new Set(profileSeasons(standing, p.id).map((l) => l.rank)).size >= 2)!;
+    await page.goto(`/u/${who.handle}`);
+    await expect(page.getByTestId('profile-season').first()).toBeVisible();
+    await read('profile seasons', '[data-testid="profile-seasons"]', 3);
+    await page.goto('/u/demo');
+    await expect(page.getByTestId('profile-bests').locator('.pf-pct').first()).toBeVisible();
+    await read('profile bests', '[data-testid="profile-bests"]', 10);
+
+    expect(low).toEqual([]);
+  });
+}

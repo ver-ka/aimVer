@@ -3,6 +3,8 @@ import path from 'node:path';
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import { stepConfig, type Preset } from '../src/preset';
 import { labelCaseOk } from '../src/app/copy';
+import { cssBlocks } from '../src/app/cssBlocks';
+import { DARK_THEME_KEY, DARK_THEMES, LIGHT_THEME_KEY, LIGHT_THEMES, MODE_KEY, type Theme } from '../src/app/mode';
 import { degPerCount } from '../src/sens';
 import { anglesTo, Run } from '../src/sim';
 import { DEFAULT_SETTINGS, SETTINGS_KEY } from '../src/store';
@@ -179,4 +181,79 @@ export async function withoutDevIndicator(page: Page): Promise<void> {
     if (document.head) hide();
     else document.addEventListener('DOMContentLoaded', hide);
   });
+}
+
+/** Every theme with its side: the five dark, then the three light. */
+export const THEMES: readonly { theme: Theme; mode: 'dark' | 'light' }[] = [
+  ...DARK_THEMES.map((theme) => ({ theme, mode: 'dark' as const })),
+  ...LIGHT_THEMES.map((theme) => ({ theme, mode: 'light' as const })),
+];
+
+/** A theme's token as globals.css declares it (`#rrggbb`): ice's block holds :root, frost's [data-mode='light'], every other's its [data-theme]. */
+export function declaredToken(theme: Theme, token: `--${string}`): string {
+  const css = fs.readFileSync(path.join(__dirname, '..', 'src', 'app', 'globals.css'), 'utf8');
+  const selector = theme === 'ice' ? ':root' : theme === 'frost' ? "[data-mode='light']" : `[data-theme='${theme}']`;
+  return cssBlocks(css).find((b) => b.selectors.includes(selector))!.props[token];
+}
+
+/** Stores a theme as its side's pick, and that side as the mode, before every page load of the test (as the footer's palette button does). */
+export async function withTheme(page: Page, t: { theme: Theme; mode: 'dark' | 'light' }): Promise<void> {
+  const entries = [
+    [MODE_KEY, t.mode],
+    [t.mode === 'dark' ? DARK_THEME_KEY : LIGHT_THEME_KEY, t.theme],
+  ] as const;
+  await page.addInitScript((es) => {
+    for (const [k, v] of es) localStorage.setItem(k, v);
+  }, entries);
+}
+
+/**
+ * Each text on screen inside what `selector` matches, with the contrast of its ink on the colour drawn
+ * behind it: the fills of its element and that element's ancestors, composited up to the first opaque
+ * one and read back as pixels (so a color-mix or a translucent fill resolves), the ink drawn over them
+ * likewise. Fills only: a background image (a home card's still, a profile's banner) is not seen. An
+ * avatar's initial is left out: it sits on its own disc beside the handle, which carries the name.
+ */
+export async function textContrasts(page: Page, selector: string): Promise<{ text: string; ratio: number }[]> {
+  const pairs = await page.locator(selector).evaluateAll((roots) => {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 1;
+    const g = cv.getContext('2d', { willReadFrequently: true })!;
+    /** The layers painted in order on a clear pixel: its colour and its alpha (0 to 255). */
+    const paint = (layers: readonly string[]) => {
+      g.clearRect(0, 0, 1, 1);
+      for (const c of layers) {
+        g.fillStyle = c;
+        g.fillRect(0, 0, 1, 1);
+      }
+      const [r, gr, b, a] = g.getImageData(0, 0, 1, 1).data;
+      return { rgb: `rgb(${r}, ${gr}, ${b})`, a };
+    };
+    /** The fills under an element, bottom first. */
+    const fills = (el: Element) => {
+      const out: string[] = [];
+      for (let e: Element | null = el; e !== null; e = e.parentElement) {
+        const c = getComputedStyle(e).backgroundColor;
+        const { a } = paint([c]);
+        if (a === 0) continue;
+        out.unshift(c);
+        if (a === 255) break;
+      }
+      return out;
+    };
+    const out: { text: string; ink: string; fill: string }[] = [];
+    for (const root of roots) {
+      const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n !== null; n = walk.nextNode()) {
+        const el = n.parentElement!;
+        const text = n.textContent!.trim();
+        const box = el.getBoundingClientRect();
+        if (text === '' || el.closest('.av') !== null || box.width <= 1 || box.height <= 1 || !el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+        const under = fills(el);
+        out.push({ text, ink: paint([...under, getComputedStyle(el).color]).rgb, fill: paint(under).rgb });
+      }
+    }
+    return out;
+  });
+  return pairs.map((p) => ({ text: p.text, ratio: contrast(p.ink, p.fill) }));
 }

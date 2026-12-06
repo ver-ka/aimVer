@@ -32,6 +32,95 @@
   --orange: #d19a66;
 }
 
+/*
+ * The other dark themes, each picked in settings or the footer's palette and marked on <html> by the
+ * layout's inline script (mode.ts). Same specificity as :root and later, so each wins over ice; the play
+ * stage's [data-sky] above keeps ice inside it. Each holds the rule ice's comment sets out.
+ */
+/* Ember: warm brown, with orange accents. */
+[data-theme='ember'] {
+  color-scheme: dark;
+  --bg: #251e1a;
+  --bg2: #1e1815;
+  --bg3: #2e2621;
+  --line: #4b3d33;
+  --edge: #8a7462;
+  --fg: #d2c0ad;
+  --dim: #ab9581;
+  --hi: #fbefe2;
+  --silver: #d0ccc8;
+  --red: #f0806e;
+  --green: #a9c47c;
+  --yellow: #f0c36b;
+  --blue: #7fb8e6;
+  --purple: #cf8fd8;
+  --cyan: #6fc2bb;
+  --orange: #f59a55;
+}
+
+/* Moss: deep green. */
+[data-theme='moss'] {
+  color-scheme: dark;
+  --bg: #18231e;
+  --bg2: #121c17;
+  --bg3: #1f2c26;
+  --line: #33493e;
+  --edge: #688a78;
+  --fg: #b5cabc;
+  --dim: #8fa999;
+  --hi: #e7f4ea;
+  --silver: #cfd5da;
+  --red: #ec7f78;
+  --green: #8fd18a;
+  --yellow: #e6c879;
+  --blue: #6cc0ea;
+  --purple: #c690dc;
+  --cyan: #5cc8bd;
+  --orange: #e39d63;
+}
+
+/* Dusk: violet. */
+[data-theme='dusk'] {
+  color-scheme: dark;
+  --bg: #201b2e;
+  --bg2: #1a1626;
+  --bg3: #29233a;
+  --line: #41385a;
+  --edge: #7e72a3;
+  --fg: #c6bce0;
+  --dim: #a297c2;
+  --hi: #f3eefd;
+  --silver: #d3d5df;
+  --red: #f07f8f;
+  --green: #a3d08a;
+  --yellow: #ecc77f;
+  --blue: #82b6ff;
+  --purple: #c99bff;
+  --cyan: #6ccbd8;
+  --orange: #eb9d70;
+}
+
+/* Graphite: neutral grey. */
+[data-theme='graphite'] {
+  color-scheme: dark;
+  --bg: #1f2022;
+  --bg2: #18191b;
+  --bg3: #28292c;
+  --line: #3c3e42;
+  --edge: #76797e;
+  --fg: #c1c3c7;
+  --dim: #9c9fa4;
+  --hi: #f3f4f6;
+  --silver: #d5d8de;
+  --red: #e8787a;
+  --green: #9cc681;
+  --yellow: #e4c47f;
+  --blue: #6db6f2;
+  --purple: #c28cda;
+  --cyan: #5fbac6;
+  --orange: #dc9c6a;
+}
+
 /* Frost: the light mode, marked on <html> by the layout's inline script (mode.ts); and a picker's strip of frost. */
 [data-mode='light'],
 [data-theme='frost'] {
@@ -53,6 +142,49 @@
   --purple: #8f45b8;
   --cyan: #167282;
   --orange: #9a561f;
+}
+
+/* The other light themes: later than frost, so each wins over it on a light page marked with its name. */
+/* Paper: warm off-white. */
+[data-theme='paper'] {
+  color-scheme: light;
+  --bg: #f5f0e7;
+  --bg2: #ebe4d7;
+  --bg3: #fbf8f2;
+  --line: #d8cdbb;
+  --edge: #8c7f6b;
+  --fg: #4c4438;
+  --dim: #6d6354;
+  --hi: #221c13;
+  --silver: #5d6570;
+  --red: #b23b2f;
+  --green: #42702a;
+  --yellow: #7f600e;
+  --blue: #295f9c;
+  --purple: #8a46a0;
+  --cyan: #1e6b71;
+  --orange: #9a4e16;
+}
+
+/* Mint: cool green-white. */
+[data-theme='mint'] {
+  color-scheme: light;
+  --bg: #edf6f2;
+  --bg2: #e0eee7;
+  --bg3: #f7fcfa;
+  --line: #c3d9cf;
+  --edge: #6d8b7f;
+  --fg: #35514a;
+  --dim: #536e66;
+  --hi: #0e2722;
+  --silver: #586779;
+  --red: #b53c48;
+  --green: #2d7438;
+  --yellow: #7f6316;
+  --blue: #1b67a6;
+  --purple: #8b47ad;
+  --cyan: #0e7074;
+  --orange: #9a5524;
 }
 
 /*

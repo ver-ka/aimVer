@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deltaE2000, deltaE2000Lab, relativeLuminance, simulate } from './colour';
+import { deltaE2000, deltaE2000Lab, deltaE76, relativeLuminance, simulate } from './colour';
 
 describe('deltaE2000', () => {
   it('is zero for the same colour', () => {
@@ -23,6 +23,18 @@ describe('deltaE2000', () => {
 
   it('is large between black and white', () => {
     expect(deltaE2000('#000000', '#ffffff')).toBeGreaterThan(99);
+  });
+});
+
+describe('deltaE76', () => {
+  it('is the straight distance in CIELAB: zero for one colour, 100 from black to white', () => {
+    expect(deltaE76('#5cc2ff', '#5cc2ff')).toBe(0);
+    expect(deltaE76('#000000', '#ffffff')).toBeCloseTo(100, 2);
+    expect(deltaE76('#e5c07b', '#c3d0df')).toBeCloseTo(deltaE76('#c3d0df', '#e5c07b'), 10);
+  });
+
+  it("measures ice's podium as the plan does: its closest pair, gold and bronze, 16.1 apart", () => {
+    expect(deltaE76('#e5c07b', '#d19a66')).toBeCloseTo(16.1, 1);
   });
 });
 

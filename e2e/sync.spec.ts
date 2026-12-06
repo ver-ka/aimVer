@@ -3,9 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { PROVIDER_USERS, type FakeRun } from '../src/account/fake/state';
 import { resolveParams, type RunConfig } from '../src/sim';
 import { DEFAULT_SETTINGS, SETTINGS_KEY, type RunSummary } from '../src/store';
+import { themeAttr } from '../src/app/mode';
 import { TICKETS_KEY } from '../src/sync/tickets';
 import { fakeState, signedIn, useFake } from './account';
-import { playScript } from './helpers';
+import { THEMES, playScript, textContrasts } from './helpers';
 import { seedHistory, summary } from './history-seed';
 import { K, microEvs, scriptFor, type Ev } from './scripts';
 
@@ -119,6 +120,24 @@ test.describe('signed in', () => {
     await expect(page.getByTestId('result-board')).toHaveText('#1', { timeout: 15000 });
     const share = page.getByTestId('result-share');
     await expect(share).toHaveText('share');
+    // The result sits on the play stage, which keeps ice: the button reads the same in every theme.
+    const inks = new Set<string>();
+    for (const t of THEMES) {
+      await page.evaluate(
+        ([mode, theme]) => {
+          const html = document.documentElement;
+          if (mode === 'light') html.setAttribute('data-mode', 'light');
+          else html.removeAttribute('data-mode');
+          if (theme === null) html.removeAttribute('data-theme');
+          else html.setAttribute('data-theme', theme);
+        },
+        [t.mode, themeAttr(t.theme)] as const,
+      );
+      const [read] = await textContrasts(page, '[data-testid="result-share"]');
+      expect(read.ratio, t.theme).toBeGreaterThanOrEqual(4.5);
+      inks.add(await share.evaluate((e) => getComputedStyle(e).color));
+    }
+    expect(inks.size).toBe(1);
     await share.click();
     await expect(share).toHaveText('copied');
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await runUrl(page));
