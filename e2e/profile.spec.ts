@@ -3,14 +3,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { BANNERS, type ArtBannerId } from '../src/account/banners';
 import { BOARDS, topLabel } from '../src/account/boards';
-import { counted, ranked, type FakeState } from '../src/account/fake/state';
+import { counted, ranked, seasonStandings, type FakeState } from '../src/account/fake/state';
+import { FIXTURE_NOW, fixtureState } from '../src/account/fake/fixtures';
 import { PLATFORM_LABEL } from '../src/app/copy';
 import type { BestRow } from '../src/account/backend';
 import type { Platform } from '../src/account/socials';
 import { formatCm360 } from '../src/app/settings/logic';
-import { bestPlacement, boardLabel, heatmapCells, playedLabel, setupRows } from '../src/app/u/logic';
-import { asPlayer, drawnImage, fakeState, fixture, signedIn, useFake, withCustomBanner, withLoggedRun } from './account';
-import { expectPng, noSentences } from './helpers';
+import { bestPlacement, boardLabel, heatmapCells, playedLabel, profileSeasons, setupRows } from '../src/app/u/logic';
+import { SEASONS_NOW, asPlayer, drawnImage, fakeState, fixture, signedIn, useFake, withCustomBanner, withJanuaryRuns, withLoggedRun } from './account';
+import { expectPng, noSentences, paletteColour } from './helpers';
 
 // The public profile at /u/<handle>, against the in-page fake and its seeded fixture.
 
@@ -630,6 +631,52 @@ test.describe('profile', () => {
     await retry.click();
     await expect(page.getByTestId('profile-handle')).toHaveText('demo');
     expect((await fakeState(page)).offline).toBe(false);
+  });
+
+  test('seasons: a podium player\'s finishes newest first in the podium colours; absent without any', async ({ page }) => {
+    const state = withJanuaryRuns(fixtureState(FIXTURE_NOW));
+    const standing = seasonStandings(state, Date.parse(SEASONS_NOW));
+    const rows = standing.map((r) => {
+      const p = state.profiles.find((x) => x.id === r.userId)!;
+      return { month: r.month, board: r.board, rank: r.rank, userId: r.userId, handle: p.handle, avatarUrl: p.avatarUrl, score: r.score };
+    });
+    // A player with finishes in both months, one of them first.
+    const who = state.profiles.find((p) => profileSeasons(rows, p.id).some((l) => l.rank === 1) && new Set(profileSeasons(rows, p.id).map((l) => l.text.slice(0, 8))).size > 1)!;
+    const lines = profileSeasons(rows, who.id);
+    expect(lines.length).toBeGreaterThan(1);
+    await useFake(page, state);
+    await page.clock.setFixedTime(SEASONS_NOW);
+    await open(page, who.handle);
+    const section = page.getByTestId('profile-seasons');
+    await expect(section.getByRole('heading')).toHaveText('seasons');
+    const items = page.getByTestId('profile-season');
+    await expect(items).toHaveText(lines.map((l) => l.text));
+    for (const [i, l] of lines.entries()) await expect(items.nth(i)).toHaveClass(new RegExp(`\\brk-${l.rank}\\b`));
+    const gold = await paletteColour(page, '--yellow');
+    const first = lines.findIndex((l) => l.rank === 1);
+    expect(await items.nth(first).evaluate((e) => getComputedStyle(e).color)).toBe(gold);
+    // The seasons come last: nothing already shown moves when they arrive.
+    const order = await profile(page).evaluate((el) => [...el.children].map((c) => c.getAttribute('data-testid')));
+    expect(order.at(-1)).toBe('profile-seasons');
+    await noSentences(page, 'profile-seasons');
+
+    // Without any: a player with no runs, and (at the fixture's clock, before a season has ended) the demo.
+    await open(page, 'empty');
+    await expect(page.getByTestId('profile-handle')).toHaveText('empty');
+    await expect(page.getByTestId('profile-seasons')).toHaveCount(0);
+    await page.clock.setFixedTime(FIXTURE_NOW);
+    await open(page, 'demo');
+    await expect(page.getByTestId('heatmap-day').first()).toBeVisible();
+    await expect(page.getByTestId('profile-seasons')).toHaveCount(0);
+  });
+
+  test('seasons: a failed read adds nothing, and the page stands', async ({ page }) => {
+    await useFake(page, { ...withJanuaryRuns(fixtureState(FIXTURE_NOW)), failing: ['seasons'] });
+    await page.clock.setFixedTime(SEASONS_NOW);
+    await open(page, 'demo');
+    await expect(page.getByTestId('heatmap-day').first()).toBeVisible();
+    await expect(page.getByTestId('profile-seasons')).toHaveCount(0);
+    for (const id of ['bests-failed', 'activity-failed', 'recent-failed']) await expect(page.getByTestId(id)).toHaveCount(0);
   });
 
   test('no horizontal scroll at 390 x 844', async ({ page }) => {

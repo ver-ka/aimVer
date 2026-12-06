@@ -8,6 +8,7 @@ import { encodesTo, humanRun, jpegOf, pngOf, runCfg, summaryFor, webpOf } from '
 import { MAX_SUBMIT_BYTES, encodeLog } from '../wire';
 import { ticketKey, verifyTicket } from '../ticket';
 import { FakeBackend } from './backend';
+import { FIXTURE_NOW, fixtureState } from './fixtures';
 import { FAKE_STORAGE_ORIGIN, emptyState, type FakeRun, type FakeState } from './state';
 import { isStorageAvatar } from '../avatarUpload';
 import { DOCS_BYTES_MAX, DOCS_MAX, DOC_BYTES_MAX, RUNS_BYTES_MAX, RUNS_MAX, RUN_BYTES_MAX, jsonbBytes } from './limits';
@@ -112,6 +113,7 @@ describe('fake backend', () => {
       series: () => b.series(me!.id, board),
       board: () => b.board(board, null, 1),
       boardRank: () => b.boardRank(board, null, me!.id),
+      seasons: () => b.seasons(),
       run: () => b.run(me!.id, crypto.randomUUID()),
       log: () => b.log('x'),
       pushRuns: () => b.pushRuns([]),
@@ -601,5 +603,56 @@ describe('fake backend', () => {
     vi.stubGlobal('window', {});
     const b = new FakeBackend(mapStorage());
     expect((window as Window).__aimverFake).toBe(b.control);
+  });
+});
+
+describe('fake seasons', () => {
+  const NOW = Date.parse('2027-02-10T12:00:00Z');
+  const run = (userId: string, n: number, score: number, at: string): FakeRun => ({
+    userId,
+    summary: { id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`, at, drill: 'gridshot', durationMs: 30000, seed: n, score, hits: 10, shots: 12, accuracy: 10 / 12, mouseId: 'm', mouseName: 'm', dpi: 800, cm360: 30, gameId: null, raw: true, rules: RULES_VERSION },
+    verified: true,
+    held: false,
+    hidden: false,
+    logPath: null,
+    updatedAt: at,
+  });
+
+  function seasonBackend(over: Partial<FakeState> = {}): { b: FakeBackend; state: FakeState } {
+    const base = fixtureState(FIXTURE_NOW);
+    const [a, c] = base.profiles.filter((p) => !p.banned);
+    const state: FakeState = {
+      ...base,
+      skewMs: NOW - Date.now(),
+      runs: [run(a.id, 1, 500, '2026-12-10T00:00:00.000Z'), run(c.id, 2, 400, '2026-12-11T00:00:00.000Z'), run(a.id, 3, 900, '2027-01-05T00:00:00.000Z'), run(a.id, 4, 5000, '2027-02-01T00:00:00.000Z')],
+      ...over,
+    };
+    const store = mapStorage();
+    store.setItem(FAKE_STATE_KEY, JSON.stringify(state));
+    return { b: new FakeBackend(store), state };
+  }
+
+  it('seasons: finished months of the fake’s state, with handles and avatars; failing answers failed', async () => {
+    const { b, state } = seasonBackend();
+    const [a, c] = state.profiles.filter((p) => !p.banned);
+    const rows = data(await b.seasons());
+    const grid = { drill: 'gridshot', durationMs: 30000 };
+    expect(rows).toEqual([
+      { month: '2027-01', board: grid, rank: 1, userId: a.id, handle: a.handle, avatarUrl: a.avatarUrl, score: 900 },
+      { month: '2026-12', board: grid, rank: 1, userId: a.id, handle: a.handle, avatarUrl: a.avatarUrl, score: 500 },
+      { month: '2026-12', board: grid, rank: 2, userId: c.id, handle: c.handle, avatarUrl: c.avatarUrl, score: 400 },
+    ]);
+    // Signed out or in, the same; February is not over.
+    expect(rows.some((r) => r.month === '2027-02')).toBe(false);
+    const failing = seasonBackend({ failing: ['seasons'] });
+    expect(await failing.b.seasons()).toEqual({ ok: false, error: 'failed' });
+    expect((await seasonBackend({ offline: true }).b.seasons())).toEqual({ ok: false, error: 'offline' });
+  });
+
+  it('seasons: a banned player is on no podium', async () => {
+    const base = seasonBackend();
+    const [a] = base.state.profiles.filter((p) => !p.banned);
+    const { b } = seasonBackend({ profiles: base.state.profiles.map((p) => (p.id === a.id ? { ...p, banned: true } : p)) });
+    expect(data(await b.seasons()).map((r) => r.userId)).not.toContain(a.id);
   });
 });

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { BestRow } from '../../account/backend';
+import type { BestRow, SeasonPodium } from '../../account/backend';
 import { BOARDS, type Board } from '../../account/boards';
 import { getGame, sensFromCm360, formatSens } from '../../sens';
 import { CLUSTERS_CAP_MS } from '../../sim';
 import type { RecentRow } from '../../account/backend';
-import { bestPlacement, bestsGrid, boardLabel, firstBoard, heatmapCells, heatmapMonths, heatmapSince, playedLabel, setupRows } from './logic';
+import { bestPlacement, bestsGrid, boardLabel, firstBoard, heatmapCells, heatmapMonths, heatmapSince, playedLabel, profileSeasons, setupRows } from './logic';
 
 // 2026-12-04 is a Friday.
 const FRIDAY = new Date('2026-12-04T15:30:00.000Z');
@@ -177,5 +177,35 @@ describe('firstBoard', () => {
     expect(firstBoard([], [recent(a, true), recent(b, false)])).toEqual(b);
     expect(firstBoard([best(c, { rank: 2 }), best(a, { rank: 5 })], [recent(a, true)])).toEqual(c);
     expect(firstBoard([], [])).toEqual({ drill: 'gridshot', durationMs: 30000 });
+  });
+});
+
+describe('profileSeasons', () => {
+  const ME = '00000000-0000-4000-8000-000000000001';
+  const OTHER = '00000000-0000-4000-8000-000000000002';
+  const pod = (month: string, board: Board, rank: 1 | 2 | 3, userId = ME): SeasonPodium => ({ month, board, rank, userId, handle: 'me', avatarUrl: null, score: 10 });
+  const GRID60: Board = { drill: 'gridshot', durationMs: 60000 };
+  const FLICKS15: Board = { drill: 'flicks', durationMs: 15000 };
+  const GRID30: Board = { drill: 'gridshot', durationMs: 30000 };
+
+  it('the player’s places newest season first, then in BOARDS order, as season, board and place', () => {
+    const rows = [pod('2026-12', GRID60, 1), pod('2027-01', FLICKS15, 3), pod('2026-12', GRID30, 2, OTHER), pod('2026-12', GRID30, 2)];
+    expect(profileSeasons(rows, ME).map((l) => l.text)).toEqual(['jan 2027 · flicks 15 s · #3', 'dec 2026 · gridshot 30 s · #2', 'dec 2026 · gridshot 60 s · #1']);
+    expect(profileSeasons(rows, ME).map((l) => l.rank)).toEqual([3, 2, 1]);
+    expect(new Set(profileSeasons(rows, ME).map((l) => l.key)).size).toBe(3);
+  });
+
+  it('a player with #1 on gridshot 60 in Dec 2026 and #3 on flicks 15 in Jan 2027', () => {
+    const rows = [pod('2026-12', GRID60, 1), pod('2027-01', FLICKS15, 3)];
+    expect(profileSeasons(rows, ME).map((l) => l.text)).toEqual(['jan 2027 · flicks 15 s · #3', 'dec 2026 · gridshot 60 s · #1']);
+  });
+
+  it('other players’ rows are left out; none is []', () => {
+    expect(profileSeasons([pod('2026-12', GRID60, 1, OTHER)], ME)).toEqual([]);
+    expect(profileSeasons([], ME)).toEqual([]);
+  });
+
+  it('a row whose month is no season is left out', () => {
+    expect(profileSeasons([pod('2026-13', GRID60, 1), pod('x', GRID60, 1), pod('2026-11', GRID60, 1)], ME)).toEqual([]);
   });
 });

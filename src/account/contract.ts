@@ -7,9 +7,9 @@ import { RULES_VERSION, replay } from '../sim';
 import type { RunSummary } from '../store';
 import { overlapCursor, type Backend, type Doc, type Page, type Res } from './backend';
 import { DOCS_BYTES_MAX, DOC_BYTES_MAX, RUNS_MAX, RUN_MS_MAX } from './fake/limits';
-import { PAGE_SIZE, type Board } from './boards';
+import { PAGE_SIZE, isBoard, type Board } from './boards';
 import { gunzipCapped, gzip } from './gzip';
-import { PERIODS, periodStart } from './periods';
+import { FIRST_SEASON, PERIODS, periodStart, utcDay } from './periods';
 import { ORIGINAL_BYTES_MAX } from './bannerUpload';
 import { HOLD_OVER_TOP } from './plausibility';
 import { humanRunUnder, jpegOf, pngOf, runCfg, summaryFor, webpOf, webpXOf } from './testing';
@@ -538,6 +538,19 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>, s
       expect(data(await b.boardRank(GRID30, null, id))).toBeNull();
       expect(data(await b.activity(id, '2026-01-01'))).toEqual([{ day: '2026-01-01', runs: 2 }]);
       expect(data(await b.activity(id, '2026-01-02'))).toEqual([]);
+    });
+
+    check('seasons: finished months only, ranks 1 to 3, boards only', async () => {
+      const r = await rig();
+      const rows = data(await r.backend.seasons());
+      const thisMonth = utcDay(Date.now()).slice(0, 7);
+      for (const row of rows) {
+        expect(row.month >= FIRST_SEASON).toBe(true);
+        expect(row.month < thisMonth).toBe(true);
+        expect([1, 2, 3]).toContain(row.rank);
+        expect(isBoard(row.board)).toBe(true);
+        expect(typeof row.handle).toBe('string');
+      }
     });
 
     check('a renamed handle moves the profile', async () => {

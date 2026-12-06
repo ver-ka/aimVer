@@ -84,6 +84,30 @@ export function withLoggedRun(state: FakeState, userId: string, at: string, log:
   return { state: { ...state, runs: [...state.runs, run], logs }, run };
 }
 
+/** The clock past the fixture's January: the first finished seasons are December 2026 and January 2027. */
+export const SEASONS_NOW = '2027-02-10T12:00:00Z';
+
+/**
+ * The state with January 2027 runs: five players on gridshot 30 s (scores falling by player), one on
+ * flicks 15 s, and the banned player above them all (who is on no podium). The fixture's own runs
+ * stand in December.
+ */
+export function withJanuaryRuns(state: FakeState): FakeState {
+  // Not `empty`, the fixture's player with no runs.
+  const live = state.profiles.filter((p) => !p.banned && p.handle !== 'empty');
+  const banned = state.profiles.find((p) => p.banned)!;
+  const run = (userId: string, i: number, drill: 'gridshot' | 'flicks', durationMs: number, score: number): FakeRun => {
+    const at = `2027-01-${String(10 + i).padStart(2, '0')}T12:00:00.000Z`;
+    return { userId, summary: summary({ id: randomUUID(), at, drill, durationMs, score }), verified: true, held: false, hidden: false, logPath: null, updatedAt: at };
+  };
+  const runs = [
+    ...live.slice(0, 5).map((p, i) => run(p.id, i, 'gridshot', 30000, 90_000 - i * 1000)),
+    run(live[5].id, 6, 'flicks', 15000, 80_000),
+    run(banned.id, 7, 'gridshot', 30000, 99_999),
+  ];
+  return { ...state, runs: [...state.runs, ...runs] };
+}
+
 /** The same state, signed in as the fixture player with this handle. */
 export function asPlayer(state: FakeState, handle: string): FakeState {
   const p = state.profiles.find((x) => x.handle === handle);

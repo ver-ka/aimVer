@@ -1,6 +1,6 @@
-import type { BestRow, RecentRow } from '../../account/backend';
-import { BOARD_LENGTHS, type Board } from '../../account/boards';
-import { utcDay } from '../../account/periods';
+import type { BestRow, RecentRow, SeasonPodium } from '../../account/backend';
+import { BOARD_LENGTHS, BOARDS, type Board } from '../../account/boards';
+import { isSeason, seasonLabel, utcDay } from '../../account/periods';
 import type { FinderCard, SetupCard } from '../../account/profile';
 import { formatSens, getGame, sensFromCm360 } from '../../sens';
 import type { DrillId } from '../../sim';
@@ -135,4 +135,16 @@ export function firstBoard(bests: readonly BestRow[], recent: readonly RecentRow
   const played = recent.find((r) => !r.held);
   if (played) return played.board;
   return bestPlacement(bests)?.board ?? { drill: 'gridshot', durationMs: 30000 };
+}
+
+/** One of a player's season finishes as a line of the profile's seasons section. */
+export interface SeasonLine { key: string; text: string; rank: 1 | 2 | 3 }
+
+/** The player's podium places, newest season first, then in BOARDS order: `dec 2026 · gridshot 60 s · #1`. Rows whose month is no season are left out. */
+export function profileSeasons(rows: readonly SeasonPodium[], userId: string): SeasonLine[] {
+  const order = (r: SeasonPodium) => BOARDS.findIndex((b) => b.drill === r.board.drill && b.durationMs === r.board.durationMs);
+  return rows
+    .filter((r) => r.userId === userId && isSeason(r.month))
+    .sort((a, b) => (a.month === b.month ? order(a) - order(b) : a.month < b.month ? 1 : -1))
+    .map((r) => ({ key: `${r.month}|${r.board.drill}|${r.board.durationMs}`, text: `${seasonLabel(r.month)} · ${boardLabel(r.board)} · #${r.rank}`, rank: r.rank }));
 }

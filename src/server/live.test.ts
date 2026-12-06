@@ -17,6 +17,7 @@ import { POST as deletePost } from '../app/api/account/delete/route';
 import { DELETE as avatarDelete, POST as avatarPost } from '../app/api/avatar/route';
 import { DELETE as bannerDelete, POST as bannerPost } from '../app/api/banner/route';
 import { POST as runsPost } from '../app/api/runs/route';
+import { GET as seasonsGet } from '../app/api/seasons/route';
 import { POST as ticketsPost } from '../app/api/tickets/route';
 import { AVATAR_BYTES_MAX, avatarPath, avatarRule, storageAvatarUrl, type AvatarExt } from '../account/avatarUpload';
 import type { Doc, SubmitResult, Ticket } from '../account/backend';
@@ -193,6 +194,7 @@ if (env === null) {
     '/api/banner': { POST: bannerPost, DELETE: bannerDelete },
     '/api/avatar': { POST: avatarPost, DELETE: avatarDelete },
     '/api/account/delete': { POST: deletePost },
+    '/api/seasons': { GET: seasonsGet },
   };
 
   // The rig's one client keeps the session in a map: signing in as a player puts their stored session

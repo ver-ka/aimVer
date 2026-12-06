@@ -501,6 +501,50 @@ describe('supabase backend: the server routes', () => {
     expect(calls).toHaveLength(2);
   });
 
+  it('seasons calls GET /api/seasons and maps its rows', async () => {
+    // Only the clock is pinned: December 2026 is finished, the month before the first season and a far one are not seasons here.
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2027-02-10T12:00:00Z') });
+    const calls: { path: string; init: RequestInit }[] = [];
+    const row = (month: string, rank: number, over: Record<string, unknown> = {}) => ({ month, drill: 'gridshot', duration_ms: 30000, rank, user_id: ME, handle: 'me', avatar_url: null, score: 10 - rank, ...over });
+    // 2000-01 and 2999-12 are a month before the first season and one not finished: left out, as is a row that does not read.
+    let reply = (): Response => Response.json([row('2026-12-01', 1), row('2026-12-01', 2), row('2026-11-01', 1), row('2999-12-01', 1), row('2026-12-01', 9), 'x']);
+    const api: Api = async (path, init) => {
+      calls.push({ path, init });
+      return reply();
+    };
+    const { b } = rig(() => ({ status: 500 }), { api, signedIn: false });
+    const res = await b.seasons();
+    expect(res).toEqual({
+      ok: true,
+      data: [
+        { month: '2026-12', board: { drill: 'gridshot', durationMs: 30000 }, rank: 1, userId: ME, handle: 'me', avatarUrl: null, score: 9 },
+        { month: '2026-12', board: { drill: 'gridshot', durationMs: 30000 }, rank: 2, userId: ME, handle: 'me', avatarUrl: null, score: 8 },
+      ],
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].path).toBe('/api/seasons');
+    expect(calls[0].init).toEqual({ method: 'GET' });
+    reply = () => Response.json({ error: 'failed' }, { status: 503 });
+    expect(await b.seasons()).toEqual({ ok: false, error: 'failed' });
+    reply = () => Response.json({ not: 'an array' });
+    expect(await b.seasons()).toEqual({ ok: false, error: 'failed' });
+    expect(calls).toHaveLength(3);
+    vi.useRealTimers();
+  });
+
+  it('seasons: a fetch that cannot reach the route is offline while the browser is', async () => {
+    vi.stubGlobal('navigator', { onLine: false });
+    try {
+      const api: Api = reaching(async () => {
+        throw new TypeError('Failed to fetch');
+      });
+      const { b } = rig(() => ({ status: 500 }), { api, signedIn: false });
+      expect(await b.seasons()).toEqual({ ok: false, error: 'offline' });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('submit posts meta and log as a form and answers through submitResOf', async () => {
     let reply = Response.json({ status: 'verified', reason: null, rank: 1, total: 1, logStored: true, newBest: true });
     let form: FormData | null = null;

@@ -5,11 +5,12 @@
 // Every time handed to the app is re-serialised with toISOString; the pull cursors alone keep the
 // database's text, microseconds and all, so a page never repeats or skips rows.
 
-import type { BestRow, BoardRow, Doc, DocKind, ProfilePage, Provider, PublicRun, RecentRow, RunRow, SeriesPoint, SessionUser } from '../backend';
+import type { BestRow, BoardRow, Doc, DocKind, ProfilePage, Provider, PublicRun, RecentRow, RunRow, SeasonPodium, SeriesPoint, SessionUser } from '../backend';
 import { isStorageAvatar } from '../avatarUpload';
 import { CUSTOM_BANNER, isBannerId } from '../banners';
 import { bannerFileOf, type BannerFile } from '../bannerUpload';
 import { isBoard, type Board } from '../boards';
+import { isSeason } from '../periods';
 import { avatarOk, cleanBio, type FinderCard, type OwnProfile, type PublicProfile, type SetupCard } from '../profile';
 import { repairSocials } from '../socials';
 import { HIDDEN_SETUP, parseRunSummary } from '../summary';
@@ -223,6 +224,16 @@ export function boardRowOf(row: unknown, storageOrigin: string | null = null): B
   const f = r && figuresOf(r);
   if (!r || !f || !count(r.rank) || !uuid(r.user_id) || !str(r.handle) || !strOrNull(r.country)) return null;
   return { rank: r.rank, userId: r.user_id, handle: r.handle, avatarUrl: avatarOf(r.avatar_url, storageOrigin), country: r.country, ...f };
+}
+
+/** A row of season_podiums: month `yyyy-mm-01` is the season `yyyy-mm` (a real month from the first season on); a board, a place 1 to 3, a player. */
+export function seasonRowOf(row: unknown, storageOrigin: string | null = null): SeasonPodium | null {
+  const r = rowOf(row);
+  const board = r && boardOf(r);
+  const month = r && str(r.month) && /^\d{4}-\d{2}-01$/.test(r.month) ? r.month.slice(0, 7) : null;
+  if (!r || !board || month === null || !isSeason(month) || (r.rank !== 1 && r.rank !== 2 && r.rank !== 3)) return null;
+  if (!uuid(r.user_id) || !str(r.handle) || !num(r.score)) return null;
+  return { month, board, rank: r.rank, userId: r.user_id, handle: r.handle, avatarUrl: avatarOf(r.avatar_url, storageOrigin), score: r.score };
 }
 
 /** A row of profile_bests. */

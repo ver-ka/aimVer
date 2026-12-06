@@ -21,6 +21,7 @@ import {
   rowOfDoc,
   rowOfRun,
   runRowOf,
+  seasonRowOf,
   sessionUserOf,
   Unreachable,
 } from './map';
@@ -253,6 +254,38 @@ describe('public reads', () => {
     expect(boardRowOf(BOARD)).toEqual({ rank: 2, userId: ID, handle: 'someone', avatarUrl: null, country: 'se', runId: RUN, score: 101, accuracy: 0.5, cm360: 30, at: '2026-01-01T00:00:01.500Z', hasLog: true });
     expect(boardRowOf({ ...BOARD, rank: '2' })).toBeNull();
     expect(boardRowOf({ ...BOARD, at: 'then' })).toBeNull();
+  });
+
+  it('a season row: month yyyy-mm-01 becomes yyyy-mm; a board, a place 1 to 3, a player and a finite score', () => {
+    const row = { month: '2026-12-01', drill: 'gridshot', duration_ms: 30000, rank: 1, user_id: ID, handle: 'someone', avatar_url: null, score: 512.5 };
+    expect(seasonRowOf(row)).toEqual({ month: '2026-12', board: { drill: 'gridshot', durationMs: 30000 }, rank: 1, userId: ID, handle: 'someone', avatarUrl: null, score: 512.5 });
+    const bad = [
+      { ...row, month: '2026-12-02' },
+      { ...row, month: '2026-12' },
+      { ...row, month: '2026-13-01' },
+      { ...row, month: '2026-00-01' },
+      { ...row, month: '2026-11-01' },
+      { ...row, drill: 'nope' },
+      { ...row, duration_ms: 45000 },
+      { ...row, rank: 4 },
+      { ...row, rank: 0 },
+      { ...row, user_id: 'not-a-uuid' },
+      { ...row, score: Infinity },
+      { ...row, score: '9' },
+      { ...row, handle: 3 },
+      null,
+      'x',
+    ];
+    for (const b of bad) expect(seasonRowOf(b)).toBeNull();
+  });
+
+  it('a season row maps its avatar as a board row does: a storage avatar only under the origin', () => {
+    const origin = 'https://abc.supabase.co';
+    const row = { month: '2026-12-01', drill: 'gridshot', duration_ms: 30000, rank: 2, user_id: ID, handle: 'someone', score: 1 };
+    const stored = `${origin}/storage/v1/object/public/avatars/${ID}/avatar.webp?v=1`;
+    expect(seasonRowOf({ ...row, avatar_url: stored }, origin)?.avatarUrl).toBe(stored);
+    expect(seasonRowOf({ ...row, avatar_url: stored }, 'https://other.supabase.co')?.avatarUrl).toBe(boardRowOf({ ...BOARD, avatar_url: stored }, 'https://other.supabase.co')?.avatarUrl);
+    expect(seasonRowOf({ ...row, avatar_url: AVATAR })?.avatarUrl).toBe(AVATAR);
   });
 
   it('a bests row, on a board only', () => {

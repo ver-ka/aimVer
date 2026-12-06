@@ -6,14 +6,14 @@
 
 import { StorageApiError, createClient, isAuthRetryableFetchError, type Session, type SupabaseClient } from '@supabase/supabase-js';
 import type { RunSummary } from '../../store';
-import type { AccountExport, Backend, UnreadRow, BestRow, BoardRow, Doc, DocKind, Page, ProfilePage, Provider, PublicRun, RecentRow, Res, RunRow, SeriesPoint, SessionUser, SubmitError, SubmitResult, Ticket } from '../backend';
+import type { AccountExport, Backend, UnreadRow, BestRow, BoardRow, Doc, DocKind, Page, ProfilePage, Provider, PublicRun, RecentRow, Res, RunRow, SeasonPodium, SeriesPoint, SessionUser, SubmitError, SubmitResult, Ticket } from '../backend';
 import { submitResOf } from '../backend';
 import { checkAvatar, encodeAvatar, isStorageAvatar, type EncodeAvatar } from '../avatarUpload';
 import { isBannerId } from '../banners';
 import { bannerFileOf, bannerPath, bannerResOf, checkBanner, encodeBanner, isBannerExt, type BannerFile, type EncodeBanner } from '../bannerUpload';
 import { PAGE_SIZE, type Board } from '../boards';
 import type { OwnProfile, ProfilePatch } from '../profile';
-import { utcDay } from '../periods';
+import { isSeason, utcDay } from '../periods';
 import { repairSocials } from '../socials';
 import { parseRunSummary } from '../summary';
 import { parseTicket } from '../ticket';
@@ -35,6 +35,7 @@ import {
   rowOfDoc,
   rowOfRun,
   runRowOf,
+  seasonRowOf,
   seriesPointOf,
   sessionUserOf,
   timed,
@@ -337,6 +338,18 @@ export class SupabaseBackend implements Backend {
       const [raw] = rows((await this.db.rpc('board_rank', args).throwOnError()).data);
       const row = raw ? boardRowOf(raw, this.origin) : null;
       return ok(row && typeof raw.total === 'number' ? { row, total: raw.total } : null);
+    });
+  }
+
+  /** GET /api/seasons (the CDN-cached read of season_podiums), no session. Rows of a month not finished here, or that do not read, are left out. */
+  seasons(): Promise<Res<SeasonPodium[]>> {
+    return this.call([], async () => {
+      const res = await this.api('/api/seasons', { method: 'GET' });
+      if (res.status !== 200) return FAILED;
+      const list: unknown = await res.json().catch(() => null);
+      if (!Array.isArray(list)) return FAILED;
+      const now = new Date();
+      return ok(list.map((r) => seasonRowOf(r, this.origin)).filter(notNull).filter((r) => isSeason(r.month, now)));
     });
   }
 

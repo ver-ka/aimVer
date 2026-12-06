@@ -96,7 +96,7 @@ describe('the profile first paint', () => {
   it('while recent is still loading, the graph is not mounted', async () => {
     // A backend whose reads never answer.
     const never = () => new Promise(() => {});
-    reads.backend = { kind: 'fake', profile: never, bests: never, activity: never, recent: never, series: never, bannerUrl: () => null };
+    reads.backend = { kind: 'fake', profile: never, bests: never, activity: never, recent: never, series: never, seasons: never, bannerUrl: () => null };
     const el = await render();
     expect(byId(el, 'profile-handle')?.textContent).toBe('demo');
     expect(byId(el, 'profile-progress')).toBeNull();
@@ -117,6 +117,7 @@ function deferred() {
     activity: read('activity'),
     recent: read('recent'),
     series: read('series'),
+    seasons: read('seasons'),
     bannerUrl: () => null,
   };
   const names = () => calls.map((c) => c.name).sort();
@@ -130,12 +131,12 @@ function deferred() {
 const played = (board: Board): RecentRow => ({ runId: '00000000-0000-4000-8000-000000000003', board, score: 1, accuracy: 0.5, cm360: 34, at: '2026-12-02T00:00:00.000Z', hasLog: false, held: false });
 
 describe('the profile reads over the first paint', () => {
-  it('reads neither the profile nor its bests again, and reads activity, recent and the graph at once', async () => {
+  it('reads neither the profile nor its bests again, and reads activity, recent, the seasons and the graph at once', async () => {
     const d = deferred();
     reads.backend = d.backend;
     await render();
-    // Nothing has answered yet: the three reads are one wave.
-    expect(d.names()).toEqual(['activity', 'recent', 'series']);
+    // Nothing has answered yet: the four reads are one wave.
+    expect(d.names()).toEqual(['activity', 'recent', 'seasons', 'series']);
     expect(d.calls.find((c) => c.name === 'series')!.args).toEqual([ID, best.board]);
   });
 
@@ -146,7 +147,7 @@ describe('the profile reads over the first paint', () => {
     await d.answer('activity', []);
     await d.answer('recent', [played(best.board)]);
     expect(byId(el, 'profile-progress')).not.toBeNull();
-    expect(d.names()).toEqual(['activity', 'recent', 'series']);
+    expect(d.names()).toEqual(['activity', 'recent', 'seasons', 'series']);
   });
 
   it('the graph reads the board last played when it is another', async () => {
@@ -169,17 +170,17 @@ describe('the profile reads over the first paint', () => {
     expect(d.names()).toEqual([]);
     // The session (storage) is read: the owner's. Every read goes at once, in one wave.
     await known({ session: { id: ID, avatarUrl: null, provider: 'discord' } });
-    expect(d.names()).toEqual(['activity', 'bests', 'profile', 'recent', 'series']);
+    expect(d.names()).toEqual(['activity', 'bests', 'profile', 'recent', 'seasons', 'series']);
     // The account's profile (a network read) answers later: nothing is read again.
     await known({ account: { state: 'in', user: { id: ID, avatarUrl: null, provider: 'discord' }, profile: { id: ID } } });
-    expect(d.calls).toHaveLength(5);
+    expect(d.calls).toHaveLength(6);
     // The page shows what it read, not the server's copy.
     await d.answer('profile', initial.page);
     await d.answer('bests', [{ ...best, score: 9100 }]);
     await d.answer('activity', []);
     await d.answer('recent', [played(best.board)]);
     expect(byId(el, 'best-gridshot-30000')?.textContent).toContain('9100');
-    expect(d.calls).toHaveLength(5);
+    expect(d.calls).toHaveLength(6);
   });
 
   it('signed out for sure (no session stored), the reads start at once, before the session is read', async () => {
@@ -189,12 +190,12 @@ describe('the profile reads over the first paint', () => {
     reads.session = undefined;
     reads.held = false;
     await render();
-    expect(d.names()).toEqual(['activity', 'recent', 'series']);
+    expect(d.names()).toEqual(['activity', 'recent', 'seasons', 'series']);
     await known({ session: null, account: { state: 'out' } });
-    expect(d.names()).toEqual(['activity', 'recent', 'series']);
+    expect(d.names()).toEqual(['activity', 'recent', 'seasons', 'series']);
   });
 
-  it('another player\'s page, signed in, reads activity, recent and the graph once, and nothing again when the account answers', async () => {
+  it('another player\'s page, signed in, reads activity, recent, the seasons and the graph once, and nothing again when the account answers', async () => {
     const d = deferred();
     reads.backend = d.backend;
     reads.account = { state: 'loading' };
@@ -203,6 +204,39 @@ describe('the profile reads over the first paint', () => {
     const other = { id: '00000000-0000-4000-8000-000000000009', avatarUrl: null, provider: 'discord' };
     await known({ session: other });
     await known({ account: { state: 'in', user: other, profile: { id: other.id } } });
-    expect(d.names()).toEqual(['activity', 'recent', 'series']);
+    expect(d.names()).toEqual(['activity', 'recent', 'seasons', 'series']);
+  });
+});
+
+describe('the profile seasons section', () => {
+  const pod = (userId: string, rank: 1 | 2 | 3) => ({ month: '2026-12', board: best.board, rank, userId, handle: 'x', avatarUrl: null, score: 1 });
+
+  it('shows the player’s podium finishes once read, without waiting on the other reads, and none of other players', async () => {
+    const d = deferred();
+    reads.backend = d.backend;
+    const el = await render();
+    expect(byId(el, 'profile-seasons')).toBeNull();
+    await d.answer('seasons', [pod(ID, 1), pod('00000000-0000-4000-8000-000000000009', 2)]);
+    expect(byId(el, 'profile-seasons')).not.toBeNull();
+    expect([...el.querySelectorAll('[data-testid="profile-season"]')].map((e) => e.textContent)).toEqual(['dec 2026 · gridshot 30 s · #1']);
+  });
+
+  it('is absent with none, and when its read failed or was offline: nothing else changes', async () => {
+    for (const answer of [{ ok: true, data: [] }, { ok: true, data: [pod('00000000-0000-4000-8000-000000000009', 1)] }, { ok: false, error: 'failed' }, { ok: false, error: 'offline' }]) {
+      const d = deferred();
+      reads.backend = d.backend;
+      const el = await render();
+      await d.answer('activity', []);
+      await d.answer('recent', [played(best.board)]);
+      for (const c of d.calls.filter((c) => c.name === 'seasons')) c.answer(answer);
+      await act(async () => new Promise((r) => setTimeout(r, 0)));
+      expect(byId(el, 'profile-seasons')).toBeNull();
+      // The page stays: its head, bests and graph; a seasons read offline never takes it offline.
+      expect(byId(el, 'profile-handle')?.textContent).toBe('demo');
+      expect(byId(el, 'profile-progress')).not.toBeNull();
+      expect(el.querySelector('[role="alert"]')).toBeNull();
+      act(() => root?.unmount());
+      host?.remove();
+    }
   });
 });

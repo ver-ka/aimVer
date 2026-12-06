@@ -2,18 +2,19 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
-import type { Backend, BestRow, ProfileInitial, ProfilePage, RecentRow, Res, SeriesPoint } from '../../../account/backend';
+import type { Backend, BestRow, ProfileInitial, ProfilePage, RecentRow, Res, SeasonPodium, SeriesPoint } from '../../../account/backend';
 import type { Board } from '../../../account/boards';
 import { loadBackend, sessionMaybeHeld } from '../../../account/client';
 import { HANDLE_RE, normaliseHandle } from '../../../account/handle';
 import { useAccount, useSessionKnown } from '../../components/useAccount';
 import { formatCm360 } from '../../settings/logic';
-import { bestPlacement, firstBoard, heatmapCells, heatmapSince, setupRows, type HeatCell, type Part } from '../logic';
+import { bestPlacement, firstBoard, heatmapCells, heatmapSince, profileSeasons, setupRows, type HeatCell, type Part } from '../logic';
 import { Bests } from '../parts/Bests';
 import { Header } from '../parts/Header';
 import { Heatmap } from '../parts/Heatmap';
 import { ProfileGraph } from '../parts/ProfileGraph';
 import { RecentRuns } from '../parts/RecentRuns';
+import { Seasons } from '../parts/Seasons';
 import { SetupCard } from '../parts/SetupCard';
 import { Socials } from '../parts/Socials';
 
@@ -65,6 +66,17 @@ function readPart(b: Backend, id: string, key: Key): Promise<Res<BestRow[] | Hea
   }
 }
 
+/** What a load tells of the seasons' read when it answers: it is shown then, and is no part of the wave the rest of the page waits on. */
+type OnSeasons = (part: Part<SeasonPodium[]>) => void;
+
+/**
+ * Starts the seasons' read, with the page's other reads (one wave). A failed or offline answer is only
+ * a section left out: it never takes the page offline, and has no retry.
+ */
+function seasonsRead(backend: Backend, onSeasons: OnSeasons): void {
+  void safe(() => backend.seasons()).then((r) => onSeasons(r.ok ? { state: 'ok', data: r.data } : { state: 'failed' }));
+}
+
 const partOf = <T,>(r: Res<T>): Part<T> => (r.ok ? { state: 'ok', data: r.data } : { state: 'failed' });
 
 /** A series read started ahead, answered for its own board; a failed answer is not kept, so a retry reads again. */
@@ -78,9 +90,11 @@ function readAhead(backend: Backend, id: string, board: Board): Ahead {
   return (b) => (read !== null && b.drill === board.drill && b.durationMs === board.durationMs ? read : null);
 }
 
-async function load(handle: string): Promise<View> {
+async function load(handle: string, onSeasons: OnSeasons): Promise<View> {
   const backend = await loadBackend().catch(() => null);
   if (backend === null) return OFFLINE;
+  // The seasons need no player's id: read from the start, beside the profile, and shown when they answer.
+  seasonsRead(backend, onSeasons);
   const p = await safe(() => backend.profile(handle));
   if (!p.ok) return { state: 'error', error: p.error };
   if (p.data === null) return { state: 'missing' };
@@ -104,11 +118,12 @@ async function load(handle: string): Promise<View> {
  * owner's own page (`own`), which reads them again with the rest: the server's may be a minute old,
  * and the owner may just have changed them. A read again that fails keeps what the server painted.
  */
-async function loadOver(initial: ProfileInitial, own: boolean): Promise<View> {
+async function loadOver(initial: ProfileInitial, own: boolean, onSeasons: OnSeasons): Promise<View> {
   const backend = await loadBackend().catch(() => null);
   if (backend === null) return OFFLINE;
   const { id, handle } = initial.page.profile;
   const ahead = initial.bests.length > 0 ? readAhead(backend, id, firstBoard(initial.bests, [])) : undefined;
+  seasonsRead(backend, onSeasons);
   const [p, bests, activity, recent] = await Promise.all([
     own ? safe(() => backend.profile(handle)) : null,
     own ? safe(() => backend.bests(id)) : null,
@@ -117,7 +132,7 @@ async function loadOver(initial: ProfileInitial, own: boolean): Promise<View> {
   ]);
   if ([p, bests, activity, recent].some((r) => r !== null && !r.ok && r.error === 'offline')) return OFFLINE;
   // The handle gone, or now another player's: read as a page with no first paint is.
-  if (p?.ok && p.data?.profile.id !== id) return load(handle);
+  if (p?.ok && p.data?.profile.id !== id) return load(handle, onSeasons);
   return {
     state: 'ok',
     backend,
@@ -145,6 +160,7 @@ export function ProfileClient({ handle, initial = null }: { handle: string; init
   const shown = valid && initial !== null && initial.page.profile.handle === name ? initial : null;
   const [view, setView] = useState<View>(() => (!valid ? { state: 'missing' } : shown !== null ? firstPaint(shown) : { state: 'loading' }));
   const [tries, setTries] = useState(0);
+  const [seasons, setSeasons] = useState<Part<SeasonPodium[]>>({ state: 'loading' });
   const account = useAccount();
 
   // Signing in or out (or as another player) can change what the reads answer (a held run): read
@@ -169,12 +185,13 @@ export function ProfileClient({ handle, initial = null }: { handle: string; init
   useEffect(() => {
     if (!valid || plan === 'wait') return;
     let alive = true;
+    const onSeasons: OnSeasons = (part) => alive && setSeasons(part);
     // Over the server's first paint, a load that fails keeps the head and bests it painted: only the
     // sections it had not read yet (activity and recent) are failed, each with its retry.
     const settle = (v: View) =>
       setView((cur) => (v.state === 'error' && painted(cur) ? { ...cur, activity: { state: 'failed' }, recent: { state: 'failed' } } : v));
     // The first load keeps the server's profile and bests, except on the owner's page; a retry or a change of account reads everything again.
-    void (plan === 'all' || shown === null ? load(name) : loadOver(shown, plan === 'own')).then(
+    void (plan === 'all' || shown === null ? load(name, onSeasons) : loadOver(shown, plan === 'own', onSeasons)).then(
       (v) => alive && settle(v),
       () => alive && settle({ state: 'error', error: 'failed' }),
     );
@@ -205,6 +222,7 @@ export function ProfileClient({ handle, initial = null }: { handle: string; init
     <main className={view.state === 'ok' || view.state === 'loading' ? 'page pf' : 'page pf pf-gone'} data-testid="profile">
       <Body
         view={view}
+        seasons={seasons}
         ownId={account.state === 'in' ? account.profile.id : null}
         retry={() => {
           setView({ state: 'loading' });
@@ -216,7 +234,7 @@ export function ProfileClient({ handle, initial = null }: { handle: string; init
   );
 }
 
-function Body({ view, ownId, retry, retryPart }: { view: View; ownId: string | null; retry: () => void; retryPart: (k: Key, of: Loaded) => void }): ReactElement {
+function Body({ view, seasons, ownId, retry, retryPart }: { view: View; seasons: Part<SeasonPodium[]>; ownId: string | null; retry: () => void; retryPart: (k: Key, of: Loaded) => void }): ReactElement {
   switch (view.state) {
     case 'loading':
       // The page's cards, empty, at the heights of a ranked player's with no bio or socials. What the
@@ -254,11 +272,11 @@ function Body({ view, ownId, retry, retryPart }: { view: View; ownId: string | n
         </div>
       );
     case 'ok':
-      return <Profile key={view.page.profile.id} data={view} own={ownId === view.page.profile.id} retryPart={retryPart} />;
+      return <Profile key={view.page.profile.id} data={view} seasons={seasons} own={ownId === view.page.profile.id} retryPart={retryPart} />;
   }
 }
 
-function Profile({ data, own, retryPart }: { data: Loaded; own: boolean; retryPart: (k: Key, of: Loaded) => void }): ReactElement {
+function Profile({ data, seasons, own, retryPart }: { data: Loaded; seasons: Part<SeasonPodium[]>; own: boolean; retryPart: (k: Key, of: Loaded) => void }): ReactElement {
   const { backend, page, bests, activity, recent, ahead } = data;
   const p = page.profile;
   const rows = setupRows(p.setup, p.finder);
@@ -278,6 +296,8 @@ function Profile({ data, own, retryPart }: { data: Loaded; own: boolean; retryPa
     [backend, p.id, p.bannerFile, data.customUrl],
   );
   const ranked = bests.state === 'ok' ? bests.data : [];
+  // A failed read (or none yet) adds nothing: no section and no retry.
+  const seasonLines = useMemo(() => (seasons.state === 'ok' ? profileSeasons(seasons.data, p.id) : []), [seasons, p.id]);
   const about =
     p.bio !== '' || Object.keys(p.socials).length > 0 ? (
       <div className="pf-about">
@@ -300,6 +320,8 @@ function Profile({ data, own, retryPart }: { data: Loaded; own: boolean; retryPa
       {/* With no verified best (or none read) there is nothing to draw; on the first paint it opens once recent has settled, on the right board (a retry of recent later keeps it). */}
       {ranked.length > 0 && (recent.state !== 'loading' || backend !== null) && <ProfileGraph initial={firstBoard(ranked, recent.state === 'ok' ? recent.data : [])} series={series} />}
       <RecentRuns part={recent} userId={p.id} setupCm={p.setup ? formatCm360(p.setup.cm360) : null} onRetry={() => retryPart('recent', data)} />
+      {/* Last, so a section that arrives with its read moves nothing already shown. */}
+      <Seasons lines={seasonLines} />
     </>
   );
 }

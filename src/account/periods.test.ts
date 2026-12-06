@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { finishedSeasons, parsePeriod, periodStart, PERIOD_LABEL, PERIODS, seasonLabel, seasonWindow, utcDay } from './periods';
+import { finishedSeasons, isSeason, parsePeriod, periodStart, PERIOD_LABEL, PERIODS, seasonLabel, seasonWindow, utcDay } from './periods';
 
 describe('periods', () => {
   it('week starts Monday 00:00 UTC', () => {
@@ -46,5 +46,18 @@ describe('seasons', () => {
   it('seasonLabel: month and year', () => {
     expect(seasonLabel('2026-12')).toBe('dec 2026');
     expect(seasonLabel('2027-01')).toBe('jan 2027');
+  });
+});
+
+describe('isSeason', () => {
+  it('yyyy-mm, a real month, from the first season on; with now, one that has ended', () => {
+    for (const ok of ['2026-12', '2027-01', '2030-06']) expect(isSeason(ok)).toBe(true);
+    for (const bad of ['2026-11', '2026-13', '2026-00', '2026-12-01', '2026-1', ' 2026-12', '', 'dec 2026', 'x', 2026, null, undefined, {}]) expect(isSeason(bad)).toBe(false);
+    const now = new Date('2027-01-15T00:00:00Z');
+    expect(isSeason('2026-12', now)).toBe(true);
+    expect(isSeason('2027-01', now)).toBe(false);
+    expect(isSeason('2027-02', now)).toBe(false);
+    expect(isSeason('2026-12', new Date('2026-12-31T23:59:59.999Z'))).toBe(false);
+    expect(isSeason('2026-12', new Date('2027-01-01T00:00:00.000Z'))).toBe(true);
   });
 });

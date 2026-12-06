@@ -44,6 +44,7 @@ import type {
   RecentRow,
   Res,
   RunRow,
+  SeasonPodium,
   SeriesPoint,
   SessionUser,
   SubmitError,
@@ -52,7 +53,7 @@ import type {
 } from '../backend';
 import { submitResOf } from '../backend';
 import type { RunSummary } from '../../store';
-import { FAKE_STORAGE_ORIGIN, PROVIDER_USERS, counted, emptyState, onBoard, ranked, shown, type FakeRun, type FakeState, type StoredProfile } from './state';
+import { FAKE_STORAGE_ORIGIN, PROVIDER_USERS, counted, emptyState, onBoard, ranked, seasonStandings, shown, type FakeRun, type FakeState, type StoredProfile } from './state';
 import { fakeDeps } from './server';
 import type { ServerDeps } from '../../server/store';
 import { handleDelete } from '../../server/account';
@@ -616,6 +617,20 @@ export class FakeBackend implements Backend {
       const all = ranked(counted(s), board, since);
       const own = all.find((r) => r.userId === userId);
       return ok(own ? { row: boardRowOf(s, shown(s), own), total: all.length } : null);
+    });
+  }
+
+  seasons(): Promise<Res<SeasonPodium[]>> {
+    return result(this.store, (s, now) => {
+      if (failing(s, 'seasons')) return FAILED;
+      const players = shown(s);
+      // A banned player is in no season (counted), and every standing's player is shown.
+      return ok(
+        seasonStandings(s, now).flatMap((r) => {
+          const p = players.get(r.userId);
+          return p ? [{ month: r.month, board: r.board, rank: r.rank, userId: r.userId, handle: p.handle, avatarUrl: avatarShown(s, p.avatarUrl), score: r.score }] : [];
+        }),
+      );
     });
   }
 

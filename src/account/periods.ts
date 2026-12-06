@@ -53,3 +53,10 @@ export function seasonLabel(month: string): string {
   const [y, m] = month.split('-').map(Number);
   return `${MONTHS[m - 1]} ${y}`;
 }
+
+/** Whether `month` is a season name: `yyyy-mm`, a real month, not before FIRST_SEASON. With `now`, one that has also ended by then (not the current or a future month). */
+export function isSeason(month: unknown, now?: Date): month is string {
+  const m = typeof month === 'string' ? /^(\d{4})-(\d{2})$/.exec(month) : null;
+  if (m === null || Number(m[2]) < 1 || Number(m[2]) > 12 || (month as string) < FIRST_SEASON) return false;
+  return now === undefined || Date.parse(seasonWindow(month as string).until) <= now.getTime();
+}

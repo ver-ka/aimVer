@@ -66,6 +66,8 @@ export interface SeriesPoint { score: number; at: string }
 export interface ProfilePage { profile: PublicProfile; runs: number; playedMs: number; drills: number }
 /** What the profile page paints before its own reads (from the server's public reads): the profile, its bests, and a custom banner's URL. */
 export interface ProfileInitial { page: ProfilePage; bests: BestRow[]; customUrl: string | null }
+/** One of a finished season's top 3 on a board. `month` is `yyyy-mm`. */
+export interface SeasonPodium { month: string; board: Board; rank: 1 | 2 | 3; userId: string; handle: string; avatarUrl: string | null; score: number }
 /** A counted run, with its player's handle, avatar and country; the summary's setup fields are HIDDEN_SETUP when the player hides their setup. */
 export interface PublicRun { userId: string; handle: string; avatarUrl: string | null; country: string | null; summary: RunSummary; logPath: string | null }
 /** Why a submitted run is held or unverified. */
@@ -136,6 +138,8 @@ export interface Backend {
   series(userId: string, board: Board): Promise<Res<SeriesPoint[]>>;
   board(board: Board, since: string | null, page: number): Promise<Res<{ rows: BoardRow[]; total: number }>>;
   boardRank(board: Board, since: string | null, userId: string): Promise<Res<{ row: BoardRow; total: number } | null>>;
+  /** Every finished season's top 3 of every board, newest month first, in BOARDS order, by rank. Public: no session needed. */
+  seasons(): Promise<Res<SeasonPodium[]>>;
   run(userId: string, runId: string): Promise<Res<PublicRun | null>>;
   /** The stored gzip bytes. */
   log(path: string): Promise<Res<Uint8Array | null>>;

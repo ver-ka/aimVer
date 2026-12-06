@@ -1,13 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
 import path from 'node:path';
-import { BOARDS, boardSegments, topLabel, type Board } from '../src/account/boards';
+import { BOARDS, BOARD_LENGTHS, boardSegments, topLabel, type Board } from '../src/account/boards';
 import { FIXTURE_NOW, fixtureState } from '../src/account/fake/fixtures';
-import { counted, ranked, type FakeState } from '../src/account/fake/state';
+import { counted, ranked, seasonStandings, type FakeState } from '../src/account/fake/state';
 import { periodStart, utcDay, type Period } from '../src/account/periods';
 import { boardText } from '../src/app/play/result/stats';
 import { CLUSTERS_CAP_MS, DRILL_IDS } from '../src/sim';
 import { SETTINGS_KEY } from '../src/store/settings';
-import { asPlayer, useFake, withLoggedRun } from './account';
+import { SEASONS_NOW, asPlayer, useFake, withJanuaryRuns, withLoggedRun } from './account';
 import { contrast, expectPng, noSentences, paletteColour } from './helpers';
 
 // The leaderboards at /leaderboards, against the in-page fake and its seeded fixture. The page's
@@ -181,6 +181,59 @@ test.describe('boards', () => {
     const first = month.slice(0, 5).map((r) => handleOf(state, r.userId));
     expect((await rows(page).locator('.lb-handle').allInnerTexts()).slice(0, first.length)).toEqual(first);
   });
+
+  // The controls row at both widths: no option wraps, none is clipped or hidden, no two groups overlap.
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+  ] as const) {
+    for (const url of ['/leaderboards/gridshot/30', '/leaderboards/clusters/150?period=today', '/leaderboards/tracking/15?period=week']) {
+      test(`controls row at ${width}: every option on one line, whole and visible, the groups apart (${url})`, async ({ page }) => {
+        await page.setViewportSize({ width, height });
+        await useFake(page, fixtureState(FIXTURE_NOW));
+        await open(page, url);
+        await expect(page.getByTestId('lb-seasons')).toBeVisible();
+        const read = await page.evaluate(() => {
+          const rect = (e: Element) => {
+            const r = e.getBoundingClientRect();
+            return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+          };
+          const groups = ['lb-periods', 'lb-drills', 'lb-lengths'].map((id) => {
+            const g = document.querySelector(`[data-testid="${id}"]`)!;
+            return { id, box: rect(g), clipped: g.scrollWidth > g.clientWidth + 1, options: [...g.querySelectorAll('a')].map((a) => ({ text: a.textContent, ...rect(a) })) };
+          });
+          const link = document.querySelector('[data-testid="lb-seasons"]')!;
+          const title = document.querySelector('.lb-title')!;
+          return { groups, link: { id: 'lb-seasons', text: link.textContent, box: rect(link) }, title: { id: 'lb-title', box: rect(title) }, width: document.documentElement.clientWidth };
+        });
+        // Not vacuous: all four periods, every drill, and the board's lengths are there to be checked.
+        expect(read.groups.map((g) => [g.id, g.options.length])).toEqual([
+          ['lb-periods', 4],
+          ['lb-drills', new Set(BOARDS.map((b) => b.drill)).size],
+          ['lb-lengths', url.includes('clusters') ? 1 : BOARD_LENGTHS.length],
+        ]);
+        expect(read.groups[0].options.map((o) => o.text)).toEqual(['all time', 'this month', 'this week', 'today']);
+        const inside = (o: { left: number; right: number }, b: { left: number; right: number }) => o.left >= b.left - 0.5 && o.right <= b.right + 0.5;
+        for (const g of read.groups) {
+          // One line: every option shares the first's top and bottom.
+          for (const o of g.options) {
+            expect(Math.abs(o.top - g.options[0].top), `${g.id} ${o.text} wraps`).toBeLessThanOrEqual(1);
+            expect(inside(o, g.box), `${g.id} ${o.text} is clipped by its group`).toBe(true);
+            expect(o.left >= 0 && o.right <= read.width, `${g.id} ${o.text} is off screen`).toBe(true);
+          }
+          expect(g.clipped, `${g.id} scrolls inside itself`).toBe(false);
+        }
+        expect(read.link.box.left >= 0 && read.link.box.right <= read.width, 'past seasons is off screen').toBe(true);
+        // No two of the groups, the link and the title overlap.
+        const boxes = [...read.groups.map((g) => ({ id: g.id, ...g.box })), { id: read.link.id, ...read.link.box }, { id: read.title.id, ...read.title.box }];
+        for (const [i, a] of boxes.entries())
+          for (const b of boxes.slice(i + 1)) {
+            const apart = a.right <= b.left + 0.5 || b.right <= a.left + 0.5 || a.bottom <= b.top + 0.5 || b.bottom <= a.top + 0.5;
+            expect(apart, `${a.id} overlaps ${b.id}`).toBe(true);
+          }
+      });
+    }
+  }
 
   test('an unknown period is all time', async ({ page }) => {
     await useFake(page, fixtureState(FIXTURE_NOW));
@@ -428,6 +481,69 @@ test.describe('boards', () => {
       await expect(page.locator('[data-testid="lb-row"], [data-testid="lb-empty"]').first()).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
     }
+  });
+});
+
+test.describe('past seasons', () => {
+  test('a link beside the periods; none yet at the fixture\'s now', async ({ page }) => {
+    await useFake(page, fixtureState(FIXTURE_NOW));
+    await open(page, '/leaderboards/gridshot/30');
+    const link = page.getByTestId('lb-seasons');
+    await expect(link).toHaveText('past seasons');
+    await link.click();
+    await expect(page).toHaveURL(/\/leaderboards\/seasons$/);
+    // The seasons page, not the board page's in-page not found.
+    await expect(page.getByTestId('seasons')).toBeVisible();
+    await expect(page).toHaveTitle('past seasons · aimVer');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('past seasons');
+    await expect(page.locator('.state-empty')).toHaveText('no seasons');
+    await expect(page.getByTestId('season')).toHaveCount(0);
+    await noSentences(page, 'seasons');
+    await page.getByTestId('seasons').getByRole('link', { name: 'leaderboard' }).click();
+    await expect(page.getByTestId('boards')).toBeVisible();
+  });
+
+  test('each finished month newest first with every board\'s top 3', async ({ page }) => {
+    const state = withJanuaryRuns(fixtureState(FIXTURE_NOW));
+    const now = Date.parse(SEASONS_NOW);
+    const standing = seasonStandings(state, now);
+    const dec30 = standing.filter((r) => r.month === '2026-12' && r.board.drill === 'gridshot' && r.board.durationMs === 30000);
+    // Not vacuous: December has a full podium, and January's board is the added runs'.
+    expect(dec30.map((r) => r.rank)).toEqual([1, 2, 3]);
+    const banned = state.profiles.find((p) => p.banned)!;
+    await useFake(page, state);
+    await page.clock.setFixedTime(SEASONS_NOW);
+    await page.goto('/leaderboards/seasons');
+    const months = page.getByTestId('season');
+    await expect(months).toHaveCount(2);
+    expect(await months.evaluateAll((els) => els.map((e) => e.getAttribute('data-month')))).toEqual(['2027-01', '2026-12']);
+    await expect(months.locator('h2')).toHaveText(['jan 2027', 'dec 2026']);
+
+    const december = months.nth(1);
+    const board = december.getByTestId('season-board').filter({ hasText: 'gridshot 30 s' });
+    const places = board.locator('.ss-place');
+    await expect(places).toHaveText(dec30.map((r) => handleOf(state, r.userId)));
+    await expect(places.first()).toHaveClass(/\brk-1\b/);
+    await expect(places.nth(1)).toHaveClass(/\brk-2\b/);
+    await expect(places.nth(2)).toHaveClass(/\brk-3\b/);
+    await expect(places.first()).toHaveAttribute('href', `/u/${handleOf(state, dec30[0].userId)}`);
+    // The banned player is on no podium, whatever they scored.
+    await expect(page.getByTestId('seasons')).not.toContainText(banned.handle);
+    // A board with no place in a month is left out of it.
+    const janBoards = await months.first().getByTestId('season-board').locator('.ss-label').allInnerTexts();
+    expect(janBoards).toEqual(['gridshot 30 s', 'flicks 15 s']);
+    await noSentences(page, 'seasons');
+  });
+
+  test('a read that fails says so in place, and retries', async ({ page }) => {
+    await useFake(page, { ...fixtureState(FIXTURE_NOW), failing: ['seasons'] });
+    await open(page, '/leaderboards/seasons');
+    const failed = page.getByTestId('seasons-failed');
+    await expect(failed).toHaveText('failedretry');
+    await page.evaluate(() => window.__aimverFake!.set({ failing: [] }));
+    await failed.getByRole('button', { name: 'retry' }).click();
+    await expect(page.locator('.state-empty')).toHaveText('no seasons');
+    await expect(failed).toHaveCount(0);
   });
 });
 

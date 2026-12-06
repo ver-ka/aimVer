@@ -3,7 +3,8 @@
 // no profile and no runs, held and hidden runs never count, and a hidden setup card has no cm/360. No
 // secret key.
 
-import { createClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { reaching, timed } from '../account/supabase/map';
 import type { Backend, ProfileInitial } from '../account/backend';
 import type { BannerId } from '../account/banners';
 import { isBoard, type Board } from '../account/boards';
@@ -30,23 +31,39 @@ export interface OgData {
 /** A crawler waits a few seconds for an image: the reads are given up well before. */
 const READ_TIMEOUT_MS = 4000;
 
-/** The Supabase reads last made, with the URL and key they were made from. */
+/** The publishable-key client last made, with the URL and key it was made from. */
+let client: { url: string; key: string; db: SupabaseClient } | null = null;
+/** The Supabase reads last made over it. */
 let live: { url: string; key: string; reads: Backend } | null = null;
 /** The fake's public reads over its fixture, made once per process (development and tests only). */
 let fake: Promise<Backend> | null = null;
 
-/** The public reads: Supabase with the publishable key, or keyless outside production the fake's fixture; null otherwise. */
-async function publicReads(): Promise<Backend | null> {
+/**
+ * The client of the public reads: the publishable key, no session, every request timed out at
+ * READ_TIMEOUT_MS. Made once for a URL and key; null without them.
+ */
+export function publicDb(): SupabaseClient | null {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-  if (url && key) {
+  if (!url || !key) return null;
+  if (client === null || client.url !== url || client.key !== key) {
+    const db = createClient(url, key, {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+      global: { fetch: reaching(timed((input, init) => fetch(input, init), READ_TIMEOUT_MS)) },
+    });
+    client = { url, key, db };
+  }
+  return client.db;
+}
+
+/** The public reads: Supabase with the publishable key, or keyless outside production the fake's fixture; null otherwise. */
+async function publicReads(): Promise<Backend | null> {
+  const db = publicDb();
+  if (db !== null) {
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
+    const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!;
     if (live === null || live.url !== url || live.key !== key) {
       const { SupabaseBackend } = await import('../account/supabase/backend');
-      const { reaching, timed } = await import('../account/supabase/map');
-      const db = createClient(url, key, {
-        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-        global: { fetch: reaching(timed((input, init) => fetch(input, init), READ_TIMEOUT_MS)) },
-      });
       // Public reads only: the app's own routes are never called from here.
       live = { url, key, reads: new SupabaseBackend(db, () => Promise.reject(new Error('no routes on the server'))) };
     }

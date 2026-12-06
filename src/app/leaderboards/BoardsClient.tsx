@@ -106,36 +106,45 @@ function Boards({ board, period, page, storedMs }: { board: Board; period: Perio
     // The board wears its drill's colour (the home card's): its title, its switches and the own row.
     <div className="lb-in" style={{ '--c': DRILL_COLOR[board.drill] } as CSSProperties}>
       <div className="lb-controls">
-        <h1 className="lb-title">
-          {board.drill} <span>{runLabel(board.drill, board.durationMs)}</span>
-        </h1>
-        <Switch testId="lb-periods" label="period" area="lb-periods">
-          {PERIODS.map((p) => (
-            <SwitchLink key={p} href={boardHref(board, p)} on={p === period}>
-              {PERIOD_LABEL[p]}
-            </SwitchLink>
-          ))}
-        </Switch>
-        <Switch testId="lb-drills" label="drill" area="lb-drills">
-          {DRILLS.map((d) => (
-            <SwitchLink key={d} href={boardHref(drillBoard(d, board, storedMs), period)} on={d === board.drill}>
-              {d}
-            </SwitchLink>
-          ))}
-        </Switch>
-        <Switch testId="lb-lengths" label="length" area="lb-lengths">
-          {board.drill === 'clusters' ? (
-            <SwitchLink href={boardHref(board, period)} on>
-              {runLabel('clusters', CLUSTERS_CAP_MS)}
-            </SwitchLink>
-          ) : (
-            BOARD_LENGTHS.map((ms) => (
-              <SwitchLink key={ms} href={boardHref({ drill: board.drill, durationMs: ms }, period)} on={ms === board.durationMs}>
-                {runLabel(board.drill, ms)}
+        <div className="lb-row">
+          <h1 className="lb-title">
+            {board.drill} <span>{runLabel(board.drill, board.durationMs)}</span>
+          </h1>
+          <div className="lb-when">
+            <Switch testId="lb-periods" label="period" area="lb-periods">
+              {PERIODS.map((p) => (
+                <SwitchLink key={p} href={boardHref(board, p)} on={p === period}>
+                  {PERIOD_LABEL[p]}
+                </SwitchLink>
+              ))}
+            </Switch>
+            <Link href="/leaderboards/seasons" className="lb-seasons" data-testid="lb-seasons" prefetch={false}>
+              past seasons
+            </Link>
+          </div>
+        </div>
+        <div className="lb-row">
+          <Switch testId="lb-drills" label="drill" area="lb-drills">
+            {DRILLS.map((d) => (
+              <SwitchLink key={d} href={boardHref(drillBoard(d, board, storedMs), period)} on={d === board.drill}>
+                {d}
               </SwitchLink>
-            ))
-          )}
-        </Switch>
+            ))}
+          </Switch>
+          <Switch testId="lb-lengths" label="length" area="lb-lengths">
+            {board.drill === 'clusters' ? (
+              <SwitchLink href={boardHref(board, period)} on>
+                {runLabel('clusters', CLUSTERS_CAP_MS)}
+              </SwitchLink>
+            ) : (
+              BOARD_LENGTHS.map((ms) => (
+                <SwitchLink key={ms} href={boardHref({ drill: board.drill, durationMs: ms }, period)} on={ms === board.durationMs}>
+                  {runLabel(board.drill, ms)}
+                </SwitchLink>
+              ))
+            )}
+          </Switch>
+        </div>
       </div>
       <BoardTable
         rows={rows}
