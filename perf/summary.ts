@@ -196,7 +196,8 @@ export interface Worse {
 
 /**
  * The pass's rule (global constraints, "Probe numbers"): a metric is worse when its median moves the
- * wrong way by more than 10% and lies outside the base's runs. Metrics null on either side, and
+ * wrong way by more than 10% and lies outside the base's runs; the exact columns (draws, tris) have no
+ * 10% bar, any move the wrong way outside the base's runs is worse. Metrics null on either side, and
  * scenarios with no base, are skipped.
  */
 export function worse(base: readonly ScenarioResult[], after: readonly ScenarioResult[]): Worse[] {
@@ -209,7 +210,9 @@ export function worse(base: readonly ScenarioResult[], after: readonly ScenarioR
       const [b, a] = [values(bs, c.key), values(rs, c.key)];
       if (b.length === 0 || a.length === 0) continue;
       const [m, now, lo, hi] = [median(b), median(a), Math.min(...b), Math.max(...b)];
-      const bad = c.better === 'lower' ? now > m * 1.1 && now > hi : now < m * 0.9 && now < lo;
+      // exact columns never vary between runs, so they have no 10% bar: any move the wrong way is worse
+      const [up, down] = c.kind === 'exact' ? [1, 1] : [1.1, 0.9];
+      const bad = c.better === 'lower' ? now > m * up && now > hi : now < m * down && now < lo;
       if (bad) found.push({ name, metric: c.label, before: m, after: now, baseMin: lo, baseMax: hi });
     }
   }

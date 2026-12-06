@@ -136,6 +136,16 @@ describe('summary', () => {
       expect(worse(base, after)).toEqual([{ name: 'gridshot', metric: 'draws', before: 20, after: 25, baseMin: 20, baseMax: 20 }]);
     });
 
+    it('exact columns have no tolerance: any move the wrong way is worse', () => {
+      const b = [row('gridshot', { draws: 100, drawsRingLive: 110, tris: 10000 })];
+      const one = (over: Partial<ScenarioResult>) => worse(b, [row('gridshot', over)]).map((w) => w.metric);
+      expect(one({ draws: 101 })).toEqual(['draws']); // 1%, under any bar
+      expect(one({ drawsRingLive: 111 })).toEqual(['draws, ring live']);
+      expect(one({ tris: 10001 })).toEqual(['tris']);
+      expect(one({ draws: 100, drawsRingLive: 110, tris: 10000 })).toEqual([]); // same
+      expect(one({ draws: 90, drawsRingLive: 100, tris: 9000 })).toEqual([]); // fewer is better
+    });
+
     it('a base of zero: any rise outside its runs is worse', () => {
       const zero = [row('x', { gcMs: 0 }), row('x', { gcMs: 0 })];
       expect(worse(zero, [row('x', { gcMs: 0.5 })]).map((w) => w.metric)).toEqual(['GC ms']);
