@@ -6,7 +6,7 @@ import type { Backend, BestRow, ProfileInitial, ProfilePage, RecentRow, Res, Ser
 import type { Board } from '../../../account/boards';
 import { loadBackend } from '../../../account/client';
 import { HANDLE_RE, normaliseHandle } from '../../../account/handle';
-import { useAccount } from '../../components/useAccount';
+import { useAccount, useSessionKnown } from '../../components/useAccount';
 import { formatCm360 } from '../../settings/logic';
 import { bestPlacement, firstBoard, heatmapCells, heatmapSince, setupRows, type HeatCell, type Part } from '../logic';
 import { Bests } from '../parts/Bests';
@@ -98,22 +98,31 @@ async function load(handle: string): Promise<View> {
 }
 
 /**
- * The reads over the server's first paint, whose profile and bests are kept: activity and recent, and
- * at once with them the series of the board the graph will likely open on (it opens on the board last
- * played, known only once recent answers: the best placed one until then).
+ * The reads over the server's first paint, all at once: activity and recent, and the series of the
+ * board the graph will likely open on (it opens on the board last played, known only once recent
+ * answers: the best placed one until then). The server's profile and bests are kept, except on the
+ * owner's own page (`own`), which reads them again with the rest: the server's may be a minute old,
+ * and the owner may just have changed them. A read again that fails keeps what the server painted.
  */
-async function loadOver(initial: ProfileInitial): Promise<View> {
+async function loadOver(initial: ProfileInitial, own: boolean): Promise<View> {
   const backend = await loadBackend().catch(() => null);
   if (backend === null) return OFFLINE;
-  const id = initial.page.profile.id;
+  const { id, handle } = initial.page.profile;
   const ahead = initial.bests.length > 0 ? readAhead(backend, id, firstBoard(initial.bests, [])) : undefined;
-  const [activity, recent] = await Promise.all((['activity', 'recent'] as const).map((k) => readPart(backend, id, k)));
-  if ([activity, recent].some((r) => !r.ok && r.error === 'offline')) return OFFLINE;
+  const [p, bests, activity, recent] = await Promise.all([
+    own ? safe(() => backend.profile(handle)) : null,
+    own ? safe(() => backend.bests(id)) : null,
+    readPart(backend, id, 'activity'),
+    readPart(backend, id, 'recent'),
+  ]);
+  if ([p, bests, activity, recent].some((r) => r !== null && !r.ok && r.error === 'offline')) return OFFLINE;
+  // The handle gone, or now another player's: read as a page with no first paint is.
+  if (p?.ok && p.data?.profile.id !== id) return load(handle);
   return {
     state: 'ok',
     backend,
-    page: initial.page,
-    bests: { state: 'ok', data: initial.bests },
+    page: p?.ok && p.data !== null ? p.data : initial.page,
+    bests: { state: 'ok', data: bests?.ok ? bests.data : initial.bests },
     activity: partOf(activity) as Part<HeatCell[]>,
     recent: partOf(recent) as Part<RecentRow[]>,
     ahead,
@@ -139,31 +148,39 @@ export function ProfileClient({ handle, initial = null }: { handle: string; init
   const account = useAccount();
 
   // Signing in or out (or as another player) can change what the reads answer (a held run): read
-  // again when the account's id changes after it was first known. The owner's own page reads its
-  // profile and bests again too: the server's may be a minute old, and the owner may just have changed them.
+  // again when the account's id changes after it was first known.
   const accountId = account.state === 'loading' ? undefined : 'user' in account ? account.user.id : null;
   const [seenId, setSeenId] = useState<string | null | undefined>(undefined);
   if (accountId !== undefined && accountId !== seenId) {
     setSeenId(accountId);
-    if (seenId !== undefined || (shown !== null && accountId === shown.page.profile.id)) setTries((n) => n + 1);
+    if (seenId !== undefined) setTries((n) => n + 1);
   }
 
+  // Over the server's first paint, whether this is the owner's own page, decided once, from the session
+  // (read from storage, with no network read: the account's profile comes later). The reads wait for it,
+  // so they are made once; the backend's reads wait on the same session read anyway.
+  const session = useSessionKnown();
+  const [own, setOwn] = useState<boolean | undefined>(undefined);
+  if (shown !== null && own === undefined && session !== undefined) setOwn(session !== null && session.id === shown.page.profile.id);
+  /** What the next load reads: over the first paint once its owner is known, else everything. */
+  const plan = tries > 0 || shown === null ? 'all' : own === undefined ? 'wait' : own ? 'own' : 'over';
+
   useEffect(() => {
-    if (!valid) return;
+    if (!valid || plan === 'wait') return;
     let alive = true;
     // Over the server's first paint, a load that fails keeps the head and bests it painted: only the
     // sections it had not read yet (activity and recent) are failed, each with its retry.
     const settle = (v: View) =>
       setView((cur) => (v.state === 'error' && painted(cur) ? { ...cur, activity: { state: 'failed' }, recent: { state: 'failed' } } : v));
-    // The first load keeps the server's profile and bests; a retry or a change of account reads them again.
-    void (tries === 0 && shown !== null ? loadOver(shown) : load(name)).then(
+    // The first load keeps the server's profile and bests, except on the owner's page; a retry or a change of account reads everything again.
+    void (plan === 'all' || shown === null ? load(name) : loadOver(shown, plan === 'own')).then(
       (v) => alive && settle(v),
       () => alive && settle({ state: 'error', error: 'failed' }),
     );
     return () => {
       alive = false;
     };
-  }, [name, valid, tries, shown]);
+  }, [name, valid, tries, shown, plan]);
 
   /** Reads one section of the page shown again; an `offline` answer takes the whole page offline. */
   const retryPart = useCallback((key: Key, of: Loaded) => {

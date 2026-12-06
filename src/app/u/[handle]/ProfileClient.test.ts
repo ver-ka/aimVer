@@ -1,13 +1,22 @@
 // @vitest-environment jsdom
 import { act, createElement } from 'react';
-import { createRoot } from 'react-dom/client';
+import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BestRow, ProfileInitial, RecentRow } from '../../../account/backend';
 import type { Board } from '../../../account/boards';
 
-const reads = vi.hoisted(() => ({ backend: null as unknown, account: { state: 'out' } as unknown }));
+// The account store: the account (its profile a network read) and the session (read from storage,
+// sooner), each pushed to the page as it changes, as useAccount.ts does. Signed out by default.
+const reads = vi.hoisted(() => ({ backend: null as unknown, account: { state: 'out' } as unknown, session: null as unknown, listeners: new Set<() => void>() }));
 vi.mock('../../../account/client', () => ({ loadBackend: async () => reads.backend }));
-vi.mock('../../components/useAccount', () => ({ useAccount: () => reads.account }));
+vi.mock('../../components/useAccount', async () => {
+  const { useSyncExternalStore } = await import('react');
+  const subscribe = (l: () => void) => {
+    reads.listeners.add(l);
+    return () => void reads.listeners.delete(l);
+  };
+  return { useAccount: () => useSyncExternalStore(subscribe, () => reads.account), useSessionKnown: () => useSyncExternalStore(subscribe, () => reads.session) };
+});
 vi.mock('next/link', async () => {
   const { createElement: h } = await import('react');
   return { default: ({ href, children, ...rest }: { href: string; children: unknown }) => h('a', { href, ...rest }, children as never) };
@@ -37,17 +46,31 @@ const initial: ProfileInitial = {
 };
 
 let host: HTMLDivElement | null = null;
+let root: Root | null = null;
 afterEach(() => {
+  // Unmounted, so a page left from one test never hears the next test's account.
+  act(() => root?.unmount());
+  root = null;
   host?.remove();
   host = null;
   reads.account = { state: 'out' };
+  reads.session = null;
 });
+
+/** The account store answers (the session, then the account), and the page hears it. */
+async function known(next: { session?: unknown; account?: unknown }): Promise<void> {
+  Object.assign(reads, next);
+  await act(async () => {
+    for (const l of [...reads.listeners]) l();
+  });
+  await act(async () => new Promise((r) => setTimeout(r, 0)));
+}
 
 async function render(): Promise<HTMLDivElement> {
   host = document.createElement('div');
   document.body.append(host);
-  const root = createRoot(host);
-  await act(async () => root.render(createElement(ProfileClient, { handle: 'demo', initial })));
+  const r = (root = createRoot(host));
+  await act(async () => r.render(createElement(ProfileClient, { handle: 'demo', initial })));
   // Let the page's own load settle.
   await act(async () => new Promise((r) => setTimeout(r, 0)));
   return host;
@@ -134,13 +157,38 @@ describe('the profile reads over the first paint', () => {
     expect(d.calls.filter((c) => c.name === 'series').map((c) => c.args[1])).toEqual([best.board, flicks]);
   });
 
-  it('the owner\'s own page reads its profile and bests again', async () => {
+  it('a hard load of the owner\'s own page waits for the session, then reads its profile and bests again with the rest, once', async () => {
     const d = deferred();
     reads.backend = d.backend;
-    reads.account = { state: 'in', user: { id: ID }, profile: { id: ID } };
-    await render();
-    expect(d.names()).toContain('profile');
+    // As on a hard load: the account is still loading, and the session not read yet.
+    reads.account = { state: 'loading' };
+    reads.session = undefined;
+    const el = await render();
+    expect(d.names()).toEqual([]);
+    // The session (storage) is read: the owner's. Every read goes at once, in one wave.
+    await known({ session: { id: ID, avatarUrl: null, provider: 'discord' } });
+    expect(d.names()).toEqual(['activity', 'bests', 'profile', 'recent', 'series']);
+    // The account's profile (a network read) answers later: nothing is read again.
+    await known({ account: { state: 'in', user: { id: ID, avatarUrl: null, provider: 'discord' }, profile: { id: ID } } });
+    expect(d.calls).toHaveLength(5);
+    // The page shows what it read, not the server's copy.
     await d.answer('profile', initial.page);
-    expect(d.names()).toEqual(expect.arrayContaining(['profile', 'bests', 'activity', 'recent']));
+    await d.answer('bests', [{ ...best, score: 9100 }]);
+    await d.answer('activity', []);
+    await d.answer('recent', [played(best.board)]);
+    expect(byId(el, 'best-gridshot-30000')?.textContent).toContain('9100');
+    expect(d.calls).toHaveLength(5);
+  });
+
+  it('another player\'s page, signed in, reads activity, recent and the graph once, and nothing again when the account answers', async () => {
+    const d = deferred();
+    reads.backend = d.backend;
+    reads.account = { state: 'loading' };
+    reads.session = undefined;
+    await render();
+    const other = { id: '00000000-0000-4000-8000-000000000009', avatarUrl: null, provider: 'discord' };
+    await known({ session: other });
+    await known({ account: { state: 'in', user: other, profile: { id: other.id } } });
+    expect(d.names()).toEqual(['activity', 'recent', 'series']);
   });
 });
