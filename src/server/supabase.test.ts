@@ -508,9 +508,10 @@ describe('supabase server store', () => {
         { id, avatar_url: own(id).replace('test', 'tsrqponmlkjihgfedcba'), banned: false, avatar_hidden: false },
         { id, avatar_url: null, banned: false, avatar_hidden: true },
       ][i % 5];
+    let owners: unknown = [ids[3]];
     const { store, sent } = rig((s) => {
       if (s.method === 'PATCH') return { status: 204 };
-      if (s.url.pathname === '/rest/v1/rpc/hidden_avatar_owners') return { status: 200, body: [ids[3], 7] };
+      if (s.url.pathname === '/rest/v1/rpc/hidden_avatar_owners') return { status: 200, body: owners };
       const asked = s.url.searchParams.get('id')!.slice(4, -1).split(',');
       return { status: 200, body: asked.map((id) => rowOf(id, ids.indexOf(id))) };
     });
@@ -536,5 +537,10 @@ describe('supabase server store', () => {
       ['PATCH', 100, null, { avatar_url: null }],
       ['PATCH', 20, null, { avatar_url: null }],
     ]);
+    // An answer of another shape is an error, never taken as fewer players to clean.
+    for (const bad of [[ids[3], 7], [{ id: ids[3] }], { id: ids[3] }]) {
+      owners = bad;
+      await expect(store.hiddenAvatars(500), JSON.stringify(bad)).rejects.toThrow('hidden_avatar_owners');
+    }
   });
 });

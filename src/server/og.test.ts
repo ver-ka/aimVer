@@ -275,6 +275,10 @@ const ascii = (s: string) => [...s].map((c) => c.charCodeAt(0));
 function png(w: number, h: number): Uint8Array {
   return new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...bytesBE(13, 4), ...ascii('IHDR'), ...bytesBE(w, 4), ...bytesBE(h, 4), 8, 6, 0, 0, 0, 0, 0, 0, 0]);
 }
+/** A 256 x 256 frame header of one component, of type `sof` (SOF2, progressive, unless given). */
+const frame = (sof = 0xc2) => [0xff, sof, 0, 11, 8, ...bytesBE(256, 2), ...bytesBE(256, 2), 1, 1, 0x11, 0];
+/** A JPEG of these parts between SOI and EOI. */
+const jpegOf = (...parts: (readonly number[])[]) => new Uint8Array([0xff, 0xd8, ...parts.flat(), 0xff, 0xd9]);
 /** A scan: its SOS header (one component, the whole spectrum), then two bytes of entropy-coded data. */
 const SCAN = [0xff, 0xda, 0, 8, 1, 1, 0, 0, 63, 0, 0x12, 0x34];
 /** A JPEG: SOI, a JFIF segment, a frame header of type `sof` (SOF0 baseline unless given), then one scan and EOI. */
@@ -288,7 +292,7 @@ function jpeg(w: number, h: number, sof = 0xc0): Uint8Array {
  * unless given), the scans, then EOI unless `eoi` is false.
  */
 function scanned(n: number, { sof = 0xc2, scan = SCAN, eoi = true }: { sof?: number; scan?: readonly number[]; eoi?: boolean } = {}): Uint8Array {
-  const head = [0xff, 0xd8, 0xff, sof, 0, 11, 8, ...bytesBE(256, 2), ...bytesBE(256, 2), 1, 1, 0x11, 0];
+  const head = [0xff, 0xd8, ...frame(sof)];
   const out = new Uint8Array(head.length + n * scan.length + (eoi ? 2 : 0));
   out.set(head);
   for (let k = 0; k < n; k++) out.set(scan, head.length + k * scan.length);
@@ -489,6 +493,62 @@ describe('avatarSrc', () => {
   });
 });
 
+/**
+ * Real encoders' files of one 16 x 16 noise picture, made for these tests: libjpeg-turbo 3.2.0's cjpeg
+ * (`-quality 85 -sample 1x1 -restart 1B`, progressive and baseline: a restart marker after every MCU,
+ * stuffed FF 00 bytes, a DRI segment), and sharp 0.35.6's progressive and mozjpeg output of the same
+ * picture. Each draws on the card.
+ */
+const REAL: [string, string[]][] = [
+  ['cjpeg progressive, restart markers', [
+    '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAUDBAQEAwUEBAQFBQUGBwwIBwcHBw8LCwkMEQ8SEhEPERETFhwXExQaFRERGCEYGh0dHx8fExciJCIeJBweHx7/',
+    '2wBDAQUFBQcGBw4ICA4eFBEUHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh7/wgARCAAQABADAREAAhEBAxEB/8QA',
+    'FwAAAwEAAAAAAAAAAAAAAAAAAQIDBP/EABYBAQEBAAAAAAAAAAAAAAAAAAMEAf/dAAQAAf/aAAwDAQACEAMQAAABz0n/AP/QeTP/0TVv/9KYN//EABkQAQAD',
+    'AQEAAAAAAAAAAAAAAAMBAiESFP/aAAgBAQABBQJA7H//0E2P/9GBp5//0ntn/8QAJBEAAQQBAwMFAAAAAAAAAAAAAQIDESEAMUFhEhNRBDJxkbH/2gAIAQMB',
+    'AT8BLxbbD5gcSPr8+SADn//Qd9N2ytKBNmYskJNxrBBrbkRef//RdfbbW2UIBIu9/d4FagmTAuYk5//Sjtv9K0lR3BMjxxoRe99VxGf/xAAmEQABAwMDAgcA',
+    'AAAAAAAAAAABAgMREiExAEFRIiMyQmFxgZHR/9oACAECAQE/AVPlJbcLvSab2x7jByR+VHX/0OpbYbzSLjex2JHhzSN580Gf/9FaXO5UbgD0EC9+PscwNf/S',
+    'CVLIcUkSJVzEEcH4AjM1a//EACcQAAIAAwYGAwAAAAAAAAAAAAECAxESACExQWGhBBMiMlFxsfDx/9oACAEBAAY/Ao3OSbq1wM559W4xvx9W/9A8RGqAJFLS',
+    'pAMvo+NP/9FTEqCP2SiZ+Nrf/9KKUYBHuJC06jL9t//EABsQAQACAwEBAAAAAAAAAAAAAAERITFBUWEA/9oACAEBAAE/IQG0KvdCTa5DwOB//9BU1a/s1Ucp',
+    'ZiDY+f/RUiqsjiOb4Epzv//Sx0VXWOqfYYGtn//aAAwDAQACAAMAAAAQ/wD/0H//0R//0v8A/8QAGREBAQEBAQEAAAAAAAAAAAAAAREhMQBB/9oACAEDAQE/',
+    'EOkujsMFCtEaZLCDn//QaRMFIjCkUHIhcPn/0a0IcbH0MRSGgAp//9KQAigBrpkgNSOF+f/EABoRAQEBAAMBAAAAAAAAAAAAAAERIQAxQWH/2gAIAQIBAT8Q',
+    'CBDA6GIBHMBFSY5f/9BFh6xGeiR6NUKg5v/RHqtOBfAcVLptDX//0pjxTutJUDaDCoRef//EABkQAQADAQEAAAAAAAAAAAAAAAEAESExQf/aAAgBAQABPxDQ',
+    'F2SAXw5dCCwwf//QBCzg0yrWqvAtiP/Rtkt0Beh6JD2HqP/SyCJNaqmzFRgroh//2Q==',
+  ]],
+  ['cjpeg baseline, restart markers', [
+    '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAUDBAQEAwUEBAQFBQUGBwwIBwcHBw8LCwkMEQ8SEhEPERETFhwXExQaFRERGCEYGh0dHx8fExciJCIeJBweHx7/',
+    '2wBDAQUFBQcGBw4ICA4eFBEUHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh7/wAARCAAQABADAREAAhEBAxEB/8QA',
+    'HwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkK',
+    'FhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXG',
+    'x8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAEC',
+    'AxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOE',
+    'hYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/90ABAAB/9oADAMBAAIRAxEAPwCh',
+    'qGhreaLrS63ZvLf293sjhnabzSA0gS53sQ7sTLEWWQmQDzCrj5Y19Opjp05YfESxS9nJU/eSj8KdmlKKtCbXNKNlZtq3uqrIwljJ4fDwx0+SGrThzRutE3FN',
+    'u6afK3a3PKMYzaT0/9CbUGEkM3iDWzcwxzzxLa3RgFrBFM0G52dkcEuyYjdyu1cExsuf3flNVK+Gjh2ub2UPei2nO0ZbQlKNvZ/E6UXdyUndVFCfMsXlrw0q',
+    '1OhHmXNLmUbylKFOTcuVXmozjNKK+BJpc8HFOR//0XR6JZN4ftpNSe4gsr53ez8rUGIEh27YeTt+YxkgIrL8r8t1b1K1LEr6x7WT54wi3ooRUY+972j5bXav',
+    'zRvrLli3d1isfhsPXw8qNGEpRvN8y1lb2m6hFqNuaM5OU1GN5KSipSv/AP/Sg1+6/c6pNZ3McNnfhI5pYLV7UbdhkgJHlNuPBLFHCyKMbeQy8UKVStKGJq0o',
+    '80VKpf43FxlDVcs2kteWMXBWmpOpZps7eRYfHKnWpyqySvKMpKUVq46u0LKMormvaVpe099QcT//2Q==',
+  ]],
+  ['sharp progressive', [
+    '/9j/2wBDAAUDBAQEAwUEBAQFBQUGBwwIBwcHBw8LCwkMEQ8SEhEPERETFhwXExQaFRERGCEYGh0dHx8fExciJCIeJBweHx7/2wBDAQUFBQcGBw4ICA4eFBEU',
+    'Hh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh7/wgARCAAQABADASIAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAA',
+    'BAID/8QAFQEBAQAAAAAAAAAAAAAAAAAAAAH/2gAMAwEAAhADEAAAATrnJf/EABkQAQADAQEAAAAAAAAAAAAAAAMBAiESFP/aAAgBAQABBQJA7FNiBp53tn//',
+    'xAAaEQABBQEAAAAAAAAAAAAAAAACAAERIcFR/9oACAEDAQE/AWESqZyt4v/EABoRAAICAwAAAAAAAAAAAAAAAAEhAAQSUfD/2gAIAQIBAT8BsZFPi9z/xAAn',
+    'EAACAAMGBgMAAAAAAAAAAAABAgMREgAhMUFhoQQTIjJRcbHw8f/aAAgBAQAGPwKNzkm6tcDOefVuMb8fVjxEaoAkUtKkAy+j40UxKgj9komfja0UowCPcSFp',
+    '1GX7b//EABsQAQACAwEBAAAAAAAAAAAAAAERITFBUWEA/9oACAEBAAE/IQG0KvdCTa5DwOAqatf2aqOUsxBsfFIqrI4jm+BKc7x0VXWOqfYYGtn/2gAMAwEA',
+    'AgADAAAAEJv/xAAXEQEBAQEAAAAAAAAAAAAAAAABIRFB/9oACAEDAQE/ENR6CG2mqHEQceN//8QAGhEBAQACAwAAAAAAAAAAAAAAAREhMQBBUf/aAAgBAgEB',
+    'PxAvXRtvgyoMgzWxXfP/xAAZEAEAAwEBAAAAAAAAAAAAAAABABEhMUH/2gAIAQEAAT8Q0BdkgF8OXQgsMAIWcGmVa1V4FsRbJboC9D0SHsPUZBEmtVTZiowV',
+    '0Q//2Q==',
+  ]],
+  ['sharp mozjpeg', [
+    '/9j/2wBDAAUFBQUFBQUGBgUICAcICAsKCQkKCxEMDQwNDBEaEBMQEBMQGhcbFhUWGxcpIBwcICkvJyUnLzkzMzlHREddXX3/2wBDAQUFBQUFBQUGBgUICAcI',
+    'CAsKCQkKCxEMDQwNDBEaEBMQEBMQGhcbFhUWGxcpIBwcICkvJyUnLzkzMzlHREddXX3/wgARCAAQABADASIAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAA',
+    'BAMF/8QAFQEBAQAAAAAAAAAAAAAAAAAAAQL/2gAMAwEAAhADEAAAAAaszNf/xAAhEAACAgIBBAMAAAAAAAAAAAABAgMEBRJBABMhIhEjQv/aAAgBAQABPwC1',
+    'iRaoZoZKqz24bWqRSmXuEBnCWN2Id2JkUsr+4GxDcdWW3SbK5IyxpLNCtewYxWhjmeHZ2dkYEuy+juRqv4I4XE1WxlZ7jSx1rbu1bt2mIEh+NYfJ19ingKCv',
+    'g9ZKx9eUkrzpHXthElkihesNdDJCSO22x5Yq2rrx1//EABwRAQEAAgIDAAAAAAAAAAAAAAECAxEABRIiMf/aAAgBAgEBPwDsTPdErm0xZZXk6Gyb9lsHYOvn',
+    'P//EAB0RAAMAAQUBAAAAAAAAAAAAAAECAxMAERIiQUL/2gAIAQMBAT8AWUa5ENhRg005bE4y6diSF+vVGv/Z',
+  ]],
+];
+
 describe('jpegSize', () => {
   const SIZE = { width: 256, height: 256 };
   /** A scan of one AC coefficient (Ss = Se = 1) with one byte of data: the report's attack, scan after scan. */
@@ -508,6 +568,39 @@ describe('jpegSize', () => {
       ['no EOI after the last scan', scanned(10, { eoi: false }), null],
     ];
     for (const [name, bytes, size] of rows) expect(jpegSize(bytes), name).toEqual(size);
+  });
+
+  it("jpegSize refuses scans hidden behind the bytes the card's decoder skips between segments", () => {
+    // The decoder skips a stray byte, FF 00 and fill bytes between segments and reads what follows.
+    // 40 scans, each hidden one way: either refused, or counted.
+    const HIDDEN = Array.from({ length: 40 }, () => SCAN).flat();
+    /** A segment length reaching over the `n` bytes after it. */
+    const over = (n: number) => bytesBE(2 + n, 2);
+    const rows: [string, Uint8Array][] = [
+      ['FF 00 <length> after the frame header', jpegOf(frame(), [0xff, 0x00, ...over(HIDDEN.length)], HIDDEN)],
+      ['fill bytes, then 00 <length>', jpegOf(frame(), [0xff, 0xff, 0xff, 0x00, ...over(HIDDEN.length)], HIDDEN)],
+      ['stray bytes before the scans', jpegOf(frame(), [0x12, 0x34], HIDDEN)],
+      ['a DNL segment after the first scan, its length covering them', jpegOf(frame(), SCAN, [0xff, 0xdc, ...over(HIDDEN.length)], HIDDEN)],
+      ["a restart marker in the first scan's data, then them", jpegOf(frame(), SCAN, [0xff, 0xd0], HIDDEN)],
+      ["FF 00 <length> in the first scan's data, then them", jpegOf(frame(), SCAN, [0xff, 0x00, ...over(HIDDEN.length)], HIDDEN)],
+      [
+        'FF 00 <length> before the frame header, over a frame and its scans, then a 256 px frame of one scan',
+        jpegOf([0xff, 0x00, ...over(frame().length + HIDDEN.length)], frame(), HIDDEN, frame(0xc0), SCAN),
+      ],
+    ];
+    for (const [name, bytes] of rows) expect(jpegSize(bytes), name).toBeNull();
+    // The segments the decoder reads or skips by their own length (DHT, DQT, DRI, APP15, COM), and fill
+    // bytes before a marker, pass between scans.
+    const between = [[0xff, 0xc4, 0, 4, 0, 0], [0xff, 0xff, 0xdb, 0, 4, 0, 0], [0xff, 0xdd, 0, 4, 0, 1], [0xff, 0xef, 0, 4, 1, 2], [0xff, 0xfe, 0, 4, 1, 2]];
+    expect(jpegSize(jpegOf(frame(), SCAN, ...between, SCAN))).toEqual(SIZE);
+  });
+
+  it("jpegSize reads real encoders' files: libjpeg-turbo progressive and baseline with restart markers, sharp, mozjpeg", () => {
+    for (const [name, parts] of REAL) {
+      const bytes = new Uint8Array(Buffer.from(parts.join(''), 'base64'));
+      expect(jpegSize(bytes), name).toEqual({ width: 16, height: 16 });
+      expect(jpegSize(bytes.subarray(0, bytes.length - 2)), `${name} without EOI`).toBeNull();
+    }
   });
 
   it('jpegSize skips stuffing and restart markers', () => {

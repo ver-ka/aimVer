@@ -217,8 +217,13 @@ function pngSize(b: Uint8Array): PictureSize | null {
  * JPEG: the markers walked from SOI through one frame header, baseline (SOF0) or progressive (SOF2),
  * and on to EOI, counting the scans: its size, or null past JPEG_SCANS_MAX scans or with no EOI. Each
  * scan's entropy-coded data is skipped up to the next marker: a stuffed `FF 00`, a restart marker
- * (RST0-7) and fill bytes are its data, not markers. Any other frame type, a second frame header,
- * another SOI, a scan or an end before the frame header, or bytes out of step, read as no size.
+ * (RST0-7) and fill bytes are its data, not markers. Between segments the walk is strict, because the
+ * card's decoder is not: it skips a stray byte, `FF 00` and fill bytes there and reads whatever follows,
+ * so a walk that took `FF 00 <length>` for a segment would miss every scan behind it. Only fill bytes
+ * before a marker, a segment of a kind the decoder reads or skips by its own length (lengthSegment),
+ * the frame header, a scan after it, and EOI may stand there. Anything else (a stray byte, `FF 00`, a
+ * restart marker or TEM outside a scan, DNL, DAC, JPGn, any other frame type, a second frame header,
+ * another SOI, a scan or an end before the frame header) reads as no size.
  */
 export function jpegSize(b: Uint8Array): PictureSize | null {
   if (b[0] !== 0xff || b[1] !== 0xd8) return null;
@@ -228,21 +233,20 @@ export function jpegSize(b: Uint8Array): PictureSize | null {
   while (i + 1 < b.length) {
     if (b[i] !== 0xff) return null;
     const m = b[i + 1];
-    // A fill byte, then markers that carry no length (TEM, RST0-7).
+    const frame = m === 0xc0 || m === 0xc2;
+    const scan = m === 0xda;
+    // A fill byte before a marker: the decoder skips it too.
     if (m === 0xff) i += 1;
-    else if (m === 0x01 || (m >= 0xd0 && m <= 0xd7)) i += 2;
     // The end: the size once a frame header was read.
     else if (m === 0xd9) return size;
-    // The other frame types (all of C0-CF but SOF0, SOF2 and the tables C4, C8 and CC), another SOI.
-    else if ((m >= 0xc1 && m <= 0xcf && m !== 0xc2 && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) || m === 0xd8) return null;
+    else if (!frame && !scan && !lengthSegment(m)) return null;
     else {
       if (i + 3 >= b.length || be16(b, i + 2) < 2) return null;
-      if (m === 0xc0 || m === 0xc2) {
+      if (frame) {
         // The one frame header: its length, the sample precision, then the height and the width.
         if (size !== null || i + 8 >= b.length) return null;
         size = { width: be16(b, i + 7), height: be16(b, i + 5) };
       }
-      const scan = m === 0xda;
       if (scan) {
         scans += 1;
         if (size === null || scans > JPEG_SCANS_MAX) return null;
@@ -253,6 +257,15 @@ export function jpegSize(b: Uint8Array): PictureSize | null {
     }
   }
   return null;
+}
+
+/**
+ * The segments besides the frame's and the scans' that may stand between them: DHT, DQT, DRI, APP0-15
+ * and COM. The card's decoder reads each by its length (a table that does not fill it is refused) or
+ * skips it whole, so nothing in one is read as a marker.
+ */
+function lengthSegment(m: number): boolean {
+  return m === 0xc4 || m === 0xdb || m === 0xdd || m === 0xfe || (m >= 0xe0 && m <= 0xef);
 }
 
 /** Whether `b` at `at` is a marker that ends entropy-coded data: FF, then anything but 00 (stuffing), FF (fill) or RST0-7. */

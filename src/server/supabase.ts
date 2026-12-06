@@ -348,8 +348,9 @@ export class SupabaseServerStore implements ServerStore {
 
   async hiddenAvatars(limit: number): Promise<string[]> {
     const rows = await data('hidden_avatar_owners', this.db.rpc('hidden_avatar_owners', { p_limit: limit }));
-    if (!Array.isArray(rows)) throw new DbError('hidden_avatar_owners', '', 'an answer that is no list of ids');
-    return rows.filter((id): id is string => typeof id === 'string');
+    // An answer of another shape throws: never read as fewer players to clean.
+    if (!Array.isArray(rows) || !rows.every((id): id is string => typeof id === 'string')) throw new DbError('hidden_avatar_owners', '', 'an answer that is no list of ids');
+    return rows;
   }
 
   async clearAvatarUrls(userIds: readonly string[]): Promise<void> {
