@@ -8,6 +8,9 @@ import { noSentences } from './helpers';
 
 const FIXTURE = path.join(__dirname, 'fixtures', 'avatar.png');
 const PROVIDER = 'https://cdn.discordapp.com/avatars/1/provider.png';
+/** The provider's picture as the navbar (22 px) and the account header (48 px) ask Discord for it: sharp at twice their size. */
+const NAV_SRC = `${PROVIDER}?size=64`;
+const HEADER_SRC = `${PROVIDER}?size=128`;
 const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 
 async function setUp(page: Page, over: Parameters<typeof signedIn>[1] = {}): Promise<void> {
@@ -24,7 +27,7 @@ const upload = (page: Page) => picker(page).getByTestId('avatar-file').setInputF
 
 test('upload a picture: it shows in the editor, the header and the navbar', async ({ page }) => {
   await setUp(page);
-  await expect(navImg(page)).toHaveAttribute('src', PROVIDER);
+  await expect(navImg(page)).toHaveAttribute('src', NAV_SRC);
   await expect(picker(page).getByTestId('avatar-reset')).toHaveCount(0);
 
   await upload(page);
@@ -44,8 +47,8 @@ test('use Discord picture puts the provider\'s back', async ({ page }) => {
   // The slot is held for 30 s after an upload: the removal waits it out on the fake's clock.
   await page.evaluate(() => (window as unknown as { __aimverFake: { advance(ms: number): void } }).__aimverFake.advance(31_000));
   await picker(page).getByTestId('avatar-reset').click();
-  await expect(navImg(page)).toHaveAttribute('src', PROVIDER);
-  await expect(headerImg(page)).toHaveAttribute('src', PROVIDER);
+  await expect(navImg(page)).toHaveAttribute('src', NAV_SRC);
+  await expect(headerImg(page)).toHaveAttribute('src', HEADER_SRC);
   await expect(picker(page).getByTestId('avatar-reset')).toHaveCount(0);
 });
 
