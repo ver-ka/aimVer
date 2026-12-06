@@ -449,12 +449,14 @@ describe('createArena instanced targets', () => {
     for (const x of all) expect(x.instanceMatrix.updateRanges).toEqual([]);
   });
 
-  it('moving targets allocate nothing: over 100,000 writes, no scavenge and the young heap does not grow', async () => {
+  it('moving targets allocate nothing: a window of 25,000 writes with no scavenge, and the young heap not grown', async () => {
     const { a } = await sized();
     a.setDisplay(outlined()); // target and hull meshes both written
     const left = [at(1, 0.5, 12, -1), at(2, 0.09, 14, 3)];
     const right = [at(1, 0.5, 12, 1), at(2, 0.09, 14, 4)];
-    for (let i = 0; i < 20_000; i++) a.setTargets(i & 1 ? left : right); // until optimized
+    const write = (n: number) => {
+      for (let i = 0; i < n; i++) a.setTargets(i & 1 ? left : right); // a write each call
+    };
     const scavenges: number[] = [];
     const watch = new PerformanceObserver((list) => {
       for (const e of list.getEntries()) {
@@ -463,16 +465,30 @@ describe('createArena instanced targets', () => {
     });
     watch.observe({ entryTypes: ['gc'] });
     const young = () => getHeapSpaceStatistics().find((s) => s.space_name === 'new_space')!.space_used_size;
-    const before = young();
-    const start = performance.now();
-    for (let i = 0; i < 100_000; i++) a.setTargets(i & 1 ? left : right); // a write each call
-    const end = performance.now();
-    const grown = young() - before;
-    await new Promise((resolve) => setTimeout(resolve, 50)); // gc entries arrive after the loop
+    const LIMIT = 64 * 1024; // one heap number a write would be 400 KB a window
+    // Until V8 has optimized the write path (in the background, later under load), unoptimized code boxes
+    // every number it computes. So it measures windows until one is clean, up to 10: an allocation in
+    // the write path itself dirties every window.
+    write(20_000);
+    const windows: { scavenges: number; grown: number }[] = [];
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const before = young();
+      const start = performance.now();
+      write(25_000);
+      const end = performance.now();
+      const grown = young() - before;
+      await new Promise((resolve) => setTimeout(resolve, 50)); // gc entries arrive after the loop
+      const w = { scavenges: scavenges.filter((t) => t >= start && t <= end).length, grown };
+      windows.push(w);
+      if (w.scavenges === 0 && w.grown >= 0 && w.grown < LIMIT) break; // young use only falls in a scavenge
+    }
     watch.disconnect();
-    expect(scavenges.filter((t) => t >= start && t <= end)).toEqual([]);
-    expect(grown).toBeLessThan(64 * 1024); // one heap number a write would be 1.6 MB
-  });
+    const last = windows[windows.length - 1];
+    const seen = JSON.stringify(windows);
+    expect(last.scavenges, seen).toBe(0);
+    expect(last.grown, seen).toBeGreaterThanOrEqual(0);
+    expect(last.grown, seen).toBeLessThan(LIMIT);
+  }, 30_000);
 
   it('a resize with unchanged targets rewrites the hulls', async () => {
     const { a, canvas, all, hullMeshes } = await sized();
