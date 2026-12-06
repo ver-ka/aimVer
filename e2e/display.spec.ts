@@ -2,8 +2,9 @@ import { expect, test, type Page } from '@playwright/test';
 import { MODE_MARKS, resolveDisplay, THEMES } from '../src/render/display';
 import { anglesTo, DEFAULT_PARAMS, Run } from '../src/sim';
 import { DEFAULT_DISPLAY, DEFAULT_SETTINGS, SETTINGS_KEY, type DisplaySettings } from '../src/store';
+import { DARK_THEME_KEY, DARK_THEMES, LIGHT_THEMES } from '../src/app/mode';
 import { K } from './scripts';
-import { paletteColour, pastLockGuard } from './helpers';
+import { noSentences, paletteColour, pastLockGuard } from './helpers';
 
 /** Long enough that scripted input never races the end of the run. */
 const MS = 8000;
@@ -156,4 +157,61 @@ test('colour blind mode recolours the hit map', async ({ page }) => {
   };
   await expect(page.getByTestId('hitmap-hit').first()).toHaveCSS('fill', hex(MODE_MARKS.deuteranopia.hit));
   await expect(page.getByTestId('hitmap-miss').first()).toHaveCSS('fill', hex(MODE_MARKS.deuteranopia.miss));
+});
+
+test('the theme pickers: a dark pick on dark, a light pick on light, kept per browser and not in the synced settings', async ({ page }) => {
+  await page.goto('/settings?tab=display');
+  const html = page.locator('html');
+  const stored = (key: string) => page.evaluate((k) => localStorage.getItem(k), key);
+  const ember = page.getByTestId('display-dark-theme-ember');
+  await ember.click();
+  await expect(html).toHaveAttribute('data-theme', 'ember');
+  expect(await stored(DARK_THEME_KEY)).toBe('ember');
+  await expect(ember.getByRole('radio')).toBeChecked();
+  // the navbar's toggle to light: frost, the light default, has no mark
+  const toggle = page.locator('nav.nav').getByRole('button', { name: 'light mode', exact: true });
+  await toggle.click();
+  await expect(html).toHaveAttribute('data-mode', 'light');
+  await expect(html).not.toHaveAttribute('data-theme');
+  await page.getByTestId('display-light-theme-paper').click();
+  await expect(html).toHaveAttribute('data-theme', 'paper');
+  await page.reload();
+  await expect(html).toHaveAttribute('data-theme', 'paper');
+  await expect(page.getByTestId('display-light-theme-paper').getByRole('radio')).toBeChecked();
+  // back to dark: the dark pick
+  await toggle.click();
+  await expect(html).toHaveAttribute('data-theme', 'ember');
+  await page.getByTestId('display-dark-theme-ice').click();
+  await expect(html).not.toHaveAttribute('data-theme');
+  expect(await stored(DARK_THEME_KEY)).toBeNull();
+  // the picks are this browser's, not the account's
+  const synced = (await stored(SETTINGS_KEY)) ?? '';
+  expect(synced).not.toContain('ember');
+  expect(synced).not.toContain('paper');
+});
+
+test('each option names its theme with six swatches, in the selected-state vocabulary', async ({ page }) => {
+  await page.goto('/settings?tab=display');
+  for (const [id, themes] of [
+    ['dark-theme', DARK_THEMES],
+    ['light-theme', LIGHT_THEMES],
+  ] as const) {
+    const group = page.getByRole('radiogroup', { name: id.replace('-', ' '), exact: true });
+    const options = group.locator('.theme-opt');
+    await expect(options).toHaveCount(themes.length);
+    expect(await options.evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')))).toEqual(themes.map((t) => `display-${id}-${t}`));
+    await expect(options).toHaveText([...themes]);
+    await expect(group.getByRole('radio')).toHaveCount(themes.length);
+    for (const t of themes) await expect(page.getByTestId(`display-${id}-${t}`).locator('.theme-strip > i')).toHaveCount(6);
+  }
+  // the default chosen on each side: filled, outlined in blue, checked; the rest unchecked
+  const css = (testId: string, prop: string) => page.getByTestId(testId).evaluate((e, p) => getComputedStyle(e).getPropertyValue(p), prop);
+  await expect(page.getByTestId('display-dark-theme-ice').getByRole('radio')).toBeChecked();
+  expect(await css('display-dark-theme-ice', 'background-color')).toBe(await paletteColour(page, '--bg3'));
+  expect(await css('display-dark-theme-ice', 'border-top-color')).toBe(await paletteColour(page, '--blue'));
+  await expect(page.getByTestId('display-dark-theme-ice').locator('.opt-check')).toBeVisible();
+  await expect(page.getByTestId('display-dark-theme-ember').locator('.opt-check')).toBeHidden();
+  expect(await css('display-dark-theme-ember', 'border-top-color')).toBe(await paletteColour(page, '--edge'));
+  await expect(page.getByTestId('display-light-theme-frost').locator('.opt-check')).toBeVisible();
+  await noSentences(page, 'display-panel');
 });

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { DARK_THEME_KEY, LIGHT_THEME_KEY, MODE_KEY } from '../src/app/mode';
 import { asPlayer, fixture, useFake } from './account';
 import { contrast, noSentences, paletteColour } from './helpers';
 
@@ -143,6 +144,56 @@ test('the play stage stays dark in light mode, and has no toggle', async ({ page
   // the stage keeps ice's palette while the page's is frost's
   expect(await stage.evaluate((e) => getComputedStyle(e).getPropertyValue('--bg').trim())).toBe('#1b2230');
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--bg').trim())).toBe('#eef3f8');
+});
+
+test('the pre-paint theme does not flash', async ({ context, request }) => {
+  for (const [mode, key, theme] of [
+    ['dark', DARK_THEME_KEY, 'ember'],
+    ['light', LIGHT_THEME_KEY, 'mint'],
+  ] as const) {
+    const page = await context.newPage();
+    // <html>'s marks as they stand when the body arrives, before anything is painted
+    await page.addInitScript(
+      ([entries]) => {
+        for (const [k, v] of entries) localStorage.setItem(k, v);
+        const seen = window as unknown as { __firstTheme?: string | null; __firstMode?: string | null };
+        new MutationObserver((_, obs) => {
+          if (document.body === null) return;
+          seen.__firstTheme = document.documentElement.getAttribute('data-theme');
+          seen.__firstMode = document.documentElement.getAttribute('data-mode');
+          obs.disconnect();
+        }).observe(document, { childList: true, subtree: true });
+      },
+      [
+        [
+          [MODE_KEY, mode],
+          [key, theme],
+        ],
+      ] as const,
+    );
+    await page.goto('/');
+    const first = await page.evaluate(() => {
+      const seen = window as unknown as { __firstTheme?: string | null; __firstMode?: string | null };
+      return { theme: seen.__firstTheme, mode: seen.__firstMode };
+    });
+    expect(first).toEqual({ theme, mode: mode === 'light' ? 'light' : null });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    await page.close();
+  }
+  // the server's HTML marks no theme: only the inline script does
+  expect(await (await request.get('/')).text()).not.toContain('data-theme=');
+});
+
+test("another tab's theme pick shows here", async ({ page, context }) => {
+  const other = await context.newPage();
+  await other.goto('/');
+  // subscribed once hydrated: the toggle replaces its blank
+  await expect(other.locator('nav.nav .modebtn')).toBeVisible();
+  await page.goto('/settings?tab=display');
+  await page.getByTestId('display-dark-theme-moss').click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'moss');
+  await expect(other.locator('html')).toHaveAttribute('data-theme', 'moss');
+  await other.close();
 });
 
 test('at 390 the mode toggle fits on the navbar', async ({ page }) => {

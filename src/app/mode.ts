@@ -1,7 +1,9 @@
-// The site's colour mode: dark (the ice palette) or light (frost), or the system's choice. Kept in
-// its own localStorage key, apart from the synced settings, because it is this browser's taste and
-// must be known before the first paint: the layout's inline script reads it and marks
-// <html data-mode="light">, so a light page never flashes dark. globals.css holds both palettes.
+// The site's colour mode: dark or light, or the system's choice; and on each side a theme, the dark pick
+// (ice by default) and the light pick (frost by default). Kept in their own localStorage keys, apart from
+// the synced settings, because they are this browser's taste and must be known before the first paint:
+// the layout's inline script reads them and marks <html data-mode="light"> and, for a theme other than
+// the default, <html data-theme="<name>">, so a light page never flashes dark and a themed page never
+// flashes ice. globals.css holds the palettes.
 
 export type Mode = 'system' | 'dark' | 'light';
 export const MODES: readonly Mode[] = ['system', 'dark', 'light'];
@@ -9,9 +11,34 @@ export const MODES: readonly Mode[] = ['system', 'dark', 'light'];
 /** localStorage key; 'dark' or 'light', absent for the system's choice. */
 export const MODE_KEY = 'aimver.mode';
 
+/** The dark themes, the default first. */
+export const DARK_THEMES = ['ice', 'ember', 'moss', 'dusk', 'graphite'] as const;
+/** The light themes, the default first. */
+export const LIGHT_THEMES = ['frost', 'paper', 'mint'] as const;
+export type DarkTheme = (typeof DARK_THEMES)[number];
+export type LightTheme = (typeof LIGHT_THEMES)[number];
+export type Theme = DarkTheme | LightTheme;
+
+/** localStorage keys of the picks; absent for the default. */
+export const DARK_THEME_KEY = 'aimver.theme.dark';
+export const LIGHT_THEME_KEY = 'aimver.theme.light';
+
 /** The mode stored in a value read from storage: anything else is the system's choice. */
 export function parseMode(v: unknown): Mode {
   return v === 'dark' || v === 'light' ? v : 'system';
+}
+
+const isDarkTheme = (v: unknown): v is DarkTheme => (DARK_THEMES as readonly unknown[]).includes(v);
+const isLightTheme = (v: unknown): v is LightTheme => (LIGHT_THEMES as readonly unknown[]).includes(v);
+
+/** The dark pick in a value read from storage: a dark theme's name, else ice. */
+export function parseDarkTheme(v: unknown): DarkTheme {
+  return isDarkTheme(v) ? v : 'ice';
+}
+
+/** The light pick in a value read from storage: a light theme's name, else frost. */
+export function parseLightTheme(v: unknown): LightTheme {
+  return isLightTheme(v) ? v : 'frost';
 }
 
 /** Whether a mode shows the light palette, given whether the system prefers light. */
@@ -19,37 +46,101 @@ export function isLight(mode: Mode, systemLight: boolean): boolean {
   return mode === 'light' || (mode === 'system' && systemLight);
 }
 
-/** The layout's inline script: marks <html data-mode="light"> before the first paint. Never throws. */
-export const MODE_SCRIPT = `(function(){try{var m=localStorage.getItem(${JSON.stringify(MODE_KEY)});if(m==="light"||(m!=="dark"&&matchMedia("(prefers-color-scheme: light)").matches))document.documentElement.setAttribute("data-mode","light")}catch(e){}})()`;
+/** The theme on screen: the light pick while the page is light, the dark pick while it is dark. */
+export function shownTheme(light: boolean, dark: DarkTheme, lightPick: LightTheme): Theme {
+  return light ? lightPick : dark;
+}
+
+/** The theme's mark on <html>: none for the defaults, whose palettes the page has without one. */
+export function themeAttr(t: Theme): Theme | null {
+  return t === 'ice' || t === 'frost' ? null : t;
+}
+
+const marked = (themes: readonly Theme[]) => JSON.stringify(themes.filter((t) => themeAttr(t) !== null));
+
+/**
+ * The layout's inline script: marks <html data-mode="light"> and <html data-theme> before the first
+ * paint. It accepts only the listed names, and marks nothing where storage throws. Never throws.
+ */
+export const MODE_SCRIPT = `(function(){try{var s=localStorage,m=s.getItem(${JSON.stringify(MODE_KEY)}),l=m==="light"||(m!=="dark"&&matchMedia("(prefers-color-scheme: light)").matches),t=l?s.getItem(${JSON.stringify(LIGHT_THEME_KEY)}):s.getItem(${JSON.stringify(DARK_THEME_KEY)}),d=document.documentElement;if(l)d.setAttribute("data-mode","light");if((l?${marked(LIGHT_THEMES)}:${marked(DARK_THEMES)}).indexOf(t)>=0)d.setAttribute("data-theme",t)}catch(e){}})()`;
 
 const systemLight = (): boolean => typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: light)').matches;
 
-/** The stored mode; 'system' where storage is unavailable. */
-export function readMode(): Mode {
+/**
+ * Values storage refused to keep, by key (null for a removed key): held for this page, as the synced
+ * settings hold a refused write, until another tab's write of that key replaces them.
+ */
+const held = new Map<string, string | null>();
+
+/** A key's value: the one held for this page, else the stored one; null where storage is unavailable. */
+function stored(key: string): string | null {
+  if (held.has(key)) return held.get(key) ?? null;
   try {
-    return parseMode(localStorage.getItem(MODE_KEY));
+    return localStorage.getItem(key);
   } catch {
-    return 'system';
+    return null;
   }
 }
 
-/** Marks <html> for a mode: data-mode="light" on the light palette, none on the dark. */
+/** Stores a key's value (null removes it); a write storage refuses is held for this page. Never throws. */
+function store(key: string, value: string | null): void {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+    held.delete(key);
+  } catch {
+    held.set(key, value);
+  }
+}
+
+/** The stored mode; 'system' where storage is unavailable. */
+export function readMode(): Mode {
+  return parseMode(stored(MODE_KEY));
+}
+
+/** The dark pick; ice where storage is unavailable. */
+export function readDarkTheme(): DarkTheme {
+  return parseDarkTheme(stored(DARK_THEME_KEY));
+}
+
+/** The light pick; frost where storage is unavailable. */
+export function readLightTheme(): LightTheme {
+  return parseLightTheme(stored(LIGHT_THEME_KEY));
+}
+
+/** Marks <html> for a mode: data-mode="light" on the light palette, none on the dark; data-theme for a pick other than that side's default. */
 export function applyMode(mode: Mode): void {
   if (typeof document === 'undefined') return;
-  document.documentElement.toggleAttribute('data-mode', false);
-  if (isLight(mode, systemLight())) document.documentElement.setAttribute('data-mode', 'light');
+  const root = document.documentElement;
+  const light = isLight(mode, systemLight());
+  root.toggleAttribute('data-mode', false);
+  if (light) root.setAttribute('data-mode', 'light');
+  const theme = themeAttr(shownTheme(light, readDarkTheme(), readLightTheme()));
+  if (theme === null) root.removeAttribute('data-theme');
+  else root.setAttribute('data-theme', theme);
 }
 
 /** Stores a mode and applies it; never throws. */
 export function setMode(mode: Mode): void {
   if (typeof window === 'undefined') return;
-  try {
-    if (mode === 'system') localStorage.removeItem(MODE_KEY);
-    else localStorage.setItem(MODE_KEY, mode);
-  } catch {
-    // Storage unavailable: the mode holds for this page only.
-  }
+  store(MODE_KEY, mode === 'system' ? null : mode);
   applyMode(mode);
+  emit();
+}
+
+/** Stores the dark pick (the default removes its key) and applies it; never throws. */
+export function setDarkTheme(t: DarkTheme): void {
+  if (typeof window === 'undefined') return;
+  store(DARK_THEME_KEY, themeAttr(t));
+  applyMode(readMode());
+  emit();
+}
+
+/** Stores the light pick (the default removes its key) and applies it; never throws. */
+export function setLightTheme(t: LightTheme): void {
+  if (typeof window === 'undefined') return;
+  store(LIGHT_THEME_KEY, themeAttr(t));
+  applyMode(readMode());
   emit();
 }
 
@@ -61,9 +152,13 @@ export function nextMode(mode: Mode, systemLight: boolean): 'dark' | 'light' {
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
-/** Another tab changed the mode: show it here too. */
+const KEYS: readonly (string | null)[] = [null, MODE_KEY, DARK_THEME_KEY, LIGHT_THEME_KEY];
+
+/** Another tab changed the mode or a pick (a null key: storage cleared): show it here too. */
 function onStorage(e: StorageEvent): void {
-  if (e.key !== null && e.key !== MODE_KEY) return;
+  if (!KEYS.includes(e.key)) return;
+  if (e.key === null) held.clear();
+  else held.delete(e.key);
   applyMode(readMode());
   emit();
 }
@@ -77,7 +172,7 @@ function onSystem(): void {
 
 let query: MediaQueryList | null = null;
 
-/** Calls `l` whenever the mode changes: by `setMode` on this page, or in another tab. Returns the unsubscribe. */
+/** Calls `l` whenever the mode or a pick changes: by this page's setters, in another tab, or by the system. Returns the unsubscribe. */
 export function subscribeMode(l: () => void): () => void {
   if (listeners.size === 0) {
     window.addEventListener('storage', onStorage);

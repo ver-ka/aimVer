@@ -5,8 +5,9 @@ import { resolveDisplay, TARGET_SWATCHES } from '../../../render/display';
 import { COLOUR_BLIND, MAP_THEMES, type Settings } from '../../../store';
 import { updateSettings } from '../../components/useSettings';
 import { resetDisplay, setColourBlind, setMapColour, setMapTheme, setOutlineColour, setOutlineWidth, setTargetColour, withMap, withTarget, type MapColour } from '../logic';
-import { MODES, setMode } from '../../mode';
-import { useMode } from '../../useMode';
+import { DARK_THEMES, LIGHT_THEMES, MODES, setDarkTheme, setLightTheme, setMode } from '../../mode';
+import { useDarkTheme, useLightTheme, useMode } from '../../useMode';
+import { ThemePicker } from './ThemePicker';
 
 // The preview draws with three.js: its code loads when this tab opens, never with the settings page,
 // which every page's navbar links to (and so prefetches). Its empty box holds the place meanwhile.
@@ -38,8 +39,11 @@ export function DisplaySection({ s }: { s: Settings }) {
   const { target, map } = d;
   const shown = resolveDisplay(d).map;
   const swatched = TARGET_SWATCHES.includes(target.colour);
-  // The site's light or dark mode: this browser's, in its own key (mode.ts), shared with the navbar's toggle.
+  // The site's light or dark mode and each side's theme: this browser's, in their own keys (mode.ts), the
+  // mode shared with the navbar's toggle.
   const mode = useMode();
+  const darkTheme = useDarkTheme();
+  const lightTheme = useLightTheme();
   return (
     <div className="panel display" data-testid="display-panel">
       <div className="field top">
@@ -49,6 +53,14 @@ export function DisplaySection({ s }: { s: Settings }) {
       <div className="field">
         mode
         <Options id="mode" label="mode" options={MODES.map((m) => [m, m] as const)} value={mode} onPick={setMode} />
+      </div>
+      <div className="field">
+        dark theme
+        <ThemePicker id="dark-theme" label="dark theme" themes={DARK_THEMES} value={darkTheme} onPick={setDarkTheme} />
+      </div>
+      <div className="field">
+        light theme
+        <ThemePicker id="light-theme" label="light theme" themes={LIGHT_THEMES} value={lightTheme} onPick={setLightTheme} />
       </div>
       <div className="field">
         colour blind
