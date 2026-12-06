@@ -303,7 +303,10 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
   let hitEffect = true;
   const popNow = (): number => (hooks.clock ? hooks.clock() : performance.now());
 
-  // hit pops: flat rings facing the eye, each with its own material for its own opacity
+  // hit pops: flat rings facing the eye, each with its own material for its own opacity.
+  // forceSinglePass: a ring faces the eye, so three's back-face pass draws nothing; one pass skips that
+  // draw and the per-frame program lookup and allocation of the two-pass path. It uses the double-sided
+  // program, which warm() compiles by drawing the real material.
   const popGeo = own(new RingGeometry(POP_INNER, 1, 48));
   const popTimes = new PopTimes(POP_POOL);
   const popR = new Float64Array(POP_POOL);
@@ -311,6 +314,7 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
   const popMats: MeshBasicMaterial[] = [];
   for (let i = 0; i < POP_POOL; i++) {
     const mat = own(new MeshBasicMaterial({ color: theme.red, transparent: true, opacity: 0, depthWrite: false, side: DoubleSide }));
+    mat.forceSinglePass = true;
     const m = new Mesh(popGeo, mat);
     m.visible = false;
     scene.add(m);

@@ -395,6 +395,7 @@ What the after table should show, from the code:
 
 | fix | commit | scenarios | what moved | look check |
 |---|---|---|---|---|
+| B1 hit rings in one pass | perf: hit rings in one pass | gridshot, gridshot-hits (b1, 3 runs, vs baseline) | gridshot-hits: B/frame 29672 → 9297 (gridshot 5808); draws with a ring live 24 → 21; script p50 0.28 → 0.20 ms, script max 3.14 → 0.53 ms, GC 3.25 → 0.74 ms. Draws 17 and tris 9040 unchanged. A second run (b1b) was noisy on this machine (frames 154–356): gridshot-hits B/frame 13078, ring-live draws 22 | 56 of 56 stills identical (0 changed pixels) |
 
 **3. The look check.** The `detail=full` set passes its gate for every still and look. The reviewer has viewed the default set's diffs. Both results, with counts, go in As built.
 

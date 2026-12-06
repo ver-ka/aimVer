@@ -15,6 +15,8 @@ vi.mock('three', async (importOriginal) => {
     static compiled: Set<import('three').Material>[] = [];
     /** The renderer made last, for the tests that set what it reports. */
     static last: FakeRenderer | null = null;
+    /** The scene of the latest render, for the tests that look at every object in it. */
+    static scene: import('three').Scene | null = null;
     info = { render: { calls: 0, triangles: 0 } };
     /** What `getContext().getExtension` answers; the timer test sets it. */
     static ext: unknown = null;
@@ -29,6 +31,7 @@ vi.mock('three', async (importOriginal) => {
     }
     setScissor(): void {}
     render(scene: import('three').Scene): void {
+      FakeRenderer.scene = scene;
       if (!this.scissor) return;
       const seen = new Set<import('three').Material>();
       scene.traverseVisible((o) => {
@@ -52,7 +55,7 @@ vi.mock('three', async (importOriginal) => {
     setSize(): void {}
     dispose(): void {}
   }
-  return { ...three, WebGLRenderer: FakeRenderer, __compiled: FakeRenderer.compiled, __renderer: () => FakeRenderer.last, __setExt: (e: unknown) => (FakeRenderer.ext = e) };
+  return { ...three, WebGLRenderer: FakeRenderer, __compiled: FakeRenderer.compiled, __renderer: () => FakeRenderer.last, __scene: () => FakeRenderer.scene, __setExt: (e: unknown) => (FakeRenderer.ext = e) };
 });
 
 function display(map: Partial<DisplaySettings['map']>): ReturnType<typeof resolveDisplay> {
@@ -154,6 +157,29 @@ describe('createArena setDisplay', () => {
     expect(drawn).toEqual({ gridVisible: true, wallGridVisible: true, sceneryVisible: true, targetMaterial: 'lit', visibleTargets: 3, visibleHulls: 0, popsVisible: 0 });
     a.setDisplay(resolveDisplay(DEFAULT_DISPLAY));
     expect(compiled).toHaveLength(1);
+  });
+
+  it('every hit ring material is single-pass and double-sided', async () => {
+    const three = (await import('three')) as unknown as { __scene: () => import('three').Scene | null };
+    const { a } = arena();
+    a.setDisplay(resolveDisplay(DEFAULT_DISPLAY));
+    const rings: import('three').Material[] = [];
+    three.__scene()!.traverse((o) => {
+      const m = (o as import('three').Mesh).material as import('three').Material | undefined;
+      if (m && m.type === 'MeshBasicMaterial' && m.transparent && m.side === 2) rings.push(m);
+    });
+    expect(rings.length).toBeGreaterThan(1);
+    for (const m of rings) expect(m.forceSinglePass).toBe(true);
+  });
+
+  it('the warm-up compiles a single-pass ring', async () => {
+    const compiled = ((await import('three')) as unknown as { __compiled: Set<import('three').Material>[] }).__compiled;
+    compiled.length = 0;
+    const { a } = arena();
+    a.setDisplay(resolveDisplay(DEFAULT_DISPLAY));
+    const ring = (m: import('three').Material): boolean => m.type === 'MeshBasicMaterial' && m.transparent && m.side === 2;
+    expect(compiled.some((set) => [...set].some((m) => ring(m) && m.forceSinglePass))).toBe(true);
+    expect(compiled.some((set) => [...set].some((m) => ring(m) && !m.forceSinglePass))).toBe(false);
   });
 
   it('puts targets placed before the warm-up back where they were', async () => {
