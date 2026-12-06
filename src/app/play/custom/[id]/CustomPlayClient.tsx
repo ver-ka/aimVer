@@ -19,6 +19,7 @@ import { Run, type ClustersParams, type DrillId, type RunLog } from '../../../..
 import { analyzeRun, type RunAnalysis } from '../../../../stats';
 import { activeMouse, bestPlaylistTotal, findPreset, savePlaylist, type Settings } from '../../../../store';
 import { CountdownHud, Hud, StartCue } from '../../../components/Hud';
+import { debugStats, type DebugReadout } from '../../debug';
 import { elementsOrUnlock, lockForRun, randomSeed, readMode, sessionDeps, usePlayEngine, usePlayKeys, type Engine, type Mode, type View } from '../../engine';
 import { PlaylistResult, type StepRow } from '../../result/PlaylistResult';
 import { RunResultPanel } from '../../result/RunDetail';
@@ -214,7 +215,7 @@ function PresetPlayer({ preset, mode }: { preset: Preset; mode: Mode }) {
 
   const startNow = useCallback(() => void start(), [start]);
   const debug = usePlayKeys(view, engineRef, lastAbortAtRef, startNow, restart);
-  const stats = useCallback(() => engineRef.current?.running?.stats() ?? null, [engineRef]);
+  const readDebug = useCallback((out: DebugReadout) => debugStats(engineRef.current, out), [engineRef]);
 
   const hudStep = preset.steps[hudIndex];
   return (
@@ -225,7 +226,7 @@ function PresetPlayer({ preset, mode }: { preset: Preset; mode: Mode }) {
       view={view}
       rawMissing={rawMissing}
       debug={debug}
-      stats={stats}
+      readDebug={readDebug}
       hud={
         <>
           <Hud

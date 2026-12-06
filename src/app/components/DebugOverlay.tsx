@@ -1,28 +1,48 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import type { SessionStats } from '../../game/session';
+import { debugReadout, type DebugReadout } from '../play/debug';
 import { DASH } from './dash';
 
 const POLL_MS = 250;
 
-/** Frame time, frame rate and input rate, polled a few times a second and written to the DOM. */
-export function DebugOverlay({ stats }: { stats: () => SessionStats | null }) {
-  const frame = useRef<HTMLSpanElement>(null);
-  const fps = useRef<HTMLSpanElement>(null);
-  const hz = useRef<HTMLSpanElement>(null);
+/** The rows, in order: a label, and how its value is written (whole numbers, or this many decimals). */
+const ROWS: readonly { label: string; value: (r: DebugReadout) => number | null; decimals: number }[] = [
+  { label: 'fps', value: (r) => r.fps, decimals: 0 },
+  { label: '1% low', value: (r) => r.low1Fps, decimals: 0 },
+  { label: 'worst ms', value: (r) => r.worstMs, decimals: 1 },
+  { label: 'dropped', value: (r) => r.dropped, decimals: 0 },
+  { label: 'refresh hz', value: (r) => r.refreshHz, decimals: 0 },
+  { label: 'script ms', value: (r) => r.scriptMs, decimals: 2 },
+  { label: 'gpu ms', value: (r) => r.gpuMs, decimals: 2 },
+  { label: 'input hz', value: (r) => r.inputHz, decimals: 0 },
+  { label: 'draws', value: (r) => r.calls, decimals: 0 },
+  { label: 'tris', value: (r) => r.triangles, decimals: 0 },
+];
+
+/**
+ * Frame stats, draw info and the input rate, polled a few times a second and written to the DOM.
+ * Before the page's first run every value is a dash; after a run it keeps that run's numbers.
+ */
+export function DebugOverlay({ read }: { read: (out: DebugReadout) => boolean }) {
+  const cells = useRef<(HTMLSpanElement | null)[]>([]);
+  const out = useRef<DebugReadout | null>(null);
 
   useEffect(() => {
+    const readout = (out.current ??= debugReadout());
     const tick = () => {
-      const s = stats();
-      if (frame.current) frame.current.textContent = s ? s.frameMs.toFixed(2) : DASH;
-      if (fps.current) fps.current.textContent = s ? s.fps.toFixed(0) : DASH;
-      if (hz.current) hz.current.textContent = s ? String(s.inputHz) : DASH;
+      const known = read(readout);
+      for (let i = 0; i < ROWS.length; i++) {
+        const cell = cells.current[i];
+        if (!cell) continue;
+        const v = known ? ROWS[i].value(readout) : null;
+        cell.textContent = v === null ? DASH : v.toFixed(ROWS[i].decimals);
+      }
     };
     tick();
     const id = setInterval(tick, POLL_MS);
     return () => clearInterval(id);
-  }, [stats]);
+  }, [read]);
 
   return (
     <div
@@ -39,12 +59,16 @@ export function DebugOverlay({ stats }: { stats: () => SessionStats | null }) {
         pointerEvents: 'none',
       }}
     >
-      <span>frame ms</span>
-      <span ref={frame} style={{ color: 'var(--hi)', textAlign: 'right' }} />
-      <span>fps</span>
-      <span ref={fps} style={{ color: 'var(--hi)', textAlign: 'right' }} />
-      <span>input hz</span>
-      <span ref={hz} style={{ color: 'var(--hi)', textAlign: 'right' }} />
+      {ROWS.map((row, i) => [
+        <span key={`${row.label}-label`}>{row.label}</span>,
+        <span
+          key={`${row.label}-value`}
+          ref={(el) => {
+            cells.current[i] = el;
+          }}
+          style={{ color: 'var(--hi)', textAlign: 'right' }}
+        />,
+      ])}
     </div>
   );
 }

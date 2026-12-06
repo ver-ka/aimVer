@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { degPerCount } from '../src/sens';
 import { anglesTo, CLUSTERS_CAP_MS, replay, Run, RULES_VERSION, type DrillId, type RunLog } from '../src/sim';
 import { DEFAULT_SETTINGS } from '../src/store';
+import { DASH } from '../src/app/components/dash';
 import { firstShot, noSentences, pastLockGuard, withStart } from './helpers';
 
 /** Short run for tests that only wait for the result. */
@@ -807,3 +808,43 @@ for (const [width, height] of [
     expect(read.cue.left >= 0 && read.cue.right <= read.width).toBe(true);
   });
 }
+
+test('the debug overlay: dashes before a run, the run\'s numbers after it', async ({ page }) => {
+  await withStart(page, 'countdown');
+  await page.goto('/play/gridshot?e2e=1&seed=1&ms=3000');
+  await expect(page.getByText('click to start')).toBeVisible();
+  await page.keyboard.press('Backquote');
+  const debug = page.getByTestId('debug');
+  await expect(debug).toBeVisible();
+  const cells = () => debug.locator('> span').allInnerTexts();
+  const rows = async () => {
+    const all = await cells();
+    return { labels: all.filter((_, i) => i % 2 === 0), values: all.filter((_, i) => i % 2 === 1) };
+  };
+  const LABELS = ['fps', '1% low', 'worst ms', 'dropped', 'refresh hz', 'script ms', 'gpu ms', 'input hz', 'draws', 'tris'];
+  const before = await rows();
+  expect(before.labels).toEqual(LABELS);
+  expect(before.values).toEqual(LABELS.map(() => DASH));
+
+  // playScript sends the whole run at once, so the run would end on its first frame and leave no
+  // interval to read. Let the countdown run for real frames, then send the end of the run.
+  await page.getByTestId('overlay').click();
+  await expect(page.getByTestId('start-cue')).toHaveText('3');
+  await page.waitForTimeout(600);
+  await page.evaluate(() => {
+    const input = window.__aimverInput!;
+    const now = performance.now();
+    input.emitMove(now, 0, 0); // the sample dropped after the lock
+    input.emitMove(now + 7000, 0, 0); // past the countdown and the run's 3 s
+  });
+  await expect(page.getByTestId('result')).toBeVisible();
+  // The overlay polls four times a second; it keeps the run's numbers on the result view.
+  await expect(async () => {
+    const after = await rows();
+    const at = (label: string) => after.values[LABELS.indexOf(label)];
+    for (const label of ['fps', '1% low', 'refresh hz', 'draws', 'tris']) expect(Number(at(label)), label).toBeGreaterThan(0);
+    expect(at('dropped')).toMatch(/^\d+$/);
+  }).toPass();
+  expect((await rows()).labels).toEqual(LABELS);
+  await noSentences(page, 'debug');
+});

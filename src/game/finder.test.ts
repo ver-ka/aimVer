@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   BETWEEN_BLOCKS_MS,
   BLOCKS_PER_SESSION,
@@ -17,6 +17,7 @@ import { blockScript, peakedPlayer } from '../finder/scripted';
 import { FakeInput } from '../input';
 import type { Arena } from '../render/arena';
 import { startFinder, type FinderEnd } from './finder';
+import { FrameStats } from './frames';
 import type { StartOn, TaskDeps } from './session';
 
 const START = 1000;
@@ -45,14 +46,17 @@ function harness(p: FinderProgress, opts: { warmupStart?: StartOn; countdownMs?:
     setVerticalFov() {},
     setMarker() {},
     setDisplay() {},
+    drawInfo: (out) => out,
     dispose() {},
   };
   const el = () => ({ textContent: '' }) as HTMLElement;
   const hud = { step: el(), count: el() };
   const cueHud = { cue: el(), note: el() };
+  const frames = new FrameStats();
   const deps: TaskDeps = {
     input,
     arena,
+    frames,
     sfx: null,
     hud: cueHud,
     now: () => clock.now,
@@ -83,7 +87,7 @@ function harness(p: FinderProgress, opts: { warmupStart?: StartOn; countdownMs?:
     const stop = clock.now + limitMs;
     while (!done() && clock.now < stop) frame(clock.now + FRAME);
   };
-  return { input, clock, hud, cueHud, steps, ends, begin, frame, until };
+  return { input, clock, hud, cueHud, frames, steps, ends, begin, frame, until };
 }
 
 type H = ReturnType<typeof harness>;
@@ -164,6 +168,15 @@ describe('startFinder', () => {
     });
     expect(h.input.unlocks).toBe(1);
     expect(p.raw).toBe(true);
+  });
+
+  it('each block resets deps.frames', () => {
+    const p = newProgress(firstPlan(34, 5), 34, SHORT);
+    const h = harness(p);
+    const reset = vi.spyOn(h.frames, 'reset');
+    h.begin();
+    playAll(h, p);
+    expect(reset).toHaveBeenCalledTimes(1 + BLOCKS_PER_SESSION); // the warm-up and each block
   });
 
   it('opens each block on a countdown that names it, block k / 10, never its sens; the HUD shows its place and flicks done and returned from', () => {

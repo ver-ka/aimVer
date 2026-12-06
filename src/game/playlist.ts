@@ -1,6 +1,6 @@
 import { stepConfig, type Preset } from '../preset';
 import type { Aim, DrillId, RunConfig, RunLog, RunResult, Target } from '../sim';
-import { START_COUNTDOWN_MS, startSession, type Session, type SessionDeps, type SessionEnd, type SessionStats, type StartOn } from './session';
+import { START_COUNTDOWN_MS, startSession, type Session, type SessionDeps, type SessionEnd, type StartOn } from './session';
 
 /** The pause between two steps (`now` and `first shot`; under `countdown` the step's own countdown is the pause). */
 export const COUNTDOWN_MS = 3000;
@@ -22,8 +22,6 @@ export interface PlaylistHooks {
 export interface Playlist {
   /** Stops without calling onEnd and releases the lock, unless `keepLock`. */
   abort(keepLock?: boolean): void;
-  /** The running step's stats; null during a pause between steps or after the end. */
-  stats(): SessionStats | null;
 }
 
 export interface PlaylistOptions {
@@ -151,9 +149,6 @@ export function startPlaylist(
       if (!live) return;
       stop();
       if (!keepLock) input.unlock();
-    },
-    stats() {
-      return session?.stats() ?? null;
     },
   };
 }

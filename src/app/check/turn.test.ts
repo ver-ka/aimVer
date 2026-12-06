@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TurnCheck } from '../../game/turncheck';
 import { FakeInput } from '../../input';
+import { FrameStats, frameReadout } from '../../game/frames';
 import type { Arena } from '../../render/arena';
 import type { Engine } from '../play/engine';
 import { startCheck } from './turn';
@@ -12,9 +13,9 @@ class CountingInput extends FakeInput {
   }
 }
 
-function engine(input: FakeInput): Engine {
-  const arena = { render() {}, setTargets() {}, setMarker() {}, pop() {}, resize() {}, setVerticalFov() {}, setDisplay() {}, dispose() {} } as unknown as Arena;
-  return { arena, input, running: null, audio: null, sfx: null, starting: false, runId: 1 };
+function engine(input: FakeInput, frames = new FrameStats()): Engine {
+  const arena = { render() {}, setTargets() {}, setMarker() {}, pop() {}, resize() {}, setVerticalFov() {}, setDisplay() {}, drawInfo: (out: unknown) => out, dispose() {} } as unknown as Arena;
+  return { arena, input, running: null, audio: null, sfx: null, starting: false, runId: 1, frames };
 }
 
 const el = () => ({ textContent: '' }) as HTMLElement;
@@ -22,10 +23,10 @@ const el = () => ({ textContent: '' }) as HTMLElement;
 const DPC = 360 / ((34 / 2.54) * 800);
 
 describe('startCheck', () => {
-  let frames: (() => void)[];
+  let frames: ((ts: number) => void)[];
   beforeEach(() => {
     frames = [];
-    vi.stubGlobal('requestAnimationFrame', (cb: () => void) => frames.push(cb));
+    vi.stubGlobal('requestAnimationFrame', (cb: (ts: number) => void) => frames.push(cb));
     vi.stubGlobal('cancelAnimationFrame', () => {});
   });
   afterEach(() => {
@@ -40,7 +41,7 @@ describe('startCheck', () => {
     expect(turned.textContent).toBe('0.0');
     input.emitMove(0, 500, 0); // dropped, as a run drops it
     input.emitMove(1, 1000, 0);
-    frames.shift()!();
+    frames.shift()!(16);
     expect(check.counts).toBe(1000);
     expect(turned.textContent).toBe((1000 * DPC).toFixed(1));
   });
@@ -68,5 +69,19 @@ describe('startCheck', () => {
     input.emitMove(0, 0, 0);
     input.emitMove(1, 1000, 0);
     expect(check.counts).toBe(0);
+  });
+
+  it('the turn check records its frames into the engine\'s FrameStats', () => {
+    const input = new CountingInput();
+    const e = engine(input);
+    e.frames.frame(999); // an earlier session's frame
+    startCheck(e, new TurnCheck(DPC, 800), { turned: el() }, () => {});
+    frames.shift()!(100);
+    frames.shift()!(107);
+    frames.shift()!(114);
+    const out = frameReadout();
+    expect(e.frames.read(out)).toBe(true);
+    expect(out.frames).toBe(2);
+    expect(out.worstMs).toBe(7);
   });
 });

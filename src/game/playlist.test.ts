@@ -45,6 +45,7 @@ function harness(p: Preset, countdownMs?: number, start?: StartOn, startCountdow
     setVerticalFov() {},
     setMarker() {},
     setDisplay() {},
+    drawInfo: (out) => out,
     dispose() {},
   };
   const clock = { now: START };

@@ -2,9 +2,9 @@
 
 import Link from 'next/link';
 import type { ReactNode, RefObject } from 'react';
-import type { SessionStats } from '../../game/session';
 import { DebugOverlay } from '../components/DebugOverlay';
 import { HUD_HALO } from '../components/Hud';
+import type { DebugReadout } from './debug';
 import type { View } from './engine';
 import { DASH } from '../components/dash';
 
@@ -34,7 +34,7 @@ export function Stage({
   view,
   rawMissing,
   debug,
-  stats,
+  readDebug,
   hud,
   cue,
   children,
@@ -47,7 +47,7 @@ export function Stage({
   view: View;
   rawMissing: boolean;
   debug: boolean;
-  stats: () => SessionStats | null;
+  readDebug: (out: DebugReadout) => boolean;
   hud: ReactNode;
   cue?: ReactNode;
   children: ReactNode;
@@ -75,7 +75,7 @@ export function Stage({
           raw input unavailable
         </div>
       )}
-      {debug && <DebugOverlay stats={stats} />}
+      {debug && <DebugOverlay read={readDebug} />}
       {children}
       <div
         className="keys"

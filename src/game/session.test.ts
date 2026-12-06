@@ -5,6 +5,7 @@ import { anglesTo, mulberry32, replay, Run, trackingAim, type Aim, type RunConfi
 import { countsTo } from '../../e2e/scripts';
 import { encodeLog } from '../account/wire';
 import { analyzeRun } from '../stats';
+import { FrameStats, frameReadout } from './frames';
 import { FIRST_SHOT_GUARD_MS, START_COUNTDOWN_MS, startSession, type SessionDeps, type SessionEnd, type StartOn } from './session';
 
 const START = 1000;
@@ -18,7 +19,7 @@ function harness(
   countdownMs?: number,
   note?: string,
   freshLock?: boolean,
-  more: { microClock?: boolean; openAt?: number } = {},
+  more: { microClock?: boolean; openAt?: number; frames?: FrameStats; renderMs?: number[] } = {},
 ) {
   const input = new FakeInput();
   const calls = { render: 0, setTargets: 0, hits: 0 };
@@ -36,11 +37,13 @@ function harness(
     render(aim) {
       calls.render++;
       aims.push({ ...aim });
+      clock.now += more.renderMs?.[calls.render - 1] ?? 0;
     },
     resize() {},
     setVerticalFov() {},
     setMarker() {},
     setDisplay() {},
+    drawInfo: (out) => out,
     dispose() {},
   };
   const clock = { now: more.openAt ?? START };
@@ -59,6 +62,7 @@ function harness(
     arena,
     sfx: { play: () => calls.hits++, setVolume() {}, setMuted() {}, setHit() {} },
     hud,
+    frames: more.frames,
     now: () => clock.now,
     raf: (cb) => {
       pending = cb;
@@ -555,15 +559,37 @@ describe('startSession', () => {
     expect([hud.primary.textContent, hud.secondary.textContent, hud.time.textContent]).toEqual(['0%', '', '5.0']);
   });
 
-  it('reports stats from the input source', () => {
-    const h = harness(gridshot);
-    h.input.setHz(1000);
-    h.frame(START + 16);
-    h.frame(START + 32);
-    const s = h.session.stats();
-    expect(s.inputHz).toBe(1000);
-    expect(s.fps).toBeGreaterThan(0);
-    expect(s.frameMs).toBeGreaterThanOrEqual(0);
+  it('the session resets deps.frames when it opens and records each rAF timestamp and its work', () => {
+    const frames = new FrameStats();
+    frames.frame(0);
+    frames.frame(500); // a previous session's interval
+    const h = harness(gridshot, true, false, undefined, undefined, undefined, undefined, undefined, { frames });
+    h.frame(START + 0);
+    h.frame(START + 7);
+    h.frame(START + 14);
+    const out = frameReadout();
+    expect(frames.read(out)).toBe(true);
+    expect(out.frames).toBe(2);
+    expect(out.worstMs).toBe(7);
+    expect(out.scriptMs).toBe(0); // the clock stands still within a frame
+  });
+
+  it('records the work of the finishing frame too', () => {
+    const frames = new FrameStats();
+    const h = harness({ ...gridshot, durationMs: 100 }, true, false, undefined, undefined, undefined, undefined, undefined, { frames, renderMs: [1, 5] });
+    h.frame(START + 8);
+    h.frame(START + 200);
+    expect(h.ends).toHaveLength(1);
+    const out = frameReadout();
+    expect(frames.read(out)).toBe(true);
+    expect(out.scriptMs).toBe(3); // the mean of 1 and 5: the finishing frame's work counts
+  });
+
+  it('a session without deps.frames runs as before', () => {
+    const h = harness({ ...gridshot, durationMs: 100 });
+    h.frame(START + 8);
+    h.frame(START + 200);
+    expect(h.ends).toHaveLength(1);
   });
 });
 

@@ -3,7 +3,8 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { createSfx, type Sfx } from '../../audio/sfx';
-import type { SessionStats, TaskDeps } from '../../game/session';
+import { FrameStats } from '../../game/frames';
+import type { TaskDeps } from '../../game/session';
 import { escapeLeavesOn, runVerticalFov } from '../../game/setup';
 import { createPointerLockInput, FakeInput, type InputSource, type LockResult } from '../../input';
 import { arenaDrawn, createArena, type Arena, type ArenaDrawn } from '../../render/arena';
@@ -52,7 +53,6 @@ export function randomSeed(): number {
 export interface Running {
   /** Stops it; the lock is released unless `keepLock`. */
   abort(keepLock?: boolean): void;
-  stats(): SessionStats | null;
 }
 
 export interface Engine {
@@ -64,6 +64,8 @@ export interface Engine {
   starting: boolean;
   /** Bumped per run so late async work from an old run is ignored. */
   runId: number;
+  /** The frame stats of the current or last session; each session resets it. */
+  frames: FrameStats;
 }
 
 export type View = 'overlay' | 'playing' | 'result';
@@ -182,6 +184,7 @@ export function usePlayEngine(canvasRef: RefObject<HTMLCanvasElement | null>, mo
       sfx: null,
       starting: false,
       runId: 0,
+      frames: new FrameStats(),
     };
     engineRef.current = e;
     setRawMissing(!input.supportsRaw());
@@ -293,6 +296,7 @@ export function sessionDeps<H extends TaskDeps['hud']>(e: Engine, hud: H): TaskD
       return e.sfx;
     },
     hud,
+    frames: e.frames,
     now: () => performance.now(),
     raf: (cb) => requestAnimationFrame(cb),
     cancelRaf: (id) => cancelAnimationFrame(id),

@@ -12,7 +12,7 @@ import {
   type FinderStep,
 } from '../finder';
 import { LogWriter } from '../sim';
-import { startTask, type Session, type SessionStats, type StartOn, type TaskDeps, type TaskEnd, type TaskHud } from './session';
+import { startTask, type Session, type StartOn, type TaskDeps, type TaskEnd, type TaskHud } from './session';
 
 /** How a sens finder run ends: every block done, or paused (the lock was lost) with `step` to play again. */
 export type FinderEnd = { kind: 'done' } | { kind: 'paused'; step: FinderStep };
@@ -34,7 +34,6 @@ export interface FinderRunOptions {
 export interface FinderRunner {
   /** Stops without calling onEnd; the lock is released unless `keepLock`. */
   abort(keepLock?: boolean): void;
-  stats(): SessionStats | null;
 }
 
 /**
@@ -178,9 +177,6 @@ export function startFinder(
       session = null;
       s?.abort(true);
       if (!keepLock) deps.input.unlock();
-    },
-    stats() {
-      return session?.stats() ?? null;
     },
   };
 }

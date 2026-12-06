@@ -8,6 +8,7 @@ import { degPerCount } from '../../sens';
 import { activeMouse } from '../../store';
 import { getSettings } from '../components/useSettings';
 import { formatCm360 } from '../settings/logic';
+import { debugStats, type DebugReadout } from '../play/debug';
 import { elementsOrUnlock, lockForRun, readMode, usePlayEngine, usePlayKeys, type View } from '../play/engine';
 import { Stage, StartOverlay } from '../play/ui';
 import { CHECK_HUD, startCheck } from './turn';
@@ -157,7 +158,7 @@ export default function CheckClient() {
     return () => window.removeEventListener('keydown', onKey);
   }, [view]);
 
-  const stats = useCallback(() => engineRef.current?.running?.stats() ?? null, [engineRef]);
+  const readDebug = useCallback((out: DebugReadout) => debugStats(engineRef.current, out), [engineRef]);
 
   return (
     <Stage
@@ -167,7 +168,7 @@ export default function CheckClient() {
       view={view}
       rawMissing={rawMissing}
       debug={debug}
-      stats={stats}
+      readDebug={readDebug}
       rKey={view === 'playing' ? 'reset' : 'start'}
       hud={<CheckHud turned={turned} counts={counts} cm={cm} hz={hz} pitch={pitch} cm360={sens.cm360} dpi={sens.dpi} />}
     >

@@ -47,6 +47,7 @@ import {
 import { startCheck } from '../check/turn';
 import { FinderHud, StartCue } from '../components/Hud';
 import { getSettings, updateSettings, useSettings } from '../components/useSettings';
+import { debugStats, type DebugReadout } from '../play/debug';
 import { elementsOrUnlock, lockForRun, randomSeed, sessionDeps, usePlayEngine, type Engine } from '../play/engine';
 import { Stage } from '../play/ui';
 import { setCm360 } from '../settings/logic';
@@ -512,7 +513,7 @@ export default function FinderClient() {
     return () => window.removeEventListener('keydown', onKey);
   }, [view, canResume, onCheckGo, onCheckPausedGo, leaveCheck]);
 
-  const stats = useCallback(() => engineRef.current?.running?.stats() ?? null, [engineRef]);
+  const readDebug = useCallback((out: DebugReadout) => debugStats(engineRef.current, out), [engineRef]);
 
   // The year in the history's dates is read off the clock when the list or settings change.
   const dash = useMemo(
@@ -558,7 +559,7 @@ export default function FinderClient() {
           view={live ? 'playing' : 'overlay'}
           rawMissing={rawMissing && arena}
           debug={debug && arena}
-          stats={stats}
+          readDebug={readDebug}
           rKey={view === 'check' ? 'reset' : null}
           escKey={live ? 'pause' : null}
           hud={

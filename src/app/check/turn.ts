@@ -1,5 +1,4 @@
 import type { CSSProperties } from 'react';
-import type { SessionStats } from '../../game/session';
 import { formatSteps, stepsOf, type TurnCheck } from '../../game/turncheck';
 import type { InputSink } from '../../input';
 import { HUD_HALO } from '../components/Hud';
@@ -24,7 +23,8 @@ export interface CheckHudEls {
  * `onLost` runs if the lock goes; `abort(keepLock)` stops it and releases the lock unless `keepLock`.
  */
 export function startCheck(e: Engine, check: TurnCheck, hud: CheckHudEls, onLost: () => void): Running {
-  const { input, arena } = e;
+  const { input, arena, frames } = e;
+  frames.reset();
   let live = true;
   let rafId = 0;
   let primed = false;
@@ -33,9 +33,6 @@ export function startCheck(e: Engine, check: TurnCheck, hud: CheckHudEls, onLost
   let shownCm = NaN;
   let shownPitch = NaN;
   let shownHz = NaN;
-  let frameMs = 0;
-  let fps = 0;
-  let lastFrame = -1;
 
   const sink: InputSink = {
     move(ts, dx, dy) {
@@ -91,18 +88,14 @@ export function startCheck(e: Engine, check: TurnCheck, hud: CheckHudEls, onLost
     unsubscribeLost();
   };
 
-  const frame = (): void => {
+  const frame = (ts: number): void => {
     rafId = 0;
     if (!live) return;
+    frames.frame(ts);
     const begin = performance.now();
-    if (lastFrame >= 0) {
-      const dt = begin - lastFrame;
-      if (dt > 0) fps = fps === 0 ? 1000 / dt : fps * 0.9 + (1000 / dt) * 0.1;
-    }
-    lastFrame = begin;
     arena.render(check.aim);
     writeHud();
-    frameMs = performance.now() - begin;
+    frames.work(performance.now() - begin);
     rafId = requestAnimationFrame(frame);
   };
 
@@ -120,9 +113,6 @@ export function startCheck(e: Engine, check: TurnCheck, hud: CheckHudEls, onLost
       if (!live) return;
       stop();
       if (!keepLock) input.unlock();
-    },
-    stats(): SessionStats {
-      return { frameMs, fps, inputHz: input.measuredHz() };
     },
   };
 }

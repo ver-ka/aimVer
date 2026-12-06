@@ -18,6 +18,7 @@ import {
   type Vec3,
 } from '../sim';
 import type { StartMode } from '../store';
+import type { FrameStats } from './frames';
 import { scoresPoints } from './setup';
 
 /** How a task's session ends: its result and log (`C` its config), or aborted. */
@@ -38,8 +39,11 @@ export interface TaskDeps {
   hud: { cue?: HTMLElement; note?: HTMLElement };
   /** performance.now, the clock event.timeStamp uses. */
   now(): number;
+  /** `cb` gets the frame's timestamp, as requestAnimationFrame passes it. */
   raf(cb: (t: number) => void): number;
   cancelRaf(id: number): void;
+  /** Reset when a session opens, then fed each frame's timestamp and work. */
+  frames?: FrameStats;
 }
 
 export interface SessionDeps extends TaskDeps {
@@ -78,17 +82,9 @@ export interface TaskConfig {
   degPerCount: number;
 }
 
-export interface SessionStats {
-  /** Loop work in the last frame (JS side). */
-  frameMs: number;
-  fps: number;
-  inputHz: number;
-}
-
 export interface Session {
   /** Stops without calling onEnd and releases the lock, unless `keepLock` or the session was started with keepLock. */
   abort(keepLock?: boolean): void;
-  stats(): SessionStats;
 }
 
 /** When the run clock starts: at the call (`now`), or after free aim, on the first click or a countdown. */
@@ -257,7 +253,8 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
   opts: SessionOptions = {},
 ): Session {
   const { keepLock: holdsLock = false, freshLock = true, start = 'now', countdownMs = START_COUNTDOWN_MS, note = '', microClock = false } = opts;
-  const { input, arena, hud } = deps;
+  const { input, arena, hud, frames } = deps;
+  frames?.reset();
   const openTs = deps.now();
   // The clock's zero: the call, the first click, or the countdown's end.
   let startTs = openTs;
@@ -293,10 +290,6 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
   let aimedY = 0;
   let aimedZ = 0;
   let aimedR = 0;
-
-  let frameMs = 0;
-  let fps = 0;
-  let lastFrame = -1;
 
   /** Run time for an event or frame at `ts`: -1 before the session opened, 0 while waiting. */
   const runTime = (ts: number): number => {
@@ -402,15 +395,11 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
     unsubscribeLost();
   };
 
-  const frame = (): void => {
+  const frame = (ts: number): void => {
     rafId = 0;
     if (!live) return;
+    frames?.frame(ts);
     const begin = deps.now();
-    if (lastFrame >= 0) {
-      const dt = begin - lastFrame;
-      if (dt > 0) fps = fps === 0 ? 1000 / dt : fps * 0.9 + (1000 / dt) * 0.1;
-    }
-    lastFrame = begin;
 
     countdownDone(begin);
     if (waiting && start === 'countdown') {
@@ -440,14 +429,14 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
       // points as of its last kill).
       const result = run.result();
       taskHud.write(result.endedAtMs);
-      frameMs = deps.now() - begin;
+      frames?.work(deps.now() - begin); // before onEnd: it can open the next session, which resets the stats
       stop();
       if (!holdsLock) input.unlock();
       onEnd({ kind: 'finished', result, log: log.finish(), raw });
       return;
     }
     taskHud.write(t);
-    frameMs = deps.now() - begin;
+    frames?.work(deps.now() - begin);
     rafId = deps.raf(frame);
   };
 
@@ -471,9 +460,6 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
       if (!live) return;
       stop();
       if (!holdsLock && !keepLock) input.unlock();
-    },
-    stats() {
-      return { frameMs, fps, inputHz: input.measuredHz() };
     },
   };
 }

@@ -46,7 +46,20 @@ export interface Arena {
    * unchanged.
    */
   setDisplay(d: ResolvedDisplay): void;
+  /** Fills `out` from the last render's `renderer.info.render` and answers it. Allocation-free. */
+  drawInfo(out: DrawInfo): DrawInfo;
   dispose(): void;
+}
+
+/** Draw calls and triangles of one render. */
+export interface DrawInfo {
+  calls: number;
+  triangles: number;
+}
+
+/** A `DrawInfo` of zeros, to pass to `Arena.drawInfo`. */
+export function drawInfo(): DrawInfo {
+  return { calls: 0, triangles: 0 };
 }
 
 /** What the arena currently draws, kept up to date in place (never reallocated) for the browser tests. */
@@ -476,6 +489,11 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
     },
     setMarker(visible) {
       marker.visible = visible;
+    },
+    drawInfo(out) {
+      out.calls = renderer.info.render.calls;
+      out.triangles = renderer.info.render.triangles;
+      return out;
     },
     dispose() {
       for (const d of disposables) d.dispose();

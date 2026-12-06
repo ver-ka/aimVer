@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PARAMS, EYE, type Target } from '../sim';
 import { DEFAULT_DISPLAY, MAP_THEMES, type DisplaySettings } from '../store';
 import { theme } from '../theme';
-import { arenaDrawn, createArena, lowLatencyContext, markerColour, outlineScale, PX_PER_STEP, pxToWorldOf } from './arena';
+import { arenaDrawn, createArena, drawInfo, lowLatencyContext, markerColour, outlineScale, PX_PER_STEP, pxToWorldOf } from './arena';
 import { deltaE2000 } from './colour';
 import { resolveDisplay } from './display';
 
@@ -13,7 +13,13 @@ vi.mock('three', async (importOriginal) => {
   class FakeRenderer {
     /** Per scissored draw (the warm-up): the materials of every visible mesh. */
     static compiled: Set<import('three').Material>[] = [];
+    /** The renderer made last, for the tests that set what it reports. */
+    static last: FakeRenderer | null = null;
+    info = { render: { calls: 0, triangles: 0 } };
     private scissor = false;
+    constructor() {
+      FakeRenderer.last = this;
+    }
     setScissorTest(on: boolean): void {
       this.scissor = on;
     }
@@ -31,7 +37,7 @@ vi.mock('three', async (importOriginal) => {
     setSize(): void {}
     dispose(): void {}
   }
-  return { ...three, WebGLRenderer: FakeRenderer, __compiled: FakeRenderer.compiled };
+  return { ...three, WebGLRenderer: FakeRenderer, __compiled: FakeRenderer.compiled, __renderer: () => FakeRenderer.last };
 });
 
 function display(map: Partial<DisplaySettings['map']>): ReturnType<typeof resolveDisplay> {
@@ -143,6 +149,17 @@ describe('createArena setDisplay', () => {
     a.setDisplay(resolveDisplay(DEFAULT_DISPLAY));
     expect(compiled).toHaveLength(1);
     expect(drawn).toMatchObject({ visibleTargets: 3, visibleHulls: 0, popsVisible: 0 });
+  });
+
+  it('drawInfo copies the last render\'s calls and triangles', async () => {
+    const three = (await import('three')) as unknown as { __renderer: () => { info: { render: { calls: number; triangles: number } } } };
+    const { a } = arena();
+    const out = drawInfo();
+    expect(out).toEqual({ calls: 0, triangles: 0 });
+    three.__renderer().info.render.calls = 7;
+    three.__renderer().info.render.triangles = 1234;
+    expect(a.drawInfo(out)).toBe(out);
+    expect(out).toEqual({ calls: 7, triangles: 1234 });
   });
 
   it('draws the defaults: lit targets, grids and scenery, no outlines', () => {

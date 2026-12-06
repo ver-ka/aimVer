@@ -9,6 +9,7 @@ import { DEFAULT_PARAMS, resolveParams, Run, type DrillId, type RunConfig } from
 import { analyzeRun, type RunAnalysis } from '../../../stats';
 import { activeMouse, bestKey, bestScore, bestsOf, listRuns, saveRun, type Settings } from '../../../store';
 import { Hud, StartCue } from '../../components/Hud';
+import { debugStats, type DebugReadout } from '../debug';
 import { elementsOrUnlock, lockForRun, randomSeed, readMode, sessionDeps, usePlayEngine, usePlayKeys, type Engine, type View } from '../engine';
 import { ResultNumbers, RunDetail, RunResultPanel } from '../result/RunDetail';
 import { runShareUrl, shareShown } from '../result/share';
@@ -239,7 +240,6 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
           stop();
           if (!keepLock) e.input.unlock();
         },
-        stats: () => null,
       };
       void ticket
         .catch(() => undefined)
@@ -279,7 +279,7 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
   const startNow = useCallback(() => void start(), [start]);
   const debug = usePlayKeys(view, engineRef, lastAbortAtRef, startNow, restart);
 
-  const stats = useCallback(() => engineRef.current?.running?.stats() ?? null, [engineRef]);
+  const readDebug = useCallback((out: DebugReadout) => debugStats(engineRef.current, out), [engineRef]);
 
   return (
     <Stage
@@ -289,7 +289,7 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
       view={view}
       rawMissing={rawMissing}
       debug={debug}
-      stats={stats}
+      readDebug={readDebug}
       hud={
         <Hud
           drill={drill}
