@@ -1,0 +1,411 @@
+# Framerate pass: design
+
+Date: 2026-12-06. Branch `overhaul` at `d3ababd`.
+
+Input:
+
+- **The owner's ask:** "do a framerate pass". A higher and steadier frame rate in the arena during a run, with the lowest input delay. The owner plays on a Windows PC. Development is on an Apple M1 with 8 GB. Players use every kind of machine.
+- **The owner's answer on performance settings** (2026-12-06): "yes and do what else you think would help". This yes replaces the non-goal "render scale" in `docs/superpowers/specs/2026-12-03-display-settings-design.md:30`. FPS caps stay a non-goal (below).
+- **A frame map** by another agent (`.superpowers/backlog/2026-12-06-frame-map.md`, local, not in the repo). Every claim used here was checked against the code. "Where the frame map is wrong" lists the corrections.
+
+## Intent
+
+A player feels a dropped frame or a late frame before they can name it. Make the arena hold the display's refresh rate on more machines, with fewer long frames and no added delay:
+
+- Measure first, so each fix shows what it bought.
+- Remove the work the code already shows is wasted.
+- Let a player on a weak machine trade sharpness for frames.
+- Give players and the owner the numbers to see it.
+
+## Goals
+
+1. **In-app measurement.** For each run: average fps, 1% low, worst frame, dropped refreshes. With them on the debug overlay (backquote): script time, GPU time where the browser offers it, input rate, draw calls and triangles.
+2. **A probe.** Opt-in. It plays scripted runs on a production build and records, per scenario: script time per frame, draw calls, triangles, bytes allocated per frame, GC time and the longest task. Its first run, before any fix, is the baseline.
+3. **A look check.** Lossless stills of the arena before and after, compared pixel by pixel.
+4. **Fixes B1 to B9** (below).
+5. **Performance settings** in the display tab: render scale 100 / 75 / 50%, anti-aliasing on / off, fps counter off / on.
+6. **An opt-in `low latency` setting**, off by default, built last and on its own.
+
+## Non-goals
+
+- A desynchronized canvas by default. It tore on the owner's Windows PC and was removed on purpose (commit 2aa792f). D below is opt-in only.
+- Rendering in a worker or an OffscreenCanvas.
+- Changing the simulation tick, the scoring, the replay format or `RULES_VERSION`.
+- Any change a player can see in the arena with every setting at its default, beyond sub-pixel edge differences from sphere detail (B2).
+- FPS caps. The browser paces frames to the display; a cap below it only adds delay.
+- Skipping draws during a run when nothing moved. Steady work keeps the GPU clocked and the pacing even.
+- An audit of real 1 to 8 kHz mice. The probe drives the fake input; the owner's physical-mouse check stays open.
+- Regenerating the home stills.
+
+## Anti-goals (a failure even if it works)
+
+- A run's result depends on the frame rate or on any setting here.
+- A saved log changes after its run ended (B6).
+- A first hit stalls again because a new shader variant was not warmed (B1, B2).
+- The arena looks different with every setting at its default.
+- An input event waits for a frame before it reaches the simulation.
+- Test mode reachable in a deployed build (A3).
+
+## What is true today
+
+**Frame loop.**
+- One loop per session: `frame()` in `startTask` (`src/game/session.ts:405-452`), on `requestAnimationFrame`. It ignores the rAF timestamp and reads `performance.now()`.
+- Per frame: advance the run, `arena.setTargets(run.targets())` (always, `:430`), `arena.render(aim)`, then HUD text, written only when it changes.
+- Input and scoring run in the event handlers (`sink.move`, `sink.down`, `:353-393`). The frame draws the aim that exists when it starts.
+- The pause between playlist steps has its own loop. It draws an unchanged frame every rAF for 3 s (`src/game/playlist.ts:104-120`).
+
+**Measurement.** The debug overlay (`src/app/components/DebugOverlay.tsx`) shows the last frame's script time, an fps moving average (weight 0.1) and the input events of the last second. Nothing else measures frames.
+
+**Renderer** (`src/render/arena.ts`).
+- WebGL2, MSAA on, opaque, vsynced (`lowLatencyContext`, `:132-147`). Drawing buffer: CSS size × min(devicePixelRatio, 2) (`src/render/view.ts`).
+- 226 objects under the scene: 2 lights, 5 static meshes and line sets, the hidden turn-check marker, a group of 9 scenery boxes (9 draws), 100 target meshes and 100 outline hulls on one `SphereGeometry(1, 48, 32)` (2,976 triangles), and 8 hit rings.
+- Every object's local and world matrix is recomputed every frame, hidden ones included.
+- One draw per visible target and one more per visible hull. A clusters wave is 50 targets: about 50 draws and 148,800 triangles, twice that with outlines. Wave 3's targets (radius 0.09 at distance 14) are about 3 px in radius at 720p.
+- Hit rings are transparent and double-sided. three draws each in two passes and sets `material.needsUpdate` before each pass, so a live ring runs `getProgram` twice a frame: a new parameters object, a cache-key array and a key string each time (`node_modules/three/src/renderers/WebGLRenderer.js:2178-2188`, `:2221-2222`). A ring lives 120 ms after each hit.
+- `warm()` draws every material once into one scissored pixel on the first `setDisplay`. It fixed a measured 230 ms first-hit stall.
+
+**Allocation.**
+- Each session makes a `LogWriter` of duration × 10 kHz + 1,024 slots at 17 bytes a slot: 2.6 MB for 15 s, 10.2 MB for 60 s, 20.4 MB for clusters (its 120 s cap), 6.8 MB per finder block. A restart with R makes a new one. `finish()` copies the used part.
+- `getCoalescedEvents()` makes an array per input event.
+
+**Around the run.**
+- Pointer listeners stay attached from the first lock until the page unmounts. On the start and result screens every mouse move still reaches JavaScript at the polling rate.
+- A playlist analyses every step's log inside the run's final frame (`src/app/play/custom/[id]/CustomPlayClient.tsx:130-139`). Single drills already wait for the result's first paint (`src/app/play/[drill]/PlayClient.tsx:151-155`).
+- Every fresh start calls `arena.resize()`. three's `setSize` assigns `canvas.width` and `canvas.height` even when unchanged, which resets the drawing buffer (`WebGLRenderer.js:685-686`). `mountCrosshair` reads the computed style twice and rebuilds its SVG (`src/render/crosshair.ts:47`).
+
+## Where the frame map is wrong
+
+1. **Static matrices.** The map gives `matrixAutoUpdate = false` as the fix. On the static objects alone it saves nothing: the scene's own `matrixAutoUpdate` makes `updateMatrixWorld` pass `force` to every child, so every world matrix is still recomputed (`node_modules/three/src/core/Object3D.js:1186-1222`). The scene must be static too (B3).
+2. **"If WebGL2 is missing, three creates its own context."** three 0.187 supports WebGL2 only. Its own attempt asks for `webgl2` too, and fails.
+3. **"5–20 MB is zeroed at every start."** Large typed arrays most likely come from the OS as zero pages, filled on first touch. The cost then lands during the run, as page faults while the log fills, and as GC pressure from external memory. The fix (B6) is the same.
+4. **Hit rings (an omission).** A ring always faces the eye, so its back-face pass draws nothing. Today's two passes use the front-side and back-side shader variants. A single pass uses the double-sided variant, a program the warm-up must compile.
+
+## Design
+
+### A. Measure
+
+#### A1. Frame stats
+
+`FrameStats` (new, `src/game/frames.ts`) records one session's frames. Nothing it does per frame allocates.
+
+- `frame(ts)`: at the start of each loop callback, with the rAF timestamp. The interval since the previous frame goes into a histogram of 0.05 ms bins from 0 to 100 ms (2,000 bins), plus one bin for longer intervals. It also keeps the count, the sum and the longest.
+- `work(ms)`: at the end of the callback, with the callback's own time (`now() − begin`, as `frameMs` is today). It keeps the sum.
+- `reset()`: when a session opens.
+- `read(out)`: fills a `FrameReadout`, or answers false before the first interval. The histogram scan happens here, when the overlay polls (4 times a second), never per frame.
+
+| field | meaning |
+|---|---|
+| `frames` | intervals recorded |
+| `fps` | `1000 × frames / sum of intervals` |
+| `low1Fps` | `1000 / p99 interval`. A percentile is its bin's upper edge; in the overflow bin, the longest interval |
+| `worstMs` | the longest interval |
+| `refreshHz` | `1000 / p10 interval`: the display's own interval, estimated from the intervals |
+| `dropped` | for each interval of at least 1.5 display intervals, `round(interval / display interval) − 1` |
+| `scriptMs` | the mean callback time |
+
+rAF timestamps fall on vsync, so intervals sit near whole multiples of the refresh interval. The 10th percentile is that interval as long as one frame in ten is on time.
+
+**Ownership.**
+- The engine owns one (`Engine.frames`), passed to sessions as `TaskDeps.frames`.
+- A session resets it when it opens. So it holds the current run, or the last run once it ends. A playlist step is a session. The turn check's loop records into it too.
+- `Session.stats()`, `Playlist.stats()`, `FinderRunner.stats()`, `Running.stats()` and `SessionStats` are removed: nothing else reads them. So are the fps moving average and `frameMs` in `session.ts` and `src/app/check/turn.ts`.
+
+#### A2. Debug overlay
+
+The overlay polls `debugStats(engine, out)` every 250 ms, as now. Its rows, in order, labels and numbers only:
+
+`fps`, `1% low`, `worst ms`, `dropped`, `refresh hz`, `script ms`, `gpu ms`, `input hz`, `draws`, `tris`.
+
+- Dashes before the page's first run. After a run ends the overlay keeps that run's numbers until the next run starts, so a whole run can be read from the result screen.
+- `draws` and `tris`: the last render's `renderer.info.render.calls` and `.triangles`, through `Arena.drawInfo(out)`.
+- `gpu ms`: the render wrapped in a `TIME_ELAPSED_EXT` query, where `EXT_disjoint_timer_query_webgl2` exists.
+  - `GpuTimer` (new, `src/render/gpuTimer.ts`) reuses at most 4 queries. It reads a result once available, drops it if the GPU reported a disjoint, and answers the mean of the results since the last read.
+  - It runs only while read: each read keeps timing on for 1 s. So frames are timed only while the overlay is open.
+  - Without the extension (headless Chromium included) the row shows a dash.
+
+#### A3. The probe
+
+Opt-in: `npm run probe`. It is never part of `npm test` or the e2e suite.
+
+**How it runs.**
+- `playwright.probe.config.ts`: test dir `perf`, files `*.probe.ts`, 1 worker, Chromium, viewport 1280 × 720 at DPR 1, base URL on port 3100.
+- Its web server builds and serves production: `npx next build && npx next start -p 3100`, with `NEXT_PUBLIC_AIMVER_PROBE=1` and the three Supabase variables set empty, as `playwright.config.ts` sets them.
+- A probe build honours test mode (`?e2e=1`): the fake input, a fixed seed, length and countdown overrides, and the `__aimverArena` hooks.
+  - `readMode` passes `production` false when the build has `NEXT_PUBLIC_AIMVER_PROBE === '1'` (`honoursTestMode`, in `src/app/play/mode.ts`).
+  - Next inlines the variable at build time. A normal build compiles the check to "production", as today.
+- `next.config.mjs`, when the variable is `1`:
+  - `distDir` is `.next-probe`, so a probe build never sits where a real build does;
+  - `typescript.tsconfigPath` is `tsconfig.probe.json`, which already lists `.next-probe`'s types, so a probe build never rewrites `tsconfig.json`;
+  - the config throws if `NEXT_PUBLIC_SUPABASE_URL` is non-empty. A probe build is always keyless, so its simulated runs reach only that browser's local store.
+- `.gitignore` gains `.next-probe/` and `perf/results/`.
+
+**Input.**
+- Each scenario's script is built in Node from a mirror `Run` with the page's seed and the default settings, as `e2e/scripts.ts` builds its scripts: a move onto a target, then a click.
+- An in-page driver, on a 4 ms interval timer (not rAF), sends each event when its time comes, stamped with that time.
+- Between events it sends drift moves at 1 kHz, in pairs that cancel (+1 then −1 counts). The log then grows as a real mouse's does, and the aim at each click is the script's.
+- Settings: the defaults, stored before the page loads (as `withStart` does). The single-drill scenarios use start `countdown` with `cd=500`, so the clock starts at a known time after the session opens, as `playScript` assumes. The playlist scenarios keep `first shot`, the default: the pause between steps exists only there. The driver fires each step's first shot when the cue reads `shoot`.
+
+**Scenarios.** Each on a fresh page. Windows begin after 2 s of play.
+
+| name | what plays | what it shows |
+|---|---|---|
+| `gridshot` | gridshot, drift only, no clicks | the steady state |
+| `gridshot-hits` | gridshot, a hit every 60 ms | hit rings always live |
+| `clusters-w3` | clusters: waves 1 and 2 cleared at a hit every 40 ms, then wave 3 with drift only | 50 small targets |
+| `clusters-w3-outlines` | the same, outlines on | 50 targets and 50 hulls |
+| `playlist-pause` | `builtin-precision` with 10 s steps (`ms=10000`) and a 14 s pause (`cd=14000`) | the pause between steps |
+| `playlist-end` | `builtin-precision` at its real lengths (45 s steps, the default 3 s pause) | the final frame and the tasks after it, with real-sized logs |
+| `restarts` | clusters, restarted with R every 1.5 s | starts |
+
+**Metrics.** Two consecutive windows of 6 s, or the named moment.
+
+- **Window A**, a Chromium trace (`browser.startTracing`, categories `devtools.timeline`, `blink.user_timing` and `v8`), bounded by two `performance.mark` calls:
+  - `script p50`, `p99`, `max`: the durations of `FireAnimationFrame` events on the page's main thread, in ms;
+  - `frames`: how many there were;
+  - `GC ms`: the summed duration of the window's GC events (`MinorGC`, `MajorGC`);
+  - `longest task ms`: the longest `RunTask` on the main thread.
+- **Window B**, the CDP sampling heap profiler (`HeapProfiler.startSampling`, `samplingInterval` 1024, objects collected by minor and major GC included):
+  - `B/frame`: the profile's summed `selfSize`, divided by the frames in the window. The probe counts those frames with its own rAF callback, run only in window B. Window B is not traced, so that callback never enters the script numbers.
+- **Throughout**, every 50 ms into preallocated arrays: `calls` and `triangles` from `__aimverArena.draws` (new, filled after each render; `drawn` keeps its shape, so the e2e equality checks hold), and `drawn.popsVisible`. `draws` and `tris` are the medians while no ring is live; `draws, ring live` is the maximum while one is.
+- `playlist-pause`: both windows lie in the pause, after 2 s of it. `playlist-end`: window A runs from 4 s before the final frame to 2 s after it; `script max` is the final frame and `longest task` covers the tasks after it; it has no window B (B/frame `—`). `restarts`: window A covers 8 restarts and window B 8 more.
+- Each scenario runs 3 times (`PROBE_REPEAT`, default 3). The table shows each metric's median. `PROBE_ONLY` names a subset. `PROBE_BASE` names earlier labels; the table then shows each cell as before → after.
+- Output: a markdown table on stdout, and the raw numbers in `perf/results/<PROBE_LABEL>.json`.
+
+**What it cannot see.** Headless Chromium draws with SwiftShader, on the CPU. The probe measures the CPU side (script time, allocation, GC, long tasks) and the draw load (draws, triangles). It does not measure GPU fill, the real frame rate or the input-to-photon delay. Those come from the overlay on a real machine: the owner reads them on the Windows PC ("How success is judged").
+
+#### A4. Look check
+
+`scripts/look.mts`, run by Node as `scripts/stills.mts` is, importing no module of the app. `npm run look -- capture <dir>` and `npm run look -- compare <before> <after>`.
+
+- **Capture.**
+  - It starts `next dev` on port 3100, or uses `LOOK_URL`.
+  - It opens `/dev/still/<name>?look=<look>` for the 7 still names × 3 looks: `default`; `outlined` (outline on); `flat` (flat shading).
+  - It saves `canvas.toDataURL('image/png')` from a new `window.__aimverStillPng()`.
+  - A second set adds `&detail=full`, which pins every sphere at today's 48 × 32 (B2).
+- **Compare.** It loads each pair in a blank Chromium page. It counts the pixels whose largest channel difference is over 8 (of 255), records the largest difference, and writes a diff image: changed pixels red over a dimmed copy.
+- **Gates.**
+  - The `detail=full` set: at most 0.05% of a still's pixels change (115 of 640 × 360). Instancing moves the transform maths to the GPU in 32-bit floats, which can flip an MSAA sample on an edge. More than that is a bug.
+  - The default set has no number. The reviewer views each before, after and diff image; changed pixels may lie only on target and hull edges. B2's error bound is proven by unit tests.
+- Captures live in `.superpowers/look/<label>/` (gitignored). `npm run stills` is not run, and the home stills are not regenerated.
+
+#### A5. Baseline
+
+The probe and the look capture run on the commit before any fix. The numbers replace the dashes in the baseline table ("How success is judged").
+
+### B. Fixes
+
+Each removes work the code shows is wasted. Each stays unless the probe shows it made a number worse. The relevant scenarios run after each fix, and the numbers go in the per-fix table under "How success is judged".
+
+**B1. Hit rings in one pass.**
+- `forceSinglePass: true` on each ring material. In three 0.187 it skips the two-pass branch in `prepareMaterial` and `renderObject` (`WebGLRenderer.js:1368`, `:2178`). So no `needsUpdate`, no version bump, no `getProgram`, and one draw.
+- The pixels are the same: the ring faces the eye, so the back pass drew nothing, and the ring is unlit.
+- The ring now uses the double-sided program. `warm()` draws the real materials, so it compiles that one.
+- Expected: `gridshot-hits` B/frame falls to `gridshot`'s; draws fall by one per live ring.
+
+**B2. Targets instanced, with sphere detail that fits the screen.**
+- **Levels.** Six spheres, by width segments N = 8, 12, 16, 24, 32, 48, with height segments round(2N/3) = 5, 8, 11, 16, 21, 32. Triangles: 64, 168, 320, 720, 1,280 and 2,976. The last is today's sphere; no target gets more.
+- **A target's level** is the coarsest whose silhouette is within 0.5 drawing-buffer pixels of a true sphere anywhere on the screen:
+  - projected radius `R = (r / √(d² − r²)) / tan(vfov / 2) × bufferHeight / 2`, with d the distance from the eye (R is unbounded when d ≤ r);
+  - edge stretch `k = 1 + tan²θ`, where `tanθ = tan(vfov / 2) × √(1 + aspect²)`. A flat projection draws a sphere at the frame's corner up to k times larger than at the centre;
+  - face angle `γ(N) = √((π / N)² + (π / (2h))²)`, with h the level's height segments. The sphere's vertices lie on the true sphere, so the mesh's worst gap from it is at the centre of a face triangle, `R × (1 − cos γ)` in pixels. γ is that triangle's angular circumradius;
+  - the level is the smallest N with `R × k × (1 − cos γ(N)) ≤ 0.5`, else 48.
+  - With outlines on, R is the hull's, and a target and its hull share the level.
+  - The level depends on the target, the fov and the buffer size, never the aim. A shrinking target may change level; the change is under half a pixel.
+- **Draws.**
+  - Per level, one `InstancedMesh` for targets and one for hulls, each with room for 100 (today's pool).
+  - Both have `frustumCulled = false`: their cached bounding sphere would go stale as targets move.
+  - A target's instance matrix is its position and uniform scale r. A hull's scale is its outline scale.
+  - Only levels in use draw (`visible = count > 0`). At default settings every drill has one level at a time: one draw for all targets, one for all hulls.
+- **Examples** at 1280 × 720 and a 103° fov (k = 3.08):
+  - clusters wave 3 (R 3.3 px) takes N = 16: 16,000 triangles for the wave, from 148,800;
+  - with outlines (hull R about 5.6 px) both take N = 24: 72,000, from 297,600. N = 16 misses the bound by under 1%;
+  - gridshot takes N = 32 at 720p (R 21 px) and keeps 48 at 1080p (R 32 px).
+- **Warm-up.** `warm()` draws every level with the lit material, then every level with the flat material (two scissored renders), with every hull level and a ring in the first. No level or variant compiles mid-run.
+- `ArenaDrawn` keeps its meaning: visible targets and hulls are instance counts.
+- `ArenaHooks.fullDetail` (a test hook) pins every sphere at 48, for the look check.
+
+**B3. A static scene.**
+- `matrixAutoUpdate = false` on the scene and on every object under it. Each calls `updateMatrix()` once, where it is placed. The camera is not under the scene and keeps updating.
+- The instanced meshes stay at the origin. A hit ring updates its matrix when it is claimed, and each frame while it is live.
+- After B2 the scene holds about 30 objects, and none recomputes a matrix unless it moved.
+
+**B4. Unchanged targets cost nothing.**
+- `setTargets` compares each target's x, y, z and r, and the count, with what it last wrote.
+- When nothing changed, and no resize, fov change or outline change came since, it writes nothing and uploads nothing.
+- Otherwise it rewrites the instance matrices and uploads only the used range.
+- A moving or shrinking target writes every frame (tracking). Still targets write only after a hit.
+
+**B5. Scenery in two draws.** The 9 boxes are translated into place and merged into one geometry per material, pillars and low blocks (`mergeGeometries` from `three/addons/utils/BufferGeometryUtils.js`). Two draws instead of nine, with the same vertices, normals and flat shading.
+
+**B6. Log buffers reused.**
+- `LogPool` (new, in `src/sim/log.ts`) lends one set of the four arrays to one writer at a time. It keeps the largest set it has been given. `LOG_POOL` is the page's shared pool.
+- `LogWriter` takes an optional pool. With one, it borrows arrays of at least its capacity. If the pool's set is lent, it allocates its own, as today.
+- `finish()` copies the used part (`slice`, as now), then gives the arrays back. A saved log never shares memory with the pool.
+- `release()` gives the arrays back without a log, for an aborted session (R, Esc, a lost lock). Later writes to that writer are ignored. `startTask` calls it on abort and on lock loss.
+- Sessions and finder blocks use `LOG_POOL`. Every other writer (replays, scripts, tests) keeps its own arrays.
+- Cost: the largest log so far (20.4 MB after a clusters run) stays allocated for the page's life instead of becoming garbage.
+
+**B7. Playlist end and pause.**
+- **Analysis.** It waits for the result's first paint, then runs one step per task. Each step's row is updated as its analysis lands. It stops if another run has started. Until then a row shows no graph, as a failed analysis already does.
+- **Pause.** It draws its first frame, then draws only when `arena.needsRender()` says the next frame would differ: something changed since the last render (targets, display, size, fov, marker), or a hit ring is live. So a fullscreen toggle during the pause, or the last hit's ring, still draws.
+- `afterNextPaint` moves from `PlayClient.tsx` into a new `src/app/play/paint.ts`, shared by both play pages, with `eachTask` for the one-step-per-task loop.
+
+**B8. Mouse listeners only while locked.**
+- `lock()` attaches the move and click listeners. They are removed when the lock goes: a lock change to none, the page hidden, `unlock()`, or a refused lock. A lock change to none while a `lock()` is pending is a stale event from the old lock and removes nothing. They return when a lock change reports the locked element again.
+- The lock-change and visibility listeners stay from the first lock until `dispose`. A playlist pause and the lost-lock callbacks need them.
+- They follow the lock, not the sink: Chromium sends raw updates only to a page with a listener, so the listener is attached when the lock is asked for, as today.
+- On the start and result screens a mouse move no longer runs JavaScript or makes garbage that a later GC, perhaps mid-run, must collect.
+
+**B9. Fresh start.**
+- `resize()` calls `setSize` only when the drawing-buffer size changed, and updates the camera only when the aspect changed.
+- `mountCrosshair` reads an element's computed position once for that element's life, and does nothing when the element already shows the same settings.
+
+**Dropped candidates:** none of the nine. Considered and left as they are:
+- `getCoalescedEvents()`'s array per event: the API makes it, and skipping the call loses samples.
+- three's object sorting: a few items after B2, and the order can change the blending of overlapping rings.
+- The turn check's loop: it is not a run.
+
+### C. Performance settings
+
+**Shape.** `Settings.display.performance = { renderScale: 100 | 75 | 50; antialias: boolean; fpsCounter: boolean }`. Default `{ renderScale: 100, antialias: true, fpsCounter: false }`, so nothing changes for a player who touches nothing. Repaired like the rest: any other `renderScale` is 100, a non-boolean takes its default, and settings without the key load with the defaults.
+
+**Store and sync.** Carried as every display setting is:
+- in the one settings object, saved by `updateSettings`;
+- synced as the `settings` doc. The doc is the whole object, with no schema, and it is repaired on the way in (`replaceSettings`);
+- reset with the rest by the display tab's `reset`.
+
+An app from before this pass rebuilds the display settings without `performance` when it saves. A player on both then gets the defaults back here: the safe direction.
+
+**Display tab.** A `performance` group after `map`, with the tab's `Options` buttons:
+
+```
+performance
+  render scale   100% · 75% · 50%
+  anti-aliasing  on · off
+  fps counter    off · on
+```
+
+Test ids follow the tab's rule: `display-render-scale-100%`, `display-anti-aliasing-off`, `display-fps-counter-on`, and so on.
+
+**Render scale.**
+- The drawing buffer is CSS size × min(DPR, 2) × scale. The canvas still fills the screen; the browser scales the image up.
+- `ResolvedDisplay.renderScale` is 1, 0.75 or 0.5. `setDisplay` resizes when it changes.
+- It applies at page load and at each run start (both call `setDisplay`), and live in the preview.
+- Sphere detail (B2) follows the buffer, so a smaller scale also draws fewer triangles.
+
+**Anti-aliasing.**
+- MSAA is fixed when a WebGL context is made, so a change needs a new canvas and context.
+- A play page makes its arena when it opens, with the setting as it is then. So the setting applies when a play page opens, which going from settings to a drill does. A change made in another tab applies when the play page is next opened.
+- The preview is remade when it changes (keyed on it), so it shows at once. The page still holds one context: the old one is released before the new one is made.
+- `createArena(canvas, hooks, { antialias })`. `lowLatencyContext(canvas, { antialias })`, and the `WebGLRenderer` is given the same value.
+
+**Fps counter.**
+- When on: `fps 143` at the bottom right of the stage during a run, in the HUD's halo. Empty otherwise.
+- `FrameStats` writes it inside the session's own frame. Every 500 ms it counts the frames since the last update and writes the text only if the number changed, from strings made once (`fps 0` to `fps 999`). No timer, no React, no allocation per frame.
+- It is cleared when the session stops. The element sits in `Stage`. `lockForRun` gives it to `Engine.frames` when the setting is on, else gives none.
+
+### D. Opt-in low latency (last, separate)
+
+`Settings.display.performance.lowLatency: boolean`, default false. A `low latency` row, `off · on`, at the end of the performance group.
+
+- **On:** the play pages ask for `desynchronized: true`. Where the browser grants it, frames reach the screen without waiting for the compositor: about a frame less delay, with tearing. It applies when a play page opens. The preview ignores it.
+- **Off** asks for exactly today's attributes. `lowLatencyContext`'s existing test holds for the default.
+- The overlay gains a `desync` row, `on` or `off`, from `getContextAttributes().desynchronized`, so the owner can see whether the browser granted it.
+- **The owner's check on the Windows PC,** before this setting is kept (recorded in As built):
+  1. With it on, `desync` reads `on`. If it reads `off`, the browser ignored it, and the setting is removed.
+  2. Turning fast in gridshot, in fullscreen (F) and windowed: how much tearing shows, and whether the image ever flickers, goes black or stutters.
+  3. After alt-tab away and back, and after a fullscreen toggle: the arena draws normally.
+  4. Fps, 1% low and dropped on the overlay, on and off, over a 60 s gridshot run.
+  5. Whether it feels faster. The owner decides to keep the setting or remove it.
+
+## Calls made
+
+1. **Frame intervals go into a histogram** of 0.05 ms bins up to 100 ms, with percentiles worked out at read time. Fixed memory for any run length, nothing allocated per frame.
+2. **1% low is 1000 divided by the 99th-percentile interval.** It is the common benchmark meaning, and a single number.
+3. **The display interval is the 10th-percentile interval, and a drop is each refresh an interval skipped** (`round(interval / refresh) − 1`, from 1.5 refreshes). rAF timestamps fall on vsync.
+4. **Stats cover the whole session, free aim and countdown included.** A start hitch is felt while aiming.
+5. **The engine owns the recorder, and the overlay keeps the last run's numbers after it ends.** A whole run can then be read from the result screen.
+6. **`stats()` and `SessionStats` are removed.** Nothing else reads them once the overlay reads the engine.
+7. **`script ms` is the run's mean, not the last frame's.** A last-frame value polled four times a second is noise.
+8. **GPU time on the overlay** (a further measure). It tells a GPU-bound machine from one that is not, and runs only while the overlay reads it. If wrong: a dash where the extension is missing, or a mean skewed by coarse timer precision; nothing else depends on it.
+9. **The probe turns on test mode in a production build through a build-time variable,** in its own `distDir`, refusing Supabase keys. Only test mode can script runs with known seeds.
+10. **Script time comes from the trace's `FireAnimationFrame`, not the app's own timer.** It is independent of the code under test, and the same trace gives GC time and long tasks.
+11. **Bytes per frame come from the sampling heap profiler, with collected objects included.** Short-lived garbage counts.
+12. **The probe runs at 1280 × 720, DPR 1, each scenario 3 times, reporting medians.** Sphere detail depends on the buffer size, so the size is fixed and stated.
+13. **Seven scenarios,** adding playlist pause, playlist end and restarts to the brief's three, so B6, B7 and B9 are measured too (a further measure). If wrong: a longer probe run, nothing else.
+14. **The look check is lossless PNGs:** an exact gate with sphere detail pinned, and a reviewer's eye for sphere detail. A pixel count cannot tell a sub-pixel edge shift from a real change.
+15. **The sphere detail rule:** at most 0.5 drawing-buffer pixels between the mesh and a true sphere anywhere on screen, measured at a face triangle's centre (not an edge's midpoint, which is 1.5 times smaller) and with corner stretch, six levels, never above today's 48 × 32. Sub-pixel by construction; levels change only when targets, fov or size do.
+16. **One instanced mesh per level in use, not one for all targets.** Sizes can differ in a run (the finder, shrinking targets); at default settings it is one draw.
+17. **Instanced meshes are not frustum-culled.** A stale bounding sphere would hide targets; the GPU clips off-screen ones.
+18. **`forceSinglePass` rather than `FrontSide` for the rings.** It keeps today's double-sided semantics and is the documented switch.
+19. **The scene itself is static** (map correction 1).
+20. **`setTargets` compares values instead of reading a version from the simulation.** The simulation stays untouched.
+21. **`LogPool` lends one set at a time and falls back to fresh arrays.** Two live writers can never share arrays; the cost is one set kept for the page's life.
+22. **The playlist analyses one step per task after the first paint.** One long task would stall the result's count-up.
+23. **The pause draws through `arena.needsRender()`.** A resize or a live ring during the pause still draws.
+24. **Listeners follow the lock, not the sink** (B8).
+25. **The crosshair skips an identical remount** (a further measure). It removes the SVG rebuild as well as the style reads. If wrong: a stale crosshair after a change; it compares the whole crosshair settings, and its test covers a change.
+26. **Performance settings sync with the account, like every other display setting,** as the brief for this pass directed. The alternative was a per-browser key, as the site's mode and themes have (`src/app/mode.ts`). If wrong: a player with two machines carries one machine's render scale to the other; the fix is moving the keys to a per-browser key.
+27. **Render scale multiplies after the DPR cap, and applies at page load and each run start.** The same place resize already runs.
+28. **Anti-aliasing applies when a play page opens.** A context's MSAA cannot change; remaking the play page's engine mid-page would tear down input and sound.
+29. **The display tab's `reset` resets the performance settings too.** They sit in the display settings.
+30. **The fps counter updates every 500 ms inside the session's frame and clears when the session stops.** Readable, with no timer and no allocation.
+31. **FPS caps stay a non-goal.** A cap below the display only adds delay.
+32. **Low latency is an opt-in last task, with a `desync` overlay row** (a further measure). It is the browser's only lever on presentation delay. If wrong: a player who turns it on sees tearing, or nothing changes; the default is today's context.
+33. **The probe runs after each fix,** on the scenarios that fix touches. A regression is found at its own task.
+
+## Left to the builder
+
+- Private helper names and internal shapes not named in the plan's Interfaces blocks.
+- The probe's script details within the scenario table: drift pattern, the target order, the exact wave-clearing schedule.
+- The trace parsing details, within the event names above. If the installed Chromium names GC events differently, use its names and say so in As built.
+- The diff image's styling and the look tool's console output.
+- The fps counter's exact offsets and font size, within "bottom right, HUD halo".
+- Code comments, as long as they are true.
+
+## How success is judged
+
+**1. The probe tables.** Viewport 1280 × 720, DPR 1, medians of 3 runs. The baseline table is filled by the baseline task, before any fix; the after table by the full check, after B1 to B9.
+
+Baseline (commit: —):
+
+| scenario | frames | script p50 ms | script p99 ms | script max ms | draws | draws, ring live | tris | B/frame | GC ms | longest task ms |
+|---|---|---|---|---|---|---|---|---|---|---|
+| gridshot | — | — | — | — | — | — | — | — | — | — |
+| gridshot-hits | — | — | — | — | — | — | — | — | — | — |
+| clusters-w3 | — | — | — | — | — | — | — | — | — | — |
+| clusters-w3-outlines | — | — | — | — | — | — | — | — | — | — |
+| playlist-pause | — | — | — | — | — | — | — | — | — | — |
+| playlist-end | — | — | — | — | — | — | — | — | — | — |
+| restarts | — | — | — | — | — | — | — | — | — | — |
+
+After (commit: —): the same columns.
+
+What the after table should show, from the code:
+- `clusters-w3`: tris about 16,000 plus the static scene, from about 148,800 plus the same; draws down by 56 (49 target draws and 7 scenery draws).
+- `clusters-w3-outlines`: tris about 72,000 plus the static scene; one more draw than `clusters-w3`.
+- `gridshot-hits`: B/frame near `gridshot`'s; `draws, ring live` one per live ring above `draws`, not two.
+- `playlist-pause`: script p50 near zero (no draw).
+- `playlist-end`: script max down by the analysis time; the longest task no longer holds every step's analysis.
+- `restarts`: GC ms down; no new log arrays after the first clusters start.
+
+**2. Per fix.** Each fix task adds its row here: the probe scenarios it ran (`PROBE_ONLY`) and the metrics that moved, median before → after, against the latest earlier run of each scenario (`PROBE_BASE`).
+
+| fix | commit | scenarios | what moved | look check |
+|---|---|---|---|---|
+
+**3. The look check.** The `detail=full` set passes its gate for every still and look. The reviewer has viewed the default set's diffs. Both results, with counts, go in As built.
+
+**4. The suites.** `tsc`, lint, vitest and the full Playwright suite are green. `npm run build` succeeds.
+
+**5. The owner, by hand, on the Windows PC.** The controller arranges a build of the baseline commit and one of the final commit; the builder deploys nothing.
+1. Debug overlay on (backquote). For each build: gridshot 60 s; clusters at default display; clusters with outlines on. At each run's end, from the result screen, note fps, 1% low, worst ms, dropped, refresh hz, script ms, gpu ms, draws and tris.
+2. The original arena bar (`docs/superpowers/specs/2026-11-30-arena-and-drills-design.md:236-240`): no dropped frames over a 60 s gridshot run at the display's refresh rate, and script ms within about 4 ms.
+3. On the final build: render scale 75% and 50%, and anti-aliasing off, on clusters with outlines. Note fps, 1% low and dropped, and how it looks.
+4. The fps counter on: it reads near the overlay's fps, shows only during a run, and the run feels the same.
+5. Anything that feels worse than the baseline build.
+6. D's own check, if D is built.
+
+## As built
+
+Filled in by the builder: Task 15 of the plan, and Task 16's owner check.
