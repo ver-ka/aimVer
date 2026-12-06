@@ -247,3 +247,120 @@ Each option shows its name and a swatch strip: `--bg`, `--fg`, `--blue`, `--red`
   - every theme renders home, settings, leaderboards and the finder with no contrast failure;
   - the pre-paint theme does not flash.
 - The full suite, the build, the `.next/static` greps (no secret key) and the production 404s, as before.
+
+## As built
+
+What shipped where it differs from or adds to the sections above. Decision numbers are the plan's.
+
+### Deviations and additions
+
+- **Decision 1, percentiles.** `topPercent` is replaced by `percentileOf(rank, total)` = `max(1, ceil(100 × rank / total))`, integer first, null under 20 players. `percentileOf(1, 20)` is 5, with no rank-1 special case.
+- **The 50% cap stays.** `topLabel` still shows nothing past 50%: rank 15 of 20 shows `#15` only. The spec does not revoke the old cap.
+- **Decision 2, all-time only.** The pinned row shows a percentile for the `all` period only. Before, it showed the open period's.
+- **Decision 5, seasons read.** `GET /api/seasons` proxies `season_podiums()` with the publishable key. Cache: `public, max-age=0, s-maxage=3600`, no stale-while-revalidate, so a ban clears within the hour. It is the one public read the CDN caches.
+- **Decision 9, season lines.** A profile line reads `dec 2026 · gridshot 60 s · #1`, using the app's board label.
+- **Decision 10, converter prefill.**
+  - An unknown or missing `game` reads Valorant.
+  - With stored settings and no parameters, the page also fills the in-game sens from the player's cm/360, not game and dpi alone.
+  - The URL stays `/convert` until the player types.
+- **Decision 11, converter image.** It is a route handler, `/convert/image`, because an `opengraph-image` file gets no search params. The canonical URL is `/convert`.
+- **Decision 12, share cards.** The run and converter cards draw from `ICE`, a TS constant a unit test holds equal to the ice block. The profile card keeps its One Dark look.
+- **Decision 13, avatar on the run card.**
+  - It is fetched and inlined by the server: https or the fake's `data:`, PNG, JPEG or WebP, at most 256 KiB, within 2 s.
+  - A pixel limit was added: over 1024 px a side is refused and the initial is shown. Only PNG, JPEG (SOF0 and SOF2) and WebP headers are read.
+  - Bytes and time alone do not bound decode cost.
+- **Decision 14, theme pickers.** `.opt` radio cards, test ids `display-dark-theme-*` and `display-light-theme-*`. Swatch strips carry `data-theme`.
+- **Decision 15, podium colours.** "Distinct" means a CIE76 ΔE of at least 15 for each pair of `--yellow`, `--silver` and `--orange`. Closest pairs: ice 16.1, frost 18.0.
+- **Decision 16, convert card.** No still. Colour `var(--cyan)`. The tools grid is three columns.
+- **Decision 19, profile percentile.** The header placement and each best cell show `top n%` beside `#rank` (`.pf-pct`). Cells without one keep even row heights: 80 px at 1440, 71 px at 390.
+- **Decision 20, month replays.** A `this month` row whose run is neither an all-time nor a this-week best has no log, so no replay. The daily cleanup is not widened.
+- **16 tokens, not 17.** The palette has 16 colour tokens plus `color-scheme`. The spec's "17 variables" counted the scheme.
+- **P11, share frame.** `src/app/og/frame.tsx`, `ice.tsx` and `parts.ts` hold the palette-parameterised frame, wordmark, drill-colour and podium maps. The profile card's look is unchanged. A third drill-colour copy remains in `src/app/u/parts/Banner.tsx`.
+
+### Palette values
+
+| theme | side | `--bg` | `--bg2` | `--bg3` | `--fg` | `--blue` | `--yellow` | `--edge` |
+|---|---|---|---|---|---|---|---|---|
+| ice (aimVer dark) | dark | #1b2230 | #151b27 | #222b3b | #a9bad0 | #5cc2ff | #e5c07b | #647797 |
+| ember | dark | #251e1a | #1e1815 | #2e2621 | #d2c0ad | #7fb8e6 | #f0c36b | #8a7462 |
+| moss | dark | #18231e | #121c17 | #1f2c26 | #b5cabc | #6cc0ea | #e6c879 | #688a78 |
+| dusk | dark | #201b2e | #1a1626 | #29233a | #c6bce0 | #82b6ff | #ecc77f | #7e72a3 |
+| graphite | dark | #1f2022 | #18191b | #28292c | #c1c3c7 | #6db6f2 | #e4c47f | #76797e |
+| frost (aimVer light) | light | #eef3f8 | #e3eaf2 | #f7fafd | #3b4b63 | #1a6ab2 | #846212 | #73869b |
+| paper | light | #f5f0e7 | #ebe4d7 | #fbf8f2 | #4c4438 | #295f9c | #7f600e | #8c7f6b |
+| mint | light | #edf6f2 | #e0eee7 | #f7fcfa | #35514a | #1b67a6 | #7f6316 | #6d8b7f |
+
+Each holds text at 4.5:1 and `--edge` at 3:1 on `--bg`, `--bg2` and `--bg3`. The other tokens are in `src/app/globals.css`.
+
+### The owner's palette button
+
+- **Footer button.** A palette icon and the theme's name, at the footer's left. Its panel lists the dark themes, then the light.
+- **Mode.** A pick from the button sets the theme and that side's mode, so a press always shows the theme pressed. The settings pickers change only their side's pick.
+- **Names.** Ice reads "aimVer dark" and frost "aimVer light" in the button and the settings pickers. Keys, storage and `data-theme` keep the plain names.
+- **Outside press.** It closes the panel and does not move focus. Escape alone returns focus to the button.
+- **Hydration.** `.theme-ph` and the button are both 14 px high, so the footer does not grow when the button hydrates.
+
+### Task 10, performance (owner: "optimize ... both")
+
+Local, `next start`, three runs each, no backend. Baseline `1ffd7cd`, after `af38ae0`.
+
+| fix | measure | before | after |
+|---|---|---|---|
+| A1 play start screen | FCP, no throttle, cold | 332 ms | 128 ms |
+| A1 | Suspense client-render boundaries in the HTML | 1 | 0 |
+| A2 three.js on the display tab only | settings first-load JS, brotli | 319,506 B | 209,414 B |
+| A2 | `/privacy` cold wire | 407.3 KB | 267.7 KB |
+| A3 profile reads | all data in, median, 150 ms per read | 1061 ms | 416 ms (741 ms if the last board differs) |
+| A3 | read waves | 3 | 1 (2) |
+| A4 static play and leaderboards | `/` and `/leaderboards` RSC prefetches hitting functions | 11 and 9 | 0 and 0 |
+| A4 | `/play/nope` | 200 | 404 |
+| A8 cache | `/sfx`, `/flags`, icons | `max-age=0` | `max-age=604800, stale-while-revalidate=86400` |
+| A9 wordmark font | wire | 14.5 KB | 1.5 KB |
+| B1 sound at idle | first start's click task | 130 to 195 ms | under 7 ms |
+| B4 analysis after paint | tasks over 8 ms near the end | 23.6 to 41.8 ms | 19.4 to 21.0 ms |
+
+- **Play first-load JS rose,** 204,271 to 328,490 B brotli, by design: three.js is listed with the page, not fetched after it.
+- **Avatars and flags** are sized and lazy. The Discord size is 64 for the board's 20 px.
+- **Deferred:** A3 part 3 (replace supabase-js public reads, about 70 KB JS and CDN-cached reads), A5, A6, B2 (InstancedMesh), B3 (render-scale setting), A10.
+
+### Task 11, ranking fixes (owner's bug report, 2026-12-06)
+
+- **Hold rule.** A run far over the top is held only on a board of 20 or more counted players (`holdsOverTop`, `PERCENTILE_MIN_TOTAL`). Inhuman checks are unchanged. `boardTop` replaces `topScore` in the store. The accounts spec's "Plausibility hold" line carries the owner's amendment.
+- **Ticket wait.** A ranked start waits up to 2 s (`TICKET_WAIT_MS`) for its board's ticket, and on a cold load for the account in the same 2 s. The stage shows the cue `ranking…`. A ticket in the pool starts at once.
+- **`unranked`.** Every unverified run reads `unranked` on the result's board line, where it read `-`. An unverified run is on no board, and `-` read as missing data.
+- **Seasons labels.** `.ss-board` labels keep to their column at every width, by a subgrid.
+- **Live data fix, 2026-12-06.** The owner's 4 held gridshot-15 runs were cleared by hand, with the owner's go.
+
+### Seasons
+
+- **Controls row.** Two flex rows. At 820 px and below `past seasons` sits beside the length switch.
+- **Cost.** `season_podiums()` costs 13 board reads more per finished month. Anon can call it directly, past the 1 h CDN cache. Revisit when `season_podiums_at` passes 500 ms on the live project, or after 24 finished months.
+- **A finished month can still change** for up to 2 h after it ends, within the ticket window.
+
+### Final screens pass
+
+- Shot at 1440 and 390 in ice and frost: `/convert` linked and bad, past seasons empty and filled, a profile with seasons, the result with `share`, settings display with the pickers, home. Also home at 1024, home and past seasons in ember and paper with the palette closed and open, the `ranking…` cue and an `unranked` result.
+- **One fix:** the start cue overlapped the HUD's time at 390. Under 520 px it drops 44 px, clear of the numbers (`.start-cue-box`; e2e "the start cue clears the HUD").
+- **Checked, no change:** `.tools` at 821 to 1101 px (no overflow, cards even), profile best rows (even), `.theme-ph` against the button (14 px both).
+- **Left as is:** at 390 a season board's places wrap by what fits, two on a line for some boards and one for others. Nothing clips. Stacking them is a design call.
+
+### Final checks (2026-12-06)
+
+- **Suite.** vitest 2838 passed. Playwright, headless, 2 workers: 328 passed, 118 skipped, 2 failed. Both failures passed twice on their own: `profile.spec` "a malformed handle..." and `settings.spec` "at 1440 every settings tab...". Both failed within 1.3 s of starting, which reads as a cold dev-server race.
+- **Build.** Succeeds. `grep -rl SUPABASE_SECRET_KEY .next/static` prints nothing. `grep -rl sb_secret_` prints one chunk: supabase-js's own prefix check (`startsWith("sb_secret_")`), not a key. No `sb_secret_` followed by key characters appears.
+- **Production, `next start -p 3100`.** `/dev/still/gridshot` and `/dev/replay` 404. `/convert?game=cs2&sens=1.2&dpi=400` 200 with `86.6`. `/leaderboards/seasons` 200, titled `past seasons · aimVer`. `/leaderboards/gridshot/15` 200, titled `leaderboard · aimVer`. All 19 board paths 200. `/play/nope` 404.
+
+### Deploy gates, in order
+
+1. **Audit the live policies,** as before: `storage.objects` scoped per bucket, and the public functions' grants match 000002 to 000013. Also read the live `board_ranked` (`pg_get_functiondef`) and its grants. It must equal the repo's definition before 000014, with no execute for anon or authenticated, because 000014 uses `create or replace`.
+2. **Push `20261204000014_seasons.sql`** (the controller, after review). The migration goes first: the new app's `/api/seasons` calls `season_podiums`, and the old app runs unchanged on the new database because `board_ranked` keeps its signature and answers.
+3. **Run the live checks** with `npm run live` (owner-authorised): the contract's seasons case through `/api/seasons`. Also `select * from season_podiums()` as anon.
+4. **Deploy** to the Netlify test site from a clean scratch copy with `deploy --build`, then fetch a `/_next/static` asset.
+5. **Post-deploy checks:**
+   - `curl -I /api/seasons` twice: `s-maxage=3600` is honoured and the second answer comes from the cache.
+   - The `/public` files return the week-long cache headers.
+   - The run share card is served for a real run, once with a real provider avatar and once with a storage avatar.
+   - Home page LCP is rechecked over HTTP/2. Locally, under throttling, it measured 252 to 292 ms.
+   - A ranked start on a drill not played this session waits, then ranks.
+
+These gates are recorded here, not run.
