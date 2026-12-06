@@ -11,20 +11,20 @@ export default function PrivacyPage() {
   return (
     <main className="page pv" data-testid="privacy">
       <h1 className="pv-title">privacy</h1>
-      <p className="pv-date">last updated 2026-12-05</p>
+      <p className="pv-date">last updated 2026-12-06</p>
 
       <section>
         <h2>signed out</h2>
         <p>
-          aimver works without an account. Your runs, history, settings, custom presets and finder results stay in this browser (in
-          IndexedDB and localStorage). None of your runs, settings or results are sent to aimver while you are signed out.
+          aimVer works without an account. Your runs, history, settings, custom presets and finder results stay in this browser (in
+          IndexedDB and localStorage). None of your runs, settings or results are sent to aimVer while you are signed out.
         </p>
       </section>
 
       <section>
         <h2>signed in</h2>
         <p>
-          You can sign in with Discord, Google or X, through Supabase Auth. Once you have a handle, aimver stores this for your
+          You can sign in with Discord, Google or X, through Supabase Auth. Once you have a handle, aimVer stores this for your
           account:
         </p>
         <ul>
@@ -58,7 +58,8 @@ export default function PrivacyPage() {
           <li>how many runs you have, your time played, your drills played, and how many runs you played on each day;</li>
           <li>
             your ranked runs that count, with their scores, and the input logs of those that are stored, which anyone can replay. A
-            run&apos;s mouse, dpi and game show only while your setup card is shown;
+            run&apos;s mouse and game show only while your setup card is shown. The replay of a ranked run is public and carries its
+            sensitivity (cm/360 and degrees per count), from which your dpi can be worked out;
           </li>
           <li>the boards your ranked runs appear on.</li>
         </ul>
@@ -71,15 +72,15 @@ export default function PrivacyPage() {
       <section>
         <h2>email</h2>
         <p>
-          Your sign-in provider passes an email address to Supabase Auth, which keeps it with your login. aimver never reads, shows or
-          uses it. It appears on no page and in no response aimver sends.
+          Your sign-in provider passes an email address to Supabase Auth, which keeps it with your login. aimVer never reads, shows or
+          uses it. It appears on no page and in no response aimVer sends.
         </p>
       </section>
 
       <section>
         <h2>ranked-run checks</h2>
         <p>
-          To rank a run, aimver&apos;s server replays its input log and checks the score. For each ranked submission it keeps a short
+          To rank a run, aimVer&apos;s server replays its input log and checks the score. For each ranked submission it keeps a short
           record (the run, the time and the outcome), deleted after 7 days. If the replay does not match the submitted score, the
           record also keeps both sets of numbers and the first 256 characters of your browser&apos;s user-agent, deleted after 30 days.
           If the check itself fails, the record keeps the error message for 30 days. To limit abuse, the server also keeps a record
@@ -92,13 +93,13 @@ export default function PrivacyPage() {
       <section>
         <h2>hosting</h2>
         <p>
-          aimver runs on Netlify (the site) and Supabase (database, sign-in and file storage). They process your requests and may keep
+          aimVer runs on Netlify (the site) and Supabase (database, sign-in and file storage). They process your requests and may keep
           standard request logs, such as IP addresses, under their own policies. When a profile shows an avatar, your browser loads it
           from aimVer&apos;s storage at Supabase. To make the copy, your browser downloads your provider&apos;s picture once from your
           provider&apos;s image host.
         </p>
         <p>
-          aimver has no ads, no analytics and no tracking cookies, and nothing is sold. Your sign-in session is kept in this
+          aimVer has no ads, no analytics and no tracking cookies, and nothing is sold. Your sign-in session is kept in this
           browser&apos;s local storage.
         </p>
       </section>
@@ -106,7 +107,7 @@ export default function PrivacyPage() {
       <section>
         <h2>your controls</h2>
         <p>
-          On the <Link href="/account">account</Link> page you can edit your profile, hide your setup card and finder result, export everything aimver holds
+          On the <Link href="/account">account</Link> page you can edit your profile, hide your setup card and finder result, export everything aimVer holds
           for you as a JSON file, and delete your account. Deleting removes your profile, runs, settings, presets, playlists, finder
           sessions, ranked-run records, stored logs, banner and avatar, and your login with Supabase Auth. If a banned account
           is deleted, aimVer keeps a one-way hash of its sign-in identity (the provider and your account id there), so that a new

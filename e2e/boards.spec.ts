@@ -778,7 +778,7 @@ test.describe('board runs', () => {
     expect(tw).toMatch(new RegExp(`^http://localhost:3100${path}/twitter-image(\\?|$)`));
 
     // A run's card is kept ten minutes by the CDN; the wordmark, for any run not shown, a day.
-    const card = 'public, max-age=0, s-maxage=600, stale-while-revalidate=86400';
+    const card = 'public, max-age=0, s-maxage=600';
     const wordmark = 'public, max-age=0, s-maxage=86400, stale-while-revalidate=86400';
     await expectPng(request, og!, 'run', card);
     await expectPng(request, tw!, 'run-twitter', card);

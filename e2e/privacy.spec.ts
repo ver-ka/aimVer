@@ -17,7 +17,7 @@ test('the privacy page renders its sections', async ({ page }) => {
     'hosting',
     'your controls',
   ]);
-  await expect(view).toContainText('last updated 2026-12-05');
+  await expect(view).toContainText('last updated 2026-12-06');
   // the avatar: a copy the browser makes of the provider's picture, or an upload, kept in aimVer's storage at
   // Supabase (never a link to the provider), loaded from there, and deleted with the account
   await expect(view.getByRole('listitem').filter({ hasText: 'your handle' })).toHaveText(
@@ -32,6 +32,12 @@ test('the privacy page renders its sections', async ({ page }) => {
     'If a banned account is deleted, aimVer keeps a one-way hash of its sign-in identity (the provider and your account id there), so that a new account with the same sign-in starts banned.',
   );
   await expect(view).not.toContainText('the link only, not a copy of the picture');
+  // a replay carries its sensitivity, so the page does not promise that dpi is hidden
+  await expect(view).toContainText(
+    "your ranked runs that count, with their scores, and the input logs of those that are stored, which anyone can replay. A run's mouse and game show only while your setup card is shown. The replay of a ranked run is public and carries its sensitivity (cm/360 and degrees per count), from which your dpi can be worked out;",
+  );
+  await expect(view).not.toContainText('mouse, dpi and game show only');
+  expect(await view.innerText()).not.toContain('aimver');
   await expect(view.getByRole('link', { name: 'account' })).toHaveAttribute('href', '/account');
 });
 

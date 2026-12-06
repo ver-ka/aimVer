@@ -28,13 +28,13 @@ export const ICE: Readonly<Record<IceToken, string>> = {
 export const OG_SIZE = { width: 1200, height: 630 } as const;
 
 // The cards of a profile or a run are drawn on every request the CDN passes on; nothing is kept on the
-// server, so junk paths leave no entries behind. The CDN keeps a card ten minutes (a rename or a new
-// best reaches a fresh unfurl within that, and a widely posted link is drawn at most once per ten
-// minutes, not once per crawler; the unfurlers keep their own copy for days anyway) and the wordmark,
-// which stands in for anything not shown, a day.
+// server, so junk paths leave no entries behind. The CDN keeps a card ten minutes and never serves it
+// stale, so a rename, a new best, a ban, a hold, a hide or a deletion reaches a fresh fetch within ten
+// minutes, and a widely posted link is drawn at most once per ten minutes, not once per crawler.
+// Unfurlers keep their own copies. The wordmark holds nothing of a player, so it keeps its stale day.
 
 /** A player's or a run's card. */
-export const CARD_CACHE = 'public, max-age=0, s-maxage=600, stale-while-revalidate=86400';
+export const CARD_CACHE = 'public, max-age=0, s-maxage=600';
 /** The wordmark card, for a profile or a run that is not shown. */
 export const WORDMARK_CACHE = 'public, max-age=0, s-maxage=86400, stale-while-revalidate=86400';
 

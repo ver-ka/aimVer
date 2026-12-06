@@ -5,10 +5,19 @@
  */
 const KEPT_A_WEEK = [{ key: 'Cache-Control', value: 'public, max-age=604800, stale-while-revalidate=86400' }];
 
+/** Sent on every response: no page, route, image or file can be framed, and a link out carries the origin only. */
+const SECURITY = [
+  { key: 'X-Frame-Options', value: 'DENY' },
+  { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
+  { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+];
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   async headers() {
-    return ['/sfx/:path*', '/flags/:path*', '/icon.svg', '/apple-icon.png'].map((source) => ({ source, headers: KEPT_A_WEEK }));
+    // The security rule first: the rules that follow set other keys, so nothing overrides it.
+    const kept = ['/sfx/:path*', '/flags/:path*', '/icon.svg', '/apple-icon.png'].map((source) => ({ source, headers: KEPT_A_WEEK }));
+    return [{ source: '/:path*', headers: SECURITY }, ...kept];
   },
 };
 

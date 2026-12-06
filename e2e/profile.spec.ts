@@ -488,7 +488,7 @@ test.describe('profile', () => {
     expect(missing).not.toContain('og:url');
 
     // A player's card is kept ten minutes by the CDN; the wordmark a day.
-    const card = 'public, max-age=0, s-maxage=600, stale-while-revalidate=86400';
+    const card = 'public, max-age=0, s-maxage=600';
     const wordmark = 'public, max-age=0, s-maxage=86400, stale-while-revalidate=86400';
     // demo's card carries the podium banner, quiet's dusk; empty has none.
     await expectPng(request, og!, 'demo', card);
