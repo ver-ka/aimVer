@@ -367,17 +367,19 @@ Test ids follow the tab's rule: `display-render-scale-100%`, `display-anti-alias
 
 **1. The probe tables.** Viewport 1280 × 720, DPR 1, medians of 3 runs. The baseline table is filled by the baseline task, before any fix; the after table by the full check, after B1 to B9.
 
-Baseline (commit: —):
+Baseline (commit: 62f5a78, clean tree; the probe's compare rule with no tolerance on exact columns is already in it). Each cell is the median of 3 runs, then (min–max) where they differ. Raw results: `perf/results/baseline.json` (pass it to `PROBE_BASE=baseline` or `npm run probe:compare -- baseline <new>`; `perf/results/` is git-ignored, so the file does not survive a fresh clone). Look captures, 56 stills: `.superpowers/look/before/` (also git-ignored).
 
 | scenario | frames | script p50 ms | script p99 ms | script max ms | draws | draws, ring live | tris | B/frame | GC ms | longest task ms |
 |---|---|---|---|---|---|---|---|---|---|---|
-| gridshot | — | — | — | — | — | — | — | — | — | — |
-| gridshot-hits | — | — | — | — | — | — | — | — | — | — |
-| clusters-w3 | — | — | — | — | — | — | — | — | — | — |
-| clusters-w3-outlines | — | — | — | — | — | — | — | — | — | — |
-| playlist-pause | — | — | — | — | — | — | — | — | — | — |
-| playlist-end | — | — | — | — | — | — | — | — | — | — |
-| restarts | — | — | — | — | — | — | — | — | — | — |
+| gridshot | 357 (351–360) | 0.18 (0.17–0.19) | 0.35 (0.35–0.39) | 0.51 (0.39–0.64) | 17 | — | 9040 | 5566 (5492–5702) | 0.41 (0.32–0.82) | 39.96 (19.55–68.39) |
+| gridshot-hits | 327 (316–355) | 0.28 (0.28–0.29) | 0.84 (0.49–1.27) | 3.14 (0.55–4.37) | 17 | 24 (23–33) | 9040 | 29672 (28925–31488) | 3.25 (1.04–5.36) | 96.57 (32.99–147.04) |
+| clusters-w3 | 89 (85–94) | 0.31 (0.29–0.32) | 0.62 (0.46–1.25) = max | 0.62 (0.46–1.25) | 64 | — | 148912 | 27013 (26517–28949) | 0.00 (0.00–4.66) | 164.69 (72.81–184.50) |
+| clusters-w3-outlines | 52 (49–54) | 0.39 (0.35–0.41) | 2.01 (0.69–2.83) = max | 2.01 (0.69–2.83) | 114 | — | 297712 | 47163 (46403–49406) | 1.07 (0.31–1.37) | 156.62 (129.01–212.58) |
+| playlist-pause | 360 (331–360) | 0.17 (0.15–0.19) | 0.35 (0.29–0.85) | 1.02 (0.33–18.33) | 14 | — | 112 | 2843 (2754–3387) | 0.68 (0.51–6.34) | 26.80 (19.55–72.32) |
+| playlist-end | 266 (266–267) | 0.15 | 0.33 (0.24–0.38) | 22.57 (14.29–22.61) | 14 | 17 | 3076 | — | 3.29 (2.41–3.76) | 33.91 (26.61–33.97) |
+| restarts | 195 (178–206) | 0.27 (0.26–0.30) | 1.46 (1.32–1.87) | 2.27 (2.26–2.41) | 64 | — | 148912 | 36412 (35482–36801) | 5.52 (5.11–8.00) | 143.84 (90.04–157.11) |
+
+Draws, draws while a ring is live and tris are counted from the renderer and are the same every run: one run settles them. Every timing column (frames, script ms, B/frame, GC ms, longest task) varies widely between identical runs under headless Chromium with no real GPU (longest task 20 to 68 ms in `gridshot` alone; GC from 0 to 4.66 ms in `clusters-w3`), so judge a timing change only against the (min–max) range, never on one run; `clusters-w3` and `clusters-w3-outlines` run at 50 to 90 frames in window A, so their p99 is their slowest frame (= max). Check against the code: `clusters-w3` draws 64 = 50 targets + 14 static (floor, wall, 2 grids, frame, 9 scenery blocks) and tris 148,912 = 50 x 2,976 (a 48 x 32 sphere) = 148,800 + 112 static (2 planes x 2 + 9 boxes x 12), the same as `playlist-pause`'s 112, so there is no gap. The static scenery is 9 draws, not the 7 the "After" notes below say.
 
 After (commit: —): the same columns.
 
