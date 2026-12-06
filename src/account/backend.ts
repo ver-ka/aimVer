@@ -184,11 +184,11 @@ export interface Backend {
    */
   uploadAvatar(file: Blob): Promise<Res<{ url: string }, 'invalid' | 'too_large' | 'too_fast'>>;
   /**
-   * Removes the custom avatar (DELETE /api/avatar): the profile shows the provider's picture again,
-   * and the answer is its URL (null when there is none). None stored is no error. `too_fast` within
-   * 30 s of an upload or removal.
+   * Removes the avatar (DELETE /api/avatar): the profile has no picture afterwards, a provider's
+   * picture it still held included (src/account/adoptAvatar.ts clears one that is gone that way).
+   * None stored is no error. `too_fast` within 30 s of an upload or removal.
    */
-  removeAvatar(): Promise<Res<{ url: string | null }, 'too_fast'>>;
+  removeAvatar(): Promise<Res<null, 'too_fast'>>;
   /** A stored banner's URL, from the player's id and the file's known extension alone, `?v=` its upload time; null when it cannot be built. */
   bannerUrl(userId: string, file: BannerFile): string | null;
   exportAll(): Promise<Res<AccountExport>>;

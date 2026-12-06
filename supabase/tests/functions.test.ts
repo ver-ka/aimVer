@@ -59,6 +59,7 @@ const SERVICE_CALLS = [
 /** Functions nobody calls through the API: the trigger functions (the service role keeps Supabase's default grant on them) and the internal ones. */
 const TRIGGER_FUNCTIONS = ['docs_keep_newest()', 'docs_quota()', 'profiles_handle()', 'runs_quota()', 'stamp_updated_at()'];
 const INTERNAL_FUNCTIONS = [
+  'avatar_shown(uuid,text)',
   'banner_shown(uuid,text,boolean)',
   'banners()',
   'board_ranked(text,integer,timestamp with time zone)',

@@ -496,50 +496,6 @@ describe('supabase server store', () => {
     expect(await store.setAvatarUrl(ME, null)).toBe(false);
   });
 
-  it('providerAvatar reads the auth user\'s metadata as the service role, X normalised as the client does', async () => {
-    let meta: unknown = { avatar_url: 'https://pbs.twimg.com/profile_images/1/me_normal.jpg' };
-    let status = 200;
-    const { store, sent } = rig(() =>
-      status === 200
-        ? { status, body: { id: ME, aud: 'authenticated', app_metadata: { provider: 'twitter' }, user_metadata: meta, created_at: '2026-01-01T00:00:00Z' } }
-        : { status, body: { code: status === 404 ? 'user_not_found' : 'unexpected_failure', msg: 'x' } },
-    );
-    expect(await store.providerAvatar(ME)).toBe('https://pbs.twimg.com/profile_images/1/me_400x400.jpg');
-    expect([sent[0].method, sent[0].url.pathname, sent[0].headers.get('authorization')]).toEqual(['GET', `/auth/v1/admin/users/${ME}`, `Bearer ${SECRET}`]);
-    meta = { avatar_url: 'https://cdn.discordapp.com/avatars/1/abc.png' };
-    expect(await store.providerAvatar(ME)).toBe('https://cdn.discordapp.com/avatars/1/abc.png');
-    meta = { avatar_url: 'https://lh3.googleusercontent.com/a/xyz=s96-c' };
-    expect(await store.providerAvatar(ME)).toBe('https://lh3.googleusercontent.com/a/xyz=s96-c');
-    for (const m of [{}, null, { avatar_url: 7 }, { picture: 'https://cdn.discordapp.com/avatars/1/abc.png' }]) {
-      meta = m;
-      expect(await store.providerAvatar(ME), JSON.stringify(m)).toBeNull();
-    }
-    status = 404;
-    expect(await store.providerAvatar(ME)).toBeNull();
-    status = 500;
-    await expect(store.providerAvatar(ME)).rejects.toMatchObject({ status: 500 });
-  });
-
-  it('providerAvatar refuses a storage URL on any project, this one included, and any host but the providers\': the player writes their own metadata', async () => {
-    let meta: unknown = null;
-    const { store } = rig(() => ({ status: 200, body: { id: ME, aud: 'authenticated', app_metadata: {}, user_metadata: meta, created_at: '2026-01-01T00:00:00Z' } }));
-    for (const forged of [
-      `https://zzzzzzzzzzzzzzzzzzzz.supabase.co/storage/v1/object/public/avatars/${ME}/x.webp`,
-      `https://zzzzzzzzzzzzzzzzzzzz.supabase.co/storage/v1/object/public/avatars/${ME}/avatar.webp?v=1`,
-      `${URL_}/storage/v1/object/public/avatars/${ME}/avatar.webp?v=1`,
-      'https://evil.example/me.png',
-      'https://cdn.discordapp.com.evil.example/a.png',
-      'https://user@cdn.discordapp.com/a.png',
-      'https://cdn.discordapp.com:8443/a.png',
-      'http://cdn.discordapp.com/a.png',
-      'data:image/png;base64,AAAA',
-      'javascript:alert(1)',
-    ]) {
-      meta = { avatar_url: forged };
-      expect(await store.providerAvatar(ME), forged).toBeNull();
-    }
-  });
-
   it('avatarUrlsOf reads avatar_url 100 ids at a time; hiddenAvatars and clearAvatarUrls touch only storage avatars', async () => {
     const ids = Array.from({ length: 150 }, (_, i) => `${String(i).padStart(8, '0')}-1111-4111-8111-111111111111`);
     const { store, sent } = rig((s) => {

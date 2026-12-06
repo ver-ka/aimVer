@@ -26,7 +26,6 @@ import {
   inList,
   keysetAfter,
   reaching,
-  avatarOf,
   parseCursor,
   profileOfRow,
   publicProfileOfJson,
@@ -245,8 +244,9 @@ export class SupabaseBackend implements Backend {
 
   claimHandle(handle: string): Promise<Res<OwnProfile, 'taken' | 'invalid'>> {
     return this.own(['taken', 'invalid'] as const, async (s) => {
-      // The provider's avatar, normalised as the database's check needs it.
-      const row = { id: s.user.id, handle, avatar_url: sessionUserOf(s.user)?.avatarUrl ?? null };
+      // No avatar: the provider's picture is copied into storage afterwards (src/account/adoptAvatar.ts),
+      // never stored as a link.
+      const row = { id: s.user.id, handle };
       const { data } = await this.db.from('profiles').insert(row).select(PROFILE_COLUMNS).single().throwOnError();
       const p = profileOfRow(data, this.origin);
       return p ? ok(p) : FAILED;
@@ -562,17 +562,12 @@ export class SupabaseBackend implements Backend {
     });
   }
 
-  /** DELETE /api/avatar: 200 the URL now shown (the provider's picture, or null); 429 is `too_fast`. */
-  removeAvatar(): Promise<Res<{ url: string | null }, 'too_fast'>> {
+  /** DELETE /api/avatar: 200 is done (the profile has no picture now); 429 is `too_fast`. */
+  removeAvatar(): Promise<Res<null, 'too_fast'>> {
     return this.own([], async (s) => {
       const res = await this.route(s, '/api/avatar', { method: 'DELETE' });
       if (res.status === 429) return { ok: false, error: 'too_fast' } as const;
-      if (res.status !== 200) return FAILED;
-      const body: unknown = await res.json().catch(() => null);
-      const url = typeof body === 'object' && body !== null && 'url' in body ? (body as { url: unknown }).url : undefined;
-      // The provider's picture or none: a storage URL is not what a removal answers.
-      const shown = url === null ? null : avatarOf(url);
-      return url === null || shown !== null ? ok({ url: shown }) : FAILED;
+      return res.status === 200 ? ok(null) : FAILED;
     });
   }
 

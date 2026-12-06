@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { BANNERS, CUSTOM_BANNER, UNLOCK_RANK } from '../../src/account/banners';
 import { BANNER_BYTES_MAX, BANNER_EXTS, BANNER_TYPES } from '../../src/account/bannerUpload';
 import { RESERVED_HANDLES } from '../../src/account/handle';
-import { AVATAR_HOSTS, AVATAR_URL_MAX, avatarOk } from '../../src/account/profile';
+import { AVATAR_HOSTS, avatarOk } from '../../src/account/profile';
 import {
   DOCS_BYTES_MAX,
   DOCS_MAX,
@@ -375,9 +375,14 @@ describe('schema', () => {
   });
 
   it('avatar hosts', async () => {
+    // Since 20261204000015_avatars_own.sql the client writes no avatar_url (its insert grant stays
+    // until the final step), so the hosts are the server's table: a provider's picture on exactly one
+    // of AVATAR_HOSTS is stored as none, anything else is refused, as avatarOk says.
     await insertProfile(u1, 'player_one');
-    await expect(setAvatar(u1, 'https://evil.com/a.png')).rejects.toThrow(/profiles_avatar_url_check/);
-    expect(await setAvatar(u1, 'https://cdn.discordapp.com/avatars/1/a.png')).toEqual([{ id: u1 }]);
+    const serve = (url: string) =>
+      db.as(SERVICE, (q) => q<{ avatar_url: string | null }>(`update public.profiles set avatar_url = $1 where id = $2 returning avatar_url`, [url, u1]));
+    await expect(serve('https://evil.com/a.png')).rejects.toThrow(/profiles_avatar_url_check/);
+    expect(await serve('https://cdn.discordapp.com/avatars/1/a.png')).toEqual([{ avatar_url: null }]);
     // Pre-flight N12: every host of the code passes, and the database agrees with avatarOk.
     const urls = [
       ...AVATAR_HOSTS.map((h) => `https://${h}/a.png`),
@@ -390,8 +395,12 @@ describe('schema', () => {
       'https://lh3.googleusercontent.com.evil.com/a',
     ];
     for (const url of urls) {
-      const ok = await setAvatar(u1, url).then(
-        () => true,
+      const ok = await serve(url).then(
+        (rows) => {
+          // Taken, and stored as none.
+          expect([url, rows]).toEqual([url, [{ avatar_url: null }]]);
+          return true;
+        },
         (e: Error) => {
           expect(e.message).toMatch(/profiles_avatar_url_check/);
           return false;
@@ -400,21 +409,17 @@ describe('schema', () => {
       expect([url, ok]).toEqual([url, avatarOk(url)]);
     }
     expect(AVATAR_HOSTS.every((h) => avatarOk(`https://${h}/a.png`))).toBe(true);
-    // At most AVATAR_URL_MAX characters, in both.
-    const base = 'https://cdn.discordapp.com/';
-    for (const len of [AVATAR_URL_MAX, AVATAR_URL_MAX + 1]) {
-      const url = base + 'é'.repeat(len - base.length);
-      const ok = await setAvatar(u1, url).then(
-        () => true,
-        (e: Error) => {
-          expect(e.message).toMatch(/profiles_avatar_url_length/);
-          return false;
-        },
-      );
-      expect([len, ok, avatarOk(url)]).toEqual([len, len === AVATAR_URL_MAX, len === AVATAR_URL_MAX]);
-    }
     // Stricter than avatarOk, which sees no port once URL drops the default one.
-    await expect(setAvatar(u1, 'https://pbs.twimg.com:443/u/1')).rejects.toThrow(/profiles_avatar_url_check/);
+    await expect(serve('https://pbs.twimg.com:443/u/1')).rejects.toThrow(/profiles_avatar_url_check/);
+
+    // The client's grants: no update of avatar_url; its insert, until the final step.
+    expect(
+      await db.sql(
+        `select has_column_privilege('authenticated', 'public.profiles', 'avatar_url', 'UPDATE') as update,
+                has_column_privilege('authenticated', 'public.profiles', 'avatar_url', 'INSERT') as insert`,
+      ),
+    ).toEqual([{ update: false, insert: true }]);
+    await expect(setAvatar(u1, 'https://cdn.discordapp.com/avatars/1/a.png')).rejects.toMatchObject({ code: '42501' });
   });
 
   it('banners: a client stores a banner of the list or custom, and never banner_hidden', async () => {

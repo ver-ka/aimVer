@@ -118,14 +118,12 @@ export interface ServerStore {
   removeAvatars(paths: readonly string[]): Promise<string[]>;
   /** The public URL of the avatar at `path` (an avatar's path, src/account/avatarUpload.ts), under the project's own origin, `?v=` `v`. */
   avatarPublicUrl(path: string, v: number): string;
-  /** Sets the player's avatar_url (null for none); false when the player has no profile. */
-  setAvatarUrl(userId: string, url: string | null): Promise<boolean>;
   /**
-   * The picture of the player's sign-in provider, from their auth user (user_metadata.avatar_url, as
-   * the client normalises it): only a URL on one of the providers' hosts (AVATAR_HOSTS), never a
-   * storage URL, since a player can write their own metadata; null for none.
+   * Sets the player's avatar_url (null for none); false when the player has no profile. A provider's
+   * picture is stored as none (20261204000015_avatars_own.sql's trigger), so only a storage avatar or
+   * null ever lands.
    */
-  providerAvatar(userId: string): Promise<string | null>;
+  setAvatarUrl(userId: string, url: string | null): Promise<boolean>;
   /** One page of the avatars bucket's objects whose path starts with `prefix`, as listLogs pages the logs bucket. */
   listAvatars(prefix: string, cursor: string | null, limit: number): Promise<{ avatars: { path: string; at: number }[]; next: string | null }>;
   /** The avatar_url of each of `userIds` that has a profile. */

@@ -18,10 +18,16 @@ test('the privacy page renders its sections', async ({ page }) => {
     'your controls',
   ]);
   await expect(view).toContainText('last updated 2026-12-05');
-  // an uploaded avatar: kept in aimver's storage at Supabase, loaded from there, and deleted with the account
-  await expect(view.getByRole('listitem').filter({ hasText: 'your handle' })).toContainText('or a picture you upload, which aimver keeps in its own file storage at Supabase');
-  await expect(view).toContainText("for a picture you uploaded, from aimver's storage at Supabase");
-  await expect(view).toContainText('stored logs, banner and uploaded avatar, and your login with Supabase Auth');
+  // the avatar: a copy the browser makes of the provider's picture, or an upload, kept in aimVer's storage at
+  // Supabase (never a link to the provider), loaded from there, and deleted with the account
+  await expect(view.getByRole('listitem').filter({ hasText: 'your handle' })).toHaveText(
+    "your handle, and your avatar: a copy of your sign-in provider's picture, which your browser makes when you claim your handle, or a picture you upload. aimVer keeps either in its own file storage at Supabase, not a link to your provider;",
+  );
+  await expect(view).toContainText(
+    "When a profile shows an avatar, your browser loads it from aimVer's storage at Supabase. To make the copy, your browser downloads your provider's picture once from your provider's image host.",
+  );
+  await expect(view).toContainText('stored logs, banner and avatar, and your login with Supabase Auth');
+  await expect(view).not.toContainText('the link only, not a copy of the picture');
   await expect(view.getByRole('link', { name: 'account' })).toHaveAttribute('href', '/account');
 });
 

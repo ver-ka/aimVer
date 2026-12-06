@@ -1,6 +1,7 @@
 'use client';
 
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import { adoptAvatar } from '../../account/adoptAvatar';
 import { loadBackend } from '../../account/client';
 import { handleError, normaliseHandle } from '../../account/handle';
 import { refreshAccount } from '../components/useAccount';
@@ -10,7 +11,11 @@ type ClaimError = 'taken' | 'invalid' | 'offline' | 'failed';
 /** Capital letters become small ones as they are typed; anything else stays, to be refused as `invalid`. */
 const lower = (v: string) => v.replace(/[A-Z]/g, (c) => c.toLowerCase());
 
-/** The handle, chosen on first sign in before anything syncs. */
+/**
+ * The handle, chosen on first sign in before anything syncs. The claim stores no picture: once it
+ * has taken, the browser copies the sign-in provider's picture into storage in the background
+ * (adoptAvatar), and the account is read again when it has.
+ */
 export function ClaimHandle({ footer }: { footer?: ReactNode }) {
   const [value, setValue] = useState('');
   const [error, setError] = useState<ClaimError | null>(null);
@@ -29,10 +34,16 @@ export function ClaimHandle({ footer }: { footer?: ReactNode }) {
     setBusy(true);
     try {
       const b = await loadBackend();
-      const res = b === null ? ({ ok: false, error: 'offline' } as const) : await b.claimHandle(handle);
+      if (b === null) {
+        setError('offline');
+        return;
+      }
+      const res = await b.claimHandle(handle);
       if (res.ok) {
         // The account becomes `in`, and this form goes.
         await refreshAccount();
+        const session = await b.session().catch(() => null);
+        void adoptAvatar(b, [session?.avatarUrl ?? null]).then((r) => (r === 'adopted' ? refreshAccount() : undefined));
         return;
       }
       setError(res.error);

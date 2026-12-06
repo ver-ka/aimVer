@@ -144,10 +144,10 @@ describe('handleAvatar, handleAvatarAs and handleAvatarDelete', () => {
     expect(await handleAvatarAs(failing, ME, webpOf(256, 256))).toEqual({ status: 200, body: { url: url('webp', NOW + 10_000) } });
     expect(me().avatarUrl).toBe(url('webp', NOW + 10_000));
     store.fail = 'remove';
-    // A removal: avatar_url goes back to the provider's first, so the custom one shows no more even then.
+    // A removal: avatar_url is cleared first, so the custom one shows no more even then.
     wait();
     expect(await handleAvatarDelete(failing, ME)).toEqual({ status: 500, body: { error: 'failed' } });
-    expect(me().avatarUrl).toBe(DISCORD);
+    expect(me().avatarUrl).toBeNull();
   });
 
   it('a change of extension keeps the old file until avatar_url has moved off it', async () => {
@@ -169,50 +169,35 @@ describe('handleAvatar, handleAvatarAs and handleAvatarDelete', () => {
     expect(await handleAvatarAs(deps, ME, webpOf(256, 256))).toEqual({ status: 401, body: { error: 'unauthorised' } });
   });
 
-  it('delete removes both files and puts back the provider\'s picture from the auth user, answering it', async () => {
+  it('removal clears avatar_url to null and answers url null', async () => {
     await handleAvatar(deps, ME, webpOf(256, 256));
     state.avatars[`${ME}/avatar.jpg`] = { type: 'image/jpeg', data: 'AA==', at: NOW };
-    // The provider picture is the auth user's, not whatever the profile held before.
+    // A provider picture in the auth user's metadata is not put back: no link to the provider is stored.
     state.users = [{ id: ME, avatarUrl: 'https://pbs.twimg.com/profile_images/1/me_400x400.jpg' }];
     wait();
-    expect(await handleAvatarDelete(deps, ME)).toEqual({ status: 200, body: { url: 'https://pbs.twimg.com/profile_images/1/me_400x400.jpg' } });
+    expect(await handleAvatarDelete(deps, ME)).toEqual({ status: 200, body: { url: null } });
     expect(stored()).toEqual([]);
-    expect(me().avatarUrl).toBe('https://pbs.twimg.com/profile_images/1/me_400x400.jpg');
-    // No provider picture: none.
-    state.users = [{ id: ME, avatarUrl: null }];
+    expect(me().avatarUrl).toBeNull();
+    // None stored is no error.
     wait();
     expect(await handleAvatarDelete(deps, ME)).toEqual({ status: 200, body: { url: null } });
     expect(me().avatarUrl).toBeNull();
   });
 
-  it('delete never takes a storage URL or another host from the auth user\'s metadata, which the player may write', async () => {
-    for (const forged of [
-      // Their own id on another project's storage: the database's check alone would let it through.
-      `https://zzzzzzzzzzzzzzzzzzzz.supabase.co/storage/v1/object/public/avatars/${ME}/avatar.webp?v=1`,
-      `https://abcdefghijklmnopqrst.supabase.co/storage/v1/object/public/avatars/${ME}/x.webp`,
-      // Even this project's own storage URL: only an upload the server checked may point there.
-      url('webp', NOW),
-      'https://evil.example/me.png',
-      'https://cdn.discordapp.com.evil.example/me.png',
-      'http://cdn.discordapp.com/avatars/1/abc.png',
-      'javascript:alert(1)',
-    ]) {
-      state.users = [{ id: ME, avatarUrl: forged }];
-      state.profiles = [{ ...me(), avatarUrl: DISCORD }];
-      wait();
-      expect(await handleAvatarDelete(deps, ME), forged).toEqual({ status: 200, body: { url: null } });
-      expect(me().avatarUrl, forged).toBeNull();
-    }
+  it('removal clears a provider picture the profile still holds (from before 000015), and never reads the auth user\'s metadata', async () => {
+    // The player writes their own metadata: even this project's storage URL there is never taken.
+    state.users = [{ id: ME, avatarUrl: url('webp', NOW) }];
+    expect(me().avatarUrl).toBe(DISCORD);
+    expect(await handleAvatarDelete(deps, ME)).toEqual({ status: 200, body: { url: null } });
+    expect(me().avatarUrl).toBeNull();
   });
 
-  it('delete for a player with no profile answers no picture at once: no auth read, storage call or write, so it needs no slot', async () => {
+  it('delete for a player with no profile answers no picture at once: no storage call or write, so it needs no slot', async () => {
     state.profiles = [];
     state.avatars[`${ME}/avatar.webp`] = { type: 'image/webp', data: 'AA==', at: NOW };
-    const provider = vi.spyOn(deps.store, 'providerAvatar');
     const remove = vi.spyOn(deps.store, 'removeAvatars');
     const set = vi.spyOn(deps.store, 'setAvatarUrl');
     for (let i = 0; i < 3; i++) expect(await handleAvatarDelete(deps, ME)).toEqual({ status: 200, body: { url: null } });
-    expect(provider).not.toHaveBeenCalled();
     expect(remove).not.toHaveBeenCalled();
     expect(set).not.toHaveBeenCalled();
     // a file no profile names: the cleanup's to remove

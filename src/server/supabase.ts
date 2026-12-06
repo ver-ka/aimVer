@@ -1,6 +1,6 @@
 // The server's store over Supabase, as the service role (the secret key): the service_role functions
 // of the migrations through rpc, the submissions table for an outcome, the private logs bucket, the
-// banners and avatars buckets, and the auth admin API for a provider's picture and a deletion.
+// banners and avatars buckets, and the auth admin API for a deletion.
 // Server only: it holds a client with the secret key, so nothing the browser loads may import it
 // (secret.test.ts checks).
 
@@ -9,7 +9,7 @@ import type { RunRow, SubmitResult } from '../account/backend';
 import type { Board } from '../account/boards';
 import { AVATAR_BUCKET, avatarOfPath, avatarPaths, storageAvatarUrl } from '../account/avatarUpload';
 import { bannerFileOf, bannerPaths, type BannerFile } from '../account/bannerUpload';
-import { avatarOf, biggerTwimg, rowOfRun } from '../account/supabase/map';
+import { rowOfRun } from '../account/supabase/map';
 import type { ServerStore } from './store';
 
 const GUARD_ANSWERS = ['ok', 'done', 'pending', 'ticket_used', 'too_fast', 'daily_cap'] as const;
@@ -330,22 +330,6 @@ export class SupabaseServerStore implements ServerStore {
   async setAvatarUrl(userId: string, url: string | null): Promise<boolean> {
     const rows = await data('setAvatarUrl', this.db.from('profiles').update({ avatar_url: url }).eq('id', userId).select('id'));
     return Array.isArray(rows) && rows.length > 0;
-  }
-
-  /**
-   * user_metadata.avatar_url of the auth user, read with the service role, X's `_normal` picture
-   * upgraded and held to the providers' hosts as the client's sessionUserOf does (avatarOf with no
-   * storage origin): the player can write their metadata, so a storage URL, of any project, is none.
-   */
-  async providerAvatar(userId: string): Promise<string | null> {
-    const { data: got, error } = await this.db.auth.admin.getUserById(userId);
-    if (error) {
-      if (error.status === 404) return null;
-      throw error;
-    }
-    const meta: unknown = got.user?.user_metadata;
-    const url = typeof meta === 'object' && meta !== null ? (meta as Record<string, unknown>).avatar_url : undefined;
-    return avatarOf(biggerTwimg(url));
   }
 
   /** In batches of IDS_BATCH; an id that is no UUID has none. */

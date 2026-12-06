@@ -46,6 +46,16 @@ export function avatarOf(v: unknown, storageOrigin: string | null = null): strin
   return avatarOk(href, storageOrigin) ? href : null;
 }
 
+/**
+ * An avatar a public read may show: exactly a storage avatar of this project (isStorageAvatar of
+ * `storageOrigin`), as it is; anything else, a provider's picture among them, null. A provider's
+ * picture names the player at the provider (a Discord one carries their Discord id), so only the
+ * player's own row keeps one (avatarOf), for their browser to copy (src/account/adoptAvatar.ts).
+ */
+export function publicAvatarOf(v: unknown, storageOrigin: string | null): string | null {
+  return str(v) && isStorageAvatar(v, storageOrigin) ? v : null;
+}
+
 /** The sign-in provider of an auth user's app_metadata.provider: X's older name `twitter` is `x`; anything else null. */
 function providerOf(v: unknown): Provider | null {
   if (v === 'twitter') return 'x';
@@ -141,12 +151,12 @@ export function profileOfRow(row: unknown, storageOrigin: string | null = null):
   };
 }
 
-/** profile_page's JSON. */
+/** profile_page's JSON: its avatar a storage avatar of this project only (publicAvatarOf). */
 export function publicProfileOfJson(v: unknown, storageOrigin: string | null = null): ProfilePage | null {
   const r = rowOf(v);
   const profile = r && publicOf(r, storageOrigin);
   if (!r || !profile || !count(r.runs) || !count(r.played_ms) || !count(r.drills)) return null;
-  return { profile, runs: r.runs, playedMs: r.played_ms, drills: r.drills };
+  return { profile: { ...profile, avatarUrl: publicAvatarOf(r.avatar_url, storageOrigin) }, runs: r.runs, playedMs: r.played_ms, drills: r.drills };
 }
 
 /** A stored summary (the `data` column) through parseRunSummary, its time re-serialised. */
@@ -223,7 +233,7 @@ export function boardRowOf(row: unknown, storageOrigin: string | null = null): B
   const r = rowOf(row);
   const f = r && figuresOf(r);
   if (!r || !f || !count(r.rank) || !uuid(r.user_id) || !str(r.handle) || !strOrNull(r.country)) return null;
-  return { rank: r.rank, userId: r.user_id, handle: r.handle, avatarUrl: avatarOf(r.avatar_url, storageOrigin), country: r.country, ...f };
+  return { rank: r.rank, userId: r.user_id, handle: r.handle, avatarUrl: publicAvatarOf(r.avatar_url, storageOrigin), country: r.country, ...f };
 }
 
 /** A row of season_podiums: month `yyyy-mm-01` is the season `yyyy-mm` (a real month from the first season on); a board, a place 1 to 3, a player. */
@@ -233,7 +243,7 @@ export function seasonRowOf(row: unknown, storageOrigin: string | null = null): 
   const month = r && str(r.month) && /^\d{4}-\d{2}-01$/.test(r.month) ? r.month.slice(0, 7) : null;
   if (!r || !board || month === null || !isSeason(month) || (r.rank !== 1 && r.rank !== 2 && r.rank !== 3)) return null;
   if (!uuid(r.user_id) || !str(r.handle) || !num(r.score)) return null;
-  return { month, board, rank: r.rank, userId: r.user_id, handle: r.handle, avatarUrl: avatarOf(r.avatar_url, storageOrigin), score: r.score };
+  return { month, board, rank: r.rank, userId: r.user_id, handle: r.handle, avatarUrl: publicAvatarOf(r.avatar_url, storageOrigin), score: r.score };
 }
 
 /** A row of profile_bests. */
@@ -269,7 +279,7 @@ export function publicRunOf(userId: string, v: unknown, storageOrigin: string | 
   const summary = data && summaryOf({ ...HIDDEN_SETUP, ...data });
   if (!r || !summary || !str(r.handle) || !strOrNull(r.log_path)) return null;
   const country = str(r.country) && COUNTRY.test(r.country) ? r.country : null;
-  return { userId, handle: r.handle, avatarUrl: avatarOf(r.avatar_url, storageOrigin), country, summary, logPath: r.log_path };
+  return { userId, handle: r.handle, avatarUrl: publicAvatarOf(r.avatar_url, storageOrigin), country, summary, logPath: r.log_path };
 }
 
 /** What a call may answer. errorOf never gives `too_large` or `too_fast`: only the banner route's refusals do (bannerResOf). */

@@ -6,7 +6,6 @@ import type { RunRow, SubmitResult } from '../backend';
 import type { Board } from '../boards';
 import { avatarOfPath, isStorageAvatar, storageAvatarUrl } from '../avatarUpload';
 import type { BannerFile } from '../bannerUpload';
-import { avatarOk } from '../profile';
 import { ticketKey } from '../ticket';
 import { AVATAR_DAY_MAX, AVATAR_GAP_MS } from '../../server/avatar';
 import { BANNER_DAY_MAX, BANNER_GAP_MS } from '../../server/banner';
@@ -15,6 +14,8 @@ import { counted, FAKE_STORAGE_ORIGIN, onBoard, ranked, type FakeRun, type FakeS
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
+/** The trigger's provider hosts (20261204000015_avatars_own.sql): a URL on one of them is stored as none. */
+const PROVIDER_PICTURE = /^https:\/\/(cdn\.discordapp\.com|lh3\.googleusercontent\.com|pbs\.twimg\.com)\//;
 
 export class FakeServerStore implements ServerStore {
   constructor(
@@ -336,17 +337,13 @@ export class FakeServerStore implements ServerStore {
     return storageAvatarUrl(FAKE_STORAGE_ORIGIN, of.userId, of.ext, v);
   }
 
+  /** As the service role's update under private.avatar_guard (20261204000015_avatars_own.sql): a provider's picture is stored as none. */
   async setAvatarUrl(userId: string, url: string | null): Promise<boolean> {
     const s = this.read();
     if (!s.profiles.some((p) => p.id === userId)) return false;
-    this.write({ ...s, profiles: s.profiles.map((p) => (p.id === userId ? { ...p, avatarUrl: url } : p)) });
+    const stored = url !== null && PROVIDER_PICTURE.test(url) ? null : url;
+    this.write({ ...s, profiles: s.profiles.map((p) => (p.id === userId ? { ...p, avatarUrl: stored } : p)) });
     return true;
-  }
-
-  /** The auth user's provider picture, on a provider's host only (it is the player's to write). */
-  async providerAvatar(userId: string): Promise<string | null> {
-    const url = this.read().users.find((u) => u.id === userId)?.avatarUrl ?? null;
-    return url !== null && avatarOk(url) ? url : null;
   }
 
   async listAvatars(prefix: string, cursor: string | null, limit: number): Promise<{ avatars: { path: string; at: number }[]; next: string | null }> {

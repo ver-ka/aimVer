@@ -106,14 +106,14 @@ describe('/api/avatar', () => {
     expect([del.status, await del.json()]).toEqual([401, { error: 'unauthorised' }]);
   });
 
-  it('429 too_fast within 30 s; DELETE then removes it and answers the provider picture', async () => {
+  it('429 too_fast within 30 s; DELETE then removes it and answers no picture', async () => {
     expect((await post(new Uint8Array(webpOf(256, 256)))).status).toBe(200);
     const again = await post(new Uint8Array(webpOf(256, 256)));
     expect([again.status, await again.json()]).toEqual([429, { error: 'too_fast' }]);
     state = { ...state, skewMs: state.skewMs + 30_000 };
     const res = await DELETE(new Request(URL, { method: 'DELETE', headers: { authorization: `Bearer ${ME}` } }));
-    expect([res.status, await res.json()]).toEqual([200, { url: DISCORD }]);
+    expect([res.status, await res.json()]).toEqual([200, { url: null }]);
     expect(state.avatars).toEqual({});
-    expect(state.profiles[0].avatarUrl).toBe(DISCORD);
+    expect(state.profiles[0].avatarUrl).toBeNull();
   });
 });

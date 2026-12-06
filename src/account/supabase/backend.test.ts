@@ -300,11 +300,12 @@ describe('supabase backend: profiles', () => {
   /** The requests to the profiles table, in order. */
   const table = (sent: Sent[]) => sent.filter((s) => s.url.pathname === '/rest/v1/profiles');
 
-  it('claimHandle inserts the id, the handle and the normalised avatar', async () => {
-    const { b, sent } = rig(() => ({ status: 201, body: PROFILE }));
+  it('claimHandle inserts the id and the handle alone: no avatar, though the session holds the provider\'s picture', async () => {
+    const { b, sent } = rig(() => ({ status: 201, body: { ...PROFILE, avatar_url: null } }));
+    expect((await b.session())?.avatarUrl).toBe('https://cdn.discordapp.com/avatars/1/a.png');
     const p = await b.claimHandle('me_1');
-    expect(p).toMatchObject({ ok: true, data: { id: ME, handle: 'me_1', createdAt: '2026-12-04T06:00:00.123Z', handleChangedAt: null } });
-    expect(JSON.parse(table(sent)[0].body!)).toEqual({ id: ME, handle: 'me_1', avatar_url: 'https://cdn.discordapp.com/avatars/1/a.png' });
+    expect(p).toMatchObject({ ok: true, data: { id: ME, handle: 'me_1', avatarUrl: null, createdAt: '2026-12-04T06:00:00.123Z', handleChangedAt: null } });
+    expect(JSON.parse(table(sent)[0].body!)).toEqual({ id: ME, handle: 'me_1' });
   });
 
   it('claimHandle: unique and reserved are taken, a check invalid, the cooldown failed', async () => {
@@ -586,7 +587,6 @@ describe('supabase backend: the server routes', () => {
 describe('supabase backend: avatars', () => {
   const V = 1764833000123;
   const STORED = `${URL_}/storage/v1/object/public/avatars/${ME}/avatar.webp?v=${V}`;
-  const PROVIDER = 'https://cdn.discordapp.com/avatars/1/a.png';
   const file = () => new Blob([new Uint8Array(webpOf(256, 256))], { type: 'image/gif' });
   function routes(answer: (path: string, init: RequestInit) => { status: number; body?: unknown }) {
     const calls: { path: string; init: RequestInit }[] = [];
@@ -626,16 +626,12 @@ describe('supabase backend: avatars', () => {
     expect(await b.uploadAvatar(file())).toEqual({ ok: false, error: 'failed' });
   });
 
-  it('removeAvatar is DELETE /api/avatar: the provider picture (or null), 429 too_fast, a storage url never', async () => {
-    let answer: { status: number; body?: unknown } = { status: 200, body: { url: PROVIDER } };
+  it('removeAvatar is DELETE /api/avatar: 200 is done (no picture left), 429 too_fast', async () => {
+    let answer: { status: number; body?: unknown } = { status: 200, body: { url: null } };
     const { api, calls } = routes(() => answer);
     const { b } = rig(() => ({ status: 500 }), { api });
-    expect(await b.removeAvatar()).toEqual({ ok: true, data: { url: PROVIDER } });
+    expect(await b.removeAvatar()).toEqual({ ok: true, data: null });
     expect([calls[0].path, calls[0].init.method, (calls[0].init.headers as Record<string, string>).authorization]).toEqual(['/api/avatar', 'DELETE', `Bearer ${TOKEN}`]);
-    answer = { status: 200, body: { url: null } };
-    expect(await b.removeAvatar()).toEqual({ ok: true, data: { url: null } });
-    answer = { status: 200, body: { url: STORED } };
-    expect(await b.removeAvatar()).toEqual({ ok: false, error: 'failed' });
     answer = { status: 429, body: { error: 'too_fast' } };
     expect(await b.removeAvatar()).toEqual({ ok: false, error: 'too_fast' });
     answer = { status: 500 };

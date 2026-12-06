@@ -45,7 +45,7 @@ export interface OwnProfile extends Omit<PublicProfile, 'banner' | 'bannerFile'>
   bannerChoice: BannerId | null;
   bannerUpload: BannerFile | null;
   bannerHidden: boolean;
-  /** `avatarUrl` is a storage avatar of this project: the player's own upload, not the provider's picture. */
+  /** `avatarUrl` is a storage avatar of this project (the player's upload, or the copy of their provider's picture), not a provider's link. */
   avatarCustom: boolean;
   /** The owner has hidden the player's avatar (profiles.avatar_hidden): no new upload while it is set. */
   avatarHidden: boolean;

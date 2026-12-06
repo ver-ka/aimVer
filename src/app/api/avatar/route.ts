@@ -4,8 +4,8 @@ import { bodyUpTo } from '../../../server/body';
 import { bearer, serverDeps } from '../../../server/env';
 
 // POST /api/avatar: the picture's bytes as the body (its declared type is never read); DELETE removes
-// it and puts back the provider's picture. Both as the signed-in player (Bearer), who is checked
-// before any of a body is read. The cores are src/server/avatar.ts.
+// it, leaving no picture. Both as the signed-in player (Bearer), who is checked before any of a body
+// is read. The cores are src/server/avatar.ts.
 
 export const runtime = 'nodejs';
 

@@ -1,18 +1,17 @@
 'use client';
 
 import { useRef, useState, type ReactElement } from 'react';
-import type { Provider } from '../../account/backend';
 import { loadBackend } from '../../account/client';
 import { Avatar } from '../components/Avatar';
 import { refreshAccount } from '../components/useAccount';
-import { PROVIDER_LABEL } from '../copy';
 
 // The account's avatar: the picture, `upload` for the player's own (cropped to its centre square and
 // re-encoded at 256 × 256 here, so a phone photo loses its metadata and location; the server checks it
-// again and allows one upload every 30 s, 20 a day: `too fast`), and while it is the player's own,
-// `use <Provider> picture` to go back to the sign-in provider's. One the owner has hidden says
-// `hidden`, and no new one goes up while it is. An upload or a removal happens at once, then the
-// account is read again so the navbar and the header show it. Styles: `.ac-av*` in ui.css.
+// again and allows one upload every 30 s, 20 a day: `too fast`), and while one is stored (the player's
+// upload, or the copy of their sign-in provider's picture), `remove` to clear it: no picture then, and
+// the provider's is not put back. One the owner has hidden says `hidden`, and no new one goes up while
+// it is. An upload or a removal happens at once, then the account is read again so the navbar and the
+// header show it. Styles: `.ac-av*` in ui.css.
 
 type UploadError = 'invalid' | 'too_large' | 'too_fast' | 'offline' | 'failed';
 const ERROR_LABEL: Readonly<Record<UploadError, string>> = { invalid: 'invalid', too_large: 'too large', too_fast: 'too fast', offline: 'offline', failed: 'failed' };
@@ -24,16 +23,13 @@ export function AvatarPicker({
   url,
   custom,
   hidden,
-  provider,
 }: {
   handle: string;
   url: string | null;
-  /** The picture is the player's own upload (OwnProfile.avatarCustom). */
+  /** The picture is stored in aimVer's storage (OwnProfile.avatarCustom). */
   custom: boolean;
   /** The owner has hidden it (OwnProfile.avatarHidden). */
   hidden: boolean;
-  /** Which provider the player signed in with; null when it is none of ours. */
-  provider: Provider | null;
 }): ReactElement {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<UploadError | null>(null);
@@ -89,7 +85,7 @@ export function AvatarPicker({
                 })
               }
             >
-              {provider === null ? 'remove' : `use ${PROVIDER_LABEL[provider]} picture`}
+              remove
             </button>
           )}
           {/* `hidden` is a state the page loads in: shown, not announced on every load; an action's error is announced. */}

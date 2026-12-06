@@ -1,6 +1,7 @@
 'use client';
 
 import { useSyncExternalStore } from 'react';
+import { convertLegacyAvatar, needsAdoption } from '../../account/adoptAvatar';
 import type { Backend, SessionUser } from '../../account/backend';
 import { AUTH_STORAGE_KEY, loadBackend, sessionMaybeHeld } from '../../account/client';
 import type { OwnProfile } from '../../account/profile';
@@ -9,6 +10,11 @@ import { setSessionHint } from '../../account/sessionHint';
 // One shared copy, as useSettings.ts keeps one, so the navbar, the account pages and the sync engine
 // agree. Nothing is read until something asks (the sync engine does on every page, once its backend
 // loads), and nothing waits on it: it is read in the background and pushed to whoever listens.
+//
+// A profile read that still holds a provider's picture (one claimed before
+// 20261204000015_avatars_own.sql) has it copied into storage, once a page load for each player
+// (convertLegacyAvatar): the account is read again when it is copied or cleared, and left as it is
+// for a later load otherwise.
 
 export type Account =
   | { state: 'loading' }
@@ -63,6 +69,16 @@ async function read(b: Backend, n: number): Promise<Account> {
   const p = await b.ownProfile();
   if (!p.ok) return { state: 'offline', user };
   return p.data === null ? { state: 'claim', user } : { state: 'in', user, profile: p.data };
+}
+
+/** The players whose provider picture this page load has set out to copy: once each. */
+const converting = new Set<string>();
+
+/** For a signed-in read whose profile still holds a provider's picture: its copy, in the background, once a page load. */
+function convertOnce(b: Backend, a: Account): void {
+  if (a.state !== 'in' || !needsAdoption(a.profile) || converting.has(a.user.id)) return;
+  converting.add(a.user.id);
+  void convertLegacyAvatar(b, a.profile).then((r) => (r === 'later' ? undefined : refreshAccount()));
 }
 
 /** After a read that could not reach the profile (offline) or load the backend: read again after these, then every last one. */
@@ -120,6 +136,7 @@ export async function refreshAccount(): Promise<void> {
   const n = ++reads;
   let next: Account;
   let failed = false;
+  let b: Backend | null = null;
   try {
     // Signed out for sure (no stored session): `out`, without downloading the backend's client.
     if (!sessionMaybeHeld()) {
@@ -130,7 +147,7 @@ export async function refreshAccount(): Promise<void> {
       scheduleRetry();
       return;
     }
-    const b = await loadBackend();
+    b = await loadBackend();
     if (b !== null && !watching) {
       watching = true;
       b.onSession(() => void refreshAccount());
@@ -146,6 +163,7 @@ export async function refreshAccount(): Promise<void> {
   if (next.state === 'off') publishSession(n, null);
   emit(next);
   scheduleRetry();
+  if (b !== null) convertOnce(b, next);
 }
 
 /** Signs out on this device and reads the account again; never rejects. Local data stays. */

@@ -9,6 +9,7 @@ import { MAX_SUBMIT_BYTES, encodeLog } from '../wire';
 import { ticketKey, verifyTicket } from '../ticket';
 import { FakeBackend } from './backend';
 import { FIXTURE_NOW, fixtureState } from './fixtures';
+import { FakeServerStore } from './server';
 import { FAKE_STORAGE_ORIGIN, emptyState, type FakeRun, type FakeState } from './state';
 import { isStorageAvatar } from '../avatarUpload';
 import { DOCS_BYTES_MAX, DOCS_MAX, DOC_BYTES_MAX, RUNS_BYTES_MAX, RUNS_MAX, RUN_BYTES_MAX, jsonbBytes } from './limits';
@@ -450,8 +451,9 @@ describe('fake backend', () => {
   });
 
   describe('custom avatars', () => {
-    const PROVIDER = 'https://cdn.discordapp.com/avatars/1/a.png';
+    const PROVIDER = 'https://cdn.discordapp.com/avatars/412345678901234567/ab12.png';
     const file = (rgb = 1) => new Blob([new Uint8Array(webpOf(256, 256, 30 + rgb))]);
+    /** A Discord player whose session holds the provider's picture, with a handle. */
     async function player() {
       const storage = mapStorage();
       const b = new FakeBackend(storage);
@@ -463,6 +465,47 @@ describe('fake backend', () => {
     const setProfile = (b: FakeBackend, over: Partial<FakeState['profiles'][number]>) =>
       b.control.set({ profiles: b.control.get().profiles.map((p) => ({ ...p, ...over })) });
 
+    it('a claim stores no avatar', async () => {
+      const { b, me } = await player();
+      expect((await b.session())?.avatarUrl).toBe(PROVIDER);
+      expect(me).toMatchObject({ avatarUrl: null, avatarCustom: false });
+      expect(data(await b.ownProfile())?.avatarUrl).toBeNull();
+      expect(b.control.get().profiles[0].avatarUrl).toBeNull();
+    });
+
+    it('public reads hide a provider URL a legacy profile holds', async () => {
+      const { b, me } = await player();
+      const summary = summaryFor(humanRun(runCfg('gridshot', 30000, 1)));
+      data(await b.pushRuns([summary]));
+      b.control.set({ runs: b.control.get().runs.map((r) => ({ ...r, verified: true })) });
+      // A profile claimed before 000015 still holds the provider's picture.
+      setProfile(b, { avatarUrl: PROVIDER });
+      const board = { drill: 'gridshot', durationMs: 30000 } as const;
+      expect(data(await b.profile('avatared'))?.profile.avatarUrl).toBeNull();
+      expect(data(await b.board(board, null, 1)).rows[0].avatarUrl).toBeNull();
+      expect(data(await b.boardRank(board, null, me.id))?.row.avatarUrl).toBeNull();
+      expect(data(await b.run(me.id, summary.id))?.avatarUrl).toBeNull();
+      // Its owner still reads it, for the browser to copy.
+      expect(data(await b.ownProfile())).toMatchObject({ avatarUrl: PROVIDER, avatarCustom: false });
+    });
+
+    it('the fake\'s server store nulls a provider URL as the trigger does', async () => {
+      const { b, me } = await player();
+      const store = new FakeServerStore(
+        () => b.control.get(),
+        (s) => b.control.set(s),
+      );
+      expect(await store.setAvatarUrl(me.id, PROVIDER)).toBe(true);
+      expect(b.control.get().profiles[0].avatarUrl).toBeNull();
+      for (const url of ['https://lh3.googleusercontent.com/a/x=s96-c', 'https://pbs.twimg.com/profile_images/1/a_400x400.jpg']) {
+        const own = store.avatarPublicUrl(`${me.id}/avatar.webp`, 1);
+        expect(await store.setAvatarUrl(me.id, own)).toBe(true);
+        expect(b.control.get().profiles[0].avatarUrl).toBe(own);
+        expect(await store.setAvatarUrl(me.id, url), url).toBe(true);
+        expect(b.control.get().profiles[0].avatarUrl, url).toBeNull();
+      }
+    });
+
     it('the session knows its provider', async () => {
       const b = new FakeBackend(mapStorage());
       for (const p of ['discord', 'google', 'x'] as const) {
@@ -473,7 +516,7 @@ describe('fake backend', () => {
 
     it('stores a storage-shaped url under the fake origin; every read shows the stored file as a data: url', async () => {
       const { b, me } = await player();
-      expect(data(await b.ownProfile())).toMatchObject({ avatarUrl: PROVIDER, avatarCustom: false });
+      expect(data(await b.ownProfile())).toMatchObject({ avatarUrl: null, avatarCustom: false });
       const { url } = data(await b.uploadAvatar(file()));
       expect(url).toBe(`data:image/webp;base64,${Buffer.from(webpOf(256, 256, 31)).toString('base64')}`);
       const stored = b.control.get().profiles[0].avatarUrl!;
@@ -499,12 +542,12 @@ describe('fake backend', () => {
       expect(data(await b.run(me.id, summary.id))?.avatarUrl).toBe(url);
     });
 
-    it('removal puts the provider picture back and drops the file', async () => {
+    it('removal clears the picture and drops the file', async () => {
       const { b } = await player();
       data(await b.uploadAvatar(file()));
       b.control.advance(31_000);
-      expect(data(await b.removeAvatar())).toEqual({ url: PROVIDER });
-      expect(data(await b.ownProfile())).toMatchObject({ avatarUrl: PROVIDER, avatarCustom: false });
+      expect(data(await b.removeAvatar())).toBeNull();
+      expect(data(await b.ownProfile())).toMatchObject({ avatarUrl: null, avatarCustom: false });
       expect(b.control.get().avatars).toEqual({});
     });
 

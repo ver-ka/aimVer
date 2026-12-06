@@ -19,6 +19,9 @@
 // - A custom banner is written by the server's core (src/server/banner.ts) alone, as POST and DELETE
 //   /api/banner are, after the client's own check (checkBanner). A stored banner's URL is a data: URL
 //   of its bytes (FakeState.banners).
+// - An avatar is a storage avatar or none (20261204000015_avatars_own.sql): the claim stores none,
+//   and the public reads show a storage avatar only (publicAvatarShown). A profile from before that
+//   may still hold a provider's picture, which its owner alone reads, for the browser to copy.
 
 import { CUSTOM_BANNER, isBannerId, shownBanner, type Placement } from '../banners';
 import { AVATAR_TYPES, avatarOfPath, checkAvatar, encodeAvatar, isStorageAvatar, type EncodeAvatar } from '../avatarUpload';
@@ -26,7 +29,7 @@ import { BANNER_TYPES, bannerFileOf, bannerPath, bannerResOf, checkBanner, encod
 import { BOARDS, PAGE_SIZE, isBoard, type Board, type RankedRun } from '../boards';
 import { handleChangeAllowedAt, handleError } from '../handle';
 import { utcDay } from '../periods';
-import { BIO_MAX, avatarOk, cleanBio, type OwnProfile, type ProfilePatch, type PublicProfile } from '../profile';
+import { BIO_MAX, cleanBio, type OwnProfile, type ProfilePatch, type PublicProfile } from '../profile';
 import { repairSocials } from '../socials';
 import { HIDDEN_SETUP, parseRunSummary } from '../summary';
 import { FAKE_STATE_KEY } from '../client';
@@ -198,6 +201,11 @@ function avatarShown(s: FakeState, url: string | null): string | null {
   const ext = avatarOfPath(path)?.ext;
   const file = ext === undefined ? undefined : (s.avatars ?? {})[path];
   return file && ext !== undefined ? `data:${AVATAR_TYPES[ext]};base64,${file.data}` : null;
+}
+
+/** avatarShown for a public read: a storage avatar only, as avatar_shown and publicAvatarOf; a provider's picture is none. */
+function publicAvatarShown(s: FakeState, url: string | null): string | null {
+  return url !== null && isStorageAvatar(url, FAKE_STORAGE_ORIGIN) ? avatarShown(s, url) : null;
 }
 
 function sessionUser(s: FakeState): SessionUser | null {
@@ -381,7 +389,7 @@ function publicOf(s: FakeState, p: StoredProfile): PublicProfile {
   return {
     id: p.id,
     handle: p.handle,
-    avatarUrl: avatarShown(s, p.avatarUrl),
+    avatarUrl: publicAvatarShown(s, p.avatarUrl),
     bio: cleanBio(p.bio) ?? '',
     country: p.country,
     socials: repairSocials(p.socials),
@@ -397,7 +405,7 @@ const boardOf = (r: FakeRun): Board => ({ drill: r.summary.drill, durationMs: r.
 
 function boardRowOf(s: FakeState, players: Map<string, StoredProfile>, r: RankedRun): BoardRow {
   const p = players.get(r.userId)!;
-  return { ...r, handle: p.handle, avatarUrl: avatarShown(s, p.avatarUrl), country: p.country };
+  return { ...r, handle: p.handle, avatarUrl: publicAvatarShown(s, p.avatarUrl), country: p.country };
 }
 
 /** Oldest first by `at` as an instant, then by id. */
@@ -492,11 +500,11 @@ export class FakeBackend implements Backend {
       if (e !== null) return fail(e);
       // A second claim hits the primary key, which the database reports as a unique violation.
       if (s.profiles.some((p) => p.id === uid) || handleTaken(s, handle, uid)) return fail('taken');
-      const avatarUrl = s.users.find((u) => u.id === uid)?.avatarUrl ?? null;
+      // No avatar: the browser copies the provider's picture into storage afterwards (adoptAvatar).
       const p: StoredProfile = {
         id: uid,
         handle,
-        avatarUrl: avatarOk(avatarUrl) ? avatarUrl : null,
+        avatarUrl: null,
         bio: '',
         country: null,
         socials: {},
@@ -636,7 +644,7 @@ export class FakeBackend implements Backend {
       return ok(
         seasonStandings(s, now).flatMap((r) => {
           const p = players.get(r.userId);
-          return p ? [{ month: r.month, board: r.board, rank: r.rank, userId: r.userId, handle: p.handle, avatarUrl: avatarShown(s, p.avatarUrl), score: r.score }] : [];
+          return p ? [{ month: r.month, board: r.board, rank: r.rank, userId: r.userId, handle: p.handle, avatarUrl: publicAvatarShown(s, p.avatarUrl), score: r.score }] : [];
         }),
       );
     });
@@ -649,7 +657,7 @@ export class FakeBackend implements Backend {
       const p = shown(s).get(userId)!;
       // The setup only when the player shows it, as public_run.
       const summary = p.showSetup ? r.summary : { ...r.summary, ...HIDDEN_SETUP };
-      return ok({ userId, handle: p.handle, avatarUrl: avatarShown(s, p.avatarUrl), country: p.country, summary, logPath: r.logPath });
+      return ok({ userId, handle: p.handle, avatarUrl: publicAvatarShown(s, p.avatarUrl), country: p.country, summary, logPath: r.logPath });
     });
   }
 
@@ -808,11 +816,11 @@ export class FakeBackend implements Backend {
   }
 
   /** The server's handleAvatarDelete, as DELETE /api/avatar. */
-  removeAvatar(): Promise<Res<{ url: string | null }, 'too_fast'>> {
+  removeAvatar(): Promise<Res<null, 'too_fast'>> {
     return served(this.store, async (deps, session) => {
       const reply = await handleAvatarDelete(deps, session);
       if (reply.status === 429) return fail('too_fast');
-      return reply.status === 200 && 'url' in reply.body ? ok({ url: reply.body.url }) : FAILED;
+      return reply.status === 200 ? ok(null) : FAILED;
     });
   }
 

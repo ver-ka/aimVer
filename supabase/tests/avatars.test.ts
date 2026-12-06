@@ -1,5 +1,8 @@
 // 20261204000013_avatars.sql: the avatars bucket, a storage avatar only the service role writes for
-// its own row, the moderation flag, and avatar_claim.
+// its own row, the moderation flag, and avatar_claim. 20261204000015_avatars_own.sql: a provider's
+// picture is stored as none, clients no longer update avatar_url, and the public reads show only the
+// player's own storage avatar (avatar_shown); supabase/pending/avatars_final.sql, the step after the
+// conversion window.
 
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -18,7 +21,13 @@ const HOST = 'https://abcdefghijklmnopqrst.supabase.co';
 /** The public URL of `uid`'s avatar in the bucket, as the server stores it. */
 const url = (uid: string, ext = 'webp', v: number | string = 1, host = HOST) =>
   `${host}/storage/v1/object/public/avatars/${uid}/avatar.${ext}?v=${v}`;
-const DISCORD = 'https://cdn.discordapp.com/avatars/1/a.png';
+/** A Discord picture: its path carries the player's Discord user id. */
+const DISCORD = 'https://cdn.discordapp.com/avatars/412345678901234567/ab12.png';
+/** `uid`'s avatar in this project's bucket, as the server stores it. */
+const OWN = (uid: string) => url(uid);
+const migration = (name: string) => readFileSync(new URL(`../migrations/${name}`, import.meta.url), 'utf8');
+/** The step after the conversion window (not a migration until the controller moves it). */
+const final = () => readFileSync(new URL('../pending/avatars_final.sql', import.meta.url), 'utf8');
 
 describe('avatars', () => {
   let db: Db;
@@ -87,33 +96,56 @@ describe('avatars', () => {
         GUARD,
       );
       expect(await db.sql(`select id from public.profiles`)).toEqual([]);
-      // A provider picture or none, as before.
+      // A provider picture is taken (the deployed app's claim sends one) and stored as none; or none.
       await db.as(user(u1), (q) => q(`insert into public.profiles (id, handle, avatar_url) values ($1, 'player_one', $2)`, [u1, DISCORD]));
       await db.as(user(u2), (q) => q(`insert into public.profiles (id, handle, avatar_url) values ($1, 'player_two', null)`, [u2]));
+      expect(await avatarOf(u1)).toBe(null);
     });
 
-    it('not on update: its own file, another\'s, or another project\'s', async () => {
+    it('not on update: no avatar_url at all, its own file, another\'s, another project\'s, a provider picture or none', async () => {
       await profile(u1, 'player_one');
-      for (const v of [url(u1), url(u1, 'jpg', 1733300000000), url(u2), url(u1, 'webp', 1, HOST.replace('abc', 'zzz'))]) {
-        await expect(setAvatar(user(u1), u1, v), v).rejects.toMatchObject(GUARD);
+      for (const v of [url(u1), url(u1, 'jpg', 1733300000000), url(u2), url(u1, 'webp', 1, HOST.replace('abc', 'zzz')), DISCORD, null]) {
+        await expect(setAvatar(user(u1), u1, v), String(v)).rejects.toMatchObject({ code: '42501', message: DENIED });
       }
       expect(await avatarOf(u1)).toBe(null);
-      expect(await setAvatar(user(u1), u1, DISCORD)).toEqual([{ id: u1 }]);
-      expect(await avatarOf(u1)).toBe(DISCORD);
-      expect(await setAvatar(user(u1), u1, null)).toEqual([{ id: u1 }]);
-      expect(await avatarOf(u1)).toBe(null);
     });
 
-    it('keeps the one the server set: other columns change freely, and it may leave it for a provider picture', async () => {
+    it('keeps the one the server set: other columns change freely, and avatar_url is never the client\'s to write', async () => {
       await profile(u1, 'player_one');
       await setAvatar(SERVICE, u1, url(u1));
       await db.as(user(u1), (q) => q(`update public.profiles set bio = 'hi' where id = $1`, [u1]));
-      await db.as(user(u1), (q) => q(`update public.profiles set avatar_url = avatar_url where id = $1`, [u1]));
+      // Not even to itself: the column grant is gone.
+      await expect(db.as(user(u1), (q) => q(`update public.profiles set avatar_url = avatar_url where id = $1`, [u1]))).rejects.toMatchObject({ code: '42501' });
       expect(await avatarOf(u1)).toBe(url(u1));
       // A new version of its own file is still the server's to set.
-      await expect(setAvatar(user(u1), u1, url(u1, 'webp', 2))).rejects.toMatchObject(GUARD);
-      expect(await setAvatar(user(u1), u1, DISCORD)).toEqual([{ id: u1 }]);
+      await expect(setAvatar(user(u1), u1, url(u1, 'webp', 2))).rejects.toMatchObject({ code: '42501' });
+      await expect(setAvatar(user(u1), u1, DISCORD)).rejects.toMatchObject({ code: '42501' });
+      expect(await avatarOf(u1)).toBe(url(u1));
     });
+  });
+
+  it('a provider URL written by anyone is stored as null', async () => {
+    await db.as(user(u1), (q) => q(`insert into public.profiles (id, handle, avatar_url) values ($1, 'player_one', $2)`, [u1, DISCORD]));
+    expect(await avatarOf(u1)).toBe(null);
+    expect(await setAvatar(SERVICE, u1, 'https://lh3.googleusercontent.com/a/x=s96-c')).toEqual([{ id: u1 }]);
+    expect(await avatarOf(u1)).toBe(null);
+    for (const v of [DISCORD, 'https://pbs.twimg.com/profile_images/1/a_400x400.jpg']) {
+      expect(await setAvatar(SERVICE, u1, v), v).toEqual([{ id: u1 }]);
+      expect(await avatarOf(u1), v).toBe(null);
+    }
+    expect(await setAvatar(SERVICE, u1, OWN(u1))).toEqual([{ id: u1 }]);
+    expect(await avatarOf(u1)).toBe(OWN(u1));
+    // A provider picture over the server's own clears it, as a removal does.
+    expect(await setAvatar(SERVICE, u1, DISCORD)).toEqual([{ id: u1 }]);
+    expect(await avatarOf(u1)).toBe(null);
+    // The server inserts none too.
+    await db.as(SERVICE, (q) => q(`insert into public.profiles (id, handle, avatar_url) values ($1, 'player_two', $2)`, [u2, DISCORD]));
+    expect(await avatarOf(u2)).toBe(null);
+  });
+
+  it('clients cannot update avatar_url', async () => {
+    await profile(u1, 'player_one');
+    await expect(db.as(user(u1), (q) => q(`update public.profiles set avatar_url = null where id = $1`, [u1]))).rejects.toMatchObject({ code: '42501' });
   });
 
   it('the service role sets a storage avatar for the row\'s own id only, and only the exact shape', async () => {
@@ -150,8 +182,9 @@ describe('avatars', () => {
     await hide(`avatar_hidden = true, avatar_url = null`);
     expect(await db.sql(`select avatar_hidden, avatar_url from public.profiles where id = $1`, [u1])).toEqual([{ avatar_hidden: true, avatar_url: null }]);
     await expect(setAvatar(SERVICE, u1, url(u1))).rejects.toThrow(/profiles_avatar_hidden_check/);
-    // A provider picture is still the player's to set.
-    expect(await setAvatar(user(u1), u1, DISCORD)).toEqual([{ id: u1 }]);
+    // A provider picture written while hidden is stored as none.
+    expect(await setAvatar(SERVICE, u1, DISCORD)).toEqual([{ id: u1 }]);
+    expect(await avatarOf(u1)).toBe(null);
     await hide(`avatar_hidden = false`);
     expect(await setAvatar(SERVICE, u1, url(u1))).toEqual([{ id: u1 }]);
 
@@ -261,9 +294,131 @@ describe('a database with provider avatars before 000013', () => {
     ]);
     const x = '00000000-0000-4000-8000-000000000001';
     await db.as(user(x), (q) => q(`update public.profiles set bio = bio where id = $1`, [x]));
-    // The player sets its own picture again: the trigger and the re-added check both pass it.
-    expect(await db.as(user(x), (q) => q(`update public.profiles set avatar_url = avatar_url where id = $1 returning avatar_url`, [x]))).toEqual([
+    // Since 000015 the player writes no avatar_url, not even its own again.
+    await expect(db.as(user(x), (q) => q(`update public.profiles set avatar_url = avatar_url where id = $1 returning avatar_url`, [x]))).rejects.toMatchObject({
+      code: '42501',
+    });
+    // An update that keeps it passes the trigger and the re-added check, and keeps it.
+    expect(await db.as(SERVICE, (q) => q(`update public.profiles set avatar_url = avatar_url where id = $1 returning avatar_url`, [x]))).toEqual([
       { avatar_url: 'https://pbs.twimg.com/profile_images/1/a_400x400.jpg' },
+    ]);
+  });
+});
+
+
+/**
+ * A database as it stood before 000015, holding two players with a counted run each in December 2026:
+ * `legacy`, whose avatar_url is a Discord picture (a profile claimed before 000015), and `own`, with a
+ * storage avatar of its own; then 000015 applied over them.
+ */
+async function legacyDb(): Promise<{ db: Db; legacy: string; own: string }> {
+  const db = await openDb({ through: '20261204000014_seasons.sql' });
+  const legacy = await db.addUser();
+  const own = await db.addUser();
+  await db.sql(`insert into public.profiles (id, handle, avatar_url) values ($1, 'legacy', $2), ($3, 'own', $4)`, [legacy, DISCORD, own, OWN(own)]);
+  for (const [uid, score] of [[legacy, 200], [own, 100]] as const) {
+    await db.sql(
+      `insert into public.runs (user_id, id, at, drill, duration_ms, played_ms, score, accuracy, cm360, data, verified)
+       values ($1, $2, '2026-12-10T12:00:00Z', 'gridshot', 30000, 30000, $3, 0.9, 30, '{"drill":"gridshot"}', true)`,
+      [uid, uid, score],
+    );
+  }
+  await db.exec(migration('20261204000015_avatars_own.sql'));
+  return { db, legacy, own };
+}
+
+describe('a database with provider avatars before 000015', () => {
+  let db: Db;
+  let legacy: string;
+  let own: string;
+  beforeAll(async () => {
+    ({ db, legacy, own } = await legacyDb());
+  }, 30_000);
+  afterAll(async () => {
+    await db.close();
+  });
+
+  /** avatar_url as each public read gives it for `uid`: profile_page, board_page, public_run and season_podiums_at. */
+  async function shown(uid: string, handle: string): Promise<(string | null)[]> {
+    const one = async (text: string, params: unknown[]) => (await db.as(ANON, (q) => q<{ v: string | null }>(text, params)))[0]?.v;
+    const page = await one(`select public.profile_page($1)->>'avatar_url' as v`, [handle]);
+    const board = await one(`select avatar_url as v from public.board_page('gridshot', 30000, null, 100, 0) where user_id = $1`, [uid]);
+    const run = await one(`select public.public_run($1, $1)->>'avatar_url' as v`, [uid]);
+    // An internal read: as the superuser, as season_podiums calls it.
+    const podium = (await db.sql<{ v: string | null }>(`select avatar_url as v from public.season_podiums_at('2027-01-15T00:00:00Z') where user_id = $1`, [uid]))[0]?.v;
+    return [page, board, run, podium];
+  }
+
+  it('public reads show only the player\'s own storage avatar', async () => {
+    expect(await shown(legacy, 'legacy')).toEqual([null, null, null, null]);
+    expect(await shown(own, 'own')).toEqual([OWN(own), OWN(own), OWN(own), OWN(own)]);
+    // The player alone still reads the provider's picture, for the browser to copy.
+    expect(await db.as(user(legacy), (q) => q(`select avatar_url from public.profiles where id = $1`, [legacy]))).toEqual([{ avatar_url: DISCORD }]);
+    // 000015 changes no row.
+    expect(await db.sql(`select handle, avatar_url from public.profiles order by handle`)).toEqual([
+      { handle: 'legacy', avatar_url: DISCORD },
+      { handle: 'own', avatar_url: OWN(own) },
+    ]);
+  });
+
+  it('avatar_shown takes this player\'s file in the bucket only, of any project, and is closed to every API role', async () => {
+    const shownOf = async (uid: string, v: string | null) => (await db.sql<{ v: string | null }>(`select public.avatar_shown($1, $2) as v`, [uid, v]))[0].v;
+    for (const v of [OWN(own), url(own, 'jpg', 1733300000000), url(own, 'webp', 1, HOST.replace('abc', 'zzz'))]) expect(await shownOf(own, v), v).toBe(v);
+    for (const v of [
+      null,
+      DISCORD,
+      OWN(legacy),
+      url(own, 'png'),
+      url(own).replace(/\?v=1$/, ''),
+      url(own, 'webp', '1x'),
+      `${url(own)}#x`,
+      url(own, 'webp', 1, 'https://abcdefghijklmnopqrst.supabase.co.evil.com'),
+      url(own).replace('/public/avatars/', '/public/banners/'),
+      `https://cdn.discordapp.com/storage/v1/object/public/x/../avatars/${own}/avatar.webp?v=1`,
+    ]) {
+      expect(await shownOf(own, v), String(v)).toBeNull();
+    }
+    const [fn] = await db.sql(
+      `select proconfig as config, provolatile as volatile,
+              has_function_privilege('anon', p.oid, 'execute') as anon,
+              has_function_privilege('authenticated', p.oid, 'execute') as auth,
+              has_function_privilege('service_role', p.oid, 'execute') as service
+       from pg_proc p where p.oid = 'public.avatar_shown(uuid, text)'::regprocedure`,
+    );
+    expect(fn).toEqual({ config: ['search_path=""'], volatile: 'i', anon: false, auth: false, service: false });
+  });
+});
+
+describe('the final step after the conversion window', () => {
+  let db: Db;
+  let legacy: string;
+  let own: string;
+  beforeAll(async () => {
+    ({ db, legacy, own } = await legacyDb());
+    await db.exec(final());
+  }, 30_000);
+  afterAll(async () => {
+    await db.close();
+  });
+
+  it('the final step leaves no provider URL and no client write', async () => {
+    expect(await db.sql(`select handle, avatar_url from public.profiles order by handle`)).toEqual([
+      { handle: 'legacy', avatar_url: null },
+      { handle: 'own', avatar_url: OWN(own) },
+    ]);
+    const u = await db.addUser();
+    await expect(db.as(user(u), (q) => q(`insert into public.profiles (id, handle, avatar_url) values ($1, 'player_three', null)`, [u]))).rejects.toMatchObject({
+      code: '42501',
+    });
+    // A claim without the column still works, as the app's does since 000015.
+    await db.as(user(u), (q) => q(`insert into public.profiles (id, handle) values ($1, 'player_three')`, [u]));
+    const [{ def }] = await db.sql<{ def: string }>(`select pg_get_constraintdef(oid) as def from pg_constraint where conname = 'profiles_avatar_url_check'`);
+    expect(def).not.toContain('discordapp');
+    // The check now takes the row's own file in the bucket, and nothing else, from the server too.
+    await expect(db.sql(`update public.profiles set avatar_url = $1 where id = $2`, ['https://evil.example/a.png', legacy])).rejects.toThrow(/profiles_avatar_url_check/);
+    await expect(db.sql(`update public.profiles set avatar_url = $1 where id = $2`, [OWN(own), legacy])).rejects.toThrow(/profiles_avatar_url_check/);
+    expect(await db.as(SERVICE, (q) => q(`update public.profiles set avatar_url = $1 where id = $2 returning avatar_url`, [OWN(legacy), legacy]))).toEqual([
+      { avatar_url: OWN(legacy) },
     ]);
   });
 });

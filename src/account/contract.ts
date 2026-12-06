@@ -247,15 +247,16 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>, s
       expect(await b.removeBanner()).toEqual({ ok: false, error: 'failed' });
     });
 
-    check('a custom avatar: upload shows as the profile\'s own, a second within 30 s is too fast, removal gives the provider picture back', async () => {
+    check('a custom avatar: upload shows as the profile\'s own, a second within 30 s is too fast, removal clears it', async () => {
       const r = await rig();
       const b = r.backend;
       await r.signInAs(1);
+      const provider = (await b.session())!.avatarUrl;
       const h = freshHandle();
       data(await b.claimHandle(h));
-      const provider = data(await b.ownProfile())!.avatarUrl;
+      // The claim stores no picture (the browser copies the provider's afterwards); the session keeps its own.
+      expect(data(await b.ownProfile())).toMatchObject({ avatarUrl: null, avatarCustom: false, avatarHidden: false });
       expect(await b.session()).toMatchObject({ avatarUrl: provider });
-      expect(data(await b.ownProfile())).toMatchObject({ avatarCustom: false, avatarHidden: false });
       // A text file is no image.
       expect(await b.uploadAvatar(new Blob(['not an image'], { type: 'image/png' }))).toEqual({ ok: false, error: 'invalid' });
 
@@ -277,13 +278,12 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>, s
       expect(data(await b.ownProfile())).toMatchObject({ avatarUrl: second.url, avatarCustom: true });
 
       await r.elapse(31_000);
-      const removed = data(await b.removeAvatar());
-      expect(removed.url).toBe(provider);
-      expect(data(await b.ownProfile())).toMatchObject({ avatarUrl: provider, avatarCustom: false });
-      expect(data(await b.profile(h))?.profile.avatarUrl).toBe(provider);
+      expect(data(await b.removeAvatar())).toBeNull();
+      expect(data(await b.ownProfile())).toMatchObject({ avatarUrl: null, avatarCustom: false });
+      expect(data(await b.profile(h))?.profile.avatarUrl).toBeNull();
       // None stored is no error.
       await r.elapse(31_000);
-      expect(data(await b.removeAvatar()).url).toBe(provider);
+      expect(data(await b.removeAvatar())).toBeNull();
 
       await r.signOut();
       expect(await b.uploadAvatar(new Blob([new Uint8Array(webpOf(256, 256))]))).toEqual({ ok: false, error: 'failed' });

@@ -210,7 +210,9 @@ describe('loadRunOgData with the publishable key', () => {
     raw: true,
     rules: 5,
   };
-  const RUN_ROW = { handle: 'me_1', avatar_url: 'https://cdn.discordapp.com/avatars/1/a.png', country: 'se', data: SUMMARY, log_path: null };
+  /** The player's avatar in this project's storage: the only kind a public read shows. */
+  const AVATAR = `${URL_}/storage/v1/object/public/avatars/${USER}/avatar.webp?v=1`;
+  const RUN_ROW = { handle: 'me_1', avatar_url: AVATAR, country: 'se', data: SUMMARY, log_path: null };
   const BEST = { drill: 'gridshot', duration_ms: 30000, rank: 12, total: 400, run_id: RUN, score: 9100, accuracy: 0.9, cm360: 34, at: '2026-01-02T00:00:00+00:00', has_log: false };
 
   function network(answer: (path: string) => { status: number; body: unknown }) {
@@ -238,7 +240,7 @@ describe('loadRunOgData with the publishable key', () => {
     const sent = network((path) => ({ status: 200, body: path.endsWith('/public_run') ? RUN_ROW : [BEST] }));
     expect(await loadRunOgData(USER, RUN)).toEqual({
       handle: 'me_1',
-      avatarUrl: 'https://cdn.discordapp.com/avatars/1/a.png',
+      avatarUrl: AVATAR,
       drill: 'gridshot',
       durationMs: 30000,
       score: 9100,

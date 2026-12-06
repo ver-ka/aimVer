@@ -281,7 +281,12 @@ test('account sign in', async ({ page }) => {
 });
 
 test('account editor', async ({ page }) => {
-  await page.route('https://cdn.discordapp.com/**', (route) => route.fulfill({ status: 200, contentType: 'image/png', body: fs.readFileSync(AVATAR) }));
+  // Shown by the <img>, but blocked to the copy's `cors` fetch (src/account/adoptAvatar.ts), so the
+  // provider's picture stays and the upload's slot is free. Playwright's fulfil adds a CORS header
+  // echoing the page when none is given, so this one names another origin.
+  await page.route('https://cdn.discordapp.com/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'image/png', headers: { 'access-control-allow-origin': 'https://elsewhere.example' }, body: fs.readFileSync(AVATAR) }),
+  );
   await useFake(
     page,
     signedIn('player', {
@@ -298,7 +303,7 @@ test('account editor', async ({ page }) => {
   await shoot(page, 'account-avatarprovider');
   const image = await drawnImage(page, 'image/png', 512, 512);
   await picker.getByTestId('avatar-file').setInputFiles({ name: 'me.png', mimeType: 'image/png', buffer: image });
-  await expect(picker.getByTestId('avatar-reset')).toHaveText('use Discord picture');
+  await expect(picker.getByTestId('avatar-reset')).toHaveText('remove');
   await shoot(page, 'account-avatarcustom');
 });
 

@@ -659,9 +659,10 @@ if (env === null) {
     });
   });
 
-  // 20261204000013_avatars.sql on the real project: the route's upload and reset, the check and the
-  // trigger that keep a storage URL the server's, and the bucket's own limits. Each case makes its own
-  // players (never players 1 and 2), and afterEach removes them with their profiles and stored files.
+  // 20261204000013_avatars.sql and 20261204000015_avatars_own.sql on the real project: the route's
+  // upload and removal, the check, the trigger and the grants that keep avatar_url the server's (a
+  // provider's picture is stored as none), and the bucket's own limits. Each case makes its own players
+  // (never players 1 and 2), and afterEach removes them with their profiles and stored files.
   describe('live: avatars', () => {
     /** The users the running case made, for afterEach. */
     const mine: string[] = [];
@@ -671,6 +672,8 @@ if (env === null) {
     const DISCORD = 'https://cdn.discordapp.com/avatars/1/abc.png';
     /** The trigger's refusal of a storage avatar_url set by anyone but the server. */
     const GUARD = { code: '42501', message: 'avatar_url' };
+    /** A client's update of avatar_url: the column is not theirs to update (000015). */
+    const DENIED = /permission denied/;
     const freshHandle = () => `lt_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
 
     interface AvatarPlayer {
@@ -714,7 +717,7 @@ if (env === null) {
       return { id, client, backend: new SupabaseBackend(client, api), token };
     }
 
-    /** The player's first profile row by the app's own path, claimHandle, which copies the session's provider picture into it. */
+    /** The player's first profile row by the app's own path, claimHandle, which stores no picture (the browser copies the provider's afterwards). */
     async function withProfile(p: AvatarPlayer): Promise<void> {
       const claimed = await p.backend.claimHandle(freshHandle());
       if (!claimed.ok) throw new Error(`claimHandle: ${claimed.error}`);
@@ -812,11 +815,12 @@ if (env === null) {
       }
     });
 
-    it('reset: after an upload and its 30 s slot, DELETE /api/avatar puts back the provider’s picture from the auth metadata, and the stored file is gone', async () => {
+    it('removal: the claim stores no provider picture; after an upload and its 30 s slot, DELETE /api/avatar clears avatar_url, puts nothing back from the auth metadata, and the stored file is gone', async () => {
       const p = await avatarPlayer({ avatar_url: DISCORD });
       await withProfile(p);
-      // The sign-in path took the provider's picture.
-      expect(await avatarUrlOf(p.id)).toBe(DISCORD);
+      // The session holds the provider's picture; the profile does not.
+      expect((await p.backend.session())?.avatarUrl).toBe(DISCORD);
+      expect(await avatarUrlOf(p.id)).toBeNull();
       const token = await p.token();
       const up = await avatarRoute('POST', token, AVATAR_WEBP, 'image/webp');
       expect(up.status).toBe(200);
@@ -825,33 +829,36 @@ if (env === null) {
       expect(await avatarsOf(p.id)).toEqual([path]);
 
       await pause(AVATAR_GAP_MS + 1000);
-      expect(await avatarRoute('DELETE', token)).toEqual({ status: 200, body: { url: DISCORD } });
-      expect(await avatarUrlOf(p.id)).toBe(DISCORD);
+      expect(await avatarRoute('DELETE', token)).toEqual({ status: 200, body: { url: null } });
+      expect(await avatarUrlOf(p.id)).toBeNull();
       expect(await avatarsOf(p.id)).toEqual([]);
       expect((await admin.storage.from('avatars').download(path)).error).not.toBeNull();
     });
 
-    it('refused: a signed-in client sets no storage URL as its own avatar_url, whether of its own id, another player’s or another project’s host', async () => {
+    it('refused: a signed-in client updates no avatar_url of its own, a provider’s picture, none, or a storage URL of its own id, another player’s or another project’s host; a provider’s picture written by the server is stored as none', async () => {
       const a = await avatarPlayer();
       const b = await throwaway();
       await withProfile(a);
       const c = asToken(await a.token());
-      // The client's grant itself works: a provider's picture is its to set.
-      expect((await c.from('profiles').update({ avatar_url: DISCORD }).eq('id', a.id)).error).toBeNull();
-      expect(await avatarUrlOf(a.id)).toBe(DISCORD);
       const urls = [
+        ['a provider’s picture', DISCORD],
+        ['none', null],
         ['its own id', storageAvatarUrl(url, a.id, 'webp', Date.now())],
         ['another player’s id', storageAvatarUrl(url, b.id, 'webp', Date.now())],
         ['another project’s host', storageAvatarUrl(otherProject, a.id, 'webp', Date.now())],
       ] as const;
       for (const [what, v] of urls) {
         const { error } = await c.from('profiles').update({ avatar_url: v }).eq('id', a.id);
-        expect({ what, code: error?.code, message: error?.message }).toEqual({ what, ...GUARD });
+        expect({ what, code: error?.code }).toEqual({ what, code: '42501' });
+        expect(error?.message).toMatch(DENIED);
       }
-      expect(await avatarUrlOf(a.id)).toBe(DISCORD);
+      expect(await avatarUrlOf(a.id)).toBeNull();
+      // The service role's write of a provider's picture: no error, and none stored.
+      expect(await store.setAvatarUrl(a.id, DISCORD)).toBe(true);
+      expect(await avatarUrlOf(a.id)).toBeNull();
     });
 
-    it('refused: a storage URL the player writes into their own auth metadata is copied neither by the sign-in path nor by the reset', async () => {
+    it('refused: a storage URL the player writes into their own auth metadata is stored neither by a direct insert nor by the claim, and the removal clears their own', async () => {
       for (const [what, origin] of [['this project', url], ['another project', otherProject]] as const) {
         const p = await avatarPlayer();
         const planted = storageAvatarUrl(origin, p.id, 'webp', 1);
@@ -868,19 +875,18 @@ if (env === null) {
         const direct = await asToken(await p.token()).from('profiles').insert({ id: p.id, handle: h, avatar_url: planted });
         expect({ what, code: direct.error?.code, message: direct.error?.message }).toEqual({ what, ...GUARD });
         expect(await avatarUrlOf(p.id)).toBeUndefined();
-        // The app's sign-in path (claimHandle copies the session's picture): no avatar.
+        // The app's claim stores no picture at all.
         expect(await p.backend.claimHandle(h)).toMatchObject({ ok: true, data: { avatarUrl: null } });
         expect(await avatarUrlOf(p.id)).toBeNull();
 
-        // The reset reads the metadata with the service role: none, over a storage avatar of their own.
-        expect(await store.providerAvatar(p.id)).toBeNull();
+        // The removal reads no metadata: over a storage avatar of their own, none.
         expect(await store.setAvatarUrl(p.id, store.avatarPublicUrl(avatarPath(p.id, 'webp'), Date.now()))).toBe(true);
         expect(await avatarRoute('DELETE', await p.token())).toEqual({ status: 200, body: { url: null } });
         expect(await avatarUrlOf(p.id)).toBeNull();
       }
     });
 
-    it('the service role: a storage URL under another row’s id fails the check; under the row’s own id it is set, and a reset with no provider picture clears it', async () => {
+    it('the service role: a storage URL under another row’s id fails the check; under the row’s own id it is set, and the removal clears it', async () => {
       const a = await avatarPlayer();
       const b = await throwaway();
       await withProfile(a);

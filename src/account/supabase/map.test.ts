@@ -11,6 +11,7 @@ import {
   keysetAfter,
   parseCursor,
   profileOfRow,
+  publicAvatarOf,
   publicProfileOfJson,
   publicRunOf,
   seriesPointOf,
@@ -143,7 +144,8 @@ describe('publicProfileOfJson', () => {
       profile: {
         id: ID,
         handle: 'someone',
-        avatarUrl: AVATAR,
+        // A provider's picture is no public avatar (publicAvatarOf).
+        avatarUrl: null,
         bio: 'hi',
         country: 'se',
         socials: { twitch: 'someone' },
@@ -285,7 +287,7 @@ describe('public reads', () => {
     const stored = `${origin}/storage/v1/object/public/avatars/${ID}/avatar.webp?v=1`;
     expect(seasonRowOf({ ...row, avatar_url: stored }, origin)?.avatarUrl).toBe(stored);
     expect(seasonRowOf({ ...row, avatar_url: stored }, 'https://other.supabase.co')?.avatarUrl).toBe(boardRowOf({ ...BOARD, avatar_url: stored }, 'https://other.supabase.co')?.avatarUrl);
-    expect(seasonRowOf({ ...row, avatar_url: AVATAR })?.avatarUrl).toBe(AVATAR);
+    expect(seasonRowOf({ ...row, avatar_url: AVATAR })?.avatarUrl).toBeNull();
   });
 
   it('a bests row, on a board only', () => {
@@ -311,8 +313,9 @@ describe('public reads', () => {
     // A hidden setup: public_run leaves its fields out, and HIDDEN_SETUP stands in. Avatar and country as profile_page's.
     const { mouseId, mouseName, dpi, gameId, ...rest } = { ...summary(), at: '2026-01-01T00:00:01+00:00' };
     void [mouseId, mouseName, dpi, gameId];
-    const avatar = 'https://cdn.discordapp.com/avatars/1/a.png';
-    expect(publicRunOf(ID, { ...v, data: rest, avatar_url: avatar, country: 'se' })).toEqual({
+    const origin = 'https://abc.supabase.co';
+    const avatar = `${origin}/storage/v1/object/public/avatars/${ID}/avatar.webp?v=1`;
+    expect(publicRunOf(ID, { ...v, data: rest, avatar_url: avatar, country: 'se' }, origin)).toEqual({
       userId: ID,
       handle: 'someone',
       avatarUrl: avatar,
@@ -322,6 +325,30 @@ describe('public reads', () => {
     });
     expect(publicRunOf(ID, { ...v, avatar_url: 'https://evil.example/a.png', country: 'SWE' })).toMatchObject({ avatarUrl: null, country: null });
     expect(publicRunOf(ID, null)).toBeNull();
+  });
+
+  it('public reads show only this project\'s storage avatars', () => {
+    const ORIGIN = 'https://abcdefghijklmnopqrst.supabase.co';
+    const DISCORD = 'https://cdn.discordapp.com/avatars/412345678901234567/ab12.png';
+    // The dot segment resolves into the bucket's path on Discord's host (WHATWG parsing): still Discord's.
+    const CRAFTED = `https://cdn.discordapp.com/storage/v1/object/public/x/../avatars/${ID}/avatar.webp`;
+    const OWN = `${ORIGIN}/storage/v1/object/public/avatars/${ID}/avatar.webp?v=1`;
+    const { id, handle, created_at } = PROFILE_ROW;
+    const reads = (avatar_url: string) => [
+      publicProfileOfJson({ id, handle, created_at, avatar_url, runs: 0, played_ms: 0, drills: 0 }, ORIGIN)?.profile.avatarUrl,
+      boardRowOf({ rank: 1, user_id: ID, handle: 'someone', avatar_url, country: null, run_id: RUN, score: 1, accuracy: 1, cm360: 30, at: '2026-01-01T00:00:00+00:00', has_log: false }, ORIGIN)?.avatarUrl,
+      seasonRowOf({ month: '2026-12-01', drill: 'gridshot', duration_ms: 30000, rank: 1, user_id: ID, handle: 'someone', avatar_url, score: 1 }, ORIGIN)?.avatarUrl,
+      publicRunOf(ID, { handle: 'someone', avatar_url, data: { ...summary(), at: '2026-01-01T00:00:01+00:00' }, log_path: null }, ORIGIN)?.avatarUrl,
+    ];
+    expect(reads(DISCORD)).toEqual([null, null, null, null]);
+    expect(reads(CRAFTED)).toEqual([null, null, null, null]);
+    expect(reads(OWN)).toEqual([OWN, OWN, OWN, OWN]);
+    // Another project's storage, or none given: none.
+    expect(publicAvatarOf(OWN, 'https://zzzzzzzzzzzzzzzzzzzz.supabase.co')).toBeNull();
+    expect(publicAvatarOf(OWN, null)).toBeNull();
+    expect(publicAvatarOf(42, ORIGIN)).toBeNull();
+    // The player's own row keeps the provider's picture, for the browser to copy.
+    expect(profileOfRow({ ...PROFILE_ROW, avatar_url: DISCORD }, ORIGIN)).toMatchObject({ avatarUrl: DISCORD, avatarCustom: false });
   });
 });
 

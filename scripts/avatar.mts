@@ -44,7 +44,7 @@ export async function hideAvatar(db: SupabaseClient, handle: string): Promise<Ou
   }
 }
 
-/** Clears the player's avatar_hidden flag. Their picture is gone: they upload again, or show the provider's. */
+/** Clears the player's avatar_hidden flag. Their picture is gone: they upload one again. */
 export async function unhideAvatar(db: SupabaseClient, handle: string): Promise<Outcome> {
   const h = handle.toLowerCase();
   if (!HANDLE.test(h)) return { ok: false, error: 'bad_handle' };
