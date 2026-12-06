@@ -288,6 +288,25 @@ function storedDisplay(page: Page): Promise<DisplaySettings | null> {
 
 const pressed = (page: Page, id: string) => expect(page.getByTestId(id)).toHaveAttribute('aria-pressed', 'true');
 
+test('three.js loads with the display tab, never with the settings page', async ({ page }) => {
+  // Each script the page fetches, checked for three.js (which marks itself as window.__THREE__).
+  const checks: Promise<string | null>[] = [];
+  page.on('response', (res) => {
+    if (res.request().resourceType() !== 'script') return;
+    checks.push(res.text().then((t) => (t.includes('__THREE__') ? res.url() : null), () => null));
+  });
+  const three = async () => (await Promise.all(checks)).filter((u) => u !== null);
+  await page.goto('/settings');
+  await expect(page.getByRole('tab', { name: 'general' })).toHaveAttribute('aria-selected', 'true');
+  await page.waitForLoadState('networkidle');
+  expect(await three()).toEqual([]);
+  expect(await page.evaluate(() => '__THREE__' in window)).toBe(false);
+
+  await page.getByRole('tab', { name: 'display' }).click();
+  await expect(page.getByTestId('display-preview').locator('canvas')).toHaveCount(1);
+  expect((await three()).length).toBeGreaterThan(0);
+});
+
 test('the display tab sits after crosshair and shows a preview and labels only', async ({ page }) => {
   await openDisplay(page);
   await expect(page.getByRole('tab')).toHaveText(['general', 'sens', 'mouse', 'crosshair', 'display', 'sound']);

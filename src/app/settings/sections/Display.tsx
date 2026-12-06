@@ -1,12 +1,16 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { resolveDisplay, TARGET_SWATCHES } from '../../../render/display';
 import { COLOUR_BLIND, MAP_THEMES, type Settings } from '../../../store';
 import { updateSettings } from '../../components/useSettings';
 import { resetDisplay, setColourBlind, setMapColour, setMapTheme, setOutlineColour, setOutlineWidth, setTargetColour, withMap, withTarget, type MapColour } from '../logic';
-import { DisplayPreview } from './DisplayPreview';
 import { MODES, setMode } from '../../mode';
 import { useMode } from '../../useMode';
+
+// The preview draws with three.js: its code loads when this tab opens, never with the settings page,
+// which every page's navbar links to (and so prefetches). Its empty box holds the place meanwhile.
+const DisplayPreview = dynamic(() => import('./DisplayPreview').then((m) => m.DisplayPreview), { ssr: false, loading: () => <div className="dpreview" /> });
 
 const MAP_COLOURS: readonly MapColour[] = ['walls', 'floor', 'grid', 'accent'];
 const WIDTHS = [1, 2, 3, 4] as const;
