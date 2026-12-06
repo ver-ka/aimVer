@@ -374,8 +374,21 @@ test('a failed save still shows the result, without a new best', async ({ page }
 });
 
 test('an unknown drill shows not found', async ({ page }) => {
-  await page.goto('/play/nope');
+  // Only the drills' pages exist (each prerendered): any other is a 404.
+  const res = await page.goto('/play/nope');
+  expect(res?.status()).toBe(404);
   await expect(page.getByText('not found')).toBeVisible();
+});
+
+test('the start screen is not held behind a lazy loader: the page lists its arena code, three.js with it', async ({ request }) => {
+  const html = await (await request.get('/play/gridshot')).text();
+  // A client-only lazy loader leaves a Suspense boundary for the client to fill (<!--$!-->), whose
+  // content React reveals up to 300 ms after its fallback.
+  expect(html.includes('<!--$!-->')).toBe(false);
+  const scripts = [...html.matchAll(/<script[^>]*\ssrc="([^"]+)"/g)].map((m) => m[1]);
+  const bodies = await Promise.all(scripts.map(async (src) => (await request.get(src)).text()));
+  // three.js marks itself as window.__THREE__.
+  expect(bodies.some((b) => b.includes('__THREE__'))).toBe(true);
 });
 
 test('a click as early as possible after navigation still starts a run', async ({ page }) => {
@@ -550,6 +563,87 @@ test('first shot: the opening click starts the clock and is a shot, a hit when a
   const [log] = await savedLogs(page);
   expect(Array.from(log.t.slice(0, 2))).toEqual([0, 0]);
   expect(Array.from(log.kind.slice(0, 2))).toEqual([0, 1]);
+});
+
+test('the result paints its numbers first; its analysis follows', async ({ page }) => {
+  // What the frame after the result view appears draws: the analysis's graph replays the whole log.
+  await page.addInitScript(() => {
+    const w = window as unknown as { __firstFrame: string | null };
+    w.__firstFrame = null;
+    new MutationObserver((_, observer) => {
+      if (!document.querySelector('[data-testid="result"]')) return;
+      observer.disconnect();
+      requestAnimationFrame(() => {
+        const has = (id: string) => document.querySelector(`[data-testid="${id}"]`) !== null;
+        w.__firstFrame = `score ${has('result-score')} graph ${has('result-graph')}`;
+      });
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await page.goto(URL);
+  await startRun(page);
+  await firstShot(page);
+  await expect(page.getByTestId('result')).toBeVisible({ timeout: MS + 5000 });
+  await expectGraph(page, 'kills/s');
+  await expectStats(page, ['hits', 'misses', 'kps', 'kill', 'consistency']);
+  expect(await page.evaluate(() => (window as unknown as { __firstFrame: string | null }).__firstFrame)).toBe('score true graph false');
+});
+
+test('the sound is made before the start, which asks for the lock first and then resumes it; the first hit plays it', async ({ page }) => {
+  // The audio calls in order: the context made, its sounds ready, the lock asked for, the context resumed, a sound played.
+  await page.addInitScript(() => {
+    const w = window as unknown as { __audio: string[] };
+    w.__audio = [];
+    const Context = window.AudioContext;
+    window.AudioContext = class extends Context {
+      constructor(options?: AudioContextOptions) {
+        w.__audio.push('new');
+        super(options);
+      }
+    };
+    const resume = Context.prototype.resume;
+    Context.prototype.resume = function () {
+      w.__audio.push('resume');
+      return resume.call(this);
+    };
+    // The sounds' buffers are made once the hit sound has loaded, just before they are ready.
+    const createBuffer = BaseAudioContext.prototype.createBuffer;
+    BaseAudioContext.prototype.createBuffer = function (...args: Parameters<typeof createBuffer>) {
+      if (!w.__audio.includes('ready')) w.__audio.push('ready');
+      return createBuffer.apply(this, args);
+    };
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args: Parameters<typeof start>) {
+      w.__audio.push('play');
+      return start.apply(this, args);
+    };
+  });
+  const audio = () => page.evaluate(() => (window as unknown as { __audio: string[] }).__audio);
+  await page.goto(SCRIPTED_URL);
+  await expect(page.getByText('click to start')).toBeVisible();
+  // Made while the start screen sits idle, with no click yet.
+  await expect.poll(audio).toEqual(['new', 'ready']);
+  await page.evaluate(() => {
+    const input = window.__aimverInput!;
+    const lock = input.lock.bind(input);
+    input.lock = (el) => {
+      (window as unknown as { __audio: string[] }).__audio.push('lock');
+      return lock(el);
+    };
+  });
+  await startRun(page);
+  expect(await audio()).toEqual(['new', 'ready', 'lock', 'resume']);
+  const [[dx, dy]] = hitScript('gridshot', 1);
+  await page.evaluate(
+    ([dx, dy]) => {
+      const input = window.__aimverInput!;
+      input.emitMove(performance.now(), 0, 0);
+      input.emitMove(performance.now(), dx, dy);
+    },
+    [dx, dy],
+  );
+  await firstShot(page);
+  await expect(page.getByTestId('hud-primary')).toHaveText('100');
+  await expect.poll(audio).toEqual(['new', 'ready', 'lock', 'resume', 'play']);
 });
 
 test('countdown: 3, 2, 1 over free aim, clicks during it do nothing, then the clock starts', async ({ page }) => {

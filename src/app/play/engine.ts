@@ -15,7 +15,7 @@ import { getSettings } from '../components/useSettings';
 import { liveSlot } from './live';
 
 // Shared by the single-drill and the playlist play pages: test mode, the engine's lifecycle, the
-// start sequence (sound inside the gesture, then the lock) and the keys.
+// start sequence (the lock, then the sound resumed inside the gesture) and the keys.
 
 declare global {
   interface Window {
@@ -86,6 +86,40 @@ function applySound(sfx: Sfx, s: Settings): void {
 }
 
 /**
+ * The run's sound, made once per engine: an AudioContext and its hit sound (`createSfx`). Making a
+ * context can take a long task (about 200 ms measured), so it is made while the start screen sits
+ * idle, not on the start click. Made outside a gesture, it starts suspended; the start resumes it.
+ */
+function makeSound(engineRef: RefObject<Engine | null>, e: Engine): void {
+  if (e.audio || typeof AudioContext === 'undefined') return;
+  const ctx = new AudioContext({ latencyHint: 'interactive' });
+  e.audio = ctx;
+  createSfx(ctx, ['hit']) // the only sound a run plays; the file is the 'tone' choice
+    .then((sfx) => {
+      if (engineRef.current !== e) return;
+      e.sfx = sfx;
+      applySound(sfx, getSettings());
+    })
+    .catch(() => undefined); // sound stays off
+}
+
+/** Calls `fn` once the page is idle (at most `timeoutMs` later), or without idle callbacks after the next frame; answers a cancel. */
+function whenIdle(fn: () => void, timeoutMs: number): () => void {
+  if (typeof requestIdleCallback === 'function') {
+    const id = requestIdleCallback(fn, { timeout: timeoutMs });
+    return () => cancelIdleCallback(id);
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const frame = requestAnimationFrame(() => {
+    timer = setTimeout(fn, 0);
+  });
+  return () => {
+    cancelAnimationFrame(frame);
+    clearTimeout(timer);
+  };
+}
+
+/**
  * Arena, input and listeners, outside React state for the page's lifetime. The arena draws the
  * display settings read on page load; `showIdle` sets its idle view (fov and targets); it is rendered
  * straight ahead whenever nothing runs.
@@ -152,6 +186,8 @@ export function usePlayEngine(canvasRef: RefObject<HTMLCanvasElement | null>, mo
     engineRef.current = e;
     setRawMissing(!input.supportsRaw());
     setReady(true);
+    // The sound is made once the start screen has drawn and the page is idle, ready before the first shot.
+    const cancelSound = whenIdle(() => makeSound(engineRef, e), 1000);
 
     const idleAim = { yaw: 0, pitch: 0 };
     applyDisplay(arena, el.parentElement, getSettings()); // the canvas sits directly in the stage
@@ -171,6 +207,7 @@ export function usePlayEngine(canvasRef: RefObject<HTMLCanvasElement | null>, mo
     el.addEventListener('webglcontextrestored', restored);
 
     return () => {
+      cancelSound();
       ro.disconnect();
       document.removeEventListener('fullscreenchange', resize);
       el.removeEventListener('webglcontextrestored', restored);
@@ -192,8 +229,8 @@ export function usePlayEngine(canvasRef: RefObject<HTMLCanvasElement | null>, mo
 }
 
 /**
- * The start sequence, called from the click or key handler: starts sound inside the gesture, locks
- * the pointer, then mounts the crosshair and sets the view for the current settings. The lock's raw
+ * The start sequence, called from the click or key handler: asks for the pointer lock, resumes the
+ * sound inside the gesture, then mounts the crosshair and sets the view for the current settings. The lock's raw
  * result is remembered (saveLastRaw) unless `rememberRaw` is false. Null when a run
  * is already live or starting, the start lost a race with a newer one or the page, or the lock was refused.
  */
@@ -209,22 +246,14 @@ export async function lockForRun(
   e.starting = true;
   const runId = ++e.runId;
 
-  // Audio may only start inside a user gesture: create and resume it here, before any await.
-  if (!e.audio && typeof AudioContext !== 'undefined') {
-    const ctx = new AudioContext({ latencyHint: 'interactive' });
-    e.audio = ctx;
-    createSfx(ctx, ['hit']) // the only sound a run plays; the file is the 'tone' choice
-      .then((sfx) => {
-        if (engineRef.current !== e) return;
-        e.sfx = sfx;
-        applySound(sfx, getSettings());
-      })
-      .catch(() => undefined); // sound stays off
-  }
+  // The lock is asked for first, so nothing delays it. Audio may only start inside a user gesture: it
+  // is resumed here, before any await (and made here, when a start beats the idle page that makes it).
+  const locking = e.input.lock(lockEl);
+  makeSound(engineRef, e);
   void e.audio?.resume();
   if (e.sfx) applySound(e.sfx, settings);
 
-  const lock = await e.input.lock(lockEl);
+  const lock = await locking;
   e.starting = false;
   if (engineRef.current !== e || e.runId !== runId) return null;
   if (!lock.locked) return null;

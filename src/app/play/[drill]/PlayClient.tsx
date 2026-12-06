@@ -28,8 +28,8 @@ interface ResultView {
   /** The best before this run, once read; null without one. */
   previous: number | null;
   newBest: boolean;
-  /** Null if the analysis failed: the view then shows the numbers alone. */
-  analysis: RunAnalysis | null;
+  /** Null if the analysis failed: the view then shows the numbers alone. `pending` until it has run, after the view's first paint. */
+  analysis: RunAnalysis | null | 'pending';
   /** A ranked run's board status; absent for a run played without a ticket. */
   board?: RunStatus;
 }
@@ -47,6 +47,11 @@ function analysisOf(end: Extract<SessionEnd, { kind: 'finished' }>): RunAnalysis
   } catch {
     return null;
   }
+}
+
+/** Calls `fn` once the next frame has painted. */
+function afterNextPaint(fn: () => void): void {
+  requestAnimationFrame(() => setTimeout(fn, 0));
 }
 
 export default function PlayClient({ drill }: { drill: DrillId }) {
@@ -127,9 +132,15 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
       }
       const r = end.result;
       const queued: RunStatus | undefined = ticket ? { state: 'queued' } : undefined;
-      const base = { drill: r.drill, durationMs: r.durationMs, score: r.score, accuracy: r.accuracy, analysis: analysisOf(end) };
-      setResult({ ...base, best: null, previous: null, newBest: false, board: queued });
+      const base = { drill: r.drill, durationMs: r.durationMs, score: r.score, accuracy: r.accuracy };
+      setResult({ ...base, analysis: 'pending', best: null, previous: null, newBest: false, board: queued });
       setView('result');
+      // The analysis replays the whole log: it runs once the result has painted, not in the run's last frame.
+      afterNextPaint(() => {
+        if (engineRef.current?.runId !== runId) return;
+        const analysis = analysisOf(end);
+        setResult((cur) => (cur ? { ...cur, analysis } : cur));
+      });
       const key = bestKey(r.drill, r.durationMs);
       const known = bestsRef.current;
       const previous = known ? (known.get(key) ?? null) : await bestScore(r.drill, r.durationMs);
@@ -141,7 +152,7 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
       if (engineRef.current?.runId !== runId) return;
       const { best: shown, newBest } = bestAfterSave(previous, r.score, saved);
       setBest(shown);
-      setResult({ ...base, best: shown, previous, newBest, board: queued });
+      setResult((cur) => ({ ...base, analysis: cur ? cur.analysis : 'pending', best: shown, previous, newBest, board: queued }));
       if (saved && ticket) {
         setRunStatus(summary.id, { state: 'queued' });
         boardSub.current?.();
@@ -242,7 +253,7 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
       {view === 'result' && result && (
         <RunResultPanel heading={result.drill} note={runLabel(result.drill, result.durationMs)} onRestart={startNow}>
           <RunDetail
-            analysis={result.analysis}
+            analysis={result.analysis === 'pending' ? null : result.analysis}
             numbers={
               <ResultNumbers
                 drill={result.drill}

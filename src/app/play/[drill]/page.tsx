@@ -1,16 +1,18 @@
-'use client';
-
-import dynamic from 'next/dynamic';
-import { use } from 'react';
+import { notFound } from 'next/navigation';
 import { isDrill } from '../../../game/setup';
+import { DRILL_IDS } from '../../../sim';
+import { PlayMount } from './PlayMount';
 
-// The arena needs WebGL, pointer lock and browser storage: render it on the client only.
-const PlayClient = dynamic(() => import('./PlayClient'), { ssr: false });
+// Each drill's page is prerendered, so it is served as a static file; any other drill is not found.
 
-export default function PlayPage({ params }: { params: Promise<{ drill: string }> }) {
-  const { drill } = use(params);
-  if (!isDrill(drill)) {
-    return <main style={{ padding: 20, color: 'var(--dim)' }}>not found</main>;
-  }
-  return <PlayClient drill={drill} />;
+export const dynamicParams = false;
+
+export function generateStaticParams(): { drill: string }[] {
+  return DRILL_IDS.map((drill) => ({ drill }));
+}
+
+export default async function PlayPage({ params }: { params: Promise<{ drill: string }> }) {
+  const { drill } = await params;
+  if (!isDrill(drill)) notFound();
+  return <PlayMount drill={drill} />;
 }
