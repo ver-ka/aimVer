@@ -198,6 +198,14 @@ Each option shows its name and a swatch strip: `--bg`, `--fg`, `--blue`, `--red`
   - paper: warm off-white;
   - mint: cool green-white.
 - Exact values are the builder's, under the contrast rule.
+
+**Owner amendment (2026-12-06): a palette button in the footer.** The owner asked for this from tester feedback: "color palette bottom left that shows palette icon then theme name, and when you click it you can change stuff".
+- **The button.** At the bottom left of the site footer, wherever the footer shows. It holds a palette icon and the name of the theme on screen.
+- **The panel.** A press opens a small panel listing the dark themes, then the light ones. Each has its swatch strip and name, and a check marks the theme on screen.
+  - Choosing one switches the page at once and keeps the panel open, so the player can try another.
+  - Escape, a press outside, or a second press on the button closes it.
+- **Mode.** A choice from the button also sets the mode to that theme's side, so a press always shows the theme pressed. *My call:* the settings pickers keep their plan behaviour and change only that side's pick, because the `mode` field sits right above them.
+- **Names.** The two defaults read "aimVer dark" (ice) and "aimVer light" (frost), in the button and in the settings pickers. Stored values and `data-theme` keep the plain names. *My call*, from the feedback's names for them.
 - The podium's gold, silver and bronze must stay distinct from one another in every theme.
 
 **Tests.** The existing every-text-token contrast test (`e2e/nav.spec.ts`) runs over every theme. It checks text at 4.5:1 on `--bg`, `--bg2` and `--bg3`, and `--edge` at 3:1.
