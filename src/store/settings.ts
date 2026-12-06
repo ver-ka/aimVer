@@ -199,3 +199,12 @@ export function saveSettings(s: Settings): boolean {
 export function activeMouse(s: Settings): MouseProfile {
   return s.mice.find((m) => m.id === s.activeMouseId) ?? s.mice[0];
 }
+
+/** Whether localStorage holds settings (a player's own), as against the defaults; false when storage is unavailable. */
+export function hasStoredSettings(): boolean {
+  try {
+    return localStorage.getItem(SETTINGS_KEY) !== null;
+  } catch {
+    return false;
+  }
+}

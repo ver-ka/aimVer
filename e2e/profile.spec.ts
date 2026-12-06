@@ -9,7 +9,7 @@ import type { Platform } from '../src/account/socials';
 import { formatCm360 } from '../src/app/settings/logic';
 import { heatmapCells, playedLabel, setupRows } from '../src/app/u/logic';
 import { asPlayer, drawnImage, fakeState, fixture, signedIn, useFake, withCustomBanner, withLoggedRun } from './account';
-import { noSentences } from './helpers';
+import { expectPng, noSentences } from './helpers';
 
 // The public profile at /u/<handle>, against the in-page fake and its seeded fixture.
 
@@ -445,29 +445,16 @@ test.describe('profile', () => {
     expect(/<meta property="og:title" content="([^"]*)"/.exec(missing)?.[1]).toBe('not found · aimVer');
     expect(missing).not.toContain('og:url');
 
-    /** The PNG at an image tag's URL, its path asked of this server (pre-flight B3). */
-    async function png(url: string, name: string, cache: string): Promise<void> {
-      const { pathname, search } = new URL(url);
-      const res = await request.get(pathname + search);
-      expect(res.status()).toBe(200);
-      expect(res.headers()['content-type']).toBe('image/png');
-      expect(res.headers()['cache-control']).toBe(cache);
-      const body = await res.body();
-      expect([...body.subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-      expect([body.readUInt32BE(16), body.readUInt32BE(20)]).toEqual([1200, 630]);
-      expect(body.length).toBeGreaterThan(10_000);
-      if (process.env.SCREENS) fs.writeFileSync(path.join(process.env.SCREENS, `og-${name}.png`), body);
-    }
     // A player's card is kept ten minutes by the CDN; the wordmark a day.
     const card = 'public, max-age=0, s-maxage=600, stale-while-revalidate=86400';
     const wordmark = 'public, max-age=0, s-maxage=86400, stale-while-revalidate=86400';
     // demo's card carries the podium banner, quiet's dusk; empty has none.
-    await png(og!, 'demo', card);
-    await png(og!.replace('/u/demo/', '/u/quiet/'), 'quiet', card);
-    await png(og!.replace('/u/demo/', '/u/empty/'), 'empty', card);
-    await png(tw!, 'demo-twitter', card);
-    await png(og!.replace('/u/demo/', '/u/nobody/'), 'nobody', wordmark);
-    await png(og!.replace('/u/demo/', '/u/%3Cb%3E/'), 'malformed', wordmark);
+    await expectPng(request, og!, 'demo', card);
+    await expectPng(request, og!.replace('/u/demo/', '/u/quiet/'), 'quiet', card);
+    await expectPng(request, og!.replace('/u/demo/', '/u/empty/'), 'empty', card);
+    await expectPng(request, tw!, 'demo-twitter', card);
+    await expectPng(request, og!.replace('/u/demo/', '/u/nobody/'), 'nobody', wordmark);
+    await expectPng(request, og!.replace('/u/demo/', '/u/%3Cb%3E/'), 'malformed', wordmark);
   });
 
   test('a section that fails says so in place, and retries alone', async ({ page }) => {

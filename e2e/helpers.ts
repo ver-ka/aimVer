@@ -1,4 +1,6 @@
-import { expect, type Page } from '@playwright/test';
+import fs from 'node:fs';
+import path from 'node:path';
+import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import { stepConfig, type Preset } from '../src/preset';
 import { labelCaseOk } from '../src/app/copy';
 import { degPerCount } from '../src/sens';
@@ -143,4 +145,22 @@ export function contrast(a: string, b: string): number {
   };
   const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
   return (x + 0.05) / (y + 0.05);
+}
+
+/**
+ * The PNG at an image tag's URL, its path asked of this server (pre-flight B3): status 200, `image/png`,
+ * the given cache header, the PNG magic, 1200 x 630 and more than 10000 bytes; written to $SCREENS as
+ * `og-<name>.png` when that is set.
+ */
+export async function expectPng(request: APIRequestContext, url: string, name: string, cache: string): Promise<void> {
+  const { pathname, search } = new URL(url, 'http://localhost');
+  const res = await request.get(pathname + search);
+  expect(res.status()).toBe(200);
+  expect(res.headers()['content-type']).toBe('image/png');
+  expect(res.headers()['cache-control']).toBe(cache);
+  const body = await res.body();
+  expect([...body.subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  expect([body.readUInt32BE(16), body.readUInt32BE(20)]).toEqual([1200, 630]);
+  expect(body.length).toBeGreaterThan(10_000);
+  if (process.env.SCREENS) fs.writeFileSync(path.join(process.env.SCREENS, `og-${name}.png`), body);
 }

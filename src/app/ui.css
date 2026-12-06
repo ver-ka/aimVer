@@ -1079,3 +1079,38 @@ td.lb-date { color: var(--fg); }
 .pv a { color: var(--blue); text-decoration: none; }
 .pv a:hover, .pv a:focus-visible { text-decoration: underline; }
 /* A quiet link under a card or in the account menu. */
+
+/* the public sens converter at /convert: the inputs on one line, the two figures large, a quiet table of every game */
+.cv { max-width: 760px; }
+.cv h1 { margin: 0 0 20px; font-size: 28px; font-weight: 500; color: var(--hi); }
+.cv-in { display: flex; flex-wrap: wrap; gap: 12px 16px; margin: 0 0 24px; }
+.cv-f { display: grid; gap: 6px; color: var(--dim); font-size: 13px; }
+.cv-f select, .cv-f input { font: inherit; font-size: 15px; background: var(--bg3); color: var(--hi); border: 1px solid var(--edge); border-radius: 6px; padding: 6px 8px; min-width: 0; }
+.cv-f select { min-width: 200px; }
+.cv-f input { width: 110px; font-variant-numeric: tabular-nums; }
+.cv-f input:focus, .cv-f select:focus { outline: 1px solid var(--blue); }
+.cv-num { display: flex; align-items: center; gap: 6px; }
+.cv-unit { color: var(--dim); font-size: 13px; }
+.cv-out { display: flex; flex-wrap: wrap; gap: 8px 48px; margin: 0 0 24px; padding: 18px 22px; background: var(--bg2); border-radius: 10px; }
+.cv-fig { display: flex; align-items: baseline; gap: 10px; }
+.cv-n { font-size: 40px; line-height: 1.1; color: var(--hi); font-variant-numeric: tabular-nums; }
+.cv-u { color: var(--dim); font-size: 14px; }
+.cv-table { width: 100%; border-collapse: collapse; }
+.cv-table td { padding: 9px 10px; border-top: 1px solid var(--line); vertical-align: baseline; }
+.cv-name { color: var(--fg); }
+.cv-sens { color: var(--hi); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.cv-sens .cv-unit { margin-left: 2px; }
+.cv-prov { color: var(--dim); font-size: 13px; }
+.cv-src { text-align: right; font-size: 13px; }
+.cv-src a { color: var(--dim); text-decoration: none; }
+.cv-src a:hover, .cv-src a:focus-visible { color: var(--fg); }
+.cv-table tr[aria-current='true'] .cv-name { color: var(--blue); }
+@media (max-width: 600px) {
+  .cv-f, .cv-f select { width: 100%; }
+  .cv-f input { width: 100%; }
+  .cv-in { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .cv-in > .cv-f:first-child { grid-column: 1 / -1; }
+  .cv-out { gap: 8px 32px; padding: 14px 16px; }
+  .cv-n { font-size: 32px; }
+  .cv-table td { padding: 9px 6px; }
+}

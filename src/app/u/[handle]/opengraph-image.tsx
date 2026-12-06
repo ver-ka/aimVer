@@ -8,6 +8,7 @@ import { loadOgData } from '../../../server/og';
 import { DRILL_IDS, type DrillId } from '../../../sim';
 import { theme } from '../../../theme';
 import { ogModel, type OgModel } from '../og';
+import { Frame as SharedFrame, OG_PAD, Wordmark } from '../../og/frame';
 import { BANNER_H, bannerSrc } from '../parts/Banner';
 
 // The share card of /u/<handle>: the handle and flag, cm/360 and the best-ranked boards, in the
@@ -30,7 +31,7 @@ export const dynamic = 'force-dynamic';
 const CARD_CACHE = 'public, max-age=0, s-maxage=600, stale-while-revalidate=86400';
 const WORDMARK_CACHE = 'public, max-age=0, s-maxage=86400, stale-while-revalidate=86400';
 
-const PAD = 64;
+const PAD = OG_PAD;
 /** The banner's strip: the drawing's middle 200 of its 240, so the handle below keeps clear of it. */
 const OG_BANNER_H = 200;
 const GAP = 20;
@@ -49,9 +50,10 @@ async function flagSrc(code: string): Promise<string | null> {
   }
 }
 
+/** The shared frame in One Dark, with the banner (when the profile shows one) across the top. */
 function Frame({ children, banner = null }: { children: ReactElement | ReactElement[]; banner?: OgModel['banner'] }): ReactElement {
   return (
-    <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: theme.bg, color: theme.fg, padding: PAD }}>
+    <SharedFrame palette={theme}>
       {banner !== null && (
         // The banner at its drawn size across the top, its foot faded into the card's colour.
         <div style={{ position: 'absolute', top: 0, left: 0, width: size.width, height: OG_BANNER_H, display: 'flex', overflow: 'hidden' }}>
@@ -60,15 +62,7 @@ function Frame({ children, banner = null }: { children: ReactElement | ReactElem
         </div>
       )}
       {children}
-    </div>
-  );
-}
-
-function Wordmark(): ReactElement {
-  return (
-    <Frame>
-      <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: theme.blue, fontSize: 160, letterSpacing: -6 }}>aimVer</div>
-    </Frame>
+    </SharedFrame>
   );
 }
 
@@ -173,7 +167,7 @@ export default async function Image({ params }: { params: Promise<{ handle: stri
   // loadOgData answers only a well-formed lowercase handle; anything else is no player. A failed read
   // throws and is left to propagate (an uncached error response).
   const data = await loadOgData(normaliseHandle((await params).handle));
-  if (data === null) return new ImageResponse(<Wordmark />, { ...size, headers: { 'cache-control': WORDMARK_CACHE } });
+  if (data === null) return new ImageResponse(<Wordmark palette={theme} />, { ...size, headers: { 'cache-control': WORDMARK_CACHE } });
   const m = ogModel(data);
   const flag = m.country === null ? null : await flagSrc(m.country);
   return new ImageResponse(<Card m={m} flag={flag} />, { ...size, headers: { 'cache-control': CARD_CACHE } });

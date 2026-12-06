@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_DISPLAY, DEFAULT_SETTINGS, HIT_SOUNDS, START_MODES, activeMouse, loadSettings, saveSettings } from './settings';
+import { DEFAULT_DISPLAY, DEFAULT_SETTINGS, HIT_SOUNDS, START_MODES, activeMouse, hasStoredSettings, loadSettings, saveSettings } from './settings';
 
 const KEY = 'aimver.settings.v1';
 
@@ -142,6 +142,14 @@ describe('settings', () => {
       },
     });
     expect(saveSettings(DEFAULT_SETTINGS)).toBe(false);
+  });
+
+  it('hasStoredSettings is false with no key, true after a save, false without storage', () => {
+    expect(hasStoredSettings()).toBe(false);
+    saveSettings(DEFAULT_SETTINGS);
+    expect(hasStoredSettings()).toBe(true);
+    vi.stubGlobal('localStorage', undefined);
+    expect(hasStoredSettings()).toBe(false);
   });
 
   it('works without localStorage', () => {
