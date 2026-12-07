@@ -1,6 +1,6 @@
 import { constants, PerformanceObserver } from 'node:perf_hooks';
 import { getHeapSpaceStatistics } from 'node:v8';
-import { BackSide, Color, DynamicDrawUsage, type InstancedMesh, type Material, type Scene, type SphereGeometry } from 'three';
+import { BackSide, Color, DynamicDrawUsage, Matrix4, Vector3, type Camera, type InstancedMesh, type Material, type Mesh, type Object3D, type Scene, type SphereGeometry } from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { verticalFovDeg } from '../sens';
 import { DEFAULT_PARAMS, EYE, type Target } from '../sim';
@@ -9,6 +9,7 @@ import { theme } from '../theme';
 import { arenaDrawn, createArena, drawInfo, lowLatencyContext, markerColour, outlineScale, PX_PER_STEP, pxToWorldOf, type ArenaHooks } from './arena';
 import { deltaE2000 } from './colour';
 import { DETAIL_LEVELS } from './detail';
+import { popScale } from './pop';
 import { resolveDisplay } from './display';
 
 /** One mesh in a scissored draw, as it was at that draw. */
@@ -17,6 +18,8 @@ interface WarmDraw {
   /** The sphere level (width segments), or null for any other geometry. */
   level: number | null;
   instanced: boolean;
+  /** The mesh's world position at that draw, from `matrixWorld` as three's culling reads it. */
+  world: [number, number, number];
 }
 
 // No GPU here: the renderer is a stub, everything else is real three.
@@ -31,6 +34,8 @@ vi.mock('three', async (importOriginal) => {
     static last: FakeRenderer | null = null;
     /** The scene of the latest render, for the tests that look at every object in it. */
     static scene: import('three').Scene | null = null;
+    /** The camera of the latest render. */
+    static camera: import('three').Camera | null = null;
     info = { render: { calls: 0, triangles: 0 } };
     /** What `getContext().getExtension` answers; the timer test sets it. */
     static ext: unknown = null;
@@ -44,8 +49,12 @@ vi.mock('three', async (importOriginal) => {
       this.scissor = on;
     }
     setScissor(): void {}
-    render(scene: import('three').Scene): void {
+    render(scene: import('three').Scene, camera: import('three').Camera): void {
       FakeRenderer.scene = scene;
+      FakeRenderer.camera = camera;
+      // As three's render does (WebGLRenderer.js:1667,1671): world matrices first, the scene's and then a parentless camera's.
+      if (scene.matrixWorldAutoUpdate === true) scene.updateMatrixWorld();
+      if (camera.parent === null && camera.matrixWorldAutoUpdate === true) camera.updateMatrixWorld();
       if (!this.scissor) return;
       const seen = new Set<import('three').Material>();
       const draws: WarmDraw[] = [];
@@ -56,7 +65,7 @@ vi.mock('three', async (importOriginal) => {
         for (const x of Array.isArray(m) ? m : [m]) {
           seen.add(x);
           const g = mesh.geometry as import('three').SphereGeometry;
-          draws.push({ material: x, level: g.type === 'SphereGeometry' ? g.parameters.widthSegments : null, instanced: (o as import('three').InstancedMesh).isInstancedMesh === true });
+          draws.push({ material: x, level: g.type === 'SphereGeometry' ? g.parameters.widthSegments : null, instanced: (o as import('three').InstancedMesh).isInstancedMesh === true, world: [o.matrixWorld.elements[12], o.matrixWorld.elements[13], o.matrixWorld.elements[14]] });
         }
       });
       FakeRenderer.compiled.push(seen);
@@ -77,7 +86,7 @@ vi.mock('three', async (importOriginal) => {
     setSize(): void {}
     dispose(): void {}
   }
-  return { ...three, WebGLRenderer: FakeRenderer, __compiled: FakeRenderer.compiled, __warmDraws: FakeRenderer.warmDraws, __renderer: () => FakeRenderer.last, __scene: () => FakeRenderer.scene, __setExt: (e: unknown) => (FakeRenderer.ext = e) };
+  return { ...three, WebGLRenderer: FakeRenderer, __compiled: FakeRenderer.compiled, __warmDraws: FakeRenderer.warmDraws, __renderer: () => FakeRenderer.last, __scene: () => FakeRenderer.scene, __camera: () => FakeRenderer.camera, __setExt: (e: unknown) => (FakeRenderer.ext = e) };
 });
 
 function display(map: Partial<DisplaySettings['map']>): ReturnType<typeof resolveDisplay> {
@@ -291,7 +300,7 @@ describe('createArena instanced targets', () => {
   /** The probe's view (spec B2's examples): 103 degrees horizontal at 16:9. */
   const FOV = verticalFovDeg(103, 'horizontal', 16 / 9);
   const AHEAD = { yaw: 0, pitch: 0 };
-  type Three = { __scene: () => Scene | null; __warmDraws: WarmDraw[][]; __compiled: Set<Material>[] };
+  type Three = { __scene: () => Scene | null; __camera: () => Camera | null; __warmDraws: WarmDraw[][]; __compiled: Set<Material>[] };
   const three = async () => (await import('three')) as unknown as Three;
 
   afterEach(() => {
@@ -589,11 +598,116 @@ describe('createArena instanced targets', () => {
     expect(levels(flat, isFlat)).toEqual([...DETAIL_LEVELS]);
     // targets draw only through the instanced meshes
     for (const d of [...lit, ...flat]) if (d.level !== null) expect(d.instanced).toBe(true);
+    // the ring is drawn where the warm-up put it (matrixWorld, which three culls by): in front of the camera
+    const [ring] = lit.filter(isRing);
+    expect(ring.world[0]).toBeCloseTo(EYE.x, 9);
+    expect(ring.world[1]).toBeCloseTo(EYE.y, 9);
+    expect(ring.world[2]).toBeLessThan(EYE.z - 1);
     expect(state()).toEqual(before);
     expect(drawn).toMatchObject({ targetMaterial: 'lit', visibleTargets: 3, visibleHulls: 0, popsVisible: 0 });
     // once per arena
     a.setDisplay(resolveDisplay(DEFAULT_DISPLAY));
     expect(t.__warmDraws).toHaveLength(2);
+  });
+});
+
+describe('createArena static scene', () => {
+  const FOV = verticalFovDeg(103, 'horizontal', 16 / 9);
+  type Three = { __scene: () => Scene | null; __camera: () => Camera | null };
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  /** A displayed arena at 1280 x 720, drawn once, with a ring clock the test sets. */
+  async function ready() {
+    vi.stubGlobal('window', { devicePixelRatio: 1 });
+    const canvas = { getContext: () => null, clientWidth: 1280, clientHeight: 720, addEventListener() {}, removeEventListener() {} };
+    const clock = { now: 1000 };
+    const a = createArena(canvas as unknown as HTMLCanvasElement, { clock: () => clock.now });
+    a.setVerticalFov(FOV);
+    a.resize();
+    a.setDisplay(resolveDisplay(DEFAULT_DISPLAY));
+    a.render({ yaw: 0, pitch: 0 });
+    const t = (await import('three')) as unknown as Three;
+    const scene = t.__scene()!;
+    const objects: Object3D[] = [];
+    scene.traverse((o) => objects.push(o));
+    return { a, clock, scene, camera: t.__camera()!, objects };
+  }
+  const rings = (objects: Object3D[]) => objects.filter((o) => !(o as InstancedMesh).isInstancedMesh && (o as Mesh).isMesh && ((o as Mesh).material as Material).transparent);
+
+  it('the scene and every object under it have matrixAutoUpdate off, and the camera keeps it', async () => {
+    const { objects, camera } = await ready();
+    expect(objects.length).toBeGreaterThan(20);
+    for (const o of objects) expect(o.matrixAutoUpdate, `${o.type} ${o.name}`).toBe(false);
+    expect(camera.matrixAutoUpdate).toBe(true);
+  });
+
+  it('a render with no live ring composes only the camera\'s matrices', async () => {
+    const { a, camera } = await ready();
+    // The camera composes its own matrix, and its world inverse when its rotation leaves a scale off 1 by rounding (Camera.js:126). Nothing in the scene composes.
+    const compose = vi.spyOn(Matrix4.prototype, 'compose');
+    a.render({ yaw: 10, pitch: -5 });
+    expect(compose.mock.calls.length).toBeGreaterThanOrEqual(1);
+    expect(compose.mock.calls.length).toBeLessThanOrEqual(2);
+    a.setMarker(true);
+    a.render({ yaw: 0, pitch: 0 });
+    expect(compose.mock.calls.length).toBeLessThanOrEqual(4);
+    for (const c of compose.mock.contexts) expect([camera.matrix, camera.matrixWorldInverse]).toContain(c);
+  });
+
+  it('every object is drawn where it is placed: its world matrix is its position, rotation and scale', async () => {
+    const { a, clock, objects, scene } = await ready();
+    a.setMarker(true);
+    a.setDisplay(resolveDisplay(DEFAULT_DISPLAY));
+    a.pop(2, 1, -9, 0.5);
+    clock.now += 100;
+    a.render({ yaw: 0, pitch: 0 });
+    const m = new Matrix4();
+    for (const o of objects) {
+      if (o === scene || (o as InstancedMesh).isInstancedMesh) continue;
+      m.compose(o.position, o.quaternion, o.scale);
+      // scene and the scenery group are identity, so a child's world matrix is its own
+      expect(o.matrixWorld.elements.map((x, i) => Math.abs(x - m.elements[i]) < 1e-12), `${o.type} ${o.name}`).not.toContain(false);
+    }
+    const instanced = objects.filter((o) => (o as InstancedMesh).isInstancedMesh);
+    expect(instanced.length).toBeGreaterThan(0);
+    for (const o of instanced) expect(o.matrixWorld.equals(new Matrix4())).toBe(true);
+  });
+
+  it('a live ring updates its matrix each frame', async () => {
+    const { a, clock, objects } = await ready();
+    a.pop(2, 1, -9, 0.5);
+    const live = () => rings(objects).find((r) => r.visible);
+    clock.now += 40;
+    a.render({ yaw: 0, pitch: 0 });
+    const ring = live()!;
+    expect(ring).toBeDefined();
+    const at = (age: number) => 0.5 * popScale(age);
+    /** The ring's x axis length in its world matrix: its scale. */
+    const size = () => new Vector3().setFromMatrixColumn(ring.matrixWorld, 0).length();
+    expect(new Vector3().setFromMatrixColumn(ring.matrix, 0).length()).toBeCloseTo(at(40), 9);
+    expect(size()).toBeCloseTo(at(40), 9);
+    expect(ring.matrixWorld.elements[12]).toBeCloseTo(2, 9);
+    // it faces the eye: its local z axis (the ring's front) points from it to the eye
+    const toEye = new Vector3(EYE.x - 2, EYE.y - 1, EYE.z + 9).normalize();
+    const front = new Vector3(0, 0, 1).applyQuaternion(ring.quaternion);
+    expect(front.dot(toEye)).toBeCloseTo(1, 9);
+    clock.now += 40;
+    a.render({ yaw: 0, pitch: 0 });
+    expect(size()).toBeCloseTo(at(80), 9);
+    expect(size()).not.toBeCloseTo(at(40), 3);
+  });
+
+  it('scenery is two meshes, one per material, with nine boxes\' triangles between them', async () => {
+    const { objects } = await ready();
+    const lit = objects.filter((o) => (o as Mesh).isMesh && !(o as InstancedMesh).isInstancedMesh && ((o as Mesh).material as Material).type === 'MeshLambertMaterial') as Mesh[];
+    expect(lit).toHaveLength(2);
+    expect(new Set(lit.map((m) => m.material)).size).toBe(2);
+    const tris = lit.reduce((n, m) => n + m.geometry.index!.count / 3, 0);
+    expect(tris).toBe(9 * 12);
+    expect(lit[0].parent).toBe(lit[1].parent);
   });
 });
 

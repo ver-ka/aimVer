@@ -1,6 +1,5 @@
 import {
   BackSide,
-  BoxGeometry,
   Color,
   DirectionalLight,
   DoubleSide,
@@ -16,6 +15,7 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshLambertMaterial,
+  type Object3D,
   PerspectiveCamera,
   PlaneGeometry,
   RingGeometry,
@@ -27,7 +27,7 @@ import {
 } from 'three';
 import { CLUSTERS_WAVES, EYE, PARAM_BOUNDS, WALL, type Aim, type Target } from '../sim';
 import { theme } from '../theme';
-import { BLOCKS, LOW, PILLAR } from './blocks';
+import { LOW, PILLAR, sceneryGeometries } from './blocks';
 import { deltaE2000 } from './colour';
 import { DETAIL_LEVELS, edgeStretch, heightSegments, projectedRadiusPx, sphereDetail } from './detail';
 import { THEMES, type ResolvedDisplay } from './display';
@@ -214,7 +214,30 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
   renderer.setPixelRatio(1);
   const gpuTimer = createGpuTimer(renderer.getContext() as WebGL2RenderingContext);
 
+  // A static scene (spec B3): nothing under it recomputes a matrix unless it moves. Each object is
+  // settled where it is placed: matrixAutoUpdate off and updateMatrix() once, which marks its world
+  // matrix for the next render (Object3D.js:1171), so the renderer's scene.updateMatrixWorld()
+  // (WebGLRenderer.js:1667) computes it once, from the stored matrix, and composes nothing after.
+  // The scene is static too: with it auto-updating, updateMatrixWorld forces every child
+  // (Object3D.js:1186-1222). Whatever later moves, shows or resizes an object must call updateMatrix().
+  const settle = <T extends Object3D>(o: T): T => {
+    o.matrixAutoUpdate = false;
+    o.updateMatrix();
+    return o;
+  };
+  /**
+   * Turns a ring to face the eye. Object3D.lookAt reads the object's own place from matrixWorld,
+   * brought up to date by updateWorldMatrix only when matrixWorldNeedsUpdate is set; position.set does
+   * not set it, updateMatrix does. So: matrix, world matrix, lookAt, matrix. Allocation-free.
+   */
+  const faceEye = (o: Object3D): void => {
+    o.updateMatrix();
+    o.updateWorldMatrix(true, false);
+    o.lookAt(EYE.x, EYE.y, EYE.z);
+    o.updateMatrix();
+  };
   const scene = new Scene();
+  scene.matrixAutoUpdate = false;
   const sky = new Color(theme.bg2);
   scene.background = sky;
   const fog = new Fog(theme.bg2, 22, 60);
@@ -226,10 +249,10 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
 
   // The ground side of the light takes the floor's colour (setDisplay), so lit targets and scenery belong to the room.
   const hemi = new HemisphereLight(theme.hi, THEMES.aimver.floor, 1.5);
-  scene.add(hemi);
+  scene.add(settle(hemi));
   const sun = new DirectionalLight(0xffffff, 1.6);
   sun.position.set(4, 9, 6);
-  scene.add(sun);
+  scene.add(settle(sun));
 
   const disposables: { dispose(): void }[] = [];
   const own = <T extends { dispose(): void }>(d: T): T => {
@@ -255,45 +278,42 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
   const floorMat = unlit(THEMES.aimver.floor);
   const floor = new Mesh(own(new PlaneGeometry(60, 60)), floorMat);
   floor.rotation.x = -Math.PI / 2;
-  scene.add(floor);
+  scene.add(settle(floor));
   const [grid, gridMat] = gridHelper(60, 30);
   grid.position.y = 0.01;
-  scene.add(grid);
+  scene.add(settle(grid));
 
   // back wall with grid, framed in blue
   const wallMat = unlit(THEMES.aimver.walls);
   const wallW = 2 * WALL.halfWidth;
   const wall = new Mesh(own(new PlaneGeometry(wallW, WALL.height)), wallMat);
   wall.position.set(0, WALL.height / 2, WALL_Z);
-  scene.add(wall);
+  scene.add(settle(wall));
   // 2-unit columns across the wall, the same count of rows squeezed to its height.
   const [wallGrid, wallGridMat] = gridHelper(wallW, wallW / 2);
   wallGrid.rotation.x = Math.PI / 2;
   wallGrid.position.set(0, WALL.height / 2, WALL_Z + 0.02);
   wallGrid.scale.z = WALL.height / wallW;
-  scene.add(wallGrid);
+  scene.add(settle(wallGrid));
   const planeGeo = own(new PlaneGeometry(10.4, 5.6));
   const frameMat = own(new LineBasicMaterial({ color: theme.blue }));
   const frame = new LineSegments(own(new EdgesGeometry(planeGeo)), frameMat);
   frame.position.set(0, 2.85, WALL_Z + 0.04);
-  scene.add(frame);
+  scene.add(settle(frame));
 
   // turn check marker: straight ahead of the eye at rest, floor to wall top, unlit; hidden until asked for
   const markerMat = own(new MeshBasicMaterial({ color: theme.blue }));
   const marker = new Mesh(own(new PlaneGeometry(MARKER_W, WALL.height)), markerMat);
   marker.position.set(EYE.x, WALL.height / 2, WALL_Z + 0.06);
   marker.visible = false;
-  scene.add(marker);
+  scene.add(settle(marker));
 
-  // pillars and blocks, one material per kind
-  const scenery = new Group();
+  // pillars and low blocks: the nine boxes merged into one mesh per material (spec B5), in world space, at the origin
+  const scenery = settle(new Group());
   const pillarMat = faceted(PILLAR);
   const lowMat = faceted(LOW);
-  for (const [x, y, z, w, h, d, kind] of BLOCKS) {
-    const m = new Mesh(own(new BoxGeometry(w, h, d)), kind === 'pillar' ? pillarMat : lowMat);
-    m.position.set(x, y, z);
-    scenery.add(m);
-  }
+  const { pillars, low } = sceneryGeometries();
+  scenery.add(settle(new Mesh(own(pillars), pillarMat)), settle(new Mesh(own(low), lowMat)));
   scene.add(scenery);
 
   // Targets (spec B2): per sphere level, one instanced mesh of unit spheres, each instance placed and
@@ -310,7 +330,7 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
     m.frustumCulled = false;
     m.count = 0;
     m.visible = false;
-    scene.add(m);
+    scene.add(settle(m));
     return m;
   };
   /** Per level, in DETAIL_LEVELS order. */
@@ -413,7 +433,7 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
     mat.forceSinglePass = true;
     const m = new Mesh(popGeo, mat);
     m.visible = false;
-    scene.add(m);
+    scene.add(settle(m));
     pops.push(m);
     popMats.push(mat);
   }
@@ -428,6 +448,7 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
       const age = popTimes.age(i, now);
       m.visible = true;
       m.scale.setScalar(popR[i] * popScale(age));
+      m.updateMatrix();
       popMats[i].opacity = popOpacity(age);
     }
   };
@@ -497,7 +518,7 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
     p.visible = true;
     p.position.set(EYE.x, EYE.y, ahead);
     p.scale.setScalar(0.5);
-    p.lookAt(EYE.x, EYE.y, EYE.z);
+    faceEye(p); // three culls by matrixWorld, which follows the matrix: without the update the ring would be skipped
     camera.rotation.set(0, 0, 0);
     renderer.setScissorTest(true);
     renderer.setScissor(0, 0, 1, 1);
@@ -514,6 +535,7 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
     p.position.copy(ringPos);
     p.scale.copy(ringScale);
     p.quaternion.copy(ringQuat);
+    p.updateMatrix();
     for (let l = 0; l < LEVELS; l++) targetMeshes[l].material = targetMat;
     writeTargets();
   };
@@ -562,7 +584,7 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
       popR[i] = r;
       const m = pops[i];
       m.position.set(x, y, z);
-      m.lookAt(EYE.x, EYE.y, EYE.z);
+      faceEye(m);
       hooks.onPop?.();
     },
     setTargets(targets) {
