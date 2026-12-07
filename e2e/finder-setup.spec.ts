@@ -312,6 +312,14 @@ test('a first result is final: no days, no early, on the result and the dashboar
   await page.goto(URL);
   await expect(page.getByTestId('finder-sessions')).toHaveText('1');
   await expect(page.getByTestId('finder-estimate')).not.toHaveText('-');
+  // The first session's flat result in plain words: the headline as the label, keep, the progress, and the new names.
+  await expect(page.getByTestId('finder-state')).toHaveText('no clear best yet');
+  await expect(page.getByTestId('finder-estimate')).toHaveText('keep 34.0 cm/360');
+  await expect(page.getByTestId('finder-progress')).toHaveText('session 1 of about 4');
+  await expect(page.getByTestId('finder-start').getByText('likely range')).toHaveCount(1);
+  await expect(page.getByTestId('finder-start').locator('.rv-label', { hasText: 'sessions' })).toHaveCount(1);
+  await expect(page.getByTestId('finder-session')).toContainText('no clear best');
+  await expect(page.getByTestId('finder-go')).toHaveText('next session');
   await expect(page.getByTestId('finder-days')).toHaveCount(0);
   await expect(page.getByTestId('finder-early')).toHaveCount(0);
   await noSentences(page, 'finder-start');
@@ -360,7 +368,7 @@ test('a session at another dpi does not pool, and lists dimmed', async ({ page }
   await drive(page, second.steps);
   await go(page);
   await expect(page.getByTestId('finder-result')).toBeVisible({ timeout: 20000 });
-  await expect(page.getByTestId('finder-pooled')).toHaveText('pooled 1');
+  await expect(page.getByTestId('finder-pooled')).toHaveText('1 session');
   await expect.poll(async () => (await savedFinder(page)).sessions.length).toBe(2);
   // Back on the dashboard: both listed, the other dimmed; one point of this setup, so no graph.
   await page.getByTestId('finder-back').click();

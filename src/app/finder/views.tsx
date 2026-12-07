@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import type { FinderResultView, RangeText, SensRowView } from '../../finder';
+import { SCORE_HELP, sessionsLabel, type FinderResultView, type RangeText, type ResultWords, type SensRowView } from '../../finder';
 import { CHECK_HUD } from '../check/turn';
 import { settingsHref } from '../settings/logic';
 import { DASH } from '../components/dash';
@@ -32,6 +32,11 @@ export function Range({ r, testId }: { r: RangeText; testId?: string }) {
   );
 }
 
+/** An edge's single bound as its number, the open end's sign left to the value word (`52.0`). */
+export function boundNumber(r: RangeText): string {
+  return r.high !== '' ? r.high : r.low;
+}
+
 /** `reset`, then `yes` / `no` before it clears anything. */
 export function Reset({ onReset }: { onReset: () => void }) {
   const [asking, setAsking] = useState(false);
@@ -56,6 +61,7 @@ export function Reset({ onReset }: { onReset: () => void }) {
 }
 
 function Rows({ rows }: { rows: readonly SensRowView[] }) {
+  const [help, setHelp] = useState(false);
   const line = (label: string, key: keyof SensRowView, unit?: string) => (
     <div className="fd-tr" data-testid={`finder-row-${key}`}>
       <span className="fd-th">
@@ -70,7 +76,34 @@ function Rows({ rows }: { rows: readonly SensRowView[] }) {
     </div>
   );
   return (
-    <div className="fd-table" data-testid="finder-rows" style={{ ['--cols' as string]: rows.length }}>
+    <div className="fd-scores">
+      <div className="fd-caption">
+        <span className="rv-label" data-testid="finder-caption">
+          scores by sens
+        </span>
+        <button type="button" className="fd-quiet" data-testid="finder-help-toggle" aria-expanded={help} onClick={() => setHelp(!help)}>
+          what these mean
+        </button>
+      </div>
+      {help && (
+        <dl className="fd-help" data-testid="finder-help">
+          {SCORE_HELP.map((l) => (
+            <div key={l.key}>
+              <dt>{l.key}</dt>
+              <dd>{l.text}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      <div className="fd-table" data-testid="finder-rows" style={{ ['--cols' as string]: rows.length }}>
+      <div className="fd-tr fd-bestrow">
+        <span className="fd-th" />
+        {rows.map((r, i) => (
+          <span key={i} className="fd-td fd-bestword">
+            {r.best ? 'best' : ''}
+          </span>
+        ))}
+      </div>
       <div className="fd-tr fd-marks">
         <span className="fd-th" />
         {rows.map((r, i) => (
@@ -92,17 +125,34 @@ function Rows({ rows }: { rows: readonly SensRowView[] }) {
       {line('corrections', 'corrections')}
       {line('overshoot', 'overshoot', '%')}
       {line('click', 'clickSpeed', '°/s')}
+      </div>
     </div>
   );
 }
 
-/** `new session` (its plan where the result points; the page's primary when `primary`) and `back` to the dashboard. */
+/** Why the result reads as it does, and how far along it is: two small lines under the value. */
+function Why({ words }: { words: ResultWords }) {
+  return (
+    <div className="fd-why">
+      <span className="rv-label" data-testid="finder-reason">
+        {words.reason}
+      </span>
+      {words.progress && (
+        <span className="rv-label" data-testid="finder-progress">
+          {words.progress}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** `next session` (its plan where the result points; the page's primary when `primary`) and `back` to the dashboard. */
 function NextBack({ next = true, primary = false, onNext, onBack }: { next?: boolean; primary?: boolean; onNext: () => void; onBack: () => void }) {
   return (
     <>
       {next && (
         <button type="button" className={primary ? 'rv-restart fd-primary' : 'rv-restart'} data-testid="finder-next" onClick={onNext}>
-          new session
+          next session
         </button>
       )}
       <button type="button" className="rv-restart" data-testid="finder-back" onClick={onBack}>
@@ -113,8 +163,8 @@ function NextBack({ next = true, primary = false, onNext, onBack }: { next?: boo
 }
 
 /**
- * The result: the state, its numbers, the in-game value, the diagnostics row, and the actions (`use`,
- * `new session`, `back`). Null `view` while it is worked out (or when no fit was possible).
+ * The result: the headline, its numbers and why, the in-game value, the score table, and the actions
+ * (`use this sens`, `next session`, `back`). Null `view` while it is worked out (or when no fit was possible).
  */
 export function FinderResult(props: {
   view: FinderResultView | null;
@@ -145,12 +195,7 @@ export function FinderResult(props: {
   return (
     <main className="page fd" data-testid="finder-result" data-state={v.state}>
       <header className="rv-head">
-        <h1 data-testid="finder-state">{v.state}</h1>
-        {v.edge && (
-          <span className="fd-edge" data-testid="finder-edge">
-            {v.edge}
-          </span>
-        )}
+        <h1 data-testid="finder-state">{v.words.headline}</h1>
         {v.rawOff && (
           <span className="fd-mark-raw" data-testid="finder-rawoff">
             raw off
@@ -158,42 +203,46 @@ export function FinderResult(props: {
         )}
         <span className="fd-tail">
           <span className="rv-len" data-testid="finder-pooled">
-            pooled {v.sessions}
+            {sessionsLabel(v.sessions)}
           </span>
         </span>
       </header>
       <div className="fd-main">
-        <div className={v.value === null || v.pick ? 'fd-nums fd-wide' : 'fd-nums'}>
+        <div className={v.value === null || v.words.valueWord ? 'fd-nums fd-wide' : 'fd-nums'}>
           <div>
             <span className="rv-label">cm/360</span>
             {v.value !== null ? (
               <b className="fd-big">
                 {v.pick && (
                   <span className={`fd-pick fd-pick-${v.pick}`} data-testid="finder-pick">
-                    {v.pick}
+                    {v.words.valueWord}
                   </span>
                 )}
                 <span data-testid="finder-value">{v.value}</span>
               </b>
             ) : v.bound ? (
               <b className="fd-big" data-testid="finder-bound">
-                <Range r={v.bound} />
+                <span className="fd-pick fd-pick-edge" data-testid="finder-edge">
+                  {v.words.valueWord}
+                </span>{' '}
+                {boundNumber(v.bound)}
               </b>
             ) : (
               v.range && (
                 <b className="fd-big fd-bigrange">
-                  <Range r={v.range} testId="finder-range" /> <span className="fd-pct">80%</span>
+                  <Range r={v.range} testId="finder-range" />
                 </b>
               )
             )}
-            {v.value !== null && v.range && (
+            <Why words={v.words} />
+            {v.range && (
               <span className="fd-ci">
-                <Range r={v.range} testId="finder-range" />
-                <span className="fd-pct">80%</span>
+                <span className="fd-pct">likely range</span>
+                {v.value !== null ? <Range r={v.range} testId="finder-range" /> : null}
               </span>
             )}
           </div>
-          {ig && (
+          {ig ? (
             <div className="fd-ingame" data-testid="finder-ingame">
               <span className="rv-label">
                 {ig.game}
@@ -206,28 +255,29 @@ export function FinderResult(props: {
               )}
               {ig.bound && (
                 <b className="fd-mid">
-                  <Range r={ig.bound} />
+                  <span className="fd-pick fd-pick-edge">{v.words.valueWord}</span> {boundNumber(ig.bound)}
                 </b>
               )}
-              {ig.range && (ig.value !== null ? (
+              {ig.range && (
                 <span className="fd-ci">
+                  <span className="fd-pct">likely range</span>
                   <Range r={ig.range} testId="finder-ingame-range" />
                 </span>
-              ) : (
-                <b className="fd-mid">
-                  <Range r={ig.range} testId="finder-ingame-range" />
-                </b>
-              ))}
+              )}
             </div>
+          ) : (
+            <Link className="fd-setgame" data-testid="finder-setgame" href={settingsHref('sens')}>
+              set your game for in-game sens
+            </Link>
           )}
         </div>
         {v.rows.length > 0 && <Rows rows={v.rows} />}
       </div>
-      {/* One primary: `use` while it would change the settings, else `new session`; `in use` as on the dashboard. */}
+      {/* One primary: `use this sens` while it would change the settings, else `next session`; `in use` as on the dashboard. */}
       <div className="fd-ctl">
         {v.actions.use && (
           <button type="button" className={props.used ? 'rv-restart fd-used' : 'rv-restart fd-primary'} data-testid="finder-use" disabled={props.used} onClick={props.onUse}>
-            {props.used ? 'in use' : 'use'}
+            {props.used ? 'in use' : 'use this sens'}
           </button>
         )}
         <NextBack next={v.actions.next} primary={!v.actions.use || props.used} onNext={props.onNext} onBack={props.onBack} />

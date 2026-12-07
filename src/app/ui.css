@@ -618,6 +618,20 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .fd-pick { margin-right: 14px; font-size: 22px; font-weight: 400; vertical-align: 0.5em; }
 .fd-pick-keep { color: var(--green); }
 .fd-pick-nearest { color: var(--cyan); }
+.fd-pick-edge { color: var(--yellow); }
+.fd-why { display: grid; gap: 8px; margin-top: 14px; }
+.fd-why .rv-label { line-height: 1.35; }
+.fd-prog { margin-top: 10px; }
+.fd-setgame { color: var(--dim); font-size: 14px; text-decoration: none; }
+.fd-setgame:hover, .fd-setgame:focus-visible { color: var(--fg); }
+.fd-caption { display: flex; align-items: baseline; gap: 16px; }
+.fd-help { display: grid; gap: 4px; margin: 8px 0 0; font-size: 13px; }
+.fd-help > div { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.fd-help dt { min-width: 96px; color: var(--fg); }
+.fd-help dd { margin: 0; color: var(--dim); }
+.fd-bestrow .fd-td { padding-bottom: 0; color: var(--blue); font-size: 12px; background: transparent; }
+.fd-how { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; color: var(--fg); font-size: 18px; }
+.fd-hown { display: inline-block; width: 28px; color: var(--dim); font-variant-numeric: tabular-nums; }
 .fd-pause { position: fixed; inset: 0; display: grid; place-items: center; background: var(--overlay-bg, color-mix(in srgb, var(--bg2) 72%, transparent)); }
 .fd-pausebox { text-align: center; }
 .fd-pausebox h1 { margin: 0 0 6px; font-size: 30px; font-weight: 500; color: var(--overlay-hi, var(--hi)); }

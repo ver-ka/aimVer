@@ -2,6 +2,7 @@ import type { BestRow, RecentRow, SeasonPodium } from '../../account/backend';
 import { BOARD_LENGTHS, BOARDS, type Board } from '../../account/boards';
 import { isSeason, seasonLabel, utcDay } from '../../account/periods';
 import type { FinderCard, SetupCard } from '../../account/profile';
+import { historyWord } from '../../finder/view';
 import { formatSens, getGame, sensFromCm360 } from '../../sens';
 import type { DrillId } from '../../sim';
 import { runLabel } from '../play/result/stats';
@@ -94,7 +95,7 @@ export function bestsGrid(rows: readonly BestRow[]): { rows: { drill: DrillId; c
 
 /**
  * The setup card's rows: mouse, dpi, cm/360, then game and in-game sens with a known game, then the
- * finder's latest result (`34.0 found`). Empty when the player shows neither.
+ * finder's latest result (`34.0 best found`). Empty when the player shows neither.
  */
 export function setupRows(setup: SetupCard | null, finder: FinderCard | null): { label: string; value: string }[] {
   const out: { label: string; value: string }[] = [];
@@ -106,7 +107,7 @@ export function setupRows(setup: SetupCard | null, finder: FinderCard | null): {
       out.push({ label: 'game', value: game.name }, { label: 'sens', value: `${formatSens(sens)}${game.sensIsPercent ? '%' : ''}` });
     }
   }
-  if (finder) out.push({ label: 'finder', value: `${formatCm360(finder.cm360)} ${finder.state}` });
+  if (finder) out.push({ label: 'finder', value: `${formatCm360(finder.cm360)} ${historyWord(finder.state, null)}` });
   return out;
 }
 

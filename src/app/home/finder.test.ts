@@ -60,7 +60,7 @@ const CTX: PlayerContext = { gameId: 'valorant', dpi: 800, cm360: 34 };
 
 describe('home finder card view', () => {
   it('no sessions: no value, no state, none played', () => {
-    expect(finderCardView([], S)).toEqual({ value: null, state: null, edge: null, inGame: null, game: null, sessions: 0 });
+    expect(finderCardView([], S)).toEqual({ value: null, state: null, edge: null, headline: null, inGame: null, game: null, sessions: 0 });
   });
 
   it('a found newest result: its value as the finder shows it, found, and the in-game value labelled with the game', () => {
@@ -90,13 +90,14 @@ describe('home finder card view', () => {
 
   it('another game: no value of this setup, its sessions still played', () => {
     const v = finderCardView([session('a', est(), { gameId: 'cs2' })], S);
-    expect(v).toEqual({ value: null, state: null, edge: null, inGame: null, game: null, sessions: 1 });
+    expect(v).toEqual({ value: null, state: null, edge: null, headline: null, inGame: null, game: null, sessions: 1 });
   });
 
   it('flat: the kept or the nearest value, as the finder shows it', () => {
     const inside = est({ state: 'flat', cm360: 30.2, low: 22.11, high: 41.3, lowOpen: true });
     const keep = finderCardView([session('a', inside)], S);
     expect(keep.state).toBe('flat');
+    expect(keep.headline).toBe('no clear best yet');
     expect(keep.value).toBe(estimateValue(inside, CTX).value);
     expect(keep.value).toBe('34.0');
     const below = est({ state: 'flat', cm360: 40, low: 36.04, high: 48.2 });
@@ -108,7 +109,7 @@ describe('home finder card view', () => {
 
   it('edge: the state and its side, no value', () => {
     const v = finderCardView([session('a', est({ state: 'edge', edge: 'slower' }))], S);
-    expect(v).toEqual({ value: null, state: 'edge', edge: 'slower', inGame: null, game: null, sessions: 1 });
+    expect(v).toEqual({ value: null, state: 'edge', edge: 'slower', headline: 'your best is slower', inGame: null, game: null, sessions: 1 });
   });
 
   it('a percent game: the unit after the value, its name the label; no game: no in-game value', () => {
@@ -125,6 +126,6 @@ describe('home finder card view', () => {
 
   it('the newest pooled session without a result: no value, as the dashboard', () => {
     const v = finderCardView([session('a', est()), session('b', null)], S);
-    expect(v).toEqual({ value: null, state: null, edge: null, inGame: null, game: null, sessions: 2 });
+    expect(v).toEqual({ value: null, state: null, edge: null, headline: null, inGame: null, game: null, sessions: 2 });
   });
 });

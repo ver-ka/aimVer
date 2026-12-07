@@ -9,7 +9,7 @@ import { FINDER_RULES } from './block';
 import type { FinderEstimate, SensRow } from './estimate';
 import { BLOCKS_PER_SESSION } from './plan';
 import type { FinderBlockRecord } from './record';
-import { currentEstimate, dashboardView, estimateValue, fmtSens, holdsCm360, inGameLabel, inGameSens, playerContext, resultView, roundCm, rowViews, type PlayerContext } from './view';
+import { ENOUGH_SESSIONS, HOW_IT_WORKS, SCORE_HELP, currentEstimate, dashboardView, estimateValue, fmtSens, historyWord, holdsCm360, inGameLabel, inGameSens, playerContext, resultView, resultWords, roundCm, rowViews, sessionsLabel, type PlayerContext } from './view';
 
 const VALORANT = getGame('valorant')!;
 const FORTNITE = getGame('fortnite')!;
@@ -294,11 +294,12 @@ describe('dashboard view', () => {
       rawOff: false,
       useCm360: 33.7,
       inUse: false,
+      words: { headline: 'best sens found', valueWord: null, reason: 'scored best across 3 sessions', progress: null },
     });
     expect(v.sessions).toBe(3);
     expect(v.rows.map((r) => r.id)).toEqual(['s2', 's1', 's0']);
     expect(v.rows.map((r) => r.n)).toEqual([3, 2, 1]);
-    expect(v.rows[0]).toEqual({ id: 's2', n: 3, at: dateLabel(list[2].at, NOW), setup: 'none · 800 dpi', state: 'found', edge: null, value: '33.7', rawOff: false, pooled: true });
+    expect(v.rows[0]).toEqual({ id: 's2', n: 3, at: dateLabel(list[2].at, NOW), setup: 'none · 800 dpi', state: 'found', edge: null, text: 'best found', value: '33.7', rawOff: false, pooled: true });
     // a flat row's value is the session's own stored cm/360, where its point sits, not the cm/360 kept today
     expect(v.rows[1]).toMatchObject({ state: 'flat', value: '32.0' });
     expect(v.rows[2].at).toMatch(/^12-04 20:\d\d$/);
@@ -356,7 +357,7 @@ describe('dashboard view', () => {
   it('a session without a result is listed with no state, and not plotted', () => {
     const list = [session('a', est({ cm360: 30 })), session('none', null)];
     const v = dashboardView(settingsAt(CTX), list, null, NOW);
-    expect(v.rows[0]).toMatchObject({ id: 'none', state: null, edge: null, value: null, pooled: true });
+    expect(v.rows[0]).toMatchObject({ id: 'none', state: null, edge: null, text: null, value: null, pooled: true });
     expect(v.points.map((p) => p.cm360)).toEqual([30]);
     // the newest pooled session holds the current estimate: it has none
     expect(v.estimate).toBeNull();
@@ -396,7 +397,8 @@ describe('dashboard view', () => {
     const list = [session('e', est({ state: 'edge', edge: 'slower', cm360: 52.28 }))];
     const v = dashboardView(settingsAt(CTX), list, null, NOW);
     expect(v.estimate).toMatchObject({ state: 'edge', edge: 'slower', value: null, useCm360: null, inUse: false, range: { low: '', high: '52.3', lowOpen: false, highOpen: true } });
-    expect(v.rows[0]).toMatchObject({ state: 'edge', edge: 'slower', value: null });
+    expect(v.estimate!.words.valueWord).toBe('slower than');
+    expect(v.rows[0]).toMatchObject({ state: 'edge', edge: 'slower', text: 'slower', value: null });
     expect(v.points[0]).toMatchObject({ state: 'edge', edge: 'slower' });
   });
 
@@ -418,6 +420,15 @@ describe('dashboard view', () => {
       expect(t).toMatch(/^[A-Za-z0-9 .%:·/-]*$/);
       expect(labelCaseOk(t), t).toBe(true);
     }
+  });
+
+  it('the dashboard carries the result words of its estimate, counted over the pooled sessions', () => {
+    const flat = (n: number) => Array.from({ length: n }, (_, i) => session(`f${i}`, est({ state: 'flat', low: 24.36, high: 41.34 })));
+    expect(dashboardView(settingsAt(CTX), flat(1), null, NOW).estimate!.words).toEqual({
+      headline: 'no clear best yet', valueWord: 'keep', reason: 'the sens values tested scored about the same so far', progress: 'session 1 of about 4',
+    });
+    expect(dashboardView(settingsAt({ ...CTX, cm360: 60 }), flat(3), null, NOW).estimate!.words).toMatchObject({ valueWord: 'try', progress: 'session 3 of about 4' });
+    expect(dashboardView(settingsAt(CTX), flat(4), null, NOW).estimate!.words).toMatchObject({ headline: 'no clear difference', progress: null });
   });
 
   describe('current estimate', () => {
@@ -453,12 +464,12 @@ describe('dashboard view', () => {
       const list = story();
       const s = settingsAt(VAL800);
       expect(dashboardView(s, list, null, NOW).estimate).toMatchObject({ state: 'found', value: '34.0' });
-      expect(finderCardView(list, s)).toMatchObject({ state: 'found', value: '34.0' });
+      expect(finderCardView(list, s)).toMatchObject({ state: 'found', headline: 'best sens found', value: '34.0' });
       expect(finderCardOf(list, s)).toEqual({ state: 'found', cm360: 34.0 });
       // at 1600 every one of them shows the edge
       const s1600 = settingsAt({ ...VAL800, dpi: 1600 });
       expect(dashboardView(s1600, list, null, NOW).estimate).toMatchObject({ state: 'edge', edge: 'slower' });
-      expect(finderCardView(list, s1600)).toMatchObject({ state: 'edge', edge: 'slower' });
+      expect(finderCardView(list, s1600)).toMatchObject({ state: 'edge', edge: 'slower', headline: 'your best is slower' });
       expect(finderCardOf(list, s1600)).toEqual({ state: 'edge', cm360: 52.28 });
     });
 
@@ -466,5 +477,77 @@ describe('dashboard view', () => {
       const s: Settings = { ...DEFAULT_SETTINGS, gameId: 'valorant', cm360: 41.5, mice: [{ id: 'a', name: 'a', dpi: 400 }, { id: 'b', name: 'b', dpi: 1600 }], activeMouseId: 'b' };
       expect(playerContext(s)).toEqual({ gameId: 'valorant', dpi: 1600, cm360: 41.5 });
     });
+  });
+});
+
+
+describe('result words', () => {
+  const FLAT_KEEP_YET = { headline: 'no clear best yet', valueWord: 'keep', reason: 'the sens values tested scored about the same so far' } as const;
+  const FLAT_TRY_YET = { headline: 'no clear best yet', valueWord: 'try', reason: 'your sens is outside the range that scored best so far' } as const;
+
+  it('found: best sens found, no value word, no progress; the reason counts the sessions', () => {
+    expect(resultWords('found', null, null, 1)).toEqual({ headline: 'best sens found', valueWord: null, reason: 'scored best in 1 session', progress: null });
+    expect(resultWords('found', null, null, 3)).toEqual({ headline: 'best sens found', valueWord: null, reason: 'scored best across 3 sessions', progress: null });
+    expect(resultWords('found', null, null, 6)).toEqual({ headline: 'best sens found', valueWord: null, reason: 'scored best across 6 sessions', progress: null });
+  });
+
+  it('flat and keep below four sessions: no clear best yet, with the progress line', () => {
+    expect(resultWords('flat', null, 'keep', 1)).toEqual({ ...FLAT_KEEP_YET, progress: 'session 1 of about 4' });
+    expect(resultWords('flat', null, 'keep', 3)).toEqual({ ...FLAT_KEEP_YET, progress: 'session 3 of about 4' });
+  });
+
+  it('flat and nearest below four sessions: try the nearer end', () => {
+    expect(resultWords('flat', null, 'nearest', 1)).toEqual({ ...FLAT_TRY_YET, progress: 'session 1 of about 4' });
+    expect(resultWords('flat', null, 'nearest', 3)).toEqual({ ...FLAT_TRY_YET, progress: 'session 3 of about 4' });
+  });
+
+  it('flat at four sessions or more: no clear difference, and no progress line', () => {
+    expect(ENOUGH_SESSIONS).toBe(4);
+    for (const n of [4, 5, 6]) {
+      expect(resultWords('flat', null, 'keep', n)).toEqual({ headline: 'no clear difference', valueWord: 'keep', reason: 'any sens in this range scores about the same for you', progress: null });
+      expect(resultWords('flat', null, 'nearest', n)).toEqual({ headline: 'no clear difference', valueWord: 'try', reason: 'your sens is just outside the range that scores best for you', progress: null });
+    }
+  });
+
+  it('edge: the side, the value word, the reason and what the next session tests', () => {
+    expect(resultWords('edge', 'slower', null, 2)).toEqual({ headline: 'your best is slower', valueWord: 'slower than', reason: 'the slowest sens tested scored best', progress: 'the next session tests slower sens' });
+    expect(resultWords('edge', 'faster', null, 6)).toEqual({ headline: 'your best is faster', valueWord: 'faster than', reason: 'the fastest sens tested scored best', progress: 'the next session tests faster sens' });
+  });
+
+  it('sessionsLabel and the history words', () => {
+    expect(sessionsLabel(1)).toBe('1 session');
+    expect(sessionsLabel(3)).toBe('3 sessions');
+    expect(historyWord('found', null)).toBe('best found');
+    expect(historyWord('flat', null)).toBe('no clear best');
+    expect(historyWord('edge', 'slower')).toBe('slower');
+    expect(historyWord('edge', 'faster')).toBe('faster');
+  });
+
+  it('the result view carries the words of its state and session count', () => {
+    const flat = est({ state: 'flat', low: 24.36, high: 41.34 });
+    expect(resultView(flat, ROWS, { gameId: null, dpi: 800, cm360: 34 }, 1).words).toEqual({ ...FLAT_KEEP_YET, progress: 'session 1 of about 4' });
+    expect(resultView(flat, ROWS, { gameId: null, dpi: 800, cm360: 60 }, 4).words).toMatchObject({ headline: 'no clear difference', valueWord: 'try' });
+    expect(resultView(est({}), ROWS, { gameId: null, dpi: 800, cm360: 34 }, 2).words.reason).toBe('scored best across 2 sessions');
+  });
+
+  it('the score help is the four lines', () => {
+    expect(SCORE_HELP.map((l) => l.key)).toEqual(['throughput', 'corrections', 'overshoot', 'click']);
+    expect(SCORE_HELP[0].text).toBe('speed and accuracy together · higher is better');
+    expect(SCORE_HELP[3].text).toBe('crosshair speed at the click · lower is steadier');
+  });
+
+  it('every phrase passes the copy rule: no . ! ? ; and capitals only in proper nouns', () => {
+    const phrases: string[] = [];
+    for (const n of [1, 3, 4, 6]) {
+      for (const pick of ['keep', 'nearest', null] as const) phrases.push(...texts(resultWords('flat', null, pick, n)));
+      phrases.push(...texts(resultWords('found', null, null, n)), sessionsLabel(n));
+    }
+    phrases.push(...texts(resultWords('edge', 'slower', null, 2)), ...texts(resultWords('edge', 'faster', null, 2)));
+    phrases.push(...texts(SCORE_HELP), ...HOW_IT_WORKS, ...(['found', 'flat'] as const).map((s) => historyWord(s, null)), historyWord('edge', 'slower'), historyWord('edge', 'faster'), historyWord('edge', null));
+    for (const t of phrases) {
+      expect(t, t).not.toMatch(/[.!?;]/);
+      expect(labelCaseOk(t), t).toBe(true);
+    }
+    expect(HOW_IT_WORKS).toEqual(['a 5 minute test at 5 hidden sens values', 'the sens changes between rounds on purpose', 'about 4 sessions to find your best sens']);
   });
 });

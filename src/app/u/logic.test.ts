@@ -125,7 +125,7 @@ describe('setupRows', () => {
       { label: 'mouse', value: 'viper' },
       { label: 'dpi', value: '1600' },
       { label: 'cm/360', value: '34.0' },
-      { label: 'finder', value: '34.0 found' },
+      { label: 'finder', value: '34.0 best found' },
     ]);
   });
 
@@ -145,7 +145,7 @@ describe('setupRows', () => {
     const fortnite = getGame('fortnite')!;
     const rows = setupRows({ mouse: 'm', dpi: 800, cm360: 30, gameId: 'fortnite' }, null);
     expect(rows.find((r) => r.label === 'sens')!.value).toBe(`${formatSens(sensFromCm360(fortnite, 30, 800))}%`);
-    expect(setupRows(null, { state: 'edge', cm360: 51.25 })).toEqual([{ label: 'finder', value: '51.3 edge' }]);
+    expect(setupRows(null, { state: 'edge', cm360: 51.25 })).toEqual([{ label: 'finder', value: '51.3 best out of range' }]);
     expect(setupRows(null, null)).toEqual([]);
   });
 });

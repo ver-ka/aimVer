@@ -2,25 +2,18 @@
 
 import Link from 'next/link';
 import type { ReactElement } from 'react';
-import type { FinderDashboardView, SessionRowView } from '../../finder';
+import { HOW_IT_WORKS, type FinderDashboardView, type SessionRowView } from '../../finder';
 import { DASH } from '../components/dash';
 import { convertHref } from '../convert/logic';
 import { EstimateGraph } from './EstimateGraph';
-import { Range, Reset } from './views';
+import { Range, Reset, boundNumber } from './views';
 
 // The finder's dashboard: the rolling estimate of the current setup and the settings beside it, one
-// `new session`, the graph over sessions and the session history. Labels and numbers only.
+// `next session`, the graph over sessions and the session history. Short plain phrases and numbers.
 // Styles: `.fd-*` in ui.css.
 
-/** `edge` with its side in the warning token, else the state. */
-function StateText({ state, edge }: { state: string; edge: string | null }) {
-  return (
-    <>
-      {state}
-      {edge && <span className="fd-side"> {edge}</span>}
-    </>
-  );
-}
+/** The value word's colour, as the result screen has it. */
+const WORD_CLASS = { keep: 'fd-pick-keep', try: 'fd-pick-nearest', 'slower than': 'fd-pick-edge', 'faster than': 'fd-pick-edge' } as const;
 
 function Row({ r }: { r: SessionRowView }) {
   return (
@@ -28,7 +21,7 @@ function Row({ r }: { r: SessionRowView }) {
       <span className="fd-rn">{r.n}</span>
       <span className="fd-rdate">{r.at}</span>
       <span className="fd-rsetup">{r.setup}</span>
-      <span className="fd-rstate">{r.state ? <StateText state={r.state} edge={r.edge} /> : DASH}</span>
+      <span className="fd-rstate">{r.text ?? DASH}</span>
       <span className="fd-rvalue">{r.value ?? ''}</span>
       <span className="fd-rraw">{r.rawOff ? 'raw off' : ''}</span>
     </li>
@@ -38,54 +31,77 @@ function Row({ r }: { r: SessionRowView }) {
 export function FinderDashboard(p: { view: FinderDashboardView | null; ready: boolean; onStart(): void; onUse(): void; onReset(): void }): ReactElement {
   const v = p.view;
   const e = v?.estimate ?? null;
-  // An edge has no value: its tested end shows big, without the 80%.
-  const big = e ? (e.value ?? (e.state === 'edge' ? e.range : null)) : null;
+  // No session at all yet: how the test works, in place of the empty estimate.
+  const fresh = v !== null && v.rows.length === 0;
+  // An edge has no value: its tested end shows big, after its word (`slower than 52.0`).
+  const word = e?.words.valueWord ?? null;
+  const big = e ? (e.value ?? (e.state === 'edge' && e.range ? boundNumber(e.range) : null)) : null;
   // From the settings alone (dashboardView), so it follows a cm/360 changed anywhere, `use` included.
   const inUse = e !== null && e.inUse;
   return (
     <main className="page fd" data-testid="finder-start">
       <section className="fd-top">
-        <div className="fd-est">
-          <span className="rv-label">estimate</span>
-          <div className="fd-estline">
-            <b className="fd-big" data-testid="finder-estimate">
-              {big === null ? DASH : typeof big === 'string' ? big : <Range r={big} />}
-              {big !== null && <span className="rv-unit"> cm/360</span>}
-            </b>
-            {e && (
-              <span className="fd-state" data-testid="finder-state">
-                <StateText state={e.state} edge={e.edge} />
+        {fresh ? (
+          <ol className="fd-how" data-testid="finder-how">
+            {HOW_IT_WORKS.map((t, i) => (
+              <li key={t}>
+                <span className="fd-hown">{i + 1}</span>
+                {t}
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <div className="fd-est">
+            <span className="rv-label" data-testid="finder-state">
+              {e ? e.words.headline : v ? 'no clear best yet' : DASH}
+            </span>
+            <div className="fd-estline">
+              <b className="fd-big" data-testid="finder-estimate">
+                {word && <span className={`fd-pick ${WORD_CLASS[word]}`}>{word} </span>}
+                {big === null ? DASH : big}
+                {big !== null && <span className="rv-unit"> cm/360</span>}
+              </b>
+            </div>
+            {e && e.words.progress && (
+              <span className="rv-label fd-prog" data-testid="finder-progress">
+                {e.words.progress}
               </span>
             )}
+            {e && (e.state !== 'edge' || e.inGame || e.rawOff) && (
+              <div className="fd-estmeta">
+                {e.state !== 'edge' && e.range && (
+                  <span className="fd-ci">
+                    <span className="fd-pct">likely range</span>
+                    <Range r={e.range} testId="finder-range" />
+                  </span>
+                )}
+                {e.inGame && (e.inGame.value !== null || e.inGame.bound) && (
+                  <span className="fd-ig" data-testid="finder-ingame">
+                    <span>{e.inGame.game}</span>
+                    <span className="fd-sens">
+                      {e.inGame.value ?? (
+                        <>
+                          {word} {boundNumber(e.inGame.bound!)}
+                        </>
+                      )}
+                    </span>
+                    {e.inGame.unit && <span className="fd-pct">{e.inGame.unit}</span>}
+                  </span>
+                )}
+                {e.rawOff && (
+                  <span className="fd-raw fd-warn" data-testid="finder-rawoff">
+                    raw off
+                  </span>
+                )}
+              </div>
+            )}
+            {e && e.useCm360 !== null && (
+              <button type="button" className={inUse ? 'rv-restart fd-use fd-used' : 'rv-restart fd-use'} data-testid="finder-use" disabled={inUse} onClick={p.onUse}>
+                {inUse ? 'in use' : 'use this sens'}
+              </button>
+            )}
           </div>
-          {e && (e.state !== 'edge' || e.inGame || e.rawOff) && (
-            <div className="fd-estmeta">
-              {e.state !== 'edge' && e.range && (
-                <span className="fd-ci">
-                  <Range r={e.range} testId="finder-range" />
-                  <span className="fd-pct">80%</span>
-                </span>
-              )}
-              {e.inGame && (e.inGame.value !== null || e.inGame.bound) && (
-                <span className="fd-ig" data-testid="finder-ingame">
-                  <span>{e.inGame.game}</span>
-                  <span className="fd-sens">{e.inGame.value ?? <Range r={e.inGame.bound!} />}</span>
-                  {e.inGame.unit && <span className="fd-pct">{e.inGame.unit}</span>}
-                </span>
-              )}
-              {e.rawOff && (
-                <span className="fd-raw fd-warn" data-testid="finder-rawoff">
-                  raw off
-                </span>
-              )}
-            </div>
-          )}
-          {e && e.useCm360 !== null && (
-            <button type="button" className={inUse ? 'rv-restart fd-use fd-used' : 'rv-restart fd-use'} data-testid="finder-use" disabled={inUse} onClick={p.onUse}>
-              {inUse ? 'in use' : 'use'}
-            </button>
-          )}
-        </div>
+        )}
         <div className="fd-side-stats">
           <div className="fd-yours" data-testid="finder-yours">
             <span className="rv-label">your sens</span>
@@ -113,7 +129,7 @@ export function FinderDashboard(p: { view: FinderDashboardView | null; ready: bo
             )}
           </div>
           <div className="fd-pooled">
-            <span className="rv-label">pooled</span>
+            <span className="rv-label">sessions</span>
             <b className="fd-stat-v" data-testid="finder-sessions">
               {v ? v.sessions : DASH}
             </b>
@@ -122,7 +138,7 @@ export function FinderDashboard(p: { view: FinderDashboardView | null; ready: bo
       </section>
       <div className="fd-ctl">
         <button type="button" className="fd-go" data-testid="finder-go" disabled={!p.ready || !v} onClick={p.onStart}>
-          new session
+          {fresh ? 'start session' : 'next session'}
         </button>
       </div>
       {/* The settings' cm/360 as they show it, to 0.1: the dashed line. */}

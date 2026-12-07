@@ -8,7 +8,76 @@ import type { EdgeSide, FinderEstimate, FinderState, SensRow } from './estimate'
 import { pooledSessions } from './flow';
 import { poolKeyOf, poolMarks, samePool, type PoolKey } from './setup';
 
-// What the finder's dashboard and result screens show, as text: labels and numbers only, no sentences.
+// What the finder's dashboard and result screens show, as text: short plain phrases, no sentences.
+
+/** Pooled sessions after which a flat result reads as no real difference; before it, as not enough data yet. */
+export const ENOUGH_SESSIONS = 4;
+
+/** The words that explain a result: one headline, the word before the value, why, and how far along. */
+export interface ResultWords {
+  headline: string;
+  /** Before the value: `keep` or `try` (flat), `slower than` or `faster than` (edge); none for found. */
+  valueWord: 'keep' | 'try' | 'slower than' | 'faster than' | null;
+  reason: string;
+  /** How much more playing would sharpen it; null when nothing more is needed. */
+  progress: string | null;
+}
+
+/** `1 session`, `3 sessions`. */
+export function sessionsLabel(n: number): string {
+  return `${n} session${n === 1 ? '' : 's'}`;
+}
+
+/**
+ * The words of a result from its state, the edge side, what a flat result offers (`pick`) and how many
+ * sessions are pooled into it. One rule for the result, the dashboard and home's finder card.
+ */
+export function resultWords(state: FinderState, edge: EdgeSide | null, pick: 'keep' | 'nearest' | null, sessions: number): ResultWords {
+  if (state === 'found') {
+    return { headline: 'best sens found', valueWord: null, reason: sessions === 1 ? 'scored best in 1 session' : `scored best across ${sessions} sessions`, progress: null };
+  }
+  if (state === 'edge') {
+    const side = edge === 'faster' ? 'faster' : 'slower';
+    return {
+      headline: `your best is ${side}`,
+      valueWord: `${side} than`,
+      reason: `the ${side === 'faster' ? 'fastest' : 'slowest'} sens tested scored best`,
+      progress: `the next session tests ${side} sens`,
+    };
+  }
+  const yet = sessions < ENOUGH_SESSIONS;
+  const near = pick === 'nearest';
+  return {
+    headline: yet ? 'no clear best yet' : 'no clear difference',
+    valueWord: pick === null ? null : near ? 'try' : 'keep',
+    reason: yet
+      ? near ? 'your sens is outside the range that scored best so far' : 'the sens values tested scored about the same so far'
+      : near ? 'your sens is just outside the range that scores best for you' : 'any sens in this range scores about the same for you',
+    progress: yet ? `session ${sessions} of about ${ENOUGH_SESSIONS}` : null,
+  };
+}
+
+/** A history row's result, and the public profile's (which does not know the side of an edge). */
+export function historyWord(state: FinderState, edge: EdgeSide | null): string {
+  if (state === 'found') return 'best found';
+  if (state === 'flat') return 'no clear best';
+  return edge ?? 'best out of range';
+}
+
+/** The dashboard's three lines before the first session. */
+export const HOW_IT_WORKS: readonly string[] = [
+  'a 5 minute test at 5 hidden sens values',
+  'the sens changes between rounds on purpose',
+  'about 4 sessions to find your best sens',
+];
+
+/** What the score table's rows mean. */
+export const SCORE_HELP: readonly { key: string; text: string }[] = [
+  { key: 'throughput', text: 'speed and accuracy together · higher is better' },
+  { key: 'corrections', text: 'extra adjustments before the click · lower is better' },
+  { key: 'overshoot', text: 'flicks that went past the target · lower is better' },
+  { key: 'click', text: 'crosshair speed at the click · lower is steadier' },
+];
 
 /** The player's context: the game (for the in-game value), the mouse's dpi, and the current cm/360. */
 export interface PlayerContext {
@@ -94,9 +163,11 @@ export interface FinderResultView {
   inGame: InGameView | null;
   /** Sessions pooled into this estimate. */
   sessions: number;
+  /** The headline, value word, reason and progress line (resultWords). */
+  words: ResultWords;
   /** A pooled session was played without raw input. */
   rawOff: boolean;
-  /** `use` (found and flat), and `new session`: always, its plan centred where this result points. */
+  /** `use this sens` (found and flat), and `next session`: always, its plan centred where this result points. */
   actions: { use: boolean; next: boolean };
   /** What `use` sets cm/360 to: the estimate or nearest end to 0.1, as settings show it, or the kept value as it is. */
   useCm360: number | null;
@@ -268,8 +339,8 @@ export interface PoolMarks {
 }
 
 /**
- * The result screen. Actions: `use` for found (the estimate) and flat (keep the current value, or the
- * nearer end of the flat range); never for edge. `new session` always: its plan is the result's next
+ * The result screen. Actions: `use this sens` for found (the estimate) and flat (keep the current value, or the
+ * nearer end of the flat range); never for edge. `next session` always: its plan is the result's next
  * (centred on the estimate, or shifted past an edge, or the set at the bound repeated).
  */
 export function resultView(
@@ -285,6 +356,7 @@ export function resultView(
     bound: boundOf(est),
     inGame: inGameOf(est, ctx, v),
     sessions,
+    words: resultWords(est.state, est.edge, v.pick, sessions),
     // Unknown marks (null) show no raw off.
     rawOff: marks?.rawOff ?? false,
     actions: { use: v.useCm360 !== null, next: true },
@@ -320,6 +392,8 @@ export interface SessionRowView {
   /** Its stored result's state, or null when it has none. */
   state: FinderState | null;
   edge: EdgeSide | null;
+  /** That result in words (historyWord), or null with none. */
+  text: string | null;
   /**
    * Its own stored result's cm/360 to the 0.1 shown (found and flat: where its graph point sits), or
    * null for an edge or no result. Never re-read at the current settings, so a `use` leaves the history as it was.
@@ -351,6 +425,8 @@ export interface FinderDashboardView {
     useCm360: number | null;
     /** The settings already hold `useCm360` (to the 0.1 they show). */
     inUse: boolean;
+    /** The headline, value word, reason and progress line (resultWords), counted over the pooled sessions. */
+    words: ResultWords;
   } | null;
   /** The current key's current-rules sessions with a result, oldest first, numbered as in the history (from 1). */
   points: EstimatePoint[];
@@ -380,6 +456,7 @@ export function dashboardView(settings: Settings, sessions: readonly FinderSessi
       rawOff: poolMarks(pool).rawOff,
       useCm360: v.useCm360,
       inUse: holdsCm360(ctx.cm360, v.useCm360),
+      words: resultWords(latest.state, latest.edge, v.pick, pool.length),
     };
   }
   const current = sessions.filter((s) => s.rules === FINDER_RULES);
@@ -398,6 +475,7 @@ export function dashboardView(settings: Settings, sessions: readonly FinderSessi
       setup: `${gameLabel(s.gameId)} · ${s.dpi} dpi`,
       state: r ? r.state : null,
       edge: r ? r.edge : null,
+      text: r ? historyWord(r.state, r.edge) : null,
       value: r ? rowValue(r) : null,
       rawOff: s.raw === false,
       pooled,

@@ -162,7 +162,7 @@ test.describe('profile', () => {
     await expect(setup.getByTestId('setup-cm360')).toHaveText(`${rows['cm/360']}cm/360`);
     await expect(setup.getByTestId('setup-sens')).toHaveText(`${rows.sens}Valorant`);
     for (const label of ['mouse', 'dpi', 'finder']) await expect(setup.getByTestId(`setup-${label}`)).toHaveText(`${label}${rows[label]}`);
-    await expect(setup.getByTestId('setup-finder')).toHaveText(/^finder\d+\.\d found$/);
+    await expect(setup.getByTestId('setup-finder')).toHaveText(/^finder\d+\.\d best found$/);
 
     // A cell is the score and the rank; hover shows the board, top n% and the day in the readout.
     const cell = page.getByTestId('best-gridshot-30000');

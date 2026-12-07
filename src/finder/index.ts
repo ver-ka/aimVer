@@ -71,6 +71,9 @@ export {
   type SessionMeta,
 } from './flow';
 export {
+  ENOUGH_SESSIONS,
+  HOW_IT_WORKS,
+  SCORE_HELP,
   currentEstimate,
   dashboardView,
   estimateValue,
@@ -78,11 +81,14 @@ export {
   fmtSens,
   inGameLabel,
   inGameSens,
+  historyWord,
   holdsCm360,
   playerContext,
   resultView,
+  resultWords,
   roundCm,
   rowViews,
+  sessionsLabel,
   type CurrentEstimate,
   type EstimatePoint,
   type EstimateValue,
@@ -92,6 +98,7 @@ export {
   type PlayerContext,
   type PoolMarks,
   type RangeText,
+  type ResultWords,
   type SensRowView,
   type SessionRowView,
 } from './view';

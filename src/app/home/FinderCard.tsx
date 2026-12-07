@@ -22,9 +22,9 @@ export function FinderCard(p: { view: FinderCardView | null }): ReactElement {
             <span className="n" data-testid="finder-card-value">
               {v?.value ?? DASH}
             </span>
-            {v?.state && (
+            {v?.headline && (
               <span className="tool-state" data-testid="finder-card-state">
-                {v.edge ? `${v.state} ${v.edge}` : v.state}
+                {v.headline}
               </span>
             )}
           </div>
