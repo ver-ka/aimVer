@@ -20,6 +20,15 @@ async function resultState(page: Page, state: string): Promise<void> {
   await expect(page.getByTestId('finder-result')).toHaveAttribute('data-state', state, { timeout: 20000 });
 }
 
+/** On a phone the `likely range` label stays on one line, in each column that has one. */
+async function likelyRangeOneLine(page: Page, columns: number): Promise<void> {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const labels = page.getByTestId('finder-result').locator('.fd-ci .fd-pct');
+  await expect(labels).toHaveCount(columns);
+  for (const label of await labels.all()) expect((await label.boundingBox())!.height).toBeLessThan(20);
+  await page.setViewportSize({ width: 1440, height: 900 });
+}
+
 test('a scripted session plays the warm-up and ten blocks to a found result, and saves it', async ({ page }) => {
   const s = scriptSession(PLAYERS.found);
   expect(s.expected?.state).toBe('found');
@@ -35,13 +44,14 @@ test('a scripted session plays the warm-up and ten blocks to a found result, and
   await startSession(page);
   await resultState(page, 'found');
   await expect(page.getByTestId('finder-state')).toHaveText('best sens found');
-  await expect(page.getByTestId('finder-reason')).toHaveText('scored best in 1 session');
+  await expect(page.getByTestId('finder-reason')).toHaveText('your scores peak here in 1 session');
   await expect(page.getByTestId('finder-progress')).toHaveCount(0);
   await expect(page.getByTestId('finder-pooled')).toHaveText('1 session');
   await expect(page.getByTestId('finder-value')).toHaveText(fmtCm(roundCm(s.expected!.cm360)));
   await expect(page.getByTestId('finder-range')).toHaveText(`${fmtCm(s.expected!.low)} – ${fmtCm(s.expected!.high)}`);
   await expect(page.getByTestId('finder-result')).toContainText('likely range');
   await expect(page.getByTestId('finder-result')).not.toContainText('80%');
+  await likelyRangeOneLine(page, 1);
   // The diagnostics row: the five tested values in order, one marked best.
   const cms = s.progress.plan.values.map(fmtCm);
   await expect(page.getByTestId('finder-row-cm').locator('.fd-td')).toHaveText(cms);
@@ -139,9 +149,13 @@ test('quitting while paused saves nothing and goes back to the dashboard', async
   await drive(page, [s.steps[0], s.steps[1], cut(s.steps[2], 3)]);
   await startSession(page);
   await expect(page.getByTestId('hud-step')).toHaveText('2 / 10', { timeout: 15000 });
+  // the site footer (its palette button) stays off the arena during a block
+  await expect(page.getByTestId('footer')).toBeHidden();
   await page.evaluate(() => window.__aimverInput!.loseLock());
   await page.getByTestId('finder-quit').click();
   await expect(page.getByTestId('finder-start')).toBeVisible();
+  // and is back on the dashboard
+  await expect(page.getByTestId('footer')).toBeVisible();
   await expect(arena(page)).toBeHidden();
   await expect(page.getByTestId('finder-sessions')).toHaveText('0');
   expect((await savedFinder(page)).sessions).toHaveLength(0);
@@ -210,8 +224,9 @@ test('a first-session flat result says no clear best yet, keeps the current cm/3
   await expect(page.getByTestId('finder-setgame')).toHaveCount(0);
   await expect(page.getByTestId('finder-ingame-value')).toHaveText(inGameSens({ gameId: 'valorant', dpi: 800, cm360: 34 }, 34)!);
   // open at both ends: worded, not signed
-  await expect(page.getByTestId('finder-range')).toHaveText(`${fmtCm(s.expected!.low)} – ${fmtCm(s.expected!.high)} and beyond`);
-  await expect(page.getByTestId('finder-ingame-range')).toContainText('and beyond');
+  await expect(page.getByTestId('finder-range')).toHaveText(`wider than ${fmtCm(s.expected!.low)} – ${fmtCm(s.expected!.high)}`);
+  await expect(page.getByTestId('finder-ingame-range')).toContainText('wider than');
+  await likelyRangeOneLine(page, 2);
   await expect(page.getByTestId('finder-result')).not.toContainText('<');
   await expect(page.getByTestId('finder-result')).not.toContainText('>');
   await expect(page.getByTestId('finder-next')).toBeVisible();

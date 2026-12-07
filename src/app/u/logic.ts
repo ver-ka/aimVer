@@ -93,9 +93,15 @@ export function bestsGrid(rows: readonly BestRow[]): { rows: { drill: DrillId; c
   };
 }
 
+/** The finder's latest result on the card: a number only for a found best (a flat or edge result's stored number is not an answer). */
+function finderWords(f: FinderCard): string {
+  if (f.state === 'found') return `${formatCm360(f.cm360)} ${historyWord('found', null)}`;
+  return f.state === 'flat' ? historyWord('flat', null) : 'best outside the tested range';
+}
+
 /**
  * The setup card's rows: mouse, dpi, cm/360, then game and in-game sens with a known game, then the
- * finder's latest result (`34.0 best found`). Empty when the player shows neither.
+ * finder's latest result (`34.0 best found`, `no clear best`, `best outside the tested range`). Empty when the player shows neither.
  */
 export function setupRows(setup: SetupCard | null, finder: FinderCard | null): { label: string; value: string }[] {
   const out: { label: string; value: string }[] = [];
@@ -107,7 +113,7 @@ export function setupRows(setup: SetupCard | null, finder: FinderCard | null): {
       out.push({ label: 'game', value: game.name }, { label: 'sens', value: `${formatSens(sens)}${game.sensIsPercent ? '%' : ''}` });
     }
   }
-  if (finder) out.push({ label: 'finder', value: finder.state === 'edge' ? `best beyond ${formatCm360(finder.cm360)}` : `${formatCm360(finder.cm360)} ${historyWord(finder.state, null)}` });
+  if (finder) out.push({ label: 'finder', value: finderWords(finder) });
   return out;
 }
 

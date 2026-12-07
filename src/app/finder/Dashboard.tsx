@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import type { ReactElement } from 'react';
-import { HOW_IT_WORKS, type FinderDashboardView, type SessionRowView } from '../../finder';
+import { HOW_IT_WORKS, NO_POOLED_SESSIONS, type FinderDashboardView, type SessionRowView } from '../../finder';
 import { DASH } from '../components/dash';
 import { convertHref } from '../convert/logic';
 import { EstimateGraph } from './EstimateGraph';
@@ -22,7 +22,7 @@ function Row({ r }: { r: SessionRowView }) {
       <span className="fd-rdate">{r.at}</span>
       <span className="fd-rsetup">{r.setup}</span>
       <span className="fd-rstate">{r.text ?? DASH}</span>
-      <span className="fd-rvalue">{r.value ?? ''}</span>
+      <span className="fd-rvalue">{r.value ?? DASH}</span>
       <span className="fd-rraw">{r.rawOff ? 'raw off' : ''}</span>
     </li>
   );
@@ -63,6 +63,12 @@ export function FinderDashboard(p: { view: FinderDashboardView | null; ready: bo
                 {big === null ? DASH : big}
                 {big !== null && <span className="rv-unit"> cm/360</span>}
               </b>
+              {/* sessions are listed but none pooled at this setup (the settings' dpi and game): say why there is no result */}
+              {v && !e && (
+                <span className="rv-label" data-testid="finder-nopooled">
+                  {NO_POOLED_SESSIONS}
+                </span>
+              )}
             </div>
             {e && e.words.progress && (
               <span className="rv-label fd-prog" data-testid="finder-progress">

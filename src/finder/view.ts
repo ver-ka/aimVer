@@ -30,11 +30,12 @@ export function sessionsLabel(n: number): string {
 
 /**
  * The words of a result from its state, the edge side, what a flat result offers (`pick`) and how many
- * sessions are pooled into it. One rule for the result, the dashboard and home's finder card.
+ * sessions are pooled into it. `canExtend` is false for an edge whose tested end is already at the slowest or fastest
+ * sens the finder allows (the next session would repeat the set, so no progress is promised). One rule for the result, the dashboard and home's finder card.
  */
-export function resultWords(state: FinderState, edge: EdgeSide | null, pick: 'keep' | 'nearest' | null, sessions: number): ResultWords {
+export function resultWords(state: FinderState, edge: EdgeSide | null, pick: 'keep' | 'nearest' | null, sessions: number, canExtend = true): ResultWords {
   if (state === 'found') {
-    return { headline: 'best sens found', valueWord: null, reason: sessions === 1 ? 'scored best in 1 session' : `scored best across ${sessions} sessions`, progress: null };
+    return { headline: 'best sens found', valueWord: null, reason: sessions === 1 ? 'your scores peak here in 1 session' : `your scores peak here across ${sessions} sessions`, progress: null };
   }
   if (state === 'edge') {
     const side = edge === 'faster' ? 'faster' : 'slower';
@@ -42,7 +43,7 @@ export function resultWords(state: FinderState, edge: EdgeSide | null, pick: 'ke
       headline: `your best is ${side}`,
       valueWord: `${side} than`,
       reason: `the ${side === 'faster' ? 'fastest' : 'slowest'} sens tested scored best`,
-      progress: `the next session tests ${side} sens`,
+      progress: canExtend ? `the next session tests ${side} sens` : null,
     };
   }
   const yet = sessions < ENOUGH_SESSIONS;
@@ -84,17 +85,27 @@ export function turnInstruction(cm360: number): string {
   return `move the mouse ${fmtCm(cm360)} cm · you should turn once`;
 }
 
+/** The turn check's why, a second small line under the instruction. */
+export const TURN_WHY = 'this checks your dpi setting';
+
+/** The dashboard's line beside the dash when sessions exist but none pooled at the current setup (dpi and game). */
+export const NO_POOLED_SESSIONS = 'no sessions with this setup yet';
+
 /** The turn check's two answers, on its keys line and its paused screen. */
 export const TURN_ANSWERS = { matches: 'it matches', differs: 'it does not' } as const;
 
 /** The turn check's paused screen heading (a lost lock). */
 export const TURN_PAUSED_HEADING = 'turn check';
 
-/** The screen after `it does not`: the heading, the one line, and the two settings links. */
+/**
+ * The screen after `it does not`: the heading, the line, the extra line when raw input was not available
+ * for the check, and the one settings link. The player moves their own cm/360, so only a wrong dpi (or
+ * mouse acceleration, without raw input) can make the turn miss.
+ */
 export const FIX_SETUP = {
   heading: 'fix your setup',
-  line: 'the turn did not match so your dpi or cm/360 is off',
-  sens: 'sens settings',
+  line: 'the turn did not match so your dpi setting is off',
+  rawOff: 'raw input is off here so mouse acceleration can also change the turn',
   mouse: 'mouse settings',
 } as const;
 
@@ -139,9 +150,9 @@ export interface RangeText {
   highOpen: boolean;
 }
 
-/** A range in words: a range open at an end says so (`up to 45.9`, `25.2 and up`, `18.7 – 62.0 and beyond`), never signs. */
+/** A range in words: a range open at an end says so (`up to 45.9`, `25.2 and up`, `wider than 18.7 – 62.0`), never signs. */
 export function rangeText(r: RangeText): string {
-  if (r.lowOpen && r.highOpen) return `${r.low} – ${r.high} and beyond`;
+  if (r.lowOpen && r.highOpen) return `wider than ${r.low} – ${r.high}`;
   if (r.lowOpen) return `up to ${r.high}`;
   if (r.highOpen) return `${r.low} and up`;
   return `${r.low} – ${r.high}`;
@@ -322,9 +333,12 @@ export function estimateValue(est: FinderEstimate, ctx: PlayerContext): Estimate
   };
 }
 
-/** A history row's value: the session's own estimate to 0.1 (found and flat), none for an edge. */
+/**
+ * A history row's value: the session's own estimate to 0.1 for a found result only. A flat or edge
+ * session's stored number is just where the next session centres, so it is not shown.
+ */
 function rowValue(est: FinderEstimate): string | null {
-  return est.state === 'edge' ? null : fmtCm(roundCm(est.cm360));
+  return est.state === 'found' ? fmtCm(roundCm(est.cm360)) : null;
 }
 
 /** Found and flat: the 80% range, cm/360. */
@@ -383,7 +397,7 @@ export function resultView(
     bound: boundOf(est),
     inGame: inGameOf(est, ctx, v),
     sessions,
-    words: resultWords(est.state, est.edge, v.pick, sessions),
+    words: resultWords(est.state, est.edge, v.pick, sessions, est.canContinue),
     // Unknown marks (null) show no raw off.
     rawOff: marks?.rawOff ?? false,
     actions: { use: v.useCm360 !== null, next: true },
@@ -422,8 +436,8 @@ export interface SessionRowView {
   /** That result in words (historyWord), or null with none. */
   text: string | null;
   /**
-   * Its own stored result's cm/360 to the 0.1 shown (found and flat: where its graph point sits), or
-   * null for an edge or no result. Never re-read at the current settings, so a `use` leaves the history as it was.
+   * Its own stored result's cm/360 to the 0.1 shown (found only: where its graph point sits), or
+   * null for a flat, an edge or no result. Never re-read at the current settings, so a `use` leaves the history as it was.
    */
   value: string | null;
   rawOff: boolean;
@@ -483,7 +497,7 @@ export function dashboardView(settings: Settings, sessions: readonly FinderSessi
       rawOff: poolMarks(pool).rawOff,
       useCm360: v.useCm360,
       inUse: holdsCm360(ctx.cm360, v.useCm360),
-      words: resultWords(latest.state, latest.edge, v.pick, pool.length),
+      words: resultWords(latest.state, latest.edge, v.pick, pool.length, latest.canContinue),
     };
   }
   const current = sessions.filter((s) => s.rules === FINDER_RULES);

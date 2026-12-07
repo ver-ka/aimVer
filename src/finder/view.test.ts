@@ -9,7 +9,7 @@ import { FINDER_RULES } from './block';
 import type { FinderEstimate, SensRow } from './estimate';
 import { BLOCKS_PER_SESSION } from './plan';
 import type { FinderBlockRecord } from './record';
-import { ENOUGH_SESSIONS, HOW_IT_WORKS, SCORE_HELP, currentEstimate, dashboardView, estimateValue, fmtSens, historyWord, holdsCm360, inGameLabel, inGameSens, playerContext, rangeText, resultView, resultWords, roundCm, rowViews, sessionsLabel, turnInstruction, FIX_SETUP, TURN_ANSWERS, TURN_PAUSED_HEADING, type PlayerContext } from './view';
+import { ENOUGH_SESSIONS, HOW_IT_WORKS, SCORE_HELP, currentEstimate, dashboardView, estimateValue, fmtSens, historyWord, holdsCm360, inGameLabel, inGameSens, playerContext, rangeText, resultView, resultWords, roundCm, rowViews, sessionsLabel, turnInstruction, FIX_SETUP, NO_POOLED_SESSIONS, TURN_WHY, TURN_ANSWERS, TURN_PAUSED_HEADING, type PlayerContext } from './view';
 
 const VALORANT = getGame('valorant')!;
 const FORTNITE = getGame('fortnite')!;
@@ -69,7 +69,7 @@ describe('in-game label', () => {
 });
 
 describe('result view', () => {
-  it('found: the estimate to 0.1, its 80% range, use and new session, the in-game value and range for the game', () => {
+  it('found: the estimate to 0.1, its likely range, use and next session, the in-game value and range for the game', () => {
     const v = resultView(est({}), ROWS, { gameId: 'valorant', dpi: 800, cm360: 34 }, 1);
     expect(v.state).toBe('found');
     expect(v.value).toBe('33.7');
@@ -85,7 +85,7 @@ describe('result view', () => {
     expect(v.sessions).toBe(1);
   });
 
-  it('flat with the current cm/360 inside the range: keep it, its in-game value, the range, use (a confirm) and new session', () => {
+  it('flat with the current cm/360 inside the range: keep it, its in-game value, the range, use (a confirm) and next session', () => {
     const v = resultView(est({ state: 'flat', cm360: 30.2, low: 22.11, high: 41.3, lowOpen: true, highOpen: false }), ROWS, { gameId: 'fortnite', dpi: 1600, cm360: 36.25 }, 3);
     expect(v.pick).toBe('keep');
     expect(v.value).toBe('36.3');
@@ -104,7 +104,7 @@ describe('result view', () => {
     expect(v.value).toBe('15.0');
   });
 
-  it('flat with the current cm/360 outside the range: the nearer end, to 0.1, with use and new session', () => {
+  it('flat with the current cm/360 outside the range: the nearer end, to 0.1, with use and next session', () => {
     const above = resultView(est({ state: 'flat', low: 24.36, high: 41.34, lowOpen: false, highOpen: false }), ROWS, { gameId: null, dpi: 800, cm360: 60 }, 1);
     expect(above.pick).toBe('nearest');
     expect(above.value).toBe('41.3');
@@ -115,7 +115,7 @@ describe('result view', () => {
     expect(below.useCm360).toBe(24.4);
   });
 
-  it('edge: the side and the tested end it lies past, no use, new session whether or not the set can still move', () => {
+  it('edge: the side and the tested end it lies past, no use, next session whether or not the set can still move', () => {
     const slower = resultView(est({ state: 'edge', edge: 'slower', cm360: 52.28 }), ROWS, { gameId: 'valorant', dpi: 800, cm360: 34 }, 1);
     expect(slower.edge).toBe('slower');
     expect(slower.value).toBeNull();
@@ -294,30 +294,30 @@ describe('dashboard view', () => {
       rawOff: false,
       useCm360: 33.7,
       inUse: false,
-      words: { headline: 'best sens found', valueWord: null, reason: 'scored best across 3 sessions', progress: null },
+      words: { headline: 'best sens found', valueWord: null, reason: 'your scores peak here across 3 sessions', progress: null },
     });
     expect(v.sessions).toBe(3);
     expect(v.rows.map((r) => r.id)).toEqual(['s2', 's1', 's0']);
     expect(v.rows.map((r) => r.n)).toEqual([3, 2, 1]);
     expect(v.rows[0]).toEqual({ id: 's2', n: 3, at: dateLabel(list[2].at, NOW), setup: 'none · 800 dpi', state: 'found', edge: null, text: 'best found', value: '33.7', rawOff: false, pooled: true });
-    // a flat row's value is the session's own stored cm/360, where its point sits, not the cm/360 kept today
-    expect(v.rows[1]).toMatchObject({ state: 'flat', value: '32.0' });
+    // a flat row has no number: its stored cm/360 is only where the next session centres
+    expect(v.rows[1]).toMatchObject({ state: 'flat', value: null });
     expect(v.rows[2].at).toMatch(/^12-04 20:\d\d$/);
     expect(v.yours.raw).toBe('raw on');
   });
 
-  it('a row shows its own stored cm/360 whatever the settings hold, so a use leaves the history as it was', () => {
+  it('a row shows a cm/360 only for a found result, its own whatever the settings hold, so a use leaves the history as it was', () => {
     const list = [session('f', est({ state: 'flat', cm360: 32.04, low: 24.36, high: 41.34 })), session('g', est({ cm360: 33.74 })), session('e', est({ state: 'edge', edge: 'faster' }))];
     const rows = (cm360: number) => dashboardView(settingsAt({ ...CTX, cm360 }), list, null, NOW).rows.map((r) => r.value);
-    // edge, found, flat (newest first): the flat row is 32.0 at every current cm/360, inside its range or not
-    expect(rows(34)).toEqual([null, '33.7', '32.0']);
+    // edge, found, flat (newest first): only the found row has a number, at every current cm/360
+    expect(rows(34)).toEqual([null, '33.7', null]);
     expect(rows(60)).toEqual(rows(34));
     // after a use of the found estimate, and of the flat range's nearer end
     expect(rows(33.7)).toEqual(rows(34));
     expect(rows(41.3)).toEqual(rows(34));
     // and each value is its graph point's, to the 0.1 shown
     const v = dashboardView(settingsAt(CTX), list, null, NOW);
-    expect(v.points.filter((p) => p.state !== 'edge').map((p) => roundCm(p.cm360).toFixed(1))).toEqual(['32.0', '33.7']);
+    expect(v.points.filter((p) => p.state === 'found').map((p) => roundCm(p.cm360).toFixed(1))).toEqual(['33.7']);
   });
 
   it('the in-game value and the date of an older year', () => {
@@ -334,6 +334,13 @@ describe('dashboard view', () => {
       bound: null,
     });
     expect(v.yours.raw).toBe('raw off');
+  });
+
+  it('the dashboard passes whether the edge can be extended', () => {
+    const stuck = dashboardView(settingsAt(CTX), [session('e', est({ state: 'edge', edge: 'slower', canContinue: false }))], null, NOW);
+    expect(stuck.estimate!.words.progress).toBeNull();
+    const open = dashboardView(settingsAt(CTX), [session('e', est({ state: 'edge', edge: 'slower', canContinue: true }))], null, NOW);
+    expect(open.estimate!.words.progress).toBe('the next session tests slower sens');
   });
 
   it('a session of another dpi is listed, not pooled, not plotted, not counted', () => {
@@ -486,9 +493,9 @@ describe('result words', () => {
   const FLAT_TRY_YET = { headline: 'no clear best yet', valueWord: 'try', reason: 'your sens is outside the range that scored best so far' } as const;
 
   it('found: best sens found, no value word, no progress; the reason counts the sessions', () => {
-    expect(resultWords('found', null, null, 1)).toEqual({ headline: 'best sens found', valueWord: null, reason: 'scored best in 1 session', progress: null });
-    expect(resultWords('found', null, null, 3)).toEqual({ headline: 'best sens found', valueWord: null, reason: 'scored best across 3 sessions', progress: null });
-    expect(resultWords('found', null, null, 6)).toEqual({ headline: 'best sens found', valueWord: null, reason: 'scored best across 6 sessions', progress: null });
+    expect(resultWords('found', null, null, 1)).toEqual({ headline: 'best sens found', valueWord: null, reason: 'your scores peak here in 1 session', progress: null });
+    expect(resultWords('found', null, null, 3)).toEqual({ headline: 'best sens found', valueWord: null, reason: 'your scores peak here across 3 sessions', progress: null });
+    expect(resultWords('found', null, null, 6)).toEqual({ headline: 'best sens found', valueWord: null, reason: 'your scores peak here across 6 sessions', progress: null });
   });
 
   it('flat and keep below four sessions: no clear best yet, with the progress line', () => {
@@ -514,6 +521,18 @@ describe('result words', () => {
     expect(resultWords('edge', 'faster', null, 6)).toEqual({ headline: 'your best is faster', valueWord: 'faster than', reason: 'the fastest sens tested scored best', progress: 'the next session tests faster sens' });
   });
 
+  it('edge that cannot be extended: no progress line, since the next session would not test slower or faster values', () => {
+    expect(resultWords('edge', 'slower', null, 2, false).progress).toBeNull();
+    expect(resultWords('edge', 'faster', null, 2, false)).toEqual({ headline: 'your best is faster', valueWord: 'faster than', reason: 'the fastest sens tested scored best', progress: null });
+    expect(resultWords('edge', 'slower', null, 2, true).progress).toBe('the next session tests slower sens');
+  });
+
+  it('the result view passes whether the edge can be extended', () => {
+    const ctx = { gameId: null, dpi: 800, cm360: 34 };
+    expect(resultView(est({ state: 'edge', edge: 'faster', cm360: 10, testedMin: 10, canContinue: false }), ROWS, ctx, 2).words.progress).toBeNull();
+    expect(resultView(est({ state: 'edge', edge: 'faster', cm360: 12, testedMin: 12, canContinue: true }), ROWS, ctx, 2).words.progress).toBe('the next session tests faster sens');
+  });
+
   it('sessionsLabel and the history words', () => {
     expect(sessionsLabel(1)).toBe('1 session');
     expect(sessionsLabel(3)).toBe('3 sessions');
@@ -527,7 +546,7 @@ describe('result words', () => {
     const flat = est({ state: 'flat', low: 24.36, high: 41.34 });
     expect(resultView(flat, ROWS, { gameId: null, dpi: 800, cm360: 34 }, 1).words).toEqual({ ...FLAT_KEEP_YET, progress: 'session 1 of about 4' });
     expect(resultView(flat, ROWS, { gameId: null, dpi: 800, cm360: 60 }, 4).words).toMatchObject({ headline: 'no clear difference', valueWord: 'try' });
-    expect(resultView(est({}), ROWS, { gameId: null, dpi: 800, cm360: 34 }, 2).words.reason).toBe('scored best across 2 sessions');
+    expect(resultView(est({}), ROWS, { gameId: null, dpi: 800, cm360: 34 }, 2).words.reason).toBe('your scores peak here across 2 sessions');
   });
 
   it('the score help is the four lines', () => {
@@ -558,7 +577,7 @@ describe('range text', () => {
     expect(rangeText({ low: '30.1', high: '33.5', lowOpen: false, highOpen: false })).toBe('30.1 – 33.5');
     expect(rangeText({ low: '25.2', high: '45.9', lowOpen: true, highOpen: false })).toBe('up to 45.9');
     expect(rangeText({ low: '25.2', high: '45.9', lowOpen: false, highOpen: true })).toBe('25.2 and up');
-    expect(rangeText(r(true, true))).toBe('18.7 – 62.0 and beyond');
+    expect(rangeText(r(true, true))).toBe('wider than 18.7 – 62.0');
   });
   it('passes the copy rule', () => {
     for (const [a, b] of [[false, false], [true, false], [false, true], [true, true]] as const) {
@@ -577,10 +596,16 @@ describe('turn check words', () => {
   it("the answers, the paused heading and the fix screen are the spec's", () => {
     expect(TURN_ANSWERS).toEqual({ matches: 'it matches', differs: 'it does not' });
     expect(TURN_PAUSED_HEADING).toBe('turn check');
-    expect(FIX_SETUP).toEqual({ heading: 'fix your setup', line: 'the turn did not match so your dpi or cm/360 is off', sens: 'sens settings', mouse: 'mouse settings' });
+    expect(FIX_SETUP).toEqual({
+      heading: 'fix your setup',
+      line: 'the turn did not match so your dpi setting is off',
+      rawOff: 'raw input is off here so mouse acceleration can also change the turn',
+      mouse: 'mouse settings',
+    });
+    expect(TURN_WHY).toBe('this checks your dpi setting');
   });
   it('passes the copy rule', () => {
-    for (const t of [turnInstruction(34), turnInstruction(7.5), ...Object.values(TURN_ANSWERS), TURN_PAUSED_HEADING, ...Object.values(FIX_SETUP)]) {
+    for (const t of [turnInstruction(34), turnInstruction(7.5), TURN_WHY, NO_POOLED_SESSIONS, ...Object.values(TURN_ANSWERS), TURN_PAUSED_HEADING, ...Object.values(FIX_SETUP)]) {
       expect(t.replace(/\d\.\d/g, '')).not.toMatch(/[.!?;]/);
       expect(labelCaseOk(t), t).toBe(true);
     }

@@ -119,6 +119,8 @@ export default function FinderClient() {
   const [lastRaw, setLastRaw] = useState<boolean | null>(loadLastRaw);
   /** The pause overlay takes a click (a new lock) only once the browser will grant it. */
   const [canResume, setCanResume] = useState(false);
+  /** The check just answered `it does not` ran without raw input: the fix screen adds the mouse acceleration line. */
+  const [fixRawOff, setFixRawOff] = useState(false);
   const saverRef = useRef<SaveQueue | null>(null);
   const saver = (): SaveQueue => {
     // A reset clears the passed turn check with the sessions. The sync engine hears of each session
@@ -398,6 +400,7 @@ export default function FinderClient() {
         e.running = null;
         e.arena.setMarker(false);
       }
+      setFixRawOff(next === 'nomatch' && pendingRef.current !== null && !pendingRef.current.raw);
       pendingRef.current = null;
       showStage(false);
       setView(next);
@@ -517,6 +520,15 @@ export default function FinderClient() {
   const checking = view === 'check' || view === 'checkpaused';
   const arena = view === 'playing' || view === 'paused' || checking;
   const live = view === 'playing' || view === 'check';
+  // The site footer's palette button would draw over the arena (the footer shows by route, and this route has both): the root's mark hides it.
+  useEffect(() => {
+    if (!arena) return;
+    const root = document.documentElement;
+    root.dataset.finderArena = '';
+    return () => {
+      delete root.dataset.finderArena;
+    };
+  }, [arena]);
   const place = step.kind === 'warmup' ? 'warm-up' : `block ${blockLabel(step.index)}`;
 
   return (
@@ -541,7 +553,7 @@ export default function FinderClient() {
           onReset={() => void onReset()}
         />
       )}
-      {view === 'nomatch' && <FinderNoMatch onBack={() => setView('start')} />}
+      {view === 'nomatch' && <FinderNoMatch rawOff={fixRawOff} onBack={() => setView('start')} />}
       <div ref={shell} style={{ visibility: arena ? 'visible' : 'hidden' }} data-testid="finder-stage">
         <Stage
           stage={stage}

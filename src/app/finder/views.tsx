@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { FIX_SETUP, SCORE_HELP, TURN_ANSWERS, TURN_PAUSED_HEADING, rangeText, sessionsLabel, type FinderResultView, type RangeText, type ResultWords, type SensRowView, turnInstruction } from '../../finder';
+import { FIX_SETUP, SCORE_HELP, TURN_ANSWERS, TURN_PAUSED_HEADING, TURN_WHY, rangeText, sessionsLabel, type FinderResultView, type RangeText, type ResultWords, type SensRowView, turnInstruction } from '../../finder';
 import { CHECK_HUD } from '../check/turn';
 import { settingsHref } from '../settings/logic';
 import { DASH } from '../components/dash';
@@ -11,7 +11,7 @@ import { DASH } from '../components/dash';
 // the arena (the dashboard is Dashboard.tsx). Labels and numbers only.
 // Styles: `.fd-*` in ui.css.
 
-/** A range in words (rangeText): `30.1 – 33.5`, `up to 45.9`, `25.2 and up`, `18.7 – 62.0 and beyond`. */
+/** A range in words (rangeText): `30.1 – 33.5`, `up to 45.9`, `25.2 and up`, `wider than 18.7 – 62.0`. */
 export function Range({ r, testId }: { r: RangeText; testId?: string }) {
   return (
     <span className="fd-range" data-testid={testId}>
@@ -312,6 +312,7 @@ export function FinderPaused(props: { place: string; ready: boolean; onResume: (
 const { box: hudBox, label: hudLabel, value: hudValue, big: hudBig } = CHECK_HUD;
 const hudFrame: React.CSSProperties = { position: 'fixed', top: 16, left: 20, pointerEvents: 'none' };
 const hudInstruction: React.CSSProperties = { color: 'var(--hud-label, var(--dim))', textShadow: hudLabel.textShadow, fontSize: 15, marginBottom: 10, maxWidth: 'calc(100vw - 40px)', textWrap: 'balance' };
+const hudWhy: React.CSSProperties = { ...hudInstruction, fontSize: 13, marginTop: -6 };
 const actionKey: React.CSSProperties = { color: 'var(--hud-key, var(--fg))', fontWeight: 500 };
 
 /**
@@ -326,6 +327,9 @@ export function TurnHud({ turned, hidden, actions, cm360 }: { turned: RefObject<
         <div style={hudInstruction} data-testid="finder-check-instruction">
           {/* the dot stays on the line of the distance it follows */}
           {turnInstruction(cm360).replace(' · ', '\u00a0· ')}
+        </div>
+        <div style={hudWhy} data-testid="finder-check-why">
+          {TURN_WHY}
         </div>
         <div style={{ ...hudBox, position: 'static' }}>
           <div style={hudLabel}>
@@ -400,8 +404,8 @@ export function FinderCheckPaused(props: {
   );
 }
 
-/** After `it does not`: the settings tabs to fix it in, and back to the start. */
-export function FinderNoMatch({ onBack }: { onBack: () => void }) {
+/** After `it does not`: what the check can catch, the mouse settings (where dpi is), and back to the start. `rawOff`: the check ran without raw input. */
+export function FinderNoMatch({ rawOff, onBack }: { rawOff: boolean; onBack: () => void }) {
   // Focus starts on the first link, so a keyboard player need not tab through the navbar.
   const first = useRef<HTMLAnchorElement>(null);
   useEffect(() => first.current?.focus(), []);
@@ -413,11 +417,13 @@ export function FinderNoMatch({ onBack }: { onBack: () => void }) {
       <p className="fd-fixline" data-testid="finder-nomatch-line">
         {FIX_SETUP.line}
       </p>
+      {rawOff && (
+        <p className="fd-fixline fd-nomatch-raw" data-testid="finder-nomatch-raw">
+          {FIX_SETUP.rawOff}
+        </p>
+      )}
       <div className="fd-links">
-        <Link href={settingsHref('sens')} className="rv-restart fd-link" data-testid="finder-nomatch-sens" ref={first}>
-          {FIX_SETUP.sens}
-        </Link>
-        <Link href={settingsHref('mouse')} className="rv-restart fd-link" data-testid="finder-nomatch-mouse">
+        <Link href={settingsHref('mouse')} className="rv-restart fd-link" data-testid="finder-nomatch-mouse" ref={first}>
           {FIX_SETUP.mouse}
         </Link>
       </div>

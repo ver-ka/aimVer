@@ -25,6 +25,8 @@
 /* the site footer: the palette button at its left, the links centred on the page; the plain .foot is the custom editor's button row */
 footer.foot { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 14px 22px; margin-top: 40px; padding: 18px 22px 28px; text-align: center; font-size: 13px; line-height: 1; }
 footer.foot > :first-child { justify-self: start; }
+/* the finder's arena covers the page: the footer's palette button must not show over it (FinderClient marks <html> while the arena shows) */
+html[data-finder-arena] footer.foot { display: none; }
 .foot-links { display: flex; justify-content: center; gap: 22px; }
 footer.foot a { color: var(--dim); text-decoration: none; }
 footer.foot a:hover, footer.foot a:focus-visible, footer.foot a.on { color: var(--fg); }
@@ -596,8 +598,8 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .fd-range { white-space: nowrap; }
 .fd-open { color: var(--dim); font-weight: 400; margin-right: 1px; }
 .fd-dash { color: var(--dim); font-weight: 400; }
-.fd-ci { display: flex; gap: 14px; align-items: baseline; margin-top: 12px; color: var(--fg); font-size: 17px; font-variant-numeric: tabular-nums; }
-.fd-pct { color: var(--dim); font-size: 13px; }
+.fd-ci { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; margin-top: 12px; color: var(--fg); font-size: 17px; font-variant-numeric: tabular-nums; }
+.fd-pct { color: var(--dim); font-size: 13px; white-space: nowrap; }
 .fd-mid { display: block; margin-top: 4px; font-size: 30px; line-height: 1.1; font-weight: 500; color: var(--orange); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .fd-ingame .fd-ci { margin-top: 8px; font-size: 15px; }
 .fd-table { display: grid; font-size: 14px; padding-top: 6px; }
@@ -659,6 +661,7 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .fd-checkbtns .rv-restart:disabled { opacity: 0.5; cursor: default; }
 .fd .rv-head:has(+ .fd-fixline) { margin-bottom: 14px; }
 .fd-fixline { margin: 0 0 32px; font-size: 16px; color: var(--dim); }
+.fd-nomatch-raw { margin: -18px 0 32px; font-size: 16px; color: var(--dim); }
 .fd-links { display: flex; flex-wrap: wrap; gap: 16px; margin: 0 0 44px; }
 .fd-link { display: inline-block; padding: 8px 32px; font-size: 16px; text-decoration: none; }
 
