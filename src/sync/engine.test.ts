@@ -36,6 +36,7 @@ import { SUBMIT_GIVE_UP_MS } from './send';
 import { QUOTA_DOC_MS } from './meta';
 import { MAX_SUBMIT_BYTES } from '../account/wire';
 import { putPlaylists } from '../store';
+import { loadPerformance, setPerformance } from '../store/performance';
 
 /** Set by a test: runs while the merge records the presets' common ids (an edit at that moment). */
 const edit = vi.hoisted(() => ({ duringLocal: null as null | (() => void) }));
@@ -1569,5 +1570,30 @@ describe('sync engine: final fixes', () => {
     await engine.local({ kind: 'presets' });
     expect(fakeDocs(uid, 'preset').map((d) => (d.data as Preset).name)).toEqual(['kept']);
     expect(await getMeta(`presetsPending:${uid}`)).toEqual({});
+  });
+});
+
+describe('sync engine: performance settings stay on the device', () => {
+  it('a performance change emits no settings change, and the settings doc sent has no performance key', async () => {
+    const uid = await player('discord', 'player');
+    const engine = engineOn();
+    engine.setUser(uid);
+    await engine.sync();
+    const seen: string[] = [];
+    const off = onLocal((c) => seen.push(c.kind));
+    setPerformance({ renderScale: 0.5, antialias: false, fpsCounter: true });
+    off();
+    expect(loadPerformance()).toEqual({ renderScale: 0.5, antialias: false, fpsCounter: true });
+    expect(seen).toEqual([]);
+    // the next settings change goes up as the settings alone
+    clock.now += 5000;
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...DEFAULT_SETTINGS, cm360: 44 }));
+    await engine.local({ kind: 'settings' });
+    const docs = fakeDocs(uid, 'settings');
+    expect(docs.map((d) => (d.data as { cm360: number }).cm360)).toEqual([44]);
+    const sent = docs[0].data as Record<string, unknown> & { display: Record<string, unknown> };
+    expect(Object.keys(sent)).not.toContain('performance');
+    expect(Object.keys(sent.display)).toEqual(['colourBlind', 'target', 'map']);
+    expect(JSON.stringify(sent)).not.toMatch(/performance|renderScale|antialias|fpsCounter/);
   });
 });

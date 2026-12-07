@@ -44,7 +44,10 @@ vi.mock('three', async (importOriginal) => {
     begun = 0;
     ended = 0;
     private scissor = false;
-    constructor() {
+    /** What the renderer was made with (canvas, context, antialias, ...). */
+    params: Record<string, unknown>;
+    constructor(params: Record<string, unknown> = {}) {
+      this.params = params;
       FakeRenderer.last = this;
     }
     setScissorTest(on: boolean): void {
@@ -565,6 +568,30 @@ describe('createArena instanced targets', () => {
     expect(versions(all)).toEqual(before);
   });
 
+  it('a render scale change re-picks the target level, and the outline keeps its CSS width', async () => {
+    const { a, all, targetMeshes, hullMeshes } = await sized();
+    a.setTargets(grid(3));
+    expect(shown(targetMeshes)).toEqual([[32, 3]]);
+    // half the buffer at the same CSS size, no target moved: a coarser level
+    const before = versions(all);
+    a.setRenderScale(0.5);
+    expect(versions(all)).not.toEqual(before);
+    expect(shown(targetMeshes)).toEqual([[24, 3]]);
+    a.setRenderScale(1);
+    expect(shown(targetMeshes)).toEqual([[32, 3]]);
+    // outlined, the hull's radius picks the level: 48 at 100%, 24 at 50%
+    a.setDisplay(outlined());
+    expect(shown(hullMeshes)).toEqual([[48, 3]]);
+    a.setRenderScale(0.5);
+    expect(shown(targetMeshes)).toEqual([[24, 3]]);
+    expect(shown(hullMeshes)).toEqual([[24, 3]]);
+    // the rim is CSS pixels: the same world size at 50% (2 CSS pixels, 1 buffer pixel)
+    const t = grid(3);
+    const dist = (i: number) => Math.hypot(t[i].x - EYE.x, t[i].y - EYE.y, t[i].z - EYE.z);
+    const hull = hullMeshes.find((m) => m.visible)!;
+    for (let i = 0; i < 3; i++) expect(scaleAt(hull, i)).toBeCloseTo(outlineScale(0.5, 2, dist(i), pxToWorldOf(FOV, 720)), 6);
+  });
+
   it('fullDetail pins every target at 48', async () => {
     const { a, targetMeshes, hullMeshes } = await sized({ fullDetail: true });
     a.setTargets([...wave3(3), at(4, 0.05, 16), at(5, 0.5, 12)]);
@@ -733,6 +760,52 @@ describe('lowLatencyContext', () => {
     });
   });
 
+  it('the default context attributes are unchanged', () => {
+    // guard: with no options, or anti-aliasing not named, exactly the attributes asked for before
+    const want = {
+      antialias: true,
+      powerPreference: 'high-performance',
+      desynchronized: false,
+      alpha: false,
+      depth: true,
+      stencil: false,
+      premultipliedAlpha: true,
+      preserveDrawingBuffer: false,
+    };
+    for (const call of [(c: HTMLCanvasElement) => lowLatencyContext(c), (c: HTMLCanvasElement) => lowLatencyContext(c, {})]) {
+      const getContext = vi.fn(() => ({}));
+      call({ getContext } as unknown as HTMLCanvasElement);
+      expect(getContext).toHaveBeenCalledTimes(1);
+      expect(getContext).toHaveBeenCalledWith('webgl2', want);
+    }
+  });
+
+  it('anti-aliasing off asks for antialias false, and the renderer gets the same', async () => {
+    const three = (await import('three')) as unknown as { __renderer: () => { params: Record<string, unknown> } };
+    const gl = {};
+    const make = (opts?: { antialias?: boolean }) => {
+      const getContext = vi.fn(() => gl);
+      const canvas = { getContext, clientWidth: 1280, clientHeight: 720, addEventListener() {}, removeEventListener() {} } as unknown as HTMLCanvasElement;
+      createArena(canvas, {}, opts);
+      return getContext;
+    };
+    const off = make({ antialias: false });
+    expect(off).toHaveBeenCalledTimes(1);
+    expect(off).toHaveBeenCalledWith('webgl2', expect.objectContaining({ antialias: false, desynchronized: false, alpha: false }));
+    expect(three.__renderer().params).toMatchObject({ context: gl, antialias: false });
+    // on, and by default: true to both
+    for (const opts of [{ antialias: true }, undefined]) {
+      const on = make(opts);
+      expect(on).toHaveBeenCalledWith('webgl2', expect.objectContaining({ antialias: true }));
+      expect(three.__renderer().params).toMatchObject({ context: gl, antialias: true });
+    }
+    // without WebGL2 three makes the context itself, from the same value
+    const none = { getContext: () => null, clientWidth: 1280, clientHeight: 720, addEventListener() {}, removeEventListener() {} } as unknown as HTMLCanvasElement;
+    createArena(none, {}, { antialias: false });
+    expect(three.__renderer().params.antialias).toBe(false);
+    expect(three.__renderer().params).not.toHaveProperty('context');
+  });
+
   it('is null when WebGL2 is unavailable or the call throws, leaving three to try', () => {
     expect(lowLatencyContext({ getContext: () => null } as unknown as HTMLCanvasElement)).toBeNull();
     const throws = {
@@ -859,6 +932,39 @@ describe('createArena needsRender', () => {
     expect(t.__camera()!.aspect).toBeCloseTo(1281 / 720, 9);
     expect(t.__camera()!.aspect).not.toBe(before);
     expect(a.needsRender()).toBe(true);
+  });
+
+  it('a render scale change resizes the drawing buffer', async () => {
+    const { a, canvas } = drawn();
+    const t = await three();
+    t.__sizes.length = 0;
+    const aspect = t.__camera()!.aspect;
+    a.setRenderScale(0.5);
+    expect(t.__sizes).toEqual([[640, 360]]);
+    expect(a.needsRender()).toBe(true);
+    a.render(AIM);
+    // the same scale again, and a resize to the same size: nothing
+    a.setRenderScale(0.5);
+    a.resize();
+    expect(t.__sizes).toEqual([[640, 360]]);
+    expect(a.needsRender()).toBe(false);
+    // a resize keeps the scale
+    canvas.clientHeight = 600;
+    a.resize();
+    expect(t.__sizes.at(-1)).toEqual([640, 300]);
+    canvas.clientHeight = 720;
+    a.resize();
+    a.setRenderScale(0.75);
+    a.setRenderScale(1);
+    expect(t.__sizes.slice(-3)).toEqual([[640, 360], [960, 540], [1280, 720]]);
+    // the CSS size, and with it the aspect, never moved
+    expect(t.__camera()!.aspect).toBe(aspect);
+    // the scale applies after the dpr cap of 2
+    vi.stubGlobal('window', { devicePixelRatio: 3 });
+    a.resize();
+    expect(t.__sizes.at(-1)).toEqual([2560, 1440]);
+    a.setRenderScale(0.5);
+    expect(t.__sizes.at(-1)).toEqual([1280, 720]);
   });
 
   it('needsRender stays true while a ring is live', () => {

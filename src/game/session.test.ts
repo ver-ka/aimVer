@@ -47,6 +47,7 @@ function harness(
       clock.now += more.renderMs?.[calls.render - 1] ?? 0;
     },
     resize() {},
+    setRenderScale() {},
     setVerticalFov() {},
     setMarker() {},
     setDisplay() {},

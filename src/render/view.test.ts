@@ -14,6 +14,18 @@ describe('renderSize', () => {
   it('rounds fractional sizes', () => {
     expect(renderSize(100.4, 50.6, 1.5)).toEqual({ w: 151, h: 76 });
   });
+  it('renderSize scales after the dpr cap', () => {
+    expect(renderSize(1280, 720, 3, 0.5)).toEqual({ w: 1280, h: 720 });
+    expect(renderSize(1280, 720, 1, 0.5)).toEqual({ w: 640, h: 360 });
+    expect(renderSize(1280, 720, 1, 1)).toEqual(renderSize(1280, 720, 1));
+  });
+  it('scale 0.75 rounds', () => {
+    expect(renderSize(1281, 721, 1, 0.75)).toEqual({ w: 961, h: 541 }); // 960.75, 540.75
+    expect(renderSize(1000, 500, 1.5, 0.75)).toEqual({ w: 1125, h: 563 }); // 562.5 rounds up
+  });
+  it('a scaled size is still at least 1 each way', () => {
+    expect(renderSize(0, 1, 2, 0.5)).toEqual({ w: 1, h: 1 });
+  });
 });
 
 describe('aspectOf', () => {

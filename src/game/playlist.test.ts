@@ -47,6 +47,7 @@ function harness(p: Preset, countdownMs?: number, start?: StartOn, startCountdow
       targetCounts.push(targets.length);
     },
     resize() {},
+    setRenderScale() {},
     setVerticalFov() {},
     setMarker() {},
     setDisplay() {},

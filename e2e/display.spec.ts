@@ -1,10 +1,10 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { MODE_MARKS, resolveDisplay, THEMES } from '../src/render/display';
 import { anglesTo, DEFAULT_PARAMS, Run } from '../src/sim';
-import { DEFAULT_DISPLAY, DEFAULT_SETTINGS, SETTINGS_KEY, type DisplaySettings } from '../src/store';
+import { DEFAULT_DISPLAY, DEFAULT_PERFORMANCE, DEFAULT_SETTINGS, PERFORMANCE_KEY, SETTINGS_KEY, type DisplaySettings, type Performance } from '../src/store';
 import { DARK_THEME_KEY, DARK_THEMES, LIGHT_THEMES, themeLabel } from '../src/app/mode';
 import { K } from './scripts';
-import { declaredToken, noSentences, paletteColour, pastLockGuard } from './helpers';
+import { declaredToken, firstShotWhenWaiting, noSentences, paletteColour, pastLockGuard } from './helpers';
 
 /** Long enough that scripted input never races the end of the run. */
 const MS = 8000;
@@ -235,4 +235,169 @@ test('the settings pickers name the defaults aimVer, and a pick there leaves the
   await expect(html).not.toHaveAttribute('data-mode');
   await expect(html).not.toHaveAttribute('data-theme');
   await expect(page.getByTestId('footer-theme')).toHaveText('aimVer dark');
+});
+
+/** Stores this browser's performance settings over the defaults, from a page already on the site. */
+async function storePerformance(page: Page, p: Partial<Performance>): Promise<void> {
+  await page.evaluate(([key, v]) => localStorage.setItem(key, v), [PERFORMANCE_KEY, JSON.stringify({ ...DEFAULT_PERFORMANCE, ...p })] as const);
+}
+
+function storedPerformance(page: Page): Promise<unknown> {
+  return page.evaluate((key) => {
+    const raw = localStorage.getItem(key);
+    return raw === null ? null : JSON.parse(raw);
+  }, PERFORMANCE_KEY);
+}
+
+/** A canvas's drawing-buffer size and CSS size. */
+function sizes(canvas: Locator) {
+  return canvas.evaluate((c: HTMLCanvasElement) => ({ w: c.width, h: c.height, cssW: c.clientWidth, cssH: c.clientHeight }));
+}
+
+/** Whether a canvas's WebGL2 context has MSAA, as the browser granted it. */
+function antialiased(canvas: Locator) {
+  return canvas.evaluate((c: HTMLCanvasElement) => c.getContext('webgl2')?.getContextAttributes()?.antialias ?? null);
+}
+
+const isPressed = (page: Page, id: string, on: boolean) => expect(page.getByTestId(id)).toHaveAttribute('aria-pressed', String(on));
+
+test('the performance group: its labels, the defaults pressed, and reset restores them', async ({ page }) => {
+  await page.goto('/settings?tab=display');
+  const panel = page.getByTestId('display-panel');
+  await expect(panel).toBeVisible();
+  // after the map group, before reset
+  const lines = (await panel.innerText()).split('\n').map((l) => l.trim()).filter(Boolean);
+  const at = (l: string) => lines.indexOf(l);
+  for (const l of ['performance', 'render scale', 'anti-aliasing', 'fps counter']) expect(lines, l).toContain(l);
+  expect(at('map')).toBeLessThan(at('performance'));
+  expect(at('scenery')).toBeLessThan(at('performance'));
+  expect(at('performance')).toBeLessThan(at('render scale'));
+  expect(at('render scale')).toBeLessThan(at('anti-aliasing'));
+  expect(at('anti-aliasing')).toBeLessThan(at('fps counter'));
+  expect(at('fps counter')).toBeLessThan(at('reset'));
+  for (const [name, options] of [
+    ['render scale', ['100%', '75%', '50%']],
+    ['anti-aliasing', ['on', 'off']],
+    ['fps counter', ['off', 'on']],
+  ] as const) {
+    await expect(page.getByRole('group', { name, exact: true }).getByRole('button')).toHaveText([...options]);
+  }
+  // the defaults: 100%, anti-aliasing on, the counter off
+  await isPressed(page, 'display-render-scale-100%', true);
+  await isPressed(page, 'display-render-scale-75%', false);
+  await isPressed(page, 'display-render-scale-50%', false);
+  await isPressed(page, 'display-anti-aliasing-on', true);
+  await isPressed(page, 'display-anti-aliasing-off', false);
+  await isPressed(page, 'display-fps-counter-off', true);
+  await isPressed(page, 'display-fps-counter-on', false);
+  await noSentences(page, 'display-panel');
+
+  await page.getByTestId('display-render-scale-50%').click();
+  await page.getByTestId('display-anti-aliasing-off').click();
+  await page.getByTestId('display-fps-counter-on').click();
+  await isPressed(page, 'display-render-scale-50%', true);
+  await isPressed(page, 'display-render-scale-100%', false);
+  await isPressed(page, 'display-anti-aliasing-off', true);
+  await isPressed(page, 'display-fps-counter-on', true);
+  // this browser's own key; the synced settings are not written
+  expect(await storedPerformance(page)).toEqual({ renderScale: 0.5, antialias: false, fpsCounter: true });
+  expect(await page.evaluate((key) => localStorage.getItem(key), SETTINGS_KEY)).toBeNull();
+  await page.reload();
+  await isPressed(page, 'display-render-scale-50%', true);
+  await isPressed(page, 'display-anti-aliasing-off', true);
+  await isPressed(page, 'display-fps-counter-on', true);
+
+  await page.getByTestId('display-reset').click();
+  await isPressed(page, 'display-render-scale-100%', true);
+  await isPressed(page, 'display-anti-aliasing-on', true);
+  await isPressed(page, 'display-fps-counter-off', true);
+  expect(await storedPerformance(page)).toEqual(DEFAULT_PERFORMANCE);
+});
+
+test('render scale 50% halves the drawing buffer at the next run start', async ({ page }) => {
+  const canvas = page.locator('canvas');
+  await page.goto(`/play/gridshot?e2e=1&seed=1&ms=2000`);
+  await expect(page.getByText('click to start')).toBeVisible({ timeout: COLD });
+  await expect.poll(() => sizes(canvas)).toEqual({ w: 1280, h: 720, cssW: 1280, cssH: 720 });
+  // 50% from another tab: the open page takes it at its next run start, not before
+  const other = await page.context().newPage();
+  await other.goto('/settings');
+  await storePerformance(other, { renderScale: 0.5 });
+  await other.close();
+  expect(await sizes(canvas)).toEqual({ w: 1280, h: 720, cssW: 1280, cssH: 720 });
+  await startRun(page);
+  // half the buffer each way; the canvas still fills the screen
+  await expect.poll(() => sizes(canvas)).toEqual({ w: 640, h: 360, cssW: 1280, cssH: 720 });
+  await firstShotWhenWaiting(page);
+  await expect(page.getByTestId('result')).toBeVisible({ timeout: 10000 });
+  // 100% again, and the next run (R from the result) starts at the full size
+  await storePerformance(page, { renderScale: 1 });
+  await page.keyboard.press('KeyR');
+  await expect(page.getByTestId('result')).toBeHidden();
+  await expect.poll(() => sizes(canvas)).toEqual({ w: 1280, h: 720, cssW: 1280, cssH: 720 });
+  // and a page opened at 50% draws at it from the start
+  await storePerformance(page, { renderScale: 0.5 });
+  await page.reload();
+  await expect(page.getByText('click to start')).toBeVisible({ timeout: COLD });
+  await expect.poll(() => sizes(canvas)).toEqual({ w: 640, h: 360, cssW: 1280, cssH: 720 });
+});
+
+test('anti-aliasing off reaches a play page opened after it', async ({ page }) => {
+  const canvas = page.locator('canvas');
+  await page.goto(URL);
+  await expect(page.getByText('click to start')).toBeVisible({ timeout: COLD });
+  expect(await antialiased(canvas)).toBe(true);
+  await page.goto('/settings?tab=display');
+  await page.getByTestId('display-anti-aliasing-off').click();
+  await isPressed(page, 'display-anti-aliasing-off', true);
+  await page.goto(URL);
+  await expect(page.getByText('click to start')).toBeVisible({ timeout: COLD });
+  expect(await antialiased(canvas)).toBe(false);
+});
+
+test('the preview follows render scale and anti-aliasing at once', async ({ page }) => {
+  await page.goto('/settings?tab=display');
+  const canvas = page.getByTestId('display-preview').locator('canvas');
+  await expect(canvas).toHaveCount(1, { timeout: COLD }); // the preview's three.js chunk may still be compiling
+  await expect.poll(async () => (await sizes(canvas)).w).toBeGreaterThan(0);
+  const { cssW, cssH } = await sizes(canvas);
+  const at = (scale: number) => ({ w: Math.round(cssW * scale), h: Math.round(cssH * scale), cssW, cssH });
+  await expect.poll(() => sizes(canvas)).toEqual(at(1));
+  expect(await antialiased(canvas)).toBe(true);
+  await canvas.evaluate((c: HTMLCanvasElement) => ((window as unknown as { __old: HTMLCanvasElement }).__old = c));
+  const same = () => canvas.evaluate((c) => c === (window as unknown as { __old: HTMLCanvasElement }).__old);
+
+  // render scale: the same canvas, a smaller buffer
+  await page.getByTestId('display-render-scale-50%').click();
+  await expect.poll(() => sizes(canvas)).toEqual(at(0.5));
+  expect(await same()).toBe(true);
+
+  // anti-aliasing: a new canvas and context, made only once the old context is lost
+  await page.evaluate(() => {
+    const w = window as unknown as { __old: HTMLCanvasElement; __oldLostAtNew: boolean[] };
+    const old = w.__old;
+    const gl = old.getContext('webgl2')!;
+    const get = HTMLCanvasElement.prototype.getContext;
+    w.__oldLostAtNew = [];
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...args: Parameters<typeof get>) {
+      if (this !== old) w.__oldLostAtNew.push(gl.isContextLost());
+      return get.apply(this, args) as ReturnType<typeof get>;
+    } as typeof get;
+  });
+  await page.getByTestId('display-anti-aliasing-off').click();
+  await expect.poll(same).toBe(false);
+  await expect(canvas).toHaveCount(1);
+  expect(await antialiased(canvas)).toBe(false);
+  const old = await page.evaluate(() => {
+    const w = window as unknown as { __old: HTMLCanvasElement; __oldLostAtNew: boolean[] };
+    return { connected: w.__old.isConnected, lost: w.__old.getContext('webgl2')!.isContextLost(), lostAtNew: w.__oldLostAtNew };
+  });
+  expect(old.connected).toBe(false);
+  expect(old.lost).toBe(true);
+  expect(old.lostAtNew.length).toBeGreaterThan(0);
+  expect(old.lostAtNew.every((lost) => lost)).toBe(true);
+  // the new canvas keeps the render scale, and follows the next change live
+  await expect.poll(() => sizes(canvas)).toEqual(at(0.5));
+  await page.getByTestId('display-render-scale-75%').click();
+  await expect.poll(() => sizes(canvas)).toEqual(at(0.75));
 });

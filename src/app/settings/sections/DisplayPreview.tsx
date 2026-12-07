@@ -1,11 +1,12 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type RefObject } from 'react';
 import { createArena, type Arena } from '../../../render/arena';
 import { mountCrosshair } from '../../../render/crosshair';
 import { resolveDisplay } from '../../../render/display';
 import { EYE, type Target } from '../../../sim';
-import type { CrosshairSettings, DisplaySettings } from '../../../store';
+import type { CrosshairSettings, DisplaySettings, RenderScale } from '../../../store';
+import { usePerformance } from '../../usePerformance';
 
 /**
  * Three targets straight ahead at gridshot's size and spacing, nearer than in a drill (6 units, not 12)
@@ -20,13 +21,34 @@ const AIM = { yaw: 0, pitch: 0 };
 const FOV = 44;
 
 /**
- * A small arena drawing the display settings, with the player's crosshair over it. Drawn when the
- * settings or its size change, or its WebGL context comes back, never in a loop. The canvas is made per mount, so its WebGL context
- * can be released on unmount: the page never holds more than one.
+ * A small arena drawing the display settings and this device's render scale and anti-aliasing, with the
+ * player's crosshair over it. Drawn when the settings or its size change, or its WebGL context comes back,
+ * never in a loop.
  */
 export function DisplayPreview({ display, crosshair }: { display: DisplaySettings; crosshair: CrosshairSettings }) {
   const box = useRef<HTMLDivElement>(null);
   const hair = useRef<HTMLDivElement>(null);
+  const { antialias, renderScale } = usePerformance();
+
+  useEffect(() => {
+    if (hair.current) mountCrosshair(hair.current, crosshair);
+  }, [crosshair]);
+
+  return (
+    <div ref={box} className="dpreview" data-testid="display-preview">
+      {/* Keyed on anti-aliasing, which a context cannot change: a change remakes the canvas and its arena. */}
+      <PreviewArena key={antialias ? 'msaa' : 'no-msaa'} box={box} antialias={antialias} renderScale={renderScale} display={display} />
+      <div ref={hair} className="dpreview-hair" />
+    </div>
+  );
+}
+
+/**
+ * The preview's canvas and arena, put first in `box`. The canvas is made per mount, never by React, so
+ * that its WebGL context can be released on unmount (a canvas keeps its first context, lost or not):
+ * the old context is lost before a new mount makes the next, and the page never holds more than one.
+ */
+function PreviewArena({ box, antialias, renderScale, display }: { box: RefObject<HTMLDivElement | null>; antialias: boolean; renderScale: RenderScale; display: DisplaySettings }) {
   const arena = useRef<Arena | null>(null);
 
   useEffect(() => {
@@ -36,7 +58,7 @@ export function DisplayPreview({ display, crosshair }: { display: DisplaySetting
     el.prepend(canvas);
     let a: Arena;
     try {
-      a = createArena(canvas);
+      a = createArena(canvas, {}, { antialias });
     } catch {
       canvas.remove(); // no WebGL: the box stays empty
       return;
@@ -61,7 +83,7 @@ export function DisplayPreview({ display, crosshair }: { display: DisplaySetting
       canvas.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext();
       canvas.remove();
     };
-  }, []);
+  }, [box, antialias]);
 
   useEffect(() => {
     const a = arena.current;
@@ -71,12 +93,11 @@ export function DisplayPreview({ display, crosshair }: { display: DisplaySetting
   }, [display]);
 
   useEffect(() => {
-    if (hair.current) mountCrosshair(hair.current, crosshair);
-  }, [crosshair]);
+    const a = arena.current;
+    if (!a) return;
+    a.setRenderScale(renderScale);
+    if (a.needsRender()) a.render(AIM); // drawn once the scale changed the buffer
+  }, [renderScale]);
 
-  return (
-    <div ref={box} className="dpreview" data-testid="display-preview">
-      <div ref={hair} className="dpreview-hair" />
-    </div>
-  );
+  return null;
 }

@@ -2,11 +2,12 @@
 
 import dynamic from 'next/dynamic';
 import { resolveDisplay, TARGET_SWATCHES } from '../../../render/display';
-import { COLOUR_BLIND, MAP_THEMES, type Settings } from '../../../store';
+import { COLOUR_BLIND, MAP_THEMES, RENDER_SCALES, resetPerformance, setPerformance, type Settings } from '../../../store';
 import { updateSettings } from '../../components/useSettings';
 import { resetDisplay, setColourBlind, setMapColour, setMapTheme, setOutlineColour, setOutlineWidth, setTargetColour, withMap, withTarget, type MapColour } from '../logic';
 import { DARK_THEMES, LIGHT_THEMES, MODES, setDarkTheme, setLightTheme, setMode } from '../../mode';
 import { useDarkTheme, useLightTheme, useMode } from '../../useMode';
+import { usePerformance } from '../../usePerformance';
 import { ThemePicker } from './ThemePicker';
 
 // The preview draws with three.js: its code loads when this tab opens, never with the settings page,
@@ -33,6 +34,13 @@ function Options<T extends string | number | boolean>({ id, label, options, valu
 
 const ON_OFF = [[true, 'on'], [false, 'off']] as const;
 const OFF_ON = [[false, 'off'], [true, 'on']] as const;
+const SCALES = RENDER_SCALES.map((r) => [r, `${r * 100}%`] as const);
+
+/** The tab's reset: every display setting, and this device's performance settings (spec Call 29). */
+function resetAll(): void {
+  updateSettings(resetDisplay);
+  resetPerformance();
+}
 
 export function DisplaySection({ s }: { s: Settings }) {
   const d = s.display;
@@ -44,6 +52,8 @@ export function DisplaySection({ s }: { s: Settings }) {
   const mode = useMode();
   const darkTheme = useDarkTheme();
   const lightTheme = useLightTheme();
+  // This device's, in their own key (store/performance.ts), never synced.
+  const perf = usePerformance();
   return (
     <div className="panel display" data-testid="display-panel">
       <div className="field top">
@@ -156,8 +166,22 @@ export function DisplaySection({ s }: { s: Settings }) {
         <Options id="scenery" label="scenery" options={ON_OFF} value={map.scenery} onPick={(scenery) => updateSettings((cur) => withMap(cur, { scenery }))} />
       </div>
 
+      <div className="dhead">performance</div>
+      <div className="field in">
+        render scale
+        <Options id="render-scale" label="render scale" options={SCALES} value={perf.renderScale} onPick={(renderScale) => setPerformance({ renderScale })} />
+      </div>
+      <div className="field in">
+        anti-aliasing
+        <Options id="anti-aliasing" label="anti-aliasing" options={ON_OFF} value={perf.antialias} onPick={(antialias) => setPerformance({ antialias })} />
+      </div>
+      <div className="field in">
+        fps counter
+        <Options id="fps-counter" label="fps counter" options={OFF_ON} value={perf.fpsCounter} onPick={(fpsCounter) => setPerformance({ fpsCounter })} />
+      </div>
+
       <div className="dfoot">
-        <button type="button" className="btn" data-testid="display-reset" onClick={() => updateSettings(resetDisplay)}>
+        <button type="button" className="btn" data-testid="display-reset" onClick={resetAll}>
           reset
         </button>
       </div>

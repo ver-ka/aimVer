@@ -313,7 +313,7 @@ test('the display tab sits after crosshair and shows a preview and labels only',
   await expect(page.getByTestId('display-preview').locator('canvas')).toHaveCount(1);
   await noSentences(page, 'display-panel');
   const lines = (await page.getByTestId('display-panel').innerText()).split('\n').map((l) => l.trim()).filter(Boolean);
-  for (const label of ['preview', 'colour blind', 'targets', 'colour', 'custom', 'shading', 'outline', 'width', 'hit effect', 'map', 'theme', 'colours', 'walls', 'floor', 'grid', 'accent', 'grid lines', 'scenery', 'reset']) {
+  for (const label of ['preview', 'colour blind', 'targets', 'colour', 'custom', 'shading', 'outline', 'width', 'hit effect', 'map', 'theme', 'colours', 'walls', 'floor', 'grid', 'accent', 'grid lines', 'scenery', 'performance', 'render scale', 'anti-aliasing', 'fps counter', 'reset']) {
     expect(lines, label).toContain(label);
   }
   // every colour input has its own name; the target swatches are the group "colour"

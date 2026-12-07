@@ -256,6 +256,14 @@ describe('settings', () => {
       saveSettings({ ...DEFAULT_SETTINGS, display });
       expect(loadSettings().display).toEqual(display);
     });
+
+    it('a performance key in a stored display drops out, and the other display keys are kept (performance is per device)', () => {
+      // guard: the performance settings live in their own key (performance.ts), never in the synced settings
+      const display = { ...structuredClone(DEFAULT_DISPLAY), map: { ...DEFAULT_DISPLAY.map, theme: 'grey' as const } };
+      const shown = load({ ...display, performance: { renderScale: 50, antialias: false, fpsCounter: true } });
+      expect(shown).toEqual(display);
+      expect(Object.keys(shown)).toEqual(['colourBlind', 'target', 'map']);
+    });
   });
 });
 

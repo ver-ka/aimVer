@@ -29,6 +29,8 @@ Changing the menus' colours (the interface keeps One Dark Pro), skyboxes or
 textures, target shapes, weapon effects, brightness/contrast/gamma, render
 scale or FPS caps, per-drill looks.
 
+Render scale has since come into scope: the owner said yes on 2026-12-06, and the framerate pass's spec (`2026-12-06-framerate-pass-design.md`, part C) has it.
+
 ## Anti-goals
 
 - Anything that changes the simulation, scores, logs, replay or

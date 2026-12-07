@@ -10,7 +10,7 @@ import { createPointerLockInput, FakeInput, type InputSource, type LockResult } 
 import { arenaDrawn, createArena, drawInfo, type Arena, type ArenaDrawn, type DrawInfo } from '../../render/arena';
 import { mountCrosshair } from '../../render/crosshair';
 import { resolveDisplay, skyTone, type ResolvedDisplay } from '../../render/display';
-import { saveLastRaw, type Settings } from '../../store';
+import { loadPerformance, saveLastRaw, type Settings } from '../../store';
 import { honoursTestMode, parseMode, type Mode } from './mode';
 import { getSettings } from '../components/useSettings';
 import { liveSlot } from './live';
@@ -144,6 +144,9 @@ export function usePlayEngine(canvasRef: RefObject<HTMLCanvasElement | null>, mo
     if (!el) return;
     const probe = mode.e2e ? { display: null as ResolvedDisplay | null, drawn: arenaDrawn(), popCount: 0, aim: { yaw: 0, pitch: 0 }, draws: drawInfo() } : null;
     if (probe) window.__aimverArena = probe;
+    // This device's performance settings as the page opens. Anti-aliasing is fixed with the context, so a
+    // change applies when a play page next opens; the render scale is read again at each run start.
+    const perf = loadPerformance();
     const arena = createArena(
       el,
       probe
@@ -157,6 +160,7 @@ export function usePlayEngine(canvasRef: RefObject<HTMLCanvasElement | null>, mo
             drawn: probe.drawn,
           }
         : {},
+      { antialias: perf.antialias },
     );
     if (probe) {
       const draw = arena.render;
@@ -199,6 +203,7 @@ export function usePlayEngine(canvasRef: RefObject<HTMLCanvasElement | null>, mo
 
     const idleAim = { yaw: 0, pitch: 0 };
     applyDisplay(arena, el.parentElement, getSettings()); // the canvas sits directly in the stage
+    arena.setRenderScale(perf.renderScale);
     showIdle(arena);
     const resize = () => {
       arena.resize();
@@ -238,7 +243,8 @@ export function usePlayEngine(canvasRef: RefObject<HTMLCanvasElement | null>, mo
 
 /**
  * The start sequence, called from the click or key handler: asks for the pointer lock, resumes the
- * sound inside the gesture, then mounts the crosshair and sets the view for the current settings. The lock's raw
+ * sound inside the gesture, then mounts the crosshair and sets the view for the current settings and
+ * this device's render scale. The lock's raw
  * result is remembered (saveLastRaw) unless `rememberRaw` is false. Null when a run
  * is already live or starting, the start lost a race with a newer one or the page, or the lock was refused.
  */
@@ -271,6 +277,7 @@ export async function lockForRun(
   if (crosshairEl) mountCrosshair(crosshairEl, settings.crosshair);
   applyDisplay(e.arena, lockEl, settings);
   e.arena.setVerticalFov(runVerticalFov(settings));
+  e.arena.setRenderScale(loadPerformance().renderScale);
   e.arena.resize();
   return { e, runId, raw: lock.raw };
 }

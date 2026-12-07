@@ -26,6 +26,7 @@ import {
   type TypedArray,
 } from 'three';
 import { CLUSTERS_WAVES, EYE, PARAM_BOUNDS, WALL, type Aim, type Target } from '../sim';
+import type { RenderScale } from '../store/performance';
 import { theme } from '../theme';
 import { LOW, PILLAR } from './blocks';
 import { deltaE2000 } from './colour';
@@ -48,14 +49,21 @@ export interface Arena {
   render(aim: Aim): void;
   /**
    * Whether a render now would differ from the last one: true before the first render, after a
-   * `setTargets` that wrote, a `setDisplay`, a `resize` that changed the buffer size or aspect, a
+   * `setTargets` that wrote, a `setDisplay`, a `resize` or `setRenderScale` that changed the buffer size or aspect, a
    * `setVerticalFov`, a `setMarker` that changed it, a `pop`, or a restored WebGL context, and while a
    * hit ring drawn by the last render may still be live (or has just ended and must be wiped).
    * The playlist's pause draws only when this says so. Allocation-free.
    */
   needsRender(): boolean;
-  /** Reads canvas client size and devicePixelRatio. */
+  /** Reads canvas client size and devicePixelRatio; the drawing buffer is that times the render scale. */
   resize(): void;
+  /**
+   * The drawing buffer's share of the canvas's device pixels (spec C): 1, 0.75 or 0.5; 1 until set. A
+   * change resizes at once, as `resize` does; the canvas's CSS size, the aspect and the outline's width
+   * in CSS pixels stay, and sphere detail follows the smaller buffer. Set at page load and each run
+   * start, and live by the settings preview.
+   */
+  setRenderScale(scale: RenderScale): void;
   setVerticalFov(deg: number): void;
   /** Shows or hides the turn check's marker: a thin vertical bar in front of the back wall at yaw 0. Allocation-free. */
   setMarker(visible: boolean): void;
@@ -114,6 +122,12 @@ export interface ArenaHooks {
   fullDetail?: boolean;
   /** Dev stills only: the time in ms that hit pops start and age by, in place of `performance.now()` (the look check freezes a ring's age). */
   clock?: () => number;
+}
+
+/** What is fixed when the arena's WebGL context is made. */
+export interface ArenaOptions {
+  /** MSAA (spec C); default true. A context's MSAA cannot change: another value needs a new canvas and arena. */
+  antialias?: boolean;
 }
 
 /** Screen pixels (CSS) of outline per width step: width 2 is about 2.3 px. */
@@ -193,12 +207,14 @@ function place(a: TypedArray, i: number, x: number, y: number, z: number, s: num
  * The WebGL2 context: opaque (alpha false; the scene's background colour fills every frame), so the
  * compositor can skip blending the canvas. Not `desynchronized`: that presents frames outside the
  * compositor's vsync and tears on Windows (owner's report, 2026-12-03), and gained nothing on macOS.
- * Null when WebGL2 is unavailable; three then makes its own attempt and reports the failure as before.
+ * MSAA as `opts.antialias` says, on by default. A canvas keeps the context it was first given, whatever
+ * is asked later. Null when WebGL2 is unavailable; three then makes its own attempt and reports the
+ * failure as before.
  */
-export function lowLatencyContext(canvas: HTMLCanvasElement): WebGL2RenderingContext | null {
+export function lowLatencyContext(canvas: HTMLCanvasElement, opts: ArenaOptions = {}): WebGL2RenderingContext | null {
   try {
     return canvas.getContext('webgl2', {
-      antialias: true,
+      antialias: opts.antialias ?? true,
       powerPreference: 'high-performance',
       desynchronized: false,
       alpha: false,
@@ -212,12 +228,14 @@ export function lowLatencyContext(canvas: HTMLCanvasElement): WebGL2RenderingCon
   }
 }
 
-export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): Arena {
-  const context = lowLatencyContext(canvas);
+export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}, opts: ArenaOptions = {}): Arena {
+  const antialias = opts.antialias ?? true;
+  const context = lowLatencyContext(canvas, { antialias });
+  // The same antialias for three: it uses it when it makes the context itself (no WebGL2 context above).
   const renderer = new WebGLRenderer({
     canvas,
     ...(context ? { context } : {}),
-    antialias: true,
+    antialias,
     powerPreference: 'high-performance',
   });
   renderer.setPixelRatio(1);
@@ -370,6 +388,8 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
   let bufferH = canvas.height;
   /** Drawing-buffer width, as last set (with `bufferH` and `camera.aspect`: the size `resize()` last saw). */
   let bufferW = canvas.width;
+  /** The drawing buffer's share of the canvas's device pixels (setRenderScale). */
+  let renderScale: RenderScale = 1;
   /** Whether the next render would differ from the last (spec B7); true until the first render. */
   let dirty = true;
   /** Whether the last render drew a live hit ring: the next render must redraw it, or wipe it once it ends. */
@@ -566,6 +586,27 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
   };
   canvas.addEventListener?.('webglcontextrestored', onRestored);
 
+  const resize = (): void => {
+    const cssW = canvas.clientWidth;
+    const cssH = canvas.clientHeight;
+    const { w, h } = renderSize(cssW, cssH, window.devicePixelRatio || 1, renderScale);
+    const aspect = aspectOf(cssW, cssH);
+    // The canvas is touched only when the buffer size really changed: assigning canvas.width or
+    // height, even to the same value, may clear the buffer, and a paused frame would stay blank.
+    // A real change leaves the next render needed. A new render scale is a new buffer size.
+    if (w !== bufferW || h !== bufferH) {
+      renderer.setSize(w, h, false);
+      bufferW = w;
+      dirty = true;
+    }
+    if (aspect !== camera.aspect) {
+      camera.aspect = aspect;
+      camera.updateProjectionMatrix();
+      dirty = true;
+    }
+    viewChanged(h);
+  };
+
   return {
     setDisplay(d) {
       dirty = true;
@@ -644,25 +685,11 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
     needsRender() {
       return dirty || ringsShown;
     },
-    resize() {
-      const cssW = canvas.clientWidth;
-      const cssH = canvas.clientHeight;
-      const { w, h } = renderSize(cssW, cssH, window.devicePixelRatio || 1);
-      const aspect = aspectOf(cssW, cssH);
-      // The canvas is touched only when the buffer size really changed: assigning canvas.width or
-      // height, even to the same value, may clear the buffer, and a paused frame would stay blank.
-      // A real change leaves the next render needed. A new render scale is a new buffer size.
-      if (w !== bufferW || h !== bufferH) {
-        renderer.setSize(w, h, false);
-        bufferW = w;
-        dirty = true;
-      }
-      if (aspect !== camera.aspect) {
-        camera.aspect = aspect;
-        camera.updateProjectionMatrix();
-        dirty = true;
-      }
-      viewChanged(h);
+    resize,
+    setRenderScale(scale) {
+      if (scale === renderScale) return;
+      renderScale = scale;
+      resize();
     },
     setVerticalFov(deg) {
       dirty = true;

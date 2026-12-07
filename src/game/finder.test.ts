@@ -50,6 +50,7 @@ function harness(p: FinderProgress, opts: { warmupStart?: StartOn; countdownMs?:
     setTargets() {},
     render() {},
     resize() {},
+    setRenderScale() {},
     setVerticalFov() {},
     setMarker() {},
     setDisplay() {},
