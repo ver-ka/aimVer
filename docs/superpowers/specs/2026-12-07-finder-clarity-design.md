@@ -84,6 +84,20 @@ It stays, because a wrong dpi or cm/360 in settings makes every in-game number t
 
 `src/finder/view.ts` is the text model the screens and tests share; the headline, value word, reason and progress line are produced there from the result and the session count, with unit tests for every row of the table above. The components print what the model gives.
 
+### Amendments after the final review (2026-12-07)
+
+These override the text above where they differ.
+
+1. **Found, the reason phrase:** `your scores peak here across n sessions` (`your scores peak here in 1 session` for one). The value is the fitted peak, often between two tested values, so "scored best" contradicted the table's `top score` mark.
+2. **A number only where one was found.** The history table shows a cm/360 for `best found` rows and a dash for the others (the stored number for a flat or edge session is only where the next session centres). The public profile's finder row reads `34.0 best found`, `no clear best`, or `best outside the tested range`, the last two with no number.
+3. **A range open at both ends** reads `wider than 18.7 – 62.0` (was `18.7 – 62.0 and beyond`, which read as open only at the top).
+4. **The footer is hidden while the finder's arena shows** (the check, its pause, the countdown, the blocks, the pause): its palette button was drawn over the arena and could be clicked on the paused check. It shows again on the dashboard, the result and the fix screen.
+5. **The turn check says why.** Under the instruction line, a second small line: `this checks your dpi setting`.
+6. **The fix screen names what the check can catch.** The player moves the distance their cm/360 says, so cm/360 cancels out and only a wrong dpi (or mouse acceleration, without raw input) can fail it. Heading `fix your setup`; line `the turn did not match so your dpi setting is off`; when raw input was not available for that check, a second line `raw input is off here so mouse acceleration can also change the turn`; one link, `mouse settings` (the tab that holds dpi); `back`. The `sens settings` link goes.
+7. **Nothing pooled at this setup:** beside the dash, the line `no sessions with this setup yet`.
+8. **An edge that cannot be extended** (the tested end is already at the slowest or fastest sens the finder allows) has no progress line, because the next session would not test slower or faster values.
+9. `likely range` does not wrap onto two lines at 390 wide.
+
 ## Calls made (the controller's; the owner can change any)
 
 1. Short plain phrases, lowercase, no ending punctuation, are allowed on the finder. Everywhere else the labels-only rule is unchanged.
