@@ -1,6 +1,6 @@
 import { constants, PerformanceObserver } from 'node:perf_hooks';
 import { getHeapSpaceStatistics } from 'node:v8';
-import { BackSide, Color, DynamicDrawUsage, Matrix4, Vector3, type Camera, type InstancedMesh, type Material, type Mesh, type Object3D, type Scene, type SphereGeometry } from 'three';
+import { BackSide, Color, DynamicDrawUsage, Matrix4, Vector3, type Camera, type InstancedMesh, type PerspectiveCamera, type Material, type Mesh, type Object3D, type Scene, type SphereGeometry } from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { verticalFovDeg } from '../sens';
 import { DEFAULT_PARAMS, EYE, type Target } from '../sim';
@@ -27,6 +27,8 @@ vi.mock('three', async (importOriginal) => {
   const three = await importOriginal<typeof import('three')>();
   class FakeRenderer {
     /** Per scissored draw (the warm-up): the materials of every visible mesh. */
+    /** Every setSize call, as [width, height]. */
+    static sizes: [number, number][] = [];
     static compiled: Set<import('three').Material>[] = [];
     /** Per scissored draw: every visible mesh, its material, sphere level and whether it is instanced. */
     static warmDraws: WarmDraw[][] = [];
@@ -83,10 +85,12 @@ vi.mock('three', async (importOriginal) => {
       };
     }
     setPixelRatio(): void {}
-    setSize(): void {}
+    setSize(w: number, h: number): void {
+      FakeRenderer.sizes.push([w, h]);
+    }
     dispose(): void {}
   }
-  return { ...three, WebGLRenderer: FakeRenderer, __compiled: FakeRenderer.compiled, __warmDraws: FakeRenderer.warmDraws, __renderer: () => FakeRenderer.last, __scene: () => FakeRenderer.scene, __camera: () => FakeRenderer.camera, __setExt: (e: unknown) => (FakeRenderer.ext = e) };
+  return { ...three, WebGLRenderer: FakeRenderer, __compiled: FakeRenderer.compiled, __sizes: FakeRenderer.sizes, __warmDraws: FakeRenderer.warmDraws, __renderer: () => FakeRenderer.last, __scene: () => FakeRenderer.scene, __camera: () => FakeRenderer.camera, __setExt: (e: unknown) => (FakeRenderer.ext = e) };
 });
 
 function display(map: Partial<DisplaySettings['map']>): ReturnType<typeof resolveDisplay> {
@@ -748,6 +752,9 @@ describe('createArena needsRender', () => {
     vi.unstubAllGlobals();
   });
 
+  type Three = { __camera: () => PerspectiveCamera | null; __sizes: [number, number][] };
+  const three = async () => (await import('three')) as unknown as Three;
+
   /** A displayed arena at 1280 x 720, drawn once. */
   function drawn() {
     vi.stubGlobal('window', { devicePixelRatio: 1 });
@@ -804,6 +811,53 @@ describe('createArena needsRender', () => {
     expect(a.needsRender()).toBe(false);
     canvas.clientHeight = 721;
     a.resize();
+    expect(a.needsRender()).toBe(true);
+  });
+
+  it('an unchanged resize does not call setSize and leaves needsRender false', async () => {
+    const { a } = drawn();
+    const sizes = (await three()).__sizes;
+    sizes.length = 0;
+    expect(a.needsRender()).toBe(false);
+    a.resize();
+    a.resize();
+    expect(sizes).toEqual([]);
+    expect(a.needsRender()).toBe(false);
+  });
+
+  it('a changed size calls setSize once and needsRender is true', async () => {
+    const { a, canvas } = drawn();
+    const sizes = (await three()).__sizes;
+    sizes.length = 0;
+    canvas.clientHeight = 600;
+    a.resize();
+    expect(sizes).toEqual([[1280, 600]]);
+    expect(a.needsRender()).toBe(true);
+    a.render(AIM);
+    // the same CSS size on a screen of twice the density: a new buffer
+    vi.stubGlobal('window', { devicePixelRatio: 2 });
+    a.resize();
+    expect(sizes).toEqual([[1280, 600], [2560, 1200]]);
+    expect(a.needsRender()).toBe(true);
+    a.render(AIM);
+    a.resize();
+    expect(sizes).toHaveLength(2);
+    expect(a.needsRender()).toBe(false);
+  });
+
+  it('an aspect change that leaves the buffer size alone updates the projection and not the canvas', async () => {
+    const { a, canvas } = drawn();
+    const t = await three();
+    vi.stubGlobal('window', { devicePixelRatio: 0.4 });
+    a.resize(); // 512 x 288
+    a.render(AIM);
+    t.__sizes.length = 0;
+    const before = t.__camera()!.aspect;
+    canvas.clientWidth = 1281; // 512.4 rounds to 512
+    a.resize();
+    expect(t.__sizes).toEqual([]);
+    expect(t.__camera()!.aspect).toBeCloseTo(1281 / 720, 9);
+    expect(t.__camera()!.aspect).not.toBe(before);
     expect(a.needsRender()).toBe(true);
   });
 

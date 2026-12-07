@@ -648,11 +648,19 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
       const cssH = canvas.clientHeight;
       const { w, h } = renderSize(cssW, cssH, window.devicePixelRatio || 1);
       const aspect = aspectOf(cssW, cssH);
-      if (w !== bufferW || h !== bufferH || aspect !== camera.aspect) dirty = true;
-      bufferW = w;
-      renderer.setSize(w, h, false);
-      camera.aspect = aspect;
-      camera.updateProjectionMatrix();
+      // The canvas is touched only when the buffer size really changed: assigning canvas.width or
+      // height, even to the same value, may clear the buffer, and a paused frame would stay blank.
+      // A real change leaves the next render needed. A new render scale is a new buffer size.
+      if (w !== bufferW || h !== bufferH) {
+        renderer.setSize(w, h, false);
+        bufferW = w;
+        dirty = true;
+      }
+      if (aspect !== camera.aspect) {
+        camera.aspect = aspect;
+        camera.updateProjectionMatrix();
+        dirty = true;
+      }
       viewChanged(h);
     },
     setVerticalFov(deg) {

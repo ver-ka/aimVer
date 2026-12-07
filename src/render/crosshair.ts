@@ -42,9 +42,25 @@ export function crosshairRects(s: CrosshairSettings): CrosshairRect[] {
   return out;
 }
 
+/** Elements whose computed position was checked. */
+const positioned = new WeakSet<HTMLElement>();
+/** What each element shows: the settings it was built from, and the svg that holds them. */
+const shown = new WeakMap<HTMLElement, { json: string; svg: SVGSVGElement }>();
+
 export function mountCrosshair(el: HTMLElement, s: CrosshairSettings): void {
+  const json = JSON.stringify(s);
+  const prev = shown.get(el);
+  // The svg must still be the element's only child: a re-render of the parent, or cleared children,
+  // would leave the memory saying "shown" over a blank crosshair.
+  const intact = prev !== undefined && el.firstChild === prev.svg && el.lastChild === prev.svg;
+  if (intact && prev.json === json) return;
+  if (!intact) positioned.delete(el);
+  if (!positioned.has(el)) {
+    const position = getComputedStyle(el).position;
+    if (position === 'static' || position === '') el.style.position = 'relative';
+    positioned.add(el);
+  }
   const svg = document.createElementNS(SVG_NS, 'svg');
-  if (getComputedStyle(el).position === 'static' || getComputedStyle(el).position === '') el.style.position = 'relative';
   svg.setAttribute('width', '1');
   svg.setAttribute('height', '1');
   svg.setAttribute('shape-rendering', 'crispEdges');
@@ -66,4 +82,5 @@ export function mountCrosshair(el: HTMLElement, s: CrosshairSettings): void {
     svg.appendChild(rect);
   }
   el.replaceChildren(svg);
+  shown.set(el, { json, svg });
 }

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, type CrosshairSettings } from '../store';
 import { crosshairRects, mountCrosshair } from './crosshair';
 
@@ -159,5 +159,69 @@ describe('mountCrosshair', () => {
     expect(svg.style.overflow).toBe('visible');
     expect(svg.querySelectorAll('rect')).toHaveLength(8);
     expect(svg.querySelector('rect')?.namespaceURI).toBe('http://www.w3.org/2000/svg');
+  });
+
+  it('a second mount with the same settings keeps the SVG and reads no style', () => {
+    const el = document.createElement('div');
+    mountCrosshair(el, base());
+    const svg = el.children[0];
+    const read = vi.spyOn(window, 'getComputedStyle');
+    mountCrosshair(el, base());
+    expect(el.children[0]).toBe(svg);
+    expect(read).not.toHaveBeenCalled();
+    read.mockRestore();
+  });
+
+  it('changed settings rebuild the SVG', () => {
+    const el = document.createElement('div');
+    mountCrosshair(el, base());
+    const svg = el.children[0];
+    const s = base();
+    s.dot.on = true;
+    mountCrosshair(el, s);
+    expect(el.children).toHaveLength(1);
+    expect(el.children[0]).not.toBe(svg);
+    expect(el.querySelectorAll('rect')).toHaveLength(10);
+  });
+
+  it('a new element is checked once', () => {
+    const read = vi.spyOn(window, 'getComputedStyle');
+    const a = document.createElement('div');
+    mountCrosshair(a, base());
+    const first = read.mock.calls.length;
+    expect(first).toBe(1);
+    const s = base();
+    s.dot.on = true;
+    mountCrosshair(a, s); // a rebuild is not a new element
+    expect(read.mock.calls.length).toBe(first);
+    mountCrosshair(document.createElement('div'), base());
+    expect(read.mock.calls.length).toBe(first + 1);
+    read.mockRestore();
+  });
+
+  it('an SVG removed by someone else is built again, and its position checked again', () => {
+    const el = document.createElement('div');
+    mountCrosshair(el, base());
+    el.replaceChildren(); // a parent re-render, or cleared children
+    el.style.position = '';
+    mountCrosshair(el, base());
+    expect(el.children).toHaveLength(1);
+    expect(el.querySelectorAll('rect')).toHaveLength(8);
+    expect(el.style.position).toBe('relative');
+    // extra children beside the svg count as lost too
+    el.appendChild(document.createElement('span'));
+    mountCrosshair(el, base());
+    expect(el.children).toHaveLength(1);
+  });
+
+  it('an element removed from the page and added back keeps its SVG', () => {
+    const el = document.createElement('div');
+    document.body.appendChild(el);
+    mountCrosshair(el, base());
+    const svg = el.children[0];
+    el.remove();
+    document.body.appendChild(el);
+    mountCrosshair(el, base());
+    expect(el.children[0]).toBe(svg);
   });
 });
