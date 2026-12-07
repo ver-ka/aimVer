@@ -77,6 +77,8 @@ export interface Arena {
   drawInfo(out: DrawInfo): DrawInfo;
   /** Mean GPU ms per frame since the last call, or null; the first call starts the timing. Null without the timer extension. */
   gpuMs(now: number): number | null;
+  /** Whether the browser made the context desynchronized (`getContextAttributes().desynchronized`), which is what it granted, not what was asked. */
+  desynchronized(): boolean;
   dispose(): void;
 }
 
@@ -128,6 +130,8 @@ export interface ArenaHooks {
 export interface ArenaOptions {
   /** MSAA (spec C); default true. A context's MSAA cannot change: another value needs a new canvas and arena. */
   antialias?: boolean;
+  /** Asks for a desynchronized context (spec D); default false. The browser may ignore it: `Arena.desynchronized()` says what it granted. */
+  lowLatency?: boolean;
 }
 
 /** Screen pixels (CSS) of outline per width step: width 2 is about 2.3 px. */
@@ -205,8 +209,9 @@ function place(a: TypedArray, i: number, x: number, y: number, z: number, s: num
 
 /**
  * The WebGL2 context: opaque (alpha false; the scene's background colour fills every frame), so the
- * compositor can skip blending the canvas. Not `desynchronized`: that presents frames outside the
- * compositor's vsync and tears on Windows (owner's report, 2026-12-03), and gained nothing on macOS.
+ * compositor can skip blending the canvas. `desynchronized` only when `opts.lowLatency` asks (spec D):
+ * that presents frames outside the compositor's vsync and tears on Windows (owner's report, 2026-12-03),
+ * and gained nothing on macOS, so it is off unless the player turns it on.
  * MSAA as `opts.antialias` says, on by default. A canvas keeps the context it was first given, whatever
  * is asked later. Null when WebGL2 is unavailable; three then makes its own attempt and reports the
  * failure as before.
@@ -216,7 +221,7 @@ export function lowLatencyContext(canvas: HTMLCanvasElement, opts: ArenaOptions 
     return canvas.getContext('webgl2', {
       antialias: opts.antialias ?? true,
       powerPreference: 'high-performance',
-      desynchronized: false,
+      desynchronized: opts.lowLatency === true,
       alpha: false,
       depth: true,
       stencil: false,
@@ -230,7 +235,7 @@ export function lowLatencyContext(canvas: HTMLCanvasElement, opts: ArenaOptions 
 
 export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}, opts: ArenaOptions = {}): Arena {
   const antialias = opts.antialias ?? true;
-  const context = lowLatencyContext(canvas, { antialias });
+  const context = lowLatencyContext(canvas, { antialias, lowLatency: opts.lowLatency });
   // The same antialias for three: it uses it when it makes the context itself (no WebGL2 context above).
   const renderer = new WebGLRenderer({
     canvas,
@@ -708,6 +713,9 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}, o
     },
     gpuMs(now) {
       return gpuTimer ? gpuTimer.read(now) : null;
+    },
+    desynchronized() {
+      return (renderer.getContext() as WebGL2RenderingContext).getContextAttributes()?.desynchronized === true;
     },
     dispose() {
       canvas.removeEventListener?.('webglcontextrestored', onRestored);

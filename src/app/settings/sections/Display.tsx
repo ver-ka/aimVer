@@ -179,6 +179,10 @@ export function DisplaySection({ s }: { s: Settings }) {
         fps counter
         <Options id="fps-counter" label="fps counter" options={OFF_ON} value={perf.fpsCounter} onPick={(fpsCounter) => setPerformance({ fpsCounter })} />
       </div>
+      <div className="field in">
+        low latency
+        <Options id="low-latency" label="low latency" options={OFF_ON} value={perf.lowLatency} onPick={(lowLatency) => setPerformance({ lowLatency })} />
+      </div>
 
       <div className="dfoot">
         <button type="button" className="btn" data-testid="display-reset" onClick={resetAll}>

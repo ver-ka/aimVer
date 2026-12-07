@@ -54,6 +54,7 @@ function harness(
     drawInfo: (out) => out,
     needsRender: () => true,
     gpuMs: () => null,
+    desynchronized: () => false,
     dispose() {},
   };
   const clock = { now: more.openAt ?? START };

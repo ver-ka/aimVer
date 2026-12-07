@@ -1581,9 +1581,9 @@ describe('sync engine: performance settings stay on the device', () => {
     await engine.sync();
     const seen: string[] = [];
     const off = onLocal((c) => seen.push(c.kind));
-    setPerformance({ renderScale: 0.5, antialias: false, fpsCounter: true });
+    setPerformance({ renderScale: 0.5, antialias: false, fpsCounter: true, lowLatency: true });
     off();
-    expect(loadPerformance()).toEqual({ renderScale: 0.5, antialias: false, fpsCounter: true });
+    expect(loadPerformance()).toEqual({ renderScale: 0.5, antialias: false, fpsCounter: true, lowLatency: true });
     expect(seen).toEqual([]);
     // the next settings change goes up as the settings alone
     clock.now += 5000;
@@ -1594,6 +1594,6 @@ describe('sync engine: performance settings stay on the device', () => {
     const sent = docs[0].data as Record<string, unknown> & { display: Record<string, unknown> };
     expect(Object.keys(sent)).not.toContain('performance');
     expect(Object.keys(sent.display)).toEqual(['colourBlind', 'target', 'map']);
-    expect(JSON.stringify(sent)).not.toMatch(/performance|renderScale|antialias|fpsCounter/);
+    expect(JSON.stringify(sent)).not.toMatch(/performance|renderScale|antialias|fpsCounter|lowLatency|desynchronized/);
   });
 });

@@ -41,6 +41,8 @@ vi.mock('three', async (importOriginal) => {
     info = { render: { calls: 0, triangles: 0 } };
     /** What `getContext().getExtension` answers; the timer test sets it. */
     static ext: unknown = null;
+    /** What `getContext().getContextAttributes()` answers: what the browser granted. */
+    static attrs: { desynchronized?: boolean } | null = {};
     begun = 0;
     ended = 0;
     private scissor = false;
@@ -85,6 +87,7 @@ vi.mock('three', async (importOriginal) => {
         endQuery: () => this.ended++,
         getQueryParameter: () => false,
         getParameter: () => false,
+        getContextAttributes: () => FakeRenderer.attrs,
       };
     }
     setPixelRatio(): void {}
@@ -93,7 +96,7 @@ vi.mock('three', async (importOriginal) => {
     }
     dispose(): void {}
   }
-  return { ...three, WebGLRenderer: FakeRenderer, __compiled: FakeRenderer.compiled, __sizes: FakeRenderer.sizes, __warmDraws: FakeRenderer.warmDraws, __renderer: () => FakeRenderer.last, __scene: () => FakeRenderer.scene, __camera: () => FakeRenderer.camera, __setExt: (e: unknown) => (FakeRenderer.ext = e) };
+  return { ...three, WebGLRenderer: FakeRenderer, __compiled: FakeRenderer.compiled, __sizes: FakeRenderer.sizes, __warmDraws: FakeRenderer.warmDraws, __renderer: () => FakeRenderer.last, __scene: () => FakeRenderer.scene, __camera: () => FakeRenderer.camera, __setExt: (e: unknown) => (FakeRenderer.ext = e), __setAttrs: (a: { desynchronized?: boolean } | null) => (FakeRenderer.attrs = a) };
 });
 
 function display(map: Partial<DisplaySettings['map']>): ReturnType<typeof resolveDisplay> {
@@ -777,6 +780,66 @@ describe('lowLatencyContext', () => {
       call({ getContext } as unknown as HTMLCanvasElement);
       expect(getContext).toHaveBeenCalledTimes(1);
       expect(getContext).toHaveBeenCalledWith('webgl2', want);
+    }
+  });
+
+  it('low latency asks for desynchronized true and nothing else changes', () => {
+    const want = {
+      antialias: true,
+      powerPreference: 'high-performance',
+      desynchronized: true,
+      alpha: false,
+      depth: true,
+      stencil: false,
+      premultipliedAlpha: true,
+      preserveDrawingBuffer: false,
+    };
+    const getContext = vi.fn(() => ({}));
+    lowLatencyContext({ getContext } as unknown as HTMLCanvasElement, { lowLatency: true });
+    expect(getContext).toHaveBeenCalledWith('webgl2', want);
+    // with anti-aliasing off too: only those two differ
+    const both = vi.fn(() => ({}));
+    lowLatencyContext({ getContext: both } as unknown as HTMLCanvasElement, { lowLatency: true, antialias: false });
+    expect(both).toHaveBeenCalledWith('webgl2', { ...want, antialias: false });
+    // createArena passes it on
+    const made = vi.fn(() => ({}));
+    createArena({ getContext: made, clientWidth: 1280, clientHeight: 720, addEventListener() {}, removeEventListener() {} } as unknown as HTMLCanvasElement, {}, { lowLatency: true });
+    expect(made).toHaveBeenCalledWith('webgl2', want);
+  });
+
+  it('off asks for exactly today\'s attributes', () => {
+    // guard: lowLatency false or absent, alone or beside antialias, is the attribute set of before the setting
+    const today = {
+      antialias: true,
+      powerPreference: 'high-performance',
+      desynchronized: false,
+      alpha: false,
+      depth: true,
+      stencil: false,
+      premultipliedAlpha: true,
+      preserveDrawingBuffer: false,
+    };
+    for (const opts of [{ lowLatency: false }, { lowLatency: false, antialias: true }, { antialias: true }, undefined]) {
+      const getContext = vi.fn(() => ({}));
+      lowLatencyContext({ getContext } as unknown as HTMLCanvasElement, opts);
+      expect(getContext).toHaveBeenCalledWith('webgl2', today);
+    }
+    const made = vi.fn(() => ({}));
+    createArena({ getContext: made, clientWidth: 1280, clientHeight: 720, addEventListener() {}, removeEventListener() {} } as unknown as HTMLCanvasElement, {}, { antialias: true, lowLatency: false });
+    expect(made).toHaveBeenCalledWith('webgl2', today);
+  });
+
+  it('desynchronized() reports what the context was granted, not what was asked', async () => {
+    const three = (await import('three')) as unknown as { __setAttrs: (a: { desynchronized?: boolean } | null) => void };
+    const canvas = { getContext: () => null, clientWidth: 1280, clientHeight: 720, addEventListener() {}, removeEventListener() {} } as unknown as HTMLCanvasElement;
+    const a = createArena(canvas, {}, { lowLatency: true });
+    try {
+      for (const [granted, want] of [[{ desynchronized: true }, true], [{ desynchronized: false }, false], [{}, false], [null, false]] as const) {
+        three.__setAttrs(granted);
+        expect(a.desynchronized()).toBe(want);
+      }
+    } finally {
+      three.__setAttrs({});
     }
   });
 

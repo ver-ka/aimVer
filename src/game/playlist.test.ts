@@ -54,6 +54,7 @@ function harness(p: Preset, countdownMs?: number, start?: StartOn, startCountdow
     drawInfo: (out) => out,
     needsRender: () => needsRender(),
     gpuMs: () => null,
+    desynchronized: () => false,
     dispose() {},
   };
   const clock = { now: START };

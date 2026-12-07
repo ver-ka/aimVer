@@ -160,7 +160,7 @@ export function usePlayEngine(canvasRef: RefObject<HTMLCanvasElement | null>, mo
             drawn: probe.drawn,
           }
         : {},
-      { antialias: perf.antialias },
+      { antialias: perf.antialias, lowLatency: perf.lowLatency },
     );
     if (probe) {
       const draw = arena.render;

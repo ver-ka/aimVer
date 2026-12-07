@@ -57,6 +57,7 @@ function harness(p: FinderProgress, opts: { warmupStart?: StartOn; countdownMs?:
     drawInfo: (out) => out,
     needsRender: () => true,
     gpuMs: () => null,
+    desynchronized: () => false,
     dispose() {},
   };
   const el = () => ({ textContent: '' }) as HTMLElement;

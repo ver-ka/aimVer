@@ -511,3 +511,18 @@ Tasks 1 to 14 are commits efaa52e to 733144d on `overhaul` (`git log --oneline 5
 10. Render scale 75% and 50%, and anti-aliasing off: the look and the fps (this extends item 3).
 11. The fps counter against the debug overlay's fps (extends item 4).
 
+### D. Low latency: waiting on the owner
+
+The opt-in `low latency` setting is built (Task 16), off by default. It is a fourth key in the per-device performance store (`aimver.performance.v1`, `lowLatency`; ruling P22, so not in the synced settings), a `low latency` row (`off`, `on`) last in the display tab's performance group, and `desynchronized: true` in the play pages' WebGL context request when it is on; off, the request is exactly what it was. The debug overlay's last row, `desync`, reads `getContextAttributes().desynchronized` from the context the page was given. Headless Chromium 159 on this machine (macOS, software GL) grants `desynchronized: false` even when it is asked for `true`, so `desync` reads `off` there with the setting on; the e2e tests assert what the page asked for (a recorded `getContext` call) and that the row shows the granted value, not that it was granted. The look check with it off: 56 of 56 stills identical to `after`. It has not been tried on a real display, and the Windows check below is open.
+
+The owner's check on the Windows PC, before this setting is kept:
+1. With it on, `desync` reads `on`. If it reads `off`, the browser ignored it, and the setting is removed.
+   Result:
+2. Turning fast in gridshot, in fullscreen (F) and windowed: how much tearing shows, and whether the image ever flickers, goes black or stutters.
+   Result:
+3. After alt-tab away and back, and after a fullscreen toggle: the arena draws normally.
+   Result:
+4. Fps, 1% low and dropped on the overlay, on and off, over a 60 s gridshot run.
+   Result:
+5. Whether it feels faster. The owner decides to keep the setting or remove it.
+   Result:

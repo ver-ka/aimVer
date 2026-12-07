@@ -821,7 +821,7 @@ test('the debug overlay: dashes before a run, the run\'s numbers after it', asyn
     const all = await cells();
     return { labels: all.filter((_, i) => i % 2 === 0), values: all.filter((_, i) => i % 2 === 1) };
   };
-  const LABELS = ['fps', '1% low', 'worst ms', 'dropped', 'refresh hz', 'script ms', 'gpu ms', 'input hz', 'draws', 'tris'];
+  const LABELS = ['fps', '1% low', 'worst ms', 'dropped', 'refresh hz', 'script ms', 'gpu ms', 'input hz', 'draws', 'tris', 'desync'];
   const before = await rows();
   expect(before.labels).toEqual(LABELS);
   expect(before.values).toEqual(LABELS.map(() => DASH));
@@ -848,8 +848,52 @@ test('the debug overlay: dashes before a run, the run\'s numbers after it', asyn
   expect((await rows()).labels).toEqual(LABELS);
   // Headless Chromium has no timer extension: the gpu row stays a dash.
   expect((await rows()).values[LABELS.indexOf('gpu ms')]).toBe(DASH);
+  // desync is a word, on or off (off by default)
+  expect((await rows()).values[LABELS.indexOf('desync')]).toBe('off');
   await noSentences(page, 'debug');
 });
+
+for (const lowLatency of [false, true]) {
+  test(`the overlay shows desync: what the browser granted, with low latency ${lowLatency ? 'on' : 'off'}`, async ({ page }) => {
+    // Record what the page asks for, apart from what it is given: a browser may ignore the request.
+    await page.addInitScript((on) => {
+      const w = window as unknown as { __asked: { desynchronized?: boolean }[] };
+      w.__asked = [];
+      localStorage.setItem('aimver.performance.v1', JSON.stringify({ renderScale: 1, antialias: true, fpsCounter: false, lowLatency: on }));
+      const get = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...args: Parameters<typeof get>) {
+        if (args[0] === 'webgl2') w.__asked.push(args[1] as { desynchronized?: boolean });
+        return get.apply(this, args) as ReturnType<typeof get>;
+      } as typeof get;
+    }, lowLatency);
+    await withStart(page, 'countdown');
+    await page.goto('/play/gridshot?e2e=1&seed=1&ms=3000');
+    await expect(page.getByText('click to start')).toBeVisible();
+    await page.keyboard.press('Backquote');
+    const debug = page.getByTestId('debug');
+    await expect(debug).toBeVisible();
+    await page.getByTestId('overlay').click();
+    await expect(page.getByTestId('start-cue')).toHaveText('3');
+    await page.waitForTimeout(600);
+    await page.evaluate(() => {
+      const input = window.__aimverInput!;
+      const now = performance.now();
+      input.emitMove(now, 0, 0);
+      input.emitMove(now + 7000, 0, 0);
+    });
+    await expect(page.getByTestId('result')).toBeVisible();
+    // the request is what the setting says; the row is what the context reports
+    const asked = await page.evaluate(() => (window as unknown as { __asked: { desynchronized?: boolean }[] }).__asked);
+    // (React may make the arena twice in development: every ask says the same)
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.every((a) => a.desynchronized === lowLatency)).toBe(true);
+    const granted = await page.locator('canvas').evaluate((c: HTMLCanvasElement) => c.getContext('webgl2')?.getContextAttributes()?.desynchronized === true);
+    const row = debug.locator('> span').filter({ hasText: /^desync$/ }).locator('xpath=following-sibling::span[1]');
+    await expect(row).toHaveText(granted ? 'on' : 'off');
+    // with the setting off nothing can be granted
+    if (!lowLatency) expect(granted).toBe(false);
+  });
+}
 
 /** The performance settings as this device stores them (src/store/performance.ts), set on the open page. */
 function setFpsCounter(page: Page, on: boolean): Promise<void> {

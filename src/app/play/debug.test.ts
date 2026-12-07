@@ -6,7 +6,7 @@ import { debugReadout, debugStats } from './debug';
 import type { Engine } from './engine';
 
 function engine(): Engine {
-  const arena = { gpuMs: (now: number) => (now >= 0 ? 1.5 : null), drawInfo: (out: { calls: number; triangles: number }) => ((out.calls = 12), (out.triangles = 3456), out) } as unknown as Arena;
+  const arena = { desynchronized: () => true, gpuMs: (now: number) => (now >= 0 ? 1.5 : null), drawInfo: (out: { calls: number; triangles: number }) => ((out.calls = 12), (out.triangles = 3456), out) } as unknown as Arena;
   const input = { measuredHz: () => 1000 } as unknown as InputSource;
   return { arena, input, frames: new FrameStats() } as unknown as Engine;
 }
@@ -46,5 +46,17 @@ describe('debugStats', () => {
     (e.arena as unknown as { gpuMs: () => null }).gpuMs = () => null;
     debugStats(e, out);
     expect(out.gpuMs).toBeNull();
+  });
+
+  it('desync comes from the arena', () => {
+    const e = engine();
+    for (let i = 0; i < 100; i++) e.frames.frame(i * 8);
+    const out = debugReadout();
+    expect(out.desync).toBe(false);
+    expect(debugStats(e, out)).toBe(true);
+    expect(out.desync).toBe(true);
+    (e.arena as unknown as { desynchronized: () => boolean }).desynchronized = () => false;
+    debugStats(e, out);
+    expect(out.desync).toBe(false);
   });
 });

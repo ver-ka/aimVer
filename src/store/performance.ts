@@ -1,4 +1,4 @@
-// The performance settings (spec C): render scale, anti-aliasing and the fps counter. This device's, not
+// The performance settings (spec C and D): render scale, anti-aliasing, the fps counter and low latency. This device's, not
 // the account's: kept in their own localStorage key, apart from the synced settings, because they suit a
 // machine, and a weak laptop's 50% must not follow the player to a strong PC (controller ruling P22).
 // Read, written and followed across tabs as the site's mode is (src/app/mode.ts); `usePerformance`
@@ -15,13 +15,15 @@ export type Performance = {
   antialias: boolean;
   /** The fps counter during a run. */
   fpsCounter: boolean;
+  /** Asks the browser for a desynchronized WebGL context (spec D). Fixed when the context is made, so it applies to play pages opened after a change; the browser may ignore it. */
+  lowLatency: boolean;
 };
 
 /** localStorage key of the performance settings. */
 export const PERFORMANCE_KEY = 'aimver.performance.v1';
 
-/** 100%, anti-aliasing on, the counter off: nothing changes for a player who touches nothing. */
-export const DEFAULT_PERFORMANCE: Readonly<Performance> = Object.freeze({ renderScale: 1, antialias: true, fpsCounter: false });
+/** 100%, anti-aliasing on, the counter and low latency off: nothing changes for a player who touches nothing. */
+export const DEFAULT_PERFORMANCE: Readonly<Performance> = Object.freeze({ renderScale: 1, antialias: true, fpsCounter: false, lowLatency: false });
 
 /** A stored value repaired key by key: an unknown scale, a non-boolean or a missing key takes its default; any other key drops out. */
 function repair(v: unknown): Readonly<Performance> {
@@ -31,6 +33,7 @@ function repair(v: unknown): Readonly<Performance> {
     renderScale: RENDER_SCALES.find((s) => s === x.renderScale) ?? d.renderScale,
     antialias: typeof x.antialias === 'boolean' ? x.antialias : d.antialias,
     fpsCounter: typeof x.fpsCounter === 'boolean' ? x.fpsCounter : d.fpsCounter,
+    lowLatency: typeof x.lowLatency === 'boolean' ? x.lowLatency : d.lowLatency,
   });
 }
 

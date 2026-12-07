@@ -6,8 +6,8 @@ import { DASH } from './dash';
 
 const POLL_MS = 250;
 
-/** The rows, in order: a label, and how its value is written (whole numbers, or this many decimals). */
-const ROWS: readonly { label: string; value: (r: DebugReadout) => number | null; decimals: number }[] = [
+/** The rows, in order: a label, and how its value is written (a number with this many decimals, or `on` and `off` for a switch). */
+const ROWS: readonly { label: string; value: (r: DebugReadout) => number | boolean | null; decimals: number }[] = [
   { label: 'fps', value: (r) => r.fps, decimals: 0 },
   { label: '1% low', value: (r) => r.low1Fps, decimals: 0 },
   { label: 'worst ms', value: (r) => r.worstMs, decimals: 1 },
@@ -18,6 +18,7 @@ const ROWS: readonly { label: string; value: (r: DebugReadout) => number | null;
   { label: 'input hz', value: (r) => r.inputHz, decimals: 0 },
   { label: 'draws', value: (r) => r.calls, decimals: 0 },
   { label: 'tris', value: (r) => r.triangles, decimals: 0 },
+  { label: 'desync', value: (r) => r.desync, decimals: 0 },
 ];
 
 /**
@@ -36,7 +37,7 @@ export function DebugOverlay({ read }: { read: (out: DebugReadout) => boolean })
         const cell = cells.current[i];
         if (!cell) continue;
         const v = known ? ROWS[i].value(readout) : null;
-        cell.textContent = v === null ? DASH : v.toFixed(ROWS[i].decimals);
+        cell.textContent = v === null ? DASH : typeof v === 'boolean' ? (v ? 'on' : 'off') : v.toFixed(ROWS[i].decimals);
       }
     };
     tick();

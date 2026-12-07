@@ -44,11 +44,11 @@ describe('performance settings', () => {
     vi.unstubAllGlobals();
   });
 
-  it('the default performance settings are 100%, anti-aliasing on, counter off', async () => {
+  it('the default performance settings are 100%, anti-aliasing on, counter off, low latency off', async () => {
     const p = await fresh();
     expect(p.PERFORMANCE_KEY).toBe(KEY);
     expect(p.RENDER_SCALES).toEqual([1, 0.75, 0.5]);
-    expect(p.DEFAULT_PERFORMANCE).toEqual({ renderScale: 1, antialias: true, fpsCounter: false });
+    expect(p.DEFAULT_PERFORMANCE).toEqual({ renderScale: 1, antialias: true, fpsCounter: false, lowLatency: false });
     expect(p.loadPerformance()).toEqual(p.DEFAULT_PERFORMANCE);
   });
 
@@ -64,14 +64,14 @@ describe('performance settings', () => {
     for (const bad of ['{not json', 'null', '3', '"fast"', '[0.5,false]']) expect(load(bad), bad).toEqual(p.DEFAULT_PERFORMANCE);
     // an unknown scale (a percentage, a scale no build offers) is 100%; the rest is kept
     for (const scale of [60, 100, 50, 0.6, 2, 0, -1, '0.5', null, true]) {
-      expect(load({ renderScale: scale, antialias: false, fpsCounter: true }), String(scale)).toEqual({ renderScale: 1, antialias: false, fpsCounter: true });
+      expect(load({ renderScale: scale, antialias: false, fpsCounter: true }), String(scale)).toEqual({ renderScale: 1, antialias: false, fpsCounter: true, lowLatency: false });
     }
     // a non-boolean takes its default
-    expect(load({ renderScale: 0.5, antialias: 'yes', fpsCounter: true })).toEqual({ renderScale: 0.5, antialias: true, fpsCounter: true });
-    expect(load({ renderScale: 0.75, antialias: false, fpsCounter: 1 })).toEqual({ renderScale: 0.75, antialias: false, fpsCounter: false });
+    expect(load({ renderScale: 0.5, antialias: 'yes', fpsCounter: true })).toEqual({ renderScale: 0.5, antialias: true, fpsCounter: true, lowLatency: false });
+    expect(load({ renderScale: 0.75, antialias: false, fpsCounter: 1 })).toEqual({ renderScale: 0.75, antialias: false, fpsCounter: false, lowLatency: false });
     // a missing key takes its default; an unknown key drops out
-    expect(load({ antialias: false })).toEqual({ renderScale: 1, antialias: false, fpsCounter: false });
-    expect(load({ renderScale: 0.5, antialias: true, fpsCounter: false, lowLatency: true, extra: 1 })).toEqual({ renderScale: 0.5, antialias: true, fpsCounter: false });
+    expect(load({ antialias: false })).toEqual({ renderScale: 1, antialias: false, fpsCounter: false, lowLatency: false });
+    expect(load({ renderScale: 0.5, antialias: true, fpsCounter: false, lowLatency: true, extra: 1 })).toEqual({ renderScale: 0.5, antialias: true, fpsCounter: false, lowLatency: true });
     // the synced settings are another key, read as before
     t.items.set(SETTINGS_KEY, JSON.stringify({ ...DEFAULT_SETTINGS, cm360: 40 }));
     expect(loadSettings()).toEqual({ ...DEFAULT_SETTINGS, cm360: 40 });
@@ -82,26 +82,47 @@ describe('performance settings', () => {
     for (const renderScale of p.RENDER_SCALES) {
       for (const antialias of [true, false]) {
         for (const fpsCounter of [true, false]) {
-          expect(p.savePerformance({ renderScale, antialias, fpsCounter })).toBe(true);
-          expect(p.loadPerformance()).toEqual({ renderScale, antialias, fpsCounter });
+          for (const lowLatency of [true, false]) {
+            expect(p.savePerformance({ renderScale, antialias, fpsCounter, lowLatency })).toBe(true);
+            expect(p.loadPerformance()).toEqual({ renderScale, antialias, fpsCounter, lowLatency });
+          }
         }
       }
     }
   });
 
+  it('lowLatency defaults to false and repairs a non-boolean', async () => {
+    const p = await fresh();
+    expect(p.DEFAULT_PERFORMANCE.lowLatency).toBe(false);
+    const load = (v: unknown) => {
+      t.items.set(KEY, JSON.stringify(v));
+      return p.loadPerformance().lowLatency;
+    };
+    expect(load({ renderScale: 0.5, antialias: false, fpsCounter: true })).toBe(false);
+    for (const bad of ['yes', 1, 0, null, [], {}]) expect(load({ lowLatency: bad }), JSON.stringify(bad)).toBe(false);
+    expect(load({ lowLatency: true })).toBe(true);
+    // a bad value costs only itself
+    expect(load({ renderScale: 0.5, lowLatency: 'on' })).toBe(false);
+    expect(p.loadPerformance().renderScale).toBe(0.5);
+    p.setPerformance({ lowLatency: true });
+    expect(JSON.parse(t.items.get(KEY)!).lowLatency).toBe(true);
+    p.resetPerformance();
+    expect(p.loadPerformance().lowLatency).toBe(false);
+  });
+
   it('setPerformance sets one key, and the rest stay', async () => {
     const p = await fresh();
     p.setPerformance({ renderScale: 0.75 });
-    expect(JSON.parse(t.items.get(KEY)!)).toEqual({ renderScale: 0.75, antialias: true, fpsCounter: false });
+    expect(JSON.parse(t.items.get(KEY)!)).toEqual({ renderScale: 0.75, antialias: true, fpsCounter: false, lowLatency: false });
     p.setPerformance({ antialias: false });
-    expect(p.loadPerformance()).toEqual({ renderScale: 0.75, antialias: false, fpsCounter: false });
+    expect(p.loadPerformance()).toEqual({ renderScale: 0.75, antialias: false, fpsCounter: false, lowLatency: false });
     p.setPerformance({ fpsCounter: true });
-    expect(p.loadPerformance()).toEqual({ renderScale: 0.75, antialias: false, fpsCounter: true });
+    expect(p.loadPerformance()).toEqual({ renderScale: 0.75, antialias: false, fpsCounter: true, lowLatency: false });
   });
 
   it('resetPerformance brings every performance setting back to its default', async () => {
     const p = await fresh();
-    p.savePerformance({ renderScale: 0.5, antialias: false, fpsCounter: true });
+    p.savePerformance({ renderScale: 0.5, antialias: false, fpsCounter: true, lowLatency: true });
     p.resetPerformance();
     expect(p.loadPerformance()).toEqual(p.DEFAULT_PERFORMANCE);
   });
@@ -145,7 +166,7 @@ describe('performance settings', () => {
     expect(p.setPerformance({ antialias: false })).toBe(false);
     expect(seen).toHaveBeenCalledTimes(1);
     expect(t.items.has(KEY)).toBe(false);
-    expect(p.loadPerformance()).toEqual({ renderScale: 1, antialias: false, fpsCounter: false });
+    expect(p.loadPerformance()).toEqual({ renderScale: 1, antialias: false, fpsCounter: false, lowLatency: false });
     t.storage(KEY);
     expect(p.loadPerformance()).toEqual(p.DEFAULT_PERFORMANCE);
     off();

@@ -268,17 +268,19 @@ test('the performance group: its labels, the defaults pressed, and reset restore
   // after the map group, before reset
   const lines = (await panel.innerText()).split('\n').map((l) => l.trim()).filter(Boolean);
   const at = (l: string) => lines.indexOf(l);
-  for (const l of ['performance', 'render scale', 'anti-aliasing', 'fps counter']) expect(lines, l).toContain(l);
+  for (const l of ['performance', 'render scale', 'anti-aliasing', 'fps counter', 'low latency']) expect(lines, l).toContain(l);
   expect(at('map')).toBeLessThan(at('performance'));
   expect(at('scenery')).toBeLessThan(at('performance'));
   expect(at('performance')).toBeLessThan(at('render scale'));
   expect(at('render scale')).toBeLessThan(at('anti-aliasing'));
   expect(at('anti-aliasing')).toBeLessThan(at('fps counter'));
-  expect(at('fps counter')).toBeLessThan(at('reset'));
+  expect(at('fps counter')).toBeLessThan(at('low latency'));
+  expect(at('low latency')).toBeLessThan(at('reset'));
   for (const [name, options] of [
     ['render scale', ['100%', '75%', '50%']],
     ['anti-aliasing', ['on', 'off']],
     ['fps counter', ['off', 'on']],
+    ['low latency', ['off', 'on']],
   ] as const) {
     await expect(page.getByRole('group', { name, exact: true }).getByRole('button')).toHaveText([...options]);
   }
@@ -290,28 +292,113 @@ test('the performance group: its labels, the defaults pressed, and reset restore
   await isPressed(page, 'display-anti-aliasing-off', false);
   await isPressed(page, 'display-fps-counter-off', true);
   await isPressed(page, 'display-fps-counter-on', false);
+  await isPressed(page, 'display-low-latency-off', true);
+  await isPressed(page, 'display-low-latency-on', false);
   await noSentences(page, 'display-panel');
 
   await page.getByTestId('display-render-scale-50%').click();
   await page.getByTestId('display-anti-aliasing-off').click();
   await page.getByTestId('display-fps-counter-on').click();
+  await page.getByTestId('display-low-latency-on').click();
   await isPressed(page, 'display-render-scale-50%', true);
   await isPressed(page, 'display-render-scale-100%', false);
   await isPressed(page, 'display-anti-aliasing-off', true);
   await isPressed(page, 'display-fps-counter-on', true);
+  await isPressed(page, 'display-low-latency-on', true);
   // this browser's own key; the synced settings are not written
-  expect(await storedPerformance(page)).toEqual({ renderScale: 0.5, antialias: false, fpsCounter: true });
+  expect(await storedPerformance(page)).toEqual({ renderScale: 0.5, antialias: false, fpsCounter: true, lowLatency: true });
   expect(await page.evaluate((key) => localStorage.getItem(key), SETTINGS_KEY)).toBeNull();
   await page.reload();
   await isPressed(page, 'display-render-scale-50%', true);
   await isPressed(page, 'display-anti-aliasing-off', true);
   await isPressed(page, 'display-fps-counter-on', true);
+  await isPressed(page, 'display-low-latency-on', true);
 
   await page.getByTestId('display-reset').click();
   await isPressed(page, 'display-render-scale-100%', true);
   await isPressed(page, 'display-anti-aliasing-on', true);
   await isPressed(page, 'display-fps-counter-off', true);
+  await isPressed(page, 'display-low-latency-off', true);
   expect(await storedPerformance(page)).toEqual(DEFAULT_PERFORMANCE);
+});
+
+test('the low latency row: off by default, saved when on', async ({ page }) => {
+  await page.goto('/settings?tab=display');
+  await expect(page.getByTestId('display-panel')).toBeVisible();
+  await expect(page.getByRole('group', { name: 'low latency', exact: true }).getByRole('button')).toHaveText(['off', 'on']);
+  await isPressed(page, 'display-low-latency-off', true);
+  await isPressed(page, 'display-low-latency-on', false);
+  // nothing is stored until the player changes something
+  expect(await storedPerformance(page)).toBeNull();
+  await page.getByTestId('display-low-latency-on').click();
+  await isPressed(page, 'display-low-latency-on', true);
+  await isPressed(page, 'display-low-latency-off', false);
+  // this browser's own key, with the other performance settings as they were; the synced settings are not written
+  expect(await storedPerformance(page)).toEqual({ ...DEFAULT_PERFORMANCE, lowLatency: true });
+  expect(await page.evaluate((key) => localStorage.getItem(key), SETTINGS_KEY)).toBeNull();
+  await page.reload();
+  await isPressed(page, 'display-low-latency-on', true);
+  await page.getByTestId('display-low-latency-off').click();
+  await isPressed(page, 'display-low-latency-off', true);
+  expect(await storedPerformance(page)).toEqual(DEFAULT_PERFORMANCE);
+});
+
+/** Records the attributes each WebGL2 context is asked for, on every page of this test (read back with `askedFor`). */
+async function recordContextRequests(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __asked: unknown[] };
+    w.__asked = [];
+    const get = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...args: Parameters<typeof get>) {
+      if (args[0] === 'webgl2') w.__asked.push(args[1]);
+      return get.apply(this, args) as ReturnType<typeof get>;
+    } as typeof get;
+  });
+}
+/** The attribute sets the page asked for, in order; a later call with none (a lookup of the context already made) is left out. */
+function askedFor(page: Page) {
+  return page.evaluate(() => (window as unknown as { __asked: ({ desynchronized?: boolean } | undefined)[] }).__asked.filter((a) => a !== undefined));
+}
+
+/** The page asked for at least once, and every time for exactly `want` (React may make the arena twice in development). */
+function expectAll(asked: unknown[], want: unknown): void {
+  expect(asked.length).toBeGreaterThan(0);
+  for (const a of asked) expect(a).toEqual(want);
+}
+
+test('low latency reaches a play page opened after it, and off asks for today\'s attributes', async ({ page }) => {
+  await recordContextRequests(page);
+  await page.goto(URL);
+  await expect(page.getByText('click to start')).toBeVisible({ timeout: COLD });
+  const today = { antialias: true, powerPreference: 'high-performance', desynchronized: false, alpha: false, depth: true, stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: false };
+  expectAll(await askedFor(page), today);
+  // on: the next play page asks for desynchronized and nothing else different
+  await page.goto('/settings?tab=display');
+  await page.getByTestId('display-low-latency-on').click();
+  await isPressed(page, 'display-low-latency-on', true);
+  await page.goto(URL);
+  await expect(page.getByText('click to start')).toBeVisible({ timeout: COLD });
+  expectAll(await askedFor(page), { ...today, desynchronized: true });
+  // off again
+  await page.goto('/settings?tab=display');
+  await page.getByTestId('display-low-latency-off').click();
+  await isPressed(page, 'display-low-latency-off', true);
+  await page.goto(URL);
+  await expect(page.getByText('click to start')).toBeVisible({ timeout: COLD });
+  expectAll(await askedFor(page), today);
+});
+
+test('the settings preview never asks for low latency', async ({ page }) => {
+  await recordContextRequests(page);
+  await page.goto('/settings?tab=display');
+  await storePerformance(page, { lowLatency: true });
+  await page.reload();
+  const canvas = page.getByTestId('display-preview').locator('canvas');
+  await expect(canvas).toHaveCount(1, { timeout: COLD });
+  await expect.poll(async () => (await sizes(canvas)).w).toBeGreaterThan(0);
+  const asked = await askedFor(page);
+  expect(asked.length).toBeGreaterThan(0);
+  expect(asked.every((a) => a?.desynchronized === false)).toBe(true);
 });
 
 test('render scale 50% halves the drawing buffer at the next run start', async ({ page }) => {

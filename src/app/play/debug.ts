@@ -7,11 +7,13 @@ export interface DebugReadout extends FrameReadout, DrawInfo {
   inputHz: number;
   /** Mean GPU time per frame, ms; null where it is not measured. */
   gpuMs: number | null;
+  /** Whether the browser granted a desynchronized context (spec D). */
+  desync: boolean;
 }
 
 /** A readout of zeros, to pass to `debugStats`. */
 export function debugReadout(): DebugReadout {
-  return { ...frameReadout(), calls: 0, triangles: 0, inputHz: 0, gpuMs: null };
+  return { ...frameReadout(), calls: 0, triangles: 0, inputHz: 0, gpuMs: null, desync: false };
 }
 
 /**
@@ -23,5 +25,6 @@ export function debugStats(e: Engine | null, out: DebugReadout): boolean {
   e.arena.drawInfo(out);
   out.inputHz = e.input.measuredHz();
   out.gpuMs = e.arena.gpuMs(performance.now());
+  out.desync = e.arena.desynchronized();
   return true;
 }
