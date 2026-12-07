@@ -1,0 +1,1094 @@
+{
+ "about": "playlist-end, 12 runs per commit, A B A B blocks of PROBE_REPEAT=6, 2026-12-07. gcMs, scriptMaxMs, longestTaskMs, frames and windowAMs are copied from the probe printout of each block (the block result files were in scratch worktrees since removed); collections are rebuilt from .superpowers/backlog/2026-12-07-playlist-end-gc/gc-<block>.jsonl (MinorGC and MajorGC events of window A on the renderer main thread; atMs is ms after the window start).",
+ "blocks": {
+  "A1": {
+   "commit": "9058a5e",
+   "startedAt": "11:21:27",
+   "loadAverage1_5_15min": [
+    2.6,
+    4.86,
+    6.92
+   ]
+  },
+  "B1": {
+   "commit": "733144d",
+   "startedAt": "11:31:30",
+   "loadAverage1_5_15min": [
+    7.7,
+    5.82,
+    6.32
+   ]
+  },
+  "A2": {
+   "commit": "9058a5e",
+   "startedAt": "11:41:35",
+   "loadAverage1_5_15min": [
+    5.56,
+    6.06,
+    6.31
+   ]
+  },
+  "B2": {
+   "commit": "733144d",
+   "startedAt": "11:51:29",
+   "loadAverage1_5_15min": [
+    3.42,
+    4.66,
+    5.47
+   ]
+  }
+ },
+ "bundles": {
+  "9058a5e": {
+   "jsBytes": 2036224,
+   "chunks": 45
+  },
+  "733144d": {
+   "jsBytes": 2042577,
+   "chunks": 44
+  },
+  "note": "sum of .next-probe/static/chunks/*.js in each scratch worktree"
+ },
+ "runs": [
+  {
+   "commit": "9058a5e",
+   "block": "A1",
+   "run": 1,
+   "gcMs": 2.78,
+   "scriptMaxMs": 2.28,
+   "longestTaskMs": 18,
+   "frames": 268,
+   "windowAMs": 6001,
+   "collections": [
+    {
+     "kind": "minor",
+     "ms": 0.138,
+     "atMs": 3160,
+     "heapBeforeBytes": 8551916,
+     "heapAfterBytes": 7778784,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "major",
+     "ms": 2.647,
+     "atMs": 4041,
+     "heapBeforeBytes": 11265892,
+     "heapAfterBytes": 9161068,
+     "reason": "finalize incremental marking via task"
+    }
+   ]
+  },
+  {
+   "commit": "9058a5e",
+   "block": "A1",
+   "run": 2,
+   "gcMs": 0.78,
+   "scriptMaxMs": 0.96,
+   "longestTaskMs": 14,
+   "frames": 267,
+   "windowAMs": 6000,
+   "collections": [
+    {
+     "kind": "minor",
+     "ms": 0.212,
+     "atMs": 2363,
+     "heapBeforeBytes": 8388848,
+     "heapAfterBytes": 7617268,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.208,
+     "atMs": 4023,
+     "heapBeforeBytes": 9021628,
+     "heapAfterBytes": 7807920,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.218,
+     "atMs": 4024,
+     "heapBeforeBytes": 8766068,
+     "heapAfterBytes": 7843932,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.14,
+     "atMs": 4028,
+     "heapBeforeBytes": 9157768,
+     "heapAfterBytes": 7967076,
+     "reason": "allocation failure"
+    }
+   ]
+  },
+  {
+   "commit": "9058a5e",
+   "block": "A1",
+   "run": 3,
+   "gcMs": 0.81,
+   "scriptMaxMs": 1.29,
+   "longestTaskMs": 13.8,
+   "frames": 268,
+   "windowAMs": 6001,
+   "collections": [
+    {
+     "kind": "minor",
+     "ms": 0.214,
+     "atMs": 3264,
+     "heapBeforeBytes": 8389412,
+     "heapAfterBytes": 7615268,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.182,
+     "atMs": 4027,
+     "heapBeforeBytes": 8999896,
+     "heapAfterBytes": 7773680,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.225,
+     "atMs": 4030,
+     "heapBeforeBytes": 9041652,
+     "heapAfterBytes": 7871408,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.188,
+     "atMs": 4035,
+     "heapBeforeBytes": 9413556,
+     "heapAfterBytes": 8082924,
+     "reason": "allocation failure"
+    }
+   ]
+  },
+  {
+   "commit": "9058a5e",
+   "block": "A1",
+   "run": 4,
+   "gcMs": 0.98,
+   "scriptMaxMs": 1.07,
+   "longestTaskMs": 15.2,
+   "frames": 268,
+   "windowAMs": 6000,
+   "collections": [
+    {
+     "kind": "minor",
+     "ms": 0.278,
+     "atMs": 3012,
+     "heapBeforeBytes": 8338396,
+     "heapAfterBytes": 7564304,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.221,
+     "atMs": 4023,
+     "heapBeforeBytes": 8764628,
+     "heapAfterBytes": 7759700,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.272,
+     "atMs": 4025,
+     "heapBeforeBytes": 9052620,
+     "heapAfterBytes": 7816260,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.21,
+     "atMs": 4029,
+     "heapBeforeBytes": 9140500,
+     "heapAfterBytes": 7965172,
+     "reason": "allocation failure"
+    }
+   ]
+  },
+  {
+   "commit": "9058a5e",
+   "block": "A1",
+   "run": 5,
+   "gcMs": 2.95,
+   "scriptMaxMs": 12.65,
+   "longestTaskMs": 23.6,
+   "frames": 268,
+   "windowAMs": 6001,
+   "collections": [
+    {
+     "kind": "minor",
+     "ms": 1.796,
+     "atMs": 2212,
+     "heapBeforeBytes": 8388460,
+     "heapAfterBytes": 7615496,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.504,
+     "atMs": 4069,
+     "heapBeforeBytes": 8982592,
+     "heapAfterBytes": 7802096,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.309,
+     "atMs": 4070,
+     "heapBeforeBytes": 8757780,
+     "heapAfterBytes": 7799880,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.341,
+     "atMs": 4081,
+     "heapBeforeBytes": 9472376,
+     "heapAfterBytes": 7988176,
+     "reason": "allocation failure"
+    }
+   ]
+  },
+  {
+   "commit": "9058a5e",
+   "block": "A1",
+   "run": 6,
+   "gcMs": 11.21,
+   "scriptMaxMs": 11.68,
+   "longestTaskMs": 36.8,
+   "frames": 266,
+   "windowAMs": 5985,
+   "collections": [
+    {
+     "kind": "minor",
+     "ms": 0.214,
+     "atMs": 2815,
+     "heapBeforeBytes": 8572016,
+     "heapAfterBytes": 7799956,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "major",
+     "ms": 7.689,
+     "atMs": 4084,
+     "heapBeforeBytes": 8229544,
+     "heapAfterBytes": 7522428,
+     "reason": "finalize incremental marking via stack guard"
+    },
+    {
+     "kind": "minor",
+     "ms": 2.529,
+     "atMs": 4101,
+     "heapBeforeBytes": 8834420,
+     "heapAfterBytes": 7664968,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.244,
+     "atMs": 4115,
+     "heapBeforeBytes": 8714956,
+     "heapAfterBytes": 7745196,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.538,
+     "atMs": 4132,
+     "heapBeforeBytes": 8807364,
+     "heapAfterBytes": 8094452,
+     "reason": "allocation failure"
+    }
+   ]
+  },
+  {
+   "commit": "733144d",
+   "block": "B1",
+   "run": 1,
+   "gcMs": 2.98,
+   "scriptMaxMs": 1.3,
+   "longestTaskMs": 17.1,
+   "frames": 268,
+   "windowAMs": 6001,
+   "collections": [
+    {
+     "kind": "minor",
+     "ms": 0.152,
+     "atMs": 2848,
+     "heapBeforeBytes": 8585288,
+     "heapAfterBytes": 7811692,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "major",
+     "ms": 2.831,
+     "atMs": 4048,
+     "heapBeforeBytes": 11432024,
+     "heapAfterBytes": 9196172,
+     "reason": "finalize incremental marking via task"
+    }
+   ]
+  },
+  {
+   "commit": "733144d",
+   "block": "B1",
+   "run": 2,
+   "gcMs": 1.06,
+   "scriptMaxMs": 1.06,
+   "longestTaskMs": 21,
+   "frames": 266,
+   "windowAMs": 5989,
+   "collections": [
+    {
+     "kind": "minor",
+     "ms": 0.224,
+     "atMs": 2450,
+     "heapBeforeBytes": 8420436,
+     "heapAfterBytes": 7647692,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.242,
+     "atMs": 4014,
+     "heapBeforeBytes": 8937496,
+     "heapAfterBytes": 7820000,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.28,
+     "atMs": 4018,
+     "heapBeforeBytes": 8852044,
+     "heapAfterBytes": 7922640,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.311,
+     "atMs": 4026,
+     "heapBeforeBytes": 9355620,
+     "heapAfterBytes": 8177572,
+     "reason": "allocation failure"
+    }
+   ]
+  },
+  {
+   "commit": "733144d",
+   "block": "B1",
+   "run": 3,
+   "gcMs": 1.09,
+   "scriptMaxMs": 0.98,
+   "longestTaskMs": 19.9,
+   "frames": 268,
+   "windowAMs": 6002,
+   "collections": [
+    {
+     "kind": "minor",
+     "ms": 0.243,
+     "atMs": 2416,
+     "heapBeforeBytes": 8420624,
+     "heapAfterBytes": 7648724,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.256,
+     "atMs": 4027,
+     "heapBeforeBytes": 8807120,
+     "heapAfterBytes": 7835696,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.301,
+     "atMs": 4029,
+     "heapBeforeBytes": 8821992,
+     "heapAfterBytes": 7871440,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.289,
+     "atMs": 4034,
+     "heapBeforeBytes": 9169036,
+     "heapAfterBytes": 8182108,
+     "reason": "allocation failure"
+    }
+   ]
+  },
+  {
+   "commit": "733144d",
+   "block": "B1",
+   "run": 4,
+   "gcMs": 1.18,
+   "scriptMaxMs": 0.95,
+   "longestTaskMs": 18.7,
+   "frames": 268,
+   "windowAMs": 6001,
+   "collections": [
+    {
+     "kind": "minor",
+     "ms": 0.261,
+     "atMs": 2131,
+     "heapBeforeBytes": 8421096,
+     "heapAfterBytes": 7617112,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.236,
+     "atMs": 4027,
+     "heapBeforeBytes": 8963160,
+     "heapAfterBytes": 7809620,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.221,
+     "atMs": 4028,
+     "heapBeforeBytes": 8794268,
+     "heapAfterBytes": 7829100,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.142,
+     "atMs": 4032,
+     "heapBeforeBytes": 9028756,
+     "heapAfterBytes": 7914916,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.32,
+     "atMs": 4049,
+     "heapBeforeBytes": 8884848,
+     "heapAfterBytes": 8262604,
+     "reason": "allocation failure"
+    }
+   ]
+  },
+  {
+   "commit": "733144d",
+   "block": "B1",
+   "run": 5,
+   "gcMs": 4.94,
+   "scriptMaxMs": 11.87,
+   "longestTaskMs": 24.4,
+   "frames": 267,
+   "windowAMs": 5987,
+   "collections": [
+    {
+     "kind": "minor",
+     "ms": 1.585,
+     "atMs": 3001,
+     "heapBeforeBytes": 8435976,
+     "heapAfterBytes": 7657500,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.483,
+     "atMs": 4053,
+     "heapBeforeBytes": 8910404,
+     "heapAfterBytes": 7832040,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 2.565,
+     "atMs": 4062,
+     "heapBeforeBytes": 8938068,
+     "heapAfterBytes": 7918892,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.305,
+     "atMs": 4085,
+     "heapBeforeBytes": 8900820,
+     "heapAfterBytes": 8202748,
+     "reason": "allocation failure"
+    }
+   ]
+  },
+  {
+   "commit": "733144d",
+   "block": "B1",
+   "run": 6,
+   "gcMs": 4.24,
+   "scriptMaxMs": 4.93,
+   "longestTaskMs": 15.8,
+   "frames": 268,
+   "windowAMs": 5999,
+   "collections": [
+    {
+     "kind": "minor",
+     "ms": 0.285,
+     "atMs": 1,
+     "heapBeforeBytes": 8566340,
+     "heapAfterBytes": 7791204,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.164,
+     "atMs": 3647,
+     "heapBeforeBytes": 8582564,
+     "heapAfterBytes": 7775316,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "major",
+     "ms": 3.792,
+     "atMs": 4063,
+     "heapBeforeBytes": 10375248,
+     "heapAfterBytes": 8453880,
+     "reason": "finalize incremental marking via stack guard"
+    }
+   ]
+  },
+  {
+   "commit": "9058a5e",
+   "block": "A2",
+   "run": 1,
+   "gcMs": 6.41,
+   "scriptMaxMs": 7.22,
+   "longestTaskMs": 22,
+   "frames": 268,
+   "windowAMs": 6001,
+   "collections": [
+    {
+     "kind": "minor",
+     "ms": 0.424,
+     "atMs": 36,
+     "heapBeforeBytes": 8536240,
+     "heapAfterBytes": 7762752,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.192,
+     "atMs": 3714,
+     "heapBeforeBytes": 8552900,
+     "heapAfterBytes": 7748720,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "major",
+     "ms": 5.033,
+     "atMs": 4060,
+     "heapBeforeBytes": 8862556,
+     "heapAfterBytes": 7830196,
+     "reason": "finalize incremental marking via stack guard"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.553,
+     "atMs": 4067,
+     "heapBeforeBytes": 9135788,
+     "heapAfterBytes": 7900660,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.205,
+     "atMs": 4077,
+     "heapBeforeBytes": 9023572,
+     "heapAfterBytes": 8083040,
+     "reason": "allocation failure"
+    }
+   ]
+  },
+  {
+   "commit": "9058a5e",
+   "block": "A2",
+   "run": 2,
+   "gcMs": 4.19,
+   "scriptMaxMs": 5.18,
+   "longestTaskMs": 17.7,
+   "frames": 268,
+   "windowAMs": 6001,
+   "collections": [
+    {
+     "kind": "minor",
+     "ms": 1.143,
+     "atMs": 99,
+     "heapBeforeBytes": 8554144,
+     "heapAfterBytes": 7781588,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.192,
+     "atMs": 3795,
+     "heapBeforeBytes": 8571112,
+     "heapAfterBytes": 7766568,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "major",
+     "ms": 1.884,
+     "atMs": 4050,
+     "heapBeforeBytes": 8704552,
+     "heapAfterBytes": 7698668,
+     "reason": "finalize incremental marking via stack guard"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.271,
+     "atMs": 4054,
+     "heapBeforeBytes": 9333816,
+     "heapAfterBytes": 7780164,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.292,
+     "atMs": 4061,
+     "heapBeforeBytes": 8812516,
+     "heapAfterBytes": 7833264,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.411,
+     "atMs": 4078,
+     "heapBeforeBytes": 9047704,
+     "heapAfterBytes": 8226688,
+     "reason": "allocation failure"
+    }
+   ]
+  },
+  {
+   "commit": "9058a5e",
+   "block": "A2",
+   "run": 3,
+   "gcMs": 0.93,
+   "scriptMaxMs": 1.22,
+   "longestTaskMs": 15.3,
+   "frames": 267,
+   "windowAMs": 6001,
+   "collections": [
+    {
+     "kind": "minor",
+     "ms": 0.267,
+     "atMs": 2468,
+     "heapBeforeBytes": 8387996,
+     "heapAfterBytes": 7616336,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.222,
+     "atMs": 4027,
+     "heapBeforeBytes": 8756916,
+     "heapAfterBytes": 7798528,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.211,
+     "atMs": 4029,
+     "heapBeforeBytes": 8777064,
+     "heapAfterBytes": 7844820,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.228,
+     "atMs": 4035,
+     "heapBeforeBytes": 9195232,
+     "heapAfterBytes": 8054108,
+     "reason": "allocation failure"
+    }
+   ]
+  },
+  {
+   "commit": "9058a5e",
+   "block": "A2",
+   "run": 4,
+   "gcMs": 2.46,
+   "scriptMaxMs": 5.76,
+   "longestTaskMs": 17.3,
+   "frames": 268,
+   "windowAMs": 6000,
+   "collections": [
+    {
+     "kind": "minor",
+     "ms": 1.317,
+     "atMs": 2126,
+     "heapBeforeBytes": 8390636,
+     "heapAfterBytes": 7619064,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.443,
+     "atMs": 4041,
+     "heapBeforeBytes": 8987556,
+     "heapAfterBytes": 7775884,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.347,
+     "atMs": 4043,
+     "heapBeforeBytes": 8759556,
+     "heapAfterBytes": 7824036,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.352,
+     "atMs": 4052,
+     "heapBeforeBytes": 9333388,
+     "heapAfterBytes": 7991116,
+     "reason": "allocation failure"
+    }
+   ]
+  },
+  {
+   "commit": "9058a5e",
+   "block": "A2",
+   "run": 5,
+   "gcMs": 1.08,
+   "scriptMaxMs": 4.97,
+   "longestTaskMs": 19.3,
+   "frames": 266,
+   "windowAMs": 5986,
+   "collections": [
+    {
+     "kind": "minor",
+     "ms": 0.24,
+     "atMs": 2533,
+     "heapBeforeBytes": 8386504,
+     "heapAfterBytes": 7613240,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.401,
+     "atMs": 4024,
+     "heapBeforeBytes": 8779904,
+     "heapAfterBytes": 7789248,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.236,
+     "atMs": 4026,
+     "heapBeforeBytes": 8786488,
+     "heapAfterBytes": 7835580,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.204,
+     "atMs": 4036,
+     "heapBeforeBytes": 9320652,
+     "heapAfterBytes": 8004844,
+     "reason": "allocation failure"
+    }
+   ]
+  },
+  {
+   "commit": "9058a5e",
+   "block": "A2",
+   "run": 6,
+   "gcMs": 2.75,
+   "scriptMaxMs": 5.07,
+   "longestTaskMs": 17.4,
+   "frames": 268,
+   "windowAMs": 6000,
+   "collections": [
+    {
+     "kind": "minor",
+     "ms": 1.255,
+     "atMs": 2092,
+     "heapBeforeBytes": 8389176,
+     "heapAfterBytes": 7615356,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.385,
+     "atMs": 4043,
+     "heapBeforeBytes": 8916656,
+     "heapAfterBytes": 7803748,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.756,
+     "atMs": 4054,
+     "heapBeforeBytes": 8950408,
+     "heapAfterBytes": 7865976,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.359,
+     "atMs": 4073,
+     "heapBeforeBytes": 8853640,
+     "heapAfterBytes": 8145820,
+     "reason": "allocation failure"
+    }
+   ]
+  },
+  {
+   "commit": "733144d",
+   "block": "B2",
+   "run": 1,
+   "gcMs": 4.02,
+   "scriptMaxMs": 6.17,
+   "longestTaskMs": 18,
+   "frames": 267,
+   "windowAMs": 5990,
+   "collections": [
+    {
+     "kind": "minor",
+     "ms": 0.16,
+     "atMs": 3082,
+     "heapBeforeBytes": 8579936,
+     "heapAfterBytes": 7807608,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "major",
+     "ms": 3.395,
+     "atMs": 4046,
+     "heapBeforeBytes": 10175948,
+     "heapAfterBytes": 8489880,
+     "reason": "finalize incremental marking via stack guard"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.469,
+     "atMs": 4067,
+     "heapBeforeBytes": 10722604,
+     "heapAfterBytes": 8872760,
+     "reason": "allocation failure"
+    }
+   ]
+  },
+  {
+   "commit": "733144d",
+   "block": "B2",
+   "run": 2,
+   "gcMs": 4.38,
+   "scriptMaxMs": 5.53,
+   "longestTaskMs": 17.1,
+   "frames": 268,
+   "windowAMs": 6000,
+   "collections": [
+    {
+     "kind": "minor",
+     "ms": 0.176,
+     "atMs": 3679,
+     "heapBeforeBytes": 8601056,
+     "heapAfterBytes": 7827420,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "major",
+     "ms": 4.207,
+     "atMs": 4057,
+     "heapBeforeBytes": 10420452,
+     "heapAfterBytes": 8473040,
+     "reason": "finalize incremental marking via stack guard"
+    }
+   ]
+  },
+  {
+   "commit": "733144d",
+   "block": "B2",
+   "run": 3,
+   "gcMs": 22,
+   "scriptMaxMs": 22.09,
+   "longestTaskMs": 552.2,
+   "frames": 151,
+   "windowAMs": 5956,
+   "collections": [
+    {
+     "kind": "minor",
+     "ms": 8.718,
+     "atMs": 2978,
+     "heapBeforeBytes": 8819044,
+     "heapAfterBytes": 7836168,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "major",
+     "ms": 9.193,
+     "atMs": 4079,
+     "heapBeforeBytes": 8902468,
+     "heapAfterBytes": 7668784,
+     "reason": "finalize incremental marking via stack guard"
+    },
+    {
+     "kind": "minor",
+     "ms": 2.148,
+     "atMs": 4092,
+     "heapBeforeBytes": 8741104,
+     "heapAfterBytes": 7749656,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 1.131,
+     "atMs": 4110,
+     "heapBeforeBytes": 8761524,
+     "heapAfterBytes": 7785480,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.813,
+     "atMs": 4118,
+     "heapBeforeBytes": 8893604,
+     "heapAfterBytes": 7957268,
+     "reason": "allocation failure"
+    }
+   ]
+  },
+  {
+   "commit": "733144d",
+   "block": "B2",
+   "run": 4,
+   "gcMs": 6.66,
+   "scriptMaxMs": 8.12,
+   "longestTaskMs": 49.4,
+   "frames": 189,
+   "windowAMs": 5930,
+   "collections": [
+    {
+     "kind": "minor",
+     "ms": 0.725,
+     "atMs": 4011,
+     "heapBeforeBytes": 9136832,
+     "heapAfterBytes": 7870428,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.756,
+     "atMs": 4019,
+     "heapBeforeBytes": 9190636,
+     "heapAfterBytes": 7965916,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.349,
+     "atMs": 4022,
+     "heapBeforeBytes": 8948916,
+     "heapAfterBytes": 7983580,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "major",
+     "ms": 4.83,
+     "atMs": 4072,
+     "heapBeforeBytes": 9997980,
+     "heapAfterBytes": 8481316,
+     "reason": "finalize incremental marking via task"
+    }
+   ]
+  },
+  {
+   "commit": "733144d",
+   "block": "B2",
+   "run": 5,
+   "gcMs": 4.28,
+   "scriptMaxMs": 3.6,
+   "longestTaskMs": 55.7,
+   "frames": 192,
+   "windowAMs": 5987,
+   "collections": [
+    {
+     "kind": "minor",
+     "ms": 0.516,
+     "atMs": 4051,
+     "heapBeforeBytes": 9363476,
+     "heapAfterBytes": 7941376,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.377,
+     "atMs": 4055,
+     "heapBeforeBytes": 9183172,
+     "heapAfterBytes": 8010044,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.136,
+     "atMs": 4057,
+     "heapBeforeBytes": 8997324,
+     "heapAfterBytes": 7998056,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "major",
+     "ms": 3.251,
+     "atMs": 4095,
+     "heapBeforeBytes": 9526692,
+     "heapAfterBytes": 8720728,
+     "reason": "finalize incremental marking via task"
+    }
+   ]
+  },
+  {
+   "commit": "733144d",
+   "block": "B2",
+   "run": 6,
+   "gcMs": 4.59,
+   "scriptMaxMs": 3.39,
+   "longestTaskMs": 20.6,
+   "frames": 267,
+   "windowAMs": 5996,
+   "collections": [
+    {
+     "kind": "minor",
+     "ms": 1.188,
+     "atMs": 1559,
+     "heapBeforeBytes": 8562864,
+     "heapAfterBytes": 7786204,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.328,
+     "atMs": 4047,
+     "heapBeforeBytes": 9405900,
+     "heapAfterBytes": 7983952,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "minor",
+     "ms": 0.273,
+     "atMs": 4048,
+     "heapBeforeBytes": 8945856,
+     "heapAfterBytes": 8017944,
+     "reason": "allocation failure"
+    },
+    {
+     "kind": "major",
+     "ms": 2.798,
+     "atMs": 4086,
+     "heapBeforeBytes": 10673952,
+     "heapAfterBytes": 8794560,
+     "reason": "finalize incremental marking via task"
+    }
+   ]
+  }
+ ]
+}
