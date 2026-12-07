@@ -27,11 +27,12 @@ import {
 } from 'three';
 import { CLUSTERS_WAVES, EYE, PARAM_BOUNDS, WALL, type Aim, type Target } from '../sim';
 import { theme } from '../theme';
-import { LOW, PILLAR, sceneryGeometries } from './blocks';
+import { LOW, PILLAR } from './blocks';
 import { deltaE2000 } from './colour';
 import { DETAIL_LEVELS, edgeStretch, heightSegments, projectedRadiusPx, sphereDetail } from './detail';
 import { THEMES, type ResolvedDisplay } from './display';
 import { createGpuTimer } from './gpuTimer';
+import { sceneryGeometries } from './scenery';
 import { POP_POOL, PopTimes, popOpacity, popScale } from './pop';
 import { aspectOf, renderSize } from './view';
 
