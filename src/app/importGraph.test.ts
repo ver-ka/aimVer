@@ -65,9 +65,32 @@ describe('static imports', () => {
   });
 });
 
+/** Every page, layout and not-found file under `dir` (paths from the repo root). */
+function routeFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
+    const rel = `${dir}/${e.name}`;
+    if (e.isDirectory()) out.push(...routeFiles(rel));
+    else if (/^(page|layout|not-found)\.tsx$/.test(e.name)) out.push(rel);
+  }
+  return out;
+}
+
+/** The pages that load the arena, so three: the play page, and the dev still page (never in a production build). */
+const ARENA_ENTRIES = (f: string): boolean => f.startsWith('src/app/play/[drill]/') || f.startsWith('src/app/dev/');
+
 describe('three.js loads only with the arena', () => {
   it('the root layout and the settings page reach three by no static import', () => {
     for (const entry of ['src/app/layout.tsx', 'src/app/settings/page.tsx']) {
+      expect(chainsToThree(entry), `${entry} reaches three:\n`).toEqual([]);
+    }
+  });
+
+  it('no page, layout or not-found under src/app reaches three, except the play page and dev/', () => {
+    const files = routeFiles('src/app');
+    // the walk sees the pages it is meant to guard
+    expect(files).toEqual(expect.arrayContaining(['src/app/layout.tsx', 'src/app/check/page.tsx', 'src/app/finder/page.tsx']));
+    for (const entry of files.filter((f) => !ARENA_ENTRIES(f))) {
       expect(chainsToThree(entry), `${entry} reaches three:\n`).toEqual([]);
     }
   });

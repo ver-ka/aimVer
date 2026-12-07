@@ -585,9 +585,15 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}, o
     writeTargets();
   };
 
+  // What the browser granted: read when the arena is made and when a lost context is restored, not per call
+  // (getContextAttributes answers a new object each time, and the debug overlay asks four times a second).
+  const grantedDesync = (): boolean => (renderer.getContext() as WebGL2RenderingContext).getContextAttributes()?.desynchronized === true;
+  let granted = grantedDesync();
+
   // A lost and restored context comes back blank: the next render must draw, even in a pause.
   const onRestored = (): void => {
     dirty = true;
+    granted = grantedDesync();
   };
   canvas.addEventListener?.('webglcontextrestored', onRestored);
 
@@ -714,9 +720,7 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}, o
     gpuMs(now) {
       return gpuTimer ? gpuTimer.read(now) : null;
     },
-    desynchronized() {
-      return (renderer.getContext() as WebGL2RenderingContext).getContextAttributes()?.desynchronized === true;
-    },
+    desynchronized: () => granted,
     dispose() {
       canvas.removeEventListener?.('webglcontextrestored', onRestored);
       gpuTimer?.dispose();

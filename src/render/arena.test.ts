@@ -43,6 +43,8 @@ vi.mock('three', async (importOriginal) => {
     static ext: unknown = null;
     /** What `getContext().getContextAttributes()` answers: what the browser granted. */
     static attrs: { desynchronized?: boolean } | null = {};
+    /** How many times `getContextAttributes` was called. */
+    static attrCalls = 0;
     begun = 0;
     ended = 0;
     private scissor = false;
@@ -87,7 +89,7 @@ vi.mock('three', async (importOriginal) => {
         endQuery: () => this.ended++,
         getQueryParameter: () => false,
         getParameter: () => false,
-        getContextAttributes: () => FakeRenderer.attrs,
+        getContextAttributes: () => (FakeRenderer.attrCalls++, FakeRenderer.attrs),
       };
     }
     setPixelRatio(): void {}
@@ -96,7 +98,7 @@ vi.mock('three', async (importOriginal) => {
     }
     dispose(): void {}
   }
-  return { ...three, WebGLRenderer: FakeRenderer, __compiled: FakeRenderer.compiled, __sizes: FakeRenderer.sizes, __warmDraws: FakeRenderer.warmDraws, __renderer: () => FakeRenderer.last, __scene: () => FakeRenderer.scene, __camera: () => FakeRenderer.camera, __setExt: (e: unknown) => (FakeRenderer.ext = e), __setAttrs: (a: { desynchronized?: boolean } | null) => (FakeRenderer.attrs = a) };
+  return { ...three, WebGLRenderer: FakeRenderer, __compiled: FakeRenderer.compiled, __sizes: FakeRenderer.sizes, __warmDraws: FakeRenderer.warmDraws, __renderer: () => FakeRenderer.last, __scene: () => FakeRenderer.scene, __camera: () => FakeRenderer.camera, __setExt: (e: unknown) => (FakeRenderer.ext = e), __setAttrs: (a: { desynchronized?: boolean } | null) => (FakeRenderer.attrs = a), __attrCalls: () => FakeRenderer.attrCalls };
 });
 
 function display(map: Partial<DisplaySettings['map']>): ReturnType<typeof resolveDisplay> {
@@ -832,12 +834,27 @@ describe('lowLatencyContext', () => {
   it('desynchronized() reports what the context was granted, not what was asked', async () => {
     const three = (await import('three')) as unknown as { __setAttrs: (a: { desynchronized?: boolean } | null) => void };
     const canvas = { getContext: () => null, clientWidth: 1280, clientHeight: 720, addEventListener() {}, removeEventListener() {} } as unknown as HTMLCanvasElement;
-    const a = createArena(canvas, {}, { lowLatency: true });
     try {
       for (const [granted, want] of [[{ desynchronized: true }, true], [{ desynchronized: false }, false], [{}, false], [null, false]] as const) {
         three.__setAttrs(granted);
+        // asked for on, granted whatever the context says
+        const a = createArena(canvas, {}, { lowLatency: true });
         expect(a.desynchronized()).toBe(want);
       }
+    } finally {
+      three.__setAttrs({});
+    }
+  });
+
+  it('desynchronized() reads the granted value once, not on every call', async () => {
+    const three = (await import('three')) as unknown as { __setAttrs: (a: { desynchronized?: boolean } | null) => void; __attrCalls: () => number };
+    const canvas = { getContext: () => null, clientWidth: 1280, clientHeight: 720, addEventListener() {}, removeEventListener() {} } as unknown as HTMLCanvasElement;
+    three.__setAttrs({ desynchronized: true });
+    try {
+      const a = createArena(canvas, {}, { lowLatency: true });
+      const after = three.__attrCalls();
+      for (let i = 0; i < 20; i++) expect(a.desynchronized()).toBe(true);
+      expect(three.__attrCalls()).toBe(after);
     } finally {
       three.__setAttrs({});
     }

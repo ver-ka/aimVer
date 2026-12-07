@@ -457,6 +457,26 @@ describe('LogPool', () => {
     expect([log.n, log.t[0], log.dx[0]]).toEqual([1, 2, 5]);
   });
 
+  it('finish after release throws, and does not read arrays another writer now holds', () => {
+    const pool = seededPool(1024);
+    const w = new LogWriter(cfg, 1024, pool);
+    w.move(1, 1, 1);
+    w.release();
+    const next = new LogWriter(cfg, 1024, pool);
+    next.move(2, 5, 5);
+    expect(() => w.finish()).toThrow(/after release/);
+    const log = next.finish();
+    expect([log.n, log.t[0], log.dx[0]]).toEqual([1, 2, 5]);
+  });
+
+  it('release after finish still returns the same log from finish', () => {
+    const w = new LogWriter(cfg, 1024, seededPool(1024));
+    w.move(1, 1, 1);
+    const log = w.finish();
+    w.release();
+    expect(w.finish()).toBe(log);
+  });
+
   it('the pool keeps the largest set it is given', () => {
     const pool = new LogPool();
     const big = { t: new Float64Array(100), dx: new Int32Array(100), dy: new Int32Array(100), kind: new Uint8Array(100) };

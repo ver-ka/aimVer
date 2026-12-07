@@ -296,10 +296,11 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 /*
  * The fps counter, bottom right in the HUD's halo and colour. A fixed box with tabular figures, so a
  * new number moves nothing and lays nothing out; empty (and so invisible) unless the setting is on and
- * a run is live. Above the raw input notice where both show.
+ * a run is live. Above the raw input notice where both show. Containment is layout, size and style, not
+ * strict: paint containment would clip the text-shadow halo at the box's edge.
  */
 .fps-counter {
-  position: fixed; bottom: 14px; right: 20px; width: 9ch; text-align: right; contain: strict;
+  position: fixed; bottom: 14px; right: 20px; width: 9ch; text-align: right; contain: layout size style;
   height: 1.3em; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--hud-word, var(--dim)); pointer-events: none;
 }
 .raw-notice ~ .fps-counter { bottom: 34px; }

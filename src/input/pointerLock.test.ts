@@ -574,20 +574,67 @@ describe('createPointerLockInput', () => {
       input.dispose();
     });
 
-    it('lock() called twice, or while locked, never doubles the listeners', async () => {
+    it('lock() called twice, or while locked, adds the listeners once', async () => {
       const input = createPointerLockInput();
       const { log, sink } = recorder();
       input.setSink(sink);
       const a = pendingLock(input);
+      const afterFirst = w.adds(); // the relay (2) and the pointer pair (2)
       const b = pendingLock(input);
-      expect(w.moves()).toBe(1);
-      expect(w.downs()).toBe(1);
       a.grant();
-      await Promise.all([a.result, b.result].map((r) => Promise.race([r, Promise.resolve(null)])));
+      await a.result;
+      b.grant();
+      await b.result;
       await grant(input);
+      // The DOM would ignore a repeated add of the same function, so count the calls: the guard makes none.
+      expect(w.adds()).toBe(afterFirst);
       expect(w.moves()).toBe(1);
       document.dispatchEvent(pointer('pointermove', { ts: 1, dx: 3 }));
       expect(log).toEqual(['m 1 3 0']);
+      input.dispose();
+    });
+
+    it('a lock change to the element this source locked attaches the listeners again after a detach', async () => {
+      const input = createPointerLockInput();
+      input.setSink(recorder().sink);
+      await grant(input);
+      input.unlock(); // detaches; the stubbed exitPointerLock leaves the lock held
+      expect(w.moves()).toBe(0);
+      lockChange(); // the browser reports the lock, which is still on our element
+      expect([w.moves(), w.downs()]).toEqual([1, 1]);
+      input.dispose();
+    });
+
+    it('a lock granted after the page was hidden attaches the listeners again', async () => {
+      const input = createPointerLockInput();
+      input.setSink(recorder().sink);
+      const p = pendingLock(input);
+      expect(w.moves()).toBe(1);
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(w.moves()).toBe(0);
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+      p.grant(); // no lock change event: the granted request itself brings them back
+      expect((await p.result).locked).toBe(true);
+      expect([w.moves(), w.downs()]).toEqual([1, 1]);
+      input.dispose();
+    });
+
+    it('a refused lock() while the first lock is still held keeps the listeners', async () => {
+      const input = createPointerLockInput();
+      const el = document.createElement('div');
+      let calls = 0;
+      (el as unknown as { requestPointerLock: () => Promise<void> }).requestPointerLock = () => {
+        calls++;
+        if (calls > 1) return Promise.reject(Object.assign(new Error('refused'), { name: 'SecurityError' }));
+        lockEl = el;
+        return Promise.resolve();
+      };
+      expect((await input.lock(el)).locked).toBe(true);
+      expect(w.moves()).toBe(1);
+      expect((await input.lock(el)).locked).toBe(false); // refused, the first lock still stands
+      expect(lockEl).toBe(el);
+      expect([w.moves(), w.downs()]).toEqual([1, 1]);
       input.dispose();
     });
 

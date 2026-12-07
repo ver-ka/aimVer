@@ -110,9 +110,10 @@ export class LogWriter<C extends object = RunConfig> {
     this.push(t, 0, 0, 1);
   }
 
-  /** Copies the used part, then gives the arrays back to the pool. Later calls return the same log. */
+  /** Copies the used part, then gives the arrays back to the pool. Later calls return the same log. Throws after `release()`: the arrays may be lent to another writer by then. */
   finish(): RunLog<C> {
     if (this.done) return this.done;
+    if (this.closed) throw new Error('LogWriter.finish() after release(): the arrays were given back');
     const n = this.n;
     const log: RunLog<C> = {
       cfg: this.cfg,

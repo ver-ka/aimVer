@@ -846,7 +846,7 @@ test('the debug overlay: dashes before a run, the run\'s numbers after it', asyn
     expect(at('dropped')).toMatch(/^\d+$/);
   }).toPass();
   expect((await rows()).labels).toEqual(LABELS);
-  // Headless Chromium has no timer extension: the gpu row stays a dash.
+  // The gpu row is a dash here: nothing renders once a run has ended, so no timer query completes (on any GPU, and headless Chromium has no timer extension besides).
   expect((await rows()).values[LABELS.indexOf('gpu ms')]).toBe(DASH);
   // desync is a word, on or off (off by default)
   expect((await rows()).values[LABELS.indexOf('desync')]).toBe('off');
@@ -883,7 +883,7 @@ for (const lowLatency of [false, true]) {
     });
     await expect(page.getByTestId('result')).toBeVisible();
     // the request is what the setting says; the row is what the context reports
-    const asked = await page.evaluate(() => (window as unknown as { __asked: { desynchronized?: boolean }[] }).__asked);
+    const asked = await page.evaluate(() => (window as unknown as { __asked: ({ desynchronized?: boolean } | undefined)[] }).__asked.filter((a) => a !== undefined));
     // (React may make the arena twice in development: every ask says the same)
     expect(asked.length).toBeGreaterThan(0);
     expect(asked.every((a) => a.desynchronized === lowLatency)).toBe(true);
