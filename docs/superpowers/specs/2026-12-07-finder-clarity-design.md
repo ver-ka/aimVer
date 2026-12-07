@@ -1,0 +1,98 @@
+# Sens finder clarity: design
+
+Date: 2026-12-07. Branch: `overhaul`.
+
+## Intent
+
+The owner, 2026-12-07: "can you make sure the sens finder works and if it does work can you make it easier to understand because right now i dont understand what … flat sens means and the it changes the number to match what ever sens im currently using i dont know if im doing it wrong or the code is broken". Testers said the same on 2026-12-06: "what's the point of the 360 at the start, and of 'no match' and 'skip'? Get rid of them: either you have to do it, or it's gone."
+
+**It works.** Its 226 unit tests pass, and a simulation of the seven player profiles (16 players each, five sessions in a row, 2026-12-07) behaves as designed:
+
+- A first session ends `flat` for 70 to 90% of players, including players whose sens is far from their best, and about half of those say `keep` with the player's own number.
+- By the fourth and fifth session it names a best sens for 70 to 85% of players who have one; where it does, the value is inside the as-good-as-best band for most.
+- For a player already near their best, or whose aim barely depends on sens (the `pro` and `largePad` profiles), `flat` with `keep` stays the answer, and it is the true one.
+
+So the owner's result was the normal first result. The screen says `flat`, `keep 34.0`, `80%` and `pooled 1`, which reads as "the tool copied my setting". The fault is the words.
+
+## Goals
+
+- A player who has never read about the finder understands, from the result screen alone: what it concluded, what to do with it, and how much more playing would sharpen it.
+- A first-session `flat` reads as "not enough data yet", not as a verdict and not as a bug.
+- The turn check says what to do and why, and has no `skip`.
+
+## Non-goals
+
+- Any change to the measurement, the fit, the states, the pooling or `FINDER_RULES`. The numbers shown are the same numbers.
+- Paragraphs, tooltips or a help page. The rule stays "short labels", relaxed here to short plain phrases with no ending punctuation, which the enforced copy checks (`noSentences`, `labelCaseOk`) already allow.
+- Changes to `/check` (the standalone turn check page).
+
+## Anti-goals
+
+- Promising what the finder cannot deliver ("your perfect sens"). The wording keeps the range and says "about".
+- A phrase that claims a cause the finder did not measure.
+- Any stored finder data changing shape.
+
+## Approach
+
+Three ways were considered. **A (picked):** replace each state word with a plain headline, a value line that says what to do, one reason phrase and a progress line, all derived from the same result the screen already has. B: keep the words and add a `?` that opens explanations; the confusing words stay the first thing read. C: a guided walkthrough before the first session; it explains before the confusion happens but not at the moment the player is looking at `flat`. A small part of B is kept for the table of scores only.
+
+## Design
+
+One constant: `ENOUGH_SESSIONS = 4` (`src/finder/view.ts`), the number of pooled sessions after which a `flat` result is read as "no real difference" and before which as "not enough yet". It comes from the simulation above.
+
+Below, `n` is the number of sessions pooled into the result, and values are examples.
+
+### The result screen (`FinderResult`)
+
+| result | headline (`h1`) | value line | reason phrase | progress line |
+|---|---|---|---|---|
+| found | `best sens found` | `41.2` `cm/360`, then the in-game value | `scored best across n sessions` (`scored best in 1 session` for one) | none |
+| flat, keep, n < 4 | `no clear best yet` | `keep 34.0` | `the sens values tested scored about the same so far` | `session n of about 4` |
+| flat, nearest, n < 4 | `no clear best yet` | `try 38.5` | `your sens is outside the range that scored best so far` | `session n of about 4` |
+| flat, keep, n ≥ 4 | `no clear difference` | `keep 34.0` | `any sens in this range scores about the same for you` | none |
+| flat, nearest, n ≥ 4 | `no clear difference` | `try 38.5` | `your sens is just outside the range that scores best for you` | none |
+| edge, slower | `your best is slower` | `slower than 52.0` | `the slowest sens tested scored best` | `the next session tests slower sens` |
+| edge, faster | `your best is faster` | `faster than 22.0` | `the fastest sens tested scored best` | `the next session tests faster sens` |
+
+- The word before the value changes from `nearest` to `try`; `keep` stays. The edge value drops the `>`/`<` signs for the words.
+- The range's `80%` becomes the label `likely range` before the two numbers (the in-game range gets the same label once, not twice).
+- `pooled n` becomes `n sessions` (`1 session`).
+- With no game set, where the in-game value would be: a link `set your game for in-game sens` to the sens settings tab.
+- Buttons: `use` becomes `use this sens`; `in use` stays; `new session` becomes `next session`; `back` and `reset` stay.
+- The score table gets a caption `scores by sens`, the best column gets the word `best` above its mark, and a button `what these mean` shows or hides four lines: `throughput` `speed and accuracy together · higher is better`; `corrections` `extra adjustments before the click · lower is better`; `overshoot` `flicks that went past the target · lower is better`; `click` `crosshair speed at the click · lower is steadier`.
+
+### The dashboard (`FinderDashboard`)
+
+- The `estimate` label and the state chip are replaced by the same headline as the result screen (as the label above the big number), and under the number the same progress line where there is one. The big number carries the same word (`keep`, `try`, `slower than`, `faster than`) or none (found).
+- `80%` becomes `likely range`, `pooled` becomes `sessions`, `use` becomes `use this sens`, `new session` becomes `start session` when there are no sessions and `next session` otherwise.
+- With no sessions yet, in place of the empty estimate: three numbered lines. `1` `a 5 minute test at 5 hidden sens values`; `2` `the sens changes between rounds on purpose`; `3` `about 4 sessions to find your best sens`.
+- The history table's `result` column: `best found`, `no clear best`, `slower`, `faster`.
+
+### The turn check
+
+It stays, because a wrong dpi or cm/360 in settings makes every in-game number the finder gives wrong, and it becomes required: `skip` is removed (the `S` key, the paused screen's button, the flow's skip path and its stored outcome if nothing else reads it).
+
+- Above the `turned` and `goal` readout, one instruction line: `move the mouse 34.0 cm · you should turn once`, with the player's cm/360.
+- Keys: `enter` `it matches`; `N` `it does not`.
+- Paused screen: heading `turn check`; buttons `it matches`, `it does not`, `quit`.
+- After "it does not": heading `fix your setup`, one line `the turn did not match so your dpi or cm/360 is off`, links `sens settings` and `mouse settings`, `back`.
+
+### Where the words live
+
+`src/finder/view.ts` is the text model the screens and tests share; the headline, value word, reason and progress line are produced there from the result and the session count, with unit tests for every row of the table above. The components print what the model gives.
+
+## Calls made (the controller's; the owner can change any)
+
+1. Short plain phrases, lowercase, no ending punctuation, are allowed on the finder. Everywhere else the labels-only rule is unchanged.
+2. "About 4" sessions as the point where `flat` stops meaning "not enough yet".
+3. The turn check stays and is required; `skip` goes.
+4. The exact wording in the tables above.
+
+## How success is judged
+
+- Unit tests for the text model; the finder's three browser specs updated and passing; type check, lint, vitest, build.
+- Screenshots of the dashboard (empty, and with a first-session `flat`), each result state, and the turn check, sent to the owner.
+
+## As built
+
+(Written when the work is finished.)
