@@ -29,7 +29,9 @@ function listUsable(list: PointerEventLike[], parent: PointerEventLike): boolean
 
 export function createPointerLockInput(now: () => number = () => performance.now()): InputSource {
   let sink: InputSink | null = null;
-  let attached = false;
+  let pointerAttached = false;
+  let relayAttached = false;
+  let pendingLocks = 0;
   let disposed = false;
   let rawKnown: boolean | null = null;
   let lockedEl: Element | null = null;
@@ -75,31 +77,51 @@ export function createPointerLockInput(now: () => number = () => performance.now
   const fireLost = (): void => {
     for (const cb of [...lostCallbacks]) cb();
   };
+  // The pointer listeners go first, so a callback that asks for a new lock gets its listeners back.
   const onLockChange = (): void => {
-    if (!document.pointerLockElement) fireLost();
+    if (!document.pointerLockElement) {
+      // With a lock() pending this is the old lock's event, arriving late: the new lock is on its way.
+      if (pendingLocks === 0) detachPointer();
+      fireLost();
+    } else if (lockHeld()) {
+      attachPointer();
+    }
   };
   const onVisibility = (): void => {
     if (document.visibilityState !== 'hidden') return;
+    detachPointer();
     // Not every browser releases the lock for a hidden page; do not leave the mouse captured.
     if (document.pointerLockElement) document.exitPointerLock();
     fireLost();
   };
 
-  function attach(): void {
-    if (attached || disposed) return;
-    attached = true;
+  /** The move and click listeners: on while a lock is asked for or held, off otherwise. */
+  function attachPointer(): void {
+    if (pointerAttached || disposed) return;
+    pointerAttached = true;
     eventName = 'onpointerrawupdate' in window ? 'pointerrawupdate' : 'pointermove';
     document.addEventListener(eventName, onMove);
     document.addEventListener('pointerdown', onDown);
+  }
+
+  function detachPointer(): void {
+    if (!pointerAttached) return;
+    pointerAttached = false;
+    document.removeEventListener(eventName, onMove);
+    document.removeEventListener('pointerdown', onDown);
+  }
+
+  /** The lock change and visibility listeners: from the first need until dispose. */
+  function attachRelay(): void {
+    if (relayAttached || disposed) return;
+    relayAttached = true;
     document.addEventListener('pointerlockchange', onLockChange);
     document.addEventListener('visibilitychange', onVisibility);
   }
 
-  function detach(): void {
-    if (!attached) return;
-    attached = false;
-    document.removeEventListener(eventName, onMove);
-    document.removeEventListener('pointerdown', onDown);
+  function detachRelay(): void {
+    if (!relayAttached) return;
+    relayAttached = false;
     document.removeEventListener('pointerlockchange', onLockChange);
     document.removeEventListener('visibilitychange', onVisibility);
   }
@@ -139,6 +161,28 @@ export function createPointerLockInput(now: () => number = () => performance.now
     });
   }
 
+  /** The request itself: raw first, then without options where the platform lacks it. */
+  async function requestLock(el: HTMLElement): Promise<LockResult> {
+    try {
+      const r = await request(el, { unadjustedMovement: true });
+      rawKnown = r.promised;
+      return { locked: r.locked, raw: r.promised && r.locked };
+    } catch (err) {
+      // Only NotSupportedError means the platform lacks unadjusted movement. Anything else
+      // (e.g. the transient SecurityError right after Esc) fails this attempt and is not remembered.
+      if ((err as { name?: string } | null)?.name !== 'NotSupportedError') {
+        return { locked: false, raw: false };
+      }
+      rawKnown = false;
+    }
+    try {
+      const r = await request(el);
+      return { locked: r.locked, raw: false };
+    } catch {
+      return { locked: false, raw: false };
+    }
+  }
+
   function prune(): void {
     const cutoff = now() - 1000;
     while (count > 0 && ring[tail] <= cutoff) {
@@ -155,39 +199,33 @@ export function createPointerLockInput(now: () => number = () => performance.now
     },
 
     async lock(el: HTMLElement): Promise<LockResult> {
-      attach();
+      attachRelay();
+      attachPointer();
       lockedEl = el;
+      pendingLocks++;
+      let result: LockResult;
       try {
-        const r = await request(el, { unadjustedMovement: true });
-        rawKnown = r.promised;
-        return { locked: r.locked, raw: r.promised && r.locked };
-      } catch (err) {
-        // Only NotSupportedError means the platform lacks unadjusted movement. Anything else
-        // (e.g. the transient SecurityError right after Esc) fails this attempt and is not remembered.
-        if ((err as { name?: string } | null)?.name !== 'NotSupportedError') {
-          return { locked: false, raw: false };
-        }
-        rawKnown = false;
+        result = await requestLock(el);
+      } finally {
+        pendingLocks--;
       }
-      try {
-        const r = await request(el);
-        return { locked: r.locked, raw: false };
-      } catch {
-        return { locked: false, raw: false };
-      }
+      if (result.locked) attachPointer();
+      else if (pendingLocks === 0 && !lockHeld()) detachPointer(); // refused
+      return result;
     },
 
     unlock(): void {
+      detachPointer();
       if (typeof document !== 'undefined') document.exitPointerLock();
     },
 
     setSink(s: InputSink | null): void {
       sink = s;
-      if (s !== null) attach();
+      if (s !== null) attachRelay();
     },
 
     onLockLost(cb: () => void): () => void {
-      attach();
+      attachRelay();
       lostCallbacks.add(cb);
       return () => {
         lostCallbacks.delete(cb);
@@ -201,7 +239,8 @@ export function createPointerLockInput(now: () => number = () => performance.now
 
     dispose(): void {
       disposed = true;
-      detach();
+      detachPointer();
+      detachRelay();
       cancelPending?.();
       sink = null;
       lockedEl = null;

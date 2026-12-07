@@ -319,6 +319,340 @@ describe('createPointerLockInput', () => {
     input.dispose();
   });
 
+  describe('listeners follow the lock', () => {
+    // Net listeners on the document per event type, counted through add and remove.
+    function watch() {
+      const live = new Map<string, Set<unknown>>();
+      const add = document.addEventListener.bind(document);
+      const rem = document.removeEventListener.bind(document);
+      let adds = 0;
+      const a = vi.spyOn(document, 'addEventListener').mockImplementation((t: string, h: EventListenerOrEventListenerObject, o?: boolean | AddEventListenerOptions) => {
+        adds++;
+        if (!live.has(t)) live.set(t, new Set());
+        live.get(t)!.add(h);
+        add(t, h, o);
+      });
+      const r = vi.spyOn(document, 'removeEventListener').mockImplementation((t: string, h: EventListenerOrEventListenerObject, o?: boolean | EventListenerOptions) => {
+        live.get(t)?.delete(h);
+        rem(t, h, o);
+      });
+      return {
+        n: (t: string) => live.get(t)?.size ?? 0,
+        moves: () => (live.get('pointermove')?.size ?? 0) + (live.get('pointerrawupdate')?.size ?? 0),
+        downs: () => live.get('pointerdown')?.size ?? 0,
+        adds: () => adds,
+        restore: () => {
+          a.mockRestore();
+          r.mockRestore();
+        },
+      };
+    }
+    let w: ReturnType<typeof watch>;
+    beforeEach(() => {
+      w = watch();
+    });
+    afterEach(() => {
+      w.restore();
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    });
+
+    function pendingLock(input: InputSource) {
+      const el = document.createElement('div');
+      let grantLock: () => void = () => {};
+      let refuse: (e: unknown) => void = () => {};
+      (el as unknown as { requestPointerLock: () => Promise<void> }).requestPointerLock = () =>
+        new Promise<void>((resolve, reject) => {
+          grantLock = () => {
+            lockEl = el;
+            resolve();
+          };
+          refuse = reject;
+        });
+      const result = input.lock(el);
+      return { el, result, grant: () => grantLock(), refuse: (e: unknown) => refuse(e) };
+    }
+    const lockChange = () => document.dispatchEvent(new Event('pointerlockchange'));
+
+    it('no move listener before the first lock', () => {
+      const input = createPointerLockInput();
+      input.setSink(recorder().sink);
+      input.onLockLost(() => {});
+      expect(w.moves()).toBe(0);
+      expect(w.downs()).toBe(0);
+      expect(w.n('pointerlockchange')).toBe(1);
+      expect(w.n('visibilitychange')).toBe(1);
+      input.dispose();
+    });
+
+    it('the move listener goes when the lock does, and returns with the next lock', async () => {
+      const input = createPointerLockInput();
+      const { log, sink } = recorder();
+      input.setSink(sink);
+      await grant(input);
+      expect([w.moves(), w.downs()]).toEqual([1, 1]);
+      lockEl = null; // Escape
+      lockChange();
+      expect([w.moves(), w.downs()]).toEqual([0, 0]);
+      expect(w.n('pointerlockchange')).toBe(1);
+      document.dispatchEvent(pointer('pointermove', { ts: 1, dx: 5 }));
+      expect(log).toEqual([]);
+      await grant(input); // clicking back in
+      expect([w.moves(), w.downs()]).toEqual([1, 1]);
+      document.dispatchEvent(pointer('pointermove', { ts: 2, dx: 7 }));
+      document.dispatchEvent(pointer('pointerdown', { ts: 3, button: 0 }));
+      expect(log).toEqual(['m 2 7 0', 'd 3']);
+      input.dispose();
+    });
+
+    it('a lock change to none while a lock() is pending leaves the move listener attached', async () => {
+      const input = createPointerLockInput();
+      const { log, sink } = recorder();
+      input.setSink(sink);
+      await grant(input);
+      lockEl = null; // Escape; the old lock's event is queued
+      const p = pendingLock(input); // the click back in
+      expect(w.moves()).toBe(1);
+      lockChange(); // the stale event from the old lock arrives
+      expect(w.moves()).toBe(1);
+      expect(w.downs()).toBe(1);
+      p.grant();
+      lockChange(); // the new lock lands
+      await p.result;
+      expect(w.moves()).toBe(1);
+      document.dispatchEvent(pointer('pointermove', { ts: 4, dx: 2 }));
+      expect(log).toEqual(['m 4 2 0']);
+      input.dispose();
+    });
+
+    it('onLockLost still fires for a stale lock change while a lock() is pending', async () => {
+      const input = createPointerLockInput();
+      let n = 0;
+      input.onLockLost(() => n++);
+      const p = pendingLock(input);
+      lockChange();
+      expect(n).toBe(1);
+      p.grant();
+      await p.result;
+      input.dispose();
+    });
+
+    it('a move or click between lock() and the grant is dropped, then delivered once the lock lands', async () => {
+      const input = createPointerLockInput();
+      const { log, sink } = recorder();
+      input.setSink(sink);
+      const p = pendingLock(input);
+      expect(w.moves()).toBe(1);
+      document.dispatchEvent(pointer('pointermove', { ts: 1, dx: 9 }));
+      document.dispatchEvent(pointer('pointerdown', { ts: 2, button: 0 }));
+      expect(log).toEqual([]);
+      p.grant();
+      lockChange();
+      document.dispatchEvent(pointer('pointermove', { ts: 3, dx: 1 }));
+      document.dispatchEvent(pointer('pointerdown', { ts: 4, button: 0 }));
+      await p.result;
+      expect(log).toEqual(['m 3 1 0', 'd 4']);
+      expect(w.moves()).toBe(1);
+      input.dispose();
+    });
+
+    it('the click that asks for the lock has its own mouse down dropped, as before', () => {
+      const input = createPointerLockInput();
+      const { log, sink } = recorder();
+      input.setSink(sink);
+      const el = document.createElement('div');
+      stubLock(el, async () => {});
+      document.addEventListener('pointerdown', () => void input.lock(el), { once: true });
+      document.dispatchEvent(pointer('pointerdown', { ts: 1, button: 0 }));
+      expect(log).toEqual([]);
+      expect(w.moves()).toBe(1);
+      input.dispose();
+    });
+
+    it('a refused lock removes the move listener, and the next click puts it back', async () => {
+      const input = createPointerLockInput();
+      const { log, sink } = recorder();
+      input.setSink(sink);
+      const p = pendingLock(input);
+      p.refuse(new DOMException('too soon', 'SecurityError'));
+      expect(await p.result).toEqual({ locked: false, raw: false });
+      expect([w.moves(), w.downs()]).toEqual([0, 0]);
+      expect(w.n('pointerlockchange')).toBe(1);
+      await grant(input);
+      expect(w.moves()).toBe(1);
+      document.dispatchEvent(pointer('pointermove', { ts: 1, dx: 4 }));
+      expect(log).toEqual(['m 1 4 0']);
+      input.dispose();
+    });
+
+    it('a refusal on the no-promise path (pointerlockerror) also removes it', async () => {
+      const input = createPointerLockInput();
+      const el = document.createElement('div');
+      (el as unknown as { requestPointerLock: () => void }).requestPointerLock = () => {};
+      const p = input.lock(el);
+      expect(w.moves()).toBe(1);
+      document.dispatchEvent(new Event('pointerlockerror'));
+      expect((await p).locked).toBe(false);
+      expect(w.moves()).toBe(0);
+      input.dispose();
+    });
+
+    it('a refusal while a newer lock() is pending leaves the listener for that one', async () => {
+      const input = createPointerLockInput();
+      const first = pendingLock(input);
+      const second = pendingLock(input);
+      first.refuse(new DOMException('no', 'SecurityError'));
+      await first.result;
+      expect(w.moves()).toBe(1);
+      second.grant();
+      await second.result;
+      expect(w.moves()).toBe(1);
+      input.dispose();
+    });
+
+    it('the raw fallback keeps one listener through both requests', async () => {
+      const input = createPointerLockInput();
+      const { log, sink } = recorder();
+      input.setSink(sink);
+      const el = document.createElement('div');
+      stubLock(el, async (o) => {
+        expect(w.moves()).toBe(1);
+        if (o) throw new DOMException('no', 'NotSupportedError');
+        lockEl = el;
+      });
+      expect(await input.lock(el)).toEqual({ locked: true, raw: false });
+      expect(w.moves()).toBe(1);
+      document.dispatchEvent(pointer('pointermove', { ts: 1, dx: 2 }));
+      expect(log).toEqual(['m 1 2 0']);
+      input.dispose();
+    });
+
+    it('unlock() removes the move listener, and is harmless when nothing is locked', async () => {
+      const input = createPointerLockInput();
+      input.unlock();
+      expect(w.moves()).toBe(0);
+      await grant(input);
+      expect(w.moves()).toBe(1);
+      input.unlock();
+      expect([w.moves(), w.downs()]).toEqual([0, 0]);
+      input.unlock();
+      expect(w.moves()).toBe(0);
+      input.dispose();
+    });
+
+    it('hiding the page removes the move listener; the lock change listener stays', async () => {
+      const input = createPointerLockInput();
+      let lost = 0;
+      input.onLockLost(() => lost++);
+      await grant(input);
+      expect(w.moves()).toBe(1);
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect([w.moves(), w.downs()]).toEqual([0, 0]);
+      expect(w.n('pointerlockchange')).toBe(1);
+      expect(w.n('visibilitychange')).toBe(1);
+      expect(lost).toBe(1);
+      // Shown again: no lock was kept, so no listener comes back until the next lock.
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(w.moves()).toBe(0);
+      await grant(input);
+      expect(w.moves()).toBe(1);
+      input.dispose();
+    });
+
+    it('onLockLost still fires after the pointer listeners are gone', async () => {
+      const input = createPointerLockInput();
+      let lost = 0;
+      input.onLockLost(() => lost++);
+      await grant(input);
+      input.unlock();
+      expect(w.moves()).toBe(0);
+      lockEl = null;
+      lockChange();
+      lockChange();
+      expect(lost).toBe(2);
+      input.dispose();
+    });
+
+    it('lock() called twice, or while locked, never doubles the listeners', async () => {
+      const input = createPointerLockInput();
+      const { log, sink } = recorder();
+      input.setSink(sink);
+      const a = pendingLock(input);
+      const b = pendingLock(input);
+      expect(w.moves()).toBe(1);
+      expect(w.downs()).toBe(1);
+      a.grant();
+      await Promise.all([a.result, b.result].map((r) => Promise.race([r, Promise.resolve(null)])));
+      await grant(input);
+      expect(w.moves()).toBe(1);
+      document.dispatchEvent(pointer('pointermove', { ts: 1, dx: 3 }));
+      expect(log).toEqual(['m 1 3 0']);
+      input.dispose();
+    });
+
+    it('two sinks in turn under one lock: each move reaches the current sink once', async () => {
+      const input = createPointerLockInput();
+      const a = recorder();
+      const b = recorder();
+      input.setSink(a.sink);
+      await grant(input);
+      document.dispatchEvent(pointer('pointermove', { ts: 1, dx: 1 }));
+      input.setSink(null);
+      input.setSink(b.sink);
+      expect(w.moves()).toBe(1);
+      document.dispatchEvent(pointer('pointermove', { ts: 2, dx: 2 }));
+      document.dispatchEvent(pointer('pointerdown', { ts: 3, button: 0 }));
+      expect(a.log).toEqual(['m 1 1 0']);
+      expect(b.log).toEqual(['m 2 2 0', 'd 3']);
+      input.dispose();
+    });
+
+    it('two sinks across a lock gap: the second run locks again and is not doubled', async () => {
+      const input = createPointerLockInput();
+      const a = recorder();
+      const b = recorder();
+      input.setSink(a.sink);
+      await grant(input);
+      input.setSink(null);
+      input.unlock();
+      lockEl = null;
+      lockChange();
+      input.setSink(b.sink);
+      expect(w.moves()).toBe(0);
+      await grant(input);
+      expect(w.moves()).toBe(1);
+      document.dispatchEvent(pointer('pointermove', { ts: 5, dx: 1 }));
+      expect(a.log).toEqual([]);
+      expect(b.log).toEqual(['m 5 1 0']);
+      input.dispose();
+    });
+
+    it('dispose removes everything, and a lock that lands afterwards adds nothing', async () => {
+      const input = createPointerLockInput();
+      input.setSink(recorder().sink);
+      input.onLockLost(() => {});
+      const p = pendingLock(input);
+      input.dispose();
+      expect(w.moves() + w.downs() + w.n('pointerlockchange') + w.n('visibilitychange') + w.n('pointerlockerror')).toBe(0);
+      const before = w.adds();
+      p.grant();
+      lockChange();
+      await p.result;
+      expect(w.adds()).toBe(before);
+      expect(w.moves()).toBe(0);
+    });
+
+    it('dispose after a held lock removes everything', async () => {
+      const input = createPointerLockInput();
+      input.setSink(recorder().sink);
+      input.onLockLost(() => {});
+      await grant(input);
+      input.dispose();
+      expect(w.moves() + w.downs() + w.n('pointerlockchange') + w.n('visibilitychange')).toBe(0);
+    });
+  });
+
   describe('measuredHz', () => {
     it('is about 1000 after 1000 moves over one second', async () => {
       let t = 999;
