@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { SCORE_HELP, sessionsLabel, type FinderResultView, type RangeText, type ResultWords, type SensRowView } from '../../finder';
+import { SCORE_HELP, rangeText, sessionsLabel, type FinderResultView, type RangeText, type ResultWords, type SensRowView } from '../../finder';
 import { CHECK_HUD } from '../check/turn';
 import { settingsHref } from '../settings/logic';
 import { DASH } from '../components/dash';
@@ -11,23 +11,11 @@ import { DASH } from '../components/dash';
 // the arena (the dashboard is Dashboard.tsx). Labels and numbers only.
 // Styles: `.fd-*` in ui.css.
 
-/** A range, open ends marked: `<22.1 – 41.3`. */
+/** A range in words (rangeText): `30.1 – 33.5`, `up to 45.9`, `25.2 and up`, `18.7 – 62.0 and beyond`. */
 export function Range({ r, testId }: { r: RangeText; testId?: string }) {
   return (
     <span className="fd-range" data-testid={testId}>
-      {r.low !== '' && (
-        <span data-testid={testId && `${testId}-low`}>
-          {r.lowOpen && <span className="fd-open">&lt;</span>}
-          {r.low}
-        </span>
-      )}
-      {r.low !== '' && r.high !== '' && <span className="fd-dash"> – </span>}
-      {r.high !== '' && (
-        <span data-testid={testId && `${testId}-high`}>
-          {r.highOpen && <span className="fd-open">&gt;</span>}
-          {r.high}
-        </span>
-      )}
+      {rangeText(r)}
     </span>
   );
 }
@@ -96,35 +84,35 @@ function Rows({ rows }: { rows: readonly SensRowView[] }) {
         </dl>
       )}
       <div className="fd-table" data-testid="finder-rows" style={{ ['--cols' as string]: rows.length }}>
-      <div className="fd-tr fd-bestrow">
-        <span className="fd-th" />
-        {rows.map((r, i) => (
-          <span key={i} className="fd-td fd-bestword">
-            {r.best ? 'best' : ''}
-          </span>
-        ))}
-      </div>
-      <div className="fd-tr fd-marks">
-        <span className="fd-th" />
-        {rows.map((r, i) => (
-          <span key={i} className={r.best ? 'fd-td fd-best' : 'fd-td'}>
-            {r.flagged && <i className="fd-flag" data-testid="finder-flag" />}
-            <i className={r.best ? 'fd-mark fd-markbest' : 'fd-mark'} style={{ height: `${4 + Math.round(20 * r.mark)}px` }} />
-          </span>
-        ))}
-      </div>
-      <div className="fd-tr fd-cm" data-testid="finder-row-cm">
-        <span className="fd-th">cm/360</span>
-        {rows.map((r, i) => (
-          <span key={i} className={r.best ? 'fd-td fd-best' : 'fd-td'}>
-            {r.cm}
-          </span>
-        ))}
-      </div>
-      {line('throughput', 'throughput', 'bits/s')}
-      {line('corrections', 'corrections')}
-      {line('overshoot', 'overshoot', '%')}
-      {line('click', 'clickSpeed', '°/s')}
+        <div className="fd-tr fd-bestrow">
+          <span className="fd-th" />
+          {rows.map((r, i) => (
+            <span key={i} className="fd-td fd-bestword">
+              {r.best ? 'top score' : ''}
+            </span>
+          ))}
+        </div>
+        <div className="fd-tr fd-marks">
+          <span className="fd-th" />
+          {rows.map((r, i) => (
+            <span key={i} className={r.best ? 'fd-td fd-best' : 'fd-td'}>
+              {r.flagged && <i className="fd-flag" data-testid="finder-flag" />}
+              <i className={r.best ? 'fd-mark fd-markbest' : 'fd-mark'} style={{ height: `${4 + Math.round(20 * r.mark)}px` }} />
+            </span>
+          ))}
+        </div>
+        <div className="fd-tr fd-cm" data-testid="finder-row-cm">
+          <span className="fd-th">cm/360</span>
+          {rows.map((r, i) => (
+            <span key={i} className={r.best ? 'fd-td fd-best' : 'fd-td'}>
+              {r.cm}
+            </span>
+          ))}
+        </div>
+        {line('throughput', 'throughput', 'bits/s')}
+        {line('corrections', 'corrections')}
+        {line('overshoot', 'overshoot', '%')}
+        {line('click', 'clickSpeed', '°/s')}
       </div>
     </div>
   );
@@ -235,10 +223,10 @@ export function FinderResult(props: {
               )
             )}
             <Why words={v.words} />
-            {v.range && (
+            {v.range && v.value !== null && (
               <span className="fd-ci">
                 <span className="fd-pct">likely range</span>
-                {v.value !== null ? <Range r={v.range} testId="finder-range" /> : null}
+                <Range r={v.range} testId="finder-range" />
               </span>
             )}
           </div>

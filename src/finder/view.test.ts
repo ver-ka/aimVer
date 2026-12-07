@@ -9,7 +9,7 @@ import { FINDER_RULES } from './block';
 import type { FinderEstimate, SensRow } from './estimate';
 import { BLOCKS_PER_SESSION } from './plan';
 import type { FinderBlockRecord } from './record';
-import { ENOUGH_SESSIONS, HOW_IT_WORKS, SCORE_HELP, currentEstimate, dashboardView, estimateValue, fmtSens, historyWord, holdsCm360, inGameLabel, inGameSens, playerContext, resultView, resultWords, roundCm, rowViews, sessionsLabel, type PlayerContext } from './view';
+import { ENOUGH_SESSIONS, HOW_IT_WORKS, SCORE_HELP, currentEstimate, dashboardView, estimateValue, fmtSens, historyWord, holdsCm360, inGameLabel, inGameSens, playerContext, rangeText, resultView, resultWords, roundCm, rowViews, sessionsLabel, type PlayerContext } from './view';
 
 const VALORANT = getGame('valorant')!;
 const FORTNITE = getGame('fortnite')!;
@@ -549,5 +549,22 @@ describe('result words', () => {
       expect(labelCaseOk(t), t).toBe(true);
     }
     expect(HOW_IT_WORKS).toEqual(['a 5 minute test at 5 hidden sens values', 'the sens changes between rounds on purpose', 'about 4 sessions to find your best sens']);
+  });
+});
+
+describe('range text', () => {
+  const r = (lowOpen: boolean, highOpen: boolean) => ({ low: '18.7', high: '62.0', lowOpen, highOpen });
+  it('words an open range instead of signing it', () => {
+    expect(rangeText({ low: '30.1', high: '33.5', lowOpen: false, highOpen: false })).toBe('30.1 – 33.5');
+    expect(rangeText({ low: '25.2', high: '45.9', lowOpen: true, highOpen: false })).toBe('up to 45.9');
+    expect(rangeText({ low: '25.2', high: '45.9', lowOpen: false, highOpen: true })).toBe('25.2 and up');
+    expect(rangeText(r(true, true))).toBe('18.7 – 62.0 and beyond');
+  });
+  it('passes the copy rule', () => {
+    for (const [a, b] of [[false, false], [true, false], [false, true], [true, true]] as const) {
+      const t = rangeText(r(a, b));
+      expect(t).not.toMatch(/[!?;<>]/);
+      expect(labelCaseOk(t)).toBe(true);
+    }
   });
 });

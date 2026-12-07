@@ -107,7 +107,7 @@ export function setupRows(setup: SetupCard | null, finder: FinderCard | null): {
       out.push({ label: 'game', value: game.name }, { label: 'sens', value: `${formatSens(sens)}${game.sensIsPercent ? '%' : ''}` });
     }
   }
-  if (finder) out.push({ label: 'finder', value: `${formatCm360(finder.cm360)} ${historyWord(finder.state, null)}` });
+  if (finder) out.push({ label: 'finder', value: finder.state === 'edge' ? `best beyond ${formatCm360(finder.cm360)}` : `${formatCm360(finder.cm360)} ${historyWord(finder.state, null)}` });
   return out;
 }
 

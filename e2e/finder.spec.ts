@@ -39,8 +39,7 @@ test('a scripted session plays the warm-up and ten blocks to a found result, and
   await expect(page.getByTestId('finder-progress')).toHaveCount(0);
   await expect(page.getByTestId('finder-pooled')).toHaveText('1 session');
   await expect(page.getByTestId('finder-value')).toHaveText(fmtCm(roundCm(s.expected!.cm360)));
-  await expect(page.getByTestId('finder-range-low')).toHaveText(fmtCm(s.expected!.low));
-  await expect(page.getByTestId('finder-range-high')).toHaveText(fmtCm(s.expected!.high));
+  await expect(page.getByTestId('finder-range')).toHaveText(`${fmtCm(s.expected!.low)} – ${fmtCm(s.expected!.high)}`);
   await expect(page.getByTestId('finder-result')).toContainText('likely range');
   await expect(page.getByTestId('finder-result')).not.toContainText('80%');
   // The diagnostics row: the five tested values in order, one marked best.
@@ -191,7 +190,7 @@ test('a first-session flat result says no clear best yet, keeps the current cm/3
   await expect(page.getByTestId('finder-ingame').getByText('likely range')).toHaveCount(1);
   // the score table: caption, best word, and the help that toggles
   await expect(page.getByTestId('finder-caption')).toHaveText('scores by sens');
-  await expect(page.locator('.fd-bestword', { hasText: 'best' })).toHaveCount(1);
+  await expect(page.locator('.fd-bestword', { hasText: 'top score' })).toHaveCount(1);
   const toggle = page.getByTestId('finder-help-toggle');
   await expect(toggle).toHaveText('what these mean');
   expect(await toggle.evaluate((e) => e.tagName)).toBe('BUTTON');
@@ -210,7 +209,11 @@ test('a first-session flat result says no clear best yet, keeps the current cm/3
   // a game is set: no link to set one
   await expect(page.getByTestId('finder-setgame')).toHaveCount(0);
   await expect(page.getByTestId('finder-ingame-value')).toHaveText(inGameSens({ gameId: 'valorant', dpi: 800, cm360: 34 }, 34)!);
-  await expect(page.getByTestId('finder-range-low')).toHaveText(`<${fmtCm(s.expected!.low)}`);
+  // open at both ends: worded, not signed
+  await expect(page.getByTestId('finder-range')).toHaveText(`${fmtCm(s.expected!.low)} – ${fmtCm(s.expected!.high)} and beyond`);
+  await expect(page.getByTestId('finder-ingame-range')).toContainText('and beyond');
+  await expect(page.getByTestId('finder-result')).not.toContainText('<');
+  await expect(page.getByTestId('finder-result')).not.toContainText('>');
   await expect(page.getByTestId('finder-next')).toBeVisible();
   await noSentences(page, 'finder-result');
   // Keep is the cm/360 the settings hold: `use` would change nothing, so it reads in use, quiet and
@@ -334,7 +337,7 @@ test('after a session: result then back to the dashboard', async ({ page }) => {
   await expect(page.getByTestId('finder-start').getByText('likely range')).toHaveCount(1);
   await expect(page.getByTestId('finder-start')).not.toContainText('80%');
   await expect(page.getByTestId('finder-session')).toContainText('best found');
-  await expect(page.getByTestId('finder-range-low')).toHaveText(fmtCm(s.expected!.low));
+  await expect(page.getByTestId('finder-range')).toHaveText(`${fmtCm(s.expected!.low)} – ${fmtCm(s.expected!.high)}`);
   await expect(page.getByTestId('finder-sessions')).toHaveText('1');
   await expect(page.getByTestId('finder-session')).toHaveCount(1);
   await expect(page.getByTestId('finder-session')).toContainText(value);

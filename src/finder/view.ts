@@ -120,6 +120,14 @@ export interface RangeText {
   highOpen: boolean;
 }
 
+/** A range in words: a range open at an end says so (`up to 45.9`, `25.2 and up`, `18.7 – 62.0 and beyond`), never signs. */
+export function rangeText(r: RangeText): string {
+  if (r.lowOpen && r.highOpen) return `${r.low} – ${r.high} and beyond`;
+  if (r.lowOpen) return `up to ${r.high}`;
+  if (r.highOpen) return `${r.low} and up`;
+  return `${r.low} – ${r.high}`;
+}
+
 export interface InGameView {
   /** The game's name, as it writes it (`Valorant`). */
   game: string;

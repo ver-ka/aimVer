@@ -84,6 +84,7 @@ export {
   historyWord,
   holdsCm360,
   playerContext,
+  rangeText,
   resultView,
   resultWords,
   roundCm,

@@ -361,6 +361,9 @@ test('a session at another dpi does not pool, and lists dimmed', async ({ page }
   await page.goto(URL);
   await expect(page.getByTestId('finder-sessions')).toHaveText('0');
   await expect(page.getByTestId('finder-estimate')).toHaveText('-');
+  // no result at this setup: a dash, with no headline above it and no progress line
+  await expect(page.getByTestId('finder-state')).toHaveCount(0);
+  await expect(page.getByTestId('finder-progress')).toHaveCount(0);
   await expect(page.getByTestId('finder-session')).toHaveCount(1);
   await expect(page.getByTestId('finder-session')).toHaveAttribute('data-pooled', 'false');
   await expect(page.getByTestId('finder-session')).toContainText('none · 1600 dpi');

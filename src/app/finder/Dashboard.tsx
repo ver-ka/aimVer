@@ -52,9 +52,11 @@ export function FinderDashboard(p: { view: FinderDashboardView | null; ready: bo
           </ol>
         ) : (
           <div className="fd-est">
-            <span className="rv-label" data-testid="finder-state">
-              {e ? e.words.headline : v ? 'no clear best yet' : DASH}
-            </span>
+            {e && (
+              <span className="rv-label" data-testid="finder-state">
+                {e.words.headline}
+              </span>
+            )}
             <div className="fd-estline">
               <b className="fd-big" data-testid="finder-estimate">
                 {word && <span className={`fd-pick ${WORD_CLASS[word]}`}>{word} </span>}
