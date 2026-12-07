@@ -45,6 +45,14 @@ export interface Arena {
   /** A brief expanding, fading ring at a destroyed target's position, drawn by the next renders. Allocation-free. */
   pop(x: number, y: number, z: number, r: number): void;
   render(aim: Aim): void;
+  /**
+   * Whether a render now would differ from the last one: true before the first render, after a
+   * `setTargets` that wrote, a `setDisplay`, a `resize` that changed the buffer size or aspect, a
+   * `setVerticalFov`, a `setMarker` that changed it, a `pop`, or a restored WebGL context, and while a
+   * hit ring drawn by the last render may still be live (or has just ended and must be wiped).
+   * The playlist's pause draws only when this says so. Allocation-free.
+   */
+  needsRender(): boolean;
   /** Reads canvas client size and devicePixelRatio. */
   resize(): void;
   setVerticalFov(deg: number): void;
@@ -359,6 +367,12 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
   let pxToWorld = pxToWorldOf(camera.fov, canvas.clientHeight);
   /** Drawing-buffer height: the canvas's until the first resize. */
   let bufferH = canvas.height;
+  /** Drawing-buffer width, as last set (with `bufferH` and `camera.aspect`: the size `resize()` last saw). */
+  let bufferW = canvas.width;
+  /** Whether the next render would differ from the last (spec B7); true until the first render. */
+  let dirty = true;
+  /** Whether the last render drew a live hit ring: the next render must redraw it, or wipe it once it ends. */
+  let ringsShown = false;
   /** See edgeStretch; from the fov and the aspect. */
   let stretch = edgeStretch(camera.fov * DEG, camera.aspect);
 
@@ -403,6 +417,7 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
       show(targetMeshes[l], counts[l]);
       show(hullMeshes[l], outlined ? counts[l] : 0);
     }
+    dirty = true;
     report();
   };
 
@@ -438,7 +453,9 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
     popMats.push(mat);
   }
 
-  const updatePops = (now: number): void => {
+  /** Shows the live rings at their age; true when any is live. */
+  const updatePops = (now: number): boolean => {
+    let anyLive = false;
     for (let i = 0; i < POP_POOL; i++) {
       const m = pops[i];
       if (!hitEffect || !popTimes.live(i, now)) {
@@ -446,11 +463,13 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
         continue;
       }
       const age = popTimes.age(i, now);
+      anyLive = true;
       m.visible = true;
       m.scale.setScalar(popR[i] * popScale(age));
       m.updateMatrix();
       popMats[i].opacity = popOpacity(age);
     }
+    return anyLive;
   };
 
   /** The colour each material was last given, so an unchanged display sets nothing (Color.set parses, and allocates). */
@@ -540,8 +559,15 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
     writeTargets();
   };
 
+  // A lost and restored context comes back blank: the next render must draw, even in a pause.
+  const onRestored = (): void => {
+    dirty = true;
+  };
+  canvas.addEventListener?.('webglcontextrestored', onRestored);
+
   return {
     setDisplay(d) {
+      dirty = true;
       warm();
       paint(litMat.color, d.target);
       paint(flatMat.color, d.target);
@@ -580,6 +606,7 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
     },
     pop(x, y, z, r) {
       if (!hitEffect) return;
+      dirty = true;
       const i = popTimes.claim(popNow());
       popR[i] = r;
       const m = pops[i];
@@ -606,27 +633,36 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
     },
     render(aim) {
       camera.rotation.set(aim.pitch * DEG, aim.yaw * DEG, 0);
-      updatePops(popNow());
+      ringsShown = updatePops(popNow());
       report();
       if (gpuTimer) gpuTimer.begin(performance.now());
       renderer.render(scene, camera);
       if (gpuTimer) gpuTimer.end();
+      dirty = false;
+    },
+    needsRender() {
+      return dirty || ringsShown;
     },
     resize() {
       const cssW = canvas.clientWidth;
       const cssH = canvas.clientHeight;
       const { w, h } = renderSize(cssW, cssH, window.devicePixelRatio || 1);
+      const aspect = aspectOf(cssW, cssH);
+      if (w !== bufferW || h !== bufferH || aspect !== camera.aspect) dirty = true;
+      bufferW = w;
       renderer.setSize(w, h, false);
-      camera.aspect = aspectOf(cssW, cssH);
+      camera.aspect = aspect;
       camera.updateProjectionMatrix();
       viewChanged(h);
     },
     setVerticalFov(deg) {
+      dirty = true;
       camera.fov = deg;
       camera.updateProjectionMatrix();
       viewChanged(bufferH);
     },
     setMarker(visible) {
+      if (marker.visible !== visible) dirty = true;
       marker.visible = visible;
     },
     drawInfo(out) {
@@ -638,6 +674,7 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}): 
       return gpuTimer ? gpuTimer.read(now) : null;
     },
     dispose() {
+      canvas.removeEventListener?.('webglcontextrestored', onRestored);
       gpuTimer?.dispose();
       for (const d of disposables) d.dispose();
       renderer.dispose();

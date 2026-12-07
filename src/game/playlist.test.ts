@@ -32,12 +32,17 @@ function harness(p: Preset, countdownMs?: number, start?: StartOn, startCountdow
   let targets: readonly Target[] = [];
   const aims: Aim[] = [];
   const targetCounts: number[] = [];
+  /** What the arena answers to needsRender; a test sets it. True by default: every frame draws. */
+  let needsRender = () => true;
+  /** Runs inside each render, as the arena's own render clears its flag. */
+  let onRender = () => {};
   const arena: Arena = {
     pop() {},
     setTargets(t) {
       targets = t;
     },
     render(aim) {
+      onRender();
       aims.push({ ...aim });
       targetCounts.push(targets.length);
     },
@@ -46,6 +51,7 @@ function harness(p: Preset, countdownMs?: number, start?: StartOn, startCountdow
     setMarker() {},
     setDisplay() {},
     drawInfo: (out) => out,
+    needsRender: () => needsRender(),
     gpuMs: () => null,
     dispose() {},
   };
@@ -119,6 +125,12 @@ function harness(p: Preset, countdownMs?: number, start?: StartOn, startCountdow
     note: deps.hud.note!,
     targets: () => targets,
     unlocks: () => unlocks,
+    arenaRender: (f: () => void) => {
+      onRender = f;
+    },
+    setNeedsRender: (f: () => boolean) => {
+      needsRender = f;
+    },
     hasPending: () => pending !== null,
   };
 }
@@ -449,5 +461,61 @@ describe('startPlaylist', () => {
     expect(h.ends).toHaveLength(0);
     h.input.loseLock();
     expect(h.ends).toHaveLength(0);
+  });
+
+  it('the pause draws its first frame, then only when the arena needs it', () => {
+    const h = harness(three);
+    h.setNeedsRender(() => false);
+    while (!inCountdown(h)) h.frame(h.clock.now + 16);
+    // The frame that ended the step opened the pause and drew its first frame, empty, although nothing was due.
+    const pauseAt = h.aims.length;
+    expect(h.targetCounts[pauseAt - 1]).toBe(0);
+    for (let i = 0; i < 20; i++) h.frame(h.clock.now + 16);
+    expect(h.aims.length).toBe(pauseAt);
+    h.setNeedsRender(() => true);
+    h.frame(h.clock.now + 16);
+    expect(h.aims.length).toBe(pauseAt + 1);
+    h.runUntil(START + 60000);
+    expect(h.ends[0].kind).toBe('finished');
+  });
+
+  it('every pause between steps draws its own first frame', () => {
+    const h = harness(three, 500);
+    h.setNeedsRender(() => false);
+    let pauses = 0;
+    let wasIn = false;
+    let opened = 0;
+    while (h.ends.length === 0) {
+      h.frame(h.clock.now + 16);
+      const now = inCountdown(h);
+      if (now && !wasIn) {
+        pauses++;
+        expect(h.targetCounts[h.targetCounts.length - 1]).toBe(0); // the pause's first frame, drawn as it opened
+      }
+      if (now && !wasIn) opened = h.aims.length;
+      // the next step started with no render since the pause's first: one frame in all
+      if (!now && wasIn) expect(h.stepRenderAt[pauses]).toBe(opened);
+      wasIn = now;
+    }
+    expect(pauses).toBe(2);
+  });
+
+  it('the pause draws again after a resize, and not otherwise', () => {
+    const h = harness(three);
+    // The arena's own flag: set by a resize that changed the size, cleared by a render.
+    let dirty = true;
+    h.setNeedsRender(() => dirty);
+    h.arenaRender(() => {
+      dirty = false;
+    });
+    while (!inCountdown(h)) h.frame(h.clock.now + 16);
+    const drawn = h.aims.length;
+    for (let i = 0; i < 10; i++) h.frame(h.clock.now + 16);
+    expect(h.aims.length).toBe(drawn); // an unchanged size: nothing drawn
+    dirty = true; // a resize
+    h.frame(h.clock.now + 16);
+    expect(h.aims.length).toBe(drawn + 1);
+    for (let i = 0; i < 10; i++) h.frame(h.clock.now + 16);
+    expect(h.aims.length).toBe(drawn + 1);
   });
 });

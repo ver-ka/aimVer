@@ -143,6 +143,28 @@ test('warmup plays its three steps to a result with a total, which becomes the b
   await expect(page.getByTestId('overlay-best')).toHaveText(totalText);
 });
 
+test("the playlist result fills every step's graph after it shows", async ({ page }) => {
+  await page.goto(URL);
+  await startPlaylist(page);
+  await page.evaluate((moves) => {
+    const input = window.__aimverInput!;
+    input.emitMove(performance.now(), 0, 0);
+    for (const [dx, dy] of moves) {
+      input.emitMove(performance.now(), dx, dy);
+      input.emitDown(performance.now());
+    }
+  }, firstStepHits(playedWarmup(), SEED, 2));
+  await expect(page.getByTestId('countdown-drill')).toHaveText('flicks', { timeout: MS + 5000 });
+  await expect(page.getByTestId('hud-step')).toHaveText('2 / 3', { timeout: CD + 5000 });
+  await firstShotWhenWaiting(page);
+  await expect(page.getByTestId('hud-step')).toHaveText('3 / 3', { timeout: NEXT_STEP_TIMEOUT });
+  await firstShotWhenWaiting(page);
+  await expect(page.getByTestId('result')).toBeVisible({ timeout: PLAYLIST_TIMEOUT });
+  // each row's sparkline gets its path as that step's analysis lands, one step a task
+  await expect(page.getByTestId('result-spark')).toHaveCount(3);
+  for (let i = 0; i < 3; i++) await expect(page.getByTestId('result-spark').nth(i).locator('path')).toHaveCount(1);
+});
+
 test('a playlist with a clusters step: its count on the HUD, the step ends on its last kill, its row and detail', async ({ page }) => {
   const entry = {
     id: 'clu',

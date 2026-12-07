@@ -54,6 +54,7 @@ function harness(p: FinderProgress, opts: { warmupStart?: StartOn; countdownMs?:
     setMarker() {},
     setDisplay() {},
     drawInfo: (out) => out,
+    needsRender: () => true,
     gpuMs: () => null,
     dispose() {},
   };

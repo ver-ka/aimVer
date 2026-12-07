@@ -51,6 +51,7 @@ function harness(
     setMarker() {},
     setDisplay() {},
     drawInfo: (out) => out,
+    needsRender: () => true,
     gpuMs: () => null,
     dispose() {},
   };

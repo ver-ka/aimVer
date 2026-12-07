@@ -11,6 +11,7 @@ import { activeMouse, bestKey, bestScore, bestsOf, listRuns, saveRun, type Setti
 import { Hud, StartCue } from '../../components/Hud';
 import { debugStats, type DebugReadout } from '../debug';
 import { elementsOrUnlock, lockForRun, randomSeed, readMode, sessionDeps, usePlayEngine, usePlayKeys, type Engine, type View } from '../engine';
+import { afterNextPaint } from '../paint';
 import { ResultNumbers, RunDetail, RunResultPanel } from '../result/RunDetail';
 import { runShareUrl, shareShown } from '../result/share';
 import { runLabel } from '../result/stats';
@@ -51,11 +52,6 @@ function analysisOf(end: Extract<SessionEnd, { kind: 'finished' }>): RunAnalysis
   } catch {
     return null;
   }
-}
-
-/** Calls `fn` once the next frame has painted. */
-function afterNextPaint(fn: () => void): void {
-  requestAnimationFrame(() => setTimeout(fn, 0));
 }
 
 /** The stage's cue while a start waits for its board's ticket. */

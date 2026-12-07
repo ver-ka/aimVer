@@ -9,7 +9,7 @@ import { theme } from '../theme';
 import { arenaDrawn, createArena, drawInfo, lowLatencyContext, markerColour, outlineScale, PX_PER_STEP, pxToWorldOf, type ArenaHooks } from './arena';
 import { deltaE2000 } from './colour';
 import { DETAIL_LEVELS } from './detail';
-import { popScale } from './pop';
+import { POP_MS, popScale } from './pop';
 import { resolveDisplay } from './display';
 
 /** One mesh in a scissored draw, as it was at that draw. */
@@ -737,5 +737,98 @@ describe('lowLatencyContext', () => {
       },
     } as unknown as HTMLCanvasElement;
     expect(lowLatencyContext(throws)).toBeNull();
+  });
+});
+
+describe('createArena needsRender', () => {
+  const FOV = verticalFovDeg(103, 'horizontal', 16 / 9);
+  const AIM = { yaw: 0, pitch: 0 };
+  const one: Target[] = [{ id: 1, x: 0, y: EYE.y, z: EYE.z - 12, r: 0.5 } as Target];
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** A displayed arena at 1280 x 720, drawn once. */
+  function drawn() {
+    vi.stubGlobal('window', { devicePixelRatio: 1 });
+    const listeners = new Map<string, () => void>();
+    const canvas = {
+      getContext: () => null,
+      clientWidth: 1280,
+      clientHeight: 720,
+      addEventListener: (type: string, fn: () => void) => listeners.set(type, fn),
+      removeEventListener: (type: string) => listeners.delete(type),
+    };
+    const clock = { now: 1000 };
+    const a = createArena(canvas as unknown as HTMLCanvasElement, { clock: () => clock.now });
+    a.setVerticalFov(FOV);
+    a.resize();
+    a.setDisplay(resolveDisplay(DEFAULT_DISPLAY));
+    a.render(AIM);
+    return { a, canvas, clock, listeners };
+  }
+
+  it('needsRender is true after each kind of change and false after a render', () => {
+    const { a, canvas, listeners } = drawn();
+    expect(a.needsRender()).toBe(false);
+    const changes: [string, () => void][] = [
+      ['setTargets', () => a.setTargets(one)],
+      ['setDisplay', () => a.setDisplay(resolveDisplay({ ...DEFAULT_DISPLAY, map: { ...DEFAULT_DISPLAY.map, gridOn: false } }))],
+      ['resize', () => {
+        canvas.clientHeight = 600;
+        a.resize();
+      }],
+      ['setVerticalFov', () => a.setVerticalFov(FOV + 5)],
+      ['setMarker', () => a.setMarker(true)],
+      ['a restored context', () => listeners.get('webglcontextrestored')!()],
+      ['pop', () => a.pop(0, EYE.y, EYE.z - 12, 0.5)],
+    ];
+    for (const [name, change] of changes) {
+      change();
+      expect(a.needsRender(), name).toBe(true);
+      a.render(AIM);
+      // the pop is last: its ring stays live, which the next test covers
+      if (name !== 'pop') expect(a.needsRender(), `after ${name}`).toBe(false);
+    }
+  });
+
+  it('needsRender stays false for calls that change nothing', () => {
+    const { a, canvas } = drawn();
+    a.setTargets([]);
+    a.setMarker(false);
+    a.resize(); // the same size
+    expect(a.needsRender()).toBe(false);
+    a.setTargets(one);
+    a.render(AIM);
+    a.setTargets(one.map((t) => ({ ...t })));
+    expect(a.needsRender()).toBe(false);
+    canvas.clientHeight = 721;
+    a.resize();
+    expect(a.needsRender()).toBe(true);
+  });
+
+  it('needsRender stays true while a ring is live', () => {
+    const { a, clock } = drawn();
+    a.pop(0, EYE.y, EYE.z - 12, 0.5);
+    clock.now += 10;
+    a.render(AIM);
+    expect(a.needsRender()).toBe(true);
+    clock.now += POP_MS - 20;
+    a.render(AIM);
+    expect(a.needsRender()).toBe(true);
+    clock.now += 50; // the ring has ended: one more render wipes it, then nothing is due
+    expect(a.needsRender()).toBe(true);
+    a.render(AIM);
+    expect(a.needsRender()).toBe(false);
+  });
+
+  it('a skipped setTargets does not set the flag, and a write does', () => {
+    const { a } = drawn();
+    a.setTargets(one);
+    a.render(AIM);
+    a.setTargets(one);
+    expect(a.needsRender()).toBe(false);
+    a.setTargets([]);
+    expect(a.needsRender()).toBe(true);
   });
 });

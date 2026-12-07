@@ -21,6 +21,7 @@ import { activeMouse, bestPlaylistTotal, findPreset, savePlaylist, type Settings
 import { CountdownHud, Hud, StartCue } from '../../../components/Hud';
 import { debugStats, type DebugReadout } from '../../debug';
 import { elementsOrUnlock, lockForRun, randomSeed, readMode, sessionDeps, usePlayEngine, usePlayKeys, type Engine, type Mode, type View } from '../../engine';
+import { afterNextPaint, eachTask } from '../../paint';
 import { PlaylistResult, type StepRow } from '../../result/PlaylistResult';
 import { RunResultPanel } from '../../result/RunDetail';
 import { clockLabel } from '../../result/stats';
@@ -39,7 +40,7 @@ interface ResultView {
   plannedMs: number;
 }
 
-/** A step analysed from its log, after the playlist; null if the analysis fails (the step then shows its numbers alone). */
+/** A step analysed from its log, once the result has painted; null if the analysis fails (the step then shows its numbers alone). */
 function analysisOf(log: RunLog): RunAnalysis | null {
   try {
     return analyzeRun(log);
@@ -136,11 +137,23 @@ function PresetPlayer({ preset, mode }: { preset: Preset; mode: Mode }) {
         scoreText: scoreWithUnit(s.result.drill, s.result.score),
         accuracy: s.result.accuracy,
         rating: ratings[i],
-        analysis: analysisOf(s.log),
+        analysis: null,
       }));
       const plannedMs = steps.reduce((sum, s) => sum + s.plannedMs, 0);
       setResult({ rows, total, best: null, previous: null, newBest: false, plannedMs });
       setView('result');
+      // Each step's log is replayed once the result has painted, one step per task, never in the run's last frame.
+      // A step that lands after another run started, or the page was left, is dropped; a row that landed is kept by every later update.
+      afterNextPaint(() =>
+        eachTask(
+          end.steps,
+          (s, i) => {
+            const analysis = analysisOf(s.log);
+            setResult((cur) => (cur ? { ...cur, rows: cur.rows.map((r, j) => (j === i ? { ...r, analysis } : r)) } : cur));
+          },
+          () => engineRef.current?.runId === runId,
+        ),
+      );
       const previous = await bestPlaylistTotal(hash);
       const ids = { playlist: crypto.randomUUID(), runs: end.steps.map(() => crypto.randomUUID()) };
       const record = playlistRecord(end.steps, preset, seed, settings, end.raw, ids, new Date().toISOString());
@@ -150,7 +163,8 @@ function PresetPlayer({ preset, mode }: { preset: Preset; mode: Mode }) {
       if (engineRef.current?.runId !== runId) return;
       const { best: shown, newBest } = bestAfterSave(previous, total, saved);
       setBest(shown);
-      setResult({ rows, total, best: shown, previous, newBest, plannedMs });
+      // Functional: the rows now in the view carry the analyses that have landed since the result showed.
+      setResult((cur) => ({ rows: cur ? cur.rows : rows, total, best: shown, previous, newBest, plannedMs }));
     },
     [engineRef, lastAbortAtRef, hash, preset],
   );

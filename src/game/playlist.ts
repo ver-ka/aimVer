@@ -70,6 +70,8 @@ export function startPlaylist(
   let rafId = 0;
   let countdownStart = 0;
   let shownSeconds = -1;
+  /** Whether the current pause has drawn its first frame. */
+  let pauseDrawn = false;
 
   const stop = (): void => {
     live = false;
@@ -113,7 +115,11 @@ export function startPlaylist(
       hooks.onCountdown(index, total, cfgs[index].drill, seconds);
       if (!live) return;
     }
-    arena.render(centre);
+    // The pause draws its first frame, then only when the arena says the next would differ (spec B7).
+    if (!pauseDrawn || arena.needsRender()) {
+      arena.render(centre);
+      pauseDrawn = true;
+    }
     rafId = deps.raf(countdown);
   };
 
@@ -138,6 +144,7 @@ export function startPlaylist(
     }
     countdownStart = deps.now();
     shownSeconds = -1;
+    pauseDrawn = false;
     arena.setTargets(NO_TARGETS);
     countdown();
   }
