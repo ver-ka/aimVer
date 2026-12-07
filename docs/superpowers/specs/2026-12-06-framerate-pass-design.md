@@ -116,7 +116,7 @@ The overlay polls `debugStats(engine, out)` every 250 ms, as now. Its rows, in o
 
 `fps`, `1% low`, `worst ms`, `dropped`, `refresh hz`, `script ms`, `gpu ms`, `input hz`, `draws`, `tris`.
 
-- Dashes before the page's first run. After a run ends the overlay keeps that run's numbers until the next run starts, so a whole run can be read from the result screen.
+- Dashes before the page's first run. After a run ends the overlay keeps that run's numbers until the next run starts, so a whole run can be read from the result screen. The exception is `gpu ms`, `draws` and `tris`: nothing renders after a run ends, so `gpu ms` is a dash on the result screen on any GPU, and `draws` and `tris` are the last frame's, which for clusters has no targets left. Those three are read during the run (see "How success is judged", item 5.1).
 - `draws` and `tris`: the last render's `renderer.info.render.calls` and `.triangles`, through `Arena.drawInfo(out)`.
 - `gpu ms`: the render wrapped in a `TIME_ELAPSED_EXT` query, where `EXT_disjoint_timer_query_webgl2` exists.
   - `GpuTimer` (new, `src/render/gpuTimer.ts`) reuses at most 4 queries. It reads a result once available, drops it if the GPU reported a disjoint, and answers the mean of the results since the last read.
@@ -267,7 +267,7 @@ Each removes work the code shows is wasted. Each stays unless the probe shows it
 
 ### C. Performance settings
 
-**Shape.** `Settings.display.performance = { renderScale: 100 | 75 | 50; antialias: boolean; fpsCounter: boolean }`. Default `{ renderScale: 100, antialias: true, fpsCounter: false }`, so nothing changes for a player who touches nothing. Repaired like the rest: any other `renderScale` is 100, a non-boolean takes its default, and settings without the key load with the defaults.
+**Shape.** *Replaced: see "As built", change 1.* `Settings.display.performance = { renderScale: 100 | 75 | 50; antialias: boolean; fpsCounter: boolean }`. Default `{ renderScale: 100, antialias: true, fpsCounter: false }`, so nothing changes for a player who touches nothing. Repaired like the rest: any other `renderScale` is 100, a non-boolean takes its default, and settings without the key load with the defaults.
 
 **Store and sync.** *Replaced: see "As built", change 1. The performance settings are kept per device in their own key and are not in the synced settings; only the reset below still applies. The list is the design as first written.* Carried as every display setting is:
 - in the one settings object, saved by `updateSettings`;
@@ -289,7 +289,7 @@ Test ids follow the tab's rule: `display-render-scale-100%`, `display-anti-alias
 
 **Render scale.**
 - The drawing buffer is CSS size × min(DPR, 2) × scale. The canvas still fills the screen; the browser scales the image up.
-- `ResolvedDisplay.renderScale` is 1, 0.75 or 0.5. `setDisplay` resizes when it changes.
+- *Replaced: see "As built", change 1.* `ResolvedDisplay.renderScale` is 1, 0.75 or 0.5. `setDisplay` resizes when it changes.
 - It applies at page load and at each run start (both call `setDisplay`), and live in the preview.
 - Sphere detail (B2) follows the buffer, so a smaller scale also draws fewer triangles.
 
@@ -297,7 +297,7 @@ Test ids follow the tab's rule: `display-render-scale-100%`, `display-anti-alias
 - MSAA is fixed when a WebGL context is made, so a change needs a new canvas and context.
 - A play page makes its arena when it opens, with the setting as it is then. So the setting applies when a play page opens, which going from settings to a drill does. A change made in another tab applies when the play page is next opened.
 - The preview is remade when it changes (keyed on it), so it shows at once. The page still holds one context: the old one is released before the new one is made.
-- `createArena(canvas, hooks, { antialias })`. `lowLatencyContext(canvas, { antialias })`, and the `WebGLRenderer` is given the same value.
+- *Replaced: see "As built", change 1.* `createArena(canvas, hooks, { antialias })`. `lowLatencyContext(canvas, { antialias })`, and the `WebGLRenderer` is given the same value.
 
 **Fps counter.**
 - When on: `fps 143` at the bottom right of the stage during a run, in the HUD's halo. Empty otherwise.
@@ -306,7 +306,7 @@ Test ids follow the tab's rule: `display-render-scale-100%`, `display-anti-alias
 
 ### D. Opt-in low latency (last, separate)
 
-`Settings.display.performance.lowLatency: boolean`, default false. A `low latency` row, `off · on`, at the end of the performance group.
+*Replaced: see "As built", change 1.* `Settings.display.performance.lowLatency: boolean`, default false. A `low latency` row, `off · on`, at the end of the performance group.
 
 - **On:** the play pages ask for `desynchronized: true`. Where the browser grants it, frames reach the screen without waiting for the compositor: about a frame less delay, with tearing. It applies when a play page opens. The preview ignores it.
 - **Off** asks for exactly today's attributes. `lowLatencyContext`'s existing test holds for the default.
@@ -324,7 +324,7 @@ Test ids follow the tab's rule: `display-render-scale-100%`, `display-anti-alias
 2. **1% low is 1000 divided by the 99th-percentile interval.** It is the common benchmark meaning, and a single number.
 3. **The display interval is the 10th-percentile interval, and a drop is each refresh an interval skipped** (`round(interval / refresh) − 1`, from 1.5 refreshes). rAF timestamps fall on vsync.
 4. **Stats cover the whole session, free aim and countdown included.** A start hitch is felt while aiming.
-5. **The engine owns the recorder, and the overlay keeps the last run's numbers after it ends.** A whole run can then be read from the result screen.
+5. **The engine owns the recorder, and the overlay keeps the last run's numbers after it ends.** A whole run can then be read from the result screen, except `gpu ms`, `draws` and `tris` (see A2).
 6. **`stats()` and `SessionStats` are removed.** Nothing else reads them once the overlay reads the engine.
 7. **`script ms` is the run's mean, not the last frame's.** A last-frame value polled four times a second is noise.
 8. **GPU time on the overlay** (a further measure). It tells a GPU-bound machine from one that is not, and runs only while the overlay reads it. If wrong: a dash where the extension is missing, or a mean skewed by coarse timer precision; nothing else depends on it.
@@ -412,7 +412,7 @@ What the after table should show, from the code:
 | B3 static scene, B5 scenery in two draws | perf: static scene and merged scenery (merge in `src/render/scenery.ts`) | gridshot, clusters-w3 (b3, 3 runs, vs baseline, b1, b2) | Draws 15 → 8 in both (7 fewer: 9 boxes → 2); tris unchanged (gridshot 3952, clusters-w3 16112). gridshot script p50 0.22 → 0.14 ms, p99 0.37 → 0.23, B/frame 5504 → 3154; clusters-w3 script p50 0.26 → 0.13, p99 2.08 → 0.21, B/frame 8806 → 3753. No worse line | Identical to b2 in all 56 stills (0 changed pixels, largest channel difference 0). Against before: full-detail set 0 or 1 changed pixel a still (gate 115), the gate passes; default set 69 to 2473 changed pixels, on target and hull silhouettes, as at Task 7 |
 | B6 log buffers reused | perf: reuse input log buffers | restarts, clusters-w3 (b6, 3 runs; compared with b6-parent, the parent's code probed in the same session) | restarts: GC 4.42 (4.20–4.61) → 0.95 (0.24–2.13) ms; B/frame 11119 → 6928; longest task 33.30 → 32.49 ms (not lower, although the plan expected it to); frames 496 → 516. Draws and tris unchanged (8, 36112). clusters-w3: GC 0.96 (0.83–0.97) → 1.08 (0.00–1.08) ms, flagged worse; in a rerun (b6-rerun) 1.35 (0.99–1.47), flagged again. Per-run values: parent 0.97, 0.83, 0.96; b6 1.08, 0, 1.08; rerun 0.99, 1.47, 1.35. Each window holds one young-generation collection or none; the controller accepted the flag as one collection of slightly different length (the stored baseline's runs range 0 to 4.66 ms). The probe does not see typed arrays, so the fall in restarts B/frame is not explained by the arrays alone | Not a rendering change; not run |
 | B7 playlist end and pause | perf: playlist analysis after paint, idle pause | playlist-pause, playlist-end (b7, 3 runs; compared with baseline, b1, b2, b3, b6; no flag) | playlist-pause: draws 14 → 7, B/frame 2843 → 272, longest task 26.80 → 1.96 ms, script p50 0.17 → 0.08 ms, script max 1.02 → 0.28 ms, GC 0.68 → 0.00 ms; tris 112 unchanged (the pause draws its first frame, then only when something changed). playlist-end: script max 22.57 → 2.15 ms, longest task 33.91 → 13.61 ms, draws 14 → 8, ring-live draws 17 → 9, tris 3076 → 832. Every number in this row is against the stored baseline, so the draws and tris moves of both scenarios (14 → 7 and 14 → 8 draws, 3076 → 832 tris) are most likely B5 (the nine scenery boxes merged into two draws, 7 fewer) and, for `playlist-end`'s triangles, B2 (its targets become fitted instanced spheres; `playlist-pause` has no targets), and not B7; of the rest, frames, B/frame, longest task, script p50 and GC are the ones plausibly B7's (the pause stops drawing, the end stops analysing in one frame). `worse: none` | Not a rendering change; not run |
-| B8 mouse listeners only while locked | perf: pointer listeners only while locked | gridshot (b8, 3 runs; compared with baseline, b1, b2, b3, b6, b7; parent-now, the parent's code probed in the same session) | The probe and the e2e suites drive `FakeInput`, which goes around these listeners, so the probe cannot show this fix; the jsdom unit tests in `pointerLock.test.ts` are its only guard. Draws and tris identical (8, 3952). Script max ms was flagged worse: 0.28 → 0.32 (base runs 0.26–0.28) in the first run, and 0.25 → 0.32 against parent-now in the last (parent-now's three runs 0.28, 0.25, 0.22; b8's own three 0.23, 0.32, 0.41; GC 0.22 → 0.26 flagged there too); a run under load flagged more (script max 0.28 → 26.64 ms, p99 0.23 → 0.50, p50 0.14 → 0.16, GC 7.17 ms, longest task 78 ms; frames 350). Those values are from that task's rerun under load, recorded in `task-11-report.md` (the plan workspace); `b8.json` holds only the final run and the rerun's file was not kept The controller accepted the flags as noise, since the probe never runs this code. The gain is JavaScript no longer run on mouse moves outside a run; nothing here measures it | Not a rendering change; not run |
+| B8 mouse listeners only while locked | perf: pointer listeners only while locked | gridshot (b8, 3 runs; compared with baseline, b1, b2, b3, b6, b7; parent-now, the parent's code probed in the same session) | The probe and the e2e suites drive `FakeInput`, which goes around these listeners, so the probe cannot show this fix; the jsdom unit tests in `pointerLock.test.ts` are its only guard. Draws and tris identical (8, 3952). Script max ms was flagged worse: 0.28 → 0.32 (base runs 0.26–0.28) in the first run, and 0.25 → 0.32 against parent-now in the last (parent-now's three runs 0.28, 0.25, 0.22; b8's own three 0.23, 0.32, 0.41; GC 0.22 → 0.26 flagged there too); a run under load flagged more (script max 0.28 → 26.64 ms, p99 0.23 → 0.50, p50 0.14 → 0.16, GC 7.17 ms, longest task 78 ms; frames 350). Those values are from that task's rerun under load, recorded in `task-11-report.md` (the plan workspace); `b8.json` holds only the final run and the rerun's file was not kept. The controller accepted the flags as noise, since the probe never runs this code. The gain is JavaScript no longer run on mouse moves outside a run; nothing here measures it | Not a rendering change; not run |
 | B9 fresh start | perf: fresh start skips unchanged resize and crosshair | restarts (b9, 3 runs; compared with baseline, b1, b2, b3, b6, b7, b8; parent-now, the parent's code probed in the same session at similar load) | Draws 8 and tris 36112 identical to every base. The first run, at low load, matched b8: frames 520 vs 516, longest task 31.24 vs 32.49 ms, script p50 0.15 unchanged; it flagged only B/frame (8095 vs 6928, base runs 4880–7499). Three reruns ran under external load (load average 6 to 18) and flagged timing columns in all of them (longest task 82 to 1168 ms), with run-to-run spread of 80 to 1,600 ms inside one run. Against parent-now in the same session (frames 260, B/frame 18511, longest task 311.70 ms) the last run of this code was better on all three (319, 7906, 100.12 ms), so per the timing-drift ruling it is not worse than its parent. The start's own saving is a `setSize` and a projection per run and a style read per crosshair mount, below what the probe resolves in this scenario | Not a rendering change; not run |
 
 **3. The look check.** The `detail=full` set passes its gate for every still and look. The reviewer has viewed the default set's diffs. Both results, with counts, go in As built.
@@ -420,12 +420,18 @@ What the after table should show, from the code:
 **4. The suites.** `tsc`, lint, vitest and the full Playwright suite are green. `npm run build` succeeds.
 
 **5. The owner, by hand, on the Windows PC.** The controller arranges a build of the baseline commit and one of the final commit; the builder deploys nothing.
-1. Debug overlay on (backquote). For each build: gridshot 60 s; clusters at default display; clusters with outlines on. At each run's end, from the result screen, note fps, 1% low, worst ms, dropped, refresh hz, script ms, gpu ms, draws and tris.
+1. Debug overlay on (backquote). The baseline build is commit 62f5a78 (the build the baseline table above was measured on; 5f05f96 has none of the overlay's rows). For each build: gridshot 60 s; clusters at default display; clusters with outlines on. Read `gpu ms`, `draws` and `tris` during the run with the overlay open: for gridshot at any time; for clusters during wave 3 (the 50 small targets), with outlines off and then on. Read fps, 1% low, worst ms, dropped, refresh hz and script ms from the result screen at the run's end. Why the split: nothing renders after a run ends, so `gpu ms` is a dash on the result screen on any GPU, and a clusters run's last frame has no targets left, so its `draws` and `tris` count only the static scene and the last ring. `refresh hz` and 1% low read the upper edge of their histogram bin, so a steady 240 Hz display reads 238 and a 360 Hz one 357; that is not a missed refresh.
 2. The original arena bar (`docs/superpowers/specs/2026-11-30-arena-and-drills-design.md:236-240`): no dropped frames over a 60 s gridshot run at the display's refresh rate, and script ms within about 4 ms.
 3. On the final build: render scale 75% and 50%, and anti-aliasing off, on clusters with outlines. Note fps, 1% low and dropped, and how it looks.
 4. The fps counter on: it reads near the overlay's fps, shows only during a run, and the run feels the same.
 5. Anything that feels worse than the baseline build.
 6. D's own check, if D is built.
+7. After a fresh page load on the final build, the first hit shows no hitch. Check three times: with lit targets, with flat targets, and with outlines on.
+   Result:
+8. Under a real pointer lock: a playlist's second step takes aim and a click at once; the finder goes from its turn check into its first block without a second click; switching to another tab mid-run and back, then starting a run, works.
+   Result:
+9. With low latency on, the pause between playlist steps keeps showing the arena.
+   Result:
 
 ## As built
 
@@ -449,7 +455,7 @@ Tasks 1 to 14 are commits efaa52e to 733144d on `overhaul` (`git log --oneline 5
 **How the expectations came out** (the five under "What the after table should show", then the rest of "How success is judged").
 - `clusters-w3`: met. Tris 148,912 → 16,112 (50 × 320 + 112 static); draws 64 → 8, down 56 (49 target draws and 7 scenery draws). Frames 89 → 281, B/frame 27,013 → 4,198 (timing, baseline about 18 hours earlier).
 - `clusters-w3-outlines`: met. Tris 297,712 → 72,112 and 9 draws, one more than `clusters-w3`'s 8. Frames 52 → 106, script p99 2.01 → 0.35 ms.
-- `gridshot-hits`: partly met. Draws with a ring live are 4 above `draws` (12 against 8): one per live ring, as Task 6 measured (4 rings live on average, 17 → 21 then; 7 above before, two passes each). B/frame did not reach `gridshot`'s: 7,412 (6,123–8,145) against `gridshot`'s 3,637 (3,063–4,009), about twice, from 29,672. The cause of the remaining difference was not investigated.
+- `gridshot-hits`: partly met. Draws with a ring live are 4 above `draws` (12 against 8): one per live ring, as Task 6 measured (4 rings live on average, 17 → 21 then; 7 above before, two passes each). B/frame did not reach `gridshot`'s: 7,412 (6,123–8,145) against `gridshot`'s 3,637 (3,063–4,009), about twice, from 29,672. The cause of the remaining difference was not investigated; from reading the code, not measured, it plausibly comes from what a hit does outside the renderer: the score and accuracy strings written per hit (`src/game/session.ts`), the hit sound's audio nodes, and the respawned target.
 - `playlist-pause`: met in kind, not "near zero". Script p50 0.17 → 0.07 ms (both ranges tight: 0.15–0.19 and 0.07–0.08), draws 14 → 7 (the pause draws its first frame, then only when something changed), B/frame 2,843 → 280, longest task 26.80 → 1.28 ms, GC 0.68 → 0.00 ms.
 - `playlist-end`: **partly met; one number is a miss and one flag is unresolved.** Script max 22.57 → 8.10 ms in the table's median (its three runs 2.20, 8.10 and 25.19 ms), which agrees with B7's own 2.15 ms only when the machine is quiet; in 12 interleaved runs of the final code the median was 4.26 ms (range 0.95 to 22.09), against 5.02 ms (0.96 to 12.65) for the commit before the settings, so the fall from 22.57 is real and the code since B7 has not moved it. Longest task 33.91 (26.61–33.97) → 29.27 (27.54–107.07) ms in the table and 20.26 (15.79–552.15) in the interleaved runs: not lower than the baseline's range in the table (a miss against the plan, which expected the analysis no longer to sit in one task); the interleaved runs, taken on a quieter machine, are lower (15.8 to 55.7 ms but for one 552 ms run under external load). GC 3.29 → 7.86 ms flagged worse than the baseline's 2.41–3.76 and again in a rerun (5.17); the interleaved runs say what that is (open flag, below).
 - `restarts`: met. GC 5.52 → 0.51 ms (the baseline's runs 5.11–8.00, after's 0.37–1.10), B/frame 36,412 → 9,874, frames 195 → 388, longest task 143.84 → 50.48 ms. "No new log arrays after the first clusters start" is held by the `LogPool` unit tests (`src/sim/log.test.ts`, `session.test.ts`), not by the probe (the probe does not see typed arrays).
@@ -488,7 +494,7 @@ The look check's per-still printouts were not kept as files; the counts above co
 **The fps counter's probe (Task 14).** `c-counter` (gridshot, counter on via `PROBE_FPS_COUNTER=1`): script p50 0.14 ms, equal to its base; B/frame 3,090 (base 3,215). One worse line, GC 0.26 → 0.29 ms (base runs 0.20–0.27); the parent's same-session run (`c-parent`) had GC 0.49 (0.23–0.57) and B/frame 3,392, so it is noise, not the counter.
 
 **What changed from the spec and the plan, and why.**
-1. **Performance settings are per device, not synced (ruling P22, the decision to keep these per device; replaces Call 26).** `src/store/performance.ts`, key `aimver.performance.v1`, beside the mode and themes' per-browser keys. A render scale suits a machine, not an account. Call 29 (the display tab's `reset` also resets them) stands, through the new store.
+1. **Performance settings are per device, not synced (ruling P22, the decision to keep these per device; replaces Call 26).** `src/store/performance.ts`, key `aimver.performance.v1`, beside the mode and themes' per-browser keys. A render scale suits a machine, not an account. Call 29 (the display tab's `reset` also resets them) stands, through the new store. The stored shape is `{ renderScale: 1 | 0.75 | 0.5; antialias; fpsCounter; lowLatency }` (`src/store/performance.ts`), not `Settings.display.performance` with `100 | 75 | 50`. The render scale reaches the arena through `Arena.setRenderScale`, called at page load and at each run start in `src/app/play/engine.ts` and live in `DisplayPreview`, not through `ResolvedDisplay.renderScale`; `createArena`'s third argument carries `antialias` and `lowLatency`.
 2. **Instance buffers upload whole (B4).** The design said "upload only the used range". In three 0.187 the update-range path leaves 150 to 250 bytes of garbage on every upload (the range object, the regrown list, three's sort closure), which broke the rule that `setTargets` and `render` allocate nothing. Dropping the ranges costs 6.4 KB a changed mesh and allocates nothing (707bae8). The B4 text was reworded at Task 7. A second allocation was found and fixed there: `projectedRadiusPx` returned the global `Infinity`, which V8 boxes (it now returns `Number.POSITIVE_INFINITY`).
 3. **The merged scenery lives in `src/render/scenery.ts`, not `blocks.ts` (B5).** In `blocks.ts` it pulled three.js into the static import graph of every page (settings and the navbar read `blocks.ts` for colours). Found when `e2e/settings.spec.ts:291` failed during Task 12; fixed in 9058a5e, with a new guard, `src/app/importGraph.test.ts`.
 4. **A static ring needs `faceEye()` (Task 8).** `Object3D.lookAt` read a stale world matrix once the scene stopped auto-updating, and rings drew edge-on in the first look capture. `warm()` also calls `updateMatrix()` on what it moves (P14: a hidden ring's matrix must be updated for the warm-up to draw it), or three culls the warm-up ring and the double-sided program compiles on the first hit, the 230 ms stall the spec forbids.
@@ -509,17 +515,24 @@ The look check's per-still printouts were not kept as files; the counts above co
 - Tasks 12 and 14 (B9, the counter): timing flags settled against the parent's same-session run (B9's `restarts`: 82 to 1,168 ms longest task under load; against parent-now's 311.70 the last run was better on frames, B/frame and longest task; the counter's GC above).
 
 **Known gaps.**
-- No real browser's pointer lock has exercised Task 11's change (B8, listeners only while locked). The e2e suites and the probe drive `FakeInput` around those listeners; the jsdom unit tests in `pointerLock.test.ts` are the only guard. The owner's checklist items 7 and 8 below are the first real test.
+- No real browser's pointer lock has exercised Task 11's change (B8, listeners only while locked). The e2e suites and the probe drive `FakeInput` around those listeners; the jsdom unit tests in `pointerLock.test.ts` are the only guard. The owner's checklist items 8, 10 and 11 below are the first real test.
 - The probe is software-rendered at 1280 × 720, DPR 1 (see the after table's note). Draws and triangles are exact; timing is not the owner's machine; GPU time was never measured.
 - `gridshot-hits` B/frame is about twice `gridshot`'s (7,412 against 3,637), and `playlist-end` is open (above).
 - The test-hook guard is a build-time inline, not a runtime check; it is covered by `perf/config.test.ts` and by Task 3's one-off browser check, which is not a committed test.
 
-**The owner's checklist (by hand, on the Windows PC; the controller arranges the two builds).** The spec's list is kept as it stands under "How success is judged", item 5, items 1 to 6. Added by the controller:
-7. Press Esc mid-run, then click back in: aim and clicks work at once.
-8. Press R from the result screen: the next run starts and takes input.
-9. Toggle fullscreen during a playlist pause: the picture stays.
-10. Render scale 75% and 50%, and anti-aliasing off: the look and the fps (this extends item 3).
-11. The fps counter against the debug overlay's fps (extends item 4).
+**The owner's checklist (by hand, on the Windows PC; the controller arranges the two builds).** The spec's list is kept as it stands under "How success is judged", item 5, items 1 to 9, with item 1 as corrected there: read `gpu ms`, `draws` and `tris` during the run with the overlay open (gridshot at any time; clusters during wave 3, the 50 small targets, with outlines off and then on) and fps, 1% low, worst ms, dropped, refresh hz and script ms from the result screen, because nothing renders after a run ends (`gpu ms` is a dash there on any GPU) and a clusters run's last frame has no targets left; the baseline build is commit 62f5a78; `refresh hz` and `1% low` read the upper edge of their bin, so a steady 240 Hz display reads 238 and a 360 Hz one 357, which is not a missed refresh. Items 7 to 9 are the real-GPU and real-lock checks:
+7. After a fresh page load on the final build, the first hit shows no hitch. Check three times: with lit targets, with flat targets, and with outlines on.
+   Result:
+8. Under a real pointer lock: a playlist's second step takes aim and a click at once; the finder goes from its turn check into its first block without a second click; switching to another tab mid-run and back, then starting a run, works.
+   Result:
+9. With low latency on, the pause between playlist steps keeps showing the arena.
+   Result:
+Added by the controller:
+10. Press Esc mid-run, then click back in: aim and clicks work at once.
+11. Press R from the result screen: the next run starts and takes input.
+12. Toggle fullscreen during a playlist pause: the picture stays.
+13. Render scale 75% and 50%, and anti-aliasing off: the look and the fps (this extends item 3).
+14. The fps counter against the debug overlay's fps (extends item 4).
 
 ### D. Low latency: waiting on the owner
 
