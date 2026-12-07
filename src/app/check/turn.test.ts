@@ -84,4 +84,21 @@ describe('startCheck', () => {
     expect(out.frames).toBe(2);
     expect(out.worstMs).toBe(7);
   });
+
+  it('the turn check shows no counter, and its stop gives the element back', () => {
+    for (const how of ['abort', 'lost'] as const) {
+      const counter = { textContent: 'fps 99' } as HTMLElement;
+      const input = new CountingInput();
+      const e = engine(input);
+      e.frames.counter(counter);
+      const run = startCheck(e, new TurnCheck(DPC, 800), { turned: el() }, () => {});
+      expect(counter.textContent).toBe('');
+      for (let ts = 0; ts <= 2000; ts += 7) frames.shift()?.(ts);
+      expect(counter.textContent).toBe(''); // frames ran for over 500 ms and wrote nothing
+      if (how === 'abort') run.abort(true);
+      else input.loseLock();
+      expect(counter.textContent).toBe('');
+      expect(e.frames.counter(null)).toBe(counter); // back for the session that follows
+    }
+  });
 });

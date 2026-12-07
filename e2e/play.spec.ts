@@ -851,6 +851,46 @@ test('the debug overlay: dashes before a run, the run\'s numbers after it', asyn
   await noSentences(page, 'debug');
 });
 
+/** The performance settings as this device stores them (src/store/performance.ts), set on the open page. */
+function setFpsCounter(page: Page, on: boolean): Promise<void> {
+  return page.evaluate((v) => localStorage.setItem('aimver.performance.v1', JSON.stringify({ renderScale: 1, antialias: true, fpsCounter: v })), on);
+}
+
+test('fps counter on: fps and a number during a run, empty on the result; off: empty throughout', async ({ page }) => {
+  const fps = page.getByTestId('fps');
+  const finish = async () => {
+    await page.evaluate(() => {
+      const input = window.__aimverInput!;
+      const now = performance.now();
+      input.emitMove(now, 0, 0); // the sample dropped after the lock
+      input.emitMove(now + 20000, 0, 0); // past the run's end
+    });
+    await expect(page.getByTestId('result')).toBeVisible();
+  };
+
+  // the countdown start: the clock runs on real frames, and the scripted end of the run follows
+  await withStart(page, 'countdown');
+  // on, set after the page opened: the engine reads the store at each run start
+  await page.goto(URL.replace(`ms=${MS}`, 'ms=8000'));
+  await expect(page.getByText('click to start')).toBeVisible();
+  await expect(fps).toHaveText('');
+  await setFpsCounter(page, true);
+  await startRun(page);
+  await expect(fps).toHaveText(/^fps \d+$/);
+  await finish();
+  await expect(fps).toHaveText('');
+  await noSentences(page, 'result');
+
+  // off: nothing at all, through more than one 500 ms window
+  await page.goto(URL.replace(`ms=${MS}`, 'ms=8000'));
+  await setFpsCounter(page, false);
+  await startRun(page);
+  await page.waitForTimeout(1300);
+  await expect(fps).toHaveText('');
+  await finish();
+  await expect(fps).toHaveText('');
+});
+
 test('the test hooks report draws', async ({ page }) => {
   await page.goto(URL);
   // the prompt shows once the engine exists, and the engine draws the idle view as it starts

@@ -75,6 +75,8 @@ export function Stage({
           raw input unavailable
         </div>
       )}
+      {/* The fps counter (spec C): FrameStats writes `fps 144` here, during a run and when the setting is on. */}
+      <div data-testid="fps" className="fps-counter" style={{ textShadow: HUD_HALO }} />
       {debug && <DebugOverlay read={readDebug} />}
       {children}
       <div

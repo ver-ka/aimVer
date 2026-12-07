@@ -596,6 +596,22 @@ describe('startSession', () => {
     expect(out.scriptMs).toBe(3); // the mean of 1 and 5: the finishing frame's work counts
   });
 
+  it('the session clears the counter when it stops, finished or aborted', () => {
+    const el = { textContent: '' } as HTMLElement;
+    for (const how of ['finished', 'aborted', 'lock lost'] as const) {
+      const frames = new FrameStats();
+      frames.counter(el);
+      const h = harness({ ...gridshot, durationMs: 1000 }, true, false, undefined, undefined, undefined, undefined, undefined, { frames });
+      for (let i = 0; i <= 80; i++) h.frame(START + i * 7);
+      expect(el.textContent).toMatch(/^fps \d+$/);
+      if (how === 'finished') h.frame(START + 2000);
+      else if (how === 'aborted') h.session.abort();
+      else h.input.loseLock();
+      expect(el.textContent).toBe('');
+      expect(frames.counter(el)).toBe(el); // the element stays for the next session
+    }
+  });
+
   it('a session without deps.frames runs as before', () => {
     const h = harness({ ...gridshot, durationMs: 100 });
     h.frame(START + 8);

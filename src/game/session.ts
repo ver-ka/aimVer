@@ -394,6 +394,7 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
     rafId = 0;
     input.setSink(null);
     unsubscribeLost();
+    frames?.end();
   };
 
   const frame = (ts: number): void => {

@@ -293,6 +293,17 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 /* The play pages' raw input notice, bottom right; above the key line where the two would meet. */
 .raw-notice { position: fixed; bottom: 14px; right: 20px; font-size: 12px; pointer-events: none; }
 
+/*
+ * The fps counter, bottom right in the HUD's halo and colour. A fixed box with tabular figures, so a
+ * new number moves nothing and lays nothing out; empty (and so invisible) unless the setting is on and
+ * a run is live. Above the raw input notice where both show.
+ */
+.fps-counter {
+  position: fixed; bottom: 14px; right: 20px; width: 9ch; text-align: right; contain: strict;
+  height: 1.3em; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--hud-word, var(--dim)); pointer-events: none;
+}
+.raw-notice ~ .fps-counter { bottom: 34px; }
+
 /* Result view, single drill and playlist. An opaque panel over the arena (the owner's call: clean, like Monkeytype). */
 .rv { position: fixed; inset: 0; overflow-y: auto; display: grid; place-items: center; padding: 40px 48px 56px; background: var(--bg2); }
 .rv-wrap { width: 100%; max-width: 1180px; display: grid; gap: 44px; }
@@ -379,6 +390,7 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 @media (max-width: 820px) {
   .rv ~ .keys { display: none; }
   .raw-notice { bottom: 34px; }
+  .raw-notice ~ .fps-counter { bottom: 54px; }
   .rv { place-items: start center; padding: 28px 20px 64px; }
   .rv-wrap, .rv-body { gap: 32px; }
   .rv-main, .rv-main.rv-nomap { grid-template-columns: minmax(0, 1fr); height: auto; gap: 32px; }

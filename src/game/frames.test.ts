@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FrameStats, frameReadout, type FrameReadout } from './frames';
+import { COUNTER_MS, FPS_TEXT, FrameStats, frameReadout, type FrameReadout } from './frames';
 
 /** Feeds `intervals` as rAF timestamps, summing them from 0. */
 function feed(f: FrameStats, intervals: readonly number[]): void {
@@ -91,5 +91,91 @@ describe('FrameStats', () => {
 
   it('frameReadout is all zero', () => {
     expect(Object.values(frameReadout()).every((v) => v === 0)).toBe(true);
+  });
+
+  describe('the fps counter', () => {
+    /** An element whose textContent writes are counted. */
+    function counted() {
+      const el = { writes: [] as string[], text: '' };
+      Object.defineProperty(el, 'textContent', {
+        get: () => el.text,
+        set: (v: string) => {
+          el.text = v;
+          el.writes.push(v);
+        },
+      });
+      return el as typeof el & HTMLElement;
+    }
+
+    it('writes fps 144 once per 500 ms, only when the number changes', () => {
+      const f = new FrameStats();
+      const el = counted();
+      f.counter(el);
+      feed(f, repeat(1000, 1000 / 144)); // about 6.9 s
+      expect(el.text).toBe('fps 144');
+      expect(el.writes).toEqual(['fps 144']); // 13 windows, one write: the number never changed
+      const g = new FrameStats();
+      const el2 = counted();
+      g.counter(el2);
+      feed(g, [...repeat(1000, 1000 / 144), ...repeat(120, 1000 / 60)]); // then a slower stretch
+      expect(el2.writes).toEqual(['fps 144', 'fps 122', 'fps 60']); // the window across the change reads between
+      expect(COUNTER_MS).toBe(500);
+    });
+
+    it('writes nothing before a window of 500 ms has passed', () => {
+      const f = new FrameStats();
+      const el = counted();
+      f.counter(el);
+      feed(f, repeat(60, 1000 / 144)); // 416 ms
+      expect(el.writes).toEqual([]);
+    });
+
+    it('caps the number at 999 and has a string for every one', () => {
+      expect(FPS_TEXT).toHaveLength(1000);
+      expect(FPS_TEXT[0]).toBe('fps 0');
+      expect(FPS_TEXT[999]).toBe('fps 999');
+      const f = new FrameStats();
+      const el = counted();
+      f.counter(el);
+      feed(f, repeat(2000, 0.25)); // 4000 fps
+      expect(el.text).toBe('fps 999');
+    });
+
+    it('end clears the text and keeps the element; reset restarts the window and keeps it too', () => {
+      const f = new FrameStats();
+      const el = counted();
+      f.counter(el);
+      feed(f, repeat(100, 1000 / 144));
+      expect(el.text).toBe('fps 144');
+      f.end();
+      expect(el.text).toBe('');
+      f.reset();
+      feed(f, repeat(100, 1000 / 144));
+      expect(el.text).toBe('fps 144');
+      f.reset(); // a new session without end: the text stays until the next write
+      expect(el.text).toBe('fps 144');
+    });
+
+    it('counter(null) removes the element and clears its text', () => {
+      const f = new FrameStats();
+      const el = counted();
+      f.counter(el);
+      feed(f, repeat(100, 1000 / 144));
+      expect(f.counter(null)).toBe(el);
+      expect(el.text).toBe('');
+      const n = el.writes.length;
+      feed(f, repeat(200, 1000 / 144));
+      f.end();
+      expect(el.writes).toHaveLength(n);
+    });
+
+    it('no element, nothing written', () => {
+      const f = new FrameStats();
+      feed(f, repeat(200, 1000 / 144));
+      f.end();
+      const out = frameReadout();
+      expect(f.read(out)).toBe(true);
+      expect(out.frames).toBe(200);
+    });
   });
 });

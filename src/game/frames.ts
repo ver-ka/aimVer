@@ -3,6 +3,11 @@ export const FRAME_BIN_MS = 0.05;
 /** Bins from 0 to 100 ms; one more bin holds longer intervals. */
 export const FRAME_BINS = 2000;
 
+/** How often the fps counter is rewritten, ms. */
+export const COUNTER_MS = 500;
+/** The counter's text, `fps 0` to `fps 999`: made once, so a write allocates nothing. */
+export const FPS_TEXT: readonly string[] = Array.from({ length: 1000 }, (_, i) => `fps ${i}`);
+
 /** What `FrameStats.read` fills. */
 export interface FrameReadout {
   /** Intervals recorded. */
@@ -43,8 +48,40 @@ export class FrameStats {
   private overSum = 0;
   private workSum = 0;
   private workCount = 0;
+  /** Where the fps counter writes, if anywhere. */
+  private el: HTMLElement | null = null;
+  /** The counter's window: its first frame's timestamp (when `winOpen`), and the frames since. */
+  private winStart = 0;
+  private winOpen = false;
+  private winFrames = 0;
+  /** The index of the text on the element, or -1 for none. */
+  private shown = -1;
+
+  /**
+   * Where the fps counter writes; null for none, which also clears the old element's text. Returns the
+   * element it had, so a caller that must not show the counter for a while (the turn check) can give it back.
+   */
+  counter(el: HTMLElement | null): HTMLElement | null {
+    const old = this.el;
+    if (old !== null && old !== el) old.textContent = '';
+    this.el = el;
+    this.shown = -1;
+    this.winOpen = false;
+    this.winFrames = 0;
+    return old;
+  }
+
+  /** A session stopped: clears the counter's text. Keeps the element for the next session. */
+  end(): void {
+    if (this.el !== null && this.shown !== -1) this.el.textContent = '';
+    this.shown = -1;
+    this.winOpen = false;
+    this.winFrames = 0;
+  }
 
   reset(): void {
+    this.winOpen = false;
+    this.winFrames = 0;
     this.hist.fill(0);
     this.seen = false;
     this.last = 0;
@@ -58,6 +95,7 @@ export class FrameStats {
 
   /** First thing in a loop callback, with its rAF timestamp. */
   frame(ts: number): void {
+    if (this.el !== null) this.tick(ts);
     if (!this.seen) {
       this.seen = true;
       this.last = ts;
@@ -73,6 +111,26 @@ export class FrameStats {
     this.count++;
     this.sum += dt;
     if (dt > this.worst) this.worst = dt;
+  }
+
+  /** The counter's window: every COUNTER_MS, the frames since it opened over the time they took. */
+  private tick(ts: number): void {
+    if (!this.winOpen) {
+      this.winOpen = true;
+      this.winStart = ts;
+      this.winFrames = 0;
+      return;
+    }
+    this.winFrames++;
+    const span = ts - this.winStart;
+    if (span < COUNTER_MS) return;
+    const n = Math.min(Math.round((this.winFrames * 1000) / span), 999);
+    this.winStart = ts;
+    this.winFrames = 0;
+    if (n !== this.shown) {
+      this.shown = n;
+      this.el!.textContent = FPS_TEXT[n];
+    }
   }
 
   /** Last thing in the callback, with the callback's own time. */

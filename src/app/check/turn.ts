@@ -25,6 +25,8 @@ export interface CheckHudEls {
 export function startCheck(e: Engine, check: TurnCheck, hud: CheckHudEls, onLost: () => void): Running {
   const { input, arena, frames } = e;
   frames.reset();
+  // The turn check is not a run: no counter. The element goes back when it stops, for the session after.
+  const counterEl = frames.counter(null);
   let live = true;
   let rafId = 0;
   let primed = false;
@@ -86,6 +88,8 @@ export function startCheck(e: Engine, check: TurnCheck, hud: CheckHudEls, onLost
     rafId = 0;
     input.setSink(null);
     unsubscribeLost();
+    frames.end();
+    frames.counter(counterEl);
   };
 
   const frame = (ts: number): void => {

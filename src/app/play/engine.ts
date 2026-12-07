@@ -277,7 +277,10 @@ export async function lockForRun(
   if (crosshairEl) mountCrosshair(crosshairEl, settings.crosshair);
   applyDisplay(e.arena, lockEl, settings);
   e.arena.setVerticalFov(runVerticalFov(settings));
-  e.arena.setRenderScale(loadPerformance().renderScale);
+  const perf = loadPerformance();
+  e.arena.setRenderScale(perf.renderScale);
+  // The counter shows during a run only, and only when this device's setting is on (the turn check lends it back).
+  e.frames.counter(perf.fpsCounter ? lockEl.querySelector<HTMLElement>('[data-testid="fps"]') : null);
   e.arena.resize();
   return { e, runId, raw: lock.raw };
 }

@@ -14,6 +14,7 @@ import { traceWindow, type TraceEvent } from './trace';
 //   PROBE_ONLY    scenario names, comma-separated (default: all seven)
 //   PROBE_REPEAT  runs of each scenario (default 3)
 //   PROBE_LABEL   the results' name (default probe)
+//   PROBE_FPS_COUNTER  1 stores the fps counter on (this device's performance key), to cost it
 //   PROBE_BASE    earlier labels, comma-separated, oldest first: a second table then shows before → after,
 //                 each scenario against the last of them that holds it, and the worse lines (the pass's rule)
 // `npm run probe:compare -- <base> <new>` compares two results files the same way, without a run.
@@ -96,6 +97,9 @@ function allocated(n: HeapNode): number {
 /** One run of a scenario; throws when it did not reach its state. */
 async function measure(page: Page, browser: Browser, s: Scenario): Promise<RunResult> {
   await page.addInitScript(([key, v]) => localStorage.setItem(key, v), [SETTINGS_KEY, JSON.stringify(s.settings)] as const);
+  if (process.env.PROBE_FPS_COUNTER === '1') {
+    await page.addInitScript(() => localStorage.setItem('aimver.performance.v1', JSON.stringify({ renderScale: 1, antialias: true, fpsCounter: true })));
+  }
   await page.goto(s.path);
   await expect(page.getByText('click to start')).toBeVisible({ timeout: 30_000 });
   const cdp = await page.context().newCDPSession(page);
