@@ -12,6 +12,7 @@ import {
   type FinderStep,
 } from '../finder';
 import { LogWriter } from '../sim';
+import { LOG_POOL } from '../sim/log';
 import { startTask, type Session, type StartOn, type TaskDeps, type TaskEnd, type TaskHud } from './session';
 
 /** How a sens finder run ends: every block done, or paused (the lock was lost) with `step` to play again. */
@@ -136,12 +137,15 @@ export function startFinder(
     }
     const cfg = stepConfig(progress, step, dpc);
     const task = new FinderBlock(cfg);
-    const log = new LogWriter<BlockConfig>(cfg, logCapacity(cfg));
+    const log = new LogWriter<BlockConfig>(cfg, logCapacity(cfg), LOG_POOL);
     const block = step.kind === 'block';
     const taskHud = block ? countHud(task, cfg.flicks, hud.count) : timeHud(cfg.durationMs, hud.step);
     if (step.kind === 'block') hud.step.textContent = places[step.index];
     hooks.onStep(step);
-    if (!live) return;
+    if (!live) {
+      log.release();
+      return;
+    }
     const fresh = freshLock && first;
     first = false;
     session = startTask(cfg, task, log, taskHud, raw, deps, onStepEnd, {

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   BETWEEN_BLOCKS_MS,
   BLOCKS_PER_SESSION,
@@ -16,11 +16,18 @@ import {
 import { blockScript, peakedPlayer } from '../finder/scripted';
 import { FakeInput } from '../input';
 import type { Arena } from '../render/arena';
+import { LOG_POOL } from '../sim/log';
 import { startFinder, type FinderEnd } from './finder';
 import { FrameStats } from './frames';
 import type { StartOn, TaskDeps } from './session';
 
 const START = 1000;
+
+// Every harness finder is ended after its test: a live block holds the shared log pool's lease.
+const begun: { abort(): void }[] = [];
+afterEach(() => {
+  for (const f of begun.splice(0)) f.abort();
+});
 const FRAME = 1000 / 60;
 const dpc = (cm: number) => 360 / ((cm / 2.54) * 800);
 const PLAYER = peakedPlayer(31, 2.5);
@@ -71,12 +78,15 @@ function harness(p: FinderProgress, opts: { warmupStart?: StartOn; countdownMs?:
   };
   const steps: { step: FinderStep; at: number }[] = [];
   const ends: FinderEnd[] = [];
-  const begin = (freshLock = true) =>
-    startFinder(p, dpc, opts.raw ?? true, deps, hud, { onStep: (step) => steps.push({ step, at: clock.now }) }, (e) => ends.push(e), {
+  const begin = (freshLock = true) => {
+    const f = startFinder(p, dpc, opts.raw ?? true, deps, hud, { onStep: (step) => steps.push({ step, at: clock.now }) }, (e) => ends.push(e), {
       freshLock,
       warmupStart: opts.warmupStart ?? 'countdown',
       countdownMs: opts.countdownMs ?? CD,
     });
+    begun.push(f);
+    return f;
+  };
   const frame = (at: number) => {
     clock.now = at;
     const cb = pending;
@@ -328,5 +338,42 @@ describe('startFinder', () => {
     const flicks = BLOCKS_PER_SESSION * 20;
     // For the report: the scripted player's mean cycle (centre, flick, click) and the whole session.
     console.log(`fixed ${(fixed / 1000).toFixed(1)} s, per flick ${(blocks / flicks / 1000).toFixed(2)} s, session ${(total / 1000).toFixed(1)} s`);
+  });
+
+  it("each block's log comes from the pool and is given back", () => {
+    const take = vi.spyOn(LOG_POOL, 'take');
+    try {
+      const p = newProgress(firstPlan(34, 5), 34, SHORT);
+      const h = harness(p);
+      h.begin();
+      expect(LOG_POOL.lent).toBe(true);
+      playAll(h, p);
+      expect(h.ends).toEqual([{ kind: 'done' }]);
+      // The warm-up and ten blocks each ask the pool once; once it has grown to a block's size it lends it every time.
+      expect(take).toHaveBeenCalledTimes(11);
+      const lent = take.mock.results.map((r) => r.value !== null);
+      expect(lent.slice(2).every(Boolean)).toBe(true);
+      expect(LOG_POOL.lent).toBe(false);
+      // The saved logs are copies, not the pool's arrays, and each keeps its own events.
+      const kept = LOG_POOL.take(1)!;
+      for (const log of p.logs) {
+        expect(log!.t.buffer).not.toBe(kept.t.buffer);
+        expect(log!.n).toBeGreaterThan(0);
+      }
+      LOG_POOL.give(kept);
+      expect(new Set(p.logs.map((l) => Array.from(l!.t).join())).size).toBe(p.logs.length);
+    } finally {
+      take.mockRestore();
+    }
+  });
+
+  it('a lost lock gives the block log back', () => {
+    const p = newProgress(firstPlan(34, 5), 34, SHORT);
+    const h = harness(p);
+    h.begin();
+    expect(LOG_POOL.lent).toBe(true);
+    h.input.loseLock();
+    expect(h.ends).toEqual([{ kind: 'paused', step: { kind: 'warmup' } }]);
+    expect(LOG_POOL.lent).toBe(false);
   });
 });

@@ -17,6 +17,7 @@ import {
   type Target,
   type Vec3,
 } from '../sim';
+import { LOG_POOL } from '../sim/log';
 import type { StartMode } from '../store';
 import type { FrameStats } from './frames';
 import { scoresPoints } from './setup';
@@ -149,7 +150,7 @@ export function startSession(
   opts: SessionOptions = {},
 ): Session {
   const run = new Run(cfg);
-  const log = new LogWriter(cfg, Math.ceil((cfg.durationMs / 1000) * 10000) + 1024);
+  const log = new LogWriter(cfg, Math.ceil((cfg.durationMs / 1000) * 10000) + 1024, LOG_POOL);
   return startTask(cfg, run, log, drillHud(cfg, run, deps.hud), raw, deps, onEnd, opts);
 }
 
@@ -450,6 +451,7 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
   unsubscribeLost = input.onLockLost(() => {
     if (!live) return;
     stop();
+    log.release();
     onEnd({ kind: 'aborted' });
   });
   input.setSink(sink);
@@ -459,6 +461,7 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
     abort(keepLock = false) {
       if (!live) return;
       stop();
+      log.release();
       if (!holdsLock && !keepLock) input.unlock();
     },
   };

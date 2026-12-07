@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { anglesTo, normCounts } from './math';
-import { LogWriter, replay } from './log';
+import { LogPool, LogWriter, replay } from './log';
 import { MODIFIER_BOUNDS, PARAM_BOUNDS, resolveModifiers, resolveParams, type DrillParamsOf } from './params';
 import { Run } from './run';
 import { DRILL_IDS, NO_MODIFIERS, TICK_MS, type DrillId, type Modifiers, type RunConfig } from './types';
@@ -356,5 +356,128 @@ describe('replay with modifiers', () => {
       }
     }
     expect(replay(w.finish())).toEqual(live);
+  });
+});
+
+/** Plays a short scripted run into `w` and returns the live result. */
+function playInto(w: LogWriter, seed: number, moves = 40): ReturnType<Run['result']> {
+  const c: RunConfig = { ...cfg, seed };
+  const run = new Run(c);
+  let t = 0;
+  for (let i = 0; i < moves; i++) {
+    t += 7;
+    const dx = ((i * 37 + seed) % 200) - 100;
+    const dy = ((i * 11 + seed) % 60) - 30;
+    run.move(t, dx, dy);
+    w.move(t, dx, dy);
+    t += 3;
+    run.down(t);
+    w.down(t);
+  }
+  run.advance(c.durationMs);
+  return run.result();
+}
+
+/** A pool that has been given one set of `size` events. */
+function seededPool(size: number): LogPool {
+  const pool = new LogPool();
+  new LogWriter(cfg, size, pool).release();
+  return pool;
+}
+
+describe('LogPool', () => {
+  it('a pooled writer borrows the kept set and gives it back on finish', () => {
+    const pool = seededPool(2000);
+    const probe = pool.take(2000);
+    expect(probe).not.toBeNull();
+    pool.give(probe!);
+    const w = new LogWriter({ ...cfg, seed: 1 }, 1500, pool);
+    expect(pool.lent).toBe(true);
+    expect(w.capacity).toBe(2000);
+    w.move(1, 2, 3);
+    const log = w.finish();
+    expect(pool.lent).toBe(false);
+    expect(log.n).toBe(1);
+    expect(pool.take(2000)).toBe(probe);
+  });
+
+  it('a finished log keeps its values after the pool arrays are reused', () => {
+    const pool = seededPool(1024);
+    const a = new LogWriter({ ...cfg, seed: 5 }, 1024, pool);
+    const liveA = playInto(a, 5);
+    const logA = a.finish();
+    const before = { t: Array.from(logA.t), dx: Array.from(logA.dx), dy: Array.from(logA.dy), kind: Array.from(logA.kind) };
+    const b = new LogWriter({ ...cfg, seed: 9 }, 1024, pool);
+    playInto(b, 9, 60);
+    b.finish();
+    expect(Array.from(logA.t)).toEqual(before.t);
+    expect(Array.from(logA.dx)).toEqual(before.dx);
+    expect(Array.from(logA.dy)).toEqual(before.dy);
+    expect(Array.from(logA.kind)).toEqual(before.kind);
+    expect(replay(logA)).toEqual(liveA);
+  });
+
+  it('a second live writer gets fresh arrays', () => {
+    const pool = seededPool(1024);
+    const a = new LogWriter(cfg, 1024, pool);
+    const b = new LogWriter(cfg, 1024, pool);
+    a.move(1, 1, 1);
+    b.move(2, 9, 9);
+    const la = a.finish();
+    const lb = b.finish();
+    expect([la.n, la.t[0], la.dx[0]]).toEqual([1, 1, 1]);
+    expect([lb.n, lb.t[0], lb.dx[0]]).toEqual([1, 2, 9]);
+  });
+
+  it('a writer with its own arrays finishing while the set is lent leaves it lent', () => {
+    const pool = seededPool(1024);
+    const a = new LogWriter(cfg, 1024, pool);
+    const b = new LogWriter(cfg, 1024, pool);
+    b.finish();
+    expect(pool.lent).toBe(true);
+    expect(pool.take(1)).toBeNull();
+    a.finish();
+    expect(pool.lent).toBe(false);
+    expect(pool.take(1)).not.toBeNull();
+  });
+
+  it('release gives the arrays back and later writes are ignored', () => {
+    const pool = seededPool(1024);
+    const w = new LogWriter(cfg, 1024, pool);
+    w.move(1, 1, 1);
+    w.release();
+    expect(pool.lent).toBe(false);
+    const next = new LogWriter(cfg, 1024, pool);
+    next.move(2, 5, 5);
+    w.move(3, 7, 7);
+    w.down(4);
+    w.release();
+    expect(pool.lent).toBe(true);
+    const log = next.finish();
+    expect([log.n, log.t[0], log.dx[0]]).toEqual([1, 2, 5]);
+  });
+
+  it('the pool keeps the largest set it is given', () => {
+    const pool = new LogPool();
+    const big = { t: new Float64Array(100), dx: new Int32Array(100), dy: new Int32Array(100), kind: new Uint8Array(100) };
+    const small = { t: new Float64Array(10), dx: new Int32Array(10), dy: new Int32Array(10), kind: new Uint8Array(10) };
+    pool.give(big);
+    pool.give(small);
+    expect(pool.take(100)).toBe(big);
+    pool.give(big);
+    expect(pool.take(101)).toBeNull();
+  });
+
+  it('a pooled writer that grows gives back its grown set and replays exactly', () => {
+    const pool = seededPool(16);
+    const w = new LogWriter(cfg, 16, pool);
+    const live = playInto(w, 3, 100);
+    expect(w.capacity).toBeGreaterThan(16);
+    const grown = w.capacity;
+    const log = w.finish();
+    expect(replay(log)).toEqual(live);
+    const set = pool.take(grown);
+    expect(set).not.toBeNull();
+    expect(set!.t.length).toBe(grown);
   });
 });

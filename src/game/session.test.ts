@@ -1,6 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FakeInput } from '../input';
 import type { Arena } from '../render/arena';
+import { LOG_POOL } from '../sim/log';
 import { anglesTo, mulberry32, replay, Run, trackingAim, type Aim, type RunConfig, type Target } from '../sim';
 import { countsTo } from '../../e2e/scripts';
 import { encodeLog } from '../account/wire';
@@ -9,6 +10,12 @@ import { FrameStats, frameReadout } from './frames';
 import { FIRST_SHOT_GUARD_MS, START_COUNTDOWN_MS, startSession, type SessionDeps, type SessionEnd, type StartOn } from './session';
 
 const START = 1000;
+
+// Every harness session is ended after its test: a live one holds the shared log pool's lease.
+const opened: { abort(): void }[] = [];
+afterEach(() => {
+  for (const s of opened.splice(0)) s.abort();
+});
 
 function harness(
   cfg: RunConfig,
@@ -76,6 +83,7 @@ function harness(
   };
   const ends: SessionEnd[] = [];
   const session = startSession(cfg, raw, deps, (e) => ends.push(e), { keepLock, start, countdownMs, note, freshLock, microClock: more.microClock });
+  opened.push(session);
   /** Runs one frame at absolute time `at`. */
   const frame = (at: number) => {
     clock.now = at;
@@ -939,5 +947,79 @@ describe('startSession microClock', () => {
     expect(end.log.t[0]).toBe(1004.1 - OPEN);
     expect(end.log.t[1]).toBe(1010.123456789 - OPEN);
     expect(replay(end.log)).toEqual(end.result);
+  });
+});
+
+describe('log buffers', () => {
+  it('eight restarts in a row reuse one set of log arrays, and every finished log replays to its result', () => {
+    const take = vi.spyOn(LOG_POOL, 'take');
+    try {
+      const cfg: RunConfig = { ...gridshot, durationMs: 1000 };
+      // A first run sizes the pool; the eight below are the restarts.
+      const first = harness(cfg);
+      first.session.abort();
+      expect(LOG_POOL.lent).toBe(false);
+      take.mockClear();
+      const sets: unknown[] = [];
+      for (let i = 0; i < 7; i++) {
+        const h = harness(cfg);
+        sets.push(take.mock.results[take.mock.results.length - 1].value);
+        h.input.emitMove(START + 1, 0, 0);
+        h.input.emitMove(START + 5, 40, 10);
+        h.frame(START + 16);
+        h.session.abort();
+        expect(h.ends).toEqual([]);
+        expect(LOG_POOL.lent).toBe(false);
+      }
+      const h = harness(cfg);
+      sets.push(take.mock.results[take.mock.results.length - 1].value);
+      h.input.emitMove(START + 1, 0, 0);
+      h.frame(START + 16);
+      const tg = h.targets()[0];
+      const want = anglesTo(tg.x, tg.y, tg.z);
+      h.input.emitMove(START + 20, Math.round(-want.yaw / cfg.degPerCount), Math.round(-want.pitch / cfg.degPerCount));
+      h.input.emitDown(START + 21);
+      h.frame(START + 1100);
+      expect(take).toHaveBeenCalledTimes(8);
+      sets.forEach((set) => expect(set).not.toBeNull());
+      expect(new Set(sets).size).toBe(1);
+      expect(LOG_POOL.lent).toBe(false);
+      const end = h.ends[0];
+      if (end?.kind !== 'finished') throw new Error('expected finished');
+      expect(end.log.n).toBeGreaterThan(0);
+      expect(end.result.hits).toBeGreaterThan(0);
+      expect(replay(end.log)).toEqual(end.result);
+      // A finished log never aliases the pooled arrays.
+      const kept = LOG_POOL.take(1)!;
+      expect(end.log.t.buffer).not.toBe(kept.t.buffer);
+      LOG_POOL.give(kept);
+    } finally {
+      take.mockRestore();
+    }
+  });
+
+  it('a finished log keeps its values when the next session reuses the arrays', () => {
+    const cfg: RunConfig = { ...gridshot, durationMs: 500 };
+    const a = harness(cfg);
+    a.input.emitMove(START + 1, 0, 0);
+    a.input.emitMove(START + 5, 33, -7);
+    a.frame(START + 600);
+    const endA = a.ends[0];
+    if (endA.kind !== 'finished') throw new Error('expected finished');
+    const dx = Array.from(endA.log.dx);
+    const b = harness(cfg);
+    b.input.emitMove(START + 1, 0, 0);
+    b.input.emitMove(START + 5, 900, 900);
+    b.frame(START + 600);
+    expect(Array.from(endA.log.dx)).toEqual(dx);
+    expect(replay(endA.log)).toEqual(endA.result);
+  });
+
+  it('a lost lock gives the log arrays back', () => {
+    const h = harness(gridshot);
+    expect(LOG_POOL.lent).toBe(true);
+    h.input.loseLock();
+    expect(h.ends).toEqual([{ kind: 'aborted' }]);
+    expect(LOG_POOL.lent).toBe(false);
   });
 });
