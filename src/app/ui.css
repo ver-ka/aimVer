@@ -657,6 +657,8 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .fd-checkbtns { display: flex; gap: 14px; justify-content: center; align-items: center; margin-top: 20px; }
 .fd-checkbtns .fd-quit { margin-top: 0; font-size: 14px; padding: 6px 8px; }
 .fd-checkbtns .rv-restart:disabled { opacity: 0.5; cursor: default; }
+.fd .rv-head:has(+ .fd-fixline) { margin-bottom: 14px; }
+.fd-fixline { margin: 0 0 32px; font-size: 16px; color: var(--dim); }
 .fd-links { display: flex; flex-wrap: wrap; gap: 16px; margin: 0 0 44px; }
 .fd-link { display: inline-block; padding: 8px 32px; font-size: 16px; text-decoration: none; }
 

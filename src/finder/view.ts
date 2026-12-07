@@ -79,6 +79,25 @@ export const SCORE_HELP: readonly { key: string; text: string }[] = [
   { key: 'click', text: 'crosshair speed at the click · lower is steadier' },
 ];
 
+/** The turn check's instruction line, over the `turned` and `goal` readout: the distance is the player's cm/360. */
+export function turnInstruction(cm360: number): string {
+  return `move the mouse ${fmtCm(cm360)} cm · you should turn once`;
+}
+
+/** The turn check's two answers, on its keys line and its paused screen. */
+export const TURN_ANSWERS = { matches: 'it matches', differs: 'it does not' } as const;
+
+/** The turn check's paused screen heading (a lost lock). */
+export const TURN_PAUSED_HEADING = 'turn check';
+
+/** The screen after `it does not`: the heading, the one line, and the two settings links. */
+export const FIX_SETUP = {
+  heading: 'fix your setup',
+  line: 'the turn did not match so your dpi or cm/360 is off',
+  sens: 'sens settings',
+  mouse: 'mouse settings',
+} as const;
+
 /** The player's context: the game (for the in-game value), the mouse's dpi, and the current cm/360. */
 export interface PlayerContext {
   gameId: string | null;

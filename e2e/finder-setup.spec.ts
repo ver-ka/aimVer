@@ -8,7 +8,7 @@ import { PLAYERS, SEED, URL, drive, loseLockAndRead, savedFinder, scriptSession,
 // after a settings change (test mode pre-passes it; `tc=1` turns it on), and sessions pooling by dpi and game.
 
 /** The turn check draws its action keys as caps. */
-const KEY_CAPS = ['N', 'S', 'R'];
+const KEY_CAPS = ['N'];
 /** The finder in test mode with the turn check on. */
 const TC = `${URL}&tc=1`;
 /** As TC with a warm-up long enough to be seen, for tests that play no session. */
@@ -80,7 +80,8 @@ test('the turn check opens on a first session in place of the warm-up: no target
   await expectCheck(page);
   await expect(page.getByTestId('finder-check-turned')).toHaveText('0.0');
   await expect(page.getByTestId('finder-check-goal')).toHaveText('360');
-  await expect(page.getByTestId('finder-check-actions').locator(':scope > span')).toHaveText(['enter match', 'N no match', 'S skip']);
+  await expect(page.getByTestId('finder-check-instruction')).toHaveText('move the mouse 34.0 cm · you should turn once');
+  await expect(page.getByTestId('finder-check-actions').locator(':scope > span')).toHaveText(['enter it matches', 'N it does not']);
   expect(await page.evaluate(() => window.__aimverArena!.drawn.visibleTargets)).toBe(0);
   // the action keys are drawn as caps
   await noSentences(page, 'finder-check', KEY_CAPS);
@@ -92,6 +93,9 @@ test('the turn check opens on a first session in place of the warm-up: no target
   await expect(page.getByTestId('finder-check-turned')).toHaveText('720.0');
   await page.keyboard.press('r');
   await expect(page.getByTestId('finder-check-turned')).toHaveText('0.0');
+  // There is no skip: S does nothing, and no answer means no warm-up.
+  await page.keyboard.press('s');
+  await expectCheck(page);
   expect(await passed(page)).toBeNull();
 });
 
@@ -126,19 +130,21 @@ test('match stores the pass and goes on to the warm-up under the same lock; the 
   await expectCheck(page);
 });
 
-test('no match releases the lock and shows no match with the sens and mouse settings links; nothing is stored', async ({ page }) => {
+test('it does not releases the lock and shows fix your setup with the sens and mouse settings links; nothing is stored', async ({ page }) => {
   await settingsOnce(page);
   await page.goto(TC_LONG);
   await go(page);
   await expectCheck(page);
   await page.keyboard.press('n');
   await expect(page.getByTestId('finder-nomatch')).toBeVisible();
-  await expect(page.getByTestId('finder-state')).toHaveText('no match');
+  await expect(page.getByTestId('finder-state')).toHaveText('fix your setup');
+  await expect(page.getByTestId('finder-nomatch-line')).toHaveText('the turn did not match so your dpi or cm/360 is off');
   await expect(arena(page)).toBeHidden();
-  await expect(page.getByTestId('finder-nomatch-sens')).toHaveText('sens');
+  await expect(page.getByTestId('finder-nomatch-sens')).toHaveText('sens settings');
   await expect(page.getByTestId('finder-nomatch-sens')).toHaveAttribute('href', '/settings?tab=sens');
-  await expect(page.getByTestId('finder-nomatch-mouse')).toHaveText('mouse');
+  await expect(page.getByTestId('finder-nomatch-mouse')).toHaveText('mouse settings');
   await expect(page.getByTestId('finder-nomatch-mouse')).toHaveAttribute('href', '/settings?tab=mouse');
+  await expect(page.getByTestId('finder-nomatch-back')).toHaveText('back');
   await noSentences(page, 'finder-nomatch');
   expect(await passed(page)).toBeNull();
 
@@ -159,7 +165,7 @@ test('no match releases the lock and shows no match with the sens and mouse sett
   await expect(page.getByTestId('cm360')).toBeVisible();
 });
 
-test('the check shows again after cm/360 changes; skip goes on without storing a pass', async ({ page }) => {
+test('the check shows again after cm/360 changes with the new distance; there is no skip, and the pass is stored at the new setting', async ({ page }) => {
   await settingsOnce(page);
   await page.goto(TC_LONG);
   await go(page);
@@ -180,16 +186,16 @@ test('the check shows again after cm/360 changes; skip goes on without storing a
   await expect(page.getByTestId('finder-cm360')).toHaveText('40.0');
   await go(page);
   await expectCheck(page);
+  await expect(page.getByTestId('finder-check-instruction')).toHaveText('move the mouse 40.0 cm · you should turn once');
   await page.keyboard.press('s');
-  await expectWarmup(page);
-  expect(JSON.parse((await passed(page))!)).toEqual({ dpi: 800, cm360: 34, gameId: null });
-  await quit(page);
-  // A skip stored nothing: the check is still due.
-  await go(page);
   await expectCheck(page);
+  expect(JSON.parse((await passed(page))!)).toEqual({ dpi: 800, cm360: 34, gameId: null });
+  await page.keyboard.press('Enter');
+  await expectWarmup(page);
+  expect(JSON.parse((await passed(page))!)).toEqual({ dpi: 800, cm360: 40, gameId: null });
 });
 
-test('the check paused by a lost lock offers match, no match and skip; match takes a new lock and goes on to the warm-up', async ({ page }) => {
+test('the check paused by a lost lock offers it matches, it does not and quit; it matches takes a new lock and goes on to the warm-up', async ({ page }) => {
   await settingsOnce(page);
   await page.goto(TC_LONG);
   await go(page);
@@ -201,6 +207,9 @@ test('the check paused by a lost lock offers match, no match and skip; match tak
   await expect(page.getByTestId('finder-check-paused')).toBeVisible();
   await expect(page.getByTestId('finder-check-resume')).toHaveText('click to resume', { timeout: 3000 });
   await noSentences(page, 'finder-check-paused');
+  await expect(page.getByTestId('finder-check-paused').locator('h1')).toHaveText('turn check');
+  await expect(page.getByTestId('finder-check-paused').locator('button')).toHaveText(['it matches', 'it does not', 'quit']);
+  await expect(page.getByTestId('finder-check-skip')).toHaveCount(0);
   // A click turns again from a fresh zero.
   await page.getByTestId('finder-check-paused').click();
   await expect(page.getByTestId('finder-check-paused')).toBeHidden();
@@ -214,7 +223,7 @@ test('the check paused by a lost lock offers match, no match and skip; match tak
   expect(await lockState(page)).toEqual({ locks: 3, locked: true });
 });
 
-test('the check pause: skip goes on without a pass, quit goes back to the dashboard, no match shows its page; its keys', async ({ page }) => {
+test('the check pause: quit goes back to the dashboard, it does not shows its page, nothing starts the warm-up without an answer; its keys', async ({ page }) => {
   await settingsOnce(page);
   await page.goto(TC_LONG);
   const pause = async () => {
@@ -224,12 +233,11 @@ test('the check pause: skip goes on without a pass, quit goes back to the dashbo
     await expect(page.getByTestId('finder-check-resume')).toHaveText('click to resume', { timeout: 3000 });
   };
   await pause();
-  await page.getByTestId('finder-check-skip').click();
-  await expectWarmup(page);
+  // S answers nothing, from the pause as from the check.
+  await page.keyboard.press('s');
+  await expect(page.getByTestId('finder-check-paused')).toBeVisible();
+  await expect(page.getByTestId('hud')).toBeHidden();
   expect(await passed(page)).toBeNull();
-  await quit(page);
-
-  await pause();
   await page.getByTestId('finder-check-quit').click();
   await expect(page.getByTestId('finder-start')).toBeVisible();
   await expect(arena(page)).toBeHidden();

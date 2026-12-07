@@ -73,7 +73,10 @@ export {
 export {
   ENOUGH_SESSIONS,
   HOW_IT_WORKS,
+  FIX_SETUP,
   SCORE_HELP,
+  TURN_ANSWERS,
+  TURN_PAUSED_HEADING,
   currentEstimate,
   dashboardView,
   estimateValue,
@@ -90,6 +93,7 @@ export {
   roundCm,
   rowViews,
   sessionsLabel,
+  turnInstruction,
   type CurrentEstimate,
   type EstimatePoint,
   type EstimateValue,

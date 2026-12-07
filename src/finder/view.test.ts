@@ -9,7 +9,7 @@ import { FINDER_RULES } from './block';
 import type { FinderEstimate, SensRow } from './estimate';
 import { BLOCKS_PER_SESSION } from './plan';
 import type { FinderBlockRecord } from './record';
-import { ENOUGH_SESSIONS, HOW_IT_WORKS, SCORE_HELP, currentEstimate, dashboardView, estimateValue, fmtSens, historyWord, holdsCm360, inGameLabel, inGameSens, playerContext, rangeText, resultView, resultWords, roundCm, rowViews, sessionsLabel, type PlayerContext } from './view';
+import { ENOUGH_SESSIONS, HOW_IT_WORKS, SCORE_HELP, currentEstimate, dashboardView, estimateValue, fmtSens, historyWord, holdsCm360, inGameLabel, inGameSens, playerContext, rangeText, resultView, resultWords, roundCm, rowViews, sessionsLabel, turnInstruction, FIX_SETUP, TURN_ANSWERS, TURN_PAUSED_HEADING, type PlayerContext } from './view';
 
 const VALORANT = getGame('valorant')!;
 const FORTNITE = getGame('fortnite')!;
@@ -565,6 +565,24 @@ describe('range text', () => {
       const t = rangeText(r(a, b));
       expect(t).not.toMatch(/[!?;<>]/);
       expect(labelCaseOk(t)).toBe(true);
+    }
+  });
+});
+
+describe('turn check words', () => {
+  it('the instruction line carries the cm/360 to one decimal', () => {
+    expect(turnInstruction(34)).toBe('move the mouse 34.0 cm · you should turn once');
+    expect(turnInstruction(51.26)).toBe('move the mouse 51.3 cm · you should turn once');
+  });
+  it("the answers, the paused heading and the fix screen are the spec's", () => {
+    expect(TURN_ANSWERS).toEqual({ matches: 'it matches', differs: 'it does not' });
+    expect(TURN_PAUSED_HEADING).toBe('turn check');
+    expect(FIX_SETUP).toEqual({ heading: 'fix your setup', line: 'the turn did not match so your dpi or cm/360 is off', sens: 'sens settings', mouse: 'mouse settings' });
+  });
+  it('passes the copy rule', () => {
+    for (const t of [turnInstruction(34), turnInstruction(7.5), ...Object.values(TURN_ANSWERS), TURN_PAUSED_HEADING, ...Object.values(FIX_SETUP)]) {
+      expect(t.replace(/\d\.\d/g, '')).not.toMatch(/[.!?;]/);
+      expect(labelCaseOk(t), t).toBe(true);
     }
   });
 });

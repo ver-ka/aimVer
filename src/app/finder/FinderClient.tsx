@@ -35,6 +35,7 @@ import {
   clearFinder,
   clearPassedCheck,
   currentSessions,
+  DEFAULT_SETTINGS,
   listFinderSessions,
   loadLastRaw,
   loadPassedCheck,
@@ -329,13 +330,13 @@ export default function FinderClient() {
     [begin, beginCheck, mode],
   );
 
-  /** From the check to the warm-up of the pending session, on the lock `e` holds (`match` stores the pass first). */
+  /** From the check to the warm-up of the pending session, on the lock `e` holds (`it matches` stores the pass first). */
   const checkToWarmup = useCallback(
-    (e: Engine, runId: number, raw: boolean, pass: boolean, freshLock: boolean) => {
+    (e: Engine, runId: number, raw: boolean, freshLock: boolean) => {
       const p = pendingRef.current;
       if (!p) return;
       pendingRef.current = null;
-      if (pass) savePassedCheck(setupOf(p.settings));
+      savePassedCheck(setupOf(p.settings));
       e.arena.setMarker(false);
       playRef.current = { progress: newProgress(p.plan, p.settings.cm360, mode.lengths), settings: p.settings };
       play(e, runId, raw, freshLock);
@@ -343,18 +344,15 @@ export default function FinderClient() {
     [mode, play],
   );
 
-  /** `match` or `skip` from the running check (a key): the warm-up follows under the same lock. */
-  const onCheckGo = useCallback(
-    (pass: boolean) => {
-      const e = engineRef.current;
-      const p = pendingRef.current;
-      if (!e || !p || !e.running || e.runId !== p.runId) return;
-      e.running.abort(true);
-      e.running = null;
-      checkToWarmup(e, p.runId, p.raw, pass, false);
-    },
-    [checkToWarmup, engineRef],
-  );
+  /** `it matches` from the running check (a key): the warm-up follows under the same lock. */
+  const onCheckGo = useCallback(() => {
+    const e = engineRef.current;
+    const p = pendingRef.current;
+    if (!e || !p || !e.running || e.runId !== p.runId) return;
+    e.running.abort(true);
+    e.running = null;
+    checkToWarmup(e, p.runId, p.raw, false);
+  }, [checkToWarmup, engineRef]);
 
   /**
    * Whether the check that asked for a lock is still the pending one once the lock is granted: a
@@ -367,19 +365,16 @@ export default function FinderClient() {
     return false;
   }, []);
 
-  /** `match` or `skip` from the check's pause (a click or key): takes a new lock, then the warm-up. */
-  const onCheckPausedGo = useCallback(
-    async (pass: boolean) => {
-      const p = pendingRef.current;
-      if (!p) return;
-      const locked = await lockForRun(engineRef, stage.current, crosshair.current, p.settings);
-      if (!locked || !stillPending(locked.e, p)) return;
-      if (!locked.raw) setRawMissing(true);
-      setLastRaw(locked.raw);
-      checkToWarmup(locked.e, locked.runId, locked.raw, pass, true);
-    },
-    [checkToWarmup, engineRef, setRawMissing, stillPending],
-  );
+  /** `it matches` from the check's pause (a click or key): takes a new lock, then the warm-up. */
+  const onCheckPausedGo = useCallback(async () => {
+    const p = pendingRef.current;
+    if (!p) return;
+    const locked = await lockForRun(engineRef, stage.current, crosshair.current, p.settings);
+    if (!locked || !stillPending(locked.e, p)) return;
+    if (!locked.raw) setRawMissing(true);
+    setLastRaw(locked.raw);
+    checkToWarmup(locked.e, locked.runId, locked.raw, true);
+  }, [checkToWarmup, engineRef, setRawMissing, stillPending]);
 
   /** Turning again from the check's pause: a new lock and a fresh zero. */
   const onCheckResume = useCallback(async () => {
@@ -464,8 +459,8 @@ export default function FinderClient() {
   }, []);
 
   // F fullscreen and ` the debug overlay while the arena shows. Esc is the browser's: it releases the
-  // lock, which pauses. In the turn check: enter match, N no match, S skip, R or space a fresh zero; in
-  // its pause enter and S take a new lock once one can be had (a key press grants it), N no match. A
+  // lock, which pauses. In the turn check: enter it matches, N it does not, R or space a fresh zero; in
+  // its pause enter takes a new lock once one can be had (a key press grants it), N it does not. A
   // chord (ctrl, cmd or alt) is left to the browser.
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
@@ -474,14 +469,12 @@ export default function FinderClient() {
       const enter = ev.code === 'Enter' || ev.code === 'NumpadEnter';
       if (view === 'check' && !ev.repeat && !chord) {
         const act = enter
-          ? () => onCheckGo(true)
-          : ev.code === 'KeyS'
-            ? () => onCheckGo(false)
-            : ev.code === 'KeyN'
-              ? () => leaveCheck('nomatch')
-              : ev.code === 'KeyR' || ev.code === 'Space'
-                ? () => pendingRef.current?.check?.reset()
-                : null;
+          ? () => onCheckGo()
+          : ev.code === 'KeyN'
+            ? () => leaveCheck('nomatch')
+            : ev.code === 'KeyR' || ev.code === 'Space'
+              ? () => pendingRef.current?.check?.reset()
+              : null;
         if (act) {
           ev.preventDefault();
           act();
@@ -491,12 +484,10 @@ export default function FinderClient() {
       if (view === 'checkpaused' && !ev.repeat && !chord) {
         const act =
           enter && canResume
-            ? () => void onCheckPausedGo(true)
-            : ev.code === 'KeyS' && canResume
-              ? () => void onCheckPausedGo(false)
-              : ev.code === 'KeyN'
-                ? () => leaveCheck('nomatch')
-                : null;
+            ? () => void onCheckPausedGo()
+            : ev.code === 'KeyN'
+              ? () => leaveCheck('nomatch')
+              : null;
         if (act) {
           ev.preventDefault();
           act();
@@ -565,7 +556,7 @@ export default function FinderClient() {
           hud={
             <>
               <FinderHud warmup={step.kind === 'warmup'} step={stepEl} count={countEl} hidden={!arena || checking} />
-              <TurnHud turned={turned} hidden={!checking} actions={view === 'check'} />
+              <TurnHud turned={turned} hidden={!checking} actions={view === 'check'} cm360={settings?.cm360 ?? DEFAULT_SETTINGS.cm360} />
             </>
           }
           cue={
@@ -579,9 +570,8 @@ export default function FinderClient() {
             <FinderCheckPaused
               ready={ready && canResume}
               onResume={() => void onCheckResume()}
-              onMatch={() => void onCheckPausedGo(true)}
+              onMatch={() => void onCheckPausedGo()}
               onNoMatch={() => leaveCheck('nomatch')}
-              onSkip={() => void onCheckPausedGo(false)}
               onQuit={() => leaveCheck('start')}
             />
           )}

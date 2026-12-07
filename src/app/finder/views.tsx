@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { SCORE_HELP, rangeText, sessionsLabel, type FinderResultView, type RangeText, type ResultWords, type SensRowView } from '../../finder';
+import { FIX_SETUP, SCORE_HELP, TURN_ANSWERS, TURN_PAUSED_HEADING, rangeText, sessionsLabel, type FinderResultView, type RangeText, type ResultWords, type SensRowView, turnInstruction } from '../../finder';
 import { CHECK_HUD } from '../check/turn';
 import { settingsHref } from '../settings/logic';
 import { DASH } from '../components/dash';
@@ -310,6 +310,8 @@ export function FinderPaused(props: { place: string; ready: boolean; onResume: (
 }
 
 const { box: hudBox, label: hudLabel, value: hudValue, big: hudBig } = CHECK_HUD;
+const hudFrame: React.CSSProperties = { position: 'fixed', top: 16, left: 20, pointerEvents: 'none' };
+const hudInstruction: React.CSSProperties = { color: 'var(--hud-label, var(--dim))', textShadow: hudLabel.textShadow, fontSize: 15, marginBottom: 10, maxWidth: 'calc(100vw - 40px)', textWrap: 'balance' };
 const actionKey: React.CSSProperties = { color: 'var(--hud-key, var(--fg))', fontWeight: 500 };
 
 /**
@@ -317,33 +319,36 @@ const actionKey: React.CSSProperties = { color: 'var(--hud-key, var(--fg))', fon
  * by the check into `turned`) against the goal of `360`, and the actions' keys. Stays mounted (hidden
  * outside the check) so its ref holds.
  */
-export function TurnHud({ turned, hidden, actions }: { turned: RefObject<HTMLElement | null>; hidden: boolean; actions: boolean }) {
+export function TurnHud({ turned, hidden, actions, cm360 }: { turned: RefObject<HTMLElement | null>; hidden: boolean; actions: boolean; cm360: number }) {
   return (
     <>
-      <div style={{ ...hudBox, display: hidden ? 'none' : hudBox.display }} data-testid="finder-check">
-        <div style={hudLabel}>
-          turned
-          <b ref={turned} style={hudBig} data-testid="finder-check-turned">
-            0.0
-          </b>
+      <div style={{ ...hudFrame, display: hidden ? 'none' : 'block' }} data-testid="finder-check">
+        <div style={hudInstruction} data-testid="finder-check-instruction">
+          {/* the dot stays on the line of the distance it follows */}
+          {turnInstruction(cm360).replace(' · ', '\u00a0· ')}
         </div>
-        <div style={hudLabel}>
-          goal
-          <b style={hudValue} data-testid="finder-check-goal">
-            360
-          </b>
+        <div style={{ ...hudBox, position: 'static' }}>
+          <div style={hudLabel}>
+            turned
+            <b ref={turned} style={hudBig} data-testid="finder-check-turned">
+              0.0
+            </b>
+          </div>
+          <div style={hudLabel}>
+            goal
+            <b style={hudValue} data-testid="finder-check-goal">
+              360
+            </b>
+          </div>
         </div>
       </div>
       {!hidden && actions && (
         <div className="fd-checkkeys" data-testid="finder-check-actions">
           <span>
-            <b style={actionKey}>enter</b> match
+            <b style={actionKey}>enter</b> {TURN_ANSWERS.matches}
           </span>
           <span>
-            <b style={actionKey}>N</b> no match
-          </span>
-          <span>
-            <b style={actionKey}>S</b> skip
+            <b style={actionKey}>N</b> {TURN_ANSWERS.differs}
           </span>
         </div>
       )}
@@ -353,14 +358,13 @@ export function TurnHud({ turned, hidden, actions }: { turned: RefObject<HTMLEle
 
 /**
  * Over the arena when the check loses its lock: click to turn again (a fresh zero) once a new lock can
- * be had, or decide here: `match` and `skip` take a new lock and go on to the warm-up.
+ * be had, or answer here: `it matches` takes a new lock and goes on to the warm-up.
  */
 export function FinderCheckPaused(props: {
   ready: boolean;
   onResume: () => void;
   onMatch: () => void;
   onNoMatch: () => void;
-  onSkip: () => void;
   onQuit: () => void;
 }) {
   const stop = (fn: () => void) => (ev: React.MouseEvent) => {
@@ -370,7 +374,7 @@ export function FinderCheckPaused(props: {
   return (
     <div data-testid="finder-check-paused" className="fd-pause" onClick={props.ready ? props.onResume : undefined} style={{ cursor: props.ready ? 'pointer' : 'default' }}>
       <div className="fd-pausebox">
-        <h1>check</h1>
+        <h1>{TURN_PAUSED_HEADING}</h1>
         <p className="fd-resume" data-testid="finder-check-resume">
           {props.ready ? (
             <>
@@ -382,13 +386,10 @@ export function FinderCheckPaused(props: {
         </p>
         <div className="fd-checkbtns">
           <button type="button" className="rv-restart" data-testid="finder-check-match" disabled={!props.ready} onClick={stop(props.onMatch)}>
-            match
+            {TURN_ANSWERS.matches}
           </button>
           <button type="button" className="rv-restart" data-testid="finder-check-nomatch" onClick={stop(props.onNoMatch)}>
-            no match
-          </button>
-          <button type="button" className="fd-quit" data-testid="finder-check-skip" disabled={!props.ready} onClick={stop(props.onSkip)}>
-            skip
+            {TURN_ANSWERS.differs}
           </button>
         </div>
         <button type="button" className="fd-quit" data-testid="finder-check-quit" onClick={stop(props.onQuit)}>
@@ -399,7 +400,7 @@ export function FinderCheckPaused(props: {
   );
 }
 
-/** After `no match`: the settings tabs to fix it in, and back to the start. */
+/** After `it does not`: the settings tabs to fix it in, and back to the start. */
 export function FinderNoMatch({ onBack }: { onBack: () => void }) {
   // Focus starts on the first link, so a keyboard player need not tab through the navbar.
   const first = useRef<HTMLAnchorElement>(null);
@@ -407,14 +408,17 @@ export function FinderNoMatch({ onBack }: { onBack: () => void }) {
   return (
     <main className="page fd" data-testid="finder-nomatch">
       <header className="rv-head">
-        <h1 data-testid="finder-state">no match</h1>
+        <h1 data-testid="finder-state">{FIX_SETUP.heading}</h1>
       </header>
+      <p className="fd-fixline" data-testid="finder-nomatch-line">
+        {FIX_SETUP.line}
+      </p>
       <div className="fd-links">
         <Link href={settingsHref('sens')} className="rv-restart fd-link" data-testid="finder-nomatch-sens" ref={first}>
-          sens
+          {FIX_SETUP.sens}
         </Link>
         <Link href={settingsHref('mouse')} className="rv-restart fd-link" data-testid="finder-nomatch-mouse">
-          mouse
+          {FIX_SETUP.mouse}
         </Link>
       </div>
       <div className="fd-ctl">
