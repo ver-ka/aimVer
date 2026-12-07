@@ -56,10 +56,11 @@ Below, `n` is the number of sessions pooled into the result, and values are exam
 
 - The word before the value changes from `nearest` to `try`; `keep` stays. The edge value drops the `>`/`<` signs for the words.
 - The range's `80%` becomes the label `likely range` before the two numbers (the in-game range gets the same label once, not twice).
+- A range that reaches past the tested values is worded, not signed (amended 2026-12-07 after the first build: `<18.7 – >62.0` read as a contradiction). Open at the low number only: `up to 45.9`. Open at the high number only: `25.2 and up`. Open at both: `18.7 – 62.0 and beyond`. A closed range stays `30.1 – 33.5`. The same rule for the in-game range. With no range to print, the `likely range` label is not printed either.
 - `pooled n` becomes `n sessions` (`1 session`).
 - With no game set, where the in-game value would be: a link `set your game for in-game sens` to the sens settings tab.
 - Buttons: `use` becomes `use this sens`; `in use` stays; `new session` becomes `next session`; `back` and `reset` stay.
-- The score table gets a caption `scores by sens`, the best column gets the word `best` above its mark, and a button `what these mean` shows or hides four lines: `throughput` `speed and accuracy together · higher is better`; `corrections` `extra adjustments before the click · lower is better`; `overshoot` `flicks that went past the target · lower is better`; `click` `crosshair speed at the click · lower is steadier`.
+- The score table gets a caption `scores by sens`, the column with the highest throughput gets the words `top score` above its mark (amended 2026-12-07: the first build said `best`, which contradicted a `no clear best yet` headline on the same screen; the mark is only the highest raw score), and a button `what these mean` shows or hides four lines: `throughput` `speed and accuracy together · higher is better`; `corrections` `extra adjustments before the click · lower is better`; `overshoot` `flicks that went past the target · lower is better`; `click` `crosshair speed at the click · lower is steadier`.
 
 ### The dashboard (`FinderDashboard`)
 
@@ -67,6 +68,8 @@ Below, `n` is the number of sessions pooled into the result, and values are exam
 - `80%` becomes `likely range`, `pooled` becomes `sessions`, `use` becomes `use this sens`, `new session` becomes `start session` when there are no sessions and `next session` otherwise.
 - With no sessions yet, in place of the empty estimate: three numbered lines. `1` `a 5 minute test at 5 hidden sens values`; `2` `the sens changes between rounds on purpose`; `3` `about 4 sessions to find your best sens`.
 - The history table's `result` column: `best found`, `no clear best`, `slower`, `faster`.
+- With sessions in history but none that pools at the current setup, there is no result: a dash with no headline above it and no progress line (amended 2026-12-07).
+- The public profile's finder row has only the state and the value: found `34.0 best found`, flat `34.0 no clear best`, edge `best beyond 51.3` (amended 2026-12-07).
 
 ### The turn check
 
