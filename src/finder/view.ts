@@ -107,7 +107,7 @@ export const FIX_SETUP = {
   heading: 'fix your setup',
   line: 'the turn did not match so your dpi setting is off',
   rawOff: 'raw input was off here so acceleration can also change the turn',
-  mouse: 'mouse settings',
+  dpi: 'dpi settings',
 } as const;
 
 /** The player's context: the game (for the in-game value), the mouse's dpi, and the current cm/360. */

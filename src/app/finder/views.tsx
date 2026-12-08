@@ -413,7 +413,7 @@ export function FinderCheckPaused(props: {
   );
 }
 
-/** After `it does not`: what the check can catch, the mouse settings (where dpi is), and back to the start. `rawOff`: the check ran without raw input. */
+/** After `it does not`: what the check can catch, the sens settings (where dpi is), and back to the start. `rawOff`: the check ran without raw input. */
 export function FinderNoMatch({ rawOff, onBack }: { rawOff: boolean; onBack: () => void }) {
   // Focus starts on the first link, so a keyboard player need not tab through the navbar.
   const first = useRef<HTMLAnchorElement>(null);
@@ -432,8 +432,8 @@ export function FinderNoMatch({ rawOff, onBack }: { rawOff: boolean; onBack: () 
         </p>
       )}
       <div className="fd-ctl">
-        <ButtonLink kind="primary" href={settingsHref('mouse')} data-testid="finder-nomatch-mouse" ref={first}>
-          {FIX_SETUP.mouse}
+        <ButtonLink kind="primary" href={settingsHref('sens')} data-testid="finder-nomatch-dpi" ref={first}>
+          {FIX_SETUP.dpi}
         </ButtonLink>
         <Button icon={<BackIcon size={16} />} data-testid="finder-nomatch-back" onClick={onBack}>
           back

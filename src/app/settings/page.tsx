@@ -7,13 +7,12 @@ import { SETTINGS_TABS, settingsTab, type SettingsTab } from './logic';
 import { CrosshairSection } from './sections/Crosshair';
 import { DisplaySection } from './sections/Display';
 import { GeneralSection } from './sections/General';
-import { MouseSection } from './sections/Mouse';
 import { SensSection } from './sections/Sens';
 import { SoundSection } from './sections/Sound';
 import { DASH } from '../components/dash';
 import { TAB_LABEL } from './labels';
 
-// `?tab=mouse` (settingsHref) opens a tab; the query is read on the client only, so the prerendered
+// `?tab=sens` (settingsHref) opens a tab (the old `?tab=mouse` opens sens); the query is read on the client only, so the prerendered
 // page shows the general tab until it is known.
 
 export default function SettingsPage() {
@@ -48,8 +47,6 @@ function SettingsTabs({ initial }: { initial: SettingsTab }) {
         <GeneralSection s={s} />
       ) : section === 'sens' ? (
         <SensSection s={s} />
-      ) : section === 'mouse' ? (
-        <MouseSection s={s} />
       ) : section === 'crosshair' ? (
         <CrosshairSection s={s} />
       ) : section === 'display' ? (

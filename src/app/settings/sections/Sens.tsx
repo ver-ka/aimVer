@@ -1,11 +1,11 @@
 'use client';
 
 import { GAMES, getGame } from '../../../sens';
-import type { Settings } from '../../../store';
+import { activeMouse, type Settings } from '../../../store';
 import { ButtonLink } from '../../components/Button';
 import { updateSettings } from '../../components/useSettings';
 import { hintId, Setting } from '../Setting';
-import { CM360_MAX, CM360_MIN } from '../bounds';
+import { CM360_MAX, CM360_MIN, DPI_MAX, DPI_MIN } from '../bounds';
 import { NumberField } from '../NumberField';
 import {
   displayedSens,
@@ -15,12 +15,15 @@ import {
   parsePositive,
   selectGame,
   setCm360,
+  setDpi,
   setFov,
   setInGameSens,
 } from '../logic';
 
 const fmtFov = (n: number) => String(Number(n.toFixed(2)));
 
+// The game, the in-game sens and the mouse's dpi, then the cm/360 they make. With a game set the typed
+// sens is the truth, so a new dpi keeps it and moves cm/360 (setDpi).
 export function SensSection({ s }: { s: Settings }) {
   const game = s.gameId === null ? undefined : getGame(s.gameId);
   const showFov = game === undefined || game.fov.adjustable;
@@ -50,6 +53,15 @@ export function SensSection({ s }: { s: Settings }) {
         format={formatSens}
         parse={parsePositive}
         onCommit={(n) => updateSettings((cur) => setInGameSens(cur, n))}
+      />
+      <NumberField
+        label="dpi"
+        setting="dpi"
+        testId="dpi"
+        value={activeMouse(s).dpi}
+        format={String}
+        parse={(v) => parseBounded(v, DPI_MIN, DPI_MAX)}
+        onCommit={(n) => updateSettings((cur) => setDpi(cur, n))}
       />
       <NumberField
         label="cm/360"

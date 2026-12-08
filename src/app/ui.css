@@ -169,20 +169,7 @@ html[data-session] .wk-slot:empty { height: 83px; margin: 0 0 16px; background: 
 [data-tip]:is(:hover, :focus-visible)::after { opacity: 1; visibility: visible; }
 .btns { display: flex; flex-wrap: wrap; gap: 8px; }
 .field input[type='checkbox'] { accent-color: var(--blue); justify-self: start; }
-/* The mouse picker: a card per mouse (check, name, dpi, remove), then the add row under a rule. */
-.mouse-cards { display: grid; gap: 8px; }
-.mouse-card .btn-icon { color: var(--dim); }
-.mouse-card .btn-icon:enabled:hover { color: var(--hi); }
 .st-check { justify-self: start; text-decoration: none; }
-.mouse-card { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 12px; align-items: center; padding: 10px 10px 10px 12px; }
-.mouse-card input[type='text'], .mouse-card textarea.mouse-name, .mouse-add input[type='text'] { font: inherit; background: var(--bg); color: var(--hi); border: 1px solid var(--edge); border-radius: 6px; padding: 5px 8px; min-width: 0; width: 100%; }
-/* the name wraps rather than clipping: a one-line field that grows a line at a time (Mouse.tsx sizes it) */
-.mouse-card textarea.mouse-name { display: block; resize: none; overflow: hidden; }
-.mouse-dpi { display: flex; align-items: center; gap: 8px; color: var(--dim); }
-.mouse-dpi input[type='text'] { width: 72px; }
-.opt-radio { display: grid; place-items: center; width: 20px; height: 20px; padding: 0; background: transparent; border: 1px solid var(--dim); border-radius: 50%; cursor: pointer; }
-.opt.on .opt-radio { border-color: var(--blue); background: color-mix(in srgb, var(--blue) 18%, transparent); }
-.mouse-add { display: grid; grid-template-columns: minmax(0, 1fr) 90px auto; gap: 8px; align-items: center; }
 .preview { width: 120px; height: 120px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; position: relative; }
 
 /* Display tab: a live preview, then option rows grouped under targets and map. */
@@ -192,8 +179,6 @@ html[data-session] .wk-slot:empty { height: 83px; margin: 0 0 16px; background: 
 .st > .panel { max-width: none; }
 .st .field > :is(input[type='text'], select) { max-width: 360px; }
 .field.top { align-items: start; }
-/* a row whose control wants the panel's whole width: the name and hint over it (the mice) */
-.field.wide { grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .field.base { align-items: baseline; }
 .dpreview { position: relative; height: 200px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
 .dpreview canvas { display: block; width: 100%; height: 100%; }
@@ -214,7 +199,7 @@ html[data-session] .wk-slot:empty { height: 83px; margin: 0 0 16px; background: 
 /*
  * Crosshair: each part (inner, dot, outline) a group, as the display tab's targets and map: its toggle a
  * head over a rule, its fields indented under it with their inputs in the toggle's column, numbers in
- * short fields (as the mouse's dpi).
+ * short fields.
  */
 .panel.crosshair > .field:has(> input[type='checkbox']) { color: var(--fg); margin-top: 8px; padding-top: 14px; border-top: 1px solid var(--line); }
 .st .panel.crosshair .field > input[type='text'] { max-width: 96px; }
@@ -248,27 +233,15 @@ html[data-session] .wk-slot:empty { height: 83px; margin: 0 0 16px; background: 
   .field:has(> input[type='checkbox']), .panel.crosshair > .field:has(> input[type='color']), .field:has(> input[type='color']:only-of-type):not(.in) { grid-template-columns: minmax(0, 1fr) auto; gap: 12px; }
   .dcolours { grid-template-columns: max-content; }
   .page > .tabs button { padding: 5px 6px; font-size: 14px; }
-  /* six settings tabs do not fit a phone's line: they wrap rather than push the page sideways */
+  /* the settings tabs wrap rather than push the page sideways on a narrow phone */
   .page > .tabs { flex-wrap: wrap; justify-content: flex-start; }
-  .mouse-card { gap: 8px; padding: 8px 6px 8px 10px; }
-  .mouse-dpi { gap: 6px; }
-  .mouse-dpi input[type='text'] { width: 56px; }
-  .mouse-add { grid-template-columns: minmax(0, 1fr) 72px auto; }
-}
-/* A phone's mouse card: the name across the card (wrapping, its radio on its first line), the dpi and remove under it. */
-@media (max-width: 600px) {
-  .mouse-card { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: 'pick name name' '. dpi drop'; row-gap: 6px; }
-  .mouse-card .opt-radio { grid-area: pick; align-self: start; margin-top: 6px; }
-  .mouse-card .mouse-name { grid-area: name; }
-  .mouse-card .mouse-dpi { grid-area: dpi; }
-  .mouse-card .btn-icon { grid-area: drop; }
 }
 
 .toolbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 0 0 16px; }
 .importer { display: flex; gap: 8px; flex: 1; min-width: 220px; max-width: 560px; }
 .importer input, .code-out, .editor select, .step input[type='text'], .ac-input { font: inherit; background: var(--bg3); color: var(--hi); border: 1px solid var(--edge); border-radius: 6px; padding: 5px 8px; min-width: 0; }
 .importer input { flex: 1; }
-/* a placeholder is a field's only label (paste code, name, dpi): in the labels' colour */
+/* a placeholder is a field's only label (paste code): in the labels' colour */
 .page ::placeholder { color: var(--dim); opacity: 1; }
 input[aria-invalid='true'] { border-color: var(--red); outline: 1px solid var(--red); }
 /* an invalid field keeps its red ring when focused, over the blue one */

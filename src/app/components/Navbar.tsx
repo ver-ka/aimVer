@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { activeMouse } from '../../store';
-import { formatCm360, mouseLabel } from '../settings/logic';
+import { formatCm360 } from '../settings/logic';
 import { Avatar } from './Avatar';
 import { signOut, useAccount } from './useAccount';
 import { useSettings } from './useSettings';
@@ -41,7 +41,7 @@ export function Navbar() {
           <>
             {/* On a phone the chip keeps the cm/360 alone. */}
             <span className="chip-more">
-              <span data-player>{mouseLabel(mouse.name)}</span> · <em>{mouse.dpi}</em> dpi ·{' '}
+              <em>{mouse.dpi}</em> dpi ·{' '}
             </span>
             <em>{formatCm360(s.cm360)}</em> cm/360
           </>

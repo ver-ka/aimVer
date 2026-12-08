@@ -1,15 +1,16 @@
 import { DEFAULT_FOV, cm360FromSens, getGame, isValidPositive, sensFromCm360 } from '../../sens';
 import { MODE_TARGET } from '../../render/display';
-import { DEFAULT_DISPLAY, activeMouse, isHex, type ColourBlind, type DisplaySettings, type MapTheme, type MouseProfile, type Settings } from '../../store';
+import { DEFAULT_DISPLAY, activeMouse, isHex, type ColourBlind, type DisplaySettings, type MapTheme, type Settings } from '../../store';
 
 import { CM360_MAX, CM360_MIN, DPI_MAX, DPI_MIN, FREE_FOV_MAX, FREE_FOV_MIN, VOLUME_MAX, VOLUME_MIN, inRange } from './bounds';
 
 /** The settings page's tabs, in order. */
-export const SETTINGS_TABS = ['general', 'sens', 'mouse', 'crosshair', 'display', 'sound'] as const;
+export const SETTINGS_TABS = ['general', 'sens', 'crosshair', 'display', 'sound'] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 
-/** The tab a `?tab=` value opens: one of the tabs, else `general`. */
+/** The tab a `?tab=` value opens: one of the tabs, else `general`. The old mouse tab's links open sens, where dpi now is. */
 export function settingsTab(v: string | null): SettingsTab {
+  if (v === 'mouse') return 'sens';
   return SETTINGS_TABS.find((t) => t === v) ?? 'general';
 }
 
@@ -97,37 +98,26 @@ export function displayedSens(s: Settings): number | null {
   return isValidPositive(sens) ? sens : null;
 }
 
-/** Selects another mouse. cm/360 is unchanged, so the in-game sens changes with the dpi. */
-export function switchMouse(s: Settings, mouseId: string): Settings {
-  return s.mice.some((m) => m.id === mouseId) ? { ...s, activeMouseId: mouseId } : s;
-}
-
-export function addMouse(s: Settings, name: string, dpi: number): Settings {
-  if (!validDpi(dpi)) return s;
-  let n = s.mice.length + 1;
-  while (s.mice.some((m) => m.id === `mouse-${n}`)) n++;
-  const profile: MouseProfile = { id: `mouse-${n}`, name: name.trim() || 'mouse', dpi };
-  return { ...s, mice: [...s.mice, profile] };
-}
-
 /** A mouse's name as shown: the sentence-case default, exactly `Mouse`, is shown as `mouse` (stored names are never rewritten). */
 export function mouseLabel(name: string): string {
   return name === 'Mouse' ? 'mouse' : name;
 }
 
-export function removeMouse(s: Settings, mouseId: string): Settings {
-  if (s.mice.length <= 1 || !s.mice.some((m) => m.id === mouseId)) return s;
-  const mice = s.mice.filter((m) => m.id !== mouseId);
-  return { ...s, mice, activeMouseId: s.activeMouseId === mouseId ? mice[0].id : s.activeMouseId };
-}
-
-export function setDpi(s: Settings, mouseId: string, dpi: number): Settings {
+/**
+ * Sets the active mouse's dpi (other saved mice are kept as they are). With a game set, the in-game sens
+ * the player typed is the truth: it is kept and cm/360 is worked out again at the new dpi. With no game,
+ * cm/360 (a physical distance the player gave) is kept. A dpi whose kept sens would put cm/360 out of
+ * range is not saved.
+ */
+export function setDpi(s: Settings, dpi: number): Settings {
   if (!validDpi(dpi)) return s;
-  return { ...s, mice: s.mice.map((m) => (m.id === mouseId ? { ...m, dpi } : m)) };
-}
-
-export function renameMouse(s: Settings, mouseId: string, name: string): Settings {
-  return { ...s, mice: s.mice.map((m) => (m.id === mouseId ? { ...m, name: name.trim() || 'mouse' } : m)) };
+  const id = activeMouse(s).id;
+  const next: Settings = { ...s, mice: s.mice.map((m) => (m.id === id ? { ...m, dpi } : m)) };
+  const sens = displayedSens(s);
+  const game = s.gameId === null ? undefined : getGame(s.gameId);
+  if (sens === null || !game) return next;
+  const cm360 = cm360FromSens(game, sens, dpi);
+  return validCm360(cm360) ? { ...next, cm360 } : s;
 }
 
 export function setVolume(s: Settings, volume: number): Settings {
@@ -184,12 +174,4 @@ export function setMapTheme(s: Settings, theme: MapTheme): Settings {
 export function setMapColour(s: Settings, key: MapColour, hex: string | null): Settings {
   if (hex === null) return withMap(s, { [key]: null });
   return isHex(hex) ? withMap(s, { [key]: hex.toLowerCase() }) : s;
-}
-
-/** The radio an arrow key moves to from radio `i` of `n` (a radio group's keys): down and right the next, up and left the one before, wrapping; null for any other key. */
-export function radioStep(key: string, i: number, n: number): number | null {
-  if (n <= 0) return null;
-  if (key === 'ArrowDown' || key === 'ArrowRight') return (i + 1) % n;
-  if (key === 'ArrowUp' || key === 'ArrowLeft') return (i - 1 + n) % n;
-  return null;
 }
