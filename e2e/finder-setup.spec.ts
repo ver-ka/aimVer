@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { fmtCm, roundCm } from '../src/finder';
 import { DEFAULT_SETTINGS, FINDER_CHECK_KEY } from '../src/store';
-import { noSentences, paletteColour } from './helpers';
+import { CLICK_TO_START, noSentences, paletteColour } from './helpers';
 import { PLAYERS, SEED, URL, drive, loseLockAndRead, savedFinder, scriptSession, settingsOnce, withSettings } from './finder-script';
 
 // The finder's setup check and pooling: the raw input mark, the turn check before the first session and
@@ -433,7 +433,7 @@ test('the dashboard shows no raw mark before any lock, then the last real result
   await expect(page.getByTestId('finder-raw')).toHaveText('raw on');
   // A lock without raw input on a drill page counts too.
   await page.goto('/play/gridshot?e2e=1&raw=0');
-  await expect(page.getByText('click to start')).toBeVisible();
+  await expect(page.getByText(CLICK_TO_START)).toBeVisible();
   await page.getByTestId('overlay').click();
   await expect(page.getByTestId('overlay')).toBeHidden();
   await page.goto(URL);

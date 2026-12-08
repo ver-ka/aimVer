@@ -139,7 +139,7 @@ const HUD_INKS = ['--hud-value', '--hud-key', '--hud-word', '--hud-label', '--hu
 /** Overlay texts; their panel is --overlay-bg (the start overlay) or --overlay-veil (the finder's pause). */
 const OVERLAY_INKS = ['--overlay-hi', '--overlay-key', '--overlay-fg', '--overlay-dim'];
 const PANELS = ['--overlay-bg', '--overlay-veil'];
-const SET_VARS = [...HUD_INKS, '--hud-halo', ...OVERLAY_INKS, ...PANELS];
+const SET_VARS = [...HUD_INKS, '--hud-halo', ...OVERLAY_INKS, ...PANELS, '--stage-ground'];
 
 function inkSet(sky: Sky): Record<string, string> {
   const block = blocks.find((b) => b.selectors.includes(`[data-sky='${sky}']`));
@@ -228,6 +228,22 @@ describe('ink over the arena', () => {
     expect(low).toEqual([]);
   });
 
+  it('the overlay text reads on its panel over the stage ground, the stage as drawn before the arena', () => {
+    const low: string[] = [];
+    for (const sky of ['dark', 'light'] as const) {
+      const set = inkSet(sky);
+      for (const panel of PANELS) {
+        const ground = over(parseColour(set[panel]), set['--stage-ground']);
+        for (const v of OVERLAY_INKS) {
+          const r = ratio(set[v], ground);
+          if (r < 4.5) low.push(`${sky} ${v} on ${panel} over the stage ground: ${r.toFixed(2)}`);
+        }
+      }
+    }
+    expect(low).toEqual([]);
+    expect(inkSet('light')['--stage-ground']).toBe(FROST_PALETTE['--bg2']);
+  });
+
   it('under a dark sky the ink is what ice showed', () => {
     // Each element used a bare ice token (the stage was ice) when no variable was set, or a fixed colour:
     // Hud.tsx value --hi, label --dim; ui.tsx key --fg, word --dim, warning --yellow, halo --bg2, overlay
@@ -247,6 +263,7 @@ describe('ink over the arena', () => {
       '--overlay-dim': ICE_PALETTE['--dim'],
       '--overlay-bg': 'rgb(33 37 43 / 0.72)',
       '--overlay-veil': 'rgb(21 27 39 / 0.72)',
+      '--stage-ground': ICE_PALETTE['--bg2'],
     };
     expect(Object.keys(today).sort()).toEqual([...SET_VARS].sort());
     const set = inkSet('dark');

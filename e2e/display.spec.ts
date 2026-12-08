@@ -4,7 +4,7 @@ import { anglesTo, DEFAULT_PARAMS, Run } from '../src/sim';
 import { DEFAULT_DISPLAY, DEFAULT_PERFORMANCE, DEFAULT_SETTINGS, PERFORMANCE_KEY, SETTINGS_KEY, type DisplaySettings, type Performance } from '../src/store';
 import { DARK_THEME_KEY, DARK_THEMES, LIGHT_THEMES, themeLabel } from '../src/app/mode';
 import { K } from './scripts';
-import { declaredToken, firstShotWhenWaiting, noSentences, paletteColour, pastLockGuard, withTheme } from './helpers';
+import { CLICK_TO_START, declaredToken, firstShotWhenWaiting, noSentences, paletteColour, pastLockGuard, withTheme } from './helpers';
 
 /** Long enough that scripted input never races the end of the run. */
 const MS = 8000;
@@ -52,7 +52,7 @@ function popCount(page: Page) {
 }
 
 async function startRun(page: Page): Promise<void> {
-  await expect(page.getByText('click to start')).toBeVisible({ timeout: COLD });
+  await expect(page.getByText(CLICK_TO_START)).toBeVisible({ timeout: COLD });
   await page.getByTestId('overlay').click();
   await expect(page.getByTestId('overlay')).toBeHidden();
   await pastLockGuard(page);
@@ -73,7 +73,7 @@ function oneHit(): [number, number] {
 
 test('a run uses display changed in another tab', async ({ page }) => {
   await page.goto(URL);
-  await expect(page.getByText('click to start')).toBeVisible({ timeout: COLD });
+  await expect(page.getByText(CLICK_TO_START)).toBeVisible({ timeout: COLD });
   await expect.poll(() => shownDisplay(page)).toEqual(resolveDisplay(DEFAULT_DISPLAY));
   expect(await drawn(page)).toEqual(drawnDefaults(LIVE));
   await expect(page.locator('[data-sky="dark"]')).toHaveCount(1);
@@ -100,7 +100,7 @@ test('a run uses display changed in another tab', async ({ page }) => {
 
 /** The HUD's value ink and the start overlay's panel, as the browser computes them, with the run live behind the overlay's start. */
 async function inkOver(page: Page): Promise<{ value: string; panel: string; title: string }> {
-  await expect(page.getByText('click to start')).toBeVisible({ timeout: COLD });
+  await expect(page.getByText(CLICK_TO_START)).toBeVisible({ timeout: COLD });
   const panel = await page.getByTestId('overlay').evaluate((e) => getComputedStyle(e).backgroundColor);
   const title = await page.getByTestId('overlay').locator('h1').evaluate((e) => getComputedStyle(e).color);
   await startRun(page);
@@ -137,7 +137,7 @@ test('idle view reflects display on load', async ({ page }) => {
   await page.goto('/settings');
   await storeDisplay(page, changed());
   await page.goto(URL);
-  await expect(page.getByText('click to start')).toBeVisible({ timeout: COLD });
+  await expect(page.getByText(CLICK_TO_START)).toBeVisible({ timeout: COLD });
   await expect.poll(async () => (await shownDisplay(page))?.scenery).toBe(false);
   expect(await shownDisplay(page)).toEqual(resolveDisplay(changed()));
   expect(await drawn(page)).toEqual(drawnChanged(LIVE));
@@ -404,7 +404,7 @@ function expectAll(asked: unknown[], want: unknown): void {
 test('low latency reaches a play page opened after it, and off asks for today\'s attributes', async ({ page }) => {
   await recordContextRequests(page);
   await page.goto(URL);
-  await expect(page.getByText('click to start')).toBeVisible({ timeout: COLD });
+  await expect(page.getByText(CLICK_TO_START)).toBeVisible({ timeout: COLD });
   const today = { antialias: true, powerPreference: 'high-performance', desynchronized: false, alpha: false, depth: true, stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: false };
   expectAll(await askedFor(page), today);
   // on: the next play page asks for desynchronized and nothing else different
@@ -412,14 +412,14 @@ test('low latency reaches a play page opened after it, and off asks for today\'s
   await page.getByTestId('display-low-latency-on').click();
   await isPressed(page, 'display-low-latency-on', true);
   await page.goto(URL);
-  await expect(page.getByText('click to start')).toBeVisible({ timeout: COLD });
+  await expect(page.getByText(CLICK_TO_START)).toBeVisible({ timeout: COLD });
   expectAll(await askedFor(page), { ...today, desynchronized: true });
   // off again
   await page.goto('/settings?tab=display');
   await page.getByTestId('display-low-latency-off').click();
   await isPressed(page, 'display-low-latency-off', true);
   await page.goto(URL);
-  await expect(page.getByText('click to start')).toBeVisible({ timeout: COLD });
+  await expect(page.getByText(CLICK_TO_START)).toBeVisible({ timeout: COLD });
   expectAll(await askedFor(page), today);
 });
 
@@ -439,7 +439,7 @@ test('the settings preview never asks for low latency', async ({ page }) => {
 test('render scale 50% halves the drawing buffer at the next run start', async ({ page }) => {
   const canvas = page.locator('canvas');
   await page.goto(`/play/gridshot?e2e=1&seed=1&ms=2000`);
-  await expect(page.getByText('click to start')).toBeVisible({ timeout: COLD });
+  await expect(page.getByText(CLICK_TO_START)).toBeVisible({ timeout: COLD });
   await expect.poll(() => sizes(canvas)).toEqual({ w: 1280, h: 720, cssW: 1280, cssH: 720 });
   // 50% from another tab: the open page takes it at its next run start, not before
   const other = await page.context().newPage();
@@ -460,20 +460,20 @@ test('render scale 50% halves the drawing buffer at the next run start', async (
   // and a page opened at 50% draws at it from the start
   await storePerformance(page, { renderScale: 0.5 });
   await page.reload();
-  await expect(page.getByText('click to start')).toBeVisible({ timeout: COLD });
+  await expect(page.getByText(CLICK_TO_START)).toBeVisible({ timeout: COLD });
   await expect.poll(() => sizes(canvas)).toEqual({ w: 640, h: 360, cssW: 1280, cssH: 720 });
 });
 
 test('anti-aliasing off reaches a play page opened after it', async ({ page }) => {
   const canvas = page.locator('canvas');
   await page.goto(URL);
-  await expect(page.getByText('click to start')).toBeVisible({ timeout: COLD });
+  await expect(page.getByText(CLICK_TO_START)).toBeVisible({ timeout: COLD });
   expect(await antialiased(canvas)).toBe(true);
   await page.goto('/settings?tab=display');
   await page.getByTestId('display-anti-aliasing-off').click();
   await isPressed(page, 'display-anti-aliasing-off', true);
   await page.goto(URL);
-  await expect(page.getByText('click to start')).toBeVisible({ timeout: COLD });
+  await expect(page.getByText(CLICK_TO_START)).toBeVisible({ timeout: COLD });
   expect(await antialiased(canvas)).toBe(false);
 });
 

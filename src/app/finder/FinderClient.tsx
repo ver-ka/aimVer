@@ -563,8 +563,8 @@ export default function FinderClient() {
           rawMissing={rawMissing && arena}
           debug={debug && arena}
           readDebug={readDebug}
-          rKey={view === 'check' ? 'reset' : null}
-          escKey={live ? 'pause' : null}
+          rKey={view === 'check' ? 'Reset' : null}
+          escKey={live ? 'Pause' : null}
           hud={
             <>
               <FinderHud warmup={step.kind === 'warmup'} step={stepEl} count={countEl} hidden={!arena || checking} />

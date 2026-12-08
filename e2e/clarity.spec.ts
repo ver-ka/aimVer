@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { THEMES, iconContrasts, textContrasts, withTheme, withoutDevIndicator } from './helpers';
+import { THEMES, iconContrasts, textContrasts, withStart, withTheme, withoutDevIndicator } from './helpers';
 
 // The contrast sweep: every screen of the clarity pass under every theme. Text must read at 4.5 or
 // more. Each screen task adds its screens; the icon check (3 or more) sits beside the text one. Skipped
@@ -38,6 +38,42 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
       await page.getByTestId('not-found').waitFor();
     },
     selector: '[data-testid=not-found]',
+  },
+  {
+    name: 'home',
+    path: '/',
+    ready: async (page) => {
+      await expect(page.getByTestId('drill-card')).toHaveCount(5);
+      await expect(page.getByTestId('convert-card')).toBeVisible();
+    },
+    selector: 'main.page',
+  },
+  {
+    name: 'start-first-shot',
+    path: '/play/gridshot?e2e=1&seed=1',
+    ready: async (page) => {
+      await expect(page.getByText('Click a circle to start', { exact: true })).toBeVisible();
+    },
+    selector: '[data-testid=overlay]',
+  },
+  {
+    name: 'keys',
+    path: '/play/gridshot?e2e=1&seed=1',
+    ready: async (page) => {
+      await expect(page.locator('.keys')).toContainText('Fullscreen');
+    },
+    selector: '.keys',
+  },
+  {
+    name: 'start-countdown',
+    path: '/play/gridshot?e2e=1&seed=1',
+    ready: async (page) => {
+      // the countdown start, from here on (the stored setting stays for the later screens)
+      await withStart(page, 'countdown');
+      await page.reload();
+      await expect(page.getByText('Click to start', { exact: true })).toBeVisible();
+    },
+    selector: '[data-testid=overlay]',
   },
 ];
 

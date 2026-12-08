@@ -259,7 +259,7 @@ function PresetPlayer({ preset, mode }: { preset: Preset; mode: Mode }) {
       cue={<StartCue cue={cue} note={note} countdown={countdown} visible={!counting && view === 'playing'} />}
     >
       {view === 'overlay' && (
-        <StartOverlay heading={preset.name} ready={ready} onStart={startNow} best={best === null ? null : formatRating(best)} />
+        <StartOverlay heading={preset.name} player start={initialSettings.start} ready={ready} onStart={startNow} best={best === null ? null : formatRating(best)} />
       )}
       {view === 'result' && result && (
         <RunResultPanel heading={preset.name} note={clockLabel(result.plannedMs)} onRestart={startNow}>

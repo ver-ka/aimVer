@@ -1,12 +1,12 @@
-import Link from 'next/link';
 import type { ReactElement } from 'react';
+import { ButtonLink } from '../components/Button';
 import { cardStyle } from '../components/DrillCard';
 import { DASH } from '../components/dash';
 import type { FinderCardView } from './finder';
 import { STILLS } from './stills';
 
 // Home's finder card: the current estimate (value with its state beside it, as the dashboard shows it,
-// or a dash), the value in the player's game, sessions played, and `open` to /finder. `view` is null
+// or a dash), the value in the player's game, sessions played, and `Open` to /finder. `view` is null
 // until the sessions are read.
 
 export function FinderCard(p: { view: FinderCardView | null }): ReactElement {
@@ -14,7 +14,7 @@ export function FinderCard(p: { view: FinderCardView | null }): ReactElement {
   return (
     <div className="mode tool" style={cardStyle('var(--blue)', STILLS.finder)} data-testid="finder-card">
       <div className="head">
-        <h3>finder</h3>
+        <h3>Finder</h3>
       </div>
       <div className="tool-stats">
         <div className="tool-stat">
@@ -44,12 +44,12 @@ export function FinderCard(p: { view: FinderCardView | null }): ReactElement {
           <span className="n" data-testid="finder-card-sessions">
             {v ? v.sessions : DASH}
           </span>
-          <div className="u">sessions</div>
+          <div className="u">Sessions</div>
         </div>
       </div>
-      <Link className="go" href="/finder">
-        open
-      </Link>
+      <ButtonLink className="go" href="/finder">
+        Open
+      </ButtonLink>
     </div>
   );
 }

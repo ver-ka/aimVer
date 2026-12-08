@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { test, type Page } from '@playwright/test';
-import { SHEET_THEMES, withTheme, withoutDevIndicator } from './helpers';
+import { expect, test, type Page } from '@playwright/test';
+import { SHEET_THEMES, withStart, withTheme, withoutDevIndicator } from './helpers';
 
 // The owner sheet: a screenshot of every screen of the clarity pass in ice (dark) and frost (light), as
 // `<SCREENS>/<theme>/<name>.png`. Not assertions: skipped unless SCREENS names a directory. Each screen
@@ -45,6 +45,42 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
       await page.getByTestId('not-found').waitFor();
     },
     selector: '[data-testid=not-found]',
+  },
+  {
+    name: 'home',
+    path: '/',
+    ready: async (page) => {
+      await expect(page.getByTestId('drill-card')).toHaveCount(5);
+      await expect(page.getByTestId('convert-card')).toBeVisible();
+    },
+    selector: 'html',
+  },
+  {
+    name: 'start-first-shot',
+    path: '/play/gridshot?e2e=1&seed=1',
+    ready: async (page) => {
+      await expect(page.getByText('Click a circle to start', { exact: true })).toBeVisible();
+    },
+    selector: 'html',
+  },
+  {
+    name: 'keys',
+    path: '/play/gridshot?e2e=1&seed=1',
+    ready: async (page) => {
+      await expect(page.locator('.keys')).toContainText('Fullscreen');
+    },
+    selector: 'html',
+  },
+  {
+    name: 'start-countdown',
+    path: '/play/gridshot?e2e=1&seed=1',
+    ready: async (page) => {
+      // the countdown start, from here on (the stored setting stays for the later screens)
+      await withStart(page, 'countdown');
+      await page.reload();
+      await expect(page.getByText('Click to start', { exact: true })).toBeVisible();
+    },
+    selector: 'html',
   },
 ];
 

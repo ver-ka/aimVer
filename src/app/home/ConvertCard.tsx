@@ -1,10 +1,10 @@
-import Link from 'next/link';
 import type { ReactElement } from 'react';
+import { ButtonLink } from '../components/Button';
 import { cardStyle } from '../components/DrillCard';
 import { DASH } from '../components/dash';
 import type { ConvertCardView } from './convert';
 
-// Home's convert card: the settings' cm/360, the sens in the settings' game, and `open` to /convert. It has
+// Home's convert card: the settings' cm/360, the sens in the settings' game, and `Open` to /convert. It has
 // no still. `view` is null until the settings are read.
 
 export function ConvertCard(p: { view: ConvertCardView | null }): ReactElement {
@@ -12,7 +12,7 @@ export function ConvertCard(p: { view: ConvertCardView | null }): ReactElement {
   return (
     <div className="mode tool" style={cardStyle('var(--cyan)')} data-testid="convert-card">
       <div className="head">
-        <h3>convert</h3>
+        <h3>Convert</h3>
       </div>
       <div className="tool-stats">
         <div className="tool-stat">
@@ -30,9 +30,9 @@ export function ConvertCard(p: { view: ConvertCardView | null }): ReactElement {
           </div>
         )}
       </div>
-      <Link className="go" href="/convert">
-        open
-      </Link>
+      <ButtonLink className="go" href="/convert">
+        Open
+      </ButtonLink>
     </div>
   );
 }

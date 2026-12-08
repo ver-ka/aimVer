@@ -119,13 +119,18 @@ export async function firstShot(page: Page): Promise<void> {
 /**
  * Waits until a run or playlist step is waiting for its first shot, fires it, then waits until a frame
  * has seen the clock start (the cue empties), so a call straight after cannot take this step's stale
- * `shoot` for the next step's and fire into the running step.
+ * waiting for the next step's and fire into the running step.
  */
 export async function firstShotWhenWaiting(page: Page, timeout = 10000): Promise<void> {
-  await expect(page.getByTestId('start-cue')).toHaveText('shoot', { timeout });
+  // The cue is empty under first shot (an empty inline element counts as hidden), so it is attached, not visible.
+  const cue = page.getByTestId('start-cue');
+  await page.locator('[data-testid="start-cue"][data-waiting="first shot"]').waitFor({ state: 'attached', timeout });
   await firstShot(page);
-  await expect(page.getByTestId('start-cue')).not.toHaveText('shoot');
+  await expect(cue).not.toHaveAttribute('data-waiting', 'first shot');
 }
+
+/** The start overlay's prompt under either start method: `Click a circle to start` or `Click to start`. */
+export const CLICK_TO_START = /^Click (a circle )?to start$/;
 
 /** Stores the default settings with this start before every page load of the test. */
 export async function withStart(page: Page, start: 'first shot' | 'countdown'): Promise<void> {
@@ -142,7 +147,7 @@ export async function withStart(page: Page, start: 'first shot' | 'countdown'): 
  * event was sent.
  */
 export async function playScript(page: Page, evs: readonly Ev[], ms: number, countdownMs = START_COUNTDOWN_MS): Promise<{ clicked: number; sent: number }> {
-  await expect(page.getByText('click to start')).toBeVisible();
+  await expect(page.getByText(CLICK_TO_START)).toBeVisible();
   const sent = await page.evaluate(
     async ({ evs, ms, cd }) => {
       const input = window.__aimverInput!;

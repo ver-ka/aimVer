@@ -110,8 +110,7 @@ body > main.page { flex: 1 0 auto; width: 100%; }
 .mode .rank { color: var(--fg); font-size: 13px; font-variant-numeric: tabular-nums; }
 .mode .n { font-size: 24px; color: var(--card-n); }
 .mode .u { color: var(--card-dim); font-size: 12px; }
-.mode .go { margin-top: 16px; display: inline-block; border: 1px solid var(--line); border-radius: 6px; padding: 5px 12px; color: var(--fg); text-decoration: none; }
-.mode .go:hover { border-color: var(--dim); color: var(--hi); }
+.mode .go { margin-top: 16px; }
 /* the tools: the finder, custom and convert cards, three to the row, their figures side by side */
 .tools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .tool { display: flex; flex-direction: column; }

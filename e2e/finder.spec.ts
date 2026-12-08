@@ -292,7 +292,7 @@ test('reset clears every finder session and log', async ({ page }) => {
 test('the finder is not in the navbar, and opens from its home card', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('nav.nav a', { hasText: 'finder' })).toHaveCount(0);
-  await page.getByTestId('finder-card').getByRole('link', { name: 'open' }).click();
+  await page.getByTestId('finder-card').getByRole('link', { name: 'Open' }).click();
   await expect(page).toHaveURL(/\/finder$/);
   await expect(page.getByTestId('finder-start')).toBeVisible();
   await expect(page.locator('nav.nav a', { hasText: 'finder' })).toHaveCount(0);

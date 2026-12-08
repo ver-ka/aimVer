@@ -1,13 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
 import { DEFAULT_SETTINGS } from '../src/store';
-import { noSentences } from './helpers';
+import { CLICK_TO_START, noSentences } from './helpers';
 
 /** Whole counts nearest one cm/360 of travel at the default settings. */
 const TURN = Math.round((DEFAULT_SETTINGS.cm360 / 2.54) * DEFAULT_SETTINGS.mice[0].dpi);
 
 async function lock(page: Page): Promise<void> {
   // The prompt is rendered only once the engine is ready, so seeing it means a click will start.
-  await expect(page.getByText('click to start')).toBeVisible();
+  await expect(page.getByText(CLICK_TO_START)).toBeVisible();
   await page.getByTestId('overlay').click();
   await expect(page.getByTestId('overlay')).toBeHidden();
 }

@@ -67,7 +67,7 @@ describe('duplicatePreset', () => {
     expect(d.builtin).toBeUndefined();
     expect('builtin' in d).toBe(false);
     expect(d.id).toBe('b');
-    expect(d.name).toBe('reflex copy');
+    expect(d.name).toBe('Reflex copy');
     expect(d.steps).toEqual(src.steps);
     expect(d.steps).not.toBe(src.steps);
     expect(d.steps[0]).not.toBe(src.steps[0]);

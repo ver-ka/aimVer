@@ -1,9 +1,11 @@
 import type { StaticImageData } from 'next/image';
-import Link from 'next/link';
 import { formatScoreFigure, runLengthMs, scoreUnit } from '../../game/setup';
 import { DEFAULT_PARAMS, type DrillId } from '../../sim';
+import { drillName } from '../copy';
 import { runLabel } from '../play/result/stats';
+import { ButtonLink } from './Button';
 import { DASH } from './dash';
+import { PlayIcon } from './icons';
 
 /** Each drill's colour, as the home cards and the boards wear it. */
 export const DRILL_COLOR: Record<DrillId, string> = { gridshot: 'var(--green)', flicks: 'var(--blue)', precision: 'var(--yellow)', tracking: 'var(--purple)', clusters: 'var(--cyan)' };
@@ -25,7 +27,7 @@ export function DrillCard({ drill, best, rank, durationMs, still }: { drill: Dri
   return (
     <div className="mode" style={cardStyle(DRILL_COLOR[drill], still)} data-drill={drill} data-testid="drill-card">
       <div className="head">
-        <h3>{drill}</h3>
+        <h3>{drillName(drill)}</h3>
         {drill === 'clusters' && <span className="tag" data-testid="card-count">{`${DEFAULT_PARAMS.clusters.total} kills`}</span>}
       </div>
       <div className="best">
@@ -40,9 +42,9 @@ export function DrillCard({ drill, best, rank, durationMs, still }: { drill: Dri
         )}
       </div>
       <div className="u">{scoreUnit(drill)}</div>
-      <Link className="go" href={`/play/${drill}`}>
-        start
-      </Link>
+      <ButtonLink className="go" href={`/play/${drill}`} icon={<PlayIcon />}>
+        Play
+      </ButtonLink>
     </div>
   );
 }

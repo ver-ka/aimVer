@@ -60,7 +60,7 @@ function harness(p: FinderProgress, opts: { warmupStart?: StartOn; countdownMs?:
     desynchronized: () => false,
     dispose() {},
   };
-  const el = () => ({ textContent: '' }) as HTMLElement;
+  const el = () => ({ textContent: '', dataset: {} }) as unknown as HTMLElement;
   const hud = { step: el(), count: el() };
   const cueHud = { cue: el(), note: el() };
   const frames = new FrameStats();

@@ -6,7 +6,7 @@ import { CLUSTERS_CAP_MS, RULES_VERSION, Run, anglesTo, mulberry32, type DrillId
 import { DEFAULT_DISPLAY, DEFAULT_SETTINGS, MAP_THEMES, SETTINGS_KEY, START_MODES, type DisplaySettings, type RunSummary, type StartMode } from '../src/store';
 import { openHistory, playlistWithLogs, runWithLog, seedHistory, summary } from './history-seed';
 import { scriptFor, type Ev } from './scripts';
-import { firstShot, pastLockGuard, playScript, withStart } from './helpers';
+import { CLICK_TO_START, firstShot, pastLockGuard, playScript, withStart } from './helpers';
 import { START_COUNTDOWN_MS } from '../src/game/session';
 
 // Screenshots of the result view for review, not assertions: skipped unless SCREENS names the
@@ -121,7 +121,7 @@ for (const drill of ['gridshot', 'flicks', 'precision', 'tracking'] as const) {
 
 test('clusters idle', async ({ page }) => {
   await page.goto(`/play/clusters?e2e=1&seed=${SEED}`);
-  await expect(page.getByText('click to start')).toBeVisible({ timeout: 20000 });
+  await expect(page.getByText(CLICK_TO_START)).toBeVisible({ timeout: 20000 });
   await shootPage(page, 'clusters-idle');
   // the arena alone, under the start overlay
   await page.getByTestId('overlay').evaluate((el) => ((el as HTMLElement).style.display = 'none'));
@@ -147,7 +147,7 @@ for (const [wave, name] of [[0, 'medium'], [1, 'large'], [2, 'small']] as const)
     // Back to the rest direction, a little off centre, so the whole wall is in view.
     moves.push([Math.round(-(1.1 - mirror.aim.yaw) / K), Math.round(-(-0.7 - mirror.aim.pitch) / K)]);
     await page.goto(`/play/clusters?e2e=1&seed=${SEED}`);
-    await expect(page.getByText('click to start')).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText(CLICK_TO_START)).toBeVisible({ timeout: 20000 });
     await page.getByTestId('overlay').click();
     await expect(page.getByTestId('overlay')).toBeHidden();
     await pastLockGuard(page);
@@ -253,7 +253,7 @@ const CD = 300;
 async function playPreset(page: Page, preset: Preset, custom: (Ev[] | null)[] = []): Promise<void> {
   const scripts = preset.steps.map((_, i) => custom[i] ?? scriptFor(stepConfig(preset, i, PL_SEED, K), i).evs);
   const lens = preset.steps.map((s) => s.durationMs);
-  await expect(page.getByText('click to start')).toBeVisible();
+  await expect(page.getByText(CLICK_TO_START)).toBeVisible();
   await page.evaluate(
     ({ scripts, lens, cd }) => {
       const input = window.__aimverInput!;
@@ -499,7 +499,7 @@ for (const theme of MAP_THEMES) {
     d.map.theme = theme;
     await withDisplay(page, d);
     await page.goto(`/play/gridshot?e2e=1&seed=${SEED}`);
-    await expect(page.getByText('click to start')).toBeVisible();
+    await expect(page.getByText(CLICK_TO_START)).toBeVisible();
     await shootPage(page, `display-idle-${theme.replace(' ', '-')}`);
     // the arena alone, under the start overlay
     await page.getByTestId('overlay').evaluate((el) => ((el as HTMLElement).style.display = 'none'));
@@ -512,7 +512,7 @@ for (const theme of MAP_THEMES) {
     d.map.theme = theme;
     await withDisplay(page, d);
     await page.goto(`/play/gridshot?e2e=1&seed=${SEED}&ms=60000&raw=0`);
-    await expect(page.getByText('click to start')).toBeVisible({ timeout: 20000 }); // the dev server may still be compiling the page
+    await expect(page.getByText(CLICK_TO_START)).toBeVisible({ timeout: 20000 }); // the dev server may still be compiling the page
     await page.getByTestId('overlay').click();
     await expect(page.getByTestId('overlay')).toBeHidden();
     await firstShot(page);
@@ -534,7 +534,7 @@ for (const [drill, theme, colour] of [
       d.target.outline = { on: true, colour, width };
       await withDisplay(page, d);
       await page.goto(`/play/${drill}?e2e=1&seed=${SEED}&ms=60000`);
-      await expect(page.getByText('click to start')).toBeVisible({ timeout: 20000 });
+      await expect(page.getByText(CLICK_TO_START)).toBeVisible({ timeout: 20000 });
       await page.getByTestId('overlay').click();
       await expect(page.getByTestId('overlay')).toBeHidden();
       await firstShot(page);
@@ -553,7 +553,7 @@ for (const theme of ['aimver', 'white room'] as const) {
       d.map.theme = theme;
       await withDisplay(page, d, start);
       await page.goto(`/play/gridshot?e2e=1&seed=${SEED}`);
-      await expect(page.getByText('click to start')).toBeVisible({ timeout: 20000 });
+      await expect(page.getByText(CLICK_TO_START)).toBeVisible({ timeout: 20000 });
       await page.getByTestId('overlay').click();
       await expect(page.getByTestId('overlay')).toBeHidden();
       // looked a little up and left of the opening layout
@@ -562,7 +562,7 @@ for (const theme of ['aimver', 'white room'] as const) {
         input.emitMove(performance.now(), 0, 0);
         input.emitMove(performance.now(), -180, -90);
       });
-      await expect(page.getByTestId('start-cue')).toHaveText(start === 'countdown' ? '3' : 'shoot');
+      await expect(page.getByTestId('start-cue')).toHaveAttribute('data-waiting', start);
       await page.waitForTimeout(150);
       const name = `start-${start.replace(' ', '-')}-${theme.replace(' ', '-')}-1440.png`;
       await page.screenshot({ path: path.join(DIR!, name) });
@@ -576,7 +576,7 @@ test('start countdown over every drill', async ({ page }) => {
   await withDisplay(page, structuredClone(DEFAULT_DISPLAY), 'countdown');
   for (const drill of ['gridshot', 'flicks', 'precision', 'tracking', 'clusters'] as const) {
     await page.goto(`/play/${drill}?e2e=1&seed=${SEED}&cd=10000`);
-    await expect(page.getByText('click to start')).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText(CLICK_TO_START)).toBeVisible({ timeout: 20000 });
     await page.getByTestId('overlay').click();
     await expect(page.getByTestId('overlay')).toBeHidden();
     await expect(page.getByTestId('start-cue')).toHaveText(/^\d+$/);
@@ -592,7 +592,7 @@ for (const theme of ['aimver', 'white room'] as const) {
     d.map.theme = theme;
     await withDisplay(page, d, 'countdown');
     await page.goto(`/play/custom/builtin-warmup?e2e=1&seed=${PL_SEED}&ms=1000&cd=${START_COUNTDOWN_MS}`);
-    await expect(page.getByText('click to start')).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText(CLICK_TO_START)).toBeVisible({ timeout: 20000 });
     await page.getByTestId('overlay').click();
     await expect(page.getByTestId('overlay')).toBeHidden();
     await expect(page.getByTestId('start-note')).toHaveText('next flicks', { timeout: START_COUNTDOWN_MS + 6000 });

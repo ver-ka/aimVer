@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import type { BestRow } from '../../account/backend';
 import type { Board } from '../../account/boards';
 import type { RunSummary } from '../../store';
+import { drillName } from '../copy';
 import { nextWeekStart, topPlacements, weekStats } from '../home/week';
 import { boardHref } from '../leaderboards/logic';
 import { runLabel } from '../play/result/stats';
@@ -27,7 +28,7 @@ function Num({ label, value, none, testId, className }: { label: string; value: 
 
 /** A board as boardLabel gives it, `gridshot 30 s`, the length kept whole where a narrow column wraps it. */
 function placeLabel(b: Board): string {
-  return `${b.drill} ${runLabel(b.drill, b.durationMs).replace(' ', '\u00a0')}`;
+  return `${drillName(b.drill)} ${runLabel(b.drill, b.durationMs).replace(' ', '\u00a0')}`;
 }
 
 /** When the clock last ticked: on mount, then at each Monday 00:00 UTC while the page stays open. */
@@ -93,17 +94,17 @@ export function WeekStrip({ history, rows }: { history: { runs: readonly RunSumm
     <div className="wk-slot">
       <section className="wk" data-testid="week" aria-labelledby="wk-h" aria-busy={stats === null}>
         <h2 className="wk-h" id="wk-h">
-          this week
+          This week
         </h2>
         <div className="wk-nums">
-          <Num label="runs" value={n(stats?.runs)} none={none} testId="week-runs" />
-          <Num label="time" value={stats ? playedLabel(stats.playedMs) : null} none={none} testId="week-time" />
-          <Num label="drills" value={n(stats?.drills)} none={none} testId="week-drills" />
-          <Num label="days" value={n(stats?.days)} none={none} testId="week-days" />
-          {stats !== null && stats.newBests > 0 && <Num label="new bests" value={String(stats.newBests)} none={false} testId="week-bests" className="wk-pb" />}
+          <Num label="Runs" value={n(stats?.runs)} none={none} testId="week-runs" />
+          <Num label="Time" value={stats ? playedLabel(stats.playedMs) : null} none={none} testId="week-time" />
+          <Num label="Drills" value={n(stats?.drills)} none={none} testId="week-drills" />
+          <Num label="Days" value={n(stats?.days)} none={none} testId="week-days" />
+          {stats !== null && stats.newBests > 0 && <Num label="New bests" value={String(stats.newBests)} none={false} testId="week-bests" className="wk-pb" />}
         </div>
         {places.length > 0 && (
-          <ol className="wk-places" data-testid="week-places" aria-label="placements">
+          <ol className="wk-places" data-testid="week-places" aria-label="Placements">
             {places.map((p) => (
               <li key={`${p.board.drill}:${p.board.durationMs}`}>
                 <Link href={boardHref(p.board, 'all')} data-testid="week-place">

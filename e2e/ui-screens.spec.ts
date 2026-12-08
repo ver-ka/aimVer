@@ -13,7 +13,7 @@ import { resolveParams, type RunConfig } from '../src/sim';
 import { TICKETS_KEY } from '../src/sync/tickets';
 import { SEASONS_NOW, asPlayer, drawnImage, signedIn, useFake, withJanuaryRuns } from './account';
 import { PLAYERS, URL as FINDER_URL, drive, scriptSession, withSettings } from './finder-script';
-import { THEMES, playScript } from './helpers';
+import { CLICK_TO_START, THEMES, playScript } from './helpers';
 import { K, microEvs, scriptFor } from './scripts';
 import { profileSeasons } from '../src/app/u/logic';
 import { openHistory, playlistWithLogs, runWithLog, seedHistory, summary } from './history-seed';
@@ -559,7 +559,7 @@ for (const [w, h] of WIDTHS) {
     await useFake(page, { ...signedIn('player'), ticketsHeld: true });
     await page.goto('/play/gridshot?e2e=1');
     await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
-    await expect(page.getByText('click to start')).toBeVisible();
+    await expect(page.getByText(CLICK_TO_START)).toBeVisible();
     await page.waitForFunction(() => window.__aimverFake!.get().mints.length === 1);
     await page.evaluate(() => (document.querySelector('[data-testid="overlay"]') as HTMLElement).click());
     await expect(page.getByTestId('start-cue')).toHaveText('ranking…');

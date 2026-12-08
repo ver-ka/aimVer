@@ -4,11 +4,15 @@ import Link from 'next/link';
 import type { ReactNode, RefObject } from 'react';
 import { DebugOverlay } from '../components/DebugOverlay';
 import { HUD_HALO } from '../components/Hud';
+import type { StartMode } from '../../store';
 import type { DebugReadout } from './debug';
 import type { View } from './engine';
 import { DASH } from '../components/dash';
 
 // Markup and styling shared by the single-drill and the playlist play pages.
+
+/** What the start overlay says, by start method: a click on a circle starts the run under first shot. */
+export const START_PROMPT: Readonly<Record<StartMode, string>> = { 'first shot': 'Click a circle to start', countdown: 'Click to start' };
 
 export const fill: React.CSSProperties = { position: 'fixed', inset: 0 };
 
@@ -38,7 +42,7 @@ export function Stage({
   hud,
   cue,
   children,
-  rKey = 'restart',
+  rKey = 'Restart',
   escKey,
   sKey = null,
 }: {
@@ -64,7 +68,7 @@ export function Stage({
   const wordColour = overArena ? 'var(--hud-word)' : view === 'overlay' ? overlayDim : 'var(--dim)';
   const keyStyle: React.CSSProperties = { color: keyColour, fontWeight: 500 };
   return (
-    <div ref={stage} style={{ ...fill, overflow: 'hidden', userSelect: 'none', background: 'var(--bg2)' }}>
+    <div ref={stage} style={{ ...fill, overflow: 'hidden', userSelect: 'none', background: 'var(--stage-ground)' }}>
       <canvas ref={canvas} style={{ ...fill, width: '100vw', height: '100vh', display: 'block' }} />
       <div ref={crosshair} style={{ ...fill, position: 'fixed', pointerEvents: 'none' }} />
       {hud}
@@ -104,11 +108,11 @@ export function Stage({
             <b style={keyStyle}>S</b> {sKey} &nbsp;{' '}
           </>
         )}
-        <b style={keyStyle}>F</b> fullscreen
+        <b style={keyStyle}>F</b> Fullscreen
         {escKey !== null && (
           <>
             {' '}
-            &nbsp; <b style={keyStyle}>esc</b> {escKey ?? (view === 'playing' ? 'exit' : 'home')}
+            &nbsp; <b style={keyStyle}>Esc</b> {escKey ?? (view === 'playing' ? 'Exit' : 'Home')}
           </>
         )}
       </div>
@@ -117,27 +121,31 @@ export function Stage({
 }
 
 /** The start overlay: the prompt appears only once `ready`, so a click always starts. */
-export function StartOverlay(props: { heading: string; ready: boolean; onStart: () => void; best: string | null }) {
+export function StartOverlay(props: { heading: string; ready: boolean; onStart: () => void; best: string | null; start?: StartMode; /** The heading is a player's text (a preset name): marked data-player. */ player?: boolean }) {
   const { ready } = props;
+  const prompt = props.start === undefined ? 'Click to start' : START_PROMPT[props.start];
+  const [first, ...rest] = prompt.split(' ');
   return (
     <div data-testid="overlay" onClick={ready ? props.onStart : undefined} style={{ ...fill, ...panel, cursor: ready ? 'pointer' : 'default' }}>
       <div style={{ textAlign: 'center' }}>
-        <h1 style={title}>{props.heading}</h1>
+        <h1 style={title} data-player={props.player ? '' : undefined}>
+          {props.heading}
+        </h1>
         <p style={{ margin: 0, color: overlayDim }}>
           {ready ? (
             <>
-              <b style={{ color: 'var(--overlay-key)', fontWeight: 500 }}>click</b> to start
+              <b style={{ color: 'var(--overlay-key)', fontWeight: 500 }}>{first}</b> {rest.join(' ')}
             </>
           ) : (
             DASH
           )}
         </p>
         <Link href="/" onClick={(ev) => ev.stopPropagation()} style={homeLink}>
-          home
+          Home
         </Link>
         {props.best !== null && (
           <p style={{ margin: '18px 0 0', color: overlayDim, fontSize: 12 }}>
-            best <span data-testid="overlay-best" style={{ color: 'var(--overlay-hi)' }}>{props.best}</span>
+            Best <span data-testid="overlay-best" style={{ color: 'var(--overlay-hi)' }}>{props.best}</span>
           </p>
         )}
       </div>

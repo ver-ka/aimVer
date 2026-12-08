@@ -68,7 +68,7 @@ function harness(p: Preset, countdownMs?: number, start?: StartOn, startCountdow
       time: { textContent: '' } as HTMLElement,
       primary: { textContent: '' } as HTMLElement,
       secondary: { textContent: '' } as HTMLElement,
-      cue: { textContent: '' } as HTMLElement,
+      cue: { textContent: '', dataset: {} } as unknown as HTMLElement,
       note: { textContent: '' } as HTMLElement,
     },
     now: () => clock.now,
@@ -358,11 +358,13 @@ describe('startPlaylist', () => {
       expect(h.ends, `step ${step}`).toHaveLength(0);
       expect(h.events[h.events.length - 1], `step ${step}`).toEqual(['step', step, 3, three.steps[step].drill]);
       expect(h.targetCounts[h.targetCounts.length - 1], `step ${step}`).toBeGreaterThan(0);
-      expect(h.cue.textContent, `step ${step}`).toBe('shoot');
+      expect(h.cue.textContent, `step ${step}`).toBe('');
+      expect(h.cue.dataset.waiting, `step ${step}`).toBe('first shot');
       h.input.emitMove(h.clock.now + 1, 200, 0);
       h.input.emitDown(h.clock.now + 2);
       h.frame(h.clock.now + 16);
       expect(h.cue.textContent, `step ${step}`).toBe('');
+      expect(h.cue.dataset.waiting, `step ${step}`).toBeUndefined();
     }
     h.runUntil(h.clock.now + STEP_MS + 100);
     const end = h.ends[0];
@@ -384,6 +386,7 @@ describe('startPlaylist', () => {
     expect(h.targetCounts[h.targetCounts.length - 1]).toBeGreaterThan(0);
     h.frame(START + 1016);
     expect(h.cue.textContent).toBe('');
+    expect(h.cue.dataset.waiting).toBeUndefined();
   });
 
   it('countdown: a later step starts at once in its own countdown over its targets, which names it; no pause before it', () => {
@@ -403,6 +406,7 @@ describe('startPlaylist', () => {
       expect(h.targetCounts[h.targetCounts.length - 1], `step ${step}`).toBeGreaterThan(0);
       h.frame(opened[step] + 1000);
       expect(h.cue.textContent, `step ${step}`).toBe('');
+      expect(h.cue.dataset.waiting, `step ${step}`).toBeUndefined();
       expect(h.note.textContent, `step ${step}`).toBe('');
     }
     h.runUntil(START + 60000);
@@ -450,7 +454,8 @@ describe('startPlaylist', () => {
     expect(h.events[1]).toEqual(['countdown', 1, 3, 'flicks', 1]);
     while (h.events.length < 3) h.frame(h.clock.now + 16);
     expect(h.events[2]).toEqual(['step', 1, 3, 'flicks']);
-    expect(h.cue.textContent).toBe('shoot');
+    expect(h.cue.textContent).toBe('');
+    expect(h.cue.dataset.waiting).toBe('first shot');
     expect(h.note.textContent).toBe('');
   });
 

@@ -3,7 +3,7 @@ import { BUILTIN_PRESETS, repairPreset, stepConfig } from '../src/preset';
 import { degPerCount } from '../src/sens';
 import { anglesTo, Run } from '../src/sim';
 import { DEFAULT_SETTINGS } from '../src/store';
-import { firstShot, firstShotWhenWaiting, firstStepHits, noSentences, pastLockGuard, withStart } from './helpers';
+import { CLICK_TO_START, firstShot, firstShotWhenWaiting, firstStepHits, noSentences, pastLockGuard, withStart } from './helpers';
 
 /** Step length: long enough that scripted input never races the end of a step on a loaded machine. */
 const MS = 3000;
@@ -44,7 +44,7 @@ function storeCount(page: Page, store: 'runs' | 'playlists'): Promise<number> {
 
 async function startPlaylist(page: Page): Promise<void> {
   // The prompt is rendered only once the engine is ready, so seeing it means a click will start.
-  await expect(page.getByText('click to start')).toBeVisible();
+  await expect(page.getByText(CLICK_TO_START)).toBeVisible();
   await page.getByTestId('overlay').click();
   await expect(page.getByTestId('overlay')).toBeHidden();
   await pastLockGuard(page);
@@ -58,7 +58,7 @@ function playedWarmup() {
 
 test('warmup plays its three steps to a result with a total, which becomes the best', async ({ page }) => {
   await page.goto(URL);
-  await expect(page.getByRole('heading', { name: 'warmup' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Warm-up' })).toBeVisible();
   await startPlaylist(page);
   await expect(page.getByTestId('hud-step')).toHaveText('1 / 3');
   await page.evaluate((moves) => {
@@ -290,7 +290,7 @@ test('R mid-playlist starts it again from its first step, waiting, with nothing 
   await expect(page.getByTestId('hud-step')).toHaveText('2 / 3');
   await page.keyboard.press('r');
   await expect(page.getByTestId('hud-step')).toHaveText('1 / 3');
-  await expect(page.getByTestId('start-cue')).toHaveText('shoot');
+  await expect(page.getByTestId('start-cue')).toHaveAttribute('data-waiting', 'first shot');
   await expect(page.getByTestId('hud')).toContainText('score');
   await expect(page.getByTestId('hud-time')).toHaveText('3.0');
   await expect(page.getByTestId('overlay')).toBeHidden();
@@ -331,4 +331,20 @@ test('countdown: the first step counts down; each later one at once, over its ta
   await expect(page.getByTestId('countdown')).toBeHidden();
   await expect(page.getByTestId('result')).toBeVisible({ timeout: PLAYLIST_TIMEOUT + 6000 });
   await expect(page.getByTestId('result-row')).toHaveCount(3);
+});
+
+test('first shot, a two-step playlist: each step waits for its own first shot, the pause between them names the next drill', async ({ page }) => {
+  await page.goto(`/play/custom/builtin-precision?e2e=1&seed=${SEED}&ms=${MS}&cd=${CD}`);
+  await expect(page.getByText('Click a circle to start', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Precision', exact: true })).toBeVisible();
+  await page.getByTestId('overlay').click();
+  await expect(page.getByTestId('overlay')).toBeHidden();
+  await pastLockGuard(page);
+  await firstShotWhenWaiting(page);
+  await expect(page.getByTestId('hud-step')).toHaveText('1 / 2');
+  // the in-run HUD names the next drill as it always did (its labels are not part of this pass)
+  await expect(page.getByTestId('countdown-drill')).toHaveText('flicks', { timeout: MS + 5000 });
+  await firstShotWhenWaiting(page, NEXT_STEP_TIMEOUT);
+  await expect(page.getByTestId('hud-step')).toHaveText('2 / 2');
+  await expect(page.getByTestId('result')).toBeVisible({ timeout: PLAYLIST_TIMEOUT });
 });

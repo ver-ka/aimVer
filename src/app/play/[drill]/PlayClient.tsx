@@ -17,6 +17,7 @@ import { runShareUrl, shareShown } from '../result/share';
 import { runLabel } from '../result/stats';
 import { Stage, StartOverlay } from '../ui';
 import { getSettings } from '../../components/useSettings';
+import { drillName } from '../../copy';
 import type { Ticket } from '../../../account/backend';
 import { isBoard, type Board } from '../../../account/boards';
 import { emitLocal, onLocal, onRunStatus, setRunStatus, setSyncTimingLog, type RunStatus } from '../../../sync/hooks';
@@ -291,7 +292,7 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
       rawMissing={rawMissing}
       debug={debug}
       readDebug={readDebug}
-      sKey={view === 'result' && result?.run && shareShown(result.board) ? 'share' : null}
+      sKey={view === 'result' && result?.run && shareShown(result.board) ? 'Share' : null}
       hud={
         <Hud
           drill={drill}
@@ -306,7 +307,7 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
       cue={<StartCue cue={cue} countdown={countdown} visible={view === 'playing'} />}
     >
       {view === 'overlay' && (
-        <StartOverlay heading={drill} ready={ready} onStart={startNow} best={best === null ? null : formatScore(drill, best)} />
+        <StartOverlay heading={drillName(drill)} start={initialSettings.start} ready={ready} onStart={startNow} best={best === null ? null : formatScore(drill, best)} />
       )}
       {view === 'result' && result && (
         <RunResultPanel heading={result.drill} note={runLabel(result.drill, result.durationMs)} onRestart={startNow}>

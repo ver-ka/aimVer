@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { formatRating, formatScoreFigure, ratePlaylist } from '../src/game/setup';
 import { BUILTIN_PRESETS } from '../src/preset';
 import { anglesTo, CLUSTERS_CAP_MS, Run, RULES_VERSION } from '../src/sim';
-import { noSentences, paletteColour, pastLockGuard } from './helpers';
+import { CLICK_TO_START, noSentences, paletteColour, pastLockGuard } from './helpers';
 import { openHistory, playlistWithLogs, runWithLog, seedHistory, seedStatus, summary } from './history-seed';
 import { K } from './scripts';
 import { PROVIDER_USERS } from '../src/account/fake/state';
@@ -127,7 +127,7 @@ test('numbers, bests table and switching drill and length', async ({ page }) => 
 
   // Playlists: per preset, its totals.
   await tab(page, 'playlists').click();
-  await expect(option(page, 'warmup')).toHaveAttribute('aria-pressed', 'true');
+  await expect(option(page, 'Warm-up')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('hist-count')).toHaveText('1');
   await expect(page.getByTestId('hist-best')).toHaveText(formatRating(f.total));
   await expect(page.getByTestId('hist-avg')).toHaveText(formatRating(f.total));
@@ -138,7 +138,7 @@ test('recent rows: newest first, bests marked, older rules dim', async ({ page }
   const f = await seeded(page);
   await expect(rows(page)).toHaveCount(7);
   const names = await rows(page).locator('.hs-name').allInnerTexts();
-  expect(names).toEqual(['warmup', 'tracking', 'flicks', 'gridshot', 'gridshot', 'gridshot', 'gridshot']);
+  expect(names).toEqual(['Warm-up', 'tracking', 'flicks', 'gridshot', 'gridshot', 'gridshot', 'gridshot']);
   await expect(rows(page).nth(0).getByTestId('hist-row-score')).toHaveText(formatRating(f.total));
   await expect(rows(page).nth(0)).toContainText('1:30');
   await expect(rows(page).nth(1).getByTestId('hist-row-score')).toHaveText('71.2%');
@@ -296,7 +296,7 @@ test('a run played in test mode appears at the top of history', async ({ page })
     moves.push([dx, dy]);
   }
   await page.goto(`/play/gridshot?e2e=1&seed=1&ms=${ms}`);
-  await expect(page.getByText('click to start')).toBeVisible();
+  await expect(page.getByText(CLICK_TO_START)).toBeVisible();
   await page.getByTestId('overlay').click();
   await expect(page.getByTestId('overlay')).toBeHidden();
   await pastLockGuard(page);

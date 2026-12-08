@@ -34,7 +34,7 @@ export interface TaskDeps {
   /** Read at each hit, so sound that finishes loading mid-run is used. */
   sfx: Sfx | null;
   /**
-   * `cue` shows the waiting state: `shoot`, or the countdown's seconds; `note` shows the session's
+   * `cue` shows the waiting state: the countdown's seconds, or nothing under first shot; `data-waiting` names the start while it waits; `note` shows the session's
    * `note` beside it. Both are empty once the clock runs.
    */
   hud: { cue?: HTMLElement; note?: HTMLElement };
@@ -414,6 +414,7 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
     if (!waiting && cueShown) {
       cueShown = false;
       if (hud.cue) hud.cue.textContent = '';
+      if (hud.cue) delete hud.cue.dataset.waiting;
       if (hud.note) hud.note.textContent = '';
     }
     const t = runTime(begin);
@@ -445,7 +446,9 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
   taskHud.reset();
   if (hud.cue) {
     shownCount = start === 'countdown' ? countText.length - 1 : -1;
-    hud.cue.textContent = start === 'countdown' ? countText[shownCount] : start === 'first shot' ? 'shoot' : '';
+    hud.cue.textContent = start === 'countdown' ? countText[shownCount] : '';
+    if (start === 'now') delete hud.cue.dataset.waiting;
+    else hud.cue.dataset.waiting = start;
   }
   if (hud.note) hud.note.textContent = waiting ? note : '';
   cueShown = waiting;

@@ -3,7 +3,7 @@ import { degPerCount } from '../src/sens';
 import { anglesTo, CLUSTERS_CAP_MS, replay, Run, RULES_VERSION, type DrillId, type RunLog } from '../src/sim';
 import { DEFAULT_SETTINGS } from '../src/store';
 import { DASH } from '../src/app/components/dash';
-import { declaredToken, firstShot, noSentences, pastLockGuard, withStart, withTheme } from './helpers';
+import { CLICK_TO_START, declaredToken, firstShot, noSentences, pastLockGuard, textContrasts, withStart, withTheme } from './helpers';
 
 /** Short run for tests that only wait for the result. */
 const MS = 1500;
@@ -40,7 +40,7 @@ function savedRuns(page: Page): Promise<number> {
 
 async function startRun(page: Page): Promise<void> {
   // The prompt is rendered only once the engine is ready, so seeing it means a click will start.
-  await expect(page.getByText('click to start')).toBeVisible();
+  await expect(page.getByText(CLICK_TO_START)).toBeVisible();
   await page.getByTestId('overlay').click();
   await expect(page.getByTestId('overlay')).toBeHidden();
   await pastLockGuard(page);
@@ -335,7 +335,7 @@ function savedSummaries(page: Page): Promise<{ raw: boolean; rules?: number }[]>
 async function expectPlayingThenResult(page: Page): Promise<void> {
   await expect(page.getByTestId('result')).toBeHidden();
   await expect(page.getByTestId('overlay')).toBeHidden();
-  await expect(page.getByTestId('start-cue')).toHaveText('shoot');
+  await expect(page.getByTestId('start-cue')).toHaveAttribute('data-waiting', 'first shot');
   await firstShot(page);
   await expect(page.getByTestId('result')).toBeVisible({ timeout: MS + 5000 });
 }
@@ -416,7 +416,7 @@ test('the start screen is not held behind a lazy loader: the page lists its aren
 test('a click as early as possible after navigation still starts a run', async ({ page }) => {
   await page.goto(URL, { waitUntil: 'commit' });
   // Poll for the prompt and click the instant it exists; it is rendered only once the engine is ready.
-  await page.getByText('click to start').click();
+  await page.getByText(CLICK_TO_START).click();
   await expect(page.getByTestId('overlay')).toBeHidden();
   await expect(page.getByTestId('hud-time')).toBeVisible();
   await firstShot(page);
@@ -425,7 +425,7 @@ test('a click as early as possible after navigation still starts a run', async (
 
 test('esc on the overlay goes home', async ({ page }) => {
   await page.goto(URL);
-  await expect(page.getByText('click to start')).toBeVisible();
+  await expect(page.getByText(CLICK_TO_START)).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page).toHaveURL(/\/$/);
 });
@@ -441,8 +441,8 @@ test('esc on the result view goes home', async ({ page }) => {
 
 test('the home link on the overlay navigates without starting or saving a run', async ({ page }) => {
   await page.goto(URL);
-  await expect(page.getByText('click to start')).toBeVisible();
-  await page.getByRole('link', { name: 'home' }).click();
+  await expect(page.getByText(CLICK_TO_START)).toBeVisible();
+  await page.getByRole('link', { name: 'Home', exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
   expect(await savedRuns(page)).toBe(0);
 });
@@ -528,7 +528,7 @@ const K = degPerCount(DEFAULT_SETTINGS.cm360, DEFAULT_SETTINGS.mice[0].dpi);
 test('free aim turns the view before the start, with no clock running and nothing saved', async ({ page }) => {
   await page.goto(URL);
   await startRun(page);
-  await expect(page.getByTestId('start-cue')).toHaveText('shoot');
+  await expect(page.getByTestId('start-cue')).toHaveAttribute('data-waiting', 'first shot');
   await expect(page.getByTestId('hud-time')).toHaveText('1.5');
   await page.evaluate(() => {
     const input = window.__aimverInput!;
@@ -540,7 +540,7 @@ test('free aim turns the view before the start, with no clock running and nothin
   // longer than the run: the clock has not run
   await page.waitForTimeout(MS + 500);
   await expect(page.getByTestId('hud-time')).toHaveText('1.5');
-  await expect(page.getByTestId('start-cue')).toHaveText('shoot');
+  await expect(page.getByTestId('start-cue')).toHaveAttribute('data-waiting', 'first shot');
   await expect(page.getByTestId('result')).toBeHidden();
   expect(await savedRuns(page)).toBe(0);
   // and the run that follows starts from that aim, logged at run time 0
@@ -641,7 +641,7 @@ test('the sound is made before the start, which asks for the lock first and then
   });
   const audio = () => page.evaluate(() => (window as unknown as { __audio: string[] }).__audio);
   await page.goto(SCRIPTED_URL);
-  await expect(page.getByText('click to start')).toBeVisible();
+  await expect(page.getByText(CLICK_TO_START)).toBeVisible();
   // Made while the start screen sits idle, with no click yet.
   await expect.poll(audio).toEqual(['new', 'ready']);
   await page.evaluate(() => {
@@ -700,30 +700,27 @@ test('countdown: 3, 2, 1 over free aim, clicks during it do nothing, then the cl
   expect(saved.shots).toBe(0);
 });
 
-test('the start cue sits at the top centre, in line with the HUD, clear of the targets', async ({ page }) => {
+test('the start cue sits at the top centre, clear of the targets, under countdown; under first shot it says nothing', async ({ page }) => {
   const box = async (id: string) => (await page.getByTestId(id).boundingBox())!;
   const view = page.viewportSize()!;
-  for (const start of ['first shot', 'countdown'] as const) {
-    await withStart(page, start);
-    await page.goto(SCRIPTED_URL);
-    await startRun(page);
-    await expect(page.getByTestId('start-cue')).toHaveText(start === 'countdown' ? /^[123]$/ : 'shoot');
-    const cue = await box('start-cue');
-    const hud = await box('hud');
-    const value = await box('hud-primary');
-    expect(Math.abs(cue.x + cue.width / 2 - view.width / 2), start).toBeLessThanOrEqual(1);
-    if (start === 'first shot') {
-      // on the line of the HUD's numbers, at their size
-      expect(Math.abs(cue.y + cue.height / 2 - (value.y + value.height / 2)), start).toBeLessThanOrEqual(1);
-      await expect(page.getByTestId('start-cue')).toHaveCSS('font-size', await page.getByTestId('hud-primary').evaluate((el) => getComputedStyle(el).fontSize));
-    } else {
-      // large, its top at the HUD row's
-      await expect(page.getByTestId('start-cue')).toHaveCSS('font-size', '64px');
-      expect(Math.abs(cue.y - hud.y), start).toBeLessThanOrEqual(1);
-    }
-    // in the top eighth of the view, above the arena's target area
-    expect(cue.y + cue.height, start).toBeLessThan(view.height / 8);
-  }
+  await withStart(page, 'first shot');
+  await page.goto(SCRIPTED_URL);
+  await startRun(page);
+  await expect(page.getByTestId('start-cue')).toHaveAttribute('data-waiting', 'first shot');
+  await expect(page.getByTestId('start-cue')).toHaveText('');
+  await withStart(page, 'countdown');
+  await page.goto(SCRIPTED_URL);
+  await startRun(page);
+  await expect(page.getByTestId('start-cue')).toHaveAttribute('data-waiting', 'countdown');
+  await expect(page.getByTestId('start-cue')).toHaveText(/^[123]$/);
+  const cue = await box('start-cue');
+  const hud = await box('hud');
+  expect(Math.abs(cue.x + cue.width / 2 - view.width / 2)).toBeLessThanOrEqual(1);
+  // large, its top at the HUD row's
+  await expect(page.getByTestId('start-cue')).toHaveCSS('font-size', '64px');
+  expect(Math.abs(cue.y - hud.y)).toBeLessThanOrEqual(1);
+  // in the top eighth of the view, above the arena's target area
+  expect(cue.y + cue.height).toBeLessThan(view.height / 8);
 });
 
 test('R and Tab while playing restart in place: the run waits again under the same lock, nothing saved', async ({ page }) => {
@@ -755,7 +752,7 @@ test('R and Tab while playing restart in place: the run waits again under the sa
   await expect(page.getByTestId('hud-time')).not.toHaveText('8.0');
 
   await page.keyboard.press('r');
-  await expect(page.getByTestId('start-cue')).toHaveText('shoot');
+  await expect(page.getByTestId('start-cue')).toHaveAttribute('data-waiting', 'first shot');
   await expect(page.getByTestId('hud-primary')).toHaveText('0');
   await expect(page.getByTestId('hud-time')).toHaveText('8.0');
   await expect(page.getByTestId('overlay')).toBeHidden();
@@ -767,9 +764,9 @@ test('R and Tab while playing restart in place: the run waits again under the sa
 
   // Tab mid-run, and while waiting
   await page.keyboard.press('Tab');
-  await expect(page.getByTestId('start-cue')).toHaveText('shoot');
+  await expect(page.getByTestId('start-cue')).toHaveAttribute('data-waiting', 'first shot');
   await page.keyboard.press('Tab');
-  await expect(page.getByTestId('start-cue')).toHaveText('shoot');
+  await expect(page.getByTestId('start-cue')).toHaveAttribute('data-waiting', 'first shot');
   expect(await counts()).toEqual({ unlocks: 0, locks: 0 });
   expect(await savedRuns(page)).toBe(0);
   await firstShot(page);
@@ -780,11 +777,11 @@ test('R and Tab while playing restart in place: the run waits again under the sa
 test('esc while waiting returns to the overlay and saves nothing; a later esc goes home', async ({ page }) => {
   await page.goto(SCRIPTED_URL);
   await startRun(page);
-  await expect(page.getByTestId('start-cue')).toHaveText('shoot');
+  await expect(page.getByTestId('start-cue')).toHaveAttribute('data-waiting', 'first shot');
   await page.evaluate(() => window.__aimverInput!.emitMove(performance.now(), 300, 0));
   // Esc delivered to the page while waiting does not leave by itself...
   await page.keyboard.press('Escape');
-  await expect(page.getByTestId('start-cue')).toHaveText('shoot');
+  await expect(page.getByTestId('start-cue')).toHaveAttribute('data-waiting', 'first shot');
   await expect(page).toHaveURL(/\/play\/gridshot/);
   // ...the browser releases the lock on that press, then the keydown arrives
   await page.evaluate(async () => {
@@ -812,7 +809,7 @@ for (const [width, height] of [
     await page.setViewportSize({ width, height });
     await page.goto(URL);
     await startRun(page);
-    await expect(page.getByTestId('start-cue')).toHaveText('shoot');
+    await expect(page.getByTestId('start-cue')).toHaveAttribute('data-waiting', 'first shot');
     const read = await page.evaluate(() => {
       const rect = (e: Element) => e.getBoundingClientRect().toJSON() as { left: number; right: number; top: number; bottom: number };
       return {
@@ -833,7 +830,7 @@ for (const [width, height] of [
 test('the debug overlay: dashes before a run, the run\'s numbers after it', async ({ page }) => {
   await withStart(page, 'countdown');
   await page.goto('/play/gridshot?e2e=1&seed=1&ms=3000');
-  await expect(page.getByText('click to start')).toBeVisible();
+  await expect(page.getByText(CLICK_TO_START)).toBeVisible();
   await page.keyboard.press('Backquote');
   const debug = page.getByTestId('debug');
   await expect(debug).toBeVisible();
@@ -889,7 +886,7 @@ for (const lowLatency of [false, true]) {
     }, lowLatency);
     await withStart(page, 'countdown');
     await page.goto('/play/gridshot?e2e=1&seed=1&ms=3000');
-    await expect(page.getByText('click to start')).toBeVisible();
+    await expect(page.getByText(CLICK_TO_START)).toBeVisible();
     await page.keyboard.press('Backquote');
     const debug = page.getByTestId('debug');
     await expect(debug).toBeVisible();
@@ -937,7 +934,7 @@ test('fps counter on: fps and a number during a run, empty on the result; off: e
   await withStart(page, 'countdown');
   // on, set after the page opened: the engine reads the store at each run start
   await page.goto(URL.replace(`ms=${MS}`, 'ms=8000'));
-  await expect(page.getByText('click to start')).toBeVisible();
+  await expect(page.getByText(CLICK_TO_START)).toBeVisible();
   await expect(fps).toHaveText('');
   await setFpsCounter(page, true);
   await startRun(page);
@@ -959,8 +956,60 @@ test('fps counter on: fps and a number during a run, empty on the result; off: e
 test('the test hooks report draws', async ({ page }) => {
   await page.goto(URL);
   // the prompt shows once the engine exists, and the engine draws the idle view as it starts
-  await expect(page.getByText('click to start')).toBeVisible();
+  await expect(page.getByText(CLICK_TO_START)).toBeVisible();
   const draws = () => page.evaluate(() => (window.__aimverArena?.draws ? { ...window.__aimverArena.draws } : null));
   await expect.poll(async () => (await draws())?.calls ?? 0).toBeGreaterThan(0);
   expect((await draws())!.triangles).toBeGreaterThan(0);
 });
+
+test('the overlay names the start: a circle under first shot, a click under countdown', async ({ page }) => {
+  for (const [start, prompt] of [
+    ['first shot', 'Click a circle to start'],
+    ['countdown', 'Click to start'],
+  ] as const) {
+    await withStart(page, start);
+    await page.goto(URL);
+    await expect(page.getByText(prompt, { exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Gridshot' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Home', exact: true })).toBeVisible();
+    await noSentences(page, 'overlay', [], { strict: true });
+    await page.getByTestId('overlay').click();
+    await expect(page.getByTestId('overlay')).toBeHidden();
+    await pastLockGuard(page);
+    // under first shot the cue says nothing, it only waits; under countdown it counts
+    await expect(page.getByTestId('start-cue')).toHaveAttribute('data-waiting', start);
+    if (start === 'first shot') await expect(page.getByTestId('start-cue')).toHaveText('');
+    else await expect(page.getByTestId('start-cue')).toHaveText(/^[123]$/);
+  }
+});
+
+test('the keys line: key caps in bold, the words in sentence case', async ({ page }) => {
+  await page.goto(URL);
+  await expect(page.getByText(CLICK_TO_START)).toBeVisible();
+  const keys = page.locator('.keys');
+  await expect(keys).toHaveText(/^R Restart\s+F Fullscreen\s+Esc Home$/);
+  await expect(keys.locator('b')).toHaveText(['R', 'F', 'Esc']);
+  await page.getByTestId('overlay').click();
+  await pastLockGuard(page);
+  await expect(keys).toHaveText(/^R Restart\s+F Fullscreen\s+Esc Exit$/);
+  await firstShot(page);
+  await expect(page.getByTestId('result')).toBeVisible({ timeout: MS + 5000 });
+  await expect(keys).toHaveText(/^R Restart\s+F Fullscreen\s+Esc Home$/);
+});
+
+// The overlay's text over the stage's own ground, the arena hidden: it must read in every page theme.
+for (const t of [
+  { theme: 'frost', mode: 'light' },
+  { theme: 'paper', mode: 'light' },
+  { theme: 'mint', mode: 'light' },
+] as const) {
+  test(`the overlay's text reads over the stage ground under ${t.theme}`, async ({ page }) => {
+    await withTheme(page, t);
+    await page.goto(URL);
+    await expect(page.getByText(CLICK_TO_START)).toBeVisible();
+    await page.addStyleTag({ content: 'canvas { visibility: hidden !important; }' });
+    const reads = await textContrasts(page, '[data-testid=overlay]');
+    expect(reads.length).toBeGreaterThan(2);
+    for (const r of reads) expect(r.ratio, `${t.theme}: ${r.text}`).toBeGreaterThanOrEqual(4.5);
+  });
+}

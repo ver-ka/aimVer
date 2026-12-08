@@ -65,7 +65,7 @@ function harness(
     time: { textContent: '' } as HTMLElement,
     primary: { textContent: '' } as HTMLElement,
     secondary: { textContent: '' } as HTMLElement,
-    cue: { textContent: 'x' } as HTMLElement,
+    cue: { textContent: 'x', dataset: {} } as unknown as HTMLElement,
     note: { textContent: 'x' } as HTMLElement,
   };
   const deps: SessionDeps = {
@@ -625,7 +625,8 @@ describe('startSession', () => {
 describe('startSession waiting to start', () => {
   it('first shot: moves turn the view while the clock stands still', () => {
     const h = harness(gridshot, true, false, undefined, 'first shot');
-    expect(h.hud.cue?.textContent).toBe('shoot');
+    expect(h.hud.cue?.textContent).toBe('');
+    expect(h.hud.cue?.dataset.waiting).toBe('first shot');
     h.input.emitMove(START + 1, 0, 0); // dropped first sample, as in a run
     h.input.emitMove(START + 10, 100, 0);
     h.frame(START + 16);
@@ -637,7 +638,8 @@ describe('startSession waiting to start', () => {
     expect(h.aims[h.aims.length - 1]).toEqual({ yaw: -1, pitch: 0.5 });
     expect(h.hud.time.textContent).toBe('3.0');
     expect([h.hud.primary.textContent, h.hud.secondary.textContent]).toEqual(['0', '0%']);
-    expect(h.hud.cue?.textContent).toBe('shoot');
+    expect(h.hud.cue?.textContent).toBe('');
+    expect(h.hud.cue?.dataset.waiting).toBe('first shot');
     expect(h.ends).toHaveLength(0);
     expect(h.hasPending()).toBe(true);
     h.session.abort();
@@ -655,9 +657,11 @@ describe('startSession waiting to start', () => {
     h.input.emitDown(click); // on the target: a hit, at run time 0
     expect(h.calls.hits).toBe(1);
     expect(h.pops).toHaveLength(1);
-    expect(h.hud.cue?.textContent).toBe('shoot'); // no HUD write in the input handler: the next frame's
+    expect(h.hud.cue?.textContent).toBe('');
+    expect(h.hud.cue?.dataset.waiting).toBe('first shot');
     h.frame(click + 16);
     expect(h.hud.cue?.textContent).toBe('');
+    expect(h.hud.cue?.dataset.waiting).toBeUndefined();
     expect(h.hud.primary.textContent).toBe('100');
     expect(h.hud.secondary.textContent).toBe('100%');
     expect(h.hud.time.textContent).toBe('3.0');
@@ -716,6 +720,7 @@ describe('startSession waiting to start', () => {
     const h = harness(gridshot, true, false, undefined, 'countdown');
     expect(START_COUNTDOWN_MS).toBe(3000);
     expect(h.hud.cue?.textContent).toBe('3');
+    expect(h.hud.cue?.dataset.waiting).toBe('countdown');
     h.input.emitMove(START + 1, 0, 0);
     h.frame(START + 16);
     const [dx, dy] = countsTo({ yaw: 0, pitch: 0 }, h.targets()[0], gridshot.degPerCount);
@@ -731,6 +736,7 @@ describe('startSession waiting to start', () => {
     // the clock starts at open + 3000 exactly, whenever the frame that sees it runs
     h.frame(START + 3016);
     expect(h.hud.cue?.textContent).toBe('');
+    expect(h.hud.cue?.dataset.waiting).toBeUndefined();
     expect(h.hud.time.textContent).toBe('3.0');
     h.input.emitDown(START + 3020); // a hit at run time 20
     h.frame(START + 4250);
@@ -767,7 +773,7 @@ describe('startSession waiting to start', () => {
       const h = harness(gridshot, true, false, undefined, start);
       h.input.emitMove(START - 5, 0, 0);
       h.input.emitDown(START - 4);
-      expect(h.hud.cue?.textContent, start).not.toBe('');
+      expect(h.hud.cue?.dataset.waiting, start).toBe(start);
       h.input.emitMove(START + 3, 132, 242); // stale: dropped
       h.frame(START + 16);
       expect(h.aims[h.aims.length - 1], start).toEqual({ yaw: 0, pitch: 0 });
@@ -809,6 +815,7 @@ describe('startSession waiting to start', () => {
   it('a session started now has no cue', () => {
     const h = harness(gridshot);
     expect(h.hud.cue?.textContent).toBe('');
+    expect(h.hud.cue?.dataset.waiting).toBeUndefined();
     expect(h.hud.note?.textContent).toBe('');
   });
 
@@ -821,6 +828,7 @@ describe('startSession waiting to start', () => {
     expect(h.hud.note?.textContent).toBe('next gridshot');
     h.frame(START + 1016);
     expect(h.hud.cue?.textContent).toBe('');
+    expect(h.hud.cue?.dataset.waiting).toBeUndefined();
     expect(h.hud.note?.textContent).toBe('');
     // started by an input event before any frame sees it, too
     const g = harness(gridshot, true, false, undefined, 'countdown', 500, 'next flicks');
@@ -909,11 +917,13 @@ describe('startSession waiting to start', () => {
     h.input.emitDown(START + 40);
     h.input.emitDown(START + FIRST_SHOT_GUARD_MS - 1);
     h.frame(START + FIRST_SHOT_GUARD_MS + 16);
-    expect(h.hud.cue?.textContent).toBe('shoot');
+    expect(h.hud.cue?.textContent).toBe('');
+    expect(h.hud.cue?.dataset.waiting).toBe('first shot');
     expect(h.hud.time.textContent).toBe('3.0');
     h.input.emitDown(START + FIRST_SHOT_GUARD_MS);
     h.frame(START + FIRST_SHOT_GUARD_MS + 32);
     expect(h.hud.cue?.textContent).toBe('');
+    expect(h.hud.cue?.dataset.waiting).toBeUndefined();
     h.frame(START + FIRST_SHOT_GUARD_MS + 3000);
     const end = h.ends[0];
     if (end.kind !== 'finished') throw new Error('expected finished');
@@ -924,6 +934,7 @@ describe('startSession waiting to start', () => {
     g.input.emitDown(START + 5);
     g.frame(START + 16);
     expect(g.hud.cue?.textContent).toBe('');
+    expect(g.hud.cue?.dataset.waiting).toBeUndefined();
   });
 });
 

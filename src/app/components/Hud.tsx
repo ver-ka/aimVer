@@ -131,7 +131,7 @@ const cueBox: React.CSSProperties = {
   pointerEvents: 'none',
   textShadow: HUD_HALO,
 };
-// `shoot` at the size and height of the HUD's numbers, under their labels' line (LABEL_LINE).
+// The first-shot cue's own box, the size and height of the HUD's numbers under their labels' line (LABEL_LINE); the cue is empty (the overlay says what starts the run).
 const shootCue: React.CSSProperties = { ...value, letterSpacing: 1, marginTop: LABEL_LINE };
 // The seconds as large as the countdown between steps, their top at the HUD row's.
 const countdownCue: React.CSSProperties = { ...value, fontSize: 64, lineHeight: 1 };
@@ -139,8 +139,8 @@ const noteCue: React.CSSProperties = { ...value, fontSize: 15, letterSpacing: 1,
 
 /**
  * The waiting state before a run's clock starts, written straight into `cue` (and `note`) by the
- * session: `shoot` in line with the HUD's numbers, or the countdown's seconds large, at the top centre
- * of the view, clear of the targets; under the seconds, `note` names a playlist's next step. Empty
+ * session: nothing under first shot (the cue's `data-waiting` marks the wait), or the countdown's seconds
+ * large, at the top centre of the view, clear of the targets; under the seconds, `note` names a playlist's next step. Empty
  * once the clock runs.
  */
 export function StartCue({

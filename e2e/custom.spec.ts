@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { BUILTIN_PRESETS, MAX_PRESETS, encodePreset, type Preset } from '../src/preset';
 import { clustersFieldMax, newPreset } from '../src/app/custom/logic';
 import { DEFAULT_PARAMS, type ClustersParams } from '../src/sim';
-import { firstStepHits, noSentences as sentences, paletteColour, pastLockGuard } from './helpers';
+import { CLICK_TO_START, firstStepHits, noSentences as sentences, paletteColour, pastLockGuard } from './helpers';
 
 const PRESETS_KEY = 'aimver.presets.v1';
 /** A number as the editor's fields show it. */
@@ -27,20 +27,20 @@ async function newOne(page: Page): Promise<string> {
 test('the list shows the three built-ins without edit or delete', async ({ page }) => {
   await page.goto('/custom');
   await expect(page.getByTestId('preset-row')).toHaveCount(3);
-  await expect(page.getByTestId('preset-name')).toHaveText(['warmup', 'precision', 'reflex']);
-  await expect(row(page, 'warmup').getByTestId('preset-steps')).toHaveText('3');
-  await expect(row(page, 'warmup').getByTestId('preset-time')).toHaveText('1:30');
-  await expect(row(page, 'precision').getByTestId('preset-time')).toHaveText('1:30');
+  await expect(page.getByTestId('preset-name')).toHaveText(['Warm-up', 'Precision', 'Reflex']);
+  await expect(row(page, 'Warm-up').getByTestId('preset-steps')).toHaveText('3');
+  await expect(row(page, 'Warm-up').getByTestId('preset-time')).toHaveText('1:30');
+  await expect(row(page, 'Precision').getByTestId('preset-time')).toHaveText('1:30');
   await expect(page.getByTestId('preset-best')).toHaveText(['-', '-', '-']);
   await expect(page.getByRole('link', { name: 'edit' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'delete' })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'play' })).toHaveCount(3);
-  await expect(row(page, 'warmup').getByRole('link', { name: 'play' })).toHaveAttribute('href', '/play/custom/builtin-warmup');
+  await expect(row(page, 'Warm-up').getByRole('link', { name: 'play' })).toHaveAttribute('href', '/play/custom/builtin-warmup');
   // one primary: new filled in the blue; import and the rows' actions plain
   const blue = await paletteColour(page, '--blue');
   await expect(page.getByRole('button', { name: 'new', exact: true })).toHaveCSS('background-color', blue);
   await expect(page.getByRole('button', { name: 'import' })).not.toHaveCSS('color', blue);
-  await expect(row(page, 'warmup').getByRole('link', { name: 'play' })).not.toHaveCSS('color', blue);
+  await expect(row(page, 'Warm-up').getByRole('link', { name: 'play' })).not.toHaveCSS('color', blue);
   await noSentences(page);
 });
 
@@ -229,16 +229,16 @@ test('typing a number digit by digit never resets the field paired with it', asy
 
 test('duplicate a built-in, then edit the copy', async ({ page }) => {
   await page.goto('/custom');
-  await row(page, 'reflex').getByRole('button', { name: 'duplicate' }).click();
+  await row(page, 'Reflex').getByRole('button', { name: 'duplicate' }).click();
   await expect(page).toHaveURL(/\/custom\/[0-9a-f-]{36}$/);
-  await expect(page.getByTestId('name')).toHaveValue('reflex copy');
+  await expect(page.getByTestId('name')).toHaveValue('Reflex copy');
   expect(await drills(page)).toEqual(['gridshot', 'flicks']);
   await expect(page.getByTestId('step-0-lifetime')).toHaveValue('900');
   await expect(page.getByTestId('step-1-shrink')).toHaveValue('40');
   await page.getByTestId('step-0-lifetime').fill('1200');
   await page.getByTestId('name').fill('copy');
   await page.goto('/custom');
-  await expect(page.getByTestId('preset-name')).toHaveText(['warmup', 'precision', 'reflex', 'copy']);
+  await expect(page.getByTestId('preset-name')).toHaveText(['Warm-up', 'Precision', 'Reflex', 'copy']);
   await row(page, 'copy').getByRole('link', { name: 'edit' }).click();
   await expect(page.getByTestId('step-0-lifetime')).toHaveValue('1200');
 });
@@ -246,7 +246,7 @@ test('duplicate a built-in, then edit the copy', async ({ page }) => {
 test('copy code then paste code creates an equal preset; bad codes mark the field and create nothing', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.goto('/custom');
-  const warm = row(page, 'warmup');
+  const warm = row(page, 'Warm-up');
   await warm.getByRole('button', { name: 'copy code' }).click();
   await expect(warm.getByRole('button', { name: 'copied' })).toBeVisible();
   await noSentences(page);
@@ -256,7 +256,7 @@ test('copy code then paste code creates an equal preset; bad codes mark the fiel
   await page.getByTestId('code').fill(`  ${code}\n`);
   await page.getByRole('button', { name: 'import' }).click();
   await expect(page).toHaveURL(/\/custom\/[0-9a-f-]{36}$/);
-  await expect(page.getByTestId('name')).toHaveValue('warmup');
+  await expect(page.getByTestId('name')).toHaveValue('Warm-up');
   expect(await drills(page)).toEqual(['gridshot', 'flicks', 'tracking']);
   await expect(page.getByTestId('total')).toHaveText('1:30');
   // every parameter and modifier of the copy is the built-in's
@@ -293,7 +293,7 @@ test('copy code falls back to a read-only field when the clipboard fails', async
     Object.defineProperty(navigator, 'clipboard', { configurable: true, get: () => ({ writeText: () => Promise.reject(new Error('denied')) }) });
   });
   await page.goto('/custom');
-  await row(page, 'reflex').getByRole('button', { name: 'copy code' }).click();
+  await row(page, 'Reflex').getByRole('button', { name: 'copy code' }).click();
   const out = page.getByTestId('code-out');
   await expect(out).toBeVisible();
   await expect(out).toHaveAttribute('readonly', '');
@@ -316,7 +316,7 @@ test('a refused save creates nothing and does not mark a good code invalid', asy
   await page.getByTestId('code').fill(encodePreset(BUILTIN_PRESETS[0]));
   await page.getByRole('button', { name: 'import' }).click();
   await page.getByRole('button', { name: 'new', exact: true }).click();
-  await row(page, 'reflex').getByRole('button', { name: 'duplicate' }).click();
+  await row(page, 'Reflex').getByRole('button', { name: 'duplicate' }).click();
   await expect(page.getByTestId('code')).toHaveAttribute('aria-invalid', 'false');
   await expect(page).toHaveURL(/\/custom$/);
   await expect(page.getByTestId('preset-row')).toHaveCount(3);
@@ -327,7 +327,7 @@ test('copy code with no clipboard at all falls back too', async ({ page }) => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, get: () => undefined });
   });
   await page.goto('/custom');
-  await row(page, 'warmup').getByRole('button', { name: 'copy code' }).click();
+  await row(page, 'Warm-up').getByRole('button', { name: 'copy code' }).click();
   await expect(page.getByTestId('code-out')).toBeVisible();
 });
 
@@ -341,7 +341,7 @@ test('play a custom preset to a result, see its best, edit a step to clear it, r
 
   const [mine] = await stored(page);
   await page.goto(`/play/custom/${id}?e2e=1&seed=1&cd=200`);
-  await expect(page.getByText('click to start')).toBeVisible();
+  await expect(page.getByText(CLICK_TO_START)).toBeVisible();
   await page.getByTestId('overlay').click();
   await expect(page.getByTestId('overlay')).toBeHidden();
   await pastLockGuard(page);
@@ -368,7 +368,7 @@ test('play a custom preset to a result, see its best, edit a step to clear it, r
   await page.getByTestId('step-0-seconds').blur();
   // Back to the list through home: the mark, then the custom card.
   await page.locator('nav.nav a.logo').click();
-  await page.getByTestId('custom-card').getByRole('link', { name: 'open' }).click();
+  await page.getByTestId('custom-card').getByRole('link', { name: 'Open' }).click();
   await expect(page).toHaveURL(/\/custom$/);
   await expect(row(page, 'mine').getByTestId('preset-best')).toHaveText('-');
 

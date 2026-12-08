@@ -6,7 +6,7 @@ import { PRESET_MAX_MS } from './types';
 describe('BUILTIN_PRESETS', () => {
   it('has the three ids', () => {
     expect(BUILTIN_PRESETS.map((p) => p.id)).toEqual(['builtin-warmup', 'builtin-precision', 'builtin-reflex']);
-    expect(BUILTIN_PRESETS.map((p) => p.name)).toEqual(['warmup', 'precision', 'reflex']);
+    expect(BUILTIN_PRESETS.map((p) => p.name)).toEqual(['Warm-up', 'Precision', 'Reflex']);
   });
   it('is already valid and within the limits', () => {
     for (const p of BUILTIN_PRESETS) {
