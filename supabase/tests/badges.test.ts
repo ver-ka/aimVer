@@ -22,6 +22,8 @@ const MIGRATION = readFileSync(new URL('../migrations/20261204000020_badges.sql'
 const BEFORE = '20261204000019_mint_limits.sql';
 const AFTER_BETA = '2027-02-01T00:00:00.000Z';
 const BETA = '2026-06-01T00:00:00.000Z';
+/** The accounts that get dev: the owner (nexus) and ayk, by the ids the live database gave them. */
+const DEV_IDS = ['acd8b178-3489-4580-a67f-cc5afaf1a18a', '1f834170-a0c2-4fcb-9a55-190b85a81993'] as const;
 
 /** (user, badge) → the sorted ids of the runs that hold it. */
 type Awards = Map<string, string[]>;
@@ -475,6 +477,39 @@ describe('badges', () => {
     expect(ms).toBeLessThan(500);
   }, 60_000);
 
+  it('the trigger functions are closed to every API role and pin their search_path', async () => {
+    const fns = await db.sql(
+      `select p.oid::regprocedure::text as fn, proconfig as config, prosecdef as definer,
+              has_function_privilege('anon', p.oid, 'execute') as anon,
+              has_function_privilege('authenticated', p.oid, 'execute') as auth
+       from pg_proc p where p.oid in ('private.badges_run_hidden()'::regprocedure, 'private.badges_banned()'::regprocedure)
+       order by 1`,
+    );
+    expect(fns).toEqual(
+      ['private.badges_banned()', 'private.badges_run_hidden()'].map((fn) => ({ fn, config: ['search_path=""'], definer: true, anon: false, auth: false })),
+    );
+  });
+
+  it('locks: the revokes take the profile first; an award never waits on a run; the sweep reads shown()', async () => {
+    // One connection cannot race two transactions, so the lock order is read from the source.
+    const src = async (fn: string) => (await db.sql<{ s: string }>(`select prosrc as s from pg_proc where oid = $1::regprocedure`, [fn]))[0].s.replace(/\s+/g, ' ');
+    for (const fn of ['private.badges_run_hidden()', 'private.badges_banned()']) {
+      const s = await src(fn);
+      const lock = s.indexOf('from public.profiles p where p.id = new.');
+      expect([fn, lock >= 0 && s.slice(lock).includes('for update')]).toEqual([fn, true]);
+      expect([fn, lock < s.indexOf('delete')]).toEqual([fn, true]);
+    }
+    const grant = await src('public.badge_grant(uuid,text,uuid,text,integer)');
+    expect(grant).toMatch(/r\.hidden for share skip locked/);
+    expect(await src('public.award_sweep(uuid,integer)')).toMatch(/where public\.shown\(p\.id\)/);
+  });
+
+  it('the migration sets a lock timeout before its first statement and resets it after the last', () => {
+    const statements = MIGRATION.split('\n').filter((l) => l.trim() !== '' && !l.startsWith('--'));
+    expect(statements[0]).toBe(`set lock_timeout = '5s';`);
+    expect(statements[statements.length - 1]).toBe('reset lock_timeout;');
+  });
+
   it('RUN_BOUND is the run-bound list of badge_runs', async () => {
     const [{ def }] = await db.sql<{ def: string }>(
       `select pg_get_constraintdef(c.oid) as def from pg_constraint c
@@ -485,21 +520,25 @@ describe('badges', () => {
 });
 
 describe('the launch backfill', () => {
-  it('dev by handle: nexus and ayk, by id at migration time; nobody when neither is there; never supporter', async () => {
-    for (const handles of [['nexus', 'ayk', 'someone'], ['someone', 'nexus_2']]) {
+  it('dev goes to the two fixed accounts that have a profile, never to a handle; never supporter', async () => {
+    const [NEXUS, AYK] = DEV_IDS;
+    for (const setup of [
+      // Both accounts, and a squatter on the handle ayk.
+      { users: [NEXUS, AYK], profiles: [[NEXUS, 'nexus'], [AYK, 'ayk_real'], [null, 'ayk'], [null, 'someone']], want: [NEXUS, AYK] },
+      // Handles nexus and ayk on other ids; AYK a user without a profile.
+      { users: [AYK], profiles: [[null, 'nexus'], [null, 'ayk']], want: [] },
+    ] as const) {
       const db = await openDb({ through: BEFORE });
       try {
-        const ids: Record<string, string> = {};
-        for (const h of handles) {
-          ids[h] = await db.addUser();
-          await db.sql(`insert into public.profiles (id, handle) values ($1, $2)`, [ids[h], h]);
+        for (const id of setup.users) await db.sql(`insert into auth.users (id) values ($1)`, [id]);
+        for (const [id, handle] of setup.profiles) {
+          const uid = id ?? (await db.addUser());
+          await db.sql(`insert into public.profiles (id, handle) values ($1, $2)`, [uid, handle]);
         }
         await db.exec(MIGRATION);
         const dev = await db.sql<{ user_id: string; backfill: boolean }>(`select user_id, backfill from public.badges where badge = 'dev' order by user_id`);
-        const want = handles.filter((h) => h === 'nexus' || h === 'ayk').map((h) => ({ user_id: ids[h], backfill: true }));
-        expect(dev).toEqual(want.sort((a, b) => (a.user_id < b.user_id ? -1 : 1)));
+        expect(dev).toEqual([...setup.want].sort().map((user_id) => ({ user_id, backfill: true })));
         expect(await db.sql(`select * from public.badges where badge = 'supporter'`)).toEqual([]);
-        expect(await db.sql(`select * from public.badge_runs b join public.badges x using (user_id, badge) where x.badge = 'dev'`)).toEqual([]);
       } finally {
         await db.close();
       }
@@ -511,7 +550,11 @@ describe('the launch backfill', () => {
     try {
       const state = fixtureState(FIXTURE_NOW);
       await loadState(db, state);
+      // A fixture player takes the handle ayk: a handle earns no dev.
+      const squatter = state.profiles.find((p) => !p.banned && p.handle !== 'demo')!;
+      await db.sql(`update public.profiles set handle = 'ayk' where id = $1`, [squatter.id]);
       await db.exec(MIGRATION);
+      expect(await db.sql(`select * from public.badges where badge = 'dev'`)).toEqual([]);
       // Podiums depend on the day the migration runs (December's from 2027): left out here, and
       // held to the TS rules in the test above at FIXTURE_NOW.
       const got = withoutPodium(await awardsOf(db));

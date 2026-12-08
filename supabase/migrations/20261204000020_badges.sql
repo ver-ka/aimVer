@@ -14,10 +14,12 @@
 -- - beta: a profile made before 2027-01-01 00:00 UTC;
 -- - first and top10: rank 1, and 1 to 10, on an all-time board (board_window, the board rule);
 -- - podium: top 3 on a board over a UTC month from 2026-12 that has ended (season_podiums_at's months);
--- - dev: handles nexus and ayk, by id at migration time (the backfill); supporter: nothing yet.
+-- - dev: two fixed accounts by user id, the owner (handle nexus) and ayk, read from the live database
+--   on 2026-12-09; never by handle, which anyone may claim. Supporter: nothing yet.
 --
 -- Kept forever: no rule takes a badge back, and nothing deletes a row but the account's cascade and
--- moderation. The run-bound badges (RUN_BOUND: first, top10, podium, perfect) record in
+-- moderation. Only hiding a run revokes through it: a run set back to held or unverified by hand, or
+-- deleted outright, keeps what it earned (no code path does either today). The run-bound badges (RUN_BOUND: first, top10, podium, perfect) record in
 -- public.badge_runs every run that earned them. When a run becomes hidden its badge_runs go, and a
 -- run-bound badge with no run left goes with them; a ban removes the player's run-bound badges
 -- outright. Effort badges, beta and dev stay. Unhidden or unbanned, a player gets back, from the next
@@ -26,8 +28,15 @@
 -- The server awards (service role): award_badges on a ranked submit (with the submit's run and rank),
 -- award_ranks and then award_sweep in the daily cron and in the backfill. A banned player, or a user
 -- without a profile, gets nothing. Every grant is `on conflict do nothing`, so any of them may run
--- again. A grant takes a share lock on the player's profile and on the run it records, and checks them
--- under it, so a ban or a hide that commits meanwhile is never undone by an award.
+-- again.
+--
+-- Locks: a grant takes a share lock on the player's profile and checks it under the lock, so a ban that
+-- commits meanwhile is never undone. It takes the run it records `for share skip locked`: a run being
+-- written (a hide in flight) is passed over, never waited on, and the next award_ranks or sweep picks
+-- it up. The revoke triggers take the profile `for update` before they delete, so they wait for any
+-- award on that player to commit and then see its badge_runs: a hide never deletes a badge that a
+-- racing award holds through another run, and since an award waits on profiles only, the two cannot
+-- deadlock.
 --
 -- profiles.badge is the player's pick (null: auto, the rarest). A client may store any of the 17; the
 -- reads show it only while it is earned (the next migration step). Clients read their own badges and
@@ -36,7 +45,10 @@
 -- An app deployed before this migration keeps working on it: it never selects profiles.badge, and the
 -- new tables and functions are new names. The backfill comes after every DDL statement and takes as
 -- long as the awards take (supabase/tests/badges.test.ts times it over 20000 players); the locks the
--- DDL took on profiles and runs are held through it, so push at a quiet hour.
+-- DDL took on profiles and runs are held through it, so push at a quiet hour. A lock it cannot get in
+-- 5 s fails the migration (lock_timeout) rather than queue the site's reads behind it; rerun it then.
+
+set lock_timeout = '5s';
 
 -- Tables ----------------------------------------------------------------------------------------------
 
@@ -156,8 +168,9 @@ create function public.badges_due(p_user uuid)
 $$;
 
 -- Grants a badge, and records its run when p_run is set; true when the badge is new. Nothing for a
--- player who is not shown, or a run that is not live (verified, not held, not hidden): both are
--- checked under a share lock, which waits for a ban or a hide in flight and sees it once committed.
+-- player who is not shown (checked under a share lock on the profile, which waits for a ban in flight),
+-- or for a run that is not live (verified, not held, not hidden) or is locked by a write in flight
+-- (skip locked: an award never waits on a run; the header explains the order).
 create function public.badge_grant(p_user uuid, p_badge text, p_run uuid, p_drill text, p_duration_ms integer)
   returns boolean
   language plpgsql volatile security definer set search_path = ''
@@ -172,7 +185,7 @@ begin
   if p_run is not null then
     perform 1 from public.runs r
     where r.user_id = p_user and r.id = p_run and r.verified and not r.held and not r.hidden
-    for share;
+    for share skip locked;
     if not found then
       return false;
     end if;
@@ -283,7 +296,7 @@ declare
 begin
   for u in
     select p.id from public.profiles p
-    where not p.banned and (p_after is null or p.id > p_after)
+    where public.shown(p.id) and (p_after is null or p.id > p_after)
     order by p.id
     limit p_limit
   loop
@@ -303,11 +316,13 @@ grant execute on function public.award_badges(uuid, uuid, integer), public.award
 -- Revokes ---------------------------------------------------------------------------------------------
 
 -- A run that becomes hidden no longer holds a badge: its badge_runs go, then each run-bound badge of
--- the player that has no run left. Definer rights, so a hide by any role that may set it revokes.
+-- the player that has no run left. Definer rights, so a hide by any role that may set it revokes. The
+-- profile first, `for update`: an award on the player commits before the deletes look.
 create function private.badges_run_hidden() returns trigger
   language plpgsql security definer set search_path = ''
   as $$
 begin
+  perform 1 from public.profiles p where p.id = new.user_id for update;
   delete from public.badge_runs br where br.user_id = new.user_id and br.run_id = new.id;
   delete from public.badges b
   where b.user_id = new.user_id and b.badge in ('first', 'top10', 'podium', 'perfect')
@@ -317,11 +332,13 @@ end $$;
 create trigger runs_badges_hidden after update of hidden on public.runs
   for each row when (new.hidden and not old.hidden) execute function private.badges_run_hidden();
 
--- A banned player loses every run-bound badge (their badge_runs cascade) and keeps the rest.
+-- A banned player loses every run-bound badge (their badge_runs cascade) and keeps the rest. The
+-- profile `for update` first, as above.
 create function private.badges_banned() returns trigger
   language plpgsql security definer set search_path = ''
   as $$
 begin
+  perform 1 from public.profiles p where p.id = new.id for update;
   delete from public.badges b where b.user_id = new.id and b.badge in ('first', 'top10', 'podium', 'perfect');
   return null;
 end $$;
@@ -345,11 +362,14 @@ begin
   end loop;
 end $$;
 
--- dev: the owner (handle nexus) and ayk, by the ids those handles have now; a missing handle grants
--- nothing. No supporter: nothing earns it yet.
+-- dev: the owner (nexus) and ayk, by user id; an id without a profile grants nothing. No supporter:
+-- nothing earns it yet.
 insert into public.badges (user_id, badge)
-select p.id, 'dev' from public.profiles p where p.handle in ('nexus', 'ayk')
+select p.id, 'dev' from public.profiles p
+where p.id in ('acd8b178-3489-4580-a67f-cc5afaf1a18a', '1f834170-a0c2-4fcb-9a55-190b85a81993')
 on conflict do nothing;
 
 -- Every row so far came from the backfill: its time is the launch, not when it was earned.
 update public.badges set backfill = true;
+
+reset lock_timeout;
