@@ -137,10 +137,10 @@ export function convertView(i: ConvertInput): ConvertView {
   };
 }
 
-export const CONVERT_TITLE = 'sens converter · aimVer';
+export const CONVERT_TITLE = 'Sens converter · aimVer';
 
 export function convertDescription(): string {
-  return `mouse sensitivity converter: ${GAMES.map((g) => g.name).join(', ')} by cm/360`;
+  return `Mouse sensitivity converter: ${GAMES.map((g) => g.name).join(', ')} by cm/360`;
 }
 
 /** What the share image draws: the source game's setup and the other games' sens; null when nothing can be shown. */

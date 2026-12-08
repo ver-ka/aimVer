@@ -19,7 +19,7 @@ test('the server paints a linked conversion, with its title, description and sha
   const meta = (key: string) => unescape(new RegExp(`<meta (?:property|name)="${key}" content="([^"]*)"`).exec(html)?.[1]);
   expect(html).toContain('86.6');
   expect(html).toContain('0.377');
-  expect(/<title>([^<]*)<\/title>/.exec(html)?.[1]).toBe('sens converter · aimVer');
+  expect(/<title>([^<]*)<\/title>/.exec(html)?.[1]).toBe('Sens converter · aimVer');
   expect(meta('description')).toContain('Counter-Strike 2');
   const og = meta('og:image');
   expect(og).toBe('http://localhost:3100/convert/image?game=cs2&sens=1.2&dpi=400');
@@ -81,7 +81,7 @@ test('provisional and source on each row', async ({ page }) => {
   await expect(row('valorant').getByTestId('convert-provisional')).toHaveCount(1);
   await expect(row('cs2').getByTestId('convert-provisional')).toHaveCount(0);
   for (const g of GAMES) {
-    const link = row(g.id).getByRole('link', { name: 'source' });
+    const link = row(g.id).getByRole('link', { name: 'Source' });
     await expect(link).toHaveAttribute('href', g.source);
     await expect(link).toHaveAttribute('target', '_blank');
     await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
@@ -92,7 +92,7 @@ test('provisional and source on each row', async ({ page }) => {
 
 test('the cm/360 figure is marked provisional when the source yaw is', async ({ page }) => {
   await page.goto('/convert?game=valorant&sens=0.4&dpi=800');
-  await expect(page.getByTestId('convert-cm360-provisional')).toHaveText('provisional');
+  await expect(page.getByTestId('convert-cm360-provisional')).toHaveText('Provisional');
   await page.goto(CS2);
   await expect(page.getByTestId('convert-cm360')).not.toHaveText('-');
   await expect(page.getByTestId('convert-cm360-provisional')).toHaveCount(0);
@@ -100,6 +100,9 @@ test('the cm/360 figure is marked provisional when the source yaw is', async ({ 
 
 test('labels only', async ({ page }) => {
   await page.goto(CS2);
-  await noSentences(page, 'convert');
+  await noSentences(page, 'convert', [], { strict: true });
+  await expect(page.getByTestId('convert').locator('h1')).toHaveText('Sens converter');
+  await expect(page.locator('.cv-f > span:first-child')).toHaveText(['Game', 'Sens', 'dpi']);
+  await expect(page.getByLabel('Game', { exact: true })).toHaveValue('cs2');
   expect(await text(page, 'convert-in360')).toBe('34.09');
 });

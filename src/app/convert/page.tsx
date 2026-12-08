@@ -24,7 +24,7 @@ export default async function ConvertPage({ searchParams }: { searchParams: Prom
   const parsed = inputFromQuery(await searchParams);
   return (
     <main className="page cv" data-testid="convert">
-      <h1>sens converter</h1>
+      <h1>Sens converter</h1>
       <ConvertClient initial={parsed ?? CONVERT_DEFAULT} fromLink={parsed !== null} />
     </main>
   );

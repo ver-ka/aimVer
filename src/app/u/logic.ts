@@ -92,12 +92,11 @@ export function bestsGrid(rows: readonly BestRow[]): { rows: { drill: DrillId; c
   };
 }
 
-const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-
 /** The finder's latest result on the card: a number only for a found best (a flat or edge result's stored number is not an answer). */
 function finderWords(f: FinderCard): string {
-  if (f.state === 'found') return `${formatCm360(f.cm360)} ${historyWord('found', null)}`;
-  return f.state === 'flat' ? capital(historyWord('flat', null)) : 'Best outside the tested range';
+  // after the number the history word reads on in lowercase: `34.0 best found`
+  if (f.state === 'found') return `${formatCm360(f.cm360)} ${historyWord('found', null).toLowerCase()}`;
+  return f.state === 'flat' ? historyWord('flat', null) : 'Best outside the tested range';
 }
 
 export type SetupKey = 'mouse' | 'dpi' | 'cm/360' | 'game' | 'sens' | 'finder';

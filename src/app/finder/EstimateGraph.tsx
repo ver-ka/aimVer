@@ -130,7 +130,7 @@ function Plot({ points, current, w, h }: { points: readonly EstimatePoint[]; cur
   const r = (v: number) => Math.round(v * 100) / 100;
 
   return (
-    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img" aria-label="estimate graph" className="rv-svg">
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img" aria-label="Estimate graph" className="rv-svg">
       <text x={0} y={y1 - 14} className="rv-tick rv-axis">
         cm/360
       </text>
@@ -144,7 +144,7 @@ function Plot({ points, current, w, h }: { points: readonly EstimatePoint[]; cur
       ))}
       <line x1={PAD.left} x2={w - PAD.right} y1={crisp(y0)} y2={crisp(y0)} className="rv-base" />
       <text x={0} y={y0 + 16} className="rv-tick">
-        session
+        Session
       </text>
       {sessionTicks(
         points.map((p) => p.n),

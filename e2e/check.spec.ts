@@ -60,12 +60,12 @@ test('one cm/360 of counts turns 360 degrees; R and space reset; the lock restar
   await expectTurn(page, '-360.0', -TURN, `-${cm360}`);
   await page.keyboard.press('Space');
   await expectTurn(page, '0.0', 0, '0.00');
-  await noSentences(page, 'check-hud');
+  await noSentences(page, 'check-hud', [], { strict: true });
 
   // Losing the lock (Esc) shows the start overlay again, and a new lock starts from zero.
   await page.evaluate(() => window.__aimverInput!.loseLock());
   await expect(page.getByTestId('overlay')).toBeVisible();
-  await noSentences(page, 'overlay');
+  await noSentences(page, 'overlay', [], { strict: true });
   await lock(page);
   await emitTurn(page, TURN, true);
   await expectTurn(page, '360.0', TURN, cm360);

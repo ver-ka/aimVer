@@ -2,6 +2,11 @@ import { expect, test, type Page } from '@playwright/test';
 import { fmtCm, inGameSens, roundCm, stepSeed } from '../src/finder';
 import { SETTINGS_KEY } from '../src/store';
 import { noSentences, paletteColour } from './helpers';
+
+/** The copy guard as the finder has it: strict, with its one-line hints. */
+const STRICT = { strict: true, hints: true } as const;
+/** An outlined button's fill. */
+const CLEAR = 'rgba(0, 0, 0, 0)';
 import { LENGTHS, PLAYERS, URL, cut, drive, loseLockAndRead, savedFinder, scriptSession, seedBefore, withSettings } from './finder-script';
 
 // The sens finder, end to end in test mode: short warm-up, countdowns and blocks, each step's input
@@ -20,7 +25,7 @@ async function resultState(page: Page, state: string): Promise<void> {
   await expect(page.getByTestId('finder-result')).toHaveAttribute('data-state', state, { timeout: 20000 });
 }
 
-/** On a phone the `likely range` label stays on one line, in each column that has one. */
+/** On a phone the `Likely range` label stays on one line, in each column that has one. */
 async function likelyRangeOneLine(page: Page, columns: number): Promise<void> {
   await page.setViewportSize({ width: 390, height: 844 });
   const labels = page.getByTestId('finder-result').locator('.fd-ci .fd-pct');
@@ -35,36 +40,36 @@ test('a scripted session plays the warm-up and ten blocks to a found result, and
   await withSettings(page);
   await page.goto(URL);
   await expect(page.getByTestId('finder-cm360')).toHaveText('34.0');
-  await expect(page.getByTestId('finder-game')).toHaveText('none');
+  await expect(page.getByTestId('finder-game')).toHaveText('No game');
   await expect(page.getByTestId('finder-sessions')).toHaveText('0');
   await expect(page.getByTestId('finder-estimate')).toHaveCount(0);
   await expect(page.getByTestId('finder-how')).toBeVisible();
-  await noSentences(page, 'finder-start');
+  await noSentences(page, 'finder-start', [], STRICT);
   await drive(page, s.steps);
   await startSession(page);
   await resultState(page, 'found');
-  await expect(page.getByTestId('finder-state')).toHaveText('best sens found');
-  await expect(page.getByTestId('finder-reason')).toHaveText('your scores peak here in 1 session');
+  await expect(page.getByTestId('finder-state')).toHaveText('Best sens found');
+  await expect(page.getByTestId('finder-reason')).toHaveText('Your scores peak here in 1 session');
   await expect(page.getByTestId('finder-progress')).toHaveCount(0);
   await expect(page.getByTestId('finder-pooled')).toHaveText('1 session');
   await expect(page.getByTestId('finder-value')).toHaveText(fmtCm(roundCm(s.expected!.cm360)));
   await expect(page.getByTestId('finder-range')).toHaveText(`${fmtCm(s.expected!.low)} – ${fmtCm(s.expected!.high)}`);
-  await expect(page.getByTestId('finder-result')).toContainText('likely range');
+  await expect(page.getByTestId('finder-result')).toContainText('Likely range');
   await expect(page.getByTestId('finder-result')).not.toContainText('80%');
   await likelyRangeOneLine(page, 1);
   // The diagnostics row: the five tested values in order, one marked best.
   const cms = s.progress.plan.values.map(fmtCm);
   await expect(page.getByTestId('finder-row-cm').locator('.fd-td')).toHaveText(cms);
   await expect(page.getByTestId('finder-row-cm').locator('.fd-best')).toHaveCount(1);
-  await expect(page.getByTestId('finder-use')).toHaveText('use this sens');
-  await expect(page.getByTestId('finder-next')).toHaveText('next session');
-  await expect(page.getByTestId('finder-back')).toHaveText('back');
+  await expect(page.getByTestId('finder-use')).toHaveText('Use this sens');
+  await expect(page.getByTestId('finder-next')).toHaveText('Next session');
+  await expect(page.getByTestId('finder-back')).toHaveText('Back');
   // No game set: a link to the sens settings where the in-game value would be, and no in-game range
   await expect(page.getByTestId('finder-ingame')).toHaveCount(0);
-  await expect(page.getByTestId('finder-setgame')).toHaveText('set your game for in-game sens');
+  await expect(page.getByTestId('finder-setgame')).toHaveText('Set your game for in-game sens');
   await expect(page.getByTestId('finder-setgame')).toHaveAttribute('href', '/settings?tab=sens');
   await expect(arena(page)).toBeHidden();
-  await noSentences(page, 'finder-result');
+  await noSentences(page, 'finder-result', [], STRICT);
 
   await expect.poll(async () => (await savedFinder(page)).sessions.length).toBe(1);
   const saved = await savedFinder(page);
@@ -94,17 +99,18 @@ test('use sets cm/360 to the estimate', async ({ page }) => {
   const value = fmtCm(roundCm(s.expected!.cm360));
   expect(value).not.toBe('34.0');
   await expect(page.getByTestId('chip')).toContainText('34.0 cm/360');
-  // One primary: `use this sens` in the blue, `next session` and `back` plain.
-  const [blue, dim, hi] = [await paletteColour(page, '--blue'), await paletteColour(page, '--dim'), await paletteColour(page, '--hi')];
-  await expect(page.getByTestId('finder-use')).toHaveCSS('color', blue);
-  await expect(page.getByTestId('finder-next')).toHaveCSS('color', hi);
-  await expect(page.getByTestId('finder-back')).toHaveCSS('color', hi);
+  // One primary: `Use this sens` filled in the blue, `Next session` and `Back` outlined.
+  const [blue, dim] = [await paletteColour(page, '--blue'), await paletteColour(page, '--dim')];
+  await expect(page.getByTestId('finder-use')).toHaveCSS('background-color', blue);
+  await expect(page.getByTestId('finder-next')).toHaveCSS('background-color', CLEAR);
+  await expect(page.getByTestId('finder-back')).toHaveCSS('background-color', CLEAR);
   await page.getByTestId('finder-use').click();
   await expect(page.getByTestId('finder-use')).toBeDisabled();
-  // Used, it goes quiet and `next session` is the primary.
-  await expect(page.getByTestId('finder-use')).toHaveText('in use');
+  // Used, it goes quiet and `Next session` is the primary.
+  await expect(page.getByTestId('finder-use')).toHaveText('In use');
   await expect(page.getByTestId('finder-use')).toHaveCSS('color', dim);
-  await expect(page.getByTestId('finder-next')).toHaveCSS('color', blue);
+  await expect(page.getByTestId('finder-use')).toHaveCSS('background-color', CLEAR);
+  await expect(page.getByTestId('finder-next')).toHaveCSS('background-color', blue);
   await expect(page.getByTestId('chip')).toContainText(`${value} cm/360`);
   const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).cm360, SETTINGS_KEY);
   expect(stored).toBe(roundCm(s.expected!.cm360));
@@ -123,12 +129,14 @@ test('esc mid-block pauses; resuming plays that block again on a fresh seed and 
   const first = await loseLockAndRead(page, ['finder-resume']);
   expect(first['finder-resume'].text).toBe('-');
   await expect(page.getByTestId('finder-paused')).toBeVisible();
-  await expect(page.getByTestId('finder-paused-place')).toHaveText('block 3 / 10');
-  await noSentences(page, 'finder-paused');
+  await expect(page.getByTestId('finder-paused-place')).toHaveText('Block 3 / 10');
+  await expect(page.getByTestId('finder-paused').locator('h1')).toHaveText('Paused');
+  await expect(page.getByTestId('finder-quit')).toHaveText('Quit');
+  await noSentences(page, 'finder-paused', [], STRICT);
   // No crosshair and no target behind the pause.
   await expect(page.locator('[data-testid="finder-stage"] canvas + div')).toHaveCSS('visibility', 'hidden');
   expect(await page.evaluate(() => window.__aimverArena!.drawn.visibleTargets)).toBe(0);
-  await expect(page.getByTestId('finder-resume')).toHaveText('click to resume', { timeout: 3000 });
+  await expect(page.getByTestId('finder-resume')).toHaveText('Click to resume', { timeout: 3000 });
   expect((await savedFinder(page)).sessions).toHaveLength(0);
 
   await page.getByTestId('finder-paused').click();
@@ -169,17 +177,17 @@ test('an edge result names its side and offers next session, which starts the sh
   await drive(page, s.steps);
   await startSession(page);
   await resultState(page, 'edge');
-  await expect(page.getByTestId('finder-state')).toHaveText('your best is slower');
-  await expect(page.getByTestId('finder-edge')).toHaveText('slower than');
-  await expect(page.getByTestId('finder-bound')).toHaveText(`slower than ${fmtCm(s.expected!.testedMax)}`);
-  await expect(page.getByTestId('finder-reason')).toHaveText('the slowest sens tested scored best');
-  await expect(page.getByTestId('finder-progress')).toHaveText('the next session tests slower sens');
+  await expect(page.getByTestId('finder-state')).toHaveText('Your best is slower');
+  await expect(page.getByTestId('finder-edge')).toHaveText('Slower than');
+  await expect(page.getByTestId('finder-bound')).toHaveText(`Slower than ${fmtCm(s.expected!.testedMax)}`);
+  await expect(page.getByTestId('finder-reason')).toHaveText('The slowest sens tested scored best');
+  await expect(page.getByTestId('finder-progress')).toHaveText('The next session tests slower sens');
   await expect(page.getByTestId('finder-result')).not.toContainText('>');
   await expect(page.getByTestId('finder-use')).toHaveCount(0);
-  // No `use this sens` on an edge: `next session` is the primary.
-  await expect(page.getByTestId('finder-next')).toHaveCSS('color', await paletteColour(page, '--blue'));
-  await expect(page.getByTestId('finder-back')).toHaveCSS('color', await paletteColour(page, '--hi'));
-  await noSentences(page, 'finder-result');
+  // No `Use this sens` on an edge: `Next session` is the primary.
+  await expect(page.getByTestId('finder-next')).toHaveCSS('background-color', await paletteColour(page, '--blue'));
+  await expect(page.getByTestId('finder-back')).toHaveCSS('background-color', CLEAR);
+  await noSentences(page, 'finder-result', [], STRICT);
   await page.getByTestId('finder-next').click();
   await expect(arena(page)).toBeVisible();
   await expect(page.getByTestId('hud')).toContainText('warm-up');
@@ -193,54 +201,54 @@ test('a first-session flat result says no clear best yet, keeps the current cm/3
   await drive(page, s.steps);
   await startSession(page);
   await resultState(page, 'flat');
-  await expect(page.getByTestId('finder-state')).toHaveText('no clear best yet');
-  await expect(page.getByTestId('finder-pick')).toHaveText('keep');
+  await expect(page.getByTestId('finder-state')).toHaveText('No clear best yet');
+  await expect(page.getByTestId('finder-pick')).toHaveText('Keep');
   await expect(page.getByTestId('finder-value')).toHaveText('34.0');
-  await expect(page.getByTestId('finder-reason')).toHaveText('the sens values tested scored about the same so far');
-  await expect(page.getByTestId('finder-progress')).toHaveText('session 1 of about 4');
+  await expect(page.getByTestId('finder-reason')).toHaveText('The sens values tested scored about the same so far');
+  await expect(page.getByTestId('finder-progress')).toHaveText('Session 1 of about 4');
   await expect(page.getByTestId('finder-pooled')).toHaveText('1 session');
   // the cm/360 range and the in-game range each carry the label once
-  await expect(page.getByTestId('finder-result').getByText('likely range')).toHaveCount(2);
-  await expect(page.getByTestId('finder-ingame').getByText('likely range')).toHaveCount(1);
+  await expect(page.getByTestId('finder-result').getByText('Likely range')).toHaveCount(2);
+  await expect(page.getByTestId('finder-ingame').getByText('Likely range')).toHaveCount(1);
   // the score table: caption, best word, and the help that toggles
-  await expect(page.getByTestId('finder-caption')).toHaveText('scores by sens');
+  await expect(page.getByTestId('finder-caption')).toHaveText('Scores by sens');
   await expect(page.locator('.fd-bestword', { hasText: 'top score' })).toHaveCount(1);
   const toggle = page.getByTestId('finder-help-toggle');
-  await expect(toggle).toHaveText('what these mean');
+  await expect(toggle).toHaveText('What these mean');
   expect(await toggle.evaluate((e) => e.tagName)).toBe('BUTTON');
   await expect(page.getByTestId('finder-help')).toHaveCount(0);
   await toggle.click();
-  await expect(page.getByTestId('finder-help').locator('dt')).toHaveText(['throughput', 'corrections', 'overshoot', 'click']);
+  await expect(page.getByTestId('finder-help').locator('dt')).toHaveText(['Throughput', 'Corrections', 'Overshoot', 'Click']);
   await expect(page.getByTestId('finder-help').locator('dd')).toHaveText([
-    'speed and accuracy together · higher is better',
-    'extra adjustments before the click · lower is better',
-    'flicks that went past the target · lower is better',
-    'crosshair speed at the click · lower is steadier',
+    'Speed and accuracy together · higher is better',
+    'Extra adjustments before the click · lower is better',
+    'Flicks that went past the target · lower is better',
+    'Crosshair speed at the click · lower is steadier',
   ]);
-  await noSentences(page, 'finder-result');
+  await noSentences(page, 'finder-result', [], STRICT);
   await toggle.click();
   await expect(page.getByTestId('finder-help')).toHaveCount(0);
   // a game is set: no link to set one
   await expect(page.getByTestId('finder-setgame')).toHaveCount(0);
   await expect(page.getByTestId('finder-ingame-value')).toHaveText(inGameSens({ gameId: 'valorant', dpi: 800, cm360: 34 }, 34)!);
   // open at both ends: worded, not signed
-  await expect(page.getByTestId('finder-range')).toHaveText(`wider than ${fmtCm(s.expected!.low)} – ${fmtCm(s.expected!.high)}`);
-  await expect(page.getByTestId('finder-ingame-range')).toContainText('wider than');
+  await expect(page.getByTestId('finder-range')).toHaveText(`Wider than ${fmtCm(s.expected!.low)} – ${fmtCm(s.expected!.high)}`);
+  await expect(page.getByTestId('finder-ingame-range')).toContainText('Wider than');
   await likelyRangeOneLine(page, 2);
   await expect(page.getByTestId('finder-result')).not.toContainText('<');
   await expect(page.getByTestId('finder-result')).not.toContainText('>');
   await expect(page.getByTestId('finder-next')).toBeVisible();
-  await noSentences(page, 'finder-result');
+  await noSentences(page, 'finder-result', [], STRICT);
   // Keep is the cm/360 the settings hold: `use` would change nothing, so it reads in use, quiet and
-  // disabled from the start, and `next session` is the one primary (as the dashboard has it).
+  // disabled from the start, and `Next session` is the one primary (as the dashboard has it).
   await expect(page.getByTestId('chip')).toContainText('34.0 cm/360');
-  await expect(page.getByTestId('finder-use')).toHaveText('in use');
+  await expect(page.getByTestId('finder-use')).toHaveText('In use');
   await expect(page.getByTestId('finder-use')).toBeDisabled();
   await expect(page.getByTestId('finder-use')).toHaveCSS('color', await paletteColour(page, '--dim'));
-  await expect(page.getByTestId('finder-next')).toHaveCSS('color', await paletteColour(page, '--blue'));
-  await expect(page.getByTestId('finder-back')).toHaveCSS('color', await paletteColour(page, '--hi'));
+  await expect(page.getByTestId('finder-next')).toHaveCSS('background-color', await paletteColour(page, '--blue'));
+  await expect(page.getByTestId('finder-back')).toHaveCSS('background-color', CLEAR);
   await page.goto(URL);
-  await expect(page.getByTestId('finder-use')).toHaveText('in use');
+  await expect(page.getByTestId('finder-use')).toHaveText('In use');
   await expect(page.getByTestId('chip')).toContainText('34.0 cm/360');
 });
 
@@ -278,8 +286,13 @@ test('reset clears every finder session and log', async ({ page }) => {
   await startSession(page);
   await resultState(page, 'flat');
   await expect.poll(async () => (await savedFinder(page)).sessions.length).toBe(1);
+  await expect(page.getByTestId('finder-reset')).toHaveText('Reset');
   await page.getByTestId('finder-reset').click();
-  await noSentences(page, 'finder-result');
+  // the ask says what a yes clears
+  await expect(page.locator('.fd-asklabel')).toHaveText('Reset all sessions');
+  await expect(page.getByTestId('finder-reset-yes')).toHaveText('Yes');
+  await expect(page.getByTestId('finder-reset-no')).toHaveText('No');
+  await noSentences(page, 'finder-result', [], STRICT);
   await page.getByTestId('finder-reset-yes').click();
   await expect(page.getByTestId('finder-start')).toBeVisible();
   await expect(page.getByTestId('finder-sessions')).toHaveText('0');
@@ -314,9 +327,14 @@ test('empty finder: the three numbered lines, start session, no graph, no histor
   await withSettings(page, { gameId: 'valorant' });
   await page.goto(URL);
   await expect(page.getByTestId('finder-go')).toBeEnabled();
-  await expect(page.getByTestId('finder-go')).toHaveText('start session');
+  await expect(page.getByTestId('finder-go')).toHaveText('Start session');
+  // Start is the page's one primary button, filled
+  await expect(page.getByTestId('finder-go')).toHaveClass(/\bbtn\b.*\bprimary\b/);
+  await expect(page.getByTestId('finder-go')).toHaveCSS('background-color', await paletteColour(page, '--blue'));
+  // the three lines are hints
   await expect(page.getByTestId('finder-estimate')).toHaveCount(0);
-  await expect(page.getByTestId('finder-how').locator('li')).toHaveText(['1a 5 minute test at 5 hidden sens values', '2the sens changes between rounds on purpose', '3about 4 sessions to find your best sens']);
+  await expect(page.getByTestId('finder-how').locator('[data-hint]')).toHaveCount(3);
+  await expect(page.getByTestId('finder-how').locator('li')).toHaveText(['1A 5 minute test at 5 hidden sens values', '2The sens changes between rounds on purpose', '3About 4 sessions to find your best sens']);
   await expect(page.getByTestId('finder-use')).toHaveCount(0);
   await expect(page.getByTestId('finder-graph')).toHaveCount(0);
   await expect(page.getByTestId('finder-history')).toHaveCount(0);
@@ -326,7 +344,7 @@ test('empty finder: the three numbered lines, start session, no graph, no histor
   await expect(page.getByTestId('finder-cm360')).toHaveText('34.0');
   await expect(page.getByTestId('finder-game')).toHaveText('Valorant');
   await expect(page.getByTestId('finder-game-sens')).toHaveText(inGameSens({ gameId: 'valorant', dpi: 800, cm360: 34 }, 34)!);
-  await noSentences(page, 'finder-start');
+  await noSentences(page, 'finder-start', [], STRICT);
 });
 
 test('after a session: result then back to the dashboard', async ({ page }) => {
@@ -336,9 +354,9 @@ test('after a session: result then back to the dashboard', async ({ page }) => {
   await drive(page, s.steps);
   await startSession(page);
   await resultState(page, 'found');
-  await expect(page.getByTestId('finder-use')).toHaveText('use this sens');
-  await expect(page.getByTestId('finder-next')).toHaveText('next session');
-  await expect(page.getByTestId('finder-back')).toHaveText('back');
+  await expect(page.getByTestId('finder-use')).toHaveText('Use this sens');
+  await expect(page.getByTestId('finder-next')).toHaveText('Next session');
+  await expect(page.getByTestId('finder-back')).toHaveText('Back');
   await expect(page.getByTestId('finder-again')).toHaveCount(0);
   await expect(page.getByTestId('finder-continue')).toHaveCount(0);
   await expect(page.getByTestId('finder-result')).not.toContainText('again');
@@ -348,18 +366,18 @@ test('after a session: result then back to the dashboard', async ({ page }) => {
   await expect(page.getByTestId('finder-start')).toBeVisible();
   const value = fmtCm(roundCm(s.expected!.cm360));
   await expect(page.getByTestId('finder-estimate')).toHaveText(`${value} cm/360`);
-  await expect(page.getByTestId('finder-state')).toHaveText('best sens found');
-  await expect(page.getByTestId('finder-start').getByText('likely range')).toHaveCount(1);
+  await expect(page.getByTestId('finder-state')).toHaveText('Best sens found');
+  await expect(page.getByTestId('finder-start').getByText('Likely range')).toHaveCount(1);
   await expect(page.getByTestId('finder-start')).not.toContainText('80%');
-  await expect(page.getByTestId('finder-session')).toContainText('best found');
+  await expect(page.getByTestId('finder-session')).toContainText('Best found');
   await expect(page.getByTestId('finder-range')).toHaveText(`${fmtCm(s.expected!.low)} – ${fmtCm(s.expected!.high)}`);
   await expect(page.getByTestId('finder-sessions')).toHaveText('1');
   await expect(page.getByTestId('finder-session')).toHaveCount(1);
   await expect(page.getByTestId('finder-session')).toContainText(value);
-  await expect(page.getByTestId('finder-session')).toContainText('none · 800 dpi');
+  await expect(page.getByTestId('finder-session')).toContainText('No game · 800 dpi');
   // one session: no graph
   await expect(page.getByTestId('finder-graph')).toHaveCount(0);
-  await noSentences(page, 'finder-start');
+  await noSentences(page, 'finder-start', [], STRICT);
 });
 
 test('three sessions: the graph has three points and the history three rows; use sets cm/360', async ({ page }) => {
@@ -380,21 +398,21 @@ test('three sessions: the graph has three points and the history three rows; use
   await expect(page.getByTestId('finder-session').and(page.locator('[data-pooled="true"]'))).toHaveCount(3);
   await expect(page.getByTestId('finder-graph').getByTestId('finder-point')).toHaveCount(3);
   await expect(page.getByTestId('finder-sessions')).toHaveText('3');
-  await noSentences(page, 'finder-start');
+  await noSentences(page, 'finder-start', [], STRICT);
   // use sets cm/360 to the newest estimate, then reads in use
   const value = fmtCm(roundCm(s.expected!.cm360));
   await expect(page.getByTestId('finder-estimate')).toHaveText(`${value} cm/360`);
   await expect(page.getByTestId('chip')).toContainText('34.0 cm/360');
-  await expect(page.getByTestId('finder-use')).toHaveText('use this sens');
+  await expect(page.getByTestId('finder-use')).toHaveText('Use this sens');
   const before = await page.getByTestId('finder-session').allTextContents();
   await page.getByTestId('finder-use').click();
   await expect(page.getByTestId('chip')).toContainText(`${value} cm/360`);
   await expect(page.getByTestId('finder-cm360')).toHaveText(value);
-  await expect(page.getByTestId('finder-use')).toHaveText('in use');
+  await expect(page.getByTestId('finder-use')).toHaveText('In use');
   await expect(page.getByTestId('finder-use')).toBeDisabled();
-  // quiet beside the one primary action: the grey, not next session's blue
+  // quiet beside the one primary action: the grey, not next session's blue fill
   await expect(page.getByTestId('finder-use')).toHaveCSS('color', await paletteColour(page, '--dim'));
-  await expect(page.getByTestId('finder-go')).toHaveCSS('color', await paletteColour(page, '--blue'));
+  await expect(page.getByTestId('finder-go')).toHaveCSS('background-color', await paletteColour(page, '--blue'));
   // the history is the sessions' own results: a use changes none of it
   expect(await page.getByTestId('finder-session').allTextContents()).toEqual(before);
   const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).cm360, SETTINGS_KEY);
@@ -405,7 +423,7 @@ test('three sessions: the graph has three points and the history three rows; use
     localStorage.setItem(key, JSON.stringify({ ...v, cm360: v.cm360 + 5 }));
     window.dispatchEvent(new StorageEvent('storage', { key, storageArea: localStorage }));
   }, SETTINGS_KEY);
-  await expect(page.getByTestId('finder-use')).toHaveText('use this sens');
+  await expect(page.getByTestId('finder-use')).toHaveText('Use this sens');
   await expect(page.getByTestId('finder-use')).toBeEnabled();
 });
 
@@ -426,12 +444,12 @@ test("another dpi's session lists dimmed and is not plotted", async ({ page }) =
   await expect(page.getByTestId('finder-session')).toHaveCount(3);
   const other = page.getByTestId('finder-session').and(page.locator('[data-pooled="false"]'));
   await expect(other).toHaveCount(1);
-  await expect(other).toContainText('none · 1600 dpi');
+  await expect(other).toContainText('No game · 1600 dpi');
   await expect(page.getByTestId('finder-graph').getByTestId('finder-point')).toHaveCount(2);
   await expect(page.getByTestId('finder-sessions')).toHaveText('2');
   // the axis numbers the plotted sessions only: session 2 keeps its place as a gap, unnumbered
   await expect(page.getByTestId('finder-graph-session')).toHaveText(['1', '3']);
-  await noSentences(page, 'finder-start');
+  await noSentences(page, 'finder-start', [], STRICT);
   // The rows bleed past the edge for their stripes; the history label, the rows' text and reset's word
   // stay on the edge with the estimate's label, at 1440 and on a phone.
   const left = async (sel: string) => (await page.locator(sel).first().boundingBox())!.x;

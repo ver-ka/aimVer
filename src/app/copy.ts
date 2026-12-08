@@ -59,10 +59,10 @@ export const CAPITALISED: readonly string[] = [
   ...new Set([...PROPER_NOUNS, ...DRILL_IDS.map((d) => DRILL_NAME[d]), ...[...DARK_THEMES, ...LIGHT_THEMES].map(themeLabel), ...FIXED_WORDS]),
 ].sort((a, b) => b.length - a.length);
 
-/** A game's name as shown, or `none` without a game (or an unknown one). */
+/** A game's name as shown, or `No game` without a game (or an unknown one). */
 export function gameLabel(gameId: string | null): string {
   const game = gameId === null ? undefined : getGame(gameId);
-  return game ? game.name : 'none';
+  return game ? game.name : 'No game';
 }
 
 const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

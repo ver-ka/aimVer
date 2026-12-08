@@ -86,7 +86,7 @@ for (const theme of ['aimver', 'white room'] as const) {
     const tag = theme === 'aimver' ? '' : '-white';
     await shoot(page, `finder-block${tag}`, false);
     await page.evaluate(() => window.__aimverInput!.loseLock());
-    await expect(page.getByTestId('finder-resume')).toHaveText('click to resume', { timeout: 3000 });
+    await expect(page.getByTestId('finder-resume')).toHaveText('Click to resume', { timeout: 3000 });
     await shoot(page, `finder-paused${tag}`, false);
   });
 }
@@ -121,7 +121,7 @@ test('finder turn check and no match', async ({ page }) => {
   await expect(page.getByTestId('finder-check-turned')).toHaveText('90.0');
   await shoot(page, 'finder-check', false);
   await page.evaluate(() => window.__aimverInput!.loseLock());
-  await expect(page.getByTestId('finder-check-resume')).toHaveText('click to resume', { timeout: 3000 });
+  await expect(page.getByTestId('finder-check-resume')).toHaveText('Click to resume', { timeout: 3000 });
   await shoot(page, 'finder-check-paused', false);
   await page.getByTestId('finder-check-nomatch').click();
   await expect(page.getByTestId('finder-nomatch')).toBeVisible();
@@ -140,6 +140,6 @@ test('finder result raw off', async ({ page }) => {
   // The dashboard after that lock: raw off.
   await expect.poll(async () => (await savedFinder(page)).sessions.length).toBe(1);
   await page.goto(`${URL}&raw=0`);
-  await expect(page.getByTestId('finder-raw')).toHaveText('raw off');
+  await expect(page.getByTestId('finder-raw')).toHaveText('Raw off');
   await shoot(page, 'finder-dash-rawoff');
 });

@@ -5,13 +5,16 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import { FIX_SETUP, SCORE_HELP, TURN_ANSWERS, TURN_PAUSED_HEADING, TURN_WHY, rangeText, sessionsLabel, type FinderResultView, type RangeText, type ResultWords, type SensRowView, turnInstruction } from '../../finder';
 import { CHECK_HUD } from '../check/turn';
 import { settingsHref } from '../settings/logic';
+import { Button, ButtonLink } from '../components/Button';
 import { DASH } from '../components/dash';
+import { BackIcon, CheckIcon } from '../components/icons';
 
 // The finder's screens: the result, the turn check (its HUD, its pause, no match), and the pause over
-// the arena (the dashboard is Dashboard.tsx). Labels and numbers only.
+// the arena (the dashboard is Dashboard.tsx). Labels and numbers in sentence case; an explanation is
+// a one-line hint (`data-hint`).
 // Styles: `.fd-*` in ui.css.
 
-/** A range in words (rangeText): `30.1 – 33.5`, `up to 45.9`, `25.2 and up`, `wider than 18.7 – 62.0`. */
+/** A range in words (rangeText): `30.1 – 33.5`, `Up to 45.9`, `25.2 and up`, `Wider than 18.7 – 62.0`. */
 export function Range({ r, testId }: { r: RangeText; testId?: string }) {
   return (
     <span className="fd-range" data-testid={testId}>
@@ -25,24 +28,24 @@ export function boundNumber(r: RangeText): string {
   return r.high !== '' ? r.high : r.low;
 }
 
-/** `reset`, then `yes` / `no` before it clears anything. */
+/** `Reset`, quiet, then `Reset all sessions` with `Yes` / `No` before it clears anything. */
 export function Reset({ onReset }: { onReset: () => void }) {
   const [asking, setAsking] = useState(false);
   if (!asking) {
     return (
       <button type="button" className="fd-quiet" data-testid="finder-reset" onClick={() => setAsking(true)}>
-        reset
+        Reset
       </button>
     );
   }
   return (
     <span className="fd-ask">
-      <span className="fd-asklabel">reset</span>
+      <span className="fd-asklabel">Reset all sessions</span>
       <button type="button" className="fd-quiet fd-yes" data-testid="finder-reset-yes" onClick={onReset}>
-        yes
+        Yes
       </button>
       <button type="button" className="fd-quiet" data-testid="finder-reset-no" onClick={() => setAsking(false)}>
-        no
+        No
       </button>
     </span>
   );
@@ -67,10 +70,10 @@ function Rows({ rows }: { rows: readonly SensRowView[] }) {
     <div className="fd-scores">
       <div className="fd-caption">
         <span className="rv-label" data-testid="finder-caption">
-          scores by sens
+          Scores by sens
         </span>
         <button type="button" className="fd-quiet" data-testid="finder-help-toggle" aria-expanded={help} onClick={() => setHelp(!help)}>
-          what these mean
+          What these mean
         </button>
       </div>
       {help && (
@@ -78,7 +81,7 @@ function Rows({ rows }: { rows: readonly SensRowView[] }) {
           {SCORE_HELP.map((l) => (
             <div key={l.key}>
               <dt>{l.key}</dt>
-              <dd>{l.text}</dd>
+              <dd data-hint={l.text}>{l.text}</dd>
             </div>
           ))}
         </dl>
@@ -88,7 +91,7 @@ function Rows({ rows }: { rows: readonly SensRowView[] }) {
           <span className="fd-th" />
           {rows.map((r, i) => (
             <span key={i} className="fd-td fd-bestword">
-              {r.best ? 'top score' : ''}
+              {r.best ? 'Top score' : ''}
             </span>
           ))}
         </div>
@@ -109,24 +112,24 @@ function Rows({ rows }: { rows: readonly SensRowView[] }) {
             </span>
           ))}
         </div>
-        {line('throughput', 'throughput', 'bits/s')}
-        {line('corrections', 'corrections')}
-        {line('overshoot', 'overshoot', '%')}
-        {line('click', 'clickSpeed', '°/s')}
+        {line('Throughput', 'throughput', 'bits/s')}
+        {line('Corrections', 'corrections')}
+        {line('Overshoot', 'overshoot', '%')}
+        {line('Click', 'clickSpeed', '°/s')}
       </div>
     </div>
   );
 }
 
-/** Why the result reads as it does, and how far along it is: two small lines under the value. */
+/** Why the result reads as it does, and how far along it is: two hint lines under the value. */
 function Why({ words }: { words: ResultWords }) {
   return (
     <div className="fd-why">
-      <span className="rv-label" data-testid="finder-reason">
+      <span className="rv-label" data-testid="finder-reason" data-hint={words.reason}>
         {words.reason}
       </span>
       {words.progress && (
-        <span className="rv-label" data-testid="finder-progress">
+        <span className="rv-label" data-testid="finder-progress" data-hint={words.progress}>
           {words.progress}
         </span>
       )}
@@ -134,25 +137,25 @@ function Why({ words }: { words: ResultWords }) {
   );
 }
 
-/** `next session` (its plan where the result points; the page's primary when `primary`) and `back` to the dashboard. */
+/** `Next session` (its plan where the result points; the page's primary when `primary`) and `Back` to the dashboard. */
 function NextBack({ next = true, primary = false, onNext, onBack }: { next?: boolean; primary?: boolean; onNext: () => void; onBack: () => void }) {
   return (
     <>
       {next && (
-        <button type="button" className={primary ? 'rv-restart fd-primary' : 'rv-restart'} data-testid="finder-next" onClick={onNext}>
-          next session
-        </button>
+        <Button kind={primary ? 'primary' : 'secondary'} data-testid="finder-next" onClick={onNext}>
+          Next session
+        </Button>
       )}
-      <button type="button" className="rv-restart" data-testid="finder-back" onClick={onBack}>
-        back
-      </button>
+      <Button icon={<BackIcon size={16} />} data-testid="finder-back" onClick={onBack}>
+        Back
+      </Button>
     </>
   );
 }
 
 /**
  * The result: the headline, its numbers and why, the in-game value, the score table, and the actions
- * (`use this sens`, `next session`, `back`). Null `view` while it is worked out (or when no fit was possible).
+ * (`Use this sens`, `Next session`, `Back`). Null `view` while it is worked out (or when no fit was possible).
  */
 export function FinderResult(props: {
   view: FinderResultView | null;
@@ -186,7 +189,7 @@ export function FinderResult(props: {
         <h1 data-testid="finder-state">{v.words.headline}</h1>
         {v.rawOff && (
           <span className="fd-mark-raw" data-testid="finder-rawoff">
-            raw off
+            Raw off
           </span>
         )}
         <span className="fd-tail">
@@ -225,7 +228,7 @@ export function FinderResult(props: {
             <Why words={v.words} />
             {v.range && v.value !== null && (
               <span className="fd-ci">
-                <span className="fd-pct">likely range</span>
+                <span className="fd-pct">Likely range</span>
                 <Range r={v.range} testId="finder-range" />
               </span>
             )}
@@ -248,25 +251,32 @@ export function FinderResult(props: {
               )}
               {ig.range && (
                 <span className="fd-ci">
-                  <span className="fd-pct">likely range</span>
+                  <span className="fd-pct">Likely range</span>
                   <Range r={ig.range} testId="finder-ingame-range" />
                 </span>
               )}
             </div>
           ) : (
             <Link className="fd-setgame" data-testid="finder-setgame" href={settingsHref('sens')}>
-              set your game for in-game sens
+              Set your game for in-game sens
             </Link>
           )}
         </div>
         {v.rows.length > 0 && <Rows rows={v.rows} />}
       </div>
-      {/* One primary: `use this sens` while it would change the settings, else `next session`; `in use` as on the dashboard. */}
+      {/* One primary: `Use this sens` while it would change the settings, else `Next session`; `In use` as on the dashboard. */}
       <div className="fd-ctl">
         {v.actions.use && (
-          <button type="button" className={props.used ? 'rv-restart fd-used' : 'rv-restart fd-primary'} data-testid="finder-use" disabled={props.used} onClick={props.onUse}>
-            {props.used ? 'in use' : 'use this sens'}
-          </button>
+          <Button
+            kind={props.used ? 'secondary' : 'primary'}
+            className={props.used ? 'fd-used' : undefined}
+            icon={props.used ? <CheckIcon size={14} /> : undefined}
+            data-testid="finder-use"
+            disabled={props.used}
+            onClick={props.onUse}
+          >
+            {props.used ? 'In use' : 'Use this sens'}
+          </Button>
         )}
         <NextBack next={v.actions.next} primary={!v.actions.use || props.used} onNext={props.onNext} onBack={props.onBack} />
         <Reset onReset={props.onReset} />
@@ -280,14 +290,14 @@ export function FinderPaused(props: { place: string; ready: boolean; onResume: (
   return (
     <div data-testid="finder-paused" className="fd-pause" onClick={props.ready ? props.onResume : undefined} style={{ cursor: props.ready ? 'pointer' : 'default' }}>
       <div className="fd-pausebox">
-        <h1>paused</h1>
+        <h1>Paused</h1>
         <p className="fd-place" data-testid="finder-paused-place">
           {props.place}
         </p>
         <p className="fd-resume" data-testid="finder-resume">
           {props.ready ? (
             <>
-              <b>click</b> to resume
+              <b>Click</b> to resume
             </>
           ) : (
             DASH
@@ -302,7 +312,7 @@ export function FinderPaused(props: { place: string; ready: boolean; onResume: (
             props.onQuit();
           }}
         >
-          quit
+          Quit
         </button>
       </div>
     </div>
@@ -324,11 +334,11 @@ export function TurnHud({ turned, hidden, actions, cm360 }: { turned: RefObject<
   return (
     <>
       <div style={{ ...hudFrame, display: hidden ? 'none' : 'block' }} data-testid="finder-check">
-        <div style={hudInstruction} data-testid="finder-check-instruction">
+        <div style={hudInstruction} data-testid="finder-check-instruction" data-hint={turnInstruction(cm360)}>
           {/* the dot stays on the line of the distance it follows */}
           {turnInstruction(cm360).replace(' · ', '\u00a0· ')}
         </div>
-        <div style={hudWhy} data-testid="finder-check-why">
+        <div style={hudWhy} data-testid="finder-check-why" data-hint={TURN_WHY}>
           {TURN_WHY}
         </div>
         <div style={{ ...hudBox, position: 'static' }}>
@@ -349,7 +359,7 @@ export function TurnHud({ turned, hidden, actions, cm360 }: { turned: RefObject<
       {!hidden && actions && (
         <div className="fd-checkkeys" data-testid="finder-check-actions">
           <span>
-            <b style={actionKey}>enter</b> {TURN_ANSWERS.matches}
+            <b style={actionKey}>Enter</b> {TURN_ANSWERS.matches}
           </span>
           <span>
             <b style={actionKey}>N</b> {TURN_ANSWERS.differs}
@@ -362,7 +372,7 @@ export function TurnHud({ turned, hidden, actions, cm360 }: { turned: RefObject<
 
 /**
  * Over the arena when the check loses its lock: click to turn again (a fresh zero) once a new lock can
- * be had, or answer here: `it matches` takes a new lock and goes on to the warm-up.
+ * be had, or answer here: `It matches` takes a new lock and goes on to the warm-up.
  */
 export function FinderCheckPaused(props: {
   ready: boolean;
@@ -382,7 +392,7 @@ export function FinderCheckPaused(props: {
         <p className="fd-resume" data-testid="finder-check-resume">
           {props.ready ? (
             <>
-              <b>click</b> to resume
+              <b>Click</b> to resume
             </>
           ) : (
             DASH
@@ -397,14 +407,14 @@ export function FinderCheckPaused(props: {
           </button>
         </div>
         <button type="button" className="fd-quit" data-testid="finder-check-quit" onClick={stop(props.onQuit)}>
-          quit
+          Quit
         </button>
       </div>
     </div>
   );
 }
 
-/** After `it does not`: what the check can catch, the mouse settings (where dpi is), and back to the start. `rawOff`: the check ran without raw input. */
+/** After `It does not`: what the check can catch, the mouse settings (where dpi is), and back to the start. `rawOff`: the check ran without raw input. */
 export function FinderNoMatch({ rawOff, onBack }: { rawOff: boolean; onBack: () => void }) {
   // Focus starts on the first link, so a keyboard player need not tab through the navbar.
   const first = useRef<HTMLAnchorElement>(null);
@@ -414,23 +424,21 @@ export function FinderNoMatch({ rawOff, onBack }: { rawOff: boolean; onBack: () 
       <header className="rv-head">
         <h1 data-testid="finder-state">{FIX_SETUP.heading}</h1>
       </header>
-      <p className="fd-fixline" data-testid="finder-nomatch-line">
+      <p className="fd-fixline" data-testid="finder-nomatch-line" data-hint={FIX_SETUP.line}>
         {FIX_SETUP.line}
       </p>
       {rawOff && (
-        <p className="fd-fixline fd-nomatch-raw" data-testid="finder-nomatch-raw">
+        <p className="fd-fixline fd-nomatch-raw" data-testid="finder-nomatch-raw" data-hint={FIX_SETUP.rawOff}>
           {FIX_SETUP.rawOff}
         </p>
       )}
-      <div className="fd-links">
-        <Link href={settingsHref('mouse')} className="rv-restart fd-link" data-testid="finder-nomatch-mouse" ref={first}>
-          {FIX_SETUP.mouse}
-        </Link>
-      </div>
       <div className="fd-ctl">
-        <button type="button" className="fd-quiet" data-testid="finder-nomatch-back" onClick={onBack}>
-          back
-        </button>
+        <ButtonLink kind="primary" href={settingsHref('mouse')} data-testid="finder-nomatch-mouse" ref={first}>
+          {FIX_SETUP.mouse}
+        </ButtonLink>
+        <Button icon={<BackIcon size={16} />} data-testid="finder-nomatch-back" onClick={onBack}>
+          Back
+        </Button>
       </div>
     </main>
   );

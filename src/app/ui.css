@@ -569,8 +569,7 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .fd-convert { color: var(--dim); text-decoration: none; font-size: 13px; }
 .fd-convert:hover, .fd-convert:focus-visible { color: var(--fg); }
 .fd-side { font-size: 15px; font-weight: 400; color: var(--yellow); }
-.fd-ctl { display: flex; flex-wrap: wrap; gap: 16px 24px; align-items: center; }
-.fd .rv-restart:disabled { opacity: 0.5; cursor: default; }
+.fd-ctl { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: center; }
 /*
  * The dashboard: the estimate (big) with the settings and the pool beside it, the one primary button,
  * the graph over sessions, and the history (other setups' rows dimmed).
@@ -591,9 +590,7 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .fd-stat-v .rv-unit { font-size: 13px; }
 .fd-yours .fd-game { gap: 10px; margin-top: 10px; font-size: 15px; }
 .fd-yours .fd-raw { margin-top: 6px; }
-.fd-go { font: inherit; font-size: 18px; color: var(--blue); background: var(--bg3); border: 1px solid var(--blue); border-radius: 8px; padding: 12px 44px; cursor: pointer; }
-.fd-go:hover { background: color-mix(in srgb, var(--blue) 12%, var(--bg3)); }
-.fd-go:disabled { opacity: 0.5; cursor: default; background: var(--bg3); }
+.fd-go.btn { font-size: 17px; padding: 10px 40px; border-radius: 8px; }
 .fd-graph { position: relative; height: 200px; margin: 44px 0 0; }
 .fd-graph svg { position: absolute; inset: 0; }
 .fd-gband { fill: var(--blue); fill-opacity: 0.11; }
@@ -622,11 +619,8 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .fd-foot { margin: 24px 0 0; }
 /* reset's word on the column's edge, its padding outside it */
 .fd-foot > .fd-quiet:first-child { margin-left: -4px; }
-/* A result's one primary action (`use`, else `new session`): the dashboard's blue ink and edge. */
-.fd .rv-restart.fd-primary { color: var(--blue); border-color: var(--blue); }
-.fd .rv-restart.fd-primary:enabled:hover { background: color-mix(in srgb, var(--blue) 12%, var(--bg3)); }
-/* `in use` stays quiet beside the primary, on the dashboard and on a result: the quiet grey, not the action's blue. */
-.fd .rv-restart.fd-used { opacity: 1; color: var(--dim); background: transparent; border-color: var(--line); }
+/* `In use` stays quiet beside the primary, on the dashboard and on a result: the quiet grey, readable (not faded). */
+.fd .btn.fd-used { opacity: 1; color: var(--dim); background: transparent; border-color: var(--line); }
 .fd-quiet { font: inherit; font-size: 13px; color: var(--dim); background: none; border: 0; padding: 6px 4px; cursor: pointer; }
 .fd-quiet:hover { color: var(--fg); }
 .fd-ask { display: inline-flex; gap: 10px; align-items: center; }
@@ -705,8 +699,6 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .fd .rv-head:has(+ .fd-fixline) { margin-bottom: 14px; }
 .fd-fixline { margin: 0 0 32px; font-size: 16px; color: var(--dim); }
 .fd-nomatch-raw { margin: -18px 0 32px; font-size: 16px; color: var(--dim); }
-.fd-links { display: flex; flex-wrap: wrap; gap: 16px; margin: 0 0 44px; }
-.fd-link { display: inline-block; padding: 8px 32px; font-size: 16px; text-decoration: none; }
 
 /* On a narrow screen the countdown drops below the HUD instead of over it (the cue's top is inline). */
 @media (max-width: 600px) {
@@ -717,7 +709,7 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 @media (max-width: 820px) {
   .fd-top { grid-template-columns: minmax(0, 1fr); gap: 28px; margin: 12px 0 28px; }
   .fd-side-stats { gap: 40px; }
-  .fd-go { width: 100%; padding: 12px 20px; }
+  .fd-go.btn { width: 100%; padding: 10px 20px; }
   .fd-graph { height: 180px; margin-top: 36px; }
   .fd-hist { margin-top: 36px; }
   .fd-rows { margin: 0 -8px; }

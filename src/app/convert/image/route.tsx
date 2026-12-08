@@ -19,14 +19,14 @@ function Plain(): ReactElement {
     <IceFrame>
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
         <div style={{ display: 'flex', color: ICE.blue, fontSize: 160, letterSpacing: -6 }}>aimVer</div>
-        <div style={{ display: 'flex', color: ICE.dim, fontSize: 56, marginTop: 8 }}>sens converter</div>
+        <div style={{ display: 'flex', color: ICE.dim, fontSize: 56, marginTop: 8 }}>Sens converter</div>
       </div>
     </IceFrame>
   );
 }
 
 function Provisional({ size }: { size: number }): ReactElement {
-  return <span style={{ display: 'flex', color: ICE.dim, fontSize: size }}>provisional</span>;
+  return <span style={{ display: 'flex', color: ICE.dim, fontSize: size }}>Provisional</span>;
 }
 
 function Card({ m }: { m: ConvertImageModel }): ReactElement {

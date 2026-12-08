@@ -45,8 +45,8 @@ describe('copy', () => {
   });
 
   it('gameLabel', () => {
-    expect(gameLabel(null)).toBe('none');
+    expect(gameLabel(null)).toBe('No game');
     expect(gameLabel(GAMES[0].id)).toBe(GAMES[0].name);
-    expect(gameLabel('nope')).toBe('none');
+    expect(gameLabel('nope')).toBe('No game');
   });
 });

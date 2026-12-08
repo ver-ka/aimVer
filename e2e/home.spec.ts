@@ -336,7 +336,7 @@ test('the finder card shows the estimate and opens /finder', async ({ page }) =>
   await page.reload();
   const value = fmtCm(roundCm(est.cm360));
   await expect(page.getByTestId('finder-card-value')).toHaveText(value);
-  await expect(page.getByTestId('finder-card-state')).toHaveText('best sens found');
+  await expect(page.getByTestId('finder-card-state')).toHaveText('Best sens found');
   const ctx = { gameId: 'valorant', dpi: DEFAULT_SETTINGS.mice[0].dpi, cm360: DEFAULT_SETTINGS.cm360 };
   await expect(page.getByTestId('finder-card-ingame')).toHaveText(inGameSens(ctx, roundCm(est.cm360))!);
   await expect(page.getByTestId('finder-card-game')).toHaveText('Valorant');
@@ -511,7 +511,7 @@ test.describe('screens', () => {
       await seedHistory(page, { runs });
       await storeFinder(page, [foundSession('valorant').rec]);
       await page.reload();
-      await expect(page.getByTestId('finder-card-state')).toHaveText('best sens found');
+      await expect(page.getByTestId('finder-card-state')).toHaveText('Best sens found');
       await expect(page.getByTestId('best-gridshot')).not.toHaveText('-');
       await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
       await page.waitForLoadState('load');

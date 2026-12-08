@@ -7,6 +7,8 @@ import { resolveParams, type RunConfig } from '../src/sim';
 import { SEASONS_NOW, asPlayer, signedIn, useFake as fakeBackend, withJanuaryRuns, withLoggedRun } from './account';
 import { CLICK_TO_START, firstShotWhenWaiting, firstStepHits, pastLockGuard, playScript, withStart } from './helpers';
 import { K, microEvs, scriptFor } from './scripts';
+import { PLAYERS, URL as FINDER_URL, drive, savedFinder, scriptSession, seedBefore, withSettings } from './finder-script';
+import { DEFAULT_SETTINGS } from '../src/store';
 
 // The screens of the result, share and run pages for the clarity pass (contrast sweep and owner sheet).
 // Each `ready` opens its screen from wherever the sheet's loop left the page.
@@ -172,4 +174,68 @@ export async function readyDeleteArmed(page: Page): Promise<void> {
   const confirm = group.getByRole('button', { name: 'Delete forever', exact: true });
   await expect(confirm).toBeEnabled();
   await confirm.hover();
+}
+
+/** A found finder result in Valorant: the headline, the value, the in-game column and the score table. */
+export async function readyFinderResult(page: Page): Promise<void> {
+  const s = scriptSession(PLAYERS.found);
+  await withSettings(page, { gameId: 'valorant' });
+  await page.goto(FINDER_URL);
+  await drive(page, s.steps);
+  await page.getByTestId('finder-go').click();
+  await expect(page.getByTestId('finder-result')).toHaveAttribute('data-state', 'found', { timeout: 20000 });
+  await page.getByTestId('finder-help-toggle').click();
+  await expect(page.getByTestId('finder-help')).toBeVisible();
+}
+
+/** The finder's dashboard with three sessions of this setup and one of another dpi (dimmed). */
+export async function readyFinderDashboard(page: Page): Promise<void> {
+  await readyFinderResult(page);
+  await expect.poll(async () => (await savedFinder(page)).sessions.length).toBe(1);
+  await seedBefore(page, [
+    { minutes: 3000, scale: 1.16 },
+    { minutes: 1500, dpi: 1600, scale: 1.4 },
+    { minutes: 40, scale: 1.07 },
+  ]);
+  await page.goto(FINDER_URL);
+  await expect(page.getByTestId('finder-graph').getByTestId('finder-point')).toHaveCount(3);
+}
+
+/** The finder's turn check, answered `It does not` with raw input off: the fix screen with both lines. */
+export async function readyFinderNoMatch(page: Page): Promise<void> {
+  await withSettings(page, { gameId: 'valorant' });
+  await page.goto(`${FINDER_URL}&tc=1&raw=0`);
+  await expect(page.getByTestId('finder-go')).toBeEnabled();
+  await page.getByTestId('finder-go').click();
+  await expect(page.getByTestId('finder-check-actions')).toBeVisible();
+  await page.keyboard.press('n');
+  await expect(page.getByTestId('finder-nomatch-raw')).toBeVisible();
+}
+
+/** The finder's turn check over the arena, a quarter turn in. */
+export async function readyFinderCheck(page: Page): Promise<void> {
+  await withSettings(page, { gameId: 'valorant' });
+  await page.goto(`${FINDER_URL}&tc=1`);
+  await expect(page.getByTestId('finder-go')).toBeEnabled();
+  await page.getByTestId('finder-go').click();
+  await expect(page.getByTestId('finder-check-actions')).toBeVisible();
+  const quarter = Math.round((DEFAULT_SETTINGS.cm360 / 2.54) * DEFAULT_SETTINGS.mice[0].dpi * 0.25);
+  await page.evaluate((n) => {
+    const input = window.__aimverInput!;
+    input.emitMove(performance.now(), 0, 0);
+    input.emitMove(performance.now(), n, 0);
+  }, quarter);
+  await expect(page.getByTestId('finder-check-turned')).toHaveText('90.0');
+}
+
+/** /check before a lock: its start overlay over the arena. */
+export async function readyCheck(page: Page): Promise<void> {
+  await page.goto('/check?e2e=1');
+  await expect(page.getByText(CLICK_TO_START)).toBeVisible();
+}
+
+/** The converter from a link: a provisional source, every game's row. */
+export async function readyConvert(page: Page): Promise<void> {
+  await page.goto('/convert?game=valorant&sens=0.4&dpi=800');
+  await expect(page.getByTestId('convert-cm360-provisional')).toBeVisible();
 }

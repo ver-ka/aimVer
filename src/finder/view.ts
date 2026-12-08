@@ -8,7 +8,8 @@ import type { EdgeSide, FinderEstimate, FinderState, SensRow } from './estimate'
 import { pooledSessions } from './flow';
 import { poolKeyOf, poolMarks, samePool, type PoolKey } from './setup';
 
-// What the finder's dashboard and result screens show, as text: short plain phrases, no sentences.
+// What the finder's dashboard and result screens show, as text: short plain phrases in sentence case
+// (each starts with a capital), no sentences. The longer ones show as one-line hints (at most 64 characters).
 
 /** Pooled sessions after which a flat result reads as no real difference; before it, as not enough data yet. */
 export const ENOUGH_SESSIONS = 4;
@@ -16,8 +17,8 @@ export const ENOUGH_SESSIONS = 4;
 /** The words that explain a result: one headline, the word before the value, why, and how far along. */
 export interface ResultWords {
   headline: string;
-  /** Before the value: `keep` or `try` (flat), `slower than` or `faster than` (edge); none for found. */
-  valueWord: 'keep' | 'try' | 'slower than' | 'faster than' | null;
+  /** Before the value: `Keep` or `Try` (flat), `Slower than` or `Faster than` (edge); none for found. */
+  valueWord: 'Keep' | 'Try' | 'Slower than' | 'Faster than' | null;
   reason: string;
   /** How much more playing would sharpen it; null when nothing more is needed. */
   progress: string | null;
@@ -35,78 +36,78 @@ export function sessionsLabel(n: number): string {
  */
 export function resultWords(state: FinderState, edge: EdgeSide | null, pick: 'keep' | 'nearest' | null, sessions: number, canExtend = true): ResultWords {
   if (state === 'found') {
-    return { headline: 'best sens found', valueWord: null, reason: sessions === 1 ? 'your scores peak here in 1 session' : `your scores peak here across ${sessions} sessions`, progress: null };
+    return { headline: 'Best sens found', valueWord: null, reason: sessions === 1 ? 'Your scores peak here in 1 session' : `Your scores peak here across ${sessions} sessions`, progress: null };
   }
   if (state === 'edge') {
     const side = edge === 'faster' ? 'faster' : 'slower';
     return {
-      headline: `your best is ${side}`,
-      valueWord: `${side} than`,
-      reason: `the ${side === 'faster' ? 'fastest' : 'slowest'} sens tested scored best`,
-      progress: canExtend ? `the next session tests ${side} sens` : null,
+      headline: `Your best is ${side}`,
+      valueWord: side === 'faster' ? 'Faster than' : 'Slower than',
+      reason: `The ${side === 'faster' ? 'fastest' : 'slowest'} sens tested scored best`,
+      progress: canExtend ? `The next session tests ${side} sens` : null,
     };
   }
   const yet = sessions < ENOUGH_SESSIONS;
   const near = pick === 'nearest';
   return {
-    headline: yet ? 'no clear best yet' : 'no clear difference',
-    valueWord: pick === null ? null : near ? 'try' : 'keep',
+    headline: yet ? 'No clear best yet' : 'No clear difference',
+    valueWord: pick === null ? null : near ? 'Try' : 'Keep',
     reason: yet
-      ? near ? 'your sens is outside the range that scored best so far' : 'the sens values tested scored about the same so far'
-      : near ? 'your sens is just outside the range that scores best for you' : 'any sens in this range scores about the same for you',
-    progress: yet ? `session ${sessions} of about ${ENOUGH_SESSIONS}` : null,
+      ? near ? 'Your sens is outside the range that scored best so far' : 'The sens values tested scored about the same so far'
+      : near ? 'Your sens is just outside the range that scores best for you' : 'Any sens in this range scores about the same for you',
+    progress: yet ? `Session ${sessions} of about ${ENOUGH_SESSIONS}` : null,
   };
 }
 
 /** A history row's result, and the public profile's (which does not know the side of an edge). */
 export function historyWord(state: FinderState, edge: EdgeSide | null): string {
-  if (state === 'found') return 'best found';
-  if (state === 'flat') return 'no clear best';
-  return edge ?? 'best out of range';
+  if (state === 'found') return 'Best found';
+  if (state === 'flat') return 'No clear best';
+  return edge === 'slower' ? 'Slower' : edge === 'faster' ? 'Faster' : 'Best out of range';
 }
 
 /** The dashboard's three lines before the first session. */
 export const HOW_IT_WORKS: readonly string[] = [
-  'a 5 minute test at 5 hidden sens values',
-  'the sens changes between rounds on purpose',
-  'about 4 sessions to find your best sens',
+  'A 5 minute test at 5 hidden sens values',
+  'The sens changes between rounds on purpose',
+  'About 4 sessions to find your best sens',
 ];
 
 /** What the score table's rows mean. */
 export const SCORE_HELP: readonly { key: string; text: string }[] = [
-  { key: 'throughput', text: 'speed and accuracy together · higher is better' },
-  { key: 'corrections', text: 'extra adjustments before the click · lower is better' },
-  { key: 'overshoot', text: 'flicks that went past the target · lower is better' },
-  { key: 'click', text: 'crosshair speed at the click · lower is steadier' },
+  { key: 'Throughput', text: 'Speed and accuracy together · higher is better' },
+  { key: 'Corrections', text: 'Extra adjustments before the click · lower is better' },
+  { key: 'Overshoot', text: 'Flicks that went past the target · lower is better' },
+  { key: 'Click', text: 'Crosshair speed at the click · lower is steadier' },
 ];
 
 /** The turn check's instruction line, over the `turned` and `goal` readout: the distance is the player's cm/360. */
 export function turnInstruction(cm360: number): string {
-  return `move the mouse ${fmtCm(cm360)} cm · you should turn once`;
+  return `Move the mouse ${fmtCm(cm360)} cm · you should turn once`;
 }
 
 /** The turn check's why, a second small line under the instruction. */
-export const TURN_WHY = 'this checks your dpi setting';
+export const TURN_WHY = 'This checks your dpi setting';
 
 /** The dashboard's line beside the dash when sessions exist but none pooled at the current setup (dpi and game). */
-export const NO_POOLED_SESSIONS = 'no sessions with this setup yet';
+export const NO_POOLED_SESSIONS = 'No sessions with this setup yet';
 
 /** The turn check's two answers, on its keys line and its paused screen. */
-export const TURN_ANSWERS = { matches: 'it matches', differs: 'it does not' } as const;
+export const TURN_ANSWERS = { matches: 'It matches', differs: 'It does not' } as const;
 
 /** The turn check's paused screen heading (a lost lock). */
-export const TURN_PAUSED_HEADING = 'turn check';
+export const TURN_PAUSED_HEADING = 'Turn check';
 
 /**
- * The screen after `it does not`: the heading, the line, the extra line when raw input was not available
+ * The screen after `It does not`: the heading, the line, the extra line when raw input was not available
  * for the check, and the one settings link. The player moves their own cm/360, so only a wrong dpi (or
  * mouse acceleration, without raw input) can make the turn miss.
  */
 export const FIX_SETUP = {
-  heading: 'fix your setup',
-  line: 'the turn did not match so your dpi setting is off',
-  rawOff: 'raw input is off here so mouse acceleration can also change the turn',
-  mouse: 'mouse settings',
+  heading: 'Fix your setup',
+  line: 'The turn did not match so your dpi setting is off',
+  rawOff: 'Raw input is off so mouse acceleration can also change the turn',
+  mouse: 'Mouse settings',
 } as const;
 
 /** The player's context: the game (for the in-game value), the mouse's dpi, and the current cm/360. */
@@ -150,10 +151,10 @@ export interface RangeText {
   highOpen: boolean;
 }
 
-/** A range in words: a range open at an end says so (`up to 45.9`, `25.2 and up`, `wider than 18.7 – 62.0`), never signs. */
+/** A range in words: a range open at an end says so (`Up to 45.9`, `25.2 and up`, `Wider than 18.7 – 62.0`), never signs. */
 export function rangeText(r: RangeText): string {
-  if (r.lowOpen && r.highOpen) return `wider than ${r.low} – ${r.high}`;
-  if (r.lowOpen) return `up to ${r.high}`;
+  if (r.lowOpen && r.highOpen) return `Wider than ${r.low} – ${r.high}`;
+  if (r.lowOpen) return `Up to ${r.high}`;
   if (r.highOpen) return `${r.low} and up`;
   return `${r.low} – ${r.high}`;
 }
@@ -205,7 +206,7 @@ export interface FinderResultView {
   words: ResultWords;
   /** A pooled session was played without raw input. */
   rawOff: boolean;
-  /** `use this sens` (found and flat), and `next session`: always, its plan centred where this result points. */
+  /** `Use this sens` (found and flat), and `Next session`: always, its plan centred where this result points. */
   actions: { use: boolean; next: boolean };
   /** What `use` sets cm/360 to: the estimate or nearest end to 0.1, as settings show it, or the kept value as it is. */
   useCm360: number | null;
@@ -428,7 +429,7 @@ export interface SessionRowView {
   n: number;
   /** When it was played (dateLabel). */
   at: string;
-  /** `Valorant · 800 dpi`, `none · 800 dpi` without a game. */
+  /** `Valorant · 800 dpi`, `No game · 800 dpi` without a game. */
   setup: string;
   /** Its stored result's state, or null when it has none. */
   state: FinderState | null;
@@ -450,7 +451,7 @@ export interface SessionRowView {
 
 export interface FinderDashboardView {
   /** The settings: cm/360, game, in-game sens, and the last lock's raw mark (null before one); the game's id and the mouse's dpi for a link into the converter. */
-  yours: { cm360: string; game: string; inGame: string | null; raw: 'raw on' | 'raw off' | null; gameId: string | null; dpi: number };
+  yours: { cm360: string; game: string; inGame: string | null; raw: 'Raw on' | 'Raw off' | null; gameId: string | null; dpi: number };
   /**
    * The current estimate: the newest pooled session's stored result. `range` is the 80% range for found
    * and flat, and for an edge the tested end it lies past (open on that side). Null with none.
@@ -523,7 +524,7 @@ export function dashboardView(settings: Settings, sessions: readonly FinderSessi
     });
   });
   return {
-    yours: { cm360: fmtCm(ctx.cm360), game: gameLabel(ctx.gameId), inGame: inGameSens(ctx, ctx.cm360), raw: raw === null ? null : raw ? 'raw on' : 'raw off', gameId: ctx.gameId, dpi: ctx.dpi },
+    yours: { cm360: fmtCm(ctx.cm360), game: gameLabel(ctx.gameId), inGame: inGameSens(ctx, ctx.cm360), raw: raw === null ? null : raw ? 'Raw on' : 'Raw off', gameId: ctx.gameId, dpi: ctx.dpi },
     estimate,
     points,
     rows: rows.reverse(),

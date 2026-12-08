@@ -2,6 +2,9 @@ import { expect, test, type Page } from '@playwright/test';
 import { fmtCm, roundCm } from '../src/finder';
 import { DEFAULT_SETTINGS, FINDER_CHECK_KEY } from '../src/store';
 import { CLICK_TO_START, noSentences, paletteColour } from './helpers';
+
+/** The copy guard as the finder has it: strict, with its one-line hints. */
+const STRICT = { strict: true, hints: true } as const;
 import { PLAYERS, SEED, URL, drive, loseLockAndRead, savedFinder, scriptSession, settingsOnce, withSettings } from './finder-script';
 
 // The finder's setup check and pooling: the raw input mark, the turn check before the first session and
@@ -80,8 +83,8 @@ test('the turn check opens on a first session in place of the warm-up: no target
   await expectCheck(page);
   await expect(page.getByTestId('finder-check-turned')).toHaveText('0.0');
   await expect(page.getByTestId('finder-check-goal')).toHaveText('360');
-  await expect(page.getByTestId('finder-check-instruction')).toHaveText('move the mouse 34.0 cm · you should turn once');
-  await expect(page.getByTestId('finder-check-why')).toHaveText('this checks your dpi setting');
+  await expect(page.getByTestId('finder-check-instruction')).toHaveText('Move the mouse 34.0 cm · you should turn once');
+  await expect(page.getByTestId('finder-check-why')).toHaveText('This checks your dpi setting');
   // the why sits under the instruction, in the same HUD ink
   const ink = (id: string) => page.getByTestId(id).evaluate((el) => getComputedStyle(el).color);
   expect(await ink('finder-check-why')).toBe(await ink('finder-check-instruction'));
@@ -89,11 +92,11 @@ test('the turn check opens on a first session in place of the warm-up: no target
   expect(await under()).toBeGreaterThan(0);
   // the site footer (its palette button) is not drawn over the arena
   await expect(page.getByTestId('footer')).toBeHidden();
-  await expect(page.getByTestId('finder-check-actions').locator(':scope > span')).toHaveText(['enter it matches', 'N it does not']);
+  await expect(page.getByTestId('finder-check-actions').locator(':scope > span')).toHaveText(['Enter It matches', 'N It does not']);
   expect(await page.evaluate(() => window.__aimverArena!.drawn.visibleTargets)).toBe(0);
   // the action keys are drawn as caps
-  await noSentences(page, 'finder-check', KEY_CAPS);
-  await noSentences(page, 'finder-check-actions', KEY_CAPS);
+  await noSentences(page, 'finder-check', KEY_CAPS, STRICT);
+  await noSentences(page, 'finder-check-actions', KEY_CAPS, STRICT);
   // One cm/360 of counts at the player's sens turns one full turn, unwrapped past it.
   await emitTurn(page, TURN);
   await expect(page.getByTestId('finder-check-turned')).toHaveText('360.0');
@@ -145,8 +148,8 @@ test('it does not releases the lock and shows fix your setup with the mouse sett
   await expectCheck(page);
   await page.keyboard.press('n');
   await expect(page.getByTestId('finder-nomatch')).toBeVisible();
-  await expect(page.getByTestId('finder-state')).toHaveText('fix your setup');
-  await expect(page.getByTestId('finder-nomatch-line')).toHaveText('the turn did not match so your dpi setting is off');
+  await expect(page.getByTestId('finder-state')).toHaveText('Fix your setup');
+  await expect(page.getByTestId('finder-nomatch-line')).toHaveText('The turn did not match so your dpi setting is off');
   await expect(page.getByTestId('finder-nomatch-raw')).toHaveCount(0);
   await expect(arena(page)).toBeHidden();
   // the fix screen is not the arena: the footer is back
@@ -154,10 +157,10 @@ test('it does not releases the lock and shows fix your setup with the mouse sett
   await expect(page.getByTestId('finder-nomatch-sens')).toHaveCount(0);
   await expect(page.getByTestId('finder-nomatch-mouse')).toBeFocused();
   await expect(page.getByTestId('finder-nomatch').locator('a')).toHaveCount(1);
-  await expect(page.getByTestId('finder-nomatch-mouse')).toHaveText('mouse settings');
+  await expect(page.getByTestId('finder-nomatch-mouse')).toHaveText('Mouse settings');
   await expect(page.getByTestId('finder-nomatch-mouse')).toHaveAttribute('href', '/settings?tab=mouse');
-  await expect(page.getByTestId('finder-nomatch-back')).toHaveText('back');
-  await noSentences(page, 'finder-nomatch');
+  await expect(page.getByTestId('finder-nomatch-back')).toHaveText('Back');
+  await noSentences(page, 'finder-nomatch', [], STRICT);
   expect(await passed(page)).toBeNull();
 
   // back goes to the dashboard; the check shows again.
@@ -184,10 +187,10 @@ test('without raw input the fix screen adds the mouse acceleration line; with it
   await expectCheck(page);
   await page.keyboard.press('n');
   await expect(page.getByTestId('finder-nomatch')).toBeVisible();
-  await expect(page.getByTestId('finder-nomatch-line')).toHaveText('the turn did not match so your dpi setting is off');
-  await expect(page.getByTestId('finder-nomatch-raw')).toHaveText('raw input is off here so mouse acceleration can also change the turn');
+  await expect(page.getByTestId('finder-nomatch-line')).toHaveText('The turn did not match so your dpi setting is off');
+  await expect(page.getByTestId('finder-nomatch-raw')).toHaveText('Raw input is off so mouse acceleration can also change the turn');
   await expect(page.getByTestId('finder-nomatch-mouse')).toBeFocused();
-  await noSentences(page, 'finder-nomatch');
+  await noSentences(page, 'finder-nomatch', [], STRICT);
 });
 
 test('the check shows again after cm/360 changes with the new distance; there is no skip, and the pass is stored at the new setting', async ({ page }) => {
@@ -211,7 +214,7 @@ test('the check shows again after cm/360 changes with the new distance; there is
   await expect(page.getByTestId('finder-cm360')).toHaveText('40.0');
   await go(page);
   await expectCheck(page);
-  await expect(page.getByTestId('finder-check-instruction')).toHaveText('move the mouse 40.0 cm · you should turn once');
+  await expect(page.getByTestId('finder-check-instruction')).toHaveText('Move the mouse 40.0 cm · you should turn once');
   await page.keyboard.press('s');
   await expectCheck(page);
   expect(JSON.parse((await passed(page))!)).toEqual({ dpi: 800, cm360: 34, gameId: null });
@@ -230,10 +233,10 @@ test('the check paused by a lost lock offers it matches, it does not and quit; i
   expect(first['finder-check-resume'].text).toBe('-');
   expect(first['finder-check-match'].disabled).toBe(true);
   await expect(page.getByTestId('finder-check-paused')).toBeVisible();
-  await expect(page.getByTestId('finder-check-resume')).toHaveText('click to resume', { timeout: 3000 });
-  await noSentences(page, 'finder-check-paused');
-  await expect(page.getByTestId('finder-check-paused').locator('h1')).toHaveText('turn check');
-  await expect(page.getByTestId('finder-check-paused').locator('button')).toHaveText(['it matches', 'it does not', 'quit']);
+  await expect(page.getByTestId('finder-check-resume')).toHaveText('Click to resume', { timeout: 3000 });
+  await noSentences(page, 'finder-check-paused', [], STRICT);
+  await expect(page.getByTestId('finder-check-paused').locator('h1')).toHaveText('Turn check');
+  await expect(page.getByTestId('finder-check-paused').locator('button')).toHaveText(['It matches', 'It does not', 'Quit']);
   await expect(page.getByTestId('finder-check-skip')).toHaveCount(0);
   // no palette button over the paused check to click instead of resuming
   await expect(page.getByTestId('footer')).toBeHidden();
@@ -242,7 +245,7 @@ test('the check paused by a lost lock offers it matches, it does not and quit; i
   await expect(page.getByTestId('finder-check-paused')).toBeHidden();
   await expectCheck(page);
   await page.evaluate(() => window.__aimverInput!.loseLock());
-  await expect(page.getByTestId('finder-check-resume')).toHaveText('click to resume', { timeout: 3000 });
+  await expect(page.getByTestId('finder-check-resume')).toHaveText('Click to resume', { timeout: 3000 });
   await page.getByTestId('finder-check-match').click();
   await expectWarmup(page);
   expect(JSON.parse((await passed(page))!)).toEqual({ dpi: 800, cm360: 34, gameId: null });
@@ -257,7 +260,7 @@ test('the check pause: quit goes back to the dashboard, it does not shows its pa
     await go(page);
     await expectCheck(page);
     await page.evaluate(() => window.__aimverInput!.loseLock());
-    await expect(page.getByTestId('finder-check-resume')).toHaveText('click to resume', { timeout: 3000 });
+    await expect(page.getByTestId('finder-check-resume')).toHaveText('Click to resume', { timeout: 3000 });
   };
   await pause();
   // S answers nothing, from the pause as from the check.
@@ -293,7 +296,7 @@ test('no match or quit clicked while the pause is still taking a lock leaves no 
     await go(page);
     await expectCheck(page);
     await page.evaluate(() => window.__aimverInput!.loseLock());
-    await expect(page.getByTestId('finder-check-resume')).toHaveText('click to resume', { timeout: 3000 });
+    await expect(page.getByTestId('finder-check-resume')).toHaveText('Click to resume', { timeout: 3000 });
     // match asks for a lock; the leave lands before it is granted.
     await page.evaluate((leave) => {
       (document.querySelector('[data-testid="finder-check-match"]') as HTMLButtonElement).click();
@@ -341,23 +344,23 @@ test('a first result is final: no days, no early, on the result and the dashboar
   await expect(page.getByTestId('finder-rawoff')).toHaveCount(0);
   // Nothing is held back: use is offered after the first session.
   await expect(page.getByTestId('finder-use')).toBeVisible();
-  await noSentences(page, 'finder-result');
+  await noSentences(page, 'finder-result', [], STRICT);
   await expect.poll(async () => (await savedFinder(page)).sessions.length).toBe(1);
 
   await page.goto(URL);
   await expect(page.getByTestId('finder-sessions')).toHaveText('1');
   await expect(page.getByTestId('finder-estimate')).not.toHaveText('-');
   // The first session's flat result in plain words: the headline as the label, keep, the progress, and the new names.
-  await expect(page.getByTestId('finder-state')).toHaveText('no clear best yet');
-  await expect(page.getByTestId('finder-estimate')).toHaveText('keep 34.0 cm/360');
-  await expect(page.getByTestId('finder-progress')).toHaveText('session 1 of about 4');
-  await expect(page.getByTestId('finder-start').getByText('likely range')).toHaveCount(1);
+  await expect(page.getByTestId('finder-state')).toHaveText('No clear best yet');
+  await expect(page.getByTestId('finder-estimate')).toHaveText('Keep 34.0 cm/360');
+  await expect(page.getByTestId('finder-progress')).toHaveText('Session 1 of about 4');
+  await expect(page.getByTestId('finder-start').getByText('Likely range')).toHaveCount(1);
   await expect(page.getByTestId('finder-start').locator('.rv-label', { hasText: 'sessions' })).toHaveCount(1);
-  await expect(page.getByTestId('finder-session')).toContainText('no clear best');
-  await expect(page.getByTestId('finder-go')).toHaveText('next session');
+  await expect(page.getByTestId('finder-session')).toContainText('No clear best');
+  await expect(page.getByTestId('finder-go')).toHaveText('Next session');
   await expect(page.getByTestId('finder-days')).toHaveCount(0);
   await expect(page.getByTestId('finder-early')).toHaveCount(0);
-  await noSentences(page, 'finder-start');
+  await noSentences(page, 'finder-start', [], STRICT);
 });
 
 test('a session at another dpi does not pool, and lists dimmed', async ({ page }) => {
@@ -399,13 +402,13 @@ test('a session at another dpi does not pool, and lists dimmed', async ({ page }
   // no result at this setup: a dash, with no headline above it and no progress line, and why
   await expect(page.getByTestId('finder-state')).toHaveCount(0);
   await expect(page.getByTestId('finder-progress')).toHaveCount(0);
-  await expect(page.getByTestId('finder-nopooled')).toHaveText('no sessions with this setup yet');
-  await noSentences(page, 'finder-start');
+  await expect(page.getByTestId('finder-nopooled')).toHaveText('No sessions with this setup yet');
+  await noSentences(page, 'finder-start', [], STRICT);
   // the other setup's flat session has no number of its own in the history
   await expect(page.getByTestId('finder-session').locator('.fd-rvalue')).toHaveText('-');
   await expect(page.getByTestId('finder-session')).toHaveCount(1);
   await expect(page.getByTestId('finder-session')).toHaveAttribute('data-pooled', 'false');
-  await expect(page.getByTestId('finder-session')).toContainText('none · 1600 dpi');
+  await expect(page.getByTestId('finder-session')).toContainText('No game · 1600 dpi');
   await expect(page.getByTestId('finder-session')).toHaveCSS('color', await paletteColour(page, '--dim'));
   await drive(page, second.steps);
   await go(page);
@@ -428,22 +431,22 @@ test('the dashboard shows no raw mark before any lock, then the last real result
   // A lock with raw input: raw on, live and after a reload.
   await go(page);
   await quit(page);
-  await expect(page.getByTestId('finder-raw')).toHaveText('raw on');
+  await expect(page.getByTestId('finder-raw')).toHaveText('Raw on');
   await page.goto(URL);
-  await expect(page.getByTestId('finder-raw')).toHaveText('raw on');
+  await expect(page.getByTestId('finder-raw')).toHaveText('Raw on');
   // A lock without raw input on a drill page counts too.
   await page.goto('/play/gridshot?e2e=1&raw=0');
   await expect(page.getByText(CLICK_TO_START)).toBeVisible();
   await page.getByTestId('overlay').click();
   await expect(page.getByTestId('overlay')).toBeHidden();
   await page.goto(URL);
-  await expect(page.getByTestId('finder-raw')).toHaveText('raw off');
+  await expect(page.getByTestId('finder-raw')).toHaveText('Raw off');
   await expect(page.getByTestId('finder-raw')).toHaveCSS('color', await paletteColour(page, '--yellow'));
-  await noSentences(page, 'finder-start');
+  await noSentences(page, 'finder-start', [], STRICT);
   // The next lock here, with raw input, turns it back on.
   await go(page);
   await quit(page);
-  await expect(page.getByTestId('finder-raw')).toHaveText('raw on');
+  await expect(page.getByTestId('finder-raw')).toHaveText('Raw on');
 });
 
 test('without raw input the dashboard shows raw off, and a result and the estimate pooling the session show raw off', async ({ page }) => {
@@ -453,16 +456,16 @@ test('without raw input the dashboard shows raw off, and a result and the estima
   await drive(page, s.steps);
   await go(page);
   await expect(page.getByTestId('finder-result')).toHaveAttribute('data-state', 'flat', { timeout: 20000 });
-  await expect(page.getByTestId('finder-rawoff')).toHaveText('raw off');
+  await expect(page.getByTestId('finder-rawoff')).toHaveText('Raw off');
   await expect(page.getByTestId('finder-rawoff')).toHaveCSS('color', await paletteColour(page, '--yellow'));
-  await noSentences(page, 'finder-result');
+  await noSentences(page, 'finder-result', [], STRICT);
   await expect.poll(async () => (await savedFinder(page)).sessions.length).toBe(1);
   // The dashboard then shows the lock's real result, and the estimate pooling that session is marked.
   await page.goto(`${URL}&raw=0`);
-  await expect(page.getByTestId('finder-raw')).toHaveText('raw off');
+  await expect(page.getByTestId('finder-raw')).toHaveText('Raw off');
   await expect(page.getByTestId('finder-raw')).toHaveCSS('color', await paletteColour(page, '--yellow'));
-  await expect(page.getByTestId('finder-rawoff')).toHaveText('raw off');
+  await expect(page.getByTestId('finder-rawoff')).toHaveText('Raw off');
   await expect(page.getByTestId('finder-rawoff')).toHaveCSS('color', await paletteColour(page, '--yellow'));
-  await expect(page.getByTestId('finder-session').locator('.fd-rraw')).toHaveText('raw off');
-  await noSentences(page, 'finder-start');
+  await expect(page.getByTestId('finder-session').locator('.fd-rraw')).toHaveText('Raw off');
+  await noSentences(page, 'finder-start', [], STRICT);
 });

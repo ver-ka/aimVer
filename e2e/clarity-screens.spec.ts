@@ -1,7 +1,26 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { readyAccountEditor, readyBoard, readyDeleteArmed, readyClaim, readySignIn, readyCustomList, readyEditor, readyPlaylistResult, readyProfile, readyResult, readyRunPage, readySeasons } from './clarity-play';
+import {
+  readyAccountEditor,
+  readyBoard,
+  readyCheck,
+  readyClaim,
+  readyConvert,
+  readyCustomList,
+  readyDeleteArmed,
+  readyEditor,
+  readyFinderCheck,
+  readyFinderDashboard,
+  readyFinderNoMatch,
+  readyFinderResult,
+  readyPlaylistResult,
+  readyProfile,
+  readyResult,
+  readyRunPage,
+  readySeasons,
+  readySignIn,
+} from './clarity-play';
 import { BUILTIN_PRESETS } from '../src/preset';
 import { openHistory, playlistWithLogs, seedHistory, summary } from './history-seed';
 import { SHEET_THEMES, withStart, withTheme, withoutDevIndicator } from './helpers';
@@ -198,6 +217,13 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
   { name: 'claim', path: '/account', ready: readyClaim, selector: 'html' },
   { name: 'account-editor', path: '/account', ready: readyAccountEditor, selector: 'html' },
   { name: 'delete-armed', path: '/account', ready: readyDeleteArmed, selector: 'html' },
+  // the sens finder (a session played in test mode), the turn check and the converter
+  { name: 'finder-dashboard', path: '/', ready: readyFinderDashboard, selector: 'html' },
+  { name: 'finder-result', path: '/', ready: readyFinderResult, selector: 'html' },
+  { name: 'finder-nomatch', path: '/', ready: readyFinderNoMatch, selector: 'html' },
+  { name: 'finder-check', path: '/', ready: readyFinderCheck, selector: 'html' },
+  { name: 'check', path: '/', ready: readyCheck, selector: 'html' },
+  { name: 'convert', path: '/', ready: readyConvert, selector: 'html' },
 ];
 
 // One test per theme and screen, each from a fresh page.

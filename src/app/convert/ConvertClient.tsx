@@ -30,8 +30,8 @@ export function ConvertClient({ initial, fromLink }: { initial: ConvertInput; fr
     <>
       <div className="cv-in">
         <label className="cv-f">
-          <span aria-hidden="true">game</span>
-          <select aria-label="game" data-testid="convert-game" value={shown.game} onChange={(e) => change({ game: e.target.value })}>
+          <span aria-hidden="true">Game</span>
+          <select aria-label="Game" data-testid="convert-game" value={shown.game} onChange={(e) => change({ game: e.target.value })}>
             {GAMES.map((g) => (
               <option key={g.id} value={g.id}>
                 {g.name}
@@ -40,12 +40,12 @@ export function ConvertClient({ initial, fromLink }: { initial: ConvertInput; fr
           </select>
         </label>
         <label className="cv-f">
-          <span aria-hidden="true">sens</span>
+          <span aria-hidden="true">Sens</span>
           <span className="cv-num">
             <input
               type="text"
               inputMode="decimal"
-              aria-label="sens"
+              aria-label="Sens"
               data-testid="convert-sens"
               maxLength={FIELD_MAX}
               autoComplete="off"
@@ -77,7 +77,7 @@ export function ConvertClient({ initial, fromLink }: { initial: ConvertInput; fr
           <span className="cv-u">cm/360</span>
           {view.sourceProvisional && (
             <span className="cv-prov" data-testid="convert-cm360-provisional">
-              provisional
+              Provisional
             </span>
           )}
         </div>
@@ -97,10 +97,10 @@ export function ConvertClient({ initial, fromLink }: { initial: ConvertInput; fr
                 <span data-testid={`convert-sens-${r.id}`}>{r.sens}</span>
                 {r.unit !== '' && r.sens !== '-' && <span className="cv-unit">{r.unit}</span>}
               </td>
-              <td className="cv-prov">{r.provisional && <span data-testid="convert-provisional">provisional</span>}</td>
+              <td className="cv-prov">{r.provisional && <span data-testid="convert-provisional">Provisional</span>}</td>
               <td className="cv-src">
                 <a href={r.source} target="_blank" rel="noopener noreferrer">
-                  source
+                  Source
                 </a>
               </td>
             </tr>

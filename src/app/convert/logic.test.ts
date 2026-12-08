@@ -135,7 +135,7 @@ describe('convertImageModel', () => {
 
 describe('title and description', () => {
   it('names the page and the games', () => {
-    expect(CONVERT_TITLE).toBe('sens converter · aimVer');
+    expect(CONVERT_TITLE).toBe('Sens converter · aimVer');
     const d = convertDescription();
     for (const g of GAMES) expect(d).toContain(g.name);
     expect(d).toContain('cm/360');
