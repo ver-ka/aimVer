@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createPointerLockInput } from './pointerLock';
+import { RAW_ZERO_LIMIT, createPointerLockInput } from './pointerLock';
 import type { InputSink, InputSource } from './types';
 
 type Opts = { unadjustedMovement: boolean } | undefined;
@@ -45,6 +45,34 @@ beforeEach(() => {
 afterEach(() => {
   delete (window as unknown as Record<string, unknown>).onpointerrawupdate;
 });
+
+// Net listeners on the document per event type, counted through add and remove.
+function watch() {
+  const live = new Map<string, Set<unknown>>();
+  const add = document.addEventListener.bind(document);
+  const rem = document.removeEventListener.bind(document);
+  let adds = 0;
+  const a = vi.spyOn(document, 'addEventListener').mockImplementation((t: string, h: EventListenerOrEventListenerObject, o?: boolean | AddEventListenerOptions) => {
+    adds++;
+    if (!live.has(t)) live.set(t, new Set());
+    live.get(t)!.add(h);
+    add(t, h, o);
+  });
+  const r = vi.spyOn(document, 'removeEventListener').mockImplementation((t: string, h: EventListenerOrEventListenerObject, o?: boolean | EventListenerOptions) => {
+    live.get(t)?.delete(h);
+    rem(t, h, o);
+  });
+  return {
+    n: (t: string) => live.get(t)?.size ?? 0,
+    moves: () => (live.get('pointermove')?.size ?? 0) + (live.get('pointerrawupdate')?.size ?? 0),
+    downs: () => live.get('pointerdown')?.size ?? 0,
+    adds: () => adds,
+    restore: () => {
+      a.mockRestore();
+      r.mockRestore();
+    },
+  };
+}
 
 describe('createPointerLockInput', () => {
   it('reports raw: true when the request with options resolves', async () => {
@@ -320,33 +348,6 @@ describe('createPointerLockInput', () => {
   });
 
   describe('listeners follow the lock', () => {
-    // Net listeners on the document per event type, counted through add and remove.
-    function watch() {
-      const live = new Map<string, Set<unknown>>();
-      const add = document.addEventListener.bind(document);
-      const rem = document.removeEventListener.bind(document);
-      let adds = 0;
-      const a = vi.spyOn(document, 'addEventListener').mockImplementation((t: string, h: EventListenerOrEventListenerObject, o?: boolean | AddEventListenerOptions) => {
-        adds++;
-        if (!live.has(t)) live.set(t, new Set());
-        live.get(t)!.add(h);
-        add(t, h, o);
-      });
-      const r = vi.spyOn(document, 'removeEventListener').mockImplementation((t: string, h: EventListenerOrEventListenerObject, o?: boolean | EventListenerOptions) => {
-        live.get(t)?.delete(h);
-        rem(t, h, o);
-      });
-      return {
-        n: (t: string) => live.get(t)?.size ?? 0,
-        moves: () => (live.get('pointermove')?.size ?? 0) + (live.get('pointerrawupdate')?.size ?? 0),
-        downs: () => live.get('pointerdown')?.size ?? 0,
-        adds: () => adds,
-        restore: () => {
-          a.mockRestore();
-          r.mockRestore();
-        },
-      };
-    }
     let w: ReturnType<typeof watch>;
     beforeEach(() => {
       w = watch();
@@ -765,6 +766,120 @@ describe('createPointerLockInput', () => {
       input.dispose();
       document.dispatchEvent(pointer('pointermove', { ts: 1, dx: 1 }));
       expect(log).toEqual([]);
+    });
+  });
+  describe('Firefox fallback', () => {
+    const raw = (ts: number, dx = 0) => document.dispatchEvent(pointer('pointerrawupdate', { ts, dx }));
+    const move = (ts: number, dx: number, dy = 0) => document.dispatchEvent(pointer('pointermove', { ts, dx, dy }));
+    async function setup() {
+      (window as unknown as Record<string, unknown>).onpointerrawupdate = null;
+      const input = createPointerLockInput();
+      await grant(input);
+      const { log, sink } = recorder();
+      input.setSink(sink);
+      return { input, log };
+    }
+
+    it('falls back to pointermove when raw updates carry no movement while pointermove moves', async () => {
+      const { input, log } = await setup();
+      for (let i = 0; i < RAW_ZERO_LIMIT; i++) {
+        move(i, 5);
+        raw(i);
+      }
+      log.length = 0;
+      move(100, 3, 2);
+      expect(log).toEqual(['m 100 3 2']);
+      raw(101, 9);
+      expect(log).toEqual(['m 100 3 2']);
+      expect(input.supportsRaw()).toBe(false);
+      input.dispose();
+    });
+
+    it('never falls back while raw updates move', async () => {
+      const w = watch();
+      try {
+        const { input, log } = await setup();
+        expect(w.n('pointermove')).toBe(1);
+        move(1, 4);
+        raw(2, 4);
+        expect(log).toEqual(['m 2 4 0']);
+        expect(w.n('pointermove')).toBe(0);
+        for (let i = 0; i < 20; i++) {
+          move(10 + i, 4);
+          raw(10 + i);
+        }
+        move(50, 4);
+        expect(log).toHaveLength(21);
+        expect(input.supportsRaw()).toBe(true);
+        input.dispose();
+      } finally {
+        w.restore();
+      }
+    });
+
+    it('zero raw updates with a still mouse do not fall back', async () => {
+      const { input, log } = await setup();
+      for (let i = 0; i < 20; i++) raw(i);
+      move(30, 3);
+      expect(log.filter((l) => l === 'm 30 3 0')).toEqual([]);
+      expect(input.supportsRaw()).toBe(true);
+      input.dispose();
+    });
+
+    it('fewer than RAW_ZERO_LIMIT zero updates then a moving one do not fall back', async () => {
+      const { input, log } = await setup();
+      for (let i = 0; i < RAW_ZERO_LIMIT - 1; i++) {
+        move(i, 5);
+        raw(i);
+      }
+      raw(50, 2);
+      for (let i = 0; i < 20; i++) {
+        move(60 + i, 5);
+        raw(60 + i);
+      }
+      move(99, 7);
+      expect(log).not.toContain('m 99 7 0');
+      expect(input.supportsRaw()).toBe(true);
+      input.dispose();
+    });
+
+    it('the fallback lasts across a relock', async () => {
+      const { input, log } = await setup();
+      for (let i = 0; i < RAW_ZERO_LIMIT; i++) {
+        move(i, 5);
+        raw(i);
+      }
+      input.unlock();
+      lockEl = null;
+      document.dispatchEvent(new Event('pointerlockchange'));
+      const w = watch();
+      try {
+        await grant(input);
+        expect(w.n('pointerrawupdate')).toBe(0);
+        expect(w.n('pointermove')).toBe(1);
+        log.length = 0;
+        move(200, 6);
+        expect(log).toEqual(['m 200 6 0']);
+        expect(input.supportsRaw()).toBe(false);
+      } finally {
+        w.restore();
+        input.dispose();
+      }
+    });
+
+    it('counts a zero parent with a moving coalesced list as moving', async () => {
+      const { input, log } = await setup();
+      for (let i = 0; i < RAW_ZERO_LIMIT + 4; i++) {
+        move(i, 5);
+        const e = pointer('pointerrawupdate', { ts: i });
+        Object.assign(e, { getCoalescedEvents: () => [{ timeStamp: i, movementX: 2, movementY: 0 }] });
+        document.dispatchEvent(e);
+      }
+      expect(log.filter((l) => l.startsWith('m') && l.endsWith('2 0'))).toHaveLength(RAW_ZERO_LIMIT + 4);
+      move(90, 7);
+      expect(log).not.toContain('m 90 7 0');
+      expect(input.supportsRaw()).toBe(true);
+      input.dispose();
     });
   });
 });

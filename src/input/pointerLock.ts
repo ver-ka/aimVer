@@ -27,6 +27,19 @@ function listUsable(list: PointerEventLike[], parent: PointerEventLike): boolean
   return false;
 }
 
+/** Consecutive zero-movement raw updates, with a moving pointermove seen meanwhile, before falling back to pointermove. */
+export const RAW_ZERO_LIMIT = 8;
+
+const isMoving = (e: PointerEventLike): boolean => {
+  if (deltaX(e) !== 0 || deltaY(e) !== 0) return true;
+  const list = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null;
+  if (list === null) return false;
+  for (let i = 0; i < list.length; i++) {
+    if (deltaX(list[i]) !== 0 || deltaY(list[i]) !== 0) return true;
+  }
+  return false;
+};
+
 export function createPointerLockInput(now: () => number = () => performance.now()): InputSource {
   let sink: InputSink | null = null;
   let pointerAttached = false;
@@ -37,6 +50,13 @@ export function createPointerLockInput(now: () => number = () => performance.now
   let lockedEl: Element | null = null;
   let cancelPending: (() => void) | null = null;
   let eventName: 'pointerrawupdate' | 'pointermove' = 'pointermove';
+  // Firefox fires pointerrawupdate but may carry no movement on it. Until a raw update moves, a
+  // counting-only pointermove listener watches; RAW_ZERO_LIMIT zero raw updates with pointermove moving switch over.
+  let rawProven = false;
+  let fellBack = false;
+  let watching = false;
+  let zeroRun = 0;
+  let pmMoved = false;
   const lostCallbacks = new Set<() => void>();
   const ring = new Float64Array(RING);
   let tail = 0;
@@ -56,6 +76,7 @@ export function createPointerLockInput(now: () => number = () => performance.now
     const s = sink; // captured once: the sink may detach itself mid-event
     if (s === null || !lockHeld()) return;
     const e = ev as unknown as PointerEventLike;
+    if (watching) watchRaw(e);
     const list = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null;
     if (list !== null && listUsable(list, e)) {
       for (let i = 0; i < list.length; i++) emit(s, list[i]);
@@ -63,6 +84,32 @@ export function createPointerLockInput(now: () => number = () => performance.now
       emit(s, e);
     }
   };
+
+  /** Raw update while unproven: a moving one proves raw; enough zero ones beside a moving pointermove fall back. */
+  function watchRaw(e: PointerEventLike): void {
+    if (isMoving(e)) {
+      rawProven = true;
+      stopWatching();
+    } else if (++zeroRun >= RAW_ZERO_LIMIT && pmMoved) {
+      fellBack = true;
+      stopWatching();
+      document.removeEventListener(eventName, onMove);
+      eventName = 'pointermove';
+      document.addEventListener(eventName, onMove);
+    }
+  }
+
+  const onWatch = (ev: Event): void => {
+    if (pmMoved || !lockHeld()) return;
+    const e = ev as unknown as PointerEventLike;
+    if (deltaX(e) !== 0 || deltaY(e) !== 0) pmMoved = true;
+  };
+
+  function stopWatching(): void {
+    if (!watching) return;
+    watching = false;
+    document.removeEventListener('pointermove', onWatch);
+  }
 
   const onDown = (ev: Event): void => {
     const s = sink;
@@ -99,8 +146,16 @@ export function createPointerLockInput(now: () => number = () => performance.now
   function attachPointer(): void {
     if (pointerAttached || disposed) return;
     pointerAttached = true;
-    eventName = 'onpointerrawupdate' in window ? 'pointerrawupdate' : 'pointermove';
+    // Chromium and Firefox 140+ both have pointerrawupdate; only Chromium honours unadjustedMovement,
+    // so before the first lock this is a guess that the lock's answer replaces.
+    eventName = !fellBack && 'onpointerrawupdate' in window ? 'pointerrawupdate' : 'pointermove';
     document.addEventListener(eventName, onMove);
+    if (eventName === 'pointerrawupdate' && !rawProven) {
+      watching = true;
+      zeroRun = 0;
+      pmMoved = false;
+      document.addEventListener('pointermove', onWatch);
+    }
     document.addEventListener('pointerdown', onDown);
   }
 
@@ -108,6 +163,7 @@ export function createPointerLockInput(now: () => number = () => performance.now
     if (!pointerAttached) return;
     pointerAttached = false;
     document.removeEventListener(eventName, onMove);
+    stopWatching();
     document.removeEventListener('pointerdown', onDown);
   }
 
@@ -193,8 +249,10 @@ export function createPointerLockInput(now: () => number = () => performance.now
 
   return {
     supportsRaw(): boolean {
+      if (fellBack) return false; // raw updates carry no movement: this is not raw input
       if (rawKnown !== null) return rawKnown;
-      // Before the first lock, Chromium (the only engine with unadjustedMovement) is detected by pointerrawupdate.
+      // Before the first lock: Chromium and Firefox 140+ both have pointerrawupdate, only Chromium honours
+      // unadjustedMovement. A guess that the lock's answer replaces.
       return typeof window !== 'undefined' && 'onpointerrawupdate' in window;
     },
 
