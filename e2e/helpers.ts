@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { stepConfig, type Preset } from '../src/preset';
-import { labelCaseOk } from '../src/app/copy';
+import { labelCaseOk, startsCapital } from '../src/app/copy';
 import { cssBlocks } from '../src/app/cssBlocks';
 import { DARK_THEME_KEY, DARK_THEMES, LIGHT_THEME_KEY, LIGHT_THEMES, MODE_KEY, type Theme } from '../src/app/mode';
 import { degPerCount } from '../src/sens';
@@ -34,26 +34,69 @@ export function firstStepHits(preset: Preset, seed: number, n: number): [number,
 }
 
 /**
- * A view's text (the result view by default) is labels and numbers: no sentence punctuation, titles or
- * wordy labels, and capitals only on proper nouns (`src/app/copy.ts`, plus `extra`, e.g. country names).
+ * A view's text is labels and numbers in sentence case (`src/app/copy.ts`, plus `extra`, e.g. country
+ * names). Walks the view's visible text nodes, skipping `[data-player]` subtrees (a player's own text);
+ * each trimmed node holds no sentence punctuation (a full stop only inside a number; no `!`, `?`, `;`)
+ * and passes `labelCaseOk`. `aria-label`s and placeholders follow the same case rule and a short plain
+ * pattern. No `[title]`. Without `hints` the view holds no `[data-hint]`; with it, each hint is at most
+ * 64 characters with no ending full stop. With `strict`, the own text of every heading, button, tab,
+ * menu item, label, column head, legend and `.btn` also starts the way `startsCapital` wants (an element
+ * with no own text, an icon button, is skipped).
  */
-export async function noSentences(page: Page, testId = 'result', extra: readonly string[] = []): Promise<void> {
-  const view = page.getByTestId(testId);
-  const text = await view.innerText();
-  // a full stop may only sit inside a number
-  expect(text).not.toMatch(/\.(?!\d)|!|\?|;/);
-  expect(labelCaseOk(text, extra), text).toBe(true);
-  await expect(view.locator('[title]')).toHaveCount(0);
-  await expect(view.locator('title')).toHaveCount(0);
-  const labels = await view
-    .locator('[placeholder], [aria-label]')
-    .evaluateAll((els) => els.flatMap((e) => [e.getAttribute('placeholder'), e.getAttribute('aria-label')]).filter((v): v is string => v !== null));
+export async function noSentences(
+  page: Page,
+  view: string | Locator = 'result',
+  extra: readonly string[] = [],
+  opts: { strict?: boolean; hints?: boolean } = {},
+): Promise<void> {
+  const root = typeof view === 'string' ? page.getByTestId(view) : view;
+  const found = await root.evaluate((el, strictSelector) => {
+    const shown = (e: Element) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+    const player = (e: Element) => e.closest('[data-player]') !== null;
+    const texts: string[] = [];
+    const own: string[] = [];
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n !== null; n = walk.nextNode()) {
+      const p = n.parentElement;
+      const t = n.textContent!.trim();
+      if (p === null || t === '' || player(p) || !shown(p)) continue;
+      texts.push(t);
+    }
+    if (strictSelector !== null) {
+      for (const e of [...el.querySelectorAll(strictSelector), ...(el.matches(strictSelector) ? [el] : [])]) {
+        if (player(e) || !shown(e)) continue;
+        const t = [...e.childNodes].filter((c) => c.nodeType === Node.TEXT_NODE).map((c) => c.textContent).join('').replace(/\s+/g, ' ').trim();
+        if (t !== '') own.push(t);
+      }
+    }
+    const labels = [...el.querySelectorAll('[placeholder], [aria-label]')]
+      .filter((e) => !player(e))
+      .flatMap((e) => [e.getAttribute('placeholder'), e.getAttribute('aria-label')])
+      .filter((v): v is string => v !== null);
+    const hints = [...el.querySelectorAll('[data-hint]')].map((e) => e.getAttribute('data-hint')!);
+    return { texts, own, labels, hints, titles: el.querySelectorAll('[title], title').length };
+  }, opts.strict ? 'h1, h2, h3, button, [role=tab], [role=menuitem], label, th, legend, .btn' : null);
+  for (const t of found.texts) {
+    // a full stop may only sit inside a number
+    expect(t, t).not.toMatch(/\.(?!\d)|!|\?|;/);
+    expect(labelCaseOk(t, extra), t).toBe(true);
+  }
+  expect(found.titles, 'no [title] or <title> in the view').toBe(0);
   // a colour swatch is named by its hex; a score link by its number and board (`4.48 flicks 15 s`,
   // `81.9% tracking 30 s`): a full stop only inside a number
-  for (const label of labels) {
+  for (const label of found.labels) {
     expect(label).toMatch(/^((?:[A-Za-z0-9 %'-]|(?<=\d)\.(?=\d)){1,32}|#[0-9a-f]{6})$/);
     expect(labelCaseOk(label, extra), label).toBe(true);
   }
+  if (opts.hints) {
+    for (const h of found.hints) {
+      expect(h.length, h).toBeLessThanOrEqual(64);
+      expect(h, h).not.toMatch(/\.$/);
+    }
+  } else {
+    expect(found.hints, 'no [data-hint] without the hints option').toEqual([]);
+  }
+  for (const t of found.own) expect(startsCapital(t, extra), `starts lowercase: ${t}`).toBe(true);
 }
 
 /**
@@ -187,6 +230,12 @@ export async function withoutDevIndicator(page: Page): Promise<void> {
 export const THEMES: readonly { theme: Theme; mode: 'dark' | 'light' }[] = [
   ...DARK_THEMES.map((theme) => ({ theme, mode: 'dark' as const })),
   ...LIGHT_THEMES.map((theme) => ({ theme, mode: 'light' as const })),
+];
+
+/** The two themes the owner sheet is shot in: the dark default and the light default. */
+export const SHEET_THEMES: readonly { theme: Theme; mode: 'dark' | 'light' }[] = [
+  { theme: 'ice', mode: 'dark' },
+  { theme: 'frost', mode: 'light' },
 ];
 
 /** A theme's token as globals.css declares it (`#rrggbb`): ice's block holds :root, frost's [data-mode='light'], every other's its [data-theme]. */

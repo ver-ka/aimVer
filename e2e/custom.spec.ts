@@ -1,14 +1,16 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { BUILTIN_PRESETS, MAX_PRESETS, encodePreset, type Preset } from '../src/preset';
-import { labelCaseOk } from '../src/app/copy';
 import { clustersFieldMax, newPreset } from '../src/app/custom/logic';
 import { DEFAULT_PARAMS, type ClustersParams } from '../src/sim';
-import { firstStepHits, paletteColour, pastLockGuard } from './helpers';
+import { firstStepHits, noSentences as sentences, paletteColour, pastLockGuard } from './helpers';
 
 const PRESETS_KEY = 'aimver.presets.v1';
 /** A number as the editor's fields show it. */
 const shown = (n: number): string => String(Number(n.toFixed(3)));
 const stored = (page: Page): Promise<Preset[]> => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? '[]') as Preset[], PRESETS_KEY);
+
+/** Labels and numbers only, in sentence case, in the page's main. */
+const noSentences = (page: Page): Promise<void> => sentences(page, page.locator('main'));
 
 const row = (page: Page, name: string): Locator => page.getByTestId('preset-row').filter({ has: page.getByTestId('preset-name').getByText(name, { exact: true }) });
 const step = (page: Page, i: number): Locator => page.getByTestId('step').nth(i);
@@ -20,20 +22,6 @@ async function newOne(page: Page): Promise<string> {
   await expect(page).toHaveURL(/\/custom\/[0-9a-f-]{36}$/);
   await expect(page.getByTestId('name')).toBeVisible();
   return page.url().split('/').pop()!;
-}
-
-/** Labels and numbers only: no sentence punctuation in the text, no tooltips, and plain words in every hidden label. */
-async function noSentences(page: Page): Promise<void> {
-  const main = page.locator('main');
-  const text = await main.innerText();
-  // a full stop may only sit inside a number
-  expect(text).not.toMatch(/\.(?!\d)|!|\?|;/);
-  expect(labelCaseOk(text, [])).toBe(true);
-  await expect(main.locator('[title]')).toHaveCount(0);
-  const hidden = await main
-    .locator('[placeholder], [aria-label]')
-    .evaluateAll((els) => els.flatMap((e) => [e.getAttribute('placeholder'), e.getAttribute('aria-label')]).filter((v): v is string => v !== null));
-  for (const label of hidden) expect(label).toMatch(/^[a-z0-9 -]{1,24}$/);
 }
 
 test('the list shows the three built-ins without edit or delete', async ({ page }) => {

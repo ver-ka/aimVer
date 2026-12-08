@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { GAMES } from '../sens/games';
-import { gameLabel, labelCaseOk, PLATFORM_LABEL, PROPER_NOUNS, PROVIDER_LABEL } from './copy';
+import { DRILL_IDS } from '../sim/types';
+import { DARK_THEMES, LIGHT_THEMES, themeLabel } from './mode';
+import { CAPITALISED, DRILL_NAME, drillName, FIXED_WORDS, gameLabel, labelCaseOk, PLATFORM_LABEL, PROPER_NOUNS, PROVIDER_LABEL, startsCapital, UNIT_WORDS } from './copy';
 
 describe('copy', () => {
   it('labels', () => {
@@ -11,14 +13,35 @@ describe('copy', () => {
     expect(PROPER_NOUNS).not.toContain('website');
   });
 
-  it('labelCaseOk accepts names and lowercase', () => {
-    for (const t of ['sign in with Discord', 'Valorant 0.312', "KovaaK's", 'X', 'Counter-Strike 2 · 800 dpi', 'aimver', 'aimVer']) expect(labelCaseOk(t), t).toBe(true);
+  it('labelCaseOk is sentence case', () => {
+    for (const t of ['Start method', 'Shoot to start', '3, 2, 1', 'Gridshot', 'Best in Gridshot', 'Average of 10', 'aimVer dark', 'Sign in with Discord', '30 s', 'cm/360', 'Counter-Strike 2 · 800 dpi', 'R', 'sign in with Discord', "KovaaK's", 'aimver'])
+      expect(labelCaseOk(t), t).toBe(true);
+    for (const t of ['Start Method', 'START', 'Sign In', 'AimVer', 'Leaderboard Best', 'shoot To start', 'AIMVER']) expect(labelCaseOk(t), t).toBe(false);
+    expect(labelCaseOk('St Lucia')).toBe(false);
+    expect(labelCaseOk('Visit St Lucia', ['St Lucia'])).toBe(true);
   });
 
-  it('labelCaseOk refuses other capitals', () => {
-    for (const t of ['Home', 'Sign out', 'XP', 'Leaderboard', 'AimVer', 'AIMVER']) expect(labelCaseOk(t), t).toBe(false);
-    expect(labelCaseOk('St Lucia')).toBe(false);
-    expect(labelCaseOk('St Lucia', ['St Lucia'])).toBe(true);
+  it('startsCapital', () => {
+    for (const t of ['Restart', '15', 'cm/360', 'aimVer light', '#3', 'ms', 'Gridshot']) expect(startsCapital(t), t).toBe(true);
+    for (const t of ['restart', 'history', 'xylophone', '']) expect(startsCapital(t), t).toBe(false);
+    expect(startsCapital('st lucia')).toBe(false);
+    expect(startsCapital('st lucia', ['st lucia'])).toBe(true);
+  });
+
+  it('the allowlist', () => {
+    for (const d of DRILL_IDS) {
+      expect(CAPITALISED).toContain(DRILL_NAME[d]);
+      expect(drillName(d)).toBe(DRILL_NAME[d]);
+    }
+    expect(Object.keys(DRILL_NAME).sort()).toEqual([...DRILL_IDS].sort());
+    expect(DRILL_NAME).toEqual({ gridshot: 'Gridshot', flicks: 'Flicks', precision: 'Precision', tracking: 'Tracking', clusters: 'Clusters' });
+    for (const t of [...DARK_THEMES, ...LIGHT_THEMES]) expect(CAPITALISED).toContain(themeLabel(t));
+    expect(FIXED_WORDS).toEqual(['aimVer', 'Firefox', 'FPS']);
+    expect(UNIT_WORDS).toEqual(['ms', 's', 'cm/360', 'dpi', 'bits/s', 'kills', 'x']);
+    for (const w of FIXED_WORDS) expect(CAPITALISED).toContain(w);
+    for (const n of PROPER_NOUNS) expect(CAPITALISED).toContain(n);
+    const lens = CAPITALISED.map((w) => w.length);
+    expect(lens).toEqual([...lens].sort((x, y) => y - x));
   });
 
   it('gameLabel', () => {
