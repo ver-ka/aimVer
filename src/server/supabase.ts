@@ -160,9 +160,12 @@ export class SupabaseServerStore implements ServerStore {
     return typeof rank === 'number' && typeof total === 'number' ? { rank, total } : null;
   }
 
-  async awardBadges(userId: string, place: { runId: string; rank: number } | null): Promise<void> {
+  async awardBadges(userId: string, place: { runId: string; rank: number } | null): Promise<boolean> {
     const n = await data('award_badges', this.db.rpc('award_badges', { p_user: userId, p_run: place?.runId ?? null, p_rank: place?.rank ?? null }));
+    // null: a rank grant passed over its locked run.
+    if (n === null) return false;
     if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < 0) throw new DbError('award_badges', '', `unexpected answer ${JSON.stringify(n)}`);
+    return true;
   }
 
   async awardRanks(now: number): Promise<number> {

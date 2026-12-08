@@ -10,7 +10,7 @@ import { DOC_BYTES_MAX, RUN_MS_MAX, clientAllowance, jsonbBytes } from './fake/l
 import { PAGE_SIZE, isBoard, type Board } from './boards';
 import { gunzipCapped, gzip } from './gzip';
 import { FIRST_SEASON, PERIODS, periodStart, utcDay } from './periods';
-import { BADGES, isBadgeId } from './badges';
+import { BADGES, BETA_BEFORE, isBadgeId } from './badges';
 import { ORIGINAL_BYTES_MAX } from './bannerUpload';
 import { HOLD_OVER_TOP } from './plausibility';
 import { humanRunUnder, jpegOf, pngOf, runCfg, summaryFor, webpOf, webpXOf } from './testing';
@@ -205,7 +205,7 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>, s
       const b = r.backend;
       // A counted run on gridshot 15 s first, so the board has a row to read.
       await r.signInAs(1);
-      data(await b.claimHandle(freshHandle()));
+      const me = data(await b.claimHandle(freshHandle())).id;
       const [ticket] = data(await b.tickets(GRID15, 1));
       const top = data(await b.board(GRID15, null, 1)).rows[0]?.score ?? null;
       const run = humanRunUnder(runCfg(GRID15.drill, GRID15.durationMs, ticket.seed), top, 12);
@@ -235,6 +235,12 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>, s
           // A player who earned any shows one.
           expect(row.badge === null).toBe(earned.get(row.userId)!.length === 0);
         }
+      }
+      // The submit awarded the submitter: a player who joined in the beta is a beta tester, so their row shows a badge.
+      if (Date.now() < Date.parse(BETA_BEFORE)) {
+        const mine = data(await b.boardRank(GRID15, null, me))!.row;
+        expect(mine.badge).not.toBeNull();
+        expect(await earnedBy(mine.handle)).toContain('beta');
       }
     }, 60_000);
 

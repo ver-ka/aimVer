@@ -147,10 +147,11 @@ export class FakeServerStore implements ServerStore {
     return own ? { rank: own.rank, total: all.length } : null;
   }
 
-  /** As award_badges (20261204000020_badges.sql), on the fake's clock. */
-  async awardBadges(userId: string, place: { runId: string; rank: number } | null): Promise<void> {
+  /** As award_badges (20261204000020_badges.sql), on the fake's clock; the fake locks no run, so always true. */
+  async awardBadges(userId: string, place: { runId: string; rank: number } | null): Promise<boolean> {
     const s = this.read();
     this.write(awardFor(s, userId, place, Date.now() + s.skewMs));
+    return true;
   }
 
   /** As award_ranks: the number of new badges. */

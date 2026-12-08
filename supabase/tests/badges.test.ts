@@ -491,6 +491,9 @@ describe('badges', () => {
     }
     const grant = await src('public.badge_grant(uuid,text,uuid,text,integer)');
     expect(grant).toMatch(/r\.hidden for share skip locked/);
+    // A live run passed over for its lock answers null, and award_badges then null: the submit tries once more.
+    expect(grant).toMatch(/r\.hidden for share skip locked; if not found then .*not r\.hidden; return case when found then null else false end;/);
+    expect(await src('public.award_badges(uuid,uuid,integer)')).toMatch(/passed := passed or g is null;.*return case when passed then null else added end;/);
     expect(await src('public.award_sweep(uuid,integer)')).toMatch(/where public\.shown\(p\.id\)/);
   });
 

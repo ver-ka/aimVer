@@ -455,8 +455,12 @@ describe('supabase server store', () => {
   it('awardBadges, awardRanks and sweepBadges call their rpc with these arguments; an rpc error throws', async () => {
     let answer: Answer = { status: 200, body: 2 };
     const { store, sent } = rig(() => answer);
-    await store.awardBadges(ME, { runId: RUN, rank: 3 });
-    await store.awardBadges(ME, null);
+    expect(await store.awardBadges(ME, { runId: RUN, rank: 3 })).toBe(true);
+    answer = { status: 200, body: 0 };
+    expect(await store.awardBadges(ME, null)).toBe(true);
+    // null: a rank grant passed over its locked run, to be tried once more.
+    answer = { status: 200, body: null };
+    expect(await store.awardBadges(ME, { runId: RUN, rank: 3 })).toBe(false);
     answer = { status: 200, body: 5 };
     expect(await store.awardRanks(Date.parse('2027-01-01T00:00:00.000Z'))).toBe(5);
     answer = { status: 200, body: RUN };
@@ -466,6 +470,7 @@ describe('supabase server store', () => {
     expect(sent.map((s) => [s.method, s.url.pathname, json(s)])).toEqual([
       ['POST', '/rest/v1/rpc/award_badges', { p_user: ME, p_run: RUN, p_rank: 3 }],
       ['POST', '/rest/v1/rpc/award_badges', { p_user: ME, p_run: null, p_rank: null }],
+      ['POST', '/rest/v1/rpc/award_badges', { p_user: ME, p_run: RUN, p_rank: 3 }],
       ['POST', '/rest/v1/rpc/award_ranks', { p_now: '2027-01-01T00:00:00.000Z' }],
       ['POST', '/rest/v1/rpc/award_sweep', { p_after: null, p_limit: 1000 }],
       ['POST', '/rest/v1/rpc/award_sweep', { p_after: RUN, p_limit: 50 }],

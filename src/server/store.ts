@@ -148,9 +148,10 @@ export interface ServerStore {
   /**
    * Awards the player every badge due (award_badges, 20261204000020_badges.sql), and, when `place`
    * is a counted run of theirs ranked 1 to 10 on its all-time board, that rank's badges for the run.
-   * Nothing for a banned player. Throws when it cannot.
+   * Nothing for a banned player. False when a rank grant passed over its run, locked by a write in
+   * flight (a hide): the caller may try once more. Throws when it cannot.
    */
-  awardBadges(userId: string, place: { runId: string; rank: number } | null): Promise<void>;
+  awardBadges(userId: string, place: { runId: string; rank: number } | null): Promise<boolean>;
   /** Awards each board's all-time top 10 and the podiums of the seasons finished by `now` (ms) (award_ranks); the number of new badges. Throws when it cannot. */
   awardRanks(now: number): Promise<number>;
   /** awardBadges with no place for the next `limit` shown players by id after `after` (from the first when null) (award_sweep); the last id done, or null when none was left. Throws when it cannot. */

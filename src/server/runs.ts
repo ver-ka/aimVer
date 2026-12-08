@@ -76,6 +76,18 @@ async function logOf(gz: Uint8Array): Promise<RunLog | null> {
 }
 
 /**
+ * awardBadges for the run, and once more when a rank grant passed over its run for a lock (a hide in
+ * flight). An award that throws is logged, and is otherwise nothing: the run's answer stands.
+ */
+async function award(deps: ServerDeps, user: string, place: { runId: string; rank: number } | null): Promise<void> {
+  try {
+    if (!(await deps.store.awardBadges(user, place)) && place !== null) await deps.store.awardBadges(user, place);
+  } catch (e) {
+    console.error('badges', e instanceof Error ? e.message : String(e));
+  }
+}
+
+/**
  * Judges a claimed submission and writes its run: unverified with a reason (the summary as sent), or
  * verified, maybe held, with the replayed summary. When an earlier call on this ticket already
  * verified the run (a retry past the claim's lease overtaking a slow first call), nothing is
@@ -165,6 +177,9 @@ async function judge(
   const rank = held ? null : await timings.time('rank', () => deps.store.rankOf(user, board).catch(() => null));
   // A new best: counted (verified, not held) and above the all-time best read before the write; an equal score is not.
   const newBest = !held && above(allTime);
+  // The run's badges: effort ones always (a held run too), the rank's only for a new best (the rank
+  // read is the player's best). They never change the answer.
+  await timings.time('badges', () => award(deps, user, !held && newBest && rank !== null ? { runId: summary.id, rank: rank.rank } : null));
   return { result: result(held ? 'held' : 'verified', reason, rank, logStored, newBest), detail: null };
 }
 
@@ -195,7 +210,7 @@ export async function submitUser(deps: ServerDeps, token: string | null): Promis
  * already submitted under another ticket (nothing written); 503 `pending` while a first call holds
  * the claim (retry later); 200 with the first outcome for a retry of a finished one. Else the run is
  * judged and written, the outcome recorded, and 200 with the first outcome recorded. `timings` gets
- * each phase's time (guard, replay, write, log, rank), for the route's Server-Timing header.
+ * each phase's time (guard, replay, write, log, rank, badges), for the route's Server-Timing header.
  */
 export async function handleSubmitAs(
   deps: ServerDeps,

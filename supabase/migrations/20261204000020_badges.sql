@@ -32,10 +32,11 @@
 --
 -- Locks: a grant takes a share lock on the player's profile and checks it under the lock, so a ban that
 -- commits meanwhile is never undone. It takes the run it records `for share skip locked`: a run being
--- written (a hide in flight) is passed over, never waited on, and that grant is lost. The submit may
--- try it once more; otherwise the next award_ranks or sweep grants it only if the run still earns it
--- then: first and top10 only while the player still holds the rank, podium and perfect while the run
--- still counts. The revoke triggers take the profile `for update` before they delete, so they wait for
+-- written (a hide in flight) is passed over, never waited on, and that grant is lost. award_badges
+-- then answers null and the submit tries it once more, in a new transaction (a hide queued on the
+-- profile goes first, so the retry sees the run hidden); otherwise the next award_ranks or sweep
+-- grants it only if the run still earns it then: first and top10 only while the player still holds
+-- the rank, podium and perfect while the run still counts. The revoke triggers take the profile `for update` before they delete, so they wait for
 -- any award on that player to commit and then see its badge_runs: a hide never deletes a badge that a
 -- racing award holds through another run, and since an award waits on profiles only, the two cannot
 -- deadlock.
@@ -175,11 +176,11 @@ create function public.badges_due(p_user uuid)
   select due.* from due join public.badge_list() l on l.id = due.badge order by l.ord, due.run_id
 $$;
 
--- Grants a badge, and records its run when p_run is set; true when the badge is new. Nothing for a
--- player who is not shown (checked under a share lock on the profile, which waits for a ban in flight),
--- or for a run that is not live (verified, not held, not hidden) or is locked by a write in flight
--- (skip locked: an award never waits on a run, and a skipped grant is not retried here; the header
--- explains the order and when it comes back).
+-- Grants a badge, and records its run when p_run is set; true when the badge is new. Nothing (false)
+-- for a player who is not shown (checked under a share lock on the profile, which waits for a ban in
+-- flight), or for a run that is not live (verified, not held, not hidden); null for a live run locked
+-- by a write in flight (skip locked: an award never waits on a run, and a skipped grant is not retried
+-- here; the header explains the order and when it comes back).
 create function public.badge_grant(p_user uuid, p_badge text, p_run uuid, p_drill text, p_duration_ms integer)
   returns boolean
   language plpgsql volatile security definer set search_path = ''
@@ -196,7 +197,10 @@ begin
     where r.user_id = p_user and r.id = p_run and r.verified and not r.held and not r.hidden
     for share skip locked;
     if not found then
-      return false;
+      -- Passed over for a lock (null), or not live (false): the read without a lock tells which.
+      perform 1 from public.runs r
+      where r.user_id = p_user and r.id = p_run and r.verified and not r.held and not r.hidden;
+      return case when found then null else false end;
     end if;
   end if;
   insert into public.badges (user_id, badge) values (p_user, p_badge) on conflict do nothing;
@@ -216,12 +220,15 @@ revoke execute on function public.badge_list(), public.badges_due(uuid), public.
 
 -- On a submit, and for each player of the sweep: every badge due, plus, when p_run is a counted run of
 -- the player ranked p_rank 1..10 on its all-time board (the rank the submit read), top10, and first at
--- 1, for that run. The number of new badges; 0 for a player who is not shown.
+-- 1, for that run. The number of new badges; 0 for a player who is not shown; null when a rank grant
+-- passed over its run, locked by a write in flight (the submit tries once more).
 create function public.award_badges(p_user uuid, p_run uuid, p_rank integer) returns integer
   language plpgsql volatile security definer set search_path = ''
   as $$
 declare
   added integer := 0;
+  passed boolean := false;
+  g boolean;
   d record;
   r record;
 begin
@@ -239,15 +246,17 @@ begin
     where x.user_id = p_user and x.id = p_run and x.verified and not x.held and not x.hidden
       and public.on_board(x.drill, x.duration_ms);
     if found then
-      if p_rank = 1 and public.badge_grant(p_user, 'first', r.id, r.drill, r.duration_ms) then
-        added := added + 1;
+      if p_rank = 1 then
+        g := public.badge_grant(p_user, 'first', r.id, r.drill, r.duration_ms);
+        passed := passed or g is null;
+        added := added + case when g then 1 else 0 end;
       end if;
-      if public.badge_grant(p_user, 'top10', r.id, r.drill, r.duration_ms) then
-        added := added + 1;
-      end if;
+      g := public.badge_grant(p_user, 'top10', r.id, r.drill, r.duration_ms);
+      passed := passed or g is null;
+      added := added + case when g then 1 else 0 end;
     end if;
   end if;
-  return added;
+  return case when passed then null else added end;
 end $$;
 
 -- In the cron and the backfill: top10 (and first at 1) for each all-time board's top 10, and podium

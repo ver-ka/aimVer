@@ -11,8 +11,10 @@ import { signTicket, ticketKey } from '../account/ticket';
 import { humanRun, perfectRun, runCfg, summaryFor } from '../account/testing';
 import { verifyRun } from '../account/verify';
 import { MAX_SUBMIT_BYTES, encodeLog } from '../account/wire';
-import { handleSubmit, logPath, runAt } from './runs';
+import { liveBadges } from '../account/fake/badges';
+import { handleSubmit, handleSubmitAs, logPath, runAt } from './runs';
 import type { ServerDeps } from './store';
+import { Timings } from './timing';
 
 const ME = '00000000-0000-4000-8000-000000000001';
 const THEM = '00000000-0000-4000-8000-000000000002';
@@ -696,6 +698,121 @@ describe('handleSubmit', () => {
     const s = await submitOf(honest(), ticket, { at });
     expect(await submit(s)).toMatchObject({ status: 200, body: { status: 'verified' } });
     expect(mine(s.summary.id)?.summary.at).toBe(at);
+  });
+});
+
+describe('badges on a submit', () => {
+  const ids = () => liveBadges(state, ME).map((b) => b.badge);
+  /** awardBadges watched: its calls, the fake's award still made. */
+  const watch = () => vi.spyOn(store, 'awardBadges');
+
+  it('a verified new best at #1 earns first and top10 at once; the profile shows them', async () => {
+    const award = watch();
+    const s = await played();
+    expect(await submit(s)).toMatchObject({ status: 200, body: { status: 'verified', rank: 1, newBest: true } });
+    expect(award.mock.calls).toEqual([[ME, { runId: s.summary.id, rank: 1 }]]);
+    expect(ids()).toEqual(expect.arrayContaining(['first', 'top10', 'beta']));
+    for (const b of liveBadges(state, ME).filter((x) => x.badge === 'first' || x.badge === 'top10')) {
+      expect(b.runs).toEqual([{ runId: s.summary.id, board: G15 }]);
+      expect(b.at).toBe(new Date(NOW + 15000).toISOString());
+    }
+  });
+
+  it('a verified run that is no new best awards effort badges only, no rank call', async () => {
+    expect((await submit(await played(honest(12)))).status).toBe(200);
+    const award = watch();
+    const s = await played(honest(13));
+    expect(await submit(s)).toMatchObject({ status: 200, body: { status: 'verified', rank: 1, newBest: false } });
+    expect(award.mock.calls).toEqual([[ME, null]]);
+  });
+
+  it('a held run: effort badges, no rank badges', async () => {
+    const award = watch();
+    const s = await played(perfectRun(runCfg('gridshot', 15000, 50), 50));
+    expect(await submit(s)).toMatchObject({ status: 200, body: { status: 'held' } });
+    expect(award.mock.calls).toEqual([[ME, null]]);
+    expect(ids()).toContain('beta');
+    expect(ids()).not.toContain('first');
+    expect(ids()).not.toContain('top10');
+  });
+
+  it('an unverified run awards nothing, nor a retry answered from the stored row', async () => {
+    const award = watch();
+    expect(await submit(await played(honest(12), { score: 1 }))).toMatchObject({ body: { status: 'unverified' } });
+    expect(award).not.toHaveBeenCalled();
+    expect(state.badges ?? []).toEqual([]);
+    const s = await played();
+    expect(await submit(s)).toMatchObject({ body: { status: 'verified' } });
+    award.mockClear();
+    state.submissions[1].outcome = null;
+    elapse(7_200_001);
+    expect(await submit(s)).toMatchObject({ status: 200, body: { status: 'verified' } });
+    expect(award).not.toHaveBeenCalled();
+  });
+
+  it('an award that throws changes nothing in the answer', async () => {
+    const s = await played();
+    const start = structuredClone(state);
+    const ok = await submit(s);
+    const okOutcome = state.submissions[0].outcome;
+    state = structuredClone(start);
+    store.awardBadges = async () => {
+      throw new Error('boom');
+    };
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const failed = await submit(s);
+      expect(failed).toEqual(ok);
+      expect(ok).toMatchObject({ status: 200, body: { status: 'verified', rank: 1, newBest: true } });
+      expect(state.submissions[0].outcome).toEqual(okOutcome);
+      expect(mine(s.summary.id)).toMatchObject({ verified: true, held: false });
+      expect(state.badges ?? []).toEqual([]);
+      expect(log).toHaveBeenCalledWith('badges', 'boom');
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it('a rank grant passed over for a locked run is tried once more, and only once', async () => {
+    const award = vi.fn(async () => false);
+    store.awardBadges = award;
+    const s = await played();
+    expect(await submit(s)).toMatchObject({ status: 200, body: { status: 'verified', rank: 1 } });
+    expect(award.mock.calls).toEqual([
+      [ME, { runId: s.summary.id, rank: 1 }],
+      [ME, { runId: s.summary.id, rank: 1 }],
+    ]);
+    // With no place (no new best) false is never tried again: only a rank grant is.
+    award.mockReset();
+    award.mockResolvedValue(false);
+    const t = await played(honest(11));
+    expect(honest(11).result.score).toBeLessThan(honest(12).result.score);
+    expect((await submit(t)).status).toBe(200);
+    expect(award).toHaveBeenCalledTimes(1);
+    expect(award.mock.calls[0]).toEqual([ME, null]);
+  });
+
+  it('a retry that throws is logged and changes nothing in the answer', async () => {
+    let calls = 0;
+    store.awardBadges = async () => {
+      if (++calls > 1) throw new Error('again');
+      return false;
+    };
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(await submit(await played())).toMatchObject({ status: 200, body: { status: 'verified', rank: 1, newBest: true } });
+      expect(calls).toBe(2);
+      expect(log).toHaveBeenCalledWith('badges', 'again');
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it('Server-Timing names a badges phase', async () => {
+    const s = await played();
+    const timings = new Timings();
+    expect((await handleSubmitAs(deps, ME, s.meta, s.logGz, AGENT, timings)).status).toBe(200);
+    expect(timings.header().split(', ').map((p) => p.split(';')[0])).toEqual(['guard', 'replay', 'write', 'log', 'rank', 'badges', 'total']);
   });
 });
 

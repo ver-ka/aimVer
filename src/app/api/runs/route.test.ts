@@ -70,7 +70,7 @@ describe('POST /api/runs', () => {
     expect(state.runs.map((r) => [r.summary.id, r.verified])).toEqual([[summary.id, true]]);
   });
 
-  it('answers with a Server-Timing header: guard, replay, write, log, rank and total', async () => {
+  it('answers with a Server-Timing header: guard, replay, write, log, rank, badges and total', async () => {
     const d = deps!;
     const run = humanRun(runCfg('gridshot', 15000, 12), 12);
     const ticket = await signTicket(d.key, { id: crypto.randomUUID(), uid: ME, drill: 'gridshot', durationMs: 15000, seed: 12, iat: d.now() });
@@ -79,7 +79,7 @@ describe('POST /api/runs', () => {
     const res = await post(form(JSON.stringify({ summary: summaryFor(run), ticket }), new Blob([gz as Uint8Array<ArrayBuffer>])));
     expect(res.status).toBe(200);
     const parts = (res.headers.get('server-timing') ?? '').split(', ');
-    expect(parts.map((p) => p.split(';')[0])).toEqual(['guard', 'replay', 'write', 'log', 'rank', 'total']);
+    expect(parts.map((p) => p.split(';')[0])).toEqual(['guard', 'replay', 'write', 'log', 'rank', 'badges', 'total']);
     for (const p of parts) expect(p).toMatch(/^[a-z]+;dur=\d+(\.\d)?$/);
   });
 
