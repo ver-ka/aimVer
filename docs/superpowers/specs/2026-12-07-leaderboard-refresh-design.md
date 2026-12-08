@@ -107,6 +107,13 @@ Players keep the board in one tab and play in another, so a status set in the pl
 
 Tests: `src/sync/hooks.test.ts` (two module copies over a fake channel: reaches the other tab once, not echoed, one post per status, junk ignored, no channel or a throwing one is harmless), and the spec's browser test in `e2e/sync.spec.ts`: a ranked run finished with the leaderboard open in a second page of the same context; the row appears there without a reload, well inside the board's one-minute timer. It failed before the change.
 
+### After the final review (2026-12-08)
+
+- **Hidden board tabs wait for the player.** With statuses relayed across tabs, the board's verified-status listener ran in background tabs too, and re-read the board while hidden: against the anti-goal, and on a shared renderer possibly during the next live run. It now looks the run up with one `get` by id (`getRun`, src/store/history.ts) instead of reading every local run, re-reads only while visible, and when hidden marks the board stale (`readAt = 0`) so the existing on-visible handler reads it once on return. Pinned by `e2e/boards.spec.ts` (hidden: no read; back: one read, and the new row).
+- **Server-Timing on the error path.** A server that throws (the database down or timing out) answers 500 `failed` with `total` in the header, instead of a bare 500 from Next.
+- **A relayed status is rebuilt from known fields.** A `verified` status from another tab needs its rank and total as numbers or null (and `newBest` a boolean when present), so a tab on another deploy cannot make the result line read `#undefined`.
+- **Deferred (review Minors):** a request timeout on `/api/runs` (after a pause a new submit can queue behind a hung request until the 5 min lease; the same as any serial pass before); `waiting` is shown for good when the sync database will not open; the per-page `statuses` map is never trimmed (one small object per run, now also other tabs' runs); an open `BroadcastChannel` may keep some browsers' pages out of the back/forward cache (from memory, not checked).
+
 ### Probe (framerate guard)
 
 `npm run probe`, 3 runs a scenario, 1280 x 720: `sendq-before` (c72c71f, the branch before any code) and `sendq-after` (4453cd3; dirty only by docs). The pass's rule finds **worse: none**. Medians, before → after:

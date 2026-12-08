@@ -13,7 +13,7 @@ import { DRILL_COLOR } from '../components/DrillCard';
 import { useAccount } from '../components/useAccount';
 import { useSettings } from '../components/useSettings';
 import { runLabel } from '../play/result/stats';
-import { listRuns } from '../../store';
+import { getRun } from '../../store';
 import { onAnyRunStatus } from '../../sync/hooks';
 import { BoardTable, type Own, type RowsRead } from './BoardTable';
 import { boardHref, pageOf } from './logic';
@@ -114,13 +114,16 @@ function Boards({ board, period, page, storedMs }: { board: Board; period: Perio
       }
     };
     const visible = () => document.visibilityState === 'visible';
-    // Only a verified run of the board shown re-reads it: the status carries a run id, the board is in the local run.
+    // Only a verified run of the board shown re-reads it: the status carries a run id, the board is in
+    // the local run (one get by id). The status may come from another tab (hooks.ts): a hidden board
+    // reads nothing then, and is marked stale so it reads once the player returns (onVisible).
     const offStatus = onAnyRunStatus((id, s) => {
       if (s.state !== 'verified') return;
-      void listRuns().then((runs) => {
-        const run = runs.find((r) => r.id === id);
+      void getRun(id).then((run) => {
         const b = shown.current;
-        if (on && run && run.drill === b.drill && (b.drill === 'clusters' || run.durationMs === b.durationMs)) again();
+        if (!on || !run || run.drill !== b.drill || (b.drill !== 'clusters' && run.durationMs !== b.durationMs)) return;
+        if (visible()) again();
+        else readAt.current = 0;
       });
     });
     const onVisible = () => visible() && Date.now() - readAt.current > STALE_MS && again();

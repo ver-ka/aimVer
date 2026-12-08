@@ -6,7 +6,7 @@ import { CLUSTERS_CAP_MS, DEFAULT_PARAMS, RULES_VERSION, type RunLog } from '../
 import { OPEN_ATTEMPTS } from './db';
 import { setStatus } from '../sync/db';
 import { FINDER_DB, deleteFinderSessions, listFinderSessions, putFinderSessions, saveBlockLog, type FinderSession } from './finder';
-import { MAX_LOGS, OPEN_TIMEOUT_MS, VERIFIED_WAIT_MS, bestScore, getLog, isCurrentRun, listRuns, putSummaries, saveRun, scoredAsClusters, type RunSummary } from './history';
+import { MAX_LOGS, OPEN_TIMEOUT_MS, VERIFIED_WAIT_MS, bestScore, getLog, getRun, isCurrentRun, listRuns, putSummaries, saveRun, scoredAsClusters, type RunSummary } from './history';
 import { putPlaylists, type PlaylistResult } from './playlists';
 
 function summary(i: number, over: Partial<RunSummary> = {}): RunSummary {
@@ -57,6 +57,14 @@ describe('history', () => {
     const s = summary(1);
     expect(await saveRun(s, log(4))).toBe(true);
     expect(await listRuns()).toEqual([s]);
+  });
+
+  it('getRun reads one summary by its id, null for none', async () => {
+    const s = summary(1);
+    await saveRun(s, log(4));
+    await saveRun(summary(2), log(1));
+    expect(await getRun(s.id)).toEqual(s);
+    expect(await getRun('nope')).toBeNull();
   });
 
   it('lists newest first', async () => {

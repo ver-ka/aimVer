@@ -116,9 +116,13 @@ describe('run statuses across tabs', () => {
     const there = vi.fn();
     board.onAnyRunStatus(there);
     const other = new Bus('aimver.run-status');
-    for (const data of [null, 'x', { runId: 1, status: { state: 'held' } }, { runId: 'r1', status: { state: 'nope' } }, { runId: 'r1' }]) other.postMessage(data);
+    for (const data of [null, 'x', { runId: 1, status: { state: 'held' } }, { runId: 'r1', status: { state: 'nope' } }, { runId: 'r1' }, { runId: 'r1', status: { state: 'verified', rank: '3', total: 9 } }, { runId: 'r1', status: { state: 'verified', total: 9 } }, { runId: 'r1', status: { state: 'verified', rank: 3, total: null, newBest: 'yes' } }]) other.postMessage(data);
     await tick();
     expect(there).not.toHaveBeenCalled();
+    // A well-formed one is rebuilt from the known fields only.
+    other.postMessage({ runId: 'r1', status: { state: 'verified', rank: 3, total: null, extra: 1 } });
+    await tick();
+    expect(there.mock.calls).toEqual([['r1', { state: 'verified', rank: 3, total: null }]]);
     vi.unstubAllGlobals();
   });
 

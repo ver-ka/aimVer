@@ -245,6 +245,11 @@ export function listRuns(): Promise<RunSummary[]> {
   });
 }
 
+/** One summary by its id, as stored (no `firstClusters` mark); null when there is none or the database cannot be read. */
+export function getRun(id: string): Promise<RunSummary | null> {
+  return withDb<RunSummary | null>(null, async (db) => ((await wrap(db.transaction(RUNS).objectStore(RUNS).get(id))) as RunSummary | undefined) ?? null);
+}
+
 /** Best score among these runs of this drill and duration played under the current rules, playlist steps aside. */
 export function bestOf(runs: readonly RunSummary[], drill: DrillId, durationMs: number): number | null {
   let best: number | null = null;

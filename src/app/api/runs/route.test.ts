@@ -83,6 +83,14 @@ describe('POST /api/runs', () => {
     for (const p of parts) expect(p).toMatch(/^[a-z]+;dur=\d+(\.\d)?$/);
   });
 
+  it('a server that throws answers 500 failed, still with its total', async () => {
+    const d = deps!;
+    deps = { ...d, store: { ...d.store, userOf: async () => { throw new Error('database down'); } } };
+    const res = await post(form('{}', new Blob([])));
+    expect([res.status, await res.json()]).toEqual([500, { error: 'failed' }]);
+    expect(res.headers.get('server-timing')).toMatch(/^total;dur=\d+(\.\d)?$/);
+  });
+
   it('a refusal before the guard still says its total', async () => {
     const res = await post(form('{nope', new Blob([])));
     expect(res.status).toBe(400);

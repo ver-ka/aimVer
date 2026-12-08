@@ -548,6 +548,36 @@ test.describe('boards', () => {
     expect(await reads()).toBe(2);
   });
 
+  test('a hidden board does not read on a verified run; it reads once when the player returns', async ({ page }) => {
+    const state = fixtureState(FIXTURE_NOW);
+    const all = standings(state, grid30);
+    const climber = all[all.length - 1];
+    const run = summary({ id: randomUUID(), at: NOW.toISOString(), drill: 'gridshot', durationMs: 30000, score: all[0].score + 1000 });
+    await useFake(page, { ...state, reads: {} });
+    const { reads } = await boardWithLocalRun(page, run);
+    const setVisible = (v: 'visible' | 'hidden') =>
+      page.evaluate((v) => {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v });
+        document.dispatchEvent(new Event('visibilitychange'));
+      }, v);
+    // The player plays in another tab: this one is hidden when the run is verified.
+    await setVisible('hidden');
+    await page.evaluate((r) => {
+      const f = window.__aimverFake!;
+      f.set({ runs: [...f.get().runs, r] });
+    }, serverRun(climber.userId, run));
+    await sayVerified(page, run.id);
+    await page.waitForTimeout(1000);
+    expect(await reads()).toBe(1);
+    await expect(rows(page).first()).not.toContainText(handleOf(state, climber.userId));
+    // Back on the tab: read at once, though the last read is under 15 s old by the page's clock.
+    await setVisible('visible');
+    await expect(rows(page).first()).toContainText(handleOf(state, climber.userId));
+    await expect.poll(() => reads()).toBe(2);
+    await page.waitForTimeout(500);
+    expect(await reads()).toBe(2);
+  });
+
   test('a verified run of another board does not re-read the one shown', async ({ page }) => {
     const state = fixtureState(FIXTURE_NOW);
     const run = summary({ id: randomUUID(), at: NOW.toISOString(), drill: 'flicks', durationMs: 60000, score: 99_999 });

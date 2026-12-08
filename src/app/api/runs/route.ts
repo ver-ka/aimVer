@@ -13,7 +13,13 @@ const BODY_MAX = MAX_SUBMIT_BYTES + 65536;
  */
 export async function POST(request: Request): Promise<Response> {
   const timings = new Timings();
-  const res = await submit(request, timings);
+  let res: Response;
+  try {
+    res = await submit(request, timings);
+  } catch {
+    // The database down or timing out: the case most worth measuring keeps its header (the client reads 500 as `failed`).
+    res = Response.json({ error: 'failed' }, { status: 500 });
+  }
   res.headers.set('server-timing', timings.header());
   return res;
 }

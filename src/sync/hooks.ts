@@ -92,6 +92,26 @@ const CHANNEL = 'aimver.run-status';
 const STATES = new Set<string>(['queued', 'waiting', 'verified', 'held', 'unverified']);
 let bus: BroadcastChannel | null | undefined;
 
+/**
+ * A status from another tab (perhaps of another deploy), rebuilt from the fields this one knows;
+ * null when it is none: a verified one needs its rank and total as numbers or null.
+ */
+function statusFrom(x: unknown): RunStatus | null {
+  if (typeof x !== 'object' || x === null) return null;
+  const { state, rank, total, newBest, placed } = x as Record<string, unknown>;
+  if (typeof state !== 'string' || !STATES.has(state)) return null;
+  if (state !== 'verified') return { state } as RunStatus;
+  const num = (v: unknown) => v === null || (typeof v === 'number' && Number.isFinite(v));
+  if (!num(rank) || !num(total) || (newBest !== undefined && typeof newBest !== 'boolean')) return null;
+  return {
+    state,
+    rank: rank as number | null,
+    total: total as number | null,
+    ...(newBest === undefined ? {} : { newBest: newBest as boolean }),
+    ...(placed === false ? { placed: false as const } : {}),
+  };
+}
+
 function channel(): BroadcastChannel | null {
   if (bus !== undefined) return bus;
   bus = null;
@@ -102,8 +122,8 @@ function channel(): BroadcastChannel | null {
       const m: unknown = e.data;
       if (typeof m !== 'object' || m === null) return;
       const { runId, status } = m as { runId?: unknown; status?: unknown };
-      const state = typeof status === 'object' && status !== null ? (status as { state?: unknown }).state : undefined;
-      if (typeof runId === 'string' && typeof state === 'string' && STATES.has(state)) heard(runId, status as RunStatus);
+      const s = statusFrom(status);
+      if (typeof runId === 'string' && s !== null) heard(runId, s);
     };
     // Node's channel would hold the process open; a browser's has no unref.
     (c as { unref?: () => void }).unref?.();
