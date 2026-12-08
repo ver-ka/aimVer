@@ -13,6 +13,7 @@ import { DRILL_COLOR } from '../components/DrillCard';
 import { useAccount } from '../components/useAccount';
 import { useSettings } from '../components/useSettings';
 import { runLabel } from '../play/result/stats';
+import { listRuns } from '../../store';
 import { onAnyRunStatus } from '../../sync/hooks';
 import { BoardTable, type Own, type RowsRead } from './BoardTable';
 import { boardHref, pageOf } from './logic';
@@ -90,16 +91,44 @@ function Boards({ board, period, page, storedMs }: { board: Board; period: Perio
   // `rev` re-reads in place: it is not part of either key, so the rows shown stay until the answer comes.
   const [rev, setRev] = useState(0);
   const readAt = useRef(0);
+  // At most one re-read in flight: a trigger during one is remembered and runs once after it.
+  const inFlight = useRef(0);
+  const pending = useRef(false);
+  const shown = useRef(board);
+  useEffect(() => {
+    shown.current = board;
+  }, [board]);
+  const settled = useRef<() => void>(() => undefined);
   const autoTries = useRef({ key: '', n: 0 });
 
   useEffect(() => {
-    const again = () => setRev((n) => n + 1);
+    let on = true;
+    const again = () => {
+      if (inFlight.current > 0) pending.current = true;
+      else setRev((n) => n + 1);
+    };
+    settled.current = () => {
+      if (inFlight.current === 0 && pending.current) {
+        pending.current = false;
+        setRev((n) => n + 1);
+      }
+    };
     const visible = () => document.visibilityState === 'visible';
-    const offStatus = onAnyRunStatus((_, s) => s.state === 'verified' && again());
+    // Only a verified run of the board shown re-reads it: the status carries a run id, the board is in the local run.
+    const offStatus = onAnyRunStatus((id, s) => {
+      if (s.state !== 'verified') return;
+      void listRuns().then((runs) => {
+        const run = runs.find((r) => r.id === id);
+        const b = shown.current;
+        if (on && run && run.drill === b.drill && (b.drill === 'clusters' || run.durationMs === b.durationMs)) again();
+      });
+    });
     const onVisible = () => visible() && Date.now() - readAt.current > STALE_MS && again();
     document.addEventListener('visibilitychange', onVisible);
     const timer = setInterval(() => visible() && again(), REFRESH_MS);
     return () => {
+      on = false;
+      settled.current = () => undefined;
       offStatus();
       document.removeEventListener('visibilitychange', onVisible);
       clearInterval(timer);
@@ -111,7 +140,10 @@ function Boards({ board, period, page, storedMs }: { board: Board; period: Perio
     let alive = true;
     const since = periodStart(period, new Date());
     const of: Board = { drill, durationMs };
+    inFlight.current += 1;
     void read((b) => b.board(of, since, page)).then((res) => {
+      inFlight.current -= 1;
+      settled.current();
       if (!alive) return;
       if (res.ok) readAt.current = Date.now();
       // A failed re-read keeps the rows already shown.
@@ -126,9 +158,12 @@ function Boards({ board, period, page, storedMs }: { board: Board; period: Perio
     if (ownKey === null || ownId === null) return;
     let alive = true;
     const since = periodStart(period, new Date());
-    void read((b) => b.boardRank({ drill, durationMs }, since, ownId)).then(
-      (res) => alive && setOwn((prev) => (!res.ok && prev?.key === ownKey && prev.res.ok ? prev : { key: ownKey, res })),
-    );
+    inFlight.current += 1;
+    void read((b) => b.boardRank({ drill, durationMs }, since, ownId)).then((res) => {
+      inFlight.current -= 1;
+      settled.current();
+      if (alive) setOwn((prev) => (!res.ok && prev?.key === ownKey && prev.res.ok ? prev : { key: ownKey, res }));
+    });
     return () => {
       alive = false;
     };
