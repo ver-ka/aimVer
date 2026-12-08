@@ -337,7 +337,7 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .rv-bestrow { display: flex; align-items: baseline; gap: 12px; margin-top: 2px; }
 .rv-best b { font-size: 20px; font-weight: 500; color: var(--fg); }
 .rv-diff { font-size: 15px; color: var(--dim); }
-/* the share icon after the board's rank (ShareMenu.tsx): the theme's blue; its menu is a small `.theme-pop`, opening toward the side with room */
+/* the share icon after the board's rank (ShareMenu.tsx): an IconButton in the theme's blue (held on hover and while open); its menu opens toward the side with room */
 .share-wrap { position: relative; display: inline-block; margin-left: 8px; vertical-align: middle; }
 .share-btn:hover, .share-btn[aria-expanded='true'] { color: var(--blue); }
 .share-btn[aria-expanded='true'] { border-color: var(--line); }
@@ -356,9 +356,11 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .rv-graph { position: relative; min-width: 0; height: 100%; }
 .rv-graph svg { position: absolute; inset: 0; }
 /* the legend: names for the graph's series, above the plot's right edge (the axis label is at its left) */
-.rv-legend { position: absolute; top: 0; right: 0; z-index: 1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px 16px; max-width: 70%; margin: 0; padding: 0; list-style: none; color: var(--dim); font-size: 12px; line-height: 1.4; }
+.rv-legend { position: absolute; top: 0; right: 0; z-index: 1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px 12px; max-width: calc(100% - 84px); margin: 0; padding: 0; list-style: none; color: var(--dim); font-size: 12px; line-height: 1.4; }
 .rv-legend li { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .rv-graph .rv-legend svg { position: static; flex: none; }
+/* a phone: smaller swatches and text, so three names stay on the one line beside the axis label */
+@media (max-width: 600px) { .rv-legend { font-size: 11px; gap: 2px 10px; } .rv-legend li { gap: 4px; } .rv-legend .lg-swatch { width: 14px; } }
 .lg-line { fill: none; stroke: var(--blue); stroke-width: 2; stroke-linecap: round; }
 .lg-raw { fill: none; stroke: var(--dim); stroke-opacity: 0.6; stroke-width: 1.5; stroke-linecap: round; }
 .lg-step { fill: none; stroke: var(--yellow); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }

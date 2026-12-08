@@ -1,5 +1,6 @@
 import type { ClickStat, RunAnalysis } from '../../../stats';
 import type { DrillId } from '../../../sim';
+import type { LegendItem } from '../../components/Legend';
 
 // Pure geometry for the result view's run graph and hit map: scales, ticks, running averages, curves, clipping.
 // No DOM; the components only map these numbers to SVG.
@@ -73,6 +74,8 @@ export interface GraphModel {
   main: Pt[];
   /** The raw values the average is made of (per second, or per flick), drawn dim under the main line. */
   raw: Pt[];
+  /** Seconds joined into each per-second point (1 up to MAX_POINTS buckets; see groupSize). */
+  group: number;
   /** Point markers on the main line. */
   dots: boolean;
   /** Buckets with misses: centre (s) and the count. Empty for tracking. */
@@ -84,22 +87,17 @@ export interface GraphModel {
 
 const LABELS: Record<GraphKind, string> = { rate: 'Kills/s', flick: 'Flick ms', tracking: 'On target %', score: 'Score' };
 
-/** One legend entry for the run graph: `mark` says how its swatch is drawn (a line, the dim raw line, a miss cross). */
-export interface GraphLegendItem {
-  name: string;
-  mark: 'line' | 'raw' | 'miss';
-}
-
 /**
  * What the run graph plots, named: the running `Average` (the blue line), the dim raw values under it
- * (`Each second`, or `Each flick` for flicks) and, when the model has misses, the `Miss` crosses.
+ * (`Each second`, `Every 2 s` where seconds are joined, or `Each flick` for flicks) and, when the model has misses, the `Miss` crosses.
  * Empty without a drawn raw line (clusters plots one line, its score so far; a one-second run a level line).
  */
-export function runGraphLegend(m: GraphModel, drill: DrillId): GraphLegendItem[] {
+export function runGraphLegend(m: GraphModel, drill: DrillId): LegendItem[] {
   if (m.raw.length < 2) return [];
-  const items: GraphLegendItem[] = [
+  const each = m.group === 1 ? 'Each second' : `Every ${m.group} s`;
+  const items: LegendItem[] = [
     { name: 'Average', mark: 'line' },
-    { name: drill === 'flicks' ? 'Each flick' : 'Each second', mark: 'raw' },
+    { name: drill === 'flicks' ? 'Each flick' : each, mark: 'raw' },
   ];
   if (m.misses.length > 0) items.push({ name: 'Miss', mark: 'miss' });
   return items;
@@ -232,7 +230,7 @@ export function graphModel(a: RunAnalysis): GraphModel {
   if (kind === 'flick') top = flickTop(raw.map((p) => p.y), main.map((p) => p.y));
   const y = tracking ? { max: 100, ticks: [0, 50, 100] } : yAxis(top);
   if (kind === 'flick') raw = raw.map((p) => (p.y > y.max ? { x: p.x, y: y.max } : p));
-  return { kind, label: LABELS[kind], endS, main, raw, dots, misses, yMax: y.max, yTicks: y.ticks, xTicks: xTicks(endS) };
+  return { kind, label: LABELS[kind], group: g, endS, main, raw, dots, misses, yMax: y.max, yTicks: y.ticks, xTicks: xTicks(endS) };
 }
 
 /**

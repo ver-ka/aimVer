@@ -593,4 +593,13 @@ describe('runGraphLegend', () => {
     expect(runGraphLegend(graphModel(analysis({ drill: 'clusters', endedAtMs: 2000, seconds: [sec(0, 1, 1), sec(1, 1, 0)] })), 'clusters')).toEqual([]);
     expect(runGraphLegend(graphModel(analysis({ endedAtMs: 1000, seconds: [sec(0, 3, 1)] })), 'gridshot')).toEqual([]);
   });
+  it('names the grouping: every 2 s at 60 s, every 4 s at 120 s, each second up to 30', () => {
+    const run = (n: number) => graphModel(analysis({ endedAtMs: n * 1000, seconds: Array.from({ length: n }, (_, i) => sec(i, 3, 0)) }));
+    const raw = (n: number) => runGraphLegend(run(n), 'gridshot')[1].name;
+    expect(raw(30)).toBe('Each second');
+    expect(raw(60)).toBe('Every 2 s');
+    expect(raw(120)).toBe('Every 4 s');
+    const t = graphModel(analysis({ drill: 'tracking', endedAtMs: 60000, seconds: Array.from({ length: 60 }, (_, i) => sec(i, 0, 0, 1000, 50)) }));
+    expect(runGraphLegend(t, 'tracking')[1].name).toBe('Every 2 s');
+  });
 });
