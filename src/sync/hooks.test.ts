@@ -53,3 +53,88 @@ describe('run active', () => {
     expect(seen).toEqual([true, false]);
   });
 });
+
+/** BroadcastChannel between "tabs" of this process: each message goes to every other channel of the name, a task later. */
+class Bus {
+  static open = new Set<Bus>();
+  static posted: unknown[] = [];
+  onmessage: ((e: { data: unknown }) => void) | null = null;
+  constructor(readonly name: string) {
+    Bus.open.add(this);
+  }
+  postMessage(data: unknown): void {
+    Bus.posted.push(data);
+    for (const other of Bus.open) if (other !== this && other.name === this.name) setTimeout(() => other.onmessage?.({ data: structuredClone(data) }), 0);
+  }
+  close(): void {
+    Bus.open.delete(this);
+  }
+}
+
+/** A fresh copy of the module, as another tab of the site holds it. */
+async function tab(): Promise<typeof import('./hooks')> {
+  vi.resetModules();
+  return import('./hooks');
+}
+
+const tick = () => new Promise((r) => setTimeout(r, 5));
+
+describe('run statuses across tabs', () => {
+  it('a status set in one tab reaches the other tabs once, and is not sent back or heard twice where it was set', async () => {
+    vi.stubGlobal('BroadcastChannel', Bus);
+    Bus.open.clear();
+    Bus.posted = [];
+    const play = await tab();
+    const board = await tab();
+    const there = vi.fn();
+    const here = vi.fn();
+    const one = vi.fn();
+    board.onAnyRunStatus(there);
+    board.onRunStatus('r1', one);
+    play.onAnyRunStatus(here);
+    play.setRunStatus('r1', { state: 'verified', rank: 2, total: 9, newBest: true });
+    await tick();
+    expect(there.mock.calls).toEqual([['r1', { state: 'verified', rank: 2, total: 9, newBest: true }]]);
+    expect(one.mock.calls).toEqual([[{ state: 'verified', rank: 2, total: 9, newBest: true }]]);
+    expect(board.runStatusOf('r1')).toEqual({ state: 'verified', rank: 2, total: 9, newBest: true });
+    expect(here).toHaveBeenCalledTimes(1);
+    // Only the tab that set it posted: the others do not pass it on.
+    expect(Bus.posted).toHaveLength(1);
+    // And the other way.
+    board.setRunStatus('r2', { state: 'held' });
+    await tick();
+    expect(here.mock.calls.map((c) => c[0])).toEqual(['r1', 'r2']);
+    expect(there).toHaveBeenCalledTimes(2);
+    expect(Bus.posted).toHaveLength(2);
+    vi.unstubAllGlobals();
+  });
+
+  it('a message that is no status is ignored', async () => {
+    vi.stubGlobal('BroadcastChannel', Bus);
+    Bus.open.clear();
+    const board = await tab();
+    const there = vi.fn();
+    board.onAnyRunStatus(there);
+    const other = new Bus('aimver.run-status');
+    for (const data of [null, 'x', { runId: 1, status: { state: 'held' } }, { runId: 'r1', status: { state: 'nope' } }, { runId: 'r1' }]) other.postMessage(data);
+    await tick();
+    expect(there).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
+  it('without BroadcastChannel, or with one that throws, statuses still reach this tab', async () => {
+    vi.stubGlobal('BroadcastChannel', undefined);
+    const a = await tab();
+    const seen = vi.fn();
+    a.onAnyRunStatus(seen);
+    a.setRunStatus('r1', { state: 'held' });
+    vi.stubGlobal('BroadcastChannel', function Broken() {
+      throw new Error('blocked');
+    });
+    const b = await tab();
+    b.onAnyRunStatus(seen);
+    b.setRunStatus('r2', { state: 'held' });
+    expect(seen.mock.calls.map((c) => c[0])).toEqual(['r1', 'r2']);
+    vi.unstubAllGlobals();
+  });
+});

@@ -173,6 +173,29 @@ test.describe('signed in', () => {
     expect(runs[0].logPath).not.toBeNull();
   });
 
+  test('a leaderboard open in another tab shows the ranked run once it is verified, without a reload', async ({ page, context }) => {
+    await storeSettings(page);
+    await useFake(page, signedIn('player'));
+    await page.goto(PLAY);
+    const seed = await poolSeed(page);
+    await fake(page, { advance: 20000 });
+    // The board in a second tab of the same browser, open (and read, empty) before the run.
+    const board = await context.newPage();
+    await board.goto(`/leaderboards/gridshot/${MS / 1000}`);
+    await expect(board.getByTestId('lb-empty')).toBeVisible();
+    // Gone if the page were loaded again.
+    await board.evaluate(() => Object.defineProperty(window, '__kept', { value: true }));
+    const opened = Date.now();
+    await page.bringToFront();
+    await playScript(page, scriptOn(seed), MS);
+    await expect(page.getByTestId('result-board')).toHaveText('#1', { timeout: 15000 });
+    // Read again on the play tab's word, not on the board's one-minute timer, and with no reload.
+    await expect(board.getByTestId('lb-row')).toHaveCount(1, { timeout: 10000 });
+    await expect(board.getByTestId('lb-row').first()).toContainText('player');
+    expect(Date.now() - opened).toBeLessThan(60_000);
+    expect(await board.evaluate(() => (window as { __kept?: boolean }).__kept)).toBe(true);
+  });
+
   test.describe('share menu', () => {
     // Signed in with 15 s runs and no share sheet on the device (a test that wants one adds its own before playing).
     test.beforeEach(async ({ page, context }) => {

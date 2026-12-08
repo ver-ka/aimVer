@@ -101,6 +101,12 @@ The names, where `refresh()` lives, and how the visible-tab timer is shared with
 - **`ranked` is not shown on the run page for a counted run that is not the player's best** (it holds no place on the board): it keeps `-` there, through `placed: false` on the verified status. With the bests unreadable the run page shows `ranked`.
 - **Server-Timing `write` includes the reads the write depends on** (the board's top and the player's bests); `replay` is the gunzip, decode and replay; `guard` includes reading a recorded outcome on a retry.
 
+### Run statuses across tabs (added after review, 2026-12-08)
+
+Players keep the board in one tab and play in another, so a status set in the playing tab now reaches every tab of the site. `setRunStatus` records and tells its own page's listeners, then posts `{ runId, status }` on a `BroadcastChannel` named `aimver.run-status`. Each tab opens the channel lazily, with its first status or listener. A message received is recorded and told to that tab's `onRunStatus` / `onAnyRunStatus` listeners, and is never posted again, so there is no echo. A channel's own posts never reach it, so the sending tab hears a status once. Messages that are no status are ignored. Where `BroadcastChannel` is missing or throws, statuses stay in their tab as before. The board page's existing filter still applies: it re-reads only when the run is in this device's local store (shared by the tabs) and on the board shown. The home page's ranks also refresh from another tab's verified run now.
+
+Tests: `src/sync/hooks.test.ts` (two module copies over a fake channel: reaches the other tab once, not echoed, one post per status, junk ignored, no channel or a throwing one is harmless), and the spec's browser test in `e2e/sync.spec.ts`: a ranked run finished with the leaderboard open in a second page of the same context; the row appears there without a reload, well inside the board's one-minute timer. It failed before the change.
+
 ### Probe (framerate guard)
 
 `npm run probe`, 3 runs a scenario, 1280 x 720: `sendq-before` (c72c71f, the branch before any code) and `sendq-after` (4453cd3; dirty only by docs). The pass's rule finds **worse: none**. Medians, before → after:
@@ -119,7 +125,7 @@ Draws and triangles are identical. The "after" being faster is the machine, not 
 
 ### Known gaps
 
-- **A board in another tab does not hear the status.** Run statuses are per page (`hooks.ts` is module state), so a leaderboard open in a second tab or window learns of a verified run only from its 60 s timer or a return to the tab after 15 s. The spec's browser test "finish a ranked run with the leaderboard open in a second page of the same context" would fail on the instant update for that reason, and was not written. A `BroadcastChannel` for verified statuses would close it.
+- (Closed after review: see "Run statuses across tabs" above.) A board in another tab did not hear the status: statuses were per page.
 - The tests "hidden tab does not poll", "visible again after 15 s re-reads" and "a failed first read retries" were already in `e2e/boards.spec.ts` from the board work; the retry test covers the first retry only, not the full 2/5/15 s schedule.
 - The real timeline is not measured: that needs one ranked run on the live site by the owner with the debug overlay open (or the Network panel's Server-Timing). Region check: Supabase us-east-1 and Vercel iad1 already match.
 - The client timing log measures from the job being queued (just after the run is saved), not from the run's last frame; the gap is the local save, a few ms.

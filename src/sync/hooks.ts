@@ -67,11 +67,51 @@ function tell<A extends unknown[]>(cbs: Iterable<(...a: A) => void>, ...args: A)
   }
 }
 
-/** Records a run's status for this page and tells its listeners; never throws. */
+/** Records a run's status for this page and tells its listeners, here and in the site's other tabs; never throws. */
 export function setRunStatus(runId: string, s: RunStatus): void {
+  heard(runId, s);
+  try {
+    channel()?.postMessage({ runId, status: s });
+  } catch {
+    // Another tab learns it on its own next read.
+  }
+}
+
+/** Records and tells this page's listeners only: a status from another tab is not posted again. */
+function heard(runId: string, s: RunStatus): void {
   statuses.set(runId, s);
   tell(runListeners.get(runId) ?? [], s);
   tell(anyListeners, runId, s);
+}
+
+// Run statuses reach the site's other tabs (a leaderboard kept open beside the play tab) over a
+// BroadcastChannel, opened with the first status or listener. A channel's own posts never come back
+// to it, so the tab that set a status hears it once. Where there is no BroadcastChannel (or it throws),
+// statuses stay in their tab.
+const CHANNEL = 'aimver.run-status';
+const STATES = new Set<string>(['queued', 'waiting', 'verified', 'held', 'unverified']);
+let bus: BroadcastChannel | null | undefined;
+
+function channel(): BroadcastChannel | null {
+  if (bus !== undefined) return bus;
+  bus = null;
+  try {
+    if (typeof BroadcastChannel !== 'function') return null;
+    const c = new BroadcastChannel(CHANNEL);
+    c.onmessage = (e: MessageEvent) => {
+      const m: unknown = e.data;
+      if (typeof m !== 'object' || m === null) return;
+      const { runId, status } = m as { runId?: unknown; status?: unknown };
+      const state = typeof status === 'object' && status !== null ? (status as { state?: unknown }).state : undefined;
+      if (typeof runId === 'string' && typeof state === 'string' && STATES.has(state)) heard(runId, status as RunStatus);
+    };
+    // Node's channel would hold the process open; a browser's has no unref.
+    (c as { unref?: () => void }).unref?.();
+    bus = c;
+  } catch {
+    bus = null;
+  }
+  return bus;
 }
 
 /** The last status this page knows for the run, or undefined. */
@@ -81,6 +121,7 @@ export function runStatusOf(runId: string): RunStatus | undefined {
 
 /** `cb` runs on each status of this run, at once with the last one known; returns the unsubscribe. */
 export function onRunStatus(runId: string, cb: (s: RunStatus) => void): () => void {
+  channel();
   let set = runListeners.get(runId);
   if (!set) runListeners.set(runId, (set = new Set()));
   set.add(cb);
@@ -94,6 +135,7 @@ export function onRunStatus(runId: string, cb: (s: RunStatus) => void): () => vo
 
 /** `cb` runs on each status of any run (preflight S14: the home page's ranks refresh on it); returns the unsubscribe. */
 export function onAnyRunStatus(cb: (runId: string, s: RunStatus) => void): () => void {
+  channel();
   anyListeners.add(cb);
   return () => void anyListeners.delete(cb);
 }
