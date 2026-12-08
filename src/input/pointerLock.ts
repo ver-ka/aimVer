@@ -17,14 +17,18 @@ interface PointerEventLike {
 const deltaX = (e: PointerEventLike): number => e.movementX;
 const deltaY = (e: PointerEventLike): number => e.movementY;
 
-/** True when the coalesced list can be trusted: non-empty, and not all-zero while the parent moved. */
-function listUsable(list: PointerEventLike[], parent: PointerEventLike): boolean {
-  if (list.length === 0) return false;
-  if (deltaX(parent) === 0 && deltaY(parent) === 0) return true;
+const anyMoving = (list: PointerEventLike[]): boolean => {
   for (let i = 0; i < list.length; i++) {
     if (deltaX(list[i]) !== 0 || deltaY(list[i]) !== 0) return true;
   }
   return false;
+};
+
+/** True when the coalesced list can be trusted: non-empty, and not all-zero while the parent moved. */
+function listUsable(list: PointerEventLike[], parent: PointerEventLike): boolean {
+  if (list.length === 0) return false;
+  if (deltaX(parent) === 0 && deltaY(parent) === 0) return true;
+  return anyMoving(list);
 }
 
 /** Consecutive zero-movement raw updates, with a moving pointermove seen meanwhile, before falling back to pointermove. */
@@ -33,11 +37,7 @@ export const RAW_ZERO_LIMIT = 8;
 const isMoving = (e: PointerEventLike): boolean => {
   if (deltaX(e) !== 0 || deltaY(e) !== 0) return true;
   const list = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null;
-  if (list === null) return false;
-  for (let i = 0; i < list.length; i++) {
-    if (deltaX(list[i]) !== 0 || deltaY(list[i]) !== 0) return true;
-  }
-  return false;
+  return list !== null && anyMoving(list);
 };
 
 export function createPointerLockInput(now: () => number = () => performance.now()): InputSource {
@@ -73,10 +73,11 @@ export function createPointerLockInput(now: () => number = () => performance.now
   const lockHeld = (): boolean => lockedEl !== null && document.pointerLockElement === lockedEl;
 
   const onMove = (ev: Event): void => {
-    const s = sink; // captured once: the sink may detach itself mid-event
-    if (s === null || !lockHeld()) return;
+    if (!lockHeld()) return;
     const e = ev as unknown as PointerEventLike;
-    if (watching) watchRaw(e);
+    if (watching) watchRaw(e); // with or without a sink, like onWatch
+    const s = sink; // captured once: the sink may detach itself mid-event
+    if (s === null) return;
     const list = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null;
     if (list !== null && listUsable(list, e)) {
       for (let i = 0; i < list.length; i++) emit(s, list[i]);
@@ -267,6 +268,7 @@ export function createPointerLockInput(now: () => number = () => performance.now
       } finally {
         pendingLocks--;
       }
+      if (fellBack) result = { ...result, raw: false }; // the lock's answer, corrected by what the events showed
       if (result.locked) attachPointer();
       else if (pendingLocks === 0 && !lockHeld()) detachPointer(); // refused
       return result;

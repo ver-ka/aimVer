@@ -867,6 +867,41 @@ describe('createPointerLockInput', () => {
       }
     });
 
+    it('a moving raw update proves raw with no sink set', async () => {
+      (window as unknown as Record<string, unknown>).onpointerrawupdate = null;
+      const input = createPointerLockInput();
+      await grant(input);
+      raw(1, 4);
+      move(2, 4);
+      const { log, sink } = recorder();
+      input.setSink(sink);
+      for (let i = 0; i < RAW_ZERO_LIMIT + 2; i++) {
+        move(10 + i, 5);
+        raw(10 + i);
+      }
+      move(99, 7);
+      expect(log).not.toContain('m 99 7 0');
+      expect(input.supportsRaw()).toBe(true);
+      input.dispose();
+    });
+
+    it('lock() reports raw: false once the fallback has fired', async () => {
+      const { input } = await setup();
+      for (let i = 0; i < RAW_ZERO_LIMIT; i++) {
+        move(i, 5);
+        raw(i);
+      }
+      input.unlock();
+      lockEl = null;
+      document.dispatchEvent(new Event('pointerlockchange'));
+      const el = document.createElement('div');
+      stubLock(el, async () => {
+        lockEl = el;
+      });
+      expect(await input.lock(el)).toEqual({ locked: true, raw: false });
+      input.dispose();
+    });
+
     it('counts a zero parent with a moving coalesced list as moving', async () => {
       const { input, log } = await setup();
       for (let i = 0; i < RAW_ZERO_LIMIT + 4; i++) {
