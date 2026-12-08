@@ -5,6 +5,8 @@ import { adoptAvatar } from '../../account/adoptAvatar';
 import { loadBackend } from '../../account/client';
 import { handleError, normaliseHandle } from '../../account/handle';
 import { refreshAccount } from '../components/useAccount';
+import { Button } from '../components/Button';
+import { ERROR_TEXT } from './logic';
 
 type ClaimError = 'taken' | 'invalid' | 'offline' | 'failed';
 
@@ -56,15 +58,16 @@ export function ClaimHandle({ footer }: { footer?: ReactNode }) {
 
   return (
     <form className="ac-card ac-claim" onSubmit={(e) => void claim(e)}>
-      <h1 className="ac-title">handle</h1>
+      <h1 className="ac-title">Choose a handle</h1>
       <div className="ac-field">
         <div className="ac-row">
           <input
             className="ac-input"
             type="text"
-            aria-label="handle"
+            aria-label="Handle"
+            data-player=""
             aria-invalid={error === 'taken' || error === 'invalid'}
-          aria-describedby={error === null ? undefined : errorId}
+            aria-describedby={error === null ? undefined : errorId}
             value={value}
             maxLength={16}
             autoComplete="off"
@@ -76,13 +79,13 @@ export function ClaimHandle({ footer }: { footer?: ReactNode }) {
               setError(null);
             }}
           />
-          <button type="submit" className="ac-btn" disabled={busy}>
-            claim
-          </button>
+          <Button type="submit" kind="primary" disabled={busy}>
+            Claim
+          </Button>
         </div>
         {error !== null && (
           <span className="ac-err" id={errorId} role="alert" data-testid="claim-error">
-            {error}
+            {ERROR_TEXT[error]}
           </span>
         )}
       </div>

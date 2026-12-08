@@ -2,12 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import type { Backend } from '../../account/backend';
-import { BANNERS, CUSTOM_BANNER, bannerAllowed, bannerLabel, type ArtBannerId, type BannerId, type Placement } from '../../account/banners';
+import { BANNERS, CUSTOM_BANNER, bannerAllowed, type ArtBannerId, type BannerId, type Placement } from '../../account/banners';
 import { BANNER_TYPES, type BannerFile } from '../../account/bannerUpload';
 import { loadBackend } from '../../account/client';
 import { Banner } from '../u/parts/Banner';
 import { Failed } from '../u/parts/Failed';
 import { CheckIcon } from '../components/icons';
+import { Button } from '../components/Button';
+import { ERROR_TEXT, bannerName } from './logic';
 
 // The account's banner choice: none, the built-ins, the unlockables (a locked one is shown, labelled
 // `locked`, and cannot be picked), then custom: the player's own image, with `upload` and `remove`.
@@ -23,8 +25,6 @@ import { CheckIcon } from '../components/icons';
 type Read = { state: 'loading' } | { state: 'failed' } | { state: 'ok'; placements: Placement[] };
 type UploadError = 'invalid' | 'too_large' | 'too_fast' | 'offline' | 'failed';
 
-/** An error's label. */
-const ERROR_LABEL: Readonly<Record<UploadError, string>> = { invalid: 'invalid', too_large: 'too large', too_fast: 'too fast', offline: 'offline', failed: 'failed' };
 /** What the file input offers; any other file is still checked by its bytes. */
 const ACCEPT = Object.values(BANNER_TYPES).join(',');
 
@@ -116,7 +116,7 @@ export function BannerPicker({
     const open = b.kind === 'builtin' || (read.state === 'ok' && bannerAllowed(b.id, read.placements));
     // `locked` only once the placements are known to leave it shut.
     const locked = b.kind === 'unlock' && read.state === 'ok' && !open;
-    return <Choice key={b.id} value={b.id} label={bannerLabel(b.id)} checked={value === b.id} pill={locked ? 'locked' : null} disabled={!open} onPick={onPick} />;
+    return <Choice key={b.id} value={b.id} label={bannerName(b.id)} checked={value === b.id} pill={locked ? 'locked' : null} disabled={!open} onPick={onPick} />;
   };
 
   async function chosen(file: File | undefined): Promise<void> {
@@ -135,9 +135,9 @@ export function BannerPicker({
   const has = custom.url !== null;
   return (
     <fieldset className="ac-bns" data-testid="banner-picker">
-      <legend className="dhead">banner</legend>
+      <legend className="dhead">Banner</legend>
       <div className="ac-bn-grid">
-        <Choice value={null} label="none" checked={value === null} onPick={onPick} />
+        <Choice value={null} label="None" checked={value === null} onPick={onPick} />
         {BANNERS.filter((b) => b.kind === 'builtin').map(choice)}
       </div>
       {read.state === 'failed' && <Failed onRetry={retry} testId="banner-unlocks-failed" />}
@@ -147,7 +147,7 @@ export function BannerPicker({
       <div className="ac-bn-own" data-testid="banner-own">
         <Choice
           value={CUSTOM_BANNER}
-          label="custom"
+          label={bannerName(CUSTOM_BANNER)}
           checked={value === CUSTOM_BANNER}
           disabled={!has}
           pill={hidden ? 'hidden' : null}
@@ -163,8 +163,8 @@ export function BannerPicker({
         />
         <div className="ac-bn-acts">
           {/* The file input is the label's: its text is the control's name. */}
-          <label className={custom.busy || hidden ? 'ac-btn ac-file off' : 'ac-btn ac-file'} aria-busy={custom.busy}>
-            upload
+          <label className={custom.busy || hidden ? 'btn ac-file off' : 'btn ac-file'} aria-busy={custom.busy}>
+            Upload
             <input
               ref={fileRef}
               type="file"
@@ -176,13 +176,13 @@ export function BannerPicker({
             />
           </label>
           {has && (
-            <button type="button" className="ac-btn" disabled={custom.busy} onClick={() => void remove()}>
-              remove
-            </button>
+            <Button disabled={custom.busy} onClick={() => void remove()}>
+              Remove
+            </Button>
           )}
           {custom.error !== null && (
             <span className="ac-err" role="alert" data-testid="banner-error">
-              {ERROR_LABEL[custom.error]}
+              {ERROR_TEXT[custom.error]}
             </span>
           )}
         </div>
@@ -224,7 +224,7 @@ function Choice({
       <span className="ac-bn-foot">
         <span className="ac-bn-label">
           {label}
-          {/* The space keeps the radio's name two words: `podium locked`, `custom hidden`. */}
+          {/* The space keeps the radio's name two words: `Podium locked`, `Custom hidden`. */}
           {pill !== null && (
             <>
               {' '}

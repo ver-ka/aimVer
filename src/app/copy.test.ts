@@ -7,7 +7,7 @@ import { CAPITALISED, DRILL_NAME, drillName, FIXED_WORDS, gameLabel, labelCaseOk
 describe('copy', () => {
   it('labels', () => {
     expect(PROVIDER_LABEL).toEqual({ discord: 'Discord', google: 'Google', x: 'X' });
-    expect(PLATFORM_LABEL).toEqual({ x: 'X', twitch: 'Twitch', youtube: 'YouTube', discord: 'Discord', tiktok: 'TikTok', kovaaks: "KovaaK's", website: 'website' });
+    expect(PLATFORM_LABEL).toEqual({ x: 'X', twitch: 'Twitch', youtube: 'YouTube', discord: 'Discord', tiktok: 'TikTok', kovaaks: "KovaaK's", website: 'Website' });
     for (const g of GAMES) expect(PROPER_NOUNS).toContain(g.name);
     expect(PROPER_NOUNS).toContain("KovaaK's");
     expect(PROPER_NOUNS).not.toContain('website');

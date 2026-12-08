@@ -407,8 +407,8 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .rv-stat b { display: block; margin-top: 4px; font-size: 24px; font-weight: 500; color: var(--hi); font-variant-numeric: tabular-nums; }
 .rv-stat .rv-unit { font-size: 13px; }
 .rv-ctl { display: flex; gap: 24px; justify-content: center; align-items: center; }
-.rv-restart, .ac-btn { font: inherit; color: var(--hi); background: var(--bg3); border: 1px solid var(--line); border-radius: 6px; padding: 6px 20px; cursor: pointer; }
-.rv-restart:hover, .ac-btn:hover { border-color: var(--dim); }
+.rv-restart { font: inherit; color: var(--hi); background: var(--bg3); border: 1px solid var(--line); border-radius: 6px; padding: 6px 20px; cursor: pointer; }
+.rv-restart:hover { border-color: var(--dim); }
 .rv-main.rv-compact { grid-template-columns: 232px minmax(0, 1fr) 260px; height: 260px; }
 .rv-main.rv-compact.rv-nomap { grid-template-columns: 232px minmax(0, 1fr); }
 .pr-top { display: grid; grid-template-columns: 232px minmax(0, 1fr); gap: 48px; align-items: start; }
@@ -765,15 +765,13 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .ac-title { margin: 0; font-size: 28px; font-weight: 500; color: var(--hi); }
 .ac-dim { color: var(--dim); }
 .ac-err { color: var(--red); }
-/* .ac-btn takes the result view's button (.rv-restart), .ac-input the importer's input; here only what differs */
-.ac-btn { display: inline-block; padding: 7px 20px; text-decoration: none; }
-.ac-btn:disabled { opacity: 0.5; cursor: default; }
-.ac-out { justify-self: center; font: inherit; color: var(--dim); background: none; border: 0; padding: 2px 4px; cursor: pointer; }
+/* buttons are the shared .btn; .ac-input takes the importer's input, here only what differs */
+.ac-out { justify-self: center; display: inline-flex; align-items: center; gap: 6px; font: inherit; color: var(--dim); background: none; border: 0; padding: 2px 4px; cursor: pointer; }
 .ac-out:hover { color: var(--fg); }
 .ac-out:disabled { opacity: 0.5; cursor: default; }
-.ac-btn:disabled:hover { border-color: var(--line); }
 .ac-providers { display: grid; gap: 10px; }
 .ac-provider { display: flex; align-items: center; gap: 14px; padding: 9px 16px; text-align: left; }
+.ac-provider > svg { margin-right: 0; }
 .ac-provider .pf-glyph { color: var(--fg); }
 .ac-provider:hover .pf-glyph { color: var(--hi); }
 .ac-claim { justify-items: stretch; }
@@ -836,13 +834,10 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .ac-file.btn:hover { border-color: var(--dim); color: var(--hi); }
 .ac-file.btn.off:hover { border-color: var(--line); color: var(--fg); }
 .ac-save { display: flex; align-items: center; gap: 16px; margin-top: 10px; padding-top: 18px; border-top: 1px solid var(--line); }
-/* with changes to save, save (or retry) is the page's one primary: the blue ink and edge, as the finder's */
-.ac-save > .ac-btn:enabled { color: var(--blue); border-color: var(--blue); }
-.ac-save > .ac-btn:enabled:hover { background: color-mix(in srgb, var(--blue) 12%, var(--bg3)); }
 .ac-acts { justify-self: stretch; max-width: 720px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; padding: 0 20px; }
 .ac-act { display: flex; align-items: center; gap: 10px; }
-.ac-out { margin-left: auto; }
-.ac-danger { color: var(--red); }
+.ac-end { margin-left: auto; }
+.ac-danger, .btn.ac-danger:enabled:hover { color: var(--red); }
 .ac-danger.on { color: var(--bg); background: var(--red); border-color: var(--red); }
 .ac-danger.on:hover { border-color: var(--hi); }
 
@@ -858,7 +853,6 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
   .ac-c { grid-area: c; }
   .ac-a { grid-area: a; justify-content: flex-end; }
   .ac-acts { padding: 0; gap: 10px; }
-  .ac-acts .ac-btn { padding: 7px 14px; }
   .ac-bn-own { grid-template-columns: minmax(0, 1fr); }
   .ac-bn-acts { padding: 0 6px; }
 }

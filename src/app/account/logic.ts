@@ -1,9 +1,10 @@
 import { COUNTRY_CODES } from '../../account/countries';
 import { HANDLE_RE, normaliseHandle } from '../../account/handle';
-import type { BannerId } from '../../account/banners';
+import { CUSTOM_BANNER, bannerDef, type BannerId } from '../../account/banners';
 import { utcDay } from '../../account/periods';
 import { cleanBio, type OwnProfile, type ProfilePatch } from '../../account/profile';
 import { PLATFORMS, parseSocial, type Platform, type Socials } from '../../account/socials';
+import { drillName } from '../copy';
 
 /** sessionStorage key: the path sign in started from, for the callback to return to. */
 export const RETURN_KEY = 'aimver.returnTo';
@@ -84,4 +85,27 @@ export function patchOf(form: EditorForm, p: OwnProfile): { ok: true; patch: Pro
 /** The export's download name: `aimver-<handle>-<yyyy-mm-dd>.json`, the day in UTC. */
 export function exportFileName(handle: string, now: Date): string {
   return `aimver-${handle}-${utcDay(now.getTime())}.json`;
+}
+
+/** Every error the account's screens can show. */
+export type AccountError = 'invalid' | 'taken' | 'cooldown' | 'too_large' | 'too_fast' | 'offline' | 'failed';
+
+/** What each error reads as: a short label in sentence case. */
+export const ERROR_TEXT: Readonly<Record<AccountError, string>> = {
+  invalid: 'Invalid',
+  taken: 'Taken',
+  cooldown: 'Too soon',
+  too_large: 'Too large',
+  too_fast: 'Too fast',
+  offline: 'Offline',
+  failed: 'Failed',
+};
+
+/** A banner's name as the picker shows it: `Grid`, `Top 10`, `#1 Gridshot`, `Custom`. */
+export function bannerName(id: BannerId): string {
+  if (id === CUSTOM_BANNER) return 'Custom';
+  const u = bannerDef(id).unlock;
+  if (u?.kind === 'top10') return 'Top 10';
+  if (u?.kind === 'first' && u.drill !== undefined) return `#1 ${drillName(u.drill)}`;
+  return id.charAt(0).toUpperCase() + id.slice(1);
 }

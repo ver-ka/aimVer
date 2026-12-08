@@ -584,10 +584,10 @@ test.describe('profile', () => {
   test('a renamed handle', async ({ page }) => {
     await useFake(page, asPlayer(fixture(), 'demo'));
     await page.goto('/account');
-    const handle = page.getByTestId('account').getByRole('textbox', { name: 'handle', exact: true });
+    const handle = page.getByTestId('account').getByRole('textbox', { name: 'Handle', exact: true });
     await expect(handle).toBeEnabled();
     await handle.fill('demo_two');
-    await page.getByTestId('account').getByRole('button', { name: 'save' }).click();
+    await page.getByTestId('account').getByRole('button', { name: 'Save', exact: true }).click();
     await expect(nav(page).getByRole('link', { name: 'demo_two' })).toHaveAttribute('href', '/u/demo_two');
     await page.goto('/u/demo');
     await expect(profile(page).getByRole('heading')).toHaveText('Not found');

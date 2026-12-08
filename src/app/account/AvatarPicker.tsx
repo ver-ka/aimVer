@@ -4,6 +4,8 @@ import { useRef, useState, type ReactElement } from 'react';
 import { loadBackend } from '../../account/client';
 import { Avatar } from '../components/Avatar';
 import { refreshAccount } from '../components/useAccount';
+import { Button } from '../components/Button';
+import { ERROR_TEXT } from './logic';
 
 // The account's avatar: the picture, `upload` for the player's own (cropped to its centre square and
 // re-encoded at 256 × 256 here, so a phone photo loses its metadata and location; the server checks it
@@ -14,7 +16,6 @@ import { refreshAccount } from '../components/useAccount';
 // header show it. Styles: `.ac-av*` in ui.css.
 
 type UploadError = 'invalid' | 'too_large' | 'too_fast' | 'offline' | 'failed';
-const ERROR_LABEL: Readonly<Record<UploadError, string>> = { invalid: 'invalid', too_large: 'too large', too_fast: 'too fast', offline: 'offline', failed: 'failed' };
 /** What the file input offers; any other file is still checked by its bytes. */
 const ACCEPT = 'image/png,image/jpeg,image/webp';
 
@@ -63,19 +64,17 @@ export function AvatarPicker({
 
   return (
     <fieldset className="ac-bns ac-av" data-testid="avatar-picker">
-      <legend className="dhead">avatar</legend>
+      <legend className="dhead">Avatar</legend>
       <div className="ac-av-row">
         <Avatar handle={handle} url={url} size={64} />
         <div className="ac-bn-acts ac-av-acts">
           {/* The file input is the label's: its text is the control's name. */}
           <label className={busy || hidden ? 'btn ac-file off' : 'btn ac-file'} aria-busy={busy}>
-            upload
+            Upload
             <input ref={fileRef} type="file" className="ac-file-in" accept={ACCEPT} disabled={busy || hidden} data-testid="avatar-file" onChange={(e) => chosen(e.target.files?.[0])} />
           </label>
           {custom && (
-            <button
-              type="button"
-              className="btn"
+            <Button
               disabled={busy}
               data-testid="avatar-reset"
               onClick={() =>
@@ -85,18 +84,18 @@ export function AvatarPicker({
                 })
               }
             >
-              remove
-            </button>
+              Remove
+            </Button>
           )}
           {/* `hidden` is a state the page loads in: shown, not announced on every load; an action's error is announced. */}
           {hidden ? (
             <span className="ac-err" data-testid="avatar-error">
-              hidden
+              Hidden
             </span>
           ) : (
             error !== null && (
               <span className="ac-err" role="alert" data-testid="avatar-error">
-                {ERROR_LABEL[error]}
+                {ERROR_TEXT[error]}
               </span>
             )
           )}

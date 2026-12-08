@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { PROVIDERS, type Provider } from '../../account/backend';
 import { loadBackend } from '../../account/client';
 import { PROVIDER_LABEL } from '../copy';
+import { Button } from '../components/Button';
 import { ProviderGlyph } from '../u/parts/icons';
 import { RETURN_KEY, safeReturnTo } from './logic';
 
@@ -38,19 +39,18 @@ export function SignIn() {
 
   return (
     <div className="ac-card">
-      <h1 className="ac-title">sign in</h1>
+      <h1 className="ac-title">Sign in</h1>
       <div className="ac-field">
         <div className="ac-providers">
           {PROVIDERS.map((p) => (
-            <button key={p} type="button" className="ac-btn ac-provider" disabled={busy} onClick={() => void signIn(p)}>
-              <ProviderGlyph provider={p} />
-              {PROVIDER_LABEL[p]}
-            </button>
+            <Button key={p} className="ac-provider" icon={<ProviderGlyph provider={p} />} disabled={busy} onClick={() => void signIn(p)}>
+              Sign in with {PROVIDER_LABEL[p]}
+            </Button>
           ))}
         </div>
         {failed && (
           <span className="ac-err" role="alert">
-            failed
+            Failed
           </span>
         )}
       </div>

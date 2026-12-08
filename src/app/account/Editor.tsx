@@ -10,11 +10,12 @@ import { PLATFORMS } from '../../account/socials';
 import { emitLocal } from '../../sync/hooks';
 import { PLATFORM_LABEL } from '../copy';
 import { SocialGlyph } from '../u/parts/icons';
-import { SignOutIcon } from '../components/icons';
+import { DeleteIcon, SignOutIcon } from '../components/icons';
+import { Button } from '../components/Button';
 import { refreshAccount, signOut } from '../components/useAccount';
 import { AvatarPicker } from './AvatarPicker';
 import { BannerPicker } from './BannerPicker';
-import { exportFileName, formOf, patchOf, type EditorField, type EditorForm } from './logic';
+import { ERROR_TEXT, exportFileName, formOf, patchOf, type EditorField, type EditorForm } from './logic';
 import { DASH } from '../components/dash';
 
 type FieldError = { field: EditorField; error: 'invalid' | 'taken' | 'cooldown' };
@@ -117,19 +118,20 @@ function ProfileForm({ profile, onEdit }: { profile: OwnProfile; onEdit: () => v
     const e = errorOf(field);
     return e === null ? null : (
       <span className="ac-err" id={errId(field)} role="alert" data-testid={`${field}-error`}>
-        {e}
+        {ERROR_TEXT[e]}
       </span>
     );
   };
-  const text = { type: 'text', className: 'ac-input', autoComplete: 'off', autoCapitalize: 'none', spellCheck: false } as const;
+  // What the player types is their own text: marked, so the copy rule leaves it be.
+  const text = { type: 'text', className: 'ac-input', autoComplete: 'off', autoCapitalize: 'none', spellCheck: false, 'data-player': '' } as const;
 
   return (
     <form className="panel ac-form" onSubmit={(e) => void save(e)} noValidate>
-      <Row label="handle" htmlFor={`${id}-handle`} aux={err('handle') ?? (locked && <span className="ac-dim" id={untilId} data-testid="handle-until">until <span className="ac-fig">{utcDay(allowedAt)}</span></span>)}>
+      <Row label="Handle" htmlFor={`${id}-handle`} aux={err('handle') ?? (locked && <span className="ac-dim" id={untilId} data-testid="handle-until">Locked until <span className="ac-fig">{utcDay(allowedAt)}</span></span>)}>
         <input {...text} {...inputProps('handle')} value={form.handle} maxLength={16} disabled={locked} onChange={(e) => edit({ handle: lower(e.target.value) })} />
       </Row>
       <Row
-        label="bio"
+        label="Bio"
         htmlFor={`${id}-bio`}
         aux={
           err('bio') ?? (
@@ -142,7 +144,7 @@ function ProfileForm({ profile, onEdit }: { profile: OwnProfile; onEdit: () => v
         <input {...text} {...inputProps('bio')} value={form.bio} onChange={(e) => edit({ bio: capBio(e.target.value) })} />
       </Row>
       <Row
-        label="country"
+        label="Country"
         htmlFor={`${id}-country`}
         aux={
           err('country') ??
@@ -164,7 +166,7 @@ function ProfileForm({ profile, onEdit }: { profile: OwnProfile; onEdit: () => v
       </Row>
 
       <fieldset className="ac-set">
-        <legend className="dhead">socials</legend>
+        <legend className="dhead">Socials</legend>
         {PLATFORMS.map((p) => (
           <Row key={p} label={PLATFORM_LABEL[p]} glyph={<SocialGlyph platform={p} />} htmlFor={`${id}-${p}`} aux={err(p)}>
             <input {...text} {...inputProps(p)} value={form.socials[p]} onChange={(e) => edit({ socials: { ...form.socials, [p]: e.target.value } })} />
@@ -173,12 +175,12 @@ function ProfileForm({ profile, onEdit }: { profile: OwnProfile; onEdit: () => v
       </fieldset>
 
       <fieldset className="ac-set">
-        <legend className="dhead">cards</legend>
-        <Row label="setup">
-          <OnOff label="setup" value={form.showSetup} onPick={(v) => edit({ showSetup: v })} />
+        <legend className="dhead">Show on profile</legend>
+        <Row label="Setup">
+          <OnOff label="Setup" value={form.showSetup} onPick={(v) => edit({ showSetup: v })} />
         </Row>
-        <Row label="finder">
-          <OnOff label="finder" value={form.showFinder} onPick={(v) => edit({ showFinder: v })} />
+        <Row label="Finder">
+          <OnOff label="Finder" value={form.showFinder} onPick={(v) => edit({ showFinder: v })} />
         </Row>
       </fieldset>
 
@@ -187,17 +189,17 @@ function ProfileForm({ profile, onEdit }: { profile: OwnProfile; onEdit: () => v
       <BannerPicker userId={profile.id} value={form.banner} onPick={(v) => edit({ banner: v })} upload={profile.bannerUpload} hidden={profile.bannerHidden} />
 
       <div className="ac-save">
-        <button type="submit" className="ac-btn" disabled={busy || !dirty}>
-          {saveError === 'offline' || saveError === 'failed' ? 'retry' : 'save'}
-        </button>
+        <Button type="submit" kind="primary" disabled={busy || !dirty}>
+          {saveError === 'offline' || saveError === 'failed' ? 'Retry' : 'Save'}
+        </Button>
         {saveError !== null ? (
           <span className="ac-err" role="alert" data-testid="save-error">
-            {saveError}
+            {ERROR_TEXT[saveError]}
           </span>
         ) : (
           saved && (
             <span className="ac-dim" role="status" data-testid="saved">
-              saved
+              Saved
             </span>
           )
         )}
@@ -229,7 +231,7 @@ function OnOff({ label, value, onPick }: { label: string; value: boolean; onPick
     <div className="seg" role="group" aria-label={label}>
       {([true, false] as const).map((v) => (
         <button key={String(v)} type="button" aria-pressed={v === value} onClick={() => onPick(v)}>
-          {v ? 'on' : 'off'}
+          {v ? 'On' : 'Off'}
         </button>
       ))}
     </div>
@@ -248,6 +250,8 @@ function Actions({ profile, armed, setArmed }: { profile: OwnProfile; armed: boo
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<CallError | null>(null);
   const [ready, setReady] = useState(false);
+  /** `delete`'s width when it was pressed: `cancel` takes at least that, so it covers where `delete` was. */
+  const [armWidth, setArmWidth] = useState<number | undefined>(undefined);
   // Once deleteAccount answers ok this stays true: the account is gone, whatever signing out does.
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<CallError | null>(null);
@@ -286,6 +290,7 @@ function Actions({ profile, armed, setArmed }: { profile: OwnProfile; armed: boo
   }, [armed, setArmed]);
 
   function arm(): void {
+    setArmWidth(deleteRef.current?.offsetWidth);
     setReady(false);
     setDeleteError(null);
     setArmed(true);
@@ -349,19 +354,19 @@ function Actions({ profile, armed, setArmed }: { profile: OwnProfile; armed: boo
   return (
     <div className="ac-acts">
       <div className="ac-act">
-        <button type="button" className="ac-btn" disabled={exporting || deleting} onClick={() => void download()}>
-          export
-        </button>
+        <Button disabled={exporting || deleting} onClick={() => void download()}>
+          Export data
+        </Button>
         {exportError !== null && (
           <span className="ac-err" role="alert" data-testid="export-error">
-            {exportError}
+            {ERROR_TEXT[exportError]}
           </span>
         )}
       </div>
       <div
         className="ac-act"
         role="group"
-        aria-label="delete"
+        aria-label="Delete account"
         ref={groupRef}
         onPointerDown={() => {
           pressing.current = true;
@@ -383,28 +388,27 @@ function Actions({ profile, armed, setArmed }: { profile: OwnProfile; armed: boo
         {armed ? (
           <>
             {/* `cancel` takes the place of `delete`, so a second click of a double click lands on it. */}
-            <button type="button" className="ac-btn" ref={cancelRef} disabled={deleting} onClick={disarm}>
-              cancel
-            </button>
-            <button type="button" className="ac-btn ac-danger on" disabled={deleting || !ready} onClick={() => void remove()}>
-              confirm
-            </button>
+            <Button ref={cancelRef} style={{ minWidth: armWidth }} disabled={deleting} onClick={disarm}>
+              Cancel
+            </Button>
+            <Button className="ac-danger on" disabled={deleting || !ready} onClick={() => void remove()}>
+              Confirm
+            </Button>
           </>
         ) : (
-          <button type="button" className="ac-btn ac-danger" ref={deleteRef} disabled={deleting} onClick={arm}>
-            delete
-          </button>
+          <Button className="ac-danger" ref={deleteRef} icon={<DeleteIcon size={14} />} disabled={deleting} onClick={arm}>
+            Delete account
+          </Button>
         )}
         {deleteError !== null && (
           <span className="ac-err" role="alert" data-testid="delete-error">
-            {deleteError}
+            {ERROR_TEXT[deleteError]}
           </span>
         )}
       </div>
-      <button type="button" className="ac-btn ac-out" disabled={deleting} onClick={() => void signOut()}>
-        <SignOutIcon size={14} />
-        sign out
-      </button>
+      <Button className="ac-end" icon={<SignOutIcon size={14} />} disabled={deleting} onClick={() => void signOut()}>
+        Sign out
+      </Button>
     </div>
   );
 }

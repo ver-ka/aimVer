@@ -57,8 +57,8 @@ async function claim(page: Page, serve: Serve): Promise<{ copied: Promise<void> 
   const id = PROVIDER_USERS.discord;
   await seedFake(page, { session: id, users: [{ id, avatarUrl: PROVIDER }] });
   await page.goto('/account');
-  await page.getByTestId('account').getByRole('textbox', { name: 'handle' }).fill('player');
-  await page.getByTestId('account').getByRole('button', { name: 'claim' }).click();
+  await page.getByTestId('account').getByRole('textbox', { name: 'Handle', exact: true }).fill('player');
+  await page.getByTestId('account').getByRole('button', { name: 'Claim', exact: true }).click();
   await expect(picker(page)).toBeVisible();
   return route;
 }
@@ -76,7 +76,7 @@ const storedAvatar = async (page: Page) => (await fakeState(page)).profiles[0]?.
  */
 async function uploadGoesThrough(page: Page): Promise<void> {
   await upload(page);
-  await expect(picker(page).getByTestId('avatar-reset')).toHaveText('remove');
+  await expect(picker(page).getByTestId('avatar-reset')).toHaveText('Remove');
   await expect(picker(page).getByTestId('avatar-error')).toHaveCount(0);
   expect(await storedAvatar(page)).toMatch(new RegExp(`^${FAKE_STORAGE_ORIGIN}/`));
 }
@@ -85,15 +85,17 @@ test('upload a picture: it shows in the editor, the header and the navbar', asyn
   await setUp(page);
   await expect(navImg(page)).toHaveAttribute('src', NAV_SRC);
   await expect(picker(page).getByTestId('avatar-reset')).toHaveCount(0);
+  await expect(picker(page).locator('legend')).toHaveText('Avatar');
+  await expect(picker(page).getByLabel('Upload', { exact: true })).toHaveAttribute('type', 'file');
 
   await upload(page);
   for (const img of [picker(page).locator('img.av'), headerImg(page), navImg(page)]) {
     await expect(img).toHaveAttribute('src', /^data:image\//);
   }
   await expect.poll(() => navImg(page).evaluate((el) => [(el as HTMLImageElement).naturalWidth, (el as HTMLImageElement).naturalHeight])).toEqual([256, 256]);
-  await expect(picker(page).getByTestId('avatar-reset')).toHaveText('remove');
+  await expect(picker(page).getByTestId('avatar-reset')).toHaveText('Remove');
   await expect(picker(page).getByTestId('avatar-error')).toHaveCount(0);
-  await noSentences(page, 'avatar-picker');
+  await noSentences(page, 'avatar-picker', [], { strict: true });
 });
 
 test('remove clears the picture', async ({ page }) => {
@@ -102,14 +104,14 @@ test('remove clears the picture', async ({ page }) => {
   await expect(navImg(page)).toHaveAttribute('src', /^data:image\//);
   // The slot is held for 30 s after an upload: the removal waits it out on the fake's clock.
   await page.evaluate(() => (window as unknown as { __aimverFake: { advance(ms: number): void } }).__aimverFake.advance(31_000));
-  await expect(picker(page).getByTestId('avatar-reset')).toHaveText('remove');
+  await expect(picker(page).getByTestId('avatar-reset')).toHaveText('Remove');
   await picker(page).getByTestId('avatar-reset').click();
   await expect(picker(page).getByTestId('avatar-reset')).toHaveCount(0);
   expect(await storedAvatar(page)).toBeNull();
   // The provider's picture is not put back: the handle's disc shows.
   await expect(navImg(page)).toHaveCount(0);
   await expect(headerImg(page)).toHaveCount(0);
-  await noSentences(page, 'avatar-picker');
+  await noSentences(page, 'avatar-picker', [], { strict: true });
 });
 
 test('too fast and too large', async ({ page }) => {
@@ -117,30 +119,30 @@ test('too fast and too large', async ({ page }) => {
   await upload(page);
   await expect(picker(page).getByTestId('avatar-reset')).toBeVisible();
   await upload(page);
-  await expect(picker(page).getByTestId('avatar-error')).toHaveText('too fast');
+  await expect(picker(page).getByTestId('avatar-error')).toHaveText('Too fast');
   // an action's error is announced
   await expect(picker(page).getByTestId('avatar-error')).toHaveAttribute('role', 'alert');
   await picker(page).getByTestId('avatar-file').setInputFiles({ name: 'big.png', mimeType: 'image/png', buffer: Buffer.alloc(9 * 1024 * 1024) });
-  await expect(picker(page).getByTestId('avatar-error')).toHaveText('too large');
-  await noSentences(page, 'avatar-picker');
+  await expect(picker(page).getByTestId('avatar-error')).toHaveText('Too large');
+  await noSentences(page, 'avatar-picker', [], { strict: true });
 });
 
 test('hidden', async ({ page }) => {
   await setUp(page, { avatarHidden: true });
-  await expect(picker(page).getByTestId('avatar-error')).toHaveText('hidden');
+  await expect(picker(page).getByTestId('avatar-error')).toHaveText('Hidden');
   // a state the page loads in, not an action's error: shown, never announced on every load
   await expect(picker(page).getByTestId('avatar-error')).not.toHaveAttribute('role');
   await expect(picker(page).getByRole('alert')).toHaveCount(0);
   await expect(picker(page).getByTestId('avatar-file')).toBeDisabled();
-  await noSentences(page, 'avatar-picker');
+  await noSentences(page, 'avatar-picker', [], { strict: true });
 });
 
 test('claiming a handle copies the provider picture into storage', async ({ page }) => {
   await claim(page, SERVED);
   await expect.poll(() => storedAvatar(page)).toMatch(new RegExp(`^${FAKE_STORAGE_ORIGIN}/`));
   await expect(navImg(page)).toHaveAttribute('src', /^data:image\//);
-  await expect(picker(page).getByTestId('avatar-reset')).toHaveText('remove');
-  await noSentences(page, 'avatar-picker');
+  await expect(picker(page).getByTestId('avatar-reset')).toHaveText('Remove');
+  await noSentences(page, 'avatar-picker', [], { strict: true });
 });
 
 test('a claim whose provider picture will not load has no picture', async ({ page }) => {
@@ -155,7 +157,7 @@ test('a profile still holding a provider URL is copied on load', async ({ page }
   await setUp(page, {}, SERVED);
   await expect.poll(() => storedAvatar(page)).toMatch(new RegExp(`^${FAKE_STORAGE_ORIGIN}/`));
   await expect(navImg(page)).toHaveAttribute('src', /^data:image\//);
-  await expect(picker(page).getByTestId('avatar-reset')).toHaveText('remove');
+  await expect(picker(page).getByTestId('avatar-reset')).toHaveText('Remove');
 });
 
 test('a provider picture that is gone is cleared on load', async ({ page }) => {

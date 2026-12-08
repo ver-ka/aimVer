@@ -20,7 +20,7 @@ export const PLATFORM_LABEL: Readonly<Record<Platform, string>> = {
   discord: 'Discord',
   tiktok: 'TikTok',
   kovaaks: "KovaaK's",
-  website: 'website',
+  website: 'Website',
 };
 
 /** Every name a label may capitalize, longest first (so `Counter-Strike 2` goes before any name inside it). */

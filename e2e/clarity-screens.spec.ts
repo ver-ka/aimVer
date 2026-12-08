@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { readyBoard, readyCustomList, readyEditor, readyPlaylistResult, readyProfile, readyResult, readyRunPage, readySeasons } from './clarity-play';
+import { readyAccountEditor, readyBoard, readyClaim, readySignIn, readyCustomList, readyEditor, readyPlaylistResult, readyProfile, readyResult, readyRunPage, readySeasons } from './clarity-play';
 import { BUILTIN_PRESETS } from '../src/preset';
 import { openHistory, playlistWithLogs, seedHistory, summary } from './history-seed';
 import { SHEET_THEMES, withStart, withTheme, withoutDevIndicator } from './helpers';
@@ -193,6 +193,10 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
   { name: 'board', path: '/leaderboards/gridshot/30', ready: readyBoard, selector: 'html' },
   { name: 'profile', path: '/u/demo', ready: readyProfile, selector: 'html' },
   { name: 'seasons', path: '/leaderboards/seasons', ready: readySeasons, selector: 'html' },
+  // sign in, the handle claim (after a taken one) and the account's editor, over the fake
+  { name: 'sign-in', path: '/account', ready: readySignIn, selector: 'html' },
+  { name: 'claim', path: '/account', ready: readyClaim, selector: 'html' },
+  { name: 'account-editor', path: '/account', ready: readyAccountEditor, selector: 'html' },
 ];
 
 // One test per theme and screen, each from a fresh page.

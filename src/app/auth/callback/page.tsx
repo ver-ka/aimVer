@@ -1,11 +1,11 @@
 'use client';
 
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { RETURN_KEY, safeReturnTo } from '../../account/logic';
 import { getAccount, refreshAccount } from '../../components/useAccount';
 import { DASH } from '../../components/dash';
+import { ButtonLink } from '../../components/Button';
 
 /** How long the provider's redirect may take to become a session. */
 const WAIT_MS = 10_000;
@@ -63,10 +63,10 @@ export default function AuthCallback() {
     <main className="page ac" data-testid="callback">
       {failed ? (
         <>
-          <h1 className="ac-title">failed</h1>
-          <Link href="/account" className="ac-btn">
-            retry
-          </Link>
+          <h1 className="ac-title">Sign in failed</h1>
+          <ButtonLink href="/account" kind="primary">
+            Retry
+          </ButtonLink>
         </>
       ) : (
         <span className="ac-dim">{DASH}</span>

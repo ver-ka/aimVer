@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { OwnProfile } from '../../account/profile';
-import { exportFileName, formOf, patchOf, safeReturnTo, type EditorForm } from './logic';
+import { BANNERS, CUSTOM_BANNER } from '../../account/banners';
+import { labelCaseOk, startsCapital } from '../copy';
+import { ERROR_TEXT, bannerName, exportFileName, formOf, patchOf, safeReturnTo, type EditorForm } from './logic';
 
 describe('safeReturnTo', () => {
   it('keeps a path on this site', () => {
@@ -137,5 +139,41 @@ describe('exportFileName', () => {
   it('is the handle and the UTC day', () => {
     expect(exportFileName('demo', new Date('2026-12-04T10:00:00Z'))).toBe('aimver-demo-2026-12-04.json');
     expect(exportFileName('demo', new Date('2026-12-04T23:30:00-05:00'))).toBe('aimver-demo-2026-12-05.json');
+  });
+});
+
+describe('the words the account shows', () => {
+  it('errors are sentence case', () => {
+    expect(ERROR_TEXT).toEqual({ invalid: 'Invalid', taken: 'Taken', cooldown: 'Too soon', too_large: 'Too large', too_fast: 'Too fast', offline: 'Offline', failed: 'Failed' });
+  });
+
+  it('banner names: a capital first, drill names as names', () => {
+    expect(BANNERS.map((b) => bannerName(b.id))).toEqual([
+      'Grid',
+      'Flick',
+      'Scope',
+      'Trace',
+      'Swarm',
+      'Dusk',
+      'Contour',
+      'Pulse',
+      'Mosaic',
+      'Aurora',
+      'Podium',
+      'Top 10',
+      '#1 Gridshot',
+      '#1 Flicks',
+      '#1 Precision',
+      '#1 Tracking',
+      '#1 Clusters',
+    ]);
+    expect(bannerName(CUSTOM_BANNER)).toBe('Custom');
+  });
+
+  it('every one passes the case rule and starts as a label should', () => {
+    for (const t of [...Object.values(ERROR_TEXT), ...BANNERS.map((b) => bannerName(b.id)), bannerName(CUSTOM_BANNER)]) {
+      expect(labelCaseOk(t), t).toBe(true);
+      expect(startsCapital(t), t).toBe(true);
+    }
   });
 });

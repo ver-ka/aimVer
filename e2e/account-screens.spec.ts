@@ -49,15 +49,15 @@ test('sign in and the handle claim', async ({ page }) => {
   await useFake(page, base());
   await open(page, '/account');
   const account = page.getByTestId('account');
-  await expect(account.getByRole('button', { name: 'Discord' })).toBeVisible();
+  await expect(account.getByRole('button', { name: 'Sign in with Discord', exact: true })).toBeVisible();
   await shoot(page, 'sign-in');
-  await account.getByRole('button', { name: 'Discord' }).click();
-  const input = account.getByRole('textbox', { name: 'handle' });
+  await account.getByRole('button', { name: 'Sign in with Discord', exact: true }).click();
+  const input = account.getByRole('textbox', { name: 'Handle', exact: true });
   await expect(input).toBeVisible();
   await shoot(page, 'claim');
   await input.fill('demo');
-  await account.getByRole('button', { name: 'claim' }).click();
-  await expect(page.getByTestId('claim-error')).toHaveText('taken');
+  await account.getByRole('button', { name: 'Claim', exact: true }).click();
+  await expect(page.getByTestId('claim-error')).toHaveText('Taken');
   await shoot(page, 'claim-taken');
 });
 
@@ -74,13 +74,13 @@ test('the account page', async ({ page }) => {
   await open(page, '/account');
   await expect(page.getByTestId('handle-until')).toBeVisible();
   await shoot(page, 'account');
-  await page.getByTestId('account').getByRole('textbox', { name: 'website', exact: true }).fill('http://a.b');
-  await page.getByTestId('account').getByRole('button', { name: 'save' }).click();
+  await page.getByTestId('account').getByRole('textbox', { name: 'Website', exact: true }).fill('http://a.b');
+  await page.getByTestId('account').getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByTestId('website-error')).toBeVisible();
   await shoot(page, 'account-invalid');
   await page.evaluate(() => window.__aimverFake!.set({ offline: true }));
   await page.reload();
-  await expect(page.getByTestId('account').getByRole('button', { name: 'retry' })).toBeVisible();
+  await expect(page.getByTestId('account').getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
   await shoot(page, 'account-offline');
 });
 
@@ -182,7 +182,7 @@ test('home', async ({ page }) => {
   await shoot(page, 'home-ranks');
   await page.evaluate(() => window.__aimverFake!.set({ session: null }));
   await open(page, '/');
-  await expect(page.locator('nav').getByRole('link', { name: 'sign in' })).toBeVisible();
+  await expect(page.locator('nav').getByRole('link', { name: 'Sign in', exact: true })).toBeVisible();
   await shoot(page, 'home-signed-out');
 });
 

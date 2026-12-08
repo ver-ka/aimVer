@@ -4,7 +4,7 @@ import { FIXTURE_NOW, fixtureState } from '../src/account/fake/fixtures';
 import { BUILTIN_PRESETS, defaultStep } from '../src/preset';
 import { newPreset } from '../src/app/custom/logic';
 import { resolveParams, type RunConfig } from '../src/sim';
-import { SEASONS_NOW, asPlayer, useFake as fakeBackend, withJanuaryRuns, withLoggedRun } from './account';
+import { SEASONS_NOW, asPlayer, signedIn, useFake as fakeBackend, withJanuaryRuns, withLoggedRun } from './account';
 import { CLICK_TO_START, firstShotWhenWaiting, firstStepHits, pastLockGuard, playScript, withStart } from './helpers';
 import { K, microEvs, scriptFor } from './scripts';
 
@@ -131,4 +131,35 @@ export async function readyProfile(page: Page): Promise<void> {
   await expect(page.getByTestId('profile-socials')).toBeVisible();
   await expect(page.getByTestId('recent-row').first()).toBeVisible();
   await expect(page.getByTestId('hist-legend')).toBeVisible();
+}
+
+/** /account over `state`, set again once the fake is up (it keeps the first state a page stored). */
+async function openAccount(page: Page, state: Partial<FakeState>): Promise<void> {
+  await fakeBackend(page, state);
+  await page.goto('/account');
+  await page.waitForFunction(() => window.__aimverFake !== undefined);
+  await page.evaluate((s) => window.__aimverFake!.set(s), state);
+  await page.reload();
+}
+
+/** Signed out: the providers. */
+export async function readySignIn(page: Page): Promise<void> {
+  await openAccount(page, { session: null });
+  await expect(page.getByTestId('account').getByRole('button', { name: 'Sign in with Discord', exact: true })).toBeVisible();
+}
+
+/** Signed in with no handle yet: the claim, after a taken one. */
+export async function readyClaim(page: Page): Promise<void> {
+  await openAccount(page, { ...signedIn('player'), profiles: [] });
+  const account = page.getByTestId('account');
+  await account.getByRole('textbox', { name: 'Handle', exact: true }).fill('admin');
+  await account.getByRole('button', { name: 'Claim', exact: true }).click();
+  await expect(page.getByTestId('claim-error')).toBeVisible();
+}
+
+/** The account's editor, filled, with the unlockable banners read (all locked for this player). */
+export async function readyAccountEditor(page: Page): Promise<void> {
+  await openAccount(page, signedIn('player', { bio: 'GG EZ', country: 'se', socials: { x: 'VexAim', twitch: 'player', website: 'https://demo.gg/' } }));
+  await expect(page.getByTestId('account').getByRole('textbox', { name: 'Bio', exact: true })).toHaveValue('GG EZ');
+  await expect(page.getByTestId('banner-unlocks').getByText('locked').first()).toBeVisible();
 }

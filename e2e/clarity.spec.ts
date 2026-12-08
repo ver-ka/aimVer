@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { readyBoard, readyCustomList, readyEditor, readyPlaylistResult, readyProfile, readyResult, readyRunPage, readySeasons } from './clarity-play';
+import { readyAccountEditor, readyBoard, readyClaim, readySignIn, readyCustomList, readyEditor, readyPlaylistResult, readyProfile, readyResult, readyRunPage, readySeasons } from './clarity-play';
 import { THEMES, iconContrasts, textContrasts, withStart, withTheme, withoutDevIndicator } from './helpers';
 
 // The contrast sweep: every screen of the clarity pass under every theme. Text must read at 4.5 or
@@ -165,6 +165,10 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
   { name: 'board', path: '/leaderboards/gridshot/30', ready: readyBoard, selector: 'main.page' },
   { name: 'profile', path: '/u/demo', ready: readyProfile, selector: 'main.page' },
   { name: 'seasons', path: '/leaderboards/seasons', ready: readySeasons, selector: 'main.page' },
+  // sign in, the handle claim (after a taken one) and the account's editor, over the fake
+  { name: 'sign-in', path: '/account', ready: readySignIn, selector: 'main.page' },
+  { name: 'claim', path: '/account', ready: readyClaim, selector: 'main.page' },
+  { name: 'account-editor', path: '/account', ready: readyAccountEditor, selector: 'main.page' },
 ];
 
 // One test per theme and screen, each from a fresh page: a failure names its screen, and the list can grow.

@@ -285,7 +285,7 @@ const AVATAR = path.join(__dirname, 'fixtures', 'avatar.png');
 test('account sign in', async ({ page }) => {
   await useFake(page, base());
   await openAt(page, '/account');
-  await expect(page.getByTestId('account').getByRole('button', { name: 'Discord' })).toBeVisible();
+  await expect(page.getByTestId('account').getByRole('button', { name: 'Sign in with Discord', exact: true })).toBeVisible();
   await shoot(page, 'account-signin');
 });
 

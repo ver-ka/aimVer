@@ -6,6 +6,7 @@ import { Avatar } from '../components/Avatar';
 import { refreshAccount, signOut, useAccount, type Account } from '../components/useAccount';
 import { ClaimHandle } from './ClaimHandle';
 import { SignOutIcon } from '../components/icons';
+import { Button } from '../components/Button';
 import { Editor } from './Editor';
 import { SignIn } from './SignIn';
 import { DASH } from '../components/dash';
@@ -30,7 +31,7 @@ function Body({ a }: { a: Account }) {
     case 'off':
       return (
         <div className="ac-card">
-          <h1 className="ac-title">offline</h1>
+          <h1 className="ac-title">Offline</h1>
         </div>
       );
     case 'out':
@@ -44,7 +45,9 @@ function Body({ a }: { a: Account }) {
         <>
           <Link href={`/u/${a.profile.handle}`} className="ac-me">
             <Avatar handle={a.profile.handle} url={a.profile.avatarUrl} size={48} />
-            <h1 className="ac-title">{a.profile.handle}</h1>
+            <h1 className="ac-title" data-player="">
+              {a.profile.handle}
+            </h1>
           </Link>
           {/* Keyed by player: another account's form never carries over. */}
           <Editor key={a.user.id} profile={a.profile} />
@@ -57,18 +60,17 @@ function Offline() {
   const [busy, setBusy] = useState(false);
   return (
     <div className="ac-card">
-      <h1 className="ac-title">offline</h1>
-      <button
-        type="button"
-        className="ac-btn"
+      <h1 className="ac-title">Offline</h1>
+      <Button
+        kind="primary"
         disabled={busy}
         onClick={() => {
           setBusy(true);
           void refreshAccount().finally(() => setBusy(false));
         }}
       >
-        retry
-      </button>
+        Retry
+      </Button>
       <SignOut />
     </div>
   );
@@ -88,7 +90,7 @@ function SignOut() {
       }}
     >
       <SignOutIcon size={14} />
-      sign out
+      Sign out
     </button>
   );
 }
