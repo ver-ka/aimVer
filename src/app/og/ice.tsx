@@ -2,7 +2,7 @@ import type { ReactElement, ReactNode } from 'react';
 import { Frame, Wordmark } from './frame';
 
 // The ice palette for share images. Satori cannot read CSS variables, so the images draw from this one
-// constant; ice.test.ts holds it equal to globals.css's ice block (`:root, [data-sky]`).
+// constant; ice.test.ts holds it equal to globals.css's ice block (`:root, [data-theme='ice']`).
 
 export type IceToken = 'bg' | 'bg2' | 'bg3' | 'line' | 'edge' | 'fg' | 'dim' | 'hi' | 'silver' | 'red' | 'green' | 'yellow' | 'blue' | 'purple' | 'cyan' | 'orange';
 

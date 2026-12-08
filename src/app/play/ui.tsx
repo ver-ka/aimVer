@@ -15,11 +15,11 @@ export const fill: React.CSSProperties = { position: 'fixed', inset: 0 };
 const panel: React.CSSProperties = {
   display: 'grid',
   placeItems: 'center',
-  background: 'var(--overlay-bg, rgba(33, 37, 43, 0.72))',
+  background: 'var(--overlay-bg)',
 };
-// The overlay's text follows the sky: dark tokens over the light wash of a light sky (globals.css).
-const title: React.CSSProperties = { margin: '0 0 6px', fontSize: 30, color: 'var(--overlay-hi, var(--hi))', fontWeight: 500 };
-const overlayDim = 'var(--overlay-dim, var(--dim))';
+// The overlay's text follows the sky: dark ink over the light wash of a light sky (globals.css).
+const title: React.CSSProperties = { margin: '0 0 6px', fontSize: 30, color: 'var(--overlay-hi)', fontWeight: 500 };
+const overlayDim = 'var(--overlay-dim)';
 const homeLink: React.CSSProperties = { display: 'inline-block', marginTop: 14, color: overlayDim, textDecoration: 'none', fontSize: 12 };
 
 /**
@@ -57,8 +57,8 @@ export function Stage({
   // The key line sits over the arena while playing and over the start overlay's wash, and follows the
   // sky in both (like the HUD); over the result panel it keeps the menu colours.
   const overArena = view === 'playing';
-  const keyColour = overArena ? 'var(--hud-key, var(--fg))' : view === 'overlay' ? 'var(--overlay-fg, var(--fg))' : 'var(--fg)';
-  const wordColour = overArena ? 'var(--hud-word, var(--dim))' : view === 'overlay' ? overlayDim : 'var(--dim)';
+  const keyColour = overArena ? 'var(--hud-key)' : view === 'overlay' ? 'var(--overlay-fg)' : 'var(--fg)';
+  const wordColour = overArena ? 'var(--hud-word)' : view === 'overlay' ? overlayDim : 'var(--dim)';
   const keyStyle: React.CSSProperties = { color: keyColour, fontWeight: 500 };
   return (
     <div ref={stage} style={{ ...fill, overflow: 'hidden', userSelect: 'none', background: 'var(--bg2)' }}>
@@ -70,7 +70,7 @@ export function Stage({
         <div
           data-testid="raw-notice"
           className="raw-notice"
-          style={{ color: 'var(--hud-warn, var(--yellow))', textShadow: HUD_HALO }}
+          style={{ color: 'var(--hud-warn)', textShadow: HUD_HALO }}
         >
           raw input unavailable
         </div>
@@ -118,7 +118,7 @@ export function StartOverlay(props: { heading: string; ready: boolean; onStart: 
         <p style={{ margin: 0, color: overlayDim }}>
           {ready ? (
             <>
-              <b style={{ color: 'var(--overlay-key, var(--blue))', fontWeight: 500 }}>click</b> to start
+              <b style={{ color: 'var(--overlay-key)', fontWeight: 500 }}>click</b> to start
             </>
           ) : (
             DASH
@@ -129,7 +129,7 @@ export function StartOverlay(props: { heading: string; ready: boolean; onStart: 
         </Link>
         {props.best !== null && (
           <p style={{ margin: '18px 0 0', color: overlayDim, fontSize: 12 }}>
-            best <span data-testid="overlay-best" style={{ color: 'var(--overlay-hi, var(--hi))' }}>{props.best}</span>
+            best <span data-testid="overlay-best" style={{ color: 'var(--overlay-hi)' }}>{props.best}</span>
           </p>
         )}
       </div>

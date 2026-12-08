@@ -3,6 +3,7 @@
 import { useEffect, useRef } from 'react';
 import { debugReadout, type DebugReadout } from '../play/debug';
 import { DASH } from './dash';
+import { HUD_HALO } from './Hud';
 
 const POLL_MS = 250;
 
@@ -56,7 +57,8 @@ export function DebugOverlay({ read }: { read: (out: DebugReadout) => boolean })
         gridTemplateColumns: 'auto auto',
         gap: '2px 12px',
         fontSize: 12,
-        color: 'var(--dim)',
+        color: 'var(--hud-label)',
+        textShadow: HUD_HALO,
         pointerEvents: 'none',
       }}
     >
@@ -67,7 +69,7 @@ export function DebugOverlay({ read }: { read: (out: DebugReadout) => boolean })
           ref={(el) => {
             cells.current[i] = el;
           }}
-          style={{ color: 'var(--hi)', textAlign: 'right' }}
+          style={{ color: 'var(--hud-value)', textAlign: 'right' }}
         />,
       ])}
     </div>

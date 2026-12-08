@@ -124,9 +124,9 @@ export function startCheck(e: Engine, check: TurnCheck, hud: CheckHudEls, onLost
 /** The turn check's HUD style: a row at the top left, `turned` big in blue, the rest as the play HUD's values. */
 export const CHECK_HUD = (() => {
   const box: CSSProperties = { position: 'fixed', top: 16, left: 20, display: 'flex', alignItems: 'flex-end', gap: 26, pointerEvents: 'none' };
-  const label: CSSProperties = { color: 'var(--hud-label, var(--dim))', textShadow: HUD_HALO, fontSize: 11, letterSpacing: 1.2 };
-  const value: CSSProperties = { display: 'block', color: 'var(--hud-value, var(--hi))', fontSize: 22, letterSpacing: 0, fontWeight: 500 };
-  const big: CSSProperties = { ...value, fontSize: 44, color: 'var(--blue)' };
+  const label: CSSProperties = { color: 'var(--hud-label)', textShadow: HUD_HALO, fontSize: 11, letterSpacing: 1.2 };
+  const value: CSSProperties = { display: 'block', color: 'var(--hud-value)', fontSize: 22, letterSpacing: 0, fontWeight: 500 };
+  const big: CSSProperties = { ...value, fontSize: 44, color: 'var(--hud-accent)' };
   const small: CSSProperties = { ...value, fontSize: 13 };
   return { box, label, value, big, small };
 })();

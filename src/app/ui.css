@@ -303,7 +303,7 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
  */
 .fps-counter {
   position: fixed; bottom: 14px; right: 20px; width: 9ch; text-align: right; contain: layout size style;
-  height: 1.3em; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--hud-word, var(--dim)); pointer-events: none;
+  height: 1.3em; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--hud-word); pointer-events: none;
 }
 .raw-notice ~ .fps-counter { bottom: 34px; }
 
@@ -352,6 +352,10 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 [data-cb='protanopia'] { --hit: #61afef; --miss: #d19a66; }
 [data-cb='deuteranopia'] { --hit: #61afef; --miss: #d19a66; }
 [data-cb='tritanopia'] { --hit: #56b6c2; --miss: #e06c75; }
+/* The light themes' grounds are pale: the same hues, deepened to 3:1 on every light --bg2. */
+[data-mode='light'][data-cb='protanopia'] { --hit: #1a6ab2; --miss: #9a561f; }
+[data-mode='light'][data-cb='deuteranopia'] { --hit: #1a6ab2; --miss: #9a561f; }
+[data-mode='light'][data-cb='tritanopia'] { --hit: #167282; --miss: #b93a48; }
 .rv-miss { fill: none; stroke: var(--miss); stroke-width: 1.5; stroke-linecap: round; }
 .rv-edge { fill: none; stroke: var(--dim); stroke-width: 1.5; }
 .rv-maphit { fill: var(--hit); fill-opacity: 0.8; }
@@ -634,14 +638,14 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .fd-bestrow .fd-td { padding-bottom: 0; color: var(--blue); font-size: 12px; background: transparent; }
 .fd-how { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; color: var(--fg); font-size: 18px; }
 .fd-hown { display: inline-block; width: 28px; color: var(--dim); font-variant-numeric: tabular-nums; }
-.fd-pause { position: fixed; inset: 0; display: grid; place-items: center; background: var(--overlay-bg, color-mix(in srgb, var(--bg2) 72%, transparent)); }
+.fd-pause { position: fixed; inset: 0; display: grid; place-items: center; background: var(--overlay-veil); }
 .fd-pausebox { text-align: center; }
-.fd-pausebox h1 { margin: 0 0 6px; font-size: 30px; font-weight: 500; color: var(--overlay-hi, var(--hi)); }
-.fd-place { margin: 0 0 14px; color: var(--overlay-fg, var(--fg)); font-variant-numeric: tabular-nums; }
-.fd-resume { margin: 0; color: var(--overlay-dim, var(--dim)); }
-.fd-resume b { color: var(--overlay-key, var(--blue)); font-weight: 500; }
-.fd-quit { margin-top: 14px; font: inherit; font-size: 12px; color: var(--overlay-dim, var(--dim)); background: none; border: 0; cursor: pointer; }
-.fd-quit:hover { color: var(--overlay-fg, var(--fg)); }
+.fd-pausebox h1 { margin: 0 0 6px; font-size: 30px; font-weight: 500; color: var(--overlay-hi); }
+.fd-place { margin: 0 0 14px; color: var(--overlay-fg); font-variant-numeric: tabular-nums; }
+.fd-resume { margin: 0; color: var(--overlay-dim); }
+.fd-resume b { color: var(--overlay-key); font-weight: 500; }
+.fd-quit { margin-top: 14px; font: inherit; font-size: 12px; color: var(--overlay-dim); background: none; border: 0; cursor: pointer; }
+.fd-quit:hover { color: var(--overlay-fg); }
 .fd-quit:disabled { opacity: 0.5; cursor: default; }
 /* The setup marks: raw on in the label style, raw off in the warning token. */
 .fd-raw { color: var(--dim); font-size: 14px; }
@@ -653,8 +657,8 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .fd-checkkeys {
   position: fixed; bottom: 52px; left: 50%; transform: translateX(-50%);
   display: flex; gap: 28px; white-space: nowrap; pointer-events: none;
-  font-size: 15px; color: var(--hud-word, var(--dim));
-  text-shadow: 1px 0 var(--hud-halo, var(--bg2)), -1px 0 var(--hud-halo, var(--bg2)), 0 1px var(--hud-halo, var(--bg2)), 0 -1px var(--hud-halo, var(--bg2)), 0 0 2px var(--hud-halo, var(--bg2));
+  font-size: 15px; color: var(--hud-word);
+  text-shadow: 1px 0 var(--hud-halo), -1px 0 var(--hud-halo), 0 1px var(--hud-halo), 0 -1px var(--hud-halo), 0 0 2px var(--hud-halo);
 }
 .fd-checkbtns { display: flex; gap: 14px; justify-content: center; align-items: center; margin-top: 20px; }
 .fd-checkbtns .fd-quit { margin-top: 0; font-size: 14px; padding: 6px 8px; }

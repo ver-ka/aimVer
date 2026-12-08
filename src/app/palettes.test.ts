@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { deltaE76, relativeLuminance } from '../render/colour';
+import { skyTone, THEMES as MAP_THEMES } from '../render/display';
 import { cssBlocks, type CssBlock } from './cssBlocks';
 import { DARK_THEMES, LIGHT_THEMES, type Theme } from './mode';
 
@@ -13,10 +14,9 @@ const TOKENS = ['--bg', '--bg2', '--bg3', '--line', '--edge', '--fg', '--dim', '
 const INKS = ['--fg', '--dim', '--hi', '--silver', '--red', '--green', '--yellow', '--blue', '--purple', '--cyan', '--orange'];
 const GROUNDS = ['--bg', '--bg2', '--bg3'];
 const THEMES: readonly Theme[] = [...DARK_THEMES, ...LIGHT_THEMES];
-/** The themes this plan adds: none of them may name the play stage. */
-const NEW_THEMES: readonly Theme[] = ['ember', 'moss', 'dusk', 'graphite', 'paper', 'mint'];
 
 const blocks = cssBlocks(readFileSync(join(__dirname, 'globals.css'), 'utf8'));
+const uiBlocks = cssBlocks(readFileSync(join(__dirname, 'ui.css'), 'utf8'));
 
 /** A theme's block: ice holds :root, frost [data-mode='light'], every other its [data-theme='<name>']. */
 function blockOf(theme: Theme): CssBlock {
@@ -79,8 +79,174 @@ describe('palettes', () => {
     expect(near).toEqual([]);
   });
 
-  it('the play stage keeps ice', () => {
-    expect(blockOf('ice').selectors).toContain('[data-sky]');
-    for (const theme of NEW_THEMES) expect(blockOf(theme).selectors.some((s) => s.includes('[data-sky')), theme).toBe(false);
+  it("the stage inherits the page's palette", () => {
+    // A selector list that declares a theme's colours (--bg among them) may not name the play stage.
+    const declaring = blocks.filter((b) => '--bg' in b.props);
+    expect(declaring.length).toBe(THEMES.length);
+    for (const b of declaring) expect(b.selectors.some((s) => s.includes('[data-sky')), b.selectors.join(', ')).toBe(false);
+  });
+});
+
+// The ink over the arena: HUD and overlay colours drawn over the map, from two fixed sets chosen by the
+// map's sky tone. They hold fixed values (never the page theme's tokens), so a light page theme over a
+// dark map reads the same as it does under ice.
+
+type Sky = 'dark' | 'light';
+const HUD_INKS = ['--hud-value', '--hud-key', '--hud-word', '--hud-label', '--hud-warn', '--hud-accent'];
+/** Overlay texts; their panel is --overlay-bg (the start overlay) or --overlay-veil (the finder's pause). */
+const OVERLAY_INKS = ['--overlay-hi', '--overlay-key', '--overlay-fg', '--overlay-dim'];
+const PANELS = ['--overlay-bg', '--overlay-veil'];
+const SET_VARS = [...HUD_INKS, '--hud-halo', ...OVERLAY_INKS, ...PANELS];
+
+function inkSet(sky: Sky): Record<string, string> {
+  const block = blocks.find((b) => b.selectors.includes(`[data-sky='${sky}']`));
+  if (block === undefined) throw new Error(`no ink set for a ${sky} sky`);
+  return block.props;
+}
+
+/** A value with its var() references resolved from a palette block's tokens. */
+function resolve(value: string, palette: Record<string, string>): string {
+  return value.replace(/var\((--[a-z0-9-]+)\)/g, (_, name: string) => palette[name]);
+}
+
+type Rgba = { hex: string; alpha: number };
+/** `#rrggbb` or `rgb(r g b / a)` to a colour and its alpha. */
+function parseColour(v: string): Rgba {
+  if (/^#[0-9a-f]{6}$/.test(v)) return { hex: v, alpha: 1 };
+  const m = /^rgb\((\d+) (\d+) (\d+)(?: \/ ([\d.]+))?\)$/.exec(v);
+  if (m === null) throw new Error(`not a fixed colour: ${v}`);
+  const hex = '#' + [m[1], m[2], m[3]].map((n) => Number(n).toString(16).padStart(2, '0')).join('');
+  return { hex, alpha: m[4] === undefined ? 1 : Number(m[4]) };
+}
+
+/** A colour at its alpha laid over an opaque hex ground. */
+function over(top: Rgba, ground: string): string {
+  const ch = (h: string, i: number) => parseInt(h.slice(1 + 2 * i, 3 + 2 * i), 16);
+  const mixed = [0, 1, 2].map((i) => Math.round(ch(top.hex, i) * top.alpha + ch(ground, i) * (1 - top.alpha)));
+  return '#' + mixed.map((n) => n.toString(16).padStart(2, '0')).join('');
+}
+
+const ICE_PALETTE = blockOf('ice').props;
+const FROST_PALETTE = blockOf('frost').props;
+
+describe('ink over the arena', () => {
+  it('every set defines every ink, as a fixed colour', () => {
+    for (const sky of ['dark', 'light'] as const) {
+      const set = inkSet(sky);
+      for (const v of SET_VARS) {
+        expect(set[v], `${sky} ${v}`).toBeDefined();
+        expect(() => parseColour(set[v]), `${sky} ${v}`).not.toThrow();
+      }
+    }
+  });
+
+  it('the ink sets do not depend on the page theme', () => {
+    for (const sky of ['dark', 'light'] as const) {
+      const set = inkSet(sky);
+      for (const v of SET_VARS) {
+        expect(set[v], `${sky} ${v}`).not.toContain('var(');
+        expect(resolve(set[v], FROST_PALETTE), `${sky} ${v}`).toBe(resolve(set[v], ICE_PALETTE));
+      }
+    }
+  });
+
+  it('every ink set has a halo that contrasts with its ink', () => {
+    for (const sky of ['dark', 'light'] as const) {
+      const set = inkSet(sky);
+      for (const v of [...HUD_INKS]) expect(ratio(set[v], set['--hud-halo']), `${sky} ${v}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('over each map, the set its sky tone selects reads on the sky, the walls and the floor', () => {
+    const low: string[] = [];
+    for (const [name, map] of Object.entries(MAP_THEMES)) {
+      const sky = skyTone(map.sky);
+      const set = inkSet(sky);
+      const grounds = { sky: map.sky, walls: map.walls, floor: map.floor };
+      // The grey map is mid-tone: the value clears 4.5:1 on its sky and everything else 3:1. The value on
+      // its walls is 3.97 (3.9 here): the light set's value ink is the one the stage shows today on every
+      // light map, and deepening it past 4.5:1 on grey's walls would change those (see the report).
+      const need = (v: string, ground: 'sky' | 'walls' | 'floor') => (name !== 'grey' ? 4.5 : v === '--hud-value' ? (ground === 'sky' ? 4.5 : ground === 'walls' ? 3.9 : 3) : 3);
+      for (const v of [...HUD_INKS, ...OVERLAY_INKS]) {
+        for (const [g, hex] of Object.entries(grounds) as ['sky' | 'walls' | 'floor', string][]) {
+          const r = ratio(set[v], hex);
+          if (r < need(v, g)) low.push(`${name} ${v} on ${g}: ${r.toFixed(2)}`);
+        }
+      }
+      // The overlay's text on its panel, the panel at its alpha over each ground.
+      for (const panel of PANELS) {
+        for (const [g, hex] of Object.entries(grounds)) {
+          const ground = over(parseColour(set[panel]), hex);
+          for (const v of OVERLAY_INKS) {
+            const r = ratio(set[v], ground);
+            if (r < 4.5) low.push(`${name} ${v} on ${panel} over ${g}: ${r.toFixed(2)}`);
+          }
+        }
+      }
+    }
+    expect(low).toEqual([]);
+  });
+
+  it('under a dark sky the ink is what ice showed', () => {
+    // Each element used a bare ice token (the stage was ice) when no variable was set, or a fixed colour:
+    // Hud.tsx value --hi, label --dim; ui.tsx key --fg, word --dim, warning --yellow, halo --bg2, overlay
+    // text --hi / --fg / --dim and key --blue, panel rgba(33, 37, 43, 0.72); ui.css the finder's pause
+    // panel ice's --bg2 at 72%; check/turn.ts `big` --blue.
+    const today: Record<string, string> = {
+      '--hud-value': ICE_PALETTE['--hi'],
+      '--hud-key': ICE_PALETTE['--fg'],
+      '--hud-word': ICE_PALETTE['--dim'],
+      '--hud-label': ICE_PALETTE['--dim'],
+      '--hud-warn': ICE_PALETTE['--yellow'],
+      '--hud-halo': ICE_PALETTE['--bg2'],
+      '--hud-accent': ICE_PALETTE['--blue'],
+      '--overlay-hi': ICE_PALETTE['--hi'],
+      '--overlay-key': ICE_PALETTE['--blue'],
+      '--overlay-fg': ICE_PALETTE['--fg'],
+      '--overlay-dim': ICE_PALETTE['--dim'],
+      '--overlay-bg': 'rgb(33 37 43 / 0.72)',
+      '--overlay-veil': 'rgb(21 27 39 / 0.72)',
+    };
+    expect(Object.keys(today).sort()).toEqual([...SET_VARS].sort());
+    const set = inkSet('dark');
+    for (const [v, expected] of Object.entries(today)) expect(set[v], v).toBe(expected);
+    // the veil is ice's --bg2 at 72%
+    expect(parseColour(set['--overlay-veil']).hex).toBe(ICE_PALETTE['--bg2']);
+  });
+
+  it('under a light sky the ink is what the stage showed, the labels deeper', () => {
+    // Today's set resolved through ice's tokens: --bg for values, keys and words, --line for labels and
+    // dim text, --hi for the halo, and a fixed near-white wash. Labels and dim text are deeper than ice's
+    // --line so they clear 3:1 on the grey map.
+    const set = inkSet('light');
+    for (const v of ['--hud-value', '--hud-key', '--hud-word', '--hud-warn', '--overlay-hi', '--overlay-key', '--overlay-fg']) expect(set[v], v).toBe(ICE_PALETTE['--bg']);
+    expect(set['--hud-halo']).toBe(ICE_PALETTE['--hi']);
+    expect(parseColour(set['--overlay-bg'])).toEqual({ hex: '#fafafa', alpha: 0.72 });
+    expect(parseColour(set['--overlay-veil'])).toEqual({ hex: '#fafafa', alpha: 0.72 });
+    for (const v of ['--hud-label', '--overlay-dim']) {
+      expect(set[v], v).not.toBe(ICE_PALETTE['--line']);
+    }
+  });
+});
+
+describe('colour-blind marks on light themes', () => {
+  const light = (cb: string) => {
+    const block = uiBlocks.find((b) => b.selectors.includes(`[data-mode='light'][data-cb='${cb}']`));
+    if (block === undefined) throw new Error(`no light marks for ${cb}`);
+    return block.props;
+  };
+  const dark = (cb: string) => uiBlocks.find((b) => b.selectors.includes(`[data-cb='${cb}']`))!.props;
+
+  it('hit and miss are 3:1 on every light theme, and as far apart as the dark pair', () => {
+    for (const cb of ['protanopia', 'deuteranopia', 'tritanopia']) {
+      const marks = light(cb);
+      const wide = deltaE76(dark(cb)['--hit'], dark(cb)['--miss']);
+      const apart = deltaE76(marks['--hit'], marks['--miss']);
+      expect(Math.abs(apart - wide) / wide, `${cb} apart ${apart.toFixed(1)} vs ${wide.toFixed(1)}`).toBeLessThanOrEqual(0.25);
+      for (const theme of LIGHT_THEMES) {
+        const bg2 = blockOf(theme).props['--bg2'];
+        for (const v of ['--hit', '--miss']) expect(ratio(marks[v], bg2), `${cb} ${v} on ${theme}`).toBeGreaterThanOrEqual(3);
+      }
+    }
   });
 });

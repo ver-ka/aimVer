@@ -127,7 +127,7 @@ export async function playScript(page: Page, evs: readonly Ev[], ms: number, cou
   return sent;
 }
 
-/** A palette variable's colour as the browser computes it (`rgb(...)`), in the page's current mode, or inside the element `within` matches (the play stage is always dark). */
+/** A palette variable's colour as the browser computes it (`rgb(...)`), in the page's current mode, or inside the element `within` matches (the play stage wears the page's palette; only the ink over the arena is fixed, by the map's sky). */
 export function paletteColour(page: Page, name: `--${string}`, within = 'body'): Promise<string> {
   return page.evaluate(([v, sel]) => {
     const probe = document.createElement('i');

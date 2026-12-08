@@ -7,7 +7,7 @@ import { themeAttr } from '../src/app/mode';
 import { TICKET_WAIT_MS } from '../src/sync/play';
 import { TICKETS_KEY } from '../src/sync/tickets';
 import { fakeState, signedIn, useFake } from './account';
-import { THEMES, noSentences, playScript, textContrasts } from './helpers';
+import { THEMES, declaredToken, noSentences, playScript, textContrasts } from './helpers';
 import { seedHistory, summary } from './history-seed';
 import { K, microEvs, scriptFor, type Ev } from './scripts';
 
@@ -44,6 +44,12 @@ async function poolSeed(page: Page): Promise<number> {
 }
 
 /** A gridshot run on this seed as the play page builds it, every time on whole microseconds. */
+/** `#rrggbb` as the browser computes it. */
+function hexRgb(hex: string): string {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgb(${n >> 16}, ${(n >> 8) & 255}, ${n & 255})`;
+}
+
 function scriptOn(seed: number): Ev[] {
   const cfg: RunConfig = { drill: 'gridshot', seed, durationMs: MS, degPerCount: K, params: resolveParams('gridshot') };
   return microEvs(scriptFor(cfg).evs);
@@ -176,8 +182,7 @@ test.describe('signed in', () => {
     await expect(page.getByTestId('result-board')).toHaveText('#1', { timeout: 15000 });
     const share = page.getByTestId('result-share');
     await expect(share).toHaveText('share');
-    // The result sits on the play stage, which keeps ice: the button reads the same in every theme.
-    const inks = new Set<string>();
+    // The result wears the page's theme: the button's ink is that theme's blue.
     for (const t of THEMES) {
       await page.evaluate(
         ([mode, theme]) => {
@@ -191,9 +196,8 @@ test.describe('signed in', () => {
       );
       const [read] = await textContrasts(page, '[data-testid="result-share"]');
       expect(read.ratio, t.theme).toBeGreaterThanOrEqual(4.5);
-      inks.add(await share.evaluate((e) => getComputedStyle(e).color));
+      expect(await share.evaluate((e) => getComputedStyle(e).color), t.theme).toBe(hexRgb(declaredToken(t.theme, '--blue')));
     }
-    expect(inks.size).toBe(1);
     await share.click();
     await expect(share).toHaveText('copied');
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await runUrl(page));

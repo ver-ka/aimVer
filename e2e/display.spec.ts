@@ -4,7 +4,7 @@ import { anglesTo, DEFAULT_PARAMS, Run } from '../src/sim';
 import { DEFAULT_DISPLAY, DEFAULT_PERFORMANCE, DEFAULT_SETTINGS, PERFORMANCE_KEY, SETTINGS_KEY, type DisplaySettings, type Performance } from '../src/store';
 import { DARK_THEME_KEY, DARK_THEMES, LIGHT_THEMES, themeLabel } from '../src/app/mode';
 import { K } from './scripts';
-import { declaredToken, firstShotWhenWaiting, noSentences, paletteColour, pastLockGuard } from './helpers';
+import { declaredToken, firstShotWhenWaiting, noSentences, paletteColour, pastLockGuard, withTheme } from './helpers';
 
 /** Long enough that scripted input never races the end of the run. */
 const MS = 8000;
@@ -96,6 +96,41 @@ test('a run uses display changed in another tab', async ({ page }) => {
   // The HUD over a light sky turns dark.
   await expect(page.locator('[data-sky="light"]')).toHaveCount(1);
   await expect(page.getByTestId('hud-primary')).toHaveCSS('color', await paletteColour(page, '--bg', '[data-sky]'));
+});
+
+/** The HUD's value ink and the start overlay's panel, as the browser computes them, with the run live behind the overlay's start. */
+async function inkOver(page: Page): Promise<{ value: string; panel: string; title: string }> {
+  await expect(page.getByText('click to start')).toBeVisible({ timeout: COLD });
+  const panel = await page.getByTestId('overlay').evaluate((e) => getComputedStyle(e).backgroundColor);
+  const title = await page.getByTestId('overlay').locator('h1').evaluate((e) => getComputedStyle(e).color);
+  await startRun(page);
+  const value = await page.getByTestId('hud-primary').evaluate((e) => getComputedStyle(e).color);
+  return { value, panel, title };
+}
+
+test('the ink over the arena is the map\'s, not the page theme\'s', async ({ page, context }) => {
+  // ice, the default map: what the stage showed when it was always ice
+  await withTheme(page, { theme: 'ice', mode: 'dark' });
+  await page.goto(URL);
+  const ice = await inkOver(page);
+  expect(ice).toEqual({ value: 'rgb(230, 241, 251)', panel: 'rgba(33, 37, 43, 0.72)', title: 'rgb(230, 241, 251)' });
+  await page.close();
+
+  // frost, the same map: the same ink, on a stage whose own palette is frost's
+  const frost = await context.newPage();
+  await withTheme(frost, { theme: 'frost', mode: 'light' });
+  await frost.goto(URL);
+  expect(await inkOver(frost)).toEqual(ice);
+  await expect(frost.getByTestId('hud-primary').locator('xpath=ancestor::*[@data-sky][1]')).toHaveCount(1);
+  await frost.close();
+
+  // ice, white room: the light sky's ink as it was
+  const white = await context.newPage();
+  await withTheme(white, { theme: 'ice', mode: 'dark' });
+  await white.goto('/settings');
+  await storeDisplay(white, changed());
+  await white.goto(URL);
+  expect(await inkOver(white)).toEqual({ value: 'rgb(27, 34, 48)', panel: 'rgba(250, 250, 250, 0.72)', title: 'rgb(27, 34, 48)' });
 });
 
 test('idle view reflects display on load', async ({ page }) => {

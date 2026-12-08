@@ -3,7 +3,7 @@ import { degPerCount } from '../src/sens';
 import { anglesTo, CLUSTERS_CAP_MS, replay, Run, RULES_VERSION, type DrillId, type RunLog } from '../src/sim';
 import { DEFAULT_SETTINGS } from '../src/store';
 import { DASH } from '../src/app/components/dash';
-import { firstShot, noSentences, pastLockGuard, withStart } from './helpers';
+import { declaredToken, firstShot, noSentences, pastLockGuard, withStart, withTheme } from './helpers';
 
 /** Short run for tests that only wait for the result. */
 const MS = 1500;
@@ -103,6 +103,27 @@ async function expectHitMap(page: Page, hits: number, misses: number): Promise<v
   await expect(map).toBeVisible();
   await expect(map.getByTestId('hitmap-hit')).toHaveCount(hits);
   await expect(map.getByTestId('hitmap-miss')).toHaveCount(misses);
+}
+
+/** `#rrggbb` as the browser computes it. */
+function rgbOf(hex: string): string {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgb(${n >> 16}, ${(n >> 8) & 255}, ${n & 255})`;
+}
+
+for (const t of [
+  { theme: 'moss', mode: 'dark' },
+  { theme: 'paper', mode: 'light' },
+] as const) {
+  test(`the result screen wears the theme: ${t.theme}`, async ({ page }) => {
+    await withTheme(page, t);
+    await page.goto(SCRIPTED_URL);
+    await startRun(page);
+    await emitHits(page, hitScript('gridshot', 2), true);
+    await expect(page.getByTestId('result')).toBeVisible({ timeout: SCRIPTED_MS + 5000 });
+    await expect(page.getByTestId('result')).toHaveCSS('background-color', rgbOf(declaredToken(t.theme, '--bg2')));
+    await expect(page.getByTestId('hitmap-hit').first()).toHaveCSS('fill', rgbOf(declaredToken(t.theme, '--green')));
+  });
 }
 
 test('gridshot shows a running score, plays to a result and records a personal best', async ({ page }) => {

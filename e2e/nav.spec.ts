@@ -147,7 +147,7 @@ test('from the system choice the first press sets the opposite explicit mode', a
   expect(await page.evaluate(() => localStorage.getItem('aimver.mode'))).toBe('dark');
 });
 
-test('the play stage stays dark in light mode, and has no toggle', async ({ page }) => {
+test('the play stage wears the theme in light and dark mode, and has no toggle', async ({ page }) => {
   // frost (the light mode), then a dark theme and another light one
   for (const t of [
     { theme: 'frost', mode: 'light' },
@@ -160,8 +160,8 @@ test('the play stage stays dark in light mode, and has no toggle', async ({ page
     await expect(page.locator('nav.nav')).toHaveCount(0);
     const stage = page.locator('[data-sky]').first();
     await expect(stage).toBeAttached();
-    // the stage keeps ice's palette while the page's is the theme's
-    expect(await stage.evaluate((e) => getComputedStyle(e).getPropertyValue('--bg').trim()), t.theme).toBe('#1b2230');
+    // the stage inherits the page's palette
+    expect(await stage.evaluate((e) => getComputedStyle(e).getPropertyValue('--bg').trim()), t.theme).toBe(declaredToken(t.theme, '--bg'));
     expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()), t.theme).toBe(declaredToken(t.theme, '--bg'));
   }
 });

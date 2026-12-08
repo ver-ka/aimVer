@@ -2,10 +2,10 @@ import { useState, type RefObject } from 'react';
 import type { DrillId } from '../../sim';
 
 /**
- * A 1-2 px halo in the tone opposite the HUD text, so it reads over any wall, floor or sky: dark by
- * default, light under a light sky (globals.css). Inherited by the numbers inside a label.
+ * A 1-2 px halo in the tone opposite the HUD text, so it reads over any wall, floor or sky: dark under a
+ * dark sky, light under a light one (the ink sets of globals.css). Inherited by the numbers inside a label.
  */
-const halo = 'var(--hud-halo, var(--bg2))';
+const halo = 'var(--hud-halo)';
 export const HUD_HALO = `1px 0 ${halo}, -1px 0 ${halo}, 0 1px ${halo}, 0 -1px ${halo}, 0 0 2px ${halo}`;
 
 const box: React.CSSProperties = {
@@ -17,7 +17,7 @@ const box: React.CSSProperties = {
   pointerEvents: 'none',
 };
 const label: React.CSSProperties = {
-  color: 'var(--hud-label, var(--dim))',
+  color: 'var(--hud-label)',
   textShadow: HUD_HALO,
   fontSize: 11,
   textTransform: 'uppercase',
@@ -25,7 +25,7 @@ const label: React.CSSProperties = {
 };
 const value: React.CSSProperties = {
   display: 'block',
-  color: 'var(--hud-value, var(--hi))',
+  color: 'var(--hud-value)',
   fontSize: 22,
   letterSpacing: 0,
   fontWeight: 500,
@@ -120,7 +120,7 @@ export function CountdownHud({
 
 /** The height of a HUD label's line above its number (11 px text, normal line height). */
 const LABEL_LINE = 13;
-// The top centre, from the HUD row's top edge down: the HUD's tokens and halo, so it reads on every map.
+// The top centre, from the HUD row's top edge down: the HUD's ink and halo, so it reads on every map.
 const cueBox: React.CSSProperties = {
   position: 'fixed',
   top: box.top,

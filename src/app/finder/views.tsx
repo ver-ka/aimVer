@@ -311,9 +311,9 @@ export function FinderPaused(props: { place: string; ready: boolean; onResume: (
 
 const { box: hudBox, label: hudLabel, value: hudValue, big: hudBig } = CHECK_HUD;
 const hudFrame: React.CSSProperties = { position: 'fixed', top: 16, left: 20, pointerEvents: 'none' };
-const hudInstruction: React.CSSProperties = { color: 'var(--hud-label, var(--dim))', textShadow: hudLabel.textShadow, fontSize: 15, marginBottom: 10, maxWidth: 'calc(100vw - 40px)', textWrap: 'balance' };
+const hudInstruction: React.CSSProperties = { color: 'var(--hud-label)', textShadow: hudLabel.textShadow, fontSize: 15, marginBottom: 10, maxWidth: 'calc(100vw - 40px)', textWrap: 'balance' };
 const hudWhy: React.CSSProperties = { ...hudInstruction, fontSize: 13, marginTop: -6 };
-const actionKey: React.CSSProperties = { color: 'var(--hud-key, var(--fg))', fontWeight: 500 };
+const actionKey: React.CSSProperties = { color: 'var(--hud-key)', fontWeight: 500 };
 
 /**
  * The finder's turn check over the arena, in /check's HUD style: `turned` (degrees, unwrapped, written

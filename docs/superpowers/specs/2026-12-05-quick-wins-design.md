@@ -33,7 +33,7 @@ Owner's words: "do all of it except for the coaching from our own data right now
 - Dropped by the owner: coaching from the player's own data, a ghost of the best run, activity heatmaps.
 - **Per-pair converter pages** for search engines (`/convert/valorant-to-cs2`). They are a possible follow-up, not this project.
 - **Weekly or daily percentiles.** Only all-time ranks carry a percentile.
-- **Themed play stages.** The play stage stays on the ice palette in every theme, as it does today.
+- **Themed play stages.** The play stage stays on the ice palette in every theme, as it does today. (Replaced: see 2026-12-07-share-theme-map-design.md.)
 
 ## Anti-goals (a failure even if it works)
 
@@ -189,7 +189,7 @@ Each option shows its name and a swatch strip: `--bg`, `--fg`, `--blue`, `--red`
 
 **Palettes.**
 - Each theme defines the same 17 variables as ice and frost, in `globals.css` blocks keyed by `[data-theme='…']`, which hold the light themes' values too.
-- The play stage keeps ice: the `[data-sky]` block stays as it is.
+- The play stage keeps ice: the `[data-sky]` block stays as it is. (Replaced: see 2026-12-07-share-theme-map-design.md.)
 - The names are original and describe the colour:
   - ember: warm brown with orange accents;
   - moss: deep green;

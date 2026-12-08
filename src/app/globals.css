@@ -1,9 +1,4 @@
 :root,
-/*
- * The play stage keeps the dark palette in either mode: its HUD sits over the arena, not the page.
- * Frost below matches <html> alone, and the values declared here on the stage beat those it inherits.
- */
-[data-sky],
 /* a theme picker's strip of ice (ThemePicker.tsx), shown in ice on any page */
 [data-theme='ice'] {
   /*
@@ -34,8 +29,8 @@
 
 /*
  * The other dark themes, each picked in settings or the footer's palette and marked on <html> by the
- * layout's inline script (mode.ts). Same specificity as :root and later, so each wins over ice; the play
- * stage's [data-sky] above keeps ice inside it. Each holds the rule ice's comment sets out.
+ * layout's inline script (mode.ts). Same specificity as :root and later, so each wins over ice. Each holds
+ * the rule ice's comment sets out.
  */
 /* Ember: warm brown, with orange accents. */
 [data-theme='ember'] {
@@ -188,22 +183,52 @@
 }
 
 /*
- * The play pages over a light arena sky (data-sky on the stage, see engine.ts): the HUD in dark tokens
- * with a light halo, and the start overlay a light wash with dark text, so the room shows through as
- * it does on the dark themes.
+ * Ink over the arena. The play stage wears the page's palette like any page, but what is drawn over the
+ * arena (the HUD, the start cue, the start overlay, the finder's pause screens, the keys line, the raw
+ * input notice, the fps counter, the debug overlay) sits on the map's colours, not the page's, so its
+ * colours come from two fixed sets that do not depend on the theme: the stage's data-sky (engine.ts)
+ * names the one the map's sky tone selects. Every colour is written out, none is a token.
+ *
+ * Over a dark sky: ice's light ink (what the stage showed while it was ice) with a dark halo, and a
+ * dark panel behind the start overlay (--overlay-bg) and the finder's pause (--overlay-veil, ice's --bg2
+ * at 72%). Also the root's, so nothing is unset before the engine marks the stage.
+ */
+:root,
+[data-sky='dark'] {
+  --hud-value: #e6f1fb;
+  --hud-key: #a9bad0;
+  --hud-word: #8394ad;
+  --hud-label: #8394ad;
+  --hud-warn: #e5c07b;
+  --hud-halo: #151b27;
+  --hud-accent: #5cc2ff;
+  --overlay-bg: rgb(33 37 43 / 0.72);
+  --overlay-veil: rgb(21 27 39 / 0.72);
+  --overlay-hi: #e6f1fb;
+  --overlay-key: #5cc2ff;
+  --overlay-fg: #a9bad0;
+  --overlay-dim: #8394ad;
+}
+
+/*
+ * Over a light sky: dark ink with a light halo, and a near-white wash behind the overlays, so the room
+ * shows through as it does under a dark sky. The labels and the dim text are the deeper navy so they
+ * also clear 3:1 on the mid-tone grey map; the accent is a deep navy for the same reason.
  */
 [data-sky='light'] {
-  --hud-value: var(--bg);
-  --hud-key: var(--bg);
-  --hud-word: var(--bg);
-  --hud-label: var(--line);
-  --hud-warn: var(--bg);
-  --hud-halo: var(--hi);
+  --hud-value: #1b2230;
+  --hud-key: #1b2230;
+  --hud-word: #1b2230;
+  --hud-label: #1c2434;
+  --hud-warn: #1b2230;
+  --hud-halo: #e6f1fb;
+  --hud-accent: #082052;
   --overlay-bg: rgb(250 250 250 / 0.72);
-  --overlay-hi: var(--bg);
-  --overlay-key: var(--bg);
-  --overlay-fg: var(--bg);
-  --overlay-dim: var(--line);
+  --overlay-veil: rgb(250 250 250 / 0.72);
+  --overlay-hi: #1b2230;
+  --overlay-key: #1b2230;
+  --overlay-fg: #1b2230;
+  --overlay-dim: #1c2434;
 }
 
 * {
