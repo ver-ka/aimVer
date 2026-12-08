@@ -605,7 +605,7 @@ describe('turn check words', () => {
       heading: 'fix your setup',
       line: 'the turn did not match so your dpi setting is off',
       rawOff: 'raw input was off here so acceleration can also change the turn',
-      mouse: 'mouse settings',
+      dpi: 'dpi settings',
     });
     expect(TURN_WHY).toBe('this checks your dpi setting');
   });

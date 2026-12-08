@@ -4,7 +4,6 @@ import { CM360_MAX, CM360_MIN, DPI_MAX, DPI_MIN, FREE_FOV_MAX, FREE_FOV_MIN } fr
 import { MODE_TARGET } from '../../render/display';
 import { DEFAULT_DISPLAY, DEFAULT_SETTINGS, activeMouse, type Settings } from '../../store';
 import {
-  addMouse,
   applyGameSens,
   displayedSens,
   formatCm360,
@@ -14,9 +13,6 @@ import {
   SETTINGS_TABS,
   settingsTab,
   parsePositive,
-  radioStep,
-  removeMouse,
-  renameMouse,
   mouseLabel,
   resetDisplay,
   setColourBlind,
@@ -32,7 +28,6 @@ import {
   setDpi,
   setFov,
   setInGameSens,
-  switchMouse,
 } from './logic';
 
 const fresh = (): Settings => structuredClone(DEFAULT_SETTINGS);
@@ -77,72 +72,63 @@ describe('applyGameSens', () => {
     const s = fresh();
     const copy = structuredClone(s);
     applyGameSens(s, 'valorant', 0.35);
-    switchMouse(s, 'default');
-    addMouse(s, 'x', 400);
-    removeMouse(s, 'default');
-    setDpi(s, 'default', 400);
+    setDpi(s, 400);
+    setDpi(applyGameSens(s, 'valorant', 0.35), 400);
     setCm360(s, 20);
     setFov(s, 90);
     selectGame(s, 'siege');
     setInGameSens(s, 1);
-    renameMouse(s, 'default', 'x');
     setVolume(s, 0.2);
     expect(s).toEqual(copy);
   });
 });
 
-describe('mice', () => {
-  const two = (): Settings => addMouse(applyGameSens(fresh(), 'valorant', 0.35), 'high', 1600);
-
-  it('addMouse appends a unique profile and does not select it', () => {
-    const s = two();
-    expect(s.mice).toHaveLength(2);
-    expect(new Set(s.mice.map((m) => m.id)).size).toBe(2);
-    expect(s.activeMouseId).toBe('default');
-    expect(addMouse(s, 'bad', 0)).toEqual(s);
-    expect(addMouse(s, 'bad', NaN)).toEqual(s);
+describe('setDpi', () => {
+  it('with a game set, keeps the typed in-game sens and recomputes cm/360 (Valorant 0.4 at 800, then 1600)', () => {
+    const s = applyGameSens(fresh(), 'valorant', 0.4);
+    expect(s.cm360).toBeCloseTo(40.82, 2);
+    const out = setDpi(s, 1600);
+    expect(activeMouse(out).dpi).toBe(1600);
+    expect(displayedSens(out)!).toBeCloseTo(0.4, 10);
+    expect(out.cm360).toBeCloseTo(20.41, 2);
+    expect(out.gameId).toBe('valorant');
+    expect(out.fov).toBe(s.fov);
   });
 
-  it('switchMouse keeps cm360 and halves the displayed sens at double dpi', () => {
-    const s = two();
+  it('with no game, keeps cm/360 (a physical distance)', () => {
+    const s = setCm360(fresh(), 34);
+    const out = setDpi(s, 1600);
+    expect(activeMouse(out).dpi).toBe(1600);
+    expect(out.cm360).toBe(34);
+  });
+
+  it('edits the active mouse only; other saved mice keep their dpi', () => {
+    const s: Settings = {
+      ...applyGameSens(fresh(), 'valorant', 0.4),
+      mice: [{ id: 'default', name: 'mouse', dpi: 800 }, { id: 'mouse-2', name: 'high', dpi: 400 }],
+      activeMouseId: 'mouse-2',
+    };
     const before = displayedSens(s)!;
-    const out = switchMouse(s, s.mice[1].id);
-    expect(out.cm360).toBe(s.cm360);
-    expect(displayedSens(out)!).toBeCloseTo(before / 2, 10);
-    expect(displayedSens(out)!).toBeCloseTo(0.175, 3);
+    const out = setDpi(s, 1600);
+    expect(out.mice).toEqual([{ id: 'default', name: 'mouse', dpi: 800 }, { id: 'mouse-2', name: 'high', dpi: 1600 }]);
+    expect(out.activeMouseId).toBe('mouse-2');
+    expect(displayedSens(out)!).toBeCloseTo(before, 10);
   });
 
-  it('switchMouse ignores an unknown id', () => {
-    const s = two();
-    expect(switchMouse(s, 'nope')).toEqual(s);
+  it('rejects an invalid dpi, and a dpi whose kept sens puts cm/360 out of range', () => {
+    const s = applyGameSens(fresh(), 'valorant', 0.4);
+    expect(setDpi(s, 0)).toEqual(s);
+    expect(setDpi(s, NaN)).toEqual(s);
+    // 0.4 at 50 dpi is about 653 cm/360, over the cap
+    expect(setDpi(s, 50)).toEqual(s);
+    expect(setDpi(fresh(), 50).mice[0].dpi).toBe(50);
   });
 
-  it('removeMouse refuses the last mouse', () => {
-    const s = fresh();
-    expect(removeMouse(s, 'default')).toEqual(s);
-  });
-
-  it('removing the active mouse activates the first remaining one', () => {
-    const s = switchMouse(two(), two().mice[1].id);
-    const out = removeMouse(s, s.activeMouseId);
-    expect(out.mice).toHaveLength(1);
-    expect(out.activeMouseId).toBe(out.mice[0].id);
-    expect(out.mice[0].id).toBe('default');
-  });
-
-  it('removing an inactive mouse keeps the active one', () => {
-    const s = two();
-    const out = removeMouse(s, s.mice[1].id);
-    expect(out.activeMouseId).toBe('default');
-    expect(out.mice).toHaveLength(1);
-  });
-
-  it('setDpi changes the profile, keeps cm360, rejects invalid dpi', () => {
-    const s = two();
-    const out = setDpi(s, 'default', 400);
-    expect(activeMouse(out).dpi).toBe(400);
-    expect(out.cm360).toBe(s.cm360);
-    expect(setDpi(s, 'default', 0)).toEqual(s);
+  it('typing a dpi a digit at a time still ends on the typed sens', () => {
+    let s = applyGameSens(fresh(), 'valorant', 0.4);
+    for (const n of [1, 16, 160, 1600]) s = setDpi(s, n);
+    expect(activeMouse(s).dpi).toBe(1600);
+    expect(displayedSens(s)!).toBeCloseTo(0.4, 9);
   });
 });
 
@@ -231,14 +217,11 @@ describe('bounds', () => {
   });
 
   it('dpi accepts the bounds and rejects outside them', () => {
-    expect(setDpi(game, 'default', DPI_MIN).mice[0].dpi).toBe(DPI_MIN);
-    expect(setDpi(game, 'default', DPI_MAX).mice[0].dpi).toBe(DPI_MAX);
+    expect(setDpi(game, DPI_MIN).mice[0].dpi).toBe(DPI_MIN);
+    expect(setDpi(game, DPI_MAX).mice[0].dpi).toBe(DPI_MAX);
     for (const bad of [DPI_MIN - 0.01, DPI_MAX + 1, 1e308, 1e-320, NaN]) {
-      expect(setDpi(game, 'default', bad)).toEqual(game);
-      expect(addMouse(game, 'x', bad)).toEqual(game);
+      expect(setDpi(game, bad)).toEqual(game);
     }
-    expect(addMouse(game, 'x', DPI_MIN).mice).toHaveLength(2);
-    expect(addMouse(game, 'x', DPI_MAX).mice).toHaveLength(2);
   });
 
   it('applyGameSens rejects sens whose cm360 is out of range or not finite', () => {
@@ -272,16 +255,6 @@ describe('bounds', () => {
     expect(parseBounded('100', 50, 100)).toBe(100);
     expect(parseBounded('49.99', 50, 100)).toBeNull();
     expect(parseBounded('100.01', 50, 100)).toBeNull();
-  });
-});
-
-describe('renameMouse', () => {
-  it('trims and falls back to Mouse for an empty name', () => {
-    const s = fresh();
-    expect(renameMouse(s, 'default', '  g pro  ').mice[0].name).toBe('g pro');
-    expect(renameMouse(s, 'default', '').mice[0].name).toBe('mouse');
-    expect(renameMouse(s, 'default', '   ').mice[0].name).toBe('mouse');
-    expect(s.mice[0].name).toBe('mouse');
   });
 });
 
@@ -377,29 +350,17 @@ describe('display', () => {
 
 describe('settings tab links', () => {
   it('opens the tab a link names, else general', () => {
-    expect(settingsTab('mouse')).toBe('mouse');
     expect(settingsTab('sound')).toBe('sound');
     expect(settingsTab(null)).toBe('general');
     expect(settingsTab('nope')).toBe('general');
     expect(settingsTab('sens')).toBe('sens');
-    expect([...SETTINGS_TABS]).toEqual(['general', 'sens', 'mouse', 'crosshair', 'display', 'sound']);
-    expect(settingsHref('mouse')).toBe('/settings?tab=mouse');
-    expect(settingsTab(new URLSearchParams(settingsHref('mouse').split('?')[1]).get('tab'))).toBe('mouse');
-  });
-});
-
-describe('radioStep', () => {
-  it('moves down and right to the next radio and up and left to the one before, wrapping at the ends', () => {
-    expect(radioStep('ArrowDown', 0, 3)).toBe(1);
-    expect(radioStep('ArrowRight', 1, 3)).toBe(2);
-    expect(radioStep('ArrowDown', 2, 3)).toBe(0);
-    expect(radioStep('ArrowUp', 0, 3)).toBe(2);
-    expect(radioStep('ArrowLeft', 2, 3)).toBe(1);
+    expect([...SETTINGS_TABS]).toEqual(['general', 'sens', 'crosshair', 'display', 'sound']);
+    expect(settingsHref('sens')).toBe('/settings?tab=sens');
+    expect(settingsTab(new URLSearchParams(settingsHref('sens').split('?')[1]).get('tab'))).toBe('sens');
   });
 
-  it('ignores every other key, and a group with no radios', () => {
-    for (const key of ['Enter', ' ', 'Tab', 'home', 'a']) expect(radioStep(key, 0, 3)).toBeNull();
-    expect(radioStep('ArrowDown', 0, 0)).toBeNull();
+  it('an old link to the mouse tab opens sens, where dpi now is', () => {
+    expect(settingsTab('mouse')).toBe('sens');
   });
 });
 

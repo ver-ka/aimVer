@@ -341,7 +341,9 @@ test('the navbar is labels only, and its account end is lowercase', async ({ pag
   await page.goto('/');
   const nav = page.locator('nav.nav');
   await noSentences(page, nav);
-  await expect(nav.locator('.chip [data-player]')).toHaveCount(1);
+  // the chip: the dpi and cm/360, no mouse name
+  await expect(nav.locator('.chip')).toHaveText('800 dpi · 34.0 cm/360');
+  await expect(nav.locator('.chip [data-player]')).toHaveCount(0);
   await useFake(page, asPlayer(fixture(), 'demo'));
   await page.goto('/');
   await expect(nav.locator('.ac-me [data-player]')).toHaveCount(1);

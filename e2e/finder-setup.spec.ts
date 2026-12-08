@@ -137,7 +137,7 @@ test('match stores the pass and goes on to the warm-up under the same lock; the 
   await expectCheck(page);
 });
 
-test('it does not releases the lock and shows fix your setup with the mouse settings link, focused; nothing is stored', async ({ page }) => {
+test('it does not releases the lock and shows fix your setup with the dpi settings link, focused; nothing is stored', async ({ page }) => {
   await settingsOnce(page);
   await page.goto(TC_LONG);
   await go(page);
@@ -151,10 +151,10 @@ test('it does not releases the lock and shows fix your setup with the mouse sett
   // the fix screen is not the arena: the footer is back
   await expect(page.getByTestId('footer')).toBeVisible();
   await expect(page.getByTestId('finder-nomatch-sens')).toHaveCount(0);
-  await expect(page.getByTestId('finder-nomatch-mouse')).toBeFocused();
+  await expect(page.getByTestId('finder-nomatch-dpi')).toBeFocused();
   await expect(page.getByTestId('finder-nomatch').locator('a')).toHaveCount(1);
-  await expect(page.getByTestId('finder-nomatch-mouse')).toHaveText('mouse settings');
-  await expect(page.getByTestId('finder-nomatch-mouse')).toHaveAttribute('href', '/settings?tab=mouse');
+  await expect(page.getByTestId('finder-nomatch-dpi')).toHaveText('dpi settings');
+  await expect(page.getByTestId('finder-nomatch-dpi')).toHaveAttribute('href', '/settings?tab=sens');
   await expect(page.getByTestId('finder-nomatch-back')).toHaveText('back');
   await noSentences(page, 'finder-nomatch', [], STRICT);
   expect(await passed(page)).toBeNull();
@@ -166,13 +166,11 @@ test('it does not releases the lock and shows fix your setup with the mouse sett
   await expectCheck(page);
   await page.keyboard.press('n');
 
-  // The links open those settings tabs.
-  await page.getByTestId('finder-nomatch-mouse').click();
-  await expect(page).toHaveURL(/\/settings\?tab=mouse$/);
-  await expect(page.getByRole('tab', { name: 'mouse' })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByTestId('dpi-default')).toBeVisible();
-  await page.goto('/settings?tab=sens');
+  // The link opens the sens tab, where the dpi is.
+  await page.getByTestId('finder-nomatch-dpi').click();
+  await expect(page).toHaveURL(/\/settings\?tab=sens$/);
   await expect(page.getByRole('tab', { name: 'sens' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('dpi')).toBeVisible();
   await expect(page.getByTestId('cm360')).toBeVisible();
 });
 
@@ -185,7 +183,7 @@ test('without raw input the fix screen adds the mouse acceleration line; with it
   await expect(page.getByTestId('finder-nomatch')).toBeVisible();
   await expect(page.getByTestId('finder-nomatch-line')).toHaveText('the turn did not match so your dpi setting is off');
   await expect(page.getByTestId('finder-nomatch-raw')).toHaveText('raw input was off here so acceleration can also change the turn');
-  await expect(page.getByTestId('finder-nomatch-mouse')).toBeFocused();
+  await expect(page.getByTestId('finder-nomatch-dpi')).toBeFocused();
   await noSentences(page, 'finder-nomatch', [], STRICT);
 });
 
@@ -276,7 +274,7 @@ test('the check pause: quit goes back to the dashboard, it does not shows its pa
   await pause();
   await page.getByTestId('finder-check-nomatch').click();
   await expect(page.getByTestId('finder-nomatch')).toBeVisible();
-  await expect(page.getByTestId('finder-nomatch-mouse')).toBeFocused();
+  await expect(page.getByTestId('finder-nomatch-dpi')).toBeFocused();
   await page.getByTestId('finder-nomatch-back').click();
 
   // The check's keys work in its pause too: N no match, enter match (a key grants the new lock).

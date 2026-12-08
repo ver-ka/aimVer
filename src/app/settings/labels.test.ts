@@ -16,7 +16,7 @@ describe('settings labels', () => {
   });
 
   it('names the options as the brief says', () => {
-    expect(Object.values(TAB_LABEL)).toEqual(['general', 'sens', 'mouse', 'crosshair', 'display', 'sound']);
+    expect(Object.values(TAB_LABEL)).toEqual(['general', 'sens', 'crosshair', 'display', 'sound']);
     expect(START_LABEL).toEqual({ 'first shot': 'shoot to start', countdown: '3, 2, 1' });
     expect(MAP_THEME_LABEL.aimver).toBe('aimVer');
     expect(MAP_THEME_LABEL['white room']).toBe('white room');
@@ -29,7 +29,8 @@ describe('settings labels', () => {
   });
 
   it('the hints that were wrong or vague say what the setting does', () => {
-    expect(SETTING_HINTS.mice).toBe('your active mouse, whose dpi sets your in-game sens');
+    expect(SETTING_HINTS.dpi).toBe('the dpi your mouse is set to');
+    expect('mice' in SETTING_HINTS || 'newMouse' in SETTING_HINTS).toBe(false);
     expect(SETTING_HINTS.crosshairColour).toBe('colour of the lines and dot');
     expect(SETTING_HINTS.sens).not.toBe('your sens in the game');
     for (const id of ['innerOpacity', 'dotOpacity', 'outlineOpacity'] as const) expect(SETTING_HINTS[id]).toMatch(/^how solid /);

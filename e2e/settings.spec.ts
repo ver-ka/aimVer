@@ -17,30 +17,47 @@ test('sens is saved and shown on the navbar chip', async ({ page }) => {
 
 test('an invalid dpi is not saved', async ({ page }) => {
   await setValorant(page);
-  await page.getByRole('tab', { name: 'mouse' }).click();
-  const dpi = page.getByTestId('dpi-default');
+  const dpi = page.getByTestId('dpi');
   await dpi.fill('0');
   await dpi.blur();
   await expect(dpi).toHaveValue('800');
-  await expect(page.getByTestId('chip')).toContainText('800');
-  await expect(page.getByTestId('chip')).toContainText('46.7 cm/360');
+  await expect(page.getByTestId('chip')).toHaveText('800 dpi · 46.7 cm/360');
 });
 
-test('selecting another mouse keeps cm/360 and changes the in-game sens', async ({ page }) => {
-  await setValorant(page);
-  await page.getByRole('tab', { name: 'mouse' }).click();
-  await page.getByTestId('new-name').fill('high');
-  await page.getByTestId('new-dpi').fill('1600');
-  await page.getByTestId('add').click();
-  await expect(page.getByTestId('select-default')).toHaveAttribute('aria-checked', 'true');
-  await page.getByTestId('select-mouse-2').click();
-  await expect(page.getByTestId('select-mouse-2')).toHaveAttribute('aria-checked', 'true');
-  await expect(page.getByTestId('select-default')).toHaveAttribute('aria-checked', 'false');
-  await expect(page.getByTestId('chip')).toContainText('46.7 cm/360');
-  await expect(page.getByTestId('chip')).toContainText('1600');
-  await page.getByRole('tab', { name: 'sens' }).click();
-  await expect(page.getByTestId('sens')).toHaveValue('0.175');
-  await expect(page.getByTestId('cm360')).toHaveValue('46.7');
+test('dpi sits on the sens tab after the game and in-game sens, before cm/360', async ({ page }) => {
+  await page.goto('/settings?tab=sens');
+  const rows = page.getByTestId('sens-panel').locator('[data-setting]');
+  await expect(rows.first()).toBeVisible();
+  expect(await rows.evaluateAll((els) => els.map((e) => e.getAttribute('data-setting')))).toEqual(['game', 'sens', 'dpi', 'cm360', 'fov']);
+  await expect(page.getByTestId('dpi')).toHaveValue('800');
+  await expect(page.getByTestId('dpi')).toHaveAccessibleName('dpi');
+  await expect(page.getByTestId('dpi')).toHaveAccessibleDescription('the dpi your mouse is set to');
+});
+
+test('with a game set, a new dpi keeps the in-game sens and moves cm/360: Valorant 0.4 at 800, then 1600', async ({ page }) => {
+  await page.goto('/settings?tab=sens');
+  await page.getByTestId('game').selectOption('valorant');
+  await page.getByTestId('sens').fill('0.4');
+  await page.getByTestId('sens').blur();
+  await expect(page.getByTestId('cm360')).toHaveValue('40.8');
+  await page.getByTestId('dpi').fill('1600');
+  await page.getByTestId('dpi').blur();
+  await expect(page.getByTestId('sens')).toHaveValue('0.4');
+  await expect(page.getByTestId('cm360')).toHaveValue('20.4');
+  await expect(page.getByTestId('chip')).toHaveText('1600 dpi · 20.4 cm/360');
+  await page.reload();
+  await expect(page.getByTestId('dpi')).toHaveValue('1600');
+  await expect(page.getByTestId('sens')).toHaveValue('0.4');
+  await expect(page.getByTestId('cm360')).toHaveValue('20.4');
+});
+
+test('with no game, a new dpi keeps cm/360', async ({ page }) => {
+  await page.goto('/settings?tab=sens');
+  await expect(page.getByTestId('cm360')).toHaveValue('34.0');
+  await page.getByTestId('dpi').fill('1600');
+  await page.getByTestId('dpi').blur();
+  await expect(page.getByTestId('cm360')).toHaveValue('34.0');
+  await expect(page.getByTestId('chip')).toHaveText('1600 dpi · 34.0 cm/360');
 });
 
 test('the crosshair preview follows the colour', async ({ page }) => {
@@ -181,16 +198,6 @@ test('drill cards show a dash with no best and the duration survives a reload', 
   await expect(page.getByTestId('best-gridshot')).toHaveText('-');
 });
 
-test('a blank mouse name falls back to mouse', async ({ page }) => {
-  await page.goto('/settings');
-  await page.getByRole('tab', { name: 'mouse' }).click();
-  const name = page.getByTestId('name-default');
-  await name.fill('   ');
-  await name.blur();
-  await expect(page.getByTestId('chip')).toContainText('mouse · 800 dpi');
-  await expect(page.getByTestId('name-default')).toHaveValue('mouse');
-});
-
 test('a game whose sens is a percent says so on the field', async ({ page }) => {
   await page.goto('/settings?tab=sens');
   await page.getByTestId('game').selectOption('fortnite');
@@ -247,7 +254,7 @@ test('general: the start method persists across reload, with its hint and no len
   const stored = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? '{}'), SETTINGS_KEY);
   await page.goto('/settings');
   await expect(page.getByRole('tab', { name: 'general' })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('tab')).toHaveText(['general', 'sens', 'mouse', 'crosshair', 'display', 'sound']);
+  await expect(page.getByRole('tab')).toHaveText(['general', 'sens', 'crosshair', 'display', 'sound']);
   const panel = page.getByTestId('general-panel');
   await expect(panel).toContainText('start method');
   await expect(panel.locator('[data-setting="start"] .hint')).toHaveText('how a run begins');
@@ -270,7 +277,7 @@ test('general: the start method persists across reload, with its hint and no len
 test('every settings tab is in lowercase, its hints short, at 1440 and 360 wide with no sideways scroll', async ({ page }) => {
   for (const width of [1440, 360]) {
     await page.setViewportSize({ width, height: 900 });
-    for (const tab of ['general', 'sens', 'mouse', 'crosshair', 'display', 'sound']) {
+    for (const tab of ['general', 'sens', 'crosshair', 'display', 'sound']) {
       await page.goto(`/settings?tab=${tab}`);
       await expect(page.getByTestId(`${tab}-panel`)).toBeVisible();
       await noSentences(page, `${tab}-panel`, [], STRICT);
@@ -305,10 +312,11 @@ test('a stored countdown start and 15 s length show on settings and home, and pi
   await expect(page.getByTestId('hud-time')).toHaveText('15.0');
 });
 
-test('the mouse tab has no start row', async ({ page }) => {
-  await page.goto('/settings');
-  await page.getByRole('tab', { name: 'mouse' }).click();
-  await expect(page.getByTestId('mouse-panel')).toBeVisible();
+test('there is no mouse tab: an old link to it opens sens, with the dpi', async ({ page }) => {
+  await page.goto('/settings?tab=mouse');
+  await expect(page.getByRole('tab', { name: 'sens' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'mouse' })).toHaveCount(0);
+  await expect(page.getByTestId('dpi')).toBeVisible();
   await expect(page.getByTestId('start')).toHaveCount(0);
 });
 
@@ -348,7 +356,7 @@ test('three.js loads with the display tab, never with the settings page', async 
 
 test('the display tab sits after crosshair and shows a preview and labels only', async ({ page }) => {
   await openDisplay(page);
-  await expect(page.getByRole('tab')).toHaveText(['general', 'sens', 'mouse', 'crosshair', 'display', 'sound']);
+  await expect(page.getByRole('tab')).toHaveText(['general', 'sens', 'crosshair', 'display', 'sound']);
   await expect(page.getByTestId('display-preview').locator('canvas')).toHaveCount(1);
   await noSentences(page, 'display-panel', [], STRICT);
   const lines = (await page.getByTestId('display-panel').innerText()).split('\n').map((l) => l.trim()).filter(Boolean);
@@ -489,7 +497,7 @@ test('at 1440 every settings tab sits in one centred column: the tabs and each p
   await page.goto('/settings');
   const tabs = page.getByRole('tablist');
   const edges: number[][] = [];
-  for (const name of ['general', 'sens', 'mouse', 'crosshair', 'display', 'sound']) {
+  for (const name of ['general', 'sens', 'crosshair', 'display', 'sound']) {
     await page.getByRole('tab', { name, exact: true }).click();
     const panel = page.locator('main .panel').first();
     await expect(panel).toBeVisible();
@@ -512,21 +520,6 @@ test('at 1440 every settings tab sits in one centred column: the tabs and each p
   const [left, right] = edges[0];
   expect(Math.abs(left - (1440 - right))).toBeLessThanOrEqual(1);
   expect(Math.round((await tabs.boundingBox())!.x)).toBe(left);
-});
-
-test('a stored mouse named Mouse (the sentence-case default) shows as mouse and is saved only when edited', async ({ page }) => {
-  const seeded = JSON.stringify({ ...DEFAULT_SETTINGS, mice: [{ id: 'default', name: 'Mouse', dpi: 800 }] });
-  await page.addInitScript(([key, v]) => { if (localStorage.getItem(key) === null) localStorage.setItem(key, v); }, [SETTINGS_KEY, seeded] as const);
-  await page.goto('/settings?tab=mouse');
-  const name = page.getByTestId('name-default');
-  await expect(name).toHaveValue('mouse');
-  await expect(page.getByTestId('chip')).toContainText('mouse · 800 dpi');
-  await name.focus();
-  await name.blur();
-  expect(await page.evaluate((key) => localStorage.getItem(key), SETTINGS_KEY)).toBe(seeded);
-  await name.fill('G Pro');
-  await name.blur();
-  await expect.poll(async () => (JSON.parse((await page.evaluate((key) => localStorage.getItem(key), SETTINGS_KEY))!) as { mice: { name: string }[] }).mice[0].name).toBe('G Pro');
 });
 
 test('a setting\'s hint describes its control and stays out of its name', async ({ page }) => {
