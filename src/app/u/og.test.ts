@@ -83,8 +83,8 @@ describe('profileMetadata', () => {
 
   it('not found for no player, and for a malformed handle without a read', async () => {
     asked.length = 0;
-    expect(await profileMetadata('nobody', load)).toEqual({ title: 'not found · aimVer' });
-    for (const h of ['ab', '<b>', 'd\u0131mo', 'a'.repeat(17)]) expect(await profileMetadata(h, load)).toEqual({ title: 'not found · aimVer' });
+    expect(await profileMetadata('nobody', load)).toEqual({ title: 'Not found · aimVer' });
+    for (const h of ['ab', '<b>', 'd\u0131mo', 'a'.repeat(17)]) expect(await profileMetadata(h, load)).toEqual({ title: 'Not found · aimVer' });
     expect(asked).toEqual(['nobody']);
   });
 

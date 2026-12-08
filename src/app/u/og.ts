@@ -38,12 +38,12 @@ export function ogModel(d: OgData): OgModel {
   };
 }
 
-const NOT_FOUND: Metadata = { title: 'not found · aimVer' };
+const NOT_FOUND: Metadata = { title: 'Not found · aimVer' };
 /** A read failed: no claim either way about the player, and no share tags. */
 const UNKNOWN: Metadata = { title: 'aimVer' };
 
 /**
- * The tags of /u/<raw>: a shown player's title, Open Graph and Twitter card; `not found · aimVer` for
+ * The tags of /u/<raw>: a shown player's title, Open Graph and Twitter card; `Not found · aimVer` for
  * a malformed handle or no such player (never echoing the input); plain `aimVer` when the read fails.
  */
 export async function profileMetadata(raw: string, load: (handle: string) => Promise<OgData | null>): Promise<Metadata> {

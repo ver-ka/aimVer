@@ -40,7 +40,7 @@ export function Navbar() {
           <>
             {/* On a phone the chip keeps the cm/360 alone. */}
             <span className="chip-more">
-              {mouse.name} · <em>{mouse.dpi}</em> dpi ·{' '}
+              <span data-player>{mouse.name}</span> · <em>{mouse.dpi}</em> dpi ·{' '}
             </span>
             <em>{formatCm360(s.cm360)}</em> cm/360
           </>
@@ -72,7 +72,7 @@ function AccountNav({ path }: { path: string }) {
           onPointerDown={readSearch}
           onFocus={readSearch}
         >
-          sign in
+          Sign in
         </Link>
       );
     case 'claim':
@@ -81,7 +81,7 @@ function AccountNav({ path }: { path: string }) {
       return (
         <AccountMenu path={path}>
           <Link href="/account" className={on} aria-current={on ? 'page' : undefined}>
-            account
+            Account
           </Link>
         </AccountMenu>
       );
@@ -91,7 +91,7 @@ function AccountNav({ path }: { path: string }) {
         <AccountMenu path={path}>
           <Link href={href} className={path === href ? 'ac-me on' : 'ac-me'} aria-current={path === href ? 'page' : undefined}>
             <Avatar handle={a.profile.handle} url={a.profile.avatarUrl} size={22} />
-            {a.profile.handle}
+            <span data-player>{a.profile.handle}</span>
           </Link>
         </AccountMenu>
       );
@@ -101,7 +101,7 @@ function AccountNav({ path }: { path: string }) {
   }
 }
 
-/** `children` (the avatar and handle linking to the profile, or `account`), then a menu of `account` and `sign out`. */
+/** `children` (the avatar and handle linking to the profile, or `Account`), then a menu of `Account` and `Sign out`. */
 function AccountMenu({ path, children }: { path: string; children: ReactNode }) {
   // Open on the page it was opened on: following a link closes it.
   const [openOn, setOpenOn] = useState<string | null>(null);
@@ -145,7 +145,7 @@ function AccountMenu({ path, children }: { path: string; children: ReactNode }) 
         ref={button}
         type="button"
         className="ac-menubtn"
-        aria-label="menu"
+        aria-label="Menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         onClick={() => setOpenOn(open ? null : path)}
@@ -155,7 +155,7 @@ function AccountMenu({ path, children }: { path: string; children: ReactNode }) 
       {open && (
         <span className="ac-menu" id={menuId}>
           <Link href="/account" onClick={() => setOpenOn(null)}>
-            account
+            Account
           </Link>
           <button
             type="button"
@@ -165,7 +165,7 @@ function AccountMenu({ path, children }: { path: string; children: ReactNode }) 
             }}
           >
             <SignOutIcon size={14} />
-            sign out
+            Sign out
           </button>
         </span>
       )}

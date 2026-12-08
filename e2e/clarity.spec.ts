@@ -5,10 +5,44 @@ import { THEMES, iconContrasts, textContrasts, withTheme, withoutDevIndicator } 
 // more. Each screen task adds its screens; the icon check (3 or more) sits beside the text one. Skipped
 // while the list is empty (it asserts nothing then).
 
-const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Promise<void>; selector: string }[] = [];
+const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Promise<void>; selector: string }[] = [
+  {
+    name: 'navbar',
+    path: '/settings',
+    ready: async (page) => {
+      await page.locator('nav.nav .chip').waitFor();
+    },
+    selector: 'nav.nav',
+  },
+  {
+    name: 'footer-themes',
+    path: '/settings',
+    ready: async (page) => {
+      await page.getByTestId('footer-theme').click();
+      await page.getByTestId('theme-pop').waitFor();
+    },
+    selector: 'footer.foot',
+  },
+  {
+    name: 'privacy',
+    path: '/privacy',
+    ready: async (page) => {
+      await page.getByTestId('privacy').waitFor();
+    },
+    selector: '[data-testid=privacy]',
+  },
+  {
+    name: 'not-found',
+    path: '/no-such-page',
+    ready: async (page) => {
+      await page.getByTestId('not-found').waitFor();
+    },
+    selector: '[data-testid=not-found]',
+  },
+];
 
 for (const t of THEMES) {
-  (CLARITY_SCREENS.length === 0 ? test.skip : test)(`contrast under ${t.theme}`, async ({ page }) => {
+  test(`contrast under ${t.theme}`, async ({ page }) => {
     await withoutDevIndicator(page);
     await withTheme(page, t);
     for (const s of CLARITY_SCREENS) {

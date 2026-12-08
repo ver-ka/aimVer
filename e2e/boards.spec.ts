@@ -71,7 +71,7 @@ test.describe('boards', () => {
     await expect(current('lb-lengths')).toHaveText('60 s');
     await expect(current('lb-periods')).toHaveText('all time');
     await expect(rows(page).first()).toBeVisible();
-    await expect(page).toHaveTitle('leaderboard · aimVer');
+    await expect(page).toHaveTitle('Leaderboard · aimVer');
     // The switches are groups; the pager is the page's one navigation landmark.
     for (const name of ['drill', 'length', 'period']) await expect(boards(page).getByRole('group', { name })).toBeVisible();
     await expect(boards(page).getByRole('navigation')).toHaveCount(1);
@@ -666,7 +666,7 @@ test.describe('past seasons', () => {
     await expect(page).toHaveURL(/\/leaderboards\/seasons$/);
     // The seasons page, not the board page's in-page not found.
     await expect(page.getByTestId('seasons')).toBeVisible();
-    await expect(page).toHaveTitle('past seasons · aimVer');
+    await expect(page).toHaveTitle('Past seasons · aimVer');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('past seasons');
     await expect(page.locator('.state-empty')).toHaveText('no seasons');
     await expect(page.getByTestId('season')).toHaveCount(0);
@@ -981,7 +981,7 @@ test.describe('board runs', () => {
     const path = `/run/${demo.id}/${best.runId}`;
     const html = await (await request.get(path, { headers: bot })).text();
     const meta = (key: string) => new RegExp(`<meta (?:property|name)="${key}" content="([^"]*)"`).exec(html)?.[1] ?? null;
-    expect(/<title>([^<]*)<\/title>/.exec(html)?.[1]).toBe('run · aimVer');
+    expect(/<title>([^<]*)<\/title>/.exec(html)?.[1]).toBe('Run · aimVer');
     expect(meta('twitter:card')).toBe('summary_large_image');
     const og = meta('og:image');
     const tw = meta('twitter:image');

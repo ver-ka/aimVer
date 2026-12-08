@@ -6,6 +6,8 @@ import { ThemeFace } from '../settings/sections/ThemePicker';
 import { useDarkTheme, useLight, useLightTheme } from '../useMode';
 import { PaletteIcon } from './icons';
 
+const SIDE_LABEL = { dark: 'Dark', light: 'Light' } as const;
+
 const SIDES = [
   ['dark', DARK_THEMES],
   ['light', LIGHT_THEMES],
@@ -53,11 +55,11 @@ export function ThemeButton(): ReactElement {
         {themeLabel(shown)}
       </button>
       {open && (
-        <div className="theme-pop" role="dialog" aria-label="theme" data-testid="theme-pop">
+        <div className="theme-pop" role="dialog" aria-label="Theme" data-testid="theme-pop">
           {SIDES.map(([side, themes]) => (
-            <div key={side} className="theme-group" role="group" aria-label={side}>
+            <div key={side} className="theme-group" role="group" aria-label={SIDE_LABEL[side]}>
               <span className="theme-side" aria-hidden="true">
-                {side}
+                {SIDE_LABEL[side]}
               </span>
               {themes.map((t) => (
                 <button key={t} type="button" className="opt theme-opt" aria-pressed={t === shown} data-testid={`theme-pop-${t}`} onClick={() => pickTheme(t)}>

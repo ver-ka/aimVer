@@ -11,7 +11,42 @@ const DIR = process.env.SCREENS;
 test.skip(!DIR, 'set SCREENS to a directory to write the clarity sheet');
 test.use({ reducedMotion: 'reduce', viewport: { width: 1440, height: 900 } });
 
-const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Promise<void>; selector: string }[] = [];
+const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Promise<void>; selector: string }[] = [
+  {
+    name: 'navbar',
+    path: '/settings',
+    ready: async (page) => {
+      await page.locator('nav.nav .chip').waitFor();
+    },
+    selector: 'nav.nav',
+  },
+  {
+    name: 'footer-themes',
+    path: '/settings',
+    ready: async (page) => {
+      await page.getByTestId('footer-theme').click();
+      await page.getByTestId('theme-pop').waitFor();
+    },
+    // the panel opens above the footer, outside its box: the whole page, so the sheet shows it
+    selector: 'body',
+  },
+  {
+    name: 'privacy',
+    path: '/privacy',
+    ready: async (page) => {
+      await page.getByTestId('privacy').waitFor();
+    },
+    selector: '[data-testid=privacy]',
+  },
+  {
+    name: 'not-found',
+    path: '/no-such-page',
+    ready: async (page) => {
+      await page.getByTestId('not-found').waitFor();
+    },
+    selector: '[data-testid=not-found]',
+  },
+];
 
 for (const t of SHEET_THEMES) {
   test(`sheet in ${t.theme}`, async ({ page }) => {

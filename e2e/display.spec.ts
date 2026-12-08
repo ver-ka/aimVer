@@ -204,7 +204,7 @@ test('the theme pickers: a dark pick on dark, a light pick on light, kept per br
   expect(await stored(DARK_THEME_KEY)).toBe('ember');
   await expect(ember.getByRole('radio')).toBeChecked();
   // the navbar's toggle to light: frost, the light default, has no mark
-  const toggle = page.locator('nav.nav').getByRole('button', { name: 'light mode', exact: true });
+  const toggle = page.locator('nav.nav').getByRole('button', { name: 'Light mode', exact: true });
   await toggle.click();
   await expect(html).toHaveAttribute('data-mode', 'light');
   await expect(html).not.toHaveAttribute('data-theme');

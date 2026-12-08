@@ -289,7 +289,7 @@ test.describe('profile', () => {
     for (const h of ['nobody', banned]) {
       await page.goto(`/u/${h}`);
       await expect(profile(page).getByRole('heading')).toHaveText('not found');
-      await expect(page).toHaveTitle('not found · aimVer');
+      await expect(page).toHaveTitle('Not found · aimVer');
     }
     await expect(profile(page).getByRole('link', { name: 'leaderboard' })).toHaveAttribute('href', '/leaderboards');
     await expect(profile(page).getByRole('link', { name: 'home' })).toHaveAttribute('href', '/');
@@ -301,7 +301,7 @@ test.describe('profile', () => {
     for (const h of ['ab', '%3Cimg%20src%3Dx%3E', 'd%C4%B1mo', 'a'.repeat(17)]) {
       await page.goto(`/u/${h}`);
       await expect(profile(page).getByRole('heading')).toHaveText('not found');
-      await expect(page).toHaveTitle('not found · aimVer');
+      await expect(page).toHaveTitle('Not found · aimVer');
     }
     // Even offline: no read is made for it. The fake is installed once the page has loaded its backend.
     await page.waitForFunction(() => window.__aimverFake !== undefined);
@@ -483,8 +483,8 @@ test.describe('profile', () => {
     expect(upper.status()).toBe(308);
     expect(upper.headers()['location']).toBe('/u/demo');
     const missing = await (await request.get('/u/nobody', { headers: bot })).text();
-    expect(/<title>([^<]*)<\/title>/.exec(missing)?.[1]).toBe('not found · aimVer');
-    expect(/<meta property="og:title" content="([^"]*)"/.exec(missing)?.[1]).toBe('not found · aimVer');
+    expect(/<title>([^<]*)<\/title>/.exec(missing)?.[1]).toBe('Not found · aimVer');
+    expect(/<meta property="og:title" content="([^"]*)"/.exec(missing)?.[1]).toBe('Not found · aimVer');
     expect(missing).not.toContain('og:url');
 
     // A player's card is kept ten minutes by the CDN; the wordmark a day.

@@ -164,7 +164,7 @@ test.describe('with the fake backend', () => {
     await expect(button).toHaveAttribute('aria-expanded', 'true');
     const menuId = await button.getAttribute('aria-controls');
     expect(menuId).not.toBeNull();
-    await expect(page.locator(`[id="${menuId}"]`)).toContainText('sign out');
+    await expect(page.locator(`[id="${menuId}"]`)).toContainText('Sign out');
 
     await page.keyboard.press('Escape');
     await expect(nav(page).getByRole('button', { name: 'sign out' })).toHaveCount(0);

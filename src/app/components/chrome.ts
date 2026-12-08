@@ -1,13 +1,13 @@
 export interface NavLink {
   href: '/history' | '/leaderboards' | '/settings';
-  label: 'history' | 'leaderboard' | 'settings';
+  label: 'History' | 'Leaderboard' | 'Settings';
 }
 
 /** The navbar's links after the mark, in order. */
 export const NAV_LINKS: readonly NavLink[] = [
-  { href: '/history', label: 'history' },
-  { href: '/leaderboards', label: 'leaderboard' },
-  { href: '/settings', label: 'settings' },
+  { href: '/history', label: 'History' },
+  { href: '/leaderboards', label: 'Leaderboard' },
+  { href: '/settings', label: 'Settings' },
 ];
 
 /** `/` is active on `/` alone; any other link on its page and the pages under it. */
@@ -30,11 +30,11 @@ export function footerShown(path: string): boolean {
 
 export interface FooterLink {
   href: '/convert' | '/privacy';
-  label: 'convert' | 'privacy';
+  label: 'Convert' | 'Privacy';
 }
 
 /** The footer's links, in order. */
 export const FOOTER_LINKS: readonly FooterLink[] = [
-  { href: '/convert', label: 'convert' },
-  { href: '/privacy', label: 'privacy' },
+  { href: '/convert', label: 'Convert' },
+  { href: '/privacy', label: 'Privacy' },
 ];
