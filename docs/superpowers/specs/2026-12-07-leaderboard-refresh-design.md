@@ -1,6 +1,6 @@
 # Leaderboards that update on their own: design
 
-Date: 2026-12-07. Status: proposed, not built. Queued after the share menu and themed result screen.
+Date: 2026-12-07. Status: built (branch `send-queue`, 2026-12-08), not yet live; the live timeline is still to be measured by the owner. See "As built".
 
 ## Why
 
@@ -83,3 +83,43 @@ The names, where `refresh()` lives, and how the visible-tab timer is shared with
 
 - When it "won't update", does a reload fix it, or does the run never appear? (Decides whether the page or the queue is the main culprit.)
 - The Supabase project's region, to set the Vercel function region beside it.
+
+## As built (2026-12-08)
+
+### What was built
+
+- **The board page** (`src/app/leaderboards/BoardsClient.tsx`, a139230 and a5c04e1, before this branch): as designed.
+- **The send queue (S1).** `SyncQueue` has `pause()` and `resume()`, and the engine's `setPaused` uses them instead of `stop()`. While paused no item is claimed and no drain is scheduled, but a send already in flight finishes and its outcome is written; a drain made while paused sends nothing. A pause that ends before the in-flight answer comes lets the same pass carry on after it (the engine's sync joins it), so its follow-up is scheduled at once. `sendSubmit` keeps both `isRunActive()` checks (before encoding, and between encoding and gzip); once the gzip is done the request goes whatever the state. An answer during a live run records the status (`setRunStatus`, the status row, `markSynced`) and the pass then ends; nothing more is sent until the run ends. `stop()` is unchanged and still used on sign-out.
+- **The result line** (`boardText`): `checking` while queued; `waiting` when a live run held the submission back (either check), when the answer was `offline`, or when the run was queued while a run was live or its player was not `in`; back to `checking` when the request finally leaves; `ranked` for a verified run with no rank; `held` and `unranked` as before. `waiting` is a new `RunStatus` state (`{ state: 'waiting' }`), kept in the page's memory only, never stored.
+- **Measure first.** `/api/runs` answers every request with `Server-Timing: guard;dur=…, replay;dur=…, write;dur=…, log;dur=…, rank;dur=…, total;dur=…` (`src/server/timing.ts`; only the phases reached appear, `total` always). In development, or while the play page's debug overlay is open, each ranked submission logs to the console the time from the run being queued to the request leaving, to the answer, and in flight (`[aimver sync] run …`).
+- **Tests.** Queue: a request in flight survives a pause; a pause ended before the answer carries on and schedules its wait. Engine: a run that starts after the body is compressed does not stop the request; one that starts during encoding holds it, `waiting`, until the run ends; queued during a live run, `waiting`; offline, `waiting`; a short run during the request leaves the follow-up at the 2 s wait, not the 5 min lease; an answer during a live run is recorded and nothing else is sent. Result line: each state's word. Server-Timing on the route. Browser (`e2e/boards.spec.ts`): a verified status for the shown board re-reads once and the new row appears without a reload; a status for another board (or a run this device does not hold) does not; statuses during a read make one read after it. For these the fake gained `control.runStatus(id, status)` (the engine's signal, from a test), a `reads` counter, and `stalled: ['board']`.
+
+### Changes from the design, and why
+
+- **"Fails today" was half right.** A run starting after the body is compressed did not stop the request before this branch either: there was no check after gzip, and `stop()` let the current send finish. The test is kept as a guard. What did fail was a short run (started and given up within the request's flight): `stop()` ended the pass, the run's end started a new pass that found the item under its lease and scheduled the next drain at the lease's end, 5 min on, and the old pass's `wait` or `retry` outcome was never followed up. `pause()`/`resume()` fix that.
+- **`waiting` when the player is not `in`** (offline account state, say), not only when a run is live: the engine does not send then either, and `checking` would claim it was being sent.
+- **`ranked` is not shown on the run page for a counted run that is not the player's best** (it holds no place on the board): it keeps `-` there, through `placed: false` on the verified status. With the bests unreadable the run page shows `ranked`.
+- **Server-Timing `write` includes the reads the write depends on** (the board's top and the player's bests); `replay` is the gunzip, decode and replay; `guard` includes reading a recorded outcome on a retry.
+
+### Probe (framerate guard)
+
+`npm run probe`, 3 runs a scenario, 1280 x 720: `sendq-before` (c72c71f, the branch before any code) and `sendq-after` (4453cd3; dirty only by docs). The pass's rule finds **worse: none**. Medians, before → after:
+
+| scenario | frames | script p99 ms | longest task ms |
+|---|---|---|---|
+| gridshot | 275 → 360 | 0.35 → 0.20 | 31.25 → 12.88 |
+| gridshot-hits | 263 → 360 | 0.38 → 0.22 | 31.07 → 21.07 |
+| clusters-w3 | 200 → 359 | 0.38 → 0.20 | 42.98 → 18.72 |
+| clusters-w3-outlines | 102 → 169 | 0.36 → 0.23 | 77.77 → 40.10 |
+| playlist-pause | 360 → 360 | 0.18 → 0.16 | 1.26 → 1.36 |
+| playlist-end | 225 → 267 | 0.26 → 0.20 | 23.90 → 12.23 |
+| restarts | 306 → 526 | 0.34 → 0.22 | 57.79 → 28.47 |
+
+Draws and triangles are identical. The "after" being faster is the machine, not this change: the probe plays signed out against no backend, so no sync work runs in either; the numbers show only that nothing new landed on a live run's frames. Full tables: `perf/results/sendq-before.json`, `perf/results/sendq-after.json` (git-ignored).
+
+### Known gaps
+
+- **A board in another tab does not hear the status.** Run statuses are per page (`hooks.ts` is module state), so a leaderboard open in a second tab or window learns of a verified run only from its 60 s timer or a return to the tab after 15 s. The spec's browser test "finish a ranked run with the leaderboard open in a second page of the same context" would fail on the instant update for that reason, and was not written. A `BroadcastChannel` for verified statuses would close it.
+- The tests "hidden tab does not poll", "visible again after 15 s re-reads" and "a failed first read retries" were already in `e2e/boards.spec.ts` from the board work; the retry test covers the first retry only, not the full 2/5/15 s schedule.
+- The real timeline is not measured: that needs one ranked run on the live site by the owner with the debug overlay open (or the Network panel's Server-Timing). Region check: Supabase us-east-1 and Vercel iad1 already match.
+- The client timing log measures from the job being queued (just after the run is saved), not from the run's last frame; the gap is the local save, a few ms.
