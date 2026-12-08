@@ -12,8 +12,10 @@ import { isCurrentRun } from '../../../../store';
 import type { RunStatus } from '../../../../sync/hooks';
 import { Avatar } from '../../../components/Avatar';
 import { Flag } from '../../../components/Flag';
+import { useAccount } from '../../../components/useAccount';
 import { boardHref } from '../../../leaderboards/logic';
 import { ResultNumbers, RunDetail, RunResultPanel } from '../../../play/result/RunDetail';
+import { runShareUrl } from '../../../play/result/share';
 import { runLabel } from '../../../play/result/stats';
 import { formatCm360 } from '../../../settings/logic';
 import { replayStored } from './replay';
@@ -28,8 +30,8 @@ interface Shown {
   run: PublicRun;
   avatarUrl: string | null;
   country: string | null;
-  /** The run's place on its board (all time); null while unknown or unread. */
-  rank: RunStatus | null;
+  /** The run's place on its board (all time): verified (it is counted), its rank null while unknown or unread. */
+  rank: RunStatus;
 }
 
 type View = { state: 'loading' } | { state: 'missing' } | { state: 'error'; error: 'offline' | 'failed' } | ({ state: 'ok' } & Shown);
@@ -58,7 +60,7 @@ async function load(user: string, id: string): Promise<View> {
   if (run === null || !isBoard(run.summary)) return { state: 'missing' };
   // The player's avatar and country come with the run (public_run); only the rank is read besides.
   const bests = await safe(() => backend.bests(user));
-  let rank: RunStatus | null = null;
+  let rank: RunStatus = { state: 'verified', rank: null, total: null };
   if (bests.ok) {
     // A run that is not the player's best on its board holds no place there: `-`.
     const row = bests.data.find((b) => b.runId === id && b.board.drill === run.summary.drill && b.board.durationMs === run.summary.durationMs);
@@ -129,6 +131,8 @@ function Body({ view, retry }: { view: View; retry: () => void }): ReactElement 
 function RunView({ shown }: { shown: Shown }): ReactElement {
   const { backend, run } = shown;
   const s = run.summary;
+  const account = useAccount();
+  const own = (account.state === 'in' || account.state === 'claim' || account.state === 'offline') && account.user.id === run.userId;
   const replayable = run.logPath !== null && isCurrentRun(s);
   const [log, setLog] = useState<LogView>(replayable ? { state: 'loading' } : { state: 'none' });
   const [tries, setTries] = useState(0);
@@ -201,7 +205,22 @@ function RunView({ shown }: { shown: Shown }): ReactElement {
       <RunDetail
         analysis={log.state === 'ok' ? log.analysis : null}
         pending={pending}
-        numbers={<ResultNumbers drill={s.drill} score={s.score} accuracy={s.accuracy} best={null} previous={null} newBest={false} showBest={false} board={shown.rank} />}
+        numbers={
+          <ResultNumbers
+            drill={s.drill}
+            score={s.score}
+            accuracy={s.accuracy}
+            best={null}
+            previous={null}
+            newBest={false}
+            showBest={false}
+            board={shown.rank}
+            share={{
+              run: { drill: s.drill, durationMs: s.durationMs, score: s.score, handle: own ? null : run.handle },
+              url: runShareUrl(location.origin, run.userId, s.id),
+            }}
+          />
+        }
       />
     </RunResultPanel>
   );

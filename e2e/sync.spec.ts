@@ -401,6 +401,7 @@ test.describe('signed in', () => {
       await fake(page, { advance: 20000 });
       await playScript(page, scriptOn(seed), MS);
       await expect(page.getByTestId('result-board')).toHaveText(shown, { timeout: 15000 });
+      await expect(page.getByTestId('result-share')).toHaveCount(held ? 0 : 1);
       const mine = (await fakeState(page)).runs.find((r) => r.summary.seed === seed);
       expect(mine).toMatchObject({ verified: true, held });
     });
@@ -482,7 +483,11 @@ test.describe('signed in', () => {
     const shown = await page.waitForFunction(() => document.querySelector('[data-testid="result-score"]') !== null && performance.now());
     expect((await shown.jsonValue()) as number - sent).toBeLessThan(2000);
     await expect(page.getByTestId('result-board')).toHaveText('-');
+    // Still queued: no share until the run counts.
+    await expect(page.getByTestId('result-share')).toHaveCount(0);
+    await expect(page.locator('.keys')).not.toContainText('share');
     await expect(page.getByTestId('result-board')).toHaveText('#1', { timeout: 40000 });
+    await expect(page.getByTestId('result-share')).toHaveCount(1);
   });
 
   test('a cold load, the account still being read past 2 s: the start waits 2 s, then the run plays unranked, and says so', async ({ page }) => {

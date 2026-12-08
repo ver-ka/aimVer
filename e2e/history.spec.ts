@@ -1,10 +1,14 @@
 import { expect, test, type Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
 import { formatRating, formatScoreFigure, ratePlaylist } from '../src/game/setup';
 import { BUILTIN_PRESETS } from '../src/preset';
 import { anglesTo, CLUSTERS_CAP_MS, Run, RULES_VERSION } from '../src/sim';
 import { noSentences, paletteColour, pastLockGuard } from './helpers';
-import { openHistory, playlistWithLogs, runWithLog, seedHistory, summary } from './history-seed';
+import { openHistory, playlistWithLogs, runWithLog, seedHistory, seedStatus, summary } from './history-seed';
 import { K } from './scripts';
+import { PROVIDER_USERS } from '../src/account/fake/state';
+import { boardText } from '../src/app/play/result/stats';
+import { signedIn, useFake } from './account';
 
 const HOUR = 3600_000;
 const ago = (h: number) => new Date(Date.now() - h * HOUR).toISOString();
@@ -320,4 +324,81 @@ test('a run played in test mode appears at the top of history', async ({ page })
   await expect(top.getByTestId('hist-pb')).toHaveCount(1);
   await top.click();
   await expect(page.getByTestId('hist-detail').getByTestId('result-hitmap').getByTestId('hitmap-hit')).toHaveCount(3);
+});
+
+test.describe('share in history', () => {
+  const ME = PROVIDER_USERS.discord;
+  const verified = { state: 'verified', rank: 3, total: 40 } as const;
+
+  /** One opened-able run of its own, seeded on the history page (a log, so it opens whole) and the stored statuses given. */
+  async function playedRun(page: Page, statuses: { userId: string; status: unknown }[]) {
+    const { run, log } = runWithLog(randomUUID(), ago(1), 'gridshot', 30000);
+    await page.goto('/history');
+    await seedHistory(page, { runs: [run], logs: [{ id: run.id, log }] });
+    for (const s of statuses) await seedStatus(page, run.id, s.userId, s.status);
+    await openHistory(page);
+    return run;
+  }
+
+  test('an opened run with a saved verified status has share', async ({ page }) => {
+    await useFake(page, signedIn('player'));
+    const run = await playedRun(page, [{ userId: ME, status: verified }]);
+    await rows(page).first().click();
+    const detail = page.getByTestId('hist-detail');
+    await expect(detail.getByTestId('result-board')).toHaveText(boardText(verified));
+    await expect(detail.getByTestId('result-share')).toHaveCount(1);
+    await detail.getByTestId('result-share').click();
+    const url = new URL((await page.getByTestId('share-x').getAttribute('href'))!);
+    expect(url.searchParams.get('url')).toBe(`http://localhost:3100/run/${ME}/${run.id}`);
+    expect(url.searchParams.get('text')!.startsWith('i got ')).toBe(true);
+    await noSentences(page, 'history');
+  });
+
+  test('Escape with the share menu open closes the menu and leaves the run open', async ({ page }) => {
+    await useFake(page, signedIn('player'));
+    await playedRun(page, [{ userId: ME, status: verified }]);
+    await rows(page).first().click();
+    const detail = page.getByTestId('hist-detail');
+    await detail.getByTestId('result-share').click();
+    await expect(page.getByTestId('share-menu')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('share-menu')).toHaveCount(0);
+    await expect(detail).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(detail).toHaveCount(0);
+  });
+
+  test('no share for a playlist step, a run with no saved status, or a status saved under another account', async ({ page }) => {
+    const pl = playlistWithLogs('pl', ago(0.5), warmup);
+    const plain = runWithLog(randomUUID(), ago(2), 'gridshot', 30000);
+    const other = runWithLog(randomUUID(), ago(3), 'flicks', 15000);
+    const held = runWithLog(randomUUID(), ago(4), 'tracking', 30000);
+    await useFake(page, signedIn('player'));
+    await page.goto('/history');
+    await seedHistory(page, {
+      runs: [...pl.runs, plain.run, other.run, held.run],
+      logs: [...pl.logs, ...[plain, other, held].map((r) => ({ id: r.run.id, log: r.log }))],
+      playlists: [pl.result],
+    });
+    // A playlist step has a verified status under this account; one run's is under another account; one is held.
+    await seedStatus(page, pl.runs[0].id, ME, verified);
+    await seedStatus(page, other.run.id, PROVIDER_USERS.google, verified);
+    await seedStatus(page, held.run.id, ME, { state: 'held' });
+    await openHistory(page);
+    for (let i = 0; i < 4; i++) {
+      await rows(page).nth(i).click();
+      await expect(page.getByTestId('hist-detail')).toHaveCount(1);
+      // The saved status is read on open and nothing signals its end: a share that would come has by now.
+      await page.waitForTimeout(400);
+      await expect(page.getByTestId('result-share')).toHaveCount(0);
+    }
+  });
+
+  test('signed out, a saved status shows no share', async ({ page }) => {
+    await playedRun(page, [{ userId: ME, status: verified }]);
+    await rows(page).first().click();
+    await expect(page.getByTestId('hist-detail').getByTestId('result-score')).toBeVisible();
+    await page.waitForTimeout(400);
+    await expect(page.getByTestId('result-share')).toHaveCount(0);
+  });
 });

@@ -654,8 +654,8 @@ test.describe('board runs', () => {
     // The log was replayed off the main thread (development mounts the view twice: one worker each).
     expect(workers.length).toBeGreaterThan(0);
     for (const url of workers) expect(decodeURIComponent(decodeURIComponent(url))).toContain('replay_worker');
-    // Read-only: no restart, no best of the viewer's own.
-    await expect(view.getByRole('button')).toHaveCount(0);
+    // Read-only: no restart (the share control is the one button), no best of the viewer's own.
+    await expect(view.locator('button:not([data-testid="result-share"])')).toHaveCount(0);
     await expect(view.getByTestId('result-best')).toHaveCount(0);
     // Whose run, which board, when, its rank and sensitivity.
     await expect(view.getByRole('heading', { level: 1 })).toHaveText('gridshot');
@@ -672,6 +672,44 @@ test.describe('board runs', () => {
     await view.getByRole('link', { name: 'board gridshot 30 s', exact: true }).click();
     await expect(page).toHaveURL(/\/leaderboards\/gridshot\/30$/);
     await expect(rows(page).first()).toBeVisible();
+  });
+
+  test("a counted run's page has share", async ({ page }) => {
+    const { state, run, demo } = demoRun();
+    await useFake(page, state);
+    await open(page, `/run/${demo.id}/${run.summary.id}`);
+    const view = page.getByTestId('result');
+    await expect(view.getByTestId('result-share')).toHaveCount(1);
+    // Signed out: the message names the player.
+    await view.getByTestId('result-share').click();
+    const x = new URL((await page.getByTestId('share-x').getAttribute('href'))!);
+    expect(x.searchParams.get('text')!.startsWith('demo got ')).toBe(true);
+    expect(x.searchParams.get('url')).toBe(`http://localhost:3100/run/${demo.id}/${run.summary.id}`);
+    await noSentences(page, 'run');
+  });
+
+  for (const [who, starts] of [
+    ['someone else', 'demo got '],
+    ['demo', 'i got '],
+  ] as const) {
+    test(`a run viewed signed in as ${who}: the message starts with ${starts.trim()}`, async ({ page }) => {
+      const { state, run, demo } = demoRun();
+      const viewer = who === 'demo' ? demo : state.profiles.find((p) => p.id !== demo.id)!;
+      await useFake(page, asPlayer(state, viewer.handle));
+      await open(page, `/run/${demo.id}/${run.summary.id}`);
+      await page.getByTestId('result-share').click();
+      const text = new URL((await page.getByTestId('share-x').getAttribute('href'))!).searchParams.get('text')!;
+      expect(text.startsWith(starts)).toBe(true);
+    });
+  }
+
+  test('share shows even when the bests read fails', async ({ page }) => {
+    const { state, run, demo } = demoRun();
+    await useFake(page, { ...state, failing: ['bests'] });
+    await open(page, `/run/${demo.id}/${run.summary.id}`);
+    const view = page.getByTestId('result');
+    await expect(view.getByTestId('result-board')).toHaveText('-');
+    await expect(view.getByTestId('result-share')).toHaveCount(1);
   });
 
   test('a run with no stored log shows its numbers alone', async ({ page }) => {
@@ -698,7 +736,7 @@ test.describe('board runs', () => {
     await expect(view.getByTestId('run-log')).toHaveText('failed');
     await expect(view.getByRole('alert').filter({ hasText: 'failed' })).toBeVisible();
     // Reading a corrupt log again cannot help: no retry.
-    await expect(view.getByRole('button')).toHaveCount(0);
+    await expect(view.locator('button:not([data-testid="result-share"])')).toHaveCount(0);
     await expect(view.getByTestId('result-graph')).toHaveCount(0);
     await expect(view.getByTestId('result-hitmap')).toHaveCount(0);
     expect(errors).toEqual([]);

@@ -96,6 +96,8 @@ test('warmup plays its three steps to a result with a total, which becomes the b
   await expect(page.getByTestId('result-best')).toHaveText(totalText);
   await expect(page.getByTestId('result')).toContainText('new best');
   await expect(page.getByRole('button', { name: 'restart' })).toBeVisible();
+  // A playlist result has no public page: no share.
+  await expect(page.getByTestId('result-share')).toHaveCount(0);
 
   // a sparkline per row; the first step's detail below, then the others by click and by keyboard
   await expect(page.getByTestId('result-spark')).toHaveCount(3);

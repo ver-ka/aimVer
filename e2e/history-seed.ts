@@ -154,3 +154,35 @@ export async function openHistory(page: Page): Promise<void> {
   await page.goto('/history');
   await expect(page.getByTestId('hist-runs')).not.toHaveText('-');
 }
+
+/**
+ * Saves a run's board status on the device as the sync engine does (database `aimver-sync`, store
+ * `status`), under `userId`'s account. Call on a page of the app's origin, before the page that reads it.
+ */
+export async function seedStatus(page: Page, runId: string, userId: string, status: unknown): Promise<void> {
+  await page.evaluate(
+    ({ runId, userId, status }) =>
+      new Promise<void>((resolve, reject) => {
+        const req = indexedDB.open('aimver-sync', 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains('queue')) db.createObjectStore('queue', { keyPath: 'key' }).createIndex('byUser', ['userId', 'seq']);
+          if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'key' });
+          if (!db.objectStoreNames.contains('status')) db.createObjectStore('status', { keyPath: 'id' }).createIndex('ofUser', 'userId');
+          if (!db.objectStoreNames.contains('synced')) db.createObjectStore('synced', { keyPath: 'id' }).createIndex('ofUser', 'userId');
+        };
+        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+          const db = req.result;
+          const tx = db.transaction('status', 'readwrite');
+          tx.objectStore('status').put({ id: runId, userId, status });
+          tx.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          tx.onerror = () => reject(tx.error);
+        };
+      }),
+    { runId, userId, status },
+  );
+}

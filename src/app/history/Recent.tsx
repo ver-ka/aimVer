@@ -6,7 +6,12 @@ import type { DrillId } from '../../sim';
 import { analyzeRun, type RunAnalysis } from '../../stats';
 import { getLog, isCurrentPlaylist, isCurrentRun, type PlaylistResult as PlaylistRecord, type RunSummary } from '../../store';
 import { PlaylistResult, type StepRow } from '../play/result/PlaylistResult';
+import { isBoard } from '../../account/boards';
+import { getStatus } from '../../sync/db';
+import type { RunStatus } from '../../sync/hooks';
+import { useAccount } from '../components/useAccount';
 import { ResultNumbers, RunDetail } from '../play/result/RunDetail';
+import { runShareUrl, shareShown } from '../play/result/share';
 import { keyOf, rowText, type Entry, type HistoryModel } from './logic';
 import { DASH } from '../components/dash';
 
@@ -52,6 +57,22 @@ function RunOpen({ run, model, cache }: { run: RunSummary; model: HistoryModel; 
       alive = false;
     };
   }, [cache, run.id, replayable]);
+  // A counted run's saved status, read once on open; it shows only under the account it was saved for.
+  const [saved, setSaved] = useState<{ userId: string; status: RunStatus } | null>(null);
+  const account = useAccount();
+  const me = account.state === 'in' || account.state === 'claim' || account.state === 'offline' ? account.user.id : null;
+  const counts = run.playlistId === undefined && replayable && isBoard(run);
+  useEffect(() => {
+    if (!counts) return;
+    let alive = true;
+    void getStatus<RunStatus>(run.id).then((row) => {
+      if (alive) setSaved(row);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [run.id, counts]);
+  const board = saved !== null && saved.userId === me && shareShown(saved.status) ? saved : null;
   if (replayable && loaded === null) return null;
   const best = bestOf(model.byKey.get(keyOf(run.drill, run.durationMs))?.values);
   const played = model.played.get(run.id);
@@ -61,7 +82,23 @@ function RunOpen({ run, model, cache }: { run: RunSummary; model: HistoryModel; 
       analysis={loaded?.analysis ?? null}
       compact
       numbers={
-        <ResultNumbers drill={run.drill} score={run.score} accuracy={run.accuracy} best={best} previous={played?.previous ?? null} newBest={newBest} />
+        <ResultNumbers
+          drill={run.drill}
+          score={run.score}
+          accuracy={run.accuracy}
+          best={best}
+          previous={played?.previous ?? null}
+          newBest={newBest}
+          board={board?.status}
+          share={
+            board
+              ? {
+                  run: { drill: run.drill, durationMs: run.durationMs, score: run.score, handle: null },
+                  url: runShareUrl(location.origin, board.userId, run.id),
+                }
+              : null
+          }
+        />
       }
     />
   );
