@@ -163,10 +163,8 @@ describe('ink over the arena', () => {
       const sky = skyTone(map.sky);
       const set = inkSet(sky);
       const grounds = { sky: map.sky, walls: map.walls, floor: map.floor };
-      // The grey map is mid-tone: the value clears 4.5:1 on its sky and everything else 3:1. The value on
-      // its walls is 3.97 (3.9 here): the light set's value ink is the one the stage shows today on every
-      // light map, and deepening it past 4.5:1 on grey's walls would change those (see the report).
-      const need = (v: string, ground: 'sky' | 'walls' | 'floor') => (name !== 'grey' ? 4.5 : v === '--hud-value' ? (ground === 'sky' ? 4.5 : ground === 'walls' ? 3.9 : 3) : 3);
+      // The grey map is mid-tone: the value clears 4.5:1 on its sky and walls, everything else 3:1.
+      const need = (v: string, ground: 'sky' | 'walls' | 'floor') => (name !== 'grey' ? 4.5 : v === '--hud-value' && ground !== 'floor' ? 4.5 : 3);
       for (const v of [...HUD_INKS, ...OVERLAY_INKS]) {
         for (const [g, hex] of Object.entries(grounds) as ['sky' | 'walls' | 'floor', string][]) {
           const r = ratio(set[v], hex);
@@ -219,7 +217,9 @@ describe('ink over the arena', () => {
     // dim text, --hi for the halo, and a fixed near-white wash. Labels and dim text are deeper than ice's
     // --line so they clear 3:1 on the grey map.
     const set = inkSet('light');
-    for (const v of ['--hud-value', '--hud-key', '--hud-word', '--hud-warn', '--overlay-hi', '--overlay-key', '--overlay-fg']) expect(set[v], v).toBe(ICE_PALETTE['--bg']);
+    for (const v of ['--hud-key', '--hud-word', '--hud-warn', '--overlay-hi', '--overlay-key', '--overlay-fg']) expect(set[v], v).toBe(ICE_PALETTE['--bg']);
+    // the one deliberate change: the value is deeper than ice's --bg so it clears 4.5:1 on grey's walls
+    expect(set['--hud-value']).toBe('#0f1420');
     expect(set['--hud-halo']).toBe(ICE_PALETTE['--hi']);
     expect(parseColour(set['--overlay-bg'])).toEqual({ hex: '#fafafa', alpha: 0.72 });
     expect(parseColour(set['--overlay-veil'])).toEqual({ hex: '#fafafa', alpha: 0.72 });

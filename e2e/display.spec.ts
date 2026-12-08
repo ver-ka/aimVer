@@ -95,7 +95,7 @@ test('a run uses display changed in another tab', async ({ page }) => {
   await expect.poll(() => drawn(page)).toEqual(drawnChanged(LIVE));
   // The HUD over a light sky turns dark.
   await expect(page.locator('[data-sky="light"]')).toHaveCount(1);
-  await expect(page.getByTestId('hud-primary')).toHaveCSS('color', await paletteColour(page, '--bg', '[data-sky]'));
+  await expect(page.getByTestId('hud-primary')).toHaveCSS('color', 'rgb(15, 20, 32)');
 });
 
 /** The HUD's value ink and the start overlay's panel, as the browser computes them, with the run live behind the overlay's start. */
@@ -130,7 +130,7 @@ test('the ink over the arena is the map\'s, not the page theme\'s', async ({ pag
   await white.goto('/settings');
   await storeDisplay(white, changed());
   await white.goto(URL);
-  expect(await inkOver(white)).toEqual({ value: 'rgb(27, 34, 48)', panel: 'rgba(250, 250, 250, 0.72)', title: 'rgb(27, 34, 48)' });
+  expect(await inkOver(white)).toEqual({ value: 'rgb(15, 20, 32)', panel: 'rgba(250, 250, 250, 0.72)', title: 'rgb(27, 34, 48)' });
 });
 
 test('idle view reflects display on load', async ({ page }) => {

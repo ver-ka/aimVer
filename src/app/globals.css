@@ -212,11 +212,11 @@
 
 /*
  * Over a light sky: dark ink with a light halo, and a near-white wash behind the overlays, so the room
- * shows through as it does under a dark sky. The labels and the dim text are the deeper navy so they
+ * shows through as it does under a dark sky. The value is the deepest navy so it clears 4.5:1 on the grey map's walls; the labels and the dim text are the deeper navy so they
  * also clear 3:1 on the mid-tone grey map; the accent is a deep navy for the same reason.
  */
 [data-sky='light'] {
-  --hud-value: #1b2230;
+  --hud-value: #0f1420;
   --hud-key: #1b2230;
   --hud-word: #1b2230;
   --hud-label: #1c2434;
