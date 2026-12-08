@@ -53,8 +53,9 @@ async function showMode(page: Page, mode: (typeof MODES)[number]): Promise<void>
 }
 
 /**
- * Waits until the page is drawn as it will stay: its fonts loaded, every image and every CSS background
- * (the home stills) decoded, then two frames, so a resize's layout and the observers it wakes (the mouse
+ * Waits until the page is drawn as it will stay: its fonts loaded, every image that is loading or loaded
+ * (a lazy one outside the viewport has not started and is left) and every CSS background (the home
+ * stills) decoded, then two frames, so a resize's layout and the observers it wakes (the mouse
  * name's height) have run and painted.
  */
 async function settle(page: Page): Promise<void> {
@@ -68,7 +69,15 @@ async function settle(page: Page): Promise<void> {
     }
     const decode = (img: HTMLImageElement) => img.decode().catch(() => undefined);
     await Promise.all([
-      ...Array.from(document.images, decode),
+      // A lazy image outside the viewport never starts loading, so waiting on it never ends (the board's flags
+      // and avatars, below the fold); one in view does start, and is waited for.
+      ...Array.from(document.images)
+        .filter((img) => {
+          if (img.loading !== 'lazy' || img.complete) return true;
+          const box = img.getBoundingClientRect();
+          return box.bottom > 0 && box.top < innerHeight && box.right > 0 && box.left < innerWidth;
+        })
+        .map(decode),
       ...Array.from(urls, (u) => {
         const img = new Image();
         img.src = u;
