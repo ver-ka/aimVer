@@ -6,7 +6,7 @@ import { historyWord } from '../../finder/view';
 import { formatSens, getGame, sensFromCm360 } from '../../sens';
 import type { DrillId } from '../../sim';
 import { runLabel } from '../play/result/stats';
-import { formatCm360 } from '../settings/logic';
+import { formatCm360, mouseLabel } from '../settings/logic';
 
 // The profile page's numbers, from the account's public reads alone. Pure; no DOM. Dates are UTC
 // days through utcDay (pre-flight S15: one helper for every `yyyy-mm-dd`).
@@ -106,7 +106,7 @@ function finderWords(f: FinderCard): string {
 export function setupRows(setup: SetupCard | null, finder: FinderCard | null): { label: string; value: string }[] {
   const out: { label: string; value: string }[] = [];
   if (setup) {
-    out.push({ label: 'mouse', value: setup.mouse }, { label: 'dpi', value: String(setup.dpi) }, { label: 'cm/360', value: formatCm360(setup.cm360) });
+    out.push({ label: 'mouse', value: mouseLabel(setup.mouse) }, { label: 'dpi', value: String(setup.dpi) }, { label: 'cm/360', value: formatCm360(setup.cm360) });
     const game = setup.gameId === null ? undefined : getGame(setup.gameId);
     if (game) {
       const sens = sensFromCm360(game, setup.cm360, setup.dpi);

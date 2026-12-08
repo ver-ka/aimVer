@@ -515,6 +515,7 @@ test('a stored mouse named mouse shows as Mouse and is saved only when edited', 
   await page.goto('/settings?tab=mouse');
   const name = page.getByTestId('name-default');
   await expect(name).toHaveValue('Mouse');
+  await expect(page.getByTestId('chip')).toContainText('Mouse · 800 dpi');
   await name.focus();
   await name.blur();
   expect(await page.evaluate((key) => localStorage.getItem(key), SETTINGS_KEY)).toBe(seeded);

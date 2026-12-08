@@ -110,6 +110,11 @@ export function addMouse(s: Settings, name: string, dpi: number): Settings {
   return { ...s, mice: [...s.mice, profile] };
 }
 
+/** A mouse's name as shown: the old default, exactly `mouse`, is shown as `Mouse` (stored names are never rewritten). */
+export function mouseLabel(name: string): string {
+  return name === 'mouse' ? 'Mouse' : name;
+}
+
 export function removeMouse(s: Settings, mouseId: string): Settings {
   if (s.mice.length <= 1 || !s.mice.some((m) => m.id === mouseId)) return s;
   const mice = s.mice.filter((m) => m.id !== mouseId);

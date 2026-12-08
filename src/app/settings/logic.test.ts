@@ -17,6 +17,7 @@ import {
   radioStep,
   removeMouse,
   renameMouse,
+  mouseLabel,
   resetDisplay,
   setColourBlind,
   setMapColour,
@@ -399,5 +400,13 @@ describe('radioStep', () => {
   it('ignores every other key, and a group with no radios', () => {
     for (const key of ['Enter', ' ', 'Tab', 'Home', 'a']) expect(radioStep(key, 0, 3)).toBeNull();
     expect(radioStep('ArrowDown', 0, 0)).toBeNull();
+  });
+});
+
+describe('mouseLabel', () => {
+  it('shows a stored name of exactly mouse as Mouse and leaves every other name', () => {
+    expect(mouseLabel('mouse')).toBe('Mouse');
+    expect(mouseLabel('Mouse')).toBe('Mouse');
+    expect(mouseLabel('my mouse')).toBe('my mouse');
   });
 });

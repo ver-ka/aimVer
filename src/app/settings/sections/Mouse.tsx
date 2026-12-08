@@ -8,7 +8,7 @@ import { updateSettings } from '../../components/useSettings';
 import { Setting } from '../Setting';
 import { NumberField } from '../NumberField';
 import { DPI_MAX, DPI_MIN } from '../bounds';
-import { addMouse, parseBounded, radioStep, removeMouse, renameMouse, setDpi, switchMouse } from '../logic';
+import { addMouse, mouseLabel, parseBounded, radioStep, removeMouse, renameMouse, setDpi, switchMouse } from '../logic';
 
 const parseDpi = (v: string) => parseBounded(v, DPI_MIN, DPI_MAX);
 
@@ -129,7 +129,7 @@ function NameField({ id, name }: { id: string; name: string }) {
     return () => ro.disconnect();
   }, []);
   // A stored name of exactly `mouse` (the old default) shows as `Mouse`; it is saved only when edited.
-  const shown = name === 'mouse' ? 'Mouse' : name;
+  const shown = mouseLabel(name);
   return (
     <textarea
       ref={ref}
