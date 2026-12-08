@@ -224,11 +224,13 @@ function Choice({
       <span className="ac-bn-foot">
         <span className="ac-bn-label">
           {label}
-          {/* The space keeps the radio's name two words: `Podium locked`, `Custom hidden`. */}
           {pill !== null && (
             <>
-              {' '}
-              <span className="ac-bn-lock">{pill}</span>
+              {/* Seen as a tag (`Locked`); said as the name's second word, after a space (`Podium locked`, `Custom hidden`). */}
+              <span className="ac-bn-lock" aria-hidden="true">
+                {pill.charAt(0).toUpperCase() + pill.slice(1)}
+              </span>
+              <span className="sr-only"> {pill}</span>
             </>
           )}
         </span>

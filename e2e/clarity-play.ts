@@ -161,5 +161,15 @@ export async function readyClaim(page: Page): Promise<void> {
 export async function readyAccountEditor(page: Page): Promise<void> {
   await openAccount(page, signedIn('player', { bio: 'GG EZ', country: 'se', socials: { x: 'VexAim', twitch: 'player', website: 'https://demo.gg/' } }));
   await expect(page.getByTestId('account').getByRole('textbox', { name: 'Bio', exact: true })).toHaveValue('GG EZ');
-  await expect(page.getByTestId('banner-unlocks').getByText('locked').first()).toBeVisible();
+  await expect(page.getByTestId('banner-unlocks').getByText('Locked', { exact: true }).first()).toBeVisible();
+}
+
+/** The editor with delete armed, the pointer on `Delete forever`. */
+export async function readyDeleteArmed(page: Page): Promise<void> {
+  await readyAccountEditor(page);
+  const group = page.getByTestId('account').getByRole('group', { name: 'Delete account', exact: true });
+  await group.getByRole('button', { name: 'Delete account', exact: true }).click();
+  const confirm = group.getByRole('button', { name: 'Delete forever', exact: true });
+  await expect(confirm).toBeEnabled();
+  await confirm.hover();
 }

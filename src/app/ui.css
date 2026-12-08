@@ -766,9 +766,8 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .ac-dim { color: var(--dim); }
 .ac-err { color: var(--red); }
 /* buttons are the shared .btn; .ac-input takes the importer's input, here only what differs */
-.ac-out { justify-self: center; display: inline-flex; align-items: center; gap: 6px; font: inherit; color: var(--dim); background: none; border: 0; padding: 2px 4px; cursor: pointer; }
-.ac-out:hover { color: var(--fg); }
-.ac-out:disabled { opacity: 0.5; cursor: default; }
+/* the card's sign out: the shared button, centred under the card's action */
+.ac-out { justify-self: center; }
 .ac-providers { display: grid; gap: 10px; }
 .ac-provider { display: flex; align-items: center; gap: 14px; padding: 9px 16px; text-align: left; }
 .ac-provider > svg { margin-right: 0; }
@@ -834,12 +833,15 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .ac-file.btn:hover { border-color: var(--dim); color: var(--hi); }
 .ac-file.btn.off:hover { border-color: var(--line); color: var(--fg); }
 .ac-save { display: flex; align-items: center; gap: 16px; margin-top: 10px; padding-top: 18px; border-top: 1px solid var(--line); }
-.ac-acts { justify-self: stretch; max-width: 720px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; padding: 0 20px; }
+.ac-acts { justify-self: stretch; max-width: 720px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 0 20px; }
+.ac-acts .btn { white-space: nowrap; }
 .ac-act { display: flex; align-items: center; gap: 10px; }
 .ac-end { margin-left: auto; }
-.ac-danger, .btn.ac-danger:enabled:hover { color: var(--red); }
-.ac-danger.on { color: var(--bg); background: var(--red); border-color: var(--red); }
-.ac-danger.on:hover { border-color: var(--hi); }
+.ac-danger, .btn.ac-danger:not(.on):enabled:hover { color: var(--red); }
+.ac-danger.on, .btn.ac-danger.on:enabled:hover { color: var(--bg); background: var(--red); border-color: var(--red); }
+.btn.ac-danger.on:enabled:hover { border-color: var(--hi); }
+/* armed: the space delete took, cancel at its end */
+.ac-arm { display: inline-flex; justify-content: flex-end; }
 
 @media (max-width: 820px) {
   .ac { padding-top: 12px; }

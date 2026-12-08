@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { readyAccountEditor, readyBoard, readyClaim, readySignIn, readyCustomList, readyEditor, readyPlaylistResult, readyProfile, readyResult, readyRunPage, readySeasons } from './clarity-play';
+import { readyAccountEditor, readyBoard, readyDeleteArmed, readyClaim, readySignIn, readyCustomList, readyEditor, readyPlaylistResult, readyProfile, readyResult, readyRunPage, readySeasons } from './clarity-play';
 import { BUILTIN_PRESETS } from '../src/preset';
 import { openHistory, playlistWithLogs, seedHistory, summary } from './history-seed';
 import { SHEET_THEMES, withStart, withTheme, withoutDevIndicator } from './helpers';
@@ -197,6 +197,7 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
   { name: 'sign-in', path: '/account', ready: readySignIn, selector: 'html' },
   { name: 'claim', path: '/account', ready: readyClaim, selector: 'html' },
   { name: 'account-editor', path: '/account', ready: readyAccountEditor, selector: 'html' },
+  { name: 'delete-armed', path: '/account', ready: readyDeleteArmed, selector: 'html' },
 ];
 
 // One test per theme and screen, each from a fresh page.

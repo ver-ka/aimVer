@@ -250,7 +250,7 @@ function Actions({ profile, armed, setArmed }: { profile: OwnProfile; armed: boo
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<CallError | null>(null);
   const [ready, setReady] = useState(false);
-  /** `delete`'s width when it was pressed: `cancel` takes at least that, so it covers where `delete` was. */
+  /** `delete`'s width when it was pressed: `cancel`'s space takes at least that, so it covers where `delete` was. */
   const [armWidth, setArmWidth] = useState<number | undefined>(undefined);
   // Once deleteAccount answers ok this stays true: the account is gone, whatever signing out does.
   const [deleting, setDeleting] = useState(false);
@@ -388,11 +388,14 @@ function Actions({ profile, armed, setArmed }: { profile: OwnProfile; armed: boo
         {armed ? (
           <>
             {/* `cancel` takes the place of `delete`, so a second click of a double click lands on it. */}
-            <Button ref={cancelRef} style={{ minWidth: armWidth }} disabled={deleting} onClick={disarm}>
-              Cancel
-            </Button>
-            <Button className="ac-danger on" disabled={deleting || !ready} onClick={() => void remove()}>
-              Confirm
+            {/* The space `delete` took cancels too (the second click of a double click lands there), with `cancel` at its end, beside the confirm. */}
+            <span className="ac-arm" style={{ minWidth: armWidth }} onClick={deleting ? undefined : disarm}>
+              <Button ref={cancelRef} disabled={deleting}>
+                Cancel
+              </Button>
+            </span>
+            <Button className="ac-danger on" icon={<DeleteIcon size={14} />} disabled={deleting || !ready} onClick={() => void remove()}>
+              Delete forever
             </Button>
           </>
         ) : (

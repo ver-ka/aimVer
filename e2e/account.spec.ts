@@ -217,6 +217,7 @@ test.describe('with the fake backend', () => {
     await expect(account(page).getByRole('heading')).toHaveText('Offline');
     const retry = account(page).getByRole('button', { name: 'Retry', exact: true });
     await expect(retry).toBeVisible();
+    await expect(account(page).getByRole('button', { name: 'Sign out', exact: true })).toHaveClass(/\bbtn\b/);
     await noSentencesIn(page);
     await page.evaluate(() => window.__aimverFake!.set({ offline: false }));
     await retry.click();
@@ -468,7 +469,7 @@ test.describe('the editor', () => {
     const failed = page.getByTestId('banner-unlocks-failed');
     await expect(failed).toHaveText('FailedRetry');
     // One label for the group: no tile says locked, and none of them can be picked.
-    await expect(picker.getByText('locked')).toHaveCount(0);
+    await expect(picker.getByText('Locked', { exact: true })).toHaveCount(0);
     for (const b of BANNERS.filter((x) => x.kind === 'unlock')) await expect(picker.getByRole('radio', { name: bannerName(b.id), exact: true })).toBeDisabled();
     await expect(picker.getByRole('radio', { name: 'Dusk', exact: true })).toBeEnabled();
     await noSentencesIn(page);
@@ -478,7 +479,7 @@ test.describe('the editor', () => {
     await failed.getByRole('button', { name: 'Retry', exact: true }).click();
     await expect(failed).toHaveCount(0);
     await expect(picker.getByRole('radio', { name: 'Podium', exact: true })).toBeEnabled();
-    await expect(picker.getByText('locked').first()).toBeVisible();
+    await expect(picker.getByText('Locked', { exact: true }).first()).toBeVisible();
   });
 
   test('banner: a player with no placement has every unlockable locked', async ({ page }) => {
@@ -606,7 +607,7 @@ test.describe('the editor', () => {
     });
     await page.reload();
     await expect(picker.getByRole('radio', { name: 'Custom hidden', exact: true })).toBeChecked();
-    await expect(picker.getByText('hidden', { exact: true })).toBeVisible();
+    await expect(picker.getByText('Hidden', { exact: true })).toBeVisible();
     // No new image goes up while it is hidden; the server would refuse it too.
     await expect(file).toBeDisabled();
     await page.goto('/u/player');
@@ -615,7 +616,7 @@ test.describe('the editor', () => {
 
     await page.goto('/account');
     await account(page).getByRole('button', { name: 'Delete account', exact: true }).click();
-    const confirm = account(page).getByRole('button', { name: 'Confirm', exact: true });
+    const confirm = account(page).getByRole('button', { name: 'Delete forever', exact: true });
     await expect(confirm).toBeEnabled();
     await confirm.click();
     await expect.poll(async () => (await fakeState(page)).users).toEqual([]);
@@ -707,11 +708,11 @@ test.describe('the editor', () => {
     await del.click();
     await expect(del).toHaveCount(0);
     const cancel = account(page).getByRole('button', { name: 'Cancel', exact: true });
-    await expect(account(page).getByRole('button', { name: 'Confirm', exact: true })).toBeVisible();
+    await expect(account(page).getByRole('button', { name: 'Delete forever', exact: true })).toBeVisible();
     await expect(cancel).toBeFocused();
     await noSentencesIn(page);
     await cancel.click();
-    await expect(account(page).getByRole('button', { name: 'Confirm', exact: true })).toHaveCount(0);
+    await expect(account(page).getByRole('button', { name: 'Delete forever', exact: true })).toHaveCount(0);
     await expect(del).toBeFocused();
     let s = await fakeState(page);
     expect(s.session).not.toBeNull();
@@ -719,13 +720,37 @@ test.describe('the editor', () => {
 
     // confirmed: the account goes, signed out, and the local runs stay
     await del.click();
-    await account(page).getByRole('button', { name: 'Confirm', exact: true }).click();
+    await account(page).getByRole('button', { name: 'Delete forever', exact: true }).click();
     await expect(account(page).getByRole('heading')).toHaveText('Sign in');
     await expect(nav(page).getByRole('link', { name: 'Sign in', exact: true })).toBeVisible();
     s = await fakeState(page);
     expect(s.session).toBeNull();
     expect(s.profiles).toHaveLength(0);
     expect(await localRuns(page)).toBe(2);
+  });
+
+  test('the armed delete says what it does, stays readable on hover, and cancel is no wider than its word', async ({ page }) => {
+    await useFake(page, signedIn('player'));
+    await page.goto('/account');
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      const group = account(page).getByRole('group', { name: 'Delete account', exact: true });
+      const del = group.getByRole('button', { name: 'Delete account', exact: true });
+      const delWidth = (await del.boundingBox())!.width;
+      await del.click();
+      const confirm = group.getByRole('button', { name: 'Delete forever', exact: true });
+      const cancel = group.getByRole('button', { name: 'Cancel', exact: true });
+      await expect(confirm).toBeEnabled();
+      // cancel's own box fits its word: the double-click guard is the space around it, not a wide button
+      expect((await cancel.boundingBox())!.width).toBeLessThan(delWidth - 20);
+      await confirm.hover();
+      // the label stays the page's background on the red fill
+      await expect(confirm).toHaveCSS('color', await paletteColour(page, '--bg'));
+      await expect(confirm).toHaveCSS('background-color', await paletteColour(page, '--red'));
+      await noSentencesIn(page);
+      await page.keyboard.press('Escape');
+      await expect(confirm).toHaveCount(0);
+    }
   });
 
   test('a double click on delete deletes nothing', async ({ page }) => {
@@ -735,7 +760,7 @@ test.describe('the editor', () => {
     await group.getByRole('button', { name: 'Delete account', exact: true }).dblclick();
     // the second click landed on `cancel`, which took the place of `delete`
     await expect(group.getByRole('button', { name: 'Delete account', exact: true })).toBeVisible();
-    await expect(group.getByRole('button', { name: 'Confirm', exact: true })).toHaveCount(0);
+    await expect(group.getByRole('button', { name: 'Delete forever', exact: true })).toHaveCount(0);
     await page.waitForTimeout(500);
     const s = await fakeState(page);
     expect(s.session).not.toBeNull();
@@ -747,12 +772,12 @@ test.describe('the editor', () => {
     await page.goto('/account');
     const group = account(page).getByRole('group', { name: 'Delete account', exact: true });
     const del = group.getByRole('button', { name: 'Delete account', exact: true });
-    const confirm = group.getByRole('button', { name: 'Confirm', exact: true });
+    const confirm = group.getByRole('button', { name: 'Delete forever', exact: true });
     const cancel = group.getByRole('button', { name: 'Cancel', exact: true });
 
     // cancel first, in delete's place; confirm opens after a moment
     await del.click();
-    await expect(group.getByRole('button')).toHaveText(['Cancel', 'Confirm']);
+    await expect(group.getByRole('button')).toHaveText(['Cancel', 'Delete forever']);
     await expect(confirm).toBeDisabled();
     await expect(confirm).toBeEnabled();
 
@@ -874,7 +899,7 @@ test.describe('screens', () => {
     await page.goto('/account');
     const picker = page.getByTestId('banner-picker');
     await expect(picker.getByRole('radio', { name: 'Podium', exact: true })).toBeChecked();
-    await expect(picker.getByText('locked').first()).toBeVisible();
+    await expect(picker.getByText('Locked', { exact: true }).first()).toBeVisible();
     for (const [w, h] of [
       [1440, 900],
       [390, 844],
@@ -970,7 +995,7 @@ test.describe('screens', () => {
     await shoot(page, 'editor-saved');
 
     await account(page).getByRole('button', { name: 'Delete account', exact: true }).click();
-    await expect(account(page).getByRole('button', { name: 'Confirm', exact: true })).toBeEnabled();
+    await expect(account(page).getByRole('button', { name: 'Delete forever', exact: true })).toBeEnabled();
     await shoot(page, 'editor-delete-armed');
   });
 

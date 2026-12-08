@@ -80,17 +80,16 @@ function Offline() {
 function SignOut() {
   const [busy, setBusy] = useState(false);
   return (
-    <button
-      type="button"
+    <Button
       className="ac-out"
+      icon={<SignOutIcon size={14} />}
       disabled={busy}
       onClick={() => {
         setBusy(true);
         void signOut().finally(() => setBusy(false));
       }}
     >
-      <SignOutIcon size={14} />
       Sign out
-    </button>
+    </Button>
   );
 }
