@@ -4,7 +4,7 @@ import { FIXTURE_NOW, fixtureState } from '../src/account/fake/fixtures';
 import { BUILTIN_PRESETS, defaultStep } from '../src/preset';
 import { newPreset } from '../src/app/custom/logic';
 import { resolveParams, type RunConfig } from '../src/sim';
-import { useFake as fakeBackend, withLoggedRun } from './account';
+import { SEASONS_NOW, asPlayer, useFake as fakeBackend, withJanuaryRuns, withLoggedRun } from './account';
 import { CLICK_TO_START, firstShotWhenWaiting, firstStepHits, pastLockGuard, playScript, withStart } from './helpers';
 import { K, microEvs, scriptFor } from './scripts';
 
@@ -87,4 +87,48 @@ export async function readyEditor(page: Page): Promise<void> {
   await page.evaluate(([key, json]) => localStorage.setItem(key, json), [PRESETS_KEY, JSON.stringify([mine])]);
   await page.goto('/custom/mine');
   await expect(page.getByTestId('step')).toHaveCount(2);
+}
+
+/**
+ * The boards' and profiles' world: the fixture with January's runs (so a past season has places), demo
+ * signed in, their bio and mouse name in capitals (the player's own text, Review Focus 1).
+ */
+function boardsWorld(): FakeState {
+  const state = withJanuaryRuns(fixtureState(FIXTURE_NOW));
+  const demo = state.profiles.find((p) => p.handle === 'demo')!;
+  Object.assign(demo, { bio: 'GG EZ', setup: { ...demo.setup!, mouse: 'Logitech G Pro X' } });
+  return asPlayer(state, 'demo');
+}
+
+/**
+ * Opens `path` over the boards' world. The fake keeps the first state a page stored (an earlier
+ * screen's), so the world is set over it once the fake is up, and the page read again.
+ */
+async function openInWorld(page: Page, path: string, now: number | string = FIXTURE_NOW): Promise<void> {
+  await page.clock.setFixedTime(now);
+  await fakeBackend(page, boardsWorld());
+  await page.goto(path);
+  await page.waitForFunction(() => window.__aimverFake !== undefined);
+  await page.evaluate((state) => window.__aimverFake!.set(state), boardsWorld());
+  await page.reload();
+}
+
+/** Gridshot 30 s, all time, signed in as demo. */
+export async function readyBoard(page: Page): Promise<void> {
+  await openInWorld(page, '/leaderboards/gridshot/30');
+  await expect(page.getByTestId('lb-row')).toHaveCount(100);
+}
+
+/** Past seasons, with December's and January's podiums. */
+export async function readySeasons(page: Page): Promise<void> {
+  await openInWorld(page, '/leaderboards/seasons', SEASONS_NOW);
+  await expect(page.getByTestId('season')).toHaveCount(2);
+}
+
+/** demo's own profile: banner, bio, socials, setup, bests, activity, progress and recent. */
+export async function readyProfile(page: Page): Promise<void> {
+  await openInWorld(page, '/u/demo');
+  await expect(page.getByTestId('profile-socials')).toBeVisible();
+  await expect(page.getByTestId('recent-row').first()).toBeVisible();
+  await expect(page.getByTestId('hist-legend')).toBeVisible();
 }

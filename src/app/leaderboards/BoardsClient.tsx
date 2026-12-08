@@ -6,17 +6,19 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactElement, typ
 import type { Res } from '../../account/backend';
 import { BOARD_LENGTHS, BOARDS, parseBoard, type Board } from '../../account/boards';
 import { loadBackend } from '../../account/client';
-import { PERIOD_LABEL, PERIODS, parsePeriod, periodStart, type Period } from '../../account/periods';
+import { PERIODS, parsePeriod, periodStart, type Period } from '../../account/periods';
 import { CLUSTERS_CAP_MS, type DrillId } from '../../sim';
 import { DEFAULT_SETTINGS } from '../../store/settings';
+import { ButtonLink } from '../components/Button';
 import { DRILL_COLOR } from '../components/DrillCard';
+import { drillName } from '../copy';
 import { useAccount } from '../components/useAccount';
 import { useSettings } from '../components/useSettings';
 import { runLabel } from '../play/result/stats';
 import { getRun } from '../../store';
 import { onAnyRunStatus } from '../../sync/hooks';
 import { BoardTable, type Own, type RowsRead } from './BoardTable';
-import { boardHref, pageOf } from './logic';
+import { PERIOD_NAME, boardHref, pageOf } from './logic';
 import { DASH } from '../components/dash';
 
 // The leaderboards page's state and reads. The URL is the whole state: the switches and the pager are
@@ -66,10 +68,10 @@ export function BoardsClient({ segments }: { segments: string[] | undefined }): 
 function NotFound(): ReactElement {
   return (
     <div className="lb-lost" role="alert">
-      <h1 className="state">not found</h1>
+      <h1 className="state">Not found</h1>
       <nav className="lb-links">
-        <Link href="/leaderboards">leaderboard</Link>
-        <Link href="/">home</Link>
+        <ButtonLink href="/leaderboards">Leaderboard</ButtonLink>
+        <ButtonLink href="/">Home</ButtonLink>
       </nav>
     </div>
   );
@@ -192,30 +194,30 @@ function Boards({ board, period, page, storedMs }: { board: Board; period: Perio
       <div className="lb-controls">
         <div className="lb-row">
           <h1 className="lb-title">
-            {board.drill} <span>{runLabel(board.drill, board.durationMs)}</span>
+            {drillName(board.drill)} <span>{runLabel(board.drill, board.durationMs)}</span>
           </h1>
           <div className="lb-when">
-            <Switch testId="lb-periods" label="period" area="lb-periods">
+            <Switch testId="lb-periods" label="Period" area="lb-periods">
               {PERIODS.map((p) => (
                 <SwitchLink key={p} href={boardHref(board, p)} on={p === period}>
-                  {PERIOD_LABEL[p]}
+                  {PERIOD_NAME[p]}
                 </SwitchLink>
               ))}
             </Switch>
             <Link href="/leaderboards/seasons" className="lb-seasons" data-testid="lb-seasons" prefetch={false}>
-              past seasons
+              Past seasons
             </Link>
           </div>
         </div>
         <div className="lb-row">
-          <Switch testId="lb-drills" label="drill" area="lb-drills">
+          <Switch testId="lb-drills" label="Drill" area="lb-drills">
             {DRILLS.map((d) => (
               <SwitchLink key={d} href={boardHref(drillBoard(d, board, storedMs), period)} on={d === board.drill}>
-                {d}
+                {drillName(d)}
               </SwitchLink>
             ))}
           </Switch>
-          <Switch testId="lb-lengths" label="length" area="lb-lengths">
+          <Switch testId="lb-lengths" label="Length" area="lb-lengths">
             {board.drill === 'clusters' ? (
               <SwitchLink href={boardHref(board, period)} on>
                 {runLabel('clusters', CLUSTERS_CAP_MS)}

@@ -887,6 +887,9 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .pf-handle { margin: 0; font-size: 32px; line-height: 1.1; font-weight: 500; color: var(--hi); overflow-wrap: anywhere; }
 .pf-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; font-size: 14px; color: var(--dim); }
 .pf-meta > span:first-child { margin-right: 8px; }
+/* the owner's Copy link and Edit: real buttons, at the meta line's size */
+.pf-meta .pf-act { padding: 2px 10px; font-size: 13px; }
+.pf-meta .pf-act > svg { margin-right: 5px; }
 .pf-fig { color: var(--fg); }
 .pf-nums { display: flex; align-items: flex-end; gap: 36px; }
 .pf-num { display: grid; gap: 4px; }
@@ -1105,6 +1108,8 @@ td.lb-date { color: var(--fg); }
 .lb-prev { grid-area: prev; }
 .lb-page { grid-area: page; text-align: center; }
 .lb-next { grid-area: next; }
+/* the last thing on the line: its tooltip opens leftwards, inside the page */
+.lb-next[data-tip]::after { left: auto; right: 0; transform: none; }
 .lb-pager a { color: var(--fg); text-decoration: none; }
 .lb-pager a:hover { color: var(--blue); }
 .lb-page { color: var(--hi); font-variant-numeric: tabular-nums; }

@@ -107,7 +107,7 @@ test('profiles', async ({ page }) => {
     await shoot(page, name);
   }
   await open(page, '/u/nobody');
-  await expect(page.getByTestId('profile').getByRole('heading')).toHaveText('not found');
+  await expect(page.getByTestId('profile').getByRole('heading')).toHaveText('Not found');
   await shoot(page, 'profile-not-found');
   await page.evaluate(() => window.__aimverFake!.set({ failing: ['bests', 'recent', 'activity'] }));
   await open(page, '/u/demo');

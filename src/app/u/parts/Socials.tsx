@@ -6,15 +6,17 @@ import { CopyIcon } from '../../components/icons';
 import { PLATFORM_LABEL } from '../../copy';
 import { SocialGlyph } from './icons';
 
-/** How long a copy button reads `copied`. */
+/** How long a copy button reads `Copied`. */
 const COPIED_MS = 1500;
 
+const SAID = { copied: 'Copied', failed: 'Failed' } as const;
+
 /**
- * A button that puts `text()` on the clipboard and reads `copied` (or `failed`) for 1.5 s. `name`,
- * when given, is its accessible name while it reads `label`.
+ * A button that puts `text()` on the clipboard and reads `Copied` (or `Failed`) for 1.5 s. `name`,
+ * when given, is its accessible name while it reads `label`; `icon` sits before the words.
  */
-export function CopyButton({ label, name, text, className }: { label: ReactNode; name?: string; text: () => string; className?: string }): ReactElement {
-  const [said, setSaid] = useState<'copied' | 'failed' | null>(null);
+export function CopyButton({ label, name, icon, text, className }: { label: ReactNode; name?: string; icon?: ReactNode; text: () => string; className?: string }): ReactElement {
+  const [said, setSaid] = useState<keyof typeof SAID | null>(null);
   useEffect(() => {
     if (said === null) return;
     const t = setTimeout(() => setSaid(null), COPIED_MS);
@@ -25,6 +27,7 @@ export function CopyButton({ label, name, text, className }: { label: ReactNode;
       type="button"
       className={className ?? 'btn'}
       aria-label={said === null ? name : undefined}
+      data-tip={name}
       onClick={() => {
         // No clipboard outside a secure context (a plain http address other than localhost).
         if (!navigator.clipboard) {
@@ -37,10 +40,11 @@ export function CopyButton({ label, name, text, className }: { label: ReactNode;
         );
       }}
     >
-      {said ?? label}
+      {icon}
+      {said === null ? label : SAID[said]}
       {/* The feedback is announced as it appears; the button keeps its own name. */}
       <span className="sr-only" role="status">
-        {said ?? ''}
+        {said === null ? '' : SAID[said]}
       </span>
     </button>
   );
@@ -52,8 +56,9 @@ const LINKED: readonly Exclude<Platform, 'discord' | 'website'>[] = ['x', 'twitc
 const REL = 'noopener noreferrer nofollow ugc';
 
 /**
- * The player's socials: a glyph link per platform, the website with its domain, discord as its
- * username with `copy` (not a link). Each value is rendered as text; an invalid one is left out.
+ * The player's socials: a glyph link per platform, the website with its domain, Discord as its
+ * username with a copy icon (not a link). Each value is rendered as text, marked as the player's own
+ * (`data-player`); an invalid one is left out.
  */
 export function Socials({ socials }: { socials: SocialsData }): ReactElement | null {
   const links = LINKED.flatMap((p) => {
@@ -72,16 +77,20 @@ export function Socials({ socials }: { socials: SocialsData }): ReactElement | n
         </a>
       ))}
       {site !== null && (
-        <a className="pf-social pf-site" href={site} target="_blank" rel={REL} aria-label={`website ${socialText('website', site)}`} data-testid="social-website">
+        <a className="pf-social pf-site" href={site} target="_blank" rel={REL} data-testid="social-website">
           <SocialGlyph platform="website" />
-          <span>{socialText('website', site)}</span>
+          {/* Named `Website example.com`: the word for a screen reader, the domain the player's own. */}
+          <span className="sr-only">Website </span>
+          <span data-player="">{socialText('website', site)}</span>
         </a>
       )}
       {discord !== undefined && (
         <span className="pf-discord" data-testid="social-discord">
           <SocialGlyph platform="discord" />
-          <span className="pf-discordname">{socialText('discord', discord)}</span>
-          <CopyButton label={<CopyIcon size={14} />} name="copy discord" text={() => discord} className="mini-btn" />
+          <span className="pf-discordname" data-player="">
+            {socialText('discord', discord)}
+          </span>
+          <CopyButton label={<CopyIcon size={14} />} name="Copy Discord" text={() => discord} className="btn-icon" />
         </span>
       )}
     </div>

@@ -218,7 +218,7 @@ describe('the profile seasons section', () => {
     expect(byId(el, 'profile-seasons')).toBeNull();
     await d.answer('seasons', [pod(ID, 1), pod('00000000-0000-4000-8000-000000000009', 2)]);
     expect(byId(el, 'profile-seasons')).not.toBeNull();
-    expect([...el.querySelectorAll('[data-testid="profile-season"]')].map((e) => e.textContent)).toEqual(['dec 2026 · gridshot 30 s · #1']);
+    expect([...el.querySelectorAll('[data-testid="profile-season"]')].map((e) => e.textContent)).toEqual(['Dec 2026 · Gridshot 30 s · #1']);
   });
 
   it('is absent with none, and when its read failed or was offline: nothing else changes', async () => {

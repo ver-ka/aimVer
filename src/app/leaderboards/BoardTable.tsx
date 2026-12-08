@@ -5,10 +5,11 @@ import type { Board } from '../../account/boards';
 import { utcDay, type Period } from '../../account/periods';
 import { Avatar } from '../components/Avatar';
 import { Flag } from '../components/Flag';
+import { Button, IconLink } from '../components/Button';
 import { ChevronIcon } from '../components/icons';
 import { compactScore } from '../history/logic';
 import { formatCm360 } from '../settings/logic';
-import { accCell, boardHref, ownTop, pageCount, pinned, runHref } from './logic';
+import { ERROR_TEXT, accCell, boardHref, ownTop, pageCount, pinned, runHref } from './logic';
 
 // A board's page as a table: rank, player, score, accuracy, cm/360 and the UTC day (pre-flight N19).
 // Ranks 1 to 3 in the podium colours. A score opens its run when the log is stored. The signed-in
@@ -43,7 +44,7 @@ export function BoardTable({ rows, rowsKey, own, ownId, onRetry, onRetryOwn }: P
     return (
       <div className="lb-skel">
         <span className="sr-only" role="status">
-          loading
+          Loading
         </span>
         {Array.from({ length: SKELETON_ROWS }, (_, i) => (
           <i key={i} aria-hidden="true" />
@@ -51,7 +52,7 @@ export function BoardTable({ rows, rowsKey, own, ownId, onRetry, onRetryOwn }: P
       </div>
     );
   const { board, period, page, res } = rows;
-  if (!res.ok) return <Failed testId="lb-failed" label={res.error} onRetry={onRetry} panel />;
+  if (!res.ok) return <Failed testId="lb-failed" label={ERROR_TEXT[res.error]} onRetry={onRetry} panel />;
   const data = res.data;
   const stale = rows.key !== rowsKey;
   const pin = stale || own === null || own === 'loading' ? null : own;
@@ -63,7 +64,7 @@ export function BoardTable({ rows, rowsKey, own, ownId, onRetry, onRetryOwn }: P
     <section className={stale ? 'lb-board lb-stale' : 'lb-board'} aria-busy={stale} inert={stale}>
       {empty && (
         <div className="lb-empty lb-panel" data-testid="lb-empty">
-          <span className="state-empty">no scores</span>
+          <span className="state-empty">No scores</span>
         </div>
       )}
       {/* Past the last page the own row still shows, under the empty page. */}
@@ -75,20 +76,20 @@ export function BoardTable({ rows, rowsKey, own, ownId, onRetry, onRetryOwn }: P
                 #
               </th>
               <th scope="col" className="lb-player">
-                player
+                Player
               </th>
               <th scope="col" className="lb-num lb-score">
-                score
+                Score
                 {board.drill === 'flicks' && <span className="lb-unit">bits/s</span>}
               </th>
               <th scope="col" className="lb-num lb-acc">
-                acc
+                Acc
               </th>
               <th scope="col" className="lb-num lb-cm">
                 cm/360
               </th>
               <th scope="col" className="lb-num lb-date">
-                date
+                Date
               </th>
             </tr>
           </thead>
@@ -104,26 +105,22 @@ export function BoardTable({ rows, rowsKey, own, ownId, onRetry, onRetryOwn }: P
           )}
         </table>
       )}
-      {pin !== null && !pin.ok && <Failed testId="lb-own-failed" label={pin.error} onRetry={onRetryOwn} />}
+      {pin !== null && !pin.ok && <Failed testId="lb-own-failed" label={ERROR_TEXT[pin.error]} onRetry={onRetryOwn} />}
       {data.total > 0 && (
         <div className="lb-foot">
           <span className="lb-dim" role="status">
             {data.total} players
           </span>
-          <nav className="lb-pager" data-testid="lb-pager" aria-label="pages">
+          <nav className="lb-pager" data-testid="lb-pager" aria-label="Pages">
             {/* prev, the page and next keep their places whether or not prev and next show */}
             {page > 1 && (
-              <Link href={boardHref(board, period, Math.min(page - 1, pages))} className="lb-prev" aria-label="prev">
-                <ChevronIcon dir="left" />
-              </Link>
+              <IconLink href={boardHref(board, period, Math.min(page - 1, pages))} className="lb-prev" label="Previous page" icon={<ChevronIcon dir="left" />} />
             )}
             <span className="lb-page" data-testid="lb-page">
               {page} / {pages}
             </span>
             {page < pages && (
-              <Link href={boardHref(board, period, page + 1)} className="lb-next" aria-label="next">
-                <ChevronIcon dir="right" />
-              </Link>
+              <IconLink href={boardHref(board, period, page + 1)} className="lb-next" label="Next page" icon={<ChevronIcon dir="right" />} />
             )}
           </nav>
         </div>
@@ -145,7 +142,7 @@ function Row({ row, board, me, pin = false, top }: { row: BoardRow; board: Board
         <span className="lb-who">
           <Avatar handle={row.handle} url={row.avatarUrl} size={20} />
           <Flag code={row.country} />
-          <Link href={`/u/${encodeURIComponent(row.handle)}`} className="lb-handle" id={`${id}h`} prefetch={false}>
+          <Link href={`/u/${encodeURIComponent(row.handle)}`} className="lb-handle" id={`${id}h`} prefetch={false} data-player="">
             {row.handle}
           </Link>
           {top !== null && <span className="lb-top">{top}</span>}
@@ -172,9 +169,7 @@ function Failed({ testId, label, onRetry, panel = false }: { testId: string; lab
   return (
     <div className={panel ? 'lb-failed lb-panel' : 'lb-failed'} data-testid={testId}>
       <span role="alert">{label}</span>
-      <button type="button" className="mini-btn" onClick={onRetry}>
-        retry
-      </button>
+      <Button onClick={onRetry}>Retry</Button>
     </div>
   );
 }

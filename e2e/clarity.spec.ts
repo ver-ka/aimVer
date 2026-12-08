@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { readyCustomList, readyEditor, readyPlaylistResult, readyResult, readyRunPage } from './clarity-play';
+import { readyBoard, readyCustomList, readyEditor, readyPlaylistResult, readyProfile, readyResult, readyRunPage, readySeasons } from './clarity-play';
 import { THEMES, iconContrasts, textContrasts, withStart, withTheme, withoutDevIndicator } from './helpers';
 
 // The contrast sweep: every screen of the clarity pass under every theme. Text must read at 4.5 or
@@ -157,10 +157,16 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
     ready: readyPlaylistResult,
     selector: '[data-testid=result]',
   },
+  // the boards' world over the fake (last: it replaces the state an earlier screen stored); seasons last of all, its clock in 2027
+  { name: 'board', path: '/leaderboards/gridshot/30', ready: readyBoard, selector: 'main.page' },
+  { name: 'profile', path: '/u/demo', ready: readyProfile, selector: 'main.page' },
+  { name: 'seasons', path: '/leaderboards/seasons', ready: readySeasons, selector: 'main.page' },
 ];
 
 for (const t of THEMES) {
   test(`contrast under ${t.theme}`, async ({ page }) => {
+    // every screen of the pass in one test, the boards' 100 rows among them
+    test.setTimeout(120_000);
     await withoutDevIndicator(page);
     await withTheme(page, t);
     for (const s of CLARITY_SCREENS) {

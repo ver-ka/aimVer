@@ -16,7 +16,7 @@ export function Heatmap({ part, onRetry }: { part: Part<HeatCell[]>; onRetry: ()
   return (
     <section className="pf-activity" data-testid="profile-activity">
       <div className="pf-hrow">
-        <h2 className="pf-h">activity</h2>
+        <h2 className="pf-h">Activity</h2>
         {cells && (
           <span className="pf-readout" data-testid="heatmap-readout">
             {on === null ? (
@@ -57,7 +57,7 @@ function Year({ cells, total, onShow }: { cells: readonly HeatCell[]; total: num
   return (
     <>
       {/* Focusable, so a keyboard can scroll it where it overflows. */}
-      <div className="pf-heat" ref={box} tabIndex={0} role="region" aria-label="activity year">
+      <div className="pf-heat" ref={box} tabIndex={0} role="region" aria-label="Activity this year">
         <div className="pf-heatin">
           <div className="pf-months" aria-hidden="true">
             {months.map((m) => (
@@ -66,7 +66,7 @@ function Year({ cells, total, onShow }: { cells: readonly HeatCell[]; total: num
               </span>
             ))}
           </div>
-          <div className="pf-days" role="img" aria-label={`activity ${total} runs`} onPointerLeave={() => onShow(null)}>
+          <div className="pf-days" role="img" aria-label={`Activity ${total} runs`} onPointerLeave={() => onShow(null)}>
             {cells.map((c) => (
               <span
                 key={c.day}
@@ -80,11 +80,11 @@ function Year({ cells, total, onShow }: { cells: readonly HeatCell[]; total: num
         </div>
       </div>
       <div className="pf-legend" aria-hidden="true">
-        <span>less</span>
+        <span>Less</span>
         {[0, 1, 2, 3, 4].map((l) => (
           <span key={l} className={`pf-d pf-l${l}`} />
         ))}
-        <span>more</span>
+        <span>More</span>
       </div>
     </>
   );

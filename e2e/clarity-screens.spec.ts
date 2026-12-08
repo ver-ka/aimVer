@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { readyCustomList, readyEditor, readyPlaylistResult, readyResult, readyRunPage } from './clarity-play';
+import { readyBoard, readyCustomList, readyEditor, readyPlaylistResult, readyProfile, readyResult, readyRunPage, readySeasons } from './clarity-play';
 import { BUILTIN_PRESETS } from '../src/preset';
 import { openHistory, playlistWithLogs, seedHistory, summary } from './history-seed';
 import { SHEET_THEMES, withStart, withTheme, withoutDevIndicator } from './helpers';
@@ -185,10 +185,16 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
   // after the plays: their seeded history would change what a result shows as its previous best
   { name: 'history-drill', path: '/history', ready: (page) => readyHistory(page, 'Gridshot'), selector: 'html' },
   { name: 'history-custom', path: '/history', ready: (page) => readyHistory(page, 'Custom'), selector: 'html' },
+  // the boards' world over the fake (last: it replaces the state an earlier screen stored); seasons last of all, its clock in 2027
+  { name: 'board', path: '/leaderboards/gridshot/30', ready: readyBoard, selector: 'html' },
+  { name: 'profile', path: '/u/demo', ready: readyProfile, selector: 'html' },
+  { name: 'seasons', path: '/leaderboards/seasons', ready: readySeasons, selector: 'html' },
 ];
 
 for (const t of SHEET_THEMES) {
   test(`sheet in ${t.theme}`, async ({ page }) => {
+    // every screen of the pass in one test
+    test.setTimeout(180_000);
     await withoutDevIndicator(page);
     await withTheme(page, t);
     fs.mkdirSync(path.join(DIR!, t.theme), { recursive: true });

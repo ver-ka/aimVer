@@ -1,12 +1,13 @@
 'use client';
 
-import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 import type { Backend, BestRow, ProfileInitial, ProfilePage, RecentRow, Res, SeasonPodium, SeriesPoint } from '../../../account/backend';
 import type { Board } from '../../../account/boards';
 import { loadBackend, sessionMaybeHeld } from '../../../account/client';
 import { HANDLE_RE, normaliseHandle } from '../../../account/handle';
+import { Button, ButtonLink } from '../../components/Button';
 import { useAccount, useSessionKnown } from '../../components/useAccount';
+import { ERROR_TEXT } from '../../leaderboards/logic';
 import { formatCm360 } from '../../settings/logic';
 import { bestPlacement, firstBoard, heatmapCells, heatmapSince, profileSeasons, setupRows, type HeatCell, type Part } from '../logic';
 import { Bests } from '../parts/Bests';
@@ -243,7 +244,7 @@ function Body({ view, seasons, ownId, retry, retryPart }: { view: View; seasons:
       return (
         <>
           <span className="sr-only" role="status">
-            loading
+            Loading
           </span>
           <div className="pf-skel pf-skel-head" aria-hidden="true" />
           <div className="pf-skel pf-skel-bests" aria-hidden="true" />
@@ -255,20 +256,18 @@ function Body({ view, seasons, ownId, retry, retryPart }: { view: View; seasons:
     case 'missing':
       return (
         <div className="pf-lost" role="alert">
-          <h1 className="state">not found</h1>
+          <h1 className="state">Not found</h1>
           <nav className="pf-links">
-            <Link href="/leaderboards">leaderboard</Link>
-            <Link href="/">home</Link>
+            <ButtonLink href="/leaderboards">Leaderboard</ButtonLink>
+            <ButtonLink href="/">Home</ButtonLink>
           </nav>
         </div>
       );
     case 'error':
       return (
         <div className="pf-err" role="alert">
-          <h1 className="state">{view.error}</h1>
-          <button type="button" className="btn" onClick={retry}>
-            retry
-          </button>
+          <h1 className="state">{ERROR_TEXT[view.error]}</h1>
+          <Button onClick={retry}>Retry</Button>
         </div>
       );
     case 'ok':
@@ -302,7 +301,7 @@ function Profile({ data, seasons, own, retryPart }: { data: Loaded; seasons: Par
     p.bio !== '' || Object.keys(p.socials).length > 0 ? (
       <div className="pf-about">
         {p.bio !== '' && (
-          <p className="pf-bio" data-testid="profile-bio">
+          <p className="pf-bio" data-testid="profile-bio" data-player="">
             {p.bio}
           </p>
         )}

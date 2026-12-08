@@ -6,7 +6,7 @@ export function Seasons({ lines }: { lines: readonly SeasonLine[] }): ReactEleme
   if (lines.length === 0) return null;
   return (
     <section className="pf-seasons" data-testid="profile-seasons">
-      <h2 className="pf-h">seasons</h2>
+      <h2 className="pf-h">Seasons</h2>
       <ul className="pf-season-list">
         {lines.map((l) => (
           <li key={l.key} className={`pf-season rk-${l.rank}`} data-testid="profile-season">

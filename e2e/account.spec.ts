@@ -441,7 +441,7 @@ test.describe('the editor', () => {
     await page.goto('/account');
     const picker = page.getByTestId('banner-picker');
     const failed = page.getByTestId('banner-unlocks-failed');
-    await expect(failed).toHaveText('failedretry');
+    await expect(failed).toHaveText('FailedRetry');
     // One label for the group: no tile says locked, and none of them can be picked.
     await expect(picker.getByText('locked')).toHaveCount(0);
     for (const b of BANNERS.filter((x) => x.kind === 'unlock')) await expect(picker.getByRole('radio', { name: bannerLabel(b.id), exact: true })).toBeDisabled();

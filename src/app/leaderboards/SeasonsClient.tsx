@@ -4,7 +4,9 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import type { Res, SeasonPodium } from '../../account/backend';
 import { loadBackend } from '../../account/client';
+import { Button } from '../components/Button';
 import { DASH } from '../components/dash';
+import { ERROR_TEXT } from './logic';
 import { seasonsView } from './seasons';
 
 // The past seasons page: each finished month newest first, each board's top three as links to their
@@ -42,23 +44,21 @@ export function SeasonsClient(): ReactElement {
   return (
     <div className="ss">
       <div className="ss-top">
-        <h1 className="lb-title">past seasons</h1>
+        <h1 className="lb-title">Past seasons</h1>
         <nav className="lb-links">
-          <Link href="/leaderboards">leaderboard</Link>
+          <Link href="/leaderboards">Leaderboard</Link>
         </nav>
       </div>
       {res === null && <span className="lb-dim">{DASH}</span>}
       {res !== null && !res.ok && (
         <div className="lb-failed lb-panel" data-testid="seasons-failed">
-          <span role="alert">{res.error}</span>
-          <button type="button" className="mini-btn" onClick={() => setTries((n) => n + 1)}>
-            retry
-          </button>
+          <span role="alert">{ERROR_TEXT[res.error]}</span>
+          <Button onClick={() => setTries((n) => n + 1)}>Retry</Button>
         </div>
       )}
       {res?.ok && seasons.length === 0 && (
         <div className="lb-empty lb-panel" data-testid="seasons-empty">
-          <span className="state-empty">no seasons</span>
+          <span className="state-empty">No seasons</span>
         </div>
       )}
       {seasons.map((s) => (
@@ -72,7 +72,7 @@ export function SeasonsClient(): ReactElement {
                   {b.places.map((p) => (
                     <li key={p.rank}>
                       <span className="ss-n">{p.rank}</span>
-                      <Link href={`/u/${encodeURIComponent(p.handle)}`} className={`ss-place rk-${p.rank}`} prefetch={false}>
+                      <Link href={`/u/${encodeURIComponent(p.handle)}`} className={`ss-place rk-${p.rank}`} prefetch={false} data-player="">
                         {p.handle}
                       </Link>
                     </li>

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { BoardRow } from '../../account/backend';
 import { BOARDS, parseBoard } from '../../account/boards';
 import { CLUSTERS_CAP_MS } from '../../sim';
-import { accCell, boardHref, pageCount, ownTop, pageOf, pinned, prerenderedBoards } from './logic';
+import { labelCaseOk, startsCapital } from '../copy';
+import { ERROR_TEXT, PERIOD_NAME, accCell, boardHref, boardName, pageCount, ownTop, pageOf, pinned, prerenderedBoards, seasonName } from './logic';
 
 const grid30 = { drill: 'gridshot', durationMs: 30000 } as const;
 
@@ -92,5 +93,23 @@ describe('prerenderedBoards', () => {
     for (const b of BOARDS) expect(paths).toContain(boardHref(b, 'all'));
     expect(paths).toHaveLength(6 + BOARDS.length);
     for (const p of prerenderedBoards()) expect(parseBoard(p.board, 30000)).not.toBeNull();
+  });
+});
+
+describe('labels', () => {
+  it('names a board by its drill name and length', () => {
+    expect(boardName({ drill: 'gridshot', durationMs: 30000 })).toBe('Gridshot 30 s');
+    expect(boardName({ drill: 'clusters', durationMs: CLUSTERS_CAP_MS })).toBe('Clusters 150 kills');
+  });
+
+  it('names each period, a season and an error in sentence case', () => {
+    expect(PERIOD_NAME).toEqual({ all: 'All time', month: 'This month', week: 'This week', today: 'Today' });
+    expect(seasonName('2026-12')).toBe('Dec 2026');
+    expect(seasonName('2027-01')).toBe('Jan 2027');
+    expect(ERROR_TEXT).toEqual({ offline: 'Offline', failed: 'Failed' });
+    for (const t of [...Object.values(PERIOD_NAME), ...Object.values(ERROR_TEXT), seasonName('2027-05'), ...BOARDS.map(boardName)]) {
+      expect(startsCapital(t), t).toBe(true);
+      expect(labelCaseOk(t), t).toBe(true);
+    }
   });
 });

@@ -7,8 +7,9 @@ import { BOARD_LENGTHS, topLabel } from '../../../account/boards';
 import { utcDay } from '../../../account/periods';
 import { compactScore } from '../../history/logic';
 import { runLabel } from '../../play/result/stats';
-import { boardLabel, bestsGrid, type Part } from '../logic';
-import { runHref } from '../../leaderboards/logic';
+import { bestsGrid, type Part } from '../logic';
+import { drillName } from '../../copy';
+import { boardName, runHref } from '../../leaderboards/logic';
 import { DASH } from '../../components/dash';
 import { Failed } from './Failed';
 
@@ -30,7 +31,7 @@ function Cell({ row, userId, testId, onShow, span, headers }: { row: BestRow | n
   return (
     <td className="pf-cell" colSpan={span} headers={headers} data-testid={testId} onPointerEnter={show} onFocus={show} onBlur={() => onShow(null)}>
       {row.hasLog ? (
-        <Link className="pf-score" href={runHref(userId, row.runId)} aria-label={`${score} ${boardLabel(row.board)}`}>
+        <Link className="pf-score" href={runHref(userId, row.runId)} aria-label={`${score} ${boardName(row.board)}`}>
           {score}
         </Link>
       ) : (
@@ -52,7 +53,7 @@ function Readout({ row }: { row: BestRow | null }): ReactElement {
     <span className="pf-readout" data-testid="bests-readout" aria-live="polite">
       {row && (
         <>
-          {boardLabel(row.board)}
+          {boardName(row.board)}
           {top && <b>{top}</b>}
           <span>{utcDay(row.at)}</span>
         </>
@@ -67,14 +68,14 @@ export function Bests({ part, userId, onRetry }: { part: Part<BestRow[]>; userId
   return (
     <section className="pf-bests" data-testid="profile-bests">
       <div className="pf-hrow">
-        <h2 className="pf-h">bests</h2>
+        <h2 className="pf-h">Bests</h2>
         <Readout row={on} />
       </div>
       {part.state === 'loading' && <span className="pf-dim">{DASH}</span>}
       {part.state === 'failed' && <Failed onRetry={onRetry} testId="bests-failed" />}
       {part.state === 'ok' && part.data.length === 0 && (
         <span className="pf-dim" data-testid="bests-unranked">
-          unranked
+          Unranked
         </span>
       )}
       {part.state === 'ok' && part.data.length > 0 && <Grid rows={part.data} userId={userId} onShow={setOn} />}
@@ -104,7 +105,7 @@ function Grid({ rows, userId, onShow }: { rows: readonly BestRow[]; userId: stri
           .map((r) => (
             <tr key={r.drill}>
               <th scope="row">
-                {r.drill}
+                {drillName(r.drill)}
                 {r.drill === 'flicks' && <span className="pf-unit">bits/s</span>}
               </th>
               {r.cells.map((c, i) => (
@@ -118,7 +119,7 @@ function Grid({ rows, userId, onShow }: { rows: readonly BestRow[]; userId: stri
         <tbody className="pf-bfixed">
           <tr>
             <th scope="row" id={clustersId}>
-              clusters
+              {drillName('clusters')}
               <span className="pf-unit">{runLabel('clusters', 0)}</span>
             </th>
             <Cell row={g.clusters} userId={userId} testId="best-clusters" onShow={onShow} span={BOARD_LENGTHS.length} headers={clustersId} />

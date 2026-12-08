@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactElement } from 'react';
 import type { Res, SeriesPoint } from '../../../account/backend';
 import { BOARD_LENGTHS, type Board } from '../../../account/boards';
 import { CLUSTERS_CAP_MS, DRILL_IDS, type DrillId } from '../../../sim';
+import { drillName } from '../../copy';
 import { lengthOptionLabel } from '../../history/logic';
 import { ProgressGraph } from '../../history/ProgressGraph';
 import { Failed } from './Failed';
@@ -20,7 +21,7 @@ type Series = readonly SeriesPoint[] | 'failed';
 /**
  * The player's verified scores over time on one board, along the days they were played, with drill
  * tabs and a length bar as on the history page. Each board's series is read once, when first shown;
- * a failed read offers `retry`.
+ * a failed read offers `Retry`.
  */
 export function ProfileGraph({ initial, series }: { initial: Board; series: (b: Board) => Promise<Res<SeriesPoint[]>> }): ReactElement {
   const [board, setBoard] = useState<Board>(initial);
@@ -48,7 +49,7 @@ export function ProfileGraph({ initial, series }: { initial: Board; series: (b: 
   return (
     <section className="pf-progress" data-testid="profile-progress">
       <div className="pf-graphbar">
-        <h2 className="pf-h">progress</h2>
+        <h2 className="pf-h">Progress</h2>
         <div className="tabs" role="tablist">
           {DRILL_IDS.map((d) => (
             <button
@@ -62,11 +63,11 @@ export function ProfileGraph({ initial, series }: { initial: Board; series: (b: 
                 setBoard({ drill: d, durationMs: lengths.includes(board.durationMs) ? board.durationMs : lengths[Math.min(1, lengths.length - 1)] });
               }}
             >
-              {d}
+              {drillName(d)}
             </button>
           ))}
         </div>
-        <div className="seg" role="group" aria-label="length">
+        <div className="seg" role="group" aria-label="Length">
           {lengthsOf(board.drill).map((ms) => (
             <button key={ms} type="button" className={ms === board.durationMs ? 'on' : undefined} aria-pressed={ms === board.durationMs} onClick={() => setBoard({ drill: board.drill, durationMs: ms })}>
               {lengthOptionLabel(board.drill, ms)}

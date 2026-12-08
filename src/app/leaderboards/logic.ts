@@ -3,9 +3,35 @@ import { BOARDS, PAGE_SIZE, boardSegments, topLabel, type Board } from '../../ac
 import type { Period } from '../../account/periods';
 import type { DrillId } from '../../sim';
 import { DASH } from '../components/dash';
+import { drillName } from '../copy';
+import { runLabel } from '../play/result/stats';
 
 // The leaderboards page's URLs and cells. Pure; no DOM. The URL is the page's whole state:
 // `/leaderboards/<drill>/<length>?period=week&page=2`, all time and page 1 left out.
+
+/** Each period as its switch reads. */
+export const PERIOD_NAME: Readonly<Record<Period, string>> = { all: 'All time', month: 'This month', week: 'This week', today: 'Today' };
+
+/** A failed read's word, where it stands alone beside its retry. */
+export const ERROR_TEXT: Readonly<Record<'offline' | 'failed', string>> = { offline: 'Offline', failed: 'Failed' };
+
+/** A board as shown: `Gridshot 30 s`, `Clusters 150 kills`. */
+export function boardName(b: Board): string {
+  return `${drillName(b.drill)} ${runLabel(b.drill, b.durationMs)}`;
+}
+
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** A short month's name, `Jan`, for its number from 1. */
+export function monthName(m: number): string {
+  return MONTH_NAMES[m - 1];
+}
+
+/** A season as shown: `Dec 2026` for `2026-12`. */
+export function seasonName(month: string): string {
+  const [y, m] = month.split('-').map(Number);
+  return `${monthName(m)} ${y}`;
+}
 
 /** A run's page: `/run/<user id>/<run id>`, each part encoded. */
 export function runHref(userId: string, runId: string): string {

@@ -1,12 +1,13 @@
 import type { BestRow, RecentRow, SeasonPodium } from '../../account/backend';
 import { BOARD_LENGTHS, BOARDS, type Board } from '../../account/boards';
-import { isSeason, seasonLabel, utcDay } from '../../account/periods';
+import { isSeason, utcDay } from '../../account/periods';
 import type { FinderCard, SetupCard } from '../../account/profile';
 import { historyWord } from '../../finder/view';
 import { formatSens, getGame, sensFromCm360 } from '../../sens';
 import type { DrillId } from '../../sim';
 import { runLabel } from '../play/result/stats';
 import { formatCm360, mouseLabel } from '../settings/logic';
+import { boardName, monthName, seasonName } from '../leaderboards/logic';
 
 // The profile page's numbers, from the account's public reads alone. Pure; no DOM. Dates are UTC
 // days through utcDay (pre-flight S15: one helper for every `yyyy-mm-dd`).
@@ -64,7 +65,6 @@ export function heatmapCells(days: readonly { day: string; runs: number }[], tod
   return out;
 }
 
-const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 /** A month label needs this many columns before the next one. */
 const MONTH_COLS = 3;
 
@@ -75,7 +75,7 @@ export function heatmapMonths(cells: readonly HeatCell[]): { col: number; label:
   for (const c of cells) {
     if (c.row !== 0) continue;
     const m = Number(c.day.slice(5, 7)) - 1;
-    if (m !== prev) out.push({ col: c.col, label: MONTHS[m] });
+    if (m !== prev) out.push({ col: c.col, label: monthName(m + 1) });
     prev = m;
   }
   if (out.length > 1 && out[1].col - out[0].col < MONTH_COLS) out.shift();
@@ -93,27 +93,36 @@ export function bestsGrid(rows: readonly BestRow[]): { rows: { drill: DrillId; c
   };
 }
 
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
 /** The finder's latest result on the card: a number only for a found best (a flat or edge result's stored number is not an answer). */
 function finderWords(f: FinderCard): string {
   if (f.state === 'found') return `${formatCm360(f.cm360)} ${historyWord('found', null)}`;
-  return f.state === 'flat' ? historyWord('flat', null) : 'best outside the tested range';
+  return f.state === 'flat' ? capital(historyWord('flat', null)) : 'Best outside the tested range';
 }
 
+export type SetupKey = 'mouse' | 'dpi' | 'cm/360' | 'game' | 'sens' | 'finder';
+export interface SetupRow { key: SetupKey; label: string; value: string }
+
+const SETUP_LABEL: Readonly<Record<SetupKey, string>> = { mouse: 'Mouse', dpi: 'dpi', 'cm/360': 'cm/360', game: 'Game', sens: 'Sens', finder: 'Finder' };
+const row = (key: SetupKey, value: string): SetupRow => ({ key, label: SETUP_LABEL[key], value });
+
 /**
- * The setup card's rows: mouse, dpi, cm/360, then game and in-game sens with a known game, then the
- * finder's latest result (`34.0 best found`, `no clear best`, `best outside the tested range`). Empty when the player shows neither.
+ * The setup card's rows: mouse (the player's own name, the old default `mouse` as `Mouse`), dpi,
+ * cm/360, then game and in-game sens with a known game, then the finder's latest result
+ * (`34.0 best found`, `No clear best`, `Best outside the tested range`). Empty when the player shows neither.
  */
-export function setupRows(setup: SetupCard | null, finder: FinderCard | null): { label: string; value: string }[] {
-  const out: { label: string; value: string }[] = [];
+export function setupRows(setup: SetupCard | null, finder: FinderCard | null): SetupRow[] {
+  const out: SetupRow[] = [];
   if (setup) {
-    out.push({ label: 'mouse', value: mouseLabel(setup.mouse) }, { label: 'dpi', value: String(setup.dpi) }, { label: 'cm/360', value: formatCm360(setup.cm360) });
+    out.push(row('mouse', mouseLabel(setup.mouse)), row('dpi', String(setup.dpi)), row('cm/360', formatCm360(setup.cm360)));
     const game = setup.gameId === null ? undefined : getGame(setup.gameId);
     if (game) {
       const sens = sensFromCm360(game, setup.cm360, setup.dpi);
-      out.push({ label: 'game', value: game.name }, { label: 'sens', value: `${formatSens(sens)}${game.sensIsPercent ? '%' : ''}` });
+      out.push(row('game', game.name), row('sens', `${formatSens(sens)}${game.sensIsPercent ? '%' : ''}`));
     }
   }
-  if (finder) out.push({ label: 'finder', value: finderWords(finder) });
+  if (finder) out.push(row('finder', finderWords(finder)));
   return out;
 }
 
@@ -125,7 +134,7 @@ export function playedLabel(ms: number): string {
 }
 
 
-/** A board as a label: `gridshot 30 s`, `clusters 150 kills`. */
+/** A board as the share card's label: `gridshot 30 s`, `clusters 150 kills` (the page shows boardName). */
 export function boardLabel(b: Board): string {
   return `${b.drill} ${runLabel(b.drill, b.durationMs)}`;
 }
@@ -147,11 +156,11 @@ export function firstBoard(bests: readonly BestRow[], recent: readonly RecentRow
 /** One of a player's season finishes as a line of the profile's seasons section. */
 export interface SeasonLine { key: string; text: string; rank: 1 | 2 | 3 }
 
-/** The player's podium places, newest season first, then in BOARDS order: `dec 2026 · gridshot 60 s · #1`. Rows whose month is no season are left out. */
+/** The player's podium places, newest season first, then in BOARDS order: `Dec 2026 · Gridshot 60 s · #1`. Rows whose month is no season are left out. */
 export function profileSeasons(rows: readonly SeasonPodium[], userId: string): SeasonLine[] {
   const order = (r: SeasonPodium) => BOARDS.findIndex((b) => b.drill === r.board.drill && b.durationMs === r.board.durationMs);
   return rows
     .filter((r) => r.userId === userId && isSeason(r.month))
     .sort((a, b) => (a.month === b.month ? order(a) - order(b) : a.month < b.month ? 1 : -1))
-    .map((r) => ({ key: `${r.month}|${r.board.drill}|${r.board.durationMs}`, text: `${seasonLabel(r.month)} · ${boardLabel(r.board)} · #${r.rank}`, rank: r.rank }));
+    .map((r) => ({ key: `${r.month}|${r.board.drill}|${r.board.durationMs}`, text: `${seasonName(r.month)} · ${boardName(r.board)} · #${r.rank}`, rank: r.rank }));
 }
