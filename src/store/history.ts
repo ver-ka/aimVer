@@ -135,13 +135,30 @@ export async function pruneLogs(tx: IDBTransaction, verified: ReadonlySet<string
   for (const k of keys) if (!keep.has(k)) logs.delete(k);
 }
 
-/** The ids among the stored logs that the server has ranked (the sync database's status rows). Empty when it cannot be read. */
-async function verifiedLogs(db: IDBDatabase): Promise<Set<string>> {
+/** How long a save waits to learn which logs are verified; past it every log counts as unverified (kept). */
+export const VERIFIED_WAIT_MS = 500;
+
+/**
+ * The ids among the stored logs that the server has ranked (the sync database's status rows). Empty
+ * when it cannot be read, or not within VERIFIED_WAIT_MS, so a slow or hung sync database never delays a save.
+ */
+export async function verifiedLogs(db: IDBDatabase): Promise<Set<string>> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const wait = new Promise<Set<string>>((resolve) => {
+    timer = setTimeout(() => resolve(new Set()), VERIFIED_WAIT_MS);
+  });
+  const read = (async () => {
+    try {
+      const keys = (await wrap(db.transaction(LOGS).objectStore(LOGS).getAllKeys())) as string[];
+      return await verifiedAmong(keys);
+    } catch {
+      return new Set<string>();
+    }
+  })();
   try {
-    const keys = (await wrap(db.transaction(LOGS).objectStore(LOGS).getAllKeys())) as string[];
-    return await verifiedAmong(keys);
-  } catch {
-    return new Set();
+    return await Promise.race([read, wait]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 

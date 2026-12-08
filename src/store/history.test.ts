@@ -6,7 +6,7 @@ import { CLUSTERS_CAP_MS, DEFAULT_PARAMS, RULES_VERSION, type RunLog } from '../
 import { OPEN_ATTEMPTS } from './db';
 import { setStatus } from '../sync/db';
 import { FINDER_DB, deleteFinderSessions, listFinderSessions, putFinderSessions, saveBlockLog, type FinderSession } from './finder';
-import { MAX_LOGS, OPEN_TIMEOUT_MS, bestScore, getLog, isCurrentRun, listRuns, putSummaries, saveRun, scoredAsClusters, type RunSummary } from './history';
+import { MAX_LOGS, OPEN_TIMEOUT_MS, VERIFIED_WAIT_MS, bestScore, getLog, isCurrentRun, listRuns, putSummaries, saveRun, scoredAsClusters, type RunSummary } from './history';
 import { putPlaylists, type PlaylistResult } from './playlists';
 
 function summary(i: number, over: Partial<RunSummary> = {}): RunSummary {
@@ -126,6 +126,26 @@ describe('history', () => {
     expect(await getLog(id(1))).not.toBeNull();
     expect(await getLog(id(2))).not.toBeNull();
     expect(await getLog(id(3))).toBeNull();
+  });
+
+  it('a sync database that never answers delays a save by VERIFIED_WAIT_MS at most, and loses nothing', async () => {
+    await saveRun(summary(1, { score: 5 }), log(2)); // makes the history database
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const real = indexedDB;
+      vi.stubGlobal('indexedDB', {
+        open: (...a: Parameters<IDBFactory['open']>) => real.open(...a),
+        databases: () => new Promise(() => undefined),
+      });
+      const p = saveRun(summary(2, { score: 6 }), log(2));
+      await vi.advanceTimersByTimeAsync(VERIFIED_WAIT_MS);
+      expect(await p).toBe(true);
+      expect(await getLog('run-002')).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      vi.stubGlobal('indexedDB', new IDBFactory());
+    }
   });
 
   it('saving a run reads only the summaries of runs with a log, never every run', async () => {

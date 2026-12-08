@@ -1,7 +1,7 @@
 import { firstClustersParams, playlistTotal, stepRating, stepTotal, type Preset } from '../preset';
 import { RULES_VERSION, type DrillId, type RunLog } from '../sim';
 import { LOGS, PLAYLISTS, RUNS, done, wrap, withDb } from './db';
-import { pruneLogs, putRun, type RunSummary } from './history';
+import { pruneLogs, putRun, verifiedLogs, type RunSummary } from './history';
 
 export interface PlaylistStepResult {
   runId: string;
@@ -41,13 +41,15 @@ export function savePlaylist(result: PlaylistResult, runs: readonly { summary: R
   if (!Array.isArray(result.steps) || runs.length !== result.steps.length) return Promise.resolve(false);
   if (result.steps.some((s, i) => s.runId !== runs[i].summary.id)) return Promise.resolve(false);
   return withDb(false, async (db) => {
+    // Read first: a transaction must not wait on another database.
+    const verified = await verifiedLogs(db);
     const tx = db.transaction([RUNS, LOGS, PLAYLISTS], 'readwrite');
     const finished = done(tx);
     finished.catch(() => undefined);
     try {
       tx.objectStore(PLAYLISTS).put(result);
       for (const r of runs) putRun(tx, { ...r.summary, playlistId: result.id }, r.log);
-      await pruneLogs(tx);
+      await pruneLogs(tx, verified);
     } catch (e) {
       try {
         tx.abort();

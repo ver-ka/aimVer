@@ -3,6 +3,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BUILTIN_PRESETS, playlistTotal, presetHash, stepRating } from '../preset';
 import { DEFAULT_PARAMS, NO_MODIFIERS, RULES_VERSION, type RunLog } from '../sim';
+import { setStatus } from '../sync/db';
 import { OPEN_ATTEMPTS } from './db';
 import { OPEN_TIMEOUT_MS, bestScore, getLog, listRuns, putSummaries, type RunSummary } from './history';
 import { bestPlaylistTotal, bestPlaylistTotals, isCurrentPlaylist, listPlaylists, putPlaylists, savePlaylist, type PlaylistResult } from './playlists';
@@ -79,6 +80,18 @@ describe('playlists', () => {
   });
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it("a playlist save keeps the log of a board's best run not known verified, as a run save does", async () => {
+    await save('c', 0, [100, 100]);
+    await save('a', 1, [9000, 900]);
+    await setStatus('a-0', 'u', { state: 'verified', rank: 1, total: 1 });
+    for (let i = 2; i <= 27; i++) await save(`b${i}`, i, [1, 1]);
+    // a-0 holds the precision board's best score; c-0 is the best precision run the server did not rank.
+    expect(await getLog('a-0')).not.toBeNull();
+    expect(await getLog('c-0')).not.toBeNull();
+    // c-1 is neither of flicks' best runs (a-1 is the best and unranked).
+    expect(await getLog('c-1')).toBeNull();
   });
 
   it('saves a playlist and lists it with its steps, newest first', async () => {
