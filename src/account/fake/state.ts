@@ -89,10 +89,12 @@ export interface FakeState {
   /** Public reads named here (`bests`, `activity`, `recent`, `series`, `board`, `boardRank`, `seasons`) answer `failed`: for browser tests of one section failing. */
   failing: string[];
   /**
-   * Calls named here (`ownProfile`) do not answer while named: for browser tests of a read that hangs
+   * Calls named here (`ownProfile`, `board`) do not answer while named: for browser tests of a read that hangs
    * rather than fails, and (the name taken out) of one that answers late.
    */
   stalled?: string[];
+  /** Test only: when set, the board reads (`board`, `boardRank`) count themselves here as they answer. */
+  reads?: Record<string, number>;
   /**
    * Test only: while set, a tickets answer is held back once the server has minted it (the mint is
    * recorded at once), and goes out when it is cleared: for browser tests of a start that waits for

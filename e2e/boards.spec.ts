@@ -1,13 +1,16 @@
 import { expect, test, type Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { BOARDS, BOARD_LENGTHS, boardSegments, topLabel, type Board } from '../src/account/boards';
 import { FIXTURE_NOW, fixtureState } from '../src/account/fake/fixtures';
-import { counted, ranked, seasonStandings, type FakeState } from '../src/account/fake/state';
+import { counted, ranked, seasonStandings, type FakeRun, type FakeState } from '../src/account/fake/state';
 import { periodStart, utcDay, type Period } from '../src/account/periods';
 import { boardText } from '../src/app/play/result/stats';
 import { CLUSTERS_CAP_MS, DRILL_IDS } from '../src/sim';
 import { SETTINGS_KEY } from '../src/store/settings';
-import { SEASONS_NOW, asPlayer, useFake, withJanuaryRuns, withLoggedRun } from './account';
+import type { RunSummary } from '../src/store';
+import { SEASONS_NOW, asPlayer, fakeState, useFake, withJanuaryRuns, withLoggedRun } from './account';
+import { seedHistory, summary } from './history-seed';
 import { THEMES, contrast, expectPng, noSentences, paletteColour, withTheme } from './helpers';
 
 // The leaderboards at /leaderboards, against the in-page fake and its seeded fixture. The page's
@@ -31,6 +34,31 @@ function standings(state: FakeState, board: Board, period: Period = 'all') {
 
 function handleOf(state: FakeState, userId: string): string {
   return state.profiles.find((p) => p.id === userId)!.handle;
+}
+
+/**
+ * Opens gridshot 30 s with this device's run stored, as the board page finds it; the test has stored
+ * the fake's state with `reads` set, so the fake counts its board reads.
+ */
+async function boardWithLocalRun(page: Page, run: RunSummary): Promise<{ reads: () => Promise<number> }> {
+  await page.clock.setFixedTime(FIXTURE_NOW);
+  await page.goto('/leaderboards/gridshot/30');
+  await seedHistory(page, { runs: [run] });
+  await page.reload();
+  await expect(rows(page)).toHaveCount(100);
+  // Counted from the reload's read, which is the one shown: `reads` starts at 1.
+  await page.evaluate(() => window.__aimverFake!.set({ reads: { board: 1 } }));
+  return { reads: async () => (await fakeState(page)).reads?.board ?? 0 };
+}
+
+/** The sync engine's word that a run was checked and counted (`onAnyRunStatus`). */
+async function sayVerified(page: Page, runId: string): Promise<void> {
+  await page.evaluate((id) => window.__aimverFake!.runStatus(id, { state: 'verified', rank: 1, total: 200, newBest: true }), runId);
+}
+
+/** The account's verified row of this run. */
+function serverRun(userId: string, s: RunSummary): FakeRun {
+  return { userId, summary: s, verified: true, held: false, hidden: false, logPath: null, updatedAt: s.at };
 }
 
 test.describe('boards', () => {
@@ -496,6 +524,59 @@ test.describe('boards', () => {
     // Back, and older than 15 s: read at once.
     await setVisible('visible');
     await expect(first).toContainText('renamed2');
+  });
+
+  test('a verified run of the board shown re-reads it once, and its new row appears without a reload', async ({ page }) => {
+    const state = fixtureState(FIXTURE_NOW);
+    const all = standings(state, grid30);
+    const climber = all[all.length - 1];
+    const run = summary({ id: randomUUID(), at: NOW.toISOString(), drill: 'gridshot', durationMs: 30000, score: all[0].score + 1000 });
+    await useFake(page, { ...state, reads: {} });
+    const { reads } = await boardWithLocalRun(page, run);
+    await expect(rows(page).first()).not.toContainText(handleOf(state, climber.userId));
+    // Checked on the server: the run is on the board, and this page is told it is verified.
+    await page.evaluate((r) => {
+      const f = window.__aimverFake!;
+      f.set({ runs: [...f.get().runs, r] });
+    }, serverRun(climber.userId, run));
+    await sayVerified(page, run.id);
+    await expect(rows(page).first()).toContainText(handleOf(state, climber.userId));
+    await expect(rows(page).first().getByTestId('lb-score')).toHaveText(String(run.score));
+    await expect(rows(page)).toHaveCount(100);
+    await expect.poll(() => reads()).toBe(2);
+    await page.waitForTimeout(500);
+    expect(await reads()).toBe(2);
+  });
+
+  test('a verified run of another board does not re-read the one shown', async ({ page }) => {
+    const state = fixtureState(FIXTURE_NOW);
+    const run = summary({ id: randomUUID(), at: NOW.toISOString(), drill: 'flicks', durationMs: 60000, score: 99_999 });
+    await useFake(page, { ...state, reads: {} });
+    const { reads } = await boardWithLocalRun(page, run);
+    await sayVerified(page, run.id);
+    // A status of a run this device does not hold is no run of this board either.
+    await sayVerified(page, randomUUID());
+    await page.waitForTimeout(1000);
+    expect(await reads()).toBe(1);
+  });
+
+  test('verified runs during a re-read make one more read, after it', async ({ page }) => {
+    const state = fixtureState(FIXTURE_NOW);
+    const run = summary({ id: randomUUID(), at: NOW.toISOString(), drill: 'gridshot', durationMs: 30000 });
+    await useFake(page, { ...state, reads: {} });
+    const { reads } = await boardWithLocalRun(page, run);
+    await page.evaluate(() => window.__aimverFake!.set({ stalled: ['board'] }));
+    await sayVerified(page, run.id);
+    // The re-read is out, held by the fake; three more statuses come meanwhile.
+    await page.waitForTimeout(300);
+    for (let i = 0; i < 3; i++) await sayVerified(page, run.id);
+    await page.waitForTimeout(300);
+    expect(await reads()).toBe(1);
+    await page.evaluate(() => window.__aimverFake!.set({ stalled: [] }));
+    await expect.poll(() => reads()).toBe(3);
+    await page.waitForTimeout(1000);
+    expect(await reads()).toBe(3);
+    await expect(rows(page)).toHaveCount(100);
   });
 
   test('a failed re-read keeps the rows shown', async ({ page }) => {

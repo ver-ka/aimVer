@@ -28,6 +28,7 @@
 
 import { CUSTOM_BANNER, isBannerId, shownBanner, type Placement } from '../banners';
 import { AVATAR_TYPES, avatarOfPath, checkAvatar, encodeAvatar, isStorageAvatar, type EncodeAvatar } from '../avatarUpload';
+import { setRunStatus, type RunStatus } from '../../sync/hooks';
 import { BANNER_TYPES, bannerFileOf, bannerPath, bannerResOf, checkBanner, encodeBanner, isBannerExt, type BannerFile, type EncodeBanner } from '../bannerUpload';
 import { BOARDS, PAGE_SIZE, isBoard, type Board, type RankedRun } from '../boards';
 import { handleChangeAllowedAt, handleError } from '../handle';
@@ -78,6 +79,8 @@ export interface FakeControl {
   set(patch: Partial<FakeState>): void;
   /** Moves the fake's clock on: skewMs += ms. */
   advance(ms: number): void;
+  /** Tells this page's listeners a run's board status, as the sync engine does once a submission is answered. */
+  runStatus(runId: string, status: RunStatus): void;
 }
 
 declare global {
@@ -125,6 +128,11 @@ function save(store: Store, s: FakeState): void {
 function stalledOn(store: Store, name: string): boolean {
   const stalled = load(store).stalled;
   return Array.isArray(stalled) && stalled.includes(name);
+}
+
+/** One more of this read, when the state counts reads (FakeState.reads). */
+function counted1(s: FakeState, name: string): void {
+  if (s.reads) s.reads[name] = (s.reads[name] ?? 0) + 1;
 }
 
 async function wait(store: Store): Promise<void> {
@@ -464,6 +472,7 @@ export class FakeBackend implements Backend {
         const s = load(storage);
         save(storage, { ...s, skewMs: s.skewMs + ms });
       },
+      runStatus: (runId, status) => setRunStatus(runId, status),
     };
     if (typeof window !== 'undefined') window.__aimverFake = this.control;
   }
@@ -627,8 +636,10 @@ export class FakeBackend implements Backend {
     );
   }
 
-  board(board: Board, since: string | null, page: number): Promise<Res<{ rows: BoardRow[]; total: number }>> {
+  async board(board: Board, since: string | null, page: number): Promise<Res<{ rows: BoardRow[]; total: number }>> {
+    while (stalledOn(this.store, 'board')) await new Promise((r) => setTimeout(r, HELD_POLL_MS));
     return result(this.store, (s) => {
+      counted1(s, 'board');
       if (failing(s, 'board') || !sinceOk(since) || !Number.isInteger(page) || page < 1) return FAILED;
       const all = ranked(counted(s), board, since);
       const players = shown(s);
@@ -639,6 +650,7 @@ export class FakeBackend implements Backend {
 
   boardRank(board: Board, since: string | null, userId: string): Promise<Res<{ row: BoardRow; total: number } | null>> {
     return result(this.store, (s) => {
+      counted1(s, 'boardRank');
       if (failing(s, 'boardRank') || !sinceOk(since)) return FAILED;
       const all = ranked(counted(s), board, since);
       const own = all.find((r) => r.userId === userId);
