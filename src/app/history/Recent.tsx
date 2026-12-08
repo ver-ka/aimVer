@@ -157,19 +157,19 @@ export function Recent(props: {
   return (
     <section className="hs-recent" data-testid="hist-recent">
       <div className="hs-row hs-rowhead" aria-hidden="true">
-        <span className="hs-date">recent</span>
+        <span className="hs-date">Recent</span>
         <span className="hs-name" />
-        <span className="hs-len">length</span>
-        <span className="hs-score">score</span>
-        <span className="hs-acc">acc</span>
+        <span className="hs-len">Length</span>
+        <span className="hs-score">Score</span>
+        <span className="hs-acc">Acc</span>
         <span className="hs-cm">cm/360</span>
         <span className="hs-pbcell" />
       </div>
-      <span className="hs-label hs-mobilelabel">recent</span>
+      <span className="hs-label hs-mobilelabel">Recent</span>
       {rows.length === 0 &&
         (props.loaded ? (
           <div className="hs-none state-empty" data-testid="hist-empty">
-            no runs
+            No runs
           </div>
         ) : (
           <div className="hs-none">{DASH}</div>
@@ -189,7 +189,7 @@ export function Recent(props: {
               onClick={() => props.onToggle(id)}
             >
               <span className="hs-date">{t.date}</span>
-              <span className="hs-name">{t.name}</span>
+              <span className="hs-name" {...(e.kind === 'playlist' ? { 'data-player': '' } : {})}>{t.name}</span>
               <span className="hs-len">{t.length}</span>
               <span className="hs-score" data-testid="hist-row-score">
                 {t.figure}
@@ -213,7 +213,7 @@ export function Recent(props: {
       })}
       {model.recent.length > props.shown && (
         <button type="button" className="btn hs-more" data-testid="hist-more" onClick={props.onMore}>
-          more
+          Show more
         </button>
       )}
     </section>

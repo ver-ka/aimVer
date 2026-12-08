@@ -16,6 +16,7 @@ import {
   lengthOptions,
   niceRange,
   rollingAverage,
+  historyTabLabel,
   rowText,
   runTicks,
   runningBest,
@@ -236,7 +237,7 @@ describe('clusters', () => {
   it('row text: its count for the length, points bare', () => {
     const now = new Date(2026, 11, 3, 18, 0);
     const r = rowText({ kind: 'run', run: runs[1] }, new Map([[runs[1].id, { previous: 840, pb: true }]]), now);
-    expect([r.name, r.length, r.figure, r.unit, r.acc, r.pb]).toEqual(['clusters', '150 kills', '900', '', '90.0%', true]);
+    expect([r.name, r.length, r.figure, r.unit, r.acc, r.pb]).toEqual(['Clusters', '150 kills', '900', '', '90.0%', true]);
     expect(compactScore('clusters', 1152.4)).toBe('1152');
   });
 
@@ -307,7 +308,7 @@ describe('formatting', () => {
     const played = new Map([[r.id, { previous: null, pb: true }]]);
     expect(rowText({ kind: 'run', run: r }, played, now)).toEqual({
       date: '12-03 14:02',
-      name: 'flicks',
+      name: 'Flicks',
       length: '30 s',
       figure: '4.18',
       unit: ' bits/s',
@@ -343,5 +344,12 @@ describe('axes', () => {
     expect(runTicks(1, 80)).toEqual([1, 20, 40, 60, 80]);
     expect(runTicks(51, 250)).toEqual([51, 100, 150, 200, 250]);
     for (const [a, b] of [[1, 7], [1, 1000], [3, 17], [101, 300]]) expect(runTicks(a, b).length).toBeLessThanOrEqual(6);
+  });
+});
+
+describe('historyTabLabel', () => {
+  it('a drill by its name, the presets tab as Custom', () => {
+    expect(historyTabLabel('gridshot')).toBe('Gridshot');
+    expect(historyTabLabel('playlists')).toBe('Custom');
   });
 });

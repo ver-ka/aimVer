@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { readyPlaylistResult, readyResult, readyRunPage } from './clarity-play';
+import { BUILTIN_PRESETS } from '../src/preset';
+import { openHistory, playlistWithLogs, seedHistory, summary } from './history-seed';
 import { SHEET_THEMES, withStart, withTheme, withoutDevIndicator } from './helpers';
 
 // The owner sheet: a screenshot of every screen of the clarity pass in ice (dark) and frost (light), as
@@ -11,6 +13,22 @@ import { SHEET_THEMES, withStart, withTheme, withoutDevIndicator } from './helpe
 const DIR = process.env.SCREENS;
 test.skip(!DIR, 'set SCREENS to a directory to write the clarity sheet');
 test.use({ reducedMotion: 'reduce', viewport: { width: 1440, height: 900 } });
+
+const HOUR = 3_600_000;
+const ago = (h: number) => new Date(Date.now() - h * HOUR).toISOString();
+
+/** A history with a few days of gridshot and two warm-up playlists: the graph has all three series. */
+async function readyHistory(page: Page, tab: 'Gridshot' | 'Custom'): Promise<void> {
+  const scores = [2610, 2790, 2720, 2950, 3010, 2980, 3150, 3240, 3100, 3300, 3220, 3410];
+  const runs = scores.map((score, i) => summary({ id: `g${i}`, at: ago(24 * (scores.length - i) + 3), score, hits: 80 + i, shots: 92 + i, accuracy: (80 + i) / (92 + i) }));
+  const pls = [playlistWithLogs('pl1', ago(30), BUILTIN_PRESETS[0], 11), playlistWithLogs('pl2', ago(5), BUILTIN_PRESETS[0], 12)];
+  await seedHistory(page, { runs: [...runs, ...pls.flatMap((p) => p.runs)], logs: pls.flatMap((p) => p.logs), playlists: pls.map((p) => p.result) });
+  await openHistory(page);
+  await page.getByRole('tab', { name: tab, exact: true }).click();
+  if (tab === 'Gridshot') await page.getByTestId('hist-options').getByRole('button', { name: '30', exact: true }).click();
+  await page.getByTestId('hist-legend').waitFor();
+  await page.waitForTimeout(200);
+}
 
 const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Promise<void>; selector: string }[] = [
   {
@@ -162,6 +180,9 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
     ready: readyPlaylistResult,
     selector: 'html',
   },
+  // after the plays: their seeded history would change what a result shows as its previous best
+  { name: 'history-drill', path: '/history', ready: (page) => readyHistory(page, 'Gridshot'), selector: 'html' },
+  { name: 'history-custom', path: '/history', ready: (page) => readyHistory(page, 'Custom'), selector: 'html' },
 ];
 
 for (const t of SHEET_THEMES) {

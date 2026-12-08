@@ -364,10 +364,10 @@ const ago = (h: number) => new Date(Date.now() - h * HOUR).toISOString();
 test('history', async ({ page }) => {
   await page.goto('/history');
   await expect(page.getByTestId('hist-runs')).toHaveText('0');
-  await expect(page.getByTestId('hist-empty')).toHaveText('no runs');
+  await expect(page.getByTestId('hist-empty')).toHaveText('No runs');
   await shoot(page, 'history-empty');
-  await page.getByRole('tab', { name: 'playlists', exact: true }).click();
-  await expect(page.getByTestId('hist-nopreset')).toHaveText('no presets');
+  await page.getByRole('tab', { name: 'Custom', exact: true }).click();
+  await expect(page.getByTestId('hist-nopreset')).toHaveText('No presets');
   await shoot(page, 'history-empty-playlists');
 
   const warmup = BUILTIN_PRESETS.find((p) => p.id === 'builtin-warmup')!;

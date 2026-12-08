@@ -19,11 +19,13 @@ import {
   lengthOptions,
   timeLabel,
   type HistoryModel,
+  historyTabLabel,
   type Tab,
 } from './logic';
 import { ProgressGraph } from './ProgressGraph';
 import { Recent, type AnalysisCache } from './Recent';
 import { DASH } from '../components/dash';
+import { drillName } from '../copy';
 
 // The history page, on this device: bests, a progress graph per drill and length (or preset), totals
 // and the recent runs, each opening its result view again. One read of each store on mount; a run's
@@ -31,7 +33,7 @@ import { DASH } from '../components/dash';
 
 const TABS: readonly Tab[] = [...DRILL_IDS, 'playlists'];
 
-const GRAPH_LABEL: Record<DrillId, string> = { gridshot: 'score', flicks: 'bits/s', precision: 'score', tracking: 'on target %', clusters: 'score' };
+const GRAPH_LABEL: Record<DrillId, string> = { gridshot: 'Score', flicks: 'bits/s', precision: 'Score', tracking: 'On target %', clusters: 'Score' };
 
 const seconds = (ms: number) => String(Number((ms / 1000).toFixed(1)));
 
@@ -101,7 +103,7 @@ export default function HistoryPage() {
   const table = useMemo(() => bestsTable(m), [m]);
 
   let values: readonly number[] = [];
-  let label = 'total';
+  let label = 'Total';
   let fmt: (v: number) => { figure: string; unit: string } = (v) => ({ figure: formatRating(v), unit: '' });
   if (s.tab === 'playlists') {
     values = m.groups.find((g) => g.hash === s.hash)?.series.values ?? [];
@@ -133,25 +135,25 @@ export default function HistoryPage() {
                 else select({ tab: t, ms: runLengthMs(t, getSettings().durationMs) });
               }}
             >
-              {t}
+              {historyTabLabel(t)}
             </button>
           ))}
         </div>
         <div className="hs-totals">
           <span>
-            <span className="hs-dim">runs</span> <b data-testid="hist-runs">{model ? m.runCount : DASH}</b>
+            <span className="hs-dim">Runs</span> <b data-testid="hist-runs">{model ? m.runCount : DASH}</b>
           </span>
           <span>
-            <span className="hs-dim">time</span> <b data-testid="hist-time">{model ? timeLabel(m.playedMs) : DASH}</b>
+            <span className="hs-dim">Time</span> <b data-testid="hist-time">{model ? timeLabel(m.playedMs) : DASH}</b>
           </span>
         </div>
       </header>
 
-      <div className="seg hs-bar" role="group" aria-label={s.tab === 'playlists' ? 'preset' : 'length'} data-testid="hist-options">
+      <div className="seg hs-bar" role="group" aria-label={s.tab === 'playlists' ? 'Preset' : 'Length'} data-testid="hist-options">
         {s.tab === 'playlists'
           ? m.groups.map((g) => (
               <button key={g.hash} type="button" className={g.hash === s.hash ? 'on' : undefined} aria-pressed={g.hash === s.hash} onClick={() => select({ hash: g.hash })}>
-                {g.name}
+                <span data-player>{g.name}</span>
               </button>
             ))
           : lengthOptions(m, s.tab).map((ms) => (
@@ -163,7 +165,7 @@ export default function HistoryPage() {
           m.groups.length === 0 &&
           (model ? (
             <span className="hs-nopreset state-empty" data-testid="hist-nopreset">
-              no presets
+              No presets
             </span>
           ) : (
             <span className="hs-dim hs-nopreset">{DASH}</span>
@@ -172,9 +174,9 @@ export default function HistoryPage() {
 
       <div className="hs-top">
         <div className="hs-nums">
-          <Big label="best" figure={best?.figure ?? DASH} unit={best?.unit} testId="hist-best" main />
-          <Big label="avg 10" figure={avgText?.figure ?? DASH} unit={avgText?.unit} testId="hist-avg" />
-          <Big label="runs" figure={String(values.length)} testId="hist-count" />
+          <Big label="Best" figure={best?.figure ?? DASH} unit={best?.unit} testId="hist-best" main />
+          <Big label="Average of 10" figure={avgText?.figure ?? DASH} unit={avgText?.unit} testId="hist-avg" />
+          <Big label="Runs" figure={String(values.length)} testId="hist-count" />
         </div>
         <ProgressGraph values={values} label={label} minSpan={s.tab === 'playlists' || s.tab === 'tracking' ? 10 : 0} />
       </div>
@@ -182,7 +184,7 @@ export default function HistoryPage() {
       <table className="hs-bests" data-testid="hist-bests">
         <thead>
           <tr>
-            <th className="hs-label">bests</th>
+            <th className="hs-label">Bests</th>
             {table.lengths.map((ms) => (
               <th key={ms} className="hs-label">
                 {seconds(ms)}
@@ -193,7 +195,7 @@ export default function HistoryPage() {
         <tbody>
           {table.rows.map((r) => (
             <tr key={r.drill}>
-              <th className="hs-bestdrill">{r.drill}</th>
+              <th className="hs-bestdrill">{drillName(r.drill)}</th>
               {r.cells.map((v, i) => {
                 const ms = table.lengths[i];
                 const on = s.tab === r.drill && s.ms === ms;
@@ -224,7 +226,7 @@ export default function HistoryPage() {
             ))}
           </tr>
           <tr>
-            <th className="hs-bestdrill">clusters</th>
+            <th className="hs-bestdrill">{drillName('clusters')}</th>
             <td>
               <button
                 type="button"

@@ -362,7 +362,7 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 /* the legend: names for the graph's series, above the plot's right edge (the axis label is at its left) */
 .rv-legend { position: absolute; top: 0; right: 0; z-index: 1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px 12px; max-width: calc(100% - 84px); margin: 0; padding: 0; list-style: none; color: var(--dim); font-size: 12px; line-height: 1.4; }
 .rv-legend li { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
-.rv-graph .rv-legend svg { position: static; flex: none; }
+.rv-graph .rv-legend svg, .hs-graph .rv-legend svg { position: static; inset: auto; flex: none; }
 /* a phone: smaller swatches and text, so three names stay on the one line beside the axis label */
 @media (max-width: 600px) { .rv-legend { font-size: 11px; gap: 2px 10px; } .rv-legend li { gap: 4px; } .rv-legend .lg-swatch { width: 14px; } }
 .lg-line { fill: none; stroke: var(--blue); stroke-width: 2; stroke-linecap: round; }
@@ -493,6 +493,8 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .hs-graph { position: relative; min-width: 0; height: 100%; }
 .hs-graph svg { position: absolute; inset: 0; }
 .hs-dot { fill: var(--dim); fill-opacity: 0.8; }
+.hs-graph .lg-dot { fill: var(--dim); fill-opacity: 0.8; }
+.pf-graph .hs-graph .lg-dot { fill: var(--fg); fill-opacity: 0.85; }
 .hs-best { fill: none; stroke: var(--yellow); stroke-width: 1.25; stroke-opacity: 0.85; }
 .hs-bests { border-collapse: collapse; margin: 0 0 40px -12px; font-size: 15px; }
 .hs-bests th, .hs-bests td { padding: 0; text-align: right; font-weight: 400; }

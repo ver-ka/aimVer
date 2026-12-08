@@ -8,7 +8,7 @@ import { lengthOptionLabel } from '../../history/logic';
 import { ProgressGraph } from '../../history/ProgressGraph';
 import { Failed } from './Failed';
 
-const GRAPH_LABEL: Record<DrillId, string> = { gridshot: 'score', flicks: 'bits/s', precision: 'score', tracking: 'on target %', clusters: 'score' };
+const GRAPH_LABEL: Record<DrillId, string> = { gridshot: 'Score', flicks: 'bits/s', precision: 'Score', tracking: 'On target %', clusters: 'Score' };
 /** Under this many runs the lines say nothing: the dots only. */
 const TREND_MIN = 5;
 
@@ -89,7 +89,7 @@ export function ProfileGraph({ initial, series }: { initial: Board; series: (b: 
         </div>
       ) : (
         <div className={values.length < TREND_MIN ? 'pf-graph pf-few' : 'pf-graph'}>
-          <ProgressGraph values={values} times={times} label={GRAPH_LABEL[board.drill]} minSpan={board.drill === 'tracking' ? 10 : 0} />
+          <ProgressGraph values={values} times={times} label={GRAPH_LABEL[board.drill]} minSpan={board.drill === 'tracking' ? 10 : 0} trend={values.length >= TREND_MIN} />
         </div>
       )}
     </section>

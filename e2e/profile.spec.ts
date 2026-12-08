@@ -181,7 +181,9 @@ test.describe('profile', () => {
     await expect(page.getByTestId('profile-bests').getByRole('rowheader', { name: 'gridshot' })).toBeVisible();
 
     await expect(page.getByTestId('heatmap-day')).toHaveCount(heatmapCells([], new Date()).length);
-    await expect(page.getByTestId('hist-graph').locator('svg')).toBeVisible();
+    await expect(page.getByTestId('hist-graph').getByRole('img', { name: 'Progress graph' })).toBeVisible();
+    // four runs: the dots only (the lines need five), and the legend names only what is drawn
+    await expect(page.getByTestId('hist-legend').locator('li')).toHaveText(['Run']);
 
     await expect(page.getByTestId('recent-row')).toHaveCount(10);
     // Every run here is at the setup card's cm/360: no cm/360 column.
@@ -527,7 +529,7 @@ test.describe('profile', () => {
     await expect(page.getByTestId('progress-failed')).toHaveText('failedretry');
     await page.evaluate(() => window.__aimverFake!.set({ failing: [] }));
     await page.getByTestId('progress-failed').getByRole('button', { name: 'retry' }).click();
-    await expect(page.getByTestId('hist-graph').locator('svg')).toBeVisible();
+    await expect(page.getByTestId('hist-graph').getByRole('img', { name: 'Progress graph' })).toBeVisible();
     await page.getByTestId('activity-failed').getByRole('button', { name: 'retry' }).click();
     await expect(page.getByTestId('heatmap-day')).toHaveCount(heatmapCells([], new Date()).length);
   });

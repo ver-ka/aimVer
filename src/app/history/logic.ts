@@ -5,6 +5,7 @@ import { formatCm360 } from '../settings/logic';
 import { clockLabel, runLabel, scoreParts } from '../play/result/stats';
 import { DASH } from '../components/dash';
 import { playedLabel } from '../u/logic';
+import { drillName } from '../copy';
 
 // The history page's numbers, from the stored summaries alone: series for the progress graph, bests,
 // totals and the recent rows. Pure; no DOM, no store access.
@@ -19,6 +20,9 @@ export const MAX_GRAPH_POINTS = 200;
 export const PAGE_ROWS = 20;
 
 export type Tab = DrillId | 'playlists';
+
+/** A tab as shown: a drill's name, or `Custom` for the presets' tab (its id stays `playlists`). */
+export const historyTabLabel = (t: Tab): string => (t === 'playlists' ? 'Custom' : drillName(t));
 
 /** Oldest first: by time, then id (the reverse of the store's newest-first order). */
 function oldestFirst<T extends { at: string; id: string }>(a: T, b: T): number {
@@ -291,7 +295,7 @@ export function rowText(e: Entry, played: ReadonlyMap<string, PlayedEntry>, now:
     const { figure, unit } = scoreParts(r.drill, r.score);
     return {
       date: dateLabel(r.at, now),
-      name: r.drill,
+      name: drillName(r.drill),
       length: runLabel(r.drill, r.durationMs, clustersTotalOf(r)),
       figure,
       unit,

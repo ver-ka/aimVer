@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useRef, useState } from 'react';
 import { curvePath, linear, type Pt } from '../play/result/geometry';
+import { Legend, type LegendItem } from '../components/Legend';
 import { utcDay } from '../../account/periods';
 import { graphPoints, niceRange, runTicks, type GraphPoint } from './logic';
 
@@ -15,9 +16,10 @@ const INSET = 6;
  * number, the rolling average of 10 as the blue line, the running best as a thin yellow step line.
  * With `times` (ms, one per value, oldest first) the runs sit along their days instead, the axis
  * labelled by date, and the scores get some room above and below. The newest MAX_GRAPH_POINTS runs
- * only. The y axis spans at least `minSpan`. Sized to its box in pixels so text and lines stay crisp.
+ * only. Without `trend` (too few runs to say anything) the dots only. The y axis spans at least `minSpan`. Sized to its box in pixels so text and lines stay crisp.
  */
-export function ProgressGraph(props: { values: readonly number[]; times?: readonly number[]; label: string; minSpan?: number }) {
+export function ProgressGraph(props: { values: readonly number[]; times?: readonly number[]; label: string; minSpan?: number; trend?: boolean }) {
+  const trend = props.trend ?? true;
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
 
@@ -36,11 +38,20 @@ export function ProgressGraph(props: { values: readonly number[]; times?: readon
   const pts = graphPoints(props.values);
   return (
     <div ref={box} className="hs-graph" data-testid="hist-graph">
+      <Legend items={legendItems(trend ? pts.length : Math.min(pts.length, 1))} testId="hist-legend" />
       {size && size.w > PAD.left + PAD.right + 2 * INSET && size.h > PAD.top + PAD.bottom && (
-        <Plot pts={pts} times={props.times} label={props.label} minSpan={props.minSpan ?? 0} w={size.w} h={size.h} />
+        <Plot pts={pts} times={props.times} label={props.label} minSpan={props.minSpan ?? 0} trend={trend} w={size.w} h={size.h} />
       )}
     </div>
   );
+}
+
+/** The names of what is drawn: the dots always, the two lines from a second run. */
+function legendItems(runs: number): LegendItem[] {
+  if (runs === 0) return [];
+  const items: LegendItem[] = [{ name: 'Run', mark: 'dot' }];
+  if (runs > 1) items.push({ name: 'Average of 10', mark: 'line' }, { name: 'Best', mark: 'step' });
+  return items;
 }
 
 /** The running best as steps: level until the next run, then up. */
@@ -57,7 +68,7 @@ function stepPath(pts: readonly Pt[], sx: (v: number) => number, sy: (v: number)
 /** A day on the time axis, `mm-dd` in UTC. */
 const dayTick = (ms: number) => utcDay(ms).slice(5);
 
-function Plot({ pts, times, label, minSpan, w, h }: { pts: GraphPoint[]; times?: readonly number[]; label: string; minSpan: number; w: number; h: number }) {
+function Plot({ pts, times, label, minSpan, trend, w, h }: { pts: GraphPoint[]; times?: readonly number[]; label: string; minSpan: number; trend: boolean; w: number; h: number }) {
   const x0 = PAD.left + INSET;
   const x1 = w - PAD.right - INSET;
   const y0 = h - PAD.bottom;
@@ -93,7 +104,7 @@ function Plot({ pts, times, label, minSpan, w, h }: { pts: GraphPoint[]; times?:
   const ticks = empty || dated ? [] : runTicks(first, last);
   const days = dated && !empty ? [...new Set(first === last ? [first] : [first, (first + last) / 2, last])] : [];
   return (
-    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img" aria-label="progress graph" className="rv-svg">
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img" aria-label="Progress graph" className="rv-svg">
       <text x={0} y={y1 - 14} className="rv-tick rv-axis">
         {label}
       </text>
@@ -125,7 +136,7 @@ function Plot({ pts, times, label, minSpan, w, h }: { pts: GraphPoint[]; times?:
       {pts.map((p) => (
         <circle key={p.n} cx={sx(xOf(p))} cy={sy(p.value)} r={2} className="hs-dot" data-testid="hist-dot" />
       ))}
-      {pts.length > 1 && (
+      {trend && pts.length > 1 && (
         <>
           <path d={stepPath(pts.map((p) => ({ x: xOf(p), y: p.best })), sx, sy)} className="hs-best" data-testid="hist-bestline" />
           <path d={curvePath(pts.map((p) => ({ x: xOf(p), y: p.avg })), sx, sy)} className="rv-line" data-testid="hist-avgline" />
