@@ -158,6 +158,24 @@ export function getStatus<T>(runId: string): Promise<{ userId: string; status: T
   });
 }
 
+/** The ids among `ids` whose stored status is verified. Empty when the database cannot be read. */
+export async function verifiedAmong(ids: readonly string[]): Promise<Set<string>> {
+  // Never create the database: a player who never signed in has none, and that is kept (nothing is verified).
+  try {
+    const known = await indexedDB.databases();
+    if (!known.some((d) => d.name === SYNC.name)) return new Set();
+  } catch {
+    return new Set();
+  }
+  return withSyncDb(new Set<string>(), async (db) => {
+    const store = db.transaction(STATUS).objectStore(STATUS);
+    const rows = (await Promise.all(ids.map((id) => wrap(store.get(id))))) as (StatusRow | undefined)[];
+    const out = new Set<string>();
+    for (const r of rows) if (r !== undefined && (r.status as { state?: unknown } | null)?.state === 'verified') out.add(r.id);
+    return out;
+  });
+}
+
 /** The owner a deleted account's synced rows are kept under, so no later account adopts them. */
 export const deletedOwner = (userId: string) => `deleted:${userId}`;
 

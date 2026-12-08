@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FIRST_CLUSTERS_KEYS } from '../preset';
 import { CLUSTERS_CAP_MS, DEFAULT_PARAMS, RULES_VERSION, type RunLog } from '../sim';
 import { OPEN_ATTEMPTS } from './db';
+import { setStatus } from '../sync/db';
 import { FINDER_DB, deleteFinderSessions, listFinderSessions, putFinderSessions, saveBlockLog, type FinderSession } from './finder';
 import { MAX_LOGS, OPEN_TIMEOUT_MS, bestScore, getLog, isCurrentRun, listRuns, putSummaries, saveRun, scoredAsClusters, type RunSummary } from './history';
 import { putPlaylists, type PlaylistResult } from './playlists';
@@ -98,6 +99,35 @@ describe('history', () => {
     for (let i = 6; i <= 55; i++) expect(await getLog(`run-${String(i).padStart(3, '0')}`)).not.toBeNull();
   });
 
+  it("keeps the log of a board's best run and of its best unverified run past MAX_LOGS, and prunes the rest", async () => {
+    const id = (i: number) => `run-${String(i).padStart(3, '0')}`;
+    // Run 1 is the best gridshot run; run 2 the best flicks run; run 3 a lower, unranked gridshot run.
+    await saveRun(summary(1, { score: 9000 }), log(2));
+    await saveRun(summary(2, { drill: 'flicks', score: 500 }), log(2));
+    await saveRun(summary(3, { score: 100 }), log(2));
+    for (let i = 4; i <= 60; i++) await saveRun(summary(i, { score: 1 }), log(2));
+    expect(await getLog(id(1))).not.toBeNull();
+    expect(await getLog(id(2))).not.toBeNull();
+    // Run 3 is not the best of its board and is not among the newest 50.
+    expect(await getLog(id(3))).toBeNull();
+    expect(await getLog(id(4))).toBeNull();
+    expect(await getLog(id(60))).not.toBeNull();
+    expect(await listRuns()).toHaveLength(60);
+  });
+
+  it('keeps the best unverified run when a better one was verified', async () => {
+    const id = (i: number) => `run-${String(i).padStart(3, '0')}`;
+    await saveRun(summary(1, { score: 9000 }), log(2));
+    await saveRun(summary(2, { score: 800 }), log(2));
+    await saveRun(summary(3, { score: 100 }), log(2));
+    await setStatus(id(1), 'u', { state: 'verified', rank: 1, total: 1 });
+    for (let i = 4; i <= 60; i++) await saveRun(summary(i, { score: 1 }), log(2));
+    // Verified run 1 still holds the board's best score; run 2 is the best one the server did not rank.
+    expect(await getLog(id(1))).not.toBeNull();
+    expect(await getLog(id(2))).not.toBeNull();
+    expect(await getLog(id(3))).toBeNull();
+  });
+
   it('saving a run reads only the summaries of runs with a log, never every run', async () => {
     const pulled = Array.from({ length: 300 }, (_, i) => summary(100 + i));
     expect(await putSummaries(pulled)).toBe(true);
@@ -181,9 +211,9 @@ describe('history', () => {
     // only the timeout's own timer is faked; the database keeps its real scheduling
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
-      // the first open never settles; later ones are the real thing
+      // the first open of the history database never settles; later ones (and the sync database's) are the real thing
       vi.stubGlobal('indexedDB', {
-        open: (...args: Parameters<IDBFactory['open']>) => (++opens === 1 ? {} : real.open(...args)),
+        open: (...args: Parameters<IDBFactory['open']>) => (args[0] === 'aimver' && ++opens === 1 ? {} : real.open(...args)),
       });
       const p = saveRun(summary(1), log(1));
       await vi.advanceTimersByTimeAsync(OPEN_TIMEOUT_MS);

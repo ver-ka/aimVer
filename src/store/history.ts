@@ -1,5 +1,6 @@
 import { firstClustersParams } from '../preset';
 import { RULES_VERSION, clustersScore, type DrillId, type RunLog } from '../sim';
+import { verifiedAmong } from '../sync/db';
 import { LOGS, OPEN_TIMEOUT_MS, PLAYLISTS, RUNS, done, wrap, withDb } from './db';
 
 export interface RunSummary {
@@ -102,19 +103,46 @@ export function putRun(tx: IDBTransaction, summary: RunSummary, log: RunLog): vo
 }
 
 /**
- * Keeps the logs of the newest MAX_LOGS runs that have one; summaries stay. Runs with no log (pulled
- * from the account, or pruned before) do not count, so pulling newer runs never pushes this device's
- * logs out. A log with no summary goes. Call after the puts, inside the same transaction.
+ * Keeps the logs of the newest MAX_LOGS runs that have one, and besides them, for each board (drill
+ * and duration): the log of its highest-scoring run, and of its highest-scoring run not known to be
+ * verified (`verified` holds the ids the server ranked), which a later recovery of unranked runs needs.
+ * Summaries stay. Runs with no log (pulled from the account, or pruned before) do not count, so
+ * pulling newer runs never pushes this device's logs out. A log with no summary goes. Call after the
+ * puts, inside the same transaction. The extra logs are at most two a board.
  */
-export async function pruneLogs(tx: IDBTransaction): Promise<void> {
+export async function pruneLogs(tx: IDBTransaction, verified: ReadonlySet<string> = new Set()): Promise<void> {
   const logs = tx.objectStore(LOGS);
   const keys = (await wrap(logs.getAllKeys())) as string[];
   // Only the summaries of runs that have a log (about MAX_LOGS + 1), never every stored run.
   const runs = tx.objectStore(RUNS);
   const found = (await Promise.all(keys.map((k) => wrap(runs.get(k))))) as (RunSummary | undefined)[];
   const withLog = found.filter((r) => r !== undefined);
-  const keep = new Set(withLog.sort(newestFirst).slice(0, MAX_LOGS).map((r) => r.id));
+  const sorted = withLog.sort(newestFirst);
+  const keep = new Set(sorted.slice(0, MAX_LOGS).map((r) => r.id));
+  // Newest first, so a tie in score keeps the newer run.
+  const bestAny = new Map<string, RunSummary>();
+  const bestUnverified = new Map<string, RunSummary>();
+  for (const r of sorted) {
+    const board = `${r.drill}:${r.durationMs}`;
+    const a = bestAny.get(board);
+    if (a === undefined || r.score > a.score) bestAny.set(board, r);
+    if (verified.has(r.id)) continue;
+    const u = bestUnverified.get(board);
+    if (u === undefined || r.score > u.score) bestUnverified.set(board, r);
+  }
+  for (const r of bestAny.values()) keep.add(r.id);
+  for (const r of bestUnverified.values()) keep.add(r.id);
   for (const k of keys) if (!keep.has(k)) logs.delete(k);
+}
+
+/** The ids among the stored logs that the server has ranked (the sync database's status rows). Empty when it cannot be read. */
+async function verifiedLogs(db: IDBDatabase): Promise<Set<string>> {
+  try {
+    const keys = (await wrap(db.transaction(LOGS).objectStore(LOGS).getAllKeys())) as string[];
+    return await verifiedAmong(keys);
+  } catch {
+    return new Set();
+  }
 }
 
 /**
@@ -139,12 +167,14 @@ export function deleteRows(ids: readonly string[]): Promise<boolean> {
 
 export function saveRun(summary: RunSummary, log: RunLog): Promise<boolean> {
   return withDb(false, async (db) => {
+    // Read first: a transaction must not wait on another database.
+    const verified = await verifiedLogs(db);
     const tx = db.transaction([RUNS, LOGS], 'readwrite');
     const finished = done(tx);
     finished.catch(() => undefined);
     try {
       putRun(tx, summary, log);
-      await pruneLogs(tx);
+      await pruneLogs(tx, verified);
     } catch (e) {
       try {
         tx.abort();
