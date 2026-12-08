@@ -149,10 +149,19 @@ html[data-session] .wk-slot:empty { height: 83px; margin: 0 0 16px; background: 
 .field input:focus, .field select:focus, .ac-input:focus, button:focus-visible, a:focus-visible { outline: 1px solid var(--blue); }
 .btn { font: inherit; background: transparent; color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 12px; cursor: pointer; }
 .btn:hover { border-color: var(--dim); color: var(--hi); }
-/* a page's one primary action (custom's new): the blue ink and edge, as the finder's */
-.btn.primary { color: var(--blue); border-color: var(--blue); }
-/* :enabled, so a disabled primary (custom's new at the preset cap) keeps .btn:disabled's look under the pointer */
-.btn.primary:enabled:hover { color: var(--blue); background: color-mix(in srgb, var(--blue) 12%, var(--bg3)); }
+/* a page's one primary action: filled --blue, the page's --bg as ink (>= 4.5 in every theme, tested), no edge */
+.btn.primary { background: var(--blue); color: var(--bg); border-color: var(--blue); }
+.btn.primary:enabled:hover { background: color-mix(in srgb, var(--blue) 86%, var(--hi)); border-color: transparent; color: var(--bg); }
+.btn > svg { vertical-align: -2px; margin-right: 6px; }
+/* a disabled primary is outlined, not filled (this rule outranks .btn:disabled's order, so it is explicit) */
+.btn.primary:disabled { background: transparent; color: var(--dim); border-color: var(--line); cursor: default; opacity: 0.5; }
+/* an icon on its own: a square of 28 px with the label as its tooltip (data-tip) and aria-label */
+.btn-icon { display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; font: inherit; background: transparent; color: var(--blue); border: 1px solid transparent; border-radius: 6px; cursor: pointer; text-decoration: none; }
+.btn-icon:hover { border-color: var(--line); color: var(--hi); }
+.btn-icon:disabled { color: var(--dim); cursor: default; opacity: 0.5; }
+[data-tip] { position: relative; }
+[data-tip]::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); padding: 3px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg3); color: var(--hi); font-size: 12px; line-height: 1.4; white-space: nowrap; pointer-events: none; opacity: 0; visibility: hidden; z-index: 20; }
+[data-tip]:is(:hover, :focus-visible)::after { opacity: 1; visibility: visible; }
 .btns { display: flex; flex-wrap: wrap; gap: 8px; }
 .field input[type='checkbox'] { accent-color: var(--blue); justify-self: start; }
 /* The mouse picker: a card per mouse (check, name, dpi, remove), then the add row under a rule. */

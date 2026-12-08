@@ -306,3 +306,50 @@ export async function textContrasts(page: Page, selector: string): Promise<{ tex
   });
   return pairs.map((p) => ({ text: p.text, ratio: contrast(p.ink, p.fill) }));
 }
+
+/**
+ * Each icon (an `svg`) inside a button or link within what `selector` matches, with the contrast of its
+ * computed `color` (the ink the stroke takes) on the colour behind it: composited as `textContrasts`
+ * does. The label is the control's aria-label, else its text, else its test id.
+ */
+export async function iconContrasts(page: Page, selector: string): Promise<{ label: string; ratio: number }[]> {
+  const pairs = await page.locator(selector).evaluateAll((roots) => {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 1;
+    const g = cv.getContext('2d', { willReadFrequently: true })!;
+    const paint = (layers: readonly string[]) => {
+      g.clearRect(0, 0, 1, 1);
+      for (const c of layers) {
+        g.fillStyle = c;
+        g.fillRect(0, 0, 1, 1);
+      }
+      const [r, gr, b, a] = g.getImageData(0, 0, 1, 1).data;
+      return { rgb: `rgb(${r}, ${gr}, ${b})`, a };
+    };
+    const fills = (el: Element) => {
+      const out: string[] = [];
+      for (let e: Element | null = el; e !== null; e = e.parentElement) {
+        const c = getComputedStyle(e).backgroundColor;
+        const { a } = paint([c]);
+        if (a === 0) continue;
+        out.unshift(c);
+        if (a === 255) break;
+      }
+      return out;
+    };
+    const out: { label: string; ink: string; fill: string }[] = [];
+    for (const root of roots) {
+      for (const svg of root.querySelectorAll('svg')) {
+        const control = svg.closest('button, a');
+        if (control === null || !svg.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+        const box = svg.getBoundingClientRect();
+        if (box.width <= 1 || box.height <= 1) continue;
+        const under = fills(svg);
+        const label = control.getAttribute('aria-label') ?? (control.textContent?.trim() || control.getAttribute('data-testid') || 'icon');
+        out.push({ label, ink: paint([...under, getComputedStyle(svg).color]).rgb, fill: paint(under).rgb });
+      }
+    }
+    return out;
+  });
+  return pairs.map((p) => ({ label: p.label, ratio: contrast(p.ink, p.fill) }));
+}

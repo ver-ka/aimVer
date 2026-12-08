@@ -1,8 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
-import { THEMES, textContrasts, withTheme, withoutDevIndicator } from './helpers';
+import { THEMES, iconContrasts, textContrasts, withTheme, withoutDevIndicator } from './helpers';
 
 // The contrast sweep: every screen of the clarity pass under every theme. Text must read at 4.5 or
-// more. Each screen task adds its screens; Task 2 adds the icon check beside the text one. Skipped
+// more. Each screen task adds its screens; the icon check (3 or more) sits beside the text one. Skipped
 // while the list is empty (it asserts nothing then).
 
 const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Promise<void>; selector: string }[] = [];
@@ -17,6 +17,18 @@ for (const t of THEMES) {
       const reads = await textContrasts(page, s.selector);
       expect(reads.length, `${s.name} has text`).toBeGreaterThan(0);
       for (const r of reads) expect(r.ratio, `${s.name} ${t.theme}: ${r.text}`).toBeGreaterThanOrEqual(4.5);
+      // Icons are graphics: 3 or more (WCAG 1.4.11).
+      for (const r of await iconContrasts(page, s.selector)) expect(r.ratio, `${s.name} ${t.theme}: icon ${r.label}`).toBeGreaterThanOrEqual(3);
     }
   });
 }
+
+test('iconContrasts reads an icon against the fill behind it', async ({ page }) => {
+  await page.setContent(
+    `<div style="background:#ffffff"><button aria-label="Pale" style="color:#eeeeee;background:none"><svg width="16" height="16"><path d="M0 0h16v16z"/></svg></button><a href="#" style="color:#000000"><svg width="16" height="16"><path d="M0 0h16v16z"/></svg>Dark</a></div>`,
+  );
+  const reads = await iconContrasts(page, 'div');
+  expect(reads.map((r) => r.label)).toEqual(['Pale', 'Dark']);
+  expect(reads[0].ratio).toBeLessThan(1.2);
+  expect(reads[1].ratio).toBeGreaterThan(20);
+});

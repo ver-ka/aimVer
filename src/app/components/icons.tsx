@@ -113,3 +113,37 @@ export function ShareIcon({ size }: { size?: number }): ReactElement {
     </Svg>
   );
 }
+
+// The action icons below are redrawn to the 16 grid from Lucide (ISC licence): play, pencil, trash-2 and arrow-left.
+
+export function PlayIcon({ size }: { size?: number }): ReactElement {
+  return (
+    <Svg size={size}>
+      <path d="M4.5 2.75v10.5L13 8z" />
+    </Svg>
+  );
+}
+
+export function EditIcon({ size }: { size?: number }): ReactElement {
+  return (
+    <Svg size={size}>
+      <path d="M2.75 13.25 3.5 10 10.75 2.75a1.4 1.4 0 0 1 2 0l.5.5a1.4 1.4 0 0 1 0 2L6 12.5zM9.5 4l2.5 2.5" />
+    </Svg>
+  );
+}
+
+export function DeleteIcon({ size }: { size?: number }): ReactElement {
+  return (
+    <Svg size={size}>
+      <path d="M2.5 4.25h11M6 4.25V2.75h4v1.5M3.75 4.25l.6 8.5a1 1 0 0 0 1 .92h5.3a1 1 0 0 0 1-.92l.6-8.5M6.75 7v3.75M9.25 7v3.75" />
+    </Svg>
+  );
+}
+
+export function BackIcon({ size }: { size?: number }): ReactElement {
+  return (
+    <Svg size={size}>
+      <path d="M13 8H3M7.25 3.75 3 8l4.25 4.25" />
+    </Svg>
+  );
+}

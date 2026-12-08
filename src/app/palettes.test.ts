@@ -87,6 +87,49 @@ describe('palettes', () => {
   });
 });
 
+describe('buttons', () => {
+  it('primary buttons read in every theme: --bg on --blue is at least 4.5', () => {
+    const low: string[] = [];
+    for (const theme of THEMES) {
+      const { props } = blockOf(theme);
+      const r = ratio(props['--bg'], props['--blue']);
+      if (r < 4.5) low.push(`${theme}: ${r.toFixed(2)}`);
+    }
+    expect(low).toEqual([]);
+  });
+
+  it('icon ink in every theme: --blue on --bg, --bg2 and --bg3 is at least 3', () => {
+    const low: string[] = [];
+    for (const theme of THEMES) {
+      const { props } = blockOf(theme);
+      for (const ground of GROUNDS) {
+        const r = ratio(props['--blue'], props[ground]);
+        if (r < 3) low.push(`${theme} on ${ground}: ${r.toFixed(2)}`);
+      }
+    }
+    expect(low).toEqual([]);
+  });
+
+  it('the button rules use tokens only', () => {
+    const wanted = ['.btn', '.btn.primary', '.btn-icon', '[data-tip]'];
+    for (const head of wanted) {
+      const rules = uiBlocks.filter((b) => b.selectors.some((s) => s === head || s.startsWith(head + ':') || s.startsWith(head + '::') || s.startsWith(head + '.') || s.startsWith(head + ' ')));
+      expect(rules.length, head).toBeGreaterThan(0);
+      for (const b of rules) {
+        for (const [k, v] of Object.entries(b.props)) {
+          expect(v, `${b.selectors.join(', ')} ${k}`).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|gradient/i);
+          expect(k, b.selectors.join(', ')).not.toBe('box-shadow');
+        }
+      }
+    }
+  });
+
+  it('a disabled primary is outlined, not filled', () => {
+    const rule = uiBlocks.find((b) => b.selectors.includes('.btn.primary:disabled'));
+    expect(rule?.props.background).toBe('transparent');
+  });
+});
+
 // The ink over the arena: HUD and overlay colours drawn over the map, from two fixed sets chosen by the
 // map's sky tone. They hold fixed values (never the page theme's tokens), so a light page theme over a
 // dark map reads the same as it does under ice.
