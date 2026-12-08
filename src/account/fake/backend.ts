@@ -65,7 +65,7 @@ import type {
 import { submitResOf } from '../backend';
 import type { RunSummary } from '../../store';
 import { FAKE_STORAGE_ORIGIN, PROVIDER_USERS, counted, emptyState, identityOf, onBoard, ranked, seasonStandings, shown, type FakeRun, type FakeState, type StoredProfile } from './state';
-import { boardsOf, liveBadges, liveIds } from './badges';
+import { boardsOf, liveBadges, liveIds, revoked } from './badges';
 import { fakeDeps } from './server';
 import type { ServerDeps } from '../../server/store';
 import { handleDelete } from '../../server/account';
@@ -118,7 +118,8 @@ const isIso = (v: unknown): v is string => typeof v === 'string' && Number.isFin
 function load(store: Store): FakeState {
   try {
     const v: unknown = JSON.parse(store.getItem(FAKE_STATE_KEY) ?? 'null');
-    if (typeof v === 'object' && v !== null && !Array.isArray(v)) return { ...emptyState(), ...(v as Partial<FakeState>) };
+    // The revoke triggers' deletes, for a hide or ban written straight to storage.
+    if (typeof v === 'object' && v !== null && !Array.isArray(v)) return revoked({ ...emptyState(), ...(v as Partial<FakeState>) });
   } catch {
     // Unreadable state starts over.
   }
@@ -478,7 +479,8 @@ export class FakeBackend implements Backend {
     this.encodeAvatarFile = options.encodeAvatar ?? encodeAvatar;
     this.control = {
       get: () => load(storage),
-      set: (patch) => save(storage, { ...load(storage), ...patch }),
+      // A hide or a ban set here revokes at once, as the database's triggers do.
+      set: (patch) => save(storage, revoked({ ...load(storage), ...patch })),
       advance: (ms) => {
         const s = load(storage);
         save(storage, { ...s, skewMs: s.skewMs + ms });

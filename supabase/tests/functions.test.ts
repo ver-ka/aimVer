@@ -5,10 +5,10 @@ import { BANNERS, CUSTOM_BANNER, type BannerId } from '../../src/account/banners
 import { BANNER_EXTS, bannerPath, type BannerExt } from '../../src/account/bannerUpload';
 import { BOARDS, PAGE_SIZE, type Board } from '../../src/account/boards';
 import { FAKE_STATE_KEY } from '../../src/account/client';
-import { liveBadges } from '../../src/account/fake/badges';
+import { awardFor, awardRanksAt, banPlayer, hideRun, liveBadges } from '../../src/account/fake/badges';
 import { FakeBackend } from '../../src/account/fake/backend';
 import { FIXTURE_NOW, fixtureState } from '../../src/account/fake/fixtures';
-import { counted, ranked, type FakeRun, type FakeState } from '../../src/account/fake/state';
+import { counted, ranked, shown, type FakeRun, type FakeState } from '../../src/account/fake/state';
 import { MINTS_BOARD_HOUR_MAX, MINTS_DAY_MAX } from '../../src/account/fake/limits';
 import { PERIODS, periodStart, utcDay } from '../../src/account/periods';
 import type { RunSummary } from '../../src/store';
@@ -318,6 +318,65 @@ describe('functions', () => {
       expect(data(await fake.bests(demo))).toHaveLength(BOARDS.length);
       expect(data(await fake.recent(demo))).toHaveLength(10);
       expect(data(await fake.profile('quiet'))!.profile.setup).toBeNull();
+    }, 120_000);
+
+    it('badges: a hide and a ban revoke in sql (its triggers) as in the fake, unhidden and unbanned too; then the awards agree', async () => {
+      // The gridshot 30 s #1's run, and a top-10 holder of gridshot 60 s who is not that player.
+      const top = ranked(counted(state), GRID30, null)[0];
+      const banTarget = ranked(counted(state), GRID60, null).find((r) => r.rank <= 10 && r.userId !== top.userId)!;
+      const topHandle = state.profiles.find((p) => p.id === top.userId)!.handle;
+      const banHandle = state.profiles.find((p) => p.id === banTarget.userId)!.handle;
+      const compare = async (s: FakeState) => {
+        const fake = fakeOf(s);
+        for (const p of s.profiles) {
+          expect([p.handle, profilePageOf(await one(ANON, `select public.profile_page($1) as v`, [p.handle]))]).toEqual([p.handle, data(await fake.profile(p.handle))]);
+        }
+        for (const board of [GRID30, GRID60]) {
+          for (const page of [1, 2]) {
+            expect((await sqlBoard(ANON, board, null, PAGE_SIZE, (page - 1) * PAGE_SIZE)).map(boardRowOf)).toEqual(data(await fake.board(board, null, page)).rows);
+          }
+        }
+      };
+      const onGrid30 = (page: ProfilePage | null) => page?.badges.find((b) => b.id === 'first')?.boards.some((b) => b.drill === GRID30.drill && b.durationMs === GRID30.durationMs) ?? false;
+      expect(onGrid30(data(await fakeOf(state).profile(topHandle)))).toBe(true);
+
+      // Hidden and banned, in sql through the triggers.
+      await db.sql(`update public.runs set hidden = true where user_id = $1 and id = $2`, [top.userId, top.runId]);
+      await db.sql(`update public.profiles set banned = true where id = $1`, [banTarget.userId]);
+      let s = banPlayer(hideRun(state, top.userId, top.runId), banTarget.userId);
+      await compare(s);
+      expect(onGrid30(data(await fakeOf(s).profile(topHandle)))).toBe(false);
+
+      // Unhidden and unbanned, no award between: nothing comes back in either.
+      await db.sql(`update public.runs set hidden = false where user_id = $1 and id = $2`, [top.userId, top.runId]);
+      await db.sql(`update public.profiles set banned = false where id = $1`, [banTarget.userId]);
+      s = banPlayer(hideRun(s, top.userId, top.runId, false), banTarget.userId, false);
+      await compare(s);
+      expect(onGrid30(data(await fakeOf(s).profile(topHandle)))).toBe(false);
+      const banPage = data(await fakeOf(s).profile(banHandle))!;
+      expect(banPage.badges.map((b) => b.id)).not.toContain('top10');
+      expect(banPage.badges.length).toBeGreaterThan(0);
+
+      // The daily awards give it back in both: award_ranks and the sweep.
+      await db.sql(`select public.award_ranks($1)`, [new Date(FIXTURE_NOW).toISOString()]);
+      for (let cur: string | null = null; ; ) {
+        const [{ v }]: { v: string | null }[] = await db.sql(`select public.award_sweep($1, 50) as v`, [cur]);
+        if (v === null) break;
+        cur = v;
+      }
+      s = awardRanksAt(s, FIXTURE_NOW);
+      for (const id of [...shown(s).keys()].sort()) s = awardFor(s, id, null, FIXTURE_NOW);
+      const sqlAwards = await db.sql<{ k: string; runs: string[] }>(
+        `select b.user_id || ' ' || b.badge as k, coalesce(array_agg(r.run_id::text order by r.run_id) filter (where r.run_id is not null), '{}') as runs
+         from public.badges b left join public.badge_runs r on r.user_id = b.user_id and r.badge = b.badge group by b.user_id, b.badge`,
+      );
+      sqlAwards.sort((x, y) => (x.k < y.k ? -1 : 1));
+      const fakeAwards = (s.badges ?? [])
+        .map((b) => ({ k: `${b.userId} ${b.badge}`, runs: b.runs.map((r) => r.runId).sort() }))
+        .sort((x, y) => (x.k < y.k ? -1 : 1));
+      expect(sqlAwards.map((x) => ({ k: x.k, runs: [...x.runs].sort() }))).toEqual(fakeAwards);
+      expect(onGrid30(data(await fakeOf(s).profile(topHandle)))).toBe(true);
+      expect(data(await fakeOf(s).profile(banHandle))!.badges.map((b) => b.id)).toContain('top10');
     }, 120_000);
 
     it('a banner shows only while it is allowed: sql and the fake agree for every player', async () => {

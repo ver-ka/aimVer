@@ -3,9 +3,11 @@
 // (server.ts) and the fixtures. The rules are badgeRules.ts; the comparisons in supabase/tests hold
 // the two equal.
 //
-// The database deletes on a hide or a ban (its triggers); the fake keeps its rows and filters them on
-// read (liveBadges), and each award first prunes what those triggers would have deleted, so an unhidden
-// run or an unbanned player gets nothing back until it is earned again, at the new time, as in SQL.
+// The database deletes on a hide or a ban (its triggers). The fake deletes as those triggers do
+// (revoked) in the same step as the hide or ban: hideRun and banPlayer for pure states, and the fake
+// backend on every state it loads or is set to (control.set), so an unhidden run or an unbanned player
+// gets nothing back until it is earned again, at the new time, as in SQL. Each award prunes first too,
+// and liveBadges filters on read, for a state built with the flags already set.
 
 import { BADGES, RUN_BOUND, type BadgeId } from '../badges';
 import { badgesDue, rankAwards, ruleRunOf, type Award } from '../badgeRules';
@@ -33,6 +35,21 @@ function pruned(s: FakeState): FakeBadge[] {
     const runs = b.runs.filter((r) => !hidden.has(runKey(b.userId, r.runId)));
     return runs.length === 0 ? [] : [runs.length === b.runs.length ? b : { ...b, runs }];
   });
+}
+
+/** The state with its awards as the revoke triggers leave them (runs_badges_hidden, profiles_badges_banned). */
+export function revoked(s: FakeState): FakeState {
+  return s.badges === undefined ? s : { ...s, badges: pruned(s) };
+}
+
+/** Moderation as the owner does it: the run's hidden flag set (or cleared), and the hide's revokes at once. */
+export function hideRun(s: FakeState, userId: string, runId: string, hidden = true): FakeState {
+  return revoked({ ...s, runs: s.runs.map((r) => (r.userId === userId && r.summary.id === runId ? { ...r, hidden } : r)) });
+}
+
+/** Moderation as the owner does it: the player's banned flag set (or cleared), and the ban's revokes at once. */
+export function banPlayer(s: FakeState, userId: string, banned = true): FakeState {
+  return revoked({ ...s, profiles: s.profiles.map((p) => (p.id === userId ? { ...p, banned } : p)) });
 }
 
 /** badge_grant: the badge, new at `at` unless held, and the award's runs added to it once each. `badges` is changed in place. */

@@ -10,7 +10,7 @@ import { ticketKey } from '../ticket';
 import { AVATAR_DAY_MAX, AVATAR_GAP_MS } from '../../server/avatar';
 import { BANNER_DAY_MAX, BANNER_GAP_MS } from '../../server/banner';
 import { MINTS_BOARD_HOUR_MAX, MINTS_DAY_MAX, SUBMITS_DAY_MAX, SUBMIT_GAP_MS, SUBMIT_LEASE_MS } from './limits';
-import { awardFor, awardRanksAt } from './badges';
+import { awardFor, awardRanksAt, revoked } from './badges';
 import { counted, FAKE_STORAGE_ORIGIN, identityOf, onBoard, ranked, shown, type FakeRun, type FakeState } from './state';
 
 const HOUR_MS = 3_600_000;
@@ -158,18 +158,21 @@ export class FakeServerStore implements ServerStore {
     const s = this.read();
     const next = awardRanksAt(s, now);
     this.write(next);
-    const before = new Set((s.badges ?? []).map((b) => `${b.userId} ${b.badge}`));
+    // New against what the triggers left: a revoked badge granted again counts, as in SQL.
+    const before = new Set((revoked(s).badges ?? []).map((b) => `${b.userId} ${b.badge}`));
     return (next.badges ?? []).filter((b) => !before.has(`${b.userId} ${b.badge}`)).length;
   }
 
   /** As award_sweep: awardBadges with no place for the next `limit` shown players by id after `after`; the last id done, or null. */
   async sweepBadges(after: string | null, limit: number): Promise<string | null> {
+    // As SQL's limit, which refuses a negative one.
+    if (limit < 0) throw new Error('award_sweep: LIMIT must not be negative');
     let s = this.read();
     const now = Date.now() + s.skewMs;
     const ids = [...shown(s).keys()]
       .filter((id) => after === null || id > after)
       .sort(cmp)
-      .slice(0, Math.max(limit, 0));
+      .slice(0, limit);
     for (const id of ids) s = awardFor(s, id, null, now);
     this.write(s);
     return ids.at(-1) ?? null;

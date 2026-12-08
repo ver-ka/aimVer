@@ -200,9 +200,20 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>, s
       expect(data(await b.profile(h))?.badges).toEqual([]);
     });
 
-    check('a profile lists the badges it earned and a board row shows one', async () => {
+    check('a profile lists the badges it earned and a board row shows one', async (ctx) => {
       const r = await rig();
       const b = r.backend;
+      // A counted run on gridshot 15 s first, so the board has a row to read.
+      await r.signInAs(1);
+      data(await b.claimHandle(freshHandle()));
+      const [ticket] = data(await b.tickets(GRID15, 1));
+      const top = data(await b.board(GRID15, null, 1)).rows[0]?.score ?? null;
+      const run = humanRunUnder(runCfg(GRID15.drill, GRID15.durationMs, ticket.seed), top, 12);
+      if (run === null) return ctx.skip(`every honest run scores past ${HOLD_OVER_TOP} × the board's top of ${top}`);
+      await r.elapse(GRID15.durationMs);
+      expect(data(await b.submit(summaryFor(run), ticket, await gzip(encodeLog(run.log)!)))).toMatchObject({ status: 'verified' });
+      await r.signOut();
+      expect(data(await b.board(GRID15, null, 1)).rows.length).toBeGreaterThan(0);
       const rank = new Map(BADGES.map((x, i) => [x.id as string, i]));
       const earned = new Map<string, string[]>();
       const earnedBy = async (handle: string) => {
@@ -225,7 +236,7 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>, s
           expect(row.badge === null).toBe(earned.get(row.userId)!.length === 0);
         }
       }
-    });
+    }, 60_000);
 
     check('a custom banner: upload, replace with another type, remove; it shows only while the server has it', async () => {
       const r = await rig();

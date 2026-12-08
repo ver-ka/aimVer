@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { RULES_VERSION } from '../../sim';
 import type { RunSummary } from '../../store';
+import type { Res } from '../backend';
 import { badgesDue, rankAwards, ruleRunOf } from '../badgeRules';
 import { BOARDS, type Board } from '../boards';
-import { awardAll, awardFor, awardRanksAt, liveBadges } from './badges';
+import { awardAll, awardFor, awardRanksAt, banPlayer, hideRun, liveBadges } from './badges';
+import { FakeBackend } from './backend';
+import { FAKE_STATE_KEY } from '../client';
 import { FIXTURE_NOW, fixtureState } from './fixtures';
 import { counted, emptyState, ranked, shown, type FakeRun, type FakeState } from './state';
 
@@ -65,6 +68,11 @@ function stateOf(players: readonly string[], runs: readonly FakeRun[], createdAt
 }
 
 /** badge → its run ids, sorted, for one player. */
+function data<T>(r: Res<T, string>): T {
+  if (!r.ok) throw new Error(`expected ok, got ${r.error}`);
+  return r.data;
+}
+
 const held = (s: FakeState, userId: string) =>
   Object.fromEntries(liveBadges(s, userId).map((b) => [b.badge, b.runs.map((r) => r.runId).sort()]));
 
@@ -165,6 +173,23 @@ describe('fake badges', () => {
     expect(liveBadges(s, a)).toEqual([]);
     s = ban(awardFor(s, b, null, NOW + 3000), false);
     expect(held(s, a)).toEqual({ beta: [] });
+  });
+
+  it('a hide or a ban revokes at once, as the triggers do: unhidden or unbanned with no award between, nothing comes back', async () => {
+    const [a, b] = [uid(), uid()];
+    const r1 = runOf(a, GRID30, { score: 900 });
+    const s0 = awardFor(awardRanksAt(stateOf([a, b], [r1, runOf(b, GRID30)]), NOW), a, null, NOW);
+    expect(Object.keys(held(s0, a))).toEqual(['first', 'top10', 'beta']);
+    expect(Object.keys(held(hideRun(hideRun(s0, a, r1.summary.id), a, r1.summary.id, false), a))).toEqual(['beta']);
+    expect(Object.keys(held(banPlayer(banPlayer(s0, a), a, false), a))).toEqual(['beta']);
+    // The fake backend: a hide set through its control, then cleared.
+    const map = new Map([[FAKE_STATE_KEY, JSON.stringify(s0)]]);
+    const fake = new FakeBackend({ getItem: (k) => map.get(k) ?? null, setItem: (k, v) => void map.set(k, v) });
+    const hidden = (h: boolean) => fake.control.get().runs.map((r) => (r.summary.id === r1.summary.id ? { ...r, hidden: h } : r));
+    fake.control.set({ runs: hidden(true) });
+    fake.control.set({ runs: hidden(false) });
+    expect(data(await fake.profile('p_0'))!.badges.map((x) => x.id)).toEqual(['beta']);
+    expect(data(await fake.board(GRID30, null, 1)).rows.find((r) => r.userId === a)!.badge).toBe('beta');
   });
 
   it('awardAll on the fixtures gives beta, first, top10 and runs-100 to someone', () => {

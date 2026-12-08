@@ -1,6 +1,6 @@
 // A fake backend's state as table rows, so the database's reads can be compared with the fake's.
 
-import { liveBadges } from '../../src/account/fake/badges';
+import { revoked } from '../../src/account/fake/badges';
 import type { FakeState } from '../../src/account/fake/state';
 import type { Db } from './harness';
 
@@ -12,9 +12,9 @@ import type { Db } from './harness';
  * handle check runs; the tables' own checks still do.
  *
  * From 20261204000020_badges.sql on (public.badges exists), also each profile's badge pick and the
- * fake's awards (badges and badge_runs, `at` as it is) as the revoke triggers leave them (liveBadges:
- * none for a banned player, a run-bound badge without its hidden runs). Before it, neither: the
- * tables and the column are not there yet.
+ * fake's awards (badges and badge_runs, `at` as it is) as the revoke triggers leave them (revoked: a
+ * run-bound badge without its hidden runs, a banned player's run-bound four gone, their other badges
+ * kept). Before it, neither: the tables and the column are not there yet.
  */
 export async function loadState(db: Db, state: FakeState): Promise<void> {
   const users = state.users.map((u) => ({ id: u.id }));
@@ -38,7 +38,8 @@ export async function loadState(db: Db, state: FakeState): Promise<void> {
     created_at: p.createdAt,
     badge: p.badgeChoice ?? null,
   }));
-  const awards = state.profiles.flatMap((p) => liveBadges(state, p.id));
+  const players = new Set(state.profiles.map((p) => p.id));
+  const awards = (revoked(state).badges ?? []).filter((b) => players.has(b.userId));
   const badges = awards.map((b) => ({ user_id: b.userId, badge: b.badge, at: b.at, backfill: b.backfill }));
   const badgeRuns = awards.flatMap((b) => b.runs.map((r) => ({ user_id: b.userId, badge: b.badge, run_id: r.runId, drill: r.board.drill, duration_ms: r.board.durationMs })));
   const runs = state.runs.map((r) => ({
