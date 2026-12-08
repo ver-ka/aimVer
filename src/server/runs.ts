@@ -19,6 +19,8 @@ import type { Reply, ServerDeps } from './store';
 import { Timings } from './timing';
 
 const UINT32_MAX = 2 ** 32 - 1;
+/** How long a submit waits on its badge award before it answers without it (the grants may still land). */
+export const BADGES_TIMEOUT_MS = 2500;
 /** The most of a user agent a mismatch's detail keeps. */
 export const USER_AGENT_MAX = 256;
 
@@ -76,15 +78,32 @@ async function logOf(gz: Uint8Array): Promise<RunLog | null> {
 }
 
 /**
- * awardBadges for the run, and once more when a rank grant passed over its run for a lock (a hide in
- * flight). An award that throws is logged, and is otherwise nothing: the run's answer stands.
+ * awardBadges for the run, and once more when a rank grant passed over its run for a lock (aimed at a
+ * hide in flight, which goes first on the profile; a lock held by another writer likely outlasts the
+ * retry, and the daily award_ranks grants it then). An award that throws is logged, and is otherwise
+ * nothing: the run's answer stands. One that takes past BADGES_TIMEOUT_MS is logged and left to finish
+ * on its own (every grant is idempotent; the sweep catches up), so it never holds up the answer.
  */
 async function award(deps: ServerDeps, user: string, place: { runId: string; rank: number } | null): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<'timeout'>((resolve) => {
+    timer = setTimeout(() => resolve('timeout'), BADGES_TIMEOUT_MS);
+  });
+  try {
+    if ((await Promise.race([awarding(deps, user, place), late])) === 'timeout') console.error('badges', 'timeout');
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The award itself, never throwing (a late throw after the timeout is logged too). */
+async function awarding(deps: ServerDeps, user: string, place: { runId: string; rank: number } | null): Promise<'done'> {
   try {
     if (!(await deps.store.awardBadges(user, place)) && place !== null) await deps.store.awardBadges(user, place);
   } catch (e) {
     console.error('badges', e instanceof Error ? e.message : String(e));
   }
+  return 'done';
 }
 
 /**

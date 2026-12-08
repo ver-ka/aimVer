@@ -12,7 +12,7 @@ import { humanRun, perfectRun, runCfg, summaryFor } from '../account/testing';
 import { verifyRun } from '../account/verify';
 import { MAX_SUBMIT_BYTES, encodeLog } from '../account/wire';
 import { liveBadges } from '../account/fake/badges';
-import { handleSubmit, handleSubmitAs, logPath, runAt } from './runs';
+import { BADGES_TIMEOUT_MS, handleSubmit, handleSubmitAs, logPath, runAt } from './runs';
 import type { ServerDeps } from './store';
 import { Timings } from './timing';
 
@@ -803,6 +803,32 @@ describe('badges on a submit', () => {
       expect(await submit(await played())).toMatchObject({ status: 200, body: { status: 'verified', rank: 1, newBest: true } });
       expect(calls).toBe(2);
       expect(log).toHaveBeenCalledWith('badges', 'again');
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it('an award that never answers is given up after BADGES_TIMEOUT_MS: the answer is the same, the timeout logged', async () => {
+    expect(BADGES_TIMEOUT_MS).toBe(2500);
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    const s = await played();
+    const start = structuredClone(state);
+    const ok = await submit(s);
+    const okOutcome = state.submissions[0].outcome;
+    // An award that answers clears its timer: nothing is left to keep the function alive.
+    expect(vi.getTimerCount()).toBe(0);
+    state = structuredClone(start);
+    store.awardBadges = () => new Promise<boolean>(() => {});
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      let reply: Awaited<ReturnType<typeof submit>> | undefined;
+      const pending = submit(s).then((r) => (reply = r));
+      for (let waited = 0; reply === undefined && waited <= BADGES_TIMEOUT_MS * 2; waited += 100) await vi.advanceTimersByTimeAsync(100);
+      await pending;
+      expect(reply).toEqual(ok);
+      expect(state.submissions[0].outcome).toEqual(okOutcome);
+      expect(log).toHaveBeenCalledWith('badges', 'timeout');
+      expect(vi.getTimerCount()).toBe(0);
     } finally {
       log.mockRestore();
     }
