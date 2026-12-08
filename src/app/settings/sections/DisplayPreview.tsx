@@ -23,9 +23,9 @@ const FOV = 44;
 /**
  * A small arena drawing the display settings and this device's render scale and anti-aliasing, with the
  * player's crosshair over it. Drawn when the settings or its size change, or its WebGL context comes back,
- * never in a loop.
+ * never in a loop. An image to assistive tech, named Preview and described by `describedBy` (its hint).
  */
-export function DisplayPreview({ display, crosshair }: { display: DisplaySettings; crosshair: CrosshairSettings }) {
+export function DisplayPreview({ display, crosshair, describedBy }: { display: DisplaySettings; crosshair: CrosshairSettings; describedBy?: string }) {
   const box = useRef<HTMLDivElement>(null);
   const hair = useRef<HTMLDivElement>(null);
   const { antialias, renderScale } = usePerformance();
@@ -35,7 +35,7 @@ export function DisplayPreview({ display, crosshair }: { display: DisplaySetting
   }, [crosshair]);
 
   return (
-    <div ref={box} className="dpreview" data-testid="display-preview">
+    <div ref={box} className="dpreview" role="img" aria-label="Preview" aria-describedby={describedBy} data-testid="display-preview">
       {/* Keyed on anti-aliasing, which a context cannot change: a change remakes the canvas and its arena. */}
       <PreviewArena key={antialias ? 'msaa' : 'no-msaa'} box={box} antialias={antialias} renderScale={renderScale} display={display} />
       <div ref={hair} className="dpreview-hair" />

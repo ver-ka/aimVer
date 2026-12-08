@@ -1,5 +1,8 @@
 // The finder dashboard's graph, the parts that are plain geometry (EstimateGraph draws them). Pure.
 
+import type { EstimatePoint } from '../../finder';
+import type { LegendItem } from '../components/Legend';
+
 /** A found or flat result's dot, px. */
 export const DOT_R = 4.5;
 /**
@@ -32,4 +35,16 @@ export function sessionTicks(ns: readonly number[], x: (n: number) => number, ga
     out.push(last);
   }
   return out;
+}
+
+/**
+ * The graph's legend, what it draws: `Estimate` (a found or flat result's dot, on the line through
+ * them), `Likely range` (the band around them) and `Your sens` (the settings' cm/360, dashed). An edge
+ * draws a chevron and no band, so edges alone name neither; no settings value, no dashed line.
+ */
+export function estimateLegend(points: readonly EstimatePoint[], current: number): LegendItem[] {
+  const items: LegendItem[] = [];
+  if (points.some((p) => p.state !== 'edge')) items.push({ name: 'Estimate', mark: 'dot' }, { name: 'Likely range', mark: 'band' });
+  if (Number.isFinite(current) && current > 0) items.push({ name: 'Your sens', mark: 'dash' });
+  return items;
 }

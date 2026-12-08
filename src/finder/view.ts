@@ -106,7 +106,7 @@ export const TURN_PAUSED_HEADING = 'Turn check';
 export const FIX_SETUP = {
   heading: 'Fix your setup',
   line: 'The turn did not match so your dpi setting is off',
-  rawOff: 'Raw input is off so mouse acceleration can also change the turn',
+  rawOff: 'Raw input was off here so acceleration can also change the turn',
   mouse: 'Mouse settings',
 } as const;
 

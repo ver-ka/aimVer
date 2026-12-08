@@ -205,10 +205,16 @@ for (const t of THEMES) {
       await page.goto(s.path);
       await s.ready(page);
       const reads = await textContrasts(page, s.selector);
+      const icons = await iconContrasts(page, s.selector);
+      // The lowest reads, for the report (each theme's lows over every screen).
+      const low = <T extends { ratio: number }>(rs: T[]) => rs.reduce<T | null>((m, r) => (m === null || r.ratio < m.ratio ? r : m), null);
+      const lt = low(reads);
+      const li = low(icons);
+      test.info().annotations.push({ type: 'contrast-low', description: JSON.stringify({ theme: t.theme, screen: s.name, text: lt && { ratio: lt.ratio, of: lt.text }, icon: li && { ratio: li.ratio, of: li.label } }) });
       expect(reads.length, `${s.name} has text`).toBeGreaterThan(0);
       for (const r of reads) expect(r.ratio, `${s.name} ${t.theme}: ${r.text}`).toBeGreaterThanOrEqual(4.5);
       // Icons are graphics: 3 or more (WCAG 1.4.11).
-      for (const r of await iconContrasts(page, s.selector)) expect(r.ratio, `${s.name} ${t.theme}: icon ${r.label}`).toBeGreaterThanOrEqual(3);
+      for (const r of icons) expect(r.ratio, `${s.name} ${t.theme}: icon ${r.label}`).toBeGreaterThanOrEqual(3);
     });
   }
 }

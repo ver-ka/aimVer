@@ -395,6 +395,8 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
     input.setSink(null);
     unsubscribeLost();
     frames?.end();
+    // no stale wait mark once the session is over (an abort mid-wait included)
+    if (hud.cue) delete hud.cue.dataset.waiting;
   };
 
   const frame = (ts: number): void => {

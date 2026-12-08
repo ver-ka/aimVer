@@ -10,7 +10,7 @@ const shown = (n: number): string => String(Number(n.toFixed(3)));
 const stored = (page: Page): Promise<Preset[]> => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? '[]') as Preset[], PRESETS_KEY);
 
 /** Labels and numbers only, in sentence case, in the page's main. */
-const noSentences = (page: Page): Promise<void> => sentences(page, page.locator('main'), [], { strict: true });
+const noSentences = (page: Page): Promise<void> => sentences(page, page.locator('main'));
 
 const row = (page: Page, name: string): Locator => page.getByTestId('preset-row').filter({ has: page.getByTestId('preset-name').getByText(name, { exact: true }) });
 const step = (page: Page, i: number): Locator => page.getByTestId('step').nth(i);

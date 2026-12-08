@@ -644,17 +644,17 @@ test.describe('boards', () => {
     await expect(rows(page).first().locator('.lb-handle')).toHaveAttribute('data-player', '');
     await expect(page.getByTestId('lb-pinned').locator('.lb-handle')).toHaveAttribute('data-player', '');
     await expect(boards(page).getByRole('columnheader')).toHaveText(['#', 'Player', /^Score/, 'Acc', 'cm/360', 'Date']);
-    await noSentences(page, 'boards', [], { strict: true });
+    await noSentences(page, 'boards');
     // One dash glyph on the page: `-`.
     expect(await boards(page).innerText()).not.toMatch(/[–—]/);
     await page.goto('/leaderboards/flicks/60?period=today');
     await expect(page.getByTestId('lb-table')).toBeVisible();
-    await noSentences(page, 'boards', [], { strict: true });
+    await noSentences(page, 'boards');
     // a failed read keeps to the rule too
     await page.evaluate(() => window.__aimverFake!.set({ failing: ['boardRank'] }));
     await page.goto('/leaderboards/gridshot/30');
     await expect(page.getByTestId('lb-own-failed')).toBeVisible();
-    await noSentences(page, 'boards', [], { strict: true });
+    await noSentences(page, 'boards');
     await page.evaluate(() => window.__aimverFake!.set({ failing: [] }));
     await page.setViewportSize({ width: 390, height: 844 });
     for (const url of ['/leaderboards/gridshot/30', '/leaderboards/tracking/15?period=week', '/leaderboards/clusters/150?period=today']) {
@@ -680,7 +680,7 @@ test.describe('past seasons', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Past seasons');
     await expect(page.locator('.state-empty')).toHaveText('No seasons');
     await expect(page.getByTestId('season')).toHaveCount(0);
-    await noSentences(page, 'seasons', [], { strict: true });
+    await noSentences(page, 'seasons');
     await page.getByTestId('seasons').getByRole('link', { name: 'Leaderboard', exact: true }).click();
     await expect(page.getByTestId('boards')).toBeVisible();
   });
@@ -716,7 +716,7 @@ test.describe('past seasons', () => {
     expect(janBoards).toEqual(['Gridshot 30 s', 'Flicks 15 s']);
     // handles are the players' own text
     await expect(places.first()).toHaveAttribute('data-player', '');
-    await noSentences(page, 'seasons', [], { strict: true });
+    await noSentences(page, 'seasons');
   });
 
   // Each board's label keeps to its own column: whole, on one line, clear of the places beside it.
@@ -849,8 +849,8 @@ test.describe('board runs', () => {
     await expect(view.getByTestId('run-day')).toHaveText(utcDay(run.summary.at));
     await expect(view.getByTestId('run-cm360')).toHaveText('31.5 cm/360');
     await expect(view.getByTestId('result-board')).toHaveText(boardText({ state: 'verified', rank: standing.rank, total: all.length }));
-    await noSentences(page, 'run', [], { strict: true });
-    await expect(view.getByTestId('graph-legend').locator('li')).toHaveText(['Average', 'Each second', 'Miss']);
+    await noSentences(page, 'run');
+    await expect(view.getByTestId('graph-legend').locator('li')).toHaveText(['Average', 'Every second', 'Miss']);
     // Nothing of another player's run lands in this browser's history.
     expect(await localRunCount(page)).toBe(0);
 

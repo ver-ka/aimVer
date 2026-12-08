@@ -88,11 +88,3 @@ export function shownBanner(stored: string | null, placements: readonly Placemen
   return stored !== null && isBannerId(stored) && bannerAllowed(stored, placements) ? stored : null;
 }
 
-/** The picker's label: `grid`, `podium`, `top 10`, `#1 gridshot`, `custom`. */
-export function bannerLabel(id: BannerId): string {
-  if (id === CUSTOM_BANNER) return 'custom';
-  const u = bannerDef(id).unlock;
-  if (u?.kind === 'top10') return 'top 10';
-  if (u?.kind === 'first') return `#1 ${u.drill}`;
-  return id;
-}

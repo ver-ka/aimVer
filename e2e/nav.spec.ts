@@ -104,7 +104,7 @@ test('at 390 the navbar takes at most two rows', async ({ page }) => {
 
 test('the footer is labels only', async ({ page }) => {
   await page.goto('/');
-  await noSentences(page, 'footer', [], { strict: true });
+  await noSentences(page, 'footer');
 });
 
 test('the sun and moon toggle flips the mode, persists, and syncs with the display setting', async ({ page }) => {
@@ -340,13 +340,13 @@ for (const t of THEMES) {
 test('the navbar is labels only, and its account end follows sentence case', async ({ page }) => {
   await page.goto('/');
   const nav = page.locator('nav.nav');
-  await noSentences(page, nav, [], { strict: true });
+  await noSentences(page, nav);
   await expect(nav.locator('.chip [data-player]')).toHaveCount(1);
   await useFake(page, asPlayer(fixture(), 'demo'));
   await page.goto('/');
   await expect(nav.locator('.ac-me [data-player]')).toHaveCount(1);
   await nav.getByRole('button', { name: 'Menu' }).click();
-  await noSentences(page, nav, [], { strict: true });
+  await noSentences(page, nav);
 });
 
 test('page titles are sentence case', async ({ page }) => {
@@ -366,5 +366,5 @@ test('the not found page is labels', async ({ page }) => {
   const view = page.getByTestId('not-found');
   await expect(view.getByRole('heading', { level: 1 })).toHaveText('Not found');
   await expect(view.getByRole('link')).toHaveText(['Home', 'Leaderboard']);
-  await noSentences(page, view, [], { strict: true });
+  await noSentences(page, view);
 });

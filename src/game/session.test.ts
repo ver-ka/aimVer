@@ -644,6 +644,8 @@ describe('startSession waiting to start', () => {
     expect(h.hasPending()).toBe(true);
     h.session.abort();
     expect(h.ends).toHaveLength(0);
+    // an aborted wait leaves no stale mark for the next session's wait to be mistaken for
+    expect(h.hud.cue?.dataset.waiting).toBeUndefined();
   });
 
   it('first shot: the first click starts the clock at its own time and is a shot', () => {

@@ -29,7 +29,7 @@ describe('settings labels', () => {
   });
 
   it('the hints that were wrong or vague say what the setting does', () => {
-    expect(SETTING_HINTS.mice).toBe('The one you aim with sets your in-game sens by its dpi');
+    expect(SETTING_HINTS.mice).toBe('Your active mouse, whose dpi sets your in-game sens');
     expect(SETTING_HINTS.crosshairColour).toBe('Colour of the lines and dot');
     expect(SETTING_HINTS.sens).not.toBe('Your sens in the game');
     for (const id of ['innerOpacity', 'dotOpacity', 'outlineOpacity'] as const) expect(SETTING_HINTS[id]).toMatch(/^How solid /);

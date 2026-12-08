@@ -1,10 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { fmtCm, roundCm } from '../src/finder';
 import { DEFAULT_SETTINGS, FINDER_CHECK_KEY } from '../src/store';
-import { CLICK_TO_START, noSentences, paletteColour } from './helpers';
+import { CLICK_TO_START, STRICT, noSentences, paletteColour } from './helpers';
 
-/** The copy guard as the finder has it: strict, with its one-line hints. */
-const STRICT = { strict: true, hints: true } as const;
 import { PLAYERS, SEED, URL, drive, loseLockAndRead, savedFinder, scriptSession, settingsOnce, withSettings } from './finder-script';
 
 // The finder's setup check and pooling: the raw input mark, the turn check before the first session and
@@ -188,7 +186,7 @@ test('without raw input the fix screen adds the mouse acceleration line; with it
   await page.keyboard.press('n');
   await expect(page.getByTestId('finder-nomatch')).toBeVisible();
   await expect(page.getByTestId('finder-nomatch-line')).toHaveText('The turn did not match so your dpi setting is off');
-  await expect(page.getByTestId('finder-nomatch-raw')).toHaveText('Raw input is off so mouse acceleration can also change the turn');
+  await expect(page.getByTestId('finder-nomatch-raw')).toHaveText('Raw input was off here so acceleration can also change the turn');
   await expect(page.getByTestId('finder-nomatch-mouse')).toBeFocused();
   await noSentences(page, 'finder-nomatch', [], STRICT);
 });

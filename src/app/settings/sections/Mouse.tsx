@@ -83,8 +83,8 @@ export function MouseSection({ s }: { s: Settings }) {
       </Setting>
       <Setting id="newMouse" name="Add a mouse" className="wide">
         <div className="mouse-add">
-          <input type="text" aria-label="New name" data-testid="new-name" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
-          <input type="text" aria-label="New dpi" data-testid="new-dpi" placeholder="dpi" inputMode="numeric" value={dpi} onChange={(e) => setDpiText(e.target.value)} />
+          <input type="text" aria-label="New name" aria-describedby={hintId('newMouse')} data-testid="new-name" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
+          <input type="text" aria-label="New dpi" aria-describedby={hintId('newMouse')} data-testid="new-dpi" placeholder="dpi" inputMode="numeric" value={dpi} onChange={(e) => setDpiText(e.target.value)} />
           <Button
             data-testid="add"
             disabled={newDpi === null}

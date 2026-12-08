@@ -4,11 +4,11 @@ import { noSentences } from './helpers';
 // The guard's own tests: `noSentences` on small pages, so a rule that stopped checking would fail here.
 
 const view = (page: Page, html: string): Promise<void> => page.setContent(`<div data-testid="v">${html}</div>`);
-const passes = async (page: Page, html: string, opts: { strict?: boolean; hints?: boolean } = {}, extra: string[] = []) => {
+const passes = async (page: Page, html: string, opts: { hints?: boolean } = {}, extra: string[] = []) => {
   await view(page, html);
   await noSentences(page, 'v', extra, opts);
 };
-const fails = async (page: Page, html: string, opts: { strict?: boolean; hints?: boolean } = {}, extra: string[] = []) => {
+const fails = async (page: Page, html: string, opts: { hints?: boolean } = {}, extra: string[] = []) => {
   await view(page, html);
   await expect(noSentences(page, 'v', extra, opts)).rejects.toThrow();
 };
@@ -20,7 +20,7 @@ test('plain labels and numbers pass', async ({ page }) => {
 
 test('player text is exempt', async ({ page }) => {
   await passes(page, '<span data-player>Warmup B</span><span data-player><b>GG EZ!</b></span>');
-  await passes(page, '<h3 data-player>vexAim</h3>', { strict: true });
+  await passes(page, '<h3 data-player>vexAim</h3>');
 });
 
 test('title case, punctuation, titles and hidden labels fail', async ({ page }) => {
@@ -41,14 +41,14 @@ test('hints need the option and a short text with no full stop', async ({ page }
   await fails(page, '<span data-hint="Ends here.">Start</span>', { hints: true });
 });
 
-test('strict: headings, buttons and labels start with a capital, number, name or unit', async ({ page }) => {
-  await passes(page, '<h1>History</h1><button>15</button><label>cm/360</label><th>aimVer dark</th><legend>#3</legend>', { strict: true });
-  await passes(page, '<button><svg></svg></button><button class="btn"></button>', { strict: true });
-  await fails(page, '<h2>history</h2>', { strict: true });
-  await fails(page, '<button>restart</button>', { strict: true });
-  await fails(page, '<div class="btn">restart</div>', { strict: true });
-  await fails(page, '<div role="tab">best</div>', { strict: true });
-  await passes(page, '<h2>history</h2>');
+test('always strict: headings, buttons and labels start with a capital, number, name or unit', async ({ page }) => {
+  await passes(page, '<h1>History</h1><button>15</button><label>cm/360</label><th>aimVer dark</th><legend>#3</legend>');
+  await passes(page, '<button><svg></svg></button><button class="btn"></button>');
+  await fails(page, '<h2>history</h2>');
+  await fails(page, '<button>restart</button>');
+  await fails(page, '<div class="btn">restart</div>');
+  await fails(page, '<div role="tab">best</div>');
+  await fails(page, '<label>sens</label>', { hints: true });
 });
 
 test('an extra name is allowed', async ({ page }) => {

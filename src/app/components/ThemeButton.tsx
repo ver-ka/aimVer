@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { DARK_THEMES, LIGHT_THEMES, pickTheme, shownTheme, themeLabel } from '../mode';
 import { ThemeFace } from '../settings/sections/ThemePicker';
 import { useDarkTheme, useLight, useLightTheme } from '../useMode';
+import { Button } from './Button';
 import { PaletteIcon } from './icons';
 
 const SIDE_LABEL = { dark: 'Dark', light: 'Light' } as const;
@@ -50,10 +51,9 @@ export function ThemeButton(): ReactElement {
   const shown = shownTheme(light, dark, lightPick);
   return (
     <div className="theme-wrap" ref={wrap}>
-      <button ref={button} type="button" className="theme-btn" data-testid="footer-theme" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <PaletteIcon size={14} />
+      <Button ref={button} className="theme-btn" icon={<PaletteIcon size={14} />} data-testid="footer-theme" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         {themeLabel(shown)}
-      </button>
+      </Button>
       {open && (
         <div className="theme-pop" role="dialog" aria-label="Theme" data-testid="theme-pop">
           {SIDES.map(([side, themes]) => (

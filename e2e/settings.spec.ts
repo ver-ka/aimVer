@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { MODE_TARGET, THEMES } from '../src/render/display';
 import { DEFAULT_DISPLAY, DEFAULT_SETTINGS, SETTINGS_KEY, type DisplaySettings } from '../src/store';
-import { noSentences } from './helpers';
+import { STRICT, noSentences } from './helpers';
 
 async function setValorant(page: Page): Promise<void> {
   await page.goto('/settings?tab=sens');
@@ -216,7 +216,7 @@ test('the hit sound choice previews once, persists across a reload and off plays
   await page.getByRole('tab', { name: 'sound' }).click();
   await expect(page.getByTestId('hit').getByRole('button')).toHaveText(['Thock', 'Tone', 'Click', 'Off']);
   await expect(page.getByTestId('hit-thock')).toHaveAttribute('aria-pressed', 'true');
-  await noSentences(page, 'sound-panel', [], { strict: true, hints: true });
+  await noSentences(page, 'sound-panel', [], STRICT);
 
   await page.getByTestId('hit-click').click();
   await expect.poll(starts).toHaveLength(1);
@@ -273,8 +273,13 @@ test('every settings tab is in sentence case, its hints short, at 1440 and 360 w
     for (const tab of ['general', 'sens', 'mouse', 'crosshair', 'display', 'sound']) {
       await page.goto(`/settings?tab=${tab}`);
       await expect(page.getByTestId(`${tab}-panel`)).toBeVisible();
-      await noSentences(page, `${tab}-panel`, [], { strict: true, hints: true });
+      await noSentences(page, `${tab}-panel`, [], STRICT);
       expect(await page.locator('[data-hint]').count(), `${tab} has hints`).toBeGreaterThan(0);
+      // every hint describes a control: some element names its id in aria-describedby
+      const unlinked = await page.getByTestId(`${tab}-panel`).evaluate((el) =>
+        [...el.querySelectorAll('[data-hint]')].map((h) => h.id).filter((id) => el.querySelector(`[aria-describedby~="${id}"]`) === null),
+      );
+      expect(unlinked, `${tab} hints with no control`).toEqual([]);
       const fits = await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
       expect(fits, `${tab} at ${width}`).toBe(true);
     }
@@ -345,7 +350,7 @@ test('the display tab sits after crosshair and shows a preview and labels only',
   await openDisplay(page);
   await expect(page.getByRole('tab')).toHaveText(['General', 'Sens', 'Mouse', 'Crosshair', 'Display', 'Sound']);
   await expect(page.getByTestId('display-preview').locator('canvas')).toHaveCount(1);
-  await noSentences(page, 'display-panel', [], { strict: true, hints: true });
+  await noSentences(page, 'display-panel', [], STRICT);
   const lines = (await page.getByTestId('display-panel').innerText()).split('\n').map((l) => l.trim()).filter(Boolean);
   for (const label of ['Preview', 'Colour blind mode', 'Targets', 'Colour', 'Custom', 'Shading', 'Outline', 'Width', 'Hit effect', 'Map', 'Theme', 'Colours', 'Walls', 'Floor', 'Grid', 'Accent', 'Grid lines', 'Scenery', 'Performance', 'Render scale', 'Anti-aliasing', 'FPS counter', 'Reset']) {
     expect(lines, label).toContain(label);

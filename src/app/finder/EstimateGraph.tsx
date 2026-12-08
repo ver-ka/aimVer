@@ -3,13 +3,15 @@
 import { useLayoutEffect, useRef, useState, type ReactElement } from 'react';
 import { fmtCm, type EstimatePoint } from '../../finder';
 import { linear } from '../play/result/geometry';
-import { DOT_R, loneBand, sessionTicks } from './graph';
+import { Legend } from '../components/Legend';
+import { DOT_R, estimateLegend, loneBand, sessionTicks } from './graph';
 
 // The finder dashboard's graph: each plotted session's stored result over the sessions (numbered as in
 // the history), cm/360 on a log scale. The 80% range as a band with a thin line through the estimates
 // (a result alone in its band as a bar wider than its dot), found as a filled dot, flat as a hollow one,
 // an edge as a chevron at the tested end pointing past it, and the settings' cm/360 as a dashed line.
 // The x axis numbers only the sessions it plots: another setup's session keeps its place, as a gap.
+// Its legend (top right) names the estimate, its likely range and your sens.
 // The history graph's tokens.
 // Styles: `.fd-graph`, `.fd-g*` in ui.css.
 
@@ -62,6 +64,7 @@ export function EstimateGraph(p: { points: readonly EstimatePoint[]; current: nu
   if (!shown) return null;
   return (
     <div ref={box} className="fd-graph" data-testid="finder-graph">
+      <Legend items={estimateLegend(p.points, p.current)} testId="finder-legend" />
       {size && size.w > PAD.left + PAD.right + 2 * INSET && size.h > PAD.top + PAD.bottom && <Plot points={p.points} current={p.current} w={size.w} h={size.h} />}
     </div>
   );

@@ -112,7 +112,7 @@ test('the progress graph has a legend; the last tab is Custom', async ({ page })
   await expect(tab(page, 'Custom')).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('hist-options')).toHaveAttribute('aria-label', 'Preset');
   await expect(legend.locator('li').first()).toHaveText('Run');
-  await noSentences(page, 'history', [], { strict: true });
+  await noSentences(page, 'history');
   // Review Focus 5: a phone, the legend clear of the plot's axis label
   await page.setViewportSize({ width: 360, height: 800 });
   await tab(page, 'Gridshot').click();

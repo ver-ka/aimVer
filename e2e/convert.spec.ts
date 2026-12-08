@@ -100,7 +100,7 @@ test('the cm/360 figure is marked provisional when the source yaw is', async ({ 
 
 test('labels only', async ({ page }) => {
   await page.goto(CS2);
-  await noSentences(page, 'convert', [], { strict: true });
+  await noSentences(page, 'convert');
   await expect(page.getByTestId('convert').locator('h1')).toHaveText('Sens converter');
   await expect(page.locator('.cv-f > span:first-child')).toHaveText(['Game', 'Sens', 'dpi']);
   await expect(page.getByLabel('Game', { exact: true })).toHaveValue('cs2');

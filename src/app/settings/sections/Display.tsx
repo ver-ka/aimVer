@@ -15,7 +15,7 @@ import { ThemePicker } from './ThemePicker';
 
 // The preview draws with three.js: its code loads when this tab opens, never with the settings page,
 // which every page's navbar links to (and so prefetches). Its empty box holds the place meanwhile.
-const DisplayPreview = dynamic(() => import('./DisplayPreview').then((m) => m.DisplayPreview), { ssr: false, loading: () => <div className="dpreview" /> });
+const DisplayPreview = dynamic(() => import('./DisplayPreview').then((m) => m.DisplayPreview), { ssr: false, loading: () => <div className="dpreview" role="img" aria-label="Preview" aria-describedby={hintId('preview')} /> });
 
 const MAP_COLOURS: readonly MapColour[] = ['walls', 'floor', 'grid', 'accent'];
 const WIDTHS = [1, 2, 3, 4] as const;
@@ -61,7 +61,7 @@ export function DisplaySection({ s }: { s: Settings }) {
   return (
     <div className="panel display" data-testid="display-panel">
       <Setting id="preview" name="Preview" className="top">
-        <DisplayPreview display={d} crosshair={s.crosshair} />
+        <DisplayPreview display={d} crosshair={s.crosshair} describedBy={hintId('preview')} />
       </Setting>
       <Setting id="mode" name="Mode">
         <Options hint="mode" id="mode" label="Mode" options={MODES.map((m) => [m, MODE_LABEL[m]] as const)} value={mode} onPick={setMode} />
@@ -107,11 +107,11 @@ export function DisplaySection({ s }: { s: Settings }) {
           <Options hint="targetOutline" id="outline" label="Outline" options={OFF_ON} value={target.outline.on} onPick={(on) => updateSettings((cur) => withTarget(cur, { outline: { ...cur.display.target.outline, on } }))} />
           <label className="sub">
             Colour
-            <input type="color" aria-label="Outline colour" data-testid="display-outline-colour" value={target.outline.colour} onChange={(e) => updateSettings((cur) => setOutlineColour(cur, e.target.value))} />
+            <input type="color" aria-label="Outline colour" aria-describedby={hintId('targetOutline')} data-testid="display-outline-colour" value={target.outline.colour} onChange={(e) => updateSettings((cur) => setOutlineColour(cur, e.target.value))} />
           </label>
           <div className="sub">
             Width
-            <Options id="outline-width" label="Width" options={WIDTHS.map((w) => [w, String(w)] as const)} value={target.outline.width} onPick={(w) => updateSettings((cur) => setOutlineWidth(cur, w))} />
+            <Options hint="targetOutline" id="outline-width" label="Width" options={WIDTHS.map((w) => [w, String(w)] as const)} value={target.outline.width} onPick={(w) => updateSettings((cur) => setOutlineWidth(cur, w))} />
           </div>
         </div>
       </Setting>
@@ -132,6 +132,7 @@ export function DisplaySection({ s }: { s: Settings }) {
                 id={`display-${key}`}
                 type="color"
                 aria-label={`${MAP_COLOUR_LABEL[key]} colour`}
+                aria-describedby={hintId('mapColours')}
                 data-testid={`display-${key}`}
                 value={shown[key]}
                 onChange={(e) => updateSettings((cur) => setMapColour(cur, key, e.target.value))}

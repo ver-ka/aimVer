@@ -89,12 +89,12 @@ const LABELS: Record<GraphKind, string> = { rate: 'Kills/s', flick: 'Flick ms', 
 
 /**
  * What the run graph plots, named: the running `Average` (the blue line), the dim raw values under it
- * (`Each second`, `Every 2 s` where seconds are joined, or `Each flick` for flicks) and, when the model has misses, the `Miss` crosses.
+ * (`Every second`, `Every 2 s` where seconds are joined, or `Each flick` for flicks) and, when the model has misses, the `Miss` crosses.
  * Empty without a drawn raw line (clusters plots one line, its score so far; a one-second run a level line).
  */
 export function runGraphLegend(m: GraphModel, drill: DrillId): LegendItem[] {
   if (m.raw.length < 2) return [];
-  const each = m.group === 1 ? 'Each second' : `Every ${m.group} s`;
+  const each = m.group === 1 ? 'Every second' : `Every ${m.group} s`;
   const items: LegendItem[] = [
     { name: 'Average', mark: 'line' },
     { name: drill === 'flicks' ? 'Each flick' : each, mark: 'raw' },

@@ -2,6 +2,7 @@
 
 import { MODE_LABEL, toggleMode } from '../mode';
 import { useLight } from '../useMode';
+import { IconButton } from './Button';
 import { MoonIcon, SunIcon } from './icons';
 
 /**
@@ -13,9 +14,17 @@ export function ModeToggle() {
   // Until the browser's mode is known, a blank of the button's size, so nothing shifts.
   if (light === null) return <span className="modeph" aria-hidden="true" />;
   return (
-    <button type="button" className="modebtn" aria-label={`${MODE_LABEL.light} mode`} aria-pressed={light} onClick={toggleMode}>
-      <SunIcon size={18} />
-      <MoonIcon size={18} />
-    </button>
+    <IconButton
+      className="modebtn"
+      label={`${MODE_LABEL.light} mode`}
+      aria-pressed={light}
+      onClick={toggleMode}
+      icon={
+        <>
+          <SunIcon size={18} />
+          <MoonIcon size={18} />
+        </>
+      }
+    />
   );
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { finishedSeasons, isSeason, parsePeriod, periodStart, PERIOD_LABEL, PERIODS, seasonLabel, seasonWindow, utcDay } from './periods';
+import { finishedSeasons, isSeason, parsePeriod, periodStart, PERIODS, seasonWindow, utcDay } from './periods';
 
 describe('periods', () => {
   it('week starts Monday 00:00 UTC', () => {
@@ -22,8 +22,6 @@ describe('periods', () => {
     expect(parsePeriod('month')).toBe('month');
     expect(parsePeriod('x')).toBe('all');
     expect(parsePeriod(null)).toBe('all');
-    expect(PERIOD_LABEL.week).toBe('this week');
-    expect(PERIOD_LABEL.month).toBe('this month');
     expect(PERIODS).toEqual(['all', 'month', 'week', 'today']);
   });
   it('utcDay formats ms and ISO in UTC', () => {
@@ -42,10 +40,6 @@ describe('seasons', () => {
   });
   it('seasonWindow: [00:00 UTC on the 1st, the next 1st)', () => {
     expect(seasonWindow('2026-12')).toEqual({ since: '2026-12-01T00:00:00.000Z', until: '2027-01-01T00:00:00.000Z' });
-  });
-  it('seasonLabel: month and year', () => {
-    expect(seasonLabel('2026-12')).toBe('dec 2026');
-    expect(seasonLabel('2027-01')).toBe('jan 2027');
   });
 });
 

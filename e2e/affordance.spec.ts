@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { FIXTURE_NOW, fixtureState } from '../src/account/fake/fixtures';
 import { asPlayer, fixture, useFake } from './account';
-import { noSentences, paletteColour } from './helpers';
+import { STRICT, noSentences, paletteColour } from './helpers';
 
 // One affordance vocabulary (ui.css): a selectable card (.opt) is filled, outlined and checked when
 // chosen; a segmented group (.seg) fills and rings its chosen option, the rest on a bare track.
@@ -54,7 +54,7 @@ test('the mouse card: a click on its body selects the whole mouse', async ({ pag
   await page.getByTestId('remove-mouse-2').click();
   await expect(second).toHaveCount(0);
   await expect(page.getByTestId('remove-default')).toBeDisabled();
-  await noSentences(page, 'mouse-panel', [], { strict: true, hints: true });
+  await noSentences(page, 'mouse-panel', [], STRICT);
 });
 
 test('the mouse radio group: one tab stop, the arrow keys move the choice and the focus, wrapping', async ({ page }) => {

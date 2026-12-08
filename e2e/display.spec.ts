@@ -4,7 +4,7 @@ import { anglesTo, DEFAULT_PARAMS, Run } from '../src/sim';
 import { DEFAULT_DISPLAY, DEFAULT_PERFORMANCE, DEFAULT_SETTINGS, PERFORMANCE_KEY, SETTINGS_KEY, type DisplaySettings, type Performance } from '../src/store';
 import { DARK_THEME_KEY, DARK_THEMES, LIGHT_THEMES, themeLabel } from '../src/app/mode';
 import { K } from './scripts';
-import { CLICK_TO_START, declaredToken, firstShotWhenWaiting, noSentences, paletteColour, pastLockGuard, withTheme } from './helpers';
+import { CLICK_TO_START, STRICT, declaredToken, firstShotWhenWaiting, noSentences, paletteColour, pastLockGuard, withTheme } from './helpers';
 
 /** Long enough that scripted input never races the end of the run. */
 const MS = 8000;
@@ -255,7 +255,7 @@ test('each option names its theme with six swatches, in the selected-state vocab
   await expect(page.getByTestId('display-dark-theme-ember').locator('.opt-check')).toBeHidden();
   expect(await css('display-dark-theme-ember', 'border-top-color')).toBe(await paletteColour(page, '--edge'));
   await expect(page.getByTestId('display-light-theme-frost').locator('.opt-check')).toBeVisible();
-  await noSentences(page, 'display-panel', [], { strict: true, hints: true });
+  await noSentences(page, 'display-panel', [], STRICT);
 });
 
 test('the settings pickers name the defaults aimVer, and a pick there leaves the mode alone', async ({ page }) => {
@@ -329,7 +329,7 @@ test('the performance group: its labels, the defaults pressed, and reset restore
   await isPressed(page, 'display-fps-counter-on', false);
   await isPressed(page, 'display-low-latency-off', true);
   await isPressed(page, 'display-low-latency-on', false);
-  await noSentences(page, 'display-panel', [], { strict: true, hints: true });
+  await noSentences(page, 'display-panel', [], STRICT);
 
   await page.getByTestId('display-render-scale-50%').click();
   await page.getByTestId('display-anti-aliasing-off').click();

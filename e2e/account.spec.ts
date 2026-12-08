@@ -21,7 +21,7 @@ const account = (page: Page) => page.getByTestId('account');
 /** The strict copy guard over the account view; the editor's country names (the browser's own spelling) are proper nouns. */
 async function noSentencesIn(page: Page): Promise<void> {
   const countries = await page.getByTestId('account').locator('select option').allTextContents();
-  await noSentences(page, 'account', countries, { strict: true });
+  await noSentences(page, 'account', countries);
 }
 const field = (page: Page, name: string) => account(page).getByRole('textbox', { name, exact: true });
 const save = (page: Page) => account(page).getByRole('button', { name: 'Save', exact: true });
@@ -262,7 +262,7 @@ test.describe('with the fake backend', () => {
     await page.goto('/auth/callback');
     await expect(page.getByTestId('callback')).toContainText('Sign in failed', { timeout: 15_000 });
     await expect(page.getByRole('link', { name: 'Retry', exact: true })).toHaveAttribute('href', '/account');
-    await noSentences(page, 'callback', [], { strict: true });
+    await noSentences(page, 'callback');
   });
 
   test('the play pages have no navbar', async ({ page }) => {

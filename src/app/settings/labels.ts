@@ -49,7 +49,7 @@ export const SETTING_HINTS = {
   sens: 'Sets your cm/360 from your in-game sens',
   cm360: 'How far your mouse moves for a full turn',
   fov: 'The field of view in your game',
-  mice: 'The one you aim with sets your in-game sens by its dpi',
+  mice: 'Your active mouse, whose dpi sets your in-game sens',
   newMouse: 'Adds a mouse you can switch to',
   crosshairColour: 'Colour of the lines and dot',
   inner: 'The four lines around the centre',

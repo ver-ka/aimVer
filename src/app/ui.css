@@ -21,7 +21,10 @@
 .nav .modebtn[aria-pressed='true'] svg:last-child { opacity: 0; transform: rotate(90deg); }
 .nav .modeph { display: inline-block; width: 30px; height: 30px; }
 @media (prefers-reduced-motion: reduce) { .nav .modebtn svg { transition: none; } }
-.nav .ac-menu button { display: flex; align-items: center; gap: 8px; width: 100%; }
+.nav .ac-menu .btn { display: flex; align-items: center; gap: 8px; width: 100%; }
+.nav .ac-menu .btn > svg { margin: 0; }
+/* an icon button's tooltip on the navbar shows below it (above would leave the page), its right edge on the button's, so it stays on the page */
+.nav [data-tip]::after { top: calc(100% + 6px); bottom: auto; left: auto; right: 0; transform: none; }
 /* the site footer: the palette button at its left, the links centred on the page; the plain .foot is the custom editor's button row */
 footer.foot { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 14px 22px; margin-top: 40px; padding: 18px 22px 28px; text-align: center; font-size: 13px; line-height: 1; }
 footer.foot > :first-child { justify-self: start; }
@@ -33,9 +36,9 @@ footer.foot a:hover, footer.foot a:focus-visible, footer.foot a.on { color: var(
 /* the palette button (ThemeButton.tsx) and its blank while the mode is unknown, one height */
 .theme-ph { display: block; width: 96px; height: 14px; }
 .theme-wrap { position: relative; }
-.theme-btn { display: inline-flex; align-items: center; gap: 6px; height: 14px; padding: 0; font: inherit; line-height: 1; color: var(--dim); background: transparent; border: 0; cursor: pointer; white-space: nowrap; }
-.theme-btn:hover, .theme-btn:focus-visible, .theme-btn[aria-expanded='true'] { color: var(--fg); }
-.theme-btn svg { flex: none; }
+.btn.theme-btn { display: inline-flex; align-items: center; gap: 6px; height: 14px; padding: 0; font: inherit; line-height: 1; color: var(--dim); background: transparent; border: 0; border-radius: 0; cursor: pointer; white-space: nowrap; }
+.btn.theme-btn:hover, .btn.theme-btn:focus-visible, .btn.theme-btn[aria-expanded='true'] { color: var(--fg); }
+.btn.theme-btn > svg { flex: none; margin: 0; }
 /* its panel, above it: the dark themes then the light, each a selectable card */
 .theme-pop { position: absolute; bottom: calc(100% + 10px); left: 0; z-index: 10; display: grid; gap: 12px; width: max-content; padding: 10px; text-align: left; background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; }
 .theme-group { display: grid; gap: 6px; }
@@ -368,7 +371,7 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 /* the legend: names for the graph's series, above the plot's right edge (the axis label is at its left) */
 .rv-legend { position: absolute; top: 0; right: 0; z-index: 1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px 12px; max-width: calc(100% - 84px); margin: 0; padding: 0; list-style: none; color: var(--dim); font-size: 12px; line-height: 1.4; }
 .rv-legend li { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
-.rv-graph .rv-legend svg, .hs-graph .rv-legend svg { position: static; inset: auto; flex: none; }
+.rv-graph .rv-legend svg, .hs-graph .rv-legend svg, .fd-graph .rv-legend svg { position: static; inset: auto; flex: none; }
 /* a phone: smaller swatches and text, so three names stay on the one line beside the axis label */
 @media (max-width: 600px) { .rv-legend { font-size: 11px; gap: 2px 10px; } .rv-legend li { gap: 4px; } .rv-legend .lg-swatch { width: 14px; } }
 .lg-line { fill: none; stroke: var(--blue); stroke-width: 2; stroke-linecap: round; }
@@ -376,6 +379,9 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .lg-step { fill: none; stroke: var(--yellow); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
 .lg-dot { fill: var(--blue); }
 .lg-miss { fill: none; stroke: var(--miss); stroke-width: 1.5; stroke-linecap: round; }
+/* the finder graph's: its settings line, dashed, and its likely range's band (as .fd-gcur and .fd-gband) */
+.lg-dash { fill: none; stroke: var(--dim); stroke-width: 1; stroke-dasharray: 3 3; }
+.lg-band { fill: var(--blue); fill-opacity: 0.11; }
 .rv-map { height: 100%; aspect-ratio: 1; justify-self: end; }
 .rv-map svg { display: block; width: 100%; height: 100%; }
 .rv-svg { overflow: visible; }
@@ -407,8 +413,6 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .rv-stat b { display: block; margin-top: 4px; font-size: 24px; font-weight: 500; color: var(--hi); font-variant-numeric: tabular-nums; }
 .rv-stat .rv-unit { font-size: 13px; }
 .rv-ctl { display: flex; gap: 24px; justify-content: center; align-items: center; }
-.rv-restart { font: inherit; color: var(--hi); background: var(--bg3); border: 1px solid var(--line); border-radius: 6px; padding: 6px 20px; cursor: pointer; }
-.rv-restart:hover { border-color: var(--dim); }
 .rv-main.rv-compact { grid-template-columns: 232px minmax(0, 1fr) 260px; height: 260px; }
 .rv-main.rv-compact.rv-nomap { grid-template-columns: 232px minmax(0, 1fr); }
 .pr-top { display: grid; grid-template-columns: 232px minmax(0, 1fr); gap: 48px; align-items: start; }
@@ -617,15 +621,10 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 /* Another setup's session: listed for the record, never pooled or plotted. */
 .fd-row-other, .fd-row-other > *, .fd-row-other .fd-side { color: var(--dim); }
 .fd-foot { margin: 24px 0 0; }
-/* reset's word on the column's edge, its padding outside it */
-.fd-foot > .fd-quiet:first-child { margin-left: -4px; }
 /* `In use` stays quiet beside the primary, on the dashboard and on a result: the quiet grey, readable (not faded). */
 .fd .btn.fd-used { opacity: 1; color: var(--dim); background: transparent; border-color: var(--line); }
-.fd-quiet { font: inherit; font-size: 13px; color: var(--dim); background: none; border: 0; padding: 6px 4px; cursor: pointer; }
-.fd-quiet:hover { color: var(--fg); }
 .fd-ask { display: inline-flex; gap: 10px; align-items: center; }
 .fd-asklabel { color: var(--red); font-size: 13px; }
-.fd-quiet.fd-yes { color: var(--red); }
 .fd .rv-head { margin: 28px 0 36px; }
 .fd-edge { color: var(--yellow); font-size: 20px; }
 .fd .rv-head .rv-len { margin-left: auto; }
@@ -664,6 +663,8 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .fd-setgame { color: var(--dim); font-size: 14px; text-decoration: none; }
 .fd-setgame:hover, .fd-setgame:focus-visible { color: var(--fg); }
 .fd-caption { display: flex; align-items: baseline; gap: 16px; }
+/* the help toggle sits beside the caption at the table's size */
+.fd-caption .btn { font-size: 13px; padding: 3px 10px; }
 .fd-help { display: grid; gap: 4px; margin: 8px 0 0; font-size: 13px; }
 .fd-help > div { display: flex; flex-wrap: wrap; gap: 4px 14px; }
 .fd-help dt { min-width: 96px; color: var(--fg); }
@@ -677,9 +678,10 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .fd-place { margin: 0 0 14px; color: var(--overlay-fg); font-variant-numeric: tabular-nums; }
 .fd-resume { margin: 0; color: var(--overlay-dim); }
 .fd-resume b { color: var(--overlay-key); font-weight: 500; }
-.fd-quit { margin-top: 14px; font: inherit; font-size: 12px; color: var(--overlay-dim); background: none; border: 0; cursor: pointer; }
-.fd-quit:hover { color: var(--overlay-fg); }
-.fd-quit:disabled { opacity: 0.5; cursor: default; }
+/* the pauses' buttons sit over the arena: ink and edge from the overlay's set, not the theme's */
+.fd-pausebox .btn { color: var(--overlay-hi); background: transparent; border-color: var(--overlay-dim); }
+.fd-pausebox .btn:enabled:hover { color: var(--overlay-hi); border-color: var(--overlay-fg); }
+.fd-pausebox .fd-quit { margin-top: 14px; }
 /* The setup marks: raw on in the label style, raw off in the warning token. */
 .fd-raw { color: var(--dim); font-size: 14px; }
 .fd-raw.fd-warn { color: var(--yellow); }
@@ -694,8 +696,6 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
   text-shadow: 1px 0 var(--hud-halo), -1px 0 var(--hud-halo), 0 1px var(--hud-halo), 0 -1px var(--hud-halo), 0 0 2px var(--hud-halo);
 }
 .fd-checkbtns { display: flex; gap: 14px; justify-content: center; align-items: center; margin-top: 20px; }
-.fd-checkbtns .fd-quit { margin-top: 0; font-size: 14px; padding: 6px 8px; }
-.fd-checkbtns .rv-restart:disabled { opacity: 0.5; cursor: default; }
 .fd .rv-head:has(+ .fd-fixline) { margin-bottom: 14px; }
 .fd-fixline { margin: 0 0 32px; font-size: 16px; color: var(--dim); }
 .fd-nomatch-raw { margin: -18px 0 32px; font-size: 16px; color: var(--dim); }
@@ -747,9 +747,11 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .nav .ac-me:hover, .nav .ac-me.on { color: var(--hi); }
 .ac-menubtn { display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0; color: var(--dim); background: transparent; border: 0; border-radius: 5px; cursor: pointer; }
 .ac-menubtn:hover, .ac-menubtn[aria-expanded='true'] { color: var(--hi); background: var(--bg3); }
+/* the open menu says enough: no tooltip over it */
+.ac-menubtn[aria-expanded='true']::after { display: none; }
 .ac-menu { position: absolute; top: calc(100% + 10px); right: 0; z-index: 10; display: grid; min-width: 140px; padding: 6px; background: var(--bg2); border: 1px solid var(--line); border-radius: 8px; }
-.ac-menu a, .ac-menu button { font: inherit; text-align: left; color: var(--fg); background: transparent; border: 0; border-radius: 5px; padding: 6px 10px; cursor: pointer; text-decoration: none; }
-.ac-menu a:hover, .ac-menu button:hover { color: var(--hi); background: var(--bg3); }
+.ac-menu a, .ac-menu .btn { font: inherit; text-align: left; color: var(--fg); background: transparent; border: 0; border-radius: 5px; padding: 6px 10px; cursor: pointer; text-decoration: none; }
+.ac-menu a:hover, .ac-menu .btn:hover { color: var(--hi); background: var(--bg3); }
 .ac { max-width: 764px; display: grid; justify-items: start; align-content: start; gap: 24px; padding-top: 28px; padding-bottom: 64px; }
 /* signed out, claiming or offline: one card in the middle of the viewport */
 .ac.ac-entry { max-width: none; align-content: center; justify-items: center; padding-top: 0; }
@@ -1177,8 +1179,6 @@ td.lb-date { color: var(--fg); }
 .state { margin: 0; font-size: 28px; font-weight: 500; color: var(--hi); }
 /* The one empty-state label, for a list with nothing in it (`no runs`, `no presets`, `no scores`): quiet, in place of a lone dash, at a row's size where a row would be (an empty board lifts it, below). */
 .state-empty { color: var(--dim); font-size: 14px; white-space: nowrap; }
-.mini-btn { font: inherit; font-size: 13px; padding: 1px 8px; color: var(--dim); background: transparent; border: 1px solid var(--line); border-radius: 5px; cursor: pointer; text-decoration: none; }
-.mini-btn:hover, .mini-btn:focus-visible { color: var(--hi); border-color: var(--dim); }
 /* A page no route answers (app/not-found.tsx): the state in the middle of the page, its links quiet. */
 .lost { display: grid; align-content: center; justify-items: center; gap: 20px; }
 .lost-links { display: flex; gap: 24px; font-size: 14px; }

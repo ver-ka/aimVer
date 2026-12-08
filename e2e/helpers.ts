@@ -39,7 +39,7 @@ export function firstStepHits(preset: Preset, seed: number, n: number): [number,
  * each trimmed node holds no sentence punctuation (a full stop only inside a number; no `!`, `?`, `;`)
  * and passes `labelCaseOk`. `aria-label`s and placeholders follow the same case rule and a short plain
  * pattern. No `[title]`. Without `hints` the view holds no `[data-hint]`; with it, each hint is at most
- * 64 characters with no ending full stop. With `strict`, the own text of every heading, button, tab,
+ * 64 characters with no ending full stop. Always strict: the own text of every heading, button, tab,
  * menu item, label, column head, legend and `.btn` also starts the way `startsCapital` wants (an element
  * with no own text, an icon button, is skipped).
  */
@@ -47,7 +47,7 @@ export async function noSentences(
   page: Page,
   view: string | Locator = 'result',
   extra: readonly string[] = [],
-  opts: { strict?: boolean; hints?: boolean } = {},
+  opts: { hints?: boolean } = {},
 ): Promise<void> {
   const root = typeof view === 'string' ? page.getByTestId(view) : view;
   const found = await root.evaluate((el, strictSelector) => {
@@ -62,12 +62,10 @@ export async function noSentences(
       if (p === null || t === '' || player(p) || !shown(p)) continue;
       texts.push(t);
     }
-    if (strictSelector !== null) {
-      for (const e of [...el.querySelectorAll(strictSelector), ...(el.matches(strictSelector) ? [el] : [])]) {
-        if (player(e) || !shown(e)) continue;
-        const t = [...e.childNodes].filter((c) => c.nodeType === Node.TEXT_NODE).map((c) => c.textContent).join('').replace(/\s+/g, ' ').trim();
-        if (t !== '') own.push(t);
-      }
+    for (const e of [...el.querySelectorAll(strictSelector), ...(el.matches(strictSelector) ? [el] : [])]) {
+      if (player(e) || !shown(e)) continue;
+      const t = [...e.childNodes].filter((c) => c.nodeType === Node.TEXT_NODE).map((c) => c.textContent).join('').replace(/\s+/g, ' ').trim();
+      if (t !== '') own.push(t);
     }
     const labels = [...el.querySelectorAll('[placeholder], [aria-label]')]
       .filter((e) => !player(e))
@@ -75,7 +73,7 @@ export async function noSentences(
       .filter((v): v is string => v !== null);
     const hints = [...el.querySelectorAll('[data-hint]')].map((e) => e.getAttribute('data-hint')!);
     return { texts, own, labels, hints, titles: el.querySelectorAll('[title], title').length };
-  }, opts.strict ? 'h1, h2, h3, button, [role=tab], [role=menuitem], label, th, legend, .btn' : null);
+  }, 'h1, h2, h3, button, [role=tab], [role=menuitem], label, th, legend, .btn');
   for (const t of found.texts) {
     // a full stop may only sit inside a number
     expect(t, t).not.toMatch(/\.(?!\d)|!|\?|;/);
@@ -98,6 +96,9 @@ export async function noSentences(
   }
   for (const t of found.own) expect(startsCapital(t, extra), `starts lowercase: ${t}`).toBe(true);
 }
+
+/** The copy guard as the finder and settings have it: strict (always) with their one-line hints. */
+export const STRICT = { hints: true } as const;
 
 /**
  * Waits out the first-shot guard: under first shot, clicks this soon after the overlay's lock are

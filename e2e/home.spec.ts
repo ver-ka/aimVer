@@ -533,11 +533,11 @@ test('home: sectioned Drills and Tools; each drill card is named for its drill a
     await expect(play).not.toHaveClass(/primary/);
     await expect(play).toHaveAttribute('href', `/play/${d}`);
     await expect(play.locator('svg')).toHaveCount(1);
-    await noSentences(page, card, [], { strict: true });
+    await noSentences(page, card);
   }
   for (const id of ['finder-card', 'custom-card', 'convert-card']) {
     await expect(page.getByTestId(id).getByRole('link', { name: 'Open' })).toHaveClass(/\bbtn\b/);
-    await noSentences(page, id, [], { strict: true });
+    await noSentences(page, id);
   }
 });
 
@@ -546,5 +546,5 @@ test('home: the week strip is in sentence case', async ({ page }) => {
   await open(page);
   await expect(week(page)).toBeVisible();
   await expect(week(page).getByRole('heading')).toHaveText('This week');
-  await noSentences(page, 'week', [], { strict: true });
+  await noSentences(page, 'week');
 });

@@ -1,10 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { fmtCm, inGameSens, roundCm, stepSeed } from '../src/finder';
 import { SETTINGS_KEY } from '../src/store';
-import { noSentences, paletteColour } from './helpers';
+import { STRICT, noSentences, paletteColour } from './helpers';
 
-/** The copy guard as the finder has it: strict, with its one-line hints. */
-const STRICT = { strict: true, hints: true } as const;
 /** An outlined button's fill. */
 const CLEAR = 'rgba(0, 0, 0, 0)';
 import { LENGTHS, PLAYERS, URL, cut, drive, loseLockAndRead, savedFinder, scriptSession, seedBefore, withSettings } from './finder-script';
@@ -397,6 +395,8 @@ test('three sessions: the graph has three points and the history three rows; use
   await expect(page.getByTestId('finder-session')).toHaveCount(3);
   await expect(page.getByTestId('finder-session').and(page.locator('[data-pooled="true"]'))).toHaveCount(3);
   await expect(page.getByTestId('finder-graph').getByTestId('finder-point')).toHaveCount(3);
+  // the graph names what it draws
+  await expect(page.getByTestId('finder-legend').locator('li')).toHaveText(['Estimate', 'Likely range', 'Your sens']);
   await expect(page.getByTestId('finder-sessions')).toHaveText('3');
   await noSentences(page, 'finder-start', [], STRICT);
   // use sets cm/360 to the newest estimate, then reads in use
@@ -450,15 +450,10 @@ test("another dpi's session lists dimmed and is not plotted", async ({ page }) =
   // the axis numbers the plotted sessions only: session 2 keeps its place as a gap, unnumbered
   await expect(page.getByTestId('finder-graph-session')).toHaveText(['1', '3']);
   await noSentences(page, 'finder-start', [], STRICT);
-  // The rows bleed past the edge for their stripes; the history label, the rows' text and reset's word
-  // stay on the edge with the estimate's label, at 1440 and on a phone.
+  // The rows bleed past the edge for their stripes; the history label, the rows' text and the reset
+  // button's edge stay on the edge with the estimate's label, at 1440 and on a phone.
   const left = async (sel: string) => (await page.locator(sel).first().boundingBox())!.x;
-  const word = () =>
-    page.getByTestId('finder-reset').evaluate((e) => {
-      const r = document.createRange();
-      r.selectNodeContents(e);
-      return r.getBoundingClientRect().x;
-    });
+  const word = async () => (await page.getByTestId('finder-reset').boundingBox())!.x;
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 844 });
     const edge = await left('.fd-est .rv-label');

@@ -155,10 +155,10 @@ test('gridshot shows a running score, plays to a result and records a personal b
   await expect(page.getByTestId('result-stat-misses')).toHaveText('2');
   await expect(page.getByTestId('result-diff')).toHaveCount(0);
   await expect(page.getByTestId('result')).toContainText('New best');
-  await noSentences(page, 'result', [], { strict: true });
+  await noSentences(page, 'result');
   // The heading names the drill; the graph names its lines; Restart is the one filled button.
   await expect(page.getByTestId('result').getByRole('heading', { level: 1 })).toHaveText('Gridshot');
-  await expect(page.getByTestId('graph-legend').locator('li')).toHaveText(['Average', 'Each second', 'Miss']);
+  await expect(page.getByTestId('graph-legend').locator('li')).toHaveText(['Average', 'Every second', 'Miss']);
   const restart = page.getByRole('button', { name: 'Restart' });
   await expect(restart).toHaveCSS('background-color', rgbOf(declaredToken('ice', '--blue')));
   await expect(page.getByTestId('result').locator('.btn.primary')).toHaveCount(1);
@@ -980,7 +980,7 @@ test('the overlay names the start: a circle under first shot, a click under coun
     await expect(page.getByText(prompt, { exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Gridshot' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Home', exact: true })).toBeVisible();
-    await noSentences(page, 'overlay', [], { strict: true });
+    await noSentences(page, 'overlay');
     await page.getByTestId('overlay').click();
     await expect(page.getByTestId('overlay')).toBeHidden();
     await pastLockGuard(page);

@@ -10,6 +10,7 @@ import { signOut, useAccount } from './useAccount';
 import { useSettings } from './useSettings';
 import { DASH } from './dash';
 import { NAV_LINKS, navActive, navShown } from './chrome';
+import { Button, IconButton } from './Button';
 import { ChevronIcon, MarkIcon, SignOutIcon } from './icons';
 import { ModeToggle } from './ModeToggle';
 
@@ -141,32 +142,29 @@ function AccountMenu({ path, children }: { path: string; children: ReactNode }) 
       }}
     >
       {children}
-      <button
+      <IconButton
         ref={button}
-        type="button"
         className="ac-menubtn"
-        aria-label="Menu"
+        label="Menu"
+        icon={<ChevronIcon dir="down" size={12} />}
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         onClick={() => setOpenOn(open ? null : path)}
-      >
-        <ChevronIcon dir="down" size={12} />
-</button>
+      />
       {open && (
         <span className="ac-menu" id={menuId}>
           <Link href="/account" onClick={() => setOpenOn(null)}>
             Account
           </Link>
-          <button
-            type="button"
+          <Button
+            icon={<SignOutIcon size={14} />}
             onClick={() => {
               setOpenOn(null);
               void signOut();
             }}
           >
-            <SignOutIcon size={14} />
             Sign out
-          </button>
+          </Button>
         </span>
       )}
     </span>

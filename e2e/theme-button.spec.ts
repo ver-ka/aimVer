@@ -136,8 +136,8 @@ test('the footer and the open panel are labels only', async ({ page }) => {
   await page.goto('/');
   await button(page).click();
   await expect(panel(page)).toBeVisible();
-  await noSentences(page, 'theme-pop', [], { strict: true });
-  await noSentences(page, 'footer', [], { strict: true });
+  await noSentences(page, 'theme-pop');
+  await noSentences(page, 'footer');
 });
 
 test('at 360 the button and the links do not overlap, and the open panel stays on the screen', async ({ page }) => {

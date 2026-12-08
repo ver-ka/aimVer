@@ -574,16 +574,16 @@ describe('runGraphLegend', () => {
       const withMiss = graphModel(analysis({ drill, endedAtMs: 2000, seconds: [sec(0, 3, 1), sec(1, 5, 0)] }));
       expect(runGraphLegend(withMiss, drill)).toEqual([
         { name: 'Average', mark: 'line' },
-        { name: 'Each second', mark: 'raw' },
+        { name: 'Every second', mark: 'raw' },
         { name: 'Miss', mark: 'miss' },
       ]);
       const clean = graphModel(analysis({ drill, endedAtMs: 2000, seconds: [sec(0, 3, 0), sec(1, 5, 0)] }));
-      expect(runGraphLegend(clean, drill).map((i) => i.name)).toEqual(['Average', 'Each second']);
+      expect(runGraphLegend(clean, drill).map((i) => i.name)).toEqual(['Average', 'Every second']);
     }
   });
   it('tracking: each second, no misses', () => {
     const m = graphModel(analysis({ drill: 'tracking', endedAtMs: 2000, seconds: [sec(0, 0, 0, 1000, 50), sec(1, 0, 0, 1000, 70)] }));
-    expect(runGraphLegend(m, 'tracking').map((i) => i.name)).toEqual(['Average', 'Each second']);
+    expect(runGraphLegend(m, 'tracking').map((i) => i.name)).toEqual(['Average', 'Every second']);
   });
   it('flicks: each flick', () => {
     const names = runGraphLegend(graphModel(flickRun()), 'flicks').map((i) => i.name);
@@ -596,7 +596,7 @@ describe('runGraphLegend', () => {
   it('names the grouping: every 2 s at 60 s, every 4 s at 120 s, each second up to 30', () => {
     const run = (n: number) => graphModel(analysis({ endedAtMs: n * 1000, seconds: Array.from({ length: n }, (_, i) => sec(i, 3, 0)) }));
     const raw = (n: number) => runGraphLegend(run(n), 'gridshot')[1].name;
-    expect(raw(30)).toBe('Each second');
+    expect(raw(30)).toBe('Every second');
     expect(raw(60)).toBe('Every 2 s');
     expect(raw(120)).toBe('Every 4 s');
     const t = graphModel(analysis({ drill: 'tracking', endedAtMs: 60000, seconds: Array.from({ length: 60 }, (_, i) => sec(i, 0, 0, 1000, 50)) }));

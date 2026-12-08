@@ -1,8 +1,6 @@
 export const PERIODS = ['all', 'month', 'week', 'today'] as const;
 export type Period = (typeof PERIODS)[number];
 
-export const PERIOD_LABEL: Record<Period, string> = { all: 'all time', month: 'this month', week: 'this week', today: 'today' };
-
 export function parsePeriod(v: string | null): Period {
   return PERIODS.find((p) => p === v) ?? 'all';
 }
@@ -28,8 +26,6 @@ export function utcDay(msOrIso: number | string): string {
 
 export const FIRST_SEASON = '2026-12';
 
-const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
-
 /** A season's ISO bounds: [00:00 UTC on its 1st, the next month's 1st). */
 export function seasonWindow(month: string): { since: string; until: string } {
   const [y, m] = month.split('-').map(Number);
@@ -46,12 +42,6 @@ export function finishedSeasons(now: Date): string[] {
     month = end.slice(0, 7);
   }
   return done;
-}
-
-/** `dec 2026` for `2026-12`. */
-export function seasonLabel(month: string): string {
-  const [y, m] = month.split('-').map(Number);
-  return `${MONTHS[m - 1]} ${y}`;
 }
 
 /** Whether `month` is a season name: `yyyy-mm`, a real month, not before FIRST_SEASON. With `now`, one that has also ended by then (not the current or a future month). */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DRILL_IDS } from '../sim';
-import { BANNERS, CUSTOM_BANNER, bannerAllowed, bannerLabel, isBannerId, shownBanner, type Placement } from './banners';
+import { BANNERS, CUSTOM_BANNER, bannerAllowed, isBannerId, shownBanner, type Placement } from './banners';
 import { BOARDS, type Board } from './boards';
 
 const board = (drill: Board['drill'], durationMs: number): Board => BOARDS.find((b) => b.drill === drill && b.durationMs === durationMs)!;
@@ -68,30 +68,5 @@ describe('shownBanner', () => {
     expect(shownBanner('podium', [at(4)])).toBeNull();
     expect(shownBanner('custom', [at(1)])).toBeNull();
     expect(shownBanner('nope', [at(1)])).toBeNull();
-  });
-});
-
-describe('bannerLabel', () => {
-  it('lowercase labels', () => {
-    expect(BANNERS.map((b) => bannerLabel(b.id))).toEqual([
-      'grid',
-      'flick',
-      'scope',
-      'trace',
-      'swarm',
-      'dusk',
-      'contour',
-      'pulse',
-      'mosaic',
-      'aurora',
-      'podium',
-      'top 10',
-      '#1 gridshot',
-      '#1 flicks',
-      '#1 precision',
-      '#1 tracking',
-      '#1 clusters',
-    ]);
-    expect(bannerLabel(CUSTOM_BANNER)).toBe('custom');
   });
 });

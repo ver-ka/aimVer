@@ -95,7 +95,7 @@ test('upload a picture: it shows in the editor, the header and the navbar', asyn
   await expect.poll(() => navImg(page).evaluate((el) => [(el as HTMLImageElement).naturalWidth, (el as HTMLImageElement).naturalHeight])).toEqual([256, 256]);
   await expect(picker(page).getByTestId('avatar-reset')).toHaveText('Remove');
   await expect(picker(page).getByTestId('avatar-error')).toHaveCount(0);
-  await noSentences(page, 'avatar-picker', [], { strict: true });
+  await noSentences(page, 'avatar-picker');
 });
 
 test('remove clears the picture', async ({ page }) => {
@@ -111,7 +111,7 @@ test('remove clears the picture', async ({ page }) => {
   // The provider's picture is not put back: the handle's disc shows.
   await expect(navImg(page)).toHaveCount(0);
   await expect(headerImg(page)).toHaveCount(0);
-  await noSentences(page, 'avatar-picker', [], { strict: true });
+  await noSentences(page, 'avatar-picker');
 });
 
 test('too fast and too large', async ({ page }) => {
@@ -124,7 +124,7 @@ test('too fast and too large', async ({ page }) => {
   await expect(picker(page).getByTestId('avatar-error')).toHaveAttribute('role', 'alert');
   await picker(page).getByTestId('avatar-file').setInputFiles({ name: 'big.png', mimeType: 'image/png', buffer: Buffer.alloc(9 * 1024 * 1024) });
   await expect(picker(page).getByTestId('avatar-error')).toHaveText('Too large');
-  await noSentences(page, 'avatar-picker', [], { strict: true });
+  await noSentences(page, 'avatar-picker');
 });
 
 test('hidden', async ({ page }) => {
@@ -134,7 +134,7 @@ test('hidden', async ({ page }) => {
   await expect(picker(page).getByTestId('avatar-error')).not.toHaveAttribute('role');
   await expect(picker(page).getByRole('alert')).toHaveCount(0);
   await expect(picker(page).getByTestId('avatar-file')).toBeDisabled();
-  await noSentences(page, 'avatar-picker', [], { strict: true });
+  await noSentences(page, 'avatar-picker');
 });
 
 test('claiming a handle copies the provider picture into storage', async ({ page }) => {
@@ -142,7 +142,7 @@ test('claiming a handle copies the provider picture into storage', async ({ page
   await expect.poll(() => storedAvatar(page)).toMatch(new RegExp(`^${FAKE_STORAGE_ORIGIN}/`));
   await expect(navImg(page)).toHaveAttribute('src', /^data:image\//);
   await expect(picker(page).getByTestId('avatar-reset')).toHaveText('Remove');
-  await noSentences(page, 'avatar-picker', [], { strict: true });
+  await noSentences(page, 'avatar-picker');
 });
 
 test('a claim whose provider picture will not load has no picture', async ({ page }) => {

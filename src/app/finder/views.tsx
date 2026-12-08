@@ -28,25 +28,25 @@ export function boundNumber(r: RangeText): string {
   return r.high !== '' ? r.high : r.low;
 }
 
-/** `Reset`, quiet, then `Reset all sessions` with `Yes` / `No` before it clears anything. */
+/** `Reset`, then `Reset all sessions` with `Yes` / `No` before it clears anything. */
 export function Reset({ onReset }: { onReset: () => void }) {
   const [asking, setAsking] = useState(false);
   if (!asking) {
     return (
-      <button type="button" className="fd-quiet" data-testid="finder-reset" onClick={() => setAsking(true)}>
+      <Button data-testid="finder-reset" onClick={() => setAsking(true)}>
         Reset
-      </button>
+      </Button>
     );
   }
   return (
     <span className="fd-ask">
       <span className="fd-asklabel">Reset all sessions</span>
-      <button type="button" className="fd-quiet fd-yes" data-testid="finder-reset-yes" onClick={onReset}>
+      <Button data-testid="finder-reset-yes" onClick={onReset}>
         Yes
-      </button>
-      <button type="button" className="fd-quiet" data-testid="finder-reset-no" onClick={() => setAsking(false)}>
+      </Button>
+      <Button data-testid="finder-reset-no" onClick={() => setAsking(false)}>
         No
-      </button>
+      </Button>
     </span>
   );
 }
@@ -72,9 +72,9 @@ function Rows({ rows }: { rows: readonly SensRowView[] }) {
         <span className="rv-label" data-testid="finder-caption">
           Scores by sens
         </span>
-        <button type="button" className="fd-quiet" data-testid="finder-help-toggle" aria-expanded={help} onClick={() => setHelp(!help)}>
+        <Button data-testid="finder-help-toggle" aria-expanded={help} onClick={() => setHelp(!help)}>
           What these mean
-        </button>
+        </Button>
       </div>
       {help && (
         <dl className="fd-help" data-testid="finder-help">
@@ -175,7 +175,7 @@ export function FinderResult(props: {
         </header>
         {!props.computing && (
           <div className="fd-ctl">
-            <NextBack onNext={props.onNext} onBack={props.onBack} />
+            <NextBack primary onNext={props.onNext} onBack={props.onBack} />
             <Reset onReset={props.onReset} />
           </div>
         )}
@@ -303,8 +303,7 @@ export function FinderPaused(props: { place: string; ready: boolean; onResume: (
             DASH
           )}
         </p>
-        <button
-          type="button"
+        <Button
           className="fd-quit"
           data-testid="finder-quit"
           onClick={(ev) => {
@@ -313,7 +312,7 @@ export function FinderPaused(props: { place: string; ready: boolean; onResume: (
           }}
         >
           Quit
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -399,16 +398,16 @@ export function FinderCheckPaused(props: {
           )}
         </p>
         <div className="fd-checkbtns">
-          <button type="button" className="rv-restart" data-testid="finder-check-match" disabled={!props.ready} onClick={stop(props.onMatch)}>
+          <Button data-testid="finder-check-match" disabled={!props.ready} onClick={stop(props.onMatch)}>
             {TURN_ANSWERS.matches}
-          </button>
-          <button type="button" className="rv-restart" data-testid="finder-check-nomatch" onClick={stop(props.onNoMatch)}>
+          </Button>
+          <Button data-testid="finder-check-nomatch" onClick={stop(props.onNoMatch)}>
             {TURN_ANSWERS.differs}
-          </button>
+          </Button>
         </div>
-        <button type="button" className="fd-quit" data-testid="finder-check-quit" onClick={stop(props.onQuit)}>
+        <Button className="fd-quit" data-testid="finder-check-quit" onClick={stop(props.onQuit)}>
           Quit
-        </button>
+        </Button>
       </div>
     </div>
   );

@@ -203,7 +203,7 @@ test.describe('profile', () => {
     for (const r of logged) await expect(page.locator(`a[href="/run/${demo.id}/${r.summary.id}"]`).first()).toBeVisible();
 
     // headings, tabs and labels in sentence case; the handle, bio and socials are the player's own text
-    for (const id of ['profile-head', 'profile-numbers', 'profile-bests', 'profile-setup', 'profile-activity', 'profile-progress', 'profile-recent']) await noSentences(page, id, [], { strict: true });
+    for (const id of ['profile-head', 'profile-numbers', 'profile-bests', 'profile-setup', 'profile-activity', 'profile-progress', 'profile-recent']) await noSentences(page, id);
     await expect(profile(page).getByRole('heading', { level: 2 })).toHaveText(['Bests', 'Setup', 'Activity', 'Progress', 'Recent']);
     await expect(page.getByTestId('profile-progress').getByRole('tab')).toHaveText(['Gridshot', 'Flicks', 'Precision', 'Tracking', 'Clusters']);
     await expect(page.getByTestId('profile-handle')).toHaveAttribute('data-player', '');
@@ -231,11 +231,11 @@ test.describe('profile', () => {
     await expect(page.getByTestId('setup-mouse')).toHaveText('MouseLogitech G Pro X');
     await expect(page.getByTestId('social-discord').locator('.pf-discordname')).toHaveText('vex.aim');
     await expect(page.getByTestId('profile-recent').getByRole('row').first()).toBeVisible();
-    await noSentences(page, 'profile', [], { strict: true });
+    await noSentences(page, 'profile');
     // On the board too, the handle is the player's own.
     await page.goto('/leaderboards/gridshot/30');
     await expect(page.getByTestId('lb-row').first()).toBeVisible();
-    await noSentences(page, 'boards', [], { strict: true });
+    await noSentences(page, 'boards');
   });
 
   test('best cells carry top n% beside the rank on boards of 20 or more', async ({ page }) => {
@@ -310,7 +310,7 @@ test.describe('profile', () => {
     await expect(page.getByTestId('profile-setup')).toHaveCount(0);
     await expect(page.getByTestId('profile-socials')).toHaveCount(0);
     await expect(profile(page).getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0);
-    await noSentences(page, 'profile', [], { strict: true });
+    await noSentences(page, 'profile');
 
     await open(page, 'quiet');
     await expect(page.getByTestId('profile-handle')).toHaveText('quiet');
@@ -331,7 +331,7 @@ test.describe('profile', () => {
     }
     await expect(profile(page).getByRole('link', { name: 'Leaderboard', exact: true })).toHaveAttribute('href', '/leaderboards');
     await expect(profile(page).getByRole('link', { name: 'Home', exact: true })).toHaveAttribute('href', '/');
-    await noSentences(page, 'profile', [], { strict: true });
+    await noSentences(page, 'profile');
   });
 
   test('a malformed handle is not found without a lookup, and never in the title', async ({ page }) => {
@@ -679,7 +679,7 @@ test.describe('profile', () => {
     await expect(profile(page).getByRole('heading')).toHaveText('Offline');
     const retry = profile(page).getByRole('button', { name: 'Retry', exact: true });
     await expect(retry).toBeVisible();
-    await noSentences(page, 'profile', [], { strict: true });
+    await noSentences(page, 'profile');
     await page.evaluate(() => window.__aimverFake!.set({ offline: false }));
     await retry.click();
     await expect(page.getByTestId('profile-handle')).toHaveText('demo');
@@ -711,7 +711,7 @@ test.describe('profile', () => {
     // The seasons come last: nothing already shown moves when they arrive.
     const order = await profile(page).evaluate((el) => [...el.children].map((c) => c.getAttribute('data-testid')));
     expect(order.at(-1)).toBe('profile-seasons');
-    await noSentences(page, 'profile-seasons', [], { strict: true });
+    await noSentences(page, 'profile-seasons');
 
     // Without any: a player with no runs, and (at the fixture's clock, before a season has ended) the demo.
     await open(page, 'empty');

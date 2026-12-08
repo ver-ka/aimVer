@@ -398,7 +398,7 @@ test.describe('signed in', () => {
       await expect(page.getByRole('menu', { name: 'Share' })).toBeVisible();
       const labels = await page.getByTestId('result').locator('[aria-label]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
       expect(labels.join('|')).not.toContain('aimVer');
-      await noSentences(page, 'result', [], { strict: true });
+      await noSentences(page, 'result');
       // Neither the page text nor any attribute holds the message.
       const message = shareMessage(await sharedRun(page));
       const html = await page.getByTestId('result').evaluate((root) => {
