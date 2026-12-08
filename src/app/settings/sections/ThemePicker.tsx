@@ -2,6 +2,8 @@
 
 import type { ReactElement } from 'react';
 import { CheckIcon } from '../../components/icons';
+import type { SettingId } from '../labels';
+import { hintId } from '../Setting';
 import { themeLabel, type Theme } from '../../mode';
 
 /** The tokens a theme's strip shows, in order. */
@@ -35,18 +37,20 @@ export function ThemeFace({ theme }: { theme: Theme }): ReactElement {
 export function ThemePicker<T extends Theme>({
   id,
   label,
+  hint,
   themes,
   value,
   onPick,
 }: {
   id: 'dark-theme' | 'light-theme';
   label: 'Dark theme' | 'Light theme';
+  hint?: SettingId;
   themes: readonly T[];
   value: T;
   onPick: (t: T) => void;
 }): ReactElement {
   return (
-    <div className="theme-opts" role="radiogroup" aria-label={label}>
+    <div className="theme-opts" role="radiogroup" aria-label={label} aria-describedby={hint === undefined ? undefined : hintId(hint)}>
       {themes.map((t) => {
         const on = t === value;
         return (

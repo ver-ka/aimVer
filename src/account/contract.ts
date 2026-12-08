@@ -46,7 +46,7 @@ function runOf(i: number, over: Partial<RunSummary> = {}): RunSummary {
     shots: 12,
     accuracy: 10 / 12,
     mouseId: 'mouse-1',
-    mouseName: 'mouse',
+    mouseName: 'Mouse',
     dpi: 800,
     cm360: 30,
     gameId: null,

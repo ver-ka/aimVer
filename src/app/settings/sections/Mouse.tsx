@@ -5,7 +5,7 @@ import type { Settings } from '../../../store';
 import { Button, IconButton } from '../../components/Button';
 import { CheckIcon, CrossIcon } from '../../components/icons';
 import { updateSettings } from '../../components/useSettings';
-import { Setting } from '../Setting';
+import { hintId, Setting } from '../Setting';
 import { NumberField } from '../NumberField';
 import { DPI_MAX, DPI_MIN } from '../bounds';
 import { addMouse, mouseLabel, parseBounded, radioStep, removeMouse, renameMouse, setDpi, switchMouse } from '../logic';
@@ -30,74 +30,74 @@ export function MouseSection({ s }: { s: Settings }) {
   return (
     <div className="panel" data-testid="mouse-panel">
       <Setting id="mice" name="Your mice" className="wide">
-      <div className="mouse-cards" role="radiogroup" aria-label="Mouse">
-        {s.mice.map((m, i) => {
-          const on = m.id === s.activeMouseId;
-          return (
-            <div
-              className={on ? 'opt mouse-card on' : 'opt mouse-card'}
-              key={m.id}
-              data-testid={`mouse-${m.id}`}
-              onClick={(e) => {
-                if (!(e.target as Element).closest('input, textarea, button')) select(m.id);
-              }}
-            >
-              <button
-                type="button"
-                role="radio"
-                aria-checked={on}
-                aria-label="Select"
-                className="opt-radio"
-                data-testid={`select-${m.id}`}
-                tabIndex={on ? 0 : -1}
-                onClick={() => select(m.id)}
-                onKeyDown={(e) => onRadioKey(e, i)}
+        <div className="mouse-cards" role="radiogroup" aria-label="Mouse" aria-describedby={hintId('mice')}>
+          {s.mice.map((m, i) => {
+            const on = m.id === s.activeMouseId;
+            return (
+              <div
+                className={on ? 'opt mouse-card on' : 'opt mouse-card'}
+                key={m.id}
+                data-testid={`mouse-${m.id}`}
+                onClick={(e) => {
+                  if (!(e.target as Element).closest('input, textarea, button')) select(m.id);
+                }}
               >
-                <span className="opt-check">
-                  <CheckIcon size={12} />
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  aria-label="Select"
+                  className="opt-radio"
+                  data-testid={`select-${m.id}`}
+                  tabIndex={on ? 0 : -1}
+                  onClick={() => select(m.id)}
+                  onKeyDown={(e) => onRadioKey(e, i)}
+                >
+                  <span className="opt-check">
+                    <CheckIcon size={12} />
+                  </span>
+                </button>
+                <NameField key={m.name} id={m.id} name={m.name} />
+                <span className="mouse-dpi">
+                  <NumberField
+                    testId={`dpi-${m.id}`}
+                    ariaLabel="dpi"
+                    value={m.dpi}
+                    format={String}
+                    parse={parseDpi}
+                    onCommit={(n) => updateSettings((cur) => setDpi(cur, m.id, n))}
+                  />
+                  dpi
                 </span>
-              </button>
-              <NameField key={m.name} id={m.id} name={m.name} />
-              <span className="mouse-dpi">
-                <NumberField
-                  testId={`dpi-${m.id}`}
-                  ariaLabel="dpi"
-                  value={m.dpi}
-                  format={String}
-                  parse={parseDpi}
-                  onCommit={(n) => updateSettings((cur) => setDpi(cur, m.id, n))}
+                <IconButton
+                  label="Remove"
+                  icon={<CrossIcon size={14} />}
+                  disabled={s.mice.length <= 1}
+                  data-testid={`remove-${m.id}`}
+                  onClick={() => updateSettings((cur) => removeMouse(cur, m.id))}
                 />
-                dpi
-              </span>
-              <IconButton
-                label="Remove"
-                icon={<CrossIcon size={14} />}
-                disabled={s.mice.length <= 1}
-                data-testid={`remove-${m.id}`}
-                onClick={() => updateSettings((cur) => removeMouse(cur, m.id))}
-              />
-            </div>
-          );
-        })}
-      </div>
+              </div>
+            );
+          })}
+        </div>
       </Setting>
       <Setting id="newMouse" name="Add a mouse" className="wide">
-      <div className="mouse-add">
-        <input type="text" aria-label="New name" data-testid="new-name" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
-        <input type="text" aria-label="New dpi" data-testid="new-dpi" placeholder="dpi" inputMode="numeric" value={dpi} onChange={(e) => setDpiText(e.target.value)} />
-        <Button
-          data-testid="add"
-          disabled={newDpi === null}
-          onClick={() => {
-            if (newDpi === null) return;
-            updateSettings((cur) => addMouse(cur, name, newDpi));
-            setName('');
-            setDpiText('');
-          }}
-        >
-          Add
-        </Button>
-      </div>
+        <div className="mouse-add">
+          <input type="text" aria-label="New name" data-testid="new-name" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
+          <input type="text" aria-label="New dpi" data-testid="new-dpi" placeholder="dpi" inputMode="numeric" value={dpi} onChange={(e) => setDpiText(e.target.value)} />
+          <Button
+            data-testid="add"
+            disabled={newDpi === null}
+            onClick={() => {
+              if (newDpi === null) return;
+              updateSettings((cur) => addMouse(cur, name, newDpi));
+              setName('');
+              setDpiText('');
+            }}
+          >
+            Add
+          </Button>
+        </div>
       </Setting>
     </div>
   );

@@ -28,6 +28,13 @@ describe('settings labels', () => {
     }
   });
 
+  it('the hints that were wrong or vague say what the setting does', () => {
+    expect(SETTING_HINTS.mice).toBe('The one you aim with sets your in-game sens by its dpi');
+    expect(SETTING_HINTS.crosshairColour).toBe('Colour of the lines and dot');
+    expect(SETTING_HINTS.sens).not.toBe('Your sens in the game');
+    for (const id of ['innerOpacity', 'dotOpacity', 'outlineOpacity'] as const) expect(SETTING_HINTS[id]).toMatch(/^How solid /);
+  });
+
   it('every hint is short, in sentence case, with no full stop at the end', () => {
     expect(SETTING_HINTS.start).toBe('How a run begins');
     for (const [id, h] of Object.entries(SETTING_HINTS)) {
@@ -35,6 +42,8 @@ describe('settings labels', () => {
       expect(h.length, h).toBeLessThanOrEqual(64);
       expect(labelCaseOk(h), h).toBe(true);
       expect(h, h).not.toMatch(/\.(?!\d)|!|\?|;/);
+      // descriptive, never an imperative
+      expect(h, h).not.toMatch(/^(Pick|Add|Lower|Listen|Turn|Choose|Set|Use|Click)\b/);
     }
   });
 });

@@ -6,7 +6,7 @@ import type { CrosshairSettings, Settings } from '../../../store';
 import { updateSettings } from '../../components/useSettings';
 import { NumberField } from '../NumberField';
 import type { SettingId } from '../labels';
-import { Setting } from '../Setting';
+import { hintId, Setting } from '../Setting';
 import { CROSSHAIR_SIZE_MAX, CROSSHAIR_SIZE_MIN, UNIT_MAX, UNIT_MIN } from '../bounds';
 import { parseBounded } from '../logic';
 
@@ -33,7 +33,7 @@ const PART_NAME: Record<Part, string> = { inner: 'Inner lines', dot: 'Dot', outl
 function Toggle({ c, part }: { c: CrosshairSettings; part: Part }) {
   return (
     <Setting id={part} name={PART_NAME[part]} as="label">
-      <input type="checkbox" aria-label={PART_NAME[part]} data-testid={`${part}-on`} checked={c[part].on} onChange={(e) => setField(part, 'on', e.target.checked)} />
+      <input type="checkbox" aria-label={PART_NAME[part]} aria-describedby={hintId(part)} data-testid={`${part}-on`} checked={c[part].on} onChange={(e) => setField(part, 'on', e.target.checked)} />
     </Setting>
   );
 }
@@ -48,7 +48,7 @@ export function CrosshairSection({ s }: { s: Settings }) {
     <div className="panel crosshair" data-testid="crosshair-panel">
       <div ref={preview} className="preview" data-testid="preview" />
       <Setting id="crosshairColour" name="Colour" as="label">
-        <input type="color" data-testid="color" value={/^#[0-9a-f]{6}$/i.test(c.color) ? c.color : '#98c379'} onChange={(e) => edit((x) => ({ ...x, color: e.target.value }))} />
+        <input type="color" aria-label="Colour" aria-describedby={hintId('crosshairColour')} data-testid="color" value={/^#[0-9a-f]{6}$/i.test(c.color) ? c.color : '#98c379'} onChange={(e) => edit((x) => ({ ...x, color: e.target.value }))} />
       </Setting>
       <Toggle c={c} part="inner" />
       <Num label="Length" setting="innerLength" testId="inner-length" value={c.inner.length} parse={size} onCommit={(n) => setField('inner', 'length', n)} />

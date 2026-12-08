@@ -4,7 +4,7 @@ import { GAMES, getGame } from '../../../sens';
 import type { Settings } from '../../../store';
 import { ButtonLink } from '../../components/Button';
 import { updateSettings } from '../../components/useSettings';
-import { Setting } from '../Setting';
+import { hintId, Setting } from '../Setting';
 import { CM360_MAX, CM360_MIN } from '../bounds';
 import { NumberField } from '../NumberField';
 import {
@@ -28,6 +28,8 @@ export function SensSection({ s }: { s: Settings }) {
     <div className="panel" data-testid="sens-panel">
       <Setting id="game" name="Game" as="label">
         <select
+          aria-label="Game"
+          aria-describedby={hintId('game')}
           data-testid="game"
           value={s.gameId ?? ''}
           onChange={(e) => updateSettings((cur) => selectGame(cur, e.target.value === '' ? null : e.target.value))}

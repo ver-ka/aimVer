@@ -7,7 +7,7 @@ import { Button } from '../../components/Button';
 import { PlayIcon } from '../../components/icons';
 import { getSettings, updateSettings } from '../../components/useSettings';
 import { HIT_SOUND_LABEL, SFX_LABEL } from '../labels';
-import { Setting } from '../Setting';
+import { hintId, Setting } from '../Setting';
 import { setVolume } from '../logic';
 
 const NAMES: readonly SfxName[] = ['hit', 'move', 'confirm', 'back'];
@@ -68,6 +68,8 @@ export function SoundSection({ s }: { s: Settings }) {
       <Setting id="volume" name="Volume" as="label">
         <input
           type="range"
+          aria-label="Volume"
+          aria-describedby={hintId('volume')}
           min={0}
           max={100}
           step={1}
@@ -85,6 +87,7 @@ export function SoundSection({ s }: { s: Settings }) {
         <input
           type="checkbox"
           aria-label="Mute"
+          aria-describedby={hintId('mute')}
           data-testid="mute"
           checked={s.sound.muted}
           onChange={(e) => {
@@ -94,7 +97,7 @@ export function SoundSection({ s }: { s: Settings }) {
         />
       </Setting>
       <Setting id="hitSound" name="Hit sound">
-        <div className="seg" role="group" aria-label="Hit sound" data-testid="hit">
+        <div className="seg" role="group" aria-label="Hit sound" aria-describedby={hintId('hitSound')} data-testid="hit">
           {HIT_SOUNDS.map((h) => (
             <button
               key={h}
@@ -109,7 +112,7 @@ export function SoundSection({ s }: { s: Settings }) {
         </div>
       </Setting>
       <Setting id="soundPreview" name="Preview">
-        <div className="btns">
+        <div className="btns" role="group" aria-label="Preview" aria-describedby={hintId('soundPreview')}>
           {NAMES.map((n) => (
             <Button key={n} icon={<PlayIcon size={14} />} data-testid={`sound-${n}`} onClick={() => void preview(n)}>
               {SFX_LABEL[n]}

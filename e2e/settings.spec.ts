@@ -523,3 +523,18 @@ test('a stored mouse named mouse shows as Mouse and is saved only when edited', 
   await name.blur();
   await expect.poll(async () => (JSON.parse((await page.evaluate((key) => localStorage.getItem(key), SETTINGS_KEY))!) as { mice: { name: string }[] }).mice[0].name).toBe('G Pro');
 });
+
+test('a setting\'s hint describes its control and stays out of its name', async ({ page }) => {
+  await page.goto('/settings?tab=sens');
+  await expect(page.getByTestId('game')).toHaveAccessibleName('Game');
+  await expect(page.getByTestId('game')).toHaveAccessibleDescription('Converts your sens to and from this game');
+  await expect(page.getByTestId('cm360')).toHaveAccessibleName('cm/360');
+  await page.goto('/settings?tab=sound');
+  await expect(page.getByTestId('volume')).toHaveAccessibleName('Volume');
+  await expect(page.getByTestId('volume')).toHaveAccessibleDescription('How loud the game is');
+  await page.goto('/settings?tab=crosshair');
+  await expect(page.getByTestId('color')).toHaveAccessibleName('Colour');
+  await expect(page.getByTestId('inner-on')).toHaveAccessibleDescription('The four lines around the centre');
+  await page.goto('/settings?tab=display');
+  await expect(page.getByRole('group', { name: 'Hit effect', exact: true })).toHaveAccessibleDescription('A flash when you hit a target');
+});
