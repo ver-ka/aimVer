@@ -115,7 +115,7 @@ test('profiles', async ({ page }) => {
   await shoot(page, 'profile-sections-failed');
   await page.evaluate(() => window.__aimverFake!.set({ failing: [], offline: true }));
   await open(page, '/u/demo');
-  await expect(page.getByTestId('profile').getByRole('button', { name: 'retry' })).toBeVisible();
+  await expect(page.getByTestId('profile').getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
   await shoot(page, 'profile-offline');
   await page.evaluate(() => window.__aimverFake!.set({ offline: false, delayMs: 60_000 }));
   await open(page, '/u/demo');

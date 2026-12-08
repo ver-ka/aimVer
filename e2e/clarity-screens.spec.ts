@@ -104,7 +104,11 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
   {
     name: 'result',
     path: '/',
-    ready: readyResult,
+    // a run is played under the countdown start
+    ready: async (page) => {
+      await withStart(page, 'countdown');
+      await readyResult(page);
+    },
     selector: 'html',
   },
   {
@@ -176,32 +180,31 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
   { name: 'custom-list', path: '/custom', ready: readyCustomList, selector: 'html' },
   { name: 'custom-editor', path: '/custom', ready: readyEditor, selector: 'html' },
   {
-    // last: it plays under the first shot start
+    // played under the first shot start
     name: 'playlist-result',
     path: '/',
     ready: readyPlaylistResult,
     selector: 'html',
   },
-  // after the plays: their seeded history would change what a result shows as its previous best
+  // a seeded history
   { name: 'history-drill', path: '/history', ready: (page) => readyHistory(page, 'Gridshot'), selector: 'html' },
   { name: 'history-custom', path: '/history', ready: (page) => readyHistory(page, 'Custom'), selector: 'html' },
-  // the boards' world over the fake (last: it replaces the state an earlier screen stored); seasons last of all, its clock in 2027
+  // the boards' world over the fake; seasons with its clock in 2027
   { name: 'board', path: '/leaderboards/gridshot/30', ready: readyBoard, selector: 'html' },
   { name: 'profile', path: '/u/demo', ready: readyProfile, selector: 'html' },
   { name: 'seasons', path: '/leaderboards/seasons', ready: readySeasons, selector: 'html' },
 ];
 
+// One test per theme and screen, each from a fresh page.
 for (const t of SHEET_THEMES) {
-  test(`sheet in ${t.theme}`, async ({ page }) => {
-    // every screen of the pass in one test
-    test.setTimeout(180_000);
-    await withoutDevIndicator(page);
-    await withTheme(page, t);
-    fs.mkdirSync(path.join(DIR!, t.theme), { recursive: true });
-    for (const s of CLARITY_SCREENS) {
+  for (const s of CLARITY_SCREENS) {
+    test(`sheet: ${s.name} in ${t.theme}`, async ({ page }) => {
+      await withoutDevIndicator(page);
+      await withTheme(page, t);
+      fs.mkdirSync(path.join(DIR!, t.theme), { recursive: true });
       await page.goto(s.path);
       await s.ready(page);
       await page.locator(s.selector).first().screenshot({ path: path.join(DIR!, t.theme, `${s.name}.png`) });
-    }
-  });
+    });
+  }
 }

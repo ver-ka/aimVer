@@ -2,7 +2,8 @@
 
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import { socialLink, socialText, type Platform, type Socials as SocialsData } from '../../../account/socials';
-import { CopyIcon } from '../../components/icons';
+import { IconButton } from '../../components/Button';
+import { CheckIcon, CopyIcon, CrossIcon } from '../../components/icons';
 import { PLATFORM_LABEL } from '../../copy';
 import { SocialGlyph } from './icons';
 
@@ -10,43 +11,63 @@ import { SocialGlyph } from './icons';
 const COPIED_MS = 1500;
 
 const SAID = { copied: 'Copied', failed: 'Failed' } as const;
+type Said = keyof typeof SAID | null;
 
-/**
- * A button that puts `text()` on the clipboard and reads `Copied` (or `Failed`) for 1.5 s. `name`,
- * when given, is its accessible name while it reads `label`; `icon` sits before the words.
- */
-export function CopyButton({ label, name, icon, text, className }: { label: ReactNode; name?: string; icon?: ReactNode; text: () => string; className?: string }): ReactElement {
-  const [said, setSaid] = useState<keyof typeof SAID | null>(null);
+/** What a copy said (`copied` or `failed`, for 1.5 s, else null) and the copy itself. */
+function useCopy(text: () => string): [Said, () => void] {
+  const [said, setSaid] = useState<Said>(null);
   useEffect(() => {
     if (said === null) return;
     const t = setTimeout(() => setSaid(null), COPIED_MS);
     return () => clearTimeout(t);
   }, [said]);
+  const copy = () => {
+    // No clipboard outside a secure context (a plain http address other than localhost).
+    if (!navigator.clipboard) {
+      setSaid('failed');
+      return;
+    }
+    navigator.clipboard.writeText(text()).then(
+      () => setSaid('copied'),
+      () => setSaid('failed'),
+    );
+  };
+  return [said, copy];
+}
+
+/** The feedback, announced as it appears. */
+function Status({ said }: { said: Said }): ReactElement {
   return (
-    <button
-      type="button"
-      className={className ?? 'btn'}
-      aria-label={said === null ? name : undefined}
-      data-tip={name}
-      onClick={() => {
-        // No clipboard outside a secure context (a plain http address other than localhost).
-        if (!navigator.clipboard) {
-          setSaid('failed');
-          return;
-        }
-        navigator.clipboard.writeText(text()).then(
-          () => setSaid('copied'),
-          () => setSaid('failed'),
-        );
-      }}
-    >
+    <span className="sr-only" role="status">
+      {said === null ? '' : SAID[said]}
+    </span>
+  );
+}
+
+/** A text button that puts `text()` on the clipboard and reads `Copied` (or `Failed`) for 1.5 s; `icon` sits before the words. */
+export function CopyButton({ label, icon, text, className }: { label: string; icon?: ReactNode; text: () => string; className?: string }): ReactElement {
+  const [said, copy] = useCopy(text);
+  return (
+    <button type="button" className={className ?? 'btn'} onClick={copy}>
       {icon}
       {said === null ? label : SAID[said]}
-      {/* The feedback is announced as it appears; the button keeps its own name. */}
-      <span className="sr-only" role="status">
-        {said === null ? '' : SAID[said]}
-      </span>
+      <Status said={said} />
     </button>
+  );
+}
+
+/**
+ * The shared icon button for a copy: named `label`, then `Copied` (a check) or `Failed` (a cross) for
+ * 1.5 s in its name and tooltip; it keeps its square, no word in it.
+ */
+function CopyIconButton({ label, text }: { label: string; text: () => string }): ReactElement {
+  const [said, copy] = useCopy(text);
+  const icon = said === 'copied' ? <CheckIcon size={14} /> : said === 'failed' ? <CrossIcon size={14} /> : <CopyIcon size={14} />;
+  return (
+    <>
+      <IconButton label={said === null ? label : SAID[said]} icon={icon} onClick={copy} />
+      <Status said={said} />
+    </>
   );
 }
 
@@ -90,7 +111,7 @@ export function Socials({ socials }: { socials: SocialsData }): ReactElement | n
           <span className="pf-discordname" data-player="">
             {socialText('discord', discord)}
           </span>
-          <CopyButton label={<CopyIcon size={14} />} name="Copy Discord" text={() => discord} className="btn-icon" />
+          <CopyIconButton label="Copy Discord" text={() => discord} />
         </span>
       )}
     </div>

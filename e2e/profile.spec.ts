@@ -209,8 +209,8 @@ test.describe('profile', () => {
     await expect(page.getByTestId('profile-handle')).toHaveAttribute('data-player', '');
     await expect(page.getByTestId('profile-bio')).toHaveAttribute('data-player', '');
     // Another's profile: no copy link, no edit.
-    await expect(profile(page).getByRole('button', { name: 'Copy link' })).toHaveCount(0);
-    await expect(profile(page).getByRole('link', { name: 'Edit' })).toHaveCount(0);
+    await expect(profile(page).getByRole('button', { name: 'Copy link', exact: true })).toHaveCount(0);
+    await expect(profile(page).getByRole('link', { name: 'Edit', exact: true })).toHaveCount(0);
   });
 
   test('a player\'s own text shows exactly as typed, capitals and all, and the strict guard passes', async ({ page }) => {
@@ -309,7 +309,7 @@ test.describe('profile', () => {
     await expect(page.getByTestId('profile-progress')).toHaveCount(0);
     await expect(page.getByTestId('profile-setup')).toHaveCount(0);
     await expect(page.getByTestId('profile-socials')).toHaveCount(0);
-    await expect(profile(page).getByRole('button', { name: 'Retry' })).toHaveCount(0);
+    await expect(profile(page).getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0);
     await noSentences(page, 'profile', [], { strict: true });
 
     await open(page, 'quiet');
@@ -654,9 +654,23 @@ test.describe('profile', () => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await useFake(page, fixture());
     await open(page, 'demo');
-    await page.getByTestId('social-discord').getByRole('button', { name: 'Copy Discord', exact: true }).click();
-    await expect(page.getByTestId('social-discord').getByRole('button', { name: 'Copied' })).toBeVisible();
+    const discord = page.getByTestId('social-discord');
+    const copy = discord.getByRole('button', { name: 'Copy Discord', exact: true });
+    const before = (await copy.boundingBox())!;
+    const row = (await discord.boundingBox())!;
+    await copy.click();
+    // The feedback is the icon button's name, tooltip and icon: no word spills out of its square.
+    const copied = discord.getByRole('button', { name: 'Copied', exact: true });
+    await expect(copied).toBeVisible();
+    await expect(copied).toHaveAttribute('data-tip', 'Copied');
+    await expect(copied).toHaveText('');
+    const after = (await copied.boundingBox())!;
+    expect([after.width, after.height]).toEqual([before.width, before.height]);
+    expect((await discord.boundingBox())!.width).toBe(row.width);
+    await expect(discord.getByRole('status')).toHaveText('Copied');
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('demo.aim');
+    // back to the copy icon after a moment
+    await expect(copy).toBeVisible({ timeout: 3000 });
   });
 
   test('offline', async ({ page }) => {
@@ -665,7 +679,7 @@ test.describe('profile', () => {
     await expect(profile(page).getByRole('heading')).toHaveText('Offline');
     const retry = profile(page).getByRole('button', { name: 'Retry', exact: true });
     await expect(retry).toBeVisible();
-    await noSentences(page, 'profile');
+    await noSentences(page, 'profile', [], { strict: true });
     await page.evaluate(() => window.__aimverFake!.set({ offline: false }));
     await retry.click();
     await expect(page.getByTestId('profile-handle')).toHaveText('demo');
@@ -725,6 +739,42 @@ test.describe('profile', () => {
     await expect(page.getByTestId('heatmap-day').first()).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
   });
+
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+    [360, 780],
+  ] as const) {
+    test(`at ${width} the progress drill tabs and lengths are whole and visible, none scrolled out of sight`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await useFake(page, fixture());
+      await open(page, 'demo');
+      await expect(page.getByTestId('profile-progress').getByRole('tab')).toHaveCount(5);
+      const read = await page.getByTestId('profile-progress').evaluate((sec) => {
+        const box = (e: Element) => {
+          const r = e.getBoundingClientRect();
+          return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+        };
+        return {
+          card: box(sec),
+          groups: [...sec.querySelectorAll('[role=tablist], .seg')].map((g) => ({
+            clipped: g.scrollWidth > g.clientWidth + 1,
+            box: box(g),
+            options: [...g.querySelectorAll('button')].map((b) => ({ text: b.textContent, lines: b.getClientRects().length, wraps: b.scrollWidth > b.clientWidth + 1, ...box(b) })),
+          })),
+        };
+      });
+      expect(read.groups).toHaveLength(2);
+      for (const g of read.groups) {
+        expect(g.clipped, 'a group scrolls inside itself').toBe(false);
+        for (const o of g.options) {
+          expect(o.wraps, `${o.text} is cut`).toBe(false);
+          expect(o.left >= g.box.left - 0.5 && o.right <= g.box.right + 0.5, `${o.text} is outside its group`).toBe(true);
+          expect(o.left >= read.card.left && o.right <= read.card.right, `${o.text} is outside the card`).toBe(true);
+        }
+      }
+    });
+  }
 });
 
 // Screenshots of the profile for review, not assertions: skipped unless SCREENS names the directory

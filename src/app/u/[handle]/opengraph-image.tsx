@@ -5,7 +5,6 @@ import type { ReactElement } from 'react';
 import { COUNTRY_CODES } from '../../../account/countries';
 import { normaliseHandle } from '../../../account/handle';
 import { loadOgData } from '../../../server/og';
-import { DRILL_IDS } from '../../../sim';
 import { theme } from '../../../theme';
 import { ogModel, type OgModel } from '../og';
 import { drillColour, rankColour, splitFigure } from '../../og/parts';
@@ -74,11 +73,6 @@ const LABEL = '#7f848e';
 /** One Dark with the podium's silver, which `theme` lacks: One Dark Pro's light grey. */
 const PODIUM_PALETTE = { ...theme, silver: '#c8ccd4' };
 
-/** A cell's drill colour, from its label (`gridshot 30 s`). */
-function drillColor(label: string): string {
-  const d = DRILL_IDS.find((x) => label.startsWith(`${x} `));
-  return d === undefined ? theme.line : drillColour(d, theme);
-}
 
 /** `#2` in silver, `#12` plain. */
 function rankColor(rank: string): string {
@@ -135,7 +129,7 @@ function Card({ m, flag }: { m: OgModel; flag: string | null }): ReactElement {
                 padding: '16px 22px 20px',
                 background: theme.bg2,
                 borderRadius: 14,
-                borderTop: `5px solid ${drillColor(c.label)}`,
+                borderTop: `5px solid ${drillColour(c.drill, theme)}`,
               }}
             >
               <span style={{ color: LABEL, fontSize: 22 }}>{c.label}</span>

@@ -4,8 +4,9 @@ import { COUNTRY_CODES } from '../../account/countries';
 import { HANDLE_RE, normaliseHandle } from '../../account/handle';
 import { formatScore } from '../../game/setup';
 import type { OgData } from '../../server/og';
+import type { DrillId } from '../../sim';
+import { boardName } from '../leaderboards/logic';
 import { formatCm360 } from '../settings/logic';
-import { boardLabel } from './logic';
 
 // The share card's text and the profile's share tags, from the profile's public data. Pure (the
 // reads are passed in); the image (opengraph-image.tsx) lays the card out.
@@ -18,17 +19,18 @@ export interface OgModel {
   /** A code with a flag in `public/flags`, or null. */
   country: string | null;
   cm360: string | null;
-  cells: { label: string; figure: string; rank: string }[];
+  /** `drill` colours the cell; `label` is the board as the pages name it. */
+  cells: { drill: DrillId; label: string; figure: string; rank: string }[];
   /** A banner drawn in code, or null: a custom upload is never drawn here (no third-party image decoding on the server). */
   banner: ArtBannerId | null;
 }
 
-/** The four best-ranked boards, lowest rank first (equal ranks in the order given); label `gridshot 30 s`, figure by formatScore, rank `#12`. */
+/** The four best-ranked boards, lowest rank first (equal ranks in the order given); label `Gridshot 30 s`, figure by formatScore, rank `#12`. */
 export function ogModel(d: OgData): OgModel {
   const cells = [...d.bests]
     .sort((a, b) => a.rank - b.rank)
     .slice(0, CELLS_MAX)
-    .map((b) => ({ label: boardLabel(b.board), figure: formatScore(b.board.drill, b.score), rank: `#${b.rank}` }));
+    .map((b) => ({ drill: b.board.drill, label: boardName(b.board), figure: formatScore(b.board.drill, b.score), rank: `#${b.rank}` }));
   return {
     handle: d.handle,
     country: d.country !== null && COUNTRY_CODES.includes(d.country) ? d.country : null,

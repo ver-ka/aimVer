@@ -1107,7 +1107,8 @@ test.describe('screens', () => {
     await expect(page.getByTestId('lb-pinned')).toBeVisible();
     await shoot(page, 'past-end-pinned');
     await page.goto('/leaderboards/gridshot/45');
-    await expect(boards(page).getByRole('heading', { level: 1 })).toHaveText('Not found');
+    // outside the prerendered boards: the site's 404 page
+    await expect(page.getByTestId('not-found').getByRole('heading', { level: 1 })).toHaveText('Not found');
     await shoot(page, 'not-found');
     await page.evaluate(() => window.__aimverFake!.set({ failing: ['boardRank'] }));
     await page.goto('/leaderboards/gridshot/30');

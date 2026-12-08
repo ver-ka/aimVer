@@ -4,7 +4,7 @@ import { BOARDS, type Board } from '../../account/boards';
 import { getGame, sensFromCm360, formatSens } from '../../sens';
 import { CLUSTERS_CAP_MS } from '../../sim';
 import type { RecentRow } from '../../account/backend';
-import { bestPlacement, bestsGrid, boardLabel, firstBoard, heatmapCells, heatmapMonths, heatmapSince, playedLabel, profileSeasons, setupRows } from './logic';
+import { bestPlacement, bestsGrid, firstBoard, heatmapCells, heatmapMonths, heatmapSince, playedLabel, profileSeasons, setupRows } from './logic';
 
 // 2026-12-04 is a Friday.
 const FRIDAY = new Date('2026-12-04T15:30:00.000Z');
@@ -162,11 +162,6 @@ describe('header and readout labels', () => {
     expect(playedLabel(1_107_400)).toBe('0:18:27');
     expect(playedLabel(43_449_000)).toBe('12:04:09');
     expect(playedLabel(Number.NaN)).toBe('0:00:00');
-  });
-
-  it('names a board', () => {
-    expect(boardLabel({ drill: 'gridshot', durationMs: 30000 })).toBe('gridshot 30 s');
-    expect(boardLabel({ drill: 'clusters', durationMs: CLUSTERS_CAP_MS })).toBe('clusters 150 kills');
   });
 
   it('picks the best placement: lowest rank, then the bigger board', () => {

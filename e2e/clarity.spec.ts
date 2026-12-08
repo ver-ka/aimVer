@@ -79,7 +79,11 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
   {
     name: 'result',
     path: '/',
-    ready: readyResult,
+    // a run is played under the countdown start
+    ready: async (page) => {
+      await withStart(page, 'countdown');
+      await readyResult(page);
+    },
     selector: '[data-testid=result]',
   },
   {
@@ -151,25 +155,24 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
   { name: 'custom-list', path: '/custom', ready: readyCustomList, selector: 'main.page' },
   { name: 'custom-editor', path: '/custom', ready: readyEditor, selector: 'main.page' },
   {
-    // last: it plays under the first shot start
+    // played under the first shot start
     name: 'playlist-result',
     path: '/',
     ready: readyPlaylistResult,
     selector: '[data-testid=result]',
   },
-  // the boards' world over the fake (last: it replaces the state an earlier screen stored); seasons last of all, its clock in 2027
+  // the boards' world over the fake; seasons with its clock in 2027
   { name: 'board', path: '/leaderboards/gridshot/30', ready: readyBoard, selector: 'main.page' },
   { name: 'profile', path: '/u/demo', ready: readyProfile, selector: 'main.page' },
   { name: 'seasons', path: '/leaderboards/seasons', ready: readySeasons, selector: 'main.page' },
 ];
 
+// One test per theme and screen, each from a fresh page: a failure names its screen, and the list can grow.
 for (const t of THEMES) {
-  test(`contrast under ${t.theme}`, async ({ page }) => {
-    // every screen of the pass in one test, the boards' 100 rows among them
-    test.setTimeout(120_000);
-    await withoutDevIndicator(page);
-    await withTheme(page, t);
-    for (const s of CLARITY_SCREENS) {
+  for (const s of CLARITY_SCREENS) {
+    test(`contrast of ${s.name} under ${t.theme}`, async ({ page }) => {
+      await withoutDevIndicator(page);
+      await withTheme(page, t);
       await page.goto(s.path);
       await s.ready(page);
       const reads = await textContrasts(page, s.selector);
@@ -177,8 +180,8 @@ for (const t of THEMES) {
       for (const r of reads) expect(r.ratio, `${s.name} ${t.theme}: ${r.text}`).toBeGreaterThanOrEqual(4.5);
       // Icons are graphics: 3 or more (WCAG 1.4.11).
       for (const r of await iconContrasts(page, s.selector)) expect(r.ratio, `${s.name} ${t.theme}: icon ${r.label}`).toBeGreaterThanOrEqual(3);
-    }
-  });
+    });
+  }
 }
 
 test('iconContrasts reads an icon against the fill behind it', async ({ page }) => {

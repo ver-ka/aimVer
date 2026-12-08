@@ -5,7 +5,7 @@ import { BOARDS } from '../src/account/boards';
 import { FIXTURE_NOW, fixtureState } from '../src/account/fake/fixtures';
 import { PROVIDER_USERS, counted, ranked, type FakeRun } from '../src/account/fake/state';
 import { boardHref } from '../src/app/leaderboards/logic';
-import { boardLabel } from '../src/app/u/logic';
+import { boardName } from '../src/app/leaderboards/logic';
 import { fmtCm, inGameSens, roundCm, sessionRecord, type FinderEstimate } from '../src/finder';
 import { BUILTIN_PRESETS } from '../src/preset';
 import { CLUSTERS_CAP_MS, DRILL_IDS, clustersScore, resolveParams, type RunConfig } from '../src/sim';
@@ -191,7 +191,7 @@ test('the best three placements, podium coloured, each linking its board', async
   const places = page.getByTestId('week-place');
   await expect(places).toHaveCount(3);
   for (const [i, p] of mine.entries()) {
-    await expect(places.nth(i)).toHaveText(`#${p.rank} ${boardLabel(p.board).replace(/^./, (c) => c.toUpperCase())}`);
+    await expect(places.nth(i)).toHaveText(`#${p.rank} ${boardName(p.board)}`);
     await expect(places.nth(i)).toHaveAttribute('href', boardHref(p.board, 'all'));
     const b = places.nth(i).locator('b');
     if (p.rank <= 3) await expect(b).toHaveClass(`rk-${p.rank}`);

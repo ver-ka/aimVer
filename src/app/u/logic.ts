@@ -5,7 +5,6 @@ import type { FinderCard, SetupCard } from '../../account/profile';
 import { historyWord } from '../../finder/view';
 import { formatSens, getGame, sensFromCm360 } from '../../sens';
 import type { DrillId } from '../../sim';
-import { runLabel } from '../play/result/stats';
 import { formatCm360, mouseLabel } from '../settings/logic';
 import { boardName, monthName, seasonName } from '../leaderboards/logic';
 
@@ -134,10 +133,6 @@ export function playedLabel(ms: number): string {
 }
 
 
-/** A board as the share card's label: `gridshot 30 s`, `clusters 150 kills` (the page shows boardName). */
-export function boardLabel(b: Board): string {
-  return `${b.drill} ${runLabel(b.drill, b.durationMs)}`;
-}
 
 /** The player's best all-time placement: the lowest rank, then the most players on the board, then the first listed; null unranked. */
 export function bestPlacement(rows: readonly BestRow[]): BestRow | null {

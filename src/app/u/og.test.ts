@@ -26,21 +26,21 @@ describe('ogModel', () => {
   it('keeps the four best-ranked boards, lowest rank first', () => {
     const m = ogModel(data());
     expect(m.cells).toEqual([
-      { label: 'flicks 15 s', figure: '4.12 bits/s', rank: '#1' },
-      { label: 'gridshot 30 s', figure: '41250', rank: '#3' },
-      { label: 'clusters 150 kills', figure: '18230', rank: '#7' },
-      { label: 'gridshot 60 s', figure: '79800', rank: '#12' },
+      { drill: 'flicks', label: 'Flicks 15 s', figure: '4.12 bits/s', rank: '#1' },
+      { drill: 'gridshot', label: 'Gridshot 30 s', figure: '41250', rank: '#3' },
+      { drill: 'clusters', label: 'Clusters 150 kills', figure: '18230', rank: '#7' },
+      { drill: 'gridshot', label: 'Gridshot 60 s', figure: '79800', rank: '#12' },
     ]);
   });
 
   it('equal ranks keep the boards in their listed order', () => {
     const m = ogModel(data({ bests: [{ board: grid30, score: 100, rank: 2 }, { board: tracking30, score: 50.04, rank: 2 }] }));
-    expect(m.cells.map((c) => c.label)).toEqual(['gridshot 30 s', 'tracking 30 s']);
+    expect(m.cells.map((c) => c.label)).toEqual(['Gridshot 30 s', 'Tracking 30 s']);
     expect(m.cells[1].figure).toBe('50.0%');
   });
 
   it('fewer bests give fewer cells, none give none', () => {
-    expect(ogModel(data({ bests: [{ board: grid30, score: 300, rank: 1 }] })).cells).toEqual([{ label: 'gridshot 30 s', figure: '300', rank: '#1' }]);
+    expect(ogModel(data({ bests: [{ board: grid30, score: 300, rank: 1 }] })).cells).toEqual([{ drill: 'gridshot', label: 'Gridshot 30 s', figure: '300', rank: '#1' }]);
     expect(ogModel(data({ bests: [] })).cells).toEqual([]);
   });
 

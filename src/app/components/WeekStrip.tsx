@@ -26,7 +26,7 @@ function Num({ label, value, none, testId, className }: { label: string; value: 
   );
 }
 
-/** A board as boardLabel gives it, `gridshot 30 s`, the length kept whole where a narrow column wraps it. */
+/** A board as boardName gives it, `Gridshot 30 s`, the length kept whole where a narrow column wraps it. */
 function placeLabel(b: Board): string {
   return `${drillName(b.drill)} ${runLabel(b.drill, b.durationMs).replace(' ', '\u00a0')}`;
 }

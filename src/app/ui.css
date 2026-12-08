@@ -1032,7 +1032,9 @@ a.pf-score:hover { color: var(--blue); }
   .pf-btable tbody tr { height: 58px; }
   .pf-score { font-size: 17px; }
   .pf-heatin { min-width: 580px; }
-  .pf-graphbar .tabs { flex-wrap: nowrap; justify-content: flex-start; width: 100%; overflow-x: auto; scrollbar-width: none; }
+  /* every drill in sight: the tabs wrap to a second line rather than scroll */
+  .pf-graphbar .tabs { flex-wrap: wrap; justify-content: flex-start; width: 100%; }
+  .pf-graphbar .tabs button { padding: 3px 8px; }
   .pf-graphbar .seg { margin-left: 0; }
   .pf-graph { height: 200px; }
   .pf-table { font-size: 13px; }
