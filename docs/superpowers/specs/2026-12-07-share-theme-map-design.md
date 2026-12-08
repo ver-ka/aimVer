@@ -199,6 +199,14 @@ Updated because they pinned the old behaviour: `src/app/palettes.test.ts` ("the 
 - Under a dark sky over a light page theme the HUD stays light-on-dark by design (call 7); the result and playlist result are the screens that take the theme.
 - `npm run e2e` is sensitive to machine load: 5 s first-load waits fail on a loaded machine and pass on a rerun.
 
+### Final review fixes
+
+- History shows share alone, never the board line: the saved rank is the one from the day the run was sent and can be stale, so `ResultNumbers` renders the share control without the board text when it has none.
+- Keys with focus on the share control, open or closed, no longer reach the play page (the guard is the `.share-wrap` container, not only the open state). After Escape closes the menu with focus on the icon, R and Escape do nothing until focus moves; Enter and Space press the icon.
+- A copy that lands after the menu closed shows no `copied` and sets no timer.
+- The menu is named `share` (`aria-label`), a lowercase label; the message is never a label.
+- Left as is: the start overlay before the arena draws under a light page theme, Space on the X item, the other review minors.
+
 ### The owner's check (item 5 of "How success is judged")
 
 On the test site:
