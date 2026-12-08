@@ -329,9 +329,18 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .rv-bestrow { display: flex; align-items: baseline; gap: 12px; margin-top: 2px; }
 .rv-best b { font-size: 20px; font-weight: 500; color: var(--fg); }
 .rv-diff { font-size: 15px; color: var(--dim); }
-/* `share` after the board's rank on a verified new best (ShareButton.tsx): a text button on the line's baseline */
-.rv-share { margin-left: 12px; font: inherit; font-size: 14px; line-height: 1.2; color: var(--blue); background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 2px 12px; cursor: pointer; }
-.rv-share:hover { border-color: var(--dim); }
+/* the share icon after the board's rank (ShareMenu.tsx): the theme's blue; its menu is a small `.theme-pop`, opening toward the side with room */
+.share-wrap { position: relative; display: inline-block; margin-left: 8px; vertical-align: middle; }
+.share-btn { color: var(--blue); }
+.share-btn:hover, .share-btn[aria-expanded='true'] { color: var(--blue); }
+.share-pop { position: absolute; z-index: 10; display: grid; gap: 2px; width: max-content; min-width: 140px; padding: 6px; background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; }
+.share-pop.down { top: calc(100% + 6px); }
+.share-pop.up { bottom: calc(100% + 6px); }
+.share-pop.start { left: 0; }
+.share-pop.end { right: 0; }
+.share-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; font: inherit; font-size: 14px; line-height: 1.2; text-align: left; text-decoration: none; color: var(--fg); background: transparent; border: 0; border-radius: 6px; cursor: pointer; }
+.share-item:hover, .share-item:focus-visible { color: var(--hi); background: var(--bg3); }
+.share-item .pf-glyph { flex: none; color: var(--dim); }
 .rv-up { color: var(--green); }
 .rv-down { color: var(--red); }
 .rv-graph { position: relative; min-width: 0; height: 100%; }

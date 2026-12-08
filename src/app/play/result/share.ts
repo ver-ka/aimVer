@@ -4,8 +4,7 @@ import { formatScore } from '../../../game/setup';
 import type { DrillId } from '../../../sim';
 import { lengthLabel } from './stats';
 
-// The result's `share`: on a verified new all-time best, the run page's link, through the system share
-// sheet where there is one, else copied. Pure but for the navigator it is handed.
+// The result's `share` menu: the message, the X link and the share actions. Pure but for the navigator it is handed.
 
 /** How long the label reads `copied`. */
 export const COPIED_MS = 2000;
@@ -77,24 +76,4 @@ export async function systemShare(message: string, url: string, nav: ShareNav): 
   } catch (e) {
     return e instanceof Error && e.name === 'AbortError' ? 'done' : 'failed';
   }
-}
-
-/**
- * The system share sheet when the navigator has one, else the clipboard. `none` when the sheet is
- * dismissed or refuses, the clipboard refuses, or there is neither; never rejects.
- */
-export async function shareRun(url: string, nav: ShareNav): Promise<'shared' | 'copied' | 'none'> {
-  try {
-    if (typeof nav.share === 'function') {
-      await nav.share({ url });
-      return 'shared';
-    }
-    if (nav.clipboard && typeof nav.clipboard.writeText === 'function') {
-      await nav.clipboard.writeText(url);
-      return 'copied';
-    }
-  } catch {
-    // Dismissed (AbortError) or refused: nothing happened.
-  }
-  return 'none';
 }

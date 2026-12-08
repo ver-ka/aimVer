@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
+import { shareLine, shareMessage, type ShareRun } from '../src/app/play/result/share';
 import { PROVIDER_USERS, type FakeRun } from '../src/account/fake/state';
 import { resolveParams, type RunConfig } from '../src/sim';
 import { DEFAULT_SETTINGS, SETTINGS_KEY, type RunSummary } from '../src/store';
@@ -172,70 +173,207 @@ test.describe('signed in', () => {
     expect(runs[0].logPath).not.toBeNull();
   });
 
-  test("a first ranked run: share on the new best copies the run's link", async ({ page, context }) => {
-    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-    // No system share sheet: the link is copied.
-    await page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'share', { value: undefined, configurable: true }));
-    await storeSettings(page);
-    await useFake(page, signedIn('player'));
-    await playRanked(page);
-    await expect(page.getByTestId('result-board')).toHaveText('#1', { timeout: 15000 });
-    const share = page.getByTestId('result-share');
-    await expect(share).toHaveText('share');
-    // The result wears the page's theme: the button's ink is that theme's blue.
-    for (const t of THEMES) {
-      await page.evaluate(
-        ([mode, theme]) => {
-          const html = document.documentElement;
-          if (mode === 'light') html.setAttribute('data-mode', 'light');
-          else html.removeAttribute('data-mode');
-          if (theme === null) html.removeAttribute('data-theme');
-          else html.setAttribute('data-theme', theme);
-        },
-        [t.mode, themeAttr(t.theme)] as const,
-      );
-      const [read] = await textContrasts(page, '[data-testid="result-share"]');
-      expect(read.ratio, t.theme).toBeGreaterThanOrEqual(4.5);
-      expect(await share.evaluate((e) => getComputedStyle(e).color), t.theme).toBe(hexRgb(declaredToken(t.theme, '--blue')));
-    }
-    await share.click();
-    await expect(share).toHaveText('copied');
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await runUrl(page));
-    // Auto-waits for the label to revert (the button's own timer decides when).
-    await expect(share).toHaveText('share', { timeout: 5000 });
-  });
-
-  test('share uses the system share sheet where there is one', async ({ page }) => {
-    await page.addInitScript(() => {
-      const shared: unknown[] = [];
-      Object.defineProperty(window, '__shared', { value: shared });
-      Object.defineProperty(Navigator.prototype, 'share', {
-        configurable: true,
-        value: (d: unknown) => {
-          shared.push(d);
-          return Promise.resolve();
-        },
+  test.describe('share menu', () => {
+    // Signed in with 15 s runs and no share sheet on the device (a test that wants one adds its own before playing).
+    test.beforeEach(async ({ page, context }) => {
+      await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+      await page.addInitScript(() => {
+        const calls: unknown[] = [];
+        Object.defineProperty(window, '__shared', { value: calls });
+        Object.defineProperty(Navigator.prototype, 'share', { configurable: true, value: undefined });
       });
+      await storeSettings(page);
+      await useFake(page, signedIn('player'));
     });
-    await storeSettings(page);
-    await useFake(page, signedIn('player'));
-    await playRanked(page);
-    await expect(page.getByTestId('result-board')).toHaveText('#1', { timeout: 15000 });
-    const share = page.getByTestId('result-share');
-    await share.click();
-    await expect.poll(() => page.evaluate(() => (window as unknown as { __shared: unknown[] }).__shared)).toEqual([{ url: await runUrl(page) }]);
-    await expect(share).toHaveText('share');
+
+    /** A verified first run on the result. */
+    async function playShared(page: Page): Promise<void> {
+      await playRanked(page);
+      await expect(page.getByTestId('result-board')).toHaveText('#1', { timeout: 15000 });
+    }
+
+    /** What the result's menu shares for this run, as the page builds it. */
+    async function sharedRun(page: Page): Promise<ShareRun> {
+      const [run] = (await fakeState(page)).runs;
+      return { drill: run.summary.drill, durationMs: run.summary.durationMs, score: run.summary.score, handle: null };
+    }
+
+    const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
+
+    test('share is an icon that opens a menu', async ({ page }) => {
+      await playShared(page);
+      const share = page.getByTestId('result-share');
+      await expect(share).toHaveText('');
+      await expect(share).toHaveAttribute('aria-label', 'share');
+      await expect(share).toHaveAttribute('aria-expanded', 'false');
+      await expect(page.getByRole('menu')).toHaveCount(0);
+      // The icon is the theme's blue under each theme, and the menu's labels read on its panel.
+      await share.click();
+      await expect(share).toHaveAttribute('aria-expanded', 'true');
+      await expect(page.getByRole('menuitem')).toHaveText(['X', 'Discord', 'copy link']);
+      await expect(page.getByTestId('share-more')).toHaveCount(0);
+      await noSentences(page);
+      for (const t of THEMES) {
+        await page.evaluate(
+          ([mode, theme]) => {
+            const html = document.documentElement;
+            if (mode === 'light') html.setAttribute('data-mode', 'light');
+            else html.removeAttribute('data-mode');
+            if (theme === null) html.removeAttribute('data-theme');
+            else html.setAttribute('data-theme', theme);
+          },
+          [t.mode, themeAttr(t.theme)] as const,
+        );
+        for (const read of await textContrasts(page, '[data-testid="share-menu"]')) expect(read.ratio, `${t.theme} ${read.text}`).toBeGreaterThanOrEqual(4.5);
+        expect(await share.evaluate((e) => getComputedStyle(e).color), t.theme).toBe(hexRgb(declaredToken(t.theme, '--blue')));
+      }
+      // The message and the link are nowhere in the page but the X item's target.
+      const run = await sharedRun(page);
+      const text = await page.getByTestId('result').innerText();
+      const link = await runUrl(page);
+      expect(text).not.toContain(shareMessage(run));
+      expect(text).not.toContain(link);
+      const rest = await page.getByTestId('result').evaluate((root) => {
+        const copy = root.cloneNode(true) as HTMLElement;
+        copy.querySelector('[data-testid="share-x"]')?.removeAttribute('href');
+        return copy.outerHTML;
+      });
+      expect(rest).not.toContain('aimVer');
+      expect(rest).not.toContain(link);
+    });
+
+    test('X carries the message and the run link, in a new tab', async ({ page }) => {
+      await playShared(page);
+      await page.getByTestId('result-share').click();
+      const x = page.getByTestId('share-x');
+      const url = new URL((await x.getAttribute('href'))!);
+      expect(url.origin + url.pathname).toBe('https://x.com/intent/tweet');
+      expect(url.searchParams.get('text')).toBe(shareMessage(await sharedRun(page)));
+      expect(url.searchParams.get('url')).toBe(await runUrl(page));
+      await expect(x).toHaveAttribute('target', '_blank');
+      expect(await x.getAttribute('rel')).toContain('noopener');
+    });
+
+    test('Discord copies the line, then the menu closes and the icon has focus', async ({ page }) => {
+      await playShared(page);
+      const share = page.getByTestId('result-share');
+      await share.click();
+      await page.getByTestId('share-discord').click();
+      await expect(page.getByTestId('share-discord')).toHaveText('copied');
+      await expect(page.getByRole('menu')).toBeVisible();
+      expect(await clipboard(page)).toBe(shareLine(await sharedRun(page), await runUrl(page)));
+      await expect(page.getByRole('menu')).toHaveCount(0, { timeout: 5000 });
+      await expect(share).toBeFocused();
+    });
+
+    test('copy link copies the link alone', async ({ page }) => {
+      await playShared(page);
+      await page.getByTestId('result-share').click();
+      await page.getByTestId('share-copy').click();
+      await expect(page.getByTestId('share-copy')).toHaveText('copied');
+      expect(await clipboard(page)).toBe(await runUrl(page));
+    });
+
+    test('more is there only where the device has a share sheet', async ({ page }) => {
+      await page.addInitScript(() => {
+        Object.defineProperty(Navigator.prototype, 'share', {
+          configurable: true,
+          value: (d: unknown) => ((window as unknown as { __shared: unknown[] }).__shared.push(d), Promise.resolve()),
+        });
+      });
+      await playShared(page);
+      await page.getByTestId('result-share').click();
+      await expect(page.getByRole('menuitem')).toHaveText(['X', 'Discord', 'copy link', 'more']);
+      await page.getByTestId('share-more').click();
+      const calls = () => page.evaluate(() => (window as unknown as { __shared: unknown[] }).__shared);
+      await expect.poll(calls).toEqual([{ text: shareMessage(await sharedRun(page)), url: await runUrl(page) }]);
+      await expect(page.getByRole('menu')).toHaveCount(0);
+    });
+
+    test("the menu's keys do not reach the play page", async ({ page }) => {
+      await playShared(page);
+      const share = page.getByTestId('result-share');
+      const items = ['share-x', 'share-discord', 'share-copy'].map((id) => page.getByTestId(id));
+      await share.click();
+      await expect(items[0]).toBeFocused();
+      await page.keyboard.press('ArrowDown');
+      await expect(items[1]).toBeFocused();
+      await page.keyboard.press('ArrowUp');
+      await expect(items[0]).toBeFocused();
+      await page.keyboard.press('ArrowUp');
+      await expect(items[2]).toBeFocused();
+      // R and Tab with the menu open do not restart the run.
+      await page.keyboard.press('KeyR');
+      await page.keyboard.press('Tab');
+      await expect(page.getByRole('menu')).toHaveCount(0);
+      await expect(page.getByTestId('result')).toBeVisible();
+      await expect(share).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(items[0]).toBeFocused();
+      await page.keyboard.press('KeyR');
+      await expect(page.getByTestId('result')).toBeVisible();
+      // Enter on copy link copies it.
+      await page.keyboard.press('ArrowUp');
+      await expect(items[2]).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(items[2]).toHaveText('copied');
+      expect(await clipboard(page)).toBe(await runUrl(page));
+      // Escape closes the menu and stays on the result.
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('menu')).toHaveCount(0);
+      await expect(share).toBeFocused();
+      await expect(page.getByTestId('result')).toBeVisible();
+      expect(new URL(page.url()).pathname).toBe('/play/gridshot');
+      // With the menu shut the page's keys are back: R restarts.
+      await page.keyboard.press('KeyR');
+      await expect(page.getByTestId('result')).toHaveCount(0);
+    });
+
+    test('S opens the menu on the play result, and the keys line says so', async ({ page }) => {
+      await playShared(page);
+      await expect(page.locator('.keys')).toContainText('S share');
+      await page.keyboard.press('KeyS');
+      await expect(page.getByRole('menu')).toBeVisible();
+      await expect(page.getByTestId('share-x')).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('menu')).toHaveCount(0);
+    });
+
+    test('a clipboard that refuses never says copied', async ({ page }) => {
+      const errors: string[] = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      await page.addInitScript(() => {
+        const calls: string[] = [];
+        Object.defineProperty(window, '__writes', { value: calls });
+        Object.defineProperty(Navigator.prototype, 'clipboard', {
+          configurable: true,
+          value: { writeText: (t: string) => (calls.push(t), Promise.reject(new DOMException('denied', 'NotAllowedError'))) },
+        });
+      });
+      await playShared(page);
+      await page.getByTestId('result-share').click();
+      for (const id of ['share-discord', 'share-copy']) {
+        const writes = () => page.evaluate(() => (window as unknown as { __writes: string[] }).__writes.length);
+        const before = await writes();
+        await page.getByTestId(id).click();
+        await expect.poll(writes).toBe(before + 1);
+        await page.waitForTimeout(150);
+        await expect(page.getByTestId(id)).not.toHaveText('copied');
+        await expect(page.getByRole('menu')).toBeVisible();
+      }
+      expect(errors).toEqual([]);
+    });
   });
 
-  test("a run below the player's best has no share", async ({ page }) => {
+  test("a verified run below the player's best has share", async ({ page }) => {
     const best: FakeRun = { ...accountRun(PROVIDER_USERS.discord, '2026-12-01T10:00:00.000Z'), verified: true };
     best.summary = { ...best.summary, durationMs: MS, score: 1e9 };
     await storeSettings(page);
     await useFake(page, { ...signedIn('player'), runs: [best] });
     await playRanked(page);
-    // Ranked by the player's best, which this run does not beat.
+    // Ranked by the player's best, which this run does not beat: share is offered on any verified run.
     await expect(page.getByTestId('result-board')).toHaveText(/^#1/, { timeout: 15000 });
-    await expect(page.getByTestId('result-share')).toHaveCount(0);
+    await expect(page.getByTestId('result-share')).toHaveCount(1);
   });
 
   // A run far past #1 is held only on a board of 20 players or more: on fewer it counts.
@@ -301,6 +439,7 @@ test.describe('signed in', () => {
     expect((await cuesShown(page)).slice(0, 2)).toEqual(['ranking…', '3']);
     await expect(page.getByTestId('result-board')).toHaveText('unranked');
     await expect(page.getByTestId('result-share')).toHaveCount(0);
+    await expect(page.locator('.keys')).not.toContainText('share');
     await noSentences(page);
     await expect.poll(async () => (await localRuns(page)).map((r) => r.seed)).toEqual([1]);
     // It goes up as an unranked summary; nothing is submitted.

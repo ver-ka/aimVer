@@ -40,6 +40,7 @@ export function Stage({
   children,
   rKey = 'restart',
   escKey,
+  sKey = null,
 }: {
   stage: RefObject<HTMLDivElement | null>;
   canvas: RefObject<HTMLCanvasElement | null>;
@@ -53,6 +54,8 @@ export function Stage({
   children: ReactNode;
   rKey?: string | null;
   escKey?: string | null;
+  /** What S does (the play result's share menu); null leaves the key out. */
+  sKey?: string | null;
 }) {
   // The key line sits over the arena while playing and over the start overlay's wash, and follows the
   // sky in both (like the HUD); over the result panel it keeps the menu colours.
@@ -94,6 +97,11 @@ export function Stage({
         {rKey !== null && (
           <>
             <b style={keyStyle}>R</b> {rKey} &nbsp;{' '}
+          </>
+        )}
+        {sKey !== null && (
+          <>
+            <b style={keyStyle}>S</b> {sKey} &nbsp;{' '}
           </>
         )}
         <b style={keyStyle}>F</b> fullscreen

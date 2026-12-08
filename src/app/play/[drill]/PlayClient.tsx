@@ -286,6 +286,7 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
       rawMissing={rawMissing}
       debug={debug}
       readDebug={readDebug}
+      sKey={view === 'result' && result?.run && shareShown(result.board) ? 'share' : null}
       hud={
         <Hud
           drill={drill}
@@ -315,7 +316,15 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
                 previous={result.previous}
                 newBest={result.newBest}
                 board={result.board}
-                shareUrl={result.run && shareShown(result.board) ? runShareUrl(location.origin, result.run.userId, result.run.runId) : null}
+                share={
+                  result.run && shareShown(result.board)
+                    ? {
+                        run: { drill: result.drill, durationMs: result.durationMs, score: result.score, handle: null },
+                        url: runShareUrl(location.origin, result.run.userId, result.run.runId),
+                      }
+                    : null
+                }
+                shareKey
               />
             }
           />

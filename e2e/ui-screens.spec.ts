@@ -536,7 +536,10 @@ test('result with share', async ({ page }) => {
   await page.evaluate(() => window.__aimverFake!.advance(20000));
   await playScript(page, microEvs(scriptFor(cfg).evs), RUN_MS);
   await expect(page.getByTestId('result-board')).toHaveText(/^#1/, { timeout: 15000 });
-  await expect(page.getByTestId('result-share')).toHaveText('share');
+  await expect(page.getByTestId('result-share')).toHaveText('');
+  await expect(page.getByTestId('result-share')).toHaveAttribute('aria-label', 'share');
+  await page.getByTestId('result-share').click();
+  await expect(page.getByTestId('share-copy')).toBeVisible();
   await shoot(page, 'result-share');
 });
 

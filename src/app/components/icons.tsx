@@ -104,3 +104,12 @@ export function PaletteIcon({ size }: { size?: number }): ReactElement {
     </Svg>
   );
 }
+
+/** The share glyph: a box with an arrow leaving its top. */
+export function ShareIcon({ size }: { size?: number }): ReactElement {
+  return (
+    <Svg size={size}>
+      <path d="M5.5 6.5h-2v7h9v-7h-2M8 2.5v7M5.5 5 8 2.5 10.5 5" />
+    </Svg>
+  );
+}

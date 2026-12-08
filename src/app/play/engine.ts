@@ -321,7 +321,7 @@ export function sessionDeps<H extends TaskDeps['hud']>(e: Engine, hud: H): TaskD
 /**
  * The play pages' keys: backquote toggles the debug overlay (returned as `debug`), F fullscreen,
  * Esc home (see escapeLeaves, with `lastAbortAtRef` from usePlayEngine), R or Tab restart from the
- * overlay or result, and while playing `restart` if given (a held key restarts once).
+ * overlay or result (not from inside an open share menu), and while playing `restart` if given (a held key restarts once).
  */
 export function usePlayKeys(
   view: View,
@@ -335,6 +335,8 @@ export function usePlayKeys(
 
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
+      // An open share menu (ShareMenu.tsx) keeps its keys.
+      if ((ev.target as Element | null)?.closest?.('[data-share-open]')) return;
       if (ev.code === 'Backquote') {
         setDebug((d) => !d);
         return;
