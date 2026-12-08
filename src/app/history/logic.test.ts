@@ -309,6 +309,7 @@ describe('formatting', () => {
     expect(rowText({ kind: 'run', run: r }, played, now)).toEqual({
       date: '12-03 14:02',
       name: 'Flicks',
+      player: false,
       length: '30 s',
       figure: '4.18',
       unit: ' bits/s',
@@ -321,7 +322,7 @@ describe('formatting', () => {
     expect([tr.figure, tr.unit, tr.acc, tr.pb, tr.old]).toEqual(['71.2', '%', '-', false, true]);
     const p = playlist({ id: 'p9', at: new Date(2026, 11, 3, 9, 30).toISOString() });
     const pt = rowText({ kind: 'playlist', result: p, total: 59.04 }, new Map([['p9', { previous: 50, pb: true }]]), now);
-    expect(pt).toEqual({ date: '12-03 09:30', name: 'warmup', length: '1:00', figure: '59.0', unit: '', acc: '90.0%', cm360: '34.0', pb: true, old: false });
+    expect(pt).toEqual({ date: '12-03 09:30', name: 'warmup', player: true, length: '1:00', figure: '59.0', unit: '', acc: '90.0%', cm360: '34.0', pb: true, old: false });
   });
 });
 
@@ -344,6 +345,18 @@ describe('axes', () => {
     expect(runTicks(1, 80)).toEqual([1, 20, 40, 60, 80]);
     expect(runTicks(51, 250)).toEqual([51, 100, 150, 200, 250]);
     for (const [a, b] of [[1, 7], [1, 1000], [3, 17], [101, 300]]) expect(runTicks(a, b).length).toBeLessThanOrEqual(6);
+  });
+});
+
+describe('built-in presets in stored playlists', () => {
+  it('an old lowercase name shows the built-in current name, not as player text; a custom name stays as saved', () => {
+    const old = playlist({ id: 'b1', at: new Date(2026, 11, 3, 9, 30).toISOString(), presetId: 'builtin-warmup', presetName: 'warmup', presetHash: 'hb' });
+    const custom = playlist({ id: 'c1', at: new Date(2026, 11, 3, 10, 30).toISOString(), presetHash: 'hc' });
+    const m = buildModel([], [custom, old]);
+    expect(m.groups.map((g) => [g.name, g.player])).toEqual([['warmup', true], ['Warm-up', false]]);
+    const row = (r: PlaylistResult) => rowText({ kind: 'playlist', result: r, total: 50 }, m.played, new Date(2026, 11, 3, 18, 0));
+    expect([row(old).name, row(old).player]).toEqual(['Warm-up', false]);
+    expect([row(custom).name, row(custom).player]).toEqual(['warmup', true]);
   });
 });
 

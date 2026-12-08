@@ -189,7 +189,7 @@ export function Recent(props: {
               onClick={() => props.onToggle(id)}
             >
               <span className="hs-date">{t.date}</span>
-              <span className="hs-name" {...(e.kind === 'playlist' ? { 'data-player': '' } : {})}>{t.name}</span>
+              <span className="hs-name" {...(t.player ? { 'data-player': '' } : {})}>{t.name}</span>
               <span className="hs-len">{t.length}</span>
               <span className="hs-score" data-testid="hist-row-score">
                 {t.figure}

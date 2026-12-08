@@ -153,7 +153,7 @@ export default function HistoryPage() {
         {s.tab === 'playlists'
           ? m.groups.map((g) => (
               <button key={g.hash} type="button" className={g.hash === s.hash ? 'on' : undefined} aria-pressed={g.hash === s.hash} onClick={() => select({ hash: g.hash })}>
-                <span data-player>{g.name}</span>
+                <span {...(g.player ? { 'data-player': '' } : {})}>{g.name}</span>
               </button>
             ))
           : lengthOptions(m, s.tab).map((ms) => (

@@ -6,6 +6,7 @@ import { clockLabel, runLabel, scoreParts } from '../play/result/stats';
 import { DASH } from '../components/dash';
 import { playedLabel } from '../u/logic';
 import { drillName } from '../copy';
+import { BUILTIN_PRESETS } from '../../preset/builtin';
 
 // The history page's numbers, from the stored summaries alone: series for the progress graph, bests,
 // totals and the recent rows. Pure; no DOM, no store access.
@@ -98,10 +99,22 @@ export interface Series {
   values: number[];
 }
 
+/**
+ * A stored playlist's preset name as shown: a built-in preset (by its id) under its current name,
+ * whatever it was saved as; any other under the name it was saved with, which is the player's own text.
+ */
+export function presetNameOf(p: PlaylistResult): { name: string; player: boolean } {
+  const builtin = BUILTIN_PRESETS.find((b) => b.id === p.presetId);
+  if (builtin) return { name: builtin.name, player: false };
+  return { name: typeof p.presetName === 'string' ? p.presetName : '', player: true };
+}
+
 export interface PlaylistGroup {
   hash: string;
   /** The newest result's preset name, numbered when another group has the same name. */
   name: string;
+  /** The name is the player's own text (a custom preset), not the app's. */
+  player: boolean;
   series: Series;
 }
 
@@ -158,15 +171,15 @@ export function buildModel(runs: readonly RunSummary[], playlists: readonly Play
 
   const totals = new Map<string, number | null>();
   for (const p of playlists) totals.set(p.id, totalOf(p));
-  const byHash = new Map<string, { series: Series; name: string; at: string }>();
+  const byHash = new Map<string, { series: Series; name: string; player: boolean; at: string }>();
   for (const p of [...playlists].sort(oldestFirst)) {
     const total = totals.get(p.id);
     if (!isCurrentPlaylist(p) || typeof p.presetHash !== 'string' || total === null || total === undefined) continue;
     let g = byHash.get(p.presetHash);
-    if (!g) byHash.set(p.presetHash, (g = { series: { ids: [], values: [] }, name: '', at: '' }));
+    if (!g) byHash.set(p.presetHash, (g = { series: { ids: [], values: [] }, name: '', player: true, at: '' }));
     g.series.ids.push(p.id);
     g.series.values.push(total);
-    g.name = typeof p.presetName === 'string' ? p.presetName : '';
+    ({ name: g.name, player: g.player } = presetNameOf(p));
     g.at = p.at;
   }
   const sorted = [...byHash.entries()].sort((a, b) => (a[1].at < b[1].at ? 1 : a[1].at > b[1].at ? -1 : 0));
@@ -174,7 +187,7 @@ export function buildModel(runs: readonly RunSummary[], playlists: readonly Play
   const groups: PlaylistGroup[] = sorted.map(([hash, g]) => {
     const k = (seen.get(g.name) ?? 0) + 1;
     seen.set(g.name, k);
-    return { hash, name: k === 1 ? g.name : `${g.name} ${k}`, series: g.series };
+    return { hash, name: k === 1 ? g.name : `${g.name} ${k}`, player: g.player, series: g.series };
   });
 
   const played = new Map<string, PlayedEntry>();
@@ -263,6 +276,8 @@ export function compactScore(drill: DrillId, score: number): string {
 export interface RowText {
   date: string;
   name: string;
+  /** The name is the player's own text. */
+  player: boolean;
   length: string;
   /** Score (or total) and its unit as the result screen prints them. */
   figure: string;
@@ -296,6 +311,7 @@ export function rowText(e: Entry, played: ReadonlyMap<string, PlayedEntry>, now:
     return {
       date: dateLabel(r.at, now),
       name: drillName(r.drill),
+      player: false,
       length: runLabel(r.drill, r.durationMs, clustersTotalOf(r)),
       figure,
       unit,
@@ -306,6 +322,7 @@ export function rowText(e: Entry, played: ReadonlyMap<string, PlayedEntry>, now:
     };
   }
   const p = e.result;
+  const presetName = presetNameOf(p);
   const steps = Array.isArray(p.steps) ? p.steps : [];
   let hits = 0;
   let shots = 0;
@@ -316,7 +333,8 @@ export function rowText(e: Entry, played: ReadonlyMap<string, PlayedEntry>, now:
   }
   return {
     date: dateLabel(p.at, now),
-    name: typeof p.presetName === 'string' ? p.presetName : DASH,
+    name: presetName.name === '' ? DASH : presetName.name,
+    player: presetName.player && presetName.name !== '',
     length: clockLabel(steps.reduce((sum, s) => sum + s.plannedMs, 0)),
     figure: e.total === null ? DASH : formatRating(e.total),
     unit: '',

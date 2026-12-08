@@ -88,7 +88,7 @@ export function ProfileGraph({ initial, series }: { initial: Board; series: (b: 
           />
         </div>
       ) : (
-        <div className={values.length < TREND_MIN ? 'pf-graph pf-few' : 'pf-graph'}>
+        <div className="pf-graph">
           <ProgressGraph values={values} times={times} label={GRAPH_LABEL[board.drill]} minSpan={board.drill === 'tracking' ? 10 : 0} trend={values.length >= TREND_MIN} />
         </div>
       )}

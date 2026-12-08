@@ -493,6 +493,7 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .hs-graph { position: relative; min-width: 0; height: 100%; }
 .hs-graph svg { position: absolute; inset: 0; }
 .hs-dot { fill: var(--dim); fill-opacity: 0.8; }
+.hs-graph .rv-legend { right: 10px; }
 .hs-graph .lg-dot { fill: var(--dim); fill-opacity: 0.8; }
 .pf-graph .hs-graph .lg-dot { fill: var(--fg); fill-opacity: 0.85; }
 .hs-best { fill: none; stroke: var(--yellow); stroke-width: 1.25; stroke-opacity: 0.85; }
@@ -966,7 +967,6 @@ a.pf-score:hover { color: var(--blue); }
 .pf-graph { height: 240px; }
 .pf-graph .hs-graph { height: 100%; }
 .pf-graph .hs-dot { fill: var(--fg); fill-opacity: 0.85; r: 3px; }
-.pf-few .rv-line, .pf-few .hs-best { display: none; }
 .pf-graphfail { display: grid; place-items: center; }
 .pf-table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .pf-table th { padding: 0 12px 8px; font-weight: 400; color: var(--dim); text-align: left; }
