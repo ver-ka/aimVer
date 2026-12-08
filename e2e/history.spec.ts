@@ -7,7 +7,6 @@ import { noSentences, paletteColour, pastLockGuard } from './helpers';
 import { openHistory, playlistWithLogs, runWithLog, seedHistory, seedStatus, summary } from './history-seed';
 import { K } from './scripts';
 import { PROVIDER_USERS } from '../src/account/fake/state';
-import { boardText } from '../src/app/play/result/stats';
 import { signedIn, useFake } from './account';
 
 const HOUR = 3600_000;
@@ -345,7 +344,8 @@ test.describe('share in history', () => {
     const run = await playedRun(page, [{ userId: ME, status: verified }]);
     await rows(page).first().click();
     const detail = page.getByTestId('hist-detail');
-    await expect(detail.getByTestId('result-board')).toHaveText(boardText(verified));
+    // The saved rank may be stale, so history shows share alone, never the board line.
+    await expect(detail.getByTestId('result-board')).toHaveCount(0);
     await expect(detail.getByTestId('result-share')).toHaveCount(1);
     await detail.getByTestId('result-share').click();
     const url = new URL((await page.getByTestId('share-x').getAttribute('href'))!);

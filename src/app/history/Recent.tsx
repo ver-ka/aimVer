@@ -89,7 +89,6 @@ function RunOpen({ run, model, cache }: { run: RunSummary; model: HistoryModel; 
           best={best}
           previous={played?.previous ?? null}
           newBest={newBest}
-          board={board?.status}
           share={
             board
               ? {
