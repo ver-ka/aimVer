@@ -1,5 +1,7 @@
 # aimver accounts: owner setup checklist
 
+Moving the site to Vercel: follow `docs/vercel-setup.md`. The Netlify sections below stay until the cutover.
+
 What has to be set up by hand, outside the code, for accounts, leaderboards and replay verification to work. Do the steps in order. Each step says where to click and what you should see when it is done.
 
 `<project ref>` means the id in your Supabase project URL: `https://<project ref>.supabase.co`. The test site is https://aimver-test-pd99wr.netlify.app.

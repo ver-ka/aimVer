@@ -90,4 +90,22 @@ Remove `netlify/`, the `URL` source and `hostName()`'s Netlify branch, the Netli
 
 ## As built
 
-(Written when the work is finished.)
+Built as designed, with the controller's pre-flight rulings:
+
+- `src/server/cleanupDaily.ts` holds the shared body; `netlify/functions/cleanup-logs.mts` returns it and keeps `config.schedule = '@daily'`. The shared body's tests are in `src/server/cleanupDaily.test.ts`.
+- The route guard is `src/server/cronAuth.ts` (`CRON_SECRET_MIN = 16`, `cronAuthorized`, constant-time compare); the route `src/app/api/cron/cleanup/route.ts` exports GET, `runtime`, `dynamic` and `maxDuration = 60` only. The build lists it as a dynamic route. `vercel.json` has the one cron, `0 0 * * *`; a test ties its path to the route file's location.
+- `siteUrl()` takes a third source, `https://` + `VERCEL_PROJECT_PRODUCTION_URL`, accepted only when it is a bare host name; `hostName()` reads only `process.env.VERCEL`. The privacy page builds its first hosting sentence with `hostingSentence(hostName())` (`src/app/privacy/hosting.ts`); the page stays static, so the host is read at build time.
+- `.gitignore` has `.vercel`; `docs/vercel-setup.md` is the owner's guide; `docs/accounts-setup.md` points to it.
+- A test header with trailing spaces cannot reach the route (the Request type trims header values), so that case is tested on `cronAuthorized` directly.
+
+Request bodies against Vercel's limit. Vercel's limits page says: "Vercel Functions accept request bodies up to 4.5 MB by default ... Request bodies up to 20 MiB are available in Public Beta for the Node.js, Python, and Bun runtimes." Over the limit answers 413 FUNCTION_PAYLOAD_TOO_LARGE.
+
+| route | largest body accepted | against 4.5 MB |
+|---|---|---|
+| POST /api/runs | 4 MiB + 64 KiB = 4,259,840 bytes | under (4.5 MB is 4,500,000 if decimal, 4,718,592 if MiB) |
+| POST /api/tickets | 1,024 bytes | under |
+| POST /api/avatar | 65,536 bytes | under |
+| POST /api/banner | 524,288 bytes | under |
+| POST /api/account/delete | no body read | under |
+
+The ranked-run route is the closest to the limit: a maximal body of 4,259,840 bytes is under it either way. `next/image` is not used as a component anywhere (only type imports of `StaticImageData`), so the image-transformation quota does not apply.
