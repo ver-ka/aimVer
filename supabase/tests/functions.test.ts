@@ -809,7 +809,9 @@ describe('functions', () => {
       (await db.sql<{ n: number }>(`select coalesce(sum(count), 0)::int as n from public.ticket_mints where user_id = $1`, [uid]))[0].n;
 
     it(`grants ${MINTS_BOARD_HOUR_MAX} tickets a board in a rolling hour, other boards and players apart`, async () => {
-      for (let i = 0; i < MINTS_BOARD_HOUR_MAX / 3; i++) expect(await mint(u1, GRID30, 3)).toBe('ok');
+      // Granted in bulk but a last request through the guard.
+      await db.sql(`insert into public.ticket_mints (user_id, drill, duration_ms, count) select $1, 'gridshot', 30000, 1 from generate_series(1, $2::int - 3)`, [u1, MINTS_BOARD_HOUR_MAX]);
+      expect(await mint(u1, GRID30, 3)).toBe('ok');
       expect(await mint(u1, GRID30, 1)).toBe('too_fast');
       // A refusal records nothing.
       expect(await minted(u1)).toBe(MINTS_BOARD_HOUR_MAX);
@@ -821,19 +823,19 @@ describe('functions', () => {
       expect(await mint(u1, GRID30, 3)).toBe('ok');
     });
 
-    it('counts the request: 29 granted leave room for 1, not 2', async () => {
-      await db.sql(`insert into public.ticket_mints (user_id, drill, duration_ms, count) select $1, 'gridshot', 30000, 1 from generate_series(1, 29)`, [u1]);
+    it('counts the request: one short of the limit leaves room for 1, not 2', async () => {
+      await db.sql(`insert into public.ticket_mints (user_id, drill, duration_ms, count) select $1, 'gridshot', 30000, 1 from generate_series(1, $2::int - 1)`, [u1, MINTS_BOARD_HOUR_MAX]);
       expect(await mint(u1, GRID30, 2)).toBe('too_fast');
       expect(await mint(u1, GRID30, 1)).toBe('ok');
     });
 
     it(`grants ${MINTS_DAY_MAX} tickets a day over every board, and prunes rows past 24 hours`, async () => {
-      // 297 in the last day, one request every 14 minutes, so no board's hour is full; and one past the day.
+      // Three short of the day's limit in the last day, one every 17 s, so no board's hour is full; and one past the day.
       await db.sql(
         `insert into public.ticket_mints (user_id, drill, duration_ms, count, at)
-         select $1::uuid, 'gridshot', 30000, 3, now() - (i * 14 || ' minutes')::interval from generate_series(1, 99) i
+         select $1::uuid, 'gridshot', 30000, 1, now() - (i * 17 || ' seconds')::interval from generate_series(1, $2::int - 3) i
          union all select $1, 'flicks', 30000, 3, now() - interval '24 hours 1 second'`,
-        [u1],
+        [u1, MINTS_DAY_MAX],
       );
       expect(await mint(u1, FLICKS60, 3)).toBe('ok');
       expect(await mint(u1, CLUSTERS, 1)).toBe('too_fast');

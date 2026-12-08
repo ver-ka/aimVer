@@ -13,7 +13,7 @@ import { FakeServerStore, fakeDeps } from './server';
 import { FAKE_STORAGE_ORIGIN, PROVIDER_USERS, emptyState, type FakeRun, type FakeState } from './state';
 import { handleTickets } from '../../server/tickets';
 import { isStorageAvatar } from '../avatarUpload';
-import { DOCS_BYTES_MAX, DOCS_MAX, DOC_BYTES_MAX, RUNS_BYTES_MAX, RUNS_MAX, RUN_BYTES_MAX, jsonbBytes } from './limits';
+import { DOCS_BYTES_MAX, DOCS_MAX, DOC_BYTES_MAX, MINTS_BOARD_HOUR_MAX, RUNS_BYTES_MAX, RUNS_MAX, RUN_BYTES_MAX, jsonbBytes } from './limits';
 import { RULES_VERSION } from '../../sim';
 import type { RunSummary } from '../../store';
 
@@ -225,11 +225,14 @@ describe('fake backend', () => {
     const board = { drill: 'gridshot', durationMs: 30000 } as const;
     await b.signIn('discord');
     await b.claimHandle('minter');
-    for (let i = 0; i < 9; i++) expect((await b.tickets(board, 3)).ok).toBe(true);
+    expect((await b.tickets(board, 3)).ok).toBe(true);
+    // The board's hour is filled to leave room for 3 more after the grant above.
+    const uid = fake.control.get().mints[0].userId;
+    fake.control.set({ mints: [...fake.control.get().mints, { userId: uid, drill: board.drill, durationMs: board.durationMs, count: MINTS_BOARD_HOUR_MAX - 6, at: Date.now() }] });
     expect((await b.tickets(board, 2)).ok).toBe(true);
     expect(await b.tickets(board, 2)).toEqual({ ok: false, error: 'failed' });
     expect((await b.tickets(board, 1)).ok).toBe(true);
-    expect(fake.control.get().mints.reduce((t, m) => t + m.count, 0)).toBe(30);
+    expect(fake.control.get().mints.reduce((t, m) => t + m.count, 0)).toBe(MINTS_BOARD_HOUR_MAX);
     fake.control.advance(3_600_000);
     expect((await b.tickets(board, 3)).ok).toBe(true);
     fake.control.set({ profiles: fake.control.get().profiles.map((p) => ({ ...p, banned: true })) });

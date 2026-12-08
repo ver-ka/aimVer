@@ -101,7 +101,10 @@ describe('handleTickets', () => {
 
   it(`429 too_fast past ${MINTS_BOARD_HOUR_MAX} tickets a board in a rolling hour; a refusal records nothing`, async () => {
     const deps = await setup(true);
-    for (let i = 0; i < MINTS_BOARD_HOUR_MAX / 3; i++) expect((await handleTickets(deps, ME, { ...BODY, count: 3 })).status).toBe(200);
+    // The hour's allowance, less one, already granted a minute ago; the board's last ticket is still given.
+    state.mints = [{ userId: ME, drill: BODY.drill, durationMs: BODY.durationMs, count: MINTS_BOARD_HOUR_MAX - 1, at: Date.now() - 60_000 }];
+    expect((await handleTickets(deps, ME, { ...BODY, count: 2 })).status).toBe(429);
+    expect((await handleTickets(deps, ME, { ...BODY, count: 1 })).status).toBe(200);
     expect(await handleTickets(deps, ME, { ...BODY, count: 1 })).toEqual({ status: 429, body: { error: 'too_fast' } });
     expect(state.mints.reduce((t, m) => t + m.count, 0)).toBe(MINTS_BOARD_HOUR_MAX);
     // Another board is apart.
@@ -116,8 +119,10 @@ describe('handleTickets', () => {
     const now = Date.now();
     const old = { userId: ME, drill: 'flicks', durationMs: 30000, count: 3, at: now - 86_400_001 };
     const other = { userId: '00000000-0000-4000-8000-000000000002', drill: 'gridshot', durationMs: 30000, count: 3, at: now - 86_400_001 };
-    // 300 within the day, one grant every 800 s, so no board's hour is full.
-    const day = Array.from({ length: 100 }, (_, i) => ({ userId: ME, drill: 'gridshot', durationMs: 30000, count: 3, at: now - 1000 - i * 800_000 }));
+    // The day's allowance within the day, in grants of 3 and one of the rest, each of another board so no board's hour is full.
+    const grants = Math.floor(MINTS_DAY_MAX / 3);
+    const day = Array.from({ length: grants }, (_, i) => ({ userId: ME, drill: `d${i}`, durationMs: 30000, count: 3, at: now - 1000 - i * 40_000 }));
+    if (MINTS_DAY_MAX % 3 > 0) day.push({ userId: ME, drill: 'rest', durationMs: 30000, count: MINTS_DAY_MAX % 3, at: now - 1000 });
     state.mints = [old, other, ...day];
     expect(await handleTickets(deps, ME, { drill: 'clusters', durationMs: 120000, count: 1 })).toEqual({ status: 429, body: { error: 'too_fast' } });
     // The player's grant past the day is gone; another player's is left for their own call.

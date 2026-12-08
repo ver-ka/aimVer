@@ -41,11 +41,11 @@ export function clientAllowance(ageMs: number): ClientAllowance {
 /** A run's length, and so its played time, in ms. */
 export const RUN_MS_MAX = 600_000;
 /**
- * Tickets the server mints a player (supabase/migrations/20261204000004_mint.sql, mint_guard): per
+ * Tickets the server mints a player (supabase/migrations/20261204000019_mint_limits.sql, mint_guard): per
  * board in any rolling hour, and in all in any rolling day.
  */
-export const MINTS_BOARD_HOUR_MAX = 30;
-export const MINTS_DAY_MAX = 300;
+export const MINTS_BOARD_HOUR_MAX = 1000;
+export const MINTS_DAY_MAX = 5000;
 /**
  * Submissions (supabase/migrations/20261204000002_functions.sql, submit_guard): one a player every
  * SUBMIT_GAP_MS, SUBMITS_DAY_MAX in a rolling day, refused ticket reuses counted with them; a pending
