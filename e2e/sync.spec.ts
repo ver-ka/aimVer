@@ -324,9 +324,47 @@ test.describe('signed in', () => {
       await expect(share).toBeFocused();
       await expect(page.getByTestId('result')).toBeVisible();
       expect(new URL(page.url()).pathname).toBe('/play/gridshot');
-      // With the menu shut the page's keys are back: R restarts.
+      // With focus still on the closed icon, the page's keys stay out: R and Escape do nothing.
+      await page.keyboard.press('KeyR');
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('result')).toBeVisible();
+      expect(new URL(page.url()).pathname).toBe('/play/gridshot');
+      // With focus off the icon the page's keys are back: R restarts.
+      await share.evaluate((e) => (e as HTMLElement).blur());
       await page.keyboard.press('KeyR');
       await expect(page.getByTestId('result')).toHaveCount(0);
+    });
+
+    test('the menu has a short lowercase name, and the message is never a label', async ({ page }) => {
+      await playShared(page);
+      await page.getByTestId('result-share').click();
+      await expect(page.getByRole('menu', { name: 'share' })).toBeVisible();
+      const labels = await page.getByTestId('result').locator('[aria-label]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
+      expect(labels.join('|')).not.toContain('aimVer');
+      await noSentences(page);
+    });
+
+    test('a copy that lands after Escape shows nothing and does not reopen as copied', async ({ page }) => {
+      await page.addInitScript(() => {
+        let release: () => void = () => undefined;
+        Object.defineProperty(window, '__release', { value: () => release() });
+        Object.defineProperty(Navigator.prototype, 'clipboard', {
+          configurable: true,
+          value: { writeText: () => new Promise<void>((res) => (release = res)) },
+        });
+      });
+      await playShared(page);
+      const share = page.getByTestId('result-share');
+      await share.click();
+      await page.getByTestId('share-discord').click();
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('menu')).toHaveCount(0);
+      await page.evaluate(() => (window as unknown as { __release: () => void }).__release());
+      await page.waitForTimeout(200);
+      // Read once: a retrying assertion would pass when the stale copied timer ends.
+      expect(await page.getByRole('status').innerText()).toBe('');
+      await page.keyboard.press('Enter');
+      await expect(page.getByTestId('share-discord')).toHaveText('Discord');
     });
 
     test('S opens the menu on the play result, and the keys line says so', async ({ page }) => {

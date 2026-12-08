@@ -335,8 +335,8 @@ export function usePlayKeys(
 
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
-      // An open share menu (ShareMenu.tsx) keeps its keys.
-      if ((ev.target as Element | null)?.closest?.('[data-share-open]')) return;
+      // The share control (ShareMenu.tsx), open or closed, keeps its keys: Enter and Space press the icon.
+      if ((ev.target as Element | null)?.closest?.('.share-wrap')) return;
       if (ev.code === 'Backquote') {
         setDebug((d) => !d);
         return;

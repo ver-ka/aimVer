@@ -27,11 +27,16 @@ export function ShareMenu({ run, url, openKey = false }: { run: ShareRun; url: s
   const trigger = useRef<HTMLButtonElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const alive = useRef(false);
+  const openRef = useRef(false);
 
   const clearTimer = () => {
     if (timer.current !== null) clearTimeout(timer.current);
     timer.current = null;
   };
+
+  useEffect(() => {
+    openRef.current = open;
+  }, [open]);
 
   useEffect(() => {
     alive.current = true;
@@ -93,7 +98,7 @@ export function ShareMenu({ run, url, openKey = false }: { run: ShareRun; url: s
   const copy = (which: Exclude<Copied, null>, text: string) => {
     void copyText(text, navigator).then((outcome) => {
       // A copy that lands after the view has gone, or the menu was closed, changes nothing.
-      if (outcome !== 'done' || !alive.current) return;
+      if (outcome !== 'done' || !alive.current || !openRef.current) return;
       clearTimer();
       setCopied(which);
       timer.current = setTimeout(() => {
@@ -133,7 +138,7 @@ export function ShareMenu({ run, url, openKey = false }: { run: ShareRun; url: s
         <ShareIcon size={18} />
       </button>
       {open && (
-        <div className={`share-pop ${placement}`} role="menu" data-testid="share-menu">
+        <div className={`share-pop ${placement}`} role="menu" aria-label="share" data-testid="share-menu">
           <a
             className="share-item"
             role="menuitem"
