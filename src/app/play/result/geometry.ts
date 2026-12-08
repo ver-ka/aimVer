@@ -1,4 +1,5 @@
 import type { ClickStat, RunAnalysis } from '../../../stats';
+import type { DrillId } from '../../../sim';
 
 // Pure geometry for the result view's run graph and hit map: scales, ticks, running averages, curves, clipping.
 // No DOM; the components only map these numbers to SVG.
@@ -81,7 +82,28 @@ export interface GraphModel {
   xTicks: number[];
 }
 
-const LABELS: Record<GraphKind, string> = { rate: 'kills/s', flick: 'flick ms', tracking: 'on target %', score: 'score' };
+const LABELS: Record<GraphKind, string> = { rate: 'Kills/s', flick: 'Flick ms', tracking: 'On target %', score: 'Score' };
+
+/** One legend entry for the run graph: `mark` says how its swatch is drawn (a line, the dim raw line, a miss cross). */
+export interface GraphLegendItem {
+  name: string;
+  mark: 'line' | 'raw' | 'miss';
+}
+
+/**
+ * What the run graph plots, named: the running `Average` (the blue line), the dim raw values under it
+ * (`Each second`, or `Each flick` for flicks) and, when the model has misses, the `Miss` crosses.
+ * Empty without a drawn raw line (clusters plots one line, its score so far; a one-second run a level line).
+ */
+export function runGraphLegend(m: GraphModel, drill: DrillId): GraphLegendItem[] {
+  if (m.raw.length < 2) return [];
+  const items: GraphLegendItem[] = [
+    { name: 'Average', mark: 'line' },
+    { name: drill === 'flicks' ? 'Each flick' : 'Each second', mark: 'raw' },
+  ];
+  if (m.misses.length > 0) items.push({ name: 'Miss', mark: 'miss' });
+  return items;
+}
 
 /** At most this many points on a per-second graph: longer runs join neighbouring seconds. */
 export const MAX_POINTS = 30;

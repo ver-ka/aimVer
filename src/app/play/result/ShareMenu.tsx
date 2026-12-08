@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactElement } from 'react';
+import { IconButton } from '../../components/Button';
 import { ShareIcon } from '../../components/icons';
 import { SocialGlyph } from '../../u/parts/icons';
 import { COPIED_MS, canSystemShare, copyText, shareLine, shareMessage, systemShare, xIntentUrl, type ShareRun } from './share';
@@ -12,9 +13,9 @@ const MENU_W = 170;
 type Copied = 'discord' | 'copy' | null;
 
 /**
- * `share` as an icon: a press opens a small menu of X (a prefilled post), Discord (copies the message
- * and link), copy link, and `more` (the system sheet) where the device has one. The copy items read
- * `copied` for COPIED_MS, then the menu closes and the icon has focus again. Escape, a press outside, or
+ * Share as an icon: a press opens a small menu of X (a prefilled post), Discord (copies the message
+ * and link), Copy link, and More (the system sheet) where the device has one. The copy items read
+ * Copied for COPIED_MS, then the menu closes and the icon has focus again. Escape, a press outside, or
  * a second press on the icon closes it. While it is open its keys stay inside it (the play page's R and
  * Tab do not reach the page). `openKey` also opens it with S. The message is only in the X link's
  * target and in what is copied, never in the page's text. Styles: `.share-*` in ui.css.
@@ -63,8 +64,11 @@ export function ShareMenu({ run, url, openKey = false }: { run: ShareRun; url: s
   useEffect(() => {
     if (!open) return;
     wrap.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    // A press outside closes it and leaves the icon unfocused (the menu item had focus, which goes to what was pressed).
     const onPress = (e: PointerEvent) => {
-      if (!wrap.current?.contains(e.target as Node)) close(false);
+      if (wrap.current?.contains(e.target as Node)) return;
+      close(false);
+      trigger.current?.blur();
     };
     // On the document, so the play page's own listener (on the window) never sees the key.
     const onKey = (e: KeyboardEvent) => {
@@ -124,21 +128,24 @@ export function ShareMenu({ run, url, openKey = false }: { run: ShareRun; url: s
   };
 
   return (
-    <div className="share-wrap" ref={wrap} data-share-open={open ? '' : undefined} onKeyDown={onMenuKey}>
-      <button
+    <div className="share-wrap" ref={wrap} onKeyDown={onMenuKey}>
+      <IconButton
         ref={trigger}
-        type="button"
-        className="icon-btn share-btn"
+        label="Share"
+        icon={<ShareIcon size={18} />}
+        className="share-btn"
         data-testid="result-share"
-        aria-label="share"
         aria-haspopup="menu"
         aria-expanded={open}
-        onClick={() => (open ? close(false) : show())}
-      >
-        <ShareIcon size={18} />
-      </button>
+        onClick={() => {
+          if (!open) return show();
+          // A second press closes it, and the press focused the icon: leave it, so R and Esc work at once.
+          close(false);
+          trigger.current?.blur();
+        }}
+      />
       {open && (
-        <div className={`share-pop ${placement}`} role="menu" aria-label="share" data-testid="share-menu">
+        <div className={`share-pop ${placement}`} role="menu" aria-label="Share" data-testid="share-menu">
           <a
             className="share-item"
             role="menuitem"
@@ -152,11 +159,11 @@ export function ShareMenu({ run, url, openKey = false }: { run: ShareRun; url: s
           </a>
           <button type="button" className="share-item" role="menuitem" data-testid="share-discord" onClick={() => copy('discord', shareLine(run, url))}>
             <SocialGlyph platform="discord" />
-            {copied === 'discord' ? 'copied' : 'Discord'}
+            {copied === 'discord' ? 'Copied' : 'Discord'}
           </button>
           <button type="button" className="share-item" role="menuitem" data-testid="share-copy" onClick={() => copy('copy', url)}>
             <ShareLinkGlyph />
-            {copied === 'copy' ? 'copied' : 'copy link'}
+            {copied === 'copy' ? 'Copied' : 'Copy link'}
           </button>
           {canSystemShare(navigator) && (
             <button
@@ -171,13 +178,13 @@ export function ShareMenu({ run, url, openKey = false }: { run: ShareRun; url: s
               }}
             >
               <SocialGlyph platform="website" />
-              more
+              More
             </button>
           )}
         </div>
       )}
       <span className="sr-only" role="status">
-        {copied !== null ? 'copied' : ''}
+        {copied !== null ? 'Copied' : ''}
       </span>
     </div>
   );

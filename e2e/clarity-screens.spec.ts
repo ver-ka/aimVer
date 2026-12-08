@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
+import { readyPlaylistResult, readyResult, readyRunPage } from './clarity-play';
 import { SHEET_THEMES, withStart, withTheme, withoutDevIndicator } from './helpers';
 
 // The owner sheet: a screenshot of every screen of the clarity pass in ice (dark) and frost (light), as
@@ -80,6 +81,31 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
       await page.reload();
       await expect(page.getByText('Click to start', { exact: true })).toBeVisible();
     },
+    selector: 'html',
+  },
+  {
+    name: 'result',
+    path: '/',
+    ready: readyResult,
+    selector: 'html',
+  },
+  {
+    name: 'run-page',
+    path: '/',
+    ready: (page) => readyRunPage(page),
+    selector: 'html',
+  },
+  {
+    name: 'share-menu',
+    path: '/',
+    ready: (page) => readyRunPage(page, { menu: true }),
+    selector: 'html',
+  },
+  {
+    // last: it plays under the first shot start
+    name: 'playlist-result',
+    path: '/',
+    ready: readyPlaylistResult,
     selector: 'html',
   },
 ];

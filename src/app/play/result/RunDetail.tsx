@@ -1,7 +1,8 @@
 'use client';
 
-import Link from 'next/link';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Button, ButtonLink } from '../../components/Button';
+import { BackIcon } from '../../components/icons';
 import { formatScore, formatScoreFigure } from '../../../game/setup';
 import type { DrillId } from '../../../sim';
 import type { RunStatus } from '../../../sync/hooks';
@@ -64,12 +65,12 @@ export function CountUp(props: { value: number; format: (v: number) => string; u
   );
 }
 
-/** `best` or `new best`, the best (test id `result-best`) and the signed difference (`result-diff`). */
+/** `Best` or `New best`, the best (test id `result-best`) and the signed difference (`result-diff`). */
 export function BestLine(props: { best: string; newBest: boolean; diff: { text: string; sign: 1 | -1 | 0 } | null }) {
   const { diff } = props;
   return (
     <div className="rv-best">
-      <span className={props.newBest ? 'rv-label rv-pblabel' : 'rv-label'}>{props.newBest ? 'new best' : 'best'}</span>
+      <span className={props.newBest ? 'rv-label rv-pblabel' : 'rv-label'}>{props.newBest ? 'New best' : 'Best'}</span>
       <span className="rv-bestrow">
         <b data-testid="result-best">{props.best}</b>
         {diff && (
@@ -109,12 +110,12 @@ export function ResultNumbers(props: ResultNumbersProps) {
   return (
     <div className="rv-nums">
       <div className="rv-big">
-        <span className="rv-label">{drill === 'tracking' ? 'on target' : 'score'}</span>
+        <span className="rv-label">{drill === 'tracking' ? 'On target' : 'Score'}</span>
         <CountUp value={props.score} format={FIGURE[drill]} unit={unit} newBest={props.newBest} testId="result-score" />
       </div>
       {drill !== 'tracking' && (
         <div className="rv-big rv-acc">
-          <span className="rv-label">acc</span>
+          <span className="rv-label">Accuracy</span>
           <b data-testid="result-accuracy">{`${(props.accuracy * 100).toFixed(1)}%`}</b>
         </div>
       )}
@@ -123,7 +124,7 @@ export function ResultNumbers(props: ResultNumbersProps) {
       )}
       {props.board && (
         <div className="rv-best">
-          <span className="rv-label">board</span>
+          <span className="rv-label">Board</span>
           <b data-testid="result-board" className={podium(props.board)}>
             {boardText(props.board)}
           </b>
@@ -193,29 +194,38 @@ export function RunDetail(props: { analysis: RunAnalysis | null; numbers: ReactN
 
 /**
  * The result view's frame: heading and a dim note (length), with `aside` beside them; the page's
- * content; then restart (only with `onRestart`) and a link home, or to `back` when given (`name`,
- * when given, is its accessible name: `board gridshot 30 s`).
+ * content; then Restart, the one primary button (only with `onRestart`), and a link home, or to `back` when given (`name`,
+ * when given, is its accessible name: `Board Gridshot 30 s`).
  */
-export function RunResultPanel(props: { heading: string; note: string; aside?: ReactNode; onRestart?: () => void; back?: { href: string; label: string; name?: string }; children: ReactNode }) {
-  const back = props.back ?? { href: '/', label: 'home' };
+export function RunResultPanel(props: {
+  heading: string;
+  /** The heading is a player's text (a custom preset's name): marked data-player. */
+  player?: boolean;
+  note: string;
+  aside?: ReactNode;
+  onRestart?: () => void;
+  back?: { href: string; label: string; name?: string };
+  children: ReactNode;
+}) {
+  const back = props.back ?? { href: '/', label: 'Home' };
   return (
     <div data-testid="result" className="rv">
       <div className="rv-wrap">
         <header className="rv-head">
-          <h1>{props.heading}</h1>
+          <h1 data-player={props.player ? '' : undefined}>{props.heading}</h1>
           <span className="rv-len">{props.note}</span>
           {props.aside}
         </header>
         {props.children}
         <div className="rv-ctl">
           {props.onRestart && (
-            <button type="button" onClick={props.onRestart} className="rv-restart">
-              restart
-            </button>
+            <Button kind="primary" onClick={props.onRestart}>
+              Restart
+            </Button>
           )}
-          <Link href={back.href} className="rv-home" aria-label={back.name}>
+          <ButtonLink href={back.href} icon={<BackIcon size={16} />} aria-label={back.name}>
             {back.label}
-          </Link>
+          </ButtonLink>
         </div>
       </div>
     </div>

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { readyPlaylistResult, readyResult, readyRunPage } from './clarity-play';
 import { THEMES, iconContrasts, textContrasts, withStart, withTheme, withoutDevIndicator } from './helpers';
 
 // The contrast sweep: every screen of the clarity pass under every theme. Text must read at 4.5 or
@@ -74,6 +75,31 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
       await expect(page.getByText('Click to start', { exact: true })).toBeVisible();
     },
     selector: '[data-testid=overlay]',
+  },
+  {
+    name: 'result',
+    path: '/',
+    ready: readyResult,
+    selector: '[data-testid=result]',
+  },
+  {
+    name: 'run-page',
+    path: '/',
+    ready: (page) => readyRunPage(page),
+    selector: 'main.page',
+  },
+  {
+    name: 'share-menu',
+    path: '/',
+    ready: (page) => readyRunPage(page, { menu: true }),
+    selector: 'main.page',
+  },
+  {
+    // last: it plays under the first shot start
+    name: 'playlist-result',
+    path: '/',
+    ready: readyPlaylistResult,
+    selector: '[data-testid=result]',
   },
 ];
 

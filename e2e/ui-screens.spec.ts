@@ -546,7 +546,7 @@ test('result with share', async ({ page }) => {
   await playScript(page, microEvs(scriptFor(cfg).evs), RUN_MS);
   await expect(page.getByTestId('result-board')).toHaveText(/^#1/, { timeout: 15000 });
   await expect(page.getByTestId('result-share')).toHaveText('');
-  await expect(page.getByTestId('result-share')).toHaveAttribute('aria-label', 'share');
+  await expect(page.getByTestId('result-share')).toHaveAttribute('aria-label', 'Share');
   await page.getByTestId('result-share').click();
   await expect(page.getByTestId('share-copy')).toBeVisible();
   await shoot(page, 'result-share');
@@ -574,6 +574,6 @@ test('result unranked', async ({ page }) => {
   await page.waitForFunction(() => window.__aimverFake?.get().mints.length === 1);
   const cfg: RunConfig = { drill: 'gridshot', seed: 1, durationMs: RUN_MS, degPerCount: K, params: resolveParams('gridshot') };
   await playScript(page, microEvs(scriptFor(cfg).evs), RUN_MS);
-  await expect(page.getByTestId('result-board')).toHaveText('unranked');
+  await expect(page.getByTestId('result-board')).toHaveText('Unranked');
   await shoot(page, 'result-unranked');
 });

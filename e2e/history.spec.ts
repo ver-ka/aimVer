@@ -161,7 +161,7 @@ test('opening a run: with its log the full result, without it numbers only', asy
   await expect(detail).toHaveCount(1);
   await expect(detail.getByTestId('result-score')).toHaveText(formatScoreFigure('gridshot', f.g3.score));
   await expect(detail.getByTestId('result-accuracy')).toHaveText(`${(f.g3.accuracy * 100).toFixed(1)}%`);
-  await expect(detail.getByTestId('result-graph').locator('svg')).toBeVisible();
+  await expect(detail.getByTestId('result-graph').locator('svg.rv-svg')).toBeVisible();
   await expect(detail.getByTestId('result-hitmap')).toBeVisible();
   await expect(detail.getByTestId('result-stat-hits')).toHaveText(String(f.g3.hits));
   // best now, and the difference to the best before it (3400)
@@ -202,7 +202,7 @@ test('opening a playlist shows its step table', async ({ page }) => {
   await expect(detail.getByTestId('result-row')).toHaveCount(3);
   const { ratings } = ratePlaylist(f.pl.steps);
   await expect(detail.getByTestId('result-rating')).toHaveText(ratings.map(formatRating));
-  await expect(detail.getByTestId('result-step').getByTestId('result-graph').locator('svg')).toBeVisible();
+  await expect(detail.getByTestId('result-step').getByTestId('result-graph').locator('svg.rv-svg')).toBeVisible();
   await detail.getByTestId('result-row').nth(2).click();
   await expect(detail.getByTestId('step-score')).toHaveText(`${f.pl.steps[2].score.toFixed(1)}%`);
   await noSentences(page, 'history');
@@ -263,7 +263,7 @@ test('clusters: its own tab and length, its own row of bests, its time to the en
   await top.click();
   const detail = page.getByTestId('hist-detail');
   await expect(detail.getByTestId('result-hitmap').getByTestId('hitmap-hit')).toHaveCount(150);
-  await expect(detail.getByTestId('graph-label')).toHaveText('score');
+  await expect(detail.getByTestId('graph-label')).toHaveText('Score');
   await expect(detail.getByTestId('result-stat-time')).toHaveText(`${(Math.floor(c1.run.endedAtMs! / 10) / 100).toFixed(2)} s`);
   await expect(detail.getByTestId('result-stat-hits')).toHaveText('150');
   await noSentences(page, 'history');
@@ -350,7 +350,7 @@ test.describe('share in history', () => {
     await detail.getByTestId('result-share').click();
     const url = new URL((await page.getByTestId('share-x').getAttribute('href'))!);
     expect(url.searchParams.get('url')).toBe(`http://localhost:3100/run/${ME}/${run.id}`);
-    expect(url.searchParams.get('text')!.startsWith('i got ')).toBe(true);
+    expect(url.searchParams.get('text')!.startsWith('I got ')).toBe(true);
     await noSentences(page, 'history');
   });
 

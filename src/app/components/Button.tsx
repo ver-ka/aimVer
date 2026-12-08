@@ -25,8 +25,8 @@ export function ButtonLink({ kind = 'secondary', icon, className, children, ...r
   );
 }
 
-/** An icon with no visible text: the label is its accessible name and its tooltip (data-tip, not title). */
-export function IconButton({ label, icon, className, type = 'button', ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string; icon: ReactNode }): ReactElement {
+/** An icon with no visible text (it takes a `ref`): the label is its accessible name and its tooltip (data-tip, not title). */
+export function IconButton({ label, icon, className, type = 'button', ...rest }: ComponentProps<'button'> & { label: string; icon: ReactNode }): ReactElement {
   return (
     <button {...rest} type={type} className={className ? `btn-icon ${className}` : 'btn-icon'} aria-label={label} data-tip={label}>
       {icon}

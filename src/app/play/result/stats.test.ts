@@ -37,11 +37,11 @@ describe('secondaryStats', () => {
         consistency: 78.49,
       });
       expect(shown(secondaryStats(a))).toEqual([
-        ['hits', 'hits', '182', ''],
-        ['misses', 'misses', '11', ''],
-        ['kps', 'kills/s', '6.1', ''],
-        ['kill', 'kill time', '164', 'ms'],
-        ['consistency', 'consistency', '78', '%'],
+        ['hits', 'Hits', '182', ''],
+        ['misses', 'Misses', '11', ''],
+        ['kps', 'Kills/s', '6.1', ''],
+        ['kill', 'Kill time', '164', 'ms'],
+        ['consistency', 'Consistency', '78', '%'],
       ]);
     }
   });
@@ -53,12 +53,12 @@ describe('secondaryStats', () => {
       consistency: 81.4,
     });
     expect(shown(secondaryStats(a))).toEqual([
-      ['hits', 'hits', '40', ''],
-      ['misses', 'misses', '4', ''],
-      ['throughput', 'throughput', '4.29', 'bits/s'],
-      ['flick', 'flick time', '600', 'ms'],
-      ['error', 'error', '0.46', '°'],
-      ['consistency', 'consistency', '81', '%'],
+      ['hits', 'Hits', '40', ''],
+      ['misses', 'Misses', '4', ''],
+      ['throughput', 'Throughput', '4.29', 'bits/s'],
+      ['flick', 'Flick time', '600', 'ms'],
+      ['error', 'Error', '0.46', '°'],
+      ['consistency', 'Consistency', '81', '%'],
     ]);
   });
   it('clusters: time to the end, hits, misses, kill, consistency', () => {
@@ -72,11 +72,11 @@ describe('secondaryStats', () => {
     });
     expect(shown(secondaryStats(a))).toEqual([
       // To the hundredth, cut as the HUD's last frame is: 48.768 s shows 48.76.
-      ['time', 'time', '48.76', 's'],
-      ['hits', 'hits', '150', ''],
-      ['misses', 'misses', '8', ''],
-      ['kill', 'kill time', '325', 'ms'],
-      ['consistency', 'consistency', '61', '%'],
+      ['time', 'Time', '48.76', 's'],
+      ['hits', 'Hits', '150', ''],
+      ['misses', 'Misses', '8', ''],
+      ['kill', 'Kill time', '325', 'ms'],
+      ['consistency', 'Consistency', '61', '%'],
     ]);
     // Not cleared: the time is the cap.
     expect(secondaryStats(analysis('clusters', { endedAtMs: 120000 }))[0].value).toBe('120.00');
@@ -84,37 +84,37 @@ describe('secondaryStats', () => {
   it('tracking: best second, streak, consistency', () => {
     const a = analysis('tracking', { bestSecond: 96.4, longestStreakS: 3.416, consistency: 88.2 });
     expect(shown(secondaryStats(a))).toEqual([
-      ['best-second', 'best second', '96', '%'],
-      ['streak', 'streak', '3.4', 's'],
-      ['consistency', 'consistency', '88', '%'],
+      ['best-second', 'Best second', '96', '%'],
+      ['streak', 'Streak', '3.4', 's'],
+      ['consistency', 'Consistency', '88', '%'],
     ]);
   });
   it('missing numbers show - without a unit', () => {
     expect(shown(secondaryStats(analysis('gridshot', {})))).toEqual([
-      ['hits', 'hits', '0', ''],
-      ['misses', 'misses', '0', ''],
-      ['kps', 'kills/s', '0.0', ''],
-      ['kill', 'kill time', '-', ''],
-      ['consistency', 'consistency', '-', ''],
+      ['hits', 'Hits', '0', ''],
+      ['misses', 'Misses', '0', ''],
+      ['kps', 'Kills/s', '0.0', ''],
+      ['kill', 'Kill time', '-', ''],
+      ['consistency', 'Consistency', '-', ''],
     ]);
     expect(shown(secondaryStats(analysis('flicks', {})))).toEqual([
-      ['hits', 'hits', '0', ''],
-      ['misses', 'misses', '0', ''],
-      ['throughput', 'throughput', '-', ''],
-      ['flick', 'flick time', '-', ''],
-      ['error', 'error', '-', ''],
-      ['consistency', 'consistency', '-', ''],
+      ['hits', 'Hits', '0', ''],
+      ['misses', 'Misses', '0', ''],
+      ['throughput', 'Throughput', '-', ''],
+      ['flick', 'Flick time', '-', ''],
+      ['error', 'Error', '-', ''],
+      ['consistency', 'Consistency', '-', ''],
     ]);
     expect(shown(secondaryStats(analysis('tracking', {})))).toEqual([
-      ['best-second', 'best second', '-', ''],
-      ['streak', 'streak', '-', ''],
-      ['consistency', 'consistency', '-', ''],
+      ['best-second', 'Best second', '-', ''],
+      ['streak', 'Streak', '-', ''],
+      ['consistency', 'Consistency', '-', ''],
     ]);
   });
-  it('labels are lowercase words, values numbers or -', () => {
+  it('labels are sentence case words, values numbers or -', () => {
     for (const drill of DRILL_IDS) {
       for (const c of secondaryStats(analysis(drill, { consistency: 50, meanKillMs: 300, meanErrDeg: 1, bestSecond: 80, longestStreakS: 2 }))) {
-        expect(c.label).toMatch(/^[a-z/ ]+$/);
+        expect(c.label).toMatch(/^[A-Z][a-z/ ]+$/);
         expect(c.value).toMatch(/^(-|\d+(\.\d+)?)$/);
       }
     }
@@ -217,15 +217,15 @@ describe('boardText', () => {
     expect(boardText({ state: 'verified', rank: 50, total: 100 })).toBe('#50 · top 50%');
     expect(boardText({ state: 'verified', rank: 51, total: 100 })).toBe('#51');
     // Verified, but the rank could not be read: the board page has the number.
-    expect(boardText({ state: 'verified', rank: null, total: null })).toBe('ranked');
-    expect(boardText({ state: 'verified', rank: null, total: 40 })).toBe('ranked');
+    expect(boardText({ state: 'verified', rank: null, total: null })).toBe('Ranked');
+    expect(boardText({ state: 'verified', rank: null, total: 40 })).toBe('Ranked');
     // Counted, but not the player's best on its board (the run page): no place there.
     expect(boardText({ state: 'verified', rank: null, total: null, placed: false })).toBe('-');
-    expect(boardText({ state: 'held' })).toBe('held');
-    expect(boardText({ state: 'queued' })).toBe('checking');
+    expect(boardText({ state: 'held' })).toBe('Held');
+    expect(boardText({ state: 'queued' })).toBe('Checking');
     // Not sent: a run was live, or the device is offline.
-    expect(boardText({ state: 'waiting' })).toBe('waiting');
+    expect(boardText({ state: 'waiting' })).toBe('Waiting');
     // Judged unverified, or played without the ticket it waited for: said plainly.
-    expect(boardText({ state: 'unverified' })).toBe('unranked');
+    expect(boardText({ state: 'unverified' })).toBe('Unranked');
   });
 });

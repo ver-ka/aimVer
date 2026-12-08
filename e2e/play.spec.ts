@@ -86,7 +86,7 @@ function emitMiss(page: Page): Promise<void> {
 
 /** The run graph has been drawn, with its axis label. */
 async function expectGraph(page: Page, label: string): Promise<void> {
-  await expect(page.getByTestId('result-graph').locator('svg')).toBeVisible();
+  await expect(page.getByTestId('result-graph').locator('svg.rv-svg')).toBeVisible();
   await expect(page.getByTestId('graph-label')).toHaveText(label);
   await expect(page.getByTestId('result-graph').locator('path.rv-line')).toHaveCount(1);
 }
@@ -145,17 +145,23 @@ test('gridshot shows a running score, plays to a result and records a personal b
   await expect(page.getByTestId('result-score')).toHaveText('400');
   await expect(page.getByTestId('result-accuracy')).toHaveText('71.4%');
   await expect(page.getByTestId('result-best')).toHaveText('400');
-  await expect(page.getByRole('button', { name: 'restart' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Restart' })).toBeVisible();
   expect(await savedRuns(page)).toBe(1);
-  await expectGraph(page, 'kills/s');
+  await expectGraph(page, 'Kills/s');
   await expectHitMap(page, 5, 2);
   await expect(page.getByTestId('hitmap-bias')).toHaveCount(1);
   await expectStats(page, ['hits', 'misses', 'kps', 'kill', 'consistency']);
   await expect(page.getByTestId('result-stat-hits')).toHaveText('5');
   await expect(page.getByTestId('result-stat-misses')).toHaveText('2');
   await expect(page.getByTestId('result-diff')).toHaveCount(0);
-  await expect(page.getByTestId('result')).toContainText('new best');
-  await noSentences(page);
+  await expect(page.getByTestId('result')).toContainText('New best');
+  await noSentences(page, 'result', [], { strict: true });
+  // The heading names the drill; the graph names its lines; Restart is the one filled button.
+  await expect(page.getByTestId('result').getByRole('heading', { level: 1 })).toHaveText('Gridshot');
+  await expect(page.getByTestId('graph-legend').locator('li')).toHaveText(['Average', 'Each second', 'Miss']);
+  const restart = page.getByRole('button', { name: 'Restart' });
+  await expect(restart).toHaveCSS('background-color', rgbOf(declaredToken('ice', '--blue')));
+  await expect(page.getByTestId('result').locator('.btn.primary')).toHaveCount(1);
   const [saved] = await savedSummaries(page);
   expect(saved.rules).toBe(RULES_VERSION);
 
@@ -173,7 +179,7 @@ test('precision plays to a result with a running score', async ({ page }) => {
   await expect(page.getByTestId('result')).toBeVisible({ timeout: SCRIPTED_MS + 5000 });
   await expect(page.getByTestId('result-score')).toHaveText('350');
   await expect(page.getByTestId('result-accuracy')).toHaveText('80.0%');
-  await expectGraph(page, 'kills/s');
+  await expectGraph(page, 'Kills/s');
   await expectHitMap(page, 4, 1);
   await expectStats(page, ['hits', 'misses', 'kps', 'kill', 'consistency']);
   await expect(page.getByTestId('result-stat-hits')).toHaveText('4');
@@ -191,7 +197,7 @@ test('flicks plays to a result, showing hits during the run', async ({ page }) =
   await expect(page.getByTestId('result')).toBeVisible({ timeout: SCRIPTED_MS + 5000 });
   await expect(page.getByTestId('result-score')).toHaveText(/^\d+\.\d{2} bits\/s$/);
   await expect(page.getByTestId('result-accuracy')).toHaveText('80.0%');
-  await expectGraph(page, 'flick ms');
+  await expectGraph(page, 'Flick ms');
   await expectHitMap(page, 3, 1); // the opening centre hit is no flick and is not drawn
   await expectStats(page, ['hits', 'misses', 'throughput', 'flick', 'error', 'consistency']);
   await expect(page.getByTestId('result-stat-hits')).toHaveText('4');
@@ -225,13 +231,15 @@ test('clusters plays to its count: points falling with time and kills of 150, th
   await expect(page.getByTestId('result').locator('.rv-len')).toHaveText('150 kills');
   await expect(page.getByTestId('result-score')).toHaveText(/^\d+$/);
   await expect(page.getByTestId('result-accuracy')).toHaveText('99.3%');
-  await expectGraph(page, 'score');
+  await expectGraph(page, 'Score');
+  // Clusters draws one line (its score so far): nothing to name.
+  await expect(page.getByTestId('graph-legend')).toHaveCount(0);
   await expectHitMap(page, 150, 1);
   await expectStats(page, ['time', 'hits', 'misses', 'kill', 'consistency']);
   await expect(page.getByTestId('result-stat-hits')).toHaveText('150');
   await expect(page.getByTestId('result-stat-misses')).toHaveText('1');
   await expect(page.getByTestId('result-stat-time')).toHaveText(/^\d+\.\d{2} s$/);
-  await expect(page.getByTestId('result')).toContainText('new best');
+  await expect(page.getByTestId('result')).toContainText('New best');
   await noSentences(page);
 
   // Saved at its cap, with when it ended; the score is 10 a hit, -5 a miss, -10 a second to that end.
@@ -263,7 +271,7 @@ test('tracking plays to a result', async ({ page }) => {
   await expect(page.getByTestId('result')).toBeVisible({ timeout: MS + 5000 });
   await expect(page.getByTestId('result-score')).toHaveText(/^\d+\.\d%$/);
   await expect(page.getByTestId('result-accuracy')).toHaveCount(0);
-  await expectGraph(page, 'on target %');
+  await expectGraph(page, 'On target %');
   await expect(page.getByTestId('result-hitmap')).toHaveCount(0);
   await expectStats(page, ['best-second', 'streak', 'consistency']);
   await expect(page.getByTestId('result-stat-best-second')).toHaveText(/^\d+%$/);
@@ -281,7 +289,7 @@ test('a second run shows its difference to the previous best', async ({ page }) 
   await expect(page.getByTestId('result-best')).toHaveText('200');
   await expect(page.getByTestId('result-diff')).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'restart' }).click();
+  await page.getByRole('button', { name: 'Restart' }).click();
   await expect(page.getByTestId('result')).toBeHidden();
   await pastLockGuard(page);
   await emitHits(page, hitScript('gridshot', 3), true);
@@ -289,7 +297,7 @@ test('a second run shows its difference to the previous best', async ({ page }) 
   await expect(page.getByTestId('result')).toBeVisible({ timeout: SCRIPTED_MS + 5000 });
   await expect(page.getByTestId('result-score')).toHaveText('300');
   await expect(page.getByTestId('result-best')).toHaveText('300');
-  await expect(page.getByTestId('result')).toContainText('new best');
+  await expect(page.getByTestId('result')).toContainText('New best');
   await expect(page.getByTestId('result-diff')).toHaveText('+100');
   await expect(page.getByTestId('result-diff')).toHaveClass(/rv-up/);
   await noSentences(page);
@@ -346,7 +354,7 @@ test('restart from the result view by the control, R and Tab', async ({ page }) 
   await firstShot(page);
   await expect(page.getByTestId('result')).toBeVisible({ timeout: MS + 5000 });
 
-  await page.getByRole('button', { name: 'restart' }).click();
+  await page.getByRole('button', { name: 'Restart' }).click();
   await expectPlayingThenResult(page);
 
   await page.keyboard.press('r');
@@ -391,7 +399,7 @@ test('a failed save still shows the result, without a new best', async ({ page }
   await expect(page.getByTestId('result-score')).toHaveText('0');
   // settled: the best is filled in only after the save attempt returns
   await page.waitForTimeout(500);
-  await expect(page.getByTestId('result')).not.toContainText('new best');
+  await expect(page.getByTestId('result')).not.toContainText('New best');
   await expect(page.getByTestId('result-best')).toHaveText('-');
 });
 
@@ -605,7 +613,7 @@ test('the result paints its numbers first; its analysis follows', async ({ page 
   await startRun(page);
   await firstShot(page);
   await expect(page.getByTestId('result')).toBeVisible({ timeout: MS + 5000 });
-  await expectGraph(page, 'kills/s');
+  await expectGraph(page, 'Kills/s');
   await expectStats(page, ['hits', 'misses', 'kps', 'kill', 'consistency']);
   expect(await page.evaluate(() => (window as unknown as { __firstFrame: string | null }).__firstFrame)).toBe('score true graph false');
 });

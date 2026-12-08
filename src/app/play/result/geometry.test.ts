@@ -14,6 +14,7 @@ import {
   groupSize,
   linear,
   mapDots,
+  runGraphLegend,
   monotoneTangents,
   sparkPath,
   xTicks,
@@ -281,7 +282,7 @@ describe('flick graph', () => {
     ]);
     const m = graphModel(a);
     expect(m.kind).toBe('flick');
-    expect(m.label).toBe('flick ms');
+    expect(m.label).toBe('Flick ms');
     expect(m.raw).toEqual(flickPoints(a));
     expect(m.main).toEqual([
       { x: 0.7, y: 550 },
@@ -340,9 +341,9 @@ describe('flick graph', () => {
     expect(flickTop([400, 400, 400], [2000])).toBe(2000);
   });
   it('the other drills label their axis', () => {
-    expect(graphModel(analysis({ seconds: [sec(0, 1, 0)] })).label).toBe('kills/s');
-    expect(graphModel(analysis({ drill: 'clusters', seconds: [sec(0, 1, 0)] })).label).toBe('score');
-    expect(graphModel(analysis({ drill: 'tracking', seconds: [sec(0, 0, 0, 1000, 50)] })).label).toBe('on target %');
+    expect(graphModel(analysis({ seconds: [sec(0, 1, 0)] })).label).toBe('Kills/s');
+    expect(graphModel(analysis({ drill: 'clusters', seconds: [sec(0, 1, 0)] })).label).toBe('Score');
+    expect(graphModel(analysis({ drill: 'tracking', seconds: [sec(0, 0, 0, 1000, 50)] })).label).toBe('On target %');
   });
 });
 
@@ -471,7 +472,7 @@ describe('clusters score graph', () => {
   it('the score so far at the end of each second, from 0 at the start; no raw line', () => {
     const m = graphModel(clusters([pts(0, 2, 0, 18), pts(1, 3, 1, 15), pts(2, 0, 2, -20), pts(3, 1, 0, 0, 700)]));
     expect(m.kind).toBe('score');
-    expect(m.label).toBe('score');
+    expect(m.label).toBe('Score');
     expect(m.main).toEqual([
       { x: 0, y: 0 },
       { x: 1, y: 18 },
@@ -549,5 +550,47 @@ describe('empty graph', () => {
     ]);
     // a planned length under a second keeps its own axis
     expect(graphModel(analysis({ durationMs: 500, endedAtMs: 0, seconds: [] })).endS).toBe(0.5);
+  });
+});
+
+describe('runGraphLegend', () => {
+  const flickRun = () => {
+    const click = (t: number, hit: boolean) => ({ t, hit, dx: 0, dy: 0, nx: 0, ny: 0 });
+    return analysis({
+      drill: 'flicks',
+      endedAtMs: 3000,
+      seconds: [sec(0, 2, 1), sec(1, 1, 0), sec(2, 1, 0)],
+      kills: [
+        { t: 150, gapMs: 150, flickMs: null },
+        { t: 700, gapMs: 550, flickMs: 550 },
+        { t: 1300, gapMs: 600, flickMs: 600 },
+        { t: 2400, gapMs: 1100, flickMs: 1100 },
+      ],
+      clicks: [click(150, true), click(400, false), click(700, true), click(1300, true), click(2400, true)],
+    });
+  };
+  it('gridshot and precision: the average, each second, and the misses when there are any', () => {
+    for (const drill of ['gridshot', 'precision'] as const) {
+      const withMiss = graphModel(analysis({ drill, endedAtMs: 2000, seconds: [sec(0, 3, 1), sec(1, 5, 0)] }));
+      expect(runGraphLegend(withMiss, drill)).toEqual([
+        { name: 'Average', mark: 'line' },
+        { name: 'Each second', mark: 'raw' },
+        { name: 'Miss', mark: 'miss' },
+      ]);
+      const clean = graphModel(analysis({ drill, endedAtMs: 2000, seconds: [sec(0, 3, 0), sec(1, 5, 0)] }));
+      expect(runGraphLegend(clean, drill).map((i) => i.name)).toEqual(['Average', 'Each second']);
+    }
+  });
+  it('tracking: each second, no misses', () => {
+    const m = graphModel(analysis({ drill: 'tracking', endedAtMs: 2000, seconds: [sec(0, 0, 0, 1000, 50), sec(1, 0, 0, 1000, 70)] }));
+    expect(runGraphLegend(m, 'tracking').map((i) => i.name)).toEqual(['Average', 'Each second']);
+  });
+  it('flicks: each flick', () => {
+    const names = runGraphLegend(graphModel(flickRun()), 'flicks').map((i) => i.name);
+    expect(names).toEqual(['Average', 'Each flick', 'Miss']);
+  });
+  it('clusters and a single second have no raw line: no legend', () => {
+    expect(runGraphLegend(graphModel(analysis({ drill: 'clusters', endedAtMs: 2000, seconds: [sec(0, 1, 1), sec(1, 1, 0)] })), 'clusters')).toEqual([]);
+    expect(runGraphLegend(graphModel(analysis({ endedAtMs: 1000, seconds: [sec(0, 3, 1)] })), 'gridshot')).toEqual([]);
   });
 });

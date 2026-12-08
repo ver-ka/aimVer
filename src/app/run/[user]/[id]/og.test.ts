@@ -9,7 +9,7 @@ function data(over: Partial<RunOgData> = {}): RunOgData {
 }
 
 describe('runOgModel', () => {
-  it('a gridshot 30 best ranked 12 of 400: its length, score, accuracy, rank and top n%', () => {
+  it('a gridshot 30 best ranked 12 of 400: its length, score, accuracy, rank and Top n%', () => {
     expect(runOgModel(data())).toEqual({
       drill: 'gridshot',
       length: '30 s',
@@ -17,11 +17,11 @@ describe('runOgModel', () => {
       accuracy: '93.4%',
       handle: 'demo',
       rank: '#12',
-      top: 'top 3%',
+      top: 'Top 3%',
     });
   });
 
-  it('no rank: neither rank nor top n%', () => {
+  it('no rank: neither rank nor Top n%', () => {
     expect(runOgModel(data({ rank: null }))).toMatchObject({ rank: null, top: null });
   });
 

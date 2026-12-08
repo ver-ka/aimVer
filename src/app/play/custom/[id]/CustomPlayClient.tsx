@@ -262,7 +262,7 @@ function PresetPlayer({ preset, mode }: { preset: Preset; mode: Mode }) {
         <StartOverlay heading={preset.name} player start={initialSettings.start} ready={ready} onStart={startNow} best={best === null ? null : formatRating(best)} />
       )}
       {view === 'result' && result && (
-        <RunResultPanel heading={preset.name} note={clockLabel(result.plannedMs)} onRestart={startNow}>
+        <RunResultPanel heading={preset.name} player note={clockLabel(result.plannedMs)} onRestart={startNow}>
           <PlaylistResult rows={result.rows} total={result.total} best={result.best} previous={result.previous} newBest={result.newBest} />
         </RunResultPanel>
       )}

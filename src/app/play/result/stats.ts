@@ -35,28 +35,28 @@ function cell(key: string, label: string, v: number | null, digits: number, unit
  */
 export function secondaryStats(a: RunAnalysis): StatCell[] {
   const r = a.result;
-  const consistency = cell('consistency', 'consistency', a.consistency, 0, '%');
+  const consistency = cell('consistency', 'Consistency', a.consistency, 0, '%');
   if (a.drill === 'tracking') {
-    return [cell('best-second', 'best second', a.bestSecond, 0, '%'), cell('streak', 'streak', a.longestStreakS, 1, 's'), consistency];
+    return [cell('best-second', 'Best second', a.bestSecond, 0, '%'), cell('streak', 'Streak', a.longestStreakS, 1, 's'), consistency];
   }
-  const hits = cell('hits', 'hits', r.hits, 0);
-  const misses = cell('misses', 'misses', r.shots - r.hits, 0);
+  const hits = cell('hits', 'Hits', r.hits, 0);
+  const misses = cell('misses', 'Misses', r.shots - r.hits, 0);
   if (a.drill === 'flicks') {
     return [
       hits,
       misses,
-      cell('throughput', 'throughput', r.throughput ?? null, 2, 'bits/s'),
-      cell('flick', 'flick time', a.meanKillMs, 0, 'ms'),
-      cell('error', 'error', a.meanErrDeg, 2, '°'),
+      cell('throughput', 'Throughput', r.throughput ?? null, 2, 'bits/s'),
+      cell('flick', 'Flick time', a.meanKillMs, 0, 'ms'),
+      cell('error', 'Error', a.meanErrDeg, 2, '°'),
       consistency,
     ];
   }
-  const kill = cell('kill', 'kill time', a.meanKillMs, 0, 'ms');
+  const kill = cell('kill', 'Kill time', a.meanKillMs, 0, 'ms');
   if (a.drill === 'clusters') {
-    const time: StatCell = Number.isFinite(a.endedAtMs) ? { key: 'time', label: 'time', value: clustersTimeText(a.endedAtMs), unit: 's' } : cell('time', 'time', null, 0);
+    const time: StatCell = Number.isFinite(a.endedAtMs) ? { key: 'time', label: 'Time', value: clustersTimeText(a.endedAtMs), unit: 's' } : cell('time', 'Time', null, 0);
     return [time, hits, misses, kill, consistency];
   }
-  return [hits, misses, cell('kps', 'kills/s', a.killsPerSec, 1), kill, consistency];
+  return [hits, misses, cell('kps', 'Kills/s', a.killsPerSec, 1), kill, consistency];
 }
 
 /** This run's score less the previous best; null without a previous best. */
@@ -108,24 +108,24 @@ export function runLabel(drill: DrillId, ms: number, total: number = DEFAULT_PAR
 
 /**
  * A ranked run's `board` line: `#12 · top 3%` (the share only with a total, and only up to
- * TOP_SHOWN_MAX, as the profile and the boards show it), `ranked` when verified but its rank could
+ * TOP_SHOWN_MAX, as the profile and the boards show it), `Ranked` when verified but its rank could
  * not be read (the board page has the number), `-` for a counted run that is not the player's
- * best on its board (`placed` false: it holds no place there), `held`, `unranked` once it went up unranked (judged
- * unverified, or played without the ticket it waited for), `checking` while queued, and `waiting`
+ * best on its board (`placed` false: it holds no place there), `Held`, `Unranked` once it went up unranked (judged
+ * unverified, or played without the ticket it waited for), `Checking` while queued, and `Waiting`
  * while queued but not sent (a run was live, or the device is offline).
  */
 export function boardText(s: RunStatus): string {
   switch (s.state) {
     case 'held':
-      return 'held';
+      return 'Held';
     case 'unverified':
-      return 'unranked';
+      return 'Unranked';
     case 'queued':
-      return 'checking';
+      return 'Checking';
     case 'waiting':
-      return 'waiting';
+      return 'Waiting';
   }
-  if (s.rank === null) return s.placed === false ? DASH : 'ranked';
+  if (s.rank === null) return s.placed === false ? DASH : 'Ranked';
   const top = s.total === null ? null : topLabel(s.rank, s.total);
   return top === null ? `#${s.rank}` : `#${s.rank} · ${top}`;
 }

@@ -1,4 +1,5 @@
 import { ImageResponse } from 'next/og';
+import { drillName } from '../../../copy';
 import type { ReactElement } from 'react';
 import { avatarSrc, loadRunOgData, ogStorageOrigin } from '../../../../server/og';
 import { CARD_CACHE, ICE, IceFrame, IceWordmark, OG_SIZE, WORDMARK_CACHE } from '../../../og/ice';
@@ -68,7 +69,7 @@ function Card({ m, avatar }: { m: RunOgModel; avatar: string | null }): ReactEle
       )}
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
         <div style={{ display: 'flex', alignItems: 'baseline', fontSize: 52 }}>
-          <span style={{ color: drillColour(m.drill, ICE) }}>{m.drill}</span>
+          <span style={{ color: drillColour(m.drill, ICE) }}>{drillName(m.drill)}</span>
           <span style={{ color: ICE.dim, marginLeft: 20 }}>{m.length}</span>
         </div>
         <div style={{ display: 'flex', alignItems: 'baseline', marginTop: 6 }}>
@@ -77,7 +78,7 @@ function Card({ m, avatar }: { m: RunOgModel; avatar: string | null }): ReactEle
           {m.accuracy !== null && (
             <div style={{ display: 'flex', alignItems: 'baseline', marginLeft: 56 }}>
               <span style={{ color: ICE.hi, fontSize: 64 }}>{m.accuracy}</span>
-              <span style={{ color: ICE.dim, fontSize: 32, marginLeft: 12 }}>acc</span>
+              <span style={{ color: ICE.dim, fontSize: 32, marginLeft: 12 }}>Accuracy</span>
             </div>
           )}
         </div>

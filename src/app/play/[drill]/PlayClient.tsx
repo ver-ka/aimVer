@@ -310,7 +310,7 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
         <StartOverlay heading={drillName(drill)} start={initialSettings.start} ready={ready} onStart={startNow} best={best === null ? null : formatScore(drill, best)} />
       )}
       {view === 'result' && result && (
-        <RunResultPanel heading={result.drill} note={runLabel(result.drill, result.durationMs)} onRestart={startNow}>
+        <RunResultPanel heading={drillName(result.drill)} note={runLabel(result.drill, result.durationMs)} onRestart={startNow}>
           <RunDetail
             analysis={result.analysis === 'pending' ? null : result.analysis}
             numbers={

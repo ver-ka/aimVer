@@ -10,6 +10,8 @@ import { UUID } from '../../../../account/summary';
 import type { RunAnalysis } from '../../../../stats';
 import { isCurrentRun } from '../../../../store';
 import type { RunStatus } from '../../../../sync/hooks';
+import { Button, ButtonLink } from '../../../components/Button';
+import { drillName } from '../../../copy';
 import { Avatar } from '../../../components/Avatar';
 import { Flag } from '../../../components/Flag';
 import { useAccount } from '../../../components/useAccount';
@@ -38,6 +40,9 @@ type View = { state: 'loading' } | { state: 'missing' } | { state: 'error'; erro
 
 /** The stored log: reading or replaying, none (or not this run's numbers), its analysis, or why it could not be read. */
 type LogView = { state: 'loading' } | { state: 'none' } | { state: 'ok'; analysis: RunAnalysis } | { state: 'error'; error: 'offline' | 'failed' };
+
+/** The two ways a read fails, as shown. */
+const ERROR_TEXT = { offline: 'Offline', failed: 'Failed' } as const;
 
 const FAILED = { ok: false, error: 'failed' } as const;
 
@@ -108,20 +113,18 @@ function Body({ view, retry }: { view: View; retry: () => void }): ReactElement 
     case 'missing':
       return (
         <div className="rn-lost" role="alert">
-          <h1 className="state">not found</h1>
+          <h1 className="state">Not found</h1>
           <nav className="rn-links">
-            <Link href="/leaderboards">leaderboard</Link>
-            <Link href="/">home</Link>
+            <ButtonLink href="/leaderboards">Leaderboard</ButtonLink>
+            <ButtonLink href="/">Home</ButtonLink>
           </nav>
         </div>
       );
     case 'error':
       return (
         <div className="rn-lost" role="alert">
-          <h1 className="state">{view.error}</h1>
-          <button type="button" className="btn" onClick={retry}>
-            retry
-          </button>
+          <h1 className="state">{ERROR_TEXT[view.error]}</h1>
+          <Button onClick={retry}>Retry</Button>
         </div>
       );
     case 'ok':
@@ -164,19 +167,17 @@ function RunView({ shown }: { shown: Shown }): ReactElement {
       </span>
     ) : log.state === 'error' ? (
       <span className="rn-log" role="alert">
-        <span data-testid="run-log">{log.error}</span>
+        <span data-testid="run-log">{ERROR_TEXT[log.error]}</span>
         {/* Reading again can help only when the service could not be reached; a log that fails to replay fails again. */}
         {log.error === 'offline' && (
-          <button
-            type="button"
-            className="mini-btn"
+          <Button
             onClick={() => {
               setLog({ state: 'loading' });
               setTries((n) => n + 1);
             }}
           >
-            retry
-          </button>
+            Retry
+          </Button>
         )}
       </span>
     ) : null;
@@ -184,14 +185,14 @@ function RunView({ shown }: { shown: Shown }): ReactElement {
 
   return (
     <RunResultPanel
-      heading={s.drill}
+      heading={drillName(s.drill)}
       note={length}
-      back={{ href: boardHref({ drill: s.drill, durationMs: s.durationMs }, 'all'), label: 'board', name: `board ${s.drill} ${length}` }}
+      back={{ href: boardHref({ drill: s.drill, durationMs: s.durationMs }, 'all'), label: 'Board', name: `Board ${drillName(s.drill)} ${length}` }}
       aside={
         <span className="rn-who" data-testid="run-player">
           <Avatar handle={run.handle} url={shown.avatarUrl} size={24} />
           <Flag code={shown.country} />
-          <Link href={`/u/${encodeURIComponent(run.handle)}`} className="rn-handle">
+          <Link href={`/u/${encodeURIComponent(run.handle)}`} className="rn-handle" data-player>
             {run.handle}
           </Link>
           <span className="rn-meta" data-testid="run-day">

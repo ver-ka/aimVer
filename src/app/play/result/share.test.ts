@@ -18,15 +18,15 @@ describe('share', () => {
 
   it('shareMessage: own run, another handle, and no length for clusters', () => {
     const run = (r: Partial<ShareRun>): ShareRun => ({ drill: 'gridshot', durationMs: 30000, score: 1234, handle: null, ...r });
-    expect(shareMessage(run({}))).toBe('i got 1234 in gridshot 30 s on aimVer');
-    expect(shareMessage(run({ drill: 'flicks', durationMs: 60000, score: 4.48 }))).toBe('i got 4.48 bits/s in flicks 60 s on aimVer');
-    expect(shareMessage(run({ drill: 'tracking', score: 81.9 }))).toBe('i got 81.9% in tracking 30 s on aimVer');
-    expect(shareMessage(run({ drill: 'clusters', durationMs: 60000, score: 912, handle: 'vex' }))).toBe('vex got 912 in clusters on aimVer');
+    expect(shareMessage(run({}))).toBe('I got 1234 in Gridshot 30 s on aimVer');
+    expect(shareMessage(run({ drill: 'flicks', durationMs: 60000, score: 4.48 }))).toBe('I got 4.48 bits/s in Flicks 60 s on aimVer');
+    expect(shareMessage(run({ drill: 'tracking', score: 81.9 }))).toBe('I got 81.9% in Tracking 30 s on aimVer');
+    expect(shareMessage(run({ drill: 'clusters', durationMs: 60000, score: 912, handle: 'vex' }))).toBe('vex got 912 in Clusters on aimVer');
   });
 
   it('shareLine: the message, a colon, a space and the link', () => {
     const r: ShareRun = { drill: 'gridshot', durationMs: 30000, score: 1234, handle: null };
-    expect(shareLine(r, URL_)).toBe(`i got 1234 in gridshot 30 s on aimVer: ${URL_}`);
+    expect(shareLine(r, URL_)).toBe(`I got 1234 in Gridshot 30 s on aimVer: ${URL_}`);
   });
 
   it('xIntentUrl: X post intent; text and url decode back exactly', () => {

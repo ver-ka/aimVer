@@ -1,0 +1,70 @@
+import { expect, type Page } from '@playwright/test';
+import type { FakeRun, FakeState } from '../src/account/fake/state';
+import { FIXTURE_NOW, fixtureState } from '../src/account/fake/fixtures';
+import { BUILTIN_PRESETS } from '../src/preset';
+import { resolveParams, type RunConfig } from '../src/sim';
+import { useFake as fakeBackend, withLoggedRun } from './account';
+import { CLICK_TO_START, firstShotWhenWaiting, firstStepHits, pastLockGuard, playScript, withStart } from './helpers';
+import { K, microEvs, scriptFor } from './scripts';
+
+// The screens of the result, share and run pages for the clarity pass (contrast sweep and owner sheet).
+// Each `ready` opens its screen from wherever the sheet's loop left the page.
+
+const RUN_MS = 1500;
+
+/** A finished gridshot run: its result with the graph, its legend, the hit map and the stats. Needs the countdown start. */
+export async function readyResult(page: Page): Promise<void> {
+  await page.goto(`/play/gridshot?e2e=1&seed=1&ms=${RUN_MS}`);
+  const cfg: RunConfig = { drill: 'gridshot', seed: 1, durationMs: RUN_MS, degPerCount: K, params: resolveParams('gridshot') };
+  await playScript(page, microEvs(scriptFor(cfg).evs), RUN_MS);
+  await expect(page.getByTestId('result-graph').locator('svg.rv-svg')).toBeVisible();
+  await expect(page.getByTestId('graph-legend')).toBeVisible();
+}
+
+/** One state and run for every screen: the fake keeps the first state a page stored, so a second run id would find nothing. */
+let demoRun: { state: FakeState; run: FakeRun; demo: { id: string } } | null = null;
+
+/** Another player's counted run at /run/..., read-only, its log replayed. */
+export async function readyRunPage(page: Page, opts: { menu?: boolean } = {}): Promise<void> {
+  if (demoRun === null) {
+    const base = fixtureState(FIXTURE_NOW);
+    const demo = base.profiles.find((p) => p.handle === 'demo')!;
+    demoRun = { demo, ...withLoggedRun(base, demo.id, new Date(FIXTURE_NOW - 3_600_000).toISOString()) };
+  }
+  const { state, run, demo } = demoRun;
+  await page.clock.setFixedTime(FIXTURE_NOW);
+  await fakeBackend(page, state);
+  await page.goto(`/run/${demo.id}/${run.summary.id}`);
+  await expect(page.getByTestId('result-graph').locator('svg.rv-svg')).toBeVisible();
+  await expect(page.getByTestId('graph-legend')).toBeVisible();
+  if (opts.menu) {
+    await page.getByTestId('result-share').click();
+    await expect(page.getByTestId('share-menu')).toBeVisible();
+  }
+}
+
+/** The warm-up playlist played to its result (first shot start, every step 1 s). Leaves the page on the first shot start. */
+export async function readyPlaylistResult(page: Page): Promise<void> {
+  await withStart(page, 'first shot');
+  await page.goto('/play/custom/builtin-warmup?e2e=1&seed=1&ms=1000&cd=400');
+  const warmup = BUILTIN_PRESETS.find((p) => p.id === 'builtin-warmup')!;
+  const played = { ...warmup, steps: warmup.steps.map((s) => ({ ...s, durationMs: 1000 })) };
+  await expect(page.getByText(CLICK_TO_START)).toBeVisible();
+  await page.getByTestId('overlay').click();
+  await expect(page.getByTestId('overlay')).toBeHidden();
+  await pastLockGuard(page);
+  await page.evaluate((moves) => {
+    const input = window.__aimverInput!;
+    input.emitMove(performance.now(), 0, 0);
+    for (const [dx, dy] of moves) {
+      input.emitMove(performance.now(), dx, dy);
+      input.emitDown(performance.now());
+    }
+  }, firstStepHits(played, 1, 2));
+  await expect(page.getByTestId('hud-step')).toHaveText('2 / 3', { timeout: 10000 });
+  await firstShotWhenWaiting(page, 15000);
+  await expect(page.getByTestId('hud-step')).toHaveText('3 / 3', { timeout: 10000 });
+  await firstShotWhenWaiting(page, 15000);
+  await expect(page.getByTestId('result')).toBeVisible({ timeout: 15000 });
+  await expect(page.getByTestId('result-row')).toHaveCount(3);
+}

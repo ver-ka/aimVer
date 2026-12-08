@@ -2,7 +2,8 @@
 
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { RunAnalysis } from '../../../stats';
-import { areaPath, curvePath, graphModel, linear } from './geometry';
+import { Legend } from '../../components/Legend';
+import { areaPath, curvePath, graphModel, linear, runGraphLegend } from './geometry';
 
 /** Room for the y numbers (up to four digits), the axis label above the plot and the x numbers below. */
 const PAD = { left: 40, right: 10, top: 28, bottom: 24 };
@@ -14,7 +15,7 @@ const MISS_STEP = 7;
 /**
  * The run over time (see graphModel): kills per second, flick times or on-target percent as a
  * smooth monotone curve of the running average over the dim raw values (clusters: its score so far),
- * and the misses. Sized to its box in pixels so text and lines stay crisp; draws in
+ * and the misses, named by a legend above the plot's right edge. Sized to its box in pixels so text and lines stay crisp; draws in
  * once from left to right (`.rv-reveal`, off under reduced motion).
  */
 export function RunGraph({ analysis }: { analysis: RunAnalysis }) {
@@ -37,6 +38,7 @@ export function RunGraph({ analysis }: { analysis: RunAnalysis }) {
   const m = graphModel(analysis);
   return (
     <div ref={box} className="rv-graph" data-testid="result-graph">
+      <Legend items={runGraphLegend(m, analysis.drill)} />
       {size && size.w > PAD.left + PAD.right && size.h > PAD.top + PAD.bottom && (
         <Plot m={m} w={size.w} h={size.h} clipId={clipId} />
       )}
@@ -54,7 +56,7 @@ function Plot({ m, w, h, clipId }: { m: ReturnType<typeof graphModel>; w: number
   const crisp = (v: number) => Math.round(v) + 0.5;
   const lastX = m.xTicks[m.xTicks.length - 1];
   return (
-    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img" aria-label="run graph" className="rv-svg">
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img" aria-label="Run graph" className="rv-svg">
       <defs>
         <clipPath id={clipId}>
           <rect className="rv-reveal" x={0} y={0} width={w} height={h} />

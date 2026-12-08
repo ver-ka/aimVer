@@ -184,7 +184,7 @@ test('clusters new best', async ({ page }) => {
   await page.goto(`/play/clusters?e2e=1&seed=${SEED}`);
   await seedBest(page, 'clusters', CLUSTERS_CAP_MS, Math.round(score * 0.9));
   await play(page, evs, CLUSTERS_CAP_MS);
-  await expect(page.getByTestId('result')).toContainText('new best');
+  await expect(page.getByTestId('result')).toContainText('New best');
   await shoot(page, 'clusters-new-best', false);
 });
 
@@ -219,7 +219,7 @@ test('gridshot new best', async ({ page }) => {
   await seedBest(page, 'gridshot', RUN_MS, Math.round(score * 0.91));
   await play(page, evs, RUN_MS);
   await expect(page.getByTestId('result-best')).toHaveText(String(score));
-  await expect(page.getByTestId('result')).toContainText('new best');
+  await expect(page.getByTestId('result')).toContainText('New best');
   await shoot(page, 'gridshot-new-best');
 });
 

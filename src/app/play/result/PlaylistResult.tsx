@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { drillName } from '../../copy';
 import { formatRating } from '../../../game/setup';
 import type { DrillId } from '../../../sim';
 import type { RunAnalysis } from '../../../stats';
@@ -40,7 +41,7 @@ function StepNumbers({ row }: { row: StepRow }) {
   return (
     <div className="rv-nums pr-stepnums">
       <div className="rv-big">
-        <span className="rv-label">{row.drill === 'tracking' ? 'on target' : 'score'}</span>
+        <span className="rv-label">{row.drill === 'tracking' ? 'On target' : 'Score'}</span>
         <b data-testid="step-score">
           {figure}
           {unit && <span className="rv-unit">{unit}</span>}
@@ -48,12 +49,12 @@ function StepNumbers({ row }: { row: StepRow }) {
       </div>
       {row.drill !== 'tracking' && (
         <div className="rv-big rv-acc">
-          <span className="rv-label">acc</span>
+          <span className="rv-label">Accuracy</span>
           <b data-testid="step-accuracy">{`${(row.accuracy * 100).toFixed(1)}%`}</b>
         </div>
       )}
       <div className="rv-big rv-acc">
-        <span className="rv-label">rating</span>
+        <span className="rv-label">Rating</span>
         <b data-testid="step-rating">{formatRating(row.rating)}</b>
       </div>
     </div>
@@ -102,7 +103,7 @@ export function PlaylistResult(props: {
       <div className="pr-top">
         <div className="rv-nums">
           <div className="rv-big">
-            <span className="rv-label">total</span>
+            <span className="rv-label">Total</span>
             <CountUp value={props.total} format={formatRating} newBest={props.newBest} testId="result-total" />
           </div>
           <BestLine
@@ -125,7 +126,7 @@ export function PlaylistResult(props: {
               onClick={() => setSelected(i)}
             >
               <span className="pr-idx">{i + 1}</span>
-              <span className="pr-drill">{r.drill}</span>
+              <span className="pr-drill">{drillName(r.drill)}</span>
               <Sparkline analysis={r.analysis} />
               <span className="pr-score">{r.scoreText}</span>
               <span className="pr-rating" data-testid="result-rating">
