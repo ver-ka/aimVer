@@ -120,7 +120,7 @@ function Plot({ pts, times, label, minSpan, trend, w, h }: { pts: GraphPoint[]; 
       ))}
       {!dated && (
         <text x={PAD.left - 8} y={y0 + 16} textAnchor="end" className="rv-tick">
-          run
+          Run
         </text>
       )}
       {days.map((t, i) => (

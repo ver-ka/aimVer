@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { Settings } from '../../../store';
 import { Button, IconButton } from '../../components/Button';
-import { CheckIcon, CrossIcon } from '../../components/icons';
+import { CheckIcon, DeleteIcon } from '../../components/icons';
 import { updateSettings } from '../../components/useSettings';
 import { hintId, Setting } from '../Setting';
 import { NumberField } from '../NumberField';
@@ -71,7 +71,7 @@ export function MouseSection({ s }: { s: Settings }) {
                 </span>
                 <IconButton
                   label="Remove"
-                  icon={<CrossIcon size={14} />}
+                  icon={<DeleteIcon size={14} />}
                   disabled={s.mice.length <= 1}
                   data-testid={`remove-${m.id}`}
                   onClick={() => updateSettings((cur) => removeMouse(cur, m.id))}

@@ -7,6 +7,7 @@ import { DASH } from '../components/dash';
 import { playedLabel } from '../u/logic';
 import { drillName } from '../copy';
 import { BUILTIN_PRESETS } from '../../preset/builtin';
+import { presetLabel } from '../custom/logic';
 
 // The history page's numbers, from the stored summaries alone: series for the progress graph, bests,
 // totals and the recent rows. Pure; no DOM, no store access.
@@ -101,12 +102,13 @@ export interface Series {
 
 /**
  * A stored playlist's preset name as shown: a built-in preset (by its id) under its current name,
- * whatever it was saved as; any other under the name it was saved with, which is the player's own text.
+ * whatever it was saved as; any other under the name it was saved with, which is the player's own text
+ * (the old default, exactly `preset`, as `Preset`).
  */
 export function presetNameOf(p: PlaylistResult): { name: string; player: boolean } {
   const builtin = BUILTIN_PRESETS.find((b) => b.id === p.presetId);
   if (builtin) return { name: builtin.name, player: false };
-  return { name: typeof p.presetName === 'string' ? p.presetName : '', player: true };
+  return { name: typeof p.presetName === 'string' ? presetLabel(p.presetName) : '', player: true };
 }
 
 export interface PlaylistGroup {

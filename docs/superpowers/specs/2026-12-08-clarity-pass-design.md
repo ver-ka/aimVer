@@ -182,6 +182,16 @@ Run one at a time on the 8 GB machine, headless Chromium, port 3100:
   - The Display tab's preview was still loading when its sheet shot was taken.
   - The play targets show through the start panel behind the heading. These are arena pixels, unchanged by this pass.
 
+### Final review fixes
+
+The final review (`.superpowers/sdd/2026-12-08-clarity-pass/final-review.md`) found no Critical issues. These four items were fixed before merge:
+- **I1.** A custom preset still saved under the old default `preset` now shows as `Preset` everywhere. `presetLabel` is used in both custom-play headings (start overlay and result) and in History via `presetNameOf` (Custom tab and Recent). Stored names are still never rewritten. A new unit test covers `presetNameOf`.
+- **I2.** The data export downloads as `aimVer-<handle>-<yyyy-mm-dd>.json`, not `aimver-…`. Nothing reads the name back.
+- **M1.** The progress graph's x-axis label reads `Run`, not `run`. This closes that item in the list above.
+- **M2.** The Mouse tab's Remove button uses the shared trash `DeleteIcon`, not `×`. Its accessible name `Remove` and its test id are unchanged. This closes that item in the list above.
+
+Everything else in the review (M3–M14) stays in the backlog as listed there.
+
 ### The owner's check
 
 One line per screen in the sheet (`.superpowers/look/cp-sheet/`, aimVer dark and aimVer light at 1440 px, plus 390 px shots); write a result on each.

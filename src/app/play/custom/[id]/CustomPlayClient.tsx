@@ -13,6 +13,7 @@ import {
   scoresPoints,
 } from '../../../../game/setup';
 import { presetHash, stepConfig, stepTotal, type Preset } from '../../../../preset';
+import { presetLabel } from '../../../custom/logic';
 import type { Arena } from '../../../../render/arena';
 import { degPerCount } from '../../../../sens';
 import { Run, type ClustersParams, type DrillId, type RunLog } from '../../../../sim';
@@ -259,10 +260,10 @@ function PresetPlayer({ preset, mode }: { preset: Preset; mode: Mode }) {
       cue={<StartCue cue={cue} note={note} countdown={countdown} visible={!counting && view === 'playing'} />}
     >
       {view === 'overlay' && (
-        <StartOverlay heading={preset.name} player start={initialSettings.start} ready={ready} onStart={startNow} best={best === null ? null : formatRating(best)} />
+        <StartOverlay heading={presetLabel(preset.name)} player start={initialSettings.start} ready={ready} onStart={startNow} best={best === null ? null : formatRating(best)} />
       )}
       {view === 'result' && result && (
-        <RunResultPanel heading={preset.name} player note={clockLabel(result.plannedMs)} onRestart={startNow}>
+        <RunResultPanel heading={presetLabel(preset.name)} player note={clockLabel(result.plannedMs)} onRestart={startNow}>
           <PlaylistResult rows={result.rows} total={result.total} best={result.best} previous={result.previous} newBest={result.newBest} />
         </RunResultPanel>
       )}

@@ -82,9 +82,9 @@ export function patchOf(form: EditorForm, p: OwnProfile): { ok: true; patch: Pro
   return { ok: true, patch };
 }
 
-/** The export's download name: `aimver-<handle>-<yyyy-mm-dd>.json`, the day in UTC. */
+/** The export's download name: `aimVer-<handle>-<yyyy-mm-dd>.json`, the day in UTC. */
 export function exportFileName(handle: string, now: Date): string {
-  return `aimver-${handle}-${utcDay(now.getTime())}.json`;
+  return `aimVer-${handle}-${utcDay(now.getTime())}.json`;
 }
 
 /** Every error the account's screens can show. */

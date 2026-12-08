@@ -646,7 +646,7 @@ test.describe('the editor', () => {
     const downloading = page.waitForEvent('download');
     await account(page).getByRole('button', { name: 'Export data', exact: true }).click();
     const download = await downloading;
-    expect(download.suggestedFilename()).toBe(`aimver-player-${utcDay(Date.now())}.json`);
+    expect(download.suggestedFilename()).toBe(`aimVer-player-${utcDay(Date.now())}.json`);
     const text = await readFile((await download.path())!, 'utf8');
     const data = JSON.parse(text) as Record<string, unknown>;
     expect(Object.keys(data).sort()).toEqual(['docs', 'profile', 'runs', 'submissions']);

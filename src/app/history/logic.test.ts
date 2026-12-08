@@ -15,6 +15,7 @@ import {
   lengthOptionLabel,
   lengthOptions,
   niceRange,
+  presetNameOf,
   rollingAverage,
   historyTabLabel,
   rowText,
@@ -357,6 +358,14 @@ describe('built-in presets in stored playlists', () => {
     const row = (r: PlaylistResult) => rowText({ kind: 'playlist', result: r, total: 50 }, m.played, new Date(2026, 11, 3, 18, 0));
     expect([row(old).name, row(old).player]).toEqual(['Warm-up', false]);
     expect([row(custom).name, row(custom).player]).toEqual(['warmup', true]);
+  });
+});
+
+describe('presetNameOf', () => {
+  it('a custom preset saved under the old default `preset` shows as `Preset`; other names stay as saved', () => {
+    const old = playlist({ id: 'o1', at: at(1), presetName: 'preset' });
+    expect(presetNameOf(old)).toEqual({ name: 'Preset', player: true });
+    expect(presetNameOf(playlist({ id: 'o2', at: at(2), presetName: 'my preset' }))).toEqual({ name: 'my preset', player: true });
   });
 });
 
