@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { readyPlaylistResult, readyResult, readyRunPage } from './clarity-play';
+import { readyCustomList, readyEditor, readyPlaylistResult, readyResult, readyRunPage } from './clarity-play';
 import { THEMES, iconContrasts, textContrasts, withStart, withTheme, withoutDevIndicator } from './helpers';
 
 // The contrast sweep: every screen of the clarity pass under every theme. Text must read at 4.5 or
@@ -148,6 +148,8 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
     },
     selector: 'main.page',
   },
+  { name: 'custom-list', path: '/custom', ready: readyCustomList, selector: 'main.page' },
+  { name: 'custom-editor', path: '/custom', ready: readyEditor, selector: 'main.page' },
   {
     // last: it plays under the first shot start
     name: 'playlist-result',

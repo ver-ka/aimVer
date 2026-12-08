@@ -1,7 +1,8 @@
 import { expect, type Page } from '@playwright/test';
 import type { FakeRun, FakeState } from '../src/account/fake/state';
 import { FIXTURE_NOW, fixtureState } from '../src/account/fake/fixtures';
-import { BUILTIN_PRESETS } from '../src/preset';
+import { BUILTIN_PRESETS, defaultStep } from '../src/preset';
+import { newPreset } from '../src/app/custom/logic';
 import { resolveParams, type RunConfig } from '../src/sim';
 import { useFake as fakeBackend, withLoggedRun } from './account';
 import { CLICK_TO_START, firstShotWhenWaiting, firstStepHits, pastLockGuard, playScript, withStart } from './helpers';
@@ -67,4 +68,23 @@ export async function readyPlaylistResult(page: Page): Promise<void> {
   await firstShotWhenWaiting(page, 15000);
   await expect(page.getByTestId('result')).toBeVisible({ timeout: 15000 });
   await expect(page.getByTestId('result-row')).toHaveCount(3);
+}
+
+const PRESETS_KEY = 'aimver.presets.v1';
+
+/** The custom list with one preset of the player's own beside the three built-ins. */
+export async function readyCustomList(page: Page): Promise<void> {
+  const mine = { ...newPreset('mine', '2026-12-01T10:00:00.000Z'), name: 'Warmup B' };
+  await page.evaluate(([key, json]) => localStorage.setItem(key, json), [PRESETS_KEY, JSON.stringify([mine])]);
+  await page.goto('/custom');
+  await expect(page.getByTestId('preset-row')).toHaveCount(4);
+}
+
+/** The editor of a custom preset (its steps: gridshot and tracking, so a step with no modifiers shows too). */
+export async function readyEditor(page: Page): Promise<void> {
+  const base = newPreset('mine', '2026-12-01T10:00:00.000Z');
+  const mine = { ...base, name: 'Warmup B', steps: [...base.steps, defaultStep('tracking')] };
+  await page.evaluate(([key, json]) => localStorage.setItem(key, json), [PRESETS_KEY, JSON.stringify([mine])]);
+  await page.goto('/custom/mine');
+  await expect(page.getByTestId('step')).toHaveCount(2);
 }

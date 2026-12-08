@@ -7,6 +7,7 @@ import { canAdd, deletePreset, duplicatePreset, listedPresets, newPreset, upsert
 import { PresetRow } from './components/PresetRow';
 import { newId, nowIso, updatePresets, usePresets } from './components/usePresets';
 import { useBests } from './components/useBests';
+import { Button } from '../components/Button';
 import { DASH } from '../components/dash';
 
 export default function CustomPage() {
@@ -35,13 +36,13 @@ export default function CustomPage() {
   return (
     <main className="page">
       <div className="toolbar">
-        <button type="button" className="btn primary" disabled={!room} onClick={() => add(newPreset(newId(), nowIso()))}>new</button>
+        <Button kind="primary" disabled={!room} onClick={() => add(newPreset(newId(), nowIso()))}>New</Button>
         <span className="importer">
           <input
             type="text"
             data-testid="code"
-            aria-label="paste code"
-            placeholder="paste code"
+            aria-label="Paste code"
+            placeholder="Paste code"
             aria-invalid={bad}
             value={code}
             onChange={(e) => {
@@ -52,7 +53,7 @@ export default function CustomPage() {
               if (e.key === 'Enter') doImport();
             }}
           />
-          <button type="button" className="btn" disabled={!room} onClick={doImport}>import</button>
+          <Button disabled={!room} onClick={doImport}>Import</Button>
         </span>
       </div>
       {all === null ? (
@@ -60,10 +61,10 @@ export default function CustomPage() {
       ) : (
         <>
           <div className="prow phead" data-testid="preset-head">
-            <span>name</span>
-            <span className="pnum">steps</span>
-            <span className="pnum">time</span>
-            <span className="pnum">best</span>
+            <span>Name</span>
+            <span className="pnum">Steps</span>
+            <span className="pnum">Time</span>
+            <span className="pnum">Best</span>
           </div>
           <ul className="plist" data-testid="preset-list">
             {all.map((p, i) => (

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { readyPlaylistResult, readyResult, readyRunPage } from './clarity-play';
+import { readyCustomList, readyEditor, readyPlaylistResult, readyResult, readyRunPage } from './clarity-play';
 import { BUILTIN_PRESETS } from '../src/preset';
 import { openHistory, playlistWithLogs, seedHistory, summary } from './history-seed';
 import { SHEET_THEMES, withStart, withTheme, withoutDevIndicator } from './helpers';
@@ -173,6 +173,8 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
     },
     selector: 'html',
   },
+  { name: 'custom-list', path: '/custom', ready: readyCustomList, selector: 'html' },
+  { name: 'custom-editor', path: '/custom', ready: readyEditor, selector: 'html' },
   {
     // last: it plays under the first shot start
     name: 'playlist-result',

@@ -1,10 +1,12 @@
 'use client';
 
-import Link from 'next/link';
 import { use, useState } from 'react';
 import { DRILL_IDS, type DrillId } from '../../../sim';
 import { NAME_MAX, type Preset } from '../../../preset';
 import { addStep, formatDuration, moveStep, removeStep, renamePreset, resetStepParam, setStepDrill, setStepDuration, setStepModifier, setStepParam, totalMs, upsertPreset } from '../logic';
+import { Button, ButtonLink, IconLink } from '../../components/Button';
+import { BackIcon, PlayIcon } from '../../components/icons';
+import { drillName } from '../../copy';
 import { StepCard } from '../components/StepCard';
 import { nowIso, updatePresets, usePresets } from '../components/usePresets';
 import { DASH } from '../../components/dash';
@@ -23,7 +25,7 @@ function NameField({ id, name }: { id: string; name: string }) {
   const [text, setText] = useState<string | null>(null);
   return (
     <label className="field">
-      name
+      Name
       <input
         type="text"
         data-testid="name"
@@ -46,12 +48,15 @@ export default function EditorPage({ params }: { params: Promise<{ id: string }>
   const [drill, setDrill] = useState<DrillId>('gridshot');
   if (mine === null) return <main className="page"><div className="panel">{DASH}</div></main>;
   const preset = mine.find((p) => p.id === id);
-  if (!preset) return <main className="page"><div className="panel">not found</div></main>;
+  if (!preset) return <main className="page"><div className="panel">Not found</div></main>;
   const last = preset.steps.length - 1;
   return (
     <main className="page">
       <div className="panel editor">
-        <NameField id={id} name={preset.name} />
+        <div className="ed-head">
+          <IconLink label="Back to custom" icon={<BackIcon />} href="/custom" />
+          <NameField id={id} name={preset.name} />
+        </div>
         <ol className="steps" data-testid="steps">
           {preset.steps.map((step, i) => (
             <StepCard
@@ -73,15 +78,15 @@ export default function EditorPage({ params }: { params: Promise<{ id: string }>
           ))}
         </ol>
         <div className="foot">
-          <select aria-label="drill" data-testid="add-drill" value={drill} onChange={(e) => setDrill(e.target.value as DrillId)}>
+          <select aria-label="Drill" data-testid="add-drill" value={drill} onChange={(e) => setDrill(e.target.value as DrillId)}>
             {DRILL_IDS.map((d) => (
-              <option key={d} value={d}>{d}</option>
+              <option key={d} value={d}>{drillName(d)}</option>
             ))}
           </select>
-          <button type="button" className="btn" onClick={() => edit(id, (p, now) => addStep(p, drill, now))}>add step</button>
+          <Button onClick={() => edit(id, (p, now) => addStep(p, drill, now))}>Add step</Button>
           <span className="sp" />
           <span className="total" data-testid="total">{formatDuration(totalMs(preset))}</span>
-          <Link className="btn" href={`/play/custom/${id}`}>play</Link>
+          <ButtonLink icon={<PlayIcon />} href={`/play/custom/${id}`}>Play</ButtonLink>
         </div>
       </div>
     </main>

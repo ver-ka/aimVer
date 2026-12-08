@@ -282,6 +282,10 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .ask { color: var(--red); }
 .code-out { width: 220px; }
 .panel.editor { max-width: 760px; }
+.ed-head { display: flex; gap: 8px; align-items: center; }
+.ed-head .field { flex: 1; min-width: 0; }
+/* the back icon sits at the panel's edge: its tooltip opens rightwards, so a narrow screen does not clip it */
+.ed-head > [data-tip]::after { left: 0; transform: none; }
 .steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
 .step { background: var(--bg3); border-radius: 8px; padding: 12px; display: grid; gap: 10px; }
 .step-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
