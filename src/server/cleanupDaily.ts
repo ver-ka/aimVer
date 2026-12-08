@@ -1,9 +1,11 @@
 // The daily cleanup, shared by the Netlify scheduled function (netlify/functions/cleanup-logs.mts) and
 // the Vercel cron route (src/app/api/cron/cleanup/route.ts). Logs first, then the custom banners, the
-// custom avatars, then old submissions, within the same budget. Each stage runs on its own: one that
+// custom avatars, then old submissions, within the same budget, and last the badges (awardDaily, its
+// own budget from the same start). Each stage runs on its own: one that
 // throws is reported as `error` (and logged) and the next still runs. The counts are answered and
 // logged too, since neither host uses what it is answered.
 
+import { awardDaily } from './badges';
 import { cleanupAvatars, cleanupBanners, cleanupLogs, cleanupSubmissions } from './cleanup';
 import { serverDeps } from './env';
 
@@ -25,7 +27,8 @@ export async function runDailyCleanup(): Promise<Response> {
   const banners = await stage('banners', () => cleanupBanners(deps, startedAt));
   const avatars = await stage('avatars', () => cleanupAvatars(deps, startedAt));
   const submissions = await stage('submissions', () => cleanupSubmissions(deps, startedAt));
-  const counts = { ...(logs === 'error' ? { logs } : logs), banners, avatars, submissions };
+  const badges = await stage('badges', () => awardDaily(deps, startedAt));
+  const counts = { ...(logs === 'error' ? { logs } : logs), banners, avatars, submissions, badges };
   console.log('cleanup-logs', JSON.stringify(counts));
   return Response.json(counts);
 }
