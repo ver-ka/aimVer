@@ -68,7 +68,9 @@ const INTERNAL_FUNCTIONS = [
   'avatar_shown(uuid,text)',
   'badge_grant(uuid,text,uuid,text,integer)',
   'badge_list()',
+  'badge_shown(uuid,text)',
   'badges_due(uuid)',
+  'badges_of(uuid)',
   'banner_shown(uuid,text,boolean)',
   'banners()',
   'board_ranked(text,integer,timestamp with time zone)',
@@ -1067,6 +1069,9 @@ describe('functions', () => {
          'gridshot', 30000, 30000, random() * 1000, 1, 30, '{}', true
        from auth.users u, generate_series(1, 3)`,
     );
+    // Three badges each, and a pick: half pick one they hold, half one they do not (the rarest shows).
+    await db.sql(`insert into public.badges (user_id, badge) select u.id, b from auth.users u, unnest(array['top10', 'beta', 'runs-100']) b`);
+    await db.sql(`update public.profiles set badge = case when random() < 0.5 then 'runs-100' else 'dev' end`);
     await db.sql('commit');
     await db.sql('analyze');
     const [{ id: uid }] = await db.sql<{ id: string }>(`select id from auth.users limit 1`);
@@ -1085,6 +1090,12 @@ describe('functions', () => {
       expect([text, t.rows]).toEqual([text, rows]);
       expect(t.ms, text).toBeLessThan(1500);
     }
+    // Every row carries its badge: the pick where held, else the rarest.
+    const badges = await db.sql<{ badge: string; pick: string }>(
+      `select b.badge, p.badge as pick from public.board_page('gridshot', 30000, null, 100, 0) b join public.profiles p on p.id = b.user_id`,
+    );
+    expect(badges.map((b) => b.badge)).toEqual(badges.map((b) => (b.pick === 'dev' ? 'top10' : 'runs-100')));
+    expect(new Set(badges.map((b) => b.badge)).size).toBe(2);
     // The podiums of the 12 seasons, as the superuser (season_podiums_at is internal): 12 boards
     // without a run, and gridshot 30 s's 60000 runs a month at a time.
     const t0 = performance.now();

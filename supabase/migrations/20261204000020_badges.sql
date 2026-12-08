@@ -32,20 +32,28 @@
 --
 -- Locks: a grant takes a share lock on the player's profile and checks it under the lock, so a ban that
 -- commits meanwhile is never undone. It takes the run it records `for share skip locked`: a run being
--- written (a hide in flight) is passed over, never waited on, and the next award_ranks or sweep picks
--- it up. The revoke triggers take the profile `for update` before they delete, so they wait for any
--- award on that player to commit and then see its badge_runs: a hide never deletes a badge that a
+-- written (a hide in flight) is passed over, never waited on, and that grant is lost. The submit may
+-- try it once more; otherwise the next award_ranks or sweep grants it only if the run still earns it
+-- then: first and top10 only while the player still holds the rank, podium and perfect while the run
+-- still counts. The revoke triggers take the profile `for update` before they delete, so they wait for
+-- any award on that player to commit and then see its badge_runs: a hide never deletes a badge that a
 -- racing award holds through another run, and since an award waits on profiles only, the two cannot
 -- deadlock.
 --
 -- profiles.badge is the player's pick (null: auto, the rarest). A client may store any of the 17; the
--- reads show it only while it is earned (the next migration step). Clients read their own badges and
--- badge_runs and never write them.
+-- reads show it only while it is earned. Clients read their own badges and badge_runs and never write
+-- them.
 --
--- An app deployed before this migration keeps working on it: it never selects profiles.badge, and the
--- new tables and functions are new names. The backfill comes after every DDL statement and takes as
--- long as the awards take (supabase/tests/badges.test.ts times it over 20000 players); the locks the
--- DDL took on profiles and runs are held through it, so push at a quiet hour. A lock it cannot get in
+-- The public reads: profile_page lists the player's badges (badges_of), and each row of board_page and
+-- board_rank carries one (badge_shown: the pick while it is earned, else the rarest, else null). A
+-- banned player has no page and no rows, as before.
+--
+-- An app deployed before this migration keeps working on it: it never selects profiles.badge, the new
+-- tables and functions are new names, profile_page only gains the key badges, and board_page and
+-- board_rank keep their arguments and their 12 columns in order before the new badge column (the app
+-- reads them by name). The backfill comes after every DDL statement and takes as long as the awards
+-- take (supabase/tests/badges.test.ts times it over 20000 players); the locks the DDL took on profiles
+-- and runs are held through it, so push at a quiet hour. A lock it cannot get in
 -- 5 s fails the migration (lock_timeout) rather than queue the site's reads behind it; rerun it then.
 
 set lock_timeout = '5s';
@@ -170,7 +178,8 @@ $$;
 -- Grants a badge, and records its run when p_run is set; true when the badge is new. Nothing for a
 -- player who is not shown (checked under a share lock on the profile, which waits for a ban in flight),
 -- or for a run that is not live (verified, not held, not hidden) or is locked by a write in flight
--- (skip locked: an award never waits on a run; the header explains the order).
+-- (skip locked: an award never waits on a run, and a skipped grant is not retried here; the header
+-- explains the order and when it comes back).
 create function public.badge_grant(p_user uuid, p_badge text, p_run uuid, p_drill text, p_duration_ms integer)
   returns boolean
   language plpgsql volatile security definer set search_path = ''
@@ -346,6 +355,117 @@ create trigger profiles_badges_banned after update of banned on public.profiles
   for each row when (new.banned and not old.banned) execute function private.badges_banned();
 
 revoke execute on function private.badges_run_hidden(), private.badges_banned() from public, anon, authenticated;
+
+-- Reads ------------------------------------------------------------------------------------------------
+
+-- shownBadge of src/account/badges.ts: the badge a player's rows show. Their pick while they hold it,
+-- else the rarest they hold, else null. An unearned or revoked pick never shows.
+create function public.badge_shown(p_user uuid, p_choice text) returns text
+  language sql stable security definer set search_path = ''
+  as $$
+  select b.badge
+  from public.badges b join public.badge_list() l on l.id = b.badge
+  where b.user_id = p_user
+  order by b.badge is not distinct from p_choice desc, l.ord
+  limit 1
+$$;
+
+-- A player's badges for the profile, rarest first: [{ id, at, backfill, boards: [{ drill, duration_ms }] }],
+-- the boards each run-bound badge was earned on, once each, in board order ([] for the rest); [] for none.
+create function public.badges_of(p_user uuid) returns jsonb
+  language sql stable security definer set search_path = ''
+  as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', b.badge, 'at', b.at, 'backfill', b.backfill, 'boards', x.boards) order by l.ord), '[]'::jsonb)
+  from public.badges b
+  join public.badge_list() l on l.id = b.badge
+  cross join lateral (
+    select coalesce(jsonb_agg(jsonb_build_object('drill', d.drill, 'duration_ms', d.duration_ms) order by d.ord), '[]'::jsonb) as boards
+    from public.boards() d
+    where exists (
+      select 1 from public.badge_runs r
+      where r.user_id = b.user_id and r.badge = b.badge and r.drill = d.drill and r.duration_ms = d.duration_ms)
+  ) x
+  where b.user_id = p_user
+$$;
+
+revoke execute on function public.badge_shown(uuid, text), public.badges_of(uuid)
+  from public, anon, authenticated, service_role;
+
+-- As in 20261204000015_avatars_own.sql, with the player's badges.
+create or replace function public.profile_page(p_handle text) returns jsonb
+  language sql stable security definer set search_path = ''
+  as $$
+  select jsonb_build_object(
+    'id', p.id, 'handle', p.handle, 'avatar_url', public.avatar_shown(p.id, p.avatar_url), 'bio', p.bio, 'country', p.country,
+    'socials', p.socials,
+    'setup', case when p.show_setup then p.setup end,
+    'finder', case when p.show_finder then p.finder end,
+    'banner', b.banner,
+    'banner_file', case when b.banner = 'custom'
+      then jsonb_build_object('ext', p.banner_ext, 'v', floor(extract(epoch from p.banner_at) * 1000)::bigint) end,
+    'created_at', p.created_at,
+    'runs', s.runs, 'played_ms', s.played_ms, 'drills', s.drills,
+    'badges', public.badges_of(p.id))
+  from public.profiles p
+  cross join lateral (
+    select case
+      when p.banner = 'custom' then case when p.banner_ext is not null and not p.banner_hidden then 'custom' end
+      else public.banner_shown(p.id, p.banner, p.banner_hidden)
+    end as banner
+  ) b
+  cross join lateral (
+    select count(*) as runs, coalesce(sum(r.played_ms), 0) as played_ms, count(distinct r.drill) as drills
+    from public.runs r where r.user_id = p.id
+  ) s
+  where p.handle = lower(p_handle) and not p.banned
+$$;
+
+revoke execute on function public.profile_page(text) from public, anon, authenticated;
+grant execute on function public.profile_page(text) to anon, authenticated, service_role;
+
+-- The boards as in 20261204000002_functions.sql, each row with its badge (badge_shown) after the same
+-- 12 columns in the same order; an app that reads the columns by name sees no change. A new result
+-- type needs a drop, and the drop loses the grants: they are stated again below. The page is cut
+-- first, so badge_shown runs for the returned rows only.
+drop function public.board_page(text, integer, timestamptz, integer, integer);
+drop function public.board_rank(text, integer, timestamptz, uuid);
+
+-- A page of a board: p_limit rows (held to 1..100, 100 when null) after the first p_offset.
+create function public.board_page(p_drill text, p_duration_ms integer, p_since timestamptz, p_limit integer, p_offset integer)
+  returns table (rank bigint, total bigint, user_id uuid, handle text, avatar_url text, country text, run_id uuid,
+    score double precision, accuracy double precision, cm360 double precision, at timestamptz, has_log boolean, badge text)
+  language sql stable security definer set search_path = ''
+  as $$
+  select b.rank, b.total, b.user_id, b.handle, b.avatar_url, b.country, b.run_id, b.score, b.accuracy, b.cm360, b.at,
+    b.has_log, public.badge_shown(b.user_id, p.badge)
+  from (
+    select * from public.board_ranked(p_drill, p_duration_ms, p_since) r
+    order by r.rank
+    limit greatest(1, least(coalesce(p_limit, 100), 100))
+    offset greatest(coalesce(p_offset, 0), 0)
+  ) b
+  join public.profiles p on p.id = b.user_id
+  order by b.rank
+$$;
+
+-- A player's row of a board, if they are on it.
+create function public.board_rank(p_drill text, p_duration_ms integer, p_since timestamptz, p_user uuid)
+  returns table (rank bigint, total bigint, user_id uuid, handle text, avatar_url text, country text, run_id uuid,
+    score double precision, accuracy double precision, cm360 double precision, at timestamptz, has_log boolean, badge text)
+  language sql stable security definer set search_path = ''
+  as $$
+  select b.rank, b.total, b.user_id, b.handle, b.avatar_url, b.country, b.run_id, b.score, b.accuracy, b.cm360, b.at,
+    b.has_log, public.badge_shown(b.user_id, p.badge)
+  from (select * from public.board_ranked(p_drill, p_duration_ms, p_since) r where r.user_id = p_user) b
+  join public.profiles p on p.id = b.user_id
+$$;
+
+revoke execute on function public.board_page(text, integer, timestamptz, integer, integer),
+  public.board_rank(text, integer, timestamptz, uuid)
+  from public, anon, authenticated;
+grant execute on function public.board_page(text, integer, timestamptz, integer, integer),
+  public.board_rank(text, integer, timestamptz, uuid)
+  to anon, authenticated, service_role;
 
 -- The launch backfill ---------------------------------------------------------------------------------
 

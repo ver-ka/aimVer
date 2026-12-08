@@ -11,6 +11,7 @@ import { BADGES, RUN_BOUND, type BadgeId } from '../../src/account/badges';
 import { BOARDS } from '../../src/account/boards';
 import { FIXTURE_NOW, fixtureState } from '../../src/account/fake/fixtures';
 import { counted, ranked, type FakeState } from '../../src/account/fake/state';
+import { PERIODS, periodStart } from '../../src/account/periods';
 import { openDb, type Db } from './harness';
 import { loadState } from './load';
 
@@ -510,6 +511,106 @@ describe('badges', () => {
     expect(statements[statements.length - 1]).toBe('reset lock_timeout;');
   });
 
+  /** A public read as anon. */
+  const anon = <T = Record<string, unknown>>(text: string, params: unknown[] = []) => db.as(ANON, (q) => q<T>(text, params));
+  /** `uid`'s profile_page as anon. */
+  const pageOf = async (handle: string) => (await anon<{ v: Record<string, unknown> | null }>(`select public.profile_page($1) as v`, [handle]))[0].v;
+  /** (user, badge) of each row of a board's first page and of each player's board_rank, as anon. */
+  const boardBadges = async (board: { drill: string; durationMs: number }, uids: readonly string[]) => {
+    const page = await anon<{ user_id: string; badge: string | null }>(`select user_id, badge from public.board_page($1, $2, null, 100, 0)`, [board.drill, board.durationMs]);
+    const rank: { user_id: string; badge: string | null }[] = [];
+    for (const uid of uids) rank.push(...(await anon<{ user_id: string; badge: string | null }>(`select user_id, badge from public.board_rank($1, $2, null, $3)`, [board.drill, board.durationMs, uid])));
+    return { page: page.map((r) => [r.user_id, r.badge]), rank: rank.map((r) => [r.user_id, r.badge]) };
+  };
+  const GRID30 = { drill: 'gridshot', durationMs: 30000 };
+
+  it('profile_page lists badges in rarity order with their boards; a banned player\'s page is null as before (guard)', async () => {
+    const u = await player(BETA, 'reads_one');
+    const g60 = await run(u, { durationMs: 60000, accuracy: 1 });
+    const p60 = await run(u, { drill: 'precision', durationMs: 60000 });
+    const g30 = await run(u);
+    const g30b = await run(u, { at: '2026-12-11T10:00:00.000Z', score: 50 });
+    // first and top10 through two boards; top10 twice on gridshot 30 s (one board); perfect and beta are due.
+    await awardBadges(u, p60, 1);
+    await awardBadges(u, g60, 1);
+    await awardBadges(u, g30, 4);
+    await awardBadges(u, g30b, 2);
+    expect(await runsOf(u, 'top10')).toEqual([g60, p60, g30, g30b].sort());
+    await db.sql(`update public.badges set at = '2026-12-10T10:00:00Z', backfill = (badge = 'beta') where user_id = $1`, [u]);
+    const at = '2026-12-10T10:00:00+00:00';
+    const g = (drill: string, duration_ms: number) => ({ drill, duration_ms });
+    expect((await pageOf('READS_ONE'))!.badges).toEqual([
+      { id: 'first', at, backfill: false, boards: [g('gridshot', 60000), g('precision', 60000)] },
+      { id: 'perfect', at, backfill: false, boards: [g('gridshot', 60000)] },
+      { id: 'top10', at, backfill: false, boards: [g('gridshot', 30000), g('gridshot', 60000), g('precision', 60000)] },
+      { id: 'beta', at, backfill: true, boards: [] },
+    ]);
+    // None: an empty list.
+    await player(AFTER_BETA, 'reads_none');
+    expect((await pageOf('reads_none'))!.badges).toEqual([]);
+    // The rest of the page is as before.
+    const page = (await pageOf('reads_one'))!;
+    expect(Object.keys(page).sort()).toEqual(
+      ['badges', 'banner', 'banner_file', 'avatar_url', 'bio', 'country', 'created_at', 'drills', 'finder', 'handle', 'id', 'played_ms', 'runs', 'setup', 'socials'].sort(),
+    );
+    // Banned: no page at all (guard), and effort badges kept do not show anywhere.
+    await db.sql(`update public.profiles set banned = true where id = $1`, [u]);
+    expect(await pageOf('reads_one')).toBeNull();
+    expect(await badgesOf(u)).toEqual(['beta']);
+    expect(await boardBadges(GRID30, [u])).toEqual({ page: [], rank: [] });
+  });
+
+  it('board rows carry the pick when earned, else the rarest, else null', async () => {
+    const [a, b, c] = [await player(), await player(), await player()];
+    await run(a, { score: 300 });
+    await run(b, { score: 200 });
+    await run(c, { score: 100 });
+    const give = (uid: string, badges: string[]) =>
+      db.sql(`insert into public.badges (user_id, badge) select $1, unnest($2::text[])`, [uid, badges]);
+    await give(a, ['top10', 'beta']);
+    await give(b, ['top10', 'beta']);
+    // a stores dev through the API (unearned): the rarest shows. b picks beta (earned): beta shows. c has none: null.
+    await db.as(user(a), (q) => q(`update public.profiles set badge = 'dev' where id = $1`, [a]));
+    await db.as(user(b), (q) => q(`update public.profiles set badge = 'beta' where id = $1`, [b]));
+    await db.as(user(c), (q) => q(`update public.profiles set badge = 'dev' where id = $1`, [c]));
+    const want = [[a, 'top10'], [b, 'beta'], [c, null]];
+    expect(await boardBadges(GRID30, [a, b, c])).toEqual({ page: want, rank: want });
+    // Auto (no pick): the rarest.
+    await db.sql(`update public.profiles set badge = null where id = $1`, [b]);
+    expect((await boardBadges(GRID30, [b])).rank).toEqual([[b, 'top10']]);
+    // The rows are still in rank order with the 12 columns first, then badge.
+    const [row] = await anon(`select * from public.board_page('gridshot', 30000, null, 1, 1)`);
+    expect(Object.keys(row)).toEqual(['rank', 'total', 'user_id', 'handle', 'avatar_url', 'country', 'run_id', 'score', 'accuracy', 'cm360', 'at', 'has_log', 'badge']);
+    expect([Number(row.rank), row.user_id]).toEqual([2, b]);
+  });
+
+  it('a revoked pick falls back: hiding the run of a picked first shows the next rarest', async () => {
+    const u = await player(BETA);
+    const g60 = await run(u, { durationMs: 60000 });
+    const g30 = await run(u);
+    await awardBadges(u, g60, 1);
+    await awardBadges(u, g30, 3);
+    expect(await badgesOf(u)).toEqual(['first', 'top10', 'beta']);
+    await db.as(user(u), (q) => q(`update public.profiles set badge = 'first' where id = $1`, [u]));
+    expect(await boardBadges(GRID30, [u])).toEqual({ page: [[u, 'first']], rank: [[u, 'first']] });
+    await db.sql(`update public.runs set hidden = true where user_id = $1 and id = $2`, [u, g60]);
+    expect(await badgesOf(u)).toEqual(['top10', 'beta']);
+    expect(await boardBadges(GRID30, [u])).toEqual({ page: [[u, 'top10']], rank: [[u, 'top10']] });
+    expect(((await pageOf((await db.sql<{ handle: string }>(`select handle from public.profiles where id = $1`, [u]))[0].handle))!.badges as { id: string }[]).map((x) => x.id)).toEqual(['top10', 'beta']);
+  });
+
+  it('the read functions: badge_shown and badges_of are internal and pin their search_path', async () => {
+    const fns = await db.sql(
+      `select p.oid::regprocedure::text as fn, proconfig as config,
+              has_function_privilege('anon', p.oid, 'execute') as anon,
+              has_function_privilege('authenticated', p.oid, 'execute') as auth,
+              has_function_privilege('service_role', p.oid, 'execute') as service
+       from pg_proc p where p.oid in ('public.badge_shown(uuid,text)'::regprocedure, 'public.badges_of(uuid)'::regprocedure)
+       order by 1`,
+    );
+    expect(fns).toEqual(['badge_shown(uuid,text)', 'badges_of(uuid)'].map((fn) => ({ fn, config: ['search_path=""'], anon: false, auth: false, service: false })));
+  });
+
   it('RUN_BOUND is the run-bound list of badge_runs', async () => {
     const [{ def }] = await db.sql<{ def: string }>(
       `select pg_get_constraintdef(c.oid) as def from pg_constraint c
@@ -598,6 +699,63 @@ describe('the launch backfill', () => {
       expect(n).toBe(20000);
       if (process.env.BADGE_TIMINGS) console.log(JSON.stringify({ backfillMs: Math.round(ms) }));
       expect(ms).toBeLessThan(60_000);
+    } finally {
+      await db.close();
+    }
+  }, 300_000);
+});
+
+describe('the reads across the migration', () => {
+  it('the old columns are unchanged: board_page and board_rank answer as before plus badge; profile_page only gains badges', async () => {
+    const db = await openDb({ through: BEFORE });
+    try {
+      const state = fixtureState(FIXTURE_NOW);
+      await loadState(db, state);
+      const anon = (text: string, params: unknown[]) => db.as(ANON, (q) => q<Record<string, unknown>>(text, params));
+      const sinces = [null, ...PERIODS.map((p) => periodStart(p, new Date(FIXTURE_NOW)))];
+      const read = async () => {
+        const boards: Record<string, unknown>[][] = [];
+        for (const b of BOARDS) {
+          for (const since of sinces) {
+            boards.push(await anon(`select * from public.board_page($1, $2, $3, 100, 0)`, [b.drill, b.durationMs, since]));
+            boards.push(await anon(`select * from public.board_page($1, $2, $3, 5, 3)`, [b.drill, b.durationMs, since]));
+          }
+          for (const p of state.profiles) boards.push(await anon(`select * from public.board_rank($1, $2, null, $3)`, [b.drill, b.durationMs, p.id]));
+        }
+        const pages: (Record<string, unknown> | null)[] = [];
+        for (const p of state.profiles) pages.push((await anon(`select public.profile_page($1) as v`, [p.handle]))[0].v as Record<string, unknown> | null);
+        return { boards, pages };
+      };
+      const signature = `select p.oid::regprocedure::text as fn, pg_get_function_result(p.oid) as result,
+          has_function_privilege('anon', p.oid, 'execute') as anon, has_function_privilege('authenticated', p.oid, 'execute') as auth,
+          has_function_privilege('service_role', p.oid, 'execute') as service
+        from pg_proc p where p.proname in ('board_page', 'board_rank', 'profile_page') and p.pronamespace = 'public'::regnamespace order by 1`;
+      const before = await read();
+      const beforeSignature = await db.sql<{ result: string }>(signature);
+
+      await db.exec(MIGRATION);
+      const after = await read();
+      const afterSignature = await db.sql<{ result: string }>(signature);
+      // Same arguments and grants; the results gain a trailing badge.
+      expect(afterSignature).toEqual(
+        beforeSignature.map((s) => (s.result.startsWith('TABLE(') ? { ...s, result: s.result.replace(/\)$/, ', badge text)') } : s)),
+      );
+      expect(beforeSignature.map((s) => s.result.startsWith('TABLE('))).toEqual([true, true, false]);
+
+      // The first 12 columns, their values and their order, as before; then badge.
+      const without = (v: Record<string, unknown>, key: string) => Object.fromEntries(Object.entries(v).filter(([k]) => k !== key));
+      const strip = (rows: Record<string, unknown>[]) => rows.map((r) => without(r, 'badge'));
+      expect(after.boards.map(strip)).toEqual(before.boards);
+      for (const rows of after.boards) for (const r of rows) expect(Object.keys(r).at(-1)).toBe('badge');
+      for (const [i, rows] of before.boards.entries()) for (const [j, r] of rows.entries()) expect(Object.keys(after.boards[i][j]).slice(0, 12)).toEqual(Object.keys(r));
+      // profile_page gains badges and nothing else.
+      expect(after.pages.map((v) => (v === null ? null : without(v, 'badges')))).toEqual(before.pages);
+
+      // Not vacuous: thousands of rows, and badges on them and on the pages; the banned player's page is null.
+      expect(before.boards.flat().length).toBeGreaterThan(1000);
+      expect(after.boards.flat().filter((r) => r.badge !== null).length).toBeGreaterThan(100);
+      expect(after.pages.filter((v) => v !== null && (v as { badges: unknown[] }).badges.length > 0).length).toBeGreaterThan(10);
+      expect(after.pages[state.profiles.findIndex((p) => p.banned)]).toBeNull();
     } finally {
       await db.close();
     }
