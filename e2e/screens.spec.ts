@@ -606,9 +606,9 @@ for (const theme of ['aimver', 'white room'] as const) {
 test('start setting row', async ({ page }) => {
   await page.goto('/settings?tab=general');
   await expect(page.getByTestId('start')).toBeVisible();
-  await shootPage(page, 'settings-mouse-start');
+  await shootPage(page, 'settings-start');
   await page.getByTestId('start-countdown').click();
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.waitForTimeout(150);
-  await page.screenshot({ path: path.join(DIR!, 'settings-mouse-start-countdown-1440.png') });
+  await page.screenshot({ path: path.join(DIR!, 'settings-start-countdown-1440.png') });
 });

@@ -140,15 +140,6 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
     selector: 'main.page',
   },
   {
-    name: 'settings-mouse',
-    path: '/settings?tab=mouse',
-    ready: async (page) => {
-      await page.getByTestId('mouse-panel').waitFor();
-      await page.getByTestId('mouse-panel').locator('[data-hint]').first().waitFor();
-    },
-    selector: 'main.page',
-  },
-  {
     name: 'settings-crosshair',
     path: '/settings?tab=crosshair',
     ready: async (page) => {
@@ -202,7 +193,7 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
   { name: 'finder-paused', path: '/', ready: readyFinderPaused, selector: '[data-testid=finder-paused]' },
   { name: 'finder-check-paused', path: '/', ready: readyFinderCheckPaused, selector: '[data-testid=finder-check-paused]' },
   // an icon button's tooltip, hovered
-  { name: 'tooltip', path: '/settings?tab=mouse', ready: readyTooltip, selector: 'main.page', tip: '[data-testid=mouse-panel] [data-tip]:hover' },
+  { name: 'tooltip', path: '/custom', ready: readyTooltip, selector: 'main.page', tip: '[data-testid=preset-row] [data-tip]:hover' },
   { name: 'check', path: '/', ready: readyCheck, selector: '[data-testid=overlay]' },
   { name: 'convert', path: '/', ready: readyConvert, selector: 'main.page' },
 ];

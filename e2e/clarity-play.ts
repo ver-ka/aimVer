@@ -254,10 +254,10 @@ export async function readyFinderCheckPaused(page: Page): Promise<void> {
   await expect(page.getByTestId('finder-check-resume')).toHaveText('click to resume', { timeout: 3000 });
 }
 
-/** An icon button's tooltip shown: the mouse tab's first Remove, hovered. */
+/** An icon button's tooltip shown: the custom list's first delete, hovered. */
 export async function readyTooltip(page: Page): Promise<void> {
-  await page.getByTestId('mouse-panel').waitFor();
-  await page.getByTestId('mouse-panel').getByRole('button', { name: 'remove' }).first().hover();
+  await readyCustomList(page);
+  await page.getByTestId('preset-row').getByRole('button', { name: 'delete' }).first().hover();
 }
 
 /** /check before a lock: its start overlay over the arena. */

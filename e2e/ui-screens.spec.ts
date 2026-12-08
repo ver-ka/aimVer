@@ -55,8 +55,8 @@ async function showMode(page: Page, mode: (typeof MODES)[number]): Promise<void>
 /**
  * Waits until the page is drawn as it will stay: its fonts loaded, every image that is loading or loaded
  * (a lazy one outside the viewport has not started and is left) and every CSS background (the home
- * stills) decoded, then two frames, so a resize's layout and the observers it wakes (the mouse
- * name's height) have run and painted.
+ * stills) decoded, then two frames, so a resize's layout and the observers it wakes have run
+ * and painted.
  */
 async function settle(page: Page): Promise<void> {
   await page.evaluate(async () => {
@@ -266,10 +266,9 @@ for (const state of ['found', 'flat', 'edge'] as const) {
 
 // Settings
 
-for (const tab of ['general', 'sens', 'mouse', 'crosshair', 'display', 'sound'] as const) {
+for (const tab of ['general', 'sens', 'crosshair', 'display', 'sound'] as const) {
   test(`settings ${tab}`, async ({ page }) => {
-    const mice = tab === 'mouse' ? [DEFAULT_SETTINGS.mice[0], { id: 'mouse-2', name: 'Logitech G Pro X Superlight 2 Dex', dpi: 1600 }] : DEFAULT_SETTINGS.mice;
-    await withSettings(page, { ...valorant, mice });
+    await withSettings(page, valorant);
     await page.goto(`/settings?tab=${tab}`);
     await expect(page.getByRole('tab', { name: tab, exact: true })).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('.panel').first()).not.toHaveText('-');

@@ -161,15 +161,6 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
     selector: 'html',
   },
   {
-    name: 'settings-mouse',
-    path: '/settings?tab=mouse',
-    ready: async (page) => {
-      await page.getByTestId('mouse-panel').waitFor();
-      await page.getByTestId('mouse-panel').locator('[data-hint]').first().waitFor();
-    },
-    selector: 'html',
-  },
-  {
     name: 'settings-crosshair',
     path: '/settings?tab=crosshair',
     ready: async (page) => {
