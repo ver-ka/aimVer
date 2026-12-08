@@ -18,7 +18,7 @@ function Swatch({ mark }: { mark: LegendMark }): ReactElement {
       {mark === 'dot' && <circle cx={11} cy={5} r={2.5} className="lg-dot" />}
       {mark === 'miss' && <path d="M8.5 2.5l5 5m0-5l-5 5" className="lg-miss" />}
       {mark === 'dash' && <path d="M1 5h20" className="lg-dash" />}
-      {mark === 'band' && <rect x={1} y={1} width={20} height={8} rx={2} className="lg-band" />}
+      {mark === 'band' && <rect x={1.5} y={1.5} width={19} height={7} rx={2} className="lg-band" />}
     </svg>
   );
 }

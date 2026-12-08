@@ -41,7 +41,7 @@ export function Reset({ onReset }: { onReset: () => void }) {
   return (
     <span className="fd-ask">
       <span className="fd-asklabel">Reset all sessions</span>
-      <Button data-testid="finder-reset-yes" onClick={onReset}>
+      <Button className="ac-danger" data-testid="finder-reset-yes" onClick={onReset}>
         Yes
       </Button>
       <Button data-testid="finder-reset-no" onClick={() => setAsking(false)}>

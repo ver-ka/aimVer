@@ -333,7 +333,7 @@ test('countdown: the first step counts down; each later one at once, over its ta
   await expect(page.getByTestId('result-row')).toHaveCount(3);
 });
 
-test('first shot, a two-step playlist: each step waits for its own first shot, the pause between them names the next drill', async ({ page }) => {
+test('first shot, a two-step playlist: each step waits for its own first shot, and the in-run HUD between them still names the next drill as before (lowercase)', async ({ page }) => {
   await page.goto(`/play/custom/builtin-precision?e2e=1&seed=${SEED}&ms=${MS}&cd=${CD}`);
   await expect(page.getByText('Click a circle to start', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Precision', exact: true })).toBeVisible();

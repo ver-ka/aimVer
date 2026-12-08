@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef, useState, type ReactElement } from 'react';
 import { fmtCm, type EstimatePoint } from '../../finder';
 import { linear } from '../play/result/geometry';
 import { Legend } from '../components/Legend';
-import { DOT_R, estimateLegend, loneBand, sessionTicks } from './graph';
+import { DOT_R, estimateLegend, hasCurrent, loneBand, sessionTicks } from './graph';
 
 // The finder dashboard's graph: each plotted session's stored result over the sessions (numbered as in
 // the history), cm/360 on a log scale. The 80% range as a band with a thin line through the estimates
@@ -95,7 +95,7 @@ function Plot({ points, current, w, h }: { points: readonly EstimatePoint[]; cur
   const x1 = w - PAD.right - INSET;
   const y0 = h - PAD.bottom;
   const y1 = PAD.top;
-  const hasCurrent = Number.isFinite(current) && current > 0;
+  const drawCurrent = hasCurrent(current);
 
   let lo = Infinity;
   let hi = -Infinity;
@@ -111,7 +111,7 @@ function Plot({ points, current, w, h }: { points: readonly EstimatePoint[]; cur
       take(p.high);
     }
   }
-  if (hasCurrent) take(current);
+  if (drawCurrent) take(current);
   let lnLo = Math.log(lo);
   let lnHi = Math.log(hi);
   if (lnHi - lnLo < Math.log(MIN_RATIO)) {
@@ -176,7 +176,7 @@ function Plot({ points, current, w, h }: { points: readonly EstimatePoint[]; cur
         .map((run) => (
           <path key={`l${run[0].n}`} d={`M${run.map((p) => `${r(sx(p.n))} ${r(y(p.cm360))}`).join('L')}`} className="fd-gline" />
         ))}
-      {hasCurrent && (
+      {drawCurrent && (
         <g data-testid="finder-graph-current">
           <line x1={PAD.left} x2={w - PAD.right} y1={crisp(y(current))} y2={crisp(y(current))} className="fd-gcur" />
           <text x={w - PAD.right + 6} y={y(current)} dy="0.35em" className="rv-tick fd-gcurtext">

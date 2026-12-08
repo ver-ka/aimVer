@@ -37,6 +37,9 @@ export function sessionTicks(ns: readonly number[], x: (n: number) => number, ga
   return out;
 }
 
+/** Whether the settings' cm/360 is drawn (the dashed line): a positive finite value. */
+export const hasCurrent = (current: number): boolean => Number.isFinite(current) && current > 0;
+
 /**
  * The graph's legend, what it draws: `Estimate` (a found or flat result's dot, on the line through
  * them), `Likely range` (the band around them) and `Your sens` (the settings' cm/360, dashed). An edge
@@ -45,6 +48,6 @@ export function sessionTicks(ns: readonly number[], x: (n: number) => number, ga
 export function estimateLegend(points: readonly EstimatePoint[], current: number): LegendItem[] {
   const items: LegendItem[] = [];
   if (points.some((p) => p.state !== 'edge')) items.push({ name: 'Estimate', mark: 'dot' }, { name: 'Likely range', mark: 'band' });
-  if (Number.isFinite(current) && current > 0) items.push({ name: 'Your sens', mark: 'dash' });
+  if (hasCurrent(current)) items.push({ name: 'Your sens', mark: 'dash' });
   return items;
 }

@@ -7,7 +7,7 @@ import { resolveParams, type RunConfig } from '../src/sim';
 import { SEASONS_NOW, asPlayer, signedIn, useFake as fakeBackend, withJanuaryRuns, withLoggedRun } from './account';
 import { CLICK_TO_START, firstShotWhenWaiting, firstStepHits, pastLockGuard, playScript, withStart } from './helpers';
 import { K, microEvs, scriptFor } from './scripts';
-import { PLAYERS, URL as FINDER_URL, drive, savedFinder, scriptSession, seedBefore, withSettings } from './finder-script';
+import { PLAYERS, URL as FINDER_URL, cut, drive, savedFinder, scriptSession, seedBefore, withSettings } from './finder-script';
 import { DEFAULT_SETTINGS } from '../src/store';
 
 // The screens of the result, share and run pages for the clarity pass (contrast sweep and owner sheet).
@@ -226,6 +226,38 @@ export async function readyFinderCheck(page: Page): Promise<void> {
     input.emitMove(performance.now(), n, 0);
   }, quarter);
   await expect(page.getByTestId('finder-check-turned')).toHaveText('90.0');
+}
+
+/** The finder's result with reset asked: `Reset all sessions` and its red `Yes`, then `No`. */
+export async function readyFinderResetAsk(page: Page): Promise<void> {
+  await readyFinderResult(page);
+  await page.getByTestId('finder-reset').click();
+  await expect(page.getByTestId('finder-reset-yes')).toBeVisible();
+}
+
+/** The finder paused mid-block (the lock lost), resume offered. */
+export async function readyFinderPaused(page: Page): Promise<void> {
+  const s = scriptSession(PLAYERS.found);
+  await withSettings(page);
+  await page.goto(FINDER_URL);
+  await drive(page, [s.steps[0], s.steps[1], cut(s.steps[2], 9)]);
+  await page.getByTestId('finder-go').click();
+  await expect(page.getByTestId('hud-step')).toHaveText('2 / 10', { timeout: 15000 });
+  await page.evaluate(() => window.__aimverInput!.loseLock());
+  await expect(page.getByTestId('finder-resume')).toHaveText('Click to resume', { timeout: 3000 });
+}
+
+/** The finder's turn check paused (the lock lost): its two answers and Quit. */
+export async function readyFinderCheckPaused(page: Page): Promise<void> {
+  await readyFinderCheck(page);
+  await page.evaluate(() => window.__aimverInput!.loseLock());
+  await expect(page.getByTestId('finder-check-resume')).toHaveText('Click to resume', { timeout: 3000 });
+}
+
+/** An icon button's tooltip shown: the mouse tab's first Remove, hovered. */
+export async function readyTooltip(page: Page): Promise<void> {
+  await page.getByTestId('mouse-panel').waitFor();
+  await page.getByTestId('mouse-panel').getByRole('button', { name: 'Remove' }).first().hover();
 }
 
 /** /check before a lock: its start overlay over the arena. */

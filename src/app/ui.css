@@ -380,8 +380,8 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .lg-dot { fill: var(--blue); }
 .lg-miss { fill: none; stroke: var(--miss); stroke-width: 1.5; stroke-linecap: round; }
 /* the finder graph's: its settings line, dashed, and its likely range's band (as .fd-gcur and .fd-gband) */
-.lg-dash { fill: none; stroke: var(--dim); stroke-width: 1; stroke-dasharray: 3 3; }
-.lg-band { fill: var(--blue); fill-opacity: 0.11; }
+.lg-dash { fill: none; stroke: var(--dim); stroke-width: 1; stroke-dasharray: 4 4; }
+.lg-band { fill: var(--blue); fill-opacity: 0.11; stroke: var(--blue); stroke-opacity: 0.7; stroke-width: 1; }
 .rv-map { height: 100%; aspect-ratio: 1; justify-self: end; }
 .rv-map svg { display: block; width: 100%; height: 100%; }
 .rv-svg { overflow: visible; }
@@ -676,12 +676,14 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .fd-pausebox { text-align: center; }
 .fd-pausebox h1 { margin: 0 0 6px; font-size: 30px; font-weight: 500; color: var(--overlay-hi); }
 .fd-place { margin: 0 0 14px; color: var(--overlay-fg); font-variant-numeric: tabular-nums; }
-.fd-resume { margin: 0; color: var(--overlay-dim); }
+.fd-resume { margin: 0; font-size: 17px; color: var(--overlay-fg); }
 .fd-resume b { color: var(--overlay-key); font-weight: 500; }
 /* the pauses' buttons sit over the arena: ink and edge from the overlay's set, not the theme's */
 .fd-pausebox .btn { color: var(--overlay-hi); background: transparent; border-color: var(--overlay-dim); }
 .fd-pausebox .btn:enabled:hover { color: var(--overlay-hi); border-color: var(--overlay-fg); }
-.fd-pausebox .fd-quit { margin-top: 14px; }
+/* Quit leaves: quieter than the pause's main action (resume, or the turn check's two answers) */
+.fd-pausebox .btn.fd-quit { margin-top: 14px; padding: 3px 10px; font-size: 13px; color: var(--overlay-fg); border-color: color-mix(in srgb, var(--overlay-dim) 55%, transparent); }
+.fd-pausebox .btn.fd-quit:enabled:hover { color: var(--overlay-hi); border-color: var(--overlay-dim); }
 /* The setup marks: raw on in the label style, raw off in the warning token. */
 .fd-raw { color: var(--dim); font-size: 14px; }
 .fd-raw.fd-warn { color: var(--yellow); }
@@ -711,6 +713,8 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
   .fd-side-stats { gap: 40px; }
   .fd-go.btn { width: 100%; padding: 10px 20px; }
   .fd-graph { height: 180px; margin-top: 36px; }
+  /* the legend rises into the margin above the graph, the whole width its own, so it stays one line beside nothing */
+  .fd-graph .rv-legend { top: -24px; max-width: none; }
   .fd-hist { margin-top: 36px; }
   .fd-rows { margin: 0 -8px; }
   /* the rows bleed 8 px past the page edge for their stripes; the history label stays on the edge, with every other label */

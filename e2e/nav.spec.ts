@@ -368,3 +368,9 @@ test('the not found page is labels', async ({ page }) => {
   await expect(view.getByRole('link')).toHaveText(['Home', 'Leaderboard']);
   await noSentences(page, view);
 });
+
+test('the page for an address no page answers is in sentence case', async ({ page }) => {
+  await page.goto('/no-such-page');
+  await expect(page.getByTestId('not-found')).toBeVisible();
+  await noSentences(page, 'not-found');
+});

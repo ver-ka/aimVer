@@ -135,6 +135,11 @@ test('esc mid-block pauses; resuming plays that block again on a fresh seed and 
   await expect(page.locator('[data-testid="finder-stage"] canvas + div')).toHaveCSS('visibility', 'hidden');
   expect(await page.evaluate(() => window.__aimverArena!.drawn.visibleTargets)).toBe(0);
   await expect(page.getByTestId('finder-resume')).toHaveText('Click to resume', { timeout: 3000 });
+  // Resume is the main action: Quit is smaller and dimmer than it, never the brightest thing on the pause
+  const look = (id: string) => page.getByTestId(id).evaluate((e) => ({ size: parseFloat(getComputedStyle(e).fontSize), color: getComputedStyle(e).color }));
+  const [resume, quit, heading] = [await look('finder-resume'), await look('finder-quit'), await page.getByTestId('finder-paused').locator('h1').evaluate((e) => getComputedStyle(e).color)];
+  expect(quit.size).toBeLessThan(resume.size);
+  expect(quit.color).not.toBe(heading);
   expect((await savedFinder(page)).sessions).toHaveLength(0);
 
   await page.getByTestId('finder-paused').click();
@@ -290,6 +295,10 @@ test('reset clears every finder session and log', async ({ page }) => {
   await expect(page.locator('.fd-asklabel')).toHaveText('Reset all sessions');
   await expect(page.getByTestId('finder-reset-yes')).toHaveText('Yes');
   await expect(page.getByTestId('finder-reset-no')).toHaveText('No');
+  // a yes clears everything: it keeps the danger red of its ask, No stays plain
+  const ink = (id: string) => page.getByTestId(id).evaluate((e) => getComputedStyle(e).color);
+  expect(await ink('finder-reset-yes')).toBe(await page.locator('.fd-asklabel').evaluate((e) => getComputedStyle(e).color));
+  expect(await ink('finder-reset-no')).not.toBe(await ink('finder-reset-yes'));
   await noSentences(page, 'finder-result', [], STRICT);
   await page.getByTestId('finder-reset-yes').click();
   await expect(page.getByTestId('finder-start')).toBeVisible();
@@ -397,6 +406,13 @@ test('three sessions: the graph has three points and the history three rows; use
   await expect(page.getByTestId('finder-graph').getByTestId('finder-point')).toHaveCount(3);
   // the graph names what it draws
   await expect(page.getByTestId('finder-legend').locator('li')).toHaveText(['Estimate', 'Likely range', 'Your sens']);
+  // the range's swatch has an edge, so the faint band still shows at its small size
+  expect(await page.locator('[data-testid=finder-legend] .lg-band').evaluate((e) => getComputedStyle(e).stroke)).not.toBe('none');
+  // on a phone it stays one line above the plot
+  const viewport = page.viewportSize()!;
+  await page.setViewportSize({ width: 360, height: 800 });
+  expect((await page.getByTestId('finder-legend').boundingBox())!.height).toBeLessThan(20);
+  await page.setViewportSize(viewport);
   await expect(page.getByTestId('finder-sessions')).toHaveText('3');
   await noSentences(page, 'finder-start', [], STRICT);
   // use sets cm/360 to the newest estimate, then reads in use

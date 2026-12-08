@@ -235,6 +235,11 @@ test('the check paused by a lost lock offers it matches, it does not and quit; i
   await noSentences(page, 'finder-check-paused', [], STRICT);
   await expect(page.getByTestId('finder-check-paused').locator('h1')).toHaveText('Turn check');
   await expect(page.getByTestId('finder-check-paused').locator('button')).toHaveText(['It matches', 'It does not', 'Quit']);
+  // the two answers outrank Quit: it is smaller and dimmer
+  const look = (id: string) => page.getByTestId(id).evaluate((e) => ({ size: parseFloat(getComputedStyle(e).fontSize), color: getComputedStyle(e).color }));
+  const [answer, quit] = [await look('finder-check-nomatch'), await look('finder-check-quit')];
+  expect(quit.size).toBeLessThan(answer.size);
+  expect(quit.color).not.toBe(answer.color);
   await expect(page.getByTestId('finder-check-skip')).toHaveCount(0);
   // no palette button over the paused check to click instead of resuming
   await expect(page.getByTestId('footer')).toBeHidden();

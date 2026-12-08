@@ -9,7 +9,10 @@ import {
   readyDeleteArmed,
   readyEditor,
   readyFinderDashboard,
+  readyFinderCheckPaused,
   readyFinderNoMatch,
+  readyFinderPaused,
+  readyFinderResetAsk,
   readyFinderResult,
   readyPlaylistResult,
   readyProfile,
@@ -17,14 +20,16 @@ import {
   readyRunPage,
   readySeasons,
   readySignIn,
+  readyTooltip,
 } from './clarity-play';
-import { THEMES, iconContrasts, textContrasts, withStart, withTheme, withoutDevIndicator } from './helpers';
+import { THEMES, contrast, iconContrasts, textContrasts, withStart, withTheme, withoutDevIndicator } from './helpers';
 
 // The contrast sweep: every screen of the clarity pass under every theme. Text must read at 4.5 or
 // more. Each screen task adds its screens; the icon check (3 or more) sits beside the text one. Skipped
 // while the list is empty (it asserts nothing then).
 
-const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Promise<void>; selector: string }[] = [
+// `tip`: the element whose tooltip (its ::after, text the walk cannot see) shows on this screen, read on its own panel.
+const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Promise<void>; selector: string; tip?: string }[] = [
   {
     name: 'navbar',
     path: '/settings',
@@ -192,6 +197,12 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
   { name: 'finder-dashboard', path: '/', ready: readyFinderDashboard, selector: 'main.page' },
   { name: 'finder-result', path: '/', ready: readyFinderResult, selector: 'main.page' },
   { name: 'finder-nomatch', path: '/', ready: readyFinderNoMatch, selector: 'main.page' },
+  { name: 'finder-reset-ask', path: '/', ready: readyFinderResetAsk, selector: 'main.page' },
+  // the pauses over the arena (the stage's ground under the veil)
+  { name: 'finder-paused', path: '/', ready: readyFinderPaused, selector: '[data-testid=finder-paused]' },
+  { name: 'finder-check-paused', path: '/', ready: readyFinderCheckPaused, selector: '[data-testid=finder-check-paused]' },
+  // an icon button's tooltip, hovered
+  { name: 'tooltip', path: '/settings?tab=mouse', ready: readyTooltip, selector: 'main.page', tip: '[data-testid=mouse-panel] [data-tip]:hover' },
   { name: 'check', path: '/', ready: readyCheck, selector: '[data-testid=overlay]' },
   { name: 'convert', path: '/', ready: readyConvert, selector: 'main.page' },
 ];
@@ -215,6 +226,15 @@ for (const t of THEMES) {
       for (const r of reads) expect(r.ratio, `${s.name} ${t.theme}: ${r.text}`).toBeGreaterThanOrEqual(4.5);
       // Icons are graphics: 3 or more (WCAG 1.4.11).
       for (const r of icons) expect(r.ratio, `${s.name} ${t.theme}: icon ${r.label}`).toBeGreaterThanOrEqual(3);
+      if (s.tip) {
+        const tip = await page.locator(s.tip).evaluate((e) => {
+          const a = getComputedStyle(e, '::after');
+          return { text: a.content, opacity: a.opacity, ink: a.color, fill: a.backgroundColor };
+        });
+        expect(tip.text, 'the tooltip has text').not.toBe('none');
+        await expect.poll(() => page.locator(s.tip!).evaluate((e) => getComputedStyle(e, '::after').opacity)).toBe('1');
+        expect(contrast(tip.ink, tip.fill), `${s.name} ${t.theme}: tooltip ${tip.text}`).toBeGreaterThanOrEqual(4.5);
+      }
     });
   }
 }
