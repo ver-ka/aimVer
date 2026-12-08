@@ -19,7 +19,7 @@ vi.mock('next/link', async () => {
 const { BoardTable } = await import('./BoardTable');
 
 function row(rank: number): BoardRow {
-  return { rank, userId: `u${rank}`, handle: `p${rank}`, avatarUrl: null, country: null, runId: `r${rank}`, score: 1000 - rank, accuracy: 0.9, cm360: 34, at: '2026-12-01T10:00:00.000Z', hasLog: true };
+  return { rank, userId: `u${rank}`, handle: `p${rank}`, avatarUrl: null, country: null, runId: `r${rank}`, score: 1000 - rank, accuracy: 0.9, cm360: 34, at: '2026-12-01T10:00:00.000Z', hasLog: true, badge: null };
 }
 
 describe('the board table', () => {

@@ -1,6 +1,7 @@
 import { currentEstimate } from '../finder/view';
 import { activeMouse, type FinderSession, type Settings } from '../store';
 import { theme } from '../theme';
+import type { BadgeId } from './badges';
 import type { BannerId } from './banners';
 import { isStorageAvatar } from './avatarUpload';
 import type { BannerFile } from './bannerUpload';
@@ -49,8 +50,10 @@ export interface OwnProfile extends Omit<PublicProfile, 'banner' | 'bannerFile'>
   avatarCustom: boolean;
   /** The owner has hidden the player's avatar (profiles.avatar_hidden): no new upload while it is set. */
   avatarHidden: boolean;
+  /** The stored badge pick (profiles.badge), earned or not; null is auto (the rarest). Rows show it only while earned. */
+  badgeChoice: BadgeId | null;
 }
-export type ProfilePatch = Partial<Pick<OwnProfile, 'handle' | 'bio' | 'country' | 'socials' | 'setup' | 'finder' | 'showSetup' | 'showFinder' | 'bannerChoice'>>;
+export type ProfilePatch = Partial<Pick<OwnProfile, 'handle' | 'bio' | 'country' | 'socials' | 'setup' | 'finder' | 'showSetup' | 'showFinder' | 'bannerChoice' | 'badgeChoice'>>;
 
 /**
  * The bio to store: format characters (bidi overrides, zero-width characters) removed, then each run

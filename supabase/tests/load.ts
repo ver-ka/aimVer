@@ -1,5 +1,6 @@
 // A fake backend's state as table rows, so the database's reads can be compared with the fake's.
 
+import { liveBadges } from '../../src/account/fake/badges';
 import type { FakeState } from '../../src/account/fake/state';
 import type { Db } from './harness';
 
@@ -9,6 +10,11 @@ import type { Db } from './harness';
  * fake wrote it). Triggers are off while it loads
  * (session_replication_role = replica), so `updated_at` keeps the fake's value and no quota or
  * handle check runs; the tables' own checks still do.
+ *
+ * From 20261204000020_badges.sql on (public.badges exists), also each profile's badge pick and the
+ * fake's awards (badges and badge_runs, `at` as it is) as the revoke triggers leave them (liveBadges:
+ * none for a banned player, a run-bound badge without its hidden runs). Before it, neither: the
+ * tables and the column are not there yet.
  */
 export async function loadState(db: Db, state: FakeState): Promise<void> {
   const users = state.users.map((u) => ({ id: u.id }));
@@ -30,7 +36,11 @@ export async function loadState(db: Db, state: FakeState): Promise<void> {
     handle_changed_at: p.handleChangedAt,
     banned: p.banned,
     created_at: p.createdAt,
+    badge: p.badgeChoice ?? null,
   }));
+  const awards = state.profiles.flatMap((p) => liveBadges(state, p.id));
+  const badges = awards.map((b) => ({ user_id: b.userId, badge: b.badge, at: b.at, backfill: b.backfill }));
+  const badgeRuns = awards.flatMap((b) => b.runs.map((r) => ({ user_id: b.userId, badge: b.badge, run_id: r.runId, drill: r.board.drill, duration_ms: r.board.durationMs })));
   const runs = state.runs.map((r) => ({
     user_id: r.userId,
     id: r.summary.id,
@@ -61,6 +71,8 @@ export async function loadState(db: Db, state: FakeState): Promise<void> {
   const at = (ms: number) => new Date(ms).toISOString();
   const banners = Object.entries(state.banners ?? {}).map(([name, b]) => ({ name, created_at: at(b.at), updated_at: at(b.at) }));
 
+  const [{ withBadges }] = await db.sql<{ withBadges: boolean }>(`select to_regclass('public.badges') is not null as "withBadges"`);
+
   await db.sql('begin');
   try {
     await db.sql('set local session_replication_role = replica');
@@ -74,6 +86,12 @@ export async function loadState(db: Db, state: FakeState): Promise<void> {
          handle_changed_at timestamptz, banned boolean, created_at timestamptz)`,
       [JSON.stringify(profiles)],
     );
+    if (withBadges) {
+      await db.sql(
+        `update public.profiles p set badge = x.badge from jsonb_to_recordset($1::jsonb) as x(id uuid, badge text) where p.id = x.id and x.badge is not null`,
+        [JSON.stringify(profiles.map(({ id, badge }) => ({ id, badge })))],
+      );
+    }
     await db.sql(
       `insert into public.runs (user_id, id, at, drill, duration_ms, played_ms, score, accuracy, cm360, data, verified, held,
          hidden, log_path, updated_at)
@@ -82,6 +100,18 @@ export async function loadState(db: Db, state: FakeState): Promise<void> {
          verified boolean, held boolean, hidden boolean, log_path text, updated_at timestamptz)`,
       [JSON.stringify(runs)],
     );
+    if (withBadges) {
+      await db.sql(
+        `insert into public.badges (user_id, badge, at, backfill)
+         select * from jsonb_to_recordset($1::jsonb) as x(user_id uuid, badge text, at timestamptz, backfill boolean)`,
+        [JSON.stringify(badges)],
+      );
+      await db.sql(
+        `insert into public.badge_runs (user_id, badge, run_id, drill, duration_ms)
+         select * from jsonb_to_recordset($1::jsonb) as x(user_id uuid, badge text, run_id uuid, drill text, duration_ms integer)`,
+        [JSON.stringify(badgeRuns)],
+      );
+    }
     await db.sql(
       `insert into public.docs (user_id, kind, id, data, changed_at, deleted, updated_at)
        select * from jsonb_to_recordset($1::jsonb) as x(user_id uuid, kind text, id text, data jsonb, changed_at timestamptz,

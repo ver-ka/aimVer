@@ -145,6 +145,16 @@ export interface ServerStore {
   hiddenAvatars(limit: number): Promise<string[]>;
   /** Clears the avatar_url of these players, whatever it holds. */
   clearAvatarUrls(userIds: readonly string[]): Promise<void>;
+  /**
+   * Awards the player every badge due (award_badges, 20261204000020_badges.sql), and, when `place`
+   * is a counted run of theirs ranked 1 to 10 on its all-time board, that rank's badges for the run.
+   * Nothing for a banned player. Throws when it cannot.
+   */
+  awardBadges(userId: string, place: { runId: string; rank: number } | null): Promise<void>;
+  /** Awards each board's all-time top 10 and the podiums of the seasons finished by `now` (ms) (award_ranks); the number of new badges. Throws when it cannot. */
+  awardRanks(now: number): Promise<number>;
+  /** awardBadges with no place for the next `limit` shown players by id after `after` (from the first when null) (award_sweep); the last id done, or null when none was left. Throws when it cannot. */
+  sweepBadges(after: string | null, limit: number): Promise<string | null>;
 }
 
 export interface ServerDeps {

@@ -1,16 +1,17 @@
 // 20261204000020_badges.sql: the stored awards (badges, badge_runs), the pick on profiles, the award
 // functions (award_badges on a submit, award_ranks and award_sweep in the cron and the backfill), the
 // revokes on a hidden run or a ban, and the launch backfill. The SQL rules are held to the TypeScript
-// ones (src/account/badgeRules.ts) on the shared cases and on the fixtures.
+// ones (src/account/badgeRules.ts) on the shared cases, and to the fake's awards (awardAll) on the fixtures.
 
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { BADGE_CASES } from '../../src/account/badgeCases';
-import { badgesDue, rankAwards, ruleRunOf, type Award, type RuleRun } from '../../src/account/badgeRules';
+import { badgesDue, type RuleRun } from '../../src/account/badgeRules';
 import { BADGES, RUN_BOUND, type BadgeId } from '../../src/account/badges';
 import { BOARDS } from '../../src/account/boards';
+import { awardAll } from '../../src/account/fake/badges';
 import { FIXTURE_NOW, fixtureState } from '../../src/account/fake/fixtures';
-import { counted, ranked, type FakeState } from '../../src/account/fake/state';
+import type { FakeState } from '../../src/account/fake/state';
 import { PERIODS, periodStart } from '../../src/account/periods';
 import { openDb, type Db } from './harness';
 import { loadState } from './load';
@@ -40,22 +41,10 @@ async function awardsOf(db: Db): Promise<Awards> {
   return new Map(rows.map((r) => [key(r.user_id, r.badge), [...r.runs].sort()]));
 }
 
-/** What the TypeScript rules award over `state`: badgesDue for each shown player, and rankAwards over each board's all-time top 10. */
+/** What the fake awards over `state` (awardAll at FIXTURE_NOW: ranks, then each shown player, as the backfill runs), its own awards left out first. */
 function expectedAwards(state: FakeState): Awards {
-  const out = new Map<string, Set<string>>();
-  const add = (userId: string, a: Award) => {
-    const k = key(userId, a.badge);
-    const runs = out.get(k) ?? new Set<string>();
-    for (const r of a.runs) runs.add(r.runId);
-    out.set(k, runs);
-  };
-  for (const p of state.profiles) {
-    if (p.banned) continue;
-    for (const a of badgesDue(p.createdAt, state.runs.filter((r) => r.userId === p.id).map(ruleRunOf))) add(p.id, a);
-  }
-  const live = counted(state);
-  for (const b of BOARDS) for (const r of ranked(live, b, null).slice(0, 10)) for (const a of rankAwards(r.rank, b, r.runId)) add(r.userId, a);
-  return new Map([...out].map(([k, runs]) => [k, [...runs].sort()]));
+  const all = awardAll({ ...state, badges: [] }, FIXTURE_NOW).badges ?? [];
+  return new Map(all.map((b) => [key(b.userId, b.badge), b.runs.map((r) => r.runId).sort()]));
 }
 
 const withoutPodium = (a: Awards): Awards => new Map([...a].filter(([k]) => !k.endsWith(' podium')));

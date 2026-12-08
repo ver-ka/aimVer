@@ -9,6 +9,7 @@ import type { RunSummary } from '../../store';
 import type { AccountExport, Backend, UnreadRow, BestRow, BoardRow, Doc, DocKind, Page, ProfilePage, Provider, PublicRun, RecentRow, Res, RunRow, SeasonPodium, SeriesPoint, SessionUser, SubmitError, SubmitResult, Ticket } from '../backend';
 import { submitResOf } from '../backend';
 import { checkAvatar, encodeAvatar, isStorageAvatar, type EncodeAvatar } from '../avatarUpload';
+import { isBadgeId } from '../badges';
 import { isBannerId } from '../banners';
 import { bannerFileOf, bannerPath, bannerResOf, checkBanner, encodeBanner, isBannerExt, type BannerFile, type EncodeBanner } from '../bannerUpload';
 import { PAGE_SIZE, type Board } from '../boards';
@@ -62,7 +63,7 @@ export function storedUser(storage: Pick<Storage, 'getItem'>): unknown {
 const PULL_MAX = 1000;
 /** Ids in one delete filter, so its URL stays short. */
 const DELETE_BATCH = 100;
-const PROFILE_COLUMNS = 'id, handle, avatar_url, bio, country, socials, setup, finder, banner, banner_hidden, banner_ext, banner_at, avatar_hidden, show_setup, show_finder, handle_changed_at, created_at';
+const PROFILE_COLUMNS = 'id, handle, avatar_url, bio, country, socials, setup, finder, banner, banner_hidden, banner_ext, banner_at, badge, avatar_hidden, show_setup, show_finder, handle_changed_at, created_at';
 const RUN_COLUMNS = 'id, data, verified, held, log_path, updated_at';
 const DOC_COLUMNS = 'kind, id, data, changed_at, deleted, updated_at';
 const DOC_KINDS: readonly DocKind[] = ['settings', 'finder', 'preset', 'playlist'];
@@ -100,7 +101,7 @@ function docOk(d: Doc): boolean {
 
 /** The patch as columns of public.profiles, or 'invalid' for a field of the wrong type (as the fake checks). */
 function columnsOf(patch: ProfilePatch): Row | 'invalid' {
-  const { handle, bio, country, socials, setup, finder, showSetup, showFinder, bannerChoice } = patch;
+  const { handle, bio, country, socials, setup, finder, showSetup, showFinder, bannerChoice, badgeChoice } = patch;
   const cols: Row = {};
   if (handle !== undefined) cols.handle = handle;
   if (bio !== undefined) cols.bio = bio;
@@ -112,12 +113,15 @@ function columnsOf(patch: ProfilePatch): Row | 'invalid' {
   if (showSetup !== undefined) cols.show_setup = showSetup;
   if (showFinder !== undefined) cols.show_finder = showFinder;
   if (bannerChoice !== undefined) cols.banner = bannerChoice;
+  if (badgeChoice !== undefined) cols.badge = badgeChoice;
   if (bio !== undefined && typeof bio !== 'string') return 'invalid';
   if (country !== undefined && country !== null && typeof country !== 'string') return 'invalid';
   if (!isObjectOrNull(setup ?? null) || !isObjectOrNull(finder ?? null)) return 'invalid';
   if ((showSetup !== undefined && typeof showSetup !== 'boolean') || (showFinder !== undefined && typeof showFinder !== 'boolean')) return 'invalid';
   // The database's check takes only the banners' ids (and refuses anything else as invalid too).
   if (bannerChoice !== undefined && bannerChoice !== null && !isBannerId(bannerChoice)) return 'invalid';
+  // Likewise the badges' ids (profiles_badge_check).
+  if (badgeChoice !== undefined && badgeChoice !== null && !isBadgeId(badgeChoice)) return 'invalid';
   return cols;
 }
 

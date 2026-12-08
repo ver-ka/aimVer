@@ -27,6 +27,7 @@ const profile: OwnProfile = {
   setup: null,
   finder: null,
   bannerChoice: null,
+  badgeChoice: null,
   bannerUpload: null,
   bannerHidden: false,
   avatarCustom: false,

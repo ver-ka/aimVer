@@ -10,6 +10,7 @@ import { DOC_BYTES_MAX, RUN_MS_MAX, clientAllowance, jsonbBytes } from './fake/l
 import { PAGE_SIZE, isBoard, type Board } from './boards';
 import { gunzipCapped, gzip } from './gzip';
 import { FIRST_SEASON, PERIODS, periodStart, utcDay } from './periods';
+import { BADGES, isBadgeId } from './badges';
 import { ORIGINAL_BYTES_MAX } from './bannerUpload';
 import { HOLD_OVER_TOP } from './plausibility';
 import { humanRunUnder, jpegOf, pngOf, runCfg, summaryFor, webpOf, webpXOf } from './testing';
@@ -179,6 +180,51 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>, s
       expect(data(await b.profile(h))?.profile.banner).toBe('dusk');
       data(await b.updateProfile({ bannerChoice: 'podium' }));
       expect(data(await b.profile(h))?.profile.banner).toBeNull();
+    });
+
+    check('stores a badge pick: any of the list or null, nothing else', async () => {
+      const r = await rig();
+      const b = r.backend;
+      const h = freshHandle();
+      await r.signInAs(1);
+      expect(data(await b.claimHandle(h)).badgeChoice).toBeNull();
+      for (const badge of [...BADGES.map((x) => x.id), null]) {
+        expect(data(await b.updateProfile({ badgeChoice: badge })).badgeChoice).toBe(badge);
+        expect(data(await b.ownProfile())?.badgeChoice).toBe(badge);
+      }
+      data(await b.updateProfile({ badgeChoice: 'beta' }));
+      expect(await b.updateProfile({ badgeChoice: 'nope' as never })).toEqual({ ok: false, error: 'invalid' });
+      expect(await b.updateProfile({ badgeChoice: 7 as never })).toEqual({ ok: false, error: 'invalid' });
+      expect(data(await b.ownProfile())?.badgeChoice).toBe('beta');
+      // A fresh player has earned nothing: the pick shows nowhere.
+      expect(data(await b.profile(h))?.badges).toEqual([]);
+    });
+
+    check('a profile lists the badges it earned and a board row shows one', async () => {
+      const r = await rig();
+      const b = r.backend;
+      const rank = new Map(BADGES.map((x, i) => [x.id as string, i]));
+      const earned = new Map<string, string[]>();
+      const earnedBy = async (handle: string) => {
+        const page = data(await b.profile(handle));
+        const ids = (page?.badges ?? []).map((x) => x.id as string);
+        for (const id of ids) expect(isBadgeId(id)).toBe(true);
+        expect(ids.map((id) => rank.get(id)!)).toEqual(ids.map((id) => rank.get(id)!).sort((x, y) => x - y));
+        for (const x of page?.badges ?? []) {
+          expect(Number.isFinite(Date.parse(x.at))).toBe(true);
+          expect(typeof x.backfill).toBe('boolean');
+          for (const board of x.boards) expect(isBoard(board)).toBe(true);
+        }
+        return ids;
+      };
+      for (const board of [GRID30, GRID15]) {
+        for (const row of data(await b.board(board, null, 1)).rows) {
+          if (!earned.has(row.userId)) earned.set(row.userId, await earnedBy(row.handle));
+          expect(row.badge === null || earned.get(row.userId)!.includes(row.badge)).toBe(true);
+          // A player who earned any shows one.
+          expect(row.badge === null).toBe(earned.get(row.userId)!.length === 0);
+        }
+      }
     });
 
     check('a custom banner: upload, replace with another type, remove; it shows only while the server has it', async () => {

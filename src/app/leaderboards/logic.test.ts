@@ -8,7 +8,7 @@ import { ERROR_TEXT, PERIOD_NAME, accCell, boardHref, boardName, pageCount, ownT
 const grid30 = { drill: 'gridshot', durationMs: 30000 } as const;
 
 function row(rank: number, userId = `u${rank}`): BoardRow {
-  return { rank, userId, handle: `p${rank}`, avatarUrl: null, country: null, runId: `r${rank}`, score: 1000 - rank, accuracy: 0.9, cm360: 34, at: '2026-12-01T10:00:00.000Z', hasLog: false };
+  return { rank, userId, handle: `p${rank}`, avatarUrl: null, country: null, runId: `r${rank}`, score: 1000 - rank, accuracy: 0.9, cm360: 34, at: '2026-12-01T10:00:00.000Z', hasLog: false, badge: null };
 }
 
 describe('boardHref', () => {

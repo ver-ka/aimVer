@@ -25,7 +25,11 @@
 // - A ban outlives the account (20261204000018_ban_identities.sql): deleting a banned player keeps
 //   their sign-in identity (the server store's keepBan), and a claim by a user with a kept identity
 //   starts banned.
+// - Badges are awarded by the server store alone (badges.ts, as the database's award functions). A
+//   profile lists the player's live badges (liveBadges: as the revoke triggers leave them), and a
+//   board row shows one (shownBadge: the pick while earned, else the rarest, else none).
 
+import { isBadgeId, shownBadge } from '../badges';
 import { CUSTOM_BANNER, isBannerId, shownBanner, type Placement } from '../banners';
 import { AVATAR_TYPES, avatarOfPath, checkAvatar, encodeAvatar, isStorageAvatar, type EncodeAvatar } from '../avatarUpload';
 import { setRunStatus, type RunStatus } from '../../sync/hooks';
@@ -61,6 +65,7 @@ import type {
 import { submitResOf } from '../backend';
 import type { RunSummary } from '../../store';
 import { FAKE_STORAGE_ORIGIN, PROVIDER_USERS, counted, emptyState, identityOf, onBoard, ranked, seasonStandings, shown, type FakeRun, type FakeState, type StoredProfile } from './state';
+import { boardsOf, liveBadges, liveIds } from './badges';
 import { fakeDeps } from './server';
 import type { ServerDeps } from '../../server/store';
 import { handleDelete } from '../../server/account';
@@ -238,6 +243,7 @@ function ownOf(s: FakeState, p: StoredProfile): OwnProfile {
     setup: p.setup,
     finder: p.finder,
     bannerChoice: p.bannerChoice ?? null,
+    badgeChoice: p.badgeChoice ?? null,
     bannerUpload: p.bannerStamp ?? null,
     bannerHidden: p.bannerHidden === true,
     createdAt: p.createdAt,
@@ -259,7 +265,7 @@ const isObjectOrNull = (v: unknown) => v === null || (typeof v === 'object' && !
  */
 function patched(s: FakeState, p: StoredProfile, patch: ProfilePatch, now: number): StoredProfile | 'taken' | 'invalid' | 'cooldown' {
   const next = { ...p };
-  const { handle, bio, country, socials, setup, finder, showSetup, showFinder, bannerChoice } = patch;
+  const { handle, bio, country, socials, setup, finder, showSetup, showFinder, bannerChoice, badgeChoice } = patch;
   if (handle !== undefined && handle !== p.handle) {
     const e = typeof handle === 'string' ? handleError(handle) : 'invalid';
     if (e === 'taken') return 'taken';
@@ -296,6 +302,11 @@ function patched(s: FakeState, p: StoredProfile, patch: ProfilePatch, now: numbe
   if (bannerChoice !== undefined) {
     if (bannerChoice !== null && !isBannerId(bannerChoice)) return 'invalid';
     next.bannerChoice = bannerChoice;
+  }
+  // Any of the list, earned or not (profiles_badge_check); the reads show it only while earned.
+  if (badgeChoice !== undefined) {
+    if (badgeChoice !== null && !isBadgeId(badgeChoice)) return 'invalid';
+    next.badgeChoice = badgeChoice;
   }
   if (next.handle !== p.handle && handleTaken(s, next.handle, p.id)) return 'taken';
   return next;
@@ -421,7 +432,7 @@ const boardOf = (r: FakeRun): Board => ({ drill: r.summary.drill, durationMs: r.
 
 function boardRowOf(s: FakeState, players: Map<string, StoredProfile>, r: RankedRun): BoardRow {
   const p = players.get(r.userId)!;
-  return { ...r, handle: p.handle, avatarUrl: publicAvatarShown(s, p.avatarUrl), country: p.country };
+  return { ...r, handle: p.handle, avatarUrl: publicAvatarShown(s, p.avatarUrl), country: p.country, badge: shownBadge(p.badgeChoice ?? null, liveIds(s, r.userId)) };
 }
 
 /** Oldest first by `at` as an instant, then by id. */
@@ -566,6 +577,7 @@ export class FakeBackend implements Backend {
         // played_ms is an integer column: each run's played time rounded, as the database stores it.
         playedMs: mine.reduce((t, r) => t + Math.round(r.summary.endedAtMs ?? r.summary.durationMs), 0),
         drills: new Set(mine.map((r) => r.summary.drill)).size,
+        badges: liveBadges(s, p.id).map((b) => ({ id: b.badge, at: b.at, backfill: b.backfill, boards: boardsOf(b) })),
       });
     });
   }

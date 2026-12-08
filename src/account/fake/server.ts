@@ -10,7 +10,8 @@ import { ticketKey } from '../ticket';
 import { AVATAR_DAY_MAX, AVATAR_GAP_MS } from '../../server/avatar';
 import { BANNER_DAY_MAX, BANNER_GAP_MS } from '../../server/banner';
 import { MINTS_BOARD_HOUR_MAX, MINTS_DAY_MAX, SUBMITS_DAY_MAX, SUBMIT_GAP_MS, SUBMIT_LEASE_MS } from './limits';
-import { counted, FAKE_STORAGE_ORIGIN, identityOf, onBoard, ranked, type FakeRun, type FakeState } from './state';
+import { awardFor, awardRanksAt } from './badges';
+import { counted, FAKE_STORAGE_ORIGIN, identityOf, onBoard, ranked, shown, type FakeRun, type FakeState } from './state';
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
@@ -146,6 +147,34 @@ export class FakeServerStore implements ServerStore {
     return own ? { rank: own.rank, total: all.length } : null;
   }
 
+  /** As award_badges (20261204000020_badges.sql), on the fake's clock. */
+  async awardBadges(userId: string, place: { runId: string; rank: number } | null): Promise<void> {
+    const s = this.read();
+    this.write(awardFor(s, userId, place, Date.now() + s.skewMs));
+  }
+
+  /** As award_ranks: the number of new badges. */
+  async awardRanks(now: number): Promise<number> {
+    const s = this.read();
+    const next = awardRanksAt(s, now);
+    this.write(next);
+    const before = new Set((s.badges ?? []).map((b) => `${b.userId} ${b.badge}`));
+    return (next.badges ?? []).filter((b) => !before.has(`${b.userId} ${b.badge}`)).length;
+  }
+
+  /** As award_sweep: awardBadges with no place for the next `limit` shown players by id after `after`; the last id done, or null. */
+  async sweepBadges(after: string | null, limit: number): Promise<string | null> {
+    let s = this.read();
+    const now = Date.now() + s.skewMs;
+    const ids = [...shown(s).keys()]
+      .filter((id) => after === null || id > after)
+      .sort(cmp)
+      .slice(0, Math.max(limit, 0));
+    for (const id of ids) s = awardFor(s, id, null, now);
+    this.write(s);
+    return ids.at(-1) ?? null;
+  }
+
   /** The player's logs, banner and avatar, then the user and every row of theirs (the database's cascade). */
   async deleteUser(userId: string): Promise<boolean> {
     const s = this.read();
@@ -166,6 +195,7 @@ export class FakeServerStore implements ServerStore {
       submissions: others(s.submissions),
       reuses: others(s.reuses),
       mints: others(s.mints),
+      badges: others(s.badges ?? []),
     });
     return true;
   }

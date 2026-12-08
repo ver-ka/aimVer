@@ -1,9 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { BestRow, BoardRow, ProfilePage, PublicRun, RecentRow, Res } from '../../src/account/backend';
+import { isBadgeId, type BadgeId } from '../../src/account/badges';
 import { BANNERS, CUSTOM_BANNER, type BannerId } from '../../src/account/banners';
 import { BANNER_EXTS, bannerPath, type BannerExt } from '../../src/account/bannerUpload';
 import { BOARDS, PAGE_SIZE, type Board } from '../../src/account/boards';
 import { FAKE_STATE_KEY } from '../../src/account/client';
+import { liveBadges } from '../../src/account/fake/badges';
 import { FakeBackend } from '../../src/account/fake/backend';
 import { FIXTURE_NOW, fixtureState } from '../../src/account/fake/fixtures';
 import { counted, ranked, type FakeRun, type FakeState } from '../../src/account/fake/state';
@@ -131,6 +133,7 @@ const boardRowOf = (r: Row): BoardRow => ({
   cm360: r.cm360 as number,
   at: iso(r.at),
   hasLog: r.has_log as boolean,
+  badge: (r.badge ?? null) as BadgeId | null,
 });
 
 const bestRowOf = (r: Row): BestRow => ({
@@ -175,6 +178,26 @@ function profilePageOf(v: Row | null): ProfilePage | null {
     runs: v.runs as number,
     playedMs: v.played_ms as number,
     drills: v.drills as number,
+    badges: ((v.badges ?? []) as Row[]).map((b) => ({
+      id: b.id as BadgeId,
+      at: iso(b.at),
+      backfill: b.backfill as boolean,
+      boards: (b.boards as Row[]).map((x) => ({ drill: x.drill as Board['drill'], durationMs: x.duration_ms as number })),
+    })),
+  };
+}
+
+/**
+ * The fixtures with two badge picks: demo picks an earned badge that is not their rarest (rows show
+ * it), and the gridshot 30 s #2 picks dev, which they have not earned (rows show their rarest).
+ */
+function withPicks(base: FakeState): FakeState {
+  const demo = base.profiles.find((p) => p.handle === 'demo')!;
+  const second = ranked(counted(base), GRID30, null)[1].userId;
+  const demoPick = liveBadges(base, demo.id).at(-1)!.badge;
+  return {
+    ...base,
+    profiles: base.profiles.map((p) => (p.id === demo.id ? { ...p, badgeChoice: demoPick } : p.id === second ? { ...p, badgeChoice: 'dev' } : p)),
   };
 }
 
@@ -193,7 +216,7 @@ function publicRunOf(userId: string, v: Row | null): PublicRun | null {
 
 describe('functions', () => {
   let db: Db;
-  const state = fixtureState(FIXTURE_NOW);
+  const state = withPicks(fixtureState(FIXTURE_NOW));
   const byHandle = (h: string) => state.profiles.find((p) => p.handle === h)!;
   const heldRun = state.runs.find((r) => r.held)!;
   const hiddenRun = state.runs.find((r) => r.hidden)!;
@@ -280,6 +303,18 @@ describe('functions', () => {
       }
       // Not vacuous: demo has a page, a best on every board, ten recent runs and a series.
       const demo = byHandle('demo').id;
+      // Badges: demo's rows show the earned pick, not their rarest; the dev pick (not earned) shows the rarest; most rows show one.
+      const demoEarned = liveBadges(state, demo).map((b) => b.badge);
+      expect(demoEarned.length).toBeGreaterThan(1);
+      expect(data(await fake.boardRank(GRID30, null, demo))!.row.badge).toBe(byHandle('demo').badgeChoice);
+      expect(byHandle('demo').badgeChoice).not.toBe(demoEarned[0]);
+      const second = state.profiles.find((p) => p.badgeChoice === 'dev')!;
+      const secondRow = (await sqlRank(GRID30, null, second.id))[0];
+      expect(secondRow.badge).toBe(liveBadges(state, second.id)[0].badge);
+      expect(secondRow.badge).not.toBe('dev');
+      expect(data(await fake.profile('demo'))!.badges.map((b) => b.id)).toEqual(demoEarned);
+      const rows = await sqlBoard(ANON, GRID30, null, 100, 0);
+      expect(rows.filter((r) => isBadgeId(r.badge)).length).toBeGreaterThan(50);
       expect(data(await fake.bests(demo))).toHaveLength(BOARDS.length);
       expect(data(await fake.recent(demo))).toHaveLength(10);
       expect(data(await fake.profile('quiet'))!.profile.setup).toBeNull();
