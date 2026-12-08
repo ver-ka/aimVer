@@ -2,7 +2,8 @@
 
 import { DRILL_IDS, MODIFIER_BOUNDS, PARAM_BOUNDS, type ClustersParams, type DrillId, type Modifiers, type ParamBound } from '../../../sim';
 import { STEP_MAX_MS, STEP_MIN_MS, type Step } from '../../../preset';
-import { Button } from '../../components/Button';
+import { Button, IconButton } from '../../components/Button';
+import { DeleteIcon } from '../../components/icons';
 import { drillName } from '../../copy';
 import { NumberField } from '../../settings/NumberField';
 import { parseBounded } from '../../settings/logic';
@@ -96,7 +97,7 @@ export function StepCard({ step, index, last, actions }: { step: Step; index: nu
         />
         <Button disabled={index === 0} onClick={actions.up}>Up</Button>
         <Button disabled={last} onClick={actions.down}>Down</Button>
-        <Button onClick={actions.remove}>Remove</Button>
+        <IconButton label="Remove step" icon={<DeleteIcon />} onClick={actions.remove} />
       </div>
       <div className="params">
         {Object.keys(bounds).map((key) => (

@@ -3,7 +3,7 @@
 import { use, useState } from 'react';
 import { DRILL_IDS, type DrillId } from '../../../sim';
 import { NAME_MAX, type Preset } from '../../../preset';
-import { addStep, formatDuration, moveStep, removeStep, renamePreset, resetStepParam, setStepDrill, setStepDuration, setStepModifier, setStepParam, totalMs, upsertPreset } from '../logic';
+import { addStep, formatDuration, moveStep, presetLabel, removeStep, renamePreset, resetStepParam, setStepDrill, setStepDuration, setStepModifier, setStepParam, totalMs, upsertPreset } from '../logic';
 import { Button, ButtonLink, IconLink } from '../../components/Button';
 import { BackIcon, PlayIcon } from '../../components/icons';
 import { drillName } from '../../copy';
@@ -30,8 +30,8 @@ function NameField({ id, name }: { id: string; name: string }) {
         type="text"
         data-testid="name"
         maxLength={NAME_MAX}
-        value={text ?? name}
-        onFocus={() => setText(name)}
+        value={text ?? presetLabel(name)}
+        onFocus={() => setText(presetLabel(name))}
         onChange={(e) => {
           setText(e.target.value);
           if (e.target.value.trim() !== '') edit(id, (p, now) => (p.name === e.target.value.trim() ? p : renamePreset(p, e.target.value, now)));

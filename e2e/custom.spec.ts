@@ -50,7 +50,6 @@ test('a custom row has four icon actions in the blue, each named with a tooltip;
   await page.goto('/custom');
   const mine = row(page, 'Warmup B');
   const blue = await paletteColour(page, '--blue');
-  const dim = await paletteColour(page, '--dim');
   const actions = [
     mine.getByRole('link', { name: 'Play', exact: true }),
     mine.getByRole('link', { name: 'Edit', exact: true }),
@@ -75,11 +74,33 @@ test('a custom row has four icon actions in the blue, each named with a tooltip;
   await noSentences(page);
   // a built-in: play and duplicate, and its name is not player text
   const warm = row(page, 'Warm-up');
-  await expect(warm.locator('.btn-icon')).toHaveCount(2);
+  await expect(warm.locator('.btn-icon:not([aria-hidden])')).toHaveCount(2);
   await expect(warm.getByRole('link', { name: 'Play', exact: true })).toHaveCSS('color', blue);
   await expect(warm.getByRole('button', { name: 'Duplicate', exact: true })).toHaveCSS('color', blue);
-  expect(dim).not.toBe(blue);
   await expect(warm.getByTestId('preset-name')).not.toHaveAttribute('data-player', '');
+  // the icon columns line up between a built-in and a custom row
+  const xs = (r: Locator) => Promise.all(['Play', 'Duplicate', 'Copy code'].map((n) => r.getByRole(n === 'Play' ? 'link' : 'button', { name: n, exact: true }).evaluate((e) => Math.round(e.getBoundingClientRect().left))));
+  expect(await xs(warm)).toEqual(await xs(mine));
+});
+
+test('a stored name exactly `preset` shows as Preset', async ({ page }) => {
+  const old = JSON.stringify([{ ...newPreset('old', '2026-12-01T10:00:00.000Z'), name: 'preset' }]);
+  await page.addInitScript(([key, v]) => localStorage.setItem(key, v), [PRESETS_KEY, old]);
+  await page.goto('/custom');
+  await expect(page.getByTestId('preset-list').locator('[data-player]')).toHaveText('Preset');
+});
+
+test('Copy code and Copied take the same room, and removing a step is a delete icon', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto('/custom');
+  const warm = row(page, 'Warm-up');
+  const b = warm.getByRole('button', { name: 'Copy code' });
+  const before = await b.evaluate((e) => e.getBoundingClientRect().width);
+  await b.click();
+  const after = await warm.getByRole('button', { name: 'Copied' }).evaluate((e) => e.getBoundingClientRect().width);
+  expect(after).toBe(before);
+  await newOne(page);
+  await expect(step(page, 0).getByRole('button', { name: 'Remove step' })).toHaveAttribute('data-tip', 'Remove step');
 });
 
 test('the editor shows its labels and step cards in sentence case', async ({ page }) => {
@@ -106,7 +127,7 @@ test('a built-in id or an unknown id shows not found in the editor', async ({ pa
 
 test('build a preset: add, reorder, change a parameter and a modifier, and it survives a reload', async ({ page }) => {
   await newOne(page);
-  await expect(page.getByTestId('name')).toHaveValue('preset');
+  await expect(page.getByTestId('name')).toHaveValue('Preset');
   await page.getByTestId('add-drill').selectOption('flicks');
   await page.getByRole('button', { name: 'Add step' }).click();
   await page.getByTestId('add-drill').selectOption('precision');
@@ -463,7 +484,7 @@ test('at 50 presets new, duplicate and import are disabled and do nothing', asyn
   await expect(page.getByRole('button', { name: 'Import' })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Duplicate' }).first()).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Duplicate' }).last()).toBeDisabled();
-  await row(page, 'preset').first().getByRole('button', { name: 'Delete', exact: true }).click();
-  await row(page, 'preset').first().getByRole('button', { name: 'Yes' }).click();
+  await row(page, 'Preset').first().getByRole('button', { name: 'Delete', exact: true }).click();
+  await row(page, 'Preset').first().getByRole('button', { name: 'Yes' }).click();
   await expect(page.getByRole('button', { name: 'New', exact: true })).toBeEnabled();
 });

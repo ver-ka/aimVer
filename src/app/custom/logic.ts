@@ -36,8 +36,13 @@ export function formatDuration(ms: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
+/** A preset's name as shown: the old default, exactly `preset`, is shown as `Preset` (stored names are never rewritten). */
+export function presetLabel(name: string): string {
+  return name === 'preset' ? 'Preset' : name;
+}
+
 export function newPreset(id: string, now: string): Preset {
-  return { id, name: repairName('preset'), steps: [defaultStep('gridshot')], createdAt: now, updatedAt: now };
+  return { id, name: repairName('Preset'), steps: [defaultStep('gridshot')], createdAt: now, updatedAt: now };
 }
 
 export function duplicatePreset(p: Preset, id: string, now: string): Preset {

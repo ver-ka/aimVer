@@ -42,7 +42,7 @@ export function CopyCode({ preset }: { preset: Preset }) {
     return <input ref={field} type="text" readOnly className="code-out" data-testid="code-out" aria-label="Code" value={encodePreset(preset)} onBlur={() => setState('idle')} />;
   }
   return (
-    <Button onClick={() => void copy()}>
+    <Button className="copy-code" onClick={() => void copy()}>
       {state === 'copied' ? 'Copied' : 'Copy code'}
     </Button>
   );

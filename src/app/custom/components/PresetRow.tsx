@@ -4,7 +4,7 @@ import { useState } from 'react';
 import type { Preset } from '../../../preset';
 import { Button, IconButton, IconLink } from '../../components/Button';
 import { CopyIcon, DeleteIcon, EditIcon, PlayIcon } from '../../components/icons';
-import { formatDuration, totalMs } from '../logic';
+import { formatDuration, presetLabel, totalMs } from '../logic';
 import { CopyCode } from './CopyCode';
 import { formatBest } from './useBests';
 
@@ -25,17 +25,19 @@ export function PresetRow({
   const editable = preset.builtin !== true;
   return (
     <li className="prow" data-testid="preset-row" data-id={preset.id}>
-      <span className="pname" data-testid="preset-name" {...(editable ? { 'data-player': '' } : {})}>{preset.name}</span>
+      <span className="pname" data-testid="preset-name" {...(editable ? { 'data-player': '' } : {})}>{presetLabel(preset.name)}</span>
       <span className="pnum" data-testid="preset-steps">{preset.steps.length}</span>
       <span className="pnum" data-testid="preset-time">{formatDuration(totalMs(preset))}</span>
       <span className="pnum" data-testid="preset-best">{formatBest(best)}</span>
       <span className="pact">
         <IconLink label="Play" icon={<PlayIcon />} href={`/play/custom/${preset.id}`} />
-        {editable && <IconLink label="Edit" icon={<EditIcon />} href={`/custom/${preset.id}`} />}
+        {editable ? <IconLink label="Edit" icon={<EditIcon />} href={`/custom/${preset.id}`} /> : <span className="btn-icon" aria-hidden="true" />}
         <IconButton label="Duplicate" icon={<CopyIcon />} disabled={!canDuplicate} onClick={onDuplicate} />
         <CopyCode preset={preset} />
-        {editable &&
-          (asking ? (
+        {!editable ? (
+          <span className="btn-icon" aria-hidden="true" />
+        ) : (
+          asking ? (
             <>
               <span className="ask" data-testid="preset-ask">Delete</span>
               <Button onClick={onDelete}>Yes</Button>
@@ -43,7 +45,8 @@ export function PresetRow({
             </>
           ) : (
             <IconButton label="Delete" icon={<DeleteIcon />} onClick={() => setAsking(true)} />
-          ))}
+          )
+        )}
       </span>
     </li>
   );

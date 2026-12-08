@@ -62,7 +62,7 @@ describe('share code', () => {
     expect(decodePreset(b64('['.repeat(10000) + ']'.repeat(10000)), 'i', NOW)).toBeNull();
     // steps is one element that is itself an array, and a step that is not an object repairs to the default gridshot step.
     const nested = decodePreset(b64('{"steps":[' + '['.repeat(3000) + ']'.repeat(3000) + ']}'), 'i', NOW);
-    expect(nested).toEqual({ id: 'i', name: 'preset', steps: [defaultStep('gridshot')], createdAt: NOW, updatedAt: NOW });
+    expect(nested).toEqual({ id: 'i', name: 'Preset', steps: [defaultStep('gridshot')], createdAt: NOW, updatedAt: NOW });
   });
   it('accepts surrounding ASCII whitespace but not interior', () => {
     const c = encodePreset(BUILTIN_PRESETS[0]);

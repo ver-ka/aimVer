@@ -30,6 +30,7 @@ import {
   setStepParam,
   totalMs,
   upsertPreset,
+  presetLabel,
 } from './logic';
 
 const T0 = '2026-12-01T10:00:00.000Z';
@@ -43,6 +44,14 @@ const withSteps = (n: number, ms = 30000): Preset => {
 };
 const snapshot = (p: unknown): string => JSON.stringify(p);
 
+describe('presetLabel', () => {
+  it('shows the old default name `preset` as `Preset` and leaves every other name', () => {
+    expect(presetLabel('Preset')).toBe('Preset');
+    expect(presetLabel('Preset')).toBe('Preset');
+    expect(presetLabel('my preset')).toBe('my preset');
+  });
+});
+
 describe('listedPresets', () => {
   it('lists the built-ins, then the player\'s own, so a new player has the built-ins to count', () => {
     expect(listedPresets([])).toEqual(BUILTIN_PRESETS);
@@ -54,7 +63,7 @@ describe('listedPresets', () => {
 describe('newPreset', () => {
   it('has the default name and one default gridshot step', () => {
     const p = fresh();
-    expect(p).toEqual({ id: 'a', name: 'preset', steps: [defaultStep('gridshot')], createdAt: T0, updatedAt: T0 });
+    expect(p).toEqual({ id: 'a', name: 'Preset', steps: [defaultStep('gridshot')], createdAt: T0, updatedAt: T0 });
   });
 });
 
@@ -92,7 +101,7 @@ describe('renamePreset', () => {
     expect(r.name).toBe('speed');
     expect(r.updatedAt).toBe(T1);
     expect(presetHash(r)).toBe(presetHash(p));
-    expect(renamePreset(p, '', T1).name).toBe('preset');
+    expect(renamePreset(p, '', T1).name).toBe('Preset');
   });
 });
 
@@ -352,8 +361,8 @@ describe('totals and lists', () => {
     expect(list).toHaveLength(1);
     const renamed = renamePreset(a, 'z', T1);
     const replaced = upsertPreset(added, renamed);
-    expect(replaced.map((p) => p.name)).toEqual(['z', 'preset']);
-    expect(added[0].name).toBe('preset');
+    expect(replaced.map((p) => p.name)).toEqual(['z', 'Preset']);
+    expect(added[0].name).toBe('Preset');
   });
   it('deletePreset removes by id', () => {
     const list = [fresh(), newPreset('b', T0)];

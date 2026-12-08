@@ -280,6 +280,8 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .pnum { color: var(--orange); text-align: right; }
 .pact { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; align-items: center; }
 .ask { color: var(--red); }
+/* Copy code keeps its room when it reads Copied or turns into the code field, so the row does not move */
+.pact .copy-code, .pact .code-out { width: 7.5em; box-sizing: border-box; text-align: center; padding-left: 0; padding-right: 0; }
 .code-out { width: 220px; }
 .panel.editor { max-width: 760px; }
 .ed-head { display: flex; gap: 8px; align-items: center; }
