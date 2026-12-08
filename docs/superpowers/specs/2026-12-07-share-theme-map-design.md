@@ -125,4 +125,83 @@ On a play result the page's own keys must not fire for a key pressed while the m
 
 ## As built
 
-(Written when the work is finished.)
+Written 2026-12-08, against HEAD of branch `overhaul` after Tasks 1 to 4 (commits e041039, d3a5d61, c0ce870, 5394388, 38e6518) and 82b7e08 (a test helper). Nothing under `src/render`, `src/sim` or `src/store` changed (the guard diff against 58d08a1 is empty).
+
+### Against each design section
+
+**1. Share.**
+- The control is `ShareMenu` (`src/app/play/result/ShareMenu.tsx`): an icon-only button (`data-testid="result-share"`, `aria-label="share"`, `aria-haspopup="menu"`, `aria-expanded`, the theme's `--blue`) that opens a `role="menu"` with `X`, `Discord`, `copy link` and, only where `navigator.share` exists, `more`. It replaces the old `ShareButton`, which is deleted along with the old `shareRun`.
+- X is an `<a target="_blank" rel="noopener noreferrer">`. Discord and copy link copy (the message and the link as one line, or the link alone) and read `copied` for `COPIED_MS` with a polite status, then the menu closes and focus returns to the icon. A refused clipboard leaves the label alone and the menu open. `more` calls `navigator.share({ text, url })`; a cancelled sheet is not an error.
+- Keys: the menu stops Tab, the arrows (they wrap), Enter and Space while open; Escape is handled on `document`; the play key handler (`usePlayKeys`, `engine.ts`) ignores events from inside `[data-share-open]`. `S` opens the menu on the play result and `S share` shows on its keys line only while the control shows.
+- Message (`share.ts`, `shareMessage`): `i got <score> in <drill> <length> on aimVer`, or `<handle> got ...`; the length is left out for clusters. It exists only in the X link, the clipboard and the share sheet's data. `shareLine` is the Discord form (message, colon, space, link). `shareShown` is true for any verified run.
+- Where it shows: the play result of a single drill on any verified run (new best or not); the run page always, with a verified board line passed whether or not the bests read succeeds (the page still renders nothing until that read settles, so "as soon as the run read succeeds" is one phase, not two); a run opened in history when `getStatus(run.id)` is `verified` and its `userId` is the signed-in account's. The run page says `i got` only when the viewer is the run's owner (account state in, claim or offline), `<handle> got` otherwise, including while the account loads. Never on playlists, the finder or `/check`.
+- X address: `https://x.com/intent/tweet` with `text` and `url` parameters, from X's web intent guide, https://docs.x.com/x-for-websites/post-button/guides/web-intent (read 2026-12-07; the `developer.x.com` pages answered 402 and 404). The query is built with `URLSearchParams`, so spaces are written `+`; the browser's parse of the link returns the message exactly.
+
+**2. The stage wears the colour theme.**
+- `[data-sky]` is out of the ice block in `globals.css` (and its forced `color-scheme`), so the stage inherits the page palette, and hit and miss marks now use the page theme's green and red.
+- Two fixed ink sets, each of written-out colours with no token: `:root, [data-sky='dark']` (also on `:root` so nothing is unset before the engine marks the stage) and `[data-sky='light']`. Both define `--hud-value`, `--hud-key`, `--hud-word`, `--hud-label`, `--hud-warn`, `--hud-halo`, `--hud-accent`, `--overlay-bg`, `--overlay-veil`, `--overlay-hi`, `--overlay-key`, `--overlay-fg`, `--overlay-dim`.
+- Elements moved onto the variables: `Hud.tsx` (HUD, countdown, start cue), `play/ui.tsx` (overlay, keys line, raw-input notice), `ui.css` (fps counter, finder pause screens, turn-check keys), `check/turn.ts` (`CHECK_HUD`, the big value on `--hud-accent`), `finder/views.tsx` (the turn HUD's instruction and why lines, action keys), `DebugOverlay.tsx` (gains `--hud-label`, `--hud-value` and the halo).
+- Colour-blind marks on the light themes: `[data-mode='light'][data-cb=...]` in `ui.css` (protan and deutan `#1a6ab2` and `#9a561f`, tritan `#167282` and `#b93a48`), 3:1 on every light theme's `--bg2`, with a delta E within 25% of the dark pair's.
+- The quick-wins spec carries "Replaced: see 2026-12-07-share-theme-map-design.md" at both places.
+
+### The two ink sets
+
+| variable | dark sky (ice's light ink) | light sky |
+|---|---|---|
+| `--hud-value` | `#e6f1fb` | `#0f1420` |
+| `--hud-key` | `#a9bad0` | `#1b2230` |
+| `--hud-word` | `#8394ad` | `#1b2230` |
+| `--hud-label` | `#8394ad` | `#1c2434` |
+| `--hud-warn` | `#e5c07b` | `#1b2230` |
+| `--hud-halo` | `#151b27` | `#e6f1fb` |
+| `--hud-accent` | `#5cc2ff` | `#082052` |
+| `--overlay-bg` | `rgb(33 37 43 / 0.72)` | `rgb(250 250 250 / 0.72)` |
+| `--overlay-veil` | `rgb(21 27 39 / 0.72)` | `rgb(250 250 250 / 0.72)` |
+| `--overlay-hi` | `#e6f1fb` | `#1b2230` |
+| `--overlay-key` | `#5cc2ff` | `#1b2230` |
+| `--overlay-fg` | `#a9bad0` | `#1b2230` |
+| `--overlay-dim` | `#8394ad` | `#1c2434` |
+
+Contrast measured on the final tree (lowest over every map of that tone, against sky, walls and floor; computed with the helpers `palettes.test.ts` uses):
+- Dark sky (maps `aimver` and `dark`), lowest on the `aimver` floor: value and `--overlay-hi` 13.41; key, overlay fg and accent and overlay key 7.76 to 7.77; warn 8.89; word, label and overlay dim 4.98. Every ink against the halo: 15.06, 8.72, 5.59, 9.98 (value, key and accent, word and label, warn). The rule (4.5:1 everywhere) holds.
+- Light sky, maps `light` and `white room`: 4.5:1 or more everywhere (asserted by the test). Map `grey`, lowest on its floor: value 3.65, key, word, warn and overlay text 3.16, label and overlay dim 3.08, accent 3.11. The grey rule (value 4.5:1 on sky and walls, every ink 3:1 on sky, walls and floor) holds as a test. Every ink against the light halo: 13.57 to 16.07.
+- Overlay text against both panels (each at its alpha over each ground) is 4.5:1 or more on every map.
+
+### Changes from the design, with reasons
+
+1. New variable `--overlay-veil`. The finder's pause screens used ice's `--bg2` at 72% while the start overlay used a fixed `rgba(33,37,43,.72)`; one shared variable would have changed the finder pause under the default theme. Dark is `rgb(21 27 39 / 0.72)` (the old colour); light equals `--overlay-bg`.
+2. Light-sky `--hud-value` is `#0f1420`, not today's `#1b2230`. The design's rule (value 4.5:1 on grey's sky and walls) cannot hold with `#1b2230` (5.11 on the sky, 3.97 on the walls); the controller ruled for the deeper value, the one deliberate change to a light-sky HUD, a barely visible shade. Key, word, warn and the overlay text inks stay `#1b2230`.
+3. Light-sky `--hud-accent` is `#082052`, a very dark navy (needed 3:1 on grey's floor). Against the value ink it is 1.17:1, so the turn check's big number is told apart from the small ones by its 44 px size, not its colour. Ruled as is.
+4. Light-sky `--hud-label` and `--overlay-dim` went from `#33405a` to `#1c2434` (grey map), as the design said ("deepened").
+5. `shareShown` widened to any verified run in Task 2, before the menu existed, so the old button briefly showed on non-best runs between those two commits.
+6. The run page's board status is passed without waiting on a second phase; see section 1 above.
+7. The Discord and copy items show `copied` and then close the menu, as designed; the X item closes it at once, as does `more` (the sheet's outcome does not change that).
+
+### Tests updated or added
+
+Updated because they pinned the old behaviour: `src/app/palettes.test.ts` ("the play stage keeps ice" became "the stage inherits the page's palette", plus the ink-set and colour-blind tests); `src/app/og/ice.test.ts` and `og/ice.tsx` (find the ice block by `[data-theme='ice']`); `e2e/nav.spec.ts` (the stage wears the theme); `e2e/display.spec.ts` (the ink over the arena is the map's, with the light-sky value now `rgb(15, 20, 32)`); `e2e/play.spec.ts` (the result screen wears the theme under moss and paper); `e2e/sync.spec.ts` (the old share tests and "one ink across themes" replaced by the `share menu` group; "a run below the player's best has no share" became "a verified run below the player's best has share"); `e2e/ui-screens.spec.ts` ("result with share" opens the menu); `e2e/boards.spec.ts` (two read-only "no buttons" assertions now exclude the share control); `e2e/helpers.ts`; `src/app/play/result/share.test.ts` (old `shareRun` test removed). Added: share logic tests, the menu's keys, copy, clipboard-refusal and `more` tests, the run page and history share tests (including the account and status guards, a status under another account, a held status and the playlist guard), `e2e/history-seed.ts` `seedStatus`. Commit 82b7e08 changes the screens specs' `settle()` to skip lazy images that have not loaded.
+
+### Verification on the final tree (2026-12-08)
+
+- `npx tsc --noEmit` clean; `npm run lint` clean; `npx vitest run` 177 files passed, 2 skipped; 3133 tests passed, 30 skipped.
+- Full Playwright suite, 2 workers: 367 passed, 118 skipped (the screens specs skip without `SCREENS`), 1 failed: `e2e/play.spec.ts:373` "a failed save still shows the result, without a new best", a 5 s first-load wait on `click to start`. Rerun alone: passed.
+- `npm run build` succeeded.
+- Look check (`npm run look -- compare .superpowers/look/st-before .superpowers/look/st-final2`): all 56 stills 0 changed pixels, exit 0. The stills show the arena only, so they prove the arena is untouched, not the HUD; the HUD's inks are held by the unit and browser tests above.
+- Screenshots in `.superpowers/look/st-sheet/` (PNG, 1440 x 900, not committed): `result-<theme>.png` for ice, ember, moss, dusk, graphite, frost, paper and mint (each wears its theme: page, panel, hit dots and the keys line); `overlay-ice.png`, `overlay-frost.png`, `hud-ice.png`, `hud-frost.png` (the frost pair match the ice pair pixel for pixel by eye: the same HUD and overlay ink over the same arena); `result-menu.png` (menu open on a ranked result); `run-page-menu.png` (menu open on a run page).
+
+### Known gaps
+
+- The open menu overlaps content (the stats row at 1440, the score area at 390), as `ThemeButton`'s pop-up does; there is no reflow.
+- Space on the X item does nothing (a link activates on Enter only). A copy that lands after Escape closed the menu still sets `copied`, and its timer later returns focus to the icon. No test for closing by an outside press or a second press on the icon. These are the Task 3 review's Minor findings, not fixed.
+- The two negative history tests wait a fixed 400 ms (nothing signals the end of the status read). `seedStatus` repeats the sync database's schema inline.
+- The run page and history repeat the same three-state account check.
+- On a light sky the turn check's big number differs from the small ones by size only (change 3).
+- Under a dark sky over a light page theme the HUD stays light-on-dark by design (call 7); the result and playlist result are the screens that take the theme.
+- `npm run e2e` is sensitive to machine load: 5 s first-load waits fail on a loaded machine and pass on a rerun.
+
+### The owner's check (item 5 of "How success is judged")
+
+On the test site:
+1. Pick three colour themes, finish a run under each, and say whether the result screen matches the theme. Result:
+2. Share one run to X: the post opens with the message and the run link. Result:
+3. Share one run to Discord: `copied` shows, and the pasted line reads as the message and the link. Result:
