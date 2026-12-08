@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { OwnProfile } from '../../account/profile';
 import { BANNERS, CUSTOM_BANNER } from '../../account/banners';
-import { labelCaseOk, startsCapital } from '../copy';
+import { labelCaseOk } from '../copy';
 import { ERROR_TEXT, bannerName, exportFileName, formOf, patchOf, safeReturnTo, type EditorForm } from './logic';
 
 describe('safeReturnTo', () => {
@@ -173,7 +173,6 @@ describe('the words the account shows', () => {
   it('every one passes the case rule and starts as a label should', () => {
     for (const t of [...Object.values(ERROR_TEXT), ...BANNERS.map((b) => bannerName(b.id)), bannerName(CUSTOM_BANNER)]) {
       expect(labelCaseOk(t), t).toBe(true);
-      expect(startsCapital(t), t).toBe(true);
     }
   });
 });

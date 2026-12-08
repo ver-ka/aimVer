@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { finderCardOf } from '../account/profile';
-import { labelCaseOk, startsCapital } from '../app/copy';
+import { labelCaseOk } from '../app/copy';
 import { dateLabel } from '../app/history/logic';
 import { finderCardView } from '../app/home/finder';
 import { getGame, sensFromCm360 } from '../sens';
@@ -569,7 +569,6 @@ describe('result words', () => {
     for (const t of phrases) {
       expect(t, t).not.toMatch(/[.!?;]/);
       expect(labelCaseOk(t), t).toBe(true);
-      expect(startsCapital(t), t).toBe(true);
       // short enough for a one-line hint
       expect(t.length, t).toBeLessThanOrEqual(64);
     }
@@ -590,7 +589,6 @@ describe('range text', () => {
       const t = rangeText(r(a, b));
       expect(t).not.toMatch(/[!?;<>]/);
       expect(labelCaseOk(t)).toBe(true);
-      expect(startsCapital(t), t).toBe(true);
     }
   });
 });
@@ -615,7 +613,6 @@ describe('turn check words', () => {
     for (const t of [turnInstruction(34), turnInstruction(7.5), TURN_WHY, NO_POOLED_SESSIONS, ...Object.values(TURN_ANSWERS), TURN_PAUSED_HEADING, ...Object.values(FIX_SETUP)]) {
       expect(t.replace(/\d\.\d/g, '')).not.toMatch(/[.!?;]/);
       expect(labelCaseOk(t), t).toBe(true);
-      expect(startsCapital(t), t).toBe(true);
       expect(t.length, t).toBeLessThanOrEqual(64);
     }
   });

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { stepConfig, type Preset } from '../src/preset';
-import { labelCaseOk, startsCapital } from '../src/app/copy';
+import { labelCaseOk } from '../src/app/copy';
 import { cssBlocks } from '../src/app/cssBlocks';
 import { DARK_THEME_KEY, DARK_THEMES, LIGHT_THEME_KEY, LIGHT_THEMES, MODE_KEY, type Theme } from '../src/app/mode';
 import { degPerCount } from '../src/sens';
@@ -34,14 +34,12 @@ export function firstStepHits(preset: Preset, seed: number, n: number): [number,
 }
 
 /**
- * A view's text is labels and numbers in sentence case (`src/app/copy.ts`, plus `extra`, e.g. country
- * names). Walks the view's visible text nodes, skipping `[data-player]` subtrees (a player's own text);
- * each trimmed node holds no sentence punctuation (a full stop only inside a number; no `!`, `?`, `;`)
- * and passes `labelCaseOk`. `aria-label`s and placeholders follow the same case rule and a short plain
- * pattern. No `[title]`. Without `hints` the view holds no `[data-hint]`; with it, each hint is at most
- * 64 characters with no ending full stop. Always strict: the own text of every heading, button, tab,
- * menu item, label, column head, legend and `.btn` also starts the way `startsCapital` wants (an element
- * with no own text, an icon button, is skipped).
+ * A view's text is lowercase labels and numbers, capitals only on proper nouns (`src/app/copy.ts`, plus
+ * `extra`, e.g. country names). Walks the view's visible text nodes, skipping `[data-player]` subtrees
+ * (a player's own text); each trimmed node holds no sentence punctuation (a full stop only inside a
+ * number; no `!`, `?`, `;`) and passes `labelCaseOk`. `aria-label`s and placeholders follow the same case
+ * rule and a short plain pattern. No `[title]`. Without `hints` the view holds no `[data-hint]`; with it,
+ * each hint is at most 64 characters with no ending full stop and passes `labelCaseOk`.
  */
 export async function noSentences(
   page: Page,
@@ -50,11 +48,10 @@ export async function noSentences(
   opts: { hints?: boolean } = {},
 ): Promise<void> {
   const root = typeof view === 'string' ? page.getByTestId(view) : view;
-  const found = await root.evaluate((el, strictSelector) => {
+  const found = await root.evaluate((el) => {
     const shown = (e: Element) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true });
     const player = (e: Element) => e.closest('[data-player]') !== null;
     const texts: string[] = [];
-    const own: string[] = [];
     const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     for (let n = walk.nextNode(); n !== null; n = walk.nextNode()) {
       const p = n.parentElement;
@@ -62,18 +59,13 @@ export async function noSentences(
       if (p === null || t === '' || player(p) || !shown(p)) continue;
       texts.push(t);
     }
-    for (const e of [...el.querySelectorAll(strictSelector), ...(el.matches(strictSelector) ? [el] : [])]) {
-      if (player(e) || !shown(e)) continue;
-      const t = [...e.childNodes].filter((c) => c.nodeType === Node.TEXT_NODE).map((c) => c.textContent).join('').replace(/\s+/g, ' ').trim();
-      if (t !== '') own.push(t);
-    }
     const labels = [...el.querySelectorAll('[placeholder], [aria-label]')]
       .filter((e) => !player(e))
       .flatMap((e) => [e.getAttribute('placeholder'), e.getAttribute('aria-label')])
       .filter((v): v is string => v !== null);
     const hints = [...el.querySelectorAll('[data-hint]')].map((e) => e.getAttribute('data-hint')!);
-    return { texts, own, labels, hints, titles: el.querySelectorAll('[title], title').length };
-  }, 'h1, h2, h3, button, [role=tab], [role=menuitem], label, th, legend, .btn');
+    return { texts, labels, hints, titles: el.querySelectorAll('[title], title').length };
+  });
   for (const t of found.texts) {
     // a full stop may only sit inside a number
     expect(t, t).not.toMatch(/\.(?!\d)|!|\?|;/);
@@ -90,14 +82,14 @@ export async function noSentences(
     for (const h of found.hints) {
       expect(h.length, h).toBeLessThanOrEqual(64);
       expect(h, h).not.toMatch(/\.$/);
+      expect(labelCaseOk(h, extra), h).toBe(true);
     }
   } else {
     expect(found.hints, 'no [data-hint] without the hints option').toEqual([]);
   }
-  for (const t of found.own) expect(startsCapital(t, extra), `starts lowercase: ${t}`).toBe(true);
 }
 
-/** The copy guard as the finder and settings have it: strict (always) with their one-line hints. */
+/** The copy guard as the finder and settings have it: with their one-line hints. */
 export const STRICT = { hints: true } as const;
 
 /**
@@ -130,8 +122,8 @@ export async function firstShotWhenWaiting(page: Page, timeout = 10000): Promise
   await expect(cue).not.toHaveAttribute('data-waiting', 'first shot');
 }
 
-/** The start overlay's prompt under either start method: `Click a circle to start` or `Click to start`. */
-export const CLICK_TO_START = /^Click (a circle )?to start$/;
+/** The start overlay's prompt under either start method: `click a circle to start` or `click to start`. */
+export const CLICK_TO_START = /^click (a circle )?to start$/;
 
 /** Stores the default settings with this start before every page load of the test. */
 export async function withStart(page: Page, start: 'first shot' | 'countdown'): Promise<void> {

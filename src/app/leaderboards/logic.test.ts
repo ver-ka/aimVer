@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { BoardRow } from '../../account/backend';
 import { BOARDS, parseBoard } from '../../account/boards';
 import { CLUSTERS_CAP_MS } from '../../sim';
-import { labelCaseOk, startsCapital } from '../copy';
+import { labelCaseOk } from '../copy';
 import { ERROR_TEXT, PERIOD_NAME, accCell, boardHref, boardName, pageCount, ownTop, pageOf, pinned, prerenderedBoards, seasonName } from './logic';
 
 const grid30 = { drill: 'gridshot', durationMs: 30000 } as const;
@@ -108,7 +108,6 @@ describe('labels', () => {
     expect(seasonName('2027-01')).toBe('Jan 2027');
     expect(ERROR_TEXT).toEqual({ offline: 'Offline', failed: 'Failed' });
     for (const t of [...Object.values(PERIOD_NAME), ...Object.values(ERROR_TEXT), seasonName('2027-05'), ...BOARDS.map(boardName)]) {
-      expect(startsCapital(t), t).toBe(true);
       expect(labelCaseOk(t), t).toBe(true);
     }
   });
