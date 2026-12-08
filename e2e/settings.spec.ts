@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { MODE_TARGET, THEMES } from '../src/render/display';
-import { DEFAULT_DISPLAY, SETTINGS_KEY, type DisplaySettings } from '../src/store';
+import { DEFAULT_DISPLAY, DEFAULT_SETTINGS, SETTINGS_KEY, type DisplaySettings } from '../src/store';
 import { noSentences } from './helpers';
 
 async function setValorant(page: Page): Promise<void> {
@@ -55,13 +55,14 @@ test('the crosshair preview follows the colour', async ({ page }) => {
 
 test('the crosshair\'s parts are groups: each toggle a head over a rule, its numbers indented under it in short fields, at 1440 and 390', async ({ page }) => {
   const groups = { inner: ['length', 'thickness', 'offset', 'opacity'], dot: ['size', 'opacity'], outline: ['thickness', 'opacity'] } as const;
-  /** The box of a field's own label text (its first text node). */
+  /** A row's name: its text's left edge, and the middle of the name with its hint under it (what a control is centred on). */
   const labelText = (field: import('@playwright/test').Locator) =>
     field.evaluate((e) => {
+      const name = e.querySelector('.fname')!;
       const r = document.createRange();
-      r.selectNodeContents(e.firstChild!);
-      const b = r.getBoundingClientRect();
-      return { x: b.x, mid: b.y + b.height / 2 };
+      r.selectNodeContents(name.firstChild!);
+      const b = name.getBoundingClientRect();
+      return { x: r.getBoundingClientRect().x, mid: b.y + b.height / 2 };
     });
   const mid = (b: { y: number; height: number }) => b.y + b.height / 2;
   for (const width of [1440, 390]) {
@@ -71,22 +72,30 @@ test('the crosshair\'s parts are groups: each toggle a head over a rule, its num
     // the colour swatch beside its label too, in the checkboxes' column
     const colour = (await page.getByTestId('color').boundingBox())!;
     expect(Math.abs(mid(colour) - (await labelText(panel.locator('label.field').filter({ has: page.getByTestId('color') }))).mid)).toBeLessThanOrEqual(4);
-    expect(Math.abs(colour.x - (await page.getByTestId('inner-on').boundingBox())!.x)).toBeLessThanOrEqual(6);
+    const wide = width >= 820; // under 820 a row stacks: the control under its name
+    if (wide) expect(Math.abs(colour.x - (await page.getByTestId('inner-on').boundingBox())!.x)).toBeLessThanOrEqual(6);
     for (const [part, keys] of Object.entries(groups)) {
       const head = panel.locator('.field').filter({ has: page.getByTestId(`${part}-on`) });
       const box = (await page.getByTestId(`${part}-on`).boundingBox())!;
       const headText = await labelText(head);
       // the head: a rule above it, its checkbox on its label's line
       expect(await head.evaluate((e) => getComputedStyle(e).borderTopStyle)).toBe('solid');
+      // beside its name, centred on it at 1440; at the end of the row under 820
       expect(Math.abs(mid(box) - headText.mid)).toBeLessThanOrEqual(4);
+      expect(box.x).toBeGreaterThan(headText.x);
       for (const key of keys) {
         const input = page.getByTestId(`${part}-${key}`);
         const ib = (await input.boundingBox())!;
         const text = await labelText(panel.locator('label.field').filter({ has: input }));
         // indented under the head, the input in the checkbox's column beside its label, and short
-        expect(text.x - headText.x).toBeGreaterThanOrEqual(12);
-        expect(Math.abs(ib.x - box.x)).toBeLessThanOrEqual(6);
-        expect(Math.abs(mid(ib) - text.mid)).toBeLessThanOrEqual(4);
+        if (wide) {
+          expect(text.x - headText.x).toBeGreaterThanOrEqual(12);
+          expect(Math.abs(ib.x - box.x)).toBeLessThanOrEqual(6);
+          expect(Math.abs(mid(ib) - text.mid)).toBeLessThanOrEqual(4);
+        } else {
+          expect(Math.abs(ib.x - text.x)).toBeLessThanOrEqual(6);
+          expect(mid(ib)).toBeGreaterThan(text.mid);
+        }
         expect(ib.width).toBeLessThanOrEqual(96);
       }
     }
@@ -172,23 +181,23 @@ test('drill cards show a dash with no best and the duration survives a reload', 
   await expect(page.getByTestId('best-gridshot')).toHaveText('-');
 });
 
-test('a blank mouse name falls back to mouse', async ({ page }) => {
+test('a blank mouse name falls back to Mouse', async ({ page }) => {
   await page.goto('/settings');
   await page.getByRole('tab', { name: 'mouse' }).click();
   const name = page.getByTestId('name-default');
   await name.fill('   ');
   await name.blur();
-  await expect(page.getByTestId('chip')).toContainText('mouse · 800 dpi');
-  await expect(page.getByTestId('name-default')).toHaveValue('mouse');
+  await expect(page.getByTestId('chip')).toContainText('Mouse · 800 dpi');
+  await expect(page.getByTestId('name-default')).toHaveValue('Mouse');
 });
 
 test('a game whose sens is a percent says so on the field', async ({ page }) => {
   await page.goto('/settings?tab=sens');
   await page.getByTestId('game').selectOption('fortnite');
-  await expect(page.getByLabel('in-game sens %', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('In-game sens %', { exact: true })).toBeVisible();
   await page.getByTestId('game').selectOption('valorant');
-  await expect(page.getByLabel('in-game sens', { exact: true })).toBeVisible();
-  await expect(page.getByLabel('in-game sens %', { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel('In-game sens', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('In-game sens %', { exact: true })).toHaveCount(0);
 });
 
 test('the hit sound choice previews once, persists across a reload and off plays nothing', async ({ page }) => {
@@ -205,9 +214,9 @@ test('the hit sound choice previews once, persists across a reload and off plays
   const starts = () => page.evaluate(() => (window as unknown as { __starts: number[] }).__starts);
   await page.goto('/settings');
   await page.getByRole('tab', { name: 'sound' }).click();
-  await expect(page.getByTestId('hit').getByRole('button')).toHaveText(['thock', 'tone', 'click', 'off']);
+  await expect(page.getByTestId('hit').getByRole('button')).toHaveText(['Thock', 'Tone', 'Click', 'Off']);
   await expect(page.getByTestId('hit-thock')).toHaveAttribute('aria-pressed', 'true');
-  await noSentences(page, 'sound-panel');
+  await noSentences(page, 'sound-panel', [], { strict: true, hints: true });
 
   await page.getByTestId('hit-click').click();
   await expect.poll(starts).toHaveLength(1);
@@ -234,36 +243,61 @@ test('the hit sound choice previews once, persists across a reload and off plays
   await expect(page.getByTestId('hit-tone')).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('general: start and length persist across reload', async ({ page }) => {
+test('general: the start method persists across reload, with its hint and no length row', async ({ page }) => {
   const stored = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? '{}'), SETTINGS_KEY);
   await page.goto('/settings');
-  await expect(page.getByRole('tab', { name: 'general' })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('tab')).toHaveText(['general', 'sens', 'mouse', 'crosshair', 'display', 'sound']);
-  await expect(page.getByTestId('start').getByRole('button')).toHaveText(['first shot', 'countdown']);
-  await expect(page.getByTestId('length').getByRole('button')).toHaveText(['15', '30', '60']);
+  await expect(page.getByRole('tab', { name: 'General' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab')).toHaveText(['General', 'Sens', 'Mouse', 'Crosshair', 'Display', 'Sound']);
+  const panel = page.getByTestId('general-panel');
+  await expect(panel).toContainText('Start method');
+  await expect(panel.locator('[data-setting="start"] .hint')).toHaveText('How a run begins');
+  await expect(page.getByTestId('start').getByRole('button')).toHaveText(['Shoot to start', '3, 2, 1']);
+  await expect(page.getByTestId('length')).toHaveCount(0);
   await expect(page.getByTestId('start-first-shot')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('start-countdown')).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.getByTestId('length-30000')).toHaveAttribute('aria-pressed', 'true');
-  await noSentences(page, 'general-panel');
 
   await page.getByTestId('start-countdown').click();
-  await page.getByTestId('length-60000').click();
   await expect(page.getByTestId('start-countdown')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('start-first-shot')).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.getByTestId('length-60000')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByTestId('length-30000')).toHaveAttribute('aria-pressed', 'false');
   await expect.poll(async () => (await stored()).start).toBe('countdown');
-  await expect.poll(async () => (await stored()).durationMs).toBe(60000);
 
   await page.reload();
   await expect(page.getByTestId('start-countdown')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByTestId('length-60000')).toHaveAttribute('aria-pressed', 'true');
-
-  await page.goto('/');
-  await expect(page.getByRole('button', { name: '60' })).toHaveAttribute('aria-pressed', 'true');
-  await page.goto('/settings');
   await page.getByTestId('start-first-shot').click();
   await expect.poll(async () => (await stored()).start).toBe('first shot');
+});
+
+test('every settings tab is in sentence case, its hints short, at 1440 and 360 wide with no sideways scroll', async ({ page }) => {
+  for (const width of [1440, 360]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const tab of ['general', 'sens', 'mouse', 'crosshair', 'display', 'sound']) {
+      await page.goto(`/settings?tab=${tab}`);
+      await expect(page.getByTestId(`${tab}-panel`)).toBeVisible();
+      await noSentences(page, `${tab}-panel`, [], { strict: true, hints: true });
+      expect(await page.locator('[data-hint]').count(), `${tab} has hints`).toBeGreaterThan(0);
+      const fits = await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+      expect(fits, `${tab} at ${width}`).toBe(true);
+    }
+  }
+});
+
+test('a stored countdown start and 15 s length show on settings and home, and picking Shoot to start changes only start', async ({ page }) => {
+  const stored = () => page.evaluate((key) => localStorage.getItem(key) ?? '{}', SETTINGS_KEY);
+  const seeded = JSON.stringify({ ...DEFAULT_SETTINGS, start: 'countdown', durationMs: 15000 });
+  await page.addInitScript(([key, v]) => { if (localStorage.getItem(key) === null) localStorage.setItem(key, v); }, [SETTINGS_KEY, seeded] as const);
+  await page.goto('/settings');
+  await expect(page.getByTestId('start-countdown')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Shoot to start' })).toHaveAttribute('aria-pressed', 'false');
+  await page.getByRole('button', { name: 'Shoot to start' }).click();
+  await expect.poll(async () => (JSON.parse(await stored()) as { start: string }).start).toBe('first shot');
+  const after = JSON.parse(await stored()) as Record<string, unknown>;
+  const before = JSON.parse(seeded) as Record<string, unknown>;
+  expect(Object.keys(after)).toEqual(Object.keys(before));
+  expect({ ...after, start: 'countdown' }).toEqual(before);
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: '15', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.goto('/play/gridshot?e2e=1&seed=1');
+  await expect(page.getByTestId('hud-time')).toHaveText('15.0');
 });
 
 test('the mouse tab has no start row', async ({ page }) => {
@@ -309,18 +343,18 @@ test('three.js loads with the display tab, never with the settings page', async 
 
 test('the display tab sits after crosshair and shows a preview and labels only', async ({ page }) => {
   await openDisplay(page);
-  await expect(page.getByRole('tab')).toHaveText(['general', 'sens', 'mouse', 'crosshair', 'display', 'sound']);
+  await expect(page.getByRole('tab')).toHaveText(['General', 'Sens', 'Mouse', 'Crosshair', 'Display', 'Sound']);
   await expect(page.getByTestId('display-preview').locator('canvas')).toHaveCount(1);
-  await noSentences(page, 'display-panel');
+  await noSentences(page, 'display-panel', [], { strict: true, hints: true });
   const lines = (await page.getByTestId('display-panel').innerText()).split('\n').map((l) => l.trim()).filter(Boolean);
-  for (const label of ['preview', 'colour blind', 'targets', 'colour', 'custom', 'shading', 'outline', 'width', 'hit effect', 'map', 'theme', 'colours', 'walls', 'floor', 'grid', 'accent', 'grid lines', 'scenery', 'performance', 'render scale', 'anti-aliasing', 'fps counter', 'reset']) {
+  for (const label of ['Preview', 'Colour blind mode', 'Targets', 'Colour', 'Custom', 'Shading', 'Outline', 'Width', 'Hit effect', 'Map', 'Theme', 'Colours', 'Walls', 'Floor', 'Grid', 'Accent', 'Grid lines', 'Scenery', 'Performance', 'Render scale', 'Anti-aliasing', 'FPS counter', 'Reset']) {
     expect(lines, label).toContain(label);
   }
   // every colour input has its own name; the target swatches are the group "colour"
-  for (const name of ['outline colour', 'walls colour', 'floor colour', 'grid colour', 'accent colour']) {
+  for (const name of ['Outline colour', 'Walls colour', 'Floor colour', 'Grid colour', 'Accent colour']) {
     await expect(page.getByLabel(name, { exact: true })).toHaveCount(1);
   }
-  await expect(page.getByRole('group', { name: 'colour', exact: true })).toHaveCount(1);
+  await expect(page.getByRole('group', { name: 'Colour', exact: true })).toHaveCount(1);
   await pressed(page, 'display-colour-blind-none');
   await pressed(page, 'display-colour-e06c75');
   await pressed(page, 'display-shading-lit');
@@ -450,7 +484,7 @@ test('at 1440 every settings tab sits in one centred column: the tabs and each p
   await page.goto('/settings');
   const tabs = page.getByRole('tablist');
   const edges: number[][] = [];
-  for (const name of ['general', 'sens', 'mouse', 'crosshair', 'display', 'sound']) {
+  for (const name of ['General', 'Sens', 'Mouse', 'Crosshair', 'Display', 'Sound']) {
     await page.getByRole('tab', { name, exact: true }).click();
     const panel = page.locator('main .panel').first();
     await expect(panel).toBeVisible();
@@ -473,4 +507,18 @@ test('at 1440 every settings tab sits in one centred column: the tabs and each p
   const [left, right] = edges[0];
   expect(Math.abs(left - (1440 - right))).toBeLessThanOrEqual(1);
   expect(Math.round((await tabs.boundingBox())!.x)).toBe(left);
+});
+
+test('a stored mouse named mouse shows as Mouse and is saved only when edited', async ({ page }) => {
+  const seeded = JSON.stringify({ ...DEFAULT_SETTINGS, mice: [{ id: 'default', name: 'mouse', dpi: 800 }] });
+  await page.addInitScript(([key, v]) => { if (localStorage.getItem(key) === null) localStorage.setItem(key, v); }, [SETTINGS_KEY, seeded] as const);
+  await page.goto('/settings?tab=mouse');
+  const name = page.getByTestId('name-default');
+  await expect(name).toHaveValue('Mouse');
+  await name.focus();
+  await name.blur();
+  expect(await page.evaluate((key) => localStorage.getItem(key), SETTINGS_KEY)).toBe(seeded);
+  await name.fill('G Pro');
+  await name.blur();
+  await expect.poll(async () => (JSON.parse((await page.evaluate((key) => localStorage.getItem(key), SETTINGS_KEY))!) as { mice: { name: string }[] }).mice[0].name).toBe('G Pro');
 });

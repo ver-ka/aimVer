@@ -75,7 +75,7 @@ describe('avatarOk', () => {
 
 describe('setupCardOf', () => {
   it('reads the active mouse', () => {
-    expect(setupCardOf(DEFAULT_SETTINGS)).toEqual({ mouse: 'mouse', dpi: 800, cm360: 34, gameId: null });
+    expect(setupCardOf(DEFAULT_SETTINGS)).toEqual({ mouse: 'Mouse', dpi: 800, cm360: 34, gameId: null });
     const s: Settings = {
       ...DEFAULT_SETTINGS,
       gameId: 'valorant',

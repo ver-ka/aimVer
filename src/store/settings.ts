@@ -63,7 +63,7 @@ function makeDefaults(): Settings {
   gameId: null,
   cm360: 34,
   fov: 103,
-  mice: [{ id: 'default', name: 'mouse', dpi: 800 }],
+  mice: [{ id: 'default', name: 'Mouse', dpi: 800 }],
   activeMouseId: 'default',
   crosshair: {
     color: '#98c379',

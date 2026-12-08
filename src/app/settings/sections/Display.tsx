@@ -5,9 +5,12 @@ import { resolveDisplay, TARGET_SWATCHES } from '../../../render/display';
 import { COLOUR_BLIND, MAP_THEMES, RENDER_SCALES, resetPerformance, setPerformance, type Settings } from '../../../store';
 import { updateSettings } from '../../components/useSettings';
 import { resetDisplay, setColourBlind, setMapColour, setMapTheme, setOutlineColour, setOutlineWidth, setTargetColour, withMap, withTarget, type MapColour } from '../logic';
-import { DARK_THEMES, LIGHT_THEMES, MODES, setDarkTheme, setLightTheme, setMode } from '../../mode';
+import { DARK_THEMES, LIGHT_THEMES, MODES, MODE_LABEL, setDarkTheme, setLightTheme, setMode } from '../../mode';
 import { useDarkTheme, useLightTheme, useMode } from '../../useMode';
 import { usePerformance } from '../../usePerformance';
+import { Button } from '../../components/Button';
+import { COLOUR_BLIND_LABEL, MAP_THEME_LABEL, OFF_LABEL, ON_LABEL, SHADING_LABEL } from '../labels';
+import { Setting } from '../Setting';
 import { ThemePicker } from './ThemePicker';
 
 // The preview draws with three.js: its code loads when this tab opens, never with the settings page,
@@ -16,8 +19,9 @@ const DisplayPreview = dynamic(() => import('./DisplayPreview').then((m) => m.Di
 
 const MAP_COLOURS: readonly MapColour[] = ['walls', 'floor', 'grid', 'accent'];
 const WIDTHS = [1, 2, 3, 4] as const;
+const MAP_COLOUR_LABEL: Readonly<Record<MapColour, string>> = { walls: 'Walls', floor: 'Floor', grid: 'Grid', accent: 'Accent' };
 
-const slug = (v: string) => v.replace('#', '').replace(/ /g, '-');
+const slug = (v: string) => v.replace('#', '').replace(/ /g, '-').toLowerCase();
 
 /** A row of option buttons, one pressed, each `display-<id>-<option>`. */
 function Options<T extends string | number | boolean>({ id, label, options, value, onPick }: { id: string; label: string; options: readonly (readonly [T, string])[]; value: T; onPick: (v: T) => void }) {
@@ -32,8 +36,8 @@ function Options<T extends string | number | boolean>({ id, label, options, valu
   );
 }
 
-const ON_OFF = [[true, 'on'], [false, 'off']] as const;
-const OFF_ON = [[false, 'off'], [true, 'on']] as const;
+const ON_OFF = [[true, ON_LABEL], [false, OFF_LABEL]] as const;
+const OFF_ON = [[false, OFF_LABEL], [true, ON_LABEL]] as const;
 const SCALES = RENDER_SCALES.map((r) => [r, `${r * 100}%`] as const);
 
 /** The tab's reset: every display setting, and this device's performance settings (spec Call 29). */
@@ -56,32 +60,26 @@ export function DisplaySection({ s }: { s: Settings }) {
   const perf = usePerformance();
   return (
     <div className="panel display" data-testid="display-panel">
-      <div className="field top">
-        preview
+      <Setting id="preview" name="Preview" className="top">
         <DisplayPreview display={d} crosshair={s.crosshair} />
-      </div>
-      <div className="field">
-        mode
-        <Options id="mode" label="mode" options={MODES.map((m) => [m, m] as const)} value={mode} onPick={setMode} />
-      </div>
-      <div className="field base">
-        dark theme
-        <ThemePicker id="dark-theme" label="dark theme" themes={DARK_THEMES} value={darkTheme} onPick={setDarkTheme} />
-      </div>
-      <div className="field base">
-        light theme
-        <ThemePicker id="light-theme" label="light theme" themes={LIGHT_THEMES} value={lightTheme} onPick={setLightTheme} />
-      </div>
-      <div className="field">
-        colour blind
-        <Options id="colour-blind" label="colour blind" options={COLOUR_BLIND.map((m) => [m, m] as const)} value={d.colourBlind} onPick={(m) => updateSettings((cur) => setColourBlind(cur, m))} />
-      </div>
+      </Setting>
+      <Setting id="mode" name="Mode">
+        <Options id="mode" label="Mode" options={MODES.map((m) => [m, MODE_LABEL[m]] as const)} value={mode} onPick={setMode} />
+      </Setting>
+      <Setting id="darkTheme" name="Dark theme" className="base">
+        <ThemePicker id="dark-theme" label="Dark theme" themes={DARK_THEMES} value={darkTheme} onPick={setDarkTheme} />
+      </Setting>
+      <Setting id="lightTheme" name="Light theme" className="base">
+        <ThemePicker id="light-theme" label="Light theme" themes={LIGHT_THEMES} value={lightTheme} onPick={setLightTheme} />
+      </Setting>
+      <Setting id="colourBlind" name="Colour blind mode">
+        <Options id="colour-blind" label="Colour blind mode" options={COLOUR_BLIND.map((m) => [m, COLOUR_BLIND_LABEL[m]] as const)} value={d.colourBlind} onPick={(m) => updateSettings((cur) => setColourBlind(cur, m))} />
+      </Setting>
 
-      <div className="dhead">targets</div>
-      <div className="field in">
-        colour
+      <div className="dhead">Targets</div>
+      <Setting id="targetColour" name="Colour" className="in">
         <div className="swatches">
-          <div className="swatch-row" role="group" aria-label="colour" data-testid="display-colour">
+          <div className="swatch-row" role="group" aria-label="Colour" data-testid="display-colour">
             {TARGET_SWATCHES.map((hex) => (
               <button
                 key={hex}
@@ -96,98 +94,86 @@ export function DisplaySection({ s }: { s: Settings }) {
             ))}
           </div>
           <label className={swatched ? 'sub' : 'sub picked'}>
-            custom
+            Custom
             <input type="color" data-testid="display-colour-custom" value={target.colour} onChange={(e) => updateSettings((cur) => setTargetColour(cur, e.target.value))} />
           </label>
         </div>
-      </div>
-      <div className="field in">
-        shading
-        <Options id="shading" label="shading" options={[['lit', 'lit'], ['flat', 'flat']] as const} value={target.shading} onPick={(shading) => updateSettings((cur) => withTarget(cur, { shading }))} />
-      </div>
-      <div className="field in">
-        outline
+      </Setting>
+      <Setting id="shading" name="Shading" className="in">
+        <Options id="shading" label="Shading" options={[['lit', SHADING_LABEL.lit], ['flat', SHADING_LABEL.flat]] as const} value={target.shading} onPick={(shading) => updateSettings((cur) => withTarget(cur, { shading }))} />
+      </Setting>
+      <Setting id="targetOutline" name="Outline" className="in">
         <div className="dline">
-          <Options id="outline" label="outline" options={OFF_ON} value={target.outline.on} onPick={(on) => updateSettings((cur) => withTarget(cur, { outline: { ...cur.display.target.outline, on } }))} />
+          <Options id="outline" label="Outline" options={OFF_ON} value={target.outline.on} onPick={(on) => updateSettings((cur) => withTarget(cur, { outline: { ...cur.display.target.outline, on } }))} />
           <label className="sub">
-            colour
-            <input type="color" aria-label="outline colour" data-testid="display-outline-colour" value={target.outline.colour} onChange={(e) => updateSettings((cur) => setOutlineColour(cur, e.target.value))} />
+            Colour
+            <input type="color" aria-label="Outline colour" data-testid="display-outline-colour" value={target.outline.colour} onChange={(e) => updateSettings((cur) => setOutlineColour(cur, e.target.value))} />
           </label>
           <div className="sub">
-            width
-            <Options id="outline-width" label="width" options={WIDTHS.map((w) => [w, String(w)] as const)} value={target.outline.width} onPick={(w) => updateSettings((cur) => setOutlineWidth(cur, w))} />
+            Width
+            <Options id="outline-width" label="Width" options={WIDTHS.map((w) => [w, String(w)] as const)} value={target.outline.width} onPick={(w) => updateSettings((cur) => setOutlineWidth(cur, w))} />
           </div>
         </div>
-      </div>
-      <div className="field in">
-        hit effect
-        <Options id="hit-effect" label="hit effect" options={ON_OFF} value={target.hitEffect} onPick={(hitEffect) => updateSettings((cur) => withTarget(cur, { hitEffect }))} />
-      </div>
+      </Setting>
+      <Setting id="hitEffect" name="Hit effect" className="in">
+        <Options id="hit-effect" label="Hit effect" options={ON_OFF} value={target.hitEffect} onPick={(hitEffect) => updateSettings((cur) => withTarget(cur, { hitEffect }))} />
+      </Setting>
 
-      <div className="dhead">map</div>
-      <div className="field in">
-        theme
-        <Options id="theme" label="theme" options={MAP_THEMES.map((t) => [t, t] as const)} value={map.theme} onPick={(theme) => updateSettings((cur) => setMapTheme(cur, theme))} />
-      </div>
-      <div className="field in base">
-        colours
+      <div className="dhead">Map</div>
+      <Setting id="mapTheme" name="Theme" className="in">
+        <Options id="theme" label="Map theme" options={MAP_THEMES.map((t) => [t, MAP_THEME_LABEL[t]] as const)} value={map.theme} onPick={(theme) => updateSettings((cur) => setMapTheme(cur, theme))} />
+      </Setting>
+      <Setting id="mapColours" name="Colours" className="in base">
         <div className="dcolours">
           {MAP_COLOURS.map((key) => (
             <div key={key} className="sub">
-              <label htmlFor={`display-${key}`}>{key}</label>
+              <label htmlFor={`display-${key}`}>{MAP_COLOUR_LABEL[key]}</label>
               <input
                 id={`display-${key}`}
                 type="color"
-                aria-label={`${key} colour`}
+                aria-label={`${MAP_COLOUR_LABEL[key]} colour`}
                 data-testid={`display-${key}`}
                 value={shown[key]}
                 onChange={(e) => updateSettings((cur) => setMapColour(cur, key, e.target.value))}
               />
-              <button
-                type="button"
-                className="btn quiet"
-                aria-label={`${key} theme`}
+              <Button
+                className="quiet"
+                aria-label={`${MAP_COLOUR_LABEL[key]} theme`}
                 aria-pressed={map[key] === null}
                 data-testid={`display-${key}-theme`}
                 onClick={() => updateSettings((cur) => setMapColour(cur, key, null))}
               >
-                theme
-              </button>
+                Theme
+              </Button>
             </div>
           ))}
         </div>
-      </div>
-      <div className="field in">
-        grid lines
-        <Options id="grid-lines" label="grid lines" options={ON_OFF} value={map.gridOn} onPick={(gridOn) => updateSettings((cur) => withMap(cur, { gridOn }))} />
-      </div>
-      <div className="field in">
-        scenery
-        <Options id="scenery" label="scenery" options={ON_OFF} value={map.scenery} onPick={(scenery) => updateSettings((cur) => withMap(cur, { scenery }))} />
-      </div>
+      </Setting>
+      <Setting id="gridLines" name="Grid lines" className="in">
+        <Options id="grid-lines" label="Grid lines" options={ON_OFF} value={map.gridOn} onPick={(gridOn) => updateSettings((cur) => withMap(cur, { gridOn }))} />
+      </Setting>
+      <Setting id="scenery" name="Scenery" className="in">
+        <Options id="scenery" label="Scenery" options={ON_OFF} value={map.scenery} onPick={(scenery) => updateSettings((cur) => withMap(cur, { scenery }))} />
+      </Setting>
 
-      <div className="dhead">performance</div>
-      <div className="field in">
-        render scale
-        <Options id="render-scale" label="render scale" options={SCALES} value={perf.renderScale} onPick={(renderScale) => setPerformance({ renderScale })} />
-      </div>
-      <div className="field in">
-        anti-aliasing
-        <Options id="anti-aliasing" label="anti-aliasing" options={ON_OFF} value={perf.antialias} onPick={(antialias) => setPerformance({ antialias })} />
-      </div>
-      <div className="field in">
-        fps counter
-        <Options id="fps-counter" label="fps counter" options={OFF_ON} value={perf.fpsCounter} onPick={(fpsCounter) => setPerformance({ fpsCounter })} />
-      </div>
-      <div className="field in">
-        low latency
-        <Options id="low-latency" label="low latency" options={OFF_ON} value={perf.lowLatency} onPick={(lowLatency) => setPerformance({ lowLatency })} />
-      </div>
+      <div className="dhead">Performance</div>
+      <Setting id="renderScale" name="Render scale" className="in">
+        <Options id="render-scale" label="Render scale" options={SCALES} value={perf.renderScale} onPick={(renderScale) => setPerformance({ renderScale })} />
+      </Setting>
+      <Setting id="antiAliasing" name="Anti-aliasing" className="in">
+        <Options id="anti-aliasing" label="Anti-aliasing" options={ON_OFF} value={perf.antialias} onPick={(antialias) => setPerformance({ antialias })} />
+      </Setting>
+      <Setting id="fpsCounter" name="FPS counter" className="in">
+        <Options id="fps-counter" label="FPS counter" options={OFF_ON} value={perf.fpsCounter} onPick={(fpsCounter) => setPerformance({ fpsCounter })} />
+      </Setting>
+      <Setting id="lowLatency" name="Low latency" className="in">
+        <Options id="low-latency" label="Low latency" options={OFF_ON} value={perf.lowLatency} onPick={(lowLatency) => setPerformance({ lowLatency })} />
+      </Setting>
 
       <div className="dfoot">
-        <button type="button" className="btn" data-testid="display-reset" onClick={resetAll}>
-          reset
-        </button>
+        <Button data-testid="display-reset" onClick={resetAll}>
+          Reset
+        </Button>
       </div>
     </div>
   );

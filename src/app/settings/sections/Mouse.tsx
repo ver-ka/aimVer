@@ -2,8 +2,10 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { Settings } from '../../../store';
+import { Button, IconButton } from '../../components/Button';
 import { CheckIcon, CrossIcon } from '../../components/icons';
 import { updateSettings } from '../../components/useSettings';
+import { Setting } from '../Setting';
 import { NumberField } from '../NumberField';
 import { DPI_MAX, DPI_MIN } from '../bounds';
 import { addMouse, parseBounded, radioStep, removeMouse, renameMouse, setDpi, switchMouse } from '../logic';
@@ -27,7 +29,8 @@ export function MouseSection({ s }: { s: Settings }) {
   };
   return (
     <div className="panel" data-testid="mouse-panel">
-      <div className="mouse-cards" role="radiogroup" aria-label="mouse">
+      <Setting id="mice" name="Your mice" className="wide">
+      <div className="mouse-cards" role="radiogroup" aria-label="Mouse">
         {s.mice.map((m, i) => {
           const on = m.id === s.activeMouseId;
           return (
@@ -43,7 +46,7 @@ export function MouseSection({ s }: { s: Settings }) {
                 type="button"
                 role="radio"
                 aria-checked={on}
-                aria-label="select"
+                aria-label="Select"
                 className="opt-radio"
                 data-testid={`select-${m.id}`}
                 tabIndex={on ? 0 : -1}
@@ -66,26 +69,23 @@ export function MouseSection({ s }: { s: Settings }) {
                 />
                 dpi
               </span>
-              <button
-                type="button"
-                className="icon-btn"
-                aria-label="remove"
+              <IconButton
+                label="Remove"
+                icon={<CrossIcon size={14} />}
                 disabled={s.mice.length <= 1}
                 data-testid={`remove-${m.id}`}
                 onClick={() => updateSettings((cur) => removeMouse(cur, m.id))}
-              >
-                <CrossIcon size={14} />
-              </button>
+              />
             </div>
           );
         })}
       </div>
+      </Setting>
+      <Setting id="newMouse" name="Add a mouse" className="wide">
       <div className="mouse-add">
-        <input type="text" aria-label="new name" data-testid="new-name" placeholder="name" value={name} onChange={(e) => setName(e.target.value)} />
-        <input type="text" aria-label="new dpi" data-testid="new-dpi" placeholder="dpi" inputMode="numeric" value={dpi} onChange={(e) => setDpiText(e.target.value)} />
-        <button
-          type="button"
-          className="btn"
+        <input type="text" aria-label="New name" data-testid="new-name" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
+        <input type="text" aria-label="New dpi" data-testid="new-dpi" placeholder="dpi" inputMode="numeric" value={dpi} onChange={(e) => setDpiText(e.target.value)} />
+        <Button
           data-testid="add"
           disabled={newDpi === null}
           onClick={() => {
@@ -95,9 +95,10 @@ export function MouseSection({ s }: { s: Settings }) {
             setDpiText('');
           }}
         >
-          add
-        </button>
+          Add
+        </Button>
       </div>
+      </Setting>
     </div>
   );
 }
@@ -127,14 +128,17 @@ function NameField({ id, name }: { id: string; name: string }) {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+  // A stored name of exactly `mouse` (the old default) shows as `Mouse`; it is saved only when edited.
+  const shown = name === 'mouse' ? 'Mouse' : name;
   return (
     <textarea
       ref={ref}
       rows={1}
       className="mouse-name"
-      aria-label="name"
+      aria-label="Name"
+      data-player
       data-testid={`name-${id}`}
-      defaultValue={name}
+      defaultValue={shown}
       onKeyDown={(e) => {
         if (e.key === 'Enter') e.preventDefault();
       }}
@@ -144,8 +148,8 @@ function NameField({ id, name }: { id: string; name: string }) {
         fitHeight(el);
       }}
       onBlur={(e) => {
-        updateSettings((cur) => renameMouse(cur, id, e.target.value));
-        e.target.value = e.target.value.trim() || 'mouse';
+        if (e.target.value !== shown) updateSettings((cur) => renameMouse(cur, id, e.target.value));
+        e.target.value = e.target.value.trim() || 'Mouse';
         fitHeight(e.target);
       }}
     />

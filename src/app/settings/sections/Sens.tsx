@@ -1,9 +1,10 @@
 'use client';
 
-import Link from 'next/link';
 import { GAMES, getGame } from '../../../sens';
 import type { Settings } from '../../../store';
+import { ButtonLink } from '../../components/Button';
 import { updateSettings } from '../../components/useSettings';
+import { Setting } from '../Setting';
 import { CM360_MAX, CM360_MIN } from '../bounds';
 import { NumberField } from '../NumberField';
 import {
@@ -24,24 +25,24 @@ export function SensSection({ s }: { s: Settings }) {
   const game = s.gameId === null ? undefined : getGame(s.gameId);
   const showFov = game === undefined || game.fov.adjustable;
   return (
-    <div className="panel">
-      <label className="field">
-        game
+    <div className="panel" data-testid="sens-panel">
+      <Setting id="game" name="Game" as="label">
         <select
           data-testid="game"
           value={s.gameId ?? ''}
           onChange={(e) => updateSettings((cur) => selectGame(cur, e.target.value === '' ? null : e.target.value))}
         >
-          <option value="">none</option>
+          <option value="">None</option>
           {GAMES.map((g) => (
             <option key={g.id} value={g.id}>
               {g.name}
             </option>
           ))}
         </select>
-      </label>
+      </Setting>
       <NumberField
-        label={game?.sensIsPercent ? 'in-game sens %' : 'in-game sens'}
+        label={game?.sensIsPercent ? 'In-game sens %' : 'In-game sens'}
+        setting="sens"
         testId="sens"
         value={displayedSens(s)}
         format={formatSens}
@@ -50,6 +51,7 @@ export function SensSection({ s }: { s: Settings }) {
       />
       <NumberField
         label="cm/360"
+        setting="cm360"
         testId="cm360"
         value={s.cm360}
         format={formatCm360}
@@ -58,7 +60,8 @@ export function SensSection({ s }: { s: Settings }) {
       />
       {showFov && (
         <NumberField
-          label="fov"
+          label="Field of view"
+          setting="fov"
           testId="fov"
           value={s.fov}
           format={fmtFov}
@@ -66,9 +69,9 @@ export function SensSection({ s }: { s: Settings }) {
           onCommit={(n) => updateSettings((cur) => setFov(cur, n))}
         />
       )}
-      <Link href="/check" data-testid="check-link" style={{ justifySelf: 'start', color: 'var(--blue)', textDecoration: 'none' }}>
-        check
-      </Link>
+      <ButtonLink href="/check" data-testid="check-link" className="st-check">
+        Check your sens
+      </ButtonLink>
     </div>
   );
 }

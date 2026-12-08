@@ -106,7 +106,7 @@ export function addMouse(s: Settings, name: string, dpi: number): Settings {
   if (!validDpi(dpi)) return s;
   let n = s.mice.length + 1;
   while (s.mice.some((m) => m.id === `mouse-${n}`)) n++;
-  const profile: MouseProfile = { id: `mouse-${n}`, name: name.trim() || 'mouse', dpi };
+  const profile: MouseProfile = { id: `mouse-${n}`, name: name.trim() || 'Mouse', dpi };
   return { ...s, mice: [...s.mice, profile] };
 }
 
@@ -122,7 +122,7 @@ export function setDpi(s: Settings, mouseId: string, dpi: number): Settings {
 }
 
 export function renameMouse(s: Settings, mouseId: string, name: string): Settings {
-  return { ...s, mice: s.mice.map((m) => (m.id === mouseId ? { ...m, name: name.trim() || 'mouse' } : m)) };
+  return { ...s, mice: s.mice.map((m) => (m.id === mouseId ? { ...m, name: name.trim() || 'Mouse' } : m)) };
 }
 
 export function setVolume(s: Settings, volume: number): Settings {

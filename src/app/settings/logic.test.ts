@@ -275,12 +275,12 @@ describe('bounds', () => {
 });
 
 describe('renameMouse', () => {
-  it('trims and falls back to mouse for an empty name', () => {
+  it('trims and falls back to Mouse for an empty name', () => {
     const s = fresh();
     expect(renameMouse(s, 'default', '  g pro  ').mice[0].name).toBe('g pro');
-    expect(renameMouse(s, 'default', '').mice[0].name).toBe('mouse');
-    expect(renameMouse(s, 'default', '   ').mice[0].name).toBe('mouse');
-    expect(s.mice[0].name).toBe('mouse');
+    expect(renameMouse(s, 'default', '').mice[0].name).toBe('Mouse');
+    expect(renameMouse(s, 'default', '   ').mice[0].name).toBe('Mouse');
+    expect(s.mice[0].name).toBe('Mouse');
   });
 });
 

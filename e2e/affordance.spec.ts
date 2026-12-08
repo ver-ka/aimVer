@@ -54,7 +54,7 @@ test('the mouse card: a click on its body selects the whole mouse', async ({ pag
   await page.getByTestId('remove-mouse-2').click();
   await expect(second).toHaveCount(0);
   await expect(page.getByTestId('remove-default')).toBeDisabled();
-  await noSentences(page, 'mouse-panel');
+  await noSentences(page, 'mouse-panel', [], { strict: true, hints: true });
 });
 
 test('the mouse radio group: one tab stop, the arrow keys move the choice and the focus, wrapping', async ({ page }) => {
@@ -165,7 +165,6 @@ test('segmented groups show the selected option filled and ringed', async ({ pag
   await segmented(page.getByRole('group', { name: 'duration' }), pressed);
   await page.goto('/settings');
   await segmented(page.getByTestId('start'), pressed);
-  await segmented(page.getByTestId('length'), pressed);
   await page.goto('/settings?tab=sound');
   await segmented(page.getByTestId('hit'), pressed);
 

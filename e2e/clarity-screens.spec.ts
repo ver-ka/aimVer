@@ -102,6 +102,60 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
     selector: 'html',
   },
   {
+    name: 'settings-general',
+    path: '/settings?tab=general',
+    ready: async (page) => {
+      await page.getByTestId('general-panel').waitFor();
+      await page.getByTestId('general-panel').locator('[data-hint]').first().waitFor();
+    },
+    selector: 'html',
+  },
+  {
+    name: 'settings-sens',
+    path: '/settings?tab=sens',
+    ready: async (page) => {
+      await page.getByTestId('sens-panel').waitFor();
+      await page.getByTestId('sens-panel').locator('[data-hint]').first().waitFor();
+    },
+    selector: 'html',
+  },
+  {
+    name: 'settings-mouse',
+    path: '/settings?tab=mouse',
+    ready: async (page) => {
+      await page.getByTestId('mouse-panel').waitFor();
+      await page.getByTestId('mouse-panel').locator('[data-hint]').first().waitFor();
+    },
+    selector: 'html',
+  },
+  {
+    name: 'settings-crosshair',
+    path: '/settings?tab=crosshair',
+    ready: async (page) => {
+      await page.getByTestId('crosshair-panel').waitFor();
+      await page.getByTestId('crosshair-panel').locator('[data-hint]').first().waitFor();
+    },
+    selector: 'html',
+  },
+  {
+    name: 'settings-display',
+    path: '/settings?tab=display',
+    ready: async (page) => {
+      await page.getByTestId('display-panel').waitFor();
+      await page.getByTestId('display-panel').locator('[data-hint]').first().waitFor();
+    },
+    selector: 'html',
+  },
+  {
+    name: 'settings-sound',
+    path: '/settings?tab=sound',
+    ready: async (page) => {
+      await page.getByTestId('sound-panel').waitFor();
+      await page.getByTestId('sound-panel').locator('[data-hint]').first().waitFor();
+    },
+    selector: 'html',
+  },
+  {
     // last: it plays under the first shot start
     name: 'playlist-result',
     path: '/',

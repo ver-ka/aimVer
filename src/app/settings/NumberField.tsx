@@ -2,6 +2,8 @@
 
 import { useState } from 'react';
 import { DASH } from '../components/dash';
+import type { SettingId } from './labels';
+import { Setting } from './Setting';
 
 /**
  * Text input for a number. Valid input is committed as it is typed; invalid input is not,
@@ -9,6 +11,8 @@ import { DASH } from '../components/dash';
  */
 export function NumberField({
   label,
+  setting,
+  className,
   ariaLabel,
   testId,
   value,
@@ -20,6 +24,9 @@ export function NumberField({
   max,
 }: {
   label?: string;
+  /** The row's hint (with `label`). */
+  setting?: SettingId;
+  className?: string;
   /** The range the field takes, as the input's min and max attributes. */
   min?: number;
   max?: number;
@@ -51,8 +58,8 @@ export function NumberField({
           if (n !== null) onCommit(n);
         }}
         onBlur={() => setText(null)}
-        aria-label={label === undefined ? (ariaLabel ?? testId) : undefined}
+        aria-label={label ?? ariaLabel ?? testId}
       />
   );
-  return label === undefined ? input : <label className="field">{label}{input}</label>;
+  return label === undefined || setting === undefined ? input : <Setting id={setting} name={label} as="label" className={className}>{input}</Setting>;
 }

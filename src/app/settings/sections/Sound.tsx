@@ -3,7 +3,11 @@
 import { useEffect, useRef } from 'react';
 import { createSfx, type Sfx, type SfxName } from '../../../audio/sfx';
 import { HIT_SOUNDS, type HitSound, type Settings } from '../../../store';
+import { Button } from '../../components/Button';
+import { PlayIcon } from '../../components/icons';
 import { getSettings, updateSettings } from '../../components/useSettings';
+import { HIT_SOUND_LABEL, SFX_LABEL } from '../labels';
+import { Setting } from '../Setting';
 import { setVolume } from '../logic';
 
 const NAMES: readonly SfxName[] = ['hit', 'move', 'confirm', 'back'];
@@ -61,8 +65,7 @@ export function SoundSection({ s }: { s: Settings }) {
 
   return (
     <div className="panel" data-testid="sound-panel">
-      <label className="field">
-        volume
+      <Setting id="volume" name="Volume" as="label">
         <input
           type="range"
           min={0}
@@ -77,12 +80,11 @@ export function SoundSection({ s }: { s: Settings }) {
             updateSettings((cur) => setVolume(cur, volume));
           }}
         />
-      </label>
-      <div className="field">
-        mute
+      </Setting>
+      <Setting id="mute" name="Mute" as="label">
         <input
           type="checkbox"
-          aria-label="mute"
+          aria-label="Mute"
           data-testid="mute"
           checked={s.sound.muted}
           onChange={(e) => {
@@ -90,10 +92,9 @@ export function SoundSection({ s }: { s: Settings }) {
             updateSettings((cur) => ({ ...cur, sound: { ...cur.sound, muted: e.target.checked } }));
           }}
         />
-      </div>
-      <div className="field">
-        hit
-        <div className="seg" role="group" aria-label="hit" data-testid="hit">
+      </Setting>
+      <Setting id="hitSound" name="Hit sound">
+        <div className="seg" role="group" aria-label="Hit sound" data-testid="hit">
           {HIT_SOUNDS.map((h) => (
             <button
               key={h}
@@ -102,21 +103,20 @@ export function SoundSection({ s }: { s: Settings }) {
               data-testid={`hit-${h}`}
               onClick={() => choose(h)}
             >
-              {h}
+              {HIT_SOUND_LABEL[h]}
             </button>
           ))}
         </div>
-      </div>
-      <div className="field">
-        preview
+      </Setting>
+      <Setting id="soundPreview" name="Preview">
         <div className="btns">
           {NAMES.map((n) => (
-            <button key={n} type="button" className="btn" data-testid={`sound-${n}`} onClick={() => void preview(n)}>
-              {n}
-            </button>
+            <Button key={n} icon={<PlayIcon size={14} />} data-testid={`sound-${n}`} onClick={() => void preview(n)}>
+              {SFX_LABEL[n]}
+            </Button>
           ))}
         </div>
-      </div>
+      </Setting>
     </div>
   );
 }

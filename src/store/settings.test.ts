@@ -31,7 +31,7 @@ describe('settings', () => {
     expect(DEFAULT_SETTINGS.cm360).toBe(34);
     expect(DEFAULT_SETTINGS.fov).toBe(103);
     expect(DEFAULT_SETTINGS.mice).toHaveLength(1);
-    expect(DEFAULT_SETTINGS.mice[0]).toMatchObject({ name: 'mouse', dpi: 800 });
+    expect(DEFAULT_SETTINGS.mice[0]).toMatchObject({ name: 'Mouse', dpi: 800 });
     expect(DEFAULT_SETTINGS.crosshair.color).toBe('#98c379');
     expect(DEFAULT_SETTINGS.sound).toEqual({ volume: 0.6, muted: false, hit: 'thock' });
     expect(DEFAULT_SETTINGS.durationMs).toBe(30000);
