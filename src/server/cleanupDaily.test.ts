@@ -37,10 +37,14 @@ describe('runDailyCleanup', () => {
     deps = depsOver(fakeStore());
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     const res = await runDailyCleanup();
-    const counts = { removed: 0, failed: 0, banners: { removed: 0, failed: 0 }, avatars: { removed: 0, failed: 0 }, submissions: 0, badges: { awarded: 0, swept: 0, done: true } };
+    const counts = { removed: 0, failed: 0, banners: { removed: 0, failed: 0 }, avatars: { removed: 0, failed: 0 }, submissions: 0, badges: { awarded: 0, swept: 0, done: true, last: null } };
     expect([res.status, await res.json()]).toEqual([200, counts]);
-    expect(log).toHaveBeenCalledTimes(1);
-    expect(log).toHaveBeenCalledWith('cleanup-logs', JSON.stringify(counts));
+    // The earlier stages' counts first, so a host kill during badges keeps them, then all of them.
+    const earlier = { removed: 0, failed: 0, banners: counts.banners, avatars: counts.avatars, submissions: 0 };
+    expect(log.mock.calls).toEqual([
+      ['cleanup-logs', JSON.stringify(earlier)],
+      ['cleanup-logs', JSON.stringify(counts)],
+    ]);
   });
 
   it('a stage that throws is reported and logged, the stages after it still run, and the answer is 200', async () => {
@@ -75,7 +79,23 @@ describe('runDailyCleanup badges stage', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const ranks = vi.spyOn(store, 'awardRanks');
     const res = await runDailyCleanup();
-    expect((await res.json()).badges).toEqual({ awarded: 0, swept: 0, done: true });
+    expect((await res.json()).badges).toEqual({ awarded: 0, swept: 0, done: true, last: null });
     expect(ranks).toHaveBeenCalledWith(NOW);
+  });
+});
+
+describe('runDailyCleanup logging', () => {
+  it('logs the earlier stages before the badges stage starts', async () => {
+    state = emptyState();
+    const store = fakeStore();
+    deps = depsOver(store);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    let before: unknown[][] = [];
+    vi.spyOn(store, 'awardRanks').mockImplementation(async () => {
+      before = log.mock.calls.map((c) => [...c]);
+      return 0;
+    });
+    await runDailyCleanup();
+    expect(before).toEqual([['cleanup-logs', JSON.stringify({ removed: 0, failed: 0, banners: { removed: 0, failed: 0 }, avatars: { removed: 0, failed: 0 }, submissions: 0 })]]);
   });
 });
