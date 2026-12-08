@@ -1,0 +1,31 @@
+// The daily cleanup, shared by the Netlify scheduled function (netlify/functions/cleanup-logs.mts) and
+// the Vercel cron route (src/app/api/cron/cleanup/route.ts). Logs first, then the custom banners, the
+// custom avatars, then old submissions, within the same budget. Each stage runs on its own: one that
+// throws is reported as `error` (and logged) and the next still runs. The counts are answered and
+// logged too, since neither host uses what it is answered.
+
+import { cleanupAvatars, cleanupBanners, cleanupLogs, cleanupSubmissions } from './cleanup';
+import { serverDeps } from './env';
+
+/** A stage's answer, or `error` when it threw (logged). */
+async function stage<T>(name: string, run: () => Promise<T>): Promise<T | 'error'> {
+  try {
+    return await run();
+  } catch (e) {
+    console.error('cleanup-logs', name, e instanceof Error ? e.message : String(e));
+    return 'error';
+  }
+}
+
+export async function runDailyCleanup(): Promise<Response> {
+  const deps = await serverDeps();
+  if (deps === null) return Response.json({ error: 'unconfigured' }, { status: 503 });
+  const startedAt = deps.now();
+  const logs = await stage('logs', () => cleanupLogs(deps));
+  const banners = await stage('banners', () => cleanupBanners(deps, startedAt));
+  const avatars = await stage('avatars', () => cleanupAvatars(deps, startedAt));
+  const submissions = await stage('submissions', () => cleanupSubmissions(deps, startedAt));
+  const counts = { ...(logs === 'error' ? { logs } : logs), banners, avatars, submissions };
+  console.log('cleanup-logs', JSON.stringify(counts));
+  return Response.json(counts);
+}

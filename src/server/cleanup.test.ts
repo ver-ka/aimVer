@@ -506,8 +506,8 @@ describe('cleanupSubmissions', () => {
   });
 });
 
-describe('the scheduled function', () => {
-  it('answers 503 without the server keys, and the counts with them', async () => {
+describe('the Netlify scheduled function', () => {
+  it('returns the shared daily cleanup body and keeps its @daily schedule', async () => {
     const { default: scheduled, config } = await import('../../netlify/functions/cleanup-logs.mjs');
     expect(config).toEqual({ schedule: '@daily' });
     deps = null;
@@ -520,27 +520,7 @@ describe('the scheduled function', () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     const on = await scheduled();
     expect([on.status, await on.json()]).toEqual([200, { removed: 1, failed: 0, banners: { removed: 0, failed: 0 }, avatars: { removed: 0, failed: 0 }, submissions: 0 }]);
-    expect(log).toHaveBeenCalledWith('cleanup-logs', '{"removed":1,"failed":0,"banners":{"removed":0,"failed":0},"avatars":{"removed":0,"failed":0},"submissions":0}');
     log.mockRestore();
     expect(stored(stale)).toBe(false);
-  });
-
-  it('a stage that throws is reported and logged, and the stages after it still run', async () => {
-    const { default: scheduled } = await import('../../netlify/functions/cleanup-logs.mjs');
-    const store = fakeStore();
-    vi.spyOn(store, 'staleLogs').mockRejectedValue(new Error('down'));
-    vi.spyOn(store, 'hiddenBanners').mockRejectedValue(new Error('down'));
-    vi.spyOn(store, 'hiddenAvatars').mockRejectedValue(new Error('down'));
-    const prune = vi.spyOn(store, 'pruneSubmissions');
-    deps = depsOver(store, NOW);
-    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
-    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const res = await scheduled();
-    expect(await res.json()).toEqual({ logs: 'error', banners: 'error', avatars: 'error', submissions: 0 });
-    expect(prune).toHaveBeenCalled();
-    expect(err).toHaveBeenCalledWith('cleanup-logs', 'logs', 'down');
-    expect(err).toHaveBeenCalledWith('cleanup-logs', 'avatars', 'down');
-    log.mockRestore();
-    err.mockRestore();
   });
 });

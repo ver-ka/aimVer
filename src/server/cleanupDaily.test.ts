@@ -1,0 +1,64 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { FakeServerStore } from '../account/fake/server';
+import { emptyState, type FakeState } from '../account/fake/state';
+import type { ServerDeps } from './store';
+
+let deps: ServerDeps | null = null;
+vi.mock('./env', async (load) => ({ ...(await load<typeof import('./env')>()), serverDeps: async () => deps }));
+const { runDailyCleanup } = await import('./cleanupDaily');
+
+const NOW = Date.parse('2026-12-02T12:00:00.000Z');
+let state: FakeState = emptyState();
+
+const fakeStore = () =>
+  new FakeServerStore(
+    () => state,
+    (s) => void (state = s),
+  );
+
+function depsOver(store: FakeServerStore): ServerDeps {
+  return { store, key: {} as CryptoKey, now: () => NOW, seed: () => 1, uuid: () => crypto.randomUUID() };
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  deps = null;
+});
+
+describe('runDailyCleanup', () => {
+  it('answers 503 unconfigured without the server keys', async () => {
+    deps = null;
+    const res = await runDailyCleanup();
+    expect([res.status, await res.json()]).toEqual([503, { error: 'unconfigured' }]);
+  });
+
+  it('answers the counts and logs one cleanup-logs line when configured', async () => {
+    state = emptyState();
+    deps = depsOver(fakeStore());
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const res = await runDailyCleanup();
+    const counts = { removed: 0, failed: 0, banners: { removed: 0, failed: 0 }, avatars: { removed: 0, failed: 0 }, submissions: 0 };
+    expect([res.status, await res.json()]).toEqual([200, counts]);
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledWith('cleanup-logs', JSON.stringify(counts));
+  });
+
+  it('a stage that throws is reported and logged, the stages after it still run, and the answer is 200', async () => {
+    state = emptyState();
+    const store = fakeStore();
+    vi.spyOn(store, 'staleLogs').mockRejectedValue(new Error('down'));
+    vi.spyOn(store, 'hiddenBanners').mockRejectedValue(new Error('down'));
+    vi.spyOn(store, 'hiddenAvatars').mockRejectedValue(new Error('down'));
+    const prune = vi.spyOn(store, 'pruneSubmissions');
+    deps = depsOver(store);
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await runDailyCleanup();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ logs: 'error', banners: 'error', avatars: 'error', submissions: 0 });
+    expect(prune).toHaveBeenCalled();
+    expect(err).toHaveBeenCalledWith('cleanup-logs', 'logs', 'down');
+    expect(err).toHaveBeenCalledWith('cleanup-logs', 'banners', 'down');
+    expect(err).toHaveBeenCalledWith('cleanup-logs', 'avatars', 'down');
+  });
+});

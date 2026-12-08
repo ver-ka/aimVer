@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { hostName } from '../../server/site';
+import { hostingSentence } from './hosting';
 
 // The privacy page: the one page with full sentences (owner's ruling, 2026-12-05). A server page with
 // no data reads, so it renders statically and with no Supabase configuration. Every claim here is
@@ -93,7 +95,7 @@ export default function PrivacyPage() {
       <section>
         <h2>hosting</h2>
         <p>
-          aimVer runs on Netlify (the site) and Supabase (database, sign-in and file storage). They process your requests and may keep
+          {hostingSentence(hostName())} They process your requests and may keep
           standard request logs, such as IP addresses, under their own policies. When a profile shows an avatar, your browser loads it
           from aimVer&apos;s storage at Supabase. To make the copy, your browser downloads your provider&apos;s picture once from your
           provider&apos;s image host.

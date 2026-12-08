@@ -19,3 +19,6 @@ next-env.d.ts
 
 # the framerate probe's results (npm run probe)
 perf/results/
+
+# vercel (the CLI's link folder)
+.vercel
