@@ -361,7 +361,7 @@ export function TurnHud({ turned, hidden, actions, cm360 }: { turned: RefObject<
             <b style={actionKey}>enter</b> {TURN_ANSWERS.matches}
           </span>
           <span>
-            <b style={actionKey}>n</b> {TURN_ANSWERS.differs}
+            <b style={actionKey}>N</b> {TURN_ANSWERS.differs}
           </span>
         </div>
       )}

@@ -435,7 +435,7 @@ test.describe('signed in', () => {
 
     test('S opens the menu on the play result, and the keys line says so', async ({ page }) => {
       await playShared(page);
-      await expect(page.locator('.keys')).toContainText('s share');
+      await expect(page.locator('.keys')).toContainText('S share');
       await page.keyboard.press('KeyS');
       await expect(page.getByRole('menu')).toBeVisible();
       await expect(page.getByTestId('share-x')).toBeFocused();

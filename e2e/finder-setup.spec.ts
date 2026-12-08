@@ -88,7 +88,7 @@ test('the turn check opens on a first session in place of the warm-up: no target
   expect(await under()).toBeGreaterThan(0);
   // the site footer (its palette button) is not drawn over the arena
   await expect(page.getByTestId('footer')).toBeHidden();
-  await expect(page.getByTestId('finder-check-actions').locator(':scope > span')).toHaveText(['enter it matches', 'n it does not']);
+  await expect(page.getByTestId('finder-check-actions').locator(':scope > span')).toHaveText(['enter it matches', 'N it does not']);
   expect(await page.evaluate(() => window.__aimverArena!.drawn.visibleTargets)).toBe(0);
   // the action keys are drawn as caps
   await noSentences(page, 'finder-check', [], STRICT);

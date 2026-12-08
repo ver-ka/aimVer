@@ -995,14 +995,14 @@ test('the keys line: key caps in bold, the words in lowercase', async ({ page })
   await page.goto(URL);
   await expect(page.getByText(CLICK_TO_START)).toBeVisible();
   const keys = page.locator('.keys');
-  await expect(keys).toHaveText(/^r restart\s+f fullscreen\s+esc home$/);
-  await expect(keys.locator('b')).toHaveText(['r', 'f', 'esc']);
+  await expect(keys).toHaveText(/^R restart\s+F fullscreen\s+esc home$/);
+  await expect(keys.locator('b')).toHaveText(['R', 'F', 'esc']);
   await page.getByTestId('overlay').click();
   await pastLockGuard(page);
-  await expect(keys).toHaveText(/^r restart\s+f fullscreen\s+esc exit$/);
+  await expect(keys).toHaveText(/^R restart\s+F fullscreen\s+esc exit$/);
   await firstShot(page);
   await expect(page.getByTestId('result')).toBeVisible({ timeout: MS + 5000 });
-  await expect(keys).toHaveText(/^r restart\s+f fullscreen\s+esc home$/);
+  await expect(keys).toHaveText(/^R restart\s+F fullscreen\s+esc home$/);
 });
 
 // The overlay's text over the stage's own ground, the arena hidden: it must read in every page theme.

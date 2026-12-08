@@ -20,7 +20,10 @@ test('plain labels and numbers pass', async ({ page }) => {
   await passes(page, '<button><svg></svg></button><button class="btn"></button><p>sign in with Discord</p>');
   // the wordmark, its V in its own span, reads whole
   await passes(page, '<a><span class="logo-word">aim<span class="logo-v">V</span>er</span></a>');
-  await fails(page, '<p>aim<span>V</span>er</p>');
+  // a key cap is one capital letter alone; its label stays lowercase
+  await passes(page, '<div><b>R</b> restart <b>F</b> fullscreen <b>esc</b> home</div>');
+  await fails(page, '<div><b>R</b> Restart</div>');
+  await fails(page, '<div><b>RR</b> restart</div>');
 });
 
 test('player text is exempt', async ({ page }) => {

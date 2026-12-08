@@ -100,15 +100,15 @@ export function Stage({
       >
         {rKey !== null && (
           <>
-            <b style={keyStyle}>r</b> {rKey} &nbsp;{' '}
+            <b style={keyStyle}>R</b> {rKey} &nbsp;{' '}
           </>
         )}
         {sKey !== null && (
           <>
-            <b style={keyStyle}>s</b> {sKey} &nbsp;{' '}
+            <b style={keyStyle}>S</b> {sKey} &nbsp;{' '}
           </>
         )}
-        <b style={keyStyle}>f</b> fullscreen
+        <b style={keyStyle}>F</b> fullscreen
         {escKey !== null && (
           <>
             {' '}

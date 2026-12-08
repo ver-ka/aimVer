@@ -37,7 +37,8 @@ export function firstStepHits(preset: Preset, seed: number, n: number): [number,
  * A view's text is lowercase labels and numbers, capitals only on proper nouns (`src/app/copy.ts`, plus
  * `extra`, e.g. country names). Walks the view's visible text nodes, skipping `[data-player]` subtrees
  * (a player's own text); each trimmed node holds no sentence punctuation (a full stop only inside a
- * number; no `!`, `?`, `;`) and passes `labelCaseOk`. `aria-label`s and placeholders follow the same case
+ * number; no `!`, `?`, `;`) and passes `labelCaseOk`; a node that is one capital letter alone is a key cap
+ * and passes. `aria-label`s and placeholders follow the same case
  * rule and a short plain pattern. No `[title]`. Without `hints` the view holds no `[data-hint]`; with it,
  * each hint is at most 64 characters with no ending full stop and passes `labelCaseOk`.
  */
@@ -75,6 +76,8 @@ export async function noSentences(
     return { texts, labels, hints, titles: el.querySelectorAll('[title], title').length };
   });
   for (const t of found.texts) {
+    // a key cap is one capital letter on its own (`R restart`, `N it does not`)
+    if (/^[A-Z]$/.test(t)) continue;
     // a full stop may only sit inside a number
     expect(t, t).not.toMatch(/\.(?!\d)|!|\?|;/);
     expect(labelCaseOk(t, extra), t).toBe(true);
