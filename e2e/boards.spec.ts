@@ -449,6 +449,67 @@ test.describe('boards', () => {
     await expect(rows(page).first()).toBeVisible();
   });
 
+  test('a failed first read retries on its own, without the button', async ({ page }) => {
+    await useFake(page, { ...fixtureState(FIXTURE_NOW), offline: true });
+    await open(page, '/leaderboards/gridshot/30');
+    await expect(page.getByTestId('lb-failed')).toHaveText('offlineretry');
+    await page.evaluate(() => window.__aimverFake!.set({ offline: false }));
+    await expect(rows(page)).toHaveCount(100, { timeout: 10_000 });
+  });
+
+  test('an open board re-reads in place: every minute while visible, on return when stale, never while hidden', async ({ page }) => {
+    const state = fixtureState(FIXTURE_NOW);
+    const top = standings(state, grid30)[0];
+    await useFake(page, state);
+    await page.clock.install({ time: FIXTURE_NOW });
+    await page.goto('/leaderboards/gridshot/30');
+    await expect(rows(page)).toHaveCount(100);
+    const first = rows(page).first();
+    await expect(first).toContainText(handleOf(state, top.userId));
+    // The top player's handle changes on the server.
+    const rename = (to: string, id: string) =>
+      page.evaluate(
+        ([to, id]) => {
+          const f = window.__aimverFake!;
+          f.set({ profiles: f.get().profiles.map((p) => (p.id === id ? { ...p, handle: to } : p)) });
+        },
+        [to, id] as const,
+      );
+    const setVisible = (v: 'visible' | 'hidden') =>
+      page.evaluate((v) => {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v });
+        document.dispatchEvent(new Event('visibilitychange'));
+      }, v);
+
+    await rename('renamed1', top.userId);
+    await page.clock.runFor(30_000);
+    await expect(first).not.toContainText('renamed1');
+    await page.clock.runFor(31_000);
+    await expect(first).toContainText('renamed1');
+    await expect(rows(page)).toHaveCount(100);
+
+    // Hidden: the timer reads nothing.
+    await setVisible('hidden');
+    await rename('renamed2', top.userId);
+    await page.clock.runFor(130_000);
+    await expect(first).toContainText('renamed1');
+    // Back, and older than 15 s: read at once.
+    await setVisible('visible');
+    await expect(first).toContainText('renamed2');
+  });
+
+  test('a failed re-read keeps the rows shown', async ({ page }) => {
+    await useFake(page, fixtureState(FIXTURE_NOW));
+    await page.clock.install({ time: FIXTURE_NOW });
+    await page.goto('/leaderboards/gridshot/30');
+    await expect(rows(page)).toHaveCount(100);
+    await page.evaluate(() => window.__aimverFake!.set({ failing: ['board'] }));
+    await page.clock.runFor(61_000);
+    await page.clock.runFor(25_000);
+    await expect(rows(page)).toHaveCount(100);
+    await expect(page.getByTestId('lb-failed')).toHaveCount(0);
+  });
+
   test('the own row read fails alone', async ({ page }) => {
     const state = fixtureState(FIXTURE_NOW);
     const own = standings(state, grid30)[104];
