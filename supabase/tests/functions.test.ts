@@ -58,11 +58,17 @@ const SERVICE_CALLS = [
   [`select * from public.hidden_avatar_owners(10)`],
   [`select * from public.client_footprints(10)`],
   [`select public.keep_ban($1)`, 'uid'],
+  [`select public.award_badges($1, null, null)`, 'uid'],
+  [`select public.award_ranks(now())`],
+  [`select public.award_sweep(null, 10)`],
 ] as const;
 /** Functions nobody calls through the API: the trigger functions (the service role keeps Supabase's default grant on them) and the internal ones. */
 const TRIGGER_FUNCTIONS = ['docs_keep_newest()', 'docs_quota()', 'profiles_handle()', 'runs_quota()', 'stamp_updated_at()'];
 const INTERNAL_FUNCTIONS = [
   'avatar_shown(uuid,text)',
+  'badge_grant(uuid,text,uuid,text,integer)',
+  'badge_list()',
+  'badges_due(uuid)',
   'banner_shown(uuid,text,boolean)',
   'banners()',
   'board_ranked(text,integer,timestamp with time zone)',
@@ -78,6 +84,9 @@ const INTERNAL_FUNCTIONS = [
 ];
 const SERVICE_FUNCTIONS = [
   'avatar_claim(uuid,boolean)',
+  'award_badges(uuid,uuid,integer)',
+  'award_ranks(timestamp with time zone)',
+  'award_sweep(uuid,integer)',
   'banner_claim(uuid,boolean)',
   'best_score(uuid,text,integer,timestamp with time zone)',
   'clear_log_paths(jsonb)',
@@ -643,7 +652,7 @@ describe('functions', () => {
   it('anon can read the public functions and no table', async () => {
     const uid = await db.addUser();
     for (const [text, arg] of PUBLIC_CALLS) await as(ANON, text, arg ? [uid] : []);
-    for (const t of ['profiles', 'runs', 'docs', 'submissions', 'reserved_handles', 'ticket_reuses', 'ticket_mints']) {
+    for (const t of ['profiles', 'runs', 'docs', 'submissions', 'reserved_handles', 'ticket_reuses', 'ticket_mints', 'badges', 'badge_runs']) {
       await expect(as(ANON, `select * from public.${t}`)).rejects.toThrow(DENIED);
     }
   });

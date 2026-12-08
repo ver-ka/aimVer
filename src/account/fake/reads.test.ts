@@ -84,7 +84,7 @@ describe('fixture world', () => {
     expect(later.runs.map(strip)).toEqual(state.runs.map(strip));
   });
 
-  it('has 120 players, UUID ids, handles and countries, no avatars, about 1500 runs and no session', () => {
+  it('has 120 players, UUID ids, handles and countries, no avatars, about 1600 runs and no session', () => {
     const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
     expect(state.profiles).toHaveLength(120);
     expect(new Set(state.profiles.map((p) => p.handle)).size).toBe(120);
