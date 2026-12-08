@@ -60,11 +60,12 @@ async function load(user: string, id: string): Promise<View> {
   if (run === null || !isBoard(run.summary)) return { state: 'missing' };
   // The player's avatar and country come with the run (public_run); only the rank is read besides.
   const bests = await safe(() => backend.bests(user));
+  // The bests could not be read: counted, its place unknown (`ranked`).
   let rank: RunStatus = { state: 'verified', rank: null, total: null };
   if (bests.ok) {
     // A run that is not the player's best on its board holds no place there: `-`.
     const row = bests.data.find((b) => b.runId === id && b.board.drill === run.summary.drill && b.board.durationMs === run.summary.durationMs);
-    rank = { state: 'verified', rank: row?.rank ?? null, total: row?.total ?? null };
+    rank = row ? { state: 'verified', rank: row.rank, total: row.total } : { state: 'verified', rank: null, total: null, placed: false };
   }
   return { state: 'ok', backend, run, avatarUrl: run.avatarUrl, country: run.country, rank };
 }

@@ -19,7 +19,7 @@ import { Stage, StartOverlay } from '../ui';
 import { getSettings } from '../../components/useSettings';
 import type { Ticket } from '../../../account/backend';
 import { isBoard, type Board } from '../../../account/boards';
-import { emitLocal, onLocal, onRunStatus, setRunStatus, type RunStatus } from '../../../sync/hooks';
+import { emitLocal, onLocal, onRunStatus, setRunStatus, setSyncTimingLog, type RunStatus } from '../../../sync/hooks';
 import { keepTopped, rankable, startTicket, ticketFor, topUpTickets } from '../../../sync/play';
 
 interface ResultView {
@@ -274,6 +274,11 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
 
   const startNow = useCallback(() => void start(), [start]);
   const debug = usePlayKeys(view, engineRef, lastAbortAtRef, startNow, restart);
+  // The debug overlay also logs each ranked submission's timing (sync/send.ts), off again when it closes.
+  useEffect(() => {
+    setSyncTimingLog(debug);
+    return () => setSyncTimingLog(false);
+  }, [debug]);
 
   const readDebug = useCallback((out: DebugReadout) => debugStats(engineRef.current, out), [engineRef]);
 

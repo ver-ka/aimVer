@@ -30,7 +30,7 @@ import {
 } from '../store';
 import { getMeta, getStatus, setMeta } from './db';
 import { SETTINGS_CHANGED_AT, SyncEngine, syncUserOf } from './engine';
-import { onLocal, onRunStatus, type RunStatus } from './hooks';
+import { onLocal, onRunStatus, setRunActive, type RunStatus } from './hooks';
 import { SyncQueue } from './queue';
 import { SUBMIT_GIVE_UP_MS } from './send';
 import { QUOTA_DOC_MS } from './meta';
@@ -74,10 +74,29 @@ vi.mock('../app/custom/components/usePresets', async (importOriginal) => {
 
 /** Turned on by a test: gzip answers more than a submission may carry. */
 const oversize = vi.hoisted(() => ({ on: false }));
+/** Set by a test: runs once the body is compressed, or while the log is encoded (a run starting then). */
+const hook = vi.hoisted(() => ({ afterGzip: null as null | (() => void), duringEncode: null as null | (() => void) }));
 vi.mock('../account/gzip', async (importOriginal) => {
   const real = await importOriginal<typeof import('../account/gzip')>();
   const { MAX_SUBMIT_BYTES: max } = await import('../account/wire');
-  return { ...real, gzip: async (b: Uint8Array) => (oversize.on ? new Uint8Array(max + 1) : real.gzip(b)) };
+  return {
+    ...real,
+    gzip: async (b: Uint8Array) => {
+      const out = oversize.on ? new Uint8Array(max + 1) : await real.gzip(b);
+      hook.afterGzip?.();
+      return out;
+    },
+  };
+});
+vi.mock('../account/wire', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../account/wire')>();
+  return {
+    ...real,
+    encodeLog: (...a: Parameters<typeof real.encodeLog>) => {
+      hook.duringEncode?.();
+      return real.encodeLog(...a);
+    },
+  };
 });
 
 const BOARD = { drill: 'gridshot', durationMs: 15000 } as const;
@@ -1595,5 +1614,178 @@ describe('sync engine: performance settings stay on the device', () => {
     expect(Object.keys(sent)).not.toContain('performance');
     expect(Object.keys(sent.display)).toEqual(['colourBlind', 'target', 'map']);
     expect(JSON.stringify(sent)).not.toMatch(/performance|renderScale|antialias|fpsCounter|lowLatency|desynchronized/);
+  });
+});
+
+describe('sync engine: the send queue and a live run', () => {
+  afterEach(() => {
+    setRunActive(false);
+    hook.afterGzip = null;
+    hook.duringEncode = null;
+  });
+
+  /** An engine whose timers are kept, to fire by hand. */
+  function timedEngine(backend: Backend = fake) {
+    const timers: { ms: number; cb: () => void; live: boolean }[] = [];
+    const engine = new SyncEngine({
+      backend,
+      now: () => clock.now,
+      later: (ms, cb) => {
+        const t = { ms, cb, live: true };
+        timers.push(t);
+        return () => void (t.live = false);
+      },
+      rand: () => 0.5,
+    });
+    return { engine, live: () => timers.filter((t) => t.live) };
+  }
+
+  /** As the page does: the hook and the engine's pause together. */
+  const runLive = (engine: SyncEngine, on: boolean) => {
+    setRunActive(on);
+    engine.setPaused(on);
+  };
+
+  it('a run that starts after the body is compressed does not stop the request', async () => {
+    const uid = await player('discord', 'player');
+    const engine = engineOn();
+    engine.setUser(uid);
+    await engine.sync();
+    const { summary, ticket } = await rankedRun();
+    fake.control.advance(20000);
+    const seen: RunStatus[] = [];
+    onRunStatus(summary.id, (s) => seen.push(s));
+    hook.afterGzip = () => {
+      hook.afterGzip = null;
+      runLive(engine, true);
+    };
+    await engine.local({ kind: 'run', summary, ticket });
+    expect(fake.control.get().submissions).toHaveLength(1);
+    expect(seen).toEqual([{ state: 'verified', rank: 1, total: 1, newBest: true }]);
+    expect(await pending(uid)).toBe(0);
+  });
+
+  it('a run that starts before the body is compressed holds it, `waiting`, until the run ends', async () => {
+    const uid = await player('discord', 'player');
+    const engine = engineOn();
+    engine.setUser(uid);
+    await engine.sync();
+    const { summary, ticket } = await rankedRun();
+    fake.control.advance(20000);
+    const seen: RunStatus[] = [];
+    onRunStatus(summary.id, (s) => seen.push(s));
+    hook.duringEncode = () => {
+      hook.duringEncode = null;
+      runLive(engine, true);
+    };
+    await engine.local({ kind: 'run', summary, ticket });
+    expect(fake.control.get().submissions).toHaveLength(0);
+    expect(await pending(uid)).toBe(1);
+    expect(seen).toEqual([{ state: 'waiting' }]);
+    clock.now += 3000;
+    runLive(engine, false);
+    await engine.sync();
+    expect(fake.control.get().submissions).toHaveLength(1);
+    expect(seen).toEqual([{ state: 'waiting' }, { state: 'queued' }, { state: 'verified', rank: 1, total: 1, newBest: true }]);
+  });
+
+  it('a run already live when the run is queued: `waiting`, and sent once it ends', async () => {
+    const uid = await player('discord', 'player');
+    const engine = engineOn();
+    engine.setUser(uid);
+    await engine.sync();
+    const { summary, ticket } = await rankedRun();
+    fake.control.advance(20000);
+    const seen: RunStatus[] = [];
+    onRunStatus(summary.id, (s) => seen.push(s));
+    runLive(engine, true);
+    await engine.local({ kind: 'run', summary, ticket });
+    expect(seen).toEqual([{ state: 'waiting' }]);
+    runLive(engine, false);
+    await engine.sync();
+    expect(seen.at(-1)).toEqual({ state: 'verified', rank: 1, total: 1, newBest: true });
+  });
+
+  it('offline: `waiting`; back online it is sent', async () => {
+    const uid = await player('discord', 'player');
+    const engine = engineOn();
+    engine.setUser(uid);
+    await engine.sync();
+    const { summary, ticket } = await rankedRun();
+    fake.control.advance(20000);
+    fake.control.set({ offline: true });
+    const seen: RunStatus[] = [];
+    onRunStatus(summary.id, (s) => seen.push(s));
+    await engine.local({ kind: 'run', summary, ticket });
+    expect(seen).toEqual([{ state: 'waiting' }]);
+    fake.control.set({ offline: false });
+    clock.now += 3000;
+    await engine.sync();
+    expect(seen).toEqual([{ state: 'waiting' }, { state: 'queued' }, { state: 'verified', rank: 1, total: 1, newBest: true }]);
+  });
+
+  it('a request in flight survives a run that starts and ends before it answers; its answer is followed up at once', async () => {
+    const uid = await player('discord', 'player');
+    const b = Object.create(fake) as FakeBackend;
+    let answer: (r: Awaited<ReturnType<Backend['submit']>>) => void = () => undefined;
+    let calls = 0;
+    b.submit = (...args) => {
+      calls++;
+      return calls === 1 ? new Promise((r) => (answer = r)) : fake.submit(...args);
+    };
+    const { engine, live } = timedEngine(b);
+    engine.setUser(uid);
+    await engine.sync();
+    const first = await rankedRun();
+    fake.control.advance(20000);
+    const seen: RunStatus[] = [];
+    onRunStatus(first.summary.id, (s) => seen.push(s));
+    const sent = engine.local({ kind: 'run', ...first });
+    await vi.waitFor(() => expect(calls).toBe(1));
+    // A short run (started and given up) while the request is out.
+    runLive(engine, true);
+    runLive(engine, false);
+    // The engine's sync after the run has reached the queue before the answer comes.
+    await new Promise((r) => setTimeout(r, 100));
+    answer({ ok: false, error: 'too_fast' });
+    await sent;
+    await vi.waitFor(async () => expect(await pending(uid)).toBe(1));
+    // Followed up when the wait ends, not when the lease would have run out.
+    await vi.waitFor(() => expect(live().map((t) => t.ms)).toContain(2000));
+    clock.now += 2000;
+    for (const t of live()) t.cb();
+    await vi.waitFor(() => expect(seen.at(-1)).toEqual({ state: 'verified', rank: 1, total: 1, newBest: true }));
+    expect(calls).toBe(2);
+  });
+
+  it('an answer that comes while a run is live is recorded, and nothing else is sent until the run ends', async () => {
+    const uid = await player('discord', 'player');
+    const b = Object.create(fake) as FakeBackend;
+    let release: () => void = () => undefined;
+    let calls = 0;
+    b.submit = async (...args) => {
+      calls++;
+      if (calls === 1) await new Promise<void>((r) => (release = r));
+      return fake.submit(...args);
+    };
+    const engine = engineOn(b);
+    engine.setUser(uid);
+    await engine.sync();
+    const first = await rankedRun();
+    fake.control.advance(20000);
+    const sent = engine.local({ kind: 'run', ...first });
+    await vi.waitFor(() => expect(calls).toBe(1));
+    runLive(engine, true);
+    // Queued during the run (an older run's job, say): it must wait.
+    const s = await localRun(3);
+    await engine.local({ kind: 'run', summary: s, ticket: null });
+    release();
+    await sent;
+    expect((await getStatus(first.summary.id))?.status).toEqual({ state: 'verified', rank: 1, total: 1, newBest: true });
+    expect(fakeRuns(uid).map((r) => r.summary.id)).toEqual([first.summary.id]);
+    expect(await pending(uid)).toBe(1);
+    runLive(engine, false);
+    await engine.sync();
+    expect(await pending(uid)).toBe(0);
   });
 });

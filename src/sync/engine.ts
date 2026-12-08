@@ -28,7 +28,7 @@ import type { Backend } from '../account/backend';
 import { loadBackend, sessionMaybeHeld } from '../account/client';
 import { getAccount, getSessionKnown, onAccount, onSessionKnown, type Account } from '../app/components/useAccount';
 import { clearUserData, forgetPulled, getMeta, pulledRows, setMeta, syncDbOpens, syncedTo } from './db';
-import { emitLocal, isRunActive, onLocal, onRunActive, type LocalChange } from './hooks';
+import { emitLocal, isRunActive, onLocal, onRunActive, setRunStatus, type LocalChange } from './hooks';
 import { SETTINGS_CHANGED_AT, SETTINGS_DIRTY, SETTINGS_DOC_ID, finderRemovedKey, isoNow, mergedKey, type SyncCtx } from './meta';
 import { topUpCurrent } from './play';
 import { catchUp, firstSync, laterPull, notePresetEdit, PullFailed, queuePresetChanges, type PullCtx } from './pull';
@@ -67,7 +67,7 @@ export class SyncEngine {
   private lastPull = -Infinity;
   /** The player whose local rows were last caught up on (once per sign-in). */
   private caughtUp: string | null = null;
-  /** A run is live (setRunActive): nothing is sent, pulled or caught up until it ends. */
+  /** A run is live (setRunActive): nothing new is sent, pulled or caught up until it ends (a request already out finishes). */
   private paused = false;
   /** The retry of a failed first sync, once per sign-in: its cancel, or true once used. */
   private retry: (() => void) | true | null = null;
@@ -132,12 +132,16 @@ export class SyncEngine {
     return p;
   }
 
-  /** While a run is live nothing is sent or pulled; when it ends, the engine syncs (a pull only if one is due). */
+  /** While a run is live nothing new is sent or pulled; when it ends, the engine syncs (a pull only if one is due). */
   setPaused(paused: boolean): void {
     if (paused === this.paused) return;
     this.paused = paused;
-    if (paused) this.queue.stop();
-    else void this.sync();
+    // A request already out is not dropped: the queue claims nothing new, and its send finishes.
+    if (paused) this.queue.pause();
+    else {
+      this.queue.resume();
+      void this.sync();
+    }
   }
 
   /** Pulls (when one is due) and sends what is queued, for the signed-in player; never rejects. */
@@ -174,6 +178,9 @@ export class SyncEngine {
       if (uid === null) return;
       await this.queueChange(uid, c);
       if (this.user === uid && !this.paused && !this.dead) await this.queue.drain(uid);
+      // A ranked run not sent now (the next run is live, or its player is not `in`: offline, say)
+      // waits: the result line says so.
+      else if (c.kind === 'run' && c.ticket !== null) setRunStatus(c.summary.id, { state: 'waiting' });
     } catch {
       // Whatever was queued stays queued for the next drain.
     }

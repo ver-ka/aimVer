@@ -12,7 +12,7 @@ import type { RunLog } from '../sim';
 import { loadPresets, loadSettings, readFinderSessions, type PlaylistResult, type RunSummary } from '../store';
 import { LOGS, PLAYLISTS, RUNS, withDb, wrap } from '../store/db';
 import { getMeta, markSynced, setMeta, setStatus, syncedTo } from './db';
-import { isRunActive, setRunStatus, type RunStatus } from './hooks';
+import { isRunActive, runStatusOf, setRunStatus, syncTimingLog, type RunStatus } from './hooks';
 import { docPushable, pushable, timeOf } from './merge';
 import type { Preset } from '../preset';
 import { PRESETS_REMOVED, QUOTA_DOC_MS, SETTINGS_CHANGED_AT, SETTINGS_DIRTY, cardKey, finderRemovedKey, isoNow, presetsPendingKey, quotaKey, withPresets, type SyncCtx } from './meta';
@@ -110,6 +110,12 @@ export function statusOf(r: SubmitResult): RunStatus {
   return r.status === 'held' ? { state: 'held' } : { state: 'unverified' };
 }
 
+/** Held back by a live run: the result line says `waiting` (this page only; nothing is stored). */
+function waiting(runId: string): Sent {
+  setRunStatus(runId, { state: 'waiting' });
+  return 'wait';
+}
+
 async function recordStatus(uid: string, runId: string, s: RunStatus): Promise<void> {
   setRunStatus(runId, s);
   await setStatus(runId, uid, s);
@@ -122,6 +128,15 @@ async function unranked(ctx: SyncCtx, uid: string, runId: string): Promise<Sent>
   return 'done';
 }
 
+/**
+ * In development, or while the play page's debug overlay is open (syncTimingLog): the time from the
+ * run being queued (its end) to the request leaving, and to its answer. Nothing otherwise.
+ */
+function logSubmitTiming(runId: string, queuedAt: number | undefined, sentAt: number, answeredAt: number): void {
+  if (!syncTimingLog() || queuedAt === undefined) return;
+  console.info(`[aimver sync] run ${runId.slice(0, 8)}: sent ${sentAt - queuedAt} ms after the run ended, answered ${answeredAt - queuedAt} ms after (${answeredAt - sentAt} ms in flight)`);
+}
+
 async function sendSubmit(ctx: SyncCtx, uid: string, runId: string, ticket: Ticket, queuedAt: number | undefined): Promise<Sent> {
   const rows = await storedRuns([runId]);
   if (rows === null) return 'retry';
@@ -129,18 +144,24 @@ async function sendSubmit(ctx: SyncCtx, uid: string, runId: string, ticket: Tick
   if (stored === undefined) return 'done';
   const log = await storedLog(runId);
   if (log === undefined) return 'retry';
-  // The encoding and gzip are the heaviest work here: never while a run is live.
+  // The encoding and gzip are the heaviest work here: never started while a run is live.
   await yieldToPage();
-  if (isRunActive()) return 'wait';
+  if (isRunActive()) return waiting(runId);
   const summary = parseRunSummary(stored);
   const bytes = summary && log ? encodeLog(log) : null;
   if (summary === null || bytes === null) return unranked(ctx, uid, runId);
   // A task between the encoding and gzip, so a run that started meanwhile is seen.
   await nextTask();
-  if (isRunActive()) return 'wait';
+  if (isRunActive()) return waiting(runId);
   const gz = await gzip(bytes);
   if (gz.length > MAX_SUBMIT_BYTES) return unranked(ctx, uid, runId);
+  // The body is ready: it goes now, even if the next run has begun (the request costs the page
+  // nothing). The answer is recorded; the queue sends nothing more until the run ends (queue.pause).
+  if (runStatusOf(runId)?.state === 'waiting') setRunStatus(runId, { state: 'queued' });
+  const sentAt = ctx.now();
   const res = await ctx.backend.submit(summary, ticket, gz);
+  logSubmitTiming(runId, queuedAt, sentAt, ctx.now());
+  if (!res.ok && res.error === 'offline') setRunStatus(runId, { state: 'waiting' });
   if (res.ok) {
     await markSynced([runId], uid);
     await recordStatus(uid, runId, statusOf(res.data));

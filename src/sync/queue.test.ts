@@ -442,6 +442,47 @@ describe('sync queue', () => {
     expect(await h.queue.pending(ME)).toBe(1);
   });
 
+  it('a request in flight survives a pause: its answer is recorded, and nothing else goes while paused', async () => {
+    let answerR1: (s: Sent) => void = () => undefined;
+    const h = harness((item) => (item.key === jobKey(ME, run('r1')) ? new Promise<Sent>((r) => (answerR1 = r)) : 'done'));
+    await h.queue.enqueue(ME, run('r1'));
+    await h.queue.enqueue(ME, run('r2'));
+    const pass = h.queue.drain(ME);
+    await vi.waitFor(() => expect(h.sent).toHaveLength(1));
+    h.queue.pause();
+    answerR1('done');
+    await pass;
+    // r1 is done (not sent again later); r2 waits for the run to end, with no drain scheduled.
+    expect(h.keys()).toEqual([jobKey(ME, run('r1'))]);
+    expect(await h.queue.pending(ME)).toBe(1);
+    expect(h.live()).toEqual([]);
+    await h.queue.drain(ME);
+    expect(h.sent).toHaveLength(1);
+    h.queue.resume();
+    await h.queue.drain(ME);
+    expect(h.keys()).toEqual([jobKey(ME, run('r1')), jobKey(ME, run('r2'))]);
+    expect(await h.queue.pending(ME)).toBe(0);
+  });
+
+  it('a pause that ends before the request in flight answers: the pass carries on after it, and schedules its wait', async () => {
+    let answerR1: (s: Sent) => void = () => undefined;
+    const h = harness((item) => (item.key === jobKey(ME, run('r1')) ? new Promise<Sent>((r) => (answerR1 = r)) : 'done'));
+    await h.queue.enqueue(ME, run('r1'));
+    const pass = h.queue.drain(ME);
+    await vi.waitFor(() => expect(h.sent).toHaveLength(1));
+    // A short run: started and ended while r1 is in flight. r2 was queued meanwhile.
+    h.queue.pause();
+    await h.queue.enqueue(ME, run('r2'));
+    h.queue.resume();
+    const joined = h.queue.drain(ME);
+    answerR1('wait');
+    await Promise.all([pass, joined]);
+    expect(h.keys()).toEqual([jobKey(ME, run('r1')), jobKey(ME, run('r2'))]);
+    expect(await h.queue.pending(ME)).toBe(1);
+    // The wait is followed up WAIT_MS on, not when the lease would have run out.
+    expect(h.live()).toEqual([WAIT_MS]);
+  });
+
   it('a database that cannot open loses nothing else', async () => {
     vi.stubGlobal('indexedDB', {
       open: () => {

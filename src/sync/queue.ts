@@ -135,6 +135,8 @@ export class SyncQueue {
   private claims = 0;
   /** Bumped by stop; a pass of an older generation ends after its current send. */
   private generation = 0;
+  /** A run is live (pause): no item is claimed and no drain is scheduled; a send in flight still finishes. */
+  private paused = false;
 
   constructor(private readonly deps: QueueDeps) {}
 
@@ -176,21 +178,24 @@ export class SyncQueue {
       running.again = true;
       return running.done;
     }
+    if (this.paused) return Promise.resolve();
     const generation = this.generation;
     const pass: Pass = { again: true, done: Promise.resolve() };
     this.passes.set(userId, pass);
+    // A paused pass ends after its current send; one resumed before that send answers goes on.
+    const live = () => generation === this.generation && !this.paused;
     pass.done = (async () => {
       try {
-        while (pass.again && generation === this.generation) {
+        while (pass.again && live()) {
           pass.again = false;
-          while (generation === this.generation) {
+          while (live()) {
             const claimed = await this.claimNext(userId);
             if (!claimed) break;
             const outcome = await this.sendLeased(claimed.item);
             await this.finish(claimed.item, claimed.claim, outcome);
           }
         }
-        if (generation === this.generation) await this.schedule(userId);
+        if (live()) await this.schedule(userId);
       } catch {
         // Never thrown to the caller; whatever is left stays queued for the next drain.
       } finally {
@@ -243,6 +248,21 @@ export class SyncQueue {
     this.passes.clear();
     for (const cancel of this.timers.values()) cancel();
     this.timers.clear();
+  }
+
+  /**
+   * While a run is live: no item is claimed and the scheduled drains are cancelled, but a send already
+   * in flight is not abandoned: it finishes and its outcome is written. A drain meanwhile sends nothing.
+   */
+  pause(): void {
+    this.paused = true;
+    for (const cancel of this.timers.values()) cancel();
+    this.timers.clear();
+  }
+
+  /** The run ended: drains go again. A pass still in its send is joined by the next drain, and carries on after it. */
+  resume(): void {
+    this.paused = false;
   }
 
   /** Leases the first due item of this user (in seq order); null when none is due or the database fails. */
@@ -317,7 +337,7 @@ export class SyncQueue {
       return items.reduce<number | null>((min, i) => (min === null || i.notBefore < min ? i.notBefore : min), null);
     });
     this.cancelTimer(userId);
-    if (earliest === null) return;
+    if (earliest === null || this.paused) return;
     const cancel = this.deps.later(Math.max(0, earliest - this.deps.now()), () => {
       if (this.timers.get(userId) === cancel) this.timers.delete(userId);
       void this.drain(userId);

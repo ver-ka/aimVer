@@ -108,13 +108,24 @@ export function runLabel(drill: DrillId, ms: number, total: number = DEFAULT_PAR
 
 /**
  * A ranked run's `board` line: `#12 · top 3%` (the share only with a total, and only up to
- * TOP_SHOWN_MAX, as the profile and the boards show it), `held`, `unranked` once it went up unranked
- * (judged unverified, or played without the ticket it waited for), or `-` while queued.
+ * TOP_SHOWN_MAX, as the profile and the boards show it), `ranked` when verified but its rank could
+ * not be read (the board page has the number), `-` for a counted run that is not the player's
+ * best on its board (`placed` false: it holds no place there), `held`, `unranked` once it went up unranked (judged
+ * unverified, or played without the ticket it waited for), `checking` while queued, and `waiting`
+ * while queued but not sent (a run was live, or the device is offline).
  */
 export function boardText(s: RunStatus): string {
-  if (s.state === 'held') return 'held';
-  if (s.state === 'unverified') return 'unranked';
-  if (s.state !== 'verified' || s.rank === null) return DASH;
+  switch (s.state) {
+    case 'held':
+      return 'held';
+    case 'unverified':
+      return 'unranked';
+    case 'queued':
+      return 'checking';
+    case 'waiting':
+      return 'waiting';
+  }
+  if (s.rank === null) return s.placed === false ? DASH : 'ranked';
   const top = s.total === null ? null : topLabel(s.rank, s.total);
   return top === null ? `#${s.rank}` : `#${s.rank} · ${top}`;
 }

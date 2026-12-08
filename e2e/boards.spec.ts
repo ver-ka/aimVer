@@ -769,7 +769,8 @@ test.describe('board runs', () => {
     await useFake(page, { ...state, failing: ['bests'] });
     await open(page, `/run/${demo.id}/${run.summary.id}`);
     const view = page.getByTestId('result');
-    await expect(view.getByTestId('result-board')).toHaveText('-');
+    // Counted, but its rank could not be read.
+    await expect(view.getByTestId('result-board')).toHaveText('ranked');
     await expect(view.getByTestId('result-share')).toHaveCount(1);
   });
 

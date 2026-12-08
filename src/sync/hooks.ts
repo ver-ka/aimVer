@@ -41,10 +41,15 @@ export function onLocal(cb: (c: LocalChange) => void): () => void {
   return () => void listeners.delete(cb);
 }
 
-/** Where a submitted run stands on its board: sent and waiting, judged, or gone up as an unranked summary. */
+/**
+ * Where a submitted run stands on its board: queued (being sent), waiting (held back by a live run, or
+ * offline), judged, or gone up as an unranked summary.
+ */
 export type RunStatus =
   | { state: 'queued' }
-  | { state: 'verified'; rank: number | null; total: number | null; newBest?: boolean }
+  | { state: 'waiting' }
+  /** `placed` false: counted, but not the player's best on its board, so it holds no place there (the run page). */
+  | { state: 'verified'; rank: number | null; total: number | null; newBest?: boolean; placed?: false }
   | { state: 'held' }
   | { state: 'unverified' };
 
@@ -67,6 +72,11 @@ export function setRunStatus(runId: string, s: RunStatus): void {
   statuses.set(runId, s);
   tell(runListeners.get(runId) ?? [], s);
   tell(anyListeners, runId, s);
+}
+
+/** The last status this page knows for the run, or undefined. */
+export function runStatusOf(runId: string): RunStatus | undefined {
+  return statuses.get(runId);
 }
 
 /** `cb` runs on each status of this run, at once with the last one known; returns the unsubscribe. */
@@ -110,4 +120,15 @@ export function isRunActive(): boolean {
 export function onRunActive(cb: (active: boolean) => void): () => void {
   activeListeners.add(cb);
   return () => void activeListeners.delete(cb);
+}
+
+let timingLog = false;
+
+/** The play page's debug overlay turns the sync engine's submit timing log on (always on in development). */
+export function setSyncTimingLog(on: boolean): void {
+  timingLog = on;
+}
+
+export function syncTimingLog(): boolean {
+  return timingLog || process.env.NODE_ENV === 'development';
 }

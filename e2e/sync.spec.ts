@@ -509,7 +509,7 @@ test.describe('signed in', () => {
     // a card and a settings doc (10 s each: the session read, then the call) and then its own 10 s
     // lands at 30 s or more. The limit covers what the test declares: the run (MS, 15 s) and its
     // start countdown (3 s), the 40 s wait for the board below, and 32 s for the page load, the
-    // ticket pool, the score check and the `-` check.
+    // ticket pool, the score check and the `checking` check.
     test.setTimeout(MS + 3000 + 40_000 + 32_000);
     await storeSettings(page);
     await useFake(page, signedIn('player'));
@@ -520,7 +520,7 @@ test.describe('signed in', () => {
     // The page's own clock from the run's last event to its score on screen.
     const shown = await page.waitForFunction(() => document.querySelector('[data-testid="result-score"]') !== null && performance.now());
     expect((await shown.jsonValue()) as number - sent).toBeLessThan(2000);
-    await expect(page.getByTestId('result-board')).toHaveText('-');
+    await expect(page.getByTestId('result-board')).toHaveText('checking');
     // Still queued: no share until the run counts.
     await expect(page.getByTestId('result-share')).toHaveCount(0);
     await expect(page.locator('.keys')).not.toContainText('share');
@@ -578,7 +578,7 @@ test.describe('signed in', () => {
     const seed = await poolSeed(page);
     await fake(page, { set: { offline: true }, advance: 20000 });
     await playScript(page, scriptOn(seed), MS);
-    await expect(page.getByTestId('result-board')).toHaveText('-');
+    await expect(page.getByTestId('result-board')).toHaveText('waiting');
     await expect.poll(async () => (await localRuns(page)).length).toBe(1);
     expect((await fakeState(page)).runs).toHaveLength(0);
 
