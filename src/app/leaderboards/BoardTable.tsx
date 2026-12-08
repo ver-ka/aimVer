@@ -44,7 +44,7 @@ export function BoardTable({ rows, rowsKey, own, ownId, onRetry, onRetryOwn }: P
     return (
       <div className="lb-skel">
         <span className="sr-only" role="status">
-          Loading
+          loading
         </span>
         {Array.from({ length: SKELETON_ROWS }, (_, i) => (
           <i key={i} aria-hidden="true" />
@@ -64,7 +64,7 @@ export function BoardTable({ rows, rowsKey, own, ownId, onRetry, onRetryOwn }: P
     <section className={stale ? 'lb-board lb-stale' : 'lb-board'} aria-busy={stale} inert={stale}>
       {empty && (
         <div className="lb-empty lb-panel" data-testid="lb-empty">
-          <span className="state-empty">No scores</span>
+          <span className="state-empty">no scores</span>
         </div>
       )}
       {/* Past the last page the own row still shows, under the empty page. */}
@@ -76,20 +76,20 @@ export function BoardTable({ rows, rowsKey, own, ownId, onRetry, onRetryOwn }: P
                 #
               </th>
               <th scope="col" className="lb-player">
-                Player
+                player
               </th>
               <th scope="col" className="lb-num lb-score">
-                Score
+                score
                 {board.drill === 'flicks' && <span className="lb-unit">bits/s</span>}
               </th>
               <th scope="col" className="lb-num lb-acc">
-                Acc
+                acc
               </th>
               <th scope="col" className="lb-num lb-cm">
                 cm/360
               </th>
               <th scope="col" className="lb-num lb-date">
-                Date
+                date
               </th>
             </tr>
           </thead>
@@ -111,16 +111,16 @@ export function BoardTable({ rows, rowsKey, own, ownId, onRetry, onRetryOwn }: P
           <span className="lb-dim" role="status">
             {data.total} players
           </span>
-          <nav className="lb-pager" data-testid="lb-pager" aria-label="Pages">
+          <nav className="lb-pager" data-testid="lb-pager" aria-label="pages">
             {/* prev, the page and next keep their places whether or not prev and next show */}
             {page > 1 && (
-              <IconLink href={boardHref(board, period, Math.min(page - 1, pages))} className="lb-prev" label="Previous page" icon={<ChevronIcon dir="left" />} />
+              <IconLink href={boardHref(board, period, Math.min(page - 1, pages))} className="lb-prev" label="previous page" icon={<ChevronIcon dir="left" />} />
             )}
             <span className="lb-page" data-testid="lb-page">
               {page} / {pages}
             </span>
             {page < pages && (
-              <IconLink href={boardHref(board, period, page + 1)} className="lb-next" label="Next page" icon={<ChevronIcon dir="right" />} />
+              <IconLink href={boardHref(board, period, page + 1)} className="lb-next" label="next page" icon={<ChevronIcon dir="right" />} />
             )}
           </nav>
         </div>
@@ -169,7 +169,7 @@ function Failed({ testId, label, onRetry, panel = false }: { testId: string; lab
   return (
     <div className={panel ? 'lb-failed lb-panel' : 'lb-failed'} data-testid={testId}>
       <span role="alert">{label}</span>
-      <Button onClick={onRetry}>Retry</Button>
+      <Button onClick={onRetry}>retry</Button>
     </div>
   );
 }

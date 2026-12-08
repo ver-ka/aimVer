@@ -131,7 +131,7 @@ export function ShareMenu({ run, url, openKey = false }: { run: ShareRun; url: s
     <div className="share-wrap" ref={wrap} onKeyDown={onMenuKey}>
       <IconButton
         ref={trigger}
-        label="Share"
+        label="share"
         icon={<ShareIcon size={18} />}
         className="share-btn"
         data-testid="result-share"
@@ -145,7 +145,7 @@ export function ShareMenu({ run, url, openKey = false }: { run: ShareRun; url: s
         }}
       />
       {open && (
-        <div className={`share-pop ${placement}`} role="menu" aria-label="Share" data-testid="share-menu">
+        <div className={`share-pop ${placement}`} role="menu" aria-label="share" data-testid="share-menu">
           <a
             className="share-item"
             role="menuitem"
@@ -159,11 +159,11 @@ export function ShareMenu({ run, url, openKey = false }: { run: ShareRun; url: s
           </a>
           <button type="button" className="share-item" role="menuitem" data-testid="share-discord" onClick={() => copy('discord', shareLine(run, url))}>
             <SocialGlyph platform="discord" />
-            {copied === 'discord' ? 'Copied' : 'Discord'}
+            {copied === 'discord' ? 'copied' : 'Discord'}
           </button>
           <button type="button" className="share-item" role="menuitem" data-testid="share-copy" onClick={() => copy('copy', url)}>
             <ShareLinkGlyph />
-            {copied === 'copy' ? 'Copied' : 'Copy link'}
+            {copied === 'copy' ? 'copied' : 'copy link'}
           </button>
           {canSystemShare(navigator) && (
             <button
@@ -178,13 +178,13 @@ export function ShareMenu({ run, url, openKey = false }: { run: ShareRun; url: s
               }}
             >
               <SocialGlyph platform="website" />
-              More
+              more
             </button>
           )}
         </div>
       )}
       <span className="sr-only" role="status">
-        {copied !== null ? 'Copied' : ''}
+        {copied !== null ? 'copied' : ''}
       </span>
     </div>
   );

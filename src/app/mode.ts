@@ -60,11 +60,11 @@ export function themeAttr(t: Theme): Theme | null {
 export function themeLabel(t: Theme): string {
   if (t === 'ice') return 'aimVer dark';
   if (t === 'frost') return 'aimVer light';
-  return t[0].toUpperCase() + t.slice(1);
+  return t;
 }
 
 /** The three modes as shown (the navbar's toggle and the Display tab's mode control share it). */
-export const MODE_LABEL: Readonly<Record<Mode, string>> = { system: 'System', light: 'Light', dark: 'Dark' };
+export const MODE_LABEL: Readonly<Record<Mode, string>> = { system: 'system', light: 'light', dark: 'dark' };
 
 const marked = (themes: readonly Theme[]) => JSON.stringify(themes.filter((t) => themeAttr(t) !== null));
 

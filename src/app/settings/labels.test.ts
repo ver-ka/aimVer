@@ -16,34 +16,34 @@ describe('settings labels', () => {
   });
 
   it('names the options as the brief says', () => {
-    expect(Object.values(TAB_LABEL)).toEqual(['General', 'Sens', 'Mouse', 'Crosshair', 'Display', 'Sound']);
-    expect(START_LABEL).toEqual({ 'first shot': 'Shoot to start', countdown: '3, 2, 1' });
+    expect(Object.values(TAB_LABEL)).toEqual(['general', 'sens', 'mouse', 'crosshair', 'display', 'sound']);
+    expect(START_LABEL).toEqual({ 'first shot': 'shoot to start', countdown: '3, 2, 1' });
     expect(MAP_THEME_LABEL.aimver).toBe('aimVer');
-    expect(MAP_THEME_LABEL['white room']).toBe('White room');
+    expect(MAP_THEME_LABEL['white room']).toBe('white room');
   });
 
-  it('every label is in sentence case', () => {
+  it('every label is lowercase', () => {
     for (const map of [TAB_LABEL, START_LABEL, MAP_THEME_LABEL, COLOUR_BLIND_LABEL, HIT_SOUND_LABEL, SHADING_LABEL, SFX_LABEL]) {
       for (const text of Object.values(map)) expect(labelCaseOk(text), text).toBe(true);
     }
   });
 
   it('the hints that were wrong or vague say what the setting does', () => {
-    expect(SETTING_HINTS.mice).toBe('Your active mouse, whose dpi sets your in-game sens');
-    expect(SETTING_HINTS.crosshairColour).toBe('Colour of the lines and dot');
-    expect(SETTING_HINTS.sens).not.toBe('Your sens in the game');
-    for (const id of ['innerOpacity', 'dotOpacity', 'outlineOpacity'] as const) expect(SETTING_HINTS[id]).toMatch(/^How solid /);
+    expect(SETTING_HINTS.mice).toBe('your active mouse, whose dpi sets your in-game sens');
+    expect(SETTING_HINTS.crosshairColour).toBe('colour of the lines and dot');
+    expect(SETTING_HINTS.sens).not.toBe('your sens in the game');
+    for (const id of ['innerOpacity', 'dotOpacity', 'outlineOpacity'] as const) expect(SETTING_HINTS[id]).toMatch(/^how solid /);
   });
 
-  it('every hint is short, in sentence case, with no full stop at the end', () => {
-    expect(SETTING_HINTS.start).toBe('How a run begins');
+  it('every hint is short, lowercase, with no full stop at the end', () => {
+    expect(SETTING_HINTS.start).toBe('how a run begins');
     for (const [id, h] of Object.entries(SETTING_HINTS)) {
       expect(h.length, id).toBeGreaterThan(0);
       expect(h.length, h).toBeLessThanOrEqual(64);
       expect(labelCaseOk(h), h).toBe(true);
       expect(h, h).not.toMatch(/\.(?!\d)|!|\?|;/);
       // descriptive, never an imperative
-      expect(h, h).not.toMatch(/^(Pick|Add|Lower|Listen|Turn|Choose|Set|Use|Click)\b/);
+      expect(h, h).not.toMatch(/^(pick|add|lower|listen|turn|choose|set|use|click)\b/);
     }
   });
 });

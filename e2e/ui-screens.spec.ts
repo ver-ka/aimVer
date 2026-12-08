@@ -285,7 +285,7 @@ const AVATAR = path.join(__dirname, 'fixtures', 'avatar.png');
 test('account sign in', async ({ page }) => {
   await useFake(page, base());
   await openAt(page, '/account');
-  await expect(page.getByTestId('account').getByRole('button', { name: 'Sign in with Discord', exact: true })).toBeVisible();
+  await expect(page.getByTestId('account').getByRole('button', { name: 'sign in with Discord', exact: true })).toBeVisible();
   await shoot(page, 'account-signin');
 });
 
@@ -364,10 +364,10 @@ const ago = (h: number) => new Date(Date.now() - h * HOUR).toISOString();
 test('history', async ({ page }) => {
   await page.goto('/history');
   await expect(page.getByTestId('hist-runs')).toHaveText('0');
-  await expect(page.getByTestId('hist-empty')).toHaveText('No runs');
+  await expect(page.getByTestId('hist-empty')).toHaveText('no runs');
   await shoot(page, 'history-empty');
-  await page.getByRole('tab', { name: 'Custom', exact: true }).click();
-  await expect(page.getByTestId('hist-nopreset')).toHaveText('No presets');
+  await page.getByRole('tab', { name: 'custom', exact: true }).click();
+  await expect(page.getByTestId('hist-nopreset')).toHaveText('no presets');
   await shoot(page, 'history-empty-playlists');
 
   const warmup = BUILTIN_PRESETS.find((p) => p.id === 'builtin-warmup')!;
@@ -546,7 +546,7 @@ test('result with share', async ({ page }) => {
   await playScript(page, microEvs(scriptFor(cfg).evs), RUN_MS);
   await expect(page.getByTestId('result-board')).toHaveText(/^#1/, { timeout: 15000 });
   await expect(page.getByTestId('result-share')).toHaveText('');
-  await expect(page.getByTestId('result-share')).toHaveAttribute('aria-label', 'Share');
+  await expect(page.getByTestId('result-share')).toHaveAttribute('aria-label', 'share');
   await page.getByTestId('result-share').click();
   await expect(page.getByTestId('share-copy')).toBeVisible();
   await shoot(page, 'result-share');
@@ -574,6 +574,6 @@ test('result unranked', async ({ page }) => {
   await page.waitForFunction(() => window.__aimverFake?.get().mints.length === 1);
   const cfg: RunConfig = { drill: 'gridshot', seed: 1, durationMs: RUN_MS, degPerCount: K, params: resolveParams('gridshot') };
   await playScript(page, microEvs(scriptFor(cfg).evs), RUN_MS);
-  await expect(page.getByTestId('result-board')).toHaveText('Unranked');
+  await expect(page.getByTestId('result-board')).toHaveText('unranked');
   await shoot(page, 'result-unranked');
 });

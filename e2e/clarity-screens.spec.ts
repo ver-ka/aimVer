@@ -37,14 +37,14 @@ const HOUR = 3_600_000;
 const ago = (h: number) => new Date(Date.now() - h * HOUR).toISOString();
 
 /** A history with a few days of gridshot and two warm-up playlists: the graph has all three series. */
-async function readyHistory(page: Page, tab: 'Gridshot' | 'Custom'): Promise<void> {
+async function readyHistory(page: Page, tab: 'gridshot' | 'custom'): Promise<void> {
   const scores = [2610, 2790, 2720, 2950, 3010, 2980, 3150, 3240, 3100, 3300, 3220, 3410];
   const runs = scores.map((score, i) => summary({ id: `g${i}`, at: ago(24 * (scores.length - i) + 3), score, hits: 80 + i, shots: 92 + i, accuracy: (80 + i) / (92 + i) }));
   const pls = [playlistWithLogs('pl1', ago(30), BUILTIN_PRESETS[0], 11), playlistWithLogs('pl2', ago(5), BUILTIN_PRESETS[0], 12)];
   await seedHistory(page, { runs: [...runs, ...pls.flatMap((p) => p.runs)], logs: pls.flatMap((p) => p.logs), playlists: pls.map((p) => p.result) });
   await openHistory(page);
   await page.getByRole('tab', { name: tab, exact: true }).click();
-  if (tab === 'Gridshot') await page.getByTestId('hist-options').getByRole('button', { name: '30', exact: true }).click();
+  if (tab === 'gridshot') await page.getByTestId('hist-options').getByRole('button', { name: '30', exact: true }).click();
   await page.getByTestId('hist-legend').waitFor();
   await page.waitForTimeout(200);
 }
@@ -97,7 +97,7 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
     name: 'start-first-shot',
     path: '/play/gridshot?e2e=1&seed=1',
     ready: async (page) => {
-      await expect(page.getByText('Click a circle to start', { exact: true })).toBeVisible();
+      await expect(page.getByText('click a circle to start', { exact: true })).toBeVisible();
     },
     selector: 'html',
   },
@@ -105,7 +105,7 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
     name: 'keys',
     path: '/play/gridshot?e2e=1&seed=1',
     ready: async (page) => {
-      await expect(page.locator('.keys')).toContainText('Fullscreen');
+      await expect(page.locator('.keys')).toContainText('fullscreen');
     },
     selector: 'html',
   },
@@ -116,7 +116,7 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
       // the countdown start, from here on (the stored setting stays for the later screens)
       await withStart(page, 'countdown');
       await page.reload();
-      await expect(page.getByText('Click to start', { exact: true })).toBeVisible();
+      await expect(page.getByText('click to start', { exact: true })).toBeVisible();
     },
     selector: 'html',
   },
@@ -206,8 +206,8 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
     selector: 'html',
   },
   // a seeded history
-  { name: 'history-drill', path: '/history', ready: (page) => readyHistory(page, 'Gridshot'), selector: 'html' },
-  { name: 'history-custom', path: '/history', ready: (page) => readyHistory(page, 'Custom'), selector: 'html' },
+  { name: 'history-drill', path: '/history', ready: (page) => readyHistory(page, 'gridshot'), selector: 'html' },
+  { name: 'history-custom', path: '/history', ready: (page) => readyHistory(page, 'custom'), selector: 'html' },
   // the boards' world over the fake; seasons with its clock in 2027
   { name: 'board', path: '/leaderboards/gridshot/30', ready: readyBoard, selector: 'html' },
   { name: 'profile', path: '/u/demo', ready: readyProfile, selector: 'html' },

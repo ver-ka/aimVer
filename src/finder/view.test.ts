@@ -297,16 +297,16 @@ describe('dashboard view', () => {
       rawOff: false,
       useCm360: 33.7,
       inUse: false,
-      words: { headline: 'Best sens found', valueWord: null, reason: 'Your scores peak here across 3 sessions', progress: null },
+      words: { headline: 'best sens found', valueWord: null, reason: 'your scores peak here across 3 sessions', progress: null },
     });
     expect(v.sessions).toBe(3);
     expect(v.rows.map((r) => r.id)).toEqual(['s2', 's1', 's0']);
     expect(v.rows.map((r) => r.n)).toEqual([3, 2, 1]);
-    expect(v.rows[0]).toEqual({ id: 's2', n: 3, at: dateLabel(list[2].at, NOW), setup: 'No game · 800 dpi', state: 'found', edge: null, text: 'Best found', value: '33.7', rawOff: false, pooled: true });
+    expect(v.rows[0]).toEqual({ id: 's2', n: 3, at: dateLabel(list[2].at, NOW), setup: 'no game · 800 dpi', state: 'found', edge: null, text: 'best found', value: '33.7', rawOff: false, pooled: true });
     // a flat row has no number: its stored cm/360 is only where the next session centres
     expect(v.rows[1]).toMatchObject({ state: 'flat', value: null });
     expect(v.rows[2].at).toMatch(/^12-04 20:\d\d$/);
-    expect(v.yours.raw).toBe('Raw on');
+    expect(v.yours.raw).toBe('raw on');
   });
 
   it('a row shows a cm/360 only for a found result, its own whatever the settings hold, so a use leaves the history as it was', () => {
@@ -336,21 +336,21 @@ describe('dashboard view', () => {
       range: { low: fmtSens(sensFromCm360(VALORANT, 36.98, 800)), high: fmtSens(sensFromCm360(VALORANT, 31.52, 800)), lowOpen: false, highOpen: false },
       bound: null,
     });
-    expect(v.yours.raw).toBe('Raw off');
+    expect(v.yours.raw).toBe('raw off');
   });
 
   it('the dashboard passes whether the edge can be extended', () => {
     const stuck = dashboardView(settingsAt(CTX), [session('e', est({ state: 'edge', edge: 'slower', canContinue: false }))], null, NOW);
     expect(stuck.estimate!.words.progress).toBeNull();
     const open = dashboardView(settingsAt(CTX), [session('e', est({ state: 'edge', edge: 'slower', canContinue: true }))], null, NOW);
-    expect(open.estimate!.words.progress).toBe('The next session tests slower sens');
+    expect(open.estimate!.words.progress).toBe('the next session tests slower sens');
   });
 
   it('a session of another dpi is listed, not pooled, not plotted, not counted', () => {
     const list = [session('other', est({ cm360: 50 }), { dpi: 1600 }), session('a', est({ cm360: 30 })), session('b', est({}))];
     const v = dashboardView(settingsAt(CTX), list, null, NOW);
     expect(v.rows.map((r) => [r.id, r.pooled])).toEqual([['b', true], ['a', true], ['other', false]]);
-    expect(v.rows[2].setup).toBe('No game · 1600 dpi');
+    expect(v.rows[2].setup).toBe('no game · 1600 dpi');
     expect(v.points.map((p) => p.cm360)).toEqual([30, 33.74]);
     // numbered as in the history, so the graph and the list agree
     expect(v.points.map((p) => p.n)).toEqual([2, 3]);
@@ -407,8 +407,8 @@ describe('dashboard view', () => {
     const list = [session('e', est({ state: 'edge', edge: 'slower', cm360: 52.28 }))];
     const v = dashboardView(settingsAt(CTX), list, null, NOW);
     expect(v.estimate).toMatchObject({ state: 'edge', edge: 'slower', value: null, useCm360: null, inUse: false, range: { low: '', high: '52.3', lowOpen: false, highOpen: true } });
-    expect(v.estimate!.words.valueWord).toBe('Slower than');
-    expect(v.rows[0]).toMatchObject({ state: 'edge', edge: 'slower', text: 'Slower', value: null });
+    expect(v.estimate!.words.valueWord).toBe('slower than');
+    expect(v.rows[0]).toMatchObject({ state: 'edge', edge: 'slower', text: 'slower', value: null });
     expect(v.points[0]).toMatchObject({ state: 'edge', edge: 'slower' });
   });
 
@@ -435,10 +435,10 @@ describe('dashboard view', () => {
   it('the dashboard carries the result words of its estimate, counted over the pooled sessions', () => {
     const flat = (n: number) => Array.from({ length: n }, (_, i) => session(`f${i}`, est({ state: 'flat', low: 24.36, high: 41.34 })));
     expect(dashboardView(settingsAt(CTX), flat(1), null, NOW).estimate!.words).toEqual({
-      headline: 'No clear best yet', valueWord: 'Keep', reason: 'The sens values tested scored about the same so far', progress: 'Session 1 of about 4',
+      headline: 'no clear best yet', valueWord: 'keep', reason: 'the sens values tested scored about the same so far', progress: 'session 1 of about 4',
     });
-    expect(dashboardView(settingsAt({ ...CTX, cm360: 60 }), flat(3), null, NOW).estimate!.words).toMatchObject({ valueWord: 'Try', progress: 'Session 3 of about 4' });
-    expect(dashboardView(settingsAt(CTX), flat(4), null, NOW).estimate!.words).toMatchObject({ headline: 'No clear difference', progress: null });
+    expect(dashboardView(settingsAt({ ...CTX, cm360: 60 }), flat(3), null, NOW).estimate!.words).toMatchObject({ valueWord: 'try', progress: 'session 3 of about 4' });
+    expect(dashboardView(settingsAt(CTX), flat(4), null, NOW).estimate!.words).toMatchObject({ headline: 'no clear difference', progress: null });
   });
 
   describe('current estimate', () => {
@@ -474,12 +474,12 @@ describe('dashboard view', () => {
       const list = story();
       const s = settingsAt(VAL800);
       expect(dashboardView(s, list, null, NOW).estimate).toMatchObject({ state: 'found', value: '34.0' });
-      expect(finderCardView(list, s)).toMatchObject({ state: 'found', headline: 'Best sens found', value: '34.0' });
+      expect(finderCardView(list, s)).toMatchObject({ state: 'found', headline: 'best sens found', value: '34.0' });
       expect(finderCardOf(list, s)).toEqual({ state: 'found', cm360: 34.0 });
       // at 1600 every one of them shows the edge
       const s1600 = settingsAt({ ...VAL800, dpi: 1600 });
       expect(dashboardView(s1600, list, null, NOW).estimate).toMatchObject({ state: 'edge', edge: 'slower' });
-      expect(finderCardView(list, s1600)).toMatchObject({ state: 'edge', edge: 'slower', headline: 'Your best is slower' });
+      expect(finderCardView(list, s1600)).toMatchObject({ state: 'edge', edge: 'slower', headline: 'your best is slower' });
       expect(finderCardOf(list, s1600)).toEqual({ state: 'edge', cm360: 52.28 });
     });
 
@@ -492,73 +492,73 @@ describe('dashboard view', () => {
 
 
 describe('result words', () => {
-  const FLAT_KEEP_YET = { headline: 'No clear best yet', valueWord: 'Keep', reason: 'The sens values tested scored about the same so far' } as const;
-  const FLAT_TRY_YET = { headline: 'No clear best yet', valueWord: 'Try', reason: 'Your sens is outside the range that scored best so far' } as const;
+  const FLAT_KEEP_YET = { headline: 'no clear best yet', valueWord: 'keep', reason: 'the sens values tested scored about the same so far' } as const;
+  const FLAT_TRY_YET = { headline: 'no clear best yet', valueWord: 'try', reason: 'your sens is outside the range that scored best so far' } as const;
 
   it('found: best sens found, no value word, no progress; the reason counts the sessions', () => {
-    expect(resultWords('found', null, null, 1)).toEqual({ headline: 'Best sens found', valueWord: null, reason: 'Your scores peak here in 1 session', progress: null });
-    expect(resultWords('found', null, null, 3)).toEqual({ headline: 'Best sens found', valueWord: null, reason: 'Your scores peak here across 3 sessions', progress: null });
-    expect(resultWords('found', null, null, 6)).toEqual({ headline: 'Best sens found', valueWord: null, reason: 'Your scores peak here across 6 sessions', progress: null });
+    expect(resultWords('found', null, null, 1)).toEqual({ headline: 'best sens found', valueWord: null, reason: 'your scores peak here in 1 session', progress: null });
+    expect(resultWords('found', null, null, 3)).toEqual({ headline: 'best sens found', valueWord: null, reason: 'your scores peak here across 3 sessions', progress: null });
+    expect(resultWords('found', null, null, 6)).toEqual({ headline: 'best sens found', valueWord: null, reason: 'your scores peak here across 6 sessions', progress: null });
   });
 
   it('flat and keep below four sessions: no clear best yet, with the progress line', () => {
-    expect(resultWords('flat', null, 'keep', 1)).toEqual({ ...FLAT_KEEP_YET, progress: 'Session 1 of about 4' });
-    expect(resultWords('flat', null, 'keep', 3)).toEqual({ ...FLAT_KEEP_YET, progress: 'Session 3 of about 4' });
+    expect(resultWords('flat', null, 'keep', 1)).toEqual({ ...FLAT_KEEP_YET, progress: 'session 1 of about 4' });
+    expect(resultWords('flat', null, 'keep', 3)).toEqual({ ...FLAT_KEEP_YET, progress: 'session 3 of about 4' });
   });
 
   it('flat and nearest below four sessions: try the nearer end', () => {
-    expect(resultWords('flat', null, 'nearest', 1)).toEqual({ ...FLAT_TRY_YET, progress: 'Session 1 of about 4' });
-    expect(resultWords('flat', null, 'nearest', 3)).toEqual({ ...FLAT_TRY_YET, progress: 'Session 3 of about 4' });
+    expect(resultWords('flat', null, 'nearest', 1)).toEqual({ ...FLAT_TRY_YET, progress: 'session 1 of about 4' });
+    expect(resultWords('flat', null, 'nearest', 3)).toEqual({ ...FLAT_TRY_YET, progress: 'session 3 of about 4' });
   });
 
   it('flat at four sessions or more: no clear difference, and no progress line', () => {
     expect(ENOUGH_SESSIONS).toBe(4);
     for (const n of [4, 5, 6]) {
-      expect(resultWords('flat', null, 'keep', n)).toEqual({ headline: 'No clear difference', valueWord: 'Keep', reason: 'Any sens in this range scores about the same for you', progress: null });
-      expect(resultWords('flat', null, 'nearest', n)).toEqual({ headline: 'No clear difference', valueWord: 'Try', reason: 'Your sens is just outside the range that scores best for you', progress: null });
+      expect(resultWords('flat', null, 'keep', n)).toEqual({ headline: 'no clear difference', valueWord: 'keep', reason: 'any sens in this range scores about the same for you', progress: null });
+      expect(resultWords('flat', null, 'nearest', n)).toEqual({ headline: 'no clear difference', valueWord: 'try', reason: 'your sens is just outside the range that scores best for you', progress: null });
     }
   });
 
   it('edge: the side, the value word, the reason and what the next session tests', () => {
-    expect(resultWords('edge', 'slower', null, 2)).toEqual({ headline: 'Your best is slower', valueWord: 'Slower than', reason: 'The slowest sens tested scored best', progress: 'The next session tests slower sens' });
-    expect(resultWords('edge', 'faster', null, 6)).toEqual({ headline: 'Your best is faster', valueWord: 'Faster than', reason: 'The fastest sens tested scored best', progress: 'The next session tests faster sens' });
+    expect(resultWords('edge', 'slower', null, 2)).toEqual({ headline: 'your best is slower', valueWord: 'slower than', reason: 'the slowest sens tested scored best', progress: 'the next session tests slower sens' });
+    expect(resultWords('edge', 'faster', null, 6)).toEqual({ headline: 'your best is faster', valueWord: 'faster than', reason: 'the fastest sens tested scored best', progress: 'the next session tests faster sens' });
   });
 
   it('edge that cannot be extended: no progress line, since the next session would not test slower or faster values', () => {
     expect(resultWords('edge', 'slower', null, 2, false).progress).toBeNull();
-    expect(resultWords('edge', 'faster', null, 2, false)).toEqual({ headline: 'Your best is faster', valueWord: 'Faster than', reason: 'The fastest sens tested scored best', progress: null });
-    expect(resultWords('edge', 'slower', null, 2, true).progress).toBe('The next session tests slower sens');
+    expect(resultWords('edge', 'faster', null, 2, false)).toEqual({ headline: 'your best is faster', valueWord: 'faster than', reason: 'the fastest sens tested scored best', progress: null });
+    expect(resultWords('edge', 'slower', null, 2, true).progress).toBe('the next session tests slower sens');
   });
 
   it('the result view passes whether the edge can be extended', () => {
     const ctx = { gameId: null, dpi: 800, cm360: 34 };
     expect(resultView(est({ state: 'edge', edge: 'faster', cm360: 10, testedMin: 10, canContinue: false }), ROWS, ctx, 2).words.progress).toBeNull();
-    expect(resultView(est({ state: 'edge', edge: 'faster', cm360: 12, testedMin: 12, canContinue: true }), ROWS, ctx, 2).words.progress).toBe('The next session tests faster sens');
+    expect(resultView(est({ state: 'edge', edge: 'faster', cm360: 12, testedMin: 12, canContinue: true }), ROWS, ctx, 2).words.progress).toBe('the next session tests faster sens');
   });
 
   it('sessionsLabel and the history words', () => {
     expect(sessionsLabel(1)).toBe('1 session');
     expect(sessionsLabel(3)).toBe('3 sessions');
-    expect(historyWord('found', null)).toBe('Best found');
-    expect(historyWord('flat', null)).toBe('No clear best');
-    expect(historyWord('edge', 'slower')).toBe('Slower');
-    expect(historyWord('edge', 'faster')).toBe('Faster');
+    expect(historyWord('found', null)).toBe('best found');
+    expect(historyWord('flat', null)).toBe('no clear best');
+    expect(historyWord('edge', 'slower')).toBe('slower');
+    expect(historyWord('edge', 'faster')).toBe('faster');
   });
 
   it('the result view carries the words of its state and session count', () => {
     const flat = est({ state: 'flat', low: 24.36, high: 41.34 });
-    expect(resultView(flat, ROWS, { gameId: null, dpi: 800, cm360: 34 }, 1).words).toEqual({ ...FLAT_KEEP_YET, progress: 'Session 1 of about 4' });
-    expect(resultView(flat, ROWS, { gameId: null, dpi: 800, cm360: 60 }, 4).words).toMatchObject({ headline: 'No clear difference', valueWord: 'Try' });
-    expect(resultView(est({}), ROWS, { gameId: null, dpi: 800, cm360: 34 }, 2).words.reason).toBe('Your scores peak here across 2 sessions');
+    expect(resultView(flat, ROWS, { gameId: null, dpi: 800, cm360: 34 }, 1).words).toEqual({ ...FLAT_KEEP_YET, progress: 'session 1 of about 4' });
+    expect(resultView(flat, ROWS, { gameId: null, dpi: 800, cm360: 60 }, 4).words).toMatchObject({ headline: 'no clear difference', valueWord: 'try' });
+    expect(resultView(est({}), ROWS, { gameId: null, dpi: 800, cm360: 34 }, 2).words.reason).toBe('your scores peak here across 2 sessions');
   });
 
   it('the score help is the four lines', () => {
-    expect(SCORE_HELP.map((l) => l.key)).toEqual(['Throughput', 'Corrections', 'Overshoot', 'Click']);
-    expect(SCORE_HELP[0].text).toBe('Speed and accuracy together · higher is better');
-    expect(SCORE_HELP[3].text).toBe('Crosshair speed at the click · lower is steadier');
+    expect(SCORE_HELP.map((l) => l.key)).toEqual(['throughput', 'corrections', 'overshoot', 'click']);
+    expect(SCORE_HELP[0].text).toBe('speed and accuracy together · higher is better');
+    expect(SCORE_HELP[3].text).toBe('crosshair speed at the click · lower is steadier');
   });
 
-  it('every phrase passes the copy rule: sentence case, starting with a capital, no . ! ? ;', () => {
+  it('every phrase passes the copy rule: lowercase, no . ! ? ;', () => {
     const phrases: string[] = [];
     for (const n of [1, 3, 4, 6]) {
       for (const pick of ['keep', 'nearest', null] as const) phrases.push(...texts(resultWords('flat', null, pick, n)));
@@ -572,7 +572,7 @@ describe('result words', () => {
       // short enough for a one-line hint
       expect(t.length, t).toBeLessThanOrEqual(64);
     }
-    expect(HOW_IT_WORKS).toEqual(['A 5 minute test at 5 hidden sens values', 'The sens changes between rounds on purpose', 'About 4 sessions to find your best sens']);
+    expect(HOW_IT_WORKS).toEqual(['a 5 minute test at 5 hidden sens values', 'the sens changes between rounds on purpose', 'about 4 sessions to find your best sens']);
   });
 });
 
@@ -580,9 +580,9 @@ describe('range text', () => {
   const r = (lowOpen: boolean, highOpen: boolean) => ({ low: '18.7', high: '62.0', lowOpen, highOpen });
   it('words an open range instead of signing it', () => {
     expect(rangeText({ low: '30.1', high: '33.5', lowOpen: false, highOpen: false })).toBe('30.1 – 33.5');
-    expect(rangeText({ low: '25.2', high: '45.9', lowOpen: true, highOpen: false })).toBe('Up to 45.9');
+    expect(rangeText({ low: '25.2', high: '45.9', lowOpen: true, highOpen: false })).toBe('up to 45.9');
     expect(rangeText({ low: '25.2', high: '45.9', lowOpen: false, highOpen: true })).toBe('25.2 and up');
-    expect(rangeText(r(true, true))).toBe('Wider than 18.7 – 62.0');
+    expect(rangeText(r(true, true))).toBe('wider than 18.7 – 62.0');
   });
   it('passes the copy rule', () => {
     for (const [a, b] of [[false, false], [true, false], [false, true], [true, true]] as const) {
@@ -595,19 +595,19 @@ describe('range text', () => {
 
 describe('turn check words', () => {
   it('the instruction line carries the cm/360 to one decimal', () => {
-    expect(turnInstruction(34)).toBe('Move the mouse 34.0 cm · you should turn once');
-    expect(turnInstruction(51.26)).toBe('Move the mouse 51.3 cm · you should turn once');
+    expect(turnInstruction(34)).toBe('move the mouse 34.0 cm · you should turn once');
+    expect(turnInstruction(51.26)).toBe('move the mouse 51.3 cm · you should turn once');
   });
   it("the answers, the paused heading and the fix screen are the spec's", () => {
-    expect(TURN_ANSWERS).toEqual({ matches: 'It matches', differs: 'It does not' });
-    expect(TURN_PAUSED_HEADING).toBe('Turn check');
+    expect(TURN_ANSWERS).toEqual({ matches: 'it matches', differs: 'it does not' });
+    expect(TURN_PAUSED_HEADING).toBe('turn check');
     expect(FIX_SETUP).toEqual({
-      heading: 'Fix your setup',
-      line: 'The turn did not match so your dpi setting is off',
-      rawOff: 'Raw input was off here so acceleration can also change the turn',
-      mouse: 'Mouse settings',
+      heading: 'fix your setup',
+      line: 'the turn did not match so your dpi setting is off',
+      rawOff: 'raw input was off here so acceleration can also change the turn',
+      mouse: 'mouse settings',
     });
-    expect(TURN_WHY).toBe('This checks your dpi setting');
+    expect(TURN_WHY).toBe('this checks your dpi setting');
   });
   it('passes the copy rule', () => {
     for (const t of [turnInstruction(34), turnInstruction(7.5), TURN_WHY, NO_POOLED_SESSIONS, ...Object.values(TURN_ANSWERS), TURN_PAUSED_HEADING, ...Object.values(FIX_SETUP)]) {

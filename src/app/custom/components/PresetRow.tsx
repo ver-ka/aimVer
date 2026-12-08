@@ -30,21 +30,21 @@ export function PresetRow({
       <span className="pnum" data-testid="preset-time">{formatDuration(totalMs(preset))}</span>
       <span className="pnum" data-testid="preset-best">{formatBest(best)}</span>
       <span className="pact">
-        <IconLink label="Play" icon={<PlayIcon />} href={`/play/custom/${preset.id}`} />
-        {editable ? <IconLink label="Edit" icon={<EditIcon />} href={`/custom/${preset.id}`} /> : <span className="btn-icon" aria-hidden="true" />}
-        <IconButton label="Duplicate" icon={<CopyIcon />} disabled={!canDuplicate} onClick={onDuplicate} />
+        <IconLink label="play" icon={<PlayIcon />} href={`/play/custom/${preset.id}`} />
+        {editable ? <IconLink label="edit" icon={<EditIcon />} href={`/custom/${preset.id}`} /> : <span className="btn-icon" aria-hidden="true" />}
+        <IconButton label="duplicate" icon={<CopyIcon />} disabled={!canDuplicate} onClick={onDuplicate} />
         <CopyCode preset={preset} />
         {!editable ? (
           <span className="btn-icon" aria-hidden="true" />
         ) : (
           asking ? (
             <>
-              <span className="ask" data-testid="preset-ask">Delete</span>
-              <Button onClick={onDelete}>Yes</Button>
-              <Button onClick={() => setAsking(false)}>No</Button>
+              <span className="ask" data-testid="preset-ask">delete</span>
+              <Button onClick={onDelete}>yes</Button>
+              <Button onClick={() => setAsking(false)}>no</Button>
             </>
           ) : (
-            <IconButton label="Delete" icon={<DeleteIcon />} onClick={() => setAsking(true)} />
+            <IconButton label="delete" icon={<DeleteIcon />} onClick={() => setAsking(true)} />
           )
         )}
       </span>

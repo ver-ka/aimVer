@@ -295,17 +295,17 @@ describe('the palette button', () => {
     expect(['ice', 'frost', 'ember', 'moss', 'dusk', 'graphite', 'paper', 'mint'].map((t) => m.themeLabel(t as never))).toEqual([
       'aimVer dark',
       'aimVer light',
-      'Ember',
-      'Moss',
-      'Dusk',
-      'Graphite',
-      'Paper',
-      'Mint',
+      'ember',
+      'moss',
+      'dusk',
+      'graphite',
+      'paper',
+      'mint',
     ]);
     // guard: the stored names and the page's marks are the lowercase ids
     expect(m.parseDarkTheme('ember')).toBe('ember');
     expect(m.themeAttr('ember')).toBe('ember');
-    expect(m.MODE_LABEL).toEqual({ system: 'System', light: 'Light', dark: 'Dark' });
+    expect(m.MODE_LABEL).toEqual({ system: 'system', light: 'light', dark: 'dark' });
   });
 
   it("pickTheme sets the pick and that side's mode", async () => {

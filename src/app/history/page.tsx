@@ -33,7 +33,7 @@ import { drillName } from '../copy';
 
 const TABS: readonly Tab[] = [...DRILL_IDS, 'playlists'];
 
-const GRAPH_LABEL: Record<DrillId, string> = { gridshot: 'Score', flicks: 'bits/s', precision: 'Score', tracking: 'On target %', clusters: 'Score' };
+const GRAPH_LABEL: Record<DrillId, string> = { gridshot: 'score', flicks: 'bits/s', precision: 'score', tracking: 'on target %', clusters: 'score' };
 
 const seconds = (ms: number) => String(Number((ms / 1000).toFixed(1)));
 
@@ -103,7 +103,7 @@ export default function HistoryPage() {
   const table = useMemo(() => bestsTable(m), [m]);
 
   let values: readonly number[] = [];
-  let label = 'Total';
+  let label = 'total';
   let fmt: (v: number) => { figure: string; unit: string } = (v) => ({ figure: formatRating(v), unit: '' });
   if (s.tab === 'playlists') {
     values = m.groups.find((g) => g.hash === s.hash)?.series.values ?? [];
@@ -141,15 +141,15 @@ export default function HistoryPage() {
         </div>
         <div className="hs-totals">
           <span>
-            <span className="hs-dim">Runs</span> <b data-testid="hist-runs">{model ? m.runCount : DASH}</b>
+            <span className="hs-dim">runs</span> <b data-testid="hist-runs">{model ? m.runCount : DASH}</b>
           </span>
           <span>
-            <span className="hs-dim">Time</span> <b data-testid="hist-time">{model ? timeLabel(m.playedMs) : DASH}</b>
+            <span className="hs-dim">time</span> <b data-testid="hist-time">{model ? timeLabel(m.playedMs) : DASH}</b>
           </span>
         </div>
       </header>
 
-      <div className="seg hs-bar" role="group" aria-label={s.tab === 'playlists' ? 'Preset' : 'Length'} data-testid="hist-options">
+      <div className="seg hs-bar" role="group" aria-label={s.tab === 'playlists' ? 'preset' : 'length'} data-testid="hist-options">
         {s.tab === 'playlists'
           ? m.groups.map((g) => (
               <button key={g.hash} type="button" className={g.hash === s.hash ? 'on' : undefined} aria-pressed={g.hash === s.hash} onClick={() => select({ hash: g.hash })}>
@@ -165,7 +165,7 @@ export default function HistoryPage() {
           m.groups.length === 0 &&
           (model ? (
             <span className="hs-nopreset state-empty" data-testid="hist-nopreset">
-              No presets
+              no presets
             </span>
           ) : (
             <span className="hs-dim hs-nopreset">{DASH}</span>
@@ -174,9 +174,9 @@ export default function HistoryPage() {
 
       <div className="hs-top">
         <div className="hs-nums">
-          <Big label="Best" figure={best?.figure ?? DASH} unit={best?.unit} testId="hist-best" main />
-          <Big label="Average of 10" figure={avgText?.figure ?? DASH} unit={avgText?.unit} testId="hist-avg" />
-          <Big label="Runs" figure={String(values.length)} testId="hist-count" />
+          <Big label="best" figure={best?.figure ?? DASH} unit={best?.unit} testId="hist-best" main />
+          <Big label="average of 10" figure={avgText?.figure ?? DASH} unit={avgText?.unit} testId="hist-avg" />
+          <Big label="runs" figure={String(values.length)} testId="hist-count" />
         </div>
         <ProgressGraph values={values} label={label} minSpan={s.tab === 'playlists' || s.tab === 'tracking' ? 10 : 0} />
       </div>
@@ -184,7 +184,7 @@ export default function HistoryPage() {
       <table className="hs-bests" data-testid="hist-bests">
         <thead>
           <tr>
-            <th className="hs-label">Bests</th>
+            <th className="hs-label">bests</th>
             {table.lengths.map((ms) => (
               <th key={ms} className="hs-label">
                 {seconds(ms)}

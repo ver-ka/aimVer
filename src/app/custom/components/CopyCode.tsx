@@ -6,7 +6,7 @@ import { encodePreset, type Preset } from '../../../preset';
 
 type State = 'idle' | 'copied' | 'manual';
 
-/** `Copy code`: clipboard when it works, else the code selected in a read-only field to copy by hand. */
+/** `copy code`: clipboard when it works, else the code selected in a read-only field to copy by hand. */
 export function CopyCode({ preset }: { preset: Preset }) {
   const [state, setState] = useState<State>('idle');
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -39,11 +39,11 @@ export function CopyCode({ preset }: { preset: Preset }) {
   }
 
   if (state === 'manual') {
-    return <input ref={field} type="text" readOnly className="code-out" data-testid="code-out" aria-label="Code" value={encodePreset(preset)} onBlur={() => setState('idle')} />;
+    return <input ref={field} type="text" readOnly className="code-out" data-testid="code-out" aria-label="code" value={encodePreset(preset)} onBlur={() => setState('idle')} />;
   }
   return (
     <Button className="copy-code" onClick={() => void copy()}>
-      {state === 'copied' ? 'Copied' : 'Copy code'}
+      {state === 'copied' ? 'copied' : 'copy code'}
     </Button>
   );
 }

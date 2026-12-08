@@ -85,21 +85,21 @@ export interface GraphModel {
   xTicks: number[];
 }
 
-const LABELS: Record<GraphKind, string> = { rate: 'Kills/s', flick: 'Flick ms', tracking: 'On target %', score: 'Score' };
+const LABELS: Record<GraphKind, string> = { rate: 'kills/s', flick: 'flick ms', tracking: 'on target %', score: 'score' };
 
 /**
- * What the run graph plots, named: the running `Average` (the blue line), the dim raw values under it
- * (`Every second`, `Every 2 s` where seconds are joined, or `Each flick` for flicks) and, when the model has misses, the `Miss` crosses.
+ * What the run graph plots, named: the running `average` (the blue line), the dim raw values under it
+ * (`every second`, `every 2 s` where seconds are joined, or `each flick` for flicks) and, when the model has misses, the `miss` crosses.
  * Empty without a drawn raw line (clusters plots one line, its score so far; a one-second run a level line).
  */
 export function runGraphLegend(m: GraphModel, drill: DrillId): LegendItem[] {
   if (m.raw.length < 2) return [];
-  const each = m.group === 1 ? 'Every second' : `Every ${m.group} s`;
+  const each = m.group === 1 ? 'every second' : `every ${m.group} s`;
   const items: LegendItem[] = [
-    { name: 'Average', mark: 'line' },
-    { name: drill === 'flicks' ? 'Each flick' : each, mark: 'raw' },
+    { name: 'average', mark: 'line' },
+    { name: drill === 'flicks' ? 'each flick' : each, mark: 'raw' },
   ];
-  if (m.misses.length > 0) items.push({ name: 'Miss', mark: 'miss' });
+  if (m.misses.length > 0) items.push({ name: 'miss', mark: 'miss' });
   return items;
 }
 

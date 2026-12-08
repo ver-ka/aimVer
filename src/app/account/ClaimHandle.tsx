@@ -58,13 +58,13 @@ export function ClaimHandle({ footer }: { footer?: ReactNode }) {
 
   return (
     <form className="ac-card ac-claim" onSubmit={(e) => void claim(e)}>
-      <h1 className="ac-title">Choose a handle</h1>
+      <h1 className="ac-title">choose a handle</h1>
       <div className="ac-field">
         <div className="ac-row">
           <input
             className="ac-input"
             type="text"
-            aria-label="Handle"
+            aria-label="handle"
             data-player=""
             aria-invalid={error === 'taken' || error === 'invalid'}
             aria-describedby={error === null ? undefined : errorId}
@@ -80,7 +80,7 @@ export function ClaimHandle({ footer }: { footer?: ReactNode }) {
             }}
           />
           <Button type="submit" kind="primary" disabled={busy}>
-            Claim
+            claim
           </Button>
         </div>
         {error !== null && (

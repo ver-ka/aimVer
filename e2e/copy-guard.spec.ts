@@ -18,6 +18,9 @@ test('plain labels and numbers pass', async ({ page }) => {
   await passes(page, '<button aria-label="share" placeholder="name">start method</button>');
   await passes(page, '<h1>history</h1><button>15</button><label>cm/360</label><th>aimVer dark</th><legend>#3</legend>');
   await passes(page, '<button><svg></svg></button><button class="btn"></button><p>sign in with Discord</p>');
+  // the wordmark, its V in its own span, reads whole
+  await passes(page, '<a><span class="logo-word">aim<span class="logo-v">V</span>er</span></a>');
+  await fails(page, '<p>aim<span>V</span>er</p>');
 });
 
 test('player text is exempt', async ({ page }) => {

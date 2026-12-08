@@ -7,83 +7,83 @@ import type { SettingsTab } from './logic';
 // the theme names come from mode.ts (MODE_LABEL, themeLabel): one map each, shared with the navbar.
 
 export const TAB_LABEL: Readonly<Record<SettingsTab, string>> = {
-  general: 'General',
-  sens: 'Sens',
-  mouse: 'Mouse',
-  crosshair: 'Crosshair',
-  display: 'Display',
-  sound: 'Sound',
+  general: 'general',
+  sens: 'sens',
+  mouse: 'mouse',
+  crosshair: 'crosshair',
+  display: 'display',
+  sound: 'sound',
 };
 
-export const START_LABEL: Readonly<Record<StartMode, string>> = { 'first shot': 'Shoot to start', countdown: '3, 2, 1' };
+export const START_LABEL: Readonly<Record<StartMode, string>> = { 'first shot': 'shoot to start', countdown: '3, 2, 1' };
 
 export const MAP_THEME_LABEL: Readonly<Record<MapTheme, string>> = {
   aimver: 'aimVer',
-  dark: 'Dark',
-  grey: 'Grey',
-  light: 'Light',
-  'white room': 'White room',
+  dark: 'dark',
+  grey: 'grey',
+  light: 'light',
+  'white room': 'white room',
 };
 
 export const COLOUR_BLIND_LABEL: Readonly<Record<ColourBlind, string>> = {
-  none: 'None',
-  protanopia: 'Protanopia',
-  deuteranopia: 'Deuteranopia',
-  tritanopia: 'Tritanopia',
+  none: 'none',
+  protanopia: 'protanopia',
+  deuteranopia: 'deuteranopia',
+  tritanopia: 'tritanopia',
 };
 
-export const HIT_SOUND_LABEL: Readonly<Record<HitSound, string>> = { thock: 'Thock', tone: 'Tone', click: 'Click', off: 'Off' };
+export const HIT_SOUND_LABEL: Readonly<Record<HitSound, string>> = { thock: 'thock', tone: 'tone', click: 'click', off: 'off' };
 
-export const SHADING_LABEL: Readonly<Record<'lit' | 'flat', string>> = { lit: 'Lit', flat: 'Flat' };
+export const SHADING_LABEL: Readonly<Record<'lit' | 'flat', string>> = { lit: 'lit', flat: 'flat' };
 
 /** The sounds the Sound tab previews. */
-export const SFX_LABEL: Readonly<Record<SfxName, string>> = { hit: 'Hit', move: 'Move', confirm: 'Confirm', back: 'Back' };
+export const SFX_LABEL: Readonly<Record<SfxName, string>> = { hit: 'hit', move: 'move', confirm: 'confirm', back: 'back' };
 
-export const ON_LABEL = 'On';
-export const OFF_LABEL = 'Off';
+export const ON_LABEL = 'on';
+export const OFF_LABEL = 'off';
 
 /** One line per setting row, what it does for the player (at most 64 characters, no full stop). */
 export const SETTING_HINTS = {
-  start: 'How a run begins',
-  game: 'Converts your sens to and from this game',
-  sens: 'Sets your cm/360 from your in-game sens',
-  cm360: 'How far your mouse moves for a full turn',
-  fov: 'The field of view in your game',
-  mice: 'Your active mouse, whose dpi sets your in-game sens',
-  newMouse: 'Adds a mouse you can switch to',
-  crosshairColour: 'Colour of the lines and dot',
-  inner: 'The four lines around the centre',
-  innerLength: 'How long each line is',
-  innerThickness: 'How thick each line is',
-  innerOffset: 'The gap between the lines and the centre',
-  innerOpacity: 'How solid the lines are',
-  dot: 'A dot at the centre',
-  dotSize: 'How big the dot is',
-  dotOpacity: 'How solid the dot is',
-  outline: 'A dark edge so it shows on any map',
-  outlineThickness: 'How thick the edge is',
-  outlineOpacity: 'How solid the edge is',
-  preview: 'Your targets and crosshair as set here',
-  mode: 'Light, dark, or whatever your device uses',
-  darkTheme: 'The colours used in dark mode',
-  lightTheme: 'The colours used in light mode',
-  colourBlind: 'Changes target colours to stay easy to tell apart',
-  targetColour: 'The colour of the targets',
-  shading: 'Lit targets look round, flat ones look like discs',
-  targetOutline: 'An edge around each target',
-  hitEffect: 'A flash when you hit a target',
-  mapTheme: 'The look of the room you shoot in',
-  mapColours: 'Your own colours for the room',
-  gridLines: 'Lines on the walls and floor',
-  scenery: 'Extra objects around the room',
-  renderScale: 'A lower scale gives more frames per second',
-  antiAliasing: 'Smooths jagged edges, but costs frames',
-  fpsCounter: 'Shows your frames per second while you play',
-  lowLatency: 'Cuts display lag, if your browser supports it',
-  volume: 'How loud the game is',
-  mute: 'Silences every sound',
-  hitSound: 'The sound a hit makes',
-  soundPreview: 'Plays each game sound once',
+  start: 'how a run begins',
+  game: 'converts your sens to and from this game',
+  sens: 'sets your cm/360 from your in-game sens',
+  cm360: 'how far your mouse moves for a full turn',
+  fov: 'the field of view in your game',
+  mice: 'your active mouse, whose dpi sets your in-game sens',
+  newMouse: 'adds a mouse you can switch to',
+  crosshairColour: 'colour of the lines and dot',
+  inner: 'the four lines around the centre',
+  innerLength: 'how long each line is',
+  innerThickness: 'how thick each line is',
+  innerOffset: 'the gap between the lines and the centre',
+  innerOpacity: 'how solid the lines are',
+  dot: 'a dot at the centre',
+  dotSize: 'how big the dot is',
+  dotOpacity: 'how solid the dot is',
+  outline: 'a dark edge so it shows on any map',
+  outlineThickness: 'how thick the edge is',
+  outlineOpacity: 'how solid the edge is',
+  preview: 'your targets and crosshair as set here',
+  mode: 'light, dark, or whatever your device uses',
+  darkTheme: 'the colours used in dark mode',
+  lightTheme: 'the colours used in light mode',
+  colourBlind: 'changes target colours to stay easy to tell apart',
+  targetColour: 'the colour of the targets',
+  shading: 'lit targets look round, flat ones look like discs',
+  targetOutline: 'an edge around each target',
+  hitEffect: 'a flash when you hit a target',
+  mapTheme: 'the look of the room you shoot in',
+  mapColours: 'your own colours for the room',
+  gridLines: 'lines on the walls and floor',
+  scenery: 'extra objects around the room',
+  renderScale: 'a lower scale gives more frames per second',
+  antiAliasing: 'smooths jagged edges, but costs frames',
+  fpsCounter: 'shows your frames per second while you play',
+  lowLatency: 'cuts display lag, if your browser supports it',
+  volume: 'how loud the game is',
+  mute: 'silences every sound',
+  hitSound: 'the sound a hit makes',
+  soundPreview: 'plays each game sound once',
 } as const;
 
 export type SettingId = keyof typeof SETTING_HINTS;

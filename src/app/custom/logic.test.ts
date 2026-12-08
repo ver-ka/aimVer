@@ -45,9 +45,10 @@ const withSteps = (n: number, ms = 30000): Preset => {
 const snapshot = (p: unknown): string => JSON.stringify(p);
 
 describe('presetLabel', () => {
-  it('shows the old default name `preset` as `Preset` and leaves every other name', () => {
-    expect(presetLabel('Preset')).toBe('Preset');
-    expect(presetLabel('Preset')).toBe('Preset');
+  it('shows the sentence-case default name `Preset` as `preset` and leaves every other name', () => {
+    expect(presetLabel('Preset')).toBe('preset');
+    expect(presetLabel('preset')).toBe('preset');
+    expect(presetLabel('PRESET')).toBe('PRESET');
     expect(presetLabel('my preset')).toBe('my preset');
   });
 });
@@ -63,7 +64,7 @@ describe('listedPresets', () => {
 describe('newPreset', () => {
   it('has the default name and one default gridshot step', () => {
     const p = fresh();
-    expect(p).toEqual({ id: 'a', name: 'Preset', steps: [defaultStep('gridshot')], createdAt: T0, updatedAt: T0 });
+    expect(p).toEqual({ id: 'a', name: 'preset', steps: [defaultStep('gridshot')], createdAt: T0, updatedAt: T0 });
   });
 });
 
@@ -76,7 +77,7 @@ describe('duplicatePreset', () => {
     expect(d.builtin).toBeUndefined();
     expect('builtin' in d).toBe(false);
     expect(d.id).toBe('b');
-    expect(d.name).toBe('Reflex copy');
+    expect(d.name).toBe('reflex copy');
     expect(d.steps).toEqual(src.steps);
     expect(d.steps).not.toBe(src.steps);
     expect(d.steps[0]).not.toBe(src.steps[0]);
@@ -101,7 +102,7 @@ describe('renamePreset', () => {
     expect(r.name).toBe('speed');
     expect(r.updatedAt).toBe(T1);
     expect(presetHash(r)).toBe(presetHash(p));
-    expect(renamePreset(p, '', T1).name).toBe('Preset');
+    expect(renamePreset(p, '', T1).name).toBe('preset');
   });
 });
 
@@ -361,8 +362,8 @@ describe('totals and lists', () => {
     expect(list).toHaveLength(1);
     const renamed = renamePreset(a, 'z', T1);
     const replaced = upsertPreset(added, renamed);
-    expect(replaced.map((p) => p.name)).toEqual(['z', 'Preset']);
-    expect(added[0].name).toBe('Preset');
+    expect(replaced.map((p) => p.name)).toEqual(['z', 'preset']);
+    expect(added[0].name).toBe('preset');
   });
   it('deletePreset removes by id', () => {
     const list = [fresh(), newPreset('b', T0)];

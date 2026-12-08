@@ -7,7 +7,7 @@ import { useDarkTheme, useLight, useLightTheme } from '../useMode';
 import { Button } from './Button';
 import { PaletteIcon } from './icons';
 
-const SIDE_LABEL = { dark: 'Dark', light: 'Light' } as const;
+const SIDE_LABEL = { dark: 'dark', light: 'light' } as const;
 
 const SIDES = [
   ['dark', DARK_THEMES],
@@ -55,7 +55,7 @@ export function ThemeButton(): ReactElement {
         {themeLabel(shown)}
       </Button>
       {open && (
-        <div className="theme-pop" role="dialog" aria-label="Theme" data-testid="theme-pop">
+        <div className="theme-pop" role="dialog" aria-label="theme" data-testid="theme-pop">
           {SIDES.map(([side, themes]) => (
             <div key={side} className="theme-group" role="group" aria-label={SIDE_LABEL[side]}>
               <span className="theme-side" aria-hidden="true">

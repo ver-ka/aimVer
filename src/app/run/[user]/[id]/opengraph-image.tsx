@@ -78,7 +78,7 @@ function Card({ m, avatar }: { m: RunOgModel; avatar: string | null }): ReactEle
           {m.accuracy !== null && (
             <div style={{ display: 'flex', alignItems: 'baseline', marginLeft: 56 }}>
               <span style={{ color: ICE.hi, fontSize: 64 }}>{m.accuracy}</span>
-              <span style={{ color: ICE.dim, fontSize: 32, marginLeft: 12 }}>Accuracy</span>
+              <span style={{ color: ICE.dim, fontSize: 32, marginLeft: 12 }}>accuracy</span>
             </div>
           )}
         </div>

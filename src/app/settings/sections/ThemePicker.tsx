@@ -43,7 +43,7 @@ export function ThemePicker<T extends Theme>({
   onPick,
 }: {
   id: 'dark-theme' | 'light-theme';
-  label: 'Dark theme' | 'Light theme';
+  label: 'dark theme' | 'light theme';
   hint?: SettingId;
   themes: readonly T[];
   value: T;

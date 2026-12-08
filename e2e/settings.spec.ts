@@ -114,10 +114,10 @@ test('a fixed-fov game has no fov field', async ({ page }) => {
 test('home shows five drill cards in order and no login or leaderboard', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByTestId('drill-card')).toHaveCount(5);
-  await expect(page.getByTestId('drill-card').locator('h3')).toHaveText(['Gridshot', 'Flicks', 'Precision', 'Tracking', 'Clusters']);
+  await expect(page.getByTestId('drill-card').locator('h3')).toHaveText(['gridshot', 'flicks', 'precision', 'tracking', 'clusters']);
   // clusters is played to its count: the card says so, and its start goes to its page
   await expect(page.getByTestId('card-count')).toHaveText('150 kills');
-  await expect(page.getByTestId('drill-card').nth(4).getByRole('link', { name: 'Play' })).toHaveAttribute('href', '/play/clusters');
+  await expect(page.getByTestId('drill-card').nth(4).getByRole('link', { name: 'play' })).toHaveAttribute('href', '/play/clusters');
   await expect(page.locator('main').getByText(/login|leaderboard/i)).toHaveCount(0);
   // fits a phone: no sideways scroll at 390 px
   await page.setViewportSize({ width: 390, height: 844 });
@@ -181,23 +181,23 @@ test('drill cards show a dash with no best and the duration survives a reload', 
   await expect(page.getByTestId('best-gridshot')).toHaveText('-');
 });
 
-test('a blank mouse name falls back to Mouse', async ({ page }) => {
+test('a blank mouse name falls back to mouse', async ({ page }) => {
   await page.goto('/settings');
   await page.getByRole('tab', { name: 'mouse' }).click();
   const name = page.getByTestId('name-default');
   await name.fill('   ');
   await name.blur();
-  await expect(page.getByTestId('chip')).toContainText('Mouse · 800 dpi');
-  await expect(page.getByTestId('name-default')).toHaveValue('Mouse');
+  await expect(page.getByTestId('chip')).toContainText('mouse · 800 dpi');
+  await expect(page.getByTestId('name-default')).toHaveValue('mouse');
 });
 
 test('a game whose sens is a percent says so on the field', async ({ page }) => {
   await page.goto('/settings?tab=sens');
   await page.getByTestId('game').selectOption('fortnite');
-  await expect(page.getByLabel('In-game sens %', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('in-game sens %', { exact: true })).toBeVisible();
   await page.getByTestId('game').selectOption('valorant');
-  await expect(page.getByLabel('In-game sens', { exact: true })).toBeVisible();
-  await expect(page.getByLabel('In-game sens %', { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel('in-game sens', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('in-game sens %', { exact: true })).toHaveCount(0);
 });
 
 test('the hit sound choice previews once, persists across a reload and off plays nothing', async ({ page }) => {
@@ -214,7 +214,7 @@ test('the hit sound choice previews once, persists across a reload and off plays
   const starts = () => page.evaluate(() => (window as unknown as { __starts: number[] }).__starts);
   await page.goto('/settings');
   await page.getByRole('tab', { name: 'sound' }).click();
-  await expect(page.getByTestId('hit').getByRole('button')).toHaveText(['Thock', 'Tone', 'Click', 'Off']);
+  await expect(page.getByTestId('hit').getByRole('button')).toHaveText(['thock', 'tone', 'click', 'off']);
   await expect(page.getByTestId('hit-thock')).toHaveAttribute('aria-pressed', 'true');
   await noSentences(page, 'sound-panel', [], STRICT);
 
@@ -246,12 +246,12 @@ test('the hit sound choice previews once, persists across a reload and off plays
 test('general: the start method persists across reload, with its hint and no length row', async ({ page }) => {
   const stored = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? '{}'), SETTINGS_KEY);
   await page.goto('/settings');
-  await expect(page.getByRole('tab', { name: 'General' })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('tab')).toHaveText(['General', 'Sens', 'Mouse', 'Crosshair', 'Display', 'Sound']);
+  await expect(page.getByRole('tab', { name: 'general' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab')).toHaveText(['general', 'sens', 'mouse', 'crosshair', 'display', 'sound']);
   const panel = page.getByTestId('general-panel');
-  await expect(panel).toContainText('Start method');
-  await expect(panel.locator('[data-setting="start"] .hint')).toHaveText('How a run begins');
-  await expect(page.getByTestId('start').getByRole('button')).toHaveText(['Shoot to start', '3, 2, 1']);
+  await expect(panel).toContainText('start method');
+  await expect(panel.locator('[data-setting="start"] .hint')).toHaveText('how a run begins');
+  await expect(page.getByTestId('start').getByRole('button')).toHaveText(['shoot to start', '3, 2, 1']);
   await expect(page.getByTestId('length')).toHaveCount(0);
   await expect(page.getByTestId('start-first-shot')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('start-countdown')).toHaveAttribute('aria-pressed', 'false');
@@ -267,7 +267,7 @@ test('general: the start method persists across reload, with its hint and no len
   await expect.poll(async () => (await stored()).start).toBe('first shot');
 });
 
-test('every settings tab is in sentence case, its hints short, at 1440 and 360 wide with no sideways scroll', async ({ page }) => {
+test('every settings tab is in lowercase, its hints short, at 1440 and 360 wide with no sideways scroll', async ({ page }) => {
   for (const width of [1440, 360]) {
     await page.setViewportSize({ width, height: 900 });
     for (const tab of ['general', 'sens', 'mouse', 'crosshair', 'display', 'sound']) {
@@ -286,14 +286,14 @@ test('every settings tab is in sentence case, its hints short, at 1440 and 360 w
   }
 });
 
-test('a stored countdown start and 15 s length show on settings and home, and picking Shoot to start changes only start', async ({ page }) => {
+test('a stored countdown start and 15 s length show on settings and home, and picking shoot to start changes only start', async ({ page }) => {
   const stored = () => page.evaluate((key) => localStorage.getItem(key) ?? '{}', SETTINGS_KEY);
   const seeded = JSON.stringify({ ...DEFAULT_SETTINGS, start: 'countdown', durationMs: 15000 });
   await page.addInitScript(([key, v]) => { if (localStorage.getItem(key) === null) localStorage.setItem(key, v); }, [SETTINGS_KEY, seeded] as const);
   await page.goto('/settings');
   await expect(page.getByTestId('start-countdown')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByRole('button', { name: 'Shoot to start' })).toHaveAttribute('aria-pressed', 'false');
-  await page.getByRole('button', { name: 'Shoot to start' }).click();
+  await expect(page.getByRole('button', { name: 'shoot to start' })).toHaveAttribute('aria-pressed', 'false');
+  await page.getByRole('button', { name: 'shoot to start' }).click();
   await expect.poll(async () => (JSON.parse(await stored()) as { start: string }).start).toBe('first shot');
   const after = JSON.parse(await stored()) as Record<string, unknown>;
   const before = JSON.parse(seeded) as Record<string, unknown>;
@@ -348,18 +348,18 @@ test('three.js loads with the display tab, never with the settings page', async 
 
 test('the display tab sits after crosshair and shows a preview and labels only', async ({ page }) => {
   await openDisplay(page);
-  await expect(page.getByRole('tab')).toHaveText(['General', 'Sens', 'Mouse', 'Crosshair', 'Display', 'Sound']);
+  await expect(page.getByRole('tab')).toHaveText(['general', 'sens', 'mouse', 'crosshair', 'display', 'sound']);
   await expect(page.getByTestId('display-preview').locator('canvas')).toHaveCount(1);
   await noSentences(page, 'display-panel', [], STRICT);
   const lines = (await page.getByTestId('display-panel').innerText()).split('\n').map((l) => l.trim()).filter(Boolean);
-  for (const label of ['Preview', 'Colour blind mode', 'Targets', 'Colour', 'Custom', 'Shading', 'Outline', 'Width', 'Hit effect', 'Map', 'Theme', 'Colours', 'Walls', 'Floor', 'Grid', 'Accent', 'Grid lines', 'Scenery', 'Performance', 'Render scale', 'Anti-aliasing', 'FPS counter', 'Reset']) {
+  for (const label of ['preview', 'colour blind mode', 'targets', 'colour', 'custom', 'shading', 'outline', 'width', 'hit effect', 'map', 'theme', 'colours', 'walls', 'floor', 'grid', 'accent', 'grid lines', 'scenery', 'performance', 'render scale', 'anti-aliasing', 'fps counter', 'reset']) {
     expect(lines, label).toContain(label);
   }
   // every colour input has its own name; the target swatches are the group "colour"
-  for (const name of ['Outline colour', 'Walls colour', 'Floor colour', 'Grid colour', 'Accent colour']) {
+  for (const name of ['outline colour', 'walls colour', 'floor colour', 'grid colour', 'accent colour']) {
     await expect(page.getByLabel(name, { exact: true })).toHaveCount(1);
   }
-  await expect(page.getByRole('group', { name: 'Colour', exact: true })).toHaveCount(1);
+  await expect(page.getByRole('group', { name: 'colour', exact: true })).toHaveCount(1);
   await pressed(page, 'display-colour-blind-none');
   await pressed(page, 'display-colour-e06c75');
   await pressed(page, 'display-shading-lit');
@@ -489,7 +489,7 @@ test('at 1440 every settings tab sits in one centred column: the tabs and each p
   await page.goto('/settings');
   const tabs = page.getByRole('tablist');
   const edges: number[][] = [];
-  for (const name of ['General', 'Sens', 'Mouse', 'Crosshair', 'Display', 'Sound']) {
+  for (const name of ['general', 'sens', 'mouse', 'crosshair', 'display', 'sound']) {
     await page.getByRole('tab', { name, exact: true }).click();
     const panel = page.locator('main .panel').first();
     await expect(panel).toBeVisible();
@@ -514,13 +514,13 @@ test('at 1440 every settings tab sits in one centred column: the tabs and each p
   expect(Math.round((await tabs.boundingBox())!.x)).toBe(left);
 });
 
-test('a stored mouse named mouse shows as Mouse and is saved only when edited', async ({ page }) => {
-  const seeded = JSON.stringify({ ...DEFAULT_SETTINGS, mice: [{ id: 'default', name: 'mouse', dpi: 800 }] });
+test('a stored mouse named Mouse (the sentence-case default) shows as mouse and is saved only when edited', async ({ page }) => {
+  const seeded = JSON.stringify({ ...DEFAULT_SETTINGS, mice: [{ id: 'default', name: 'Mouse', dpi: 800 }] });
   await page.addInitScript(([key, v]) => { if (localStorage.getItem(key) === null) localStorage.setItem(key, v); }, [SETTINGS_KEY, seeded] as const);
   await page.goto('/settings?tab=mouse');
   const name = page.getByTestId('name-default');
-  await expect(name).toHaveValue('Mouse');
-  await expect(page.getByTestId('chip')).toContainText('Mouse · 800 dpi');
+  await expect(name).toHaveValue('mouse');
+  await expect(page.getByTestId('chip')).toContainText('mouse · 800 dpi');
   await name.focus();
   await name.blur();
   expect(await page.evaluate((key) => localStorage.getItem(key), SETTINGS_KEY)).toBe(seeded);
@@ -531,15 +531,15 @@ test('a stored mouse named mouse shows as Mouse and is saved only when edited', 
 
 test('a setting\'s hint describes its control and stays out of its name', async ({ page }) => {
   await page.goto('/settings?tab=sens');
-  await expect(page.getByTestId('game')).toHaveAccessibleName('Game');
-  await expect(page.getByTestId('game')).toHaveAccessibleDescription('Converts your sens to and from this game');
+  await expect(page.getByTestId('game')).toHaveAccessibleName('game');
+  await expect(page.getByTestId('game')).toHaveAccessibleDescription('converts your sens to and from this game');
   await expect(page.getByTestId('cm360')).toHaveAccessibleName('cm/360');
   await page.goto('/settings?tab=sound');
-  await expect(page.getByTestId('volume')).toHaveAccessibleName('Volume');
-  await expect(page.getByTestId('volume')).toHaveAccessibleDescription('How loud the game is');
+  await expect(page.getByTestId('volume')).toHaveAccessibleName('volume');
+  await expect(page.getByTestId('volume')).toHaveAccessibleDescription('how loud the game is');
   await page.goto('/settings?tab=crosshair');
-  await expect(page.getByTestId('color')).toHaveAccessibleName('Colour');
-  await expect(page.getByTestId('inner-on')).toHaveAccessibleDescription('The four lines around the centre');
+  await expect(page.getByTestId('color')).toHaveAccessibleName('colour');
+  await expect(page.getByTestId('inner-on')).toHaveAccessibleDescription('the four lines around the centre');
   await page.goto('/settings?tab=display');
-  await expect(page.getByRole('group', { name: 'Hit effect', exact: true })).toHaveAccessibleDescription('A flash when you hit a target');
+  await expect(page.getByRole('group', { name: 'hit effect', exact: true })).toHaveAccessibleDescription('a flash when you hit a target');
 });

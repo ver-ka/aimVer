@@ -51,7 +51,7 @@ test('signed out, or with no account service, home has no strip', async ({ page 
   expect(await slotHeight(page)).toBe(0);
   expect(await marked(page)).toBe(false);
   // One heading for the page, read by screen readers only.
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Home');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('home');
 
   await useFake(page, signedIn('player'));
   await page.reload();
@@ -143,7 +143,7 @@ test('signed in: the local week at once with the service offline, more after a p
 
   // Offline: the account is signed in but unread, the pull cannot run; the strip shows what is here.
   await expect(week(page)).toBeVisible();
-  await expect(week(page).getByRole('heading')).toHaveText('This week');
+  await expect(week(page).getByRole('heading')).toHaveText('this week');
   await expect(page.getByTestId('week-runs')).toHaveText('4');
   await expect(page.getByTestId('week-time')).toHaveText('0:02:15');
   await expect(page.getByTestId('week-drills')).toHaveText('3');
@@ -284,12 +284,12 @@ test('the convert card shows cm/360 and the in-game sens and opens /convert', as
   await page.addInitScript(([key, v]) => localStorage.setItem(key, v), [SETTINGS_KEY, JSON.stringify({ ...DEFAULT_SETTINGS, gameId: 'valorant', cm360: 34 })] as const);
   await page.goto('/');
   const card = page.getByTestId('convert-card');
-  await expect(card.getByRole('heading', { level: 3 })).toHaveText('Convert');
+  await expect(card.getByRole('heading', { level: 3 })).toHaveText('convert');
   await expect(page.getByTestId('convert-card-cm360')).toHaveText('34.0');
   await expect(page.getByTestId('convert-card-ingame')).toHaveText(inGameSens({ gameId: 'valorant', dpi: 800, cm360: 34 }, 34)!);
   await expect(card).toContainText('Valorant');
   await noSentences(page, 'convert-card');
-  await card.getByRole('link', { name: 'Open' }).click();
+  await card.getByRole('link', { name: 'open' }).click();
   await expect(page).toHaveURL('/convert');
 });
 
@@ -301,9 +301,9 @@ test('home: drills then tools; each drill, finder and custom card with its still
   // The convert card has no still: nothing set, and nothing drawn behind it.
   await expect(page.getByTestId('convert-card')).toBeVisible();
   expect(await page.getByTestId('convert-card').evaluate((e) => [getComputedStyle(e).getPropertyValue('--still').trim(), getComputedStyle(e, '::before').backgroundImage])).toEqual(['', 'none']);
-  await expect(page.getByRole('heading', { level: 2 })).toHaveText(['Drills', 'Tools']);
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText(['drills', 'tools']);
   // The length bar sits on the drills line.
-  await expect(page.locator('.home-line').first().getByRole('group', { name: 'Duration' })).toBeVisible();
+  await expect(page.locator('.home-line').first().getByRole('group', { name: 'duration' })).toBeVisible();
   // Each card's still, its own: a statically imported WebP drawn on the card's ::before layer.
   const names = [...DRILL_IDS, 'finder', 'custom'];
   const stills = await page.locator(CARDS).evaluateAll((els) => els.map((e) => ({ v: getComputedStyle(e).getPropertyValue('--still').trim(), bg: getComputedStyle(e, '::before').backgroundImage })));
@@ -312,8 +312,8 @@ test('home: drills then tools; each drill, finder and custom card with its still
     expect(s.v).toMatch(new RegExp(`^url\\(["']?/_next/static/media/${names[i]}\\.[^/]+\\.webp["']?\\)$`));
     expect(s.bg).toMatch(new RegExp(`^url\\("http://localhost:3100/_next/static/media/${names[i]}\\.[^/]+\\.webp"\\)$`));
   });
-  await expect(finderCard(page).getByRole('heading', { level: 3 })).toHaveText('Finder');
-  await expect(customCard(page).getByRole('heading', { level: 3 })).toHaveText('Custom');
+  await expect(finderCard(page).getByRole('heading', { level: 3 })).toHaveText('finder');
+  await expect(customCard(page).getByRole('heading', { level: 3 })).toHaveText('custom');
   // Nothing played: dashes and zeros.
   await expect(page.getByTestId('finder-card-value')).toHaveText('-');
   await expect(page.getByTestId('finder-card-state')).toHaveCount(0);
@@ -336,13 +336,13 @@ test('the finder card shows the estimate and opens /finder', async ({ page }) =>
   await page.reload();
   const value = fmtCm(roundCm(est.cm360));
   await expect(page.getByTestId('finder-card-value')).toHaveText(value);
-  await expect(page.getByTestId('finder-card-state')).toHaveText('Best sens found');
+  await expect(page.getByTestId('finder-card-state')).toHaveText('best sens found');
   const ctx = { gameId: 'valorant', dpi: DEFAULT_SETTINGS.mice[0].dpi, cm360: DEFAULT_SETTINGS.cm360 };
   await expect(page.getByTestId('finder-card-ingame')).toHaveText(inGameSens(ctx, roundCm(est.cm360))!);
   await expect(page.getByTestId('finder-card-game')).toHaveText('Valorant');
   await expect(page.getByTestId('finder-card-sessions')).toHaveText('1');
   await noSentences(page, 'finder-card');
-  await finderCard(page).getByRole('link', { name: 'Open' }).click();
+  await finderCard(page).getByRole('link', { name: 'open' }).click();
   await expect(page).toHaveURL(/\/finder$/);
   await expect(page.getByTestId('finder-estimate')).toHaveText(`${value} cm/360`);
 });
@@ -358,7 +358,7 @@ test('the custom card counts the presets /custom lists and the playlists, and op
   await page.reload();
   await expect(page.getByTestId('custom-card-playlists')).toHaveText('1');
   await noSentences(page, 'custom-card');
-  await customCard(page).getByRole('link', { name: 'Open' }).click();
+  await customCard(page).getByRole('link', { name: 'open' }).click();
   await expect(page).toHaveURL(/\/custom$/);
   // The card's count is the list's length.
   await expect(page.getByTestId('preset-row')).toHaveCount(BUILTIN_PRESETS.length + mine.length);
@@ -444,7 +444,7 @@ test('the stills do not hold up first paint', async ({ page }) => {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   const first = page.getByTestId('drill-card').first();
   await expect(first.getByRole('heading', { level: 3 })).toBeVisible({ timeout: 1000 });
-  await expect(first.getByRole('link', { name: 'Play' })).toBeVisible({ timeout: 1000 });
+  await expect(first.getByRole('link', { name: 'play' })).toBeVisible({ timeout: 1000 });
   await expect.poll(() => held.length).toBeGreaterThan(0);
   // A still asked for and still held, the cards' text is on screen.
   await expect(page.getByTestId('drill-card')).toHaveCount(5);
@@ -511,7 +511,7 @@ test.describe('screens', () => {
       await seedHistory(page, { runs });
       await storeFinder(page, [foundSession('valorant').rec]);
       await page.reload();
-      await expect(page.getByTestId('finder-card-state')).toHaveText('Best sens found');
+      await expect(page.getByTestId('finder-card-state')).toHaveText('best sens found');
       await expect(page.getByTestId('best-gridshot')).not.toHaveText('-');
       await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
       await page.waitForLoadState('load');
@@ -522,13 +522,13 @@ test.describe('screens', () => {
 
 test('home: sectioned Drills and Tools; each drill card is named for its drill and plays by a button link with the play icon', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('heading', { level: 2 })).toHaveText(['Drills', 'Tools']);
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText(['drills', 'tools']);
   const cards = page.getByTestId('drill-card');
   await expect(cards).toHaveCount(5);
   for (const [i, d] of DRILL_IDS.entries()) {
     const card = cards.nth(i);
     await expect(card.getByRole('heading', { level: 3 })).toHaveText(drillName(d));
-    const play = card.getByRole('link', { name: 'Play' });
+    const play = card.getByRole('link', { name: 'play' });
     await expect(play).toHaveClass(/\bbtn\b/);
     await expect(play).not.toHaveClass(/primary/);
     await expect(play).toHaveAttribute('href', `/play/${d}`);
@@ -536,15 +536,15 @@ test('home: sectioned Drills and Tools; each drill card is named for its drill a
     await noSentences(page, card);
   }
   for (const id of ['finder-card', 'custom-card', 'convert-card']) {
-    await expect(page.getByTestId(id).getByRole('link', { name: 'Open' })).toHaveClass(/\bbtn\b/);
+    await expect(page.getByTestId(id).getByRole('link', { name: 'open' })).toHaveClass(/\bbtn\b/);
     await noSentences(page, id);
   }
 });
 
-test('home: the week strip is in sentence case', async ({ page }) => {
+test('home: the week strip is in lowercase', async ({ page }) => {
   await useFake(page, signedIn('player'));
   await open(page);
   await expect(week(page)).toBeVisible();
-  await expect(week(page).getByRole('heading')).toHaveText('This week');
+  await expect(week(page).getByRole('heading')).toHaveText('this week');
   await noSentences(page, 'week');
 });

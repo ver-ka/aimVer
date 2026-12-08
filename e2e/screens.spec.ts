@@ -184,7 +184,7 @@ test('clusters new best', async ({ page }) => {
   await page.goto(`/play/clusters?e2e=1&seed=${SEED}`);
   await seedBest(page, 'clusters', CLUSTERS_CAP_MS, Math.round(score * 0.9));
   await play(page, evs, CLUSTERS_CAP_MS);
-  await expect(page.getByTestId('result')).toContainText('New best');
+  await expect(page.getByTestId('result')).toContainText('new best');
   await shoot(page, 'clusters-new-best', false);
 });
 
@@ -219,7 +219,7 @@ test('gridshot new best', async ({ page }) => {
   await seedBest(page, 'gridshot', RUN_MS, Math.round(score * 0.91));
   await play(page, evs, RUN_MS);
   await expect(page.getByTestId('result-best')).toHaveText(String(score));
-  await expect(page.getByTestId('result')).toContainText('New best');
+  await expect(page.getByTestId('result')).toContainText('new best');
   await shoot(page, 'gridshot-new-best');
 });
 
@@ -427,21 +427,21 @@ test('history', async ({ page }) => {
   await page.waitForTimeout(200);
   await shot('history-open-playlist-1440', true);
   await page.keyboard.press('Escape');
-  await page.getByRole('tab', { name: 'Custom' }).click();
+  await page.getByRole('tab', { name: 'custom' }).click();
   await page.waitForTimeout(150);
   await shot('history-playlists-1440');
-  await page.getByRole('tab', { name: 'Clusters' }).click();
+  await page.getByRole('tab', { name: 'clusters' }).click();
   await page.waitForTimeout(150);
   await shot('history-clusters-1440');
-  await page.getByRole('tab', { name: 'Gridshot' }).click();
+  await page.getByRole('tab', { name: 'gridshot' }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(200);
   await shot('history-390');
   await shot('history-390-full', true);
-  await page.getByRole('tab', { name: 'Clusters' }).click();
+  await page.getByRole('tab', { name: 'clusters' }).click();
   await page.waitForTimeout(150);
   await shot('history-clusters-390-full', true);
-  await page.getByRole('tab', { name: 'Gridshot' }).click();
+  await page.getByRole('tab', { name: 'gridshot' }).click();
   await page.getByTestId('hist-row').first().click();
   await page.waitForTimeout(200);
   await shot('history-open-run-390-full', true);

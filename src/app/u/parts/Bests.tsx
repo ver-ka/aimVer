@@ -68,14 +68,14 @@ export function Bests({ part, userId, onRetry }: { part: Part<BestRow[]>; userId
   return (
     <section className="pf-bests" data-testid="profile-bests">
       <div className="pf-hrow">
-        <h2 className="pf-h">Bests</h2>
+        <h2 className="pf-h">bests</h2>
         <Readout row={on} />
       </div>
       {part.state === 'loading' && <span className="pf-dim">{DASH}</span>}
       {part.state === 'failed' && <Failed onRetry={onRetry} testId="bests-failed" />}
       {part.state === 'ok' && part.data.length === 0 && (
         <span className="pf-dim" data-testid="bests-unranked">
-          Unranked
+          unranked
         </span>
       )}
       {part.state === 'ok' && part.data.length > 0 && <Grid rows={part.data} userId={userId} onShow={setOn} />}

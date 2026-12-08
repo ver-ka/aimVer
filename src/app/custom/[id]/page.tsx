@@ -25,7 +25,7 @@ function NameField({ id, name }: { id: string; name: string }) {
   const [text, setText] = useState<string | null>(null);
   return (
     <label className="field">
-      Name
+      name
       <input
         type="text"
         data-testid="name"
@@ -48,13 +48,13 @@ export default function EditorPage({ params }: { params: Promise<{ id: string }>
   const [drill, setDrill] = useState<DrillId>('gridshot');
   if (mine === null) return <main className="page"><div className="panel">{DASH}</div></main>;
   const preset = mine.find((p) => p.id === id);
-  if (!preset) return <main className="page"><div className="panel">Not found</div></main>;
+  if (!preset) return <main className="page"><div className="panel">not found</div></main>;
   const last = preset.steps.length - 1;
   return (
     <main className="page">
       <div className="panel editor">
         <div className="ed-head">
-          <IconLink label="Back to custom" icon={<BackIcon />} href="/custom" />
+          <IconLink label="back to custom" icon={<BackIcon />} href="/custom" />
           <NameField id={id} name={preset.name} />
         </div>
         <ol className="steps" data-testid="steps">
@@ -78,15 +78,15 @@ export default function EditorPage({ params }: { params: Promise<{ id: string }>
           ))}
         </ol>
         <div className="foot">
-          <select aria-label="Drill" data-testid="add-drill" value={drill} onChange={(e) => setDrill(e.target.value as DrillId)}>
+          <select aria-label="drill" data-testid="add-drill" value={drill} onChange={(e) => setDrill(e.target.value as DrillId)}>
             {DRILL_IDS.map((d) => (
               <option key={d} value={d}>{drillName(d)}</option>
             ))}
           </select>
-          <Button onClick={() => edit(id, (p, now) => addStep(p, drill, now))}>Add step</Button>
+          <Button onClick={() => edit(id, (p, now) => addStep(p, drill, now))}>add step</Button>
           <span className="sp" />
           <span className="total" data-testid="total">{formatDuration(totalMs(preset))}</span>
-          <ButtonLink icon={<PlayIcon />} href={`/play/custom/${id}`}>Play</ButtonLink>
+          <ButtonLink icon={<PlayIcon />} href={`/play/custom/${id}`}>play</ButtonLink>
         </div>
       </div>
     </main>

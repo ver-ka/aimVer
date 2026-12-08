@@ -39,18 +39,18 @@ export function SignIn() {
 
   return (
     <div className="ac-card">
-      <h1 className="ac-title">Sign in</h1>
+      <h1 className="ac-title">sign in</h1>
       <div className="ac-field">
         <div className="ac-providers">
           {PROVIDERS.map((p) => (
             <Button key={p} className="ac-provider" icon={<ProviderGlyph provider={p} />} disabled={busy} onClick={() => void signIn(p)}>
-              Sign in with {PROVIDER_LABEL[p]}
+              sign in with {PROVIDER_LABEL[p]}
             </Button>
           ))}
         </div>
         {failed && (
           <span className="ac-err" role="alert">
-            Failed
+            failed
           </span>
         )}
       </div>

@@ -169,10 +169,10 @@ export default function CheckClient() {
       rawMissing={rawMissing}
       debug={debug}
       readDebug={readDebug}
-      rKey={view === 'playing' ? 'Reset' : 'Start'}
+      rKey={view === 'playing' ? 'reset' : 'start'}
       hud={<CheckHud turned={turned} counts={counts} cm={cm} hz={hz} pitch={pitch} cm360={sens.cm360} dpi={sens.dpi} />}
     >
-      {view === 'overlay' && <StartOverlay heading="Check" ready={ready} onStart={startNow} best={null} />}
+      {view === 'overlay' && <StartOverlay heading="check" ready={ready} onStart={startNow} best={null} />}
     </Stage>
   );
 }

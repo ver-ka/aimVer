@@ -22,7 +22,7 @@ test('the navbar: mark home, history, leaderboard, settings, then the account en
   await expect(page).toHaveTitle('aimVer');
   const nav = page.locator('nav.nav');
   // signed out with no backend there is no account end; the links start with these four
-  await expect(nav.getByRole('link').filter({ hasNotText: /^sign in$/ })).toHaveText(['aimVer', 'History', 'Leaderboard', 'Settings']);
+  await expect(nav.getByRole('link').filter({ hasNotText: /^sign in$/ })).toHaveText(['aimVer', 'history', 'leaderboard', 'settings']);
   for (const name of ['home', 'finder', 'custom', 'privacy', 'boards']) await expect(nav.getByRole('link', { name, exact: true })).toHaveCount(0);
   const mark = nav.getByRole('link', { name: 'aimver' });
   await expect(mark).toHaveAttribute('aria-current', 'page');
@@ -72,24 +72,24 @@ test('on a page shorter than the screen the footer sits at its foot; on a longer
 test('the footer links convert then privacy, each current on its own page', async ({ page }) => {
   const link = (name: string) => page.getByTestId('footer').getByRole('link', { name, exact: true });
   await page.goto('/privacy');
-  await expect(page.getByTestId('footer').getByRole('link')).toHaveText(['Convert', 'Privacy']);
-  await expect(link('Privacy')).toHaveAttribute('aria-current', 'page');
-  await expect(link('Convert')).not.toHaveAttribute('aria-current');
+  await expect(page.getByTestId('footer').getByRole('link')).toHaveText(['convert', 'privacy']);
+  await expect(link('privacy')).toHaveAttribute('aria-current', 'page');
+  await expect(link('convert')).not.toHaveAttribute('aria-current');
   await page.goto('/convert');
-  await expect(link('Convert')).toHaveAttribute('aria-current', 'page');
-  await expect(link('Privacy')).not.toHaveAttribute('aria-current');
+  await expect(link('convert')).toHaveAttribute('aria-current', 'page');
+  await expect(link('privacy')).not.toHaveAttribute('aria-current');
   await page.goto('/');
-  await expect(link('Convert')).not.toHaveAttribute('aria-current');
-  await expect(link('Privacy')).not.toHaveAttribute('aria-current');
+  await expect(link('convert')).not.toHaveAttribute('aria-current');
+  await expect(link('privacy')).not.toHaveAttribute('aria-current');
 });
 
 test('the account menu: account and sign out with its icon, no privacy', async ({ page }) => {
   await useFake(page, asPlayer(fixture(), 'demo'));
   await page.goto('/');
-  await page.locator('nav.nav').getByRole('button', { name: 'Menu' }).click();
+  await page.locator('nav.nav').getByRole('button', { name: 'menu' }).click();
   const menu = page.locator('nav.nav .ac-menu');
-  await expect(menu.getByRole('link', { name: 'Account', exact: true })).toBeVisible();
-  const out = menu.getByRole('button', { name: 'Sign out', exact: true });
+  await expect(menu.getByRole('link', { name: 'account', exact: true })).toBeVisible();
+  const out = menu.getByRole('button', { name: 'sign out', exact: true });
   await expect(out.locator('svg')).toHaveCount(1);
   await expect(menu.getByText('privacy')).toHaveCount(0);
 });
@@ -113,7 +113,7 @@ test('the sun and moon toggle flips the mode, persists, and syncs with the displ
   const nav = page.locator('nav.nav');
   // one fixed name, `light mode`, pressed while the page is light: dark now, so not pressed
   await expect(html).not.toHaveAttribute('data-mode', 'light');
-  const toggle = nav.getByRole('button', { name: 'Light mode', exact: true });
+  const toggle = nav.getByRole('button', { name: 'light mode', exact: true });
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   await expect(toggle).not.toHaveAttribute('title');
   await toggle.click();
@@ -139,7 +139,7 @@ test('from the system choice the first press sets the opposite explicit mode', a
   await page.emulateMedia({ colorScheme: 'light' });
   await page.goto('/');
   await expect(page.locator('html')).toHaveAttribute('data-mode', 'light');
-  const toggle = page.locator('nav.nav').getByRole('button', { name: 'Light mode', exact: true });
+  const toggle = page.locator('nav.nav').getByRole('button', { name: 'light mode', exact: true });
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   await toggle.click();
   await expect(page.locator('html')).not.toHaveAttribute('data-mode', 'light');
@@ -227,7 +227,7 @@ test('on the system choice the page and the toggle follow a live colour-scheme c
   await page.emulateMedia({ colorScheme: 'light' });
   await page.goto('/');
   const html = page.locator('html');
-  const toggle = page.locator('nav.nav').getByRole('button', { name: 'Light mode', exact: true });
+  const toggle = page.locator('nav.nav').getByRole('button', { name: 'light mode', exact: true });
   await expect(html).toHaveAttribute('data-mode', 'light');
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   await page.emulateMedia({ colorScheme: 'dark' });
@@ -337,7 +337,7 @@ for (const t of THEMES) {
   });
 }
 
-test('the navbar is labels only, and its account end follows sentence case', async ({ page }) => {
+test('the navbar is labels only, and its account end is lowercase', async ({ page }) => {
   await page.goto('/');
   const nav = page.locator('nav.nav');
   await noSentences(page, nav);
@@ -345,16 +345,16 @@ test('the navbar is labels only, and its account end follows sentence case', asy
   await useFake(page, asPlayer(fixture(), 'demo'));
   await page.goto('/');
   await expect(nav.locator('.ac-me [data-player]')).toHaveCount(1);
-  await nav.getByRole('button', { name: 'Menu' }).click();
+  await nav.getByRole('button', { name: 'menu' }).click();
   await noSentences(page, nav);
 });
 
-test('page titles are sentence case', async ({ page }) => {
+test('page titles are lowercase', async ({ page }) => {
   for (const [path, title] of [
-    ['/privacy', 'Privacy · aimVer'],
-    ['/no-such-page', 'Not found · aimVer'],
-    ['/leaderboards', 'Leaderboard · aimVer'],
-    ['/leaderboards/seasons', 'Past seasons · aimVer'],
+    ['/privacy', 'privacy · aimVer'],
+    ['/no-such-page', 'not found · aimVer'],
+    ['/leaderboards', 'leaderboard · aimVer'],
+    ['/leaderboards/seasons', 'past seasons · aimVer'],
   ] as const) {
     await page.goto(path);
     await expect(page, path).toHaveTitle(title);
@@ -364,12 +364,12 @@ test('page titles are sentence case', async ({ page }) => {
 test('the not found page is labels', async ({ page }) => {
   await page.goto('/no-such-page');
   const view = page.getByTestId('not-found');
-  await expect(view.getByRole('heading', { level: 1 })).toHaveText('Not found');
-  await expect(view.getByRole('link')).toHaveText(['Home', 'Leaderboard']);
+  await expect(view.getByRole('heading', { level: 1 })).toHaveText('not found');
+  await expect(view.getByRole('link')).toHaveText(['home', 'leaderboard']);
   await noSentences(page, view);
 });
 
-test('the page for an address no page answers is in sentence case', async ({ page }) => {
+test('the page for an address no page answers is in lowercase', async ({ page }) => {
   await page.goto('/no-such-page');
   await expect(page.getByTestId('not-found')).toBeVisible();
   await noSentences(page, 'not-found');

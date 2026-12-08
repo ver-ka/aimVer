@@ -96,19 +96,19 @@ export function bestsGrid(rows: readonly BestRow[]): { rows: { drill: DrillId; c
 function finderWords(f: FinderCard): string {
   // after the number the history word reads on in lowercase: `34.0 best found`
   if (f.state === 'found') return `${formatCm360(f.cm360)} ${historyWord('found', null).toLowerCase()}`;
-  return f.state === 'flat' ? historyWord('flat', null) : 'Best outside the tested range';
+  return f.state === 'flat' ? historyWord('flat', null) : 'best outside the tested range';
 }
 
 export type SetupKey = 'mouse' | 'dpi' | 'cm/360' | 'game' | 'sens' | 'finder';
 export interface SetupRow { key: SetupKey; label: string; value: string }
 
-const SETUP_LABEL: Readonly<Record<SetupKey, string>> = { mouse: 'Mouse', dpi: 'dpi', 'cm/360': 'cm/360', game: 'Game', sens: 'Sens', finder: 'Finder' };
+const SETUP_LABEL: Readonly<Record<SetupKey, string>> = { mouse: 'mouse', dpi: 'dpi', 'cm/360': 'cm/360', game: 'game', sens: 'sens', finder: 'finder' };
 const row = (key: SetupKey, value: string): SetupRow => ({ key, label: SETUP_LABEL[key], value });
 
 /**
- * The setup card's rows: mouse (the player's own name, the old default `mouse` as `Mouse`), dpi,
+ * The setup card's rows: mouse (the player's own name, the sentence-case default `Mouse` as `mouse`), dpi,
  * cm/360, then game and in-game sens with a known game, then the finder's latest result
- * (`34.0 best found`, `No clear best`, `Best outside the tested range`). Empty when the player shows neither.
+ * (`34.0 best found`, `no clear best`, `best outside the tested range`). Empty when the player shows neither.
  */
 export function setupRows(setup: SetupCard | null, finder: FinderCard | null): SetupRow[] {
   const out: SetupRow[] = [];
@@ -150,7 +150,7 @@ export function firstBoard(bests: readonly BestRow[], recent: readonly RecentRow
 /** One of a player's season finishes as a line of the profile's seasons section. */
 export interface SeasonLine { key: string; text: string; rank: 1 | 2 | 3 }
 
-/** The player's podium places, newest season first, then in BOARDS order: `Dec 2026 · Gridshot 60 s · #1`. Rows whose month is no season are left out. */
+/** The player's podium places, newest season first, then in BOARDS order: `dec 2026 · gridshot 60 s · #1`. Rows whose month is no season are left out. */
 export function profileSeasons(rows: readonly SeasonPodium[], userId: string): SeasonLine[] {
   const order = (r: SeasonPodium) => BOARDS.findIndex((b) => b.drill === r.board.drill && b.durationMs === r.board.durationMs);
   return rows

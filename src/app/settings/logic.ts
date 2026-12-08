@@ -106,13 +106,13 @@ export function addMouse(s: Settings, name: string, dpi: number): Settings {
   if (!validDpi(dpi)) return s;
   let n = s.mice.length + 1;
   while (s.mice.some((m) => m.id === `mouse-${n}`)) n++;
-  const profile: MouseProfile = { id: `mouse-${n}`, name: name.trim() || 'Mouse', dpi };
+  const profile: MouseProfile = { id: `mouse-${n}`, name: name.trim() || 'mouse', dpi };
   return { ...s, mice: [...s.mice, profile] };
 }
 
-/** A mouse's name as shown: the old default, exactly `mouse`, is shown as `Mouse` (stored names are never rewritten). */
+/** A mouse's name as shown: the sentence-case default, exactly `Mouse`, is shown as `mouse` (stored names are never rewritten). */
 export function mouseLabel(name: string): string {
-  return name === 'mouse' ? 'Mouse' : name;
+  return name === 'Mouse' ? 'mouse' : name;
 }
 
 export function removeMouse(s: Settings, mouseId: string): Settings {
@@ -127,7 +127,7 @@ export function setDpi(s: Settings, mouseId: string, dpi: number): Settings {
 }
 
 export function renameMouse(s: Settings, mouseId: string, name: string): Settings {
-  return { ...s, mice: s.mice.map((m) => (m.id === mouseId ? { ...m, name: name.trim() || 'Mouse' } : m)) };
+  return { ...s, mice: s.mice.map((m) => (m.id === mouseId ? { ...m, name: name.trim() || 'mouse' } : m)) };
 }
 
 export function setVolume(s: Settings, volume: number): Settings {

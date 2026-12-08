@@ -179,7 +179,7 @@ test('selectable cards are checked', async ({ page }) => {
   await useFake(page, asPlayer(fixture(), 'demo'));
   await page.goto('/account');
   const picker = page.getByTestId('banner-picker');
-  await expect(picker.getByRole('radio', { name: 'Podium', exact: true })).toBeChecked();
+  await expect(picker.getByRole('radio', { name: 'podium', exact: true })).toBeChecked();
   const chosen = picker.locator('.ac-bn.on');
   await expect(chosen).toHaveCount(1);
   await expect(chosen.locator('.opt-check')).toBeVisible();

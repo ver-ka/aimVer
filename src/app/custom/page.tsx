@@ -36,13 +36,13 @@ export default function CustomPage() {
   return (
     <main className="page">
       <div className="toolbar">
-        <Button kind="primary" disabled={!room} onClick={() => add(newPreset(newId(), nowIso()))}>New</Button>
+        <Button kind="primary" disabled={!room} onClick={() => add(newPreset(newId(), nowIso()))}>new</Button>
         <span className="importer">
           <input
             type="text"
             data-testid="code"
-            aria-label="Paste code"
-            placeholder="Paste code"
+            aria-label="paste code"
+            placeholder="paste code"
             aria-invalid={bad}
             value={code}
             onChange={(e) => {
@@ -53,7 +53,7 @@ export default function CustomPage() {
               if (e.key === 'Enter') doImport();
             }}
           />
-          <Button disabled={!room} onClick={doImport}>Import</Button>
+          <Button disabled={!room} onClick={doImport}>import</Button>
         </span>
       </div>
       {all === null ? (
@@ -61,10 +61,10 @@ export default function CustomPage() {
       ) : (
         <>
           <div className="prow phead" data-testid="preset-head">
-            <span>Name</span>
-            <span className="pnum">Steps</span>
-            <span className="pnum">Time</span>
-            <span className="pnum">Best</span>
+            <span>name</span>
+            <span className="pnum">steps</span>
+            <span className="pnum">time</span>
+            <span className="pnum">best</span>
           </div>
           <ul className="plist" data-testid="preset-list">
             {all.map((p, i) => (

@@ -125,10 +125,10 @@ test.describe('profile', () => {
     await expect(page.getByTestId('profile-time')).toHaveText(playedLabel(playedMs));
     expect(playedLabel(playedMs)).toMatch(/^\d+:\d{2}:\d{2}$/);
     await expect(page.getByTestId('profile-drills')).toHaveText(String(new Set(mine.map((r) => r.summary.drill)).size));
-    await expect(page.getByTestId('profile-joined')).toHaveText(`Joined ${demo.createdAt.slice(0, 10)}`);
+    await expect(page.getByTestId('profile-joined')).toHaveText(`joined ${demo.createdAt.slice(0, 10)}`);
     await expect(page.getByTestId('profile-bio')).toHaveText('low sens tracking main');
     // demo is 3rd or better on gridshot 30 s: the head names a placement at least that good.
-    await expect(page.getByTestId('profile-placement')).toHaveText(/^#[123] [A-Z][a-z]+ (\d+ s|150 kills)( top \d+%)?$/);
+    await expect(page.getByTestId('profile-placement')).toHaveText(/^#[123] [a-z]+ (\d+ s|150 kills)( top \d+%)?$/);
     // The flag is beside the handle's heading, not in it.
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('demo');
 
@@ -142,20 +142,20 @@ test.describe('profile', () => {
     };
     const socials = page.getByTestId('profile-socials');
     for (const [p, href] of Object.entries(hrefs)) {
-      const link = socials.getByRole('link', { name: p === 'website' ? 'Website example.com' : PLATFORM_LABEL[p as Platform], exact: true });
+      const link = socials.getByRole('link', { name: p === 'website' ? 'website example.com' : PLATFORM_LABEL[p as Platform], exact: true });
       await expect(link).toHaveAttribute('href', href);
       await expect(link).toHaveAttribute('target', '_blank');
       const rel = (await link.getAttribute('rel'))!.split(' ');
       for (const token of ['noopener', 'noreferrer', 'nofollow', 'ugc']) expect(rel).toContain(token);
     }
-    await expect(socials.getByRole('link', { name: 'Website example.com', exact: true }).locator('[data-player]')).toHaveText('example.com');
+    await expect(socials.getByRole('link', { name: 'website example.com', exact: true }).locator('[data-player]')).toHaveText('example.com');
     await expect(socials.getByRole('link')).toHaveCount(6);
     const discord = page.getByTestId('social-discord');
     await expect(discord).toContainText('demo.aim');
     await expect(discord.locator('a')).toHaveCount(0);
-    const copy = discord.getByRole('button', { name: 'Copy Discord', exact: true });
+    const copy = discord.getByRole('button', { name: 'copy Discord', exact: true });
     await expect(copy.locator('svg')).toHaveCount(1);
-    await expect(copy).toHaveAccessibleName('Copy Discord');
+    await expect(copy).toHaveAccessibleName('copy Discord');
     // the Discord name is the player's own text
     await expect(discord.locator('.pf-discordname')).toHaveAttribute('data-player', '');
 
@@ -163,54 +163,54 @@ test.describe('profile', () => {
     const shown = setupRows(demo.setup, demo.finder);
     const rows = Object.fromEntries(shown.map((r) => [r.key, r.value]));
     expect(shown.map((r) => r.key)).toEqual(['mouse', 'dpi', 'cm/360', 'game', 'sens', 'finder']);
-    expect(shown.map((r) => r.label)).toEqual(['Mouse', 'dpi', 'cm/360', 'Game', 'Sens', 'Finder']);
+    expect(shown.map((r) => r.label)).toEqual(['mouse', 'dpi', 'cm/360', 'game', 'sens', 'finder']);
     await expect(setup.getByTestId('setup-cm360')).toHaveText(`${rows['cm/360']}cm/360`);
     await expect(setup.getByTestId('setup-sens')).toHaveText(`${rows.sens}Valorant`);
     for (const r of shown.filter((x) => ['mouse', 'dpi', 'finder'].includes(x.key))) await expect(setup.getByTestId(`setup-${r.key}`)).toHaveText(`${r.label}${r.value}`);
     await expect(setup.getByTestId('setup-mouse').locator('dd')).toHaveAttribute('data-player', '');
-    await expect(setup.getByTestId('setup-finder')).toHaveText(/^Finder\d+\.\d best found$/);
+    await expect(setup.getByTestId('setup-finder')).toHaveText(/^finder\d+\.\d best found$/);
 
     // A cell is the score and the rank; hover shows the board, top n% and the day in the readout.
     const cell = page.getByTestId('best-gridshot-30000');
     await expect(cell).toHaveText(/^\d+#[123](top \d+%)?$/);
     await expect(page.getByTestId('bests-readout')).toHaveText('');
     await cell.hover();
-    await expect(page.getByTestId('bests-readout')).toHaveText(/^Gridshot 30 stop \d+%\d{4}-\d{2}-\d{2}$/);
+    await expect(page.getByTestId('bests-readout')).toHaveText(/^gridshot 30 stop \d+%\d{4}-\d{2}-\d{2}$/);
     // The pointer off the table first, to the page's far left edge, where no cell can ever be: focus
     // scrolls the page, and a pointer left on a cell would then leave the table or enter another cell
     // and overwrite the focused cell's readout, as the browser sends those after the scroll.
     await page.mouse.move(0, 400);
     await expect(page.getByTestId('bests-readout')).toHaveText('');
     await page.getByTestId('best-clusters').locator('a, [tabindex="0"]').focus();
-    await expect(page.getByTestId('bests-readout')).toHaveText(/^Clusters 150 kills(top \d+%)?\d{4}-\d{2}-\d{2}$/);
+    await expect(page.getByTestId('bests-readout')).toHaveText(/^clusters 150 kills(top \d+%)?\d{4}-\d{2}-\d{2}$/);
     await expect(page.getByTestId('profile-bests').getByRole('columnheader', { name: '30 s' })).toBeVisible();
-    await expect(page.getByTestId('profile-bests').getByRole('rowheader', { name: 'Gridshot', exact: true })).toBeVisible();
+    await expect(page.getByTestId('profile-bests').getByRole('rowheader', { name: 'gridshot', exact: true })).toBeVisible();
 
     await expect(page.getByTestId('heatmap-day')).toHaveCount(heatmapCells([], new Date()).length);
-    await expect(page.getByTestId('hist-graph').getByRole('img', { name: 'Progress graph' })).toBeVisible();
+    await expect(page.getByTestId('hist-graph').getByRole('img', { name: 'progress graph' })).toBeVisible();
     // four runs: the dots only (the lines need five), and the legend names only what is drawn
-    await expect(page.getByTestId('hist-legend').locator('li')).toHaveText(['Run']);
+    await expect(page.getByTestId('hist-legend').locator('li')).toHaveText(['run']);
 
     await expect(page.getByTestId('recent-row')).toHaveCount(10);
     // Every run here is at the setup card's cm/360: no cm/360 column.
     expect(new Set(mine.map((r) => formatCm360(r.summary.cm360)))).toEqual(new Set([formatCm360(demo.setup!.cm360)]));
     await expect(page.getByTestId('profile-recent').getByRole('columnheader', { name: 'cm/360' })).toHaveCount(0);
-    await expect(page.getByTestId('profile-recent').getByRole('columnheader')).toHaveText(['Score', 'Unit', 'Drill', 'Acc', 'Date']);
+    await expect(page.getByTestId('profile-recent').getByRole('columnheader')).toHaveText(['score', 'unit', 'drill', 'acc', 'date']);
     const newest = [...mine].filter((r) => !r.held && !r.hidden).sort((a, b) => Date.parse(b.summary.at) - Date.parse(a.summary.at)).slice(0, 10);
     const logged = newest.filter((r) => r.logPath !== null);
     const links = page.getByTestId('recent-open');
     await expect(links).toHaveCount(logged.length);
     for (const r of logged) await expect(page.locator(`a[href="/run/${demo.id}/${r.summary.id}"]`).first()).toBeVisible();
 
-    // headings, tabs and labels in sentence case; the handle, bio and socials are the player's own text
+    // headings, tabs and labels in lowercase; the handle, bio and socials are the player's own text
     for (const id of ['profile-head', 'profile-numbers', 'profile-bests', 'profile-setup', 'profile-activity', 'profile-progress', 'profile-recent']) await noSentences(page, id);
-    await expect(profile(page).getByRole('heading', { level: 2 })).toHaveText(['Bests', 'Setup', 'Activity', 'Progress', 'Recent']);
-    await expect(page.getByTestId('profile-progress').getByRole('tab')).toHaveText(['Gridshot', 'Flicks', 'Precision', 'Tracking', 'Clusters']);
+    await expect(profile(page).getByRole('heading', { level: 2 })).toHaveText(['bests', 'setup', 'activity', 'progress', 'recent']);
+    await expect(page.getByTestId('profile-progress').getByRole('tab')).toHaveText(['gridshot', 'flicks', 'precision', 'tracking', 'clusters']);
     await expect(page.getByTestId('profile-handle')).toHaveAttribute('data-player', '');
     await expect(page.getByTestId('profile-bio')).toHaveAttribute('data-player', '');
     // Another's profile: no copy link, no edit.
-    await expect(profile(page).getByRole('button', { name: 'Copy link', exact: true })).toHaveCount(0);
-    await expect(profile(page).getByRole('link', { name: 'Edit', exact: true })).toHaveCount(0);
+    await expect(profile(page).getByRole('button', { name: 'copy link', exact: true })).toHaveCount(0);
+    await expect(profile(page).getByRole('link', { name: 'edit', exact: true })).toHaveCount(0);
   });
 
   test('a player\'s own text shows exactly as typed, capitals and all, and the strict guard passes', async ({ page }) => {
@@ -228,7 +228,7 @@ test.describe('profile', () => {
     await open(page, 'vexaim');
     await expect(page.getByTestId('profile-handle')).toHaveText('vexaim');
     await expect(page.getByTestId('profile-bio')).toHaveText('GG EZ');
-    await expect(page.getByTestId('setup-mouse')).toHaveText('MouseLogitech G Pro X');
+    await expect(page.getByTestId('setup-mouse')).toHaveText('mouseLogitech G Pro X');
     await expect(page.getByTestId('social-discord').locator('.pf-discordname')).toHaveText('vex.aim');
     await expect(page.getByTestId('profile-recent').getByRole('row').first()).toBeVisible();
     await noSentences(page, 'profile');
@@ -289,10 +289,10 @@ test.describe('profile', () => {
     const view = page.getByTestId('result');
     await expect(view.getByTestId('result-score')).toHaveText(String(run.summary.score));
     await expect(view.getByTestId('result-graph')).toBeVisible();
-    await expect(view.getByRole('button', { name: 'Restart' })).toHaveCount(0);
+    await expect(view.getByRole('button', { name: 'restart' })).toHaveCount(0);
     await expect(view.getByRole('link', { name: 'demo', exact: true })).toHaveAttribute('href', '/u/demo');
     // Back goes to the run's board, wherever it was opened from.
-    await expect(view.getByRole('link', { name: 'Board Gridshot 30 s', exact: true })).toHaveAttribute('href', '/leaderboards/gridshot/30');
+    await expect(view.getByRole('link', { name: 'board gridshot 30 s', exact: true })).toHaveAttribute('href', '/leaderboards/gridshot/30');
   });
 
   test('empty: unranked and dashes, no error; quiet: no setup card', async ({ page }) => {
@@ -303,13 +303,13 @@ test.describe('profile', () => {
     await expect(page.getByTestId('profile-placement')).toHaveCount(0);
     await expect(page.getByTestId('profile-drills')).toHaveText('0');
     // No bests: one quiet unranked, not a grid of dashes.
-    await expect(page.getByTestId('profile-bests')).toHaveText('BestsUnranked');
+    await expect(page.getByTestId('profile-bests')).toHaveText('bestsunranked');
     await expect(page.getByTestId('heatmap-day')).toHaveCount(heatmapCells([], new Date()).length);
-    await expect(page.getByTestId('profile-recent')).toHaveText('Recent-');
+    await expect(page.getByTestId('profile-recent')).toHaveText('recent-');
     await expect(page.getByTestId('profile-progress')).toHaveCount(0);
     await expect(page.getByTestId('profile-setup')).toHaveCount(0);
     await expect(page.getByTestId('profile-socials')).toHaveCount(0);
-    await expect(profile(page).getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0);
+    await expect(profile(page).getByRole('button', { name: 'retry', exact: true })).toHaveCount(0);
     await noSentences(page, 'profile');
 
     await open(page, 'quiet');
@@ -326,11 +326,11 @@ test.describe('profile', () => {
     await expect(page).toHaveTitle('demo · aimVer');
     for (const h of ['nobody', banned]) {
       await page.goto(`/u/${h}`);
-      await expect(profile(page).getByRole('heading')).toHaveText('Not found');
-      await expect(page).toHaveTitle('Not found · aimVer');
+      await expect(profile(page).getByRole('heading')).toHaveText('not found');
+      await expect(page).toHaveTitle('not found · aimVer');
     }
-    await expect(profile(page).getByRole('link', { name: 'Leaderboard', exact: true })).toHaveAttribute('href', '/leaderboards');
-    await expect(profile(page).getByRole('link', { name: 'Home', exact: true })).toHaveAttribute('href', '/');
+    await expect(profile(page).getByRole('link', { name: 'leaderboard', exact: true })).toHaveAttribute('href', '/leaderboards');
+    await expect(profile(page).getByRole('link', { name: 'home', exact: true })).toHaveAttribute('href', '/');
     await noSentences(page, 'profile');
   });
 
@@ -338,14 +338,14 @@ test.describe('profile', () => {
     await useFake(page, fixture());
     for (const h of ['ab', '%3Cimg%20src%3Dx%3E', 'd%C4%B1mo', 'a'.repeat(17)]) {
       await page.goto(`/u/${h}`);
-      await expect(profile(page).getByRole('heading')).toHaveText('Not found');
-      await expect(page).toHaveTitle('Not found · aimVer');
+      await expect(profile(page).getByRole('heading')).toHaveText('not found');
+      await expect(page).toHaveTitle('not found · aimVer');
     }
     // Even offline: no read is made for it. The fake is installed once the page has loaded its backend.
     await page.waitForFunction(() => window.__aimverFake !== undefined);
     await page.evaluate(() => window.__aimverFake!.set({ offline: true }));
     await page.goto('/u/ab');
-    await expect(profile(page).getByRole('heading')).toHaveText('Not found');
+    await expect(profile(page).getByRole('heading')).toHaveText('not found');
   });
 
   test('banner: across the head while allowed; an unearned one shows none', async ({ page }) => {
@@ -521,8 +521,8 @@ test.describe('profile', () => {
     expect(upper.status()).toBe(308);
     expect(upper.headers()['location']).toBe('/u/demo');
     const missing = await (await request.get('/u/nobody', { headers: bot })).text();
-    expect(/<title>([^<]*)<\/title>/.exec(missing)?.[1]).toBe('Not found · aimVer');
-    expect(/<meta property="og:title" content="([^"]*)"/.exec(missing)?.[1]).toBe('Not found · aimVer');
+    expect(/<title>([^<]*)<\/title>/.exec(missing)?.[1]).toBe('not found · aimVer');
+    expect(/<meta property="og:title" content="([^"]*)"/.exec(missing)?.[1]).toBe('not found · aimVer');
     expect(missing).not.toContain('og:url');
 
     // A player's card is kept ten minutes by the CDN; the wordmark a day.
@@ -540,7 +540,7 @@ test.describe('profile', () => {
   test('a section that fails says so in place, and retries alone', async ({ page }) => {
     await useFake(page, { ...fixture(), failing: ['bests', 'recent'] });
     await open(page, 'demo');
-    await expect(page.getByTestId('bests-failed')).toHaveText('FailedRetry');
+    await expect(page.getByTestId('bests-failed')).toHaveText('failedretry');
     await expect(page.getByTestId('recent-failed')).toBeVisible();
     await expect(page.getByTestId('profile-bests').getByText('-', { exact: true })).toHaveCount(0);
     // The rest of the page stands; with no bests there is no graph.
@@ -550,23 +550,23 @@ test.describe('profile', () => {
     await expect(profile(page).getByRole('heading', { level: 1 })).toHaveText('demo');
 
     await page.evaluate(() => window.__aimverFake!.set({ failing: ['recent'] }));
-    await page.getByTestId('bests-failed').getByRole('button', { name: 'Retry', exact: true }).click();
+    await page.getByTestId('bests-failed').getByRole('button', { name: 'retry', exact: true }).click();
     await expect(page.getByTestId('best-gridshot-30000')).toHaveText(/^\d+#\d+(top \d+%)?$/);
     await expect(page.getByTestId('profile-progress')).toBeVisible();
     await expect(page.getByTestId('recent-failed')).toBeVisible();
     await page.evaluate(() => window.__aimverFake!.set({ failing: [] }));
-    await page.getByTestId('recent-failed').getByRole('button', { name: 'Retry', exact: true }).click();
+    await page.getByTestId('recent-failed').getByRole('button', { name: 'retry', exact: true }).click();
     await expect(page.getByTestId('recent-row')).toHaveCount(10);
 
     await page.evaluate(() => window.__aimverFake!.set({ failing: ['activity', 'series'] }));
     await page.reload();
     await expect(page.getByTestId('activity-failed')).toBeVisible();
     await expect(page.getByTestId('heatmap-day')).toHaveCount(0);
-    await expect(page.getByTestId('progress-failed')).toHaveText('FailedRetry');
+    await expect(page.getByTestId('progress-failed')).toHaveText('failedretry');
     await page.evaluate(() => window.__aimverFake!.set({ failing: [] }));
-    await page.getByTestId('progress-failed').getByRole('button', { name: 'Retry', exact: true }).click();
-    await expect(page.getByTestId('hist-graph').getByRole('img', { name: 'Progress graph' })).toBeVisible();
-    await page.getByTestId('activity-failed').getByRole('button', { name: 'Retry', exact: true }).click();
+    await page.getByTestId('progress-failed').getByRole('button', { name: 'retry', exact: true }).click();
+    await expect(page.getByTestId('hist-graph').getByRole('img', { name: 'progress graph' })).toBeVisible();
+    await page.getByTestId('activity-failed').getByRole('button', { name: 'retry', exact: true }).click();
     await expect(page.getByTestId('heatmap-day')).toHaveCount(heatmapCells([], new Date()).length);
   });
 
@@ -577,20 +577,20 @@ test.describe('profile', () => {
     await page.reload();
     await expect(page.getByTestId('bests-failed')).toBeVisible();
     await page.evaluate(() => window.__aimverFake!.set({ failing: [], offline: true }));
-    await page.getByTestId('bests-failed').getByRole('button', { name: 'Retry', exact: true }).click();
-    await expect(profile(page).getByRole('heading')).toHaveText('Offline');
+    await page.getByTestId('bests-failed').getByRole('button', { name: 'retry', exact: true }).click();
+    await expect(profile(page).getByRole('heading')).toHaveText('offline');
   });
 
   test('a renamed handle', async ({ page }) => {
     await useFake(page, asPlayer(fixture(), 'demo'));
     await page.goto('/account');
-    const handle = page.getByTestId('account').getByRole('textbox', { name: 'Handle', exact: true });
+    const handle = page.getByTestId('account').getByRole('textbox', { name: 'handle', exact: true });
     await expect(handle).toBeEnabled();
     await handle.fill('demo_two');
-    await page.getByTestId('account').getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByTestId('account').getByRole('button', { name: 'save', exact: true }).click();
     await expect(nav(page).getByRole('link', { name: 'demo_two' })).toHaveAttribute('href', '/u/demo_two');
     await page.goto('/u/demo');
-    await expect(profile(page).getByRole('heading')).toHaveText('Not found');
+    await expect(profile(page).getByRole('heading')).toHaveText('not found');
     await open(page, 'demo_two');
     await expect(page.getByTestId('profile-handle')).toHaveText('demo_two');
     await expect(nav(page).getByRole('link', { name: 'demo_two' })).toHaveAttribute('href', '/u/demo_two');
@@ -616,25 +616,25 @@ test.describe('profile', () => {
     const owner = heldOwner(state);
     await useFake(page, asPlayer(state, owner));
     await open(page, owner);
-    const copy = profile(page).getByRole('button', { name: 'Copy link', exact: true });
+    const copy = profile(page).getByRole('button', { name: 'copy link', exact: true });
     await copy.click();
-    await expect(profile(page).getByRole('button', { name: 'Copied' })).toBeVisible();
+    await expect(profile(page).getByRole('button', { name: 'copied' })).toBeVisible();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`http://localhost:3100/u/${owner}`);
-    await expect(copy).toHaveText('Copy link', { timeout: 3000 });
-    await expect(profile(page).getByRole('link', { name: 'Edit', exact: true })).toHaveAttribute('href', '/account');
+    await expect(copy).toHaveText('copy link', { timeout: 3000 });
+    await expect(profile(page).getByRole('link', { name: 'edit', exact: true })).toHaveAttribute('href', '/account');
 
-    const held = page.getByTestId('recent-row').filter({ hasText: 'Held' });
+    const held = page.getByTestId('recent-row').filter({ hasText: 'held' });
     await expect(held).toHaveCount(1);
     await expect(held.locator('a')).toHaveCount(0);
 
     await open(page, 'empty');
-    await expect(profile(page).getByRole('button', { name: 'Copy link', exact: true })).toHaveCount(0);
-    await expect(profile(page).getByRole('link', { name: 'Edit', exact: true })).toHaveCount(0);
+    await expect(profile(page).getByRole('button', { name: 'copy link', exact: true })).toHaveCount(0);
+    await expect(profile(page).getByRole('link', { name: 'edit', exact: true })).toHaveCount(0);
 
     await page.evaluate(() => window.__aimverFake!.set({ session: null }));
     await open(page, owner);
     await expect(page.getByTestId('recent-row').first()).toBeVisible();
-    await expect(page.getByTestId('profile-recent')).not.toContainText('Held');
+    await expect(page.getByTestId('profile-recent')).not.toContainText('held');
   });
 
   test('signing out on one\'s own profile reads it again', async ({ page }) => {
@@ -642,11 +642,11 @@ test.describe('profile', () => {
     const owner = heldOwner(state);
     await useFake(page, asPlayer(state, owner));
     await open(page, owner);
-    await expect(page.getByTestId('recent-row').filter({ hasText: 'Held' })).toHaveCount(1);
+    await expect(page.getByTestId('recent-row').filter({ hasText: 'held' })).toHaveCount(1);
     await nav(page).getByRole('button', { name: 'menu' }).click();
     await nav(page).getByRole('button', { name: 'sign out' }).click();
-    await expect(profile(page).getByRole('button', { name: 'Copy link', exact: true })).toHaveCount(0);
-    await expect(page.getByTestId('profile-recent')).not.toContainText('Held');
+    await expect(profile(page).getByRole('button', { name: 'copy link', exact: true })).toHaveCount(0);
+    await expect(page.getByTestId('profile-recent')).not.toContainText('held');
     await expect(page.getByTestId('recent-row').first()).toBeVisible();
   });
 
@@ -655,19 +655,19 @@ test.describe('profile', () => {
     await useFake(page, fixture());
     await open(page, 'demo');
     const discord = page.getByTestId('social-discord');
-    const copy = discord.getByRole('button', { name: 'Copy Discord', exact: true });
+    const copy = discord.getByRole('button', { name: 'copy Discord', exact: true });
     const before = (await copy.boundingBox())!;
     const row = (await discord.boundingBox())!;
     await copy.click();
     // The feedback is the icon button's name, tooltip and icon: no word spills out of its square.
-    const copied = discord.getByRole('button', { name: 'Copied', exact: true });
+    const copied = discord.getByRole('button', { name: 'copied', exact: true });
     await expect(copied).toBeVisible();
-    await expect(copied).toHaveAttribute('data-tip', 'Copied');
+    await expect(copied).toHaveAttribute('data-tip', 'copied');
     await expect(copied).toHaveText('');
     const after = (await copied.boundingBox())!;
     expect([after.width, after.height]).toEqual([before.width, before.height]);
     expect((await discord.boundingBox())!.width).toBe(row.width);
-    await expect(discord.getByRole('status')).toHaveText('Copied');
+    await expect(discord.getByRole('status')).toHaveText('copied');
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('demo.aim');
     // back to the copy icon after a moment
     await expect(copy).toBeVisible({ timeout: 3000 });
@@ -676,8 +676,8 @@ test.describe('profile', () => {
   test('offline', async ({ page }) => {
     await useFake(page, { ...fixture(), offline: true });
     await page.goto('/u/demo');
-    await expect(profile(page).getByRole('heading')).toHaveText('Offline');
-    const retry = profile(page).getByRole('button', { name: 'Retry', exact: true });
+    await expect(profile(page).getByRole('heading')).toHaveText('offline');
+    const retry = profile(page).getByRole('button', { name: 'retry', exact: true });
     await expect(retry).toBeVisible();
     await noSentences(page, 'profile');
     await page.evaluate(() => window.__aimverFake!.set({ offline: false }));
@@ -701,7 +701,7 @@ test.describe('profile', () => {
     await page.clock.setFixedTime(SEASONS_NOW);
     await open(page, who.handle);
     const section = page.getByTestId('profile-seasons');
-    await expect(section.getByRole('heading')).toHaveText('Seasons');
+    await expect(section.getByRole('heading')).toHaveText('seasons');
     const items = page.getByTestId('profile-season');
     await expect(items).toHaveText(lines.map((l) => l.text));
     for (const [i, l] of lines.entries()) await expect(items.nth(i)).toHaveClass(new RegExp(`\\brk-${l.rank}\\b`));
@@ -848,7 +848,7 @@ test.describe('screens', () => {
     await open(page, 'empty');
     await shoot(page, 'empty');
     await page.goto('/u/nobody');
-    await expect(profile(page).getByRole('heading')).toHaveText('Not found');
+    await expect(profile(page).getByRole('heading')).toHaveText('not found');
     await shoot(page, 'not-found');
     await page.evaluate(() => window.__aimverFake!.set({ failing: ['bests', 'recent'] }));
     await open(page, 'demo');
@@ -856,7 +856,7 @@ test.describe('screens', () => {
     await shoot(page, 'section-failed');
     await page.evaluate(() => window.__aimverFake!.set({ failing: [], offline: true }));
     await page.goto('/u/demo');
-    await expect(profile(page).getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
+    await expect(profile(page).getByRole('button', { name: 'retry', exact: true })).toBeVisible();
     await shoot(page, 'offline');
   });
 });

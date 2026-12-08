@@ -20,12 +20,12 @@ const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
  * The newest verified runs: score (flicks with its unit), drill and length, accuracy, then the day,
  * dim and last. cm/360 shows only where it differs from the setup card's (`setupCm`), the column
  * only when some run does. A score opens the run's result view when its log is stored; the owner's
- * held run reads `Held` instead.
+ * held run reads `held` instead.
  */
 export function RecentRuns({ part, userId, setupCm, onRetry }: { part: Part<RecentRow[]>; userId: string; setupCm: string | null; onRetry: () => void }): ReactElement {
   return (
     <section className="pf-recent" data-testid="profile-recent">
-      <h2 className="pf-h">Recent</h2>
+      <h2 className="pf-h">recent</h2>
       {part.state === 'loading' && <span className="pf-dim">{DASH}</span>}
       {part.state === 'failed' && <Failed onRetry={onRetry} testId="recent-failed" />}
       {part.state === 'ok' && (part.data.length === 0 ? <span className="pf-dim">{DASH}</span> : <Table rows={part.data.slice(0, RECENT_ROWS)} userId={userId} setupCm={setupCm} />)}
@@ -44,17 +44,17 @@ function Table({ rows, userId, setupCm }: { rows: readonly RecentRow[]; userId: 
     <table className="pf-table">
       <thead>
         <tr>
-          <th className="pf-tnum pf-tscore">Score</th>
+          <th className="pf-tnum pf-tscore">score</th>
           <th className="pf-tunit">
-            <span className="sr-only">Unit</span>
+            <span className="sr-only">unit</span>
           </th>
-          <th className="pf-tdrill">Drill</th>
-          <th className="pf-tnum pf-tacc">Acc</th>
+          <th className="pf-tdrill">drill</th>
+          <th className="pf-tnum pf-tacc">acc</th>
           {withCm && <th className="pf-tnum pf-tcm">cm/360</th>}
-          <th className="pf-tday">Date</th>
+          <th className="pf-tday">date</th>
           {held && (
             <th className="pf-tmark">
-              <span className="sr-only">Status</span>
+              <span className="sr-only">status</span>
             </th>
           )}
         </tr>
@@ -80,7 +80,7 @@ function Table({ rows, userId, setupCm }: { rows: readonly RecentRow[]; userId: 
               <td className="pf-tnum pf-tacc">{r.board.drill === 'tracking' ? DASH : pct(r.accuracy)}</td>
               {withCm && <td className="pf-tnum pf-tcm">{cmOf(r) ?? ''}</td>}
               <td className="pf-tday">{utcDay(r.at)}</td>
-              {held && <td className="pf-tmark">{r.held && <span className="pf-held">Held</span>}</td>}
+              {held && <td className="pf-tmark">{r.held && <span className="pf-held">held</span>}</td>}
             </tr>
           );
         })}

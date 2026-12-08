@@ -7,16 +7,16 @@ import { hostingSentence } from './hosting';
 // no data reads, so it renders statically and with no Supabase configuration. Every claim here is
 // checked against supabase/migrations/, src/server/ and src/account/; change them together.
 
-export const metadata: Metadata = { title: 'Privacy · aimVer' };
+export const metadata: Metadata = { title: 'privacy · aimVer' };
 
 export default function PrivacyPage() {
   return (
     <main className="page pv" data-testid="privacy">
-      <h1 className="pv-title">Privacy</h1>
-      <p className="pv-date">Last updated 2026-12-06</p>
+      <h1 className="pv-title">privacy</h1>
+      <p className="pv-date">last updated 2026-12-06</p>
 
       <section>
-        <h2>Signed out</h2>
+        <h2>signed out</h2>
         <p>
           aimVer works without an account. Your runs, history, settings, custom presets and finder results stay in this browser (in
           IndexedDB and localStorage). None of your runs, settings or results are sent to aimVer while you are signed out.
@@ -24,7 +24,7 @@ export default function PrivacyPage() {
       </section>
 
       <section>
-        <h2>Signed in</h2>
+        <h2>signed in</h2>
         <p>
           You can sign in with Discord, Google or X, through Supabase Auth. Once you have a handle, aimVer stores this for your
           account:
@@ -50,7 +50,7 @@ export default function PrivacyPage() {
       </section>
 
       <section>
-        <h2>What is public</h2>
+        <h2>what is public</h2>
         <p>Public, to anyone with the link:</p>
         <ul>
           <li>
@@ -72,7 +72,7 @@ export default function PrivacyPage() {
       </section>
 
       <section>
-        <h2>Email</h2>
+        <h2>email</h2>
         <p>
           Your sign-in provider passes an email address to Supabase Auth, which keeps it with your login. aimVer never reads, shows or
           uses it. It appears on no page and in no response aimVer sends.
@@ -80,7 +80,7 @@ export default function PrivacyPage() {
       </section>
 
       <section>
-        <h2>Ranked-run checks</h2>
+        <h2>ranked-run checks</h2>
         <p>
           To rank a run, aimVer&apos;s server replays its input log and checks the score. For each ranked submission it keeps a short
           record (the run, the time and the outcome), deleted after 7 days. If the replay does not match the submitted score, the
@@ -93,7 +93,7 @@ export default function PrivacyPage() {
       </section>
 
       <section>
-        <h2>Hosting</h2>
+        <h2>hosting</h2>
         <p>
           {hostingSentence(hostName())} They process your requests and may keep
           standard request logs, such as IP addresses, under their own policies. When a profile shows an avatar, your browser loads it
@@ -107,7 +107,7 @@ export default function PrivacyPage() {
       </section>
 
       <section>
-        <h2>Your controls</h2>
+        <h2>your controls</h2>
         <p>
           On the <Link href="/account">account</Link> page you can edit your profile, hide your setup card and finder result, export everything aimVer holds
           for you as a JSON file, and delete your account. Deleting removes your profile, runs, settings, presets, playlists, finder

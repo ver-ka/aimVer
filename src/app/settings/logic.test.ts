@@ -279,9 +279,9 @@ describe('renameMouse', () => {
   it('trims and falls back to Mouse for an empty name', () => {
     const s = fresh();
     expect(renameMouse(s, 'default', '  g pro  ').mice[0].name).toBe('g pro');
-    expect(renameMouse(s, 'default', '').mice[0].name).toBe('Mouse');
-    expect(renameMouse(s, 'default', '   ').mice[0].name).toBe('Mouse');
-    expect(s.mice[0].name).toBe('Mouse');
+    expect(renameMouse(s, 'default', '').mice[0].name).toBe('mouse');
+    expect(renameMouse(s, 'default', '   ').mice[0].name).toBe('mouse');
+    expect(s.mice[0].name).toBe('mouse');
   });
 });
 
@@ -398,15 +398,16 @@ describe('radioStep', () => {
   });
 
   it('ignores every other key, and a group with no radios', () => {
-    for (const key of ['Enter', ' ', 'Tab', 'Home', 'a']) expect(radioStep(key, 0, 3)).toBeNull();
+    for (const key of ['Enter', ' ', 'Tab', 'home', 'a']) expect(radioStep(key, 0, 3)).toBeNull();
     expect(radioStep('ArrowDown', 0, 0)).toBeNull();
   });
 });
 
 describe('mouseLabel', () => {
-  it('shows a stored name of exactly mouse as Mouse and leaves every other name', () => {
-    expect(mouseLabel('mouse')).toBe('Mouse');
-    expect(mouseLabel('Mouse')).toBe('Mouse');
+  it('shows a stored name of exactly Mouse (the sentence-case default) as mouse and leaves every other name', () => {
+    expect(mouseLabel('Mouse')).toBe('mouse');
+    expect(mouseLabel('mouse')).toBe('mouse');
+    expect(mouseLabel('MOUSE')).toBe('MOUSE');
     expect(mouseLabel('my mouse')).toBe('my mouse');
   });
 });

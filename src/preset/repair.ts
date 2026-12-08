@@ -2,7 +2,7 @@ import { CLUSTERS_CAP_MS, DEFAULT_PARAMS, DRILL_IDS, resolveModifiers, resolvePa
 import { MAX_STEPS, NAME_MAX, PRESET_MAX_MS, STEP_MAX_MS, STEP_MIN_MS, type Preset, type Step } from './types';
 
 const DEFAULT_DURATION_MS = 30000;
-const DEFAULT_NAME = 'Preset';
+const DEFAULT_NAME = 'preset';
 const MODIFIER_KEYS = ['lifetimeMs', 'shrinkTo', 'moveDegPerSec', 'suddenDeath'] as const;
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/;
 

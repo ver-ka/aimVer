@@ -49,8 +49,8 @@ export function ProgressGraph(props: { values: readonly number[]; times?: readon
 /** The names of what is drawn: the dots always, the two lines from a second run. */
 function legendItems(runs: number): LegendItem[] {
   if (runs === 0) return [];
-  const items: LegendItem[] = [{ name: 'Run', mark: 'dot' }];
-  if (runs > 1) items.push({ name: 'Average of 10', mark: 'line' }, { name: 'Best', mark: 'step' });
+  const items: LegendItem[] = [{ name: 'run', mark: 'dot' }];
+  if (runs > 1) items.push({ name: 'average of 10', mark: 'line' }, { name: 'best', mark: 'step' });
   return items;
 }
 
@@ -104,7 +104,7 @@ function Plot({ pts, times, label, minSpan, trend, w, h }: { pts: GraphPoint[]; 
   const ticks = empty || dated ? [] : runTicks(first, last);
   const days = dated && !empty ? [...new Set(first === last ? [first] : [first, (first + last) / 2, last])] : [];
   return (
-    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img" aria-label="Progress graph" className="rv-svg">
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img" aria-label="progress graph" className="rv-svg">
       <text x={0} y={y1 - 14} className="rv-tick rv-axis">
         {label}
       </text>
@@ -120,7 +120,7 @@ function Plot({ pts, times, label, minSpan, trend, w, h }: { pts: GraphPoint[]; 
       ))}
       {!dated && (
         <text x={PAD.left - 8} y={y0 + 16} textAnchor="end" className="rv-tick">
-          Run
+          run
         </text>
       )}
       {days.map((t, i) => (

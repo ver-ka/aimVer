@@ -76,7 +76,7 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
     name: 'start-first-shot',
     path: '/play/gridshot?e2e=1&seed=1',
     ready: async (page) => {
-      await expect(page.getByText('Click a circle to start', { exact: true })).toBeVisible();
+      await expect(page.getByText('click a circle to start', { exact: true })).toBeVisible();
     },
     selector: '[data-testid=overlay]',
   },
@@ -84,7 +84,7 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
     name: 'keys',
     path: '/play/gridshot?e2e=1&seed=1',
     ready: async (page) => {
-      await expect(page.locator('.keys')).toContainText('Fullscreen');
+      await expect(page.locator('.keys')).toContainText('fullscreen');
     },
     selector: '.keys',
   },
@@ -95,7 +95,7 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
       // the countdown start, from here on (the stored setting stays for the later screens)
       await withStart(page, 'countdown');
       await page.reload();
-      await expect(page.getByText('Click to start', { exact: true })).toBeVisible();
+      await expect(page.getByText('click to start', { exact: true })).toBeVisible();
     },
     selector: '[data-testid=overlay]',
   },

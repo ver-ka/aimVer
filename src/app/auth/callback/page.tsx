@@ -63,9 +63,9 @@ export default function AuthCallback() {
     <main className="page ac" data-testid="callback">
       {failed ? (
         <>
-          <h1 className="ac-title">Sign in failed</h1>
+          <h1 className="ac-title">sign in failed</h1>
           <ButtonLink href="/account" kind="primary">
-            Retry
+            retry
           </ButtonLink>
         </>
       ) : (

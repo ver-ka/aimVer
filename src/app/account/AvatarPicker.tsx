@@ -64,13 +64,13 @@ export function AvatarPicker({
 
   return (
     <fieldset className="ac-bns ac-av" data-testid="avatar-picker">
-      <legend className="dhead">Avatar</legend>
+      <legend className="dhead">avatar</legend>
       <div className="ac-av-row">
         <Avatar handle={handle} url={url} size={64} />
         <div className="ac-bn-acts ac-av-acts">
           {/* The file input is the label's: its text is the control's name. */}
           <label className={busy || hidden ? 'btn ac-file off' : 'btn ac-file'} aria-busy={busy}>
-            Upload
+            upload
             <input ref={fileRef} type="file" className="ac-file-in" accept={ACCEPT} disabled={busy || hidden} data-testid="avatar-file" onChange={(e) => chosen(e.target.files?.[0])} />
           </label>
           {custom && (
@@ -84,13 +84,13 @@ export function AvatarPicker({
                 })
               }
             >
-              Remove
+              remove
             </Button>
           )}
           {/* `hidden` is a state the page loads in: shown, not announced on every load; an action's error is announced. */}
           {hidden ? (
             <span className="ac-err" data-testid="avatar-error">
-              Hidden
+              hidden
             </span>
           ) : (
             error !== null && (

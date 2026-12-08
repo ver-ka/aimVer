@@ -238,7 +238,7 @@ describe('clusters', () => {
   it('row text: its count for the length, points bare', () => {
     const now = new Date(2026, 11, 3, 18, 0);
     const r = rowText({ kind: 'run', run: runs[1] }, new Map([[runs[1].id, { previous: 840, pb: true }]]), now);
-    expect([r.name, r.length, r.figure, r.unit, r.acc, r.pb]).toEqual(['Clusters', '150 kills', '900', '', '90.0%', true]);
+    expect([r.name, r.length, r.figure, r.unit, r.acc, r.pb]).toEqual(['clusters', '150 kills', '900', '', '90.0%', true]);
     expect(compactScore('clusters', 1152.4)).toBe('1152');
   });
 
@@ -309,7 +309,7 @@ describe('formatting', () => {
     const played = new Map([[r.id, { previous: null, pb: true }]]);
     expect(rowText({ kind: 'run', run: r }, played, now)).toEqual({
       date: '12-03 14:02',
-      name: 'Flicks',
+      name: 'flicks',
       player: false,
       length: '30 s',
       figure: '4.18',
@@ -354,24 +354,24 @@ describe('built-in presets in stored playlists', () => {
     const old = playlist({ id: 'b1', at: new Date(2026, 11, 3, 9, 30).toISOString(), presetId: 'builtin-warmup', presetName: 'warmup', presetHash: 'hb' });
     const custom = playlist({ id: 'c1', at: new Date(2026, 11, 3, 10, 30).toISOString(), presetHash: 'hc' });
     const m = buildModel([], [custom, old]);
-    expect(m.groups.map((g) => [g.name, g.player])).toEqual([['warmup', true], ['Warm-up', false]]);
+    expect(m.groups.map((g) => [g.name, g.player])).toEqual([['warmup', true], ['warm-up', false]]);
     const row = (r: PlaylistResult) => rowText({ kind: 'playlist', result: r, total: 50 }, m.played, new Date(2026, 11, 3, 18, 0));
-    expect([row(old).name, row(old).player]).toEqual(['Warm-up', false]);
+    expect([row(old).name, row(old).player]).toEqual(['warm-up', false]);
     expect([row(custom).name, row(custom).player]).toEqual(['warmup', true]);
   });
 });
 
 describe('presetNameOf', () => {
-  it('a custom preset saved under the old default `preset` shows as `Preset`; other names stay as saved', () => {
-    const old = playlist({ id: 'o1', at: at(1), presetName: 'preset' });
-    expect(presetNameOf(old)).toEqual({ name: 'Preset', player: true });
+  it('a custom preset saved under the sentence-case default `Preset` shows as `preset`; other names stay as saved', () => {
+    const old = playlist({ id: 'o1', at: at(1), presetName: 'Preset' });
+    expect(presetNameOf(old)).toEqual({ name: 'preset', player: true });
     expect(presetNameOf(playlist({ id: 'o2', at: at(2), presetName: 'my preset' }))).toEqual({ name: 'my preset', player: true });
   });
 });
 
 describe('historyTabLabel', () => {
-  it('a drill by its name, the presets tab as Custom', () => {
-    expect(historyTabLabel('gridshot')).toBe('Gridshot');
-    expect(historyTabLabel('playlists')).toBe('Custom');
+  it('a drill by its name, the presets tab as custom', () => {
+    expect(historyTabLabel('gridshot')).toBe('gridshot');
+    expect(historyTabLabel('playlists')).toBe('custom');
   });
 });

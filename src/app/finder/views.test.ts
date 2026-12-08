@@ -13,17 +13,17 @@ function buttons(html: string): { cls: string; text: string }[] {
 describe('finder views', () => {
   it('a result with no fit keeps one primary: Next session', () => {
     const out = buttons(renderToStaticMarkup(createElement(FinderResult, { view: null, computing: false, used: false, onUse: noop, onNext: noop, onBack: noop, onReset: noop })));
-    expect(out.find((b) => b.text === 'Next session')?.cls).toBe('btn primary');
+    expect(out.find((b) => b.text === 'next session')?.cls).toBe('btn primary');
     expect(out.filter((b) => b.cls.includes('primary'))).toHaveLength(1);
   });
 
   it('every action is a shared button: reset, the pause and the turn check pause', () => {
     const all = [
       ...buttons(renderToStaticMarkup(createElement(Reset, { onReset: noop }))),
-      ...buttons(renderToStaticMarkup(createElement(FinderPaused, { place: 'Block 3 / 10', ready: true, onResume: noop, onQuit: noop }))),
+      ...buttons(renderToStaticMarkup(createElement(FinderPaused, { place: 'block 3 / 10', ready: true, onResume: noop, onQuit: noop }))),
       ...buttons(renderToStaticMarkup(createElement(FinderCheckPaused, { ready: true, onResume: noop, onMatch: noop, onNoMatch: noop, onQuit: noop }))),
     ];
-    expect(all.map((b) => b.text)).toEqual(['Reset', 'Quit', 'It matches', 'It does not', 'Quit']);
+    expect(all.map((b) => b.text)).toEqual(['reset', 'quit', 'it matches', 'it does not', 'quit']);
     for (const b of all) expect(b.cls.split(' '), b.text).toContain('btn');
   });
 });

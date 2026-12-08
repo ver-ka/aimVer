@@ -204,7 +204,7 @@ test('the theme pickers: a dark pick on dark, a light pick on light, kept per br
   expect(await stored(DARK_THEME_KEY)).toBe('ember');
   await expect(ember.getByRole('radio')).toBeChecked();
   // the navbar's toggle to light: frost, the light default, has no mark
-  const toggle = page.locator('nav.nav').getByRole('button', { name: 'Light mode', exact: true });
+  const toggle = page.locator('nav.nav').getByRole('button', { name: 'light mode', exact: true });
   await toggle.click();
   await expect(html).toHaveAttribute('data-mode', 'light');
   await expect(html).not.toHaveAttribute('data-theme');
@@ -231,7 +231,7 @@ test('each option names its theme with six swatches, in the selected-state vocab
     ['dark-theme', DARK_THEMES],
     ['light-theme', LIGHT_THEMES],
   ] as const) {
-    const group = page.getByRole('radiogroup', { name: id === 'dark-theme' ? 'Dark theme' : 'Light theme', exact: true });
+    const group = page.getByRole('radiogroup', { name: id === 'dark-theme' ? 'dark theme' : 'light theme', exact: true });
     const options = group.locator('.theme-opt');
     await expect(options).toHaveCount(themes.length);
     expect(await options.evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')))).toEqual(themes.map((t) => `display-${id}-${t}`));
@@ -303,19 +303,19 @@ test('the performance group: its labels, the defaults pressed, and reset restore
   // after the map group, before reset
   const lines = (await panel.innerText()).split('\n').map((l) => l.trim()).filter(Boolean);
   const at = (l: string) => lines.indexOf(l);
-  for (const l of ['Performance', 'Render scale', 'Anti-aliasing', 'FPS counter', 'Low latency']) expect(lines, l).toContain(l);
-  expect(at('Map')).toBeLessThan(at('Performance'));
-  expect(at('Scenery')).toBeLessThan(at('Performance'));
-  expect(at('Performance')).toBeLessThan(at('Render scale'));
-  expect(at('Render scale')).toBeLessThan(at('Anti-aliasing'));
-  expect(at('Anti-aliasing')).toBeLessThan(at('FPS counter'));
-  expect(at('FPS counter')).toBeLessThan(at('Low latency'));
-  expect(at('Low latency')).toBeLessThan(at('Reset'));
+  for (const l of ['performance', 'render scale', 'anti-aliasing', 'fps counter', 'low latency']) expect(lines, l).toContain(l);
+  expect(at('map')).toBeLessThan(at('performance'));
+  expect(at('scenery')).toBeLessThan(at('performance'));
+  expect(at('performance')).toBeLessThan(at('render scale'));
+  expect(at('render scale')).toBeLessThan(at('anti-aliasing'));
+  expect(at('anti-aliasing')).toBeLessThan(at('fps counter'));
+  expect(at('fps counter')).toBeLessThan(at('low latency'));
+  expect(at('low latency')).toBeLessThan(at('reset'));
   for (const [name, options] of [
-    ['Render scale', ['100%', '75%', '50%']],
-    ['Anti-aliasing', ['On', 'Off']],
-    ['FPS counter', ['Off', 'On']],
-    ['Low latency', ['Off', 'On']],
+    ['render scale', ['100%', '75%', '50%']],
+    ['anti-aliasing', ['on', 'off']],
+    ['fps counter', ['off', 'on']],
+    ['low latency', ['off', 'on']],
   ] as const) {
     await expect(page.getByRole('group', { name, exact: true }).getByRole('button')).toHaveText([...options]);
   }
@@ -360,7 +360,7 @@ test('the performance group: its labels, the defaults pressed, and reset restore
 test('the low latency row: off by default, saved when on', async ({ page }) => {
   await page.goto('/settings?tab=display');
   await expect(page.getByTestId('display-panel')).toBeVisible();
-  await expect(page.getByRole('group', { name: 'Low latency', exact: true }).getByRole('button')).toHaveText(['Off', 'On']);
+  await expect(page.getByRole('group', { name: 'low latency', exact: true }).getByRole('button')).toHaveText(['off', 'on']);
   await isPressed(page, 'display-low-latency-off', true);
   await isPressed(page, 'display-low-latency-on', false);
   // nothing is stored until the player changes something
@@ -526,10 +526,10 @@ test('the preview follows render scale and anti-aliasing at once', async ({ page
 
 test('the map theme options and the theme pickers use the new names', async ({ page }) => {
   await page.goto('/settings?tab=display');
-  await expect(page.getByRole('group', { name: 'Map theme', exact: true }).getByRole('button')).toHaveText(['aimVer', 'Dark', 'Grey', 'Light', 'White room']);
+  await expect(page.getByRole('group', { name: 'map theme', exact: true }).getByRole('button')).toHaveText(['aimVer', 'dark', 'grey', 'light', 'white room']);
   await expect(page.getByTestId('display-theme-aimver')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByRole('group', { name: 'Mode', exact: true }).getByRole('button')).toHaveText(['System', 'Dark', 'Light']);
+  await expect(page.getByRole('group', { name: 'mode', exact: true }).getByRole('button')).toHaveText(['system', 'dark', 'light']);
   await expect(page.getByTestId('display-dark-theme-ice')).toContainText('aimVer dark');
   await expect(page.getByTestId('display-light-theme-frost')).toContainText('aimVer light');
-  await expect(page.getByTestId('display-dark-theme-ember')).toContainText('Ember');
+  await expect(page.getByTestId('display-dark-theme-ember')).toContainText('ember');
 });

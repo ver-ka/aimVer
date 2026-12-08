@@ -12,7 +12,7 @@ import { DASH } from '../components/dash';
 // Markup and styling shared by the single-drill and the playlist play pages.
 
 /** What the start overlay says, by start method: a click on a circle starts the run under first shot. */
-export const START_PROMPT: Readonly<Record<StartMode, string>> = { 'first shot': 'Click a circle to start', countdown: 'Click to start' };
+export const START_PROMPT: Readonly<Record<StartMode, string>> = { 'first shot': 'click a circle to start', countdown: 'click to start' };
 
 export const fill: React.CSSProperties = { position: 'fixed', inset: 0 };
 
@@ -42,7 +42,7 @@ export function Stage({
   hud,
   cue,
   children,
-  rKey = 'Restart',
+  rKey = 'restart',
   escKey,
   sKey = null,
 }: {
@@ -100,19 +100,19 @@ export function Stage({
       >
         {rKey !== null && (
           <>
-            <b style={keyStyle}>R</b> {rKey} &nbsp;{' '}
+            <b style={keyStyle}>r</b> {rKey} &nbsp;{' '}
           </>
         )}
         {sKey !== null && (
           <>
-            <b style={keyStyle}>S</b> {sKey} &nbsp;{' '}
+            <b style={keyStyle}>s</b> {sKey} &nbsp;{' '}
           </>
         )}
-        <b style={keyStyle}>F</b> Fullscreen
+        <b style={keyStyle}>f</b> fullscreen
         {escKey !== null && (
           <>
             {' '}
-            &nbsp; <b style={keyStyle}>Esc</b> {escKey ?? (view === 'playing' ? 'Exit' : 'Home')}
+            &nbsp; <b style={keyStyle}>esc</b> {escKey ?? (view === 'playing' ? 'exit' : 'home')}
           </>
         )}
       </div>
@@ -123,7 +123,7 @@ export function Stage({
 /** The start overlay: the prompt appears only once `ready`, so a click always starts. */
 export function StartOverlay(props: { heading: string; ready: boolean; onStart: () => void; best: string | null; start?: StartMode; /** The heading is a player's text (a preset name): marked data-player. */ player?: boolean }) {
   const { ready } = props;
-  const prompt = props.start === undefined ? 'Click to start' : START_PROMPT[props.start];
+  const prompt = props.start === undefined ? 'click to start' : START_PROMPT[props.start];
   const [first, ...rest] = prompt.split(' ');
   return (
     <div data-testid="overlay" onClick={ready ? props.onStart : undefined} style={{ ...fill, ...panel, cursor: ready ? 'pointer' : 'default' }}>
@@ -141,11 +141,11 @@ export function StartOverlay(props: { heading: string; ready: boolean; onStart: 
           )}
         </p>
         <Link href="/" onClick={(ev) => ev.stopPropagation()} style={homeLink}>
-          Home
+          home
         </Link>
         {props.best !== null && (
           <p style={{ margin: '18px 0 0', color: overlayDim, fontSize: 12 }}>
-            Best <span data-testid="overlay-best" style={{ color: 'var(--overlay-hi)' }}>{props.best}</span>
+            best <span data-testid="overlay-best" style={{ color: 'var(--overlay-hi)' }}>{props.best}</span>
           </p>
         )}
       </div>

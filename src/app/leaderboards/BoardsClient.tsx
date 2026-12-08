@@ -68,10 +68,10 @@ export function BoardsClient({ segments }: { segments: string[] | undefined }): 
 function NotFound(): ReactElement {
   return (
     <div className="lb-lost" role="alert">
-      <h1 className="state">Not found</h1>
+      <h1 className="state">not found</h1>
       <nav className="lb-links">
-        <ButtonLink href="/leaderboards">Leaderboard</ButtonLink>
-        <ButtonLink href="/">Home</ButtonLink>
+        <ButtonLink href="/leaderboards">leaderboard</ButtonLink>
+        <ButtonLink href="/">home</ButtonLink>
       </nav>
     </div>
   );
@@ -197,7 +197,7 @@ function Boards({ board, period, page, storedMs }: { board: Board; period: Perio
             {drillName(board.drill)} <span>{runLabel(board.drill, board.durationMs)}</span>
           </h1>
           <div className="lb-when">
-            <Switch testId="lb-periods" label="Period" area="lb-periods">
+            <Switch testId="lb-periods" label="period" area="lb-periods">
               {PERIODS.map((p) => (
                 <SwitchLink key={p} href={boardHref(board, p)} on={p === period}>
                   {PERIOD_NAME[p]}
@@ -205,19 +205,19 @@ function Boards({ board, period, page, storedMs }: { board: Board; period: Perio
               ))}
             </Switch>
             <Link href="/leaderboards/seasons" className="lb-seasons" data-testid="lb-seasons" prefetch={false}>
-              Past seasons
+              past seasons
             </Link>
           </div>
         </div>
         <div className="lb-row">
-          <Switch testId="lb-drills" label="Drill" area="lb-drills">
+          <Switch testId="lb-drills" label="drill" area="lb-drills">
             {DRILLS.map((d) => (
               <SwitchLink key={d} href={boardHref(drillBoard(d, board, storedMs), period)} on={d === board.drill}>
                 {drillName(d)}
               </SwitchLink>
             ))}
           </Switch>
-          <Switch testId="lb-lengths" label="Length" area="lb-lengths">
+          <Switch testId="lb-lengths" label="length" area="lb-lengths">
             {board.drill === 'clusters' ? (
               <SwitchLink href={boardHref(board, period)} on>
                 {runLabel('clusters', CLUSTERS_CAP_MS)}

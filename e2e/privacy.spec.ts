@@ -5,19 +5,19 @@ import { useFake } from './account';
 
 test('the privacy page renders its sections', async ({ page }) => {
   await page.goto('/privacy');
-  await expect(page).toHaveTitle('Privacy · aimVer');
+  await expect(page).toHaveTitle('privacy · aimVer');
   const view = page.getByTestId('privacy');
-  await expect(view.getByRole('heading', { level: 1 })).toHaveText('Privacy');
+  await expect(view.getByRole('heading', { level: 1 })).toHaveText('privacy');
   await expect(view.getByRole('heading', { level: 2 })).toHaveText([
-    'Signed out',
-    'Signed in',
-    'What is public',
-    'Email',
-    'Ranked-run checks',
-    'Hosting',
-    'Your controls',
+    'signed out',
+    'signed in',
+    'what is public',
+    'email',
+    'ranked-run checks',
+    'hosting',
+    'your controls',
   ]);
-  await expect(view).toContainText('Last updated 2026-12-06');
+  await expect(view).toContainText('last updated 2026-12-06');
   // the avatar: a copy the browser makes of the provider's picture, or an upload, kept in aimVer's storage at
   // Supabase (never a link to the provider), loaded from there, and deleted with the account
   await expect(view.getByRole('listitem').filter({ hasText: 'your handle' })).toHaveText(

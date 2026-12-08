@@ -7,10 +7,10 @@ import { CheckIcon, CopyIcon, CrossIcon } from '../../components/icons';
 import { PLATFORM_LABEL } from '../../copy';
 import { SocialGlyph } from './icons';
 
-/** How long a copy button reads `Copied`. */
+/** How long a copy button reads `copied`. */
 const COPIED_MS = 1500;
 
-const SAID = { copied: 'Copied', failed: 'Failed' } as const;
+const SAID = { copied: 'copied', failed: 'failed' } as const;
 type Said = keyof typeof SAID | null;
 
 /** What a copy said (`copied` or `failed`, for 1.5 s, else null) and the copy itself. */
@@ -44,7 +44,7 @@ function Status({ said }: { said: Said }): ReactElement {
   );
 }
 
-/** A text button that puts `text()` on the clipboard and reads `Copied` (or `Failed`) for 1.5 s; `icon` sits before the words. */
+/** A text button that puts `text()` on the clipboard and reads `copied` (or `failed`) for 1.5 s; `icon` sits before the words. */
 export function CopyButton({ label, icon, text, className }: { label: string; icon?: ReactNode; text: () => string; className?: string }): ReactElement {
   const [said, copy] = useCopy(text);
   return (
@@ -57,7 +57,7 @@ export function CopyButton({ label, icon, text, className }: { label: string; ic
 }
 
 /**
- * The shared icon button for a copy: named `label`, then `Copied` (a check) or `Failed` (a cross) for
+ * The shared icon button for a copy: named `label`, then `copied` (a check) or `failed` (a cross) for
  * 1.5 s in its name and tooltip; it keeps its square, no word in it.
  */
 function CopyIconButton({ label, text }: { label: string; text: () => string }): ReactElement {
@@ -100,8 +100,8 @@ export function Socials({ socials }: { socials: SocialsData }): ReactElement | n
       {site !== null && (
         <a className="pf-social pf-site" href={site} target="_blank" rel={REL} data-testid="social-website">
           <SocialGlyph platform="website" />
-          {/* Named `Website example.com`: the word for a screen reader, the domain the player's own. */}
-          <span className="sr-only">Website </span>
+          {/* Named `website example.com`: the word for a screen reader, the domain the player's own. */}
+          <span className="sr-only">website </span>
           <span data-player="">{socialText('website', site)}</span>
         </a>
       )}
@@ -111,7 +111,7 @@ export function Socials({ socials }: { socials: SocialsData }): ReactElement | n
           <span className="pf-discordname" data-player="">
             {socialText('discord', discord)}
           </span>
-          <CopyIconButton label="Copy Discord" text={() => discord} />
+          <CopyIconButton label="copy Discord" text={() => discord} />
         </span>
       )}
     </div>

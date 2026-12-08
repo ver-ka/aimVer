@@ -26,15 +26,15 @@ export function SensSection({ s }: { s: Settings }) {
   const showFov = game === undefined || game.fov.adjustable;
   return (
     <div className="panel" data-testid="sens-panel">
-      <Setting id="game" name="Game" as="label">
+      <Setting id="game" name="game" as="label">
         <select
-          aria-label="Game"
+          aria-label="game"
           aria-describedby={hintId('game')}
           data-testid="game"
           value={s.gameId ?? ''}
           onChange={(e) => updateSettings((cur) => selectGame(cur, e.target.value === '' ? null : e.target.value))}
         >
-          <option value="">None</option>
+          <option value="">none</option>
           {GAMES.map((g) => (
             <option key={g.id} value={g.id}>
               {g.name}
@@ -43,7 +43,7 @@ export function SensSection({ s }: { s: Settings }) {
         </select>
       </Setting>
       <NumberField
-        label={game?.sensIsPercent ? 'In-game sens %' : 'In-game sens'}
+        label={game?.sensIsPercent ? 'in-game sens %' : 'in-game sens'}
         setting="sens"
         testId="sens"
         value={displayedSens(s)}
@@ -62,7 +62,7 @@ export function SensSection({ s }: { s: Settings }) {
       />
       {showFov && (
         <NumberField
-          label="Field of view"
+          label="field of view"
           setting="fov"
           testId="fov"
           value={s.fov}
@@ -72,7 +72,7 @@ export function SensSection({ s }: { s: Settings }) {
         />
       )}
       <ButtonLink href="/check" data-testid="check-link" className="st-check">
-        Check your sens
+        check your sens
       </ButtonLink>
     </div>
   );

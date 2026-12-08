@@ -147,31 +147,31 @@ async function openAccount(page: Page, state: Partial<FakeState>): Promise<void>
 /** Signed out: the providers. */
 export async function readySignIn(page: Page): Promise<void> {
   await openAccount(page, { session: null });
-  await expect(page.getByTestId('account').getByRole('button', { name: 'Sign in with Discord', exact: true })).toBeVisible();
+  await expect(page.getByTestId('account').getByRole('button', { name: 'sign in with Discord', exact: true })).toBeVisible();
 }
 
 /** Signed in with no handle yet: the claim, after a taken one. */
 export async function readyClaim(page: Page): Promise<void> {
   await openAccount(page, { ...signedIn('player'), profiles: [] });
   const account = page.getByTestId('account');
-  await account.getByRole('textbox', { name: 'Handle', exact: true }).fill('admin');
-  await account.getByRole('button', { name: 'Claim', exact: true }).click();
+  await account.getByRole('textbox', { name: 'handle', exact: true }).fill('admin');
+  await account.getByRole('button', { name: 'claim', exact: true }).click();
   await expect(page.getByTestId('claim-error')).toBeVisible();
 }
 
 /** The account's editor, filled, with the unlockable banners read (all locked for this player). */
 export async function readyAccountEditor(page: Page): Promise<void> {
   await openAccount(page, signedIn('player', { bio: 'GG EZ', country: 'se', socials: { x: 'VexAim', twitch: 'player', website: 'https://demo.gg/' } }));
-  await expect(page.getByTestId('account').getByRole('textbox', { name: 'Bio', exact: true })).toHaveValue('GG EZ');
-  await expect(page.getByTestId('banner-unlocks').getByText('Locked', { exact: true }).first()).toBeVisible();
+  await expect(page.getByTestId('account').getByRole('textbox', { name: 'bio', exact: true })).toHaveValue('GG EZ');
+  await expect(page.getByTestId('banner-unlocks').getByText('locked', { exact: true }).first()).toBeVisible();
 }
 
 /** The editor with delete armed, the pointer on `Delete forever`. */
 export async function readyDeleteArmed(page: Page): Promise<void> {
   await readyAccountEditor(page);
-  const group = page.getByTestId('account').getByRole('group', { name: 'Delete account', exact: true });
-  await group.getByRole('button', { name: 'Delete account', exact: true }).click();
-  const confirm = group.getByRole('button', { name: 'Delete forever', exact: true });
+  const group = page.getByTestId('account').getByRole('group', { name: 'delete account', exact: true });
+  await group.getByRole('button', { name: 'delete account', exact: true }).click();
+  const confirm = group.getByRole('button', { name: 'delete forever', exact: true });
   await expect(confirm).toBeEnabled();
   await confirm.hover();
 }
@@ -244,20 +244,20 @@ export async function readyFinderPaused(page: Page): Promise<void> {
   await page.getByTestId('finder-go').click();
   await expect(page.getByTestId('hud-step')).toHaveText('2 / 10', { timeout: 15000 });
   await page.evaluate(() => window.__aimverInput!.loseLock());
-  await expect(page.getByTestId('finder-resume')).toHaveText('Click to resume', { timeout: 3000 });
+  await expect(page.getByTestId('finder-resume')).toHaveText('click to resume', { timeout: 3000 });
 }
 
 /** The finder's turn check paused (the lock lost): its two answers and Quit. */
 export async function readyFinderCheckPaused(page: Page): Promise<void> {
   await readyFinderCheck(page);
   await page.evaluate(() => window.__aimverInput!.loseLock());
-  await expect(page.getByTestId('finder-check-resume')).toHaveText('Click to resume', { timeout: 3000 });
+  await expect(page.getByTestId('finder-check-resume')).toHaveText('click to resume', { timeout: 3000 });
 }
 
 /** An icon button's tooltip shown: the mouse tab's first Remove, hovered. */
 export async function readyTooltip(page: Page): Promise<void> {
   await page.getByTestId('mouse-panel').waitFor();
-  await page.getByTestId('mouse-panel').getByRole('button', { name: 'Remove' }).first().hover();
+  await page.getByTestId('mouse-panel').getByRole('button', { name: 'remove' }).first().hover();
 }
 
 /** /check before a lock: its start overlay over the arena. */

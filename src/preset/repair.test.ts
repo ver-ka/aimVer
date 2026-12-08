@@ -92,7 +92,7 @@ describe('repairStep', () => {
 describe('repairName', () => {
   it('trims and falls back', () => {
     expect(repairName('  my preset  ')).toBe('my preset');
-    for (const h of [null, 3, '', '   ', '\n\t', {}, []]) expect(repairName(h)).toBe('Preset');
+    for (const h of [null, 3, '', '   ', '\n\t', {}, []]) expect(repairName(h)).toBe('preset');
   });
   it('caps at 32 characters without splitting a surrogate pair', () => {
     expect(repairName('x'.repeat(100))).toHaveLength(32);
@@ -108,7 +108,7 @@ describe('repairName', () => {
     expect(repairName('a\u200Fb\u2066c\u2069\u061C')).toBe('abc');
   });
   it('treats a name with nothing visible as no name, and leaves joined emoji alone', () => {
-    for (const blank of ['\u200B\u200B', '\uFEFF', ' \u200D \u2060', '\u00AD', '\u202E\u202C', '\u2800', '\u3164 \u115F', '\u2063\u034F']) expect(repairName(blank)).toBe('Preset');
+    for (const blank of ['\u200B\u200B', '\uFEFF', ' \u200D \u2060', '\u00AD', '\u202E\u202C', '\u2800', '\u3164 \u115F', '\u2063\u034F']) expect(repairName(blank)).toBe('preset');
     const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
     expect(repairName(family)).toBe(family);
   });
@@ -158,7 +158,7 @@ describe('repairPreset', () => {
   });
   it('repairs dates, name and ignores builtin and id in the input', () => {
     const p = repairPreset({ ...valid(), id: 'evil', builtin: true, createdAt: 'yesterday', updatedAt: 5, name: 12 }, 'mine', NOW);
-    expect(p).toMatchObject({ id: 'mine', name: 'Preset', createdAt: NOW, updatedAt: NOW });
+    expect(p).toMatchObject({ id: 'mine', name: 'preset', createdAt: NOW, updatedAt: NOW });
     expect(p).not.toHaveProperty('builtin');
     expect(repairPreset({ ...valid(), createdAt: '2026-13-45T99:99:99Z' }, 'i', NOW)?.createdAt).toBe(NOW);
   });

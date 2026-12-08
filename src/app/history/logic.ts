@@ -23,8 +23,8 @@ export const PAGE_ROWS = 20;
 
 export type Tab = DrillId | 'playlists';
 
-/** A tab as shown: a drill's name, or `Custom` for the presets' tab (its id stays `playlists`). */
-export const historyTabLabel = (t: Tab): string => (t === 'playlists' ? 'Custom' : drillName(t));
+/** A tab as shown: a drill's name, or `custom` for the presets' tab (its id stays `playlists`). */
+export const historyTabLabel = (t: Tab): string => (t === 'playlists' ? 'custom' : drillName(t));
 
 /** Oldest first: by time, then id (the reverse of the store's newest-first order). */
 function oldestFirst<T extends { at: string; id: string }>(a: T, b: T): number {
@@ -103,7 +103,7 @@ export interface Series {
 /**
  * A stored playlist's preset name as shown: a built-in preset (by its id) under its current name,
  * whatever it was saved as; any other under the name it was saved with, which is the player's own text
- * (the old default, exactly `preset`, as `Preset`).
+ * (the sentence-case default, exactly `Preset`, as `preset`).
  */
 export function presetNameOf(p: PlaylistResult): { name: string; player: boolean } {
   const builtin = BUILTIN_PRESETS.find((b) => b.id === p.presetId);

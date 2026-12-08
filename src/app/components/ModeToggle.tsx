@@ -7,7 +7,7 @@ import { MoonIcon, SunIcon } from './icons';
 
 /**
  * The navbar's sun and moon: a moon while the page is dark, a sun while it is light; a press switches to
- * the other. One fixed name, `Light mode`, pressed while the page is light, so its state reads true.
+ * the other. One fixed name, `light mode`, pressed while the page is light, so its state reads true.
  */
 export function ModeToggle() {
   const light = useLight();

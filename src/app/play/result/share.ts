@@ -7,7 +7,7 @@ import { lengthLabel } from './stats';
 
 // The result's share menu: the message, the X link and the share actions. Pure but for the navigator it is handed.
 
-/** How long the label reads `Copied`. */
+/** How long the label reads `copied`. */
 export const COPIED_MS = 2000;
 
 /** Share is offered on any verified run, a new best or not. */
@@ -23,11 +23,11 @@ export interface ShareRun {
   handle: string | null;
 }
 
-/** `I got 1234 in Gridshot 30 s on aimVer` (a handle stays as typed); clusters has no time length, so none is named. */
+/** `i got 1234 in gridshot 30 s on aimVer` (a handle stays as typed); clusters has no time length, so none is named. */
 export function shareMessage(run: ShareRun): string {
   const name = drillName(run.drill);
   const board = run.drill === 'clusters' ? name : `${name} ${lengthLabel(run.durationMs)}`;
-  return `${run.handle ?? 'I'} got ${formatScore(run.drill, run.score)} in ${board} on aimVer`;
+  return `${run.handle ?? 'i'} got ${formatScore(run.drill, run.score)} in ${board} on aimVer`;
 }
 
 /** What the Discord item copies: the message, a colon, a space, the link. */

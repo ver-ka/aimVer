@@ -67,12 +67,12 @@ export default function Home() {
 
   return (
     <main className="page">
-      <h1 className="sr-only">Home</h1>
+      <h1 className="sr-only">home</h1>
       <WeekStrip history={history} rows={rows} />
       <section className="home-sec">
         <div className="home-line">
-          <h2 className="home-h">Drills</h2>
-          <div className="seg" role="group" aria-label="Duration">
+          <h2 className="home-h">drills</h2>
+          <div className="seg" role="group" aria-label="duration">
             {DURATIONS.map((d) => (
               <button
                 key={d}
@@ -94,7 +94,7 @@ export default function Home() {
       </section>
       <section className="home-sec">
         <div className="home-line">
-          <h2 className="home-h">Tools</h2>
+          <h2 className="home-h">tools</h2>
         </div>
         <div className="tools">
           <FinderCard view={finderView} />

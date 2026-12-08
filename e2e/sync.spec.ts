@@ -227,13 +227,13 @@ test.describe('signed in', () => {
       await playShared(page);
       const share = page.getByTestId('result-share');
       await expect(share).toHaveText('');
-      await expect(share).toHaveAttribute('aria-label', 'Share');
+      await expect(share).toHaveAttribute('aria-label', 'share');
       await expect(share).toHaveAttribute('aria-expanded', 'false');
       await expect(page.getByRole('menu')).toHaveCount(0);
       // The icon is the theme's blue under each theme, and the menu's labels read on its panel.
       await share.click();
       await expect(share).toHaveAttribute('aria-expanded', 'true');
-      await expect(page.getByRole('menuitem')).toHaveText(['X', 'Discord', 'Copy link']);
+      await expect(page.getByRole('menuitem')).toHaveText(['X', 'Discord', 'copy link']);
       await expect(page.getByTestId('share-more')).toHaveCount(0);
       await noSentences(page);
       for (const t of THEMES) {
@@ -282,7 +282,7 @@ test.describe('signed in', () => {
       const share = page.getByTestId('result-share');
       await share.click();
       await page.getByTestId('share-discord').click();
-      await expect(page.getByTestId('share-discord')).toHaveText('Copied');
+      await expect(page.getByTestId('share-discord')).toHaveText('copied');
       await expect(page.getByRole('menu')).toBeVisible();
       expect(await clipboard(page)).toBe(shareLine(await sharedRun(page), await runUrl(page)));
       await expect(page.getByRole('menu')).toHaveCount(0, { timeout: 5000 });
@@ -293,7 +293,7 @@ test.describe('signed in', () => {
       await playShared(page);
       await page.getByTestId('result-share').click();
       await page.getByTestId('share-copy').click();
-      await expect(page.getByTestId('share-copy')).toHaveText('Copied');
+      await expect(page.getByTestId('share-copy')).toHaveText('copied');
       expect(await clipboard(page)).toBe(await runUrl(page));
     });
 
@@ -306,7 +306,7 @@ test.describe('signed in', () => {
       });
       await playShared(page);
       await page.getByTestId('result-share').click();
-      await expect(page.getByRole('menuitem')).toHaveText(['X', 'Discord', 'Copy link', 'More']);
+      await expect(page.getByRole('menuitem')).toHaveText(['X', 'Discord', 'copy link', 'more']);
       await page.getByTestId('share-more').click();
       const calls = () => page.evaluate(() => (window as unknown as { __shared: unknown[] }).__shared);
       await expect.poll(calls).toEqual([{ text: shareMessage(await sharedRun(page)), url: await runUrl(page) }]);
@@ -339,7 +339,7 @@ test.describe('signed in', () => {
       await page.keyboard.press('ArrowUp');
       await expect(items[2]).toBeFocused();
       await page.keyboard.press('Enter');
-      await expect(items[2]).toHaveText('Copied');
+      await expect(items[2]).toHaveText('copied');
       expect(await clipboard(page)).toBe(await runUrl(page));
       // Escape closes the menu and stays on the result.
       await page.keyboard.press('Escape');
@@ -395,7 +395,7 @@ test.describe('signed in', () => {
     test('the menu has a short capitalised name, and the message is never a label', async ({ page }) => {
       await playShared(page);
       await page.getByTestId('result-share').click();
-      await expect(page.getByRole('menu', { name: 'Share' })).toBeVisible();
+      await expect(page.getByRole('menu', { name: 'share' })).toBeVisible();
       const labels = await page.getByTestId('result').locator('[aria-label]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
       expect(labels.join('|')).not.toContain('aimVer');
       await noSentences(page, 'result');
@@ -435,7 +435,7 @@ test.describe('signed in', () => {
 
     test('S opens the menu on the play result, and the keys line says so', async ({ page }) => {
       await playShared(page);
-      await expect(page.locator('.keys')).toContainText('S Share');
+      await expect(page.locator('.keys')).toContainText('s share');
       await page.keyboard.press('KeyS');
       await expect(page.getByRole('menu')).toBeVisible();
       await expect(page.getByTestId('share-x')).toBeFocused();
@@ -462,7 +462,7 @@ test.describe('signed in', () => {
         await page.getByTestId(id).click();
         await expect.poll(writes).toBe(before + 1);
         await page.waitForTimeout(150);
-        await expect(page.getByTestId(id)).not.toHaveText('Copied');
+        await expect(page.getByTestId(id)).not.toHaveText('copied');
         await expect(page.getByRole('menu')).toBeVisible();
       }
       expect(errors).toEqual([]);
@@ -482,7 +482,7 @@ test.describe('signed in', () => {
 
   // A run far past #1 is held only on a board of 20 players or more: on fewer it counts.
   for (const [others, shown, held] of [
-    [20, 'Held', true],
+    [20, 'held', true],
     [19, '#1 · top 5%', false],
   ] as const) {
     test(`a run far past the #1 of a board of ${others}: ${held ? 'held' : 'counted'}`, async ({ page }) => {
@@ -542,9 +542,9 @@ test.describe('signed in', () => {
     const { clicked, sent } = await playScript(page, scriptOn(1), MS);
     expect(sent - clicked).toBeGreaterThanOrEqual(TICKET_WAIT_MS - 5);
     expect((await cuesShown(page)).slice(0, 2)).toEqual(['ranking…', '3']);
-    await expect(page.getByTestId('result-board')).toHaveText('Unranked');
+    await expect(page.getByTestId('result-board')).toHaveText('unranked');
     await expect(page.getByTestId('result-share')).toHaveCount(0);
-    await expect(page.locator('.keys')).not.toContainText('Share');
+    await expect(page.locator('.keys')).not.toContainText('share');
     await noSentences(page);
     await expect.poll(async () => (await localRuns(page)).map((r) => r.seed)).toEqual([1]);
     // It goes up as an unranked summary; nothing is submitted.
@@ -586,10 +586,10 @@ test.describe('signed in', () => {
     // The page's own clock from the run's last event to its score on screen.
     const shown = await page.waitForFunction(() => document.querySelector('[data-testid="result-score"]') !== null && performance.now());
     expect((await shown.jsonValue()) as number - sent).toBeLessThan(2000);
-    await expect(page.getByTestId('result-board')).toHaveText('Checking');
+    await expect(page.getByTestId('result-board')).toHaveText('checking');
     // Still queued: no share until the run counts.
     await expect(page.getByTestId('result-share')).toHaveCount(0);
-    await expect(page.locator('.keys')).not.toContainText('Share');
+    await expect(page.locator('.keys')).not.toContainText('share');
     await expect(page.getByTestId('result-board')).toHaveText('#1', { timeout: 40000 });
     await expect(page.getByTestId('result-share')).toHaveCount(1);
   });
@@ -605,7 +605,7 @@ test.describe('signed in', () => {
     expect(sent - clicked).toBeGreaterThanOrEqual(TICKET_WAIT_MS - 5);
     expect(sent - clicked).toBeLessThan(TICKET_WAIT_MS + 1000);
     expect((await cuesShown(page)).slice(0, 2)).toEqual(['ranking…', '3']);
-    await expect(page.getByTestId('result-board')).toHaveText('Unranked');
+    await expect(page.getByTestId('result-board')).toHaveText('unranked');
     await noSentences(page);
     await expect.poll(async () => (await localRuns(page)).map((r) => r.seed)).toEqual([1]);
     // Once the account is read, the run goes up as an unranked summary; nothing is submitted.
@@ -644,7 +644,7 @@ test.describe('signed in', () => {
     const seed = await poolSeed(page);
     await fake(page, { set: { offline: true }, advance: 20000 });
     await playScript(page, scriptOn(seed), MS);
-    await expect(page.getByTestId('result-board')).toHaveText('Waiting');
+    await expect(page.getByTestId('result-board')).toHaveText('waiting');
     await expect.poll(async () => (await localRuns(page)).length).toBe(1);
     expect((await fakeState(page)).runs).toHaveLength(0);
 

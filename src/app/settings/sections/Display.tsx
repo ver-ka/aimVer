@@ -15,11 +15,11 @@ import { ThemePicker } from './ThemePicker';
 
 // The preview draws with three.js: its code loads when this tab opens, never with the settings page,
 // which every page's navbar links to (and so prefetches). Its empty box holds the place meanwhile.
-const DisplayPreview = dynamic(() => import('./DisplayPreview').then((m) => m.DisplayPreview), { ssr: false, loading: () => <div className="dpreview" role="img" aria-label="Preview" aria-describedby={hintId('preview')} /> });
+const DisplayPreview = dynamic(() => import('./DisplayPreview').then((m) => m.DisplayPreview), { ssr: false, loading: () => <div className="dpreview" role="img" aria-label="preview" aria-describedby={hintId('preview')} /> });
 
 const MAP_COLOURS: readonly MapColour[] = ['walls', 'floor', 'grid', 'accent'];
 const WIDTHS = [1, 2, 3, 4] as const;
-const MAP_COLOUR_LABEL: Readonly<Record<MapColour, string>> = { walls: 'Walls', floor: 'Floor', grid: 'Grid', accent: 'Accent' };
+const MAP_COLOUR_LABEL: Readonly<Record<MapColour, string>> = { walls: 'walls', floor: 'floor', grid: 'grid', accent: 'accent' };
 
 const slug = (v: string) => v.replace('#', '').replace(/ /g, '-').toLowerCase();
 
@@ -60,26 +60,26 @@ export function DisplaySection({ s }: { s: Settings }) {
   const perf = usePerformance();
   return (
     <div className="panel display" data-testid="display-panel">
-      <Setting id="preview" name="Preview" className="top">
+      <Setting id="preview" name="preview" className="top">
         <DisplayPreview display={d} crosshair={s.crosshair} describedBy={hintId('preview')} />
       </Setting>
-      <Setting id="mode" name="Mode">
-        <Options hint="mode" id="mode" label="Mode" options={MODES.map((m) => [m, MODE_LABEL[m]] as const)} value={mode} onPick={setMode} />
+      <Setting id="mode" name="mode">
+        <Options hint="mode" id="mode" label="mode" options={MODES.map((m) => [m, MODE_LABEL[m]] as const)} value={mode} onPick={setMode} />
       </Setting>
-      <Setting id="darkTheme" name="Dark theme" className="base">
-        <ThemePicker hint="darkTheme" id="dark-theme" label="Dark theme" themes={DARK_THEMES} value={darkTheme} onPick={setDarkTheme} />
+      <Setting id="darkTheme" name="dark theme" className="base">
+        <ThemePicker hint="darkTheme" id="dark-theme" label="dark theme" themes={DARK_THEMES} value={darkTheme} onPick={setDarkTheme} />
       </Setting>
-      <Setting id="lightTheme" name="Light theme" className="base">
-        <ThemePicker hint="lightTheme" id="light-theme" label="Light theme" themes={LIGHT_THEMES} value={lightTheme} onPick={setLightTheme} />
+      <Setting id="lightTheme" name="light theme" className="base">
+        <ThemePicker hint="lightTheme" id="light-theme" label="light theme" themes={LIGHT_THEMES} value={lightTheme} onPick={setLightTheme} />
       </Setting>
-      <Setting id="colourBlind" name="Colour blind mode">
-        <Options hint="colourBlind" id="colour-blind" label="Colour blind mode" options={COLOUR_BLIND.map((m) => [m, COLOUR_BLIND_LABEL[m]] as const)} value={d.colourBlind} onPick={(m) => updateSettings((cur) => setColourBlind(cur, m))} />
+      <Setting id="colourBlind" name="colour blind mode">
+        <Options hint="colourBlind" id="colour-blind" label="colour blind mode" options={COLOUR_BLIND.map((m) => [m, COLOUR_BLIND_LABEL[m]] as const)} value={d.colourBlind} onPick={(m) => updateSettings((cur) => setColourBlind(cur, m))} />
       </Setting>
 
-      <div className="dhead">Targets</div>
-      <Setting id="targetColour" name="Colour" className="in">
+      <div className="dhead">targets</div>
+      <Setting id="targetColour" name="colour" className="in">
         <div className="swatches">
-          <div className="swatch-row" role="group" aria-label="Colour" aria-describedby={hintId('targetColour')} data-testid="display-colour">
+          <div className="swatch-row" role="group" aria-label="colour" aria-describedby={hintId('targetColour')} data-testid="display-colour">
             {TARGET_SWATCHES.map((hex) => (
               <button
                 key={hex}
@@ -94,36 +94,36 @@ export function DisplaySection({ s }: { s: Settings }) {
             ))}
           </div>
           <label className={swatched ? 'sub' : 'sub picked'}>
-            Custom
+            custom
             <input type="color" data-testid="display-colour-custom" value={target.colour} onChange={(e) => updateSettings((cur) => setTargetColour(cur, e.target.value))} />
           </label>
         </div>
       </Setting>
-      <Setting id="shading" name="Shading" className="in">
-        <Options hint="shading" id="shading" label="Shading" options={[['lit', SHADING_LABEL.lit], ['flat', SHADING_LABEL.flat]] as const} value={target.shading} onPick={(shading) => updateSettings((cur) => withTarget(cur, { shading }))} />
+      <Setting id="shading" name="shading" className="in">
+        <Options hint="shading" id="shading" label="shading" options={[['lit', SHADING_LABEL.lit], ['flat', SHADING_LABEL.flat]] as const} value={target.shading} onPick={(shading) => updateSettings((cur) => withTarget(cur, { shading }))} />
       </Setting>
-      <Setting id="targetOutline" name="Outline" className="in">
+      <Setting id="targetOutline" name="outline" className="in">
         <div className="dline">
-          <Options hint="targetOutline" id="outline" label="Outline" options={OFF_ON} value={target.outline.on} onPick={(on) => updateSettings((cur) => withTarget(cur, { outline: { ...cur.display.target.outline, on } }))} />
+          <Options hint="targetOutline" id="outline" label="outline" options={OFF_ON} value={target.outline.on} onPick={(on) => updateSettings((cur) => withTarget(cur, { outline: { ...cur.display.target.outline, on } }))} />
           <label className="sub">
-            Colour
-            <input type="color" aria-label="Outline colour" aria-describedby={hintId('targetOutline')} data-testid="display-outline-colour" value={target.outline.colour} onChange={(e) => updateSettings((cur) => setOutlineColour(cur, e.target.value))} />
+            colour
+            <input type="color" aria-label="outline colour" aria-describedby={hintId('targetOutline')} data-testid="display-outline-colour" value={target.outline.colour} onChange={(e) => updateSettings((cur) => setOutlineColour(cur, e.target.value))} />
           </label>
           <div className="sub">
-            Width
-            <Options hint="targetOutline" id="outline-width" label="Width" options={WIDTHS.map((w) => [w, String(w)] as const)} value={target.outline.width} onPick={(w) => updateSettings((cur) => setOutlineWidth(cur, w))} />
+            width
+            <Options hint="targetOutline" id="outline-width" label="width" options={WIDTHS.map((w) => [w, String(w)] as const)} value={target.outline.width} onPick={(w) => updateSettings((cur) => setOutlineWidth(cur, w))} />
           </div>
         </div>
       </Setting>
-      <Setting id="hitEffect" name="Hit effect" className="in">
-        <Options hint="hitEffect" id="hit-effect" label="Hit effect" options={ON_OFF} value={target.hitEffect} onPick={(hitEffect) => updateSettings((cur) => withTarget(cur, { hitEffect }))} />
+      <Setting id="hitEffect" name="hit effect" className="in">
+        <Options hint="hitEffect" id="hit-effect" label="hit effect" options={ON_OFF} value={target.hitEffect} onPick={(hitEffect) => updateSettings((cur) => withTarget(cur, { hitEffect }))} />
       </Setting>
 
-      <div className="dhead">Map</div>
-      <Setting id="mapTheme" name="Theme" className="in">
-        <Options hint="mapTheme" id="theme" label="Map theme" options={MAP_THEMES.map((t) => [t, MAP_THEME_LABEL[t]] as const)} value={map.theme} onPick={(theme) => updateSettings((cur) => setMapTheme(cur, theme))} />
+      <div className="dhead">map</div>
+      <Setting id="mapTheme" name="theme" className="in">
+        <Options hint="mapTheme" id="theme" label="map theme" options={MAP_THEMES.map((t) => [t, MAP_THEME_LABEL[t]] as const)} value={map.theme} onPick={(theme) => updateSettings((cur) => setMapTheme(cur, theme))} />
       </Setting>
-      <Setting id="mapColours" name="Colours" className="in base">
+      <Setting id="mapColours" name="colours" className="in base">
         <div className="dcolours">
           {MAP_COLOURS.map((key) => (
             <div key={key} className="sub">
@@ -144,36 +144,36 @@ export function DisplaySection({ s }: { s: Settings }) {
                 data-testid={`display-${key}-theme`}
                 onClick={() => updateSettings((cur) => setMapColour(cur, key, null))}
               >
-                Theme
+                theme
               </Button>
             </div>
           ))}
         </div>
       </Setting>
-      <Setting id="gridLines" name="Grid lines" className="in">
-        <Options hint="gridLines" id="grid-lines" label="Grid lines" options={ON_OFF} value={map.gridOn} onPick={(gridOn) => updateSettings((cur) => withMap(cur, { gridOn }))} />
+      <Setting id="gridLines" name="grid lines" className="in">
+        <Options hint="gridLines" id="grid-lines" label="grid lines" options={ON_OFF} value={map.gridOn} onPick={(gridOn) => updateSettings((cur) => withMap(cur, { gridOn }))} />
       </Setting>
-      <Setting id="scenery" name="Scenery" className="in">
-        <Options hint="scenery" id="scenery" label="Scenery" options={ON_OFF} value={map.scenery} onPick={(scenery) => updateSettings((cur) => withMap(cur, { scenery }))} />
+      <Setting id="scenery" name="scenery" className="in">
+        <Options hint="scenery" id="scenery" label="scenery" options={ON_OFF} value={map.scenery} onPick={(scenery) => updateSettings((cur) => withMap(cur, { scenery }))} />
       </Setting>
 
-      <div className="dhead">Performance</div>
-      <Setting id="renderScale" name="Render scale" className="in">
-        <Options hint="renderScale" id="render-scale" label="Render scale" options={SCALES} value={perf.renderScale} onPick={(renderScale) => setPerformance({ renderScale })} />
+      <div className="dhead">performance</div>
+      <Setting id="renderScale" name="render scale" className="in">
+        <Options hint="renderScale" id="render-scale" label="render scale" options={SCALES} value={perf.renderScale} onPick={(renderScale) => setPerformance({ renderScale })} />
       </Setting>
-      <Setting id="antiAliasing" name="Anti-aliasing" className="in">
-        <Options hint="antiAliasing" id="anti-aliasing" label="Anti-aliasing" options={ON_OFF} value={perf.antialias} onPick={(antialias) => setPerformance({ antialias })} />
+      <Setting id="antiAliasing" name="anti-aliasing" className="in">
+        <Options hint="antiAliasing" id="anti-aliasing" label="anti-aliasing" options={ON_OFF} value={perf.antialias} onPick={(antialias) => setPerformance({ antialias })} />
       </Setting>
-      <Setting id="fpsCounter" name="FPS counter" className="in">
-        <Options hint="fpsCounter" id="fps-counter" label="FPS counter" options={OFF_ON} value={perf.fpsCounter} onPick={(fpsCounter) => setPerformance({ fpsCounter })} />
+      <Setting id="fpsCounter" name="fps counter" className="in">
+        <Options hint="fpsCounter" id="fps-counter" label="fps counter" options={OFF_ON} value={perf.fpsCounter} onPick={(fpsCounter) => setPerformance({ fpsCounter })} />
       </Setting>
-      <Setting id="lowLatency" name="Low latency" className="in">
-        <Options hint="lowLatency" id="low-latency" label="Low latency" options={OFF_ON} value={perf.lowLatency} onPick={(lowLatency) => setPerformance({ lowLatency })} />
+      <Setting id="lowLatency" name="low latency" className="in">
+        <Options hint="lowLatency" id="low-latency" label="low latency" options={OFF_ON} value={perf.lowLatency} onPick={(lowLatency) => setPerformance({ lowLatency })} />
       </Setting>
 
       <div className="dfoot">
         <Button data-testid="display-reset" onClick={resetAll}>
-          Reset
+          reset
         </Button>
       </div>
     </div>

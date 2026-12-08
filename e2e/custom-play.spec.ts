@@ -58,7 +58,7 @@ function playedWarmup() {
 
 test('warmup plays its three steps to a result with a total, which becomes the best', async ({ page }) => {
   await page.goto(URL);
-  await expect(page.getByRole('heading', { name: 'Warm-up' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'warm-up' })).toBeVisible();
   await startPlaylist(page);
   await expect(page.getByTestId('hud-step')).toHaveText('1 / 3');
   await page.evaluate((moves) => {
@@ -84,25 +84,25 @@ test('warmup plays its three steps to a result with a total, which becomes the b
   await expect(page.getByTestId('result')).toBeVisible({ timeout: PLAYLIST_TIMEOUT });
   const rows = page.getByTestId('result-row');
   await expect(rows).toHaveCount(3);
-  await expect(rows.nth(0)).toContainText('Gridshot');
+  await expect(rows.nth(0)).toContainText('gridshot');
   await expect(rows.nth(0)).toContainText('200 points');
-  await expect(rows.nth(1)).toContainText('Flicks');
-  await expect(rows.nth(2)).toContainText('Tracking');
+  await expect(rows.nth(1)).toContainText('flicks');
+  await expect(rows.nth(2)).toContainText('tracking');
   for (let i = 0; i < 3; i++) await expect(page.getByTestId('result-rating').nth(i)).toHaveText(/^\d+\.\d$/);
   const total = page.getByTestId('result-total');
   await expect(total).toHaveText(/^\d+\.\d$/);
   const totalText = (await total.textContent())!;
   expect(Number(totalText)).toBeGreaterThan(0);
   await expect(page.getByTestId('result-best')).toHaveText(totalText);
-  await expect(page.getByTestId('result')).toContainText('New best');
-  await expect(page.getByRole('button', { name: 'Restart' })).toBeVisible();
+  await expect(page.getByTestId('result')).toContainText('new best');
+  await expect(page.getByRole('button', { name: 'restart' })).toBeVisible();
   // A playlist result has no public page: no share.
   await expect(page.getByTestId('result-share')).toHaveCount(0);
 
   // a sparkline per row; the first step's detail below, then the others by click and by keyboard
   await expect(page.getByTestId('result-spark')).toHaveCount(3);
   await expect(rows.nth(0)).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByTestId('graph-label')).toHaveText('Kills/s');
+  await expect(page.getByTestId('graph-label')).toHaveText('kills/s');
   await expect(page.getByTestId('step-score')).toHaveText('200');
   await expect(page.getByTestId('result-hitmap')).toBeVisible();
   await expect(page.getByTestId('result-step').getByTestId('hitmap-hit')).toHaveCount(2);
@@ -111,22 +111,22 @@ test('warmup plays its three steps to a result with a total, which becomes the b
   await page.keyboard.press('ArrowDown');
   await expect(rows.nth(1)).toHaveAttribute('aria-pressed', 'true');
   await expect(rows.nth(0)).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.getByTestId('graph-label')).toHaveText('Flick ms');
+  await expect(page.getByTestId('graph-label')).toHaveText('flick ms');
   await expect(page.getByTestId('result-stat-flick')).toBeVisible();
   await page.keyboard.press('ArrowDown');
   await expect(rows.nth(2)).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByTestId('graph-label')).toHaveText('On target %');
+  await expect(page.getByTestId('graph-label')).toHaveText('on target %');
   await expect(page.getByTestId('result-hitmap')).toHaveCount(0);
   await expect(page.getByTestId('step-accuracy')).toHaveCount(0);
   await page.keyboard.press('ArrowDown');
   await expect(rows.nth(2)).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('ArrowUp');
   await expect(rows.nth(1)).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByTestId('graph-label')).toHaveText('Flick ms');
+  await expect(page.getByTestId('graph-label')).toHaveText('flick ms');
   // and by click, after which the arrows move focus along
   await rows.nth(0).click();
   await expect(rows.nth(0)).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByTestId('graph-label')).toHaveText('Kills/s');
+  await expect(page.getByTestId('graph-label')).toHaveText('kills/s');
   await page.keyboard.press('ArrowDown');
   await expect(rows.nth(1)).toHaveAttribute('aria-pressed', 'true');
   await expect(rows.nth(1)).toBeFocused();
@@ -214,11 +214,11 @@ test('a playlist with a clusters step: its count on the HUD, the step ends on it
   await expect(page.getByTestId('result')).toBeVisible({ timeout: 5000 });
   const rows = page.getByTestId('result-row');
   await expect(rows).toHaveCount(2);
-  await expect(rows.nth(1)).toContainText('Clusters');
+  await expect(rows.nth(1)).toContainText('clusters');
   await expect(rows.nth(1)).toContainText(/\d+ points/);
   await expect(page.getByTestId('result-rating').nth(1)).toHaveText(/^\d+\.\d$/);
   await rows.nth(1).click();
-  await expect(page.getByTestId('graph-label')).toHaveText('Score');
+  await expect(page.getByTestId('graph-label')).toHaveText('score');
   await expect(page.getByTestId('result-step').getByTestId('hitmap-hit')).toHaveCount(12);
   await expect(page.getByTestId('result-stat-time')).toHaveText(/^\d+\.\d{2} s$/);
   await expect(page.getByTestId('result-stat-hits')).toHaveText('12');
@@ -276,7 +276,7 @@ test('a failed save still shows the result, without a new best', async ({ page }
   await expect(page.getByTestId('result-total')).toHaveText(/^\d+\.\d$/);
   // settled: the best is filled in only after the save attempt returns
   await page.waitForTimeout(500);
-  await expect(page.getByTestId('result')).not.toContainText('New best');
+  await expect(page.getByTestId('result')).not.toContainText('new best');
   await expect(page.getByTestId('result-best')).toHaveText('-');
   await expect(page.getByTestId('result-diff')).toHaveCount(0);
 });
@@ -335,8 +335,8 @@ test('countdown: the first step counts down; each later one at once, over its ta
 
 test('first shot, a two-step playlist: each step waits for its own first shot, and the in-run HUD between them still names the next drill as before (lowercase)', async ({ page }) => {
   await page.goto(`/play/custom/builtin-precision?e2e=1&seed=${SEED}&ms=${MS}&cd=${CD}`);
-  await expect(page.getByText('Click a circle to start', { exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Precision', exact: true })).toBeVisible();
+  await expect(page.getByText('click a circle to start', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'precision', exact: true })).toBeVisible();
   await page.getByTestId('overlay').click();
   await expect(page.getByTestId('overlay')).toBeHidden();
   await pastLockGuard(page);

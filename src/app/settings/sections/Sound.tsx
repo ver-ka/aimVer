@@ -65,10 +65,10 @@ export function SoundSection({ s }: { s: Settings }) {
 
   return (
     <div className="panel" data-testid="sound-panel">
-      <Setting id="volume" name="Volume" as="label">
+      <Setting id="volume" name="volume" as="label">
         <input
           type="range"
-          aria-label="Volume"
+          aria-label="volume"
           aria-describedby={hintId('volume')}
           min={0}
           max={100}
@@ -83,10 +83,10 @@ export function SoundSection({ s }: { s: Settings }) {
           }}
         />
       </Setting>
-      <Setting id="mute" name="Mute" as="label">
+      <Setting id="mute" name="mute" as="label">
         <input
           type="checkbox"
-          aria-label="Mute"
+          aria-label="mute"
           aria-describedby={hintId('mute')}
           data-testid="mute"
           checked={s.sound.muted}
@@ -96,8 +96,8 @@ export function SoundSection({ s }: { s: Settings }) {
           }}
         />
       </Setting>
-      <Setting id="hitSound" name="Hit sound">
-        <div className="seg" role="group" aria-label="Hit sound" aria-describedby={hintId('hitSound')} data-testid="hit">
+      <Setting id="hitSound" name="hit sound">
+        <div className="seg" role="group" aria-label="hit sound" aria-describedby={hintId('hitSound')} data-testid="hit">
           {HIT_SOUNDS.map((h) => (
             <button
               key={h}
@@ -111,8 +111,8 @@ export function SoundSection({ s }: { s: Settings }) {
           ))}
         </div>
       </Setting>
-      <Setting id="soundPreview" name="Preview">
-        <div className="btns" role="group" aria-label="Preview" aria-describedby={hintId('soundPreview')}>
+      <Setting id="soundPreview" name="preview">
+        <div className="btns" role="group" aria-label="preview" aria-describedby={hintId('soundPreview')}>
           {NAMES.map((n) => (
             <Button key={n} icon={<PlayIcon size={14} />} data-testid={`sound-${n}`} onClick={() => void preview(n)}>
               {SFX_LABEL[n]}

@@ -15,7 +15,7 @@ export function SetupCard({ rows }: { rows: readonly SetupRow[] }): ReactElement
   const rest = rows.filter((r) => r !== cm && r !== game && r !== sens);
   return (
     <section className="pf-setup" data-testid="profile-setup">
-      <h2 className="pf-h">Setup</h2>
+      <h2 className="pf-h">setup</h2>
       {cm && (
         <div className="pf-hero">
           <div className="pf-cm" data-testid="setup-cm360">

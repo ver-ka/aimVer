@@ -24,7 +24,7 @@ async function noSentencesIn(page: Page): Promise<void> {
   await noSentences(page, 'account', countries);
 }
 const field = (page: Page, name: string) => account(page).getByRole('textbox', { name, exact: true });
-const save = (page: Page) => account(page).getByRole('button', { name: 'Save', exact: true });
+const save = (page: Page) => account(page).getByRole('button', { name: 'save', exact: true });
 
 /** The signed-in player's profile as the fake holds it. */
 async function stored(page: Page, handle = 'player') {
@@ -62,14 +62,14 @@ test.describe('with the fake backend', () => {
   test('signed out shows sign in', async ({ page }) => {
     await useFake(page);
     await page.goto('/');
-    const signIn = nav(page).getByRole('link', { name: 'Sign in', exact: true });
+    const signIn = nav(page).getByRole('link', { name: 'sign in', exact: true });
     await expect(signIn).toHaveAttribute('href', '/account?from=%2F');
     await signIn.click();
     await expect(page).toHaveURL('/account?from=%2F');
     // on the account page itself the link is plain
-    await expect(nav(page).getByRole('link', { name: 'Sign in', exact: true })).toHaveAttribute('href', '/account');
-    await expect(account(page).getByRole('heading')).toHaveText('Sign in');
-    await expect(account(page).getByRole('button')).toHaveText(['Sign in with Discord', 'Sign in with Google', 'Sign in with X']);
+    await expect(nav(page).getByRole('link', { name: 'sign in', exact: true })).toHaveAttribute('href', '/account');
+    await expect(account(page).getByRole('heading')).toHaveText('sign in');
+    await expect(account(page).getByRole('button')).toHaveText(['sign in with Discord', 'sign in with Google', 'sign in with X']);
     for (const b of await account(page).getByRole('button').all()) {
       await expect(b).toHaveClass(/\bbtn\b/);
       await expect(b.locator('svg')).toHaveCount(1);
@@ -82,14 +82,14 @@ test.describe('with the fake backend', () => {
     await page.goto('/');
     await seedTwoRuns(page);
     await page.goto('/account');
-    await account(page).getByRole('button', { name: 'Sign in with Discord', exact: true }).click();
-    await expect(account(page).getByRole('textbox', { name: 'Handle', exact: true })).toBeVisible();
-    await expect(account(page).getByRole('button', { name: 'Claim', exact: true })).toBeVisible();
-    await expect(account(page).getByRole('heading')).toHaveText('Choose a handle');
-    await expect(account(page).getByRole('button', { name: 'Claim', exact: true })).toHaveClass(/\bbtn\b.*\bprimary\b/);
+    await account(page).getByRole('button', { name: 'sign in with Discord', exact: true }).click();
+    await expect(account(page).getByRole('textbox', { name: 'handle', exact: true })).toBeVisible();
+    await expect(account(page).getByRole('button', { name: 'claim', exact: true })).toBeVisible();
+    await expect(account(page).getByRole('heading')).toHaveText('choose a handle');
+    await expect(account(page).getByRole('button', { name: 'claim', exact: true })).toHaveClass(/\bbtn\b.*\bprimary\b/);
     // opened with no `from`: the callback would go home
     expect(await page.evaluate((key) => sessionStorage.getItem(key), RETURN_KEY)).toBe('/');
-    await expect(nav(page).getByRole('link', { name: 'Account', exact: true })).toHaveAttribute('href', '/account');
+    await expect(nav(page).getByRole('link', { name: 'account', exact: true })).toHaveAttribute('href', '/account');
     const s = await fakeState(page);
     expect(s.session).not.toBeNull();
     expect(s.runs).toHaveLength(0);
@@ -100,22 +100,22 @@ test.describe('with the fake backend', () => {
   test('claim', async ({ page }) => {
     await useFake(page, fixture());
     await page.goto('/account');
-    await account(page).getByRole('button', { name: 'Sign in with Discord', exact: true }).click();
-    const input = account(page).getByRole('textbox', { name: 'Handle', exact: true });
-    const claim = account(page).getByRole('button', { name: 'Claim', exact: true });
+    await account(page).getByRole('button', { name: 'sign in with Discord', exact: true }).click();
+    const input = account(page).getByRole('textbox', { name: 'handle', exact: true });
+    const claim = account(page).getByRole('button', { name: 'claim', exact: true });
     const error = page.getByTestId('claim-error');
     await expect(input).toHaveAttribute('maxlength', '16');
 
     await input.fill('demo');
     await claim.click();
-    await expect(error).toHaveText('Taken');
+    await expect(error).toHaveText('taken');
     await expect(error).toHaveAttribute('role', 'alert');
     await expect(input).toHaveAttribute('aria-describedby', (await error.getAttribute('id'))!);
     await noSentencesIn(page);
 
     await input.fill('ab');
     await claim.click();
-    await expect(error).toHaveText('Invalid');
+    await expect(error).toHaveText('invalid');
 
     await input.fill('');
     await input.pressSequentially('A_Name');
@@ -138,12 +138,12 @@ test.describe('with the fake backend', () => {
     await seedTwoRuns(page);
     await page.reload();
     await expect(nav(page).getByRole('link', { name: 'player' })).toHaveAttribute('href', '/u/player');
-    await expect(nav(page).getByRole('link', { name: 'Sign in', exact: true })).toHaveCount(0);
+    await expect(nav(page).getByRole('link', { name: 'sign in', exact: true })).toHaveCount(0);
 
-    await nav(page).getByRole('button', { name: 'Menu', exact: true }).click();
-    await expect(nav(page).getByRole('link', { name: 'Account', exact: true })).toHaveAttribute('href', '/account');
-    await nav(page).getByRole('button', { name: 'Sign out', exact: true }).click();
-    await expect(nav(page).getByRole('link', { name: 'Sign in', exact: true })).toBeVisible();
+    await nav(page).getByRole('button', { name: 'menu', exact: true }).click();
+    await expect(nav(page).getByRole('link', { name: 'account', exact: true })).toHaveAttribute('href', '/account');
+    await nav(page).getByRole('button', { name: 'sign out', exact: true }).click();
+    await expect(nav(page).getByRole('link', { name: 'sign in', exact: true })).toBeVisible();
     await expect(nav(page).getByRole('link', { name: 'player' })).toHaveCount(0);
     expect((await fakeState(page)).session).toBeNull();
     expect(await localRuns(page)).toBe(2);
@@ -152,10 +152,10 @@ test.describe('with the fake backend', () => {
   test('the menu opens account', async ({ page }) => {
     await useFake(page, signedIn('player'));
     await page.goto('/');
-    await nav(page).getByRole('button', { name: 'Menu', exact: true }).click();
-    await nav(page).getByRole('link', { name: 'Account', exact: true }).click();
+    await nav(page).getByRole('button', { name: 'menu', exact: true }).click();
+    await nav(page).getByRole('link', { name: 'account', exact: true }).click();
     await expect(page).toHaveURL('/account');
-    await expect(nav(page).getByRole('link', { name: 'Account', exact: true })).toHaveCount(0);
+    await expect(nav(page).getByRole('link', { name: 'account', exact: true })).toHaveCount(0);
     await expect(account(page)).toContainText('player');
     await noSentencesIn(page);
   });
@@ -163,28 +163,28 @@ test.describe('with the fake backend', () => {
   test('the menu gives focus back and closes when focus leaves it', async ({ page }) => {
     await useFake(page, signedIn('player'));
     await page.goto('/');
-    const button = nav(page).getByRole('button', { name: 'Menu', exact: true });
+    const button = nav(page).getByRole('button', { name: 'menu', exact: true });
     // A disclosure, not an ARIA menu: no aria-haspopup.
     await expect(button).not.toHaveAttribute('aria-haspopup');
     await button.click();
     await expect(button).toHaveAttribute('aria-expanded', 'true');
     const menuId = await button.getAttribute('aria-controls');
     expect(menuId).not.toBeNull();
-    await expect(page.locator(`[id="${menuId}"]`)).toContainText('Sign out');
+    await expect(page.locator(`[id="${menuId}"]`)).toContainText('sign out');
 
     await page.keyboard.press('Escape');
-    await expect(nav(page).getByRole('button', { name: 'Sign out', exact: true })).toHaveCount(0);
+    await expect(nav(page).getByRole('button', { name: 'sign out', exact: true })).toHaveCount(0);
     await expect(button).toBeFocused();
     await expect(button).toHaveAttribute('aria-expanded', 'false');
 
     // open it from the keyboard, tab through it and on past its end
     await page.keyboard.press('Enter');
     await page.keyboard.press('Tab');
-    await expect(nav(page).getByRole('link', { name: 'Account', exact: true })).toBeFocused();
+    await expect(nav(page).getByRole('link', { name: 'account', exact: true })).toBeFocused();
     await page.keyboard.press('Tab');
-    await expect(nav(page).getByRole('button', { name: 'Sign out', exact: true })).toBeFocused();
+    await expect(nav(page).getByRole('button', { name: 'sign out', exact: true })).toBeFocused();
     await page.keyboard.press('Tab');
-    await expect(nav(page).getByRole('button', { name: 'Sign out', exact: true })).toHaveCount(0);
+    await expect(nav(page).getByRole('button', { name: 'sign out', exact: true })).toHaveCount(0);
     expect((await fakeState(page)).session).not.toBeNull();
   });
 
@@ -192,9 +192,9 @@ test.describe('with the fake backend', () => {
     // the discord player has a handle, signed out
     await useFake(page, { ...signedIn('player'), session: null });
     await page.goto('/history');
-    await nav(page).getByRole('link', { name: 'Sign in', exact: true }).click();
+    await nav(page).getByRole('link', { name: 'sign in', exact: true }).click();
     await expect(page).toHaveURL('/account?from=%2Fhistory');
-    await account(page).getByRole('button', { name: 'Sign in with Discord', exact: true }).click();
+    await account(page).getByRole('button', { name: 'sign in with Discord', exact: true }).click();
     await expect(nav(page).getByRole('link', { name: 'player' })).toBeVisible();
     expect(await page.evaluate((key) => sessionStorage.getItem(key), RETURN_KEY)).toBe('/history');
     // the provider's redirect lands on the callback, which goes back
@@ -203,10 +203,10 @@ test.describe('with the fake backend', () => {
     expect(await page.evaluate((key) => sessionStorage.getItem(key), RETURN_KEY)).toBeNull();
 
     // an unsafe `from` is stored as home
-    await nav(page).getByRole('button', { name: 'Menu', exact: true }).click();
-    await nav(page).getByRole('button', { name: 'Sign out', exact: true }).click();
+    await nav(page).getByRole('button', { name: 'menu', exact: true }).click();
+    await nav(page).getByRole('button', { name: 'sign out', exact: true }).click();
     await page.goto('/account?from=%2F%2Fevil.com');
-    await account(page).getByRole('button', { name: 'Sign in with Discord', exact: true }).click();
+    await account(page).getByRole('button', { name: 'sign in with Discord', exact: true }).click();
     await expect(nav(page).getByRole('link', { name: 'player' })).toBeVisible();
     expect(await page.evaluate((key) => sessionStorage.getItem(key), RETURN_KEY)).toBe('/');
   });
@@ -214,10 +214,10 @@ test.describe('with the fake backend', () => {
   test('offline', async ({ page }) => {
     await useFake(page, { ...signedIn('player'), offline: true });
     await page.goto('/account');
-    await expect(account(page).getByRole('heading')).toHaveText('Offline');
-    const retry = account(page).getByRole('button', { name: 'Retry', exact: true });
+    await expect(account(page).getByRole('heading')).toHaveText('offline');
+    const retry = account(page).getByRole('button', { name: 'retry', exact: true });
     await expect(retry).toBeVisible();
-    await expect(account(page).getByRole('button', { name: 'Sign out', exact: true })).toHaveClass(/\bbtn\b/);
+    await expect(account(page).getByRole('button', { name: 'sign out', exact: true })).toHaveClass(/\bbtn\b/);
     await noSentencesIn(page);
     await page.evaluate(() => window.__aimverFake!.set({ offline: false }));
     await retry.click();
@@ -244,15 +244,15 @@ test.describe('with the fake backend', () => {
     await page.evaluate((key) => sessionStorage.setItem(key, '/history'), RETURN_KEY);
     await page.goto('/auth/callback');
     await expect(page).toHaveURL('/account');
-    await expect(account(page).getByRole('textbox', { name: 'Handle', exact: true })).toBeVisible();
+    await expect(account(page).getByRole('textbox', { name: 'handle', exact: true })).toBeVisible();
   });
 
   test('the callback fails at once on a provider error', async ({ page }) => {
     await useFake(page, signedIn('player'));
     for (const url of ['/auth/callback?error=access_denied', '/auth/callback#error=access_denied&error_code=403']) {
       await page.goto(url);
-      await expect(page.getByTestId('callback')).toContainText('Sign in failed', { timeout: 2_000 });
-      await expect(page.getByRole('link', { name: 'Retry', exact: true })).toHaveAttribute('href', '/account');
+      await expect(page.getByTestId('callback')).toContainText('sign in failed', { timeout: 2_000 });
+      await expect(page.getByRole('link', { name: 'retry', exact: true })).toHaveAttribute('href', '/account');
     }
   });
 
@@ -260,8 +260,8 @@ test.describe('with the fake backend', () => {
     test.setTimeout(30_000);
     await useFake(page, {});
     await page.goto('/auth/callback');
-    await expect(page.getByTestId('callback')).toContainText('Sign in failed', { timeout: 15_000 });
-    await expect(page.getByRole('link', { name: 'Retry', exact: true })).toHaveAttribute('href', '/account');
+    await expect(page.getByTestId('callback')).toContainText('sign in failed', { timeout: 15_000 });
+    await expect(page.getByRole('link', { name: 'retry', exact: true })).toHaveAttribute('href', '/account');
     await noSentences(page, 'callback');
   });
 
@@ -276,11 +276,11 @@ test.describe('the editor', () => {
   test('edits save and show again after a reload', async ({ page }) => {
     await useFake(page, signedIn('player'));
     await page.goto('/account');
-    await field(page, 'Bio').fill('flicks and tracking');
-    await account(page).getByRole('combobox', { name: 'Country', exact: true }).selectOption('se');
+    await field(page, 'bio').fill('flicks and tracking');
+    await account(page).getByRole('combobox', { name: 'country', exact: true }).selectOption('se');
     await field(page, 'X').fill('@Jack');
     await field(page, 'Twitch').fill('Twitch.tv/Shroud');
-    await field(page, 'Website').fill('demo.gg');
+    await field(page, 'website').fill('demo.gg');
     // each group's legend on the labels' edge (a legend has 2px of inline padding by default)
     const textLeft = (l: import('@playwright/test').Locator) =>
       l.evaluate((e) => {
@@ -288,7 +288,7 @@ test.describe('the editor', () => {
         r.selectNodeContents(e);
         return r.getBoundingClientRect().x;
       });
-    const edge = await textLeft(account(page).locator('label.ac-l', { hasText: 'Bio' }));
+    const edge = await textLeft(account(page).locator('label.ac-l', { hasText: 'bio' }));
     for (const legend of await account(page).locator('legend').all()) expect(Math.abs((await textLeft(legend)) - edge)).toBeLessThan(1);
     expect(await account(page).locator('legend').count()).toBe(4);
     // with changes to save, save is the page's one primary: the shared button, filled blue
@@ -296,18 +296,18 @@ test.describe('the editor', () => {
     await expect(save(page)).toHaveCSS('background-color', await paletteColour(page, '--blue'));
     await expect(account(page).locator('.btn.primary')).toHaveCount(1);
     await save(page).click();
-    await expect(page.getByTestId('saved')).toHaveText('Saved');
+    await expect(page.getByTestId('saved')).toHaveText('saved');
     await expect(save(page)).toBeDisabled();
     // shown as stored
     await expect(field(page, 'Twitch')).toHaveValue('shroud');
     await noSentencesIn(page);
 
     await page.reload();
-    await expect(field(page, 'Bio')).toHaveValue('flicks and tracking');
-    await expect(account(page).getByRole('combobox', { name: 'Country', exact: true })).toHaveValue('se');
+    await expect(field(page, 'bio')).toHaveValue('flicks and tracking');
+    await expect(account(page).getByRole('combobox', { name: 'country', exact: true })).toHaveValue('se');
     await expect(field(page, 'X')).toHaveValue('Jack');
     await expect(field(page, 'Twitch')).toHaveValue('shroud');
-    await expect(field(page, 'Website')).toHaveValue('https://demo.gg/');
+    await expect(field(page, 'website')).toHaveValue('https://demo.gg/');
     const p = await stored(page);
     expect(p.bio).toBe('flicks and tracking');
     expect(p.country).toBe('se');
@@ -323,26 +323,26 @@ test.describe('the editor', () => {
   test('an invalid social is refused before the account sees it', async ({ page }) => {
     await useFake(page, signedIn('player', { bio: 'kept', socials: { x: 'Jack' } }));
     await page.goto('/account');
-    await field(page, 'Bio').fill('changed');
-    await field(page, 'Website').fill('http://a.b');
+    await field(page, 'bio').fill('changed');
+    await field(page, 'website').fill('http://a.b');
     await save(page).click();
     const error = page.getByTestId('website-error');
-    await expect(error).toHaveText('Invalid');
-    await expect(field(page, 'Website')).toHaveAttribute('aria-invalid', 'true');
-    await expect(field(page, 'Website')).toHaveAttribute('aria-describedby', (await error.getAttribute('id'))!);
+    await expect(error).toHaveText('invalid');
+    await expect(field(page, 'website')).toHaveAttribute('aria-invalid', 'true');
+    await expect(field(page, 'website')).toHaveAttribute('aria-describedby', (await error.getAttribute('id'))!);
     await noSentencesIn(page);
     const p = await stored(page);
     expect(p.bio).toBe('kept');
     expect(p.socials).toEqual({ x: 'Jack' });
     // editing clears it
-    await field(page, 'Website').fill('https://a.bc');
+    await field(page, 'website').fill('https://a.bc');
     await expect(error).toHaveCount(0);
   });
 
   test('the bio stops at 80 code points', async ({ page }) => {
     await useFake(page, signedIn('player'));
     await page.goto('/account');
-    const bio = field(page, 'Bio');
+    const bio = field(page, 'bio');
     const count = page.getByTestId('bio-count');
     await expect(count).toHaveText('0 / 80');
     await bio.fill('a'.repeat(12));
@@ -365,16 +365,16 @@ test.describe('the editor', () => {
   test('a handle change moves the navbar, then the handle waits 30 days', async ({ page }) => {
     await useFake(page, signedIn('player'));
     await page.goto('/account');
-    const handle = field(page, 'Handle');
+    const handle = field(page, 'handle');
     await expect(handle).toBeEnabled();
     await expect(page.getByTestId('handle-until')).toHaveCount(0);
 
     await handle.fill('ab');
     await save(page).click();
-    await expect(page.getByTestId('handle-error')).toHaveText('Invalid');
+    await expect(page.getByTestId('handle-error')).toHaveText('invalid');
     await handle.fill('admin');
     await save(page).click();
-    await expect(page.getByTestId('handle-error')).toHaveText('Taken');
+    await expect(page.getByTestId('handle-error')).toHaveText('taken');
     expect((await stored(page)).handleChangedAt).toBeNull();
 
     await handle.fill('');
@@ -388,40 +388,40 @@ test.describe('the editor', () => {
     const until = utcDay(Date.parse(changedAt!) + HANDLE_COOLDOWN_MS);
     await expect(handle).toBeDisabled();
     await expect(handle).toHaveValue('new_name');
-    await expect(page.getByTestId('handle-until')).toHaveText(`Locked until ${until}`);
+    await expect(page.getByTestId('handle-until')).toHaveText(`locked until ${until}`);
     await expect(handle).toHaveAttribute('aria-describedby', (await page.getByTestId('handle-until').getAttribute('id'))!);
     await noSentencesIn(page);
 
     await page.reload();
-    await expect(field(page, 'Handle')).toBeDisabled();
-    await expect(page.getByTestId('handle-until')).toHaveText(`Locked until ${until}`);
+    await expect(field(page, 'handle')).toBeDisabled();
+    await expect(page.getByTestId('handle-until')).toHaveText(`locked until ${until}`);
   });
 
-  test('the labels, groups and actions read in sentence case; player text is marked', async ({ page }) => {
+  test('the labels, groups and actions read in lowercase; player text is marked', async ({ page }) => {
     await useFake(page, signedIn('player', { bio: 'GG EZ', socials: { x: 'VexAim' } }));
     await page.goto('/account');
-    await expect(account(page).locator('label.ac-l')).toHaveText(['Handle', 'Bio', 'Country', 'X', 'Twitch', 'YouTube', 'Discord', 'TikTok', "KovaaK's", 'Website']);
-    await expect(account(page).locator('legend')).toHaveText(['Socials', 'Show on profile', 'Avatar', 'Banner']);
-    await expect(account(page).locator('.ac-f > .ac-l:not(label)')).toHaveText(['Setup', 'Finder']);
+    await expect(account(page).locator('label.ac-l')).toHaveText(['handle', 'bio', 'country', 'X', 'Twitch', 'YouTube', 'Discord', 'TikTok', "KovaaK's", 'website']);
+    await expect(account(page).locator('legend')).toHaveText(['socials', 'show on profile', 'avatar', 'banner']);
+    await expect(account(page).locator('.ac-f > .ac-l:not(label)')).toHaveText(['setup', 'finder']);
     // the player's own text shows as typed, in data-player
-    await expect(field(page, 'Bio')).toHaveValue('GG EZ');
+    await expect(field(page, 'bio')).toHaveValue('GG EZ');
     await expect(field(page, 'X')).toHaveValue('VexAim');
-    for (const name of ['Handle', 'Bio', 'X', 'Website']) await expect(field(page, name)).toHaveAttribute('data-player', '');
+    for (const name of ['handle', 'bio', 'X', 'website']) await expect(field(page, name)).toHaveAttribute('data-player', '');
     await expect(account(page).locator('.ac-me h1')).toHaveAttribute('data-player', '');
     // real buttons: the shared look, delete and sign out with their icons
-    for (const name of ['Save', 'Export data', 'Delete account', 'Sign out']) await expect(account(page).getByRole('button', { name, exact: true })).toHaveClass(/\bbtn\b/);
-    await expect(account(page).getByRole('button', { name: 'Delete account', exact: true }).locator('svg')).toHaveCount(1);
-    await expect(account(page).getByRole('button', { name: 'Sign out', exact: true }).locator('svg')).toHaveCount(1);
+    for (const name of ['save', 'export data', 'delete account', 'sign out']) await expect(account(page).getByRole('button', { name, exact: true })).toHaveClass(/\bbtn\b/);
+    await expect(account(page).getByRole('button', { name: 'delete account', exact: true }).locator('svg')).toHaveCount(1);
+    await expect(account(page).getByRole('button', { name: 'sign out', exact: true }).locator('svg')).toHaveCount(1);
     await noSentencesIn(page);
   });
 
   test('the cards turn off and on', async ({ page }) => {
     await useFake(page, signedIn('player'));
     await page.goto('/account');
-    const setup = account(page).getByRole('group', { name: 'Setup', exact: true });
-    await expect(setup.getByRole('button', { name: 'On', exact: true })).toHaveAttribute('aria-pressed', 'true');
-    await setup.getByRole('button', { name: 'Off', exact: true }).click();
-    await expect(setup.getByRole('button', { name: 'Off', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    const setup = account(page).getByRole('group', { name: 'setup', exact: true });
+    await expect(setup.getByRole('button', { name: 'on', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await setup.getByRole('button', { name: 'off', exact: true }).click();
+    await expect(setup.getByRole('button', { name: 'off', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await save(page).click();
     await expect(page.getByTestId('saved')).toBeVisible();
     const p = await stored(page);
@@ -441,8 +441,8 @@ test.describe('the editor', () => {
     const picker = page.getByTestId('banner-picker');
     const radio = (label: string) => picker.getByRole('radio', { name: label, exact: true });
     // demo's stored podium, held: chosen.
-    await expect(radio('Podium')).toBeChecked();
-    await expect(radio('None')).toBeEnabled();
+    await expect(radio('podium')).toBeChecked();
+    await expect(radio('none')).toBeEnabled();
     for (const b of BANNERS) {
       const open = bannerAllowed(b.id, placements);
       const name = open ? bannerName(b.id) : `${bannerName(b.id)} locked`;
@@ -450,11 +450,11 @@ test.describe('the editor', () => {
     }
     // Not vacuous: some unlockable is locked for demo, and every built-in is open.
     expect(BANNERS.some((b) => !bannerAllowed(b.id, placements))).toBe(true);
-    await expect(radio('Custom')).toBeDisabled();
+    await expect(radio('custom')).toBeDisabled();
     await noSentencesIn(page);
 
     await picker.getByTestId('banner-dusk').click();
-    await expect(radio('Dusk')).toBeChecked();
+    await expect(radio('dusk')).toBeChecked();
     await save(page).click();
     await expect(page.getByTestId('saved')).toBeVisible();
     expect((await stored(page, 'demo')).bannerChoice).toBe('dusk');
@@ -467,19 +467,19 @@ test.describe('the editor', () => {
     await page.goto('/account');
     const picker = page.getByTestId('banner-picker');
     const failed = page.getByTestId('banner-unlocks-failed');
-    await expect(failed).toHaveText('FailedRetry');
+    await expect(failed).toHaveText('failedretry');
     // One label for the group: no tile says locked, and none of them can be picked.
-    await expect(picker.getByText('Locked', { exact: true })).toHaveCount(0);
+    await expect(picker.getByText('locked', { exact: true })).toHaveCount(0);
     for (const b of BANNERS.filter((x) => x.kind === 'unlock')) await expect(picker.getByRole('radio', { name: bannerName(b.id), exact: true })).toBeDisabled();
-    await expect(picker.getByRole('radio', { name: 'Dusk', exact: true })).toBeEnabled();
+    await expect(picker.getByRole('radio', { name: 'dusk', exact: true })).toBeEnabled();
     await noSentencesIn(page);
     if (process.env.SCREENS) await picker.screenshot({ path: path.join(process.env.SCREENS, 'account-banner-picker-failed-1440.png') });
 
     await page.evaluate(() => window.__aimverFake!.set({ failing: [] }));
-    await failed.getByRole('button', { name: 'Retry', exact: true }).click();
+    await failed.getByRole('button', { name: 'retry', exact: true }).click();
     await expect(failed).toHaveCount(0);
-    await expect(picker.getByRole('radio', { name: 'Podium', exact: true })).toBeEnabled();
-    await expect(picker.getByText('Locked', { exact: true }).first()).toBeVisible();
+    await expect(picker.getByRole('radio', { name: 'podium', exact: true })).toBeEnabled();
+    await expect(picker.getByText('locked', { exact: true }).first()).toBeVisible();
   });
 
   test('banner: a player with no placement has every unlockable locked', async ({ page }) => {
@@ -487,7 +487,7 @@ test.describe('the editor', () => {
     await page.goto('/account');
     const picker = page.getByTestId('banner-picker');
     const radio = (label: string) => picker.getByRole('radio', { name: label, exact: true });
-    await expect(radio('None')).toBeChecked();
+    await expect(radio('none')).toBeChecked();
     for (const b of BANNERS.filter((x) => x.kind === 'unlock')) await expect(radio(`${bannerName(b.id)} locked`)).toBeDisabled();
     await picker.getByTestId('banner-grid').click();
     await save(page).click();
@@ -506,31 +506,31 @@ test.describe('the editor', () => {
     const error = picker.getByTestId('banner-error');
     const me = (await stored(page)).id;
     const files = async () => Object.keys((await fakeState(page)).banners).sort();
-    await expect(radio('Custom')).toBeDisabled();
-    await expect(picker.getByLabel('Upload', { exact: true })).toHaveAttribute('type', 'file');
-    await expect(picker.getByRole('button', { name: 'Remove', exact: true })).toHaveCount(0);
+    await expect(radio('custom')).toBeDisabled();
+    await expect(picker.getByLabel('upload', { exact: true })).toHaveAttribute('type', 'file');
+    await expect(picker.getByRole('button', { name: 'remove', exact: true })).toHaveCount(0);
 
     // Refused by its bytes, whatever its name and type say; by its size; by its pixels.
     const refusals: [string, string, Buffer][] = [
-      ['Invalid', 'image/png', Buffer.from('GIF89a\x01\x00\x01\x00\x80\x00\x00\xff\xff\xff\x00\x00\x00!\xf9\x04\x00\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;', 'latin1')],
-      ['Invalid', 'image/webp', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="500"><rect width="1500" height="500"/></svg>')],
-      ['Invalid', 'image/png', Buffer.concat([Buffer.from(pngOf(10, 10)).subarray(0, 40)])],
-      ['Too large', 'image/png', Buffer.from(pngOf(40, 10, undefined, 1_048_577))],
-      ['Too large', 'image/png', Buffer.from(pngOf(3001, 100))],
-      ['Too large', 'image/png', Buffer.from(pngOf(1000, 1001))],
+      ['invalid', 'image/png', Buffer.from('GIF89a\x01\x00\x01\x00\x80\x00\x00\xff\xff\xff\x00\x00\x00!\xf9\x04\x00\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;', 'latin1')],
+      ['invalid', 'image/webp', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="500"><rect width="1500" height="500"/></svg>')],
+      ['invalid', 'image/png', Buffer.concat([Buffer.from(pngOf(10, 10)).subarray(0, 40)])],
+      ['too large', 'image/png', Buffer.from(pngOf(40, 10, undefined, 1_048_577))],
+      ['too large', 'image/png', Buffer.from(pngOf(3001, 100))],
+      ['too large', 'image/png', Buffer.from(pngOf(1000, 1001))],
     ];
     for (const [label, mimeType, buffer] of refusals) {
       await file.setInputFiles({ name: 'banner.png', mimeType, buffer });
       await expect(error, label).toHaveText(label);
-      await expect(radio('Custom')).toBeDisabled();
+      await expect(radio('custom')).toBeDisabled();
     }
     expect(await files()).toEqual([]);
     await noSentencesIn(page);
 
     await file.setInputFiles({ name: 'whatever.gif', mimeType: 'image/gif', buffer: webp });
     await expect(error).toHaveCount(0);
-    await expect(radio('Custom')).toBeEnabled();
-    await expect(radio('Custom')).toBeChecked();
+    await expect(radio('custom')).toBeEnabled();
+    await expect(radio('custom')).toBeChecked();
     const preview = picker.getByTestId('banner-own').locator('.ac-bn-img img');
     await expect(preview).toHaveAttribute('alt', '');
     await expect.poll(() => preview.evaluate((el: HTMLImageElement) => (el.complete ? el.naturalWidth : 0))).toBe(1500);
@@ -546,9 +546,9 @@ test.describe('the editor', () => {
 
     // Again at once: too fast (one upload every 30 s).
     await page.goto('/account');
-    await expect(radio('Custom')).toBeChecked();
+    await expect(radio('custom')).toBeChecked();
     await file.setInputFiles({ name: 'b.jpg', mimeType: 'image/jpeg', buffer: jpeg });
-    await expect(error).toHaveText('Too fast');
+    await expect(error).toHaveText('too fast');
 
     // Replaced, after the slot: the JPEG is re-encoded to a WebP like every upload, so one file stays, and the profile shows the new one at once.
     await page.evaluate(() => window.__aimverFake!.advance(30_000));
@@ -561,7 +561,7 @@ test.describe('the editor', () => {
 
     // What goes up is the re-encoding: a 3000 x 1000 JPEG with bytes after its end comes back a 1500 x 500 WebP without them.
     await page.goto('/account');
-    await expect(radio('Custom')).toBeChecked();
+    await expect(radio('custom')).toBeChecked();
     await page.evaluate(() => window.__aimverFake!.advance(30_000));
     const marked = Buffer.concat([await drawnImage(page, 'image/jpeg', 3000, 1000), Buffer.from('<script>GPS 51.5N 0.1W</script>')]);
     expect(marked.length).toBeLessThan(1024 * 1024);
@@ -574,11 +574,11 @@ test.describe('the editor', () => {
 
     // Removed: nothing stored, custom cannot be picked, and the choice goes back to none until saved.
     await page.evaluate(() => window.__aimverFake!.advance(30_000));
-    await picker.getByRole('button', { name: 'Remove', exact: true }).click();
+    await picker.getByRole('button', { name: 'remove', exact: true }).click();
     await expect.poll(files).toEqual([]);
-    await expect(radio('Custom')).toBeDisabled();
-    await expect(radio('None')).toBeChecked();
-    await expect(picker.getByRole('button', { name: 'Remove', exact: true })).toHaveCount(0);
+    await expect(radio('custom')).toBeDisabled();
+    await expect(radio('none')).toBeChecked();
+    await expect(picker.getByRole('button', { name: 'remove', exact: true })).toHaveCount(0);
     await save(page).click();
     await expect(page.getByTestId('saved')).toBeVisible();
     expect((await stored(page)).bannerChoice).toBeNull();
@@ -590,15 +590,15 @@ test.describe('the editor', () => {
     await page.goto('/account');
     const picker = page.getByTestId('banner-picker');
     const file = picker.getByTestId('banner-file');
-    await expect(picker.getByRole('radio', { name: 'Custom', exact: true })).toBeDisabled();
+    await expect(picker.getByRole('radio', { name: 'custom', exact: true })).toBeDisabled();
     await page.evaluate(() => window.__aimverFake!.set({ offline: true }));
     await file.setInputFiles({ name: 'b.webp', mimeType: 'image/webp', buffer: webp });
-    await expect(picker.getByTestId('banner-error')).toHaveText('Offline');
+    await expect(picker.getByTestId('banner-error')).toHaveText('offline');
     await page.evaluate(() => window.__aimverFake!.set({ offline: false }));
     // Failed: and the same file again goes up.
     await file.setInputFiles({ name: 'b.webp', mimeType: 'image/webp', buffer: webp });
     await expect(picker.getByTestId('banner-error')).toHaveCount(0);
-    await expect(picker.getByRole('radio', { name: 'Custom', exact: true })).toBeChecked();
+    await expect(picker.getByRole('radio', { name: 'custom', exact: true })).toBeChecked();
 
     // The owner hides it: the player sees it marked, and nobody sees it on the profile.
     await page.evaluate(() => {
@@ -606,8 +606,8 @@ test.describe('the editor', () => {
       window.__aimverFake!.set({ profiles: s.profiles.map((p) => ({ ...p, bannerChoice: 'custom', bannerHidden: true })) });
     });
     await page.reload();
-    await expect(picker.getByRole('radio', { name: 'Custom hidden', exact: true })).toBeChecked();
-    await expect(picker.getByText('Hidden', { exact: true })).toBeVisible();
+    await expect(picker.getByRole('radio', { name: 'custom hidden', exact: true })).toBeChecked();
+    await expect(picker.locator('.ac-bn-lock', { hasText: /^hidden$/ })).toBeVisible();
     // No new image goes up while it is hidden; the server would refuse it too.
     await expect(file).toBeDisabled();
     await page.goto('/u/player');
@@ -615,8 +615,8 @@ test.describe('the editor', () => {
     await expect(page.getByTestId('profile-head').locator('.pf-banner')).toHaveCount(0);
 
     await page.goto('/account');
-    await account(page).getByRole('button', { name: 'Delete account', exact: true }).click();
-    const confirm = account(page).getByRole('button', { name: 'Delete forever', exact: true });
+    await account(page).getByRole('button', { name: 'delete account', exact: true }).click();
+    const confirm = account(page).getByRole('button', { name: 'delete forever', exact: true });
     await expect(confirm).toBeEnabled();
     await confirm.click();
     await expect.poll(async () => (await fakeState(page)).users).toEqual([]);
@@ -626,12 +626,12 @@ test.describe('the editor', () => {
   test('a save that cannot reach the account offers retry', async ({ page }) => {
     await useFake(page, signedIn('player'));
     await page.goto('/account');
-    await expect(field(page, 'Bio')).toBeVisible();
+    await expect(field(page, 'bio')).toBeVisible();
     await page.evaluate(() => window.__aimverFake!.set({ offline: true }));
-    await field(page, 'Bio').fill('later');
+    await field(page, 'bio').fill('later');
     await save(page).click();
-    await expect(page.getByTestId('save-error')).toHaveText('Offline');
-    const retry = account(page).getByRole('button', { name: 'Retry', exact: true });
+    await expect(page.getByTestId('save-error')).toHaveText('offline');
+    const retry = account(page).getByRole('button', { name: 'retry', exact: true });
     await expect(retry).toBeVisible();
     await noSentencesIn(page);
     await page.evaluate(() => window.__aimverFake!.set({ offline: false }));
@@ -644,7 +644,7 @@ test.describe('the editor', () => {
     await useFake(page, signedIn('player', { bio: 'mine', socials: { x: 'Jack' } }));
     await page.goto('/account');
     const downloading = page.waitForEvent('download');
-    await account(page).getByRole('button', { name: 'Export data', exact: true }).click();
+    await account(page).getByRole('button', { name: 'export data', exact: true }).click();
     const download = await downloading;
     expect(download.suggestedFilename()).toBe(`aimVer-player-${utcDay(Date.now())}.json`);
     const text = await readFile((await download.path())!, 'utf8');
@@ -683,7 +683,7 @@ test.describe('the editor', () => {
     await useFake(page, state);
     await page.goto('/account');
     const downloading = page.waitForEvent('download');
-    await account(page).getByRole('button', { name: 'Export data', exact: true }).click();
+    await account(page).getByRole('button', { name: 'export data', exact: true }).click();
     const text = await readFile((await (await downloading).path())!, 'utf8');
     const data = JSON.parse(text) as { profile: { id: string; handle: string }; runs: { summary: { id: string } }[]; docs: { id: string }[]; submissions: { runId: string }[] };
     expect(data.profile.handle).toBe('player');
@@ -704,15 +704,15 @@ test.describe('the editor', () => {
     await page.goto('/');
     await seedTwoRuns(page);
     await page.goto('/account');
-    const del = account(page).getByRole('button', { name: 'Delete account', exact: true });
+    const del = account(page).getByRole('button', { name: 'delete account', exact: true });
     await del.click();
     await expect(del).toHaveCount(0);
-    const cancel = account(page).getByRole('button', { name: 'Cancel', exact: true });
-    await expect(account(page).getByRole('button', { name: 'Delete forever', exact: true })).toBeVisible();
+    const cancel = account(page).getByRole('button', { name: 'cancel', exact: true });
+    await expect(account(page).getByRole('button', { name: 'delete forever', exact: true })).toBeVisible();
     await expect(cancel).toBeFocused();
     await noSentencesIn(page);
     await cancel.click();
-    await expect(account(page).getByRole('button', { name: 'Delete forever', exact: true })).toHaveCount(0);
+    await expect(account(page).getByRole('button', { name: 'delete forever', exact: true })).toHaveCount(0);
     await expect(del).toBeFocused();
     let s = await fakeState(page);
     expect(s.session).not.toBeNull();
@@ -720,9 +720,9 @@ test.describe('the editor', () => {
 
     // confirmed: the account goes, signed out, and the local runs stay
     await del.click();
-    await account(page).getByRole('button', { name: 'Delete forever', exact: true }).click();
-    await expect(account(page).getByRole('heading')).toHaveText('Sign in');
-    await expect(nav(page).getByRole('link', { name: 'Sign in', exact: true })).toBeVisible();
+    await account(page).getByRole('button', { name: 'delete forever', exact: true }).click();
+    await expect(account(page).getByRole('heading')).toHaveText('sign in');
+    await expect(nav(page).getByRole('link', { name: 'sign in', exact: true })).toBeVisible();
     s = await fakeState(page);
     expect(s.session).toBeNull();
     expect(s.profiles).toHaveLength(0);
@@ -734,12 +734,12 @@ test.describe('the editor', () => {
     await page.goto('/account');
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 900 });
-      const group = account(page).getByRole('group', { name: 'Delete account', exact: true });
-      const del = group.getByRole('button', { name: 'Delete account', exact: true });
+      const group = account(page).getByRole('group', { name: 'delete account', exact: true });
+      const del = group.getByRole('button', { name: 'delete account', exact: true });
       const delWidth = (await del.boundingBox())!.width;
       await del.click();
-      const confirm = group.getByRole('button', { name: 'Delete forever', exact: true });
-      const cancel = group.getByRole('button', { name: 'Cancel', exact: true });
+      const confirm = group.getByRole('button', { name: 'delete forever', exact: true });
+      const cancel = group.getByRole('button', { name: 'cancel', exact: true });
       await expect(confirm).toBeEnabled();
       // cancel's own box fits its word: the double-click guard is the space around it, not a wide button
       expect((await cancel.boundingBox())!.width).toBeLessThan(delWidth - 20);
@@ -756,11 +756,11 @@ test.describe('the editor', () => {
   test('a double click on delete deletes nothing', async ({ page }) => {
     await useFake(page, signedIn('player'));
     await page.goto('/account');
-    const group = account(page).getByRole('group', { name: 'Delete account', exact: true });
-    await group.getByRole('button', { name: 'Delete account', exact: true }).dblclick();
+    const group = account(page).getByRole('group', { name: 'delete account', exact: true });
+    await group.getByRole('button', { name: 'delete account', exact: true }).dblclick();
     // the second click landed on `cancel`, which took the place of `delete`
-    await expect(group.getByRole('button', { name: 'Delete account', exact: true })).toBeVisible();
-    await expect(group.getByRole('button', { name: 'Delete forever', exact: true })).toHaveCount(0);
+    await expect(group.getByRole('button', { name: 'delete account', exact: true })).toBeVisible();
+    await expect(group.getByRole('button', { name: 'delete forever', exact: true })).toHaveCount(0);
     await page.waitForTimeout(500);
     const s = await fakeState(page);
     expect(s.session).not.toBeNull();
@@ -770,14 +770,14 @@ test.describe('the editor', () => {
   test('confirm waits 400 ms, and the armed delete goes on escape, focus leaving, an edit or a failure', async ({ page }) => {
     await useFake(page, signedIn('player'));
     await page.goto('/account');
-    const group = account(page).getByRole('group', { name: 'Delete account', exact: true });
-    const del = group.getByRole('button', { name: 'Delete account', exact: true });
-    const confirm = group.getByRole('button', { name: 'Delete forever', exact: true });
-    const cancel = group.getByRole('button', { name: 'Cancel', exact: true });
+    const group = account(page).getByRole('group', { name: 'delete account', exact: true });
+    const del = group.getByRole('button', { name: 'delete account', exact: true });
+    const confirm = group.getByRole('button', { name: 'delete forever', exact: true });
+    const cancel = group.getByRole('button', { name: 'cancel', exact: true });
 
     // cancel first, in delete's place; confirm opens after a moment
     await del.click();
-    await expect(group.getByRole('button')).toHaveText(['Cancel', 'Delete forever']);
+    await expect(group.getByRole('button')).toHaveText(['cancel', 'delete forever']);
     await expect(confirm).toBeDisabled();
     await expect(confirm).toBeEnabled();
 
@@ -793,25 +793,25 @@ test.describe('the editor', () => {
     await expect(confirm).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(confirm).toHaveCount(0);
-    await expect(account(page).getByRole('button', { name: 'Sign out', exact: true })).toBeFocused();
+    await expect(account(page).getByRole('button', { name: 'sign out', exact: true })).toBeFocused();
 
     // a press elsewhere
     await del.click();
     await expect(cancel).toBeVisible();
-    await account(page).getByText('Socials', { exact: true }).click();
+    await account(page).getByText('socials', { exact: true }).click();
     await expect(confirm).toHaveCount(0);
 
     // an edit of the form
     await del.click();
     await expect(cancel).toBeVisible();
-    await field(page, 'Bio').fill('edited');
+    await field(page, 'bio').fill('edited');
     await expect(confirm).toHaveCount(0);
 
     // a failed delete: the error, and delete again
     await del.click();
     await page.evaluate(() => window.__aimverFake!.set({ offline: true }));
     await confirm.click();
-    await expect(page.getByTestId('delete-error')).toHaveText('Offline');
+    await expect(page.getByTestId('delete-error')).toHaveText('offline');
     await expect(confirm).toHaveCount(0);
     await expect(del).toBeEnabled();
     await expect(del).toBeFocused();
@@ -824,8 +824,8 @@ test.describe('the editor', () => {
   test('sign out from the account page', async ({ page }) => {
     await useFake(page, signedIn('player'));
     await page.goto('/account');
-    await account(page).getByRole('button', { name: 'Sign out', exact: true }).click();
-    await expect(account(page).getByRole('heading')).toHaveText('Sign in');
+    await account(page).getByRole('button', { name: 'sign out', exact: true }).click();
+    await expect(account(page).getByRole('heading')).toHaveText('sign in');
     expect((await fakeState(page)).session).toBeNull();
     expect((await fakeState(page)).profiles).toHaveLength(1);
   });
@@ -834,14 +834,14 @@ test.describe('the editor', () => {
 test.describe('without a backend', () => {
   test('no sign in, and the account page is offline', async ({ page }) => {
     await page.goto('/account');
-    await expect(account(page).getByRole('heading')).toHaveText('Offline');
+    await expect(account(page).getByRole('heading')).toHaveText('offline');
     await expect(account(page).getByRole('button')).toHaveCount(0);
     await noSentencesIn(page);
-    await expect(nav(page).getByRole('link', { name: 'Sign in', exact: true })).toHaveCount(0);
-    await expect(nav(page).getByRole('link', { name: 'Account', exact: true })).toHaveCount(0);
+    await expect(nav(page).getByRole('link', { name: 'sign in', exact: true })).toHaveCount(0);
+    await expect(nav(page).getByRole('link', { name: 'account', exact: true })).toHaveCount(0);
     await page.goto('/');
     await expect(page.getByTestId('drill-card')).toHaveCount(5);
-    await expect(nav(page).getByRole('link', { name: 'Sign in', exact: true })).toHaveCount(0);
+    await expect(nav(page).getByRole('link', { name: 'sign in', exact: true })).toHaveCount(0);
   });
 });
 
@@ -865,24 +865,24 @@ test.describe('screens', () => {
   test('account screens', async ({ page }) => {
     await useFake(page, fixture());
     await page.goto('/account');
-    await expect(account(page).getByRole('button', { name: 'Sign in with Discord', exact: true })).toBeVisible();
+    await expect(account(page).getByRole('button', { name: 'sign in with Discord', exact: true })).toBeVisible();
     await shoot(page, 'sign-in');
 
-    await account(page).getByRole('button', { name: 'Sign in with Discord', exact: true }).click();
-    const input = account(page).getByRole('textbox', { name: 'Handle', exact: true });
+    await account(page).getByRole('button', { name: 'sign in with Discord', exact: true }).click();
+    const input = account(page).getByRole('textbox', { name: 'handle', exact: true });
     await expect(input).toBeVisible();
     await shoot(page, 'claim');
     await input.fill('demo');
-    await account(page).getByRole('button', { name: 'Claim', exact: true }).click();
-    await expect(page.getByTestId('claim-error')).toHaveText('Taken');
+    await account(page).getByRole('button', { name: 'claim', exact: true }).click();
+    await expect(page.getByTestId('claim-error')).toHaveText('taken');
     await shoot(page, 'claim-taken');
 
     await input.fill('a_name');
-    await account(page).getByRole('button', { name: 'Claim', exact: true }).click();
+    await account(page).getByRole('button', { name: 'claim', exact: true }).click();
     await expect(nav(page).getByRole('link', { name: 'a_name' })).toBeVisible();
     await shoot(page, 'signed-in');
     await page.setViewportSize({ width: 1440, height: 900 });
-    await nav(page).getByRole('button', { name: 'Menu', exact: true }).click();
+    await nav(page).getByRole('button', { name: 'menu', exact: true }).click();
     await page.screenshot({ path: path.join(DIR!, 'account-menu-1440.png') });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.screenshot({ path: path.join(DIR!, 'account-menu-390.png') });
@@ -890,7 +890,7 @@ test.describe('screens', () => {
 
     await page.evaluate(() => window.__aimverFake!.set({ offline: true }));
     await page.reload();
-    await expect(account(page).getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
+    await expect(account(page).getByRole('button', { name: 'retry', exact: true })).toBeVisible();
     await shoot(page, 'offline');
   });
 
@@ -898,8 +898,8 @@ test.describe('screens', () => {
     await useFake(page, asPlayer(fixture(), 'demo'));
     await page.goto('/account');
     const picker = page.getByTestId('banner-picker');
-    await expect(picker.getByRole('radio', { name: 'Podium', exact: true })).toBeChecked();
-    await expect(picker.getByText('Locked', { exact: true }).first()).toBeVisible();
+    await expect(picker.getByRole('radio', { name: 'podium', exact: true })).toBeChecked();
+    await expect(picker.getByText('locked', { exact: true }).first()).toBeVisible();
     for (const [w, h] of [
       [1440, 900],
       [390, 844],
@@ -929,28 +929,28 @@ test.describe('screens', () => {
         await picker.screenshot({ path: path.join(DIR!, `account-banner-custom-${name}-${w}.png`) });
       }
     };
-    await expect(picker.getByRole('radio', { name: 'Custom', exact: true })).toBeDisabled();
+    await expect(picker.getByRole('radio', { name: 'custom', exact: true })).toBeDisabled();
     await snap('empty');
     await file.setInputFiles({ name: 'b.png', mimeType: 'image/png', buffer: Buffer.from(pngOf(3001, 100)) });
-    await expect(picker.getByTestId('banner-error')).toHaveText('Too large');
+    await expect(picker.getByTestId('banner-error')).toHaveText('too large');
     await snap('too-large');
     await file.setInputFiles({ name: 'b.gif', mimeType: 'image/gif', buffer: Buffer.from('GIF89a\x01\x00\x01\x00', 'latin1') });
-    await expect(picker.getByTestId('banner-error')).toHaveText('Invalid');
+    await expect(picker.getByTestId('banner-error')).toHaveText('invalid');
     await snap('invalid');
     await file.setInputFiles({ name: 'b.webp', mimeType: 'image/webp', buffer: webp });
-    await expect(picker.getByRole('radio', { name: 'Custom', exact: true })).toBeChecked();
+    await expect(picker.getByRole('radio', { name: 'custom', exact: true })).toBeChecked();
     await expect.poll(() => custom.locator('img').evaluate((el: HTMLImageElement) => (el.complete ? el.naturalWidth : 0))).toBe(1500);
     await snap('uploaded');
     await page.evaluate(() => window.__aimverFake!.set({ offline: true }));
     await file.setInputFiles({ name: 'b.webp', mimeType: 'image/webp', buffer: webp });
-    await expect(picker.getByTestId('banner-error')).toHaveText('Offline');
+    await expect(picker.getByTestId('banner-error')).toHaveText('offline');
     await snap('offline');
     await page.evaluate(() => {
       const s = window.__aimverFake!.get();
       window.__aimverFake!.set({ offline: false, profiles: s.profiles.map((p) => ({ ...p, bannerChoice: 'custom', bannerHidden: true })) });
     });
     await page.reload();
-    await expect(picker.getByRole('radio', { name: 'Custom hidden', exact: true })).toBeChecked();
+    await expect(picker.getByRole('radio', { name: 'custom hidden', exact: true })).toBeChecked();
     await expect.poll(() => custom.locator('img').evaluate((el: HTMLImageElement) => (el.complete ? el.naturalWidth : 0))).toBe(1500);
     await snap('hidden');
   });
@@ -958,7 +958,7 @@ test.describe('screens', () => {
   test('editor screens', async ({ page }) => {
     await useFake(page, signedIn('player'));
     await page.goto('/account');
-    await expect(field(page, 'Handle')).toBeEnabled();
+    await expect(field(page, 'handle')).toBeEnabled();
     await shoot(page, 'editor-empty');
   });
 
@@ -977,32 +977,32 @@ test.describe('screens', () => {
     await expect(page.getByTestId('handle-until')).toBeVisible();
     await shoot(page, 'editor-filled');
 
-    await field(page, 'Website').fill('http://a.b');
+    await field(page, 'website').fill('http://a.b');
     await save(page).click();
     await expect(page.getByTestId('website-error')).toBeVisible();
     await shoot(page, 'editor-invalid');
 
-    await field(page, 'Website').fill('demo.gg');
-    await field(page, 'Bio').fill('flicks');
+    await field(page, 'website').fill('demo.gg');
+    await field(page, 'bio').fill('flicks');
     await page.evaluate(() => window.__aimverFake!.set({ offline: true }));
     await save(page).click();
     await expect(page.getByTestId('save-error')).toBeVisible();
     await shoot(page, 'editor-offline');
 
     await page.evaluate(() => window.__aimverFake!.set({ offline: false }));
-    await account(page).getByRole('button', { name: 'Retry', exact: true }).click();
+    await account(page).getByRole('button', { name: 'retry', exact: true }).click();
     await expect(page.getByTestId('saved')).toBeVisible();
     await shoot(page, 'editor-saved');
 
-    await account(page).getByRole('button', { name: 'Delete account', exact: true }).click();
-    await expect(account(page).getByRole('button', { name: 'Delete forever', exact: true })).toBeEnabled();
+    await account(page).getByRole('button', { name: 'delete account', exact: true }).click();
+    await expect(account(page).getByRole('button', { name: 'delete forever', exact: true })).toBeEnabled();
     await shoot(page, 'editor-delete-armed');
   });
 
   test('navbar signed out', async ({ page }) => {
     await useFake(page);
     await page.goto('/');
-    await expect(nav(page).getByRole('link', { name: 'Sign in', exact: true })).toBeVisible();
+    await expect(nav(page).getByRole('link', { name: 'sign in', exact: true })).toBeVisible();
     await shoot(page, 'nav-signed-out');
   });
 
@@ -1010,7 +1010,7 @@ test.describe('screens', () => {
     test.setTimeout(30_000);
     await useFake(page, {});
     await page.goto('/auth/callback');
-    await expect(page.getByTestId('callback')).toContainText('Sign in failed', { timeout: 15_000 });
+    await expect(page.getByTestId('callback')).toContainText('sign in failed', { timeout: 15_000 });
     await shoot(page, 'callback-failed');
   });
 });

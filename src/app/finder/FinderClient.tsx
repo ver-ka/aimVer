@@ -529,8 +529,8 @@ export default function FinderClient() {
       delete root.dataset.finderArena;
     };
   }, [arena]);
-  // the pause's own words, in sentence case (the HUD's in-run note keeps its lowercase `block 3 / 10`)
-  const place = step.kind === 'warmup' ? 'Warm-up' : `Block ${blockLabel(step.index)}`;
+  // the pause's own words (the HUD's in-run note reads the same: `block 3 / 10`)
+  const place = step.kind === 'warmup' ? 'warm-up' : `block ${blockLabel(step.index)}`;
 
   return (
     <>
@@ -564,8 +564,8 @@ export default function FinderClient() {
           rawMissing={rawMissing && arena}
           debug={debug && arena}
           readDebug={readDebug}
-          rKey={view === 'check' ? 'Reset' : null}
-          escKey={live ? 'Pause' : null}
+          rKey={view === 'check' ? 'reset' : null}
+          escKey={live ? 'pause' : null}
           hud={
             <>
               <FinderHud warmup={step.kind === 'warmup'} step={stepEl} count={countEl} hidden={!arena || checking} />

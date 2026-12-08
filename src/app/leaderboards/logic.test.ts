@@ -98,15 +98,15 @@ describe('prerenderedBoards', () => {
 
 describe('labels', () => {
   it('names a board by its drill name and length', () => {
-    expect(boardName({ drill: 'gridshot', durationMs: 30000 })).toBe('Gridshot 30 s');
-    expect(boardName({ drill: 'clusters', durationMs: CLUSTERS_CAP_MS })).toBe('Clusters 150 kills');
+    expect(boardName({ drill: 'gridshot', durationMs: 30000 })).toBe('gridshot 30 s');
+    expect(boardName({ drill: 'clusters', durationMs: CLUSTERS_CAP_MS })).toBe('clusters 150 kills');
   });
 
-  it('names each period, a season and an error in sentence case', () => {
-    expect(PERIOD_NAME).toEqual({ all: 'All time', month: 'This month', week: 'This week', today: 'Today' });
-    expect(seasonName('2026-12')).toBe('Dec 2026');
-    expect(seasonName('2027-01')).toBe('Jan 2027');
-    expect(ERROR_TEXT).toEqual({ offline: 'Offline', failed: 'Failed' });
+  it('names each period, a season and an error in lowercase', () => {
+    expect(PERIOD_NAME).toEqual({ all: 'all time', month: 'this month', week: 'this week', today: 'today' });
+    expect(seasonName('2026-12')).toBe('dec 2026');
+    expect(seasonName('2027-01')).toBe('jan 2027');
+    expect(ERROR_TEXT).toEqual({ offline: 'offline', failed: 'failed' });
     for (const t of [...Object.values(PERIOD_NAME), ...Object.values(ERROR_TEXT), seasonName('2027-05'), ...BOARDS.map(boardName)]) {
       expect(labelCaseOk(t), t).toBe(true);
     }

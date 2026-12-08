@@ -13,16 +13,16 @@ function deepFreeze<T extends object>(o: T): T {
 }
 
 export const BUILTIN_PRESETS: readonly Preset[] = deepFreeze([
-  builtin('builtin-warmup', 'Warm-up', [
+  builtin('builtin-warmup', 'warm-up', [
     { drill: 'gridshot', durationMs: 30000 },
     { drill: 'flicks', durationMs: 30000 },
     { drill: 'tracking', durationMs: 30000 },
   ]),
-  builtin('builtin-precision', 'Precision', [
+  builtin('builtin-precision', 'precision', [
     { drill: 'precision', durationMs: 45000 },
     { drill: 'flicks', durationMs: 45000, params: { radius: 0.25 } },
   ]),
-  builtin('builtin-reflex', 'Reflex', [
+  builtin('builtin-reflex', 'reflex', [
     { drill: 'gridshot', durationMs: 30000, modifiers: { lifetimeMs: 900 } },
     { drill: 'flicks', durationMs: 30000, modifiers: { shrinkTo: 0.4 } },
   ]),

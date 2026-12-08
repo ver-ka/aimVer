@@ -73,7 +73,7 @@ function AccountNav({ path }: { path: string }) {
           onPointerDown={readSearch}
           onFocus={readSearch}
         >
-          Sign in
+          sign in
         </Link>
       );
     case 'claim':
@@ -82,7 +82,7 @@ function AccountNav({ path }: { path: string }) {
       return (
         <AccountMenu path={path}>
           <Link href="/account" className={on} aria-current={on ? 'page' : undefined}>
-            Account
+            account
           </Link>
         </AccountMenu>
       );
@@ -102,7 +102,7 @@ function AccountNav({ path }: { path: string }) {
   }
 }
 
-/** `children` (the avatar and handle linking to the profile, or `Account`), then a menu of `Account` and `Sign out`. */
+/** `children` (the avatar and handle linking to the profile, or `account`), then a menu of `account` and `sign out`. */
 function AccountMenu({ path, children }: { path: string; children: ReactNode }) {
   // Open on the page it was opened on: following a link closes it.
   const [openOn, setOpenOn] = useState<string | null>(null);
@@ -145,7 +145,7 @@ function AccountMenu({ path, children }: { path: string; children: ReactNode }) 
       <IconButton
         ref={button}
         className="ac-menubtn"
-        label="Menu"
+        label="menu"
         icon={<ChevronIcon dir="down" size={12} />}
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
@@ -154,7 +154,7 @@ function AccountMenu({ path, children }: { path: string; children: ReactNode }) 
       {open && (
         <span className="ac-menu" id={menuId}>
           <Link href="/account" onClick={() => setOpenOn(null)}>
-            Account
+            account
           </Link>
           <Button
             icon={<SignOutIcon size={14} />}
@@ -163,7 +163,7 @@ function AccountMenu({ path, children }: { path: string; children: ReactNode }) 
               void signOut();
             }}
           >
-            Sign out
+            sign out
           </Button>
         </span>
       )}

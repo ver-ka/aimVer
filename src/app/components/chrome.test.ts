@@ -3,11 +3,11 @@ import { FOOTER_LINKS, footerShown, NAV_LINKS, navActive, navShown } from './chr
 
 describe('chrome', () => {
   it('lists history, leaderboard and settings', () => {
-    expect(NAV_LINKS.map((l) => l.label)).toEqual(['History', 'Leaderboard', 'Settings']);
+    expect(NAV_LINKS.map((l) => l.label)).toEqual(['history', 'leaderboard', 'settings']);
   });
 
   it('lists convert then privacy in the footer', () => {
-    expect(FOOTER_LINKS.map((l) => l.label)).toEqual(['Convert', 'Privacy']);
+    expect(FOOTER_LINKS.map((l) => l.label)).toEqual(['convert', 'privacy']);
     expect(FOOTER_LINKS.map((l) => l.href)).toEqual(['/convert', '/privacy']);
   });
 

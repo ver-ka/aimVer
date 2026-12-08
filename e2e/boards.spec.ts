@@ -67,20 +67,20 @@ test.describe('boards', () => {
     await useFake(page, fixtureState(FIXTURE_NOW));
     await open(page, '/leaderboards');
     const current = (id: string) => page.getByTestId(id).locator('[aria-current="page"]');
-    await expect(current('lb-drills')).toHaveText('Gridshot');
+    await expect(current('lb-drills')).toHaveText('gridshot');
     await expect(current('lb-lengths')).toHaveText('60 s');
-    await expect(current('lb-periods')).toHaveText('All time');
+    await expect(current('lb-periods')).toHaveText('all time');
     await expect(rows(page).first()).toBeVisible();
-    await expect(page).toHaveTitle('Leaderboard · aimVer');
+    await expect(page).toHaveTitle('leaderboard · aimVer');
     // The switches are groups; the pager is the page's one navigation landmark.
-    for (const name of ['Drill', 'Length', 'Period']) await expect(boards(page).getByRole('group', { name, exact: true })).toBeVisible();
+    for (const name of ['drill', 'length', 'period']) await expect(boards(page).getByRole('group', { name, exact: true })).toBeVisible();
     await expect(boards(page).getByRole('navigation')).toHaveCount(1);
     await expect(boards(page).getByRole('navigation')).toHaveAttribute('data-testid', 'lb-pager');
 
     await page.goto('/leaderboards/flicks/60?period=week');
-    await expect(current('lb-drills')).toHaveText('Flicks');
+    await expect(current('lb-drills')).toHaveText('flicks');
     await expect(current('lb-lengths')).toHaveText('60 s');
-    await expect(current('lb-periods')).toHaveText('This week');
+    await expect(current('lb-periods')).toHaveText('this week');
     await expect(rows(page).first()).toBeVisible();
   });
 
@@ -102,13 +102,13 @@ test.describe('boards', () => {
     // No way back from page 1: nothing there at all.
     await expect(page.getByTestId('lb-pager')).toHaveText('1 / 2');
 
-    await page.getByTestId('lb-pager').getByRole('link', { name: 'Next page', exact: true }).click();
+    await page.getByTestId('lb-pager').getByRole('link', { name: 'next page', exact: true }).click();
     await expect(page).toHaveURL(/\/leaderboards\/gridshot\/30\?page=2$/);
     await expect(rows(page)).toHaveCount(all.length - 100);
     await expect(rows(page).first().getByTestId('lb-rank')).toHaveText('101');
     await expect(page.getByTestId('lb-page')).toHaveText('2 / 2');
     await expect(page.getByTestId('lb-pager')).toHaveText('2 / 2');
-    await page.getByTestId('lb-pager').getByRole('link', { name: 'Previous page', exact: true }).click();
+    await page.getByTestId('lb-pager').getByRole('link', { name: 'previous page', exact: true }).click();
     await expect(page).toHaveURL(/\/leaderboards\/gridshot\/30$/);
     await expect(rows(page)).toHaveCount(100);
 
@@ -117,15 +117,15 @@ test.describe('boards', () => {
     const today = standings(state, grid30, 'today').length;
     expect(new Set([100, week, today]).size).toBe(3);
     expect(today).toBeGreaterThan(0);
-    await page.getByTestId('lb-periods').getByRole('link', { name: 'This week', exact: true }).focus();
+    await page.getByTestId('lb-periods').getByRole('link', { name: 'this week', exact: true }).focus();
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\?period=week$/);
     await expect(rows(page)).toHaveCount(week);
     await expect(page.getByTestId('lb-page')).toHaveText('1 / 1');
-    await page.getByTestId('lb-periods').getByRole('link', { name: 'Today', exact: true }).click();
+    await page.getByTestId('lb-periods').getByRole('link', { name: 'today', exact: true }).click();
     await expect(page).toHaveURL(/\?period=today$/);
     await expect(rows(page)).toHaveCount(today);
-    await page.getByTestId('lb-periods').getByRole('link', { name: 'All time', exact: true }).click();
+    await page.getByTestId('lb-periods').getByRole('link', { name: 'all time', exact: true }).click();
     await expect(page).toHaveURL(/\/leaderboards\/gridshot\/30$/);
     await expect(rows(page)).toHaveCount(100);
   });
@@ -167,8 +167,8 @@ test.describe('boards', () => {
     const thead = page.getByTestId('lb-table').locator('thead');
 
     // Another drill: no gridshot score is ever drawn as flicks.
-    await page.getByTestId('lb-drills').getByRole('link', { name: 'Flicks', exact: true }).click();
-    await expect(boards(page).getByRole('heading', { level: 1 })).toHaveText('Flicks 30 s');
+    await page.getByTestId('lb-drills').getByRole('link', { name: 'flicks', exact: true }).click();
+    await expect(boards(page).getByRole('heading', { level: 1 })).toHaveText('flicks 30 s');
     const scores = await rows(page).getByTestId('lb-score').allInnerTexts();
     // Either nothing yet, or gridshot's last page as gridshot's (whole points, no flicks unit), dimmed.
     if (scores.length > 0) {
@@ -181,7 +181,7 @@ test.describe('boards', () => {
     await expect(rows(page).first().getByTestId('lb-score')).toHaveText(flicksTop.score.toFixed(2));
 
     // Another period of the same board: the last rows stay, dimmed, inert and in their own format.
-    await page.getByTestId('lb-periods').getByRole('link', { name: 'This week', exact: true }).click();
+    await page.getByTestId('lb-periods').getByRole('link', { name: 'this week', exact: true }).click();
     await expect(page).toHaveURL(/\?period=week$/);
     await expect(board).toHaveClass(/\blb-stale\b/);
     await expect(board).toHaveAttribute('inert', '');
@@ -199,12 +199,12 @@ test.describe('boards', () => {
     expect(month.length).toBeLessThan(standings(state, grid30, 'week').length);
     await useFake(page, state);
     await open(page, '/leaderboards/gridshot/30');
-    const periods = boards(page).getByRole('group', { name: 'Period', exact: true });
-    await expect(periods.getByRole('link')).toHaveText(['All time', 'This month', 'This week', 'Today']);
+    const periods = boards(page).getByRole('group', { name: 'period', exact: true });
+    await expect(periods.getByRole('link')).toHaveText(['all time', 'this month', 'this week', 'today']);
 
-    await periods.getByRole('link', { name: 'This month', exact: true }).click();
+    await periods.getByRole('link', { name: 'this month', exact: true }).click();
     await expect(page).toHaveURL(/\/leaderboards\/gridshot\/30\?period=month$/);
-    await expect(periods.getByRole('link', { name: 'This month', exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(periods.getByRole('link', { name: 'this month', exact: true })).toHaveAttribute('aria-current', 'page');
     await expect(rows(page)).toHaveCount(Math.min(month.length, 100));
     const first = month.slice(0, 5).map((r) => handleOf(state, r.userId));
     expect((await rows(page).locator('.lb-handle').allInnerTexts()).slice(0, first.length)).toEqual(first);
@@ -240,7 +240,7 @@ test.describe('boards', () => {
           ['lb-drills', new Set(BOARDS.map((b) => b.drill)).size],
           ['lb-lengths', url.includes('clusters') ? 1 : BOARD_LENGTHS.length],
         ]);
-        expect(read.groups[0].options.map((o) => o.text)).toEqual(['All time', 'This month', 'This week', 'Today']);
+        expect(read.groups[0].options.map((o) => o.text)).toEqual(['all time', 'this month', 'this week', 'today']);
         const inside = (o: { left: number; right: number }, b: { left: number; right: number }) => o.left >= b.left - 0.5 && o.right <= b.right + 0.5;
         for (const g of read.groups) {
           // One line: every option shares the first's top and bottom.
@@ -266,7 +266,7 @@ test.describe('boards', () => {
   test('an unknown period is all time', async ({ page }) => {
     await useFake(page, fixtureState(FIXTURE_NOW));
     await open(page, '/leaderboards/gridshot/30?period=bogus');
-    await expect(page.getByTestId('lb-periods').locator('[aria-current="page"]')).toHaveText('All time');
+    await expect(page.getByTestId('lb-periods').locator('[aria-current="page"]')).toHaveText('all time');
     await expect(rows(page)).toHaveCount(100);
     await expect(page.getByTestId('lb-page')).toHaveText('1 / 2');
   });
@@ -292,7 +292,7 @@ test.describe('boards', () => {
     for (const fill of fills) expect(fill).not.toMatch(/rgba|\/|transparent/);
     const pinFill = fills[0];
 
-    await page.getByTestId('lb-pager').getByRole('link', { name: 'Next page', exact: true }).click();
+    await page.getByTestId('lb-pager').getByRole('link', { name: 'next page', exact: true }).click();
     await expect(rows(page).first().getByTestId('lb-rank')).toHaveText('101');
     await expect(pin).toHaveCount(0);
     // On its page the own row is marked in place, in the pinned row's tint.
@@ -368,7 +368,7 @@ test.describe('boards', () => {
     await expect(pin.getByTestId('lb-rank')).toHaveText(`#${mine.rank}`);
     await expect(pin).toContainText(topLabel(mine.rank, all.length)!);
     await expect(page.getByTestId('lb-pager')).toHaveText('3 / 2');
-    await expect(page.getByTestId('lb-pager').getByRole('link', { name: 'Previous page', exact: true })).toHaveAttribute('href', '/leaderboards/gridshot/30?page=2');
+    await expect(page.getByTestId('lb-pager').getByRole('link', { name: 'previous page', exact: true })).toHaveAttribute('href', '/leaderboards/gridshot/30?page=2');
   });
 
   // demo's logged run is second on gridshot 30 among `n` players, one verified run each.
@@ -422,7 +422,7 @@ test.describe('boards', () => {
     expect(standings(state, clusters, 'today')).toHaveLength(0);
     await useFake(page, state);
     await open(page, '/leaderboards/clusters/150?period=today');
-    await expect(page.getByTestId('lb-empty')).toHaveText('No scores');
+    await expect(page.getByTestId('lb-empty')).toHaveText('no scores');
     await expect(page.getByTestId('lb-empty').locator('.state-empty')).toHaveCount(1);
     // the board's whole answer: in ink, at the section labels' size (a list's empty row stays quiet)
     const label = page.getByTestId('lb-empty').locator('.state-empty');
@@ -443,7 +443,7 @@ test.describe('boards', () => {
     await expect(rows(page).first()).toBeVisible();
     await expect(page.getByTestId('lb-lengths')).toHaveText('150 kills');
     // From clusters, a timed drill opens at the stored length.
-    await expect(page.getByTestId('lb-drills').getByRole('link', { name: 'Gridshot', exact: true })).toHaveAttribute('href', '/leaderboards/gridshot/30');
+    await expect(page.getByTestId('lb-drills').getByRole('link', { name: 'gridshot', exact: true })).toHaveAttribute('href', '/leaderboards/gridshot/30');
 
     for (const bad of ['/leaderboards/gridshot/45', '/leaderboards/aim/30', '/leaderboards/clusters/120', '/leaderboards/gridshot/30/x']) {
       // Outside the prerendered boards the path is Next's 404, not the in-page not-found.
@@ -452,7 +452,7 @@ test.describe('boards', () => {
     }
     // The profile's not-found links here, and it resolves.
     await page.goto('/u/nobody');
-    await page.getByTestId('profile').getByRole('link', { name: 'Leaderboard', exact: true }).click();
+    await page.getByTestId('profile').getByRole('link', { name: 'leaderboard', exact: true }).click();
     await expect(page).toHaveURL(/\/leaderboards$/);
     await expect(rows(page).first()).toBeVisible();
   });
@@ -461,26 +461,26 @@ test.describe('boards', () => {
     await useFake(page, { ...fixtureState(FIXTURE_NOW), offline: true });
     await open(page, '/leaderboards/gridshot/30');
     const failed = page.getByTestId('lb-failed');
-    await expect(failed).toHaveText('OfflineRetry');
+    await expect(failed).toHaveText('offlineretry');
     // The switches stay: only the table's place fails.
     await expect(page.getByTestId('lb-drills')).toBeVisible();
     await page.evaluate(() => window.__aimverFake!.set({ offline: false }));
-    await failed.getByRole('button', { name: 'Retry', exact: true }).click();
+    await failed.getByRole('button', { name: 'retry', exact: true }).click();
     await expect(rows(page)).toHaveCount(100);
     await expect(failed).toHaveCount(0);
 
     await page.evaluate(() => window.__aimverFake!.set({ failing: ['board'] }));
-    await page.getByTestId('lb-periods').getByRole('link', { name: 'This week', exact: true }).click();
-    await expect(failed).toHaveText('FailedRetry');
+    await page.getByTestId('lb-periods').getByRole('link', { name: 'this week', exact: true }).click();
+    await expect(failed).toHaveText('failedretry');
     await page.evaluate(() => window.__aimverFake!.set({ failing: [] }));
-    await failed.getByRole('button', { name: 'Retry', exact: true }).click();
+    await failed.getByRole('button', { name: 'retry', exact: true }).click();
     await expect(rows(page).first()).toBeVisible();
   });
 
   test('a failed first read retries on its own, without the button', async ({ page }) => {
     await useFake(page, { ...fixtureState(FIXTURE_NOW), offline: true });
     await open(page, '/leaderboards/gridshot/30');
-    await expect(page.getByTestId('lb-failed')).toHaveText('OfflineRetry');
+    await expect(page.getByTestId('lb-failed')).toHaveText('offlineretry');
     await page.evaluate(() => window.__aimverFake!.set({ offline: false }));
     await expect(rows(page)).toHaveCount(100, { timeout: 10_000 });
   });
@@ -628,9 +628,9 @@ test.describe('boards', () => {
     await open(page, '/leaderboards/gridshot/30');
     await expect(rows(page)).toHaveCount(100);
     const failed = page.getByTestId('lb-own-failed');
-    await expect(failed).toHaveText('FailedRetry');
+    await expect(failed).toHaveText('failedretry');
     await page.evaluate(() => window.__aimverFake!.set({ failing: [] }));
-    await failed.getByRole('button', { name: 'Retry', exact: true }).click();
+    await failed.getByRole('button', { name: 'retry', exact: true }).click();
     await expect(page.getByTestId('lb-pinned').getByTestId('lb-rank')).toHaveText('#105');
   });
 
@@ -643,7 +643,7 @@ test.describe('boards', () => {
     // handles are the players' own text: exempt from the case rule
     await expect(rows(page).first().locator('.lb-handle')).toHaveAttribute('data-player', '');
     await expect(page.getByTestId('lb-pinned').locator('.lb-handle')).toHaveAttribute('data-player', '');
-    await expect(boards(page).getByRole('columnheader')).toHaveText(['#', 'Player', /^Score/, 'Acc', 'cm/360', 'Date']);
+    await expect(boards(page).getByRole('columnheader')).toHaveText(['#', 'player', /^score/, 'acc', 'cm/360', 'date']);
     await noSentences(page, 'boards');
     // One dash glyph on the page: `-`.
     expect(await boards(page).innerText()).not.toMatch(/[–—]/);
@@ -671,17 +671,17 @@ test.describe('past seasons', () => {
     await useFake(page, fixtureState(FIXTURE_NOW));
     await open(page, '/leaderboards/gridshot/30');
     const link = page.getByTestId('lb-seasons');
-    await expect(link).toHaveText('Past seasons');
+    await expect(link).toHaveText('past seasons');
     await link.click();
     await expect(page).toHaveURL(/\/leaderboards\/seasons$/);
     // The seasons page, not the board page's in-page not found.
     await expect(page.getByTestId('seasons')).toBeVisible();
-    await expect(page).toHaveTitle('Past seasons · aimVer');
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Past seasons');
-    await expect(page.locator('.state-empty')).toHaveText('No seasons');
+    await expect(page).toHaveTitle('past seasons · aimVer');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('past seasons');
+    await expect(page.locator('.state-empty')).toHaveText('no seasons');
     await expect(page.getByTestId('season')).toHaveCount(0);
     await noSentences(page, 'seasons');
-    await page.getByTestId('seasons').getByRole('link', { name: 'Leaderboard', exact: true }).click();
+    await page.getByTestId('seasons').getByRole('link', { name: 'leaderboard', exact: true }).click();
     await expect(page.getByTestId('boards')).toBeVisible();
   });
 
@@ -699,10 +699,10 @@ test.describe('past seasons', () => {
     const months = page.getByTestId('season');
     await expect(months).toHaveCount(2);
     expect(await months.evaluateAll((els) => els.map((e) => e.getAttribute('data-month')))).toEqual(['2027-01', '2026-12']);
-    await expect(months.locator('h2')).toHaveText(['Jan 2027', 'Dec 2026']);
+    await expect(months.locator('h2')).toHaveText(['jan 2027', 'dec 2026']);
 
     const december = months.nth(1);
-    const board = december.getByTestId('season-board').filter({ hasText: 'Gridshot 30 s' });
+    const board = december.getByTestId('season-board').filter({ hasText: 'gridshot 30 s' });
     const places = board.locator('.ss-place');
     await expect(places).toHaveText(dec30.map((r) => handleOf(state, r.userId)));
     await expect(places.first()).toHaveClass(/\brk-1\b/);
@@ -713,7 +713,7 @@ test.describe('past seasons', () => {
     await expect(page.getByTestId('seasons')).not.toContainText(banned.handle);
     // A board with no place in a month is left out of it.
     const janBoards = await months.first().getByTestId('season-board').locator('.ss-label').allInnerTexts();
-    expect(janBoards).toEqual(['Gridshot 30 s', 'Flicks 15 s']);
+    expect(janBoards).toEqual(['gridshot 30 s', 'flicks 15 s']);
     // handles are the players' own text
     await expect(places.first()).toHaveAttribute('data-player', '');
     await noSentences(page, 'seasons');
@@ -754,7 +754,7 @@ test.describe('past seasons', () => {
       const all = months.flat();
       // Not vacuous: December's boards, clusters' label the longest of them.
       expect(months[1].length).toBe(BOARDS.length);
-      expect(all.map((b) => b.label)).toContain('Clusters 150 kills');
+      expect(all.map((b) => b.label)).toContain('clusters 150 kills');
       for (const b of all) {
         expect(b.lines, `${b.label} wraps`).toBe(1);
         expect(b.clipped, `${b.label} overflows its column`).toBe(false);
@@ -774,10 +774,10 @@ test.describe('past seasons', () => {
     await useFake(page, { ...fixtureState(FIXTURE_NOW), failing: ['seasons'] });
     await open(page, '/leaderboards/seasons');
     const failed = page.getByTestId('seasons-failed');
-    await expect(failed).toHaveText('FailedRetry');
+    await expect(failed).toHaveText('failedretry');
     await page.evaluate(() => window.__aimverFake!.set({ failing: [] }));
-    await failed.getByRole('button', { name: 'Retry', exact: true }).click();
-    await expect(page.locator('.state-empty')).toHaveText('No seasons');
+    await failed.getByRole('button', { name: 'retry', exact: true }).click();
+    await expect(page.locator('.state-empty')).toHaveText('no seasons');
     await expect(failed).toHaveCount(0);
   });
 });
@@ -842,7 +842,7 @@ test.describe('board runs', () => {
     await expect(view.locator('button:not([data-testid="result-share"])')).toHaveCount(0);
     await expect(view.getByTestId('result-best')).toHaveCount(0);
     // Whose run, which board, when, its rank and sensitivity.
-    await expect(view.getByRole('heading', { level: 1 })).toHaveText('Gridshot');
+    await expect(view.getByRole('heading', { level: 1 })).toHaveText('gridshot');
     await expect(view.locator('.rv-len')).toHaveText('30 s');
     await expect(view.getByRole('link', { name: 'demo', exact: true })).toHaveAttribute('href', '/u/demo');
     await expect(view.getByRole('img', { name: 'United States' })).toHaveAttribute('src', '/flags/us.svg');
@@ -850,11 +850,11 @@ test.describe('board runs', () => {
     await expect(view.getByTestId('run-cm360')).toHaveText('31.5 cm/360');
     await expect(view.getByTestId('result-board')).toHaveText(boardText({ state: 'verified', rank: standing.rank, total: all.length }));
     await noSentences(page, 'run');
-    await expect(view.getByTestId('graph-legend').locator('li')).toHaveText(['Average', 'Every second', 'Miss']);
+    await expect(view.getByTestId('graph-legend').locator('li')).toHaveText(['average', 'every second', 'miss']);
     // Nothing of another player's run lands in this browser's history.
     expect(await localRunCount(page)).toBe(0);
 
-    await view.getByRole('link', { name: 'Board Gridshot 30 s', exact: true }).click();
+    await view.getByRole('link', { name: 'board gridshot 30 s', exact: true }).click();
     await expect(page).toHaveURL(/\/leaderboards\/gridshot\/30$/);
     await expect(rows(page).first()).toBeVisible();
   });
@@ -875,7 +875,7 @@ test.describe('board runs', () => {
 
   for (const [who, starts] of [
     ['someone else', 'demo got '],
-    ['demo', 'I got '],
+    ['demo', 'i got '],
   ] as const) {
     test(`a run viewed signed in as ${who}: the message starts with ${starts.trim()}`, async ({ page }) => {
       const { state, run, demo } = demoRun();
@@ -894,7 +894,7 @@ test.describe('board runs', () => {
     await open(page, `/run/${demo.id}/${run.summary.id}`);
     const view = page.getByTestId('result');
     // Counted, but its rank could not be read.
-    await expect(view.getByTestId('result-board')).toHaveText('Ranked');
+    await expect(view.getByTestId('result-board')).toHaveText('ranked');
     await expect(view.getByTestId('result-share')).toHaveCount(1);
   });
 
@@ -919,7 +919,7 @@ test.describe('board runs', () => {
     await open(page, `/run/${demo.id}/${run.summary.id}`);
     const view = page.getByTestId('result');
     await expect(view.getByTestId('result-score')).toHaveText(String(run.summary.score));
-    await expect(view.getByTestId('run-log')).toHaveText('Failed');
+    await expect(view.getByTestId('run-log')).toHaveText('failed');
     await expect(view.getByRole('alert').filter({ hasText: 'failed' })).toBeVisible();
     // Reading a corrupt log again cannot help: no retry.
     await expect(view.locator('button:not([data-testid="result-share"])')).toHaveCount(0);
@@ -941,17 +941,17 @@ test.describe('board runs', () => {
       `/run/${demo.id}/x`,
     ]) {
       await open(page, url);
-      await expect(lost.getByRole('alert').getByRole('heading', { level: 1 })).toHaveText('Not found');
-      await expect(lost.getByRole('link', { name: 'Leaderboard' })).toHaveAttribute('href', '/leaderboards');
+      await expect(lost.getByRole('alert').getByRole('heading', { level: 1 })).toHaveText('not found');
+      await expect(lost.getByRole('link', { name: 'leaderboard' })).toHaveAttribute('href', '/leaderboards');
     }
 
     // The last of those reads nothing: wait for the fake to have loaded before steering it.
     await page.waitForFunction(() => window.__aimverFake !== undefined);
     await page.evaluate(() => window.__aimverFake!.set({ offline: true }));
     await open(page, `/run/${demo.id}/${run.summary.id}`);
-    await expect(lost.getByRole('alert').getByRole('heading', { level: 1 })).toHaveText('Offline');
+    await expect(lost.getByRole('alert').getByRole('heading', { level: 1 })).toHaveText('offline');
     await page.evaluate(() => window.__aimverFake!.set({ offline: false }));
-    await lost.getByRole('button', { name: 'Retry', exact: true }).click();
+    await lost.getByRole('button', { name: 'retry', exact: true }).click();
     await expect(page.getByTestId('result-graph')).toBeVisible();
   });
 
@@ -963,9 +963,9 @@ test.describe('board runs', () => {
     await expect(page.getByTestId('run-wait')).toBeVisible();
     await page.evaluate(() => window.__aimverFake!.set({ offline: true }));
     const view = page.getByTestId('result');
-    await expect(view.getByTestId('run-log')).toHaveText('Offline');
+    await expect(view.getByTestId('run-log')).toHaveText('offline');
     await page.evaluate(() => window.__aimverFake!.set({ offline: false, delayMs: 0 }));
-    await view.getByRole('button', { name: 'Retry', exact: true }).click();
+    await view.getByRole('button', { name: 'retry', exact: true }).click();
     await expect(view.getByTestId('result-graph')).toBeVisible();
     await expect(view.getByTestId('run-log')).toHaveCount(0);
   });
@@ -978,7 +978,7 @@ test.describe('board runs', () => {
     await open(page, `/run/${demo.id}/${run.summary.id}`);
     await expect(page.getByTestId('run-wait')).toBeVisible();
     await expect(page.getByRole('status').filter({ hasText: '-' })).toBeVisible();
-    await page.getByRole('link', { name: 'Board Gridshot 30 s', exact: true }).click();
+    await page.getByRole('link', { name: 'board gridshot 30 s', exact: true }).click();
     await expect(page).toHaveURL(/\/leaderboards\/gridshot\/30$/);
     // The log read answers meanwhile; nothing replays it.
     await page.waitForTimeout(2500);
@@ -994,7 +994,7 @@ test.describe('board runs', () => {
     const path = `/run/${demo.id}/${best.runId}`;
     const html = await (await request.get(path, { headers: bot })).text();
     const meta = (key: string) => new RegExp(`<meta (?:property|name)="${key}" content="([^"]*)"`).exec(html)?.[1] ?? null;
-    expect(/<title>([^<]*)<\/title>/.exec(html)?.[1]).toBe('Run · aimVer');
+    expect(/<title>([^<]*)<\/title>/.exec(html)?.[1]).toBe('run · aimVer');
     expect(meta('twitter:card')).toBe('summary_large_image');
     const og = meta('og:image');
     const tw = meta('twitter:image');
@@ -1074,7 +1074,7 @@ test.describe('screens', () => {
     await expect(page.getByTestId('run-log')).toBeVisible();
     await shoot(page, 'run-log-failed');
     await open(page, `/run/${demo.id}/00000000-0000-4000-8000-00000000abcd`);
-    await expect(page.getByTestId('run').getByRole('heading')).toHaveText('Not found');
+    await expect(page.getByTestId('run').getByRole('heading')).toHaveText('not found');
     await shoot(page, 'run-not-found');
     await open(page, '/');
     await expect(page.getByTestId('rank-clusters')).toBeVisible();
@@ -1108,7 +1108,7 @@ test.describe('screens', () => {
     await shoot(page, 'past-end-pinned');
     await page.goto('/leaderboards/gridshot/45');
     // outside the prerendered boards: the site's 404 page
-    await expect(page.getByTestId('not-found').getByRole('heading', { level: 1 })).toHaveText('Not found');
+    await expect(page.getByTestId('not-found').getByRole('heading', { level: 1 })).toHaveText('not found');
     await shoot(page, 'not-found');
     await page.evaluate(() => window.__aimverFake!.set({ failing: ['boardRank'] }));
     await page.goto('/leaderboards/gridshot/30');

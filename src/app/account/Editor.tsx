@@ -127,11 +127,11 @@ function ProfileForm({ profile, onEdit }: { profile: OwnProfile; onEdit: () => v
 
   return (
     <form className="panel ac-form" onSubmit={(e) => void save(e)} noValidate>
-      <Row label="Handle" htmlFor={`${id}-handle`} aux={err('handle') ?? (locked && <span className="ac-dim" id={untilId} data-testid="handle-until">Locked until <span className="ac-fig">{utcDay(allowedAt)}</span></span>)}>
+      <Row label="handle" htmlFor={`${id}-handle`} aux={err('handle') ?? (locked && <span className="ac-dim" id={untilId} data-testid="handle-until">locked until <span className="ac-fig">{utcDay(allowedAt)}</span></span>)}>
         <input {...text} {...inputProps('handle')} value={form.handle} maxLength={16} disabled={locked} onChange={(e) => edit({ handle: lower(e.target.value) })} />
       </Row>
       <Row
-        label="Bio"
+        label="bio"
         htmlFor={`${id}-bio`}
         aux={
           err('bio') ?? (
@@ -144,7 +144,7 @@ function ProfileForm({ profile, onEdit }: { profile: OwnProfile; onEdit: () => v
         <input {...text} {...inputProps('bio')} value={form.bio} onChange={(e) => edit({ bio: capBio(e.target.value) })} />
       </Row>
       <Row
-        label="Country"
+        label="country"
         htmlFor={`${id}-country`}
         aux={
           err('country') ??
@@ -166,7 +166,7 @@ function ProfileForm({ profile, onEdit }: { profile: OwnProfile; onEdit: () => v
       </Row>
 
       <fieldset className="ac-set">
-        <legend className="dhead">Socials</legend>
+        <legend className="dhead">socials</legend>
         {PLATFORMS.map((p) => (
           <Row key={p} label={PLATFORM_LABEL[p]} glyph={<SocialGlyph platform={p} />} htmlFor={`${id}-${p}`} aux={err(p)}>
             <input {...text} {...inputProps(p)} value={form.socials[p]} onChange={(e) => edit({ socials: { ...form.socials, [p]: e.target.value } })} />
@@ -175,12 +175,12 @@ function ProfileForm({ profile, onEdit }: { profile: OwnProfile; onEdit: () => v
       </fieldset>
 
       <fieldset className="ac-set">
-        <legend className="dhead">Show on profile</legend>
-        <Row label="Setup">
-          <OnOff label="Setup" value={form.showSetup} onPick={(v) => edit({ showSetup: v })} />
+        <legend className="dhead">show on profile</legend>
+        <Row label="setup">
+          <OnOff label="setup" value={form.showSetup} onPick={(v) => edit({ showSetup: v })} />
         </Row>
-        <Row label="Finder">
-          <OnOff label="Finder" value={form.showFinder} onPick={(v) => edit({ showFinder: v })} />
+        <Row label="finder">
+          <OnOff label="finder" value={form.showFinder} onPick={(v) => edit({ showFinder: v })} />
         </Row>
       </fieldset>
 
@@ -190,7 +190,7 @@ function ProfileForm({ profile, onEdit }: { profile: OwnProfile; onEdit: () => v
 
       <div className="ac-save">
         <Button type="submit" kind="primary" disabled={busy || !dirty}>
-          {saveError === 'offline' || saveError === 'failed' ? 'Retry' : 'Save'}
+          {saveError === 'offline' || saveError === 'failed' ? 'retry' : 'save'}
         </Button>
         {saveError !== null ? (
           <span className="ac-err" role="alert" data-testid="save-error">
@@ -199,7 +199,7 @@ function ProfileForm({ profile, onEdit }: { profile: OwnProfile; onEdit: () => v
         ) : (
           saved && (
             <span className="ac-dim" role="status" data-testid="saved">
-              Saved
+              saved
             </span>
           )
         )}
@@ -231,7 +231,7 @@ function OnOff({ label, value, onPick }: { label: string; value: boolean; onPick
     <div className="seg" role="group" aria-label={label}>
       {([true, false] as const).map((v) => (
         <button key={String(v)} type="button" aria-pressed={v === value} onClick={() => onPick(v)}>
-          {v ? 'On' : 'Off'}
+          {v ? 'on' : 'off'}
         </button>
       ))}
     </div>
@@ -355,7 +355,7 @@ function Actions({ profile, armed, setArmed }: { profile: OwnProfile; armed: boo
     <div className="ac-acts">
       <div className="ac-act">
         <Button disabled={exporting || deleting} onClick={() => void download()}>
-          Export data
+          export data
         </Button>
         {exportError !== null && (
           <span className="ac-err" role="alert" data-testid="export-error">
@@ -366,7 +366,7 @@ function Actions({ profile, armed, setArmed }: { profile: OwnProfile; armed: boo
       <div
         className="ac-act"
         role="group"
-        aria-label="Delete account"
+        aria-label="delete account"
         ref={groupRef}
         onPointerDown={() => {
           pressing.current = true;
@@ -391,16 +391,16 @@ function Actions({ profile, armed, setArmed }: { profile: OwnProfile; armed: boo
             {/* The space `delete` took cancels too (the second click of a double click lands there), with `cancel` at its end, beside the confirm. */}
             <span className="ac-arm" style={{ minWidth: armWidth }} onClick={deleting ? undefined : disarm}>
               <Button ref={cancelRef} disabled={deleting}>
-                Cancel
+                cancel
               </Button>
             </span>
             <Button className="ac-danger on" icon={<DeleteIcon size={14} />} disabled={deleting || !ready} onClick={() => void remove()}>
-              Delete forever
+              delete forever
             </Button>
           </>
         ) : (
           <Button className="ac-danger" ref={deleteRef} icon={<DeleteIcon size={14} />} disabled={deleting} onClick={arm}>
-            Delete account
+            delete account
           </Button>
         )}
         {deleteError !== null && (
@@ -410,7 +410,7 @@ function Actions({ profile, armed, setArmed }: { profile: OwnProfile; armed: boo
         )}
       </div>
       <Button className="ac-end" icon={<SignOutIcon size={14} />} disabled={deleting} onClick={() => void signOut()}>
-        Sign out
+        sign out
       </Button>
     </div>
   );

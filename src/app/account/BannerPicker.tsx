@@ -135,9 +135,9 @@ export function BannerPicker({
   const has = custom.url !== null;
   return (
     <fieldset className="ac-bns" data-testid="banner-picker">
-      <legend className="dhead">Banner</legend>
+      <legend className="dhead">banner</legend>
       <div className="ac-bn-grid">
-        <Choice value={null} label="None" checked={value === null} onPick={onPick} />
+        <Choice value={null} label="none" checked={value === null} onPick={onPick} />
         {BANNERS.filter((b) => b.kind === 'builtin').map(choice)}
       </div>
       {read.state === 'failed' && <Failed onRetry={retry} testId="banner-unlocks-failed" />}
@@ -164,7 +164,7 @@ export function BannerPicker({
         <div className="ac-bn-acts">
           {/* The file input is the label's: its text is the control's name. */}
           <label className={custom.busy || hidden ? 'btn ac-file off' : 'btn ac-file'} aria-busy={custom.busy}>
-            Upload
+            upload
             <input
               ref={fileRef}
               type="file"
@@ -177,7 +177,7 @@ export function BannerPicker({
           </label>
           {has && (
             <Button disabled={custom.busy} onClick={() => void remove()}>
-              Remove
+              remove
             </Button>
           )}
           {custom.error !== null && (
@@ -226,9 +226,9 @@ function Choice({
           {label}
           {pill !== null && (
             <>
-              {/* Seen as a tag (`Locked`); said as the name's second word, after a space (`Podium locked`, `Custom hidden`). */}
+              {/* Seen as a tag (`locked`); said as the name's second word, after a space (`podium locked`, `custom hidden`). */}
               <span className="ac-bn-lock" aria-hidden="true">
-                {pill.charAt(0).toUpperCase() + pill.slice(1)}
+                {pill}
               </span>
               <span className="sr-only"> {pill}</span>
             </>

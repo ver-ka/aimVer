@@ -11,12 +11,12 @@ import { EstimateGraph } from './EstimateGraph';
 import { Range, Reset, boundNumber } from './views';
 
 // The finder's dashboard: the rolling estimate of the current setup and the settings beside it, one
-// `Next session` (the page's one primary button), the graph over sessions and the session history.
-// Short plain phrases in sentence case and numbers; an explanation is a one-line hint (`data-hint`).
+// `next session` (the page's one primary button), the graph over sessions and the session history.
+// Short plain lowercase phrases and numbers; an explanation is a one-line hint (`data-hint`).
 // Styles: `.fd-*` in ui.css.
 
 /** The value word's colour, as the result screen has it. */
-const WORD_CLASS = { Keep: 'fd-pick-keep', Try: 'fd-pick-nearest', 'Slower than': 'fd-pick-edge', 'Faster than': 'fd-pick-edge' } as const;
+const WORD_CLASS = { keep: 'fd-pick-keep', try: 'fd-pick-nearest', 'slower than': 'fd-pick-edge', 'faster than': 'fd-pick-edge' } as const;
 
 function Row({ r }: { r: SessionRowView }) {
   return (
@@ -26,7 +26,7 @@ function Row({ r }: { r: SessionRowView }) {
       <span className="fd-rsetup">{r.setup}</span>
       <span className="fd-rstate">{r.text ?? DASH}</span>
       <span className="fd-rvalue">{r.value ?? DASH}</span>
-      <span className="fd-rraw">{r.rawOff ? 'Raw off' : ''}</span>
+      <span className="fd-rraw">{r.rawOff ? 'raw off' : ''}</span>
     </li>
   );
 }
@@ -36,7 +36,7 @@ export function FinderDashboard(p: { view: FinderDashboardView | null; ready: bo
   const e = v?.estimate ?? null;
   // No session at all yet: how the test works, in place of the empty estimate.
   const fresh = v !== null && v.rows.length === 0;
-  // An edge has no value: its tested end shows big, after its word (`Slower than 52.0`).
+  // An edge has no value: its tested end shows big, after its word (`slower than 52.0`).
   const word = e?.words.valueWord ?? null;
   const big = e ? (e.value ?? (e.state === 'edge' && e.range ? boundNumber(e.range) : null)) : null;
   // From the settings alone (dashboardView), so it follows a cm/360 changed anywhere, `use` included.
@@ -82,7 +82,7 @@ export function FinderDashboard(p: { view: FinderDashboardView | null; ready: bo
               <div className="fd-estmeta">
                 {e.state !== 'edge' && e.range && (
                   <span className="fd-ci">
-                    <span className="fd-pct">Likely range</span>
+                    <span className="fd-pct">likely range</span>
                     <Range r={e.range} testId="finder-range" />
                   </span>
                 )}
@@ -101,21 +101,21 @@ export function FinderDashboard(p: { view: FinderDashboardView | null; ready: bo
                 )}
                 {e.rawOff && (
                   <span className="fd-raw fd-warn" data-testid="finder-rawoff">
-                    Raw off
+                    raw off
                   </span>
                 )}
               </div>
             )}
             {e && e.useCm360 !== null && (
               <Button className={inUse ? 'fd-use fd-used' : 'fd-use'} icon={inUse ? <CheckIcon size={14} /> : undefined} data-testid="finder-use" disabled={inUse} onClick={p.onUse}>
-                {inUse ? 'In use' : 'Use this sens'}
+                {inUse ? 'in use' : 'use this sens'}
               </Button>
             )}
           </div>
         )}
         <div className="fd-side-stats">
           <div className="fd-yours" data-testid="finder-yours">
-            <span className="rv-label">Your sens</span>
+            <span className="rv-label">your sens</span>
             <b className="fd-stat-v">
               <span data-testid="finder-cm360">{v ? v.yours.cm360 : DASH}</span>
               <span className="rv-unit"> cm/360</span>
@@ -129,18 +129,18 @@ export function FinderDashboard(p: { view: FinderDashboardView | null; ready: bo
               )}
               {v?.yours.inGame && v.yours.gameId && (
                 <Link className="fd-convert" data-testid="finder-convert" href={convertHref({ game: v.yours.gameId, sens: v.yours.inGame, dpi: String(v.yours.dpi) })}>
-                  Convert
+                  convert
                 </Link>
               )}
             </span>
             {v?.yours.raw && (
-              <span className={v.yours.raw === 'Raw off' ? 'fd-raw fd-warn' : 'fd-raw'} data-testid="finder-raw">
+              <span className={v.yours.raw === 'raw off' ? 'fd-raw fd-warn' : 'fd-raw'} data-testid="finder-raw">
                 {v.yours.raw}
               </span>
             )}
           </div>
           <div className="fd-pooled">
-            <span className="rv-label">Sessions</span>
+            <span className="rv-label">sessions</span>
             <b className="fd-stat-v" data-testid="finder-sessions">
               {v ? v.sessions : DASH}
             </b>
@@ -149,7 +149,7 @@ export function FinderDashboard(p: { view: FinderDashboardView | null; ready: bo
       </section>
       <div className="fd-ctl">
         <Button kind="primary" className="fd-go" data-testid="finder-go" disabled={!p.ready || !v} onClick={p.onStart}>
-          {fresh ? 'Start session' : 'Next session'}
+          {fresh ? 'start session' : 'next session'}
         </Button>
       </div>
       {/* The settings' cm/360 as they show it, to 0.1: the dashed line. */}
@@ -157,9 +157,9 @@ export function FinderDashboard(p: { view: FinderDashboardView | null; ready: bo
       {v && v.rows.length > 0 && (
         <section className="fd-hist" data-testid="finder-history">
           <div className="fd-row fd-rowhead">
-            <span className="fd-rhist">History</span>
-            <span className="fd-rsetup">Setup</span>
-            <span className="fd-rstate">Result</span>
+            <span className="fd-rhist">history</span>
+            <span className="fd-rsetup">setup</span>
+            <span className="fd-rstate">result</span>
             <span className="fd-rvalue">cm/360</span>
           </div>
           <ol className="fd-rows">

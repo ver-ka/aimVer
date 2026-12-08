@@ -97,7 +97,7 @@ describe('home finder card view', () => {
     const inside = est({ state: 'flat', cm360: 30.2, low: 22.11, high: 41.3, lowOpen: true });
     const keep = finderCardView([session('a', inside)], S);
     expect(keep.state).toBe('flat');
-    expect(keep.headline).toBe('No clear best yet');
+    expect(keep.headline).toBe('no clear best yet');
     expect(keep.value).toBe(estimateValue(inside, CTX).value);
     expect(keep.value).toBe('34.0');
     const below = est({ state: 'flat', cm360: 40, low: 36.04, high: 48.2 });
@@ -109,7 +109,7 @@ describe('home finder card view', () => {
 
   it('edge: the state and its side, no value', () => {
     const v = finderCardView([session('a', est({ state: 'edge', edge: 'slower' }))], S);
-    expect(v).toEqual({ value: null, state: 'edge', edge: 'slower', headline: 'Your best is slower', inGame: null, game: null, sessions: 1 });
+    expect(v).toEqual({ value: null, state: 'edge', edge: 'slower', headline: 'your best is slower', inGame: null, game: null, sessions: 1 });
   });
 
   it('a percent game: the unit after the value, its name the label; no game: no in-game value', () => {

@@ -52,11 +52,19 @@ export async function noSentences(
     const shown = (e: Element) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true });
     const player = (e: Element) => e.closest('[data-player]') !== null;
     const texts: string[] = [];
+    // the navbar's wordmark draws `aimVer` in three text nodes (its V coloured): read it whole
+    const words = new Set<Element>();
     const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     for (let n = walk.nextNode(); n !== null; n = walk.nextNode()) {
       const p = n.parentElement;
       const t = n.textContent!.trim();
       if (p === null || t === '' || player(p) || !shown(p)) continue;
+      const word = p.closest('.logo-word');
+      if (word !== null) {
+        if (!words.has(word)) texts.push(word.textContent!.trim());
+        words.add(word);
+        continue;
+      }
       texts.push(t);
     }
     const labels = [...el.querySelectorAll('[placeholder], [aria-label]')]

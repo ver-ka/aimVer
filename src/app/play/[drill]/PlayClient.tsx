@@ -292,7 +292,7 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
       rawMissing={rawMissing}
       debug={debug}
       readDebug={readDebug}
-      sKey={view === 'result' && result?.run && shareShown(result.board) ? 'Share' : null}
+      sKey={view === 'result' && result?.run && shareShown(result.board) ? 'share' : null}
       hud={
         <Hud
           drill={drill}

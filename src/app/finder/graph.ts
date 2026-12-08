@@ -41,13 +41,13 @@ export function sessionTicks(ns: readonly number[], x: (n: number) => number, ga
 export const hasCurrent = (current: number): boolean => Number.isFinite(current) && current > 0;
 
 /**
- * The graph's legend, what it draws: `Estimate` (a found or flat result's dot, on the line through
- * them), `Likely range` (the band around them) and `Your sens` (the settings' cm/360, dashed). An edge
+ * The graph's legend, what it draws: `estimate` (a found or flat result's dot, on the line through
+ * them), `likely range` (the band around them) and `your sens` (the settings' cm/360, dashed). An edge
  * draws a chevron and no band, so edges alone name neither; no settings value, no dashed line.
  */
 export function estimateLegend(points: readonly EstimatePoint[], current: number): LegendItem[] {
   const items: LegendItem[] = [];
-  if (points.some((p) => p.state !== 'edge')) items.push({ name: 'Estimate', mark: 'dot' }, { name: 'Likely range', mark: 'band' });
-  if (hasCurrent(current)) items.push({ name: 'Your sens', mark: 'dash' });
+  if (points.some((p) => p.state !== 'edge')) items.push({ name: 'estimate', mark: 'dot' }, { name: 'likely range', mark: 'band' });
+  if (hasCurrent(current)) items.push({ name: 'your sens', mark: 'dash' });
   return items;
 }

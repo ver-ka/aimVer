@@ -45,19 +45,19 @@ test('empty history: tabs and dashes', async ({ page }) => {
   await page.goto('/history');
   await expect(page.getByTestId('hist-runs')).toHaveText('0');
   await expect(page.getByTestId('hist-time')).toHaveText('0:00:00');
-  for (const t of ['Gridshot', 'Flicks', 'Precision', 'Tracking', 'Clusters', 'Custom']) await expect(tab(page, t)).toBeVisible();
-  await expect(tab(page, 'Gridshot')).toHaveAttribute('aria-selected', 'true');
+  for (const t of ['gridshot', 'flicks', 'precision', 'tracking', 'clusters', 'custom']) await expect(tab(page, t)).toBeVisible();
+  await expect(tab(page, 'gridshot')).toHaveAttribute('aria-selected', 'true');
   await expect(option(page, '30')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('hist-best')).toHaveText('-');
   await expect(page.getByTestId('hist-avg')).toHaveText('-');
   await expect(page.getByTestId('hist-count')).toHaveText('0');
-  await expect(page.getByTestId('hist-graph').getByRole('img', { name: 'Progress graph' })).toBeVisible();
+  await expect(page.getByTestId('hist-graph').getByRole('img', { name: 'progress graph' })).toBeVisible();
   await expect(page.getByTestId('hist-dot')).toHaveCount(0);
   await expect(page.getByTestId('hist-best-gridshot-30000')).toHaveText('-');
   await expect(page.getByTestId('hist-best-clusters-120000')).toHaveText('-');
   await expect(rows(page)).toHaveCount(0);
   // Nothing played: one empty-state label, not a lone dash.
-  await expect(page.getByTestId('hist-empty')).toHaveText('No runs');
+  await expect(page.getByTestId('hist-empty')).toHaveText('no runs');
   await expect(page.getByTestId('hist-empty')).toHaveClass(/state-empty/);
   // in the list's place, at a row's size: quiet
   await expect(page.getByTestId('hist-empty')).toHaveCSS('color', await paletteColour(page, '--dim'));
@@ -79,9 +79,9 @@ test('empty history: tabs and dashes', async ({ page }) => {
   }
   await page.setViewportSize({ width: 1280, height: 720 });
   await expect(page.getByTestId('hist-more')).toHaveCount(0);
-  await tab(page, 'Custom').click();
+  await tab(page, 'custom').click();
   await expect(page.getByTestId('hist-best')).toHaveText('-');
-  await expect(page.getByTestId('hist-nopreset')).toHaveText('No presets');
+  await expect(page.getByTestId('hist-nopreset')).toHaveText('no presets');
   await expect(page.getByTestId('hist-nopreset')).toHaveClass(/state-empty/);
   await noSentences(page, 'history');
 });
@@ -89,13 +89,13 @@ test('empty history: tabs and dashes', async ({ page }) => {
 /** A swatch's colour: its stroke (lines) or fill (the dot). */
 const paint = (loc: import('@playwright/test').Locator, prop: 'stroke' | 'fill') => loc.evaluate((e, p) => getComputedStyle(e)[p as 'stroke' | 'fill'], prop);
 
-test('the progress graph has a legend; the last tab is Custom', async ({ page }) => {
+test('the progress graph has a legend; the last tab is custom', async ({ page }) => {
   await seeded(page);
-  await tab(page, 'Gridshot').click();
+  await tab(page, 'gridshot').click();
   await option(page, '30').click();
   const legend = page.getByTestId('hist-legend');
-  await expect(legend.locator('li')).toHaveText(['Run', 'Average of 10', 'Best']);
-  await expect(page.getByTestId('hist-graph').getByRole('img', { name: 'Progress graph' })).toBeVisible();
+  await expect(legend.locator('li')).toHaveText(['run', 'average of 10', 'best']);
+  await expect(page.getByTestId('hist-graph').getByRole('img', { name: 'progress graph' })).toBeVisible();
   const sw = (i: number) => legend.locator('li').nth(i).locator('path, circle');
   const graph = page.getByTestId('hist-graph');
   expect(await paint(sw(0), 'fill')).toBe(await paint(graph.getByTestId('hist-dot').first(), 'fill'));
@@ -104,18 +104,18 @@ test('the progress graph has a legend; the last tab is Custom', async ({ page })
   // outside the plot's drawing: a list beside the svg, not inside it
   await expect(graph.locator('svg [data-testid=hist-legend], svg ul')).toHaveCount(0);
   // one run: only the dot is drawn, so only Run is named
-  await tab(page, 'Tracking').click();
+  await tab(page, 'tracking').click();
   await option(page, '60').click();
-  await expect(legend.locator('li')).toHaveText(['Run']);
+  await expect(legend.locator('li')).toHaveText(['run']);
   // Custom: the preset view; the id stays `playlists` in state (the bar's label)
-  await tab(page, 'Custom').click();
-  await expect(tab(page, 'Custom')).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByTestId('hist-options')).toHaveAttribute('aria-label', 'Preset');
-  await expect(legend.locator('li').first()).toHaveText('Run');
+  await tab(page, 'custom').click();
+  await expect(tab(page, 'custom')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('hist-options')).toHaveAttribute('aria-label', 'preset');
+  await expect(legend.locator('li').first()).toHaveText('run');
   await noSentences(page, 'history');
   // Review Focus 5: a phone, the legend clear of the plot's axis label
   await page.setViewportSize({ width: 360, height: 800 });
-  await tab(page, 'Gridshot').click();
+  await tab(page, 'gridshot').click();
   await option(page, '30').click();
   const l = (await legend.boundingBox())!;
   const axis = (await graph.locator('.rv-axis').boundingBox())!;
@@ -133,14 +133,14 @@ test('numbers, bests table and switching drill and length', async ({ page }) => 
   await expect(page.getByTestId('hist-time')).toHaveText(`0:${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`);
 
   // Opens on the newest single-drill run's drill and length.
-  await expect(tab(page, 'Tracking')).toHaveAttribute('aria-selected', 'true');
+  await expect(tab(page, 'tracking')).toHaveAttribute('aria-selected', 'true');
   await expect(option(page, '60')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('hist-best')).toHaveText('71.2%');
   await expect(page.getByTestId('hist-count')).toHaveText('1');
   await expect(page.getByTestId('hist-dot')).toHaveCount(1);
 
   // Gridshot 30 s: the older-rules run is left out of the graph, the best and the average.
-  await tab(page, 'Gridshot').click();
+  await tab(page, 'gridshot').click();
   await expect(option(page, '60')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('hist-count')).toHaveText('0');
   await option(page, '30').click();
@@ -159,14 +159,14 @@ test('numbers, bests table and switching drill and length', async ({ page }) => 
   await expect(page.getByTestId('hist-best-tracking-60000')).toHaveText('71.2%');
   await expect(page.getByTestId('hist-best-precision-30000')).toHaveText('-');
   await page.getByTestId('hist-best-flicks-15000').click();
-  await expect(tab(page, 'Flicks')).toHaveAttribute('aria-selected', 'true');
+  await expect(tab(page, 'flicks')).toHaveAttribute('aria-selected', 'true');
   await expect(option(page, '15')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('hist-count')).toHaveText('1');
   await expect(page.getByTestId('hist-best')).toHaveText(`${f.f1.score.toFixed(2)} bits/s`);
 
   // Playlists: per preset, its totals.
-  await tab(page, 'Custom').click();
-  await expect(option(page, 'Warm-up')).toHaveAttribute('aria-pressed', 'true');
+  await tab(page, 'custom').click();
+  await expect(option(page, 'warm-up')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('hist-count')).toHaveText('1');
   await expect(page.getByTestId('hist-best')).toHaveText(formatRating(f.total));
   await expect(page.getByTestId('hist-avg')).toHaveText(formatRating(f.total));
@@ -177,7 +177,7 @@ test('recent rows: newest first, bests marked, older rules dim', async ({ page }
   const f = await seeded(page);
   await expect(rows(page)).toHaveCount(7);
   const names = await rows(page).locator('.hs-name').allInnerTexts();
-  expect(names).toEqual(['Warm-up', 'Tracking', 'Flicks', 'Gridshot', 'Gridshot', 'Gridshot', 'Gridshot']);
+  expect(names).toEqual(['warm-up', 'tracking', 'flicks', 'gridshot', 'gridshot', 'gridshot', 'gridshot']);
   await expect(rows(page).nth(0).getByTestId('hist-row-score')).toHaveText(formatRating(f.total));
   await expect(rows(page).nth(0)).toContainText('1:30');
   await expect(rows(page).nth(1).getByTestId('hist-row-score')).toHaveText('71.2%');
@@ -278,7 +278,7 @@ test('clusters: its own tab and length, its own row of bests, its time to the en
   await expect(page.getByTestId('hist-time')).toHaveText(`0:${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`);
 
   // Opens on the newest run: clusters, at its one length, labelled by its count.
-  await expect(tab(page, 'Clusters')).toHaveAttribute('aria-selected', 'true');
+  await expect(tab(page, 'clusters')).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('hist-options').getByRole('button')).toHaveText(['150 kills']);
   await expect(option(page, '150 kills')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('hist-best')).toHaveText(String(c1.run.score));
@@ -286,23 +286,23 @@ test('clusters: its own tab and length, its own row of bests, its time to the en
   await expect(page.getByTestId('hist-best-clusters-120000')).toHaveText(String(c1.run.score));
   await expect(page.getByTestId('hist-best-clusters-120000')).toHaveAttribute('aria-pressed', 'true');
   // The timed drills keep their 15, 30, 60 columns.
-  await expect(page.getByTestId('hist-bests').locator('thead th')).toHaveText(['Bests', '15', '30', '60']);
+  await expect(page.getByTestId('hist-bests').locator('thead th')).toHaveText(['bests', '15', '30', '60']);
 
   // To another drill and back by its tab: it lands on its count, not the other drill's seconds.
   await page.getByTestId('hist-best-gridshot-30000').click();
   await expect(option(page, '30')).toHaveAttribute('aria-pressed', 'true');
-  await tab(page, 'Clusters').click();
+  await tab(page, 'clusters').click();
   await expect(option(page, '150 kills')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('hist-count')).toHaveText('2');
 
   const top = rows(page).first();
-  await expect(top.locator('.hs-name')).toHaveText('Clusters');
+  await expect(top.locator('.hs-name')).toHaveText('clusters');
   await expect(top).toContainText('150 kills');
   await expect(top.getByTestId('hist-row-score')).toHaveText(String(c1.run.score));
   await top.click();
   const detail = page.getByTestId('hist-detail');
   await expect(detail.getByTestId('result-hitmap').getByTestId('hitmap-hit')).toHaveCount(150);
-  await expect(detail.getByTestId('graph-label')).toHaveText('Score');
+  await expect(detail.getByTestId('graph-label')).toHaveText('score');
   await expect(detail.getByTestId('result-stat-time')).toHaveText(`${(Math.floor(c1.run.endedAtMs! / 10) / 100).toFixed(2)} s`);
   await expect(detail.getByTestId('result-stat-hits')).toHaveText('150');
   await noSentences(page, 'history');
@@ -352,11 +352,11 @@ test('a run played in test mode appears at the top of history', async ({ page })
 
   await openHistory(page);
   await expect(page.getByTestId('hist-runs')).toHaveText('1');
-  await expect(tab(page, 'Gridshot')).toHaveAttribute('aria-selected', 'true');
+  await expect(tab(page, 'gridshot')).toHaveAttribute('aria-selected', 'true');
   await expect(option(page, '1.5')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('hist-best')).toHaveText('300');
   const top = rows(page).first();
-  await expect(top.locator('.hs-name')).toHaveText('Gridshot');
+  await expect(top.locator('.hs-name')).toHaveText('gridshot');
   await expect(top).toContainText('1.5 s');
   await expect(top.getByTestId('hist-row-score')).toHaveText('300');
   await expect(top.getByTestId('hist-pb')).toHaveCount(1);
@@ -389,7 +389,7 @@ test.describe('share in history', () => {
     await detail.getByTestId('result-share').click();
     const url = new URL((await page.getByTestId('share-x').getAttribute('href'))!);
     expect(url.searchParams.get('url')).toBe(`http://localhost:3100/run/${ME}/${run.id}`);
-    expect(url.searchParams.get('text')!.startsWith('I got ')).toBe(true);
+    expect(url.searchParams.get('text')!.startsWith('i got ')).toBe(true);
     await noSentences(page, 'history');
   });
 

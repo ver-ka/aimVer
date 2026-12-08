@@ -41,7 +41,7 @@ function StepNumbers({ row }: { row: StepRow }) {
   return (
     <div className="rv-nums pr-stepnums">
       <div className="rv-big">
-        <span className="rv-label">{row.drill === 'tracking' ? 'On target' : 'Score'}</span>
+        <span className="rv-label">{row.drill === 'tracking' ? 'on target' : 'score'}</span>
         <b data-testid="step-score">
           {figure}
           {unit && <span className="rv-unit">{unit}</span>}
@@ -49,12 +49,12 @@ function StepNumbers({ row }: { row: StepRow }) {
       </div>
       {row.drill !== 'tracking' && (
         <div className="rv-big rv-acc">
-          <span className="rv-label">Accuracy</span>
+          <span className="rv-label">accuracy</span>
           <b data-testid="step-accuracy">{`${(row.accuracy * 100).toFixed(1)}%`}</b>
         </div>
       )}
       <div className="rv-big rv-acc">
-        <span className="rv-label">Rating</span>
+        <span className="rv-label">rating</span>
         <b data-testid="step-rating">{formatRating(row.rating)}</b>
       </div>
     </div>
@@ -103,7 +103,7 @@ export function PlaylistResult(props: {
       <div className="pr-top">
         <div className="rv-nums">
           <div className="rv-big">
-            <span className="rv-label">Total</span>
+            <span className="rv-label">total</span>
             <CountUp value={props.total} format={formatRating} newBest={props.newBest} testId="result-total" />
           </div>
           <BestLine

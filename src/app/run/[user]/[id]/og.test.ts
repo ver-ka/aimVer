@@ -17,7 +17,7 @@ describe('runOgModel', () => {
       accuracy: '93.4%',
       handle: 'demo',
       rank: '#12',
-      top: 'Top 3%',
+      top: 'top 3%',
     });
   });
 

@@ -90,22 +90,22 @@ export function exportFileName(handle: string, now: Date): string {
 /** Every error the account's screens can show. */
 export type AccountError = 'invalid' | 'taken' | 'cooldown' | 'too_large' | 'too_fast' | 'offline' | 'failed';
 
-/** What each error reads as: a short label in sentence case. */
+/** What each error reads as: a short lowercase label. */
 export const ERROR_TEXT: Readonly<Record<AccountError, string>> = {
-  invalid: 'Invalid',
-  taken: 'Taken',
-  cooldown: 'Too soon',
-  too_large: 'Too large',
-  too_fast: 'Too fast',
-  offline: 'Offline',
-  failed: 'Failed',
+  invalid: 'invalid',
+  taken: 'taken',
+  cooldown: 'too soon',
+  too_large: 'too large',
+  too_fast: 'too fast',
+  offline: 'offline',
+  failed: 'failed',
 };
 
-/** A banner's name as the picker shows it: `Grid`, `Top 10`, `#1 Gridshot`, `Custom`. */
+/** A banner's name as the picker shows it: `grid`, `top 10`, `#1 gridshot`, `custom`. */
 export function bannerName(id: BannerId): string {
-  if (id === CUSTOM_BANNER) return 'Custom';
+  if (id === CUSTOM_BANNER) return 'custom';
   const u = bannerDef(id).unlock;
-  if (u?.kind === 'top10') return 'Top 10';
+  if (u?.kind === 'top10') return 'top 10';
   if (u?.kind === 'first' && u.drill !== undefined) return `#1 ${drillName(u.drill)}`;
-  return id.charAt(0).toUpperCase() + id.slice(1);
+  return id;
 }

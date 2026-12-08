@@ -244,7 +244,7 @@ function Body({ view, seasons, ownId, retry, retryPart }: { view: View; seasons:
       return (
         <>
           <span className="sr-only" role="status">
-            Loading
+            loading
           </span>
           <div className="pf-skel pf-skel-head" aria-hidden="true" />
           <div className="pf-skel pf-skel-bests" aria-hidden="true" />
@@ -256,10 +256,10 @@ function Body({ view, seasons, ownId, retry, retryPart }: { view: View; seasons:
     case 'missing':
       return (
         <div className="pf-lost" role="alert">
-          <h1 className="state">Not found</h1>
+          <h1 className="state">not found</h1>
           <nav className="pf-links">
-            <ButtonLink href="/leaderboards">Leaderboard</ButtonLink>
-            <ButtonLink href="/">Home</ButtonLink>
+            <ButtonLink href="/leaderboards">leaderboard</ButtonLink>
+            <ButtonLink href="/">home</ButtonLink>
           </nav>
         </div>
       );
@@ -267,7 +267,7 @@ function Body({ view, seasons, ownId, retry, retryPart }: { view: View; seasons:
       return (
         <div className="pf-err" role="alert">
           <h1 className="state">{ERROR_TEXT[view.error]}</h1>
-          <Button onClick={retry}>Retry</Button>
+          <Button onClick={retry}>retry</Button>
         </div>
       );
     case 'ok':

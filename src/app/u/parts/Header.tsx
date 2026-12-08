@@ -27,7 +27,7 @@ function Num({ label, value, testId }: { label: string; value: string; testId: s
 /**
  * The profile's head: a hero of fixed height holding avatar, handle, flag and joined date, the three
  * numbers (runs, time played, drills played) and, when ranked, the best all-time placement large
- * beside them; on one's own profile `Copy link` and `Edit`. A banner the profile shows is drawn
+ * beside them; on one's own profile `copy link` and `edit`. A banner the profile shows is drawn
  * behind the hero under a scrim, the handle and the numbers each on a panel of the card's colour:
  * a drawn one, or the player's own image (`customUrl`, built by Backend.bannerUrl from the player's
  * id and a known extension), cropped to fill (object-fit: cover) and decorative (alt="").
@@ -73,13 +73,13 @@ export function Header({
             </div>
             <div className="pf-meta">
               <span data-testid="profile-joined">
-                Joined <span className="pf-fig">{utcDay(p.createdAt)}</span>
+                joined <span className="pf-fig">{utcDay(p.createdAt)}</span>
               </span>
               {own && (
                 <>
-                  <CopyButton label="Copy link" icon={<CopyIcon size={14} />} text={() => `${location.origin}/u/${p.handle}`} className="btn pf-act" />
+                  <CopyButton label="copy link" icon={<CopyIcon size={14} />} text={() => `${location.origin}/u/${p.handle}`} className="btn pf-act" />
                   <ButtonLink href="/account" className="pf-act" icon={<EditIcon size={14} />}>
-                    Edit
+                    edit
                   </ButtonLink>
                 </>
               )}
@@ -87,9 +87,9 @@ export function Header({
           </div>
         </div>
         <div className="pf-nums" data-testid="profile-numbers">
-          <Num label="Runs" value={String(page.runs)} testId="profile-runs" />
-          <Num label="Time" value={playedLabel(page.playedMs)} testId="profile-time" />
-          <Num label="Drills" value={String(page.drills)} testId="profile-drills" />
+          <Num label="runs" value={String(page.runs)} testId="profile-runs" />
+          <Num label="time" value={playedLabel(page.playedMs)} testId="profile-time" />
+          <Num label="drills" value={String(page.drills)} testId="profile-drills" />
           {/* The head's one large number: the best placement, its board as the label above it. */}
           {placement && (
             <div className="pf-place" data-testid="profile-placement">

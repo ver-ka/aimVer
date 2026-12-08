@@ -56,7 +56,7 @@ function Plot({ m, w, h, clipId }: { m: ReturnType<typeof graphModel>; w: number
   const crisp = (v: number) => Math.round(v) + 0.5;
   const lastX = m.xTicks[m.xTicks.length - 1];
   return (
-    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img" aria-label="Run graph" className="rv-svg">
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img" aria-label="run graph" className="rv-svg">
       <defs>
         <clipPath id={clipId}>
           <rect className="rv-reveal" x={0} y={0} width={w} height={h} />

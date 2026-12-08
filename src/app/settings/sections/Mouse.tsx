@@ -29,8 +29,8 @@ export function MouseSection({ s }: { s: Settings }) {
   };
   return (
     <div className="panel" data-testid="mouse-panel">
-      <Setting id="mice" name="Your mice" className="wide">
-        <div className="mouse-cards" role="radiogroup" aria-label="Mouse" aria-describedby={hintId('mice')}>
+      <Setting id="mice" name="your mice" className="wide">
+        <div className="mouse-cards" role="radiogroup" aria-label="mouse" aria-describedby={hintId('mice')}>
           {s.mice.map((m, i) => {
             const on = m.id === s.activeMouseId;
             return (
@@ -46,7 +46,7 @@ export function MouseSection({ s }: { s: Settings }) {
                   type="button"
                   role="radio"
                   aria-checked={on}
-                  aria-label="Select"
+                  aria-label="select"
                   className="opt-radio"
                   data-testid={`select-${m.id}`}
                   tabIndex={on ? 0 : -1}
@@ -70,7 +70,7 @@ export function MouseSection({ s }: { s: Settings }) {
                   dpi
                 </span>
                 <IconButton
-                  label="Remove"
+                  label="remove"
                   icon={<DeleteIcon size={14} />}
                   disabled={s.mice.length <= 1}
                   data-testid={`remove-${m.id}`}
@@ -81,10 +81,10 @@ export function MouseSection({ s }: { s: Settings }) {
           })}
         </div>
       </Setting>
-      <Setting id="newMouse" name="Add a mouse" className="wide">
+      <Setting id="newMouse" name="add a mouse" className="wide">
         <div className="mouse-add">
-          <input type="text" aria-label="New name" aria-describedby={hintId('newMouse')} data-testid="new-name" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
-          <input type="text" aria-label="New dpi" aria-describedby={hintId('newMouse')} data-testid="new-dpi" placeholder="dpi" inputMode="numeric" value={dpi} onChange={(e) => setDpiText(e.target.value)} />
+          <input type="text" aria-label="new name" aria-describedby={hintId('newMouse')} data-testid="new-name" placeholder="name" value={name} onChange={(e) => setName(e.target.value)} />
+          <input type="text" aria-label="new dpi" aria-describedby={hintId('newMouse')} data-testid="new-dpi" placeholder="dpi" inputMode="numeric" value={dpi} onChange={(e) => setDpiText(e.target.value)} />
           <Button
             data-testid="add"
             disabled={newDpi === null}
@@ -95,7 +95,7 @@ export function MouseSection({ s }: { s: Settings }) {
               setDpiText('');
             }}
           >
-            Add
+            add
           </Button>
         </div>
       </Setting>
@@ -128,14 +128,14 @@ function NameField({ id, name }: { id: string; name: string }) {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  // A stored name of exactly `mouse` (the old default) shows as `Mouse`; it is saved only when edited.
+  // A stored name of exactly `Mouse` (the sentence-case default) shows as `mouse`; it is saved only when edited.
   const shown = mouseLabel(name);
   return (
     <textarea
       ref={ref}
       rows={1}
       className="mouse-name"
-      aria-label="Name"
+      aria-label="name"
       data-player
       data-testid={`name-${id}`}
       defaultValue={shown}
@@ -149,7 +149,7 @@ function NameField({ id, name }: { id: string; name: string }) {
       }}
       onBlur={(e) => {
         if (e.target.value !== shown) updateSettings((cur) => renameMouse(cur, id, e.target.value));
-        e.target.value = e.target.value.trim() || 'Mouse';
+        e.target.value = e.target.value.trim() || 'mouse';
         fitHeight(e.target);
       }}
     />

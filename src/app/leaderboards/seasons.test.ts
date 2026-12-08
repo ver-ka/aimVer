@@ -15,8 +15,8 @@ describe('seasonsView', () => {
   it('newest month first, labelled', () => {
     const view = seasonsView([row('2026-12', GRID30, 1), row('2027-01', GRID30, 1), row('2026-12', GRID30, 2)]);
     expect(view.map((s) => [s.month, s.label])).toEqual([
-      ['2027-01', 'Jan 2027'],
-      ['2026-12', 'Dec 2026'],
+      ['2027-01', 'jan 2027'],
+      ['2026-12', 'dec 2026'],
     ]);
   });
 
@@ -25,7 +25,7 @@ describe('seasonsView', () => {
     const view = seasonsView([row('2026-12', FLICKS15, 1), row('2026-12', GRID30, 2, 'second'), row('2026-12', GRID30, 1, 'first')]);
     expect(view).toHaveLength(1);
     const labels = view[0].boards.map((b) => b.label);
-    expect(labels).toEqual(['Gridshot 30 s', 'Flicks 15 s']);
+    expect(labels).toEqual(['gridshot 30 s', 'flicks 15 s']);
     expect(BOARDS.findIndex((b) => b.drill === 'gridshot' && b.durationMs === 30000)).toBeLessThan(BOARDS.findIndex((b) => b.drill === 'flicks' && b.durationMs === 15000));
     expect(view[0].boards[0].places.map((p) => [p.rank, p.handle])).toEqual([
       [1, 'first'],

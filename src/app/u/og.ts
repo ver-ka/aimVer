@@ -25,7 +25,7 @@ export interface OgModel {
   banner: ArtBannerId | null;
 }
 
-/** The four best-ranked boards, lowest rank first (equal ranks in the order given); label `Gridshot 30 s`, figure by formatScore, rank `#12`. */
+/** The four best-ranked boards, lowest rank first (equal ranks in the order given); label `gridshot 30 s`, figure by formatScore, rank `#12`. */
 export function ogModel(d: OgData): OgModel {
   const cells = [...d.bests]
     .sort((a, b) => a.rank - b.rank)
@@ -40,12 +40,12 @@ export function ogModel(d: OgData): OgModel {
   };
 }
 
-const NOT_FOUND: Metadata = { title: 'Not found · aimVer' };
+const NOT_FOUND: Metadata = { title: 'not found · aimVer' };
 /** A read failed: no claim either way about the player, and no share tags. */
 const UNKNOWN: Metadata = { title: 'aimVer' };
 
 /**
- * The tags of /u/<raw>: a shown player's title, Open Graph and Twitter card; `Not found · aimVer` for
+ * The tags of /u/<raw>: a shown player's title, Open Graph and Twitter card; `not found · aimVer` for
  * a malformed handle or no such player (never echoing the input); plain `aimVer` when the read fails.
  */
 export async function profileMetadata(raw: string, load: (handle: string) => Promise<OgData | null>): Promise<Metadata> {

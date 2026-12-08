@@ -10,24 +10,24 @@ import { runLabel } from '../play/result/stats';
 // `/leaderboards/<drill>/<length>?period=week&page=2`, all time and page 1 left out.
 
 /** Each period as its switch reads. */
-export const PERIOD_NAME: Readonly<Record<Period, string>> = { all: 'All time', month: 'This month', week: 'This week', today: 'Today' };
+export const PERIOD_NAME: Readonly<Record<Period, string>> = { all: 'all time', month: 'this month', week: 'this week', today: 'today' };
 
 /** A failed read's word, where it stands alone beside its retry. */
-export const ERROR_TEXT: Readonly<Record<'offline' | 'failed', string>> = { offline: 'Offline', failed: 'Failed' };
+export const ERROR_TEXT: Readonly<Record<'offline' | 'failed', string>> = { offline: 'offline', failed: 'failed' };
 
-/** A board as shown: `Gridshot 30 s`, `Clusters 150 kills`. */
+/** A board as shown: `gridshot 30 s`, `clusters 150 kills`. */
 export function boardName(b: Board): string {
   return `${drillName(b.drill)} ${runLabel(b.drill, b.durationMs)}`;
 }
 
-const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTH_NAMES = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
-/** A short month's name, `Jan`, for its number from 1. */
+/** A short month's name, `jan`, for its number from 1. */
 export function monthName(m: number): string {
   return MONTH_NAMES[m - 1];
 }
 
-/** A season as shown: `Dec 2026` for `2026-12`. */
+/** A season as shown: `dec 2026` for `2026-12`. */
 export function seasonName(month: string): string {
   const [y, m] = month.split('-').map(Number);
   return `${monthName(m)} ${y}`;

@@ -143,31 +143,31 @@ describe('exportFileName', () => {
 });
 
 describe('the words the account shows', () => {
-  it('errors are sentence case', () => {
-    expect(ERROR_TEXT).toEqual({ invalid: 'Invalid', taken: 'Taken', cooldown: 'Too soon', too_large: 'Too large', too_fast: 'Too fast', offline: 'Offline', failed: 'Failed' });
+  it('errors are lowercase', () => {
+    expect(ERROR_TEXT).toEqual({ invalid: 'invalid', taken: 'taken', cooldown: 'too soon', too_large: 'too large', too_fast: 'too fast', offline: 'offline', failed: 'failed' });
   });
 
-  it('banner names: a capital first, drill names as names', () => {
+  it('banner names: lowercase, drill names as names', () => {
     expect(BANNERS.map((b) => bannerName(b.id))).toEqual([
-      'Grid',
-      'Flick',
-      'Scope',
-      'Trace',
-      'Swarm',
-      'Dusk',
-      'Contour',
-      'Pulse',
-      'Mosaic',
-      'Aurora',
-      'Podium',
-      'Top 10',
-      '#1 Gridshot',
-      '#1 Flicks',
-      '#1 Precision',
-      '#1 Tracking',
-      '#1 Clusters',
+      'grid',
+      'flick',
+      'scope',
+      'trace',
+      'swarm',
+      'dusk',
+      'contour',
+      'pulse',
+      'mosaic',
+      'aurora',
+      'podium',
+      'top 10',
+      '#1 gridshot',
+      '#1 flicks',
+      '#1 precision',
+      '#1 tracking',
+      '#1 clusters',
     ]);
-    expect(bannerName(CUSTOM_BANNER)).toBe('Custom');
+    expect(bannerName(CUSTOM_BANNER)).toBe('custom');
   });
 
   it('every one passes the case rule and starts as a label should', () => {

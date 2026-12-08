@@ -89,14 +89,14 @@ describe('heatmapMonths', () => {
   it('labels a column whose Monday opens a new month, not one too close to the next', () => {
     const months = heatmapMonths(heatmapCells([], FRIDAY));
     // 2025-12-01 is a Monday: december opens the first column; the last column's Monday is 2026-11-30.
-    expect(months[0]).toEqual({ col: 0, label: 'Dec' });
-    expect(months.map((m) => m.label)).toEqual(['Dec', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov']);
+    expect(months[0]).toEqual({ col: 0, label: 'dec' });
+    expect(months.map((m) => m.label)).toEqual(['dec', 'jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov']);
     // The first Monday of january 2026 is the 5th: column 5.
-    expect(months[1]).toEqual({ col: 5, label: 'Jan' });
+    expect(months[1]).toEqual({ col: 5, label: 'jan' });
     // Starting mid-month, the first label is left out when the next comes within 3 columns.
     const late = heatmapMonths(heatmapCells([], new Date('2026-12-24T00:00:00.000Z')));
     // Its first Monday is 2025-12-22 and january's first is the 5th, two columns on: december goes.
-    expect(late[0]).toEqual({ col: 2, label: 'Jan' });
+    expect(late[0]).toEqual({ col: 2, label: 'jan' });
   });
 });
 
@@ -120,28 +120,29 @@ describe('bestsGrid', () => {
 });
 
 describe('setupRows', () => {
-  it('lists mouse, dpi, cm/360 and the finder without a game, each row keyed, its label in sentence case', () => {
+  it('lists mouse, dpi, cm/360 and the finder without a game, each row keyed, its label lowercase', () => {
     expect(setupRows({ mouse: 'viper', dpi: 1600, cm360: 34, gameId: null }, { state: 'found', cm360: 34.04 })).toEqual([
-      { key: 'mouse', label: 'Mouse', value: 'viper' },
+      { key: 'mouse', label: 'mouse', value: 'viper' },
       { key: 'dpi', label: 'dpi', value: '1600' },
       { key: 'cm/360', label: 'cm/360', value: '34.0' },
-      { key: 'finder', label: 'Finder', value: '34.0 best found' },
+      { key: 'finder', label: 'finder', value: '34.0 best found' },
     ]);
   });
 
-  it('shows the player’s mouse name as typed, and the old default as Mouse', () => {
+  it('shows the player’s mouse name as typed, and the sentence-case default Mouse as mouse', () => {
     expect(setupRows({ mouse: 'Logitech G Pro X', dpi: 800, cm360: 34, gameId: null }, null)[0].value).toBe('Logitech G Pro X');
-    expect(setupRows({ mouse: 'mouse', dpi: 800, cm360: 34, gameId: null }, null)[0].value).toBe('Mouse');
+    expect(setupRows({ mouse: 'Mouse', dpi: 800, cm360: 34, gameId: null }, null)[0].value).toBe('mouse');
+    expect(setupRows({ mouse: 'mouse', dpi: 800, cm360: 34, gameId: null }, null)[0].value).toBe('mouse');
   });
 
   it('adds game and sens with a known game', () => {
     const valorant = getGame('valorant')!;
     expect(setupRows({ mouse: 'viper', dpi: 800, cm360: 34, gameId: 'valorant' }, null)).toEqual([
-      { key: 'mouse', label: 'Mouse', value: 'viper' },
+      { key: 'mouse', label: 'mouse', value: 'viper' },
       { key: 'dpi', label: 'dpi', value: '800' },
       { key: 'cm/360', label: 'cm/360', value: '34.0' },
-      { key: 'game', label: 'Game', value: 'Valorant' },
-      { key: 'sens', label: 'Sens', value: formatSens(sensFromCm360(valorant, 34, 800)) },
+      { key: 'game', label: 'game', value: 'Valorant' },
+      { key: 'sens', label: 'sens', value: formatSens(sensFromCm360(valorant, 34, 800)) },
     ]);
     expect(setupRows({ mouse: 'viper', dpi: 800, cm360: 34, gameId: 'nope' }, null).map((r) => r.key)).toEqual(['mouse', 'dpi', 'cm/360']);
   });
@@ -150,8 +151,8 @@ describe('setupRows', () => {
     const fortnite = getGame('fortnite')!;
     const rows = setupRows({ mouse: 'm', dpi: 800, cm360: 30, gameId: 'fortnite' }, null);
     expect(rows.find((r) => r.key === 'sens')!.value).toBe(`${formatSens(sensFromCm360(fortnite, 30, 800))}%`);
-    expect(setupRows(null, { state: 'flat', cm360: 34.04 })).toEqual([{ key: 'finder', label: 'Finder', value: 'No clear best' }]);
-    expect(setupRows(null, { state: 'edge', cm360: 51.25 })).toEqual([{ key: 'finder', label: 'Finder', value: 'Best outside the tested range' }]);
+    expect(setupRows(null, { state: 'flat', cm360: 34.04 })).toEqual([{ key: 'finder', label: 'finder', value: 'no clear best' }]);
+    expect(setupRows(null, { state: 'edge', cm360: 51.25 })).toEqual([{ key: 'finder', label: 'finder', value: 'best outside the tested range' }]);
     expect(setupRows(null, null)).toEqual([]);
   });
 });
@@ -191,14 +192,14 @@ describe('profileSeasons', () => {
 
   it('the player’s places newest season first, then in BOARDS order, as season, board and place', () => {
     const rows = [pod('2026-12', GRID60, 1), pod('2027-01', FLICKS15, 3), pod('2026-12', GRID30, 2, OTHER), pod('2026-12', GRID30, 2)];
-    expect(profileSeasons(rows, ME).map((l) => l.text)).toEqual(['Jan 2027 · Flicks 15 s · #3', 'Dec 2026 · Gridshot 30 s · #2', 'Dec 2026 · Gridshot 60 s · #1']);
+    expect(profileSeasons(rows, ME).map((l) => l.text)).toEqual(['jan 2027 · flicks 15 s · #3', 'dec 2026 · gridshot 30 s · #2', 'dec 2026 · gridshot 60 s · #1']);
     expect(profileSeasons(rows, ME).map((l) => l.rank)).toEqual([3, 2, 1]);
     expect(new Set(profileSeasons(rows, ME).map((l) => l.key)).size).toBe(3);
   });
 
   it('a player with #1 on gridshot 60 in Dec 2026 and #3 on flicks 15 in Jan 2027', () => {
     const rows = [pod('2026-12', GRID60, 1), pod('2027-01', FLICKS15, 3)];
-    expect(profileSeasons(rows, ME).map((l) => l.text)).toEqual(['Jan 2027 · Flicks 15 s · #3', 'Dec 2026 · Gridshot 60 s · #1']);
+    expect(profileSeasons(rows, ME).map((l) => l.text)).toEqual(['jan 2027 · flicks 15 s · #3', 'dec 2026 · gridshot 60 s · #1']);
   });
 
   it('other players’ rows are left out; none is []', () => {

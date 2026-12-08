@@ -31,7 +31,7 @@ function Body({ a }: { a: Account }) {
     case 'off':
       return (
         <div className="ac-card">
-          <h1 className="ac-title">Offline</h1>
+          <h1 className="ac-title">offline</h1>
         </div>
       );
     case 'out':
@@ -60,7 +60,7 @@ function Offline() {
   const [busy, setBusy] = useState(false);
   return (
     <div className="ac-card">
-      <h1 className="ac-title">Offline</h1>
+      <h1 className="ac-title">offline</h1>
       <Button
         kind="primary"
         disabled={busy}
@@ -69,7 +69,7 @@ function Offline() {
           void refreshAccount().finally(() => setBusy(false));
         }}
       >
-        Retry
+        retry
       </Button>
       <SignOut />
     </div>
@@ -89,7 +89,7 @@ function SignOut() {
         void signOut().finally(() => setBusy(false));
       }}
     >
-      Sign out
+      sign out
     </Button>
   );
 }

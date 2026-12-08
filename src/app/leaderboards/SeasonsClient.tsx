@@ -44,21 +44,21 @@ export function SeasonsClient(): ReactElement {
   return (
     <div className="ss">
       <div className="ss-top">
-        <h1 className="lb-title">Past seasons</h1>
+        <h1 className="lb-title">past seasons</h1>
         <nav className="lb-links">
-          <Link href="/leaderboards">Leaderboard</Link>
+          <Link href="/leaderboards">leaderboard</Link>
         </nav>
       </div>
       {res === null && <span className="lb-dim">{DASH}</span>}
       {res !== null && !res.ok && (
         <div className="lb-failed lb-panel" data-testid="seasons-failed">
           <span role="alert">{ERROR_TEXT[res.error]}</span>
-          <Button onClick={() => setTries((n) => n + 1)}>Retry</Button>
+          <Button onClick={() => setTries((n) => n + 1)}>retry</Button>
         </div>
       )}
       {res?.ok && seasons.length === 0 && (
         <div className="lb-empty lb-panel" data-testid="seasons-empty">
-          <span className="state-empty">No seasons</span>
+          <span className="state-empty">no seasons</span>
         </div>
       )}
       {seasons.map((s) => (

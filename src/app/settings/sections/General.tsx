@@ -9,8 +9,8 @@ import { hintId, Setting } from '../Setting';
 export function GeneralSection({ s }: { s: Settings }) {
   return (
     <div className="panel" data-testid="general-panel">
-      <Setting id="start" name="Start method">
-        <div className="seg" role="group" aria-label="Start method" aria-describedby={hintId('start')} data-testid="start">
+      <Setting id="start" name="start method">
+        <div className="seg" role="group" aria-label="start method" aria-describedby={hintId('start')} data-testid="start">
           {START_MODES.map((m) => (
             <button
               key={m}

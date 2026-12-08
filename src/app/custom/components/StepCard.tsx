@@ -9,30 +9,30 @@ import { NumberField } from '../../settings/NumberField';
 import { parseBounded } from '../../settings/logic';
 import { clustersFieldMax, modifierOnValue } from '../logic';
 
-/** Plain labels in sentence case, one per parameter key. */
+/** Plain lowercase labels, one per parameter key. */
 const LABELS: Record<string, string> = {
-  cols: 'Columns',
-  rows: 'Rows',
-  spacingX: 'Spacing x',
-  spacingY: 'Spacing y',
-  radius: 'Radius',
-  distance: 'Distance',
-  live: 'Live targets',
-  minDeg: 'Min angle',
-  maxDeg: 'Max angle',
-  maxPitchDeg: 'Max pitch',
-  spreadYawDeg: 'Spread x',
-  spreadPitchDeg: 'Spread y',
-  minSepDeg: 'Min gap',
-  speedDegPerSec: 'Speed',
-  rangeYawDeg: 'Range x',
-  rangePitchDeg: 'Range y',
-  minHoldMs: 'Min hold',
-  maxHoldMs: 'Max hold',
-  total: 'Kills',
-  radius1: 'Wave 1 radius',
-  radius2: 'Wave 2 radius',
-  radius3: 'Wave 3 radius',
+  cols: 'columns',
+  rows: 'rows',
+  spacingX: 'spacing x',
+  spacingY: 'spacing y',
+  radius: 'radius',
+  distance: 'distance',
+  live: 'live targets',
+  minDeg: 'min angle',
+  maxDeg: 'max angle',
+  maxPitchDeg: 'max pitch',
+  spreadYawDeg: 'spread x',
+  spreadPitchDeg: 'spread y',
+  minSepDeg: 'min gap',
+  speedDegPerSec: 'speed',
+  rangeYawDeg: 'range x',
+  rangePitchDeg: 'range y',
+  minHoldMs: 'min hold',
+  maxHoldMs: 'max hold',
+  total: 'kills',
+  radius1: 'wave 1 radius',
+  radius2: 'wave 2 radius',
+  radius3: 'wave 3 radius',
 };
 
 const fmt = (n: number): string => String(Number(n.toFixed(3)));
@@ -77,14 +77,14 @@ export function StepCard({ step, index, last, actions }: { step: Step; index: nu
     <li className="step" data-testid="step">
       <div className="step-head">
         <span className="pos" data-testid="step-pos">{index + 1}</span>
-        <select aria-label="Drill" data-testid={`${id}-drill`} value={step.drill} onChange={(e) => actions.setDrill(e.target.value as DrillId)}>
+        <select aria-label="drill" data-testid={`${id}-drill`} value={step.drill} onChange={(e) => actions.setDrill(e.target.value as DrillId)}>
           {DRILL_IDS.map((d) => (
             <option key={d} value={d}>{drillName(d)}</option>
           ))}
         </select>
         {/* Clusters plays to its kill count: its length is its cap, shown but fixed. */}
         <NumberField
-          label="Seconds"
+          label="seconds"
           testId={`${id}-seconds`}
           value={step.durationMs / 1000}
           format={fmt}
@@ -95,9 +95,9 @@ export function StepCard({ step, index, last, actions }: { step: Step; index: nu
           onCommit={actions.setSeconds}
           disabled={step.drill === 'clusters'}
         />
-        <Button disabled={index === 0} onClick={actions.up}>Up</Button>
-        <Button disabled={last} onClick={actions.down}>Down</Button>
-        <IconButton label="Remove step" icon={<DeleteIcon />} onClick={actions.remove} />
+        <Button disabled={index === 0} onClick={actions.up}>up</Button>
+        <Button disabled={last} onClick={actions.down}>down</Button>
+        <IconButton label="remove step" icon={<DeleteIcon />} onClick={actions.remove} />
       </div>
       <div className="params">
         {Object.keys(bounds).map((key) => (
@@ -111,7 +111,7 @@ export function StepCard({ step, index, last, actions }: { step: Step; index: nu
               onCommit={(n) => actions.setParam(key, n)}
               {...(step.drill === 'clusters' ? { min: bounds[key].min, max: clustersFieldMax(step.params as ClustersParams, key as keyof ClustersParams) } : {})}
             />
-            <Button aria-label={`Reset ${LABELS[key].toLowerCase()}`} data-testid={`${id}-${key}-reset`} onClick={() => actions.resetParam(key)}>Reset</Button>
+            <Button aria-label={`reset ${LABELS[key].toLowerCase()}`} data-testid={`${id}-${key}-reset`} onClick={() => actions.resetParam(key)}>reset</Button>
           </div>
         ))}
       </div>
@@ -119,13 +119,13 @@ export function StepCard({ step, index, last, actions }: { step: Step; index: nu
         <div className="mods">
           <div className="mod">
             {/* Shrinking needs a lifetime: while shrink is on, lifetime stays on (the simulation would switch it back on at its default). */}
-            <Toggle label="Lifetime" testId={`${id}-lifetime-on`} on={m.lifetimeMs !== null} disabled={m.shrinkTo !== null} onChange={(on) => actions.setModifier({ lifetimeMs: on ? modifierOnValue('lifetimeMs') : null })} />
-            <NumberField ariaLabel="Lifetime ms" testId={`${id}-lifetime`} value={m.lifetimeMs} format={fmt} parse={(v) => parseBounded(v, L.min, L.max)} onCommit={(n) => actions.setModifier({ lifetimeMs: n })} />
+            <Toggle label="lifetime" testId={`${id}-lifetime-on`} on={m.lifetimeMs !== null} disabled={m.shrinkTo !== null} onChange={(on) => actions.setModifier({ lifetimeMs: on ? modifierOnValue('lifetimeMs') : null })} />
+            <NumberField ariaLabel="lifetime ms" testId={`${id}-lifetime`} value={m.lifetimeMs} format={fmt} parse={(v) => parseBounded(v, L.min, L.max)} onCommit={(n) => actions.setModifier({ lifetimeMs: n })} />
           </div>
           <div className="mod">
-            <Toggle label="Shrink" testId={`${id}-shrink-on`} on={m.shrinkTo !== null} onChange={(on) => actions.setModifier({ shrinkTo: on ? modifierOnValue('shrinkTo') : null })} />
+            <Toggle label="shrink" testId={`${id}-shrink-on`} on={m.shrinkTo !== null} onChange={(on) => actions.setModifier({ shrinkTo: on ? modifierOnValue('shrinkTo') : null })} />
             <NumberField
-              ariaLabel="Shrink percent"
+              ariaLabel="shrink percent"
               testId={`${id}-shrink`}
               value={m.shrinkTo === null ? null : pct(m.shrinkTo)}
               format={fmt}
@@ -134,11 +134,11 @@ export function StepCard({ step, index, last, actions }: { step: Step; index: nu
             />
           </div>
           <div className="mod">
-            <Toggle label="Moving" testId={`${id}-moving-on`} on={m.moveDegPerSec !== null} onChange={(on) => actions.setModifier({ moveDegPerSec: on ? modifierOnValue('moveDegPerSec') : null })} />
-            <NumberField ariaLabel="Moving speed" testId={`${id}-moving`} value={m.moveDegPerSec} format={fmt} parse={(v) => parseBounded(v, V.min, V.max)} onCommit={(n) => actions.setModifier({ moveDegPerSec: n })} />
+            <Toggle label="moving" testId={`${id}-moving-on`} on={m.moveDegPerSec !== null} onChange={(on) => actions.setModifier({ moveDegPerSec: on ? modifierOnValue('moveDegPerSec') : null })} />
+            <NumberField ariaLabel="moving speed" testId={`${id}-moving`} value={m.moveDegPerSec} format={fmt} parse={(v) => parseBounded(v, V.min, V.max)} onCommit={(n) => actions.setModifier({ moveDegPerSec: n })} />
           </div>
           <div className="mod">
-            <Toggle label="Sudden death" testId={`${id}-sudden-on`} on={m.suddenDeath} onChange={(on) => actions.setModifier({ suddenDeath: on })} />
+            <Toggle label="sudden death" testId={`${id}-sudden-on`} on={m.suddenDeath} onChange={(on) => actions.setModifier({ suddenDeath: on })} />
           </div>
         </div>
       )}

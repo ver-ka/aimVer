@@ -42,7 +42,7 @@ type View = { state: 'loading' } | { state: 'missing' } | { state: 'error'; erro
 type LogView = { state: 'loading' } | { state: 'none' } | { state: 'ok'; analysis: RunAnalysis } | { state: 'error'; error: 'offline' | 'failed' };
 
 /** The two ways a read fails, as shown. */
-const ERROR_TEXT = { offline: 'Offline', failed: 'Failed' } as const;
+const ERROR_TEXT = { offline: 'offline', failed: 'failed' } as const;
 
 const FAILED = { ok: false, error: 'failed' } as const;
 
@@ -113,10 +113,10 @@ function Body({ view, retry }: { view: View; retry: () => void }): ReactElement 
     case 'missing':
       return (
         <div className="rn-lost" role="alert">
-          <h1 className="state">Not found</h1>
+          <h1 className="state">not found</h1>
           <nav className="rn-links">
-            <ButtonLink href="/leaderboards">Leaderboard</ButtonLink>
-            <ButtonLink href="/">Home</ButtonLink>
+            <ButtonLink href="/leaderboards">leaderboard</ButtonLink>
+            <ButtonLink href="/">home</ButtonLink>
           </nav>
         </div>
       );
@@ -124,7 +124,7 @@ function Body({ view, retry }: { view: View; retry: () => void }): ReactElement 
       return (
         <div className="rn-lost" role="alert">
           <h1 className="state">{ERROR_TEXT[view.error]}</h1>
-          <Button onClick={retry}>Retry</Button>
+          <Button onClick={retry}>retry</Button>
         </div>
       );
     case 'ok':
@@ -176,7 +176,7 @@ function RunView({ shown }: { shown: Shown }): ReactElement {
               setTries((n) => n + 1);
             }}
           >
-            Retry
+            retry
           </Button>
         )}
       </span>
@@ -187,7 +187,7 @@ function RunView({ shown }: { shown: Shown }): ReactElement {
     <RunResultPanel
       heading={drillName(s.drill)}
       note={length}
-      back={{ href: boardHref({ drill: s.drill, durationMs: s.durationMs }, 'all'), label: 'Board', name: `Board ${drillName(s.drill)} ${length}` }}
+      back={{ href: boardHref({ drill: s.drill, durationMs: s.durationMs }, 'all'), label: 'board', name: `board ${drillName(s.drill)} ${length}` }}
       aside={
         <span className="rn-who" data-testid="run-player">
           <Avatar handle={run.handle} url={shown.avatarUrl} size={24} />

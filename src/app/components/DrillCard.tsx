@@ -43,7 +43,7 @@ export function DrillCard({ drill, best, rank, durationMs, still }: { drill: Dri
       </div>
       <div className="u">{scoreUnit(drill)}</div>
       <ButtonLink className="go" href={`/play/${drill}`} icon={<PlayIcon />}>
-        Play
+        play
       </ButtonLink>
     </div>
   );

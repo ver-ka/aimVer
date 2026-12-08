@@ -35,7 +35,7 @@ export function DisplayPreview({ display, crosshair, describedBy }: { display: D
   }, [crosshair]);
 
   return (
-    <div ref={box} className="dpreview" role="img" aria-label="Preview" aria-describedby={describedBy} data-testid="display-preview">
+    <div ref={box} className="dpreview" role="img" aria-label="preview" aria-describedby={describedBy} data-testid="display-preview">
       {/* Keyed on anti-aliasing, which a context cannot change: a change remakes the canvas and its arena. */}
       <PreviewArena key={antialias ? 'msaa' : 'no-msaa'} box={box} antialias={antialias} renderScale={renderScale} display={display} />
       <div ref={hair} className="dpreview-hair" />

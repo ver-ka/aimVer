@@ -65,12 +65,12 @@ export function CountUp(props: { value: number; format: (v: number) => string; u
   );
 }
 
-/** `Best` or `New best`, the best (test id `result-best`) and the signed difference (`result-diff`). */
+/** `best` or `new best`, the best (test id `result-best`) and the signed difference (`result-diff`). */
 export function BestLine(props: { best: string; newBest: boolean; diff: { text: string; sign: 1 | -1 | 0 } | null }) {
   const { diff } = props;
   return (
     <div className="rv-best">
-      <span className={props.newBest ? 'rv-label rv-pblabel' : 'rv-label'}>{props.newBest ? 'New best' : 'Best'}</span>
+      <span className={props.newBest ? 'rv-label rv-pblabel' : 'rv-label'}>{props.newBest ? 'new best' : 'best'}</span>
       <span className="rv-bestrow">
         <b data-testid="result-best">{props.best}</b>
         {diff && (
@@ -110,12 +110,12 @@ export function ResultNumbers(props: ResultNumbersProps) {
   return (
     <div className="rv-nums">
       <div className="rv-big">
-        <span className="rv-label">{drill === 'tracking' ? 'On target' : 'Score'}</span>
+        <span className="rv-label">{drill === 'tracking' ? 'on target' : 'score'}</span>
         <CountUp value={props.score} format={FIGURE[drill]} unit={unit} newBest={props.newBest} testId="result-score" />
       </div>
       {drill !== 'tracking' && (
         <div className="rv-big rv-acc">
-          <span className="rv-label">Accuracy</span>
+          <span className="rv-label">accuracy</span>
           <b data-testid="result-accuracy">{`${(props.accuracy * 100).toFixed(1)}%`}</b>
         </div>
       )}
@@ -124,7 +124,7 @@ export function ResultNumbers(props: ResultNumbersProps) {
       )}
       {props.board && (
         <div className="rv-best">
-          <span className="rv-label">Board</span>
+          <span className="rv-label">board</span>
           <b data-testid="result-board" className={podium(props.board)}>
             {boardText(props.board)}
           </b>
@@ -195,7 +195,7 @@ export function RunDetail(props: { analysis: RunAnalysis | null; numbers: ReactN
 /**
  * The result view's frame: heading and a dim note (length), with `aside` beside them; the page's
  * content; then Restart, the one primary button (only with `onRestart`), and a link home, or to `back` when given (`name`,
- * when given, is its accessible name: `Board Gridshot 30 s`).
+ * when given, is its accessible name: `board gridshot 30 s`).
  */
 export function RunResultPanel(props: {
   heading: string;
@@ -207,7 +207,7 @@ export function RunResultPanel(props: {
   back?: { href: string; label: string; name?: string };
   children: ReactNode;
 }) {
-  const back = props.back ?? { href: '/', label: 'Home' };
+  const back = props.back ?? { href: '/', label: 'home' };
   return (
     <div data-testid="result" className="rv">
       <div className="rv-wrap">
@@ -220,7 +220,7 @@ export function RunResultPanel(props: {
         <div className="rv-ctl">
           {props.onRestart && (
             <Button kind="primary" onClick={props.onRestart}>
-              Restart
+              restart
             </Button>
           )}
           <ButtonLink href={back.href} icon={<BackIcon size={16} />} aria-label={back.name}>
