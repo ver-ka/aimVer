@@ -109,3 +109,16 @@ Request bodies against Vercel's limit. Vercel's limits page says: "Vercel Functi
 | POST /api/account/delete | no body read | under |
 
 The ranked-run route is the closest to the limit: a maximal body of 4,259,840 bytes is under it either way. `next/image` is not used as a component anywhere (only type imports of `StaticImageData`), so the image-transformation quota does not apply.
+
+### Fix round 1 (after the review)
+
+The review approved the code and found two Important problems with deploying from this Mac, plus guide wording:
+
+- No `.vercelignore`: the Vercel CLI does not read `.gitignore`, so the upload would have been about 206 MB against Hobby's 100 MB CLI limit (`.next-probe/` 123 MB, `.superpowers/` 72 MB, more). Fixed: `.vercelignore` lists the local-only paths (`.next-probe`, `.superpowers`, `.claude`, `perf/results`, `test-results`, `playwright-report`, `blob-report`, `playwright`, `supabase/.temp`, `coverage`, `.data`, `dist`, `*.tsbuildinfo`, `AGENTS.md`, `.DS_Store`); `e2e`, `scripts`, `netlify` and `perf` stay because `tsconfig.json` includes `**/*.ts` and the build type-checks them. The upload is now 844 files, 7.17 MB. `src/vercelignore.test.ts` pins the entries.
+- `vercel link` asks "Pull development environment variables into .env.local?" (default yes), which could put `VERCEL=1` and a login token in `.env.local`. The guide now says to answer no, never to use `--yes`, and to delete any `VERCEL…` line.
+- Minor: the guide's cleanup check now describes a 200, 503 or 401 (no `unconfigured` log line exists); part 3's "Done when" lists the five variables; the deploy step says plainly that anyone with the address can open the site; the env step notes the harmless "Removed trailing newline" line and warns about screen sharing. The privacy test now renders the page and checks its paragraph follows `hostName()`; the needless module reset in `loadHost()` is gone.
+
+Setup done by the controller on 2026-12-07 at the owner's request: Vercel project `aimver-test-356ebr`, team `nexus` (Hobby), production address `https://aimver-test-356ebr.vercel.app`, folder linked (`.vercel/`, git-ignored), GitHub not connected, framework Next.js, Node 24.x, and five Production variables stored (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` and `NEXT_PUBLIC_SITE_URL` as config; `SUPABASE_SECRET_KEY` and `CRON_SECRET` as sensitive). Nothing is deployed.
+
+Two side effects of `vercel link --yes` were seen and undone: it appended a `VERCEL_OIDC_TOKEN` line (with a comment) to `.env.local`, and appended `.env*` to `.gitignore`. Both lines were removed.
+

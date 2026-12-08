@@ -7,7 +7,6 @@ async function load() {
 }
 
 async function loadHost() {
-  vi.resetModules();
   return (await import('./site')).hostName;
 }
 

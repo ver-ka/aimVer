@@ -1,0 +1,18 @@
+# The Vercel CLI does not read .gitignore and refuses an upload over 100 MB on Hobby. These are local-only
+# folders and files that `next build` does not need. (The CLI itself skips .git, node_modules, .next,
+# .vercel and .env.local.)
+.next-probe
+.superpowers
+.claude
+perf/results
+test-results
+playwright-report
+blob-report
+playwright
+supabase/.temp
+coverage
+.data
+dist
+*.tsbuildinfo
+AGENTS.md
+.DS_Store
