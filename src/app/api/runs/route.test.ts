@@ -70,6 +70,25 @@ describe('POST /api/runs', () => {
     expect(state.runs.map((r) => [r.summary.id, r.verified])).toEqual([[summary.id, true]]);
   });
 
+  it('answers with a Server-Timing header: guard, replay, write, log, rank and total', async () => {
+    const d = deps!;
+    const run = humanRun(runCfg('gridshot', 15000, 12), 12);
+    const ticket = await signTicket(d.key, { id: crypto.randomUUID(), uid: ME, drill: 'gridshot', durationMs: 15000, seed: 12, iat: d.now() });
+    state.skewMs += 15000;
+    const gz = await gzip(encodeLog(run.log)!);
+    const res = await post(form(JSON.stringify({ summary: summaryFor(run), ticket }), new Blob([gz as Uint8Array<ArrayBuffer>])));
+    expect(res.status).toBe(200);
+    const parts = (res.headers.get('server-timing') ?? '').split(', ');
+    expect(parts.map((p) => p.split(';')[0])).toEqual(['guard', 'replay', 'write', 'log', 'rank', 'total']);
+    for (const p of parts) expect(p).toMatch(/^[a-z]+;dur=\d+(\.\d)?$/);
+  });
+
+  it('a refusal before the guard still says its total', async () => {
+    const res = await post(form('{nope', new Blob([])));
+    expect(res.status).toBe(400);
+    expect(res.headers.get('server-timing')).toMatch(/^total;dur=\d+(\.\d)?$/);
+  });
+
   it('400 for a body that is not the form of a JSON meta and a log blob', async () => {
     for (const body of [
       'meta=1',

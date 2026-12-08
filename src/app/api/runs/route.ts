@@ -2,15 +2,26 @@ import { MAX_SUBMIT_BYTES } from '../../../account/wire';
 import { bodyUpTo } from '../../../server/body';
 import { bearer, serverDeps } from '../../../server/env';
 import { handleSubmitAs, submitUser } from '../../../server/runs';
+import { Timings } from '../../../server/timing';
 
 /** The most a request may be: the log, and room for the meta and the multipart framing. */
 const BODY_MAX = MAX_SUBMIT_BYTES + 65536;
 
+/**
+ * multipart/form-data: `meta`, the JSON of `{ summary, ticket }`, and `log`, the gzipped log. Every
+ * answer carries a Server-Timing header: the phases reached (guard, replay, write, log, rank) and the total.
+ */
+export async function POST(request: Request): Promise<Response> {
+  const timings = new Timings();
+  const res = await submit(request, timings);
+  res.headers.set('server-timing', timings.header());
+  return res;
+}
+
 const tooLarge = () => Response.json({ error: 'too_large' }, { status: 413 });
 const badRequest = () => Response.json({ error: 'bad_request' }, { status: 400 });
 
-/** multipart/form-data: `meta`, the JSON of `{ summary, ticket }`, and `log`, the gzipped log. */
-export async function POST(request: Request): Promise<Response> {
+async function submit(request: Request, timings: Timings): Promise<Response> {
   const deps = await serverDeps();
   if (deps === null) return Response.json({ error: 'unconfigured' }, { status: 503 });
   // The player first, before any of the body is read.
@@ -35,6 +46,6 @@ export async function POST(request: Request): Promise<Response> {
     return badRequest();
   }
   const logGz = new Uint8Array(await log.arrayBuffer());
-  const reply = await handleSubmitAs(deps, user, parsed, logGz, request.headers.get('user-agent') ?? undefined);
+  const reply = await handleSubmitAs(deps, user, parsed, logGz, request.headers.get('user-agent') ?? undefined, timings);
   return Response.json(reply.body, { status: reply.status });
 }

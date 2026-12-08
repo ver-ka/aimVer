@@ -16,6 +16,7 @@ import { LogFormatError, MAX_LOG_BYTES, MAX_SUBMIT_BYTES, decodeLog } from '../a
 import type { RunLog } from '../sim';
 import type { RunSummary } from '../store';
 import type { Reply, ServerDeps } from './store';
+import { Timings } from './timing';
 
 const UINT32_MAX = 2 ** 32 - 1;
 /** The most of a user agent a mismatch's detail keeps. */
@@ -93,20 +94,21 @@ async function judge(
   logGz: Uint8Array,
   userAgent: string | undefined,
   planned: { landed: boolean; uploaded: boolean },
+  timings: Timings,
 ): Promise<{ result: SubmitResult; detail: unknown }> {
   const unverified = async (reason: Reason, detail: unknown = null) => {
-    await deps.store.writeRun(user, { summary, verified: false, held: false, logPath: null });
+    await timings.time('write', () => deps.store.writeRun(user, { summary, verified: false, held: false, logPath: null }));
     return { result: result('unverified', reason, null, false), detail };
   };
 
-  const log = await logOf(logGz);
+  const log = await timings.time('replay', () => logOf(logGz));
   if (log === null) return unverified('bad_log');
   const { cfg } = log;
   // mulberry32 takes seed >>> 0, so 1.5 or 1 + 2^32 would play seed 1's game: only the very integer counts.
   const seedOk = Number.isInteger(cfg.seed) && cfg.seed >= 0 && cfg.seed <= UINT32_MAX && cfg.seed === ticket.seed;
   if (!seedOk || cfg.drill !== ticket.drill || cfg.durationMs !== ticket.durationMs) return unverified('ticket_mismatch');
 
-  const v = verifyRun(summary, log);
+  const v = await timings.time('replay', async () => verifyRun(summary, log));
   if (!v.ok) {
     const f = v.failure;
     if (f.kind === 'mismatch') return unverified('mismatch', { submitted: f.submitted, replayed: f.replayed, userAgent: userAgent ?? null });
@@ -122,7 +124,7 @@ async function judge(
     const stored = await deps.store.runFlags(user, summary.id);
     if (stored?.verified) {
       const why: Reason | null = stored.held ? (kind !== null ? `inhuman:${kind}` : 'over_top') : null;
-      const rank = stored.held ? null : await deps.store.rankOf(user, board).catch(() => null);
+      const rank = stored.held ? null : await timings.time('rank', () => deps.store.rankOf(user, board).catch(() => null));
       return { result: result(stored.held ? 'held' : 'verified', why, rank, false), detail: null };
     }
     return unverified(timing !== 'ok' ? timing : 'banned');
@@ -130,14 +132,15 @@ async function judge(
 
   // An inhuman log is held on every board; a score far over #1 only on a board of enough players.
   const score = v.summary.score;
-  const reason: Reason | null = kind !== null ? `inhuman:${kind}` : holdsOverTop(score, await deps.store.boardTop(board)) ? 'over_top' : null;
+  // The reads the write depends on are timed with it (`write`).
+  const reason: Reason | null = kind !== null ? `inhuman:${kind}` : holdsOverTop(score, await timings.time('write', () => deps.store.boardTop(board))) ? 'over_top' : null;
   const held = reason !== null;
 
   // The device's clock sets the summary's time, kept within the ticket, the replayed play and today.
   const at = runAt(summary.at, ticket.iat, v.result.endedAtMs, now);
 
   // The log is kept for the player's best of the board, all time or this week (read before the write).
-  const [allTime, week] = await Promise.all([deps.store.bestOf(user, board, null), deps.store.bestOf(user, board, periodStart('week', new Date(now)))]);
+  const [allTime, week] = await timings.time('write', () => Promise.all([deps.store.bestOf(user, board, null), deps.store.bestOf(user, board, periodStart('week', new Date(now)))]));
   const above = (best: number | null) => best === null || score > best;
   const path = above(allTime) || above(week) ? logPath(user, summary.id) : null;
 
@@ -147,16 +150,19 @@ async function judge(
   // that call's: it is recorded (the first one recorded stays), without an upload, so no claim is
   // left pending for good.
   const row: RunRow = { summary: { ...v.summary, at }, verified: true, held, logPath: path };
-  const wrote = await deps.store.writeRun(user, row);
+  const wrote = await timings.time('write', () => deps.store.writeRun(user, row));
   // The run is verified (or held) now: nothing after the write may turn that into an error.
   let logStored = false;
   if (wrote && path !== null) {
     planned.landed = true;
-    logStored = await deps.store.putLog(path, logGz).catch(() => false);
-    planned.uploaded = true;
-    if (!logStored) await deps.store.clearLog(user, summary.id).catch(() => {});
+    logStored = await timings.time('log', async () => {
+      const stored = await deps.store.putLog(path, logGz).catch(() => false);
+      planned.uploaded = true;
+      if (!stored) await deps.store.clearLog(user, summary.id).catch(() => {});
+      return stored;
+    });
   }
-  const rank = held ? null : await deps.store.rankOf(user, board).catch(() => null);
+  const rank = held ? null : await timings.time('rank', () => deps.store.rankOf(user, board).catch(() => null));
   // A new best: counted (verified, not held) and above the all-time best read before the write; an equal score is not.
   const newBest = !held && above(allTime);
   return { result: result(held ? 'held' : 'verified', reason, rank, logStored, newBest), detail: null };
@@ -188,7 +194,8 @@ export async function submitUser(deps: ServerDeps, token: string | null): Promis
  * `too_fast` or `daily_cap`; 409 `ticket_used` for a ticket already used for another run, or a run
  * already submitted under another ticket (nothing written); 503 `pending` while a first call holds
  * the claim (retry later); 200 with the first outcome for a retry of a finished one. Else the run is
- * judged and written, the outcome recorded, and 200 with the first outcome recorded.
+ * judged and written, the outcome recorded, and 200 with the first outcome recorded. `timings` gets
+ * each phase's time (guard, replay, write, log, rank), for the route's Server-Timing header.
  */
 export async function handleSubmitAs(
   deps: ServerDeps,
@@ -196,6 +203,7 @@ export async function handleSubmitAs(
   meta: unknown,
   logGz: Uint8Array,
   userAgent?: string,
+  timings: Timings = new Timings(),
 ): Promise<Reply<SubmitResult>> {
   const profile = await deps.store.profileOf(user);
   if (profile === null) return { status: 403, body: { error: 'no_handle' } };
@@ -205,7 +213,7 @@ export async function handleSubmitAs(
   const { summary, ticket } = sub;
   if (ticket.uid !== user || ticket.drill !== summary.drill || ticket.durationMs !== summary.durationMs) return { status: 403, body: { error: 'ticket' } };
 
-  switch (await deps.store.guard(user, ticket.id, summary.id)) {
+  switch (await timings.time('guard', () => deps.store.guard(user, ticket.id, summary.id))) {
     case 'too_fast':
       return { status: 429, body: { error: 'too_fast' } };
     case 'daily_cap':
@@ -215,7 +223,7 @@ export async function handleSubmitAs(
     case 'pending':
       return { status: 503, body: { error: 'pending' } };
     case 'done': {
-      const first = await deps.store.outcome(ticket.id);
+      const first = await timings.time('guard', () => deps.store.outcome(ticket.id));
       return first === null ? { status: 503, body: { error: 'pending' } } : { status: 200, body: first };
     }
     case 'ok':
@@ -228,7 +236,7 @@ export async function handleSubmitAs(
   let judged: { result: SubmitResult; detail: unknown };
   const planned = { landed: false, uploaded: false };
   try {
-    judged = await judge(deps, user, profile.banned, summary, ticket, logGz, userAgent?.slice(0, USER_AGENT_MAX), planned);
+    judged = await judge(deps, user, profile.banned, summary, ticket, logGz, userAgent?.slice(0, USER_AGENT_MAX), planned, timings);
   } catch (e) {
     // This call's verified write landed naming a log, and its upload never ran: forget the path.
     if (planned.landed && !planned.uploaded) await deps.store.clearLog(user, summary.id).catch(() => {});
