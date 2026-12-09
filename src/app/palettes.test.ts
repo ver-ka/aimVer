@@ -138,33 +138,16 @@ describe('buttons', () => {
     }
   });
 
-  it("a badge's glyph clears 3:1 on its tinted tile, and a tier's number 4.5:1 on its pill, in every theme", () => {
-    // the tile is the badge's colour at 14% (24% hovered) over the card (--bg2) or a picked chip (--bg3)
-    const mix = (c: string, ground: string, p: number) => {
-      const ch = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-      const [a, b] = [ch(c), ch(ground)];
-      return `#${a.map((x, i) => Math.round(x * p + b[i] * (1 - p)).toString(16).padStart(2, '0')).join('')}`;
-    };
-    // the tile's tints as the CSS draws them: at rest, and hovered or focused
-    const tint = (selector: string) => {
-      const v = uiBlocks.find((b) => b.selectors.includes(selector))?.props.background ?? '';
-      const m = /^color-mix\(in srgb, var\(--bdg-c\) (\d+)%, transparent\)$/.exec(v);
-      expect(m, `${selector}: ${v}`).not.toBeNull();
-      return Number(m![1]) / 100;
-    };
-    const tints = [tint('.bdg-tile'), tint('.pf-badge:focus .bdg-tile'), tint('.pf-badge:hover .bdg-tile')];
+  it("a badge's glyph clears 3:1 and a tier's number 4.5:1 on the card or a picked chip, in every theme", () => {
+    // the ring is drawn straight on the card (--bg2) or a picked chip (--bg3), with no tile under it
+    expect(uiBlocks.find((b) => b.selectors.includes('.bdg-tile'))?.props.background).toBeUndefined();
     const low: string[] = [];
     for (const theme of THEMES) {
       const { props } = blockOf(theme);
       for (const colour of new Set(Object.values(BADGE_COLOUR))) {
-        const c = props[`--${colour}`];
         for (const ground of ['--bg2', '--bg3']) {
-          for (const p of tints) {
-            const r = ratio(c, mix(c, props[ground], p));
-            if (r < 3) low.push(`${theme} ${colour} on its tile over ${ground} at ${p}: ${r.toFixed(2)}`);
-          }
-          const t = ratio(props[ground], c);
-          if (t < 4.5) low.push(`${theme} tier on ${colour} (${ground}): ${t.toFixed(2)}`);
+          const r = ratio(props[`--${colour}`], props[ground]);
+          if (r < 4.5) low.push(`${theme} ${colour} on ${ground}: ${r.toFixed(2)}`);
         }
       }
     }

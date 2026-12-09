@@ -804,8 +804,8 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .ac-bdgs > legend { width: 100%; margin-bottom: 14px; padding: 14px 0 0; }
 .ac-bdg-list { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 /* each choice its badge's tile (BadgeIcon) and name; auto the tile it shows after a rule */
-.ac-bdg { --bdg-ground: var(--bg2); position: relative; display: inline-flex; align-items: center; gap: 9px; min-height: 44px; box-sizing: border-box; padding: 6px 10px 6px 6px; font-size: 13px; line-height: 18px; color: var(--fg); white-space: nowrap; }
-.ac-bdg.on { --bdg-ground: var(--bg3); color: var(--hi); }
+.ac-bdg { position: relative; display: inline-flex; align-items: center; gap: 9px; min-height: 44px; box-sizing: border-box; padding: 6px 10px 6px 6px; font-size: 13px; line-height: 18px; color: var(--fg); white-space: nowrap; }
+.ac-bdg.on { color: var(--hi); }
 .ac-bdg-in { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
 .ac-bdg:has(.ac-bdg-in:focus-visible) { outline: 1px solid var(--blue); outline-offset: 2px; }
 .ac-bdg-auto-name { padding-left: 6px; }
@@ -910,10 +910,12 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .pf-badge-list { display: flex; flex-wrap: wrap; gap: 14px 16px; margin: 0; padding: 0; list-style: none; }
 .pf-badge { position: relative; display: block; border-radius: 8px; cursor: default; -webkit-tap-highlight-color: transparent; }
 .pf-badge:focus:not(:focus-visible) { outline: none; }
-.pf-badge .bdg-tile { transition: background-color 120ms ease, transform 120ms ease; }
-.pf-badge:focus .bdg-tile { background: color-mix(in srgb, var(--bdg-c) 24%, transparent); transform: translateY(-1px); }
+.pf-badge .bdg-tile { transition: transform 120ms ease; }
+.pf-badge:focus .bdg-tile { transform: translateY(-1px); }
+.pf-badge:focus .bdg-ring { opacity: 1; }
 @media (hover: hover) {
-  .pf-badge:hover .bdg-tile { background: color-mix(in srgb, var(--bdg-c) 24%, transparent); transform: translateY(-1px); }
+  .pf-badge:hover .bdg-tile { transform: translateY(-1px); }
+  .pf-badge:hover .bdg-ring { opacity: 1; }
 }
 /*
  * a badge's tip: under its badge (the heading above stays in sight), centred on it and moved sideways to
@@ -934,17 +936,16 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
   .pf-badge-list:has(.pf-badge:hover) .pf-badge:not(:hover) .pf-tip { display: none; }
 }
 /*
- * a badge's art (BadgeIcon): its glyph in its family's colour (--bdg-c); as a tile, on a rounded square
- * tinted with that colour, a tier's number in a pill on its corner (cut out of the ground beneath,
- * --bdg-ground); small, the glyph alone
+ * a badge's art (BadgeIcon): its glyph in its family's colour (--bdg-c) inside a crosshair ring, straight
+ * on the card; as a tile, 32 px with a tier's number beside it; small, 16 px, the ring alone
  */
 .bdg { display: inline-flex; flex: none; align-items: center; justify-content: center; color: var(--bdg-c, var(--blue)); }
 .bdg > svg { display: block; flex: none; }
-.bdg-tile { position: relative; box-sizing: border-box; width: 30px; height: 30px; border: 1px solid color-mix(in srgb, var(--bdg-c) 30%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--bdg-c) 14%, transparent); }
+.bdg-tile { gap: 4px; height: 32px; }
 .bdg-small { width: 16px; height: 16px; }
-/* a tier's glyph sits up and left of centre, clear of the pill */
-.bdg-tile:has(.bdg-tier) > svg { transform: translate(-2px, -2px); }
-.bdg-tier { position: absolute; right: -9px; bottom: -7px; box-sizing: content-box; min-width: 8px; height: 12px; padding: 0 3px; border: 2px solid var(--bdg-ground, var(--bg2)); border-radius: 8px; background: var(--bdg-c); color: var(--bdg-ground, var(--bg2)); font-family: ui-sans-serif, system-ui, sans-serif; font-size: 10px; line-height: 12px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
+/* the ring stays quieter than what it frames, full strength while its badge is hovered or focused */
+.bdg-ring { opacity: 0.55; transition: opacity 120ms ease; }
+.bdg-tier { font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
 .pf-mid { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 28px; align-items: start; }
 .pf-mid.pf-solo { grid-template-columns: minmax(0, 1fr); }
 .pf-readout { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px 12px; font-size: 13px; color: var(--dim); font-variant-numeric: tabular-nums; }

@@ -318,7 +318,7 @@ export async function textContrasts(page: Page, selector: string): Promise<{ tex
 }
 
 /**
- * Each icon (an `svg`) inside a button, a link, a `[data-tip]` holder or a badge (`.bdg`, on its tinted tile) within what `selector` matches, with the contrast of its
+ * Each icon (an `svg`) inside a button, a link, a `[data-tip]` holder or a badge (`.bdg`, its ring) within what `selector` matches, with the contrast of its
  * computed `color` (the ink the stroke takes) on the colour behind it: composited as `textContrasts`
  * does. The label is the control's aria-label, else its text, else its test id; a badge's is `badge <family>`.
  */
@@ -350,7 +350,7 @@ export async function iconContrasts(page: Page, selector: string): Promise<{ lab
     const out: { label: string; ink: string; fill: string }[] = [];
     for (const root of roots) {
       for (const svg of root.querySelectorAll('svg')) {
-        // an icon in a control, in a [data-tip] holder, or a badge's glyph on its tile
+        // an icon in a control, in a [data-tip] holder, or a badge's ring
         const badge = svg.closest('.bdg');
         const control = badge ?? svg.closest('button, a, [data-tip]');
         if (control === null || !svg.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;

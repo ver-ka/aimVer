@@ -1,17 +1,18 @@
 import type { CSSProperties, ReactElement, ReactNode } from 'react';
 import { badgeDef, type BadgeFamily, type BadgeId } from '../../../account/badges';
-import { badgeColour, badgeColourOf } from './badgeColour';
+import { MARK_VIEWBOX, MarkPaths } from '../../components/icons';
+import { badgeColour, badgeColourOf, badgeTierLabel } from './badgeColour';
 
-export { BADGE_COLOUR, badgeColour, type BadgeColour } from './badgeColour';
+export { BADGE_COLOUR, badgeColour, badgeTierLabel, type BadgeColour } from './badgeColour';
 
 // The badges' art: one glyph per family on the 16 grid of components/icons.tsx (stroke 1.5, round
-// ends, currentColor), decorative (the holder's label or tip carries the badge), each family in its
-// own colour (BADGE_COLOUR). The code, flask, heart,
-// crown and flame are Lucide's shapes (ISC licence) redrawn to this grid; the rest are drawn here.
+// ends, currentColor), framed by a crosshair ring, decorative (the holder's label or tip carries the
+// badge), each family in its own colour (BADGE_COLOUR). The dev badge is the aimVer cat instead of a
+// glyph. The flask, heart, crown and flame are Lucide's shapes (ISC licence) redrawn to this grid; the
+// rest are drawn here.
 
-const GLYPHS: Readonly<Record<BadgeFamily, ReactNode>> = {
-  // `</>` (Lucide code-xml)
-  dev: <path d="M4.5 4.5 1.5 8l3 3.5M11.5 4.5l3 3.5-3 3.5M9.25 2.75l-2.5 10.5" />,
+// every family but dev, which draws the cat (Ring)
+const GLYPHS: Readonly<Record<Exclude<BadgeFamily, 'dev'>, ReactNode>> = {
   // a flask (Lucide flask-conical)
   beta: <path d="M6.25 1.75v4.5L2.6 12.6a1.1 1.1 0 0 0 .95 1.65h8.9a1.1 1.1 0 0 0 .95-1.65L9.75 6.25v-4.5M5 1.75h6M4.25 10h7.5" />,
   // a heart (Lucide heart)
@@ -48,20 +49,44 @@ const GLYPHS: Readonly<Record<BadgeFamily, ReactNode>> = {
 };
 
 /**
- * A badge as drawn: `tile` (the profile and the picker) its glyph on a rounded tile tinted with its
- * colour, a tier's number in a small pill on the tile's corner; `small` (a leaderboard row) the glyph
- * alone, 16 px, in the same colour, no tier (the holder's name or tip carries it). Decorative: the
- * holder says what it is. One `.bdg` whose `--bdg-c` is the family's colour.
+ * the ring on a 32 grid: a circle with a tick at each quarter, the family's glyph (or the cat) inside.
+ * `small` thickens every line so the 16 px cut on a leaderboard row stays legible.
+ */
+function Ring({ family, small }: { family: BadgeFamily; small: boolean }): ReactNode {
+  return (
+    <>
+      <circle className="bdg-ring" cx="16" cy="16" r="13" strokeWidth={small ? 2 : 1.25} />
+      <path d="M16 1v4M16 27v4M1 16h4M27 16h4" strokeWidth={small ? 2 : 1.5} />
+      {family === 'dev' ? (
+        <svg x="8.75" y="9.6" width="14.5" height="13.2" viewBox={MARK_VIEWBOX}>
+          <MarkPaths weight={small ? 1.45 : 1} />
+        </svg>
+      ) : (
+        <g transform="translate(9.5 9.5) scale(0.8125)" strokeWidth={small ? 2.4 : 1.7}>
+          {GLYPHS[family]}
+        </g>
+      )}
+    </>
+  );
+}
+
+/**
+ * A badge as drawn: `tile` (the profile and the picker) its ring at 32 px, a tier's number (with its
+ * unit) beside it; `small` (a leaderboard row) the ring alone at 16 px, no tier (the holder's name or
+ * tip carries it). Decorative: the holder says what it is. One `.bdg` whose `--bdg-c` is the family's
+ * colour.
  */
 export function BadgeIcon({ id, size = 'tile' }: { id: BadgeId; size?: 'tile' | 'small' }): ReactElement {
   const def = badgeDef(id);
-  const px = size === 'tile' ? 20 : 16;
+  const small = size === 'small';
+  const px = small ? 16 : 32;
+  const tier = small ? null : badgeTierLabel(id);
   return (
     <span className={`bdg bdg-${size}`} data-family={def.family} data-colour={badgeColourOf(id)} style={{ '--bdg-c': badgeColour(id) } as CSSProperties} aria-hidden="true">
-      <svg width={px} height={px} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-        {GLYPHS[def.family]}
+      <svg width={px} height={px} viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+        <Ring family={def.family} small={small} />
       </svg>
-      {size === 'tile' && def.tier !== null && <span className="bdg-tier">{def.tier}</span>}
+      {tier !== null && <span className="bdg-tier">{tier}</span>}
     </span>
   );
 }

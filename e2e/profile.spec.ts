@@ -5,7 +5,7 @@ import { BANNERS, type ArtBannerId } from '../src/account/banners';
 import { BOARDS, topLabel } from '../src/account/boards';
 import { counted, ranked, seasonStandings, type FakeState } from '../src/account/fake/state';
 import { BADGES, badgeDef, type BadgeId } from '../src/account/badges';
-import { BADGE_COLOUR } from '../src/app/u/parts/badgeColour';
+import { BADGE_COLOUR, badgeTierLabel } from '../src/app/u/parts/badgeColour';
 import { boardsOf, liveBadges } from '../src/account/fake/badges';
 import { FIXTURE_NOW, fixtureState } from '../src/account/fake/fixtures';
 import { PLATFORM_LABEL } from '../src/app/copy';
@@ -882,11 +882,12 @@ test.describe('profile', () => {
       expect(d.family, d.id).toBe(def.family);
       expect(d.colour, d.id).toBe(BADGE_COLOUR[def.family]);
       expect(d.ink, d.id).toBe(d.want);
-      expect(d.w, d.id).toBeGreaterThanOrEqual(28);
-      expect(d.w, d.id).toBeLessThanOrEqual(32);
-      expect(d.h, d.id).toBe(d.w);
-      expect(d.icon, d.id).toBe(20);
-      expect(d.tier, d.id).toBe(def.tier);
+      // the 32 px ring, a tier's number with its unit beside it
+      expect(d.h, d.id).toBe(32);
+      expect(d.icon, d.id).toBe(32);
+      if (def.tier === null) expect(d.w, d.id).toBe(32);
+      else expect(d.w, d.id).toBeGreaterThan(32);
+      expect(d.tier, d.id).toBe(badgeTierLabel(d.id as BadgeId));
     }
     // the families on show differ in colour where the spec says they do
     const ink = (id: string) => drawn.find((d) => d.id === id)!.ink;
