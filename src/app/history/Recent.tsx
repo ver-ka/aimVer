@@ -193,7 +193,12 @@ export function Recent(props: {
               <span className="hs-name" {...(t.player ? { 'data-player': '' } : {})}>{t.name}</span>
               <span className="hs-len">
                 {t.length}
-                {t.tag !== null && <span className="hs-tag"> · {t.tag}</span>}
+                {t.tag !== null && (
+                  <span className="hs-tag">
+                    <span className="sr-only"> · </span>
+                    {t.tag}
+                  </span>
+                )}
               </span>
               <span className="hs-score" data-testid="hist-row-score">
                 {t.figure}

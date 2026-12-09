@@ -1,5 +1,6 @@
 'use client';
 
+import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { START_COUNTDOWN_MS, startSession, type SessionEnd } from '../../../game/session';
 import { bestAfterSave, formatScore, runLengthMs, runVerticalFov, summaryOf } from '../../../game/setup';
@@ -8,9 +9,11 @@ import { degPerCount } from '../../../sens';
 import { DEFAULT_PARAMS, resolveParams, Run, type DrillId, type RunConfig } from '../../../sim';
 import { analyzeRun, type RunAnalysis } from '../../../stats';
 import { activeMouse, bestKey, bestScore, bestsOf, listRuns, saveRun, type Settings } from '../../../store';
+import { TWIST_NAME } from '../../../daily/twists';
 import { Hud, StartCue } from '../../components/Hud';
 import { debugStats, type DebugReadout } from '../debug';
-import { elementsOrUnlock, lockForRun, randomSeed, readMode, sessionDeps, usePlayEngine, usePlayKeys, type Engine, type View } from '../engine';
+import { elementsOrUnlock, lockForRun, randomSeed, readMode, restoreSky, sessionDeps, usePlayEngine, usePlayKeys, type Engine, type View } from '../engine';
+import { comboScale, flashlightScale, funboxConfig, funboxOf, type Funbox } from '../funbox';
 import { afterNextPaint } from '../paint';
 import { ResultNumbers, RunDetail, RunResultPanel } from '../result/RunDetail';
 import { runShareUrl, shareShown } from '../result/share';
@@ -40,10 +43,10 @@ interface ResultView {
   run?: { userId: string; runId: string };
 }
 
-/** The run's board, when its length is one (a test-mode length override never is). */
-function boardOf(drill: DrillId, durationMs: number, override: number | null): Board | null {
+/** The run's board, when its length is one (a test-mode length override never is); a funbox run has none, so it never takes a ticket. */
+function boardOf(drill: DrillId, durationMs: number, override: number | null, funbox: Funbox | null): Board | null {
   const b = { drill, durationMs };
-  return override === null && isBoard(b) ? b : null;
+  return override === null && funbox === null && isBoard(b) ? b : null;
 }
 
 /** The run analysed from its log, after the run; never during it. */
@@ -60,10 +63,26 @@ const RANKING_CUE = 'ranking…';
 /** The view while a start waits for its ticket: straight ahead, with no target. */
 const AHEAD = { yaw: 0, pitch: 0 };
 
+/** The result's and the start overlay's note: the length, and a funbox run's twist (`30 s · tiny targets`). */
+function noteOf(drill: DrillId, durationMs: number, funbox: Funbox | null): string {
+  const length = runLabel(drill, durationMs);
+  return funbox === null ? length : `${length} · ${TWIST_NAME[funbox.twist]}`;
+}
+
 export default function PlayClient({ drill }: { drill: DrillId }) {
   const [mode] = useState(readMode);
   const [initialSettings] = useState(getSettings);
-  const durationMs = runLengthMs(drill, initialSettings.durationMs, mode.ms);
+  // The router's query, not location.search: on a client-side navigation (the picker's play link) this
+  // renders before the address bar changes. PlayClient renders only in the browser (PlayMount), so the
+  // hook never runs in a prerender and needs no Suspense boundary.
+  const search = useSearchParams();
+  /** A funbox run's twist and length, from the URL (`?twist=tiny&len=30`), read once; null for a plain run. */
+  const [funbox] = useState(() => funboxOf(search.toString(), drill, initialSettings.durationMs));
+  const twist = funbox?.twist;
+  const flashlight = twist === 'flashlight';
+  /** The run's length under these settings: a funbox run keeps its own. */
+  const lengthFor = useCallback((s: Settings) => runLengthMs(drill, funbox ? funbox.durationMs : s.durationMs, mode.ms), [drill, funbox, mode.ms]);
+  const durationMs = lengthFor(initialSettings);
 
   const stage = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -72,6 +91,8 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
   const primary = useRef<HTMLElement>(null);
   const secondary = useRef<HTMLElement>(null);
   const cue = useRef<HTMLElement>(null);
+  /** The flashlight's mask, while a flashlight run plays: its combo scale is written straight to it. */
+  const flash = useRef<HTMLDivElement>(null);
   /** The lock's raw flag and the settings of the run that took it, for a restart in place. */
   const lockedRef = useRef<{ raw: boolean; settings: Settings } | null>(null);
 
@@ -79,26 +100,30 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
   const [best, setBest] = useState<number | null>(null);
   const [result, setResult] = useState<ResultView | null>(null);
   const [countdown, setCountdown] = useState(initialSettings.start === 'countdown');
+  /** A flashlight run's lit radius over half the view's height, set at each start from its fov (flashlightScale). */
+  const [flashK, setFlashK] = useState<number | null>(null);
   /** The shown run's board status subscription. */
   const boardSub = useRef<(() => void) | null>(null);
 
   // Idle view: the drill's opening layout, straight ahead.
   const showIdle = useCallback(
     (arena: Arena) => {
-      const preview = new Run({ drill, seed: mode.seed, durationMs: 1, degPerCount: 1 });
+      const idle: RunConfig = { drill, seed: mode.seed, durationMs: 1, degPerCount: 1 };
+      // a funbox run's idle view shows its twist too (tiny targets)
+      const preview = new Run(funbox ? funboxConfig(funbox, idle) : idle);
       arena.setVerticalFov(runVerticalFov(initialSettings));
       arena.setTargets(preview.targets());
     },
-    [drill, mode.seed, initialSettings],
+    [drill, mode.seed, initialSettings, funbox],
   );
   const { engineRef, lastAbortAtRef, ready, rawMissing, setRawMissing } = usePlayEngine(canvas, mode, showIdle);
 
   // The ticket pool for this page's board fills in the background, and again once the account turns
   // `in` (keepTopped); a start waits on it only when it holds none (startTicket).
   useEffect(() => {
-    const board = boardOf(drill, durationMs, mode.ms);
+    const board = boardOf(drill, durationMs, mode.ms, funbox);
     return board ? keepTopped(board) : undefined;
-  }, [drill, durationMs, mode.ms]);
+  }, [drill, durationMs, mode.ms, funbox]);
 
   useEffect(() => () => boardSub.current?.(), []);
 
@@ -112,7 +137,7 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
         if (!alive) return;
         const bests = bestsOf(runs);
         bestsRef.current = bests;
-        setBest(bests.get(bestKey(drill, durationMs)) ?? null);
+        setBest(bests.get(bestKey(drill, durationMs, twist)) ?? null);
       });
     read();
     const off = onLocal((c) => {
@@ -122,15 +147,17 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
       alive = false;
       off();
     };
-  }, [drill, durationMs]);
+  }, [drill, durationMs, twist]);
 
   const onEnd = useCallback(
     async (end: SessionEnd, settings: Settings, seed: number, runId: number, ticket: Ticket | null) => {
       const e = engineRef.current;
       if (!e || e.runId !== runId) return;
       e.running = null;
+      // A flashlight run's dark sky gives way to the display's own again.
+      if (flashlight) restoreSky(stage.current, settings);
       // The pool refills once the run is over, never during it.
-      const board = boardOf(drill, runLengthMs(drill, settings.durationMs, mode.ms), mode.ms);
+      const board = boardOf(drill, lengthFor(settings), mode.ms, funbox);
       if (board) topUpTickets(board);
       if (end.kind === 'aborted') {
         lastAbortAtRef.current = performance.now();
@@ -151,10 +178,11 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
         const analysis = analysisOf(end);
         setResult((cur) => (cur ? { ...cur, analysis } : cur));
       });
-      const key = bestKey(r.drill, r.durationMs);
+      // A funbox run's best is its twist's own (bestsOf keeps it apart), never the plain one.
+      const key = bestKey(r.drill, r.durationMs, twist);
       const known = bestsRef.current;
-      const previous = known ? (known.get(key) ?? null) : await bestScore(r.drill, r.durationMs);
-      const summary = summaryOf(r, seed, settings, end.raw, crypto.randomUUID(), new Date().toISOString(), end.log.cfg.params);
+      const previous = known ? (known.get(key) ?? null) : twist ? (bestsOf(await listRuns()).get(key) ?? null) : await bestScore(r.drill, r.durationMs);
+      const summary = summaryOf(r, seed, settings, end.raw, crypto.randomUUID(), new Date().toISOString(), end.log.cfg.params, twist ? { twist } : undefined);
       const saved = await saveRun(summary, end.log);
       if (saved && bestsRef.current && (previous === null || r.score > previous)) bestsRef.current.set(key, r.score);
       // The sync engine queues the upload and sends it in the background; nothing here waits on it.
@@ -172,7 +200,7 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
         });
       }
     },
-    [engineRef, lastAbortAtRef, drill, mode.ms],
+    [engineRef, lastAbortAtRef, drill, mode.ms, funbox, twist, flashlight, lengthFor],
   );
 
   /** A run under the held lock, waiting for its start; `freshLock` false for a restart in place. */
@@ -180,14 +208,16 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
     (e: Engine, runId: number, raw: boolean, settings: Settings, freshLock: boolean) => {
       const hud = elementsOrUnlock(e, { time, primary, secondary, cue });
       if (!hud) return;
-      const length = runLengthMs(drill, settings.durationMs, mode.ms);
-      const board = boardOf(drill, length, mode.ms);
+      const length = lengthFor(settings);
+      const board = boardOf(drill, length, mode.ms, funbox);
+      const k = flashlight ? flashlightScale(runVerticalFov(settings)) : null;
+      setFlashK(k);
       boardSub.current?.();
       boardSub.current = null;
       setView('playing');
       /** The session, on `ticket`: unranked without one. */
       const play = (ticket: Ticket | null) => {
-        const cfg: RunConfig = {
+        const base: RunConfig = {
           drill,
           seed: ticket ? ticket.seed : mode.e2e ? mode.seed : randomSeed(),
           durationMs: length,
@@ -195,6 +225,7 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
           // Written out so the stored log replays the same after the defaults are retuned.
           params: resolveParams(drill),
         };
+        const cfg = funbox ? funboxConfig(funbox, base) : base;
         setCountdown(settings.start === 'countdown');
         e.running = startSession(cfg, raw, sessionDeps(e, hud), (end) => void onEnd(end, settings, cfg.seed, runId, ticket), {
           start: settings.start,
@@ -203,6 +234,12 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
           freshLock,
           // A ranked run's times on whole microseconds, so its log goes up and replays exactly.
           microClock: ticket !== null,
+          // The combo flashlight: the lit circle closes in as the streak grows, and opens again on a miss.
+          ...(k !== null && {
+            onStreak: (n: number) => {
+              flash.current?.style.setProperty('--flash-c', String(comboScale(n)));
+            },
+          }),
         });
       };
       // From the pool at once: a run whose ticket is pooled, or that cannot rank, starts here with nothing awaited.
@@ -246,7 +283,7 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
           play(ticketFor(board, mode.e2e));
         });
     },
-    [drill, mode, onEnd, engineRef],
+    [drill, mode, onEnd, engineRef, funbox, flashlight, lengthFor],
   );
 
   const start = useCallback(async () => {
@@ -254,10 +291,12 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
     const locked = await lockForRun(engineRef, stage.current, crosshair.current, settings);
     if (!locked) return;
     const { e, runId, raw } = locked;
+    // The flashlight darkens the arena whatever its sky: the HUD takes the dark sky's ink while it shows.
+    if (flashlight && stage.current) stage.current.dataset.sky = 'dark';
     setRawMissing(!raw);
     lockedRef.current = { raw, settings };
     begin(e, runId, raw, settings, true);
-  }, [engineRef, setRawMissing, begin]);
+  }, [engineRef, setRawMissing, begin, flashlight]);
 
   // R or Tab while playing: a fresh run, waiting again, under the same lock.
   const restart = useCallback(() => {
@@ -268,10 +307,10 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
     e.running = null;
     // A run that took its ticket spent it (an aborted wait spent none): the pool is asked for one more
     // now (a fetch only; the next run waits for it only when the pool holds none).
-    const board = boardOf(drill, runLengthMs(drill, locked.settings.durationMs, mode.ms), mode.ms);
+    const board = boardOf(drill, lengthFor(locked.settings), mode.ms, funbox);
     if (board) topUpTickets(board);
     begin(e, ++e.runId, locked.raw, locked.settings, false);
-  }, [engineRef, begin, drill, mode.ms]);
+  }, [engineRef, begin, drill, mode.ms, funbox, lengthFor]);
 
   const startNow = useCallback(() => void start(), [start]);
   const debug = usePlayKeys(view, engineRef, lastAbortAtRef, startNow, restart);
@@ -293,6 +332,8 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
       debug={debug}
       readDebug={readDebug}
       sKey={view === 'result' && result?.run && shareShown(result.board) ? 'share' : null}
+      flashlight={view === 'playing' ? flashK : null}
+      flashlightRef={flash}
       hud={
         <Hud
           drill={drill}
@@ -307,10 +348,17 @@ export default function PlayClient({ drill }: { drill: DrillId }) {
       cue={<StartCue cue={cue} countdown={countdown} visible={view === 'playing'} />}
     >
       {view === 'overlay' && (
-        <StartOverlay heading={drillName(drill)} start={initialSettings.start} ready={ready} onStart={startNow} best={best === null ? null : formatScore(drill, best)} />
+        <StartOverlay
+          heading={drillName(drill)}
+          note={funbox ? noteOf(drill, durationMs, funbox) : undefined}
+          start={initialSettings.start}
+          ready={ready}
+          onStart={startNow}
+          best={best === null ? null : formatScore(drill, best)}
+        />
       )}
       {view === 'result' && result && (
-        <RunResultPanel heading={drillName(result.drill)} note={runLabel(result.drill, result.durationMs)} onRestart={startNow}>
+        <RunResultPanel heading={drillName(result.drill)} note={noteOf(result.drill, result.durationMs, funbox)} onRestart={startNow}>
           <RunDetail
             analysis={result.analysis === 'pending' ? null : result.analysis}
             numbers={

@@ -45,6 +45,8 @@ export function Stage({
   rKey = 'restart',
   escKey,
   sKey = null,
+  flashlight = null,
+  flashlightRef,
 }: {
   stage: RefObject<HTMLDivElement | null>;
   canvas: RefObject<HTMLCanvasElement | null>;
@@ -60,6 +62,13 @@ export function Stage({
   escKey?: string | null;
   /** What S does (the play result's share menu); null leaves the key out. */
   sKey?: string | null;
+  /**
+   * A flashlight run's lit radius over half the view's height (flashlightScale): a number mounts the
+   * mask over the arena, null (every other run) leaves it out. `flashlightRef` holds the mask, whose
+   * `--flash-c` (the combo flashlight) the page writes as the streak changes.
+   */
+  flashlight?: number | null;
+  flashlightRef?: RefObject<HTMLDivElement | null>;
 }) {
   // The key line sits over the arena while playing and over the start overlay's wash, and follows the
   // sky in both (like the HUD); over the result panel it keeps the menu colours.
@@ -70,6 +79,7 @@ export function Stage({
   return (
     <div ref={stage} style={{ ...fill, overflow: 'hidden', userSelect: 'none', background: 'var(--stage-ground)' }}>
       <canvas ref={canvas} style={{ ...fill, width: '100vw', height: '100vh', display: 'block' }} />
+      {flashlight !== null && <div ref={flashlightRef} className="flashlight" data-testid="flashlight" aria-hidden style={{ '--flash-k': flashlight } as React.CSSProperties} />}
       <div ref={crosshair} style={{ ...fill, position: 'fixed', pointerEvents: 'none' }} />
       {hud}
       {cue}
@@ -121,7 +131,17 @@ export function Stage({
 }
 
 /** The start overlay: the prompt appears only once `ready`, so a click always starts. */
-export function StartOverlay(props: { heading: string; ready: boolean; onStart: () => void; best: string | null; start?: StartMode; /** The heading is a player's text (a preset name): marked data-player. */ player?: boolean }) {
+export function StartOverlay(props: {
+  heading: string;
+  ready: boolean;
+  onStart: () => void;
+  best: string | null;
+  start?: StartMode;
+  /** The heading is a player's text (a preset name): marked data-player. */
+  player?: boolean;
+  /** A line under the heading (a funbox run's length and twist); none by default. */
+  note?: string;
+}) {
   const { ready } = props;
   const prompt = props.start === undefined ? 'click to start' : START_PROMPT[props.start];
   const [first, ...rest] = prompt.split(' ');
@@ -131,6 +151,11 @@ export function StartOverlay(props: { heading: string; ready: boolean; onStart: 
         <h1 style={title} data-player={props.player ? '' : undefined}>
           {props.heading}
         </h1>
+        {props.note !== undefined && (
+          <p data-testid="overlay-note" style={{ margin: '0 0 14px', color: 'var(--overlay-fg)', fontSize: 14 }}>
+            {props.note}
+          </p>
+        )}
         <p style={{ margin: 0, color: overlayDim }}>
           {ready ? (
             <>

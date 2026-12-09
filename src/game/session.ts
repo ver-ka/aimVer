@@ -22,6 +22,7 @@ import { LOG_POOL } from '../sim/log';
 import type { StartMode } from '../store';
 import type { FrameStats } from './frames';
 import { scoresPoints } from './setup';
+import { createStreak } from './streak';
 
 /** How a task's session ends: its result and log (`C` its config), or aborted. */
 export type TaskEnd<R, C> = { kind: 'finished'; result: R; log: RunLog<C>; raw: boolean } | { kind: 'aborted' };
@@ -119,6 +120,12 @@ export interface SessionOptions {
    * the log fits the wire format (src/account/wire.ts) exactly. Default false.
    */
   microClock?: boolean;
+  /**
+   * Called with the hit streak (hits since the last miss) when the session opens and whenever it
+   * changes, from the frame loop. Only a session given it does the counting: a run without it does
+   * no extra work in its frames.
+   */
+  onStreak?: (streak: number) => void;
 }
 
 /** Tracking's live percentage is refreshed this often (run time), not every frame. */
@@ -154,7 +161,24 @@ export function startSession(
 ): Session {
   const run = new Run(cfg);
   const log = new LogWriter(cfg, Math.ceil((cfg.durationMs / 1000) * 10000) + 1024, LOG_POOL);
-  return startTask(cfg, run, log, drillHud(cfg, run, deps.hud), raw, deps, onEnd, opts);
+  const hud = drillHud(cfg, run, deps.hud);
+  return startTask(cfg, run, log, opts.onStreak ? streakHud(hud, run, opts.onStreak) : hud, raw, deps, onEnd, opts);
+}
+
+/** `hud`, and after each of its writes the run's hit streak, told to `onStreak` when it changes. */
+function streakHud(hud: TaskHud, run: Run, onStreak: (streak: number) => void): TaskHud {
+  const s = createStreak();
+  return {
+    reset() {
+      hud.reset();
+      s.reset();
+      onStreak(0);
+    },
+    write(t) {
+      hud.write(t);
+      if (s.see(run.liveHits(), run.liveShots())) onStreak(s.streak);
+    },
+  };
 }
 
 /**

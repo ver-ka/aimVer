@@ -94,6 +94,33 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
     selector: 'html',
   },
   {
+    name: 'funbox',
+    path: '/funbox',
+    ready: async (page) => {
+      await expect(page.getByTestId('funbox-twist')).toHaveCount(7);
+      await page.getByTestId('funbox-twist').nth(4).click();
+    },
+    selector: 'html',
+  },
+  {
+    name: 'flashlight-run',
+    path: '/play/gridshot?e2e=1&seed=1&ms=60000&twist=flashlight',
+    // a flashlight gridshot, mid-run: two hits in, the lit circle closing in
+    ready: async (page) => {
+      await expect(page.getByText('click a circle to start', { exact: true })).toBeVisible();
+      await page.getByTestId('overlay').click();
+      await expect(page.getByTestId('flashlight')).toBeVisible();
+      await page.waitForTimeout(250);
+      await page.evaluate(() => {
+        const input = window.__aimverInput!;
+        input.emitMove(performance.now(), 0, 0);
+        input.emitDown(performance.now());
+      });
+      await page.waitForTimeout(400);
+    },
+    selector: 'html',
+  },
+  {
     name: 'start-first-shot',
     path: '/play/gridshot?e2e=1&seed=1',
     ready: async (page) => {

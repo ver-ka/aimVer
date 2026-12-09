@@ -6,7 +6,7 @@ import { CLUSTERS_CAP_MS, DEFAULT_PARAMS, RULES_VERSION, type RunLog } from '../
 import { OPEN_ATTEMPTS } from './db';
 import { setStatus } from '../sync/db';
 import { FINDER_DB, deleteFinderSessions, listFinderSessions, putFinderSessions, saveBlockLog, type FinderSession } from './finder';
-import { MAX_LOGS, OPEN_TIMEOUT_MS, VERIFIED_WAIT_MS, bestKey, bestOf, bestScore, bestsOf, dailyBestOf, isPlainRun, getLog, getRun, isCurrentRun, listRuns, putSummaries, saveRun, scoredAsClusters, type RunSummary } from './history';
+import { MAX_LOGS, OPEN_TIMEOUT_MS, VERIFIED_WAIT_MS, bestKey, bestOf, bestScore, bestsOf, dailyBestOf, isFunboxRun, isPlainRun, getLog, getRun, isCurrentRun, listRuns, putSummaries, saveRun, scoredAsClusters, type RunSummary } from './history';
 import { putPlaylists, type PlaylistResult } from './playlists';
 
 function summary(i: number, over: Partial<RunSummary> = {}): RunSummary {
@@ -477,6 +477,14 @@ describe('funbox and daily runs', () => {
     expect(isPlainRun(daily)).toBe(false);
     expect(isPlainRun(dailyPlain)).toBe(false);
     expect(isPlainRun(summary(5, { playlistId: 'p' }))).toBe(false);
+  });
+
+  it('isFunboxRun: a twist, not a daily, not a playlist step', () => {
+    expect(isFunboxRun(tiny)).toBe(true);
+    expect(isFunboxRun(plain)).toBe(false);
+    expect(isFunboxRun(daily)).toBe(false);
+    expect(isFunboxRun(dailyPlain)).toBe(false);
+    expect(isFunboxRun(summary(5, { playlistId: 'p', twist: 'tiny' }))).toBe(false);
   });
 
   it('bests skip funbox and daily runs', () => {

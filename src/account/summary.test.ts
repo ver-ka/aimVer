@@ -68,6 +68,7 @@ describe('parseRunSummary', () => {
     expect(parseRunSummary({ ...s, twist: 'mirrored', daily: 12 })).toEqual({ ...s, twist: 'mirrored', daily: 12 });
     expect(parseRunSummary({ ...s, daily: 1 })).toEqual({ ...s, daily: 1 });
     expect(parseRunSummary({ ...s, twist: 'nope' })).toBeNull();
+    expect(parseRunSummary({ ...s, twist: '' })).toBeNull();
     expect(parseRunSummary({ ...s, twist: 3 })).toBeNull();
     expect(parseRunSummary({ ...s, daily: 0 })).toBeNull();
     expect(parseRunSummary({ ...s, daily: -1 })).toBeNull();

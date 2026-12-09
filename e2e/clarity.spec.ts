@@ -73,6 +73,25 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
     selector: 'main.page',
   },
   {
+    name: 'home-funbox',
+    path: '/',
+    ready: async (page) => {
+      await expect(page.getByTestId('funbox-card-twists')).toHaveText('7');
+    },
+    selector: '[data-testid=funbox-card]',
+  },
+  {
+    name: 'funbox',
+    path: '/funbox',
+    ready: async (page) => {
+      await expect(page.getByTestId('funbox-twist')).toHaveCount(7);
+      // a row chosen and a row hovered, as well as plain ones
+      await page.getByTestId('funbox-twist').nth(4).click();
+      await page.getByTestId('funbox-twist').nth(2).hover();
+    },
+    selector: 'main.page',
+  },
+  {
     name: 'start-first-shot',
     path: '/play/gridshot?e2e=1&seed=1',
     ready: async (page) => {

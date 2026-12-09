@@ -298,7 +298,8 @@ export interface RowText {
 
 /** A funbox or daily run's label: `daily #12 · tiny targets`, `tiny targets`, or null for a plain run. */
 export function runTag(r: RunSummary): string | null {
-  const twist = r.twist === undefined ? null : TWIST_NAME[r.twist];
+  // A twist id this build does not know (stored by another version) is no tag.
+  const twist = r.twist === undefined ? null : (TWIST_NAME[r.twist] ?? null);
   if (r.daily !== undefined) return twist === null ? `daily #${r.daily}` : `daily #${r.daily} · ${twist}`;
   return twist;
 }

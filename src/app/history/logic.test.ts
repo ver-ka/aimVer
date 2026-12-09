@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_PARAMS, NO_MODIFIERS, RULES_VERSION, type DrillId } from '../../sim';
 import type { PlaylistResult, RunSummary } from '../../store';
-import { TWIST_IDS } from '../../daily/twists';
+import { TWIST_IDS, type TwistId } from '../../daily/twists';
 import { labelCaseOk } from '../copy';
 import {
   averageOfLast,
@@ -364,6 +364,11 @@ describe('runTag', () => {
     expect(runTag(r({ daily: 3 }))).toBe('daily #3');
     expect(runTag(r({}))).toBeNull();
     expect(runTag(r({ playlistId: 'p' }))).toBeNull();
+  });
+  it('a stored twist id this build does not know: no tag, not `undefined`', () => {
+    expect(runTag(r({ twist: 'gone' as TwistId }))).toBeNull();
+    expect(runTag(r({ twist: '' as TwistId }))).toBeNull();
+    expect(runTag(r({ twist: 'gone' as TwistId, daily: 4 }))).toBe('daily #4');
   });
   it('every tag passes labelCaseOk', () => {
     for (const twist of TWIST_IDS) {

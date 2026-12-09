@@ -12,6 +12,7 @@ import { CLUSTERS_CAP_MS, DRILL_IDS, clustersScore, resolveParams, type RunConfi
 import { DEFAULT_SETTINGS, PRESETS_KEY, SETTINGS_KEY, type FinderSession, type RunSummary } from '../src/store';
 import { SESSION_HINT_KEY } from '../src/account/sessionHint';
 import { newPreset } from '../src/app/custom/logic';
+import { FUNBOX_KEY } from '../src/app/play/funbox';
 import { asPlayer, signedIn, useFake } from './account';
 import { PLAYERS, scriptSession } from './finder-script';
 import { contrast, noSentences, playScript, withTheme } from './helpers';
@@ -291,6 +292,38 @@ test('the convert card shows cm/360 and the in-game sens and opens /convert', as
   await noSentences(page, 'convert-card');
   await card.getByRole('link', { name: 'open' }).click();
   await expect(page).toHaveURL('/convert');
+});
+
+test('the funbox card sits after custom and opens /funbox', async ({ page }) => {
+  await page.goto('/');
+  const tools = page.locator('.tools > .tool');
+  await expect(tools).toHaveCount(4);
+  const ids = await tools.evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')));
+  expect(ids).toEqual(['finder-card', 'custom-card', 'funbox-card', 'convert-card']);
+  const card = page.getByTestId('funbox-card');
+  await expect(card.getByRole('heading', { level: 3 })).toHaveText('funbox');
+  // before a first pick: how many twists there are
+  await expect(page.getByTestId('funbox-card-twists')).toHaveText('7');
+  await expect(card).toContainText('twists');
+  await expect(page.getByTestId('funbox-card-pick')).toHaveCount(0);
+  await noSentences(page, 'funbox-card');
+  // the four cards two by two, each the same width: finder and custom, then funbox and convert
+  const boxes = await tools.evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => ({ x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width) })));
+  expect(new Set(boxes.map((b) => b.w)).size).toBe(1);
+  expect(boxes[0].y).toBe(boxes[1].y);
+  expect(boxes[2].y).toBe(boxes[3].y);
+  expect(boxes[2].y).toBeGreaterThan(boxes[0].y);
+  expect(boxes[2].x).toBe(boxes[0].x);
+  // with a last pick: the pick itself
+  await page.evaluate((k) => localStorage.setItem(k, JSON.stringify({ drill: 'gridshot', durationMs: 30000, twist: 'tiny' })), FUNBOX_KEY);
+  await page.reload();
+  await expect(page.getByTestId('funbox-card-pick')).toHaveText('tiny targets · gridshot 30 s');
+  await noSentences(page, 'funbox-card');
+  const open = card.getByRole('link', { name: 'open' });
+  await expect(open).toHaveClass(/\bbtn\b/);
+  await open.click();
+  await expect(page).toHaveURL('/funbox');
+  await expect(page.getByRole('group', { name: 'twist' }).locator('[aria-pressed="true"]')).toContainText('tiny targets');
 });
 
 test('home: drills then tools; each drill, finder and custom card with its still', async ({ page }) => {

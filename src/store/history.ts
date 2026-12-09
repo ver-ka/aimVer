@@ -49,6 +49,11 @@ export function isPlainRun(r: Pick<RunSummary, 'playlistId' | 'twist' | 'daily'>
   return r.playlistId === undefined && r.twist === undefined && r.daily === undefined;
 }
 
+/** A funbox run: a twist, played outside the daily and any playlist. Its best is kept apart, under its twisted key (bestsOf). */
+export function isFunboxRun(r: Pick<RunSummary, 'playlistId' | 'twist' | 'daily'>): boolean {
+  return r.twist !== undefined && r.daily === undefined && r.playlistId === undefined;
+}
+
 /**
  * Whether a clusters summary's score is what the current rules give its own hits, misses and end
  * (endedAtMs, else durationMs, as the run was scored). Every run under them passes; a first-rules run
@@ -284,7 +289,7 @@ export function bestsOf(runs: readonly RunSummary[]): Map<string, number> {
     if (!isCurrentRun(r)) continue;
     let k: string;
     if (isPlainRun(r)) k = bestKey(r.drill, r.durationMs);
-    else if (r.twist !== undefined && r.daily === undefined && r.playlistId === undefined) k = bestKey(r.drill, r.durationMs, r.twist);
+    else if (isFunboxRun(r)) k = bestKey(r.drill, r.durationMs, r.twist);
     else continue;
     const b = out.get(k);
     if (b === undefined || r.score > b) out.set(k, r.score);

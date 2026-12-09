@@ -15,6 +15,7 @@ import { ConvertCard } from './home/ConvertCard';
 import { convertCardView } from './home/convert';
 import { CustomCard } from './home/CustomCard';
 import { finderCardView } from './home/finder';
+import { FunboxCard } from './home/FunboxCard';
 import { FinderCard } from './home/FinderCard';
 import { STILLS } from './home/stills';
 
@@ -99,6 +100,7 @@ export default function Home() {
         <div className="tools">
           <FinderCard view={finderView} />
           <CustomCard presets={presets ? listedPresets(presets).length : null} playlists={playlists} />
+          <FunboxCard />
           <ConvertCard view={convertView} />
         </div>
       </section>

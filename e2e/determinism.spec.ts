@@ -5,6 +5,7 @@ import { analysisOf, mathBits, plainOf, replayAim, timeBits, type PlainLog, type
 import { analyzeRun } from '../src/stats';
 import { Run, mulberry32, replay, trackingAim, type RunLog } from '../src/sim';
 import { K, countsTo, logOf, microEvs, moveTo, scriptFor, type Ev } from './scripts';
+import { funboxConfig } from '../src/app/play/funbox';
 
 // The server verifies a ranked run by replaying its log in Node. A run played in another engine ranks
 // only if that engine replays it to the very same numbers: each fixture is replayed in the page
@@ -210,5 +211,61 @@ test.describe('determinism', () => {
     const node = timeBits(s);
     expect(node.timeOf).toBe(Date.UTC(2026, 11, 1, 0, 0, 1, 250));
     expect(await page.evaluate((x) => (window as unknown as ProbeWindow).__aimverTime(x), s)).toEqual(node);
+  });
+});
+
+/** Tracking with its horizontal input mirrored: the script of the plain run with every x count turned, so it aims the same way. */
+function mirroredTracking(): RunLog {
+  const plain = runCfg('tracking', 30000, 21);
+  const cfg = funboxConfig({ twist: 'mirrored', durationMs: 30000 }, plain);
+  const evs = scriptFor(plain, 21).evs.map(([t, kind, dx, dy]): Ev => [t, kind, -dx, dy]);
+  return logOf(cfg, microEvs(evs)).log;
+}
+
+// The funbox twists change what the simulation does (a size, a sign, modifiers), so their runs must
+// replay the same in the page as in node too. Built with funboxConfig, as the play page builds them.
+const FUNBOX_FIXTURES: { name: string; log: RunLog }[] = [
+  { name: 'tiny gridshot', log: humanRun(funboxConfig({ twist: 'tiny', durationMs: 30000 }, runCfg('gridshot', 30000, 19)), 19).log },
+  { name: 'mirrored tracking', log: mirroredTracking() },
+  { name: 'shrinking precision', log: humanRun(funboxConfig({ twist: 'shrinking', durationMs: 60000 }, runCfg('precision', 60000, 20)), 20).log },
+];
+
+test.describe('determinism: funbox twists', () => {
+  test.beforeEach(async ({ page }) => open(page));
+
+  for (const { name, log } of FUNBOX_FIXTURES) {
+    test(`replay: ${name}`, async ({ page }, info) => {
+      const plain: PlainLog = plainOf(log);
+      const node = replayAim(plain);
+      const { yaw, pitch, ...result } = node;
+      expect(result).toEqual(replay(log));
+      expect(result).toEqual(analyzeRun(log).result);
+      expect([yaw, pitch].every(Number.isFinite)).toBe(true);
+      expect(await page.evaluate((p) => (window as unknown as ProbeWindow).__aimverReplay(p), plain)).toEqual(node);
+      const analysis = await page.evaluate((p) => (window as unknown as ProbeWindow).__aimverAnalysis(p), plain);
+      const diff = differences(analysis, analysisOf(plain), 1e-9);
+      info.annotations.push({ type: 'analysis', description: `${diff.exact.length} numbers not bit-identical to node's${diff.exact.length ? `, first ${diff.exact[0]}` : ''}` });
+      expect(diff.beyond).toEqual([]);
+    });
+  }
+
+  test('the funbox fixtures carry their twist and play like runs: hits and misses', () => {
+    const [tiny, mirrored, shrinking] = FUNBOX_FIXTURES.map((f) => f.log);
+    expect(tiny.cfg.variant).toEqual({ sizeMul: 0.6 });
+    expect(mirrored.cfg.variant).toEqual({ mirror: true });
+    expect(shrinking.cfg.modifiers).toEqual({ shrinkTo: 0.4 });
+    for (const { name, log } of FUNBOX_FIXTURES) {
+      const r = replay(log);
+      if (r.drill === 'tracking') {
+        expect(r.onTargetPct, name).toBeGreaterThan(0);
+        expect(r.onTargetPct, name).toBeLessThan(100);
+      } else {
+        expect(r.hits, name).toBeGreaterThan(0);
+        expect(r.shots, name).toBeGreaterThan(r.hits);
+      }
+    }
+    // the twist changed the run: the same script without it scores otherwise
+    const unmirrored = { ...mirrored, cfg: { ...mirrored.cfg, variant: undefined } };
+    expect(replay(unmirrored).onTargetPct).not.toBe(replay(mirrored).onTargetPct);
   });
 });
