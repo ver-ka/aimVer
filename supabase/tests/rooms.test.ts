@@ -25,6 +25,12 @@ import { resolveRoomSettings, type RoomSettingsInput, type StoredRoomSettings } 
 import { phaseOf } from '../../src/rooms/state';
 import { CLUSTERS_CAP_MS } from '../../src/sim';
 import { openDb, type Db } from './harness';
+import { loadState } from './load';
+import { emptyState, type FakeState } from '../../src/account/fake/state';
+import { fakeRoomAct, fakeRoomCreate, fakeRoomJoin, fakeRoomStart, fakeRoomState, fakeRoomSubmit } from '../../src/account/fake/rooms';
+import { roomReadOf } from '../../src/account/supabase/map';
+import type { RoomAction, RoomRead, RoomState } from '../../src/rooms/state';
+import type { RoomResultRow } from '../../src/server/store';
 
 type Who = Parameters<Db['as']>[0];
 const user = (uid: string): Who => ({ role: 'authenticated', uid });
@@ -1282,5 +1288,240 @@ describe('rooms', () => {
         expect(await cleanup()).toEqual({ closed: 0, deleted: 0 });
       });
     });
+  });
+
+  describe('parity', () => {
+    // One scripted sequence, applied to a FakeState by the fake's functions and, step by step, to the
+    // database by the SQL functions over the fake's state before the step (loadState). After each step
+    // every viewer's room_state (mapped by roomReadOf) must equal the fake's fakeRoomState, `now` aside.
+    // The database runs on the real clock, so the fake's state is loaded shifted to it (every time + d)
+    // and the database's answer shifted back; a time the step itself writes (a seen, a ready, a go time)
+    // is the database's now() and may differ from the fake's by the call's own latency, so times are
+    // compared within TOL ms, everything else exactly. Every decision of the sequence (presence, the
+    // host's absence, a deadline) is seconds from its bound.
+    const TOL = 1500;
+    const S = 1000;
+    const T0 = Date.UTC(2026, 11, 9, 12, 0, 0);
+    const TIME_KEYS = new Set(['joinedAt', 'seenAt', 'readyAt', 'goAt', 'deadline']);
+    const pid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+    const [H, A, B, C, X] = [1, 2, 3, 4, 5].map(pid);
+    const VIEWERS = [H, A, B, C, X];
+    const CODE = 'AB2C';
+    const SEED_1 = 4_000_000_000;
+    const SEED_2 = 2_200_000_000;
+    const ok = (score: number) => ({ status: 'ok' as const, reason: null, score, hits: 10, shots: 12, accuracy: 10 / 12 });
+    const VOID = { status: 'void' as const, reason: 'mismatch', score: 0, hits: 0, shots: 0, accuracy: 0 };
+
+    type Step = { at: number; label: string } & (
+      | { kind: 'create'; by: string }
+      | { kind: 'join'; by: string }
+      | { kind: 'act'; by: string; action: RoomAction }
+      | { kind: 'start'; by: string; seed: number }
+      | { kind: 'submit'; by: string; round: number; result: RoomResultRow }
+      | { kind: 'read'; by: string }
+    );
+    const STEPS: Step[] = [
+      { at: 0, label: 'create', kind: 'create', by: H },
+      { at: 1, label: 'join A', kind: 'join', by: A },
+      { at: 2, label: 'join B', kind: 'join', by: B },
+      { at: 3, label: 'join C', kind: 'join', by: C },
+      { at: 4, label: 'ready H', kind: 'act', by: H, action: { kind: 'ready', on: true } },
+      { at: 5, label: 'ready A', kind: 'act', by: A, action: { kind: 'ready', on: true } },
+      { at: 6, label: 'ready B', kind: 'act', by: B, action: { kind: 'ready', on: true } },
+      { at: 7, label: 'ready C', kind: 'act', by: C, action: { kind: 'ready', on: true } },
+      // Round 1: go at 13 s, deadline 63 s; all four on the roster.
+      { at: 8, label: 'start', kind: 'start', by: H, seed: SEED_1 },
+      { at: 40, label: 'submit A ok', kind: 'submit', by: A, round: 1, result: ok(50) },
+      { at: 41, label: 'submit B void', kind: 'submit', by: B, round: 1, result: VOID },
+      // Past the deadline: A's read closes round 1 (H and C dnf; B, H, C share place 2) and, H unseen
+      // for 67 s (HOST_AWAY_MS 60 s), hands host to A.
+      { at: 75, label: 'overdue close', kind: 'read', by: A },
+      { at: 76, label: 'seen C', kind: 'act', by: C, action: { kind: 'seen' } },
+      // Round 2 (next round, no ready step): A, B, C present; go at 83 s, deadline 133 s.
+      { at: 78, label: 'next round', kind: 'start', by: A, seed: SEED_2 },
+      { at: 90, label: 'kick C mid-round', kind: 'act', by: A, action: { kind: 'kick', userId: C } },
+      { at: 100, label: 'submit B ok', kind: 'submit', by: B, round: 2, result: ok(60) },
+      // The last result closes round 2: A and B share place 1.
+      { at: 105, label: 'close', kind: 'submit', by: A, round: 2, result: ok(60) },
+      { at: 106, label: 'watch B', kind: 'act', by: B, action: { kind: 'watch', on: true } },
+      // Between rounds with fewer than 2 present players: the next match.
+      { at: 107, label: 'new_match', kind: 'act', by: A, action: { kind: 'new_match' } },
+    ];
+
+    const RPC: Record<RoomAction['kind'], (a: RoomAction) => [string, unknown[]]> = {
+      seen: () => ['room_seen($1)', []],
+      ready: (a) => ['room_ready($1, $2)', [(a as { on: boolean }).on]],
+      watch: (a) => ['room_watch($1, $2)', [(a as { on: boolean }).on]],
+      kick: (a) => ['room_kick($1, $2)', [(a as { userId: string }).userId]],
+      host: (a) => ['room_make_host($1, $2)', [(a as { userId: string }).userId]],
+      public: (a) => ['room_public($1, $2)', [(a as { on: boolean }).on]],
+      lock: (a) => ['room_lock($1, $2)', [(a as { on: boolean }).on]],
+      leave: () => ['room_leave($1)', []],
+      new_match: () => ['room_new_match($1)', []],
+    };
+
+    /** The fake's state at the start: the five players (X never joins), no room. */
+    function initial(): FakeState {
+      const s = emptyState();
+      for (const id of VIEWERS) {
+        s.users.push({ id, avatarUrl: null });
+        s.profiles.push({
+          id,
+          handle: `p_${id.slice(-4)}`,
+          avatarUrl: null,
+          bio: '',
+          country: null,
+          socials: {},
+          setup: null,
+          finder: null,
+          bannerChoice: null,
+          createdAt: '2026-11-01T00:00:00.000Z',
+          showSetup: true,
+          showFinder: true,
+          handleChangedAt: null,
+          banned: false,
+        });
+      }
+      return s;
+    }
+
+    /** The state with every room time moved by `d` ms. */
+    function shifted(s: FakeState, d: number): FakeState {
+      const c = structuredClone(s);
+      const on = (v: number | null) => (v === null ? null : v + d);
+      for (const r of c.rooms ?? []) {
+        r.createdAt += d;
+        r.touchedAt += d;
+        r.closedAt = on(r.closedAt);
+        for (const m of r.members) Object.assign(m, { joinedAt: m.joinedAt + d, seenAt: m.seenAt + d, readyAt: on(m.readyAt), leftAt: on(m.leftAt) });
+        for (const x of r.rounds) Object.assign(x, { goAt: x.goAt + d, deadline: x.deadline + d, closedAt: on(x.closedAt) });
+        for (const y of r.results) y.at += d;
+      }
+      for (const l of c.roomLimits ?? []) l.at += d;
+      return c;
+    }
+
+    /** The fake's step: its answer, `s` changed in place. */
+    function fakeStep(s: FakeState, st: Step, now: number): unknown {
+      const nudge = () => {};
+      switch (st.kind) {
+        case 'create':
+          return fakeRoomCreate(s, st.by, CODE, FT3, now, nudge);
+        case 'join':
+          return fakeRoomJoin(s, st.by, CODE, now, nudge);
+        case 'act':
+          return fakeRoomAct(s, st.by, CODE, st.action, now, nudge);
+        case 'start':
+          return fakeRoomStart(s, st.by, CODE, st.seed, false, now, nudge);
+        case 'submit':
+          return fakeRoomSubmit(s, st.by, s.rooms![0].id, st.round, st.result, now, nudge);
+        case 'read':
+          return fakeRoomState(s, st.by, CODE, now, nudge);
+      }
+    }
+
+    /** The database's step, through the SQL functions as each is called (the server's as the service role). */
+    async function sqlStep(st: Step, roomId: string | null): Promise<unknown> {
+      switch (st.kind) {
+        case 'create':
+          return create(st.by, CODE, FT3);
+        case 'join':
+          return join(st.by, CODE);
+        case 'act': {
+          const [fn, args] = RPC[st.action.kind](st.action);
+          return call(st.by, fn, [CODE, ...args]);
+        }
+        case 'start':
+          return svc(`public.room_start($1, $2, $3, $4)`, [st.by, CODE, st.seed, false]);
+        case 'submit':
+          return svc(`public.room_submit($1, $2, $3, $4::jsonb)`, [st.by, roomId, st.round, JSON.stringify(st.result)]);
+        case 'read':
+          return sqlRead(st.by);
+      }
+    }
+
+    const sqlRead = async (uid: string) => (await db.as(user(uid), (q) => q<{ v: unknown }>(`select public.room_state($1) as v`, [CODE])))[0].v;
+
+    /** A read with `now` dropped. */
+    function nowless(r: unknown): unknown {
+      if (r && typeof r === 'object' && 'state' in r) {
+        const { now: _now, ...state } = (r as { state: RoomState }).state;
+        void _now;
+        return { ...r, state };
+      }
+      return r;
+    }
+    /** The database's read as the backend maps it: SQL null is none, an `{ error }` as it is, the rest through roomReadOf. */
+    const sqlReadOf = (v: unknown): unknown => nowless(v === null ? { kind: 'none' } : typeof v === 'object' && 'error' in v ? v : roomReadOf(v));
+
+    /** `got` (the database's, on the shifted clock) moved back by `d`, each time within TOL of `want`'s taken as it. */
+    function aligned(got: unknown, want: unknown, d: number, key = ''): unknown {
+      if (TIME_KEYS.has(key) && typeof got === 'number') {
+        const back = got - d;
+        return typeof want === 'number' && Math.abs(back - want) <= TOL ? want : back;
+      }
+      if (Array.isArray(got)) return got.map((g, i) => aligned(g, Array.isArray(want) ? want[i] : undefined, d));
+      if (got && typeof got === 'object') {
+        const w = (want && typeof want === 'object' ? want : {}) as Record<string, unknown>;
+        return Object.fromEntries(Object.entries(got).map(([k, g]) => [k, aligned(g, w[k], d, k)]));
+      }
+      return got;
+    }
+
+    it('the fake and SQL agree on rooms', async () => {
+      const fake = initial();
+      const seen = { void: false, dnf: false, sharedPlace: false, handover: false, kickedOutside: false, steps: 0 };
+      let dbRoomId: string | null = null;
+      for (const st of STEPS) {
+        const now = T0 + st.at * S;
+        // The database: the fake's state before the step, shifted to the real clock, then the step.
+        await db.reset();
+        const d = Date.now() - now;
+        await loadState(db, shifted(fake, d));
+        const sqlAnswer = await sqlStep(st, fake.rooms?.[0]?.id ?? null);
+        const sqlReads: unknown[] = [];
+        for (const v of VIEWERS) sqlReads.push(await sqlRead(v));
+
+        // The fake: the step, then the same reads in the same order on a copy.
+        const fakeAnswer = fakeStep(fake, st, now);
+        const copy = structuredClone(fake);
+        const fakeReads = VIEWERS.map((v) => fakeRoomState(copy, v, CODE, now, () => {}));
+
+        if (st.kind === 'create') {
+          dbRoomId = (sqlAnswer as { id: string }).id;
+          expect(fakeAnswer).toEqual({ id: expect.any(String) });
+        } else if (st.kind === 'start') {
+          const { round, go_at } = sqlAnswer as { round: number; go_at: number };
+          expect(aligned({ round, goAt: go_at }, fakeAnswer, d)).toEqual(fakeAnswer);
+        } else if (st.kind !== 'read') {
+          expect([st.label, sqlAnswer]).toEqual([st.label, fakeAnswer]);
+        }
+        for (const [i, v] of VIEWERS.entries()) {
+          const want = nowless(fakeReads[i]);
+          let got = sqlReadOf(sqlReads[i]);
+          // The created room's id is the database's own on that step only (later steps load the fake's).
+          if (st.kind === 'create' && got && typeof got === 'object' && 'state' in got) {
+            const g = got as { state: RoomState };
+            if (g.state.id === dbRoomId) got = { ...g, state: { ...g.state, id: fake.rooms![0].id } };
+          }
+          expect([st.label, v, aligned(got, want, d)]).toEqual([st.label, v, want]);
+          // What the sequence shows, so the check is not vacuous.
+          const r = fakeReads[i] as RoomRead;
+          if (r && 'kind' in r && r.kind === 'in') {
+            const res = r.state.results;
+            if (res.some((x) => x.status === 'void')) seen.void = true;
+            if (res.some((x) => x.status === 'dnf')) seen.dnf = true;
+            if (res.some((x, j) => res.some((y, k) => j !== k && x.round === y.round && x.place === y.place))) seen.sharedPlace = true;
+            if (r.state.host === A) seen.handover = true;
+          }
+          if (r && 'kind' in r && r.kind === 'outside' && r.kicked) seen.kickedOutside = true;
+        }
+        seen.steps++;
+      }
+      expect(seen).toEqual({ void: true, dnf: true, sharedPlace: true, handover: true, kickedOutside: true, steps: STEPS.length });
+      // The end: the next match's lobby, read alike.
+      const end = fakeRoomState(structuredClone(fake), A, CODE, T0 + 108 * S, () => {}) as RoomRead;
+      expect(end).toMatchObject({ kind: 'in', state: { match: 2, phase: 'lobby', round: null, results: [], host: A } });
+    }, 120_000);
   });
 });

@@ -21,6 +21,11 @@ import { POST as runsPost } from '../app/api/runs/route';
 import { GET as dailyGet } from '../app/api/daily/route';
 import { GET as seasonsGet } from '../app/api/seasons/route';
 import { POST as ticketsPost } from '../app/api/tickets/route';
+import { POST as roomCreatePost } from '../app/api/rooms/route';
+import { POST as roomJoinPost } from '../app/api/rooms/[code]/join/route';
+import { POST as roomSettingsPost } from '../app/api/rooms/[code]/settings/route';
+import { POST as roomStartPost } from '../app/api/rooms/[code]/start/route';
+import { POST as roomSubmitPost } from '../app/api/rooms/[code]/submit/route';
 import { AVATAR_BYTES_MAX, avatarPath, avatarRule, storageAvatarUrl, type AvatarExt } from '../account/avatarUpload';
 import type { Doc, SubmitResult, Ticket } from '../account/backend';
 import { bannerPath, bannerPaths } from '../account/bannerUpload';
@@ -30,6 +35,8 @@ import { DOC_BYTES_MAX, SUBMIT_GAP_MS, clientAllowance } from '../account/fake/l
 import { gunzipCapped, gzip } from '../account/gzip';
 import { HOLD_OVER_TOP } from '../account/plausibility';
 import { SupabaseBackend, type Api } from '../account/supabase/backend';
+import { SupabaseRoomBus } from '../account/supabase/roomBus';
+import type { RoomBusHandlers } from '../rooms/bus';
 import { reaching, rowOfRun, timed } from '../account/supabase/map';
 import { humanRun, humanRunUnder, pngOf, runCfg, summaryFor, webpOf } from '../account/testing';
 import { signTicket, ticketKey } from '../account/ticket';
@@ -56,6 +63,9 @@ const PLAYER_TABLES = [
   ['submissions', 'user_id'],
   ['ticket_mints', 'user_id'],
   ['ticket_reuses', 'user_id'],
+  ['room_members', 'user_id'],
+  ['room_results', 'user_id'],
+  ['room_limits', 'user_id'],
 ] as const;
 const GRID15: Board = { drill: 'gridshot', durationMs: 15000 };
 const GRID60: Board = { drill: 'gridshot', durationMs: 60000 };
@@ -165,8 +175,28 @@ if (env === null) {
     }
   }
 
+  /**
+   * Every room these players host or were ever in, with its members, rounds and results (a deleted
+   * user's room keeps its row with no host, so it goes first), and their room limits.
+   */
+  async function wipeRooms(ids: readonly string[]): Promise<void> {
+    if (ids.length === 0) return;
+    const { data: rows, error } = await admin.from('room_members').select('room_id').in('user_id', [...ids]);
+    if (error) throw fail('wipeRooms members', error);
+    const { data: hosted, error: hostError } = await admin.from('rooms').select('id').in('host', [...ids]);
+    if (hostError) throw fail('wipeRooms hosted', hostError);
+    const roomIds = [...new Set([...(rows ?? []).map((r) => r.room_id as string), ...(hosted ?? []).map((r) => r.id as string)])];
+    if (roomIds.length > 0) {
+      const { error: delError } = await admin.from('rooms').delete().in('id', roomIds);
+      if (delError) throw fail('wipeRooms rooms', delError);
+    }
+    const { error: limError } = await admin.from('room_limits').delete().in('user_id', [...ids]);
+    if (limError) throw fail('wipeRooms limits', limError);
+  }
+
   /** Every row and stored object of these players, their users kept: fresh players again. */
   async function wipe(ids: readonly string[]): Promise<void> {
+    await wipeRooms(ids);
     for (const [table, column] of PLAYER_TABLES) {
       const { error } = await admin.from(table).delete().in(column, [...ids]);
       if (error) throw fail(`wipe ${table}`, error);
@@ -216,7 +246,20 @@ if (env === null) {
   let current: 1 | 2 | null = null;
   /** Players whose account a case deleted: made again when next signed in. */
   const deleted = new Set<1 | 2>();
+  // The room routes take the code from the path, as Next passes it (awaited params).
+  const ROOM_ROUTES: Record<string, (r: Request, ctx: { params: Promise<{ code: string }> }) => Promise<Response>> = {
+    join: roomJoinPost,
+    settings: roomSettingsPost,
+    start: roomStartPost,
+    submit: roomSubmitPost,
+  };
   const api: Api = async (path, init) => {
+    const roomPath = /^\/api\/rooms\/([^/]+)\/(join|settings|start|submit)$/.exec(path);
+    if (path === '/api/rooms' && init.method === 'POST') return roomCreatePost(new Request(new URL(path, 'http://localhost'), init));
+    if (roomPath && init.method === 'POST') {
+      const code = decodeURIComponent(roomPath[1]);
+      return ROOM_ROUTES[roomPath[2]](new Request(new URL(path, 'http://localhost'), init), { params: Promise.resolve({ code }) });
+    }
     const handler = ROUTES[path]?.[init.method ?? 'GET'];
     if (!handler) return Response.json({ error: 'not_found' }, { status: 404 });
     const res = await handler(new Request(new URL(path, 'http://localhost'), init));
@@ -303,8 +346,10 @@ if (env === null) {
   }
 
   beforeAll(async () => {
-    // A run that died part way left its users: they go first, with everything of theirs.
-    for (const id of await testUsers()) await store.deleteUser(id);
+    // A run that died part way left its users: they go first, with everything of theirs (their rooms too).
+    const left = await testUsers();
+    await wipeRooms(left);
+    for (const id of left) await store.deleteUser(id);
     deps = {
       store,
       key: await ticketKey(secret),
@@ -319,6 +364,8 @@ if (env === null) {
 
   afterAll(async () => {
     await signOut();
+    // Rooms first: deleting a user leaves a room they hosted, with no host.
+    await wipeRooms([...made]);
     for (const id of await testUsers()) expect(await store.deleteUser(id)).toBe(true);
     expect(await testUsers()).toEqual([]);
     const ids = [...made];
@@ -333,6 +380,89 @@ if (env === null) {
   // The contract's quota case pushes 5000 runs of a day-0 account onto a shared free-tier project: the docs half runs below.
   backendContract('supabase (live)', rig, {
     'quota: a push past the budget lands nothing and answers quota': 'pushes 5000 runs of a day-0 account onto the shared live project; the docs half runs in the live suite',
+  });
+
+  // Realtime itself, which PGlite cannot show: the private channel room:<id> and its policies
+  // (room_topic_member), a database nudge, a client broadcast and presence. Needs the rooms migration
+  // applied and Realtime's "Allow public access" off (the owner's steps).
+  describe('live: rooms realtime', () => {
+    const ROOM_GRID = { drill: 'gridshot', durationMs: 30000, twist: null, match: 'one' } as const;
+    const buses: SupabaseRoomBus[] = [];
+    const clients: SupabaseClient[] = [];
+    afterEach(async () => {
+      for (const b of buses.splice(0)) b.close();
+      for (const c of clients.splice(0)) await c.removeAllChannels();
+    });
+
+    /** A bus of player `n` on its own client, and what it heard. */
+    function busOf(n: 1 | 2) {
+      const client = asPlayer(n);
+      clients.push(client);
+      const bus = new SupabaseRoomBus(client);
+      buses.push(bus);
+      const heard = { status: [] as boolean[], nudges: 0, live: [] as unknown[], presence: [] as string[][] };
+      const h: RoomBusHandlers = {
+        nudge: () => void heard.nudges++,
+        live: (p) => void heard.live.push(p),
+        react: () => {},
+        presence: (uids) => void heard.presence.push(uids),
+        status: (up) => void heard.status.push(up),
+      };
+      return { bus, heard, h };
+    }
+    /** Waits up to `ms` for `ok()`. */
+    async function until(ok: () => boolean, ms = 15_000): Promise<boolean> {
+      for (const end = Date.now() + ms; Date.now() < end; await pause(200)) if (ok()) return true;
+      return ok();
+    }
+
+    it('a non-member\'s private join is refused; a member\'s comes up, hears a nudge from room_ready and the other\'s live broadcast; presence shows both', async () => {
+      const b = await freshPlayers();
+      await withHandle(b, 2);
+      await withHandle(b, 1);
+      const made = await b.roomCreate(ROOM_GRID);
+      if (!made.ok) throw new Error(`roomCreate: ${made.error}`);
+      const { code } = made.data;
+      const read = await b.roomState(code);
+      if (!read.ok || read.data.kind !== 'in') throw new Error('roomState: not in');
+      const roomId = read.data.state.id;
+
+      // Player 2 is no member yet: the policy refuses the join, and it never comes up.
+      const stranger = busOf(2);
+      stranger.bus.subscribe(roomId, players[2].id, stranger.h);
+      expect(await until(() => stranger.heard.status.length > 0)).toBe(true);
+      await pause(5_000);
+      expect(stranger.heard.status).toEqual([false]);
+
+      const one = busOf(1);
+      one.bus.subscribe(roomId, players[1].id, one.h);
+      expect(await until(() => one.heard.status.includes(true))).toBe(true);
+
+      await signInAs(2);
+      const joined = await b.roomJoin(code);
+      expect(joined).toEqual({ ok: true, data: { id: roomId } });
+      const two = busOf(2);
+      two.bus.subscribe(roomId, players[2].id, two.h);
+      expect(await until(() => two.heard.status.includes(true))).toBe(true);
+
+      // A database nudge (room_ready's) reaches player 1.
+      const before = one.heard.nudges;
+      expect(await b.roomAct(code, { kind: 'ready', on: true })).toEqual({ ok: true, data: null });
+      expect(await until(() => one.heard.nudges > before)).toBe(true);
+
+      // A client broadcast reaches the other member, never its sender.
+      two.bus.send('live', { uid: players[2].id, round: 1, score: 7 });
+      expect(await until(() => one.heard.live.length > 0)).toBe(true);
+      expect(one.heard.live[0]).toEqual({ uid: players[2].id, round: 1, score: 7 });
+      await pause(1_000);
+      expect(two.heard.live).toEqual([]);
+
+      // Presence sync lists both, each with its own uid first.
+      const both = (uids: string[] | undefined) => uids !== undefined && uids.includes(players[1].id) && uids.includes(players[2].id);
+      expect(await until(() => both(one.heard.presence.at(-1)) && both(two.heard.presence.at(-1)))).toBe(true);
+      expect(one.heard.presence.at(-1)![0]).toBe(players[1].id);
+      expect(two.heard.presence.at(-1)![0]).toBe(players[2].id);
+    });
   });
 
   describe('live: quota', () => {

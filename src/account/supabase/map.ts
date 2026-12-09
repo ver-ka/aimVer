@@ -17,6 +17,11 @@ import { HIDDEN_SETUP, parseRunSummary } from '../summary';
 import type { RunSummary } from '../../store';
 import { addDays, dailyFor, dayIndex, type DailyToday } from '../../daily/def';
 import type { DailyStreak } from '../../daily/streak';
+import { isTwistId } from '../../daily/twists';
+import type { RoomStatus } from '../../rooms/score';
+import { storedSettingsOf, type RoundConfig } from '../../rooms/settings';
+import type { RoomMember, RoomPeek, RoomPhase, RoomRead, RoomResult, RoomRoundView } from '../../rooms/state';
+import { DRILL_IDS } from '../../sim';
 
 type Row = Record<string, unknown>;
 
@@ -464,4 +469,127 @@ export function keysetAfter(columns: readonly string[], values: readonly string[
       return i === 0 ? gt : `and(${[...eq, gt].join(',')})`;
     })
     .join(',');
+}
+
+// Rooms (20261204000022_rooms.sql). Times arrive as epoch ms (room_ms), numbers in the jsonb.
+
+const ROOM_PHASES: readonly RoomPhase[] = ['lobby', 'round', 'between', 'over'];
+const ROOM_STATUSES: readonly RoomStatus[] = ['ok', 'void', 'dnf'];
+const bool = (v: unknown): v is boolean => typeof v === 'boolean';
+const whole = (v: unknown, min: number): v is number => Number.isSafeInteger(v) && (v as number) >= min;
+const msOrNull = (v: unknown): v is number | null => v === null || num(v);
+/** A handle as the fake gives one: a member with no profile (deleted) has ''. */
+const handleOf = (v: unknown): string | null => (v === null ? '' : str(v) ? v : null);
+/** An avatar shown in a room: a storage avatar of this project only (publicAvatarOf); a value of another type does not read. */
+const roomAvatarOf = (v: unknown, origin: string | null): string | null | undefined => (v === null ? null : str(v) ? publicAvatarOf(v, origin) : undefined);
+
+/**
+ * A round's seed as the client plays it: a uint32 JS number. room_state writes it into jsonb (a JSON
+ * number); a decimal string or a BigInt (a driver's bigint) is the same number. Anything else is
+ * undefined (does not read), so a seed can never arrive as a string and void every run.
+ */
+export function seedOf(v: unknown): number | undefined {
+  const n = typeof v === 'bigint' ? Number(v) : typeof v === 'string' && /^\d{1,10}$/.test(v) ? Number(v) : v;
+  return Number.isInteger(n) && (n as number) >= 0 && (n as number) <= 0xffffffff ? (n as number) : undefined;
+}
+
+/** A round's config: an object naming a drill with a finite length (its own fields as stored). */
+function roundConfigOf(v: unknown): RoundConfig | null {
+  const c = rowOf(v);
+  return c && (DRILL_IDS as readonly unknown[]).includes(c.drill) && num(c.durationMs) ? (c as unknown as RoundConfig) : null;
+}
+
+/** room_peek_of's jsonb `{ code, settings, players, phase, public, locked }`, its settings through storedSettingsOf; else null. */
+export function roomPeekOf(v: unknown): RoomPeek | null {
+  const r = rowOf(v);
+  const settings = r && storedSettingsOf(r.settings);
+  if (!r || !settings || !str(r.code) || !count(r.players) || !ROOM_PHASES.includes(r.phase as RoomPhase) || !bool(r.public) || !bool(r.locked)) return null;
+  return { code: r.code, settings, players: r.players, phase: r.phase as RoomPhase, public: r.public, locked: r.locked };
+}
+
+/** rooms_public's jsonb array: each peek through roomPeekOf, one that does not read dropped; null for no array. */
+export function roomPeeksOf(v: unknown): RoomPeek[] | null {
+  return Array.isArray(v) ? v.map(roomPeekOf).filter((p): p is RoomPeek => p !== null) : null;
+}
+
+function roomMemberOf(v: unknown, origin: string | null): RoomMember | null {
+  const m = rowOf(v);
+  if (!m || !uuid(m.user_id) || !msOrNull(m.ready_at) || !bool(m.watching) || !num(m.joined_at) || !num(m.seen_at)) return null;
+  const handle = handleOf(m.handle);
+  const avatarUrl = roomAvatarOf(m.avatar_url, origin);
+  if (handle === null || avatarUrl === undefined) return null;
+  return { userId: m.user_id, handle, avatarUrl, readyAt: m.ready_at, watching: m.watching, joinedAt: m.joined_at, seenAt: m.seen_at };
+}
+
+function roomRoundOf(v: unknown): RoomRoundView | null {
+  const x = rowOf(v);
+  const config = x && roundConfigOf(x.config);
+  if (!x || !config || !whole(x.round, 1) || !whole(x.match, 1) || !num(x.go_at) || !num(x.deadline) || !bool(x.closed)) return null;
+  const seed = x.seed === null ? null : seedOf(x.seed);
+  if (seed === undefined || !(x.twist === null || isTwistId(x.twist))) return null;
+  if (!Array.isArray(x.roster) || !x.roster.every(uuid)) return null;
+  return { round: x.round, match: x.match, config, seed, twist: x.twist, goAt: x.go_at, deadline: x.deadline, roster: [...x.roster], closed: x.closed };
+}
+
+function roomResultOf(v: unknown, origin: string | null): RoomResult | null {
+  const y = rowOf(v);
+  if (!y || !whole(y.round, 1) || !uuid(y.user_id) || !ROOM_STATUSES.includes(y.status as RoomStatus)) return null;
+  if (!num(y.score) || !count(y.hits) || !count(y.shots) || !num(y.accuracy) || !whole(y.place, 0) || !whole(y.points, 0)) return null;
+  const handle = handleOf(y.handle);
+  const avatarUrl = roomAvatarOf(y.avatar_url, origin);
+  if (handle === null || avatarUrl === undefined) return null;
+  return {
+    round: y.round,
+    userId: y.user_id,
+    handle,
+    avatarUrl,
+    status: y.status as RoomStatus,
+    score: y.score,
+    hits: y.hits,
+    shots: y.shots,
+    accuracy: y.accuracy,
+    place: y.place,
+    points: y.points,
+  };
+}
+
+/**
+ * room_state's jsonb as a RoomRead: `{ member: false, kicked, peek }` is outside; the member's answer
+ * (snake case, times as epoch ms) is `in`, its settings through storedSettingsOf, its ids UUIDs, its
+ * numbers finite and its phase one of the four. Anything else, an `{ error }` and null included, is
+ * null (the caller reads SQL null and the errors itself). An avatar shows only when it is a storage
+ * avatar of `storageOrigin` (publicAvatarOf).
+ */
+export function roomReadOf(v: unknown, storageOrigin: string | null = null): RoomRead | null {
+  const r = rowOf(v);
+  if (!r) return null;
+  if (r.member === false) {
+    const peek = roomPeekOf(r.peek);
+    return peek && bool(r.kicked) ? { kind: 'outside', kicked: r.kicked, peek } : null;
+  }
+  const settings = storedSettingsOf(r.settings);
+  if (!settings || !uuid(r.id) || !str(r.code) || !(r.host === null || uuid(r.host)) || !bool(r.public) || !bool(r.locked)) return null;
+  if (!whole(r.match, 1) || !ROOM_PHASES.includes(r.phase as RoomPhase) || !num(r.now)) return null;
+  if (!Array.isArray(r.members) || !Array.isArray(r.results)) return null;
+  const members = r.members.map((m) => roomMemberOf(m, storageOrigin));
+  const results = r.results.map((y) => roomResultOf(y, storageOrigin));
+  const round = r.round === null ? null : roomRoundOf(r.round);
+  if (!members.every((m) => m !== null) || !results.every((y) => y !== null) || (r.round !== null && round === null)) return null;
+  return {
+    kind: 'in',
+    state: {
+      id: r.id,
+      code: r.code,
+      host: r.host,
+      public: r.public,
+      locked: r.locked,
+      settings,
+      match: r.match,
+      phase: r.phase as RoomPhase,
+      members: members as RoomMember[],
+      round,
+      results: results as RoomResult[],
+      now: r.now,
+    },
+  };
 }

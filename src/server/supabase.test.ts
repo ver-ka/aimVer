@@ -6,6 +6,7 @@ import { RULES_VERSION } from '../sim';
 import type { RunSummary } from '../store';
 import { isStorageAvatar } from '../account/avatarUpload';
 import { SupabaseServerStore, serviceClient } from './supabase';
+import { resolveRoomSettings, type StoredRoomSettings } from '../rooms/settings';
 
 const URL_ = 'https://test.supabase.co';
 const SECRET = 'sb_secret_0123456789abcdefghijklmnop';
@@ -624,5 +625,110 @@ describe('supabase server store', () => {
     await expect(store.dailyVerdict(ME, RUN)).rejects.toThrow(/daily_verdict/);
     await expect(store.dailyRankOf(ME, 35)).rejects.toThrow(/daily_rank/);
     await expect(store.writeDaily(ME, { runId: RUN, day: 35, at: '2026-12-05T12:00:15.000Z', score: 1, accuracy: 1, cm360: 30, held: false })).rejects.toThrow(/daily_write/);
+  });
+
+  describe('rooms', () => {
+    const ROOM = '55555555-5555-4555-8555-555555555555';
+    const OTHER = '44444444-4444-4444-8444-444444444444';
+    const SETTINGS = resolveRoomSettings({ drill: 'gridshot', durationMs: 30000, twist: null, match: 'one' }, '2026-12-09T00:00:00.000Z') as StoredRoomSettings;
+    // Past 2^31, as every epoch ms and half the seeds are.
+    const T = 1_765_000_000_123;
+    const SEED = 4_294_967_295;
+    const RESULT = { status: 'ok' as const, reason: null, score: 12.5, hits: 10, shots: 12, accuracy: 10 / 12 };
+
+    it('the room store methods call their rpcs with these arguments and map their answers', async () => {
+      let body: unknown = { id: ROOM };
+      const { store, sent } = rig(() => ({ status: 200, body }));
+      const last = () => [sent[sent.length - 1].method, sent[sent.length - 1].url.pathname, json(sent[sent.length - 1])];
+
+      expect(await store.roomCreate(ME, 'AB2C', SETTINGS)).toEqual({ id: ROOM });
+      expect(last()).toEqual(['POST', '/rest/v1/rpc/room_create', { p_user: ME, p_code: 'AB2C', p_settings: SETTINGS }]);
+      body = { error: 'have_room', code: 'XY3Z' };
+      expect(await store.roomCreate(ME, 'AB2C', SETTINGS)).toEqual({ error: 'have_room', code: 'XY3Z' });
+      for (const error of ['taken', 'busy', 'too_fast']) {
+        body = { error };
+        expect(await store.roomCreate(ME, 'AB2C', SETTINGS)).toEqual({ error });
+      }
+
+      body = { id: ROOM };
+      expect(await store.roomJoin(ME, 'ab2c')).toEqual({ id: ROOM });
+      expect(last()).toEqual(['POST', '/rest/v1/rpc/room_join', { p_user: ME, p_code: 'ab2c' }]);
+      for (const error of ['not_found', 'full', 'kicked', 'locked', 'too_fast']) {
+        body = { error };
+        expect(await store.roomJoin(ME, 'AB2C')).toEqual({ error });
+      }
+
+      for (const answer of ['ok', 'not_found', 'not_host', 'busy', 'banned']) {
+        body = answer;
+        expect(await store.roomSettings(ME, 'AB2C', SETTINGS)).toBe(answer);
+      }
+      expect(last()).toEqual(['POST', '/rest/v1/rpc/room_settings', { p_user: ME, p_code: 'AB2C', p_settings: SETTINGS }]);
+
+      body = { round: 3, go_at: T };
+      expect(await store.roomStart(ME, 'AB2C', SEED, true)).toEqual({ round: 3, goAt: T });
+      expect(last()).toEqual(['POST', '/rest/v1/rpc/room_start', { p_user: ME, p_code: 'AB2C', p_seed: SEED, p_force: true }]);
+      for (const error of ['not_found', 'not_host', 'busy', 'not_ready', 'need_2', 'over', 'banned']) {
+        body = { error };
+        expect(await store.roomStart(ME, 'AB2C', 1, false)).toEqual({ error });
+      }
+
+      const round = { room_id: ROOM, round: 2, config: SETTINGS.config, seed: SEED, go_at: T, deadline: T + 55_000, roster: [ME, OTHER], closed: false, mine: null };
+      body = round;
+      const want = { roomId: ROOM, round: 2, config: SETTINGS.config, seed: SEED, goAt: T, deadline: T + 55_000, roster: [ME, OTHER], closed: false, mine: null };
+      expect(await store.roomRound(ME, 'AB2C')).toEqual(want);
+      expect(last()).toEqual(['POST', '/rest/v1/rpc/room_round', { p_user: ME, p_code: 'AB2C' }]);
+      // The seed is the client's number however the driver gives a bigint: a decimal string is the same.
+      body = { ...round, seed: String(SEED), go_at: String(T), deadline: String(T + 55_000), closed: true, mine: 'dnf' };
+      expect(await store.roomRound(ME, 'AB2C')).toEqual({ ...want, closed: true, mine: 'dnf' });
+      body = null;
+      expect(await store.roomRound(ME, 'AB2C')).toBeNull();
+
+      body = { fresh: true, result: RESULT };
+      expect(await store.roomSubmit(ME, ROOM, 2, RESULT)).toEqual({ fresh: true, result: RESULT });
+      expect(last()).toEqual(['POST', '/rest/v1/rpc/room_submit', { p_user: ME, p_room: ROOM, p_round: 2, p_result: RESULT }]);
+      body = { fresh: false, result: { status: 'dnf', reason: 'no_result', score: 0, hits: 0, shots: 0, accuracy: 0 } };
+      expect(await store.roomSubmit(ME, ROOM, 2, RESULT)).toEqual(body);
+      body = { error: 'no_round' };
+      expect(await store.roomSubmit(ME, ROOM, 9, RESULT)).toEqual({ error: 'no_round' });
+
+      body = { closed: 2, deleted: 5 };
+      expect(await store.roomsCleanup()).toEqual({ closed: 2, deleted: 5 });
+      expect(last()).toEqual(['POST', '/rest/v1/rpc/rooms_cleanup', {}]);
+    });
+
+    it('an answer the room rpcs never give throws', async () => {
+      let body: unknown = null;
+      const { store } = rig(() => ({ status: 200, body }));
+      const round = { room_id: ROOM, round: 2, config: SETTINGS.config, seed: SEED, go_at: T, deadline: T + 55_000, roster: [ME], closed: false, mine: null };
+      const bad: [() => Promise<unknown>, unknown][] = [
+        [() => store.roomCreate(ME, 'AB2C', SETTINGS), { error: 'nope' }],
+        [() => store.roomCreate(ME, 'AB2C', SETTINGS), { error: 'have_room' }],
+        [() => store.roomCreate(ME, 'AB2C', SETTINGS), { id: 'x' }],
+        [() => store.roomJoin(ME, 'AB2C'), null],
+        [() => store.roomSettings(ME, 'AB2C', SETTINGS), 'maybe'],
+        [() => store.roomStart(ME, 'AB2C', 1, false), { round: 1, go_at: 'soon' }],
+        [() => store.roomRound(ME, 'AB2C'), { ...round, seed: 2 ** 32 }],
+        [() => store.roomRound(ME, 'AB2C'), { ...round, seed: -1 }],
+        [() => store.roomRound(ME, 'AB2C'), { ...round, mine: 'won' }],
+        [() => store.roomRound(ME, 'AB2C'), { ...round, roster: ['me'] }],
+        [() => store.roomSubmit(ME, ROOM, 2, RESULT), { fresh: true }],
+        [() => store.roomsCleanup(), { closed: 1 }],
+      ];
+      for (const [call, answer] of bad) {
+        body = answer;
+        await expect(call()).rejects.toThrow();
+      }
+    });
+
+    it('an rpc error throws, named by its function', async () => {
+      const { store } = rig(() => ({ status: 404, body: pgError('PGRST202', 'Could not find the function') }));
+      await expect(store.roomCreate(ME, 'AB2C', SETTINGS)).rejects.toThrow(/room_create/);
+      await expect(store.roomJoin(ME, 'AB2C')).rejects.toThrow(/room_join/);
+      await expect(store.roomSettings(ME, 'AB2C', SETTINGS)).rejects.toThrow(/room_settings/);
+      await expect(store.roomStart(ME, 'AB2C', 1, false)).rejects.toThrow(/room_start/);
+      await expect(store.roomRound(ME, 'AB2C')).rejects.toThrow(/room_round/);
+      await expect(store.roomSubmit(ME, ROOM, 1, RESULT)).rejects.toThrow(/room_submit/);
+      await expect(store.roomsCleanup()).rejects.toThrow(/rooms_cleanup/);
+    });
   });
 });

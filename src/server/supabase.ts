@@ -9,8 +9,10 @@ import type { RunRow, SubmitResult } from '../account/backend';
 import type { Board } from '../account/boards';
 import { AVATAR_BUCKET, avatarOfPath, avatarPaths, storageAvatarPath, storageAvatarUrl } from '../account/avatarUpload';
 import { bannerFileOf, bannerPaths, type BannerFile } from '../account/bannerUpload';
-import { rowOfRun } from '../account/supabase/map';
-import type { DailyRow, ServerStore } from './store';
+import { rowOfRun, seedOf } from '../account/supabase/map';
+import type { RoomStatus } from '../rooms/score';
+import type { RoundConfig, StoredRoomSettings } from '../rooms/settings';
+import type { DailyRow, RoomResultRow, RoomRoundRow, ServerStore } from './store';
 
 const GUARD_ANSWERS = ['ok', 'done', 'pending', 'ticket_used', 'too_fast', 'daily_cap'] as const;
 /** The auth server's statuses that refuse a token itself. */
@@ -431,32 +433,112 @@ export class SupabaseServerStore implements ServerStore {
     return typeof rank === 'number' && typeof total === 'number' ? { rank, total } : null;
   }
 
-  // The room methods' rpcs (room_create … rooms_cleanup) are wired in rooms Task 11; until then each
-  // throws, which the routes answer as 500 `failed` and the cron reports as its `rooms` stage's error.
-  async roomCreate(): Promise<never> {
-    throw roomsNotWired('room_create');
+  // Rooms (20261204000022_rooms.sql): each method is its rpc, through data() (an error throws); an
+  // answer the function never gives throws too, so a route answers 500 rather than act on it.
+
+  async roomCreate(userId: string, code: string, settings: StoredRoomSettings): Promise<{ id: string } | { error: 'taken' | 'busy' | 'too_fast' } | { error: 'have_room'; code: string }> {
+    const a = obj(await data('room_create', this.db.rpc('room_create', { p_user: userId, p_code: code, p_settings: settings })));
+    if (a && typeof a.id === 'string' && UUID.test(a.id)) return { id: a.id };
+    if (a?.error === 'have_room' && typeof a.code === 'string') return { error: 'have_room', code: a.code };
+    if (a && (a.error === 'taken' || a.error === 'busy' || a.error === 'too_fast')) return { error: a.error };
+    throw unexpected('room_create', a);
   }
-  async roomJoin(): Promise<never> {
-    throw roomsNotWired('room_join');
+
+  async roomJoin(userId: string, code: string): Promise<{ id: string } | { error: 'not_found' | 'full' | 'kicked' | 'locked' | 'too_fast' }> {
+    const a = obj(await data('room_join', this.db.rpc('room_join', { p_user: userId, p_code: code })));
+    if (a && typeof a.id === 'string' && UUID.test(a.id)) return { id: a.id };
+    if (a && oneOf(a.error, JOIN_ERRORS)) return { error: a.error };
+    throw unexpected('room_join', a);
   }
-  async roomSettings(): Promise<never> {
-    throw roomsNotWired('room_settings');
+
+  async roomSettings(userId: string, code: string, settings: StoredRoomSettings): Promise<'ok' | 'not_found' | 'not_host' | 'busy' | 'banned'> {
+    const a = await data('room_settings', this.db.rpc('room_settings', { p_user: userId, p_code: code, p_settings: settings }));
+    if (oneOf(a, SETTINGS_ANSWERS)) return a;
+    throw unexpected('room_settings', a);
   }
-  async roomStart(): Promise<never> {
-    throw roomsNotWired('room_start');
+
+  async roomStart(
+    userId: string,
+    code: string,
+    seed: number,
+    force: boolean,
+  ): Promise<{ round: number; goAt: number } | { error: 'not_found' | 'not_host' | 'busy' | 'not_ready' | 'need_2' | 'over' | 'banned' }> {
+    const a = obj(await data('room_start', this.db.rpc('room_start', { p_user: userId, p_code: code, p_seed: seed, p_force: force })));
+    const goAt = a ? msOf(a.go_at) : null;
+    if (a && Number.isSafeInteger(a.round) && goAt !== null) return { round: a.round as number, goAt };
+    if (a && oneOf(a.error, START_ERRORS)) return { error: a.error };
+    throw unexpected('room_start', a);
   }
-  async roomRound(): Promise<never> {
-    throw roomsNotWired('room_round');
+
+  /** room_round: snake case to RoomRoundRow; the seed (a bigint column) as the client's JS number, the times as ms. */
+  async roomRound(userId: string, code: string): Promise<RoomRoundRow | null> {
+    const raw = await data('room_round', this.db.rpc('room_round', { p_user: userId, p_code: code }));
+    if (raw === null) return null;
+    const a = obj(raw);
+    const seed = a ? seedOf(a.seed) : undefined;
+    const goAt = a ? msOf(a.go_at) : null;
+    const deadline = a ? msOf(a.deadline) : null;
+    const config = a ? obj(a.config) : null;
+    if (
+      !a ||
+      typeof a.room_id !== 'string' ||
+      !UUID.test(a.room_id) ||
+      !Number.isSafeInteger(a.round) ||
+      config === null ||
+      seed === undefined ||
+      goAt === null ||
+      deadline === null ||
+      !Array.isArray(a.roster) ||
+      !a.roster.every((u) => typeof u === 'string' && UUID.test(u)) ||
+      typeof a.closed !== 'boolean' ||
+      !(a.mine === null || oneOf(a.mine, ROOM_STATUSES))
+    ) {
+      throw unexpected('room_round', raw);
+    }
+    return { roomId: a.room_id, round: a.round as number, config: config as unknown as RoundConfig, seed, goAt, deadline, roster: [...(a.roster as string[])], closed: a.closed, mine: a.mine as RoomStatus | null };
   }
-  async roomSubmit(): Promise<never> {
-    throw roomsNotWired('room_submit');
+
+  async roomSubmit(userId: string, roomId: string, round: number, result: RoomResultRow): Promise<{ fresh: boolean; result: RoomResultRow } | { error: 'no_round' }> {
+    const p_result = { status: result.status, reason: result.reason, score: result.score, hits: result.hits, shots: result.shots, accuracy: result.accuracy };
+    const a = obj(await data('room_submit', this.db.rpc('room_submit', { p_user: userId, p_room: roomId, p_round: round, p_result })));
+    if (a?.error === 'no_round') return { error: 'no_round' };
+    const r = a ? obj(a.result) : null;
+    if (
+      a &&
+      typeof a.fresh === 'boolean' &&
+      r &&
+      oneOf(r.status, ROOM_STATUSES) &&
+      (r.reason === null || typeof r.reason === 'string') &&
+      num(r.score) !== null &&
+      Number.isSafeInteger(r.hits) &&
+      Number.isSafeInteger(r.shots) &&
+      num(r.accuracy) !== null
+    ) {
+      return { fresh: a.fresh, result: { status: r.status, reason: r.reason as string | null, score: r.score as number, hits: r.hits as number, shots: r.shots as number, accuracy: r.accuracy as number } };
+    }
+    throw unexpected('room_submit', a);
   }
-  async roomsCleanup(): Promise<never> {
-    throw roomsNotWired('rooms_cleanup');
+
+  async roomsCleanup(): Promise<{ closed: number; deleted: number }> {
+    const a = obj(await data('rooms_cleanup', this.db.rpc('rooms_cleanup')));
+    if (a && Number.isSafeInteger(a.closed) && Number.isSafeInteger(a.deleted)) return { closed: a.closed as number, deleted: a.deleted as number };
+    throw unexpected('rooms_cleanup', a);
   }
 }
 
-const roomsNotWired = (fn: string) => new Error(`${fn}: not wired to Supabase yet`);
+const JOIN_ERRORS = ['not_found', 'full', 'kicked', 'locked', 'too_fast'] as const;
+const SETTINGS_ANSWERS = ['ok', 'not_found', 'not_host', 'busy', 'banned'] as const;
+const START_ERRORS = ['not_found', 'not_host', 'busy', 'not_ready', 'need_2', 'over', 'banned'] as const;
+const ROOM_STATUSES = ['ok', 'void', 'dnf'] as const;
+
+const obj = (v: unknown): Record<string, unknown> | null => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+const oneOf = <T extends string>(v: unknown, list: readonly T[]): v is T => (list as readonly unknown[]).includes(v);
+const unexpected = (call: string, answer: unknown) => new DbError(call, '', `unexpected answer ${JSON.stringify(answer)}`);
+/** Epoch ms as room_ms gives it: a JSON number (in jsonb), or a bigint's decimal text or BigInt from a driver; else null. */
+function msOf(v: unknown): number | null {
+  const n = typeof v === 'bigint' ? Number(v) : typeof v === 'string' && /^-?\d{1,16}$/.test(v) ? Number(v) : v;
+  return Number.isSafeInteger(n) ? (n as number) : null;
+}
 
 /** The service-role client: no session of its own to keep or refresh. */
 export function serviceClient(url: string, secretKey: string, fetchImpl?: typeof fetch): SupabaseClient {

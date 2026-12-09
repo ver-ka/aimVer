@@ -9,7 +9,8 @@ import type { Db } from './harness';
  * fake wrote it). Triggers are off while it loads
  * (session_replication_role = replica), so `updated_at` keeps the fake's value and no quota or
  * handle check runs; the tables' own checks still do. Daily verdicts load only where daily_runs
- * exists (a database migrated through 000021).
+ * exists (a database migrated through 000021); rooms (rooms, room_members, room_rounds, room_results
+ * and room_limits, the fake's times in ms as timestamptz) only where rooms exists (000022).
  */
 export async function loadState(db: Db, state: FakeState): Promise<void> {
   const users = state.users.map((u) => ({ id: u.id }));
@@ -70,6 +71,62 @@ export async function loadState(db: Db, state: FakeState): Promise<void> {
   }));
   const logs = Object.keys(state.logs).map((name) => ({ name }));
   const at = (ms: number) => new Date(ms).toISOString();
+  const atOrNull = (ms: number | null) => (ms === null ? null : at(ms));
+  const rooms = (state.rooms ?? []).map((r) => ({
+    id: r.id,
+    code: r.code,
+    host: r.host,
+    public: r.public,
+    locked: r.locked,
+    settings: r.settings,
+    match: r.match,
+    created_at: at(r.createdAt),
+    touched_at: at(r.touchedAt),
+    closed_at: atOrNull(r.closedAt),
+  }));
+  const members = (state.rooms ?? []).flatMap((r) =>
+    r.members.map((m) => ({
+      room_id: r.id,
+      user_id: m.userId,
+      joined_at: at(m.joinedAt),
+      seen_at: at(m.seenAt),
+      ready_at: atOrNull(m.readyAt),
+      watching: m.watching,
+      kicked: m.kicked,
+      left_at: atOrNull(m.leftAt),
+    })),
+  );
+  const rounds = (state.rooms ?? []).flatMap((r) =>
+    r.rounds.map((x) => ({
+      room_id: r.id,
+      round: x.round,
+      match: x.match,
+      config: x.config,
+      seed: x.seed,
+      twist: x.twist,
+      go_at: at(x.goAt),
+      deadline: at(x.deadline),
+      roster: x.roster,
+      closed_at: atOrNull(x.closedAt),
+    })),
+  );
+  const results = (state.rooms ?? []).flatMap((r) =>
+    r.results.map((y) => ({
+      room_id: r.id,
+      round: y.round,
+      user_id: y.userId,
+      status: y.status,
+      reason: y.reason,
+      score: y.score,
+      hits: y.hits,
+      shots: y.shots,
+      accuracy: y.accuracy,
+      place: y.place,
+      points: y.points,
+      at: at(y.at),
+    })),
+  );
+  const roomLimits = (state.roomLimits ?? []).map((l) => ({ user_id: l.userId, kind: l.kind, at: at(l.at) }));
   const banners = Object.entries(state.banners ?? {}).map(([name, b]) => ({ name, created_at: at(b.at), updated_at: at(b.at) }));
 
   await db.sql('begin');
@@ -107,6 +164,38 @@ export async function loadState(db: Db, state: FakeState): Promise<void> {
          score double precision, accuracy double precision, cm360 double precision, held boolean)`,
       [JSON.stringify(daily)],
     );
+    // A database migrated only up to before 000022 has no rooms: it gets none.
+    const [{ rooms: hasRooms }] = await db.sql<{ rooms: boolean }>(`select to_regclass('public.rooms') is not null as rooms`);
+    if (hasRooms) {
+      await db.sql(
+        `insert into public.rooms (id, code, host, public, locked, settings, match, created_at, touched_at, closed_at)
+         select * from jsonb_to_recordset($1::jsonb) as x(id uuid, code text, host uuid, public boolean, locked boolean, settings jsonb,
+           match integer, created_at timestamptz, touched_at timestamptz, closed_at timestamptz)`,
+        [JSON.stringify(rooms)],
+      );
+      await db.sql(
+        `insert into public.room_members (room_id, user_id, joined_at, seen_at, ready_at, watching, kicked, left_at)
+         select * from jsonb_to_recordset($1::jsonb) as x(room_id uuid, user_id uuid, joined_at timestamptz, seen_at timestamptz,
+           ready_at timestamptz, watching boolean, kicked boolean, left_at timestamptz)`,
+        [JSON.stringify(members)],
+      );
+      await db.sql(
+        `insert into public.room_rounds (room_id, round, match, config, seed, twist, go_at, deadline, roster, closed_at)
+         select * from jsonb_to_recordset($1::jsonb) as x(room_id uuid, round integer, match integer, config jsonb, seed bigint,
+           twist text, go_at timestamptz, deadline timestamptz, roster uuid[], closed_at timestamptz)`,
+        [JSON.stringify(rounds)],
+      );
+      await db.sql(
+        `insert into public.room_results (room_id, round, user_id, status, reason, score, hits, shots, accuracy, place, points, at)
+         select * from jsonb_to_recordset($1::jsonb) as x(room_id uuid, round integer, user_id uuid, status text, reason text,
+           score double precision, hits integer, shots integer, accuracy double precision, place integer, points integer, at timestamptz)`,
+        [JSON.stringify(results)],
+      );
+      await db.sql(
+        `insert into public.room_limits (user_id, kind, at) select * from jsonb_to_recordset($1::jsonb) as x(user_id uuid, kind text, at timestamptz)`,
+        [JSON.stringify(roomLimits)],
+      );
+    }
     await db.sql(`insert into storage.objects (bucket_id, name) select 'logs', x.name from jsonb_to_recordset($1::jsonb) as x(name text)`, [
       JSON.stringify(logs),
     ]);

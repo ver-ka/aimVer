@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { RULES_VERSION } from '../../sim';
 import type { RunSummary } from '../../store';
 import { dailyFor } from '../../daily/def';
+import { resolveRoomSettings, type StoredRoomSettings } from '../../rooms/settings';
 import {
   avatarOf,
   bestRowOf,
@@ -23,6 +24,9 @@ import {
   timed,
   FETCH_TIMEOUT_MS,
   recentRowOf,
+  roomPeekOf,
+  roomPeeksOf,
+  roomReadOf,
   rowOfDoc,
   rowOfRun,
   runRowOf,
@@ -571,5 +575,118 @@ describe('the daily', () => {
     expect(dailyMeOf({ streak: STREAK })).toBeNull();
     expect(dailyMeOf(null)).toBeNull();
     expect(dailyMeOf([])).toBeNull();
+  });
+});
+
+describe('rooms', () => {
+  const ROOM = '33333333-3333-4333-8333-333333333333';
+  const P2 = '44444444-4444-4444-8444-444444444444';
+  const settings = resolveRoomSettings({ drill: 'gridshot', durationMs: 30000, twist: 'tiny', match: 'ft3' }, '2026-12-09T00:00:00.000Z') as StoredRoomSettings;
+  const T = 1_765_000_000_000; // past 2^31, as every epoch ms is
+  const SEED = 4_000_000_000; // past 2^31
+  const peek = { code: 'AB2C', settings, players: 2, phase: 'round', public: true, locked: false };
+  const member = (id: string, over: Record<string, unknown> = {}) => ({
+    user_id: id,
+    handle: `h${id.slice(0, 4)}`,
+    avatar_url: null,
+    ready_at: null,
+    watching: false,
+    joined_at: T,
+    seen_at: T + 5,
+    ...over,
+  });
+  const full = {
+    id: ROOM,
+    code: 'AB2C',
+    host: ID,
+    public: true,
+    locked: false,
+    settings,
+    match: 1,
+    phase: 'round',
+    members: [member(ID, { ready_at: T + 1 }), member(P2, { handle: null, watching: true })],
+    round: { round: 2, match: 1, config: settings.config, seed: SEED, twist: 'tiny', go_at: T + 5000, deadline: T + 55000, roster: [ID, P2], closed: false },
+    results: [
+      { round: 1, user_id: ID, handle: 'hme', avatar_url: null, status: 'ok', score: 12.5, hits: 10, shots: 12, accuracy: 10 / 12, place: 1, points: 1 },
+      { round: 1, user_id: P2, handle: null, avatar_url: null, status: 'void', score: 0, hits: 0, shots: 0, accuracy: 0, place: 2, points: 0 },
+    ],
+    now: T + 6000,
+  };
+
+  it('roomReadOf maps a full member answer', () => {
+    expect(roomReadOf(JSON.parse(JSON.stringify(full)))).toEqual({
+      kind: 'in',
+      state: {
+        id: ROOM,
+        code: 'AB2C',
+        host: ID,
+        public: true,
+        locked: false,
+        settings,
+        match: 1,
+        phase: 'round',
+        members: [
+          { userId: ID, handle: `h${ID.slice(0, 4)}`, avatarUrl: null, readyAt: T + 1, watching: false, joinedAt: T, seenAt: T + 5 },
+          { userId: P2, handle: '', avatarUrl: null, readyAt: null, watching: true, joinedAt: T, seenAt: T + 5 },
+        ],
+        round: { round: 2, match: 1, config: settings.config, seed: SEED, twist: 'tiny', goAt: T + 5000, deadline: T + 55000, roster: [ID, P2], closed: false },
+        results: [
+          { round: 1, userId: ID, handle: 'hme', avatarUrl: null, status: 'ok', score: 12.5, hits: 10, shots: 12, accuracy: 10 / 12, place: 1, points: 1 },
+          { round: 1, userId: P2, handle: '', avatarUrl: null, status: 'void', score: 0, hits: 0, shots: 0, accuracy: 0, place: 2, points: 0 },
+        ],
+        now: T + 6000,
+      },
+    });
+    // No round yet, and a seed withheld (not on the roster).
+    expect(roomReadOf({ ...full, round: null })).toMatchObject({ kind: 'in', state: { round: null } });
+    expect(roomReadOf({ ...full, round: { ...full.round, seed: null } })).toMatchObject({ kind: 'in', state: { round: { seed: null } } });
+    // A host gone (deleted) is null.
+    expect(roomReadOf({ ...full, host: null })).toMatchObject({ kind: 'in', state: { host: null } });
+  });
+
+  it('roomReadOf maps an outside answer', () => {
+    expect(roomReadOf({ member: false, kicked: true, peek })).toEqual({ kind: 'outside', kicked: true, peek });
+    expect(roomReadOf({ member: false, kicked: false, peek })).toEqual({ kind: 'outside', kicked: false, peek });
+    expect(roomReadOf({ member: false, kicked: 'yes', peek })).toBeNull();
+    expect(roomReadOf({ member: false, kicked: true, peek: null })).toBeNull();
+  });
+
+  it('roomReadOf: null for anything that does not read', () => {
+    const config = { ...settings, config: { ...settings.config, durationMs: 31000 } };
+    expect(roomReadOf({ ...full, settings: config })).toBeNull();
+    expect(roomReadOf({ ...full, phase: 'x' })).toBeNull();
+    expect(roomReadOf({ ...full, round: { ...full.round, go_at: String(T + 5000) } })).toBeNull();
+    expect(roomReadOf({ ...full, members: [member('not-a-uuid')] })).toBeNull();
+    expect(roomReadOf({ ...full, round: { ...full.round, roster: ['not-a-uuid'] } })).toBeNull();
+    expect(roomReadOf({ ...full, round: { ...full.round, seed: 2 ** 32 } })).toBeNull();
+    expect(roomReadOf({ ...full, round: { ...full.round, twist: 'nope' } })).toBeNull();
+    expect(roomReadOf({ ...full, results: [{ ...full.results[0], status: 'won' }] })).toBeNull();
+    expect(roomReadOf({ ...full, results: [{ ...full.results[0], score: Infinity }] })).toBeNull();
+    expect(roomReadOf({ ...full, now: null })).toBeNull();
+    expect(roomReadOf({ ...full, match: 0 })).toBeNull();
+    expect(roomReadOf({ ...full, host: 'me' })).toBeNull();
+    expect(roomReadOf({ error: 'too_fast' })).toBeNull();
+    expect(roomReadOf(null)).toBeNull();
+    expect(roomReadOf([])).toBeNull();
+  });
+
+  it('roomPeekOf and roomPeeksOf accept and refuse alike', () => {
+    expect(roomPeekOf(JSON.parse(JSON.stringify(peek)))).toEqual(peek);
+    const bad = [
+      { ...peek, settings: { ...settings, match: 'bo5' } },
+      { ...peek, phase: 'x' },
+      { ...peek, players: -1 },
+      { ...peek, players: 1.5 },
+      { ...peek, public: 'yes' },
+      { ...peek, code: 7 },
+      null,
+    ];
+    for (const b of bad) {
+      expect(roomPeekOf(b)).toBeNull();
+      expect(roomPeeksOf([peek, b])).toEqual([peek]);
+    }
+    expect(roomPeeksOf([])).toEqual([]);
+    expect(roomPeeksOf(null)).toBeNull();
+    expect(roomPeeksOf({ 0: peek })).toBeNull();
   });
 });

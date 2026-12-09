@@ -12,6 +12,8 @@ import { AUTH_STORAGE_KEY, SupabaseBackend, storedUser, type Api } from './backe
 import { reaching } from './map';
 import { BANNER_BYTES_MAX } from '../bannerUpload';
 import { pngOf, webpOf } from '../testing';
+import { resolveRoomSettings, type RoomSettingsInput, type StoredRoomSettings } from '../../rooms/settings';
+import type { RoomAction } from '../../rooms/state';
 
 const URL_ = 'https://test.supabase.co';
 const KEY = 'sb_publishable_test';
@@ -37,7 +39,7 @@ function network(answer: (req: Sent) => Answer) {
 }
 
 /** A backend whose client holds a stored session (no network to sign in), or none. */
-function rig(answer: (req: Sent) => Answer, opts: { signedIn?: boolean; api?: Api; avatar?: string } = {}) {
+function rig(answer: (req: Sent) => Answer, opts: { signedIn?: boolean; api?: Api; avatar?: string; rest?: { url: string; key: string } | null } = {}) {
   const net = network(answer);
   const mem = new Map<string, string>();
   if (opts.signedIn ?? true) {
@@ -60,7 +62,7 @@ function rig(answer: (req: Sent) => Answer, opts: { signedIn?: boolean; api?: Ap
     global: { fetch: reaching(net.fetchImpl) },
   });
   const api: Api = opts.api ?? (async () => new Response(null, { status: 500 }));
-  return { b: new SupabaseBackend(db, api, () => storedUser(storage)), sent: net.sent, db };
+  return { b: new SupabaseBackend(db, api, () => storedUser(storage), undefined, undefined, opts.rest ?? null), sent: net.sent, db };
 }
 
 const rest = (s: Sent) => s.url.pathname.startsWith('/rest/v1/');
@@ -772,5 +774,296 @@ describe('supabase backend: avatars', () => {
     expect(sent[0].url.searchParams.get('select')).toContain('avatar_hidden');
     url = STORED.replace('test.supabase.co', 'other.supabase.co');
     expect(await b.ownProfile()).toMatchObject({ ok: true, data: { avatarUrl: null, avatarCustom: false } });
+  });
+});
+
+describe('supabase backend: rooms', () => {
+  const OTHER = '44444444-4444-4444-8444-444444444444';
+  const ROOM = '55555555-5555-4555-8555-555555555555';
+  const INPUT: RoomSettingsInput = { drill: 'gridshot', durationMs: 30000, twist: null, match: 'one' };
+  const STORED = resolveRoomSettings(INPUT, '2026-12-09T00:00:00.000Z') as StoredRoomSettings;
+  const PEEK = { code: 'AB2C', settings: STORED, players: 1, phase: 'lobby', public: true, locked: false };
+  const T = 1_765_000_000_000;
+
+  /** A recording api that answers `status` with `body`, or throws `TypeError` (unreachable) when status is 0. */
+  function routes() {
+    const calls: { path: string; init: RequestInit }[] = [];
+    const now = { status: 200, body: {} as unknown };
+    const api: Api = reaching(async (path, init) => {
+      calls.push({ path, init });
+      if (now.status === 0) throw new TypeError('Failed to fetch');
+      return Response.json(now.body, { status: now.status });
+    });
+    return { calls, now, api };
+  }
+
+  it('room routes map their statuses', async () => {
+    const { calls, now, api } = routes();
+    const { b } = rig(() => ({ status: 500 }), { api });
+    const meta = (i: number) => JSON.parse((calls[i].init.body as FormData).get('meta') as string);
+    type Row = [number, unknown, unknown];
+    const table: [string, () => Promise<unknown>, string, Row[]][] = [
+      [
+        'create',
+        () => b.roomCreate(INPUT),
+        '/api/rooms',
+        [
+          [200, { code: 'AB2C', id: ROOM }, { ok: true, data: { code: 'AB2C' } }],
+          [409, { error: 'have_room', code: 'XY3Z' }, { ok: false, error: 'have_room', code: 'XY3Z' }],
+          [429, { error: 'busy' }, { ok: false, error: 'busy' }],
+          [429, { error: 'too_fast' }, { ok: false, error: 'too_fast' }],
+          [503, { error: 'busy' }, { ok: false, error: 'busy' }],
+          [400, { error: 'one_drill' }, { ok: false, error: 'one_drill' }],
+          [400, { error: 'bad_request' }, { ok: false, error: 'failed' }],
+          [403, { error: 'banned' }, { ok: false, error: 'banned' }],
+          [403, { error: 'no_handle' }, { ok: false, error: 'failed' }],
+          [500, { error: 'failed' }, { ok: false, error: 'failed' }],
+          [200, { nope: 1 }, { ok: false, error: 'failed' }],
+          [0, null, { ok: false, error: 'offline' }],
+        ],
+      ],
+      [
+        'join',
+        () => b.roomJoin('ab2c'),
+        '/api/rooms/ab2c/join',
+        [
+          [200, { id: ROOM }, { ok: true, data: { id: ROOM } }],
+          [404, { error: 'not_found' }, { ok: false, error: 'not_found' }],
+          [403, { error: 'kicked' }, { ok: false, error: 'kicked' }],
+          [403, { error: 'locked' }, { ok: false, error: 'locked' }],
+          [409, { error: 'full' }, { ok: false, error: 'full' }],
+          [429, { error: 'too_fast' }, { ok: false, error: 'too_fast' }],
+          [401, { error: 'unauthorised' }, { ok: false, error: 'failed' }],
+          [200, { id: 7 }, { ok: false, error: 'failed' }],
+          [0, null, { ok: false, error: 'offline' }],
+        ],
+      ],
+      [
+        'settings',
+        () => b.roomSettings('AB2C', INPUT),
+        '/api/rooms/AB2C/settings',
+        [
+          [200, { ok: true }, { ok: true, data: null }],
+          [404, { error: 'not_found' }, { ok: false, error: 'not_found' }],
+          [403, { error: 'not_host' }, { ok: false, error: 'not_host' }],
+          [409, { error: 'busy' }, { ok: false, error: 'busy' }],
+          [400, { error: 'one_drill' }, { ok: false, error: 'one_drill' }],
+          [500, {}, { ok: false, error: 'failed' }],
+        ],
+      ],
+      [
+        'start',
+        () => b.roomStart('AB2C', true),
+        '/api/rooms/AB2C/start',
+        [
+          [200, { round: 3, goAt: T }, { ok: true, data: { round: 3, goAt: T } }],
+          [404, { error: 'not_found' }, { ok: false, error: 'not_found' }],
+          [403, { error: 'not_host' }, { ok: false, error: 'not_host' }],
+          [409, { error: 'not_ready' }, { ok: false, error: 'not_ready' }],
+          [409, { error: 'need_2' }, { ok: false, error: 'need_2' }],
+          [409, { error: 'over' }, { ok: false, error: 'over' }],
+          [409, { error: 'busy' }, { ok: false, error: 'busy' }],
+          [200, { round: '3', goAt: T }, { ok: false, error: 'failed' }],
+        ],
+      ],
+      [
+        'submit',
+        () => b.roomSubmit('AB2C', 2, 'forfeit'),
+        '/api/rooms/AB2C/submit',
+        [
+          [200, { status: 'dnf' }, { ok: true, data: { status: 'dnf' } }],
+          [409, { error: 'done', status: 'ok' }, { ok: true, data: { status: 'ok' } }],
+          [409, { error: 'closed' }, { ok: false, error: 'closed' }],
+          [404, { error: 'no_round' }, { ok: false, error: 'no_round' }],
+          [403, { error: 'not_roster' }, { ok: false, error: 'not_roster' }],
+          [413, { error: 'too_large' }, { ok: false, error: 'failed' }],
+          [0, null, { ok: false, error: 'offline' }],
+        ],
+      ],
+    ];
+    for (const [name, call, path, rows] of table) {
+      for (const [status, body, want] of rows) {
+        now.status = status;
+        now.body = body;
+        expect([name, status, body, await call()]).toEqual([name, status, body, want]);
+        const last = calls[calls.length - 1];
+        expect(last.path).toBe(path);
+        expect(last.init.method).toBe('POST');
+        expect((last.init.headers as Record<string, string>).authorization).toBe(`Bearer ${TOKEN}`);
+      }
+    }
+    // The bodies: JSON for create, settings and start; join sends none; submit is multipart.
+    const first = (p: string) => calls.find((c) => c.path === p)!;
+    expect(JSON.parse(first('/api/rooms').init.body as string)).toEqual({ settings: INPUT });
+    expect((first('/api/rooms').init.headers as Record<string, string>)['content-type']).toBe('application/json');
+    expect(first('/api/rooms/ab2c/join').init.body).toBeUndefined();
+    expect(JSON.parse(first('/api/rooms/AB2C/settings').init.body as string)).toEqual({ settings: INPUT });
+    expect(JSON.parse(first('/api/rooms/AB2C/start').init.body as string)).toEqual({ force: true });
+    const sub = calls.findIndex((c) => c.path === '/api/rooms/AB2C/submit');
+    expect(meta(sub)).toEqual({ round: 2, forfeit: true });
+    expect(((calls[sub].init.body as FormData).get('log') as Blob).size).toBe(0);
+  });
+
+  it('roomSubmit sends a run as meta { round, summary } and its gzip; a code is sent as a path segment', async () => {
+    const { calls, api } = routes();
+    const { b } = rig(() => ({ status: 500 }), { api });
+    const s = summary(3);
+    const gz = new Uint8Array([31, 139, 8]);
+    await b.roomSubmit('a/b', 4, { summary: s, logGz: gz });
+    expect(calls[0].path).toBe('/api/rooms/a%2Fb/submit');
+    const form = calls[0].init.body as FormData;
+    expect(JSON.parse(form.get('meta') as string)).toEqual({ round: 4, summary: s });
+    expect(new Uint8Array(await (form.get('log') as Blob).arrayBuffer())).toEqual(gz);
+  });
+
+  it('signed out: every room call but roomsPublic is failed, unasked', async () => {
+    const { calls, api } = routes();
+    const { b, sent } = rig(() => ({ status: 200, body: [] }), { api, signedIn: false });
+    expect(await b.roomCreate(INPUT)).toEqual({ ok: false, error: 'failed' });
+    expect(await b.roomJoin('AB2C')).toEqual({ ok: false, error: 'failed' });
+    expect(await b.roomSettings('AB2C', INPUT)).toEqual({ ok: false, error: 'failed' });
+    expect(await b.roomStart('AB2C', false)).toEqual({ ok: false, error: 'failed' });
+    expect(await b.roomSubmit('AB2C', 1, 'forfeit')).toEqual({ ok: false, error: 'failed' });
+    expect(await b.roomState('AB2C')).toEqual({ ok: false, error: 'failed' });
+    expect(await b.roomPeek('AB2C')).toEqual({ ok: false, error: 'failed' });
+    expect(await b.roomAct('AB2C', { kind: 'seen' })).toEqual({ ok: false, error: 'failed' });
+    expect(calls).toEqual([]);
+    expect(sent.filter(rest)).toEqual([]);
+    expect(await b.roomsPublic()).toEqual({ ok: true, data: [] });
+    expect(sent.filter(rest).map((s) => s.url.pathname)).toEqual(['/rest/v1/rpc/rooms_public']);
+  });
+
+  it('roomState is room_state through roomReadOf: null none, its errors, outside, in; anything else failed', async () => {
+    let body: unknown = null;
+    const { b, sent } = rig(() => ({ status: 200, body }));
+    expect(await b.roomState('ab2c')).toEqual({ ok: true, data: { kind: 'none' } });
+    expect(sent[0].method).toBe('POST');
+    expect(sent[0].url.pathname).toBe('/rest/v1/rpc/room_state');
+    expect(JSON.parse(sent[0].body!)).toEqual({ p_code: 'ab2c' });
+    expect(sent[0].headers.get('authorization')).toBe(`Bearer ${TOKEN}`);
+    body = { error: 'too_fast' };
+    expect(await b.roomState('AB2C')).toEqual({ ok: false, error: 'too_fast' });
+    body = { error: 'banned' };
+    expect(await b.roomState('AB2C')).toEqual({ ok: false, error: 'banned' });
+    body = { error: 'other' };
+    expect(await b.roomState('AB2C')).toEqual({ ok: false, error: 'failed' });
+    body = { member: false, kicked: true, peek: PEEK };
+    expect(await b.roomState('AB2C')).toEqual({ ok: true, data: { kind: 'outside', kicked: true, peek: PEEK } });
+    body = {
+      id: ROOM,
+      code: 'AB2C',
+      host: ME,
+      public: false,
+      locked: false,
+      settings: STORED,
+      match: 1,
+      phase: 'round',
+      members: [{ user_id: ME, handle: 'me', avatar_url: null, ready_at: null, watching: false, joined_at: T, seen_at: T }],
+      round: { round: 1, match: 1, config: STORED.config, seed: 4_294_967_295, twist: null, go_at: T + 5000, deadline: T + 55000, roster: [ME], closed: false },
+      results: [],
+      now: T,
+    };
+    const res = await b.roomState('AB2C');
+    expect(res).toMatchObject({ ok: true, data: { kind: 'in', state: { id: ROOM, round: { seed: 4_294_967_295, goAt: T + 5000 } } } });
+    body = { ...(body as object), phase: 'x' };
+    expect(await b.roomState('AB2C')).toEqual({ ok: false, error: 'failed' });
+  });
+
+  it('roomState: a database error is failed; a fetch that cannot reach it offline', async () => {
+    let mode: 'error' | 'gone' = 'error';
+    const { b } = rig(() => {
+      if (mode === 'gone') throw new TypeError('Failed to fetch');
+      return { status: 404, body: pgError('PGRST202', 'Could not find the function public.room_state(p_code)') };
+    });
+    expect(await b.roomState('AB2C')).toEqual({ ok: false, error: 'failed' });
+    mode = 'gone';
+    expect(await b.roomState('AB2C')).toEqual({ ok: false, error: 'offline' });
+  });
+
+  it('roomPeek is room_peek by POST (it writes its limit); roomsPublic is rooms_public(50)', async () => {
+    let body: unknown = PEEK;
+    const { b, sent } = rig(() => ({ status: 200, body }));
+    expect(await b.roomPeek('ab2c')).toEqual({ ok: true, data: PEEK });
+    expect(sent[0].method).toBe('POST');
+    expect(sent[0].url.pathname).toBe('/rest/v1/rpc/room_peek');
+    expect(JSON.parse(sent[0].body!)).toEqual({ p_code: 'ab2c' });
+    body = null;
+    expect(await b.roomPeek('0000')).toEqual({ ok: true, data: null });
+    body = { error: 'too_fast' };
+    expect(await b.roomPeek('AB2C')).toEqual({ ok: false, error: 'too_fast' });
+    body = { ...PEEK, phase: 'x' };
+    expect(await b.roomPeek('AB2C')).toEqual({ ok: false, error: 'failed' });
+    body = [PEEK, { ...PEEK, phase: 'x' }];
+    expect(await b.roomsPublic()).toEqual({ ok: true, data: [PEEK] });
+    const last = sent[sent.length - 1];
+    expect(last.url.pathname).toBe('/rest/v1/rpc/rooms_public');
+    expect(JSON.parse(last.body!)).toEqual({ p_limit: 50 });
+    body = { not: 'a list' };
+    expect(await b.roomsPublic()).toEqual({ ok: false, error: 'failed' });
+  });
+
+  it('roomAct calls its rpc with these arguments, and passes its text answer through', async () => {
+    let answer: unknown = 'ok';
+    const { b, sent } = rig(() => ({ status: 200, body: answer }));
+    const cases: [RoomAction, string, Record<string, unknown>][] = [
+      [{ kind: 'seen' }, 'room_seen', { p_code: 'AB2C' }],
+      [{ kind: 'ready', on: true }, 'room_ready', { p_code: 'AB2C', p_on: true }],
+      [{ kind: 'ready', on: false }, 'room_ready', { p_code: 'AB2C', p_on: false }],
+      [{ kind: 'watch', on: true }, 'room_watch', { p_code: 'AB2C', p_on: true }],
+      [{ kind: 'kick', userId: OTHER }, 'room_kick', { p_code: 'AB2C', p_user: OTHER }],
+      [{ kind: 'host', userId: OTHER }, 'room_make_host', { p_code: 'AB2C', p_user: OTHER }],
+      [{ kind: 'public', on: false }, 'room_public', { p_code: 'AB2C', p_on: false }],
+      [{ kind: 'lock', on: true }, 'room_lock', { p_code: 'AB2C', p_on: true }],
+      [{ kind: 'leave' }, 'room_leave', { p_code: 'AB2C' }],
+      [{ kind: 'new_match' }, 'room_new_match', { p_code: 'AB2C' }],
+    ];
+    for (const [action, fn, args] of cases) {
+      expect(await b.roomAct('AB2C', action)).toEqual({ ok: true, data: null });
+      const last = sent[sent.length - 1];
+      expect([fn, last.method, last.url.pathname, JSON.parse(last.body!)]).toEqual([fn, 'POST', `/rest/v1/rpc/${fn}`, args]);
+    }
+    for (const e of ['not_found', 'not_member', 'not_host', 'busy', 'banned']) {
+      answer = e;
+      expect(await b.roomAct('AB2C', { kind: 'seen' })).toEqual({ ok: false, error: e });
+    }
+    answer = 'something_else';
+    expect(await b.roomAct('AB2C', { kind: 'seen' })).toEqual({ ok: false, error: 'failed' });
+    answer = null;
+    expect(await b.roomAct('AB2C', { kind: 'seen' })).toEqual({ ok: false, error: 'failed' });
+  });
+
+  it('keepalive leave posts to the rpc URL with the bearer token', async () => {
+    const posted: { url: string; init: RequestInit }[] = [];
+    const fetchStub = vi.fn(async (url: string, init: RequestInit) => {
+      posted.push({ url, init });
+      return new Response(JSON.stringify('ok'), { status: 200, headers: { 'content-type': 'application/json' } });
+    });
+    vi.stubGlobal('fetch', fetchStub);
+    try {
+      const { b, sent } = rig(() => ({ status: 500 }), { rest: { url: URL_, key: KEY } });
+      expect(await b.roomAct('AB2C', { kind: 'leave' }, { keepalive: true })).toEqual({ ok: true, data: null });
+      expect(sent.filter(rest)).toEqual([]);
+      expect(posted).toHaveLength(1);
+      expect(posted[0].url).toBe(`${URL_}/rest/v1/rpc/room_leave`);
+      expect(posted[0].init).toMatchObject({
+        method: 'POST',
+        keepalive: true,
+        headers: { apikey: KEY, authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' },
+      });
+      expect(JSON.parse(posted[0].init.body as string)).toEqual({ p_code: 'AB2C' });
+      // Its text answer is read as any call's.
+      fetchStub.mockImplementationOnce(async () => new Response(JSON.stringify('not_member'), { status: 200 }));
+      expect(await b.roomAct('AB2C', { kind: 'leave' }, { keepalive: true })).toEqual({ ok: false, error: 'not_member' });
+      fetchStub.mockImplementationOnce(async () => {
+        throw new TypeError('Failed to fetch');
+      });
+      expect(await b.roomAct('AB2C', { kind: 'leave' }, { keepalive: true })).toEqual({ ok: false, error: 'offline' });
+      // With no project URL to post to, keepalive goes as a plain call.
+      const plain = rig(() => ({ status: 200, body: 'ok' }));
+      expect(await plain.b.roomAct('AB2C', { kind: 'leave' }, { keepalive: true })).toEqual({ ok: true, data: null });
+      expect(plain.sent.filter(rest).map((s) => s.url.pathname)).toEqual(['/rest/v1/rpc/room_leave']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -7,11 +7,13 @@
 import { StorageApiError, createClient, isAuthRetryableFetchError, type Session, type SupabaseClient } from '@supabase/supabase-js';
 import type { RunSummary } from '../../store';
 import type { AccountExport, Backend, UnreadRow, BestRow, BoardRow, DailyDay, DailyMe, Doc, DocKind, Page, ProfilePage, Provider, PublicRun, RecentRow, Res, RunRow, SeasonPodium, SeriesPoint, SessionUser, SubmitError, SubmitResult, Ticket } from '../backend';
-import { submitResOf } from '../backend';
-import type { RoomCreateRes, RoomJoinError, RoomSettingsError, RoomStartError, RoomStateRes, RoomSubmitError } from '../backend';
+import { ROOM_JOIN_ERRORS, ROOM_SETTINGS_ERRORS, ROOM_START_ERRORS, roomCreateResOf, roomResOf, roomSubmitResOf, submitResOf } from '../backend';
+import type { RoomCreateRes, RoomJoinError, RoomRun, RoomSettingsError, RoomStartError, RoomStateRes, RoomSubmitError } from '../backend';
 import type { RoomBus } from '../../rooms/bus';
 import type { RoomStatus } from '../../rooms/score';
-import type { RoomActError, RoomPeek } from '../../rooms/state';
+import type { RoomSettingsInput } from '../../rooms/settings';
+import type { RoomAction, RoomActError, RoomPeek } from '../../rooms/state';
+import { SupabaseRoomBus } from './roomBus';
 import { checkAvatar, encodeAvatar, isStorageAvatar, type EncodeAvatar } from '../avatarUpload';
 import { isBannerId } from '../banners';
 import { bannerFileOf, bannerPath, bannerResOf, checkBanner, encodeBanner, isBannerExt, type BannerFile, type EncodeBanner } from '../bannerUpload';
@@ -40,6 +42,9 @@ import {
   publicProfileOfJson,
   publicRunOf,
   recentRowOf,
+  roomPeekOf,
+  roomPeeksOf,
+  roomReadOf,
   rowOfDoc,
   rowOfRun,
   runRowOf,
@@ -144,6 +149,8 @@ export class SupabaseBackend implements Backend {
     private readonly encode: EncodeBanner = encodeBanner,
     /** How an avatar is cropped and re-encoded before it goes up: encodeAvatar by default. */
     private readonly encodeAvatarFile: EncodeAvatar = encodeAvatar,
+    /** The project's URL and publishable key, for a member call posted with keepalive (roomAct); null where there is none. */
+    private readonly rest: { url: string; key: string } | null = null,
   ) {}
 
   /** The project's storage origin (its URL's), which a custom avatar's URL must be under; null when it does not read. */
@@ -701,52 +708,178 @@ export class SupabaseBackend implements Backend {
     });
   }
 
-  // Rooms: Task 11 wires these to the routes, the RPCs and a Realtime bus. Until then every call
-  // answers `failed` and the bus is down, as an app on a database without rooms would see them.
-  async roomCreate(): Promise<RoomCreateRes> {
-    return FAILED;
+  /**
+   * A room call as the signed-in player: `failed` signed out and `offline` (unasked) while the browser
+   * is; a throw is its meaning (failure: a fetch that could not reach the service is offline).
+   */
+  private async signedIn<R>(fn: (s: Session) => Promise<R>): Promise<R | typeof FAILED | typeof OFFLINE> {
+    try {
+      if (!online()) return OFFLINE;
+      const { session, offline } = await this.current();
+      if (session === null) return offline ? OFFLINE : FAILED;
+      return await fn(session);
+    } catch (e) {
+      return failure(e, []);
+    }
   }
 
-  async roomJoin(): Promise<Res<{ id: string }, RoomJoinError>> {
-    return FAILED;
+  /** POST to a room route (`/api/rooms`, or `/api/rooms/<code>/<what>`) as the player, its answer read by `read` from the status and JSON body. */
+  private roomRoute<R>(path: string, init: RequestInit, read: (status: number, body: unknown) => R): Promise<R | typeof FAILED | typeof OFFLINE> {
+    return this.signedIn(async (s) => {
+      const res = await this.route(s, path, { method: 'POST', ...init });
+      return read(res.status, await res.json().catch(() => null));
+    });
   }
 
-  async roomSettings(): Promise<Res<null, RoomSettingsError>> {
-    return FAILED;
+  /** A JSON body for a room route. */
+  private static json(body: unknown): RequestInit {
+    return { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) };
   }
 
-  async roomStart(): Promise<Res<{ round: number; goAt: number }, RoomStartError>> {
-    return FAILED;
+  /** POST /api/rooms `{ settings }`; see roomCreateResOf. */
+  roomCreate(settings: RoomSettingsInput): Promise<RoomCreateRes> {
+    return this.roomRoute('/api/rooms', SupabaseBackend.json({ settings }), roomCreateResOf);
   }
 
-  async roomSubmit(): Promise<Res<{ status: RoomStatus }, RoomSubmitError>> {
-    return FAILED;
+  /** POST /api/rooms/<code>/join (no body): the room's id. */
+  roomJoin(code: string): Promise<Res<{ id: string }, RoomJoinError>> {
+    return this.roomRoute(roomPath(code, 'join'), {}, (status, body) =>
+      roomResOf(status, body, ROOM_JOIN_ERRORS, (b) => {
+        const id = (b as { id?: unknown } | null)?.id;
+        return typeof id === 'string' && UUID.test(id) ? { id } : undefined;
+      }),
+    );
   }
 
-  async roomState(): Promise<RoomStateRes> {
-    return FAILED;
+  /** POST /api/rooms/<code>/settings `{ settings }`. */
+  roomSettings(code: string, settings: RoomSettingsInput): Promise<Res<null, RoomSettingsError>> {
+    return this.roomRoute(roomPath(code, 'settings'), SupabaseBackend.json({ settings }), (status, body) => roomResOf(status, body, ROOM_SETTINGS_ERRORS, () => null));
   }
 
-  async roomPeek(): Promise<Res<RoomPeek | null, 'too_fast'>> {
-    return FAILED;
+  /** POST /api/rooms/<code>/start `{ force }`: the round's number and go time. */
+  roomStart(code: string, force: boolean): Promise<Res<{ round: number; goAt: number }, RoomStartError>> {
+    return this.roomRoute(roomPath(code, 'start'), SupabaseBackend.json({ force }), (status, body) =>
+      roomResOf(status, body, ROOM_START_ERRORS, (b) => {
+        const { round, goAt } = (b ?? {}) as { round?: unknown; goAt?: unknown };
+        return Number.isSafeInteger(round) && typeof goAt === 'number' && Number.isFinite(goAt) ? { round: round as number, goAt } : undefined;
+      }),
+    );
   }
 
-  async roomsPublic(): Promise<Res<RoomPeek[]>> {
-    return FAILED;
+  /** POST /api/rooms/<code>/submit as multipart: `meta` `{ round, summary }` or `{ round, forfeit: true }`, `log` the gzip (empty for a forfeit). */
+  roomSubmit(code: string, round: number, run: RoomRun): Promise<Res<{ status: RoomStatus }, RoomSubmitError>> {
+    const form = new FormData();
+    form.set('meta', JSON.stringify(run === 'forfeit' ? { round, forfeit: true } : { round, summary: run.summary }));
+    form.set('log', new Blob(run === 'forfeit' ? [] : [new Uint8Array(run.logGz)], { type: 'application/gzip' }));
+    return this.roomRoute(roomPath(code, 'submit'), { body: form }, roomSubmitResOf);
   }
 
-  async roomAct(): Promise<Res<null, RoomActError>> {
-    return FAILED;
+  /**
+   * room_state as the player (POST: it writes, marking the member seen or counting a stranger's peek):
+   * SQL null is none, `{ error }` too_fast or banned, the rest through roomReadOf (`failed` when it
+   * does not read).
+   */
+  roomState(code: string): Promise<RoomStateRes> {
+    return this.signedIn(async (): Promise<RoomStateRes> => {
+      const { data } = await this.db.rpc('room_state', { p_code: code }).throwOnError();
+      if (data === null) return ok({ kind: 'none' });
+      const error = errorField(data);
+      if (error !== undefined) return error === 'too_fast' || error === 'banned' ? { ok: false, error } : FAILED;
+      const read = roomReadOf(data, this.origin);
+      return read === null ? FAILED : ok(read);
+    });
   }
 
+  /** room_peek (signed in only; POST, never a read-only GET: it records the peek for its limit). */
+  roomPeek(code: string): Promise<Res<RoomPeek | null, 'too_fast'>> {
+    return this.signedIn(async (): Promise<Res<RoomPeek | null, 'too_fast'>> => {
+      const { data } = await this.db.rpc('room_peek', { p_code: code }).throwOnError();
+      if (data === null) return ok(null);
+      if (errorField(data) === 'too_fast') return { ok: false, error: 'too_fast' };
+      const peek = roomPeekOf(data);
+      return peek === null ? FAILED : ok(peek);
+    });
+  }
+
+  /** rooms_public(50). Public: no session needed. */
+  roomsPublic(): Promise<Res<RoomPeek[]>> {
+    return this.call([], async () => {
+      if (!online()) return OFFLINE;
+      const { data } = await this.db.rpc('rooms_public', { p_limit: ROOMS_PUBLIC_LIMIT }).throwOnError();
+      const peeks = roomPeeksOf(data);
+      return peeks === null ? FAILED : ok(peeks);
+    });
+  }
+
+  /**
+   * A member call: its rpc with its arguments, the text answer passed through (`ok`, or a
+   * RoomActError as it is). With `keepalive` (the leave sent as the page goes) the same rpc is posted
+   * by a fetch that outlives the page, when the project's URL and key were given.
+   */
+  roomAct(code: string, action: RoomAction, opts?: { keepalive?: boolean }): Promise<Res<null, RoomActError>> {
+    const [fn, args] = actOf(code, action);
+    return this.signedIn(async (s): Promise<Res<null, RoomActError>> => {
+      if (opts?.keepalive === true && this.rest !== null) {
+        const res = await reaching((u: string, init: RequestInit) => fetch(u, init))(`${this.rest.url.replace(/\/+$/, '')}/rest/v1/rpc/${fn}`, {
+          method: 'POST',
+          keepalive: true,
+          headers: { apikey: this.rest.key, authorization: `Bearer ${s.access_token}`, 'content-type': 'application/json' },
+          body: JSON.stringify(args),
+        });
+        if (!res.ok) return FAILED;
+        return actResOf(await res.json().catch(() => null));
+      }
+      const { data } = await this.db.rpc(fn, args).throwOnError();
+      return actResOf(data);
+    });
+  }
+
+  /** A bus over the room's private Realtime channel. */
   roomBus(): RoomBus {
-    let live = true;
-    return {
-      subscribe: (_roomId, _uid, h) => queueMicrotask(() => live && h.status(false)),
-      send: () => {},
-      close: () => void (live = false),
-    };
+    return new SupabaseRoomBus(this.db);
   }
+}
+
+/** rooms_public's limit: the most it gives. */
+const ROOMS_PUBLIC_LIMIT = 50;
+const ROOM_ACT_ERRORS: readonly RoomActError[] = ['not_found', 'not_member', 'not_host', 'busy', 'banned'];
+
+/** A room route's path, the code one path segment. */
+const roomPath = (code: string, what: string) => `/api/rooms/${encodeURIComponent(code)}/${what}`;
+
+/** The `error` of an answer object, else undefined. */
+function errorField(v: unknown): unknown {
+  return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as { error?: unknown }).error : undefined;
+}
+
+/** A member call's rpc and arguments. */
+function actOf(code: string, a: RoomAction): [string, Record<string, unknown>] {
+  switch (a.kind) {
+    case 'seen':
+      return ['room_seen', { p_code: code }];
+    case 'ready':
+      return ['room_ready', { p_code: code, p_on: a.on }];
+    case 'watch':
+      return ['room_watch', { p_code: code, p_on: a.on }];
+    case 'kick':
+      return ['room_kick', { p_code: code, p_user: a.userId }];
+    case 'host':
+      return ['room_make_host', { p_code: code, p_user: a.userId }];
+    case 'public':
+      return ['room_public', { p_code: code, p_on: a.on }];
+    case 'lock':
+      return ['room_lock', { p_code: code, p_on: a.on }];
+    case 'leave':
+      return ['room_leave', { p_code: code }];
+    case 'new_match':
+      return ['room_new_match', { p_code: code }];
+  }
+}
+
+/** A member call's text answer: 'ok', a RoomActError as it is, anything else failed. */
+function actResOf(v: unknown): Res<null, RoomActError> {
+  if (v === 'ok') return ok(null);
+  return (ROOM_ACT_ERRORS as readonly unknown[]).includes(v) ? { ok: false, error: v as RoomActError } : FAILED;
 }
 
 /** A doc cursor's id, `<kind>:<id>`, as its key's values: a kind holds no colon, so the first one splits them. */
@@ -772,5 +905,5 @@ export function supabaseBackend(url: string, publishableKey: string, api: Api = 
     // Every request is given up after FETCH_TIMEOUT_MS (offline), so none can hold a sync pass.
     global: { fetch: reaching(timed((input, init) => fetch(input, init))) },
   });
-  return new SupabaseBackend(db, api, () => storedUser(localStorage));
+  return new SupabaseBackend(db, api, () => storedUser(localStorage), undefined, undefined, { url, key: publishableKey });
 }
