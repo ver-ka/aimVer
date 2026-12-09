@@ -66,3 +66,133 @@ The day-picking algorithm details (within goal 1), twist parameters (how much sh
 - **Funbox picker like Monkeytype's:** each twist is a row with its name and a one-line description; pick drill and length, then play.
 
 - **Dropped (owner, 2026-12-09: "dont do the wordle i just want aim related stuff"):** the emoji share grid. The daily share message stays `aimVer daily #12 · 8,450 · #3 of 41`.
+
+## As built
+Branch `daily-funbox`, 2026-12-09 (commits d2c1d4e..ac03e04 on top of the plan, then this note). Not pushed, not deployed, migration not applied to the live project: the owner's checklist is at the end of this section.
+
+### Against each goal
+1. **Daily definition.** `dailyFor(date, epoch)` (`src/daily/def.ts`) gives `{ number, date, drill, durationMs, twist }` from the UTC date alone; `DAILY_EPOCH` (provisional `2026-12-01`, set to the go-live date in the last commit) only numbers the days and never moves a pick, because the pick is keyed on the absolute day index `k` (days since 1970-01-01).
+   - **Drill:** 5-day blocks; block `b` is a seeded Fisher–Yates shuffle (`mulberry32`) of the five drills, and a block never starts with the drill the previous block ended on (swap of positions 0 and 1). So each drill plays once per 5 days and no drill repeats on neighbouring days.
+   - **Twist:** even days draw from shrinking / short-lived / tiny, odd days from moving / one miss / mirrored, filtered to what the drill takes (tracking and clusters take only tiny and mirrored), so neighbouring days never share a twist.
+   - **Length:** one of the board lengths (15, 30, 60 s) drawn first, then the twist; clusters is always its 150 kills.
+   - Pinned (recorded under epoch 2026-12-01, never regenerated): 2026-12-09 clusters tiny, 2026-12-10 flicks 15 s one miss, 2026-12-31 flicks 60 s tiny, 2027-01-01 gridshot 30 s one miss, 2027-02-28 flicks 30 s mirrored, 2028-02-29 precision 15 s mirrored. Over 1000 days each drill plays 190–210 times.
+   - **Seed:** secret. `dailySeed(key, date)` (`src/daily/seed.ts`) is the first 4 bytes of HMAC-SHA256(`daily.v1.<date>`) under a key derived from `aimver-daily-v1:<AIMVER_DAILY_SECRET>` (at least 32 characters; read only in `src/server/env.ts`, its name only under `src/server/`; unset, empty or short means `daily: null` and every daily route answers 503 `unconfigured`). The shared modules (def, twists, label, streak) never import seed.ts (secret.test walks the import graph, with a positive control). No route or function ever hands out a future day's seed.
+2. **Daily runs are ranked runs.** A daily ticket is a v2 ticket that signs the day: `v2.<id>.<uid>.<drill>.<ms>.<seed>.<iat>.<daily>` (v1 board tickets sign exactly as before; a literal v1 signature is pinned). `POST /api/tickets` with `{ daily: true, count: 1..3 }` mints today's (order: auth → handle → banned → body → 503 → 404 → mint). `handleSubmitAs` refuses a daily label on a board ticket and a board label on a daily ticket (403 `ticket`), then sends a daily ticket to `judgeDaily` (`src/server/daily.ts`):
+   - the day `d` is rebuilt from the ticket's signed day (`dailyDate` → `dailyFor` → `dailySeed`), never from the server's "today" or the client;
+   - `verifyDailyRun` (`src/account/verify.ts`) compares the **log's** config with `d`: drill, length, seed, default params, modifiers and variant resolving exactly to the twist's, and the summary's `daily`/`twist` labels; anything else is `ineligible:daily` (or `ticket_mismatch` for a changed seed/drill/length);
+   - a run started before midnight counts for its ticket's day, but only until that day's end **+ 15 minutes** (`DAILY_GRACE_MS`): later it is unverified `daily_closed`, so a ticket minted at 23:59 cannot keep improving a closed board for the ticket's 2 h life;
+   - an inhuman log or a score over the day's top is held (`daily_runs.held`); a run id that already has a verdict of another day, or that `writeRun` refuses (a pruned submission id reused), answers `ticket_used` and writes nothing; a retry is answered from the stored verdict.
+   - **Storage (ruling):** the run is written to `runs` as **unverified** with its daily label (so history syncs it and no drill board, best, season, banner or badge sees it), with **no log** (`logPath` null) and therefore **no run page**; the verdict goes to `daily_runs`. History shows it with a `daily #n · <twist>` tag but does not mark it ranked.
+3. **Daily board.** `daily_page(day, limit, offset)` returns board_page's 12 columns (has_log always false): best row per shown player of that day that is not held and whose run is neither hidden nor verified, by score desc, at, run_id. `/daily` shows today's board, `/daily?day=n` any past one (a bad `n`, 0, a future day, `012`, `1.5` or `x` show a not-found block). Scores are plain text (`BoardTable runLinks={false}`), since there is no run page. The board re-reads like BoardsClient (logic moved to `src/app/leaderboards/useBoardRefresh.ts`: on a matching counted run, on return after STALE_MS, every REFRESH_MS). A view makes two reads, `daily_page` and `daily_me`, like a board view; signed in, the calendar adds one `daily_days` read per month shown.
+4. **Streak.** `daily_streak` (internal) is gaps and islands over the distinct days of a player's daily rows whose run is not hidden, **held days included**; banned or profile-less players get `(0, null, 0)`. `daily_me` returns it as raw facts `{best, last_day, last_run}` and the **browser** works out "current" against today's number (`currentStreak`, `src/daily/streak.ts`), so the SQL needs no epoch. One rule, `STREAK_CASES` (11 cases), runs on the TS rule, the fake and the SQL.
+5. **Twists** (`src/daily/twists.ts`; names exact, lowercase):
+   - shrinking targets: `shrinkTo 0.4`, lifetime the default 1500 ms;
+   - moving targets: `moveDegPerSec 12`;
+   - short-lived targets: `lifetimeMs 1200`;
+   - one miss ends the run: `suddenDeath`;
+   - tiny targets: `variant.sizeMul 0.6` (new; radius fields times the multiplier, floored at the minimum radius; bounds 0.3–0.9);
+   - mirrored aim: `variant.mirror` (new; `Run.move` turns by `dx * xSign`, so the replay sees it; the waiting frame draws mirrored too);
+   - flashlight: funbox only (`DAILY_TWISTS` is the first six), sets nothing in the config.
+   - `RunConfig.variant` is optional and a plain config has no `variant` key, so plain logs, presets and their hashes are byte-identical; `src/sim` changed only in types, params, run, log, index (+ params.test, the new variant.test); `unmodified.test.ts` unchanged.
+   - A board run with any variant or twist label is `ineligible:modifiers`.
+   - **The flashlight** is a DOM mask (`.flashlight` in `Stage`, between the canvas and the crosshair), not a renderer change: `src/render` is untouched, which is the strictest way to keep every normal run's pixels and frames identical. A radial gradient, clear within `FLASHLIGHT_DEG` = 6° of the crosshair (`flashlightScale` maps it to the view's vertical fov, so the lit angle is the same at any fov), fading to a fixed `rgb(0 0 0 / 0.94)` at `FLASHLIGHT_EDGE` = 1.4 times that; fixed dark, not themed, like the arena inks; the stage is forced `data-sky="dark"` while it shows and restored at the result. **Combo flashlight:** the lit radius closes in with the hit streak, evenly to `FLASHLIGHT_MIN` 0.55 at `FLASHLIGHT_STREAK` 20 hits, and opens again on a miss (an expired target counts as a miss); written as `--flash-c` only when the streak changes, eased over 160 ms (no easing under reduced motion). Tracking has no hits, so its flashlight never closes in (its picker line says `only the crosshair is lit`). Only funbox runs ever show it.
+6. **Funbox picker** `/funbox` (title `funbox · aimVer`), Monkeytype-style: drill and length as `.seg` groups (clusters shows `150 kills`), then one row per twist with its name, a one-line note and the device's best with that twist at that drill and length. A drill that does not take the current twist falls back to its first. `play` goes to `/play/<drill>?twist=<id>&len=<s>`; the pick is remembered in `aimver.funbox.v1` and the controls stay hidden until it is read (no flash of defaults). A funbox run never takes a ticket, never submits to a board and keeps its own best under `drill:ms:twist`; its result and history row say `30 s · tiny targets`.
+7. **Home.** The **daily card** is its own section, the first card under the week strip: the drill's colour and still, `daily #n`, drill / length / twist tags, `your best`, `rank today` (`#13 of 31`), `streak` and `best streak`, `play` (→ `/play/daily`) and `board` (→ `/daily`). Signed out it shows `sign in for the board and streak`; signed in without a handle `claim a handle for the board and streak`. No card when there is no daily or the read fails. The **funbox card** sits after custom in the tools grid, which went from 3 across to 2×2 (finder, custom / funbox, convert); it shows the last pick, or `7 twists` before a first pick.
+8. **Share.** On a ranked daily the result's share menu (S) uses the daily message `aimVer daily #12 · 8,450 · #3 of 41` (thousands grouped for points drills only), or without a rank `aimVer daily #12 · 8,450` for an unranked daily, linking to `/daily?day=n`. The message is never page text. No emoji grid (owner).
+9. **Copy and contrast.** All new copy is lowercase and passes `noSentences`; buttons are the shared ones; clarity.spec checks the new screens (home-daily, daily, daily-play, daily-result, funbox, home-funbox) in all 8 themes, text ≥ 4.5 and icons ≥ 3. The privacy page lists the new public data (daily score and rank, the days played, the streak).
+
+### The daily in the browser
+- **Today's daily:** `GET /api/daily` (nodejs, `force-dynamic`, no query read) answers `{ number, date, drill, durationMs, twist, seed }` with `cache-control: public, max-age=0, s-maxage=<min(300, ceil(seconds to 00:00 UTC), at least 1)>`; 404 `no_daily` before day 1 and 503 `unconfigured`/`failed` are `no-store`.
+- **`/play/daily`** (static segment beside `[drill]`, prerendered; `DailyPlayClient` → `PlayClient` with a `daily` prop, one start flow shared with board and funbox runs). The URL's `seed`, `ms` and `twist` are never read. The heading is `daily #n`, the note `gridshot · 15 s · tiny targets`.
+- **Signed out or no handle:** the daily plays **unranked** on the public seed from `/api/daily`; the local best is kept under `daily:<n>`; no board line; the share has no rank.
+- **Daily ticket pool** (`src/sync/tickets.ts`, `src/sync/play.ts`), apart from the boards': a pooled daily ticket is taken only while it is still on its own UTC day by the server's clock (`iat + (now − receivedAt)`, so a device clock offset cancels), so a start at 00:00:05 never takes yesterday's ticket.
+- **Closed day:** when a mint returns only other days' tickets, that day is marked closed (`closedDays`) and stops asking for tickets. A page open across midnight does not start yesterday's daily on today's ticket: it returns to the overlay, reads `daily()` again and remounts on the new number under `a new daily is up`. If the re-read still answers the old number it retries once after 2 s, then shows `failed` with `retry`, so a click is never dead. A start that cannot rank made after the day's end by the device clock also offers the new daily.
+- **The past-dailies calendar** on `/daily`: a month grid from Monday, each daily linking to its board, today ringed, the shown day selected; days you played show your rank (podium colours), a day whose runs are all held shows a dot. Signed in only, from `daily_days(p_user, p_from, p_to)`, which answers **only for the caller** (`p_user = auth.uid()`, else no rows; anon has no execute), at most 42 days; it ranks each played day by counting better bests through the board index rather than building each board (31 boards of 20000 players plus 1M drill runs in about 0.86 s in PGlite), reading hidden runs through the new partial index `runs_hidden`.
+
+### Tables and functions (migration `supabase/migrations/20261204000021_daily.sql`, additive only)
+- Table `public.daily_runs (user_id, run_id, day, at, score, accuracy, cm360, held)`, primary key `(user_id, run_id)`, foreign key to `runs (user_id, id)` on delete cascade; RLS on, all grants revoked, no policies. Indexes `daily_runs_board (day, user_id, score desc, at, run_id) where not held`, `daily_runs_user (user_id, day)`, and on runs `runs_hidden (user_id, id) where hidden`.
+- Public (anon, authenticated): `daily_page(int, int, int)`, `daily_me(int, uuid)`. Authenticated only, caller only: `daily_days(uuid, int, int)`. Service role: `daily_write`, `daily_top`, `daily_best`, `daily_verdict`, `daily_rank`. Internal: `daily_window`, `daily_streak`. All `security definer`, `search_path = ''`, revoked by name. No existing function replaced.
+- App side: `Backend.daily()`, `dailyTickets`, `dailyBoard`, `dailyMe`, `dailyDays` (fake and Supabase, one contract); `ServerStore.writeDaily`, `dailyTop`, `dailyBest`, `dailyVerdict`, `dailyRankOf`.
+
+### Routes
+`/daily`, `/daily?day=n`, `/play/daily`, `/funbox`, `/play/<drill>?twist=<id>&len=<s>`, `GET /api/daily`, and `POST /api/tickets` with `{ daily: true, count }`.
+
+### Owner decisions as built
+Unlimited tries (the day's best counts; mints are limited only by the existing 1000/board/hour); auto-picked dailies; no emoji share grid; no mobile optimisation (desktop only: no phone layout work, assertions or screenshots in this plan; existing phone tests still pass).
+
+### Rulings and departures from the design
+- **Daily runs live in `runs` as unverified rows, verdicts in `daily_runs`** (rather than ranked runs on the runs table): no drill board, best, season or badge can see them. Cost: no log is kept, there is no daily run page, and history does not mark a daily as ranked.
+- **Flashlight as a DOM mask**, `src/render` untouched (the design allowed a render change): the strictest guard for normal runs. It may look slightly different from a renderer effect.
+- **15-minute grace** after a day's end (`daily_closed`), beyond the design's "counts for the day it started".
+- **Seed split:** pure `dailyFor` for everyone, server-only `dailySeed` (HMAC) per the design's answers; the fake uses its own test secret.
+- **Current streak in the browser** from the server's raw facts.
+- **Three reads** on a signed-in `/daily` view with the calendar (board, own row + streak, and the month's days once per month), two otherwise; the design said one per view, as boards (boards also make two).
+- **`daily_days` answers only the caller** (security review): the calendar shows only your own days.
+- **Held daily runs are released by the owner in SQL** (no review UI, no stored log); they count toward the streak meanwhile.
+- **A board ticket reusing an old daily run's id** after pruning is left alone: only the player's own random UUIDs can collide, so it only costs that player their own daily row.
+- **The overlay best** for a signed-in player with a handle is the board row's score, falling back to the device's daily best when there is no row.
+- **`PlayClient` reads the query with `useSearchParams()`** rather than `location.search` (a client navigation from the picker made the latter stale).
+- **Home tools 2×2** to fit the funbox card.
+
+### Known gaps
+- **Export:** `exportAll` does not include the `daily_runs` verdicts (clients have no grant). The daily scores are exported as `runs` rows labelled with day and twist.
+- **Held daily runs** need the owner's SQL to release (step 7 below); there is no log to review.
+- **No daily run page** and no log (follow-up if wanted).
+- **Tracking's flashlight never closes in** (no hits); tying it to on-target time would be a follow-up.
+- **The calendar** is not re-read by the board refresh, so a new rank today shows after a reload or a day change.
+- **Fixture daily seeds** in the fake are drawn numbers, not HMACs (no fixture run is replayed).
+- **The live contract suite** (`npm run live`) needs `AIMVER_DAILY_SECRET` in its env and waits one daily length per played case.
+- **Merge with badges:** heavy textual overlap; whoever merges second resolves it and reruns the full check; the `daily_page`/`board_page` column-parity test follows any board_page change; migrations need `--include-all` if 000021 lands first.
+- **Drifted SCREENS-only specs** (opt-in, fail only with `SCREENS` set, unrelated to this branch; recorded since Task 8): account-screens "no map theme reaches the profile or the boards" (old body colour), screens.spec results / new-best cases (`result-diff`) and "home" (expects 5 `.mode` cards), ui-screens "finder dashboard, mixed results" (`finder-go`). On the backlog.
+
+### Final check (Task 13, on ac03e04)
+- `npx tsc --noEmit` and `npm run lint`: clean.
+- `npx vitest run` (supabase/tests included): 195 files passed, 2 skipped; 3412 tests passed, 30 skipped.
+- Full Playwright suite (2 workers, port 3100): 776 passed, 207 skipped (the SCREENS-only sheets), 1 failed: clarity "contrast of home under frost" read a `-` placeholder at 2.63 under load; rerun alone it passed 3 times out of 3. None of the drifted SCREENS-only specs ran (they skip without `SCREENS`).
+- `npm run build`: passes; `/api/daily` dynamic (ƒ), `/daily`, `/funbox` and `/play/daily` static (○).
+- Look check: `npm run look -- compare .superpowers/look/cp-before .superpowers/look/daily-after` exits 0, 0 changed pixels on all 56 stills.
+- Since main (4c0fea7): `src/render`, `vercel.json` and `src/app/u/og.ts` unchanged; `src/sim` only types, params, run, log, index, params.test and the new variant.test; `src/sim/unmodified.test.ts` unchanged; `e2e/determinism.spec.ts` additions only (+57/−0); `supabase/migrations` only `20261204000021_daily.sql` added.
+
+### The owner's check
+Screenshots at 1440 px in ice (aimVer dark) and frost (aimVer light), under `.superpowers/look/daily-final/<theme>/` (not committed). One line each for the owner's verdict:
+- home with the daily card (`home-daily`): 
+- home signed out (`home-daily-out`): 
+- `/daily` with the calendar (`daily`): 
+- a past daily (`daily-past`): 
+- `/daily` signed out (`daily-out`): 
+- a daily result with share open (`daily-result`): 
+- a signed-out daily result (`daily-unranked`): 
+- the funbox picker (`funbox`): 
+- a flashlight run (`flashlight-run`): 
+
+### Live-deploy checklist (the owner's steps; none was run on this branch)
+Do them in this order. Nothing here was run against the live project or Vercel.
+
+1. **The secret (owner).** Make one of at least 32 characters, for example `openssl rand -base64 48`, and add it as `AIMVER_DAILY_SECRET` in Vercel → Project → Settings → Environment Variables → Production (and Preview too if previews should have the daily; without it a preview's `/api/daily` answers 503 `unconfigured` and its daily views show `failed`, the rest of the site works). Never commit it, never put it in a `NEXT_PUBLIC_` variable. Change it only at 00:00 UTC: tickets already issued keep their seed, but the public seed of the current day changes with it.
+2. **DAILY_EPOCH, in a final commit.** Set `DAILY_EPOCH` in `src/daily/def.ts` (now the provisional `2026-12-01`) to the go-live UTC date: that day is daily #1. Run `npx vitest run src/daily` (the pinned picks do not depend on it) and `npx tsc --noEmit`, and commit (`chore: the daily starts on <date>`). The picks for each date stay the same; only the numbers move.
+3. **The migration, BEFORE merging.** From the repo, `supabase db push` (or paste `supabase/migrations/20261204000021_daily.sql` into the SQL editor; it is one transaction, with `lock_timeout = '5s'`, so a lock it cannot get fails it cleanly, rerun then). If the badges migration `20261204000020` is not on the remote yet, the CLI will later refuse to apply 000020 after 000021: when badges ships, use `supabase db push --include-all`. Both migrations only add (new tables, functions and indexes; nothing existing is replaced), so their order does not matter to the data. The app on main today ignores `daily_runs` and the new functions.
+4. **Verify on the live database** (SQL editor):
+   ```sql
+   select p.proname, has_function_privilege('anon', p.oid, 'execute') as anon,
+          has_function_privilege('authenticated', p.oid, 'execute') as authed
+   from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname in ('daily_page', 'daily_me', 'daily_days')
+   order by 1;
+   ```
+   Three rows: `daily_days` anon **false** (authed true); `daily_me` and `daily_page` anon true. Also `select count(*) from public.daily_runs;` is 0 and `\d public.daily_runs` (or the table editor) shows RLS on. Then on the current live site, open one leaderboard (e.g. `/leaderboards/gridshot/30`) and one profile (`/u/<handle>`): both still load.
+5. **Merge `daily-funbox` → `main` and push** (Vercel deploys main). If ayk's badges branch merged first, rebase or merge and resolve there (both touch the boards, the profile, the fake and the schema/functions tests; the `daily_page` vs `board_page` column-parity test must follow any board_page change), then rerun the full check before pushing.
+6. **After the deploy:**
+   - `curl -sI https://<site>/api/daily`: 200, `cache-control: public, max-age=0, s-maxage=N` with N at most 300 and at most the seconds left to 00:00 UTC, and **no `stale-while-revalidate`** added by Vercel (if it is there, yesterday's daily could be served past midnight; fix that before players notice). `curl -s https://<site>/api/daily`: `number` is 1 (on go-live day), `date` is today (UTC), and it has a `seed`.
+   - Home shows the daily card first under the week strip; `/daily` shows an empty board and, signed in, the calendar.
+   - On a test account with a handle, play a ranked daily at `/play/daily`: the result shows a rank and the share menu; `select day, score, held from public.daily_runs order by at desc limit 5;` shows its row; `/daily` and the home card show the rank, and the streak is 1. The share's X link carries `aimVer daily #1 · …`. The run is absent from the drill's own board.
+   - Signed out, `/play/daily` plays unranked, with no board line.
+   - `/funbox`: pick flashlight and play a run: the arena goes dark outside a circle around the crosshair, and the run is not on any board.
+   - **The next day:** the daily is number 2 with another drill and twist, the home card and `/daily` show it, a run makes the streak 2, and yesterday's board is at `/daily?day=1`.
+7. **Releasing a held daily run** (owner, SQL editor; there is no review UI and no log is kept):
+   ```sql
+   update public.daily_runs set held = false
+   where user_id = '<user id>' and run_id = '<run id>'
+   returning user_id, run_id, day, score, held;
+   ```
+   It must return exactly one row; none means a mistyped id and nothing changed. A released run whose `runs` row is hidden stays off the board.
+8. **Rollback:** revert the merge on `main` (or redeploy the previous deployment in Vercel). The migration is additive and can stay: the old app never reads `daily_runs` or the new functions. The env var can stay too.
