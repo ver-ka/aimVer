@@ -69,3 +69,11 @@ Table and function names, the icon drawings, exact tooltip wording, where the st
 - **"dialed in" is dropped** for now (finder results are written by the browser only); 15 badges remain. It can return if the finder ever reports to the server.
 - **Moderation revokes:** each rank/skill award (first, top10, perfect, podium) records the run that earned it; when that run becomes hidden, or the player is banned, those awards are removed (a trigger on `runs.hidden`; banned profiles are already hidden everywhere). "Kept forever" means never removed by normal play.
 - **dev:** granted by user id (looked up from the handles at migration time) to the owner, handle `nexus`, and ayk, handle `ayk` (owner: "its nexus and auk"; no `auk` handle exists, so `ayk`). If a handle is missing when the migration runs, nobody gets it from that line.
+
+## Owner redesign of the badge look (2026-12-09, after seeing the strip)
+Owner: "make the badge icon and it show what it is by hovering over it; make it different colors; make the logos a bit bigger — think of Discord badges and how they look on profile, or TETR.IO profile badges".
+- **Icon-only badges.** The profile shows a row of badge icons with no text label beside them (like Discord's profile badges). Hover or keyboard focus shows the tooltip: the badge name on the first line, what it is for, and `earned <date>` / `earned by <date>`. On touch, a tap shows the tooltip. The accessible name carries the same text (screen readers keep the full information).
+- **Colour per badge family**, from the theme tokens so all 8 themes keep contrast: dev purple, early supporter red, #1 yellow, top 10 orange, season podium yellow, perfect green, beta tester cyan, time blue, runs cyan, streaks orange, all-rounder green (builder may tune; each icon ≥ 3:1 against its tile in every theme). Each icon sits on a small rounded tile tinted with its colour.
+- **Bigger:** about 28–32 px tiles (icon ~20 px) on the profile; the leaderboard row badge stays small (~16 px) but uses the same colour.
+- Tiers show their number on or beside the glyph (e.g. a small `10` on the clock), since there is no text label.
+- The editor's badge picker uses the same tiles.
