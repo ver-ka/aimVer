@@ -161,11 +161,17 @@ export function profileSeasons(rows: readonly SeasonPodium[], userId: string): S
 }
 
 /**
- * A badge's tooltip: what it is for, then when it was earned (`ranked runs 7 days in a row · earned
- * 2026-12-09`); a #1 names its boards (`#1 on gridshot 30 s, flicks 60 s · earned …`). One the launch
- * backfill gave was stamped at launch, not when it was earned: `earned by <launch day>`.
+ * A badge's tooltip in three lines: its name, what it is for, when it was earned (`7-day streak`,
+ * `ranked runs 7 days in a row`, `earned 2026-12-09`); a #1 names its boards (`#1 on gridshot 30 s,
+ * flicks 60 s`). One the launch backfill gave was stamped at launch, not when it was earned: `earned by
+ * <launch day>`.
  */
-export function badgeTip(b: EarnedBadge): string {
+export function badgeLines(b: EarnedBadge): [name: string, about: string, when: string] {
   const about = b.id === 'first' && b.boards.length > 0 ? `#1 on ${b.boards.map(boardName).join(', ')}` : badgeDef(b.id).about;
-  return `${about} · earned ${b.backfill ? 'by ' : ''}${utcDay(b.at)}`;
+  return [badgeDef(b.id).name, about, `earned ${b.backfill ? 'by ' : ''}${utcDay(b.at)}`];
+}
+
+/** The tooltip on one line (`7-day streak · ranked runs 7 days in a row · earned 2026-12-09`). */
+export function badgeTip(b: EarnedBadge): string {
+  return badgeLines(b).join(' · ');
 }

@@ -143,7 +143,7 @@ export async function readyProfileBadges(page: Page): Promise<void> {
   const strip = page.getByTestId('profile-badges');
   await strip.scrollIntoViewIfNeeded();
   await page.getByTestId('profile-badge').first().hover();
-  await expect.poll(() => page.getByTestId('profile-badge').first().evaluate((e) => getComputedStyle(e, '::after').opacity)).toBe('1');
+  await expect(page.getByTestId('profile-badge').first().locator('.pf-tip')).toBeVisible();
 }
 
 /** /account over `state`, set again once the fake is up (it keeps the first state a page stored). */

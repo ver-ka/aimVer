@@ -5,6 +5,7 @@ import { deltaE76, relativeLuminance } from '../render/colour';
 import { skyTone, THEMES as MAP_THEMES } from '../render/display';
 import { cssBlocks, type CssBlock } from './cssBlocks';
 import { DARK_THEMES, LIGHT_THEMES, type Theme } from './mode';
+import { BADGE_COLOUR } from './u/parts/badgeColour';
 
 // The palettes of globals.css, one block per theme, each held to the contrast rule: text tokens at 4.5:1
 // and the control edge at 3:1 on every ground, and the podium's three colours apart.
@@ -125,7 +126,7 @@ describe('buttons', () => {
   });
 
   it('badge rules use tokens only', () => {
-    for (const head of ['.pf-badges', '.pf-badge', '.bdg', '.bdg-tier']) {
+    for (const head of ['.pf-badges', '.pf-badge', '.pf-tip', '.bdg', '.bdg-tile', '.bdg-tier', '.ac-bdg']) {
       const rules = uiBlocks.filter((b) => b.selectors.some((s) => s === head || s.startsWith(head + ':') || s.startsWith(head + '::') || s.startsWith(head + '[') || s.startsWith(head + '.') || s.startsWith(head + ' ')));
       expect(rules.length, head).toBeGreaterThan(0);
       for (const b of rules) {
@@ -135,6 +136,33 @@ describe('buttons', () => {
         }
       }
     }
+  });
+
+  it("a badge's glyph clears 3:1 on its tinted tile, and a tier's number 4.5:1 on its pill, in every theme", () => {
+    // the tile is the badge's colour at 14% (24% hovered) over the card (--bg2) or a picked chip (--bg3)
+    const mix = (c: string, ground: string, p: number) => {
+      const ch = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+      const [a, b] = [ch(c), ch(ground)];
+      return `#${a.map((x, i) => Math.round(x * p + b[i] * (1 - p)).toString(16).padStart(2, '0')).join('')}`;
+    };
+    const tile = uiBlocks.find((b) => b.selectors.includes('.bdg-tile'))!;
+    expect(tile.props.background).toBe('color-mix(in srgb, var(--bdg-c) 14%, transparent)');
+    const low: string[] = [];
+    for (const theme of THEMES) {
+      const { props } = blockOf(theme);
+      for (const colour of new Set(Object.values(BADGE_COLOUR))) {
+        const c = props[`--${colour}`];
+        for (const ground of ['--bg2', '--bg3']) {
+          for (const p of [0.14, 0.24]) {
+            const r = ratio(c, mix(c, props[ground], p));
+            if (r < 3) low.push(`${theme} ${colour} on its tile over ${ground} at ${p}: ${r.toFixed(2)}`);
+          }
+          const t = ratio(props[ground], c);
+          if (t < 4.5) low.push(`${theme} tier on ${colour} (${ground}): ${t.toFixed(2)}`);
+        }
+      }
+    }
+    expect(low).toEqual([]);
   });
 
   it('a disabled primary is outlined, not filled', () => {

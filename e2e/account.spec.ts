@@ -512,7 +512,9 @@ test.describe('the editor', () => {
     await expect(picker.locator('[data-badge-choice]')).toHaveCount(1 + earned.length);
     await expect(picker.locator('[data-badge-choice]').first()).toHaveAttribute('data-badge-choice', 'auto');
     await expect(picker.locator('[data-badge-choice]:not([data-badge-choice="auto"]) .ac-bdg-name')).toHaveText(earned.map((id) => badgeDef(id).name));
-    await expect(picker.locator('[data-badge-choice]:not([data-badge-choice="auto"]) .bdg')).toHaveCount(earned.length);
+    await expect(picker.locator('[data-badge-choice]:not([data-badge-choice="auto"]) .bdg.bdg-tile')).toHaveCount(earned.length);
+    // each its badge's tile, in the profile's colours
+    for (const id of earned) await expect(picker.locator(`[data-badge-choice="${id}"] .bdg`)).toHaveAttribute('data-family', badgeDef(id).family);
     await expect(radios.nth(1)).toHaveAccessibleName(badgeDef(earned[0]).name);
     await expect(radios.first()).toBeChecked();
     await noSentencesIn(page);
@@ -556,7 +558,7 @@ test.describe('the editor', () => {
     await noSentencesIn(page);
   });
 
-  test('a stored pick not earned shows auto checked', async ({ page }) => {
+  test('a stored pick not earned shows auto checked, stays saved until auto is clicked', async ({ page }) => {
     const state = asPlayer(fixture(), 'demo');
     state.profiles = state.profiles.map((p) => (p.handle === 'demo' ? { ...p, badgeChoice: 'dev' } : p));
     await useFake(page, state);
@@ -565,7 +567,11 @@ test.describe('the editor', () => {
     await expect(picker.getByRole('radio', { name: 'top 10', exact: true })).toBeVisible();
     await expect(page.getByTestId('badge-auto').getByRole('radio')).toBeChecked();
     await expect(picker.getByRole('radio', { name: 'dev', exact: true })).toHaveCount(0);
-    // the stale pick is cleared once the earned list is read, and saving stores auto
+    // reading the list changes nothing: the form is as it was opened
+    await expect(save(page)).toBeDisabled();
+    // clicking auto (already checked) clears the stale pick, and saving stores auto
+    await page.getByTestId('badge-auto').click();
+    await expect(save(page)).toBeEnabled();
     await save(page).click();
     await expect(page.getByTestId('saved')).toBeVisible();
     expect((await stored(page, 'demo')).badgeChoice).toBeNull();
@@ -580,7 +586,8 @@ test.describe('the editor', () => {
     const failed = page.getByTestId('badge-picker-failed');
     await expect(failed).toHaveText('failedretry');
     await expect(picker.getByRole('radio')).toHaveCount(1);
-    await expect(page.getByTestId('badge-auto').getByRole('radio')).toBeChecked();
+    // the list is unknown, so the stored pick may be held: auto is not claimed
+    await expect(page.getByTestId('badge-auto').getByRole('radio')).not.toBeChecked();
     await noSentencesIn(page);
 
     // the stored pick is not cleared by a read that failed

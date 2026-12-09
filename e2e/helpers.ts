@@ -317,9 +317,9 @@ export async function textContrasts(page: Page, selector: string): Promise<{ tex
 }
 
 /**
- * Each icon (an `svg`) inside a button, a link or a `[data-tip]` holder (a badge) within what `selector` matches, with the contrast of its
+ * Each icon (an `svg`) inside a button, a link, a `[data-tip]` holder or a badge (`.bdg`, on its tinted tile) within what `selector` matches, with the contrast of its
  * computed `color` (the ink the stroke takes) on the colour behind it: composited as `textContrasts`
- * does. The label is the control's aria-label, else its text, else its test id.
+ * does. The label is the control's aria-label, else its text, else its test id; a badge's is `badge <family>`.
  */
 export async function iconContrasts(page: Page, selector: string): Promise<{ label: string; ratio: number }[]> {
   const pairs = await page.locator(selector).evaluateAll((roots) => {
@@ -349,13 +349,14 @@ export async function iconContrasts(page: Page, selector: string): Promise<{ lab
     const out: { label: string; ink: string; fill: string }[] = [];
     for (const root of roots) {
       for (const svg of root.querySelectorAll('svg')) {
-        // an icon in a control, or in a [data-tip] holder (a badge: its name or tip beside it)
-        const control = svg.closest('button, a, [data-tip]');
+        // an icon in a control, in a [data-tip] holder, or a badge's glyph on its tile
+        const badge = svg.closest('.bdg');
+        const control = badge ?? svg.closest('button, a, [data-tip]');
         if (control === null || !svg.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
         const box = svg.getBoundingClientRect();
         if (box.width <= 1 || box.height <= 1) continue;
         const under = fills(svg);
-        const label = control.getAttribute('aria-label') ?? (control.textContent?.trim() || control.getAttribute('data-testid') || 'icon');
+        const label = badge !== null ? `badge ${badge.getAttribute('data-family')}` : (control.getAttribute('aria-label') ?? (control.textContent?.trim() || control.getAttribute('data-testid') || 'icon'));
         out.push({ label, ink: paint([...under, getComputedStyle(svg).color]).rgb, fill: paint(under).rgb });
       }
     }

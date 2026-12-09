@@ -1,9 +1,12 @@
-import type { ReactElement, ReactNode } from 'react';
+import type { CSSProperties, ReactElement, ReactNode } from 'react';
 import { badgeDef, type BadgeFamily, type BadgeId } from '../../../account/badges';
+import { badgeColour, badgeColourOf } from './badgeColour';
+
+export { BADGE_COLOUR, badgeColour, type BadgeColour } from './badgeColour';
 
 // The badges' art: one glyph per family on the 16 grid of components/icons.tsx (stroke 1.5, round
-// ends, currentColor, so the holder's ink is the glyph's), decorative (the name or the tip beside it
-// carries the badge). A tier draws its number beside the glyph (`.bdg-tier`). The code, flask, heart,
+// ends, currentColor), decorative (the holder's label or tip carries the badge), each family in its
+// own colour (BADGE_COLOUR). The code, flask, heart,
 // crown and flame are Lucide's shapes (ISC licence) redrawn to this grid; the rest are drawn here.
 
 const GLYPHS: Readonly<Record<BadgeFamily, ReactNode>> = {
@@ -44,19 +47,21 @@ const GLYPHS: Readonly<Record<BadgeFamily, ReactNode>> = {
   'all-rounder': <path d="M8 2l6.09 4.42-2.33 7.16H4.24L1.91 6.42zM8 4.8l2.47 2.8-.47 3.55-3.41-.81-1.44-2.87z" />,
 };
 
-/** A badge's glyph, and its tier's number beside it when it has one: one inline `.bdg`, in the holder's colour. */
-export function BadgeIcon({ id, size = 16 }: { id: BadgeId; size?: number }): ReactElement {
+/**
+ * A badge as drawn: `tile` (the profile and the picker) its glyph on a rounded tile tinted with its
+ * colour, a tier's number in a small pill on the tile's corner; `small` (a leaderboard row) the glyph
+ * alone, 16 px, in the same colour, no tier (the holder's name or tip carries it). Decorative: the
+ * holder says what it is. One `.bdg` whose `--bdg-c` is the family's colour.
+ */
+export function BadgeIcon({ id, size = 'tile' }: { id: BadgeId; size?: 'tile' | 'small' }): ReactElement {
   const def = badgeDef(id);
+  const px = size === 'tile' ? 20 : 16;
   return (
-    <span className="bdg" data-family={def.family}>
-      <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+    <span className={`bdg bdg-${size}`} data-family={def.family} data-colour={badgeColourOf(id)} style={{ '--bdg-c': badgeColour(id) } as CSSProperties} aria-hidden="true">
+      <svg width={px} height={px} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
         {GLYPHS[def.family]}
       </svg>
-      {def.tier !== null && (
-        <span className="bdg-tier" aria-hidden="true">
-          {def.tier}
-        </span>
-      )}
+      {size === 'tile' && def.tier !== null && <span className="bdg-tier">{def.tier}</span>}
     </span>
   );
 }

@@ -7,17 +7,18 @@ import { BadgeIcon } from '../u/parts/BadgeIcon';
 import { Failed } from '../u/parts/Failed';
 import { CheckIcon } from '../components/icons';
 
-// The badge a leaderboard row shows: `auto` (the rarest held, named beside it), then each badge the
-// player has earned, rarest first. One radio group (the fieldset itself), so the arrow keys move the
-// pick. The earned badges come from the player's public profile: until that read answers only `auto`
-// shows, and when it fails `failed` with a `retry`. A stored pick that is not among them (no longer
-// held) shows `auto` checked, and once the list is known the form's pick becomes auto, so saving clears
-// it. Nothing is unlocked here: a badge not earned (supporter, say) is not offered. The choice is saved
-// with the form. Styles: `.ac-bdg*` in ui.css; each choice is an `.opt` chip.
+// The badge a leaderboard row shows: `auto` (the rarest held, its tile beside it), then each badge the
+// player has earned, rarest first, each its tile and name. One radio group (the fieldset itself), so the
+// arrow keys move the pick. The earned badges come from the player's public profile: until that read
+// answers only `auto` shows, and when it fails `failed` with a `retry`; while the list is unknown a
+// stored pick checks nothing (it may well be held). A stored pick that is not among them (no longer
+// held) shows `auto` checked but stays saved until the player picks: choosing auto (a click on it, even
+// checked) clears it. Nothing is unlocked here: a badge not earned (supporter, say) is not offered. The
+// choice is saved with the form. Styles: `.ac-bdg*` in ui.css; each choice is an `.opt` chip.
 
-type Read = { state: 'loading' } | { state: 'failed' } | { state: 'ok'; earned: BadgeId[] };
+type Read = { state: 'loading' } | { state: 'failed'; handle: string } | { state: 'ok'; handle: string; earned: BadgeId[] };
 
-/** The badges the player holds, rarest first, and a retry for a read that failed. */
+/** The badges the player holds, rarest first, and a retry for a read that failed; loading again when the handle changes. */
 function useEarned(handle: string): [Read, () => void] {
   const [read, setRead] = useState<Read>({ state: 'loading' });
   const [tries, setTries] = useState(0);
@@ -26,7 +27,7 @@ function useEarned(handle: string): [Read, () => void] {
     void (async () => {
       const b = await loadBackend().catch(() => null);
       const r = b === null ? null : await b.profile(handle).catch(() => null);
-      if (alive) setRead(r?.ok ? { state: 'ok', earned: sortBadges(r.data?.badges ?? []).map((x) => x.id) } : { state: 'failed' });
+      if (alive) setRead(r?.ok ? { state: 'ok', handle, earned: sortBadges(r.data?.badges ?? []).map((x) => x.id) } : { state: 'failed', handle });
     })();
     return () => {
       alive = false;
@@ -36,7 +37,8 @@ function useEarned(handle: string): [Read, () => void] {
     setRead({ state: 'loading' });
     setTries((n) => n + 1);
   }, []);
-  return [read, retry];
+  // a read of another handle is not this one's
+  return [read.state !== 'loading' && read.handle !== handle ? { state: 'loading' } : read, retry];
 }
 
 export function BadgePicker({ handle, value, onPick }: { handle: string; value: BadgeId | null; onPick: (v: BadgeId | null) => void }): ReactElement {
@@ -44,13 +46,8 @@ export function BadgePicker({ handle, value, onPick }: { handle: string; value: 
   const legend = useId();
   const earned = read.state === 'ok' ? read.earned : [];
   const held = value !== null && earned.includes(value);
-  const stale = read.state === 'ok' && value !== null && !held;
-
-  // A pick no longer held goes back to auto, so the next save stores auto.
-  useEffect(() => {
-    if (stale) onPick(null);
-  }, [stale, onPick]);
-
+  // auto is checked for no pick, and for a pick known not to be held; a pick not yet known checks nothing
+  const auto = value === null || (read.state === 'ok' && !held);
   const rarest = earned[0];
   return (
     <fieldset className="ac-bdgs" role="radiogroup" aria-labelledby={legend} data-testid="badge-picker">
@@ -61,8 +58,11 @@ export function BadgePicker({ handle, value, onPick }: { handle: string; value: 
         <Choice
           id="auto"
           describedBy={rarest === undefined ? undefined : `${legend}-auto`}
-          checked={!held}
-          onPick={() => onPick(null)}
+          checked={auto}
+          // a click on auto clears a stored pick even when auto already shows checked (no change fires then)
+          onPick={() => {
+            if (value !== null) onPick(null);
+          }}
           badge={rarest}
           extra={
             rarest !== undefined && (
@@ -74,7 +74,7 @@ export function BadgePicker({ handle, value, onPick }: { handle: string; value: 
             )
           }
         >
-          <span className="ac-bdg-name">auto</span>
+          <span className="ac-bdg-name ac-bdg-auto-name">auto</span>
         </Choice>
         {earned.map((id) => (
           <Choice key={id} id={id} badge={id} checked={value === id} onPick={() => onPick(id)}>
@@ -116,7 +116,7 @@ function Choice({
 }): ReactElement {
   return (
     <label className={checked ? 'opt ac-bdg on' : 'opt ac-bdg'} data-testid={`badge-${id}`} data-badge-choice={id} data-badge={badge}>
-      <input type="radio" name="badge" className="ac-bn-in" value={id} aria-describedby={describedBy} checked={checked} onChange={onPick} />
+      <input type="radio" name="badge" className="ac-bdg-in" value={id} aria-describedby={describedBy} checked={checked} onChange={onPick} onClick={onPick} />
       {children}
       {extra}
       <span className="opt-check">
