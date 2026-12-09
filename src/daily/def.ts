@@ -7,7 +7,7 @@ import { BOARD_LENGTHS } from '../account/boards';
 import { twistRules, twistsFor, type TwistId } from './twists';
 
 /** Day 1. Provisional: the go-live commit sets it to the go-live UTC date. */
-export const DAILY_EPOCH = '2026-12-01';
+export const DAILY_EPOCH = '2026-12-09';
 
 const DAY_MS = 86_400_000;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
