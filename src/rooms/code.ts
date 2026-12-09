@@ -13,6 +13,7 @@ export function newRoomCode(rand: () => number): string {
 export function parseRoomCode(input: string): string | null {
   if (typeof input !== 'string' || input.length !== ROOM_CODE_LENGTH) return null;
   const up = input.toUpperCase();
+  if (up.length !== ROOM_CODE_LENGTH) return null; // upper-casing can lengthen (ß → SS)
   for (const ch of up) if (!ROOM_CODE_ALPHABET.includes(ch)) return null;
   return up;
 }

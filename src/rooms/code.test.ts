@@ -21,7 +21,7 @@ describe('parseRoomCode', () => {
     expect(parseRoomCode('K7QX')).toBe('K7QX');
   });
   it('is null for anything else', () => {
-    for (const s of ['K7Q', 'K7QXA', 'K0QX', 'KIQX', 'KLQX', ' K7QX', 'K7Q!', '']) expect(parseRoomCode(s), s).toBeNull();
+    for (const s of ['K7Q', 'K7QXA', 'K0QX', 'KIQX', 'KLQX', ' K7QX', 'K7Q!', '', 'ßABC']) expect(parseRoomCode(s), s).toBeNull();
     expect(parseRoomCode(5 as unknown as string)).toBeNull();
   });
 });
