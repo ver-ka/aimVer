@@ -1,6 +1,6 @@
 import { formatRating, formatScore, formatScoreFigure, ratePlaylist, ratedSteps } from '../../game/setup';
 import { CLUSTERS_CAP_MS, DRILL_IDS, type DrillId } from '../../sim';
-import { isCurrentPlaylist, isCurrentRun, isPlainRun, type PlaylistResult, type RunSummary } from '../../store';
+import { bestKey, isCurrentPlaylist, isCurrentRun, isFunboxRun, isPlainRun, type PlaylistResult, type RunSummary } from '../../store';
 import { TWIST_NAME } from '../../daily/twists';
 import { formatCm360 } from '../settings/logic';
 import { clockLabel, runLabel, scoreParts } from '../play/result/stats';
@@ -141,6 +141,10 @@ export interface HistoryModel {
   groups: PlaylistGroup[];
   /** Best at the time of play, per run or playlist id. */
   played: Map<string, PlayedEntry>;
+  /** Current-rules funbox runs (isFunboxRun) per drill, length and twist (bestKey with the twist), oldest first: apart from the plain series. */
+  funbox: Map<string, Series>;
+  /** A funbox run's twist's best at the time of play, as its result screen showed it; never a row's best dot. */
+  funboxPlayed: Map<string, PlayedEntry>;
   /** Single-drill runs and playlists, newest first. */
   recent: Entry[];
   /** The newest current-rules plain run, if any. */
@@ -210,8 +214,23 @@ export function buildModel(runs: readonly RunSummary[], playlists: readonly Play
     return -oldestFirst(x, y);
   });
 
+  const funbox = new Map<string, Series>();
+  for (const r of singles.filter(isFunboxRun).sort(oldestFirst)) {
+    if (!isCurrentRun(r)) continue;
+    const k = bestKey(r.drill, r.durationMs, r.twist);
+    let s = funbox.get(k);
+    if (!s) funbox.set(k, (s = { ids: [], values: [] }));
+    s.ids.push(r.id);
+    s.values.push(r.score);
+  }
+  const funboxPlayed = new Map<string, PlayedEntry>();
+  for (const s of funbox.values()) {
+    const { previous, pb } = bestsAtTime(s.values);
+    s.ids.forEach((id, i) => funboxPlayed.set(id, { previous: previous[i], pb: pb[i] }));
+  }
+
   const latest = plain.find((r) => isCurrentRun(r)) ?? null;
-  return { runCount: runs.length, playedMs, byKey, groups, played, recent, latest };
+  return { runCount: runs.length, playedMs, byKey, groups, played, funbox, funboxPlayed, recent, latest };
 }
 
 /**

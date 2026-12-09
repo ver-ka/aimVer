@@ -16,6 +16,7 @@ import {
   funboxHref,
   funboxOf,
   pickLabel,
+  twistNote,
   readPick,
   savePick,
 } from './funbox';
@@ -126,6 +127,15 @@ describe('the picker copy', () => {
       expect(note, t).not.toMatch(/\.(?!\d)|!|\?|;/);
       expect(labelCaseOk(note), t).toBe(true);
     }
+  });
+
+  it('twistNote: tracking never streaks, so its flashlight promises no closing in', () => {
+    expect(twistNote('flashlight', 'gridshot')).toBe(TWIST_NOTE.flashlight);
+    expect(twistNote('flashlight', 'clusters')).toBe(TWIST_NOTE.flashlight);
+    expect(twistNote('flashlight', 'tracking')).toBe('only the crosshair is lit');
+    expect(twistNote('flashlight', 'tracking')).not.toMatch(/streak/);
+    expect(twistNote('tiny', 'tracking')).toBe(TWIST_NOTE.tiny);
+    expect(labelCaseOk(twistNote('flashlight', 'tracking'))).toBe(true);
   });
 
   it('pickLabel: the twist, the drill and its length', () => {

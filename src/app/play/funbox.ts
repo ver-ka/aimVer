@@ -78,6 +78,11 @@ export const TWIST_NOTE: Record<TwistId, string> = {
   flashlight: 'only the crosshair is lit, tighter on a streak',
 };
 
+/** A twist's line for a drill: tracking has no hits, so its flashlight never closes in and says so. */
+export function twistNote(t: TwistId, drill: DrillId): string {
+  return t === 'flashlight' && drill === 'tracking' ? 'only the crosshair is lit' : TWIST_NOTE[t];
+}
+
 /** The last pick on the picker, in localStorage. */
 export const FUNBOX_KEY = 'aimver.funbox.v1';
 

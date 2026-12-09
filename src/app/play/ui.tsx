@@ -8,6 +8,7 @@ import type { StartMode } from '../../store';
 import type { DebugReadout } from './debug';
 import type { View } from './engine';
 import { DASH } from '../components/dash';
+import { FLASHLIGHT_EDGE } from './funbox';
 
 // Markup and styling shared by the single-drill and the playlist play pages.
 
@@ -79,7 +80,7 @@ export function Stage({
   return (
     <div ref={stage} style={{ ...fill, overflow: 'hidden', userSelect: 'none', background: 'var(--stage-ground)' }}>
       <canvas ref={canvas} style={{ ...fill, width: '100vw', height: '100vh', display: 'block' }} />
-      {flashlight !== null && <div ref={flashlightRef} className="flashlight" data-testid="flashlight" aria-hidden style={{ '--flash-k': flashlight } as React.CSSProperties} />}
+      {flashlight !== null && <div ref={flashlightRef} className="flashlight" data-testid="flashlight" aria-hidden style={{ '--flash-k': flashlight, '--flash-edge': FLASHLIGHT_EDGE } as React.CSSProperties} />}
       <div ref={crosshair} style={{ ...fill, position: 'fixed', pointerEvents: 'none' }} />
       {hud}
       {cue}

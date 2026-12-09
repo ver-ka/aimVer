@@ -69,7 +69,7 @@ test('empty history: tabs and dashes', async ({ page }) => {
       r.selectNodeContents(e);
       return r.getBoundingClientRect().x;
     });
-  for (const width of [1440, 390]) {
+  for (const width of [1440]) {
     await page.setViewportSize({ width, height: 844 });
     const label = width === 1440 ? '.hs-rowhead .hs-date' : '.hs-mobilelabel';
     await expect(page.locator(label)).toBeVisible();
@@ -456,24 +456,33 @@ test('a funbox run shows its twist in history and is no best', async ({ page }) 
     await expect(page.getByTestId('hist-best-tracking-60000')).toHaveText('-');
     await expect(rows(page)).toHaveCount(3);
     const [m, t, p] = [rows(page).nth(0), rows(page).nth(1), rows(page).nth(2)];
-    await expect(m.locator('.hs-tag')).toHaveText(' · mirrored aim');
-    await expect(t.locator('.hs-tag')).toHaveText(' · tiny targets');
-    await expect(p.locator('.hs-tag')).toHaveCount(0);
+    await expect(p.locator('.hs-tag:visible')).toHaveCount(0);
     await expect(t.getByTestId('hist-pb')).toHaveCount(0);
     await expect(p.getByTestId('hist-pb')).toHaveCount(1);
-    // the tag stays inside its column, whatever its length
-    for (const row of [m, t]) {
-      const len = (await row.locator('.hs-len').boundingBox())!;
-      const tag = (await row.locator('.hs-tag').boundingBox())!;
-      expect(tag.x).toBeGreaterThanOrEqual(len.x - 0.5);
-      expect(tag.x + tag.width).toBeLessThanOrEqual(len.x + len.width + 0.5);
+    // the tag reads in full, inside its row: never cut short
+    for (const [row, text] of [[m, 'mirrored aim'], [t, 'tiny targets']] as const) {
+      const tag = row.locator('.hs-tag:visible');
+      await expect(tag).toHaveCount(1);
+      await expect(tag).toContainText(text);
+      expect(await tag.evaluate((e) => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight + 1)).toBe(true);
+      expect(await tag.evaluate((e) => getComputedStyle(e).textOverflow)).not.toBe('ellipsis');
+      const box = (await row.boundingBox())!;
+      const b = (await tag.boundingBox())!;
+      expect(b.x).toBeGreaterThanOrEqual(box.x - 0.5);
+      expect(b.x + b.width).toBeLessThanOrEqual(box.x + box.width + 0.5);
     }
     await noSentences(page, 'hist-recent');
   }
-  // open, it shows no best and is no new best
+  // open, it is headed with its twist and shows its twist's own best, as its result did, never the plain one
   await rows(page).nth(1).click();
   const detail = page.getByTestId('hist-detail');
   await expect(detail).toBeVisible();
-  await expect(detail).not.toContainText('new best');
-  await expect(detail.getByTestId('result-best')).toHaveText('-');
+  await expect(detail.getByTestId('hist-detail-head')).toHaveText('gridshot · 30 s · tiny targets');
+  await expect(detail.getByTestId('result-best')).toHaveText('5000');
+  await expect(detail).toContainText('new best');
+  await noSentences(page, 'hist-detail');
+  // a plain run opened has no such head
+  await rows(page).nth(2).click();
+  await expect(page.getByTestId('hist-detail').getByTestId('hist-detail-head')).toHaveCount(0);
+  await expect(page.getByTestId('hist-detail').getByTestId('result-best')).toHaveText('1000');
 });

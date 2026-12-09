@@ -354,6 +354,7 @@ test('the navbar is labels only, and its account end is lowercase', async ({ pag
 test('page titles are lowercase', async ({ page }) => {
   for (const [path, title] of [
     ['/privacy', 'privacy · aimVer'],
+    ['/funbox', 'funbox · aimVer'],
     ['/no-such-page', 'not found · aimVer'],
     ['/leaderboards', 'leaderboard · aimVer'],
     ['/leaderboards/seasons', 'past seasons · aimVer'],

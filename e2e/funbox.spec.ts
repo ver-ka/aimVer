@@ -3,7 +3,7 @@ import { degPerCount } from '../src/sens';
 import { anglesTo, Run, resolveParams } from '../src/sim';
 import { DEFAULT_SETTINGS, SETTINGS_KEY, type RunSummary } from '../src/store';
 import { TICKETS_KEY } from '../src/sync/tickets';
-import { FUNBOX_KEY, funboxConfig } from '../src/app/play/funbox';
+import { FLASHLIGHT_EDGE, FUNBOX_KEY, funboxConfig } from '../src/app/play/funbox';
 import { fakeState, signedIn, useFake } from './account';
 import { CLICK_TO_START, firstShot, noSentences, pastLockGuard, playScript } from './helpers';
 import { seedHistory, summary } from './history-seed';
@@ -124,6 +124,32 @@ test.describe('the picker', () => {
     await expect(pressed(page, 'twist')).toContainText('tiny targets');
   });
 
+  test('a remembered pick shows from the first paint: the defaults never flash before it', async ({ page }) => {
+    await page.addInitScript((key) => {
+      localStorage.setItem(key, JSON.stringify({ drill: 'precision', durationMs: 60000, twist: 'sudden' }));
+      // every pressed button the page ever shows, from the first parse on
+      const seen = new Set<string>();
+      (window as unknown as { __pressed: Set<string> }).__pressed = seen;
+      new MutationObserver(() => {
+        for (const b of document.querySelectorAll('[aria-pressed="true"]')) if (b.checkVisibility({ visibilityProperty: true })) seen.add(b.textContent ?? '');
+      }).observe(document, { subtree: true, childList: true, attributes: true });
+    }, FUNBOX_KEY);
+    await page.goto('/funbox');
+    await expect(pressed(page, 'twist')).toContainText('one miss ends the run');
+    await expect(pressed(page, 'drill')).toHaveText('precision');
+    await expect(pressed(page, 'length')).toHaveText('60 s');
+    const seen = await page.evaluate(() => [...(window as unknown as { __pressed: Set<string> }).__pressed]);
+    expect(seen.some((t) => t === 'gridshot' || t === '30 s' || t.includes('shrinking targets'))).toBe(false);
+  });
+
+  test('tracking\'s flashlight row says what it does there: no streak', async ({ page }) => {
+    await page.goto('/funbox');
+    await group(page, 'drill').getByRole('button', { name: 'tracking' }).click();
+    await expect(group(page, 'twist').getByTestId('funbox-twist').nth(2).locator('.fb-note')).toHaveText('only the crosshair is lit');
+    await group(page, 'drill').getByRole('button', { name: 'gridshot' }).click();
+    await expect(group(page, 'twist').getByTestId('funbox-twist').nth(6).locator('.fb-note')).toHaveText('only the crosshair is lit, tighter on a streak');
+  });
+
   test('at 390 the rows keep their name, line and best inside the row', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/funbox');
@@ -210,6 +236,8 @@ test.describe('twisted runs', () => {
     expect(await mask.getAttribute('aria-hidden')).toBe('true');
     expect(await mask.evaluate((e) => e.previousElementSibling?.tagName)).toBe('CANVAS');
     expect(await mask.evaluate((e) => getComputedStyle(e).pointerEvents)).toBe('none');
+    // the edge comes from FLASHLIGHT_EDGE, not a number written again in the CSS
+    expect(await mask.evaluate((e) => (e as HTMLElement).style.getPropertyValue('--flash-edge'))).toBe(String(FLASHLIGHT_EDGE));
     const k = await mask.evaluate((e) => Number((e as HTMLElement).style.getPropertyValue('--flash-k')));
     expect(k).toBeGreaterThan(0.05);
     expect(k).toBeLessThan(0.5);

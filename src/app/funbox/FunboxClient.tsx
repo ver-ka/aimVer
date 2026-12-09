@@ -10,7 +10,7 @@ import { ButtonLink } from '../components/Button';
 import { PlayIcon } from '../components/icons';
 import { useSettings } from '../components/useSettings';
 import { drillName } from '../copy';
-import { FUNBOX_LENGTHS, TWIST_NOTE, funboxHref, savePick, type FunboxPick } from '../play/funbox';
+import { FUNBOX_LENGTHS, funboxHref, savePick, twistNote, type FunboxPick } from '../play/funbox';
 import { useStoredPick } from './usePick';
 
 // The funbox picker: a drill, a length and one twist, then play. Each twist is a row with its name and
@@ -48,6 +48,9 @@ export function FunboxClient() {
   const fallbackLen = settings && FUNBOX_LENGTHS.includes(settings.durationMs) ? settings.durationMs : 30000;
   const choice: Choice = chosen ?? (stored ? { drill: stored.drill, len: stored.drill === 'clusters' ? fallbackLen : stored.durationMs, twist: stored.twist } : { drill: 'gridshot', len: fallbackLen, twist: twistsFor('gridshot')[0] });
   const pick = pickOf(choice);
+  // The remembered pick and the settings' length are read once the page has hydrated: until then the
+  // controls hold their place unseen, so the defaults never flash before the pick.
+  const ready = chosen !== null || (stored !== undefined && settings !== null);
   const twists = twistsFor(choice.drill);
 
   const choose = (next: Choice) => {
@@ -63,54 +66,56 @@ export function FunboxClient() {
         <h1 className="fb-title">funbox</h1>
         <p className="fb-sub">any drill with a twist, for practice: never ranked</p>
       </header>
-      <div className="fb-bar">
-        <div className="seg" role="group" aria-label="drill">
-          {DRILL_IDS.map((d) => (
-            <button key={d} type="button" aria-pressed={d === choice.drill} onClick={() => chooseDrill(d)}>
-              {drillName(d)}
-            </button>
-          ))}
-        </div>
-        {choice.drill === 'clusters' ? (
-          <span className="fb-fixed" data-testid="funbox-kills">
-            {DEFAULT_PARAMS.clusters.total} kills
-          </span>
-        ) : (
-          <div className="seg" role="group" aria-label="length">
-            {FUNBOX_LENGTHS.map((ms) => (
-              <button key={ms} type="button" aria-pressed={ms === choice.len} onClick={() => choose({ ...choice, len: ms })}>
-                {ms / 1000} s
+      <div className="fb-pickarea" data-ready={ready ? '' : undefined}>
+        <div className="fb-bar">
+          <div className="seg" role="group" aria-label="drill">
+            {DRILL_IDS.map((d) => (
+              <button key={d} type="button" aria-pressed={d === choice.drill} onClick={() => chooseDrill(d)}>
+                {drillName(d)}
               </button>
             ))}
           </div>
-        )}
-      </div>
-      <div className="fb-list" role="group" aria-label="twist">
-        {twists.map((t) => {
-          const best = bests?.get(bestKey(pick.drill, pick.durationMs, t));
-          return (
-            <button key={t} type="button" className="fb-row" aria-pressed={t === choice.twist} onClick={() => choose({ ...choice, twist: t })} data-testid="funbox-twist">
-              <span className="fb-mark" aria-hidden="true" />
-              <span className="fb-name">{TWIST_NAME[t]}</span>
-              <span className="fb-note">{TWIST_NOTE[t]}</span>
-              <span className="fb-best">
-                {best !== undefined && (
-                  <>
-                    <span className="fb-best-k">best</span> <span data-testid="funbox-best">{formatScore(pick.drill, best)}</span>
-                  </>
-                )}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-      <div className="fb-go">
-        <ButtonLink kind="primary" href={funboxHref(pick.drill, pick.twist, pick.durationMs)} icon={<PlayIcon />} onClick={() => savePick(pick)} data-testid="funbox-play">
-          play
-        </ButtonLink>
-        <span className="fb-pick" data-testid="funbox-pick">
-          {TWIST_NAME[pick.twist]} · {drillName(pick.drill)}
-        </span>
+          {choice.drill === 'clusters' ? (
+            <span className="fb-fixed" data-testid="funbox-kills">
+              {DEFAULT_PARAMS.clusters.total} kills
+            </span>
+          ) : (
+            <div className="seg" role="group" aria-label="length">
+              {FUNBOX_LENGTHS.map((ms) => (
+                <button key={ms} type="button" aria-pressed={ms === choice.len} onClick={() => choose({ ...choice, len: ms })}>
+                  {ms / 1000} s
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        <div className="fb-list" role="group" aria-label="twist">
+          {twists.map((t) => {
+            const best = bests?.get(bestKey(pick.drill, pick.durationMs, t));
+            return (
+              <button key={t} type="button" className="fb-row" aria-pressed={t === choice.twist} onClick={() => choose({ ...choice, twist: t })} data-testid="funbox-twist">
+                <span className="fb-mark" aria-hidden="true" />
+                <span className="fb-name">{TWIST_NAME[t]}</span>
+                <span className="fb-note">{twistNote(t, choice.drill)}</span>
+                <span className="fb-best">
+                  {best !== undefined && (
+                    <>
+                      <span className="fb-best-k">best</span> <span data-testid="funbox-best">{formatScore(pick.drill, best)}</span>
+                    </>
+                  )}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="fb-go">
+          <ButtonLink kind="primary" href={funboxHref(pick.drill, pick.twist, pick.durationMs)} icon={<PlayIcon />} onClick={() => savePick(pick)} data-testid="funbox-play">
+            play
+          </ButtonLink>
+          <span className="fb-pick" data-testid="funbox-pick">
+            {TWIST_NAME[pick.twist]} · {drillName(pick.drill)}
+          </span>
+        </div>
       </div>
     </main>
   );

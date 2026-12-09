@@ -105,7 +105,7 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
   {
     name: 'flashlight-run',
     path: '/play/gridshot?e2e=1&seed=1&ms=60000&twist=flashlight',
-    // a flashlight gridshot, mid-run: two hits in, the lit circle closing in
+    // a flashlight gridshot, mid-run: its first shot fired at the centre (the clock running), the mask over the arena
     ready: async (page) => {
       await expect(page.getByText('click a circle to start', { exact: true })).toBeVisible();
       await page.getByTestId('overlay').click();

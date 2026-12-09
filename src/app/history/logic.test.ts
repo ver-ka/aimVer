@@ -347,6 +347,20 @@ describe('funbox and daily runs', () => {
     expect(m.latest?.id).toBe(runs[0].id);
   });
 
+  it('funbox runs keep a series of their own, by their twisted key, with their best at the time; daily runs none', () => {
+    const more = [...runs, run({ at: at(5), score: 950, twist: 'tiny' }), run({ at: at(6), score: 920, twist: 'tiny' }), run({ at: at(7), score: 40, twist: 'mirrored' })];
+    const mm = buildModel(newest(more), []);
+    expect(mm.funbox.get('gridshot:30000:tiny')?.values).toEqual([900, 950, 920]);
+    expect(mm.funbox.get('gridshot:30000:mirrored')?.values).toEqual([40]);
+    expect(mm.funbox.size).toBe(2);
+    expect(mm.funboxPlayed.get(more[1].id)).toEqual({ previous: null, pb: true });
+    expect(mm.funboxPlayed.get(more[4].id)).toEqual({ previous: 900, pb: true });
+    expect(mm.funboxPlayed.get(more[5].id)).toEqual({ previous: 950, pb: false });
+    expect(mm.funboxPlayed.get(more[2].id)).toBeUndefined(); // a daily
+    // the row's best dot stays the plain runs'
+    expect(mm.played.get(more[4].id)).toBeUndefined();
+  });
+
   it('they stay in recent, tagged', () => {
     expect(m.recent.map((e) => (e.kind === 'run' ? e.run.id : ''))).toEqual([runs[3].id, runs[2].id, runs[1].id, runs[0].id]);
     const now = new Date(2026, 11, 3, 18, 0);
