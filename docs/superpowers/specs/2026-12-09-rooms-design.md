@@ -110,7 +110,7 @@ aimVer is "Monkeytype for aim": until now every run is solo (boards, the daily, 
   2. decodes the log (`logOf`);
   3. `verifyRoomRun(summary, log, round)` in `src/account/verify.ts`: the log's config resolves exactly to the round's (drill, length, seed, params field by field, modifiers and variant field by field, as `twistOnly` does for the daily), the summary carries the round's labels, `houseRules` (rules version, no playlist, sensitivity), the shape checks (`badShape`) and the replay (`verifyRun`'s replay, exact numbers);
   4. timing against the round, not a ticket: submitted no earlier than `go_at + endedAtMs − TICKET_EARLY_MS` and no later than `deadline`;
-  5. `inhuman(log, analysis)` → void (**my call**: a room has no review queue, so a flagged run is void rather than held; `over_top` does not apply);
+  5. no inhuman-log check (**owner, 2026-12-09**: "i dont think we need a checker for inhuman runs since this is not going on leader board"; the replay check still guards the score; `over_top` does not apply);
   6. writes the result: `ok` with the replayed score, hits, shots, accuracy; or `void` with the reason. Nothing is written to `runs`, `daily_runs`, storage or any best.
 - Any failure in 2–5 is `void` with the reason kept for the owner (as `finish`'s detail is today); the room shows `void` with no reason text (**my call**: the reason stays server-side, matching how unranked runs show today).
 - **No signed ticket** (**my call**, departing from the chat's "shared-seed tickets"): tickets exist because a board run has no server state until it is submitted; a round does (the round row holds the seed, roster and go time), so the round row is the permission. The start route is what "issues" the shared seed.
@@ -213,7 +213,7 @@ In this order; none is run by the build.
 2. **Free-for-all first to 3** means first to 3 round wins (a shared first counts for each); points by placement (`players − place`) are the standings and the tie-break.
 3. **Custom codes: one-drill codes only** (5–120 s), not multi-step playlists; and no twist on top of a code.
 4. **Free plan budget:** live scores every `max(1 s, 0.5 s × players)` (8 players: every 4 s, smoothed by count-up) and at most 40 open rooms, to stay inside Supabase's free Realtime quota.
-5. **A flagged-inhuman run is void** in a room (there is no hold/review there), using the same checks that hold ranked runs.
+5. **Inhuman runs: answered by the owner**: no inhuman-log check in rooms (they never reach a leaderboard). The replay check stays.
 
 ## Builder check (2026-12-09)
 One fresh reviewer read the document. Its one important question, how a match moves from round to round and who plays each round, is settled under "From round to round" (owner to confirm, item 1). Its smaller points (clusters' deadline, forfeit, void never wins, pointer-lock loss, two tabs) are settled under "Smaller rulings" as my calls.
