@@ -63,7 +63,7 @@ const SERVICE_CALLS = [
   [`select public.daily_write($1, '{}')`, 'uid'],
   [`select * from public.daily_top(1)`],
   [`select public.daily_best($1, 1)`, 'uid'],
-  [`select public.daily_held($1, $1)`, 'uid'],
+  [`select * from public.daily_verdict($1, $1)`, 'uid'],
   [`select * from public.daily_rank(1, $1)`, 'uid'],
 ] as const;
 /** Functions nobody calls through the API: the trigger functions (the service role keeps Supabase's default grant on them) and the internal ones. */
@@ -92,9 +92,9 @@ const SERVICE_FUNCTIONS = [
   'clear_log_paths(jsonb)',
   'client_footprints(integer)',
   'daily_best(uuid,integer)',
-  'daily_held(uuid,uuid)',
   'daily_rank(integer,uuid)',
   'daily_top(integer)',
+  'daily_verdict(uuid,uuid)',
   'daily_write(uuid,jsonb)',
   'hidden_avatar_owners(integer)',
   'keep_ban(uuid)',

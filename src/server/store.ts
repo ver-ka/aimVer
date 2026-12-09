@@ -154,8 +154,8 @@ export interface ServerStore {
   dailyTop(day: number): Promise<{ top: number | null; total: number }>;
   /** The player's best score of daily `day` over their rows that are not held and whose run counts (daily_best); null for none. */
   dailyBest(userId: string, day: number): Promise<number | null>;
-  /** A daily run's stored held flag, or null when the run has no daily row (daily_held). */
-  dailyHeld(userId: string, runId: string): Promise<boolean | null>;
+  /** A daily run's stored verdict: its day and held flag, or null when the run has no daily row (daily_verdict). */
+  dailyVerdict(userId: string, runId: string): Promise<{ day: number; held: boolean } | null>;
   /** The player's rank on daily `day`'s board and the board's size, or null when they are not on it (daily_rank). */
   dailyRankOf(userId: string, day: number): Promise<{ rank: number; total: number } | null>;
 }

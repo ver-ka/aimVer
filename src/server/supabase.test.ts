@@ -588,23 +588,31 @@ describe('supabase server store', () => {
     }
   });
 
-  it('dailyBest is daily_best; dailyHeld is daily_held; dailyRankOf is daily_rank', async () => {
+  it('dailyBest is daily_best, a malformed answer thrown; dailyVerdict is daily_verdict; dailyRankOf is daily_rank', async () => {
     let body: unknown = 4200;
     const { store, sent } = rig(() => ({ status: 200, body }));
     expect(await store.dailyBest(ME, 35)).toBe(4200);
     expect([sent[0].url.pathname, json(sent[0])]).toEqual(['/rest/v1/rpc/daily_best', { p_user: ME, p_day: 35 }]);
     body = null;
     expect(await store.dailyBest(ME, 35)).toBeNull();
-    body = true;
-    expect(await store.dailyHeld(ME, RUN)).toBe(true);
-    expect([sent[2].url.pathname, json(sent[2])]).toEqual(['/rest/v1/rpc/daily_held', { p_user: ME, p_run: RUN }]);
-    body = null;
-    expect(await store.dailyHeld(ME, RUN)).toBeNull();
-    body = 'x';
-    await expect(store.dailyHeld(ME, RUN)).rejects.toThrow(/daily_held/);
+    for (const bad of ['4200', true, [4200], { v: 1 }]) {
+      body = bad;
+      await expect(store.dailyBest(ME, 35)).rejects.toThrow(/daily_best/);
+    }
+    sent.length = 0;
+    body = [{ day: 35, held: true }];
+    expect(await store.dailyVerdict(ME, RUN)).toEqual({ day: 35, held: true });
+    expect([sent[0].url.pathname, json(sent[0])]).toEqual(['/rest/v1/rpc/daily_verdict', { p_user: ME, p_run: RUN }]);
+    body = [];
+    expect(await store.dailyVerdict(ME, RUN)).toBeNull();
+    for (const bad of [[{ day: '35', held: true }], [{ day: 35, held: 'x' }], { day: 35, held: true }]) {
+      body = bad;
+      await expect(store.dailyVerdict(ME, RUN)).rejects.toThrow(/daily_verdict/);
+    }
+    sent.length = 0;
     body = [{ rank: 3, total: 41 }];
     expect(await store.dailyRankOf(ME, 35)).toEqual({ rank: 3, total: 41 });
-    expect([sent[5].url.pathname, json(sent[5])]).toEqual(['/rest/v1/rpc/daily_rank', { p_day: 35, p_user: ME }]);
+    expect([sent[0].url.pathname, json(sent[0])]).toEqual(['/rest/v1/rpc/daily_rank', { p_day: 35, p_user: ME }]);
     body = [];
     expect(await store.dailyRankOf(ME, 35)).toBeNull();
   });
@@ -613,7 +621,7 @@ describe('supabase server store', () => {
     const { store } = rig(() => ({ status: 404, body: pgError('PGRST202', 'Could not find the function public.daily_top') }));
     await expect(store.dailyTop(35)).rejects.toThrow(/daily_top/);
     await expect(store.dailyBest(ME, 35)).rejects.toThrow(/daily_best/);
-    await expect(store.dailyHeld(ME, RUN)).rejects.toThrow(/daily_held/);
+    await expect(store.dailyVerdict(ME, RUN)).rejects.toThrow(/daily_verdict/);
     await expect(store.dailyRankOf(ME, 35)).rejects.toThrow(/daily_rank/);
     await expect(store.writeDaily(ME, { runId: RUN, day: 35, at: '2026-12-05T12:00:15.000Z', score: 1, accuracy: 1, cm360: 30, held: false })).rejects.toThrow(/daily_write/);
   });

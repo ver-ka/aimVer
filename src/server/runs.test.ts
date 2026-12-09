@@ -125,7 +125,7 @@ describe('handleSubmit', () => {
     const daily = vi.fn(async () => {
       throw new Error('a board run reached the daily');
     });
-    Object.assign(store, { writeDaily: daily, dailyTop: daily, dailyBest: daily, dailyHeld: daily, dailyRankOf: daily });
+    Object.assign(store, { writeDaily: daily, dailyTop: daily, dailyBest: daily, dailyVerdict: daily, dailyRankOf: daily });
     expect(await submit(await played())).toMatchObject({ status: 200, body: { status: 'verified' } });
     expect(await submit(await played(perfectRun(runCfg('gridshot', 15000, 50), 50)))).toMatchObject({ status: 200, body: { status: 'held' } });
     expect(daily).not.toHaveBeenCalled();

@@ -417,8 +417,9 @@ export class FakeServerStore implements ServerStore {
     return dailyBestFor(this.read(), userId, day);
   }
 
-  async dailyHeld(userId: string, runId: string): Promise<boolean | null> {
-    return (this.read().daily ?? []).find((d) => d.userId === userId && d.runId === runId)?.held ?? null;
+  async dailyVerdict(userId: string, runId: string): Promise<{ day: number; held: boolean } | null> {
+    const d = (this.read().daily ?? []).find((x) => x.userId === userId && x.runId === runId);
+    return d ? { day: d.day, held: d.held } : null;
   }
 
   async dailyRankOf(userId: string, day: number): Promise<{ rank: number; total: number } | null> {

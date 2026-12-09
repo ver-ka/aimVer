@@ -81,6 +81,8 @@ export type Reason =
   | 'banned'
   | 'mismatch'
   | 'over_top'
+  /** A daily run submitted after its day closed (the day's end plus DAILY_GRACE_MS, src/server/daily.ts). */
+  | 'daily_closed'
   /** The server failed while judging the run. */
   | 'error'
   | `ineligible:${Ineligible}`

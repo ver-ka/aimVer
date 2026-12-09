@@ -150,7 +150,7 @@ describe('daily', () => {
       `select public.daily_write($1, '{}')`,
       `select * from public.daily_top(5)`,
       `select public.daily_best($1, 5)`,
-      `select public.daily_held($1, $1)`,
+      `select * from public.daily_verdict($1, $1)`,
       `select * from public.daily_rank(5, $1)`,
       `select * from public.daily_window(5)`,
       `select * from public.daily_streak($1)`,
@@ -188,11 +188,11 @@ describe('daily', () => {
       [uid, id2],
     );
     expect(await write({ ...row, run_id: id2, held: true })).toEqual([{ v: true }]);
-    expect(await as(SERVICE, `select public.daily_held($1, $2) as v`, [uid, id2])).toEqual([{ v: true }]);
+    expect(await as(SERVICE, `select * from public.daily_verdict($1, $2)`, [uid, id2])).toEqual([{ day: 5, held: true }]);
     await expect(as(SERVICE, `select public.daily_write($1, $2)`, [other, JSON.stringify(row)])).rejects.toThrow(/foreign key/);
   });
 
-  it('the server reads: top, best, held and rank', async () => {
+  it('the server reads: top, best, verdict and rank', async () => {
     const [a, b] = [await player(), await player()];
     const aRun = await daily(a, 5, 300);
     await daily(a, 5, 900, { held: true });
@@ -203,8 +203,8 @@ describe('daily', () => {
     expect(await s(`select * from public.daily_top($1)`, [9])).toEqual([{ top: null, total: 0 }]);
     expect(await s(`select public.daily_best($1, $2) as v`, [a, 5])).toEqual([{ v: 300 }]);
     expect(await s(`select public.daily_best($1, $2) as v`, [a, 6])).toEqual([{ v: null }]);
-    expect(await s(`select public.daily_held($1, $2) as v`, [a, aRun])).toEqual([{ v: false }]);
-    expect(await s(`select public.daily_held($1, $2) as v`, [a, crypto.randomUUID()])).toEqual([{ v: null }]);
+    expect(await s(`select * from public.daily_verdict($1, $2)`, [a, aRun])).toEqual([{ day: 5, held: false }]);
+    expect(await s(`select * from public.daily_verdict($1, $2)`, [a, crypto.randomUUID()])).toEqual([]);
     expect(await s(`select * from public.daily_rank($1, $2)`, [5, a])).toEqual([{ rank: 2, total: 2 }]);
     expect(await s(`select * from public.daily_rank($1, $2)`, [5, crypto.randomUUID()])).toEqual([]);
   });

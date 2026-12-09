@@ -406,14 +406,21 @@ export class SupabaseServerStore implements ServerStore {
     return { top: top === null ? null : (top as number), total };
   }
 
+  /** A malformed answer throws: read as no best, it would make any run a new best. */
   async dailyBest(userId: string, day: number): Promise<number | null> {
-    return num(await data('daily_best', this.db.rpc('daily_best', { p_user: userId, p_day: day })));
+    const best = await data('daily_best', this.db.rpc('daily_best', { p_user: userId, p_day: day }));
+    if (best !== null && num(best) === null) throw new DbError('daily_best', '', `unexpected answer ${JSON.stringify(best)}`);
+    return best as number | null;
   }
 
-  async dailyHeld(userId: string, runId: string): Promise<boolean | null> {
-    const held = await data('daily_held', this.db.rpc('daily_held', { p_user: userId, p_run: runId }));
-    if (held !== null && typeof held !== 'boolean') throw new DbError('daily_held', '', `unexpected answer ${JSON.stringify(held)}`);
-    return held;
+  /** daily_verdict answers no row for a run with no daily row, else one. */
+  async dailyVerdict(userId: string, runId: string): Promise<{ day: number; held: boolean } | null> {
+    const rows = await data('daily_verdict', this.db.rpc('daily_verdict', { p_user: userId, p_run: runId }));
+    if (!Array.isArray(rows) || rows.length > 1) throw new DbError('daily_verdict', '', `unexpected answer ${JSON.stringify(rows)}`);
+    if (rows.length === 0) return null;
+    const { day, held } = (typeof rows[0] === 'object' && rows[0] !== null ? rows[0] : {}) as Record<string, unknown>;
+    if (typeof day !== 'number' || !Number.isSafeInteger(day) || typeof held !== 'boolean') throw new DbError('daily_verdict', '', `unexpected answer ${JSON.stringify(rows)}`);
+    return { day, held };
   }
 
   async dailyRankOf(userId: string, day: number): Promise<{ rank: number; total: number } | null> {

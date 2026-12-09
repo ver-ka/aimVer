@@ -13,7 +13,7 @@ import { humanRun, perfectRun, runCfg, summaryFor } from '../account/testing';
 import { encodeLog } from '../account/wire';
 import { dailyConfig, dailyFor, type DailyToday } from '../daily/def';
 import { dailyKey, dailySeed } from '../daily/seed';
-import { dailyToday, handleDailyToday } from './daily';
+import { DAILY_GRACE_MS, dailyToday, handleDailyToday } from './daily';
 import { handleSubmit } from './runs';
 import type { ServerDeps } from './store';
 import { handleTickets } from './tickets';
@@ -170,6 +170,53 @@ describe('judgeDaily', () => {
     expect(state.daily![0].at.slice(0, 10)).toBe('2026-12-06');
     expect(dailyRanked(state, 35)).toHaveLength(1);
     expect(dailyRanked(state, 36)).toEqual([]);
+  });
+
+  it('a daily closes 15 minutes after its day: minted at 23:59, it counts at 00:10 and is refused at 00:20', async () => {
+    clock(Date.parse(`${DAY}T23:59:00.000Z`));
+    const early = await dailyTicket();
+    const late = await dailyTicket();
+    clock(Date.parse('2026-12-06T00:10:00.000Z'));
+    const s = await submitOf(honest(), early);
+    expect(await submit(s)).toMatchObject({ status: 200, body: { status: 'verified', rank: 1, total: 1 } });
+    // The grace's last millisecond still counts; one after, the day is closed.
+    expect(DAILY_GRACE_MS).toBe(900_000);
+    clock(Date.parse('2026-12-06T00:20:00.000Z'));
+    const t = await submitOf(honest(), late);
+    expect(await submit(t)).toEqual(unverified('daily_closed'));
+    expect(state.daily!.map((d) => d.runId)).toEqual([s.summary.id]);
+    expect(state.runs.find((r) => r.summary.id === t.summary.id)).toMatchObject({ verified: false });
+    // A retry of the counted run past the grace answers from its stored verdict.
+    state.submissions = state.submissions.map((x) => (x.ticketId === early.id ? { ...x, outcome: null } : x));
+    elapse(SUBMIT_LEASE_MS);
+    expect(await submit(s)).toEqual({ status: 200, body: { status: 'verified', reason: null, rank: 1, total: 1, logStored: false, newBest: false } });
+  });
+
+  it('the grace edge: 00:15:00.000 counts, 00:15:00.001 does not', async () => {
+    clock(Date.parse(`${DAY}T23:59:40.000Z`));
+    const a = await dailyTicket();
+    const b = await dailyTicket();
+    clock(Date.parse('2026-12-06T00:15:00.000Z'));
+    expect(await submit(await submitOf(honest(), a))).toMatchObject({ body: { status: 'verified' } });
+    // The submission gap aside (another device's, say): only the clock decides.
+    state.submissions = [];
+    clock(Date.parse('2026-12-06T00:15:00.001Z'));
+    expect(await submit(await submitOf(honest(), b))).toEqual(unverified('daily_closed'));
+  });
+
+  it("an old daily run's id under a new day's ticket (its submission pruned) is refused, the old run untouched", async () => {
+    const s = await played();
+    expect((await submit(s)).body).toMatchObject({ status: 'verified' });
+    const before = structuredClone({ runs: state.runs, daily: state.daily });
+    // Nine days on (daily 44: precision 15 s, moving targets), the old submission pruned.
+    state.submissions = [];
+    clock(Date.parse('2026-12-14T12:00:00.000Z'));
+    const ticket = await dailyTicket();
+    expect(ticket).toMatchObject({ daily: 44, drill: 'precision', durationMs: 15000 });
+    elapse(15_000);
+    const reuse = await submitOf(honest(), ticket, { id: s.summary.id, daily: 44, twist: 'moving' });
+    expect(await submit(reuse)).toEqual(unverified('ticket_used'));
+    expect({ runs: state.runs, daily: state.daily }).toEqual(before);
   });
 
   it('forgeries: a changed seed, a removed twist, a mislabelled summary, and the wrong kind of ticket', async () => {

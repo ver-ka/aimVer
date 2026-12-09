@@ -24,7 +24,7 @@
 -- Clients read only through daily_page (a page of a board, board_page's limit and offset) and daily_me
 -- (a player's row on a board and their streak). They have nothing on the table: RLS is on, every grant
 -- revoked, no policies. The server (service role) writes through daily_write (once per run) and reads
--- through daily_top, daily_best, daily_held and daily_rank. daily_window and daily_streak are internal.
+-- through daily_top, daily_best, daily_verdict and daily_rank. daily_window and daily_streak are internal.
 --
 -- Releasing a held daily run (owner, SQL editor; there is no review UI and no stored log). It must
 -- return exactly one row; none means a mistyped id, and nothing changed:
@@ -173,11 +173,12 @@ create function public.daily_best(p_user uuid, p_day integer) returns double pre
   where d.user_id = p_user and d.day = p_day and not d.held
 $$;
 
--- A daily run's stored held flag; null when the run has no daily row.
-create function public.daily_held(p_user uuid, p_run uuid) returns boolean
+-- A daily run's stored verdict, its day and held flag; no row when the run has no daily row. The
+-- server answers a retry from it, and refuses a run id that already has a verdict of another day.
+create function public.daily_verdict(p_user uuid, p_run uuid) returns table (day integer, held boolean)
   language sql stable security definer set search_path = ''
   as $$
-  select d.held from public.daily_runs d where d.user_id = p_user and d.run_id = p_run
+  select d.day, d.held from public.daily_runs d where d.user_id = p_user and d.run_id = p_run
 $$;
 
 -- A player's rank on a daily board and its size; no row when they are not on it.
@@ -188,10 +189,10 @@ create function public.daily_rank(p_day integer, p_user uuid) returns table (ran
 $$;
 
 revoke execute on function public.daily_write(uuid, jsonb), public.daily_top(integer), public.daily_best(uuid, integer),
-  public.daily_held(uuid, uuid), public.daily_rank(integer, uuid)
+  public.daily_verdict(uuid, uuid), public.daily_rank(integer, uuid)
   from public, anon, authenticated;
 grant execute on function public.daily_write(uuid, jsonb), public.daily_top(integer), public.daily_best(uuid, integer),
-  public.daily_held(uuid, uuid), public.daily_rank(integer, uuid)
+  public.daily_verdict(uuid, uuid), public.daily_rank(integer, uuid)
   to service_role;
 
 reset lock_timeout;
