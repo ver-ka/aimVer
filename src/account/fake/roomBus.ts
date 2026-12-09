@@ -10,9 +10,15 @@
 // 2.5 pings (a tab that died without a bye). `{ t: 'bye', uid }` goes out on close and on pagehide.
 // `presence` is given the set of uids heard, its own included.
 //
+// The channel is private, as Realtime's: `member(uid, topic)` (fakeTopicMember, room_topic_member's
+// mirror) is asked once at subscribe, as Realtime authorises a join. A non-member's bus reports
+// status(false), joins nothing and never comes up; a member who stops being one (kicked, left) keeps
+// the channel they joined until they subscribe again, as live.
+//
 // While `down()` (FakeState.roomBusDown) holds, the bus reports status(false), sends nothing and
 // delivers nothing; it looks again at each message and each ping, and reports status(true) when it
-// clears.
+// clears. Going down leaves the last presence list where it was (as Realtime does); `close()` reports
+// nothing, so a Realtime bus must not pass on the CLOSED its own close causes.
 
 import type { RoomBus, RoomBusHandlers } from '../../rooms/bus';
 import { FAKE_ROOMS_CHANNEL } from './nudge';
@@ -34,11 +40,15 @@ export class FakeRoomBus implements RoomBus {
   /** Null until the first look. */
   private up: boolean | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
-  private readonly onHide = () => this.post('presence', { t: 'bye', uid: this.uid });
+  private readonly onHide = () => {
+    if (this.up === true) this.post('presence', { t: 'bye', uid: this.uid });
+  };
 
   constructor(
     private readonly down: () => boolean = () => false,
     private readonly pingMs: number = FAKE_PRESENCE_PING_MS,
+    /** Whether `uid` may join `topic` (room:<id>); asked once per subscribe. */
+    private readonly member: (uid: string, topic: string) => boolean = () => true,
   ) {}
 
   subscribe(roomId: string, uid: string, h: RoomBusHandlers): void {
@@ -46,8 +56,16 @@ export class FakeRoomBus implements RoomBus {
     this.topic = `room:${roomId}`;
     this.uid = uid;
     this.h = h;
-    if (typeof BroadcastChannel === 'undefined') {
-      queueMicrotask(() => h.status(false));
+    let allowed: boolean;
+    try {
+      allowed = this.member(uid, this.topic);
+    } catch {
+      allowed = false;
+    }
+    if (!allowed || typeof BroadcastChannel === 'undefined') {
+      queueMicrotask(() => {
+        if (this.h === h && this.ch === null) h.status(false);
+      });
       return;
     }
     const ch = new BroadcastChannel(FAKE_ROOMS_CHANNEL);

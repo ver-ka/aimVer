@@ -24,8 +24,8 @@ const lastPresence = (s: Seen) => s.presence[s.presence.length - 1];
 const pause = (ms = 30) => new Promise((r) => setTimeout(r, ms));
 
 let buses: FakeRoomBus[] = [];
-function bus(down: () => boolean = () => false, pingMs?: number): FakeRoomBus {
-  const b = new FakeRoomBus(down, pingMs);
+function bus(down: () => boolean = () => false, pingMs?: number, member?: (uid: string, topic: string) => boolean): FakeRoomBus {
+  const b = new FakeRoomBus(down, pingMs, member);
   buses.push(b);
   return b;
 }
@@ -171,5 +171,39 @@ describe('FakeRoomBus', () => {
       expect(h1.seen.status).toEqual([false, true]);
       expect(lastPresence(h1.seen)).toEqual(['u1', 'u2']);
     });
+  });
+
+  it('a non-member\'s subscribe stays down and hears nothing; a member\'s is up; the check is made at subscribe only', async () => {
+    const members = new Set(['u1']);
+    const asked: [string, string][] = [];
+    const member = (uid: string, topic: string) => (asked.push([uid, topic]), members.has(uid));
+    const [h1, h2] = [handlers(), handlers()];
+    const b1 = bus(() => false, undefined, member);
+    const b2 = bus(() => false, undefined, member);
+    b1.subscribe(ROOM_A, 'u1', h1);
+    b2.subscribe(ROOM_A, 'u2', h2);
+    await vi.waitFor(() => {
+      expect(h1.seen.status).toEqual([true]);
+      expect(h2.seen.status).toEqual([false]);
+    });
+    expect(asked).toEqual([['u1', `room:${ROOM_A}`], ['u2', `room:${ROOM_A}`]]);
+    b2.send('react', { uid: 'u2', r: 'gg' });
+    fakeNudge(ROOM_A);
+    await vi.waitFor(() => expect(h1.seen.nudges).toBe(1));
+    await pause();
+    expect(h2.seen.nudges).toBe(0);
+    expect(h2.seen.presence).toEqual([]);
+    expect(h1.seen.react).toEqual([]);
+    expect(lastPresence(h1.seen)).toEqual(['u1']);
+
+    // A member who stops being one keeps the channel they joined (Realtime authorises at join) until they subscribe again.
+    members.delete('u1');
+    fakeNudge(ROOM_A);
+    await vi.waitFor(() => expect(h1.seen.nudges).toBe(2));
+    b1.subscribe(ROOM_A, 'u1', h1);
+    await vi.waitFor(() => expect(h1.seen.status).toEqual([true, false]));
+    fakeNudge(ROOM_A);
+    await pause();
+    expect(h1.seen.nudges).toBe(2);
   });
 });

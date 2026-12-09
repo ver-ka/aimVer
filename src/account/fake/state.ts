@@ -190,7 +190,7 @@ export interface FakeState {
   roomSubmitsHeld?: boolean;
   /** Test only: while set, every fake room bus (FakeRoomBus) reports `status(false)`, sends nothing and delivers nothing; cleared, it is up again at its next message or ping. */
   roomBusDown?: boolean;
-  /** Test only: user ids whose next room submission's summary score is raised by 100 before it is sent (each id taken out once used; a forfeit is not one). */
+  /** Test only: user ids whose next room submission's summary score is raised by 100 before it is sent (each id taken out once a forged submission is answered ok; a forfeit is not one). */
   roomForge?: string[];
 }
 

@@ -999,6 +999,50 @@ describe('fake backend: rooms', () => {
     expect(data(await as[1].roomSubmit(code, round, { summary: summary(), logGz }))).toEqual({ status: 'ok' });
   }, 30_000);
 
+  it('roomBus lets only a current member subscribe: a stranger and a kicked player are down', async () => {
+    const { as, ids } = await players();
+    const { code } = data(await as[0].roomCreate(GRID15));
+    const read = data(await as[0].roomState(code));
+    const id = read.kind === 'in' ? read.state.id : '';
+    const statusOf = async (b: FakeBackend, uid: string) => {
+      const st: boolean[] = [];
+      const bus = b.roomBus();
+      bus.subscribe(id, uid, { nudge: () => {}, live: () => {}, react: () => {}, presence: () => {}, status: (up) => void st.push(up) });
+      await vi.waitFor(() => expect(st.length).toBe(1));
+      bus.close();
+      return st[0];
+    };
+    expect(await statusOf(as[0], ids[0])).toBe(true);
+    // Before the join answers, the second player is a stranger.
+    expect(await statusOf(as[1], ids[1])).toBe(false);
+    data(await as[1].roomJoin(code));
+    expect(await statusOf(as[1], ids[1])).toBe(true);
+    data(await as[0].roomAct(code, { kind: 'kick', userId: ids[1] }));
+    expect(await statusOf(as[1], ids[1])).toBe(false);
+    // A uid that is not the tab's player is checked as itself.
+    expect(await statusOf(as[2], ids[2])).toBe(false);
+  });
+
+  it('a room submit replays its run outside the lock: another tab\'s call answers meanwhile', async () => {
+    const { as } = await players();
+    const { code, round, state } = await started(as);
+    const rr = state.round!;
+    const run = humanRun(roundRunConfig(rr.config, rr.seed!, K));
+    const summary = summaryOf(run.result, run.log.cfg.seed, DEFAULT_SETTINGS, true, crypto.randomUUID(), new Date().toISOString(), run.log.cfg.params, { room: { id: state.id, round } });
+    const logGz = await gzip(encodeLog(run.log)!);
+    as[0].control.advance(rr.goAt - state.now + run.result.endedAtMs + 500);
+    const order: string[] = [];
+    const submitted = as[0].roomSubmit(code, round, { summary, logGz }).then((r) => (order.push('submit'), r));
+    // Let the submit take the lock first.
+    await new Promise((r) => setTimeout(r, 0));
+    data(await as[1].roomAct(code, { kind: 'seen' }));
+    order.push('seen');
+    expect(data(await submitted)).toEqual({ status: 'ok' });
+    expect(order).toEqual(['seen', 'submit']);
+    // A retry answers the stored result.
+    expect(data(await as[0].roomSubmit(code, round, { summary, logGz }))).toEqual({ status: 'ok' });
+  }, 30_000);
+
   it('failing names roomState, roomPeek and roomsPublic', async () => {
     const { as, base } = await players();
     const { code } = data(await as[0].roomCreate(GRID15));

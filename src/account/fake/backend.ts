@@ -96,7 +96,7 @@ import type { RoomStatus } from '../../rooms/score';
 import type { RoomSettingsInput } from '../../rooms/settings';
 import type { RoomAction, RoomActError, RoomPeek } from '../../rooms/state';
 import { fakeNudge } from './nudge';
-import { fakeRoomAct, fakeRoomPeek, fakeRoomState, fakeRoomsPublic } from './rooms';
+import { fakeRoomAct, fakeRoomPeek, fakeRoomState, fakeRoomsPublic, fakeTopicMember } from './rooms';
 import { FakeRoomBus } from './roomBus';
 import { DOC_BYTES_MAX, RUN_BYTES_MAX, RUN_MS_MAX, clientAllowance, hasNul, jsonbBytes, type ClientAllowance } from './limits';
 
@@ -111,6 +111,8 @@ export interface FakeControl {
   advance(ms: number): void;
   /** Tells this page's listeners a run's board status, as the sync engine does once a submission is answered. */
   runStatus(runId: string, status: RunStatus): void;
+  /** This page's fake backend itself: for browser tests that call it directly (two tabs writing at once). */
+  backend: Backend;
 }
 
 declare global {
@@ -234,6 +236,35 @@ async function served<T, E extends string = never>(
       return FAILED;
     }
   });
+}
+
+/**
+ * As `served`, but the core runs outside the lock and each of its store calls holds it alone: for a
+ * core that judges a run (unzip and replay) between its reads and its write, so the replay never
+ * holds every other call and tab back (live, the database is busy only for its own calls). Each
+ * store call is one read and write of the state, so each is whole; between them other calls go, as
+ * they would live.
+ */
+async function servedEach<T, E extends string = never>(
+  store: Store,
+  fn: (deps: ServerDeps, session: string | null) => Promise<Res<T, E>>,
+): Promise<Res<T, E>> {
+  await wait(store);
+  try {
+    const s = load(store);
+    if (s.offline) return OFFLINE;
+    const deps = await fakeDeps(() => load(store), (next) => save(store, next));
+    const inner = deps.store;
+    const each = new Proxy(inner, {
+      get(target, key, receiver) {
+        const v: unknown = Reflect.get(target, key, receiver);
+        return typeof v === 'function' ? (...args: unknown[]) => locked(() => (v as (...a: unknown[]) => unknown).apply(target, args)) : v;
+      },
+    });
+    return await fn({ ...deps, store: each }, s.session);
+  } catch {
+    return FAILED;
+  }
 }
 
 /**
@@ -536,7 +567,11 @@ export interface FakeOptions {
   encode?: EncodeBanner;
   /** How the client crops and re-encodes an avatar before it goes up: encodeAvatar by default. */
   encodeAvatar?: EncodeAvatar;
-  /** This tab's sessionStorage (e2e): a user id under FAKE_TAB_SESSION_KEY is this tab's session (see tabbed). */
+  /**
+   * This tab's sessionStorage (e2e): a user id under FAKE_TAB_SESSION_KEY is this tab's session (see
+   * tabbed). Such a tab never signs in or out: signOut would clear the stored session of every other tab
+   * while this one stays its player.
+   */
   tab?: Pick<Storage, 'getItem'>;
 }
 
@@ -561,6 +596,7 @@ export class FakeBackend implements Backend {
         save(storage, { ...s, skewMs: s.skewMs + ms });
       },
       runStatus: (runId, status) => setRunStatus(runId, status),
+      backend: this,
     };
     if (typeof window !== 'undefined') window.__aimverFake = this.control;
   }
@@ -1049,19 +1085,22 @@ export class FakeBackend implements Backend {
    */
   async roomSubmit(code: string, round: number, run: RoomRun): Promise<Res<{ status: RoomStatus }, RoomSubmitError>> {
     while (load(this.store).roomSubmitsHeld === true) await new Promise((r) => setTimeout(r, HELD_POLL_MS));
-    return served(this.store, async (deps, session) => {
+    // The core replays outside the lock (servedEach): its reads and its write lock alone.
+    return servedEach(this.store, async (deps, session) => {
       let summary = run === 'forfeit' ? undefined : run.summary;
-      if (summary !== undefined && session !== null) {
-        const s = load(this.store);
-        const forge = s.roomForge ?? [];
-        if (forge.includes(session)) {
-          summary = { ...summary, score: summary.score + 100 };
-          save(this.store, { ...s, roomForge: forge.filter((u) => u !== session) });
-        }
-      }
+      const forged = summary !== undefined && session !== null && (load(this.store).roomForge ?? []).includes(session);
+      if (forged) summary = { ...summary!, score: summary!.score + 100 };
       const meta: unknown = JSON.parse(JSON.stringify(run === 'forfeit' ? { round, forfeit: true } : { round, summary }));
       const reply = await handleRoomSubmit(deps, session, code, meta, run === 'forfeit' ? new Uint8Array(0) : run.logGz);
-      return roomSubmitResOf(reply.status, reply.body);
+      const res = roomSubmitResOf(reply.status, reply.body);
+      // The forge is used up only by a submission that was judged (or answered its stored result).
+      if (forged && res.ok) {
+        await locked(() => {
+          const s = load(this.store);
+          save(this.store, { ...s, roomForge: (s.roomForge ?? []).filter((u) => u !== session) });
+        });
+      }
+      return res;
     });
   }
 
@@ -1101,9 +1140,13 @@ export class FakeBackend implements Backend {
     );
   }
 
-  /** A FakeRoomBus, down while roomBusDown is set. */
+  /** A FakeRoomBus: down while roomBusDown is set; only a current member of the room may subscribe (fakeTopicMember, asked at subscribe). */
   roomBus(): RoomBus {
-    return new FakeRoomBus(() => load(this.store).roomBusDown === true);
+    return new FakeRoomBus(
+      () => load(this.store).roomBusDown === true,
+      undefined,
+      (uid, topic) => fakeTopicMember(load(this.store), uid, topic),
+    );
   }
 
   /** The server's handleDelete, as POST /api/account/delete; then signs out, as the client does. */
