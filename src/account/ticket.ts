@@ -28,9 +28,14 @@ export function ticketKey(secret: string): Promise<CryptoKey> {
   return crypto.subtle.importKey('raw', utf8(`aimver-ticket-v1:${secret}`), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
 }
 
-/** The signed text. Every field is a UUID, a drill id or an integer, so none holds the `.` that separates them. */
+/**
+ * The signed text. Every field is a UUID, a drill id or an integer, so none holds the `.` that
+ * separates them. A board ticket signs the v1 text; a daily's signs v2, which adds its day number, so
+ * neither text is ever the other's and a day cannot be added to, changed on or removed from a ticket.
+ */
 export function ticketMessage(t: Omit<Ticket, 'sig'>): string {
-  return `v1.${t.id}.${t.uid}.${t.drill}.${t.durationMs}.${t.seed}.${t.iat}`;
+  const v1 = `${t.id}.${t.uid}.${t.drill}.${t.durationMs}.${t.seed}.${t.iat}`;
+  return t.daily === undefined ? `v1.${v1}` : `v2.${v1}.${t.daily}`;
 }
 
 function base64url(bytes: Uint8Array): string {
@@ -49,26 +54,27 @@ function fromBase64url(s: string): Uint8Array<ArrayBuffer> | null {
 }
 
 export async function signTicket(key: CryptoKey, t: Omit<Ticket, 'sig'>): Promise<Ticket> {
-  const { id, uid, drill, durationMs, seed, iat } = t;
+  const { id, uid, drill, durationMs, seed, iat, daily } = t;
   const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, utf8(ticketMessage(t))));
-  return { id, uid, drill, durationMs, seed, iat, sig: base64url(sig) };
+  return { id, uid, drill, durationMs, seed, iat, ...(daily !== undefined && { daily }), sig: base64url(sig) };
 }
 
 /**
  * A ticket of the right shape, its fields alone (unsigned: the browser keeps tickets it cannot
- * verify): UUID id and uid, a board, a uint32 seed, an integer iat (neither -0) and a base64url sig.
- * Else null.
+ * verify): UUID id and uid, a board, a uint32 seed, an integer iat (neither -0), a base64url sig and,
+ * when present, a daily that is a whole number of at least 1. Else null.
  */
 export function parseTicket(v: unknown): Ticket | null {
   if (typeof v !== 'object' || v === null || Array.isArray(v)) return null;
-  const { id, uid, drill, durationMs, seed, iat, sig } = v as Record<keyof Ticket, unknown>;
+  const { id, uid, drill, durationMs, seed, iat, daily, sig } = v as Record<keyof Ticket, unknown>;
   if (typeof id !== 'string' || !UUID.test(id) || typeof uid !== 'string' || !UUID.test(uid)) return null;
   if (typeof drill !== 'string' || typeof durationMs !== 'number') return null;
   const board = { drill, durationMs };
   if (!isBoard(board)) return null;
   if (!Number.isInteger(seed) || Object.is(seed, -0) || (seed as number) < 0 || (seed as number) > UINT32_MAX) return null;
   if (!Number.isSafeInteger(iat) || Object.is(iat, -0) || typeof sig !== 'string' || !BASE64URL.test(sig)) return null;
-  return { id, uid, drill: board.drill, durationMs, seed: seed as number, iat: iat as number, sig };
+  if (daily !== undefined && (!Number.isSafeInteger(daily) || (daily as number) < 1)) return null;
+  return { id, uid, drill: board.drill, durationMs, seed: seed as number, iat: iat as number, ...(daily !== undefined && { daily: daily as number }), sig };
 }
 
 /** The ticket when its shape holds and `key` signed it, its signature written the one way signTicket writes it; else null. */

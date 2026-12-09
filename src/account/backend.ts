@@ -19,7 +19,8 @@ export type Res<T, E extends string = never> = { ok: true; data: T } | { ok: fal
 /** Who is signed in, and with which provider (null when it is none of ours). Never the email or the provider's id. */
 export interface SessionUser { id: string; avatarUrl: string | null; provider: Provider | null }
 /** A signed, single-use permission to submit one run of a board (Task 9). */
-export interface Ticket { id: string; uid: string; drill: DrillId; durationMs: number; seed: number; iat: number; sig: string }
+/** `daily`, a daily's day number, only on a daily's ticket: it is signed (the v2 message), so it cannot be added, changed or removed. */
+export interface Ticket { id: string; uid: string; drill: DrillId; durationMs: number; seed: number; iat: number; daily?: number; sig: string }
 
 export type DocKind = 'settings' | 'finder' | 'preset' | 'playlist';
 /**

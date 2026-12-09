@@ -1,13 +1,16 @@
 import { CM360_MAX, CM360_MIN, DPI_MAX, DPI_MIN } from '../app/settings/bounds';
 import { degPerCount } from '../sens';
 import { DEFAULT_PARAMS, NO_MODIFIERS, NO_VARIANT, RULES_VERSION, TICK_MS, resolveModifiers, resolveParams, resolveVariant, type ClustersParams, type Modifiers, type RunConfig, type RunLog, type RunResult } from '../sim';
+import { twistRules, twistsFor, DAILY_TWISTS } from '../daily/twists';
+import type { DailyToday } from '../daily/def';
 import { analyzeRun, type RunAnalysis } from '../stats';
 import type { RunSummary } from '../store';
 import { isBoard } from './boards';
 
 // Whether a submitted run can rank: its summary and config are a board's unmodified default drill
 // (ineligible), its log is one a mouse and a hand could have made inside the run (badShape), and the
-// log replays to exactly the submitted numbers (verifyRun).
+// log replays to exactly the submitted numbers (verifyRun). A daily run instead must be exactly its
+// day's drill, length, seed and twist (verifyDailyRun).
 
 /** The most input events per second of the run, on average over the whole run. */
 export const EVENTS_PER_SEC_AVG = 8000;
@@ -20,7 +23,7 @@ export const CLICKS_PER_SEC_AVG = 20;
 /** The most clicks in any one second, [t, t + 1000). */
 export const CLICKS_PER_SEC_PEAK = 30;
 
-export type Ineligible = 'drill' | 'length' | 'params' | 'modifiers' | 'rules' | 'playlist' | 'sens';
+export type Ineligible = 'drill' | 'length' | 'params' | 'modifiers' | 'rules' | 'playlist' | 'sens' | 'daily';
 export type BadShape = 'cfg' | 'arrays' | 'kind' | 'times' | 'late' | 'rate' | 'peak' | 'clicks';
 export interface Numbers { score: number; hits: number; shots: number; accuracy: number; endedAtMs: number }
 export type VerifyFailure = { kind: 'ineligible'; why: Ineligible } | { kind: 'shape'; why: BadShape } | { kind: 'mismatch'; submitted: Numbers; replayed: Numbers };
@@ -43,6 +46,16 @@ function noModifiers(cfg: RunConfig): boolean {
   const m = resolveModifiers(cfg.drill, cfg.modifiers);
   const v = resolveVariant(cfg.variant);
   return (Object.keys(NO_MODIFIERS) as (keyof Modifiers)[]).every((k) => m[k] === NO_MODIFIERS[k]) && v.sizeMul === NO_VARIANT.sizeMul && v.mirror === NO_VARIANT.mirror;
+}
+
+/** The config's modifiers and variant resolve to exactly the twist's, field by field. */
+function twistOnly(cfg: RunConfig, d: DailyToday): boolean {
+  const rules = twistRules(d.twist);
+  const m = resolveModifiers(cfg.drill, cfg.modifiers);
+  const want = resolveModifiers(d.drill, rules.modifiers);
+  const v = resolveVariant(cfg.variant);
+  const wantV = resolveVariant(rules.variant);
+  return (Object.keys(NO_MODIFIERS) as (keyof Modifiers)[]).every((k) => m[k] === want[k]) && v.sizeMul === wantV.sizeMul && v.mirror === wantV.mirror;
 }
 
 const within = (v: number, min: number, max: number): boolean => v >= min && v <= max;
@@ -73,10 +86,39 @@ function crowded(t: ArrayLike<number>, n: number, max: number): boolean {
  *   degPerCount not that of the summary's cm360 and dpi.
  */
 export function ineligible(summary: RunSummary, cfg: RunConfig): Ineligible | null {
+  return sameRun(summary, cfg) ?? boardRun(summary, cfg) ?? houseRules(summary, cfg);
+}
+
+/** drill and length: the summary's drill, seed and length are the config's. */
+function sameRun(summary: RunSummary, cfg: RunConfig): Ineligible | null {
   if (summary.drill !== cfg.drill || summary.seed !== cfg.seed) return 'drill';
-  if (!isBoard(cfg) || summary.durationMs !== cfg.durationMs) return 'length';
+  if (summary.durationMs !== cfg.durationMs) return 'length';
+  return null;
+}
+
+/** A board's length, default params, and no modifier, variant, twist or daily. */
+function boardRun(summary: RunSummary, cfg: RunConfig): Ineligible | null {
+  if (!isBoard(cfg)) return 'length';
   if (!defaultParams(cfg)) return 'params';
   if (!noModifiers(cfg) || summary.twist !== undefined || summary.daily !== undefined) return 'modifiers';
+  return null;
+}
+
+/**
+ * Not exactly the daily `d` (the day the server fixed from its signed ticket): the config's drill,
+ * length and seed are d's, its params the drill's exact defaults, its modifiers and variant resolve to
+ * exactly the twist's, and the summary is labelled with d's number and twist. `d` itself must be a
+ * daily: a daily twist the drill takes. The config is the log's, so what was played is what is judged.
+ */
+function notTheDaily(summary: RunSummary, cfg: RunConfig, d: DailyToday): boolean {
+  if (!DAILY_TWISTS.includes(d.twist) || !twistsFor(d.drill).includes(d.twist)) return true;
+  if (cfg.drill !== d.drill || cfg.durationMs !== d.durationMs || cfg.seed !== d.seed || !isBoard(cfg)) return true;
+  if (!defaultParams(cfg) || !twistOnly(cfg, d)) return true;
+  return summary.daily !== d.number || summary.twist !== d.twist;
+}
+
+/** rules, playlist and sens, the same for a board run and a daily's. */
+function houseRules(summary: RunSummary, cfg: RunConfig): Ineligible | null {
   if (summary.rules !== RULES_VERSION) return 'rules';
   if (summary.playlistId !== undefined) return 'playlist';
   const k = cfg.degPerCount;
@@ -147,12 +189,30 @@ const numbersOf = (r: Pick<RunResult, 'score' | 'hits' | 'shots' | 'accuracy' | 
  * seed from the log's cfg, the numbers from the replay, endedAtMs present exactly when the replay
  * ended early, total (clusters only) from the cfg's params, and no firstClusters.
  */
-export function verifyRun(
-  summary: RunSummary,
-  log: RunLog,
-): { ok: true; summary: RunSummary; result: RunResult; analysis: RunAnalysis } | { ok: false; failure: VerifyFailure } {
+export function verifyRun(summary: RunSummary, log: RunLog): Verified {
+  return checked(summary, log, ineligible(summary, log.cfg));
+}
+
+/**
+ * verifyRun for a run of the daily `d`, the day the run's signed ticket names: the same steps, with
+ * the eligibility of a daily's run in place of a board's. Why it cannot rank, in this order:
+ * - drill, length: the summary's drill, seed or length is not the log's config's;
+ * - daily: the config is not exactly d's (drill, length, seed, default params, the twist's modifiers
+ *   and variant and nothing else), the summary is not labelled with d's number and twist, or d is no
+ *   daily (a twist the daily never plays, or one its drill does not take);
+ * - rules, playlist, sens: as for a board run.
+ * The verified summary keeps daily and twist.
+ */
+export function verifyDailyRun(summary: RunSummary, log: RunLog, d: DailyToday): Verified {
   const cfg = log.cfg;
-  const why = ineligible(summary, cfg);
+  return checked(summary, log, sameRun(summary, cfg) ?? (notTheDaily(summary, cfg, d) ? 'daily' : null) ?? houseRules(summary, cfg));
+}
+
+type Verified = { ok: true; summary: RunSummary; result: RunResult; analysis: RunAnalysis } | { ok: false; failure: VerifyFailure };
+
+/** The steps after eligibility, shared by verifyRun and verifyDailyRun. */
+function checked(summary: RunSummary, log: RunLog, why: Ineligible | null): Verified {
+  const cfg = log.cfg;
   if (why) return { ok: false, failure: { kind: 'ineligible', why } };
   const shape = badShape(log);
   if (shape) return { ok: false, failure: { kind: 'shape', why: shape } };
