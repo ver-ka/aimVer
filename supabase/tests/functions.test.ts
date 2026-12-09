@@ -188,11 +188,14 @@ function profilePageOf(v: Row | null): ProfilePage | null {
 }
 
 /**
- * The fixtures with two badge picks: demo picks an earned badge that is not their rarest (rows show
- * it), and the gridshot 30 s #2 picks dev, which they have not earned (rows show their rarest).
+ * The fixtures with two badge picks: demo, also given supporter by hand (as only SQL grants it), picks
+ * an earned badge that is not their rarest (rows show it), and the gridshot 30 s #2 picks dev, which
+ * they have not earned (rows show their rarest).
  */
-function withPicks(base: FakeState): FakeState {
-  const demo = base.profiles.find((p) => p.handle === 'demo')!;
+function withPicks(fixtures: FakeState): FakeState {
+  const demo = fixtures.profiles.find((p) => p.handle === 'demo')!;
+  const supporter = { userId: demo.id, badge: 'supporter' as const, at: new Date(FIXTURE_NOW).toISOString(), runs: [], backfill: false };
+  const base: FakeState = { ...fixtures, badges: [...(fixtures.badges ?? []), supporter] };
   const second = ranked(counted(base), GRID30, null)[1].userId;
   const demoPick = liveBadges(base, demo.id).at(-1)!.badge;
   return {
@@ -321,9 +324,9 @@ describe('functions', () => {
     }, 120_000);
 
     it('badges: a hide and a ban revoke in sql (its triggers) as in the fake, unhidden and unbanned too; then the awards agree', async () => {
-      // The gridshot 30 s #1's run, and a top-10 holder of gridshot 60 s who is not that player.
+      // The gridshot 30 s #1's run, and another board's #1 who is not that player.
       const top = ranked(counted(state), GRID30, null)[0];
-      const banTarget = ranked(counted(state), GRID60, null).find((r) => r.rank <= 10 && r.userId !== top.userId)!;
+      const banTarget = BOARDS.map((b) => ranked(counted(state), b, null)[0]).find((r) => r !== undefined && r.userId !== top.userId)!;
       const topHandle = state.profiles.find((p) => p.id === top.userId)!.handle;
       const banHandle = state.profiles.find((p) => p.id === banTarget.userId)!.handle;
       const compare = async (s: FakeState) => {
@@ -354,7 +357,7 @@ describe('functions', () => {
       await compare(s);
       expect(onGrid30(data(await fakeOf(s).profile(topHandle)))).toBe(false);
       const banPage = data(await fakeOf(s).profile(banHandle))!;
-      expect(banPage.badges.map((b) => b.id)).not.toContain('top10');
+      expect(banPage.badges.map((b) => b.id)).not.toContain('first');
       expect(banPage.badges.length).toBeGreaterThan(0);
 
       // The daily awards give it back in both: award_ranks and the sweep.
@@ -376,7 +379,7 @@ describe('functions', () => {
         .sort((x, y) => (x.k < y.k ? -1 : 1));
       expect(sqlAwards.map((x) => ({ k: x.k, runs: [...x.runs].sort() }))).toEqual(fakeAwards);
       expect(onGrid30(data(await fakeOf(s).profile(topHandle)))).toBe(true);
-      expect(data(await fakeOf(s).profile(banHandle))!.badges.map((b) => b.id)).toContain('top10');
+      expect(data(await fakeOf(s).profile(banHandle))!.badges.map((b) => b.id)).toContain('first');
     }, 120_000);
 
     it('a banner shows only while it is allowed: sql and the fake agree for every player', async () => {
@@ -1164,8 +1167,8 @@ describe('functions', () => {
        from auth.users u, generate_series(1, 3)`,
     );
     // Three badges each, and a pick: half pick one they hold, half one they do not (the rarest shows).
-    await db.sql(`insert into public.badges (user_id, badge) select u.id, b from auth.users u, unnest(array['top10', 'beta', 'runs-100']) b`);
-    await db.sql(`update public.profiles set badge = case when random() < 0.5 then 'runs-100' else 'dev' end`);
+    await db.sql(`insert into public.badges (user_id, badge) select u.id, b from auth.users u, unnest(array['podium', 'supporter', 'beta']) b`);
+    await db.sql(`update public.profiles set badge = case when random() < 0.5 then 'beta' else 'dev' end`);
     await db.sql('commit');
     await db.sql('analyze');
     const [{ id: uid }] = await db.sql<{ id: string }>(`select id from auth.users limit 1`);
@@ -1188,7 +1191,7 @@ describe('functions', () => {
     const badges = await db.sql<{ badge: string; pick: string }>(
       `select b.badge, p.badge as pick from public.board_page('gridshot', 30000, null, 100, 0) b join public.profiles p on p.id = b.user_id`,
     );
-    expect(badges.map((b) => b.badge)).toEqual(badges.map((b) => (b.pick === 'dev' ? 'top10' : 'runs-100')));
+    expect(badges.map((b) => b.badge)).toEqual(badges.map((b) => (b.pick === 'dev' ? 'supporter' : 'beta')));
     expect(new Set(badges.map((b) => b.badge)).size).toBe(2);
     // The podiums of the 12 seasons, as the superuser (season_podiums_at is internal): 12 boards
     // without a run, and gridshot 30 s's 60000 runs a month at a time.

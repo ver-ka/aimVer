@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { BADGE_CASES } from '../../src/account/badgeCases';
 import { badgesDue, type RuleRun } from '../../src/account/badgeRules';
-import { BADGES, RUN_BOUND, type BadgeId } from '../../src/account/badges';
+import { BADGES, RUN_BOUND } from '../../src/account/badges';
 import { BOARDS } from '../../src/account/boards';
 import { awardAll } from '../../src/account/fake/badges';
 import { FIXTURE_NOW, fixtureState } from '../../src/account/fake/fixtures';
@@ -90,18 +90,19 @@ describe('badges', () => {
       at: r.at,
       drill: r.drill,
       duration_ms: r.durationMs,
-      played_ms: r.playedMs,
+      played_ms: r.durationMs,
       score: r.score ?? 100,
       accuracy: r.accuracy,
+      consistency: r.consistency,
       verified: r.verified,
       held: r.held,
       hidden: r.hidden,
     }));
     await db.sql(
-      `insert into public.runs (user_id, id, at, drill, duration_ms, played_ms, score, accuracy, cm360, data, verified, held, hidden)
-       select x.user_id, x.id, x.at, x.drill, x.duration_ms, x.played_ms, x.score, x.accuracy, 30, '{}', x.verified, x.held, x.hidden
+      `insert into public.runs (user_id, id, at, drill, duration_ms, played_ms, score, accuracy, consistency, cm360, data, verified, held, hidden)
+       select x.user_id, x.id, x.at, x.drill, x.duration_ms, x.played_ms, x.score, x.accuracy, x.consistency, 30, '{}', x.verified, x.held, x.hidden
        from jsonb_to_recordset($1::jsonb) as x(user_id uuid, id uuid, at timestamptz, drill text, duration_ms integer,
-         played_ms integer, score double precision, accuracy double precision, verified boolean, held boolean, hidden boolean)`,
+         played_ms integer, score double precision, accuracy double precision, consistency double precision, verified boolean, held boolean, hidden boolean)`,
       [JSON.stringify(rows)],
     );
   };
@@ -113,14 +114,13 @@ describe('badges', () => {
       at: '2026-12-10T10:00:00.000Z',
       drill: 'gridshot' as const,
       durationMs: 30000,
-      playedMs: 30000,
       accuracy: 0.5,
+      consistency: null,
       verified: true,
       held: false,
       hidden: false,
       ...over,
     };
-    if (over.durationMs !== undefined && over.playedMs === undefined) r.playedMs = over.durationMs;
     await insertRuns(uid, [r]);
     return r.id;
   };
@@ -142,7 +142,7 @@ describe('badges', () => {
     (await db.sql<{ run_id: string }>(`select run_id from public.badge_runs where user_id = $1 and badge = $2`, [uid, badge])).map((r) => r.run_id).sort();
 
   it('the shared cases', async () => {
-    expect(BADGE_CASES.length).toBeGreaterThan(20);
+    expect(BADGE_CASES.length).toBeGreaterThan(10);
     for (const c of BADGE_CASES) {
       const uid = await player(c.createdAt);
       await insertRuns(uid, c.runs);
@@ -154,50 +154,6 @@ describe('badges', () => {
     }
   }, 60_000);
 
-  it('the higher tiers hold their thresholds', async () => {
-    /** `n` verified runs at one instant (one day, so no streak), playing `ms` in all. */
-    const playing = (count: number, ms: number): RuleRun[] =>
-      Array.from({ length: count }, (_, i) => {
-        const played = Math.min(600000, Math.max(0, ms - i * 600000));
-        return { id: crypto.randomUUID(), at: '2027-03-01T10:00:00.000Z', drill: 'gridshot', durationMs: 600000, playedMs: played, accuracy: 0.5, verified: true, held: false, hidden: false };
-      });
-    const onDays = (days: number): RuleRun[] =>
-      Array.from({ length: days }, (_, i) => ({
-        id: crypto.randomUUID(),
-        at: new Date(Date.parse('2027-03-01T23:59:00.000Z') + i * 86_400_000).toISOString(),
-        drill: 'gridshot',
-        durationMs: 15000,
-        playedMs: 0,
-        accuracy: 0.5,
-        verified: true,
-        held: false,
-        hidden: false,
-      }));
-    const H = 3_600_000;
-    const cases: [string, RuleRun[], BadgeId[]][] = [
-      ['10 h less 1 ms', playing(60, 10 * H - 1), ['time-1h']],
-      ['10 h', playing(60, 10 * H), ['time-10h', 'time-1h']],
-      ['50 h less 1 ms', playing(300, 50 * H - 1), ['time-10h', 'runs-100', 'time-1h']],
-      ['50 h', playing(300, 50 * H), ['time-50h', 'time-10h', 'runs-100', 'time-1h']],
-      ['100 h less 1 ms', playing(600, 100 * H - 1), ['time-50h', 'time-10h', 'runs-100', 'time-1h']],
-      ['100 h', playing(600, 100 * H), ['time-100h', 'time-50h', 'time-10h', 'runs-100', 'time-1h']],
-      ['999 runs', playing(999, 0), ['runs-100']],
-      ['1000 runs', playing(1000, 0), ['runs-1000', 'runs-100']],
-      ['9999 runs', playing(9999, 0), ['runs-1000', 'runs-100']],
-      ['10000 runs', playing(10000, 0), ['runs-10000', 'runs-1000', 'runs-100']],
-      ['29 days', onDays(29), ['streak-7']],
-      ['30 days', onDays(30), ['streak-30', 'streak-7']],
-    ];
-    for (const [name, runs, want] of cases) {
-      // The TypeScript rule agrees, so the case pins both.
-      expect([name, badgesDue(AFTER_BETA, runs).map((a) => a.badge)]).toEqual([name, want]);
-      const uid = await player();
-      await insertRuns(uid, runs);
-      await awardBadges(uid);
-      expect([name, await badgesOf(uid)]).toEqual([name, want]);
-    }
-  }, 120_000);
-
   it('the fixtures: sql and TS award the same', async () => {
     const state = fixtureState(FIXTURE_NOW);
     await loadState(db, state);
@@ -208,26 +164,22 @@ describe('badges', () => {
     expect(sorted(await awardsOf(db))).toEqual(sorted(want));
     // Not vacuous.
     const kinds = new Set([...want.keys()].map((k) => k.split(' ')[1]));
-    for (const b of ['beta', 'first', 'top10', 'runs-100', 'time-1h', 'all-rounder']) expect(kinds).toContain(b);
+    for (const b of ['beta', 'first']) expect(kinds).toContain(b);
     // Nothing for the banned player.
     const banned = state.profiles.find((p) => p.banned)!;
     expect(await badgesOf(banned.id)).toEqual([]);
   }, 60_000);
 
-  it('rank on submit: first and top 10 for a counted run of the player ranked 1..10', async () => {
+  it('rank on submit: first for a counted run of the player ranked 1', async () => {
     const [u, v] = [await player(), await player()];
     const r = await run(u);
-    expect(await awardBadges(u, r, 1)).toBe(2);
-    expect(await badgesOf(u)).toEqual(['first', 'top10']);
+    expect(await awardBadges(u, r, 1)).toBe(1);
+    expect(await badgesOf(u)).toEqual(['first']);
     expect(await runsOf(u, 'first')).toEqual([r]);
-    expect(await runsOf(u, 'top10')).toEqual([r]);
-
-    const r10 = await run(v);
-    expect(await awardBadges(v, r10, 10)).toBe(1);
-    expect(await badgesOf(v)).toEqual(['top10']);
 
     for (const [name, over, rank] of [
-      ['rank 11', {}, 11],
+      ['rank 2', {}, 2],
+      ['rank 10', {}, 10],
       ['rank 0', {}, 0],
       ['held', { held: true }, 1],
       ['hidden', { hidden: true }, 1],
@@ -240,12 +192,11 @@ describe('badges', () => {
       expect([name, await badgesOf(w)]).toEqual([name, []]);
     }
     // Another player's run.
-    const w = await player();
-    expect(await awardBadges(w, r, 1)).toBe(0);
-    expect(await badgesOf(w)).toEqual([]);
+    expect(await awardBadges(v, r, 1)).toBe(0);
+    expect(await badgesOf(v)).toEqual([]);
     // A run id that does not exist.
-    expect(await awardBadges(w, crypto.randomUUID(), 1)).toBe(0);
-    expect(await badgesOf(w)).toEqual([]);
+    expect(await awardBadges(v, crypto.randomUUID(), 1)).toBe(0);
+    expect(await badgesOf(v)).toEqual([]);
   });
 
   it('podium for closed seasons only: each board\'s top 3 of the month', async () => {
@@ -268,7 +219,7 @@ describe('badges', () => {
       { user_id: ps[3], run_id: flicks },
     ].sort((a, b) => (a.user_id + a.run_id < b.user_id + b.run_id ? -1 : 1));
     expect(podium).toEqual(want);
-    expect(await badgesOf(ps[4])).toEqual(['first', 'top10']);
+    expect(await badgesOf(ps[4])).toEqual(['first']);
   });
 
   it('kept forever: a #1 who drops to #2 keeps first and its time', async () => {
@@ -280,18 +231,18 @@ describe('badges', () => {
     await awardRanks('2026-12-10T12:00:00.000Z');
     expect(await db.sql(`select at from public.badges where user_id = $1 and badge = 'first'`, [a])).toEqual([before]);
     expect(await runsOf(a, 'first')).toEqual([ra]);
-    expect(await badgesOf(b)).toEqual(['first', 'top10']);
+    expect(await badgesOf(b)).toEqual(['first']);
   });
 
   it('award_ranks and the sweep run again without error and add nothing', async () => {
     const a = await player(BETA);
     await run(a, { score: 500 });
-    await run(a, { drill: 'gridshot', durationMs: 60000, accuracy: 1, at: '2026-12-05T10:00:00.000Z' });
-    // first and top 10 (both boards), podium (December): three badges.
-    expect(await awardRanks('2027-01-01T00:00:00.000Z')).toBe(3);
+    await run(a, { drill: 'gridshot', durationMs: 60000, accuracy: 1, consistency: 95, at: '2026-12-05T10:00:00.000Z' });
+    // first (both boards, one badge) and podium (December): two badges.
+    expect(await awardRanks('2027-01-01T00:00:00.000Z')).toBe(2);
     await sweep(db);
     const once = await awardsOf(db);
-    expect([...once.keys()].map((k) => k.split(' ')[1]).sort()).toEqual(['beta', 'first', 'perfect', 'podium', 'top10']);
+    expect([...once.keys()].map((k) => k.split(' ')[1]).sort()).toEqual(['beta', 'first', 'perfect', 'podium']);
     expect(await awardRanks('2027-01-01T00:00:00.000Z')).toBe(0);
     await sweep(db);
     expect(await awardBadges(a)).toBe(0);
@@ -303,72 +254,62 @@ describe('badges', () => {
     const grid = await run(a, { score: 500 });
     const flicks = await run(a, { drill: 'flicks', durationMs: 15000, score: 5 });
     await run(b, { score: 400 });
-    // An hour off the boards: time-1h, never ranked.
-    await insertRuns(
-      a,
-      Array.from({ length: 6 }, () => ({ id: crypto.randomUUID(), at: '2026-12-01T10:00:00.000Z', drill: 'gridshot' as const, durationMs: 600000, playedMs: 600000, accuracy: 0.5, verified: true, held: false, hidden: false })),
-    );
     await awardRanks('2026-12-10T12:00:00.000Z');
     await awardBadges(a);
-    expect(await badgesOf(a)).toEqual(['first', 'top10', 'beta', 'time-1h']);
+    expect(await badgesOf(a)).toEqual(['first', 'beta']);
     expect(await runsOf(a, 'first')).toEqual([grid, flicks].sort());
 
     const hide = (id: string, hidden = true) => db.sql(`update public.runs set hidden = $3 where user_id = $1 and id = $2`, [a, id, hidden]);
     await hide(grid);
-    expect(await badgesOf(a)).toEqual(['first', 'top10', 'beta', 'time-1h']);
+    expect(await badgesOf(a)).toEqual(['first', 'beta']);
     expect(await runsOf(a, 'first')).toEqual([flicks]);
-    expect(await runsOf(a, 'top10')).toEqual([flicks]);
     // Hiding an already hidden run again, or a run that holds nothing, changes nothing.
     await hide(grid);
     expect(await runsOf(a, 'first')).toEqual([flicks]);
 
     await hide(flicks);
-    expect(await badgesOf(a)).toEqual(['beta', 'time-1h']);
+    expect(await badgesOf(a)).toEqual(['beta']);
     expect(await db.sql(`select * from public.badge_runs where user_id = $1`, [a])).toEqual([]);
     // b took gridshot 30 s's #1 meanwhile, and keeps nothing of a's.
     await awardRanks('2026-12-10T12:00:00.000Z');
-    expect(await badgesOf(b)).toEqual(['first', 'top10']);
+    expect(await badgesOf(b)).toEqual(['first']);
 
     // Unhidden, a holds gridshot 30 s's #1 again: the next award_ranks gives it back.
     await hide(grid, false);
-    expect(await badgesOf(a)).toEqual(['beta', 'time-1h']);
+    expect(await badgesOf(a)).toEqual(['beta']);
     await awardRanks('2026-12-10T12:00:00.000Z');
-    expect(await badgesOf(a)).toEqual(['first', 'top10', 'beta', 'time-1h']);
+    expect(await badgesOf(a)).toEqual(['first', 'beta']);
     expect(await runsOf(a, 'first')).toEqual([grid]);
     // b keeps first: kept forever.
-    expect(await badgesOf(b)).toEqual(['first', 'top10']);
+    expect(await badgesOf(b)).toEqual(['first']);
   });
 
-  it('a ban revokes the run-bound four and keeps the rest; a banned player gets nothing new', async () => {
+  it('a ban revokes the run-bound three and keeps the rest; a banned player gets nothing new', async () => {
     const a = await player(BETA);
-    const dec = await run(a, { drill: 'gridshot', durationMs: 60000, accuracy: 1, at: '2026-12-05T10:00:00.000Z' });
-    await insertRuns(
-      a,
-      Array.from({ length: 6 }, () => ({ id: crypto.randomUUID(), at: '2026-12-01T10:00:00.000Z', drill: 'gridshot' as const, durationMs: 600000, playedMs: 600000, accuracy: 0.5, verified: true, held: false, hidden: false })),
-    );
+    const dec = await run(a, { drill: 'gridshot', durationMs: 60000, accuracy: 1, consistency: 95, at: '2026-12-05T10:00:00.000Z' });
     await awardRanks('2027-01-01T00:00:00.000Z');
     await awardBadges(a, dec, 1);
-    expect(await badgesOf(a)).toEqual(['first', 'perfect', 'podium', 'top10', 'beta', 'time-1h']);
+    expect(await badgesOf(a)).toEqual(['first', 'perfect', 'podium', 'beta']);
 
     await db.sql(`update public.profiles set banned = true where id = $1`, [a]);
-    expect(await badgesOf(a)).toEqual(['beta', 'time-1h']);
+    expect(await badgesOf(a)).toEqual(['beta']);
     expect(await db.sql(`select * from public.badge_runs where user_id = $1`, [a])).toEqual([]);
 
     // 100 more runs, a perfect one on precision among them: nothing comes of them while banned.
     await insertRuns(
       a,
-      Array.from({ length: 100 }, (_, i) => ({ id: crypto.randomUUID(), at: '2026-12-06T10:00:00.000Z', drill: i === 0 ? ('precision' as const) : ('gridshot' as const), durationMs: 60000, playedMs: 60000, accuracy: i === 0 ? 1 : 0.5, verified: true, held: false, hidden: false })),
+      Array.from({ length: 100 }, (_, i) => ({ id: crypto.randomUUID(), at: '2026-12-06T10:00:00.000Z', drill: i === 0 ? ('precision' as const) : ('gridshot' as const), durationMs: 60000, accuracy: i === 0 ? 1 : 0.5, consistency: i === 0 ? 95 : null, verified: true, held: false, hidden: false })),
     );
     expect(await awardBadges(a, dec, 1)).toBe(0);
     expect(await sweep(db)).toEqual([]);
     expect(await awardRanks('2027-01-01T00:00:00.000Z')).toBe(0);
-    expect(await badgesOf(a)).toEqual(['beta', 'time-1h']);
+    expect(await badgesOf(a)).toEqual(['beta']);
 
     // Unbanned, the sweep and award_ranks give back what still holds.
     await db.sql(`update public.profiles set banned = false where id = $1`, [a]);
     await sweep(db);
     await awardRanks('2027-01-01T00:00:00.000Z');
-    expect(await badgesOf(a)).toEqual(['first', 'perfect', 'podium', 'top10', 'beta', 'runs-100', 'time-1h']);
+    expect(await badgesOf(a)).toEqual(['first', 'perfect', 'podium', 'beta']);
   });
 
   it('a client can read its own badges and write none', async () => {
@@ -377,12 +318,12 @@ describe('badges', () => {
     await run(u2, { score: 400 });
     await awardRanks('2026-12-10T12:00:00.000Z');
     await sweep(db);
-    expect((await awardsOf(db)).size).toBe(5);
+    expect((await awardsOf(db)).size).toBe(3);
 
     const mine = await db.as(user(u1), (q) => q<{ user_id: string; badge: string }>(`select user_id, badge from public.badges order by badge`));
-    expect(mine).toEqual(['beta', 'first', 'top10'].map((badge) => ({ user_id: u1, badge })));
+    expect(mine).toEqual(['beta', 'first'].map((badge) => ({ user_id: u1, badge })));
     const myRuns = await db.as(user(u1), (q) => q<{ user_id: string }>(`select user_id from public.badge_runs`));
-    expect(myRuns.map((r) => r.user_id)).toEqual([u1, u1]);
+    expect(myRuns.map((r) => r.user_id)).toEqual([u1]);
 
     const writes: [string, unknown[]][] = [
       [`insert into public.badges (user_id, badge) values ($1, 'dev')`, [u1]],
@@ -401,10 +342,10 @@ describe('badges', () => {
       await expect(db.as(user(u1), (q) => q(text, params)), text).rejects.toThrow(DENIED);
       await expect(db.as(ANON, (q) => q(text, params)), text).rejects.toThrow(DENIED);
     }
-    expect((await awardsOf(db)).size).toBe(5);
+    expect((await awardsOf(db)).size).toBe(3);
     for (const t of ['badges', 'badge_runs']) await expect(db.as(ANON, (q) => q(`select * from public.${t}`))).rejects.toThrow(DENIED);
 
-    // The pick: any of the 17 or none; nothing else; not another's.
+    // The pick: any of the 6 or none; nothing else; not another's.
     const pick = (uid: string, badge: string | null) =>
       db.as(user(u1), (q) => q<{ badge: string | null }>(`update public.profiles set badge = $2 where id = $1 returning badge`, [uid, badge]));
     for (const b of [...BADGES.map((x) => x.id), null]) expect(await pick(u1, b)).toEqual([{ badge: b }]);
@@ -419,7 +360,7 @@ describe('badges', () => {
     for (let i = 0; i < 5; i++) ids.push(await player(i % 2 === 0 ? BETA : AFTER_BETA));
     const banned = await player(BETA);
     await db.sql(`update public.profiles set banned = true where id = $1`, [banned]);
-    for (const [i, uid] of ids.entries()) await run(uid, { drill: 'gridshot', durationMs: 60000, accuracy: i === 1 ? 1 : 0.5 });
+    for (const [i, uid] of ids.entries()) await run(uid, { drill: 'gridshot', durationMs: 60000, accuracy: i === 1 ? 1 : 0.5, consistency: i === 1 ? 95 : null });
     const order = [...ids].sort();
 
     expect(await sweep(db, 2)).toEqual([order[1], order[3], order[4]]);
@@ -434,8 +375,7 @@ describe('badges', () => {
   });
 
   it('award_badges stays cheap for a player with 10000 runs', async () => {
-    // Runs an hour apart over 417 days on every board, so every rule reads all of them: the sums,
-    // the drills, the perfect runs and the streak's days.
+    // Runs an hour apart over 417 days on every board, so the perfect rule reads all of them.
     const uid = await player(BETA);
     const runs: RuleRun[] = Array.from({ length: 10000 }, (_, i) => {
       const b = BOARDS[i % BOARDS.length];
@@ -444,8 +384,8 @@ describe('badges', () => {
         at: new Date(Date.parse('2026-01-01T00:00:00.000Z') + i * 3_600_000).toISOString(),
         drill: b.drill,
         durationMs: b.durationMs,
-        playedMs: b.durationMs,
         accuracy: i % 1000 === 2 ? 1 : 0.5,
+        consistency: i % 2 === 0 ? 95 : 80,
         verified: i % 50 !== 0,
         held: false,
         hidden: i % 77 === 0,
@@ -456,7 +396,7 @@ describe('badges', () => {
     await awardBadges(uid);
     const want = [...badgesDue(BETA, runs)];
     expect(await badgesOf(uid)).toEqual(want.map((a) => a.badge));
-    expect(want.map((a) => a.badge)).toEqual(expect.arrayContaining(['runs-1000', 'time-50h', 'streak-30', 'perfect', 'all-rounder']));
+    expect(want.map((a) => a.badge)).toEqual(['perfect', 'beta']);
     let ms = Infinity;
     for (let i = 0; i < 3; i++) {
       const t0 = performance.now();
@@ -518,23 +458,18 @@ describe('badges', () => {
 
   it('profile_page lists badges in rarity order with their boards; a banned player\'s page is null as before (guard)', async () => {
     const u = await player(BETA, 'reads_one');
-    const g60 = await run(u, { durationMs: 60000, accuracy: 1 });
+    const g60 = await run(u, { durationMs: 60000, accuracy: 1, consistency: 95 });
     const p60 = await run(u, { drill: 'precision', durationMs: 60000 });
-    const g30 = await run(u);
-    const g30b = await run(u, { at: '2026-12-11T10:00:00.000Z', score: 50 });
-    // first and top10 through two boards; top10 twice on gridshot 30 s (one board); perfect and beta are due.
+    // first through two boards; perfect and beta are due.
     await awardBadges(u, p60, 1);
     await awardBadges(u, g60, 1);
-    await awardBadges(u, g30, 4);
-    await awardBadges(u, g30b, 2);
-    expect(await runsOf(u, 'top10')).toEqual([g60, p60, g30, g30b].sort());
+    expect(await runsOf(u, 'first')).toEqual([g60, p60].sort());
     await db.sql(`update public.badges set at = '2026-12-10T10:00:00Z', backfill = (badge = 'beta') where user_id = $1`, [u]);
     const at = '2026-12-10T10:00:00+00:00';
     const g = (drill: string, duration_ms: number) => ({ drill, duration_ms });
     expect((await pageOf('READS_ONE'))!.badges).toEqual([
       { id: 'first', at, backfill: false, boards: [g('gridshot', 60000), g('precision', 60000)] },
       { id: 'perfect', at, backfill: false, boards: [g('gridshot', 60000)] },
-      { id: 'top10', at, backfill: false, boards: [g('gridshot', 30000), g('gridshot', 60000), g('precision', 60000)] },
       { id: 'beta', at, backfill: true, boards: [] },
     ]);
     // None: an empty list.
@@ -545,7 +480,8 @@ describe('badges', () => {
     expect(Object.keys(page).sort()).toEqual(
       ['badges', 'banner', 'banner_file', 'avatar_url', 'bio', 'country', 'created_at', 'drills', 'finder', 'handle', 'id', 'played_ms', 'runs', 'setup', 'socials'].sort(),
     );
-    // Banned: no page at all (guard), and effort badges kept do not show anywhere.
+    // Banned: no page at all (guard), and the beta kept does not show anywhere.
+    await run(u);
     await db.sql(`update public.profiles set banned = true where id = $1`, [u]);
     expect(await pageOf('reads_one')).toBeNull();
     expect(await badgesOf(u)).toEqual(['beta']);
@@ -559,17 +495,17 @@ describe('badges', () => {
     await run(c, { score: 100 });
     const give = (uid: string, badges: string[]) =>
       db.sql(`insert into public.badges (user_id, badge) select $1, unnest($2::text[])`, [uid, badges]);
-    await give(a, ['top10', 'beta']);
-    await give(b, ['top10', 'beta']);
+    await give(a, ['podium', 'beta']);
+    await give(b, ['podium', 'beta']);
     // a stores dev through the API (unearned): the rarest shows. b picks beta (earned): beta shows. c has none: null.
     await db.as(user(a), (q) => q(`update public.profiles set badge = 'dev' where id = $1`, [a]));
     await db.as(user(b), (q) => q(`update public.profiles set badge = 'beta' where id = $1`, [b]));
     await db.as(user(c), (q) => q(`update public.profiles set badge = 'dev' where id = $1`, [c]));
-    const want = [[a, 'top10'], [b, 'beta'], [c, null]];
+    const want = [[a, 'podium'], [b, 'beta'], [c, null]];
     expect(await boardBadges(GRID30, [a, b, c])).toEqual({ page: want, rank: want });
     // Auto (no pick): the rarest.
     await db.sql(`update public.profiles set badge = null where id = $1`, [b]);
-    expect((await boardBadges(GRID30, [b])).rank).toEqual([[b, 'top10']]);
+    expect((await boardBadges(GRID30, [b])).rank).toEqual([[b, 'podium']]);
     // The rows are still in rank order with the 12 columns first, then badge.
     const [row] = await anon(`select * from public.board_page('gridshot', 30000, null, 1, 1)`);
     expect(Object.keys(row)).toEqual(['rank', 'total', 'user_id', 'handle', 'avatar_url', 'country', 'run_id', 'score', 'accuracy', 'cm360', 'at', 'has_log', 'badge']);
@@ -579,16 +515,15 @@ describe('badges', () => {
   it('a revoked pick falls back: hiding the run of a picked first shows the next rarest', async () => {
     const u = await player(BETA);
     const g60 = await run(u, { durationMs: 60000 });
-    const g30 = await run(u);
+    await run(u);
     await awardBadges(u, g60, 1);
-    await awardBadges(u, g30, 3);
-    expect(await badgesOf(u)).toEqual(['first', 'top10', 'beta']);
+    expect(await badgesOf(u)).toEqual(['first', 'beta']);
     await db.as(user(u), (q) => q(`update public.profiles set badge = 'first' where id = $1`, [u]));
     expect(await boardBadges(GRID30, [u])).toEqual({ page: [[u, 'first']], rank: [[u, 'first']] });
     await db.sql(`update public.runs set hidden = true where user_id = $1 and id = $2`, [u, g60]);
-    expect(await badgesOf(u)).toEqual(['top10', 'beta']);
-    expect(await boardBadges(GRID30, [u])).toEqual({ page: [[u, 'top10']], rank: [[u, 'top10']] });
-    expect(((await pageOf((await db.sql<{ handle: string }>(`select handle from public.profiles where id = $1`, [u]))[0].handle))!.badges as { id: string }[]).map((x) => x.id)).toEqual(['top10', 'beta']);
+    expect(await badgesOf(u)).toEqual(['beta']);
+    expect(await boardBadges(GRID30, [u])).toEqual({ page: [[u, 'beta']], rank: [[u, 'beta']] });
+    expect(((await pageOf((await db.sql<{ handle: string }>(`select handle from public.profiles where id = $1`, [u]))[0].handle))!.badges as { id: string }[]).map((x) => x.id)).toEqual(['beta']);
   });
 
   it('the read functions: badge_shown and badges_of are internal and pin their search_path', async () => {
@@ -652,7 +587,7 @@ describe('the launch backfill', () => {
       // held to the TS rules in the test above at FIXTURE_NOW.
       const got = withoutPodium(await awardsOf(db));
       expect(sorted(got)).toEqual(sorted(withoutPodium(expectedAwards(state))));
-      expect(got.size).toBeGreaterThan(150);
+      expect(got.size).toBeGreaterThan(100);
       expect(await db.sql(`select backfill, count(*)::int as n from public.badges group by backfill`)).toEqual([
         { backfill: true, n: (await db.sql<{ n: number }>(`select count(*)::int as n from public.badges`))[0].n },
       ]);

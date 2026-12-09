@@ -1,7 +1,7 @@
-// The daily cron's badges stage (cleanupDaily.ts, last): award_ranks (#1 and top 10 from the current
-// standings, podiums for the seasons that have ended), then award_sweep over every shown player a batch
-// at a time, so a badge a submit missed (a rank lost to no new best, effort crossed by held runs freed,
-// a slow award past its timeout) lands within a day. The sweep starts at a random id and wraps round
+// The daily cron's badges stage (cleanupDaily.ts, last): award_ranks (#1 from the current standings,
+// podiums for the seasons that have ended), then award_sweep over every shown player a batch at a time,
+// so a badge a submit missed (a rank reached with no new best, a slow award past its timeout) lands
+// within a day. The sweep starts at a random id and wraps round
 // once, so a day cut short leaves a different tail each day rather than the same one; every award is
 // idempotent, so whatever a day misses the next one catches.
 

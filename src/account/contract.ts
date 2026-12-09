@@ -236,15 +236,15 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>, s
           expect(row.badge === null).toBe(earned.get(row.userId)!.length === 0);
         }
       }
-      // The submit awarded the submitter: a new best ranked 1 to 10 earns top10 (whatever the date), and a
+      // The submit awarded the submitter: a new best ranked 1 earns first (whatever the date), and a
       // player who joined in the beta is a beta tester; either way their row shows a badge.
       const mine = data(await b.boardRank(GRID15, null, me))!.row;
       const mineEarned = await earnedBy(mine.handle);
-      const inTop10 = mine.rank <= 10;
+      const mineFirst = mine.rank === 1;
       const beta = Date.now() < Date.parse(BETA_BEFORE);
-      if (inTop10) expect(mineEarned).toContain('top10');
+      if (mineFirst) expect(mineEarned).toContain('first');
       if (beta) expect(mineEarned).toContain('beta');
-      if (inTop10 || beta) expect(mine.badge).not.toBeNull();
+      if (mineFirst || beta) expect(mine.badge).not.toBeNull();
     }, 60_000);
 
     check('a custom banner: upload, replace with another type, remove; it shows only while the server has it', async () => {

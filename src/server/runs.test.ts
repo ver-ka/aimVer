@@ -115,7 +115,7 @@ describe('handleSubmit', () => {
     expect(await submit(s)).toEqual({ status: 200, body: { status: 'verified', reason: null, rank: 1, total: 1, logStored: true, newBest: true } });
     const path = logPath(ME, s.summary.id);
     expect(path).toBe(`${ME}/${s.summary.id}.avl.gz`);
-    expect(state.runs).toEqual([{ userId: ME, summary: replayed(s), verified: true, held: false, hidden: false, logPath: path, updatedAt: new Date(NOW + 15000).toISOString() }]);
+    expect(state.runs).toEqual([{ userId: ME, summary: replayed(s), verified: true, held: false, hidden: false, logPath: path, consistency: expect.any(Number), updatedAt: new Date(NOW + 15000).toISOString() }]);
     expect(state.runs[0].summary.score).toBe(honest().result.score);
     expect(state.logs).toEqual({ [path]: base64(s.logGz) });
     expect(state.submissions).toEqual([
@@ -187,7 +187,7 @@ describe('handleSubmit', () => {
     const replayedNumbers = { score, hits, shots, accuracy, endedAtMs: 15000 };
     expect(state.submissions[0].detail).toEqual({ submitted, replayed: replayedNumbers, userAgent: AGENT });
     expect(state.submissions[0].outcome).toEqual(unverified('mismatch').body);
-    expect(state.runs).toEqual([{ userId: ME, summary: s.summary, verified: false, held: false, hidden: false, logPath: null, updatedAt: new Date(NOW + 15000).toISOString() }]);
+    expect(state.runs).toEqual([{ userId: ME, summary: s.summary, verified: false, held: false, hidden: false, logPath: null, consistency: null, updatedAt: new Date(NOW + 15000).toISOString() }]);
     expect(await store.rankOf(ME, G15)).toBeNull();
     expect(await store.boardTop(G15)).toEqual({ top: null, total: 0 });
     expect(state.logs).toEqual({});
@@ -518,7 +518,7 @@ describe('handleSubmit', () => {
     const pushedAt = new Date(NOW).toISOString();
     state.runs.push({ userId: ME, summary: forged, verified: false, held: false, hidden: false, logPath: null, updatedAt: pushedAt });
     expect(await submit(s)).toMatchObject({ status: 200, body: { status: 'verified', rank: 1 } });
-    expect(state.runs).toEqual([{ userId: ME, summary: replayed(s), verified: true, held: false, hidden: false, logPath: logPath(ME, s.summary.id), updatedAt: new Date(NOW + 15000).toISOString() }]);
+    expect(state.runs).toEqual([{ userId: ME, summary: replayed(s), verified: true, held: false, hidden: false, logPath: logPath(ME, s.summary.id), consistency: expect.any(Number), updatedAt: new Date(NOW + 15000).toISOString() }]);
     expect(await store.boardTop(G15)).toEqual({ top: run.result.score, total: 1 });
   });
 
@@ -706,19 +706,19 @@ describe('badges on a submit', () => {
   /** awardBadges watched: its calls, the fake's award still made. */
   const watch = () => vi.spyOn(store, 'awardBadges');
 
-  it('a verified new best at #1 earns first and top10 at once; the profile shows them', async () => {
+  it('a verified new best at #1 earns first; the profile shows it', async () => {
     const award = watch();
     const s = await played();
     expect(await submit(s)).toMatchObject({ status: 200, body: { status: 'verified', rank: 1, newBest: true } });
     expect(award.mock.calls).toEqual([[ME, { runId: s.summary.id, rank: 1 }]]);
-    expect(ids()).toEqual(expect.arrayContaining(['first', 'top10', 'beta']));
-    for (const b of liveBadges(state, ME).filter((x) => x.badge === 'first' || x.badge === 'top10')) {
+    expect(ids()).toEqual(expect.arrayContaining(['first', 'beta']));
+    for (const b of liveBadges(state, ME).filter((x) => x.badge === 'first')) {
       expect(b.runs).toEqual([{ runId: s.summary.id, board: G15 }]);
       expect(b.at).toBe(new Date(NOW + 15000).toISOString());
     }
   });
 
-  it('a verified run that is no new best awards effort badges only, no rank call', async () => {
+  it('a verified run that is no new best awards the account and run badges only, no rank call', async () => {
     expect((await submit(await played(honest(12)))).status).toBe(200);
     const award = watch();
     const s = await played(honest(13));
@@ -726,14 +726,25 @@ describe('badges on a submit', () => {
     expect(award.mock.calls).toEqual([[ME, null]]);
   });
 
-  it('a held run: effort badges, no rank badges', async () => {
+  it('a held run: the account badges, no rank badges', async () => {
     const award = watch();
     const s = await played(perfectRun(runCfg('gridshot', 15000, 50), 50));
     expect(await submit(s)).toMatchObject({ status: 200, body: { status: 'held' } });
     expect(award.mock.calls).toEqual([[ME, null]]);
     expect(ids()).toContain('beta');
     expect(ids()).not.toContain('first');
-    expect(ids()).not.toContain('top10');
+  });
+
+  it("a verified run stores its replay's consistency for perfect; an unverified one stores none", async () => {
+    const s = await played();
+    expect(await submit(s)).toMatchObject({ body: { status: 'verified' } });
+    const c = mine(s.summary.id)?.consistency;
+    expect(typeof c).toBe('number');
+    expect(c).toBeGreaterThanOrEqual(0);
+    expect(c).toBeLessThanOrEqual(100);
+    const bad = await played(honest(12), { score: 1 });
+    expect(await submit(bad)).toMatchObject({ body: { status: 'unverified' } });
+    expect(mine(bad.summary.id)?.consistency).toBeNull();
   });
 
   it('an unverified run awards nothing, nor a retry answered from the stored row', async () => {

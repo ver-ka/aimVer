@@ -11,7 +11,7 @@ import { boardText } from '../src/app/play/result/stats';
 import { CLUSTERS_CAP_MS, DRILL_IDS } from '../src/sim';
 import { SETTINGS_KEY } from '../src/store/settings';
 import type { RunSummary } from '../src/store';
-import { SEASONS_NOW, asPlayer, fakeState, useFake, withJanuaryRuns, withLoggedRun } from './account';
+import { SEASONS_NOW, asPlayer, fakeState, useFake, withJanuaryRuns, withLoggedRun, withSupporter } from './account';
 import { seedHistory, summary } from './history-seed';
 import { THEMES, contrast, expectPng, noSentences, paletteColour, withTheme } from './helpers';
 
@@ -637,12 +637,12 @@ test.describe('boards', () => {
   });
 
   test('rows show one badge beside the handle: the pick or the rarest', async ({ page }) => {
-    const state = fixtureState(FIXTURE_NOW);
+    const state = withSupporter(fixtureState(FIXTURE_NOW), 'demo');
     const demo = state.profiles.find((p) => p.handle === 'demo')!;
     // demo picks a badge that is not their rarest, so the row proves the pick, not auto
-    expect(liveIds(state, demo.id)).toContain('all-rounder');
-    expect(shownBadge(null, liveIds(state, demo.id))).not.toBe('all-rounder');
-    demo.badgeChoice = 'all-rounder';
+    expect(liveIds(state, demo.id)).toContain('beta');
+    expect(shownBadge(null, liveIds(state, demo.id))).not.toBe('beta');
+    demo.badgeChoice = 'beta';
     const all = standings(state, grid30);
     const own = all[104];
     // every fixture player holds one (beta tester): #20 is stripped of theirs, for a row without
@@ -672,7 +672,7 @@ test.describe('boards', () => {
     }
     // demo's row shows the pick
     const demoRow = rows(page).filter({ has: page.getByRole('link', { name: 'demo', exact: true }) });
-    await expect(demoRow.getByTestId('lb-badge')).toHaveAttribute('data-badge', 'all-rounder');
+    await expect(demoRow.getByTestId('lb-badge')).toHaveAttribute('data-badge', 'beta');
     // the pinned own row shows its badge too
     const ownBadge = want(own.userId);
     expect(ownBadge).not.toBeNull();

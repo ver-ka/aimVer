@@ -126,7 +126,7 @@ describe('buttons', () => {
   });
 
   it('badge rules use tokens only', () => {
-    for (const head of ['.pf-badges', '.pf-badge', '.pf-tip', '.bdg', '.bdg-tile', '.bdg-tier', '.ac-bdg', '.lb-badge', '.lb-tip']) {
+    for (const head of ['.pf-badges', '.pf-badge', '.pf-tip', '.bdg', '.bdg-tile', '.ac-bdg', '.lb-badge', '.lb-tip']) {
       const rules = uiBlocks.filter((b) => b.selectors.some((s) => s === head || s.startsWith(head + ':') || s.startsWith(head + '::') || s.startsWith(head + '[') || s.startsWith(head + '.') || s.startsWith(head + ' ')));
       expect(rules.length, head).toBeGreaterThan(0);
       for (const b of rules) {

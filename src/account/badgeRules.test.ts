@@ -1,24 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { RunSummary } from '../store/history';
 import { BADGE_CASES } from './badgeCases';
-import { badgesDue, longestStreak, rankAwards, ruleRunOf, type RuleRun } from './badgeRules';
+import { badgesDue, rankAwards, ruleRunOf, type RuleRun } from './badgeRules';
 import { BADGES, RUN_BOUND } from './badges';
 import { BOARDS, isBoard, type Board } from './boards';
 import type { FakeRun } from './fake/state';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const board = (drill: Board['drill'], durationMs: number): Board => BOARDS.find((b) => b.drill === drill && b.durationMs === durationMs)!;
-
-describe('longestStreak', () => {
-  it('counts consecutive UTC days, duplicates once', () => {
-    expect(longestStreak([])).toBe(0);
-    expect(longestStreak(['2026-12-01'])).toBe(1);
-    expect(longestStreak(['2026-12-01', '2026-12-01', '2026-12-02'])).toBe(2);
-    expect(longestStreak(['2026-12-01', '2026-12-03'])).toBe(1);
-    expect(longestStreak(['2026-11-27', '2026-11-28', '2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03'])).toBe(7);
-    expect(longestStreak(['2026-12-03', '2026-12-01', '2026-12-02', '2026-12-10'])).toBe(3);
-  });
-});
 
 describe('BADGE_CASES', () => {
   it('every shared case', () => {
@@ -34,22 +23,23 @@ describe('BADGE_CASES', () => {
         expect(r.id, c.name).toMatch(UUID);
         expect(new Date(r.at).toISOString(), c.name).toBe(r.at);
         expect(isBoard(r), `${c.name}: ${r.drill} ${r.durationMs}`).toBe(true);
-        expect(Number.isInteger(r.playedMs) && r.playedMs >= 0 && r.playedMs <= r.durationMs && r.durationMs <= 600000, c.name).toBe(true);
+        expect(r.durationMs <= 600000, c.name).toBe(true);
         expect(Number.isFinite(r.accuracy), c.name).toBe(true);
+        expect(r.consistency === null || (r.consistency >= 0 && r.consistency <= 100), c.name).toBe(true);
       }
     }
   });
 
   it('between them earn every badge the rules can give', () => {
     const due = new Set(BADGE_CASES.flatMap((c) => c.want));
-    for (const id of ['beta', 'time-1h', 'runs-100', 'streak-7', 'streak-30', 'all-rounder', 'perfect']) expect(due.has(id as never), id).toBe(true);
+    for (const id of ['beta', 'perfect']) expect(due.has(id as never), id).toBe(true);
   });
 });
 
 describe('badgesDue', () => {
   const run = (over: Partial<RuleRun>): RuleRun => ({
     id: '00000000-0000-4000-8000-000000000001', at: '2027-03-01T10:00:00.000Z', drill: 'gridshot', durationMs: 60000,
-    playedMs: 60000, accuracy: 1, verified: true, held: false, hidden: false, ...over,
+    accuracy: 1, consistency: 95, verified: true, held: false, hidden: false, ...over,
   });
 
   it('perfect lists every perfect run with its board; other badges carry no runs', () => {
@@ -70,7 +60,7 @@ describe('badgesDue', () => {
 
   it('never gives dev, supporter or a rank badge', () => {
     const all = BADGE_CASES.flatMap((c) => badgesDue(c.createdAt, c.runs).map((a) => a.badge));
-    for (const id of ['dev', 'supporter', 'first', 'top10', 'podium']) expect(all).not.toContain(id);
+    for (const id of ['dev', 'supporter', 'first', 'podium']) expect(all).not.toContain(id);
   });
 });
 
@@ -78,19 +68,15 @@ describe('rankAwards', () => {
   const b = board('flicks', 30000);
   const id = '00000000-0000-4000-8000-0000000000aa';
 
-  it('first and top10 at 1, top10 to 10, none after', () => {
-    expect(rankAwards(1, b, id)).toEqual([
-      { badge: 'first', runs: [{ runId: id, board: b }] },
-      { badge: 'top10', runs: [{ runId: id, board: b }] },
-    ]);
-    expect(rankAwards(2, b, id)).toEqual([{ badge: 'top10', runs: [{ runId: id, board: b }] }]);
-    expect(rankAwards(10, b, id)).toEqual([{ badge: 'top10', runs: [{ runId: id, board: b }] }]);
-    expect(rankAwards(11, b, id)).toEqual([]);
+  it('first at 1, none after', () => {
+    expect(rankAwards(1, b, id)).toEqual([{ badge: 'first', runs: [{ runId: id, board: b }] }]);
+    expect(rankAwards(2, b, id)).toEqual([]);
+    expect(rankAwards(10, b, id)).toEqual([]);
     expect(rankAwards(0, b, id)).toEqual([]);
   });
 
   it('only run-bound badges carry runs', () => {
-    expect(RUN_BOUND).toEqual(['first', 'top10', 'podium', 'perfect']);
+    expect(RUN_BOUND).toEqual(['first', 'podium', 'perfect']);
     for (const id of RUN_BOUND) expect(BADGES.some((x) => x.id === id)).toBe(true);
   });
 });
@@ -106,12 +92,12 @@ describe('ruleRunOf', () => {
     userId: '00000000-0000-4000-8000-0000000000cc', updatedAt: summary.at, ...flags,
   });
 
-  it('reads played time as the database does: when it ended, else its length', () => {
-    expect(ruleRunOf(fake({ endedAtMs: 90000 }))).toEqual({
-      id: summary.id, at: summary.at, drill: 'clusters', durationMs: 120000, playedMs: 90000, accuracy: 0.83,
+  it("reads the row's consistency, null when it has none", () => {
+    expect(ruleRunOf(fake({}, { consistency: 93.5 }))).toEqual({
+      id: summary.id, at: summary.at, drill: 'clusters', durationMs: 120000, accuracy: 0.83, consistency: 93.5,
       verified: true, held: false, hidden: false,
     });
-    expect(ruleRunOf(fake({})).playedMs).toBe(120000);
+    expect(ruleRunOf(fake({})).consistency).toBeNull();
     expect(ruleRunOf(fake({}, { verified: false, held: true, hidden: true }))).toMatchObject({ verified: false, held: true, hidden: true });
   });
 });

@@ -5,7 +5,7 @@ import { BANNERS, type ArtBannerId } from '../src/account/banners';
 import { BOARDS, topLabel } from '../src/account/boards';
 import { counted, ranked, seasonStandings, type FakeState } from '../src/account/fake/state';
 import { BADGES, badgeDef, type BadgeId } from '../src/account/badges';
-import { BADGE_COLOUR, badgeTierLabel } from '../src/app/u/parts/badgeColour';
+import { BADGE_COLOUR } from '../src/app/u/parts/badgeColour';
 import { boardsOf, liveBadges } from '../src/account/fake/badges';
 import { FIXTURE_NOW, fixtureState } from '../src/account/fake/fixtures';
 import { PLATFORM_LABEL } from '../src/app/copy';
@@ -854,12 +854,17 @@ test.describe('profile', () => {
     await noSentences(page, 'profile');
   });
 
-  test('badges: each family its own colour in a 32 px ring, a tier its number and unit', async ({ page }) => {
+  test('badges: each family its own colour in a 32 px ring', async ({ page }) => {
     const state = fixture();
-    const { p } = firstHolder(state);
+    // a #1 holder (first, beta) given the other four, so all six show
+    const { p, first } = firstHolder(state);
+    const run = first!.runs[0];
     const at = new Date(Date.now() - 86_400_000).toISOString();
-    const ids = ['dev', 'supporter', 'time-100h', 'runs-10000', 'streak-7', 'beta'] as const;
-    state.badges = [...(state.badges ?? []).filter((b) => !(b.userId === p.id && (ids as readonly string[]).includes(b.badge))), ...ids.map((badge) => ({ userId: p.id, badge, at, runs: [], backfill: false }))];
+    const ids = ['dev', 'supporter', 'perfect', 'podium'] as const;
+    state.badges = [
+      ...(state.badges ?? []).filter((b) => !(b.userId === p.id && (ids as readonly string[]).includes(b.badge))),
+      ...ids.map((badge) => ({ userId: p.id, badge, at, runs: badge === 'perfect' || badge === 'podium' ? [run] : [], backfill: false })),
+    ];
     await useFake(page, state);
     await open(page, p.handle);
     const items = page.getByTestId('profile-badge');
@@ -874,7 +879,7 @@ test.describe('profile', () => {
         probe.remove();
         const box = bdg.getBoundingClientRect();
         const svg = bdg.querySelector('svg')!.getBoundingClientRect();
-        return { id: e.getAttribute('data-badge')!, family: bdg.getAttribute('data-family'), colour: bdg.getAttribute('data-colour'), ink: getComputedStyle(bdg).color, want, w: box.width, h: box.height, icon: svg.width, tier: bdg.querySelector('.bdg-tier')?.textContent ?? null };
+        return { id: e.getAttribute('data-badge')!, family: bdg.getAttribute('data-family'), colour: bdg.getAttribute('data-colour'), ink: getComputedStyle(bdg).color, want, w: box.width, h: box.height, icon: svg.width };
       }),
     );
     for (const d of drawn) {
@@ -882,16 +887,12 @@ test.describe('profile', () => {
       expect(d.family, d.id).toBe(def.family);
       expect(d.colour, d.id).toBe(BADGE_COLOUR[def.family]);
       expect(d.ink, d.id).toBe(d.want);
-      // the 32 px ring, a tier's number with its unit beside it
-      expect(d.h, d.id).toBe(32);
-      expect(d.icon, d.id).toBe(32);
-      if (def.tier === null) expect(d.w, d.id).toBe(32);
-      else expect(d.w, d.id).toBeGreaterThan(32);
-      expect(d.tier, d.id).toBe(badgeTierLabel(d.id as BadgeId));
+      // the 32 px ring
+      expect([d.w, d.h, d.icon], d.id).toEqual([32, 32, 32]);
     }
-    // the families on show differ in colour where the spec says they do
-    const ink = (id: string) => drawn.find((d) => d.id === id)!.ink;
-    expect(new Set([ink('dev'), ink('supporter'), ink('time-100h'), ink('runs-10000'), ink('streak-7')]).size).toBe(5);
+    // all six on show, each in a colour of its own
+    expect(drawn.map((d) => d.id)).toEqual(BADGES.map((b) => b.id));
+    expect(new Set(drawn.map((d) => d.ink)).size).toBe(BADGES.length);
   });
 
   test('badges: one tip at a time: a clicked badge\'s tip gives way to a hovered one, and a click elsewhere closes it', async ({ page }) => {
@@ -1136,14 +1137,14 @@ test.describe('screens', () => {
     }
   });
 
-  // The badges strip on players holding many (tiers, a #1 on boards, backfilled and recent ones), a few
-  // and one, a tip open, in ice and frost at both widths.
+  // The badges strip on players holding all six (a #1 on boards, backfilled and recent ones), a few and
+  // one, a tip open, in ice and frost at both widths.
   test('badge screens', async ({ page }) => {
     const state = fixture();
     const { p, first } = firstHolder(state);
     const run = first!.runs[0];
     const at = new Date(Date.now() - 3 * 86_400_000).toISOString();
-    const more = (['dev', 'supporter', 'perfect', 'podium', 'time-100h', 'runs-1000', 'streak-30', 'time-10h', 'streak-7', 'runs-100'] as const).map((badge) => ({
+    const more = (['dev', 'supporter', 'perfect', 'podium'] as const).map((badge) => ({
       userId: p.id,
       badge,
       at,

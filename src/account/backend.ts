@@ -29,7 +29,8 @@ export type DocKind = 'settings' | 'finder' | 'preset' | 'playlist';
  */
 export interface Doc { kind: DocKind; id: string; data: unknown; changedAt: string; deleted: boolean }
 /** One of the player's own runs as the account holds it. */
-export interface RunRow { summary: RunSummary; verified: boolean; held: boolean; logPath: string | null }
+/** `consistency` is the server's replay's (0 to 100), on the rows it writes only: the perfect badge reads it. */
+export interface RunRow { summary: RunSummary; verified: boolean; held: boolean; logPath: string | null; consistency?: number | null }
 /**
  * One page of a pull: at most 1000 rows. Pass `cursor` back until `rows` is empty; an empty page
  * returns the cursor it was given, so a stored cursor carries on from where the last pull ended.

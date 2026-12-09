@@ -13,7 +13,7 @@ import type { Db } from './harness';
  *
  * From 20261204000020_badges.sql on (public.badges exists), also each profile's badge pick and the
  * fake's awards (badges and badge_runs, `at` as it is) as the revoke triggers leave them (revoked: a
- * run-bound badge without its hidden runs, a banned player's run-bound four gone, their other badges
+ * run-bound badge without its hidden runs, a banned player's run-bound ones gone, their other badges
  * kept). Before it, neither: the tables and the column are not there yet.
  */
 export async function loadState(db: Db, state: FakeState): Promise<void> {

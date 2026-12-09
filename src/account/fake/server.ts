@@ -102,8 +102,8 @@ export class FakeServerStore implements ServerStore {
     const s = this.read();
     const i = s.runs.findIndex((r) => r.userId === userId && r.summary.id === row.summary.id);
     if (i >= 0 && s.runs[i].verified) return false;
-    const { summary, verified, held, logPath } = row;
-    const next = { userId, summary, verified, held, hidden: i >= 0 ? s.runs[i].hidden : false, logPath, updatedAt: new Date(Date.now() + s.skewMs).toISOString() };
+    const { summary, verified, held, logPath, consistency } = row;
+    const next = { userId, summary, verified, held, hidden: i >= 0 ? s.runs[i].hidden : false, logPath, consistency: consistency ?? null, updatedAt: new Date(Date.now() + s.skewMs).toISOString() };
     const runs = [...s.runs];
     if (i >= 0) runs[i] = next;
     else runs.push(next);

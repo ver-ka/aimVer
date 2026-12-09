@@ -6,23 +6,20 @@
 -- (a test holds badges_badge_check, profiles_badge_check and public.badge_list() equal to it). The
 -- rules are src/account/badgeRules.ts; the shared cases (src/account/badgeCases.ts) and the fixtures
 -- hold the SQL here equal to them (supabase/tests/badges.test.ts):
--- - effort: time-1h/10h/50h/100h (played_ms summed), runs-100/1000/10000 (a count) and streak-7/30
---   (consecutive UTC days, gaps and islands) read the player's verified runs that are not hidden, held
---   included, on a board or not. A higher tier comes with the lower ones;
--- - all-rounder (a counted run on each of the 5 drills) and perfect (a counted 60 s gridshot or
---   precision run at accuracy 1) read counted runs: verified, not held, not hidden, on a board;
+-- - perfect: a counted run (verified, not held, not hidden, on a board) of 60 s gridshot or precision
+--   at accuracy 1 with a consistency over 90 (runs.consistency, the server's replay's, added below);
 -- - beta: a profile made before 2027-01-01 00:00 UTC;
--- - first and top10: rank 1, and 1 to 10, on an all-time board (board_window, the board rule);
+-- - first: rank 1 on an all-time board (board_window, the board rule);
 -- - podium: top 3 on a board over a UTC month from 2026-12 that has ended (season_podiums_at's months);
 -- - dev: two fixed accounts by user id, the owner (handle nexus) and ayk, read from the live database
 --   on 2026-12-09; never by handle, which anyone may claim. Supporter: nothing yet.
 --
 -- Kept forever: no rule takes a badge back, and nothing deletes a row but the account's cascade and
 -- moderation. Only hiding a run revokes through it: a run set back to held or unverified by hand, or
--- deleted outright, keeps what it earned (no code path does either today). The run-bound badges (RUN_BOUND: first, top10, podium, perfect) record in
+-- deleted outright, keeps what it earned (no code path does either today). The run-bound badges (RUN_BOUND: first, podium, perfect) record in
 -- public.badge_runs every run that earned them. When a run becomes hidden its badge_runs go, and a
 -- run-bound badge with no run left goes with them; a ban removes the player's run-bound badges
--- outright. Effort badges, beta and dev stay. Unhidden or unbanned, a player gets back, from the next
+-- outright. Beta and dev stay. Unhidden or unbanned, a player gets back, from the next
 -- award_ranks and sweep, what they still hold.
 --
 -- The server awards (service role): award_badges on a ranked submit (with the submit's run and rank),
@@ -35,13 +32,13 @@
 -- written (a hide in flight) is passed over, never waited on, and that grant is lost. award_badges
 -- then answers null and the submit tries it once more, in a new transaction (a hide queued on the
 -- profile goes first, so the retry sees the run hidden); otherwise the next award_ranks or sweep
--- grants it only if the run still earns it then: first and top10 only while the player still holds
+-- grants it only if the run still earns it then: first only while the player still holds
 -- the rank, podium and perfect while the run still counts. The revoke triggers take the profile `for update` before they delete, so they wait for
 -- any award on that player to commit and then see its badge_runs: a hide never deletes a badge that a
 -- racing award holds through another run, and since an award waits on profiles only, the two cannot
 -- deadlock.
 --
--- profiles.badge is the player's pick (null: auto, the rarest). A client may store any of the 17; the
+-- profiles.badge is the player's pick (null: auto, the rarest). A client may store any of the 6; the
 -- reads show it only while it is earned. Clients read their own badges and badge_runs and never write
 -- them.
 --
@@ -64,8 +61,7 @@ set lock_timeout = '5s';
 create table public.badges (
   user_id uuid not null references public.profiles (id) on delete cascade,
   badge text not null constraint badges_badge_check check (badge in (
-    'dev', 'supporter', 'first', 'perfect', 'podium', 'time-100h', 'runs-10000', 'streak-30', 'top10',
-    'time-50h', 'runs-1000', 'all-rounder', 'streak-7', 'time-10h', 'beta', 'runs-100', 'time-1h')),
+    'dev', 'supporter', 'first', 'perfect', 'podium', 'beta')),
   at timestamptz not null default now(),
   backfill boolean not null default false,
   primary key (user_id, badge)
@@ -73,7 +69,7 @@ create table public.badges (
 
 create table public.badge_runs (
   user_id uuid not null,
-  badge text not null check (badge in ('first', 'top10', 'podium', 'perfect')),
+  badge text not null check (badge in ('first', 'podium', 'perfect')),
   run_id uuid not null,
   drill text not null,
   duration_ms integer not null,
@@ -87,8 +83,35 @@ create index badge_runs_run on public.badge_runs (user_id, run_id);
 alter table public.profiles
   add column badge text,
   add constraint profiles_badge_check check (badge is null or badge in (
-    'dev', 'supporter', 'first', 'perfect', 'podium', 'time-100h', 'runs-10000', 'streak-30', 'top10',
-    'time-50h', 'runs-1000', 'all-rounder', 'streak-7', 'time-10h', 'beta', 'runs-100', 'time-1h'));
+    'dev', 'supporter', 'first', 'perfect', 'podium', 'beta'));
+
+-- The replay's consistency (0 to 100) of a run the server verified, for perfect: written by
+-- server_write_run (below) from the replay, never from the browser's numbers. Null for a run written
+-- before this migration, an unverified one, or a drill without one. A browser may insert any value on
+-- its unverified rows; the server's write replaces it when it verifies the run.
+alter table public.runs
+  add column consistency double precision
+    constraint runs_consistency_check check (consistency is null or consistency between 0 and 100);
+
+-- As in 20261204000002_functions.sql, with consistency.
+create or replace function public.server_write_run(p_user uuid, p_run jsonb) returns boolean
+  language plpgsql volatile security definer set search_path = ''
+  as $$
+declare
+  n integer;
+begin
+  insert into public.runs as r (user_id, id, at, drill, duration_ms, played_ms, score, accuracy, cm360, data, verified, held, log_path, consistency)
+  select p_user, x.id, x.at, x.drill, x.duration_ms, x.played_ms, x.score, x.accuracy, x.cm360, x.data,
+    coalesce(x.verified, false), coalesce(x.held, false), x.log_path, x.consistency
+  from jsonb_populate_record(null::public.runs, p_run) x
+  on conflict (user_id, id) do update set
+    at = excluded.at, drill = excluded.drill, duration_ms = excluded.duration_ms, played_ms = excluded.played_ms,
+    score = excluded.score, accuracy = excluded.accuracy, cm360 = excluded.cm360, data = excluded.data,
+    verified = excluded.verified, held = excluded.held, log_path = excluded.log_path, consistency = excluded.consistency
+  where not r.verified;
+  get diagnostics n = row_count;
+  return n > 0;
+end $$;
 
 -- The client's update grant gains badge, nothing else.
 grant update (badge) on public.profiles to authenticated;
@@ -105,14 +128,12 @@ create policy badge_runs_select on public.badge_runs for select to authenticated
 
 -- Internal functions ----------------------------------------------------------------------------------
 
--- The 17 badges in the order of BADGES (rarity, rarest first).
+-- The 6 badges in the order of BADGES (rarity, rarest first).
 create function public.badge_list() returns table (id text, ord integer)
   language sql immutable security definer set search_path = ''
   as $$
   select * from (values
-    ('dev', 1), ('supporter', 2), ('first', 3), ('perfect', 4), ('podium', 5), ('time-100h', 6),
-    ('runs-10000', 7), ('streak-30', 8), ('top10', 9), ('time-50h', 10), ('runs-1000', 11),
-    ('all-rounder', 12), ('streak-7', 13), ('time-10h', 14), ('beta', 15), ('runs-100', 16), ('time-1h', 17)
+    ('dev', 1), ('supporter', 2), ('first', 3), ('perfect', 4), ('podium', 5), ('beta', 6)
   ) as b (id, ord)
 $$;
 
@@ -123,51 +144,11 @@ create function public.badges_due(p_user uuid)
   returns table (badge text, run_id uuid, drill text, duration_ms integer)
   language sql stable security definer set search_path = ''
   as $$
-  with effort as materialized (
-    select r.id, r.at, r.drill, r.duration_ms, r.played_ms, r.accuracy, r.held
+  with due as (
+    select 'perfect' as badge, r.id as run_id, r.drill, r.duration_ms
     from public.runs r
-    where r.user_id = p_user and r.verified and not r.hidden
-  ),
-  totals as (
-    select coalesce(sum(e.played_ms), 0) as played, count(*) as runs from effort e
-  ),
-  -- Gaps and islands: consecutive days share day - row_number().
-  streak as (
-    select coalesce(max(s.n), 0) as best
-    from (
-      select count(*) as n
-      from (select d.day - (row_number() over (order by d.day))::integer as island
-            from (select distinct (e.at at time zone 'utc')::date as day from effort e) d) i
-      group by i.island
-    ) s
-  ),
-  -- The boards by a join: on_board per run is a definer call per row, never inlined.
-  counted as materialized (
-    select e.id, e.drill, e.duration_ms, e.accuracy
-    from effort e join public.boards() b on b.drill = e.drill and b.duration_ms = e.duration_ms
-    where not e.held
-  ),
-  due as (
-    select t.badge, null::uuid as run_id, null::text as drill, null::integer as duration_ms
-    from totals, (values ('time-1h', 3600000), ('time-10h', 36000000), ('time-50h', 180000000), ('time-100h', 360000000)) t (badge, ms)
-    where totals.played >= t.ms
-    union all
-    select t.badge, null, null, null
-    from totals, (values ('runs-100', 100), ('runs-1000', 1000), ('runs-10000', 10000)) t (badge, n)
-    where totals.runs >= t.n
-    union all
-    select t.badge, null, null, null
-    from streak, (values ('streak-7', 7), ('streak-30', 30)) t (badge, n)
-    where streak.best >= t.n
-    union all
-    select 'all-rounder', null, null, null
-    where not exists (
-      select 1 from (select distinct b.drill from public.boards() b) d
-      where not exists (select 1 from counted c where c.drill = d.drill))
-    union all
-    select 'perfect', c.id, c.drill, c.duration_ms
-    from counted c
-    where c.accuracy >= 1 and c.duration_ms = 60000 and c.drill in ('gridshot', 'precision')
+    where r.user_id = p_user and r.verified and not r.held and not r.hidden
+      and r.accuracy >= 1 and r.consistency > 90 and r.duration_ms = 60000 and r.drill in ('gridshot', 'precision')
     union all
     select 'beta', null, null, null
     from public.profiles p
@@ -219,8 +200,7 @@ revoke execute on function public.badge_list(), public.badges_due(uuid), public.
 -- The server's awards ---------------------------------------------------------------------------------
 
 -- On a submit, and for each player of the sweep: every badge due, plus, when p_run is a counted run of
--- the player ranked p_rank 1..10 on its all-time board (the rank the submit read), top10, and first at
--- 1, for that run. The number of new badges; 0 for a player who is not shown; null when a rank grant
+-- the player ranked 1 on its all-time board (the rank the submit read), first for that run. The number of new badges; 0 for a player who is not shown; null when a rank grant
 -- passed over its run, locked by a write in flight (the submit tries once more).
 create function public.award_badges(p_user uuid, p_run uuid, p_rank integer) returns integer
   language plpgsql volatile security definer set search_path = ''
@@ -240,18 +220,13 @@ begin
       added := added + 1;
     end if;
   end loop;
-  if p_run is not null and p_rank between 1 and 10 then
+  if p_run is not null and p_rank = 1 then
     select x.id, x.drill, x.duration_ms into r
     from public.runs x
     where x.user_id = p_user and x.id = p_run and x.verified and not x.held and not x.hidden
       and public.on_board(x.drill, x.duration_ms);
     if found then
-      if p_rank = 1 then
-        g := public.badge_grant(p_user, 'first', r.id, r.drill, r.duration_ms);
-        passed := passed or g is null;
-        added := added + case when g then 1 else 0 end;
-      end if;
-      g := public.badge_grant(p_user, 'top10', r.id, r.drill, r.duration_ms);
+      g := public.badge_grant(p_user, 'first', r.id, r.drill, r.duration_ms);
       passed := passed or g is null;
       added := added + case when g then 1 else 0 end;
     end if;
@@ -259,7 +234,7 @@ begin
   return case when passed then null else added end;
 end $$;
 
--- In the cron and the backfill: top10 (and first at 1) for each all-time board's top 10, and podium
+-- In the cron and the backfill: first for each all-time board's #1, and podium
 -- for each board's top 3 of every season finished by p_now (the months of season_podiums_at, read
 -- from board_window for the run). The number of new badges.
 create function public.award_ranks(p_now timestamptz) returns integer
@@ -270,16 +245,13 @@ declare
   x record;
 begin
   for x in
-    select w.user_id, w.run_id, w.rank, b.drill, b.duration_ms
+    select w.user_id, w.run_id, b.drill, b.duration_ms
     from public.boards() b
     cross join lateral public.board_window(b.drill, b.duration_ms, null, null) w
-    where w.rank <= 10
-    order by b.ord, w.rank
+    where w.rank = 1
+    order by b.ord
   loop
-    if x.rank = 1 and public.badge_grant(x.user_id, 'first', x.run_id, x.drill, x.duration_ms) then
-      added := added + 1;
-    end if;
-    if public.badge_grant(x.user_id, 'top10', x.run_id, x.drill, x.duration_ms) then
+    if public.badge_grant(x.user_id, 'first', x.run_id, x.drill, x.duration_ms) then
       added := added + 1;
     end if;
   end loop;
@@ -343,7 +315,7 @@ begin
   perform 1 from public.profiles p where p.id = new.user_id for update;
   delete from public.badge_runs br where br.user_id = new.user_id and br.run_id = new.id;
   delete from public.badges b
-  where b.user_id = new.user_id and b.badge in ('first', 'top10', 'podium', 'perfect')
+  where b.user_id = new.user_id and b.badge in ('first', 'podium', 'perfect')
     and not exists (select 1 from public.badge_runs br where br.user_id = b.user_id and br.badge = b.badge);
   return null;
 end $$;
@@ -357,7 +329,7 @@ create function private.badges_banned() returns trigger
   as $$
 begin
   perform 1 from public.profiles p where p.id = new.id for update;
-  delete from public.badges b where b.user_id = new.id and b.badge in ('first', 'top10', 'podium', 'perfect');
+  delete from public.badges b where b.user_id = new.id and b.badge in ('first', 'podium', 'perfect');
   return null;
 end $$;
 create trigger profiles_badges_banned after update of banned on public.profiles

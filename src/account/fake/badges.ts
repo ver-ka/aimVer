@@ -67,8 +67,8 @@ const iso = (ms: number) => new Date(ms).toISOString();
 
 /**
  * award_badges: every badge the player's account and runs earn (badgesDue), and when `place` is a
- * counted run of theirs ranked 1 to 10 on its all-time board, the rank's badges (rankAwards) for that
- * run; each new one at `now`. Nothing for a user without a profile or a banned player.
+ * counted run of theirs ranked 1 on its all-time board, first (rankAwards) for that run; each new one
+ * at `now`. Nothing for a user without a profile or a banned player.
  */
 export function awardFor(s: FakeState, userId: string, place: { runId: string; rank: number } | null, now: number): FakeState {
   const badges = pruned(s);
@@ -76,7 +76,7 @@ export function awardFor(s: FakeState, userId: string, place: { runId: string; r
   if (p === undefined) return { ...s, badges };
   const mine = s.runs.filter((r) => r.userId === userId);
   const due = badgesDue(p.createdAt, mine.map(ruleRunOf));
-  if (place !== null && Number.isInteger(place.rank) && place.rank >= 1 && place.rank <= 10) {
+  if (place !== null && place.rank === 1) {
     const r = mine.find((x) => x.summary.id === place.runId && x.verified && !x.held && !x.hidden && isBoard(x.summary));
     if (r) due.push(...rankAwards(place.rank, { drill: r.summary.drill, durationMs: r.summary.durationMs }, r.summary.id));
   }
@@ -85,7 +85,7 @@ export function awardFor(s: FakeState, userId: string, place: { runId: string; r
 }
 
 /**
- * award_ranks: first and top10 for each board's all-time top 10, and podium for each board's top 3 of
+ * award_ranks: first for each board's all-time #1, and podium for each board's top 3 of
  * every season finished by `now` (seasonStandings' months), each for the run that holds the place.
  */
 export function awardRanksAt(s: FakeState, now: number): FakeState {
@@ -93,7 +93,7 @@ export function awardRanksAt(s: FakeState, now: number): FakeState {
   const at = iso(now);
   const live = counted(s);
   for (const board of BOARDS) {
-    for (const r of ranked(live, board, null).slice(0, 10)) for (const a of rankAwards(r.rank, board, r.runId)) grant(badges, r.userId, a, at);
+    for (const r of ranked(live, board, null).slice(0, 1)) for (const a of rankAwards(r.rank, board, r.runId)) grant(badges, r.userId, a, at);
   }
   for (const month of finishedSeasons(new Date(now))) {
     const { since, until } = seasonWindow(month);

@@ -38,7 +38,7 @@ export default function PrivacyPage() {
             the profile details you choose to add: country, a short bio, social handles and one website, and a setup card (mouse name,
             dpi, cm/360, game and in-game sens) and finder result;
           </li>
-          <li>your runs: date, drill, length, score, accuracy, cm/360 and the settings the run used;</li>
+          <li>your runs: date, drill, length, score, accuracy, consistency (worked out by the server when it ranks a run), cm/360 and the settings the run used;</li>
           <li>your settings, custom presets, playlists and finder sessions, so they follow you to another device;</li>
           <li>
             for ranked runs, the input log of the run (a recording of your mouse and clicks, compressed). It is kept only while the run

@@ -191,7 +191,7 @@ function atOf(w: When, now: number): number {
  * over the 52 weeks before `now`, with some today and this week on gridshot 30 s; clusters has none
  * today. One held run, one hidden run and one banned player, each of which would be #1
  * on gridshot 30 s, all played at `now`. One grinder plays 120 more runs of gridshot 30 s below
- * their best there and at its time (over 100 runs and an hour played, for the badges). Every other player's all-time best on each board has a
+ * their best there and at its time (over 100 runs and an hour played). Every other player's all-time best on each board has a
  * stored log (an empty gzip: no run decodes from it), demo's among them. No player has changed their
  * handle (`handleChangedAt` null). Badges as the launch backfill awards them at `now` (awardAll: all
  * backfilled; no picks). About 1600 runs, under 1 MB as JSON. Players, scores and logs do

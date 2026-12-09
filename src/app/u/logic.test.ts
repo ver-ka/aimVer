@@ -220,8 +220,8 @@ describe('badgeTip', () => {
   const FLICKS60: Board = { drill: 'flicks', durationMs: 60000 };
 
   it('the tip is three lines: the name, what it is for, the day it was earned', () => {
-    expect(badgeLines({ id: 'streak-7', at: AT, boards: [], backfill: false })).toEqual(['7-day streak', 'ranked runs 7 days in a row', 'earned 2026-12-09']);
-    expect(badgeTip({ id: 'streak-7', at: AT, boards: [], backfill: false })).toBe('7-day streak · ranked runs 7 days in a row · earned 2026-12-09');
+    expect(badgeLines({ id: 'beta', at: AT, boards: [], backfill: false })).toEqual(['beta tester', 'joined before 2027', 'earned 2026-12-09']);
+    expect(badgeTip({ id: 'beta', at: AT, boards: [], backfill: false })).toBe('beta tester · joined before 2027 · earned 2026-12-09');
   });
 
   it('#1 names its boards', () => {
@@ -229,7 +229,7 @@ describe('badgeTip', () => {
   });
 
   it('a badge the launch backfill gave says earned by that day, not a false exact one', () => {
-    expect(badgeLines({ id: 'streak-7', at: AT, boards: [], backfill: true })[2]).toBe('earned by 2026-12-09');
+    expect(badgeLines({ id: 'beta', at: AT, boards: [], backfill: true })[2]).toBe('earned by 2026-12-09');
     expect(badgeTip({ id: 'first', at: AT, boards: [GRID30], backfill: true })).toBe('#1 · on gridshot 30 s · earned by 2026-12-09');
   });
 

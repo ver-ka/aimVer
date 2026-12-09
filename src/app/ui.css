@@ -937,15 +937,14 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 }
 /*
  * a badge's art (BadgeIcon): its glyph in its family's colour (--bdg-c) inside a crosshair ring, straight
- * on the card; as a tile, 32 px with a tier's number beside it; small, 16 px, the ring alone
+ * on the card; as a tile, 32 px; small, 16 px
  */
 .bdg { display: inline-flex; flex: none; align-items: center; justify-content: center; color: var(--bdg-c, var(--blue)); }
 .bdg > svg { display: block; flex: none; }
-.bdg-tile { gap: 4px; height: 32px; }
+.bdg-tile { width: 32px; height: 32px; }
 .bdg-small { width: 16px; height: 16px; }
 /* the ring stays quieter than what it frames, full strength while its badge is hovered or focused */
 .bdg-ring { opacity: 0.55; transition: opacity 120ms ease; }
-.bdg-tier { font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
 .pf-mid { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 28px; align-items: start; }
 .pf-mid.pf-solo { grid-template-columns: minmax(0, 1fr); }
 .pf-readout { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px 12px; font-size: 13px; color: var(--dim); font-variant-numeric: tabular-nums; }

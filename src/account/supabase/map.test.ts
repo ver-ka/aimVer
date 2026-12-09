@@ -288,9 +288,10 @@ describe('public reads', () => {
   });
 
   it('board row badge: known id, unknown → null, missing → null', () => {
-    expect(boardRowOf({ ...BOARD, badge: 'top10' })?.badge).toBe('top10');
+    expect(boardRowOf({ ...BOARD, badge: 'podium' })?.badge).toBe('podium');
     expect(boardRowOf({ ...BOARD, badge: 'dev' })?.badge).toBe('dev');
-    for (const badge of [null, 'nope', 7, 'Top10']) expect(boardRowOf({ ...BOARD, badge })?.badge).toBeNull();
+    // a removed badge (top10) reads as none, like any unknown id
+    for (const badge of [null, 'nope', 7, 'Podium', 'top10']) expect(boardRowOf({ ...BOARD, badge })?.badge).toBeNull();
     // A database before the badges has no column: the row still reads.
     expect(boardRowOf(BOARD)?.badge).toBeNull();
   });

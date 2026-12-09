@@ -497,7 +497,7 @@ test.describe('the editor', () => {
   });
 
   test('badge picker: auto plus the earned badges in rarity order; picking one and saving keeps it', async ({ page }) => {
-    // demo holds top 10, all-rounder and beta tester (the fixture's awards); the board row's badge is Task 10's
+    // demo holds early supporter (given by fixture()) and beta tester (the fixture's award); the board row's badge is Task 10's
     const state = asPlayer(fixture(), 'demo');
     const demo = state.profiles.find((p) => p.handle === 'demo')!;
     const earned = sortBadges((state.badges ?? []).filter((b) => b.userId === demo.id).map((b) => ({ id: b.badge }))).map((b) => b.id);
@@ -519,20 +519,20 @@ test.describe('the editor', () => {
     await expect(radios.first()).toBeChecked();
     await noSentencesIn(page);
 
-    await picker.getByTestId('badge-top10').click();
-    await expect(picker.getByRole('radio', { name: 'top 10', exact: true })).toBeChecked();
+    await picker.getByTestId('badge-supporter').click();
+    await expect(picker.getByRole('radio', { name: 'early supporter', exact: true })).toBeChecked();
     await save(page).click();
     await expect(page.getByTestId('saved')).toBeVisible();
-    expect((await stored(page, 'demo')).badgeChoice).toBe('top10');
+    expect((await stored(page, 'demo')).badgeChoice).toBe('supporter');
     // a click on the chip already picked edits nothing (the saved notice stays)
-    await picker.getByTestId('badge-top10').click();
+    await picker.getByTestId('badge-supporter').click();
     await expect(page.getByTestId('saved')).toBeVisible();
     await expect(save(page)).toBeDisabled();
     await page.reload();
-    await expect(page.getByTestId('badge-picker').getByRole('radio', { name: 'top 10', exact: true })).toBeChecked();
+    await expect(page.getByTestId('badge-picker').getByRole('radio', { name: 'early supporter', exact: true })).toBeChecked();
 
     // the arrow keys move the pick; back to auto saves null
-    await page.getByTestId('badge-picker').getByRole('radio', { name: 'top 10', exact: true }).focus();
+    await page.getByTestId('badge-picker').getByRole('radio', { name: 'early supporter', exact: true }).focus();
     await page.keyboard.press('ArrowUp');
     await expect(page.getByTestId('badge-auto').getByRole('radio')).toBeChecked();
     await save(page).click();
@@ -544,9 +544,9 @@ test.describe('the editor', () => {
     await useFake(page, asPlayer(fixture(), 'demo'));
     await page.goto('/account');
     const auto = page.getByTestId('badge-auto');
-    await expect(auto).toHaveAttribute('data-badge', 'top10');
+    await expect(auto).toHaveAttribute('data-badge', 'supporter');
     await expect(auto.getByRole('radio')).toHaveAccessibleName('auto');
-    await expect(auto.getByRole('radio')).toHaveAccessibleDescription('top 10');
+    await expect(auto.getByRole('radio')).toHaveAccessibleDescription('early supporter');
     await expect(auto.locator('.bdg')).toHaveCount(1);
     await noSentencesIn(page);
   });
@@ -568,7 +568,7 @@ test.describe('the editor', () => {
     await useFake(page, state);
     await page.goto('/account');
     const picker = page.getByTestId('badge-picker');
-    await expect(picker.getByRole('radio', { name: 'top 10', exact: true })).toBeVisible();
+    await expect(picker.getByRole('radio', { name: 'beta tester', exact: true })).toBeVisible();
     await expect(page.getByTestId('badge-auto').getByRole('radio')).toBeChecked();
     await expect(picker.getByRole('radio', { name: 'dev', exact: true })).toHaveCount(0);
     // reading the list changes nothing: the form is as it was opened
@@ -583,7 +583,7 @@ test.describe('the editor', () => {
 
   test('a failed read shows failed and retry, and save still works', async ({ page }) => {
     const state = asPlayer(fixture(), 'demo');
-    state.profiles = state.profiles.map((p) => (p.handle === 'demo' ? { ...p, badgeChoice: 'all-rounder' } : p));
+    state.profiles = state.profiles.map((p) => (p.handle === 'demo' ? { ...p, badgeChoice: 'beta' } : p));
     await useFake(page, { ...state, failing: ['profile'] });
     await page.goto('/account');
     const picker = page.getByTestId('badge-picker');
@@ -600,12 +600,12 @@ test.describe('the editor', () => {
     await expect(page.getByTestId('saved')).toBeVisible();
     const p = await stored(page, 'demo');
     expect(p.bio).toBe('flicks');
-    expect(p.badgeChoice).toBe('all-rounder');
+    expect(p.badgeChoice).toBe('beta');
 
     await page.evaluate(() => window.__aimverFake!.set({ failing: [] }));
     await failed.getByRole('button', { name: 'retry', exact: true }).click();
     await expect(failed).toHaveCount(0);
-    await expect(picker.getByRole('radio', { name: 'all-rounder', exact: true })).toBeChecked();
+    await expect(picker.getByRole('radio', { name: 'beta tester', exact: true })).toBeChecked();
   });
 
   test('banner: upload checks the file by its bytes and size, then shows it, chooses custom, and saves; replace; remove', async ({ page }) => {

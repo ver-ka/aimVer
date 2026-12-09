@@ -215,6 +215,8 @@ export function rowOfRun(userId: string, r: RunRow): Record<string, unknown> {
     verified: r.verified,
     held: r.held,
     log_path: r.logPath,
+    // only the server's rows carry it; a browser's insert names no consistency column
+    ...(r.consistency !== undefined ? { consistency: r.consistency } : {}),
   };
 }
 

@@ -128,7 +128,7 @@ async function judge(
   timings: Timings,
 ): Promise<{ result: SubmitResult; detail: unknown }> {
   const unverified = async (reason: Reason, detail: unknown = null) => {
-    await timings.time('write', () => deps.store.writeRun(user, { summary, verified: false, held: false, logPath: null }));
+    await timings.time('write', () => deps.store.writeRun(user, { summary, verified: false, held: false, logPath: null, consistency: null }));
     return { result: result('unverified', reason, null, false), detail };
   };
 
@@ -180,7 +180,8 @@ async function judge(
   // finished (or stopped before finishing). The replay is deterministic, so this call's outcome is
   // that call's: it is recorded (the first one recorded stays), without an upload, so no claim is
   // left pending for good.
-  const row: RunRow = { summary: { ...v.summary, at }, verified: true, held, logPath: path };
+  // the replay's consistency is stored for the perfect badge; the browser's numbers are never read for it
+  const row: RunRow = { summary: { ...v.summary, at }, verified: true, held, logPath: path, consistency: v.analysis.consistency };
   const wrote = await timings.time('write', () => deps.store.writeRun(user, row));
   // The run is verified (or held) now: nothing after the write may turn that into an error.
   let logStored = false;
@@ -196,8 +197,8 @@ async function judge(
   const rank = held ? null : await timings.time('rank', () => deps.store.rankOf(user, board).catch(() => null));
   // A new best: counted (verified, not held) and above the all-time best read before the write; an equal score is not.
   const newBest = !held && above(allTime);
-  // The run's badges: effort ones always (a held run too), the rank's only for a new best (the rank
-  // read is the player's best). They never change the answer.
+  // The run's badges: the account's and runs' always, the rank's only for a new best (the rank read is
+  // the player's best). They never change the answer.
   await timings.time('badges', () => award(deps, user, !held && newBest && rank !== null ? { runId: summary.id, rank: rank.rank } : null));
   return { result: result(held ? 'held' : 'verified', reason, rank, logStored, newBest), detail: null };
 }

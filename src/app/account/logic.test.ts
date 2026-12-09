@@ -67,8 +67,8 @@ describe('patchOf', () => {
   });
 
   it('formOf/patchOf carry the badge pick; unchanged sends nothing', () => {
-    const picked = { ...profile, badgeChoice: 'top10' as const };
-    expect(formOf(picked).badge).toBe('top10');
+    const picked = { ...profile, badgeChoice: 'podium' as const };
+    expect(formOf(picked).badge).toBe('podium');
     expect(patchOf(formOf(picked), picked)).toEqual({ ok: true, patch: {} });
     expect(patchOf(edit({ badge: 'beta' }), profile)).toEqual({ ok: true, patch: { badgeChoice: 'beta' } });
     // back to auto is null

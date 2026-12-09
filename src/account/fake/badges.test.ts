@@ -98,14 +98,13 @@ describe('fake badges', () => {
     }
     expect(checked).toBe(36);
 
-    // A place that does not count gives no rank badge: past 10, another player's run, a held, hidden or unverified run, off the boards.
+    // A place that does not count gives no rank badge: past 1, another player's run, a held, hidden or unverified run, off the boards.
     const [a, b] = [uid(), uid()];
     const mine = runOf(a, GRID30);
     const runs = [mine, runOf(b, GRID30), runOf(a, GRID30, {}, { held: true }), runOf(a, GRID30, {}, { hidden: true }), runOf(a, GRID30, {}, { verified: false }), runOf(a, { drill: 'gridshot', durationMs: 45000 })];
     const s = stateOf([a, b], runs, AFTER_BETA);
-    expect(Object.keys(held(awardFor(s, a, { runId: mine.summary.id, rank: 1 }, NOW), a))).toEqual(['first', 'top10']);
-    expect(Object.keys(held(awardFor(s, a, { runId: mine.summary.id, rank: 10 }, NOW), a))).toEqual(['top10']);
-    expect(held(awardFor(s, a, { runId: mine.summary.id, rank: 11 }, NOW), a)).toEqual({});
+    expect(Object.keys(held(awardFor(s, a, { runId: mine.summary.id, rank: 1 }, NOW), a))).toEqual(['first']);
+    expect(held(awardFor(s, a, { runId: mine.summary.id, rank: 2 }, NOW), a)).toEqual({});
     for (const r of runs.slice(1)) expect(held(awardFor(s, a, { runId: r.summary.id, rank: 1 }, NOW), a)).toEqual({});
     // Nothing for a banned player, or a user without a profile.
     const banned: FakeState = { ...s, profiles: s.profiles.map((p) => (p.id === a ? { ...p, banned: true } : p)) };
@@ -124,37 +123,29 @@ describe('fake badges', () => {
     s = awardRanksAt(s, NOW + 1000);
     s = awardFor(s, a, null, NOW + 2000);
     expect(liveBadges(s, a).find((x) => x.badge === 'first')).toEqual(first);
-    expect(Object.keys(held(s, b))).toEqual(['first', 'top10']);
-    // Effort badges stay too, however the runs change (none hidden).
-    const c = uid();
-    const many = Array.from({ length: 100 }, () => runOf(c, GRID30));
-    let t = awardFor(stateOf([c], many, AFTER_BETA), c, null, NOW);
-    expect(Object.keys(held(t, c))).toEqual(['runs-100']);
-    t = awardFor({ ...t, runs: many.slice(0, 5).map((r) => ({ ...r, verified: false })) }, c, null, NOW + 1);
-    expect(Object.keys(held(t, c))).toEqual(['runs-100']);
+    expect(Object.keys(held(s, b))).toEqual(['first']);
   });
 
   it('liveBadges drops run-bound awards whose runs are all hidden, and everything of a banned player', () => {
     const [a, b] = [uid(), uid()];
-    // a: #1 on gridshot 30 s (r1) and #2 on gridshot 60 s (r2), and a perfect run (r3) on gridshot 60 s.
+    // a: #1 on gridshot 30 s (r1) and on gridshot 60 s (r2), and a perfect run (r3) on gridshot 60 s.
     const r1 = runOf(a, GRID30, { score: 900 });
-    const r2 = runOf(a, GRID60, { score: 100 });
-    const r3 = runOf(a, GRID60, { score: 50, accuracy: 1, hits: 5, shots: 5 });
+    const r2 = runOf(a, GRID60, { score: 900 });
+    const r3 = runOf(a, GRID60, { score: 50, accuracy: 1, hits: 5, shots: 5 }, { consistency: 95 });
     const s0 = stateOf([a, b], [r1, r2, r3, runOf(b, GRID60, { score: 800 })]);
     let s = awardFor(awardRanksAt(s0, NOW), a, null, NOW);
     expect(held(s, a)).toEqual({
-      first: [r1.summary.id],
+      first: [r1.summary.id, r2.summary.id].sort(),
       perfect: [r3.summary.id],
-      top10: [r1.summary.id, r2.summary.id].sort(),
       beta: [],
     });
     // In rarity order.
-    expect(liveBadges(s, a).map((x) => x.badge)).toEqual(['first', 'perfect', 'top10', 'beta']);
+    expect(liveBadges(s, a).map((x) => x.badge)).toEqual(['first', 'perfect', 'beta']);
 
     const hide = (st: FakeState, r: FakeRun, hidden = true): FakeState => ({ ...st, runs: st.runs.map((x) => (x.summary.id === r.summary.id ? { ...x, hidden } : x)) });
-    // r1 hidden: first goes, top10 keeps r2.
+    // r1 hidden: first keeps r2.
     s = hide(s, r1);
-    expect(held(s, a)).toEqual({ perfect: [r3.summary.id], top10: [r2.summary.id], beta: [] });
+    expect(held(s, a)).toEqual({ first: [r2.summary.id], perfect: [r3.summary.id], beta: [] });
     // r2 and r3 hidden too: no run-bound badge is left; beta stays.
     s = hide(hide(s, r2), r3);
     expect(held(s, a)).toEqual({ beta: [] });
@@ -167,7 +158,7 @@ describe('fake badges', () => {
     s = awardRanksAt(s, NOW + 2000);
     expect(liveBadges(s, a).find((x) => x.badge === 'first')?.at).toBe(new Date(NOW + 2000).toISOString());
 
-    // Banned: nothing shows; the award prunes the four run-bound ones and keeps the rest.
+    // Banned: nothing shows; the award prunes the run-bound ones and keeps the rest.
     const ban = (st: FakeState, banned: boolean): FakeState => ({ ...st, profiles: st.profiles.map((p) => (p.id === a ? { ...p, banned } : p)) });
     s = ban(s, true);
     expect(liveBadges(s, a)).toEqual([]);
@@ -179,7 +170,7 @@ describe('fake badges', () => {
     const [a, b] = [uid(), uid()];
     const r1 = runOf(a, GRID30, { score: 900 });
     const s0 = awardFor(awardRanksAt(stateOf([a, b], [r1, runOf(b, GRID30)]), NOW), a, null, NOW);
-    expect(Object.keys(held(s0, a))).toEqual(['first', 'top10', 'beta']);
+    expect(Object.keys(held(s0, a))).toEqual(['first', 'beta']);
     expect(Object.keys(held(hideRun(hideRun(s0, a, r1.summary.id), a, r1.summary.id, false), a))).toEqual(['beta']);
     expect(Object.keys(held(banPlayer(banPlayer(s0, a), a, false), a))).toEqual(['beta']);
     // The fake backend: a hide set through its control, then cleared.
@@ -192,13 +183,13 @@ describe('fake badges', () => {
     expect(data(await fake.board(GRID30, null, 1)).rows.find((r) => r.userId === a)!.badge).toBe('beta');
   });
 
-  it('awardAll on the fixtures gives beta, first, top10 and runs-100 to someone', () => {
+  it('awardAll on the fixtures gives beta and first to someone', () => {
     const state = fixtureState(FIXTURE_NOW);
     // fixtureState ends with it, as the migration's backfill does.
     expect(awardAll({ ...state, badges: [] }, FIXTURE_NOW).badges).toEqual(state.badges);
     const all = state.badges ?? [];
     const kinds = new Set(all.map((b) => b.badge));
-    for (const k of ['beta', 'first', 'top10', 'runs-100', 'time-1h', 'all-rounder']) expect(kinds).toContain(k);
+    for (const k of ['beta', 'first']) expect(kinds).toContain(k);
     for (const b of all) expect(b).toMatchObject({ at: new Date(FIXTURE_NOW).toISOString(), backfill: true });
     // Each board's #1 holds first through their best run there, and the banned player holds nothing.
     for (const board of BOARDS) {
@@ -226,8 +217,8 @@ describe('fake badges', () => {
     expect(podiums(awardRanksAt(s, Date.parse('2026-12-31T23:59:59.000Z')))).toEqual([]);
     const after = awardRanksAt(s, Date.parse('2027-01-01T00:00:00.000Z'));
     expect(podiums(after)).toEqual([0, 1, 2].map((i) => [ps[i], [dec[i].summary.id]]).sort());
-    // January has not ended: ps[4] holds first and top10, no podium.
-    expect(Object.keys(held(after, ps[4]))).toEqual(['first', 'top10']);
+    // January has not ended: ps[4] holds first, no podium.
+    expect(Object.keys(held(after, ps[4]))).toEqual(['first']);
     expect(podiums(awardRanksAt(s, Date.parse('2027-02-01T00:00:00.000Z')))).toEqual([...[0, 1, 2].map((i) => [ps[i], [dec[i].summary.id]]), [ps[4], [jan.summary.id]]].sort());
   });
 });
