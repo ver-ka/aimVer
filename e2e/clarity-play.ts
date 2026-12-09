@@ -123,6 +123,20 @@ export async function readyBoard(page: Page): Promise<void> {
   await expect(page.getByTestId('lb-row')).toHaveCount(100);
 }
 
+/** Gridshot 30 s as demo, the rows' badges drawn, the first row's tooltip open (hovered). */
+export async function readyLeaderboardBadges(page: Page): Promise<void> {
+  await readyBoard(page);
+  const badge = page.getByTestId('lb-row').first().getByTestId('lb-badge');
+  await badge.hover();
+  await expect.poll(() => badge.evaluate((e) => getComputedStyle(e, '::after').opacity)).toBe('1');
+}
+
+/** The same at 390 px. */
+export async function readyLeaderboardBadgesPhone(page: Page): Promise<void> {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await readyLeaderboardBadges(page);
+}
+
 /** Past seasons, with December's and January's podiums. */
 export async function readySeasons(page: Page): Promise<void> {
   await openInWorld(page, '/leaderboards/seasons', SEASONS_NOW);

@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { useId, type ReactElement } from 'react';
 import type { BoardRow, Res } from '../../account/backend';
+import { badgeDef, type BadgeId } from '../../account/badges';
 import type { Board } from '../../account/boards';
 import { utcDay, type Period } from '../../account/periods';
 import { Avatar } from '../components/Avatar';
@@ -9,6 +10,7 @@ import { Button, IconLink } from '../components/Button';
 import { ChevronIcon } from '../components/icons';
 import { compactScore } from '../history/logic';
 import { formatCm360 } from '../settings/logic';
+import { BadgeIcon } from '../u/parts/BadgeIcon';
 import { ERROR_TEXT, accCell, boardHref, ownTop, pageCount, pinned, runHref } from './logic';
 
 // A board's page as a table: rank, player, score, accuracy, cm/360 and the UTC day (pre-flight N19).
@@ -145,6 +147,7 @@ function Row({ row, board, me, pin = false, top }: { row: BoardRow; board: Board
           <Link href={`/u/${encodeURIComponent(row.handle)}`} className="lb-handle" id={`${id}h`} prefetch={false} data-player="">
             {row.handle}
           </Link>
+          {row.badge !== null && <RowBadge id={row.badge} />}
           {top !== null && <span className="lb-top">{top}</span>}
         </span>
       </td>
@@ -162,6 +165,20 @@ function Row({ row, board, me, pin = false, top }: { row: BoardRow; board: Board
       <td className="lb-num lb-cm">{formatCm360(row.cm360)}</td>
       <td className="lb-num lb-date">{utcDay(row.at)}</td>
     </tr>
+  );
+}
+
+/**
+ * The one badge a row shows beside its handle (the player's pick while earned, else their rarest; the
+ * board read carries it): the small glyph in its colour, named by the badge's name, which is also its
+ * tooltip on hover, focus or a tap.
+ */
+function RowBadge({ id }: { id: BadgeId }): ReactElement {
+  const name = badgeDef(id).name;
+  return (
+    <span className="lb-badge" role="img" aria-label={name} data-tip={name} tabIndex={0} data-testid="lb-badge" data-badge={id}>
+      <BadgeIcon id={id} size="small" />
+    </span>
   );
 }
 

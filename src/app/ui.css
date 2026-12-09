@@ -1127,6 +1127,18 @@ td.lb-date { color: var(--fg); }
 .lb-pinonly tfoot td { border-top: 0; }
 .lb-pin td.lb-rank { color: var(--hi); }
 .lb-top { flex: none; margin-left: 8px; font-size: 13px; color: var(--fg); }
+/*
+ * a row's one badge (BoardTable's RowBadge): its small glyph beside the handle, which shrinks first. Its
+ * name as the tooltip, on hover, focus or a tap; opening leftwards from the badge's end, so it never
+ * reaches past the row's end on a phone; one at a time.
+ */
+.lb-badge { flex: none; display: inline-flex; margin-left: -2px; border-radius: 3px; cursor: default; -webkit-tap-highlight-color: transparent; }
+.lb-badge:focus:not(:focus-visible) { outline: none; }
+.lb-badge[data-tip]::after { left: auto; right: -6px; transform: none; width: max-content; max-width: min(260px, 90vw); white-space: normal; }
+.lb-badge:focus::after { opacity: 1; visibility: visible; }
+@media (hover: hover) {
+  .lb-table:has(.lb-badge:hover) .lb-badge:not(:hover)::after { opacity: 0; visibility: hidden; }
+}
 .lb-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; font-size: 13px; }
 .lb-pager { display: grid; grid-template-columns: 4ch auto 4ch; grid-template-areas: 'prev page next'; align-items: center; gap: 16px; }
 .lb-prev { grid-area: prev; }
@@ -1189,7 +1201,9 @@ td.lb-date { color: var(--fg); }
   .ss-month { padding: 16px; }
   .ss-boards { grid-template-columns: max-content minmax(0, 1fr); }
   .lb-pin .av { display: none; }
-  .lb-top { font-size: 12px; }
+  /* tighter, so a short handle stays whole beside its badge and top n% */
+  .lb-who { gap: 6px; }
+  .lb-top { margin-left: 0; font-size: 12px; }
   .lb-table { font-size: 13px; }
   .lb-table th, .lb-table td { padding: 0 6px; }
   .lb-table th { padding-bottom: 8px; }

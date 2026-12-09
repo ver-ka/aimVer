@@ -84,9 +84,10 @@ export async function noSentences(
   }
   expect(found.titles, 'no [title] or <title> in the view').toBe(0);
   // a colour swatch is named by its hex; a score link by its number and board (`4.48 flicks 15 s`,
-  // `81.9% tracking 30 s`): a full stop only inside a number
+  // `81.9% tracking 30 s`): a full stop only inside a number; a badge by its name (`#1`, `10,000 runs`):
+  // `#` only before a digit, a comma only between digits
   for (const label of found.labels) {
-    expect(label).toMatch(/^((?:[A-Za-z0-9 %'/-]|(?<=\d)\.(?=\d)){1,32}|#[0-9a-f]{6})$/);
+    expect(label).toMatch(/^((?:[A-Za-z0-9 %'/-]|(?<=\d)[.,](?=\d)|#(?=\d)){1,32}|#[0-9a-f]{6})$/);
     expect(labelCaseOk(label, extra), label).toBe(true);
   }
   if (opts.hints) {

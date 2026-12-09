@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
@@ -18,8 +19,18 @@ vi.mock('next/link', async () => {
 
 const { BoardTable } = await import('./BoardTable');
 
-function row(rank: number): BoardRow {
-  return { rank, userId: `u${rank}`, handle: `p${rank}`, avatarUrl: null, country: null, runId: `r${rank}`, score: 1000 - rank, accuracy: 0.9, cm360: 34, at: '2026-12-01T10:00:00.000Z', hasLog: true, badge: null };
+function row(rank: number, badge: BoardRow['badge'] = null): BoardRow {
+  return { rank, userId: `u${rank}`, handle: `p${rank}`, avatarUrl: null, country: null, runId: `r${rank}`, score: 1000 - rank, accuracy: 0.9, cm360: 34, at: '2026-12-01T10:00:00.000Z', hasLog: true, badge };
+}
+
+function table(rs: BoardRow[], own: { row: BoardRow; total: number } | null = null): HTMLElement {
+  const rows: RowsRead = { key: 'k', board: { drill: 'gridshot', durationMs: 30000 }, period: 'all', page: 1, res: { ok: true, data: { rows: rs, total: 200 } } };
+  const html = renderToStaticMarkup(
+    createElement(BoardTable, { rows, rowsKey: 'k', own: own === null ? null : { ok: true, data: own }, ownId: own?.row.userId ?? null, onRetry: () => {}, onRetryOwn: () => {} }),
+  );
+  const el = document.createElement('div');
+  el.innerHTML = html;
+  return el;
 }
 
 describe('the board table', () => {
@@ -29,5 +40,24 @@ describe('the board table', () => {
     const rowLinks = links.filter((l) => l.href.startsWith('/u/') || l.href.startsWith('/run/'));
     expect(rowLinks.map((l) => l.href)).toEqual(['/u/p1', '/run/u1/r1', '/u/p2', '/run/u2/r2']);
     for (const l of rowLinks) expect(l.prefetch).toBe(false);
+  });
+
+  it('a row with a badge has one lb-badge named for it; null has none', () => {
+    const el = table([row(1, 'first'), row(2, null), row(3, 'all-rounder')], { row: row(150, 'streak-7'), total: 200 });
+    const trs = [...el.querySelectorAll('tr[data-testid=lb-row], tr[data-testid=lb-pinned]')];
+    expect(trs.map((tr) => tr.querySelectorAll('[data-testid=lb-badge]').length)).toEqual([1, 0, 1, 1]);
+    const badges = [...el.querySelectorAll('[data-testid=lb-badge]')];
+    expect(badges.map((b) => [b.getAttribute('data-badge'), b.getAttribute('aria-label'), b.getAttribute('data-tip'), b.getAttribute('role'), b.getAttribute('tabindex')])).toEqual([
+      ['first', '#1', '#1', 'img', '0'],
+      ['all-rounder', 'all-rounder', 'all-rounder', 'img', '0'],
+      ['streak-7', '7-day streak', '7-day streak', 'img', '0'],
+    ]);
+    // beside the handle, after it, in the handle's line; one small glyph in the badge's colour
+    for (const b of badges) {
+      expect(b.parentElement!.className).toBe('lb-who');
+      expect(b.previousElementSibling!.className).toBe('lb-handle');
+      expect(b.querySelectorAll('.bdg.bdg-small')).toHaveLength(1);
+      expect(b.querySelectorAll('svg')).toHaveLength(1);
+    }
   });
 });

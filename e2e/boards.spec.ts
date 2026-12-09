@@ -1,7 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
+import { badgeDef, shownBadge, type BadgeId } from '../src/account/badges';
 import { BOARDS, BOARD_LENGTHS, boardSegments, topLabel, type Board } from '../src/account/boards';
+import { liveIds } from '../src/account/fake/badges';
 import { FIXTURE_NOW, fixtureState } from '../src/account/fake/fixtures';
 import { counted, ranked, seasonStandings, type FakeRun, type FakeState } from '../src/account/fake/state';
 import { periodStart, utcDay, type Period } from '../src/account/periods';
@@ -632,6 +634,145 @@ test.describe('boards', () => {
     await page.evaluate(() => window.__aimverFake!.set({ failing: [] }));
     await failed.getByRole('button', { name: 'retry', exact: true }).click();
     await expect(page.getByTestId('lb-pinned').getByTestId('lb-rank')).toHaveText('#105');
+  });
+
+  test('rows show one badge beside the handle: the pick or the rarest', async ({ page }) => {
+    const state = fixtureState(FIXTURE_NOW);
+    const demo = state.profiles.find((p) => p.handle === 'demo')!;
+    // demo picks a badge that is not their rarest, so the row proves the pick, not auto
+    expect(liveIds(state, demo.id)).toContain('all-rounder');
+    expect(shownBadge(null, liveIds(state, demo.id))).not.toBe('all-rounder');
+    demo.badgeChoice = 'all-rounder';
+    const all = standings(state, grid30);
+    const own = all[104];
+    // every fixture player holds one (beta tester): #20 is stripped of theirs, for a row without
+    state.badges = state.badges!.filter((b) => b.userId !== all[19].userId);
+    await useFake(page, asPlayer(state, handleOf(state, own.userId)));
+    await open(page, '/leaderboards/gridshot/30');
+    await expect(rows(page)).toHaveCount(100);
+
+    const want = (userId: string): BadgeId | null => {
+      const p = state.profiles.find((x) => x.id === userId)!;
+      return shownBadge(p.badgeChoice ?? null, liveIds(state, userId));
+    };
+    const expected = all.slice(0, 100).map((r) => want(r.userId));
+    // the page has rows with a badge and rows without, and more than one kind of badge
+    expect(expected.some((b) => b === null)).toBe(true);
+    expect(new Set(expected.filter((b) => b !== null)).size).toBeGreaterThan(1);
+    const shown = await rows(page).evaluateAll((trs) =>
+      trs.map((tr) => {
+        const bs = [...tr.querySelectorAll('[data-testid=lb-badge]')];
+        return { n: bs.length, id: bs[0]?.getAttribute('data-badge') ?? null, afterHandle: bs[0] === undefined || bs[0].previousElementSibling?.classList.contains('lb-handle') === true };
+      }),
+    );
+    expect(shown.map((x) => x.id)).toEqual(expected);
+    for (const x of shown) {
+      expect(x.n).toBeLessThanOrEqual(1);
+      expect(x.afterHandle).toBe(true);
+    }
+    // demo's row shows the pick
+    const demoRow = rows(page).filter({ has: page.getByRole('link', { name: 'demo', exact: true }) });
+    await expect(demoRow.getByTestId('lb-badge')).toHaveAttribute('data-badge', 'all-rounder');
+    // the pinned own row shows its badge too
+    const ownBadge = want(own.userId);
+    expect(ownBadge).not.toBeNull();
+    await expect(page.getByTestId('lb-pinned').getByTestId('lb-badge')).toHaveAttribute('data-badge', ownBadge!);
+    await expect(page.getByTestId('lb-pinned').getByTestId('lb-badge')).toHaveCount(1);
+  });
+
+  test("the badge's name is its tooltip and accessible name", async ({ page }) => {
+    const state = fixtureState(FIXTURE_NOW);
+    const top = standings(state, grid30)[0];
+    const id = shownBadge(state.profiles.find((p) => p.id === top.userId)!.badgeChoice ?? null, liveIds(state, top.userId))!;
+    const name = badgeDef(id).name;
+    await useFake(page, state);
+    await open(page, '/leaderboards/gridshot/30');
+    const badge = rows(page).first().getByTestId('lb-badge');
+    await expect(badge).toHaveAttribute('data-badge', id);
+    await expect(rows(page).first().getByRole('img', { name, exact: true })).toHaveAttribute('data-tip', name);
+    // the glyph inside is decorative: the holder alone is named
+    await expect(badge.locator('.bdg')).toHaveAttribute('aria-hidden', 'true');
+    const tip = () => badge.evaluate((e) => ({ text: getComputedStyle(e, '::after').content, opacity: getComputedStyle(e, '::after').opacity }));
+    expect((await tip()).opacity).toBe('0');
+    await badge.hover();
+    await expect.poll(async () => (await tip()).opacity).toBe('1');
+    expect((await tip()).text).toBe(JSON.stringify(name));
+    // and from the keyboard
+    await page.mouse.move(0, 0);
+    await expect.poll(async () => (await tip()).opacity).toBe('0');
+    await rows(page).first().locator('.lb-handle').focus();
+    await page.keyboard.press('Tab');
+    await expect(badge).toBeFocused();
+    await expect.poll(async () => (await tip()).opacity).toBe('1');
+  });
+
+  test('no extra board reads: the badge comes with the rows (guard)', async ({ page }) => {
+    const state = fixtureState(FIXTURE_NOW);
+    const own = standings(state, grid30)[104];
+    await useFake(page, { ...asPlayer(state, handleOf(state, own.userId)), reads: {} });
+    await open(page, '/leaderboards/gridshot/30');
+    await expect(rows(page)).toHaveCount(100);
+    await expect(page.getByTestId('lb-pinned').getByTestId('lb-badge')).toHaveCount(1);
+    // Counted from a view opened in the page (a first load's effects run twice in development).
+    await page.evaluate(() => window.__aimverFake!.set({ reads: {} }));
+    const periods = boards(page).getByRole('group', { name: 'period', exact: true });
+    await periods.getByRole('link', { name: 'this week', exact: true }).click();
+    await expect(page).toHaveURL(/period=week$/);
+    await expect(rows(page).first().getByTestId('lb-badge')).toBeVisible();
+    // one read of the page and one of the own row, as before
+    await expect.poll(async () => (await fakeState(page)).reads).toEqual({ board: 1, boardRank: 1 });
+    await page.waitForTimeout(500);
+    expect((await fakeState(page)).reads).toEqual({ board: 1, boardRank: 1 });
+  });
+
+  test('390 px with a 16-character handle: no sideways scroll, the badge is whole inside the cell', async ({ page }) => {
+    const state = fixtureState(FIXTURE_NOW);
+    const all = standings(state, grid30);
+    const top = state.profiles.find((p) => p.id === all[0].userId)!;
+    top.handle = 'longest_handle16';
+    expect(top.handle).toHaveLength(16);
+    const ownP = state.profiles.find((p) => p.id === all[104].userId)!;
+    ownP.handle = 'pinned_handle_16';
+    for (const p of [top, ownP]) expect(shownBadge(p.badgeChoice ?? null, liveIds(state, p.id))).not.toBeNull();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await useFake(page, asPlayer(state, ownP.handle));
+    await open(page, '/leaderboards/gridshot/30');
+    await expect(rows(page)).toHaveCount(100);
+    for (const tr of [rows(page).first(), page.getByTestId('lb-pinned')]) {
+      const box = await tr.evaluate((row) => {
+        const r = (e: Element) => e.getBoundingClientRect();
+        const cell = r(row.querySelector('td.lb-player')!);
+        const badge = r(row.querySelector('[data-testid=lb-badge]')!);
+        const glyph = r(row.querySelector('[data-testid=lb-badge] svg')!);
+        const handle = r(row.querySelector('.lb-handle')!);
+        return { cell: { l: cell.left, r: cell.right, t: cell.top, b: cell.bottom }, badge: { l: badge.left, r: badge.right, t: badge.top, b: badge.bottom }, glyph: { w: glyph.width, h: glyph.height }, mid: { badge: (badge.top + badge.bottom) / 2, handle: (handle.top + handle.bottom) / 2 } };
+      });
+      expect(box.glyph).toEqual({ w: 16, h: 16 });
+      expect(box.badge.l).toBeGreaterThanOrEqual(box.cell.l);
+      expect(box.badge.r).toBeLessThanOrEqual(box.cell.r);
+      expect(box.badge.t).toBeGreaterThanOrEqual(box.cell.t);
+      expect(box.badge.b).toBeLessThanOrEqual(box.cell.b);
+      // on the handle's line, centred on it
+      expect(Math.abs(box.mid.badge - box.mid.handle)).toBeLessThanOrEqual(1.5);
+    }
+    const sideways = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(await sideways()).toBe(0);
+    // its tip open still widens nothing
+    await rows(page).first().getByTestId('lb-badge').hover();
+    await expect.poll(() => rows(page).first().getByTestId('lb-badge').evaluate((e) => getComputedStyle(e, '::after').opacity)).toBe('1');
+    expect(await sideways()).toBe(0);
+  });
+
+  test('390 px: a short handle stays whole beside its badge and its top n%', async ({ page }) => {
+    const state = fixtureState(FIXTURE_NOW);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await useFake(page, asPlayer(state, 'demo'));
+    await open(page, '/leaderboards/gridshot/30');
+    const me = page.locator('[data-testid="lb-row"].lb-me');
+    await expect(me.getByTestId('lb-badge')).toBeVisible();
+    await expect(me.locator('.lb-top')).toBeVisible();
+    // not cut to `d…`
+    expect(await me.locator('.lb-handle').evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
   });
 
   test('labels only, and no sideways scroll on a phone', async ({ page }) => {
