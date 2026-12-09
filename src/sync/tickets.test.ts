@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Ticket } from '../account/backend';
 import { TICKET_FRESH_MS, TICKET_TTL_MS } from '../account/ticket';
-import { addTickets, clearTickets, poolNeeds, takeTicket } from './tickets';
+import { addTickets, clearTickets, dailyPoolNeeds, poolNeeds, takeDailyTicket, takeTicket } from './tickets';
 
 const KEY = 'aimver.tickets.v1';
 const ME = '00000000-0000-4000-8000-000000000001';
@@ -160,5 +160,84 @@ describe('ticket pool', () => {
     clearTickets();
     expect(poolNeeds(ME, BOARD, NOW)).toBe(3);
     expect(takeTicket(ME, BOARD, NOW)).toBeNull();
+  });
+});
+
+describe('the daily pool, apart from the boards\'', () => {
+  /** Daily 9 is 2026-12-09; its tickets are issued that day on the server's clock. */
+  const DAY = 9;
+  const MIDNIGHT = Date.UTC(2026, 11, 10);
+  const ON_DAY = MIDNIGHT - 12 * HOUR;
+  const daily = (over: Partial<Ticket> = {}) => ticket({ daily: DAY, iat: ON_DAY, ...over });
+
+  it('a daily ticket never serves a board run', () => {
+    addTickets([daily()], NOW);
+    expect(takeTicket(ME, BOARD, NOW)).toBeNull();
+    expect(poolNeeds(ME, BOARD, NOW)).toBe(3);
+    expect(stored().tickets).toHaveLength(1);
+  });
+
+  it('a board ticket never serves the daily', () => {
+    addTickets([ticket({ iat: ON_DAY })], NOW);
+    expect(takeDailyTicket(ME, DAY, NOW)).toBeNull();
+    expect(dailyPoolNeeds(ME, DAY, NOW)).toBe(3);
+    expect(stored().tickets).toHaveLength(1);
+  });
+
+  it('takes the oldest of that day, leaving a tombstone', () => {
+    const [older, newer] = [daily(), daily({ drill: 'flicks' })];
+    addTickets([older], NOW - 2000);
+    addTickets([newer], NOW - 1000);
+    expect(takeDailyTicket(ME, DAY, NOW)).toEqual(older);
+    expect(stored().taken).toEqual([{ id: older.id, at: NOW }]);
+    addTickets([older], NOW);
+    expect(takeDailyTicket(ME, DAY, NOW)).toEqual(newer);
+    expect(takeDailyTicket(ME, DAY, NOW)).toBeNull();
+  });
+
+  it("yesterday's daily tickets are not taken today", () => {
+    const yesterday = daily({ daily: DAY - 1, iat: ON_DAY - 24 * HOUR });
+    addTickets([yesterday], NOW);
+    expect(takeDailyTicket(ME, DAY, NOW)).toBeNull();
+    expect(dailyPoolNeeds(ME, DAY, NOW)).toBe(3);
+    // It still serves its own day, while that day lasts.
+    expect(takeDailyTicket(ME, DAY - 1, NOW)).toEqual(yesterday);
+  });
+
+  it('dailyPoolNeeds counts that day only', () => {
+    addTickets([daily(), daily(), daily({ daily: DAY + 1, iat: ON_DAY + 24 * HOUR }), ticket()], NOW);
+    expect(dailyPoolNeeds(ME, DAY, NOW)).toBe(1);
+    expect(dailyPoolNeeds(ME, DAY + 1, NOW)).toBe(2);
+    expect(poolNeeds(ME, BOARD, NOW)).toBe(2);
+    addTickets([daily({ uid: YOU })], NOW);
+    expect(dailyPoolNeeds(ME, DAY, NOW)).toBe(1);
+  });
+
+  it('daily tickets age out with the same freshness rule', () => {
+    const t = daily({ iat: MIDNIGHT - 2 * TICKET_FRESH_MS });
+    addTickets([t], NOW);
+    expect(dailyPoolNeeds(ME, DAY, NOW + TICKET_FRESH_MS)).toBe(2);
+    expect(dailyPoolNeeds(ME, DAY, NOW + TICKET_FRESH_MS + 1)).toBe(3);
+    expect(stored().tickets).toEqual([]);
+  });
+
+  it("a pooled daily ticket is taken only on its own day by the server's clock: 23:59:50 yes, 00:00:05 no, whatever the device's clock", () => {
+    // Issued at 23:59:30 server time; the device reads 5 hours off the server, either way.
+    for (const skew of [0, 5 * HOUR, -5 * HOUR]) {
+      const t = daily({ iat: MIDNIGHT - 30_000 });
+      const arrived = MIDNIGHT - 30_000 + skew;
+      addTickets([t], arrived);
+      expect(dailyPoolNeeds(ME, DAY, arrived + 20_000)).toBe(2);
+      expect(dailyPoolNeeds(ME, DAY, arrived + 35_000)).toBe(3);
+      expect(takeDailyTicket(ME, DAY, arrived + 35_000)).toBeNull();
+      expect(takeDailyTicket(ME, DAY, arrived + 20_000)).toEqual(t);
+    }
+  });
+
+  it('every ticket of one mint shares its issue time, and leaves the day together', () => {
+    const mint = [daily({ iat: MIDNIGHT - 10_000 }), daily({ iat: MIDNIGHT - 10_000 }), daily({ iat: MIDNIGHT - 10_000 })];
+    addTickets(mint, NOW);
+    expect(dailyPoolNeeds(ME, DAY, NOW + 9_999)).toBe(0);
+    expect(dailyPoolNeeds(ME, DAY, NOW + 10_000)).toBe(3);
   });
 });

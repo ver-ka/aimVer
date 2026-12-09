@@ -2,6 +2,8 @@
 // in the background. A start that finds its board's pool empty may wait, up to TICKET_WAIT_MS, for the
 // board's top-up rather than play unranked without a word (the owner's report of 2026-12-06); on a
 // cold load the same wait covers reading the account first. A start whose ticket is pooled waits on nothing.
+// The daily has its own pool and top-up (startDailyTicket), under the same rules; its tickets never
+// serve a board, nor a board's the daily.
 
 import type { Backend, Ticket } from '../account/backend';
 import type { Board } from '../account/boards';
@@ -11,7 +13,7 @@ import { runLengthMs } from '../game/setup';
 import { DRILL_IDS, type DrillId } from '../sim';
 import { loadSettings } from '../store';
 import { isRunActive } from './hooks';
-import { addTickets, poolNeeds, takeTicket } from './tickets';
+import { addTickets, dailyPoolNeeds, poolNeeds, takeDailyTicket, takeTicket } from './tickets';
 
 /** After a refill fails (offline, or the server's mint limits: too fast), that board is not asked again for this long. */
 export const TOP_UP_PAUSE_MS = 300_000;
@@ -22,7 +24,7 @@ export const LAST_DRILL_KEY = 'aimver.lastDrill.v1';
 
 /** The backend once loaded (undefined until then), so ticketFor can answer synchronously (preflight N10). */
 let backend: Backend | null | undefined;
-/** Each board's top-up in flight. */
+/** Each board's (and each daily's, `daily:<day>`) top-up in flight. */
 const refilling = new Map<string, Promise<void>>();
 const pausedUntil = new Map<string, number>();
 
@@ -88,11 +90,11 @@ export function startTicket(board: Board | null, e2e: boolean): Ticket | null | 
   // No backend at all; or e2e on a known backend that is not the fake. Before the backend is known,
   // e2e waits: the top-up loads it, and ticketFor then asks it again.
   if (backend === null || (e2e && backend !== undefined && backend.kind !== 'fake')) return null;
-  return readyWithin(board, TICKET_WAIT_MS);
+  return readyWithin(() => topUp(board, true), TICKET_WAIT_MS);
 }
 
-/** Settles once the board's top-up has answered, the account read first if it is still loading, or after `ms`, whichever is sooner. */
-function readyWithin(board: Board, ms: number): Promise<void> {
+/** Settles once `up` (a top-up) has answered, the account read first if it is still loading, or after `ms`, whichever is sooner. */
+function readyWithin(up: () => Promise<void>, ms: number): Promise<void> {
   return new Promise<void>((resolve) => {
     let off = () => {};
     let asked = false;
@@ -106,7 +108,7 @@ function readyWithin(board: Board, ms: number): Promise<void> {
       if (asked) return;
       asked = true;
       off();
-      void topUp(board, true)
+      void up()
         .catch(() => undefined)
         .then(done);
     };
@@ -155,15 +157,19 @@ export function topUpCurrent(): void {
 
 /** The board's top-up: the one in flight, else a new one; settled at once while the board is paused or nobody is signed in with a handle. */
 function topUp(board: Board, remember: boolean): Promise<void> {
-  const key = keyOf(board);
+  return refill(keyOf(board), (key) => fill(board, key, remember));
+}
+
+/** The top-up under `key`: the one in flight, else `run`'s; settled at once while `key` is paused or nobody is signed in with a handle. */
+function refill(key: string, run: (key: string) => Promise<void>): Promise<void> {
   const inFlight = refilling.get(key);
   if (inFlight) return inFlight;
   if (Date.now() < (pausedUntil.get(key) ?? 0)) return Promise.resolve();
   // Signed out (or no handle): nothing to ask for, and the backend is not loaded for it.
   if (playerId() === null) return Promise.resolve();
-  const refill = fill(board, key, remember).finally(() => refilling.delete(key));
-  refilling.set(key, refill);
-  return refill;
+  const p = run(key).finally(() => refilling.delete(key));
+  refilling.set(key, p);
+  return p;
 }
 
 async function fill(board: Board, key: string, remember: boolean): Promise<void> {
@@ -181,6 +187,59 @@ async function fill(board: Board, key: string, remember: boolean): Promise<void>
   if (count === 0) return;
   const res = await backend.tickets(board, count);
   // Signed out, or another player, while it was asked: the pool keeps only the player's own anyway.
+  if (res.ok) addTickets(res.data.filter((t) => t.uid === uid));
+  else pausedUntil.set(key, Date.now() + TOP_UP_PAUSE_MS);
+}
+
+// The daily's side: the same rules as a board's, over the pool's tickets of daily `day` (takeDailyTicket).
+
+/** As ticketFor, for daily `day`: a pooled ticket of that day still on its own day, or null. */
+export function dailyTicketFor(day: number, e2e: boolean): Ticket | null {
+  const uid = playerId();
+  if (uid === null) return null;
+  if (e2e && backendNow()?.kind !== 'fake') return null;
+  return takeDailyTicket(uid, day, Date.now());
+}
+
+/**
+ * As startTicket, for daily `day`: a pooled ticket synchronously; null synchronously when the run
+ * cannot rank, or with `e2e` on a backend known not to be the fake; else a promise that settles once
+ * the daily's top-up has answered, or at TICKET_WAIT_MS at the latest, after which the start takes
+ * its own (dailyTicketFor). None by then: the run plays unranked.
+ */
+export function startDailyTicket(day: number, e2e: boolean): Ticket | null | Promise<void> {
+  if (playerId() === null && !maybeIn()) return null;
+  const pooled = dailyTicketFor(day, e2e);
+  if (pooled !== null) return pooled;
+  if (backend === null || (e2e && backend !== undefined && backend.kind !== 'fake')) return null;
+  return readyWithin(() => dailyUp(day), TICKET_WAIT_MS);
+}
+
+/** In the background; asks for dailyPoolNeeds tickets of daily `day`. One request at a time; paused under `daily:<day>` after a refusal. */
+export function topUpDaily(day: number): void {
+  void dailyUp(day).catch(() => undefined);
+}
+
+/** As keepTopped, for daily `day`. Returns the unsubscribe. */
+export function keepDailyTopped(day: number): () => void {
+  topUpDaily(day);
+  return onAccount((a) => {
+    if (a.state === 'in' && !isRunActive()) topUpDaily(day);
+  });
+}
+
+function dailyUp(day: number): Promise<void> {
+  return refill(`daily:${day}`, (key) => dailyFill(day, key));
+}
+
+async function dailyFill(day: number, key: string): Promise<void> {
+  backend = await loadBackend();
+  const uid = playerId();
+  if (backend === null || uid === null) return;
+  const count = dailyPoolNeeds(uid, day, Date.now());
+  if (count === 0) return;
+  // The server mints today's tickets; any whose daily is not `day` (midnight passed) are pooled for their own day.
+  const res = await backend.dailyTickets(count);
   if (res.ok) addTickets(res.data.filter((t) => t.uid === uid));
   else pausedUntil.set(key, Date.now() + TOP_UP_PAUSE_MS);
 }

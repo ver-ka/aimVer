@@ -12,7 +12,7 @@ const IAT = Date.now();
 const IN: Account = { state: 'in', user: USER, profile: {} as never };
 
 let account: Account;
-let backend: Pick<Backend, 'kind' | 'tickets'> | null;
+let backend: Pick<Backend, 'kind' | 'tickets' | 'dailyTickets'> | null;
 let minted: number;
 /** sessionMaybeHeld's answer. */
 let held: boolean;
@@ -37,10 +37,21 @@ function ticket(n: number): Ticket {
   return { id: `8c1f2a3b-4d5e-4f60-8a7b-${String(n).padStart(12, '0')}`, uid: ME, drill: 'gridshot', durationMs: 30000, seed: 100 + n, iat: IAT, sig: 'x'.repeat(43) };
 }
 
-function backendOf(kind: Backend['kind']): Pick<Backend, 'kind' | 'tickets'> {
+/** Daily 9's noon, 2026-12-09 12:00 UTC: its tickets' issue time, and the clock of the daily's tests. */
+const NOON = Date.UTC(2026, 11, 9, 12);
+const DAY = 9;
+
+function dailyTicket(n: number, day = DAY): Ticket {
+  return { ...ticket(n), iat: NOON + (day - DAY) * 86_400_000, daily: day };
+}
+
+let dailyAsked: number;
+
+function backendOf(kind: Backend['kind']): Pick<Backend, 'kind' | 'tickets' | 'dailyTickets'> {
   return {
     kind,
     tickets: async (_board, count) => ({ ok: true, data: Array.from({ length: count }, () => ticket(++minted)) }),
+    dailyTickets: async (count) => (dailyAsked++, { ok: true, data: Array.from({ length: count }, () => dailyTicket(++minted)) }),
   };
 }
 
@@ -54,6 +65,7 @@ const settle = () => new Promise((r) => setTimeout(r, 0));
 
 beforeEach(() => {
   minted = 0;
+  dailyAsked = 0;
   account = IN;
   held = true;
   accountListeners.clear();
@@ -113,7 +125,7 @@ describe('ticketFor', () => {
 
   it('a refused top-up is not asked again at once', async () => {
     let asked = 0;
-    backend = { kind: 'fake', tickets: async () => (asked++, { ok: false, error: 'failed' }) };
+    backend = { kind: 'fake', dailyTickets: () => new Promise(() => {}), tickets: async () => (asked++, { ok: false, error: 'failed' }) };
     const { topUpTickets } = await fresh();
     topUpTickets(BOARD);
     await settle();
@@ -151,6 +163,7 @@ describe('startTicket', () => {
     const n = { asked: 0 };
     backend = {
       kind: 'fake',
+      dailyTickets: () => new Promise(() => {}),
       tickets: (_board, count) => {
         n.asked++;
         if (ms === null) return new Promise(() => {});
@@ -322,7 +335,7 @@ describe('startTicket', () => {
   it('a top-up that brings none ends the wait when it answers, and a paused board waits for nothing', async () => {
     vi.useFakeTimers();
     let asked = 0;
-    backend = { kind: 'fake', tickets: () => (asked++, new Promise((r) => setTimeout(() => r({ ok: false, error: 'failed' }), 100))) };
+    backend = { kind: 'fake', dailyTickets: () => new Promise(() => {}), tickets: () => (asked++, new Promise((r) => setTimeout(() => r({ ok: false, error: 'failed' }), 100))) };
     const play = await fresh();
     const w = start(play);
     await vi.advanceTimersByTimeAsync(100);
@@ -380,7 +393,7 @@ describe('keepTopped', () => {
     try {
       account = { state: 'loading' };
       let asked = 0;
-      backend = { kind: 'fake', tickets: async (_board, count) => (asked++, { ok: true, data: Array.from({ length: count }, () => ticket(++minted)) }) };
+      backend = { kind: 'fake', dailyTickets: () => new Promise(() => {}), tickets: async (_board, count) => (asked++, { ok: true, data: Array.from({ length: count }, () => ticket(++minted)) }) };
       const play = await fresh();
       const hooks = await import('./hooks');
       const off = play.keepTopped(BOARD);
@@ -405,5 +418,147 @@ describe('keepTopped', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('startDailyTicket', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ now: NOON });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('startDailyTicket takes a pooled ticket synchronously', async () => {
+    const play = await fresh();
+    play.topUpDaily(DAY);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(dailyAsked).toBe(1);
+    expect(minted).toBe(3);
+    expect(play.startDailyTicket(DAY, false)).toEqual(dailyTicket(1));
+    expect(vi.getTimerCount()).toBe(0);
+    expect(play.dailyTicketFor(DAY, true)).toEqual(dailyTicket(2));
+    // The daily's tickets never serve a board, nor a board's the daily.
+    expect(play.ticketFor(BOARD, false)).toBeNull();
+    play.topUpTickets(BOARD);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(play.dailyTicketFor(DAY, false)).toEqual(dailyTicket(3));
+    expect(play.dailyTicketFor(DAY, false)).toBeNull();
+    expect(play.ticketFor(BOARD, false)).toEqual(ticket(4));
+  });
+
+  it('it waits for the top-up when the pool is empty, at most TICKET_WAIT_MS', async () => {
+    let answer: ((n: number) => void) | null = null;
+    backend = {
+      kind: 'fake',
+      tickets: () => new Promise(() => {}),
+      dailyTickets: (count) => (dailyAsked++, new Promise((r) => (answer = () => r({ ok: true, data: Array.from({ length: count }, () => dailyTicket(++minted)) })))),
+    };
+    let play = await fresh();
+    let got = play.startDailyTicket(DAY, false);
+    expect(got).toBeInstanceOf(Promise);
+    let settled = false;
+    void (got as Promise<void>).then(() => void (settled = true));
+    await vi.advanceTimersByTimeAsync(300);
+    expect(settled).toBe(false);
+    answer!(0);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled).toBe(true);
+    expect(play.dailyTicketFor(DAY, false)).toEqual(dailyTicket(1));
+
+    // Never answered: the wait ends at TICKET_WAIT_MS, and the run plays unranked.
+    backend = { kind: 'fake', tickets: () => new Promise(() => {}), dailyTickets: () => (dailyAsked++, new Promise(() => {})) };
+    localStorage.removeItem('aimver.tickets.v1');
+    play = await fresh();
+    got = play.startDailyTicket(DAY, false);
+    settled = false;
+    void (got as Promise<void>).then(() => void (settled = true));
+    await vi.advanceTimersByTimeAsync(TICKET_WAIT_MS - 1);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(settled).toBe(true);
+    expect(play.dailyTicketFor(DAY, false)).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('signed out answers null synchronously', async () => {
+    const play = await fresh();
+    account = { state: 'out' };
+    expect(play.startDailyTicket(DAY, false)).toBeNull();
+    account = { state: 'claim', user: USER };
+    expect(play.startDailyTicket(DAY, false)).toBeNull();
+    account = { state: 'loading' };
+    held = false;
+    expect(play.startDailyTicket(DAY, false)).toBeNull();
+    expect(dailyAsked).toBe(0);
+  });
+
+  it("minted tickets of another day are pooled for their own day; a start at 00:00:05 never takes yesterday's", async () => {
+    backend = { ...backendOf('fake'), dailyTickets: async (count) => (dailyAsked++, { ok: true, data: Array.from({ length: count }, () => dailyTicket(++minted, DAY + 1)) }) };
+    const play = await fresh();
+    play.topUpDaily(DAY);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(play.dailyTicketFor(DAY, false)).toBeNull();
+    expect(play.dailyTicketFor(DAY + 1, false)).toEqual(dailyTicket(1, DAY + 1));
+
+    // Yesterday's pooled tickets: past midnight, the start waits for today's and takes none of them.
+    localStorage.removeItem('aimver.tickets.v1');
+    // Minted by a server on the device's clock, at 23:59:50 of daily 9.
+    backend = { ...backendOf('fake'), dailyTickets: async (count) => (dailyAsked++, { ok: true, data: Array.from({ length: count }, () => ({ ...dailyTicket(++minted), iat: Date.now() })) }) };
+    const again = await fresh();
+    vi.setSystemTime(Date.UTC(2026, 11, 9, 23, 59, 50));
+    again.topUpDaily(DAY);
+    await vi.advanceTimersByTimeAsync(0);
+    vi.setSystemTime(Date.UTC(2026, 11, 9, 23, 59, 55));
+    expect(again.dailyTicketFor(DAY, false)).toMatchObject({ daily: DAY });
+    vi.setSystemTime(Date.UTC(2026, 11, 10, 0, 0, 5));
+    expect(again.dailyTicketFor(DAY, false)).toBeNull();
+    expect(again.dailyTicketFor(DAY + 1, false)).toBeNull();
+  });
+
+  it('a refused top-up pauses the daily under its own key, not the boards', async () => {
+    backend = { ...backendOf('fake'), dailyTickets: async () => (dailyAsked++, { ok: false, error: 'failed' }) };
+    const play = await fresh();
+    play.topUpDaily(DAY);
+    await vi.advanceTimersByTimeAsync(0);
+    play.topUpDaily(DAY);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(dailyAsked).toBe(1);
+    play.topUpTickets(BOARD);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(minted).toBe(3);
+  });
+
+  it('null with e2e and a Supabase-kind backend', async () => {
+    backend = backendOf('supabase');
+    const play = await fresh();
+    play.topUpDaily(DAY);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(play.dailyTicketFor(DAY, true)).toBeNull();
+    expect(play.startDailyTicket(DAY, true)).toBeNull();
+    expect(play.startDailyTicket(DAY, false)).toEqual(dailyTicket(1));
+  });
+
+  it('keepDailyTopped tops up now and when the account turns `in`, not during a run', async () => {
+    account = { state: 'loading' };
+    const play = await fresh();
+    const hooks = await import('./hooks');
+    const off = play.keepDailyTopped(DAY);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(dailyAsked).toBe(0);
+    turn(IN);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(dailyAsked).toBe(1);
+    play.dailyTicketFor(DAY, false);
+    hooks.setRunActive(true);
+    turn(IN);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(dailyAsked).toBe(1);
+    hooks.setRunActive(false);
+    turn(IN);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(dailyAsked).toBe(2);
+    off();
+    expect(accountListeners.size).toBe(0);
   });
 });
