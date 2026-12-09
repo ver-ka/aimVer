@@ -155,7 +155,7 @@ export interface FakeState {
   skewMs: number;
   /** Rows per pull page. */
   pageCap: number;
-  /** Public reads named here (`bests`, `activity`, `recent`, `series`, `board`, `boardRank`, `seasons`, `daily`, `dailyBoard`, `dailyMe`) answer `failed`: for browser tests of one section failing. */
+  /** Reads named here (`bests`, `activity`, `recent`, `series`, `board`, `boardRank`, `seasons`, `daily`, `dailyBoard`, `dailyMe`, `roomState`, `roomPeek`, `roomsPublic`) answer `failed`: for browser tests of one section failing. */
   failing: string[];
   /**
    * Calls named here (`ownProfile`, `board`, `daily`, `dailyBoard`, `dailyMe`) do not answer while named: for browser tests of a read that hangs
@@ -186,11 +186,11 @@ export interface FakeState {
   rooms?: FakeRoom[];
   /** Each create, join attempt and peek of a player (room_limits), `at` in ms; absent is none. */
   roomLimits?: { userId: string; kind: 'create' | 'join' | 'peek'; at: number }[];
-  /** Test only: while set, a room submission waits; once cleared it is judged by the clock then. */
+  /** Test only: while set, a room submission (roomSubmit) waits before it is sent; once cleared it is judged by the clock then. */
   roomSubmitsHeld?: boolean;
-  /** Test only: the fake room bus reports `status(false)` and delivers nothing. */
+  /** Test only: while set, every fake room bus (FakeRoomBus) reports `status(false)`, sends nothing and delivers nothing; cleared, it is up again at its next message or ping. */
   roomBusDown?: boolean;
-  /** Test only: user ids whose next room submission's summary score is raised by 100 before it is sent. */
+  /** Test only: user ids whose next room submission's summary score is raised by 100 before it is sent (each id taken out once used; a forfeit is not one). */
   roomForge?: string[];
 }
 

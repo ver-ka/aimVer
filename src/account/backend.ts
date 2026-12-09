@@ -3,6 +3,10 @@
 
 import type { DailyToday } from '../daily/def';
 import type { DailyStreak } from '../daily/streak';
+import type { RoomBus } from '../rooms/bus';
+import type { RoomStatus } from '../rooms/score';
+import type { RoomSettingsInput } from '../rooms/settings';
+import type { RoomAction, RoomActError, RoomPeek, RoomRead } from '../rooms/state';
 import type { DrillId } from '../sim';
 import type { RunSummary } from '../store';
 import type { BannerFile } from './bannerUpload';
@@ -127,6 +131,69 @@ export function submitResOf(status: number, body: unknown): Res<SubmitResult, Su
   if (REJECTED.includes(status)) return { ok: false, error: 'rejected' };
   return { ok: false, error: 'failed' };
 }
+// The rooms' answers. The routes (src/server/rooms.ts) answer JSON `{ error }` with a status; both
+// backends read them through these, so a code the app does not name is `failed`.
+
+/** A create's answer: the new room's code, or why not; `have_room` carries the code of the open room the player already hosts or is in. */
+export type RoomCreateRes = Res<{ code: string }, 'busy' | 'too_fast' | 'one_drill' | 'banned'> | { ok: false; error: 'have_room'; code: string };
+export type RoomJoinError = 'not_found' | 'full' | 'kicked' | 'locked' | 'too_fast' | 'banned';
+export type RoomSettingsError = 'one_drill' | 'not_host' | 'busy' | 'not_found' | 'banned';
+export type RoomStartError = 'not_host' | 'busy' | 'not_ready' | 'need_2' | 'over' | 'not_found' | 'banned';
+export type RoomSubmitError = 'not_roster' | 'closed' | 'no_round';
+/** A room run as it is submitted: the summary (labelled with the room, never a twist) and its gzipped log, or a forfeit. */
+export type RoomRun = { summary: RunSummary; logGz: Uint8Array } | 'forfeit';
+/** room_state's answer: `too_fast` past the peek limit (a stranger's read is a peek), `banned` for a player with no profile or banned. */
+export type RoomStateRes = Res<RoomRead, 'too_fast' | 'banned'>;
+
+const ROOM_CREATE_ERRORS = ['busy', 'too_fast', 'one_drill', 'banned'] as const;
+export const ROOM_JOIN_ERRORS: readonly RoomJoinError[] = ['not_found', 'full', 'kicked', 'locked', 'too_fast', 'banned'];
+export const ROOM_SETTINGS_ERRORS: readonly RoomSettingsError[] = ['one_drill', 'not_host', 'busy', 'not_found', 'banned'];
+export const ROOM_START_ERRORS: readonly RoomStartError[] = ['not_host', 'busy', 'not_ready', 'need_2', 'over', 'not_found', 'banned'];
+const ROOM_SUBMIT_ERRORS: readonly RoomSubmitError[] = ['not_roster', 'closed', 'no_round'];
+const ROOM_STATUSES: readonly RoomStatus[] = ['ok', 'void', 'dnf'];
+
+const fieldOf = (body: unknown, key: string): unknown => (typeof body === 'object' && body !== null && !Array.isArray(body) ? (body as Record<string, unknown>)[key] : undefined);
+
+/** A room route's answer: 2xx is `okOf(body)` (`failed` when it gives undefined: a body that does not read); otherwise the body's error when `allowed` names it, else `failed`. */
+export function roomResOf<T, E extends string>(status: number, body: unknown, allowed: readonly E[], okOf: (body: unknown) => T | undefined): Res<T, E> {
+  if (status >= 200 && status < 300) {
+    const v = okOf(body);
+    return v === undefined ? { ok: false, error: 'failed' } : { ok: true, data: v };
+  }
+  const e = fieldOf(body, 'error');
+  return typeof e === 'string' && (allowed as readonly string[]).includes(e) ? { ok: false, error: e as E } : { ok: false, error: 'failed' };
+}
+
+/** POST /api/rooms: 200 `{ code }`; 409 `have_room` with the open room's code; `busy` (429, or 503 when no free code was drawn), `too_fast`, `one_drill`, `banned`. */
+export function roomCreateResOf(status: number, body: unknown): RoomCreateRes {
+  const code = fieldOf(body, 'code');
+  if (status === 409 && fieldOf(body, 'error') === 'have_room' && typeof code === 'string') return { ok: false, error: 'have_room', code };
+  return roomResOf(status, body, ROOM_CREATE_ERRORS, () => (typeof code === 'string' ? { code } : undefined));
+}
+
+/**
+ * POST /api/rooms/<code>/submit: 200 `{ status }`, and 409 `{ error: 'done', status }` (the player's
+ * result stored before: a retry, or the dnf the close gave after the deadline) is the same answer, the
+ * stored status; `not_roster`, `closed`, `no_round`.
+ */
+export function roomSubmitResOf(status: number, body: unknown): Res<{ status: RoomStatus }, RoomSubmitError> {
+  const s = fieldOf(body, 'status');
+  const stored = (ROOM_STATUSES as readonly unknown[]).includes(s) ? (s as RoomStatus) : null;
+  if (status === 409 && fieldOf(body, 'error') === 'done') return stored === null ? { ok: false, error: 'failed' } : { ok: true, data: { status: stored } };
+  return roomResOf(status, body, ROOM_SUBMIT_ERRORS, () => (stored === null ? undefined : { status: stored }));
+}
+
+/**
+ * Whether a room page reads roomState again (on its poll or a nudge) after `res`; `was` is the last
+ * decision. Only a member (`in`) is read again: a signed-in stranger's read is a peek that counts
+ * against their ROOM_PEEKS_HOUR_MAX an hour, so a visitor who has not joined is read once, and again
+ * only after they act (join). `offline` and `failed` keep the last decision.
+ */
+export function roomStatePolls(res: RoomStateRes, was: boolean): boolean {
+  if (res.ok) return res.data.kind === 'in';
+  return res.error === 'offline' || res.error === 'failed' ? was : false;
+}
+
 /** A row the app cannot read, exported as the database holds it. */
 export type UnreadRow = Record<string, unknown>;
 /** Everything the account holds for the player, unreadable rows included. No email and no provider id. */
@@ -231,4 +298,31 @@ export interface Backend {
   exportAll(): Promise<Res<AccountExport>>;
   /** Deletes the account and everything it holds, then signs out. */
   deleteAccount(): Promise<Res<null>>;
+
+  // Rooms. Create, join, settings, start and submit go to the server's routes (Bearer the session);
+  // the rest are direct calls. Every one answers `failed` signed out.
+  /** POST /api/rooms; see roomCreateResOf. The player is the host and only member of a new room in the lobby. */
+  roomCreate(settings: RoomSettingsInput): Promise<RoomCreateRes>;
+  /** POST /api/rooms/<code>/join: the room's id (the bus topic's), or why not. */
+  roomJoin(code: string): Promise<Res<{ id: string }, RoomJoinError>>;
+  /** POST /api/rooms/<code>/settings: host only, in the lobby only (`busy` otherwise); `not_found` for no open room or a caller who is not in it. */
+  roomSettings(code: string, settings: RoomSettingsInput): Promise<Res<null, RoomSettingsError>>;
+  /** POST /api/rooms/<code>/start `{ force }`: the round's number and go time (epoch ms); `not_found` for no open room or a caller who is not in it. */
+  roomStart(code: string, force: boolean): Promise<Res<{ round: number; goAt: number }, RoomStartError>>;
+  /** POST /api/rooms/<code>/submit; see roomSubmitResOf. A forfeit is stored as dnf. */
+  roomSubmit(code: string, round: number, run: RoomRun): Promise<Res<{ status: RoomStatus }, RoomSubmitError>>;
+  /**
+   * room_state: the room for a member (marked seen); for a signed-in stranger it is a peek (`none` or
+   * `outside`) under the peek limit (`too_fast`), so do not poll it for one (roomStatePolls); a kicked
+   * or left player is `outside`. `banned` for no profile or banned.
+   */
+  roomState(code: string): Promise<RoomStateRes>;
+  /** room_peek: the public facts of the open room of `code`, or null. Signed in only, ROOM_PEEKS_HOUR_MAX an hour (`too_fast`). */
+  roomPeek(code: string): Promise<Res<RoomPeek | null, 'too_fast'>>;
+  /** rooms_public: open public rooms, not locked, not full, newest first. Public: no session needed. */
+  roomsPublic(): Promise<Res<RoomPeek[]>>;
+  /** A member call (room_seen, room_ready, …); `keepalive` for the leave sent as the page goes. */
+  roomAct(code: string, action: RoomAction, opts?: { keepalive?: boolean }): Promise<Res<null, RoomActError>>;
+  /** A new room bus (Realtime, or the fake's BroadcastChannel). */
+  roomBus(): RoomBus;
 }

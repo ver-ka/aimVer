@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HANDLE_COOLDOWN_MS } from '../handle';
-import { FAKE_STATE_KEY } from '../client';
+import { FAKE_STATE_KEY, FAKE_TAB_SESSION_KEY } from '../client';
 import { backendContract } from '../contract';
-import { submitResOf, type Backend, type Res, type Ticket } from '../backend';
+import { roomCreateResOf, roomStatePolls, roomSubmitResOf, submitResOf, type Backend, type Res, type Ticket } from '../backend';
 import { gzip } from '../gzip';
 import { encodesTo, humanRun, jpegOf, pngOf, runCfg, summaryFor, webpOf } from '../testing';
 import { MAX_SUBMIT_BYTES, encodeLog } from '../wire';
@@ -15,7 +15,12 @@ import { handleTickets } from '../../server/tickets';
 import { isStorageAvatar } from '../avatarUpload';
 import { DOCS_BYTES_MAX, DOCS_MAX, DOC_BYTES_MAX, MINTS_BOARD_HOUR_MAX, RUNS_BYTES_MAX, RUNS_MAX, RUN_BYTES_MAX, jsonbBytes } from './limits';
 import { RULES_VERSION } from '../../sim';
-import type { RunSummary } from '../../store';
+import { DEFAULT_SETTINGS, type RunSummary } from '../../store';
+import { K } from '../../../e2e/scripts';
+import { summaryOf } from '../../game/setup';
+import type { RoomBusHandlers } from '../../rooms/bus';
+import { roundRunConfig, type RoomSettingsInput } from '../../rooms/settings';
+import { FakeRoomBus } from './roomBus';
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 
@@ -136,10 +141,19 @@ describe('fake backend', () => {
       removeAvatar: () => b.removeAvatar(),
       exportAll: () => b.exportAll(),
       deleteAccount: () => b.deleteAccount(),
+      roomCreate: () => b.roomCreate({ drill: 'gridshot', durationMs: 30000, twist: null, match: 'one' }),
+      roomJoin: () => b.roomJoin('ABCD'),
+      roomSettings: () => b.roomSettings('ABCD', { drill: 'gridshot', durationMs: 30000, twist: null, match: 'one' }),
+      roomStart: () => b.roomStart('ABCD', false),
+      roomSubmit: () => b.roomSubmit('ABCD', 1, 'forfeit'),
+      roomState: () => b.roomState('ABCD'),
+      roomPeek: () => b.roomPeek('ABCD'),
+      roomsPublic: () => b.roomsPublic(),
+      roomAct: () => b.roomAct('ABCD', { kind: 'seen' }),
     };
     const resMethods = Object.keys(calls).sort();
     const all = Object.getOwnPropertyNames(FakeBackend.prototype).filter((k) => k !== 'constructor');
-    const notRes = ['session', 'onSession', 'signIn', 'signOut', 'bannerUrl'];
+    const notRes = ['session', 'onSession', 'signIn', 'signOut', 'bannerUrl', 'roomBus'];
     expect(all.filter((k) => !notRes.includes(k)).sort()).toEqual(resMethods);
     for (const [name, call] of Object.entries(calls)) {
       expect([name, await call()]).toEqual([name, { ok: false, error: 'offline' }]);
@@ -790,5 +804,215 @@ describe('fake seasons', () => {
     const [a] = base.state.profiles.filter((p) => !p.banned);
     const { b } = seasonBackend({ profiles: base.state.profiles.map((p) => (p.id === a.id ? { ...p, banned: true } : p)) });
     expect(data(await b.seasons()).map((r) => r.userId)).not.toContain(a.id);
+  });
+});
+
+describe('room answers', () => {
+  it('maps the routes\' statuses: have_room carries its code, 503 busy is busy, a 409 done is the stored status, anything unnamed is failed', () => {
+    expect(roomCreateResOf(200, { code: 'ABCD', id: 'x' })).toEqual({ ok: true, data: { code: 'ABCD' } });
+    expect(roomCreateResOf(409, { error: 'have_room', code: 'WXYZ' })).toEqual({ ok: false, error: 'have_room', code: 'WXYZ' });
+    expect(roomCreateResOf(503, { error: 'busy' })).toEqual({ ok: false, error: 'busy' });
+    expect(roomCreateResOf(403, { error: 'banned' })).toEqual({ ok: false, error: 'banned' });
+    expect(roomCreateResOf(403, { error: 'no_handle' })).toEqual({ ok: false, error: 'failed' });
+    expect(roomCreateResOf(400, { error: 'bad_request' })).toEqual({ ok: false, error: 'failed' });
+    expect(roomSubmitResOf(200, { status: 'ok' })).toEqual({ ok: true, data: { status: 'ok' } });
+    expect(roomSubmitResOf(409, { error: 'done', status: 'dnf' })).toEqual({ ok: true, data: { status: 'dnf' } });
+    expect(roomSubmitResOf(409, { error: 'done', status: 'won' })).toEqual({ ok: false, error: 'failed' });
+    expect(roomSubmitResOf(409, { error: 'closed' })).toEqual({ ok: false, error: 'closed' });
+    expect(roomSubmitResOf(404, { error: 'no_round' })).toEqual({ ok: false, error: 'no_round' });
+    expect(roomSubmitResOf(500, { error: 'failed' })).toEqual({ ok: false, error: 'failed' });
+  });
+
+  it('roomStatePolls: only a member is read again; a stranger\'s peek stops it; offline keeps the last decision', () => {
+    const peek = { code: 'ABCD', settings: {} as never, players: 1, phase: 'lobby' as const, public: false, locked: false };
+    expect(roomStatePolls({ ok: true, data: { kind: 'in', state: {} as never } }, false)).toBe(true);
+    expect(roomStatePolls({ ok: true, data: { kind: 'outside', kicked: false, peek } }, true)).toBe(false);
+    expect(roomStatePolls({ ok: true, data: { kind: 'none' } }, true)).toBe(false);
+    expect(roomStatePolls({ ok: false, error: 'too_fast' }, true)).toBe(false);
+    expect(roomStatePolls({ ok: false, error: 'banned' }, true)).toBe(false);
+    expect(roomStatePolls({ ok: false, error: 'offline' }, true)).toBe(true);
+    expect(roomStatePolls({ ok: false, error: 'failed' }, false)).toBe(false);
+  });
+});
+
+describe('fake backend: rooms', () => {
+  const GRID15: RoomSettingsInput = { drill: 'gridshot', durationMs: 15000, twist: null, match: 'one' };
+  const tabOf = (uid: string | null) => ({ getItem: (k: string) => (k === FAKE_TAB_SESSION_KEY ? uid : null) });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** Players with handles on one storage (discord, google, x), signed in as the last; one backend each, its tab session that player. */
+  async function players(storage = mapStorage()) {
+    const base = new FakeBackend(storage);
+    const ids: string[] = [];
+    for (const p of ['discord', 'google', 'x'] as const) {
+      await base.signIn(p);
+      data(await base.claimHandle(`room_${p}`));
+      ids.push(PROVIDER_USERS[p]);
+    }
+    const as = ids.map((id) => new FakeBackend(storage, { tab: tabOf(id) }));
+    return { storage, base, ids, as };
+  }
+
+  /** Player 0 makes a GRID15 room, player 1 joins, both ready, player 0 starts: the code, the round and its state. */
+  async function started(as: FakeBackend[]) {
+    const { code } = data(await as[0].roomCreate(GRID15));
+    data(await as[1].roomJoin(code));
+    data(await as[0].roomAct(code, { kind: 'ready', on: true }));
+    data(await as[1].roomAct(code, { kind: 'ready', on: true }));
+    const { round } = data(await as[0].roomStart(code, false));
+    const read = data(await as[0].roomState(code));
+    if (read.kind !== 'in') throw new Error('not in');
+    return { code, round, state: read.state };
+  }
+
+  it('a tab session overrides the stored one', async () => {
+    const { base, ids, as, storage } = await players();
+    expect((await base.session())!.id).toBe(ids[2]);
+    expect((await as[0].session())!.id).toBe(ids[0]);
+    expect(data(await as[0].ownProfile())!.handle).toBe('room_discord');
+    // The served cores take the tab's player as the token.
+    const { code } = data(await as[0].roomCreate(GRID15));
+    const read = data(await as[0].roomState(code));
+    expect(read.kind === 'in' && read.state.host).toBe(ids[0]);
+    // The stored session is untouched by the tab's calls.
+    expect(JSON.parse(storage.getItem(FAKE_STATE_KEY)!).session).toBe(ids[2]);
+    expect((await base.session())!.id).toBe(ids[2]);
+    // No tab session: the stored one.
+    expect((await new FakeBackend(storage, { tab: tabOf(null) }).session())!.id).toBe(ids[2]);
+  });
+
+  it('two backends on one storage under the lock never lose a write', async () => {
+    let held = 0;
+    let outside = 0;
+    let chain: Promise<unknown> = Promise.resolve();
+    const request = vi.fn((name: string, cb: () => Promise<unknown>) => {
+      const run = chain.then(async () => {
+        held++;
+        try {
+          return await cb();
+        } finally {
+          held--;
+        }
+      });
+      chain = run.catch(() => undefined);
+      return run;
+    });
+    const inner = mapStorage();
+    const storage = { ...inner, setItem: (k: string, v: string) => ((held === 0 && k === FAKE_STATE_KEY && outside++), inner.setItem(k, v)) };
+    const { as } = await players(storage as typeof inner);
+    const { code } = data(await as[0].roomCreate(GRID15));
+    vi.stubGlobal('navigator', { locks: { request } });
+    outside = 0;
+    const [a, b] = await Promise.all([as[1].roomJoin(code), as[2].roomJoin(code)]);
+    expect(a.ok && b.ok).toBe(true);
+    expect(outside).toBe(0);
+    expect(request).toHaveBeenCalled();
+    expect(request.mock.calls.every(([name]) => name === 'aimver-fake-state')).toBe(true);
+    const read = data(await as[0].roomState(code));
+    expect(read.kind === 'in' && read.state.members.length).toBe(3);
+  });
+
+  it('deleting an account takes its room rows with it; signing back in with the same provider finds none', async () => {
+    const { as, ids, base } = await players();
+    const { code } = await started(as);
+    data(await as[1].roomSubmit(code, 1, 'forfeit'));
+    const before = base.control.get().rooms![0];
+    expect(before.members.map((m) => m.userId)).toContain(ids[1]);
+    expect(before.results.map((x) => x.userId)).toContain(ids[1]);
+
+    // The host deletes their account: no host, no member row, no result, no limits.
+    await base.signIn('discord');
+    data(await base.deleteAccount());
+    const after = base.control.get();
+    expect(after.rooms![0].host).toBeNull();
+    expect(after.rooms![0].members.map((m) => m.userId)).not.toContain(ids[0]);
+    expect(after.rooms![0].results.map((x) => x.userId)).not.toContain(ids[0]);
+    expect((after.roomLimits ?? []).some((l) => l.userId === ids[0])).toBe(false);
+
+    // Back with the same provider (the fake's fixed id): a new account, in no room.
+    await base.signIn('discord');
+    data(await base.claimHandle('room_again'));
+    expect(data(await base.roomState(code))).toMatchObject({ kind: 'outside', kicked: false });
+    expect(data(await base.roomCreate(GRID15)).code).toMatch(/^[A-Z2-9]{4}$/);
+  });
+
+  it('after the deadline a submit answers the dnf the close stored', async () => {
+    const { as } = await players();
+    const { code, round, state } = await started(as);
+    as[0].control.advance(state.round!.deadline - state.now + 1000);
+    expect(data(await as[0].roomSubmit(code, round, 'forfeit'))).toEqual({ status: 'dnf' });
+  });
+
+  it('roomSubmitsHeld holds a submission until cleared', async () => {
+    const { as } = await players();
+    const { code, round } = await started(as);
+    as[0].control.set({ roomSubmitsHeld: true });
+    let settled = false;
+    const answer = as[1].roomSubmit(code, round, 'forfeit').then((r) => ((settled = true), r));
+    // Other calls answer meanwhile.
+    data(await as[0].roomAct(code, { kind: 'seen' }));
+    await new Promise((r) => setTimeout(r, 100));
+    expect(settled).toBe(false);
+    expect(as[0].control.get().rooms![0].results).toEqual([]);
+    as[0].control.set({ roomSubmitsHeld: false });
+    expect(data(await answer)).toEqual({ status: 'dnf' });
+  });
+
+  it('roomForge raises the named player\'s next run by 100, which the server voids; the honest run is ok', async () => {
+    const { as, ids } = await players();
+    const { code, round, state } = await started(as);
+    const rr = state.round!;
+    const run = humanRun(roundRunConfig(rr.config, rr.seed!, K));
+    const summary = () => summaryOf(run.result, run.log.cfg.seed, DEFAULT_SETTINGS, true, crypto.randomUUID(), new Date().toISOString(), run.log.cfg.params, { room: { id: state.id, round } });
+    const logGz = await gzip(encodeLog(run.log)!);
+    as[0].control.advance(rr.goAt - state.now + run.result.endedAtMs + 500);
+    as[0].control.set({ roomForge: [ids[0]] });
+    expect(data(await as[0].roomSubmit(code, round, { summary: summary(), logGz }))).toEqual({ status: 'void' });
+    expect(as[0].control.get().roomForge).toEqual([]);
+    expect(data(await as[1].roomSubmit(code, round, { summary: summary(), logGz }))).toEqual({ status: 'ok' });
+  }, 30_000);
+
+  it('failing names roomState, roomPeek and roomsPublic', async () => {
+    const { as, base } = await players();
+    const { code } = data(await as[0].roomCreate(GRID15));
+    base.control.set({ failing: ['roomState', 'roomPeek', 'roomsPublic'] });
+    expect(await as[0].roomState(code)).toEqual({ ok: false, error: 'failed' });
+    expect(await as[1].roomPeek(code)).toEqual({ ok: false, error: 'failed' });
+    expect(await as[1].roomsPublic()).toEqual({ ok: false, error: 'failed' });
+    base.control.set({ failing: [] });
+    expect(data(await as[1].roomPeek(code))).toMatchObject({ code });
+  });
+
+  it('a room call nudges the room\'s bus; roomBus follows roomBusDown', async () => {
+    const { as, base } = await players();
+    const { code } = data(await as[0].roomCreate(GRID15));
+    const read = data(await as[0].roomState(code));
+    const id = read.kind === 'in' ? read.state.id : '';
+    const seen = { nudges: 0, status: [] as boolean[] };
+    const h: RoomBusHandlers = { nudge: () => void seen.nudges++, live: () => {}, react: () => {}, presence: () => {}, status: (up) => void seen.status.push(up) };
+    const bus = as[0].roomBus();
+    expect(bus).toBeInstanceOf(FakeRoomBus);
+    try {
+      bus.subscribe(id, as[0].control.get().session!, h);
+      await vi.waitFor(() => expect(seen.status).toEqual([true]));
+      data(await as[1].roomJoin(code));
+      await vi.waitFor(() => expect(seen.nudges).toBe(1));
+      data(await as[0].roomAct(code, { kind: 'public', on: true }));
+      await vi.waitFor(() => expect(seen.nudges).toBe(2));
+    } finally {
+      bus.close();
+    }
+    base.control.set({ roomBusDown: true });
+    const down = as[0].roomBus();
+    const st: boolean[] = [];
+    try {
+      down.subscribe(id, 'u', { ...h, status: (up) => void st.push(up) });
+      await vi.waitFor(() => expect(st).toEqual([false]));
+    } finally {
+      down.close();
+    }
   });
 });

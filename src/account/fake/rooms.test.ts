@@ -38,6 +38,7 @@ import {
   fakeRoomSubmit,
   fakeRoomsCleanup,
   fakeRoomsPublic,
+  fakeRoomsUserDeleted,
   fakeTopicMember,
 } from './rooms';
 import { emptyState, type FakeRoom, type FakeState } from './state';
@@ -431,6 +432,7 @@ describe('tidy', () => {
     const { id, code, members } = room(2);
     s.users = s.users.filter((u) => u.id !== members[0]);
     s.profiles = s.profiles.filter((p) => p.id !== members[0]);
+    fakeRoomsUserDeleted(s, members[0]);
     act(members[1], code, { kind: 'seen' });
     expect(roomRow(id)).toMatchObject({ host: members[1] });
     expect(roomRow(id)!.members.map((m) => m.userId)).toEqual([members[1]]);

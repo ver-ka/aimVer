@@ -15,7 +15,7 @@ import { BANNER_DAY_MAX, BANNER_GAP_MS } from '../../server/banner';
 import { MINTS_BOARD_HOUR_MAX, MINTS_DAY_MAX, SUBMITS_DAY_MAX, SUBMIT_GAP_MS, SUBMIT_LEASE_MS } from './limits';
 import { dailyBestFor, dailyRanked } from './daily';
 import { fakeNudge } from './nudge';
-import { fakeRoomCreate, fakeRoomJoin, fakeRoomRound, fakeRoomSettings, fakeRoomStart, fakeRoomSubmit, fakeRoomsCleanup } from './rooms';
+import { fakeRoomCreate, fakeRoomJoin, fakeRoomRound, fakeRoomSettings, fakeRoomStart, fakeRoomSubmit, fakeRoomsCleanup, fakeRoomsUserDeleted } from './rooms';
 import { counted, FAKE_STORAGE_ORIGIN, FIXTURE_DAILY_EPOCH, identityOf, onBoard, ranked, type FakeRun, type FakeState } from './state';
 
 /** The fake's daily secret: for tests and the dev fake only, never the server's. */
@@ -155,13 +155,15 @@ export class FakeServerStore implements ServerStore {
     return own ? { rank: own.rank, total: all.length } : null;
   }
 
-  /** The player's logs, banner and avatar, then the user and every row of theirs (the database's cascade). */
+  /** The player's logs, banner and avatar, then the user and every row of theirs, their room rows included (the database's cascade). */
   async deleteUser(userId: string): Promise<boolean> {
     const s = this.read();
     if (!s.users.some((u) => u.id === userId)) return false;
     const mine = (path: string) => path.startsWith(`${userId}/`);
     const keep = <T>(rec: Record<string, T>) => Object.fromEntries(Object.entries(rec).filter(([path]) => !mine(path)));
     const others = <T extends { userId: string }>(rows: T[]) => rows.filter((x) => x.userId !== userId);
+    const rooms: FakeState = { ...s, rooms: structuredClone(s.rooms ?? []), roomLimits: structuredClone(s.roomLimits ?? []) };
+    fakeRoomsUserDeleted(rooms, userId);
     this.write({
       ...s,
       logs: keep(s.logs),
@@ -176,6 +178,8 @@ export class FakeServerStore implements ServerStore {
       reuses: others(s.reuses),
       mints: others(s.mints),
       daily: others(s.daily ?? []),
+      rooms: rooms.rooms,
+      roomLimits: rooms.roomLimits,
     });
     return true;
   }

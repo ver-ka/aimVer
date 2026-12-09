@@ -8,6 +8,10 @@ import { StorageApiError, createClient, isAuthRetryableFetchError, type Session,
 import type { RunSummary } from '../../store';
 import type { AccountExport, Backend, UnreadRow, BestRow, BoardRow, DailyDay, DailyMe, Doc, DocKind, Page, ProfilePage, Provider, PublicRun, RecentRow, Res, RunRow, SeasonPodium, SeriesPoint, SessionUser, SubmitError, SubmitResult, Ticket } from '../backend';
 import { submitResOf } from '../backend';
+import type { RoomCreateRes, RoomJoinError, RoomSettingsError, RoomStartError, RoomStateRes, RoomSubmitError } from '../backend';
+import type { RoomBus } from '../../rooms/bus';
+import type { RoomStatus } from '../../rooms/score';
+import type { RoomActError, RoomPeek } from '../../rooms/state';
 import { checkAvatar, encodeAvatar, isStorageAvatar, type EncodeAvatar } from '../avatarUpload';
 import { isBannerId } from '../banners';
 import { bannerFileOf, bannerPath, bannerResOf, checkBanner, encodeBanner, isBannerExt, type BannerFile, type EncodeBanner } from '../bannerUpload';
@@ -695,6 +699,53 @@ export class SupabaseBackend implements Backend {
       await this.signOut();
       return ok(null);
     });
+  }
+
+  // Rooms: Task 11 wires these to the routes, the RPCs and a Realtime bus. Until then every call
+  // answers `failed` and the bus is down, as an app on a database without rooms would see them.
+  async roomCreate(): Promise<RoomCreateRes> {
+    return FAILED;
+  }
+
+  async roomJoin(): Promise<Res<{ id: string }, RoomJoinError>> {
+    return FAILED;
+  }
+
+  async roomSettings(): Promise<Res<null, RoomSettingsError>> {
+    return FAILED;
+  }
+
+  async roomStart(): Promise<Res<{ round: number; goAt: number }, RoomStartError>> {
+    return FAILED;
+  }
+
+  async roomSubmit(): Promise<Res<{ status: RoomStatus }, RoomSubmitError>> {
+    return FAILED;
+  }
+
+  async roomState(): Promise<RoomStateRes> {
+    return FAILED;
+  }
+
+  async roomPeek(): Promise<Res<RoomPeek | null, 'too_fast'>> {
+    return FAILED;
+  }
+
+  async roomsPublic(): Promise<Res<RoomPeek[]>> {
+    return FAILED;
+  }
+
+  async roomAct(): Promise<Res<null, RoomActError>> {
+    return FAILED;
+  }
+
+  roomBus(): RoomBus {
+    let live = true;
+    return {
+      subscribe: (_roomId, _uid, h) => queueMicrotask(() => live && h.status(false)),
+      send: () => {},
+      close: () => void (live = false),
+    };
   }
 }
 

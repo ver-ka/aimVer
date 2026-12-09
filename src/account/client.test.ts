@@ -54,6 +54,18 @@ describe('loadBackend', () => {
     expect(await client.loadBackend()).toBe(b);
   });
 
+  it('the fake takes this tab\'s session from sessionStorage when it holds one', async () => {
+    const state = { session: 'stored', users: [{ id: 'stored', avatarUrl: null }, { id: 'tabbed', avatarUrl: null }] };
+    const map = new Map([[FAKE_FLAG_KEY, 'fake'], ['aimver.fake.v1', JSON.stringify(state)]]);
+    vi.stubGlobal('window', {});
+    vi.stubGlobal('localStorage', { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v) });
+    vi.stubGlobal('sessionStorage', { getItem: (k: string) => (k === 'aimver.fake.tab-session' ? 'tabbed' : null) });
+    vi.resetModules();
+    const client = await import('./client');
+    expect(client.FAKE_TAB_SESSION_KEY).toBe('aimver.fake.tab-session');
+    expect((await (await client.loadBackend())!.session())?.id).toBe('tabbed');
+  });
+
   it('in a browser with both public keys and no flag, is the Supabase backend', async () => {
     vi.stubGlobal('window', {});
     vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });

@@ -15,6 +15,8 @@ import { HOLD_OVER_TOP } from './plausibility';
 import { humanRun, humanRunUnder, jpegOf, pngOf, runCfg, summaryFor, underTop, webpOf, webpXOf } from './testing';
 import { MAX_LOG_BYTES, decodeLog, encodeLog } from './wire';
 import { dailyConfig, dailyFor, epochOf, utcDate, type DailyToday } from '../daily/def';
+import type { RoomSettingsInput } from '../rooms/settings';
+import type { RoomState } from '../rooms/state';
 
 /**
  * Each call of `rig()` gives two fresh players with no data (no profile, runs, docs, submissions or
@@ -56,6 +58,8 @@ function runOf(i: number, over: Partial<RunSummary> = {}): RunSummary {
     ...over,
   };
 }
+
+const ROOM_GRID: RoomSettingsInput = { drill: 'gridshot', durationMs: 30000, twist: null, match: 'one' };
 
 const GRID30: Board = { drill: 'gridshot', durationMs: 30000 };
 const GRID15: Board = { drill: 'gridshot', durationMs: 15000 };
@@ -758,6 +762,163 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>, s
 
       await r.signInAs(2);
       expect(data(await b.ownProfile())?.handle).toBe(other);
+    });
+
+    // Rooms. Player 1 makes the room; player 2 is the second player where a case needs one.
+
+    /** Signs in as player `n` with a handle and the room `code` as they read it (a member's). */
+    const roomIn = async (r: ContractRig, n: 1 | 2, code: string): Promise<RoomState> => {
+      await r.signInAs(n);
+      const read = data(await r.backend.roomState(code));
+      if (read.kind !== 'in') throw new Error(`expected in, got ${read.kind}`);
+      return read.state;
+    };
+    /** Player 1 makes a room of ROOM_GRID, then (with `second`) player 2 joins it; signed in as player 1 after. */
+    const makeRoom = async (r: ContractRig, second: boolean): Promise<{ code: string; host: string; other: string | null }> => {
+      await ready(r, 2);
+      const other = (await r.backend.session())!.id;
+      await ready(r, 1);
+      const host = (await r.backend.session())!.id;
+      const { code } = data(await r.backend.roomCreate(ROOM_GRID));
+      if (!second) return { code, host, other: null };
+      await r.signInAs(2);
+      data(await r.backend.roomJoin(code));
+      await r.signInAs(1);
+      return { code, host, other };
+    };
+
+    check('roomCreate then roomState: the maker is host, the only member, in the lobby', async () => {
+      const r = await rig();
+      const b = r.backend;
+      const { code, host } = await makeRoom(r, false);
+      expect(code).toMatch(/^[A-Z2-9]{4}$/);
+      const state = await roomIn(r, 1, code);
+      expect(state).toMatchObject({ code, host, public: false, locked: false, match: 1, phase: 'lobby', round: null, results: [] });
+      expect(state.members.map((m) => m.userId)).toEqual([host]);
+      expect(state.settings).toMatchObject({ drill: { kind: 'builtin', drill: 'gridshot', durationMs: 30000 }, twist: null, match: 'one' });
+      // One open room a player: a second create names the first.
+      expect(await b.roomCreate(ROOM_GRID)).toEqual({ ok: false, error: 'have_room', code });
+      expect(await b.roomCreate({ ...ROOM_GRID, drill: 'nope' } as unknown as RoomSettingsInput)).toEqual({ ok: false, error: 'failed' });
+    });
+
+    check('roomJoin by a second player; roomState lists both', async () => {
+      const r = await rig();
+      const b = r.backend;
+      const { code, host } = await makeRoom(r, false);
+      await r.signInAs(2);
+      const me = (await b.session())!.id;
+      const { id } = data(await b.roomJoin(code.toLowerCase()));
+      const state = await roomIn(r, 2, code);
+      expect(state.id).toBe(id);
+      expect(state.members.map((m) => m.userId)).toEqual([host, me]);
+      expect(state.host).toBe(host);
+      expect(await b.roomJoin('0000')).toEqual({ ok: false, error: 'not_found' });
+    });
+
+    check('roomAct ready, watch, public and lock; host-only actions refused for the other', async () => {
+      const r = await rig();
+      const b = r.backend;
+      const { code, host, other } = await makeRoom(r, true);
+      await r.signInAs(2);
+      data(await b.roomAct(code, { kind: 'ready', on: true }));
+      expect((await roomIn(r, 2, code)).members.find((m) => m.userId === other)!.readyAt).not.toBeNull();
+      data(await b.roomAct(code, { kind: 'watch', on: true }));
+      expect((await roomIn(r, 2, code)).members.find((m) => m.userId === other)).toMatchObject({ watching: true, readyAt: null });
+      data(await b.roomAct(code, { kind: 'seen' }));
+      for (const a of [{ kind: 'public', on: true }, { kind: 'lock', on: true }, { kind: 'kick', userId: host }, { kind: 'new_match' }] as const) {
+        expect(await b.roomAct(code, a)).toEqual({ ok: false, error: 'not_host' });
+      }
+      expect(await b.roomSettings(code, { ...ROOM_GRID, match: 'ft3' })).toEqual({ ok: false, error: 'not_host' });
+      expect(await b.roomStart(code, false)).toEqual({ ok: false, error: 'not_host' });
+
+      await r.signInAs(1);
+      data(await b.roomAct(code, { kind: 'public', on: true }));
+      data(await b.roomAct(code, { kind: 'lock', on: true }));
+      data(await b.roomSettings(code, { ...ROOM_GRID, match: 'ft3' }));
+      const state = await roomIn(r, 1, code);
+      expect(state).toMatchObject({ public: true, locked: true });
+      expect(state.settings.match).toBe('ft3');
+    });
+
+    check('roomPeek answers public facts signed in (`failed` signed out); roomsPublic lists a public room', async () => {
+      const r = await rig();
+      const b = r.backend;
+      const { code } = await makeRoom(r, false);
+      data(await b.roomAct(code, { kind: 'public', on: true }));
+      const peek = { code, players: 1, phase: 'lobby', public: true, locked: false };
+
+      await r.signOut();
+      expect(await b.roomPeek(code)).toEqual({ ok: false, error: 'failed' });
+      expect(data(await b.roomsPublic()).find((p) => p.code === code)).toMatchObject(peek);
+
+      await r.signInAs(2);
+      const seen = data(await b.roomPeek(code.toLowerCase()));
+      expect(seen).toMatchObject(peek);
+      expect(seen!.settings).toMatchObject({ drill: { kind: 'builtin', drill: 'gridshot', durationMs: 30000 }, twist: null, match: 'one' });
+      expect(data(await b.roomPeek('0000'))).toBeNull();
+      // A stranger's roomState is the same peek, from outside.
+      expect(data(await b.roomState(code))).toMatchObject({ kind: 'outside', kicked: false, peek });
+    });
+
+    check('roomStart then roomState: the round has the roster\'s seed', async () => {
+      const r = await rig();
+      const b = r.backend;
+      const { code, host, other } = await makeRoom(r, true);
+      expect(await b.roomStart(code, false)).toEqual({ ok: false, error: 'not_ready' });
+      data(await b.roomAct(code, { kind: 'ready', on: true }));
+      await r.signInAs(2);
+      data(await b.roomAct(code, { kind: 'ready', on: true }));
+      await r.signInAs(1);
+      const started = data(await b.roomStart(code, false));
+      expect(started.round).toBe(1);
+      const mine = await roomIn(r, 1, code);
+      expect(mine.phase).toBe('round');
+      expect(mine.round).toMatchObject({ round: 1, match: 1, closed: false, goAt: started.goAt });
+      expect([...mine.round!.roster].sort()).toEqual([host, other].sort());
+      expect(Number.isInteger(mine.round!.seed)).toBe(true);
+      expect(mine.members.every((m) => m.readyAt === null)).toBe(true);
+      expect((await roomIn(r, 2, code)).round!.seed).toBe(mine.round!.seed);
+      await r.signInAs(1);
+      expect(await b.roomStart(code, false)).toEqual({ ok: false, error: 'busy' });
+      expect(await b.roomSettings(code, ROOM_GRID)).toEqual({ ok: false, error: 'busy' });
+    });
+
+    check('roomSubmit forfeit gives dnf', async () => {
+      const r = await rig();
+      const b = r.backend;
+      const { code, other } = await makeRoom(r, true);
+      data(await b.roomAct(code, { kind: 'ready', on: true }));
+      await r.signInAs(2);
+      data(await b.roomAct(code, { kind: 'ready', on: true }));
+      await r.signInAs(1);
+      const { round } = data(await b.roomStart(code, false));
+
+      await r.signInAs(2);
+      expect(data(await b.roomSubmit(code, round, 'forfeit'))).toEqual({ status: 'dnf' });
+      // A retry answers the stored result.
+      expect(data(await b.roomSubmit(code, round, 'forfeit'))).toEqual({ status: 'dnf' });
+      expect(await b.roomSubmit(code, round + 1, 'forfeit')).toEqual({ ok: false, error: 'closed' });
+      await r.signInAs(1);
+      expect(data(await b.roomSubmit(code, round, 'forfeit'))).toEqual({ status: 'dnf' });
+
+      const state = await roomIn(r, 1, code);
+      expect(state.phase).toBe('over');
+      expect(state.round!.closed).toBe(true);
+      expect(state.results.map((x) => x.status)).toEqual(['dnf', 'dnf']);
+      expect(state.results.some((x) => x.userId === other)).toBe(true);
+      expect(await b.roomSubmit('0000', round, 'forfeit')).toEqual({ ok: false, error: 'no_round' });
+    });
+
+    check('signed out: roomState is `failed`', async () => {
+      const r = await rig();
+      const b = r.backend;
+      const { code } = await makeRoom(r, false);
+      await r.signOut();
+      expect(await b.roomState(code)).toEqual({ ok: false, error: 'failed' });
+      expect(await b.roomAct(code, { kind: 'seen' })).toEqual({ ok: false, error: 'failed' });
+      expect(await b.roomJoin(code)).toEqual({ ok: false, error: 'failed' });
+      expect(await b.roomCreate(ROOM_GRID)).toEqual({ ok: false, error: 'failed' });
+      expect(await b.roomSubmit(code, 1, 'forfeit')).toEqual({ ok: false, error: 'failed' });
     });
 
     const unknown = Object.keys(skip).filter((t) => !titles.has(t));

@@ -13,7 +13,7 @@
 // Each function mutates `s` in place; `now` is the fake's clock. The fake's writes are serialised (one
 // writer at a time), so the database's row and advisory locks need no mirror. The database's
 // cascades (a deleted user's memberships, results and limits go; a deleted host is null) are applied
-// at the start of each call (cascade below).
+// when the user is deleted (fakeRoomsUserDeleted, from the server store's deleteUser).
 
 import {
   HOST_AWAY_MS,
@@ -54,15 +54,17 @@ const latest = (rounds: readonly FakeRound[]): FakeRound | undefined => rounds.r
 const recent = (s: FakeState, userId: string, kind: 'create' | 'join' | 'peek', now: number): number =>
   limitsOf(s).filter((l) => l.userId === userId && l.kind === kind && l.at > now - HOUR_MS).length;
 
-/** The database's cascades: a deleted user's memberships, results and limits are gone, and a room they hosted has no host. */
-function cascade(s: FakeState): void {
-  const alive = new Set(s.users.map((u) => u.id));
+/**
+ * The database's cascades on deleting user `userId` (the server store's deleteUser runs it as it
+ * removes the user): their memberships, results and limits are gone, and a room they hosted has no host.
+ */
+export function fakeRoomsUserDeleted(s: FakeState, userId: string): void {
   for (const r of s.rooms ?? []) {
-    r.members = r.members.filter((m) => alive.has(m.userId));
-    r.results = r.results.filter((x) => alive.has(x.userId));
-    if (r.host !== null && !alive.has(r.host)) r.host = null;
+    r.members = r.members.filter((m) => m.userId !== userId);
+    r.results = r.results.filter((x) => x.userId !== userId);
+    if (r.host === userId) r.host = null;
   }
-  if (s.roomLimits) s.roomLimits = s.roomLimits.filter((l) => alive.has(l.userId));
+  if (s.roomLimits) s.roomLimits = s.roomLimits.filter((l) => l.userId !== userId);
 }
 
 /** room_phase: phaseOf over the current match's rounds, first to 3 counting current members' wins only. */
@@ -100,7 +102,6 @@ function settle(s: FakeState, room: FakeRoom, n: number, now: number): boolean {
 
 /** room_close_round: settles round `n` and nudges when it closed. Idempotent. (Internal in the database; the fake's tests call it.) */
 export function fakeCloseRound(s: FakeState, roomId: string, n: number, now: number, nudge: Nudge): void {
-  cascade(s);
   const room = rooms(s).find((r) => r.id === roomId);
   if (room && settle(s, room, n, now)) nudge(room.id);
 }
@@ -192,7 +193,6 @@ export function fakeRoomCreate(
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   _nudge: Nudge,
 ): { id: string } | { error: 'taken' | 'busy' | 'too_fast' } | { error: 'have_room'; code: string } {
-  cascade(s);
   const c = code.toUpperCase();
   for (const r of rooms(s)) {
     if (r.closedAt !== null) continue;
@@ -233,7 +233,6 @@ export function fakeRoomCreate(
  * left under MEMBER_STALE_MS ago comes back), 'full'; else the player is current again and it nudges.
  */
 export function fakeRoomJoin(s: FakeState, userId: string, code: string, now: number, nudge: Nudge): { id: string } | { error: 'not_found' | 'full' | 'kicked' | 'locked' | 'too_fast' } {
-  cascade(s);
   if (recent(s, userId, 'join', now) >= ROOM_JOINS_HOUR_MAX) return { error: 'too_fast' };
   limitsOf(s).push({ userId, kind: 'join', at: now });
   const room = openRoom(s, code);
@@ -269,7 +268,6 @@ export function fakeRoomSettings(
   now: number,
   nudge: Nudge,
 ): 'ok' | 'not_found' | 'not_host' | 'busy' | 'banned' {
-  cascade(s);
   const e = enterAs(s, userId, code, now);
   if ('error' in e) return e.error === 'not_member' ? 'not_host' : e.error;
   if (e.host !== userId) return after(e.room, e.tidied, 'not_host', now, nudge);
@@ -294,7 +292,6 @@ export function fakeRoomStart(
   now: number,
   nudge: Nudge,
 ): { round: number; goAt: number } | { error: 'not_found' | 'not_host' | 'busy' | 'not_ready' | 'need_2' | 'over' | 'banned' } {
-  cascade(s);
   const e = enterAs(s, userId, code, now);
   if ('error' in e) return { error: e.error === 'not_member' ? 'not_host' : e.error };
   const room = e.room;
@@ -345,7 +342,6 @@ export function fakeRoomStart(
 
 /** room_round: the room's latest round for a current member (marked seen), an overdue one closed first, with their stored status as `mine`; else null. */
 export function fakeRoomRound(s: FakeState, userId: string, code: string, now: number, nudge: Nudge): RoomRoundRow | null {
-  cascade(s);
   const room = openRoom(s, code);
   if (room === undefined) return null;
   const me = room.members.find((m) => m.userId === userId && current(m));
@@ -372,7 +368,6 @@ export function fakeRoomSubmit(
   now: number,
   nudge: Nudge,
 ): { fresh: boolean; result: RoomResultRow } | { error: 'no_round' } {
-  cascade(s);
   const room = rooms(s).find((r) => r.id === roomId);
   if (room === undefined) return { error: 'no_round' };
   const rr = room.rounds.find((r) => r.round === round);
@@ -409,7 +404,6 @@ function peekAs(s: FakeState, userId: string | null, code: string, now: number):
  * (one nudge if anything changed), and gets the room.
  */
 export function fakeRoomState(s: FakeState, userId: string, code: string, now: number, nudge: Nudge): RoomRead | { error: 'too_fast' | 'banned' } {
-  cascade(s);
   if (!allowed(s, userId)) return { error: 'banned' };
   const room = openRoom(s, code);
   const mem = room?.members.find((m) => m.userId === userId);
@@ -488,7 +482,6 @@ function stateOf(s: FakeState, room: FakeRoom, me: string, now: number): RoomSta
 
 /** The member calls (room_seen, room_ready, room_watch, room_kick, room_make_host, room_public, room_lock, room_leave, room_new_match). */
 export function fakeRoomAct(s: FakeState, userId: string, code: string, action: RoomAction, now: number, nudge: Nudge): 'ok' | RoomActError {
-  cascade(s);
   const e = enterAs(s, userId, code, now);
   if ('error' in e) return e.error;
   const { room, tidied } = e;
@@ -549,13 +542,11 @@ export function fakeRoomAct(s: FakeState, userId: string, code: string, action: 
 
 /** room_peek for a signed-in caller (`userId`), or for the server (null, not limited). */
 export function fakeRoomPeek(s: FakeState, userId: string | null, code: string, now: number): RoomPeek | null | { error: 'too_fast' } {
-  cascade(s);
   return peekAs(s, userId, code, now);
 }
 
 /** rooms_public: the peeks of open, public, unlocked rooms with fewer than ROOM_MAX current members, newest first; `limit` held to 1..50. */
 export function fakeRoomsPublic(s: FakeState, _now: number, limit: number): RoomPeek[] {
-  cascade(s);
   const n = Math.max(1, Math.min(Number.isFinite(limit) ? Math.trunc(limit) : 50, 50));
   return rooms(s)
     .filter((r) => r.closedAt === null && r.public && !r.locked && r.members.filter(current).length < ROOM_MAX)
@@ -566,7 +557,6 @@ export function fakeRoomsPublic(s: FakeState, _now: number, limit: number): Room
 
 /** rooms_cleanup: closes open rooms untouched for ROOM_IDLE_MS, deletes rooms closed for ROOM_KEEP_MS, prunes limits older than an hour. No nudge. */
 export function fakeRoomsCleanup(s: FakeState, now: number): { closed: number; deleted: number } {
-  cascade(s);
   let closed = 0;
   for (const r of rooms(s)) {
     if (r.closedAt === null && r.touchedAt < now - ROOM_IDLE_MS) {

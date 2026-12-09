@@ -7,6 +7,20 @@ import type { Backend } from './backend';
 export const FAKE_FLAG_KEY = 'aimver.backend';
 /** localStorage key of the fake backend's whole state. */
 export const FAKE_STATE_KEY = 'aimver.fake.v1';
+/**
+ * sessionStorage key, e2e only: a user id that is this tab's session in the fake, in place of the
+ * stored one, so two tabs of one browser are two players.
+ */
+export const FAKE_TAB_SESSION_KEY = 'aimver.fake.tab-session';
+
+/** This tab's sessionStorage, or nothing where there is none or it cannot be read. */
+function tabStorage(): Pick<Storage, 'getItem'> | undefined {
+  try {
+    return typeof sessionStorage === 'undefined' ? undefined : sessionStorage;
+  } catch {
+    return undefined;
+  }
+}
 
 export function backendChoice(e: { production: boolean; flag: string | null; url: string | undefined; key: string | undefined }): 'fake' | 'supabase' | null {
   if (!e.production && e.flag === 'fake') return 'fake';
@@ -33,7 +47,7 @@ async function choose(): Promise<Backend | null> {
   if (process.env.NODE_ENV !== 'production') {
     if (choice === 'fake') {
       const { FakeBackend } = await import('./fake/backend');
-      return new FakeBackend(localStorage);
+      return new FakeBackend(localStorage, { tab: tabStorage() });
     }
   }
   if (choice === 'supabase') {

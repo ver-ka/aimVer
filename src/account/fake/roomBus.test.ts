@@ -1,0 +1,175 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { RoomBusHandlers } from '../../rooms/bus';
+import { FAKE_ROOMS_CHANNEL, fakeNudge } from './nudge';
+import { FakeRoomBus } from './roomBus';
+
+const ROOM_A = '11111111-1111-4111-8111-111111111111';
+const ROOM_B = '22222222-2222-4222-8222-222222222222';
+
+type Seen = { nudges: number; live: unknown[]; react: unknown[]; presence: string[][]; status: boolean[] };
+
+function handlers(): RoomBusHandlers & { seen: Seen } {
+  const seen: Seen = { nudges: 0, live: [], react: [], presence: [], status: [] };
+  return {
+    seen,
+    nudge: () => void seen.nudges++,
+    live: (p) => void seen.live.push(p),
+    react: (p) => void seen.react.push(p),
+    presence: (uids) => void seen.presence.push([...uids].sort()),
+    status: (up) => void seen.status.push(up),
+  };
+}
+
+const lastPresence = (s: Seen) => s.presence[s.presence.length - 1];
+const pause = (ms = 30) => new Promise((r) => setTimeout(r, ms));
+
+let buses: FakeRoomBus[] = [];
+function bus(down: () => boolean = () => false, pingMs?: number): FakeRoomBus {
+  const b = new FakeRoomBus(down, pingMs);
+  buses.push(b);
+  return b;
+}
+
+afterEach(() => {
+  for (const b of buses) b.close();
+  buses = [];
+});
+
+describe('FakeRoomBus', () => {
+  it('is up once subscribed', async () => {
+    const h = handlers();
+    bus().subscribe(ROOM_A, 'u1', h);
+    await vi.waitFor(() => expect(h.seen.status).toEqual([true]));
+  });
+
+  it('two buses on one topic exchange live and react, and not with another topic, and never to their own sender', async () => {
+    const [h1, h2, h3] = [handlers(), handlers(), handlers()];
+    const [b1, b2, b3] = [bus(), bus(), bus()];
+    b1.subscribe(ROOM_A, 'u1', h1);
+    b2.subscribe(ROOM_A, 'u2', h2);
+    b3.subscribe(ROOM_B, 'u3', h3);
+    await vi.waitFor(() => expect([h1, h2, h3].every((h) => h.seen.status[0] === true)).toBe(true));
+
+    b1.send('live', { uid: 'u1', round: 1, score: 50 });
+    b2.send('react', { uid: 'u2', r: 'gg' });
+    b3.send('live', { uid: 'u3', round: 1, score: 9 });
+    await vi.waitFor(() => {
+      expect(h2.seen.live).toEqual([{ uid: 'u1', round: 1, score: 50 }]);
+      expect(h1.seen.react).toEqual([{ uid: 'u2', r: 'gg' }]);
+    });
+    await pause();
+    expect(h1.seen.live).toEqual([]);
+    expect(h2.seen.react).toEqual([]);
+    expect(h3.seen.live).toEqual([]);
+    expect(h3.seen.react).toEqual([]);
+  });
+
+  it('presence shows both and drops one after close', async () => {
+    const [h1, h2] = [handlers(), handlers()];
+    const b1 = bus();
+    const b2 = bus();
+    b1.subscribe(ROOM_A, 'u1', h1);
+    await vi.waitFor(() => expect(lastPresence(h1.seen)).toEqual(['u1']));
+    b2.subscribe(ROOM_A, 'u2', h2);
+    await vi.waitFor(() => {
+      expect(lastPresence(h1.seen)).toEqual(['u1', 'u2']);
+      expect(lastPresence(h2.seen)).toEqual(['u1', 'u2']);
+    });
+    b2.close();
+    await vi.waitFor(() => expect(lastPresence(h1.seen)).toEqual(['u1']));
+  });
+
+  it('presence of another topic is not seen', async () => {
+    const [h1, h2] = [handlers(), handlers()];
+    bus().subscribe(ROOM_A, 'u1', h1);
+    bus().subscribe(ROOM_B, 'u2', h2);
+    await vi.waitFor(() => expect(h2.seen.status).toEqual([true]));
+    await pause();
+    expect(h1.seen.presence.every((p) => !p.includes('u2'))).toBe(true);
+    expect(h2.seen.presence.every((p) => !p.includes('u1'))).toBe(true);
+  });
+
+  it('messages travel in the { topic, event, payload } envelope, presence included', async () => {
+    const got: unknown[] = [];
+    const spy = new BroadcastChannel(FAKE_ROOMS_CHANNEL);
+    spy.onmessage = (e) => void got.push(e.data);
+    try {
+      const b = bus();
+      b.subscribe(ROOM_A, 'u1', handlers());
+      await vi.waitFor(() => expect(got).toContainEqual({ topic: `room:${ROOM_A}`, event: 'presence', payload: { t: 'hello', uid: 'u1' } }));
+      b.send('react', { uid: 'u1', r: 'wp' });
+      b.close();
+      await vi.waitFor(() => {
+        expect(got).toContainEqual({ topic: `room:${ROOM_A}`, event: 'react', payload: { uid: 'u1', r: 'wp' } });
+        expect(got).toContainEqual({ topic: `room:${ROOM_A}`, event: 'presence', payload: { t: 'bye', uid: 'u1' } });
+      });
+    } finally {
+      spy.close();
+    }
+  });
+
+  it('a who ping is answered with hello, and a player who goes silent drops off', async () => {
+    const h1 = handlers();
+    bus(() => false, 40).subscribe(ROOM_A, 'u1', h1);
+    // A tab that answers once, then vanishes without a bye (a crash).
+    const ghost = new BroadcastChannel(FAKE_ROOMS_CHANNEL);
+    const whos: unknown[] = [];
+    ghost.onmessage = (e) => {
+      if ((e.data as { payload?: { t?: string } }).payload?.t === 'who') whos.push(e.data);
+    };
+    try {
+      ghost.postMessage({ topic: `room:${ROOM_A}`, event: 'presence', payload: { t: 'hello', uid: 'ghost' } });
+      await vi.waitFor(() => expect(lastPresence(h1.seen)).toEqual(['ghost', 'u1']));
+      await vi.waitFor(() => expect(whos.length).toBeGreaterThan(0));
+      await vi.waitFor(() => expect(lastPresence(h1.seen)).toEqual(['u1']), { timeout: 1000 });
+    } finally {
+      ghost.close();
+    }
+  });
+
+  it('fakeNudge reaches both', async () => {
+    const [h1, h2, h3] = [handlers(), handlers(), handlers()];
+    bus().subscribe(ROOM_A, 'u1', h1);
+    bus().subscribe(ROOM_A, 'u2', h2);
+    bus().subscribe(ROOM_B, 'u3', h3);
+    await vi.waitFor(() => expect([h1, h2, h3].every((h) => h.seen.status[0] === true)).toBe(true));
+    fakeNudge(ROOM_A);
+    await vi.waitFor(() => {
+      expect(h1.seen.nudges).toBe(1);
+      expect(h2.seen.nudges).toBe(1);
+    });
+    await pause();
+    expect(h3.seen.nudges).toBe(0);
+  });
+
+  it('roomBusDown gives status(false) and no delivery', async () => {
+    let down = true;
+    const [h1, h2] = [handlers(), handlers()];
+    const b1 = bus(() => down);
+    const b2 = bus();
+    b1.subscribe(ROOM_A, 'u1', h1);
+    b2.subscribe(ROOM_A, 'u2', h2);
+    await vi.waitFor(() => {
+      expect(h1.seen.status).toEqual([false]);
+      expect(h2.seen.status).toEqual([true]);
+    });
+    b2.send('live', { uid: 'u2', round: 1, score: 5 });
+    b1.send('react', { uid: 'u1', r: 'gg' });
+    fakeNudge(ROOM_A);
+    await vi.waitFor(() => expect(h2.seen.nudges).toBe(1));
+    await pause();
+    expect(h1.seen.live).toEqual([]);
+    expect(h1.seen.nudges).toBe(0);
+    expect(h1.seen.presence).toEqual([]);
+    expect(h2.seen.react).toEqual([]);
+    expect(lastPresence(h2.seen)).toEqual(['u2']);
+
+    // Back up: status(true), and messages flow again.
+    down = false;
+    fakeNudge(ROOM_A);
+    await vi.waitFor(() => {
+      expect(h1.seen.status).toEqual([false, true]);
+      expect(lastPresence(h1.seen)).toEqual(['u1', 'u2']);
+    });
+  });
+});

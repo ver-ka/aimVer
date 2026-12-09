@@ -25,6 +25,15 @@
 // - A ban outlives the account (20261204000018_ban_identities.sql): deleting a banned player keeps
 //   their sign-in identity (the server store's keepBan), and a claim by a user with a kept identity
 //   starts banned.
+// - Rooms (fake/rooms.ts mirrors 20261204000022_rooms.sql): create, join, settings, start and submit
+//   go through the server's cores (src/server/rooms.ts) as the routes do; room_state, room_peek,
+//   rooms_public and the member calls are the mirror's functions. A change nudges the room's bus
+//   (fakeNudge) once the state is written; roomBus is the FakeRoomBus over the same BroadcastChannel.
+//
+// Two tabs of one browser share the state (localStorage). Every call reads, changes and writes it
+// inside the Web Lock FAKE_LOCK (where navigator.locks exists), so two tabs never interleave. For the
+// e2e, a tab whose sessionStorage holds FAKE_TAB_SESSION_KEY is that user, in place of the stored
+// session, in every call (the tab's own player); the stored session is left as it was.
 
 import { CUSTOM_BANNER, isBannerId, shownBanner, type Placement } from '../banners';
 import { checkAvatar, encodeAvatar, isStorageAvatar, type EncodeAvatar } from '../avatarUpload';
@@ -36,7 +45,7 @@ import { utcDay } from '../periods';
 import { BIO_MAX, cleanBio, type OwnProfile, type ProfilePatch, type PublicProfile } from '../profile';
 import { repairSocials } from '../socials';
 import { HIDDEN_SETUP, parseRunSummary } from '../summary';
-import { FAKE_STATE_KEY } from '../client';
+import { FAKE_STATE_KEY, FAKE_TAB_SESSION_KEY } from '../client';
 import type {
   AccountExport,
   Backend,
@@ -52,6 +61,13 @@ import type {
   PublicRun,
   RecentRow,
   Res,
+  RoomCreateRes,
+  RoomJoinError,
+  RoomRun,
+  RoomSettingsError,
+  RoomStartError,
+  RoomStateRes,
+  RoomSubmitError,
   RunRow,
   SeasonPodium,
   SeriesPoint,
@@ -60,7 +76,7 @@ import type {
   SubmitResult,
   Ticket,
 } from '../backend';
-import { submitResOf } from '../backend';
+import { ROOM_JOIN_ERRORS, ROOM_SETTINGS_ERRORS, ROOM_START_ERRORS, roomCreateResOf, roomResOf, roomSubmitResOf, submitResOf } from '../backend';
 import type { RunSummary } from '../../store';
 import type { DailyToday } from '../../daily/def';
 import { streakOf } from '../../daily/streak';
@@ -74,6 +90,14 @@ import { handleBanner, handleBannerDelete } from '../../server/banner';
 import { handleDailyToday } from '../../server/daily';
 import { handleSubmit } from '../../server/runs';
 import { handleTickets } from '../../server/tickets';
+import { handleRoomCreate, handleRoomJoin, handleRoomSettings, handleRoomStart, handleRoomSubmit } from '../../server/rooms';
+import type { RoomBus } from '../../rooms/bus';
+import type { RoomStatus } from '../../rooms/score';
+import type { RoomSettingsInput } from '../../rooms/settings';
+import type { RoomAction, RoomActError, RoomPeek } from '../../rooms/state';
+import { fakeNudge } from './nudge';
+import { fakeRoomAct, fakeRoomPeek, fakeRoomState, fakeRoomsPublic } from './rooms';
+import { FakeRoomBus } from './roomBus';
 import { DOC_BYTES_MAX, RUN_BYTES_MAX, RUN_MS_MAX, clientAllowance, hasNul, jsonbBytes, type ClientAllowance } from './limits';
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
@@ -105,8 +129,12 @@ const DAY_MS = 86_400_000;
 /** No run is counted on a day before this one in the activity (the database's 2026-01-01). */
 const ACTIVITY_FROM_MS = Date.parse('2026-01-01T00:00:00.000Z');
 
-/** How often a held answer looks again whether it may go (ticketsHeld, stalled). */
+/** How often a held answer looks again whether it may go (ticketsHeld, stalled, roomSubmitsHeld). */
 const HELD_POLL_MS = 20;
+/** The Web Lock every call holds while it reads, changes and writes the state. */
+const FAKE_LOCK = 'aimver-fake-state';
+/** rooms_public's page. */
+const ROOMS_PUBLIC_MAX = 50;
 
 const OFFLINE = { ok: false, error: 'offline' } as const;
 const FAILED = { ok: false, error: 'failed' } as const;
@@ -146,13 +174,26 @@ async function wait(store: Store): Promise<void> {
   if (delay > 0) await new Promise((r) => setTimeout(r, delay));
 }
 
-/** One call: wait delayMs, read the state, change it, write it back. Nothing awaits in between. */
+/**
+ * `fn` holding FAKE_LOCK where the browser has Web Locks (a tab's read and write of the shared state
+ * are then one step for every other tab), else at once. Not re-entrant: `fn` never calls another
+ * locked helper.
+ */
+function locked<T>(fn: () => T | Promise<T>): Promise<T> {
+  const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
+  if (locks && typeof locks.request === 'function') return locks.request(FAKE_LOCK, async () => fn()) as Promise<T>;
+  return (async () => fn())();
+}
+
+/** One call: wait delayMs, then (locked) read the state, change it, write it back. Nothing awaits in between. */
 async function step<T>(store: Store, fn: (s: FakeState, now: number) => T): Promise<T> {
   await wait(store);
-  const s = load(store);
-  const out = fn(s, Date.now() + s.skewMs);
-  save(store, s);
-  return out;
+  return locked(() => {
+    const s = load(store);
+    const out = fn(s, Date.now() + s.skewMs);
+    save(store, s);
+    return out;
+  });
 }
 
 /**
@@ -161,15 +202,17 @@ async function step<T>(store: Store, fn: (s: FakeState, now: number) => T): Prom
  */
 async function result<T, E extends string = never>(store: Store, fn: (s: FakeState, now: number) => Res<T, E>): Promise<Res<T, E>> {
   await wait(store);
-  try {
-    const s = load(store);
-    if (s.offline) return OFFLINE;
-    const out = fn(s, Date.now() + s.skewMs);
-    save(store, s);
-    return out;
-  } catch {
-    return FAILED;
-  }
+  return locked(() => {
+    try {
+      const s = load(store);
+      if (s.offline) return OFFLINE;
+      const out = fn(s, Date.now() + s.skewMs);
+      save(store, s);
+      return out;
+    } catch {
+      return FAILED;
+    }
+  });
 }
 
 /**
@@ -182,13 +225,64 @@ async function served<T, E extends string = never>(
   fn: (deps: ServerDeps, session: string | null) => Promise<Res<T, E>>,
 ): Promise<Res<T, E>> {
   await wait(store);
-  try {
-    const s = load(store);
-    if (s.offline) return OFFLINE;
-    return await fn(await fakeDeps(() => load(store), (next) => save(store, next)), s.session);
-  } catch {
-    return FAILED;
-  }
+  return locked(async () => {
+    try {
+      const s = load(store);
+      if (s.offline) return OFFLINE;
+      return await fn(await fakeDeps(() => load(store), (next) => save(store, next)), s.session);
+    } catch {
+      return FAILED;
+    }
+  });
+}
+
+/**
+ * The store as tab `tab` sees it: with FAKE_TAB_SESSION_KEY in the tab, the state read has that user
+ * as its session, and a write that leaves it so keeps the stored session (one a call changed, as
+ * signOut does, is written). Without it, the store itself.
+ */
+function tabbed(storage: Store, tab: Pick<Storage, 'getItem'> | undefined): Store {
+  if (tab === undefined) return storage;
+  const tabUser = (): string | null => {
+    try {
+      return tab.getItem(FAKE_TAB_SESSION_KEY);
+    } catch {
+      return null;
+    }
+  };
+  const asObject = (v: string | null): Record<string, unknown> | null => {
+    try {
+      const o: unknown = JSON.parse(v ?? 'null');
+      return typeof o === 'object' && o !== null && !Array.isArray(o) ? (o as Record<string, unknown>) : null;
+    } catch {
+      return null;
+    }
+  };
+  return {
+    getItem(key) {
+      const v = storage.getItem(key);
+      const uid = key === FAKE_STATE_KEY ? tabUser() : null;
+      if (uid === null) return v;
+      if (v === null) return JSON.stringify({ session: uid });
+      const o = asObject(v);
+      return o === null ? v : JSON.stringify({ ...o, session: uid });
+    },
+    setItem(key, value) {
+      const uid = key === FAKE_STATE_KEY ? tabUser() : null;
+      const o = uid === null ? null : asObject(value);
+      if (o !== null && o.session === uid) {
+        storage.setItem(key, JSON.stringify({ ...o, session: asObject(storage.getItem(key))?.session ?? null }));
+      } else storage.setItem(key, value);
+    },
+  };
+}
+
+/** The answer of a direct room call, then its nudges sent (fakeNudge) once the state is written; none for `offline` or `failed`. */
+async function nudged<T, E extends string>(call: (nudge: (roomId: string) => void) => Promise<Res<T, E>>): Promise<Res<T, E>> {
+  const ids: string[] = [];
+  const res = await call((id) => void ids.push(id));
+  if (res.ok || (res.error !== 'offline' && res.error !== 'failed')) for (const id of ids) fakeNudge(id);
+  return res;
 }
 
 /** A call on the player's own data: `failed` while signed out. */
@@ -442,6 +536,8 @@ export interface FakeOptions {
   encode?: EncodeBanner;
   /** How the client crops and re-encodes an avatar before it goes up: encodeAvatar by default. */
   encodeAvatar?: EncodeAvatar;
+  /** This tab's sessionStorage (e2e): a user id under FAKE_TAB_SESSION_KEY is this tab's session (see tabbed). */
+  tab?: Pick<Storage, 'getItem'>;
 }
 
 export class FakeBackend implements Backend {
@@ -452,7 +548,8 @@ export class FakeBackend implements Backend {
   private readonly encode: EncodeBanner;
   private readonly encodeAvatarFile: EncodeAvatar;
 
-  constructor(storage: Store, options: FakeOptions = {}) {
+  constructor(shared: Store, options: FakeOptions = {}) {
+    const storage = tabbed(shared, options.tab);
     this.store = storage;
     this.encode = options.encode ?? encodeBanner;
     this.encodeAvatarFile = options.encodeAvatar ?? encodeAvatar;
@@ -809,12 +906,14 @@ export class FakeBackend implements Backend {
     );
   }
 
-  tickets(board: Board, count: number): Promise<Res<Ticket[]>> {
-    return served(this.store, async (deps, session) => {
+  async tickets(board: Board, count: number): Promise<Res<Ticket[]>> {
+    // Minted at once; the answer is held outside the lock, so other calls (and tabs) go meanwhile.
+    const minted = await served(this.store, async (deps, session) => {
       const reply = await handleTickets(deps, session, { drill: board.drill, durationMs: board.durationMs, count });
-      while (load(this.store).ticketsHeld === true) await new Promise((r) => setTimeout(r, HELD_POLL_MS));
       return reply.status === 200 && 'tickets' in reply.body ? ok(reply.body.tickets) : FAILED;
     });
+    while (load(this.store).ticketsHeld === true) await new Promise((r) => setTimeout(r, HELD_POLL_MS));
+    return minted;
   }
 
   /** The server's handleSubmit, its meta through JSON as the route reads it. */
@@ -903,6 +1002,108 @@ export class FakeBackend implements Backend {
     } catch {
       return null;
     }
+  }
+
+  /** The server's handleRoomCreate, as POST /api/rooms. */
+  roomCreate(settings: RoomSettingsInput): Promise<RoomCreateRes> {
+    return served(this.store, async (deps, session) => {
+      const reply = await handleRoomCreate(deps, session, JSON.parse(JSON.stringify({ settings })));
+      return roomCreateResOf(reply.status, reply.body) as Res<{ code: string }, 'busy' | 'too_fast' | 'one_drill' | 'banned' | 'have_room'>;
+    }) as Promise<RoomCreateRes>;
+  }
+
+  /** The server's handleRoomJoin, as POST /api/rooms/<code>/join. */
+  roomJoin(code: string): Promise<Res<{ id: string }, RoomJoinError>> {
+    return served(this.store, async (deps, session) => {
+      const reply = await handleRoomJoin(deps, session, code);
+      return roomResOf(reply.status, reply.body, ROOM_JOIN_ERRORS, (b) => {
+        const id = (b as { id?: unknown }).id;
+        return typeof id === 'string' ? { id } : undefined;
+      });
+    });
+  }
+
+  /** The server's handleRoomSettings, as POST /api/rooms/<code>/settings. */
+  roomSettings(code: string, settings: RoomSettingsInput): Promise<Res<null, RoomSettingsError>> {
+    return served(this.store, async (deps, session) => {
+      const reply = await handleRoomSettings(deps, session, code, JSON.parse(JSON.stringify({ settings })));
+      return roomResOf(reply.status, reply.body, ROOM_SETTINGS_ERRORS, () => null);
+    });
+  }
+
+  /** The server's handleRoomStart, as POST /api/rooms/<code>/start `{ force }`. */
+  roomStart(code: string, force: boolean): Promise<Res<{ round: number; goAt: number }, RoomStartError>> {
+    return served(this.store, async (deps, session) => {
+      const reply = await handleRoomStart(deps, session, code, { force });
+      return roomResOf(reply.status, reply.body, ROOM_START_ERRORS, (b) => {
+        const { round, goAt } = b as { round?: unknown; goAt?: unknown };
+        return typeof round === 'number' && typeof goAt === 'number' ? { round, goAt } : undefined;
+      });
+    });
+  }
+
+  /**
+   * The server's handleRoomSubmit, as POST /api/rooms/<code>/submit (meta through JSON, an empty log
+   * for a forfeit). While roomSubmitsHeld is set the submission waits, and is judged by the clock once
+   * it is cleared. A player named in roomForge has this run's score raised by 100 (once) before it goes.
+   */
+  async roomSubmit(code: string, round: number, run: RoomRun): Promise<Res<{ status: RoomStatus }, RoomSubmitError>> {
+    while (load(this.store).roomSubmitsHeld === true) await new Promise((r) => setTimeout(r, HELD_POLL_MS));
+    return served(this.store, async (deps, session) => {
+      let summary = run === 'forfeit' ? undefined : run.summary;
+      if (summary !== undefined && session !== null) {
+        const s = load(this.store);
+        const forge = s.roomForge ?? [];
+        if (forge.includes(session)) {
+          summary = { ...summary, score: summary.score + 100 };
+          save(this.store, { ...s, roomForge: forge.filter((u) => u !== session) });
+        }
+      }
+      const meta: unknown = JSON.parse(JSON.stringify(run === 'forfeit' ? { round, forfeit: true } : { round, summary }));
+      const reply = await handleRoomSubmit(deps, session, code, meta, run === 'forfeit' ? new Uint8Array(0) : run.logGz);
+      return roomSubmitResOf(reply.status, reply.body);
+    });
+  }
+
+  /** room_state (fakeRoomState) as the signed-in player. */
+  roomState(code: string): Promise<RoomStateRes> {
+    return nudged((nudge) =>
+      own(this.store, (s, uid, now): RoomStateRes => {
+        if (failing(s, 'roomState')) return FAILED;
+        const r = fakeRoomState(s, uid, code, now, nudge);
+        return 'error' in r ? fail(r.error) : ok(r);
+      }),
+    );
+  }
+
+  /** room_peek (fakeRoomPeek): signed in only, under its limit. */
+  roomPeek(code: string): Promise<Res<RoomPeek | null, 'too_fast'>> {
+    return own(this.store, (s, uid, now): Res<RoomPeek | null, 'too_fast'> => {
+      if (failing(s, 'roomPeek')) return FAILED;
+      const r = fakeRoomPeek(s, uid, code, now);
+      return r !== null && 'error' in r ? fail(r.error) : ok(r);
+    });
+  }
+
+  /** rooms_public (fakeRoomsPublic). Public. */
+  roomsPublic(): Promise<Res<RoomPeek[]>> {
+    return result(this.store, (s, now) => (failing(s, 'roomsPublic') ? FAILED : ok(fakeRoomsPublic(s, now, ROOMS_PUBLIC_MAX))));
+  }
+
+  /** A member call (fakeRoomAct). `keepalive` changes nothing here: the fake's call cannot be cut off by the page going. */
+  roomAct(code: string, action: RoomAction, opts?: { keepalive?: boolean }): Promise<Res<null, RoomActError>> {
+    void opts;
+    return nudged((nudge) =>
+      own(this.store, (s, uid, now): Res<null, RoomActError> => {
+        const r = fakeRoomAct(s, uid, code, action, now, nudge);
+        return r === 'ok' ? ok(null) : fail(r);
+      }),
+    );
+  }
+
+  /** A FakeRoomBus, down while roomBusDown is set. */
+  roomBus(): RoomBus {
+    return new FakeRoomBus(() => load(this.store).roomBusDown === true);
   }
 
   /** The server's handleDelete, as POST /api/account/delete; then signs out, as the client does. */
