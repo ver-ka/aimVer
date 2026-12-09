@@ -58,6 +58,9 @@ create table public.daily_runs (
 -- Each player's best row of a day in one ordered pass (the board rule's distinct on), as runs_rank.
 create index daily_runs_board on public.daily_runs (day, user_id, score desc, at, run_id) where not held;
 create index daily_runs_user on public.daily_runs (user_id, day);
+-- The hidden runs, few, for daily_days (it finds a day's rows whose run is hidden through it rather than
+-- looking up every row's run). Built under the same lock as the foreign key below takes on runs.
+create index runs_hidden on public.runs (user_id, id) where hidden;
 
 alter table public.daily_runs enable row level security;
 revoke all on public.daily_runs from anon, authenticated;
@@ -142,9 +145,16 @@ $$;
 -- The rank is daily_window's, worked out without building each board (a month of boards at 20000
 -- players a day would take seconds): the caller's best counted row of each day (`mine`), then each
 -- player's best row of those days read in daily_runs_board's order (`raw`, a stream with no sort). A row
--- whose run does not count (hidden, or a verified run's) is rare: the players with one on a day (`bad`)
--- have their best counted row of it found again (`fixed`). The rank is 1 plus the shown players whose
--- best comes before the caller's in (score desc, at, run_id), and the total is the shown players.
+-- whose run is hidden is rare: they are found through runs_hidden, and the players with one on a day
+-- (`bad`) have their best counted row of it found again (`fixed`). The rank is 1 plus the shown players
+-- whose best comes before the caller's in (score desc, at, run_id), and the total is the shown players
+-- (`shown`, the profiles read once).
+--
+-- The invariant it rests on: a daily row's run is never a verified one. The server refuses a run id
+-- already verified as ticket_used, so a daily verdict is only written for an unverified run; the one way
+-- round it is a player reusing a board ticket on their own daily run's id, which can only cost that
+-- player their own row (accepted). daily_window still checks `not r.verified`; daily_days does not look
+-- for verified runs, since doing so would walk every ranked drill run.
 create function public.daily_days(p_user uuid, p_from integer, p_to integer)
   returns table (day integer, rank bigint, total bigint)
   language sql stable security definer set search_path = ''
@@ -164,9 +174,9 @@ create function public.daily_days(p_user uuid, p_from integer, p_to integer)
     order by d.day, d.score desc, d.at, d.run_id
   ), bad as (
     select e.day, e.user_id, e.run_id
-    from public.daily_runs e
-    join public.runs r on r.user_id = e.user_id and r.id = e.run_id and (r.hidden or r.verified)
-    where e.day = any(array(select mine.day from mine)) and not e.held
+    from public.runs r
+    join public.daily_runs e on e.user_id = r.user_id and e.run_id = r.id
+    where r.hidden and e.day = any(array(select mine.day from mine)) and not e.held
   ), raw as (
     select distinct on (d.day, d.user_id) d.day, d.user_id, d.score, d.at, d.run_id
     from public.daily_runs d
@@ -183,12 +193,15 @@ create function public.daily_days(p_user uuid, p_from integer, p_to integer)
     where (raw.day, raw.user_id) not in (select bad.day, bad.user_id from bad)
     union all
     select fixed.day, fixed.user_id, fixed.score, fixed.at, fixed.run_id from fixed
+  ), shown as materialized (
+    -- the shown players, read once and hashed: checked per row by index, they cost a lookup a row
+    select p.id from public.profiles p where not p.banned
   ), ranks as (
     select b.day, 1 + count(*) filter (where b.score > m.score or (b.score = m.score and (b.at, b.run_id) < (m.at, m.run_id))) as rank,
       count(*) as total
     from best b
     join mine m on m.day = b.day
-    where b.user_id in (select p.id from public.profiles p where not p.banned)
+    where b.user_id in (select shown.id from shown)
     group by b.day
   )
   select p.day, k.rank, k.total

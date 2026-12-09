@@ -174,7 +174,9 @@ describe('daily', () => {
     expect((await mine(a, 20, 100)).map((d) => d[0])).toEqual([60]);
   });
 
-  it('daily_days ranks each played day as daily_window does: ties by time then run id, held, hidden, verified and banned rows passed over', async () => {
+  it('daily_days ranks each played day as daily_window does: ties by time then run id, held and hidden rows and banned players passed over', async () => {
+    // A daily row's run is never a verified one (the server refuses a verified id as ticket_used), so no
+    // verified rows here: daily_days relies on that invariant (the migration's comment).
     const players = [];
     for (let i = 0; i < 12; i++) players.push(await player(i === 11));
     const ids = (k: number) => `00000000-0000-4000-8000-${String(k).padStart(12, '0')}`;
@@ -185,16 +187,20 @@ describe('daily', () => {
         const score = 100 - Math.floor(i / 2) * 10;
         const at = day === 3 ? '2026-12-10T05:00:00Z' : `2026-12-10T0${(i % 2) + 1}:00:00Z`;
         await daily(uid, day, score, { at, id: ids(++k) });
-        // rows that never rank, over everyone: held, hidden, a verified run's
+        // rows that never rank, over everyone: held, hidden
         if (i % 3 === 0) await daily(uid, day, 999, { held: true });
         if (i % 4 === 1) await daily(uid, day, 998, { hidden: true });
-        if (i % 5 === 2) await daily(uid, day, 997, { verified: true });
       }
     }
     // a player whose only row on day 4 is held: played, not ranked
     const heldOnly = await player();
     await daily(heldOnly, 4, 1000, { held: true });
-    for (const uid of [...players, heldOnly]) {
+    // a player whose rows on day 3 are all hidden, over everyone: off that board, out of its total
+    const hiddenAll = await player();
+    await daily(hiddenAll, 3, 5000, { hidden: true });
+    await daily(hiddenAll, 3, 4000, { hidden: true });
+    await daily(hiddenAll, 2, 1);
+    for (const uid of [...players, heldOnly, hiddenAll]) {
       const got = await as(user(uid), `select * from public.daily_days($1, 1, 9)`, [uid]);
       for (const day of [2, 3, 4]) {
         const want = await db.sql<{ rank: string; total: string }>(`select rank, total from public.daily_window($1) where user_id = $2`, [day, uid]);
@@ -205,6 +211,10 @@ describe('daily', () => {
           continue;
         }
         if (uid === heldOnly && day !== 4) continue;
+        if (uid === hiddenAll && day !== 2) {
+          expect(row).toBeUndefined();
+          continue;
+        }
         expect([day, row && (row.rank === null ? null : Number(row.rank)), row && (row.total === null ? null : Number(row.total))]).toEqual([
           day,
           want[0] ? Number(want[0].rank) : null,
@@ -212,6 +222,11 @@ describe('daily', () => {
         ]);
       }
     }
+    // the hidden player is in no total of day 3, and last on day 2
+    const total3 = await db.sql<{ total: string }>(`select total from public.daily_window(3) limit 1`);
+    const day3 = (await as(user(players[0]), `select * from public.daily_days($1, 3, 3)`, [players[0]]))[0];
+    expect(Number(day3.total)).toBe(Number(total3[0].total));
+    expect(Number(day3.total)).toBe(11);
   });
 
   it('a client reads through the functions only', async () => {

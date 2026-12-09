@@ -1180,9 +1180,9 @@ describe('functions', () => {
     }
   }, 120_000);
 
-  it('the calendar\'s read stays cheap for a player who played every day: 31 boards of 20000 players', async () => {
-    // Every player has a counted daily run on each of days 1 to 31; one of them reads their month. A few
-    // rows that rank nowhere are mixed in (held, hidden, a banned player's), so the count steps past them.
+  it('the calendar\'s read stays cheap for a player who played every day: 31 boards of 20000 players beside a million drill runs', async () => {
+    // Every player has a counted daily run on each of days 1 to 31, and 50 verified drill runs; one of them
+    // reads their month. A few rows that rank nowhere are mixed in (held, hidden, a banned player's).
     await db.sql('begin');
     await db.sql('set local session_replication_role = replica');
     await db.sql(`insert into auth.users (id) select gen_random_uuid() from generate_series(1, 20000)`);
@@ -1197,9 +1197,17 @@ describe('functions', () => {
       `insert into public.daily_runs (user_id, run_id, day, at, score, accuracy, cm360, held)
        select user_id, id, extract(day from at)::integer, at, score, accuracy, cm360, random() < 0.001 from public.runs`,
     );
+    // and the drill boards' runs beside them: 50 verified runs a player, a million, none a daily's
+    await db.sql(
+      `insert into public.runs (user_id, id, at, drill, duration_ms, played_ms, score, accuracy, cm360, data, verified)
+       select u.id, gen_random_uuid(), timestamptz '2026-11-01 00:00:00+00' + make_interval(secs => i * 3600),
+         'gridshot', 30000, 30000, random() * 1000, 1, 30, '{}', true
+       from auth.users u, generate_series(1, 50) i`,
+    );
     await db.sql('commit');
     await db.sql('analyze');
     expect(await db.sql(`select count(distinct day)::int as days, count(*)::int as n from public.daily_runs`)).toEqual([{ days: 31, n: 620000 }]);
+    expect(await db.sql(`select count(*)::int as n from public.runs where verified`)).toEqual([{ n: 1000000 }]);
     const [{ id: uid }] = await db.sql<{ id: string }>(
       `select d.user_id as id from public.daily_runs d join public.profiles p on p.id = d.user_id and not p.banned
        join public.runs r on r.user_id = d.user_id and r.id = d.run_id and not r.hidden
@@ -1217,7 +1225,7 @@ describe('functions', () => {
     }
     console.log(`daily_days over 31 boards of 20000: ${Math.round(ms)} ms`);
     expect(ms, 'daily_days').toBeLessThan(1500);
-  }, 300_000);
+  }, 600_000);
 
   it('a banner\'s check costs the same at any rank: 20000 players, runs on every board', async () => {
     // 20000 players with 20 runs each spread over the 13 boards, and 5 grinders with 2000 runs each
