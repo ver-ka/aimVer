@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import type { FakeRun, FakeState } from '../src/account/fake/state';
+import { awardAll } from '../src/account/fake/badges';
 import { FIXTURE_NOW, fixtureState } from '../src/account/fake/fixtures';
 import { BUILTIN_PRESETS, defaultStep } from '../src/preset';
 import { newPreset } from '../src/app/custom/logic';
@@ -99,7 +100,8 @@ function boardsWorld(): FakeState {
   const state = withJanuaryRuns(fixtureState(FIXTURE_NOW));
   const demo = state.profiles.find((p) => p.handle === 'demo')!;
   Object.assign(demo, { bio: 'GG EZ', setup: { ...demo.setup!, mouse: 'Logitech G Pro X' } });
-  return asPlayer(state, 'demo');
+  // the awards again over January's runs (demo's #1 among them), as the daily job would give them
+  return asPlayer(awardAll(state, FIXTURE_NOW), 'demo');
 }
 
 /**

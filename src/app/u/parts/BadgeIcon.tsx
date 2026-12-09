@@ -6,12 +6,6 @@ import { badgeDef, type BadgeFamily, type BadgeId } from '../../../account/badge
 // carries the badge). A tier draws its number beside the glyph (`.bdg-tier`). The code, flask, heart,
 // crown and flame are Lucide's shapes (ISC licence) redrawn to this grid; the rest are drawn here.
 
-/** The five dots of all-rounder, one per drill, at a star's points around (8, 8.5). */
-const STAR = [0, 72, 144, 216, 288].map((deg) => {
-  const a = (deg * Math.PI) / 180;
-  return [Math.round((8 + 5.4 * Math.sin(a)) * 100) / 100, Math.round((8.5 - 5.4 * Math.cos(a)) * 100) / 100] as const;
-});
-
 const GLYPHS: Readonly<Record<BadgeFamily, ReactNode>> = {
   // `</>` (Lucide code-xml)
   dev: <path d="M4.5 4.5 1.5 8l3 3.5M11.5 4.5l3 3.5-3 3.5M9.25 2.75l-2.5 10.5" />,
@@ -46,14 +40,8 @@ const GLYPHS: Readonly<Record<BadgeFamily, ReactNode>> = {
   streak: (
     <path d="M5.67 9.67A1.67 1.67 0 0 0 7.33 8c0-.92-.33-1.33-.67-2-.71-1.43-.15-2.7 1.33-4 .33 1.67 1.33 3.27 2.67 4.33 1.33 1.07 2 2.33 2 3.67a4.67 4.67 0 1 1-9.33 0c0-.77.29-1.53.67-2a1.67 1.67 0 0 0 1.67 1.67z" />
   ),
-  // five dots at a star's points, one per drill
-  'all-rounder': (
-    <>
-      {STAR.map(([cx, cy]) => (
-        <circle key={`${cx},${cy}`} cx={cx} cy={cy} r="1.4" fill="currentColor" stroke="none" />
-      ))}
-    </>
-  ),
+  // a radar of the five drills: the full pentagon, a player's shape inside it
+  'all-rounder': <path d="M8 2l6.09 4.42-2.33 7.16H4.24L1.91 6.42zM8 4.8l2.47 2.8-.47 3.55-3.41-.81-1.44-2.87z" />,
 };
 
 /** A badge's glyph, and its tier's number beside it when it has one: one inline `.bdg`, in the holder's colour. */

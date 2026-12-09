@@ -127,14 +127,29 @@ async function keyFocus(page: Page, el: ReturnType<Page['locator']>): Promise<vo
   await expect(el).toBeFocused();
 }
 
-/** The tooltip of a badge, as drawn: its text, opacity and box (from the badge's box and the tip's used width). */
+/**
+ * The tooltip of a badge, as drawn: its text, opacity and box (from the badge's box and the tip's used
+ * size), and its slack: how much wider the box is than its widest line (the lines laid out again at the
+ * tip's width, in its font).
+ */
 function tipOf(el: ReturnType<Page['locator']>) {
   return el.evaluate((e) => {
     const a = getComputedStyle(e, '::after');
     const r = e.getBoundingClientRect();
     const w = parseFloat(a.width);
+    const h = parseFloat(a.height);
     const left = a.left !== 'auto' && a.right === 'auto' ? r.left + parseFloat(a.left) : r.right - parseFloat(a.right) - w;
-    return { text: a.content, opacity: a.opacity, left, right: left + w, view: document.documentElement.clientWidth };
+    const top = a.top !== 'auto' ? r.top + parseFloat(a.top) : r.bottom - parseFloat(a.bottom) - h;
+    const chrome = parseFloat(a.paddingLeft) + parseFloat(a.paddingRight) + parseFloat(a.borderLeftWidth) + parseFloat(a.borderRightWidth);
+    const probe = document.createElement('div');
+    Object.assign(probe.style, { position: 'absolute', visibility: 'hidden', font: a.font, whiteSpace: a.whiteSpace, width: `${w - chrome}px` });
+    probe.textContent = e.getAttribute('data-tip-lines');
+    document.body.append(probe);
+    const range = document.createRange();
+    range.selectNodeContents(probe);
+    const widest = Math.max(...[...range.getClientRects()].map((x) => x.width));
+    probe.remove();
+    return { text: a.content, opacity: a.opacity, left, right: left + w, top, bottom: top + h, slack: w - chrome - widest, view: document.documentElement.clientWidth };
   });
 }
 
@@ -782,7 +797,13 @@ test.describe('profile', () => {
     const items = page.getByTestId('profile-badge');
     await expect(items).toHaveCount(mine.length);
     expect(await items.evaluateAll((els) => els.map((e) => e.getAttribute('data-badge')))).toEqual(mine.map((b) => b.id));
-    await expect(items).toHaveText(mine.map((b) => b.name));
+    await expect(items.locator('.pf-badge-name')).toHaveText(mine.map((b) => b.name));
+    // A screen reader reads the name, then the tip, once (the drawn tip is decoration).
+    for (const [i, b] of mine.entries()) {
+      const read = await items.nth(i).ariaSnapshot();
+      expect(read, b.id).toMatch(new RegExp(`listitem: ${b.name.replace(/[#]/g, '\\$&')} ?, ${b.tip.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+      expect(read.split(b.tip).length - 1, b.id).toBe(1);
+    }
     for (const [i, b] of mine.entries()) {
       await expect(items.nth(i)).toHaveAttribute('data-tip', b.tip);
       await expect(items.nth(i)).toHaveAttribute('data-tip', /· earned (by )?\d{4}-\d{2}-\d{2}$/);
@@ -797,15 +818,26 @@ test.describe('profile', () => {
     const [about, when] = mine[0].tip.split(' · ');
     await expect(items.first()).toHaveAttribute('data-tip-lines', `${about}\n${when}`);
     expect((await tipOf(items.first())).text).toContain(about);
+    // shown, the drawn tip is not read again (its alt text is empty)
+    expect((await items.first().ariaSnapshot()).split(about).length - 1).toBe(1);
+    // It opens below its badge (the heading above stays in sight) and fits its text.
+    const shown = await tipOf(items.first());
+    const chip = (await items.first().boundingBox())!;
+    expect(shown.top).toBeGreaterThanOrEqual(chip.y + chip.height);
+    expect(shown.slack).toBeLessThanOrEqual(2);
     await noSentences(page, 'profile');
 
     // A #1: its tip lists its boards.
     const { p, first } = firstHolder(state);
     await open(page, p.handle);
     const one = page.locator('[data-testid=profile-badge][data-badge=first]');
-    await expect(one).toHaveText('#1');
+    await expect(one.locator('.pf-badge-name')).toHaveText('#1');
     const boards = boardsOf(first!).map(boardName).join(', ');
     await expect(one).toHaveAttribute('data-tip', new RegExp(`^#1 on ${boards} · earned (by )?\\d{4}-\\d{2}-\\d{2}$`));
+    // its long tip wraps, its box no wider than its widest line
+    await one.hover();
+    await expect.poll(async () => (await tipOf(one)).opacity).toBe('1');
+    expect((await tipOf(one)).slack).toBeLessThanOrEqual(2);
     await noSentences(page, 'profile');
   });
 
@@ -833,12 +865,13 @@ test.describe('profile', () => {
   test('badges: a #1 whose run is hidden is gone', async ({ page }) => {
     const state = fixture();
     // A #1 held through one run only.
-    const holder = state.profiles.find((p) => liveBadges(state, p.id).find((b) => b.badge === 'first')?.runs.length === 1)!;
-    const run = liveBadges(state, holder.id).find((b) => b.badge === 'first')!.runs[0];
+    const holder = state.profiles.find((p) => liveBadges(state, p.id).find((b) => b.badge === 'first')?.runs.length === 1);
+    expect(holder, 'a fixture player holds #1 through one run').toBeDefined();
+    const run = liveBadges(state, holder!.id).find((b) => b.badge === 'first')!.runs[0];
     await useFake(page, state);
-    await open(page, holder.handle);
+    await open(page, holder!.handle);
     await expect(page.locator('[data-testid=profile-badge][data-badge=first]')).toHaveCount(1);
-    const runs = state.runs.map((r) => (r.userId === holder.id && r.summary.id === run.runId ? { ...r, hidden: true } : r));
+    const runs = state.runs.map((r) => (r.userId === holder!.id && r.summary.id === run.runId ? { ...r, hidden: true } : r));
     await page.evaluate((rs) => window.__aimverFake!.set({ runs: rs }), runs);
     await page.reload();
     await expect(page.getByTestId('profile-head')).toBeVisible();
@@ -863,6 +896,7 @@ test.describe('profile', () => {
       // inside the page's 16 px gutter
       expect(tip.left, tip.text).toBeGreaterThanOrEqual(15);
       expect(tip.right, tip.text).toBeLessThanOrEqual(tip.view - 15);
+      expect(tip.slack, tip.text).toBeLessThanOrEqual(2);
       expect(await sideways(), tip.text).toBe(0);
     }
   });
