@@ -12,8 +12,10 @@
 -- written here as literals: ROOM_MAX 8, ROOMS_OPEN_MAX 40, ROOMS_MADE_HOUR_MAX 10, ROOM_JOINS_HOUR_MAX 60,
 -- ROOM_PEEKS_HOUR_MAX 120, HOST_AWAY_MS 60 s, MEMBER_STALE_MS 10 min.
 -- - Every member call first checks the caller (a profile, not banned, else 'banned'), finds the open
---   room by its upper-cased code ('not_found') and the caller's current membership ('not_member'), marks
---   the caller seen (a page that calls is open), tidies the room, acts, bumps touched_at and nudges.
+--   room by its upper-cased code ('not_found') and the caller's current membership ('not_member'), both
+--   before the room's row is locked, marks the caller seen (a page that calls is open), tidies the room,
+--   acts, bumps touched_at and nudges. The server's room_settings and room_start answer a non-member
+--   'not_found', as for no room, so they tell a stranger nothing about a code.
 -- - The tidy: a current member who is banned or unseen for MEMBER_STALE_MS is left; a host who is gone,
 --   left, kicked or unseen for HOST_AWAY_MS hands host to the present member (seen within HOST_AWAY_MS)
 --   who joined first; a room with no current member is closed. It nudges only when it changed something.
@@ -367,9 +369,11 @@ end;
 $$;
 
 -- The start of every member call (and of the server's room_settings and room_start, for p_user):
--- checks the caller, locks the open room of p_code, requires the caller's current membership, marks the
--- caller seen and sweeps. Gives the room, its host after the sweep, whether the sweep changed something,
--- or an error ('banned', 'not_found', 'not_member') and no room.
+-- checks the caller, requires the caller's current membership of the open room of p_code, then locks
+-- the room, marks the caller seen and sweeps. A caller who is no current member is refused before the
+-- room's row is locked, so a stranger's probe never holds up its members. Gives the room, its host
+-- after the sweep, whether the sweep changed something, or an error ('banned', 'not_found',
+-- 'not_member') and no room.
 create function public.room_enter_as(p_user uuid, p_code text, out o_id uuid, out o_host uuid, out o_tidied boolean, out o_error text)
   language plpgsql volatile security definer set search_path = ''
   as $$
@@ -381,7 +385,19 @@ begin
     o_error := 'banned';
     return;
   end if;
-  select r.id into o_id from public.rooms r where r.code = upper(p_code) and r.closed_at is null for update;
+  select r.id into o_id from public.rooms r where r.code = upper(p_code) and r.closed_at is null;
+  if o_id is null then
+    o_error := 'not_found';
+    return;
+  end if;
+  if not exists (select 1 from public.room_members m where m.room_id = o_id and m.user_id = me and not m.kicked and m.left_at is null) then
+    o_id := null;
+    o_error := 'not_member';
+    return;
+  end if;
+  -- A member: the room's row lock, and both checks again under it (the room may have closed, or the
+  -- caller been removed, since).
+  select r.id into o_id from public.rooms r where r.id = o_id and r.closed_at is null for update;
   if o_id is null then
     o_error := 'not_found';
     return;
@@ -905,7 +921,8 @@ end;
 $$;
 
 -- Sets the settings of p_code's room (resolved and checked by the server, which alone can decode a
--- custom code): 'ok', or 'not_found', 'not_host' (p_user is not the host, or not a member), 'busy'
+-- custom code): 'ok', or 'not_found' (no open room, or p_user is no current member of it, so a
+-- stranger learns nothing about a code), 'not_host' (a member who is not the host), 'busy'
 -- (not in the lobby: a round, between rounds, or a finished match before its rematch). Clears every
 -- ready and nudges. p_user is marked seen and the room tidied first, as in a member call.
 create function public.room_settings(p_user uuid, p_code text, p_settings jsonb) returns text
@@ -915,7 +932,7 @@ declare
   e record;
 begin
   select * into e from public.room_enter_as(p_user, p_code);
-  if e.o_error = 'not_member' then return 'not_host'; end if;
+  if e.o_error = 'not_member' then return 'not_found'; end if;
   if e.o_error is not null then return e.o_error; end if;
   if e.o_host is distinct from p_user then return public.room_after(e.o_id, e.o_tidied, 'not_host'); end if;
   if public.room_phase(e.o_id) <> 'lobby' then return public.room_after(e.o_id, e.o_tidied, 'busy'); end if;
@@ -927,7 +944,8 @@ $$;
 
 -- Starts a round of p_code's room with seed p_seed: { "round": n, "go_at": ms } or { "error": … }, in
 -- this order: 'banned' (p_user has no profile or is banned; the route has refused them already),
--- 'not_found', 'not_host' (also for a non-member), 'busy' (a round is open; an overdue one is closed
+-- 'not_found' (also for a non-member: a stranger learns nothing about a code), 'not_host' (a member
+-- who is not the host), 'busy' (a round is open; an overdue one is closed
 -- first), 'over' (the match is over: rematch first), then the roster rule. The roster is the present
 -- (seen within PRESENT_MS, 45 s) non-watching current members, in joined order. In the lobby: without
 -- p_force fewer than 2 is 'need_2' and an unready one is 'not_ready'; with p_force the ready ones must
@@ -951,7 +969,7 @@ declare
   go timestamptz;
 begin
   select * into e from public.room_enter_as(p_user, p_code);
-  if e.o_error = 'not_member' then return jsonb_build_object('error', 'not_host'); end if;
+  if e.o_error = 'not_member' then return jsonb_build_object('error', 'not_found'); end if;
   if e.o_error is not null then return jsonb_build_object('error', e.o_error); end if;
   changed := e.o_tidied;
   if e.o_host is distinct from p_user then

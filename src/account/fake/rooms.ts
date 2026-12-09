@@ -259,7 +259,7 @@ export function fakeRoomJoin(s: FakeState, userId: string, code: string, now: nu
   return { id: room.id };
 }
 
-/** room_settings: host only ('not_host', also for a non-member), lobby only ('busy'); clears every ready. */
+/** room_settings: a non-member gets 'not_found' (as for no room), a member who is not the host 'not_host'; lobby only ('busy'); clears every ready. */
 export function fakeRoomSettings(
   s: FakeState,
   userId: string,
@@ -269,7 +269,7 @@ export function fakeRoomSettings(
   nudge: Nudge,
 ): 'ok' | 'not_found' | 'not_host' | 'busy' | 'banned' {
   const e = enterAs(s, userId, code, now);
-  if ('error' in e) return e.error === 'not_member' ? 'not_host' : e.error;
+  if ('error' in e) return e.error === 'not_member' ? 'not_found' : e.error;
   if (e.host !== userId) return after(e.room, e.tidied, 'not_host', now, nudge);
   if (fakeRoomPhase(e.room) !== 'lobby') return after(e.room, e.tidied, 'busy', now, nudge);
   e.room.settings = settings;
@@ -278,7 +278,7 @@ export function fakeRoomSettings(
 }
 
 /**
- * room_start: 'banned', 'not_found', 'not_host' (also for a non-member), 'busy' (an overdue open round
+ * room_start: 'banned', 'not_found' (also for a non-member), 'not_host' (a member), 'busy' (an overdue open round
  * is closed first), 'over', then the roster rule: present non-watching current members in joined
  * order; in the lobby every one ready ('need_2', 'not_ready'), or with `force` the ready ones, 2 or
  * more with the second-earliest ready START_ANYWAY_MS old; between rounds 'need_2' only.
@@ -293,7 +293,7 @@ export function fakeRoomStart(
   nudge: Nudge,
 ): { round: number; goAt: number } | { error: 'not_found' | 'not_host' | 'busy' | 'not_ready' | 'need_2' | 'over' | 'banned' } {
   const e = enterAs(s, userId, code, now);
-  if ('error' in e) return { error: e.error === 'not_member' ? 'not_host' : e.error };
+  if ('error' in e) return { error: e.error === 'not_member' ? 'not_found' : e.error };
   const room = e.room;
   let changed = e.tidied;
   const refuse = (error: 'not_host' | 'busy' | 'not_ready' | 'need_2' | 'over') => {

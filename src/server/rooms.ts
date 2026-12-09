@@ -103,7 +103,7 @@ export async function handleRoomJoin(deps: ServerDeps, token: string | null, cod
 
 const SETTINGS_STATUS = { not_found: 404, not_host: 403, busy: 409, banned: 403 } as const;
 
-/** POST /api/rooms/[code]/settings: 403 `banned`; 400 `bad_request` or `one_drill`; 404 `not_found`; 403 `not_host`; 409 `busy` outside the lobby. */
+/** POST /api/rooms/[code]/settings: 403 `banned`; 400 `bad_request` or `one_drill`; 404 `not_found` (also for a non-member); 403 `not_host`; 409 `busy` outside the lobby. */
 export async function handleRoomSettings(deps: ServerDeps, token: string | null, code: string, body: unknown): Promise<Reply<{ ok: true }>> {
   const user = await allowedPlayer(deps, token);
   if (typeof user !== 'string') return user;
@@ -179,8 +179,9 @@ async function store(deps: ServerDeps, user: string, roomId: string, round: numb
  * `{ round, summary }` or `{ round, forfeit: true }`. In order: 401/403 `no_handle`; 413 `too_large`;
  * 400 `bad_request` for meta of no such shape; the round (404 `no_round`; a player who is no longer a
  * current member, whose summary names a room, gets their stored result of that round from room_submit);
- * 403 `not_roster`; another round than the latest, or a closed one, is 409 `closed`, or 409 `done` with
- * the player's stored status when they have one; banned → void; forfeit → dnf; else the run is judged
+ * 403 `not_roster`; another round than the latest is 409 `closed`; a result already stored for the
+ * round (open or closed) is 409 `done` with its status, before any judging; a closed round with none is
+ * 409 `closed`; banned → void; forfeit → dnf; else the run is judged
  * (400 `bad_request` for a summary that does not parse), a throw while judging storing void `error`;
  * then room_submit: 200 `{ status }`, or 409 `{ error: 'done', status }` with the result stored first.
  * The reason is stored, never answered.
@@ -196,13 +197,17 @@ export async function handleRoomSubmit(deps: ServerDeps, token: string | null, c
   const row = await deps.store.roomRound(p.user, c);
   if (row === null) {
     // Kicked, left or removed by the tidy: a roster player of an open round got a dnf then, which stands (F14).
+    // So a banned member the tidy removed before their submit ends with that dnf, not void `banned`;
+    // both score 0. A label naming a round the caller is not on is room_submit's `no_round`.
     const label = m.forfeit ? undefined : parseRunSummary(m.summary)?.room;
     if (label === undefined || label.round !== m.round) return fail(404, 'no_round');
     return store(deps, p.user, label.id, m.round, zero('dnf', 'removed'));
   }
   if (!row.roster.includes(p.user)) return fail(403, 'not_roster');
   if (m.round !== row.round) return fail(409, 'closed');
-  if (row.closed) return row.mine === null ? fail(409, 'closed') : { status: 409, body: { error: 'done', status: row.mine } };
+  // A result already stored answers before any judging, open round or closed: a retry never unzips or replays again.
+  if (row.mine !== null) return { status: 409, body: { error: 'done', status: row.mine } };
+  if (row.closed) return fail(409, 'closed');
 
   let result: RoomResultRow;
   if (p.banned) result = zero('void', 'banned');

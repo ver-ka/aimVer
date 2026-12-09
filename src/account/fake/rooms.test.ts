@@ -618,7 +618,7 @@ describe('rounds', () => {
       ready(host, code);
       ready(a, code);
       expect(start(a, code)).toEqual({ error: 'not_host' });
-      expect(start(player(), code)).toEqual({ error: 'not_host' });
+      expect(start(player(), code)).toEqual({ error: 'not_found' });
       expect(start(host, 'ZZZZ')).toEqual({ error: 'not_found' });
       expect(start(host, code)).toEqual({ error: 'not_ready' });
       expect(act(b, code, { kind: 'watch', on: true })).toBe('ok');
@@ -920,7 +920,7 @@ describe('rounds', () => {
     const [host, a] = members;
     ready(a, code);
     expect(settingsOf(a, code, FT3)).toBe('not_host');
-    expect(settingsOf(player(), code, FT3)).toBe('not_host');
+    expect(settingsOf(player(), code, FT3)).toBe('not_found');
     expect(settingsOf(host, 'ZZZZ', FT3)).toBe('not_found');
     nudged = [];
     expect(settingsOf(host, code, FT3)).toBe('ok');

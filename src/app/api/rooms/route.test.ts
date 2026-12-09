@@ -133,6 +133,15 @@ describe('POST /api/rooms/[code]/settings', () => {
     expect(await answer(await settings.POST(req(`/${code}/settings`, long), ctx(code)))).toEqual([400, { error: 'bad_request' }]);
   });
 
+  it('a non-member gets 404 not_found for a live code, as for no room', async () => {
+    const { code } = await made();
+    const THEM = '00000000-0000-4000-8000-000000000003';
+    addPlayer(THEM, 'them');
+    expect(await answer(await settings.POST(req(`/${code}/settings`, json({ settings: GRID }), THEM), ctx(code)))).toEqual([404, { error: 'not_found' }]);
+    expect(await answer(await start.POST(req(`/${code}/start`, '{}', THEM), ctx(code)))).toEqual([404, { error: 'not_found' }]);
+    expect(await answer(await start.POST(req(`/${code}/start`, '{}', YOU), ctx(code)))).toEqual([403, { error: 'not_host' }]);
+  });
+
   it('the host sets them', async () => {
     const { code } = await made();
     expect(await answer(await settings.POST(req(`/${code}/settings`, json({ settings: { ...GRID, durationMs: 60000 } })), ctx(code)))).toEqual([200, { ok: true }]);

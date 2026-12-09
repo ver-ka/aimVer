@@ -753,7 +753,8 @@ describe('rooms', () => {
         await ready(host, code);
         await ready(a, code);
         expect(await start(a, code)).toEqual({ error: 'not_host' });
-        expect(await start(await player(), code)).toEqual({ error: 'not_host' });
+        // A non-member learns nothing about the code: not_found, as for a code with no room.
+        expect(await start(await player(), code)).toEqual({ error: 'not_found' });
         expect(await start(host, 'ZZZZ')).toEqual({ error: 'not_found' });
         expect(await start(host, code)).toEqual({ error: 'not_ready' });
         // a watcher does not block, and is not on the roster
@@ -1039,12 +1040,32 @@ describe('rooms', () => {
       expect((await roundRow(id, 2)).roster).toEqual([a, b]);
     });
 
+    it("a non-member's start or settings is not_found and takes no lock on the room's row; a member's takes it", async () => {
+      const { code, members } = await room(2, GRID);
+      const stranger = await player();
+      const rowLocks = (uid: string, sql: string, args: unknown[]) =>
+        db.as(SERVICE, async (q) => {
+          const [answer] = await q<{ r: unknown }>(`select ${sql} as r`, args);
+          const locks = await q<{ mode: string }>(`select mode from pg_locks where locktype = 'relation' and relation = 'public.rooms'::regclass and pid = pg_backend_pid()`);
+          return { answer: answer.r, modes: locks.map((l) => l.mode) };
+        });
+      const s1 = await rowLocks(stranger, 'public.room_start($1, $2, 7, false)', [stranger, code]);
+      expect(s1.answer).toEqual({ error: 'not_found' });
+      expect(s1.modes).not.toContain('RowShareLock');
+      const s2 = await rowLocks(stranger, 'public.room_settings($1, $2, $3::jsonb)', [stranger, code, JSON.stringify(FT3)]);
+      expect(s2.answer).toBe('not_found');
+      expect(s2.modes).not.toContain('RowShareLock');
+      const m = await rowLocks(members[1], 'public.room_settings($1, $2, $3::jsonb)', [members[1], code, JSON.stringify(FT3)]);
+      expect(m.answer).toBe('not_host');
+      expect(m.modes).toContain('RowShareLock');
+    });
+
     it('settings: host only, lobby only; a change clears ready and nudges once', async () => {
       const { id, code, members } = await room(2, GRID);
       const [host, a] = members;
       await ready(a, code);
       expect(await settingsOf(a, code, FT3)).toBe('not_host');
-      expect(await settingsOf(await player(), code, FT3)).toBe('not_host');
+      expect(await settingsOf(await player(), code, FT3)).toBe('not_found');
       expect(await settingsOf(host, 'ZZZZ', FT3)).toBe('not_found');
       await db.sql(`truncate realtime.messages`);
       expect(await settingsOf(host, code, FT3)).toBe('ok');

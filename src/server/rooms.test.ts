@@ -260,7 +260,8 @@ describe('settings', () => {
     const { code } = await room();
     const next = { settings: { ...GRID15, durationMs: 30000 } };
     expect(await handleRoomSettings(deps, YOU, code, next)).toEqual({ status: 403, body: { error: 'not_host' } });
-    expect(await handleRoomSettings(deps, THEM, code, next)).toEqual({ status: 403, body: { error: 'not_host' } });
+    // A non-member learns nothing about the code: 404, as for a code with no room.
+    expect(await handleRoomSettings(deps, THEM, code, next)).toEqual({ status: 404, body: { error: 'not_found' } });
     expect(await handleRoomSettings(deps, ME, 'ZZZZ', next)).toEqual({ status: 404, body: { error: 'not_found' } });
     expect(await handleRoomSettings(deps, ME, 'IIII', next)).toEqual({ status: 404, body: { error: 'not_found' } });
     expect(await handleRoomSettings(deps, ME, code, { settings: { ...GRID15, durationMs: 1 } })).toEqual({ status: 400, body: { error: 'bad_request' } });
@@ -326,6 +327,7 @@ describe('start', () => {
     expect(await handleRoomStart(deps, ME, 'ZZZZ', {})).toEqual({ status: 404, body: { error: 'not_found' } });
     expect(await handleRoomStart(deps, ME, 'IIII', {})).toEqual({ status: 404, body: { error: 'not_found' } });
     expect(await handleRoomStart(deps, YOU, code, {})).toEqual({ status: 403, body: { error: 'not_host' } });
+    expect(await handleRoomStart(deps, THEM, code, {})).toEqual({ status: 404, body: { error: 'not_found' } });
     expect(await handleRoomStart(deps, ME, code, {})).toEqual({ status: 409, body: { error: 'not_ready' } });
     const start = vi.spyOn(deps.store, 'roomStart');
     for (const error of ['busy', 'not_ready', 'need_2', 'over'] as const) {
@@ -458,6 +460,35 @@ describe('submit', { timeout: 60000 }, () => {
     // A forged retry does not change the stored result.
     expect(await submit(ME, r.code, await submission(run, r.id, r.round, { score: 1 }))).toEqual({ status: 409, body: { error: 'done', status: 'ok' } });
     expect(resultOf(r.code, ME, r.round)?.status).toBe('ok');
+  });
+
+  it('a retry with a stored result is answered 409 done before any judging, while the round is open', async () => {
+    const r = await started();
+    const run = honest(r.config, r.seed);
+    clock(r.goAt + r.config.durationMs);
+    expect(await submit(ME, r.code, await submission(run, r.id, r.round))).toEqual(ok);
+    const write = vi.spyOn(deps.store, 'roomSubmit');
+    // A summary that would be 400 and a log that would be void if judged: the stored result answers first.
+    expect(await submit(ME, r.code, { meta: { round: r.round, summary: { id: 'x' } }, logGz: new Uint8Array([1, 2, 3]) })).toEqual({ status: 409, body: { error: 'done', status: 'ok' } });
+    expect(await handleRoomSubmit(deps, ME, r.code, { round: r.round, forfeit: true }, new Uint8Array())).toEqual({ status: 409, body: { error: 'done', status: 'ok' } });
+    expect(write).not.toHaveBeenCalled();
+    expect(roomOf(r.code).rounds[0].closedAt).toBeNull();
+    expect(resultOf(r.code, ME, r.round)?.status).toBe('ok');
+  });
+
+  it('a crafted room label through the fallback (another room, a round the caller is not on) is 404 no_round, nothing written', async () => {
+    const r = await started();
+    // THEM's own room, where THEM is no member of r's round.
+    const theirs = await handleRoomCreate(deps, THEM, { settings: GRID15 });
+    const theirCode = (theirs.body as { code: string }).code;
+    const run = honest(r.config, r.seed);
+    clock(r.goAt + r.config.durationMs);
+    // Not a member of r's room: room_round is null, so the label decides, and room_submit refuses it.
+    expect(await submit(THEM, r.code, await submission(run, r.id, r.round))).toEqual({ status: 404, body: { error: 'no_round' } });
+    // A label naming r's room on THEM's own code: THEM's room has no round.
+    expect(await submit(THEM, theirCode, await submission(run, r.id, r.round))).toEqual({ status: 404, body: { error: 'no_round' } });
+    expect(resultOf(r.code, THEM, r.round)).toBeUndefined();
+    expect(roomOf(r.code).results).toEqual([]);
   });
 
   it('the last submitter\'s retry after its own submission closed the round gets 409 done with ok (F2)', async () => {
