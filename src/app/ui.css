@@ -903,11 +903,14 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 /* badges: the heading, then a row of icon tiles (BadgeIcon), each its tip on hover, focus or a tap; the rows wrap */
 .pf-badges { background: var(--bg2); border-radius: 10px; padding: 20px 24px; }
 .pf-badges > .pf-h { margin-bottom: 14px; }
-.pf-badge-list { display: flex; flex-wrap: wrap; gap: 14px 12px; margin: 0; padding: 0; list-style: none; }
+.pf-badge-list { display: flex; flex-wrap: wrap; gap: 14px 16px; margin: 0; padding: 0; list-style: none; }
 .pf-badge { position: relative; display: block; border-radius: 8px; cursor: default; -webkit-tap-highlight-color: transparent; }
 .pf-badge:focus:not(:focus-visible) { outline: none; }
 .pf-badge .bdg-tile { transition: background-color 120ms ease, transform 120ms ease; }
-.pf-badge:is(:hover, :focus) .bdg-tile { background: color-mix(in srgb, var(--bdg-c) 24%, transparent); transform: translateY(-1px); }
+.pf-badge:focus .bdg-tile { background: color-mix(in srgb, var(--bdg-c) 24%, transparent); transform: translateY(-1px); }
+@media (hover: hover) {
+  .pf-badge:hover .bdg-tile { background: color-mix(in srgb, var(--bdg-c) 24%, transparent); transform: translateY(-1px); }
+}
 /*
  * a badge's tip: under its badge (the heading above stays in sight), centred on it and moved sideways to
  * stay inside the page's gutter, its caret on the badge, as wide as its widest line (Badges.tsx sets
@@ -920,7 +923,12 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .pf-tip-name { color: var(--hi); font-size: 13px; line-height: 18px; font-weight: 600; }
 .pf-tip-about { color: var(--fg); font-size: 12px; line-height: 17px; }
 .pf-tip-when { margin-top: 2px; color: var(--dim); font-size: 12px; line-height: 17px; font-variant-numeric: tabular-nums; }
-.pf-badge:is(:hover, :focus) .pf-tip { display: block; }
+/* shown on focus (a click, a tap or the keyboard) and, where there is a pointer that hovers, on hover; one at a time: a hovered badge's tip hides a focused one's */
+.pf-badge:focus .pf-tip { display: block; }
+@media (hover: hover) {
+  .pf-badge:hover .pf-tip { display: block; }
+  .pf-badge-list:has(.pf-badge:hover) .pf-badge:not(:hover) .pf-tip { display: none; }
+}
 /*
  * a badge's art (BadgeIcon): its glyph in its family's colour (--bdg-c); as a tile, on a rounded square
  * tinted with that colour, a tier's number in a pill on its corner (cut out of the ground beneath,
@@ -930,7 +938,9 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .bdg > svg { display: block; flex: none; }
 .bdg-tile { position: relative; box-sizing: border-box; width: 30px; height: 30px; border: 1px solid color-mix(in srgb, var(--bdg-c) 30%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--bdg-c) 14%, transparent); }
 .bdg-small { width: 16px; height: 16px; }
-.bdg-tier { position: absolute; right: -7px; bottom: -7px; box-sizing: content-box; min-width: 8px; height: 12px; padding: 0 3px; border: 2px solid var(--bdg-ground, var(--bg2)); border-radius: 8px; background: var(--bdg-c); color: var(--bdg-ground, var(--bg2)); font-family: ui-sans-serif, system-ui, sans-serif; font-size: 10px; line-height: 12px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
+/* a tier's glyph sits up and left of centre, clear of the pill */
+.bdg-tile:has(.bdg-tier) > svg { transform: translate(-2px, -2px); }
+.bdg-tier { position: absolute; right: -9px; bottom: -7px; box-sizing: content-box; min-width: 8px; height: 12px; padding: 0 3px; border: 2px solid var(--bdg-ground, var(--bg2)); border-radius: 8px; background: var(--bdg-c); color: var(--bdg-ground, var(--bg2)); font-family: ui-sans-serif, system-ui, sans-serif; font-size: 10px; line-height: 12px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
 .pf-mid { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 28px; align-items: start; }
 .pf-mid.pf-solo { grid-template-columns: minmax(0, 1fr); }
 .pf-readout { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px 12px; font-size: 13px; color: var(--dim); font-variant-numeric: tabular-nums; }

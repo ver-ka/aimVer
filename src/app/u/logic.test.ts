@@ -225,16 +225,16 @@ describe('badgeTip', () => {
   });
 
   it('#1 names its boards', () => {
-    expect(badgeLines({ id: 'first', at: AT, boards: [GRID30, FLICKS60], backfill: false })).toEqual(['#1', '#1 on gridshot 30 s, flicks 60 s', 'earned 2026-12-09']);
+    expect(badgeLines({ id: 'first', at: AT, boards: [GRID30, FLICKS60], backfill: false })).toEqual(['#1', 'on gridshot 30 s, flicks 60 s', 'earned 2026-12-09']);
   });
 
   it('a badge the launch backfill gave says earned by that day, not a false exact one', () => {
     expect(badgeLines({ id: 'streak-7', at: AT, boards: [], backfill: true })[2]).toBe('earned by 2026-12-09');
-    expect(badgeTip({ id: 'first', at: AT, boards: [GRID30], backfill: true })).toBe('#1 · #1 on gridshot 30 s · earned by 2026-12-09');
+    expect(badgeTip({ id: 'first', at: AT, boards: [GRID30], backfill: true })).toBe('#1 · on gridshot 30 s · earned by 2026-12-09');
   });
 
   it('a #1 with no board read says what it is for', () => {
-    expect(badgeLines({ id: 'first', at: AT, boards: [], backfill: false })[1]).toBe('#1 on an all-time board');
+    expect(badgeLines({ id: 'first', at: AT, boards: [], backfill: false })[1]).toBe('on an all-time board');
   });
 
   it("every badge's tip is a lowercase label with no full stop outside a number", () => {

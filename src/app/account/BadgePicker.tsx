@@ -49,6 +49,9 @@ export function BadgePicker({ handle, value, onPick }: { handle: string; value: 
   // auto is checked for no pick, and for a pick known not to be held; a pick not yet known checks nothing
   const auto = value === null || (read.state === 'ok' && !held);
   const rarest = earned[0];
+  const clear = () => {
+    if (value !== null) onPick(null);
+  };
   return (
     <fieldset className="ac-bdgs" role="radiogroup" aria-labelledby={legend} data-testid="badge-picker">
       <legend className="dhead" id={legend}>
@@ -59,10 +62,9 @@ export function BadgePicker({ handle, value, onPick }: { handle: string; value: 
           id="auto"
           describedBy={rarest === undefined ? undefined : `${legend}-auto`}
           checked={auto}
+          onPick={clear}
           // a click on auto clears a stored pick even when auto already shows checked (no change fires then)
-          onPick={() => {
-            if (value !== null) onPick(null);
-          }}
+          onClick={clear}
           badge={rarest}
           extra={
             rarest !== undefined && (
@@ -99,6 +101,7 @@ function Choice({
   badge,
   checked,
   onPick,
+  onClick,
   extra,
   children,
 }: {
@@ -110,13 +113,15 @@ function Choice({
   badge: BadgeId | undefined;
   checked: boolean;
   onPick: () => void;
+  /** Also on a click (auto only: a click on it clears a stale pick it shows checked, where no change fires). */
+  onClick?: () => void;
   /** Said after the name: for auto, the badge it shows. */
   extra?: ReactNode;
   children: ReactNode;
 }): ReactElement {
   return (
     <label className={checked ? 'opt ac-bdg on' : 'opt ac-bdg'} data-testid={`badge-${id}`} data-badge-choice={id} data-badge={badge}>
-      <input type="radio" name="badge" className="ac-bdg-in" value={id} aria-describedby={describedBy} checked={checked} onChange={onPick} onClick={onPick} />
+      <input type="radio" name="badge" className="ac-bdg-in" value={id} aria-describedby={describedBy} checked={checked} onChange={onPick} onClick={onClick} />
       {children}
       {extra}
       <span className="opt-check">

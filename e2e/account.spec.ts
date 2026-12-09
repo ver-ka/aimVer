@@ -524,6 +524,10 @@ test.describe('the editor', () => {
     await save(page).click();
     await expect(page.getByTestId('saved')).toBeVisible();
     expect((await stored(page, 'demo')).badgeChoice).toBe('top10');
+    // a click on the chip already picked edits nothing (the saved notice stays)
+    await picker.getByTestId('badge-top10').click();
+    await expect(page.getByTestId('saved')).toBeVisible();
+    await expect(save(page)).toBeDisabled();
     await page.reload();
     await expect(page.getByTestId('badge-picker').getByRole('radio', { name: 'top 10', exact: true })).toBeChecked();
 

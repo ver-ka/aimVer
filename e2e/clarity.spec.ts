@@ -248,10 +248,10 @@ test('iconContrasts reads an icon against the fill behind it', async ({ page }) 
 
 test('iconContrasts reads a badge against its tinted tile', async ({ page }) => {
   await page.setContent(
-    `<div style="background:#000000"><span class="bdg" data-family="dev" style="color:#808080;background:rgba(128,128,128,0.5)"><svg width="16" height="16"><path d="M0 0h16v16z"/></svg></span></div>`,
+    `<div style="background:#000000"><span class="bdg" data-family="dev" style="color:#808080;background:color-mix(in srgb, #808080 50%, transparent)"><svg width="16" height="16"><path d="M0 0h16v16z"/></svg></span></div>`,
   );
   const reads = await iconContrasts(page, 'div');
   expect(reads.map((r) => r.label)).toEqual(['badge dev']);
-  // grey on half grey over black (#404040), 2.6, not grey on black, 5.3
+  // grey on half grey over black (#404040), 2.6, not grey on black, 5.3: the tile's color-mix is read
   expect(reads[0].ratio).toBeCloseTo(2.62, 1);
 });

@@ -145,15 +145,21 @@ describe('buttons', () => {
       const [a, b] = [ch(c), ch(ground)];
       return `#${a.map((x, i) => Math.round(x * p + b[i] * (1 - p)).toString(16).padStart(2, '0')).join('')}`;
     };
-    const tile = uiBlocks.find((b) => b.selectors.includes('.bdg-tile'))!;
-    expect(tile.props.background).toBe('color-mix(in srgb, var(--bdg-c) 14%, transparent)');
+    // the tile's tints as the CSS draws them: at rest, and hovered or focused
+    const tint = (selector: string) => {
+      const v = uiBlocks.find((b) => b.selectors.includes(selector))?.props.background ?? '';
+      const m = /^color-mix\(in srgb, var\(--bdg-c\) (\d+)%, transparent\)$/.exec(v);
+      expect(m, `${selector}: ${v}`).not.toBeNull();
+      return Number(m![1]) / 100;
+    };
+    const tints = [tint('.bdg-tile'), tint('.pf-badge:focus .bdg-tile'), tint('.pf-badge:hover .bdg-tile')];
     const low: string[] = [];
     for (const theme of THEMES) {
       const { props } = blockOf(theme);
       for (const colour of new Set(Object.values(BADGE_COLOUR))) {
         const c = props[`--${colour}`];
         for (const ground of ['--bg2', '--bg3']) {
-          for (const p of [0.14, 0.24]) {
+          for (const p of tints) {
             const r = ratio(c, mix(c, props[ground], p));
             if (r < 3) low.push(`${theme} ${colour} on its tile over ${ground} at ${p}: ${r.toFixed(2)}`);
           }

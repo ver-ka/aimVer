@@ -48,6 +48,10 @@ describe('BADGES', () => {
     });
   });
 
+  it('a tip line never restates the name above it', () => {
+    for (const b of BADGES) expect(b.about.startsWith(b.name), b.id).toBe(false);
+  });
+
   it('copy is lowercase labels', () => {
     for (const b of BADGES) {
       for (const text of [b.name, b.about]) {
@@ -56,8 +60,10 @@ describe('BADGES', () => {
       }
     }
     expect(badgeDef('dev').about).toBe('made aimVer');
-    expect(badgeDef('runs-10000').about).toBe('10,000 ranked runs');
-    expect(badgeDef('time-50h').about).toBe('50 h played in ranked runs');
+    expect(badgeDef('runs-10000').about).toBe('ranked runs played');
+    expect(badgeDef('time-50h').about).toBe('played in ranked runs');
+    expect(badgeDef('first').about).toBe('on an all-time board');
+    expect(badgeDef('top10').about).toBe('on an all-time board');
     expect(badgeDef('streak-30').about).toBe('ranked runs 30 days in a row');
   });
 });

@@ -139,9 +139,14 @@ function tipOf(el: ReturnType<Page['locator']>) {
     const r = t.getBoundingClientRect();
     const a = getComputedStyle(t);
     const chrome = parseFloat(a.paddingLeft) + parseFloat(a.paddingRight) + parseFloat(a.borderLeftWidth) + parseFloat(a.borderRightWidth);
-    const range = document.createRange();
-    range.selectNodeContents(t);
-    const widest = shown ? Math.max(...[...range.getClientRects()].map((x) => x.width)) : 0;
+    // the text's line boxes only (a block line's own box is the tip's full width)
+    let widest = 0;
+    const walk = document.createTreeWalker(t, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n !== null && shown; n = walk.nextNode()) {
+      const range = document.createRange();
+      range.selectNodeContents(n);
+      for (const x of range.getClientRects()) widest = Math.max(widest, x.width);
+    }
     const caret = t.getBoundingClientRect().left + parseFloat(getComputedStyle(t, '::before').left) + 4;
     const badge = e.getBoundingClientRect();
     return {
@@ -841,7 +846,7 @@ test.describe('profile', () => {
     await open(page, p.handle);
     const one = page.locator('[data-testid=profile-badge][data-badge=first]');
     const boards = boardsOf(first!).map(boardName).join(', ');
-    await expect(one).toHaveAttribute('data-badge-tip', new RegExp(`^#1 · #1 on ${boards} · earned (by )?\\d{4}-\\d{2}-\\d{2}$`));
+    await expect(one).toHaveAttribute('data-badge-tip', new RegExp(`^#1 · on ${boards} · earned (by )?\\d{4}-\\d{2}-\\d{2}$`));
     // its long tip wraps, its box no wider than its widest line
     await one.hover();
     await expect.poll(async () => (await tipOf(one)).shown).toBe(true);
@@ -888,6 +893,43 @@ test.describe('profile', () => {
     expect(new Set([ink('dev'), ink('supporter'), ink('time-100h'), ink('runs-10000'), ink('streak-7')]).size).toBe(5);
   });
 
+  test('badges: one tip at a time: a clicked badge\'s tip gives way to a hovered one, and a click elsewhere closes it', async ({ page }) => {
+    await useFake(page, fixture());
+    await open(page, 'demo');
+    const items = page.getByTestId('profile-badge');
+    const tips = page.locator('.pf-tip');
+    const visible = () => tips.evaluateAll((els) => els.filter((e) => e.checkVisibility()).length);
+    await items.first().click();
+    await expect(items.first()).toBeFocused();
+    await expect.poll(visible).toBe(1);
+    await items.nth(1).hover();
+    await expect.poll(async () => (await tipOf(items.nth(1))).shown).toBe(true);
+    expect(await visible()).toBe(1);
+    // the pointer off the badges: the focused one's tip again, then a click elsewhere closes it
+    await page.mouse.move(5, 5);
+    await expect.poll(async () => (await tipOf(items.first())).shown).toBe(true);
+    await page.getByTestId('profile-badges').getByRole('heading').click();
+    await expect.poll(visible).toBe(0);
+    await expect(items.first()).not.toBeFocused();
+  });
+
+  test('badges: the open tip is placed again when the window is resized', async ({ page }) => {
+    const state = fixture();
+    const { p } = firstHolder(state);
+    await useFake(page, state);
+    await open(page, p.handle);
+    const one = page.locator('[data-testid=profile-badge][data-badge=first]');
+    await keyFocus(page, one);
+    await expect.poll(async () => (await tipOf(one)).shown).toBe(true);
+    // narrower than the tip was laid out for: it wraps again, inside the gutter, its caret on its badge
+    await page.setViewportSize({ width: 300, height: 900 });
+    await expect.poll(async () => (await tipOf(one)).right).toBeLessThanOrEqual(285);
+    const tip = await tipOf(one);
+    expect(tip.left).toBeGreaterThanOrEqual(15);
+    expect(tip.caretOff).toBeLessThanOrEqual(1.5);
+    expect(tip.slack).toBeLessThanOrEqual(2);
+  });
+
   test('badges: on a touch screen a tap shows the tip and a tap elsewhere hides it', async ({ browser }) => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'dark' });
     const page = await ctx.newPage();
@@ -908,6 +950,9 @@ test.describe('profile', () => {
     // a tap elsewhere hides it
     await page.getByTestId('profile-badges').getByRole('heading').tap();
     await expect.poll(async () => (await tipOf(items.nth(1))).shown).toBe(false);
+    await expect(items.nth(1)).not.toBeFocused();
+    // a touch screen has no hover: nothing is shown through a hover left behind
+    expect(await page.evaluate(() => matchMedia('(hover: hover)').matches)).toBe(false);
     await ctx.close();
   });
 
