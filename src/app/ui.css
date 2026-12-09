@@ -1006,7 +1006,6 @@ a.pf-score:hover { color: var(--blue); }
 .pf-row { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-top: 1px solid var(--bg3); font-size: 14px; }
 .pf-row dt { color: var(--dim); }
 .pf-row dd { margin: 0; color: var(--hi); text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-.pf-finder dd { color: var(--blue); }
 .pf-heat { overflow-x: auto; }
 .pf-heat:focus-visible { outline: 1px solid var(--blue); outline-offset: 4px; }
 .pf-months, .pf-days { display: grid; grid-template-columns: repeat(53, minmax(0, 1fr)); column-gap: 3px; }

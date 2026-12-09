@@ -1,5 +1,4 @@
-import { currentEstimate } from '../finder/view';
-import { activeMouse, type FinderSession, type Settings } from '../store';
+import { activeMouse, type Settings } from '../store';
 import { theme } from '../theme';
 import type { BadgeId } from './badges';
 import type { BannerId } from './banners';
@@ -92,15 +91,6 @@ export function avatarOk(url: string | null, storageOrigin: string | null = null
 export function setupCardOf(s: Settings): SetupCard {
   const m = activeMouse(s);
   return { mouse: Array.from(m.name).slice(0, MOUSE_NAME_MAX).join(''), dpi: m.dpi, cm360: s.cm360, gameId: s.gameId };
-}
-
-/**
- * The finder card: the current estimate of the settings' setup (currentEstimate, as the finder's
- * dashboard and home's card show it), or null with none. `sessions` oldest first, as the store lists them.
- */
-export function finderCardOf(sessions: readonly FinderSession[], s: Settings): FinderCard | null {
-  const r = currentEstimate(sessions, s).result;
-  return r ? { state: r.state, cm360: r.cm360 } : null;
 }
 
 const TINTS = [theme.green, theme.blue, theme.yellow, theme.purple, theme.cyan, theme.orange] as const;

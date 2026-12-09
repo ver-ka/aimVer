@@ -406,7 +406,8 @@ describe('sync engine: first sign-in', () => {
     expect(fakeDocs(uid, 'playlist').map((d) => d.id)).toEqual([playlist.id]);
     const profile = fake.control.get().profiles.find((p) => p.id === uid)!;
     expect(profile.setup).toMatchObject({ cm360: 40 });
-    expect(profile.finder).toEqual({ state: 'found', cm360: 35 });
+    // the finder's sessions sync, but its result is never on the profile
+    expect(profile.finder).toBeNull();
     expect(await getMeta(`merged:${uid}`)).toBe(true);
     expect(await pending(uid)).toBe(0);
   });
@@ -828,21 +829,22 @@ describe('sync engine: fix round', () => {
     expect(fakeDocs(a, 'finder').map((d) => d.deleted)).toEqual([false]);
   });
 
-  it("the finder card is the settings' setup's current estimate, and follows a settings change", async () => {
-    // 35.0 found at 800 dpi, then one newer session at 1600 dpi (an edge): at 800 the card stays 35.0 found.
-    const at800 = finderSession('2026-11-03T00:00:00.000Z');
-    const at1600: FinderSession = { ...finderSession('2026-11-04T00:00:00.000Z'), dpi: 1600, result: { state: 'edge', cm360: 52.28 } as FinderSession['result'] };
-    for (const s of [at800, at1600]) expect(await saveFinderSession(s)).toBe(true);
+  it("the finder's result is never sent to the profile, and one an older version sent is cleared", async () => {
+    expect(await saveFinderSession(finderSession('2026-11-03T00:00:00.000Z'))).toBe(true);
     const uid = await player('discord', 'player');
+    // an older version put a finder card on this profile
+    fake.control.set({ profiles: fake.control.get().profiles.map((p) => (p.id === uid ? { ...p, finder: { state: 'found', cm360: 35 } } : p)) });
     const engine = engineOn();
     engine.setUser(uid);
     await engine.sync();
-    const card = () => fake.control.get().profiles.find((p) => p.id === uid)!.finder;
-    expect(card()).toEqual({ state: 'found', cm360: 35 });
-    // the player moves to the 1600 dpi mouse: the card re-sends with that setup's estimate
+    const profile = () => fake.control.get().profiles.find((p) => p.id === uid)!;
+    expect(profile().finder).toBeNull();
+    expect(profile().setup).toMatchObject({ cm360: DEFAULT_SETTINGS.cm360 });
+    // a settings change re-sends the setup card, still with no finder card
     localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...DEFAULT_SETTINGS, mice: [{ id: 'default', name: 'mouse', dpi: 1600 }] }));
     await engine.local({ kind: 'settings' });
-    expect(card()).toEqual({ state: 'edge', cm360: 52.28 });
+    expect(profile().setup).toMatchObject({ dpi: 1600 });
+    expect(profile().finder).toBeNull();
   });
 
   it('a submit held by the daily cap past its give-up time goes up unverified', async () => {

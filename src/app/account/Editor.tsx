@@ -180,9 +180,6 @@ function ProfileForm({ profile, onEdit }: { profile: OwnProfile; onEdit: () => v
         <Row label="setup">
           <OnOff label="setup" value={form.showSetup} onPick={(v) => edit({ showSetup: v })} />
         </Row>
-        <Row label="finder">
-          <OnOff label="finder" value={form.showFinder} onPick={(v) => edit({ showFinder: v })} />
-        </Row>
       </fieldset>
 
       <AvatarPicker handle={profile.handle} url={profile.avatarUrl} custom={profile.avatarCustom} hidden={profile.avatarHidden} />

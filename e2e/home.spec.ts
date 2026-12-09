@@ -613,7 +613,7 @@ test.describe('the daily card', () => {
     const play = card(page).getByRole('link', { name: 'play' });
     await expect(play).toHaveAttribute('href', '/play/daily');
     await expect(play.locator('svg')).toHaveCount(1);
-    await card(page).getByRole('link', { name: 'board' }).click();
+    await card(page).getByRole('link', { name: 'leaderboard' }).click();
     await expect(page).toHaveURL('/daily');
     await expect(page.getByTestId('daily').getByRole('heading', { level: 1 })).toHaveText(`daily #${BOARD_TODAY}`);
   });
@@ -623,7 +623,7 @@ test.describe('the daily card', () => {
     await open(page);
     await seedHistory(page, { runs: [summary({ id: 'd1', at: new Date(FIXTURE_NOW).toISOString(), drill: today.drill, durationMs: today.durationMs, score: scoreAt(today.drill, 0.4), daily: BOARD_TODAY, twist: today.twist })] });
     await page.reload();
-    await expect(page.getByTestId('daily-card-prompt')).toHaveText('sign in for the board and streak');
+    await expect(page.getByTestId('daily-card-prompt')).toHaveText('sign in for the leaderboard and streak');
     await expect(page.getByTestId('daily-card-prompt')).toHaveAttribute('href', '/account');
     await expect(page.getByTestId('daily-card-best')).toHaveText(formatScoreFigure(today.drill, scoreAt(today.drill, 0.4)));
     await expect(page.getByTestId('daily-card-rank')).toHaveCount(0);
