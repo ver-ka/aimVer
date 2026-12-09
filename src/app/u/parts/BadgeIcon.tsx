@@ -3,8 +3,6 @@ import { badgeDef, type BadgeFamily, type BadgeId } from '../../../account/badge
 import { MARK_VIEWBOX, MarkPaths } from '../../components/icons';
 import { badgeColour, badgeColourOf, badgeTierLabel } from './badgeColour';
 
-export { BADGE_COLOUR, badgeColour, badgeTierLabel, type BadgeColour } from './badgeColour';
-
 // The badges' art: one glyph per family on the 16 grid of components/icons.tsx (stroke 1.5, round
 // ends, currentColor), framed by a crosshair ring, decorative (the holder's label or tip carries the
 // badge), each family in its own colour (BADGE_COLOUR). The dev badge is the aimVer cat instead of a

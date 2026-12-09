@@ -176,7 +176,7 @@ const TIP_HANDLERS = tipHandlers(TIP);
 
 /**
  * The one badge a row shows beside its handle (the player's pick while earned, else their rarest; the
- * board read carries it): the small glyph in its colour, named `<name> badge` (so `#1` or `top 10` is
+ * board read carries it): its small ring in its colour, named `<name> badge` (so `#1` or `top 10` is
  * never heard as the row's own rank). Out of the tab order (a page would hold 100 more stops): hover, a
  * tap or a click shows its tip above it, as on the profile: its name and what it is for (hidden from
  * screen readers, which read the name in the row).

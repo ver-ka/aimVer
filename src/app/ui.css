@@ -803,7 +803,7 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .ac-bdgs { margin: 0; padding: 0; border: 0; min-width: 0; }
 .ac-bdgs > legend { width: 100%; margin-bottom: 14px; padding: 14px 0 0; }
 .ac-bdg-list { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-/* each choice its badge's tile (BadgeIcon) and name; auto the tile it shows after a rule */
+/* each choice its badge's ring (BadgeIcon) and name; auto the ring it shows after a rule */
 .ac-bdg { position: relative; display: inline-flex; align-items: center; gap: 9px; min-height: 44px; box-sizing: border-box; padding: 6px 10px 6px 6px; font-size: 13px; line-height: 18px; color: var(--fg); white-space: nowrap; }
 .ac-bdg.on { color: var(--hi); }
 .ac-bdg-in { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
@@ -904,7 +904,7 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .pf-social:hover, .pf-social:focus-visible { color: var(--hi); }
 .pf-glyph { display: block; flex: none; }
 .pf-discordname { color: var(--fg); }
-/* badges: the heading, then a row of icon tiles (BadgeIcon), each its tip on hover, focus or a tap; the rows wrap */
+/* badges: the heading, then a row of crosshair rings (BadgeIcon), each its tip on hover, focus or a tap; the rows wrap */
 .pf-badges { background: var(--bg2); border-radius: 10px; padding: 20px 24px; }
 .pf-badges > .pf-h { margin-bottom: 14px; }
 .pf-badge-list { display: flex; flex-wrap: wrap; gap: 14px 16px; margin: 0; padding: 0; list-style: none; }

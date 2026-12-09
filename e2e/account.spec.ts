@@ -513,7 +513,7 @@ test.describe('the editor', () => {
     await expect(picker.locator('[data-badge-choice]').first()).toHaveAttribute('data-badge-choice', 'auto');
     await expect(picker.locator('[data-badge-choice]:not([data-badge-choice="auto"]) .ac-bdg-name')).toHaveText(earned.map((id) => badgeDef(id).name));
     await expect(picker.locator('[data-badge-choice]:not([data-badge-choice="auto"]) .bdg.bdg-tile')).toHaveCount(earned.length);
-    // each its badge's tile, in the profile's colours
+    // each its badge's ring, in the profile's colours
     for (const id of earned) await expect(picker.locator(`[data-badge-choice="${id}"] .bdg`)).toHaveAttribute('data-family', badgeDef(id).family);
     await expect(radios.nth(1)).toHaveAccessibleName(badgeDef(earned[0]).name);
     await expect(radios.first()).toBeChecked();

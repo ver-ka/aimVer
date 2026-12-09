@@ -7,8 +7,8 @@ import { BadgeIcon } from '../u/parts/BadgeIcon';
 import { Failed } from '../u/parts/Failed';
 import { CheckIcon } from '../components/icons';
 
-// The badge a leaderboard row shows: `auto` (the rarest held, its tile beside it), then each badge the
-// player has earned, rarest first, each its tile and name. One radio group (the fieldset itself), so the
+// The badge a leaderboard row shows: `auto` (the rarest held, its ring beside it), then each badge the
+// player has earned, rarest first, each its ring and name. One radio group (the fieldset itself), so the
 // arrow keys move the pick. The earned badges come from the player's public profile: until that read
 // answers only `auto` shows, and when it fails `failed` with a `retry`; while the list is unknown a
 // stored pick checks nothing (it may well be held). A stored pick that is not among them (no longer

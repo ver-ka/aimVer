@@ -58,7 +58,7 @@ describe('the board table', () => {
       ['true', 'all-rounder', 'a ranked run on every drill'],
       ['true', '7-day streak', 'ranked runs 7 days in a row'],
     ]);
-    // beside the handle, after it, in the handle's line; one small glyph in the badge's colour
+    // beside the handle, after it, in the handle's line; one small ring in the badge's colour
     for (const b of badges) {
       expect(b.parentElement!.className).toBe('lb-who');
       expect(b.previousElementSibling!.className).toBe('lb-handle');

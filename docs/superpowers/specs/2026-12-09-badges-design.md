@@ -77,3 +77,6 @@ Owner: "make the badge icon and it show what it is by hovering over it; make it 
 - **Bigger:** about 28–32 px tiles (icon ~20 px) on the profile; the leaderboard row badge stays small (~16 px) but uses the same colour.
 - Tiers show their number on or beside the glyph (e.g. a small `10` on the clock), since there is no text label.
 - The editor's badge picker uses the same tiles.
+
+## ayk's look replaces the tiles (2026-12-09)
+Owner: "just use ayk badges and delete our badges that we made". The tiles above are gone. Each badge is ayk's crosshair ring in its family's colour (32 px on the profile and in the picker, 16 px on a leaderboard row) with the family's glyph inside it; the dev badge is the aimVer cat. A tier shows its number with its unit beside the ring (`100h`, `30d`, `10k`). No tinted tile and no tier pill. Each colour clears 4.5:1 on the card and on a picked chip in every theme. The tips, tap and tap-away, one tip at a time, the `<name> badge` names and row badges out of the tab order stay as they were.
