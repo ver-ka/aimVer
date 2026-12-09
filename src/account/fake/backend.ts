@@ -27,7 +27,7 @@
 //   starts banned.
 
 import { CUSTOM_BANNER, isBannerId, shownBanner, type Placement } from '../banners';
-import { AVATAR_TYPES, avatarOfPath, checkAvatar, encodeAvatar, isStorageAvatar, type EncodeAvatar } from '../avatarUpload';
+import { checkAvatar, encodeAvatar, isStorageAvatar, type EncodeAvatar } from '../avatarUpload';
 import { setRunStatus, type RunStatus } from '../../sync/hooks';
 import { BANNER_TYPES, bannerFileOf, bannerPath, bannerResOf, checkBanner, encodeBanner, isBannerExt, type BannerFile, type EncodeBanner } from '../bannerUpload';
 import { BOARDS, PAGE_SIZE, isBoard, type Board, type RankedRun } from '../boards';
@@ -65,7 +65,7 @@ import type { RunSummary } from '../../store';
 import type { DailyToday } from '../../daily/def';
 import { streakOf } from '../../daily/streak';
 import { dailyDaysFor, dailyRanked, dailyStreakFor } from './daily';
-import { FAKE_STORAGE_ORIGIN, PROVIDER_USERS, counted, emptyState, identityOf, onBoard, ranked, seasonStandings, shown, type FakeRun, type FakeState, type StoredProfile } from './state';
+import { FAKE_STORAGE_ORIGIN, PROVIDER_USERS, avatarShown, counted, emptyState, identityOf, onBoard, publicAvatarShown, ranked, seasonStandings, shown, type FakeRun, type FakeState, type StoredProfile } from './state';
 import { fakeDeps } from './server';
 import type { ServerDeps } from '../../server/store';
 import { handleDelete } from '../../server/account';
@@ -206,23 +206,6 @@ function signedIn(s: FakeState): string | null {
 /** The provider a fake user signs in with (PROVIDER_USERS), null for any other id. */
 function providerOf(id: string): Provider | null {
   return (Object.keys(PROVIDER_USERS) as Provider[]).find((p) => PROVIDER_USERS[p] === id) ?? null;
-}
-
-/**
- * A stored avatar URL as a read shows it: a storage avatar (FAKE_STORAGE_ORIGIN) becomes the stored
- * file as a data: URL, null when the file is gone; a provider's picture stays as it is.
- */
-function avatarShown(s: FakeState, url: string | null): string | null {
-  if (url === null || !isStorageAvatar(url, FAKE_STORAGE_ORIGIN)) return url;
-  const path = url.slice(url.indexOf('/avatars/') + '/avatars/'.length).split('?')[0];
-  const ext = avatarOfPath(path)?.ext;
-  const file = ext === undefined ? undefined : (s.avatars ?? {})[path];
-  return file && ext !== undefined ? `data:${AVATAR_TYPES[ext]};base64,${file.data}` : null;
-}
-
-/** avatarShown for a public read: a storage avatar only, as avatar_shown and publicAvatarOf; a provider's picture is none. */
-function publicAvatarShown(s: FakeState, url: string | null): string | null {
-  return url !== null && isStorageAvatar(url, FAKE_STORAGE_ORIGIN) ? avatarShown(s, url) : null;
 }
 
 function sessionUser(s: FakeState): SessionUser | null {

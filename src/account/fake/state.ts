@@ -4,9 +4,13 @@
 import type { Doc, Provider, RunRow, SubmitResult } from '../backend';
 import { BOARDS, isBoard, rankRuns, type Board, type RankableRun, type RankedRun } from '../boards';
 import type { BannerFile } from '../bannerUpload';
+import { AVATAR_TYPES, avatarOfPath, isStorageAvatar } from '../avatarUpload';
 import { finishedSeasons, seasonWindow } from '../periods';
 import type { OwnProfile } from '../profile';
 import type { DailyRow } from '../../server/store';
+import type { TwistId } from '../../daily/twists';
+import type { RoomStatus } from '../../rooms/score';
+import type { RoundConfig, StoredRoomSettings } from '../../rooms/settings';
 
 /** The user each provider signs in as, so signing in again with a provider returns to the same player. */
 export const PROVIDER_USERS: Readonly<Record<Provider, string>> = {
@@ -47,6 +51,61 @@ export type StoredProfile = Omit<OwnProfile, 'bannerUpload' | 'bannerHidden' | '
   /** When the account's allowance counts from (the database's quota_from, ISO); absent reads as createdAt. */
   quotaFrom?: string;
 };
+
+/**
+ * A stored avatar URL as a read shows it: a storage avatar (FAKE_STORAGE_ORIGIN) becomes the stored
+ * file as a data: URL, null when the file is gone; a provider's picture stays as it is.
+ */
+export function avatarShown(s: FakeState, url: string | null): string | null {
+  if (url === null || !isStorageAvatar(url, FAKE_STORAGE_ORIGIN)) return url;
+  const path = url.slice(url.indexOf('/avatars/') + '/avatars/'.length).split('?')[0];
+  const ext = avatarOfPath(path)?.ext;
+  const file = ext === undefined ? undefined : (s.avatars ?? {})[path];
+  return file && ext !== undefined ? `data:${AVATAR_TYPES[ext]};base64,${file.data}` : null;
+}
+
+/** avatarShown for a public read: a storage avatar only, as avatar_shown and publicAvatarOf; a provider's picture is none. */
+export function publicAvatarShown(s: FakeState, url: string | null): string | null {
+  return url !== null && isStorageAvatar(url, FAKE_STORAGE_ORIGIN) ? avatarShown(s, url) : null;
+}
+
+/** A row of room_members (20261204000022_rooms.sql); times are the fake's clock, ms. Current: not kicked and `leftAt` null. */
+export interface FakeRoomMember { userId: string; joinedAt: number; seenAt: number; readyAt: number | null; watching: boolean; kicked: boolean; leftAt: number | null }
+
+/** A row of room_rounds: `closedAt` null while open. */
+export interface FakeRound { round: number; match: number; config: RoundConfig; seed: number; twist: TwistId | null; goAt: number; deadline: number; roster: string[]; closedAt: number | null }
+
+/** A row of room_results: `place` and `points` null until the round closes. */
+export interface FakeRoomResult {
+  round: number;
+  userId: string;
+  status: RoomStatus;
+  reason: string | null;
+  score: number;
+  hits: number;
+  shots: number;
+  accuracy: number;
+  place: number | null;
+  points: number | null;
+  at: number;
+}
+
+/** A row of rooms with its members, rounds and results (the fake's mirror is src/account/fake/rooms.ts). */
+export interface FakeRoom {
+  id: string;
+  code: string;
+  host: string | null;
+  public: boolean;
+  locked: boolean;
+  settings: StoredRoomSettings;
+  match: number;
+  createdAt: number;
+  touchedAt: number;
+  closedAt: number | null;
+  members: FakeRoomMember[];
+  rounds: FakeRound[];
+  results: FakeRoomResult[];
+}
 
 /** A daily run's verdict (public.daily_runs): the server's row for one of the player's runs. */
 export interface FakeDaily extends DailyRow { userId: string }
@@ -123,6 +182,16 @@ export interface FakeState {
   daily?: FakeDaily[];
   /** Test knob: the fake's daily epoch (day 1); absent is FIXTURE_DAILY_EPOCH. */
   dailyEpoch?: string;
+  /** The rooms (rooms, room_members, room_rounds, room_results); absent is none. */
+  rooms?: FakeRoom[];
+  /** Each create, join attempt and peek of a player (room_limits), `at` in ms; absent is none. */
+  roomLimits?: { userId: string; kind: 'create' | 'join' | 'peek'; at: number }[];
+  /** Test only: while set, a room submission waits; once cleared it is judged by the clock then. */
+  roomSubmitsHeld?: boolean;
+  /** Test only: the fake room bus reports `status(false)` and delivers nothing. */
+  roomBusDown?: boolean;
+  /** Test only: user ids whose next room submission's summary score is raised by 100 before it is sent. */
+  roomForge?: string[];
 }
 
 export function emptyState(): FakeState {

@@ -6,6 +6,8 @@
 import type { RunRow, SubmitResult } from '../account/backend';
 import type { Board } from '../account/boards';
 import type { BannerFile } from '../account/bannerUpload';
+import type { RoomStatus } from '../rooms/score';
+import type { RoundConfig } from '../rooms/settings';
 
 export interface ServerStore {
   /** The user a session token belongs to, or null. */
@@ -173,6 +175,15 @@ export interface DailyRow {
   cm360: number;
   held: boolean;
 }
+
+/**
+ * The latest round of a room for one of its current members (room_round): times are epoch ms; `mine`
+ * is that member's stored result status for the round, or null.
+ */
+export interface RoomRoundRow { roomId: string; round: number; config: RoundConfig; seed: number; goAt: number; deadline: number; roster: string[]; closed: boolean; mine: RoomStatus | null }
+
+/** A roster player's result of a round, as room_submit takes and stores it. */
+export interface RoomResultRow { status: RoomStatus; reason: string | null; score: number; hits: number; shots: number; accuracy: number }
 
 /** What the daily needs on the server: the key of its seeds (dailyKey of the daily secret) and day 1's date. */
 export interface DailyDeps {
