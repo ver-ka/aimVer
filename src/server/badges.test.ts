@@ -15,7 +15,7 @@ function over(state: { s: FakeState }, now: () => number, uuid = () => id(0)): {
     () => state.s,
     (s) => void (state.s = s),
   );
-  return { store, deps: { store, key: {} as CryptoKey, now, seed: () => 1, uuid } };
+  return { store, deps: { store, key: {} as CryptoKey, daily: null, now, seed: () => 1, uuid } };
 }
 
 const fixtures = (): { s: FakeState } => ({ s: { ...fixtureState(FIXTURE_NOW), badges: [] } });

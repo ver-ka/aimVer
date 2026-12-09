@@ -596,7 +596,7 @@ describe('the daily', () => {
     expect(dailyMeOf({ row: null, streak: STREAK })).toEqual({ own: null, streak: { best: 4, lastDay: 34, lastRun: 2 } });
     expect(dailyMeOf({ row: null, streak: { best: 0, last_day: null, last_run: 0 } })).toEqual({ own: null, streak: { best: 0, lastDay: null, lastRun: 0 } });
     expect(dailyMeOf({ row: ROW, streak: STREAK })).toEqual({
-      own: { row: { rank: 2, userId: ID, handle: 'someone', avatarUrl: null, country: 'se', runId: RUN, score: 101, accuracy: 0.5, cm360: 30, at: '2026-12-05T10:00:00.500Z', hasLog: false }, total: 9 },
+      own: { row: { rank: 2, userId: ID, handle: 'someone', avatarUrl: null, country: 'se', runId: RUN, score: 101, accuracy: 0.5, cm360: 30, at: '2026-12-05T10:00:00.500Z', hasLog: false, badge: null }, total: 9 },
       streak: { best: 4, lastDay: 34, lastRun: 2 },
     });
     // A missing streak, a streak that does not read, a row that does not read: null (the read failed, not "not on the board").

@@ -442,6 +442,11 @@ function boardRowOf(s: FakeState, players: Map<string, StoredProfile>, r: Ranked
   return { ...r, handle: p.handle, avatarUrl: publicAvatarShown(s, p.avatarUrl), country: p.country, badge: shownBadge(p.badgeChoice ?? null, liveIds(s, r.userId)) };
 }
 
+/** A daily board's row: no badge, as daily_page (20261204000021_daily.sql) has none. */
+function dailyRowOf(s: FakeState, players: Map<string, StoredProfile>, r: RankedRun): BoardRow {
+  return { ...boardRowOf(s, players, r), badge: null };
+}
+
 /** Oldest first by `at` as an instant, then by id. */
 function byTime(a: FakeRun, b: FakeRun): number {
   const d = Date.parse(a.summary.at) - Date.parse(b.summary.at);
@@ -726,7 +731,7 @@ export class FakeBackend implements Backend {
       if (failing(s, 'dailyBoard') || !dailyDayOk(day) || !Number.isInteger(page) || page < 1) return FAILED;
       const all = dailyRanked(s, day);
       const players = shown(s);
-      return ok({ rows: all.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((r) => boardRowOf(s, players, r)), total: all.length });
+      return ok({ rows: all.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((r) => dailyRowOf(s, players, r)), total: all.length });
     });
   }
 
@@ -739,7 +744,7 @@ export class FakeBackend implements Backend {
       const own = all.find((r) => r.userId === userId);
       // The streak is the caller's alone (daily_me): another player's, or anyone's signed out, reads as none.
       const streak = s.session === userId ? dailyStreakFor(s, userId) : streakOf([]);
-      return ok({ own: own ? { row: boardRowOf(s, shown(s), own), total: all.length } : null, streak });
+      return ok({ own: own ? { row: dailyRowOf(s, shown(s), own), total: all.length } : null, streak });
     });
   }
 
