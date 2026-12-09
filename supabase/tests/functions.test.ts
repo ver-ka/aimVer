@@ -44,7 +44,6 @@ const PUBLIC_CALLS = [
   [`select * from public.season_podiums()`],
   [`select * from public.daily_page(1, 100, 0)`],
   [`select public.daily_me(1, $1)`, 'uid'],
-  [`select * from public.daily_days($1, 1, 42)`, 'uid'],
 ] as const;
 
 /** The server's functions: the service role only (pre-flight N30). */
@@ -317,8 +316,8 @@ describe('functions', () => {
           expect(got.row === null ? null : { row: boardRowOf(got.row), total: Number(got.row.total) }).toEqual(own);
           if (own !== null) owns++;
         }
-        const got = await as(ANON, `select * from public.daily_days($1, $2, $3)`, [p.id, today - 10, today]);
-        const mine = data(await fake.dailyDays(today - 10, today, p.id));
+        const got = await as(user(p.id), `select * from public.daily_days($1, $2, $3)`, [p.id, today - 10, today]);
+        const mine = data(await fakeOf({ ...state, session: p.id }).dailyDays(today - 10, today, p.id));
         expect(got.map((r) => ({ day: r.day, rank: r.rank === null ? null : Number(r.rank), total: r.total === null ? null : Number(r.total) }))).toEqual(mine);
         if (mine.some((d) => d.rank === null)) heldDays++;
       }
@@ -1175,7 +1174,7 @@ describe('functions', () => {
       [`select * from public.daily_days($1, 1, 42)`, [uid], 2],
     ] as const) {
       const t0 = performance.now();
-      const got = await as(ANON, text, [...params]);
+      const got = await as(text.includes('daily_days') ? user(uid) : ANON, text, [...params]);
       const ms = performance.now() - t0;
       expect([text, got.length]).toEqual([text, rows]);
       expect(ms, text).toBeLessThan(1500);

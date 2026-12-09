@@ -171,8 +171,9 @@ export interface Backend {
   dailyMe(day: number, userId: string): Promise<Res<DailyMe>>;
   /**
    * The days from `from` to `to` (DAILY_DAYS_SPAN at most from `from`; the rest is cut) the player played,
-   * as their streak counts them, each with their rank, in day order. Public. `failed` for a bound that is
-   * no whole number of at least 1.
+   * as their streak counts them, each with their rank, in day order. The signed-in player's own only: for
+   * another player's id it answers none; signed out, none or `failed`. `failed` for a bound that is no
+   * whole number of at least 1.
    */
   dailyDays(from: number, to: number, userId: string): Promise<Res<DailyDay[]>>;
   run(userId: string, runId: string): Promise<Res<PublicRun | null>>;

@@ -148,7 +148,7 @@ describe('fake daily', () => {
     for (const r of await Promise.all(calls)) expect(r.ok).toBe(true);
   });
 
-  it('dailyDays: the played days of a span, each with its rank or none (held); no hidden; none banned; 42 days at most', async () => {
+  it('dailyDays: the signed-in player\'s own played days of a span, each with its rank or none (held); no hidden; none banned; 42 days at most; nothing for another player or signed out', async () => {
     const s = emptyState();
     const [a, b2, banned] = [uid(), uid(), uid()];
     s.profiles.push(profile(a), profile(b2), profile(banned, true));
@@ -162,6 +162,7 @@ describe('fake daily', () => {
     daily(s, a, 60, 5);
     daily(s, banned, 3, 999);
     s.reads = {};
+    s.session = a;
     const b = new FakeBackend(storeOf(s));
     expect(data(await b.dailyDays(1, 8, a))).toEqual([
       { day: 3, rank: 2, total: 2 },
@@ -170,11 +171,17 @@ describe('fake daily', () => {
     ]);
     expect(data(await b.dailyDays(1, 100, a)).map((d) => d.day)).toEqual([3, 4, 6, 9]);
     expect(data(await b.dailyDays(20, 100, a)).map((d) => d.day)).toEqual([60]);
-    expect(data(await b.dailyDays(1, 8, banned))).toEqual([]);
     expect(data(await b.dailyDays(8, 1, a))).toEqual([]);
+    // another player's days, held ones included, are not the caller's to read
+    expect(data(await b.dailyDays(1, 8, b2))).toEqual([]);
+    b.control.set({ session: banned });
+    expect(data(await b.dailyDays(1, 8, banned))).toEqual([]);
+    b.control.set({ session: null });
+    expect(data(await b.dailyDays(1, 8, a))).toEqual([]);
+    b.control.set({ session: a });
     expect(await b.dailyDays(0, 8, a)).toEqual({ ok: false, error: 'failed' });
     expect(await b.dailyDays(1, 1.5, a)).toEqual({ ok: false, error: 'failed' });
-    expect(b.control.get().reads).toEqual({ dailyDays: 7 });
+    expect(b.control.get().reads).toEqual({ dailyDays: 9 });
     b.control.set({ failing: ['dailyDays'] });
     expect(await b.dailyDays(1, 8, a)).toEqual({ ok: false, error: 'failed' });
   });

@@ -77,7 +77,7 @@ export default function Home() {
     const localBest = day !== null && history !== null ? dailyBestOf(history.runs, day) : null;
     // the key's own answer, else the last one read for this player and day (a re-read in flight)
     const mine = me !== null && meKey !== null && me.key.startsWith(`${ownId}|${day}|`) ? me.me : null;
-    return dailyCardView(today, mine, localBest, account.state === 'in' || account.state === 'loading');
+    return dailyCardView(today, mine, localBest, account.state === 'in' || account.state === 'loading', account.state === 'claim');
   }, [today, me, meKey, ownId, day, history, account.state]);
 
   useEffect(() => {

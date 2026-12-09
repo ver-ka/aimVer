@@ -38,9 +38,12 @@ export function dailyStreakFor(s: FakeState, userId: string): DailyStreak {
   return streakOf(days);
 }
 
-/** The days of `from` to `to` (DAILY_DAYS_SPAN at most) the player played (daily_days): the streak's days, each with its rank on that board, or nulls when none ranks. */
+/**
+ * The days of `from` to `to` (DAILY_DAYS_SPAN at most) the player played (daily_days): the streak's days, each with its rank on
+ * that board, or nulls when none ranks. The signed-in caller's own alone: another player's id, or no session, has none.
+ */
 export function dailyDaysFor(s: FakeState, userId: string, from: number, to: number): DailyDay[] {
-  if (!shown(s).has(userId)) return [];
+  if (s.session !== userId || !shown(s).has(userId)) return [];
   const last = Math.min(to, from + DAILY_DAYS_SPAN - 1);
   const days = new Set(
     (s.daily ?? [])

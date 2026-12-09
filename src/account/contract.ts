@@ -709,7 +709,7 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>, s
       expect(data(await b.dailyMe(day, other))).toEqual({ own: null, streak: { best: 0, lastDay: null, lastRun: 0 } });
     }, 120_000);
 
-    check('dailyDays gives the days played with their ranks', async (ctx) => {
+    check('dailyDays gives the signed-in player their own days played with their ranks, and nothing of another', async (ctx) => {
       const r = await rig();
       const b = r.backend;
       await ready(r, 2);
@@ -718,13 +718,18 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>, s
       const me = (await b.session())!.id;
       const played = await playDaily(r, 1);
       if (played === null) return ctx.skip('no daily today, or every honest run is held by the board\'s top');
-      await r.signOut();
       const day = played.today.number;
       const rank = data(await b.dailyMe(day, me)).own!;
       expect(data(await b.dailyDays(Math.max(1, day - 41), day, me))).toEqual([{ day, rank: rank.row.rank, total: rank.total }]);
       expect(data(await b.dailyDays(day + 1, day + 41, me))).toEqual([]);
       expect(data(await b.dailyDays(Math.max(1, day - 41), day, other))).toEqual([]);
       expect(await b.dailyDays(0, day, me)).toEqual({ ok: false, error: 'failed' });
+      // signed in as another player, or signed out: none of mine
+      await r.signInAs(2);
+      expect(data(await b.dailyDays(Math.max(1, day - 41), day, me))).toEqual([]);
+      await r.signOut();
+      const out = await b.dailyDays(Math.max(1, day - 41), day, me);
+      expect(out.ok ? out.data : []).toEqual([]);
     }, 120_000);
 
     check('delete removes the account', async () => {

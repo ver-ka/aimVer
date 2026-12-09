@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { FIXTURE_NOW } from '../src/account/fake/fixtures';
 import { dailyRanked, dailyStreakFor } from '../src/account/fake/daily';
-import { FIXTURE_DAILY_EPOCH, type FakeState } from '../src/account/fake/state';
+import { FIXTURE_DAILY_EPOCH, PROVIDER_USERS, type FakeState } from '../src/account/fake/state';
 import { dailyFor, utcDate } from '../src/daily/def';
 import { TWIST_NAME } from '../src/daily/twists';
 import { drillName } from '../src/app/copy';
@@ -73,6 +73,18 @@ test.describe('the daily page', () => {
     await expect(out.getByTestId('dl-streak-now')).toHaveCount(0);
     await expect(out.getByTestId('dl-mark')).toHaveCount(0);
     await noSentences(out, 'daily');
+  });
+
+  test('signed in with no handle yet: the board, and the prompt to claim one (here and on home)', async ({ page }) => {
+    const me = PROVIDER_USERS.discord;
+    const s = world();
+    await open(page, { ...s, session: me, users: [...s.users, { id: me, avatarUrl: null }] });
+    await expect(rows(page)).toHaveCount(31);
+    await expect(page.getByTestId('dl-prompt')).toHaveText('claim a handle for the board and streak');
+    await expect(page.getByTestId('dl-prompt')).toHaveAttribute('href', '/account');
+    await noSentences(page, 'daily');
+    await page.goto('/');
+    await expect(page.getByTestId('daily-card-prompt')).toHaveText('claim a handle for the board and streak');
   });
 
   test("past days: previous day shows yesterday's number, drill and twist; no next day on today; ?day=0 is not found", async ({ page }) => {

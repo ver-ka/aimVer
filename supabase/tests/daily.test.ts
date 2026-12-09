@@ -135,7 +135,7 @@ describe('daily', () => {
     expect(await me(5, crypto.randomUUID())).toEqual({ row: null, streak: { best: 0, last_day: null, last_run: 0 } });
   });
 
-  it('daily_days: the played days of a span, each with its rank on that board or none (held), no hidden, none banned', async () => {
+  it('daily_days: the caller\'s own played days of a span, each with its rank on that board or none (held); no hidden; none banned', async () => {
     const [a, b] = [await player(), await player()];
     const banned = await player(true);
     await daily(a, 3, 100);
@@ -146,27 +146,32 @@ describe('daily', () => {
     await daily(a, 6, 90);
     await daily(a, 9, 1);
     await daily(banned, 3, 999);
-    const days = (uid: string, from: number, to: number) =>
-      as(ANON, `select * from public.daily_days($1, $2, $3)`, [uid, from, to]).then((rs) =>
+    const days = (who: Who, uid: string, from: number, to: number) =>
+      as(who, `select * from public.daily_days($1, $2, $3)`, [uid, from, to]).then((rs) =>
         rs.map((r) => [r.day, r.rank === null ? null : Number(r.rank), r.total === null ? null : Number(r.total)]),
       );
-    expect(await days(a, 1, 8)).toEqual([
+    const mine = (uid: string, from: number, to: number) => days(user(uid), uid, from, to);
+    expect(await mine(a, 1, 8)).toEqual([
       [3, 2, 2],
       [4, null, null],
       [6, 1, 1],
     ]);
-    expect(await days(a, 4, 9)).toEqual([
+    expect(await mine(a, 4, 9)).toEqual([
       [4, null, null],
       [6, 1, 1],
       [9, 1, 1],
     ]);
-    expect(await days(banned, 1, 8)).toEqual([]);
-    expect(await days(crypto.randomUUID(), 1, 8)).toEqual([]);
-    expect(await days(a, 8, 1)).toEqual([]);
+    // another player's days answer nothing, held ones included
+    expect(await days(user(b), a, 1, 9)).toEqual([]);
+    expect(await days(SERVICE, a, 1, 9)).toEqual([]);
+    expect(await mine(banned, 1, 8)).toEqual([]);
+    expect(await mine(a, 8, 1)).toEqual([]);
+    // anon cannot call it at all
+    await expect(as(ANON, `select * from public.daily_days($1, 1, 9)`, [a])).rejects.toThrow(DENIED);
     // a span is 42 days at most: the rest is cut
     await daily(a, 60, 5);
-    expect((await days(a, 1, 100)).map((d) => d[0])).toEqual([3, 4, 6, 9]);
-    expect((await days(a, 20, 100)).map((d) => d[0])).toEqual([60]);
+    expect((await mine(a, 1, 100)).map((d) => d[0])).toEqual([3, 4, 6, 9]);
+    expect((await mine(a, 20, 100)).map((d) => d[0])).toEqual([60]);
   });
 
   it('a client reads through the functions only', async () => {
@@ -195,8 +200,10 @@ describe('daily', () => {
     for (const who of [ANON, me, SERVICE]) {
       expect(await as(who, `select * from public.daily_page(5, 100, 0)`)).toHaveLength(1);
       expect(await as(who, `select public.daily_me(5, $1) as v`, [uid])).toHaveLength(1);
-      expect(await as(who, `select * from public.daily_days($1, 1, 9)`, [uid])).toHaveLength(1);
     }
+    // daily_days answers the signed-in caller alone
+    expect(await as(me, `select * from public.daily_days($1, 1, 9)`, [uid])).toHaveLength(1);
+    await expect(as(ANON, `select * from public.daily_days($1, 1, 9)`, [uid])).rejects.toThrow(DENIED);
   });
 
   it('daily_write is once per run', async () => {

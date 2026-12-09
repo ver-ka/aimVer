@@ -51,7 +51,6 @@ const SERVICE: Who = { role: 'service_role' };
  * to them.
  */
 const PUBLIC_READS = [
-  'daily_days(uuid,integer,integer)',
   'daily_me(integer,uuid)',
   'daily_page(integer,integer,integer)',
   'board_page(text,integer,timestamp with time zone,integer,integer)',
@@ -65,7 +64,9 @@ const PUBLIC_READS = [
   'season_podiums()',
   'private.log_readable(text)',
 ];
-const CLIENT_FUNCTIONS: Record<'anon' | 'authenticated', string[]> = { anon: PUBLIC_READS, authenticated: PUBLIC_READS };
+/** The signed-in player's own reads: authenticated only (daily_days answers the caller's own days). */
+const OWN_READS = ['daily_days(uuid,integer,integer)'];
+const CLIENT_FUNCTIONS: Record<'anon' | 'authenticated', string[]> = { anon: PUBLIC_READS, authenticated: [...PUBLIC_READS, ...OWN_READS] };
 const TABLES = ['profiles', 'runs', 'docs', 'submissions', 'reserved_handles'];
 const RUN_COLS = '(user_id, id, at, drill, duration_ms, played_ms, score, accuracy, cm360, data)';
 /** A JSON value of exactly `bytes` bytes as jsonb text (at least 9). */

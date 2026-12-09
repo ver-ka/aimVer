@@ -20,7 +20,7 @@ import { BoardTable, type Own, type RowsRead } from '../leaderboards/BoardTable'
 import { ERROR_TEXT, pageOf } from '../leaderboards/logic';
 import { AUTO_RETRY_MS, useBoardRefresh } from '../leaderboards/useBoardRefresh';
 import { runLabel } from '../play/result/stats';
-import { DAILY_PROMPT } from '../home/daily';
+import { DAILY_CLAIM_PROMPT, DAILY_PROMPT } from '../home/daily';
 import { calendarMarks, calendarMonth, dailyHref, dateLabel, dayOf, monthDays, monthLabel, monthOfDay, shiftMonth } from './logic';
 
 // The daily page: a day's board with the player's own row, their streak, a pager of past days and a
@@ -228,7 +228,7 @@ function Streak({ state, me, today }: { state: string; me: Res<DailyMe> | null; 
     return (
       <section className="dl-card dl-signin" data-testid="dl-streak">
         <Link href="/account" className="dl-prompt" data-testid="dl-prompt">
-          {DAILY_PROMPT}
+          {state === 'claim' ? DAILY_CLAIM_PROMPT : DAILY_PROMPT}
         </Link>
       </section>
     );

@@ -59,6 +59,12 @@ describe('dailyCardView', () => {
     expect(v.streak).toBeNull();
     expect(v.prompt).toBe('sign in for the board and streak');
   });
+  it('signed in without a handle: the prompt to claim one', () => {
+    const v = dailyCardView(TODAY, null, null, false, true)!;
+    expect(v.streak).toBeNull();
+    expect(v.prompt).toBe('claim a handle for the board and streak');
+    expect(labelCaseOk(v.prompt!)).toBe(true);
+  });
   it('loading: the card in its place with dashes', () => {
     const v = dailyCardView('loading', null, null, true)!;
     expect(v.title).toBe('daily');

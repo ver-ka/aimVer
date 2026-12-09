@@ -30,21 +30,24 @@ export interface DailyCardView {
 }
 
 export const DAILY_PROMPT = 'sign in for the board and streak';
+/** Signed in with no handle yet: the board and streak come with one. */
+export const DAILY_CLAIM_PROMPT = 'claim a handle for the board and streak';
 
 /**
  * The card for today's daily, `me` the player's own row and streak (null unread or failed), `localBest`
- * the device's best of the day, `signedIn` with a handle. Null when there is no daily or it failed to
- * read (the card is left out).
+ * the device's best of the day, `signedIn` with a handle, `noHandle` signed in without one (its prompt
+ * is to claim one). Null when there is no daily or it failed to read (the card is left out).
  */
 export function dailyCardView(
   today: DailyToday | null | 'loading' | 'failed',
   me: DailyMe | null,
   localBest: number | null,
   signedIn: boolean,
+  noHandle = false,
 ): DailyCardView | null {
   if (today === null || today === 'failed') return null;
   const streak = signedIn ? (me === null ? { current: DASH, best: DASH } : null) : null;
-  const prompt = signedIn ? null : DAILY_PROMPT;
+  const prompt = signedIn ? null : noHandle ? DAILY_CLAIM_PROMPT : DAILY_PROMPT;
   if (today === 'loading')
     return { title: 'daily', drill: null, tags: [], best: DASH, bestLabel: 'your best', rank: null, rankLabel: null, podium: null, streak, prompt };
   const own = me?.own ?? null;
