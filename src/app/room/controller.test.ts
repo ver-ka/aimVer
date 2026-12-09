@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Backend, RoomStateRes } from '../../account/backend';
 import type { RoomBus, RoomBusHandlers } from '../../rooms/bus';
 import { ClockSync } from '../../rooms/clock';
+import { FakeBackend } from '../../account/fake/backend';
+import { PROVIDER_USERS } from '../../account/fake/state';
 import { resolveRoomSettings } from '../../rooms/settings';
 import type { RoomRoundView, RoomState } from '../../rooms/state';
 import { RoomController, roomMarkerKey, type RoomView } from './controller';
@@ -78,6 +80,12 @@ function setup(answers: RoomStateRes[] | (() => RoomStateRes), locks: StubLocks 
   const buses: StubBus[] = [];
   const store = new Map<string, string>();
   const listeners = new Map<string, (e: Event) => void>();
+  const docListeners = new Map<string, (e: Event) => void>();
+  const doc = {
+    visibilityState: 'visible' as DocumentVisibilityState,
+    addEventListener: ((t: string, f: (e: Event) => void) => docListeners.set(t, f)) as Document['addEventListener'],
+    removeEventListener: ((t: string) => docListeners.delete(t)) as Document['removeEventListener'],
+  };
   const next = typeof answers === 'function' ? answers : () => (answers.length > 1 ? answers.shift()! : answers[0]);
   const backend = {
     roomState: vi.fn(async () => next()),
@@ -102,13 +110,14 @@ function setup(answers: RoomStateRes[] | (() => RoomStateRes), locks: StubLocks 
       addEventListener: ((t: string, f: (e: Event) => void) => listeners.set(t, f)) as Window['addEventListener'],
       removeEventListener: ((t: string) => listeners.delete(t)) as Window['removeEventListener'],
     },
+    doc,
     now: () => Date.now(),
     setTimeout: (f, ms) => setTimeout(f, ms),
     clearTimeout: (t) => clearTimeout(t),
     emit: (v) => views.push(v),
   });
   const view = () => views.at(-1)!;
-  return { ctl, backend, buses, store, listeners, view, locks };
+  return { ctl, backend, buses, store, listeners, docListeners, doc, view, locks };
 }
 
 const flush = () => vi.advanceTimersByTimeAsync(0);
@@ -146,7 +155,7 @@ describe('RoomController', () => {
     t.ctl.start();
     await flush();
     expect(t.buses).toHaveLength(1);
-    expect(t.store.get(roomMarkerKey('K7QX'))).toBe('1');
+    expect(t.store.get(roomMarkerKey('K7QX', ME))).toBe('1');
     t.buses[0].h!.status(true);
     t.buses[0].h!.presence([ME, 'b']);
     expect([...t.view().online]).toEqual([ME, 'b']);
@@ -210,7 +219,7 @@ describe('RoomController', () => {
     await flush();
     expect(t.view().read).toMatchObject({ kind: 'outside', kicked: true });
     expect(t.buses[0].closed).toBe(true);
-    expect(t.store.has(roomMarkerKey('K7QX'))).toBe(false);
+    expect(t.store.has(roomMarkerKey('K7QX', ME))).toBe(false);
     await vi.advanceTimersByTimeAsync(120000);
     expect(t.buses).toHaveLength(1);
     expect(t.backend.roomJoin).not.toHaveBeenCalled();
@@ -267,10 +276,10 @@ describe('RoomController', () => {
     t.ctl.stop();
   });
 
-  it('a reload of a member who left by pagehide rejoins once; leave by hand clears the marker', async () => {
+  it('a member the server removed rejoins once by the marker; leave by hand clears the marker', async () => {
     const answers = [outside(false), inState()];
     const t = setup(answers);
-    t.store.set(roomMarkerKey('K7QX'), '1');
+    t.store.set(roomMarkerKey('K7QX', ME), '1');
     t.ctl.start();
     await flush();
     await flush();
@@ -278,13 +287,234 @@ describe('RoomController', () => {
     expect(t.view().read).toMatchObject({ kind: 'in' });
     expect(t.buses).toHaveLength(1);
 
-    t.listeners.get('pagehide')!(new Event('pagehide'));
-    expect(t.backend.roomAct).toHaveBeenLastCalledWith('K7QX', { kind: 'leave' }, { keepalive: true });
-    expect(t.buses[0].closed).toBe(true);
-    expect(t.store.get(roomMarkerKey('K7QX'))).toBe('1');
-
     await t.ctl.act({ kind: 'leave' });
-    expect(t.store.has(roomMarkerKey('K7QX'))).toBe(false);
+    expect(t.store.has(roomMarkerKey('K7QX', ME))).toBe(false);
+    // The schedule stops with the leave: no ping and no poll afterwards.
+    const calls = t.backend.roomAct.mock.calls.length;
+    const reads = t.backend.roomState.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(120000);
+    expect(t.backend.roomAct).toHaveBeenCalledTimes(calls);
+    expect(t.backend.roomState).toHaveBeenCalledTimes(reads);
+    expect(vi.getTimerCount()).toBe(0);
+    t.ctl.stop();
+  });
+
+  it('the marker is the player\'s: another account on the tab is not rejoined', async () => {
+    const t = setup([outside(false)]);
+    t.store.set(roomMarkerKey('K7QX', 'someone-else'), '1');
+    t.ctl.start();
+    await flush();
+    await flush();
+    expect(t.backend.roomJoin).not.toHaveBeenCalled();
+    t.ctl.stop();
+  });
+
+  it('a refused rejoin clears the marker; an offline one keeps it; a second outside read does not rejoin again', async () => {
+    const refused = setup([outside(false)]);
+    refused.store.set(roomMarkerKey('K7QX', ME), '1');
+    refused.backend.roomJoin.mockResolvedValueOnce({ ok: false, error: 'locked' } as never);
+    refused.ctl.start();
+    await flush();
+    await flush();
+    expect(refused.store.has(roomMarkerKey('K7QX', ME))).toBe(false);
+    refused.ctl.stop();
+
+    const off = setup([outside(false)]);
+    off.store.set(roomMarkerKey('K7QX', ME), '1');
+    off.backend.roomJoin.mockResolvedValueOnce({ ok: false, error: 'offline' } as never);
+    off.ctl.start();
+    await flush();
+    await flush();
+    expect(off.store.get(roomMarkerKey('K7QX', ME))).toBe('1');
+    off.ctl.refresh();
+    await flush();
+    expect(off.backend.roomJoin).toHaveBeenCalledTimes(1);
+    off.ctl.stop();
+  });
+
+  it('pagehide in the lobby sends nothing', async () => {
+    const t = setup([inState()]);
+    t.ctl.start();
+    await flush();
+    t.listeners.get('pagehide')!(new Event('pagehide'));
+    expect(t.backend.roomAct).not.toHaveBeenCalled();
+    expect(t.backend.roomSubmit).not.toHaveBeenCalled();
+    t.ctl.stop();
+  });
+
+  it('pagehide mid-round on the roster with no result sends one keepalive forfeit, synchronously, and no leave', async () => {
+    const t = setup([inState(), inState(openRound(1))]);
+    t.ctl.start();
+    await flush();
+    t.buses[0].h!.nudge();
+    await flush();
+    t.listeners.get('pagehide')!(new Event('pagehide'));
+    // No await between the event and the call.
+    expect(t.backend.roomSubmit).toHaveBeenCalledTimes(1);
+    expect(t.backend.roomSubmit).toHaveBeenCalledWith('K7QX', 1, 'forfeit', { keepalive: true });
+    t.listeners.get('pagehide')!(new Event('pagehide'));
+    expect(t.backend.roomSubmit).toHaveBeenCalledTimes(1);
+    expect(t.backend.roomAct).not.toHaveBeenCalledWith('K7QX', { kind: 'leave' });
+    t.ctl.stop();
+  });
+
+  it('pagehide sends nothing once the round has a result of this tab, or for a watcher', async () => {
+    const done = setup([inState(), inState(openRound(1))]);
+    done.ctl.start();
+    await flush();
+    done.buses[0].h!.nudge();
+    await flush();
+    done.ctl.roundDone(1);
+    done.listeners.get('pagehide')!(new Event('pagehide'));
+    expect(done.backend.roomSubmit).not.toHaveBeenCalled();
+    done.ctl.stop();
+
+    const watcher = setup([inState(), inState(openRound(1, ['b', 'c']))]);
+    watcher.ctl.start();
+    await flush();
+    watcher.buses[0].h!.nudge();
+    await flush();
+    watcher.listeners.get('pagehide')!(new Event('pagehide'));
+    expect(watcher.backend.roomSubmit).not.toHaveBeenCalled();
+    watcher.ctl.stop();
+  });
+
+  it('a reload rule forfeit is not sent again on pagehide, and a dnf already stored still marks it forfeited', async () => {
+    const t = setup([inState(openRound(2))]);
+    t.backend.roomSubmit.mockResolvedValueOnce({ ok: true, data: { status: 'dnf' } });
+    t.ctl.start();
+    await flush();
+    expect(t.view().forfeited).toBe(2);
+    t.listeners.get('pagehide')!(new Event('pagehide'));
+    expect(t.backend.roomSubmit).toHaveBeenCalledTimes(1);
+    t.ctl.stop();
+  });
+
+  it('a tab without the lock sends nothing on pagehide mid-round', async () => {
+    const locks = new StubLocks();
+    const first = setup([inState()], locks);
+    first.ctl.start();
+    await flush();
+    const second = setup([inState(openRound(1))], locks);
+    second.ctl.start();
+    await flush();
+    second.listeners.get('pagehide')!(new Event('pagehide'));
+    expect(second.backend.roomSubmit).not.toHaveBeenCalled();
+    expect(second.backend.roomAct).not.toHaveBeenCalled();
+    first.ctl.stop();
+    second.ctl.stop();
+  });
+
+  it('reads once when the bus comes up, and once when it is back after a short drop', async () => {
+    const t = setup([inState()]);
+    t.ctl.start();
+    await flush();
+    const before = t.backend.roomState.mock.calls.length;
+    // A nudge sent before SUBSCRIBED is lost; the read at status(true) catches it.
+    t.buses[0].h!.status(true);
+    await flush();
+    expect(t.backend.roomState).toHaveBeenCalledTimes(before + 1);
+    expect(t.view().busUp).toBe(true);
+    t.buses[0].h!.status(false);
+    expect(t.view().busUp).toBe(false);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(t.backend.roomState).toHaveBeenCalledTimes(before + 1);
+    t.buses[0].h!.status(true);
+    await flush();
+    expect(t.backend.roomState).toHaveBeenCalledTimes(before + 2);
+    expect(t.buses).toHaveLength(1);
+    t.ctl.stop();
+  });
+
+  it('down after being up: no resubscribe within 30 s; still down at 30 s, a fresh subscribe and then the backoff; up stops it and reads once', async () => {
+    const back = setup([inState()]);
+    back.ctl.start();
+    await flush();
+    back.buses[0].h!.status(true);
+    await flush();
+    back.buses[0].h!.status(false);
+    await vi.advanceTimersByTimeAsync(29000);
+    back.buses[0].h!.status(true);
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(back.buses).toHaveLength(1);
+    back.ctl.stop();
+
+    const t = setup([inState()]);
+    t.ctl.start();
+    await flush();
+    t.buses[0].h!.status(true);
+    await flush();
+    t.buses[0].h!.status(false);
+    await vi.advanceTimersByTimeAsync(29999);
+    expect(t.buses).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(t.buses).toHaveLength(2);
+    t.buses[1].h!.status(false);
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(t.buses).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(t.buses).toHaveLength(3);
+    t.buses[2].h!.status(false);
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(t.buses).toHaveLength(4);
+    const reads = t.backend.roomState.mock.calls.length;
+    t.buses[3].h!.status(true);
+    await flush();
+    expect(t.backend.roomState).toHaveBeenCalledTimes(reads + 1);
+    await vi.advanceTimersByTimeAsync(120000);
+    expect(t.buses).toHaveLength(4);
+    t.ctl.stop();
+  });
+
+  it('a kick stops the schedule', async () => {
+    const t = setup([inState(), outside(true)]);
+    t.ctl.start();
+    await flush();
+    t.buses[0].h!.nudge();
+    await flush();
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(t.backend.roomAct).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+    t.ctl.stop();
+  });
+
+  it('no read goes out after stop, even one queued', async () => {
+    let answer: (r: RoomStateRes) => void = () => {};
+    const t = setup(() => inState());
+    t.backend.roomState.mockImplementationOnce(() => new Promise<RoomStateRes>((r) => (answer = r)));
+    t.ctl.start();
+    t.ctl.refresh(); // queued behind the first
+    t.ctl.stop();
+    answer(inState());
+    await flush();
+    expect(t.backend.roomState).toHaveBeenCalledTimes(1);
+  });
+
+  it('back to visible: the lock holder pings seen and reads at once', async () => {
+    const t = setup([inState()]);
+    t.ctl.start();
+    await flush();
+    const reads = t.backend.roomState.mock.calls.length;
+    t.doc.visibilityState = 'hidden';
+    t.docListeners.get('visibilitychange')!(new Event('visibilitychange'));
+    await flush();
+    expect(t.backend.roomAct).not.toHaveBeenCalled();
+    t.doc.visibilityState = 'visible';
+    t.docListeners.get('visibilitychange')!(new Event('visibilitychange'));
+    await flush();
+    expect(t.backend.roomAct).toHaveBeenCalledWith('K7QX', { kind: 'seen' });
+    expect(t.backend.roomState).toHaveBeenCalledTimes(reads + 1);
+    t.ctl.stop();
+  });
+
+  it('pageshow from the back-forward cache reads', async () => {
+    const t = setup([inState()]);
+    t.ctl.start();
+    await flush();
+    const reads = t.backend.roomState.mock.calls.length;
+    t.listeners.get('pageshow')!(Object.assign(new Event('pageshow'), { persisted: true }));
+    await flush();
+    expect(t.backend.roomState).toHaveBeenCalledTimes(reads + 1);
     t.ctl.stop();
   });
 
@@ -329,3 +559,68 @@ describe('RoomController', () => {
     t.ctl.stop();
   });
 });
+
+describe('RoomController on the fake backend', () => {
+  it('a host alone in a room who reloads is still in, still host, and the room still open, with no rejoin', async () => {
+    const map = new Map<string, string>();
+    const storage = { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v) };
+    const fake = new FakeBackend(storage);
+    await fake.signIn('discord');
+    expect((await fake.claimHandle('room_host')).ok).toBe(true);
+    const made = await fake.roomCreate({ drill: 'gridshot', durationMs: 15000, twist: null, match: 'one' });
+    if (!made.ok) throw new Error(made.error);
+    const code = made.data.code;
+    const me = PROVIDER_USERS.discord;
+    data(await fake.roomAct(code, { kind: 'ready', on: true }));
+    const join = vi.spyOn(fake, 'roomJoin');
+    const session = new Map<string, string>();
+    const page = () => {
+      const listeners = new Map<string, (e: Event) => void>();
+      const views: RoomView[] = [];
+      const ctl = new RoomController({
+        backend: fake,
+        code,
+        me,
+        clock: new ClockSync(),
+        locks: null,
+        session: { getItem: (k) => session.get(k) ?? null, setItem: (k, v) => void session.set(k, v), removeItem: (k) => void session.delete(k) },
+        win: {
+          addEventListener: ((t: string, f: (e: Event) => void) => listeners.set(t, f)) as Window['addEventListener'],
+          removeEventListener: ((t: string) => listeners.delete(t)) as Window['removeEventListener'],
+        },
+        doc: null,
+        now: () => Date.now(),
+        setTimeout: (f, ms) => setTimeout(f, ms),
+        clearTimeout: (t) => clearTimeout(t),
+        emit: (v) => views.push(v),
+      });
+      return { ctl, listeners, views };
+    };
+    const until = async (ok: () => boolean) => {
+      for (let i = 0; i < 200 && !ok(); i++) await new Promise((r) => setTimeout(r, 5));
+    };
+    const isIn = (v: RoomView | undefined) => v !== undefined && typeof v.read === 'object' && v.read.kind === 'in';
+
+    const first = page();
+    first.ctl.start();
+    await until(() => isIn(first.views.at(-1)));
+    first.listeners.get('pagehide')!(new Event('pagehide'));
+    first.ctl.stop();
+
+    const second = page();
+    second.ctl.start();
+    await until(() => isIn(second.views.at(-1)));
+    const read = second.views.at(-1)!.read;
+    if (typeof read !== 'object' || read.kind !== 'in') throw new Error('not in');
+    expect(read.state.host).toBe(me);
+    expect(read.state.members.find((m) => m.userId === me)?.readyAt).not.toBeNull();
+    expect(join).not.toHaveBeenCalled();
+    second.ctl.stop();
+    expect(data(await fake.roomState(code))).toMatchObject({ kind: 'in' });
+  });
+});
+
+function data<T>(r: { ok: true; data: T } | { ok: false; error: string }): T {
+  if (!r.ok) throw new Error(r.error);
+  return r.data;
+}

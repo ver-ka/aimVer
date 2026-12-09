@@ -4,7 +4,7 @@ import { resolveRoomSettings, type RoomMatch } from '../../rooms/settings';
 import type { RoomMember, RoomResult, RoomRoundView, RoomState } from '../../rooms/state';
 import type { RoomStatus } from '../../rooms/score';
 import type { DrillId } from '../../sim';
-import { hostButtons, liveRows, memberRows, ReloadRule, resultsView, startRule } from './logic';
+import { hostButtons, liveRows, memberRows, presentPlayers, ReloadRule, resultsView, startRule } from './logic';
 
 const NOW = 1_000_000_000;
 
@@ -49,30 +49,49 @@ describe('startRule', () => {
   const all = new Set(['a', 'b', 'c']);
   it('every online non-watching member ready: start', () => {
     const s = state({ members: [member('a', { readyAt: NOW - 1000 }), member('b', { readyAt: NOW - 500 }), member('c', { readyAt: NOW - 100 })] });
-    expect(startRule(s, all, NOW)).toEqual({ start: true, anyway: false });
+    expect(startRule(s, all, NOW, true)).toEqual({ start: true, anyway: false });
   });
   it('one unready online member: no start', () => {
     const s = state({ members: [member('a', { readyAt: NOW - 1000 }), member('b', { readyAt: NOW - 500 }), member('c')] });
-    expect(startRule(s, all, NOW).start).toBe(false);
+    expect(startRule(s, all, NOW, true).start).toBe(false);
   });
   it('an unready offline member does not block', () => {
     const s = state({ members: [member('a', { readyAt: NOW - 1000 }), member('b', { readyAt: NOW - 500 }), member('c')] });
-    expect(startRule(s, new Set(['a', 'b']), NOW).start).toBe(true);
+    expect(startRule(s, new Set(['a', 'b']), NOW, true).start).toBe(true);
   });
   it('a watcher does not block', () => {
     const s = state({ members: [member('a', { readyAt: NOW - 1000 }), member('b', { readyAt: NOW - 500 }), member('c', { watching: true })] });
-    expect(startRule(s, all, NOW).start).toBe(true);
+    expect(startRule(s, all, NOW, true).start).toBe(true);
   });
   it('needs 2 ready', () => {
     const s = state({ members: [member('a', { readyAt: NOW - 1000 }), member('b', { watching: true })] });
-    expect(startRule(s, all, NOW)).toEqual({ start: false, anyway: false });
+    expect(startRule(s, all, NOW, true)).toEqual({ start: false, anyway: false });
   });
   it('start anyway only once the second ready is 15 s old, with 2 ready', () => {
     const s = state({ members: [member('a', { readyAt: NOW - 30000 }), member('b', { readyAt: NOW - 14999 }), member('c')] });
-    expect(startRule(s, all, NOW)).toEqual({ start: false, anyway: false });
-    expect(startRule(s, all, NOW + 1)).toEqual({ start: false, anyway: true });
+    expect(startRule(s, all, NOW, true)).toEqual({ start: false, anyway: false });
+    expect(startRule(s, all, NOW + 1, true)).toEqual({ start: false, anyway: true });
     const one = state({ members: [member('a', { readyAt: NOW - 30000 }), member('b'), member('c')] });
-    expect(startRule(one, all, NOW + 60000).anyway).toBe(false);
+    expect(startRule(one, all, NOW + 60000, true).anyway).toBe(false);
+  });
+});
+
+describe('present, with the bus down', () => {
+  const none = new Set<string>();
+  it('counts a member seen within 45 s on the corrected clock; presence decides while the bus is up', () => {
+    const s = state({ members: [member('a', { seenAt: NOW - 10000, readyAt: NOW - 1000 }), member('b', { seenAt: NOW - 10000, readyAt: NOW - 500 })] });
+    expect(startRule(s, none, NOW, false).start).toBe(true);
+    expect(startRule(s, none, NOW, true).start).toBe(false);
+    const stale = state({ members: [member('a', { seenAt: NOW, readyAt: NOW - 1000 }), member('b', { seenAt: NOW - 46000, readyAt: NOW - 500 })] });
+    expect(presentPlayers(stale, none, NOW, false).map((m) => m.userId)).toEqual(['a']);
+    expect(startRule(stale, none, NOW, false).start).toBe(false);
+    expect(presentPlayers(stale, new Set(['a', 'b']), NOW, true).map((m) => m.userId)).toEqual(['a', 'b']);
+    expect(presentPlayers(state({ members: [member('a', { seenAt: NOW - 45000 })] }), none, NOW, false)).toHaveLength(1);
+  });
+  it('next round and end match by seenAt while the bus is down', () => {
+    const between = state({ phase: 'between', members: [member('a', { seenAt: NOW - 5000 }), member('b', { seenAt: NOW - 20000 })] });
+    expect(hostButtons(between, none, NOW, false)).toEqual({ next: true, rematch: false, endMatch: false });
+    expect(hostButtons(between, none, NOW + 30000, false)).toEqual({ next: false, rematch: false, endMatch: true });
   });
 });
 
@@ -188,13 +207,13 @@ describe('resultsView', () => {
 describe('hostButtons', () => {
   it('next round between rounds with 2 present players, end match with fewer, rematch when over', () => {
     const between = state({ phase: 'between' });
-    expect(hostButtons(between, new Set(['a', 'b']))).toEqual({ next: true, rematch: false, endMatch: false });
-    expect(hostButtons(between, new Set(['a']))).toEqual({ next: false, rematch: false, endMatch: true });
+    expect(hostButtons(between, new Set(['a', 'b']), NOW, true)).toEqual({ next: true, rematch: false, endMatch: false });
+    expect(hostButtons(between, new Set(['a']), NOW, true)).toEqual({ next: false, rematch: false, endMatch: true });
     const watcher = state({ phase: 'between', members: [member('a'), member('b', { watching: true })] });
-    expect(hostButtons(watcher, new Set(['a', 'b']))).toEqual({ next: false, rematch: false, endMatch: true });
-    expect(hostButtons(state({ phase: 'over' }), new Set(['a', 'b']))).toEqual({ next: false, rematch: true, endMatch: false });
-    expect(hostButtons(state({ phase: 'lobby' }), new Set(['a', 'b']))).toEqual({ next: false, rematch: false, endMatch: false });
-    expect(hostButtons(state({ phase: 'round' }), new Set(['a', 'b']))).toEqual({ next: false, rematch: false, endMatch: false });
+    expect(hostButtons(watcher, new Set(['a', 'b']), NOW, true)).toEqual({ next: false, rematch: false, endMatch: true });
+    expect(hostButtons(state({ phase: 'over' }), new Set(['a', 'b']), NOW, true)).toEqual({ next: false, rematch: true, endMatch: false });
+    expect(hostButtons(state({ phase: 'lobby' }), new Set(['a', 'b']), NOW, true)).toEqual({ next: false, rematch: false, endMatch: false });
+    expect(hostButtons(state({ phase: 'round' }), new Set(['a', 'b']), NOW, true)).toEqual({ next: false, rematch: false, endMatch: false });
   });
 });
 

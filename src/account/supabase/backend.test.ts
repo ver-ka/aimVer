@@ -39,7 +39,7 @@ function network(answer: (req: Sent) => Answer) {
 }
 
 /** A backend whose client holds a stored session (no network to sign in), or none. */
-function rig(answer: (req: Sent) => Answer, opts: { signedIn?: boolean; api?: Api; avatar?: string; rest?: { url: string; key: string } | null } = {}) {
+function rig(answer: (req: Sent) => Answer, opts: { signedIn?: boolean; api?: Api; avatar?: string } = {}) {
   const net = network(answer);
   const mem = new Map<string, string>();
   if (opts.signedIn ?? true) {
@@ -62,7 +62,7 @@ function rig(answer: (req: Sent) => Answer, opts: { signedIn?: boolean; api?: Ap
     global: { fetch: reaching(net.fetchImpl) },
   });
   const api: Api = opts.api ?? (async () => new Response(null, { status: 500 }));
-  return { b: new SupabaseBackend(db, api, () => storedUser(storage), undefined, undefined, opts.rest ?? null), sent: net.sent, db };
+  return { b: new SupabaseBackend(db, api, () => storedUser(storage)), sent: net.sent, db };
 }
 
 const rest = (s: Sent) => s.url.pathname.startsWith('/rest/v1/');
@@ -1089,38 +1089,10 @@ describe('supabase backend: rooms', () => {
     expect(out.calls).toEqual([]);
   });
 
-  it('keepalive leave posts to the rpc URL with the bearer token', async () => {
-    const posted: { url: string; init: RequestInit }[] = [];
-    const fetchStub = vi.fn(async (url: string, init: RequestInit) => {
-      posted.push({ url, init });
-      return new Response(JSON.stringify('ok'), { status: 200, headers: { 'content-type': 'application/json' } });
-    });
-    vi.stubGlobal('fetch', fetchStub);
-    try {
-      const { b, sent } = rig(() => ({ status: 500 }), { rest: { url: URL_, key: KEY } });
-      expect(await b.roomAct('AB2C', { kind: 'leave' }, { keepalive: true })).toEqual({ ok: true, data: null });
-      expect(sent.filter(rest)).toEqual([]);
-      expect(posted).toHaveLength(1);
-      expect(posted[0].url).toBe(`${URL_}/rest/v1/rpc/room_leave`);
-      expect(posted[0].init).toMatchObject({
-        method: 'POST',
-        keepalive: true,
-        headers: { apikey: KEY, authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' },
-      });
-      expect(JSON.parse(posted[0].init.body as string)).toEqual({ p_code: 'AB2C' });
-      // Its text answer is read as any call's.
-      fetchStub.mockImplementationOnce(async () => new Response(JSON.stringify('not_member'), { status: 200 }));
-      expect(await b.roomAct('AB2C', { kind: 'leave' }, { keepalive: true })).toEqual({ ok: false, error: 'not_member' });
-      fetchStub.mockImplementationOnce(async () => {
-        throw new TypeError('Failed to fetch');
-      });
-      expect(await b.roomAct('AB2C', { kind: 'leave' }, { keepalive: true })).toEqual({ ok: false, error: 'offline' });
-      // With no project URL to post to, keepalive goes as a plain call.
-      const plain = rig(() => ({ status: 200, body: 'ok' }));
-      expect(await plain.b.roomAct('AB2C', { kind: 'leave' }, { keepalive: true })).toEqual({ ok: true, data: null });
-      expect(plain.sent.filter(rest).map((s) => s.url.pathname)).toEqual(['/rest/v1/rpc/room_leave']);
-    } finally {
-      vi.unstubAllGlobals();
-    }
+  it('a leave is a plain rpc call through the client', async () => {
+    const plain = rig(() => ({ status: 200, body: 'ok' }));
+    expect(await plain.b.roomAct('AB2C', { kind: 'leave' })).toEqual({ ok: true, data: null });
+    expect(plain.sent.filter(rest).map((s) => s.url.pathname)).toEqual(['/rest/v1/rpc/room_leave']);
+    expect(plain.b.roomAct.length).toBe(2);
   });
 });

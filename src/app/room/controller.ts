@@ -1,5 +1,5 @@
 // The room page's engine without React: reads, the bus, the timers, the one-tab lock, the reload
-// rule and the leave on pagehide. useRoom wires it to a component; it is tested on its own.
+// rule and the forfeit on pagehide. useRoom wires it to a component; it is tested on its own.
 //
 // Rules it keeps (the rooms spec and the controller's rulings F10, F11):
 // - room_state is read again (poll, nudge, deadline) only after an `in` answer (roomStatePolls): a
@@ -11,10 +11,15 @@
 //   bus is down, the schedule polls. `outside` closes the bus; a kicked player is never resubscribed.
 // - A member call's `not_found` means no such room (or never in it): the read becomes `none` and the
 //   page stops acting. `not_member` means no longer in it: one read tells left from kicked.
-// - The lock holder sends a keepalive leave on pagehide; a reload then rejoins once, by itself, when
-//   this tab's sessionStorage marker says it was a member (the `leave` button clears the marker).
+// - No leave is sent as the page goes: a reload or a closed tab leaves the player a member, and the
+//   server's presence, roster (PRESENT_MS), host (HOST_AWAY_MS) and removal (MEMBER_STALE_MS) rules do
+//   the rest. On pagehide the lock holder sends only a keepalive forfeit of an open round it is on the
+//   roster of and has no result for, synchronously inside the handler.
+// - A member the server removed as stale rejoins once, by itself, when this tab's sessionStorage
+//   marker (per code and player) says it was a member; the `leave` button and a kick clear it.
 // - The reload rule (ReloadRule): only a round already open at this page load's first `in` read is
-//   forfeited.
+//   forfeited (this also covers a pagehide forfeit that never arrived).
+// - The bus coming up (the first time and after every drop) reads once: Realtime replays no nudge.
 
 import type { Backend, Res, RoomJoinError } from '../../account/backend';
 import { roomStatePolls } from '../../account/backend';
@@ -38,16 +43,23 @@ export interface RoomView {
   otherTab: boolean;
   /** The round this tab forfeited by the reload rule (watch it), or null. */
   forfeited: number | null;
+  /** The bus is joined now. False before it first comes up and while it is down: present is then seenAt (presentPlayers). */
+  busUp: boolean;
 }
 
-export const INITIAL_VIEW: RoomView = { read: 'loading', online: new Set(), live: new Map(), reactions: new Map(), liveOff: false, otherTab: false, forfeited: null };
+export const INITIAL_VIEW: RoomView = { read: 'loading', online: new Set(), live: new Map(), reactions: new Map(), liveOff: false, otherTab: false, forfeited: null, busUp: false };
 
-/** sessionStorage key marking this tab as a member of the room (set on an `in` read, cleared by `leave` and a kick). */
-export const roomMarkerKey = (code: string): string => `aimver.room.in.${code}`;
+/** sessionStorage key marking this tab's player as a member of the room (set on an `in` read, cleared by `leave`, a kick and a refused rejoin). */
+export const roomMarkerKey = (code: string, me: string): string => `aimver.room.in.${code}.${me}`;
 
 /** The first retry of a subscription that never came up, doubling to RESUBSCRIBE_MAX_MS. */
 export const RESUBSCRIBE_MS = 2000;
 export const RESUBSCRIBE_MAX_MS = 30000;
+/**
+ * A bus that was up and went down is left to rejoin by itself (supabase-js does) this long; still down
+ * after it (a CLOSED, which supabase-js never rejoins), a fresh bus subscribes, then the backoff above.
+ */
+export const REJOIN_WAIT_MS = 30000;
 
 type Timer = ReturnType<typeof setTimeout>;
 type Lock = Pick<LockManager, 'request'>;
@@ -63,6 +75,8 @@ export interface RoomControllerDeps {
   session: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null;
   /** window, for pagehide and pageshow, or null. */
   win: Pick<Window, 'addEventListener' | 'removeEventListener'> | null;
+  /** document, for visibilitychange, or null. */
+  doc: Pick<Document, 'addEventListener' | 'removeEventListener' | 'visibilityState'> | null;
   /** Date.now. */
   now(): number;
   setTimeout(f: () => void, ms: number): Timer;
@@ -88,6 +102,8 @@ export class RoomController {
   private backoff = RESUBSCRIBE_MS;
   private resubTimer: Timer | null = null;
   private rejoinTried = false;
+  /** Rounds this tab has a result for (its run's submit, a forfeit): no pagehide forfeit for them. */
+  private readonly done = new Set<number>();
   private readonly reload = new ReloadRule();
   private readonly gate = new ReactGate();
   private readonly reactTimers = new Set<Timer>();
@@ -102,6 +118,7 @@ export class RoomController {
   start(): void {
     this.d.win?.addEventListener('pagehide', this.onPageHide);
     this.d.win?.addEventListener('pageshow', this.onPageShow);
+    this.d.doc?.addEventListener('visibilitychange', this.onVisible);
     this.doRead();
     if (this.d.locks === null) {
       this.gotLock();
@@ -122,6 +139,7 @@ export class RoomController {
     this.stopped = true;
     this.d.win?.removeEventListener('pagehide', this.onPageHide);
     this.d.win?.removeEventListener('pageshow', this.onPageShow);
+    this.d.doc?.removeEventListener('visibilitychange', this.onVisible);
     this.dropHeld();
     this.release?.();
     this.release = null;
@@ -140,16 +158,17 @@ export class RoomController {
     if (!this.stopped) this.doRead();
   }
 
-  async act(a: RoomAction, opts?: { keepalive?: boolean }): Promise<Res<null, RoomActError>> {
+  /** A member call. An `ok` act (not `seen`) reads once, so the page is right with the bus down too. */
+  async act(a: RoomAction): Promise<Res<null, RoomActError>> {
     if (this.gone) return { ok: false, error: 'not_found' };
-    const res = await this.d.backend.roomAct(this.d.code, a, opts);
+    const res = await this.d.backend.roomAct(this.d.code, a);
     if (this.stopped) return res;
-    const leftByHand = a.kind === 'leave' && opts?.keepalive !== true;
-    if (leftByHand && (res.ok || res.error === 'not_member')) {
+    if (a.kind === 'leave' && (res.ok || res.error === 'not_member')) {
       this.marker(false);
       this.polls = false;
       this.state = null;
       this.closeBus();
+      this.stopSchedule();
       return res;
     }
     if (!res.ok && res.error === 'not_found') this.setGone();
@@ -168,6 +187,11 @@ export class RoomController {
       this.doRead();
     }
     return res;
+  }
+
+  /** This tab has a result for `round` (its run submitted, or forfeited): pagehide sends nothing for it. */
+  roundDone(round: number): void {
+    this.done.add(round);
   }
 
   sendLive(score: number): void {
@@ -195,15 +219,7 @@ export class RoomController {
     if (this.stopped) return;
     this.held = true;
     this.set({ otherTab: false });
-    this.schedule = roomSchedule({
-      now: () => this.d.clock.now(this.d.now()),
-      setTimeout: (f, ms) => this.d.setTimeout(f, ms),
-      clearTimeout: (t) => this.d.clearTimeout(t),
-      read: () => this.readIfPolling(),
-      seen: () => {
-        if (this.polls && !this.gone) void this.act({ kind: 'seen' });
-      },
-    });
+    this.ensureSchedule();
     // The first read, still on its way, subscribes when it answers `in`; otherwise (a tab taking over,
     // or a lock granted after that read) a fresh read does.
     if (this.view.read !== 'loading') this.doRead();
@@ -220,6 +236,24 @@ export class RoomController {
   private dropHeld(): void {
     this.held = false;
     this.closeBus();
+    this.stopSchedule();
+  }
+
+  /** The schedule runs in the lock holder while it is a member; a kick, a leave or a gone room stop it. */
+  private ensureSchedule(): void {
+    if (this.schedule !== null || !this.held || this.stopped) return;
+    this.schedule = roomSchedule({
+      now: () => this.d.clock.now(this.d.now()),
+      setTimeout: (f, ms) => this.d.setTimeout(f, ms),
+      clearTimeout: (t) => this.d.clearTimeout(t),
+      read: () => this.readIfPolling(),
+      seen: () => {
+        if (this.polls && !this.gone) void this.act({ kind: 'seen' });
+      },
+    });
+  }
+
+  private stopSchedule(): void {
     this.schedule?.stop();
     this.schedule = null;
   }
@@ -231,6 +265,7 @@ export class RoomController {
   }
 
   private async readOnce(): Promise<void> {
+    if (this.stopped) return;
     const sentAt = this.d.now();
     const res = await this.d.backend.roomState(this.d.code);
     const receivedAt = this.d.now();
@@ -251,11 +286,14 @@ export class RoomController {
       this.state = null;
       this.closeBus();
       this.set({ read });
-      if (read.kicked) this.marker(false);
-      else if (!this.rejoinTried && this.markerSet()) {
+      if (read.kicked) {
+        this.marker(false);
+        this.stopSchedule();
+      } else if (!this.rejoinTried && this.markerSet()) {
         this.rejoinTried = true;
         const j = await this.join();
-        if (!j.ok) this.marker(false);
+        // A refusal ends it; a join that did not get through leaves the marker for the next load.
+        if (!j.ok && j.error !== 'offline' && j.error !== 'failed') this.marker(false);
       }
       return;
     }
@@ -270,6 +308,7 @@ export class RoomController {
       this.reload.read(state, this.d.me, false);
       return;
     }
+    this.ensureSchedule();
     if (this.busRoom !== state.id) this.subscribe(state.id);
     this.afterIn(state);
   }
@@ -280,7 +319,9 @@ export class RoomController {
     this.schedule?.deadline(open === null ? null : open.deadline);
     const forfeit = this.reload.read(state, this.d.me, true);
     if (forfeit === null) return;
+    this.done.add(forfeit);
     this.set({ forfeited: forfeit });
+    // A dnf already stored (a pagehide forfeit that did arrive) answers `done` as ok: the same answer.
     void this.d.backend.roomSubmit(this.d.code, forfeit, 'forfeit').then(() => this.refresh());
   }
 
@@ -289,6 +330,7 @@ export class RoomController {
     this.polls = false;
     this.state = null;
     this.closeBus();
+    this.stopSchedule();
     this.set({ read: { kind: 'none' } });
   }
 
@@ -332,20 +374,39 @@ export class RoomController {
       status: (up) => {
         if (n !== this.sub) return;
         this.schedule?.busUp(up);
-        this.set({ liveOff: !up });
+        this.set({ liveOff: !up, busUp: up });
         if (up) {
           this.everUp = true;
           this.backoff = RESUBSCRIBE_MS;
-        } else if (!this.everUp) this.resubscribeLater(roomId);
+          this.clearResub();
+          // Nudges sent while it joined or was down are lost: one read catches up.
+          this.readIfPolling();
+        } else if (!this.everUp) this.resubscribeLater(roomId, this.nextBackoff());
+        else {
+          this.backoff = RESUBSCRIBE_MS;
+          this.resubscribeLater(roomId, REJOIN_WAIT_MS);
+        }
       },
     });
   }
 
-  /** A subscription that never came up is tried again (a refusal and a connection error look alike). */
-  private resubscribeLater(roomId: string): void {
-    if (this.resubTimer !== null) return;
+  private nextBackoff(): number {
     const wait = this.backoff;
     this.backoff = Math.min(this.backoff * 2, RESUBSCRIBE_MAX_MS);
+    return wait;
+  }
+
+  private clearResub(): void {
+    if (this.resubTimer !== null) this.d.clearTimeout(this.resubTimer);
+    this.resubTimer = null;
+  }
+
+  /**
+   * A fresh subscribe after `wait`: for a subscription that never came up (a refusal and a connection
+   * error look alike), or one still down REJOIN_WAIT_MS after being up.
+   */
+  private resubscribeLater(roomId: string, wait: number): void {
+    if (this.resubTimer !== null) return;
     const n = this.sub;
     this.resubTimer = this.d.setTimeout(() => {
       this.resubTimer = null;
@@ -356,13 +417,12 @@ export class RoomController {
   /** Never waits: a Realtime close can take seconds on a dead socket. */
   private closeBus(): void {
     this.sub++;
-    if (this.resubTimer !== null) this.d.clearTimeout(this.resubTimer);
-    this.resubTimer = null;
+    this.clearResub();
     const bus = this.bus;
     this.bus = null;
     this.busRoom = null;
     bus?.close();
-    if (this.view.online.size > 0) this.set({ online: new Set() });
+    if (this.view.online.size > 0 || this.view.busUp) this.set({ online: new Set(), busUp: false });
   }
 
   private showReact(uid: string, r: Reaction): void {
@@ -382,26 +442,35 @@ export class RoomController {
 
   // The page going and coming back.
 
+  /** No leave. Only a keepalive forfeit of an open round on this player's roster with no result of this tab, called synchronously. */
   private readonly onPageHide = (): void => {
-    if (!this.held || this.stopped || this.state === null) return;
-    void this.d.backend.roomAct(this.d.code, { kind: 'leave' }, { keepalive: true });
+    if (!this.held || this.stopped) return;
+    const open = this.openRound();
+    if (open !== null && open.roster.includes(this.d.me) && !this.done.has(open.round)) {
+      this.done.add(open.round);
+      void this.d.backend.roomSubmit(this.d.code, open.round, 'forfeit', { keepalive: true });
+    }
     this.closeBus();
   };
 
   private readonly onPageShow = (e: Event): void => {
-    // Back from the back-forward cache after the pagehide's leave: read, and rejoin by the marker.
-    if ((e as PageTransitionEvent).persisted) {
-      this.rejoinTried = false;
-      this.refresh();
-    }
+    // Back from the back-forward cache: read (a stale removal meanwhile rejoins by the marker, once a load).
+    if ((e as PageTransitionEvent).persisted) this.refresh();
+  };
+
+  /** Back to visible: a hidden tab's timers may have slept past PRESENT_MS, so ping seen and read at once. */
+  private readonly onVisible = (): void => {
+    if (this.d.doc?.visibilityState !== 'visible' || !this.held || this.stopped || !this.polls || this.gone) return;
+    void this.act({ kind: 'seen' });
+    this.doRead();
   };
 
   // State.
 
   private marker(on: boolean): void {
     try {
-      if (on) this.d.session?.setItem(roomMarkerKey(this.d.code), '1');
-      else this.d.session?.removeItem(roomMarkerKey(this.d.code));
+      if (on) this.d.session?.setItem(roomMarkerKey(this.d.code, this.d.me), '1');
+      else this.d.session?.removeItem(roomMarkerKey(this.d.code, this.d.me));
     } catch {
       // No storage: no rejoin by itself.
     }
@@ -409,7 +478,7 @@ export class RoomController {
 
   private markerSet(): boolean {
     try {
-      return this.d.session?.getItem(roomMarkerKey(this.d.code)) === '1';
+      return this.d.session?.getItem(roomMarkerKey(this.d.code, this.d.me)) === '1';
     } catch {
       return false;
     }

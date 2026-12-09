@@ -1131,9 +1131,8 @@ export class FakeBackend implements Backend {
     return result(this.store, (s, now) => (failing(s, 'roomsPublic') ? FAILED : ok(fakeRoomsPublic(s, now, ROOMS_PUBLIC_MAX))));
   }
 
-  /** A member call (fakeRoomAct). `keepalive` changes nothing here: the fake's call cannot be cut off by the page going. */
-  roomAct(code: string, action: RoomAction, opts?: { keepalive?: boolean }): Promise<Res<null, RoomActError>> {
-    void opts;
+  /** A member call (fakeRoomAct). */
+  roomAct(code: string, action: RoomAction): Promise<Res<null, RoomActError>> {
     return nudged((nudge) =>
       own(this.store, (s, uid, now): Res<null, RoomActError> => {
         const r = fakeRoomAct(s, uid, code, action, now, nudge);

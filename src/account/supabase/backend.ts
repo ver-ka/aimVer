@@ -149,8 +149,6 @@ export class SupabaseBackend implements Backend {
     private readonly encode: EncodeBanner = encodeBanner,
     /** How an avatar is cropped and re-encoded before it goes up: encodeAvatar by default. */
     private readonly encodeAvatarFile: EncodeAvatar = encodeAvatar,
-    /** The project's URL and publishable key, for a member call posted with keepalive (roomAct); null where there is none. */
-    private readonly rest: { url: string; key: string } | null = null,
   ) {
     // The latest access token, for a request that must go out synchronously (a keepalive forfeit as
     // the page goes): kept from the auth state (a sign in, a refresh, a sign out) and from each read
@@ -850,24 +848,10 @@ export class SupabaseBackend implements Backend {
     });
   }
 
-  /**
-   * A member call: its rpc with its arguments, the text answer passed through (`ok`, or a
-   * RoomActError as it is). With `keepalive` (the leave sent as the page goes) the same rpc is posted
-   * by a fetch that outlives the page, when the project's URL and key were given.
-   */
-  roomAct(code: string, action: RoomAction, opts?: { keepalive?: boolean }): Promise<Res<null, RoomActError>> {
+  /** A member call: its rpc with its arguments, the text answer passed through (`ok`, or a RoomActError as it is). */
+  roomAct(code: string, action: RoomAction): Promise<Res<null, RoomActError>> {
     const [fn, args] = actOf(code, action);
-    return this.signedIn(async (s): Promise<Res<null, RoomActError>> => {
-      if (opts?.keepalive === true && this.rest !== null) {
-        const res = await reaching((u: string, init: RequestInit) => fetch(u, init))(`${this.rest.url.replace(/\/+$/, '')}/rest/v1/rpc/${fn}`, {
-          method: 'POST',
-          keepalive: true,
-          headers: { apikey: this.rest.key, authorization: `Bearer ${s.access_token}`, 'content-type': 'application/json' },
-          body: JSON.stringify(args),
-        });
-        if (!res.ok) return FAILED;
-        return actResOf(await res.json().catch(() => null));
-      }
+    return this.signedIn(async (): Promise<Res<null, RoomActError>> => {
       const { data } = await this.db.rpc(fn, args).throwOnError();
       return actResOf(data);
     });
@@ -944,5 +928,5 @@ export function supabaseBackend(url: string, publishableKey: string, api: Api = 
     // Every request is given up after FETCH_TIMEOUT_MS (offline), so none can hold a sync pass.
     global: { fetch: reaching(timed((input, init) => fetch(input, init))) },
   });
-  return new SupabaseBackend(db, api, () => storedUser(localStorage), undefined, undefined, { url, key: publishableKey });
+  return new SupabaseBackend(db, api, () => storedUser(localStorage));
 }

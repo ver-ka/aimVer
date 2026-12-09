@@ -27,11 +27,16 @@ export interface RoomHook {
   otherTab: boolean;
   /** The round this tab forfeited on load by the reload rule: watch it, do not open the arena. */
   forfeited: number | null;
+  /** The bus is joined now; pass it to startRule, hostButtons and presentPlayers (present is seenAt while it is not). */
+  busUp: boolean;
   useHere(): void;
-  act(a: RoomAction, opts?: { keepalive?: boolean }): Promise<Res<null, RoomActError>>;
+  /** A member call; an `ok` one reads once. No leave is ever sent as the page goes. */
+  act(a: RoomAction): Promise<Res<null, RoomActError>>;
   /** room_join, then a read; marks this tab a member for the reload rejoin. */
   join(): Promise<Res<{ id: string }, RoomJoinError>>;
   refresh(): void;
+  /** Tell the hook this tab has a result for `round` (its run submitted, or forfeited): pagehide then sends no forfeit for it. */
+  roundDone(round: number): void;
   sendLive(score: number): void;
   sendReact(r: Reaction): void;
 }
@@ -73,6 +78,7 @@ export function useRoom(code: string): RoomHook {
           locks: typeof navigator !== 'undefined' && navigator.locks ? navigator.locks : null,
           session: sessionOrNull(),
           win: window,
+          doc: document,
           now: () => Date.now(),
           setTimeout: (f, ms) => setTimeout(f, ms),
           clearTimeout: (t) => clearTimeout(t),
@@ -92,14 +98,15 @@ export function useRoom(code: string): RoomHook {
   }, [code, me, key, clock]);
 
   const useHere = useCallback(() => ctl.current?.useHere(), []);
-  const act = useCallback((a: RoomAction, opts?: { keepalive?: boolean }) => ctl.current?.act(a, opts) ?? Promise.resolve(NO_BACKEND), []);
+  const act = useCallback((a: RoomAction) => ctl.current?.act(a) ?? Promise.resolve(NO_BACKEND), []);
   const join = useCallback(() => ctl.current?.join() ?? Promise.resolve(NO_BACKEND), []);
   const refresh = useCallback(() => ctl.current?.refresh(), []);
+  const roundDone = useCallback((round: number) => ctl.current?.roundDone(round), []);
   const sendLive = useCallback((score: number) => ctl.current?.sendLive(score), []);
   const sendReact = useCallback((r: Reaction) => ctl.current?.sendReact(r), []);
 
   // A view of another code or player (before this one's first emit) is not shown.
   const v = view !== null && view.key === key ? view.view : INITIAL_VIEW;
   const read: RoomHookRead = me === null ? (account.state === 'loading' ? 'loading' : 'failed') : v.read;
-  return { ...v, read, me, clock, useHere, act, join, refresh, sendLive, sendReact };
+  return { ...v, read, me, clock, useHere, act, join, refresh, roundDone, sendLive, sendReact };
 }

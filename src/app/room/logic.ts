@@ -1,7 +1,7 @@
 // What the room pages render, from the room's state: pure, so it is tested here and the pages only draw it.
 
 import { formatScoreFigure } from '../../game/setup';
-import { START_ANYWAY_MS } from '../../rooms/constants';
+import { PRESENT_MS, START_ANYWAY_MS } from '../../rooms/constants';
 import { matchWinners, standingsOf } from '../../rooms/score';
 import type { RoomMember, RoomResult, RoomRoundView, RoomState } from '../../rooms/state';
 
@@ -23,17 +23,24 @@ export function memberRows(state: RoomState, me: string, online: ReadonlySet<str
     }));
 }
 
-/** Non-watching members in presence: who the start rule and `next round` count. */
-const presentPlayers = (state: RoomState, online: ReadonlySet<string>): RoomMember[] => state.members.filter((m) => !m.watching && online.has(m.userId));
+/**
+ * The present non-watching members: who the start rule and `next round` count. While the bus is up,
+ * present is being in presence (`online`). While it is not (never up yet, or down), presence says
+ * nothing, so it is the server's own roster rule: seen within PRESENT_MS of `now` (the corrected
+ * server clock), so a room still starts and advances with Realtime down.
+ */
+export function presentPlayers(state: RoomState, online: ReadonlySet<string>, now: number, busUp: boolean): RoomMember[] {
+  return state.members.filter((m) => !m.watching && (busUp ? online.has(m.userId) : m.seenAt >= now - PRESENT_MS));
+}
 
 /**
- * The lobby's start rule as room_start judges it, with presence standing for "present" (the server's
+ * The lobby's start rule as room_start judges it, with present as presentPlayers has it (the server's
  * check stays the authority): `start` when 2 or more present non-watching members are all ready;
  * `anyway` when not, but 2 or more of them are ready and the second-earliest ready is START_ANYWAY_MS
  * old at `now` (the corrected server clock).
  */
-export function startRule(state: RoomState, online: ReadonlySet<string>, now: number): { start: boolean; anyway: boolean } {
-  const present = presentPlayers(state, online);
+export function startRule(state: RoomState, online: ReadonlySet<string>, now: number, busUp: boolean): { start: boolean; anyway: boolean } {
+  const present = presentPlayers(state, online, now, busUp);
   const ready = present.map((m) => m.readyAt).filter((t): t is number => t !== null).sort((a, b) => a - b);
   const start = present.length >= 2 && ready.length === present.length;
   const anyway = !start && ready.length >= 2 && now - ready[1] >= START_ANYWAY_MS;
@@ -102,9 +109,9 @@ export function resultsView(state: RoomState, me: string): { standings: Standing
   };
 }
 
-/** The host's results buttons: `next` between rounds with 2 or more present non-watching members, `endMatch` with fewer, `rematch` once over. */
-export function hostButtons(state: RoomState, online: ReadonlySet<string>): { next: boolean; rematch: boolean; endMatch: boolean } {
-  const enough = presentPlayers(state, online).length >= 2;
+/** The host's results buttons: `next` between rounds with 2 or more present non-watching members (presentPlayers), `endMatch` with fewer, `rematch` once over. */
+export function hostButtons(state: RoomState, online: ReadonlySet<string>, now: number, busUp: boolean): { next: boolean; rematch: boolean; endMatch: boolean } {
+  const enough = presentPlayers(state, online, now, busUp).length >= 2;
   return { next: state.phase === 'between' && enough, rematch: state.phase === 'over', endMatch: state.phase === 'between' && !enough };
 }
 
