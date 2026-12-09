@@ -1,6 +1,6 @@
 import { CM360_MAX, CM360_MIN, DPI_MAX, DPI_MIN } from '../app/settings/bounds';
 import { degPerCount } from '../sens';
-import { DEFAULT_PARAMS, NO_MODIFIERS, RULES_VERSION, TICK_MS, resolveModifiers, resolveParams, type ClustersParams, type Modifiers, type RunConfig, type RunLog, type RunResult } from '../sim';
+import { DEFAULT_PARAMS, NO_MODIFIERS, NO_VARIANT, RULES_VERSION, TICK_MS, resolveModifiers, resolveParams, resolveVariant, type ClustersParams, type Modifiers, type RunConfig, type RunLog, type RunResult } from '../sim';
 import { analyzeRun, type RunAnalysis } from '../stats';
 import type { RunSummary } from '../store';
 import { isBoard } from './boards';
@@ -38,15 +38,17 @@ function defaultParams(cfg: RunConfig): boolean {
   return Object.keys(given).every((k) => keys.includes(k)) && keys.every((k) => given[k] === def[k]);
 }
 
+/** No modifier and no variant resolves to anything but off. */
 function noModifiers(cfg: RunConfig): boolean {
   const m = resolveModifiers(cfg.drill, cfg.modifiers);
-  return (Object.keys(NO_MODIFIERS) as (keyof Modifiers)[]).every((k) => m[k] === NO_MODIFIERS[k]);
+  const v = resolveVariant(cfg.variant);
+  return (Object.keys(NO_MODIFIERS) as (keyof Modifiers)[]).every((k) => m[k] === NO_MODIFIERS[k]) && v.sizeMul === NO_VARIANT.sizeMul && v.mirror === NO_VARIANT.mirror;
 }
 
 const within = (v: number, min: number, max: number): boolean => v >= min && v <= max;
 
 /** Every key of RunConfig, and nothing else: a key added to RunConfig fails to compile here until it is listed. */
-const CFG_KEY_SET: Record<keyof RunConfig, true> = { drill: true, seed: true, durationMs: true, degPerCount: true, params: true, modifiers: true };
+const CFG_KEY_SET: Record<keyof RunConfig, true> = { drill: true, seed: true, durationMs: true, degPerCount: true, params: true, modifiers: true, variant: true };
 const CFG_KEYS: readonly string[] = Object.keys(CFG_KEY_SET);
 
 /** Whether more than `max` of the first `n` times fall in any [t, t + 1000); times non-decreasing. */
@@ -63,7 +65,7 @@ function crowded(t: ArrayLike<number>, n: number, max: number): boolean {
  * - drill: the summary's drill or seed is not the config's;
  * - length: not a board's drill and length, or the summary's length is not the config's;
  * - params: params missing, holding a key the drill does not have, or a value not identical to its default;
- * - modifiers: any that resolve to something other than none;
+ * - modifiers: any modifier or variant that resolves to something other than off;
  * - rules: not the current RULES_VERSION;
  * - playlist: a playlist step;
  * - sens: degPerCount not finite and positive, dpi or cm360 outside the settings' bounds, or

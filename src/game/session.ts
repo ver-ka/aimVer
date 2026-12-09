@@ -7,6 +7,7 @@ import {
   normCounts,
   rayHitsSphere,
   resolveParams,
+  resolveVariant,
   Run,
   turnAim,
   type Aim,
@@ -81,6 +82,8 @@ export interface TaskConfig {
   /** The planned end: an event at or after it finishes the task (see startTask). */
   durationMs: number;
   degPerCount: number;
+  /** A drill's twists (RunConfig.variant); the session reads only `mirror`, for the waiting view. */
+  variant?: RunConfig['variant'];
 }
 
 export interface Session {
@@ -272,6 +275,9 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
   const pitchCounts = Math.ceil(89 / k);
   let waitX = 0;
   let waitY = 0;
+  // The drawn yaw counts: waitX turned as the run will turn it (mirrored aim), kept by sink.move so the frame does no new work.
+  const xSign = resolveVariant(cfg.variant).mirror ? -1 : 1;
+  let waitDrawX = 0;
   const waitAim: Aim = { yaw: 0, pitch: 0 };
 
   let live = true;
@@ -356,6 +362,7 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
       if (waiting) {
         // Net counts, as LogWriter stores them (int32); pitch counts held where the clamp holds the aim.
         waitX = normCounts(waitX + normCounts(dx));
+        waitDrawX = waitX * xSign;
         const y = waitY + normCounts(dy);
         waitY = y > pitchCounts ? pitchCounts : y < -pitchCounts ? -pitchCounts : y;
         return;
@@ -425,7 +432,7 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
     if (waiting) {
       waitAim.yaw = 0;
       waitAim.pitch = 0;
-      turnAim(waitAim, waitX, waitY, k);
+      turnAim(waitAim, waitDrawX, waitY, k);
       arena.render(waitAim);
     } else arena.render(run.aim);
 

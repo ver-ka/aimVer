@@ -648,6 +648,24 @@ describe('startSession waiting to start', () => {
     expect(h.hud.cue?.dataset.waiting).toBeUndefined();
   });
 
+  it('mirrored: the waiting view turns the other way and the run starts from the drawn aim', () => {
+    const cfg: RunConfig = { ...gridshot, variant: { mirror: true } };
+    const h = harness(cfg, true, false, undefined, 'first shot');
+    h.input.emitMove(START + 1, 0, 0); // dropped first sample
+    h.input.emitMove(START + 10, 50, 0);
+    h.frame(START + 16);
+    const drawn = h.aims[h.aims.length - 1];
+    expect(drawn).toEqual({ yaw: 50 * cfg.degPerCount, pitch: 0 });
+    h.input.emitDown(START + 500);
+    h.frame(START + 516);
+    expect(h.aims[h.aims.length - 1].yaw).toBe(drawn.yaw);
+    h.frame(START + 500 + 3000);
+    const end = h.ends[0];
+    if (end.kind !== 'finished') throw new Error('expected finished');
+    expect(Array.from(end.log.dx)).toEqual([50, 0]); // the raw counts are logged
+    expect(replay(end.log)).toEqual(end.result);
+  });
+
   it('first shot: the first click starts the clock at its own time and is a shot', () => {
     const h = harness(gridshot, true, false, undefined, 'first shot');
     h.input.emitMove(START + 1, 0, 0);

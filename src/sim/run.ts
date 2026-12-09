@@ -4,13 +4,13 @@ import { createGridshot } from './drills/gridshot';
 import { createPrecision } from './drills/precision';
 import { createTracking } from './drills/tracking';
 import { turnAim } from './math';
-import { resolveModifiers, resolveParams, type DrillParamsOf } from './params';
+import { resolveModifiers, resolveParams, resolveVariant, sizedParams, type DrillParamsOf } from './params';
 import { mulberry32 } from './rng';
 import { TICK_MS, type Aim, type DrillId, type DrillLogic, type Modifiers, type RunConfig, type RunResult, type Target } from './types';
 
 /**
- * `params` is `resolveParams(cfg.drill, cfg.params)`, so it always matches `cfg.drill`; `mods` is
- * `resolveModifiers(cfg.drill, cfg.modifiers)`.
+ * `params` is `resolveParams(cfg.drill, cfg.params)` (under tiny targets, `sizedParams` of it), so it
+ * always matches `cfg.drill`; `mods` is `resolveModifiers(cfg.drill, cfg.modifiers)`.
  */
 export type DrillFactory = (cfg: RunConfig, rng: () => number, params: DrillParamsOf[DrillId], mods: Modifiers) => DrillLogic;
 
@@ -30,13 +30,19 @@ export class Run {
   private readonly drill: DrillLogic;
   private ticks = 0;
   private endedAtMs: number;
+  /** -1 under mirrored aim, else 1: a move turns by dx * xSign, exactly dx when not mirrored. */
+  private readonly xSign: 1 | -1;
 
-  /** `factory` overrides the registry (used by tests). */
+  /** `factory` overrides the registry (used by tests). The variant is resolved once, here. */
   constructor(cfg: RunConfig, factory: DrillFactory | undefined = DRILLS[cfg.drill] as DrillFactory | undefined) {
     if (!factory) throw new Error(`drill not registered: ${cfg.drill}`);
     this.cfg = cfg;
     this.endedAtMs = cfg.durationMs;
-    this.drill = factory(cfg, mulberry32(cfg.seed), resolveParams(cfg.drill, cfg.params), resolveModifiers(cfg.drill, cfg.modifiers));
+    const variant = resolveVariant(cfg.variant);
+    this.xSign = variant.mirror ? -1 : 1;
+    const params = resolveParams(cfg.drill, cfg.params);
+    const sized = variant.sizeMul === null ? params : sizedParams(cfg.drill, params, variant.sizeMul);
+    this.drill = factory(cfg, mulberry32(cfg.seed), sized, resolveModifiers(cfg.drill, cfg.modifiers));
   }
 
   get finished(): boolean {
@@ -50,7 +56,7 @@ export class Run {
   move(t: number, dx: number, dy: number): void {
     this.advance(t);
     if (this.done) return;
-    turnAim(this.aim, dx, dy, this.cfg.degPerCount);
+    turnAim(this.aim, dx * this.xSign, dy, this.cfg.degPerCount);
   }
 
   down(t: number): boolean {

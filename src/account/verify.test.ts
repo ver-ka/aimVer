@@ -209,6 +209,15 @@ describe('ineligible', () => {
     expect(ineligible(s, { ...cfg, modifiers: { lifetimeMs: 1e9 } })).toBeNull();
   });
 
+  it('a variant on a board run is ineligible:modifiers', () => {
+    expect(ineligible(s, { ...cfg, variant: { sizeMul: 0.6 } })).toBe('modifiers');
+    expect(ineligible(s, { ...cfg, variant: { mirror: true } })).toBe('modifiers');
+  });
+
+  it('variant: {} alone is not ineligible (guard)', () => {
+    expect(ineligible(s, { ...cfg, variant: {} })).toBeNull();
+  });
+
   it('sens: degPerCount finite and positive, dpi and cm360 in bounds, degPerCount within 1e-9 relative', () => {
     expect(ineligible(s, { ...cfg, degPerCount: NaN })).toBe('sens');
     expect(ineligible(s, { ...cfg, degPerCount: 0 })).toBe('sens');
@@ -240,6 +249,10 @@ describe('badShape', { timeout: 30000 }, () => {
   it('cfg: a key a RunConfig does not have', () => {
     expect(badShape(logAt({ ...cfg60, modifiers: {} }, [1]))).toBeNull();
     expect(badShape(logAt({ ...cfg60, extra: 1 } as RunConfig, [1]))).toBe('cfg');
+  });
+
+  it('a cfg with a variant key passes the shape\'s cfg check', () => {
+    expect(badShape(logAt({ ...cfg60, variant: { mirror: true } }, [1]))).toBeNull();
   });
 
   it('kind: other than 0 or 1, or a click that moves', () => {
