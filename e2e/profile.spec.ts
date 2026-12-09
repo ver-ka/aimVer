@@ -4,15 +4,17 @@ import path from 'node:path';
 import { BANNERS, type ArtBannerId } from '../src/account/banners';
 import { BOARDS, topLabel } from '../src/account/boards';
 import { counted, ranked, seasonStandings, type FakeState } from '../src/account/fake/state';
+import { BADGES, badgeDef } from '../src/account/badges';
+import { boardsOf, liveBadges } from '../src/account/fake/badges';
 import { FIXTURE_NOW, fixtureState } from '../src/account/fake/fixtures';
 import { PLATFORM_LABEL } from '../src/app/copy';
 import type { BestRow } from '../src/account/backend';
 import type { Platform } from '../src/account/socials';
 import { formatCm360 } from '../src/app/settings/logic';
 import { boardName } from '../src/app/leaderboards/logic';
-import { bestPlacement, heatmapCells, playedLabel, profileSeasons, setupRows } from '../src/app/u/logic';
+import { badgeTip, bestPlacement, heatmapCells, playedLabel, profileSeasons, setupRows } from '../src/app/u/logic';
 import { SEASONS_NOW, asPlayer, drawnImage, fakeState, fixture, signedIn, useFake, withCustomBanner, withJanuaryRuns, withLoggedRun } from './account';
-import { expectPng, noSentences, paletteColour } from './helpers';
+import { SHEET_THEMES, expectPng, noSentences, paletteColour, withTheme, withoutDevIndicator } from './helpers';
 
 // The public profile at /u/<handle>, against the in-page fake and its seeded fixture.
 
@@ -100,6 +102,40 @@ async function heroContrast(page: Page): Promise<{ figures: number; labels: numb
     },
     [shot, items] as const,
   );
+}
+
+/** The player's badges as the profile shows them: id, name and tooltip, rarest first. */
+function earned(state: FakeState, userId: string) {
+  return liveBadges(state, userId).map((b) => {
+    const e = { id: b.badge, at: b.at, backfill: b.backfill, boards: boardsOf(b) };
+    return { id: b.badge, name: badgeDef(b.badge).name, tip: badgeTip(e) };
+  });
+}
+
+/** The fixture player who holds #1 on the most boards (found through the awards, not assumed). */
+function firstHolder(state: FakeState) {
+  const holders = state.profiles.map((p) => ({ p, first: liveBadges(state, p.id).find((b) => b.badge === 'first') })).filter((x) => x.first !== undefined);
+  expect(holders.length).toBeGreaterThan(0);
+  return holders.sort((a, b) => boardsOf(b.first!).length - boardsOf(a.first!).length)[0];
+}
+
+/** Keyboard focus on `el` (focus, out and back), so :focus-visible holds. */
+async function keyFocus(page: Page, el: ReturnType<Page['locator']>): Promise<void> {
+  await el.focus();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  await expect(el).toBeFocused();
+}
+
+/** The tooltip of a badge, as drawn: its text, opacity and box (from the badge's box and the tip's used width). */
+function tipOf(el: ReturnType<Page['locator']>) {
+  return el.evaluate((e) => {
+    const a = getComputedStyle(e, '::after');
+    const r = e.getBoundingClientRect();
+    const w = parseFloat(a.width);
+    const left = a.left !== 'auto' && a.right === 'auto' ? r.left + parseFloat(a.left) : r.right - parseFloat(a.right) - w;
+    return { text: a.content, opacity: a.opacity, left, right: left + w, view: document.documentElement.clientWidth };
+  });
 }
 
 async function open(page: Page, handle: string): Promise<void> {
@@ -204,7 +240,7 @@ test.describe('profile', () => {
 
     // headings, tabs and labels in lowercase; the handle, bio and socials are the player's own text
     for (const id of ['profile-head', 'profile-numbers', 'profile-bests', 'profile-setup', 'profile-activity', 'profile-progress', 'profile-recent']) await noSentences(page, id);
-    await expect(profile(page).getByRole('heading', { level: 2 })).toHaveText(['bests', 'setup', 'activity', 'progress', 'recent']);
+    await expect(profile(page).getByRole('heading', { level: 2 })).toHaveText(['badges', 'bests', 'setup', 'activity', 'progress', 'recent']);
     await expect(page.getByTestId('profile-progress').getByRole('tab')).toHaveText(['gridshot', 'flicks', 'precision', 'tracking', 'clusters']);
     await expect(page.getByTestId('profile-handle')).toHaveAttribute('data-player', '');
     await expect(page.getByTestId('profile-bio')).toHaveAttribute('data-player', '');
@@ -732,6 +768,105 @@ test.describe('profile', () => {
     for (const id of ['bests-failed', 'activity-failed', 'recent-failed']) await expect(page.getByTestId(id)).toHaveCount(0);
   });
 
+  test('badges: demo shows its earned badges in rarity order, names and tooltips', async ({ page }) => {
+    const state = fixture();
+    const demo = player(state, 'demo');
+    const mine = earned(state, demo.id);
+    expect(mine.length).toBeGreaterThan(1);
+    const order = BADGES.map((b) => b.id as string);
+    expect(mine.map((b) => order.indexOf(b.id))).toEqual(mine.map((b) => order.indexOf(b.id)).sort((a, b) => a - b));
+    await useFake(page, state);
+    await open(page, 'demo');
+    const section = page.getByTestId('profile-badges');
+    await expect(section.getByRole('heading', { level: 2 })).toHaveText('badges');
+    const items = page.getByTestId('profile-badge');
+    await expect(items).toHaveCount(mine.length);
+    expect(await items.evaluateAll((els) => els.map((e) => e.getAttribute('data-badge')))).toEqual(mine.map((b) => b.id));
+    await expect(items).toHaveText(mine.map((b) => b.name));
+    for (const [i, b] of mine.entries()) {
+      await expect(items.nth(i)).toHaveAttribute('data-tip', b.tip);
+      await expect(items.nth(i)).toHaveAttribute('data-tip', /· earned (by )?\d{4}-\d{2}-\d{2}$/);
+    }
+    // Right under the head: part of the first paint, so nothing drawn moves when it shows.
+    const kids = await profile(page).evaluate((el) => [...el.children].map((c) => c.getAttribute('data-testid')));
+    expect(kids.indexOf('profile-badges')).toBe(kids.indexOf('profile-head') + 1);
+    // Focusing a badge shows its tip.
+    await keyFocus(page, items.first());
+    await expect.poll(async () => (await tipOf(items.first())).opacity).toBe('1');
+    // shown in two lines, what it is for, then when
+    const [about, when] = mine[0].tip.split(' · ');
+    await expect(items.first()).toHaveAttribute('data-tip-lines', `${about}\n${when}`);
+    expect((await tipOf(items.first())).text).toContain(about);
+    await noSentences(page, 'profile');
+
+    // A #1: its tip lists its boards.
+    const { p, first } = firstHolder(state);
+    await open(page, p.handle);
+    const one = page.locator('[data-testid=profile-badge][data-badge=first]');
+    await expect(one).toHaveText('#1');
+    const boards = boardsOf(first!).map(boardName).join(', ');
+    await expect(one).toHaveAttribute('data-tip', new RegExp(`^#1 on ${boards} · earned (by )?\\d{4}-\\d{2}-\\d{2}$`));
+    await noSentences(page, 'profile');
+  });
+
+  test('badges: none earned shows no section', async ({ page }) => {
+    const state = fixture();
+    const empty = player(state, 'empty');
+    state.badges = (state.badges ?? []).filter((b) => b.userId !== empty.id);
+    await useFake(page, state);
+    await open(page, 'empty');
+    await expect(page.getByTestId('profile-handle')).toHaveText('empty');
+    await expect(page.getByTestId('profile-bests')).toBeVisible();
+    await expect(page.getByTestId('profile-badges')).toHaveCount(0);
+  });
+
+  test('badges: a banned player\'s profile is not found (guard)', async ({ page }) => {
+    const state = fixture();
+    const banned = state.profiles.find((p) => p.banned)!;
+    state.badges = [...(state.badges ?? []), { userId: banned.id, badge: 'beta', at: new Date().toISOString(), runs: [], backfill: false }];
+    await useFake(page, state);
+    await page.goto(`/u/${banned.handle}`);
+    await expect(profile(page).getByRole('heading')).toHaveText('not found');
+    await expect(page.getByTestId('profile-badges')).toHaveCount(0);
+  });
+
+  test('badges: a #1 whose run is hidden is gone', async ({ page }) => {
+    const state = fixture();
+    // A #1 held through one run only.
+    const holder = state.profiles.find((p) => liveBadges(state, p.id).find((b) => b.badge === 'first')?.runs.length === 1)!;
+    const run = liveBadges(state, holder.id).find((b) => b.badge === 'first')!.runs[0];
+    await useFake(page, state);
+    await open(page, holder.handle);
+    await expect(page.locator('[data-testid=profile-badge][data-badge=first]')).toHaveCount(1);
+    const runs = state.runs.map((r) => (r.userId === holder.id && r.summary.id === run.runId ? { ...r, hidden: true } : r));
+    await page.evaluate((rs) => window.__aimverFake!.set({ runs: rs }), runs);
+    await page.reload();
+    await expect(page.getByTestId('profile-head')).toBeVisible();
+    await expect(page.getByTestId('profile-badges')).toBeVisible();
+    await expect(page.locator('[data-testid=profile-badge][data-badge=first]')).toHaveCount(0);
+  });
+
+  test('badges: at 390 the longest tip wraps inside the screen, and nothing scrolls sideways', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const state = fixture();
+    const { p } = firstHolder(state);
+    await useFake(page, state);
+    await open(page, p.handle);
+    const items = page.getByTestId('profile-badge');
+    await expect(items.first()).toBeVisible();
+    const sideways = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(await sideways()).toBe(0);
+    for (let i = 0; i < (await items.count()); i++) {
+      await items.nth(i).hover();
+      await expect.poll(async () => (await tipOf(items.nth(i))).opacity).toBe('1');
+      const tip = await tipOf(items.nth(i));
+      // inside the page's 16 px gutter
+      expect(tip.left, tip.text).toBeGreaterThanOrEqual(15);
+      expect(tip.right, tip.text).toBeLessThanOrEqual(tip.view - 15);
+      expect(await sideways(), tip.text).toBe(0);
+    }
+  });
+
   test('no horizontal scroll at 390 x 844', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await useFake(page, fixture());
@@ -827,6 +962,45 @@ test.describe('screens', () => {
       await page.setViewportSize({ width: w, height: h });
       await page.waitForTimeout(150);
       await page.screenshot({ path: path.join(DIR!, `profile-banner-custom-${w}.png`) });
+    }
+  });
+
+  // The badges strip on a player holding many (tiers, a #1 on boards, backfilled and recent ones), a tip open, in ice and frost.
+  test('badge screens', async ({ page }) => {
+    const state = fixture();
+    const { p, first } = firstHolder(state);
+    const run = first!.runs[0];
+    const at = new Date(Date.now() - 3 * 86_400_000).toISOString();
+    const more = (['dev', 'supporter', 'perfect', 'podium', 'time-100h', 'runs-1000', 'streak-30', 'time-10h', 'streak-7', 'runs-100'] as const).map((badge) => ({
+      userId: p.id,
+      badge,
+      at,
+      runs: ['perfect', 'podium'].includes(badge) ? [run] : [],
+      backfill: false,
+    }));
+    state.badges = [...(state.badges ?? []).filter((b) => !(b.userId === p.id && more.some((m) => m.badge === b.badge))), ...more];
+    await withoutDevIndicator(page);
+    await useFake(page, state);
+    for (const t of SHEET_THEMES) {
+      await withTheme(page, t);
+      fs.mkdirSync(path.join(DIR!, t.theme), { recursive: true });
+      for (const [w, h] of [
+        [1440, 900],
+        [390, 844],
+      ] as const) {
+        await page.setViewportSize({ width: w, height: h });
+        await open(page, p.handle);
+        const strip = page.getByTestId('profile-badges');
+        await strip.scrollIntoViewIfNeeded();
+        await page.waitForTimeout(150);
+        await page.screenshot({ path: path.join(DIR!, t.theme, `profile-badges-${w}.png`) });
+        await page.locator('[data-testid=profile-badge][data-badge=first]').hover();
+        await page.waitForTimeout(100);
+        // The strip with room above it for the tip.
+        const box = (await strip.boundingBox())!;
+        await page.screenshot({ path: path.join(DIR!, t.theme, `profile-badges-strip-tip-${w}.png`), clip: { x: Math.max(0, box.x - 8), y: Math.max(0, box.y - 64), width: Math.min(w, box.width + 16), height: box.height + 72 } });
+        await page.screenshot({ path: path.join(DIR!, t.theme, `profile-badges-tip-${w}.png`) });
+      }
     }
   });
 

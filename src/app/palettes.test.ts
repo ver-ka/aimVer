@@ -124,6 +124,19 @@ describe('buttons', () => {
     }
   });
 
+  it('badge rules use tokens only', () => {
+    for (const head of ['.pf-badges', '.pf-badge', '.bdg', '.bdg-tier']) {
+      const rules = uiBlocks.filter((b) => b.selectors.some((s) => s === head || s.startsWith(head + ':') || s.startsWith(head + '::') || s.startsWith(head + '[') || s.startsWith(head + '.') || s.startsWith(head + ' ')));
+      expect(rules.length, head).toBeGreaterThan(0);
+      for (const b of rules) {
+        for (const [k, v] of Object.entries(b.props)) {
+          expect(v, `${b.selectors.join(', ')} ${k}`).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|gradient/i);
+          expect(k, b.selectors.join(', ')).not.toBe('box-shadow');
+        }
+      }
+    }
+  });
+
   it('a disabled primary is outlined, not filled', () => {
     const rule = uiBlocks.find((b) => b.selectors.includes('.btn.primary:disabled'));
     expect(rule?.props.background).toBe('transparent');

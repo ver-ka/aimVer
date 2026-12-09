@@ -16,6 +16,7 @@ import {
   readyFinderResult,
   readyPlaylistResult,
   readyProfile,
+  readyProfileBadges,
   readyResult,
   readyRunPage,
   readySeasons,
@@ -202,6 +203,8 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
   // the boards' world over the fake; seasons with its clock in 2027
   { name: 'board', path: '/leaderboards/gridshot/30', ready: readyBoard, selector: 'html' },
   { name: 'profile', path: '/u/demo', ready: readyProfile, selector: 'html' },
+  // the badges strip, a badge's tooltip open
+  { name: 'profile-badges', path: '/u/demo', ready: readyProfileBadges, selector: 'html' },
   { name: 'seasons', path: '/leaderboards/seasons', ready: readySeasons, selector: 'html' },
   // sign in, the handle claim (after a taken one) and the account's editor, over the fake
   { name: 'sign-in', path: '/account', ready: readySignIn, selector: 'html' },

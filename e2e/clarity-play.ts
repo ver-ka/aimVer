@@ -135,6 +135,15 @@ export async function readyProfile(page: Page): Promise<void> {
   await expect(page.getByTestId('hist-legend')).toBeVisible();
 }
 
+/** demo's profile, scrolled to its badges, the first one's tooltip open (hovered). */
+export async function readyProfileBadges(page: Page): Promise<void> {
+  await readyProfile(page);
+  const strip = page.getByTestId('profile-badges');
+  await strip.scrollIntoViewIfNeeded();
+  await page.getByTestId('profile-badge').first().hover();
+  await expect.poll(() => page.getByTestId('profile-badge').first().evaluate((e) => getComputedStyle(e, '::after').opacity)).toBe('1');
+}
+
 /** /account over `state`, set again once the fake is up (it keeps the first state a page stored). */
 async function openAccount(page: Page, state: Partial<FakeState>): Promise<void> {
   await fakeBackend(page, state);

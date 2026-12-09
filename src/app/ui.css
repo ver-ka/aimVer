@@ -887,6 +887,22 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .pf-social:hover, .pf-social:focus-visible { color: var(--hi); }
 .pf-glyph { display: block; flex: none; }
 .pf-discordname { color: var(--fg); }
+/* badges: the heading, then each badge a quiet chip (its glyph in --blue, its name in --fg); the rows wrap. The name carries a tier's number, so the chip leaves the glyph's out. */
+.pf-badges { background: var(--bg2); border-radius: 10px; padding: 20px 24px; }
+.pf-badges > .pf-h { margin-bottom: 12px; }
+.pf-badge-list { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.pf-badge { display: inline-flex; align-items: center; gap: 7px; padding: 5px 10px 5px 8px; border-radius: 6px; background: var(--bg3); color: var(--fg); font-size: 13px; line-height: 18px; white-space: nowrap; cursor: default; }
+.pf-badge:focus-visible { outline: 1px solid var(--blue); }
+.pf-badge .bdg-tier { display: none; }
+/* a badge's tip: two lines (what it is for, then when), wrapping at spaces, anchored at the side with more room (Badges.tsx sets data-side and --tip-room), and draws no box while hidden, so it never widens the page */
+.pf-badge[data-tip]::after { left: 0; transform: none; box-sizing: border-box; width: max-content; max-width: min(320px, var(--tip-room, 320px)); content: attr(data-tip-lines); white-space: pre-line; text-align: left; }
+.pf-badge[data-side='end']::after { left: auto; right: 0; }
+.pf-badge:not(:hover, :focus-visible)::after { display: none; }
+/* a badge's glyph (BadgeIcon), its tier's number beside it */
+.bdg { display: inline-flex; flex: none; align-items: center; gap: 2px; color: var(--blue); }
+.bdg > svg { display: block; flex: none; }
+.bdg-tier { font-size: 10px; line-height: 1; font-weight: 500; font-variant-numeric: tabular-nums; }
+.bdg[data-tip]::after { white-space: normal; width: max-content; max-width: min(260px, 90vw); }
 .pf-mid { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 28px; align-items: start; }
 .pf-mid.pf-solo { grid-template-columns: minmax(0, 1fr); }
 .pf-readout { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px 12px; font-size: 13px; color: var(--dim); font-variant-numeric: tabular-nums; }
@@ -993,6 +1009,7 @@ a.pf-score:hover { color: var(--blue); }
   .pf-about { margin-top: 20px; flex-direction: column; align-items: flex-start; }
   .pf-mid { grid-template-columns: minmax(0, 1fr); gap: 20px; }
   .pf-bests, .pf-setup, .pf-activity, .pf-progress, .pf-recent, .pf-seasons { padding: 16px; }
+  .pf-badges { padding: 16px; }
   .pf-hrow { flex-wrap: wrap; }
   .pf-btable th[scope='row'] { width: 84px; padding-right: 6px; font-size: 13px; }
   .pf-cell { padding: 10px 4px; }

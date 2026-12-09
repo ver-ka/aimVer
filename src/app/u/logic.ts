@@ -1,4 +1,5 @@
 import type { BestRow, RecentRow, SeasonPodium } from '../../account/backend';
+import { badgeDef, type EarnedBadge } from '../../account/badges';
 import { BOARD_LENGTHS, BOARDS, type Board } from '../../account/boards';
 import { isSeason, utcDay } from '../../account/periods';
 import type { FinderCard, SetupCard } from '../../account/profile';
@@ -157,4 +158,14 @@ export function profileSeasons(rows: readonly SeasonPodium[], userId: string): S
     .filter((r) => r.userId === userId && isSeason(r.month))
     .sort((a, b) => (a.month === b.month ? order(a) - order(b) : a.month < b.month ? 1 : -1))
     .map((r) => ({ key: `${r.month}|${r.board.drill}|${r.board.durationMs}`, text: `${seasonName(r.month)} · ${boardName(r.board)} · #${r.rank}`, rank: r.rank }));
+}
+
+/**
+ * A badge's tooltip: what it is for, then when it was earned (`ranked runs 7 days in a row · earned
+ * 2026-12-09`); a #1 names its boards (`#1 on gridshot 30 s, flicks 60 s · earned …`). One the launch
+ * backfill gave was stamped at launch, not when it was earned: `earned by <launch day>`.
+ */
+export function badgeTip(b: EarnedBadge): string {
+  const about = b.id === 'first' && b.boards.length > 0 ? `#1 on ${b.boards.map(boardName).join(', ')}` : badgeDef(b.id).about;
+  return `${about} · earned ${b.backfill ? 'by ' : ''}${utcDay(b.at)}`;
 }

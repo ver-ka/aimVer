@@ -4,7 +4,9 @@ import { BOARDS, type Board } from '../../account/boards';
 import { getGame, sensFromCm360, formatSens } from '../../sens';
 import { CLUSTERS_CAP_MS } from '../../sim';
 import type { RecentRow } from '../../account/backend';
-import { bestPlacement, bestsGrid, firstBoard, heatmapCells, heatmapMonths, heatmapSince, playedLabel, profileSeasons, setupRows } from './logic';
+import { BADGES } from '../../account/badges';
+import { labelCaseOk } from '../copy';
+import { badgeTip, bestPlacement, bestsGrid, firstBoard, heatmapCells, heatmapMonths, heatmapSince, playedLabel, profileSeasons, setupRows } from './logic';
 
 // 2026-12-04 is a Friday.
 const FRIDAY = new Date('2026-12-04T15:30:00.000Z');
@@ -209,5 +211,39 @@ describe('profileSeasons', () => {
 
   it('a row whose month is no season is left out', () => {
     expect(profileSeasons([pod('2026-13', GRID60, 1), pod('x', GRID60, 1), pod('2026-11', GRID60, 1)], ME)).toEqual([]);
+  });
+});
+
+describe('badgeTip', () => {
+  const AT = '2026-12-09T18:30:00.000Z';
+  const GRID30: Board = { drill: 'gridshot', durationMs: 30000 };
+  const FLICKS60: Board = { drill: 'flicks', durationMs: 60000 };
+
+  it('#1 names its boards, then the day it was earned', () => {
+    expect(badgeTip({ id: 'first', at: AT, boards: [GRID30, FLICKS60], backfill: false })).toBe('#1 on gridshot 30 s, flicks 60 s · earned 2026-12-09');
+  });
+
+  it('a badge says what it is for, then the day it was earned', () => {
+    expect(badgeTip({ id: 'streak-7', at: AT, boards: [], backfill: false })).toBe('ranked runs 7 days in a row · earned 2026-12-09');
+  });
+
+  it('a badge the launch backfill gave says earned by that day, not a false exact one', () => {
+    expect(badgeTip({ id: 'streak-7', at: AT, boards: [], backfill: true })).toBe('ranked runs 7 days in a row · earned by 2026-12-09');
+    expect(badgeTip({ id: 'first', at: AT, boards: [GRID30], backfill: true })).toBe('#1 on gridshot 30 s · earned by 2026-12-09');
+  });
+
+  it('a #1 with no board read says what it is for', () => {
+    expect(badgeTip({ id: 'first', at: AT, boards: [], backfill: false })).toBe('#1 on an all-time board · earned 2026-12-09');
+  });
+
+  it("every badge's tip is a lowercase label with no full stop outside a number", () => {
+    for (const b of BADGES) {
+      for (const backfill of [false, true]) {
+        const tip = badgeTip({ id: b.id, at: AT, boards: b.id === 'first' ? [GRID30, FLICKS60] : [], backfill });
+        expect(labelCaseOk(tip), tip).toBe(true);
+        expect(tip, tip).not.toMatch(/\.(?!\d)|!|\?|;/);
+        expect(tip, tip).toMatch(/ · earned (by )?\d{4}-\d{2}-\d{2}$/);
+      }
+    }
   });
 });
