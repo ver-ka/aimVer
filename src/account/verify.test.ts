@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { analyzeRun } from '../stats';
 import { degPerCount } from '../sens';
-import { mulberry32, replay, resolveParams, type DrillId, type RunConfig, type RunLog } from '../sim';
+import { mulberry32, replay, resolveParams, resolveVariant, Run, type DrillId, type RunConfig, type RunLog, type RunResult } from '../sim';
+import { dailyConfig, type DailyToday } from '../daily/def';
+import { K, countsTo, logOf, type Ev } from '../../e2e/scripts';
 import { BOARDS } from './boards';
 import { inhuman } from './plausibility';
 import { parseRunSummary } from './summary';
-import { badShape, ineligible, verifyRun, type VerifyFailure } from './verify';
+import { badShape, ineligible, verifyDailyRun, verifyRun, type VerifyFailure } from './verify';
 import { humanRun, humanRuns, perfectRun, runCfg, summaryFor, underTop } from './testing';
 
 /** A log of `times` under cfg: moves of no counts, or clicks where `click(i)`. */
@@ -31,7 +33,7 @@ function withMoveAt(log: RunLog, t: number): RunLog {
   return { cfg: log.cfg, n: log.n + 1, t: grow(log.t, t), dx: grow(log.dx, 0), dy: grow(log.dy, 0), kind: grow(log.kind, 0) };
 }
 
-function failure(r: ReturnType<typeof verifyRun>): VerifyFailure | null {
+function failure(r: ReturnType<typeof verifyRun> | ReturnType<typeof verifyDailyRun>): VerifyFailure | null {
   return r.ok ? null : r.failure;
 }
 
@@ -209,6 +211,22 @@ describe('ineligible', () => {
     expect(ineligible(s, { ...cfg, modifiers: { lifetimeMs: 1e9 } })).toBeNull();
   });
 
+  it('a board summary labelled with a twist or a daily is ineligible:modifiers', () => {
+    expect(ineligible({ ...s, twist: 'tiny' }, cfg)).toBe('modifiers');
+    expect(ineligible({ ...s, daily: 3 }, cfg)).toBe('modifiers');
+    // before rules and playlist, as the config's modifiers
+    expect(ineligible({ ...s, daily: 3, rules: 4, playlistId: 'p' }, cfg)).toBe('modifiers');
+  });
+
+  it('a variant on a board run is ineligible:modifiers', () => {
+    expect(ineligible(s, { ...cfg, variant: { sizeMul: 0.6 } })).toBe('modifiers');
+    expect(ineligible(s, { ...cfg, variant: { mirror: true } })).toBe('modifiers');
+  });
+
+  it('variant: {} alone is not ineligible (guard)', () => {
+    expect(ineligible(s, { ...cfg, variant: {} })).toBeNull();
+  });
+
   it('sens: degPerCount finite and positive, dpi and cm360 in bounds, degPerCount within 1e-9 relative', () => {
     expect(ineligible(s, { ...cfg, degPerCount: NaN })).toBe('sens');
     expect(ineligible(s, { ...cfg, degPerCount: 0 })).toBe('sens');
@@ -240,6 +258,10 @@ describe('badShape', { timeout: 30000 }, () => {
   it('cfg: a key a RunConfig does not have', () => {
     expect(badShape(logAt({ ...cfg60, modifiers: {} }, [1]))).toBeNull();
     expect(badShape(logAt({ ...cfg60, extra: 1 } as RunConfig, [1]))).toBe('cfg');
+  });
+
+  it('a cfg with a variant key passes the shape\'s cfg check', () => {
+    expect(badShape(logAt({ ...cfg60, variant: { mirror: true } }, [1]))).toBeNull();
   });
 
   it('kind: other than 0 or 1, or a click that moves', () => {
@@ -348,5 +370,158 @@ describe('cost of a maximal legal log', { timeout: 60000 }, () => {
     expect(failure(r)).toBeNull();
     expect(held).toBeNull();
     expect((c.user + c.system) / 1000).toBeLessThan(1000);
+  });
+});
+
+// Dailies as the server fixes them: the day's drill, length, twist and seed.
+const SHRINKING: DailyToday = { number: 4, date: '2026-12-04', drill: 'gridshot', durationMs: 30000, twist: 'shrinking', seed: 3_141_592_653 };
+const TINY: DailyToday = { number: 5, date: '2026-12-05', drill: 'tracking', durationMs: 15000, twist: 'tiny', seed: 271_828 };
+const MIRRORED: DailyToday = { number: 6, date: '2026-12-06', drill: 'clusters', durationMs: 120000, twist: 'mirrored', seed: 1_618_033 };
+
+/** A move onto the nearest target then a click every gapMs, from a mirror Run: under mirrored aim the hand moves x the other way. */
+function aimedRun(cfg: RunConfig, gapMs: number): { log: RunLog; result: RunResult } {
+  const run = new Run(cfg);
+  const xs = resolveVariant(cfg.variant).mirror ? -1 : 1;
+  const evs: Ev[] = [];
+  for (let i = 1; ; i++) {
+    const t = Math.round(i * gapMs * 1000) / 1000;
+    if (t >= cfg.durationMs) break;
+    run.advance(t);
+    if (run.finished) break;
+    const tg = run.targets()[0];
+    if (!tg) continue;
+    const [dx, dy] = countsTo(run.aim, tg, cfg.degPerCount);
+    run.move(t, dx * xs, dy);
+    run.down(t);
+    evs.push([t, 0, dx * xs, dy], [t, 1, 0, 0]);
+  }
+  return logOf(cfg, evs);
+}
+
+const dailyRuns = new Map<number, { log: RunLog; result: RunResult }>();
+function dailyRun(d: DailyToday): { log: RunLog; result: RunResult } {
+  let run = dailyRuns.get(d.number);
+  if (!run) dailyRuns.set(d.number, (run = d.twist === 'mirrored' ? aimedRun(dailyConfig(d, K), 300) : humanRun(dailyConfig(d, K))));
+  return run;
+}
+const dailySummary = (d: DailyToday, over = {}) => summaryFor(dailyRun(d), { daily: d.number, twist: d.twist, ...over });
+
+describe('verifyDailyRun', { timeout: 30000 }, () => {
+  it.each([SHRINKING, TINY, MIRRORED])('a daily run verifies: $twist $drill', (d) => {
+    const run = dailyRun(d);
+    expect(run.result.score).toBeGreaterThan(0);
+    const r = verifyDailyRun(dailySummary(d), run.log, d);
+    expect(failure(r)).toBeNull();
+    if (!r.ok) return;
+    expect(r.result).toEqual(replay(run.log));
+    expect(r.summary).toMatchObject({ drill: d.drill, durationMs: d.durationMs, seed: d.seed, score: r.result.score, daily: d.number, twist: d.twist });
+  });
+
+  it('the verified summary keeps daily and twist', () => {
+    const r = verifyDailyRun(dailySummary(MIRRORED), dailyRun(MIRRORED).log, MIRRORED);
+    expect(r.ok && [r.summary.daily, r.summary.twist]).toEqual([6, 'mirrored']);
+    expect(r.ok && r.summary.endedAtMs).toBeLessThan(120000);
+    expect(r.ok && r.summary.total).toBe(150);
+  });
+
+  it('a daily run never verifies as a board run', () => {
+    expect(failure(verifyRun(dailySummary(SHRINKING), dailyRun(SHRINKING).log))).toEqual({ kind: 'ineligible', why: 'modifiers' });
+    const plain = dailySummary(SHRINKING);
+    delete plain.daily;
+    delete plain.twist;
+    expect(failure(verifyRun(plain, dailyRun(SHRINKING).log))).toEqual({ kind: 'ineligible', why: 'modifiers' });
+  });
+
+  describe('a daily refuses', () => {
+    const d = SHRINKING;
+    const run = dailyRun(d);
+    const s = dailySummary(d);
+    const cfg = run.log.cfg;
+    const withCfg = (over: Partial<RunConfig>): RunLog => ({ ...run.log, cfg: { ...cfg, ...over } });
+    const why = (sum: typeof s, log: RunLog, day: DailyToday = d) => failure(verifyDailyRun(sum, log, day));
+    const DAILY = { kind: 'ineligible', why: 'daily' };
+
+    it('a drill, length or seed not the day\'s (the log and summary agreeing)', () => {
+      expect(why({ ...s, drill: 'flicks' }, withCfg({ drill: 'flicks', params: resolveParams('flicks') }))).toEqual(DAILY);
+      expect(why({ ...s, durationMs: 60000 }, withCfg({ durationMs: 60000 }))).toEqual(DAILY);
+      expect(why({ ...s, durationMs: 15000 }, withCfg({ durationMs: 15000 }))).toEqual(DAILY);
+      expect(why({ ...s, seed: d.seed + 1 }, withCfg({ seed: d.seed + 1 }))).toEqual(DAILY);
+    });
+
+    it('a ticket of another day: its seed, number or twist', () => {
+      expect(why(s, run.log, { ...d, seed: d.seed + 1 })).toEqual(DAILY);
+      expect(why(s, run.log, { ...d, number: d.number + 1 })).toEqual(DAILY);
+      expect(why(s, run.log, { ...d, twist: 'moving' })).toEqual(DAILY);
+      expect(why(s, run.log, { ...d, drill: 'flicks' })).toEqual(DAILY);
+      expect(why(s, run.log, { ...d, durationMs: 60000 })).toEqual(DAILY);
+    });
+
+    it('a day that is no daily: the flashlight, a twist the drill does not take, an unknown twist', () => {
+      expect(why({ ...s, twist: 'flashlight' }, withCfg({ modifiers: undefined }), { ...d, twist: 'flashlight' })).toEqual(DAILY);
+      const tr = dailyRun(TINY);
+      const shrunk = { ...TINY, twist: 'shrinking' as const };
+      expect(why(dailySummary(TINY, { twist: 'shrinking' }), { ...tr.log, cfg: { ...tr.log.cfg, variant: undefined, modifiers: { shrinkTo: 0.4 } } }, shrunk)).toEqual(DAILY);
+      expect(why({ ...s, twist: 'nope' as never }, run.log, { ...d, twist: 'nope' as never })).toEqual(DAILY);
+    });
+
+    it('params not the drill\'s exact defaults', () => {
+      const p = resolveParams('gridshot');
+      expect(why(s, withCfg({ params: { ...p, radius: p.radius + 1e-9 } }))).toEqual(DAILY);
+      expect(why(s, withCfg({ params: undefined }))).toEqual(DAILY);
+      expect(why(s, withCfg({ params: { ...p, extra: 1 } as RunConfig['params'] }))).toEqual(DAILY);
+    });
+
+    it('modifiers not exactly the twist\'s', () => {
+      expect(why(s, withCfg({ modifiers: undefined }))).toEqual(DAILY);
+      expect(why(s, withCfg({ modifiers: { shrinkTo: 0.5 } }))).toEqual(DAILY);
+      expect(why(s, withCfg({ modifiers: { shrinkTo: 0.4, lifetimeMs: 2000 } }))).toEqual(DAILY);
+      // one the twist does not call for
+      expect(why(s, withCfg({ modifiers: { shrinkTo: 0.4, suddenDeath: true } }))).toEqual(DAILY);
+      expect(why(s, withCfg({ modifiers: { shrinkTo: 0.4, moveDegPerSec: 12 } }))).toEqual(DAILY);
+      // the same modifiers written out in full resolve the same, so the replay is the same run
+      expect(why(s, withCfg({ modifiers: { shrinkTo: 0.4, lifetimeMs: 1500, suddenDeath: false } }))).toBeNull();
+    });
+
+    it('a variant not exactly the twist\'s', () => {
+      expect(why(s, withCfg({ variant: { sizeMul: 0.6 } }))).toEqual(DAILY);
+      expect(why(s, withCfg({ variant: { mirror: true } }))).toEqual(DAILY);
+      expect(why(s, withCfg({ variant: {} }))).toBeNull();
+      const tr = dailyRun(TINY);
+      const ts = dailySummary(TINY);
+      const tcfg = (over: Partial<RunConfig>): RunLog => ({ ...tr.log, cfg: { ...tr.log.cfg, ...over } });
+      expect(why(ts, tcfg({ variant: undefined }), TINY)).toEqual(DAILY);
+      expect(why(ts, tcfg({ variant: { sizeMul: 0.5 } }), TINY)).toEqual(DAILY);
+      expect(why(ts, tcfg({ variant: { sizeMul: 0.6, mirror: true } }), TINY)).toEqual(DAILY);
+      const mr = dailyRun(MIRRORED);
+      expect(why(dailySummary(MIRRORED), { ...mr.log, cfg: { ...mr.log.cfg, variant: { mirror: true, sizeMul: 0.6 } } }, MIRRORED)).toEqual(DAILY);
+      expect(why(dailySummary(MIRRORED), { ...mr.log, cfg: { ...mr.log.cfg, variant: undefined } }, MIRRORED)).toEqual(DAILY);
+    });
+
+    it('a summary labelled with another day or twist, or none', () => {
+      expect(why({ ...s, daily: 5 }, run.log)).toEqual(DAILY);
+      expect(why({ ...s, twist: 'moving' }, run.log)).toEqual(DAILY);
+      const bare = { ...s };
+      delete bare.daily;
+      expect(why(bare, run.log)).toEqual(DAILY);
+      const noTwist = { ...s };
+      delete noTwist.twist;
+      expect(why(noTwist, run.log)).toEqual(DAILY);
+    });
+
+    it('the summary must match the log first, then the house rules hold as on the boards', () => {
+      expect(why({ ...s, seed: s.seed + 1 }, run.log)).toEqual({ kind: 'ineligible', why: 'drill' });
+      expect(why({ ...s, drill: 'flicks' }, run.log)).toEqual({ kind: 'ineligible', why: 'drill' });
+      expect(why({ ...s, durationMs: 15000 }, run.log)).toEqual({ kind: 'ineligible', why: 'length' });
+      expect(why({ ...s, rules: 4 }, run.log)).toEqual({ kind: 'ineligible', why: 'rules' });
+      expect(why({ ...s, playlistId: 'p' }, run.log)).toEqual({ kind: 'ineligible', why: 'playlist' });
+      expect(why({ ...s, cm360: 30 }, run.log)).toEqual({ kind: 'ineligible', why: 'sens' });
+    });
+
+    it('then the shape and the replay, as verifyRun', () => {
+      const log = { ...run.log, t: run.log.t.slice() };
+      log.t[5] = log.t[4] - 1;
+      expect(why(s, log)).toEqual({ kind: 'shape', why: 'times' });
+      expect(why({ ...s, score: s.score + 1 }, run.log)?.kind).toBe('mismatch');
+    });
   });
 });

@@ -107,7 +107,8 @@ const capacityWait = (ctx: SyncCtx): Sent => ({ waitUntil: ctx.now() + QUOTA_DOC
 /** A run's status from the server's outcome; an outcome from before `newBest` reads false. */
 export function statusOf(r: SubmitResult): RunStatus {
   if (r.status === 'verified') return { state: 'verified', rank: r.rank, total: r.total, newBest: r.newBest === true };
-  return r.status === 'held' ? { state: 'held' } : { state: 'unverified' };
+  if (r.status === 'held') return { state: 'held' };
+  return r.reason === 'daily_closed' ? { state: 'unverified', closed: true } : { state: 'unverified' };
 }
 
 /** Held back by a live run: the result line says `waiting` (this page only; nothing is stored). */

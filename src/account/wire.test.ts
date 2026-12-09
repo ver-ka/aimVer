@@ -120,6 +120,14 @@ describe('wire format', () => {
     expect(Array.from(back.t)).toEqual([0, 0.001, 120000.001, 120000.002]);
   });
 
+  it('a plain config encodes with no variant key (guard)', () => {
+    const writer = new LogWriter(runCfg('gridshot', 30000, 3));
+    writer.move(1, 2, 3);
+    const bytes = encodeLog(writer.finish());
+    if (!bytes) throw new Error('expected a blob');
+    expect(Object.keys(decodeLog(bytes).cfg)).toEqual(['drill', 'seed', 'durationMs', 'degPerCount', 'params']);
+  });
+
   it('round-trips an empty log', () => {
     const log = logOf([]);
     expectSameLog(decodeLog(encodeLog(log)!), log);

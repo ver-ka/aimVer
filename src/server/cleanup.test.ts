@@ -21,7 +21,7 @@ const THEM = 'f0000000-0000-4000-8000-000000000002';
 let state: FakeState;
 
 function depsOver(store: ServerStore, now: number): ServerDeps {
-  return { store, key: {} as CryptoKey, now: () => now, seed: () => 1, uuid: () => crypto.randomUUID() };
+  return { store, key: {} as CryptoKey, daily: null, now: () => now, seed: () => 1, uuid: () => crypto.randomUUID() };
 }
 
 const fakeStore = () =>

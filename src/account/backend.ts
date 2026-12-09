@@ -1,6 +1,8 @@
 // The client's view of the account service. The fake (in the page, for tests and local play) and the
 // Supabase adapter both implement Backend, and the contract suite (contract.ts) holds both to it.
 
+import type { DailyToday } from '../daily/def';
+import type { DailyStreak } from '../daily/streak';
 import type { DrillId } from '../sim';
 import type { RunSummary } from '../store';
 import type { BadgeId, EarnedBadge } from './badges';
@@ -20,7 +22,8 @@ export type Res<T, E extends string = never> = { ok: true; data: T } | { ok: fal
 /** Who is signed in, and with which provider (null when it is none of ours). Never the email or the provider's id. */
 export interface SessionUser { id: string; avatarUrl: string | null; provider: Provider | null }
 /** A signed, single-use permission to submit one run of a board (Task 9). */
-export interface Ticket { id: string; uid: string; drill: DrillId; durationMs: number; seed: number; iat: number; sig: string }
+/** `daily`, a daily's day number, only on a daily's ticket: it is signed (the v2 message), so it cannot be added, changed or removed. */
+export interface Ticket { id: string; uid: string; drill: DrillId; durationMs: number; seed: number; iat: number; daily?: number; sig: string }
 
 export type DocKind = 'settings' | 'finder' | 'preset' | 'playlist';
 /**
@@ -64,6 +67,19 @@ export function overlapCursor(cursor: string | null, ms: number): string | null 
 export interface BoardRow { rank: number; userId: string; handle: string; avatarUrl: string | null; country: string | null; runId: string; score: number; accuracy: number; cm360: number; at: string; hasLog: boolean; badge: BadgeId | null }
 export interface BestRow { board: Board; rank: number; total: number; runId: string; score: number; accuracy: number; cm360: number; at: string; hasLog: boolean }
 export interface RecentRow { runId: string; board: Board; score: number; accuracy: number; cm360: number; at: string; hasLog: boolean; held: boolean }
+/**
+ * A player's place on a daily's board and their streak (daily_me): `own` null when they are not on it
+ * (no counted run that day, held or hidden ones aside); the streak as raw facts, which the browser reads
+ * against today's number (src/daily/streak.ts currentStreak), and only to the player themself (another
+ * player, or anyone signed out, reads a streak of none: it counts held days).
+ */
+export interface DailyMe { own: { row: BoardRow; total: number } | null; streak: DailyStreak }
+
+/** A day the player played (daily_days): their rank on its board and its size, or nulls when no run of theirs ranks there (held). */
+export interface DailyDay { day: number; rank: number | null; total: number | null }
+
+/** The longest span daily_days reads: a month's calendar grid. */
+export const DAILY_DAYS_SPAN = 42;
 /** A run on a player's progress graph: its score and when it was played. */
 export interface SeriesPoint { score: number; at: string }
 /** `badges`: every badge the player holds, rarest first. */
@@ -84,6 +100,8 @@ export type Reason =
   | 'banned'
   | 'mismatch'
   | 'over_top'
+  /** A daily run submitted after its day closed (the day's end plus DAILY_GRACE_MS, src/server/daily.ts). */
+  | 'daily_closed'
   /** The server failed while judging the run. */
   | 'error'
   | `ineligible:${Ineligible}`
@@ -144,6 +162,25 @@ export interface Backend {
   boardRank(board: Board, since: string | null, userId: string): Promise<Res<{ row: BoardRow; total: number } | null>>;
   /** Every finished season's top 3 of every board, newest month first, in BOARDS order, by rank. Public: no session needed. */
   seasons(): Promise<Res<SeasonPodium[]>>;
+  /**
+   * Today's daily by the server's clock, with its seed (GET /api/daily); null before day 1. Public: no
+   * session needed. `failed` while the server has no daily secret, or answers a daily the app does not
+   * agree with.
+   */
+  daily(): Promise<Res<DailyToday | null>>;
+  /** Tickets for today's daily (POST /api/tickets `{ daily: true, count }`): the server mints today's, each signing its day. */
+  dailyTickets(count: number): Promise<Res<Ticket[]>>;
+  /** A page of daily `day`'s board: each shown player's best counted run, ranked from 1. Public. `failed` for a day that is no whole number of at least 1. */
+  dailyBoard(day: number, page: number): Promise<Res<{ rows: BoardRow[]; total: number }>>;
+  /** The player's row of daily `day`'s board, or null (public), and their streak: the signed-in player's own only, none (0, null, 0) for anyone else or signed out. */
+  dailyMe(day: number, userId: string): Promise<Res<DailyMe>>;
+  /**
+   * The days from `from` to `to` (DAILY_DAYS_SPAN at most from `from`; the rest is cut) the player played,
+   * as their streak counts them, each with their rank, in day order. The signed-in player's own only: for
+   * another player's id it answers none; signed out, none or `failed`. `failed` for a bound that is no
+   * whole number of at least 1.
+   */
+  dailyDays(from: number, to: number, userId: string): Promise<Res<DailyDay[]>>;
   run(userId: string, runId: string): Promise<Res<PublicRun | null>>;
   /** The stored gzip bytes. */
   log(path: string): Promise<Res<Uint8Array | null>>;

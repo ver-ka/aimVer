@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { RULES_VERSION } from '../../sim';
 import type { RunSummary } from '../../store';
+import { dailyFor } from '../../daily/def';
 import {
   avatarOf,
   bestRowOf,
   boardRowOf,
+  dailyMeOf,
+  dailyDayOf,
+  dailyTodayOf,
   cursorOf,
   docOf,
   errorOf,
@@ -544,5 +548,66 @@ describe('cursors', () => {
       `updated_at.gt."2026-12-04T06:00:00.1+00:00",and(updated_at.eq."2026-12-04T06:00:00.1+00:00",id.gt."${RUN}")`,
     );
     expect(keysetAfter(['a', 'b', 'c'], ['1', 'x,y', 'q"\\'])).toBe('a.gt."1",and(a.eq."1",b.gt."x,y"),and(a.eq."1",b.eq."x,y",c.gt."q\\"\\\\")');
+  });
+});
+
+describe('the daily', () => {
+  // Daily 35 of the 2026-11-01 epoch.
+  const DEF = dailyFor('2026-12-05', '2026-11-01')!;
+  const TODAY = { ...DEF, seed: 123456 };
+  const ROW = { rank: 2, total: 9, user_id: ID, handle: 'someone', avatar_url: null, country: 'se', run_id: RUN, score: 101, accuracy: 0.5, cm360: 30, at: '2026-12-05T10:00:00.5+00:00', has_log: false };
+  const STREAK = { best: 4, last_day: 34, last_run: 2 };
+
+  it('dailyTodayOf', () => {
+    expect(dailyTodayOf(TODAY)).toEqual(TODAY);
+    // Extra keys are left behind.
+    expect(dailyTodayOf({ ...TODAY, extra: 1 })).toEqual(TODAY);
+    expect(dailyTodayOf({ ...TODAY, seed: 2 ** 32 - 1 })?.seed).toBe(2 ** 32 - 1);
+    // Another epoch numbers the same day differently: the picks are the date's, so it still reads.
+    expect(dailyTodayOf({ ...TODAY, number: 5 })).toEqual({ ...TODAY, number: 5 });
+    const otherTwist = DEF.twist === 'shrinking' ? 'moving' : 'shrinking';
+    for (const bad of [
+      { ...TODAY, twist: otherTwist },
+      { ...TODAY, twist: 'flashlight' },
+      { ...TODAY, drill: DEF.drill === 'gridshot' ? 'flicks' : 'gridshot' },
+      { ...TODAY, durationMs: DEF.durationMs + 1 },
+      { ...TODAY, number: 0 },
+      { ...TODAY, number: 1.5 },
+      { ...TODAY, seed: -1 },
+      { ...TODAY, seed: 2 ** 32 },
+      { ...TODAY, seed: '5' },
+      { ...TODAY, date: '2026-13-05' },
+      { ...TODAY, date: '2026-12-5' },
+      { ...TODAY, date: 20261205 },
+      null,
+      'x',
+      [],
+    ]) expect(dailyTodayOf(bad)).toBeNull();
+  });
+
+  it('dailyDayOf', () => {
+    expect(dailyDayOf({ day: 3, rank: 2, total: 40 })).toEqual({ day: 3, rank: 2, total: 40 });
+    expect(dailyDayOf({ day: 4, rank: null, total: null })).toEqual({ day: 4, rank: null, total: null });
+    for (const bad of [{ day: 0, rank: 1, total: 1 }, { day: 3, rank: 0, total: 1 }, { day: 3, rank: 2, total: 1 }, { day: 3, rank: 1, total: null }, { day: 3, rank: null, total: 4 }, { day: '3', rank: 1, total: 1 }, null, []])
+      expect(dailyDayOf(bad)).toBeNull();
+  });
+
+  it('dailyMeOf', () => {
+    expect(dailyMeOf({ row: null, streak: STREAK })).toEqual({ own: null, streak: { best: 4, lastDay: 34, lastRun: 2 } });
+    expect(dailyMeOf({ row: null, streak: { best: 0, last_day: null, last_run: 0 } })).toEqual({ own: null, streak: { best: 0, lastDay: null, lastRun: 0 } });
+    expect(dailyMeOf({ row: ROW, streak: STREAK })).toEqual({
+      own: { row: { rank: 2, userId: ID, handle: 'someone', avatarUrl: null, country: 'se', runId: RUN, score: 101, accuracy: 0.5, cm360: 30, at: '2026-12-05T10:00:00.500Z', hasLog: false }, total: 9 },
+      streak: { best: 4, lastDay: 34, lastRun: 2 },
+    });
+    // A missing streak, a streak that does not read, a row that does not read: null (the read failed, not "not on the board").
+    expect(dailyMeOf({ row: null })).toBeNull();
+    expect(dailyMeOf({ row: null, streak: null })).toBeNull();
+    expect(dailyMeOf({ row: null, streak: { ...STREAK, best: -1 } })).toBeNull();
+    expect(dailyMeOf({ row: null, streak: { ...STREAK, last_day: '34' } })).toBeNull();
+    expect(dailyMeOf({ row: { ...ROW, at: 'then' }, streak: STREAK })).toBeNull();
+    expect(dailyMeOf({ row: { ...ROW, total: null }, streak: STREAK })).toBeNull();
+    expect(dailyMeOf({ streak: STREAK })).toBeNull();
+    expect(dailyMeOf(null)).toBeNull();
+    expect(dailyMeOf([])).toBeNull();
   });
 });

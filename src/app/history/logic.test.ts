@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_PARAMS, NO_MODIFIERS, RULES_VERSION, type DrillId } from '../../sim';
 import type { PlaylistResult, RunSummary } from '../../store';
+import { TWIST_IDS, type TwistId } from '../../daily/twists';
+import { labelCaseOk } from '../copy';
 import {
   averageOfLast,
   bestsAtTime,
@@ -19,6 +21,7 @@ import {
   rollingAverage,
   historyTabLabel,
   rowText,
+  runTag,
   runTicks,
   runningBest,
   timeLabel,
@@ -318,12 +321,73 @@ describe('formatting', () => {
       cm360: '34.0',
       pb: true,
       old: false,
+      tag: null,
     });
     const tr = rowText({ kind: 'run', run: run({ at: at(1), drill: 'tracking', score: 71.2, rules: 3 }) }, played, now);
     expect([tr.figure, tr.unit, tr.acc, tr.pb, tr.old]).toEqual(['71.2', '%', '-', false, true]);
     const p = playlist({ id: 'p9', at: new Date(2026, 11, 3, 9, 30).toISOString() });
     const pt = rowText({ kind: 'playlist', result: p, total: 59.04 }, new Map([['p9', { previous: 50, pb: true }]]), now);
-    expect(pt).toEqual({ date: '12-03 09:30', name: 'warmup', player: true, length: '1:00', figure: '59.0', unit: '', acc: '90.0%', cm360: '34.0', pb: true, old: false });
+    expect(pt).toEqual({ date: '12-03 09:30', name: 'warmup', player: true, length: '1:00', figure: '59.0', unit: '', acc: '90.0%', cm360: '34.0', pb: true, old: false, tag: null });
+  });
+});
+
+describe('funbox and daily runs', () => {
+  const runs = [
+    run({ at: at(1), score: 100 }),
+    run({ at: at(2), score: 900, twist: 'tiny' }),
+    run({ at: at(3), score: 800, twist: 'tiny', daily: 12 }),
+    run({ at: at(4), score: 700, daily: 12 }),
+  ];
+  const m = buildModel(newest(runs), []);
+
+  it('daily and funbox runs are not in byKey series, nor bests', () => {
+    expect(m.byKey.get(keyOf('gridshot', 30000))?.values).toEqual([100]);
+    expect(m.byKey.size).toBe(1);
+    for (const r of runs.slice(1)) expect(m.played.get(r.id)).toBeUndefined();
+    expect(m.latest?.id).toBe(runs[0].id);
+  });
+
+  it('funbox runs keep a series of their own, by their twisted key, with their best at the time; daily runs none', () => {
+    const more = [...runs, run({ at: at(5), score: 950, twist: 'tiny' }), run({ at: at(6), score: 920, twist: 'tiny' }), run({ at: at(7), score: 40, twist: 'mirrored' })];
+    const mm = buildModel(newest(more), []);
+    expect(mm.funbox.get('gridshot:30000:tiny')?.values).toEqual([900, 950, 920]);
+    expect(mm.funbox.get('gridshot:30000:mirrored')?.values).toEqual([40]);
+    expect(mm.funbox.size).toBe(2);
+    expect(mm.funboxPlayed.get(more[1].id)).toEqual({ previous: null, pb: true });
+    expect(mm.funboxPlayed.get(more[4].id)).toEqual({ previous: 900, pb: true });
+    expect(mm.funboxPlayed.get(more[5].id)).toEqual({ previous: 950, pb: false });
+    expect(mm.funboxPlayed.get(more[2].id)).toBeUndefined(); // a daily
+    // the row's best dot stays the plain runs'
+    expect(mm.played.get(more[4].id)).toBeUndefined();
+  });
+
+  it('they stay in recent, tagged', () => {
+    expect(m.recent.map((e) => (e.kind === 'run' ? e.run.id : ''))).toEqual([runs[3].id, runs[2].id, runs[1].id, runs[0].id]);
+    const now = new Date(2026, 11, 3, 18, 0);
+    expect(rowText({ kind: 'run', run: runs[2] }, m.played, now)).toMatchObject({ tag: 'daily #12 · tiny targets', pb: false });
+    expect(rowText({ kind: 'run', run: runs[1] }, m.played, now).tag).toBe('tiny targets');
+    expect(rowText({ kind: 'run', run: runs[0] }, m.played, now).tag).toBeNull();
+  });
+});
+
+describe('runTag', () => {
+  const r = (over: Partial<RunSummary>) => run({ at: at(1), ...over });
+  it('daily #n · twist, the twist alone, or null', () => {
+    expect(runTag(r({ twist: 'tiny', daily: 12 }))).toBe('daily #12 · tiny targets');
+    expect(runTag(r({ twist: 'tiny' }))).toBe('tiny targets');
+    expect(runTag(r({ daily: 3 }))).toBe('daily #3');
+    expect(runTag(r({}))).toBeNull();
+    expect(runTag(r({ playlistId: 'p' }))).toBeNull();
+  });
+  it('a stored twist id this build does not know: no tag, not `undefined`', () => {
+    expect(runTag(r({ twist: 'gone' as TwistId }))).toBeNull();
+    expect(runTag(r({ twist: '' as TwistId }))).toBeNull();
+    expect(runTag(r({ twist: 'gone' as TwistId, daily: 4 }))).toBe('daily #4');
+  });
+  it('every tag passes labelCaseOk', () => {
+    for (const twist of TWIST_IDS) {
+      for (const tag of [runTag(r({ twist })), runTag(r({ twist, daily: 12 }))]) expect(labelCaseOk(tag!), tag!).toBe(true);
+    }
   });
 });
 

@@ -13,7 +13,7 @@ export default function PrivacyPage() {
   return (
     <main className="page pv" data-testid="privacy">
       <h1 className="pv-title">privacy</h1>
-      <p className="pv-date">last updated 2026-12-06</p>
+      <p className="pv-date">last updated 2026-12-09</p>
 
       <section>
         <h2>signed out</h2>
@@ -63,11 +63,13 @@ export default function PrivacyPage() {
             run&apos;s mouse and game show only while your setup card is shown. The replay of a ranked run is public and carries its
             sensitivity (cm/360 and degrees per count), from which your dpi can be worked out;
           </li>
-          <li>the boards your ranked runs appear on.</li>
+          <li>the boards your ranked runs appear on;</li>
+          <li>your dailies: your best counted score on each day&apos;s daily board and your rank there.</li>
         </ul>
         <p>
-          Private to you: your settings, presets, playlists and finder sessions; the scores of runs that are not ranked; and a run held
-          for review (its log is closed to everyone while it is held). Other people cannot read these.
+          Private to you: your settings, presets, playlists and finder sessions; the scores of runs that are not ranked; your daily streak
+          and calendar (the days you played the daily, and your longest run of them); and a run held for review (its log is closed to
+          everyone while it is held). Other people cannot read these.
         </p>
       </section>
 

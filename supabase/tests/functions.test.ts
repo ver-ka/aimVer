@@ -8,7 +8,9 @@ import { FAKE_STATE_KEY } from '../../src/account/client';
 import { awardFor, awardRanksAt, banPlayer, hideRun, liveBadges } from '../../src/account/fake/badges';
 import { FakeBackend } from '../../src/account/fake/backend';
 import { FIXTURE_NOW, fixtureState } from '../../src/account/fake/fixtures';
-import { counted, ranked, shown, type FakeRun, type FakeState } from '../../src/account/fake/state';
+import { counted, ranked, shown, FIXTURE_DAILY_EPOCH, type FakeRun, type FakeState } from '../../src/account/fake/state';
+import { dailyRanked, dailyStreakFor } from '../../src/account/fake/daily';
+import { dailyNumber, utcDate } from '../../src/daily/def';
 import { MINTS_BOARD_HOUR_MAX, MINTS_DAY_MAX } from '../../src/account/fake/limits';
 import { PERIODS, periodStart, utcDay } from '../../src/account/periods';
 import type { RunSummary } from '../../src/store';
@@ -42,6 +44,8 @@ const PUBLIC_CALLS = [
   [`select public.public_run($1, $1)`, 'uid'],
   [`select private.log_readable('x/y.avl.gz')`],
   [`select * from public.season_podiums()`],
+  [`select * from public.daily_page(1, 100, 0)`],
+  [`select public.daily_me(1, $1)`, 'uid'],
 ] as const;
 
 /** The server's functions: the service role only (pre-flight N30). */
@@ -63,6 +67,11 @@ const SERVICE_CALLS = [
   [`select public.award_badges($1, null, null)`, 'uid'],
   [`select public.award_ranks(now())`],
   [`select public.award_sweep(null, 10)`],
+  [`select public.daily_write($1, '{}')`, 'uid'],
+  [`select * from public.daily_top(1)`],
+  [`select public.daily_best($1, 1)`, 'uid'],
+  [`select * from public.daily_verdict($1, $1)`, 'uid'],
+  [`select * from public.daily_rank(1, $1)`, 'uid'],
 ] as const;
 /** Functions nobody calls through the API: the trigger functions (the service role keeps Supabase's default grant on them) and the internal ones. */
 const TRIGGER_FUNCTIONS = ['docs_keep_newest()', 'docs_quota()', 'profiles_handle()', 'runs_quota()', 'stamp_updated_at()'];
@@ -81,6 +90,8 @@ const INTERNAL_FUNCTIONS = [
   'capacity_full()',
   'client_allowance(timestamp with time zone,timestamp with time zone)',
   'counted(runs)',
+  'daily_streak(uuid)',
+  'daily_window(integer)',
   'on_board(text,integer)',
   'ranks_within(uuid,text,integer,integer)',
   'season_podiums_at(timestamp with time zone)',
@@ -95,6 +106,11 @@ const SERVICE_FUNCTIONS = [
   'best_score(uuid,text,integer,timestamp with time zone)',
   'clear_log_paths(jsonb)',
   'client_footprints(integer)',
+  'daily_best(uuid,integer)',
+  'daily_rank(integer,uuid)',
+  'daily_top(integer)',
+  'daily_verdict(uuid,uuid)',
+  'daily_write(uuid,jsonb)',
   'hidden_avatar_owners(integer)',
   'keep_ban(uuid)',
   'mint_guard(uuid,text,integer,integer)',
@@ -380,6 +396,53 @@ describe('functions', () => {
       expect(sqlAwards.map((x) => ({ k: x.k, runs: [...x.runs].sort() }))).toEqual(fakeAwards);
       expect(onGrid30(data(await fakeOf(s).profile(topHandle)))).toBe(true);
       expect(data(await fakeOf(s).profile(banHandle))!.badges.map((b) => b.id)).toContain('first');
+    }, 120_000);
+
+    it('the fake and SQL agree on the daily', async () => {
+      // Boards and streak facts only: fixture daily runs carry drawn seeds, which neither side reads here.
+      const fake = fakeOf(state);
+      const today = dailyNumber(utcDate(FIXTURE_NOW), state.dailyEpoch ?? FIXTURE_DAILY_EPOCH);
+      const days = Array.from({ length: 11 }, (_, i) => today - 10 + i);
+      const sizes: number[] = [];
+      for (const day of days) {
+        const ranked = dailyRanked(state, day);
+        const want = data(await fake.dailyBoard(day, 1));
+        expect(want.rows.map((r) => r.runId)).toEqual(ranked.slice(0, PAGE_SIZE).map((r) => r.runId));
+        const got = await as(ANON, `select * from public.daily_page($1, $2, $3)`, [day, PAGE_SIZE, 0]);
+        expect(got.map(boardRowOf)).toEqual(want.rows);
+        for (const r of got) expect(Number(r.total)).toBe(ranked.length);
+        sizes.push(ranked.length);
+      }
+      let owns = 0;
+      let heldDays = 0;
+      for (const p of state.profiles) {
+        const want = dailyStreakFor(state, p.id);
+        for (const day of [today - 1, today - 5]) {
+          // the streak is the caller's alone: read as the player; anon gets the row and no streak
+          const got = await one<{ row: Row | null; streak: Row }>(user(p.id), `select public.daily_me($1, $2) as v`, [day, p.id]);
+          expect({ best: got.streak.best, lastDay: got.streak.last_day, lastRun: got.streak.last_run }).toEqual(want);
+          expect(data(await fakeOf({ ...state, session: p.id }).dailyMe(day, p.id)).streak).toEqual(want);
+          const anon = await one<{ row: Row | null; streak: Row }>(ANON, `select public.daily_me($1, $2) as v`, [day, p.id]);
+          expect(anon).toEqual({ row: got.row, streak: { best: 0, last_day: null, last_run: 0 } });
+          expect(data(await fakeOf({ ...state, session: null }).dailyMe(day, p.id)).streak).toEqual({ best: 0, lastDay: null, lastRun: 0 });
+          const own = data(await fake.dailyMe(day, p.id)).own;
+          expect(got.row === null ? null : { row: boardRowOf(got.row), total: Number(got.row.total) }).toEqual(own);
+          if (own !== null) owns++;
+        }
+        const got = await as(user(p.id), `select * from public.daily_days($1, $2, $3)`, [p.id, today - 10, today]);
+        const mine = data(await fakeOf({ ...state, session: p.id }).dailyDays(today - 10, today, p.id));
+        expect(got.map((r) => ({ day: r.day, rank: r.rank === null ? null : Number(r.rank), total: r.total === null ? null : Number(r.total) }))).toEqual(mine);
+        if (mine.some((d) => d.rank === null)) heldDays++;
+      }
+      // Not vacuous: every past day has a board, a streak of 4 ends yesterday, a held and a hidden daily run.
+      expect(sizes.slice(0, 10).every((n) => n > 0)).toBe(true);
+      expect(owns).toBeGreaterThan(1);
+      expect(heldDays).toBeGreaterThan(0);
+      const streaks = state.profiles.map((p) => dailyStreakFor(state, p.id));
+      expect(streaks.some((x) => x.lastRun === 4 && x.lastDay === today - 1)).toBe(true);
+      const daily = (state.daily ?? []).filter((d) => days.includes(d.day));
+      expect(daily.some((d) => d.held)).toBe(true);
+      expect(daily.some((d) => state.runs.some((r) => r.userId === d.userId && r.summary.id === d.runId && r.hidden))).toBe(true);
     }, 120_000);
 
     it('a banner shows only while it is allowed: sql and the fake agree for every player', async () => {
@@ -751,7 +814,7 @@ describe('functions', () => {
   it('anon can read the public functions and no table', async () => {
     const uid = await db.addUser();
     for (const [text, arg] of PUBLIC_CALLS) await as(ANON, text, arg ? [uid] : []);
-    for (const t of ['profiles', 'runs', 'docs', 'submissions', 'reserved_handles', 'ticket_reuses', 'ticket_mints', 'badges', 'badge_runs']) {
+    for (const t of ['profiles', 'runs', 'docs', 'submissions', 'reserved_handles', 'ticket_reuses', 'ticket_mints', 'badges', 'badge_runs', 'daily_runs']) {
       await expect(as(ANON, `select * from public.${t}`)).rejects.toThrow(DENIED);
     }
   });
@@ -1201,6 +1264,98 @@ describe('functions', () => {
     expect(podiums).toHaveLength(12 * 3);
     expect(ms, 'season_podiums_at').toBeLessThan(1500);
   }, 120_000);
+
+  it('a daily board read stays cheap with 20000 players at 10 attempts a day', async () => {
+    // Every player has 10 daily runs on day 7 (their runs rows unverified, as the server stores one;
+    // plays are unlimited and every attempt is a row), and 10 on day 6, so the read steps past another
+    // day's rows. The bound is the board read's above.
+    await db.sql('begin');
+    await db.sql('set local session_replication_role = replica');
+    await db.sql(`insert into auth.users (id) select gen_random_uuid() from generate_series(1, 20000)`);
+    await db.sql(`insert into public.profiles (id, handle) select id, 'pl_' || row_number() over () from auth.users`);
+    await db.sql(
+      `insert into public.runs (user_id, id, at, drill, duration_ms, played_ms, score, accuracy, cm360, data)
+       select u.id, gen_random_uuid(), timestamptz '2026-12-07 00:00:00+00' + make_interval(secs => d * 86400 + random() * 86000),
+         'gridshot', 30000, 30000, random() * 1000, 1, 30, '{}'
+       from auth.users u, generate_series(6, 7) d, generate_series(1, 10) k`,
+    );
+    await db.sql(
+      `insert into public.daily_runs (user_id, run_id, day, at, score, accuracy, cm360)
+       select user_id, id, extract(day from at)::integer - 7, at, score, accuracy, cm360 from public.runs`,
+    );
+    await db.sql('commit');
+    await db.sql('analyze');
+    expect(await db.sql(`select day, count(*)::int as n from public.daily_runs group by day order by day`)).toEqual([
+      { day: 6, n: 200000 },
+      { day: 7, n: 200000 },
+    ]);
+    // the load kept daily_bests (its triggers fire on a bulk load too): one row a player a day
+    expect(await db.sql(`select count(*)::int as n from public.daily_bests`)).toEqual([{ n: 40000 }]);
+    const [{ id: uid }] = await db.sql<{ id: string }>(`select id from auth.users limit 1`);
+    for (const [who, text, params, rows] of [
+      [ANON, `select * from public.daily_page(7, 100, 0)`, [], 100],
+      [ANON, `select * from public.daily_page(7, 100, 19950)`, [], 50],
+      [ANON, `select public.daily_me(7, $1)`, [uid], 1],
+      [user(uid), `select public.daily_me(7, $1)`, [uid], 1],
+      [SERVICE, `select * from public.daily_top(7)`, [], 1],
+      [SERVICE, `select * from public.daily_rank(7, $1)`, [uid], 1],
+    ] as const) {
+      const t0 = performance.now();
+      const got = await as(who, text, [...params]);
+      const ms = performance.now() - t0;
+      console.log(`${text} (${who.role}) at 10 attempts: ${Math.round(ms)} ms`);
+      expect([text, got.length]).toEqual([text, rows]);
+      expect(ms, text).toBeLessThan(1500);
+    }
+  }, 300_000);
+
+  it('the calendar\'s read stays cheap for a player who played every day: 31 boards of 20000 players at 10 attempts a day beside a million drill runs', async () => {
+    // Every player has 10 counted daily runs on each of days 1 to 31 (every attempt is a row), and 50
+    // verified drill runs; one of them reads their month. A few rows that rank nowhere are mixed in (held,
+    // hidden, a banned player's).
+    await db.sql('begin');
+    await db.sql('set local session_replication_role = replica');
+    await db.sql(`insert into auth.users (id) select gen_random_uuid() from generate_series(1, 20000)`);
+    await db.sql(`insert into public.profiles (id, handle, banned) select id, 'pl_' || row_number() over (), row_number() over () % 997 = 0 from auth.users`);
+    await db.sql(
+      `insert into public.runs (user_id, id, at, drill, duration_ms, played_ms, score, accuracy, cm360, data, hidden)
+       select u.id, gen_random_uuid(), timestamptz '2026-11-30 00:00:00+00' + make_interval(secs => d * 86400 + random() * 86000),
+         'gridshot', 30000, 30000, random() * 1000, 1, 30, '{}', random() < 0.001
+       from auth.users u, generate_series(1, 31) d, generate_series(1, 10) k`,
+    );
+    await db.sql(
+      `insert into public.daily_runs (user_id, run_id, day, at, score, accuracy, cm360, held)
+       select user_id, id, extract(day from at)::integer, at, score, accuracy, cm360, random() < 0.001 from public.runs`,
+    );
+    // and the drill boards' runs beside them: 50 verified runs a player, a million, none a daily's
+    await db.sql(
+      `insert into public.runs (user_id, id, at, drill, duration_ms, played_ms, score, accuracy, cm360, data, verified)
+       select u.id, gen_random_uuid(), timestamptz '2026-11-01 00:00:00+00' + make_interval(secs => i * 3600),
+         'gridshot', 30000, 30000, random() * 1000, 1, 30, '{}', true
+       from auth.users u, generate_series(1, 50) i`,
+    );
+    await db.sql('commit');
+    await db.sql('analyze');
+    expect(await db.sql(`select count(distinct day)::int as days, count(*)::int as n from public.daily_runs`)).toEqual([{ days: 31, n: 6200000 }]);
+    expect(await db.sql(`select count(*)::int as n from public.runs where verified`)).toEqual([{ n: 1000000 }]);
+    const [{ id: uid }] = await db.sql<{ id: string }>(
+      `select d.user_id as id from public.daily_runs d join public.profiles p on p.id = d.user_id and not p.banned
+       join public.runs r on r.user_id = d.user_id and r.id = d.run_id and not r.hidden
+       where not d.held group by d.user_id having count(distinct d.day) = 31 limit 1`,
+    );
+    const t0 = performance.now();
+    const got = await as(user(uid), `select * from public.daily_days($1, 1, 42)`, [uid]);
+    const ms = performance.now() - t0;
+    expect(got).toHaveLength(31);
+    // the same ranks as each day's board
+    for (const day of [1, 16, 31]) {
+      const [want] = await db.sql<{ rank: string; total: string }>(`select rank, total from public.daily_window($1) where user_id = $2`, [day, uid]);
+      const row = got.find((r) => r.day === day)!;
+      expect([day, Number(row.rank), Number(row.total)]).toEqual([day, Number(want.rank), Number(want.total)]);
+    }
+    console.log(`daily_days over 31 boards of 20000 at 10 attempts: ${Math.round(ms)} ms`);
+    expect(ms, 'daily_days').toBeLessThan(1500);
+  }, 600_000);
 
   it('a banner\'s check costs the same at any rank: 20000 players, runs on every board', async () => {
     // 20000 players with 20 runs each spread over the 13 boards, and 5 grinders with 2000 runs each

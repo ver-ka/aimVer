@@ -7,9 +7,13 @@ import {
   readyClaim,
   readyConvert,
   readyCustomList,
+  readyDaily,
+  readyDailyNew,
+  readyDailyResult,
   readyDeleteArmed,
   readyEditor,
   readyFinderDashboard,
+  readyHomeDaily,
   readyFinderCheckPaused,
   readyFinderNoMatch,
   readyFinderPaused,
@@ -75,6 +79,28 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
     },
     selector: 'main.page',
   },
+  {
+    name: 'home-funbox',
+    path: '/',
+    ready: async (page) => {
+      await expect(page.getByTestId('funbox-card-twists')).toHaveText('7');
+    },
+    selector: '[data-testid=funbox-card]',
+  },
+  {
+    name: 'funbox',
+    path: '/funbox',
+    ready: async (page) => {
+      await expect(page.getByTestId('funbox-twist')).toHaveCount(7);
+      // a row chosen and a row hovered, as well as plain ones
+      await page.getByTestId('funbox-twist').nth(4).click();
+      await page.getByTestId('funbox-twist').nth(2).hover();
+    },
+    selector: 'main.page',
+  },
+  // the daily over the fake: the overlay once a new daily is up (a start held past midnight), and a ranked daily's result with its share menu open
+  { name: 'daily-play', path: '/', ready: readyDailyNew, selector: '[data-testid=overlay]' },
+  { name: 'daily-result', path: '/', ready: readyDailyResult, selector: '[data-testid=result]' },
   {
     name: 'start-first-shot',
     path: '/play/gridshot?e2e=1&seed=1',
@@ -178,6 +204,9 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
     ready: readyPlaylistResult,
     selector: '[data-testid=result]',
   },
+  // the daily's world over the fake: home's daily card and today's daily page, signed in as demo
+  { name: 'home-daily', path: '/', ready: (page) => readyHomeDaily(page), selector: 'main.page' },
+  { name: 'daily', path: '/', ready: readyDaily, selector: 'main.page' },
   // the boards' world over the fake; seasons with its clock in 2027
   { name: 'board', path: '/leaderboards/gridshot/30', ready: readyBoard, selector: 'main.page' },
   // each row's badge beside its handle, the first one's tooltip open (its text read with the page's)

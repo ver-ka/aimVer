@@ -73,11 +73,12 @@ export class LogWriter<C extends object = RunConfig> {
    * With a `pool`, the arrays come from it if it can lend a set that big, else they are allocated as without one.
    */
   constructor(cfg: C, capacity?: number, pool?: LogPool) {
-    // A RunConfig's params and modifiers are its only nested objects: copy them too so the caller cannot change a recorded run.
-    const copy = { ...cfg } as C & { params?: object; modifiers?: object };
-    const src = cfg as { params?: object; modifiers?: object };
+    // A RunConfig's params, modifiers and variant are its only nested objects: copy them too so the caller cannot change a recorded run.
+    const copy = { ...cfg } as C & { params?: object; modifiers?: object; variant?: object };
+    const src = cfg as { params?: object; modifiers?: object; variant?: object };
     if (src.params) copy.params = { ...src.params };
     if (src.modifiers) copy.modifiers = { ...src.modifiers };
+    if (src.variant) copy.variant = { ...src.variant };
     this.cfg = copy;
     this.pool = pool ?? null;
     const size =

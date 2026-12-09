@@ -189,6 +189,21 @@ describe('summaryOf', () => {
   });
 });
 
+describe('summaryOf labels', () => {
+  const result: RunResult = { drill: 'gridshot', durationMs: 30000, score: 12, hits: 15, shots: 20, accuracy: 0.75, endedAtMs: 30000 };
+  const at = '2026-12-09T00:00:00.000Z';
+  it('carries a twist and a daily number', () => {
+    expect(summaryOf(result, 1, DEFAULT_SETTINGS, true, 't1', at, undefined, { twist: 'tiny' }).twist).toBe('tiny');
+    const d = summaryOf(result, 1, DEFAULT_SETTINGS, true, 't2', at, undefined, { twist: 'mirrored', daily: 12 });
+    expect(d).toMatchObject({ twist: 'mirrored', daily: 12 });
+  });
+  it('with no label the summary keys are exactly today\'s (guard)', () => {
+    const keys = ['id', 'at', 'drill', 'durationMs', 'seed', 'score', 'hits', 'shots', 'accuracy', 'mouseId', 'mouseName', 'dpi', 'cm360', 'gameId', 'raw', 'rules'];
+    expect(Object.keys(summaryOf(result, 1, DEFAULT_SETTINGS, true, 't3', at))).toEqual(keys);
+    expect(Object.keys(summaryOf(result, 1, DEFAULT_SETTINGS, true, 't4', at, undefined, {}))).toEqual(keys);
+  });
+});
+
 describe('bestAfterSave', () => {
   it('is a new best only when the save succeeded and the score beats the previous best', () => {
     expect(bestAfterSave(10, 12, true)).toEqual({ best: 12, newBest: true });

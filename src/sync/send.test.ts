@@ -70,4 +70,8 @@ describe('statusOf', () => {
     expect(statusOf({ status: 'held', reason: 'over_top', rank: null, total: null, logStored: true, newBest: false })).toEqual({ state: 'held' });
     expect(statusOf({ status: 'unverified', reason: 'mismatch', rank: null, total: null, logStored: false, newBest: false })).toEqual({ state: 'unverified' });
   });
+
+  it('a daily run judged after its day closed says so', () => {
+    expect(statusOf({ status: 'unverified', reason: 'daily_closed', rank: null, total: null, logStored: false, newBest: false })).toEqual({ state: 'unverified', closed: true });
+  });
 });

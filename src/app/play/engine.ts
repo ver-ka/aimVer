@@ -84,6 +84,11 @@ function applyDisplay(arena: Arena, stage: HTMLElement | null, s: Settings): voi
   if (stage) stage.dataset.sky = skyTone(d.map.sky);
 }
 
+/** The stage's `data-sky` as applyDisplay sets it for these settings: a flashlight run, which darkens it, puts it back at its end. */
+export function restoreSky(stage: HTMLElement | null, s: Settings): void {
+  if (stage) stage.dataset.sky = skyTone(resolveDisplay(s.display).map.sky);
+}
+
 function applySound(sfx: Sfx, s: Settings): void {
   const v = s.sound.volume;
   sfx.setVolume(Number.isFinite(v) ? v : 0);

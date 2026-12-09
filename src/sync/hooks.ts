@@ -51,7 +51,8 @@ export type RunStatus =
   /** `placed` false: counted, but not the player's best on its board, so it holds no place there (the run page). */
   | { state: 'verified'; rank: number | null; total: number | null; newBest?: boolean; placed?: false }
   | { state: 'held' }
-  | { state: 'unverified' };
+  /** `closed`: a daily run that reached the server after its day closed (`daily_closed`). */
+  | { state: 'unverified'; closed?: true };
 
 const statuses = new Map<string, RunStatus>();
 const runListeners = new Map<string, Set<(s: RunStatus) => void>>();
@@ -98,8 +99,9 @@ let bus: BroadcastChannel | null | undefined;
  */
 function statusFrom(x: unknown): RunStatus | null {
   if (typeof x !== 'object' || x === null) return null;
-  const { state, rank, total, newBest, placed } = x as Record<string, unknown>;
+  const { state, rank, total, newBest, placed, closed } = x as Record<string, unknown>;
   if (typeof state !== 'string' || !STATES.has(state)) return null;
+  if (state === 'unverified' && closed === true) return { state, closed: true };
   if (state !== 'verified') return { state } as RunStatus;
   const num = (v: unknown) => v === null || (typeof v === 'number' && Number.isFinite(v));
   if (!num(rank) || !num(total) || (newBest !== undefined && typeof newBest !== 'boolean')) return null;

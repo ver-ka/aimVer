@@ -46,6 +46,8 @@ import type {
   Backend,
   BestRow,
   BoardRow,
+  DailyDay,
+  DailyMe,
   Doc,
   DocKind,
   Page,
@@ -64,6 +66,9 @@ import type {
 } from '../backend';
 import { submitResOf } from '../backend';
 import type { RunSummary } from '../../store';
+import type { DailyToday } from '../../daily/def';
+import { streakOf } from '../../daily/streak';
+import { dailyDaysFor, dailyRanked, dailyStreakFor } from './daily';
 import { FAKE_STORAGE_ORIGIN, PROVIDER_USERS, counted, emptyState, identityOf, onBoard, ranked, seasonStandings, shown, type FakeRun, type FakeState, type StoredProfile } from './state';
 import { boardsOf, liveBadges, liveIds, revoked } from './badges';
 import { fakeDeps } from './server';
@@ -71,6 +76,7 @@ import type { ServerDeps } from '../../server/store';
 import { handleDelete } from '../../server/account';
 import { handleAvatar, handleAvatarDelete } from '../../server/avatar';
 import { handleBanner, handleBannerDelete } from '../../server/banner';
+import { handleDailyToday } from '../../server/daily';
 import { handleSubmit } from '../../server/runs';
 import { handleTickets } from '../../server/tickets';
 import { DOC_BYTES_MAX, RUN_BYTES_MAX, RUN_MS_MAX, clientAllowance, hasNul, jsonbBytes, type ClientAllowance } from './limits';
@@ -445,6 +451,8 @@ function byTime(a: FakeRun, b: FakeRun): number {
 /** A read the test state names in `failing` answers `failed`. */
 const failing = (s: FakeState, read: string) => Array.isArray(s.failing) && s.failing.includes(read);
 const sinceOk = (since: string | null) => since === null || (typeof since === 'string' && Number.isFinite(Date.parse(since)));
+/** A daily's number as the reads take it: a whole number of at least 1 (as the Supabase adapter checks before it asks). */
+const dailyDayOk = (day: number) => Number.isSafeInteger(day) && day >= 1;
 const dayOk = (day: string) => typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day) && Number.isFinite(Date.parse(day)) && utcDay(day) === day;
 
 function bytesOf(base64: string): Uint8Array {
@@ -684,6 +692,63 @@ export class FakeBackend implements Backend {
           return p ? [{ month: r.month, board: r.board, rank: r.rank, userId: r.userId, handle: p.handle, avatarUrl: publicAvatarShown(s, p.avatarUrl), score: r.score }] : [];
         }),
       );
+    });
+  }
+
+  /** The server's handleDailyToday, as GET /api/daily: 404 (before day 1) is null. No session needed. */
+  async daily(): Promise<Res<DailyToday | null>> {
+    while (stalledOn(this.store, 'daily')) await new Promise((r) => setTimeout(r, HELD_POLL_MS));
+    return served(this.store, async (deps) => {
+      if (failing(load(this.store), 'daily')) return FAILED;
+      const reply = await handleDailyToday(deps);
+      if (reply.status === 404) return ok(null);
+      return reply.status === 200 && !('error' in reply.body) ? ok(reply.body) : FAILED;
+    });
+  }
+
+  /**
+   * The server's handleTickets for today's daily. While ticketsHeld is set nothing is minted: the mint
+   * happens when it is cleared, by the clock then (unlike tickets, which mints at once and holds the
+   * answer), so a test can move the clock past midnight before the day is read.
+   */
+  async dailyTickets(count: number): Promise<Res<Ticket[]>> {
+    while (load(this.store).ticketsHeld === true) await new Promise((r) => setTimeout(r, HELD_POLL_MS));
+    return served(this.store, async (deps, session) => {
+      const reply = await handleTickets(deps, session, { daily: true, count });
+      return reply.status === 200 && 'tickets' in reply.body ? ok(reply.body.tickets) : FAILED;
+    });
+  }
+
+  async dailyBoard(day: number, page: number): Promise<Res<{ rows: BoardRow[]; total: number }>> {
+    while (stalledOn(this.store, 'dailyBoard')) await new Promise((r) => setTimeout(r, HELD_POLL_MS));
+    return result(this.store, (s) => {
+      counted1(s, 'dailyBoard');
+      if (failing(s, 'dailyBoard') || !dailyDayOk(day) || !Number.isInteger(page) || page < 1) return FAILED;
+      const all = dailyRanked(s, day);
+      const players = shown(s);
+      return ok({ rows: all.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((r) => boardRowOf(s, players, r)), total: all.length });
+    });
+  }
+
+  async dailyMe(day: number, userId: string): Promise<Res<DailyMe>> {
+    while (stalledOn(this.store, 'dailyMe')) await new Promise((r) => setTimeout(r, HELD_POLL_MS));
+    return result(this.store, (s) => {
+      counted1(s, 'dailyMe');
+      if (failing(s, 'dailyMe') || !dailyDayOk(day)) return FAILED;
+      const all = dailyRanked(s, day);
+      const own = all.find((r) => r.userId === userId);
+      // The streak is the caller's alone (daily_me): another player's, or anyone's signed out, reads as none.
+      const streak = s.session === userId ? dailyStreakFor(s, userId) : streakOf([]);
+      return ok({ own: own ? { row: boardRowOf(s, shown(s), own), total: all.length } : null, streak });
+    });
+  }
+
+  async dailyDays(from: number, to: number, userId: string): Promise<Res<DailyDay[]>> {
+    while (stalledOn(this.store, 'dailyDays')) await new Promise((r) => setTimeout(r, HELD_POLL_MS));
+    return result(this.store, (s) => {
+      counted1(s, 'dailyDays');
+      if (failing(s, 'dailyDays') || !dailyDayOk(from) || !dailyDayOk(to)) return FAILED;
+      return ok(dailyDaysFor(s, userId, from, to));
     });
   }
 

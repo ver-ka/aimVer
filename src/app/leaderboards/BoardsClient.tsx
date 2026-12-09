@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { useEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import type { Res } from '../../account/backend';
 import { BOARD_LENGTHS, BOARDS, parseBoard, type Board } from '../../account/boards';
 import { loadBackend } from '../../account/client';
@@ -15,11 +15,11 @@ import { drillName } from '../copy';
 import { useAccount } from '../components/useAccount';
 import { useSettings } from '../components/useSettings';
 import { runLabel } from '../play/result/stats';
-import { getRun } from '../../store';
-import { onAnyRunStatus } from '../../sync/hooks';
+import type { RunSummary } from '../../store';
 import { BoardTable, type Own, type RowsRead } from './BoardTable';
-import { PERIOD_NAME, boardHref, pageOf } from './logic';
+import { PERIOD_NAME, boardHref, boardRunMatches, pageOf } from './logic';
 import { DASH } from '../components/dash';
+import { AUTO_RETRY_MS, useBoardRefresh } from './useBoardRefresh';
 
 // The leaderboards page's state and reads. The URL is the whole state: the switches and the pager are
 // links. The board's page and the signed-in player's own row are read at once, each failing in its
@@ -31,11 +31,7 @@ type OwnRead = { key: string; res: Res<Own | null> } | null;
 const DRILLS: readonly DrillId[] = [...new Set(BOARDS.map((b) => b.drill))];
 const FAILED = { ok: false, error: 'failed' } as const;
 const OFFLINE = { ok: false, error: 'offline' } as const;
-/** A shown board is read again on a verified run, on a return to the tab when older than this, and on a timer while visible. */
-export const STALE_MS = 15_000;
-export const REFRESH_MS = 60_000;
-/** A failed read retries itself after these waits, then leaves the retry button. */
-export const AUTO_RETRY_MS = [2_000, 5_000, 15_000] as const;
+export { AUTO_RETRY_MS, REFRESH_MS, STALE_MS } from './useBoardRefresh';
 
 /** A public read that never rejects: no backend is `offline`, a thrown call `failed`. */
 async function read<T>(call: (b: NonNullable<Awaited<ReturnType<typeof loadBackend>>>) => Promise<Res<T>>): Promise<Res<T>> {
@@ -90,89 +86,38 @@ function Boards({ board, period, page, storedMs }: { board: Board; period: Perio
   const rowsKey = `${at}|${page}|${tries}`;
   const ownKey = ownId === null ? null : `${at}|${ownId}|${tries}|${ownTries}`;
 
-  // `rev` re-reads in place: it is not part of either key, so the rows shown stay until the answer comes.
-  const [rev, setRev] = useState(0);
-  const readAt = useRef(0);
-  // At most one re-read in flight: a trigger during one is remembered and runs once after it.
-  const inFlight = useRef(0);
-  const pending = useRef(false);
-  const shown = useRef(board);
-  useEffect(() => {
-    shown.current = board;
-  }, [board]);
-  const settled = useRef<() => void>(() => undefined);
+  // The re-reads in place (useBoardRefresh): a verified run of the board shown, a return to the tab, a timer.
+  const matches = useCallback((run: RunSummary) => boardRunMatches(board, run), [board]);
+  const { rev, bump, track, stamp } = useBoardRefresh(matches);
   const autoTries = useRef({ key: '', n: 0 });
-
-  useEffect(() => {
-    let on = true;
-    const again = () => {
-      if (inFlight.current > 0) pending.current = true;
-      else setRev((n) => n + 1);
-    };
-    settled.current = () => {
-      if (inFlight.current === 0 && pending.current) {
-        pending.current = false;
-        setRev((n) => n + 1);
-      }
-    };
-    const visible = () => document.visibilityState === 'visible';
-    // Only a verified run of the board shown re-reads it: the status carries a run id, the board is in
-    // the local run (one get by id). The status may come from another tab (hooks.ts): a hidden board
-    // reads nothing then, and is marked stale so it reads once the player returns (onVisible).
-    const offStatus = onAnyRunStatus((id, s) => {
-      if (s.state !== 'verified') return;
-      void getRun(id).then((run) => {
-        const b = shown.current;
-        if (!on || !run || run.drill !== b.drill || (b.drill !== 'clusters' && run.durationMs !== b.durationMs)) return;
-        if (visible()) again();
-        else readAt.current = 0;
-      });
-    });
-    const onVisible = () => visible() && Date.now() - readAt.current > STALE_MS && again();
-    document.addEventListener('visibilitychange', onVisible);
-    const timer = setInterval(() => visible() && again(), REFRESH_MS);
-    return () => {
-      on = false;
-      settled.current = () => undefined;
-      offStatus();
-      document.removeEventListener('visibilitychange', onVisible);
-      clearInterval(timer);
-    };
-  }, []);
 
   const { drill, durationMs } = board;
   useEffect(() => {
     let alive = true;
     const since = periodStart(period, new Date());
     const of: Board = { drill, durationMs };
-    inFlight.current += 1;
-    void read((b) => b.board(of, since, page)).then((res) => {
-      inFlight.current -= 1;
-      settled.current();
+    void track(read((b) => b.board(of, since, page))).then((res) => {
       if (!alive) return;
-      if (res.ok) readAt.current = Date.now();
+      if (res.ok) stamp();
       // A failed re-read keeps the rows already shown.
       setRows((prev) => (!res.ok && prev?.key === rowsKey && prev.res.ok ? prev : { key: rowsKey, board: of, period, page, res }));
     });
     return () => {
       alive = false;
     };
-  }, [drill, durationMs, period, page, rowsKey, rev]);
+  }, [drill, durationMs, period, page, rowsKey, rev, track, stamp]);
 
   useEffect(() => {
     if (ownKey === null || ownId === null) return;
     let alive = true;
     const since = periodStart(period, new Date());
-    inFlight.current += 1;
-    void read((b) => b.boardRank({ drill, durationMs }, since, ownId)).then((res) => {
-      inFlight.current -= 1;
-      settled.current();
+    void track(read((b) => b.boardRank({ drill, durationMs }, since, ownId))).then((res) => {
       if (alive) setOwn((prev) => (!res.ok && prev?.key === ownKey && prev.res.ok ? prev : { key: ownKey, res }));
     });
     return () => {
       alive = false;
     };
-  }, [drill, durationMs, period, ownId, ownKey, rev]);
+  }, [drill, durationMs, period, ownId, ownKey, rev, track]);
 
   // A failed read of what is shown retries on its own a few times, then waits for the retry button.
   const failed = rows !== null && rows.key === rowsKey && !rows.res.ok;
@@ -183,10 +128,10 @@ function Boards({ board, period, page, storedMs }: { board: Board; period: Perio
     if (wait === undefined) return;
     const t = setTimeout(() => {
       tries.n += 1;
-      setRev((n) => n + 1);
+      bump();
     }, wait);
     return () => clearTimeout(t);
-  }, [failed, rowsKey, rows]);
+  }, [failed, rowsKey, rows, bump]);
 
   return (
     // The board wears its drill's colour (the home card's): its title, its switches and the own row.

@@ -47,14 +47,14 @@ function resolveImport(from: string, spec: string): string | null {
   return null;
 }
 
-/** The secret holder `start` reaches through its imports, with the chain, or null. */
-function reachesSecret(start: string): string[] | null {
+/** The first of `targets` that `start` reaches through its imports, with the chain, or null. */
+function reaches(start: string, targets: readonly string[]): string[] | null {
   const seen = new Set<string>([start]);
   const queue: string[][] = [[start]];
   while (queue.length) {
     const chain = queue.shift()!;
     const file = chain[chain.length - 1];
-    if (SECRET_HOLDERS.includes(file)) return chain;
+    if (targets.includes(file)) return chain;
     for (const spec of specifiers(file)) {
       const next = resolveImport(file, spec);
       if (next !== null && !seen.has(next)) {
@@ -65,6 +65,9 @@ function reachesSecret(start: string): string[] | null {
   }
   return null;
 }
+
+/** The secret holder `start` reaches through its imports, with the chain, or null. */
+const reachesSecret = (start: string) => reaches(start, SECRET_HOLDERS);
 
 describe('the secret key stays on the server', () => {
   it(`no file under src/ outside src/server/ names ${NAME}`, () => {
@@ -81,5 +84,50 @@ describe('the secret key stays on the server', () => {
 
   it('the check follows imports: a route handler does reach them', () => {
     expect(reachesSecret(join(SRC, 'app', 'api', 'tickets', 'route.ts'))).not.toBeNull();
+  });
+});
+
+// The daily seed module holds no secret (the server passes it in), but the shared daily modules, which
+// the browser loads, never import it: only the server and the fake's test-secret path do.
+describe('the shared daily modules never load the seed module', () => {
+  const DAILY = join(SRC, 'daily');
+  const SEED = join(DAILY, 'seed.ts');
+
+  it('def, twists, label and streak reach no src/daily/seed.ts', () => {
+    const leaks = ['def.ts', 'twists.ts', 'label.ts', 'streak.ts']
+      .map((f) => reaches(join(DAILY, f), [SEED]))
+      .filter((c) => c !== null)
+      .map((c) => c!.map((f) => relative(ROOT, f)).join(' → '));
+    expect(leaks).toEqual([]);
+  });
+
+  it('the check follows imports: a file that imports the seed module does reach it', () => {
+    expect(reaches(join(DAILY, 'seed.test.ts'), [SEED])).toEqual([join(DAILY, 'seed.test.ts'), SEED]);
+  });
+});
+
+// The daily secret keys every day's seed, so it is held as the secret key is: its name appears only
+// under src/server/, only env.ts reads it, and nothing the browser loads reaches env.ts (above).
+describe('the daily secret stays on the server', () => {
+  const DAILY_NAME = ['AIMVER', 'DAILY', 'SECRET'].join('_');
+  const ENV = join(SERVER, 'env.ts');
+
+  it(`no file under src/ outside src/server/ names ${DAILY_NAME}`, () => {
+    const named = ALL.filter((f) => !isUnder(f, SERVER) && readFileSync(f, 'utf8').includes(DAILY_NAME)).map((f) => relative(ROOT, f));
+    expect(named).toEqual([]);
+  });
+
+  it('only env.ts reads it: no other file names it (tests build the name in parts), and env.ts reads it from process.env', () => {
+    const named = ALL.filter((f) => f !== ENV && readFileSync(f, 'utf8').includes(DAILY_NAME)).map((f) => relative(ROOT, f));
+    expect(named).toEqual([]);
+    expect(readFileSync(ENV, 'utf8')).toContain(`process.env.${DAILY_NAME}`);
+  });
+
+  it('src/daily/ and the fake reach no env.ts; GET /api/daily does (the check follows imports)', () => {
+    const starts = ALL.filter((f) => isUnder(f, join(SRC, 'daily')) || isUnder(f, join(SRC, 'account', 'fake')));
+    expect(starts.length).toBeGreaterThan(5);
+    const leaks = starts.map((f) => reaches(f, [ENV])).filter((c) => c !== null).map((c) => c!.map((f) => relative(ROOT, f)).join(' → '));
+    expect(leaks).toEqual([]);
+    expect(reaches(join(SRC, 'app', 'api', 'daily', 'route.ts'), [ENV])).not.toBeNull();
   });
 });

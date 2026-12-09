@@ -3,15 +3,20 @@ import { MINTS_BOARD_HOUR_MAX, MINTS_DAY_MAX } from '../account/fake/limits';
 import { emptyState, type FakeState } from '../account/fake/state';
 import { FakeServerStore } from '../account/fake/server';
 import { ticketKey, verifyTicket } from '../account/ticket';
-import type { ServerDeps } from './store';
+import { dailyFor, utcDate } from '../daily/def';
+import { dailyKey, dailySeed } from '../daily/seed';
+import type { Ticket } from '../account/backend';
+import type { DailyDeps, ServerDeps } from './store';
 import { handleTickets } from './tickets';
 
 const ME = '00000000-0000-4000-8000-000000000001';
 const NOW = 1_780_000_000_000;
+/** A test epoch, passed explicitly: these tests never depend on DAILY_EPOCH. */
+const EPOCH = '2026-01-01';
 
 let state: FakeState;
 
-async function setup(withProfile: boolean, banned = false): Promise<ServerDeps> {
+async function setup(withProfile: boolean, banned = false, now = NOW, daily: DailyDeps | null | undefined = undefined): Promise<ServerDeps> {
   state = emptyState();
   state.users.push({ id: ME, avatarUrl: null });
   if (withProfile) {
@@ -39,7 +44,8 @@ async function setup(withProfile: boolean, banned = false): Promise<ServerDeps> 
       (s) => void (state = s),
     ),
     key: await ticketKey('test'),
-    now: () => NOW,
+    daily: daily === undefined ? { key: await dailyKey('d'.repeat(32)), epoch: EPOCH } : daily,
+    now: () => now,
     seed: () => seed++,
     uuid: () => crypto.randomUUID(),
   };
@@ -130,5 +136,62 @@ describe('handleTickets', () => {
     state.mints = day.slice(1);
     expect((await handleTickets(deps, ME, { drill: 'clusters', durationMs: 120000, count: 3 })).status).toBe(200);
     expect(await handleTickets(deps, ME, { drill: 'clusters', durationMs: 120000, count: 1 })).toEqual({ status: 429, body: { error: 'too_fast' } });
+  });
+
+  describe('daily tickets', () => {
+    const DAILY = { daily: true, count: 2 };
+
+    it("daily tickets carry today's seed and day, and verify", async () => {
+      const deps = await setup(true);
+      const date = utcDate(NOW);
+      const def = dailyFor(date, EPOCH)!;
+      const reply = await handleTickets(deps, ME, DAILY);
+      expect(reply.status).toBe(200);
+      const { tickets } = reply.body as { tickets: unknown[] };
+      const verified = await Promise.all(tickets.map((t) => verifyTicket(deps.key, t)));
+      expect(verified).toEqual(tickets);
+      const seed = await dailySeed(deps.daily!.key, date);
+      expect(verified.map((t) => [t!.uid, t!.drill, t!.durationMs, t!.seed, t!.iat, t!.daily])).toEqual(Array(2).fill([ME, def.drill, def.durationMs, seed, NOW, def.number]));
+      expect(new Set(verified.map((t) => t!.id)).size).toBe(2);
+      // The mint counts on the daily's board.
+      expect(state.mints).toMatchObject([{ userId: ME, drill: def.drill, durationMs: def.durationMs, count: 2 }]);
+    });
+
+    it('no future seed: at 23:59:59.999 the tickets are for that day', async () => {
+      const last = Date.parse('2026-06-15T23:59:59.999Z');
+      const deps = await setup(true, false, last);
+      const { tickets } = (await handleTickets(deps, ME, DAILY)).body as { tickets: { daily: number; seed: number }[] };
+      expect(tickets.map((t) => t.daily)).toEqual(Array(2).fill(dailyFor('2026-06-15', EPOCH)!.number));
+      expect(tickets.map((t) => t.seed)).toEqual(Array(2).fill(await dailySeed(deps.daily!.key, '2026-06-15')));
+    });
+
+    it('503 unconfigured without the daily secret; 404 no_daily before day 1', async () => {
+      expect(await handleTickets(await setup(true, false, NOW, null), ME, DAILY)).toEqual({ status: 503, body: { error: 'unconfigured' } });
+      const future = { key: await dailyKey('d'.repeat(32)), epoch: '2099-01-01' };
+      expect(await handleTickets(await setup(true, false, NOW, future), ME, DAILY)).toEqual({ status: 404, body: { error: 'no_daily' } });
+      expect(state.mints).toEqual([]);
+    });
+
+    it('auth, handle, ban and the body come first', async () => {
+      const off = await setup(true, false, NOW, null);
+      expect((await handleTickets(off, null, DAILY)).status).toBe(401);
+      expect(await handleTickets(off, ME, { daily: true, count: 9 })).toEqual({ status: 400, body: { error: 'bad_request' } });
+      expect(await handleTickets(await setup(false, false, NOW, null), ME, DAILY)).toEqual({ status: 403, body: { error: 'no_handle' } });
+      expect(await handleTickets(await setup(true, true, NOW, null), ME, DAILY)).toEqual({ status: 403, body: { error: 'banned' } });
+    });
+
+    it('400 for daily false, a count outside 1 to 3, or daily that is not the literal true', async () => {
+      const deps = await setup(true);
+      for (const body of [{ daily: false }, { daily: false, ...BODY }, { daily: true, count: 4 }, { daily: true, count: 0 }, { daily: true }, { daily: 'true', count: 1 }, { daily: 1, count: 1 }]) {
+        expect([body, await handleTickets(deps, ME, body)]).toEqual([body, { status: 400, body: { error: 'bad_request' } }]);
+      }
+      expect(state.mints).toEqual([]);
+    });
+
+    it('a board body still mints board tickets, with no day', async () => {
+      const deps = await setup(true);
+      const { tickets } = (await handleTickets(deps, ME, BODY)).body as { tickets: Ticket[] };
+      expect(tickets.every((t) => !('daily' in t))).toBe(true);
+    });
   });
 });

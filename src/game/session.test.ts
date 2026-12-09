@@ -26,7 +26,7 @@ function harness(
   countdownMs?: number,
   note?: string,
   freshLock?: boolean,
-  more: { microClock?: boolean; openAt?: number; frames?: FrameStats; renderMs?: number[] } = {},
+  more: { microClock?: boolean; openAt?: number; frames?: FrameStats; renderMs?: number[]; onStreak?: (n: number) => void } = {},
 ) {
   const input = new FakeInput();
   const calls = { render: 0, setTargets: 0, hits: 0 };
@@ -85,7 +85,7 @@ function harness(
     },
   };
   const ends: SessionEnd[] = [];
-  const session = startSession(cfg, raw, deps, (e) => ends.push(e), { keepLock, start, countdownMs, note, freshLock, microClock: more.microClock });
+  const session = startSession(cfg, raw, deps, (e) => ends.push(e), { keepLock, start, countdownMs, note, freshLock, microClock: more.microClock, onStreak: more.onStreak });
   opened.push(session);
   /** Runs one frame at absolute time `at`. */
   const frame = (at: number) => {
@@ -193,6 +193,41 @@ describe('startSession', () => {
     h.frame(START + 32);
     expect(h.hud.primary.textContent).toBe('50');
     expect(h.hud.secondary.textContent).toBe('50%');
+  });
+
+  it('onStreak: the hit streak as it changes, 0 again on a miss; a session without it is the same run', () => {
+    const streaks: number[] = [];
+    const h = harness(gridshot, true, false, undefined, undefined, undefined, undefined, undefined, { onStreak: (n) => streaks.push(n) });
+    const plain = harness(gridshot);
+    expect(streaks).toEqual([0]); // the opening value
+    for (const s of [h, plain]) {
+      s.input.emitMove(START + 1, 0, 0);
+      s.frame(START + 16);
+    }
+    for (let i = 0; i < 2; i++) {
+      for (const s of [h, plain]) {
+        const target = s.targets()[0];
+        const want = anglesTo(target.x, target.y, target.z);
+        const aim = s.aims[s.aims.length - 1];
+        s.input.emitMove(START + 20 + 10 * i, Math.round(-(want.yaw - aim.yaw) / 0.01), Math.round(-(want.pitch - aim.pitch) / 0.01));
+        s.input.emitDown(START + 21 + 10 * i);
+        s.frame(START + 24 + 10 * i);
+      }
+    }
+    expect(streaks).toEqual([0, 1, 2]);
+    for (const s of [h, plain]) {
+      s.input.emitDown(START + 45); // a miss
+      s.frame(START + 48);
+      s.frame(START + 64); // nothing new: not called again
+    }
+    expect(streaks).toEqual([0, 1, 2, 0]);
+    expect(h.hud.primary.textContent).toBe(plain.hud.primary.textContent);
+    expect(h.hud.secondary.textContent).toBe(plain.hud.secondary.textContent);
+    for (const s of [h, plain]) {
+      s.frame(START + 4000);
+    }
+    const [a, b] = [h.ends[0], plain.ends[0]];
+    expect(a.kind === 'finished' && b.kind === 'finished' && a.result).toEqual(b.kind === 'finished' && b.result);
   });
 
   it('shows the running score for precision', () => {
@@ -646,6 +681,24 @@ describe('startSession waiting to start', () => {
     expect(h.ends).toHaveLength(0);
     // an aborted wait leaves no stale mark for the next session's wait to be mistaken for
     expect(h.hud.cue?.dataset.waiting).toBeUndefined();
+  });
+
+  it('mirrored: the waiting view turns the other way and the run starts from the drawn aim', () => {
+    const cfg: RunConfig = { ...gridshot, variant: { mirror: true } };
+    const h = harness(cfg, true, false, undefined, 'first shot');
+    h.input.emitMove(START + 1, 0, 0); // dropped first sample
+    h.input.emitMove(START + 10, 50, 0);
+    h.frame(START + 16);
+    const drawn = h.aims[h.aims.length - 1];
+    expect(drawn).toEqual({ yaw: 50 * cfg.degPerCount, pitch: 0 });
+    h.input.emitDown(START + 500);
+    h.frame(START + 516);
+    expect(h.aims[h.aims.length - 1].yaw).toBe(drawn.yaw);
+    h.frame(START + 500 + 3000);
+    const end = h.ends[0];
+    if (end.kind !== 'finished') throw new Error('expected finished');
+    expect(Array.from(end.log.dx)).toEqual([50, 0]); // the raw counts are logged
+    expect(replay(end.log)).toEqual(end.result);
   });
 
   it('first shot: the first click starts the clock at its own time and is a shot', () => {

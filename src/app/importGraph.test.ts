@@ -76,8 +76,8 @@ function routeFiles(dir: string): string[] {
   return out;
 }
 
-/** The pages that load the arena, so three: the play page, and the dev still page (never in a production build). */
-const ARENA_ENTRIES = (f: string): boolean => f.startsWith('src/app/play/[drill]/') || f.startsWith('src/app/dev/');
+/** The pages that load the arena, so three: the play pages (each drill's and the daily's), and the dev still page (never in a production build). */
+const ARENA_ENTRIES = (f: string): boolean => f.startsWith('src/app/play/[drill]/') || f.startsWith('src/app/play/daily/') || f.startsWith('src/app/dev/');
 
 describe('three.js loads only with the arena', () => {
   it('the root layout and the settings page reach three by no static import', () => {

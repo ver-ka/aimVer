@@ -7,6 +7,7 @@ import {
   normCounts,
   rayHitsSphere,
   resolveParams,
+  resolveVariant,
   Run,
   turnAim,
   type Aim,
@@ -21,6 +22,7 @@ import { LOG_POOL } from '../sim/log';
 import type { StartMode } from '../store';
 import type { FrameStats } from './frames';
 import { scoresPoints } from './setup';
+import { createStreak } from './streak';
 
 /** How a task's session ends: its result and log (`C` its config), or aborted. */
 export type TaskEnd<R, C> = { kind: 'finished'; result: R; log: RunLog<C>; raw: boolean } | { kind: 'aborted' };
@@ -81,6 +83,8 @@ export interface TaskConfig {
   /** The planned end: an event at or after it finishes the task (see startTask). */
   durationMs: number;
   degPerCount: number;
+  /** A drill's twists (RunConfig.variant); the session reads only `mirror`, for the waiting view. */
+  variant?: RunConfig['variant'];
 }
 
 export interface Session {
@@ -116,6 +120,12 @@ export interface SessionOptions {
    * the log fits the wire format (src/account/wire.ts) exactly. Default false.
    */
   microClock?: boolean;
+  /**
+   * Called with the hit streak (hits since the last miss) when the session opens and whenever it
+   * changes, from the frame loop. Only a session given it does the counting: a run without it does
+   * no extra work in its frames.
+   */
+  onStreak?: (streak: number) => void;
 }
 
 /** Tracking's live percentage is refreshed this often (run time), not every frame. */
@@ -151,7 +161,24 @@ export function startSession(
 ): Session {
   const run = new Run(cfg);
   const log = new LogWriter(cfg, Math.ceil((cfg.durationMs / 1000) * 10000) + 1024, LOG_POOL);
-  return startTask(cfg, run, log, drillHud(cfg, run, deps.hud), raw, deps, onEnd, opts);
+  const hud = drillHud(cfg, run, deps.hud);
+  return startTask(cfg, run, log, opts.onStreak ? streakHud(hud, run, opts.onStreak) : hud, raw, deps, onEnd, opts);
+}
+
+/** `hud`, and after each of its writes the run's hit streak, told to `onStreak` when it changes. */
+function streakHud(hud: TaskHud, run: Run, onStreak: (streak: number) => void): TaskHud {
+  const s = createStreak();
+  return {
+    reset() {
+      hud.reset();
+      s.reset();
+      onStreak(0);
+    },
+    write(t) {
+      hud.write(t);
+      if (s.see(run.liveHits(), run.liveShots())) onStreak(s.streak);
+    },
+  };
 }
 
 /**
@@ -272,6 +299,9 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
   const pitchCounts = Math.ceil(89 / k);
   let waitX = 0;
   let waitY = 0;
+  // The drawn yaw counts: waitX turned as the run will turn it (mirrored aim), kept by sink.move so the frame does no new work.
+  const xSign = resolveVariant(cfg.variant).mirror ? -1 : 1;
+  let waitDrawX = 0;
   const waitAim: Aim = { yaw: 0, pitch: 0 };
 
   let live = true;
@@ -356,6 +386,7 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
       if (waiting) {
         // Net counts, as LogWriter stores them (int32); pitch counts held where the clamp holds the aim.
         waitX = normCounts(waitX + normCounts(dx));
+        waitDrawX = waitX * xSign;
         const y = waitY + normCounts(dy);
         waitY = y > pitchCounts ? pitchCounts : y < -pitchCounts ? -pitchCounts : y;
         return;
@@ -425,7 +456,7 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
     if (waiting) {
       waitAim.yaw = 0;
       waitAim.pitch = 0;
-      turnAim(waitAim, waitX, waitY, k);
+      turnAim(waitAim, waitDrawX, waitY, k);
       arena.render(waitAim);
     } else arena.render(run.aim);
 

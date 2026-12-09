@@ -1,6 +1,7 @@
 import { formatRating, formatScore, formatScoreFigure, ratePlaylist, ratedSteps } from '../../game/setup';
 import { CLUSTERS_CAP_MS, DRILL_IDS, type DrillId } from '../../sim';
-import { isCurrentPlaylist, isCurrentRun, type PlaylistResult, type RunSummary } from '../../store';
+import { bestKey, isCurrentPlaylist, isCurrentRun, isFunboxRun, isPlainRun, type PlaylistResult, type RunSummary } from '../../store';
+import { TWIST_NAME } from '../../daily/twists';
 import { formatCm360 } from '../settings/logic';
 import { clockLabel, runLabel, scoreParts } from '../play/result/stats';
 import { DASH } from '../components/dash';
@@ -134,15 +135,19 @@ export interface HistoryModel {
   runCount: number;
   /** Sum of each run's played time. */
   playedMs: number;
-  /** Current-rules single-drill runs per drill and length (keyOf), oldest first. */
+  /** Current-rules plain runs (isPlainRun) per drill and length (keyOf), oldest first. */
   byKey: Map<string, Series>;
   /** Current-rules playlist totals per preset hash, newest played first. */
   groups: PlaylistGroup[];
   /** Best at the time of play, per run or playlist id. */
   played: Map<string, PlayedEntry>;
+  /** Current-rules funbox runs (isFunboxRun) per drill, length and twist (bestKey with the twist), oldest first: apart from the plain series. */
+  funbox: Map<string, Series>;
+  /** A funbox run's twist's best at the time of play, as its result screen showed it; never a row's best dot. */
+  funboxPlayed: Map<string, PlayedEntry>;
   /** Single-drill runs and playlists, newest first. */
   recent: Entry[];
-  /** The newest current-rules single-drill run, if any. */
+  /** The newest current-rules plain run, if any. */
   latest: RunSummary | null;
 }
 
@@ -160,9 +165,11 @@ export function buildModel(runs: readonly RunSummary[], playlists: readonly Play
     if (Number.isFinite(ms) && ms > 0) playedMs += ms;
   }
 
+  // Every run outside a playlist is a row of its own; only plain ones (no twist, not a daily) make series and bests.
   const singles = runs.filter((r) => r.playlistId === undefined);
+  const plain = singles.filter(isPlainRun);
   const byKey = new Map<string, Series>();
-  for (const r of [...singles].sort(oldestFirst)) {
+  for (const r of [...plain].sort(oldestFirst)) {
     if (!isCurrentRun(r)) continue;
     const k = keyOf(r.drill, r.durationMs);
     let s = byKey.get(k);
@@ -207,8 +214,23 @@ export function buildModel(runs: readonly RunSummary[], playlists: readonly Play
     return -oldestFirst(x, y);
   });
 
-  const latest = [...singles].find((r) => isCurrentRun(r)) ?? null;
-  return { runCount: runs.length, playedMs, byKey, groups, played, recent, latest };
+  const funbox = new Map<string, Series>();
+  for (const r of singles.filter(isFunboxRun).sort(oldestFirst)) {
+    if (!isCurrentRun(r)) continue;
+    const k = bestKey(r.drill, r.durationMs, r.twist);
+    let s = funbox.get(k);
+    if (!s) funbox.set(k, (s = { ids: [], values: [] }));
+    s.ids.push(r.id);
+    s.values.push(r.score);
+  }
+  const funboxPlayed = new Map<string, PlayedEntry>();
+  for (const s of funbox.values()) {
+    const { previous, pb } = bestsAtTime(s.values);
+    s.ids.forEach((id, i) => funboxPlayed.set(id, { previous: previous[i], pb: pb[i] }));
+  }
+
+  const latest = plain.find((r) => isCurrentRun(r)) ?? null;
+  return { runCount: runs.length, playedMs, byKey, groups, played, funbox, funboxPlayed, recent, latest };
 }
 
 /**
@@ -289,6 +311,16 @@ export interface RowText {
   pb: boolean;
   /** Played under older rules: shown dim, never a best. */
   old: boolean;
+  /** A funbox or daily run's label (runTag), else null. */
+  tag: string | null;
+}
+
+/** A funbox or daily run's label: `daily #12 · tiny targets`, `tiny targets`, or null for a plain run. */
+export function runTag(r: RunSummary): string | null {
+  // A twist id this build does not know (stored by another version) is no tag.
+  const twist = r.twist === undefined ? null : (TWIST_NAME[r.twist] ?? null);
+  if (r.daily !== undefined) return twist === null ? `daily #${r.daily}` : `daily #${r.daily} · ${twist}`;
+  return twist;
 }
 
 const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
@@ -321,6 +353,7 @@ export function rowText(e: Entry, played: ReadonlyMap<string, PlayedEntry>, now:
       cm360: Number.isFinite(r.cm360) ? formatCm360(r.cm360) : DASH,
       pb: played.get(r.id)?.pb ?? false,
       old: !isCurrentRun(r),
+      tag: runTag(r),
     };
   }
   const p = e.result;
@@ -344,6 +377,7 @@ export function rowText(e: Entry, played: ReadonlyMap<string, PlayedEntry>, now:
     cm360: Number.isFinite(p.cm360) ? formatCm360(p.cm360) : DASH,
     pb: played.get(p.id)?.pb ?? false,
     old: !isCurrentPlaylist(p),
+    tag: null,
   };
 }
 

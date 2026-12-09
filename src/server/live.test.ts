@@ -18,6 +18,7 @@ import { POST as deletePost } from '../app/api/account/delete/route';
 import { DELETE as avatarDelete, POST as avatarPost } from '../app/api/avatar/route';
 import { DELETE as bannerDelete, POST as bannerPost } from '../app/api/banner/route';
 import { POST as runsPost } from '../app/api/runs/route';
+import { GET as dailyGet } from '../app/api/daily/route';
 import { GET as seasonsGet } from '../app/api/seasons/route';
 import { POST as ticketsPost } from '../app/api/tickets/route';
 import { AVATAR_BYTES_MAX, avatarPath, avatarRule, storageAvatarUrl, type AvatarExt } from '../account/avatarUpload';
@@ -196,6 +197,7 @@ if (env === null) {
     '/api/avatar': { POST: avatarPost, DELETE: avatarDelete },
     '/api/account/delete': { POST: deletePost },
     '/api/seasons': { GET: seasonsGet },
+    '/api/daily': { GET: dailyGet },
   };
 
   // The rig's one client keeps the session in a map: signing in as a player puts their stored session
@@ -306,6 +308,7 @@ if (env === null) {
     deps = {
       store,
       key: await ticketKey(secret),
+      daily: null,
       now: () => Date.now(),
       seed: () => crypto.getRandomValues(new Uint32Array(1))[0],
       uuid: () => crypto.randomUUID(),

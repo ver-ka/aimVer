@@ -6,7 +6,7 @@
 
 import { StorageApiError, createClient, isAuthRetryableFetchError, type Session, type SupabaseClient } from '@supabase/supabase-js';
 import type { RunSummary } from '../../store';
-import type { AccountExport, Backend, UnreadRow, BestRow, BoardRow, Doc, DocKind, Page, ProfilePage, Provider, PublicRun, RecentRow, Res, RunRow, SeasonPodium, SeriesPoint, SessionUser, SubmitError, SubmitResult, Ticket } from '../backend';
+import type { AccountExport, Backend, UnreadRow, BestRow, BoardRow, DailyDay, DailyMe, Doc, DocKind, Page, ProfilePage, Provider, PublicRun, RecentRow, Res, RunRow, SeasonPodium, SeriesPoint, SessionUser, SubmitError, SubmitResult, Ticket } from '../backend';
 import { submitResOf } from '../backend';
 import { checkAvatar, encodeAvatar, isStorageAvatar, type EncodeAvatar } from '../avatarUpload';
 import { isBadgeId } from '../badges';
@@ -18,10 +18,15 @@ import { isSeason, utcDay } from '../periods';
 import { repairSocials } from '../socials';
 import { parseRunSummary } from '../summary';
 import { parseTicket } from '../ticket';
+import type { DailyToday } from '../../daily/def';
+import { streakOf } from '../../daily/streak';
 import {
   bestRowOf,
   boardRowOf,
   cursorOf,
+  dailyDayOf,
+  dailyMeOf,
+  dailyTodayOf,
   docOf,
   errorOf,
   inList,
@@ -69,6 +74,8 @@ const DOC_COLUMNS = 'kind, id, data, changed_at, deleted, updated_at';
 const DOC_KINDS: readonly DocKind[] = ['settings', 'finder', 'preset', 'playlist'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** A daily's number as the reads take it: a whole number of at least 1 (the fake checks the same). */
+const dailyDayOk = (day: number) => Number.isSafeInteger(day) && day >= 1;
 
 const FAILED = { ok: false, error: 'failed' } as const;
 const OFFLINE = { ok: false, error: 'offline' } as const;
@@ -354,6 +361,70 @@ export class SupabaseBackend implements Backend {
       if (!Array.isArray(list)) return FAILED;
       const now = new Date();
       return ok(list.map((r) => seasonRowOf(r, this.origin)).filter(notNull).filter((r) => isSeason(r.month, now)));
+    });
+  }
+
+  /** GET /api/daily, no session: 200 through dailyTodayOf (an answer that does not read is failed), 404 null, anything else failed. */
+  daily(): Promise<Res<DailyToday | null>> {
+    return this.call([], async () => {
+      const res = await this.api('/api/daily', { method: 'GET' });
+      if (res.status === 404) return ok(null);
+      if (res.status !== 200) return FAILED;
+      const today = dailyTodayOf(await res.json().catch(() => null));
+      return today ? ok(today) : FAILED;
+    });
+  }
+
+  /** POST /api/tickets `{ daily: true, count }`, as tickets: any answer but 200, or a ticket without its day, is failed. */
+  dailyTickets(count: number): Promise<Res<Ticket[]>> {
+    return this.own([], async (s) => {
+      const res = await this.route(s, '/api/tickets', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ daily: true, count }),
+      });
+      if (res.status !== 200) return FAILED;
+      const list: unknown = ((await res.json().catch(() => null)) as { tickets?: unknown } | null)?.tickets;
+      if (!Array.isArray(list)) return FAILED;
+      const tickets = list.map(parseTicket);
+      return tickets.every((t) => t !== null && t.daily !== undefined) ? ok(tickets as Ticket[]) : FAILED;
+    });
+  }
+
+  private dailyPage(day: number, limit: number, offset: number) {
+    return this.db.rpc('daily_page', { p_day: day, p_limit: limit, p_offset: offset }).throwOnError();
+  }
+
+  dailyBoard(day: number, page: number): Promise<Res<{ rows: BoardRow[]; total: number }>> {
+    return this.call([], async () => {
+      if (!dailyDayOk(day) || !Number.isInteger(page) || page < 1) return FAILED;
+      const raw = rows((await this.dailyPage(day, PAGE_SIZE, (page - 1) * PAGE_SIZE)).data);
+      // A page past the end has no row to carry the board's size: the first row is asked for it.
+      const first = raw.length > 0 || page === 1 ? raw : rows((await this.dailyPage(day, 1, 0)).data);
+      const total = typeof first[0]?.total === 'number' ? first[0].total : 0;
+      return ok({ rows: raw.map((r) => boardRowOf(r, this.origin)).filter(notNull), total });
+    });
+  }
+
+  /** daily_me; a user id that is no UUID has no row and no streak, unasked. An answer that does not read is failed. */
+  dailyMe(day: number, userId: string): Promise<Res<DailyMe>> {
+    return this.call([], async () => {
+      if (!dailyDayOk(day)) return FAILED;
+      if (!UUID.test(userId)) return ok({ own: null, streak: streakOf([]) });
+      const { data } = await this.db.rpc('daily_me', { p_day: day, p_user: userId }).throwOnError();
+      const me = dailyMeOf(data, this.origin);
+      return me ? ok(me) : FAILED;
+    });
+  }
+
+  /** daily_days; a user id that is no UUID has no days, unasked. A row that does not read fails the answer. */
+  dailyDays(from: number, to: number, userId: string): Promise<Res<DailyDay[]>> {
+    return this.call([], async () => {
+      if (!dailyDayOk(from) || !dailyDayOk(to)) return FAILED;
+      if (!UUID.test(userId)) return ok([]);
+      const { data } = await this.db.rpc('daily_days', { p_user: userId, p_from: from, p_to: to }).throwOnError();
+      const days = rows(data).map(dailyDayOf);
+      return days.every(notNull) ? ok(days as DailyDay[]) : FAILED;
     });
   }
 

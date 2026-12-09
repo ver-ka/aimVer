@@ -17,7 +17,15 @@ test('the privacy page renders its sections', async ({ page }) => {
     'hosting',
     'your controls',
   ]);
-  await expect(view).toContainText('last updated 2026-12-06');
+  await expect(view).toContainText('last updated 2026-12-09');
+  // the daily's public data is its board rows; the streak and the calendar are private
+  await expect(view.getByRole('listitem').filter({ hasText: 'your dailies' })).toHaveText(
+    "your dailies: your best counted score on each day's daily board and your rank there.",
+  );
+  await expect(view).toContainText(
+    'your daily streak and calendar (the days you played the daily, and your longest run of them)',
+  );
+  await expect(view).not.toContainText('the days you played the daily, and your daily streak');
   // the avatar: a copy the browser makes of the provider's picture, or an upload, kept in aimVer's storage at
   // Supabase (never a link to the provider), loaded from there, and deleted with the account
   await expect(view.getByRole('listitem').filter({ hasText: 'your handle' })).toHaveText(

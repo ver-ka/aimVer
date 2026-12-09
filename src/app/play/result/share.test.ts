@@ -1,6 +1,20 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { RunStatus } from '../../../sync/hooks';
-import { canSystemShare, copyText, runShareUrl, shareLine, shareMessage, shareShown, systemShare, xIntentUrl, type ShareRun } from './share';
+import {
+  canSystemShare,
+  copyText,
+  dailyScoreText,
+  dailyShareMessage,
+  dailyShareUrl,
+  runShareUrl,
+  shareLine,
+  shareLineOf,
+  shareMessage,
+  shareShown,
+  systemShare,
+  xIntentUrl,
+  type ShareRun,
+} from './share';
 
 const UID = '11111111-1111-4111-8111-111111111111';
 const ID = '22222222-2222-4222-8222-222222222222';
@@ -69,5 +83,32 @@ describe('share', () => {
 
   it('runShareUrl: the origin and the run page', () => {
     expect(runShareUrl('http://localhost:3100', UID, ID)).toBe(URL_);
+  });
+
+  it('dailyShareMessage: number, score and rank of total; without a rank, none', () => {
+    expect(dailyShareMessage({ number: 12, drill: 'gridshot', score: 8450, rank: 3, total: 41 })).toBe('aimVer daily #12 · 8,450 · #3 of 41');
+    expect(dailyShareMessage({ number: 12, drill: 'gridshot', score: 8450, rank: null, total: null })).toBe('aimVer daily #12 · 8,450');
+    expect(dailyShareMessage({ number: 3, drill: 'flicks', score: 4.48, rank: 1, total: 2 })).toBe('aimVer daily #3 · 4.48 bits/s · #1 of 2');
+    expect(dailyShareMessage({ number: 7, drill: 'tracking', score: 81.9, rank: null, total: null })).toBe('aimVer daily #7 · 81.9%');
+    // a rank with no total reads as no rank
+    expect(dailyShareMessage({ number: 12, drill: 'precision', score: 912, rank: 2, total: null })).toBe('aimVer daily #12 · 912');
+  });
+
+  it('dailyScoreText: thousands grouped for points drills only', () => {
+    expect(dailyScoreText('gridshot', 8450)).toBe('8,450');
+    expect(dailyScoreText('clusters', 12345.4)).toBe('12,345');
+    expect(dailyScoreText('precision', 999)).toBe('999');
+    expect(dailyScoreText('flicks', 4.48)).toBe('4.48 bits/s');
+    expect(dailyScoreText('tracking', 81.9)).toBe('81.9%');
+  });
+
+  it('dailyShareUrl: the daily page of that day', () => {
+    expect(dailyShareUrl('http://localhost:3100', 12)).toBe('http://localhost:3100/daily?day=12');
+  });
+
+  it('shareLineOf: any message, a colon, a space and the link; shareLine is it over shareMessage', () => {
+    expect(shareLineOf('aimVer daily #12 · 8,450', URL_)).toBe(`aimVer daily #12 · 8,450: ${URL_}`);
+    const r: ShareRun = { drill: 'gridshot', durationMs: 30000, score: 1234, handle: null };
+    expect(shareLine(r, URL_)).toBe(shareLineOf(shareMessage(r), URL_));
   });
 });

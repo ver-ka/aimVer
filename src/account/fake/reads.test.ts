@@ -82,7 +82,12 @@ describe('fixture world', () => {
     const later = fixtureState(FIXTURE_NOW + 3 * 86_400_000 + 12_345);
     expect(later.profiles.map((p) => [p.id, p.handle, p.country])).toEqual(state.profiles.map((p) => [p.id, p.handle, p.country]));
     const strip = (r: FakeRun) => ({ ...r, summary: { ...r.summary, at: '' }, updatedAt: '' });
-    expect(later.runs.map(strip)).toEqual(state.runs.map(strip));
+    // The board runs; the daily runs (unverified, labelled with their day) follow the days, so their drill and numbers move too (fake/daily.test.ts).
+    const boardRuns = (s: FakeState) => s.runs.filter((r) => r.summary.daily === undefined);
+    expect(boardRuns(later).map(strip)).toEqual(boardRuns(state).map(strip));
+    expect(state.runs.filter((r) => r.summary.daily !== undefined).every((r) => !r.verified)).toBe(true);
+    const dailyIds = (s: FakeState) => s.runs.filter((r) => r.summary.daily !== undefined).map((r) => [r.userId, r.summary.id, r.summary.seed]);
+    expect(dailyIds(later)).toEqual(dailyIds(state));
   });
 
   it('has 120 players, UUID ids, handles and countries, no avatars, about 1600 runs and no session', () => {

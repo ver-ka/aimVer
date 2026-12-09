@@ -7,6 +7,7 @@ import { BOARDS, isBoard, rankRuns, type Board, type RankableRun, type RankedRun
 import type { BannerFile } from '../bannerUpload';
 import { finishedSeasons, seasonWindow } from '../periods';
 import type { OwnProfile } from '../profile';
+import type { DailyRow } from '../../server/store';
 
 /** The user each provider signs in as, so signing in again with a provider returns to the same player. */
 export const PROVIDER_USERS: Readonly<Record<Provider, string>> = {
@@ -49,6 +50,15 @@ export type StoredProfile = Omit<OwnProfile, 'bannerUpload' | 'bannerHidden' | '
   /** When the account's allowance counts from (the database's quota_from, ISO); absent reads as createdAt. */
   quotaFrom?: string;
 };
+
+/** A daily run's verdict (public.daily_runs): the server's row for one of the player's runs. */
+export interface FakeDaily extends DailyRow { userId: string }
+
+/**
+ * The fake's day 1 when the state names none (FakeState.dailyEpoch): a fixed past date, so the fake
+ * has a daily whatever DAILY_EPOCH is (only the real server and GET /api/daily use that).
+ */
+export const FIXTURE_DAILY_EPOCH = '2026-11-01';
 
 /** A stored custom banner (the bucket's object, which only the server writes): its content type, its bytes as base64, and when it was written (the fake's clock, ms). */
 export interface FakeBanner { type: string; data: string; at: number }
@@ -98,19 +108,20 @@ export interface FakeState {
   skewMs: number;
   /** Rows per pull page. */
   pageCap: number;
-  /** Public reads named here (`profile`, `bests`, `activity`, `recent`, `series`, `board`, `boardRank`, `seasons`) answer `failed`: for browser tests of one section failing. */
+  /** Public reads named here (`profile`, `bests`, `activity`, `recent`, `series`, `board`, `boardRank`, `seasons`, `daily`, `dailyBoard`, `dailyMe`) answer `failed`: for browser tests of one section failing. */
   failing: string[];
   /**
-   * Calls named here (`ownProfile`, `board`) do not answer while named: for browser tests of a read that hangs
+   * Calls named here (`ownProfile`, `board`, `daily`, `dailyBoard`, `dailyMe`) do not answer while named: for browser tests of a read that hangs
    * rather than fails, and (the name taken out) of one that answers late.
    */
   stalled?: string[];
-  /** Test only: when set, the board reads (`board`, `boardRank`) count themselves here as they answer. */
+  /** Test only: when set, the board reads (`board`, `boardRank`, `dailyBoard`, `dailyMe`) count themselves here as they answer. */
   reads?: Record<string, number>;
   /**
    * Test only: while set, a tickets answer is held back once the server has minted it (the mint is
    * recorded at once), and goes out when it is cleared: for browser tests of a start that waits for
-   * its board's ticket.
+   * its board's ticket. A dailyTickets call instead waits before the mint, which happens when this is
+   * cleared, by the clock then (so a held call across midnight gets the new day's tickets).
    */
   ticketsHeld?: boolean;
   /** Test only: the whole database is full (20261204000011_capacity.sql): a push that would write rows answers `capacity`. */
@@ -120,6 +131,10 @@ export interface FakeState {
    * as the keys (identityOf), unhashed; absent is none.
    */
   bannedIdentities?: string[];
+  /** The daily verdicts (the database's daily_runs); absent is none. */
+  daily?: FakeDaily[];
+  /** Test knob: the fake's daily epoch (day 1); absent is FIXTURE_DAILY_EPOCH. */
+  dailyEpoch?: string;
 }
 
 export function emptyState(): FakeState {

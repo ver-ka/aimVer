@@ -13,8 +13,9 @@ import { FIRST_SEASON, PERIODS, periodStart, utcDay } from './periods';
 import { BADGES, BETA_BEFORE, isBadgeId } from './badges';
 import { ORIGINAL_BYTES_MAX } from './bannerUpload';
 import { HOLD_OVER_TOP } from './plausibility';
-import { humanRunUnder, jpegOf, pngOf, runCfg, summaryFor, webpOf, webpXOf } from './testing';
+import { humanRun, humanRunUnder, jpegOf, pngOf, runCfg, summaryFor, underTop, webpOf, webpXOf } from './testing';
 import { MAX_LOG_BYTES, decodeLog, encodeLog } from './wire';
+import { dailyConfig, dailyFor, epochOf, utcDate, type DailyToday } from '../daily/def';
 
 /**
  * Each call of `rig()` gives two fresh players with no data (no profile, runs, docs, submissions or
@@ -676,6 +677,131 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>, s
       expect(gz).not.toBeNull();
       expect(replay(decodeLog(await gunzipCapped(gz!, MAX_LOG_BYTES))).score).toBe(mine!.row.score);
     }, 60_000);
+
+    /**
+     * Player `n` (with a handle) plays today's daily `runs` times, each honest run (humanRun of seeds
+     * 1, 2, …) on its own daily ticket, kept under the daily board's top (a run far past it is held);
+     * null when there is no daily today or every honest run is held. Answers the day and the scores.
+     */
+    const playDaily = async (r: ContractRig, runs: number): Promise<{ today: DailyToday; scores: number[] } | null> => {
+      const b = r.backend;
+      const today = data(await b.daily());
+      if (today === null) return null;
+      const tickets = data(await b.dailyTickets(runs));
+      expect(tickets).toHaveLength(runs);
+      const top = data(await b.dailyBoard(today.number, 1)).rows[0]?.score ?? null;
+      const cfg = dailyConfig(today, runCfg(today.drill, today.durationMs, today.seed).degPerCount);
+      const scores: number[] = [];
+      // A ticket's run cannot be submitted before it could have been played.
+      await r.elapse(today.durationMs);
+      for (let i = 0; i < runs; i++) {
+        const run = humanRun(cfg, i + 1);
+        if (!underTop(run.result.score, top)) return null;
+        expect(tickets[i]).toMatchObject({ daily: today.number, seed: today.seed, drill: today.drill, durationMs: today.durationMs });
+        const summary = summaryFor(run, { daily: today.number, twist: today.twist });
+        const res = data(await b.submit(summary, tickets[i], await gzip(encodeLog(run.log)!)));
+        expect(res).toMatchObject({ status: 'verified', reason: null, logStored: false });
+        scores.push(run.result.score);
+        // One submission per 2 seconds.
+        await r.elapse(2_100);
+      }
+      return { today, scores };
+    };
+
+    check('daily answers today\'s def, or null before day 1', async (ctx) => {
+      const r = await rig();
+      const b = r.backend;
+      // Public: no session needed. A fresh rig's clock is the real one; the dates either side of the
+      // call allow for crossing UTC midnight during it.
+      const before = utcDate(Date.now());
+      const today = data(await b.daily());
+      const after = utcDate(Date.now());
+      if (today === null) return ctx.skip('no daily yet (before day 1)');
+      expect([before, after]).toContain(today.date);
+      const epoch = epochOf(today);
+      expect(epoch).not.toBeNull();
+      expect(dailyFor(today.date, epoch!)).toEqual({ number: today.number, date: today.date, drill: today.drill, durationMs: today.durationMs, twist: today.twist });
+      expect(Number.isInteger(today.seed) && today.seed >= 0 && today.seed < 2 ** 32).toBe(true);
+      // The same day's daily, asked again, is the same (unless the day has turned since).
+      const again = data(await b.daily());
+      if (again?.date === today.date) expect(again).toEqual(today);
+      else expect(again?.date).toBe(utcDate(Date.now()));
+    });
+
+    check('dailyTickets need a handle', async () => {
+      const r = await rig();
+      const b = r.backend;
+      expect(await b.dailyTickets(1)).toEqual({ ok: false, error: 'failed' });
+      await r.signInAs(1);
+      expect(await b.dailyTickets(1)).toEqual({ ok: false, error: 'failed' });
+    });
+
+    check('dailyBoard rows are best-per-player, ranked from 1', async (ctx) => {
+      const r = await rig();
+      const b = r.backend;
+      await ready(r, 1);
+      const me = (await b.session())!.id;
+      const played = await playDaily(r, 2);
+      if (played === null) return ctx.skip('no daily today, or every honest run is held by the board\'s top');
+      await r.signOut();
+      const { rows, total } = data(await b.dailyBoard(played.today.number, 1));
+      expect(rows.map((x) => x.rank)).toEqual(rows.map((_, i) => i + 1));
+      expect(total).toBeGreaterThanOrEqual(rows.length);
+      expect(new Set(rows.map((x) => x.userId)).size).toBe(rows.length);
+      const mine = data(await b.dailyMe(played.today.number, me)).own;
+      expect(mine?.row).toMatchObject({ userId: me, score: Math.max(...played.scores), hasLog: false });
+      expect(mine?.total).toBe(total);
+      expect(data(await b.dailyBoard(played.today.number, Math.ceil(mine!.row.rank / PAGE_SIZE))).rows).toContainEqual(mine!.row);
+      // No drill board shows a daily run.
+      const board = { drill: played.today.drill, durationMs: played.today.durationMs };
+      expect(data(await b.boardRank(board, null, me))).toBeNull();
+    }, 180_000);
+
+    check('dailyMe gives the own row, or null, and a streak', async (ctx) => {
+      const r = await rig();
+      const b = r.backend;
+      await ready(r, 2);
+      const other = (await b.session())!.id;
+      await ready(r, 1);
+      const me = (await b.session())!.id;
+      const played = await playDaily(r, 1);
+      if (played === null) return ctx.skip('no daily today, or every honest run is held by the board\'s top');
+      const day = played.today.number;
+      const mine = data(await b.dailyMe(day, me));
+      expect(mine.own?.row).toMatchObject({ userId: me, score: played.scores[0] });
+      expect(mine.streak).toEqual({ best: 1, lastDay: day, lastRun: 1 });
+      expect(data(await b.dailyMe(day + 1, me))).toEqual({ own: null, streak: { best: 1, lastDay: day, lastRun: 1 } });
+      expect(data(await b.dailyMe(day, other))).toEqual({ own: null, streak: { best: 0, lastDay: null, lastRun: 0 } });
+      // the streak is the caller's alone: another player, or anyone signed out, sees the row but no streak
+      const none = { best: 0, lastDay: null, lastRun: 0 };
+      await r.signInAs(2);
+      expect(data(await b.dailyMe(day, me))).toEqual({ own: mine.own, streak: none });
+      await r.signOut();
+      expect(data(await b.dailyMe(day, me))).toEqual({ own: mine.own, streak: none });
+    }, 120_000);
+
+    check('dailyDays gives the signed-in player their own days played with their ranks, and nothing of another', async (ctx) => {
+      const r = await rig();
+      const b = r.backend;
+      await ready(r, 2);
+      const other = (await b.session())!.id;
+      await ready(r, 1);
+      const me = (await b.session())!.id;
+      const played = await playDaily(r, 1);
+      if (played === null) return ctx.skip('no daily today, or every honest run is held by the board\'s top');
+      const day = played.today.number;
+      const rank = data(await b.dailyMe(day, me)).own!;
+      expect(data(await b.dailyDays(Math.max(1, day - 41), day, me))).toEqual([{ day, rank: rank.row.rank, total: rank.total }]);
+      expect(data(await b.dailyDays(day + 1, day + 41, me))).toEqual([]);
+      expect(data(await b.dailyDays(Math.max(1, day - 41), day, other))).toEqual([]);
+      expect(await b.dailyDays(0, day, me)).toEqual({ ok: false, error: 'failed' });
+      // signed in as another player, or signed out: none of mine
+      await r.signInAs(2);
+      expect(data(await b.dailyDays(Math.max(1, day - 41), day, me))).toEqual([]);
+      await r.signOut();
+      const out = await b.dailyDays(Math.max(1, day - 41), day, me);
+      expect(out.ok ? out.data : []).toEqual([]);
+    }, 120_000);
 
     check('delete removes the account', async () => {
       const r = await rig();

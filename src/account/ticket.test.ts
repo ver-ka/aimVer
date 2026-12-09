@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Ticket } from './backend';
-import { signTicket, ticketKey, ticketMessage, ticketTiming, verifyTicket } from './ticket';
+import { parseTicket, signTicket, ticketKey, ticketMessage, ticketTiming, verifyTicket } from './ticket';
 
 const UNSIGNED: Omit<Ticket, 'sig'> = {
   id: '8c1f2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b',
@@ -80,6 +80,67 @@ describe('tickets', () => {
       expect([bad, await verifyTicket(key, bad)]).toEqual([bad, null]);
     }
     for (const bad of [null, 1, 'ticket', [t]]) expect(await verifyTicket(key, bad)).toBeNull();
+  });
+
+  it('a v1 ticket signs as before (guard)', async () => {
+    // Signed under key 'secret' before daily tickets existed: these bytes must keep verifying.
+    const v1: Ticket = { ...UNSIGNED, sig: 'vr96aB__HQOYGiX-1aSQUm0rPzZYkOkEEMx_r2BhbpI' };
+    const key = await ticketKey('secret');
+    expect(await verifyTicket(key, v1)).toEqual(v1);
+    expect(await signTicket(key, UNSIGNED)).toEqual(v1);
+    expect('daily' in (await signTicket(key, UNSIGNED))).toBe(false);
+    expect(ticketMessage(UNSIGNED)).not.toContain('v2');
+  });
+
+  it('a daily ticket signs the v2 message', () => {
+    expect(ticketMessage({ ...UNSIGNED, daily: 9 })).toBe(
+      'v2.8c1f2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b.00000000-0000-4000-8000-000000000001.gridshot.30000.4000000000.1780000000000.9',
+    );
+  });
+
+  it('a daily ticket round-trips', async () => {
+    const key = await ticketKey('secret');
+    const t = await signTicket(key, { ...UNSIGNED, daily: 9 });
+    expect(t).toEqual({ ...UNSIGNED, daily: 9, sig: t.sig });
+    expect(await verifyTicket(key, t)).toEqual(t);
+    expect(await verifyTicket(key, JSON.parse(JSON.stringify(t)))).toEqual(t);
+    expect(parseTicket(t)).toEqual(t);
+  });
+
+  it('the day is signed: changing it, deleting it or adding one fails', async () => {
+    const key = await ticketKey('secret');
+    const t = await signTicket(key, { ...UNSIGNED, daily: 9 });
+    expect(await verifyTicket(key, { ...t, daily: 10 })).toBeNull();
+    expect(await verifyTicket(key, { ...t, daily: 8 })).toBeNull();
+    const stripped: Partial<Ticket> = { ...t };
+    delete stripped.daily;
+    expect(await verifyTicket(key, stripped)).toBeNull();
+    // A board ticket presented as a daily.
+    const board = await signTicket(key, UNSIGNED);
+    expect(await verifyTicket(key, { ...board, daily: 9 })).toBeNull();
+    expect(await verifyTicket(key, { ...board, daily: 1 })).toBeNull();
+    // Each other field of a daily ticket is signed too.
+    for (const change of [{ seed: 1 }, { drill: 'flicks' }, { durationMs: 15000 }, { iat: t.iat + 1 }]) {
+      expect([change, await verifyTicket(key, { ...t, ...change })]).toEqual([change, null]);
+    }
+  });
+
+  it('signTicket refuses a bad daily: a ticket no server would verify is never minted', async () => {
+    const key = await ticketKey('secret');
+    for (const daily of [0, 1.5, -1, NaN, Infinity, 2 ** 53, '3', null]) {
+      await expect(signTicket(key, { ...UNSIGNED, daily } as Omit<Ticket, 'sig'>)).rejects.toThrow(/daily/);
+    }
+    expect((await signTicket(key, { ...UNSIGNED, daily: 1 })).daily).toBe(1);
+  });
+
+  it('parseTicket refuses a bad daily', async () => {
+    const t = { ...UNSIGNED, sig: 'vr96aB__HQOYGiX-1aSQUm0rPzZYkOkEEMx_r2BhbpI' };
+    for (const daily of [0, 1.5, '3', -1, -0, NaN, Infinity, 2 ** 53, null, true, [3]]) {
+      expect([daily, parseTicket({ ...t, daily })]).toEqual([daily, null]);
+    }
+    expect(parseTicket({ ...t, daily: 1 })).toEqual({ ...t, daily: 1 });
+    expect(parseTicket({ ...t, daily: undefined })).toEqual(t);
+    expect('daily' in parseTicket({ ...t, daily: undefined })!).toBe(false);
   });
 
   it('timing for a 15000 ms run: not before iat + run - 2 s, not after iat + 2 h', () => {

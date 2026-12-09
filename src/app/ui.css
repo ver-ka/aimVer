@@ -114,14 +114,24 @@ body > main.page { flex: 1 0 auto; width: 100%; }
 .mode .n { font-size: 24px; color: var(--card-n); }
 .mode .u { color: var(--card-dim); font-size: 12px; }
 .mode .go { margin-top: 16px; }
-/* the tools: the finder, custom and convert cards, three to the row, their figures side by side */
-.tools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+/* the tools: the finder, custom, funbox and convert cards, two to the row, their figures side by side */
+.tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .tool { display: flex; flex-direction: column; }
 .tool .go { align-self: flex-start; margin-top: auto; }
 .tool-stats { display: flex; flex-wrap: wrap; gap: 8px 40px; margin: 0 0 16px; }
 .tool-stat { display: grid; align-content: start; }
 .tool-fig { display: flex; align-items: baseline; gap: 10px; }
 .tool-state { color: var(--fg); font-size: 13px; white-space: nowrap; }
+/* Home's daily card: one wide card in the day's drill colour and still; its name and tags, its figures, then play and its board. */
+.dc { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 16px 56px; padding: 22px 24px; }
+.dc .head { display: grid; justify-content: start; gap: 10px; margin: 0; }
+.dc h3 { font-size: 20px; font-variant-numeric: tabular-nums; }
+.dc-stats { display: flex; align-items: flex-end; gap: 12px 40px; }
+.dc-stat { display: grid; gap: 2px; }
+.dc-stat .n { font-size: 24px; line-height: 1.2; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dc-stat .n.rank { font-size: 24px; color: var(--hi); }
+.dc-acts { display: flex; align-items: center; gap: 10px; }
+.dc .go { margin: 0; }
 /* Home's "this week", signed in only: a card in the profile head's manner, its numbers then the best placements past a rule. */
 .wk { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px 40px; margin: 0 0 16px; padding: 20px 24px; background: var(--bg2); border-radius: 10px; }
 .wk-h { align-self: center; margin: 0; min-width: 72px; font-size: 16px; font-weight: 500; color: var(--hi); }
@@ -541,6 +551,9 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
   .hs-pbcell { grid-area: pb; }
   .hs-detail { gap: 32px; padding: 20px 8px 32px; }
 }
+
+/* an opened funbox or daily run's head: what it was played as, close above its numbers */
+.hs-detail-head { margin: 0 0 -24px; color: var(--fg); font-size: 14px; }
 
 /* Sens finder: the dashboard and result pages (under the navbar), and the pause over the arena. */
 .fd { max-width: 1000px; }
@@ -1193,6 +1206,56 @@ td.lb-date { color: var(--fg); }
 .ss-n { font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; }
 .ss-place { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg); text-decoration: none; }
 .ss-place:hover, .ss-place:focus-visible { color: var(--blue); }
+/*
+ * The daily (/daily): the day's name and tags over a rule, the day pager and play beside them; then its
+ * board, and beside it the streak and a month calendar of the dailies. Desktop only (the owner's ruling).
+ */
+.dl { padding-top: 28px; padding-bottom: 64px; }
+.dl:has(> .lb-lost) { display: grid; align-content: center; }
+.dl-in { display: grid; gap: 24px; }
+.dl-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 24px; padding: 0 0 20px; border-bottom: 1px solid var(--line); }
+.dl-titles { display: grid; gap: 10px; min-width: 0; }
+.dl-title { margin: 0; font-size: 28px; line-height: 1.2; font-weight: 500; color: var(--c, var(--hi)); font-variant-numeric: tabular-nums; }
+.dl-tags, .dc-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.dl-tags li, .dc-tags li { padding: 3px 9px; border-radius: 5px; background: color-mix(in srgb, var(--c) 14%, var(--bg2)); color: var(--hi); font-size: 12px; line-height: 1.4; white-space: nowrap; }
+.dl-acts { display: flex; align-items: center; gap: 24px; }
+.dl-pager { display: grid; grid-template-columns: 28px 8ch 28px; align-items: center; gap: 6px; font-size: 14px; }
+.dl-date { color: var(--hi); text-align: center; white-space: nowrap; }
+.dl-next[data-tip]::after { left: auto; right: 0; transform: none; }
+.dl-body { display: grid; grid-template-columns: minmax(0, 1fr) 304px; align-items: start; gap: 28px; }
+.dl-board { display: grid; min-width: 0; }
+.dl-side { position: sticky; top: 16px; display: grid; gap: 14px; }
+.dl-card { padding: 18px 20px; background: var(--bg2); border-radius: 10px; }
+.dl-streak { display: flex; gap: 40px; }
+.dl-stat { display: grid; gap: 4px; }
+.dl-stat b { font-size: 26px; line-height: 1.1; font-weight: 500; color: var(--hi); font-variant-numeric: tabular-nums; }
+.dl-stat span { color: var(--dim); font-size: 13px; white-space: nowrap; }
+.dl-prompt, .dc-prompt { color: var(--blue); font-size: 14px; text-decoration: none; }
+.dl-prompt:hover, .dl-prompt:focus-visible, .dc-prompt:hover, .dc-prompt:focus-visible { text-decoration: underline; }
+.dl-cal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -4px 0 12px; }
+.dl-cal-h { margin: 0; font-size: 15px; font-weight: 500; color: var(--hi); }
+.dl-cal-nav { display: flex; gap: 2px; }
+.dl-cal-next[data-tip]::after { left: auto; right: 0; transform: none; }
+.dl-grid { display: grid; gap: 4px; }
+.dl-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.dl-wd > span { padding: 0 0 2px; color: var(--dim); font-size: 11px; text-align: center; }
+/* a day: its daily's number, and under it the player's rank there (a dot when off the board) */
+.dl-cell { display: grid; grid-template-rows: 1fr 13px; justify-items: center; align-items: end; height: 46px; padding: 0 0 6px; border-radius: 6px; font-size: 13px; line-height: 1; font-variant-numeric: tabular-nums; text-decoration: none; }
+.dl-none { background: color-mix(in srgb, var(--bg) 40%, var(--bg2)); }
+.dl-day { color: var(--fg); background: var(--bg); }
+.dl-day:hover { color: var(--hi); box-shadow: inset 0 0 0 1px var(--edge); }
+.dl-day:focus-visible { outline: 1px solid var(--blue); outline-offset: 1px; }
+.dl-mark { font-size: 11px; color: var(--hi); }
+.dl-played { background: color-mix(in srgb, var(--blue) 16%, var(--bg)); }
+.dl-dot { display: block; width: 5px; height: 5px; margin-top: 3px; border-radius: 50%; background: var(--fg); }
+.dl-today { box-shadow: inset 0 0 0 1px var(--blue); }
+.dl-day.on { color: var(--hi); font-weight: 600; box-shadow: inset 0 0 0 2px var(--hi); }
+.dl-day.rk-1 .dl-mark { color: var(--yellow); }
+.dl-day.rk-2 .dl-mark { color: var(--silver); }
+.dl-day.rk-3 .dl-mark { color: var(--orange); }
+[data-mode='light'] .dl-day.rk-1 .dl-mark { color: color-mix(in srgb, var(--yellow) 70%, var(--hi)); }
+[data-mode='light'] .dl-day.rk-2 .dl-mark { color: color-mix(in srgb, var(--silver) 80%, var(--hi)); }
+[data-mode='light'] .dl-day.rk-3 .dl-mark { color: color-mix(in srgb, var(--orange) 70%, var(--hi)); }
 
 @media (max-width: 820px) {
   .lb { gap: 12px; padding-top: 12px; }
@@ -1309,4 +1372,57 @@ td.lb-date { color: var(--fg); }
 /* The start cue under the HUD's numbers where the view is too narrow to keep it beside them (390 px). */
 @media (max-width: 520px) {
   .start-cue-box { transform: translateY(44px); }
+}
+
+/*
+ * Funbox. The flashlight: a mask over the arena on a flashlight run only (Stage), lit around the
+ * crosshair. --flash-k is the lit radius over half the view's height (the stage is the viewport, as the
+ * canvas is), so it covers the same angle whatever the fov; --flash-edge its outer edge over that
+ * (FLASHLIGHT_EDGE, set by Stage); --flash-c is the combo flashlight's scale,
+ * written as the streak changes and eased here. Its black is fixed, like the arena's inks.
+ */
+@property --flash-c { syntax: '<number>'; inherits: false; initial-value: 1; }
+.flashlight {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 50%, transparent calc(50vh * var(--flash-k) * var(--flash-c)), rgb(0 0 0 / 0.94) calc(50vh * var(--flash-k) * var(--flash-c) * var(--flash-edge)));
+  transition: --flash-c 160ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) { .flashlight { transition: none; } }
+
+/* The picker: drill and length on one bar, then the twists as rows (name, what it does, the best with it), then play. */
+.fb { max-width: 880px; }
+/* the controls hold their place, unseen, until the remembered pick is read (no flash of the defaults) */
+.fb-pickarea:not([data-ready]) { visibility: hidden; }
+.fb-head { margin: 6px 0 22px; }
+.fb-title { margin: 0 0 4px; font-size: 28px; font-weight: 500; color: var(--hi); }
+.fb-sub { margin: 0; color: var(--dim); font-size: 14px; }
+.fb-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin: 0 0 18px; }
+.fb-fixed { padding: 7px 14px; color: var(--fg); background: var(--bg2); border-radius: 8px; white-space: nowrap; }
+.fb-list { display: grid; gap: 4px; }
+.fb-row { display: grid; grid-template-columns: 14px minmax(150px, 0.9fr) minmax(0, 1.6fr) minmax(92px, auto); align-items: center; gap: 16px; width: 100%; padding: 13px 16px; font: inherit; font-size: 15px; text-align: left; color: var(--fg); background: var(--bg2); border: 0; border-radius: 8px; box-shadow: inset 0 0 0 1px transparent; cursor: pointer; }
+.fb-row:hover { background: var(--bg3); }
+.fb-row[aria-pressed='true'] { background: var(--bg3); box-shadow: inset 0 0 0 1px var(--blue); }
+.fb-mark { width: 10px; height: 10px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--edge); }
+.fb-row[aria-pressed='true'] .fb-mark { background: var(--blue); box-shadow: none; }
+.fb-name { color: var(--hi); font-weight: 500; }
+.fb-row[aria-pressed='true'] .fb-name { color: var(--blue); }
+.fb-note { color: var(--dim); font-size: 14px; }
+.fb-best { justify-self: end; color: var(--hi); font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fb-best-k { color: var(--dim); }
+.fb-go { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 22px; }
+.fb-pick { color: var(--dim); font-size: 14px; }
+/* the home card's last pick: a line of text where the other cards have a number */
+.tool-pick { color: var(--card-n); font-size: 16px; line-height: 1.35; }
+/* history: a funbox or daily run's tag sits under its length, wrapping word by word, never cut short */
+.hs-len { min-width: 0; }
+.hs-tag { display: block; white-space: normal; overflow-wrap: anywhere; font-size: 12px; line-height: 1.35; color: var(--dim); }
+
+@media (max-width: 820px) {
+  .fb-row { grid-template-columns: 14px minmax(0, 1fr) auto; grid-template-areas: 'mark name best' '. note note'; gap: 3px 12px; padding: 12px 14px; }
+  .fb-mark { grid-area: mark; }
+  .fb-name { grid-area: name; }
+  .fb-note { grid-area: note; font-size: 13px; }
+  .fb-best { grid-area: best; }
 }

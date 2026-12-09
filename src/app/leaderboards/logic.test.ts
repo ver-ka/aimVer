@@ -3,7 +3,19 @@ import type { BoardRow } from '../../account/backend';
 import { BOARDS, parseBoard } from '../../account/boards';
 import { CLUSTERS_CAP_MS } from '../../sim';
 import { labelCaseOk } from '../copy';
-import { ERROR_TEXT, PERIOD_NAME, accCell, boardHref, boardName, pageCount, ownTop, pageOf, pinned, prerenderedBoards, seasonName } from './logic';
+import { ERROR_TEXT, PERIOD_NAME, accCell, boardHref, boardName, boardRunMatches, pageCount, ownTop, pageOf, pinned, prerenderedBoards, seasonName } from './logic';
+
+describe('boardRunMatches', () => {
+  it('a run of the board\'s drill and length; any clusters run for clusters; never a daily or funbox run', () => {
+    expect(boardRunMatches(grid30, { drill: 'gridshot', durationMs: 30000 })).toBe(true);
+    expect(boardRunMatches(grid30, { drill: 'gridshot', durationMs: 60000 })).toBe(false);
+    expect(boardRunMatches(grid30, { drill: 'tracking', durationMs: 30000 })).toBe(false);
+    expect(boardRunMatches({ drill: 'clusters', durationMs: 1 }, { drill: 'clusters', durationMs: 2 })).toBe(true);
+    // a daily run of the same drill and length goes on the daily's board, a funbox run on none
+    expect(boardRunMatches(grid30, { drill: 'gridshot', durationMs: 30000, daily: 3 })).toBe(false);
+    expect(boardRunMatches(grid30, { drill: 'gridshot', durationMs: 30000, twist: 'mirror' } as never)).toBe(false);
+  });
+});
 
 const grid30 = { drill: 'gridshot', durationMs: 30000 } as const;
 

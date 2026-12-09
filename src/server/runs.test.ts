@@ -102,7 +102,7 @@ beforeEach(async () => {
     () => state,
     (s) => void (state = s),
   );
-  deps = { store, key: await ticketKey('test'), now: () => Date.now(), seed: () => 0, uuid: () => crypto.randomUUID() };
+  deps = { store, key: await ticketKey('test'), daily: null, now: () => Date.now(), seed: () => 0, uuid: () => crypto.randomUUID() };
 });
 
 afterEach(() => {
@@ -121,6 +121,17 @@ describe('handleSubmit', () => {
     expect(state.submissions).toEqual([
       { ticketId: s.ticket.id, userId: ME, runId: s.summary.id, at: NOW + 15000, claimedAt: NOW + 15000, outcome: { status: 'verified', reason: null, rank: 1, total: 1, logStored: true, newBest: true }, detail: null },
     ]);
+  });
+
+  it('a board submit never touches the daily: no daily write or read', async () => {
+    const daily = vi.fn(async () => {
+      throw new Error('a board run reached the daily');
+    });
+    Object.assign(store, { writeDaily: daily, dailyTop: daily, dailyBest: daily, dailyVerdict: daily, dailyRankOf: daily });
+    expect(await submit(await played())).toMatchObject({ status: 200, body: { status: 'verified' } });
+    expect(await submit(await played(perfectRun(runCfg('gridshot', 15000, 50), 50)))).toMatchObject({ status: 200, body: { status: 'held' } });
+    expect(daily).not.toHaveBeenCalled();
+    expect(state.daily).toBeUndefined();
   });
 
   it('a lower second run is verified without a stored log', async () => {

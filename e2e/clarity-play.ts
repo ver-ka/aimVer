@@ -10,6 +10,7 @@ import { CLICK_TO_START, firstShotWhenWaiting, firstStepHits, pastLockGuard, pla
 import { K, microEvs, scriptFor } from './scripts';
 import { PLAYERS, URL as FINDER_URL, cut, drive, savedFinder, scriptSession, seedBefore, withSettings } from './finder-script';
 import { DEFAULT_SETTINGS } from '../src/store';
+import { dailyWorld, newDailyUp, playRankedDaily, playUnrankedDaily } from './daily';
 
 // The screens of the result, share and run pages for the clarity pass (contrast sweep and owner sheet).
 // Each `ready` opens its screen from wherever the sheet's loop left the page.
@@ -303,4 +304,74 @@ export async function readyCheck(page: Page): Promise<void> {
 export async function readyConvert(page: Page): Promise<void> {
   await page.goto('/convert?game=valorant&sens=0.4&dpi=800');
   await expect(page.getByTestId('convert-cm360-provisional')).toBeVisible();
+}
+
+/** The daily's overlay once a start held past midnight found its day over: `a new daily is up`. */
+export async function readyDailyNew(page: Page): Promise<void> {
+  await newDailyUp(page);
+}
+
+/** A ranked daily's result, verified (#1), its share menu open. */
+export async function readyDailyResult(page: Page): Promise<void> {
+  await playRankedDaily(page);
+  await expect(page.getByTestId('result-graph').locator('svg.rv-svg')).toBeVisible();
+  await page.getByTestId('result-share').click();
+  await expect(page.getByTestId('share-menu')).toBeVisible();
+}
+
+/** A signed-out daily's result: unranked by design, no board line, share offered. */
+export async function readyDailyUnranked(page: Page): Promise<void> {
+  await playUnrankedDaily(page);
+  await expect(page.getByTestId('result-graph').locator('svg.rv-svg')).toBeVisible();
+}
+
+/**
+ * Opens `path` over the daily's world (today's board filled, demo on a streak of 4) at the fixture's
+ * now, signed in as demo unless `out`; set again once the fake is up, as openInWorld.
+ */
+async function openDaily(page: Page, path: string, out = false): Promise<void> {
+  const state = out ? dailyWorld() : asPlayer(dailyWorld(), 'demo');
+  await page.clock.setFixedTime(FIXTURE_NOW);
+  await fakeBackend(page, state);
+  await page.goto(path);
+  await page.waitForFunction(() => window.__aimverFake !== undefined);
+  await page.evaluate((s) => window.__aimverFake!.set(s), state);
+  await page.reload();
+}
+
+/** Today's daily page, signed in as demo: the board, the own row, the streak and the calendar marked. */
+export async function readyDaily(page: Page): Promise<void> {
+  await openDaily(page, '/daily');
+  await expect(page.getByTestId('lb-row')).toHaveCount(31);
+  await expect(page.getByTestId('dl-streak-now')).toHaveText('4');
+  await expect(page.getByTestId('dl-mark')).toHaveCount(4);
+}
+
+/** A past daily's page (november's), signed in as demo: its board, the calendar on its month. */
+export async function readyDailyPast(page: Page): Promise<void> {
+  await openDaily(page, '/daily?day=28');
+  await expect(page.getByTestId('lb-row').first()).toBeVisible();
+  await expect(page.getByTestId('dl-month')).toHaveText('nov 2026');
+}
+
+/** Today's daily page signed out: the board, the prompt in place of the streak. */
+export async function readyDailyOut(page: Page): Promise<void> {
+  await openDaily(page, '/daily', true);
+  await expect(page.getByTestId('lb-row')).toHaveCount(31);
+  await expect(page.getByTestId('dl-prompt')).toBeVisible();
+}
+
+/** A daily that does not exist (`?day=0`). */
+export async function readyDailyLost(page: Page): Promise<void> {
+  await openDaily(page, '/daily?day=0');
+  await expect(page.getByTestId('dl-lost')).toBeVisible();
+}
+
+/** Home with the daily card, signed in as demo (best, rank and streak), or signed out (the prompt). */
+export async function readyHomeDaily(page: Page, out = false): Promise<void> {
+  await openDaily(page, '/', out);
+  await expect(page.getByTestId('daily-card-title')).toHaveText(/^daily #\d+$/);
+  if (out) await expect(page.getByTestId('daily-card-prompt')).toBeVisible();
+  else await expect(page.getByTestId('daily-card-rank')).toBeVisible();
+  await expect(page.getByTestId('drill-card')).toHaveCount(5);
 }

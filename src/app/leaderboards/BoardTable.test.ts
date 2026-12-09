@@ -67,3 +67,17 @@ describe('the board table', () => {
     }
   });
 });
+
+describe('the board table, given its own links', () => {
+  it('pages by pageHref, and with runLinks false no score opens a run page', () => {
+    links.length = 0;
+    const many = Array.from({ length: 100 }, (_, i) => row(i + 1));
+    const rows: RowsRead = { key: 'k', board: { drill: 'gridshot', durationMs: 30000 }, period: 'today', page: 2, res: { ok: true, data: { rows: many, total: 250 } } };
+    const html = renderToStaticMarkup(
+      createElement(BoardTable, { rows, rowsKey: 'k', own: null, ownId: null, onRetry: () => {}, onRetryOwn: () => {}, pageHref: (n: number) => `/daily?day=4&page=${n}`, runLinks: false }),
+    );
+    expect(links.some((l) => l.href.startsWith('/run/'))).toBe(false);
+    expect(html).toContain('href="/daily?day=4&amp;page=1"');
+    expect(html).toContain('href="/daily?day=4&amp;page=3"');
+  });
+});

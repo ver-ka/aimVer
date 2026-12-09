@@ -96,8 +96,11 @@ export interface ResultNumbersProps {
   board?: RunStatus | null;
   /** The best line; false where the best is not the viewer's to compare (another player's run). Default true. */
   showBest?: boolean;
-  /** The run and its page's URL on a verified run: the share menu after the board's rank, or alone with no board line. Absent or null: none. */
-  share?: { run: ShareRun; url: string } | null;
+  /**
+   * The run and its page's URL on a verified run: the share menu after the board's rank, or alone with
+   * no board line. `message` replaces the run's own (a daily's line). Absent or null: none.
+   */
+  share?: { run: ShareRun; url: string; message?: string } | null;
   /** The S key opens the share menu (the play result). */
   shareKey?: boolean;
 }
@@ -128,12 +131,12 @@ export function ResultNumbers(props: ResultNumbersProps) {
           <b data-testid="result-board" className={podium(props.board)}>
             {boardText(props.board)}
           </b>
-          {props.share && <ShareMenu run={props.share.run} url={props.share.url} openKey={props.shareKey} />}
+          {props.share && <ShareMenu run={props.share.run} url={props.share.url} message={props.share.message} openKey={props.shareKey} />}
         </div>
       )}
       {props.share && !props.board && (
         <div className="rv-best">
-          <ShareMenu run={props.share.run} url={props.share.url} openKey={props.shareKey} />
+          <ShareMenu run={props.share.run} url={props.share.url} message={props.share.message} openKey={props.shareKey} />
         </div>
       )}
     </div>

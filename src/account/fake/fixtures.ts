@@ -5,9 +5,10 @@ import { CLUSTERS_CAP_MS, RULES_VERSION, clustersScore, mulberry32, type DrillId
 import type { RunSummary } from '../../store';
 import { BOARDS, type Board } from '../boards';
 import { periodStart } from '../periods';
+import { dailyDate, dailyFor, dailyNumber, utcDate } from '../../daily/def';
 import { awardAll } from './badges';
-import type { FakeRun, FakeState } from './state';
-import { emptyState } from './state';
+import type { FakeDaily, FakeRun, FakeState } from './state';
+import { FIXTURE_DAILY_EPOCH, emptyState } from './state';
 
 export const FIXTURE_NOW = Date.parse('2026-12-04T12:00:00.000Z');
 
@@ -32,6 +33,20 @@ const BANNED = 2;
 /** A generated player who grinds gridshot 30 s: GRIND_RUNS more runs, each below their best there and played with it. */
 const GRINDER = 3;
 const GRIND_RUNS = 120;
+/**
+ * The daily's players, by index among the generated ones (none of the named players, nor the held,
+ * hidden or banned owners or the grinder above): one on a 4-day streak ending yesterday, one with a held verdict, one
+ * with a hidden daily run, one with two runs on a day, one who plays every day, then players who play
+ * some days.
+ */
+const DAILY_STREAK = 10;
+const DAILY_HELD = 11;
+const DAILY_HIDDEN = 12;
+const DAILY_TWICE = 13;
+const DAILY_EVERY = 14;
+const DAILY_PLAYERS = 12;
+/** The days before today the fixtures have dailies on. */
+const DAILY_DAYS = 10;
 
 /** When a run was played, as drawn: placed against `now` only at the end. */
 type When = { kind: 'today' | 'week' | 'old' | 'now'; v: number };
@@ -181,6 +196,62 @@ function atOf(w: When, now: number): number {
 }
 
 /**
+ * The daily runs over the DAILY_DAYS days before `now`'s (FIXTURE_DAILY_EPOCH numbering; days before day
+ * 1 are left out), as the server stores them: each an unverified runs row labelled with its day and
+ * twist, on that day's drill and length, and its verdict. Who plays which day, and each run's id and
+ * seed, do not depend on `now`; the drill, numbers and dates do. No log (the server keeps none).
+ */
+function dailyRuns(players: readonly Player[], now: number): { runs: FakeRun[]; daily: FakeDaily[] } {
+  const today = dailyNumber(utcDate(now), FIXTURE_DAILY_EPOCH);
+  const runs: FakeRun[] = [];
+  const daily: FakeDaily[] = [];
+  for (let g = DAILY_STREAK; g < DAILY_STREAK + DAILY_PLAYERS; g++) {
+    const p = players[NAMED.length + g];
+    for (let back = 1; back <= DAILY_DAYS; back++) {
+      // One generator per player and day, so who plays, and the ids and seeds, never move with `now`.
+      const rand = mulberry32(1000 * g + back);
+      const drawn = rand() < 0.5;
+      const held = g === DAILY_HELD && back === 2;
+      const hidden = g === DAILY_HIDDEN && back === 3;
+      const twice = g === DAILY_TWICE && back === 1;
+      const plays = g === DAILY_STREAK ? back <= 4 : g === DAILY_EVERY || held || hidden || twice || drawn;
+      const day = today - back;
+      const date = dailyDate(day, FIXTURE_DAILY_EPOCH);
+      const def = date === null ? null : dailyFor(date, FIXTURE_DAILY_EPOCH);
+      for (let i = 0; i < (twice ? 2 : 1); i++) {
+        const id = uuidOf(rand);
+        const seed = Math.floor(rand() * 2 ** 32);
+        const v = rand();
+        const perf = clamp01(p.skill + (rand() - 0.5) * 0.25);
+        if (!plays || def === null) continue;
+        const at = new Date(Date.parse(def.date) + Math.floor(v * DAY_MS)).toISOString();
+        const summary: RunSummary = {
+          id,
+          at,
+          drill: def.drill,
+          durationMs: def.durationMs,
+          seed,
+          // The numbers from a generator of their own: what the day's drill draws moves nothing else.
+          ...numbersOf({ drill: def.drill, durationMs: def.durationMs }, perf, mulberry32(seed)),
+          mouseId: 'mouse-1',
+          mouseName: p.mouse,
+          dpi: p.dpi,
+          cm360: p.cm360,
+          gameId: p.gameId,
+          raw: true,
+          rules: RULES_VERSION,
+          twist: def.twist,
+          daily: def.number,
+        };
+        runs.push({ userId: p.id, summary, verified: false, held: false, hidden, logPath: null, updatedAt: at });
+        daily.push({ userId: p.id, runId: id, day: def.number, at, score: summary.score, accuracy: summary.accuracy, cm360: summary.cm360, held });
+      }
+    }
+  }
+  return { runs, daily };
+}
+
+/**
  * Deterministic (mulberry32(7)): 120 players (handles and countries set, no avatar URLs; every id
  * UUID-shaped, drawn from the same generator), each also a user, none signed in. Among them `demo`
  * (every social, country 'us', a bio, setup, finder, runs on all 13 boards, ranked 3rd or better on
@@ -323,14 +394,18 @@ export function fixtureState(now: number): FakeState {
     showFinder: false,
   });
 
+  // The dailies come last, so the first held and hidden runs are still the board's special rows.
+  const dailies = dailyRuns(players, now);
   // The badges the launch backfill gives this world (awardAll), at `now`.
   return awardAll(
     {
       ...emptyState(),
       users: players.map((p) => ({ id: p.id, avatarUrl: null })),
       profiles,
-      runs,
+      runs: [...runs, ...dailies.runs],
       logs,
+      daily: dailies.daily,
+      dailyEpoch: FIXTURE_DAILY_EPOCH,
     },
     now,
   );

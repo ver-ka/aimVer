@@ -4,7 +4,7 @@ import { Fragment, useEffect, useState } from 'react';
 import { formatScore, ratePlaylist, ratedSteps, scoresPoints } from '../../game/setup';
 import type { DrillId } from '../../sim';
 import { analyzeRun, type RunAnalysis } from '../../stats';
-import { getLog, isCurrentPlaylist, isCurrentRun, type PlaylistResult as PlaylistRecord, type RunSummary } from '../../store';
+import { bestKey, getLog, isCurrentPlaylist, isCurrentRun, isFunboxRun, isPlainRun, type PlaylistResult as PlaylistRecord, type RunSummary } from '../../store';
 import { PlaylistResult, type StepRow } from '../play/result/PlaylistResult';
 import { isBoard } from '../../account/boards';
 import { getStatus } from '../../sync/db';
@@ -12,7 +12,9 @@ import type { RunStatus } from '../../sync/hooks';
 import { useAccount } from '../components/useAccount';
 import { ResultNumbers, RunDetail } from '../play/result/RunDetail';
 import { runShareUrl, shareShown } from '../play/result/share';
-import { keyOf, rowText, type Entry, type HistoryModel } from './logic';
+import { keyOf, rowText, runTag, type Entry, type HistoryModel } from './logic';
+import { drillName } from '../copy';
+import { runLabel } from '../play/result/stats';
 import { DASH } from '../components/dash';
 
 // The recent list: a row per single-drill run or playlist, newest first; a row opens its result view
@@ -61,7 +63,7 @@ function RunOpen({ run, model, cache }: { run: RunSummary; model: HistoryModel; 
   const [saved, setSaved] = useState<{ userId: string; status: RunStatus } | null>(null);
   const account = useAccount();
   const me = account.state === 'in' || account.state === 'claim' || account.state === 'offline' ? account.user.id : null;
-  const counts = run.playlistId === undefined && replayable && isBoard(run);
+  const counts = isPlainRun(run) && replayable && isBoard(run);
   useEffect(() => {
     if (!counts) return;
     let alive = true;
@@ -74,10 +76,17 @@ function RunOpen({ run, model, cache }: { run: RunSummary; model: HistoryModel; 
   }, [run.id, counts]);
   const board = saved !== null && saved.userId === me && shareShown(saved.status) ? saved : null;
   if (replayable && loaded === null) return null;
-  const best = bestOf(model.byKey.get(keyOf(run.drill, run.durationMs))?.values);
-  const played = model.played.get(run.id);
+  // A funbox run shows its twist's own best, as its result screen did; a daily run is in no series and shows none.
+  const funbox = isFunboxRun(run);
+  const best = isPlainRun(run)
+    ? bestOf(model.byKey.get(keyOf(run.drill, run.durationMs))?.values)
+    : funbox
+      ? bestOf(model.funbox.get(bestKey(run.drill, run.durationMs, run.twist))?.values)
+      : null;
+  const played = funbox ? model.funboxPlayed.get(run.id) : model.played.get(run.id);
   const newBest = (played?.pb ?? false) && best === run.score;
-  return (
+  const tag = runTag(run);
+  const detail = (
     <RunDetail
       analysis={loaded?.analysis ?? null}
       compact
@@ -100,6 +109,16 @@ function RunOpen({ run, model, cache }: { run: RunSummary; model: HistoryModel; 
         />
       }
     />
+  );
+  // A funbox or daily run is headed with what it was played as: the row may be too narrow to say it in full.
+  if (tag === null) return detail;
+  return (
+    <>
+      <p className="hs-detail-head" data-testid="hist-detail-head">
+        {`${drillName(run.drill)} · ${runLabel(run.drill, run.durationMs, run.total)} · ${tag}`}
+      </p>
+      {detail}
+    </>
   );
 }
 
@@ -190,7 +209,15 @@ export function Recent(props: {
             >
               <span className="hs-date">{t.date}</span>
               <span className="hs-name" {...(t.player ? { 'data-player': '' } : {})}>{t.name}</span>
-              <span className="hs-len">{t.length}</span>
+              <span className="hs-len">
+                {t.length}
+                {t.tag !== null && (
+                  <span className="hs-tag">
+                    <span className="sr-only"> · </span>
+                    {t.tag}
+                  </span>
+                )}
+              </span>
               <span className="hs-score" data-testid="hist-row-score">
                 {t.figure}
                 {t.unit && <span className="rv-unit">{t.unit}</span>}

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_PARAMS, PARAM_BOUNDS, VIEW_PITCH_DEG, VIEW_YAW_DEG, angularRadiusDeg, clustersFit, resolveParams, type DrillParamsOf } from './params';
+import { DEFAULT_PARAMS, MIN_TARGET_RADIUS, PARAM_BOUNDS, VARIANT_BOUNDS, VIEW_PITCH_DEG, VIEW_YAW_DEG, angularRadiusDeg, clustersFit, resolveParams, resolveVariant, sizedParams, type DrillParamsOf } from './params';
 import { anglesTo } from './math';
 import { Run } from './run';
-import { DRILL_IDS, type DrillId, type Modifiers, type Target } from './types';
+import { DRILL_IDS, NO_VARIANT, type DrillId, type Modifiers, type Target, type Variant } from './types';
 
 describe('DEFAULT_PARAMS', () => {
   it('holds the specified defaults', () => {
@@ -355,5 +355,54 @@ describe('tightened bounds', () => {
     const tr = DEFAULT_PARAMS.tracking;
     expect(tr.rangeYawDeg + angularRadiusDeg(tr.radius, tr.distance)).toBeLessThanOrEqual(VIEW_YAW_DEG);
     expect(tr.rangePitchDeg + angularRadiusDeg(tr.radius, tr.distance)).toBeLessThanOrEqual(VIEW_PITCH_DEG);
+  });
+});
+
+describe('resolveVariant', () => {
+  it('nothing given, an empty object, both off, or null is no variant', () => {
+    expect(resolveVariant(undefined)).toEqual(NO_VARIANT);
+    expect(resolveVariant({})).toEqual(NO_VARIANT);
+    expect(resolveVariant({ sizeMul: null, mirror: false })).toEqual(NO_VARIANT);
+    expect(resolveVariant(null as unknown as Partial<Variant>)).toEqual(NO_VARIANT);
+  });
+
+  it('sizeMul outside its bounds, not finite or not a number is off', () => {
+    expect(VARIANT_BOUNDS).toEqual({ sizeMul: { min: 0.3, max: 0.9 } });
+    expect(resolveVariant({ sizeMul: 0.29 }).sizeMul).toBeNull();
+    expect(resolveVariant({ sizeMul: 0.91 }).sizeMul).toBeNull();
+    expect(resolveVariant({ sizeMul: NaN }).sizeMul).toBeNull();
+    expect(resolveVariant({ sizeMul: '0.6' as unknown as number }).sizeMul).toBeNull();
+  });
+
+  it('sizeMul within its bounds is kept', () => {
+    expect(resolveVariant({ sizeMul: 0.6 })).toEqual({ sizeMul: 0.6, mirror: false });
+  });
+
+  it('mirror only for the literal true', () => {
+    expect(resolveVariant({ mirror: 1 as unknown as boolean }).mirror).toBe(false);
+    expect(resolveVariant({ mirror: true })).toEqual({ sizeMul: null, mirror: true });
+  });
+
+  it('NO_VARIANT is frozen and off', () => {
+    expect(NO_VARIANT).toEqual({ sizeMul: null, mirror: false });
+    expect(Object.isFrozen(NO_VARIANT)).toBe(true);
+  });
+});
+
+describe('sizedParams', () => {
+  it('multiplies every radius field and floors it at MIN_TARGET_RADIUS, leaving the input unchanged', () => {
+    expect(sizedParams('gridshot', resolveParams('gridshot'), 0.6).radius).toBe(0.3);
+    const clusters = resolveParams('clusters');
+    const sized = sizedParams('clusters', clusters, 0.6);
+    expect(sized.radius3).toBeCloseTo(0.054, 12);
+    expect(sized.radius1).toBeCloseTo(0.18, 12);
+    expect(sized.radius2).toBeCloseTo(0.27, 12);
+    expect(sized.total).toBe(clusters.total);
+    const precision = resolveParams('precision');
+    expect(sizedParams('precision', precision, 0.3).radius).toBe(MIN_TARGET_RADIUS);
+    expect(precision).toEqual(resolveParams('precision'));
+    expect(clusters).toEqual(resolveParams('clusters'));
+    expect(sizedParams('flicks', resolveParams('flicks'), 0.5).radius).toBeCloseTo(0.175, 12);
+    expect(sizedParams('tracking', resolveParams('tracking'), 0.6).radius).toBe(0.3);
   });
 });

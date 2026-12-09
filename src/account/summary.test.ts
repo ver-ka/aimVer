@@ -62,4 +62,22 @@ describe('parseRunSummary', () => {
     expect(out && Object.keys(out)).not.toContain('firstClusters');
     expect(out && Object.keys(out)).not.toContain('endedAtMs');
   });
+
+  it('twist and daily', () => {
+    expect(parseRunSummary({ ...s, twist: 'tiny' })).toEqual({ ...s, twist: 'tiny' });
+    expect(parseRunSummary({ ...s, twist: 'mirrored', daily: 12 })).toEqual({ ...s, twist: 'mirrored', daily: 12 });
+    expect(parseRunSummary({ ...s, daily: 1 })).toEqual({ ...s, daily: 1 });
+    expect(parseRunSummary({ ...s, twist: 'nope' })).toBeNull();
+    expect(parseRunSummary({ ...s, twist: '' })).toBeNull();
+    expect(parseRunSummary({ ...s, twist: 3 })).toBeNull();
+    expect(parseRunSummary({ ...s, daily: 0 })).toBeNull();
+    expect(parseRunSummary({ ...s, daily: -1 })).toBeNull();
+    expect(parseRunSummary({ ...s, daily: 1.5 })).toBeNull();
+    expect(parseRunSummary({ ...s, daily: '3' })).toBeNull();
+    expect(parseRunSummary({ ...s, daily: 2 ** 53 })).toBeNull();
+    const out = parseRunSummary({ ...s, twist: null, daily: null });
+    expect(out).toEqual(s);
+    expect(out && Object.keys(out)).not.toContain('twist');
+    expect(out && Object.keys(out)).not.toContain('daily');
+  });
 });

@@ -274,6 +274,12 @@ describe('ink over the arena', () => {
     expect(inkSet('light')['--stage-ground']).toBe(FROST_PALETTE['--bg2']);
   });
 
+  it("the HUD ink under a dark sky reads on the flashlight's dark", () => {
+    // A flashlight run sets the stage's sky dark (PlayClient): its HUD and keys sit on the mask's black.
+    const set = inkSet('dark');
+    for (const v of HUD_INKS) expect(ratio(set[v], '#000000'), v).toBeGreaterThanOrEqual(4.5);
+  });
+
   it('under a dark sky the ink is what ice showed', () => {
     // Each element used a bare ice token (the stage was ice) when no variable was set, or a fixed colour:
     // Hud.tsx value --hi, label --dim; ui.tsx key --fg, word --dim, warning --yellow, halo --bg2, overlay

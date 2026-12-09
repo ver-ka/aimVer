@@ -1,4 +1,4 @@
-import { EYE, NO_MODIFIERS, WALL, type DrillId, type Modifiers } from './types';
+import { EYE, NO_MODIFIERS, NO_VARIANT, WALL, type DrillId, type Modifiers, type Variant } from './types';
 
 /** World units for sizes and distances; the grid is centred on the crosshair's rest direction. */
 export interface GridshotParams { cols: number; rows: number; spacingX: number; spacingY: number; radius: number; distance: number; live: number }
@@ -428,4 +428,38 @@ export function resolveModifiers(drill: DrillId, partial?: Partial<Modifiers>): 
     moveDegPerSec: within(given.moveDegPerSec, MODIFIER_BOUNDS.moveDegPerSec) ? given.moveDegPerSec : null,
     suddenDeath: given.suddenDeath === true,
   };
+}
+
+export const VARIANT_BOUNDS: { sizeMul: ParamBound } = { sizeMul: { min: 0.3, max: 0.9 } };
+
+/** The run's variant: sizeMul as given if it is a finite number within its bounds, else off (null); mirror only for the literal true. */
+export function resolveVariant(partial?: Partial<Variant>): Variant {
+  if (partial === null || typeof partial !== 'object') return { ...NO_VARIANT };
+  const given = partial as Record<string, unknown>;
+  return {
+    sizeMul: within(given.sizeMul, VARIANT_BOUNDS.sizeMul) ? given.sizeMul : null,
+    mirror: given.mirror === true,
+  };
+}
+
+/** Each drill's radius fields. */
+const RADIUS_KEYS: { [D in DrillId]: readonly (keyof DrillParamsOf[D])[] } = {
+  gridshot: ['radius'],
+  flicks: ['radius'],
+  precision: ['radius'],
+  tracking: ['radius'],
+  clusters: ['radius1', 'radius2', 'radius3'],
+};
+
+/**
+ * A copy of resolved params `p` with every radius field times `mul`, floored at MIN_TARGET_RADIUS
+ * (tiny targets). Shrinking a radius keeps every cross-field rule of resolveParams.
+ */
+export function sizedParams<D extends DrillId>(drill: D, p: DrillParamsOf[D], mul: number): DrillParamsOf[D] {
+  const out = { ...p } as Record<string, number>;
+  for (const key of RADIUS_KEYS[drill] as readonly string[]) {
+    const r = out[key] * mul;
+    out[key] = r < MIN_TARGET_RADIUS ? MIN_TARGET_RADIUS : r;
+  }
+  return out as unknown as DrillParamsOf[D];
 }

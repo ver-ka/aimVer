@@ -9,10 +9,18 @@ import {
   readyClaim,
   readyConvert,
   readyCustomList,
+  readyDaily,
+  readyDailyLost,
+  readyDailyNew,
+  readyDailyOut,
+  readyDailyPast,
+  readyDailyResult,
+  readyDailyUnranked,
   readyDeleteArmed,
   readyEditor,
   readyFinderCheck,
   readyFinderDashboard,
+  readyHomeDaily,
   readyFinderNoMatch,
   readyFinderResult,
   readyLeaderboardBadges,
@@ -97,6 +105,37 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
     },
     selector: 'html',
   },
+  {
+    name: 'funbox',
+    path: '/funbox',
+    ready: async (page) => {
+      await expect(page.getByTestId('funbox-twist')).toHaveCount(7);
+      await page.getByTestId('funbox-twist').nth(4).click();
+    },
+    selector: 'html',
+  },
+  {
+    name: 'flashlight-run',
+    path: '/play/gridshot?e2e=1&seed=1&ms=60000&twist=flashlight',
+    // a flashlight gridshot, mid-run: its first shot fired at the centre (the clock running), the mask over the arena
+    ready: async (page) => {
+      await expect(page.getByText('click a circle to start', { exact: true })).toBeVisible();
+      await page.getByTestId('overlay').click();
+      await expect(page.getByTestId('flashlight')).toBeVisible();
+      await page.waitForTimeout(250);
+      await page.evaluate(() => {
+        const input = window.__aimverInput!;
+        input.emitMove(performance.now(), 0, 0);
+        input.emitDown(performance.now());
+      });
+      await page.waitForTimeout(400);
+    },
+    selector: 'html',
+  },
+  // the daily over the fake: the overlay once a new daily is up (a start held past midnight), and a ranked daily's result with its share menu open
+  { name: 'daily-play', path: '/', ready: readyDailyNew, selector: 'html' },
+  { name: 'daily-result', path: '/', ready: readyDailyResult, selector: 'html' },
+  { name: 'daily-unranked', path: '/', ready: readyDailyUnranked, selector: 'html' },
   {
     name: 'start-first-shot',
     path: '/play/gridshot?e2e=1&seed=1',
@@ -203,6 +242,13 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
   // a seeded history
   { name: 'history-drill', path: '/history', ready: (page) => readyHistory(page, 'gridshot'), selector: 'html' },
   { name: 'history-custom', path: '/history', ready: (page) => readyHistory(page, 'custom'), selector: 'html' },
+  // the daily's world over the fake: home's daily card and the daily page (today, a past day, signed out, a day that does not exist)
+  { name: 'home-daily', path: '/', ready: (page) => readyHomeDaily(page), selector: 'html' },
+  { name: 'home-daily-out', path: '/', ready: (page) => readyHomeDaily(page, true), selector: 'html' },
+  { name: 'daily', path: '/', ready: readyDaily, selector: 'html' },
+  { name: 'daily-past', path: '/', ready: readyDailyPast, selector: 'html' },
+  { name: 'daily-out', path: '/', ready: readyDailyOut, selector: 'html' },
+  { name: 'daily-not-found', path: '/', ready: readyDailyLost, selector: 'html' },
   // the boards' world over the fake; seasons with its clock in 2027
   { name: 'board', path: '/leaderboards/gridshot/30', ready: readyBoard, selector: 'html' },
   // each row's badge beside its handle, the first one's tooltip open; and at 390 px

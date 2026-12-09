@@ -21,8 +21,18 @@ export interface Modifiers { lifetimeMs: number | null; shrinkTo: number | null;
 export const NO_MODIFIERS: Modifiers = Object.freeze({ lifetimeMs: null, shrinkTo: null, moveDegPerSec: null, suddenDeath: false });
 
 /**
+ * Twists that are not modifiers; null or false is off. Any drill can have them.
+ * - sizeMul: every target's radius times this, floored at MIN_TARGET_RADIUS (tiny targets).
+ * - mirror: the horizontal turn is reversed, mouse right turns the view left (mirrored aim).
+ */
+export interface Variant { sizeMul: number | null; mirror: boolean }
+
+export const NO_VARIANT: Variant = Object.freeze({ sizeMul: null, mirror: false });
+
+/**
  * `params` is resolved per field against the drill's defaults and bounds (see `resolveParams`),
- * `modifiers` likewise (see `resolveModifiers`).
+ * `modifiers` likewise (see `resolveModifiers`), `variant` likewise (see `resolveVariant`). A config
+ * without `variant` (every existing one) has no such key, so its log and hash are unchanged.
  */
 export interface RunConfig {
   drill: DrillId;
@@ -31,6 +41,7 @@ export interface RunConfig {
   degPerCount: number;
   params?: Partial<DrillParamsOf[DrillId]>;
   modifiers?: Partial<Modifiers>;
+  variant?: Partial<Variant>;
 }
 
 /** Degrees; pitch is clamped to [-89, 89]. */

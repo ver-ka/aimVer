@@ -3,7 +3,8 @@
 // Each ticket is kept with the local time it arrived, and is fresh for TICKET_FRESH_MS of that clock:
 // the server's iat is on another clock, and a device's clock may be hours off. A taken ticket leaves
 // a tombstone (its id and the local time it was taken) for TICKET_TTL_MS, past which the server
-// refuses it anyway, so no tab or late write can put it back. Every read drops stale tickets, other
+// refuses it anyway, so no tab or late write can put it back. Daily tickets are kept apart: the
+// board reads never see them, and the daily's see only its day's. Every read drops stale tickets, other
 // players' tickets, tombstoned ones and entries that do not parse, and writes the rest back.
 
 import type { Ticket } from '../account/backend';
@@ -57,32 +58,59 @@ function save(pool: Pool): boolean {
   }
 }
 
-/** The pool kept for `userId` at `now`, written back; the tickets of `board` in it, oldest first. */
-function read(userId: string, board: Board, now: number): { pool: Pool; mine: Pooled[] } {
+/** The pool kept for `userId` at `now`, written back; its tickets that `pick` keeps, oldest first. */
+function read(userId: string, now: number, pick: (p: Pooled) => boolean): { pool: Pool; mine: Pooled[] } {
   const loaded = load(now);
   const pool = { ...loaded, tickets: loaded.tickets.filter((p) => p.ticket.uid === userId && now <= p.receivedAt + TICKET_FRESH_MS) };
   save(pool);
-  const mine = pool.tickets
-    .filter((p) => p.ticket.drill === board.drill && p.ticket.durationMs === board.durationMs)
-    .sort((a, b) => a.receivedAt - b.receivedAt || a.ticket.iat - b.ticket.iat);
+  const mine = pool.tickets.filter(pick).sort((a, b) => a.receivedAt - b.receivedAt || a.ticket.iat - b.ticket.iat);
   return { pool, mine };
 }
 
-/**
- * Removes and returns the oldest fresh ticket of this player and board, leaving its tombstone, or
- * null. Null as well when storage refuses the removal, so a ticket is never handed out twice.
- */
-export function takeTicket(userId: string, board: Board, now: number): Ticket | null {
-  const { pool, mine } = read(userId, board, now);
+/** Removes and returns the oldest of `mine`, leaving its tombstone, or null; null as well when storage refuses the removal. */
+function take({ pool, mine }: { pool: Pool; mine: Pooled[] }, now: number): Ticket | null {
   const p = mine[0];
   if (p === undefined) return null;
   const saved = save({ tickets: pool.tickets.filter((x) => x !== p), taken: [...pool.taken, { id: p.ticket.id, at: now }] });
   return saved ? p.ticket : null;
 }
 
-/** How many tickets of this player and board the pool lacks: TICKET_POOL minus the fresh ones. */
+/** A board ticket of `board` (never a daily's). */
+const ofBoard = (board: Board) => (p: Pooled) =>
+  p.ticket.daily === undefined && p.ticket.drill === board.drill && p.ticket.durationMs === board.durationMs;
+
+const DAY_MS = 86_400_000;
+
+/**
+ * A daily ticket of `day`, still on its own UTC day by the server's clock at `now`: its iat plus the
+ * time since it arrived (on the device's clock, so an offset device clock cancels). The server closes
+ * a daily soon after its day ends, so a start after midnight never takes yesterday's ticket; tickets
+ * of one mint share their iat and leave together.
+ */
+const ofDay = (day: number, now: number) => (p: Pooled) =>
+  p.ticket.daily === day && Math.floor((p.ticket.iat + (now - p.receivedAt)) / DAY_MS) === Math.floor(p.ticket.iat / DAY_MS);
+
+/**
+ * Removes and returns the oldest fresh board ticket of this player and board, leaving its tombstone,
+ * or null. Null as well when storage refuses the removal, so a ticket is never handed out twice.
+ */
+export function takeTicket(userId: string, board: Board, now: number): Ticket | null {
+  return take(read(userId, now, ofBoard(board)), now);
+}
+
+/** How many board tickets of this player and board the pool lacks: TICKET_POOL minus the fresh ones. */
 export function poolNeeds(userId: string, board: Board, now: number): number {
-  return Math.max(0, TICKET_POOL - read(userId, board, now).mine.length);
+  return Math.max(0, TICKET_POOL - read(userId, now, ofBoard(board)).mine.length);
+}
+
+/** As takeTicket, for daily `day`: only its tickets still on their own day (ofDay), never another day's or a board's. */
+export function takeDailyTicket(userId: string, day: number, now: number): Ticket | null {
+  return take(read(userId, now, ofDay(day, now)), now);
+}
+
+/** How many tickets of daily `day` the pool lacks: TICKET_POOL minus the fresh ones still on their day. */
+export function dailyPoolNeeds(userId: string, day: number, now: number): number {
+  return Math.max(0, TICKET_POOL - read(userId, now, ofDay(day, now)).mine.length);
 }
 
 /** Adds the tickets that parse and are neither held nor taken, as received at `now` (local time). */
