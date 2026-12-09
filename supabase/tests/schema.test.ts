@@ -61,11 +61,27 @@ const PUBLIC_READS = [
   'profile_recent(uuid)',
   'profile_series(uuid,text,integer)',
   'public_run(uuid,uuid)',
+  'room_peek(text)',
+  'rooms_public(integer)',
   'season_podiums()',
   'private.log_readable(text)',
 ];
-/** The signed-in player's own reads: authenticated only (daily_days answers the caller's own days). */
-const OWN_READS = ['daily_days(uuid,integer,integer)'];
+/**
+ * The signed-in player's own calls: authenticated only (daily_days answers the caller's own days; the
+ * room member calls act as the caller, and room_topic_member is the Realtime channel policies' check).
+ */
+const OWN_READS = [
+  'daily_days(uuid,integer,integer)',
+  'room_seen(text)',
+  'room_ready(text,boolean)',
+  'room_watch(text,boolean)',
+  'room_kick(text,uuid)',
+  'room_make_host(text,uuid)',
+  'room_public(text,boolean)',
+  'room_lock(text,boolean)',
+  'room_leave(text)',
+  'room_topic_member(text)',
+];
 const CLIENT_FUNCTIONS: Record<'anon' | 'authenticated', string[]> = { anon: PUBLIC_READS, authenticated: [...PUBLIC_READS, ...OWN_READS] };
 const TABLES = ['profiles', 'runs', 'docs', 'submissions', 'reserved_handles'];
 const RUN_COLS = '(user_id, id, at, drill, duration_ms, played_ms, score, accuracy, cm360, data)';
@@ -794,11 +810,19 @@ describe('schema', () => {
         [uid],
       );
     }
+    // u1 makes a room and u2 joins it; u2 makes one of its own.
+    const room = await db.as(SERVICE, (q) => q<{ v: { id: string } }>(`select public.room_create($1, 'ABCD', '{}') as v`, [u1]));
+    await db.as(SERVICE, (q) => q(`select public.room_join($1, 'ABCD')`, [u2]));
+    await db.as(SERVICE, (q) => q(`select public.room_create($1, 'WXYZ', '{}')`, [u2]));
     await db.sql(`delete from auth.users where id = $1`, [u1]);
     for (const t of ['profiles', 'runs', 'docs', 'submissions', 'daily_runs', 'daily_bests']) {
       const col = t === 'profiles' ? 'id' : 'user_id';
       expect(await db.sql(`select ${col} as uid from public.${t}`)).toEqual([{ uid: u2 }]);
     }
+    for (const t of ['room_members', 'room_limits']) {
+      expect(await db.sql(`select distinct user_id as uid from public.${t}`)).toEqual([{ uid: u2 }]);
+    }
+    expect(await db.sql(`select host from public.rooms where id = $1`, [room[0].v.id])).toEqual([{ host: null }]);
   });
 
   it('the reserved list matches the code', async () => {
@@ -809,7 +833,22 @@ describe('schema', () => {
   it('every public table has row-level security', async () => {
     const rows = await db.sql(`select relname, relrowsecurity from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r' order by relname`);
     expect(rows).toEqual(
-      ['banned_identities', 'capacity', 'daily_bests', 'daily_runs', 'docs', 'profiles', 'reserved_handles', 'runs', 'submissions', 'ticket_mints', 'ticket_reuses'].map((relname) => ({ relname, relrowsecurity: true })),
+      [
+        'banned_identities',
+        'capacity',
+        'daily_bests',
+        'daily_runs',
+        'docs',
+        'profiles',
+        'reserved_handles',
+        'room_limits',
+        'room_members',
+        'rooms',
+        'runs',
+        'submissions',
+        'ticket_mints',
+        'ticket_reuses',
+      ].map((relname) => ({ relname, relrowsecurity: true })),
     );
   });
 });

@@ -99,3 +99,39 @@ grant all on all functions in schema public to anon, authenticated, service_role
 alter default privileges for role postgres in schema public grant all on tables to anon, authenticated, service_role;
 alter default privileges for role postgres in schema public grant all on sequences to anon, authenticated, service_role;
 alter default privileges for role postgres in schema public grant all on functions to anon, authenticated, service_role;
+
+-- realtime: the parts of Supabase's Realtime schema the rooms migration touches (20261204000022_rooms.sql).
+-- realtime.messages with row-level security on and select, insert granted to authenticated, as Supabase
+-- ships it, so the migration's channel policies are what open it; realtime.topic(), which reads the topic
+-- of the channel being joined (here a setting a test sets: realtime.topic); and realtime.send(), which
+-- here only writes a broadcast row (and raises when the setting realtime.fail_send is 'on', so a test can
+-- show a failed send never fails the write). What PGlite cannot show: that Supabase's Realtime server
+-- applies these policies when a client joins a private channel, caches them for the connection's life,
+-- and delivers the messages; the live suite (npm run live) is where that is tested.
+create schema realtime;
+grant usage on schema realtime to anon, authenticated, service_role;
+create table realtime.messages (
+  id bigserial primary key,
+  topic text not null,
+  extension text not null,
+  payload jsonb,
+  event text,
+  private boolean,
+  inserted_at timestamptz default now()
+);
+alter table realtime.messages enable row level security;
+grant select, insert on realtime.messages to authenticated;
+grant usage on sequence realtime.messages_id_seq to authenticated;
+create function realtime.topic() returns text
+  language sql stable
+  as $$ select current_setting('realtime.topic', true) $$;
+create function realtime.send(payload jsonb, event text, topic text, private boolean default true) returns void
+  language plpgsql security definer
+  as $$
+begin
+  if current_setting('realtime.fail_send', true) = 'on' then
+    raise exception 'realtime.send failed (stub)';
+  end if;
+  insert into realtime.messages (topic, extension, payload, event, private) values (topic, 'broadcast', payload, event, private);
+end;
+$$;

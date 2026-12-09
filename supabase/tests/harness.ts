@@ -18,7 +18,7 @@ export interface Db {
   as<T>(who: { role: Role; uid?: string }, fn: (q: Db['sql']) => Promise<T>): Promise<T>;
   /** A row in auth.users; returns its id. */
   addUser(): Promise<string>;
-  /** Empties every table but the ones the migrations seed. */
+  /** Empties every table but the ones the migrations seed (realtime.messages too). */
   reset(): Promise<void>;
   close(): Promise<void>;
 }
@@ -63,7 +63,7 @@ export async function openDb(opts: { before?: Record<string, readonly string[]>;
     addUser: async () => (await sql<{ id: string }>(`insert into auth.users default values returning id`))[0].id,
     reset: async () => {
       const tables = await sql<{ name: string }>(
-        `select format('%I.%I', schemaname, tablename) as name from pg_tables where schemaname in ('public', 'auth', 'storage')`,
+        `select format('%I.%I', schemaname, tablename) as name from pg_tables where schemaname in ('public', 'auth', 'storage', 'realtime')`,
       );
       const names = tables.map((t) => t.name).filter((n) => !SEEDED.has(n));
       if (names.length) await pg.exec(`truncate ${names.join(', ')} cascade`);
