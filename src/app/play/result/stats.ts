@@ -111,7 +111,8 @@ export function runLabel(drill: DrillId, ms: number, total: number = DEFAULT_PAR
  * TOP_SHOWN_MAX, as the profile and the boards show it), `ranked` when verified but its rank could
  * not be read (the board page has the number), `-` for a counted run that is not the player's
  * best on its board (`placed` false: it holds no place there), `held`, `unranked` once it went up unranked (judged
- * unverified, or played without the ticket it waited for), `checking` while queued, and `waiting`
+ * unverified, or played without the ticket it waited for; `daily closed` when a daily run reached the server
+ * after its day closed), `checking` while queued, and `waiting`
  * while queued but not sent (a run was live, or the device is offline).
  */
 export function boardText(s: RunStatus): string {
@@ -119,7 +120,7 @@ export function boardText(s: RunStatus): string {
     case 'held':
       return 'held';
     case 'unverified':
-      return 'unranked';
+      return s.closed ? 'daily closed' : 'unranked';
     case 'queued':
       return 'checking';
     case 'waiting':

@@ -21,6 +21,7 @@ import { ERROR_TEXT, pageOf } from '../leaderboards/logic';
 import { AUTO_RETRY_MS, useBoardRefresh } from '../leaderboards/useBoardRefresh';
 import { runLabel } from '../play/result/stats';
 import { DAILY_CLAIM_PROMPT, DAILY_PROMPT } from '../home/daily';
+import { useDayRollover } from './useDayRollover';
 import { calendarMarks, calendarMonth, dailyHref, dateLabel, dayOf, monthDays, monthLabel, monthOfDay, shiftMonth } from './logic';
 
 // The daily page: a day's board with the player's own row, their streak, a pager of past days and a
@@ -55,13 +56,17 @@ export function DailyClient(): ReactElement {
     let alive = true;
     void read((b) => b.daily()).then((res) => {
       if (!alive) return;
-      if (!res.ok) setToday({ kind: 'failed', error: res.error === 'offline' ? 'offline' : 'failed' });
+      // A failed re-read (past midnight, below) keeps the day already shown.
+      if (!res.ok) setToday((prev) => (prev.kind === 'ready' ? prev : { kind: 'failed', error: res.error === 'offline' ? 'offline' : 'failed' }));
       else setToday(res.data === null ? { kind: 'none' } : { kind: 'ready', today: res.data });
     });
     return () => {
       alive = false;
     };
   }, [tries]);
+  // Left open past midnight: today is read again, so yesterday is no longer called today.
+  const reread = useCallback(() => setTries((n) => n + 1), []);
+  useDayRollover(today.kind === 'ready' ? today.today.date : null, reread);
 
   if (today.kind === 'reading')
     return (

@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { labelCaseOk } from '../copy';
-import { calendarMonth, calendarMarks, dailyHref, dateLabel, dayOf, monthLabel, monthOfDay, shiftMonth } from './logic';
+import { calendarMonth, calendarMarks, dailyHref, dateLabel, dayOf, monthLabel, monthOfDay, msToDayEnd, shiftMonth } from './logic';
+
+describe('msToDayEnd', () => {
+  it('the ms from now to the UTC midnight that ends the date; zero or less once past; null for a bad date', () => {
+    const end = Date.parse('2026-12-05T00:00:00Z');
+    expect(msToDayEnd('2026-12-04', end - 1500)).toBe(1500);
+    expect(msToDayEnd('2026-12-04', end)).toBe(0);
+    expect(msToDayEnd('2026-12-04', end + 60_000)).toBe(-60_000);
+    expect(msToDayEnd('2026-12-31', Date.parse('2026-12-31T23:00:00Z'))).toBe(3_600_000);
+    expect(msToDayEnd('nope', end)).toBeNull();
+  });
+});
 
 describe('dayOf', () => {
   it('is today when absent', () => {

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { runLengthMs } from '../game/setup';
 import { DRILL_IDS, type DrillId } from '../sim';
 import { bestOf, dailyBestOf, listFinderSessions, listPlaylists, listRuns, type FinderSession, type RunSummary, type Settings } from '../store';
@@ -20,6 +20,7 @@ import { FinderCard } from './home/FinderCard';
 import { STILLS } from './home/stills';
 import { DailyCard } from './home/DailyCard';
 import { dailyCardView } from './home/daily';
+import { useDayRollover } from './daily/useDayRollover';
 import { useAccount } from './components/useAccount';
 import { loadBackend } from '../account/client';
 import type { DailyMe } from '../account/backend';
@@ -55,11 +56,15 @@ export default function Home() {
     void loadBackend()
       .then((b) => (b ? b.daily() : null))
       .catch(() => null)
-      .then((r) => alive && setToday(r === null || !r.ok ? 'failed' : r.data));
+      // a failed re-read (past midnight, below) keeps the day already shown
+      .then((r) => alive && setToday((prev) => (r !== null && r.ok ? r.data : prev !== null && typeof prev === 'object' ? prev : 'failed')));
     return () => {
       alive = false;
     };
   }, [dailyReads]);
+  // Left open past midnight: today's daily is read again, so the card does not keep yesterday's.
+  const rereadDaily = useCallback(() => setDailyReads((n) => n + 1), []);
+  useDayRollover(today !== null && typeof today === 'object' ? today.date : null, rereadDaily);
   const day = today !== null && typeof today === 'object' ? today.number : null;
   const meKey = ownId === null || day === null ? null : `${ownId}|${day}|${dailyReads}`;
   useEffect(() => {

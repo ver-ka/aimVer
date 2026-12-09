@@ -5,6 +5,7 @@ import type { DrillId } from '../../sim';
 import { DASH } from '../components/dash';
 import { drillName } from '../copy';
 import { runLabel } from '../play/result/stats';
+import type { RunSummary } from '../../store';
 
 // The leaderboards page's URLs and cells. Pure; no DOM. The URL is the page's whole state:
 // `/leaderboards/<drill>/<length>?period=week&page=2`, all time and page 1 left out.
@@ -82,4 +83,14 @@ export function accCell(drill: DrillId, accuracy: number): string {
 /** `top n%` beside a rank on the all-time board only (a shorter period has none), else null. */
 export function ownTop(period: Period, rank: number, total: number): string | null {
   return period === 'all' ? topLabel(rank, total) : null;
+}
+
+/**
+ * Whether a verified run of this device is on `board`, so the board shown reads again: its drill and
+ * length (any length for clusters, a race to a count), and not a daily run (on the daily's board) or a
+ * funbox run (on none).
+ */
+export function boardRunMatches(board: Board, run: Pick<RunSummary, 'drill' | 'durationMs' | 'daily' | 'twist'>): boolean {
+  if (run.daily !== undefined || run.twist !== undefined) return false;
+  return run.drill === board.drill && (board.drill === 'clusters' || run.durationMs === board.durationMs);
 }

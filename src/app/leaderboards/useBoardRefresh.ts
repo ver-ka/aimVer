@@ -19,8 +19,6 @@ export const AUTO_RETRY_MS = [2_000, 5_000, 15_000] as const;
 export interface BoardRefresh {
   /** Bumped by each re-read: the page's read effects depend on it (not on their keys, so rows shown stay). */
   rev: number;
-  /** A re-read now, or once the one in flight is done. */
-  again: () => void;
   /** A re-read now, whatever is in flight (the failed read's own retries). */
   bump: () => void;
   /** Counts `p` as a read in flight until it settles. */
@@ -39,7 +37,6 @@ export function useBoardRefresh(matches: (run: RunSummary) => boolean): BoardRef
     match.current = matches;
   }, [matches]);
   const settled = useRef<() => void>(() => undefined);
-  const againRef = useRef<() => void>(() => undefined);
 
   useEffect(() => {
     let on = true;
@@ -47,7 +44,6 @@ export function useBoardRefresh(matches: (run: RunSummary) => boolean): BoardRef
       if (inFlight.current > 0) pending.current = true;
       else setRev((n) => n + 1);
     };
-    againRef.current = again;
     settled.current = () => {
       if (inFlight.current === 0 && pending.current) {
         pending.current = false;
@@ -72,14 +68,12 @@ export function useBoardRefresh(matches: (run: RunSummary) => boolean): BoardRef
     return () => {
       on = false;
       settled.current = () => undefined;
-      againRef.current = () => undefined;
       offStatus();
       document.removeEventListener('visibilitychange', onVisible);
       clearInterval(timer);
     };
   }, []);
 
-  const again = useCallback(() => againRef.current(), []);
   const bump = useCallback(() => setRev((n) => n + 1), []);
   const track = useCallback(<T,>(p: Promise<T>): Promise<T> => {
     inFlight.current += 1;
@@ -91,5 +85,5 @@ export function useBoardRefresh(matches: (run: RunSummary) => boolean): BoardRef
   const stamp = useCallback(() => {
     readAt.current = Date.now();
   }, []);
-  return { rev, again, bump, track, stamp };
+  return { rev, bump, track, stamp };
 }

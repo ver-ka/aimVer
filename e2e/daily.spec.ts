@@ -116,6 +116,24 @@ test.describe('the daily page', () => {
     await noSentences(page, 'daily');
   });
 
+  test('left open past midnight: today is read again, so yesterday is no longer called today', async ({ page }) => {
+    const end = Date.parse(`${utcDate(FIXTURE_NOW)}T00:00:00Z`) + DAY_MS;
+    await fakeBackend(page, world());
+    await page.clock.install({ time: end - 10_000 });
+    await page.goto(`/daily?day=${TODAY}`);
+    await expect(title(page)).toHaveText(`daily #${TODAY}`);
+    await expect(page.getByTestId('dl-date')).toHaveText('today');
+    await expect(page.getByRole('link', { name: 'next day' })).toHaveCount(0);
+    await page.clock.fastForward(15_000);
+    // the day shown is now a past day: its date, a next day, no play
+    await expect(page.getByTestId('dl-date')).toHaveText('dec 4');
+    await expect(page.getByRole('link', { name: 'next day' })).toHaveAttribute('href', '/daily');
+    await expect(page.getByTestId('dl-play')).toHaveCount(0);
+    await page.getByRole('link', { name: 'next day' }).click();
+    await expect(title(page)).toHaveText(`daily #${TODAY + 1}`);
+    await expect(page.getByTestId('dl-date')).toHaveText('today');
+  });
+
   test('the calendar: each daily of the month links its board, today ringed, the days played marked with their rank', async ({ page }) => {
     const s = asPlayer(world(), 'demo');
     const demo = idOf(s, 'demo');

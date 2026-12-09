@@ -123,6 +123,11 @@ describe('run statuses across tabs', () => {
     other.postMessage({ runId: 'r1', status: { state: 'verified', rank: 3, total: null, extra: 1 } });
     await tick();
     expect(there.mock.calls).toEqual([['r1', { state: 'verified', rank: 3, total: null }]]);
+    // An unranked one keeps `closed` (the daily's day closed), and only as true.
+    other.postMessage({ runId: 'r2', status: { state: 'unverified', closed: true } });
+    other.postMessage({ runId: 'r3', status: { state: 'unverified', closed: 'yes' } });
+    await tick();
+    expect(there.mock.calls.slice(1)).toEqual([['r2', { state: 'unverified', closed: true }], ['r3', { state: 'unverified' }]]);
     vi.unstubAllGlobals();
   });
 

@@ -17,7 +17,7 @@ import { useSettings } from '../components/useSettings';
 import { runLabel } from '../play/result/stats';
 import type { RunSummary } from '../../store';
 import { BoardTable, type Own, type RowsRead } from './BoardTable';
-import { PERIOD_NAME, boardHref, pageOf } from './logic';
+import { PERIOD_NAME, boardHref, boardRunMatches, pageOf } from './logic';
 import { DASH } from '../components/dash';
 import { AUTO_RETRY_MS, useBoardRefresh } from './useBoardRefresh';
 
@@ -87,10 +87,7 @@ function Boards({ board, period, page, storedMs }: { board: Board; period: Perio
   const ownKey = ownId === null ? null : `${at}|${ownId}|${tries}|${ownTries}`;
 
   // The re-reads in place (useBoardRefresh): a verified run of the board shown, a return to the tab, a timer.
-  const matches = useCallback(
-    (run: RunSummary) => run.drill === board.drill && (board.drill === 'clusters' || run.durationMs === board.durationMs),
-    [board.drill, board.durationMs],
-  );
+  const matches = useCallback((run: RunSummary) => boardRunMatches(board, run), [board]);
   const { rev, bump, track, stamp } = useBoardRefresh(matches);
   const autoTries = useRef({ key: '', n: 0 });
 

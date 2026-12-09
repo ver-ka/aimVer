@@ -1,5 +1,5 @@
 import type { DailyDay } from '../../account/backend';
-import { dailyDate, dailyNumber } from '../../daily/def';
+import { addDays, dailyDate, dailyNumber } from '../../daily/def';
 import { monthName, seasonName } from '../leaderboards/logic';
 
 // The daily page's URLs and its calendar. Pure; no DOM. The URL is the page's whole state:
@@ -11,6 +11,12 @@ export function dayOf(q: string | null, today: number): number | null {
   if (!/^[1-9]\d*$/.test(q)) return null;
   const n = Number(q);
   return Number.isSafeInteger(n) && n <= today ? n : null;
+}
+
+/** The ms from `now` to the UTC midnight that ends `date` (zero or less once past), or null for a bad date. */
+export function msToDayEnd(date: string, now: number): number | null {
+  const next = addDays(date, 1);
+  return next === null ? null : Date.parse(`${next}T00:00:00Z`) - now;
 }
 
 /** A daily's page: `/daily` for today, `/daily?day=12`, `/daily?day=12&page=2`. */

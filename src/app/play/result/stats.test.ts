@@ -227,5 +227,7 @@ describe('boardText', () => {
     expect(boardText({ state: 'waiting' })).toBe('waiting');
     // Judged unverified, or played without the ticket it waited for: said plainly.
     expect(boardText({ state: 'unverified' })).toBe('unranked');
+    // A daily run that went up after its day closed (the day's end plus the grace): says why.
+    expect(boardText({ state: 'unverified', closed: true })).toBe('daily closed');
   });
 });
