@@ -19,19 +19,26 @@
 -- - room_seen nudges only when its tidy changed something (a seen time is not a change members re-read).
 -- - Creates: a create first closes open rooms with no current member seen within MEMBER_STALE_MS (rooms
 --   everyone left without a leave would otherwise hold ROOMS_OPEN_MAX until the daily cron); a player who
---   hosts an open room makes no other ('have_room', with that room's code).
+--   hosts an open room, or is a current member of one, makes no other ('have_room', with that room's code).
+-- - Every bulk close of rooms (the create's sweep here, the daily cron's idle close of part 2 or Task 9)
+--   locks its rows first in id order and skips rows a member call holds (select … order by r.id for
+--   update skip locked), so two bulk closes never deadlock and a room in use is not closed under it.
 -- - Limits answer before any lookup, so they tell nothing about a code: past ROOM_JOINS_HOUR_MAX join
 --   attempts or ROOM_PEEKS_HOUR_MAX peeks in the last hour the answer is 'too_fast' for any code, and
---   nothing more is recorded (room_limits holds at most the limit per player per hour).
+--   nothing more is recorded (room_limits holds at most the limit per player per hour). Each count runs
+--   under a per-player transaction advisory lock (two keys: hashtext of the function's name, hashtext of
+--   the player), so parallel calls cannot pass the limit; creates count under room_create's own lock.
 -- - Joins: every attempt counts toward ROOM_JOINS_HOUR_MAX; a kicked player never comes back; a locked
 --   room takes back only a member who left (not kicked) under MEMBER_STALE_MS ago; a ninth current
 --   member is refused under the room row's lock, so two joins at once cannot make nine.
 --
 -- Clients have nothing on the tables (rooms, room_members, room_limits): RLS is on, every grant revoked,
 -- no policies, the daily's pattern. Signed-in members act through the member calls (authenticated only);
--- a signed-in player reads room_peek (limited, so the code space cannot be walked; a signed-out visitor
--- of a room link is told to sign in) and anyone reads rooms_public (public rooms only); the server (service role) makes and joins rooms through
--- room_create and room_join. room_nudge, room_tidy, room_sweep, room_enter and room_after are internal.
+-- a signed-in player reads room_peek (limited, so the code space cannot be walked; a signed-out
+-- visitor of a room link is told to sign in; it writes, so call it with POST, never a read-only GET)
+-- and anyone reads rooms_public (public rooms only); the server (service role) makes and joins
+-- rooms through room_create and room_join. room_nudge, room_tidy, room_sweep, room_enter and
+-- room_after are internal.
 --
 -- Realtime: a room's channel is the private topic room:<room uuid> (the uuid, so a topic is not guessed
 -- from a code). Every write that changes a room sends a 'nudge' broadcast there from the database
@@ -386,6 +393,7 @@ declare
   me uuid := (select auth.uid());
 begin
   if me is not null then
+    perform pg_advisory_xact_lock(hashtext('room_peek'), hashtext(me::text));
     if (select count(*) from public.room_limits l where l.user_id = me and l.kind = 'peek' and l.at > now() - interval '1 hour') >= 120 then
       return jsonb_build_object('error', 'too_fast');
     end if;
@@ -430,10 +438,11 @@ grant execute on function public.rooms_public(integer) to anon, authenticated, s
 
 -- Makes a room of p_code (upper-cased) with p_user as host and first member: { "id": uuid }, or
 -- { "error": 'too_fast' } (ROOMS_MADE_HOUR_MAX, 10, made in the last hour), 'busy' (ROOMS_OPEN_MAX, 40,
--- rooms open), 'have_room' with "code" (p_user hosts an open room) or 'taken' (an open room holds the
--- code). First it closes open rooms with no current member seen within MEMBER_STALE_MS (600 s), so rooms
--- everyone abandoned free the cap at once (at most ROOMS_OPEN_MAX rows to look at). Creates are few:
--- one at a time (an advisory lock), so the open-room count holds.
+-- rooms open), 'have_room' with "code" (p_user hosts an open room or is a current member of one) or
+-- 'taken' (an open room holds the code). First it closes open rooms with no current member seen within
+-- MEMBER_STALE_MS (600 s), so rooms everyone abandoned free the cap at once (at most ROOMS_OPEN_MAX rows
+-- to look at), locking them in id order and skipping rooms a member call holds (the bulk-close rule
+-- above). Creates are few: one at a time (an advisory lock), so the counts hold.
 create function public.room_create(p_user uuid, p_code text, p_settings jsonb) returns jsonb
   language plpgsql volatile security definer set search_path = ''
   as $$
@@ -444,14 +453,25 @@ declare
 begin
   perform pg_advisory_xact_lock(hashtext('public.room_create'));
   update public.rooms r set closed_at = now()
-  where r.closed_at is null and not exists (
-    select 1 from public.room_members m
-    where m.room_id = r.id and not m.kicked and m.left_at is null and m.seen_at >= now() - interval '600 seconds'
+  where r.id in (
+    select a.id from public.rooms a
+    where a.closed_at is null and not exists (
+      select 1 from public.room_members m
+      where m.room_id = a.id and not m.kicked and m.left_at is null and m.seen_at >= now() - interval '600 seconds'
+    )
+    order by a.id
+    for update skip locked
   );
   if (select count(*) from public.room_limits l where l.user_id = p_user and l.kind = 'create' and l.at > now() - interval '1 hour') >= 10 then
     return jsonb_build_object('error', 'too_fast');
   end if;
-  select r.code into mine from public.rooms r where r.host = p_user and r.closed_at is null order by r.created_at desc limit 1;
+  select r.code into mine
+  from public.rooms r
+  where r.closed_at is null and (r.host = p_user or exists (
+    select 1 from public.room_members m where m.room_id = r.id and m.user_id = p_user and not m.kicked and m.left_at is null
+  ))
+  order by r.created_at desc
+  limit 1;
   if mine is not null then
     return jsonb_build_object('error', 'have_room', 'code', mine);
   end if;
@@ -483,6 +503,7 @@ declare
   mem public.room_members;
   tidied boolean;
 begin
+  perform pg_advisory_xact_lock(hashtext('room_join'), hashtext(p_user::text));
   if (select count(*) from public.room_limits l where l.user_id = p_user and l.kind = 'join' and l.at > now() - interval '1 hour') >= 60 then
     return jsonb_build_object('error', 'too_fast');
   end if;

@@ -205,10 +205,15 @@ describe('rooms', () => {
       expect(await create(uid, 'ABCD')).toHaveProperty('id');
       expect(await create(uid, 'WXYZ')).toEqual({ error: 'have_room', code: 'ABCD' });
       expect(await limits(uid, 'create')).toBe(1);
-      // once the room is closed, or host passed on, they may make another
+      // handing host on does not free them: a current member of an open room makes no other
       const other = await player();
       await join(other, 'ABCD');
       expect(await call(uid, 'room_make_host($1, $2)', ['ABCD', other])).toBe('ok');
+      expect(await create(uid, 'WXYZ')).toEqual({ error: 'have_room', code: 'ABCD' });
+      // nor does joining one: the joiner is a current member
+      expect(await create(other, 'WXYZ')).toEqual({ error: 'have_room', code: 'ABCD' });
+      // once they leave, they may
+      expect(await call(uid, 'room_leave($1)', ['ABCD'])).toBe('ok');
       expect(await create(uid, 'WXYZ')).toHaveProperty('id');
     });
   });
@@ -506,6 +511,40 @@ describe('rooms', () => {
 
     it('the migration never enables RLS on realtime.messages', () => {
       expect(readFileSync(MIGRATION, 'utf8')).not.toMatch(/alter\s+table\s+realtime\.messages/i);
+    });
+  });
+
+  describe('the hourly limits are serialised per player', () => {
+    /** The two-key advisory locks this backend holds on (`name`, `uid`). */
+    const held = (q: (text: string, params?: unknown[]) => Promise<{ n: number }[]>, name: string, uid: string) =>
+      q(
+        `select count(*)::int as n from pg_locks where locktype = 'advisory' and pid = pg_backend_pid() and objsubid = 2
+           and classid = (hashtext($1)::bigint & 4294967295)::oid and objid = (hashtext($2)::bigint & 4294967295)::oid`,
+        [name, uid],
+      );
+
+    it('a peek takes the player\'s room_peek lock before counting', async () => {
+      const uid = await player();
+      const n = await db.as(user(uid), async (q) => {
+        await q(`select public.room_peek('ZZZZ')`);
+        return held(q, 'room_peek', uid);
+      });
+      expect(n).toEqual([{ n: 1 }]);
+    });
+
+    it('a join takes the player\'s room_join lock before counting, even past the limit', async () => {
+      const uid = await player();
+      const n = await db.as(SERVICE, async (q) => {
+        await q(`select public.room_join($1, 'ZZZZ')`, [uid]);
+        return held(q, 'room_join', uid);
+      });
+      expect(n).toEqual([{ n: 1 }]);
+      await db.sql(`insert into public.room_limits (user_id, kind) select $1, 'join' from generate_series(1, $2::int)`, [uid, ROOM_JOINS_HOUR_MAX]);
+      const past = await db.as(SERVICE, async (q) => {
+        const [{ v }] = await q<{ v: unknown }>(`select public.room_join($1, 'ZZZZ') as v`, [uid]);
+        return { v, locks: await held(q, 'room_join', uid) };
+      });
+      expect(past).toEqual({ v: { error: 'too_fast' }, locks: [{ n: 1 }] });
     });
   });
 

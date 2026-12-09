@@ -810,10 +810,10 @@ describe('schema', () => {
         [uid],
       );
     }
-    // u1 makes a room and u2 joins it; u2 makes one of its own.
+    // u2 makes a room of its own; u1 makes a room and u2 joins it.
+    await db.as(SERVICE, (q) => q(`select public.room_create($1, 'WXYZ', '{}')`, [u2]));
     const room = await db.as(SERVICE, (q) => q<{ v: { id: string } }>(`select public.room_create($1, 'ABCD', '{}') as v`, [u1]));
     await db.as(SERVICE, (q) => q(`select public.room_join($1, 'ABCD')`, [u2]));
-    await db.as(SERVICE, (q) => q(`select public.room_create($1, 'WXYZ', '{}')`, [u2]));
     await db.sql(`delete from auth.users where id = $1`, [u1]);
     for (const t of ['profiles', 'runs', 'docs', 'submissions', 'daily_runs', 'daily_bests']) {
       const col = t === 'profiles' ? 'id' : 'user_id';
