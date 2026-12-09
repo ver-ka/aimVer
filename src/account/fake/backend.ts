@@ -63,6 +63,7 @@ import type {
 import { submitResOf } from '../backend';
 import type { RunSummary } from '../../store';
 import type { DailyToday } from '../../daily/def';
+import { streakOf } from '../../daily/streak';
 import { dailyDaysFor, dailyRanked, dailyStreakFor } from './daily';
 import { FAKE_STORAGE_ORIGIN, PROVIDER_USERS, counted, emptyState, identityOf, onBoard, ranked, seasonStandings, shown, type FakeRun, type FakeState, type StoredProfile } from './state';
 import { fakeDeps } from './server';
@@ -721,7 +722,9 @@ export class FakeBackend implements Backend {
       if (failing(s, 'dailyMe') || !dailyDayOk(day)) return FAILED;
       const all = dailyRanked(s, day);
       const own = all.find((r) => r.userId === userId);
-      return ok({ own: own ? { row: boardRowOf(s, shown(s), own), total: all.length } : null, streak: dailyStreakFor(s, userId) });
+      // The streak is the caller's alone (daily_me): another player's, or anyone's signed out, reads as none.
+      const streak = s.session === userId ? dailyStreakFor(s, userId) : streakOf([]);
+      return ok({ own: own ? { row: boardRowOf(s, shown(s), own), total: all.length } : null, streak });
     });
   }
 

@@ -119,6 +119,7 @@ describe('fake daily', () => {
     });
     daily(s, players[0], 8, 1);
     s.reads = {};
+    s.session = players[0];
     const b = new FakeBackend(storeOf(s));
     const page2 = data(await b.dailyBoard(9, 2));
     expect(page2.total).toBe(PAGE_SIZE + 3);
@@ -133,7 +134,16 @@ describe('fake daily', () => {
     expect(me.streak).toEqual({ best: 2, lastDay: 9, lastRun: 2 });
     expect(data(await b.dailyMe(10, players[0]))).toEqual({ own: null, streak: { best: 2, lastDay: 9, lastRun: 2 } });
     expect(data(await b.dailyMe(9, uid()))).toEqual({ own: null, streak: streakOf([]) });
-    expect(b.control.get().reads).toEqual({ dailyBoard: 4, dailyMe: 3 });
+    // the streak is the caller's alone: another player's row stays public, their streak reads as none
+    const theirs = data(await b.dailyMe(9, players[1]));
+    expect(theirs.own).toMatchObject({ row: { rank: 2, userId: players[1] } });
+    expect(theirs.streak).toEqual(streakOf([]));
+    s.session = null;
+    const out = new FakeBackend(storeOf(s));
+    const anon = data(await out.dailyMe(9, players[0]));
+    expect(anon.own).toMatchObject({ row: { rank: 1, userId: players[0] } });
+    expect(anon.streak).toEqual(streakOf([]));
+    expect(b.control.get().reads).toEqual({ dailyBoard: 4, dailyMe: 4 });
 
     b.control.set({ failing: ['daily', 'dailyBoard', 'dailyMe'] });
     expect(await b.daily()).toEqual({ ok: false, error: 'failed' });

@@ -700,13 +700,18 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>, s
       const me = (await b.session())!.id;
       const played = await playDaily(r, 1);
       if (played === null) return ctx.skip('no daily today, or every honest run is held by the board\'s top');
-      await r.signOut();
       const day = played.today.number;
       const mine = data(await b.dailyMe(day, me));
       expect(mine.own?.row).toMatchObject({ userId: me, score: played.scores[0] });
       expect(mine.streak).toEqual({ best: 1, lastDay: day, lastRun: 1 });
       expect(data(await b.dailyMe(day + 1, me))).toEqual({ own: null, streak: { best: 1, lastDay: day, lastRun: 1 } });
       expect(data(await b.dailyMe(day, other))).toEqual({ own: null, streak: { best: 0, lastDay: null, lastRun: 0 } });
+      // the streak is the caller's alone: another player, or anyone signed out, sees the row but no streak
+      const none = { best: 0, lastDay: null, lastRun: 0 };
+      await r.signInAs(2);
+      expect(data(await b.dailyMe(day, me))).toEqual({ own: mine.own, streak: none });
+      await r.signOut();
+      expect(data(await b.dailyMe(day, me))).toEqual({ own: mine.own, streak: none });
     }, 120_000);
 
     check('dailyDays gives the signed-in player their own days played with their ranks, and nothing of another', async (ctx) => {

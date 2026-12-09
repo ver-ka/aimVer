@@ -122,8 +122,9 @@ describe('daily', () => {
     const aRun = await daily(a, 5, 300);
     await daily(b, 5, 400);
     await daily(heldOnly, 5, 999, { held: true });
-    const me = async (day: number, uid: string) =>
-      (await as<{ v: Row }>(ANON, `select public.daily_me($1, $2) as v`, [day, uid]))[0].v;
+    // read as that player (the streak is the caller's alone), or as `who`
+    const me = async (day: number, uid: string, who: Who = user(uid)) =>
+      (await as<{ v: Row }>(who, `select public.daily_me($1, $2) as v`, [day, uid]))[0].v;
 
     const mine = await me(5, a);
     expect(mine.streak).toEqual({ best: 2, last_day: 5, last_run: 2 });
@@ -133,6 +134,13 @@ describe('daily', () => {
     expect(mine.row).toMatchObject({ rank: 2, total: 2, user_id: a, run_id: aRun, score: 300, has_log: false });
     expect(await me(5, heldOnly)).toEqual({ row: null, streak: { best: 1, last_day: 5, last_run: 1 } });
     expect(await me(5, crypto.randomUUID())).toEqual({ row: null, streak: { best: 0, last_day: null, last_run: 0 } });
+    // Another player, anon or the server: the board row stays, the streak reads as none (it would tell
+    // the days a player's runs were all held).
+    const none = { best: 0, last_day: null, last_run: 0 };
+    for (const who of [user(b), ANON, SERVICE]) {
+      expect(await me(5, a, who)).toEqual({ row: mine.row, streak: none });
+      expect(await me(5, heldOnly, who)).toEqual({ row: null, streak: none });
+    }
   });
 
   it('daily_days: the caller\'s own played days of a span, each with its rank on that board or none (held); no hidden; none banned', async () => {
@@ -335,6 +343,51 @@ describe('daily', () => {
     const keep = await daily(uid, 6, 10);
     await db.sql(`delete from public.runs where user_id = $1 and id = $2`, [uid, run]);
     expect(await db.sql(`select run_id from public.daily_runs`)).toEqual([{ run_id: keep }]);
+  });
+
+  it('daily_bests keeps each player\'s best row of a day that is not held, through writes, releases, holds and deletes', async () => {
+    const [a, b] = [await player(), await player()];
+    const bests = async () =>
+      (await db.sql<Row>(`select day, user_id, run_id, score from public.daily_bests order by day, score desc`)).map((r) => [r.day, r.user_id, r.run_id, r.score]);
+    const a1 = await daily(a, 5, 100, { at: '2026-12-10T01:00:00Z' });
+    const a2 = await daily(a, 5, 300, { at: '2026-12-10T02:00:00Z' });
+    // a tie on score goes to the earlier row, then the lower run id, as the board's order
+    await daily(a, 5, 300, { at: '2026-12-10T03:00:00Z' });
+    const aHeld = await daily(a, 5, 900, { held: true });
+    const a6 = await daily(a, 6, 50);
+    const b1 = await daily(b, 5, 200);
+    expect(await bests()).toEqual([[5, a, a2, 300], [5, b, b1, 200], [6, a, a6, 50]]);
+    // the server's write (daily_write) keeps it too
+    const id = crypto.randomUUID();
+    await db.sql(
+      `insert into public.runs (user_id, id, at, drill, duration_ms, played_ms, score, accuracy, cm360, data)
+       values ($1, $2, now(), 'gridshot', 30000, 30000, 400, 1, 30, '{}')`,
+      [b, id],
+    );
+    await as(SERVICE, `select public.daily_write($1, $2)`, [b, JSON.stringify({ run_id: id, day: 5, at: '2026-12-10T09:00:00Z', score: 400, accuracy: 1, cm360: 30 })]);
+    expect(await bests()).toEqual([[5, b, id, 400], [5, a, a2, 300], [6, a, a6, 50]]);
+    // a release puts the held row in; holding it again takes it out
+    await db.sql(`update public.daily_runs set held = false where user_id = $1 and run_id = $2`, [a, aHeld]);
+    expect((await bests())[0]).toEqual([5, a, aHeld, 900]);
+    await db.sql(`update public.daily_runs set held = true where user_id = $1 and run_id = $2`, [a, aHeld]);
+    expect((await bests())[1]).toEqual([5, a, a2, 300]);
+    // deleting the best's run (and so its daily row) falls back to the next row, and the last one leaves none
+    await db.sql(`delete from public.runs where user_id = $1 and id = $2`, [a, a2]);
+    expect((await bests())[1]).toEqual([5, a, expect.any(String), 300]);
+    await db.sql(`delete from public.runs where user_id = $1 and id = $2`, [a, a6]);
+    expect((await bests()).map((r) => r[0])).toEqual([5, 5]);
+    // a hidden best's run leaves daily_bests alone; the board passes over it to the next counted row
+    const [bestA] = (await db.sql<Row>(`select run_id from public.daily_bests where user_id = $1 and day = 5`, [a]));
+    await db.sql(`update public.runs set hidden = true where user_id = $1 and id = $2`, [a, bestA.run_id]);
+    expect((await page(5)).map((r) => [r.user_id, r.run_id])).toEqual([[b, id], [a, a1]]);
+    // nobody reads it but the functions
+    for (const who of [ANON, user(a)]) await expect(as(who, `select * from public.daily_bests`)).rejects.toThrow(DENIED);
+    // rows loaded without triggers (session_replication_role = replica, as the tests' loader) still keep it
+    await db.sql('begin');
+    await db.sql('set local session_replication_role = replica');
+    const c1 = await daily(b, 7, 70);
+    await db.sql('commit');
+    expect((await bests()).at(-1)).toEqual([7, b, c1, 70]);
   });
 
   it('drill boards ignore daily runs', async () => {

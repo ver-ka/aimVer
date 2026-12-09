@@ -795,7 +795,7 @@ describe('schema', () => {
       );
     }
     await db.sql(`delete from auth.users where id = $1`, [u1]);
-    for (const t of ['profiles', 'runs', 'docs', 'submissions', 'daily_runs']) {
+    for (const t of ['profiles', 'runs', 'docs', 'submissions', 'daily_runs', 'daily_bests']) {
       const col = t === 'profiles' ? 'id' : 'user_id';
       expect(await db.sql(`select ${col} as uid from public.${t}`)).toEqual([{ uid: u2 }]);
     }
@@ -809,7 +809,7 @@ describe('schema', () => {
   it('every public table has row-level security', async () => {
     const rows = await db.sql(`select relname, relrowsecurity from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r' order by relname`);
     expect(rows).toEqual(
-      ['banned_identities', 'capacity', 'daily_runs', 'docs', 'profiles', 'reserved_handles', 'runs', 'submissions', 'ticket_mints', 'ticket_reuses'].map((relname) => ({ relname, relrowsecurity: true })),
+      ['banned_identities', 'capacity', 'daily_bests', 'daily_runs', 'docs', 'profiles', 'reserved_handles', 'runs', 'submissions', 'ticket_mints', 'ticket_reuses'].map((relname) => ({ relname, relrowsecurity: true })),
     );
   });
 });

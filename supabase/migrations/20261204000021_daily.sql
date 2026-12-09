@@ -22,10 +22,10 @@
 --   so the SQL needs no epoch. The rule is streakOf of src/daily/streak.ts; its STREAK_CASES run here too.
 --
 -- Clients read only through daily_page (a page of a board, board_page's limit and offset), daily_me
--- (a player's row on a board and their streak); a signed-in player reads their own played days and ranks
--- through daily_days (the daily page's calendar), which answers the caller alone. They have nothing on the table: RLS is on, every grant
--- revoked, no policies. The server (service role) writes through daily_write (once per run) and reads
--- through daily_top, daily_best, daily_verdict and daily_rank. daily_window and daily_streak are internal.
+-- (a player's row on a board, and the caller's own streak); a signed-in player reads their own played days and ranks
+-- through daily_days (the daily page's calendar), which answers the caller alone. They have nothing on the tables (daily_runs,
+-- and daily_bests, each player's best row of a day, kept by triggers): RLS is on, every grant revoked, no policies. The server (service role) writes through daily_write (once per run) and reads
+-- through daily_top, daily_best, daily_verdict and daily_rank. daily_window, daily_streak and daily_bests_sync are internal.
 --
 -- Releasing a held daily run (owner, SQL editor; there is no review UI and no stored log). It must
 -- return exactly one row; none means a mistyped id, and nothing changed:
@@ -65,23 +65,95 @@ create index runs_hidden on public.runs (user_id, id) where hidden;
 alter table public.daily_runs enable row level security;
 revoke all on public.daily_runs from anon, authenticated;
 
--- Internal: the daily board of p_day (the rule above). As board_window, the shown player comes by the
--- join (after the distinct on, which keeps or drops a player's rows together) rather than shown() per
--- row; the hidden flag by the run's primary key.
+-- Each player's best row of each day that is not held, by (score desc, at, run_id): the board and the
+-- calendar read one row a player instead of every attempt (plays are unlimited; at 20000 players
+-- making 10 attempts a day, the calendar took about 6.5 s reading the attempts). Kept by the triggers
+-- below on every write to daily_runs (the server's daily_write, a release or hold, a delete with the
+-- run or the account). It does not look at runs.hidden or runs.verified: a reader checks the best's
+-- run and, when it is off, finds that player's best counted row of the day again in daily_runs.
+-- RLS on, no grants, no policies, as daily_runs.
+create table public.daily_bests (
+  day integer not null,
+  user_id uuid not null,
+  run_id uuid not null,
+  at timestamptz not null,
+  score double precision not null,
+  accuracy double precision not null,
+  cm360 double precision not null,
+  primary key (day, user_id),
+  foreign key (user_id, run_id) references public.daily_runs (user_id, run_id) on delete cascade
+);
+create index daily_bests_run on public.daily_bests (user_id, run_id);
+alter table public.daily_bests enable row level security;
+revoke all on public.daily_bests from anon, authenticated;
+
+-- Internal (trigger): daily_bests of each (user, day) in the statement's rows, found again from
+-- daily_runs. The statement's rows come as a transition table (`changed`), so a bulk load costs one
+-- pass. Rows already in daily_bests for those keys are replaced. Two writes of the same player's day
+-- at once (two daily runs sent together) each upsert their own best; the later one keeps the better.
+create function public.daily_bests_sync() returns trigger
+  language plpgsql security definer set search_path = ''
+  as $$
+begin
+  if tg_op <> 'INSERT' then
+    -- an update or delete can lower the best: drop the keys' rows first
+    delete from public.daily_bests b
+    using (select distinct c.day, c.user_id from changed c) k
+    where b.day = k.day and b.user_id = k.user_id;
+  end if;
+  insert into public.daily_bests as b (day, user_id, run_id, at, score, accuracy, cm360)
+  select distinct on (d.day, d.user_id) d.day, d.user_id, d.run_id, d.at, d.score, d.accuracy, d.cm360
+  from public.daily_runs d
+  where (d.day, d.user_id) in (select c.day, c.user_id from changed c) and not d.held
+  order by d.day, d.user_id, d.score desc, d.at, d.run_id
+  on conflict (day, user_id) do update
+    set run_id = excluded.run_id, at = excluded.at, score = excluded.score, accuracy = excluded.accuracy, cm360 = excluded.cm360
+    where excluded.score > b.score or (excluded.score = b.score and (excluded.at, excluded.run_id) < (b.at, b.run_id));
+  return null;
+end $$;
+revoke execute on function public.daily_bests_sync() from public, anon, authenticated, service_role;
+
+-- A trigger with transition tables takes one event; an update's old and new rows share their keys
+-- except a changed day or user, which no writer does (the update trigger reads the new rows).
+create trigger daily_bests_insert after insert on public.daily_runs
+  referencing new table as changed for each statement execute function public.daily_bests_sync();
+create trigger daily_bests_update after update on public.daily_runs
+  referencing new table as changed for each statement execute function public.daily_bests_sync();
+create trigger daily_bests_delete after delete on public.daily_runs
+  referencing old table as changed for each statement execute function public.daily_bests_sync();
+-- They fire under session_replication_role = replica too (a bulk load without the other triggers).
+alter table public.daily_runs enable always trigger daily_bests_insert;
+alter table public.daily_runs enable always trigger daily_bests_update;
+alter table public.daily_runs enable always trigger daily_bests_delete;
+
+-- Internal: the daily board of p_day (the rule above). Each player's best row comes from daily_bests
+-- (one row a player, however many attempts) with its run looked up by primary key; a player whose
+-- best's run is hidden or verified has their best counted row found again in daily_runs (rare). As
+-- board_window, the shown player comes by the join rather than shown() per row.
 create function public.daily_window(p_day integer)
   returns table (rank bigint, total bigint, user_id uuid, handle text, avatar_url text, country text, run_id uuid,
     score double precision, accuracy double precision, cm360 double precision, at timestamptz, has_log boolean)
   language sql stable security definer set search_path = ''
   as $$
+  with top as materialized (
+    select t.user_id, t.run_id, t.score, t.accuracy, t.cm360, t.at, (r.hidden or r.verified) as off
+    from public.daily_bests t
+    join public.runs r on r.user_id = t.user_id and r.id = t.run_id
+    where t.day = p_day
+  ), b as (
+    select top.user_id, top.run_id, top.score, top.accuracy, top.cm360, top.at from top where not top.off
+    union all
+    select * from (
+      select distinct on (d.user_id) d.user_id, d.run_id, d.score, d.accuracy, d.cm360, d.at
+      from public.daily_runs d
+      join public.runs r on r.user_id = d.user_id and r.id = d.run_id and not r.hidden and not r.verified
+      where d.day = p_day and not d.held and d.user_id in (select top.user_id from top where top.off)
+      order by d.user_id, d.score desc, d.at, d.run_id
+    ) f
+  )
   select row_number() over w, count(*) over (), b.user_id, p.handle, public.avatar_shown(p.id, p.avatar_url), p.country,
     b.run_id, b.score, b.accuracy, b.cm360, b.at, false
-  from (
-    select distinct on (d.user_id) d.user_id, d.run_id, d.score, d.accuracy, d.cm360, d.at
-    from public.daily_runs d
-    join public.runs r on r.user_id = d.user_id and r.id = d.run_id and not r.hidden and not r.verified
-    where d.day = p_day and not d.held
-    order by d.user_id, d.score desc, d.at, d.run_id
-  ) b
+  from b
   join public.profiles p on p.id = b.user_id and not p.banned
   window w as (order by b.score desc, b.at, b.run_id)
   order by 1
@@ -126,13 +198,18 @@ $$;
 -- A player's row of a daily board (null when they are not on it) and their streak:
 -- { "row": { rank, total, user_id, handle, avatar_url, country, run_id, score, accuracy, cm360, at, has_log } | null,
 --   "streak": { best, last_day, last_run } }.
+-- The row is public (it is on the board). The streak is the signed-in caller's alone: for any other
+-- p_user (or no session) it is { 0, null, 0 }, since a streak counts held days, and a streak ending
+-- today with no row would tell that every run of the player's today is held (as daily_days).
 create function public.daily_me(p_day integer, p_user uuid) returns jsonb
   language sql stable security definer set search_path = ''
   as $$
   select jsonb_build_object(
     'row', (select to_jsonb(w) from public.daily_window(p_day) w where w.user_id = p_user),
-    'streak', (select jsonb_build_object('best', s.best, 'last_day', s.last_day, 'last_run', s.last_run)
-               from public.daily_streak(p_user) s))
+    'streak', coalesce(
+      (select jsonb_build_object('best', s.best, 'last_day', s.last_day, 'last_run', s.last_run)
+       from public.daily_streak(p_user) s where p_user = (select auth.uid())),
+      jsonb_build_object('best', 0, 'last_day', null, 'last_run', 0)))
 $$;
 
 -- The days of p_from to p_to the caller played (the streak's days: their rows whose run is not hidden,
@@ -144,9 +221,9 @@ $$;
 --
 -- The rank is daily_window's, worked out without building each board (a month of boards at 20000
 -- players a day would take seconds): the caller's best counted row of each day (`mine`), then each
--- player's best row of those days read in daily_runs_board's order (`raw`, a stream with no sort). A row
--- whose run is hidden is rare: they are found through runs_hidden, and the players with one on a day
--- (`bad`) have their best counted row of it found again (`fixed`). The rank is 1 plus the shown players
+-- player's best row of those days from daily_bests (`raw`, one row a player). A best whose run is hidden
+-- is rare: they are found through runs_hidden, and those players (`bad`) have their best counted row of
+-- the day found again (`fixed`). The rank is 1 plus the shown players
 -- whose best comes before the caller's in (score desc, at, run_id), and the total is the shown players
 -- (`shown`, the profiles read once).
 --
@@ -173,20 +250,19 @@ create function public.daily_days(p_user uuid, p_from integer, p_to integer)
     where d.user_id = p_user and not d.held and d.day in (select played.day from played)
     order by d.day, d.score desc, d.at, d.run_id
   ), bad as (
-    select e.day, e.user_id, e.run_id
+    select t.day, t.user_id
     from public.runs r
-    join public.daily_runs e on e.user_id = r.user_id and e.run_id = r.id
-    where r.hidden and e.day = any(array(select mine.day from mine)) and not e.held
+    join public.daily_bests t on t.user_id = r.user_id and t.run_id = r.id
+    where r.hidden and t.day = any(array(select mine.day from mine))
   ), raw as (
-    select distinct on (d.day, d.user_id) d.day, d.user_id, d.score, d.at, d.run_id
-    from public.daily_runs d
-    where d.day = any(array(select mine.day from mine)) and not d.held
-    order by d.day, d.user_id, d.score desc, d.at, d.run_id
+    select t.day, t.user_id, t.score, t.at, t.run_id
+    from public.daily_bests t
+    where t.day = any(array(select mine.day from mine))
   ), fixed as (
     select distinct on (d.day, d.user_id) d.day, d.user_id, d.score, d.at, d.run_id
     from public.daily_runs d
     where (d.day, d.user_id) in (select bad.day, bad.user_id from bad) and not d.held
-      and (d.user_id, d.run_id) not in (select bad.user_id, bad.run_id from bad)
+      and not exists (select 1 from public.runs r where r.user_id = d.user_id and r.id = d.run_id and r.hidden)
     order by d.day, d.user_id, d.score desc, d.at, d.run_id
   ), best as (
     select raw.day, raw.user_id, raw.score, raw.at, raw.run_id from raw

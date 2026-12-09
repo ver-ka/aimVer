@@ -64,14 +64,12 @@ export default function PrivacyPage() {
             sensitivity (cm/360 and degrees per count), from which your dpi can be worked out;
           </li>
           <li>the boards your ranked runs appear on;</li>
-          <li>
-            your dailies: your best counted score on each day&apos;s daily board and your rank there, the days you played the daily, and
-            your daily streak (the days in a row you played, and your longest run of them).
-          </li>
+          <li>your dailies: your best counted score on each day&apos;s daily board and your rank there.</li>
         </ul>
         <p>
-          Private to you: your settings, presets, playlists and finder sessions; the scores of runs that are not ranked; and a run held
-          for review (its log is closed to everyone while it is held). Other people cannot read these.
+          Private to you: your settings, presets, playlists and finder sessions; the scores of runs that are not ranked; your daily streak
+          and calendar (the days you played the daily, and your longest run of them); and a run held for review (its log is closed to
+          everyone while it is held). Other people cannot read these.
         </p>
       </section>
 

@@ -67,7 +67,8 @@ export interface RecentRow { runId: string; board: Board; score: number; accurac
 /**
  * A player's place on a daily's board and their streak (daily_me): `own` null when they are not on it
  * (no counted run that day, held or hidden ones aside); the streak as raw facts, which the browser reads
- * against today's number (src/daily/streak.ts currentStreak).
+ * against today's number (src/daily/streak.ts currentStreak), and only to the player themself (another
+ * player, or anyone signed out, reads a streak of none: it counts held days).
  */
 export interface DailyMe { own: { row: BoardRow; total: number } | null; streak: DailyStreak }
 
@@ -167,7 +168,7 @@ export interface Backend {
   dailyTickets(count: number): Promise<Res<Ticket[]>>;
   /** A page of daily `day`'s board: each shown player's best counted run, ranked from 1. Public. `failed` for a day that is no whole number of at least 1. */
   dailyBoard(day: number, page: number): Promise<Res<{ rows: BoardRow[]; total: number }>>;
-  /** The player's row of daily `day`'s board, or null, and their streak. Public. */
+  /** The player's row of daily `day`'s board, or null (public), and their streak: the signed-in player's own only, none (0, null, 0) for anyone else or signed out. */
   dailyMe(day: number, userId: string): Promise<Res<DailyMe>>;
   /**
    * The days from `from` to `to` (DAILY_DAYS_SPAN at most from `from`; the rest is cut) the player played,

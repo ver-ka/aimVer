@@ -310,8 +310,13 @@ describe('functions', () => {
       for (const p of state.profiles) {
         const want = dailyStreakFor(state, p.id);
         for (const day of [today - 1, today - 5]) {
-          const got = await one<{ row: Row | null; streak: Row }>(ANON, `select public.daily_me($1, $2) as v`, [day, p.id]);
+          // the streak is the caller's alone: read as the player; anon gets the row and no streak
+          const got = await one<{ row: Row | null; streak: Row }>(user(p.id), `select public.daily_me($1, $2) as v`, [day, p.id]);
           expect({ best: got.streak.best, lastDay: got.streak.last_day, lastRun: got.streak.last_run }).toEqual(want);
+          expect(data(await fakeOf({ ...state, session: p.id }).dailyMe(day, p.id)).streak).toEqual(want);
+          const anon = await one<{ row: Row | null; streak: Row }>(ANON, `select public.daily_me($1, $2) as v`, [day, p.id]);
+          expect(anon).toEqual({ row: got.row, streak: { best: 0, last_day: null, last_run: 0 } });
+          expect(data(await fakeOf({ ...state, session: null }).dailyMe(day, p.id)).streak).toEqual({ best: 0, lastDay: null, lastRun: 0 });
           const own = data(await fake.dailyMe(day, p.id)).own;
           expect(got.row === null ? null : { row: boardRowOf(got.row), total: Number(got.row.total) }).toEqual(own);
           if (own !== null) owns++;
@@ -1143,9 +1148,10 @@ describe('functions', () => {
     expect(ms, 'season_podiums_at').toBeLessThan(1500);
   }, 120_000);
 
-  it('a daily board read stays cheap with 20000 players', async () => {
-    // Every player has a daily run on day 7 (its runs row unverified, as the server stores one), and one
-    // on day 6, so the read steps past another day's rows. The bound is the board read's above.
+  it('a daily board read stays cheap with 20000 players at 10 attempts a day', async () => {
+    // Every player has 10 daily runs on day 7 (their runs rows unverified, as the server stores one;
+    // plays are unlimited and every attempt is a row), and 10 on day 6, so the read steps past another
+    // day's rows. The bound is the board read's above.
     await db.sql('begin');
     await db.sql('set local session_replication_role = replica');
     await db.sql(`insert into auth.users (id) select gen_random_uuid() from generate_series(1, 20000)`);
@@ -1154,7 +1160,7 @@ describe('functions', () => {
       `insert into public.runs (user_id, id, at, drill, duration_ms, played_ms, score, accuracy, cm360, data)
        select u.id, gen_random_uuid(), timestamptz '2026-12-07 00:00:00+00' + make_interval(secs => d * 86400 + random() * 86000),
          'gridshot', 30000, 30000, random() * 1000, 1, 30, '{}'
-       from auth.users u, generate_series(6, 7) d`,
+       from auth.users u, generate_series(6, 7) d, generate_series(1, 10) k`,
     );
     await db.sql(
       `insert into public.daily_runs (user_id, run_id, day, at, score, accuracy, cm360)
@@ -1163,26 +1169,33 @@ describe('functions', () => {
     await db.sql('commit');
     await db.sql('analyze');
     expect(await db.sql(`select day, count(*)::int as n from public.daily_runs group by day order by day`)).toEqual([
-      { day: 6, n: 20000 },
-      { day: 7, n: 20000 },
+      { day: 6, n: 200000 },
+      { day: 7, n: 200000 },
     ]);
+    // the load kept daily_bests (its triggers fire on a bulk load too): one row a player a day
+    expect(await db.sql(`select count(*)::int as n from public.daily_bests`)).toEqual([{ n: 40000 }]);
     const [{ id: uid }] = await db.sql<{ id: string }>(`select id from auth.users limit 1`);
-    for (const [text, params, rows] of [
-      [`select * from public.daily_page(7, 100, 0)`, [], 100],
-      [`select * from public.daily_page(7, 100, 19950)`, [], 50],
-      [`select public.daily_me(7, $1)`, [uid], 1],
+    for (const [who, text, params, rows] of [
+      [ANON, `select * from public.daily_page(7, 100, 0)`, [], 100],
+      [ANON, `select * from public.daily_page(7, 100, 19950)`, [], 50],
+      [ANON, `select public.daily_me(7, $1)`, [uid], 1],
+      [user(uid), `select public.daily_me(7, $1)`, [uid], 1],
+      [SERVICE, `select * from public.daily_top(7)`, [], 1],
+      [SERVICE, `select * from public.daily_rank(7, $1)`, [uid], 1],
     ] as const) {
       const t0 = performance.now();
-      const got = await as(ANON, text, [...params]);
+      const got = await as(who, text, [...params]);
       const ms = performance.now() - t0;
+      console.log(`${text} (${who.role}) at 10 attempts: ${Math.round(ms)} ms`);
       expect([text, got.length]).toEqual([text, rows]);
       expect(ms, text).toBeLessThan(1500);
     }
-  }, 120_000);
+  }, 300_000);
 
-  it('the calendar\'s read stays cheap for a player who played every day: 31 boards of 20000 players beside a million drill runs', async () => {
-    // Every player has a counted daily run on each of days 1 to 31, and 50 verified drill runs; one of them
-    // reads their month. A few rows that rank nowhere are mixed in (held, hidden, a banned player's).
+  it('the calendar\'s read stays cheap for a player who played every day: 31 boards of 20000 players at 10 attempts a day beside a million drill runs', async () => {
+    // Every player has 10 counted daily runs on each of days 1 to 31 (every attempt is a row), and 50
+    // verified drill runs; one of them reads their month. A few rows that rank nowhere are mixed in (held,
+    // hidden, a banned player's).
     await db.sql('begin');
     await db.sql('set local session_replication_role = replica');
     await db.sql(`insert into auth.users (id) select gen_random_uuid() from generate_series(1, 20000)`);
@@ -1191,7 +1204,7 @@ describe('functions', () => {
       `insert into public.runs (user_id, id, at, drill, duration_ms, played_ms, score, accuracy, cm360, data, hidden)
        select u.id, gen_random_uuid(), timestamptz '2026-11-30 00:00:00+00' + make_interval(secs => d * 86400 + random() * 86000),
          'gridshot', 30000, 30000, random() * 1000, 1, 30, '{}', random() < 0.001
-       from auth.users u, generate_series(1, 31) d`,
+       from auth.users u, generate_series(1, 31) d, generate_series(1, 10) k`,
     );
     await db.sql(
       `insert into public.daily_runs (user_id, run_id, day, at, score, accuracy, cm360, held)
@@ -1206,12 +1219,12 @@ describe('functions', () => {
     );
     await db.sql('commit');
     await db.sql('analyze');
-    expect(await db.sql(`select count(distinct day)::int as days, count(*)::int as n from public.daily_runs`)).toEqual([{ days: 31, n: 620000 }]);
+    expect(await db.sql(`select count(distinct day)::int as days, count(*)::int as n from public.daily_runs`)).toEqual([{ days: 31, n: 6200000 }]);
     expect(await db.sql(`select count(*)::int as n from public.runs where verified`)).toEqual([{ n: 1000000 }]);
     const [{ id: uid }] = await db.sql<{ id: string }>(
       `select d.user_id as id from public.daily_runs d join public.profiles p on p.id = d.user_id and not p.banned
        join public.runs r on r.user_id = d.user_id and r.id = d.run_id and not r.hidden
-       where not d.held group by d.user_id having count(*) = 31 limit 1`,
+       where not d.held group by d.user_id having count(distinct d.day) = 31 limit 1`,
     );
     const t0 = performance.now();
     const got = await as(user(uid), `select * from public.daily_days($1, 1, 42)`, [uid]);
@@ -1223,7 +1236,7 @@ describe('functions', () => {
       const row = got.find((r) => r.day === day)!;
       expect([day, Number(row.rank), Number(row.total)]).toEqual([day, Number(want.rank), Number(want.total)]);
     }
-    console.log(`daily_days over 31 boards of 20000: ${Math.round(ms)} ms`);
+    console.log(`daily_days over 31 boards of 20000 at 10 attempts: ${Math.round(ms)} ms`);
     expect(ms, 'daily_days').toBeLessThan(1500);
   }, 600_000);
 
