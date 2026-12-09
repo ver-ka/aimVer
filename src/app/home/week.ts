@@ -1,6 +1,6 @@
 import type { BestRow } from '../../account/backend';
 import { periodStart, utcDay } from '../../account/periods';
-import { isCurrentRun, type RunSummary } from '../../store';
+import { isCurrentRun, isPlainRun, type RunSummary } from '../../store';
 import { keyOf } from '../history/logic';
 
 // The home page's "your week": numbers from the local history alone, and the best placements from
@@ -17,7 +17,8 @@ export interface WeekStats {
   days: number;
   /**
    * This week's runs that set a best on their board (drill and length) when played, as the result
-   * view's `new best`: current rules and single-drill runs only, the first run on a board included.
+   * view's `new best`: current rules and plain runs only (no playlist, twist or daily), the first run
+   * on a board included.
    */
   newBests: number;
 }
@@ -39,8 +40,8 @@ export function nextWeekStart(now: number): number {
   return weekStartMs(now) + WEEK_MS;
 }
 
-/** A run that can set a best: single-drill, under the current rules. */
-const counts = (r: RunSummary): boolean => r.playlistId === undefined && isCurrentRun(r);
+/** A run that can set a best: a plain run (no playlist, twist or daily) under the current rules. */
+const counts = (r: RunSummary): boolean => isPlainRun(r) && isCurrentRun(r);
 
 /**
  * The UTC week (Monday 00:00, as the boards' `this week`) holding `now`, from `runs` newest first (as

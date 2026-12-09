@@ -65,7 +65,8 @@ function crowded(t: ArrayLike<number>, n: number, max: number): boolean {
  * - drill: the summary's drill or seed is not the config's;
  * - length: not a board's drill and length, or the summary's length is not the config's;
  * - params: params missing, holding a key the drill does not have, or a value not identical to its default;
- * - modifiers: any modifier or variant that resolves to something other than off;
+ * - modifiers: any modifier or variant that resolves to something other than off, or a summary
+ *   labelled with a twist or a daily;
  * - rules: not the current RULES_VERSION;
  * - playlist: a playlist step;
  * - sens: degPerCount not finite and positive, dpi or cm360 outside the settings' bounds, or
@@ -75,7 +76,7 @@ export function ineligible(summary: RunSummary, cfg: RunConfig): Ineligible | nu
   if (summary.drill !== cfg.drill || summary.seed !== cfg.seed) return 'drill';
   if (!isBoard(cfg) || summary.durationMs !== cfg.durationMs) return 'length';
   if (!defaultParams(cfg)) return 'params';
-  if (!noModifiers(cfg)) return 'modifiers';
+  if (!noModifiers(cfg) || summary.twist !== undefined || summary.daily !== undefined) return 'modifiers';
   if (summary.rules !== RULES_VERSION) return 'rules';
   if (summary.playlistId !== undefined) return 'playlist';
   const k = cfg.degPerCount;

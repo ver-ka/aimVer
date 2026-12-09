@@ -6,7 +6,7 @@ import { CLUSTERS_CAP_MS, DEFAULT_PARAMS, RULES_VERSION, type RunLog } from '../
 import { OPEN_ATTEMPTS } from './db';
 import { setStatus } from '../sync/db';
 import { FINDER_DB, deleteFinderSessions, listFinderSessions, putFinderSessions, saveBlockLog, type FinderSession } from './finder';
-import { MAX_LOGS, OPEN_TIMEOUT_MS, VERIFIED_WAIT_MS, bestScore, getLog, getRun, isCurrentRun, listRuns, putSummaries, saveRun, scoredAsClusters, type RunSummary } from './history';
+import { MAX_LOGS, OPEN_TIMEOUT_MS, VERIFIED_WAIT_MS, bestKey, bestOf, bestScore, bestsOf, dailyBestOf, isPlainRun, getLog, getRun, isCurrentRun, listRuns, putSummaries, saveRun, scoredAsClusters, type RunSummary } from './history';
 import { putPlaylists, type PlaylistResult } from './playlists';
 
 function summary(i: number, over: Partial<RunSummary> = {}): RunSummary {
@@ -462,5 +462,46 @@ describe('pulled summaries (putSummaries)', () => {
     const dbs = await factory.databases();
     expect(dbs.find((d) => d.name === 'aimver')?.version).toBe(2);
     expect(dbs.find((d) => d.name === FINDER_DB)?.version).toBe(1);
+  });
+});
+
+describe('funbox and daily runs', () => {
+  const plain = summary(1, { score: 100 });
+  const tiny = summary(2, { score: 900, twist: 'tiny' });
+  const daily = summary(3, { score: 800, twist: 'tiny', daily: 12 });
+  const dailyPlain = summary(4, { score: 700, daily: 12 });
+
+  it('isPlainRun: no playlist, twist or daily', () => {
+    expect(isPlainRun(plain)).toBe(true);
+    expect(isPlainRun(tiny)).toBe(false);
+    expect(isPlainRun(daily)).toBe(false);
+    expect(isPlainRun(dailyPlain)).toBe(false);
+    expect(isPlainRun(summary(5, { playlistId: 'p' }))).toBe(false);
+  });
+
+  it('bests skip funbox and daily runs', () => {
+    const runs = [daily, tiny, dailyPlain, plain];
+    expect(bestOf(runs, 'gridshot', 30000)).toBe(100);
+    expect(bestsOf(runs).get(bestKey('gridshot', 30000))).toBe(100);
+  });
+
+  it('bestsOf keys funbox runs under their twisted key; daily runs under none', () => {
+    expect(bestKey('gridshot', 30000)).toBe('gridshot:30000');
+    expect(bestKey('gridshot', 30000, 'tiny')).toBe('gridshot:30000:tiny');
+    const bests = bestsOf([daily, tiny, summary(6, { score: 50, twist: 'tiny' }), plain]);
+    expect(bests.get('gridshot:30000:tiny')).toBe(900);
+    expect([...bests.keys()].sort()).toEqual(['gridshot:30000', 'gridshot:30000:tiny']);
+    // a funbox run under older rules is no best either
+    expect(bestsOf([summary(7, { score: 5, twist: 'mirrored', rules: RULES_VERSION - 1 })]).size).toBe(0);
+  });
+
+  it('dailyBestOf takes that day\'s runs only', () => {
+    const other = summary(8, { score: 2000, twist: 'tiny', daily: 11 });
+    const old = summary(9, { score: 3000, daily: 12, rules: RULES_VERSION - 1 });
+    const runs = [other, old, daily, dailyPlain, tiny, plain];
+    expect(dailyBestOf(runs, 12)).toBe(800);
+    expect(dailyBestOf(runs, 11)).toBe(2000);
+    expect(dailyBestOf(runs, 13)).toBeNull();
+    expect(dailyBestOf([], 12)).toBeNull();
   });
 });

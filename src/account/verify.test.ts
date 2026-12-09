@@ -209,6 +209,13 @@ describe('ineligible', () => {
     expect(ineligible(s, { ...cfg, modifiers: { lifetimeMs: 1e9 } })).toBeNull();
   });
 
+  it('a board summary labelled with a twist or a daily is ineligible:modifiers', () => {
+    expect(ineligible({ ...s, twist: 'tiny' }, cfg)).toBe('modifiers');
+    expect(ineligible({ ...s, daily: 3 }, cfg)).toBe('modifiers');
+    // before rules and playlist, as the config's modifiers
+    expect(ineligible({ ...s, daily: 3, rules: 4, playlistId: 'p' }, cfg)).toBe('modifiers');
+  });
+
   it('a variant on a board run is ineligible:modifiers', () => {
     expect(ineligible(s, { ...cfg, variant: { sizeMul: 0.6 } })).toBe('modifiers');
     expect(ineligible(s, { ...cfg, variant: { mirror: true } })).toBe('modifiers');

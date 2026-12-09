@@ -4,7 +4,7 @@ import { Fragment, useEffect, useState } from 'react';
 import { formatScore, ratePlaylist, ratedSteps, scoresPoints } from '../../game/setup';
 import type { DrillId } from '../../sim';
 import { analyzeRun, type RunAnalysis } from '../../stats';
-import { getLog, isCurrentPlaylist, isCurrentRun, type PlaylistResult as PlaylistRecord, type RunSummary } from '../../store';
+import { getLog, isCurrentPlaylist, isCurrentRun, isPlainRun, type PlaylistResult as PlaylistRecord, type RunSummary } from '../../store';
 import { PlaylistResult, type StepRow } from '../play/result/PlaylistResult';
 import { isBoard } from '../../account/boards';
 import { getStatus } from '../../sync/db';
@@ -61,7 +61,7 @@ function RunOpen({ run, model, cache }: { run: RunSummary; model: HistoryModel; 
   const [saved, setSaved] = useState<{ userId: string; status: RunStatus } | null>(null);
   const account = useAccount();
   const me = account.state === 'in' || account.state === 'claim' || account.state === 'offline' ? account.user.id : null;
-  const counts = run.playlistId === undefined && replayable && isBoard(run);
+  const counts = isPlainRun(run) && replayable && isBoard(run);
   useEffect(() => {
     if (!counts) return;
     let alive = true;
@@ -74,7 +74,8 @@ function RunOpen({ run, model, cache }: { run: RunSummary; model: HistoryModel; 
   }, [run.id, counts]);
   const board = saved !== null && saved.userId === me && shareShown(saved.status) ? saved : null;
   if (replayable && loaded === null) return null;
-  const best = bestOf(model.byKey.get(keyOf(run.drill, run.durationMs))?.values);
+  // A funbox or daily run is in no series: it shows no best rather than the plain runs' best.
+  const best = isPlainRun(run) ? bestOf(model.byKey.get(keyOf(run.drill, run.durationMs))?.values) : null;
   const played = model.played.get(run.id);
   const newBest = (played?.pb ?? false) && best === run.score;
   return (
@@ -190,7 +191,10 @@ export function Recent(props: {
             >
               <span className="hs-date">{t.date}</span>
               <span className="hs-name" {...(t.player ? { 'data-player': '' } : {})}>{t.name}</span>
-              <span className="hs-len">{t.length}</span>
+              <span className="hs-len">
+                {t.length}
+                {t.tag !== null && <span className="hs-tag"> · {t.tag}</span>}
+              </span>
               <span className="hs-score" data-testid="hist-row-score">
                 {t.figure}
                 {t.unit && <span className="rv-unit">{t.unit}</span>}

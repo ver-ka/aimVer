@@ -1,3 +1,4 @@
+import type { TwistId } from '../daily/twists';
 import { firstClustersParams } from '../preset';
 import { RULES_VERSION, clustersScore, type DrillId, type RunLog } from '../sim';
 import { verifiedAmong } from '../sync/db';
@@ -23,6 +24,10 @@ export interface RunSummary {
   rules: number;
   /** Set on a step saved through a playlist: such runs never count toward single-drill bests. */
   playlistId?: string;
+  /** The twist a funbox or daily run was played with: such runs never count toward plain bests. */
+  twist?: TwistId;
+  /** A daily run's day number: such runs never count toward plain bests. */
+  daily?: number;
   /** When the run ended, set only when that was before durationMs (clusters cleared before its cap). */
   endedAtMs?: number;
   /** Clusters only: the kill count the run was a race to. Summaries saved before it existed lack it. */
@@ -37,6 +42,11 @@ export interface RunSummary {
 /** Whether a summary is of a run under the current rules (its RULES_VERSION, and not clusters' first rules). */
 export function isCurrentRun(r: Pick<RunSummary, 'rules' | 'firstClusters'>): boolean {
   return r.rules === RULES_VERSION && r.firstClusters !== true;
+}
+
+/** A single-drill run with no twist and not a daily's: the only kind that counts toward local bests, the week and the graphs. */
+export function isPlainRun(r: Pick<RunSummary, 'playlistId' | 'twist' | 'daily'>): boolean {
+  return r.playlistId === undefined && r.twist === undefined && r.daily === undefined;
 }
 
 /**
@@ -250,29 +260,46 @@ export function getRun(id: string): Promise<RunSummary | null> {
   return withDb<RunSummary | null>(null, async (db) => ((await wrap(db.transaction(RUNS).objectStore(RUNS).get(id))) as RunSummary | undefined) ?? null);
 }
 
-/** Best score among these runs of this drill and duration played under the current rules, playlist steps aside. */
+/** Best score among these runs of this drill and duration played under the current rules, plain runs only (isPlainRun). */
 export function bestOf(runs: readonly RunSummary[], drill: DrillId, durationMs: number): number | null {
   let best: number | null = null;
   for (const r of runs) {
-    if (r.playlistId !== undefined || !isCurrentRun(r) || r.drill !== drill || r.durationMs !== durationMs) continue;
+    if (!isPlainRun(r) || !isCurrentRun(r) || r.drill !== drill || r.durationMs !== durationMs) continue;
     if (best === null || r.score > best) best = r.score;
   }
   return best;
 }
 
-/** A drill and length as one key of bestsOf. */
-export const bestKey = (drill: DrillId, durationMs: number): string => `${drill}:${durationMs}`;
+/** A drill and length as one key of bestsOf; with a twist, its funbox best's key. */
+export const bestKey = (drill: DrillId, durationMs: number, twist?: TwistId): string =>
+  twist === undefined ? `${drill}:${durationMs}` : `${drill}:${durationMs}:${twist}`;
 
-/** bestOf for every drill and length at once, by bestKey: one pass, for a page that keeps the bests in memory. */
+/**
+ * bestOf for every drill and length at once, by bestKey: one pass, for a page that keeps the bests in
+ * memory. Funbox runs (a twist, no daily, no playlist) are kept apart under their twisted key.
+ */
 export function bestsOf(runs: readonly RunSummary[]): Map<string, number> {
   const out = new Map<string, number>();
   for (const r of runs) {
-    if (r.playlistId !== undefined || !isCurrentRun(r)) continue;
-    const k = bestKey(r.drill, r.durationMs);
+    if (!isCurrentRun(r)) continue;
+    let k: string;
+    if (isPlainRun(r)) k = bestKey(r.drill, r.durationMs);
+    else if (r.twist !== undefined && r.daily === undefined && r.playlistId === undefined) k = bestKey(r.drill, r.durationMs, r.twist);
+    else continue;
     const b = out.get(k);
     if (b === undefined || r.score > b) out.set(k, r.score);
   }
   return out;
+}
+
+/** Best score among these runs of this daily (its day number), played under the current rules; null when none. */
+export function dailyBestOf(runs: readonly RunSummary[], day: number): number | null {
+  let best: number | null = null;
+  for (const r of runs) {
+    if (r.daily !== day || !isCurrentRun(r)) continue;
+    if (best === null || r.score > best) best = r.score;
+  }
+  return best;
 }
 
 /** Best score among runs of this drill and duration played under the current rules; other runs stay in history. */

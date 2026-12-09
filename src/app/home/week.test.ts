@@ -84,6 +84,17 @@ describe('weekStats', () => {
     expect(weekStats(runs, WEDNESDAY).newBests).toBe(4);
   });
 
+  it('a funbox or daily run is no new best, nor raises the bar for later runs', () => {
+    const runs = [
+      run({ at: '2026-12-07T10:00:00.000Z', score: 900 }),
+      run({ at: '2026-12-07T11:00:00.000Z', score: 5000, twist: 'tiny' }),
+      run({ at: '2026-12-07T12:00:00.000Z', score: 6000, twist: 'tiny', daily: 7 }),
+      run({ at: '2026-12-07T13:00:00.000Z', score: 950 }),
+    ];
+    expect(weekStats(runs, WEDNESDAY)).toMatchObject({ runs: 4, newBests: 2 });
+    expect(weekStats([run({ at: '2026-12-07T11:00:00.000Z', score: 5000, twist: 'mirrored' })], WEDNESDAY)).toMatchObject({ runs: 1, newBests: 0 });
+  });
+
   it('playlist runs count in runs and time but never as new bests, nor against later runs', () => {
     const runs = [
       run({ at: '2026-12-07T10:00:00.000Z', score: 5000, playlistId: 'p1' }),

@@ -1,3 +1,4 @@
+import type { TwistId } from '../daily/twists';
 import { playlistTotal, presetHash, stepRating, stepTotal, type Preset } from '../preset';
 import { DEFAULT_FOV, FREE_FOV_MAX, FREE_FOV_MIN, getGame, verticalFovDeg } from '../sens';
 import { CLUSTERS_CAP_MS, DRILL_IDS, RULES_VERSION, resolveParams, type ClustersParams, type DrillId, type RunConfig, type RunLog, type RunResult } from '../sim';
@@ -90,9 +91,18 @@ export function runVerticalFov(s: Settings): number {
 
 /**
  * What history stores for a run. `params` are the run's own (its config's): clusters records its
- * kill count from them.
+ * kill count from them. `label` marks a funbox run (its twist) or a daily run (its twist and day number).
  */
-export function summaryOf(result: RunResult, seed: number, s: Settings, raw: boolean, id: string, at: string, params?: RunConfig['params']): RunSummary {
+export function summaryOf(
+  result: RunResult,
+  seed: number,
+  s: Settings,
+  raw: boolean,
+  id: string,
+  at: string,
+  params?: RunConfig['params'],
+  label?: { twist?: TwistId; daily?: number },
+): RunSummary {
   const mouse = activeMouse(s);
   const early = result.endedAtMs < result.durationMs ? { endedAtMs: result.endedAtMs } : {};
   // Clusters keeps its own count, so its label never follows a later change of the default.
@@ -116,6 +126,8 @@ export function summaryOf(result: RunResult, seed: number, s: Settings, raw: boo
     rules: RULES_VERSION,
     ...early,
     ...total,
+    ...(label?.twist !== undefined && { twist: label.twist }),
+    ...(label?.daily !== undefined && { daily: label.daily }),
   };
 }
 
