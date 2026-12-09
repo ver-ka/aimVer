@@ -8,6 +8,7 @@ import { Avatar } from '../components/Avatar';
 import { Flag } from '../components/Flag';
 import { Button, IconLink } from '../components/Button';
 import { ChevronIcon } from '../components/icons';
+import { tipHandlers, useTipClosers } from '../components/tips';
 import { compactScore } from '../history/logic';
 import { formatCm360 } from '../settings/logic';
 import { BadgeIcon } from '../u/parts/BadgeIcon';
@@ -41,6 +42,8 @@ interface Props {
 }
 
 export function BoardTable({ rows, rowsKey, own, ownId, onRetry, onRetryOwn }: Props): ReactElement {
+  // a press elsewhere closes a row badge's tip; a resize places the one showing
+  useTipClosers('.lb-badge', TIP);
   // Until the first page arrives: the table's place in its shape, its header line's height and empty rows.
   if (rows === null || (rows.key !== rowsKey && !rows.res.ok))
     return (
@@ -168,16 +171,24 @@ function Row({ row, board, me, pin = false, top }: { row: BoardRow; board: Board
   );
 }
 
+const TIP = { tip: '.lb-tip' };
+const TIP_HANDLERS = tipHandlers(TIP);
+
 /**
  * The one badge a row shows beside its handle (the player's pick while earned, else their rarest; the
- * board read carries it): the small glyph in its colour, named by the badge's name, which is also its
- * tooltip on hover, focus or a tap.
+ * board read carries it): the small glyph in its colour, named `<name> badge` (so `#1` or `top 10` is
+ * never heard as the row's own rank). Hover, focus or a tap shows its tip above it, as on the profile:
+ * its name and what it is for (hidden from screen readers, which have the name).
  */
 function RowBadge({ id }: { id: BadgeId }): ReactElement {
-  const name = badgeDef(id).name;
+  const { name, about } = badgeDef(id);
   return (
-    <span className="lb-badge" role="img" aria-label={name} data-tip={name} tabIndex={0} data-testid="lb-badge" data-badge={id}>
+    <span className="lb-badge" role="img" aria-label={`${name} badge`} tabIndex={0} data-testid="lb-badge" data-badge={id} {...TIP_HANDLERS}>
       <BadgeIcon id={id} size="small" />
+      <span className="lb-tip" aria-hidden="true">
+        <span className="lb-tip-name">{name}</span>
+        <span className="lb-tip-about">{about}</span>
+      </span>
     </span>
   );
 }

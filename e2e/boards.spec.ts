@@ -286,7 +286,7 @@ test.describe('boards', () => {
     await expect(pin.getByTestId('lb-rank')).toHaveText('#105');
     // Past the top half, as on the profile: no `top n%`.
     expect(topLabel(105, all.length)).toBeNull();
-    await expect(pin).not.toContainText('top');
+    await expect(pin.locator('.lb-top')).toHaveCount(0); // its badge's tip may say `top 10`
     await expect(pin.getByRole('link', { name: handleOf(state, own.userId), exact: true })).toBeVisible();
     // It sticks to the screen's foot over the rows, so its cells are opaque: the rows never show through.
     const fills = await pin.locator('td').evaluateAll((tds) => tds.map((td) => getComputedStyle(td).backgroundColor));
@@ -396,7 +396,7 @@ test.describe('boards', () => {
       await open(page, '/leaderboards/gridshot/30');
       const mine = page.locator('[data-testid="lb-row"].lb-me');
       await expect(mine).toHaveCount(1);
-      if (label === null) await expect(mine).not.toContainText('top');
+      if (label === null) await expect(mine.locator('.lb-top')).toHaveCount(0);
       else await expect(mine.locator('.lb-top')).toHaveText(label);
       // Other players' rows carry none.
       await expect(page.locator('.lb-top')).toHaveCount(label === null ? 0 : 1);
@@ -680,30 +680,81 @@ test.describe('boards', () => {
     await expect(page.getByTestId('lb-pinned').getByTestId('lb-badge')).toHaveCount(1);
   });
 
-  test("the badge's name is its tooltip and accessible name", async ({ page }) => {
+  test("a badge is named as a badge; its tip gives its name and what it is for, on hover and focus", async ({ page }) => {
     const state = fixtureState(FIXTURE_NOW);
     const top = standings(state, grid30)[0];
     const id = shownBadge(state.profiles.find((p) => p.id === top.userId)!.badgeChoice ?? null, liveIds(state, top.userId))!;
-    const name = badgeDef(id).name;
+    const def = badgeDef(id);
     await useFake(page, state);
     await open(page, '/leaderboards/gridshot/30');
     const badge = rows(page).first().getByTestId('lb-badge');
     await expect(badge).toHaveAttribute('data-badge', id);
-    await expect(rows(page).first().getByRole('img', { name, exact: true })).toHaveAttribute('data-tip', name);
-    // the glyph inside is decorative: the holder alone is named
+    await expect(rows(page).first().getByRole('img', { name: `${def.name} badge`, exact: true })).toBeVisible();
+    // the glyph and the drawn tip are decorative: the holder alone is named
     await expect(badge.locator('.bdg')).toHaveAttribute('aria-hidden', 'true');
-    const tip = () => badge.evaluate((e) => ({ text: getComputedStyle(e, '::after').content, opacity: getComputedStyle(e, '::after').opacity }));
-    expect((await tip()).opacity).toBe('0');
+    const tip = badge.locator('.lb-tip');
+    await expect(tip).toHaveAttribute('aria-hidden', 'true');
+    await expect(tip).toBeHidden();
     await badge.hover();
-    await expect.poll(async () => (await tip()).opacity).toBe('1');
-    expect((await tip()).text).toBe(JSON.stringify(name));
+    await expect(tip).toBeVisible();
+    await expect(tip.locator('.lb-tip-name')).toHaveText(def.name);
+    await expect(tip.locator('.lb-tip-about')).toHaveText(def.about);
+    // above its badge, its caret on it
+    const [t, g] = [(await tip.boundingBox())!, (await badge.boundingBox())!];
+    expect(t.y + t.height).toBeLessThanOrEqual(g.y);
+    expect(t.x).toBeLessThanOrEqual(g.x + g.width / 2);
+    expect(t.x + t.width).toBeGreaterThanOrEqual(g.x + g.width / 2);
+    // one at a time: another badge hovered shows only its own
+    await rows(page).nth(1).getByTestId('lb-badge').hover();
+    await expect(rows(page).nth(1).locator('.lb-tip')).toBeVisible();
+    await expect(tip).toBeHidden();
     // and from the keyboard
     await page.mouse.move(0, 0);
-    await expect.poll(async () => (await tip()).opacity).toBe('0');
     await rows(page).first().locator('.lb-handle').focus();
     await page.keyboard.press('Tab');
     await expect(badge).toBeFocused();
-    await expect.poll(async () => (await tip()).opacity).toBe('1');
+    await expect(tip).toBeVisible();
+    // a click elsewhere lets go of it
+    await page.getByTestId('lb-pager').locator('.lb-page').click();
+    await expect(badge).not.toBeFocused();
+    await expect(tip).toBeHidden();
+    await noSentences(page, 'boards');
+  });
+
+  test('on a touch screen a tap shows a badge\'s tip, a tap on another moves it, a tap elsewhere hides it', async ({ browser }) => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'dark' });
+    const page = await ctx.newPage();
+    await useFake(page, fixtureState(FIXTURE_NOW));
+    await open(page, '/leaderboards/gridshot/30');
+    expect(await page.evaluate(() => matchMedia('(hover: hover)').matches)).toBe(false);
+    const [one, two] = [rows(page).nth(3).getByTestId('lb-badge'), rows(page).nth(4).getByTestId('lb-badge')];
+    await expect(one.locator('.lb-tip')).toBeHidden();
+    await one.tap();
+    await expect(one.locator('.lb-tip')).toBeVisible();
+    // whole on the screen, inside the gutter
+    const t = (await one.locator('.lb-tip').boundingBox())!;
+    expect(t.x).toBeGreaterThanOrEqual(15);
+    expect(t.x + t.width).toBeLessThanOrEqual(390 - 15);
+    await two.tap();
+    await expect(two.locator('.lb-tip')).toBeVisible();
+    await expect(one.locator('.lb-tip')).toBeHidden();
+    // a tap on another row's cell hides it
+    await rows(page).nth(8).getByTestId('lb-rank').tap();
+    await expect(two.locator('.lb-tip')).toBeHidden();
+    await expect(two).not.toBeFocused();
+    // the site's [data-tip] tooltips are not left up by a tap either (a touch screen keeps the tapped
+    // control "hovered"): one dropped into the page, under the page's styles
+    await page.evaluate(() => {
+      const b = document.createElement('button');
+      b.setAttribute('data-tip', 'probe');
+      b.setAttribute('data-testid', 'tip-probe');
+      b.textContent = 'probe';
+      document.querySelector('[data-testid=boards]')!.prepend(b);
+    });
+    await page.getByTestId('tip-probe').tap();
+    expect(await page.getByTestId('tip-probe').evaluate((e) => e.matches(':hover'))).toBe(true);
+    expect(await page.getByTestId('tip-probe').evaluate((e) => getComputedStyle(e, '::after').visibility)).toBe('hidden');
+    await ctx.close();
   });
 
   test('no extra board reads: the badge comes with the rows (guard)', async ({ page }) => {
@@ -757,9 +808,13 @@ test.describe('boards', () => {
     }
     const sideways = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(await sideways()).toBe(0);
-    // its tip open still widens nothing
+    // its tip open still widens nothing, and sits inside the screen
     await rows(page).first().getByTestId('lb-badge').hover();
-    await expect.poll(() => rows(page).first().getByTestId('lb-badge').evaluate((e) => getComputedStyle(e, '::after').opacity)).toBe('1');
+    const tip = rows(page).first().locator('.lb-tip');
+    await expect(tip).toBeVisible();
+    const t = (await tip.boundingBox())!;
+    expect(t.x).toBeGreaterThanOrEqual(15);
+    expect(t.x + t.width).toBeLessThanOrEqual(390 - 15);
     expect(await sideways()).toBe(0);
   });
 

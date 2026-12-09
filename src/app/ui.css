@@ -166,7 +166,11 @@ html[data-session] .wk-slot:empty { height: 83px; margin: 0 0 16px; background: 
 .btn-icon:disabled { color: var(--dim); cursor: default; opacity: 0.5; }
 [data-tip] { position: relative; }
 [data-tip]::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); padding: 3px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg3); color: var(--hi); font-size: 12px; line-height: 1.4; white-space: nowrap; pointer-events: none; opacity: 0; visibility: hidden; z-index: 20; }
-[data-tip]:is(:hover, :focus-visible)::after { opacity: 1; visibility: visible; }
+/* on hover only where a pointer hovers: a touch screen keeps a tapped control "hovered", its tip left up */
+[data-tip]:focus-visible::after { opacity: 1; visibility: visible; }
+@media (hover: hover) {
+  [data-tip]:hover::after { opacity: 1; visibility: visible; }
+}
 .btns { display: flex; flex-wrap: wrap; gap: 8px; }
 .field input[type='checkbox'] { accent-color: var(--blue); justify-self: start; }
 .st-check { justify-self: start; text-decoration: none; }
@@ -1129,15 +1133,22 @@ td.lb-date { color: var(--fg); }
 .lb-top { flex: none; margin-left: 8px; font-size: 13px; color: var(--fg); }
 /*
  * a row's one badge (BoardTable's RowBadge): its small glyph beside the handle, which shrinks first. Its
- * name as the tooltip, on hover, focus or a tap; opening leftwards from the badge's end, so it never
- * reaches past the row's end on a phone; one at a time.
+ * tip, as the profile's but above the badge (the row's line stays in sight): its name and what it is
+ * for, placed by components/tips.ts (--tip-x, --tip-w, --tip-caret) inside the page's gutter; no box
+ * while hidden, so it never widens the page. Shown on focus (a click, a tap or the keyboard) and, where
+ * a pointer hovers, on hover; one at a time.
  */
-.lb-badge { flex: none; display: inline-flex; margin-left: -2px; border-radius: 3px; cursor: default; -webkit-tap-highlight-color: transparent; }
+.lb-badge { position: relative; flex: none; display: inline-flex; margin-left: -2px; border-radius: 3px; cursor: default; -webkit-tap-highlight-color: transparent; }
 .lb-badge:focus:not(:focus-visible) { outline: none; }
-.lb-badge[data-tip]::after { left: auto; right: -6px; transform: none; width: max-content; max-width: min(260px, 90vw); white-space: normal; }
-.lb-badge:focus::after { opacity: 1; visibility: visible; }
+.lb-tip { display: none; position: absolute; z-index: 20; bottom: calc(100% + 9px); left: var(--tip-x, 0); width: var(--tip-w, max-content); max-width: calc(100vw - 32px); box-sizing: border-box; padding: 6px 10px 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg3); text-align: left; white-space: normal; pointer-events: none; }
+.lb-tip::before { content: ''; position: absolute; bottom: -5px; left: calc(var(--tip-caret, 8px) - 4px); width: 8px; height: 8px; box-sizing: border-box; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--bg3); transform: rotate(45deg); }
+.lb-tip > span { display: block; }
+.lb-tip-name { color: var(--hi); font-size: 13px; line-height: 18px; font-weight: 600; }
+.lb-tip-about { color: var(--fg); font-size: 12px; line-height: 17px; }
+.lb-badge:focus .lb-tip { display: block; }
 @media (hover: hover) {
-  .lb-table:has(.lb-badge:hover) .lb-badge:not(:hover)::after { opacity: 0; visibility: hidden; }
+  .lb-badge:hover .lb-tip { display: block; }
+  .lb-table:has(.lb-badge:hover) .lb-badge:not(:hover) .lb-tip { display: none; }
 }
 .lb-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; font-size: 13px; }
 .lb-pager { display: grid; grid-template-columns: 4ch auto 4ch; grid-template-areas: 'prev page next'; align-items: center; gap: 16px; }

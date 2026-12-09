@@ -128,7 +128,7 @@ export async function readyLeaderboardBadges(page: Page): Promise<void> {
   await readyBoard(page);
   const badge = page.getByTestId('lb-row').first().getByTestId('lb-badge');
   await badge.hover();
-  await expect.poll(() => badge.evaluate((e) => getComputedStyle(e, '::after').opacity)).toBe('1');
+  await expect(badge.locator('.lb-tip')).toBeVisible();
 }
 
 /** The same at 390 px. */

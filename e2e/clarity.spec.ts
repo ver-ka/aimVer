@@ -180,8 +180,8 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
   },
   // the boards' world over the fake; seasons with its clock in 2027
   { name: 'board', path: '/leaderboards/gridshot/30', ready: readyBoard, selector: 'main.page' },
-  // each row's badge beside its handle, the first one's tooltip open
-  { name: 'leaderboard-badges', path: '/leaderboards/gridshot/30', ready: readyLeaderboardBadges, selector: 'main.page', tip: '[data-testid=lb-row] [data-testid=lb-badge]:hover' },
+  // each row's badge beside its handle, the first one's tooltip open (its text read with the page's)
+  { name: 'leaderboard-badges', path: '/leaderboards/gridshot/30', ready: readyLeaderboardBadges, selector: 'main.page' },
   { name: 'profile', path: '/u/demo', ready: readyProfile, selector: 'main.page' },
   // the badges strip, a badge's tooltip open (its text read with the page's)
   { name: 'profile-badges', path: '/u/demo', ready: readyProfileBadges, selector: 'main.page' },

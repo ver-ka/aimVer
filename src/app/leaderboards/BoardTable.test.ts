@@ -47,10 +47,16 @@ describe('the board table', () => {
     const trs = [...el.querySelectorAll('tr[data-testid=lb-row], tr[data-testid=lb-pinned]')];
     expect(trs.map((tr) => tr.querySelectorAll('[data-testid=lb-badge]').length)).toEqual([1, 0, 1, 1]);
     const badges = [...el.querySelectorAll('[data-testid=lb-badge]')];
-    expect(badges.map((b) => [b.getAttribute('data-badge'), b.getAttribute('aria-label'), b.getAttribute('data-tip'), b.getAttribute('role'), b.getAttribute('tabindex')])).toEqual([
-      ['first', '#1', '#1', 'img', '0'],
-      ['all-rounder', 'all-rounder', 'all-rounder', 'img', '0'],
-      ['streak-7', '7-day streak', '7-day streak', 'img', '0'],
+    // named as a badge (not read as the row's own rank); its tip, hidden from screen readers, the name and what it is for
+    expect(badges.map((b) => [b.getAttribute('data-badge'), b.getAttribute('aria-label'), b.getAttribute('role'), b.getAttribute('tabindex')])).toEqual([
+      ['first', '#1 badge', 'img', '0'],
+      ['all-rounder', 'all-rounder badge', 'img', '0'],
+      ['streak-7', '7-day streak badge', 'img', '0'],
+    ]);
+    expect(badges.map((b) => [b.querySelector('.lb-tip')!.getAttribute('aria-hidden'), b.querySelector('.lb-tip-name')!.textContent, b.querySelector('.lb-tip-about')!.textContent])).toEqual([
+      ['true', '#1', 'on an all-time board'],
+      ['true', 'all-rounder', 'a ranked run on every drill'],
+      ['true', '7-day streak', 'ranked runs 7 days in a row'],
     ]);
     // beside the handle, after it, in the handle's line; one small glyph in the badge's colour
     for (const b of badges) {
