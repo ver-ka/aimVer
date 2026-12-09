@@ -15,7 +15,7 @@ describe('dailyLabel', () => {
 
   it('every label passes labelCaseOk', () => {
     for (let i = 0; i < 60; i++) {
-      const label = dailyLabel(dailyFor(addDays('2026-12-01', i), '2026-12-01')!);
+      const label = dailyLabel(dailyFor(addDays('2026-12-01', i)!, '2026-12-01')!);
       expect(labelCaseOk(label), label).toBe(true);
       expect(label).not.toMatch(/[.!?;]/);
     }

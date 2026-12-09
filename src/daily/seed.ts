@@ -1,7 +1,6 @@
 // The daily's seed: an HMAC of the date under a secret, so no one can know a day's targets before the
-// server hands them out. This module holds no secret: the server passes AIMVER_DAILY_SECRET (read
-// only in src/server/env.ts), and the fake its own test secret. No page, layout or use-client file
-// loads it statically (seed.test.ts).
+// server hands them out. This module holds no secret: its caller passes one in (the server its own,
+// the fake a test secret). The shared daily modules never import it (src/server/secret.test.ts).
 
 /** The shortest secret the server accepts. */
 export const DAILY_SECRET_MIN = 32;

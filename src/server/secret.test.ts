@@ -47,14 +47,14 @@ function resolveImport(from: string, spec: string): string | null {
   return null;
 }
 
-/** The secret holder `start` reaches through its imports, with the chain, or null. */
-function reachesSecret(start: string): string[] | null {
+/** The first of `targets` that `start` reaches through its imports, with the chain, or null. */
+function reaches(start: string, targets: readonly string[]): string[] | null {
   const seen = new Set<string>([start]);
   const queue: string[][] = [[start]];
   while (queue.length) {
     const chain = queue.shift()!;
     const file = chain[chain.length - 1];
-    if (SECRET_HOLDERS.includes(file)) return chain;
+    if (targets.includes(file)) return chain;
     for (const spec of specifiers(file)) {
       const next = resolveImport(file, spec);
       if (next !== null && !seen.has(next)) {
@@ -65,6 +65,9 @@ function reachesSecret(start: string): string[] | null {
   }
   return null;
 }
+
+/** The secret holder `start` reaches through its imports, with the chain, or null. */
+const reachesSecret = (start: string) => reaches(start, SECRET_HOLDERS);
 
 describe('the secret key stays on the server', () => {
   it(`no file under src/ outside src/server/ names ${NAME}`, () => {
@@ -81,5 +84,24 @@ describe('the secret key stays on the server', () => {
 
   it('the check follows imports: a route handler does reach them', () => {
     expect(reachesSecret(join(SRC, 'app', 'api', 'tickets', 'route.ts'))).not.toBeNull();
+  });
+});
+
+// The daily seed module holds no secret (the server passes it in), but the shared daily modules, which
+// the browser loads, never import it: only the server and the fake's test-secret path do.
+describe('the shared daily modules never load the seed module', () => {
+  const DAILY = join(SRC, 'daily');
+  const SEED = join(DAILY, 'seed.ts');
+
+  it('def, twists, label and streak reach no src/daily/seed.ts', () => {
+    const leaks = ['def.ts', 'twists.ts', 'label.ts', 'streak.ts']
+      .map((f) => reaches(join(DAILY, f), [SEED]))
+      .filter((c) => c !== null)
+      .map((c) => c!.map((f) => relative(ROOT, f)).join(' → '));
+    expect(leaks).toEqual([]);
+  });
+
+  it('the check follows imports: a file that imports the seed module does reach it', () => {
+    expect(reaches(join(DAILY, 'seed.test.ts'), [SEED])).toEqual([join(DAILY, 'seed.test.ts'), SEED]);
   });
 });

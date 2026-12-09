@@ -17,6 +17,25 @@ describe('dates', () => {
     expect(addDays('2028-03-01', -1)).toBe('2028-02-29');
     for (const bad of ['2026-13-01', '2026-02-30', '2026-1-01', '20261201', '', 'x', '2026-12-01T00:00:00Z']) expect(dayIndex(bad), bad).toBeNaN();
   });
+
+  it('a bad day gives nothing, never a throw', () => {
+    expect(addDays('abc', 1)).toBeNull();
+    expect(addDays('2026-12-01', NaN)).toBeNull();
+    expect(addDays('2026-12-01', 0.5)).toBeNull();
+    expect(addDays('1970-01-01', -1)).toBeNull();
+    for (const n of [NaN, 0, -1, 1.5, Infinity]) expect(dailyDate(n, EPOCH), String(n)).toBeNull();
+    expect(dailyDate(1, 'nope')).toBeNull();
+    expect(dailyNumber('abc', EPOCH)).toBeNaN();
+    expect(epochOf({ number: 1, date: 'abc', drill: 'gridshot', durationMs: 30000, twist: 'tiny' })).toBeNull();
+  });
+
+  it('an epoch before 1970 is no epoch', () => {
+    expect(dailyNumber('2026-12-09', '1969-12-31')).toBeNaN();
+    expect(dailyFor('1969-12-31', '1969-01-01')).toBeNull();
+    expect(dailyFor('2026-12-09', '1969-12-31')).toBeNull();
+    expect(dailyDate(1, '1969-12-31')).toBeNull();
+    expect(dailyFor('1970-01-01', '1970-01-01')?.number).toBe(1);
+  });
 });
 
 describe('dailyFor', () => {
@@ -39,7 +58,7 @@ describe('dailyFor', () => {
     const counts = new Map<string, number>();
     let prev = null as ReturnType<typeof dailyFor>;
     for (let i = 0; i < 1000; i++) {
-      const d = dailyFor(addDays(EPOCH, i), EPOCH)!;
+      const d = dailyFor(addDays(EPOCH, i)!, EPOCH)!;
       expect(d.number).toBe(i + 1);
       expect(DAILY_TWISTS).toContain(d.twist);
       expect(twistsFor(d.drill)).toContain(d.twist);
@@ -58,14 +77,14 @@ describe('dailyFor', () => {
   });
 
   it('number below 1 is no daily', () => {
-    expect(dailyFor(addDays(EPOCH, -1), EPOCH)).toBeNull();
+    expect(dailyFor(addDays(EPOCH, -1)!, EPOCH)).toBeNull();
     expect(dailyFor(EPOCH, EPOCH)?.number).toBe(1);
     expect(dailyFor('2026-13-01', EPOCH)).toBeNull();
     expect(dailyFor('2026-12-09', 'nope')).toBeNull();
   });
 
   it('dailyDate inverts dailyNumber', () => {
-    for (const n of [1, 2, 31, 365, 366]) expect(dailyNumber(dailyDate(n, EPOCH), EPOCH)).toBe(n);
+    for (const n of [1, 2, 31, 365, 366]) expect(dailyNumber(dailyDate(n, EPOCH)!, EPOCH)).toBe(n);
     expect(dailyDate(1, EPOCH)).toBe(EPOCH);
     expect(dailyDate(32, EPOCH)).toBe('2027-01-01');
   });

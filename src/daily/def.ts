@@ -17,24 +17,28 @@ export function utcDate(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10);
 }
 
-/** Whole days since 1970-01-01, or NaN for a malformed or impossible date. */
+/** Whole days since 1970-01-01, or NaN for a malformed or impossible date or one before 1970. */
 export function dayIndex(date: string): number {
   const m = DATE.exec(date);
   if (!m) return NaN;
   const ms = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  return utcDate(ms) === date ? ms / DAY_MS : NaN;
+  return ms >= 0 && utcDate(ms) === date ? ms / DAY_MS : NaN;
 }
 
-export function addDays(date: string, n: number): string {
-  return utcDate((dayIndex(date) + n) * DAY_MS);
+/** The date `n` whole days after `date`, or null for a bad date, a non-integer `n` or a day before 1970. */
+export function addDays(date: string, n: number): string | null {
+  const k = dayIndex(date) + n;
+  return Number.isSafeInteger(k) && k >= 0 ? utcDate(k * DAY_MS) : null;
 }
 
+/** The daily number of `date`, or NaN for a bad date or epoch. */
 export function dailyNumber(date: string, epoch = DAILY_EPOCH): number {
   return dayIndex(date) - dayIndex(epoch) + 1;
 }
 
-export function dailyDate(n: number, epoch = DAILY_EPOCH): string {
-  return addDays(epoch, n - 1);
+/** The date of daily `n`, or null for a number that is not a whole number of at least 1, or a bad epoch. */
+export function dailyDate(n: number, epoch = DAILY_EPOCH): string | null {
+  return Number.isSafeInteger(n) && n >= 1 ? addDays(epoch, n - 1) : null;
 }
 
 export interface DailyDef {
@@ -72,7 +76,7 @@ function blockOrder(b: number): DrillId[] {
 const EVEN_TWISTS: readonly TwistId[] = ['shrinking', 'short', 'tiny'];
 const ODD_TWISTS: readonly TwistId[] = ['moving', 'sudden', 'mirrored'];
 
-/** The daily of `date`, or null for a malformed date or one before the epoch. */
+/** The daily of `date`, or null for a malformed date or epoch (dates before 1970 are malformed) or a date before the epoch. */
 export function dailyFor(date: string, epoch = DAILY_EPOCH): DailyDef | null {
   const number = dailyNumber(date, epoch);
   if (!Number.isSafeInteger(number) || number < 1) return null;
@@ -87,8 +91,8 @@ export function dailyFor(date: string, epoch = DAILY_EPOCH): DailyDef | null {
   return { number, date, drill, durationMs, twist };
 }
 
-/** The epoch a daily implies: the browser reads past days through the epoch the backend's answer gives. */
-export function epochOf(today: DailyDef): string {
+/** The epoch a daily implies (the browser reads past days through the epoch the backend's answer gives), or null for a bad def. */
+export function epochOf(today: DailyDef): string | null {
   return addDays(today.date, 1 - today.number);
 }
 
