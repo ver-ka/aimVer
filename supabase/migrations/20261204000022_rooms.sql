@@ -12,8 +12,9 @@
 -- written here as literals: ROOM_MAX 8, ROOMS_OPEN_MAX 40, ROOMS_MADE_HOUR_MAX 10, ROOM_JOINS_HOUR_MAX 60,
 -- ROOM_PEEKS_HOUR_MAX 120, HOST_AWAY_MS 60 s, MEMBER_STALE_MS 10 min.
 -- - Every member call first checks the caller (a profile, not banned, else 'banned'), finds the open
---   room by its upper-cased code ('not_found') and the caller's current membership ('not_member'), both
---   before the room's row is locked, marks the caller seen (a page that calls is open), tidies the room,
+--   room by its upper-cased code and the caller's current membership, both before the room's row is
+--   locked ('not_found' for no such room and for a stranger alike, 'not_member' for a member who left or
+--   was kicked), marks the caller seen (a page that calls is open), tidies the room,
 --   acts, bumps touched_at and nudges. The server's room_settings and room_start answer a non-member
 --   'not_found', as for no room, so they tell a stranger nothing about a code.
 -- - The tidy: a current member who is banned or unseen for MEMBER_STALE_MS is left; a host who is gone,
@@ -372,8 +373,9 @@ $$;
 -- checks the caller, requires the caller's current membership of the open room of p_code, then locks
 -- the room, marks the caller seen and sweeps. A caller who is no current member is refused before the
 -- room's row is locked, so a stranger's probe never holds up its members. Gives the room, its host
--- after the sweep, whether the sweep changed something, or an error ('banned', 'not_found',
--- 'not_member') and no room.
+-- after the sweep, whether the sweep changed something, or an error and no room: 'banned';
+-- 'not_found' for no open room of the code and for a caller with no membership row in it (a stranger
+-- learns nothing about a code); 'not_member' for a member who left or was kicked.
 create function public.room_enter_as(p_user uuid, p_code text, out o_id uuid, out o_host uuid, out o_tidied boolean, out o_error text)
   language plpgsql volatile security definer set search_path = ''
   as $$
@@ -391,8 +393,10 @@ begin
     return;
   end if;
   if not exists (select 1 from public.room_members m where m.room_id = o_id and m.user_id = me and not m.kicked and m.left_at is null) then
+    -- A former member (left or kicked) knows the code: 'not_member'. A stranger gets 'not_found', as for
+    -- no room, so no member call tells a stranger whether a code is live.
+    o_error := case when exists (select 1 from public.room_members m where m.room_id = o_id and m.user_id = me) then 'not_member' else 'not_found' end;
     o_id := null;
-    o_error := 'not_member';
     return;
   end if;
   -- A member: the room's row lock, and both checks again under it (the room may have closed, or the

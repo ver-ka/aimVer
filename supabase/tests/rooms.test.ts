@@ -106,6 +106,10 @@ describe('rooms', () => {
     const members = await players(n);
     const { id } = await create(members[0], code, settings);
     for (const m of members.slice(1)) expect(await join(m, code)).toEqual({ id });
+    // PGlite's clock can give two of these calls the same now(), and the roster's tie-break is the user
+    // id (random here): set the join times a second apart, in join order, and before any later join.
+    for (const [i, m] of members.entries())
+      await db.sql(`update public.room_members set joined_at = joined_at - make_interval(secs => $3) where room_id = $1 and user_id = $2`, [id, m, members.length - i]);
     return { id, code, members };
   };
   const member = async (roomId: string, uid: string) =>
@@ -353,13 +357,45 @@ describe('rooms', () => {
     });
   });
 
-  it('a non-member reads nothing and acts on nothing', async () => {
+  it('a stranger acts on nothing and learns nothing: not_found from every member call, for a real code and a made-up one alike', async () => {
     const { id, code, members } = await room(2);
     const stranger = await player();
-    for (const [fn, args] of MEMBER_FNS) expect(await call(stranger, fn, [code, ...args])).toBe('not_member');
-    expect(await call(stranger, 'room_ready($1, $2)', ['ZZZZ', true])).toBe('not_found');
+    for (const [fn, args] of MEMBER_FNS) {
+      expect(await call(stranger, fn, [code, ...args])).toBe('not_found');
+      expect(await call(stranger, fn, ['ZZZZ', ...args])).toBe('not_found');
+    }
     expect(await roomRow(id)).toMatchObject({ host: members[0], public: false, locked: false, closed_at: null });
     expect(await nudges(id)).toBe(1); // the second member's join
+  });
+
+  it("a stranger's member call takes no lock on the room's row; a member's takes it", async () => {
+    const { code, members } = await room(2);
+    const stranger = await player();
+    const rowLocks = (uid: string) =>
+      db.as(user(uid), async (q) => {
+        const [a] = await q<{ v: string }>(`select public.room_seen($1) as v`, [code]);
+        const locks = await q<{ mode: string }>(`select mode from pg_locks where locktype = 'relation' and relation = 'public.rooms'::regclass and pid = pg_backend_pid()`);
+        return { answer: a.v, modes: locks.map((l) => l.mode) };
+      });
+    const s = await rowLocks(stranger);
+    expect(s.answer).toBe('not_found');
+    expect(s.modes).not.toContain('RowShareLock');
+    const m = await rowLocks(members[1]);
+    expect(m.answer).toBe('ok');
+    expect(m.modes).toContain('RowShareLock');
+  });
+
+  it('a left member and a kicked member, who know the code, still get not_member', async () => {
+    const { id, code, members } = await room(3);
+    const [host, left, kicked] = members;
+    expect(await call(left, 'room_leave($1)', [code])).toBe('ok');
+    expect(await call(host, 'room_kick($1, $2)', [code, kicked])).toBe('ok');
+    const before = await nudges(id);
+    for (const [fn, args] of MEMBER_FNS) {
+      expect(await call(left, fn, [code, ...args])).toBe('not_member');
+      expect(await call(kicked, fn, [code, ...args])).toBe('not_member');
+    }
+    expect(await nudges(id)).toBe(before);
   });
 
   it('a banned caller gets banned', async () => {

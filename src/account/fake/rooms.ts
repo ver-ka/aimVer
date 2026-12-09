@@ -147,13 +147,14 @@ function sweep(s: FakeState, room: FakeRoom, now: number): boolean {
 
 type Entered = { room: FakeRoom; host: string | null; tidied: boolean } | { error: 'banned' | 'not_found' | 'not_member' };
 
-/** room_enter_as: checks the caller, finds the open room, requires current membership, marks the caller seen and sweeps. */
+/** room_enter_as: checks the caller, finds the open room, requires current membership ('not_found' for a stranger, 'not_member' for a former member), marks the caller seen and sweeps. */
 function enterAs(s: FakeState, userId: string, code: string, now: number): Entered {
   if (!allowed(s, userId)) return { error: 'banned' };
   const room = openRoom(s, code);
   if (room === undefined) return { error: 'not_found' };
   const me = room.members.find((m) => m.userId === userId && current(m));
-  if (me === undefined) return { error: 'not_member' };
+  // A former member (left or kicked) knows the code; a stranger gets not_found, as for no room.
+  if (me === undefined) return { error: room.members.some((m) => m.userId === userId) ? 'not_member' : 'not_found' };
   me.seenAt = now;
   const tidied = sweep(s, room, now);
   return { room, host: room.host, tidied };

@@ -19,6 +19,7 @@ import { DEFAULT_SETTINGS, type RunSummary } from '../../store';
 import { K } from '../../../e2e/scripts';
 import { summaryOf } from '../../game/setup';
 import type { RoomBusHandlers } from '../../rooms/bus';
+import type { RoomAction } from '../../rooms/state';
 import { roundRunConfig, type RoomSettingsInput } from '../../rooms/settings';
 import { FakeRoomBus } from './roomBus';
 
@@ -855,6 +856,29 @@ describe('fake backend: rooms', () => {
     const as = ids.map((id) => new FakeBackend(storage, { tab: tabOf(id) }));
     return { storage, base, ids, as };
   }
+
+  it('roomAct passes the member calls\' answers through: not_found for a stranger (a real code or a made-up one), not_member for a former member', async () => {
+    const { as } = await players();
+    const { code } = data(await as[0].roomCreate(GRID15));
+    data(await as[1].roomJoin(code));
+    const actions: RoomAction[] = [
+      { kind: 'seen' },
+      { kind: 'ready', on: true },
+      { kind: 'watch', on: true },
+      { kind: 'kick', userId: PROVIDER_USERS.discord },
+      { kind: 'host', userId: PROVIDER_USERS.discord },
+      { kind: 'public', on: true },
+      { kind: 'lock', on: true },
+      { kind: 'leave' },
+      { kind: 'new_match' },
+    ];
+    for (const a of actions) {
+      expect(await as[2].roomAct(code, a)).toEqual({ ok: false, error: 'not_found' });
+      expect(await as[2].roomAct('ZZZZ', a)).toEqual({ ok: false, error: 'not_found' });
+    }
+    data(await as[1].roomAct(code, { kind: 'leave' }));
+    for (const a of actions) expect(await as[1].roomAct(code, a)).toEqual({ ok: false, error: 'not_member' });
+  });
 
   /** Player 0 makes a GRID15 room, player 1 joins, both ready, player 0 starts: the code, the round and its state. */
   async function started(as: FakeBackend[]) {

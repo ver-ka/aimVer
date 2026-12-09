@@ -321,7 +321,11 @@ export interface Backend {
   roomPeek(code: string): Promise<Res<RoomPeek | null, 'too_fast'>>;
   /** rooms_public: open public rooms, not locked, not full, newest first. Public: no session needed. */
   roomsPublic(): Promise<Res<RoomPeek[]>>;
-  /** A member call (room_seen, room_ready, …); `keepalive` for the leave sent as the page goes. */
+  /**
+   * A member call (room_seen, room_ready, …); `keepalive` for the leave sent as the page goes. `not_found`
+   * for no open room of the code and for a stranger alike (a stranger learns nothing about a code);
+   * `not_member` for a player who left the room or was kicked from it.
+   */
   roomAct(code: string, action: RoomAction, opts?: { keepalive?: boolean }): Promise<Res<null, RoomActError>>;
   /** A new room bus (Realtime, or the fake's BroadcastChannel). */
   roomBus(): RoomBus;

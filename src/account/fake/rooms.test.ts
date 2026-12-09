@@ -362,13 +362,28 @@ describe('only the host', () => {
   });
 });
 
-it('a non-member acts on nothing', () => {
+it('a stranger acts on nothing and learns nothing: not_found from every member call, for a real code and a made-up one alike', () => {
   const { id, code, members } = room(2);
   const stranger = player();
-  for (const a of MEMBER_ACTIONS) expect(act(stranger, code, a)).toBe('not_member');
-  expect(act(stranger, 'ZZZZ', { kind: 'ready', on: true })).toBe('not_found');
+  for (const a of MEMBER_ACTIONS) {
+    expect(act(stranger, code, a)).toBe('not_found');
+    expect(act(stranger, 'ZZZZ', a)).toBe('not_found');
+  }
   expect(roomRow(id)).toMatchObject({ host: members[0], public: false, locked: false, closedAt: null });
   expect(nudges(id)).toBe(1); // the second member's join
+});
+
+it('a left member and a kicked member, who know the code, still get not_member', () => {
+  const { id, code, members } = room(3);
+  const [host, left, kicked] = members;
+  expect(act(left, code, { kind: 'leave' })).toBe('ok');
+  expect(act(host, code, { kind: 'kick', userId: kicked })).toBe('ok');
+  const before = nudges(id);
+  for (const a of MEMBER_ACTIONS) {
+    expect(act(left, code, a)).toBe('not_member');
+    expect(act(kicked, code, a)).toBe('not_member');
+  }
+  expect(nudges(id)).toBe(before);
 });
 
 it('a banned caller gets banned', () => {

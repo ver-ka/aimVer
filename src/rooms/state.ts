@@ -56,6 +56,7 @@ export type RoomAction =
   | { kind: 'leave' }
   | { kind: 'new_match' };
 
+/** A member call's refusal: `not_found` also for a stranger (no membership row), `not_member` for a member who left or was kicked. */
 export type RoomActError = 'not_found' | 'not_member' | 'not_host' | 'busy' | 'banned';
 
 /** The phase from the current match's rounds, in order. */
