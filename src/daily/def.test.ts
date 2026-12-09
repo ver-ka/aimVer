@@ -1,0 +1,105 @@
+import { describe, expect, it } from 'vitest';
+import { DRILL_IDS, resolveParams } from '../sim';
+import { isBoard } from '../account/boards';
+import { DAILY_TWISTS, twistsFor } from './twists';
+import { addDays, dailyConfig, dailyDate, dailyFor, dailyNumber, dayIndex, epochOf, utcDate } from './def';
+
+// Every test passes its epoch: none depends on DAILY_EPOCH's value (it moves to the go-live day).
+const EPOCH = '2026-12-01';
+
+describe('dates', () => {
+  it('utcDate, dayIndex and addDays', () => {
+    expect(utcDate(Date.UTC(2026, 11, 9, 23, 59, 59, 999))).toBe('2026-12-09');
+    expect(utcDate(Date.UTC(2026, 11, 10))).toBe('2026-12-10');
+    expect(dayIndex('1970-01-01')).toBe(0);
+    expect(dayIndex('1970-01-02')).toBe(1);
+    expect(addDays('2026-12-31', 1)).toBe('2027-01-01');
+    expect(addDays('2028-03-01', -1)).toBe('2028-02-29');
+    for (const bad of ['2026-13-01', '2026-02-30', '2026-1-01', '20261201', '', 'x', '2026-12-01T00:00:00Z']) expect(dayIndex(bad), bad).toBeNaN();
+  });
+});
+
+describe('dailyFor', () => {
+  it('pinned dates', () => {
+    // Recorded from the first green run and never regenerated after merge: a change re-picks live dailies.
+    const got = ['2026-12-09', '2026-12-10', '2026-12-31', '2027-01-01', '2027-02-28', '2028-02-29'].map((d) => dailyFor(d, EPOCH));
+    expect(got).toEqual(PINNED);
+  });
+
+  it('the epoch changes the number only', () => {
+    for (const date of ['2026-12-20', '2026-12-31', '2027-06-15']) {
+      const a = dailyFor(date, '2026-12-01')!;
+      const b = dailyFor(date, '2026-12-20')!;
+      expect({ ...a, number: 0 }).toEqual({ ...b, number: 0 });
+      expect(a.number - b.number).toBe(19);
+    }
+  });
+
+  it('1000 consecutive days', () => {
+    const counts = new Map<string, number>();
+    let prev = null as ReturnType<typeof dailyFor>;
+    for (let i = 0; i < 1000; i++) {
+      const d = dailyFor(addDays(EPOCH, i), EPOCH)!;
+      expect(d.number).toBe(i + 1);
+      expect(DAILY_TWISTS).toContain(d.twist);
+      expect(twistsFor(d.drill)).toContain(d.twist);
+      expect(isBoard({ drill: d.drill, durationMs: d.durationMs })).toBe(true);
+      if (prev) {
+        expect(d.drill, d.date).not.toBe(prev.drill);
+        expect(d.twist, d.date).not.toBe(prev.twist);
+      }
+      counts.set(d.drill, (counts.get(d.drill) ?? 0) + 1);
+      prev = d;
+    }
+    for (const drill of DRILL_IDS) {
+      expect(counts.get(drill), drill).toBeGreaterThanOrEqual(190);
+      expect(counts.get(drill), drill).toBeLessThanOrEqual(210);
+    }
+  });
+
+  it('number below 1 is no daily', () => {
+    expect(dailyFor(addDays(EPOCH, -1), EPOCH)).toBeNull();
+    expect(dailyFor(EPOCH, EPOCH)?.number).toBe(1);
+    expect(dailyFor('2026-13-01', EPOCH)).toBeNull();
+    expect(dailyFor('2026-12-09', 'nope')).toBeNull();
+  });
+
+  it('dailyDate inverts dailyNumber', () => {
+    for (const n of [1, 2, 31, 365, 366]) expect(dailyNumber(dailyDate(n, EPOCH), EPOCH)).toBe(n);
+    expect(dailyDate(1, EPOCH)).toBe(EPOCH);
+    expect(dailyDate(32, EPOCH)).toBe('2027-01-01');
+  });
+
+  it('epochOf', () => {
+    for (const d of PINNED) expect(epochOf(d!)).toBe(EPOCH);
+    expect(epochOf(dailyFor('2027-02-28', '2026-12-20')!)).toBe('2026-12-20');
+  });
+});
+
+describe('dailyConfig', () => {
+  it('carries only the twist’s keys', () => {
+    const shrinking = dailyConfig({ number: 9, date: '2026-12-09', drill: 'gridshot', durationMs: 30000, twist: 'shrinking', seed: 7 }, 0.022);
+    expect(shrinking).toEqual({
+      drill: 'gridshot',
+      seed: 7,
+      durationMs: 30000,
+      degPerCount: 0.022,
+      params: resolveParams('gridshot'),
+      modifiers: { shrinkTo: 0.4 },
+    });
+    expect('variant' in shrinking).toBe(false);
+    const tiny = dailyConfig({ number: 9, date: '2026-12-09', drill: 'tracking', durationMs: 15000, twist: 'tiny', seed: 8 }, 0.05);
+    expect(tiny).toEqual({ drill: 'tracking', seed: 8, durationMs: 15000, degPerCount: 0.05, params: resolveParams('tracking'), variant: { sizeMul: 0.6 } });
+    expect('modifiers' in tiny).toBe(false);
+  });
+});
+
+// Recorded 2026-12-08 under epoch 2026-12-01. Never regenerate.
+const PINNED: ReturnType<typeof dailyFor>[] = [
+  { number: 9, date: '2026-12-09', drill: 'clusters', durationMs: 120000, twist: 'tiny' },
+  { number: 10, date: '2026-12-10', drill: 'flicks', durationMs: 15000, twist: 'sudden' },
+  { number: 31, date: '2026-12-31', drill: 'flicks', durationMs: 60000, twist: 'tiny' },
+  { number: 32, date: '2027-01-01', drill: 'gridshot', durationMs: 30000, twist: 'sudden' },
+  { number: 90, date: '2027-02-28', drill: 'flicks', durationMs: 30000, twist: 'mirrored' },
+  { number: 456, date: '2028-02-29', drill: 'precision', durationMs: 15000, twist: 'mirrored' },
+];
