@@ -7,7 +7,9 @@ import { K, countsTo, logOf, type Ev } from '../../e2e/scripts';
 import { BOARDS } from './boards';
 import { inhuman } from './plausibility';
 import { parseRunSummary } from './summary';
-import { badShape, ineligible, verifyDailyRun, verifyRun, type VerifyFailure } from './verify';
+import { badShape, ineligible, roomTiming, verifyDailyRun, verifyRoomRun, verifyRun, type RoomRoundCheck, type VerifyFailure } from './verify';
+import { TICKET_EARLY_MS } from './ticket';
+import { resolveRoomSettings, roundRunConfig, type RoundConfig } from '../rooms/settings';
 import { humanRun, humanRuns, perfectRun, runCfg, summaryFor, underTop } from './testing';
 
 /** A log of `times` under cfg: moves of no counts, or clicks where `click(i)`. */
@@ -33,7 +35,7 @@ function withMoveAt(log: RunLog, t: number): RunLog {
   return { cfg: log.cfg, n: log.n + 1, t: grow(log.t, t), dx: grow(log.dx, 0), dy: grow(log.dy, 0), kind: grow(log.kind, 0) };
 }
 
-function failure(r: ReturnType<typeof verifyRun> | ReturnType<typeof verifyDailyRun>): VerifyFailure | null {
+function failure(r: ReturnType<typeof verifyRun> | ReturnType<typeof verifyDailyRun> | ReturnType<typeof verifyRoomRun>): VerifyFailure | null {
   return r.ok ? null : r.failure;
 }
 
@@ -527,5 +529,140 @@ describe('verifyDailyRun', { timeout: 30000 }, () => {
       expect(why(s, log)).toEqual({ kind: 'shape', why: 'times' });
       expect(why({ ...s, score: s.score + 1 }, run.log)?.kind).toBe('mismatch');
     });
+  });
+});
+
+// Rooms: a round as the server stores it, played on roundRunConfig with the round's seed.
+const ROOM_ID = '3f2b8c1e-4d5a-4b6c-8d7e-9f0a1b2c3d4e';
+function builtinRound(drill: DrillId, durationMs: number, twist: 'tiny' | 'mirrored' | null): RoundConfig {
+  const s = resolveRoomSettings({ drill, durationMs, twist, match: 'one' }, '2026-12-09T00:00:00Z');
+  if (!s || s === 'one_drill') throw new Error('round');
+  return s.config;
+}
+const GRID_TINY = builtinRound('gridshot', 30000, 'tiny');
+const TRACK_MIRRORED = builtinRound('tracking', 15000, 'mirrored');
+// A custom step: precision with edited params and a lifetime modifier.
+const CUSTOM_PRECISION: RoundConfig = {
+  drill: 'precision',
+  durationMs: 30000,
+  params: { ...resolveParams('precision'), live: 4, radius: 0.2 },
+  modifiers: { lifetimeMs: 1500 },
+};
+
+const roomRuns = new Map<RoundConfig, { log: RunLog; result: RunResult }>();
+function roomRun(c: RoundConfig, seed: number): { log: RunLog; result: RunResult } {
+  let run = roomRuns.get(c);
+  if (!run) {
+    const cfg = roundRunConfig(c, seed, K);
+    roomRuns.set(c, (run = resolveVariant(cfg.variant).mirror ? aimedRun(cfg, 300) : humanRun(cfg)));
+  }
+  return run;
+}
+const check = (config: RoundConfig, over: Partial<RoomRoundCheck> = {}): RoomRoundCheck => ({ roomId: ROOM_ID, round: 2, config, seed: 777, ...over });
+const roomSummary = (run: { log: RunLog; result: RunResult }, over = {}) => summaryFor(run, { room: { id: ROOM_ID, round: 2 }, ...over });
+
+describe('verifyRoomRun', { timeout: 30000 }, () => {
+  it.each([
+    ['gridshot tiny', GRID_TINY],
+    ['tracking mirrored', TRACK_MIRRORED],
+    ['a custom precision step', CUSTOM_PRECISION],
+  ] as const)('a room run verifies: %s', (_, config) => {
+    const run = roomRun(config, 777);
+    expect(run.result.score).toBeGreaterThan(0);
+    const r = verifyRoomRun(roomSummary(run), run.log, check(config));
+    expect(failure(r)).toBeNull();
+    if (!r.ok) return;
+    expect(r.result).toEqual(replay(run.log));
+    expect(r.summary).toMatchObject({ drill: config.drill, durationMs: config.durationMs, seed: 777, score: r.result.score, room: { id: ROOM_ID, round: 2 } });
+    expect(r.summary.twist).toBeUndefined();
+  });
+
+  it('a room run never verifies as a board run', () => {
+    const run = roomRun(GRID_TINY, 777);
+    expect(failure(verifyRun(roomSummary(run), run.log))).toEqual({ kind: 'ineligible', why: 'modifiers' });
+  });
+
+  describe('a room run refuses', () => {
+    const run = roomRun(GRID_TINY, 777);
+    const s = roomSummary(run);
+    const why = (sum: RunSummaryT, log: RunLog, r: RoomRoundCheck = check(GRID_TINY)) => failure(verifyRoomRun(sum, log, r));
+    const withCfg = (over: Partial<RunConfig>): RunLog => ({ ...run.log, cfg: { ...run.log.cfg, ...over } });
+    const room = { kind: 'ineligible', why: 'room' };
+
+    it('a wrong seed, drill or length', () => {
+      expect(why(s, run.log, check(GRID_TINY, { seed: 778 }))).toEqual(room);
+      expect(why(s, run.log, check({ ...GRID_TINY, drill: 'flicks', params: resolveParams('flicks') }))).toEqual(room);
+      expect(why(s, run.log, check({ ...GRID_TINY, durationMs: 60000 }))).toEqual(room);
+    });
+
+    it('one param off by 0.01', () => {
+      const params = { ...resolveParams('gridshot'), radius: 0.51 };
+      expect(why(s, withCfg({ params }))).toEqual(room);
+      expect(why(s, run.log, check({ ...GRID_TINY, params }))).toEqual(room);
+    });
+
+    it('an extra param key', () => {
+      expect(why(s, withCfg({ params: { ...resolveParams('gridshot'), extra: 1 } as RunConfig['params'] }))).toEqual(room);
+    });
+
+    it("the twist's variant removed", () => {
+      const log = withCfg({});
+      delete log.cfg.variant;
+      expect(why(s, log)).toEqual(room);
+    });
+
+    it('a modifier added', () => {
+      expect(why(s, withCfg({ modifiers: { moveDegPerSec: 12 } }))).toEqual(room);
+    });
+
+    it('summary.room.round off by one, a different room.id, no room, a twist label', () => {
+      expect(why({ ...s, room: { id: ROOM_ID, round: 3 } }, run.log)).toEqual(room);
+      expect(why({ ...s, room: { id: ROOM_ID, round: 1 } }, run.log)).toEqual(room);
+      expect(why({ ...s, room: { id: '00000000-0000-4000-8000-000000000000', round: 2 } }, run.log)).toEqual(room);
+      const none = { ...s };
+      delete none.room;
+      expect(why(none, run.log)).toEqual(room);
+      expect(why({ ...s, twist: 'tiny' }, run.log)).toEqual(room);
+      expect(why({ ...s, daily: 5 }, run.log)).toEqual(room);
+    });
+
+    it('a custom step with params not exactly the round\'s', () => {
+      const prun = roomRun(CUSTOM_PRECISION, 777);
+      const ps = roomSummary(prun);
+      const r = check(CUSTOM_PRECISION);
+      expect(why(ps, prun.log, check({ ...CUSTOM_PRECISION, params: resolveParams('precision') }))).toEqual(room);
+      expect(why(ps, prun.log, check({ ...CUSTOM_PRECISION, modifiers: { lifetimeMs: 1600 } }))).toEqual(room);
+      expect(why(ps, prun.log, r)).toBeNull();
+    });
+
+    it('rules: an old rules version; sens: a degPerCount that is not the summary\'s', () => {
+      expect(why({ ...s, rules: s.rules - 1 }, run.log)).toEqual({ kind: 'ineligible', why: 'rules' });
+      expect(why(s, withCfg({ degPerCount: run.log.cfg.degPerCount * 1.01 }))).toEqual({ kind: 'ineligible', why: 'sens' });
+    });
+
+    it('an edited log or a forged score: mismatch', () => {
+      expect(why({ ...s, score: s.score + 1 }, run.log)?.kind).toBe('mismatch');
+      const kind = Uint8Array.from(run.log.kind);
+      const i = kind.findIndex((k) => k === 1);
+      const t = Float64Array.from(run.log.t);
+      // The first click becomes a move of no counts: one shot fewer.
+      kind[i] = 0;
+      expect(why(s, { ...run.log, t, kind })?.kind).toBe('mismatch');
+    });
+  });
+});
+
+type RunSummaryT = ReturnType<typeof summaryFor>;
+
+describe('roomTiming', () => {
+  const goAt = 1_000_000;
+  const ended = 30000;
+  const deadline = goAt + 45000;
+  it('too soon before the run could have ended, less TICKET_EARLY_MS; late after the deadline', () => {
+    expect(TICKET_EARLY_MS).toBe(2000);
+    expect(roomTiming(goAt, ended, deadline, goAt + ended - 2001)).toBe('too_soon');
+    expect(roomTiming(goAt, ended, deadline, goAt + ended - 2000)).toBe('ok');
+    expect(roomTiming(goAt, ended, deadline, deadline)).toBe('ok');
+    expect(roomTiming(goAt, ended, deadline, deadline + 1)).toBe('late');
   });
 });

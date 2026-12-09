@@ -5,7 +5,9 @@ import { twistRules, twistsFor, DAILY_TWISTS } from '../daily/twists';
 import type { DailyToday } from '../daily/def';
 import { analyzeRun, type RunAnalysis } from '../stats';
 import type { RunSummary } from '../store';
+import type { RoundConfig } from '../rooms/settings';
 import { isBoard } from './boards';
+import { TICKET_EARLY_MS } from './ticket';
 
 // Whether a submitted run can rank: its summary and config are a board's unmodified default drill
 // (ineligible), its log is one a mouse and a hand could have made inside the run (badShape), and the
@@ -23,7 +25,7 @@ export const CLICKS_PER_SEC_AVG = 20;
 /** The most clicks in any one second, [t, t + 1000). */
 export const CLICKS_PER_SEC_PEAK = 30;
 
-export type Ineligible = 'drill' | 'length' | 'params' | 'modifiers' | 'rules' | 'playlist' | 'sens' | 'daily';
+export type Ineligible = 'drill' | 'length' | 'params' | 'modifiers' | 'rules' | 'playlist' | 'sens' | 'daily' | 'room';
 export type BadShape = 'cfg' | 'arrays' | 'kind' | 'times' | 'late' | 'rate' | 'peak' | 'clicks';
 export interface Numbers { score: number; hits: number; shots: number; accuracy: number; endedAtMs: number }
 export type VerifyFailure = { kind: 'ineligible'; why: Ineligible } | { kind: 'shape'; why: BadShape } | { kind: 'mismatch'; submitted: Numbers; replayed: Numbers };
@@ -214,9 +216,63 @@ export function verifyDailyRun(summary: RunSummary, log: RunLog, d: DailyToday):
   return checked(summary, log, sameRun(summary, cfg) ?? (notTheDaily(summary, cfg, d) ? 'daily' : null) ?? houseRules(summary, cfg));
 }
 
+/** The round a room run is judged against, built on the server from the round's row, never from the run. */
+export interface RoomRoundCheck { roomId: string; round: number; config: RoundConfig; seed: number }
+
+const sameFields = (a: object, b: object): boolean => {
+  const x = a as Record<string, unknown>;
+  const y = b as Record<string, unknown>;
+  const keys = Object.keys(x);
+  return keys.length === Object.keys(y).length && keys.every((k) => Object.prototype.hasOwnProperty.call(y, k) && x[k] === y[k]);
+};
+
+/**
+ * Not exactly the round `r`: the config's drill, length and seed are r's; every params key is the
+ * drill's and the params resolve field by field to the round's (a custom step's edited params are
+ * allowed when they are exactly the round's); the modifiers and the variant resolve field by field to
+ * the round's; the summary is labelled with r's room and round, and with no twist and no daily.
+ */
+function notTheRound(summary: RunSummary, cfg: RunConfig, r: RoomRoundCheck): boolean {
+  if (cfg.drill !== r.config.drill || cfg.durationMs !== r.config.durationMs || cfg.seed !== r.seed) return true;
+  const p = cfg.params as unknown;
+  if (p !== undefined && (typeof p !== 'object' || p === null || Array.isArray(p))) return true;
+  const keys = Object.keys(DEFAULT_PARAMS[cfg.drill]);
+  if (p !== undefined && !Object.keys(p).every((k) => keys.includes(k))) return true;
+  if (!sameFields(resolveParams(cfg.drill, cfg.params), resolveParams(cfg.drill, r.config.params))) return true;
+  if (!sameFields(resolveModifiers(cfg.drill, cfg.modifiers), resolveModifiers(cfg.drill, r.config.modifiers))) return true;
+  if (!sameFields(resolveVariant(cfg.variant), resolveVariant(r.config.variant))) return true;
+  if (summary.room?.id !== r.roomId || summary.room.round !== r.round) return true;
+  return summary.twist !== undefined || summary.daily !== undefined;
+}
+
+/**
+ * verifyRun for a room run of the round `r`: the same steps, with the round in place of a board. Why
+ * it cannot rank, in this order:
+ * - drill, length: the summary's drill, seed or length is not the log's config's;
+ * - room: the config is not exactly the round's (notTheRound), or the summary is not labelled with
+ *   r's room and round alone;
+ * - rules, playlist, sens: as for a board run.
+ * No inhuman-log check: room runs never reach a board (owner, 2026-12-09). The verified summary keeps
+ * room. `r` is trusted: the caller builds it from the round's row on the server.
+ */
+export function verifyRoomRun(summary: RunSummary, log: RunLog, r: RoomRoundCheck): Verified {
+  const cfg = log.cfg;
+  return checked(summary, log, sameRun(summary, cfg) ?? (notTheRound(summary, cfg, r) ? 'room' : null) ?? houseRules(summary, cfg));
+}
+
+/**
+ * When a room run may be submitted: not before the round's go time plus the run's end less
+ * TICKET_EARLY_MS (`too_soon`), and not after the round's deadline (`late`). All in epoch ms.
+ */
+export function roomTiming(goAt: number, endedAtMs: number, deadline: number, now: number): 'ok' | 'too_soon' | 'late' {
+  if (now < goAt + endedAtMs - TICKET_EARLY_MS) return 'too_soon';
+  if (now > deadline) return 'late';
+  return 'ok';
+}
+
 type Verified = { ok: true; summary: RunSummary; result: RunResult; analysis: RunAnalysis } | { ok: false; failure: VerifyFailure };
 
-/** The steps after eligibility, shared by verifyRun and verifyDailyRun. */
+/** The steps after eligibility, shared by verifyRun, verifyDailyRun and verifyRoomRun. */
 function checked(summary: RunSummary, log: RunLog, why: Ineligible | null): Verified {
   const cfg = log.cfg;
   if (why) return { ok: false, failure: { kind: 'ineligible', why } };
