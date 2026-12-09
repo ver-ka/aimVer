@@ -29,10 +29,14 @@ export const CD = 150;
 export const SEED = 4;
 export const URL = `/finder?e2e=1&seed=${SEED}&wu=${LENGTHS.warmupMs}&cd=${CD}&flicks=${LENGTHS.flicks}&unscored=${LENGTHS.unscored}`;
 
-/** Players whose first session (seed SEED, centred on 34) gives each result state. */
+/**
+ * Players whose first session (seed SEED, centred on 34) gives each result state. A session's values run
+ * from 12.5 to 92.6 cm/360 (RATIO 1.65), so the curvatures are gentle: a player 2.5 x (ln distance)^2 slower
+ * moves at a tenth of its speed at the far value, and its session outlasts a test.
+ */
 export const PLAYERS: Record<'found' | 'edge' | 'flat', ScriptedPlayer> = {
-  found: peakedPlayer(31, 2.5),
-  edge: peakedPlayer(80, 2.5),
+  found: peakedPlayer(31, 1.5),
+  edge: peakedPlayer(150, 0.6),
   flat: peakedPlayer(34, 0, 0.45, 0.25),
 };
 

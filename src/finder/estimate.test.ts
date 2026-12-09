@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CM360_MAX, CM360_MIN, RATIO, nextPlan, planSession } from './plan';
+import { CM360_MAX, CM360_MIN, RATIO, fitCentre, nextPlan, planSession } from './plan';
 import {
   FIELLER_Z,
   FLAT_SPREAD,
@@ -19,7 +19,7 @@ import {
 } from './estimate';
 import { FINDER_RULES } from './block';
 import { BAD_BLOCK_WEIGHT } from './fit';
-import { syntheticFirst, syntheticSession, type Curve } from './synthetic';
+import { SYNTHETIC_RATIO, syntheticFirst, syntheticSession, type Curve } from './synthetic';
 
 const CENTRE = 34;
 
@@ -384,7 +384,7 @@ describe('estimate', { timeout: 60000 }, () => {
     }
   });
 
-  it('a peak past the slow end is an edge, slower, and the next session centres on the slowest value tested', () => {
+  it('a peak past the slow end is an edge, slower, and the next session centres on the slowest value tested (moved to fit its set in 10-120)', () => {
     const slow: Curve = { peakCm: 80, peak: 5, curvature: 1.6, drift: 0 };
     let edges = 0;
     for (let seed = 1; seed <= 20; seed++) {
@@ -395,7 +395,7 @@ describe('estimate', { timeout: 60000 }, () => {
       expect(e.edge).toBe('slower');
       expect(e.cm360).toBe(plan.values[4]);
       expect(e.next).toEqual({ state: 'edge', edge: 'slower', edgeCm: plan.values[4] });
-      expect(nextPlan(e.next, 1).centre).toBe(plan.values[4]);
+      expect(nextPlan(e.next, 1).centre).toBe(fitCentre(plan.values[4], RATIO));
       expect(e.canContinue).toBe(true);
     }
     console.log(`peak at 80 (tested to 52), 20 seeds: edge slower ${edges}`);
@@ -483,9 +483,10 @@ describe('estimate', { timeout: 60000 }, () => {
       const { session } = syntheticFirst(PEAKED, CENTRE, seed);
       const first = estimate([session], { seed, refits: 400 })!;
       if (first.state !== 'found') continue;
-      const plan = nextPlan(first.next, seed + 100);
-      expect(plan.ratio).toBe(RATIO);
-      expect(plan.centre).toBe(first.cm360);
+      // The app's next plan: the finder's own ratio, centred on the estimate. The synthetic second session keeps the curves' step.
+      expect(nextPlan(first.next, seed + 100).ratio).toBe(RATIO);
+      expect(nextPlan(first.next, seed + 100).centre).toBe(fitCentre(first.cm360, RATIO));
+      const plan = planSession(first.cm360, SYNTHETIC_RATIO, seed + 100);
       // The second session runs 0.3 bits/s lower overall (another day); the offset absorbs it.
       const second = syntheticSession({ ...PEAKED, peak: PEAKED.peak - 0.3 }, plan, seed + 200);
       const both = estimate([session, second], { seed, refits: 400 })!;
@@ -562,7 +563,7 @@ describe('estimate', { timeout: 60000 }, () => {
 function fiveSessions(): FinderSessionData[] {
   const centres = [34, 30, 32, 28, 31];
   return centres.map((c, k) => {
-    const s = syntheticSession({ ...PEAKED, peak: PEAKED.peak - 0.1 * k }, planSession(c, RATIO, 40 + k), 500 + k);
+    const s = syntheticSession({ ...PEAKED, peak: PEAKED.peak - 0.1 * k }, planSession(c, SYNTHETIC_RATIO, 40 + k), 500 + k);
     return k === 2 ? { blocks: s.blocks.map((b, i) => (i === 6 ? { ...b, hit: Array.from(b.hit, () => 0) } : b)) } : s;
   });
 }
@@ -582,7 +583,7 @@ const BEFORE_ROLLING_BLOCKS = { n: 50, throughput: 175.8891395044256, weight: 49
 
 /** Two sessions on one plan (20-67 cm/360), true peaks `first` then `second`, little noise, no drift. */
 function twoPeaks(first: number, second: number): FinderSessionData[] {
-  const plan = planSession(Math.sqrt(30 * 45), RATIO, 5);
+  const plan = planSession(Math.sqrt(30 * 45), SYNTHETIC_RATIO, 5);
   const curve = (peakCm: number): Curve => ({ peakCm, peak: 5, curvature: 0.8, drift: 0 });
   return [syntheticSession(curve(first), plan, 61, { mtNoise: 0.05 }), syntheticSession(curve(second), plan, 62, { mtNoise: 0.05 })];
 }

@@ -14,10 +14,17 @@ import { poolKeyOf, poolMarks, samePool, type PoolKey } from './setup';
 /** Pooled sessions after which a flat result reads as no real difference; before it, as not enough data yet. */
 export const ENOUGH_SESSIONS = 4;
 
+/**
+ * What a result offers to set. `keep`: the current cm/360. `nearest`: the nearer end of the range.
+ * `peak`: the estimate, for a flat result whose range is closed on both sides. `edge`: the tested end an
+ * edge result points past.
+ */
+export type PickKind = 'keep' | 'nearest' | 'peak' | 'edge';
+
 /** The words that explain a result: one headline, the word before the value, why, and how far along. */
 export interface ResultWords {
   headline: string;
-  /** Before the value: `keep` or `try` (flat), `slower than` or `faster than` (edge); none for found. */
+  /** Before the value: `keep` or `try` (flat, and an edge that offers a value), `slower than` or `faster than` (an edge with none); none for found. */
   valueWord: 'keep' | 'try' | 'slower than' | 'faster than' | null;
   reason: string;
   /** How much more playing would sharpen it; null when nothing more is needed. */
@@ -30,11 +37,11 @@ export function sessionsLabel(n: number): string {
 }
 
 /**
- * The words of a result from its state, the edge side, what a flat result offers (`pick`) and how many
+ * The words of a result from its state, the edge side, what the result offers (`pick`) and how many
  * sessions are pooled into it. `canExtend` is false for an edge whose tested end is already at the slowest or fastest
  * sens the finder allows (the next session would repeat the set, so no progress is promised). One rule for the result, the dashboard and home's finder card.
  */
-export function resultWords(state: FinderState, edge: EdgeSide | null, pick: 'keep' | 'nearest' | null, sessions: number, canExtend = true): ResultWords {
+export function resultWords(state: FinderState, edge: EdgeSide | null, pick: PickKind | null, sessions: number, canExtend = true): ResultWords {
   if (state === 'found') {
     return { headline: 'best sens found', valueWord: null, reason: sessions === 1 ? 'your scores peak here in 1 session' : `your scores peak here across ${sessions} sessions`, progress: null };
   }
@@ -42,13 +49,13 @@ export function resultWords(state: FinderState, edge: EdgeSide | null, pick: 'ke
     const side = edge === 'faster' ? 'faster' : 'slower';
     return {
       headline: `your best is ${side}`,
-      valueWord: side === 'faster' ? 'faster than' : 'slower than',
+      valueWord: pick === null ? (side === 'faster' ? 'faster than' : 'slower than') : pick === 'keep' ? 'keep' : 'try',
       reason: `the ${side === 'faster' ? 'fastest' : 'slowest'} sens tested scored best`,
       progress: canExtend ? `the next session tests ${side} sens` : null,
     };
   }
   const yet = sessions < ENOUGH_SESSIONS;
-  const near = pick === 'nearest';
+  const near = pick === 'nearest' || pick === 'peak';
   return {
     headline: yet ? 'no clear best yet' : 'no clear difference',
     valueWord: pick === null ? null : near ? 'try' : 'keep',
@@ -188,12 +195,9 @@ export interface SensRowView {
 export interface FinderResultView {
   state: FinderState;
   edge: EdgeSide | null;
-  /**
-   * What a flat result offers: `keep` the current cm/360 (it lies in the flat range, where values
-   * perform about the same), or the `nearest` end of that range. Null for found and edge.
-   */
-  pick: 'keep' | 'nearest' | null;
-  /** Found: the estimate; flat: the kept or nearest value; cm/360. */
+  /** What a flat or edge result offers (`PickKind`, see estimateValue). Null for found. */
+  pick: PickKind | null;
+  /** Found: the estimate; flat and edge: the offered value; cm/360. */
   value: string | null;
   /** Found and flat: the 80% range, cm/360. */
   range: RangeText | null;
@@ -293,20 +297,35 @@ function latestFlags(est: FinderEstimate): Set<number> {
 
 /**
  * What a flat result offers: the current cm/360 when it lies in the range (an open end reaches past
- * the tested bound), else the nearer end, to 0.1.
+ * the tested bound). Outside it, the estimate when the range is closed on both sides (`peak`: the fit
+ * peaks inside it, so the peak is bracketed), else the nearer end (only the direction is known), to 0.1.
+ * `bracket` false never offers the estimate (an edge at the bound: its estimate is the bound itself).
  */
-function flatPick(est: FinderEstimate, current: number): { pick: 'keep' | 'nearest'; cm360: number } {
+function flatPick(est: FinderEstimate, current: number, bracket = true): { pick: 'keep' | 'nearest' | 'peak'; cm360: number } {
   const above = !est.highOpen && current > est.high;
   const below = !est.lowOpen && current < est.low;
   if (!above && !below) return { pick: 'keep', cm360: current };
+  if (bracket && !est.lowOpen && !est.highOpen) return { pick: 'peak', cm360: roundCm(est.cm360) };
   return { pick: 'nearest', cm360: roundCm(above ? est.high : est.low) };
+}
+
+/**
+ * What an edge result offers: the tested end the best lies past (the closest tested value to it), so the
+ * player moves that way before the next session. A player already at or past that end keeps theirs. At
+ * the slowest or fastest sens the finder allows there is nothing further to test, and the result reads
+ * like a flat one: keep inside the range, else its nearer end.
+ */
+function edgePick(est: FinderEstimate, current: number): { pick: 'keep' | 'nearest' | 'edge'; cm360: number } {
+  if (!est.canContinue) return flatPick(est, current, false) as { pick: 'keep' | 'nearest'; cm360: number };
+  const past = est.edge === 'slower' ? current >= est.cm360 : current <= est.cm360;
+  return past ? { pick: 'keep', cm360: current } : { pick: 'edge', cm360: roundCm(est.cm360) };
 }
 
 /** What a result offers to set: the one value rule of the result, the dashboard and home's finder card. */
 export interface EstimateValue {
-  /** Flat: `keep` the current cm/360 or the `nearest` end of the range; null for found and edge. */
-  pick: 'keep' | 'nearest' | null;
-  /** What `use` sets cm/360 to: the estimate or nearest end to 0.1, as settings show it, or the kept value as it is. */
+  /** Flat and edge: what the result offers (`PickKind`); null for found, and without a valid current cm/360. */
+  pick: PickKind | null;
+  /** What `use` sets cm/360 to: the estimate, range end or tested end to 0.1, as settings show it, or the kept value as it is. */
   useCm360: number | null;
   /** That value as shown, cm/360. */
   value: string | null;
@@ -322,12 +341,12 @@ export function holdsCm360(cm360: number, useCm360: number | null): boolean {
   return useCm360 !== null && isValidPositive(cm360) && roundCm(cm360) === roundCm(useCm360);
 }
 
-/** Found: the estimate; flat: the kept or nearest value; edge: none. */
+/** Found: the estimate; flat: the kept value, the estimate or the nearer end (flatPick); edge: the tested end, or as flat at the bound (edgePick). */
 export function estimateValue(est: FinderEstimate, ctx: PlayerContext): EstimateValue {
-  const flat = est.state === 'flat' && isValidPositive(ctx.cm360) ? flatPick(est, ctx.cm360) : null;
-  const useCm360 = est.state === 'found' ? roundCm(est.cm360) : flat ? flat.cm360 : null;
+  const offer = est.state === 'found' || !isValidPositive(ctx.cm360) ? null : est.state === 'flat' ? flatPick(est, ctx.cm360) : edgePick(est, ctx.cm360);
+  const useCm360 = est.state === 'found' ? roundCm(est.cm360) : offer ? offer.cm360 : null;
   return {
-    pick: flat ? flat.pick : null,
+    pick: offer ? offer.pick : null,
     useCm360,
     value: useCm360 === null ? null : fmtCm(useCm360),
     inGame: useCm360 === null ? null : inGameSens(ctx, useCm360),
@@ -381,8 +400,8 @@ export interface PoolMarks {
 }
 
 /**
- * The result screen. Actions: `use this sens` for found (the estimate) and flat (keep the current value, or the
- * nearer end of the flat range); never for edge. `next session` always: its plan is the result's next
+ * The result screen. Actions: `use this sens` for found (the estimate), flat (keep the current value, the
+ * estimate, or the nearer end of the flat range) and edge (the tested end). `next session` always: its plan is the result's next
  * (centred on the estimate, or shifted past an edge, or the set at the bound repeated).
  */
 export function resultView(

@@ -15,11 +15,11 @@ import {
 } from './plan';
 
 describe('sens values', () => {
-  it('are log spaced around the centre: 0.55x, 0.74x, 1x, 1.35x, 1.82x at the first ratio', () => {
+  it('are log spaced around the centre: 0.37x, 0.61x, 1x, 1.65x, 2.72x at the first ratio', () => {
     const v = sensValues(34, RATIO);
     expect(v).toHaveLength(SENS_COUNT);
     const x = v.map((c) => c / 34);
-    expect(x.map((r) => r.toFixed(2))).toEqual(['0.55', '0.74', '1.00', '1.35', '1.82']);
+    expect(x.map((r) => r.toFixed(2))).toEqual(['0.37', '0.61', '1.00', '1.65', '2.72']);
     for (let i = 1; i < v.length; i++) expect(Math.log(v[i]) - Math.log(v[i - 1])).toBeCloseTo(Math.log(RATIO), 12);
     expect(v[2]).toBe(34);
   });
@@ -105,8 +105,8 @@ describe('session plan', () => {
 });
 
 describe('next plan', () => {
-  it('the ratio is always 1.35', () => {
-    expect(RATIO).toBe(1.35);
+  it('the ratio is always 1.65', () => {
+    expect(RATIO).toBe(1.65);
   });
 
   it('centres a found or flat result on its estimate, at the same ratio', () => {
@@ -120,9 +120,10 @@ describe('next plan', () => {
   });
 
   it('centres an edge result on the edge value it points past', () => {
-    expect(nextPlan({ state: 'edge', edge: 'slower', edgeCm: 52.4 }, 3).centre).toBe(52.4);
-    expect(nextPlan({ state: 'edge', edge: 'faster', edgeCm: 22.1 }, 3).centre).toBe(22.1);
-    expect(nextPlan({ state: 'edge', edge: 'faster', edgeCm: 22.1 }, 3).ratio).toBe(RATIO);
+    // at 1.65 a set of five fits whole around a centre from 27.2 to 44.1; outside that it moves (below)
+    expect(nextPlan({ state: 'edge', edge: 'slower', edgeCm: 40.2 }, 3).centre).toBe(40.2);
+    expect(nextPlan({ state: 'edge', edge: 'faster', edgeCm: 30.1 }, 3).centre).toBe(30.1);
+    expect(nextPlan({ state: 'edge', edge: 'faster', edgeCm: 30.1 }, 3).ratio).toBe(RATIO);
   });
 
   it('still keeps every value within bounds', () => {
@@ -130,12 +131,14 @@ describe('next plan', () => {
     expect(Math.max(...p.values)).toBeCloseTo(CM360_MAX, 12);
   });
 
-  it('at 1.35 a centre near either edge moves so the 1.82x outer value lands on the bound, not past it', () => {
+  it('at 1.65 a centre near either edge moves so the 2.72x outer value lands on the bound, not past it', () => {
     const hi = nextPlan({ state: 'edge', edge: 'slower', edgeCm: 110 }, 3);
-    expect(hi.centre).toBeCloseTo(CM360_MAX / 1.35 ** 2, 10);
+    expect(hi.centre).toBeCloseTo(CM360_MAX / 1.65 ** 2, 10);
     expect(hi.values[4]).toBeCloseTo(CM360_MAX, 10);
+    // a slower edge past 44.1 already has the 120 bound in its next set
+    expect(nextPlan({ state: 'edge', edge: 'slower', edgeCm: 52.4 }, 3).values[4]).toBeCloseTo(CM360_MAX, 10);
     const lo = nextPlan({ state: 'found', estimate: 12 }, 3);
-    expect(lo.centre).toBeCloseTo(CM360_MIN * 1.35 ** 2, 10);
+    expect(lo.centre).toBeCloseTo(CM360_MIN * 1.65 ** 2, 10);
     expect(lo.values[0]).toBeCloseTo(CM360_MIN, 10);
     for (const c of [1, 10, 17, 18.3, 30, 65, 66, 120, 1000]) {
       const v = sensValues(c, RATIO);

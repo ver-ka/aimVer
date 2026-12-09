@@ -93,23 +93,28 @@ describe('home finder card view', () => {
     expect(v).toEqual({ value: null, state: null, edge: null, headline: null, inGame: null, game: null, sessions: 1 });
   });
 
-  it('flat: the kept or the nearest value, as the finder shows it', () => {
+  it('flat: the kept value, the estimate or the nearest end, as the finder shows it', () => {
     const inside = est({ state: 'flat', cm360: 30.2, low: 22.11, high: 41.3, lowOpen: true });
     const keep = finderCardView([session('a', inside)], S);
     expect(keep.state).toBe('flat');
     expect(keep.headline).toBe('no clear best yet');
     expect(keep.value).toBe(estimateValue(inside, CTX).value);
     expect(keep.value).toBe('34.0');
+    // outside a range closed on both sides: the estimate
     const below = est({ state: 'flat', cm360: 40, low: 36.04, high: 48.2 });
-    const nearest = finderCardView([session('a', below)], S);
-    expect(nearest.value).toBe(estimateValue(below, CTX).value);
-    expect(nearest.value).toBe('36.0');
-    expect(nearest.inGame).toBe(estimateValue(below, CTX).inGame);
+    const peak = finderCardView([session('a', below)], S);
+    expect(peak.value).toBe(estimateValue(below, CTX).value);
+    expect(peak.value).toBe('40.0');
+    expect(peak.inGame).toBe(estimateValue(below, CTX).inGame);
+    // open on the far side: the nearer end
+    const open = est({ state: 'flat', cm360: 40, low: 36.04, high: 48.2, highOpen: true });
+    expect(finderCardView([session('a', open)], S).value).toBe('36.0');
   });
 
-  it('edge: the state and its side, no value', () => {
-    const v = finderCardView([session('a', est({ state: 'edge', edge: 'slower' }))], S);
-    expect(v).toEqual({ value: null, state: 'edge', edge: 'slower', headline: 'your best is slower', inGame: null, game: null, sessions: 1 });
+  it('edge: the state and its side, and the tested end it lies past as the value', () => {
+    const edge = est({ state: 'edge', edge: 'slower', cm360: 52.28 });
+    const v = finderCardView([session('a', edge)], S);
+    expect(v).toEqual({ value: '52.3', state: 'edge', edge: 'slower', headline: 'your best is slower', inGame: estimateValue(edge, CTX).inGame, game: 'Valorant', sessions: 1 });
   });
 
   it('a percent game: the unit after the value, its name the label; no game: no in-game value', () => {

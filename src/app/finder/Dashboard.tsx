@@ -36,7 +36,7 @@ export function FinderDashboard(p: { view: FinderDashboardView | null; ready: bo
   const e = v?.estimate ?? null;
   // No session at all yet: how the test works, in place of the empty estimate.
   const fresh = v !== null && v.rows.length === 0;
-  // An edge has no value: its tested end shows big, after its word (`slower than 52.0`).
+  // An edge offers its tested end (`try 52.0`); with no value (no valid current cm/360) the end shows after its word (`slower than 52.0`).
   const word = e?.words.valueWord ?? null;
   const big = e ? (e.value ?? (e.state === 'edge' && e.range ? boundNumber(e.range) : null)) : null;
   // From the settings alone (dashboardView), so it follows a cm/360 changed anywhere, `use` included.
