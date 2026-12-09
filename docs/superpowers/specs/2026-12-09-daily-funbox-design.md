@@ -61,7 +61,8 @@ The day-picking algorithm details (within goal 1), twist parameters (how much sh
 - Daily runs stay off the regular drill boards (they are modified). Pooled tickets minted before 00:00 UTC are discarded for the daily. Twists apply only where the sim supports them (tracking and clusters get only the twists that make sense for them; the picker never offers an unsupported pair). Migration number: `20261204000021` (main ends at 000019; the unmerged badges branch adds 000020).
 
 ## Additions (owner: "whatever else you think is good", inspired by other games; Claude's picks, told to the owner)
-- **Share grid (Wordle):** the daily share message adds one row of 10 coloured squares (🟩 strong / 🟨 okay / 🟥 weak slice of the run, from the run's per-slice rate against its own average), e.g. `aimVer daily #12 · 8,450 · #3 of 41` then `🟩🟩🟨🟩🟥🟩🟩🟩🟨🟩`. Pure function, tested; never in the DOM as text (existing share rule).
 - **Past-dailies calendar (Trackmania / GeoGuessr):** the daily page shows a month calendar of daily numbers: days you played marked with your rank, today highlighted; click a day to open its board.
 - **Combo flashlight (osu!):** in funbox, the flashlight's lit circle shrinks as the hit streak grows and resets on a miss (bounded min/max radius).
 - **Funbox picker like Monkeytype's:** each twist is a row with its name and a one-line description; pick drill and length, then play.
+
+- **Dropped (owner, 2026-12-09: "dont do the wordle i just want aim related stuff"):** the emoji share grid. The daily share message stays `aimVer daily #12 · 8,450 · #3 of 41`.
