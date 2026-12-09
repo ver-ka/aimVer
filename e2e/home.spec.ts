@@ -19,6 +19,13 @@ import { contrast, noSentences, playScript, withTheme } from './helpers';
 import { drillName } from '../src/app/copy';
 import { playlistWithLogs, seedHistory, summary } from './history-seed';
 import { K, scriptFor } from './scripts';
+import { BOARD_TODAY, dailyWorld, idOf, scoreAt } from './daily';
+import { dailyRanked } from '../src/account/fake/daily';
+import { FIXTURE_DAILY_EPOCH } from '../src/account/fake/state';
+import { dailyFor, utcDate } from '../src/daily/def';
+import { TWIST_NAME } from '../src/daily/twists';
+import { runLabel } from '../src/app/play/result/stats';
+import { formatScoreFigure } from '../src/game/setup';
 
 // Home's "this week" strip: signed in only, from the local history at once (the network can be gone),
 // read again after a pull and after a saved run; the best placements from the ranks the cards read.
@@ -61,7 +68,7 @@ test('signed out, or with no account service, home has no strip', async ({ page 
   expect(await marked(page)).toBe(true);
   await fake(page, { session: null });
   await page.reload();
-  await expect(page.getByRole('link', { name: 'sign in' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'sign in', exact: true })).toBeVisible();
   await expect(page.getByTestId('drill-card')).toHaveCount(5);
   await expect(week(page)).toHaveCount(0);
   // The session read cleared the hint: no room is held.
@@ -100,7 +107,7 @@ test('the profile read hanging: the strip shows the local week at once', async (
   await expect(page.getByTestId('week-bests')).toHaveText('2');
   await expect(page.getByTestId('week-places')).toHaveCount(0);
   // Still unread: the navbar has neither the player nor sign in.
-  await expect(page.getByRole('link', { name: 'sign in' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'sign in', exact: true })).toHaveCount(0);
 });
 
 test('signed in with no handle yet: the strip, no placements', async ({ page }) => {
@@ -513,7 +520,7 @@ test.describe('screens', () => {
     await shoot(page, 'week');
     await page.evaluate(() => window.__aimverFake!.set({ session: null }));
     await page.reload();
-    await expect(page.getByRole('link', { name: 'sign in' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'sign in', exact: true })).toBeVisible();
     await shoot(page, 'signed-out');
   });
 
@@ -580,4 +587,63 @@ test('home: the week strip is in lowercase', async ({ page }) => {
   await expect(week(page)).toBeVisible();
   await expect(week(page).getByRole('heading')).toHaveText('this week');
   await noSentences(page, 'week');
+});
+
+test.describe('the daily card', () => {
+  const card = (page: Page) => page.getByTestId('daily-card');
+  const today = dailyFor(utcDate(FIXTURE_NOW), FIXTURE_DAILY_EPOCH)!;
+
+  test('the daily card: number, drill, twist, best, rank and streak; play opens /play/daily; board opens /daily', async ({ page }) => {
+    const s = asPlayer(dailyWorld(), 'demo');
+    await useFake(page, s);
+    await open(page);
+    // between the week strip and the drills, in its own section
+    await expect(page.getByRole('heading', { level: 2 })).toHaveText(['daily', 'drills', 'tools']);
+    await expect(page.getByTestId('daily-card-title')).toHaveText(`daily #${BOARD_TODAY}`);
+    await expect(card(page).locator('.dc-tags li')).toHaveText([drillName(today.drill), runLabel(today.drill, today.durationMs), TWIST_NAME[today.twist]]);
+    await expect(card(page)).toHaveAttribute('data-drill', today.drill);
+    const board = dailyRanked(s, BOARD_TODAY);
+    const mine = board.findIndex((r) => r.userId === idOf(s, 'demo'));
+    await expect(page.getByTestId('daily-card-best')).toHaveText(formatScoreFigure(today.drill, board[mine].score));
+    await expect(page.getByTestId('daily-card-rank')).toHaveText(`#${mine + 1} of ${board.length}`);
+    await expect(page.getByTestId('daily-card-streak')).toHaveText('4');
+    await expect(page.getByTestId('daily-card-best-streak')).toHaveText('4');
+    await expect(page.getByTestId('daily-card-prompt')).toHaveCount(0);
+    await noSentences(page, 'daily-card');
+    const play = card(page).getByRole('link', { name: 'play' });
+    await expect(play).toHaveAttribute('href', '/play/daily');
+    await expect(play.locator('svg')).toHaveCount(1);
+    await card(page).getByRole('link', { name: 'board' }).click();
+    await expect(page).toHaveURL('/daily');
+    await expect(page.getByTestId('daily').getByRole('heading', { level: 1 })).toHaveText(`daily #${BOARD_TODAY}`);
+  });
+
+  test('signed out: the prompt, and the device best', async ({ page }) => {
+    await useFake(page, dailyWorld());
+    await open(page);
+    await seedHistory(page, { runs: [summary({ id: 'd1', at: new Date(FIXTURE_NOW).toISOString(), drill: today.drill, durationMs: today.durationMs, score: scoreAt(today.drill, 0.4), daily: BOARD_TODAY, twist: today.twist })] });
+    await page.reload();
+    await expect(page.getByTestId('daily-card-prompt')).toHaveText('sign in for the board and streak');
+    await expect(page.getByTestId('daily-card-prompt')).toHaveAttribute('href', '/account');
+    await expect(page.getByTestId('daily-card-best')).toHaveText(formatScoreFigure(today.drill, scoreAt(today.drill, 0.4)));
+    await expect(page.getByTestId('daily-card-rank')).toHaveCount(0);
+    await expect(page.getByTestId('daily-card-streak')).toHaveCount(0);
+    await noSentences(page, 'daily-card');
+    await card(page).getByRole('link', { name: 'play' }).click();
+    await expect(page).toHaveURL('/play/daily');
+  });
+
+  test('no daily (epoch in the future) or a failed read: no card, and the drills still show', async ({ page }) => {
+    await useFake(page, { ...dailyWorld(), dailyEpoch: '2099-01-01' });
+    await open(page);
+    await expect(page.getByTestId('drill-card')).toHaveCount(5);
+    await expect(page.getByRole('heading', { level: 2 })).toHaveText(['drills', 'tools']);
+    await expect(card(page)).toHaveCount(0);
+    await fake(page, { dailyEpoch: undefined, failing: ['daily'] });
+    await page.reload();
+    await expect(page.getByTestId('drill-card')).toHaveCount(5);
+    await page.waitForTimeout(500);
+    await expect(card(page)).toHaveCount(0);
+    await expect(page.getByRole('heading', { level: 2 })).toHaveText(['drills', 'tools']);
+  });
 });

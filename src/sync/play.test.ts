@@ -539,6 +539,20 @@ describe('startDailyTicket', () => {
     expect(play.startDailyTicket(DAY, false)).toEqual(dailyTicket(1));
   });
 
+  it('dailyRankable: signed out, or loading with no session held, a daily never ranks; loading with one held, it may', async () => {
+    account = { state: 'out' } as Account;
+    held = false;
+    const play = await fresh();
+    expect(play.dailyRankable()).toBe(false);
+    turn({ state: 'loading' } as Account);
+    expect(play.dailyRankable()).toBe(false);
+    held = true;
+    expect(play.dailyRankable()).toBe(true);
+    held = false;
+    turn(IN);
+    expect(play.dailyRankable()).toBe(true);
+  });
+
   it('keepDailyTopped tops up now and when the account turns `in`, not during a run', async () => {
     account = { state: 'loading' };
     const play = await fresh();

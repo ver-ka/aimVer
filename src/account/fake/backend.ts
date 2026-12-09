@@ -42,6 +42,7 @@ import type {
   Backend,
   BestRow,
   BoardRow,
+  DailyDay,
   DailyMe,
   Doc,
   DocKind,
@@ -62,7 +63,7 @@ import type {
 import { submitResOf } from '../backend';
 import type { RunSummary } from '../../store';
 import type { DailyToday } from '../../daily/def';
-import { dailyRanked, dailyStreakFor } from './daily';
+import { dailyDaysFor, dailyRanked, dailyStreakFor } from './daily';
 import { FAKE_STORAGE_ORIGIN, PROVIDER_USERS, counted, emptyState, identityOf, onBoard, ranked, seasonStandings, shown, type FakeRun, type FakeState, type StoredProfile } from './state';
 import { fakeDeps } from './server';
 import type { ServerDeps } from '../../server/store';
@@ -721,6 +722,15 @@ export class FakeBackend implements Backend {
       const all = dailyRanked(s, day);
       const own = all.find((r) => r.userId === userId);
       return ok({ own: own ? { row: boardRowOf(s, shown(s), own), total: all.length } : null, streak: dailyStreakFor(s, userId) });
+    });
+  }
+
+  async dailyDays(from: number, to: number, userId: string): Promise<Res<DailyDay[]>> {
+    while (stalledOn(this.store, 'dailyDays')) await new Promise((r) => setTimeout(r, HELD_POLL_MS));
+    return result(this.store, (s) => {
+      counted1(s, 'dailyDays');
+      if (failing(s, 'dailyDays') || !dailyDayOk(from) || !dailyDayOk(to)) return FAILED;
+      return ok(dailyDaysFor(s, userId, from, to));
     });
   }
 

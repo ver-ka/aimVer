@@ -122,6 +122,16 @@ body > main.page { flex: 1 0 auto; width: 100%; }
 .tool-stat { display: grid; align-content: start; }
 .tool-fig { display: flex; align-items: baseline; gap: 10px; }
 .tool-state { color: var(--fg); font-size: 13px; white-space: nowrap; }
+/* Home's daily card: one wide card in the day's drill colour and still; its name and tags, its figures, then play and its board. */
+.dc { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 16px 56px; padding: 22px 24px; }
+.dc .head { display: grid; justify-content: start; gap: 10px; margin: 0; }
+.dc h3 { font-size: 20px; font-variant-numeric: tabular-nums; }
+.dc-stats { display: flex; align-items: flex-end; gap: 12px 40px; }
+.dc-stat { display: grid; gap: 2px; }
+.dc-stat .n { font-size: 24px; line-height: 1.2; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dc-stat .n.rank { font-size: 24px; color: var(--hi); }
+.dc-acts { display: flex; align-items: center; gap: 10px; }
+.dc .go { margin: 0; }
 /* Home's "this week", signed in only: a card in the profile head's manner, its numbers then the best placements past a rule. */
 .wk { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px 40px; margin: 0 0 16px; padding: 20px 24px; background: var(--bg2); border-radius: 10px; }
 .wk-h { align-self: center; margin: 0; min-width: 72px; font-size: 16px; font-weight: 500; color: var(--hi); }
@@ -1118,6 +1128,56 @@ td.lb-date { color: var(--fg); }
 .ss-n { font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; }
 .ss-place { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg); text-decoration: none; }
 .ss-place:hover, .ss-place:focus-visible { color: var(--blue); }
+/*
+ * The daily (/daily): the day's name and tags over a rule, the day pager and play beside them; then its
+ * board, and beside it the streak and a month calendar of the dailies. Desktop only (the owner's ruling).
+ */
+.dl { padding-top: 28px; padding-bottom: 64px; }
+.dl:has(> .lb-lost) { display: grid; align-content: center; }
+.dl-in { display: grid; gap: 24px; }
+.dl-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 24px; padding: 0 0 20px; border-bottom: 1px solid var(--line); }
+.dl-titles { display: grid; gap: 10px; min-width: 0; }
+.dl-title { margin: 0; font-size: 28px; line-height: 1.2; font-weight: 500; color: var(--c, var(--hi)); font-variant-numeric: tabular-nums; }
+.dl-tags, .dc-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.dl-tags li, .dc-tags li { padding: 3px 9px; border-radius: 5px; background: color-mix(in srgb, var(--c) 14%, var(--bg2)); color: var(--hi); font-size: 12px; line-height: 1.4; white-space: nowrap; }
+.dl-acts { display: flex; align-items: center; gap: 24px; }
+.dl-pager { display: grid; grid-template-columns: 28px 8ch 28px; align-items: center; gap: 6px; font-size: 14px; }
+.dl-date { color: var(--hi); text-align: center; white-space: nowrap; }
+.dl-next[data-tip]::after { left: auto; right: 0; transform: none; }
+.dl-body { display: grid; grid-template-columns: minmax(0, 1fr) 304px; align-items: start; gap: 28px; }
+.dl-board { display: grid; min-width: 0; }
+.dl-side { position: sticky; top: 16px; display: grid; gap: 14px; }
+.dl-card { padding: 18px 20px; background: var(--bg2); border-radius: 10px; }
+.dl-streak { display: flex; gap: 40px; }
+.dl-stat { display: grid; gap: 4px; }
+.dl-stat b { font-size: 26px; line-height: 1.1; font-weight: 500; color: var(--hi); font-variant-numeric: tabular-nums; }
+.dl-stat span { color: var(--dim); font-size: 13px; white-space: nowrap; }
+.dl-prompt, .dc-prompt { color: var(--blue); font-size: 14px; text-decoration: none; }
+.dl-prompt:hover, .dl-prompt:focus-visible, .dc-prompt:hover, .dc-prompt:focus-visible { text-decoration: underline; }
+.dl-cal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -4px 0 12px; }
+.dl-cal-h { margin: 0; font-size: 15px; font-weight: 500; color: var(--hi); }
+.dl-cal-nav { display: flex; gap: 2px; }
+.dl-cal-next[data-tip]::after { left: auto; right: 0; transform: none; }
+.dl-grid { display: grid; gap: 4px; }
+.dl-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.dl-wd > span { padding: 0 0 2px; color: var(--dim); font-size: 11px; text-align: center; }
+/* a day: its daily's number, and under it the player's rank there (a dot when off the board) */
+.dl-cell { display: grid; grid-template-rows: 1fr 13px; justify-items: center; align-items: end; height: 46px; padding: 0 0 6px; border-radius: 6px; font-size: 13px; line-height: 1; font-variant-numeric: tabular-nums; text-decoration: none; }
+.dl-none { background: color-mix(in srgb, var(--bg) 40%, var(--bg2)); }
+.dl-day { color: var(--fg); background: var(--bg); }
+.dl-day:hover { color: var(--hi); box-shadow: inset 0 0 0 1px var(--edge); }
+.dl-day:focus-visible { outline: 1px solid var(--blue); outline-offset: 1px; }
+.dl-mark { font-size: 11px; color: var(--hi); }
+.dl-played { background: color-mix(in srgb, var(--blue) 16%, var(--bg)); }
+.dl-dot { display: block; width: 5px; height: 5px; margin-top: 3px; border-radius: 50%; background: var(--fg); }
+.dl-today { box-shadow: inset 0 0 0 1px var(--blue); }
+.dl-day.on { color: var(--hi); font-weight: 600; box-shadow: inset 0 0 0 2px var(--hi); }
+.dl-day.rk-1 .dl-mark { color: var(--yellow); }
+.dl-day.rk-2 .dl-mark { color: var(--silver); }
+.dl-day.rk-3 .dl-mark { color: var(--orange); }
+[data-mode='light'] .dl-day.rk-1 .dl-mark { color: color-mix(in srgb, var(--yellow) 70%, var(--hi)); }
+[data-mode='light'] .dl-day.rk-2 .dl-mark { color: color-mix(in srgb, var(--silver) 80%, var(--hi)); }
+[data-mode='light'] .dl-day.rk-3 .dl-mark { color: color-mix(in srgb, var(--orange) 70%, var(--hi)); }
 
 @media (max-width: 820px) {
   .lb { gap: 12px; padding-top: 12px; }

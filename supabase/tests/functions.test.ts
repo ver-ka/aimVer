@@ -44,6 +44,7 @@ const PUBLIC_CALLS = [
   [`select * from public.season_podiums()`],
   [`select * from public.daily_page(1, 100, 0)`],
   [`select public.daily_me(1, $1)`, 'uid'],
+  [`select * from public.daily_days($1, 1, 42)`, 'uid'],
 ] as const;
 
 /** The server's functions: the service role only (pre-flight N30). */
@@ -306,6 +307,7 @@ describe('functions', () => {
         sizes.push(ranked.length);
       }
       let owns = 0;
+      let heldDays = 0;
       for (const p of state.profiles) {
         const want = dailyStreakFor(state, p.id);
         for (const day of [today - 1, today - 5]) {
@@ -315,10 +317,15 @@ describe('functions', () => {
           expect(got.row === null ? null : { row: boardRowOf(got.row), total: Number(got.row.total) }).toEqual(own);
           if (own !== null) owns++;
         }
+        const got = await as(ANON, `select * from public.daily_days($1, $2, $3)`, [p.id, today - 10, today]);
+        const mine = data(await fake.dailyDays(today - 10, today, p.id));
+        expect(got.map((r) => ({ day: r.day, rank: r.rank === null ? null : Number(r.rank), total: r.total === null ? null : Number(r.total) }))).toEqual(mine);
+        if (mine.some((d) => d.rank === null)) heldDays++;
       }
       // Not vacuous: every past day has a board, a streak of 4 ends yesterday, a held and a hidden daily run.
       expect(sizes.slice(0, 10).every((n) => n > 0)).toBe(true);
       expect(owns).toBeGreaterThan(1);
+      expect(heldDays).toBeGreaterThan(0);
       const streaks = state.profiles.map((p) => dailyStreakFor(state, p.id));
       expect(streaks.some((x) => x.lastRun === 4 && x.lastDay === today - 1)).toBe(true);
       const daily = (state.daily ?? []).filter((d) => days.includes(d.day));
@@ -1165,6 +1172,7 @@ describe('functions', () => {
       [`select * from public.daily_page(7, 100, 0)`, [], 100],
       [`select * from public.daily_page(7, 100, 19950)`, [], 50],
       [`select public.daily_me(7, $1)`, [uid], 1],
+      [`select * from public.daily_days($1, 1, 42)`, [uid], 2],
     ] as const) {
       const t0 = performance.now();
       const got = await as(ANON, text, [...params]);

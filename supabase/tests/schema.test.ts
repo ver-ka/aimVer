@@ -51,6 +51,7 @@ const SERVICE: Who = { role: 'service_role' };
  * to them.
  */
 const PUBLIC_READS = [
+  'daily_days(uuid,integer,integer)',
   'daily_me(integer,uuid)',
   'daily_page(integer,integer,integer)',
   'board_page(text,integer,timestamp with time zone,integer,integer)',

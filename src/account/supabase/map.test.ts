@@ -7,6 +7,7 @@ import {
   bestRowOf,
   boardRowOf,
   dailyMeOf,
+  dailyDayOf,
   dailyTodayOf,
   cursorOf,
   docOf,
@@ -544,6 +545,13 @@ describe('the daily', () => {
       'x',
       [],
     ]) expect(dailyTodayOf(bad)).toBeNull();
+  });
+
+  it('dailyDayOf', () => {
+    expect(dailyDayOf({ day: 3, rank: 2, total: 40 })).toEqual({ day: 3, rank: 2, total: 40 });
+    expect(dailyDayOf({ day: 4, rank: null, total: null })).toEqual({ day: 4, rank: null, total: null });
+    for (const bad of [{ day: 0, rank: 1, total: 1 }, { day: 3, rank: 0, total: 1 }, { day: 3, rank: 2, total: 1 }, { day: 3, rank: 1, total: null }, { day: 3, rank: null, total: 4 }, { day: '3', rank: 1, total: 1 }, null, []])
+      expect(dailyDayOf(bad)).toBeNull();
   });
 
   it('dailyMeOf', () => {

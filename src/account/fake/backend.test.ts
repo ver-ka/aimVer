@@ -120,6 +120,7 @@ describe('fake backend', () => {
       dailyTickets: () => b.dailyTickets(1),
       dailyBoard: () => b.dailyBoard(1, 1),
       dailyMe: () => b.dailyMe(1, me!.id),
+      dailyDays: () => b.dailyDays(1, 31, me!.id),
       run: () => b.run(me!.id, crypto.randomUUID()),
       log: () => b.log('x'),
       pushRuns: () => b.pushRuns([]),

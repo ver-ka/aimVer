@@ -5,7 +5,7 @@
 // Every time handed to the app is re-serialised with toISOString; the pull cursors alone keep the
 // database's text, microseconds and all, so a page never repeats or skips rows.
 
-import type { BestRow, BoardRow, DailyMe, Doc, DocKind, ProfilePage, Provider, PublicRun, RecentRow, RunRow, SeasonPodium, SeriesPoint, SessionUser } from '../backend';
+import type { BestRow, BoardRow, DailyDay, DailyMe, Doc, DocKind, ProfilePage, Provider, PublicRun, RecentRow, RunRow, SeasonPodium, SeriesPoint, SessionUser } from '../backend';
 import { isStorageAvatar } from '../avatarUpload';
 import { CUSTOM_BANNER, isBannerId } from '../banners';
 import { bannerFileOf, type BannerFile } from '../bannerUpload';
@@ -279,6 +279,15 @@ export function dailyMeOf(v: unknown, storageOrigin: string | null = null): Dail
   const row = boardRowOf(r.row, storageOrigin);
   const total = rowOf(r.row)?.total;
   return row && count(total) ? { own: { row, total }, streak } : null;
+}
+
+/** A row of daily_days: a day from 1, and a rank from 1 within its board's size, or both null. */
+export function dailyDayOf(row: unknown): DailyDay | null {
+  const r = rowOf(row);
+  if (!r || !Number.isSafeInteger(r.day) || (r.day as number) < 1) return null;
+  const day = r.day as number;
+  if (r.rank === null && r.total === null) return { day, rank: null, total: null };
+  return count(r.rank) && r.rank >= 1 && count(r.total) && r.rank <= r.total ? { day, rank: r.rank, total: r.total } : null;
 }
 
 /** A row of profile_bests. */

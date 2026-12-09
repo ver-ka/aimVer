@@ -6,11 +6,13 @@ import {
   readyClaim,
   readyConvert,
   readyCustomList,
+  readyDaily,
   readyDailyNew,
   readyDailyResult,
   readyDeleteArmed,
   readyEditor,
   readyFinderDashboard,
+  readyHomeDaily,
   readyFinderCheckPaused,
   readyFinderNoMatch,
   readyFinderPaused,
@@ -199,6 +201,9 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
     ready: readyPlaylistResult,
     selector: '[data-testid=result]',
   },
+  // the daily's world over the fake: home's daily card and today's daily page, signed in as demo
+  { name: 'home-daily', path: '/', ready: (page) => readyHomeDaily(page), selector: 'main.page' },
+  { name: 'daily', path: '/', ready: readyDaily, selector: 'main.page' },
   // the boards' world over the fake; seasons with its clock in 2027
   { name: 'board', path: '/leaderboards/gridshot/30', ready: readyBoard, selector: 'main.page' },
   { name: 'profile', path: '/u/demo', ready: readyProfile, selector: 'main.page' },

@@ -148,6 +148,37 @@ describe('fake daily', () => {
     for (const r of await Promise.all(calls)) expect(r.ok).toBe(true);
   });
 
+  it('dailyDays: the played days of a span, each with its rank or none (held); no hidden; none banned; 42 days at most', async () => {
+    const s = emptyState();
+    const [a, b2, banned] = [uid(), uid(), uid()];
+    s.profiles.push(profile(a), profile(b2), profile(banned, true));
+    daily(s, a, 3, 100);
+    daily(s, b2, 3, 200);
+    daily(s, a, 4, 50, { held: true });
+    daily(s, a, 5, 10, { hidden: true });
+    daily(s, a, 6, 70);
+    daily(s, a, 6, 90);
+    daily(s, a, 9, 1);
+    daily(s, a, 60, 5);
+    daily(s, banned, 3, 999);
+    s.reads = {};
+    const b = new FakeBackend(storeOf(s));
+    expect(data(await b.dailyDays(1, 8, a))).toEqual([
+      { day: 3, rank: 2, total: 2 },
+      { day: 4, rank: null, total: null },
+      { day: 6, rank: 1, total: 1 },
+    ]);
+    expect(data(await b.dailyDays(1, 100, a)).map((d) => d.day)).toEqual([3, 4, 6, 9]);
+    expect(data(await b.dailyDays(20, 100, a)).map((d) => d.day)).toEqual([60]);
+    expect(data(await b.dailyDays(1, 8, banned))).toEqual([]);
+    expect(data(await b.dailyDays(8, 1, a))).toEqual([]);
+    expect(await b.dailyDays(0, 8, a)).toEqual({ ok: false, error: 'failed' });
+    expect(await b.dailyDays(1, 1.5, a)).toEqual({ ok: false, error: 'failed' });
+    expect(b.control.get().reads).toEqual({ dailyDays: 7 });
+    b.control.set({ failing: ['dailyDays'] });
+    expect(await b.dailyDays(1, 8, a)).toEqual({ ok: false, error: 'failed' });
+  });
+
   it('daily answers the fake epoch\'s day, null before day 1, and never depends on DAILY_EPOCH', async () => {
     const now = Date.parse('2026-12-05T12:00:00.000Z');
     const b = new FakeBackend(storeOf({ ...emptyState(), skewMs: now - Date.now() }));

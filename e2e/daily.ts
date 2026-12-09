@@ -1,7 +1,11 @@
 import { expect, type Page } from '@playwright/test';
 import { FAKE_DAILY_SECRET } from '../src/account/fake/server';
 import type { FakeState } from '../src/account/fake/state';
-import { dailyConfig, dailyFor, utcDate, type DailyDef, type DailyToday } from '../src/daily/def';
+import { dailyConfig, dailyDate, dailyFor, dailyNumber, utcDate, type DailyDef, type DailyToday } from '../src/daily/def';
+import { randomUUID } from 'node:crypto';
+import { FIXTURE_NOW, fixtureState } from '../src/account/fake/fixtures';
+import { FIXTURE_DAILY_EPOCH, type FakeDaily, type FakeRun } from '../src/account/fake/state';
+import { RULES_VERSION, type DrillId } from '../src/sim';
 import { dailyKey, dailySeed } from '../src/daily/seed';
 import type { TwistId } from '../src/daily/twists';
 import { DEFAULT_SETTINGS, SETTINGS_KEY } from '../src/store';
@@ -130,3 +134,62 @@ export async function newDailyUp(page: Page): Promise<FakeState> {
   await expect(page.getByTestId('overlay-flag')).toHaveText('a new daily is up', { timeout: 10000 });
   return before;
 }
+
+// The daily page's world: the fixture (FIXTURE_NOW, daily #34 of the fixture's epoch, its daily runs on
+// the ten days before) with today's board filled.
+
+/** Today's daily number at FIXTURE_NOW. */
+export const BOARD_TODAY = dailyNumber(utcDate(FIXTURE_NOW), FIXTURE_DAILY_EPOCH);
+const TODAY = BOARD_TODAY;
+
+/** A score of `drill` at `k` of its usual range (0 to 1, more is over it). */
+export function scoreAt(drill: DrillId, k: number): number {
+  if (drill === 'flicks') return Math.round((1.5 + k * 3) * 100) / 100;
+  if (drill === 'tracking') return Math.round((35 + k * 55) * 10) / 10;
+  return Math.round(2500 + k * 5000);
+}
+
+/** A daily run of `userId` on `day` into the state at `k` of its drill's range: its unverified runs row (hidden when asked) and its verdict (held when asked). */
+export function addDaily(s: FakeState, userId: string, day: number, k: number, o: { held?: boolean; hidden?: boolean; id?: string } = {}): string {
+  const def = dailyFor(dailyDate(day, FIXTURE_DAILY_EPOCH)!, FIXTURE_DAILY_EPOCH)!;
+  const score = scoreAt(def.drill, k);
+  const id = o.id ?? randomUUID();
+  const at = new Date(Date.parse(def.date) + 3_600_000 + Math.round(k * 1_000_000)).toISOString();
+  const run: FakeRun = {
+    userId,
+    summary: {
+      id, at, drill: def.drill, durationMs: def.durationMs, seed: 1, score, hits: 10, shots: 12, accuracy: 10 / 12,
+      mouseId: 'm', mouseName: 'm', dpi: 800, cm360: 30, gameId: null, raw: true, rules: RULES_VERSION, twist: def.twist, daily: day,
+    },
+    verified: false,
+    held: false,
+    hidden: o.hidden ?? false,
+    logPath: null,
+    updatedAt: at,
+  };
+  const verdict: FakeDaily = { userId, runId: id, day, at, score, accuracy: run.summary.accuracy, cm360: 30, held: o.held ?? false };
+  s.runs.push(run);
+  s.daily = [...(s.daily ?? []), verdict];
+  return id;
+}
+
+export const idOf = (s: FakeState, handle: string) => s.profiles.find((p) => p.handle === handle)!.id;
+
+/**
+ * The fixture with today's board: 30 players, a held verdict and a hidden run each over the top (both
+ * absent), and demo played today (12th) and the three days before (a streak of 4, best 4), with two
+ * runs today (its best counts).
+ */
+export function dailyWorld(): FakeState {
+  const s = fixtureState(FIXTURE_NOW);
+  const others = s.profiles.filter((p) => !['demo', 'empty', 'quiet'].includes(p.handle) && !p.banned).slice(20, 50);
+  others.forEach((p, i) => addDaily(s, p.id, TODAY, 0.95 - i * 0.03));
+  addDaily(s, others[0].id, TODAY, 3, { held: true });
+  addDaily(s, others[1].id, TODAY, 2, { hidden: true });
+  const demo = idOf(s, 'demo');
+  addDaily(s, demo, TODAY, 0.55);
+  addDaily(s, demo, TODAY, 0.61);
+  for (const back of [1, 2, 3]) addDaily(s, demo, TODAY - back, 0.7 - back * 0.1);
+  return s;
+}
+

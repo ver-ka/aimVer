@@ -70,6 +70,12 @@ export interface RecentRow { runId: string; board: Board; score: number; accurac
  * against today's number (src/daily/streak.ts currentStreak).
  */
 export interface DailyMe { own: { row: BoardRow; total: number } | null; streak: DailyStreak }
+
+/** A day the player played (daily_days): their rank on its board and its size, or nulls when no run of theirs ranks there (held). */
+export interface DailyDay { day: number; rank: number | null; total: number | null }
+
+/** The longest span daily_days reads: a month's calendar grid. */
+export const DAILY_DAYS_SPAN = 42;
 /** A run on a player's progress graph: its score and when it was played. */
 export interface SeriesPoint { score: number; at: string }
 export interface ProfilePage { profile: PublicProfile; runs: number; playedMs: number; drills: number }
@@ -163,6 +169,12 @@ export interface Backend {
   dailyBoard(day: number, page: number): Promise<Res<{ rows: BoardRow[]; total: number }>>;
   /** The player's row of daily `day`'s board, or null, and their streak. Public. */
   dailyMe(day: number, userId: string): Promise<Res<DailyMe>>;
+  /**
+   * The days from `from` to `to` (DAILY_DAYS_SPAN at most from `from`; the rest is cut) the player played,
+   * as their streak counts them, each with their rank, in day order. Public. `failed` for a bound that is
+   * no whole number of at least 1.
+   */
+  dailyDays(from: number, to: number, userId: string): Promise<Res<DailyDay[]>>;
   run(userId: string, runId: string): Promise<Res<PublicRun | null>>;
   /** The stored gzip bytes. */
   log(path: string): Promise<Res<Uint8Array | null>>;

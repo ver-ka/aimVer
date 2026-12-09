@@ -6,7 +6,7 @@
 
 import { StorageApiError, createClient, isAuthRetryableFetchError, type Session, type SupabaseClient } from '@supabase/supabase-js';
 import type { RunSummary } from '../../store';
-import type { AccountExport, Backend, UnreadRow, BestRow, BoardRow, DailyMe, Doc, DocKind, Page, ProfilePage, Provider, PublicRun, RecentRow, Res, RunRow, SeasonPodium, SeriesPoint, SessionUser, SubmitError, SubmitResult, Ticket } from '../backend';
+import type { AccountExport, Backend, UnreadRow, BestRow, BoardRow, DailyDay, DailyMe, Doc, DocKind, Page, ProfilePage, Provider, PublicRun, RecentRow, Res, RunRow, SeasonPodium, SeriesPoint, SessionUser, SubmitError, SubmitResult, Ticket } from '../backend';
 import { submitResOf } from '../backend';
 import { checkAvatar, encodeAvatar, isStorageAvatar, type EncodeAvatar } from '../avatarUpload';
 import { isBannerId } from '../banners';
@@ -23,6 +23,7 @@ import {
   bestRowOf,
   boardRowOf,
   cursorOf,
+  dailyDayOf,
   dailyMeOf,
   dailyTodayOf,
   docOf,
@@ -409,6 +410,17 @@ export class SupabaseBackend implements Backend {
       const { data } = await this.db.rpc('daily_me', { p_day: day, p_user: userId }).throwOnError();
       const me = dailyMeOf(data, this.origin);
       return me ? ok(me) : FAILED;
+    });
+  }
+
+  /** daily_days; a user id that is no UUID has no days, unasked. A row that does not read fails the answer. */
+  dailyDays(from: number, to: number, userId: string): Promise<Res<DailyDay[]>> {
+    return this.call([], async () => {
+      if (!dailyDayOk(from) || !dailyDayOk(to)) return FAILED;
+      if (!UUID.test(userId)) return ok([]);
+      const { data } = await this.db.rpc('daily_days', { p_user: userId, p_from: from, p_to: to }).throwOnError();
+      const days = rows(data).map(dailyDayOf);
+      return days.every(notNull) ? ok(days as DailyDay[]) : FAILED;
     });
   }
 

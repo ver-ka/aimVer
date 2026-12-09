@@ -142,6 +142,38 @@ test.describe('the daily play page', () => {
     expect((await fakeState(page)).runs.filter((r) => r.userId === before.session)).toEqual([]);
   });
 
+  test('signed out, past the day\'s end by the device\'s clock: a start offers the new daily', async ({ page }) => {
+    await storeSettings(page);
+    // the fake's day is yesterday's (UTC): this device is past its end
+    await useFake(page, { ...state(), skewMs: -DAY_MS });
+    await page.goto(PLAY);
+    const shown = dailyFor(utcDate(Date.now() - DAY_MS), EPOCH)!;
+    await expect(page.getByTestId('overlay').getByRole('heading', { level: 1 })).toHaveText(`daily #${shown.number}`);
+    // the server turns over too
+    await fake(page, { set: { skewMs: 0 } });
+    await page.getByTestId('overlay').click();
+    await expect(page.getByTestId('overlay-flag')).toHaveText('a new daily is up', { timeout: 10000 });
+    await expect(page.getByTestId('overlay').getByRole('heading', { level: 1 })).toHaveText(`daily #${shown.number + 1}`);
+    expect(await localRuns(page).catch(() => [])).toEqual([]);
+  });
+
+  test('a new day\'s read that answers the day that ended is tried once more, then says failed with retry', async ({ page }) => {
+    await storeSettings(page);
+    await useFake(page, { ...state(), skewMs: -DAY_MS });
+    await page.goto(PLAY);
+    const shown = dailyFor(utcDate(Date.now() - DAY_MS), EPOCH)!;
+    await expect(page.getByTestId('overlay').getByRole('heading', { level: 1 })).toHaveText(`daily #${shown.number}`);
+    await page.getByTestId('overlay').click();
+    // the server still answers the old day: a click never does nothing
+    await expect(page.getByTestId('overlay-status')).toHaveText('failed', { timeout: 10000 });
+    await expect(page.getByRole('button', { name: 'retry' })).toBeVisible();
+    await noSentences(page, 'overlay');
+    // the server turns over: retry reads the new daily
+    await fake(page, { set: { skewMs: 0 } });
+    await page.getByRole('button', { name: 'retry' }).click();
+    await expect(page.getByTestId('overlay').getByRole('heading', { level: 1 })).toHaveText(`daily #${shown.number + 1}`);
+  });
+
   test('no daily yet: before day 1 the page says so, with a home link', async ({ page }) => {
     await useFake(page, state({ dailyEpoch: '2099-01-01' }));
     await page.goto(PLAY);

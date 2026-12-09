@@ -36,9 +36,13 @@ interface Props {
   ownId: string | null;
   onRetry: () => void;
   onRetryOwn: () => void;
+  /** The pager's link to a page: the board's own (boardHref) unless given. */
+  pageHref?: (page: number) => string;
+  /** False: no score opens a run page (a daily run keeps no log and has none). */
+  runLinks?: boolean;
 }
 
-export function BoardTable({ rows, rowsKey, own, ownId, onRetry, onRetryOwn }: Props): ReactElement {
+export function BoardTable({ rows, rowsKey, own, ownId, onRetry, onRetryOwn, pageHref, runLinks = true }: Props): ReactElement {
   // Until the first page arrives: the table's place in its shape, its header line's height and empty rows.
   if (rows === null || (rows.key !== rowsKey && !rows.res.ok))
     return (
@@ -59,6 +63,7 @@ export function BoardTable({ rows, rowsKey, own, ownId, onRetry, onRetryOwn }: P
   const pinRow = pin?.ok ? pinned(data.rows, pin.data) : null;
   const pages = pageCount(data.total);
   const empty = data.rows.length === 0;
+  const hrefOf = pageHref ?? ((n: number) => boardHref(board, period, n));
 
   return (
     <section className={stale ? 'lb-board lb-stale' : 'lb-board'} aria-busy={stale} inert={stale}>
@@ -95,12 +100,12 @@ export function BoardTable({ rows, rowsKey, own, ownId, onRetry, onRetryOwn }: P
           </thead>
           <tbody>
             {data.rows.map((r) => (
-              <Row key={r.userId} row={r} board={board} me={r.userId === ownId} top={r.userId === ownId ? ownTop(period, r.rank, data.total) : null} />
+              <Row key={r.userId} row={r} board={board} me={r.userId === ownId} top={r.userId === ownId ? ownTop(period, r.rank, data.total) : null} runLink={runLinks} />
             ))}
           </tbody>
           {pinRow !== null && (
             <tfoot>
-              <Row row={pinRow.row} board={board} me pin top={ownTop(period, pinRow.row.rank, pinRow.total)} />
+              <Row row={pinRow.row} board={board} me pin top={ownTop(period, pinRow.row.rank, pinRow.total)} runLink={runLinks} />
             </tfoot>
           )}
         </table>
@@ -114,13 +119,13 @@ export function BoardTable({ rows, rowsKey, own, ownId, onRetry, onRetryOwn }: P
           <nav className="lb-pager" data-testid="lb-pager" aria-label="pages">
             {/* prev, the page and next keep their places whether or not prev and next show */}
             {page > 1 && (
-              <IconLink href={boardHref(board, period, Math.min(page - 1, pages))} className="lb-prev" label="previous page" icon={<ChevronIcon dir="left" />} />
+              <IconLink href={hrefOf(Math.min(page - 1, pages))} className="lb-prev" label="previous page" icon={<ChevronIcon dir="left" />} />
             )}
             <span className="lb-page" data-testid="lb-page">
               {page} / {pages}
             </span>
             {page < pages && (
-              <IconLink href={boardHref(board, period, page + 1)} className="lb-next" label="next page" icon={<ChevronIcon dir="right" />} />
+              <IconLink href={hrefOf(page + 1)} className="lb-next" label="next page" icon={<ChevronIcon dir="right" />} />
             )}
           </nav>
         </div>
@@ -129,7 +134,7 @@ export function BoardTable({ rows, rowsKey, own, ownId, onRetry, onRetryOwn }: P
   );
 }
 
-function Row({ row, board, me, pin = false, top }: { row: BoardRow; board: Board; me: boolean; pin?: boolean; top: string | null }): ReactElement {
+function Row({ row, board, me, pin = false, top, runLink }: { row: BoardRow; board: Board; me: boolean; pin?: boolean; top: string | null; runLink: boolean }): ReactElement {
   const id = useId();
   const podium = row.rank <= 3 ? ` lb-r${row.rank}` : '';
   const score = compactScore(board.drill, row.score);
@@ -149,7 +154,7 @@ function Row({ row, board, me, pin = false, top }: { row: BoardRow; board: Board
         </span>
       </td>
       <td className="lb-num lb-score" data-testid="lb-score">
-        {row.hasLog ? (
+        {row.hasLog && runLink ? (
           // Named by its score and player (`8750 lazy_fox`), from the cells themselves.
           <Link href={runHref(row.userId, row.runId)} id={`${id}s`} aria-labelledby={`${id}s ${id}h`} prefetch={false}>
             {score}

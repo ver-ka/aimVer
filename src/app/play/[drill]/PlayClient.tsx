@@ -110,6 +110,17 @@ function bestsIn(runs: readonly RunSummary[], daily: DailyToday | null): Map<str
 
 const dailyKeyOf = (d: DailyToday) => `daily:${d.number}`;
 
+/**
+ * An unranked daily start past its day's end by this device's clock: the page offers the new daily
+ * rather than play an old one (no ticket says so for a run that cannot rank). A ranked start goes by
+ * the server's word alone (dailyClosed, the ticket's day).
+ */
+function dailyOverHere(today: DailyToday): boolean {
+  return !dailyRankable() && Date.now() >= Date.parse(`${today.date}T00:00:00.000Z`) + DAY_MS;
+}
+
+const DAY_MS = 86_400_000;
+
 /** The overlay's flag once a new daily has been read in place of one that ended. */
 const NEW_DAILY = 'a new daily is up';
 
@@ -299,7 +310,7 @@ export default function PlayClient({ drill, daily = null }: { drill: DrillId; da
       };
       /** The session, on `ticket`: unranked without one. */
       const play = (ticket: Ticket | null) => {
-        if (today && (ticket ? ticket.daily !== today.number : dailyClosed(today.number))) return newDay();
+        if (today && (ticket ? ticket.daily !== today.number : dailyClosed(today.number) || dailyOverHere(today))) return newDay();
         const k360 = degPerCount(settings.cm360, activeMouse(settings).dpi);
         const base: RunConfig = {
           drill,

@@ -21,8 +21,9 @@
 --   raw facts and the browser works out the current streak against today's number (currentStreak),
 --   so the SQL needs no epoch. The rule is streakOf of src/daily/streak.ts; its STREAK_CASES run here too.
 --
--- Clients read only through daily_page (a page of a board, board_page's limit and offset) and daily_me
--- (a player's row on a board and their streak). They have nothing on the table: RLS is on, every grant
+-- Clients read only through daily_page (a page of a board, board_page's limit and offset), daily_me
+-- (a player's row on a board and their streak) and daily_days (a player's played days and ranks, for the
+-- daily page's calendar). They have nothing on the table: RLS is on, every grant
 -- revoked, no policies. The server (service role) writes through daily_write (once per run) and reads
 -- through daily_top, daily_best, daily_verdict and daily_rank. daily_window and daily_streak are internal.
 --
@@ -131,9 +132,31 @@ create function public.daily_me(p_day integer, p_user uuid) returns jsonb
                from public.daily_streak(p_user) s))
 $$;
 
-revoke execute on function public.daily_page(integer, integer, integer), public.daily_me(integer, uuid)
+-- The days of p_from to p_to a player played (the streak's days: their rows whose run is not hidden,
+-- held ones included; none for a player not shown), each with their rank on that day's board and its
+-- size, or nulls when none of the day's rows ranks (all held). The daily page's calendar: a span is
+-- 42 days at most (a month's grid), the rest is cut, so a read walks at most 42 boards.
+create function public.daily_days(p_user uuid, p_from integer, p_to integer)
+  returns table (day integer, rank bigint, total bigint)
+  language sql stable security definer set search_path = ''
+  as $$
+  select x.day, w.rank, w.total
+  from (
+    select distinct d.day
+    from public.daily_runs d
+    join public.runs r on r.user_id = d.user_id and r.id = d.run_id and not r.hidden
+    where d.user_id = p_user and d.day between p_from and least(p_to, p_from + 41)
+      and exists (select 1 from public.profiles p where p.id = p_user and not p.banned)
+  ) x
+  left join lateral (select w.rank, w.total from public.daily_window(x.day) w where w.user_id = p_user) w on true
+  order by x.day
+$$;
+
+revoke execute on function public.daily_page(integer, integer, integer), public.daily_me(integer, uuid),
+  public.daily_days(uuid, integer, integer)
   from public, anon, authenticated;
-grant execute on function public.daily_page(integer, integer, integer), public.daily_me(integer, uuid)
+grant execute on function public.daily_page(integer, integer, integer), public.daily_me(integer, uuid),
+  public.daily_days(uuid, integer, integer)
   to anon, authenticated, service_role;
 
 -- The server's -------------------------------------------------------------------------------

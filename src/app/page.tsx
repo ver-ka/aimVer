@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { runLengthMs } from '../game/setup';
 import { DRILL_IDS, type DrillId } from '../sim';
-import { bestOf, listFinderSessions, listPlaylists, listRuns, type FinderSession, type RunSummary, type Settings } from '../store';
+import { bestOf, dailyBestOf, listFinderSessions, listPlaylists, listRuns, type FinderSession, type RunSummary, type Settings } from '../store';
 import { onLocal } from '../sync/hooks';
 import { DrillCard } from './components/DrillCard';
 import { ranksAt, useBestRows } from './components/useRanks';
@@ -18,6 +18,12 @@ import { finderCardView } from './home/finder';
 import { FunboxCard } from './home/FunboxCard';
 import { FinderCard } from './home/FinderCard';
 import { STILLS } from './home/stills';
+import { DailyCard } from './home/DailyCard';
+import { dailyCardView } from './home/daily';
+import { useAccount } from './components/useAccount';
+import { loadBackend } from '../account/client';
+import type { DailyMe } from '../account/backend';
+import type { DailyToday } from '../daily/def';
 
 const DURATIONS: readonly Settings['durationMs'][] = [15000, 30000, 60000];
 
@@ -36,6 +42,43 @@ export default function Home() {
   const presets = usePresets();
 
   useEffect(() => onLocal((c) => (c.kind === 'pulled' || c.kind === 'run' || c.kind === 'playlist') && setReads((n) => n + 1)), []);
+
+  // Today's daily, then the player's row and streak on it (signed in with a handle): read again when a daily run is saved.
+  const account = useAccount();
+  const ownId = account.state === 'in' ? account.profile.id : null;
+  const [dailyReads, setDailyReads] = useState(0);
+  const [today, setToday] = useState<DailyToday | null | 'loading' | 'failed'>('loading');
+  const [me, setMe] = useState<{ key: string; me: DailyMe } | null>(null);
+  useEffect(() => onLocal((c) => c.kind === 'run' && c.summary.daily !== undefined && setDailyReads((n) => n + 1)), []);
+  useEffect(() => {
+    let alive = true;
+    void loadBackend()
+      .then((b) => (b ? b.daily() : null))
+      .catch(() => null)
+      .then((r) => alive && setToday(r === null || !r.ok ? 'failed' : r.data));
+    return () => {
+      alive = false;
+    };
+  }, [dailyReads]);
+  const day = today !== null && typeof today === 'object' ? today.number : null;
+  const meKey = ownId === null || day === null ? null : `${ownId}|${day}|${dailyReads}`;
+  useEffect(() => {
+    if (meKey === null || ownId === null || day === null) return;
+    let alive = true;
+    void loadBackend()
+      .then((b) => b?.dailyMe(day, ownId))
+      .catch(() => undefined)
+      .then((r) => alive && r?.ok && setMe({ key: meKey, me: r.data }));
+    return () => {
+      alive = false;
+    };
+  }, [meKey, ownId, day]);
+  const dailyView = useMemo(() => {
+    const localBest = day !== null && history !== null ? dailyBestOf(history.runs, day) : null;
+    // the key's own answer, else the last one read for this player and day (a re-read in flight)
+    const mine = me !== null && meKey !== null && me.key.startsWith(`${ownId}|${day}|`) ? me.me : null;
+    return dailyCardView(today, mine, localBest, account.state === 'in' || account.state === 'loading');
+  }, [today, me, meKey, ownId, day, history, account.state]);
 
   useEffect(() => {
     let alive = true;
@@ -70,6 +113,14 @@ export default function Home() {
     <main className="page">
       <h1 className="sr-only">home</h1>
       <WeekStrip history={history} rows={rows} />
+      {dailyView !== null && (
+        <section className="home-sec">
+          <div className="home-line">
+            <h2 className="home-h">daily</h2>
+          </div>
+          <DailyCard view={dailyView} />
+        </section>
+      )}
       <section className="home-sec">
         <div className="home-line">
           <h2 className="home-h">drills</h2>

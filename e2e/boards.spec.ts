@@ -1038,7 +1038,7 @@ test.describe('board runs', () => {
     // Signed out: the cards as they were, no rank tag.
     await page.evaluate(() => window.__aimverFake!.set({ session: null }));
     await page.reload();
-    await expect(page.getByRole('link', { name: 'sign in' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'sign in', exact: true })).toBeVisible();
     await expect(page.getByTestId('drill-card')).toHaveCount(5);
     await expect(page.locator('[data-testid^="rank-"]')).toHaveCount(0);
   });

@@ -1,6 +1,7 @@
 // The daily's board and streak rules over the fake's state, as supabase/migrations/20261204000021_daily.sql
 // has them (daily_window, daily_best, daily_streak): the fake's server store (server.ts) and its reads share them.
 
+import { DAILY_DAYS_SPAN, type DailyDay } from '../backend';
 import { rankRuns, type RankedRun } from '../boards';
 import { streakOf, type DailyStreak } from '../../daily/streak';
 import { shown, type FakeDaily, type FakeRun, type FakeState } from './state';
@@ -35,4 +36,22 @@ export function dailyStreakFor(s: FakeState, userId: string): DailyStreak {
   if (!shown(s).has(userId)) return streakOf([]);
   const days = (s.daily ?? []).filter((d) => d.userId === userId && s.runs.some((r) => r.userId === userId && r.summary.id === d.runId && !r.hidden)).map((d) => d.day);
   return streakOf(days);
+}
+
+/** The days of `from` to `to` (DAILY_DAYS_SPAN at most) the player played (daily_days): the streak's days, each with its rank on that board, or nulls when none ranks. */
+export function dailyDaysFor(s: FakeState, userId: string, from: number, to: number): DailyDay[] {
+  if (!shown(s).has(userId)) return [];
+  const last = Math.min(to, from + DAILY_DAYS_SPAN - 1);
+  const days = new Set(
+    (s.daily ?? [])
+      .filter((d) => d.userId === userId && d.day >= from && d.day <= last && s.runs.some((r) => r.userId === userId && r.summary.id === d.runId && !r.hidden))
+      .map((d) => d.day),
+  );
+  return [...days]
+    .sort((a, b) => a - b)
+    .map((day) => {
+      const all = dailyRanked(s, day);
+      const own = all.find((r) => r.userId === userId);
+      return own ? { day, rank: own.rank, total: all.length } : { day, rank: null, total: null };
+    });
 }

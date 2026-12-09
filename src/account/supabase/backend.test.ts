@@ -485,6 +485,26 @@ describe('supabase backend: public reads', () => {
     expect(sent).toHaveLength(asked);
   });
 
+  it('dailyDays calls daily_days with these arguments', async () => {
+    let body: unknown = [
+      { day: 3, rank: 2, total: 40 },
+      { day: 4, rank: null, total: null },
+    ];
+    const { b, sent } = rig(() => ({ status: 200, body }));
+    expect(await b.dailyDays(1, 31, ME)).toEqual({ ok: true, data: [{ day: 3, rank: 2, total: 40 }, { day: 4, rank: null, total: null }] });
+    expect(sent[0].url.pathname).toBe('/rest/v1/rpc/daily_days');
+    expect(JSON.parse(sent[0].body!)).toEqual({ p_user: ME, p_from: 1, p_to: 31 });
+    // A row that does not read fails the answer.
+    body = [{ day: 3, rank: 'x', total: 40 }];
+    expect(await b.dailyDays(1, 31, ME)).toEqual({ ok: false, error: 'failed' });
+    // A user id that is no UUID has no days, unasked; a bad span is failed.
+    const asked = sent.length;
+    expect(await b.dailyDays(1, 31, 'nobody')).toEqual({ ok: true, data: [] });
+    expect(await b.dailyDays(0, 31, ME)).toEqual({ ok: false, error: 'failed' });
+    expect(await b.dailyDays(1, 2.5, ME)).toEqual({ ok: false, error: 'failed' });
+    expect(sent).toHaveLength(asked);
+  });
+
   it('dailyBoard and dailyMe: a database error is failed', async () => {
     const { b } = rig(() => ({ status: 404, body: { code: 'PGRST202', message: 'Could not find the function public.daily_page', details: null, hint: null } }));
     expect(await b.dailyBoard(35, 1)).toEqual({ ok: false, error: 'failed' });

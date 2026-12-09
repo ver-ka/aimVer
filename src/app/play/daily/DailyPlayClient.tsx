@@ -21,38 +21,57 @@ interface Mine {
 }
 
 const noop = () => {};
+/** A re-read that answers the day that ended is tried again once, after this. */
+export const SAME_DAY_RETRY_MS = 2_000;
 
 export default function DailyPlayClient() {
   const [read, setRead] = useState<Read>({ kind: 'reading' });
-  /** Bumped to read the daily again (retry, or a new day). */
-  const [reads, setReads] = useState(0);
+  /**
+   * Bumped to read the daily again (retry, or a new day), with the daily that ended while shown when a
+   * new day is asked for: a read that still answers it is tried once more, then fails.
+   */
+  const [reads, setReads] = useState<{ n: number; ended: number | null; tries: number }>({ n: 0, ended: null, tries: 0 });
   /** The daily now shown replaced one that ended while the page was open. */
   const [fresh, setFresh] = useState(false);
 
   useEffect(() => {
     let alive = true;
+    let again: ReturnType<typeof setTimeout> | undefined;
     void loadBackend()
       .then((b) => (b ? b.daily() : null))
       .catch(() => null)
       .then((r) => {
         if (!alive) return;
+        if (r !== null && r.ok && r.data !== null && r.data.number === reads.ended) {
+          // The server still answers the day that ended (an edge's clock a few seconds behind): once more
+          // shortly, then `failed` with its retry, so a start never does nothing.
+          if (reads.tries < 1) {
+            again = setTimeout(() => setReads((x) => ({ ...x, n: x.n + 1, tries: x.tries + 1 })), SAME_DAY_RETRY_MS);
+            return;
+          }
+          setFresh(false);
+          setRead({ kind: 'failed' });
+          return;
+        }
         if (r === null || !r.ok) setRead({ kind: 'failed' });
         else setRead(r.data === null ? { kind: 'none' } : { kind: 'ready', today: r.data });
       });
     return () => {
       alive = false;
+      clearTimeout(again);
     };
   }, [reads]);
 
   const retry = useCallback(() => {
     setRead({ kind: 'reading' });
-    setReads((n) => n + 1);
+    setReads((x) => ({ n: x.n + 1, ended: null, tries: 0 }));
   }, []);
 
+  const shownNumber = read.kind === 'ready' ? read.today.number : null;
   const onNewDay = useCallback(() => {
     setFresh(true);
-    setReads((n) => n + 1);
-  }, []);
+    setReads((x) => ({ n: x.n + 1, ended: shownNumber, tries: 0 }));
+  }, [shownNumber]);
 
   // The account's own score on today's board: the overlay's best when signed in with a handle.
   const account = useAccount();
