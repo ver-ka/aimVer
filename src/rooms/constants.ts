@@ -8,6 +8,8 @@ export const ROOMS_OPEN_MAX = 40;
 export const ROOMS_MADE_HOUR_MAX = 10;
 /** Joins one player may make per hour (stops code guessing). */
 export const ROOM_JOINS_HOUR_MAX = 60;
+/** Room peeks one player may make per hour (stops code enumeration). */
+export const ROOM_PEEKS_HOUR_MAX = 120;
 /** From start to go. */
 export const ROUND_LEAD_MS = 5000;
 /** After a round's length, the time left to submit before its deadline. */

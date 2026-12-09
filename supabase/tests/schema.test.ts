@@ -61,14 +61,13 @@ const PUBLIC_READS = [
   'profile_recent(uuid)',
   'profile_series(uuid,text,integer)',
   'public_run(uuid,uuid)',
-  'room_peek(text)',
   'rooms_public(integer)',
   'season_podiums()',
   'private.log_readable(text)',
 ];
 /**
  * The signed-in player's own calls: authenticated only (daily_days answers the caller's own days; the
- * room member calls act as the caller, and room_topic_member is the Realtime channel policies' check).
+ * room member calls act as the caller, room_peek is limited per caller, and room_topic_member is the Realtime channel policies' check).
  */
 const OWN_READS = [
   'daily_days(uuid,integer,integer)',
@@ -81,6 +80,7 @@ const OWN_READS = [
   'room_lock(text,boolean)',
   'room_leave(text)',
   'room_topic_member(text)',
+  'room_peek(text)',
 ];
 const CLIENT_FUNCTIONS: Record<'anon' | 'authenticated', string[]> = { anon: PUBLIC_READS, authenticated: [...PUBLIC_READS, ...OWN_READS] };
 const TABLES = ['profiles', 'runs', 'docs', 'submissions', 'reserved_handles'];

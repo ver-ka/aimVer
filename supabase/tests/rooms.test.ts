@@ -5,7 +5,15 @@
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ROOM_CODE_ALPHABET } from '../../src/rooms/code';
-import { HOST_AWAY_MS, MEMBER_STALE_MS, ROOMS_MADE_HOUR_MAX, ROOMS_OPEN_MAX, ROOM_JOINS_HOUR_MAX, ROOM_MAX } from '../../src/rooms/constants';
+import {
+  HOST_AWAY_MS,
+  MEMBER_STALE_MS,
+  ROOMS_MADE_HOUR_MAX,
+  ROOMS_OPEN_MAX,
+  ROOM_JOINS_HOUR_MAX,
+  ROOM_MAX,
+  ROOM_PEEKS_HOUR_MAX,
+} from '../../src/rooms/constants';
 import { openDb, type Db } from './harness';
 
 type Who = Parameters<Db['as']>[0];
@@ -51,6 +59,13 @@ describe('rooms', () => {
     const n = codes++;
     return `${a[n % a.length]}${a[Math.floor(n / a.length) % a.length]}${a[Math.floor(n / a.length ** 2) % a.length]}A`;
   };
+  /** `n` open rooms, each with `uid` as a member seen now (superuser writes). */
+  const seedOpen = async (n: number, uid: string) => {
+    for (let i = 0; i < n; i++) {
+      const [{ id }] = await db.sql<{ id: string }>(`insert into public.rooms (code, settings) values ($1, '{}') returning id`, [nextCode()]);
+      await db.sql(`insert into public.room_members (room_id, user_id) values ($1, $2)`, [id, uid]);
+    }
+  };
   /** A player with a profile. */
   const player = async (): Promise<string> => {
     const uid = await db.addUser();
@@ -85,7 +100,13 @@ describe('rooms', () => {
       uid,
       ms,
     ]);
-  const peek = async (code: string) => (await db.as(ANON, (q) => q<{ v: Record<string, unknown> | null }>(`select public.room_peek($1) as v`, [code])))[0].v;
+  /** room_peek as `uid` (a fresh player when absent). */
+  const peek = async (code: string, uid?: string) => {
+    const who = uid ?? (await player());
+    return (await db.as(user(who), (q) => q<{ v: Record<string, unknown> | null }>(`select public.room_peek($1) as v`, [code])))[0].v;
+  };
+  const limits = async (uid: string, kind: string) =>
+    (await db.sql<{ n: number }>(`select count(*)::int as n from public.room_limits where user_id = $1 and kind = $2`, [uid, kind]))[0].n;
   const listed = async () =>
     (await db.as(ANON, (q) => q<{ v: { code: string }[] }>(`select public.rooms_public(50) as v`)))[0].v.map((r) => r.code);
 
@@ -107,6 +128,7 @@ describe('rooms', () => {
         await expect(db.as(ANON, (q) => q(`select public.${fn}`, ['ABCD', ...args]))).rejects.toThrow(DENIED);
       }
       await expect(db.as(ANON, (q) => q(`select public.room_topic_member('room:x')`))).rejects.toThrow(DENIED);
+      await expect(db.as(ANON, (q) => q(`select public.room_peek('ABCD')`))).rejects.toThrow(DENIED);
     });
 
     it('clients are denied every service function', async () => {
@@ -145,7 +167,10 @@ describe('rooms', () => {
 
     it(`the ${ROOMS_MADE_HOUR_MAX + 1}th create in an hour gives too_fast`, async () => {
       const uid = await player();
-      for (let i = 0; i < ROOMS_MADE_HOUR_MAX; i++) expect(await create(uid, nextCode())).toHaveProperty('id');
+      for (let i = 0; i < ROOMS_MADE_HOUR_MAX; i++) {
+        expect(await create(uid, nextCode())).toHaveProperty('id');
+        await db.sql(`update public.rooms set closed_at = now() where host = $1`, [uid]);
+      }
       expect(await create(uid, nextCode())).toEqual({ error: 'too_fast' });
       // An hour later it may make rooms again.
       await db.sql(`update public.room_limits set at = at - interval '61 minutes'`);
@@ -153,11 +178,38 @@ describe('rooms', () => {
     });
 
     it(`the ${ROOMS_OPEN_MAX + 1}st open room gives busy`, async () => {
-      for (let i = 0; i < ROOMS_OPEN_MAX - 1; i++) await db.sql(`insert into public.rooms (code, settings) values ($1, '{}')`, [nextCode()]);
+      const someone = await player();
+      await seedOpen(ROOMS_OPEN_MAX - 1, someone);
       await db.sql(`insert into public.rooms (code, settings, closed_at) values ($1, '{}', now())`, [nextCode()]);
+      const [a, b] = await players(2);
+      expect(await create(a, nextCode())).toHaveProperty('id');
+      expect(await create(b, nextCode())).toEqual({ error: 'busy' });
+    });
+
+    it('a create first closes open rooms with no current member seen within 10 min, so they free the cap', async () => {
+      const someone = await player();
+      await seedOpen(ROOMS_OPEN_MAX, someone);
+      // one room's only member was last seen 10 min 1 s ago; another's 9 min ago
+      const ids = (await db.sql<{ id: string }>(`select id from public.rooms order by code limit 2`)).map((r) => r.id);
+      await db.sql(`update public.room_members set seen_at = now() - make_interval(secs => $2::double precision / 1000 + 1) where room_id = $1`, [ids[0], MEMBER_STALE_MS]);
+      await db.sql(`update public.room_members set seen_at = now() - interval '9 minutes' where room_id = $1`, [ids[1]]);
       const uid = await player();
       expect(await create(uid, nextCode())).toHaveProperty('id');
-      expect(await create(uid, nextCode())).toEqual({ error: 'busy' });
+      expect((await roomRow(ids[0])).closed_at).not.toBeNull();
+      expect((await roomRow(ids[1])).closed_at).toBeNull();
+      expect(await create(await player(), nextCode())).toEqual({ error: 'busy' });
+    });
+
+    it('a player who hosts an open room gets have_room with its code', async () => {
+      const uid = await player();
+      expect(await create(uid, 'ABCD')).toHaveProperty('id');
+      expect(await create(uid, 'WXYZ')).toEqual({ error: 'have_room', code: 'ABCD' });
+      expect(await limits(uid, 'create')).toBe(1);
+      // once the room is closed, or host passed on, they may make another
+      const other = await player();
+      await join(other, 'ABCD');
+      expect(await call(uid, 'room_make_host($1, $2)', ['ABCD', other])).toBe('ok');
+      expect(await create(uid, 'WXYZ')).toHaveProperty('id');
     });
   });
 
@@ -233,7 +285,10 @@ describe('rooms', () => {
       const { id, code } = await room(1);
       const uid = await player();
       for (let i = 0; i < ROOM_JOINS_HOUR_MAX; i++) expect(await join(uid, 'ZZZZ')).toEqual({ error: 'not_found' });
+      // past the limit, a real code and a made-up one answer the same, and no more attempts are recorded
       expect(await join(uid, code)).toEqual({ error: 'too_fast' });
+      expect(await join(uid, 'ZZZZ')).toEqual({ error: 'too_fast' });
+      expect(await limits(uid, 'join')).toBe(ROOM_JOINS_HOUR_MAX);
       await db.sql(`update public.room_limits set at = at - interval '61 minutes' where user_id = $1`, [uid]);
       expect(await join(uid, code)).toEqual({ id });
     });
@@ -469,6 +524,18 @@ describe('rooms', () => {
       // the limit is held to 1..50
       expect(await db.as(ANON, (q) => q<{ v: unknown[] }>(`select public.rooms_public(0) as v`))).toEqual([{ v: [expect.anything()] }]);
       expect((await db.as(ANON, (q) => q<{ v: unknown[] }>(`select public.rooms_public(null) as v`)))[0].v).toHaveLength(2);
+    });
+
+    it(`past ${ROOM_PEEKS_HOUR_MAX} peeks an hour, a real code and a made-up one both answer too_fast`, async () => {
+      const { code } = await room(1);
+      const uid = await player();
+      await db.sql(`insert into public.room_limits (user_id, kind) select $1, 'peek' from generate_series(1, $2::int - 1)`, [uid, ROOM_PEEKS_HOUR_MAX]);
+      expect(await peek(code, uid)).toMatchObject({ code });
+      expect(await peek(code, uid)).toEqual({ error: 'too_fast' });
+      expect(await peek('ZZZZ', uid)).toEqual({ error: 'too_fast' });
+      expect(await limits(uid, 'peek')).toBe(ROOM_PEEKS_HOUR_MAX);
+      await db.sql(`update public.room_limits set at = at - interval '61 minutes' where user_id = $1`, [uid]);
+      expect(await peek('ZZZZ', uid)).toBeNull();
     });
 
     it('peek shows the public facts without members; a closed room is null', async () => {

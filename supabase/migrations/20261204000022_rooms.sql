@@ -9,7 +9,7 @@
 -- The rules (the fake, src/account/fake/rooms.ts, keeps them; the placement and points of part 2 are
 -- src/rooms/score.ts; supabase/tests/rooms.test.ts holds them). The numbers are src/rooms/constants.ts,
 -- written here as literals: ROOM_MAX 8, ROOMS_OPEN_MAX 40, ROOMS_MADE_HOUR_MAX 10, ROOM_JOINS_HOUR_MAX 60,
--- HOST_AWAY_MS 60 s, MEMBER_STALE_MS 10 min.
+-- ROOM_PEEKS_HOUR_MAX 120, HOST_AWAY_MS 60 s, MEMBER_STALE_MS 10 min.
 -- - Every member call first checks the caller (a profile, not banned, else 'banned'), finds the open
 --   room by its upper-cased code ('not_found') and the caller's current membership ('not_member'), marks
 --   the caller seen (a page that calls is open), tidies the room, acts, bumps touched_at and nudges.
@@ -17,13 +17,20 @@
 --   left, kicked or unseen for HOST_AWAY_MS hands host to the present member (seen within HOST_AWAY_MS)
 --   who joined first; a room with no current member is closed. It nudges only when it changed something.
 -- - room_seen nudges only when its tidy changed something (a seen time is not a change members re-read).
+-- - Creates: a create first closes open rooms with no current member seen within MEMBER_STALE_MS (rooms
+--   everyone left without a leave would otherwise hold ROOMS_OPEN_MAX until the daily cron); a player who
+--   hosts an open room makes no other ('have_room', with that room's code).
+-- - Limits answer before any lookup, so they tell nothing about a code: past ROOM_JOINS_HOUR_MAX join
+--   attempts or ROOM_PEEKS_HOUR_MAX peeks in the last hour the answer is 'too_fast' for any code, and
+--   nothing more is recorded (room_limits holds at most the limit per player per hour).
 -- - Joins: every attempt counts toward ROOM_JOINS_HOUR_MAX; a kicked player never comes back; a locked
 --   room takes back only a member who left (not kicked) under MEMBER_STALE_MS ago; a ninth current
 --   member is refused under the room row's lock, so two joins at once cannot make nine.
 --
 -- Clients have nothing on the tables (rooms, room_members, room_limits): RLS is on, every grant revoked,
 -- no policies, the daily's pattern. Signed-in members act through the member calls (authenticated only);
--- anyone reads room_peek and rooms_public; the server (service role) makes and joins rooms through
+-- a signed-in player reads room_peek (limited, so the code space cannot be walked; a signed-out visitor
+-- of a room link is told to sign in) and anyone reads rooms_public (public rooms only); the server (service role) makes and joins rooms through
 -- room_create and room_join. room_nudge, room_tidy, room_sweep, room_enter and room_after are internal.
 --
 -- Realtime: a room's channel is the private topic room:<room uuid> (the uuid, so a topic is not guessed
@@ -77,10 +84,10 @@ create table public.room_members (
 );
 create index room_members_user on public.room_members (user_id);
 
--- Each create and each join attempt of a player, for the hourly limits.
+-- Each create, join attempt and peek of a player, for the hourly limits.
 create table public.room_limits (
   user_id uuid not null references auth.users on delete cascade,
-  kind text not null check (kind in ('create', 'join')),
+  kind text not null check (kind in ('create', 'join', 'peek')),
   at timestamptz not null default now()
 );
 create index room_limits_user on public.room_limits (user_id, kind, at);
@@ -369,10 +376,22 @@ grant execute on function public.room_seen(text), public.room_ready(text, boolea
 
 -- An open room's public facts, { code, settings, players, phase, public, locked }, or null. No member
 -- list. players counts current members (watchers included). phase is 'lobby' until part 2 adds rounds.
+-- A signed-in caller may peek ROOM_PEEKS_HOUR_MAX (120) times an hour; past that every code answers
+-- { "error": "too_fast" } before any lookup, and nothing more is recorded. The server (no caller) is
+-- not limited.
 create function public.room_peek(p_code text) returns jsonb
-  language sql stable security definer set search_path = ''
+  language plpgsql volatile security definer set search_path = ''
   as $$
-  select jsonb_build_object(
+declare
+  me uuid := (select auth.uid());
+begin
+  if me is not null then
+    if (select count(*) from public.room_limits l where l.user_id = me and l.kind = 'peek' and l.at > now() - interval '1 hour') >= 120 then
+      return jsonb_build_object('error', 'too_fast');
+    end if;
+    insert into public.room_limits (user_id, kind) values (me, 'peek');
+  end if;
+  return (select jsonb_build_object(
     'code', r.code,
     'settings', r.settings,
     'players', (select count(*) from public.room_members m where m.room_id = r.id and not m.kicked and m.left_at is null),
@@ -380,7 +399,8 @@ create function public.room_peek(p_code text) returns jsonb
     'public', r.public,
     'locked', r.locked)
   from public.rooms r
-  where r.code = upper(p_code) and r.closed_at is null
+  where r.code = upper(p_code) and r.closed_at is null);
+end;
 $$;
 
 -- The peeks of open rooms that are public, not locked and not full (fewer than ROOM_MAX, 8, current
@@ -403,24 +423,37 @@ create function public.rooms_public(p_limit integer) returns jsonb
 $$;
 
 revoke execute on function public.room_peek(text), public.rooms_public(integer) from public, anon, authenticated;
-grant execute on function public.room_peek(text), public.rooms_public(integer) to anon, authenticated, service_role;
+grant execute on function public.room_peek(text) to authenticated, service_role;
+grant execute on function public.rooms_public(integer) to anon, authenticated, service_role;
 
 -- The server's ------------------------------------------------------------------------------------
 
 -- Makes a room of p_code (upper-cased) with p_user as host and first member: { "id": uuid }, or
 -- { "error": 'too_fast' } (ROOMS_MADE_HOUR_MAX, 10, made in the last hour), 'busy' (ROOMS_OPEN_MAX, 40,
--- rooms open) or 'taken' (an open room holds the code). Creates are few: one at a time (an advisory
--- lock), so the open-room count holds.
+-- rooms open), 'have_room' with "code" (p_user hosts an open room) or 'taken' (an open room holds the
+-- code). First it closes open rooms with no current member seen within MEMBER_STALE_MS (600 s), so rooms
+-- everyone abandoned free the cap at once (at most ROOMS_OPEN_MAX rows to look at). Creates are few:
+-- one at a time (an advisory lock), so the open-room count holds.
 create function public.room_create(p_user uuid, p_code text, p_settings jsonb) returns jsonb
   language plpgsql volatile security definer set search_path = ''
   as $$
 declare
   rid uuid;
+  mine text;
   c text := upper(p_code);
 begin
   perform pg_advisory_xact_lock(hashtext('public.room_create'));
+  update public.rooms r set closed_at = now()
+  where r.closed_at is null and not exists (
+    select 1 from public.room_members m
+    where m.room_id = r.id and not m.kicked and m.left_at is null and m.seen_at >= now() - interval '600 seconds'
+  );
   if (select count(*) from public.room_limits l where l.user_id = p_user and l.kind = 'create' and l.at > now() - interval '1 hour') >= 10 then
     return jsonb_build_object('error', 'too_fast');
+  end if;
+  select r.code into mine from public.rooms r where r.host = p_user and r.closed_at is null order by r.created_at desc limit 1;
+  if mine is not null then
+    return jsonb_build_object('error', 'have_room', 'code', mine);
   end if;
   if (select count(*) from public.rooms r where r.closed_at is null) >= 40 then
     return jsonb_build_object('error', 'busy');
@@ -435,9 +468,9 @@ begin
 end;
 $$;
 
--- Joins p_user to the open room of p_code: { "id": uuid } or { "error": … }, in this order: 'not_found';
--- 'too_fast' (past ROOM_JOINS_HOUR_MAX, 60, attempts in the last hour; every attempt counts, this one
--- included, so guessing codes runs out); 'kicked'; a current member gets { "id" } again (seen refreshed);
+-- Joins p_user to the open room of p_code: { "id": uuid } or { "error": … }, in this order: 'too_fast'
+-- (ROOM_JOINS_HOUR_MAX, 60, attempts in the last hour; checked before the code is looked up, so it says
+-- nothing about the code, and an attempt past it is not recorded); 'not_found'; 'kicked'; a current member gets { "id" } again (seen refreshed);
 -- 'locked' (a locked room takes back only a member who left, not kicked, under MEMBER_STALE_MS ago);
 -- 'full' (ROOM_MAX, 8, current members), counted under the room row's lock (for update) so two joins at
 -- once cannot make nine. A left member coming back is current again, with ready and watching reset.
@@ -450,13 +483,13 @@ declare
   mem public.room_members;
   tidied boolean;
 begin
+  if (select count(*) from public.room_limits l where l.user_id = p_user and l.kind = 'join' and l.at > now() - interval '1 hour') >= 60 then
+    return jsonb_build_object('error', 'too_fast');
+  end if;
   insert into public.room_limits (user_id, kind) values (p_user, 'join');
   select r.id, r.locked into rid, lk from public.rooms r where r.code = upper(p_code) and r.closed_at is null for update;
   if rid is null then
     return jsonb_build_object('error', 'not_found');
-  end if;
-  if (select count(*) from public.room_limits l where l.user_id = p_user and l.kind = 'join' and l.at > now() - interval '1 hour') > 60 then
-    return jsonb_build_object('error', 'too_fast');
   end if;
   select * into mem from public.room_members m where m.room_id = rid and m.user_id = p_user;
   if mem.kicked then

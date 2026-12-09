@@ -44,10 +44,9 @@ const PUBLIC_CALLS = [
   [`select * from public.season_podiums()`],
   [`select * from public.daily_page(1, 100, 0)`],
   [`select public.daily_me(1, $1)`, 'uid'],
-  [`select public.room_peek('ABCD')`],
   [`select public.rooms_public(10)`],
 ] as const;
-/** The room member calls (the caller only): authenticated, never anon. */
+/** The room member calls (the caller only) and room_peek (limited per caller): authenticated, never anon. */
 const MEMBER_CALLS = [
   [`select public.room_seen('ABCD')`],
   [`select public.room_ready('ABCD', true)`],
@@ -58,12 +57,14 @@ const MEMBER_CALLS = [
   [`select public.room_lock('ABCD', true)`],
   [`select public.room_leave('ABCD')`],
   [`select public.room_topic_member('room:x')`],
+  [`select public.room_peek('ABCD')`],
 ] as const;
 const MEMBER_FUNCTIONS = [
   'room_kick(text,uuid)',
   'room_leave(text)',
   'room_lock(text,boolean)',
   'room_make_host(text,uuid)',
+  'room_peek(text)',
   'room_public(text,boolean)',
   'room_ready(text,boolean)',
   'room_seen(text)',
@@ -756,7 +757,7 @@ describe('functions', () => {
               has_function_privilege('anon', p.oid, 'execute') as anon,
               has_function_privilege('authenticated', p.oid, 'execute') as auth
        from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('room_seen', 'room_ready', 'room_watch', 'room_kick',
-         'room_make_host', 'room_public', 'room_lock', 'room_leave', 'room_topic_member') order by 1`,
+         'room_make_host', 'room_public', 'room_lock', 'room_leave', 'room_topic_member', 'room_peek') order by 1`,
     );
     expect(fns).toEqual(MEMBER_FUNCTIONS.map((fn) => ({ fn, anon: false, auth: true })));
   });
