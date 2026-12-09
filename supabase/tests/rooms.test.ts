@@ -1295,14 +1295,17 @@ describe('rooms', () => {
     // database by the SQL functions over the fake's state before the step (loadState). After each step
     // every viewer's room_state (mapped by roomReadOf) must equal the fake's fakeRoomState, `now` aside.
     // The database runs on the real clock, so the fake's state is loaded shifted to it (every time + d)
-    // and the database's answer shifted back; a time the step itself writes (a seen, a ready, a go time)
-    // is the database's now() and may differ from the fake's by the call's own latency, so times are
-    // compared within TOL ms, everything else exactly. Every decision of the sequence (presence, the
-    // host's absence, a deadline) is seconds from its bound.
-    const TOL = 1500;
+    // and the database's answer shifted back by d: every time it loaded must come back exactly. A time
+    // a call writes is the database's now(): the actor's seen (and a join's joined time, a ready's ready
+    // time, a start's go time and deadline), and each reader's own seen. Those alone are shifted back by
+    // the offset taken just before the call that wrote them and compared within TOL ms (the call's own
+    // latency); a deadline is also checked exactly against its go time. Steps are a second or more
+    // apart (well past TOL), and every decision of the sequence (presence, the host's absence, a
+    // deadline) is seconds from its bound.
+    const TOL = 250;
     const S = 1000;
     const T0 = Date.UTC(2026, 11, 9, 12, 0, 0);
-    const TIME_KEYS = new Set(['joinedAt', 'seenAt', 'readyAt', 'goAt', 'deadline']);
+    const MEMBER_TIMES = ['joinedAt', 'seenAt', 'readyAt'] as const;
     const pid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
     const [H, A, B, C, X] = [1, 2, 3, 4, 5].map(pid);
     const VIEWERS = [H, A, B, C, X];
@@ -1454,18 +1457,41 @@ describe('rooms', () => {
     /** The database's read as the backend maps it: SQL null is none, an `{ error }` as it is, the rest through roomReadOf. */
     const sqlReadOf = (v: unknown): unknown => nowless(v === null ? { kind: 'none' } : typeof v === 'object' && 'error' in v ? v : roomReadOf(v));
 
-    /** `got` (the database's, on the shifted clock) moved back by `d`, each time within TOL of `want`'s taken as it. */
-    function aligned(got: unknown, want: unknown, d: number, key = ''): unknown {
-      if (TIME_KEYS.has(key) && typeof got === 'number') {
-        const back = got - d;
-        return typeof want === 'number' && Math.abs(back - want) <= TOL ? want : back;
-      }
-      if (Array.isArray(got)) return got.map((g, i) => aligned(g, Array.isArray(want) ? want[i] : undefined, d));
-      if (got && typeof got === 'object') {
-        const w = (want && typeof want === 'object' ? want : {}) as Record<string, unknown>;
-        return Object.fromEntries(Object.entries(got).map(([k, g]) => [k, aligned(g, w[k], d, k)]));
-      }
-      return got;
+    /** The times a step writes, by `<user id>:<field>` (or `round:<field>`). */
+    function writes(st: Step): string[] {
+      const own = [`${st.by}:seenAt`];
+      if (st.kind === 'create' || st.kind === 'join') return [...own, `${st.by}:joinedAt`];
+      if (st.kind === 'act' && st.action.kind === 'ready' && st.action.on) return [...own, `${st.by}:readyAt`];
+      if (st.kind === 'start') return [...own, 'round:goAt', 'round:deadline'];
+      return own;
+    }
+
+    /** A time of the database's answer, back on the fake's clock: by the writing call's offset within TOL when `written` names it, else exactly by the load's. */
+    function back(got: unknown, want: unknown, key: string, d: number, written: ReadonlyMap<string, number>): unknown {
+      if (typeof got !== 'number') return got;
+      const w = written.get(key);
+      if (w === undefined) return got - d;
+      const b = got - w;
+      return typeof want === 'number' && Math.abs(b - want) <= TOL ? want : b;
+    }
+
+    /** The database's read with its times moved back (`back`); everything else as it is. */
+    function aligned(got: unknown, want: unknown, d: number, written: ReadonlyMap<string, number>): unknown {
+      if (!got || typeof got !== 'object' || !('state' in got)) return got;
+      const g = (got as { state: RoomState }).state;
+      const w = (want && typeof want === 'object' && 'state' in want ? (want as { state: RoomState }).state : null) as RoomState | null;
+      const members = g.members.map((m) => {
+        const wm = w?.members.find((x) => x.userId === m.userId);
+        const out: Record<string, unknown> = { ...m };
+        for (const k of MEMBER_TIMES) out[k] = back(m[k], wm?.[k], `${m.userId}:${k}`, d, written);
+        return out;
+      });
+      const round = g.round && {
+        ...g.round,
+        goAt: back(g.round.goAt, w?.round?.goAt, 'round:goAt', d, written),
+        deadline: back(g.round.deadline, w?.round?.deadline, 'round:deadline', d, written),
+      };
+      return { ...got, state: { ...g, members, round } };
     }
 
     it('the fake and SQL agree on rooms', async () => {
@@ -1478,9 +1504,16 @@ describe('rooms', () => {
         await db.reset();
         const d = Date.now() - now;
         await loadState(db, shifted(fake, d));
+        // Each call's offset is taken just before it: what it writes is its now().
+        const written = new Map<string, number>();
+        const dStep = Date.now() - now;
+        for (const k of writes(st)) written.set(k, dStep);
         const sqlAnswer = await sqlStep(st, fake.rooms?.[0]?.id ?? null);
-        const sqlReads: unknown[] = [];
-        for (const v of VIEWERS) sqlReads.push(await sqlRead(v));
+        const sqlReads: { v: unknown; written: Map<string, number> }[] = [];
+        for (const v of VIEWERS) {
+          written.set(`${v}:seenAt`, Date.now() - now);
+          sqlReads.push({ v: await sqlRead(v), written: new Map(written) });
+        }
 
         // The fake: the step, then the same reads in the same order on a copy.
         const fakeAnswer = fakeStep(fake, st, now);
@@ -1492,19 +1525,24 @@ describe('rooms', () => {
           expect(fakeAnswer).toEqual({ id: expect.any(String) });
         } else if (st.kind === 'start') {
           const { round, go_at } = sqlAnswer as { round: number; go_at: number };
-          expect(aligned({ round, goAt: go_at }, fakeAnswer, d)).toEqual(fakeAnswer);
+          const want = fakeAnswer as { round: number; goAt: number };
+          expect({ round, goAt: back(go_at, want.goAt, 'round:goAt', d, written) }).toEqual(want);
         } else if (st.kind !== 'read') {
           expect([st.label, sqlAnswer]).toEqual([st.label, fakeAnswer]);
         }
         for (const [i, v] of VIEWERS.entries()) {
           const want = nowless(fakeReads[i]);
-          let got = sqlReadOf(sqlReads[i]);
+          let got = sqlReadOf(sqlReads[i].v);
           // The created room's id is the database's own on that step only (later steps load the fake's).
           if (st.kind === 'create' && got && typeof got === 'object' && 'state' in got) {
             const g = got as { state: RoomState };
             if (g.state.id === dbRoomId) got = { ...g, state: { ...g.state, id: fake.rooms![0].id } };
           }
-          expect([st.label, v, aligned(got, want, d)]).toEqual([st.label, v, want]);
+          expect([st.label, v, aligned(got, want, d, sqlReads[i].written)]).toEqual([st.label, v, want]);
+          // A round's length and grace, exactly: its deadline from its go time.
+          const gr = got && typeof got === 'object' && 'state' in got ? (got as { state: RoomState }).state.round : null;
+          const wr = want && typeof want === 'object' && 'state' in want ? (want as { state: RoomState }).state.round : null;
+          if (gr && wr) expect([st.label, v, gr.deadline - gr.goAt]).toEqual([st.label, v, wr.deadline - wr.goAt]);
           // What the sequence shows, so the check is not vacuous.
           const r = fakeReads[i] as RoomRead;
           if (r && 'kind' in r && r.kind === 'in') {

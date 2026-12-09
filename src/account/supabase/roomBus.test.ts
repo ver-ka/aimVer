@@ -14,19 +14,27 @@ const OTHER = '44444444-4444-4444-8444-444444444444';
 type Status = 'SUBSCRIBED' | 'CHANNEL_ERROR' | 'TIMED_OUT' | 'CLOSED';
 type Handler = (msg: { type: string; event: string; payload?: unknown }) => void;
 
-/** A stub channel: records its bindings, and fires the status it is told to. */
-function stubChannel() {
+/**
+ * A stub channel as realtime-js 2.120 behaves: `presence` bindings throw once it is joining or joined
+ * (RealtimeChannel.on), and subscribe does nothing unless it is closed.
+ */
+function stubChannel(topic: string) {
   const bindings: { type: string; filter: { event: string }; cb: Handler }[] = [];
-  let onStatus: ((s: Status) => void) | null = null;
+  let onStatus: ((s: Status, err?: Error) => void) | null = null;
   const presence: Record<string, unknown[]> = {};
   const ch = {
+    topic,
+    state: 'closed' as 'closed' | 'joining' | 'joined' | 'leaving',
     bindings,
     presence,
     on: vi.fn((type: string, filter: { event: string }, cb: Handler) => {
+      if (type === 'presence' && (ch.state === 'joining' || ch.state === 'joined')) throw new Error(`cannot add \`presence\` callbacks for realtime:${topic} after \`subscribe()\`.`);
       bindings.push({ type, filter, cb });
       return ch;
     }),
-    subscribe: vi.fn((cb: (s: Status) => void) => {
+    subscribe: vi.fn((cb: (s: Status, err?: Error) => void) => {
+      if (ch.state !== 'closed') return ch;
+      ch.state = 'joining';
       onStatus = cb;
       return ch;
     }),
@@ -34,7 +42,10 @@ function stubChannel() {
     untrack: vi.fn(async () => 'ok'),
     send: vi.fn(async () => 'ok'),
     presenceState: vi.fn(() => presence),
-    fire: (s: Status) => onStatus?.(s),
+    fire: (s: Status, err?: Error) => {
+      if (s === 'SUBSCRIBED') ch.state = 'joined';
+      onStatus?.(s, err);
+    },
     emit: (type: string, event: string, payload?: unknown) => {
       for (const b of bindings) if (b.type === type && b.filter.event === event) b.cb({ type, event, payload });
     },
@@ -42,9 +53,17 @@ function stubChannel() {
   return ch;
 }
 
+/**
+ * A stub client as realtime-js behaves: `channel(topic)` hands back the channel already on the topic
+ * until its removal has finished (it leaves the list once closed). With `hold`, a removal waits for
+ * `release()` (a dead socket's leave timing out).
+ */
 function rig() {
   const channels: ReturnType<typeof stubChannel>[] = [];
+  const list: ReturnType<typeof stubChannel>[] = [];
   const order: string[] = [];
+  const pending: (() => void)[] = [];
+  const control = { hold: false };
   const db = {
     realtime: {
       setAuth: vi.fn(async () => {
@@ -53,16 +72,27 @@ function rig() {
     },
     channel: vi.fn((topic: string) => {
       order.push(`channel ${topic}`);
-      const ch = stubChannel();
+      const there = list.find((c) => c.topic === topic);
+      if (there) return there;
+      const ch = stubChannel(topic);
       channels.push(ch);
+      list.push(ch);
       return ch;
     }),
-    // Removing a channel fires its CLOSED, as supabase-js does.
+    // Removing a channel leaves it, then fires its CLOSED and takes it off the list, as supabase-js does.
     removeChannel: vi.fn(async (ch: ReturnType<typeof stubChannel>) => {
       order.push('removeChannel');
+      ch.state = 'leaving';
+      if (control.hold) await new Promise<void>((r) => pending.push(r));
+      ch.state = 'closed';
+      list.splice(list.indexOf(ch), 1);
       ch.fire('CLOSED');
       return 'ok';
     }),
+  };
+  const release = () => {
+    control.hold = false;
+    for (const r of pending.splice(0)) r();
   };
   const seen: unknown[][] = [];
   const h: RoomBusHandlers = {
@@ -73,7 +103,7 @@ function rig() {
     status: (up) => seen.push(['status', up]),
   };
   const bus = new SupabaseRoomBus(db as unknown as SupabaseClient);
-  return { bus, db, channels, seen, h, order };
+  return { bus, db, channels, seen, h, order, control, release };
 }
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -171,7 +201,7 @@ describe('SupabaseRoomBus', () => {
     expect(seen).toEqual([['status', true], ['nudge'], ['nudge']]);
   });
 
-  it('send broadcasts while up only; close untracks, removes the channel and reports nothing after, its CLOSED included', async () => {
+  it('send broadcasts while up only; close removes the channel and reports nothing after, its CLOSED included', async () => {
     const { bus, db, channels, seen, h, order } = rig();
     bus.subscribe(ROOM, ME, h);
     await settle();
@@ -188,9 +218,9 @@ describe('SupabaseRoomBus', () => {
     seen.length = 0;
     bus.close();
     await settle();
-    expect(ch.untrack).toHaveBeenCalledTimes(1);
+    // Leaving the channel drops its presence: no separate untrack to wait on.
     expect(order.slice(-1)).toEqual(['removeChannel']);
-    expect(ch.untrack.mock.invocationCallOrder[0]).toBeLessThan(db.removeChannel.mock.invocationCallOrder[0]);
+    expect(db.removeChannel).toHaveBeenCalledWith(ch);
     ch.emit('broadcast', 'nudge');
     ch.emit('presence', 'sync');
     expect(seen).toEqual([]);
@@ -198,25 +228,102 @@ describe('SupabaseRoomBus', () => {
     expect(ch.send).toHaveBeenCalledTimes(2);
   });
 
-  it('a close before the token is set joins nothing; a new subscribe replaces the old channel, whose reports stop', async () => {
-    const { bus, db, channels, seen, h } = rig();
+  it('a close before the token is set joins nothing', async () => {
+    const { bus, db, seen, h } = rig();
     bus.subscribe(ROOM, ME, h);
     bus.close();
     await settle();
     expect(db.channel).not.toHaveBeenCalled();
     expect(seen).toEqual([]);
+  });
 
+  it('subscribe, close, subscribe at once: the second gets a fresh channel once the first is removed, and comes up', async () => {
+    const { bus, channels, seen, h } = rig();
+    bus.subscribe(ROOM, ME, h);
+    await settle();
+    channels[0].fire('SUBSCRIBED');
+    bus.close();
+    bus.subscribe(ROOM, ME, h);
+    await settle();
+    await settle();
+    expect(channels).toHaveLength(2);
+    expect(channels[1].subscribe).toHaveBeenCalledTimes(1);
+    channels[1].fire('SUBSCRIBED');
+    channels[1].emit('broadcast', 'nudge');
+    expect(seen).toEqual([['status', true], ['status', true], ['nudge']]);
+  });
+
+  it('the same while the first removal is still pending (a dead socket): the second waits for it, then comes up', async () => {
+    const { bus, db, channels, seen, h, control, release } = rig();
+    bus.subscribe(ROOM, ME, h);
+    await settle();
+    channels[0].fire('SUBSCRIBED');
+    control.hold = true;
+    bus.close();
+    bus.subscribe(ROOM, ME, h);
+    await settle();
+    await settle();
+    // Nothing asked for the topic while the old channel is still on it.
+    expect(db.channel).toHaveBeenCalledTimes(1);
+    release();
+    await settle();
+    await settle();
+    expect(channels).toHaveLength(2);
+    channels[1].fire('SUBSCRIBED');
+    expect(seen).toEqual([
+      ['status', true],
+      ['status', true],
+    ]);
+  });
+
+  it('two subscribes in a row without a close: the old channel goes, the new one comes up, the old one reports nothing', async () => {
+    const { bus, db, channels, seen, h } = rig();
     bus.subscribe(ROOM, ME, h);
     await settle();
     channels[0].fire('SUBSCRIBED');
     bus.subscribe(ROOM, ME, h);
     await settle();
+    await settle();
     expect(db.removeChannel).toHaveBeenCalledWith(channels[0]);
+    expect(channels).toHaveLength(2);
     channels[0].emit('broadcast', 'nudge');
     channels[1].fire('SUBSCRIBED');
     expect(seen).toEqual([
       ['status', true],
       ['status', true],
+    ]);
+  });
+
+  it('a throw inside subscribe reports status(false) instead of going quiet', async () => {
+    const { bus, db, seen, h } = rig();
+    db.channel.mockImplementationOnce(() => {
+      throw new Error('cannot add `presence` callbacks after `subscribe()`');
+    });
+    bus.subscribe(ROOM, ME, h);
+    await settle();
+    expect(seen).toEqual([['status', false]]);
+  });
+
+  it('a member kicked while joined whose channel drops is refused on rejoin: down and stopped, not retried', async () => {
+    const { bus, db, channels, seen, h } = rig();
+    bus.subscribe(ROOM, ME, h);
+    await settle();
+    const ch = channels[0];
+    ch.fire('SUBSCRIBED');
+    // A socket error (a close event's numeric code): down, left to rejoin.
+    ch.fire('CHANNEL_ERROR', new Error('socket closed: 1006', { cause: { code: 1006, reason: '' } }));
+    expect(db.removeChannel).not.toHaveBeenCalled();
+    ch.fire('SUBSCRIBED');
+    // The rejoin refused by the server's reply (its { reason }): stopped.
+    ch.fire('CHANNEL_ERROR', new Error('Unauthorized', { cause: { reason: 'Unauthorized: You do not have permissions to read from this Channel topic' } }));
+    await settle();
+    expect(db.removeChannel).toHaveBeenCalledWith(ch);
+    ch.fire('SUBSCRIBED');
+    expect(seen).toEqual([
+      ['status', true],
+      ['status', false],
+      ['status', true],
+      ['status', false],
     ]);
   });
 
