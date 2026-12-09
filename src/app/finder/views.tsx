@@ -9,6 +9,9 @@ import { Button, ButtonLink } from '../components/Button';
 import { DASH } from '../components/dash';
 import { BackIcon, CheckIcon } from '../components/icons';
 
+/** The value word's colour: `keep` green, every `try` (the nearer end, the estimate, an edge's tested end) cyan. */
+const PICK_CLASS = { keep: 'fd-pick-keep', nearest: 'fd-pick-nearest', peak: 'fd-pick-nearest', edge: 'fd-pick-nearest' } as const;
+
 // The finder's screens: the result, the turn check (its HUD, its pause, no match), and the pause over
 // the arena (the dashboard is Dashboard.tsx). Lowercase labels and numbers; an explanation is
 // a one-line hint (`data-hint`).
@@ -205,7 +208,7 @@ export function FinderResult(props: {
             {v.value !== null ? (
               <b className="fd-big">
                 {v.pick && (
-                  <span className={`fd-pick fd-pick-${v.pick}`} data-testid="finder-pick">
+                  <span className={`fd-pick ${PICK_CLASS[v.pick]}`} data-testid="finder-pick">
                     {v.words.valueWord}
                   </span>
                 )}
@@ -244,7 +247,7 @@ export function FinderResult(props: {
                   {ig.value}
                 </b>
               )}
-              {ig.bound && (
+              {ig.bound && ig.value === null && (
                 <b className="fd-mid">
                   <span className="fd-pick fd-pick-edge">{v.words.valueWord}</span> {boundNumber(ig.bound)}
                 </b>

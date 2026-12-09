@@ -172,7 +172,7 @@ test('quitting while paused saves nothing and goes back to the dashboard', async
   expect((await savedFinder(page)).sessions).toHaveLength(0);
 });
 
-test('an edge result names its side and offers next session, which starts the shifted session', async ({ page }) => {
+test('an edge result names its side, offers the tested end to try with use, and next session starts the shifted session', async ({ page }) => {
   const s = scriptSession(PLAYERS.edge);
   expect(s.expected?.state).toBe('edge');
   await withSettings(page);
@@ -181,16 +181,25 @@ test('an edge result names its side and offers next session, which starts the sh
   await startSession(page);
   await resultState(page, 'edge');
   await expect(page.getByTestId('finder-state')).toHaveText('your best is slower');
-  await expect(page.getByTestId('finder-edge')).toHaveText('slower than');
-  await expect(page.getByTestId('finder-bound')).toHaveText(`slower than ${fmtCm(s.expected!.testedMax)}`);
+  // the tested end the best lies past is the value to try (`slower than 92.6` only without a value)
+  const end = fmtCm(roundCm(s.expected!.testedMax));
+  await expect(page.getByTestId('finder-pick')).toHaveText('try');
+  await expect(page.getByTestId('finder-value')).toHaveText(end);
+  await expect(page.getByTestId('finder-bound')).toHaveCount(0);
   await expect(page.getByTestId('finder-reason')).toHaveText('the slowest sens tested scored best');
   await expect(page.getByTestId('finder-progress')).toHaveText('the next session tests slower sens');
   await expect(page.getByTestId('finder-result')).not.toContainText('>');
-  await expect(page.getByTestId('finder-use')).toHaveCount(0);
-  // No `Use this sens` on an edge: `Next session` is the primary.
-  await expect(page.getByTestId('finder-next')).toHaveCSS('background-color', await paletteColour(page, '--blue'));
+  // `Use this sens` is the primary until used, as on a found result; then `Next session`.
+  const blue = await paletteColour(page, '--blue');
+  await expect(page.getByTestId('finder-use')).toHaveText('use this sens');
+  await expect(page.getByTestId('finder-use')).toHaveCSS('background-color', blue);
+  await expect(page.getByTestId('finder-next')).toHaveCSS('background-color', CLEAR);
   await expect(page.getByTestId('finder-back')).toHaveCSS('background-color', CLEAR);
   await noSentences(page, 'finder-result', [], STRICT);
+  await page.getByTestId('finder-use').click();
+  await expect(page.getByTestId('finder-use')).toHaveText('in use');
+  await expect(page.getByTestId('finder-next')).toHaveCSS('background-color', blue);
+  await expect(page.getByTestId('chip')).toContainText(`${end} cm/360`);
   await page.getByTestId('finder-next').click();
   await expect(arena(page)).toBeVisible();
   await expect(page.getByTestId('hud')).toContainText('warm-up');

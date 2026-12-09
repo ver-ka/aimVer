@@ -104,32 +104,68 @@ describe('result view', () => {
     expect(v.value).toBe('15.0');
   });
 
-  it('flat with the current cm/360 outside the range: the nearer end, to 0.1, with use and next session', () => {
+  it('flat with the current cm/360 outside the range: the estimate when the range is closed on both sides, else the nearer end, to 0.1, with use and next session', () => {
+    // closed on both sides: the fit peaks inside the range, so the peak is bracketed and the estimate is offered
     const above = resultView(est({ state: 'flat', low: 24.36, high: 41.34, lowOpen: false, highOpen: false }), ROWS, { gameId: null, dpi: 800, cm360: 60 }, 1);
-    expect(above.pick).toBe('nearest');
-    expect(above.value).toBe('41.3');
-    expect(above.useCm360).toBe(41.3);
+    expect(above.pick).toBe('peak');
+    expect(above.value).toBe('33.7');
+    expect(above.useCm360).toBe(33.7);
+    expect(above.words.valueWord).toBe('try');
     expect(above.actions).toEqual({ use: true, next: true });
+    // open on the far side: only the direction is known, so the nearer end
     const below = resultView(est({ state: 'flat', low: 24.36, high: 41.34, lowOpen: false, highOpen: true }), ROWS, { gameId: null, dpi: 800, cm360: 20 }, 1);
     expect(below.pick).toBe('nearest');
     expect(below.useCm360).toBe(24.4);
+    const farOpen = resultView(est({ state: 'flat', low: 24.36, high: 41.34, lowOpen: true, highOpen: false }), ROWS, { gameId: null, dpi: 800, cm360: 60 }, 1);
+    expect(farOpen.pick).toBe('nearest');
+    expect(farOpen.useCm360).toBe(41.3);
+    expect(farOpen.words.valueWord).toBe('try');
   });
 
-  it('edge: the side and the tested end it lies past, no use, next session whether or not the set can still move', () => {
+  it('edge: the side, and the tested end it lies past as the value to try, with use and next session', () => {
     const slower = resultView(est({ state: 'edge', edge: 'slower', cm360: 52.28 }), ROWS, { gameId: 'valorant', dpi: 800, cm360: 34 }, 1);
     expect(slower.edge).toBe('slower');
-    expect(slower.value).toBeNull();
+    expect(slower.pick).toBe('edge');
+    expect(slower.value).toBe('52.3');
+    expect(slower.useCm360).toBe(52.3);
+    expect(slower.words).toMatchObject({ headline: 'your best is slower', valueWord: 'try', progress: 'the next session tests slower sens' });
     expect(slower.range).toBeNull();
     expect(slower.bound).toEqual({ low: '', high: '52.3', lowOpen: false, highOpen: true });
-    expect(slower.actions).toEqual({ use: false, next: true });
-    expect(slower.pick).toBeNull();
-    expect(slower.useCm360).toBeNull();
+    expect(slower.actions).toEqual({ use: true, next: true });
+    expect(slower.inGame!.value).toBe(fmtSens(sensFromCm360(VALORANT, 52.3, 800)));
     expect(slower.inGame!.bound).toEqual({ low: fmtSens(sensFromCm360(VALORANT, 52.28, 800)), high: '', lowOpen: true, highOpen: false });
+    const faster = resultView(est({ state: 'edge', edge: 'faster', cm360: 22.11 }), ROWS, { gameId: null, dpi: 800, cm360: 34 }, 1);
+    expect(faster).toMatchObject({ pick: 'edge', value: '22.1', useCm360: 22.1 });
+  });
 
-    const atBound = resultView(est({ state: 'edge', edge: 'faster', cm360: 10, testedMin: 10, canContinue: false }), ROWS, { gameId: null, dpi: 800, cm360: 34 }, 2);
-    expect(atBound.bound).toEqual({ low: '10.0', high: '', lowOpen: true, highOpen: false });
-    expect(atBound.actions).toEqual({ use: false, next: true });
-    expect(atBound.inGame).toBeNull();
+  it('edge: a player already at or past the tested end keeps theirs', () => {
+    const slower = est({ state: 'edge', edge: 'slower', cm360: 52.28 });
+    expect(resultView(slower, ROWS, { gameId: null, dpi: 800, cm360: 60 }, 1)).toMatchObject({ pick: 'keep', value: '60.0', useCm360: 60 });
+    expect(resultView(slower, ROWS, { gameId: null, dpi: 800, cm360: 52.28 }, 1)).toMatchObject({ pick: 'keep', useCm360: 52.28 });
+    const faster = est({ state: 'edge', edge: 'faster', cm360: 22.11 });
+    expect(resultView(faster, ROWS, { gameId: null, dpi: 800, cm360: 18 }, 1)).toMatchObject({ pick: 'keep', useCm360: 18 });
+    expect(resultView(faster, ROWS, { gameId: null, dpi: 800, cm360: 18 }, 1).words.valueWord).toBe('keep');
+  });
+
+  it('edge at the slowest or fastest sens allowed: read like flat, the current value kept inside the range, else its nearer end (never the bound)', () => {
+    const atBound = est({ state: 'edge', edge: 'faster', cm360: 10, testedMin: 10, low: 10, high: 14.2, lowOpen: true, highOpen: false, canContinue: false });
+    const outside = resultView(atBound, ROWS, { gameId: null, dpi: 800, cm360: 34 }, 2);
+    expect(outside.bound).toEqual({ low: '10.0', high: '', lowOpen: true, highOpen: false });
+    expect(outside).toMatchObject({ pick: 'nearest', value: '14.2', useCm360: 14.2 });
+    expect(outside.words).toMatchObject({ valueWord: 'try', progress: null });
+    expect(outside.actions).toEqual({ use: true, next: true });
+    expect(outside.inGame).toBeNull();
+    expect(resultView(atBound, ROWS, { gameId: null, dpi: 800, cm360: 12 }, 2)).toMatchObject({ pick: 'keep', useCm360: 12 });
+    // closed on both sides it is still the nearer end: at the bound the estimate is the bound itself
+    const closed = est({ state: 'edge', edge: 'slower', cm360: 120, testedMax: 120, low: 88.4, high: 118, lowOpen: false, highOpen: false, canContinue: false });
+    expect(resultView(closed, ROWS, { gameId: null, dpi: 800, cm360: 60 }, 2)).toMatchObject({ pick: 'nearest', useCm360: 88.4 });
+  });
+
+  it('edge with no valid current cm/360: no value, the tested end after its word', () => {
+    const v = resultView(est({ state: 'edge', edge: 'slower', cm360: 120, testedMax: 120, canContinue: false }), ROWS, { gameId: null, dpi: 800, cm360: NaN }, 1);
+    expect(v).toMatchObject({ pick: null, value: null, useCm360: null });
+    expect(v.words.valueWord).toBe('slower than');
+    expect(v.actions).toEqual({ use: false, next: true });
   });
 
   it('no game, no in-game value', () => {
@@ -182,7 +218,7 @@ describe('result marks', () => {
       const v = resultView(est({ state, edge: state === 'edge' ? 'slower' : null }), ROWS, ctx, 1, { rawOff: false });
       expect(v).not.toHaveProperty('days');
       expect(v).not.toHaveProperty('early');
-      expect(v.actions.use).toBe(state !== 'edge');
+      expect(v.actions.use).toBe(true);
     }
   });
 
@@ -212,14 +248,17 @@ describe('estimate value', () => {
     expect(estimateValue(est({}), ctx)).toEqual({ pick: null, useCm360: 33.7, value: '33.7', inGame: inGameSens(ctx, 33.7) });
   });
 
-  it('flat: the current cm/360 kept when inside the range, else the nearer end', () => {
+  it('flat: the current cm/360 kept when inside the range, else the estimate (range closed on both sides) or the nearer end', () => {
     const flat = est({ state: 'flat', low: 24.36, high: 41.34 });
     expect(estimateValue(flat, ctx)).toEqual({ pick: 'keep', useCm360: 34, value: '34.0', inGame: inGameSens(ctx, 34) });
-    expect(estimateValue(flat, { ...ctx, cm360: 60 })).toEqual({ pick: 'nearest', useCm360: 41.3, value: '41.3', inGame: inGameSens(ctx, 41.3) });
+    expect(estimateValue(flat, { ...ctx, cm360: 60 })).toEqual({ pick: 'peak', useCm360: 33.7, value: '33.7', inGame: inGameSens(ctx, 33.7) });
+    expect(estimateValue({ ...flat, lowOpen: true }, { ...ctx, cm360: 60 })).toEqual({ pick: 'nearest', useCm360: 41.3, value: '41.3', inGame: inGameSens(ctx, 41.3) });
   });
 
-  it('edge: no value; no game: no in-game value', () => {
-    expect(estimateValue(est({ state: 'edge', edge: 'slower' }), ctx)).toEqual({ pick: null, useCm360: null, value: null, inGame: null });
+  it('edge: the tested end; no valid current cm/360: no value; no game: no in-game value', () => {
+    const edge = est({ state: 'edge', edge: 'slower', cm360: 52.28 });
+    expect(estimateValue(edge, ctx)).toEqual({ pick: 'edge', useCm360: 52.3, value: '52.3', inGame: inGameSens(ctx, 52.3) });
+    expect(estimateValue(edge, { ...ctx, cm360: NaN })).toEqual({ pick: null, useCm360: null, value: null, inGame: null });
     expect(estimateValue(est({}), { ...ctx, gameId: null }).inGame).toBeNull();
   });
 
@@ -403,11 +442,13 @@ describe('dashboard view', () => {
     expect(holdsCm360(0, 0)).toBe(false);
   });
 
-  it('an edge: the state and side, the tested end it lies past as the range, no value and no use', () => {
+  it('an edge: the state and side, the tested end it lies past as the range and as the value to try, with use', () => {
     const list = [session('e', est({ state: 'edge', edge: 'slower', cm360: 52.28 }))];
     const v = dashboardView(settingsAt(CTX), list, null, NOW);
-    expect(v.estimate).toMatchObject({ state: 'edge', edge: 'slower', value: null, useCm360: null, inUse: false, range: { low: '', high: '52.3', lowOpen: false, highOpen: true } });
-    expect(v.estimate!.words.valueWord).toBe('slower than');
+    expect(v.estimate).toMatchObject({ state: 'edge', edge: 'slower', value: '52.3', useCm360: 52.3, inUse: false, range: { low: '', high: '52.3', lowOpen: false, highOpen: true } });
+    expect(v.estimate!.words.valueWord).toBe('try');
+    // once the player holds it, it reads in use
+    expect(dashboardView(settingsAt({ ...CTX, cm360: 52.3 }), list, null, NOW).estimate).toMatchObject({ useCm360: 52.3, inUse: true });
     expect(v.rows[0]).toMatchObject({ state: 'edge', edge: 'slower', text: 'slower', value: null });
     expect(v.points[0]).toMatchObject({ state: 'edge', edge: 'slower' });
   });
@@ -519,6 +560,18 @@ describe('result words', () => {
     }
   });
 
+  it('edge that offers a value: try for the tested end or the nearer end, keep for a kept value; the rest as any edge', () => {
+    const rest = { headline: 'your best is slower', reason: 'the slowest sens tested scored best', progress: 'the next session tests slower sens' };
+    expect(resultWords('edge', 'slower', 'edge', 2)).toEqual({ ...rest, valueWord: 'try' });
+    expect(resultWords('edge', 'slower', 'nearest', 2, false)).toEqual({ ...rest, valueWord: 'try', progress: null });
+    expect(resultWords('edge', 'slower', 'keep', 2)).toEqual({ ...rest, valueWord: 'keep' });
+    expect(resultWords('edge', 'faster', 'edge', 2).valueWord).toBe('try');
+  });
+
+  it('flat offering the estimate reads as the nearer end does', () => {
+    for (const n of [1, 3, 4, 6]) expect(resultWords('flat', null, 'peak', n)).toEqual(resultWords('flat', null, 'nearest', n));
+  });
+
   it('edge: the side, the value word, the reason and what the next session tests', () => {
     expect(resultWords('edge', 'slower', null, 2)).toEqual({ headline: 'your best is slower', valueWord: 'slower than', reason: 'the slowest sens tested scored best', progress: 'the next session tests slower sens' });
     expect(resultWords('edge', 'faster', null, 6)).toEqual({ headline: 'your best is faster', valueWord: 'faster than', reason: 'the fastest sens tested scored best', progress: 'the next session tests faster sens' });
@@ -561,10 +614,10 @@ describe('result words', () => {
   it('every phrase passes the copy rule: lowercase, no . ! ? ;', () => {
     const phrases: string[] = [];
     for (const n of [1, 3, 4, 6]) {
-      for (const pick of ['keep', 'nearest', null] as const) phrases.push(...texts(resultWords('flat', null, pick, n)));
+      for (const pick of ['keep', 'nearest', 'peak', null] as const) phrases.push(...texts(resultWords('flat', null, pick, n)));
       phrases.push(...texts(resultWords('found', null, null, n)), sessionsLabel(n));
     }
-    phrases.push(...texts(resultWords('edge', 'slower', null, 2)), ...texts(resultWords('edge', 'faster', null, 2)));
+    phrases.push(...texts(resultWords('edge', 'slower', null, 2)), ...texts(resultWords('edge', 'faster', null, 2)), ...texts(resultWords('edge', 'slower', 'edge', 2)), ...texts(resultWords('edge', 'faster', 'keep', 2)));
     phrases.push(...texts(SCORE_HELP), ...HOW_IT_WORKS, ...(['found', 'flat'] as const).map((s) => historyWord(s, null)), historyWord('edge', 'slower'), historyWord('edge', 'faster'), historyWord('edge', null));
     for (const t of phrases) {
       expect(t, t).not.toMatch(/[.!?;]/);

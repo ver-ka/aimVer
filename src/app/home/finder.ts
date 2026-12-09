@@ -7,7 +7,7 @@ import { currentSessions, type FinderSession, type Settings } from '../../store'
 // and how many sessions of the current finder were played. Pure.
 
 export interface FinderCardView {
-  /** The value the result offers (estimateValue: found the estimate, flat the kept or nearest value), cm/360; null for an edge or with no result. */
+  /** The value the result offers (estimateValue: found the estimate, flat the kept value, the estimate or the nearest end, edge the tested end), cm/360; null with no result. */
   value: string | null;
   state: FinderState | null;
   edge: EdgeSide | null;

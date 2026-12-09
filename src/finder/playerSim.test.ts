@@ -188,25 +188,28 @@ const PIN_COUNT = 1;
 const PIN_BIAS = 0.03;
 type Pin = { states: [number, number, number]; edgeRight: number; covered: number; nearBest: number; bias: number };
 const PINNED: Record<ProfileName, [Pin, Pin]> = {
-  arm: [{ states: [1, 8, 3], edgeRight: 3, covered: 8, nearBest: 9, bias: -0.14 }, { states: [3, 9, 0], edgeRight: 0, covered: 8, nearBest: 12, bias: -0.19 }],
-  wrist: [{ states: [1, 9, 2], edgeRight: 2, covered: 8, nearBest: 9, bias: -0.31 }, { states: [1, 9, 2], edgeRight: 2, covered: 8, nearBest: 9, bias: -0.11 }],
-  beginner: [{ states: [0, 1, 11], edgeRight: 11, covered: 1, nearBest: 1, bias: -0.64 }, { states: [0, 3, 9], edgeRight: 9, covered: 3, nearBest: 3, bias: -0.08 }],
-  pro: [{ states: [1, 11, 0], edgeRight: 0, covered: 12, nearBest: 12, bias: -0.04 }, { states: [3, 9, 0], edgeRight: 0, covered: 12, nearBest: 12, bias: 0 }],
-  largePad: [{ states: [0, 11, 1], edgeRight: 0, covered: 11, nearBest: 11, bias: 0.06 }, { states: [1, 11, 0], edgeRight: 0, covered: 11, nearBest: 12, bias: 0.1 }],
-  smallPad: [{ states: [0, 11, 1], edgeRight: 1, covered: 11, nearBest: 11, bias: 0.1 }, { states: [5, 6, 1], edgeRight: 1, covered: 9, nearBest: 11, bias: 0.03 }],
-  office: [{ states: [1, 10, 1], edgeRight: 1, covered: 8, nearBest: 11, bias: -0.23 }, { states: [3, 8, 1], edgeRight: 1, covered: 7, nearBest: 11, bias: -0.09 }],
+  // Re-pinned 2026-12-09 for RATIO 1.65 (1.35 before): a session spans 7.4x, so far fewer first sessions are edges.
+  arm: [{ states: [3, 9, 0], edgeRight: 0, covered: 9, nearBest: 12, bias: -0.09 }, { states: [7, 5, 0], edgeRight: 0, covered: 5, nearBest: 12, bias: -0.15 }],
+  wrist: [{ states: [2, 10, 0], edgeRight: 0, covered: 9, nearBest: 12, bias: -0.21 }, { states: [9, 3, 0], edgeRight: 0, covered: 6, nearBest: 12, bias: -0.14 }],
+  beginner: [{ states: [0, 0, 12], edgeRight: 12, covered: 0, nearBest: 0, bias: -0.01 }, { states: [0, 9, 3], edgeRight: 3, covered: 9, nearBest: 9, bias: 0.18 }],
+  pro: [{ states: [1, 10, 1], edgeRight: 0, covered: 9, nearBest: 11, bias: 0.24 }, { states: [2, 10, 0], edgeRight: 0, covered: 10, nearBest: 12, bias: 0.16 }],
+  largePad: [{ states: [2, 10, 0], edgeRight: 0, covered: 10, nearBest: 12, bias: -0.03 }, { states: [3, 9, 0], edgeRight: 0, covered: 11, nearBest: 12, bias: 0.03 }],
+  smallPad: [{ states: [8, 4, 0], edgeRight: 0, covered: 8, nearBest: 12, bias: 0.05 }, { states: [11, 1, 0], edgeRight: 0, covered: 8, nearBest: 12, bias: 0.06 }],
+  office: [{ states: [2, 10, 0], edgeRight: 0, covered: 11, nearBest: 12, bias: -0.02 }, { states: [1, 11, 0], edgeRight: 0, covered: 11, nearBest: 12, bias: 0.04 }],
 };
 /**
  * Per profile, what must hold whatever the pins become: the second session's estimate within `bias`
  * (ln units) of the true best on average, and at least `near` of the ranges of both sessions reaching a
  * value within 1% of the best. The bias bounds are wide where the best is far from what the player uses
  * (a session re-centres by one tested range at most, and familiarity pulls back); see the long test.
+ * The pro's bound is 0.2 since RATIO 1.65: its curve is a plateau 1.8x wide, and over the wider set the
+ * fit's peak sits toward the slow side of it (still within 1% of the best; the screen says keep).
  */
 const BOUNDS: Record<ProfileName, { bias: number; near: number }> = {
   arm: { bias: 0.35, near: 0.7 },
   wrist: { bias: 0.45, near: 0.6 },
   beginner: { bias: 0.55, near: 1 },
-  pro: { bias: 0.1, near: 0.9 },
+  pro: { bias: 0.2, near: 0.9 },
   largePad: { bias: 0.2, near: 0.8 },
   smallPad: { bias: 0.2, near: 0.8 },
   office: { bias: 0.35, near: 0.75 },
@@ -247,7 +250,7 @@ describe('the finder on simulated players', { timeout: 120000 }, () => {
     expect((first.nearBest + second.nearBest) / ranged).toBeGreaterThanOrEqual(BOUNDS[name].near);
   });
 
-  it('overall: most ranges hold the true best, edges point at it, and a first session is seldom called found', () => {
+  it('overall: most ranges hold the true best, edges point at it, and a first session is called found for a minority', () => {
     let covered = 0;
     let near = 0;
     let ranged = 0;
@@ -268,11 +271,33 @@ describe('the finder on simulated players', { timeout: 120000 }, () => {
     expect(covered / ranged).toBeGreaterThanOrEqual(0.75);
     expect(near / ranged).toBeGreaterThanOrEqual(0.85);
     expect(right / edges).toBeGreaterThanOrEqual(0.85);
-    expect(found).toBeLessThanOrEqual(SEEDS);
+    // 7 x SEEDS first sessions: about a fifth are found at RATIO 1.65 (a twentieth at 1.35), most of them on the small pad, whose curve is sharp.
+    expect(found).toBeLessThanOrEqual(2 * SEEDS);
   });
 
-  it('the second session moves the estimate toward the best where the first was far off', () => {
-    for (const name of ['wrist', 'beginner', 'smallPad', 'office'] as const) {
+  it('a player who takes each result holds a value within 1% of their best after two sessions, most of the time', () => {
+    // What the wider set and the offered values are for: `use` after every session (adopt), then where the player stands.
+    let held = 0;
+    let all = 0;
+    for (const name of NAMES) {
+      const t = TRUTHS[name];
+      for (let seed = 1; seed <= SEEDS; seed++) {
+        const chain = simulate(PROFILES[name], seed, 2, { adopt: true });
+        let cm = PROFILES[name].currentCm;
+        for (const s of chain) if (s.useCm360 !== null) cm = s.useCm360;
+        all++;
+        if (cm >= t.low && cm <= t.high) held++;
+      }
+    }
+    // 88% over 100 seeds a profile (2026-12-09); at RATIO 1.35 with no value offered on an edge it was 41%.
+    expect(held / all).toBeGreaterThanOrEqual(0.75);
+  });
+
+  it('the second session moves the estimate toward the best where the first was far off (more than 0.2 in ln units)', () => {
+    const far = NAMES.filter((name) => Math.abs(run(name)[0].bias) > 0.2);
+    // at RATIO 1.65 few first sessions are that far off: the wrist (pulled to the sens it uses) and the pro (toward the slow side of its plateau)
+    expect(far.length).toBeGreaterThan(0);
+    for (const name of far) {
       const [first, second] = run(name);
       expect(Math.abs(second.bias), name).toBeLessThan(Math.abs(first.bias));
     }

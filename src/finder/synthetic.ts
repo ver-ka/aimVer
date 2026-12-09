@@ -7,7 +7,15 @@
  */
 import { mulberry32 } from '../sim/rng';
 import type { FinderBlockData, FinderSessionData } from './estimate';
-import { BLOCK_FLICKS, UNSCORED_FLICKS, RATIO, planSession, type SessionPlan } from './plan';
+import { BLOCK_FLICKS, UNSCORED_FLICKS, planSession, type SessionPlan } from './plan';
+
+/**
+ * The step between a synthetic first session's values. These curves are parabolas in log sens, drawn
+ * for a 1.35 step: at the finder's own RATIO (1.65) such a parabola reaches zero at the outer values,
+ * which no hand does. So the estimator's recovery tests keep 1.35, whatever RATIO is; the finder at its
+ * own RATIO is measured on the simulated players (playerSim tests), whose curves are not parabolas.
+ */
+export const SYNTHETIC_RATIO = 1.35;
 
 export interface Curve {
   /** cm/360 of the true peak. */
@@ -57,8 +65,8 @@ export function syntheticSession(c: Curve, plan: SessionPlan, seed: number, opts
   return { blocks: plan.order.map((v, k) => syntheticBlock(c, plan.values[v], k, rng, opts)) };
 }
 
-/** A first session centred on `centre` (at RATIO), against `c`. */
+/** A first session centred on `centre` (at SYNTHETIC_RATIO), against `c`. */
 export function syntheticFirst(c: Curve, centre: number, seed: number, opts: { errSd?: number; mtNoise?: number } = {}): { plan: SessionPlan; session: FinderSessionData } {
-  const plan = planSession(centre, RATIO, seed);
+  const plan = planSession(centre, SYNTHETIC_RATIO, seed);
   return { plan, session: syntheticSession(c, plan, seed ^ 0x5bd1e995, opts) };
 }
