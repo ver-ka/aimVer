@@ -177,6 +177,14 @@ export async function readyAccountEditor(page: Page): Promise<void> {
   await expect(page.getByTestId('banner-unlocks').getByText('locked', { exact: true }).first()).toBeVisible();
 }
 
+/** The editor as demo (several badges), scrolled to the badge picker, the earned badges read. */
+export async function readyBadgePicker(page: Page): Promise<void> {
+  await openInWorld(page, '/account');
+  const picker = page.getByTestId('badge-picker');
+  await expect(picker.locator('[data-badge-choice]').nth(1)).toBeVisible();
+  await picker.scrollIntoViewIfNeeded();
+}
+
 /** The editor with delete armed, the pointer on `Delete forever`. */
 export async function readyDeleteArmed(page: Page): Promise<void> {
   await readyAccountEditor(page);

@@ -795,6 +795,18 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .ac-bn-img { position: relative; overflow: hidden; background: var(--bg); }
 .ac-bn-img img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .ac-bn-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding-bottom: 24px; }
+/* The badge picker: a wrapping row of chips, auto first (the badge it shows after a rule, dimmed), then each earned badge's glyph and name. */
+.ac-bdgs { margin: 0; padding: 0; border: 0; min-width: 0; }
+.ac-bdgs > legend { width: 100%; margin-bottom: 14px; padding: 14px 0 0; }
+.ac-bdg-list { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ac-bdg { position: relative; display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 6px 8px 6px 11px; font-size: 13px; line-height: 18px; color: var(--fg); white-space: nowrap; }
+.ac-bdg.on { color: var(--hi); }
+.ac-bdg:has(.ac-bn-in:focus-visible) { outline: 1px solid var(--blue); outline-offset: 2px; }
+.ac-bdg .bdg-tier { display: none; }
+.ac-bdg-auto { display: inline-flex; align-items: center; gap: 7px; margin-left: 2px; padding-left: 9px; border-left: 1px solid var(--line); color: var(--dim); }
+.ac-bdg-auto .bdg { color: inherit; }
+.ac-bdg-empty { font-size: 13px; }
+.ac-bdgs .pf-failed { margin-top: 12px; }
 .ac-file { position: relative; }
 .ac-file.off { opacity: 0.5; cursor: default; }
 .ac-file-in { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }

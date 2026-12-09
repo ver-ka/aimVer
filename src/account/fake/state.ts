@@ -98,7 +98,7 @@ export interface FakeState {
   skewMs: number;
   /** Rows per pull page. */
   pageCap: number;
-  /** Public reads named here (`bests`, `activity`, `recent`, `series`, `board`, `boardRank`, `seasons`) answer `failed`: for browser tests of one section failing. */
+  /** Public reads named here (`profile`, `bests`, `activity`, `recent`, `series`, `board`, `boardRank`, `seasons`) answer `failed`: for browser tests of one section failing. */
   failing: string[];
   /**
    * Calls named here (`ownProfile`, `board`) do not answer while named: for browser tests of a read that hangs

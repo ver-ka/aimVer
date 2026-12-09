@@ -568,6 +568,7 @@ export class FakeBackend implements Backend {
 
   profile(handle: string): Promise<Res<ProfilePage | null>> {
     return result(this.store, (s) => {
+      if (failing(s, 'profile')) return FAILED;
       const h = handle.toLowerCase();
       const p = s.profiles.find((x) => x.handle === h);
       if (!p || p.banned) return ok(null);
