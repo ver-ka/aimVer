@@ -1,0 +1,105 @@
+'use client';
+
+// The room page's hook: RoomController (controller.ts) wired to React, for the signed-in player.
+// Signed out (or with no backend) it reads nothing: `me` is null and `read` is `failed`, and the page
+// shows the peek and `sign in to join` from useAccount itself.
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { Res, RoomJoinError } from '../../account/backend';
+import { loadBackend } from '../../account/client';
+import { ClockSync } from '../../rooms/clock';
+import type { Reaction } from '../../rooms/live';
+import type { RoomAction, RoomActError } from '../../rooms/state';
+import { useAccount } from '../components/useAccount';
+import { INITIAL_VIEW, RoomController, type RoomHookRead, type RoomView } from './controller';
+
+export type { RoomHookRead } from './controller';
+
+export interface RoomHook {
+  /** `too_fast` and `banned` are room_state's refusals, shown as they are; `failed` when no read answered (or signed out). */
+  read: RoomHookRead;
+  me: string | null;
+  clock: ClockSync;
+  online: ReadonlySet<string>;
+  live: ReadonlyMap<string, number>;
+  reactions: ReadonlyMap<string, { r: Reaction; at: number }>;
+  liveOff: boolean;
+  otherTab: boolean;
+  /** The round this tab forfeited on load by the reload rule: watch it, do not open the arena. */
+  forfeited: number | null;
+  useHere(): void;
+  act(a: RoomAction, opts?: { keepalive?: boolean }): Promise<Res<null, RoomActError>>;
+  /** room_join, then a read; marks this tab a member for the reload rejoin. */
+  join(): Promise<Res<{ id: string }, RoomJoinError>>;
+  refresh(): void;
+  sendLive(score: number): void;
+  sendReact(r: Reaction): void;
+}
+
+const NO_BACKEND = { ok: false, error: 'failed' } as const;
+
+const sessionOrNull = (): Storage | null => {
+  try {
+    return sessionStorage;
+  } catch {
+    return null;
+  }
+};
+
+export function useRoom(code: string): RoomHook {
+  const account = useAccount();
+  const me = account.state === 'in' || account.state === 'claim' || account.state === 'offline' ? account.user.id : null;
+  const [clock] = useState(() => new ClockSync());
+  const [view, setView] = useState<{ key: string; view: RoomView } | null>(null);
+  const ctl = useRef<RoomController | null>(null);
+  const key = `${code}|${me ?? ''}`;
+
+  useEffect(() => {
+    if (me === null) return;
+    let dead = false;
+    let made: RoomController | null = null;
+    loadBackend()
+      .then((backend) => {
+        if (dead) return;
+        if (backend === null) {
+          setView({ key, view: { ...INITIAL_VIEW, read: 'failed' } });
+          return;
+        }
+        made = new RoomController({
+          backend,
+          code,
+          me,
+          clock,
+          locks: typeof navigator !== 'undefined' && navigator.locks ? navigator.locks : null,
+          session: sessionOrNull(),
+          win: window,
+          now: () => Date.now(),
+          setTimeout: (f, ms) => setTimeout(f, ms),
+          clearTimeout: (t) => clearTimeout(t),
+          emit: (v) => setView({ key, view: v }),
+        });
+        ctl.current = made;
+        made.start();
+      })
+      .catch(() => {
+        if (!dead) setView({ key, view: { ...INITIAL_VIEW, read: 'failed' } });
+      });
+    return () => {
+      dead = true;
+      made?.stop();
+      if (ctl.current === made) ctl.current = null;
+    };
+  }, [code, me, key, clock]);
+
+  const useHere = useCallback(() => ctl.current?.useHere(), []);
+  const act = useCallback((a: RoomAction, opts?: { keepalive?: boolean }) => ctl.current?.act(a, opts) ?? Promise.resolve(NO_BACKEND), []);
+  const join = useCallback(() => ctl.current?.join() ?? Promise.resolve(NO_BACKEND), []);
+  const refresh = useCallback(() => ctl.current?.refresh(), []);
+  const sendLive = useCallback((score: number) => ctl.current?.sendLive(score), []);
+  const sendReact = useCallback((r: Reaction) => ctl.current?.sendReact(r), []);
+
+  // A view of another code or player (before this one's first emit) is not shown.
+  const v = view !== null && view.key === key ? view.view : INITIAL_VIEW;
+  const read: RoomHookRead = me === null ? (account.state === 'loading' ? 'loading' : 'failed') : v.read;
+  return { ...v, read, me, clock, useHere, act, join, refresh, sendLive, sendReact };
+}
