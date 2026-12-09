@@ -794,7 +794,7 @@ test.describe('profile', () => {
     for (const id of ['bests-failed', 'activity-failed', 'recent-failed']) await expect(page.getByTestId(id)).toHaveCount(0);
   });
 
-  test('badges: demo shows its earned badges in rarity order, as coloured tiles with tips', async ({ page }) => {
+  test('badges: demo shows its earned badges in rarity order, as coloured rings with tips', async ({ page }) => {
     const state = fixture();
     const demo = player(state, 'demo');
     const mine = earned(state, demo.id);
@@ -808,7 +808,7 @@ test.describe('profile', () => {
     const items = page.getByTestId('profile-badge');
     await expect(items).toHaveCount(mine.length);
     expect(await items.evaluateAll((els) => els.map((e) => e.getAttribute('data-badge')))).toEqual(mine.map((b) => b.id));
-    // icons only: a tile each, no name shown beside it
+    // icons only: a ring each, no name shown beside it
     await expect(items.locator('.bdg.bdg-tile')).toHaveCount(mine.length);
     for (const [i, b] of mine.entries()) {
       const seen = await items.nth(i).evaluate((e) => [...e.children].filter((c) => !c.matches('.sr-only') && c.checkVisibility()).map((c) => c.className));
@@ -854,7 +854,7 @@ test.describe('profile', () => {
     await noSentences(page, 'profile');
   });
 
-  test('badges: each family its own colour on a tile of about 30 px, a tier its number', async ({ page }) => {
+  test('badges: each family its own colour in a 32 px ring, a tier its number and unit', async ({ page }) => {
     const state = fixture();
     const { p } = firstHolder(state);
     const at = new Date(Date.now() - 86_400_000).toISOString();
@@ -912,6 +912,25 @@ test.describe('profile', () => {
     await page.getByTestId('profile-badges').getByRole('heading').click();
     await expect.poll(visible).toBe(0);
     await expect(items.first()).not.toBeFocused();
+  });
+
+  // A press the browser itself does not move focus for (here a bare pointerdown, with no mousedown after
+  // it) still lets go of the focused badge: the page's own pointerdown listener closes the tip.
+  test('badges: a press elsewhere that does not move focus still blurs a focused badge', async ({ page }) => {
+    await useFake(page, fixture());
+    await open(page, 'demo');
+    const items = page.getByTestId('profile-badge');
+    await items.first().click();
+    await expect(items.first()).toBeFocused();
+    // the pointer off it, so only focus holds its tip up (a hover would keep it shown on its own)
+    await page.mouse.move(0, 0);
+    await expect.poll(async () => (await tipOf(items.first())).shown).toBe(true);
+    // a press inside the badge keeps it
+    await items.first().dispatchEvent('pointerdown', { bubbles: true });
+    await expect(items.first()).toBeFocused();
+    await page.getByTestId('profile-badges').getByRole('heading').dispatchEvent('pointerdown', { bubbles: true });
+    await expect(items.first()).not.toBeFocused();
+    await expect.poll(async () => (await tipOf(items.first())).shown).toBe(false);
   });
 
   test('badges: the open tip is placed again when the window is resized', async ({ page }) => {

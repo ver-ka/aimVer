@@ -10,7 +10,7 @@ const PLACE = { tip: '.pf-tip', within: '.pf-badges' };
 const HANDLERS = tipHandlers(PLACE);
 
 /**
- * The badges a player holds, rarest first, each an icon tile in its family's colour (no label beside
+ * The badges a player holds, rarest first, each a crosshair ring in its family's colour (no label beside
  * it, as on a Discord profile); nothing without any. Hover, keyboard focus or a tap shows its tip: its
  * name, what it is for, when it was earned. Screen readers read the same from the badge's own text
  * (sr-only); the drawn tip is hidden from them, so it is read once.
