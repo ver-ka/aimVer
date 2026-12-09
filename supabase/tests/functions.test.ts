@@ -40,6 +40,8 @@ const PUBLIC_CALLS = [
   [`select public.public_run($1, $1)`, 'uid'],
   [`select private.log_readable('x/y.avl.gz')`],
   [`select * from public.season_podiums()`],
+  [`select * from public.daily_page(1, 100, 0)`],
+  [`select public.daily_me(1, $1)`, 'uid'],
 ] as const;
 
 /** The server's functions: the service role only (pre-flight N30). */
@@ -58,6 +60,11 @@ const SERVICE_CALLS = [
   [`select * from public.hidden_avatar_owners(10)`],
   [`select * from public.client_footprints(10)`],
   [`select public.keep_ban($1)`, 'uid'],
+  [`select public.daily_write($1, '{}')`, 'uid'],
+  [`select * from public.daily_top(1)`],
+  [`select public.daily_best($1, 1)`, 'uid'],
+  [`select public.daily_held($1, $1)`, 'uid'],
+  [`select * from public.daily_rank(1, $1)`, 'uid'],
 ] as const;
 /** Functions nobody calls through the API: the trigger functions (the service role keeps Supabase's default grant on them) and the internal ones. */
 const TRIGGER_FUNCTIONS = ['docs_keep_newest()', 'docs_quota()', 'profiles_handle()', 'runs_quota()', 'stamp_updated_at()'];
@@ -71,6 +78,8 @@ const INTERNAL_FUNCTIONS = [
   'capacity_full()',
   'client_allowance(timestamp with time zone,timestamp with time zone)',
   'counted(runs)',
+  'daily_streak(uuid)',
+  'daily_window(integer)',
   'on_board(text,integer)',
   'ranks_within(uuid,text,integer,integer)',
   'season_podiums_at(timestamp with time zone)',
@@ -82,6 +91,11 @@ const SERVICE_FUNCTIONS = [
   'best_score(uuid,text,integer,timestamp with time zone)',
   'clear_log_paths(jsonb)',
   'client_footprints(integer)',
+  'daily_best(uuid,integer)',
+  'daily_held(uuid,uuid)',
+  'daily_rank(integer,uuid)',
+  'daily_top(integer)',
+  'daily_write(uuid,jsonb)',
   'hidden_avatar_owners(integer)',
   'keep_ban(uuid)',
   'mint_guard(uuid,text,integer,integer)',
@@ -643,7 +657,7 @@ describe('functions', () => {
   it('anon can read the public functions and no table', async () => {
     const uid = await db.addUser();
     for (const [text, arg] of PUBLIC_CALLS) await as(ANON, text, arg ? [uid] : []);
-    for (const t of ['profiles', 'runs', 'docs', 'submissions', 'reserved_handles', 'ticket_reuses', 'ticket_mints']) {
+    for (const t of ['profiles', 'runs', 'docs', 'submissions', 'reserved_handles', 'ticket_reuses', 'ticket_mints', 'daily_runs']) {
       await expect(as(ANON, `select * from public.${t}`)).rejects.toThrow(DENIED);
     }
   });
@@ -1083,6 +1097,43 @@ describe('functions', () => {
     const ms = performance.now() - t0;
     expect(podiums).toHaveLength(12 * 3);
     expect(ms, 'season_podiums_at').toBeLessThan(1500);
+  }, 120_000);
+
+  it('a daily board read stays cheap with 20000 players', async () => {
+    // Every player has a daily run on day 7 (its runs row unverified, as the server stores one), and one
+    // on day 6, so the read steps past another day's rows. The bound is the board read's above.
+    await db.sql('begin');
+    await db.sql('set local session_replication_role = replica');
+    await db.sql(`insert into auth.users (id) select gen_random_uuid() from generate_series(1, 20000)`);
+    await db.sql(`insert into public.profiles (id, handle) select id, 'pl_' || row_number() over () from auth.users`);
+    await db.sql(
+      `insert into public.runs (user_id, id, at, drill, duration_ms, played_ms, score, accuracy, cm360, data)
+       select u.id, gen_random_uuid(), timestamptz '2026-12-07 00:00:00+00' + make_interval(secs => d * 86400 + random() * 86000),
+         'gridshot', 30000, 30000, random() * 1000, 1, 30, '{}'
+       from auth.users u, generate_series(6, 7) d`,
+    );
+    await db.sql(
+      `insert into public.daily_runs (user_id, run_id, day, at, score, accuracy, cm360)
+       select user_id, id, extract(day from at)::integer - 7, at, score, accuracy, cm360 from public.runs`,
+    );
+    await db.sql('commit');
+    await db.sql('analyze');
+    expect(await db.sql(`select day, count(*)::int as n from public.daily_runs group by day order by day`)).toEqual([
+      { day: 6, n: 20000 },
+      { day: 7, n: 20000 },
+    ]);
+    const [{ id: uid }] = await db.sql<{ id: string }>(`select id from auth.users limit 1`);
+    for (const [text, params, rows] of [
+      [`select * from public.daily_page(7, 100, 0)`, [], 100],
+      [`select * from public.daily_page(7, 100, 19950)`, [], 50],
+      [`select public.daily_me(7, $1)`, [uid], 1],
+    ] as const) {
+      const t0 = performance.now();
+      const got = await as(ANON, text, [...params]);
+      const ms = performance.now() - t0;
+      expect([text, got.length]).toEqual([text, rows]);
+      expect(ms, text).toBeLessThan(1500);
+    }
   }, 120_000);
 
   it('a banner\'s check costs the same at any rank: 20000 players, runs on every board', async () => {

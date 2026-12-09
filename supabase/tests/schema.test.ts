@@ -51,6 +51,8 @@ const SERVICE: Who = { role: 'service_role' };
  * to them.
  */
 const PUBLIC_READS = [
+  'daily_me(integer,uuid)',
+  'daily_page(integer,integer,integer)',
   'board_page(text,integer,timestamp with time zone,integer,integer)',
   'board_rank(text,integer,timestamp with time zone,uuid)',
   'profile_activity(uuid,date)',
@@ -785,9 +787,13 @@ describe('schema', () => {
       await insertRun(user(uid), uid);
       await insertDoc(user(uid), uid, 'p1', {}, '2026-12-04T10:00:00.000Z');
       await db.sql(`insert into public.submissions (ticket_id, user_id, run_id) values ($1, $2, $1)`, [crypto.randomUUID(), uid]);
+      await db.sql(
+        `insert into public.daily_runs (user_id, run_id, day, at, score, accuracy, cm360) select user_id, id, 1, at, score, accuracy, cm360 from public.runs where user_id = $1`,
+        [uid],
+      );
     }
     await db.sql(`delete from auth.users where id = $1`, [u1]);
-    for (const t of ['profiles', 'runs', 'docs', 'submissions']) {
+    for (const t of ['profiles', 'runs', 'docs', 'submissions', 'daily_runs']) {
       const col = t === 'profiles' ? 'id' : 'user_id';
       expect(await db.sql(`select ${col} as uid from public.${t}`)).toEqual([{ uid: u2 }]);
     }
@@ -801,7 +807,7 @@ describe('schema', () => {
   it('every public table has row-level security', async () => {
     const rows = await db.sql(`select relname, relrowsecurity from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r' order by relname`);
     expect(rows).toEqual(
-      ['banned_identities', 'capacity', 'docs', 'profiles', 'reserved_handles', 'runs', 'submissions', 'ticket_mints', 'ticket_reuses'].map((relname) => ({ relname, relrowsecurity: true })),
+      ['banned_identities', 'capacity', 'daily_runs', 'docs', 'profiles', 'reserved_handles', 'runs', 'submissions', 'ticket_mints', 'ticket_reuses'].map((relname) => ({ relname, relrowsecurity: true })),
     );
   });
 });
