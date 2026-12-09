@@ -493,7 +493,7 @@ describe('startDailyTicket', () => {
     expect(dailyAsked).toBe(0);
   });
 
-  it("minted tickets of another day are pooled for their own day; a start at 00:00:05 never takes yesterday's", async () => {
+  it("minted tickets of another day are pooled for their own day; at 00:00:05 yesterday's pooled ticket is not taken", async () => {
     backend = { ...backendOf('fake'), dailyTickets: async (count) => (dailyAsked++, { ok: true, data: Array.from({ length: count }, () => dailyTicket(++minted, DAY + 1)) }) };
     const play = await fresh();
     play.topUpDaily(DAY);
@@ -560,5 +560,43 @@ describe('startDailyTicket', () => {
     expect(dailyAsked).toBe(2);
     off();
     expect(accountListeners.size).toBe(0);
+  });
+
+  it("a closed day: three starts for yesterday past midnight make one mint, and its tickets stay pooled for today, at most TICKET_POOL", async () => {
+    vi.setSystemTime(Date.UTC(2026, 11, 10, 0, 5));
+    const today = DAY + 1;
+    backend = { ...backendOf('fake'), dailyTickets: async (count) => (dailyAsked++, { ok: true, data: Array.from({ length: count }, () => ({ ...dailyTicket(++minted, today), iat: Date.now() })) }) };
+    const play = await fresh();
+    // Today's pool already holds two.
+    play.topUpDaily(today);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(play.dailyTicketFor(today, false)).toEqual(expect.objectContaining({ daily: today }));
+    expect(dailyAsked).toBe(1);
+
+    const first = play.startDailyTicket(DAY, false);
+    expect(first).toBeInstanceOf(Promise);
+    let settled = false;
+    void (first as Promise<void>).then(() => void (settled = true));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled).toBe(true);
+    expect(dailyAsked).toBe(2);
+    expect(play.dailyTicketFor(DAY, false)).toBeNull();
+    // The server has shown the day is over: no wait, no mint.
+    expect(play.startDailyTicket(DAY, false)).toBeNull();
+    expect(play.startDailyTicket(DAY, false)).toBeNull();
+    play.topUpDaily(DAY);
+    const off = play.keepDailyTopped(DAY);
+    turn(IN);
+    await vi.advanceTimersByTimeAsync(0);
+    off();
+    expect(dailyAsked).toBe(2);
+    expect(vi.getTimerCount()).toBe(0);
+
+    // The mint brought three of today's; the pool keeps one of them, back to TICKET_POOL.
+    const kept = [0, 1, 2, 3].map(() => play.dailyTicketFor(today, false));
+    expect(kept.slice(0, 3).every((t) => t?.daily === today)).toBe(true);
+    expect(kept[3]).toBeNull();
+    // Today itself is not closed.
+    expect(play.startDailyTicket(today, false)).toBeInstanceOf(Promise);
   });
 });

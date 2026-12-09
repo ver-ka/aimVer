@@ -27,6 +27,8 @@ let backend: Backend | null | undefined;
 /** Each board's (and each daily's, `daily:<day>`) top-up in flight. */
 const refilling = new Map<string, Promise<void>>();
 const pausedUntil = new Map<string, number>();
+/** Dailies the server has shown are over: a mint answered with none of their tickets. Never asked again on this page. */
+const closedDays = new Set<number>();
 
 const keyOf = (b: Board) => `${b.drill}:${b.durationMs}`;
 
@@ -47,7 +49,12 @@ function maybeIn(): boolean {
  * signed out, or without a handle, a run never ranks and says nothing.
  */
 export function rankable(board: Board | null): boolean {
-  return board !== null && (playerId() !== null || maybeIn());
+  return board !== null && canRank();
+}
+
+/** Signed in with a handle, or maybe (maybeIn). */
+function canRank(): boolean {
+  return playerId() !== null || maybeIn();
 }
 
 /** Starts loading the backend if nobody has; its kind is known on a later call. */
@@ -205,10 +212,11 @@ export function dailyTicketFor(day: number, e2e: boolean): Ticket | null {
  * As startTicket, for daily `day`: a pooled ticket synchronously; null synchronously when the run
  * cannot rank, or with `e2e` on a backend known not to be the fake; else a promise that settles once
  * the daily's top-up has answered, or at TICKET_WAIT_MS at the latest, after which the start takes
- * its own (dailyTicketFor). None by then: the run plays unranked.
+ * its own (dailyTicketFor). None by then: the run plays unranked. Null synchronously, with nothing
+ * asked, for a day the server has shown is over (closedDays): the page catches the day change.
  */
 export function startDailyTicket(day: number, e2e: boolean): Ticket | null | Promise<void> {
-  if (playerId() === null && !maybeIn()) return null;
+  if (!canRank() || closedDays.has(day)) return null;
   const pooled = dailyTicketFor(day, e2e);
   if (pooled !== null) return pooled;
   if (backend === null || (e2e && backend !== undefined && backend.kind !== 'fake')) return null;
@@ -229,6 +237,7 @@ export function keepDailyTopped(day: number): () => void {
 }
 
 function dailyUp(day: number): Promise<void> {
+  if (closedDays.has(day)) return Promise.resolve();
   return refill(`daily:${day}`, (key) => dailyFill(day, key));
 }
 
@@ -238,8 +247,24 @@ async function dailyFill(day: number, key: string): Promise<void> {
   if (backend === null || uid === null) return;
   const count = dailyPoolNeeds(uid, day, Date.now());
   if (count === 0) return;
-  // The server mints today's tickets; any whose daily is not `day` (midnight passed) are pooled for their own day.
+  // The server mints today's tickets; any whose daily is not `day` (midnight passed) are pooled for
+  // their own day, up to TICKET_POOL of it, and a mint with none of `day`'s closes `day` (no device clock).
   const res = await backend.dailyTickets(count);
-  if (res.ok) addTickets(res.data.filter((t) => t.uid === uid));
-  else pausedUntil.set(key, Date.now() + TOP_UP_PAUSE_MS);
+  if (!res.ok) {
+    pausedUntil.set(key, Date.now() + TOP_UP_PAUSE_MS);
+    return;
+  }
+  const mine = res.data.filter((t) => t.uid === uid);
+  if (mine.length > 0 && !mine.some((t) => t.daily === day)) closedDays.add(day);
+  const now = Date.now();
+  const room = new Map<number | undefined, number>();
+  addTickets(
+    mine.filter((t) => {
+      if (t.daily === day) return true;
+      const left = room.get(t.daily) ?? (t.daily === undefined ? 0 : dailyPoolNeeds(uid, t.daily, now));
+      room.set(t.daily, left - 1);
+      return left > 0;
+    }),
+    now,
+  );
 }

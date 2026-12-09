@@ -164,7 +164,7 @@ describe('ticket pool', () => {
 });
 
 describe('the daily pool, apart from the boards\'', () => {
-  /** Daily 9 is 2026-12-09; its tickets are issued that day on the server's clock. */
+  /** Daily 9's tickets, issued on 2026-12-09 by the server's clock (a fixture: ofDay never maps a number to a date, only compares iat with itself). */
   const DAY = 9;
   const MIDNIGHT = Date.UTC(2026, 11, 10);
   const ON_DAY = MIDNIGHT - 12 * HOUR;
