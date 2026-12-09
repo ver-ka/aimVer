@@ -26,3 +26,15 @@ export async function bodyUpTo(request: Request, max: number): Promise<Uint8Arra
   }
   return out;
 }
+
+/** The body read up to `max` as JSON (an empty body as `empty`), or the answer that refuses it: 413 `too_large` past `max`, 400 `bad_request` for no JSON. */
+export async function jsonUpTo(request: Request, max: number, empty: unknown): Promise<{ value: unknown } | { refused: Response }> {
+  const bytes = await bodyUpTo(request, max);
+  if (bytes === null) return { refused: Response.json({ error: 'too_large' }, { status: 413 }) };
+  if (bytes.length === 0) return { value: empty };
+  try {
+    return { value: JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) };
+  } catch {
+    return { refused: Response.json({ error: 'bad_request' }, { status: 400 }) };
+  }
+}

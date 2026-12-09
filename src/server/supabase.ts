@@ -430,7 +430,33 @@ export class SupabaseServerStore implements ServerStore {
     const { rank, total } = r as { rank: unknown; total: unknown };
     return typeof rank === 'number' && typeof total === 'number' ? { rank, total } : null;
   }
+
+  // The room methods' rpcs (room_create … rooms_cleanup) are wired in rooms Task 11; until then each
+  // throws, which the routes answer as 500 `failed` and the cron reports as its `rooms` stage's error.
+  async roomCreate(): Promise<never> {
+    throw roomsNotWired('room_create');
+  }
+  async roomJoin(): Promise<never> {
+    throw roomsNotWired('room_join');
+  }
+  async roomSettings(): Promise<never> {
+    throw roomsNotWired('room_settings');
+  }
+  async roomStart(): Promise<never> {
+    throw roomsNotWired('room_start');
+  }
+  async roomRound(): Promise<never> {
+    throw roomsNotWired('room_round');
+  }
+  async roomSubmit(): Promise<never> {
+    throw roomsNotWired('room_submit');
+  }
+  async roomsCleanup(): Promise<never> {
+    throw roomsNotWired('rooms_cleanup');
+  }
 }
+
+const roomsNotWired = (fn: string) => new Error(`${fn}: not wired to Supabase yet`);
 
 /** The service-role client: no session of its own to keep or refresh. */
 export function serviceClient(url: string, secretKey: string, fetchImpl?: typeof fetch): SupabaseClient {

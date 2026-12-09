@@ -37,7 +37,7 @@ describe('runDailyCleanup', () => {
     deps = depsOver(fakeStore());
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     const res = await runDailyCleanup();
-    const counts = { removed: 0, failed: 0, banners: { removed: 0, failed: 0 }, avatars: { removed: 0, failed: 0 }, submissions: 0 };
+    const counts = { removed: 0, failed: 0, banners: { removed: 0, failed: 0 }, avatars: { removed: 0, failed: 0 }, submissions: 0, rooms: { closed: 0, deleted: 0 } };
     expect([res.status, await res.json()]).toEqual([200, counts]);
     expect(log).toHaveBeenCalledTimes(1);
     expect(log).toHaveBeenCalledWith('cleanup-logs', JSON.stringify(counts));
@@ -50,15 +50,75 @@ describe('runDailyCleanup', () => {
     vi.spyOn(store, 'hiddenBanners').mockRejectedValue(new Error('down'));
     vi.spyOn(store, 'hiddenAvatars').mockRejectedValue(new Error('down'));
     const prune = vi.spyOn(store, 'pruneSubmissions');
+    const rooms = vi.spyOn(store, 'roomsCleanup');
     deps = depsOver(store);
     vi.spyOn(console, 'log').mockImplementation(() => {});
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
     const res = await runDailyCleanup();
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ logs: 'error', banners: 'error', avatars: 'error', submissions: 0 });
+    expect(await res.json()).toEqual({ logs: 'error', banners: 'error', avatars: 'error', submissions: 0, rooms: { closed: 0, deleted: 0 } });
     expect(prune).toHaveBeenCalled();
+    expect(rooms).toHaveBeenCalled();
     expect(err).toHaveBeenCalledWith('cleanup-logs', 'logs', 'down');
     expect(err).toHaveBeenCalledWith('cleanup-logs', 'banners', 'down');
     expect(err).toHaveBeenCalledWith('cleanup-logs', 'avatars', 'down');
+  });
+
+  it('the rooms stage closes idle rooms and deletes old closed ones, after submissions, and its count is answered and logged', async () => {
+    state = emptyState();
+    const room = (id: string, touchedAt: number, closedAt: number | null) => ({
+      id,
+      code: id.slice(0, 4).toUpperCase(),
+      host: null,
+      public: false,
+      locked: false,
+      settings: {} as never,
+      match: 1,
+      createdAt: touchedAt,
+      touchedAt,
+      closedAt,
+      members: [],
+      rounds: [],
+      results: [],
+    });
+    const HOUR = 3_600_000;
+    state.rooms = [room('aaaa', NOW - 7 * HOUR, null), room('bbbb', NOW - HOUR, null), room('cccc', NOW - 30 * HOUR, NOW - 25 * HOUR)];
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+    try {
+      const store = fakeStore();
+      const order: string[] = [];
+      vi.spyOn(store, 'pruneSubmissions').mockImplementation(async () => (order.push('submissions'), 0));
+      const rooms = store.roomsCleanup.bind(store);
+      vi.spyOn(store, 'roomsCleanup').mockImplementation(async () => (order.push('rooms'), rooms()));
+      deps = depsOver(store);
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+      const res = await runDailyCleanup();
+      const body = await res.json();
+      expect(body.rooms).toEqual({ closed: 1, deleted: 1 });
+      expect(order).toEqual(['submissions', 'rooms']);
+      expect(state.rooms.map((r) => [r.id, r.closedAt !== null])).toEqual([
+        ['aaaa', true],
+        ['bbbb', false],
+      ]);
+      expect(log).toHaveBeenCalledWith('cleanup-logs', JSON.stringify(body));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a rooms stage that throws is reported as error and logged, the others still answered', async () => {
+    state = emptyState();
+    const store = fakeStore();
+    vi.spyOn(store, 'roomsCleanup').mockRejectedValue(new Error('down'));
+    const prune = vi.spyOn(store, 'pruneSubmissions');
+    deps = depsOver(store);
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await runDailyCleanup();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ removed: 0, failed: 0, banners: { removed: 0, failed: 0 }, avatars: { removed: 0, failed: 0 }, submissions: 0, rooms: 'error' });
+    expect(prune).toHaveBeenCalled();
+    expect(err).toHaveBeenCalledWith('cleanup-logs', 'rooms', 'down');
   });
 });

@@ -1,0 +1,222 @@
+// The rooms' server cores (POST /api/rooms and /api/rooms/[code]/join, settings, start and submit): the
+// player is checked here (a session, a profile, not banned), settings are resolved here (a custom
+// code is decoded only on the server), and a room run is replayed and judged here before the database
+// stores its result once (room_submit). Places, points and the phase are the database's. A room run
+// writes nothing to runs, daily_runs, submissions or the logs bucket, and has no inhuman-log check
+// (owner, 2026-12-09): it reaches no board. The round's seed never leaves the server here: room_round
+// is read only to judge a run; members get the seed from room_state, which gives it to the roster alone.
+// Nothing here holds a secret, so the fake may import this file.
+
+import { parseRunSummary } from '../account/summary';
+import { roomTiming, verifyRoomRun } from '../account/verify';
+import { MAX_SUBMIT_BYTES } from '../account/wire';
+import { repairName } from '../preset/repair';
+import { newRoomCode, parseRoomCode } from '../rooms/code';
+import type { RoomStatus } from '../rooms/score';
+import { resolveRoomSettings, type StoredRoomSettings } from '../rooms/settings';
+import { isUint32, logOf } from './runs';
+import type { Reply, RoomResultRow, RoomRoundRow, ServerDeps } from './store';
+
+export type RoomSubmitResult = { status: RoomStatus };
+/** A retry's answer (409): the result stored first. */
+export type RoomSubmitDone = { error: 'done'; status: RoomStatus };
+
+/** How many codes a create tries before it answers 503 busy. */
+const CODE_TRIES = 5;
+
+/**
+ * The name a custom code's settings are stored under: the preset default (repairName of nothing), never
+ * the code's own name, so no words a player chose reach another player through a room's settings.
+ */
+const ROOM_CODE_NAME = repairName(null);
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const fail = (status: number, error: string): Reply<never> => ({ status, body: { error } });
+
+/** The signed-in player of `token`: 401 `unauthorised` without one, 403 `no_handle` without a profile; the caller decides on `banned`. */
+export async function roomPlayer(deps: ServerDeps, token: string | null): Promise<{ user: string; banned: boolean } | Reply<never>> {
+  const user = token === null ? null : await deps.store.userOf(token);
+  if (user === null) return fail(401, 'unauthorised');
+  const profile = await deps.store.profileOf(user);
+  if (profile === null) return fail(403, 'no_handle');
+  return { user, banned: profile.banned };
+}
+
+/** roomPlayer, then 403 `banned` for a banned player. */
+async function allowedPlayer(deps: ServerDeps, token: string | null): Promise<string | Reply<never>> {
+  const p = await roomPlayer(deps, token);
+  if ('status' in p) return p;
+  return p.banned ? fail(403, 'banned') : p.user;
+}
+
+/** `{ settings }` resolved for storage (a code's name replaced by ROOM_CODE_NAME), or the 400 that refuses it. */
+function settingsOf(deps: ServerDeps, body: unknown): StoredRoomSettings | Reply<never> {
+  if (!isObject(body)) return fail(400, 'bad_request');
+  const s = resolveRoomSettings(body.settings, new Date(deps.now()).toISOString());
+  if (s === null) return fail(400, 'bad_request');
+  if (s === 'one_drill') return fail(400, 'one_drill');
+  return s.drill.kind === 'code' ? { ...s, drill: { ...s.drill, name: ROOM_CODE_NAME } } : s;
+}
+
+/**
+ * POST /api/rooms: 403 `banned`; 400 `bad_request` or `one_drill` for the settings; up to CODE_TRIES
+ * codes drawn from deps.seed, a taken one retried (503 `busy` after the last); 429 `busy` (rooms open
+ * server-wide) or `too_fast`; 409 `have_room` with the code of the open room the player hosts or is in.
+ */
+export async function handleRoomCreate(
+  deps: ServerDeps,
+  token: string | null,
+  body: unknown,
+): Promise<Reply<{ code: string; id: string } | { error: 'have_room'; code: string }>> {
+  const user = await allowedPlayer(deps, token);
+  if (typeof user !== 'string') return user;
+  const settings = settingsOf(deps, body);
+  if ('status' in settings) return settings;
+  for (let i = 0; i < CODE_TRIES; i++) {
+    const code = newRoomCode(() => deps.seed() / 2 ** 32);
+    const r = await deps.store.roomCreate(user, code, settings);
+    if ('id' in r) return { status: 200, body: { code, id: r.id } };
+    switch (r.error) {
+      case 'taken':
+        continue;
+      case 'have_room':
+        return { status: 409, body: { error: 'have_room', code: r.code } };
+      case 'busy':
+      case 'too_fast':
+        return fail(429, r.error);
+    }
+  }
+  return fail(503, 'busy');
+}
+
+const JOIN_STATUS = { not_found: 404, full: 409, kicked: 403, locked: 403, too_fast: 429 } as const;
+
+/** POST /api/rooms/[code]/join: 403 `banned`; 404 `not_found` for a code that is no code; then room_join's answer. */
+export async function handleRoomJoin(deps: ServerDeps, token: string | null, code: string): Promise<Reply<{ id: string }>> {
+  const user = await allowedPlayer(deps, token);
+  if (typeof user !== 'string') return user;
+  const c = parseRoomCode(code);
+  if (c === null) return fail(404, 'not_found');
+  const r = await deps.store.roomJoin(user, c);
+  return 'id' in r ? { status: 200, body: { id: r.id } } : fail(JOIN_STATUS[r.error], r.error);
+}
+
+const SETTINGS_STATUS = { not_found: 404, not_host: 403, busy: 409, banned: 403 } as const;
+
+/** POST /api/rooms/[code]/settings: 403 `banned`; 400 `bad_request` or `one_drill`; 404 `not_found`; 403 `not_host`; 409 `busy` outside the lobby. */
+export async function handleRoomSettings(deps: ServerDeps, token: string | null, code: string, body: unknown): Promise<Reply<{ ok: true }>> {
+  const user = await allowedPlayer(deps, token);
+  if (typeof user !== 'string') return user;
+  const settings = settingsOf(deps, body);
+  if ('status' in settings) return settings;
+  const c = parseRoomCode(code);
+  if (c === null) return fail(404, 'not_found');
+  const r = await deps.store.roomSettings(user, c, settings);
+  return r === 'ok' ? { status: 200, body: { ok: true } } : fail(SETTINGS_STATUS[r], r);
+}
+
+const START_STATUS = { not_found: 404, not_host: 403, banned: 403, busy: 409, not_ready: 409, need_2: 409, over: 409 } as const;
+
+/** POST /api/rooms/[code]/start, body `{ force?: boolean }`: 403 `banned`; 400 `bad_request`; then room_start's answer, with deps.seed as the round's seed. */
+export async function handleRoomStart(deps: ServerDeps, token: string | null, code: string, body: unknown): Promise<Reply<{ round: number; goAt: number }>> {
+  const user = await allowedPlayer(deps, token);
+  if (typeof user !== 'string') return user;
+  if (!isObject(body) || (body.force !== undefined && typeof body.force !== 'boolean')) return fail(400, 'bad_request');
+  const c = parseRoomCode(code);
+  if (c === null) return fail(404, 'not_found');
+  const r = await deps.store.roomStart(user, c, deps.seed(), body.force === true);
+  return 'round' in r ? { status: 200, body: { round: r.round, goAt: r.goAt } } : fail(START_STATUS[r.error], r.error);
+}
+
+/**
+ * A round's seed as the number the client played: the driver may give a bigint column as a string or
+ * a BigInt. Null for anything that is not exactly a uint32.
+ */
+function seedOf(v: unknown): number | null {
+  const n = typeof v === 'number' ? v : typeof v === 'bigint' || (typeof v === 'string' && /^\d{1,10}$/.test(v)) ? Number(v) : NaN;
+  return isUint32(n) ? n : null;
+}
+
+const zero = (status: 'void' | 'dnf', reason: string): RoomResultRow => ({ status, reason, score: 0, hits: 0, shots: 0, accuracy: 0 });
+
+/** `{ round, summary }` or `{ round, forfeit: true }` with a whole round of at least 1, else null (the summary is parsed later). */
+function metaOf(meta: unknown): { round: number; forfeit: boolean; summary: unknown } | null {
+  if (!isObject(meta) || !Number.isInteger(meta.round) || (meta.round as number) < 1) return null;
+  if (meta.forfeit !== undefined) return meta.forfeit === true ? { round: meta.round as number, forfeit: true, summary: undefined } : null;
+  return meta.summary === undefined ? null : { round: meta.round as number, forfeit: false, summary: meta.summary };
+}
+
+/** The judging of a run of round `row` (step 7): void with the reason, or ok with the replayed numbers. Null for a summary that does not parse. */
+async function judgeRoomRun(deps: ServerDeps, row: RoomRoundRow, summaryIn: unknown, logGz: Uint8Array): Promise<RoomResultRow | null> {
+  const summary = parseRunSummary(summaryIn);
+  if (summary === null) return null;
+  const log = await logOf(logGz);
+  if (log === null) return zero('void', 'bad_log');
+  if (!isUint32(log.cfg.seed)) return zero('void', 'ineligible:room');
+  const seed = seedOf(row.seed);
+  if (seed === null) throw new Error(`room round ${row.roomId}/${row.round}: no uint32 seed`);
+  const v = verifyRoomRun(summary, log, { roomId: row.roomId, round: row.round, config: row.config, seed });
+  if (!v.ok) {
+    const f = v.failure;
+    return zero('void', f.kind === 'mismatch' ? 'mismatch' : f.kind === 'ineligible' ? `ineligible:${f.why}` : `shape:${f.why}`);
+  }
+  // The replayed end, the server's go time, deadline and clock: room_submit would store a late run if no read had closed the round.
+  const timing = roomTiming(row.goAt, v.result.endedAtMs, row.deadline, deps.now());
+  if (timing !== 'ok') return zero('void', timing);
+  const { score, hits, shots, accuracy } = v.summary;
+  return { status: 'ok', reason: null, score, hits, shots, accuracy };
+}
+
+/** room_submit's answer as the reply: 200 for a fresh result, 409 `done` with the stored status, 404 `no_round`. */
+async function store(deps: ServerDeps, user: string, roomId: string, round: number, result: RoomResultRow): Promise<Reply<RoomSubmitResult | RoomSubmitDone>> {
+  const r = await deps.store.roomSubmit(user, roomId, round, result);
+  if ('error' in r) return fail(404, 'no_round');
+  return r.fresh ? { status: 200, body: { status: r.result.status } } : { status: 409, body: { error: 'done', status: r.result.status } };
+}
+
+/**
+ * POST /api/rooms/[code]/submit: a roster player's result of the round, judged and stored once. Meta is
+ * `{ round, summary }` or `{ round, forfeit: true }`. In order: 401/403 `no_handle`; 413 `too_large`;
+ * 400 `bad_request` for meta of no such shape; the round (404 `no_round`; a player who is no longer a
+ * current member, whose summary names a room, gets their stored result of that round from room_submit);
+ * 403 `not_roster`; another round than the latest, or a closed one, is 409 `closed`, or 409 `done` with
+ * the player's stored status when they have one; banned → void; forfeit → dnf; else the run is judged
+ * (400 `bad_request` for a summary that does not parse), a throw while judging storing void `error`;
+ * then room_submit: 200 `{ status }`, or 409 `{ error: 'done', status }` with the result stored first.
+ * The reason is stored, never answered.
+ */
+export async function handleRoomSubmit(deps: ServerDeps, token: string | null, code: string, meta: unknown, logGz: Uint8Array): Promise<Reply<RoomSubmitResult | RoomSubmitDone>> {
+  const p = await roomPlayer(deps, token);
+  if ('status' in p) return p;
+  if (logGz.length > MAX_SUBMIT_BYTES) return fail(413, 'too_large');
+  const m = metaOf(meta);
+  if (m === null) return fail(400, 'bad_request');
+  const c = parseRoomCode(code);
+  if (c === null) return fail(404, 'no_round');
+  const row = await deps.store.roomRound(p.user, c);
+  if (row === null) {
+    // Kicked, left or removed by the tidy: a roster player of an open round got a dnf then, which stands (F14).
+    const label = m.forfeit ? undefined : parseRunSummary(m.summary)?.room;
+    if (label === undefined || label.round !== m.round) return fail(404, 'no_round');
+    return store(deps, p.user, label.id, m.round, zero('dnf', 'removed'));
+  }
+  if (!row.roster.includes(p.user)) return fail(403, 'not_roster');
+  if (m.round !== row.round) return fail(409, 'closed');
+  if (row.closed) return row.mine === null ? fail(409, 'closed') : { status: 409, body: { error: 'done', status: row.mine } };
+
+  let result: RoomResultRow;
+  if (p.banned) result = zero('void', 'banned');
+  else if (m.forfeit) result = zero('dnf', 'forfeit');
+  else {
+    let judged: RoomResultRow | null;
+    try {
+      judged = await judgeRoomRun(deps, row, m.summary, logGz);
+    } catch (e) {
+      console.error('room-submit', e instanceof Error ? e.message : String(e));
+      judged = zero('void', 'error');
+    }
+    if (judged === null) return fail(400, 'bad_request');
+    result = judged;
+  }
+  return store(deps, p.user, row.roomId, row.round, result);
+}

@@ -1,6 +1,7 @@
 // The daily cleanup, shared by the Netlify scheduled function (netlify/functions/cleanup-logs.mts) and
 // the Vercel cron route (src/app/api/cron/cleanup/route.ts). Logs first, then the custom banners, the
-// custom avatars, then old submissions, within the same budget. Each stage runs on its own: one that
+// custom avatars, then old submissions, within the same budget, then the rooms (idle ones closed, old
+// closed ones deleted: rooms_cleanup). Each stage runs on its own: one that
 // throws is reported as `error` (and logged) and the next still runs. The counts are answered and
 // logged too, since neither host uses what it is answered.
 
@@ -25,7 +26,8 @@ export async function runDailyCleanup(): Promise<Response> {
   const banners = await stage('banners', () => cleanupBanners(deps, startedAt));
   const avatars = await stage('avatars', () => cleanupAvatars(deps, startedAt));
   const submissions = await stage('submissions', () => cleanupSubmissions(deps, startedAt));
-  const counts = { ...(logs === 'error' ? { logs } : logs), banners, avatars, submissions };
+  const rooms = await stage('rooms', () => deps.store.roomsCleanup());
+  const counts = { ...(logs === 'error' ? { logs } : logs), banners, avatars, submissions, rooms };
   console.log('cleanup-logs', JSON.stringify(counts));
   return Response.json(counts);
 }

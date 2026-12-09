@@ -2,7 +2,8 @@
 // cores (src/server). The session token is the user id; the ticket key is ticketKey('fake'), and the
 // daily's key is dailyKey(FAKE_DAILY_SECRET), a test secret that is not the server's.
 
-import type { DailyRow, ServerDeps, ServerStore } from '../../server/store';
+import type { DailyRow, RoomResultRow, RoomRoundRow, ServerDeps, ServerStore } from '../../server/store';
+import type { StoredRoomSettings } from '../../rooms/settings';
 import { dailyKey } from '../../daily/seed';
 import type { RunRow, SubmitResult } from '../backend';
 import type { Board } from '../boards';
@@ -13,6 +14,8 @@ import { AVATAR_DAY_MAX, AVATAR_GAP_MS } from '../../server/avatar';
 import { BANNER_DAY_MAX, BANNER_GAP_MS } from '../../server/banner';
 import { MINTS_BOARD_HOUR_MAX, MINTS_DAY_MAX, SUBMITS_DAY_MAX, SUBMIT_GAP_MS, SUBMIT_LEASE_MS } from './limits';
 import { dailyBestFor, dailyRanked } from './daily';
+import { fakeNudge } from './nudge';
+import { fakeRoomCreate, fakeRoomJoin, fakeRoomRound, fakeRoomSettings, fakeRoomStart, fakeRoomSubmit, fakeRoomsCleanup } from './rooms';
 import { counted, FAKE_STORAGE_ORIGIN, FIXTURE_DAILY_EPOCH, identityOf, onBoard, ranked, type FakeRun, type FakeState } from './state';
 
 /** The fake's daily secret: for tests and the dev fake only, never the server's. */
@@ -426,6 +429,49 @@ export class FakeServerStore implements ServerStore {
     const all = dailyRanked(this.read(), day);
     const own = all.find((r) => r.userId === userId);
     return own ? { rank: own.rank, total: all.length } : null;
+  }
+
+  /**
+   * Runs one of the fake's room functions (fake/rooms.ts, which mutate the state they are given) on a
+   * copy of the rooms and limits, on the fake's clock, writes the state back, then sends the nudges
+   * it asked for (fakeNudge), so a tab woken by one reads the state written.
+   */
+  private room<T>(call: (s: FakeState, now: number, nudge: (roomId: string) => void) => T): T {
+    const read = this.read();
+    const s: FakeState = { ...read, rooms: structuredClone(read.rooms ?? []), roomLimits: structuredClone(read.roomLimits ?? []) };
+    const nudges: string[] = [];
+    const out = call(s, Date.now() + s.skewMs, (id) => void nudges.push(id));
+    this.write(s);
+    for (const id of nudges) fakeNudge(id);
+    return out;
+  }
+
+  async roomCreate(userId: string, code: string, settings: StoredRoomSettings) {
+    return this.room((s, now, nudge) => fakeRoomCreate(s, userId, code, settings, now, nudge));
+  }
+
+  async roomJoin(userId: string, code: string) {
+    return this.room((s, now, nudge) => fakeRoomJoin(s, userId, code, now, nudge));
+  }
+
+  async roomSettings(userId: string, code: string, settings: StoredRoomSettings) {
+    return this.room((s, now, nudge) => fakeRoomSettings(s, userId, code, settings, now, nudge));
+  }
+
+  async roomStart(userId: string, code: string, seed: number, force: boolean) {
+    return this.room((s, now, nudge) => fakeRoomStart(s, userId, code, seed, force, now, nudge));
+  }
+
+  async roomRound(userId: string, code: string): Promise<RoomRoundRow | null> {
+    return this.room((s, now, nudge) => fakeRoomRound(s, userId, code, now, nudge));
+  }
+
+  async roomSubmit(userId: string, roomId: string, round: number, result: RoomResultRow) {
+    return this.room((s, now, nudge) => fakeRoomSubmit(s, userId, roomId, round, result, now, nudge));
+  }
+
+  async roomsCleanup(): Promise<{ closed: number; deleted: number }> {
+    return this.room((s, now) => fakeRoomsCleanup(s, now));
   }
 }
 

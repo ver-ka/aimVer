@@ -7,7 +7,7 @@ import type { RunRow, SubmitResult } from '../account/backend';
 import type { Board } from '../account/boards';
 import type { BannerFile } from '../account/bannerUpload';
 import type { RoomStatus } from '../rooms/score';
-import type { RoundConfig } from '../rooms/settings';
+import type { RoundConfig, StoredRoomSettings } from '../rooms/settings';
 
 export interface ServerStore {
   /** The user a session token belongs to, or null. */
@@ -160,6 +160,32 @@ export interface ServerStore {
   dailyVerdict(userId: string, runId: string): Promise<{ day: number; held: boolean } | null>;
   /** The player's rank on daily `day`'s board and the board's size, or null when they are not on it (daily_rank). */
   dailyRankOf(userId: string, day: number): Promise<{ rank: number; total: number } | null>;
+  /**
+   * Makes a room of `code` with the player as host and first member (room_create,
+   * 20261204000022_rooms.sql): its id, or 'too_fast' (rooms made this hour), 'have_room' with the code of
+   * the open room the player hosts or is in, 'busy' (open rooms server-wide), 'taken' (the code is open).
+   */
+  roomCreate(userId: string, code: string, settings: StoredRoomSettings): Promise<{ id: string } | { error: 'taken' | 'busy' | 'too_fast' } | { error: 'have_room'; code: string }>;
+  /** Joins the player to the open room of `code` (room_join): its id, or why not, in room_join's order. */
+  roomJoin(userId: string, code: string): Promise<{ id: string } | { error: 'not_found' | 'full' | 'kicked' | 'locked' | 'too_fast' }>;
+  /** Sets the settings of `code`'s room as the player (room_settings): host only, lobby only; 'banned' for a player with no profile or banned. */
+  roomSettings(userId: string, code: string, settings: StoredRoomSettings): Promise<'ok' | 'not_found' | 'not_host' | 'busy' | 'banned'>;
+  /** Starts a round of `code`'s room with `seed` as the player (room_start): its number and go time (epoch ms), or why not. */
+  roomStart(
+    userId: string,
+    code: string,
+    seed: number,
+    force: boolean,
+  ): Promise<{ round: number; goAt: number } | { error: 'not_found' | 'not_host' | 'busy' | 'not_ready' | 'need_2' | 'over' | 'banned' }>;
+  /** The latest round of `code`'s open room for a current member of it (room_round; an overdue round closed first), or null. */
+  roomRound(userId: string, code: string): Promise<RoomRoundRow | null>;
+  /**
+   * Stores the player's result of round `round` of room `roomId` once (room_submit): `fresh` false gives
+   * the result already stored; 'no_round' for no such round or a player not on its roster.
+   */
+  roomSubmit(userId: string, roomId: string, round: number, result: RoomResultRow): Promise<{ fresh: boolean; result: RoomResultRow } | { error: 'no_round' }>;
+  /** The cron's room cleanup (rooms_cleanup): rooms idle 6 h closed, rooms closed 24 h deleted, old limit rows pruned. */
+  roomsCleanup(): Promise<{ closed: number; deleted: number }>;
 }
 
 /**
