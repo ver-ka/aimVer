@@ -6,7 +6,9 @@ import { BOARDS, PAGE_SIZE, type Board } from '../../src/account/boards';
 import { FAKE_STATE_KEY } from '../../src/account/client';
 import { FakeBackend } from '../../src/account/fake/backend';
 import { FIXTURE_NOW, fixtureState } from '../../src/account/fake/fixtures';
-import { counted, ranked, type FakeRun, type FakeState } from '../../src/account/fake/state';
+import { counted, ranked, FIXTURE_DAILY_EPOCH, type FakeRun, type FakeState } from '../../src/account/fake/state';
+import { dailyRanked, dailyStreakFor } from '../../src/account/fake/daily';
+import { dailyNumber, utcDate } from '../../src/daily/def';
 import { MINTS_BOARD_HOUR_MAX, MINTS_DAY_MAX } from '../../src/account/fake/limits';
 import { PERIODS, periodStart, utcDay } from '../../src/account/periods';
 import type { RunSummary } from '../../src/store';
@@ -286,6 +288,42 @@ describe('functions', () => {
       expect(data(await fake.bests(demo))).toHaveLength(BOARDS.length);
       expect(data(await fake.recent(demo))).toHaveLength(10);
       expect(data(await fake.profile('quiet'))!.profile.setup).toBeNull();
+    }, 120_000);
+
+    it('the fake and SQL agree on the daily', async () => {
+      // Boards and streak facts only: fixture daily runs carry drawn seeds, which neither side reads here.
+      const fake = fakeOf(state);
+      const today = dailyNumber(utcDate(FIXTURE_NOW), state.dailyEpoch ?? FIXTURE_DAILY_EPOCH);
+      const days = Array.from({ length: 11 }, (_, i) => today - 10 + i);
+      const sizes: number[] = [];
+      for (const day of days) {
+        const ranked = dailyRanked(state, day);
+        const want = data(await fake.dailyBoard(day, 1));
+        expect(want.rows.map((r) => r.runId)).toEqual(ranked.slice(0, PAGE_SIZE).map((r) => r.runId));
+        const got = await as(ANON, `select * from public.daily_page($1, $2, $3)`, [day, PAGE_SIZE, 0]);
+        expect(got.map(boardRowOf)).toEqual(want.rows);
+        for (const r of got) expect(Number(r.total)).toBe(ranked.length);
+        sizes.push(ranked.length);
+      }
+      let owns = 0;
+      for (const p of state.profiles) {
+        const want = dailyStreakFor(state, p.id);
+        for (const day of [today - 1, today - 5]) {
+          const got = await one<{ row: Row | null; streak: Row }>(ANON, `select public.daily_me($1, $2) as v`, [day, p.id]);
+          expect({ best: got.streak.best, lastDay: got.streak.last_day, lastRun: got.streak.last_run }).toEqual(want);
+          const own = data(await fake.dailyMe(day, p.id)).own;
+          expect(got.row === null ? null : { row: boardRowOf(got.row), total: Number(got.row.total) }).toEqual(own);
+          if (own !== null) owns++;
+        }
+      }
+      // Not vacuous: every past day has a board, a streak of 4 ends yesterday, a held and a hidden daily run.
+      expect(sizes.slice(0, 10).every((n) => n > 0)).toBe(true);
+      expect(owns).toBeGreaterThan(1);
+      const streaks = state.profiles.map((p) => dailyStreakFor(state, p.id));
+      expect(streaks.some((x) => x.lastRun === 4 && x.lastDay === today - 1)).toBe(true);
+      const daily = (state.daily ?? []).filter((d) => days.includes(d.day));
+      expect(daily.some((d) => d.held)).toBe(true);
+      expect(daily.some((d) => state.runs.some((r) => r.userId === d.userId && r.summary.id === d.runId && r.hidden))).toBe(true);
     }, 120_000);
 
     it('a banner shows only while it is allowed: sql and the fake agree for every player', async () => {

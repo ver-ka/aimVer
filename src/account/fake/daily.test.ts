@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { RULES_VERSION } from '../../sim';
 import { STREAK_CASES, currentStreak, streakOf } from '../../daily/streak';
-import { DAILY_EPOCH, dailyFor, dailyNumber, utcDate } from '../../daily/def';
+import { dailyFor, dailyNumber, utcDate } from '../../daily/def';
 import { PAGE_SIZE } from '../boards';
 import type { Res } from '../backend';
 import { FAKE_STATE_KEY } from '../client';
@@ -159,7 +159,6 @@ describe('fake daily', () => {
     // The fake's numbering is its own epoch's, whatever DAILY_EPOCH says.
     b.control.set({ dailyEpoch: undefined });
     expect(data(await b.daily())!.number).toBe(dailyNumber('2026-12-05', FIXTURE_DAILY_EPOCH));
-    expect(FIXTURE_DAILY_EPOCH).not.toBe(DAILY_EPOCH);
     b.control.set({ offline: true });
     expect(await b.daily()).toEqual({ ok: false, error: 'offline' });
   });

@@ -642,20 +642,24 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>, s
       return { today, scores };
     };
 
-    check('daily answers today\'s def, or null before day 1', async () => {
+    check('daily answers today\'s def, or null before day 1', async (ctx) => {
       const r = await rig();
       const b = r.backend;
-      // Public: no session needed.
+      // Public: no session needed. A fresh rig's clock is the real one; the dates either side of the
+      // call allow for crossing UTC midnight during it.
+      const before = utcDate(Date.now());
       const today = data(await b.daily());
-      if (today === null) return;
-      // A fresh rig's clock is the real one.
-      expect(today.date).toBe(utcDate(Date.now()));
+      const after = utcDate(Date.now());
+      if (today === null) return ctx.skip('no daily yet (before day 1)');
+      expect([before, after]).toContain(today.date);
       const epoch = epochOf(today);
       expect(epoch).not.toBeNull();
       expect(dailyFor(today.date, epoch!)).toEqual({ number: today.number, date: today.date, drill: today.drill, durationMs: today.durationMs, twist: today.twist });
       expect(Number.isInteger(today.seed) && today.seed >= 0 && today.seed < 2 ** 32).toBe(true);
-      // The same day's daily, asked again, is the same.
-      expect(data(await b.daily())).toEqual(today);
+      // The same day's daily, asked again, is the same (unless the day has turned since).
+      const again = data(await b.daily());
+      if (again?.date === today.date) expect(again).toEqual(today);
+      else expect(again?.date).toBe(utcDate(Date.now()));
     });
 
     check('dailyTickets need a handle', async () => {

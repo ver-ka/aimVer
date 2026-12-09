@@ -4,11 +4,12 @@ import type { FakeState } from '../../src/account/fake/state';
 import type { Db } from './harness';
 
 /**
- * Users, profiles, runs and docs of `state` into the tables, as the superuser, plus a row in
+ * Users, profiles, runs, docs and daily verdicts (daily_runs) of `state` into the tables, as the superuser, plus a row in
  * storage.objects for each stored log (bucket `logs`) and banner (bucket `banners`, written when the
  * fake wrote it). Triggers are off while it loads
  * (session_replication_role = replica), so `updated_at` keeps the fake's value and no quota or
- * handle check runs; the tables' own checks still do.
+ * handle check runs; the tables' own checks still do. Daily verdicts load only where daily_runs
+ * exists (a database migrated through 000021).
  */
 export async function loadState(db: Db, state: FakeState): Promise<void> {
   const users = state.users.map((u) => ({ id: u.id }));
@@ -57,6 +58,16 @@ export async function loadState(db: Db, state: FakeState): Promise<void> {
     deleted: d.deleted,
     updated_at: d.updatedAt,
   }));
+  const daily = (state.daily ?? []).map((d) => ({
+    user_id: d.userId,
+    run_id: d.runId,
+    day: d.day,
+    at: d.at,
+    score: d.score,
+    accuracy: d.accuracy,
+    cm360: d.cm360,
+    held: d.held,
+  }));
   const logs = Object.keys(state.logs).map((name) => ({ name }));
   const at = (ms: number) => new Date(ms).toISOString();
   const banners = Object.entries(state.banners ?? {}).map(([name, b]) => ({ name, created_at: at(b.at), updated_at: at(b.at) }));
@@ -87,6 +98,14 @@ export async function loadState(db: Db, state: FakeState): Promise<void> {
        select * from jsonb_to_recordset($1::jsonb) as x(user_id uuid, kind text, id text, data jsonb, changed_at timestamptz,
          deleted boolean, updated_at timestamptz)`,
       [JSON.stringify(docs)],
+    );
+    // A database migrated only up to before 000021 has no daily_runs: it gets no daily verdicts.
+    const [{ has }] = await db.sql<{ has: boolean }>(`select to_regclass('public.daily_runs') is not null as has`);
+    if (has) await db.sql(
+      `insert into public.daily_runs (user_id, run_id, day, at, score, accuracy, cm360, held)
+       select * from jsonb_to_recordset($1::jsonb) as x(user_id uuid, run_id uuid, day integer, at timestamptz,
+         score double precision, accuracy double precision, cm360 double precision, held boolean)`,
+      [JSON.stringify(daily)],
     );
     await db.sql(`insert into storage.objects (bucket_id, name) select 'logs', x.name from jsonb_to_recordset($1::jsonb) as x(name text)`, [
       JSON.stringify(logs),
