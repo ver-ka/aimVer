@@ -122,40 +122,37 @@ describe('bestsGrid', () => {
 });
 
 describe('setupRows', () => {
-  it('lists mouse, dpi, cm/360 and the finder without a game, each row keyed, its label lowercase', () => {
-    expect(setupRows({ mouse: 'viper', dpi: 1600, cm360: 34, gameId: null }, { state: 'found', cm360: 34.04 })).toEqual([
+  it('lists mouse, dpi and cm/360 without a game, each row keyed, its label lowercase', () => {
+    expect(setupRows({ mouse: 'viper', dpi: 1600, cm360: 34, gameId: null })).toEqual([
       { key: 'mouse', label: 'mouse', value: 'viper' },
       { key: 'dpi', label: 'dpi', value: '1600' },
       { key: 'cm/360', label: 'cm/360', value: '34.0' },
-      { key: 'finder', label: 'finder', value: '34.0 best found' },
     ]);
   });
 
   it('shows the player’s mouse name as typed, and the sentence-case default Mouse as mouse', () => {
-    expect(setupRows({ mouse: 'Logitech G Pro X', dpi: 800, cm360: 34, gameId: null }, null)[0].value).toBe('Logitech G Pro X');
-    expect(setupRows({ mouse: 'Mouse', dpi: 800, cm360: 34, gameId: null }, null)[0].value).toBe('mouse');
-    expect(setupRows({ mouse: 'mouse', dpi: 800, cm360: 34, gameId: null }, null)[0].value).toBe('mouse');
+    expect(setupRows({ mouse: 'Logitech G Pro X', dpi: 800, cm360: 34, gameId: null })[0].value).toBe('Logitech G Pro X');
+    expect(setupRows({ mouse: 'Mouse', dpi: 800, cm360: 34, gameId: null })[0].value).toBe('mouse');
+    expect(setupRows({ mouse: 'mouse', dpi: 800, cm360: 34, gameId: null })[0].value).toBe('mouse');
   });
 
   it('adds game and sens with a known game', () => {
     const valorant = getGame('valorant')!;
-    expect(setupRows({ mouse: 'viper', dpi: 800, cm360: 34, gameId: 'valorant' }, null)).toEqual([
+    expect(setupRows({ mouse: 'viper', dpi: 800, cm360: 34, gameId: 'valorant' })).toEqual([
       { key: 'mouse', label: 'mouse', value: 'viper' },
       { key: 'dpi', label: 'dpi', value: '800' },
       { key: 'cm/360', label: 'cm/360', value: '34.0' },
       { key: 'game', label: 'game', value: 'Valorant' },
       { key: 'sens', label: 'sens', value: formatSens(sensFromCm360(valorant, 34, 800)) },
     ]);
-    expect(setupRows({ mouse: 'viper', dpi: 800, cm360: 34, gameId: 'nope' }, null).map((r) => r.key)).toEqual(['mouse', 'dpi', 'cm/360']);
+    expect(setupRows({ mouse: 'viper', dpi: 800, cm360: 34, gameId: 'nope' }).map((r) => r.key)).toEqual(['mouse', 'dpi', 'cm/360']);
   });
 
-  it('marks a percent sens, and a finder alone or nothing', () => {
+  it('marks a percent sens; nothing without a setup', () => {
     const fortnite = getGame('fortnite')!;
-    const rows = setupRows({ mouse: 'm', dpi: 800, cm360: 30, gameId: 'fortnite' }, null);
+    const rows = setupRows({ mouse: 'm', dpi: 800, cm360: 30, gameId: 'fortnite' });
     expect(rows.find((r) => r.key === 'sens')!.value).toBe(`${formatSens(sensFromCm360(fortnite, 30, 800))}%`);
-    expect(setupRows(null, { state: 'flat', cm360: 34.04 })).toEqual([{ key: 'finder', label: 'finder', value: 'no clear best' }]);
-    expect(setupRows(null, { state: 'edge', cm360: 51.25 })).toEqual([{ key: 'finder', label: 'finder', value: 'best outside the tested range' }]);
-    expect(setupRows(null, null)).toEqual([]);
+    expect(setupRows(null)).toEqual([]);
   });
 });
 

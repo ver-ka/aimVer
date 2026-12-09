@@ -222,15 +222,16 @@ test.describe('profile', () => {
     await expect(discord.locator('.pf-discordname')).toHaveAttribute('data-player', '');
 
     const setup = page.getByTestId('profile-setup');
-    const shown = setupRows(demo.setup, demo.finder);
+    const shown = setupRows(demo.setup);
     const rows = Object.fromEntries(shown.map((r) => [r.key, r.value]));
-    expect(shown.map((r) => r.key)).toEqual(['mouse', 'dpi', 'cm/360', 'game', 'sens', 'finder']);
-    expect(shown.map((r) => r.label)).toEqual(['mouse', 'dpi', 'cm/360', 'game', 'sens', 'finder']);
+    expect(shown.map((r) => r.key)).toEqual(['mouse', 'dpi', 'cm/360', 'game', 'sens']);
+    expect(shown.map((r) => r.label)).toEqual(['mouse', 'dpi', 'cm/360', 'game', 'sens']);
     await expect(setup.getByTestId('setup-cm360')).toHaveText(`${rows['cm/360']}cm/360`);
     await expect(setup.getByTestId('setup-sens')).toHaveText(`${rows.sens}Valorant`);
-    for (const r of shown.filter((x) => ['mouse', 'dpi', 'finder'].includes(x.key))) await expect(setup.getByTestId(`setup-${r.key}`)).toHaveText(`${r.label}${r.value}`);
+    for (const r of shown.filter((x) => ['mouse', 'dpi'].includes(x.key))) await expect(setup.getByTestId(`setup-${r.key}`)).toHaveText(`${r.label}${r.value}`);
     await expect(setup.getByTestId('setup-mouse').locator('dd')).toHaveAttribute('data-player', '');
-    await expect(setup.getByTestId('setup-finder')).toHaveText(/^finder\d+\.\d best found$/);
+    // the finder's result is never on a profile
+    await expect(setup.getByTestId('setup-finder')).toHaveCount(0);
 
     // A cell is the score and the rank; hover shows the board, top n% and the day in the readout.
     const cell = page.getByTestId('best-gridshot-30000');

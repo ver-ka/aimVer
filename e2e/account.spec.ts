@@ -403,7 +403,7 @@ test.describe('the editor', () => {
     await page.goto('/account');
     await expect(account(page).locator('label.ac-l')).toHaveText(['handle', 'bio', 'country', 'X', 'Twitch', 'YouTube', 'Discord', 'TikTok', "KovaaK's", 'website']);
     await expect(account(page).locator('legend')).toHaveText(['socials', 'show on profile', 'avatar', 'banner', 'featured badge']);
-    await expect(account(page).locator('.ac-f > .ac-l:not(label)')).toHaveText(['setup', 'finder']);
+    await expect(account(page).locator('.ac-f > .ac-l:not(label)')).toHaveText(['setup']);
     // the player's own text shows as typed, in data-player
     await expect(field(page, 'bio')).toHaveValue('GG EZ');
     await expect(field(page, 'X')).toHaveValue('VexAim');

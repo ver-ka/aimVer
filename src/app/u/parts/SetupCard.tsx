@@ -3,7 +3,7 @@ import type { SetupRow } from '../logic';
 
 /**
  * The setup card: cm/360 large (the number aim players compare first) with the in-game sens and its
- * game under it, then mouse, dpi and the finder's latest result as quiet rows. The mouse's name is
+ * game under it, then mouse and dpi as quiet rows. The mouse's name is
  * the player's own text (`data-player`). Nothing when the player shows neither card.
  */
 export function SetupCard({ rows }: { rows: readonly SetupRow[] }): ReactElement | null {
@@ -32,7 +32,7 @@ export function SetupCard({ rows }: { rows: readonly SetupRow[] }): ReactElement
       )}
       <dl className="pf-rows">
         {rest.map((r) => (
-          <div key={r.key} className={r.key === 'finder' ? 'pf-row pf-finder' : 'pf-row'} data-testid={`setup-${r.key}`}>
+          <div key={r.key} className="pf-row" data-testid={`setup-${r.key}`}>
             <dt>{r.label}</dt>
             <dd {...(r.key === 'mouse' ? { 'data-player': '' } : {})}>{r.value}</dd>
           </div>

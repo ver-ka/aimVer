@@ -29,9 +29,9 @@ export interface DailyCardView {
   prompt: string | null;
 }
 
-export const DAILY_PROMPT = 'sign in for the board and streak';
-/** Signed in with no handle yet: the board and streak come with one. */
-export const DAILY_CLAIM_PROMPT = 'claim a handle for the board and streak';
+export const DAILY_PROMPT = 'sign in for the leaderboard and streak';
+/** Signed in with no handle yet: the leaderboard and streak come with one. */
+export const DAILY_CLAIM_PROMPT = 'claim a handle for the leaderboard and streak';
 
 /**
  * The card for today's daily, `me` the player's own row and streak (null unread or failed), `localBest`

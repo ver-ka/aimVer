@@ -4,14 +4,14 @@
 
 import type { DocKind, Doc, SubmitResult, Ticket } from '../account/backend';
 import { gzip } from '../account/gzip';
-import { finderCardOf, setupCardOf } from '../account/profile';
+import { setupCardOf } from '../account/profile';
 import { parseRunSummary } from '../account/summary';
 import { TICKET_TTL_MS } from '../account/ticket';
 import { MAX_SUBMIT_BYTES, encodeLog } from '../account/wire';
 import type { RunLog } from '../sim';
 import { loadPresets, loadSettings, readFinderSessions, type PlaylistResult, type RunSummary } from '../store';
 import { LOGS, PLAYLISTS, RUNS, withDb, wrap } from '../store/db';
-import { getMeta, markSynced, setMeta, setStatus, syncedTo } from './db';
+import { getMeta, markSynced, setMeta, setStatus } from './db';
 import { isRunActive, runStatusOf, setRunStatus, syncTimingLog, type RunStatus } from './hooks';
 import { docPushable, pushable, timeOf } from './merge';
 import type { Preset } from '../preset';
@@ -328,19 +328,13 @@ function dropPending(uid: string, id: string): Promise<void> {
 }
 
 /**
- * The setup card, and the finder card over this player's sessions (and those no account has yet) at
- * the settings' setup: only when they differ from the cards last sent from here (cardKey), so a page
- * load sends nothing. A settings change queues this job again (engine.ts), so the finder card follows a
- * change of mouse or game.
+ * The setup card: only when it differs from the card last sent from here (cardKey), so a page load
+ * sends nothing. A settings change queues this job again (engine.ts).
  */
 async function sendCard(ctx: SyncCtx, uid: string): Promise<Sent> {
-  const sessions = await readFinderSessions();
-  if (sessions === null) return 'retry';
-  const owners = await syncedTo(sessions.map((s) => s.id));
-  if (owners === null) return 'retry';
-  const mine = sessions.filter((s) => (owners.get(s.id) ?? uid) === uid);
   const settings = loadSettings();
-  const cards = { setup: setupCardOf(settings), finder: finderCardOf(mine, settings) };
+  // The finder's result is never on a profile: null clears one an older version sent.
+  const cards = { setup: setupCardOf(settings), finder: null };
   const text = JSON.stringify(cards);
   if ((await getMeta<string>(cardKey(uid))) === text) return 'done';
   const res = await ctx.backend.updateProfile(cards);

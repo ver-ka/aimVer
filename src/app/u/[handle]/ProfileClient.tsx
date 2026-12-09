@@ -279,7 +279,7 @@ function Body({ view, seasons, ownId, retry, retryPart }: { view: View; seasons:
 function Profile({ data, seasons, own, retryPart }: { data: Loaded; seasons: Part<SeasonPodium[]>; own: boolean; retryPart: (k: Key, of: Loaded) => void }): ReactElement {
   const { backend, page, bests, activity, recent, ahead } = data;
   const p = page.profile;
-  const rows = setupRows(p.setup, p.finder);
+  const rows = setupRows(p.setup);
   // While the first paint shows, the graph's read waits for the page's backend; a board read ahead is not read again.
   const series = useCallback(
     (b: Board) =>
