@@ -80,3 +80,9 @@ Owner: "make the badge icon and it show what it is by hovering over it; make it 
 
 ## ayk's look replaces the tiles (2026-12-09)
 Owner: "just use ayk badges and delete our badges that we made". The tiles above are gone. Each badge is ayk's crosshair ring in its family's colour (32 px on the profile and in the picker, 16 px on a leaderboard row) with the family's glyph inside it; the dev badge is the aimVer cat. A tier shows its number with its unit beside the ring (`100h`, `30d`, `10k`). No tinted tile and no tier pill. Each colour clears 4.5:1 on the card and on a picked chip in every theme. The tips, tap and tap-away, one tip at a time, the `<name> badge` names and row badges out of the tab order stay as they were.
+
+## Handoff to ayk (2026-12-09)
+The owner handed badges to ayk. State of `badges` at 65e188c: Tasks 1–10 of docs/superpowers/plans/2026-12-09-badges.md built and reviewed, ayk's look merged (76251cd), our tile look removed. Last runs: vitest 3278 pass; profile/boards/account Playwright 136 pass; clarity badge screens 34/34.
+Not done (Task 11): the full Playwright suite and build on this tree, the As built section, owner screenshots.
+**Go-live order matters:** migration `supabase/migrations/20261204000020_badges.sql` must be applied live first (`supabase db push`, needs the DB password), then verify `select badge from public.profiles limit 0` works and one board + one profile still load on the current site, and only then merge `badges` into `main` (pushing `main` deploys). The new app's own-profile read selects `profiles.badge` and breaks sign-in without the migration. The old app keeps working on the migrated database, so rolling back the app is enough.
+Known gaps: an iPhone tap-to-open/tap-away check; a two-connection lock test (PGlite has one connection); `swept` in the cron log counts batches.
