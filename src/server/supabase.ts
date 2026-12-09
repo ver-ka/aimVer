@@ -10,7 +10,7 @@ import type { Board } from '../account/boards';
 import { AVATAR_BUCKET, avatarOfPath, avatarPaths, storageAvatarPath, storageAvatarUrl } from '../account/avatarUpload';
 import { bannerFileOf, bannerPaths, type BannerFile } from '../account/bannerUpload';
 import { rowOfRun } from '../account/supabase/map';
-import type { ServerStore } from './store';
+import type { DailyRow, ServerStore } from './store';
 
 const GUARD_ANSWERS = ['ok', 'done', 'pending', 'ticket_used', 'too_fast', 'daily_cap'] as const;
 /** The auth server's statuses that refuse a token itself. */
@@ -387,6 +387,41 @@ export class SupabaseServerStore implements ServerStore {
       after = { userId: last.user_id, id: last.id };
     }
     return paths.filter((p) => named.has(p));
+  }
+
+  /** daily_write: the row's columns by name; the user is p_user, never the row's. */
+  async writeDaily(userId: string, row: DailyRow): Promise<boolean> {
+    const p_row = { run_id: row.runId, day: row.day, at: row.at, score: row.score, accuracy: row.accuracy, cm360: row.cm360, held: row.held };
+    const answer = await data('daily_write', this.db.rpc('daily_write', { p_user: userId, p_row }));
+    if (typeof answer !== 'boolean') throw new DbError('daily_write', '', `unexpected answer ${JSON.stringify(answer)}`);
+    return answer;
+  }
+
+  /** daily_top always answers one row: an empty board is (null, 0). */
+  async dailyTop(day: number): Promise<{ top: number | null; total: number }> {
+    const rows = await data('daily_top', this.db.rpc('daily_top', { p_day: day }));
+    const r: unknown = Array.isArray(rows) && rows.length === 1 ? rows[0] : null;
+    const { top, total } = (typeof r === 'object' && r !== null ? r : {}) as Record<string, unknown>;
+    if ((top !== null && num(top) === null) || typeof total !== 'number' || !Number.isSafeInteger(total)) throw new DbError('daily_top', '', `unexpected answer ${JSON.stringify(rows)}`);
+    return { top: top === null ? null : (top as number), total };
+  }
+
+  async dailyBest(userId: string, day: number): Promise<number | null> {
+    return num(await data('daily_best', this.db.rpc('daily_best', { p_user: userId, p_day: day })));
+  }
+
+  async dailyHeld(userId: string, runId: string): Promise<boolean | null> {
+    const held = await data('daily_held', this.db.rpc('daily_held', { p_user: userId, p_run: runId }));
+    if (held !== null && typeof held !== 'boolean') throw new DbError('daily_held', '', `unexpected answer ${JSON.stringify(held)}`);
+    return held;
+  }
+
+  async dailyRankOf(userId: string, day: number): Promise<{ rank: number; total: number } | null> {
+    const rows = await data('daily_rank', this.db.rpc('daily_rank', { p_day: day, p_user: userId }));
+    const r: unknown = Array.isArray(rows) ? rows[0] : null;
+    if (typeof r !== 'object' || r === null) return null;
+    const { rank, total } = r as { rank: unknown; total: unknown };
+    return typeof rank === 'number' && typeof total === 'number' ? { rank, total } : null;
   }
 }
 

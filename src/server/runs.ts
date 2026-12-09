@@ -16,11 +16,17 @@ import { LogFormatError, MAX_LOG_BYTES, MAX_SUBMIT_BYTES, decodeLog } from '../a
 import type { RunLog } from '../sim';
 import type { RunSummary } from '../store';
 import type { Reply, ServerDeps } from './store';
+import { judgeDaily } from './daily';
 import { Timings } from './timing';
 
 const UINT32_MAX = 2 ** 32 - 1;
 /** The most of a user agent a mismatch's detail keeps. */
 export const USER_AGENT_MAX = 256;
+
+/** A whole number 0 to 2^32 - 1: mulberry32 takes seed >>> 0, so 1.5 or 1 + 2^32 would play seed 1's game, and only the very integer counts. */
+export function isUint32(v: number): boolean {
+  return Number.isInteger(v) && v >= 0 && v <= UINT32_MAX;
+}
 
 /** Where a run's gzipped log is kept in the logs bucket. */
 export function logPath(userId: string, runId: string): string {
@@ -56,7 +62,7 @@ function playedFits(s: RunSummary): boolean {
   return played >= 0 && played <= s.durationMs;
 }
 
-const result = (status: SubmitResult['status'], reason: Reason | null, rank: { rank: number; total: number } | null, logStored: boolean, newBest = false): SubmitResult => ({
+export const result = (status: SubmitResult['status'], reason: Reason | null, rank: { rank: number; total: number } | null, logStored: boolean, newBest = false): SubmitResult => ({
   status,
   reason,
   rank: rank?.rank ?? null,
@@ -66,7 +72,7 @@ const result = (status: SubmitResult['status'], reason: Reason | null, rank: { r
 });
 
 /** The log in the gzip, or null when it is no gzip, gunzips past MAX_LOG_BYTES or is no whole log. */
-async function logOf(gz: Uint8Array): Promise<RunLog | null> {
+export async function logOf(gz: Uint8Array): Promise<RunLog | null> {
   try {
     return decodeLog(await gunzipCapped(gz, MAX_LOG_BYTES));
   } catch (e) {
@@ -104,8 +110,7 @@ async function judge(
   const log = await timings.time('replay', () => logOf(logGz));
   if (log === null) return unverified('bad_log');
   const { cfg } = log;
-  // mulberry32 takes seed >>> 0, so 1.5 or 1 + 2^32 would play seed 1's game: only the very integer counts.
-  const seedOk = Number.isInteger(cfg.seed) && cfg.seed >= 0 && cfg.seed <= UINT32_MAX && cfg.seed === ticket.seed;
+  const seedOk = isUint32(cfg.seed) && cfg.seed === ticket.seed;
   if (!seedOk || cfg.drill !== ticket.drill || cfg.durationMs !== ticket.durationMs) return unverified('ticket_mismatch');
 
   const v = await timings.time('replay', async () => verifyRun(summary, log));
@@ -190,11 +195,15 @@ export async function submitUser(deps: ServerDeps, token: string | null): Promis
  * As the signed-in `user` (submitUser), in order: 403 `no_handle` without a profile;
  * 413 `too_large` past MAX_SUBMIT_BYTES; 400 `bad_request` for meta that is not `{ summary, ticket }`
  * with a summary that parses (and plays 0 to its length) and a ticket the server signed; 403 `ticket`
- * for a ticket of another player or of another board than the summary's. Then the guard: 429
+ * for a ticket of another player or of another board than the summary's, or whose day is not the
+ * summary's (a daily ticket for a board run, a regular ticket for a run labelled as a daily, or a daily
+ * ticket for another day's label); 503 `unconfigured` for a daily ticket while the daily secret is not
+ * set (nothing claimed). Then the guard: 429
  * `too_fast` or `daily_cap`; 409 `ticket_used` for a ticket already used for another run, or a run
  * already submitted under another ticket (nothing written); 503 `pending` while a first call holds
  * the claim (retry later); 200 with the first outcome for a retry of a finished one. Else the run is
- * judged and written, the outcome recorded, and 200 with the first outcome recorded. `timings` gets
+ * judged (a daily ticket's run by judgeDaily, src/server/daily.ts) and written, the outcome recorded,
+ * and 200 with the first outcome recorded. `timings` gets
  * each phase's time (guard, replay, write, log, rank), for the route's Server-Timing header.
  */
 export async function handleSubmitAs(
@@ -212,6 +221,8 @@ export async function handleSubmitAs(
   if (sub === null || !playedFits(sub.summary)) return { status: 400, body: { error: 'bad_request' } };
   const { summary, ticket } = sub;
   if (ticket.uid !== user || ticket.drill !== summary.drill || ticket.durationMs !== summary.durationMs) return { status: 403, body: { error: 'ticket' } };
+  if (ticket.daily !== summary.daily) return { status: 403, body: { error: 'ticket' } };
+  if (ticket.daily !== undefined && deps.daily === null) return { status: 503, body: { error: 'unconfigured' } };
 
   switch (await timings.time('guard', () => deps.store.guard(user, ticket.id, summary.id))) {
     case 'too_fast':
@@ -236,7 +247,8 @@ export async function handleSubmitAs(
   let judged: { result: SubmitResult; detail: unknown };
   const planned = { landed: false, uploaded: false };
   try {
-    judged = await judge(deps, user, profile.banned, summary, ticket, logGz, userAgent?.slice(0, USER_AGENT_MAX), planned, timings);
+    const judgeOf = ticket.daily !== undefined ? judgeDaily : judge;
+    judged = await judgeOf(deps, user, profile.banned, summary, ticket, logGz, userAgent?.slice(0, USER_AGENT_MAX), planned, timings);
   } catch (e) {
     // This call's verified write landed naming a log, and its upload never ran: forget the path.
     if (planned.landed && !planned.uploaded) await deps.store.clearLog(user, summary.id).catch(() => {});

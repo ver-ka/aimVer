@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { bearer, serverDeps } from './env';
+import { DAILY_EPOCH } from '../daily/def';
+import { bearer, dailyDeps, serverDeps } from './env';
 
 const req = (authorization?: string) => new Request('http://localhost/api/tickets', { method: 'POST', headers: authorization === undefined ? {} : { authorization } });
 
@@ -76,5 +77,41 @@ describe('serverDeps', () => {
     expect(c.key).not.toBe(a.key);
     vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://other.supabase.co');
     expect((await serverDeps())!.store).not.toBe(c.store);
+  });
+});
+
+describe('dailyDeps', () => {
+  const NAME = ['AIMVER', 'DAILY', 'SECRET'].join('_');
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('null while the daily secret is unset, empty or shorter than 32 characters', async () => {
+    vi.stubEnv(NAME, undefined);
+    expect(await dailyDeps()).toBeNull();
+    vi.stubEnv(NAME, '');
+    expect(await dailyDeps()).toBeNull();
+    vi.stubEnv(NAME, 'x'.repeat(31));
+    expect(await dailyDeps()).toBeNull();
+  });
+
+  it('with 32 characters: an HMAC key and DAILY_EPOCH, made once per secret', async () => {
+    vi.stubEnv(NAME, 'x'.repeat(32));
+    const a = (await dailyDeps())!;
+    expect(a.key.algorithm.name).toBe('HMAC');
+    expect(a.epoch).toBe(DAILY_EPOCH);
+    expect((await dailyDeps())!.key).toBe(a.key);
+    vi.stubEnv(NAME, 'y'.repeat(32));
+    expect((await dailyDeps())!.key).not.toBe(a.key);
+  });
+
+  it('serverDeps carries it, or null without the daily secret', async () => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://example.supabase.co');
+    vi.stubEnv('SUPABASE_SECRET_KEY', 'sb_secret_0123456789abcdefghijklmnop');
+    vi.stubEnv(NAME, undefined);
+    expect((await serverDeps())!.daily).toBeNull();
+    vi.stubEnv(NAME, 'z'.repeat(40));
+    expect((await serverDeps())!.daily).toBe(await dailyDeps());
   });
 });

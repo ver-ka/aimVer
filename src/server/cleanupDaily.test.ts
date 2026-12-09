@@ -17,7 +17,7 @@ const fakeStore = () =>
   );
 
 function depsOver(store: FakeServerStore): ServerDeps {
-  return { store, key: {} as CryptoKey, now: () => NOW, seed: () => 1, uuid: () => crypto.randomUUID() };
+  return { store, key: {} as CryptoKey, daily: null, now: () => NOW, seed: () => 1, uuid: () => crypto.randomUUID() };
 }
 
 afterEach(() => {

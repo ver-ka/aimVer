@@ -306,6 +306,7 @@ if (env === null) {
     deps = {
       store,
       key: await ticketKey(secret),
+      daily: null,
       now: () => Date.now(),
       seed: () => crypto.getRandomValues(new Uint32Array(1))[0],
       uuid: () => crypto.randomUUID(),

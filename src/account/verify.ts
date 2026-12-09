@@ -202,6 +202,12 @@ export function verifyRun(summary: RunSummary, log: RunLog): Verified {
  *   daily (a twist the daily never plays, or one its drill does not take);
  * - rules, playlist, sens: as for a board run.
  * The verified summary keeps daily and twist.
+ *
+ * `d` is trusted, never checked against anything the player sent: the caller must build it on the
+ * server from the day the run's ticket signs (dailyFor(dailyDate(ticket.daily, epoch), epoch), with
+ * dailySeed of that date under the server's daily key), never from the summary or the log, and never
+ * from today's date (a run started before midnight is judged on its ticket's day). The caller also
+ * checks the log's seed, drill and length against the ticket's (src/server/daily.ts judgeDaily).
  */
 export function verifyDailyRun(summary: RunSummary, log: RunLog, d: DailyToday): Verified {
   const cfg = log.cfg;

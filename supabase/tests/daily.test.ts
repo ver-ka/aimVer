@@ -209,6 +209,29 @@ describe('daily', () => {
     expect(await s(`select * from public.daily_rank($1, $2)`, [5, crypto.randomUUID()])).toEqual([]);
   });
 
+  it('a daily row whose run is verified (a drill run of that id) is off the board and the best', async () => {
+    const [a, b] = [await player(), await player()];
+    await daily(a, 5, 900, { verified: true });
+    const aRun = await daily(a, 5, 300);
+    await daily(b, 5, 5000, { verified: true });
+    const s = (text: string, params: unknown[]) => as(SERVICE, text, params);
+    expect((await page(5)).map((r) => [r.user_id, r.run_id, r.score])).toEqual([[a, aRun, 300]]);
+    expect(await s(`select * from public.daily_top($1)`, [5])).toEqual([{ top: 300, total: 1 }]);
+    expect(await s(`select public.daily_best($1, $2) as v`, [a, 5])).toEqual([{ v: 300 }]);
+    expect(await s(`select public.daily_best($1, $2) as v`, [b, 5])).toEqual([{ v: null }]);
+    expect(await s(`select * from public.daily_rank($1, $2)`, [5, b])).toEqual([]);
+  });
+
+  it("the header's release of a held run returns the one row it changed, and none for a mistyped id", async () => {
+    const uid = await player();
+    const run = await daily(uid, 5, 700, { held: true });
+    const release = (runId: string) =>
+      db.sql(`update public.daily_runs set held = false where user_id = $1 and run_id = $2 returning user_id, run_id, day, score, held`, [uid, runId]);
+    expect(await release(crypto.randomUUID())).toEqual([]);
+    expect(await release(run)).toEqual([{ user_id: uid, run_id: run, day: 5, score: 700, held: false }]);
+    expect((await page(5)).map((r) => r.run_id)).toEqual([run]);
+  });
+
   it('deleting the run removes its daily row', async () => {
     const uid = await player();
     const run = await daily(uid, 5, 10);

@@ -1,7 +1,9 @@
 // The server's dependencies over the fake's state, so the fake backend answers with the server's own
-// cores (src/server). The session token is the user id; the ticket key is ticketKey('fake').
+// cores (src/server). The session token is the user id; the ticket key is ticketKey('fake'), and the
+// daily's key is dailyKey(FAKE_DAILY_SECRET), a test secret that is not the server's.
 
-import type { ServerDeps, ServerStore } from '../../server/store';
+import type { DailyRow, ServerDeps, ServerStore } from '../../server/store';
+import { dailyKey } from '../../daily/seed';
 import type { RunRow, SubmitResult } from '../backend';
 import type { Board } from '../boards';
 import { avatarOfPath, avatarPaths, storageAvatarPath, storageAvatarUrl } from '../avatarUpload';
@@ -10,7 +12,11 @@ import { ticketKey } from '../ticket';
 import { AVATAR_DAY_MAX, AVATAR_GAP_MS } from '../../server/avatar';
 import { BANNER_DAY_MAX, BANNER_GAP_MS } from '../../server/banner';
 import { MINTS_BOARD_HOUR_MAX, MINTS_DAY_MAX, SUBMITS_DAY_MAX, SUBMIT_GAP_MS, SUBMIT_LEASE_MS } from './limits';
-import { counted, FAKE_STORAGE_ORIGIN, identityOf, onBoard, ranked, type FakeRun, type FakeState } from './state';
+import { dailyBestFor, dailyRanked } from './daily';
+import { counted, FAKE_STORAGE_ORIGIN, FIXTURE_DAILY_EPOCH, identityOf, onBoard, ranked, type FakeRun, type FakeState } from './state';
+
+/** The fake's daily secret: for tests and the dev fake only, never the server's. */
+export const FAKE_DAILY_SECRET = 'aimver-fake-daily-secret-tests-only';
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
@@ -166,6 +172,7 @@ export class FakeServerStore implements ServerStore {
       submissions: others(s.submissions),
       reuses: others(s.reuses),
       mints: others(s.mints),
+      daily: others(s.daily ?? []),
     });
     return true;
   }
@@ -389,6 +396,36 @@ export class FakeServerStore implements ServerStore {
     const ids = new Set(userIds);
     this.write({ ...s, profiles: s.profiles.map((p) => (ids.has(p.id) ? { ...p, avatarUrl: null } : p)) });
   }
+
+  /** As daily_write: once per run; the run must be stored (the foreign key), else it throws as the database would. */
+  async writeDaily(userId: string, row: DailyRow): Promise<boolean> {
+    const s = this.read();
+    if (!s.runs.some((r) => r.userId === userId && r.summary.id === row.runId)) throw new Error('daily_write: 23503 the run is not stored');
+    const daily = s.daily ?? [];
+    if (daily.some((d) => d.userId === userId && d.runId === row.runId)) return false;
+    const { runId, day, at, score, accuracy, cm360, held } = row;
+    this.write({ ...s, daily: [...daily, { userId, runId, day, at, score, accuracy, cm360, held }] });
+    return true;
+  }
+
+  async dailyTop(day: number): Promise<{ top: number | null; total: number }> {
+    const all = dailyRanked(this.read(), day);
+    return { top: all[0]?.score ?? null, total: all.length };
+  }
+
+  async dailyBest(userId: string, day: number): Promise<number | null> {
+    return dailyBestFor(this.read(), userId, day);
+  }
+
+  async dailyHeld(userId: string, runId: string): Promise<boolean | null> {
+    return (this.read().daily ?? []).find((d) => d.userId === userId && d.runId === runId)?.held ?? null;
+  }
+
+  async dailyRankOf(userId: string, day: number): Promise<{ rank: number; total: number } | null> {
+    const all = dailyRanked(this.read(), day);
+    const own = all.find((r) => r.userId === userId);
+    return own ? { rank: own.rank, total: all.length } : null;
+  }
 }
 
 /** Bytes as base64. */
@@ -412,6 +449,7 @@ export async function fakeDeps(read: () => FakeState, write: (s: FakeState) => v
   return {
     store: new FakeServerStore(read, write),
     key: await ticketKey('fake'),
+    daily: { key: await dailyKey(FAKE_DAILY_SECRET), epoch: read().dailyEpoch ?? FIXTURE_DAILY_EPOCH },
     now: () => Date.now() + read().skewMs,
     seed: () => crypto.getRandomValues(new Uint32Array(1))[0],
     uuid: () => crypto.randomUUID(),

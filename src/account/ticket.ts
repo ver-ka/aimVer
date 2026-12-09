@@ -53,8 +53,10 @@ function fromBase64url(s: string): Uint8Array<ArrayBuffer> | null {
   }
 }
 
+/** Signs a ticket. A daily that is not a whole number of at least 1 throws: no ticket parseTicket would refuse is ever minted. */
 export async function signTicket(key: CryptoKey, t: Omit<Ticket, 'sig'>): Promise<Ticket> {
   const { id, uid, drill, durationMs, seed, iat, daily } = t;
+  if (daily !== undefined && (!Number.isSafeInteger(daily) || daily < 1)) throw new Error(`signTicket: a bad daily ${JSON.stringify(daily)}`);
   const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, utf8(ticketMessage(t))));
   return { id, uid, drill, durationMs, seed, iat, ...(daily !== undefined && { daily }), sig: base64url(sig) };
 }

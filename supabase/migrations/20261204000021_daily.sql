@@ -10,7 +10,9 @@
 --
 -- The rules (the fake, src/account/fake/daily.ts, keeps them; supabase/tests/daily.test.ts holds them):
 -- - The daily board of a day: one row per shown player (a profile, not banned), their best row of the
---   day that is not held and whose run is not hidden, by (score desc, at asc, run_id asc), ranked by
+--   day that is not held and whose run is neither hidden nor verified (a daily run is stored unverified;
+--   a row whose run is verified points at a drill run, which never counts here), by (score desc, at asc,
+--   run_id asc), ranked by
 --   row_number() in that order, with the board's size. The 12 columns of board_page, in order, with
 --   has_log always false (a daily run keeps no log).
 -- - The streak: the distinct days of the player's rows whose run is not hidden, held ones included (a
@@ -24,14 +26,19 @@
 -- revoked, no policies. The server (service role) writes through daily_write (once per run) and reads
 -- through daily_top, daily_best, daily_held and daily_rank. daily_window and daily_streak are internal.
 --
--- Releasing a held daily run (owner, SQL editor; there is no review UI and no stored log):
---   update public.daily_runs set held = false where user_id = '<user id>' and run_id = '<run id>';
--- Hiding a daily run is hiding its runs row (runs.hidden), as for any run.
+-- Releasing a held daily run (owner, SQL editor; there is no review UI and no stored log). It must
+-- return exactly one row; none means a mistyped id, and nothing changed:
+--   update public.daily_runs set held = false where user_id = '<user id>' and run_id = '<run id>'
+--     returning user_id, run_id, day, score, held;
+-- A released run whose runs row is hidden still stays off the board. Hiding a daily run is hiding its
+-- runs row (runs.hidden), as for any run.
 --
 -- An app deployed before this migration keeps working on it: it never reads daily_runs, and every
--- function here is a new name; nothing existing is replaced. The table's foreign key takes a short lock
--- on public.runs; a lock it cannot get in 5 s fails the migration (lock_timeout) rather than queue the
--- site's reads behind it; rerun it then.
+-- function here is a new name; nothing existing is replaced. The table's foreign key takes a short
+-- SHARE ROW EXCLUSIVE lock on public.runs, which reads never wait for but run writes (submissions,
+-- sync pushes) do; a lock it cannot get in 5 s fails the migration (lock_timeout) rather than hold the
+-- site's run writes queued behind it. The migration is one transaction, so a failure leaves nothing:
+-- rerun it then.
 
 set lock_timeout = '5s';
 
@@ -67,7 +74,7 @@ create function public.daily_window(p_day integer)
   from (
     select distinct on (d.user_id) d.user_id, d.run_id, d.score, d.accuracy, d.cm360, d.at
     from public.daily_runs d
-    join public.runs r on r.user_id = d.user_id and r.id = d.run_id and not r.hidden
+    join public.runs r on r.user_id = d.user_id and r.id = d.run_id and not r.hidden and not r.verified
     where d.day = p_day and not d.held
     order by d.user_id, d.score desc, d.at, d.run_id
   ) b
@@ -155,13 +162,14 @@ create function public.daily_top(p_day integer) returns table (top double precis
   select max(w.score), count(*) from public.daily_window(p_day) w
 $$;
 
--- A player's best score of a day over their rows that are not held and whose run is not hidden; null for none.
+-- A player's best score of a day over their rows that are not held and whose run is neither hidden nor
+-- verified (the board's rows); null for none.
 create function public.daily_best(p_user uuid, p_day integer) returns double precision
   language sql stable security definer set search_path = ''
   as $$
   select max(d.score)
   from public.daily_runs d
-  join public.runs r on r.user_id = d.user_id and r.id = d.run_id and not r.hidden
+  join public.runs r on r.user_id = d.user_id and r.id = d.run_id and not r.hidden and not r.verified
   where d.user_id = p_user and d.day = p_day and not d.held
 $$;
 

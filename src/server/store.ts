@@ -145,12 +145,47 @@ export interface ServerStore {
   hiddenAvatars(limit: number): Promise<string[]>;
   /** Clears the avatar_url of these players, whatever it holds. */
   clearAvatarUrls(userIds: readonly string[]): Promise<void>;
+  /**
+   * Stores a daily run's verdict (daily_write, 20261204000021_daily.sql); its run must be stored first.
+   * Once per run: true when the row is new, false when the run had one already (left alone).
+   */
+  writeDaily(userId: string, row: DailyRow): Promise<boolean>;
+  /** The #1 score of daily `day`'s board (null when it is empty) and how many players it counts (daily_top). */
+  dailyTop(day: number): Promise<{ top: number | null; total: number }>;
+  /** The player's best score of daily `day` over their rows that are not held and whose run counts (daily_best); null for none. */
+  dailyBest(userId: string, day: number): Promise<number | null>;
+  /** A daily run's stored held flag, or null when the run has no daily row (daily_held). */
+  dailyHeld(userId: string, runId: string): Promise<boolean | null>;
+  /** The player's rank on daily `day`'s board and the board's size, or null when they are not on it (daily_rank). */
+  dailyRankOf(userId: string, day: number): Promise<{ rank: number; total: number } | null>;
+}
+
+/**
+ * A daily run's verdict, as public.daily_runs holds it: its run, the daily's number (from the run's
+ * signed ticket), when it was played, its numbers and whether it is held.
+ */
+export interface DailyRow {
+  runId: string;
+  day: number;
+  at: string;
+  score: number;
+  accuracy: number;
+  cm360: number;
+  held: boolean;
+}
+
+/** What the daily needs on the server: the key of its seeds (dailyKey of the daily secret) and day 1's date. */
+export interface DailyDeps {
+  key: CryptoKey;
+  epoch: string;
 }
 
 export interface ServerDeps {
   store: ServerStore;
   /** The ticket key (ticketKey). */
   key: CryptoKey;
+  /** The daily's key and epoch; null while the daily secret is not set (no daily is served, minted or judged). */
+  daily: DailyDeps | null;
   now(): number;
   /** A uint32. */
   seed(): number;

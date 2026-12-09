@@ -105,3 +105,29 @@ describe('the shared daily modules never load the seed module', () => {
     expect(reaches(join(DAILY, 'seed.test.ts'), [SEED])).toEqual([join(DAILY, 'seed.test.ts'), SEED]);
   });
 });
+
+// The daily secret keys every day's seed, so it is held as the secret key is: its name appears only
+// under src/server/, only env.ts reads it, and nothing the browser loads reaches env.ts (above).
+describe('the daily secret stays on the server', () => {
+  const DAILY_NAME = ['AIMVER', 'DAILY', 'SECRET'].join('_');
+  const ENV = join(SERVER, 'env.ts');
+
+  it(`no file under src/ outside src/server/ names ${DAILY_NAME}`, () => {
+    const named = ALL.filter((f) => !isUnder(f, SERVER) && readFileSync(f, 'utf8').includes(DAILY_NAME)).map((f) => relative(ROOT, f));
+    expect(named).toEqual([]);
+  });
+
+  it('only env.ts reads it: no other file names it (tests build the name in parts), and env.ts reads it from process.env', () => {
+    const named = ALL.filter((f) => f !== ENV && readFileSync(f, 'utf8').includes(DAILY_NAME)).map((f) => relative(ROOT, f));
+    expect(named).toEqual([]);
+    expect(readFileSync(ENV, 'utf8')).toContain(`process.env.${DAILY_NAME}`);
+  });
+
+  it('src/daily/ and the fake reach no env.ts; GET /api/daily does (the check follows imports)', () => {
+    const starts = ALL.filter((f) => isUnder(f, join(SRC, 'daily')) || isUnder(f, join(SRC, 'account', 'fake')));
+    expect(starts.length).toBeGreaterThan(5);
+    const leaks = starts.map((f) => reaches(f, [ENV])).filter((c) => c !== null).map((c) => c!.map((f) => relative(ROOT, f)).join(' → '));
+    expect(leaks).toEqual([]);
+    expect(reaches(join(SRC, 'app', 'api', 'daily', 'route.ts'), [ENV])).not.toBeNull();
+  });
+});

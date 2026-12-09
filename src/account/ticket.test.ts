@@ -125,6 +125,14 @@ describe('tickets', () => {
     }
   });
 
+  it('signTicket refuses a bad daily: a ticket no server would verify is never minted', async () => {
+    const key = await ticketKey('secret');
+    for (const daily of [0, 1.5, -1, NaN, Infinity, 2 ** 53, '3', null]) {
+      await expect(signTicket(key, { ...UNSIGNED, daily } as Omit<Ticket, 'sig'>)).rejects.toThrow(/daily/);
+    }
+    expect((await signTicket(key, { ...UNSIGNED, daily: 1 })).daily).toBe(1);
+  });
+
   it('parseTicket refuses a bad daily', async () => {
     const t = { ...UNSIGNED, sig: 'vr96aB__HQOYGiX-1aSQUm0rPzZYkOkEEMx_r2BhbpI' };
     for (const daily of [0, 1.5, '3', -1, -0, NaN, Infinity, 2 ** 53, null, true, [3]]) {

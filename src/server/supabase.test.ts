@@ -560,4 +560,61 @@ describe('supabase server store', () => {
       await expect(store.hiddenAvatars(500), JSON.stringify(bad)).rejects.toThrow('hidden_avatar_owners');
     }
   });
+
+  it('writeDaily is daily_write with the row in snake case; its answer read as a boolean', async () => {
+    let body: unknown = true;
+    const { store, sent } = rig(() => ({ status: 200, body }));
+    const row = { runId: RUN, day: 35, at: '2026-12-05T12:00:15.000Z', score: 4200, accuracy: 0.9, cm360: 30, held: true };
+    expect(await store.writeDaily(ME, row)).toBe(true);
+    expect(sent[0].url.pathname).toBe('/rest/v1/rpc/daily_write');
+    expect(json(sent[0])).toEqual({ p_user: ME, p_row: { run_id: RUN, day: 35, at: '2026-12-05T12:00:15.000Z', score: 4200, accuracy: 0.9, cm360: 30, held: true } });
+    body = false;
+    expect(await store.writeDaily(ME, row)).toBe(false);
+    body = 'yes';
+    await expect(store.writeDaily(ME, row)).rejects.toThrow(/daily_write/);
+  });
+
+  it('dailyTop is daily_top: one row, an empty board null of 0; a malformed row throws', async () => {
+    let body: unknown = [{ top: 4200.5, total: 7 }];
+    const { store, sent } = rig(() => ({ status: 200, body }));
+    expect(await store.dailyTop(35)).toEqual({ top: 4200.5, total: 7 });
+    expect(sent[0].url.pathname).toBe('/rest/v1/rpc/daily_top');
+    expect(json(sent[0])).toEqual({ p_day: 35 });
+    body = [{ top: null, total: 0 }];
+    expect(await store.dailyTop(35)).toEqual({ top: null, total: 0 });
+    for (const bad of [[], [{ top: 1, total: '7' }], { top: 1, total: 7 }]) {
+      body = bad;
+      await expect(store.dailyTop(35)).rejects.toThrow(/daily_top/);
+    }
+  });
+
+  it('dailyBest is daily_best; dailyHeld is daily_held; dailyRankOf is daily_rank', async () => {
+    let body: unknown = 4200;
+    const { store, sent } = rig(() => ({ status: 200, body }));
+    expect(await store.dailyBest(ME, 35)).toBe(4200);
+    expect([sent[0].url.pathname, json(sent[0])]).toEqual(['/rest/v1/rpc/daily_best', { p_user: ME, p_day: 35 }]);
+    body = null;
+    expect(await store.dailyBest(ME, 35)).toBeNull();
+    body = true;
+    expect(await store.dailyHeld(ME, RUN)).toBe(true);
+    expect([sent[2].url.pathname, json(sent[2])]).toEqual(['/rest/v1/rpc/daily_held', { p_user: ME, p_run: RUN }]);
+    body = null;
+    expect(await store.dailyHeld(ME, RUN)).toBeNull();
+    body = 'x';
+    await expect(store.dailyHeld(ME, RUN)).rejects.toThrow(/daily_held/);
+    body = [{ rank: 3, total: 41 }];
+    expect(await store.dailyRankOf(ME, 35)).toEqual({ rank: 3, total: 41 });
+    expect([sent[5].url.pathname, json(sent[5])]).toEqual(['/rest/v1/rpc/daily_rank', { p_day: 35, p_user: ME }]);
+    body = [];
+    expect(await store.dailyRankOf(ME, 35)).toBeNull();
+  });
+
+  it('a daily rpc error throws', async () => {
+    const { store } = rig(() => ({ status: 404, body: pgError('PGRST202', 'Could not find the function public.daily_top') }));
+    await expect(store.dailyTop(35)).rejects.toThrow(/daily_top/);
+    await expect(store.dailyBest(ME, 35)).rejects.toThrow(/daily_best/);
+    await expect(store.dailyHeld(ME, RUN)).rejects.toThrow(/daily_held/);
+    await expect(store.dailyRankOf(ME, 35)).rejects.toThrow(/daily_rank/);
+    await expect(store.writeDaily(ME, { runId: RUN, day: 35, at: '2026-12-05T12:00:15.000Z', score: 1, accuracy: 1, cm360: 30, held: false })).rejects.toThrow(/daily_write/);
+  });
 });

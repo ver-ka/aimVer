@@ -6,6 +6,7 @@ import { BOARDS, isBoard, rankRuns, type Board, type RankableRun, type RankedRun
 import type { BannerFile } from '../bannerUpload';
 import { finishedSeasons, seasonWindow } from '../periods';
 import type { OwnProfile } from '../profile';
+import type { DailyRow } from '../../server/store';
 
 /** The user each provider signs in as, so signing in again with a provider returns to the same player. */
 export const PROVIDER_USERS: Readonly<Record<Provider, string>> = {
@@ -46,6 +47,15 @@ export type StoredProfile = Omit<OwnProfile, 'bannerUpload' | 'bannerHidden' | '
   /** When the account's allowance counts from (the database's quota_from, ISO); absent reads as createdAt. */
   quotaFrom?: string;
 };
+
+/** A daily run's verdict (public.daily_runs): the server's row for one of the player's runs. */
+export interface FakeDaily extends DailyRow { userId: string }
+
+/**
+ * The fake's day 1 when the state names none (FakeState.dailyEpoch): a fixed past date, so the fake
+ * has a daily whatever DAILY_EPOCH is (only the real server and GET /api/daily use that).
+ */
+export const FIXTURE_DAILY_EPOCH = '2026-11-01';
 
 /** A stored custom banner (the bucket's object, which only the server writes): its content type, its bytes as base64, and when it was written (the fake's clock, ms). */
 export interface FakeBanner { type: string; data: string; at: number }
@@ -108,6 +118,10 @@ export interface FakeState {
    * as the keys (identityOf), unhashed; absent is none.
    */
   bannedIdentities?: string[];
+  /** The daily verdicts (the database's daily_runs); absent is none. */
+  daily?: FakeDaily[];
+  /** Test knob: the fake's daily epoch (day 1); absent is FIXTURE_DAILY_EPOCH. */
+  dailyEpoch?: string;
 }
 
 export function emptyState(): FakeState {
