@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKe
 import { IconButton } from '../../components/Button';
 import { ShareIcon } from '../../components/icons';
 import { SocialGlyph } from '../../u/parts/icons';
-import { COPIED_MS, canSystemShare, copyText, shareLine, shareMessage, systemShare, xIntentUrl, type ShareRun } from './share';
+import { COPIED_MS, canSystemShare, copyText, shareLineOf, shareMessage, systemShare, xIntentUrl, type ShareRun } from './share';
 
 /** The menu's size, a little over (ui.css `.share-pop`), for choosing the side it opens to. */
 const MENU_H = 170;
@@ -17,10 +17,11 @@ type Copied = 'discord' | 'copy' | null;
  * and link), Copy link, and More (the system sheet) where the device has one. The copy items read
  * Copied for COPIED_MS, then the menu closes and the icon has focus again. Escape, a press outside, or
  * a second press on the icon closes it. While it is open its keys stay inside it (the play page's R and
- * Tab do not reach the page). `openKey` also opens it with S. The message is only in the X link's
- * target and in what is copied, never in the page's text. Styles: `.share-*` in ui.css.
+ * Tab do not reach the page). `openKey` also opens it with S. The message (`message`, else the run's
+ * shareMessage) is only in the X link's target and in what is copied, never in the page's text.
+ * Styles: `.share-*` in ui.css.
  */
-export function ShareMenu({ run, url, openKey = false }: { run: ShareRun; url: string; openKey?: boolean }): ReactElement {
+export function ShareMenu({ run, url, message: given, openKey = false }: { run: ShareRun; url: string; message?: string; openKey?: boolean }): ReactElement {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState<Copied>(null);
   const [placement, setPlacement] = useState('');
@@ -97,7 +98,7 @@ export function ShareMenu({ run, url, openKey = false }: { run: ShareRun; url: s
     return () => window.removeEventListener('keydown', onKey);
   }, [openKey, open, show]);
 
-  const message = shareMessage(run);
+  const message = given ?? shareMessage(run);
 
   const copy = (which: Exclude<Copied, null>, text: string) => {
     void copyText(text, navigator).then((outcome) => {
@@ -157,7 +158,7 @@ export function ShareMenu({ run, url, openKey = false }: { run: ShareRun; url: s
           >
             <SocialGlyph platform="x" />X
           </a>
-          <button type="button" className="share-item" role="menuitem" data-testid="share-discord" onClick={() => copy('discord', shareLine(run, url))}>
+          <button type="button" className="share-item" role="menuitem" data-testid="share-discord" onClick={() => copy('discord', shareLineOf(message, url))}>
             <SocialGlyph platform="discord" />
             {copied === 'discord' ? 'copied' : 'Discord'}
           </button>

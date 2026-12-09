@@ -567,6 +567,7 @@ describe('startDailyTicket', () => {
     const today = DAY + 1;
     backend = { ...backendOf('fake'), dailyTickets: async (count) => (dailyAsked++, { ok: true, data: Array.from({ length: count }, () => ({ ...dailyTicket(++minted, today), iat: Date.now() })) }) };
     const play = await fresh();
+    expect(play.dailyClosed(DAY)).toBe(false);
     // Today's pool already holds two.
     play.topUpDaily(today);
     await vi.advanceTimersByTimeAsync(0);
@@ -581,12 +582,16 @@ describe('startDailyTicket', () => {
     expect(settled).toBe(true);
     expect(dailyAsked).toBe(2);
     expect(play.dailyTicketFor(DAY, false)).toBeNull();
+    // The page reads it so: a new daily is up.
+    expect(play.dailyClosed(DAY)).toBe(true);
+    expect(play.dailyClosed(today)).toBe(false);
     // The server has shown the day is over: no wait, no mint.
     expect(play.startDailyTicket(DAY, false)).toBeNull();
     expect(play.startDailyTicket(DAY, false)).toBeNull();
     play.topUpDaily(DAY);
     const off = play.keepDailyTopped(DAY);
     turn(IN);
+    expect(play.dailyRankable()).toBe(true);
     await vi.advanceTimersByTimeAsync(0);
     off();
     expect(dailyAsked).toBe(2);

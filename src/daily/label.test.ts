@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { labelCaseOk } from '../app/copy';
 import { addDays, dailyFor } from './def';
-import { dailyLabel } from './label';
+import { dailyLabel, dailyNote } from './label';
 
 describe('dailyLabel', () => {
   it('names the number, drill, length and twist', () => {
@@ -19,5 +19,13 @@ describe('dailyLabel', () => {
       expect(labelCaseOk(label), label).toBe(true);
       expect(label).not.toMatch(/[.!?;]/);
     }
+  });
+});
+
+describe('dailyNote', () => {
+  it('is the label without its number: drill, length and twist', () => {
+    const d = { number: 12, date: '2026-12-12', drill: 'gridshot', durationMs: 30000, twist: 'shrinking' } as const;
+    expect(dailyNote(d)).toBe('gridshot · 30 s · shrinking targets');
+    expect(dailyLabel(d)).toBe(`daily #12 · ${dailyNote(d)}`);
   });
 });

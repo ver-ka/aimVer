@@ -8,6 +8,7 @@ import type { StartMode } from '../../store';
 import type { DebugReadout } from './debug';
 import type { View } from './engine';
 import { DASH } from '../components/dash';
+import { Button } from '../components/Button';
 import { FLASHLIGHT_EDGE } from './funbox';
 
 // Markup and styling shared by the single-drill and the playlist play pages.
@@ -142,13 +143,26 @@ export function StartOverlay(props: {
   player?: boolean;
   /** A line under the heading (a funbox run's length and twist); none by default. */
   note?: string;
+  /** A short line above the heading that something changed (`a new daily is up`); none by default. */
+  flag?: string;
+  /**
+   * In place of the prompt, when there is nothing to start (`no daily yet`, `failed`), with a retry
+   * button when `retry` is given. The overlay then never starts on a click.
+   */
+  status?: { text: string; retry?: () => void };
 }) {
-  const { ready } = props;
+  const { status } = props;
+  const ready = props.ready && status === undefined;
   const prompt = props.start === undefined ? 'click to start' : START_PROMPT[props.start];
   const [first, ...rest] = prompt.split(' ');
   return (
     <div data-testid="overlay" onClick={ready ? props.onStart : undefined} style={{ ...fill, ...panel, cursor: ready ? 'pointer' : 'default' }}>
       <div style={{ textAlign: 'center' }}>
+        {props.flag !== undefined && (
+          <p data-testid="overlay-flag" role="status" style={{ margin: '0 0 10px', color: 'var(--overlay-key)', fontSize: 13, fontWeight: 500 }}>
+            {props.flag}
+          </p>
+        )}
         <h1 style={title} data-player={props.player ? '' : undefined}>
           {props.heading}
         </h1>
@@ -157,15 +171,28 @@ export function StartOverlay(props: {
             {props.note}
           </p>
         )}
-        <p style={{ margin: 0, color: overlayDim }}>
-          {ready ? (
-            <>
-              <b style={{ color: 'var(--overlay-key)', fontWeight: 500 }}>{first}</b> {rest.join(' ')}
-            </>
-          ) : (
-            DASH
-          )}
-        </p>
+        {status === undefined ? (
+          <p style={{ margin: 0, color: overlayDim }}>
+            {ready ? (
+              <>
+                <b style={{ color: 'var(--overlay-key)', fontWeight: 500 }}>{first}</b> {rest.join(' ')}
+              </>
+            ) : (
+              DASH
+            )}
+          </p>
+        ) : (
+          <>
+            <p data-testid="overlay-status" style={{ margin: 0, color: 'var(--overlay-fg)' }}>
+              {status.text}
+            </p>
+            {status.retry && (
+              <div style={{ marginTop: 14 }}>
+                <Button onClick={status.retry}>retry</Button>
+              </div>
+            )}
+          </>
+        )}
         <Link href="/" onClick={(ev) => ev.stopPropagation()} style={homeLink}>
           home
         </Link>

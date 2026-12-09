@@ -9,6 +9,7 @@ import { CLICK_TO_START, firstShotWhenWaiting, firstStepHits, pastLockGuard, pla
 import { K, microEvs, scriptFor } from './scripts';
 import { PLAYERS, URL as FINDER_URL, cut, drive, savedFinder, scriptSession, seedBefore, withSettings } from './finder-script';
 import { DEFAULT_SETTINGS } from '../src/store';
+import { newDailyUp, playRankedDaily, playUnrankedDaily } from './daily';
 
 // The screens of the result, share and run pages for the clarity pass (contrast sweep and owner sheet).
 // Each `ready` opens its screen from wherever the sheet's loop left the page.
@@ -270,4 +271,23 @@ export async function readyCheck(page: Page): Promise<void> {
 export async function readyConvert(page: Page): Promise<void> {
   await page.goto('/convert?game=valorant&sens=0.4&dpi=800');
   await expect(page.getByTestId('convert-cm360-provisional')).toBeVisible();
+}
+
+/** The daily's overlay once a start held past midnight found its day over: `a new daily is up`. */
+export async function readyDailyNew(page: Page): Promise<void> {
+  await newDailyUp(page);
+}
+
+/** A ranked daily's result, verified (#1), its share menu open. */
+export async function readyDailyResult(page: Page): Promise<void> {
+  await playRankedDaily(page);
+  await expect(page.getByTestId('result-graph').locator('svg.rv-svg')).toBeVisible();
+  await page.getByTestId('result-share').click();
+  await expect(page.getByTestId('share-menu')).toBeVisible();
+}
+
+/** A signed-out daily's result: unranked by design, no board line, share offered. */
+export async function readyDailyUnranked(page: Page): Promise<void> {
+  await playUnrankedDaily(page);
+  await expect(page.getByTestId('result-graph').locator('svg.rv-svg')).toBeVisible();
 }

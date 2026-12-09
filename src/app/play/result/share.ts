@@ -31,8 +31,29 @@ export function shareMessage(run: ShareRun): string {
 }
 
 /** What the Discord item copies: the message, a colon, a space, the link. */
+export function shareLineOf(message: string, url: string): string {
+  return `${message}: ${url}`;
+}
+
+/** shareLineOf the run's own message. */
 export function shareLine(run: ShareRun, url: string): string {
-  return `${shareMessage(run)}: ${url}`;
+  return shareLineOf(shareMessage(run), url);
+}
+
+/** A daily score in its share line: points drills as whole points with thousands grouped (`8,450`); flicks and tracking as formatScore. */
+export function dailyScoreText(drill: DrillId, score: number): string {
+  return drill === 'flicks' || drill === 'tracking' ? formatScore(drill, score) : Math.round(score).toLocaleString('en-US');
+}
+
+/** `aimVer daily #12 · 8,450 · #3 of 41`; without a rank (or its total) `aimVer daily #12 · 8,450`. */
+export function dailyShareMessage(d: { number: number; drill: DrillId; score: number; rank: number | null; total: number | null }): string {
+  const head = `aimVer daily #${d.number} · ${dailyScoreText(d.drill, d.score)}`;
+  return d.rank !== null && d.total !== null ? `${head} · #${d.rank} of ${d.total}` : head;
+}
+
+/** The daily page of day `day`, absolute: what a daily's share links to. */
+export function dailyShareUrl(origin: string, day: number): string {
+  return `${origin}/daily?day=${day}`;
 }
 
 /** X's post web intent (docs.x.com/x-for-websites/post-button/guides/web-intent), text and link encoded. */

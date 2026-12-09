@@ -223,6 +223,16 @@ export function startDailyTicket(day: number, e2e: boolean): Ticket | null | Pro
   return readyWithin(() => dailyUp(day), TICKET_WAIT_MS);
 }
 
+/** Whether a daily run ranks once it has a ticket: signed in with a handle, or maybe (a cold load). Without, it plays unranked by design. */
+export function dailyRankable(): boolean {
+  return canRank();
+}
+
+/** Whether the server has shown daily `day` is over (a mint answered with none of its tickets): the page offers the new daily. */
+export function dailyClosed(day: number): boolean {
+  return closedDays.has(day);
+}
+
 /** In the background; asks for dailyPoolNeeds tickets of daily `day`. One request at a time; paused under `daily:<day>` after a refusal. */
 export function topUpDaily(day: number): void {
   void dailyUp(day).catch(() => undefined);

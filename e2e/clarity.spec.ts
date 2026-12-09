@@ -6,6 +6,8 @@ import {
   readyClaim,
   readyConvert,
   readyCustomList,
+  readyDailyNew,
+  readyDailyResult,
   readyDeleteArmed,
   readyEditor,
   readyFinderDashboard,
@@ -91,6 +93,9 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
     },
     selector: 'main.page',
   },
+  // the daily over the fake: the overlay once a new daily is up (a start held past midnight), and a ranked daily's result with its share menu open
+  { name: 'daily-play', path: '/', ready: readyDailyNew, selector: '[data-testid=overlay]' },
+  { name: 'daily-result', path: '/', ready: readyDailyResult, selector: '[data-testid=result]' },
   {
     name: 'start-first-shot',
     path: '/play/gridshot?e2e=1&seed=1',
