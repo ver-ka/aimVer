@@ -72,7 +72,7 @@ test('the crosshair preview follows the colour', async ({ page }) => {
 
 test('the crosshair\'s parts are groups: each toggle a head over a rule, its numbers indented under it in short fields, at 1440 and 390', async ({ page }) => {
   const groups = { inner: ['length', 'thickness', 'offset', 'opacity'], dot: ['size', 'opacity'], outline: ['thickness', 'opacity'] } as const;
-  /** A row's name: its text's left edge, and the middle of the name with its hint under it (what a control is centred on). */
+  /** A row's name: its text's left edge, and the middle of the name with its info mark (what a control is centred on). */
   const labelText = (field: import('@playwright/test').Locator) =>
     field.evaluate((e) => {
       const name = e.querySelector('.fname')!;
@@ -257,7 +257,7 @@ test('general: the start method persists across reload, with its hint and no len
   await expect(page.getByRole('tab')).toHaveText(['general', 'sens', 'crosshair', 'display', 'sound']);
   const panel = page.getByTestId('general-panel');
   await expect(panel).toContainText('start method');
-  await expect(panel.locator('[data-setting="start"] .hint')).toHaveText('how a run begins');
+  await expect(panel.locator('[data-setting="start"] .hint')).toHaveText('starts on your first shot, or after a 3 second countdown');
   await expect(page.getByTestId('start').getByRole('button')).toHaveText(['shoot to start', '3, 2, 1']);
   await expect(page.getByTestId('length')).toHaveCount(0);
   await expect(page.getByTestId('start-first-shot')).toHaveAttribute('aria-pressed', 'true');
@@ -525,14 +525,38 @@ test('at 1440 every settings tab sits in one centred column: the tabs and each p
 test('a setting\'s hint describes its control and stays out of its name', async ({ page }) => {
   await page.goto('/settings?tab=sens');
   await expect(page.getByTestId('game')).toHaveAccessibleName('game');
-  await expect(page.getByTestId('game')).toHaveAccessibleDescription('converts your sens to and from this game');
+  await expect(page.getByTestId('game')).toHaveAccessibleDescription('converts your sens and fov from this game');
   await expect(page.getByTestId('cm360')).toHaveAccessibleName('cm/360');
   await page.goto('/settings?tab=sound');
   await expect(page.getByTestId('volume')).toHaveAccessibleName('volume');
-  await expect(page.getByTestId('volume')).toHaveAccessibleDescription('how loud the game is');
+  await expect(page.getByTestId('volume')).toHaveAccessibleDescription('how loud every sound is');
   await page.goto('/settings?tab=crosshair');
   await expect(page.getByTestId('color')).toHaveAccessibleName('colour');
   await expect(page.getByTestId('inner-on')).toHaveAccessibleDescription('the four lines around the centre');
   await page.goto('/settings?tab=display');
-  await expect(page.getByRole('group', { name: 'hit effect', exact: true })).toHaveAccessibleDescription('a flash when you hit a target');
+  await expect(page.getByRole('group', { name: 'hit effect', exact: true })).toHaveAccessibleDescription('a hit target grows and fades out');
+});
+
+test('a setting\'s hint hides behind its info mark: shown on hover and on a tap, closed by a tap elsewhere, and a tap never toggles the row', async ({ page }) => {
+  await page.goto('/settings?tab=crosshair');
+  const mark = page.getByTestId('info-dot');
+  const hint = mark.locator('.hint');
+  await expect(hint).toBeHidden();
+  await mark.hover();
+  await expect(hint).toBeVisible();
+  await expect(hint).toHaveText('a dot at the centre');
+  await page.mouse.move(0, 0);
+  await expect(hint).toBeHidden();
+  // a click on the mark inside the checkbox's label opens the hint and leaves the box as it was
+  const box = page.getByTestId('dot-on');
+  const before = await box.isChecked();
+  await mark.click();
+  await page.mouse.move(0, 0);
+  await expect(hint).toBeVisible();
+  expect(await box.isChecked()).toBe(before);
+  await page.getByTestId('crosshair-panel').click({ position: { x: 4, y: 4 } });
+  await expect(hint).toBeHidden();
+  // out of the tab order: the keyboard goes past it, the control still described by it
+  await expect(mark).toHaveAttribute('tabindex', '-1');
+  await expect(box).toHaveAccessibleDescription('a dot at the centre');
 });

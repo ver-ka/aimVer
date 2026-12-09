@@ -190,7 +190,7 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
     path: '/settings?tab=general',
     ready: async (page) => {
       await page.getByTestId('general-panel').waitFor();
-      await page.getByTestId('general-panel').locator('[data-hint]').first().waitFor();
+      await page.getByTestId('general-panel').locator('[data-hint]').first().waitFor({ state: 'attached' });
     },
     selector: 'html',
   },
@@ -199,7 +199,7 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
     path: '/settings?tab=sens',
     ready: async (page) => {
       await page.getByTestId('sens-panel').waitFor();
-      await page.getByTestId('sens-panel').locator('[data-hint]').first().waitFor();
+      await page.getByTestId('sens-panel').locator('[data-hint]').first().waitFor({ state: 'attached' });
     },
     selector: 'html',
   },
@@ -208,7 +208,7 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
     path: '/settings?tab=crosshair',
     ready: async (page) => {
       await page.getByTestId('crosshair-panel').waitFor();
-      await page.getByTestId('crosshair-panel').locator('[data-hint]').first().waitFor();
+      await page.getByTestId('crosshair-panel').locator('[data-hint]').first().waitFor({ state: 'attached' });
     },
     selector: 'html',
   },
@@ -217,7 +217,7 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
     path: '/settings?tab=display',
     ready: async (page) => {
       await page.getByTestId('display-panel').waitFor();
-      await page.getByTestId('display-panel').locator('[data-hint]').first().waitFor();
+      await page.getByTestId('display-panel').locator('[data-hint]').first().waitFor({ state: 'attached' });
     },
     selector: 'html',
   },
@@ -226,7 +226,7 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
     path: '/settings?tab=sound',
     ready: async (page) => {
       await page.getByTestId('sound-panel').waitFor();
-      await page.getByTestId('sound-panel').locator('[data-hint]').first().waitFor();
+      await page.getByTestId('sound-panel').locator('[data-hint]').first().waitFor({ state: 'attached' });
     },
     selector: 'html',
   },

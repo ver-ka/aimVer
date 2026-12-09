@@ -152,9 +152,26 @@ html[data-session] .wk-slot:empty { height: 83px; margin: 0 0 16px; background: 
 .tabs { display: flex; gap: 4px; margin: 0 0 16px; background: var(--bg2); border-radius: 8px; padding: 6px; width: max-content; max-width: 100%; }
 .panel { background: var(--bg2); border-radius: 8px; padding: 16px; display: grid; gap: 12px; max-width: 560px; }
 .field { display: grid; grid-template-columns: 224px minmax(0, 1fr); align-items: center; gap: 12px; color: var(--dim); }
-/* a setting's name, with its one muted hint under it */
-.fname { display: grid; gap: 2px; color: var(--fg); }
-.fname .hint { color: var(--dim); font-size: 13px; line-height: 1.35; }
+/* a setting's name, with its info mark beside it */
+.fname { display: flex; align-items: center; gap: 7px; color: var(--fg); }
+/*
+ * a setting's info mark: a small circled i; its hint under it, centred on it and moved sideways to stay
+ * inside the settings card, its caret on the mark (Setting.tsx, placed by components/tips.ts: --tip-x,
+ * --tip-w, --tip-caret). No box while hidden, so it never widens the page. Shown on focus (a click or a
+ * tap) and, where a pointer hovers, on hover; one at a time. A wider invisible ring takes the tap.
+ */
+.st-info { position: relative; flex: none; display: inline-grid; place-items: center; width: 15px; height: 15px; box-sizing: border-box; border: 1px solid var(--edge); border-radius: 50%; color: var(--dim); font-size: 10px; font-weight: 700; line-height: 1; cursor: help; -webkit-tap-highlight-color: transparent; }
+.st-info::before { content: 'i'; }
+.st-info::after { content: ''; position: absolute; inset: -8px; }
+.st-info:focus { outline: none; color: var(--hi); border-color: var(--dim); }
+.st-info .hint { display: none; position: absolute; z-index: 20; top: calc(100% + 9px); left: var(--tip-x, 0); width: var(--tip-w, max-content); max-width: calc(100vw - 32px); box-sizing: border-box; padding: 6px 10px 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg3); color: var(--fg); font-size: 12px; font-weight: 400; line-height: 17px; text-align: left; white-space: normal; pointer-events: none; }
+.st-info .hint::before { content: ''; position: absolute; top: -5px; left: calc(var(--tip-caret, 7px) - 4px); width: 8px; height: 8px; box-sizing: border-box; border-top: 1px solid var(--line); border-left: 1px solid var(--line); background: var(--bg3); transform: rotate(45deg); }
+.st-info:focus .hint { display: block; }
+@media (hover: hover) {
+  .st-info:hover { color: var(--hi); border-color: var(--dim); }
+  .st-info:hover .hint { display: block; }
+  .panel:has(.st-info:hover) .st-info:not(:hover) .hint { display: none; }
+}
 .field input[type='text'], .field select { font: inherit; background: var(--bg3); color: var(--hi); border: 1px solid var(--edge); border-radius: 6px; padding: 5px 8px; width: 100%; min-width: 0; }
 .field input[type='color'] { width: 44px; height: 28px; padding: 0; border: 1px solid var(--edge); border-radius: 6px; background: var(--bg3); }
 .field input[type='color']::-webkit-color-swatch-wrapper { padding: 3px; }
@@ -240,10 +257,10 @@ html[data-session] .wk-slot:empty { height: 83px; margin: 0 0 16px; background: 
   /* the chip keeps its cm/360 alone */
   .nav .chip { padding: 2px 8px; font-size: 13px; }
   .chip-more { display: none; }
-  /* a setting's name and hint over its control */
+  /* a setting's name over its control */
   .field, .field.in { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .field.in { padding-left: 0; }
-  /* a checkbox or colour swatch sits at the end of its row, the name and hint on the left */
+  /* a checkbox or colour swatch sits at the end of its row, the name on the left */
   .field:has(> input[type='checkbox']), .panel.crosshair > .field:has(> input[type='color']), .field:has(> input[type='color']:only-of-type):not(.in) { grid-template-columns: minmax(0, 1fr) auto; gap: 12px; }
   .dcolours { grid-template-columns: max-content; }
   .page > .tabs button { padding: 5px 6px; font-size: 14px; }
