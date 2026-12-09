@@ -708,17 +708,33 @@ test.describe('boards', () => {
     await rows(page).nth(1).getByTestId('lb-badge').hover();
     await expect(rows(page).nth(1).locator('.lb-tip')).toBeVisible();
     await expect(tip).toBeHidden();
-    // and from the keyboard
-    await page.mouse.move(0, 0);
-    await rows(page).first().locator('.lb-handle').focus();
-    await page.keyboard.press('Tab');
+    // a click focuses it and keeps its tip up once the pointer leaves
+    await badge.click();
     await expect(badge).toBeFocused();
+    await page.mouse.move(0, 0);
     await expect(tip).toBeVisible();
     // a click elsewhere lets go of it
     await page.getByTestId('lb-pager').locator('.lb-page').click();
     await expect(badge).not.toBeFocused();
     await expect(tip).toBeHidden();
     await noSentences(page, 'boards');
+  });
+
+  test('row badges are not tab stops: Tab from the period switch reaches the first row link, then the next link', async ({ page }) => {
+    await useFake(page, fixtureState(FIXTURE_NOW));
+    await open(page, '/leaderboards/gridshot/30');
+    const first = rows(page).first();
+    await expect(first.getByTestId('lb-badge')).toBeVisible();
+    await expect(first.getByTestId('lb-badge')).toHaveAttribute('tabindex', '-1');
+    await boards(page).getByRole('group', { name: 'period', exact: true }).getByRole('link', { name: 'today', exact: true }).focus();
+    const inTable = () => page.evaluate(() => document.activeElement?.closest('[data-testid=lb-table]') !== null);
+    for (let i = 0; i < 40 && !(await inTable()); i++) await page.keyboard.press('Tab');
+    await expect(first.locator('.lb-handle')).toBeFocused();
+    // the next stop is a link (its score's run, or the next row's player), never the badge
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate(() => [document.activeElement?.tagName, document.activeElement?.closest('[data-testid=lb-badge]') === null])).toEqual(['A', true]);
+    // still named for screen readers (browse mode reads it in the row)
+    await expect(first.getByRole('img', { name: /badge$/ })).toHaveCount(1);
   });
 
   test('on a touch screen a tap shows a badge\'s tip, a tap on another moves it, a tap elsewhere hides it', async ({ browser }) => {
