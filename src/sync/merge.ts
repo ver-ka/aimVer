@@ -173,9 +173,11 @@ function hasNul(v: unknown, depth = 0): boolean {
  * Whether the database's checks on a run row pass (src/account/fake/limits.ts): a whole length of 1 to
  * RUN_MS_MAX, a played time (endedAtMs, else the length) from 0 to the length, finite numbers, and a
  * summary of at most RUN_BYTES_MAX, a time before year 10000, and no U+0000 in any string. One that
- * fails would refuse its whole batch: it stays local.
+ * fails would refuse its whole batch: it stays local. A room run (labelled `room`) always stays local.
  */
 export function pushable(r: RunSummary): boolean {
+  // A room run stays local: it never reaches the account, boards or bests.
+  if (r.room !== undefined) return false;
   const played = r.endedAtMs ?? r.durationMs;
   const numbers = [r.durationMs, r.seed, r.score, r.hits, r.shots, r.accuracy, r.dpi, r.cm360, played, r.rules ?? 0, r.total ?? 0];
   if (!numbers.every(finite)) return false;

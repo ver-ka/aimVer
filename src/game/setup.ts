@@ -101,7 +101,7 @@ export function summaryOf(
   id: string,
   at: string,
   params?: RunConfig['params'],
-  label?: { twist?: TwistId; daily?: number },
+  label?: { twist?: TwistId; daily?: number; room?: { id: string; round: number } },
 ): RunSummary {
   const mouse = activeMouse(s);
   const early = result.endedAtMs < result.durationMs ? { endedAtMs: result.endedAtMs } : {};
@@ -128,6 +128,7 @@ export function summaryOf(
     ...total,
     ...(label?.twist !== undefined && { twist: label.twist }),
     ...(label?.daily !== undefined && { daily: label.daily }),
+    ...(label?.room !== undefined && { room: label.room }),
   };
 }
 

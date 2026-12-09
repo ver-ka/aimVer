@@ -95,6 +95,17 @@ describe('weekStats', () => {
     expect(weekStats([run({ at: '2026-12-07T11:00:00.000Z', score: 5000, twist: 'mirrored' })], WEDNESDAY)).toMatchObject({ runs: 1, newBests: 0 });
   });
 
+  it('a room run is not counted as a new best', () => {
+    const room = { id: '3f2b8c1e-4d5a-4b6c-8d7e-9f0a1b2c3d4e', round: 1 };
+    const runs = [
+      run({ at: '2026-12-07T10:00:00.000Z', score: 900 }),
+      run({ at: '2026-12-07T11:00:00.000Z', score: 5000, room }),
+      run({ at: '2026-12-07T13:00:00.000Z', score: 950 }),
+    ];
+    expect(weekStats(runs, WEDNESDAY)).toMatchObject({ runs: 3, newBests: 2 });
+    expect(weekStats([run({ at: '2026-12-07T11:00:00.000Z', score: 5000, room })], WEDNESDAY)).toMatchObject({ runs: 1, newBests: 0 });
+  });
+
   it('playlist runs count in runs and time but never as new bests, nor against later runs', () => {
     const runs = [
       run({ at: '2026-12-07T10:00:00.000Z', score: 5000, playlistId: 'p1' }),

@@ -311,12 +311,13 @@ export interface RowText {
   pb: boolean;
   /** Played under older rules: shown dim, never a best. */
   old: boolean;
-  /** A funbox or daily run's label (runTag), else null. */
+  /** A room, funbox or daily run's label (runTag), else null. */
   tag: string | null;
 }
 
-/** A funbox or daily run's label: `daily #12 · tiny targets`, `tiny targets`, or null for a plain run. */
+/** A room, funbox or daily run's label: `room`, `daily #12 · tiny targets`, `tiny targets`, or null for a plain run. */
 export function runTag(r: RunSummary): string | null {
+  if (r.room !== undefined) return 'room';
   // A twist id this build does not know (stored by another version) is no tag.
   const twist = r.twist === undefined ? null : (TWIST_NAME[r.twist] ?? null);
   if (r.daily !== undefined) return twist === null ? `daily #${r.daily}` : `daily #${r.daily} · ${twist}`;

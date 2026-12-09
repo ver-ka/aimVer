@@ -28,6 +28,8 @@ export interface RunSummary {
   twist?: TwistId;
   /** A daily run's day number: such runs never count toward plain bests. */
   daily?: number;
+  /** A room run's room id and round number: such runs never count toward any best and are never synced. */
+  room?: { id: string; round: number };
   /** When the run ended, set only when that was before durationMs (clusters cleared before its cap). */
   endedAtMs?: number;
   /** Clusters only: the kill count the run was a race to. Summaries saved before it existed lack it. */
@@ -44,14 +46,14 @@ export function isCurrentRun(r: Pick<RunSummary, 'rules' | 'firstClusters'>): bo
   return r.rules === RULES_VERSION && r.firstClusters !== true;
 }
 
-/** A single-drill run with no twist and not a daily's: the only kind that counts toward local bests, the week and the graphs. */
-export function isPlainRun(r: Pick<RunSummary, 'playlistId' | 'twist' | 'daily'>): boolean {
-  return r.playlistId === undefined && r.twist === undefined && r.daily === undefined;
+/** A single-drill run with no twist, not a daily's and not a room's: the only kind that counts toward local bests, the week and the graphs. */
+export function isPlainRun(r: Pick<RunSummary, 'playlistId' | 'twist' | 'daily' | 'room'>): boolean {
+  return r.playlistId === undefined && r.twist === undefined && r.daily === undefined && r.room === undefined;
 }
 
-/** A funbox run: a twist, played outside the daily and any playlist. Its best is kept apart, under its twisted key (bestsOf). */
-export function isFunboxRun(r: Pick<RunSummary, 'playlistId' | 'twist' | 'daily'>): boolean {
-  return r.twist !== undefined && r.daily === undefined && r.playlistId === undefined;
+/** A funbox run: a twist, played outside the daily, any playlist and any room. Its best is kept apart, under its twisted key (bestsOf). */
+export function isFunboxRun(r: Pick<RunSummary, 'playlistId' | 'twist' | 'daily' | 'room'>): boolean {
+  return r.twist !== undefined && r.daily === undefined && r.playlistId === undefined && r.room === undefined;
 }
 
 /**

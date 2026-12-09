@@ -379,6 +379,11 @@ describe('runTag', () => {
     expect(runTag(r({}))).toBeNull();
     expect(runTag(r({ playlistId: 'p' }))).toBeNull();
   });
+  it('runTag of a room run is `room`', () => {
+    const room = { id: '3f2b8c1e-4d5a-4b6c-8d7e-9f0a1b2c3d4e', round: 1 };
+    expect(runTag(r({ room }))).toBe('room');
+    expect(runTag(r({ room, twist: 'tiny' }))).toBe('room');
+  });
   it('a stored twist id this build does not know: no tag, not `undefined`', () => {
     expect(runTag(r({ twist: 'gone' as TwistId }))).toBeNull();
     expect(runTag(r({ twist: '' as TwistId }))).toBeNull();

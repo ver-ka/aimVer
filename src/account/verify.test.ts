@@ -218,6 +218,10 @@ describe('ineligible', () => {
     expect(ineligible({ ...s, daily: 3, rules: 4, playlistId: 'p' }, cfg)).toBe('modifiers');
   });
 
+  it('a board run with a room label is ineligible:modifiers', () => {
+    expect(ineligible({ ...s, room: { id: '3f2b8c1e-4d5a-4b6c-8d7e-9f0a1b2c3d4e', round: 1 } }, cfg)).toBe('modifiers');
+  });
+
   it('a variant on a board run is ineligible:modifiers', () => {
     expect(ineligible(s, { ...cfg, variant: { sizeMul: 0.6 } })).toBe('modifiers');
     expect(ineligible(s, { ...cfg, variant: { mirror: true } })).toBe('modifiers');

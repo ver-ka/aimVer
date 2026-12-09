@@ -226,6 +226,13 @@ describe('runs', () => {
     expect(runsToSend([ok, marked, legacy])).toEqual([ok, summary(2)]);
   });
 
+  it('a room run never goes up', () => {
+    const plain = summary(1);
+    const room = { ...summary(2), room: { id: uuid(42), round: 1 } };
+    expect(pushable(room)).toBe(false);
+    expect(runsToSend([plain, room])).toEqual([plain]);
+  });
+
   it('a run the database would refuse stays local, and so does a doc too large', () => {
     const ok = summary(1);
     expect(pushable(ok)).toBe(true);

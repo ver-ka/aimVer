@@ -63,6 +63,18 @@ describe('parseRunSummary', () => {
     expect(out && Object.keys(out)).not.toContain('endedAtMs');
   });
 
+  it('room label', () => {
+    const room = { id: '3f2b8c1e-4d5a-4b6c-8d7e-9f0a1b2c3d4e', round: 2 };
+    expect(parseRunSummary({ ...s, room })).toEqual({ ...s, room });
+    expect(parseRunSummary({ ...s, room: { ...room, round: 0 } })).toBeNull();
+    expect(parseRunSummary({ ...s, room: { ...room, round: 1.5 } })).toBeNull();
+    expect(parseRunSummary({ ...s, room: { ...room, id: 'x' } })).toBeNull();
+    expect(parseRunSummary({ ...s, room: 'a' })).toBeNull();
+    const out = parseRunSummary({ ...s, room: null });
+    expect(out).toEqual(s);
+    expect(out && Object.keys(out)).not.toContain('room');
+  });
+
   it('twist and daily', () => {
     expect(parseRunSummary({ ...s, twist: 'tiny' })).toEqual({ ...s, twist: 'tiny' });
     expect(parseRunSummary({ ...s, twist: 'mirrored', daily: 12 })).toEqual({ ...s, twist: 'mirrored', daily: 12 });

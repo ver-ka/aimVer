@@ -27,8 +27,9 @@ export const HIDDEN_SETUP = { mouseId: '', mouseName: '', dpi: 0, gameId: null }
  * A run summary from untrusted input (a submission, a pulled row), or null. Every field is
  * type-checked: id a lowercase UUID, `at` exactly a toISOString time, drill a drill id, numbers
  * finite, mouseId, mouseName and playlistId at most 64 and gameId at most 32 characters (or null).
- * twist must be a twist id and daily a whole number of at least 1.
- * The optional playlistId, endedAtMs, total, twist and daily, and rules, are left out when absent or null and
+ * twist must be a twist id and daily a whole number of at least 1; room an object of a UUID id and a
+ * whole round of at least 1.
+ * The optional playlistId, endedAtMs, total, twist, daily and room, and rules, are left out when absent or null and
  * refused when of another type: summaries saved before RULES_VERSION existed lack rules, and the
  * stores read such a run as one of older rules (isCurrentRun is false, verifyRun refuses it).
  * Unknown keys and `firstClusters` (set only when read from the local store) are dropped.
@@ -36,7 +37,7 @@ export const HIDDEN_SETUP = { mouseId: '', mouseName: '', dpi: 0, gameId: null }
 export function parseRunSummary(v: unknown): RunSummary | null {
   if (typeof v !== 'object' || v === null || Array.isArray(v)) return null;
   const r = v as Record<string, unknown>;
-  const { id, at, drill, mouseId, mouseName, gameId, raw, rules, playlistId, endedAtMs, total, twist, daily } = r;
+  const { id, at, drill, mouseId, mouseName, gameId, raw, rules, playlistId, endedAtMs, total, twist, daily, room } = r;
   if (!str(id) || !UUID.test(id)) return null;
   if (!str(at) || !isoTime(at)) return null;
   if (!DRILL_IDS.includes(drill as DrillId)) return null;
@@ -51,6 +52,7 @@ export function parseRunSummary(v: unknown): RunSummary | null {
   if (!absent(total) && !num(total)) return null;
   if (!absent(twist) && !isTwistId(twist)) return null;
   if (!absent(daily) && !(typeof daily === 'number' && Number.isSafeInteger(daily) && daily >= 1)) return null;
+  if (!absent(room) && !roomLabel(room)) return null;
   const out = {
     id,
     at,
@@ -73,7 +75,17 @@ export function parseRunSummary(v: unknown): RunSummary | null {
     ...(absent(total) ? {} : { total: total as number }),
     ...(absent(twist) ? {} : { twist }),
     ...(absent(daily) ? {} : { daily: daily as number }),
+    ...(absent(room) ? {} : { room: { id: (room as RoomLabel).id, round: (room as RoomLabel).round } }),
   };
   // RunSummary types rules as always present; stored summaries from before it existed lack it.
   return out as RunSummary;
+}
+
+type RoomLabel = { id: string; round: number };
+
+/** A room label: a lowercase UUID id and a whole round of at least 1. */
+function roomLabel(v: unknown): v is RoomLabel {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return false;
+  const { id, round } = v as Record<string, unknown>;
+  return typeof id === 'string' && UUID.test(id) && typeof round === 'number' && Number.isSafeInteger(round) && round >= 1;
 }

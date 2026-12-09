@@ -40,7 +40,7 @@ export function nextWeekStart(now: number): number {
   return weekStartMs(now) + WEEK_MS;
 }
 
-/** A run that can set a best: a plain run (no playlist, twist or daily) under the current rules. */
+/** A run that can set a best: a plain run (no playlist, twist, daily or room) under the current rules. */
 const counts = (r: RunSummary): boolean => isPlainRun(r) && isCurrentRun(r);
 
 /**

@@ -503,6 +503,20 @@ describe('funbox and daily runs', () => {
     expect(bestsOf([summary(7, { score: 5, twist: 'mirrored', rules: RULES_VERSION - 1 })]).size).toBe(0);
   });
 
+  it('a room run is no best', () => {
+    const room = { id: '3f2b8c1e-4d5a-4b6c-8d7e-9f0a1b2c3d4e', round: 1 };
+    const roomRun = summary(10, { score: 5000, room });
+    const roomTwist = summary(11, { score: 6000, twist: 'tiny', room });
+    expect(isPlainRun(roomRun)).toBe(false);
+    expect(isFunboxRun(roomTwist)).toBe(false);
+    expect(bestOf([plain, roomRun, roomTwist], 'gridshot', 30000)).toBe(100);
+    const bests = bestsOf([plain, roomRun, roomTwist]);
+    expect(bests.get(bestKey('gridshot', 30000))).toBe(100);
+    expect(bests.has(bestKey('gridshot', 30000, 'tiny'))).toBe(false);
+    expect(bestOf([roomRun], 'gridshot', 30000)).toBeNull();
+    expect(bestsOf([roomRun, roomTwist]).size).toBe(0);
+  });
+
   it('dailyBestOf takes that day\'s runs only', () => {
     const other = summary(8, { score: 2000, twist: 'tiny', daily: 11 });
     const old = summary(9, { score: 3000, daily: 12, rules: RULES_VERSION - 1 });

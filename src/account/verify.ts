@@ -96,11 +96,11 @@ function sameRun(summary: RunSummary, cfg: RunConfig): Ineligible | null {
   return null;
 }
 
-/** A board's length, default params, and no modifier, variant, twist or daily. */
+/** A board's length, default params, and no modifier, variant, twist, daily or room. */
 function boardRun(summary: RunSummary, cfg: RunConfig): Ineligible | null {
   if (!isBoard(cfg)) return 'length';
   if (!defaultParams(cfg)) return 'params';
-  if (!noModifiers(cfg) || summary.twist !== undefined || summary.daily !== undefined) return 'modifiers';
+  if (!noModifiers(cfg) || summary.twist !== undefined || summary.daily !== undefined || summary.room !== undefined) return 'modifiers';
   return null;
 }
 

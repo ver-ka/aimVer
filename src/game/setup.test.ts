@@ -197,6 +197,11 @@ describe('summaryOf labels', () => {
     const d = summaryOf(result, 1, DEFAULT_SETTINGS, true, 't2', at, undefined, { twist: 'mirrored', daily: 12 });
     expect(d).toMatchObject({ twist: 'mirrored', daily: 12 });
   });
+  it('carries a room label', () => {
+    const room = { id: '3f2b8c1e-4d5a-4b6c-8d7e-9f0a1b2c3d4e', round: 2 };
+    expect(summaryOf(result, 1, DEFAULT_SETTINGS, true, 'r1', at, undefined, { room }).room).toEqual(room);
+    expect(summaryOf(result, 1, DEFAULT_SETTINGS, true, 'r2', at, undefined, { twist: 'tiny', room })).toMatchObject({ twist: 'tiny', room });
+  });
   it('with no label the summary keys are exactly today\'s (guard)', () => {
     const keys = ['id', 'at', 'drill', 'durationMs', 'seed', 'score', 'hits', 'shots', 'accuracy', 'mouseId', 'mouseName', 'dpi', 'cm360', 'gameId', 'raw', 'rules'];
     expect(Object.keys(summaryOf(result, 1, DEFAULT_SETTINGS, true, 't3', at))).toEqual(keys);
