@@ -27,8 +27,8 @@ import { CLUSTERS_CAP_MS } from '../../src/sim';
 import { openDb, type Db } from './harness';
 import { loadState } from './load';
 import { emptyState, type FakeState } from '../../src/account/fake/state';
-import { fakeRoomAct, fakeRoomCreate, fakeRoomJoin, fakeRoomStart, fakeRoomState, fakeRoomSubmit } from '../../src/account/fake/rooms';
-import { roomReadOf } from '../../src/account/supabase/map';
+import { fakeRoomAct, fakeRoomCreate, fakeRoomJoin, fakeRoomsPublic, fakeRoomStart, fakeRoomState, fakeRoomSubmit } from '../../src/account/fake/rooms';
+import { roomPeeksOf, roomReadOf } from '../../src/account/supabase/map';
 import type { RoomAction, RoomRead, RoomState } from '../../src/rooms/state';
 import type { RoomResultRow } from '../../src/server/store';
 
@@ -636,6 +636,20 @@ describe('rooms', () => {
       // the limit is held to 1..50
       expect(await db.as(ANON, (q) => q<{ v: unknown[] }>(`select public.rooms_public(0) as v`))).toEqual([{ v: [expect.anything()] }]);
       expect((await db.as(ANON, (q) => q<{ v: unknown[] }>(`select public.rooms_public(null) as v`)))[0].v).toHaveLength(2);
+    });
+
+    it('lists a public room only while a current member has been seen within HOST_AWAY_MS; the peek still counts everyone', async () => {
+      const gone = await room(1);
+      const here = await room(1);
+      const mixed = await room(2);
+      for (const r of [gone, here, mixed]) await call(r.members[0], 'room_public($1, $2)', [r.code, true]);
+      await unseen(gone.id, gone.members[0], 61_000);
+      await unseen(here.id, here.members[0], 59_000);
+      await unseen(mixed.id, mixed.members[0], 61_000);
+      expect((await listed()).sort()).toEqual([here.code, mixed.code].sort());
+      await unseen(mixed.id, mixed.members[1], 61_000);
+      expect(await listed()).toEqual([here.code]);
+      expect(await peek(mixed.code)).toMatchObject({ players: 2 });
     });
 
     it(`past ${ROOM_PEEKS_HOUR_MAX} peeks an hour, a real code and a made-up one both answer too_fast`, async () => {
@@ -1293,7 +1307,8 @@ describe('rooms', () => {
   describe('parity', () => {
     // One scripted sequence, applied to a FakeState by the fake's functions and, step by step, to the
     // database by the SQL functions over the fake's state before the step (loadState). After each step
-    // every viewer's room_state (mapped by roomReadOf) must equal the fake's fakeRoomState, `now` aside.
+    // every viewer's room_state (mapped by roomReadOf) must equal the fake's fakeRoomState, `now` aside,
+    // and the public list (rooms_public, mapped by roomPeeksOf) the fake's fakeRoomsPublic.
     // The database runs on the real clock, so the fake's state is loaded shifted to it (every time + d)
     // and the database's answer shifted back by d: every time it loaded must come back exactly. A time
     // a call writes is the database's now(): the actor's seen (and a join's joined time, a ready's ready
@@ -1340,6 +1355,8 @@ describe('rooms', () => {
       // for 67 s (HOST_AWAY_MS 60 s), hands host to A.
       { at: 75, label: 'overdue close', kind: 'read', by: A },
       { at: 76, label: 'seen C', kind: 'act', by: C, action: { kind: 'seen' } },
+      // Public from here: the room is on the public list (rooms_public is compared at every step).
+      { at: 77, label: 'public on', kind: 'act', by: A, action: { kind: 'public', on: true } },
       // Round 2 (next round, no ready step): A, B, C present; go at 83 s, deadline 133 s.
       { at: 78, label: 'next round', kind: 'start', by: A, seed: SEED_2 },
       { at: 90, label: 'kick C mid-round', kind: 'act', by: A, action: { kind: 'kick', userId: C } },
@@ -1496,7 +1513,7 @@ describe('rooms', () => {
 
     it('the fake and SQL agree on rooms', async () => {
       const fake = initial();
-      const seen = { void: false, dnf: false, sharedPlace: false, handover: false, kickedOutside: false, steps: 0 };
+      const seen = { void: false, dnf: false, sharedPlace: false, handover: false, kickedOutside: false, listed: false, steps: 0 };
       let dbRoomId: string | null = null;
       for (const st of STEPS) {
         const now = T0 + st.at * S;
@@ -1514,11 +1531,15 @@ describe('rooms', () => {
           written.set(`${v}:seenAt`, Date.now() - now);
           sqlReads.push({ v: await sqlRead(v), written: new Map(written) });
         }
+        const sqlListed = roomPeeksOf((await db.as(ANON, (q) => q<{ v: unknown }>(`select public.rooms_public(50) as v`)))[0].v);
 
         // The fake: the step, then the same reads in the same order on a copy.
         const fakeAnswer = fakeStep(fake, st, now);
         const copy = structuredClone(fake);
         const fakeReads = VIEWERS.map((v) => fakeRoomState(copy, v, CODE, now, () => {}));
+        const fakeListed = fakeRoomsPublic(copy, now, 50);
+        expect([st.label, 'rooms_public', sqlListed]).toEqual([st.label, 'rooms_public', fakeListed]);
+        if (fakeListed.length > 0) seen.listed = true;
 
         if (st.kind === 'create') {
           dbRoomId = (sqlAnswer as { id: string }).id;
@@ -1556,7 +1577,7 @@ describe('rooms', () => {
         }
         seen.steps++;
       }
-      expect(seen).toEqual({ void: true, dnf: true, sharedPlace: true, handover: true, kickedOutside: true, steps: STEPS.length });
+      expect(seen).toEqual({ void: true, dnf: true, sharedPlace: true, handover: true, kickedOutside: true, listed: true, steps: STEPS.length });
       // The end: the next match's lobby, read alike.
       const end = fakeRoomState(structuredClone(fake), A, CODE, T0 + 108 * S, () => {}) as RoomRead;
       expect(end).toMatchObject({ kind: 'in', state: { match: 2, phase: 'lobby', round: null, results: [], host: A } });

@@ -546,11 +546,21 @@ export function fakeRoomPeek(s: FakeState, userId: string | null, code: string, 
   return peekAs(s, userId, code, now);
 }
 
-/** rooms_public: the peeks of open, public, unlocked rooms with fewer than ROOM_MAX current members, newest first; `limit` held to 1..50. */
-export function fakeRoomsPublic(s: FakeState, _now: number, limit: number): RoomPeek[] {
+/**
+ * rooms_public: the peeks of open, public, unlocked rooms with fewer than ROOM_MAX current members and
+ * a current member seen within HOST_AWAY_MS, newest first; `limit` held to 1..50.
+ */
+export function fakeRoomsPublic(s: FakeState, now: number, limit: number): RoomPeek[] {
   const n = Math.max(1, Math.min(Number.isFinite(limit) ? Math.trunc(limit) : 50, 50));
   return rooms(s)
-    .filter((r) => r.closedAt === null && r.public && !r.locked && r.members.filter(current).length < ROOM_MAX)
+    .filter(
+      (r) =>
+        r.closedAt === null &&
+        r.public &&
+        !r.locked &&
+        r.members.filter(current).length < ROOM_MAX &&
+        r.members.some((m) => current(m) && m.seenAt >= now - HOST_AWAY_MS),
+    )
     .sort((a, b) => b.createdAt - a.createdAt || byId(a.id, b.id))
     .slice(0, n)
     .map(peekOf);

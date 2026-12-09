@@ -1082,8 +1082,10 @@ export class FakeBackend implements Backend {
    * The server's handleRoomSubmit, as POST /api/rooms/<code>/submit (meta through JSON, an empty log
    * for a forfeit). While roomSubmitsHeld is set the submission waits, and is judged by the clock once
    * it is cleared. A player named in roomForge has this run's score raised by 100 (once) before it goes.
+   * `keepalive` changes nothing here.
    */
-  async roomSubmit(code: string, round: number, run: RoomRun): Promise<Res<{ status: RoomStatus }, RoomSubmitError>> {
+  async roomSubmit(code: string, round: number, run: RoomRun, opts?: { keepalive?: boolean }): Promise<Res<{ status: RoomStatus }, RoomSubmitError>> {
+    void opts; // the fake's call cannot be cut off by the page going: a keepalive forfeit is a forfeit
     while (load(this.store).roomSubmitsHeld === true) await new Promise((r) => setTimeout(r, HELD_POLL_MS));
     // The core replays outside the lock (servedEach): its reads and its write lock alone.
     return servedEach(this.store, async (deps, session) => {

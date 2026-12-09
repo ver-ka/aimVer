@@ -83,7 +83,9 @@ function rig() {
     removeChannel: vi.fn(async (ch: ReturnType<typeof stubChannel>) => {
       order.push('removeChannel');
       ch.state = 'leaving';
+      // The server's acknowledgement of the leave takes a round trip (a task, not a microtask); held, it waits for release().
       if (control.hold) await new Promise<void>((r) => pending.push(r));
+      else await new Promise((r) => setTimeout(r, 1));
       ch.state = 'closed';
       list.splice(list.indexOf(ch), 1);
       ch.fire('CLOSED');
@@ -103,10 +105,22 @@ function rig() {
     status: (up) => seen.push(['status', up]),
   };
   const bus = new SupabaseRoomBus(db as unknown as SupabaseClient);
-  return { bus, db, channels, seen, h, order, control, release };
+  /** Another bus on the same client, with its own handlers (as the app takes a fresh bus each subscribe). */
+  const another = () => {
+    const heard: unknown[][] = [];
+    const hh: RoomBusHandlers = {
+      nudge: () => heard.push(['nudge']),
+      live: (p) => heard.push(['live', p]),
+      react: (p) => heard.push(['react', p]),
+      presence: (uids) => heard.push(['presence', uids]),
+      status: (up) => heard.push(['status', up]),
+    };
+    return { bus: new SupabaseRoomBus(db as unknown as SupabaseClient), heard, h: hh };
+  };
+  return { bus, db, channels, seen, h, order, control, release, another, list };
 }
 
-const settle = () => new Promise((r) => setTimeout(r, 0));
+const settle = () => new Promise((r) => setTimeout(r, 5));
 
 describe('SupabaseRoomBus', () => {
   it('sets the Realtime token, then joins room:<id> privately, presence keyed by uid, never hearing itself', async () => {
@@ -304,27 +318,105 @@ describe('SupabaseRoomBus', () => {
     expect(seen).toEqual([['status', false]]);
   });
 
-  it('a member kicked while joined whose channel drops is refused on rejoin: down and stopped, not retried', async () => {
+  it('after it has been up, a server-replied error (an expired token, a rate limit) is down, not a stop: the library\'s rejoin brings it up again', async () => {
     const { bus, db, channels, seen, h } = rig();
     bus.subscribe(ROOM, ME, h);
     await settle();
     const ch = channels[0];
     ch.fire('SUBSCRIBED');
-    // A socket error (a close event's numeric code): down, left to rejoin.
-    ch.fire('CHANNEL_ERROR', new Error('socket closed: 1006', { cause: { code: 1006, reason: '' } }));
+    ch.fire('CHANNEL_ERROR', new Error('token has expired', { cause: { reason: 'InvalidJWTToken: Token has expired' } }));
+    ch.fire('TIMED_OUT');
+    await settle();
     expect(db.removeChannel).not.toHaveBeenCalled();
     ch.fire('SUBSCRIBED');
-    // The rejoin refused by the server's reply (its { reason }): stopped.
-    ch.fire('CHANNEL_ERROR', new Error('Unauthorized', { cause: { reason: 'Unauthorized: You do not have permissions to read from this Channel topic' } }));
+    ch.emit('broadcast', 'nudge');
+    expect(seen).toEqual([['status', true], ['status', false], ['status', true], ['nudge']]);
+  });
+
+  it('two buses on one client: A up, A.close(), B subscribes at once and comes up on a new channel', async () => {
+    const r = rig();
+    r.bus.subscribe(ROOM, ME, r.h);
     await settle();
-    expect(db.removeChannel).toHaveBeenCalledWith(ch);
-    ch.fire('SUBSCRIBED');
-    expect(seen).toEqual([
-      ['status', true],
-      ['status', false],
-      ['status', true],
-      ['status', false],
-    ]);
+    r.channels[0].fire('SUBSCRIBED');
+    r.bus.close();
+    const b = r.another();
+    b.bus.subscribe(ROOM, ME, b.h);
+    await settle();
+    await settle();
+    expect(r.channels).toHaveLength(2);
+    expect(r.channels[1].subscribe).toHaveBeenCalledTimes(1);
+    r.channels[1].fire('SUBSCRIBED');
+    r.channels[1].emit('broadcast', 'nudge');
+    expect(b.heard).toEqual([['status', true], ['nudge']]);
+    expect(r.seen).toEqual([['status', true]]);
+  });
+
+  it('the same with A\'s removal held (a dead socket): B waits for it, then comes up', async () => {
+    const r = rig();
+    r.bus.subscribe(ROOM, ME, r.h);
+    await settle();
+    r.channels[0].fire('SUBSCRIBED');
+    r.control.hold = true;
+    r.bus.close();
+    const b = r.another();
+    b.bus.subscribe(ROOM, ME, b.h);
+    await settle();
+    await settle();
+    expect(r.db.channel).toHaveBeenCalledTimes(1);
+    expect(r.channels[0].subscribe).toHaveBeenCalledTimes(1);
+    r.release();
+    await settle();
+    await settle();
+    expect(r.channels).toHaveLength(2);
+    r.channels[1].fire('SUBSCRIBED');
+    expect(b.heard).toEqual([['status', true]]);
+  });
+
+  it('a remount three times in a row (close, a fresh bus, subscribe): the last comes up on its own channel', async () => {
+    const r = rig();
+    let cur = { bus: r.bus, heard: r.seen, h: r.h };
+    cur.bus.subscribe(ROOM, ME, cur.h);
+    await settle();
+    r.channels[0].fire('SUBSCRIBED');
+    for (let i = 0; i < 3; i++) {
+      cur.bus.close();
+      cur = r.another();
+      cur.bus.subscribe(ROOM, ME, cur.h);
+    }
+    for (let i = 0; i < 6; i++) await settle();
+    const last = r.channels[r.channels.length - 1];
+    expect(r.list).toEqual([last]);
+    expect(last.subscribe).toHaveBeenCalledTimes(1);
+    last.fire('SUBSCRIBED');
+    expect(cur.heard).toEqual([['status', true]]);
+    // Every earlier channel was removed; none of the intermediate buses reported anything.
+    expect(r.db.removeChannel.mock.calls.map((c) => c[0])).not.toContain(last);
+  });
+
+  it('B never binds to, subscribes on or removes A\'s live channel: it gives up with status(false)', async () => {
+    vi.useFakeTimers();
+    try {
+      const r = rig();
+      r.bus.subscribe(ROOM, ME, r.h);
+      await vi.advanceTimersByTimeAsync(0);
+      const a = r.channels[0];
+      a.fire('SUBSCRIBED');
+      const bindings = a.bindings.length;
+      const b = r.another();
+      b.bus.subscribe(ROOM, ME, b.h);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(b.heard).toEqual([['status', false]]);
+      expect(a.bindings).toHaveLength(bindings);
+      expect(a.subscribe).toHaveBeenCalledTimes(1);
+      expect(r.db.removeChannel).not.toHaveBeenCalled();
+      b.bus.close();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(r.db.removeChannel).not.toHaveBeenCalled();
+      a.emit('broadcast', 'nudge');
+      expect(r.seen).toEqual([['status', true], ['nudge']]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('a token that cannot be set still joins: the join itself is refused or not', async () => {

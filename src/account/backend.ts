@@ -309,8 +309,13 @@ export interface Backend {
   roomSettings(code: string, settings: RoomSettingsInput): Promise<Res<null, RoomSettingsError>>;
   /** POST /api/rooms/<code>/start `{ force }`: the round's number and go time (epoch ms); `not_found` for no open room or a caller who is not in it. */
   roomStart(code: string, force: boolean): Promise<Res<{ round: number; goAt: number }, RoomStartError>>;
-  /** POST /api/rooms/<code>/submit; see roomSubmitResOf. A forfeit is stored as dnf. */
-  roomSubmit(code: string, round: number, run: RoomRun): Promise<Res<{ status: RoomStatus }, RoomSubmitError>>;
+  /**
+   * POST /api/rooms/<code>/submit; see roomSubmitResOf. A forfeit is stored as dnf. `keepalive`, for the
+   * forfeit a page sends as it goes mid-round, is honoured for a forfeit only (ignored for a run): the
+   * request is issued synchronously inside the call with keepalive, with the latest token the backend
+   * holds (none held: nothing is sent, and the answer is as signed out).
+   */
+  roomSubmit(code: string, round: number, run: RoomRun, opts?: { keepalive?: boolean }): Promise<Res<{ status: RoomStatus }, RoomSubmitError>>;
   /**
    * room_state: the room for a member (marked seen); for a signed-in stranger it is a peek (`none` or
    * `outside`) under the peek limit (`too_fast`), so do not poll it for one (roomStatePolls); a kicked

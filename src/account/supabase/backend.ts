@@ -151,7 +151,21 @@ export class SupabaseBackend implements Backend {
     private readonly encodeAvatarFile: EncodeAvatar = encodeAvatar,
     /** The project's URL and publishable key, for a member call posted with keepalive (roomAct); null where there is none. */
     private readonly rest: { url: string; key: string } | null = null,
-  ) {}
+  ) {
+    // The latest access token, for a request that must go out synchronously (a keepalive forfeit as
+    // the page goes): kept from the auth state (a sign in, a refresh, a sign out) and from each read
+    // of the session.
+    try {
+      this.db.auth.onAuthStateChange((_event, session) => {
+        this.token = session?.access_token ?? null;
+      });
+    } catch {
+      // No auth client to listen to (a server-side reader): no token, and no keepalive forfeit.
+    }
+  }
+
+  /** The latest access token known; null when none (signed out, or not yet read). */
+  private token: string | null = null;
 
   /** The project's storage origin (its URL's), which a custom avatar's URL must be under; null when it does not read. */
   private get origin(): string | null {
@@ -169,6 +183,7 @@ export class SupabaseBackend implements Backend {
   private async current(): Promise<{ session: Session | null; offline: boolean }> {
     try {
       const { data, error } = await this.db.auth.getSession();
+      if (data.session !== null || error === null) this.token = data.session?.access_token ?? null;
       return { session: data.session, offline: data.session === null && error !== null && isAuthRetryableFetchError(error) };
     } catch {
       return { session: null, offline: false };
@@ -767,11 +782,35 @@ export class SupabaseBackend implements Backend {
   }
 
   /** POST /api/rooms/<code>/submit as multipart: `meta` `{ round, summary }` or `{ round, forfeit: true }`, `log` the gzip (empty for a forfeit). */
-  roomSubmit(code: string, round: number, run: RoomRun): Promise<Res<{ status: RoomStatus }, RoomSubmitError>> {
+  roomSubmit(code: string, round: number, run: RoomRun, opts?: { keepalive?: boolean }): Promise<Res<{ status: RoomStatus }, RoomSubmitError>> {
+    if (opts?.keepalive === true && run === 'forfeit') return this.forfeitNow(code, round);
     const form = new FormData();
     form.set('meta', JSON.stringify(run === 'forfeit' ? { round, forfeit: true } : { round, summary: run.summary }));
     form.set('log', new Blob(run === 'forfeit' ? [] : [new Uint8Array(run.logGz)], { type: 'application/gzip' }));
     return this.roomRoute(roomPath(code, 'submit'), { body: form }, roomSubmitResOf);
+  }
+
+  /**
+   * The forfeit a page sends as it goes: the POST is issued synchronously inside this call (nothing is
+   * awaited before it; a page being unloaded runs no later continuation), with keepalive and the
+   * latest token known. No token: nothing is sent, and the answer is as signed out (`failed`).
+   */
+  private forfeitNow(code: string, round: number): Promise<Res<{ status: RoomStatus }, RoomSubmitError>> {
+    try {
+      if (!online()) return Promise.resolve(OFFLINE);
+      const token = this.token;
+      if (token === null) return Promise.resolve(FAILED);
+      const form = new FormData();
+      form.set('meta', JSON.stringify({ round, forfeit: true }));
+      form.set('log', new Blob([], { type: 'application/gzip' }));
+      const sent = this.api(roomPath(code, 'submit'), { method: 'POST', keepalive: true, headers: { authorization: `Bearer ${token}` }, body: form });
+      return sent.then(
+        async (res) => roomSubmitResOf(res.status, await res.json().catch(() => null)),
+        (e: unknown) => failure(e, []),
+      );
+    } catch (e) {
+      return Promise.resolve(failure(e, []));
+    }
   }
 
   /**

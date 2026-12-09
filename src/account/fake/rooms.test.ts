@@ -537,6 +537,20 @@ describe('peek and the public list', () => {
     expect(fakeRoomsPublic(s, t, 500)).toHaveLength(2);
   });
 
+  it('lists a public room only while a current member has been seen within HOST_AWAY_MS; the peek still counts everyone', () => {
+    const gone = room(1);
+    const here = room(1);
+    const mixed = room(2);
+    for (const r of [gone, here, mixed]) act(r.members[0], r.code, { kind: 'public', on: true });
+    unseen(gone.id, gone.members[0], 61_000);
+    unseen(here.id, here.members[0], 59_000);
+    unseen(mixed.id, mixed.members[0], 61_000);
+    expect(listed().sort()).toEqual([here.code, mixed.code].sort());
+    unseen(mixed.id, mixed.members[1], 61_000);
+    expect(listed()).toEqual([here.code]);
+    expect(peek(mixed.code)).toMatchObject({ players: 2 });
+  });
+
   it(`past ${ROOM_PEEKS_HOUR_MAX} peeks an hour, a real code and a made-up one both answer too_fast`, () => {
     const { code } = room(1);
     const u = player();

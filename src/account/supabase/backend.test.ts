@@ -9,7 +9,7 @@ import type { RunSummary } from '../../store';
 import type { Ticket } from '../backend';
 import { dailyFor } from '../../daily/def';
 import { AUTH_STORAGE_KEY, SupabaseBackend, storedUser, type Api } from './backend';
-import { reaching } from './map';
+import { reaching, timed } from './map';
 import { BANNER_BYTES_MAX } from '../bannerUpload';
 import { pngOf, webpOf } from '../testing';
 import { resolveRoomSettings, type RoomSettingsInput, type StoredRoomSettings } from '../../rooms/settings';
@@ -1030,6 +1030,63 @@ describe('supabase backend: rooms', () => {
     expect(await b.roomAct('AB2C', { kind: 'seen' })).toEqual({ ok: false, error: 'failed' });
     answer = null;
     expect(await b.roomAct('AB2C', { kind: 'seen' })).toEqual({ ok: false, error: 'failed' });
+  });
+
+  it('a keepalive forfeit is sent synchronously inside the call: keepalive, the bearer token, { round, forfeit: true }', async () => {
+    const posted: { url: string; init: RequestInit }[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init: RequestInit) => {
+        posted.push({ url, init });
+        return Response.json({ status: 'dnf' });
+      }),
+    );
+    try {
+      // The browser's api: the same reaching(timed(fetch)) supabaseBackend gives.
+      const { b, db } = rig(() => ({ status: 500 }), { api: reaching(timed((path, init) => fetch(path, init))) });
+      await b.session(); // the token is known once the session has been read (or the auth state reported)
+      const p = b.roomSubmit('AB2C', 3, 'forfeit', { keepalive: true });
+      // Before anything is awaited: the request is out.
+      expect(posted).toHaveLength(1);
+      expect(posted[0].url).toBe('/api/rooms/AB2C/submit');
+      expect(posted[0].init.method).toBe('POST');
+      expect(posted[0].init.keepalive).toBe(true);
+      expect((posted[0].init.headers as Record<string, string>).authorization).toBe(`Bearer ${TOKEN}`);
+      const form = posted[0].init.body as FormData;
+      expect(JSON.parse(form.get('meta') as string)).toEqual({ round: 3, forfeit: true });
+      expect((form.get('log') as Blob).size).toBe(0);
+      expect(await p).toEqual({ ok: true, data: { status: 'dnf' } });
+      // A token refresh reported by the auth client is the token the next one carries.
+      const auth = db.auth as unknown as { _notifyAllSubscribers(e: string, s: unknown, broadcast?: boolean): Promise<void> };
+      await auth._notifyAllSubscribers('TOKEN_REFRESHED', { access_token: 'access-token-2', user: { id: ME } }, false);
+      void b.roomSubmit('AB2C', 4, 'forfeit', { keepalive: true });
+      expect((posted[1].init.headers as Record<string, string>).authorization).toBe('Bearer access-token-2');
+      // Signed out: nothing more is sent.
+      await auth._notifyAllSubscribers('SIGNED_OUT', null, false);
+      expect(await b.roomSubmit('AB2C', 4, 'forfeit', { keepalive: true })).toEqual({ ok: false, error: 'failed' });
+      expect(posted).toHaveLength(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('keepalive is ignored for a real run; with no token known nothing is sent', async () => {
+    const { calls, api } = routes();
+    const { b } = rig(() => ({ status: 500 }), { api });
+    await b.session();
+    const s = summary(2);
+    const p = b.roomSubmit('AB2C', 1, { summary: s, logGz: new Uint8Array([31, 139]) }, { keepalive: true });
+    expect(calls).toHaveLength(0); // a run goes the usual way, after the session is read
+    await p;
+    expect(calls).toHaveLength(1);
+    expect(calls[0].init.keepalive).toBeUndefined();
+    expect(JSON.parse((calls[0].init.body as FormData).get('meta') as string)).toEqual({ round: 1, summary: s });
+
+    const out = routes();
+    const signedOut = rig(() => ({ status: 500 }), { api: out.api, signedIn: false });
+    await signedOut.b.session();
+    expect(await signedOut.b.roomSubmit('AB2C', 1, 'forfeit', { keepalive: true })).toEqual({ ok: false, error: 'failed' });
+    expect(out.calls).toEqual([]);
   });
 
   it('keepalive leave posts to the rpc URL with the bearer token', async () => {

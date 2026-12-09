@@ -69,7 +69,7 @@
 -- member calls (authenticated only);
 -- a signed-in player reads room_peek (limited, so the code space cannot be walked; a signed-out
 -- visitor of a room link is told to sign in; it writes, so call it with POST, never a read-only GET)
--- and anyone reads rooms_public (public rooms only); a member reads room_state (a stranger's
+-- and anyone reads rooms_public (public rooms with a member seen in the last HOST_AWAY_MS only); a member reads room_state (a stranger's
 -- room_state is a room_peek, under the same limit) and the host calls room_new_match; the server
 -- (service role) makes and joins rooms (room_create, room_join), sets them (room_settings, which needs
 -- the server's decoding of a custom code), starts rounds (room_start), reads and writes results
@@ -673,8 +673,10 @@ begin
 end;
 $$;
 
--- The peeks of open rooms that are public, not locked and not full (fewer than ROOM_MAX, 8, current
--- members), newest first; p_limit held to 1..50 (50 when null).
+-- The peeks of open rooms that are public, not locked, not full (fewer than ROOM_MAX, 8, current
+-- members) and with someone there (a current member seen within HOST_AWAY_MS, 60 s: a page that goes
+-- sends no leave, so a room everyone closed would otherwise stay listed until the tidy), newest
+-- first; p_limit held to 1..50 (50 when null). A peek's player count is unchanged.
 create function public.rooms_public(p_limit integer) returns jsonb
   language sql stable security definer set search_path = ''
   as $$
@@ -686,6 +688,10 @@ create function public.rooms_public(p_limit integer) returns jsonb
       select count(*) as n from public.room_members m where m.room_id = r.id and not m.kicked and m.left_at is null
     ) c
     where r.closed_at is null and r.public and not r.locked and c.n < 8
+      and exists (
+        select 1 from public.room_members m
+        where m.room_id = r.id and not m.kicked and m.left_at is null and m.seen_at >= now() - interval '60 seconds'
+      )
     order by r.created_at desc, r.id
     limit greatest(1, least(coalesce(p_limit, 50), 50))
   ) x
