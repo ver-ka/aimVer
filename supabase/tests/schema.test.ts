@@ -81,6 +81,8 @@ const OWN_READS = [
   'room_leave(text)',
   'room_topic_member(text)',
   'room_peek(text)',
+  'room_state(text)',
+  'room_new_match(text)',
 ];
 const CLIENT_FUNCTIONS: Record<'anon' | 'authenticated', string[]> = { anon: PUBLIC_READS, authenticated: [...PUBLIC_READS, ...OWN_READS] };
 const TABLES = ['profiles', 'runs', 'docs', 'submissions', 'reserved_handles'];
@@ -814,15 +816,32 @@ describe('schema', () => {
     await db.as(SERVICE, (q) => q(`select public.room_create($1, 'WXYZ', '{}')`, [u2]));
     const room = await db.as(SERVICE, (q) => q<{ v: { id: string } }>(`select public.room_create($1, 'ABCD', '{}') as v`, [u1]));
     await db.as(SERVICE, (q) => q(`select public.room_join($1, 'ABCD')`, [u2]));
+    // a closed round of that room with a result of each
+    await db.sql(
+      `insert into public.room_rounds (room_id, round, match, config, seed, go_at, deadline, roster, closed_at)
+       values ($1, 1, 1, '{}', 1, now(), now(), array[$2, $3]::uuid[], now())`,
+      [room[0].v.id, u1, u2],
+    );
+    await db.sql(
+      `insert into public.room_results (room_id, round, user_id, status, score, hits, shots, accuracy, place, points)
+       select $1, 1, u, 'ok', 1, 1, 1, 1, 1, 1 from unnest(array[$2, $3]::uuid[]) u`,
+      [room[0].v.id, u1, u2],
+    );
     await db.sql(`delete from auth.users where id = $1`, [u1]);
     for (const t of ['profiles', 'runs', 'docs', 'submissions', 'daily_runs', 'daily_bests']) {
       const col = t === 'profiles' ? 'id' : 'user_id';
       expect(await db.sql(`select ${col} as uid from public.${t}`)).toEqual([{ uid: u2 }]);
     }
-    for (const t of ['room_members', 'room_limits']) {
+    for (const t of ['room_members', 'room_limits', 'room_results']) {
       expect(await db.sql(`select distinct user_id as uid from public.${t}`)).toEqual([{ uid: u2 }]);
     }
     expect(await db.sql(`select host from public.rooms where id = $1`, [room[0].v.id])).toEqual([{ host: null }]);
+    // the round stays with its room; deleting the room takes its rounds and results
+    expect(await db.sql(`select count(*)::int as n from public.room_rounds`)).toEqual([{ n: 1 }]);
+    await db.sql(`delete from public.rooms where id = $1`, [room[0].v.id]);
+    expect(await db.sql(`select (select count(*)::int from public.room_rounds) as rounds, (select count(*)::int from public.room_results) as results`)).toEqual([
+      { rounds: 0, results: 0 },
+    ]);
   });
 
   it('the reserved list matches the code', async () => {
@@ -843,6 +862,8 @@ describe('schema', () => {
         'reserved_handles',
         'room_limits',
         'room_members',
+        'room_results',
+        'room_rounds',
         'rooms',
         'runs',
         'submissions',

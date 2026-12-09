@@ -58,16 +58,20 @@ const MEMBER_CALLS = [
   [`select public.room_leave('ABCD')`],
   [`select public.room_topic_member('room:x')`],
   [`select public.room_peek('ABCD')`],
+  [`select public.room_state('ABCD')`],
+  [`select public.room_new_match('ABCD')`],
 ] as const;
 const MEMBER_FUNCTIONS = [
   'room_kick(text,uuid)',
   'room_leave(text)',
   'room_lock(text,boolean)',
   'room_make_host(text,uuid)',
+  'room_new_match(text)',
   'room_peek(text)',
   'room_public(text,boolean)',
   'room_ready(text,boolean)',
   'room_seen(text)',
+  'room_state(text)',
   'room_topic_member(text)',
   'room_watch(text,boolean)',
 ];
@@ -95,6 +99,11 @@ const SERVICE_CALLS = [
   [`select * from public.daily_rank(1, $1)`, 'uid'],
   [`select public.room_create($1, 'ABCD', '{}')`, 'uid'],
   [`select public.room_join($1, 'ABCD')`, 'uid'],
+  [`select public.room_settings($1, 'ABCD', '{}')`, 'uid'],
+  [`select public.room_start($1, 'ABCD', 1, false)`, 'uid'],
+  [`select public.room_round($1, 'ABCD')`, 'uid'],
+  [`select public.room_submit($1, $1, 1, '{}')`, 'uid'],
+  [`select public.rooms_cleanup()`],
 ] as const;
 /** Functions nobody calls through the API: the trigger functions (the service role keeps Supabase's default grant on them) and the internal ones. */
 const TRIGGER_FUNCTIONS = ['docs_keep_newest()', 'docs_quota()', 'profiles_handle()', 'runs_quota()', 'stamp_updated_at()'];
@@ -113,8 +122,15 @@ const INTERNAL_FUNCTIONS = [
   'on_board(text,integer)',
   'ranks_within(uuid,text,integer,integer)',
   'room_after(uuid,boolean,text)',
+  'room_close_round(uuid,integer)',
   'room_enter(text)',
+  'room_enter_as(uuid,text)',
+  'room_forfeit(uuid,uuid,text)',
+  'room_ms(timestamp with time zone)',
   'room_nudge(uuid)',
+  'room_peek_of(uuid)',
+  'room_phase(uuid)',
+  'room_settle(uuid,integer)',
   'room_sweep(uuid)',
   'room_tidy(uuid)',
   'season_podiums_at(timestamp with time zone)',
@@ -137,6 +153,11 @@ const SERVICE_FUNCTIONS = [
   'prune_submissions(integer)',
   'room_create(uuid,text,jsonb)',
   'room_join(uuid,text)',
+  'room_round(uuid,text)',
+  'room_settings(uuid,text,jsonb)',
+  'room_start(uuid,text,bigint,boolean)',
+  'room_submit(uuid,uuid,integer,jsonb)',
+  'rooms_cleanup()',
   'server_write_run(uuid,jsonb)',
   'stale_logs(timestamp with time zone,integer)',
   'submit_finish(uuid,jsonb,jsonb)',
@@ -741,7 +762,8 @@ describe('functions', () => {
   it('anon can read the public functions and no table', async () => {
     const uid = await db.addUser();
     for (const [text, arg] of PUBLIC_CALLS) await as(ANON, text, arg ? [uid] : []);
-    for (const t of ['profiles', 'runs', 'docs', 'submissions', 'reserved_handles', 'ticket_reuses', 'ticket_mints', 'daily_runs', 'rooms', 'room_members', 'room_limits']) {
+    for (const t of ['profiles', 'runs', 'docs', 'submissions', 'reserved_handles', 'ticket_reuses', 'ticket_mints', 'daily_runs', 'rooms', 'room_members', 'room_limits',
+      'room_rounds', 'room_results']) {
       await expect(as(ANON, `select * from public.${t}`)).rejects.toThrow(DENIED);
     }
   });
@@ -757,7 +779,7 @@ describe('functions', () => {
               has_function_privilege('anon', p.oid, 'execute') as anon,
               has_function_privilege('authenticated', p.oid, 'execute') as auth
        from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('room_seen', 'room_ready', 'room_watch', 'room_kick',
-         'room_make_host', 'room_public', 'room_lock', 'room_leave', 'room_topic_member', 'room_peek') order by 1`,
+         'room_make_host', 'room_public', 'room_lock', 'room_leave', 'room_topic_member', 'room_peek', 'room_state', 'room_new_match') order by 1`,
     );
     expect(fns).toEqual(MEMBER_FUNCTIONS.map((fn) => ({ fn, anon: false, auth: true })));
   });

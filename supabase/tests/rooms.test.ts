@@ -1,6 +1,6 @@
-// Rooms in the database (20261204000022_rooms.sql), part 1: rooms, members, the lobby calls, the
-// Realtime channel policies and the nudges. PGlite cannot show Realtime itself (stub.sql); the live
-// suite does.
+// Rooms in the database (20261204000022_rooms.sql): rooms, members, the lobby calls, the Realtime
+// channel policies and the nudges (part 1); rounds, results, the lazy close, placement, matches and
+// cleanup (part 2). PGlite cannot show Realtime itself (stub.sql); the live suite does.
 
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -8,12 +8,22 @@ import { ROOM_CODE_ALPHABET } from '../../src/rooms/code';
 import {
   HOST_AWAY_MS,
   MEMBER_STALE_MS,
+  PRESENT_MS,
   ROOMS_MADE_HOUR_MAX,
   ROOMS_OPEN_MAX,
+  ROOM_IDLE_MS,
   ROOM_JOINS_HOUR_MAX,
+  ROOM_KEEP_MS,
   ROOM_MAX,
   ROOM_PEEKS_HOUR_MAX,
+  ROUND_GRACE_MS,
+  ROUND_LEAD_MS,
+  START_ANYWAY_MS,
 } from '../../src/rooms/constants';
+import { MATCH_CASES, PLACE_CASES, standingsOf, type Placed } from '../../src/rooms/score';
+import { resolveRoomSettings, type RoomSettingsInput, type StoredRoomSettings } from '../../src/rooms/settings';
+import { phaseOf } from '../../src/rooms/state';
+import { CLUSTERS_CAP_MS } from '../../src/sim';
 import { openDb, type Db } from './harness';
 
 type Who = Parameters<Db['as']>[0];
@@ -24,7 +34,7 @@ const DENIED = /permission denied/;
 const RLS = /row-level security/;
 const MIGRATION = new URL('../migrations/20261204000022_rooms.sql', import.meta.url);
 
-const TABLES = ['rooms', 'room_members', 'room_limits'];
+const TABLES = ['rooms', 'room_members', 'room_limits', 'room_rounds', 'room_results'];
 /** The member calls with a valid argument list each (the code first). */
 const MEMBER_FNS: readonly [string, unknown[]][] = [
   ['room_seen($1)', []],
@@ -35,8 +45,17 @@ const MEMBER_FNS: readonly [string, unknown[]][] = [
   ['room_public($1, $2)', [true]],
   ['room_lock($1, $2)', [true]],
   ['room_leave($1)', []],
+  ['room_new_match($1)', []],
 ];
 const SETTINGS = { drill: 'gridshot', durationMs: 30000, twist: null, match: 'one' };
+/** Settings as the server stores them (resolveRoomSettings). */
+const stored = (input: RoomSettingsInput): StoredRoomSettings => {
+  const s = resolveRoomSettings(input, '2026-12-09T00:00:00.000Z');
+  if (s === null || s === 'one_drill') throw new Error('bad settings');
+  return s;
+};
+const GRID = stored({ drill: 'gridshot', durationMs: 30000, twist: null, match: 'one' });
+const FT3 = stored({ drill: 'gridshot', durationMs: 30000, twist: null, match: 'ft3' });
 
 describe('rooms', () => {
   let db: Db;
@@ -75,16 +94,17 @@ describe('rooms', () => {
   const players = (n: number) => Promise.all(Array.from({ length: n }, player));
   const svc = async (text: string, params: unknown[]) =>
     (await db.as(SERVICE, (q) => q<{ v: Record<string, string> }>(`select ${text} as v`, params)))[0].v;
-  const create = (uid: string, code: string) => svc(`public.room_create($1, $2, $3::jsonb)`, [uid, code, JSON.stringify(SETTINGS)]);
+  const create = (uid: string, code: string, settings: object = SETTINGS) =>
+    svc(`public.room_create($1, $2, $3::jsonb)`, [uid, code, JSON.stringify(settings)]);
   const join = (uid: string, code: string) => svc(`public.room_join($1, $2)`, [uid, code]);
   /** A member call as `uid`: its answer. */
   const call = async (uid: string, fn: string, params: unknown[]) =>
     (await db.as(user(uid), (q) => q<{ v: string }>(`select public.${fn} as v`, params)))[0].v;
   /** A room made by a fresh host with `n - 1` more members joined; its id, code and members (host first). */
-  const room = async (n = 1) => {
+  const room = async (n = 1, settings: object = SETTINGS) => {
     const code = nextCode();
     const members = await players(n);
-    const { id } = await create(members[0], code);
+    const { id } = await create(members[0], code, settings);
     for (const m of members.slice(1)) expect(await join(m, code)).toEqual({ id });
     return { id, code, members };
   };
@@ -117,7 +137,7 @@ describe('rooms', () => {
         for (const t of TABLES) {
           await expect(db.as(who, (q) => q(`select * from public.${t}`))).rejects.toThrow(DENIED);
           await expect(db.as(who, (q) => q(`insert into public.${t} default values`))).rejects.toThrow(DENIED);
-          await expect(db.as(who, (q) => q(`update public.${t} set ${t === 'rooms' ? 'host' : 'user_id'} = null`))).rejects.toThrow(DENIED);
+          await expect(db.as(who, (q) => q(`update public.${t} set ${t === 'rooms' ? 'host' : t === 'room_rounds' ? 'twist' : 'user_id'} = null`))).rejects.toThrow(DENIED);
           await expect(db.as(who, (q) => q(`delete from public.${t}`))).rejects.toThrow(DENIED);
         }
       }
@@ -129,6 +149,7 @@ describe('rooms', () => {
       }
       await expect(db.as(ANON, (q) => q(`select public.room_topic_member('room:x')`))).rejects.toThrow(DENIED);
       await expect(db.as(ANON, (q) => q(`select public.room_peek('ABCD')`))).rejects.toThrow(DENIED);
+      await expect(db.as(ANON, (q) => q(`select public.room_state('ABCD')`))).rejects.toThrow(DENIED);
     });
 
     it('clients are denied every service function', async () => {
@@ -136,6 +157,16 @@ describe('rooms', () => {
       for (const who of [ANON, user(uid)]) {
         await expect(db.as(who, (q) => q(`select public.room_create($1, 'ABCD', '{}')`, [uid]))).rejects.toThrow(DENIED);
         await expect(db.as(who, (q) => q(`select public.room_join($1, 'ABCD')`, [uid]))).rejects.toThrow(DENIED);
+        await expect(db.as(who, (q) => q(`select public.room_settings($1, 'ABCD', '{}')`, [uid]))).rejects.toThrow(DENIED);
+        await expect(db.as(who, (q) => q(`select public.room_start($1, 'ABCD', 1, false)`, [uid]))).rejects.toThrow(DENIED);
+        await expect(db.as(who, (q) => q(`select public.room_round($1, 'ABCD')`, [uid]))).rejects.toThrow(DENIED);
+        await expect(db.as(who, (q) => q(`select public.room_submit($1, $1, 1, '{}')`, [uid]))).rejects.toThrow(DENIED);
+        await expect(db.as(who, (q) => q(`select public.rooms_cleanup()`))).rejects.toThrow(DENIED);
+      }
+      for (const who of [ANON, user(uid), SERVICE]) {
+        for (const fn of ['room_close_round($1, 1)', 'room_phase($1)']) {
+          await expect(db.as(who, (q) => q(`select public.${fn}`, [uid]))).rejects.toThrow(DENIED);
+        }
       }
     });
   });
@@ -584,6 +615,615 @@ describe('rooms', () => {
       await db.sql(`update public.rooms set closed_at = now() where id = $1`, [id]);
       expect(await peek(code)).toBeNull();
       expect(await listed()).toEqual([]);
+    });
+  });
+
+  // Part 2: rounds, results, the lazy close, placement, matches and cleanup ----------------------
+
+  describe('rounds', () => {
+    type Json = Record<string, unknown>;
+    type Result = { status: string; reason?: string | null; score?: number; hits?: number; shots?: number; accuracy?: number };
+    const OK = (score: number): Result => ({ status: 'ok', reason: null, score, hits: 10, shots: 12, accuracy: 10 / 12 });
+    const VOID: Result = { status: 'void', reason: 'replay', score: 0, hits: 0, shots: 0, accuracy: 0 };
+
+    const svcJson = async (text: string, params: unknown[]) =>
+      (await db.as(SERVICE, (q) => q<{ v: Json | null }>(`select ${text} as v`, params)))[0].v;
+    const start = (uid: string, code: string, force = false, seed = 7) =>
+      svcJson(`public.room_start($1, $2, $3, $4)`, [uid, code, seed, force]) as Promise<Json>;
+    const settingsOf = (uid: string, code: string, s: object) =>
+      svc(`public.room_settings($1, $2, $3::jsonb)`, [uid, code, JSON.stringify(s)]) as unknown as Promise<string>;
+    const roundOf = (uid: string, code: string) => svcJson(`public.room_round($1, $2)`, [uid, code]);
+    const submit = (uid: string, roomId: string, round: number, r: Result) =>
+      svcJson(`public.room_submit($1, $2, $3, $4::jsonb)`, [uid, roomId, round, JSON.stringify(r)]) as Promise<Json>;
+    const state = async (uid: string, code: string) =>
+      (await db.as(user(uid), (q) => q<{ v: Json | null }>(`select public.room_state($1) as v`, [code])))[0].v;
+    const ready = async (uid: string, code: string, on = true) => expect(await call(uid, 'room_ready($1, $2)', [code, on])).toBe('ok');
+    const phase = async (id: string) => (await db.sql<{ v: string }>(`select public.room_phase($1) as v`, [id]))[0].v;
+    const roundRow = async (id: string, n: number) =>
+      (await db.sql<Json>(`select * from public.room_rounds where room_id = $1 and round = $2`, [id, n]))[0];
+    const resultsOf = async (id: string, n: number) =>
+      db.sql<{ user_id: string; status: string; place: number | null; points: number | null; reason: string | null }>(
+        `select user_id, status, place, points, reason from public.room_results where room_id = $1 and round = $2 order by user_id`,
+        [id, n],
+      );
+    /** Moves round `n` past its deadline. */
+    const overdue = (id: string, n: number) =>
+      db.sql(`update public.room_rounds set go_at = now() - interval '60 seconds', deadline = now() - interval '1 second' where room_id = $1 and round = $2`, [id, n]);
+    /** A room of `n` with stored settings and everyone ready; its first round started (roster: all). */
+    const playing = async (n: number, settings: StoredRoomSettings = GRID) => {
+      const r = await room(n, settings);
+      for (const m of r.members) await ready(m, r.code);
+      const s = await start(r.members[0], r.code);
+      expect(s).toMatchObject({ round: 1 });
+      return r;
+    };
+    const ms = (v: unknown) => new Date(v as string).getTime();
+
+    describe('placement and phase on the SQL rule', () => {
+      /** Users whose ids sort as their names do (so tie order is checked too). */
+      const usersFor = async (names: readonly string[]) => {
+        const sorted = [...new Set(names)].sort();
+        const ids = new Map(sorted.map((n, i) => [n, `00000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`]));
+        for (const id of ids.values()) await db.sql(`insert into auth.users (id) values ($1)`, [id]);
+        return ids;
+      };
+      const seedRound = async (roomId: string, round: number, match: number, roster: string[]) =>
+        db.sql(
+          `insert into public.room_rounds (room_id, round, match, config, seed, go_at, deadline, roster)
+           values ($1, $2, $3, '{}', 1, now() - interval '30 seconds', now() + interval '60 seconds', $4::uuid[])`,
+          [roomId, round, match, roster],
+        );
+      const seedResult = (roomId: string, round: number, uid: string, status: string, score: number) =>
+        db.sql(`insert into public.room_results (room_id, round, user_id, status, score, hits, shots, accuracy) values ($1, $2, $3, $4, $5, 0, 0, 0)`, [
+          roomId,
+          round,
+          uid,
+          status,
+          score,
+        ]);
+      /** A padded roster: the players, then ids of no user up to `size` (they count, and get no dnf). */
+      const rosterOf = (ids: string[], size: number) => [
+        ...ids,
+        ...Array.from({ length: size - ids.length }, (_, i) => `ffffffff-0000-4000-8000-${String(i).padStart(12, '0')}`),
+      ];
+
+      for (const c of PLACE_CASES) {
+        it(`PLACE_CASES on the SQL rule: ${c.name}`, async () => {
+          const ids = await usersFor(c.rows.map((r) => r.userId));
+          const names = new Map([...ids].map(([n, id]) => [id, n]));
+          const [{ id }] = await db.sql<{ id: string }>(`insert into public.rooms (code, settings) values ('ABCD', '{}') returning id`);
+          await seedRound(id, 1, 1, rosterOf([...ids.values()], c.rosterSize));
+          for (const r of c.rows) await seedResult(id, 1, ids.get(r.userId)!, r.status, r.score);
+          await db.sql(`select public.room_close_round($1, 1)`, [id]);
+          const got = await db.sql<{ user_id: string; status: string; score: number; place: number; points: number }>(
+            `select user_id, status, score, place, points from public.room_results where room_id = $1 order by place, user_id`,
+            [id],
+          );
+          expect(got.map((g): Placed => ({ userId: names.get(g.user_id)!, status: g.status as Placed['status'], score: g.score, place: g.place, points: g.points }))).toEqual(c.want);
+          expect((await roundRow(id, 1)).closed_at).not.toBeNull();
+        });
+      }
+
+      for (const c of MATCH_CASES) {
+        it(`MATCH_CASES and phase on the SQL rule: ${c.name}`, async () => {
+          const all = [...c.members, ...c.rounds.flatMap((r) => r.rows.map((x) => x.userId))];
+          const ids = await usersFor(all);
+          const [{ id }] = await db.sql<{ id: string }>(`insert into public.rooms (code, settings) values ('ABCD', $1) returning id`, [
+            JSON.stringify({ ...SETTINGS, match: c.match }),
+          ]);
+          for (const [name, uid] of ids) {
+            const current = c.members.includes(name);
+            await db.sql(`insert into public.room_members (room_id, user_id, left_at) values ($1, $2, $3)`, [id, uid, current ? null : new Date().toISOString()]);
+          }
+          expect(await phase(id)).toBe('lobby');
+          const placed: (Placed & { userId: string })[] = [];
+          for (const [i, r] of c.rounds.entries()) {
+            const roster = rosterOf(r.rows.map((x) => ids.get(x.userId)!), r.rosterSize);
+            await seedRound(id, i + 1, 1, roster);
+            for (const x of r.rows) await seedResult(id, i + 1, ids.get(x.userId)!, x.status, x.score);
+            expect(await phase(id)).toBe('round');
+            await db.sql(`select public.room_close_round($1, $2)`, [id, i + 1]);
+            const rows = await db.sql<{ user_id: string; status: string; score: number; place: number; points: number }>(
+              `select user_id, status, score, place, points from public.room_results where room_id = $1 and round = $2`,
+              [id, i + 1],
+            );
+            const names = new Map([...ids].map(([n, u]) => [u, n]));
+            for (const g of rows) placed.push({ userId: names.get(g.user_id)!, status: g.status as Placed['status'], score: g.score, place: g.place, points: g.points });
+          }
+          const standings = standingsOf(placed, c.members);
+          expect(standings).toEqual(c.want.standings);
+          const want = phaseOf(c.match, c.rounds.map(() => ({ closed: true })), standings);
+          expect(want).toBe(c.want.over ? 'over' : 'between');
+          expect(await phase(id)).toBe(want);
+          // a new match has no rounds yet
+          await db.sql(`update public.rooms set match = 2 where id = $1`, [id]);
+          expect(await phase(id)).toBe('lobby');
+        });
+      }
+    });
+
+    describe('start', () => {
+      it('only the host; need 2; every present non-watching member ready', async () => {
+        const solo = await room(1, GRID);
+        await ready(solo.members[0], solo.code);
+        expect(await start(solo.members[0], solo.code)).toEqual({ error: 'need_2' });
+
+        const { id, code, members } = await room(3, GRID);
+        const [host, a, b] = members;
+        await ready(host, code);
+        await ready(a, code);
+        expect(await start(a, code)).toEqual({ error: 'not_host' });
+        expect(await start(await player(), code)).toEqual({ error: 'not_host' });
+        expect(await start(host, 'ZZZZ')).toEqual({ error: 'not_found' });
+        expect(await start(host, code)).toEqual({ error: 'not_ready' });
+        // a watcher does not block, and is not on the roster
+        expect(await call(b, 'room_watch($1, $2)', [code, true])).toBe('ok');
+        expect(await start(host, code)).toMatchObject({ round: 1 });
+        expect((await roundRow(id, 1)).roster).toEqual([host, a]);
+      });
+
+      it(`a member unseen for ${PRESENT_MS / 1000 + 1} s is neither on the roster nor blocking`, async () => {
+        const { id, code, members } = await room(3, GRID);
+        const [host, a, b] = members;
+        await ready(host, code);
+        await ready(a, code);
+        await unseen(id, b, PRESENT_MS + 1000);
+        expect(await start(host, code)).toMatchObject({ round: 1 });
+        expect((await roundRow(id, 1)).roster).toEqual([host, a]);
+      });
+
+      it(`start anyway needs 2 ready, the second for ${START_ANYWAY_MS / 1000} s; the roster is the ready ones`, async () => {
+        const { id, code, members } = await room(3, GRID);
+        const [host, a] = members;
+        await ready(host, code);
+        expect(await start(host, code, true)).toEqual({ error: 'not_ready' });
+        await ready(a, code);
+        expect(await start(host, code, true)).toEqual({ error: 'not_ready' });
+        await db.sql(`update public.room_members set ready_at = now() - make_interval(secs => $3::double precision / 1000 + 1) where room_id = $1 and user_id = $2`, [
+          id,
+          host,
+          START_ANYWAY_MS,
+        ]);
+        await db.sql(`update public.room_members set ready_at = now() - make_interval(secs => $3::double precision / 1000 - 2) where room_id = $1 and user_id = $2`, [
+          id,
+          a,
+          START_ANYWAY_MS,
+        ]);
+        expect(await start(host, code, true)).toEqual({ error: 'not_ready' });
+        await db.sql(`update public.room_members set ready_at = now() - make_interval(secs => $2::double precision / 1000 + 1) where room_id = $1 and ready_at is not null`, [
+          id,
+          START_ANYWAY_MS,
+        ]);
+        expect(await start(host, code)).toEqual({ error: 'not_ready' });
+        expect(await start(host, code, true)).toMatchObject({ round: 1 });
+        expect((await roundRow(id, 1)).roster).toEqual([host, a]);
+      });
+
+      it('writes the round from the settings, clears ready and nudges once; a second start is busy', async () => {
+        const settings = stored({ drill: 'gridshot', durationMs: 30000, twist: 'tiny', match: 'one' });
+        const { id, code, members } = await room(2, settings);
+        for (const m of members) await ready(m, code);
+        await db.sql(`truncate realtime.messages`);
+        const before = Date.now();
+        const s = await start(members[0], code, false, 4294967295);
+        expect(s).toEqual({ round: 1, go_at: expect.any(Number) });
+        expect(Math.abs((s.go_at as number) - (before + ROUND_LEAD_MS))).toBeLessThan(2000);
+        const r = await roundRow(id, 1);
+        expect(r).toMatchObject({ round: 1, match: 1, config: settings.config, seed: 4294967295, twist: 'tiny', closed_at: null, roster: members });
+        expect(ms(r.go_at)).toBe(s.go_at);
+        expect(ms(r.deadline) - ms(r.go_at)).toBe(30000 + ROUND_GRACE_MS);
+        expect(await db.sql(`select ready_at from public.room_members where room_id = $1`, [id])).toEqual([{ ready_at: null }, { ready_at: null }]);
+        expect(await nudges(id)).toBe(1);
+        expect(await start(members[0], code)).toEqual({ error: 'busy' });
+        expect(await phase(id)).toBe('round');
+      });
+
+      it('a clusters round has its time cap for a length', async () => {
+        const { id, code, members } = await room(2, stored({ drill: 'clusters', durationMs: 30000, twist: null, match: 'one' }));
+        for (const m of members) await ready(m, code);
+        expect(await start(members[0], code)).toMatchObject({ round: 1 });
+        const r = await roundRow(id, 1);
+        expect(ms(r.deadline) - ms(r.go_at)).toBe(CLUSTERS_CAP_MS + ROUND_GRACE_MS);
+        expect(r.twist).toBeNull();
+      });
+    });
+
+    describe('between rounds', () => {
+      it('next round needs no ready, and a member who stopped watching plays it', async () => {
+        const { id, code, members } = await room(3, FT3);
+        const [host, a, c] = members;
+        expect(await call(c, 'room_watch($1, $2)', [code, true])).toBe('ok');
+        await ready(host, code);
+        await ready(a, code);
+        expect(await start(host, code)).toMatchObject({ round: 1 });
+        await submit(host, id, 1, OK(500));
+        await submit(a, id, 1, OK(300));
+        expect(await phase(id)).toBe('between');
+        expect(await call(c, 'room_watch($1, $2)', [code, false])).toBe('ok');
+        expect(await start(host, code)).toMatchObject({ round: 2 });
+        expect((await roundRow(id, 2)).roster).toEqual([host, a, c]);
+      });
+
+      it('one present player is need_2; then end match is allowed (no winner) and the room is in the lobby', async () => {
+        const { id, code, members } = await playing(2, FT3);
+        const [host, a] = members;
+        await submit(host, id, 1, OK(500));
+        await submit(a, id, 1, OK(300));
+        expect(await phase(id)).toBe('between');
+        expect(await call(host, 'room_new_match($1)', [code])).toBe('busy');
+        expect(await call(a, 'room_new_match($1)', [code])).toBe('not_host');
+        await unseen(id, a, PRESENT_MS + 1000);
+        expect(await start(host, code)).toEqual({ error: 'need_2' });
+        expect(await call(host, 'room_new_match($1)', [code])).toBe('ok');
+        expect(await roomRow(id)).toMatchObject({ match: 2 });
+        expect(await phase(id)).toBe('lobby');
+      });
+
+      it('after over, start is over; rematch returns the room to the lobby with ready cleared', async () => {
+        const { id, code, members } = await playing(2);
+        const [host, a] = members;
+        expect(await call(host, 'room_new_match($1)', [code])).toBe('busy');
+        await submit(host, id, 1, OK(500));
+        await submit(a, id, 1, OK(300));
+        expect(await phase(id)).toBe('over');
+        await ready(a, code);
+        expect(await start(host, code)).toEqual({ error: 'over' });
+        await db.sql(`truncate realtime.messages`);
+        expect(await call(host, 'room_new_match($1)', [code])).toBe('ok');
+        expect(await nudges(id)).toBe(1);
+        expect(await roomRow(id)).toMatchObject({ match: 2 });
+        expect(await phase(id)).toBe('lobby');
+        expect((await member(id, a)).ready_at).toBeNull();
+        expect(await state(host, code)).toMatchObject({ phase: 'lobby', match: 2, round: null, results: [] });
+        // the next match starts with the ready rule again, round numbers go on
+        expect(await start(host, code)).toEqual({ error: 'not_ready' });
+        for (const m of members) await ready(m, code);
+        expect(await start(host, code)).toMatchObject({ round: 2 });
+        expect(await roundRow(id, 2)).toMatchObject({ match: 2 });
+      });
+    });
+
+    it('the seed goes only to the roster, and only once the round exists', async () => {
+      const { code, members } = await room(3, GRID);
+      const [host, a, w] = members;
+      expect(await call(w, 'room_watch($1, $2)', [code, true])).toBe('ok');
+      await ready(host, code);
+      await ready(a, code);
+      expect(await state(host, code)).toMatchObject({ round: null });
+      await start(host, code, false, 123456);
+      expect(((await state(w, code))!.round as Json).seed).toBeNull();
+      expect(((await state(a, code))!.round as Json).seed).toBe(123456);
+      expect(((await state(host, code))!.round as Json).seed).toBe(123456);
+      expect(await roundOf(w, code)).toMatchObject({ seed: 123456, mine: null }); // the server's read (the submit route checks the roster)
+    });
+
+    describe('submit and close', () => {
+      it('one result each: a second submit gives the first; the last result closes the round with one nudge', async () => {
+        const { id, code, members } = await playing(3);
+        const [host, a, b] = members;
+        await db.sql(`truncate realtime.messages`);
+        expect(await submit(a, id, 1, OK(400))).toEqual({ fresh: true, result: OK(400) });
+        expect(await submit(a, id, 1, OK(999))).toEqual({ fresh: false, result: OK(400) });
+        expect(await submit(host, id, 1, VOID)).toEqual({ fresh: true, result: VOID });
+        expect(await nudges(id)).toBe(0);
+        expect((await roundRow(id, 1)).closed_at).toBeNull();
+        expect(await submit(b, id, 1, OK(400))).toMatchObject({ fresh: true });
+        expect((await roundRow(id, 1)).closed_at).not.toBeNull();
+        expect(await nudges(id)).toBe(1);
+        expect((await resultsOf(id, 1)).map((r) => [r.user_id, r.status, r.place, r.points])).toEqual(
+          [
+            [host, 'void', 3, 0],
+            [a, 'ok', 1, 2],
+            [b, 'ok', 1, 2],
+          ].sort((x, y) => ((x[0] as string) < (y[0] as string) ? -1 : 1)),
+        );
+        // the last submitter's retry after its own submission closed the round: done, with its stored status
+        expect(await roundOf(b, code)).toMatchObject({ round: 1, closed: true, mine: 'ok' });
+        expect(await submit(b, id, 1, OK(1))).toEqual({ fresh: false, result: OK(400) });
+        expect(await nudges(id)).toBe(1);
+      });
+
+      it('no result for a round that is not there, or from a player not on its roster', async () => {
+        const { id, code, members } = await room(3, GRID);
+        const [host, a, w] = members;
+        await call(w, 'room_watch($1, $2)', [code, true]);
+        await ready(host, code);
+        await ready(a, code);
+        await start(host, code);
+        expect(await submit(w, id, 1, OK(1))).toEqual({ error: 'no_round' });
+        expect(await submit(host, id, 2, OK(1))).toEqual({ error: 'no_round' });
+        expect(await submit(host, crypto.randomUUID(), 1, OK(1))).toEqual({ error: 'no_round' });
+        expect(await db.sql(`select count(*)::int as n from public.room_results`)).toEqual([{ n: 0 }]);
+        expect(await roundOf(await player(), code)).toBeNull();
+        expect(await roundOf(host, 'ZZZZ')).toBeNull();
+      });
+
+      it('an overdue round closes on the next room_state, the missing players dnf', async () => {
+        const { id, code, members } = await playing(3);
+        const [host, a, b] = members;
+        await submit(a, id, 1, OK(250));
+        await overdue(id, 1);
+        await db.sql(`truncate realtime.messages`);
+        const s = (await state(host, code))!;
+        expect(s.phase).toBe('over');
+        expect((s.round as Json).closed).toBe(true);
+        expect(await nudges(id)).toBe(1);
+        const rows = await resultsOf(id, 1);
+        expect(Object.fromEntries(rows.map((r) => [r.user_id, [r.status, r.place, r.points]]))).toEqual({
+          [host]: ['dnf', 2, 0],
+          [a]: ['ok', 1, 2],
+          [b]: ['dnf', 2, 0],
+        });
+        // a late submit gets the stored dnf
+        expect(await submit(b, id, 1, OK(999))).toMatchObject({ fresh: false, result: { status: 'dnf' } });
+        expect(await roundOf(b, code)).toMatchObject({ closed: true, mine: 'dnf' });
+      });
+
+      it('an overdue round closes on room_round and on a submit too', async () => {
+        const one = await playing(2);
+        await overdue(one.id, 1);
+        expect(await roundOf(one.members[0], one.code)).toMatchObject({ closed: true, mine: 'dnf' });
+        const two = await playing(2);
+        await overdue(two.id, 1);
+        expect(await submit(two.members[0], two.id, 1, OK(5))).toMatchObject({ fresh: true });
+        expect((await roundRow(two.id, 1)).closed_at).not.toBeNull();
+        expect((await resultsOf(two.id, 1)).find((r) => r.user_id === two.members[1])).toMatchObject({ status: 'dnf' });
+      });
+
+      it('close is idempotent: two calls, one nudge, places unchanged', async () => {
+        const { id } = await playing(2);
+        await overdue(id, 1);
+        await db.sql(`truncate realtime.messages`);
+        await db.sql(`select public.room_close_round($1, 1)`, [id]);
+        const first = await resultsOf(id, 1);
+        await db.sql(`select public.room_close_round($1, 1)`, [id]);
+        expect(await nudges(id)).toBe(1);
+        expect(await resultsOf(id, 1)).toEqual(first);
+        // a round not yet due and not complete stays open
+        const other = await playing(2);
+        await db.sql(`select public.room_close_round($1, 1)`, [other.id]);
+        expect((await roundRow(other.id, 1)).closed_at).toBeNull();
+      });
+    });
+
+    it('kick, leave or staleness of a roster player mid-round writes their dnf at once, and the round closes when the rest are in', async () => {
+      const { id, code, members } = await playing(5);
+      const [host, a, kicked, left, stale] = members;
+      await submit(a, id, 1, OK(300));
+      expect(await call(host, 'room_kick($1, $2)', [code, kicked])).toBe('ok');
+      expect(await call(left, 'room_leave($1)', [code])).toBe('ok');
+      await unseen(id, stale, MEMBER_STALE_MS + 1000);
+      expect(await call(a, 'room_seen($1)', [code])).toBe('ok');
+      const rows = Object.fromEntries((await resultsOf(id, 1)).map((r) => [r.user_id, r]));
+      expect(rows[kicked]).toMatchObject({ status: 'dnf', place: null, reason: 'kicked' });
+      expect(rows[left]).toMatchObject({ status: 'dnf', place: null, reason: 'left' });
+      expect(rows[stale]).toMatchObject({ status: 'dnf', place: null, reason: 'removed' });
+      expect((await roundRow(id, 1)).closed_at).toBeNull();
+      await db.sql(`truncate realtime.messages`);
+      expect(await submit(host, id, 1, OK(100))).toMatchObject({ fresh: true });
+      expect((await roundRow(id, 1)).closed_at).not.toBeNull();
+      expect(await nudges(id)).toBe(1);
+      // their rows stay in the round results, with handles
+      const s = (await state(host, code))!;
+      expect((s.results as Json[]).map((r) => [r.user_id, r.status, r.place, r.points])).toEqual([
+        [a, 'ok', 1, 4],
+        [host, 'ok', 2, 3],
+        ...[kicked, left, stale].sort().map((u) => [u, 'dnf', 3, 0]),
+      ]);
+      expect((s.results as Json[]).every((r) => typeof r.handle === 'string')).toBe(true);
+      // a player who already submitted keeps their result when they leave
+      const two = await playing(3);
+      await submit(two.members[1], two.id, 1, OK(50));
+      await call(two.members[1], 'room_leave($1)', [two.code]);
+      expect((await resultsOf(two.id, 1)).find((r) => r.user_id === two.members[1])).toMatchObject({ status: 'ok' });
+      // the last two leaving close the round and then the room
+      await call(two.members[2], 'room_leave($1)', [two.code]);
+      expect((await roundRow(two.id, 1)).closed_at).toBeNull();
+      await call(two.members[0], 'room_leave($1)', [two.code]);
+      expect((await roundRow(two.id, 1)).closed_at).not.toBeNull();
+      expect((await roomRow(two.id)).closed_at).not.toBeNull();
+    });
+
+    it("the host's tab closes mid-round: the round closes at the deadline on a member's read, host passes, and the new host starts", async () => {
+      const { id, code, members } = await playing(3, FT3);
+      const [host, a, b] = members;
+      await submit(a, id, 1, OK(300));
+      await submit(b, id, 1, OK(200));
+      expect((await roundRow(id, 1)).closed_at).toBeNull();
+      await unseen(id, host, HOST_AWAY_MS + 1000);
+      await overdue(id, 1);
+      const s = (await state(a, code))!;
+      expect(s).toMatchObject({ host: a, phase: 'between' });
+      expect((await resultsOf(id, 1)).find((r) => r.user_id === host)).toMatchObject({ status: 'dnf', points: 0 });
+      expect(await start(a, code)).toMatchObject({ round: 2 });
+      expect((await roundRow(id, 2)).roster).toEqual([a, b]);
+    });
+
+    it('settings: host only, lobby only; a change clears ready and nudges once', async () => {
+      const { id, code, members } = await room(2, GRID);
+      const [host, a] = members;
+      await ready(a, code);
+      expect(await settingsOf(a, code, FT3)).toBe('not_host');
+      expect(await settingsOf(await player(), code, FT3)).toBe('not_host');
+      expect(await settingsOf(host, 'ZZZZ', FT3)).toBe('not_found');
+      await db.sql(`truncate realtime.messages`);
+      expect(await settingsOf(host, code, FT3)).toBe('ok');
+      expect(await nudges(id)).toBe(1);
+      expect(await roomRow(id)).toMatchObject({ settings: FT3 });
+      expect((await member(id, a)).ready_at).toBeNull();
+      // mid-round, and between rounds
+      for (const m of members) await ready(m, code);
+      await start(host, code);
+      expect(await settingsOf(host, code, GRID)).toBe('busy');
+      await submit(host, id, 1, OK(5));
+      await submit(a, id, 1, OK(6));
+      expect(await phase(id)).toBe('between');
+      expect(await settingsOf(host, code, GRID)).toBe('busy');
+      expect(await roomRow(id)).toMatchObject({ settings: FT3 });
+    });
+
+    describe('seen stays fresh through a round', () => {
+      it('room_state, a submit and a start mark their caller seen', async () => {
+        const { id, code, members } = await room(2, GRID);
+        const [host, a] = members;
+        const fresh = async (uid: string) => expect(Date.now() - ms((await member(id, uid)).seen_at)).toBeLessThan(4000);
+        await unseen(id, a, 30_000);
+        await state(a, code);
+        await fresh(a);
+        for (const m of members) await ready(m, code);
+        await unseen(id, host, 30_000);
+        await start(host, code);
+        await fresh(host);
+        await unseen(id, a, 30_000);
+        await submit(a, id, 1, OK(1));
+        await fresh(a);
+        await unseen(id, host, 30_000);
+        await roundOf(host, code);
+        await fresh(host);
+      });
+
+      it("a create's abandoned-room sweep never closes a room whose round is running", async () => {
+        const { id } = await playing(2);
+        await db.sql(`update public.room_members set seen_at = now() - interval '11 minutes' where room_id = $1`, [id]);
+        expect(await create(await player(), nextCode())).toHaveProperty('id');
+        expect((await roomRow(id)).closed_at).toBeNull();
+        // once it is past its deadline, the room is abandoned like any other
+        await overdue(id, 1);
+        expect(await create(await player(), nextCode())).toHaveProperty('id');
+        expect((await roomRow(id)).closed_at).not.toBeNull();
+      });
+    });
+
+    describe('room_state', () => {
+      it('the exact keys of the member answer, a member row, a round and a result row', async () => {
+        const { id, code, members } = await playing(2);
+        await submit(members[0], id, 1, OK(10));
+        await submit(members[1], id, 1, OK(20));
+        const s = (await state(members[0], code))!;
+        expect(Object.keys(s).sort()).toEqual(['code', 'host', 'id', 'locked', 'match', 'members', 'now', 'phase', 'public', 'results', 'round', 'settings'].sort());
+        const m = (s.members as Json[])[0];
+        expect(Object.keys(m).sort()).toEqual(['avatar_url', 'handle', 'joined_at', 'ready_at', 'seen_at', 'user_id', 'watching']);
+        expect(Object.keys(s.round as Json).sort()).toEqual(['closed', 'config', 'deadline', 'go_at', 'match', 'roster', 'round', 'seed', 'twist']);
+        const r = (s.results as Json[])[0];
+        expect(Object.keys(r).sort()).toEqual(['accuracy', 'avatar_url', 'handle', 'hits', 'place', 'points', 'round', 'score', 'shots', 'status', 'user_id']);
+        // times are epoch ms numbers
+        for (const v of [s.now, m.joined_at, m.seen_at, (s.round as Json).go_at, (s.round as Json).deadline]) expect(typeof v).toBe('number');
+        expect(Math.abs((s.now as number) - Date.now())).toBeLessThan(4000);
+        expect(m.ready_at).toBeNull();
+        expect(s).toMatchObject({ id, code, host: members[0], public: false, locked: false, settings: GRID, match: 1, phase: 'over' });
+        expect((s.members as Json[]).map((x) => x.user_id)).toEqual(members);
+        expect(s.round).toMatchObject({ round: 1, match: 1, config: GRID.config, seed: 7, twist: null, roster: members, closed: true });
+        expect((s.results as Json[]).map((x) => [x.user_id, x.place, x.points, x.score])).toEqual([
+          [members[1], 1, 1, 20],
+          [members[0], 2, 0, 10],
+        ]);
+      });
+
+      it('a non-member gets the peek; a kicked one is told so; an unknown code is null', async () => {
+        const { code, members } = await room(3, GRID);
+        const [host, kicked, left] = members;
+        await call(host, 'room_kick($1, $2)', [code, kicked]);
+        await call(left, 'room_leave($1)', [code]);
+        const peekNow = { code, settings: GRID, players: 1, phase: 'lobby', public: false, locked: false };
+        expect(await state(await player(), code)).toEqual({ member: false, kicked: false, peek: peekNow });
+        expect(await state(kicked, code)).toEqual({ member: false, kicked: true, peek: peekNow });
+        expect(await state(left, code)).toEqual({ member: false, kicked: false, peek: peekNow });
+        expect(await state(host, 'ZZZZ')).toBeNull();
+        const banned = await player();
+        await db.sql(`update public.profiles set banned = true where id = $1`, [banned]);
+        expect(await state(banned, code)).toEqual({ error: 'banned' });
+      });
+
+      it("a stranger's read is a peek: it counts toward the peek limit, so it cannot walk the codes", async () => {
+        const { code } = await room(1, GRID);
+        const uid = await player();
+        await db.sql(`insert into public.room_limits (user_id, kind) select $1, 'peek' from generate_series(1, $2::int - 1)`, [uid, ROOM_PEEKS_HOUR_MAX]);
+        expect(await state(uid, 'ZZZZ')).toBeNull();
+        expect(await state(uid, code)).toEqual({ error: 'too_fast' });
+        expect(await state(uid, 'ZZZZ')).toEqual({ error: 'too_fast' });
+        expect(await limits(uid, 'peek')).toBe(ROOM_PEEKS_HOUR_MAX);
+      });
+
+      it('marks its caller seen and writes no nudge when nothing changed', async () => {
+        const { id, code, members } = await room(2, GRID);
+        await unseen(id, members[1], 30_000);
+        await db.sql(`truncate realtime.messages`);
+        await state(members[1], code);
+        expect(Date.now() - ms((await member(id, members[1])).seen_at)).toBeLessThan(4000);
+        expect(await nudges(id)).toBe(0);
+      });
+
+      it('a room read stays cheap: a full room with 50 closed rounds reads in under 1 s', async () => {
+        const { id, code, members } = await room(ROOM_MAX, FT3);
+        await db.sql(
+          `insert into public.room_rounds (room_id, round, match, config, seed, go_at, deadline, roster, closed_at)
+           select $1, g, 1, $3::jsonb, g, now() - interval '1 hour', now() - interval '59 minutes', $2::uuid[], now() - interval '58 minutes'
+           from generate_series(1, 50) g`,
+          [id, members, JSON.stringify(GRID.config)],
+        );
+        // no one reaches 3 wins: each round's winner rotates
+        await db.sql(
+          `insert into public.room_results (room_id, round, user_id, status, score, hits, shots, accuracy, place, points)
+           select $1, g, u.id, 'ok', 100 + ((u.n + g) % 8), 10, 12, 0.8, 8 - ((u.n + g) % 8), (u.n + g) % 8
+           from generate_series(1, 50) g, unnest($2::uuid[]) with ordinality u(id, n)`,
+          [id, members],
+        );
+        await state(members[0], code); // warm
+        const t = performance.now();
+        const s = (await state(members[0], code))!;
+        expect(performance.now() - t).toBeLessThan(1000);
+        expect(s.results as Json[]).toHaveLength(50 * ROOM_MAX);
+      });
+    });
+
+    describe('peek and the public list show the phase', () => {
+      it('round, between and over', async () => {
+        const one = await playing(2, FT3);
+        await call(one.members[0], 'room_public($1, $2)', [one.code, true]);
+        const listedPhase = async () =>
+          ((await db.as(ANON, (q) => q<{ v: Json[] }>(`select public.rooms_public(50) as v`)))[0].v.find((r) => r.code === one.code) as Json).phase;
+        expect(await peek(one.code)).toMatchObject({ phase: 'round' });
+        expect(await listedPhase()).toBe('round');
+        await submit(one.members[0], one.id, 1, OK(5));
+        await submit(one.members[1], one.id, 1, OK(6));
+        expect(await peek(one.code)).toMatchObject({ phase: 'between' });
+        expect(await listedPhase()).toBe('between');
+        const two = await playing(2);
+        await overdue(two.id, 1);
+        await state(two.members[0], two.code);
+        expect(await peek(two.code)).toMatchObject({ phase: 'over' });
+      });
+    });
+
+    describe('rooms_cleanup', () => {
+      const cleanup = () => svcJson(`public.rooms_cleanup()`, []);
+      it('closes rooms idle past ROOM_IDLE_MS, deletes rooms closed past ROOM_KEEP_MS with their rounds and results, prunes old limits', async () => {
+        const idle = await room(1, GRID);
+        const recent = await room(1, GRID);
+        const old = await playing(2);
+        const young = await playing(2);
+        for (const r of [old, young]) {
+          await overdue(r.id, 1);
+          await state(r.members[0], r.code);
+        }
+        await db.sql(`update public.rooms set touched_at = now() - make_interval(secs => $2::double precision / 1000 + 60) where id = $1`, [idle.id, ROOM_IDLE_MS]);
+        await db.sql(`update public.rooms set touched_at = now() - make_interval(secs => $2::double precision / 1000 - 60) where id = $1`, [recent.id, ROOM_IDLE_MS]);
+        await db.sql(`update public.rooms set closed_at = now() - make_interval(secs => $2::double precision / 1000 + 60) where id = $1`, [old.id, ROOM_KEEP_MS]);
+        await db.sql(`update public.rooms set closed_at = now() - make_interval(secs => $2::double precision / 1000 - 60) where id = $1`, [young.id, ROOM_KEEP_MS]);
+        const someone = await player();
+        await db.sql(`insert into public.room_limits (user_id, kind, at) values ($1, 'join', now() - interval '61 minutes'), ($1, 'join', now() - interval '59 minutes')`, [someone]);
+        expect(await cleanup()).toEqual({ closed: 1, deleted: 1 });
+        expect((await roomRow(idle.id)).closed_at).not.toBeNull();
+        expect((await roomRow(recent.id)).closed_at).toBeNull();
+        expect(await roomRow(old.id)).toBeUndefined();
+        expect(await roomRow(young.id)).toBeDefined();
+        for (const t of ['room_rounds', 'room_results', 'room_members']) {
+          expect(await db.sql(`select count(*)::int as n from public.${t} where room_id = $1`, [old.id])).toEqual([{ n: 0 }]);
+          expect((await db.sql<{ n: number }>(`select count(*)::int as n from public.${t} where room_id = $1`, [young.id]))[0].n).toBeGreaterThan(0);
+        }
+        expect(await limits(someone, 'join')).toBe(1);
+        expect(await cleanup()).toEqual({ closed: 0, deleted: 0 });
+      });
     });
   });
 });
