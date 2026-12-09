@@ -126,6 +126,22 @@ export interface SessionOptions {
    * no extra work in its frames.
    */
   onStreak?: (streak: number) => void;
+  /**
+   * A room run's fixed start: a `deps.now()` instant at which the clock starts. It implies the `countdown` start ending at
+   * `startAt`, whatever `start` and `countdownMs` say; the cue shows only 3, 2, 1 and is empty before. A `startAt` already past
+   * when the session opens starts the clock at `startAt` on the first event or frame.
+   */
+  startAt?: number;
+  /**
+   * Losing the pointer lock neither stops nor aborts the session: the clock and frames go on, and the next movement sample
+   * (the next lock's first) is dropped, as after a fresh lock. `abort()` and the run's end are unchanged.
+   */
+  keepOnLockLoss?: boolean;
+  /**
+   * Called with the run's live score from the frame loop, after the HUD write, whenever it changes, and once at the end
+   * with the final live score. Only a session given it reads the score for it.
+   */
+  onLive?: (score: number) => void;
 }
 
 /** Tracking's live percentage is refreshed this often (run time), not every frame. */
@@ -161,8 +177,30 @@ export function startSession(
 ): Session {
   const run = new Run(cfg);
   const log = new LogWriter(cfg, Math.ceil((cfg.durationMs / 1000) * 10000) + 1024, LOG_POOL);
-  const hud = drillHud(cfg, run, deps.hud);
-  return startTask(cfg, run, log, opts.onStreak ? streakHud(hud, run, opts.onStreak) : hud, raw, deps, onEnd, opts);
+  let hud = drillHud(cfg, run, deps.hud);
+  if (opts.onStreak) hud = streakHud(hud, run, opts.onStreak);
+  if (opts.onLive) hud = liveHud(hud, run, opts.onLive);
+  return startTask(cfg, run, log, hud, raw, deps, onEnd, opts);
+}
+
+/** `hud`, and after each of its writes the run's live score, told to `onLive` when it changes and once at the end. */
+function liveHud(hud: TaskHud, run: Run, onLive: (score: number) => void): TaskHud {
+  let shown = NaN;
+  return {
+    reset() {
+      hud.reset();
+      shown = NaN;
+    },
+    write(t) {
+      hud.write(t);
+      const score = run.liveScore();
+      // the frame loop writes a finished run exactly once, at its end
+      if (score !== shown || run.finished) {
+        shown = score;
+        onLive(score);
+      }
+    },
+  };
 }
 
 /** `hud`, and after each of its writes the run's hit streak, told to `onStreak` when it changes. */
@@ -280,17 +318,24 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
   onEnd: (e: TaskEnd<R, C>) => void,
   opts: SessionOptions = {},
 ): Session {
-  const { keepLock: holdsLock = false, freshLock = true, start = 'now', countdownMs = START_COUNTDOWN_MS, note = '', microClock = false } = opts;
+  const { keepLock: holdsLock = false, freshLock = true, note = '', microClock = false, startAt, keepOnLockLoss = false } = opts;
+  // A fixed start is a countdown ending at startAt.
+  const fixed = startAt !== undefined;
+  const start: StartOn = fixed ? 'countdown' : (opts.start ?? 'now');
+  const countdownMs = opts.countdownMs ?? START_COUNTDOWN_MS;
   const { input, arena, hud, frames } = deps;
   frames?.reset();
   const openTs = deps.now();
   // The clock's zero: the call, the first click, or the countdown's end.
   let startTs = openTs;
   let waiting = start !== 'now';
-  const countdownEnd = start === 'countdown' ? openTs + countdownMs : Infinity;
-  // The countdown's whole seconds, formatted up front: '1', '2', '3'.
+  const countdownEnd = fixed ? startAt : start === 'countdown' ? openTs + countdownMs : Infinity;
+  // The countdown's whole seconds, formatted up front: '1', '2', '3'. A fixed start shows only the last three.
   const countText: string[] = [''];
-  if (start === 'countdown') for (let n = 1; n <= Math.ceil(countdownMs / 1000); n++) countText.push(String(n));
+  if (fixed) countText.push('1', '2', '3');
+  else if (start === 'countdown') for (let n = 1; n <= Math.ceil(countdownMs / 1000); n++) countText.push(String(n));
+  /** The cue's text for `n` whole seconds left: empty at 0 and, for a fixed start, above 3. */
+  const countIndex = (n: number): number => (n <= 0 || (fixed && n >= countText.length) ? 0 : Math.min(n, countText.length - 1));
   let shownCount = -1;
   // The cue (and note) still show: the frame empties them once the clock runs, never an input handler.
   let cueShown = false;
@@ -441,7 +486,7 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
       const n = Math.ceil((countdownEnd - begin) / 1000);
       if (n !== shownCount && hud.cue) {
         shownCount = n;
-        hud.cue.textContent = countText[Math.min(n, countText.length - 1)];
+        hud.cue.textContent = countText[countIndex(n)];
       }
     }
     if (!waiting && cueShown) {
@@ -478,8 +523,8 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
 
   taskHud.reset();
   if (hud.cue) {
-    shownCount = start === 'countdown' ? countText.length - 1 : -1;
-    hud.cue.textContent = start === 'countdown' ? countText[shownCount] : '';
+    shownCount = fixed ? Math.ceil((countdownEnd - openTs) / 1000) : start === 'countdown' ? countText.length - 1 : -1;
+    hud.cue.textContent = start === 'countdown' ? countText[countIndex(shownCount)] : '';
     if (start === 'now') delete hud.cue.dataset.waiting;
     else hud.cue.dataset.waiting = start;
   }
@@ -487,6 +532,10 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
   cueShown = waiting;
   unsubscribeLost = input.onLockLost(() => {
     if (!live) return;
+    if (keepOnLockLoss) {
+      primed = false; // the next lock's first sample can carry a stale offset
+      return;
+    }
     stop();
     log.release();
     onEnd({ kind: 'aborted' });

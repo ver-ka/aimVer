@@ -26,7 +26,16 @@ function harness(
   countdownMs?: number,
   note?: string,
   freshLock?: boolean,
-  more: { microClock?: boolean; openAt?: number; frames?: FrameStats; renderMs?: number[]; onStreak?: (n: number) => void } = {},
+  more: {
+    microClock?: boolean;
+    openAt?: number;
+    frames?: FrameStats;
+    renderMs?: number[];
+    onStreak?: (n: number) => void;
+    startAt?: number;
+    keepOnLockLoss?: boolean;
+    onLive?: (score: number) => void;
+  } = {},
 ) {
   const input = new FakeInput();
   const calls = { render: 0, setTargets: 0, hits: 0 };
@@ -85,7 +94,18 @@ function harness(
     },
   };
   const ends: SessionEnd[] = [];
-  const session = startSession(cfg, raw, deps, (e) => ends.push(e), { keepLock, start, countdownMs, note, freshLock, microClock: more.microClock, onStreak: more.onStreak });
+  const session = startSession(cfg, raw, deps, (e) => ends.push(e), {
+    keepLock,
+    start,
+    countdownMs,
+    note,
+    freshLock,
+    microClock: more.microClock,
+    onStreak: more.onStreak,
+    startAt: more.startAt,
+    keepOnLockLoss: more.keepOnLockLoss,
+    onLive: more.onLive,
+  });
   opened.push(session);
   /** Runs one frame at absolute time `at`. */
   const frame = (at: number) => {
@@ -1106,5 +1126,172 @@ describe('log buffers', () => {
     h.input.loseLock();
     expect(h.ends).toEqual([{ kind: 'aborted' }]);
     expect(LOG_POOL.lent).toBe(false);
+  });
+});
+
+describe('startSession room options', () => {
+  const at = (more: Parameters<typeof harness>[8], cfg: RunConfig = gridshot) => harness(cfg, true, false, undefined, undefined, undefined, undefined, undefined, more);
+
+  it('startAt: the clock starts at startAt', () => {
+    const h = at({ startAt: START + 4200 });
+    expect(h.hud.cue?.dataset.waiting).toBe('countdown');
+    h.input.emitMove(START + 1, 0, 0);
+    h.frame(START + 16);
+    h.input.emitDown(START + 1000); // ignored
+    h.frame(START + 1016);
+    h.input.emitDown(START + 4100); // ignored
+    h.frame(START + 4116);
+    expect(h.ends).toHaveLength(0);
+    h.input.emitDown(START + 4300);
+    h.frame(START + 4200 + 3000);
+    const end = h.ends[0];
+    if (end?.kind !== 'finished') throw new Error('expected finished');
+    expect(Array.from(end.log.t)).toEqual([100]);
+    expect(Array.from(end.log.kind)).toEqual([1]);
+    expect(end.result.shots).toBe(1);
+  });
+
+  it('startAt: the cue shows only 3, 2, 1, and is empty before', () => {
+    const h = at({ startAt: START + 4200 });
+    expect(h.hud.cue?.textContent).toBe('');
+    h.frame(START + 500);
+    expect(h.hud.cue?.textContent).toBe('');
+    h.frame(START + 1300);
+    expect(h.hud.cue?.textContent).toBe('3');
+    h.frame(START + 2300);
+    expect(h.hud.cue?.textContent).toBe('2');
+    h.frame(START + 3300);
+    expect(h.hud.cue?.textContent).toBe('1');
+    h.frame(START + 4216);
+    expect(h.hud.cue?.textContent).toBe('');
+    expect(h.hud.cue?.dataset.waiting).toBeUndefined();
+  });
+
+  it('startAt overrides start and countdownMs', () => {
+    const h = harness(gridshot, true, false, undefined, 'first shot', 500, undefined, undefined, { startAt: START + 2000 });
+    h.input.emitMove(START + 1, 0, 0);
+    h.frame(START + 16);
+    h.input.emitDown(START + 600); // neither a first shot nor after a 500 ms countdown
+    h.frame(START + 616);
+    h.input.emitDown(START + 2050);
+    h.frame(START + 5000);
+    const end = h.ends[0];
+    if (end?.kind !== 'finished') throw new Error('expected finished');
+    expect(Array.from(end.log.t)).toEqual([50]);
+  });
+
+  it('startAt in the past: run time counts from startAt', () => {
+    const h = at({ startAt: START - 2500 });
+    h.input.emitMove(START + 1, 0, 0);
+    h.input.emitDown(START + 1);
+    h.frame(START + 16);
+    expect(h.hud.cue?.textContent).toBe('');
+    h.frame(START + 600);
+    const end = h.ends[0];
+    if (end?.kind !== 'finished') throw new Error('expected finished');
+    expect(end.log.t[0]).toBeCloseTo(2501, 6);
+    expect(end.result.shots).toBe(1);
+
+    const g = at({ startAt: START - 2500 }, { ...gridshot, durationMs: 2000 });
+    g.frame(START + 16);
+    expect(g.ends).toHaveLength(1);
+    expect(g.ends[0].kind).toBe('finished');
+  });
+
+  it('keepOnLockLoss: Esc does not end the run', () => {
+    const h = at({ keepOnLockLoss: true });
+    let unlocks = 0;
+    h.input.unlock = () => {
+      unlocks++;
+    };
+    h.input.emitMove(START + 1, 0, 0); // the fresh lock's first sample
+    h.frame(START + 16);
+    h.input.emitMove(START + 20, 10, 0);
+    h.input.loseLock();
+    expect(h.ends).toHaveLength(0);
+    expect(h.hasPending()).toBe(true);
+    const renders = h.calls.render;
+    h.frame(START + 1000);
+    expect(h.calls.render).toBe(renders + 1);
+    expect(h.hud.time.textContent).toBe('2.0');
+    h.input.emitMove(START + 1100, 5, 0); // the next lock's first sample: dropped
+    h.input.emitMove(START + 1200, 7, 0);
+    h.frame(START + 2999);
+    expect(h.ends).toHaveLength(0);
+    h.frame(START + 3000);
+    const end = h.ends[0];
+    if (end?.kind !== 'finished') throw new Error('expected finished');
+    expect(Array.from(end.log.t)).toEqual([20, 1200]);
+    expect(Array.from(end.log.dx.slice(0, end.log.n))).toEqual([10, 7]);
+    expect(replay(end.log)).toEqual(end.result);
+    expect(unlocks).toBe(1);
+    expect(h.hasPending()).toBe(false);
+  });
+
+  it('keepOnLockLoss: abort still ends the session', () => {
+    const h = at({ keepOnLockLoss: true });
+    h.frame(START + 16);
+    h.input.loseLock();
+    h.session.abort();
+    expect(h.hasPending()).toBe(false);
+    expect(h.ends).toHaveLength(0);
+  });
+
+  it('without keepOnLockLoss, lock loss aborts as before', () => {
+    const h = at({});
+    h.frame(START + 16);
+    h.input.loseLock();
+    expect(h.ends).toEqual([{ kind: 'aborted' }]);
+    expect(h.hasPending()).toBe(false);
+  });
+
+  it('onLive: the live score only when it changes, the final score last', () => {
+    const lives: number[] = [];
+    const h = at({ onLive: (n) => lives.push(n) });
+    h.input.emitMove(START + 1, 0, 0);
+    h.frame(START + 16);
+    h.frame(START + 32);
+    const [dx, dy] = countsTo(h.aims[h.aims.length - 1], h.targets()[0], gridshot.degPerCount);
+    h.input.emitMove(START + 40, dx, dy);
+    h.input.emitDown(START + 41); // a hit
+    h.frame(START + 48);
+    h.frame(START + 64);
+    h.input.emitDown(START + 70); // a miss
+    h.frame(START + 80);
+    h.frame(START + 96);
+    expect(lives).toEqual([0, 100, 50]);
+    h.frame(START + 3000);
+    const end = h.ends[0];
+    if (end?.kind !== 'finished') throw new Error('expected finished');
+    expect(lives).toEqual([0, 100, 50, end.result.score]);
+  });
+
+  it('without onLive, liveScore is called exactly as often as before', () => {
+    const spy = vi.spyOn(Run.prototype, 'liveScore');
+    try {
+      // gridshot: the HUD reads it once a frame (the end frame included), and nothing more; the same count on the base commit
+      const h = at({});
+      h.input.emitMove(START + 1, 0, 0);
+      for (let i = 1; i <= 10; i++) {
+        h.input.emitDown(START + 16 * i - 3);
+        h.frame(START + 16 * i);
+      }
+      h.frame(START + 3000);
+      expect(h.ends).toHaveLength(1);
+      expect(spy).toHaveBeenCalledTimes(11);
+      // flicks: the HUD never reads it
+      spy.mockClear();
+      const f = at({}, { ...gridshot, drill: 'flicks' });
+      f.input.emitMove(START + 1, 0, 0);
+      for (let i = 1; i <= 10; i++) {
+        f.input.emitDown(START + 16 * i - 3);
+        f.frame(START + 16 * i);
+      }
+      f.frame(START + 3000);
+      expect(f.ends).toHaveLength(1);
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
