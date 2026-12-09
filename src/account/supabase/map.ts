@@ -5,7 +5,7 @@
 // Every time handed to the app is re-serialised with toISOString; the pull cursors alone keep the
 // database's text, microseconds and all, so a page never repeats or skips rows.
 
-import type { BestRow, BoardRow, Doc, DocKind, ProfilePage, Provider, PublicRun, RecentRow, RunRow, SeasonPodium, SeriesPoint, SessionUser } from '../backend';
+import type { BestRow, BoardRow, DailyMe, Doc, DocKind, ProfilePage, Provider, PublicRun, RecentRow, RunRow, SeasonPodium, SeriesPoint, SessionUser } from '../backend';
 import { isStorageAvatar } from '../avatarUpload';
 import { CUSTOM_BANNER, isBannerId } from '../banners';
 import { bannerFileOf, type BannerFile } from '../bannerUpload';
@@ -15,6 +15,8 @@ import { avatarOk, cleanBio, type FinderCard, type OwnProfile, type PublicProfil
 import { repairSocials } from '../socials';
 import { HIDDEN_SETUP, parseRunSummary } from '../summary';
 import type { RunSummary } from '../../store';
+import { addDays, dailyFor, dayIndex, type DailyToday } from '../../daily/def';
+import type { DailyStreak } from '../../daily/streak';
 
 type Row = Record<string, unknown>;
 
@@ -244,6 +246,39 @@ export function seasonRowOf(row: unknown, storageOrigin: string | null = null): 
   if (!r || !board || month === null || !isSeason(month) || (r.rank !== 1 && r.rank !== 2 && r.rank !== 3)) return null;
   if (!uuid(r.user_id) || !str(r.handle) || !num(r.score)) return null;
   return { month, board, rank: r.rank, userId: r.user_id, handle: r.handle, avatarUrl: publicAvatarOf(r.avatar_url, storageOrigin), score: r.score };
+}
+
+/**
+ * GET /api/daily's answer: a date, a number (a whole number of at least 1), a uint32 seed, and the drill,
+ * length and twist that date's rules give (dailyFor under the epoch the number implies). Anything else,
+ * a twist the app would not pick among them, means the app and the server disagree: null.
+ */
+export function dailyTodayOf(v: unknown): DailyToday | null {
+  const r = rowOf(v);
+  if (!r || !str(r.date) || !Number.isFinite(dayIndex(r.date)) || !Number.isSafeInteger(r.number) || (r.number as number) < 1) return null;
+  if (!Number.isInteger(r.seed) || (r.seed as number) < 0 || (r.seed as number) > 0xffffffff) return null;
+  const epoch = addDays(r.date, 1 - (r.number as number));
+  const def = epoch === null ? null : dailyFor(r.date, epoch);
+  if (def === null || def.number !== r.number || def.drill !== r.drill || def.durationMs !== r.durationMs || def.twist !== r.twist) return null;
+  return { ...def, seed: r.seed as number };
+}
+
+/** daily_me's streak, `{ best, last_day, last_run }`. */
+function streakOfJson(v: unknown): DailyStreak | null {
+  const r = rowOf(v);
+  if (!r || !count(r.best) || !count(r.last_run) || !(r.last_day === null || Number.isSafeInteger(r.last_day))) return null;
+  return { best: r.best, lastDay: r.last_day as number | null, lastRun: r.last_run };
+}
+
+/** daily_me's answer: `row` (a daily_page row, its `total` with it) or null, and the streak; null when any of it does not read. */
+export function dailyMeOf(v: unknown, storageOrigin: string | null = null): DailyMe | null {
+  const r = rowOf(v);
+  const streak = r && streakOfJson(r.streak);
+  if (!r || !streak || !('row' in r)) return null;
+  if (r.row === null) return { own: null, streak };
+  const row = boardRowOf(r.row, storageOrigin);
+  const total = rowOf(r.row)?.total;
+  return row && count(total) ? { own: { row, total }, streak } : null;
 }
 
 /** A row of profile_bests. */

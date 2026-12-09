@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RULES_VERSION } from '../../sim';
 import type { RunSummary } from '../../store';
 import type { Ticket } from '../backend';
+import { dailyFor } from '../../daily/def';
 import { AUTH_STORAGE_KEY, SupabaseBackend, storedUser, type Api } from './backend';
 import { reaching } from './map';
 import { BANNER_BYTES_MAX } from '../bannerUpload';
@@ -449,6 +450,47 @@ describe('supabase backend: public reads', () => {
     expect(await b.board({ drill: 'gridshot', durationMs: 30000 }, null, 0)).toEqual({ ok: false, error: 'failed' });
   });
 
+  it('dailyBoard and dailyMe call their rpc with these arguments', async () => {
+    const row = { rank: 1, total: 7, user_id: ME, handle: 'me_1', avatar_url: null, country: null, run_id: ME, score: 9, accuracy: 1, cm360: 30, at: '2026-12-05T00:00:00+00:00', has_log: false };
+    const streak = { best: 3, last_day: 35, last_run: 1 };
+    let me: unknown = { row, streak };
+    const { b, sent } = rig((s) => {
+      if (s.url.pathname === '/rest/v1/rpc/daily_me') return { status: 200, body: me };
+      return { status: 200, body: JSON.parse(s.body!).p_offset === 0 ? [row] : [] };
+    });
+    expect(await b.dailyBoard(35, 1)).toMatchObject({ ok: true, data: { total: 7, rows: [{ rank: 1, userId: ME, at: '2026-12-05T00:00:00.000Z', hasLog: false }] } });
+    expect(sent[0].url.pathname).toBe('/rest/v1/rpc/daily_page');
+    expect(JSON.parse(sent[0].body!)).toEqual({ p_day: 35, p_limit: 100, p_offset: 0 });
+    // A page past the end has no row to carry the size: the first row is asked for it.
+    expect(await b.dailyBoard(35, 3)).toEqual({ ok: true, data: { rows: [], total: 7 } });
+    expect(JSON.parse(sent[1].body!)).toEqual({ p_day: 35, p_limit: 100, p_offset: 200 });
+    expect(JSON.parse(sent[2].body!)).toEqual({ p_day: 35, p_limit: 1, p_offset: 0 });
+    expect(await b.dailyBoard(35, 0)).toEqual({ ok: false, error: 'failed' });
+    expect(await b.dailyBoard(0, 1)).toEqual({ ok: false, error: 'failed' });
+    expect(await b.dailyBoard(1.5, 1)).toEqual({ ok: false, error: 'failed' });
+    expect(sent).toHaveLength(3);
+
+    expect(await b.dailyMe(35, ME)).toMatchObject({ ok: true, data: { own: { row: { rank: 1, userId: ME }, total: 7 }, streak: { best: 3, lastDay: 35, lastRun: 1 } } });
+    expect(sent[3].url.pathname).toBe('/rest/v1/rpc/daily_me');
+    expect(JSON.parse(sent[3].body!)).toEqual({ p_day: 35, p_user: ME });
+    me = { row: null, streak };
+    expect(await b.dailyMe(35, ME)).toEqual({ ok: true, data: { own: null, streak: { best: 3, lastDay: 35, lastRun: 1 } } });
+    // An answer that does not read is failed, never "not on the board".
+    me = { row: null };
+    expect(await b.dailyMe(35, ME)).toEqual({ ok: false, error: 'failed' });
+    // A user id that is no UUID has no row and no streak, unasked; a bad day is failed.
+    const asked = sent.length;
+    expect(await b.dailyMe(35, 'nobody')).toEqual({ ok: true, data: { own: null, streak: { best: 0, lastDay: null, lastRun: 0 } } });
+    expect(await b.dailyMe(0, ME)).toEqual({ ok: false, error: 'failed' });
+    expect(sent).toHaveLength(asked);
+  });
+
+  it('dailyBoard and dailyMe: a database error is failed', async () => {
+    const { b } = rig(() => ({ status: 404, body: { code: 'PGRST202', message: 'Could not find the function public.daily_page', details: null, hint: null } }));
+    expect(await b.dailyBoard(35, 1)).toEqual({ ok: false, error: 'failed' });
+    expect(await b.dailyMe(35, ME)).toEqual({ ok: false, error: 'failed' });
+  });
+
   it('a user id that is no UUID has nothing, unasked', async () => {
     const { b, sent } = rig(() => ({ status: 500 }));
     expect(await b.bests('nobody')).toEqual({ ok: true, data: [] });
@@ -500,6 +542,70 @@ describe('supabase backend: the server routes', () => {
     status = 503;
     expect(await b.tickets({ drill: 'gridshot', durationMs: 30000 }, 1)).toEqual({ ok: false, error: 'failed' });
     expect(calls).toHaveLength(2);
+  });
+
+  it('daily() maps 200, 404, 503 and a throw', async () => {
+    const today = { ...dailyFor('2026-12-05', '2026-11-01')!, seed: 77 };
+    const calls: { path: string; init: RequestInit }[] = [];
+    let reply = (): Response => Response.json(today);
+    const api: Api = async (path, init) => {
+      calls.push({ path, init });
+      return reply();
+    };
+    const { b } = rig(() => ({ status: 500 }), { api, signedIn: false });
+    expect(await b.daily()).toEqual({ ok: true, data: today });
+    expect(calls[0]).toEqual({ path: '/api/daily', init: { method: 'GET' } });
+    reply = () => Response.json({ error: 'no_daily' }, { status: 404 });
+    expect(await b.daily()).toEqual({ ok: true, data: null });
+    reply = () => Response.json({ error: 'unconfigured' }, { status: 503 });
+    expect(await b.daily()).toEqual({ ok: false, error: 'failed' });
+    // A 200 the app does not agree with (another twist), or that is no JSON: failed.
+    reply = () => Response.json({ ...today, twist: today.twist === 'shrinking' ? 'moving' : 'shrinking' });
+    expect(await b.daily()).toEqual({ ok: false, error: 'failed' });
+    reply = () => new Response('<html>', { status: 200 });
+    expect(await b.daily()).toEqual({ ok: false, error: 'failed' });
+    reply = () => {
+      throw new Error('boom');
+    };
+    expect(await b.daily()).toEqual({ ok: false, error: 'failed' });
+    vi.stubGlobal('navigator', { onLine: false });
+    try {
+      const unreachable = rig(() => ({ status: 500 }), {
+        api: reaching(async () => {
+          throw new TypeError('Failed to fetch');
+        }),
+        signedIn: false,
+      });
+      expect(await unreachable.b.daily()).toEqual({ ok: false, error: 'offline' });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('dailyTickets posts { daily: true, count } with the bearer token; a ticket without its day, or anything but 200, is failed', async () => {
+    const DAILY: Ticket = { ...TICKET, daily: 35 };
+    const calls: { path: string; init: RequestInit }[] = [];
+    let body: unknown = { tickets: [DAILY, DAILY] };
+    let status = 200;
+    const api: Api = async (path, init) => {
+      calls.push({ path, init });
+      return Response.json(body, { status });
+    };
+    const { b } = rig(() => ({ status: 500 }), { api });
+    expect(await b.dailyTickets(2)).toEqual({ ok: true, data: [DAILY, DAILY] });
+    expect(calls[0].path).toBe('/api/tickets');
+    expect(calls[0].init.method).toBe('POST');
+    expect((calls[0].init.headers as Record<string, string>).authorization).toBe(`Bearer ${TOKEN}`);
+    expect(JSON.parse(calls[0].init.body as string)).toEqual({ daily: true, count: 2 });
+    body = { tickets: [DAILY, TICKET] };
+    expect(await b.dailyTickets(2)).toEqual({ ok: false, error: 'failed' });
+    body = { error: 'no_daily' };
+    status = 404;
+    expect(await b.dailyTickets(1)).toEqual({ ok: false, error: 'failed' });
+    expect(calls).toHaveLength(3);
+    const signedOut = rig(() => ({ status: 500 }), { api, signedIn: false });
+    expect(await signedOut.b.dailyTickets(1)).toEqual({ ok: false, error: 'failed' });
+    expect(calls).toHaveLength(3);
   });
 
   it('seasons calls GET /api/seasons and maps its rows', async () => {
