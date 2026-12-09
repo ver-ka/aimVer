@@ -55,8 +55,8 @@ describe('startRule', () => {
     const s = state({ members: [member('a', { readyAt: NOW - 1000 }), member('b', { readyAt: NOW - 500 }), member('c')] });
     expect(startRule(s, all, NOW, true).start).toBe(false);
   });
-  it('an unready offline member does not block', () => {
-    const s = state({ members: [member('a', { readyAt: NOW - 1000 }), member('b', { readyAt: NOW - 500 }), member('c')] });
+  it('an unready offline member (not in presence, not seen within 45 s) does not block', () => {
+    const s = state({ members: [member('a', { readyAt: NOW - 1000 }), member('b', { readyAt: NOW - 500 }), member('c', { seenAt: NOW - 46000 })] });
     expect(startRule(s, new Set(['a', 'b']), NOW, true).start).toBe(true);
   });
   it('a watcher does not block', () => {
@@ -76,16 +76,26 @@ describe('startRule', () => {
   });
 });
 
-describe('present, with the bus down', () => {
+describe('present: in presence while the bus is up, or seen within 45 s', () => {
   const none = new Set<string>();
-  it('counts a member seen within 45 s on the corrected clock; presence decides while the bus is up', () => {
+  it('bus up: a member not in presence but seen 10 s ago is present and online; seen 46 s ago is not', () => {
     const s = state({ members: [member('a', { seenAt: NOW - 10000, readyAt: NOW - 1000 }), member('b', { seenAt: NOW - 10000, readyAt: NOW - 500 })] });
-    expect(startRule(s, none, NOW, false).start).toBe(true);
-    expect(startRule(s, none, NOW, true).start).toBe(false);
+    expect(startRule(s, none, NOW, true).start).toBe(true);
+    expect(memberRows(s, 'a', none, NOW, true).map((r) => r.online)).toEqual([true, true]);
+    const stale = state({ members: [member('a', { seenAt: NOW }), member('b', { seenAt: NOW - 46000 })] });
+    expect(presentPlayers(stale, none, NOW, true).map((m) => m.userId)).toEqual(['a']);
+    expect(memberRows(stale, 'a', none, NOW, true).map((r) => r.online)).toEqual([true, false]);
+  });
+  it('bus up: a member in presence with an old seenAt is present', () => {
+    const old = state({ members: [member('a', { seenAt: NOW }), member('b', { seenAt: NOW - 300000 })] });
+    expect(presentPlayers(old, new Set(['b']), NOW, true).map((m) => m.userId)).toEqual(['a', 'b']);
+    expect(memberRows(old, 'a', new Set(['b']), NOW, true).map((r) => r.online)).toEqual([true, true]);
+  });
+  it('bus down: presence is ignored, only seenAt counts (45 s exactly still present)', () => {
     const stale = state({ members: [member('a', { seenAt: NOW, readyAt: NOW - 1000 }), member('b', { seenAt: NOW - 46000, readyAt: NOW - 500 })] });
-    expect(presentPlayers(stale, none, NOW, false).map((m) => m.userId)).toEqual(['a']);
-    expect(startRule(stale, none, NOW, false).start).toBe(false);
-    expect(presentPlayers(stale, new Set(['a', 'b']), NOW, true).map((m) => m.userId)).toEqual(['a', 'b']);
+    expect(presentPlayers(stale, new Set(['a', 'b']), NOW, false).map((m) => m.userId)).toEqual(['a']);
+    expect(startRule(stale, new Set(['a', 'b']), NOW, false).start).toBe(false);
+    expect(memberRows(stale, 'a', new Set(['a', 'b']), NOW, false).map((r) => r.online)).toEqual([true, false]);
     expect(presentPlayers(state({ members: [member('a', { seenAt: NOW - 45000 })] }), none, NOW, false)).toHaveLength(1);
   });
   it('next round and end match by seenAt while the bus is down', () => {
@@ -99,9 +109,9 @@ describe('memberRows', () => {
   it('puts the host first, then by joinedAt, and marks ready, watching, online and me', () => {
     const s = state({
       host: 'c',
-      members: [member('b', { joinedAt: 30, readyAt: 5 }), member('a', { joinedAt: 10, watching: true }), member('c', { joinedAt: 20 })],
+      members: [member('b', { joinedAt: 30, readyAt: 5, seenAt: NOW - 60000 }), member('a', { joinedAt: 10, watching: true }), member('c', { joinedAt: 20 })],
     });
-    const rows = memberRows(s, 'a', new Set(['a', 'c']));
+    const rows = memberRows(s, 'a', new Set(['a', 'c']), NOW, true);
     expect(rows.map((r) => r.userId)).toEqual(['c', 'a', 'b']);
     expect(rows[0]).toEqual({ userId: 'c', handle: 'c_h', avatarUrl: null, host: true, ready: false, watching: false, online: true, me: false });
     expect(rows[1]).toMatchObject({ host: false, watching: true, online: true, me: true });
@@ -208,7 +218,9 @@ describe('hostButtons', () => {
   it('next round between rounds with 2 present players, end match with fewer, rematch when over', () => {
     const between = state({ phase: 'between' });
     expect(hostButtons(between, new Set(['a', 'b']), NOW, true)).toEqual({ next: true, rematch: false, endMatch: false });
-    expect(hostButtons(between, new Set(['a']), NOW, true)).toEqual({ next: false, rematch: false, endMatch: true });
+    // b and c not in presence and last seen 46 s ago
+    const gone = state({ phase: 'between', members: [member('a'), member('b', { seenAt: NOW - 46000 }), member('c', { seenAt: NOW - 46000 })] });
+    expect(hostButtons(gone, new Set(['a']), NOW, true)).toEqual({ next: false, rematch: false, endMatch: true });
     const watcher = state({ phase: 'between', members: [member('a'), member('b', { watching: true })] });
     expect(hostButtons(watcher, new Set(['a', 'b']), NOW, true)).toEqual({ next: false, rematch: false, endMatch: true });
     expect(hostButtons(state({ phase: 'over' }), new Set(['a', 'b']), NOW, true)).toEqual({ next: false, rematch: true, endMatch: false });
@@ -258,7 +270,7 @@ describe('labels', () => {
     for (const h of v.history) if (h.winner !== null) labels.push(h.winner);
     for (const r of [...v.standings, ...v.round]) labels.push(r.handle);
     for (const r of v.round) labels.push(r.status);
-    for (const r of memberRows(state(), 'a', new Set())) labels.push(r.handle);
+    for (const r of memberRows(state(), 'a', new Set(), NOW, true)) labels.push(r.handle);
     expect(labels.length).toBeGreaterThan(10);
     for (const l of labels) expect(labelCaseOk(l), l).toBe(true);
   });

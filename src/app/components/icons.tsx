@@ -147,3 +147,12 @@ export function BackIcon({ size }: { size?: number }): ReactElement {
     </Svg>
   );
 }
+
+/** A crown: the room's host (on their row, and on `make host`). */
+export function CrownIcon({ size }: { size?: number }): ReactElement {
+  return (
+    <Svg size={size}>
+      <path d="M2.5 12.5h11M3 10.5 2 4.5l3.5 2.5L8 3l2.5 4L14 4.5l-1 6z" />
+    </Svg>
+  );
+}

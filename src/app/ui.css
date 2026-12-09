@@ -1225,6 +1225,65 @@ td.lb-date { color: var(--fg); }
 .lost-links a { color: var(--dim); text-decoration: none; }
 .lost-links a:hover, .lost-links a:focus-visible { color: var(--hi); }
 
+/* Rooms: the list (make a room, join by code, the public rooms) and the room page (the code, the settings, the members, the controls). */
+.rms { max-width: 880px; }
+.rms-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; margin: 6px 0 26px; }
+.rms-title { margin: 0; font-size: 28px; font-weight: 500; color: var(--hi); }
+.rms-make { display: flex; align-items: center; gap: 14px; }
+.rms-note, .rm-note { color: var(--orange); font-size: 14px; }
+.rms-sec { margin: 0 0 26px; }
+.rms-h { margin: 0 0 10px; font-size: 13px; font-weight: 500; color: var(--dim); }
+.rms-join { display: flex; gap: 8px; align-items: center; }
+.rms-code, .rm-codefield { font: inherit; background: var(--bg3); color: var(--hi); border: 1px solid var(--edge); border-radius: 6px; padding: 5px 8px; min-width: 0; }
+.rms-code { width: 88px; letter-spacing: 0.12em; }
+.rms-code:focus, .rm-codefield:focus { outline: 1px solid var(--blue); }
+.rms-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.rms-row { display: grid; grid-template-columns: minmax(0, 1fr) 64px 72px auto; align-items: center; gap: 16px; padding: 10px 12px 10px 16px; background: var(--bg2); border-radius: 8px; }
+.rms-set { color: var(--hi); }
+.rms-n { color: var(--fg); font-variant-numeric: tabular-nums; text-align: right; }
+.rms-phase { color: var(--dim); font-size: 14px; }
+.rms-none { margin: 0; color: var(--dim); font-size: 14px; }
+.rms-dim, .rm-dim { color: var(--dim); }
+
+.rm { max-width: 1040px; }
+/* a centred state: outside, signed out, another tab, busy, not found */
+.rm-out, .rm-lost { display: grid; align-content: center; }
+.rm-peek { display: grid; justify-items: center; gap: 14px; text-align: center; }
+.rm-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin: 6px 0 18px; }
+.rm-code { margin: 0; font-size: 32px; font-weight: 600; letter-spacing: 0.08em; color: var(--hi); font-variant-numeric: tabular-nums; }
+.rm-flags { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+.rm-tag { padding: 4px 10px; color: var(--fg); background: var(--bg2); border-radius: 6px; font-size: 14px; }
+/* a two-state button (ready, watching, lock, mute reactions): on reads filled and ringed in blue, as a chosen segment */
+.btn.rm-toggle[aria-pressed='true'] { color: var(--hi); background: var(--bg3); border-color: var(--blue); }
+.rm-body { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 28px; align-items: start; }
+.rm-main { display: grid; gap: 18px; align-content: start; }
+.rm-settings { margin: 0; font-size: 17px; color: var(--hi); }
+.rm-picker { display: grid; gap: 10px; justify-items: start; padding: 16px; background: var(--bg2); border-radius: 8px; }
+.rm-picker .seg { background: var(--bg); }
+.rm-fixed { padding: 7px 14px; color: var(--fg); background: var(--bg); border-radius: 8px; white-space: nowrap; }
+.rm-codeform { display: flex; align-items: center; gap: 12px; width: 100%; }
+.rm-codefield { width: 100%; max-width: 420px; }
+.rm-own, .rm-start { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rm-facts { display: flex; gap: 18px; color: var(--fg); font-variant-numeric: tabular-nums; }
+.rm-refused, .rm-state-line { margin: 0; color: var(--orange); font-size: 15px; }
+.rm-state-line { color: var(--hi); font-size: 17px; }
+.rm-side { display: grid; gap: 14px; align-content: start; }
+.rm-members { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.rm-member { display: grid; grid-template-columns: 8px 28px minmax(0, 1fr) auto 64px; align-items: center; gap: 10px; min-height: 44px; padding: 6px 10px; background: var(--bg2); border-radius: 8px; }
+.rm-member[data-me] { box-shadow: inset 2px 0 0 var(--blue); }
+.rm-dot { width: 8px; height: 8px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--edge); }
+.rm-dot.on { background: var(--green); box-shadow: none; }
+.rm-who { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.rm-handle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--hi); }
+.rm-crown { display: inline-grid; color: var(--yellow); }
+.rm-bubble { padding: 1px 8px; color: var(--bg); background: var(--blue); border-radius: 10px; font-size: 13px; white-space: nowrap; }
+.rm-state { color: var(--dim); font-size: 13px; white-space: nowrap; }
+.rm-state.ready { color: var(--green); }
+.rm-acts { display: flex; justify-content: flex-end; gap: 2px; }
+.rm-reacts { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.rm-react-btns { display: flex; gap: 6px; }
+.rm-key { margin-right: 6px; color: var(--dim); font-size: 12px; }
+
 /*
  * The podium, wherever a rank shows (home's rank tag and week placements, the profile's bests and
  * placement, a board's rank and the pinned own row, a run's board line): gold, silver, bronze. Last in the file and more

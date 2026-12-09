@@ -1,8 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
-import { FAKE_TAB_SESSION_KEY } from '../src/account/client';
+import { FAKE_STATE_KEY, FAKE_TAB_SESSION_KEY } from '../src/account/client';
 import type { Backend } from '../src/account/backend';
-import { PROVIDER_USERS, type FakeState } from '../src/account/fake/state';
-import { fakeState, signedIn, useFake } from './account';
+import { PROVIDER_USERS, emptyState, type FakeState } from '../src/account/fake/state';
+import { signedIn, useFake } from './account';
 
 // Two tabs of one browser are two players of the fake (a tab session each), writing one shared state
 // (localStorage) under the fake's Web Lock. Each tab is its own renderer, with its own copy of
@@ -18,6 +18,15 @@ function twoPlayers(): Partial<FakeState> {
 }
 
 type Fake = { backend: Backend };
+
+/**
+ * The fake's state as this tab reads it inside the fake's lock: right after another tab's last write,
+ * a plain read of this tab's localStorage copy can still be behind; under the lock it is not.
+ */
+async function lockedState(page: Page): Promise<FakeState> {
+  const raw = await page.evaluate((key) => navigator.locks.request('aimver-fake-state', () => localStorage.getItem(key)), FAKE_STATE_KEY);
+  return { ...emptyState(), ...(raw === null ? {} : (JSON.parse(raw) as Partial<FakeState>)) };
+}
 
 /** Opens the page as player `uid` (its tab session); the fake is already selected on it (useFake). */
 async function openTab(page: Page, uid: string): Promise<void> {
@@ -46,7 +55,7 @@ test('two tabs writing at once lose no write', async ({ context }) => {
       }
     }, 100);
   await Promise.all([peeks(pa), peeks(pb)]);
-  let s = await fakeState(pa);
+  let s = await lockedState(pa);
   const rows = (uid: string, kind: string) => (s.roomLimits ?? []).filter((l) => l.userId === uid && l.kind === kind).length;
   expect([rows(A, 'peek'), rows(B, 'peek')]).toEqual([100, 100]);
 
@@ -71,7 +80,7 @@ test('two tabs writing at once lose no write', async ({ context }) => {
     }
   }, code);
   await Promise.all([toggles, joins]);
-  s = await fakeState(pb);
+  s = await lockedState(pb);
   expect(rows(B, 'join')).toBe(50);
   expect(rows(A, 'create')).toBe(1);
   const room = s.rooms!.find((r) => r.code === code)!;

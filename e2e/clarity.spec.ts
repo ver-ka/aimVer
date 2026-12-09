@@ -26,6 +26,7 @@ import {
   readySignIn,
   readyTooltip,
 } from './clarity-play';
+import { readyRoomLobby, readyRoomPeek, readyRooms } from './rooms';
 import { THEMES, contrast, iconContrasts, textContrasts, withStart, withTheme, withoutDevIndicator } from './helpers';
 
 // The contrast sweep: every screen of the clarity pass under every theme. Text must read at 4.5 or
@@ -225,6 +226,10 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
   { name: 'tooltip', path: '/custom', ready: readyTooltip, selector: 'main.page', tip: '[data-testid=preset-row] [data-tip]:hover' },
   { name: 'check', path: '/', ready: readyCheck, selector: '[data-testid=overlay]' },
   { name: 'convert', path: '/', ready: readyConvert, selector: 'main.page' },
+  // rooms over the fake: the list with one public room, the host's lobby (3 members, one reacting) and a room seen from outside
+  { name: 'rooms', path: '/', ready: readyRooms, selector: 'main.page' },
+  { name: 'room-lobby', path: '/', ready: readyRoomLobby, selector: 'main.page' },
+  { name: 'room-peek', path: '/', ready: readyRoomPeek, selector: 'main.page' },
 ];
 
 // One test per theme and screen, each from a fresh page: a failure names its screen, and the list can grow.

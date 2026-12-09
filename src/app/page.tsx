@@ -17,6 +17,7 @@ import { CustomCard } from './home/CustomCard';
 import { finderCardView } from './home/finder';
 import { FunboxCard } from './home/FunboxCard';
 import { FinderCard } from './home/FinderCard';
+import { RoomsCard } from './home/RoomsCard';
 import { STILLS } from './home/stills';
 import { DailyCard } from './home/DailyCard';
 import { dailyCardView } from './home/daily';
@@ -157,6 +158,7 @@ export default function Home() {
           <FinderCard view={finderView} />
           <CustomCard presets={presets ? listedPresets(presets).length : null} playlists={playlists} />
           <FunboxCard />
+          <RoomsCard />
           <ConvertCard view={convertView} />
         </div>
       </section>

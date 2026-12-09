@@ -7,8 +7,18 @@ import type { RoomMember, RoomResult, RoomRoundView, RoomState } from '../../roo
 
 export interface MemberRow { userId: string; handle: string; avatarUrl: string | null; host: boolean; ready: boolean; watching: boolean; online: boolean; me: boolean }
 
-/** The lobby's member list: the host first, then by `joinedAt`. */
-export function memberRows(state: RoomState, me: string, online: ReadonlySet<string>): MemberRow[] {
+/**
+ * Present (the online dot, the start rule, `next round`): in presence while the bus is up, or seen
+ * within PRESENT_MS of `now` (the corrected server clock; the server's own roster rule). With the bus
+ * down presence is ignored. A member whose WebSocket is blocked never shows in presence, but their
+ * polling keeps `seenAt` fresh, so the server counts them: so does the page.
+ */
+export function isPresent(m: RoomMember, online: ReadonlySet<string>, now: number, busUp: boolean): boolean {
+  return (busUp && online.has(m.userId)) || m.seenAt >= now - PRESENT_MS;
+}
+
+/** The lobby's member list: the host first, then by `joinedAt`; `online` as isPresent. */
+export function memberRows(state: RoomState, me: string, online: ReadonlySet<string>, now: number, busUp: boolean): MemberRow[] {
   return [...state.members]
     .sort((a, b) => Number(b.userId === state.host) - Number(a.userId === state.host) || a.joinedAt - b.joinedAt)
     .map((m) => ({
@@ -18,19 +28,14 @@ export function memberRows(state: RoomState, me: string, online: ReadonlySet<str
       host: m.userId === state.host,
       ready: m.readyAt !== null,
       watching: m.watching,
-      online: online.has(m.userId),
+      online: isPresent(m, online, now, busUp),
       me: m.userId === me,
     }));
 }
 
-/**
- * The present non-watching members: who the start rule and `next round` count. While the bus is up,
- * present is being in presence (`online`). While it is not (never up yet, or down), presence says
- * nothing, so it is the server's own roster rule: seen within PRESENT_MS of `now` (the corrected
- * server clock), so a room still starts and advances with Realtime down.
- */
+/** The present (isPresent) non-watching members: who the start rule and `next round` count. */
 export function presentPlayers(state: RoomState, online: ReadonlySet<string>, now: number, busUp: boolean): RoomMember[] {
-  return state.members.filter((m) => !m.watching && (busUp ? online.has(m.userId) : m.seenAt >= now - PRESENT_MS));
+  return state.members.filter((m) => !m.watching && isPresent(m, online, now, busUp));
 }
 
 /**

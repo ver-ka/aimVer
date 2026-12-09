@@ -29,6 +29,7 @@ import {
   readySeasons,
   readySignIn,
 } from './clarity-play';
+import { readyRoomLobby, readyRoomPeek, readyRooms } from './rooms';
 import { BUILTIN_PRESETS } from '../src/preset';
 import { openHistory, playlistWithLogs, seedHistory, summary } from './history-seed';
 import { SHEET_THEMES, withStart, withTheme, withoutDevIndicator } from './helpers';
@@ -261,6 +262,10 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
   { name: 'finder-check', path: '/', ready: readyFinderCheck, selector: 'html' },
   { name: 'check', path: '/', ready: readyCheck, selector: 'html' },
   { name: 'convert', path: '/', ready: readyConvert, selector: 'html' },
+  // rooms over the fake: the list with one public room, the host's lobby (3 members, one reacting) and a room seen from outside
+  { name: 'rooms', path: '/', ready: readyRooms, selector: 'html' },
+  { name: 'room-lobby', path: '/', ready: readyRoomLobby, selector: 'html' },
+  { name: 'room-peek', path: '/', ready: readyRoomPeek, selector: 'html' },
 ];
 
 // One test per theme and screen, each from a fresh page.

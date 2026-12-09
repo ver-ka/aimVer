@@ -304,9 +304,9 @@ test('the convert card shows cm/360 and the in-game sens and opens /convert', as
 test('the funbox card sits after custom and opens /funbox', async ({ page }) => {
   await page.goto('/');
   const tools = page.locator('.tools > .tool');
-  await expect(tools).toHaveCount(4);
+  await expect(tools).toHaveCount(5);
   const ids = await tools.evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')));
-  expect(ids).toEqual(['finder-card', 'custom-card', 'funbox-card', 'convert-card']);
+  expect(ids).toEqual(['finder-card', 'custom-card', 'funbox-card', 'rooms-card', 'convert-card']);
   const card = page.getByTestId('funbox-card');
   await expect(card.getByRole('heading', { level: 3 })).toHaveText('funbox');
   // before a first pick: how many twists there are
@@ -314,7 +314,7 @@ test('the funbox card sits after custom and opens /funbox', async ({ page }) => 
   await expect(card).toContainText('twists');
   await expect(page.getByTestId('funbox-card-pick')).toHaveCount(0);
   await noSentences(page, 'funbox-card');
-  // the four cards two by two, each the same width: finder and custom, then funbox and convert
+  // the cards two by two, each the same width: finder and custom, then funbox and rooms, then convert
   const boxes = await tools.evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => ({ x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width) })));
   expect(new Set(boxes.map((b) => b.w)).size).toBe(1);
   expect(boxes[0].y).toBe(boxes[1].y);
@@ -331,6 +331,21 @@ test('the funbox card sits after custom and opens /funbox', async ({ page }) => 
   await open.click();
   await expect(page).toHaveURL('/funbox');
   await expect(page.getByRole('group', { name: 'twist' }).locator('[aria-pressed="true"]')).toContainText('tiny targets');
+});
+
+test('the rooms card sits after funbox and opens /rooms', async ({ page }) => {
+  await page.goto('/');
+  const ids = await page.locator('.tools > .tool').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')));
+  expect(ids.indexOf('rooms-card')).toBe(ids.indexOf('funbox-card') + 1);
+  const card = page.getByTestId('rooms-card');
+  await expect(card.getByRole('heading', { level: 3 })).toHaveText('rooms');
+  await expect(card.getByTestId('rooms-card-players')).toHaveText('2–8');
+  await expect(card).toContainText('players');
+  await noSentences(page, 'rooms-card');
+  const open = card.getByRole('link', { name: 'open' });
+  await expect(open).toHaveClass(/\bbtn\b/);
+  await open.click();
+  await expect(page).toHaveURL('/rooms');
 });
 
 test('home: drills then tools; each drill, finder and custom card with its still', async ({ page }) => {
