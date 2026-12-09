@@ -174,6 +174,46 @@ describe('daily', () => {
     expect((await mine(a, 20, 100)).map((d) => d[0])).toEqual([60]);
   });
 
+  it('daily_days ranks each played day as daily_window does: ties by time then run id, held, hidden, verified and banned rows passed over', async () => {
+    const players = [];
+    for (let i = 0; i < 12; i++) players.push(await player(i === 11));
+    const ids = (k: number) => `00000000-0000-4000-8000-${String(k).padStart(12, '0')}`;
+    let k = 0;
+    for (const day of [2, 3, 4]) {
+      for (const [i, uid] of players.entries()) {
+        // scores tie in pairs; within a pair the time ties on day 3, so the run id decides
+        const score = 100 - Math.floor(i / 2) * 10;
+        const at = day === 3 ? '2026-12-10T05:00:00Z' : `2026-12-10T0${(i % 2) + 1}:00:00Z`;
+        await daily(uid, day, score, { at, id: ids(++k) });
+        // rows that never rank, over everyone: held, hidden, a verified run's
+        if (i % 3 === 0) await daily(uid, day, 999, { held: true });
+        if (i % 4 === 1) await daily(uid, day, 998, { hidden: true });
+        if (i % 5 === 2) await daily(uid, day, 997, { verified: true });
+      }
+    }
+    // a player whose only row on day 4 is held: played, not ranked
+    const heldOnly = await player();
+    await daily(heldOnly, 4, 1000, { held: true });
+    for (const uid of [...players, heldOnly]) {
+      const got = await as(user(uid), `select * from public.daily_days($1, 1, 9)`, [uid]);
+      for (const day of [2, 3, 4]) {
+        const want = await db.sql<{ rank: string; total: string }>(`select rank, total from public.daily_window($1) where user_id = $2`, [day, uid]);
+        const row = got.find((r) => r.day === day);
+        const banned = uid === players[11];
+        if (banned) {
+          expect(row).toBeUndefined();
+          continue;
+        }
+        if (uid === heldOnly && day !== 4) continue;
+        expect([day, row && (row.rank === null ? null : Number(row.rank)), row && (row.total === null ? null : Number(row.total))]).toEqual([
+          day,
+          want[0] ? Number(want[0].rank) : null,
+          want[0] ? Number(want[0].total) : null,
+        ]);
+      }
+    }
+  });
+
   it('a client reads through the functions only', async () => {
     const uid = await player();
     const run = await daily(uid, 5, 10);

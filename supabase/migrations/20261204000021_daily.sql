@@ -137,22 +137,64 @@ $$;
 -- size, or nulls when none of the day's rows ranks (all held). The daily page's calendar. It answers the
 -- signed-in caller alone: for any other p_user (or no session) it returns no rows, so no one learns
 -- another player's held days; anon cannot call it. A span is 42 days at most (a month's grid), the rest
--- is cut, so a read walks at most 42 boards.
+-- is cut.
+--
+-- The rank is daily_window's, worked out without building each board (a month of boards at 20000
+-- players a day would take seconds): the caller's best counted row of each day (`mine`), then each
+-- player's best row of those days read in daily_runs_board's order (`raw`, a stream with no sort). A row
+-- whose run does not count (hidden, or a verified run's) is rare: the players with one on a day (`bad`)
+-- have their best counted row of it found again (`fixed`). The rank is 1 plus the shown players whose
+-- best comes before the caller's in (score desc, at, run_id), and the total is the shown players.
 create function public.daily_days(p_user uuid, p_from integer, p_to integer)
   returns table (day integer, rank bigint, total bigint)
   language sql stable security definer set search_path = ''
   as $$
-  select x.day, w.rank, w.total
-  from (
+  with played as (
     select distinct d.day
     from public.daily_runs d
     join public.runs r on r.user_id = d.user_id and r.id = d.run_id and not r.hidden
     where p_user = (select auth.uid())
       and d.user_id = p_user and d.day between p_from and least(p_to, p_from + 41)
       and exists (select 1 from public.profiles p where p.id = p_user and not p.banned)
-  ) x
-  left join lateral (select w.rank, w.total from public.daily_window(x.day) w where w.user_id = p_user) w on true
-  order by x.day
+  ), mine as (
+    select distinct on (d.day) d.day, d.score, d.at, d.run_id
+    from public.daily_runs d
+    join public.runs r on r.user_id = d.user_id and r.id = d.run_id and not r.hidden and not r.verified
+    where d.user_id = p_user and not d.held and d.day in (select played.day from played)
+    order by d.day, d.score desc, d.at, d.run_id
+  ), bad as (
+    select e.day, e.user_id, e.run_id
+    from public.daily_runs e
+    join public.runs r on r.user_id = e.user_id and r.id = e.run_id and (r.hidden or r.verified)
+    where e.day = any(array(select mine.day from mine)) and not e.held
+  ), raw as (
+    select distinct on (d.day, d.user_id) d.day, d.user_id, d.score, d.at, d.run_id
+    from public.daily_runs d
+    where d.day = any(array(select mine.day from mine)) and not d.held
+    order by d.day, d.user_id, d.score desc, d.at, d.run_id
+  ), fixed as (
+    select distinct on (d.day, d.user_id) d.day, d.user_id, d.score, d.at, d.run_id
+    from public.daily_runs d
+    where (d.day, d.user_id) in (select bad.day, bad.user_id from bad) and not d.held
+      and (d.user_id, d.run_id) not in (select bad.user_id, bad.run_id from bad)
+    order by d.day, d.user_id, d.score desc, d.at, d.run_id
+  ), best as (
+    select raw.day, raw.user_id, raw.score, raw.at, raw.run_id from raw
+    where (raw.day, raw.user_id) not in (select bad.day, bad.user_id from bad)
+    union all
+    select fixed.day, fixed.user_id, fixed.score, fixed.at, fixed.run_id from fixed
+  ), ranks as (
+    select b.day, 1 + count(*) filter (where b.score > m.score or (b.score = m.score and (b.at, b.run_id) < (m.at, m.run_id))) as rank,
+      count(*) as total
+    from best b
+    join mine m on m.day = b.day
+    where b.user_id in (select p.id from public.profiles p where not p.banned)
+    group by b.day
+  )
+  select p.day, k.rank, k.total
+  from played p
+  left join ranks k on k.day = p.day
+  order by p.day
 $$;
 
 revoke execute on function public.daily_page(integer, integer, integer), public.daily_me(integer, uuid),
