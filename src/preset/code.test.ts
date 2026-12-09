@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_PRESETS } from './builtin';
-import { CODE_MAX_LENGTH, decodePreset, encodePreset } from './code';
+import { CODE_MAX_LENGTH, codeRules, decodePreset, encodePreset } from './code';
 import { defaultStep } from './repair';
-import { DRILL_IDS } from '../sim';
+import { DRILL_IDS, RULES_VERSION } from '../sim';
 import type { Preset } from './types';
 
 const NOW = '2026-12-01T10:00:00.000Z';
@@ -99,5 +99,18 @@ describe('share code', () => {
     const p = decodePreset(b64(json), 'mine', NOW);
     expect(p).toMatchObject({ id: 'mine', createdAt: NOW });
     expect(p).not.toHaveProperty('builtin');
+  });
+});
+
+describe('codeRules', () => {
+  it('reads the rules field of a code', () => {
+    expect(codeRules(encodePreset(BUILTIN_PRESETS[0]))).toBe(RULES_VERSION);
+    expect(codeRules(b64(JSON.stringify({ v: 1, rules: 3, name: 'old', steps: [defaultStep('gridshot')] })))).toBe(3);
+  });
+  it('is null for garbage or a missing number', () => {
+    expect(codeRules('aimver1.!!')).toBeNull();
+    expect(codeRules('hello')).toBeNull();
+    expect(codeRules(b64(JSON.stringify({ v: 1, rules: '5', steps: [] })))).toBeNull();
+    expect(codeRules(b64('[5]'))).toBeNull();
   });
 });

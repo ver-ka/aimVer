@@ -57,7 +57,8 @@ function trimAscii(s: string): string {
   return a === 0 && b === s.length ? s : s.slice(a, b);
 }
 
-export function decodePreset(code: string, id: string, now: string): Preset | null {
+/** The code's JSON object, read as `decodePreset` reads it; null when it does not decode to an object. */
+function codeJson(code: string): object | null {
   try {
     if (typeof code !== 'string') return null;
     const text = trimAscii(code);
@@ -66,10 +67,22 @@ export function decodePreset(code: string, id: string, now: string): Preset | nu
     if (!bytes) return null;
     const parsed: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
-    // Dates come from the caller, never from the code.
-    const { name, steps } = parsed as { name?: unknown; steps?: unknown };
-    return repairPreset({ name, steps }, id, now);
+    return parsed;
   } catch {
     return null;
   }
+}
+
+export function decodePreset(code: string, id: string, now: string): Preset | null {
+  const parsed = codeJson(code);
+  if (!parsed) return null;
+  // Dates come from the caller, never from the code.
+  const { name, steps } = parsed as { name?: unknown; steps?: unknown };
+  return repairPreset({ name, steps }, id, now);
+}
+
+/** The rules version a code was made under: its `rules` field when the code decodes and the field is a number, else null. */
+export function codeRules(code: string): number | null {
+  const rules = (codeJson(code) as { rules?: unknown } | null)?.rules;
+  return typeof rules === 'number' ? rules : null;
 }
