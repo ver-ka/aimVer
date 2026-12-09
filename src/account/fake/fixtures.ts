@@ -6,6 +6,7 @@ import type { RunSummary } from '../../store';
 import { BOARDS, type Board } from '../boards';
 import { periodStart } from '../periods';
 import { dailyDate, dailyFor, dailyNumber, utcDate } from '../../daily/def';
+import { awardAll } from './badges';
 import type { FakeDaily, FakeRun, FakeState } from './state';
 import { FIXTURE_DAILY_EPOCH, emptyState } from './state';
 
@@ -29,9 +30,12 @@ const NAMED = ['demo', 'empty', 'quiet'];
 const HELD_OWNER = 0;
 const HIDDEN_OWNER = 1;
 const BANNED = 2;
+/** A generated player who grinds gridshot 30 s: GRIND_RUNS more runs, each below their best there and played with it. */
+const GRINDER = 3;
+const GRIND_RUNS = 120;
 /**
  * The daily's players, by index among the generated ones (none of the named players, nor the held,
- * hidden or banned owners above): one on a 4-day streak ending yesterday, one with a held verdict, one
+ * hidden or banned owners or the grinder above): one on a 4-day streak ending yesterday, one with a held verdict, one
  * with a hidden daily run, one with two runs on a day, one who plays every day, then players who play
  * some days.
  */
@@ -257,9 +261,11 @@ function dailyRuns(players: readonly Player[], now: number): { runs: FakeRun[]; 
  * Every player has a run on gridshot 30 s but `empty`, so 118 are counted there (all time) and rank 105 exists. Verified runs are spread
  * over the 52 weeks before `now`, with some today and this week on gridshot 30 s; clusters has none
  * today. One held run, one hidden run and one banned player, each of which would be #1
- * on gridshot 30 s, all played at `now`. Every other player's all-time best on each board has a
+ * on gridshot 30 s, all played at `now`. One grinder plays 120 more runs of gridshot 30 s below
+ * their best there and at its time (over 100 runs and an hour played). Every other player's all-time best on each board has a
  * stored log (an empty gzip: no run decodes from it), demo's among them. No player has changed their
- * handle (`handleChangedAt` null). About 1500 runs, under 1 MB as JSON. Players, scores and logs do
+ * handle (`handleChangedAt` null). Badges as the launch backfill awards them at `now` (awardAll: all
+ * backfilled; no picks). About 1600 runs, under 1 MB as JSON. Players, scores and logs do
  * not depend on `now`; only the dates do (on a Monday, this week is today).
  */
 export function fixtureState(now: number): FakeState {
@@ -325,6 +331,17 @@ export function fixtureState(now: number): FakeState {
     for (const d of best.values()) logged.add(d);
   }
 
+  // The grinder: 120 runs of 30 s (an hour, over 100 runs) beside their best on gridshot 30 s, at its
+  // time and below its score, so no board, period, rank or log changes. Their own generator, so the
+  // draws above are as before.
+  const grinder = crowd[GRINDER];
+  const best = drafts.filter((d) => d.userId === grinder.id && onBoard(d, grid30)).sort((a, b) => b.summary.score - a.summary.score)[0];
+  const grind = mulberry32(8);
+  for (let i = 0; i < GRIND_RUNS; i++) {
+    const score = best.summary.score - 50 * (1 + (i % 20));
+    drafts.push({ ...best, summary: { ...best.summary, id: uuidOf(grind), seed: Math.floor(grind() * 2 ** 31), score, ...pointsNumbers(score, grind) } });
+  }
+
   const runs: FakeRun[] = drafts.map((d) => {
     const at = new Date(atOf(d.when, now)).toISOString();
     const logPath = logged.has(d) ? `${d.userId}/${d.summary.id}.avl.gz` : null;
@@ -379,13 +396,17 @@ export function fixtureState(now: number): FakeState {
 
   // The dailies come last, so the first held and hidden runs are still the board's special rows.
   const dailies = dailyRuns(players, now);
-  return {
-    ...emptyState(),
-    users: players.map((p) => ({ id: p.id, avatarUrl: null })),
-    profiles,
-    runs: [...runs, ...dailies.runs],
-    logs,
-    daily: dailies.daily,
-    dailyEpoch: FIXTURE_DAILY_EPOCH,
-  };
+  // The badges the launch backfill gives this world (awardAll), at `now`.
+  return awardAll(
+    {
+      ...emptyState(),
+      users: players.map((p) => ({ id: p.id, avatarUrl: null })),
+      profiles,
+      runs: [...runs, ...dailies.runs],
+      logs,
+      daily: dailies.daily,
+      dailyEpoch: FIXTURE_DAILY_EPOCH,
+    },
+    now,
+  );
 }

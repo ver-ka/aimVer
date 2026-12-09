@@ -3,6 +3,7 @@ import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import {
   readyAccountEditor,
+  readyBadgePicker,
   readyBoard,
   readyCheck,
   readyClaim,
@@ -22,8 +23,11 @@ import {
   readyHomeDaily,
   readyFinderNoMatch,
   readyFinderResult,
+  readyLeaderboardBadges,
+  readyLeaderboardBadgesPhone,
   readyPlaylistResult,
   readyProfile,
+  readyProfileBadges,
   readyResult,
   readyRunPage,
   readySeasons,
@@ -247,12 +251,19 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
   { name: 'daily-not-found', path: '/', ready: readyDailyLost, selector: 'html' },
   // the boards' world over the fake; seasons with its clock in 2027
   { name: 'board', path: '/leaderboards/gridshot/30', ready: readyBoard, selector: 'html' },
+  // each row's badge beside its handle, the first one's tooltip open; and at 390 px
+  { name: 'leaderboard-badges', path: '/leaderboards/gridshot/30', ready: readyLeaderboardBadges, selector: 'html' },
+  { name: 'leaderboard-badges-390', path: '/leaderboards/gridshot/30', ready: readyLeaderboardBadgesPhone, selector: 'html' },
   { name: 'profile', path: '/u/demo', ready: readyProfile, selector: 'html' },
+  // the badges strip, a badge's tooltip open
+  { name: 'profile-badges', path: '/u/demo', ready: readyProfileBadges, selector: 'html' },
   { name: 'seasons', path: '/leaderboards/seasons', ready: readySeasons, selector: 'html' },
   // sign in, the handle claim (after a taken one) and the account's editor, over the fake
   { name: 'sign-in', path: '/account', ready: readySignIn, selector: 'html' },
   { name: 'claim', path: '/account', ready: readyClaim, selector: 'html' },
   { name: 'account-editor', path: '/account', ready: readyAccountEditor, selector: 'html' },
+  // the editor's badge picker: auto (the rarest) and demo's earned badges
+  { name: 'badge-picker', path: '/account', ready: readyBadgePicker, selector: 'html' },
   { name: 'delete-armed', path: '/account', ready: readyDeleteArmed, selector: 'html' },
   // the sens finder (a session played in test mode), the turn check and the converter
   { name: 'finder-dashboard', path: '/', ready: readyFinderDashboard, selector: 'html' },

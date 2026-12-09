@@ -9,7 +9,7 @@ const BODY_MAX = MAX_SUBMIT_BYTES + 65536;
 
 /**
  * multipart/form-data: `meta`, the JSON of `{ summary, ticket }`, and `log`, the gzipped log. Every
- * answer carries a Server-Timing header: the phases reached (guard, replay, write, log, rank) and the total.
+ * answer carries a Server-Timing header: the phases reached (guard, replay, write, log, rank, badges) and the total.
  */
 export async function POST(request: Request): Promise<Response> {
   const timings = new Timings();

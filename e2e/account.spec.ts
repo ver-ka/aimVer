@@ -5,11 +5,12 @@ import { HANDLE_COOLDOWN_MS } from '../src/account/handle';
 import { utcDay } from '../src/account/periods';
 import { BANNERS, bannerAllowed, type Placement } from '../src/account/banners';
 import { BOARDS } from '../src/account/boards';
+import { badgeDef, sortBadges } from '../src/account/badges';
 import { counted, ranked, type FakeState } from '../src/account/fake/state';
 import { RETURN_KEY, bannerName } from '../src/app/account/logic';
 import { asPlayer, drawnImage, fakeState, fixture, signedIn, useFake } from './account';
 import { pngOf } from '../src/account/testing';
-import { noSentences, paletteColour } from './helpers';
+import { SHEET_THEMES, noSentences, paletteColour, withTheme } from './helpers';
 import { seedHistory, summary } from './history-seed';
 
 // Sign in, the handle claim, the navbar's account menu, the account's editor, export, delete and sign
@@ -290,7 +291,7 @@ test.describe('the editor', () => {
       });
     const edge = await textLeft(account(page).locator('label.ac-l', { hasText: 'bio' }));
     for (const legend of await account(page).locator('legend').all()) expect(Math.abs((await textLeft(legend)) - edge)).toBeLessThan(1);
-    expect(await account(page).locator('legend').count()).toBe(4);
+    expect(await account(page).locator('legend').count()).toBe(5);
     // with changes to save, save is the page's one primary: the shared button, filled blue
     await expect(save(page)).toHaveClass(/\bbtn\b.*\bprimary\b/);
     await expect(save(page)).toHaveCSS('background-color', await paletteColour(page, '--blue'));
@@ -401,7 +402,7 @@ test.describe('the editor', () => {
     await useFake(page, signedIn('player', { bio: 'GG EZ', socials: { x: 'VexAim' } }));
     await page.goto('/account');
     await expect(account(page).locator('label.ac-l')).toHaveText(['handle', 'bio', 'country', 'X', 'Twitch', 'YouTube', 'Discord', 'TikTok', "KovaaK's", 'website']);
-    await expect(account(page).locator('legend')).toHaveText(['socials', 'show on profile', 'avatar', 'banner']);
+    await expect(account(page).locator('legend')).toHaveText(['socials', 'show on profile', 'avatar', 'banner', 'featured badge']);
     await expect(account(page).locator('.ac-f > .ac-l:not(label)')).toHaveText(['setup', 'finder']);
     // the player's own text shows as typed, in data-player
     await expect(field(page, 'bio')).toHaveValue('GG EZ');
@@ -493,6 +494,118 @@ test.describe('the editor', () => {
     await save(page).click();
     await expect(page.getByTestId('saved')).toBeVisible();
     expect((await stored(page)).bannerChoice).toBe('grid');
+  });
+
+  test('badge picker: auto plus the earned badges in rarity order; picking one and saving keeps it', async ({ page }) => {
+    // demo holds early supporter (given by fixture()) and beta tester (the fixture's award); the board row's badge is Task 10's
+    const state = asPlayer(fixture(), 'demo');
+    const demo = state.profiles.find((p) => p.handle === 'demo')!;
+    const earned = sortBadges((state.badges ?? []).filter((b) => b.userId === demo.id).map((b) => ({ id: b.badge }))).map((b) => b.id);
+    expect(earned.length).toBeGreaterThan(1);
+    await useFake(page, state);
+    await page.goto('/account');
+    const picker = page.getByTestId('badge-picker');
+    await expect(account(page).getByRole('radiogroup', { name: 'featured badge', exact: true })).toHaveAttribute('data-testid', 'badge-picker');
+    const radios = picker.getByRole('radio');
+    await expect(radios).toHaveCount(1 + earned.length);
+    // auto first, then each earned badge (its glyph and name), rarest first
+    await expect(picker.locator('[data-badge-choice]')).toHaveCount(1 + earned.length);
+    await expect(picker.locator('[data-badge-choice]').first()).toHaveAttribute('data-badge-choice', 'auto');
+    await expect(picker.locator('[data-badge-choice]:not([data-badge-choice="auto"]) .ac-bdg-name')).toHaveText(earned.map((id) => badgeDef(id).name));
+    await expect(picker.locator('[data-badge-choice]:not([data-badge-choice="auto"]) .bdg.bdg-tile')).toHaveCount(earned.length);
+    // each its badge's ring, in the profile's colours
+    for (const id of earned) await expect(picker.locator(`[data-badge-choice="${id}"] .bdg`)).toHaveAttribute('data-family', badgeDef(id).family);
+    await expect(radios.nth(1)).toHaveAccessibleName(badgeDef(earned[0]).name);
+    await expect(radios.first()).toBeChecked();
+    await noSentencesIn(page);
+
+    await picker.getByTestId('badge-supporter').click();
+    await expect(picker.getByRole('radio', { name: 'early supporter', exact: true })).toBeChecked();
+    await save(page).click();
+    await expect(page.getByTestId('saved')).toBeVisible();
+    expect((await stored(page, 'demo')).badgeChoice).toBe('supporter');
+    // a click on the chip already picked edits nothing (the saved notice stays)
+    await picker.getByTestId('badge-supporter').click();
+    await expect(page.getByTestId('saved')).toBeVisible();
+    await expect(save(page)).toBeDisabled();
+    await page.reload();
+    await expect(page.getByTestId('badge-picker').getByRole('radio', { name: 'early supporter', exact: true })).toBeChecked();
+
+    // the arrow keys move the pick; back to auto saves null
+    await page.getByTestId('badge-picker').getByRole('radio', { name: 'early supporter', exact: true }).focus();
+    await page.keyboard.press('ArrowUp');
+    await expect(page.getByTestId('badge-auto').getByRole('radio')).toBeChecked();
+    await save(page).click();
+    await expect(page.getByTestId('saved')).toBeVisible();
+    expect((await stored(page, 'demo')).badgeChoice).toBeNull();
+  });
+
+  test('auto shows the rarest', async ({ page }) => {
+    await useFake(page, asPlayer(fixture(), 'demo'));
+    await page.goto('/account');
+    const auto = page.getByTestId('badge-auto');
+    await expect(auto).toHaveAttribute('data-badge', 'supporter');
+    await expect(auto.getByRole('radio')).toHaveAccessibleName('auto');
+    await expect(auto.getByRole('radio')).toHaveAccessibleDescription('early supporter');
+    await expect(auto.locator('.bdg')).toHaveCount(1);
+    await noSentencesIn(page);
+  });
+
+  test('auto alone when nothing is earned', async ({ page }) => {
+    await useFake(page, signedIn('player'));
+    await page.goto('/account');
+    const picker = page.getByTestId('badge-picker');
+    await expect(picker.getByTestId('badge-none')).toHaveText('no badges yet');
+    await expect(picker.getByRole('radio')).toHaveCount(1);
+    await expect(page.getByTestId('badge-auto').getByRole('radio')).toBeChecked();
+    await expect(page.getByTestId('badge-auto')).not.toHaveAttribute('data-badge');
+    await noSentencesIn(page);
+  });
+
+  test('a stored pick not earned shows auto checked, stays saved until auto is clicked', async ({ page }) => {
+    const state = asPlayer(fixture(), 'demo');
+    state.profiles = state.profiles.map((p) => (p.handle === 'demo' ? { ...p, badgeChoice: 'dev' } : p));
+    await useFake(page, state);
+    await page.goto('/account');
+    const picker = page.getByTestId('badge-picker');
+    await expect(picker.getByRole('radio', { name: 'beta tester', exact: true })).toBeVisible();
+    await expect(page.getByTestId('badge-auto').getByRole('radio')).toBeChecked();
+    await expect(picker.getByRole('radio', { name: 'dev', exact: true })).toHaveCount(0);
+    // reading the list changes nothing: the form is as it was opened
+    await expect(save(page)).toBeDisabled();
+    // clicking auto (already checked) clears the stale pick, and saving stores auto
+    await page.getByTestId('badge-auto').click();
+    await expect(save(page)).toBeEnabled();
+    await save(page).click();
+    await expect(page.getByTestId('saved')).toBeVisible();
+    expect((await stored(page, 'demo')).badgeChoice).toBeNull();
+  });
+
+  test('a failed read shows failed and retry, and save still works', async ({ page }) => {
+    const state = asPlayer(fixture(), 'demo');
+    state.profiles = state.profiles.map((p) => (p.handle === 'demo' ? { ...p, badgeChoice: 'beta' } : p));
+    await useFake(page, { ...state, failing: ['profile'] });
+    await page.goto('/account');
+    const picker = page.getByTestId('badge-picker');
+    const failed = page.getByTestId('badge-picker-failed');
+    await expect(failed).toHaveText('failedretry');
+    await expect(picker.getByRole('radio')).toHaveCount(1);
+    // the list is unknown, so the stored pick may be held: auto is not claimed
+    await expect(page.getByTestId('badge-auto').getByRole('radio')).not.toBeChecked();
+    await noSentencesIn(page);
+
+    // the stored pick is not cleared by a read that failed
+    await field(page, 'bio').fill('flicks');
+    await save(page).click();
+    await expect(page.getByTestId('saved')).toBeVisible();
+    const p = await stored(page, 'demo');
+    expect(p.bio).toBe('flicks');
+    expect(p.badgeChoice).toBe('beta');
+
+    await page.evaluate(() => window.__aimverFake!.set({ failing: [] }));
+    await failed.getByRole('button', { name: 'retry', exact: true }).click();
+    await expect(failed).toHaveCount(0);
+    await expect(picker.getByRole('radio', { name: 'beta tester', exact: true })).toBeChecked();
   });
 
   test('banner: upload checks the file by its bytes and size, then shows it, chooses custom, and saves; replace; remove', async ({ page }) => {
@@ -910,6 +1023,30 @@ test.describe('screens', () => {
     }
     await shoot(page, 'banner-editor');
   });
+
+  // several badges (demo) and none (a new player), in the dark and light defaults, at both widths
+  for (const t of SHEET_THEMES) {
+    for (const who of ['several', 'none'] as const) {
+      test(`badge picker, ${who}, ${t.theme}`, async ({ page }) => {
+        const state = who === 'several' ? asPlayer(fixture(), 'demo') : signedIn('player');
+        await withTheme(page, t);
+        await useFake(page, state);
+        await page.goto('/account');
+        const picker = page.getByTestId('badge-picker');
+        await expect(who === 'none' ? picker.getByTestId('badge-none') : picker.locator('[data-badge-choice]').nth(1)).toBeVisible();
+        for (const [w, h] of [
+          [1440, 900],
+          [390, 844],
+        ] as const) {
+          await page.setViewportSize({ width: w, height: h });
+          await page.waitForTimeout(200);
+          await picker.scrollIntoViewIfNeeded();
+          await page.screenshot({ path: path.join(DIR!, `badge-picker-${who}-${t.theme}-${w}.png`) });
+          await picker.screenshot({ path: path.join(DIR!, `badge-picker-${who}-${t.theme}-${w}-crop.png`) });
+        }
+      });
+    }
+  }
 
   test('banner picker: custom upload states', async ({ page }) => {
     const webp = await drawnImage(page, 'image/webp');

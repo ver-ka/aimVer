@@ -452,6 +452,47 @@ describe('supabase server store', () => {
     await expect(store.keepBan(ME)).rejects.toThrow('keep_ban');
   });
 
+  it('awardBadges, awardRanks and sweepBadges call their rpc with these arguments; an rpc error throws', async () => {
+    let answer: Answer = { status: 200, body: 2 };
+    const { store, sent } = rig(() => answer);
+    expect(await store.awardBadges(ME, { runId: RUN, rank: 3 })).toBe(true);
+    answer = { status: 200, body: 0 };
+    expect(await store.awardBadges(ME, null)).toBe(true);
+    // null: a rank grant passed over its locked run, to be tried once more.
+    answer = { status: 200, body: null };
+    expect(await store.awardBadges(ME, { runId: RUN, rank: 3 })).toBe(false);
+    answer = { status: 200, body: 5 };
+    expect(await store.awardRanks(Date.parse('2027-01-01T00:00:00.000Z'))).toBe(5);
+    answer = { status: 200, body: RUN };
+    expect(await store.sweepBadges(null, 1000)).toBe(RUN);
+    answer = { status: 200, body: null };
+    expect(await store.sweepBadges(RUN, 50)).toBeNull();
+    expect(sent.map((s) => [s.method, s.url.pathname, json(s)])).toEqual([
+      ['POST', '/rest/v1/rpc/award_badges', { p_user: ME, p_run: RUN, p_rank: 3 }],
+      ['POST', '/rest/v1/rpc/award_badges', { p_user: ME, p_run: null, p_rank: null }],
+      ['POST', '/rest/v1/rpc/award_badges', { p_user: ME, p_run: RUN, p_rank: 3 }],
+      ['POST', '/rest/v1/rpc/award_ranks', { p_now: '2027-01-01T00:00:00.000Z' }],
+      ['POST', '/rest/v1/rpc/award_sweep', { p_after: null, p_limit: 1000 }],
+      ['POST', '/rest/v1/rpc/award_sweep', { p_after: RUN, p_limit: 50 }],
+    ]);
+    for (const s of sent) expect(s.headers.get('apikey')).toBe(SECRET);
+    // The function missing (a server ahead of its migration), or the database failing.
+    for (const fail of [
+      { status: 404, body: { code: 'PGRST202', message: 'Could not find the function', details: null, hint: null } },
+      { status: 500, body: pgError('XX000', 'down') },
+    ]) {
+      answer = fail;
+      await expect(store.awardBadges(ME, null)).rejects.toThrow('award_badges');
+      await expect(store.awardRanks(0)).rejects.toThrow('award_ranks');
+      await expect(store.sweepBadges(null, 10)).rejects.toThrow('award_sweep');
+    }
+    // An answer that is no count, or no id.
+    answer = { status: 200, body: 'x' };
+    await expect(store.awardBadges(ME, null)).rejects.toThrow('award_badges');
+    await expect(store.awardRanks(0)).rejects.toThrow('award_ranks');
+    await expect(store.sweepBadges(null, 10)).rejects.toThrow('award_sweep');
+  });
+
   it('claimAvatar is avatar_claim; an unknown answer throws', async () => {
     let body: unknown = 'too_fast';
     const { store, sent } = rig(() => ({ status: 200, body }));

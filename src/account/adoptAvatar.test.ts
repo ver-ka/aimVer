@@ -59,6 +59,7 @@ function own(over: Partial<OwnProfile> = {}): OwnProfile {
     showFinder: true,
     handleChangedAt: null,
     bannerChoice: null,
+    badgeChoice: null,
     bannerUpload: null,
     bannerHidden: false,
     avatarCustom: false,

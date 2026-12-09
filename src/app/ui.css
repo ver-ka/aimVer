@@ -176,7 +176,11 @@ html[data-session] .wk-slot:empty { height: 83px; margin: 0 0 16px; background: 
 .btn-icon:disabled { color: var(--dim); cursor: default; opacity: 0.5; }
 [data-tip] { position: relative; }
 [data-tip]::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); padding: 3px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg3); color: var(--hi); font-size: 12px; line-height: 1.4; white-space: nowrap; pointer-events: none; opacity: 0; visibility: hidden; z-index: 20; }
-[data-tip]:is(:hover, :focus-visible)::after { opacity: 1; visibility: visible; }
+/* on hover only where a pointer hovers: a touch screen keeps a tapped control "hovered", its tip left up */
+[data-tip]:focus-visible::after { opacity: 1; visibility: visible; }
+@media (hover: hover) {
+  [data-tip]:hover::after { opacity: 1; visibility: visible; }
+}
 .btns { display: flex; flex-wrap: wrap; gap: 8px; }
 .field input[type='checkbox'] { accent-color: var(--blue); justify-self: start; }
 .st-check { justify-self: start; text-decoration: none; }
@@ -808,6 +812,19 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .ac-bn-img { position: relative; overflow: hidden; background: var(--bg); }
 .ac-bn-img img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .ac-bn-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding-bottom: 24px; }
+/* The badge picker: a wrapping row of chips, auto first (the badge it shows after a rule, dimmed), then each earned badge's glyph and name. */
+.ac-bdgs { margin: 0; padding: 0; border: 0; min-width: 0; }
+.ac-bdgs > legend { width: 100%; margin-bottom: 14px; padding: 14px 0 0; }
+.ac-bdg-list { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* each choice its badge's ring (BadgeIcon) and name; auto the ring it shows after a rule */
+.ac-bdg { position: relative; display: inline-flex; align-items: center; gap: 9px; min-height: 44px; box-sizing: border-box; padding: 6px 10px 6px 6px; font-size: 13px; line-height: 18px; color: var(--fg); white-space: nowrap; }
+.ac-bdg.on { color: var(--hi); }
+.ac-bdg-in { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
+.ac-bdg:has(.ac-bdg-in:focus-visible) { outline: 1px solid var(--blue); outline-offset: 2px; }
+.ac-bdg-auto-name { padding-left: 6px; }
+.ac-bdg-auto { display: inline-flex; align-items: center; gap: 8px; margin-left: 1px; padding-left: 10px; border-left: 1px solid var(--line); color: var(--dim); }
+.ac-bdg-empty { font-size: 13px; }
+.ac-bdgs .pf-failed { margin-top: 12px; }
 .ac-file { position: relative; }
 .ac-file.off { opacity: 0.5; cursor: default; }
 .ac-file-in { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
@@ -900,6 +917,47 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .pf-social:hover, .pf-social:focus-visible { color: var(--hi); }
 .pf-glyph { display: block; flex: none; }
 .pf-discordname { color: var(--fg); }
+/* badges: the heading, then a row of crosshair rings (BadgeIcon), each its tip on hover, focus or a tap; the rows wrap */
+.pf-badges { background: var(--bg2); border-radius: 10px; padding: 20px 24px; }
+.pf-badges > .pf-h { margin-bottom: 14px; }
+.pf-badge-list { display: flex; flex-wrap: wrap; gap: 14px 16px; margin: 0; padding: 0; list-style: none; }
+.pf-badge { position: relative; display: block; border-radius: 8px; cursor: default; -webkit-tap-highlight-color: transparent; }
+.pf-badge:focus:not(:focus-visible) { outline: none; }
+.pf-badge .bdg-tile { transition: transform 120ms ease; }
+.pf-badge:focus .bdg-tile { transform: translateY(-1px); }
+.pf-badge:focus .bdg-ring { opacity: 1; }
+@media (hover: hover) {
+  .pf-badge:hover .bdg-tile { transform: translateY(-1px); }
+  .pf-badge:hover .bdg-ring { opacity: 1; }
+}
+/*
+ * a badge's tip: under its badge (the heading above stays in sight), centred on it and moved sideways to
+ * stay inside the page's gutter, its caret on the badge, as wide as its widest line (Badges.tsx sets
+ * --tip-x, --tip-w and --tip-caret); the name, what it is for, when. Hidden from screen readers (the
+ * badge holds the same as sr-only text); no box while hidden, so it never widens the page.
+ */
+.pf-tip { display: none; position: absolute; z-index: 20; top: calc(100% + 9px); left: var(--tip-x, 0); width: var(--tip-w, max-content); max-width: calc(100vw - 32px); box-sizing: border-box; padding: 7px 10px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg3); text-align: left; white-space: normal; pointer-events: none; }
+.pf-tip::before { content: ''; position: absolute; top: -5px; left: calc(var(--tip-caret, 15px) - 4px); width: 8px; height: 8px; box-sizing: border-box; border-top: 1px solid var(--line); border-left: 1px solid var(--line); background: var(--bg3); transform: rotate(45deg); }
+.pf-tip > span { display: block; }
+.pf-tip-name { color: var(--hi); font-size: 13px; line-height: 18px; font-weight: 600; }
+.pf-tip-about { color: var(--fg); font-size: 12px; line-height: 17px; }
+.pf-tip-when { margin-top: 2px; color: var(--dim); font-size: 12px; line-height: 17px; font-variant-numeric: tabular-nums; }
+/* shown on focus (a click, a tap or the keyboard) and, where there is a pointer that hovers, on hover; one at a time: a hovered badge's tip hides a focused one's */
+.pf-badge:focus .pf-tip { display: block; }
+@media (hover: hover) {
+  .pf-badge:hover .pf-tip { display: block; }
+  .pf-badge-list:has(.pf-badge:hover) .pf-badge:not(:hover) .pf-tip { display: none; }
+}
+/*
+ * a badge's art (BadgeIcon): its glyph in its family's colour (--bdg-c) inside a crosshair ring, straight
+ * on the card; as a tile, 32 px; small, 16 px
+ */
+.bdg { display: inline-flex; flex: none; align-items: center; justify-content: center; color: var(--bdg-c, var(--blue)); }
+.bdg > svg { display: block; flex: none; }
+.bdg-tile { width: 32px; height: 32px; }
+.bdg-small { width: 16px; height: 16px; }
+/* the ring stays quieter than what it frames, full strength while its badge is hovered or focused */
+.bdg-ring { opacity: 0.55; transition: opacity 120ms ease; }
 .pf-mid { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 28px; align-items: start; }
 .pf-mid.pf-solo { grid-template-columns: minmax(0, 1fr); }
 .pf-readout { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px 12px; font-size: 13px; color: var(--dim); font-variant-numeric: tabular-nums; }
@@ -1006,6 +1064,7 @@ a.pf-score:hover { color: var(--blue); }
   .pf-about { margin-top: 20px; flex-direction: column; align-items: flex-start; }
   .pf-mid { grid-template-columns: minmax(0, 1fr); gap: 20px; }
   .pf-bests, .pf-setup, .pf-activity, .pf-progress, .pf-recent, .pf-seasons { padding: 16px; }
+  .pf-badges { padding: 16px; }
   .pf-hrow { flex-wrap: wrap; }
   .pf-btable th[scope='row'] { width: 84px; padding-right: 6px; font-size: 13px; }
   .pf-cell { padding: 10px 4px; }
@@ -1085,6 +1144,25 @@ td.lb-date { color: var(--fg); }
 .lb-pinonly tfoot td { border-top: 0; }
 .lb-pin td.lb-rank { color: var(--hi); }
 .lb-top { flex: none; margin-left: 8px; font-size: 13px; color: var(--fg); }
+/*
+ * a row's one badge (BoardTable's RowBadge): its small glyph beside the handle, which shrinks first. Its
+ * tip, as the profile's but above the badge (the row's line stays in sight): its name and what it is
+ * for, placed by components/tips.ts (--tip-x, --tip-w, --tip-caret) inside the page's gutter; no box
+ * while hidden, so it never widens the page. Shown on focus (a click, a tap or the keyboard) and, where
+ * a pointer hovers, on hover; one at a time.
+ */
+.lb-badge { position: relative; flex: none; display: inline-flex; margin-left: -2px; border-radius: 3px; cursor: default; -webkit-tap-highlight-color: transparent; }
+.lb-badge:focus:not(:focus-visible) { outline: none; }
+.lb-tip { display: none; position: absolute; z-index: 20; bottom: calc(100% + 9px); left: var(--tip-x, 0); width: var(--tip-w, max-content); max-width: calc(100vw - 32px); box-sizing: border-box; padding: 6px 10px 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg3); text-align: left; white-space: normal; pointer-events: none; }
+.lb-tip::before { content: ''; position: absolute; bottom: -5px; left: calc(var(--tip-caret, 8px) - 4px); width: 8px; height: 8px; box-sizing: border-box; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--bg3); transform: rotate(45deg); }
+.lb-tip > span { display: block; }
+.lb-tip-name { color: var(--hi); font-size: 13px; line-height: 18px; font-weight: 600; }
+.lb-tip-about { color: var(--fg); font-size: 12px; line-height: 17px; }
+.lb-badge:focus .lb-tip { display: block; }
+@media (hover: hover) {
+  .lb-badge:hover .lb-tip { display: block; }
+  .lb-table:has(.lb-badge:hover) .lb-badge:not(:hover) .lb-tip { display: none; }
+}
 .lb-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; font-size: 13px; }
 .lb-pager { display: grid; grid-template-columns: 4ch auto 4ch; grid-template-areas: 'prev page next'; align-items: center; gap: 16px; }
 .lb-prev { grid-area: prev; }
@@ -1197,7 +1275,9 @@ td.lb-date { color: var(--fg); }
   .ss-month { padding: 16px; }
   .ss-boards { grid-template-columns: max-content minmax(0, 1fr); }
   .lb-pin .av { display: none; }
-  .lb-top { font-size: 12px; }
+  /* tighter, so a short handle stays whole beside its badge and top n% */
+  .lb-who { gap: 6px; }
+  .lb-top { margin-left: 0; font-size: 12px; }
   .lb-table { font-size: 13px; }
   .lb-table th, .lb-table td { padding: 0 6px; }
   .lb-table th { padding-bottom: 8px; }

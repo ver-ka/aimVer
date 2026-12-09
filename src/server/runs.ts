@@ -20,6 +20,8 @@ import { judgeDaily } from './daily';
 import { Timings } from './timing';
 
 const UINT32_MAX = 2 ** 32 - 1;
+/** How long a submit waits on its badge award before it answers without it (the grants may still land). */
+export const BADGES_TIMEOUT_MS = 2500;
 /** The most of a user agent a mismatch's detail keeps. */
 export const USER_AGENT_MAX = 256;
 
@@ -82,6 +84,35 @@ export async function logOf(gz: Uint8Array): Promise<RunLog | null> {
 }
 
 /**
+ * awardBadges for the run, and once more when a rank grant passed over its run for a lock (aimed at a
+ * hide in flight, which goes first on the profile; a lock held by another writer likely outlasts the
+ * retry, and the daily award_ranks grants it then). An award that throws is logged, and is otherwise
+ * nothing: the run's answer stands. One that takes past BADGES_TIMEOUT_MS is logged and left to finish
+ * on its own (every grant is idempotent; the sweep catches up), so it never holds up the answer.
+ */
+async function award(deps: ServerDeps, user: string, place: { runId: string; rank: number } | null): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<'timeout'>((resolve) => {
+    timer = setTimeout(() => resolve('timeout'), BADGES_TIMEOUT_MS);
+  });
+  try {
+    if ((await Promise.race([awarding(deps, user, place), late])) === 'timeout') console.error('badges', 'timeout');
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The award itself, never throwing (a late throw after the timeout is logged too). */
+async function awarding(deps: ServerDeps, user: string, place: { runId: string; rank: number } | null): Promise<'done'> {
+  try {
+    if (!(await deps.store.awardBadges(user, place)) && place !== null) await deps.store.awardBadges(user, place);
+  } catch (e) {
+    console.error('badges', e instanceof Error ? e.message : String(e));
+  }
+  return 'done';
+}
+
+/**
  * Judges a claimed submission and writes its run: unverified with a reason (the summary as sent), or
  * verified, maybe held, with the replayed summary. When an earlier call on this ticket already
  * verified the run (a retry past the claim's lease overtaking a slow first call), nothing is
@@ -103,7 +134,7 @@ async function judge(
   timings: Timings,
 ): Promise<{ result: SubmitResult; detail: unknown }> {
   const unverified = async (reason: Reason, detail: unknown = null) => {
-    await timings.time('write', () => deps.store.writeRun(user, { summary, verified: false, held: false, logPath: null }));
+    await timings.time('write', () => deps.store.writeRun(user, { summary, verified: false, held: false, logPath: null, consistency: null }));
     return { result: result('unverified', reason, null, false), detail };
   };
 
@@ -154,7 +185,8 @@ async function judge(
   // finished (or stopped before finishing). The replay is deterministic, so this call's outcome is
   // that call's: it is recorded (the first one recorded stays), without an upload, so no claim is
   // left pending for good.
-  const row: RunRow = { summary: { ...v.summary, at }, verified: true, held, logPath: path };
+  // the replay's consistency is stored for the perfect badge; the browser's numbers are never read for it
+  const row: RunRow = { summary: { ...v.summary, at }, verified: true, held, logPath: path, consistency: v.analysis.consistency };
   const wrote = await timings.time('write', () => deps.store.writeRun(user, row));
   // The run is verified (or held) now: nothing after the write may turn that into an error.
   let logStored = false;
@@ -170,6 +202,9 @@ async function judge(
   const rank = held ? null : await timings.time('rank', () => deps.store.rankOf(user, board).catch(() => null));
   // A new best: counted (verified, not held) and above the all-time best read before the write; an equal score is not.
   const newBest = !held && above(allTime);
+  // The run's badges: the account's and runs' always, the rank's only for a new best (the rank read is
+  // the player's best). They never change the answer.
+  await timings.time('badges', () => award(deps, user, !held && newBest && rank !== null ? { runId: summary.id, rank: rank.rank } : null));
   return { result: result(held ? 'held' : 'verified', reason, rank, logStored, newBest), detail: null };
 }
 
@@ -204,7 +239,7 @@ export async function submitUser(deps: ServerDeps, token: string | null): Promis
  * the claim (retry later); 200 with the first outcome for a retry of a finished one. Else the run is
  * judged (a daily ticket's run by judgeDaily, src/server/daily.ts) and written, the outcome recorded,
  * and 200 with the first outcome recorded. `timings` gets
- * each phase's time (guard, replay, write, log, rank), for the route's Server-Timing header.
+ * each phase's time (guard, replay, write, log, rank, badges), for the route's Server-Timing header.
  */
 export async function handleSubmitAs(
   deps: ServerDeps,

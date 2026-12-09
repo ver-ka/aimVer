@@ -2,6 +2,7 @@
 // the board rule over it.
 
 import type { Doc, Provider, RunRow, SubmitResult } from '../backend';
+import type { BadgeId } from '../badges';
 import { BOARDS, isBoard, rankRuns, type Board, type RankableRun, type RankedRun } from '../boards';
 import type { BannerFile } from '../bannerUpload';
 import { finishedSeasons, seasonWindow } from '../periods';
@@ -32,8 +33,10 @@ export const FAKE_STORAGE_ORIGIN = 'https://fakefakefakefakefake.supabase.co';
  * (avatar_hidden, avatar_busy_until, avatar_day, avatar_day_count), absent false and free; a custom
  * avatar is `avatarUrl` pointing at its file in FakeState.avatars.
  */
-export type StoredProfile = Omit<OwnProfile, 'bannerUpload' | 'bannerHidden' | 'avatarCustom' | 'avatarHidden'> & {
+export type StoredProfile = Omit<OwnProfile, 'bannerUpload' | 'bannerHidden' | 'avatarCustom' | 'avatarHidden' | 'badgeChoice'> & {
   banned: boolean;
+  /** The badge pick (profiles.badge), stored whether earned or not; absent is null (auto). */
+  badgeChoice?: BadgeId | null;
   bannerHidden?: boolean;
   bannerStamp?: BannerFile | null;
   /** The banner slot (banner_busy_until, ms), the UTC day of the last counted upload (banner_day) and that day's uploads (banner_day_count); absent is free and none. */
@@ -60,6 +63,13 @@ export const FIXTURE_DAILY_EPOCH = '2026-11-01';
 /** A stored custom banner (the bucket's object, which only the server writes): its content type, its bytes as base64, and when it was written (the fake's clock, ms). */
 export interface FakeBanner { type: string; data: string; at: number }
 
+/**
+ * A stored award (the database's badges row, with its badge_runs): when it was earned, the runs that
+ * hold a run-bound badge (RUN_BOUND; none for the rest), and whether the launch backfill granted it.
+ * Written by the fake's awards alone (badges.ts).
+ */
+export interface FakeBadge { userId: string; badge: BadgeId; at: string; runs: { runId: string; board: Board }[]; backfill: boolean }
+
 /** A stored custom avatar, as FakeBanner: its content type, its bytes as base64, and when it was written. */
 export interface FakeAvatar { type: string; data: string; at: number }
 
@@ -74,6 +84,8 @@ export interface FakeState {
   profiles: StoredProfile[];
   runs: FakeRun[];
   docs: (Doc & { userId: string; updatedAt: string })[];
+  /** The awards (badges.ts); absent is none. */
+  badges?: FakeBadge[];
   /** path → base64 of the gzip bytes */
   logs: Record<string, string>;
   /** path → when the log was last written (the fake's clock, ms); a log missing here has no known time, and is never an orphan. */
@@ -96,7 +108,7 @@ export interface FakeState {
   skewMs: number;
   /** Rows per pull page. */
   pageCap: number;
-  /** Public reads named here (`bests`, `activity`, `recent`, `series`, `board`, `boardRank`, `seasons`, `daily`, `dailyBoard`, `dailyMe`) answer `failed`: for browser tests of one section failing. */
+  /** Public reads named here (`profile`, `bests`, `activity`, `recent`, `series`, `board`, `boardRank`, `seasons`, `daily`, `dailyBoard`, `dailyMe`) answer `failed`: for browser tests of one section failing. */
   failing: string[];
   /**
    * Calls named here (`ownProfile`, `board`, `daily`, `dailyBoard`, `dailyMe`) do not answer while named: for browser tests of a read that hangs

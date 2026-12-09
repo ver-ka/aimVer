@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import {
   readyAccountEditor,
+  readyBadgePicker,
   readyBoard,
   readyCheck,
   readyClaim,
@@ -18,8 +19,10 @@ import {
   readyFinderPaused,
   readyFinderResetAsk,
   readyFinderResult,
+  readyLeaderboardBadges,
   readyPlaylistResult,
   readyProfile,
+  readyProfileBadges,
   readyResult,
   readyRunPage,
   readySeasons,
@@ -206,12 +209,18 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
   { name: 'daily', path: '/', ready: readyDaily, selector: 'main.page' },
   // the boards' world over the fake; seasons with its clock in 2027
   { name: 'board', path: '/leaderboards/gridshot/30', ready: readyBoard, selector: 'main.page' },
+  // each row's badge beside its handle, the first one's tooltip open (its text read with the page's)
+  { name: 'leaderboard-badges', path: '/leaderboards/gridshot/30', ready: readyLeaderboardBadges, selector: 'main.page' },
   { name: 'profile', path: '/u/demo', ready: readyProfile, selector: 'main.page' },
+  // the badges strip, a badge's tooltip open (its text read with the page's)
+  { name: 'profile-badges', path: '/u/demo', ready: readyProfileBadges, selector: 'main.page' },
   { name: 'seasons', path: '/leaderboards/seasons', ready: readySeasons, selector: 'main.page' },
   // sign in, the handle claim (after a taken one) and the account's editor, over the fake
   { name: 'sign-in', path: '/account', ready: readySignIn, selector: 'main.page' },
   { name: 'claim', path: '/account', ready: readyClaim, selector: 'main.page' },
   { name: 'account-editor', path: '/account', ready: readyAccountEditor, selector: 'main.page' },
+  // the editor's badge picker: auto (the rarest) and demo's earned badges
+  { name: 'badge-picker', path: '/account', ready: readyBadgePicker, selector: 'main.page' },
   { name: 'delete-armed', path: '/account', ready: readyDeleteArmed, selector: 'main.page' },
   // the sens finder (a session played in test mode), the turn check and the converter
   { name: 'finder-dashboard', path: '/', ready: readyFinderDashboard, selector: 'main.page' },
@@ -267,4 +276,14 @@ test('iconContrasts reads an icon against the fill behind it', async ({ page }) 
   expect(reads.map((r) => r.label)).toEqual(['Pale', 'Dark']);
   expect(reads[0].ratio).toBeLessThan(1.2);
   expect(reads[1].ratio).toBeGreaterThan(20);
+});
+
+test("iconContrasts reads a badge's ring against the card under it", async ({ page }) => {
+  await page.setContent(
+    `<div style="background:#000000"><span class="bdg" data-family="dev" style="color:#808080"><svg width="32" height="32"><circle cx="16" cy="16" r="13" stroke="currentColor" fill="none"/></svg></span></div>`,
+  );
+  const reads = await iconContrasts(page, 'div');
+  expect(reads.map((r) => r.label)).toEqual(['badge dev']);
+  // grey on black: no tile under the ring
+  expect(reads[0].ratio).toBeCloseTo(5.32, 1);
 });

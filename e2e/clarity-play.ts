@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import type { FakeRun, FakeState } from '../src/account/fake/state';
+import { awardAll } from '../src/account/fake/badges';
 import { FIXTURE_NOW, fixtureState } from '../src/account/fake/fixtures';
 import { BUILTIN_PRESETS, defaultStep } from '../src/preset';
 import { newPreset } from '../src/app/custom/logic';
@@ -100,7 +101,8 @@ function boardsWorld(): FakeState {
   const state = withJanuaryRuns(fixtureState(FIXTURE_NOW));
   const demo = state.profiles.find((p) => p.handle === 'demo')!;
   Object.assign(demo, { bio: 'GG EZ', setup: { ...demo.setup!, mouse: 'Logitech G Pro X' } });
-  return asPlayer(state, 'demo');
+  // the awards again over January's runs (demo's #1 among them), as the daily job would give them
+  return asPlayer(awardAll(state, FIXTURE_NOW), 'demo');
 }
 
 /**
@@ -122,6 +124,20 @@ export async function readyBoard(page: Page): Promise<void> {
   await expect(page.getByTestId('lb-row')).toHaveCount(100);
 }
 
+/** Gridshot 30 s as demo, the rows' badges drawn, the first row's tooltip open (hovered). */
+export async function readyLeaderboardBadges(page: Page): Promise<void> {
+  await readyBoard(page);
+  const badge = page.getByTestId('lb-row').first().getByTestId('lb-badge');
+  await badge.hover();
+  await expect(badge.locator('.lb-tip')).toBeVisible();
+}
+
+/** The same at 390 px. */
+export async function readyLeaderboardBadgesPhone(page: Page): Promise<void> {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await readyLeaderboardBadges(page);
+}
+
 /** Past seasons, with December's and January's podiums. */
 export async function readySeasons(page: Page): Promise<void> {
   await openInWorld(page, '/leaderboards/seasons', SEASONS_NOW);
@@ -134,6 +150,15 @@ export async function readyProfile(page: Page): Promise<void> {
   await expect(page.getByTestId('profile-socials')).toBeVisible();
   await expect(page.getByTestId('recent-row').first()).toBeVisible();
   await expect(page.getByTestId('hist-legend')).toBeVisible();
+}
+
+/** demo's profile, scrolled to its badges, the first one's tooltip open (hovered). */
+export async function readyProfileBadges(page: Page): Promise<void> {
+  await readyProfile(page);
+  const strip = page.getByTestId('profile-badges');
+  await strip.scrollIntoViewIfNeeded();
+  await page.getByTestId('profile-badge').first().hover();
+  await expect(page.getByTestId('profile-badge').first().locator('.pf-tip')).toBeVisible();
 }
 
 /** /account over `state`, set again once the fake is up (it keeps the first state a page stored). */
@@ -165,6 +190,14 @@ export async function readyAccountEditor(page: Page): Promise<void> {
   await openAccount(page, signedIn('player', { bio: 'GG EZ', country: 'se', socials: { x: 'VexAim', twitch: 'player', website: 'https://demo.gg/' } }));
   await expect(page.getByTestId('account').getByRole('textbox', { name: 'bio', exact: true })).toHaveValue('GG EZ');
   await expect(page.getByTestId('banner-unlocks').getByText('locked', { exact: true }).first()).toBeVisible();
+}
+
+/** The editor as demo (several badges), scrolled to the badge picker, the earned badges read. */
+export async function readyBadgePicker(page: Page): Promise<void> {
+  await openInWorld(page, '/account');
+  const picker = page.getByTestId('badge-picker');
+  await expect(picker.locator('[data-badge-choice]').nth(1)).toBeVisible();
+  await picker.scrollIntoViewIfNeeded();
 }
 
 /** The editor with delete armed, the pointer on `Delete forever`. */

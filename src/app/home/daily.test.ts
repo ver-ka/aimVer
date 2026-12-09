@@ -18,6 +18,7 @@ const row = (rank: number, score: number) => ({
   cm360: 30,
   at: '2026-12-12T10:00:00.000Z',
   hasLog: false,
+  badge: null,
 });
 const ME: DailyMe = { own: { row: row(3, 8450), total: 41 }, streak: { best: 9, lastDay: 11, lastRun: 4 } };
 

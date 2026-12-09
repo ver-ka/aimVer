@@ -60,9 +60,19 @@ export async function fakeState(page: Page): Promise<FakeState> {
   return { ...emptyState(), ...(raw === null ? {} : (JSON.parse(raw) as Partial<FakeState>)) };
 }
 
-/** The browser tests' boards: the fixture placed against now, so `today` and `this week` hold runs. */
+/** The browser tests' boards: the fixture placed against now, so `today` and `this week` hold runs; demo also holds supporter (withSupporter). */
 export function fixture(): FakeState {
-  return fixtureState(Date.now());
+  return withSupporter(fixtureState(Date.now()), 'demo');
+}
+
+/**
+ * `handle` also given early supporter, as only SQL grants it: the fixtures give demo beta tester alone,
+ * and the badge tests want a player whose pick can differ from their rarest.
+ */
+export function withSupporter(state: FakeState, handle: string): FakeState {
+  const p = state.profiles.find((x) => x.handle === handle)!;
+  const at = state.badges?.[0]?.at ?? new Date().toISOString();
+  return { ...state, badges: [...(state.badges ?? []), { userId: p.id, badge: 'supporter', at, runs: [], backfill: true }] };
 }
 
 /**

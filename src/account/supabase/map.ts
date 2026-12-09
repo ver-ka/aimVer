@@ -7,6 +7,7 @@
 
 import type { BestRow, BoardRow, DailyDay, DailyMe, Doc, DocKind, ProfilePage, Provider, PublicRun, RecentRow, RunRow, SeasonPodium, SeriesPoint, SessionUser } from '../backend';
 import { isStorageAvatar } from '../avatarUpload';
+import { isBadgeId, sortBadges, type EarnedBadge } from '../badges';
 import { CUSTOM_BANNER, isBannerId } from '../banners';
 import { bannerFileOf, type BannerFile } from '../bannerUpload';
 import { isBoard, type Board } from '../boards';
@@ -146,6 +147,8 @@ export function profileOfRow(row: unknown, storageOrigin: string | null = null):
     showFinder: r.show_finder,
     handleChangedAt,
     bannerChoice: bannerOf(r.banner),
+    // The pick as stored; a database before the badges has no column: none.
+    badgeChoice: isBadgeId(r.badge) ? r.badge : null,
     bannerUpload: stampOf(r.banner_ext, r.banner_at),
     bannerHidden: r.banner_hidden === true,
     avatarCustom: pub.avatarUrl !== null && isStorageAvatar(pub.avatarUrl, storageOrigin),
@@ -153,12 +156,30 @@ export function profileOfRow(row: unknown, storageOrigin: string | null = null):
   };
 }
 
-/** profile_page's JSON: its avatar a storage avatar of this project only (publicAvatarOf). */
+/** One of profile_page's badges ({ id, at, backfill, boards: [{ drill, duration_ms }] }), or null when any of it does not read. */
+function earnedOf(v: unknown): EarnedBadge | null {
+  const b = rowOf(v);
+  const at = b && time(b.at);
+  if (!b || !isBadgeId(b.id) || at === null || typeof b.backfill !== 'boolean' || !Array.isArray(b.boards)) return null;
+  const boards: Board[] = [];
+  for (const x of b.boards) {
+    const board = rowOf(x) && boardOf(x as Row);
+    if (!board) return null;
+    boards.push(board);
+  }
+  return { id: b.id, at, backfill: b.backfill, boards };
+}
+
+/**
+ * profile_page's JSON: its avatar a storage avatar of this project only (publicAvatarOf); its badges
+ * rarest first, those that do not read left out, none from a database before the badges (no key).
+ */
 export function publicProfileOfJson(v: unknown, storageOrigin: string | null = null): ProfilePage | null {
   const r = rowOf(v);
   const profile = r && publicOf(r, storageOrigin);
   if (!r || !profile || !count(r.runs) || !count(r.played_ms) || !count(r.drills)) return null;
-  return { profile: { ...profile, avatarUrl: publicAvatarOf(r.avatar_url, storageOrigin) }, runs: r.runs, playedMs: r.played_ms, drills: r.drills };
+  const badges = sortBadges((Array.isArray(r.badges) ? r.badges : []).map(earnedOf).filter((b): b is EarnedBadge => b !== null));
+  return { profile: { ...profile, avatarUrl: publicAvatarOf(r.avatar_url, storageOrigin) }, runs: r.runs, playedMs: r.played_ms, drills: r.drills, badges };
 }
 
 /** A stored summary (the `data` column) through parseRunSummary, its time re-serialised. */
@@ -196,6 +217,8 @@ export function rowOfRun(userId: string, r: RunRow): Record<string, unknown> {
     verified: r.verified,
     held: r.held,
     log_path: r.logPath,
+    // only the server's rows carry it; a browser's insert names no consistency column
+    ...(r.consistency !== undefined ? { consistency: r.consistency } : {}),
   };
 }
 
@@ -230,12 +253,13 @@ function figuresOf(r: Row): { runId: string; score: number; accuracy: number; cm
   return { runId: r.run_id, score: r.score, accuracy: r.accuracy, cm360: r.cm360, at, hasLog: r.has_log };
 }
 
-/** A row of board_page or board_rank (its `total` is read by the caller). */
+/** A row of board_page or board_rank (its `total` is read by the caller), with the badge it shows. */
 export function boardRowOf(row: unknown, storageOrigin: string | null = null): BoardRow | null {
   const r = rowOf(row);
   const f = r && figuresOf(r);
   if (!r || !f || !count(r.rank) || !uuid(r.user_id) || !str(r.handle) || !strOrNull(r.country)) return null;
-  return { rank: r.rank, userId: r.user_id, handle: r.handle, avatarUrl: publicAvatarOf(r.avatar_url, storageOrigin), country: r.country, ...f };
+  // badge: an id the app knows, else none (a database before the badges has no column).
+  return { rank: r.rank, userId: r.user_id, handle: r.handle, avatarUrl: publicAvatarOf(r.avatar_url, storageOrigin), country: r.country, ...f, badge: isBadgeId(r.badge) ? r.badge : null };
 }
 
 /** A row of season_podiums: month `yyyy-mm-01` is the season `yyyy-mm` (a real month from the first season on); a board, a place 1 to 3, a player. */

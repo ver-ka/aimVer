@@ -10,6 +10,7 @@ import { DOC_BYTES_MAX, RUN_MS_MAX, clientAllowance, jsonbBytes } from './fake/l
 import { PAGE_SIZE, isBoard, type Board } from './boards';
 import { gunzipCapped, gzip } from './gzip';
 import { FIRST_SEASON, PERIODS, periodStart, utcDay } from './periods';
+import { BADGES, BETA_BEFORE, isBadgeId } from './badges';
 import { ORIGINAL_BYTES_MAX } from './bannerUpload';
 import { HOLD_OVER_TOP } from './plausibility';
 import { humanRun, humanRunUnder, jpegOf, pngOf, runCfg, summaryFor, underTop, webpOf, webpXOf } from './testing';
@@ -181,6 +182,71 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>, s
       data(await b.updateProfile({ bannerChoice: 'podium' }));
       expect(data(await b.profile(h))?.profile.banner).toBeNull();
     });
+
+    check('stores a badge pick: any of the list or null, nothing else', async () => {
+      const r = await rig();
+      const b = r.backend;
+      const h = freshHandle();
+      await r.signInAs(1);
+      expect(data(await b.claimHandle(h)).badgeChoice).toBeNull();
+      for (const badge of [...BADGES.map((x) => x.id), null]) {
+        expect(data(await b.updateProfile({ badgeChoice: badge })).badgeChoice).toBe(badge);
+        expect(data(await b.ownProfile())?.badgeChoice).toBe(badge);
+      }
+      data(await b.updateProfile({ badgeChoice: 'beta' }));
+      expect(await b.updateProfile({ badgeChoice: 'nope' as never })).toEqual({ ok: false, error: 'invalid' });
+      expect(await b.updateProfile({ badgeChoice: 7 as never })).toEqual({ ok: false, error: 'invalid' });
+      expect(data(await b.ownProfile())?.badgeChoice).toBe('beta');
+      // A fresh player has earned nothing: the pick shows nowhere.
+      expect(data(await b.profile(h))?.badges).toEqual([]);
+    });
+
+    check('a profile lists the badges it earned and a board row shows one', async (ctx) => {
+      const r = await rig();
+      const b = r.backend;
+      // A counted run on gridshot 15 s first, so the board has a row to read.
+      await r.signInAs(1);
+      const me = data(await b.claimHandle(freshHandle())).id;
+      const [ticket] = data(await b.tickets(GRID15, 1));
+      const top = data(await b.board(GRID15, null, 1)).rows[0]?.score ?? null;
+      const run = humanRunUnder(runCfg(GRID15.drill, GRID15.durationMs, ticket.seed), top, 12);
+      if (run === null) return ctx.skip(`every honest run scores past ${HOLD_OVER_TOP} × the board's top of ${top}`);
+      await r.elapse(GRID15.durationMs);
+      expect(data(await b.submit(summaryFor(run), ticket, await gzip(encodeLog(run.log)!)))).toMatchObject({ status: 'verified' });
+      await r.signOut();
+      expect(data(await b.board(GRID15, null, 1)).rows.length).toBeGreaterThan(0);
+      const rank = new Map(BADGES.map((x, i) => [x.id as string, i]));
+      const earned = new Map<string, string[]>();
+      const earnedBy = async (handle: string) => {
+        const page = data(await b.profile(handle));
+        const ids = (page?.badges ?? []).map((x) => x.id as string);
+        for (const id of ids) expect(isBadgeId(id)).toBe(true);
+        expect(ids.map((id) => rank.get(id)!)).toEqual(ids.map((id) => rank.get(id)!).sort((x, y) => x - y));
+        for (const x of page?.badges ?? []) {
+          expect(Number.isFinite(Date.parse(x.at))).toBe(true);
+          expect(typeof x.backfill).toBe('boolean');
+          for (const board of x.boards) expect(isBoard(board)).toBe(true);
+        }
+        return ids;
+      };
+      for (const board of [GRID30, GRID15]) {
+        for (const row of data(await b.board(board, null, 1)).rows) {
+          if (!earned.has(row.userId)) earned.set(row.userId, await earnedBy(row.handle));
+          expect(row.badge === null || earned.get(row.userId)!.includes(row.badge)).toBe(true);
+          // A player who earned any shows one.
+          expect(row.badge === null).toBe(earned.get(row.userId)!.length === 0);
+        }
+      }
+      // The submit awarded the submitter: a new best ranked 1 earns first (whatever the date), and a
+      // player who joined in the beta is a beta tester; either way their row shows a badge.
+      const mine = data(await b.boardRank(GRID15, null, me))!.row;
+      const mineEarned = await earnedBy(mine.handle);
+      const mineFirst = mine.rank === 1;
+      const beta = Date.now() < Date.parse(BETA_BEFORE);
+      if (mineFirst) expect(mineEarned).toContain('first');
+      if (beta) expect(mineEarned).toContain('beta');
+      if (mineFirst || beta) expect(mine.badge).not.toBeNull();
+    }, 60_000);
 
     check('a custom banner: upload, replace with another type, remove; it shows only while the server has it', async () => {
       const r = await rig();
