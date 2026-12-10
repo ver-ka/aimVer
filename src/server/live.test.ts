@@ -41,13 +41,13 @@ import { reaching, rowOfRun, timed } from '../account/supabase/map';
 import { humanRun, humanRunUnder, pngOf, runCfg, summaryFor, webpOf } from '../account/testing';
 import { signTicket, ticketKey } from '../account/ticket';
 import { MAX_LOG_BYTES, decodeLog, encodeLog } from '../account/wire';
-import { DAILY_SECRET_MIN } from '../daily/seed';
 import { RULES_VERSION, replay } from '../sim';
 import type { RunSummary } from '../store';
 import { AVATAR_GAP_MS } from './avatar';
 import { cleanupLogs } from './cleanup';
 import { handleSubmit, logPath } from './runs';
 import type { ServerDeps, ServerStore } from './store';
+import { dailyDeps } from './env';
 import { serviceClient, supabaseServerStore } from './supabase';
 import { handleTickets } from './tickets';
 
@@ -378,12 +378,11 @@ if (env === null) {
     }
   });
 
-  // The daily's cases need its secret, which lives on Vercel: without AIMVER_DAILY_SECRET in .env.local the
-  // daily route answers `failed`, so they are skipped by name rather than failing.
-  const dailySecret = process.env.AIMVER_DAILY_SECRET;
-  const noDaily = 'needs AIMVER_DAILY_SECRET in .env.local (the daily route answers `failed` without it)';
+  // The daily's cases need the daily secret, which lives on Vercel: without it in .env.local (dailyDeps is
+  // null; only env.ts reads it) the daily route answers `failed`, so they are skipped by name, not failed.
+  const noDaily = 'needs the daily secret in .env.local (the daily route answers `failed` without it)';
   const dailySkips: Record<string, string> =
-    dailySecret !== undefined && dailySecret.length >= DAILY_SECRET_MIN
+    (await dailyDeps()) !== null
       ? {}
       : {
           "daily answers today's def, or null before day 1": noDaily,
