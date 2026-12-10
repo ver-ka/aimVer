@@ -16,7 +16,6 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { POST as deletePost } from '../app/api/account/delete/route';
 import { DELETE as avatarDelete, POST as avatarPost } from '../app/api/avatar/route';
-import { DELETE as bannerDelete, POST as bannerPost } from '../app/api/banner/route';
 import { POST as runsPost } from '../app/api/runs/route';
 import { GET as dailyGet } from '../app/api/daily/route';
 import { GET as seasonsGet } from '../app/api/seasons/route';
@@ -28,7 +27,6 @@ import { POST as roomStartPost } from '../app/api/rooms/[code]/start/route';
 import { POST as roomSubmitPost } from '../app/api/rooms/[code]/submit/route';
 import { AVATAR_BYTES_MAX, avatarPath, avatarRule, storageAvatarUrl, type AvatarExt } from '../account/avatarUpload';
 import type { Doc, SubmitResult, Ticket } from '../account/backend';
-import { bannerPath, bannerPaths } from '../account/bannerUpload';
 import type { Board } from '../account/boards';
 import { backendContract, type ContractRig } from '../account/contract';
 import { DOC_BYTES_MAX, MINTS_BOARD_HOUR_MAX, SUBMIT_GAP_MS, clientAllowance } from '../account/fake/limits';
@@ -205,7 +203,6 @@ if (env === null) {
     for (const id of ids) {
       const logs = (await store.listLogs(`${id}/`, null, 1000)).logs.map((l) => l.path);
       if (logs.length > 0 && (await store.removeLogs(logs)).length !== logs.length) throw new Error('wipe: a log stayed');
-      if ((await store.removeBanners(bannerPaths(id))).length !== 3) throw new Error('wipe: a banner stayed');
     }
   }
 
@@ -224,7 +221,6 @@ if (env === null) {
   const ROUTES: Record<string, Record<string, (r: Request) => Promise<Response>>> = {
     '/api/tickets': { POST: ticketsPost },
     '/api/runs': { POST: runsPost },
-    '/api/banner': { POST: bannerPost, DELETE: bannerDelete },
     '/api/avatar': { POST: avatarPost, DELETE: avatarDelete },
     '/api/account/delete': { POST: deletePost },
     '/api/seasons': { GET: seasonsGet },
@@ -373,7 +369,6 @@ if (env === null) {
     expect(await rowsOf(ids)).toEqual(Object.fromEntries(PLAYER_TABLES.map(([t]) => [t, 0])));
     for (const id of ids) {
       expect((await store.listLogs(`${id}/`, null, 10)).logs).toEqual([]);
-      expect((await store.listBanners(`${id}/`, null, 10)).banners).toEqual([]);
       expect((await store.listAvatars(`${id}/`, null, 10)).avatars).toEqual([]);
     }
   });
@@ -715,7 +710,6 @@ if (env === null) {
         ['submit_finish', { p_ticket: id, p_outcome: {}, p_detail: null }],
         ['server_write_run', { p_user: u1, p_run: {} }],
         ['mint_guard', { p_user: u1, p_drill: 'gridshot', p_duration_ms: 15000, p_count: 1 }],
-        ['banner_claim', { p_user: u1, p_upload: true }],
         ['avatar_claim', { p_user: u1, p_upload: true }],
         ['clear_log_paths', { p_refs: [] }],
         ['stale_logs', { p_week_start: new Date().toISOString(), p_limit: 1 }],
@@ -801,10 +795,9 @@ if (env === null) {
 
   describe('live: storage, grants and the API surface', () => {
     let u1: string;
-    let handle: string;
     beforeAll(async () => {
       const b = await freshPlayers();
-      handle = await withHandle(b, 1);
+      await withHandle(b, 1);
       u1 = players[1].id;
     });
 
@@ -821,41 +814,6 @@ if (env === null) {
       const missing = logPath(u1, crypto.randomUUID());
       expect(await store.removeLogs([...paths, missing])).toEqual([...paths, missing]);
       expect((await store.listLogs(`${u1}/`, null, 10)).logs).toEqual([]);
-    });
-
-    it('banners: the bucket refuses another type and past 512 KiB even for service_role; a file is served as its image type, cached 300 s, and ?v= gives the new one', async () => {
-      const path = bannerPath(u1, 'png');
-      const bucket = admin.storage.from('banners');
-      expect((await bucket.upload(path, new TextEncoder().encode('<html></html>'), { contentType: 'text/html', upsert: true })).error).not.toBeNull();
-      expect((await bucket.upload(path, pngOf(10, 10, undefined, 600_000), { contentType: 'image/png', upsert: true })).error).not.toBeNull();
-
-      const one = pngOf(30, 10, [1, 2, 3]);
-      expect(await store.putBanner(path, one, 'image/png')).toBe(true);
-      const publicUrl = bucket.getPublicUrl(path).data.publicUrl;
-      const r1 = await fetch(`${publicUrl}?v=1`);
-      expect(r1.status).toBe(200);
-      expect(r1.headers.get('content-type')).toBe('image/png');
-      // Storage's public endpoint sends no x-content-type-options (checked 2026-12-04): what keeps a
-      // banner an image is the server's check of its bytes and the image type it is stored under.
-      expect(r1.headers.get('cache-control')).toContain('max-age=300');
-      expect(new Uint8Array(await r1.arrayBuffer())).toEqual(one);
-
-      const two = pngOf(30, 10, [200, 100, 50]);
-      expect(await store.putBanner(path, two, 'image/png')).toBe(true);
-      const r2 = await fetch(`${publicUrl}?v=2`);
-      expect(new Uint8Array(await r2.arrayBuffer())).toEqual(two);
-      expect(await store.removeBanners(bannerPaths(u1))).toHaveLength(3);
-    });
-
-    it('banner_at keeps its milliseconds through PostgREST', async () => {
-      const v = Math.floor(Date.now() / 1000) * 1000 + 123;
-      expect(await store.stampBanner(u1, { ext: 'webp', v })).toBe(true);
-      expect(await store.bannerStamps([u1])).toEqual([{ userId: u1, file: { ext: 'webp', v } }]);
-      expect((await asPlayer(1).from('profiles').update({ banner: 'custom' }).eq('id', u1)).error).toBeNull();
-      const page = await anon().rpc('profile_page', { p_handle: handle });
-      expect(page.error).toBeNull();
-      expect((page.data as { banner_file: unknown }).banner_file).toEqual({ ext: 'webp', v });
-      await store.clearBannerStamps([u1]);
     });
 
     it('service_role reads, writes, updates and deletes every table of the app', async () => {
@@ -888,7 +846,7 @@ if (env === null) {
         body: JSON.stringify({ query: '{ __schema { types { name } queryType { fields { name } } mutationType { fields { name } } } }' }),
       });
       const text = await res.text();
-      for (const name of ['log_readable', 'private', 'submit_guard', 'mint_guard', 'server_write_run', 'banner_claim', 'keep_ban', 'ticket_mints', 'ticket_reuses', 'submissions', 'banned_identities']) {
+      for (const name of ['log_readable', 'private', 'submit_guard', 'mint_guard', 'server_write_run', 'keep_ban', 'ticket_mints', 'ticket_reuses', 'submissions', 'banned_identities']) {
         expect({ name, listed: text.toLowerCase().includes(name.toLowerCase()) }).toEqual({ name, listed: false });
       }
     });

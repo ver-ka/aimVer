@@ -15,6 +15,7 @@
     "live": "LIVE=1 vitest run src/server/live.test.ts",
     "avatar:hide": "node scripts/avatar.mts hide",
     "avatar:unhide": "node scripts/avatar.mts unhide",
+    "banners:purge": "node scripts/purge-banners.mts",
     "footprints": "node scripts/footprints.mts",
     "stills": "node scripts/stills.mts",
     "look": "node scripts/look.mts",

@@ -235,10 +235,6 @@ describe('avatars', () => {
       expect(await claim(false)).toBe('ok');
       expect(await row()).toMatchObject({ busy: true, n: 2 });
       expect(await claim(true)).toBe('too_fast');
-      // The banner's slot is another.
-      expect(await db.sql(`select banner_busy_until, banner_day_count from public.profiles where id = $1`, [u1])).toEqual([
-        { banner_busy_until: null, banner_day_count: 0 },
-      ]);
     });
 
     it('20 uploads a UTC day; a removal does not reset it; a new day starts over', async () => {
