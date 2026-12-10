@@ -180,7 +180,8 @@ describe('fake badges', () => {
     fake.control.set({ runs: hidden(true) });
     fake.control.set({ runs: hidden(false) });
     expect(data(await fake.profile('p_0'))!.badges.map((x) => x.id)).toEqual(['beta']);
-    expect(data(await fake.board(GRID30, null, 1)).rows.find((r) => r.userId === a)!.badge).toBe('beta');
+    // a badge is opt-in: nobody picked, so the row shows none
+    expect(data(await fake.board(GRID30, null, 1)).rows.find((r) => r.userId === a)!.badge).toBeNull();
   });
 
   it('awardAll on the fixtures gives beta and first to someone', () => {

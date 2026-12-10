@@ -76,6 +76,30 @@ export function withSupporter(state: FakeState, handle: string): FakeState {
 }
 
 /**
+ * A badge is opt-in (a row shows the player's pick, never a default), so the boards need picks: of the
+ * `userIds`, every third picks beta tester, every third (the next) is given dev and picks it, the rest
+ * pick none. `state` is changed in place.
+ */
+export function withPicks(state: FakeState, userIds: readonly string[]): FakeState {
+  const at = state.badges?.[0]?.at ?? new Date().toISOString();
+  userIds.forEach((id, i) => {
+    const p = state.profiles.find((x) => x.id === id)!;
+    if (i % 3 === 0) p.badgeChoice = 'beta';
+    else if (i % 3 === 1) {
+      (state.badges ??= []).push({ userId: id, badge: 'dev', at, runs: [], backfill: true });
+      p.badgeChoice = 'dev';
+    }
+  });
+  return state;
+}
+
+/** Every player picks beta tester (the fixtures give everyone it), so every row shows a badge. `state` is changed in place. */
+export function everyonePicks(state: FakeState): FakeState {
+  for (const p of state.profiles) p.badgeChoice = 'beta';
+  return state;
+}
+
+/**
  * The state with a verified gridshot 30 s run of `userId` played at `at`, from a real scripted run
  * (pre-flight S8: the fixture's logs are empty gzips): its times on whole microseconds, its summary
  * the replay's numbers. `log`: `real` stores the log encoded and gzipped under its logPath, `none`

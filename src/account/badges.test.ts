@@ -58,12 +58,13 @@ describe('sortBadges', () => {
 });
 
 describe('shownBadge', () => {
-  it('the choice when earned, else the rarest earned, else null', () => {
+  it('the choice when earned, else null (never the rarest)', () => {
     expect(shownBadge(null, [])).toBeNull();
-    expect(shownBadge(null, ['beta', 'first'])).toBe('first');
+    expect(shownBadge(null, ['beta', 'first'])).toBeNull();
+    expect(shownBadge('first', ['beta', 'first'])).toBe('first');
     expect(shownBadge('beta', ['beta', 'first'])).toBe('beta');
-    expect(shownBadge('dev', ['beta'])).toBe('beta');
-    expect(shownBadge('nope', ['podium'])).toBe('podium');
+    expect(shownBadge('dev', ['beta'])).toBeNull();
+    expect(shownBadge('nope', ['podium'])).toBeNull();
     expect(shownBadge('dev', [])).toBeNull();
   });
 });

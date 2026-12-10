@@ -510,7 +510,7 @@ test.describe('the editor', () => {
     expect((await stored(page)).bannerChoice).toBe('grid');
   });
 
-  test('badge picker: auto plus the earned badges in rarity order; picking one and saving keeps it', async ({ page }) => {
+  test('badge picker: none plus the earned badges in rarity order; picking one and saving keeps it', async ({ page }) => {
     // demo holds early supporter (given by fixture()) and beta tester (the fixture's award); the board row's badge is Task 10's
     const state = asPlayer(fixture(), 'demo');
     const demo = state.profiles.find((p) => p.handle === 'demo')!;
@@ -522,11 +522,11 @@ test.describe('the editor', () => {
     await expect(account(page).getByRole('radiogroup', { name: 'featured badge', exact: true })).toHaveAttribute('data-testid', 'badge-picker');
     const radios = picker.getByRole('radio');
     await expect(radios).toHaveCount(1 + earned.length);
-    // auto first, then each earned badge (its glyph and name), rarest first
+    // none first, then each earned badge (its glyph and name), rarest first
     await expect(picker.locator('[data-badge-choice]')).toHaveCount(1 + earned.length);
-    await expect(picker.locator('[data-badge-choice]').first()).toHaveAttribute('data-badge-choice', 'auto');
-    await expect(picker.locator('[data-badge-choice]:not([data-badge-choice="auto"]) .ac-bdg-name')).toHaveText(earned.map((id) => badgeDef(id).name));
-    await expect(picker.locator('[data-badge-choice]:not([data-badge-choice="auto"]) .bdg.bdg-tile')).toHaveCount(earned.length);
+    await expect(picker.locator('[data-badge-choice]').first()).toHaveAttribute('data-badge-choice', 'none');
+    await expect(picker.locator('[data-badge-choice]:not([data-badge-choice="none"]) .ac-bdg-name')).toHaveText(earned.map((id) => badgeDef(id).name));
+    await expect(picker.locator('[data-badge-choice]:not([data-badge-choice="none"]) .bdg.bdg-tile')).toHaveCount(earned.length);
     // each its badge's ring, in the profile's colours
     for (const id of earned) await expect(picker.locator(`[data-badge-choice="${id}"] .bdg`)).toHaveAttribute('data-family', badgeDef(id).family);
     await expect(radios.nth(1)).toHaveAccessibleName(badgeDef(earned[0]).name);
@@ -545,50 +545,50 @@ test.describe('the editor', () => {
     await page.reload();
     await expect(page.getByTestId('badge-picker').getByRole('radio', { name: 'early supporter', exact: true })).toBeChecked();
 
-    // the arrow keys move the pick; back to auto saves null
+    // the arrow keys move the pick; back to none saves null
     await page.getByTestId('badge-picker').getByRole('radio', { name: 'early supporter', exact: true }).focus();
     await page.keyboard.press('ArrowUp');
-    await expect(page.getByTestId('badge-auto').getByRole('radio')).toBeChecked();
+    await expect(page.getByTestId('badge-none').getByRole('radio')).toBeChecked();
     await save(page).click();
     await expect(page.getByTestId('saved')).toBeVisible();
     expect((await stored(page, 'demo')).badgeChoice).toBeNull();
   });
 
-  test('auto shows the rarest', async ({ page }) => {
+  test('none is checked and shows no badge', async ({ page }) => {
     await useFake(page, asPlayer(fixture(), 'demo'));
     await page.goto('/account');
-    const auto = page.getByTestId('badge-auto');
-    await expect(auto).toHaveAttribute('data-badge', 'supporter');
-    await expect(auto.getByRole('radio')).toHaveAccessibleName('auto');
-    await expect(auto.getByRole('radio')).toHaveAccessibleDescription('early supporter');
-    await expect(auto.locator('.bdg')).toHaveCount(1);
+    const none = page.getByTestId('badge-none');
+    await expect(none).not.toHaveAttribute('data-badge');
+    await expect(none.getByRole('radio')).toHaveAccessibleName('none');
+    await expect(none.getByRole('radio')).toBeChecked();
+    await expect(none.locator('.bdg')).toHaveCount(0);
     await noSentencesIn(page);
   });
 
-  test('auto alone when nothing is earned', async ({ page }) => {
+  test('none alone when nothing is earned', async ({ page }) => {
     await useFake(page, signedIn('player'));
     await page.goto('/account');
     const picker = page.getByTestId('badge-picker');
-    await expect(picker.getByTestId('badge-none')).toHaveText('no badges yet');
+    await expect(picker.getByTestId('badge-empty')).toHaveText('no badges yet');
     await expect(picker.getByRole('radio')).toHaveCount(1);
-    await expect(page.getByTestId('badge-auto').getByRole('radio')).toBeChecked();
-    await expect(page.getByTestId('badge-auto')).not.toHaveAttribute('data-badge');
+    await expect(page.getByTestId('badge-none').getByRole('radio')).toBeChecked();
+    await expect(page.getByTestId('badge-none')).not.toHaveAttribute('data-badge');
     await noSentencesIn(page);
   });
 
-  test('a stored pick not earned shows auto checked, stays saved until auto is clicked', async ({ page }) => {
+  test('a stored pick not earned shows none checked, stays saved until none is clicked', async ({ page }) => {
     const state = asPlayer(fixture(), 'demo');
     state.profiles = state.profiles.map((p) => (p.handle === 'demo' ? { ...p, badgeChoice: 'dev' } : p));
     await useFake(page, state);
     await page.goto('/account');
     const picker = page.getByTestId('badge-picker');
     await expect(picker.getByRole('radio', { name: 'beta tester', exact: true })).toBeVisible();
-    await expect(page.getByTestId('badge-auto').getByRole('radio')).toBeChecked();
+    await expect(page.getByTestId('badge-none').getByRole('radio')).toBeChecked();
     await expect(picker.getByRole('radio', { name: 'dev', exact: true })).toHaveCount(0);
     // reading the list changes nothing: the form is as it was opened
     await expect(save(page)).toBeDisabled();
-    // clicking auto (already checked) clears the stale pick, and saving stores auto
-    await page.getByTestId('badge-auto').click();
+    // clicking none (already checked) clears the stale pick, and saving stores none
+    await page.getByTestId('badge-none').click();
     await expect(save(page)).toBeEnabled();
     await save(page).click();
     await expect(page.getByTestId('saved')).toBeVisible();
@@ -604,8 +604,8 @@ test.describe('the editor', () => {
     const failed = page.getByTestId('badge-picker-failed');
     await expect(failed).toHaveText('failedretry');
     await expect(picker.getByRole('radio')).toHaveCount(1);
-    // the list is unknown, so the stored pick may be held: auto is not claimed
-    await expect(page.getByTestId('badge-auto').getByRole('radio')).not.toBeChecked();
+    // the list is unknown, so the stored pick may be held: none is not claimed
+    await expect(page.getByTestId('badge-none').getByRole('radio')).not.toBeChecked();
     await noSentencesIn(page);
 
     // the stored pick is not cleared by a read that failed
@@ -755,7 +755,7 @@ test.describe('the editor', () => {
     await page.goto('/account');
     await expect(field(page, 'bio')).toBeVisible();
     // the pickers' reads (badges, banner unlocks) answered first, so going offline fails none of them
-    await expect(page.getByTestId('badge-none')).toBeVisible();
+    await expect(page.getByTestId('badge-empty')).toBeVisible();
     await expect(page.getByTestId('banner-unlocks')).toContainText('locked');
     await page.evaluate(() => window.__aimverFake!.set({ offline: true }));
     await field(page, 'bio').fill('later');
@@ -1050,7 +1050,7 @@ test.describe('screens', () => {
         await useFake(page, state);
         await page.goto('/account');
         const picker = page.getByTestId('badge-picker');
-        await expect(who === 'none' ? picker.getByTestId('badge-none') : picker.locator('[data-badge-choice]').nth(1)).toBeVisible();
+        await expect(who === 'none' ? picker.getByTestId('badge-empty') : picker.locator('[data-badge-choice]').nth(1)).toBeVisible();
         for (const [w, h] of [
           [1440, 900],
           [390, 844],

@@ -67,7 +67,7 @@ export function overlapCursor(cursor: string | null, ms: number): string | null 
   const t = Date.parse(`${date}T${time}.${(frac + '000').slice(0, 3)}${z}`);
   return Number.isFinite(t) ? `${new Date(t - ms).toISOString()}${cursor.slice(bar)}` : cursor;
 }
-/** `badge`: the one badge the row shows, the player's pick while earned, else their rarest, else null (shownBadge). */
+/** `badge`: the one badge the row shows, the player's pick while earned, else null (shownBadge). */
 export interface BoardRow { rank: number; userId: string; handle: string; avatarUrl: string | null; country: string | null; runId: string; score: number; accuracy: number; cm360: number; at: string; hasLog: boolean; badge: BadgeId | null }
 export interface BestRow { board: Board; rank: number; total: number; runId: string; score: number; accuracy: number; cm360: number; at: string; hasLog: boolean }
 export interface RecentRow { runId: string; board: Board; score: number; accuracy: number; cm360: number; at: string; hasLog: boolean; held: boolean }

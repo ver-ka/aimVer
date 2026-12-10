@@ -7,14 +7,14 @@ import { BadgeIcon } from '../u/parts/BadgeIcon';
 import { Failed } from '../u/parts/Failed';
 import { CheckIcon } from '../components/icons';
 
-// The badge a leaderboard row shows: `auto` (the rarest held, its ring beside it), then each badge the
-// player has earned, rarest first, each its ring and name. One radio group (the fieldset itself), so the
-// arrow keys move the pick. The earned badges come from the player's public profile: until that read
-// answers only `auto` shows, and when it fails `failed` with a `retry`; while the list is unknown a
-// stored pick checks nothing (it may well be held). A stored pick that is not among them (no longer
-// held) shows `auto` checked but stays saved until the player picks: choosing auto (a click on it, even
-// checked) clears it. Nothing is unlocked here: a badge not earned (supporter, say) is not offered. The
-// choice is saved with the form. Styles: `.ac-bdg*` in ui.css; each choice is an `.opt` chip.
+// The badge a leaderboard row shows, opt-in: `none` (no badge), then each badge the player has earned,
+// rarest first, each its ring and name. One radio group (the fieldset itself), so the arrow keys move the
+// pick. The earned badges come from the player's public profile: until that read answers only `none`
+// shows, and when it fails `failed` with a `retry`; while the list is unknown a stored pick checks
+// nothing (it may well be held). A stored pick that is not among them (no longer held) shows `none`
+// checked but stays saved until the player picks: choosing none (a click on it, even checked) clears it.
+// Nothing is unlocked here: a badge not earned (supporter, say) is not offered. The choice is saved with
+// the form. Styles: `.ac-bdg*` in ui.css; each choice is an `.opt` chip.
 
 type Read = { state: 'loading' } | { state: 'failed'; handle: string } | { state: 'ok'; handle: string; earned: BadgeId[] };
 
@@ -46,9 +46,8 @@ export function BadgePicker({ handle, value, onPick }: { handle: string; value: 
   const legend = useId();
   const earned = read.state === 'ok' ? read.earned : [];
   const held = value !== null && earned.includes(value);
-  // auto is checked for no pick, and for a pick known not to be held; a pick not yet known checks nothing
-  const auto = value === null || (read.state === 'ok' && !held);
-  const rarest = earned[0];
+  // none is checked for no pick, and for a pick known not to be held; a pick not yet known checks nothing
+  const none = value === null || (read.state === 'ok' && !held);
   const clear = () => {
     if (value !== null) onPick(null);
   };
@@ -59,24 +58,13 @@ export function BadgePicker({ handle, value, onPick }: { handle: string; value: 
       </legend>
       <div className="ac-bdg-list">
         <Choice
-          id="auto"
-          describedBy={rarest === undefined ? undefined : `${legend}-auto`}
-          checked={auto}
+          id="none"
+          checked={none}
           onPick={clear}
-          // a click on auto clears a stored pick even when auto already shows checked (no change fires then)
+          // a click on none clears a stored pick even when none already shows checked (no change fires then)
           onClick={clear}
-          badge={rarest}
-          extra={
-            rarest !== undefined && (
-              // seen beside auto; said as its description (`auto`, then `top 10`), not in its name
-              <span className="ac-bdg-auto" id={`${legend}-auto`} aria-hidden="true">
-                <BadgeIcon id={rarest} />
-                <span className="ac-bdg-name">{badgeDef(rarest).name}</span>
-              </span>
-            )
-          }
         >
-          <span className="ac-bdg-name ac-bdg-auto-name">auto</span>
+          <span className="ac-bdg-name">none</span>
         </Choice>
         {earned.map((id) => (
           <Choice key={id} id={id} badge={id} checked={value === id} onPick={() => onPick(id)}>
@@ -85,7 +73,7 @@ export function BadgePicker({ handle, value, onPick }: { handle: string; value: 
           </Choice>
         ))}
         {read.state === 'ok' && earned.length === 0 && (
-          <span className="ac-dim ac-bdg-empty" data-testid="badge-none">
+          <span className="ac-dim ac-bdg-empty" data-testid="badge-empty">
             no badges yet
           </span>
         )}
@@ -97,33 +85,26 @@ export function BadgePicker({ handle, value, onPick }: { handle: string; value: 
 
 function Choice({
   id,
-  describedBy,
   badge,
   checked,
   onPick,
   onClick,
-  extra,
   children,
 }: {
-  /** The choice: `auto` or the badge's id. */
+  /** The choice: `none` or the badge's id. */
   id: string;
-  /** What describes the radio beyond its name: for auto, the badge it shows. */
-  describedBy?: string;
-  /** The badge this choice shows (for auto, the rarest held); none for auto without badges. */
-  badge: BadgeId | undefined;
+  /** The badge this choice shows; none for `none`. */
+  badge?: BadgeId;
   checked: boolean;
   onPick: () => void;
-  /** Also on a click (auto only: a click on it clears a stale pick it shows checked, where no change fires). */
+  /** Also on a click (none only: a click on it clears a stale pick it shows checked, where no change fires). */
   onClick?: () => void;
-  /** Said after the name: for auto, the badge it shows. */
-  extra?: ReactNode;
   children: ReactNode;
 }): ReactElement {
   return (
     <label className={checked ? 'opt ac-bdg on' : 'opt ac-bdg'} data-testid={`badge-${id}`} data-badge-choice={id} data-badge={badge}>
-      <input type="radio" name="badge" className="ac-bdg-in" value={id} aria-describedby={describedBy} checked={checked} onChange={onPick} onClick={onClick} />
+      <input type="radio" name="badge" className="ac-bdg-in" value={id} checked={checked} onChange={onPick} onClick={onClick} />
       {children}
-      {extra}
       <span className="opt-check">
         <CheckIcon size={14} />
       </span>

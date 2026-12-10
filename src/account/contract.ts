@@ -205,7 +205,7 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>, s
       expect(data(await b.profile(h))?.badges).toEqual([]);
     });
 
-    check('a profile lists the badges it earned and a board row shows one', async (ctx) => {
+    check('a profile lists the badges it earned and a board row shows the one its player picked', async (ctx) => {
       const r = await rig();
       const b = r.backend;
       // A counted run on gridshot 15 s first, so the board has a row to read.
@@ -237,19 +237,25 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>, s
         for (const row of data(await b.board(board, null, 1)).rows) {
           if (!earned.has(row.userId)) earned.set(row.userId, await earnedBy(row.handle));
           expect(row.badge === null || earned.get(row.userId)!.includes(row.badge)).toBe(true);
-          // A player who earned any shows one.
-          expect(row.badge === null).toBe(earned.get(row.userId)!.length === 0);
+          // A player who earned none shows none (a badge is opt-in: earning one never shows it).
+          if (earned.get(row.userId)!.length === 0) expect(row.badge).toBeNull();
         }
       }
       // The submit awarded the submitter: a new best ranked 1 earns first (whatever the date), and a
-      // player who joined in the beta is a beta tester; either way their row shows a badge.
+      // player who joined in the beta is a beta tester. Neither shows until they pick it.
       const mine = data(await b.boardRank(GRID15, null, me))!.row;
       const mineEarned = await earnedBy(mine.handle);
       const mineFirst = mine.rank === 1;
       const beta = Date.now() < Date.parse(BETA_BEFORE);
       if (mineFirst) expect(mineEarned).toContain('first');
       if (beta) expect(mineEarned).toContain('beta');
-      if (mineFirst || beta) expect(mine.badge).not.toBeNull();
+      expect(mine.badge).toBeNull();
+      const pick = mineFirst ? 'first' : beta ? 'beta' : null;
+      if (pick !== null) {
+        await r.signInAs(1);
+        data(await b.updateProfile({ badgeChoice: pick }));
+        expect(data(await b.boardRank(GRID15, null, me))!.row.badge).toBe(pick);
+      }
     }, 60_000);
 
     check('a custom banner: upload, replace with another type, remove; it shows only while the server has it', async () => {

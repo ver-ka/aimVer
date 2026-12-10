@@ -27,7 +27,7 @@
 //   starts banned.
 // - Badges are awarded by the server store alone (badges.ts, as the database's award functions). A
 //   profile lists the player's live badges (liveBadges: as the revoke triggers leave them), and a
-//   board row shows one (shownBadge: the pick while earned, else the rarest, else none).
+//   board row shows one (shownBadge: the pick while earned, else none).
 // - Rooms (fake/rooms.ts mirrors 20261204000022_rooms.sql): create, join, settings, start and submit
 //   go through the server's cores (src/server/rooms.ts) as the routes do; room_state, room_peek,
 //   rooms_public and the member calls are the mirror's functions. A change nudges the room's bus

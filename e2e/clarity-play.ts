@@ -5,7 +5,7 @@ import { FIXTURE_NOW, fixtureState } from '../src/account/fake/fixtures';
 import { BUILTIN_PRESETS, defaultStep } from '../src/preset';
 import { newPreset } from '../src/app/custom/logic';
 import { resolveParams, type RunConfig } from '../src/sim';
-import { SEASONS_NOW, asPlayer, signedIn, useFake as fakeBackend, withJanuaryRuns, withLoggedRun } from './account';
+import { SEASONS_NOW, asPlayer, signedIn, useFake as fakeBackend, withJanuaryRuns, withLoggedRun, withPicks } from './account';
 import { CLICK_TO_START, firstShotWhenWaiting, firstStepHits, pastLockGuard, playScript, withStart } from './helpers';
 import { K, microEvs, scriptFor } from './scripts';
 import { PLAYERS, URL as FINDER_URL, cut, drive, savedFinder, scriptSession, seedBefore, withSettings } from './finder-script';
@@ -102,7 +102,8 @@ function boardsWorld(): FakeState {
   const demo = state.profiles.find((p) => p.handle === 'demo')!;
   Object.assign(demo, { bio: 'GG EZ', setup: { ...demo.setup!, mouse: 'Logitech G Pro X' } });
   // the awards again over January's runs (demo's #1 among them), as the daily job would give them
-  return asPlayer(awardAll(state, FIXTURE_NOW), 'demo');
+  // a badge is opt-in: some players pick one, so the rows show badges
+  return asPlayer(withPicks(awardAll(state, FIXTURE_NOW), state.profiles.map((p) => p.id)), 'demo');
 }
 
 /**

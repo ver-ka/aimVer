@@ -833,13 +833,12 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .ac-bdgs { margin: 0; padding: 0; border: 0; min-width: 0; }
 .ac-bdgs > legend { width: 100%; margin-bottom: 14px; padding: 14px 0 0; }
 .ac-bdg-list { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-/* each choice its badge's ring (BadgeIcon) and name; auto the ring it shows after a rule */
+/* each choice its badge's ring (BadgeIcon) and name; none just its name */
 .ac-bdg { position: relative; display: inline-flex; align-items: center; gap: 9px; min-height: 44px; box-sizing: border-box; padding: 6px 10px 6px 6px; font-size: 13px; line-height: 18px; color: var(--fg); white-space: nowrap; }
 .ac-bdg.on { color: var(--hi); }
+.ac-bdg[data-badge-choice="none"] { padding-left: 10px; }
 .ac-bdg-in { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
 .ac-bdg:has(.ac-bdg-in:focus-visible) { outline: 1px solid var(--blue); outline-offset: 2px; }
-.ac-bdg-auto-name { padding-left: 6px; }
-.ac-bdg-auto { display: inline-flex; align-items: center; gap: 8px; margin-left: 1px; padding-left: 10px; border-left: 1px solid var(--line); color: var(--dim); }
 .ac-bdg-empty { font-size: 13px; }
 .ac-bdgs .pf-failed { margin-top: 12px; }
 .ac-file { position: relative; }

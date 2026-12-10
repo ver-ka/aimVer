@@ -224,8 +224,8 @@ describe('fake boards', () => {
       cm360: run.summary.cm360,
       at: run.summary.at,
       hasLog: run.logPath !== null,
-      // #1 of the board, by the fixtures' backfill: first is their rarest.
-      badge: 'first',
+      // #1 holds first by the fixtures' backfill, but picked nothing: a badge is opt-in.
+      badge: null,
     });
   });
 
@@ -477,7 +477,7 @@ describe('fake profile reads', () => {
 });
 
 describe('fake badges reads', () => {
-  it('a profile lists its live badges, rarest first, with the boards of their runs; a row shows the pick while earned, else the rarest', async () => {
+  it('a profile lists its live badges, rarest first, with the boards of their runs; a row shows the pick while earned, else none', async () => {
     const top = ranked(counted(state), GRID30, null)[0];
     const holder = state.profiles.find((p) => p.id === top.userId)!;
     const earned = liveBadges(state, holder.id);
@@ -492,9 +492,9 @@ describe('fake badges reads', () => {
 
     const rowOf = async (over: Partial<FakeState>) => data(await fake(over).boardRank(GRID30, null, holder.id))!.row.badge;
     const pick = (badgeChoice: string | null) => ({ profiles: state.profiles.map((p) => (p.id === holder.id ? { ...p, badgeChoice: badgeChoice as never } : p)) });
-    expect(await rowOf({})).toBe(earned[0].badge);
+    expect(await rowOf({})).toBeNull();
     expect(await rowOf(pick('beta'))).toBe('beta');
-    expect(await rowOf(pick('dev'))).toBe(earned[0].badge);
+    expect(await rowOf(pick('dev'))).toBeNull();
     // Its run hidden: the board leaves first (first leaves the profile when it held no other).
     const hidden = { runs: state.runs.map((r) => (r.summary.id === top.runId ? { ...r, hidden: true } : r)) };
     const after = data(await fake(hidden).profile(holder.handle))!.badges.find((b) => b.id === 'first');
@@ -503,8 +503,8 @@ describe('fake badges reads', () => {
     const none = { badges: [] };
     expect(data(await fake(none).board(GRID30, null, 1)).rows.every((r) => r.badge === null)).toBe(true);
     expect(data(await fake(none).profile('demo'))!.badges).toEqual([]);
-    // Most rows on the fixtures show one.
-    expect(data(await fake().board(GRID30, null, 1)).rows.filter((r) => r.badge !== null).length).toBeGreaterThan(50);
+    // The fixtures pick none: no row shows one.
+    expect(data(await fake().board(GRID30, null, 1)).rows.every((r) => r.badge === null)).toBe(true);
   });
 });
 
