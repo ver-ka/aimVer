@@ -42,10 +42,19 @@ function stub(files: string[] | null, opts: { deleteError?: string } = {}) {
 }
 
 describe('purgeBanners', () => {
-  it('removes every file in batches of 100, then the bucket, and reports the counts', async () => {
+  it('without deleteBucket it empties the bucket and keeps it', async () => {
+    const s = stub(['a/banner.png', 'b/banner.png']);
+    expect(await purgeBanners(s.db)).toEqual({ bucket: 'kept', listed: 2, removed: 2 });
+    expect(s.left()).toEqual([]);
+    expect(s.calls.deletes).toBe(0);
+    // Again, on the empty bucket: still fine, still kept.
+    expect(await purgeBanners(s.db)).toEqual({ bucket: 'kept', listed: 0, removed: 0 });
+  });
+
+  it('with deleteBucket it removes every file in batches of 100, then the bucket, and reports the counts', async () => {
     const files = Array.from({ length: 250 }, (_, i) => `user${i}/banner.png`).concat(['user0/banner.webp', 'user0/banner.jpg']);
     const s = stub(files);
-    expect(await purgeBanners(s.db)).toEqual({ bucket: 'deleted', listed: 252, removed: 252 });
+    expect(await purgeBanners(s.db, true)).toEqual({ bucket: 'deleted', listed: 252, removed: 252 });
     expect(s.calls.removes.map((r) => r.length)).toEqual([100, 100, 52]);
     expect(s.left()).toEqual([]);
     expect(s.calls.deletes).toBe(1);
@@ -53,18 +62,19 @@ describe('purgeBanners', () => {
 
   it('an empty bucket is deleted with no removal', async () => {
     const s = stub([]);
-    expect(await purgeBanners(s.db)).toEqual({ bucket: 'deleted', listed: 0, removed: 0 });
+    expect(await purgeBanners(s.db, true)).toEqual({ bucket: 'deleted', listed: 0, removed: 0 });
     expect(s.calls.removes).toEqual([]);
   });
 
   it('a bucket already gone is a no-op, not an error', async () => {
     const s = stub(null);
     expect(await purgeBanners(s.db)).toEqual({ bucket: 'absent', listed: 0, removed: 0 });
+    expect(await purgeBanners(s.db, true)).toEqual({ bucket: 'absent', listed: 0, removed: 0 });
     expect(s.calls).toEqual({ removes: [], deletes: 0 });
   });
 
   it('a refused bucket deletion is an error that says to run again', async () => {
     const s = stub(['a/banner.png'], { deleteError: 'The resource you requested is not empty' });
-    await expect(purgeBanners(s.db)).rejects.toThrow(/run again/);
+    await expect(purgeBanners(s.db, true)).rejects.toThrow(/run again/);
   });
 });

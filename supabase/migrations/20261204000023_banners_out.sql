@@ -3,13 +3,14 @@
 -- And a badge shows on a row only when the player picks one (and holds it): badge_shown no longer falls
 -- back to the rarest they hold (shownBadge of src/account/badges.ts is the same rule).
 --
--- The go-live order (scripts/purge-banners.mts is its first step):
---   1. npm run banners:purge -- --yes, while the old code is still live: it removes the files of the
---      banners bucket and the bucket. Once the new code is live nothing deletes a banner file any more.
+-- The go-live order (scripts/purge-banners.mts is its steps 1 and 4):
+--   1. npm run banners:purge -- --yes, while the old code is still live: it empties the banners bucket
+--      and keeps it (the old code's account deletion removes a player's banner files, and that fails
+--      on a bucket that is gone). Once the new code is live nothing deletes a banner file any more.
 --   2. Merge and deploy.
 --   3. This migration. It runs no storage statement (Supabase refuses direct SQL deletes on the
 --      storage tables) and does not need the bucket: it runs the same with the bucket there or gone.
---   4. Verify.
+--   4. npm run banners:purge -- --yes --delete-bucket (empties it again, then deletes the bucket), then verify.
 -- Between 2 and 3 the new code runs over the old database: it reads no banner column and ignores the
 -- page's two banner keys, and the old badge_shown shows a player's rarest when they pick none (this
 -- migration ends that).
@@ -26,11 +27,11 @@
 --   and the client's update grant on banner go with them.
 --
 -- It takes brief locks on profiles (the drop of the columns) and replaces functions; a lock it cannot
--- get in 5 s fails the migration (lock_timeout), and it is one transaction: nothing is half done. Run it
--- again then.
+-- get in 5 s fails the migration (lock_timeout), and nothing is half done: the runner, or the SQL
+-- editor's wrapper, supplies the transaction (and the schema_migrations insert), so this file has no
+-- begin or commit of its own. Run it again then.
 
-begin;
-set local lock_timeout = '5s';
+set lock_timeout = '5s';
 
 create or replace function public.badge_shown(p_user uuid, p_choice text) returns text
   language sql stable security definer set search_path = ''
@@ -79,4 +80,4 @@ alter table public.profiles
   drop column banner_day,
   drop column banner_day_count;
 
-commit;
+reset lock_timeout;

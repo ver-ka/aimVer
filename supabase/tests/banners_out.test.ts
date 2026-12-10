@@ -71,11 +71,12 @@ describe('migration 000023: banners out, badges opt-in', () => {
     expect(await db.sql(`select indexname from pg_indexes where schemaname = 'public' and indexname = 'runs_top'`)).toEqual([{ indexname: 'runs_top' }]);
   });
 
-  it('runs in one transaction, sets a lock timeout and runs no storage statement', () => {
+  it('sets a lock timeout like 000021 and 000022, leaves the transaction to its runner and runs no storage statement', () => {
     const statements = MIGRATION.split('\n').filter((l) => l.trim() !== '' && !l.startsWith('--'));
-    expect(statements[0]).toBe('begin;');
-    expect(statements[1]).toBe(`set local lock_timeout = '5s';`);
-    expect(statements[statements.length - 1]).toBe('commit;');
+    expect(statements[0]).toBe(`set lock_timeout = '5s';`);
+    expect(statements[statements.length - 1]).toBe('reset lock_timeout;');
+    expect(statements).not.toContain('begin;');
+    expect(statements).not.toContain('commit;');
     expect(statements.join('\n')).not.toMatch(/storage\./);
   });
 
