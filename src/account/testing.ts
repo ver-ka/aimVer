@@ -82,16 +82,35 @@ function splitMoves(evs: readonly Ev[], rand: () => number): Ev[] {
 }
 
 /**
+ * The events a play session logs of `evs`: a mirror Run is brought up to each event's time before the
+ * planned end (src/game/session.ts overAt), and once it has finished, that event and every later one go
+ * unlogged. A run that ends early (sudden death, the last clusters kill) logs nothing after its end.
+ */
+function untilEnd(cfg: RunConfig, evs: readonly Ev[]): Ev[] {
+  const run = new Run(cfg);
+  const out: Ev[] = [];
+  for (const ev of evs) {
+    const [t, kind, dx, dy] = ev;
+    if (t < cfg.durationMs) run.advance(t);
+    if (run.finished) break;
+    if (kind === 0) run.move(t, dx, dy);
+    else run.down(t);
+    out.push(ev);
+  }
+  return out;
+}
+
+/**
  * An honest run: e2e/scripts.ts scriptFor (a mirror Run, gaussian aim offsets, overshoots that miss),
- * each flick split into 3 to 6 unequal moves, on the microsecond grid. Tracking follows trackingAim
- * with drift and is not split. `seed` varies the clicking script; `idle` ([at, ms]) puts a stretch with
+ * each flick split into 3 to 6 unequal moves, on the microsecond grid, cut where the run ends as the
+ * play session cuts it (untilEnd). Tracking follows trackingAim with drift and is not split. `seed` varies the clicking script; `idle` ([at, ms]) puts a stretch with
  * no input in a clicking script, which lowers its score. `cfg` must aim under the default settings
  * (runCfg), as the script does.
  */
 export function humanRun(cfg: RunConfig, seed = 1, idle: [at: number, ms: number] | null = null): { log: RunLog; result: RunResult } {
   if (cfg.degPerCount !== K) throw new Error('humanRun: cfg.degPerCount must be that of DEFAULT_SETTINGS (use runCfg)');
   const { evs } = scriptFor(cfg, seed, idle);
-  return logOf(cfg, microEvs(cfg.drill === 'tracking' ? evs : splitMoves(evs, mulberry32(seed))));
+  return logOf(cfg, untilEnd(cfg, microEvs(cfg.drill === 'tracking' ? evs : splitMoves(evs, mulberry32(seed)))));
 }
 
 /**
