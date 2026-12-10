@@ -1,6 +1,6 @@
 # Banners out, badges opt-in
 
-Date: 2026-12-10. Status: proposed.
+Date: 2026-12-10. Status: built, not yet live.
 
 ## Why
 
@@ -42,3 +42,37 @@ Steps 2 and 3 change the live project, so each needs the owner's go. As before, 
 
 - The commits and the PR carry `Co-authored-by: ayk <98595886+aykk@users.noreply.github.com>` (the owner's request).
 - No Claude attribution.
+
+## As built
+
+Commits `650bc4c` (design, the first on the branch) through `7c68eaa` (HEAD at the final check): design, plan, `78250c2` badge only when picked, `b956b3c` banners removed, `527ab0a` migration 000023, `7c68eaa` purge keeps the bucket until `--delete-bucket`. `origin/main` (efd203d) had no new commits, so there was nothing to merge.
+
+### What changed
+- Banner code is gone: `src/server/banner.ts` and tests, `src/app/u/parts/Banner.tsx`, the banner parts of the profile header, OG image, privacy page, account deletion, cleanup jobs, store and supabase layers, and the first-draft banner bucket migration.
+- Leaderboard rows show a badge only when the player has picked one.
+- Migration `20261204000023_banners_out.sql`: drops the `profiles` banner columns, removes `banner` from `profile_page`, and makes `badge_shown` pick-only. It leaves the transaction to its runner.
+- `npm run banners:purge` empties the banners bucket; the bucket stays unless `--delete-bucket` is given.
+- Tests: new `supabase/tests/banners_out.test.ts` and `src/server/purgeBanners.test.ts`; banner cases removed elsewhere.
+
+### Checks
+`npx tsc --noEmit`, `npm run lint`, `npx vitest run` (219 files passed, 3952 tests passed, 32 skipped) and `npm run build` all pass. The live Supabase suite was not run.
+
+### Live order
+1. Empty the bucket: `npm run banners:purge -- --yes`. The bucket is kept, because the old live code's account deletion still calls remove on it.
+2. Merge the PR to main. That deploys to Vercel production.
+3. Run migration 000023 in the Supabase SQL editor, as one batch:
+   ```sql
+   begin;
+   -- the whole of supabase/migrations/20261204000023_banners_out.sql here
+   insert into supabase_migrations.schema_migrations (version, name, statements) values ('20261204000023', 'banners_out', '{}');
+   commit;
+   ```
+   First look at how 000022 was recorded (`select * from supabase_migrations.schema_migrations order by version desc limit 3;`) and match its columns. The rooms spec (2026-12-09-rooms-design.md, around line 417) used `(version, name)` only; `statements` is text[] in the CLI's table, so `'{}'` is a placeholder if it is required.
+4. Delete the bucket: `npm run banners:purge -- --yes --delete-bucket`.
+5. Verify, read-only:
+   - `profile_page` returns no `banner` key
+   - no `profiles` column starts with `banner`
+   - `badge_shown` is pick-only
+   - the bucket is gone
+
+Between step 2 and step 3, the old SQL `badge_shown` still shows the rarest badge on leaderboard rows. This lasts only minutes.
