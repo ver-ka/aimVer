@@ -1031,12 +1031,34 @@ describe('fake backend: rooms', () => {
     const summary = summaryOf(run.result, run.log.cfg.seed, DEFAULT_SETTINGS, true, crypto.randomUUID(), new Date().toISOString(), run.log.cfg.params, { room: { id: state.id, round } });
     const logGz = await gzip(encodeLog(run.log)!);
     as[0].control.advance(rr.goAt - state.now + run.result.endedAtMs + 500);
+    // The submit's unzip (the start of its judging, after its read of the round) is held on a gate the
+    // test opens, so the order is fixed by promises, not by timing.
+    let entered!: () => void;
+    const inside = new Promise<void>((r) => (entered = r));
+    let open!: () => void;
+    const gate = new Promise<void>((r) => (open = r));
+    const Real = globalThis.DecompressionStream;
+    vi.stubGlobal('DecompressionStream', class {
+      readonly writable: WritableStream<BufferSource>;
+      readonly readable: ReadableStream<Uint8Array>;
+      constructor(format: CompressionFormat) {
+        const real = new Real(format);
+        this.writable = real.writable;
+        this.readable = real.readable.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({ start: () => gate }));
+        entered();
+      }
+    });
     const order: string[] = [];
     const submitted = as[0].roomSubmit(code, round, { summary, logGz }).then((r) => (order.push('submit'), r));
-    // Let the submit take the lock first.
-    await new Promise((r) => setTimeout(r, 0));
-    data(await as[1].roomAct(code, { kind: 'seen' }));
-    order.push('seen');
+    try {
+      await inside;
+      // Judging, and no lock is held: another tab's call goes and answers before the submit does.
+      expect((await navigator.locks.query()).held ?? []).toEqual([]);
+      data(await as[1].roomAct(code, { kind: 'seen' }));
+      order.push('seen');
+    } finally {
+      open();
+    }
     expect(data(await submitted)).toEqual({ status: 'ok' });
     expect(order).toEqual(['seen', 'submit']);
     // A retry answers the stored result.
