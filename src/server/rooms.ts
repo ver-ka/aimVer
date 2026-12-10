@@ -226,8 +226,9 @@ export async function handleRoomSubmit(deps: ServerDeps, token: string | null, c
   else {
     if (row.claim === 'pending') return fail(503, 'pending');
     if (row.claim === 'too_fast') return fail(429, 'too_fast');
-    // Before any unzip, on the database's clock: too soon to have played, or past the deadline.
-    const early = roomTiming(row.goAt, 0, row.deadline, row.now);
+    // Before any unzip, on the database's clock: too soon to have played the run the summary claims (its
+    // end, or its length), or past the deadline. The check after the replay, on the replayed end, stays.
+    const early = roomTiming(row.goAt, summary.endedAtMs ?? summary.durationMs, row.deadline, row.now);
     if (early !== 'ok') result = zero('void', early);
     else {
       try {

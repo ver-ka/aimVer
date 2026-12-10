@@ -675,6 +675,16 @@ describe('submit bounds (the final fix wave)', { timeout: 60000 }, () => {
     expect(resultOf(r.code, ME, r.round)).toMatchObject({ status: 'void', reason: 'too_soon' });
   });
 
+  it("too soon for the summary's own end (go plus its length) is void too_soon before any unzip", async () => {
+    const r = await started();
+    const run = honest(r.config, r.seed);
+    clock(r.goAt + 1000);
+    const z = unzips();
+    expect(await submit(ME, r.code, await submission(run, r.id, r.round))).toEqual({ status: 200, body: { status: 'void' } });
+    expect(z.n).toBe(0);
+    expect(resultOf(r.code, ME, r.round)).toMatchObject({ status: 'void', reason: 'too_soon' });
+  });
+
   it("late is judged on the database's clock, not the function's, before any unzip", async () => {
     const r = await started();
     const run = honest(r.config, r.seed);
