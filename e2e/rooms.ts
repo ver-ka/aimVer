@@ -269,6 +269,16 @@ export async function readyRoomFull(page: Page): Promise<void> {
   await expect(page.getByTestId('room-outside')).toContainText('full');
 }
 
+/** A locked room seen from outside before any join: `locked` (orange) among its facts, `join` beside. */
+export async function readyRoomLocked(page: Page): Promise<void> {
+  const s = roomsState(2);
+  s.rooms = [seededRoom('K7QX', [ALICE.id], { locked: true })];
+  await fakeBackend(page, s);
+  await asPlayer(page, BOB.id);
+  await page.goto('/room/K7QX');
+  await expect(page.getByTestId('room-locked')).toHaveText('locked');
+}
+
 /** A kicked player's view of the room: `kicked` (orange), no `join`. */
 export async function readyRoomKicked(page: Page): Promise<void> {
   const s = roomsState(2);

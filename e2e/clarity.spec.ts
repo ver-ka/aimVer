@@ -29,7 +29,7 @@ import {
   readySignIn,
   readyTooltip,
 } from './clarity-play';
-import { readyRoomCountdown, readyRoomFull, readyRoomKicked, readyRoomLive, readyRoomLobby, readyRoomPeek, readyRoomResults, readyRoomWatch, readyRooms, readyRoomsBusy } from './rooms';
+import { readyRoomCountdown, readyRoomFull, readyRoomKicked, readyRoomLocked, readyRoomLive, readyRoomLobby, readyRoomPeek, readyRoomResults, readyRoomWatch, readyRooms, readyRoomsBusy } from './rooms';
 import { THEMES, contrast, iconContrasts, textContrasts, withStart, withTheme, withoutDevIndicator } from './helpers';
 
 // The contrast sweep: every screen of the clarity pass under every theme. Text must read at 4.5 or
@@ -247,6 +247,7 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
   { name: 'room-watch', path: '/', ready: readyRoomWatch, selector: 'main.page' },
   { name: 'room-full', path: '/', ready: readyRoomFull, selector: 'main.page' },
   { name: 'room-kicked', path: '/', ready: readyRoomKicked, selector: 'main.page' },
+  { name: 'room-locked', path: '/', ready: readyRoomLocked, selector: 'main.page' },
   { name: 'rooms-busy', path: '/', ready: readyRoomsBusy, selector: 'main.page' },
 ];
 

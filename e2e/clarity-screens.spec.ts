@@ -33,7 +33,7 @@ import {
   readySeasons,
   readySignIn,
 } from './clarity-play';
-import { readyRoomCountdown, readyRoomFull, readyRoomKickArmed, readyRoomKicked, readyRoomLive, readyRoomLobby, readyRoomPeek, readyRoomResults, readyRoomWatch, readyRooms, readyRoomsBusy } from './rooms';
+import { readyRoomCountdown, readyRoomFull, readyRoomKickArmed, readyRoomKicked, readyRoomLocked, readyRoomLive, readyRoomLobby, readyRoomPeek, readyRoomResults, readyRoomWatch, readyRooms, readyRoomsBusy } from './rooms';
 import { BUILTIN_PRESETS } from '../src/preset';
 import { openHistory, playlistWithLogs, seedHistory, summary } from './history-seed';
 import { SHEET_THEMES, withStart, withTheme, withoutDevIndicator } from './helpers';
@@ -285,6 +285,7 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
   { name: 'room-watch', path: '/', ready: readyRoomWatch, selector: 'html' },
   { name: 'room-full', path: '/', ready: readyRoomFull, selector: 'html' },
   { name: 'room-kicked', path: '/', ready: readyRoomKicked, selector: 'html' },
+  { name: 'room-locked', path: '/', ready: readyRoomLocked, selector: 'html' },
   { name: 'rooms-busy', path: '/', ready: readyRoomsBusy, selector: 'html' },
   // the host's lobby with a row's `kick` armed
   { name: 'lobby-kick-armed', path: '/', ready: readyRoomKickArmed, selector: 'html' },

@@ -253,7 +253,7 @@ test('a reload keeps the member in the room, host and ready', async ({ context }
   expect(room.host).toBe(ALICE.id);
 });
 
-test('lock: a third page\'s join shows `locked`; a 9th player gets `full`', async ({ context }) => {
+test('lock: a locked room says `locked` before a join, and a join shows it; a 9th player gets `full`', async ({ context }) => {
   const s = roomsState(9);
   // a full room: eight members, the 9th player outside
   s.rooms = [seededRoom('ZZZZ', Array.from({ length: 8 }, (_, i) => player(i).id))];
@@ -266,14 +266,18 @@ test('lock: a third page\'s join shows `locked`; a 9th player gets `full`', asyn
   await expect(b.getByTestId('lobby')).toBeVisible();
   const ninth = await playerPage(context, player(8).id);
   await ninth.goto('/room/ZZZZ');
+  // the room says it is locked before anyone tries to join
+  await expect(ninth.getByTestId('room-locked')).toHaveText('locked');
   await ninth.getByRole('button', { name: 'join', exact: true }).click();
-  await expect(ninth.getByTestId('room-outside')).toContainText('locked');
+  await expect(ninth.getByTestId('room-outside').getByRole('status')).toHaveText('locked');
   // the note sits beside `join`, which stays
   await expect(ninth.getByRole('button', { name: 'join', exact: true })).toBeEnabled();
   // unlocked: the 9th is refused as full
   await a.getByRole('button', { name: 'lock', exact: true }).click();
   await expect(a.getByRole('button', { name: 'lock', exact: true })).toHaveAttribute('aria-pressed', 'false');
   await ninth.reload();
+  await expect(ninth.getByTestId('room-settings')).toBeVisible();
+  await expect(ninth.getByTestId('room-locked')).toHaveCount(0);
   await ninth.getByRole('button', { name: 'join', exact: true }).click();
   await expect(ninth.getByTestId('room-outside')).toContainText('full');
   await expect(ninth.getByRole('button', { name: 'join', exact: true })).toBeEnabled();

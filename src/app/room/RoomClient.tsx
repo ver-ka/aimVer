@@ -231,7 +231,9 @@ const REFUSED: Partial<Record<RoomJoinError | 'offline' | 'failed', string>> = {
 
 function Outside({ peek, kicked, refused, joining, onJoin }: { peek: RoomPeek; kicked: boolean; refused: RoomJoinError | 'offline' | 'failed' | null; joining: boolean; onJoin(): void }): ReactElement {
   // a refused join (full, locked, busy for offline or failed) is a note beside `join`, never instead of it;
-  // a kick, from the read or a join refused `kicked`, is final and replaces `join`
+  // a kick, from the read or a join refused `kicked`, is final and replaces `join`.
+  // A room locked when read says so among its facts; `join` stays, since the page reads a visitor once and
+  // the host may unlock meanwhile (the server decides on the join).
   const why = refused === null ? null : (REFUSED[refused] ?? 'busy');
   const out = kicked || refused === 'kicked';
   return (
@@ -248,6 +250,11 @@ function Outside({ peek, kicked, refused, joining, onJoin }: { peek: RoomPeek; k
             {peek.players} / {ROOM_MAX}
           </span>
           <span>{roomPhaseText(peek.phase)}</span>
+          {peek.locked && (
+            <span className="rm-locked" data-testid="room-locked">
+              locked
+            </span>
+          )}
         </div>
         {out ? (
           <span className="rm-refused" role="status">

@@ -1362,6 +1362,7 @@ td.lb-date { color: var(--fg); }
 .rm-own, .rm-start { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .rm-facts { display: flex; gap: 18px; color: var(--fg); font-variant-numeric: tabular-nums; }
 .rm-refused, .rm-state-line { margin: 0; color: var(--orange); font-size: 15px; }
+.rm-locked { color: var(--orange); }
 .rm-state-line { color: var(--hi); font-size: 17px; }
 .rm-side { display: grid; gap: 14px; align-content: start; }
 .rm-members { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
