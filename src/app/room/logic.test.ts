@@ -100,8 +100,12 @@ describe('present: in presence while the bus is up, or seen within 45 s', () => 
   });
   it('next round and end match by seenAt while the bus is down', () => {
     const between = state({ phase: 'between', members: [member('a', { seenAt: NOW - 5000 }), member('b', { seenAt: NOW - 20000 })] });
-    expect(hostButtons(between, none, NOW, false)).toEqual({ next: true, rematch: false, endMatch: false });
+    expect(hostButtons(between, none, NOW, false)).toEqual({ next: true, rematch: false, endMatch: true });
     expect(hostButtons(between, none, NOW + 30000, false)).toEqual({ next: false, rematch: false, endMatch: true });
+  });
+  it('end match between rounds whoever is present (owner)', () => {
+    const between = state({ phase: 'between', members: [member('a', { seenAt: NOW - 5000 }), member('b', { seenAt: NOW - 20000 })] });
+    expect(hostButtons(between, none, NOW, false)).toEqual({ next: true, rematch: false, endMatch: true });
   });
 });
 
@@ -215,9 +219,9 @@ describe('resultsView', () => {
 });
 
 describe('hostButtons', () => {
-  it('next round between rounds with 2 present players, end match with fewer, rematch when over', () => {
+  it('next round between rounds with 2 present players, end match between rounds always, rematch when over', () => {
     const between = state({ phase: 'between' });
-    expect(hostButtons(between, new Set(['a', 'b']), NOW, true)).toEqual({ next: true, rematch: false, endMatch: false });
+    expect(hostButtons(between, new Set(['a', 'b']), NOW, true)).toEqual({ next: true, rematch: false, endMatch: true });
     // b and c not in presence and last seen 46 s ago
     const gone = state({ phase: 'between', members: [member('a'), member('b', { seenAt: NOW - 46000 }), member('c', { seenAt: NOW - 46000 })] });
     expect(hostButtons(gone, new Set(['a']), NOW, true)).toEqual({ next: false, rematch: false, endMatch: true });

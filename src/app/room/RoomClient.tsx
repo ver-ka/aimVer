@@ -1,10 +1,11 @@
 'use client';
 
 import dynamic from 'next/dynamic';
+import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import type { RoomJoinError } from '../../account/backend';
 import { ROOM_MAX } from '../../rooms/constants';
-import { roomSettingsText } from '../../rooms/label';
+import { roomPhaseText, roomSettingsText } from '../../rooms/label';
 import { LiveThrottle, liveIntervalMs } from '../../rooms/live';
 import type { RoomPeek, RoomRoundView, RoomState } from '../../rooms/state';
 import { Button, ButtonLink } from '../components/Button';
@@ -23,11 +24,12 @@ import { useRoom, type RoomHook } from './useRoom';
 // (a second mount would reset the reload rule and forfeit a round being played), and everything below
 // gets what it needs as props.
 //
-// - Signed out (or with no handle): `sign in to join` only, no facts; the hook reads nothing then.
+// - Signed out (or with no handle): `sign in to join` only, no facts; the hook reads nothing then. The
+//   link carries the room (`from`), so sign in (and the handle step) comes back here.
 // - Another tab of this player has the room: `open in another tab` and `use here` only.
 // - No room, or a banned player (as their profile is not found): the not-found block.
-// - Outside (signed in, not joined; read once, as each read is a peek): the facts and `join`, or
-//   `kicked`, or a refused join's `full`, `locked` or `busy`.
+// - Outside (signed in, not joined; read once, as each read is a peek): the facts and `join`, a refused
+//   join's `full`, `locked` or `busy` beside it until the next answer; or `kicked` alone.
 // - In: the lobby; a round (the arena, or the live standings to watch); between rounds and over, the results.
 
 export default function RoomClient({ code }: { code: string }): ReactElement {
@@ -47,7 +49,7 @@ export default function RoomClient({ code }: { code: string }): ReactElement {
   if (inState !== null && inState !== lastIn) setLastIn(inState);
 
   if (account.state === 'loading') return <Dim />;
-  if (account.state === 'out' || account.state === 'claim' || account.state === 'off') return <SignIn />;
+  if (account.state === 'out' || account.state === 'claim' || account.state === 'off') return <SignIn code={code} />;
   if (room.otherTab) return <OtherTab onUse={() => room.useHere()} />;
   const read = room.read;
   if (read === 'loading') return <Dim />;
@@ -193,15 +195,40 @@ function RoundLive({ state, room, me, muted, setMuted, round }: RoundProps & { r
         )}
       </header>
       <LiveStandings read={read} liveOff={room.liveOff} drill={drill} />
-      <Reactions onReact={room.sendReact} muted={muted} setMuted={setMuted} keys />
+      <div className="rm-own">
+        <LeaveButton act={room.act} />
+      </div>
+      <Reactions onReact={room.sendReact} muted={muted} setMuted={setMuted} keys disabled={!room.busUp} />
     </main>
+  );
+}
+
+/** `leave` for the watch view: as the lobby's, back to the list once left (or gone already). */
+function LeaveButton({ act }: { act: RoomHook['act'] }): ReactElement {
+  const router = useRouter();
+  const [note, setNote] = useState<string | null>(null);
+  const leave = async () => {
+    const r = await act({ kind: 'leave' });
+    if (r.ok || r.error === 'not_member') router.push('/rooms');
+    else setNote('busy');
+  };
+  return (
+    <>
+      <Button onClick={() => void leave()}>leave</Button>
+      {note !== null && (
+        <span className="rm-note" role="status">
+          {note}
+        </span>
+      )}
+    </>
   );
 }
 
 const REFUSED: Partial<Record<RoomJoinError | 'offline' | 'failed', string>> = { full: 'full', locked: 'locked', kicked: 'kicked' };
 
 function Outside({ peek, kicked, refused, joining, onJoin }: { peek: RoomPeek; kicked: boolean; refused: RoomJoinError | 'offline' | 'failed' | null; joining: boolean; onJoin(): void }): ReactElement {
-  const why = kicked ? 'kicked' : refused === null ? null : (REFUSED[refused] ?? 'busy');
+  // a refused join (full, locked, busy for offline or failed) is a note beside `join`, never instead of it; a kick is final
+  const why = refused === null ? null : (REFUSED[refused] ?? 'busy');
   return (
     <main className="page rm rm-out" data-testid="room-outside">
       <div className="rm-peek">
@@ -215,27 +242,37 @@ function Outside({ peek, kicked, refused, joining, onJoin }: { peek: RoomPeek; k
           <span>
             {peek.players} / {ROOM_MAX}
           </span>
-          <span>{peek.phase}</span>
+          <span>{roomPhaseText(peek.phase)}</span>
         </div>
-        {why !== null ? (
+        {kicked ? (
           <span className="rm-refused" role="status">
-            {why}
+            kicked
           </span>
         ) : (
-          <Button kind="primary" disabled={joining} onClick={onJoin}>
-            join
-          </Button>
+          <div className="rm-join">
+            <Button kind="primary" disabled={joining} onClick={onJoin}>
+              join
+            </Button>
+            {why !== null && (
+              <span className="rm-refused" role="status">
+                {why}
+              </span>
+            )}
+          </div>
         )}
       </div>
     </main>
   );
 }
 
-function SignIn(): ReactElement {
+/** The room's sign-in link: back to this room after sign in (and the handle step), as the navbar's `from`. */
+export const roomSignInHref = (code: string): string => `/account?from=${encodeURIComponent(`/room/${code}`)}`;
+
+function SignIn({ code }: { code: string }): ReactElement {
   return (
     <main className="page rm rm-out" data-testid="room-signed-out">
       <div className="rm-peek">
-        <ButtonLink kind="primary" href="/account">
+        <ButtonLink kind="primary" href={roomSignInHref(code)}>
           sign in to join
         </ButtonLink>
       </div>

@@ -18,7 +18,14 @@ import { SettingsPicker } from './SettingsPicker';
 // The lobby: the code with `copy link`, public / private and lock (host), the settings (the picker for
 // the host), the members, the player's own ready / watching / leave, the host's start, and reactions.
 // Present (the dots, the start rule) moves with time alone (a member going stale), so a light ticker
-// re-renders it once a second on the corrected clock.
+// re-renders it once a second on the corrected clock. One pending flag covers the host's row calls
+// (`kick`, `make host`): set while one is in flight and until HOST_SETTLE_MS after the list next renders,
+// so a double click cannot land on the row that moved up under the cursor.
+
+/** After a host row call answers, its buttons stay disabled until this long after the next list. */
+export const HOST_SETTLE_MS = 300;
+/** The release when no new list comes after a host row call (its read failed). */
+const HOST_SETTLE_MAX_MS = 3000;
 
 export interface LobbyProps {
   state: RoomState;
@@ -52,6 +59,14 @@ export function Lobby(p: LobbyProps): ReactElement {
   const [note, setNote] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [starting, setStarting] = useState(false);
+  // 'call': a host row call in flight; 'settle': answered, waiting for the next list; then HOST_SETTLE_MS
+  const [pending, setPending] = useState<{ phase: 'call' | 'settle'; list: RoomState } | null>(null);
+  useEffect(() => {
+    if (pending === null || pending.phase !== 'settle') return;
+    // the list rendered again (a read answered), or the read never came: release HOST_SETTLE_MS after
+    const t = setTimeout(() => setPending(null), pending.list !== state ? HOST_SETTLE_MS : HOST_SETTLE_MAX_MS);
+    return () => clearTimeout(t);
+  }, [pending, state]);
   const host = state.host === me;
   const rows = memberRows(state, me, p.online, now, p.busUp);
   const mine = rows.find((r) => r.me);
@@ -65,6 +80,13 @@ export function Lobby(p: LobbyProps): ReactElement {
     // any other refusal (not_host: the host moved and its nudge was missed; busy): read once, so the page drops controls it no longer has
     if (!handled) p.refresh();
     return r;
+  };
+
+  const hostCall = async (a: RoomAction) => {
+    if (pending !== null) return;
+    setPending({ phase: 'call', list: state });
+    await act(a);
+    setPending({ phase: 'settle', list: state });
   };
 
   const start = async (force: boolean) => {
@@ -158,8 +180,16 @@ export function Lobby(p: LobbyProps): ReactElement {
           )}
         </section>
         <aside className="rm-side">
-          <Members rows={rows} reactions={p.reactions} muted={p.muted} controls={host} onKick={(userId) => void act({ kind: 'kick', userId })} onHost={(userId) => void act({ kind: 'host', userId })} />
-          <Reactions onReact={p.sendReact} muted={p.muted} setMuted={p.setMuted} keys />
+          <Members
+            rows={rows}
+            reactions={p.reactions}
+            muted={p.muted}
+            controls={host}
+            pending={pending !== null}
+            onKick={(userId) => void hostCall({ kind: 'kick', userId })}
+            onHost={(userId) => void hostCall({ kind: 'host', userId })}
+          />
+          <Reactions onReact={p.sendReact} muted={p.muted} setMuted={p.setMuted} keys disabled={!p.busUp} />
         </aside>
       </div>
     </main>

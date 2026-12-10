@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { labelCaseOk } from '../app/copy';
 import { defaultStep } from '../preset';
 import { CLUSTERS_CAP_MS } from '../sim';
-import { roomSettingsText } from './label';
+import { roomPhaseText, roomSettingsText } from './label';
 import type { RoomSettings } from './settings';
 
 const flicks45 = { ...defaultStep('flicks'), durationMs: 45000 };
@@ -24,5 +24,15 @@ describe('roomSettingsText', () => {
   });
   it('every text passes labelCaseOk', () => {
     for (const [s] of cases) expect(labelCaseOk(roomSettingsText(s))).toBe(true);
+  });
+});
+
+describe('roomPhaseText', () => {
+  it('lobby, in game (a round and between rounds), finished; never the raw phase', () => {
+    expect(roomPhaseText('lobby')).toBe('lobby');
+    expect(roomPhaseText('round')).toBe('in game');
+    expect(roomPhaseText('between')).toBe('in game');
+    expect(roomPhaseText('over')).toBe('finished');
+    for (const p of ['lobby', 'round', 'between', 'over'] as const) expect(labelCaseOk(roomPhaseText(p))).toBe(true);
   });
 });

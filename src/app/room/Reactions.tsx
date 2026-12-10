@@ -5,7 +5,8 @@ import { REACTIONS, type Reaction } from '../../rooms/live';
 import { Button } from '../components/Button';
 
 // Quick reactions: the four buttons, keys 1–4 while `keys` is on (outside a run), and the viewer's
-// `mute reactions` toggle, remembered on this device.
+// `mute reactions` toggle, remembered on this device. While the bus is down (`disabled`) a reaction
+// cannot go out, so the buttons and keys are off.
 
 export const MUTE_KEY = 'aimver.room.mute';
 
@@ -33,9 +34,9 @@ export function useMute(): [boolean, (on: boolean) => void] {
 
 const typing = (t: EventTarget | null): boolean => t instanceof HTMLElement && (t.isContentEditable || t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT');
 
-export function Reactions({ onReact, muted, setMuted, keys }: { onReact(r: Reaction): void; muted: boolean; setMuted(on: boolean): void; keys: boolean }): ReactElement {
+export function Reactions({ onReact, muted, setMuted, keys, disabled = false }: { onReact(r: Reaction): void; muted: boolean; setMuted(on: boolean): void; keys: boolean; disabled?: boolean }): ReactElement {
   useEffect(() => {
-    if (!keys) return;
+    if (!keys || disabled) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.repeat || e.altKey || e.ctrlKey || e.metaKey || typing(e.target)) return;
       const i = ['1', '2', '3', '4'].indexOf(e.key);
@@ -43,13 +44,13 @@ export function Reactions({ onReact, muted, setMuted, keys }: { onReact(r: React
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [keys, onReact]);
+  }, [keys, disabled, onReact]);
 
   return (
     <div className="rm-reacts" data-testid="reactions">
       <div className="rm-react-btns" role="group" aria-label="reactions">
         {REACTIONS.map((r, i) => (
-          <Button key={r} className="rm-react-btn" data-react={r} onClick={() => onReact(r)}>
+          <Button key={r} className="rm-react-btn" data-react={r} disabled={disabled} onClick={() => onReact(r)}>
             <span className="rm-key" aria-hidden="true">
               {i + 1}
             </span>

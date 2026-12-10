@@ -20,8 +20,8 @@ import { Reactions } from './Reactions';
 // top, wins and points, and the history strip of its rounds with each winner), then the latest
 // round's rows by place (place, avatar, handle, score, accuracy, hits, points, a `void` or `dnf` tag),
 // the viewer's rows marked. The host's buttons come from hostButtons on the corrected clock, ticked
-// once a second (present moves with time alone): `next round`, `end match` with too few, `rematch`
-// once over. Then `leave`, the members and reactions. No share: the room's link is the share.
+// once a second (present moves with time alone): `next round`, `end match` between rounds whoever is
+// present (owner), `rematch` once over. Then `leave`, the members and reactions. No share: the room's link is the share.
 
 export interface RoundResultsProps {
   state: RoomState;
@@ -219,8 +219,8 @@ export function RoundResults(p: RoundResultsProps): ReactElement {
           )}
         </section>
         <aside className="rm-side">
-          <Members rows={memberRows(state, me, p.online, now, p.busUp)} reactions={p.reactions} muted={p.muted} controls={false} onKick={() => undefined} onHost={() => undefined} />
-          <Reactions onReact={p.sendReact} muted={p.muted} setMuted={p.setMuted} keys />
+          <Members rows={memberRows(state, me, p.online, now, p.busUp)} reactions={p.reactions} muted={p.muted} controls={false} states={false} onKick={() => undefined} onHost={() => undefined} />
+          <Reactions onReact={p.sendReact} muted={p.muted} setMuted={p.setMuted} keys disabled={!p.busUp} />
         </aside>
       </div>
     </main>

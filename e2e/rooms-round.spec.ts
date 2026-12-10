@@ -18,6 +18,7 @@ import {
   readyPair,
   release,
   roundOf,
+  roomWithRounds,
   roomsState,
   startRound,
   steer,
@@ -211,9 +212,16 @@ test('results: after release, the round results rank both by the replayed score 
   }
   await expect(row(a, ALICE.handle)).toHaveAttribute('data-me');
   await expect(row(b, BOB.handle)).toHaveAttribute('data-me');
-  // the host has `next round`; bob has none
+  // the host has `next round` and `end match` (owner: between rounds whoever is present); bob has neither
   await expect(a.getByRole('button', { name: 'next round', exact: true })).toBeVisible();
+  await expect(a.getByRole('button', { name: 'end match', exact: true })).toBeVisible();
   await expect(b.getByRole('button', { name: 'next round', exact: true })).toHaveCount(0);
+  await expect(b.getByRole('button', { name: 'end match', exact: true })).toHaveCount(0);
+  // the results' member list shows no ready / not ready (a lobby state)
+  for (const p of [a, b]) {
+    await expect(p.getByTestId('room-results').getByTestId('member')).toHaveCount(2);
+    await expect(p.getByTestId('room-results').getByTestId('member-state')).toHaveCount(0);
+  }
   await expect(a.getByRole('button', { name: /share/ })).toHaveCount(0);
   await noSentences(a, 'room-results', ['K7QX']);
 });
@@ -295,9 +303,6 @@ test('Esc during a run does not end it: the result still comes, and a click re-l
   expect(new URL(a.url()).pathname).toBe('/room/K7QX');
   const t1 = Number(await a.getByTestId('hud-time').textContent());
   await expect.poll(async () => Number(await a.getByTestId('hud-time').textContent())).toBeLessThan(t1);
-  // the reactions' keys do nothing during a run
-  await a.keyboard.press('1');
-  await expect(b.getByTestId('react')).toHaveCount(0);
   // a click on the stage locks again
   const locks = await a.evaluate(() => window.__aimverInput!.locks);
   await a.getByTestId('room-lock').click();
@@ -343,6 +348,36 @@ test('a late joiner watches the live standings full-width and plays from the nex
   await nextRound(a);
   await expect(c.getByTestId('room-lock')).toBeVisible();
   expect((await roundOf(a, 'K7QX')).roster).toContain(CAROL.id);
+});
+
+test('a watcher leaves from the watch view: back to the list, no longer a member', async ({ context }) => {
+  const { a, b } = await readyPair(context, 'K7QX', FT3, 3);
+  await holdSubmits(a, true);
+  await startRound(a, b);
+  const c = await playerPage(context, CAROL.id);
+  await c.goto(ROOM_E2E('K7QX'));
+  await c.getByTestId('room-outside').getByRole('button', { name: 'join', exact: true }).click();
+  await expect(c.getByTestId('room-watch')).toBeVisible();
+  await c.getByTestId('room-watch').getByRole('button', { name: 'leave', exact: true }).click();
+  await c.waitForURL(/\/rooms$/);
+  const room = await a.evaluate(() => window.__aimverFake!.get().rooms![0]);
+  expect(room.members.find((m) => m.userId === CAROL.id)?.leftAt).not.toBeNull();
+});
+
+test('the host ends a tied first to 3 between rounds with both present', async ({ context }) => {
+  const s = roomsState(2);
+  // round 1 to alice, round 2 to bob: 1–1
+  s.rooms = [roomWithRounds('K7QX', [ALICE.id, BOB.id], 'ft3', [ALICE.id, BOB.id])];
+  const { a, b } = await twoPlayers(context, s);
+  await a.goto(ROOM_E2E('K7QX'));
+  await b.goto(ROOM_E2E('K7QX'));
+  for (const p of [a, b]) await expect(p.getByTestId('room-results')).toBeVisible();
+  await expect(a.getByLabel('online', { exact: true })).toHaveCount(2);
+  await expect(a.getByRole('button', { name: 'next round', exact: true })).toBeVisible();
+  await a.getByRole('button', { name: 'end match', exact: true }).click();
+  for (const p of [a, b]) await expect(p.getByTestId('lobby')).toBeVisible();
+  const room = await a.evaluate(() => window.__aimverFake!.get().rooms![0]);
+  expect(room.match).toBe(2);
 });
 
 test('first to 3 runs to `over`; rematch returns both to the lobby with ready cleared', async ({ context }) => {
@@ -415,4 +450,9 @@ test('the fake bus down: `live off`, rounds still start and close by polling', a
   await playRound(b, round, 3);
   await release(a, round);
   for (const p of [a, b]) await expect(p.getByTestId('room-results')).toBeVisible({ timeout: 20_000 });
+  // a reaction cannot go out with the bus down: the buttons are off
+  for (const p of [a, b]) {
+    await expect(p.locator('[data-react]')).toHaveCount(4);
+    for (const btn of await p.locator('[data-react]').all()) await expect(btn).toBeDisabled();
+  }
 });

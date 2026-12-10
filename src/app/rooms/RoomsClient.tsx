@@ -6,14 +6,18 @@ import type { RoomPeek } from '../../rooms/state';
 import { loadBackend } from '../../account/client';
 import { parseRoomCode, ROOM_CODE_LENGTH } from '../../rooms/code';
 import { ROOM_MAX } from '../../rooms/constants';
-import { roomSettingsText } from '../../rooms/label';
+import { roomPhaseText, roomSettingsText } from '../../rooms/label';
 import { DEFAULT_ROOM_SETTINGS } from '../../rooms/settings';
 import { Button, ButtonLink } from '../components/Button';
 import { DASH } from '../components/dash';
 import { useAccount } from '../components/useAccount';
 
-// The rooms list: `make a room` (signed in with a handle; `sign in to join` otherwise), `join by code`,
-// and the open public rooms, read once as the page opens (no session needed to read them).
+// The rooms list: `make a room` (signed in with a handle; `sign in to join` otherwise, back here after),
+// `join by code`, and the open public rooms (no session needed to read them), read as the page opens and
+// again every LIST_EVERY_MS while the tab is visible; a failed read shows `busy` until the next one answers.
+
+/** How often the public list is read again while the tab is visible. */
+export const LIST_EVERY_MS = 20000;
 
 /** A refused create's words: the one sentence for a full server, `busy` for the rest. */
 const createNote = (error: string): string => (error === 'busy' ? 'rooms are full, try again soon' : 'busy');
@@ -29,12 +33,18 @@ export function RoomsClient(): ReactElement {
 
   useEffect(() => {
     let alive = true;
-    void loadBackend()
-      .then((b) => (b ? b.roomsPublic() : null))
-      .catch(() => null)
-      .then((r) => alive && setList(r !== null && r.ok ? r.data : 'failed'));
+    const read = () =>
+      void loadBackend()
+        .then((b) => (b ? b.roomsPublic() : null))
+        .catch(() => null)
+        .then((r) => alive && setList(r !== null && r.ok ? r.data : 'failed'));
+    read();
+    const t = setInterval(() => {
+      if (document.visibilityState === 'visible') read();
+    }, LIST_EVERY_MS);
     return () => {
       alive = false;
+      clearInterval(t);
     };
   }, []);
 
@@ -70,7 +80,7 @@ export function RoomsClient(): ReactElement {
               make a room
             </Button>
           ) : account.state === 'loading' ? null : (
-            <ButtonLink kind="primary" href="/account">
+            <ButtonLink kind="primary" href={`/account?from=${encodeURIComponent('/rooms')}`}>
               sign in to join
             </ButtonLink>
           )}
@@ -102,8 +112,12 @@ export function RoomsClient(): ReactElement {
       </section>
       <section className="rms-sec">
         <h2 className="rms-h">public</h2>
-        {list === 'loading' || list === 'failed' ? (
+        {list === 'loading' ? (
           <span className="rms-dim">{DASH}</span>
+        ) : list === 'failed' ? (
+          <span className="rms-note" role="status">
+            busy
+          </span>
         ) : list.length === 0 ? (
           <p className="rms-none">no public rooms</p>
         ) : (
@@ -114,7 +128,7 @@ export function RoomsClient(): ReactElement {
                 <span className="rms-n">
                   {r.players} / {ROOM_MAX}
                 </span>
-                <span className="rms-phase">{r.phase}</span>
+                <span className="rms-phase">{roomPhaseText(r.phase)}</span>
                 <ButtonLink href={`/room/${r.code}`}>join</ButtonLink>
               </li>
             ))}

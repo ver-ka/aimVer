@@ -114,10 +114,11 @@ export function resultsView(state: RoomState, me: string): { standings: Standing
   };
 }
 
-/** The host's results buttons: `next` between rounds with 2 or more present non-watching members (presentPlayers), `endMatch` with fewer, `rematch` once over. */
+/** The host's results buttons: `next` between rounds with 2 or more present non-watching members (presentPlayers), `endMatch` between rounds whoever is present (owner), `rematch` once over. */
 export function hostButtons(state: RoomState, online: ReadonlySet<string>, now: number, busUp: boolean): { next: boolean; rematch: boolean; endMatch: boolean } {
   const enough = presentPlayers(state, online, now, busUp).length >= 2;
-  return { next: state.phase === 'between' && enough, rematch: state.phase === 'over', endMatch: state.phase === 'between' && !enough };
+  // end match between rounds whoever is present (owner, 2026-12-09): a tied or void first to 3 can always end
+  return { next: state.phase === 'between' && enough, rematch: state.phase === 'over', endMatch: state.phase === 'between' };
 }
 
 /**

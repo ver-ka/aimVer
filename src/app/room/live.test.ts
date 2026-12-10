@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LIVE_DOM_MS } from '../../rooms/constants';
-import { LiveBatch, liveLine, sameRows, scoreParts } from './live';
+import { LiveBatch, liveLine, sameRows, scoreEases, scoreParts } from './live';
 import type { LiveRow } from './logic';
 
 const row = (userId: string, score: number, over: Partial<LiveRow> = {}): LiveRow => ({ userId, handle: userId, avatarUrl: null, place: 1, score, me: false, disconnected: false, gap: null, ...over });
@@ -47,6 +47,14 @@ describe('scoreParts', () => {
     expect(scoreParts('flicks', 4.05)).toEqual({ whole: 4, frac: 5, digits: 2 });
     expect(scoreParts('tracking', 81.94)).toEqual({ whole: 81, frac: 9, digits: 1 });
     expect(scoreParts('tracking', 99.96)).toEqual({ whole: 100, frac: 0, digits: 1 });
+  });
+});
+
+describe('scoreEases', () => {
+  it('a whole score eases; one with decimals does not (two counters would pass through wrong values)', () => {
+    expect(scoreEases(scoreParts('gridshot', 1234.4))).toBe(true);
+    expect(scoreEases(scoreParts('flicks', 1.95))).toBe(false);
+    expect(scoreEases(scoreParts('tracking', 81.94))).toBe(false);
   });
 });
 

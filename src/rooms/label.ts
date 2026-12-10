@@ -3,6 +3,7 @@ import { runLabel } from '../app/play/result/stats';
 import type { ClustersParams } from '../sim';
 import { TWIST_NAME } from '../daily/twists';
 import type { RoomMatch, RoomSettings } from './settings';
+import type { RoomPhase } from './state';
 
 const MATCH_TEXT: Record<RoomMatch, string> = { one: 'one round', ft3: 'first to 3' };
 
@@ -21,4 +22,11 @@ export function roomSettingsText(s: RoomSettings): string {
   if (s.twist !== null) parts.push(TWIST_NAME[s.twist]);
   parts.push(MATCH_TEXT[s.match]);
   return parts.join(' · ');
+}
+
+const PHASE_TEXT: Record<RoomPhase, string> = { lobby: 'lobby', round: 'in game', between: 'in game', over: 'finished' };
+
+/** A room's phase as a player reads it (owner, 2026-12-09): `lobby`, `in game` (a round or between rounds), `finished`. */
+export function roomPhaseText(p: RoomPhase): string {
+  return PHASE_TEXT[p];
 }

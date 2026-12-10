@@ -123,6 +123,33 @@ export async function joinRoom(p: Page, code: string): Promise<void> {
 /** A member's row in the lobby, by handle. */
 export const memberRow = (p: Page, handle: string) => p.getByTestId('member').filter({ has: p.getByText(handle, { exact: true }) });
 
+/** The host kicks `handle`: the first click arms the row, the second (past the 400 ms guard) kicks. */
+export async function kick(p: Page, handle: string): Promise<void> {
+  await memberRow(p, handle).getByRole('button', { name: 'kick', exact: true }).click();
+  const armed = memberRow(p, handle).getByTestId('kick-armed');
+  await expect(armed).toHaveText('kick');
+  await p.waitForTimeout(500);
+  await armed.click();
+}
+
+/**
+ * A room of `members` (the first hosts) with closed rounds of the current match: `winners[i]` won round
+ * i + 1 (2 points, the other members 1 and 0 in order). `open` adds an open round after them.
+ */
+export function roomWithRounds(code: string, members: readonly string[], match: 'one' | 'ft3', winners: readonly string[], over: Partial<FakeRoom> = {}, open = false): FakeRoom {
+  const now = Date.now();
+  const room = seededRoom(code, members, { settings: stored({ drill: 'gridshot', durationMs: 30000, twist: null, match }), ...over });
+  const config = room.settings.config;
+  const roster = [...members];
+  const at = (n: number) => now - 100_000 * (winners.length + 1 - n);
+  room.rounds = winners.map((_, i) => ({ round: i + 1, match: 1, config, seed: 1000 + i, twist: null, goAt: at(i + 1), deadline: at(i + 1) + 50_000, roster, closedAt: at(i + 1) + 31_000 }));
+  room.results = winners.flatMap((w, i) =>
+    [w, ...members.filter((m) => m !== w)].map((userId, place) => ({ round: i + 1, userId, status: 'ok' as const, reason: null, score: 8000 - place * 500, hits: 80, shots: 90, accuracy: 0.9, place: place + 1, points: Math.max(0, 2 - place), at: at(i + 1) + 30_000 })),
+  );
+  if (open) room.rounds.push({ round: winners.length + 1, match: 1, config, seed: 2000, twist: null, goAt: now + 5_000, deadline: now + 60_000, roster, closedAt: null });
+  return room;
+}
+
 /** Moves the fake's clock on by `ms`, under the fake's lock (so no other tab's write is lost or loses it). */
 export async function advance(p: Page, ms: number): Promise<void> {
   await p.evaluate(

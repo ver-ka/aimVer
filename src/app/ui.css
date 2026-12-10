@@ -1375,7 +1375,9 @@ td.lb-date { color: var(--fg); }
 .rm-bubble { padding: 1px 8px; color: var(--bg); background: var(--blue); border-radius: 10px; font-size: 13px; white-space: nowrap; }
 .rm-state { color: var(--dim); font-size: 13px; white-space: nowrap; }
 .rm-state.ready { color: var(--green); }
-.rm-acts { display: flex; justify-content: flex-end; gap: 2px; }
+.rm-acts { display: flex; justify-content: flex-end; align-items: center; gap: 12px; }
+.btn.rm-kick-armed { color: var(--orange); border-color: var(--orange); }
+.rm-join { display: flex; align-items: center; gap: 12px; }
 .rm-reacts { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .rm-react-btns { display: flex; gap: 6px; }
 .rm-key { margin-right: 6px; color: var(--dim); font-size: 12px; }
@@ -1401,6 +1403,7 @@ td.lb-date { color: var(--fg); }
 @property --rm-f { syntax: '<integer>'; inherits: false; initial-value: 0; }
 /* The score counts up to its new value between messages: two integer counters, eased (whole and fraction). */
 .rm-live-num { color: var(--hi); counter-reset: rmw var(--rm-w) rmf var(--rm-f); transition: --rm-w 0.8s ease-out, --rm-f 0.8s ease-out; }
+.rm-live-num.flat { transition: none; }
 .rm-live-num::after { content: counter(rmw); }
 .rm-live-num[data-digits='1']::after { content: counter(rmw) '.' counter(rmf); }
 .rm-live-num[data-digits='2']::after { content: counter(rmw) '.' counter(rmf, decimal-leading-zero); }

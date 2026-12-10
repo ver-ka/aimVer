@@ -45,6 +45,11 @@ export function scoreParts(drill: DrillId, score: number): { whole: number; frac
   return { whole: Number(w), frac: f === undefined ? null : Number(f), digits: f === undefined ? 0 : f.length };
 }
 
+/** Whether the shown score eases to its new value: a whole one only (whole and fraction counters would ease apart). */
+export function scoreEases(parts: { frac: number | null }): boolean {
+  return parts.frac === null;
+}
+
 /**
  * The run's compact live standing, for the HUD's row during one's own run: the place of n, then the
  * gap to the leader when behind (`2 / 4 · −120`, liveRows' gap) or to second place when leading

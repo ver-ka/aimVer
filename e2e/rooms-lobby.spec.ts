@@ -3,7 +3,7 @@ import { ROOMS_OPEN_MAX } from '../src/rooms/constants';
 import { defaultStep, encodePreset } from '../src/preset';
 import { fakeState, useFake } from './account';
 import { noSentences } from './helpers';
-import { ALICE, BOB, CAROL, advance, countRoomCalls, holds, roomCalls, joinDirect, joinRoom, makeRoom, memberRow, player, playerPage, roomsState, seededRoom, twoPlayers } from './rooms';
+import { ALICE, BOB, CAROL, advance, countRoomCalls, holds, kick, roomCalls, joinDirect, joinRoom, makeRoom, memberRow, player, playerPage, roomWithRounds, roomsState, seededRoom, steer, twoPlayers } from './rooms';
 
 // The rooms list, the room page from outside and the lobby, over the fake: each page is a player, and
 // the pages of one context share the fake's state and room bus.
@@ -104,13 +104,88 @@ test('kick: the kicked tab shows `kicked`; joining again is refused', async ({ c
   const { a, b } = await twoPlayers(context);
   const code = await makeRoom(a);
   await joinRoom(b, code);
-  await memberRow(a, BOB.handle).getByRole('button', { name: 'kick', exact: true }).click();
+  await kick(a, BOB.handle);
   await expect(a.getByTestId('member')).toHaveCount(1);
   await expect(b.getByTestId('room-outside')).toContainText('kicked');
   await expect(b.getByRole('button', { name: 'join', exact: true })).toHaveCount(0);
   await b.reload();
   await expect(b.getByTestId('room-outside')).toContainText('kicked');
   expect(await joinDirect(b, code)).toBe('kicked');
+});
+
+/** Three members (alice hosting, bob, carol), all three pages open on the lobby. */
+async function threeInLobby(context: import('@playwright/test').BrowserContext): Promise<{ a: Page; b: Page; c: Page }> {
+  const s = roomsState(3);
+  s.rooms = [seededRoom('K7QX', [ALICE.id, BOB.id, CAROL.id])];
+  const { a, b } = await twoPlayers(context, s);
+  const c = await playerPage(context, CAROL.id, s);
+  for (const p of [a, b, c]) await p.goto('/room/K7QX');
+  for (const p of [a, b, c]) await expect(p.getByTestId('lobby')).toBeVisible();
+  await expect(a.getByTestId('member')).toHaveCount(3);
+  return { a, b, c };
+}
+
+const kicked = async (p: Page): Promise<string[]> => (await fakeState(p)).rooms![0].members.filter((m) => m.kicked).map((m) => m.userId);
+
+test('kick asks first: one click arms the row for 3 s and kicks no one; arming another row, or a click elsewhere, disarms', async ({ context }) => {
+  const { a } = await threeInLobby(context);
+  const icon = (h: string) => memberRow(a, h).getByRole('button', { name: 'kick', exact: true });
+  const armed = (h: string) => memberRow(a, h).getByTestId('kick-armed');
+  await icon(BOB.handle).click();
+  await expect(armed(BOB.handle)).toHaveText('kick');
+  // the warning colour token
+  const orange = await a.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--orange').trim());
+  const rgb = await a.evaluate((c) => {
+    const d = document.createElement('i');
+    d.style.color = c;
+    document.body.append(d);
+    const v = getComputedStyle(d).color;
+    d.remove();
+    return v;
+  }, orange);
+  await expect(armed(BOB.handle)).toHaveCSS('color', rgb);
+  // the 3 s run out: disarmed, and no one was kicked
+  await expect(armed(BOB.handle)).toHaveCount(0, { timeout: 4500 });
+  await expect(icon(BOB.handle)).toBeVisible();
+  expect(await kicked(a)).toEqual([]);
+  await expect(a.getByTestId('member')).toHaveCount(3);
+  // arming carol disarms bob
+  await icon(BOB.handle).click();
+  await expect(armed(BOB.handle)).toBeVisible();
+  await icon(CAROL.handle).click();
+  await expect(armed(CAROL.handle)).toBeVisible();
+  await expect(armed(BOB.handle)).toHaveCount(0);
+  // a click elsewhere disarms
+  await a.getByRole('heading').first().click();
+  await expect(armed(CAROL.handle)).toHaveCount(0);
+  expect(await kicked(a)).toEqual([]);
+});
+
+test('kick: a fast double click kicks no one; arm then confirm kicks that row only, and the rows that move up are not hit', async ({ context }) => {
+  const { a, b, c } = await threeInLobby(context);
+  await memberRow(a, BOB.handle).getByRole('button', { name: 'kick', exact: true }).dblclick();
+  await holds(a, async () => {
+    expect(await kicked(a)).toEqual([]);
+    await expect(a.getByTestId('member')).toHaveCount(3);
+  });
+  // `make host` and `kick` sit a visible gap apart
+  const host = await memberRow(a, CAROL.handle).getByRole('button', { name: 'make host', exact: true }).boundingBox();
+  const cross = await memberRow(a, CAROL.handle).getByRole('button', { name: 'kick', exact: true }).boundingBox();
+  expect(cross!.x - (host!.x + host!.width)).toBeGreaterThanOrEqual(8);
+  // the armed row (still bob's, from the double click) is confirmed past the guard: bob only goes
+  await a.waitForTimeout(500);
+  await steer(a, { delayMs: 1500 });
+  await memberRow(a, BOB.handle).getByTestId('kick-armed').click();
+  // while the kick is on its way, no row's host buttons can be pressed
+  for (const name of ['kick', 'make host']) await expect(memberRow(a, CAROL.handle).getByRole('button', { name, exact: true })).toBeDisabled();
+  await steer(a, { delayMs: 0 });
+  await expect(a.getByTestId('member')).toHaveCount(2);
+  for (const name of ['kick', 'make host']) await expect(memberRow(a, CAROL.handle).getByRole('button', { name, exact: true })).toBeEnabled();
+  await expect(b.getByTestId('room-outside')).toContainText('kicked');
+  // a second click where bob's row was lands on carol's row as it moves up: it may arm, never kick
+  await a.waitForTimeout(800);
+  expect(await kicked(a)).toEqual([BOB.id]);
+  await expect(c.getByTestId('lobby')).toBeVisible();
 });
 
 test('make host moves the crown; host passes on its own when the host is away 61 s', async ({ context }) => {
@@ -161,13 +236,54 @@ test('lock: a third page\'s join shows `locked`; a 9th player gets `full`', asyn
   await ninth.goto('/room/ZZZZ');
   await ninth.getByRole('button', { name: 'join', exact: true }).click();
   await expect(ninth.getByTestId('room-outside')).toContainText('locked');
-  await expect(ninth.getByRole('button', { name: 'join', exact: true })).toHaveCount(0);
+  // the note sits beside `join`, which stays
+  await expect(ninth.getByRole('button', { name: 'join', exact: true })).toBeEnabled();
   // unlocked: the 9th is refused as full
   await a.getByRole('button', { name: 'lock', exact: true }).click();
   await expect(a.getByRole('button', { name: 'lock', exact: true })).toHaveAttribute('aria-pressed', 'false');
   await ninth.reload();
   await ninth.getByRole('button', { name: 'join', exact: true }).click();
   await expect(ninth.getByTestId('room-outside')).toContainText('full');
+  await expect(ninth.getByRole('button', { name: 'join', exact: true })).toBeEnabled();
+});
+
+test('a join refused offline shows `busy` beside an enabled `join`; the next try joins', async ({ context }) => {
+  const { a, b } = await twoPlayers(context);
+  const code = await makeRoom(a);
+  await b.goto(`/room/${code}`);
+  const join = b.getByTestId('room-outside').getByRole('button', { name: 'join', exact: true });
+  await expect(join).toBeVisible();
+  await steer(b, { offline: true });
+  await join.click();
+  await expect(b.getByTestId('room-outside').getByRole('status')).toHaveText('busy');
+  await expect(join).toBeEnabled();
+  await steer(b, { offline: false });
+  await join.click();
+  await expect(b.getByTestId('lobby')).toBeVisible();
+});
+
+test('phase words: `in game` for a round and between rounds, `finished` once over, on the list and the peek', async ({ context }) => {
+  const s = roomsState(3);
+  s.rooms = [
+    roomWithRounds('RRRR', [ALICE.id], 'ft3', [ALICE.id], { public: true }, true),
+    roomWithRounds('BBBB', [BOB.id], 'ft3', [BOB.id], { public: true }),
+    roomWithRounds('FFFF', [CAROL.id], 'one', [CAROL.id], { public: true }),
+  ];
+  const { a } = await twoPlayers(context, s);
+  await a.goto('/rooms');
+  await expect(a.getByTestId('room-row')).toHaveCount(3);
+  // the list's phase words (RRRR is alice's own, in a round)
+  const phase = (code: string) => a.getByTestId('room-row').filter({ has: a.locator(`a[href="/room/${code}"]`) }).locator('.rms-phase');
+  await expect(phase('RRRR')).toHaveText('in game');
+  await expect(phase('BBBB')).toHaveText('in game');
+  await expect(phase('FFFF')).toHaveText('finished');
+  // the peek, from outside (alice is in neither)
+  for (const [code, word] of [['BBBB', 'in game'], ['FFFF', 'finished']] as const) {
+    await a.goto(`/room/${code}`);
+    const out = a.getByTestId('room-outside');
+    await expect(out).toContainText(word);
+    expect(await out.innerText()).not.toMatch(/\b(between|over)\b/);
+  }
 });
 
 test('public: listed on /rooms; private: not listed', async ({ context }) => {
@@ -193,7 +309,8 @@ test('public: listed on /rooms; private: not listed', async ({ context }) => {
 
 /** The visitor's page shows `sign in to join` and, held for a second (a late read or peek would show by then), no room facts, no room call and no new limit row. */
 async function noFacts(page: Page, code: string, limitsBefore: number): Promise<void> {
-  await expect(page.getByRole('link', { name: 'sign in to join', exact: true })).toHaveAttribute('href', '/account');
+  // back to this room after sign in (and the handle step)
+  await expect(page.getByRole('link', { name: 'sign in to join', exact: true })).toHaveAttribute('href', `/account?from=${encodeURIComponent(`/room/${code}`)}`);
   await holds(page, async () => {
     expect(await page.getByTestId('room-settings').count()).toBe(0);
     const text = await page.locator('main').innerText();
@@ -204,6 +321,19 @@ async function noFacts(page: Page, code: string, limitsBefore: number): Promise<
     expect((await fakeState(page)).roomLimits?.length ?? 0).toBe(limitsBefore);
   });
 }
+
+test('/rooms: a failed read shows `busy`, and the list is read again every 20 s while visible', async ({ context }) => {
+  const s = roomsState(2);
+  s.failing = ['roomsPublic'];
+  const { a, b } = await twoPlayers(context, s);
+  await b.goto('/rooms');
+  await expect(b.getByTestId('rooms').getByText('busy', { exact: true })).toBeVisible();
+  // the reads answer again and alice opens a public room: bob's list shows it within the 20 s
+  await steer(b, { failing: [], rooms: [seededRoom('K7QX', [ALICE.id], { public: true })] });
+  await expect(b.getByTestId('room-row')).toHaveCount(1, { timeout: 25_000 });
+  await expect(b.getByText('busy', { exact: true })).toHaveCount(0);
+  void a;
+});
 
 test('signed out: the link shows `sign in to join` and no room facts', async ({ context }) => {
   const { a } = await twoPlayers(context);
@@ -216,7 +346,7 @@ test('signed out: the link shows `sign in to join` and no room facts', async ({ 
   await noFacts(out, code, before);
   // the list: still shown signed out, with sign in in place of make a room
   await out.goto('/rooms');
-  await expect(out.getByRole('link', { name: 'sign in to join', exact: true })).toHaveAttribute('href', '/account');
+  await expect(out.getByRole('link', { name: 'sign in to join', exact: true })).toHaveAttribute('href', '/account?from=%2Frooms');
   await expect(out.getByRole('button', { name: 'make a room', exact: true })).toHaveCount(0);
   await expect(out.getByText('no public rooms', { exact: true })).toBeVisible();
 });
