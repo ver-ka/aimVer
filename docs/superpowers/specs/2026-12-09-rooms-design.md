@@ -217,3 +217,212 @@ In this order; none is run by the build.
 
 ## Builder check (2026-12-09)
 One fresh reviewer read the document. Its one important question, how a match moves from round to round and who plays each round, is settled under "From round to round" (owner to confirm, item 1). Its smaller points (clusters' deadline, forfeit, void never wins, pointer-lock loss, two tabs) are settled under "Smaller rulings" as my calls.
+
+## As built (2026-12-09, branch `rooms`)
+
+Tasks 1–15 on `rooms`, with `main` (b91419f: badges, PR #2, the finder change) merged in at 5356a7f. Nothing is pushed and the migration is applied nowhere. Where this section and the design above differ, this section is how the code is. The SQL (`supabase/migrations/20261204000022_rooms.sql`) and `src/rooms/constants.ts` are the source for every name and number below.
+
+### Against the ten goals
+1. **Rooms.** A 4-character code from `src/rooms/code.ts`'s alphabet (unique among open rooms, upper-cased), `/room/<code>`, 2–8 members, private by default, `public` lists it on `/rooms`. The list shows only open, public, unlocked, not-full rooms with a current member seen in the last 60 s.
+2. **Lobby.** Members show avatar, handle, host crown, ready / not ready / watching and online/away. Everyone sees the settings. The host gets settings, start (`start anyway` after 15 s), kick, make host, public/private and lock. Ready toggles, `watching` (sit out), reactions, `copy link` and `leave` are there too.
+3. **Synchronous rounds.** `room_start` writes the round: config without sensitivity, a fresh uint32 seed (only the roster can read it, and only once the round exists), `go_at = now + 5 s`, deadline and roster. Pages correct their clock with `ClockSync` (`src/rooms/clock.ts`). The session opens with a fixed start at `go_at` (`3, 2, 1, go`), and pointer lock needs the player's click (`click to lock in`).
+4. **Live standings.** Each player broadcasts a throttled `live` score (`liveIntervalMs = max(1000, 500 × roster)`, plus a final one). During a player's own run it is one entry in the HUD row (`place 2 / 2 · −1350`). The full ordered list shows only when not playing (see departures).
+5. **Verified results.** `POST /api/rooms/<code>/submit` replays every run against the round (`verifyRoomRun`, `roomTiming`). Void, dnf, places and points come only from SQL (`room_settle` / `room_close_round`). Results show `void` / `dnf` tags and match standings.
+6. **Matches.** `one round` or `first to 3` (round wins, points as standings). `next round` runs between rounds. `rematch` (or `end match` when too few remain) is `room_new_match`.
+7. **Quick reactions.** `glhf`, `gg`, `nice`, `wp`, as buttons and keys 1–4 outside a run, at most one per 2 s, shown 3 s, with `mute reactions`.
+8. **Resilience.** A reload keeps membership, host and ready (and forfeits an open round at once). With the bus down the page polls `room_state` every 3 s with no live scores (`live off`). A bus that drops after it was up is resubscribed after 30 s.
+9. **Walled off.** Room runs are saved locally only with a `room: { id, round }` label. `isPlainRun` / `isFunboxRun` exclude them and sync never pushes them (`pushable` false). Nothing writes `runs`, `daily_runs`, storage, bests, badges or seasons.
+10. **Look and copy.** Everything is lowercase and uses the shared Button/IconButton. Six clarity screens (`rooms`, `room-lobby`, `room-peek`, `room-countdown`, `room-live`, `room-results`) are checked in all 8 themes.
+
+### Database (migration `20261204000022_rooms.sql`, additive, one transaction, `lock_timeout = '5s'`)
+- **Tables:**
+  - `rooms` (id, code, kind `custom`, host, public, locked, settings, match, created_at, touched_at, closed_at);
+  - `room_members` (room_id, user_id, joined_at, seen_at, ready_at, watching, kicked, left_at);
+  - `room_limits` (user_id, kind `create` | `join` | `peek`, at);
+  - `room_rounds` (room_id, round, match, config, seed bigint, twist, go_at, deadline, roster uuid[], closed_at);
+  - `room_results` (room_id, round, user_id, status `ok` | `void` | `dnf`, reason, score, hits, shots, accuracy, place, points, at).
+  
+  RLS is on and every grant is revoked from anon and authenticated, with no table policies.
+- **Functions** (all `security definer`, `search_path = ''`), 32 in total:
+  - anon and authenticated: `rooms_public(limit)`;
+  - authenticated only: `room_peek(code)` (signed-in only, 120 an hour, volatile, so call it with POST); `room_state(code)`; the member calls `room_seen`, `room_ready`, `room_watch`, `room_kick`, `room_make_host`, `room_public`, `room_lock`, `room_leave` and `room_new_match`; and `room_topic_member(topic)` (for the channel policies);
+  - service role only: `room_create`, `room_join`, `room_settings`, `room_start`, `room_round`, `room_submit`, `rooms_cleanup`;
+  - internal (no role): `room_nudge`, `room_ms`, `room_phase`, `room_settle`, `room_close_round`, `room_forfeit`, `room_sweep`, `room_tidy`, `room_enter_as`, `room_enter`, `room_after`, `room_peek_of`.
+- **Channel:** private topic `room:<room uuid>`. Every write that changes a room sends one `nudge` from the database (`realtime.send` inside an exception handler).
+- **Policies on `realtime.messages`** (the migration never alters the table): `rooms_receive` (select) and `rooms_send` (insert), for `authenticated`, extension `broadcast` or `presence`, when `room_topic_member(realtime.topic())` holds.
+
+### Constants (`src/rooms/constants.ts`; the SQL writes the same numbers as literals)
+| name | value | | name | value |
+|---|---|---|---|---|
+| `ROOM_MAX` | 8 | | `PRESENT_MS` | 45 s |
+| `ROOMS_OPEN_MAX` | 40 | | `SEEN_EVERY_MS` | 20 s |
+| `ROOMS_MADE_HOUR_MAX` | 10 | | `START_ANYWAY_MS` | 15 s |
+| `ROOM_JOINS_HOUR_MAX` | 60 | | `POLL_MS` | 3 s |
+| `ROOM_PEEKS_HOUR_MAX` | 120 | | `CHANNEL_DOWN_MS` | 10 s |
+| `ROUND_LEAD_MS` | 5 s | | `ROOM_IDLE_MS` | 6 h |
+| `ROUND_GRACE_MS` | 20 s | | `ROOM_KEEP_MS` | 24 h |
+| `ROUND_WINS` | 3 | | `LIVE_DOM_MS` | 250 ms |
+| `HOST_AWAY_MS` | 60 s | | `REACT_SHOW_MS` | 3 s |
+| `MEMBER_STALE_MS` | 10 min | | `REACT_GAP_MS` | 2 s |
+
+`liveIntervalMs(n) = max(1000, 500 × n)` lives in `src/rooms/live.ts`.
+
+### Routes
+- **Pages:** `/rooms` (public list, `make a room`, join by code) and `/room/<code>`. Home has a `rooms` card between funbox and convert.
+- **API:** `POST /api/rooms` (create), `POST /api/rooms/<code>/join`, `/settings`, `/start` and `/submit`. Each is Node, service role, and runs a core in `src/server/rooms.ts`.
+- **`room_settings` became a route** (`/settings`), not the member RPC the design listed: a custom code must be decoded and repaired on the server (`decodePreset`, `repairPreset`), and SQL cannot do that. `/start` and `/settings` answer 404 `not_found` to a non-member.
+- **Member calls and reads** are direct RPCs (`roomAct`, `roomState`, `roomPeek`, `roomsPublic` on `Backend`; the fake and Supabase share one contract).
+
+### Play layer
+`src/game/session.ts` (`startSession`) gained three options: `startAt` (a fixed go instant, with the `3, 2, 1` cue from it), `keepOnLockLoss` (losing pointer lock does not end the run, and a click re-locks) and `onLive` (the live score, told when it changes and once at the end). `src/game/setup.ts`'s `summaryOf` takes the `room` label. The change is in `src/game`, not `src/sim`, because the start, the lock and the HUD belong to the session around the sim. The sim and the render are unchanged (`git diff origin/main -- src/sim src/render` is empty), so replays and determinism hold.
+
+### Departures from the design (with reasons)
+- **Four phases, not three:** `lobby`, `round`, `between` and `over` (a finished match waiting for `rematch`). Without `over`, a finished match could not be told from an unfinished one.
+- **`end match` is `room_new_match`**, the same call as `rematch`: host only, in `over`, or in `between` when fewer than 2 present non-watching members remain. It ends with no winner and goes back to the lobby.
+- **Kick, leave and stale removal give dnf at once** for an open round the player is on, so the round can close without waiting for the deadline.
+- **A code drill's preset name is stored as `'preset'` and never rendered.** No player-chosen text reaches other players.
+- **A reload forfeits an open round at once.** The page cannot rejoin a run in progress. The reload does not leave the room (next item).
+- **Leaving (design line 75):** closing or reloading the tab does not leave, and the page sends no leave as it goes. A reload keeps member, host and ready. A closed tab reads away, drops off the next roster after 45 s, loses host after 60 s and is removed after 10 min. Mid-round, the closing page sends a keepalive forfeit, so the others need not wait out the 20 s grace. Only the `leave` button leaves. Reason: a leave cannot be told from a reload in `pagehide`, and goal 8 outranks the best-effort leave.
+- **Tabs (design line 136):** the first tab keeps the room. A second tab shows `open in another tab` with `use here`, which takes over. It is not automatic, so opening a tab never interrupts a round being played.
+- **Peek:** `room_peek` is for signed-in players only (not anon, unlike design line 161), 120 an hour, with the limit checked before any lookup. Joins are 60 an hour, also checked before any lookup. A stranger's `room_state` counts as a peek. Signed out (or signed in without a handle), a room link shows only `sign in to join`, with no facts and no read (unlike design line 66).
+- **Strangers learn nothing:** every member call answers a caller with no membership row `not_found`, exactly as for a made-up code, without taking the room's row lock. A member who left or was kicked gets `not_member`.
+- **Settings** are refused (`busy`) outside the lobby (between rounds and after a match too), so a match's rounds stay comparable.
+- **No inhuman-run check** (owner: results never reach a leaderboard). The replay check stays.
+- **Submit:** a stored result answers 409 `done` with its status before any unzip or replay, after the deadline too. The page marks a round done before it sends. An oversize log is sent as a forfeit.
+- **Present / online:** a member is present if in presence (while the bus is up) or seen by the server within 45 s.
+  - While some member is missing from presence, the page reads every 10 s.
+  - A bus still down 30 s after it was up is replaced by a fresh subscribe.
+  - The page reads when the bus comes up and when it drops.
+- **The public list** hides a room with no current member seen within 60 s.
+- **Live standings:** no sidebar. During one's own run there is a compact line in the HUD row (place of n and the gap; the `live standings` toggle hides it). The full list shows only when not playing. The full-screen stage would have put a sidebar over targets.
+- **Banned:** a banned player sees the not-found block, as on profiles. The settings refusal reads `one drill only` (owner to confirm the label).
+- **`ClockSync`** drops its kept sample when a new one disagrees by more than both delays plus 1 s, and ignores a sample with a negative or over-30 s round trip.
+- **Ties in round results** list in user id (uuid byte) order. Postgres refuses `COLLATE "C"` on uuid, and the byte order equals the JS `<` on the ids.
+- **The Realtime bus** (`src/account/supabase/roomBus.ts`):
+  - removals are queued per client;
+  - it never binds a channel that is not freshly closed;
+  - before the first join, an error stops it (the page retries with a backoff);
+  - after it has been up, it never stops by itself, except on a server refusal of a rejoin.
+
+### Found in the final check (Task 15)
+- **The footer button over the arena:** the site footer's palette button drew over a room's arena at the top left, and could take the lock-in click. It is now hidden while the arena shows (`html[data-room-arena]`, as the finder does), with an e2e check.
+- **A timing test made deterministic:** the fake backend's "room submit replays outside the lock" test now holds the submit's unzip on a gate instead of racing it.
+- **Not from rooms:** the `home` contrast screen can fail under load on the daily card's `-` (shown before its read answers). `origin/main` fails the same way, in the same themes with the same ratios.
+
+### Known gaps
+- A kicked member's cached channel can keep hearing (and sending live and reactions) for up to the JWT's life (1 h by default). State, seeds and results are unaffected.
+- The flashlight twist is honour-based (visual only).
+- Reactions and live scores are unsigned: a modified client can show them under another member's name. Results never read them.
+- Realtime itself (policies applied on join, delivery, presence) is tested only by `npm run live`, against the live project.
+- `exportAll` (the account export) includes no room rows (nor badges; this predates the branch).
+- Chrome slows timers in a tab hidden over 5 minutes to about once a minute, so a host tabbed away that long can lose host.
+- A closed tab reads `online` for up to 45 s.
+- The keepalive forfeit can carry an expired token (401). The deadline still gives dnf.
+- Below about 95° horizontal FOV, the solo HUD band already overlaps the highest targets' spawn area. This does not come from rooms (numbers in `src/app/room/hudBand.test.ts`).
+- Between rounds the member list still shows ready states.
+- Deferred minors (from the build ledger, for a later pass):
+  - one-round winner read from current members only;
+  - a crafted room-labelled run sent via ticketed `/api/runs` is stored as an unverified run;
+  - room and daily labels accepted together;
+  - room runs count in the week strip totals;
+  - `boardRunMatches` does not skip room runs;
+  - `coalesce` drops read errors silently;
+  - the ReactGate map is unpruned (≤ 8);
+  - `room_round` and `room_state` take the room row lock before the membership check (contention only, no leak);
+  - signing out in one fake tab signs out the others;
+  - `roomForge` is used up on a refused submit (test knob);
+  - the contract's `roomsPublic` lookup sees only the newest 50 rooms;
+  - servedEach's Proxy makes sync store methods async;
+  - no double-click guard on kick / make host / lock;
+  - the `busy` note never clears by itself;
+  - copy link's missing-clipboard case;
+  - a custom code's match buttons stay disabled after a reload until the code is pasted again;
+  - `heldRound` is not cleared on an `outside` read;
+  - live scores have no bounds (text only);
+  - the full list is rebuilt each 250 ms tick;
+  - the cron's rooms stage has no time limit of its own;
+  - `e2e/account.spec.ts`'s narrowed retry locator.
+
+### Owner's check (one line per sheet screen; `.superpowers/look/rooms-sheet/<theme>/<screen>.png`, ice and frost at 1440)
+- `rooms` (ice, frost):
+- `room-lobby` (ice, frost):
+- `room-peek` (ice, frost):
+- `room-countdown` (ice, frost):
+- `room-live` (ice, frost):
+- `room-results` (ice, frost):
+
+### Live-deploy checklist (the owner's steps; none was run on this branch)
+Do these in order. Nothing here was run against the live project, Supabase or Vercel. This list replaces the design's "Live-deploy checklist" above.
+
+1. **Realtime setting.** In Supabase → Project Settings → Realtime, turn **off** "Allow public access", so no public channel can be joined (the site uses none). Leave the rest at defaults. Membership does not depend on this setting: private channels are authorised by the two policies on `realtime.messages` whatever it is set to.
+2. **No new environment variables.** Rooms use the existing `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` and `SUPABASE_SECRET_KEY`. `AIMVER_DAILY_SECRET` is not used by rooms.
+3. **Before applying, look at the existing Realtime policies** (SQL editor), so nothing is shadowed or duplicated:
+   ```sql
+   select policyname, cmd, roles, qual, with_check from pg_policies where schemaname = 'realtime';
+   ```
+   The migration adds `rooms_receive` and `rooms_send`. If a policy with either name exists, stop and ask. Note any other policy that opens `realtime.messages` to `authenticated` (Postgres ORs permissive policies, so it would let non-members in too).
+4. **The migration, before merging.** Badges (000020) and the daily (000021) are already applied live. The Supabase CLI is not linked on this machine, so use the SQL editor:
+   - **First, see how 000021 was recorded:**
+     ```sql
+     select * from supabase_migrations.schema_migrations order by version desc limit 3;
+     ```
+     Use the same columns below (the CLI's table has `version`, `name` and `statements`; if 000021 has no row, the earlier migrations were pasted without one, and the insert line can be left out).
+   - **Then paste and run, as one statement batch:**
+     ```sql
+     begin;
+     -- the whole of supabase/migrations/20261204000022_rooms.sql here
+     insert into supabase_migrations.schema_migrations (version, name) values ('20261204000022', 'rooms');
+     commit;
+     ```
+   - **What it does:** it sets `lock_timeout = '5s'` itself. A lock it cannot get fails it cleanly, and the whole transaction rolls back, so just rerun it. It only adds five tables, 32 functions and the two policies on `realtime.messages`. It does not alter that table, or `profiles` or `runs`.
+   - **Apply it before deploying:** a deployed app's cron would otherwise log `rooms: 'error'` daily, and every room call would fail.
+5. **Verify in the SQL editor:**
+   - `select policyname, cmd from pg_policies where schemaname = 'realtime' and tablename = 'messages';` shows `rooms_receive` (SELECT) and `rooms_send` (INSERT), next to whatever step 3 showed.
+   - The privileges, as the SQL grants them:
+     ```sql
+     select p.proname, has_function_privilege('anon', p.oid, 'execute') as anon,
+            has_function_privilege('authenticated', p.oid, 'execute') as authed,
+            has_function_privilege('service_role', p.oid, 'execute') as service
+     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public' and (p.proname like 'room\_%' or p.proname like 'rooms\_%')
+     order by 1;
+     ```
+     It should give 32 rows:
+     - `rooms_public`: anon true, authed true;
+     - `room_peek`: anon **false**, authed true (signed-in only);
+     - `room_state`, `room_topic_member` and the member calls (`room_seen`, `room_ready`, `room_watch`, `room_kick`, `room_make_host`, `room_public`, `room_lock`, `room_leave`, `room_new_match`): anon false, authed true;
+     - `room_create`, `room_join`, `room_settings`, `room_start`, `room_round`, `room_submit`, `rooms_cleanup`: anon false, authed false, service true;
+     - internal (`room_nudge`, `room_ms`, `room_phase`, `room_settle`, `room_close_round`, `room_forfeit`, `room_sweep`, `room_tidy`, `room_enter_as`, `room_enter`, `room_after`, `room_peek_of`): false for all three.
+   - `select count(*) from public.rooms;` is 0.
+   - On the current live site, one leaderboard and one profile still load.
+6. **The live suite:** `npm run live` (opt-in, the two test accounts) now has the room cases:
+   - the 7 room contract cases against the real database;
+   - "live: rooms realtime": a non-member's private join is refused, and a member's comes up, hears a database nudge from `room_ready` and the other's live broadcast; presence shows both.
+   
+   Run it once after the migration and before merging.
+7. **Merge `rooms` → `main` and push** (Vercel deploys main). If another branch merged first, merge and resolve, then rerun the full check (tsc, lint, vitest, Playwright `--workers=2`, build) before pushing.
+8. **After the deploy, with two accounts in two browsers** (two machines if possible):
+   - **The basic round:**
+     - make a private room, join by link, ready and start;
+     - both see the countdown, the same targets, and each other's live place in the HUD row;
+     - the go instants agree across the two machines.
+   - **The results:** they rank both, and `rematch` works.
+   - **Listing and signed out:**
+     - `/rooms` does not list the room; toggle public and it appears;
+     - a signed-out browser on the link sees `sign in to join`.
+   - **Pointer lock:** Esc releases it without ending the run, and a click re-locks.
+   - **Things only the live project can prove:**
+     - a database nudge reaches a subscribed member (a ready toggle shows on the other browser at once);
+     - a non-member's channel join is refused (covered by the live suite);
+     - a reload in the lobby keeps host and ready;
+     - a tab closed mid-round shows `dnf` to the other player without the 20 s wait (the keepalive forfeit);
+     - presence drives online/away and `disconnected`;
+     - a member who returns to a finished round from the back-forward cache sees `watching` (409 `done`);
+     - on a cold cache, the arena loads within the 5 s countdown;
+     - a room page left open past a token refresh (about an hour) keeps its channel.
+   - **Realtime and the HUD:**
+     - in Supabase → Realtime → Inspector (or the Usage page), messages and connections rise and fall back;
+     - the HUD's `place` line reads well at 240 Hz beside the real HUD.
+   - **The next day:** the cron's answer has a `rooms` count (`{ closed, deleted }`).
+9. **Watch the quota** for the first weeks (Supabase → Usage → Realtime messages and peak connections). If it nears the limits, lower `ROOMS_OPEN_MAX` in `src/rooms/constants.ts` (and the SQL's 40, in a new migration), or raise `liveIntervalMs`'s per-player factor (`src/rooms/live.ts`).
+10. **Rollback:** revert the merge, or redeploy the previous deployment. The migration is additive and can stay; the old app never calls a room function. Turning "Allow public access" back on is optional, since nothing else uses Realtime.
