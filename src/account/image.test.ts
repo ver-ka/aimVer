@@ -4,7 +4,6 @@ import { apngOf, jpegOf, pngOf, webpOf, webpXOf } from './testing';
 
 const blob = (b: Uint8Array | string, type = '') => new Blob([typeof b === 'string' ? b : new Uint8Array(b)], { type });
 
-
 const bytes = (...xs: (number | string | Uint8Array)[]) =>
   new Uint8Array(xs.flatMap((x) => (typeof x === 'string' ? [...x].map((c) => c.charCodeAt(0)) : typeof x === 'number' ? [x] : [...x])));
 const le32 = (n: number) => [n & 0xff, (n >>> 8) & 0xff, (n >>> 16) & 0xff, n >>> 24];
@@ -13,7 +12,6 @@ const vp8 = (w: number, h: number, keyFrame = true) => bytes('RIFF', ...le32(30)
 const vp8x = (w: number, h: number) => webpXOf(w, h);
 /** Every strict prefix of `b`: a truncated file. */
 const prefixes = (b: Uint8Array) => Array.from({ length: b.length }, (_, n) => b.subarray(0, n));
-
 
 describe('imageInfo: the type by its first bytes, the size from its own header', () => {
   it('png: the IHDR chunk first, then the chunks to the first IDAT', () => {

@@ -45,7 +45,7 @@ Steps 2 and 3 change the live project, so each needs the owner's go. As before, 
 
 ## As built
 
-Commits `650bc4c` (design, the first on the branch) through `7c68eaa` (HEAD at the final check): design, plan, `78250c2` badge only when picked, `b956b3c` banners removed, `527ab0a` migration 000023, `7c68eaa` purge keeps the bucket until `--delete-bucket`. `origin/main` (efd203d) had no new commits, so there was nothing to merge.
+Commits `650bc4c` (design, the first on the branch) through the head of the PR: design, plan, `78250c2` badge only when picked, `b956b3c` banners removed, `527ab0a` migration 000023, `7c68eaa` purge keeps the bucket until `--delete-bucket`. `origin/main` (efd203d) had no new commits, so there was nothing to merge.
 
 ### What changed
 - Banner code is gone: `src/server/banner.ts` and tests, `src/app/u/parts/Banner.tsx`, the banner parts of the profile header, OG image, privacy page, account deletion, cleanup jobs, store and supabase layers, and the first-draft banner bucket migration.
@@ -68,11 +68,15 @@ Commits `650bc4c` (design, the first on the branch) through `7c68eaa` (HEAD at t
    commit;
    ```
    First look at how 000022 was recorded (`select * from supabase_migrations.schema_migrations order by version desc limit 3;`) and match its columns. The rooms spec (2026-12-09-rooms-design.md, around line 417) used `(version, name)` only; `statements` is text[] in the CLI's table, so `'{}'` is a placeholder if it is required.
+   After step 3, do not roll back to the old deploy (its profile select names the dropped banner columns, so signed-in pages break); fix forward.
 4. Delete the bucket: `npm run banners:purge -- --yes --delete-bucket`.
-5. Verify, read-only:
-   - `profile_page` returns no `banner` key
-   - no `profiles` column starts with `banner`
-   - `badge_shown` is pick-only
-   - the bucket is gone
+5. Verify, as postgres in the SQL editor:
+   - `select pg_get_functiondef('public.badge_shown(uuid,text)'::regprocedure);` shows the pick-only body.
+   - `select public.badge_shown(<a badge holder's id>, null);` returns null.
+   - `select proname from pg_proc where pronamespace = 'public'::regnamespace and proname in ('banner_shown','banners','banner_claim','ranks_within');` returns 0 rows.
+   - `select column_name from information_schema.columns where table_schema='public' and table_name='profiles' and column_name like 'banner%';` returns 0 rows.
+   - `select public.profile_page('<a handle>') ? 'banner';` returns false.
+   - `select version, name from supabase_migrations.schema_migrations where version = '20261204000023';` returns 1 row.
+   - The bucket is gone: `select id from storage.buckets where id = 'banners';` returns 0 rows.
 
 Between step 2 and step 3, the old SQL `badge_shown` still shows the rarest badge on leaderboard rows. This lasts only minutes.

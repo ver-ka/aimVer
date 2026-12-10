@@ -7,8 +7,7 @@
 // The stale logs go a batch at a time while full batches come back, within STALE_BUDGET_MS.
 // cleanupAvatars removes the custom avatars of banned players and hidden ones, every day, and sweeps
 // the same shard of the avatars bucket for files no player's avatar_url (matched exactly) names.
-// cleanupSubmissions forgets old submissions
-// (prune_submissions).
+// cleanupSubmissions forgets old submissions (prune_submissions).
 
 import { avatarOfPath, avatarPaths } from '../account/avatarUpload';
 import { periodStart } from '../account/periods';
