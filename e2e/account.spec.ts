@@ -248,6 +248,20 @@ test.describe('with the fake backend', () => {
     await expect(account(page).getByRole('textbox', { name: 'handle', exact: true })).toBeVisible();
   });
 
+  test('a new player who signed in from another page stays on the account page after the claim', async ({ page }) => {
+    await useFake(page, { ...signedIn('player'), profiles: [] });
+    await page.goto('/');
+    await page.evaluate((key) => sessionStorage.setItem(key, '/history'), RETURN_KEY);
+    await page.goto('/auth/callback');
+    await expect(page).toHaveURL('/account');
+    await account(page).getByRole('textbox', { name: 'handle', exact: true }).fill('a_name');
+    await account(page).getByRole('button', { name: 'claim', exact: true }).click();
+    await expect(nav(page).getByRole('link', { name: 'a_name' })).toHaveAttribute('href', '/u/a_name');
+    // only a room link is followed after the claim: a second later the page is still the account page
+    await page.waitForTimeout(1_000);
+    await expect(page).toHaveURL('/account');
+  });
+
   test('the callback fails at once on a provider error', async ({ page }) => {
     await useFake(page, signedIn('player'));
     for (const url of ['/auth/callback?error=access_denied', '/auth/callback#error=access_denied&error_code=403']) {

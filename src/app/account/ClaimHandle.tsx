@@ -7,21 +7,19 @@ import { loadBackend } from '../../account/client';
 import { handleError, normaliseHandle } from '../../account/handle';
 import { refreshAccount } from '../components/useAccount';
 import { Button } from '../components/Button';
-import { ERROR_TEXT, RETURN_KEY, safeReturnTo } from './logic';
+import { ERROR_TEXT, RETURN_KEY, claimReturnTo } from './logic';
 
 type ClaimError = 'taken' | 'invalid' | 'offline' | 'failed';
 
 /**
- * The return path sign in stored (from `?from=`), read once and cleared; null when there is none. Sign in
- * stores `/` when it was opened without `from` (or with one it refused): that is none too, so a player who
- * signed in from the account page itself stays there after the claim, as before.
+ * The return path sign in stored (from `?from=`), read once and cleared. Only a room link is followed
+ * (`claimReturnTo`); for any other path, or none, this is null and the page stays where it is.
  */
 function takeStoredReturn(): string | null {
   try {
     const v = sessionStorage.getItem(RETURN_KEY);
     sessionStorage.removeItem(RETURN_KEY);
-    const to = safeReturnTo(v);
-    return to === '/' ? null : to;
+    return claimReturnTo(v);
   } catch {
     return null;
   }
@@ -34,8 +32,9 @@ const lower = (v: string) => v.replace(/[A-Z]/g, (c) => c.toLowerCase());
  * The handle, chosen on first sign in before anything syncs. The claim stores no picture: once it
  * has taken, the browser copies the sign-in provider's picture into storage in the background
  * (adoptAvatar), and the account is read again when it has. A brand-new player who signed in from a
- * link (a room's `sign in to join`) still has that path stored, as the callback leaves it for a `claim`
- * account: after the claim the form goes there and clears it. With none stored, the page stays.
+ * room's `sign in to join` still has that room's path stored, as the callback leaves it for a `claim`
+ * account: after the claim the form goes there and clears it. A path to any other page is cleared and
+ * not followed, so the page stays, as it does with none stored.
  */
 export function ClaimHandle({ footer }: { footer?: ReactNode }) {
   const [value, setValue] = useState('');
@@ -62,7 +61,7 @@ export function ClaimHandle({ footer }: { footer?: ReactNode }) {
       }
       const res = await b.claimHandle(handle);
       if (res.ok) {
-        // The account becomes `in`, and this form goes (to the stored return path, when there is one).
+        // The account becomes `in`, and this form goes (to the stored room link, when there is one).
         await refreshAccount();
         const back = takeStoredReturn();
         if (back !== null) router.replace(back);

@@ -24,6 +24,17 @@ export function safeReturnTo(v: string | null): string {
   return v;
 }
 
+/**
+ * Where the claim form goes once a new player's handle has taken: only back to a room link (`/rooms`, or
+ * `/room/<code>`), so a player invited to a room reaches it. Every other stored path gives null and the
+ * form stays on the account page, as it always has, whichever page sign in was opened from.
+ */
+export function claimReturnTo(v: string | null): string | null {
+  const to = safeReturnTo(v);
+  const path = to.split(/[?#]/)[0];
+  return path === '/rooms' || /^\/room\/[^/]+$/.test(path) ? to : null;
+}
+
 /** The editor's fields as typed: a missing social or no country is an empty string; a null badge is auto (the rarest). */
 export interface EditorForm { handle: string; bio: string; country: string; socials: Record<Platform, string>; showSetup: boolean; showFinder: boolean; banner: BannerId | null; badge: BadgeId | null }
 export type EditorField = 'handle' | 'bio' | 'country' | Platform;

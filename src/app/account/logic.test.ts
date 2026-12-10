@@ -2,7 +2,21 @@ import { describe, expect, it } from 'vitest';
 import type { OwnProfile } from '../../account/profile';
 import { BANNERS, CUSTOM_BANNER } from '../../account/banners';
 import { labelCaseOk } from '../copy';
-import { ERROR_TEXT, bannerName, exportFileName, formOf, patchOf, safeReturnTo, type EditorForm } from './logic';
+import { ERROR_TEXT, bannerName, claimReturnTo, exportFileName, formOf, patchOf, safeReturnTo, type EditorForm } from './logic';
+
+describe('claimReturnTo', () => {
+  it('follows only a room link after the handle claim', () => {
+    expect(claimReturnTo('/room/K7QX')).toBe('/room/K7QX');
+    expect(claimReturnTo('/rooms')).toBe('/rooms');
+    expect(claimReturnTo('/room/K7QX?x=1')).toBe('/room/K7QX?x=1');
+  });
+
+  it('stays on the account page for every other stored path', () => {
+    for (const v of ['/', '/history', '/leaderboards/gridshot/30?period=week', '/u/a', '/roomy', '/rooms-list', '/rooms/x', '/room', '/room/', '/room/a/b', '//evil.com/room/K7QX', '/room//x', '/account', '', null]) {
+      expect(claimReturnTo(v)).toBeNull();
+    }
+  });
+});
 
 describe('safeReturnTo', () => {
   it('keeps a path on this site', () => {
