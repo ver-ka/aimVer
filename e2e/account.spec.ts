@@ -740,12 +740,14 @@ test.describe('the editor', () => {
     await useFake(page, signedIn('player'));
     await page.goto('/account');
     await expect(field(page, 'bio')).toBeVisible();
+    // the pickers' reads (badges, banner unlocks) answered first, so going offline fails none of them
+    await expect(page.getByTestId('badge-none')).toBeVisible();
+    await expect(page.getByTestId('banner-unlocks')).toContainText('locked');
     await page.evaluate(() => window.__aimverFake!.set({ offline: true }));
     await field(page, 'bio').fill('later');
     await save(page).click();
     await expect(page.getByTestId('save-error')).toHaveText('offline');
-    // the save's own retry: a picker read (badges, banner unlocks) still in flight when the fake went offline fails with a retry of its own
-    const retry = account(page).locator('button[type=submit]').getByText('retry', { exact: true });
+    const retry = account(page).getByRole('button', { name: 'retry', exact: true });
     await expect(retry).toBeVisible();
     await noSentencesIn(page);
     await page.evaluate(() => window.__aimverFake!.set({ offline: false }));

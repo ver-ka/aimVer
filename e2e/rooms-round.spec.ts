@@ -8,6 +8,7 @@ import {
   BOB,
   CAROL,
   advance,
+  countRoomCalls,
   endRun,
   holdSubmits,
   lockIn,
@@ -17,6 +18,7 @@ import {
   playerPage,
   readyPair,
   release,
+  roomCalls,
   roundOf,
   roomWithRounds,
   roomsState,
@@ -455,4 +457,63 @@ test('the fake bus down: `live off`, rounds still start and close by polling', a
     await expect(p.locator('[data-react]')).toHaveCount(4);
     for (const btn of await p.locator('[data-react]').all()) await expect(btn).toBeDisabled();
   }
+});
+
+test('the backend failing mid-round: reads fail and the arena stays; the submit fails twice, then goes, and the result is ok', async ({ context }) => {
+  const { a, b } = await readyPair(context, 'K7QX', ONE);
+  await countRoomCalls(a);
+  await a.reload();
+  await expect(a.getByTestId('lobby')).toBeVisible();
+  await holdSubmits(a, true);
+  await startRound(a, b);
+  const round = await roundOf(a, 'K7QX');
+  await lockIn(a);
+  await lockIn(b);
+  // the backend goes: reads fail mid-round, and the arena stays
+  await steer(a, { offline: true });
+  await a.waitForTimeout(3000);
+  await expect(a.getByTestId('room-arena')).toBeAttached();
+  await expect(a.getByTestId('room-lost')).toHaveCount(0);
+  await playRound(a, round, 0);
+  await playRound(b, round, 3);
+  for (const p of [a, b]) await expect(p.getByTestId('room-watch')).toBeVisible();
+  // the held submissions go into the outage: alice's is refused twice (at once, then 1 s on) …
+  await release(a, round);
+  const submits = async () => (await roomCalls(a)).filter((n) => n === 'roomSubmit').length;
+  await expect.poll(submits, { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
+  // … and the third, 3 s later, gets through
+  await steer(a, { offline: false });
+  await expect(a.getByTestId('room-results')).toBeVisible({ timeout: 20_000 });
+  expect(await submits()).toBe(3);
+  await expect(row(a, ALICE.handle).getByTestId('result-tag')).toHaveCount(0);
+});
+
+test('a submit that never gets through is dnf after the deadline', async ({ context }) => {
+  const { a, b } = await readyPair(context, 'K7QX', ONE);
+  await countRoomCalls(a);
+  await a.reload();
+  await expect(a.getByTestId('lobby')).toBeVisible();
+  await holdSubmits(a, true);
+  await startRound(a, b);
+  const round = await roundOf(a, 'K7QX');
+  await lockIn(a);
+  await lockIn(b);
+  await b.close();
+  await playRound(a, round, 0);
+  await expect(a.getByTestId('room-watch')).toBeVisible();
+  await steer(a, { offline: true });
+  await release(a, round);
+  // every try is refused: at most 6, then the page gives up
+  const submits = async () => (await roomCalls(a)).filter((n) => n === 'roomSubmit').length;
+  await expect.poll(submits, { timeout: 30_000 }).toBeGreaterThanOrEqual(4);
+  await a.waitForTimeout(6_000);
+  const sent = await submits();
+  expect(sent).toBeLessThanOrEqual(6);
+  // the backend comes back after the deadline: the round closes with alice's dnf
+  await steer(a, { offline: false });
+  await advance(a, round.deadline - round.goAt);
+  await a.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(a.getByTestId('room-results')).toBeVisible({ timeout: 20_000 });
+  await expect(row(a, ALICE.handle).getByTestId('result-tag')).toHaveText('dnf');
+  expect(await submits()).toBe(sent);
 });

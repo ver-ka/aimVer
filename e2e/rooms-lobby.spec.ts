@@ -514,3 +514,39 @@ test('a refused host call reads again: a former host loses the host controls; a 
   await b.getByRole('group', { name: 'drill' }).getByRole('button', { name: 'flicks', exact: true }).click();
   await expect(b.getByText('room not found', { exact: true })).toBeVisible();
 });
+
+test('a signed-out visitor on a room link signs in and lands back on that room', async ({ context }) => {
+  const s = roomsState(2);
+  // bob's room; the visitor signs in as alice (the fake's discord player)
+  s.rooms = [seededRoom('K7QX', [BOB.id])];
+  s.session = null;
+  const page = await context.newPage();
+  await useFake(page, s);
+  await page.goto('/room/K7QX');
+  await page.getByRole('link', { name: 'sign in to join', exact: true }).click();
+  await expect(page).toHaveURL('/account?from=%2Froom%2FK7QX');
+  await page.getByRole('button', { name: 'sign in with Discord', exact: true }).click();
+  // the provider's redirect lands on the callback, which goes back to the room
+  await page.goto('/auth/callback');
+  await expect(page).toHaveURL('/room/K7QX');
+  await expect(page.getByTestId('room-outside').getByRole('button', { name: 'join', exact: true })).toBeVisible();
+});
+
+test('leave from the lobby: a guest goes back to the list; the host too, and the host role moves to the other member', async ({ context }) => {
+  const { a, b } = await twoPlayers(context);
+  const code = await makeRoom(a);
+  await joinRoom(b, code);
+  await expect(a.getByTestId('member')).toHaveCount(2);
+  // the guest leaves
+  await b.getByTestId('lobby').getByRole('button', { name: 'leave', exact: true }).click();
+  await b.waitForURL(/\/rooms$/);
+  await expect(a.getByTestId('member')).toHaveCount(1);
+  // back in, and now the host leaves
+  await joinRoom(b, code);
+  await expect(a.getByTestId('member')).toHaveCount(2);
+  await a.getByTestId('lobby').getByRole('button', { name: 'leave', exact: true }).click();
+  await a.waitForURL(/\/rooms$/);
+  await expect(b.getByTestId('member')).toHaveCount(1);
+  await expect(memberRow(b, BOB.handle).getByLabel('host', { exact: true })).toBeVisible();
+  await expect(b.getByRole('group', { name: 'drill' })).toBeVisible();
+});

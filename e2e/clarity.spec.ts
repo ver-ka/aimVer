@@ -29,7 +29,7 @@ import {
   readySignIn,
   readyTooltip,
 } from './clarity-play';
-import { readyRoomCountdown, readyRoomLive, readyRoomLobby, readyRoomPeek, readyRoomResults, readyRooms } from './rooms';
+import { readyRoomCountdown, readyRoomFull, readyRoomKicked, readyRoomLive, readyRoomLobby, readyRoomPeek, readyRoomResults, readyRoomWatch, readyRooms, readyRoomsBusy } from './rooms';
 import { THEMES, contrast, iconContrasts, textContrasts, withStart, withTheme, withoutDevIndicator } from './helpers';
 
 // The contrast sweep: every screen of the clarity pass under every theme. Text must read at 4.5 or
@@ -243,6 +243,11 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
   { name: 'room-countdown', path: '/', ready: readyRoomCountdown, selector: '[data-testid=room-lock]' },
   { name: 'room-live', path: '/', ready: readyRoomLive, selector: '[data-testid=live-line]' },
   { name: 'room-results', path: '/', ready: readyRoomResults, selector: 'main.page' },
+  // the watch view (full standings, two `disconnected` rows) and the orange refusal notes
+  { name: 'room-watch', path: '/', ready: readyRoomWatch, selector: 'main.page' },
+  { name: 'room-full', path: '/', ready: readyRoomFull, selector: 'main.page' },
+  { name: 'room-kicked', path: '/', ready: readyRoomKicked, selector: 'main.page' },
+  { name: 'rooms-busy', path: '/', ready: readyRoomsBusy, selector: 'main.page' },
 ];
 
 // One test per theme and screen, each from a fresh page: a failure names its screen, and the list can grow.

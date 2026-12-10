@@ -212,6 +212,55 @@ export async function readyRoomPeek(page: Page): Promise<void> {
   await expect(page.getByTestId('room-outside').getByRole('button', { name: 'join', exact: true })).toBeVisible();
 }
 
+/** The watch view mid-round (alice forfeited): the full live standings, bob and carol `disconnected` (no page open). */
+export async function readyRoomWatch(page: Page): Promise<void> {
+  const s = roomsState(3);
+  const now = Date.now();
+  const room = seededRoom('K7QX', [ALICE.id, BOB.id, CAROL.id], { settings: stored({ drill: 'gridshot', durationMs: 60000, twist: null, match: 'ft3' }) });
+  const roster = [ALICE.id, BOB.id, CAROL.id];
+  room.rounds = [{ round: 1, match: 1, config: room.settings.config, seed: 1001, twist: null, goAt: now - 10_000, deadline: now + 70_000, roster, closedAt: null }];
+  room.results = [{ round: 1, userId: ALICE.id, status: 'dnf', reason: 'forfeit', score: 0, hits: 0, shots: 0, accuracy: 0, place: null, points: null, at: now - 5_000 }];
+  s.rooms = [room];
+  await fakeBackend(page, s);
+  await asPlayer(page, ALICE.id);
+  await page.goto('/room/K7QX');
+  await expect(page.getByTestId('room-watch')).toBeVisible();
+  await expect(page.getByTestId('live-row')).toHaveCount(3);
+  await expect(page.getByText('disconnected', { exact: true })).toHaveCount(2);
+}
+
+/** A room seen from outside after a refused join: `full` (orange) beside `join`. */
+export async function readyRoomFull(page: Page): Promise<void> {
+  const s = roomsState(9);
+  s.rooms = [seededRoom('K7QX', Array.from({ length: 8 }, (_, i) => player(i).id))];
+  await fakeBackend(page, s);
+  await asPlayer(page, player(8).id);
+  await page.goto('/room/K7QX');
+  await page.getByTestId('room-outside').getByRole('button', { name: 'join', exact: true }).click();
+  await expect(page.getByTestId('room-outside')).toContainText('full');
+}
+
+/** A kicked player's view of the room: `kicked` (orange), no `join`. */
+export async function readyRoomKicked(page: Page): Promise<void> {
+  const s = roomsState(2);
+  s.rooms = [seededRoom('K7QX', [ALICE.id, BOB.id])];
+  s.rooms[0].members[1].kicked = true;
+  await fakeBackend(page, s);
+  await asPlayer(page, BOB.id);
+  await page.goto('/room/K7QX');
+  await expect(page.getByTestId('room-outside')).toContainText('kicked');
+}
+
+/** /rooms with its list read failing: `busy` (orange) in place of the list. */
+export async function readyRoomsBusy(page: Page): Promise<void> {
+  const s = roomsState(2);
+  s.failing = ['roomsPublic'];
+  await fakeBackend(page, s);
+  await asPlayer(page, BOB.id);
+  await page.goto('/rooms');
+  await expect(page.getByTestId('rooms').getByText('busy', { exact: true })).toBeVisible();
+}
+
 /**
  * From the page's next load on, every call of the fake backend's room methods (roomState, roomPeek,
  * roomJoin, roomBus, …) is counted in `window.__roomCalls`, from the backend's construction on: the
