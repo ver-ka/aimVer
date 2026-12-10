@@ -220,7 +220,7 @@ One fresh reviewer read the document. Its one important question, how a match mo
 
 ## As built (2026-12-09, branch `rooms`)
 
-Tasks 1–15 on `rooms`, with `main` (b91419f: badges, PR #2, the finder change) merged in at 5356a7f, then the final review's fix wave (f9bc3a1..). Nothing is pushed and the migration is applied nowhere. Where this section and the design above differ, this section is how the code is. The SQL (`supabase/migrations/20261204000022_rooms.sql`) and `src/rooms/constants.ts` are the source for every name and number below.
+Tasks 1–15 on `rooms`, with `main` (b91419f: badges, PR #2, the finder change) merged in at 5356a7f, then the final review's fix wave (f9bc3a1..). Live since 2026-12-10 (see "Went live" below). Where this section and the design above differ, this section is how the code is. The SQL (`supabase/migrations/20261204000022_rooms.sql`) and `src/rooms/constants.ts` are the source for every name and number below.
 
 ### Against the ten goals
 1. **Rooms.** A 4-character code from `src/rooms/code.ts`'s alphabet (unique among open rooms, upper-cased), `/room/<code>`, 2–8 members, private by default, `public` lists it on `/rooms`. The list shows only open, public, unlocked, not-full rooms with a current member seen in the last 60 s.
@@ -385,8 +385,17 @@ Tasks 1–15 on `rooms`, with `main` (b91419f: badges, PR #2, the finder change)
 
 (Settled by the owner on 2026-12-09, now decisions above: `end match` between rounds whoever is present; `kick` asks first; the phase words `in game` and `finished`.)
 
-### Live-deploy checklist (the owner's steps; none was run on this branch)
-Do these in order. Nothing here was run against the live project, Supabase or Vercel. This list replaces the design's "Live-deploy checklist" above.
+### Went live (2026-12-10)
+- **Database:** migration 000022 run in the Supabase SQL editor as one transaction with its `supabase_migrations.schema_migrations` row; no Realtime policies existed before it. Verified afterwards: `rooms_receive` (SELECT) and `rooms_send` (INSERT) for `authenticated`; the 5 tables with RLS on; the 32 functions with exactly the privileges in step 5 below.
+- **Realtime:** "Allow public access to channels" is off. Saving it asks to confirm (it disconnects connected clients); a toggle left unconfirmed does not stick.
+- **Live suite:** the 7 room contract cases and the realtime case pass against the real project, the realtime case again with public access off. The rest of the suite's failures that day were not rooms (fixed after, see below).
+- **Merge:** `main` fast-forwarded to 04b3fb9; Vercel's production deploy succeeded and `/rooms` answers.
+- **Seen live:** one account (make a room, ready, public and private, a reload keeps host and ready, the public list, leave closes it), then two (`nexus` joining `low`'s room after it was unlocked: presence, ready, start, the arena with `place 1 / 2`, a forfeit stored as `dnf`, the other run verified and stored `ok`, results on both pages, reactions both ways).
+- **Not yet seen live:** a round with two players both locked in (the Chrome extension cannot take pointer lock, and two windows on one machine cannot both hold it), `rematch`, a brand-new account invited by link, a tab closed mid-round, the next day's cron `rooms` count, and a week of Realtime usage.
+- **After:** a locked room says `locked` among its facts on the join view, before any join (the page reads a visitor once, so `join` stays); the live suite's mint race uses today's limit (1000 a board an hour), and its four daily cases are skipped by name without `AIMVER_DAILY_SECRET` in `.env.local`.
+
+### Live-deploy checklist (as followed on 2026-12-10; the record is "Went live" above)
+This list replaces the design's "Live-deploy checklist" above.
 
 1. **Realtime setting.** In Supabase → Project Settings → Realtime, turn **off** "Allow public access", so no public channel can be joined (the site uses none). Leave the rest at defaults. Membership does not depend on this setting: private channels are authorised by the two policies on `realtime.messages` whatever it is set to.
 2. **No new environment variables.** Rooms use the existing `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` and `SUPABASE_SECRET_KEY`. `AIMVER_DAILY_SECRET` is not used by rooms.
