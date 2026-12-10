@@ -31,7 +31,7 @@ import type { Doc, SubmitResult, Ticket } from '../account/backend';
 import { bannerPath, bannerPaths } from '../account/bannerUpload';
 import type { Board } from '../account/boards';
 import { backendContract, type ContractRig } from '../account/contract';
-import { DOC_BYTES_MAX, SUBMIT_GAP_MS, clientAllowance } from '../account/fake/limits';
+import { DOC_BYTES_MAX, MINTS_BOARD_HOUR_MAX, SUBMIT_GAP_MS, clientAllowance } from '../account/fake/limits';
 import { gunzipCapped, gzip } from '../account/gzip';
 import { HOLD_OVER_TOP } from '../account/plausibility';
 import { SupabaseBackend, type Api } from '../account/supabase/backend';
@@ -41,6 +41,7 @@ import { reaching, rowOfRun, timed } from '../account/supabase/map';
 import { humanRun, humanRunUnder, pngOf, runCfg, summaryFor, webpOf } from '../account/testing';
 import { signTicket, ticketKey } from '../account/ticket';
 import { MAX_LOG_BYTES, decodeLog, encodeLog } from '../account/wire';
+import { DAILY_SECRET_MIN } from '../daily/seed';
 import { RULES_VERSION, replay } from '../sim';
 import type { RunSummary } from '../store';
 import { AVATAR_GAP_MS } from './avatar';
@@ -377,9 +378,24 @@ if (env === null) {
     }
   });
 
+  // The daily's cases need its secret, which lives on Vercel: without AIMVER_DAILY_SECRET in .env.local the
+  // daily route answers `failed`, so they are skipped by name rather than failing.
+  const dailySecret = process.env.AIMVER_DAILY_SECRET;
+  const noDaily = 'needs AIMVER_DAILY_SECRET in .env.local (the daily route answers `failed` without it)';
+  const dailySkips: Record<string, string> =
+    dailySecret !== undefined && dailySecret.length >= DAILY_SECRET_MIN
+      ? {}
+      : {
+          "daily answers today's def, or null before day 1": noDaily,
+          'dailyBoard rows are best-per-player, ranked from 1': noDaily,
+          'dailyMe gives the own row, or null, and a streak': noDaily,
+          'dailyDays gives the signed-in player their own days played with their ranks, and nothing of another': noDaily,
+        };
+
   // The contract's quota case pushes 5000 runs of a day-0 account onto a shared free-tier project: the docs half runs below.
   backendContract('supabase (live)', rig, {
     'quota: a push past the budget lands nothing and answers quota': 'pushes 5000 runs of a day-0 account onto the shared live project; the docs half runs in the live suite',
+    ...dailySkips,
   });
 
   // Realtime itself, which PGlite cannot show: the private channel room:<id> and its policies
@@ -612,11 +628,22 @@ if (env === null) {
       expect((await anonLog(betterPath)).status).toBe(200);
     });
 
-    it('under real concurrency: 11 mints of 3 at once give exactly 10 (30 a board an hour); one ticket submitted twice at once is judged once', async () => {
+    it(`under real concurrency: with 30 left of the board's hour (${MINTS_BOARD_HOUR_MAX}), 11 mints of 3 at once give exactly 10; one ticket submitted twice at once is judged once`, async () => {
+      // Fill the board's hour up to 30 short of the limit (rows hold 1..3 tickets), then race 11 mints of 3.
+      const boardMints = async (): Promise<number> => {
+        const { data, error } = await admin.from('ticket_mints').select('count').eq('user_id', uid).eq('drill', GRID60.drill).eq('duration_ms', GRID60.durationMs);
+        expect(error).toBeNull();
+        return (data ?? []).reduce((sum, r) => sum + (r.count as number), 0);
+      };
+      let fill = MINTS_BOARD_HOUR_MAX - 30 - (await boardMints());
+      const rows: { user_id: string; drill: string; duration_ms: number; count: number }[] = [];
+      for (; fill > 0; fill -= Math.min(3, fill)) rows.push({ user_id: uid, drill: GRID60.drill, duration_ms: GRID60.durationMs, count: Math.min(3, fill) });
+      expect((await admin.from('ticket_mints').insert(rows)).error).toBeNull();
+      expect(await boardMints()).toBe(MINTS_BOARD_HOUR_MAX - 30);
+
       const mints = await Promise.all(Array.from({ length: 11 }, () => handleTickets(deps, token, { drill: GRID60.drill, durationMs: GRID60.durationMs, count: 3 })));
       expect(mints.map((m) => m.status).sort()).toEqual([...Array(10).fill(200), 429]);
-      const { count } = await admin.from('ticket_mints').select('*', { count: 'exact', head: true }).eq('user_id', uid).eq('duration_ms', GRID60.durationMs);
-      expect(count).toBe(10);
+      expect(await boardMints()).toBe(MINTS_BOARD_HOUR_MAX);
 
       await pause(SUBMIT_GAP_MS + 200);
       const ticket = await ticketFor(uid, GRID15, 99);
