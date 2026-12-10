@@ -1283,20 +1283,19 @@ td.lb-date { color: var(--fg); }
 .rm-reacts { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .rm-react-btns { display: flex; gap: 6px; }
 .rm-key { margin-right: 6px; color: var(--dim); font-size: 12px; }
-/* A round: the lock-in veil over the arena, `go`, the live standings (beside one's own run: over the arena's right edge) and the results. */
+/* A round: the lock-in veil over the arena, `go`, the full live standings (when not playing; during one's own run only the HUD's live place shows) and the results. */
 .rm-lock { position: fixed; inset: 0; display: grid; place-items: center; background: var(--overlay-bg); cursor: pointer; }
 .rm-lock-box { display: grid; justify-items: center; gap: 16px; }
+.rm-lock-btns { display: flex; gap: 8px; }
 .rm-lock-line { margin: 0; color: var(--overlay-dim); font-size: 17px; }
 .rm-lock-line b { color: var(--overlay-key); font-weight: 500; }
 .rm-go { position: fixed; top: 16px; left: 0; right: 0; text-align: center; pointer-events: none; color: var(--hud-value); font-size: 64px; font-weight: 500; line-height: 1;
   text-shadow: 1px 0 var(--hud-halo), -1px 0 var(--hud-halo), 0 1px var(--hud-halo), 0 -1px var(--hud-halo), 0 0 2px var(--hud-halo); }
 .rm-live { display: grid; gap: 8px; align-content: start; margin: 0 0 22px; }
-.rm-live.side { position: fixed; top: 16px; right: 16px; z-index: 3; width: 264px; margin: 0; padding: 10px; background: var(--bg2); border-radius: 8px; }
 .rm-live-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .rm-live-h { margin: 0; font-size: 13px; font-weight: 500; color: var(--dim); }
 .rm-live-rows { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
-.rm-live-row { display: grid; grid-template-columns: 18px 24px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 36px; padding: 4px 10px; background: var(--bg); border-radius: 6px; }
-.rm-live:not(.side) .rm-live-row { background: var(--bg2); min-height: 44px; }
+.rm-live-row { display: grid; grid-template-columns: 18px 24px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 44px; padding: 4px 10px; background: var(--bg2); border-radius: 6px; }
 .rm-live-row[data-me] { box-shadow: inset 2px 0 0 var(--blue); }
 .rm-live-place { color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
 .rm-live-who { display: flex; align-items: center; gap: 6px; min-width: 0; }

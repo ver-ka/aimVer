@@ -1,4 +1,4 @@
-import { useState, type RefObject } from 'react';
+import { useState, type ReactNode, type RefObject } from 'react';
 import type { DrillId } from '../../sim';
 
 /**
@@ -46,6 +46,7 @@ export function Hud({
   step,
   kills,
   hidden = false,
+  extra,
 }: {
   drill: DrillId;
   durationMs: number;
@@ -56,6 +57,8 @@ export function Hud({
   secondary: RefObject<HTMLElement | null>;
   step?: RefObject<HTMLElement | null>;
   hidden?: boolean;
+  /** One more entry at the end of the row (HudExtra): a room run's live place. */
+  extra?: ReactNode;
 }) {
   const tracking = drill === 'tracking';
   const clusters = drill === 'clusters';
@@ -90,6 +93,21 @@ export function Hud({
           {initial.time}
         </b>
       </div>
+      {extra}
+    </div>
+  );
+}
+
+/**
+ * One more entry in the HUD's row, in its label and number style: its owner writes the number straight
+ * into `num` and an optional short tag (`live off`) into `tag`. `hidden` takes it out of the row.
+ */
+export function HudExtra({ name, num, tag, hidden = false, testId }: { name: string; num: RefObject<HTMLElement | null>; tag: RefObject<HTMLElement | null>; hidden?: boolean; testId?: string }) {
+  return (
+    <div style={{ ...label, display: hidden ? 'none' : undefined }} data-testid={testId}>
+      {name}
+      <span ref={tag} style={{ marginLeft: 8, color: 'var(--hud-warn)' }} data-testid={testId && `${testId}-tag`} />
+      <b ref={num} style={{ ...value, whiteSpace: 'nowrap' }} data-testid={testId && `${testId}-num`} />
     </div>
   );
 }

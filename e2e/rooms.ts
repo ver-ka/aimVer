@@ -4,7 +4,7 @@ import type { Backend } from '../src/account/backend';
 import { PROVIDER_USERS, emptyState, type FakeRoom, type FakeRoomMember, type FakeRound, type FakeState, type StoredProfile } from '../src/account/fake/state';
 import { DEFAULT_ROOM_SETTINGS, resolveRoomSettings, roundRunConfig, type RoomSettingsInput, type StoredRoomSettings } from '../src/rooms/settings';
 import { Run } from '../src/sim';
-import { K, clickScript } from './scripts';
+import { K, clickScript, type Ev } from './scripts';
 import { useFake as fakeBackend } from './account';
 
 // Rooms over the fake: each page is one player (its tab session, FAKE_TAB_SESSION_KEY), and the pages
@@ -288,15 +288,26 @@ export async function lockIn(p: Page): Promise<void> {
 
 /**
  * The round's scripted run (`salt` varies it per player), sent once the page's clock is past go:
- * stamped from go, then a move past the end. With `until` (ms of run time) only the events before it
- * go, and the run is left going unless `finish`. Answers the run's score.
+ * stamped from go, then a move past the end. With `until` (ms of script time) only the events before
+ * it go, and the run is left going unless `finish`. Answers the run's score, replayed on the same config.
+ *
+ * The session clamps an event stamped before its clock to that clock, so a script sent late (a busy
+ * page reached go+20 long after go) would land all at once: then the whole script is shifted to start
+ * just after the page's clock (`off`), and the score is replayed with the same shift.
  */
 export async function playRound(p: Page, round: FakeRound, salt = 0, until: number | null = null, finish = until === null): Promise<number> {
   const cfg = roundRunConfig(round.config, round.seed, K);
   const script = clickScript(cfg, salt);
-  const evs = until === null ? script.evs : script.evs.filter(([t]) => t < until);
-  // a cut run's score: its events replayed on the same config
-  const score = until === null ? script.score : (() => {
+  const cut = until === null ? script.evs : script.evs.filter(([t]) => t < until);
+  // where the page's run clock is, once past go
+  const late = await p.evaluate(async () => {
+    const go = window.__aimverRoom!.goLocal;
+    while (performance.now() < go + 20) await new Promise((r) => setTimeout(r, 10));
+    return performance.now() - go;
+  });
+  const off = late > 60 ? Math.ceil(late) + 250 : 0;
+  const evs = cut.map(([t, kind, dx, dy]): Ev => [t + off, kind, dx, dy]).filter(([t]) => t < cfg.durationMs);
+  const score = (() => {
     const run = new Run(cfg);
     for (const [t, kind, dx, dy] of evs) {
       if (kind === 0) run.move(t, dx, dy);
@@ -305,10 +316,10 @@ export async function playRound(p: Page, round: FakeRound, salt = 0, until: numb
     run.advance(cfg.durationMs);
     return run.result().score;
   })();
+  if (off === 0 && until === null && score !== script.score) throw new Error('playRound: the replayed score differs from the script');
   await p.evaluate(
-    async ({ evs, ms, finish }) => {
+    ({ evs, ms, finish }) => {
       const go = window.__aimverRoom!.goLocal;
-      while (performance.now() < go + 20) await new Promise((r) => setTimeout(r, 10));
       const input = window.__aimverInput!;
       input.emitMove(performance.now(), 0, 0); // the first sample after a lock is dropped
       for (const [t, kind, dx, dy] of evs) {
@@ -320,6 +331,11 @@ export async function playRound(p: Page, round: FakeRound, salt = 0, until: numb
     { evs, ms: cfg.durationMs, finish },
   );
   return score;
+}
+
+/** Ends a run left going (playRound with `until`): one move past the end, stamped from go. */
+export async function endRun(p: Page, round: FakeRound): Promise<void> {
+  await p.evaluate((ms) => window.__aimverInput!.emitMove(window.__aimverRoom!.goLocal + ms + 5, 0, 0), round.config.durationMs);
 }
 
 /** Holds (or lets go) every room submission of the fake. */
@@ -342,7 +358,7 @@ export async function readyPair(context: BrowserContext, code: string, settings:
   return { a, b, s };
 }
 
-/** The countdown as alice sees it before her click: `click to lock in` over the arena, the live standings beside it. */
+/** The countdown as alice sees it before her click: `click to lock in` (and the `live standings` toggle) over the arena, her live place in the HUD's row. */
 export async function readyRoomCountdown(page: Page): Promise<void> {
   const s = roomsState(2);
   s.rooms = [seededRoom('K7QX', [ALICE.id, BOB.id], { settings: stored({ drill: 'gridshot', durationMs: 60000, twist: null, match: 'ft3' }) })];
@@ -353,11 +369,11 @@ export async function readyRoomCountdown(page: Page): Promise<void> {
   await bob.goto(ROOM_E2E('K7QX'));
   await startRound(page, bob);
   await expect(page.getByTestId('room-lock')).toBeVisible();
-  await expect(page.getByTestId('live-row')).toHaveCount(2);
+  await expect(page.getByTestId('live-line-num')).toHaveText('1 / 2');
   await page.bringToFront();
 }
 
-/** Alice mid-run in a 60 s round, bob too, both a few seconds in: the live standings with both scores and alice's gap. */
+/** Alice and bob mid-run in a 60 s round, bob ahead: alice's live place and gap in the HUD's row (`2 / 2 · −…`). */
 export async function readyRoomLive(page: Page): Promise<void> {
   const s = roomsState(2);
   s.rooms = [seededRoom('K7QX', [ALICE.id, BOB.id], { settings: stored({ drill: 'gridshot', durationMs: 60000, twist: null, match: 'ft3' }) })];
@@ -370,9 +386,12 @@ export async function readyRoomLive(page: Page): Promise<void> {
   const round = await roundOf(page, 'K7QX');
   await lockIn(page);
   await lockIn(bob);
-  await playRound(page, round, 0, 2500);
+  // alice only aims (no clicks): bob, a few seconds in, leads her
+  await playRound(page, round, 0, 0);
   await playRound(bob, round, 1, 4000);
-  await expect(page.getByTestId('live-gap')).toBeVisible({ timeout: 10_000 });
+  // bob's run reaches 4 s of play, then his live score comes through the bus
+  await expect(bob.getByTestId('live-line-num')).toHaveText(/^1 \/ 2 · \+\d+$/, { timeout: 20_000 });
+  await expect(page.getByTestId('live-line-num')).toHaveText(/^2 \/ 2 · −\d+$/, { timeout: 20_000 });
   await page.bringToFront();
 }
 

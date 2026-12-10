@@ -10,6 +10,9 @@ export const CLOCK_SAMPLES = 5;
  */
 export const CLOCK_JUMP_MS = 1000;
 
+/** A read whose round trip is negative or longer than this (the device's clock stepped during it) is ignored. */
+export const CLOCK_RTT_MAX = 30_000;
+
 interface Sample { offset: number; rtt: number }
 
 export class ClockSync {
@@ -18,6 +21,7 @@ export class ClockSync {
   /** `sentAt` and `receivedAt` are on `Date.now()`'s clock. */
   sample(serverNow: number, sentAt: number, receivedAt: number): void {
     const rtt = receivedAt - sentAt;
+    if (!(rtt >= 0 && rtt <= CLOCK_RTT_MAX)) return;
     const s = { offset: serverNow + rtt / 2 - receivedAt, rtt };
     // A read is off by at most its round trip; two that differ by more than both, plus a margin, saw
     // different clocks: the newer one is the clock as it is now.

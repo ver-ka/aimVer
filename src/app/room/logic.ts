@@ -3,7 +3,7 @@
 import { formatScoreFigure } from '../../game/setup';
 import { PRESENT_MS, START_ANYWAY_MS } from '../../rooms/constants';
 import { matchWinners, standingsOf } from '../../rooms/score';
-import type { RoomMember, RoomResult, RoomRoundView, RoomState } from '../../rooms/state';
+import type { RoomMember, RoomRead, RoomResult, RoomRoundView, RoomState } from '../../rooms/state';
 
 export interface MemberRow { userId: string; handle: string; avatarUrl: string | null; host: boolean; ready: boolean; watching: boolean; online: boolean; me: boolean }
 
@@ -138,4 +138,13 @@ export class ReloadRule {
     this.done = true;
     return open.round;
   }
+}
+
+/**
+ * The last `in` state to keep showing while a read that decides nothing answers (`too_fast`, or
+ * `failed`) during a round: the arena of a round being played stays mounted until an `in` read says
+ * the round closed, or a read says the player is out or the room gone. Null otherwise.
+ */
+export function heldRound(read: 'loading' | 'failed' | 'too_fast' | 'banned' | RoomRead, last: RoomState | null): RoomState | null {
+  return (read === 'too_fast' || read === 'failed') && last !== null && last.phase === 'round' ? last : null;
 }

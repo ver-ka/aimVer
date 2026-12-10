@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CLOCK_SAMPLES, ClockSync } from './clock';
+import { CLOCK_RTT_MAX, CLOCK_SAMPLES, ClockSync } from './clock';
 
 describe('ClockSync', () => {
   it('takes the shortest round trip', () => {
@@ -76,5 +76,31 @@ describe('ClockSync, a clock that jumps', () => {
     c.sample(50_000, 1000, 1400); // offset 50000 + 200 - 1400 = 48800, rtt 400: jump
     c.sample(51_000, 2000, 2100); // offset 51000 + 50 - 2100 = 48950, rtt 100: agrees
     expect(c.offset()).toBe(48_950);
+  });
+});
+
+describe('ClockSync, a read whose round trip cannot be right', () => {
+  it('a negative round trip (the device clock stepped back mid-read) is ignored', () => {
+    const c = new ClockSync();
+    c.sample(10_000, 0, 20); // offset 9990
+    c.sample(10_000, 3_600_000, 1_000); // rtt -3599000
+    expect(c.offset()).toBe(9_990);
+  });
+
+  it('an absurd round trip (stepped forward mid-read) is ignored', () => {
+    const c = new ClockSync();
+    c.sample(10_000, 0, 20);
+    c.sample(10_000, 1000, 1000 + CLOCK_RTT_MAX + 1);
+    expect(c.offset()).toBe(9_990);
+    // one at the bound counts
+    const d = new ClockSync();
+    d.sample(10_000, 0, CLOCK_RTT_MAX);
+    expect(d.offset()).toBe(10_000 + CLOCK_RTT_MAX / 2 - CLOCK_RTT_MAX);
+  });
+
+  it('with only such reads, there is no offset', () => {
+    const c = new ClockSync();
+    c.sample(10_000, 50, 10);
+    expect(c.offset()).toBeNull();
   });
 });

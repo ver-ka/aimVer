@@ -1,0 +1,82 @@
+import { describe, expect, it } from 'vitest';
+import type { Res, RoomRun, RoomSubmitError } from '../../account/backend';
+import { MAX_SUBMIT_BYTES } from '../../account/wire';
+import type { RoomStatus } from '../../rooms/score';
+import type { RunSummary } from '../../store';
+import { SUBMIT_RETRY_MS, submitRoomRun } from './submit';
+
+type Answer = Res<{ status: RoomStatus }, RoomSubmitError> | null;
+
+function rig(answers: Answer[], deadlineAfter = Infinity) {
+  const sent: RoomRun[] = [];
+  const slept: number[] = [];
+  let refreshed = 0;
+  let t = 0;
+  return {
+    sent,
+    slept,
+    refreshed: () => refreshed,
+    deps: {
+      send: (run: RoomRun) => {
+        sent.push(run);
+        return Promise.resolve(answers.shift() ?? null);
+      },
+      beforeDeadline: () => t < deadlineAfter,
+      sleep: (ms: number) => {
+        slept.push(ms);
+        t += ms;
+        return Promise.resolve();
+      },
+      refresh: () => void refreshed++,
+    },
+  };
+}
+
+const run = (bytes = 10): RoomRun => ({ summary: {} as RunSummary, logGz: new Uint8Array(bytes) });
+const ok = (status: RoomStatus): Answer => ({ ok: true, data: { status } });
+const no = (error: 'failed' | 'offline' | RoomSubmitError): Answer => ({ ok: false, error });
+
+describe('submitRoomRun', () => {
+  it('the stored status, at once', async () => {
+    const r = rig([ok('void')]);
+    expect(await submitRoomRun(run(), r.deps)).toBe('void');
+    expect(r.sent).toHaveLength(1);
+    expect(r.refreshed()).toBe(0);
+  });
+
+  it('failed and offline are tried again after 1 s and 3 s', async () => {
+    expect(SUBMIT_RETRY_MS).toEqual([1000, 3000]);
+    const r = rig([no('failed'), no('offline'), ok('ok')]);
+    expect(await submitRoomRun(run(), r.deps)).toBe('ok');
+    expect(r.slept).toEqual([1000, 3000]);
+    expect(r.sent).toHaveLength(3);
+  });
+
+  it('no try past the deadline; out of tries is dnf, with a read', async () => {
+    const r = rig([no('failed'), no('failed')], 500);
+    expect(await submitRoomRun(run(), r.deps)).toBe('dnf');
+    expect(r.sent).toHaveLength(1);
+    expect(r.refreshed()).toBe(1);
+    const s = rig([no('failed'), no('failed'), no('failed'), ok('ok')]);
+    expect(await submitRoomRun(run(), s.deps)).toBe('dnf');
+    expect(s.sent).toHaveLength(3);
+  });
+
+  it('every other refusal is final: dnf and one read, never tried again', async () => {
+    for (const e of ['closed', 'not_roster', 'no_round'] as const) {
+      const r = rig([no(e), ok('ok')]);
+      expect(await submitRoomRun(run(), r.deps)).toBe('dnf');
+      expect(r.sent).toHaveLength(1);
+      expect(r.refreshed()).toBe(1);
+    }
+  });
+
+  it('a log over the submit limit (the route would answer too_large) goes as a forfeit, once', async () => {
+    const r = rig([ok('dnf')]);
+    expect(await submitRoomRun(run(MAX_SUBMIT_BYTES + 1), r.deps)).toBe('dnf');
+    expect(r.sent).toEqual(['forfeit']);
+    const s = rig([ok('ok')]);
+    await submitRoomRun(run(MAX_SUBMIT_BYTES), s.deps);
+    expect(s.sent[0]).not.toBe('forfeit');
+  });
+});

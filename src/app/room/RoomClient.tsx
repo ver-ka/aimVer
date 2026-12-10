@@ -12,7 +12,7 @@ import { DASH } from '../components/dash';
 import { useAccount } from '../components/useAccount';
 import { Lobby } from './Lobby';
 import { LiveStandings } from './LiveStandings';
-import { liveRows } from './logic';
+import { heldRound, liveRows } from './logic';
 import { Reactions, useMute } from './Reactions';
 import type { ArenaEnd } from './RoomArena';
 import { RoundResults } from './RoundResults';
@@ -41,6 +41,10 @@ export default function RoomClient({ code }: { code: string }): ReactElement {
   useEffect(() => {
     if (inRoom) void import('./RoomArena').catch(() => undefined);
   }, [inRoom]);
+  // The last `in` state, kept so a read that decides nothing (too_fast, failed) never unmounts a round being played (heldRound).
+  const [lastIn, setLastIn] = useState<RoomState | null>(null);
+  const inState = typeof room.read === 'object' && room.read.kind === 'in' ? room.read.state : null;
+  if (inState !== null && inState !== lastIn) setLastIn(inState);
 
   if (account.state === 'loading') return <Dim />;
   if (account.state === 'out' || account.state === 'claim' || account.state === 'off') return <SignIn />;
@@ -48,6 +52,8 @@ export default function RoomClient({ code }: { code: string }): ReactElement {
   const read = room.read;
   if (read === 'loading') return <Dim />;
   if (read === 'banned' || refused === 'not_found' || refused === 'banned' || (typeof read === 'object' && read.kind === 'none')) return <RoomLost />;
+  const held = room.me === null ? null : heldRound(read, lastIn);
+  if (held !== null && room.me !== null) return <RoomRound state={held} room={room} me={room.me} muted={muted} setMuted={setMuted} />;
   if (read === 'failed' || read === 'too_fast' || room.me === null) return <Busy />;
   if (read.kind === 'outside') {
     const join = async () => {
@@ -114,7 +120,7 @@ function RoomRound(p: RoundProps): ReactElement {
 /**
  * One open round (remounted per round). A roster player whose round has its seed, and whose tab has
  * neither forfeited it at load (the reload rule: `forfeited`) nor ended its run, plays it in the
- * arena with the live standings beside it; everyone else sees the standings full width, tagged
+ * arena (its HUD row carries the compact live place; nothing sits over the playfield); everyone else sees the full standings, tagged
  * `watching`, or with this tab's `void` or `dnf`. The run's live score is kept here, off React state
  * (the frame loop writes it), sent through a LiveThrottle and read by the standings on their own timer.
  */
@@ -133,6 +139,16 @@ function RoundLive({ state, room, me, muted, setMuted, round }: RoundProps & { r
     },
     [throttle, sendLive],
   );
+  // A score that changed inside the throttle's interval and then held still is sent on this timer, so the
+  // others never sit on a stale value until the run's end (the frame loop calls onLive only on a change).
+  useEffect(() => {
+    if (!playing) return;
+    const t = setInterval(() => {
+      const s = myScore.current;
+      if (s !== null && throttle.offer(s, performance.now())) sendLive(s);
+    }, liveIntervalMs(round.roster.length));
+    return () => clearInterval(t);
+  }, [playing, throttle, sendLive, round.roster.length]);
   const onEnd = useCallback(
     (status: ArenaEnd) => {
       // the run's last live score goes once at its end (the frame loop gave it just before)
@@ -142,17 +158,22 @@ function RoundLive({ state, room, me, muted, setMuted, round }: RoundProps & { r
     [throttle, sendLive],
   );
 
-  const { members } = state;
-  const { live, online } = room;
-  const read = useCallback(() => liveRows(round, members, live, me, myScore.current, online), [round, members, live, me, online]);
+  // What the live views read on their own timers, through a ref: their callbacks stay the same for the round,
+  // so a live message re-renders neither the arena (memo) nor the standings list (memo).
+  const src = useRef({ round, members: state.members, live: room.live, online: room.online, liveOff: room.liveOff });
+  useEffect(() => {
+    src.current = { round, members: state.members, live: room.live, online: room.online, liveOff: room.liveOff };
+  });
+  const read = useCallback(() => {
+    const s = src.current;
+    return liveRows(s.round, s.members, s.live, me, myScore.current, s.online);
+  }, [me]);
+  const liveNow = useCallback(() => ({ rows: read(), liveOff: src.current.liveOff }), [read]);
   const drill = round.config.drill;
 
   if (playing) {
     return (
-      <>
-        <RoomArena code={state.code} roomId={state.id} round={round} me={me} clock={room.clock} onLive={onLive} onEnd={onEnd} roundDone={roundDone} refresh={refresh} />
-        <LiveStandings read={read} liveOff={room.liveOff} drill={drill} side />
-      </>
+      <RoomArena code={state.code} roomId={state.id} round={round} me={me} clock={room.clock} onLive={onLive} onEnd={onEnd} roundDone={roundDone} refresh={refresh} live={liveNow} />
     );
   }
   const tag = !onRoster || room.forfeited === round.round ? 'watching' : ended === 'dnf' || ended === 'void' ? ended : null;

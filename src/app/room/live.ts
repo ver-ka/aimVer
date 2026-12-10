@@ -44,3 +44,43 @@ export function scoreParts(drill: DrillId, score: number): { whole: number; frac
   const [w, f] = fig.split('.');
   return { whole: Number(w), frac: f === undefined ? null : Number(f), digits: f === undefined ? 0 : f.length };
 }
+
+/**
+ * The run's compact live standing, for the HUD's row during one's own run: the place of n, then the
+ * gap to the leader when behind (`2 / 4 · −120`, liveRows' gap) or to second place when leading
+ * (`1 / 4 · +300`); no gap when level at the top or alone. Empty when the viewer is not on the rows.
+ */
+export function liveLine(rows: readonly LiveRow[], drill: DrillId): string {
+  const mine = rows.find((r) => r.me);
+  if (mine === undefined) return '';
+  const head = `${mine.place} / ${rows.length}`;
+  if (mine.gap !== null) return `${head} · ${mine.gap}`;
+  const second = rows.filter((r) => !r.me).reduce((n, r) => Math.max(n, r.score), -Infinity);
+  return second === -Infinity || mine.score <= second ? head : `${head} · +${formatScoreFigure(drill, mine.score - second)}`;
+}
+
+/** The viewer's `live standings` toggle (the HUD's live place during one's own run), on by default. */
+export const LIVE_KEY = 'aimver.room.live';
+
+export function readLiveShown(): boolean {
+  try {
+    return localStorage.getItem(LIVE_KEY) !== '0';
+  } catch {
+    return true;
+  }
+}
+
+export function writeLiveShown(on: boolean): void {
+  try {
+    localStorage.setItem(LIVE_KEY, on ? '1' : '0');
+  } catch {
+    // no storage: kept for this page only
+  }
+}
+
+/**
+ * The bottom of the HUD's row at 1440 × 900, in px from the top of the view: the band the solo HUD
+ * already occupies (top 16 px, an 11 px label line, a 22 px number). The room's live place sits in
+ * that row; e2e/rooms-round.spec.ts measures both against this bound.
+ */
+export const HUD_BAND_PX = 60;

@@ -16,11 +16,15 @@ import { degPerCount } from '../../sens';
 import { DEFAULT_PARAMS, Run, type RunConfig } from '../../sim';
 import { activeMouse, saveRun, type Settings } from '../../store';
 import { Button } from '../components/Button';
-import { Hud, StartCue } from '../components/Hud';
+import { Hud, HudExtra, StartCue } from '../components/Hud';
 import { getSettings } from '../components/useSettings';
 import { elementsOrUnlock, lockForRun, readMode, restoreSky, sessionDeps, usePlayEngine } from '../play/engine';
 import { comboScale, flashlightScale } from '../play/funbox';
 import { Stage } from '../play/ui';
+import { LIVE_DOM_MS } from '../../rooms/constants';
+import { LiveBatch, liveLine, readLiveShown, writeLiveShown } from './live';
+import type { LiveRow } from './logic';
+import { submitRoomRun } from './submit';
 
 // A room round's arena, for a roster player whose round has its seed (loaded with next/dynamic from
 // RoomClient, so the room page reaches three.js only through it). Every player's run starts at the
@@ -29,6 +33,9 @@ import { Stage } from '../play/ui';
 // - once locked, the session's cue counts 3, 2, 1 in the last 3 s and the stage writes `go` for 500 ms at go;
 // - Esc releases the lock without ending the run; a click on the stage locks again, and `forfeit` shows meanwhile;
 // - with no session by go + the round's length, it forfeits.
+// Nothing sits over the playfield: the live standing is one entry in the HUD's own row (`place`,
+// `2 / 4 · −120`, with `live off` as its tag), written by ref on a LIVE_DOM_MS timer; the `live
+// standings` toggle on the veil hides it. The full standings show once this player is not playing.
 // The run ends as the play page's do: saved to local history labelled `room: { id, round }` only (no
 // best, board, daily or upload takes a room run), then submitted, retried while the deadline allows.
 // This tab's result is marked done with the room (`roundDone`) before any submit or forfeit is sent,
@@ -36,8 +43,8 @@ import { Stage } from '../play/ui';
 
 declare global {
   interface Window {
-    /** Test mode only: the round's go instant on this page's performance clock, and the opened session's first targets. */
-    __aimverRoom?: { goLocal: number; targets?: string };
+    /** Test mode only: the round's go instant on this page's performance clock, the opened session's first targets and when it opened. */
+    __aimverRoom?: { goLocal: number; targets?: string; openedAt?: number };
   }
 }
 
@@ -57,33 +64,26 @@ export interface RoomArenaProps {
   /** The hook's roundDone: called before this tab sends its submit or forfeit. */
   roundDone(round: number): void;
   refresh(): void;
+  /** The live standings as they are now (this run's own score included), read on the arena's LIVE_DOM_MS timer. */
+  live(): { rows: LiveRow[]; liveOff: boolean };
 }
 
 /** `go` shows this long at the go instant. */
 export const GO_MS = 500;
-/** A submit answered `failed` or `offline` is tried again after these waits, while before the round's deadline. */
-const SUBMIT_RETRY_MS = [1000, 3000];
-
 const noDebug = () => false;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-/** Sends the run (or the forfeit); answers the stored status, `dnf` when the round is gone or no try answered. */
-async function submit(code: string, round: RoomRoundView, run: RoomRun, clock: ClockSync, refresh: () => void): Promise<RoomStatus> {
-  for (let i = 0; ; i++) {
-    const b = await loadBackend().catch(() => null);
-    const r = b ? await b.roomSubmit(code, round.round, run) : null;
-    if (r !== null && r.ok) return r.data.status;
-    if (r !== null && r.error !== 'failed' && r.error !== 'offline') {
-      // closed, not_roster, no_round: final; the room's read shows where it stands
-      refresh();
-      return 'dnf';
-    }
-    if (i >= SUBMIT_RETRY_MS.length) break;
-    await sleep(SUBMIT_RETRY_MS[i]);
-    if (clock.now(Date.now()) >= round.deadline) break;
-  }
-  refresh();
-  return 'dnf';
+/** Sends the run (or the forfeit): submitRoomRun on this page's backend and corrected clock. */
+function submit(code: string, round: RoomRoundView, run: RoomRun, clock: ClockSync, refresh: () => void): Promise<RoomStatus> {
+  return submitRoomRun(run, {
+    send: async (body) => {
+      const b = await loadBackend().catch(() => null);
+      return b ? b.roomSubmit(code, round.round, body) : null;
+    },
+    beforeDeadline: () => clock.now(Date.now()) < round.deadline,
+    sleep,
+    refresh,
+  });
 }
 
 function RoomArena(props: RoomArenaProps): ReactElement {
@@ -116,6 +116,30 @@ function RoomArena(props: RoomArenaProps): ReactElement {
   const [unlocked, setUnlocked] = useState(false);
   const [goShown, setGoShown] = useState(false);
   const [flashK, setFlashK] = useState<number | null>(null);
+  /** The HUD's live place line (`2 / 4 · −120`) and its `live off` tag, written by ref on a LIVE_DOM_MS timer, never per frame or per message. */
+  const liveNum = useRef<HTMLElement>(null);
+  const liveTag = useRef<HTMLElement>(null);
+  const [liveShown, setLiveShown] = useState(readLiveShown);
+  const drill = round.config.drill;
+  useEffect(() => {
+    const batch = new LiveBatch<string>((x, y) => x === y);
+    const write = () => {
+      const { rows, liveOff } = cb.current.live();
+      const line = liveLine(rows, drill);
+      const tag = liveOff ? 'live off' : '';
+      if (batch.take(`${line}|${tag}`, performance.now()) === null) return;
+      if (liveNum.current) liveNum.current.textContent = line;
+      if (liveTag.current) liveTag.current.textContent = tag;
+    };
+    write();
+    const t = setInterval(write, LIVE_DOM_MS);
+    return () => clearInterval(t);
+  }, [drill]);
+  const toggleLive = () => {
+    const on = !liveShown;
+    setLiveShown(on);
+    writeLiveShown(on);
+  };
 
   // The idle view: the arena with no target, straight ahead; the round's targets show once a session opens.
   const showIdle = useCallback(
@@ -228,7 +252,7 @@ function RoomArena(props: RoomArenaProps): ReactElement {
         },
       }),
     });
-    if (mode.e2e) window.__aimverRoom = { goLocal, targets: JSON.stringify(new Run(cfg).targets()) };
+    if (mode.e2e) window.__aimverRoom = { goLocal, targets: JSON.stringify(new Run(cfg).targets()), openedAt: performance.now() };
   }, [engineRef, round, flashlight, setRawMissing, goLocal, finish, mode.e2e]);
 
   const kills = round.config.drill === 'clusters' ? ((round.config.params as { total?: number } | undefined)?.total ?? DEFAULT_PARAMS.clusters.total) : undefined;
@@ -248,7 +272,17 @@ function RoomArena(props: RoomArenaProps): ReactElement {
         escKey={null}
         flashlight={playing ? flashK : null}
         flashlightRef={flash}
-        hud={<Hud drill={round.config.drill} durationMs={round.config.durationMs} kills={kills} time={time} primary={primary} secondary={secondary} />}
+        hud={
+          <Hud
+            drill={drill}
+            durationMs={round.config.durationMs}
+            kills={kills}
+            time={time}
+            primary={primary}
+            secondary={secondary}
+            extra={<HudExtra name="place" num={liveNum} tag={liveTag} hidden={!liveShown} testId="live-line" />}
+          />
+        }
         cue={<StartCue cue={cue} countdown visible={playing} />}
       >
         {playing && goShown && (
@@ -262,16 +296,28 @@ function RoomArena(props: RoomArenaProps): ReactElement {
               <p className="rm-lock-line">
                 <b>click</b> to lock in
               </p>
-              {playing && (
+              <div className="rm-lock-btns">
                 <Button
+                  className="rm-toggle"
+                  aria-pressed={liveShown}
                   onClick={(ev) => {
                     ev.stopPropagation();
-                    forfeit();
+                    toggleLive();
                   }}
                 >
-                  forfeit
+                  live standings
                 </Button>
-              )}
+                {playing && (
+                  <Button
+                    onClick={(ev) => {
+                      ev.stopPropagation();
+                      forfeit();
+                    }}
+                  >
+                    forfeit
+                  </Button>
+                )}
+              </div>
             </div>
           </div>
         )}

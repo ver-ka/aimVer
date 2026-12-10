@@ -76,7 +76,8 @@ test('start is enabled only when every online non-watching member is ready; a wa
   await expect(startBtn(b)).toHaveCount(0);
   await startBtn(a).click();
   await expect(a.getByTestId('lobby')).toHaveCount(0);
-  await expect(b.getByTestId('room-arena')).toBeAttached();
+  // the arena's chunk may still be compiling on the dev server's first round
+  await expect(b.getByTestId('room-arena')).toBeAttached({ timeout: 20_000 });
 });
 
 test('start anyway appears after 15 s with 2 ready', async ({ context }) => {
@@ -96,7 +97,7 @@ test('start anyway appears after 15 s with 2 ready', async ({ context }) => {
   await expect(a.getByTestId('lobby')).toBeVisible();
   await expect(anywayBtn(a)).toBeVisible();
   await anywayBtn(a).click();
-  await expect(a.getByTestId('room-arena')).toBeAttached();
+  await expect(a.getByTestId('room-arena')).toBeAttached({ timeout: 20_000 });
 });
 
 test('kick: the kicked tab shows `kicked`; joining again is refused', async ({ context }) => {

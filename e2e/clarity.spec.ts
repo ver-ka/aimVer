@@ -230,9 +230,9 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
   { name: 'rooms', path: '/', ready: readyRooms, selector: 'main.page' },
   { name: 'room-lobby', path: '/', ready: readyRoomLobby, selector: 'main.page' },
   { name: 'room-peek', path: '/', ready: readyRoomPeek, selector: 'main.page' },
-  // a round: the countdown before the click (the lock-in veil and the standings), the live standings mid-run, and the results between rounds of a first to 3
-  { name: 'room-countdown', path: '/', ready: readyRoomCountdown, selector: '[data-testid=room-lock], [data-testid=live]' },
-  { name: 'room-live', path: '/', ready: readyRoomLive, selector: '[data-testid=live]' },
+  // a round: the countdown before the click (the lock-in veil), the live place in the HUD's row mid-run, and the results between rounds of a first to 3
+  { name: 'room-countdown', path: '/', ready: readyRoomCountdown, selector: '[data-testid=room-lock]' },
+  { name: 'room-live', path: '/', ready: readyRoomLive, selector: '[data-testid=live-line]' },
   { name: 'room-results', path: '/', ready: readyRoomResults, selector: 'main.page' },
 ];
 

@@ -4,7 +4,7 @@ import { resolveRoomSettings, type RoomMatch } from '../../rooms/settings';
 import type { RoomMember, RoomResult, RoomRoundView, RoomState } from '../../rooms/state';
 import type { RoomStatus } from '../../rooms/score';
 import type { DrillId } from '../../sim';
-import { hostButtons, liveRows, memberRows, presentPlayers, ReloadRule, resultsView, startRule } from './logic';
+import { heldRound, hostButtons, liveRows, memberRows, presentPlayers, ReloadRule, resultsView, startRule } from './logic';
 
 const NOW = 1_000_000_000;
 
@@ -285,5 +285,20 @@ describe('ReloadRule, a tab not holding the room', () => {
     const lobbyFirst = new ReloadRule();
     expect(lobbyFirst.read(state(), 'a', false)).toBeNull();
     expect(lobbyFirst.read(open, 'a')).toBeNull();
+  });
+});
+
+describe('heldRound', () => {
+  const playing = state({ phase: 'round', round: round() });
+  it('a moment of too_fast or a failed read during a round keeps the last in state, so the arena stays mounted', () => {
+    expect(heldRound('too_fast', playing)).toBe(playing);
+    expect(heldRound('failed', playing)).toBe(playing);
+  });
+  it('nothing held outside a round, without a last state, or for an answer that decides (banned, gone, outside)', () => {
+    expect(heldRound('too_fast', state())).toBeNull();
+    expect(heldRound('too_fast', null)).toBeNull();
+    expect(heldRound('banned', playing)).toBeNull();
+    expect(heldRound('loading', playing)).toBeNull();
+    expect(heldRound({ kind: 'none' }, playing)).toBeNull();
   });
 });

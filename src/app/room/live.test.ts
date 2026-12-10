@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LIVE_DOM_MS } from '../../rooms/constants';
-import { LiveBatch, sameRows, scoreParts } from './live';
+import { LiveBatch, liveLine, sameRows, scoreParts } from './live';
 import type { LiveRow } from './logic';
 
 const row = (userId: string, score: number, over: Partial<LiveRow> = {}): LiveRow => ({ userId, handle: userId, avatarUrl: null, place: 1, score, me: false, disconnected: false, gap: null, ...over });
@@ -47,5 +47,21 @@ describe('scoreParts', () => {
     expect(scoreParts('flicks', 4.05)).toEqual({ whole: 4, frac: 5, digits: 2 });
     expect(scoreParts('tracking', 81.94)).toEqual({ whole: 81, frac: 9, digits: 1 });
     expect(scoreParts('tracking', 99.96)).toEqual({ whole: 100, frac: 0, digits: 1 });
+  });
+});
+
+describe('liveLine', () => {
+  const me = (score: number, place: number, gap: string | null = null) => row('me', score, { me: true, place, gap });
+  it('place of n, and the gap to the leader when behind', () => {
+    expect(liveLine([row('a', 500), row('b', 380), me(380, 2, '−120'), row('c', 0, { place: 4 })], 'gridshot')).toBe('2 / 4 · −120');
+  });
+  it('leading: the gap to second place, with a plus', () => {
+    expect(liveLine([me(800, 1), row('a', 500, { place: 2 })], 'gridshot')).toBe('1 / 2 · +300');
+    expect(liveLine([me(4.5, 1), row('a', 4.05, { place: 2 })], 'flicks')).toBe('1 / 2 · +0.45');
+  });
+  it('level at the top: no gap; alone: no gap; not on the rows: empty', () => {
+    expect(liveLine([me(300, 1), row('a', 300)], 'gridshot')).toBe('1 / 2');
+    expect(liveLine([me(300, 1)], 'gridshot')).toBe('1 / 1');
+    expect(liveLine([row('a', 300)], 'gridshot')).toBe('');
   });
 });

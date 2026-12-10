@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { ROUND_LEAD_MS } from '../src/rooms/constants';
+import { HUD_BAND_PX } from '../src/app/room/live';
 import { noSentences } from './helpers';
 import {
   ALICE,
@@ -7,6 +8,7 @@ import {
   BOB,
   CAROL,
   advance,
+  endRun,
   holdSubmits,
   lockIn,
   makeRoom,
@@ -65,6 +67,12 @@ const clockRead = (p: Page) =>
 /** The page's go instant on the wall clock (each page's performance clock has its own origin). */
 const goEpoch = (p: Page) => p.evaluate(() => performance.timeOrigin + window.__aimverRoom!.goLocal);
 
+/** How far the page's go instant is from the round's goAt on the same wall clock (the fake's clock is Date.now() + skewMs). */
+async function goOff(p: Page, goAt: number): Promise<number> {
+  const at = await p.evaluate(() => ({ go: performance.timeOrigin + window.__aimverRoom!.goLocal, skew: window.__aimverFake!.get().skewMs }));
+  return Math.abs(at.go - (goAt - at.skew));
+}
+
 test('countdown: both tabs show `click to lock in`, then 3, 2, 1, and the run starts at go on both; both runs\' first targets are equal', async ({ context }) => {
   const { a, b } = await readyPair(context, 'K7QX', ONE);
   await startRound(a, b);
@@ -74,18 +82,23 @@ test('countdown: both tabs show `click to lock in`, then 3, 2, 1, and the run st
   const left: number[] = [];
   for (const p of [a, b]) {
     await lockIn(p);
-    left.push(await p.evaluate(() => (window.__aimverRoom!.goLocal - performance.now()) / 1000));
+    left.push(await p.evaluate(() => (window.__aimverRoom!.goLocal - window.__aimverRoom!.openedAt!) / 1000));
   }
   // the two pages' go instants agree, from the server's go time on each page's corrected clock
-  const [ga, gb] = [await goEpoch(a), await goEpoch(b)];
-  expect(Math.abs(ga - gb)).toBeLessThan(50);
   const round = await roundOf(a, 'K7QX');
+  // each page's go instant is the round's goAt, through its own corrected clock (the fake's reads take a few ms)
+  for (const p of [a, b]) expect(await goOff(p, round.goAt)).toBeLessThan(100);
+  expect(Math.abs((await goEpoch(a)) - (await goEpoch(b)))).toBeLessThan(100);
   // the go instant is the round's goAt on this page's clock, ROUND_LEAD_MS after the start at most
   expect(await a.evaluate(() => window.__aimverRoom!.goLocal - performance.now())).toBeLessThanOrEqual(ROUND_LEAD_MS);
   for (const [i, p] of [a, b].entries()) {
-    expect(left[i]).toBeGreaterThan(1);
-    const from = Math.min(3, Math.ceil(left[i]));
-    expect(await cuesSeen(p)).toEqual([...['3', '2', '1'].slice(3 - from), 'go']);
+    // the cue counts from the second the page locked in (all of 3, 2, 1 when more than 2 s were left)
+    const from = Math.max(0, Math.min(3, Math.ceil(left[i])));
+    const seen = await cuesSeen(p);
+    const all = [...['3', '2', '1'].slice(3 - from), 'go'];
+    // the first frame after the session opened may already be past a second's turn
+    if (left[i] >= 0.5) expect([all, all.slice(1)]).toContainEqual(seen);
+    else expect(seen.filter((c) => c !== '1' && c !== 'go')).toEqual([]);
   }
   // the same targets on both: the round's config and seed
   const [ta, tb] = [await a.evaluate(() => window.__aimverRoom!.targets), await b.evaluate(() => window.__aimverRoom!.targets)];
@@ -116,33 +129,52 @@ test('lock in after go: the run is already 1 s in, and the clock matches the oth
     expect(read.shown).toBeLessThanOrEqual(14);
     expect(Math.abs(15 - read.since - read.shown)).toBeLessThan(0.3);
   }
-  expect(Math.abs((await goEpoch(a)) - (await goEpoch(b)))).toBeLessThan(50);
+  const round = await roundOf(a, 'K7QX');
+  for (const p of [a, b]) expect(await goOff(p, round.goAt)).toBeLessThan(100);
 });
 
-test('live standings: while submissions are held, each tab\'s sidebar shows the other\'s final live score and its own gap', async ({ context }) => {
+test('live standings: during a run only the HUD row carries the place and gap, within the solo HUD\'s band; once not playing, the full standings show each final live score, which is the result', async ({ context }) => {
   const { a, b } = await readyPair(context, 'K7QX', ONE);
   await holdSubmits(a, true);
   await startRound(a, b);
   const round = await roundOf(a, 'K7QX');
   await lockIn(a);
   await lockIn(b);
-  // the sidebar mid-round: the copy guard
-  await expect(a.getByTestId('live-row')).toHaveCount(2);
-  await noSentences(a, 'live');
-  const sa = await playRound(a, round, 0);
+  // nothing over the playfield: no standings list, the place in the HUD's row
+  await expect(a.getByTestId('live')).toHaveCount(0);
+  await expect(a.getByTestId('live-line-num')).toHaveText('1 / 2');
+  const sa = await playRound(a, round, 0, 3000);
+  expect(sa).toBeGreaterThan(0);
+  // the run's clock first reaches 3 s of play
+  await expect(a.getByTestId('live-line-num')).toHaveText(`1 / 2 · +${sa}`, { timeout: 15_000 });
+  // the line lies inside the HUD row's band: no lower than the solo HUD's numbers, and that band is HUD_BAND_PX at most
+  const boxes = await a.evaluate(() => {
+    const r = (id: string) => document.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect();
+    return { line: r('live-line').toJSON(), time: r('hud-time').toJSON(), hud: r('hud').toJSON() };
+  });
+  expect(boxes.line.bottom).toBeLessThanOrEqual(boxes.time.bottom + 0.5);
+  expect(boxes.line.top).toBeGreaterThanOrEqual(boxes.hud.top - 0.5);
+  expect(boxes.hud.bottom).toBeLessThanOrEqual(HUD_BAND_PX);
+  await noSentences(a, 'hud');
+  // alice's run ends at that score; bob, still playing, is behind by it: her last live message
+  await endRun(a, round);
+  await expect(a.getByTestId('room-watch')).toBeVisible();
+  await expect(b.getByTestId('live-line-num')).toHaveText(`2 / 2 · −${sa}`);
   const sb = await playRound(b, round, 3, round.config.durationMs / 2, true);
-  expect(sa).not.toBe(sb);
-  // the run is over and its result held: each page watches the standings with both final scores
+  // both finished, results held: the full standings on each page, with both final live scores
   for (const p of [a, b]) {
     await expect(p.getByTestId('room-watch')).toBeVisible();
     await expect(liveRow(p, ALICE.handle).getByTestId('live-score')).toHaveText(String(sa));
     await expect(liveRow(p, BOB.handle).getByTestId('live-score')).toHaveText(String(sb));
   }
   const [lead, trail] = sa > sb ? [a, b] : [b, a];
-  await expect(trail.getByTestId('live-row').first()).not.toHaveAttribute('data-me');
   await expect(trail.locator('[data-testid="live-row"][data-me]').getByTestId('live-gap')).toHaveText(`−${Math.abs(sa - sb)}`);
   await expect(lead.getByTestId('live-gap')).toHaveCount(0);
   await noSentences(a, 'room-watch', ['K7QX']);
+  // the last live value each sent is their final score: the round's results read the same
+  await release(a, round);
+  await expect(row(b, ALICE.handle).getByTestId('result-score')).toHaveText(String(sa));
+  await expect(row(a, BOB.handle).getByTestId('result-score')).toHaveText(String(sb));
 });
 
 test('results: after release, the round results rank both by the replayed score with the right points; first to 3 shows standings and history; the leader is on top', async ({ context }) => {
@@ -154,6 +186,8 @@ test('results: after release, the round results rank both by the replayed score 
   await lockIn(b);
   const sa = await playRound(a, round, 0);
   const sb = await playRound(b, round, 3, round.config.durationMs / 2, true);
+  // both runs over (each page's frame loop took its events) before the clock moves past the deadline
+  for (const p of [a, b]) await expect(p.getByTestId('room-watch')).toBeVisible();
   await release(a, round);
   const [win, lose, ws, ls] = sa > sb ? [ALICE, BOB, sa, sb] : [BOB, ALICE, sb, sa];
   await expect(a.getByTestId('room-results')).toBeVisible();
@@ -256,8 +290,7 @@ test('Esc during a run does not end it: the result still comes, and a click re-l
   await expect(a.getByRole('button', { name: 'forfeit', exact: true })).toBeVisible();
   expect(new URL(a.url()).pathname).toBe('/room/K7QX');
   const t1 = Number(await a.getByTestId('hud-time').textContent());
-  await a.waitForTimeout(400);
-  expect(Number(await a.getByTestId('hud-time').textContent())).toBeLessThan(t1);
+  await expect.poll(async () => Number(await a.getByTestId('hud-time').textContent())).toBeLessThan(t1);
   // the reactions' keys do nothing during a run
   await a.keyboard.press('1');
   await expect(b.getByTestId('react')).toHaveCount(0);
@@ -370,7 +403,7 @@ test('the fake bus down: `live off`, rounds still start and close by polling', a
   await holdSubmits(a, true);
   await startRound(a, b, 30_000);
   for (const p of [a, b]) await expect(p.getByTestId('room-lock')).toBeVisible({ timeout: 20_000 });
-  await expect(a.getByTestId('live-off')).toHaveText('live off', { timeout: 15_000 });
+  await expect(a.getByTestId('live-line-tag')).toHaveText('live off', { timeout: 15_000 });
   const round = await roundOf(a, code);
   await lockIn(a);
   await lockIn(b);

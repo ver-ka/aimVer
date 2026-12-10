@@ -1,41 +1,29 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactElement } from 'react';
+import { memo, useEffect, useRef, useState, type CSSProperties, type ReactElement } from 'react';
 import { formatScoreFigure } from '../../game/setup';
 import { LIVE_DOM_MS } from '../../rooms/constants';
 import type { DrillId } from '../../sim';
 import { Avatar } from '../components/Avatar';
-import { Button } from '../components/Button';
 import { LiveBatch, sameRows, scoreParts } from './live';
 import type { LiveRow } from './logic';
 
-// The live standings: the round's roster by live score (liveRows), place, avatar, handle and score,
+// The full live standings, for a member who is not playing the round (watching, finished, forfeited,
+// or not on the roster): the round's roster by live score (liveRows), place, avatar, handle and score,
 // the viewer's row marked with its gap to the leader, `disconnected` for a player out of presence and
-// `live off` while the bus is down. A DOM list beside the canvas: its rows are read through `read`
-// and written at most every LIVE_DOM_MS, only when they changed (LiveBatch), on its own timer, never
-// from the frame loop; a score eases up to its new value in CSS (two integer counters).
-// Beside one's own run (`side`), a per-viewer `live standings` toggle hides it (remembered on this device).
-
-export const LIVE_KEY = 'aimver.room.live';
-
-function readShown(): boolean {
-  try {
-    return localStorage.getItem(LIVE_KEY) !== '0';
-  } catch {
-    return true;
-  }
-}
+// `live off` while the bus is down. During one's own run nothing sits over the arena: the HUD's row
+// carries the compact live place instead (RoomArena). The rows are read through `read` on the list's
+// own timer and written at most every LIVE_DOM_MS, only when they changed (LiveBatch); a score eases
+// up to its new value in CSS (two integer counters).
 
 export interface LiveStandingsProps {
-  /** The rows as they stand now; called on the sidebar's own timer. */
+  /** The rows as they stand now; called on the list's own timer. */
   read(): LiveRow[];
   liveOff: boolean;
   drill: DrillId;
-  /** Beside the viewer's own run: over the arena's right edge, with the `live standings` toggle. Else full width. */
-  side?: boolean;
 }
 
-export function LiveStandings({ read, liveOff, drill, side = false }: LiveStandingsProps): ReactElement {
+function LiveStandingsView({ read, liveOff, drill }: LiveStandingsProps): ReactElement {
   const [batch] = useState(() => new LiveBatch<LiveRow[]>(sameRows));
   const [rows, setRows] = useState<LiveRow[]>(() => batch.take(read(), performance.now()) ?? []);
   const readRef = useRef(read);
@@ -50,46 +38,29 @@ export function LiveStandings({ read, liveOff, drill, side = false }: LiveStandi
     return () => clearInterval(t);
   }, [batch]);
 
-  const [shown, setShown] = useState(readShown);
-  const toggle = useCallback(() => {
-    const on = !shown;
-    setShown(on);
-    try {
-      localStorage.setItem(LIVE_KEY, on ? '1' : '0');
-    } catch {
-      // no storage: kept for this page only
-    }
-  }, [shown]);
-  const open = !side || shown;
-
   return (
-    <section className={side ? 'rm-live side' : 'rm-live'} data-testid="live">
+    <section className="rm-live" data-testid="live">
       <header className="rm-live-head">
-        {side ? (
-          <Button className="rm-toggle" aria-pressed={shown} onClick={toggle}>
-            live standings
-          </Button>
-        ) : (
-          <h2 className="rm-live-h">live standings</h2>
-        )}
+        <h2 className="rm-live-h">live standings</h2>
         {liveOff && (
           <span className="rm-tag" data-testid="live-off">
             live off
           </span>
         )}
       </header>
-      {open && (
-        <ol className="rm-live-rows">
-          {rows.map((r) => (
-            <LiveRowView key={r.userId} row={r} drill={drill} />
-          ))}
-        </ol>
-      )}
+      <ol className="rm-live-rows">
+        {rows.map((r) => (
+          <LiveRowView key={r.userId} row={r} drill={drill} />
+        ))}
+      </ol>
     </section>
   );
 }
 
-function LiveRowView({ row, drill }: { row: LiveRow; drill: DrillId }): ReactElement {
+/** Re-rendered only when `read` (stable), `liveOff` or the drill change; its rows move on its own timer. */
+export const LiveStandings = memo(LiveStandingsView);
+
+const LiveRowView = memo(function LiveRowView({ row, drill }: { row: LiveRow; drill: DrillId }): ReactElement {
   const parts = scoreParts(drill, row.score);
   const ease = { '--rm-w': parts.whole, '--rm-f': parts.frac ?? 0 } as CSSProperties;
   return (
@@ -115,4 +86,4 @@ function LiveRowView({ row, drill }: { row: LiveRow; drill: DrillId }): ReactEle
       </span>
     </li>
   );
-}
+});
