@@ -987,14 +987,15 @@ $$;
 -- custom code): 'ok', or 'not_found' (no open room, or p_user is no current member of it, so a
 -- stranger learns nothing about a code), 'not_host' (a member who is not the host), 'busy'
 -- (not in the lobby: a round, between rounds, or a finished match before its rematch). Clears every
--- ready and nudges; the same settings as stored change nothing (no write, no nudge). p_user is marked seen and the room tidied first, as in a member call.
+-- ready and nudges; the same settings as stored change nothing (no write, no nudge). p_user is marked seen and the room tidied first, as in a member call,
+-- and the call counts in the member's write window (busy past it, nothing written).
 create function public.room_settings(p_user uuid, p_code text, p_settings jsonb) returns text
   language plpgsql volatile security definer set search_path = ''
   as $$
 declare
   e record;
 begin
-  select * into e from public.room_enter_as(p_user, p_code);
+  select * into e from public.room_enter_as(p_user, p_code, true);
   if e.o_error = 'not_member' then return 'not_found'; end if;
   if e.o_error is not null then return e.o_error; end if;
   if e.o_host is distinct from p_user then return public.room_after(e.o_id, e.o_tidied, 'not_host'); end if;

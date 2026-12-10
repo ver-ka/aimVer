@@ -33,7 +33,7 @@ import { CLUSTERS_CAP_MS } from '../../src/sim';
 import { openDb, type Db } from './harness';
 import { loadState } from './load';
 import { emptyState, type FakeState } from '../../src/account/fake/state';
-import { fakeRoomAct, fakeRoomCreate, fakeRoomJoin, fakeRoomRound, fakeRoomsPublic, fakeRoomStart, fakeRoomState, fakeRoomSubmit } from '../../src/account/fake/rooms';
+import { fakeRoomAct, fakeRoomCreate, fakeRoomJoin, fakeRoomRound, fakeRoomSettings, fakeRoomsPublic, fakeRoomStart, fakeRoomState, fakeRoomSubmit } from '../../src/account/fake/rooms';
 import { roomPeeksOf, roomReadOf } from '../../src/account/supabase/map';
 import type { RoomAction, RoomRead, RoomState } from '../../src/rooms/state';
 import type { RoomResultRow } from '../../src/server/store';
@@ -1455,8 +1455,16 @@ describe('rooms', () => {
         expect(await member(id, a)).toMatchObject({ acts_n: ROOM_ACTS_MAX, watching: false, seen_at: seen });
         expect((await member(id, a)).ready_at).not.toBeNull();
         expect(await nudges(id)).toBe(0);
-        // the host has their own count
+        // the host has their own count, and settings count in it
         expect(await call(host, 'room_public($1, $2)', [code, true])).toBe('ok');
+        expect(await member(id, host)).toMatchObject({ acts_n: 1 });
+        expect(await settingsOf(host, code, FT3)).toBe('ok');
+        expect(await member(id, host)).toMatchObject({ acts_n: 2 });
+        await db.sql(`update public.room_members set acts_n = $3 where room_id = $1 and user_id = $2`, [id, host, ROOM_ACTS_MAX]);
+        await db.sql(`truncate realtime.messages`);
+        expect(await settingsOf(host, code, GRID)).toBe('busy');
+        expect((await roomRow(id)).settings).toEqual(JSON.parse(JSON.stringify(FT3)));
+        expect(await nudges(id)).toBe(0);
         // a minute on, the window starts again
         await db.sql(`update public.room_members set acts_at = acts_at - make_interval(secs => $3::double precision / 1000) where room_id = $1 and user_id = $2`, [id, a, ROOM_ACTS_WINDOW_MS + 1]);
         expect(await call(a, 'room_ready($1, $2)', [code, false])).toBe('ok');
@@ -1775,16 +1783,38 @@ describe('rooms', () => {
           fake: (s, n, nu) => fakeRoomAct(s, A, CODE, { kind: 'ready', on: false }, n, nu),
           sql: () => call(A, 'room_ready($1, $2)', [CODE, false]),
         },
-        { at: 6, label: 'ready H', fake: (s, n, nu) => fakeRoomAct(s, H, CODE, { kind: 'ready', on: true }, n, nu), sql: () => call(H, 'room_ready($1, $2)', [CODE, true]) },
+        {
+          at: 6,
+          label: "H's window full: settings busy",
+          prep: (s, n) => Object.assign(s.rooms![0].members.find((m) => m.userId === H)!, { actsAt: n - 1000, actsN: ROOM_ACTS_MAX }),
+          fake: (s, n, nu) => fakeRoomSettings(s, H, CODE, GRID, n, nu),
+          sql: () => svc(`public.room_settings($1, $2, $3::jsonb)`, [H, CODE, JSON.stringify(GRID)]),
+        },
         {
           at: 7,
+          label: 'settings',
+          prep: (s) => Object.assign(s.rooms![0].members.find((m) => m.userId === H)!, { actsAt: null, actsN: 0 }),
+          fake: (s, n, nu) => fakeRoomSettings(s, H, CODE, GRID, n, nu),
+          sql: () => svc(`public.room_settings($1, $2, $3::jsonb)`, [H, CODE, JSON.stringify(GRID)]),
+        },
+        { at: 8, label: 'settings back', fake: (s, n, nu) => fakeRoomSettings(s, H, CODE, FT3, n, nu), sql: () => svc(`public.room_settings($1, $2, $3::jsonb)`, [H, CODE, JSON.stringify(FT3)]) },
+        {
+          at: 9,
+          label: 'ready A (window cleared)',
+          prep: (s) => Object.assign(s.rooms![0].members.find((m) => m.userId === A)!, { actsAt: null, actsN: 0 }),
+          fake: (s, n, nu) => fakeRoomAct(s, A, CODE, { kind: 'ready', on: true }, n, nu),
+          sql: () => call(A, 'room_ready($1, $2)', [CODE, true]),
+        },
+        { at: 10, label: 'ready H', fake: (s, n, nu) => fakeRoomAct(s, H, CODE, { kind: 'ready', on: true }, n, nu), sql: () => call(H, 'room_ready($1, $2)', [CODE, true]) },
+        {
+          at: 11,
           label: 'start past the limit',
           prep: (s, n) => s.roomLimits!.push(...Array.from({ length: ROOM_STARTS_HOUR_MAX }, () => ({ userId: H, kind: 'start' as const, at: n - 60_000 }))),
           fake: (s, n, nu) => startView(fakeRoomStart(s, H, CODE, SEED_1, false, n, nu)),
           sql: async () => startView(await svc(`public.room_start($1, $2, $3, $4)`, [H, CODE, SEED_1, false])),
         },
         {
-          at: 8,
+          at: 12,
           label: 'start',
           prep: (s) => void (s.roomLimits = s.roomLimits!.filter((l) => l.kind !== 'start')),
           fake: (s, n, nu) => startView(fakeRoomStart(s, H, CODE, SEED_1, false, n, nu)),

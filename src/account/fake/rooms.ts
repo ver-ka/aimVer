@@ -298,8 +298,9 @@ export function fakeRoomSettings(
   now: number,
   nudge: Nudge,
 ): 'ok' | 'not_found' | 'not_host' | 'busy' | 'banned' {
-  const e = enterAs(s, userId, code, now);
-  if ('error' in e) return e.error === 'not_member' ? 'not_found' : (e.error as 'not_found' | 'banned');
+  // a member write: counted in the write window, as room_settings
+  const e = enterAs(s, userId, code, now, true);
+  if ('error' in e) return e.error === 'not_member' ? 'not_found' : (e.error as 'not_found' | 'banned' | 'busy');
   if (e.host !== userId) return after(e.room, e.tidied, 'not_host', now, nudge);
   if (fakeRoomPhase(e.room) !== 'lobby') return after(e.room, e.tidied, 'busy', now, nudge);
   if (sameJson(e.room.settings, settings)) return after(e.room, e.tidied, 'ok', now, nudge);

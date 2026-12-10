@@ -1222,6 +1222,15 @@ describe('rounds', () => {
       expect(member(id, a).readyAt).not.toBeNull();
       expect(nudges(id)).toBe(0);
       expect(act(host, code, { kind: 'public', on: true })).toBe('ok');
+      // settings count in the host's window
+      expect(member(id, host)).toMatchObject({ actsN: 1 });
+      expect(settingsOf(host, code, FT3)).toBe('ok');
+      expect(member(id, host)).toMatchObject({ actsN: 2 });
+      member(id, host).actsN = ROOM_ACTS_MAX;
+      nudged = [];
+      expect(settingsOf(host, code, GRID)).toBe('busy');
+      expect(roomRow(id)!.settings).toEqual(FT3);
+      expect(nudges(id)).toBe(0);
       member(id, a).actsAt! -= ROOM_ACTS_WINDOW_MS + 1;
       expect(act(a, code, { kind: 'ready', on: false })).toBe('ok');
       expect(member(id, a)).toMatchObject({ actsN: 1, readyAt: null });
