@@ -182,6 +182,48 @@
   --orange: #9a5524;
 }
 
+/* Pink noir: deep plum, with the pink #fa9ebc as its accent and cream #f8f3ea as its brightest text. */
+[data-theme='pink noir'] {
+  color-scheme: dark;
+  --bg: #2a1d25;
+  --bg2: #22171e;
+  --bg3: #33232d;
+  --line: #4e3644;
+  --edge: #9a7183;
+  --fg: #ffdbd1;
+  --dim: #c7a5b3;
+  --hi: #f8f3ea;
+  --silver: #d6d3dc;
+  --red: #f48a74;
+  --green: #a9d08a;
+  --yellow: #f2c97f;
+  --blue: #fa9ebc;
+  --purple: #d4a1f0;
+  --cyan: #73cfcb;
+  --orange: #f7a66c;
+}
+
+/* Pink berry: cream with lighter blush cards and a raspberry accent. */
+[data-theme='pink berry'] {
+  color-scheme: light;
+  --bg: #f8f3ea;
+  --bg2: #fbe4e2;
+  --bg3: #fffaf5;
+  --line: #f2b9c8;
+  --edge: #a8607b;
+  --fg: #5a3443;
+  --dim: #74485a;
+  --hi: #2c111d;
+  --silver: #5f5a66;
+  --red: #a8342c;
+  --green: #3d6a27;
+  --yellow: #77590c;
+  --blue: #b0305f;
+  --purple: #87398f;
+  --cyan: #1d6569;
+  --orange: #924914;
+}
+
 /*
  * Ink over the arena. The play stage wears the page's palette like any page, but what is drawn over the
  * arena (the HUD, the start cue, the start overlay, the finder's pause screens, the keys line, the raw

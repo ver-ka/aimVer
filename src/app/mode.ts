@@ -12,9 +12,9 @@ export const MODES: readonly Mode[] = ['system', 'dark', 'light'];
 export const MODE_KEY = 'aimver.mode';
 
 /** The dark themes, the default first. */
-export const DARK_THEMES = ['ice', 'ember', 'moss', 'dusk', 'graphite'] as const;
+export const DARK_THEMES = ['ice', 'ember', 'moss', 'dusk', 'graphite', 'pink noir'] as const;
 /** The light themes, the default first. */
-export const LIGHT_THEMES = ['frost', 'paper', 'mint'] as const;
+export const LIGHT_THEMES = ['frost', 'paper', 'mint', 'pink berry'] as const;
 export type DarkTheme = (typeof DARK_THEMES)[number];
 export type LightTheme = (typeof LIGHT_THEMES)[number];
 export type Theme = DarkTheme | LightTheme;
