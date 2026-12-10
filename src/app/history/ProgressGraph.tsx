@@ -1,6 +1,6 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useBoxSize } from '../components/useBoxSize';
 import { curvePath, linear, type Pt } from '../play/result/geometry';
 import { Legend, type LegendItem } from '../components/Legend';
 import { utcDay } from '../../account/periods';
@@ -20,20 +20,7 @@ const INSET = 6;
  */
 export function ProgressGraph(props: { values: readonly number[]; times?: readonly number[]; label: string; minSpan?: number; trend?: boolean }) {
   const trend = props.trend ?? true;
-  const box = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
-
-  useLayoutEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    const ro = new ResizeObserver(() => {
-      const w = Math.round(el.clientWidth);
-      const h = Math.round(el.clientHeight);
-      setSize((s) => (s && s.w === w && s.h === h ? s : { w, h }));
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
+  const [box, size] = useBoxSize();
 
   const pts = graphPoints(props.values);
   return (

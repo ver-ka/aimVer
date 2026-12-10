@@ -2,7 +2,7 @@ import { FINDER_RULES, type BlockConfig } from '../finder/block';
 import type { FinderEstimate } from '../finder/estimate';
 import type { FinderBlockRecord } from '../finder/record';
 import type { BlockLog } from '../finder/trials';
-import { OPEN_ATTEMPTS, OPEN_TIMEOUT_MS, done, wrap } from './db';
+import { done, withDatabase, wrap, type DbSpec } from './db';
 
 /**
  * The sens finder keeps its own database, apart from `aimver`: the drills' database keeps its version,
@@ -57,80 +57,19 @@ interface StoredBlockLog {
 const oldestFirst = (a: FinderSession, b: FinderSession): number =>
   a.at < b.at ? -1 : a.at > b.at ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 
-function open(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(FINDER_DB, FINDER_DB_VERSION);
-    let abandoned = false;
-    req.onupgradeneeded = () => {
-      const db = req.result;
-      for (const name of [SESSIONS, BLOCK_LOGS]) {
-        if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: 'id' });
-      }
-    };
-    req.onsuccess = () => {
-      const db = req.result;
-      if (abandoned) {
-        db.close();
-        return;
-      }
-      db.onversionchange = () => db.close();
-      resolve(db);
-    };
-    req.onerror = () => reject(req.error);
-    req.onblocked = () => {
-      abandoned = true;
-      reject(new Error('blocked'));
-    };
-  });
-}
-
-class OpenTimedOut extends Error {}
-
-function openWithTimeout(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    const timer = setTimeout(() => {
-      settled = true;
-      reject(new OpenTimedOut('open timed out'));
-    }, OPEN_TIMEOUT_MS);
-    open().then(
-      (db) => {
-        clearTimeout(timer);
-        if (settled) db.close();
-        else {
-          settled = true;
-          resolve(db);
-        }
-      },
-      (e: unknown) => {
-        clearTimeout(timer);
-        if (!settled) {
-          settled = true;
-          reject(e);
-        }
-      },
-    );
-  });
-}
-
-/** As `withDb` in db.ts, on the finder's database: any failure resolves to the fallback. */
-async function withFinderDb<T>(fallback: T, fn: (db: IDBDatabase) => Promise<T>): Promise<T> {
-  let db: IDBDatabase | undefined;
-  try {
-    for (let attempt = 1; ; attempt++) {
-      try {
-        db = await openWithTimeout();
-        break;
-      } catch (e) {
-        if (!(e instanceof OpenTimedOut) || attempt >= OPEN_ATTEMPTS) throw e;
-      }
+const FINDER: DbSpec = {
+  name: FINDER_DB,
+  version: FINDER_DB_VERSION,
+  upgrade(db) {
+    for (const name of [SESSIONS, BLOCK_LOGS]) {
+      if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: 'id' });
     }
-    return await fn(db);
-  } catch {
-    return fallback;
-  } finally {
-    db?.close();
-  }
+  },
+};
+
+/** `withDatabase` on the finder's database: any failure resolves to the fallback. */
+function withFinderDb<T>(fallback: T, fn: (db: IDBDatabase) => Promise<T>): Promise<T> {
+  return withDatabase(FINDER, fallback, fn);
 }
 
 function inTx(stores: string[], fn: (tx: IDBTransaction) => Promise<void> | void): Promise<boolean> {

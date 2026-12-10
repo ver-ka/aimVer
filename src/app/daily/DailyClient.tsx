@@ -5,7 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from 'react';
 import type { DailyDay, DailyMe, Res } from '../../account/backend';
 import type { Board } from '../../account/boards';
-import { loadBackend } from '../../account/client';
+import { publicRead } from '../../account/reads';
 import { dailyDate, dailyFor, epochOf, type DailyDef, type DailyToday } from '../../daily/def';
 import { currentStreak } from '../../daily/streak';
 import { TWIST_NAME } from '../../daily/twists';
@@ -34,19 +34,7 @@ type TodayRead = { kind: 'reading' } | { kind: 'failed'; error: 'offline' | 'fai
 /** The own row's answer, with the key of what it read: an answer for another day is not shown as this one's. */
 type MeRead = { key: string; res: Res<DailyMe> } | null;
 
-const FAILED = { ok: false, error: 'failed' } as const;
-const OFFLINE = { ok: false, error: 'offline' } as const;
 const WEEKDAYS = ['m', 't', 'w', 't', 'f', 's', 's'];
-
-/** A public read that never rejects: no backend is `offline`, a thrown call `failed`. */
-async function read<T>(call: (b: NonNullable<Awaited<ReturnType<typeof loadBackend>>>) => Promise<Res<T>>): Promise<Res<T>> {
-  try {
-    const b = await loadBackend();
-    return b === null ? OFFLINE : await call(b);
-  } catch {
-    return FAILED;
-  }
-}
 
 export function DailyClient(): ReactElement {
   const q = useSearchParams();
@@ -54,7 +42,7 @@ export function DailyClient(): ReactElement {
   const [tries, setTries] = useState(0);
   useEffect(() => {
     let alive = true;
-    void read((b) => b.daily()).then((res) => {
+    void publicRead((b) => b.daily()).then((res) => {
       if (!alive) return;
       // A failed re-read (past midnight, below) keeps the day already shown.
       if (!res.ok) setToday((prev) => (prev.kind === 'ready' ? prev : { kind: 'failed', error: res.error === 'offline' ? 'offline' : 'failed' }));
@@ -132,7 +120,7 @@ function Daily({ today, epoch, def, page }: { today: DailyToday; epoch: string; 
 
   useEffect(() => {
     let alive = true;
-    void track(read((b) => b.dailyBoard(day, page))).then((res) => {
+    void track(publicRead((b) => b.dailyBoard(day, page))).then((res) => {
       if (!alive) return;
       if (res.ok) stamp();
       // A failed re-read keeps the rows already shown.
@@ -146,7 +134,7 @@ function Daily({ today, epoch, def, page }: { today: DailyToday; epoch: string; 
   useEffect(() => {
     if (meKey === null || ownId === null) return;
     let alive = true;
-    void track(read((b) => b.dailyMe(day, ownId))).then((res) => {
+    void track(publicRead((b) => b.dailyMe(day, ownId))).then((res) => {
       if (alive) setMe((prev) => (!res.ok && prev?.key === meKey && prev.res.ok ? prev : { key: meKey, res }));
     });
     return () => {
@@ -269,7 +257,7 @@ function Calendar({ epoch, today, shown, ownId }: { epoch: string; today: DailyT
   useEffect(() => {
     if (daysKey === null || ownId === null || span === null) return;
     let alive = true;
-    void read((b) => b.dailyDays(span.from, span.to, ownId)).then((res) => {
+    void publicRead((b) => b.dailyDays(span.from, span.to, ownId)).then((res) => {
       if (alive) setDays({ key: daysKey, res });
     });
     return () => {

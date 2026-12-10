@@ -5,7 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import type { Res } from '../../account/backend';
 import { BOARD_LENGTHS, BOARDS, parseBoard, type Board } from '../../account/boards';
-import { loadBackend } from '../../account/client';
+import { publicRead } from '../../account/reads';
 import { PERIODS, parsePeriod, periodStart, type Period } from '../../account/periods';
 import { CLUSTERS_CAP_MS, type DrillId } from '../../sim';
 import { DEFAULT_SETTINGS } from '../../store/settings';
@@ -29,19 +29,7 @@ import { AUTO_RETRY_MS, useBoardRefresh } from './useBoardRefresh';
 type OwnRead = { key: string; res: Res<Own | null> } | null;
 
 const DRILLS: readonly DrillId[] = [...new Set(BOARDS.map((b) => b.drill))];
-const FAILED = { ok: false, error: 'failed' } as const;
-const OFFLINE = { ok: false, error: 'offline' } as const;
 export { AUTO_RETRY_MS, REFRESH_MS, STALE_MS } from './useBoardRefresh';
-
-/** A public read that never rejects: no backend is `offline`, a thrown call `failed`. */
-async function read<T>(call: (b: NonNullable<Awaited<ReturnType<typeof loadBackend>>>) => Promise<Res<T>>): Promise<Res<T>> {
-  try {
-    const b = await loadBackend();
-    return b === null ? OFFLINE : await call(b);
-  } catch {
-    return FAILED;
-  }
-}
 
 /** The board a drill tab opens: the current length when it has one, else the stored one. */
 function drillBoard(drill: DrillId, current: Board, storedMs: number): Board {
@@ -96,7 +84,7 @@ function Boards({ board, period, page, storedMs }: { board: Board; period: Perio
     let alive = true;
     const since = periodStart(period, new Date());
     const of: Board = { drill, durationMs };
-    void track(read((b) => b.board(of, since, page))).then((res) => {
+    void track(publicRead((b) => b.board(of, since, page))).then((res) => {
       if (!alive) return;
       if (res.ok) stamp();
       // A failed re-read keeps the rows already shown.
@@ -111,7 +99,7 @@ function Boards({ board, period, page, storedMs }: { board: Board; period: Perio
     if (ownKey === null || ownId === null) return;
     let alive = true;
     const since = periodStart(period, new Date());
-    void track(read((b) => b.boardRank({ drill, durationMs }, since, ownId))).then((res) => {
+    void track(publicRead((b) => b.boardRank({ drill, durationMs }, since, ownId))).then((res) => {
       if (alive) setOwn((prev) => (!res.ok && prev?.key === ownKey && prev.res.ok ? prev : { key: ownKey, res }));
     });
     return () => {

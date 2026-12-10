@@ -226,15 +226,18 @@ export async function encodeDrawn(file: Blob, plan: (width: number, height: numb
   try {
     const { sx, sy, sw, sh, width, height } = plan(bitmap.width, bitmap.height);
     const encode = async (as: string, fill = false): Promise<Blob | null> => {
-      if (typeof OffscreenCanvas === 'function') {
-        const canvas = new OffscreenCanvas(width, height);
-        const ctx = canvas.getContext('2d');
-        if (ctx === null) return null;
+      const paint = (ctx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D) => {
         if (fill) {
           ctx.fillStyle = JPEG_BACKGROUND;
           ctx.fillRect(0, 0, width, height);
         }
         ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, width, height);
+      };
+      if (typeof OffscreenCanvas === 'function') {
+        const canvas = new OffscreenCanvas(width, height);
+        const ctx = canvas.getContext('2d');
+        if (ctx === null) return null;
+        paint(ctx);
         return canvas.convertToBlob({ type: as, quality });
       }
       const canvas = document.createElement('canvas');
@@ -242,11 +245,7 @@ export async function encodeDrawn(file: Blob, plan: (width: number, height: numb
       canvas.height = height;
       const ctx = canvas.getContext('2d');
       if (ctx === null) return null;
-      if (fill) {
-        ctx.fillStyle = JPEG_BACKGROUND;
-        ctx.fillRect(0, 0, width, height);
-      }
-      ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, width, height);
+      paint(ctx);
       return new Promise((resolve) => canvas.toBlob(resolve, as, quality));
     };
     if (type === 'image/jpeg') {
