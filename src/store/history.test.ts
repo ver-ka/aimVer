@@ -5,6 +5,7 @@ import { FIRST_CLUSTERS_KEYS } from '../preset';
 import { CLUSTERS_CAP_MS, DEFAULT_PARAMS, RULES_VERSION, type RunLog } from '../sim';
 import { OPEN_ATTEMPTS } from './db';
 import { setStatus } from '../sync/db';
+import { runsToSend } from '../sync/merge';
 import { FINDER_DB, deleteFinderSessions, listFinderSessions, putFinderSessions, saveBlockLog, type FinderSession } from './finder';
 import { MAX_LOGS, OPEN_TIMEOUT_MS, VERIFIED_WAIT_MS, bestKey, bestOf, bestScore, bestsOf, dailyBestOf, isFunboxRun, isPlainRun, getLog, getRun, isCurrentRun, listRuns, putSummaries, saveRun, scoredAsClusters, type RunSummary } from './history';
 import { putPlaylists, type PlaylistResult } from './playlists';
@@ -92,6 +93,22 @@ describe('history', () => {
     await saveRun(legacy as RunSummary, log(1));
     expect(await bestScore('gridshot', 30000)).toBe(100);
     expect((await listRuns()).map((r) => r.seed)).toEqual([4, 3, 2, 1]);
+  });
+
+  it('a saved room run stays in history and out of every best, the daily and the upload (its label is room alone)', async () => {
+    const plainId = '0b6c1f3e-2a4d-4e5f-8a9b-1c2d3e4f5a6b';
+    await saveRun(summary(1, { id: plainId, score: 100 }), log(1));
+    const room = summary(2, { id: '7d1e2f3a-4b5c-4d6e-9f8a-2b3c4d5e6f7a', score: 9000, room: { id: '3f2b8c1e-4d5a-4b6c-8d7e-9f0a1b2c3d4e', round: 2 } });
+    expect(await saveRun(room, log(4))).toBe(true);
+    const runs = await listRuns();
+    expect(runs.map((r) => r.room ?? null)).toEqual([{ id: '3f2b8c1e-4d5a-4b6c-8d7e-9f0a1b2c3d4e', round: 2 }, null]);
+    expect(runs[0].twist).toBeUndefined();
+    expect(runs[0].daily).toBeUndefined();
+    expect(await bestScore('gridshot', 30000)).toBe(100);
+    expect(bestsOf(runs).get(bestKey('gridshot', 30000))).toBe(100);
+    expect(dailyBestOf(runs, 2)).toBeNull();
+    // the sync engine sends what runsToSend picks from history: never a room run
+    expect(runsToSend(runs).map((r) => r.id)).toEqual([plainId]);
   });
 
   it('bestScore is null when only runs under other rules exist', async () => {

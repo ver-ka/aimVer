@@ -1,17 +1,21 @@
 'use client';
 
-import { useState, type ReactElement } from 'react';
+import dynamic from 'next/dynamic';
+import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import type { RoomJoinError } from '../../account/backend';
 import { ROOM_MAX } from '../../rooms/constants';
 import { roomSettingsText } from '../../rooms/label';
-import type { RoomPeek, RoomState } from '../../rooms/state';
+import { LiveThrottle, liveIntervalMs } from '../../rooms/live';
+import type { RoomPeek, RoomRoundView, RoomState } from '../../rooms/state';
 import { Button, ButtonLink } from '../components/Button';
 import { DASH } from '../components/dash';
 import { useAccount } from '../components/useAccount';
 import { Lobby } from './Lobby';
-import { memberRows } from './logic';
-import { Members } from './Members';
-import { useMute } from './Reactions';
+import { LiveStandings } from './LiveStandings';
+import { liveRows } from './logic';
+import { Reactions, useMute } from './Reactions';
+import type { ArenaEnd } from './RoomArena';
+import { RoundResults } from './RoundResults';
 import { RoomLost } from './RoomLost';
 import { useRoom, type RoomHook } from './useRoom';
 
@@ -24,7 +28,7 @@ import { useRoom, type RoomHook } from './useRoom';
 // - No room, or a banned player (as their profile is not found): the not-found block.
 // - Outside (signed in, not joined; read once, as each read is a peek): the facts and `join`, or
 //   `kicked`, or a refused join's `full`, `locked` or `busy`.
-// - In: the lobby; the other phases are Task 14's (the settings and members until then).
+// - In: the lobby; a round (the arena, or the live standings to watch); between rounds and over, the results.
 
 export default function RoomClient({ code }: { code: string }): ReactElement {
   const account = useAccount();
@@ -32,6 +36,11 @@ export default function RoomClient({ code }: { code: string }): ReactElement {
   const [refused, setRefused] = useState<RoomJoinError | 'offline' | 'failed' | null>(null);
   const [joining, setJoining] = useState(false);
   const [muted, setMuted] = useMute();
+  // A member's page loads the arena's code ahead of the first round: the countdown is only ROUND_LEAD_MS long.
+  const inRoom = typeof room.read === 'object' && room.read.kind === 'in';
+  useEffect(() => {
+    if (inRoom) void import('./RoomArena').catch(() => undefined);
+  }, [inRoom]);
 
   if (account.state === 'loading') return <Dim />;
   if (account.state === 'out' || account.state === 'claim' || account.state === 'off') return <SignIn />;
@@ -67,26 +76,103 @@ export default function RoomClient({ code }: { code: string }): ReactElement {
       />
     );
   }
-  return <RoomRound state={state} room={room} me={room.me} muted={muted} />;
+  return <RoomRound state={state} room={room} me={room.me} muted={muted} setMuted={setMuted} />;
+}
+
+/** The round's arena, with three.js: loaded only once a round needs it, so the room page itself stays free of it. */
+const RoomArena = dynamic(() => import('./RoomArena'), { ssr: false });
+
+interface RoundProps {
+  state: RoomState;
+  room: RoomHook;
+  me: string;
+  muted: boolean;
+  setMuted(on: boolean): void;
+}
+
+/** A round, between rounds and over: the arena or the live standings while a round runs; the results after. */
+function RoomRound(p: RoundProps): ReactElement {
+  const { state, room, me } = p;
+  if (state.phase === 'round' && state.round !== null) return <RoundLive key={state.round.round} {...p} round={state.round} />;
+  return (
+    <RoundResults
+      state={state}
+      me={me}
+      online={room.online}
+      busUp={room.busUp}
+      clock={room.clock}
+      reactions={room.reactions}
+      muted={p.muted}
+      setMuted={p.setMuted}
+      act={room.act}
+      refresh={room.refresh}
+      sendReact={room.sendReact}
+    />
+  );
 }
 
 /**
- * A round, between rounds and over: Task 14 replaces this with the arena, the live standings and the
- * results. Until then, the settings and the members.
+ * One open round (remounted per round). A roster player whose round has its seed, and whose tab has
+ * neither forfeited it at load (the reload rule: `forfeited`) nor ended its run, plays it in the
+ * arena with the live standings beside it; everyone else sees the standings full width, tagged
+ * `watching`, or with this tab's `void` or `dnf`. The run's live score is kept here, off React state
+ * (the frame loop writes it), sent through a LiveThrottle and read by the standings on their own timer.
  */
-function RoomRound({ state, room, me, muted }: { state: RoomState; room: RoomHook; me: string; muted: boolean }): ReactElement {
-  const rows = memberRows(state, me, room.online, state.now, room.busUp);
+function RoundLive({ state, room, me, muted, setMuted, round }: RoundProps & { round: RoomRoundView }): ReactElement {
+  const [ended, setEnded] = useState<ArenaEnd | null>(null);
+  const myScore = useRef<number | null>(null);
+  const [throttle] = useState(() => new LiveThrottle(liveIntervalMs(round.roster.length)));
+  const { sendLive, roundDone, refresh } = room;
+  const onRoster = round.roster.includes(me);
+  const playing = onRoster && round.seed !== null && room.forfeited !== round.round && ended === null;
+
+  const onLive = useCallback(
+    (score: number) => {
+      myScore.current = score;
+      if (throttle.offer(score, performance.now())) sendLive(score);
+    },
+    [throttle, sendLive],
+  );
+  const onEnd = useCallback(
+    (status: ArenaEnd) => {
+      // the run's last live score goes once at its end (the frame loop gave it just before)
+      if (status === 'submitted' && myScore.current !== null && throttle.last(myScore.current)) sendLive(myScore.current);
+      setEnded(status);
+    },
+    [throttle, sendLive],
+  );
+
+  const { members } = state;
+  const { live, online } = room;
+  const read = useCallback(() => liveRows(round, members, live, me, myScore.current, online), [round, members, live, me, online]);
+  const drill = round.config.drill;
+
+  if (playing) {
+    return (
+      <>
+        <RoomArena code={state.code} roomId={state.id} round={round} me={me} clock={room.clock} onLive={onLive} onEnd={onEnd} roundDone={roundDone} refresh={refresh} />
+        <LiveStandings read={read} liveOff={room.liveOff} drill={drill} side />
+      </>
+    );
+  }
+  const tag = !onRoster || room.forfeited === round.round ? 'watching' : ended === 'dnf' || ended === 'void' ? ended : null;
   return (
-    <main className="page rm" data-testid="room-round">
+    <main className="page rm" data-testid="room-watch">
       <header className="rm-head">
         <h1 className="rm-code" data-testid="room-code">
           {state.code}
         </h1>
+        <p className="rm-settings" data-testid="room-settings">
+          {roomSettingsText(state.settings)}
+        </p>
+        {tag !== null && (
+          <span className="rm-tag rm-flags" data-testid="watch-tag">
+            {tag}
+          </span>
+        )}
       </header>
-      <p className="rm-settings" data-testid="room-settings">
-        {roomSettingsText(state.settings)}
-      </p>
-      <Members rows={rows} reactions={room.reactions} muted={muted} controls={false} onKick={() => undefined} onHost={() => undefined} />
+      <LiveStandings read={read} liveOff={room.liveOff} drill={drill} />
+      <Reactions onReact={room.sendReact} muted={muted} setMuted={setMuted} keys />
     </main>
   );
 }

@@ -29,7 +29,7 @@ import {
   readySeasons,
   readySignIn,
 } from './clarity-play';
-import { readyRoomLobby, readyRoomPeek, readyRooms } from './rooms';
+import { readyRoomCountdown, readyRoomLive, readyRoomLobby, readyRoomPeek, readyRoomResults, readyRooms } from './rooms';
 import { BUILTIN_PRESETS } from '../src/preset';
 import { openHistory, playlistWithLogs, seedHistory, summary } from './history-seed';
 import { SHEET_THEMES, withStart, withTheme, withoutDevIndicator } from './helpers';
@@ -266,6 +266,10 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
   { name: 'rooms', path: '/', ready: readyRooms, selector: 'html' },
   { name: 'room-lobby', path: '/', ready: readyRoomLobby, selector: 'html' },
   { name: 'room-peek', path: '/', ready: readyRoomPeek, selector: 'html' },
+  // a round: the countdown before the click, the live standings mid-run, and the results between rounds of a first to 3
+  { name: 'room-countdown', path: '/', ready: readyRoomCountdown, selector: 'html' },
+  { name: 'room-live', path: '/', ready: readyRoomLive, selector: 'html' },
+  { name: 'room-results', path: '/', ready: readyRoomResults, selector: 'html' },
 ];
 
 // One test per theme and screen, each from a fresh page.

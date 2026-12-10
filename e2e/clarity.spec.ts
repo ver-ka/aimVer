@@ -26,7 +26,7 @@ import {
   readySignIn,
   readyTooltip,
 } from './clarity-play';
-import { readyRoomLobby, readyRoomPeek, readyRooms } from './rooms';
+import { readyRoomCountdown, readyRoomLive, readyRoomLobby, readyRoomPeek, readyRoomResults, readyRooms } from './rooms';
 import { THEMES, contrast, iconContrasts, textContrasts, withStart, withTheme, withoutDevIndicator } from './helpers';
 
 // The contrast sweep: every screen of the clarity pass under every theme. Text must read at 4.5 or
@@ -230,6 +230,10 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
   { name: 'rooms', path: '/', ready: readyRooms, selector: 'main.page' },
   { name: 'room-lobby', path: '/', ready: readyRoomLobby, selector: 'main.page' },
   { name: 'room-peek', path: '/', ready: readyRoomPeek, selector: 'main.page' },
+  // a round: the countdown before the click (the lock-in veil and the standings), the live standings mid-run, and the results between rounds of a first to 3
+  { name: 'room-countdown', path: '/', ready: readyRoomCountdown, selector: '[data-testid=room-lock], [data-testid=live]' },
+  { name: 'room-live', path: '/', ready: readyRoomLive, selector: '[data-testid=live]' },
+  { name: 'room-results', path: '/', ready: readyRoomResults, selector: 'main.page' },
 ];
 
 // One test per theme and screen, each from a fresh page: a failure names its screen, and the list can grow.

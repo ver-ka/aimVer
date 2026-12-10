@@ -1,8 +1,10 @@
 import { expect, type BrowserContext, type Page } from '@playwright/test';
 import { FAKE_TAB_SESSION_KEY } from '../src/account/client';
 import type { Backend } from '../src/account/backend';
-import { PROVIDER_USERS, emptyState, type FakeRoom, type FakeRoomMember, type FakeState, type StoredProfile } from '../src/account/fake/state';
-import { DEFAULT_ROOM_SETTINGS, resolveRoomSettings, type RoomSettingsInput, type StoredRoomSettings } from '../src/rooms/settings';
+import { PROVIDER_USERS, emptyState, type FakeRoom, type FakeRoomMember, type FakeRound, type FakeState, type StoredProfile } from '../src/account/fake/state';
+import { DEFAULT_ROOM_SETTINGS, resolveRoomSettings, roundRunConfig, type RoomSettingsInput, type StoredRoomSettings } from '../src/rooms/settings';
+import { Run } from '../src/sim';
+import { K, clickScript } from './scripts';
 import { useFake as fakeBackend } from './account';
 
 // Rooms over the fake: each page is one player (its tab session, FAKE_TAB_SESSION_KEY), and the pages
@@ -223,4 +225,179 @@ export async function holds(page: Page, check: () => Promise<void>, ms = 1000): 
     await page.waitForTimeout(100);
   }
   await check();
+}
+
+/**
+ * The room's page in test mode (`?e2e=1`): the arena takes the fake input and exposes
+ * `window.__aimverRoom`, as the play pages do.
+ */
+export const ROOM_E2E = (code: string) => `/room/${code}?e2e=1`;
+
+// A round over the fake. Runs are scripted (e2e/scripts.ts) on the round's own config and seed, sent
+// stamped from the page's go instant (`window.__aimverRoom.goLocal`), so a whole run is played at once;
+// the fake's clock is then moved on by the round's length before held submissions go, so the server
+// judges each run as played in time.
+
+/** Patches the fake's state under its lock. */
+export async function steer(p: Page, patch: Partial<FakeState>): Promise<void> {
+  await p.evaluate(
+    (patch) =>
+      navigator.locks.request('aimver-fake-state', () => {
+        const f = (window as unknown as { __aimverFake: { set(x: unknown): void } }).__aimverFake;
+        f.set(patch);
+      }),
+    patch as Record<string, unknown>,
+  );
+}
+
+/** The latest round of the open room `code`, as the fake holds it. */
+export async function roundOf(p: Page, code: string): Promise<FakeRound> {
+  const read = () => p.evaluate((c) => {
+    const s = (window as unknown as { __aimverFake: { get(): FakeState } }).__aimverFake.get();
+    const room = (s.rooms ?? []).find((x) => x.code === c && x.closedAt === null);
+    return room ? room.rounds.reduce<FakeRound | null>((a, x) => (a === null || x.round > a.round ? x : a), null) : null;
+  }, code);
+  await expect.poll(read).not.toBeNull();
+  return (await read())!;
+}
+
+/** The lobby's `ready` on both pages, then the host's (`a`) `start`; both show the round's stage. */
+export async function startRound(a: Page, b: Page, wait = 5000): Promise<void> {
+  for (const p of [a, b]) {
+    const ready = p.getByTestId('lobby').getByRole('button', { name: 'ready', exact: true });
+    await ready.click();
+    await expect(ready).toHaveAttribute('aria-pressed', 'true', { timeout: wait });
+  }
+  const start = a.getByRole('button', { name: 'start', exact: true });
+  await expect(start).toBeEnabled({ timeout: wait });
+  await start.click();
+  for (const p of [a, b]) await expect(p.getByTestId('room-arena').or(p.getByTestId('room-watch'))).toBeAttached({ timeout: 15_000 + wait });
+}
+
+/** `next round` on the host's results; waits for the stage. */
+export async function nextRound(a: Page): Promise<void> {
+  await a.getByRole('button', { name: 'next round', exact: true }).click();
+  await expect(a.getByTestId('room-arena')).toBeAttached();
+}
+
+/** A click on `click to lock in`: the session opens on the round's go instant. */
+export async function lockIn(p: Page): Promise<void> {
+  await p.getByTestId('room-lock').click();
+  await p.waitForFunction(() => window.__aimverRoom?.targets !== undefined);
+}
+
+/**
+ * The round's scripted run (`salt` varies it per player), sent once the page's clock is past go:
+ * stamped from go, then a move past the end. With `until` (ms of run time) only the events before it
+ * go, and the run is left going unless `finish`. Answers the run's score.
+ */
+export async function playRound(p: Page, round: FakeRound, salt = 0, until: number | null = null, finish = until === null): Promise<number> {
+  const cfg = roundRunConfig(round.config, round.seed, K);
+  const script = clickScript(cfg, salt);
+  const evs = until === null ? script.evs : script.evs.filter(([t]) => t < until);
+  // a cut run's score: its events replayed on the same config
+  const score = until === null ? script.score : (() => {
+    const run = new Run(cfg);
+    for (const [t, kind, dx, dy] of evs) {
+      if (kind === 0) run.move(t, dx, dy);
+      else run.down(t);
+    }
+    run.advance(cfg.durationMs);
+    return run.result().score;
+  })();
+  await p.evaluate(
+    async ({ evs, ms, finish }) => {
+      const go = window.__aimverRoom!.goLocal;
+      while (performance.now() < go + 20) await new Promise((r) => setTimeout(r, 10));
+      const input = window.__aimverInput!;
+      input.emitMove(performance.now(), 0, 0); // the first sample after a lock is dropped
+      for (const [t, kind, dx, dy] of evs) {
+        if (kind === 0) input.emitMove(go + t, dx, dy);
+        else input.emitDown(go + t);
+      }
+      if (finish) input.emitMove(go + ms + 5, 0, 0);
+    },
+    { evs, ms: cfg.durationMs, finish },
+  );
+  return score;
+}
+
+/** Holds (or lets go) every room submission of the fake. */
+export const holdSubmits = (p: Page, on: boolean): Promise<void> => steer(p, { roomSubmitsHeld: on });
+
+/** Moves the fake's clock on by the round's length, then lets the held submissions go: each is judged as played in time. */
+export async function release(p: Page, round: FakeRound): Promise<void> {
+  await advance(p, round.config.durationMs);
+  await holdSubmits(p, false);
+}
+
+/** Two players' lobby on `code` (alice host), both ready, with these settings; the pages are loaded and show the lobby. */
+export async function readyPair(context: BrowserContext, code: string, settings: RoomSettingsInput = DEFAULT_ROOM_SETTINGS, n = 2): Promise<{ a: Page; b: Page; s: FakeState }> {
+  const s = roomsState(n);
+  s.rooms = [seededRoom(code, [ALICE.id, BOB.id], { settings: stored(settings) })];
+  const { a, b } = await twoPlayers(context, s);
+  await a.goto(ROOM_E2E(code));
+  await b.goto(ROOM_E2E(code));
+  for (const p of [a, b]) await expect(p.getByTestId('lobby')).toBeVisible();
+  return { a, b, s };
+}
+
+/** The countdown as alice sees it before her click: `click to lock in` over the arena, the live standings beside it. */
+export async function readyRoomCountdown(page: Page): Promise<void> {
+  const s = roomsState(2);
+  s.rooms = [seededRoom('K7QX', [ALICE.id, BOB.id], { settings: stored({ drill: 'gridshot', durationMs: 60000, twist: null, match: 'ft3' }) })];
+  await fakeBackend(page, s);
+  await asPlayer(page, ALICE.id);
+  const bob = await playerPage(page.context(), BOB.id, s);
+  await page.goto(ROOM_E2E('K7QX'));
+  await bob.goto(ROOM_E2E('K7QX'));
+  await startRound(page, bob);
+  await expect(page.getByTestId('room-lock')).toBeVisible();
+  await expect(page.getByTestId('live-row')).toHaveCount(2);
+  await page.bringToFront();
+}
+
+/** Alice mid-run in a 60 s round, bob too, both a few seconds in: the live standings with both scores and alice's gap. */
+export async function readyRoomLive(page: Page): Promise<void> {
+  const s = roomsState(2);
+  s.rooms = [seededRoom('K7QX', [ALICE.id, BOB.id], { settings: stored({ drill: 'gridshot', durationMs: 60000, twist: null, match: 'ft3' }) })];
+  await fakeBackend(page, s);
+  await asPlayer(page, ALICE.id);
+  const bob = await playerPage(page.context(), BOB.id, s);
+  await page.goto(ROOM_E2E('K7QX'));
+  await bob.goto(ROOM_E2E('K7QX'));
+  await startRound(page, bob);
+  const round = await roundOf(page, 'K7QX');
+  await lockIn(page);
+  await lockIn(bob);
+  await playRound(page, round, 0, 2500);
+  await playRound(bob, round, 1, 4000);
+  await expect(page.getByTestId('live-gap')).toBeVisible({ timeout: 10_000 });
+  await page.bringToFront();
+}
+
+/** Between rounds of a first-to-3 match of three (alice host): two rounds closed, alice and bob one win each, carol a dnf in the second. */
+export async function readyRoomResults(page: Page): Promise<void> {
+  const s = roomsState(3);
+  const now = Date.now();
+  const room = seededRoom('K7QX', [ALICE.id, BOB.id, CAROL.id], { settings: stored({ drill: 'gridshot', durationMs: 30000, twist: null, match: 'ft3' }) });
+  const config = room.settings.config;
+  const roster = [ALICE.id, BOB.id, CAROL.id];
+  const closed = (n: number, at: number): FakeRound => ({ round: n, match: 1, config, seed: 1000 + n, twist: null, goAt: at, deadline: at + 50_000, roster, closedAt: at + 31_000 });
+  room.rounds = [closed(1, now - 200_000), closed(2, now - 100_000)];
+  const row = (round: number, userId: string, status: 'ok' | 'dnf', score: number, place: number, points: number) => ({ round, userId, status, reason: status === 'ok' ? null : 'forfeit', score, hits: Math.round(score / 100), shots: Math.round(score / 90), accuracy: status === 'ok' ? 0.9 : 0, place, points, at: now - 150_000 });
+  room.results = [
+    row(1, ALICE.id, 'ok', 8120, 1, 2),
+    row(1, BOB.id, 'ok', 7640, 2, 1),
+    row(1, CAROL.id, 'ok', 5310, 3, 0),
+    row(2, BOB.id, 'ok', 8450, 1, 2),
+    row(2, ALICE.id, 'ok', 8010, 2, 1),
+    row(2, CAROL.id, 'dnf', 0, 3, 0),
+  ];
+  s.rooms = [room];
+  await fakeBackend(page, s);
+  await asPlayer(page, ALICE.id);
+  await page.goto(ROOM_E2E('K7QX'));
+  await expect(page.getByTestId('room-results')).toBeVisible();
+  await expect(page.getByTestId('result-row')).toHaveCount(3);
 }
