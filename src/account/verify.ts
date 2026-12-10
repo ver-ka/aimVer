@@ -12,7 +12,8 @@ import { TICKET_EARLY_MS } from './ticket';
 // Whether a submitted run can rank: its summary and config are a board's unmodified default drill
 // (ineligible), its log is one a mouse and a hand could have made inside the run (badShape), and the
 // log replays to exactly the submitted numbers (verifyRun). A daily run instead must be exactly its
-// day's drill, length, seed and twist (verifyDailyRun).
+// day's drill, length, seed and twist (verifyDailyRun), and a room run exactly its round's config and
+// labels, with no inhuman-log check (verifyRoomRun; roomTiming says when it may be submitted).
 
 /** The most input events per second of the run, on average over the whole run. */
 export const EVENTS_PER_SEC_AVG = 8000;
