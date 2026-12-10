@@ -5,7 +5,7 @@ import { FIXTURE_NOW, fixtureState } from '../src/account/fake/fixtures';
 import { BUILTIN_PRESETS, defaultStep } from '../src/preset';
 import { newPreset } from '../src/app/custom/logic';
 import { resolveParams, type RunConfig } from '../src/sim';
-import { SEASONS_NOW, asPlayer, signedIn, useFake as fakeBackend, withJanuaryRuns, withLoggedRun } from './account';
+import { SEASONS_NOW, asPlayer, signedIn, useFake as fakeBackend, withJanuaryRuns, withLoggedRun, withPicks } from './account';
 import { CLICK_TO_START, firstShotWhenWaiting, firstStepHits, pastLockGuard, playScript, withStart } from './helpers';
 import { K, microEvs, scriptFor } from './scripts';
 import { PLAYERS, URL as FINDER_URL, cut, drive, savedFinder, scriptSession, seedBefore, withSettings } from './finder-script';
@@ -102,7 +102,8 @@ function boardsWorld(): FakeState {
   const demo = state.profiles.find((p) => p.handle === 'demo')!;
   Object.assign(demo, { bio: 'GG EZ', setup: { ...demo.setup!, mouse: 'Logitech G Pro X' } });
   // the awards again over January's runs (demo's #1 among them), as the daily job would give them
-  return asPlayer(awardAll(state, FIXTURE_NOW), 'demo');
+  // a badge is opt-in: some players pick one, so the rows show badges
+  return asPlayer(withPicks(awardAll(state, FIXTURE_NOW), state.profiles.map((p) => p.id)), 'demo');
 }
 
 /**
@@ -144,7 +145,7 @@ export async function readySeasons(page: Page): Promise<void> {
   await expect(page.getByTestId('season')).toHaveCount(2);
 }
 
-/** demo's own profile: banner, bio, socials, setup, bests, activity, progress and recent. */
+/** demo's own profile: bio, socials, setup, bests, activity, progress and recent. */
 export async function readyProfile(page: Page): Promise<void> {
   await openInWorld(page, '/u/demo');
   await expect(page.getByTestId('profile-socials')).toBeVisible();
@@ -185,11 +186,11 @@ export async function readyClaim(page: Page): Promise<void> {
   await expect(page.getByTestId('claim-error')).toBeVisible();
 }
 
-/** The account's editor, filled, with the unlockable banners read (all locked for this player). */
+/** The account's editor, filled, with the badge picker read (no badges yet for this player). */
 export async function readyAccountEditor(page: Page): Promise<void> {
   await openAccount(page, signedIn('player', { bio: 'GG EZ', country: 'se', socials: { x: 'VexAim', twitch: 'player', website: 'https://demo.gg/' } }));
   await expect(page.getByTestId('account').getByRole('textbox', { name: 'bio', exact: true })).toHaveValue('GG EZ');
-  await expect(page.getByTestId('banner-unlocks').getByText('locked', { exact: true }).first()).toBeVisible();
+  await expect(page.getByTestId('badge-empty')).toBeVisible();
 }
 
 /** The editor as demo (several badges), scrolled to the badge picker, the earned badges read. */

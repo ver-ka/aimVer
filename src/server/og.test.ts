@@ -30,15 +30,12 @@ describe('loadOgData without keys', () => {
     expect(d!.bests).toHaveLength(13);
     const grid30 = d!.bests.find((b) => b.board.drill === 'gridshot' && b.board.durationMs === 30_000)!;
     expect(grid30.rank).toBeLessThanOrEqual(3);
-    // demo holds a podium place, so the podium banner shows.
-    expect(d!.banner).toBe('podium');
   });
 
   it('a hidden setup card gives no cm/360', async () => {
     const d = await loadOgData('quiet');
     expect(d).not.toBeNull();
     expect(d!.cm360).toBeNull();
-    expect(d!.banner).toBe('dusk');
   });
 
   it('held and hidden runs never count; a banned player, an unknown or malformed handle is null', async () => {
@@ -49,8 +46,6 @@ describe('loadOgData without keys', () => {
       const best = d!.bests.find((b) => b.board.drill === run.summary.drill && b.board.durationMs === run.summary.durationMs)!;
       // Either run would be #1 with a score above every other.
       expect(best.score).toBeLessThan(run.summary.score);
-      // Their owners' banners (an unearned #1, a custom one) do not show.
-      expect(d!.banner).toBeNull();
     }
     const banned = state.profiles.find((p) => p.banned)!.handle;
     for (const h of [banned, 'nobody', 'DEMO', 'ab', '../demo', '']) expect(await loadOgData(h)).toBeNull();
@@ -75,7 +70,9 @@ describe('loadOgData with the publishable key', () => {
     socials: {},
     setup: { mouse: 'op1 8k', dpi: 800, cm360: 34, gameId: null },
     finder: null,
-    banner: 'top10',
+    // The database still sends these until it drops them: the app ignores them.
+    banner: 'custom',
+    banner_file: { ext: 'png', v: 1 },
     created_at: '2026-01-01T00:00:00+00:00',
     runs: 3,
     played_ms: 90000,
@@ -107,19 +104,21 @@ describe('loadOgData with the publishable key', () => {
 
   it('reads profile_page then profile_bests, as anyone signed out', async () => {
     const sent = network((path) => ({ status: 200, body: path.endsWith('/profile_page') ? PAGE : [BEST] }));
-    // The banner is profile_page's, which the database already held to what is allowed.
     const got = await loadOgData('me_1');
     expect(got).toMatchObject({
       handle: 'me_1',
       country: 'se',
       cm360: 34,
       bests: [{ board: { drill: 'gridshot', durationMs: 30000 }, score: 9100, rank: 12 }],
-      banner: 'top10',
     });
+    // profile_page's banner keys are ignored: nothing of a banner is read, carried or fetched.
+    expect(got).not.toHaveProperty('banner');
+    expect(got?.initial).not.toHaveProperty('customUrl');
+    expect(got?.initial?.page.profile).not.toHaveProperty('banner');
+    expect(got?.initial?.page.profile).not.toHaveProperty('bannerFile');
     // The profile page's first paint: the same reads, as the browser maps them.
     expect(got?.initial?.page.profile).toMatchObject({ id: ID, handle: 'me_1', country: 'se' });
     expect(got?.initial?.bests).toEqual([expect.objectContaining({ board: { drill: 'gridshot', durationMs: 30000 }, score: 9100, rank: 12 })]);
-    expect(got?.initial?.customUrl).toBeNull();
     expect(sent.map((s) => [s.path, s.body])).toEqual([
       ['/rest/v1/rpc/profile_page', { p_handle: 'me_1' }],
       ['/rest/v1/rpc/profile_bests', { p_user: ID }],

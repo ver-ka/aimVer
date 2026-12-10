@@ -270,7 +270,7 @@ export async function withTheme(page: Page, t: { theme: Theme; mode: 'dark' | 'l
  * Each text on screen inside what `selector` matches, with the contrast of its ink on the colour drawn
  * behind it: the fills of its element and that element's ancestors, composited up to the first opaque
  * one and read back as pixels (so a color-mix or a translucent fill resolves), the ink drawn over them
- * likewise. Fills only: a background image (a home card's still, a profile's banner) is not seen. An
+ * likewise. Fills only: a background image (a home card's still) is not seen. An
  * avatar's initial is left out: it sits on its own disc beside the handle, which carries the name.
  */
 export async function textContrasts(page: Page, selector: string): Promise<{ text: string; ratio: number }[]> {

@@ -17,7 +17,6 @@ function data(over: Partial<OgData> = {}): OgData {
       { board: tracking30, score: 71.26, rank: 40 },
       { board: clusters, score: 18230, rank: 7 },
     ],
-    banner: null,
     ...over,
   };
 }
@@ -50,10 +49,9 @@ describe('ogModel', () => {
     expect(ogModel(data({ cm360: null })).cm360).toBeNull();
   });
 
-  it('the banner the profile shows; never a custom one', () => {
-    expect(ogModel(data()).banner).toBeNull();
-    expect(ogModel(data({ banner: 'podium' })).banner).toBe('podium');
-    expect(ogModel(data({ banner: 'custom' })).banner).toBeNull();
+  it('carries no banner, even from a read that still has one', () => {
+    expect(ogModel(data())).not.toHaveProperty('banner');
+    expect(ogModel({ ...data(), banner: 'podium' } as ReturnType<typeof data>)).not.toHaveProperty('banner');
   });
 
   it('the handle as given; a country only when it has a flag', () => {

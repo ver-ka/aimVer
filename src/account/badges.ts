@@ -1,6 +1,6 @@
 // Badges: trophies a player earns and keeps. Only the server awards them (on a ranked submit, in the
 // daily cron and in the launch backfill); a profile shows every one earned, a leaderboard row one: the
-// player's pick when earned, else the rarest. The rules are in badgeRules.ts, the art in the app.
+// player's pick, when they hold it, else none. The rules are in badgeRules.ts, the art in the app.
 //
 // The database mirrors this list (supabase/migrations/20261204000020_badges.sql; a test holds them
 // equal), and the list's order is rarity, rarest first.
@@ -54,10 +54,7 @@ export function sortBadges<T extends { id: BadgeId }>(xs: readonly T[]): T[] {
   return [...xs].sort((a, b) => RARITY.get(a.id)! - RARITY.get(b.id)!);
 }
 
-/** The badge a row shows: the player's choice while it is earned, else the rarest earned, else none. */
+/** The badge a row shows: the player's choice while it is earned, else none (a badge is opt-in). */
 export function shownBadge(choice: string | null, earned: readonly BadgeId[]): BadgeId | null {
-  if (choice !== null && isBadgeId(choice) && earned.includes(choice)) return choice;
-  let best: BadgeId | null = null;
-  for (const id of earned) if (best === null || RARITY.get(id)! < RARITY.get(best)!) best = id;
-  return best;
+  return choice !== null && isBadgeId(choice) && earned.includes(choice) ? choice : null;
 }

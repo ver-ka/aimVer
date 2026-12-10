@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { OwnProfile } from '../../account/profile';
-import { BANNERS, CUSTOM_BANNER } from '../../account/banners';
 import { labelCaseOk } from '../copy';
-import { ERROR_TEXT, bannerName, claimReturnTo, exportFileName, formOf, patchOf, safeReturnTo, type EditorForm } from './logic';
+import { ERROR_TEXT, claimReturnTo, exportFileName, formOf, patchOf, safeReturnTo, type EditorForm } from './logic';
 
 describe('claimReturnTo', () => {
   it('follows only a room link after the handle claim', () => {
@@ -40,10 +39,7 @@ const profile: OwnProfile = {
   socials: { twitch: 'demo_tv', website: 'https://demo.gg/' },
   setup: null,
   finder: null,
-  bannerChoice: null,
   badgeChoice: null,
-  bannerUpload: null,
-  bannerHidden: false,
   avatarCustom: false,
   avatarHidden: false,
   createdAt: '2026-11-01T12:00:00.000Z',
@@ -67,11 +63,10 @@ describe('formOf', () => {
       socials: { x: '', twitch: 'demo_tv', youtube: '', discord: '', tiktok: '', kovaaks: '', website: 'https://demo.gg/' },
       showSetup: true,
       showFinder: false,
-      banner: null,
       badge: null,
     });
     expect(formOf({ ...profile, country: null }).country).toBe('');
-    expect(formOf({ ...profile, bannerChoice: 'podium' }).banner).toBe('podium');
+    expect(formOf(profile)).not.toHaveProperty('banner');
   });
 });
 
@@ -85,15 +80,8 @@ describe('patchOf', () => {
     expect(formOf(picked).badge).toBe('podium');
     expect(patchOf(formOf(picked), picked)).toEqual({ ok: true, patch: {} });
     expect(patchOf(edit({ badge: 'beta' }), profile)).toEqual({ ok: true, patch: { badgeChoice: 'beta' } });
-    // back to auto is null
+    // back to none is null
     expect(patchOf({ ...formOf(picked), badge: null }, picked)).toEqual({ ok: true, patch: { badgeChoice: null } });
-  });
-
-  it('a changed banner is the banner alone; none is null', () => {
-    expect(patchOf(edit({ banner: 'dusk' }), profile)).toEqual({ ok: true, patch: { bannerChoice: 'dusk' } });
-    const withBanner = { ...profile, bannerChoice: 'first-flicks' as const };
-    expect(patchOf(formOf(withBanner), withBanner)).toEqual({ ok: true, patch: {} });
-    expect(patchOf({ ...formOf(withBanner), banner: null }, withBanner)).toEqual({ ok: true, patch: { bannerChoice: null } });
   });
 
   it('a changed bio is the bio alone, cleaned', () => {
@@ -172,31 +160,8 @@ describe('the words the account shows', () => {
     expect(ERROR_TEXT).toEqual({ invalid: 'invalid', taken: 'taken', cooldown: 'too soon', too_large: 'too large', too_fast: 'too fast', offline: 'offline', failed: 'failed' });
   });
 
-  it('banner names: lowercase, drill names as names', () => {
-    expect(BANNERS.map((b) => bannerName(b.id))).toEqual([
-      'grid',
-      'flick',
-      'scope',
-      'trace',
-      'swarm',
-      'dusk',
-      'contour',
-      'pulse',
-      'mosaic',
-      'aurora',
-      'podium',
-      'top 10',
-      '#1 gridshot',
-      '#1 flicks',
-      '#1 precision',
-      '#1 tracking',
-      '#1 clusters',
-    ]);
-    expect(bannerName(CUSTOM_BANNER)).toBe('custom');
-  });
-
   it('every one passes the case rule and starts as a label should', () => {
-    for (const t of [...Object.values(ERROR_TEXT), ...BANNERS.map((b) => bannerName(b.id)), bannerName(CUSTOM_BANNER)]) {
+    for (const t of [...Object.values(ERROR_TEXT)]) {
       expect(labelCaseOk(t), t).toBe(true);
     }
   });

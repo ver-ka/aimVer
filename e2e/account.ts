@@ -42,7 +42,6 @@ export function signedIn(handle: string, over: Partial<StoredProfile> = {}): Par
     socials: {},
     setup: null,
     finder: null,
-    bannerChoice: null,
     createdAt: '2026-11-01T12:00:00.000Z',
     showSetup: true,
     showFinder: true,
@@ -67,12 +66,36 @@ export function fixture(): FakeState {
 
 /**
  * `handle` also given early supporter, as only SQL grants it: the fixtures give demo beta tester alone,
- * and the badge tests want a player whose pick can differ from their rarest.
+ * and the badge tests want a player holding more than one badge to pick from.
  */
 export function withSupporter(state: FakeState, handle: string): FakeState {
   const p = state.profiles.find((x) => x.handle === handle)!;
   const at = state.badges?.[0]?.at ?? new Date().toISOString();
   return { ...state, badges: [...(state.badges ?? []), { userId: p.id, badge: 'supporter', at, runs: [], backfill: true }] };
+}
+
+/**
+ * A badge is opt-in (a row shows the player's pick, never a default), so the boards need picks: of the
+ * `userIds`, every third picks beta tester, every third (the next) is given dev and picks it, the rest
+ * pick none. `state` is changed in place.
+ */
+export function withPicks(state: FakeState, userIds: readonly string[]): FakeState {
+  const at = state.badges?.[0]?.at ?? new Date().toISOString();
+  userIds.forEach((id, i) => {
+    const p = state.profiles.find((x) => x.id === id)!;
+    if (i % 3 === 0) p.badgeChoice = 'beta';
+    else if (i % 3 === 1) {
+      (state.badges ??= []).push({ userId: id, badge: 'dev', at, runs: [], backfill: true });
+      p.badgeChoice = 'dev';
+    }
+  });
+  return state;
+}
+
+/** Every player picks beta tester (the fixtures give everyone it), so every row shows a badge. `state` is changed in place. */
+export function everyonePicks(state: FakeState): FakeState {
+  for (const p of state.profiles) p.badgeChoice = 'beta';
+  return state;
 }
 
 /**
@@ -126,8 +149,8 @@ export function asPlayer(state: FakeState, handle: string): FakeState {
 }
 
 /**
- * An image drawn in the page and encoded as `type`, for a banner upload: a dusk over hills, or
- * `bright`, a pale noon sky (to test the head's text over a light picture). The page may be
+ * An image drawn in the page and encoded as `type`, for an upload: a dusk over hills, or
+ * `bright`, a pale noon sky (a light picture). The page may be
  * about:blank.
  */
 export async function drawnImage(page: Page, type: 'image/png' | 'image/jpeg' | 'image/webp', width = 1500, height = 500, look: 'dusk' | 'bright' = 'dusk'): Promise<Buffer> {
@@ -179,16 +202,4 @@ export async function drawnImage(page: Page, type: 'image/png' | 'image/jpeg' | 
     [type, width, height, look] as const,
   );
   return Buffer.from(base64, 'base64');
-}
-
-/** `state` with `bytes` stored as `handle`'s custom banner (of `ext`), stamped and chosen, as the server leaves it. */
-export function withCustomBanner(state: FakeState, handle: string, bytes: Buffer, ext: 'png' | 'jpg' | 'webp' = 'webp', at = Date.now()): FakeState {
-  const p = state.profiles.find((x) => x.handle === handle);
-  if (!p) throw new Error(`no player ${handle}`);
-  const type = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' }[ext];
-  return {
-    ...state,
-    profiles: state.profiles.map((x) => (x.id === p.id ? { ...x, bannerChoice: 'custom', bannerStamp: { ext, v: at } } : x)),
-    banners: { ...state.banners, [`${p.id}/banner.${ext}`]: { type, data: bytes.toString('base64'), at } },
-  };
 }

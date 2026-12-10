@@ -5,7 +5,6 @@
 
 import type { RunRow, SubmitResult } from '../account/backend';
 import type { Board } from '../account/boards';
-import type { BannerFile } from '../account/bannerUpload';
 import type { RoomStatus } from '../rooms/score';
 import type { RoundConfig, StoredRoomSettings } from '../rooms/settings';
 
@@ -13,10 +12,10 @@ export interface ServerStore {
   /** The user a session token belongs to, or null. */
   userOf(token: string): Promise<string | null>;
   /**
-   * The player's profile, or null when the player has not claimed a handle; `bannerHidden` and
-   * `avatarHidden` are the owner's flags on their custom banner and avatar.
+   * The player's profile, or null when the player has not claimed a handle; `avatarHidden` is the
+   * owner's flag on their custom avatar.
    */
-  profileOf(userId: string): Promise<{ handle: string; banned: boolean; bannerHidden: boolean; avatarHidden: boolean } | null>;
+  profileOf(userId: string): Promise<{ handle: string; banned: boolean; avatarHidden: boolean } | null>;
   /**
    * Whether the player may be given `count` more tickets of `board` (mint_guard): 'too_fast' past 30
    * a board in a rolling hour or 300 in all in a rolling day, recording nothing; else the grant is
@@ -60,7 +59,7 @@ export interface ServerStore {
   /** The player's all-time rank on the board and the board's size, or null when they are not on it. */
   rankOf(userId: string, board: Board): Promise<{ rank: number; total: number } | null>;
   /**
-   * Deletes the player: their stored logs, custom banner and custom avatar, then their user, whose rows (profile,
+   * Deletes the player: their stored logs and custom avatar, then their user, whose rows (profile,
    * runs, docs, submissions, ticket mints and reuses) go with it by cascade. False when there is no
    * such user.
    */
@@ -89,35 +88,10 @@ export interface ServerStore {
   listLogs(prefix: string, cursor: string | null, limit: number): Promise<{ logs: { path: string; at: number }[]; next: string | null }>;
   /** Those of `paths` that some run names as its log path. */
   logsInUse(paths: readonly string[]): Promise<string[]>;
-  /** One page of the banners bucket's objects whose path starts with `prefix`, as listLogs pages the logs bucket. */
-  listBanners(prefix: string, cursor: string | null, limit: number): Promise<{ banners: { path: string; at: number }[]; next: string | null }>;
-  /** Deletes objects of the banners bucket; the paths no longer stored afterwards (a path already gone counts). */
-  removeBanners(paths: readonly string[]): Promise<string[]>;
   /**
-   * Claims the player's banner slot (banner_claim, 20261204000009_banner_limits.sql), atomically: an
-   * upload at most once every BANNER_GAP_MS and BANNER_DAY_MAX times a UTC day, a removal not counted;
-   * either holds the slot for BANNER_GAP_MS, so an upload and a removal of one player never overlap.
-   * 'too_fast' while the slot is held or the day's uploads are spent, recording nothing; 'no_profile'
-   * for a player with no profile.
-   */
-  claimBanner(userId: string, upload: boolean): Promise<'ok' | 'too_fast' | 'no_profile'>;
-  /** Stores a banner at `path` in the public banners bucket as `type`, over one already there, cached 300 s; false when it fails. */
-  putBanner(path: string, bytes: Uint8Array, type: string): Promise<boolean>;
-  /**
-   * Sets the player's banner stamp (profiles.banner_ext and banner_at: the file the server wrote and
-   * when), or clears it for null; false when the player has no profile.
-   */
-  stampBanner(userId: string, file: BannerFile | null): Promise<boolean>;
-  /** Clears the banner stamps of these players. */
-  clearBannerStamps(userIds: readonly string[]): Promise<void>;
-  /** The stamped banners of those of `userIds` whose banner may show: a profile, not banned, not hidden. */
-  bannerStamps(userIds: readonly string[]): Promise<{ userId: string; file: BannerFile }[]>;
-  /** Players with a banner stamp who are banned or whose banner is hidden, `limit` at most. */
-  hiddenBanners(limit: number): Promise<string[]>;
-  /**
-   * Claims the player's avatar slot (avatar_claim, 20261204000013_avatars.sql), as claimBanner the
-   * banner's: an upload at most once every AVATAR_GAP_MS and AVATAR_DAY_MAX times a UTC day, a removal
-   * not counted, either holding the slot for AVATAR_GAP_MS.
+   * Claims the player's avatar slot (avatar_claim, 20261204000013_avatars.sql): an upload at most
+   * once every AVATAR_GAP_MS and AVATAR_DAY_MAX times a UTC day, a removal not counted, either
+   * holding the slot for AVATAR_GAP_MS.
    */
   claimAvatar(userId: string, upload: boolean): Promise<'ok' | 'too_fast' | 'no_profile'>;
   /** Stores an avatar at `path` in the public avatars bucket as `type`, over one already there, cached 300 s; false when it fails. */

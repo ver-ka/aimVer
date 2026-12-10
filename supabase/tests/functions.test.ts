@@ -1,14 +1,12 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { BestRow, BoardRow, ProfilePage, PublicRun, RecentRow, Res } from '../../src/account/backend';
 import { isBadgeId, type BadgeId } from '../../src/account/badges';
-import { BANNERS, CUSTOM_BANNER, type BannerId } from '../../src/account/banners';
-import { BANNER_EXTS, bannerPath, type BannerExt } from '../../src/account/bannerUpload';
 import { BOARDS, PAGE_SIZE, type Board } from '../../src/account/boards';
 import { FAKE_STATE_KEY } from '../../src/account/client';
 import { awardFor, awardRanksAt, banPlayer, hideRun, liveBadges } from '../../src/account/fake/badges';
 import { FakeBackend } from '../../src/account/fake/backend';
 import { FIXTURE_NOW, fixtureState } from '../../src/account/fake/fixtures';
-import { counted, ranked, shown, FIXTURE_DAILY_EPOCH, type FakeRun, type FakeState } from '../../src/account/fake/state';
+import { counted, ranked, shown, FIXTURE_DAILY_EPOCH, type FakeState } from '../../src/account/fake/state';
 import { dailyRanked, dailyStreakFor } from '../../src/account/fake/daily';
 import { dailyNumber, utcDate } from '../../src/daily/def';
 import { MINTS_BOARD_HOUR_MAX, MINTS_DAY_MAX } from '../../src/account/fake/limits';
@@ -89,7 +87,6 @@ const SERVICE_CALLS = [
   [`select * from public.stale_logs(now(), 10)`],
   [`select public.clear_log_paths('[]')`],
   [`select public.avatar_claim($1, true)`, 'uid'],
-  [`select public.banner_claim($1, true)`, 'uid'],
   [`select public.prune_submissions(10)`],
   [`select * from public.hidden_avatar_owners(10)`],
   [`select * from public.client_footprints(10)`],
@@ -119,8 +116,6 @@ const INTERNAL_FUNCTIONS = [
   'badge_shown(uuid,text)',
   'badges_due(uuid)',
   'badges_of(uuid)',
-  'banner_shown(uuid,text,boolean)',
-  'banners()',
   'board_ranked(text,integer,timestamp with time zone)',
   'board_window(text,integer,timestamp with time zone,timestamp with time zone)',
   'boards()',
@@ -130,7 +125,6 @@ const INTERNAL_FUNCTIONS = [
   'daily_streak(uuid)',
   'daily_window(integer)',
   'on_board(text,integer)',
-  'ranks_within(uuid,text,integer,integer)',
   'room_after(uuid,boolean,text)',
   'room_close_round(uuid,integer)',
   'room_enter(text,boolean)',
@@ -151,7 +145,6 @@ const SERVICE_FUNCTIONS = [
   'award_badges(uuid,uuid,integer)',
   'award_ranks(timestamp with time zone)',
   'award_sweep(uuid,integer)',
-  'banner_claim(uuid,boolean)',
   'best_score(uuid,text,integer,timestamp with time zone)',
   'clear_log_paths(jsonb)',
   'client_footprints(integer)',
@@ -243,8 +236,6 @@ function profilePageOf(v: Row | null): ProfilePage | null {
       socials: v.socials as ProfilePage['profile']['socials'],
       setup: v.setup as ProfilePage['profile']['setup'],
       finder: v.finder as ProfilePage['profile']['finder'],
-      banner: v.banner as ProfilePage['profile']['banner'],
-      bannerFile: (v.banner_file ?? null) as ProfilePage['profile']['bannerFile'],
       createdAt: iso(v.created_at),
     },
     runs: v.runs as number,
@@ -262,7 +253,7 @@ function profilePageOf(v: Row | null): ProfilePage | null {
 /**
  * The fixtures with two badge picks: demo, also given supporter by hand (as only SQL grants it), picks
  * an earned badge that is not their rarest (rows show it), and the gridshot 30 s #2 picks dev, which
- * they have not earned (rows show their rarest).
+ * they have not earned (rows show none).
  */
 function withPicks(fixtures: FakeState): FakeState {
   const demo = fixtures.profiles.find((p) => p.handle === 'demo')!;
@@ -378,18 +369,18 @@ describe('functions', () => {
       }
       // Not vacuous: demo has a page, a best on every board, ten recent runs and a series.
       const demo = byHandle('demo').id;
-      // Badges: demo's rows show the earned pick, not their rarest; the dev pick (not earned) shows the rarest; most rows show one.
+      // Badges: demo's rows show the earned pick, not their rarest; the dev pick (not earned) shows none.
       const demoEarned = liveBadges(state, demo).map((b) => b.badge);
       expect(demoEarned.length).toBeGreaterThan(1);
       expect(data(await fake.boardRank(GRID30, null, demo))!.row.badge).toBe(byHandle('demo').badgeChoice);
       expect(byHandle('demo').badgeChoice).not.toBe(demoEarned[0]);
       const second = state.profiles.find((p) => p.badgeChoice === 'dev')!;
       const secondRow = (await sqlRank(GRID30, null, second.id))[0];
-      expect(secondRow.badge).toBe(liveBadges(state, second.id)[0].badge);
-      expect(secondRow.badge).not.toBe('dev');
+      expect(secondRow.badge).toBeNull();
       expect(data(await fake.profile('demo'))!.badges.map((b) => b.id)).toEqual(demoEarned);
       const rows = await sqlBoard(ANON, GRID30, null, 100, 0);
-      expect(rows.filter((r) => isBadgeId(r.badge)).length).toBeGreaterThan(50);
+      // Only a held pick shows: the fixtures give a few players one.
+      expect(rows.filter((r) => isBadgeId(r.badge)).length).toBeGreaterThan(0);
       expect(data(await fake.bests(demo))).toHaveLength(BOARDS.length);
       expect(data(await fake.recent(demo))).toHaveLength(10);
       expect(data(await fake.profile('quiet'))!.profile.setup).toBeNull();
@@ -501,38 +492,6 @@ describe('functions', () => {
       expect(daily.some((d) => state.runs.some((r) => r.userId === d.userId && r.summary.id === d.runId && r.hidden))).toBe(true);
     }, 120_000);
 
-    it('a banner shows only while it is allowed: sql and the fake agree for every player', async () => {
-      const ids: (BannerId | null)[] = [...BANNERS.map((b) => b.id), CUSTOM_BANNER, null];
-      const sqlBanners = async () =>
-        new Map(
-          (await db.sql<{ handle: string; banner: string | null }>(`select p.handle, public.profile_page(p.handle)->>'banner' as banner from public.profiles p`)).map(
-            (r) => [r.handle, r.banner],
-          ),
-        );
-      const shownCount = new Map<string, number>();
-      for (const id of ids) {
-        await db.sql(`update public.profiles set banner = $1`, [id]);
-        const got = await sqlBanners();
-        const fake = fakeOf({ ...state, profiles: state.profiles.map((p) => ({ ...p, bannerChoice: id })) });
-        // Built-ins, custom and none are the same for every player: a few of them stand for all.
-        const players = id !== null && BANNERS.some((b) => b.id === id && b.kind === 'unlock') ? state.profiles : state.profiles.slice(0, 6);
-        for (const p of players) {
-          const want = data(await fake.profile(p.handle));
-          expect([p.handle, id, got.get(p.handle) ?? null]).toEqual([p.handle, id, want?.profile.banner ?? null]);
-        }
-        shownCount.set(String(id), [...got.values()].filter((v) => v !== null).length);
-      }
-      // Not vacuous: built-ins show for every shown player, unlocks for a few, custom for none.
-      const shownPlayers = state.profiles.length - 1;
-      expect(shownCount.get('grid')).toBe(shownPlayers);
-      expect(shownCount.get('podium')).toBeGreaterThan(3);
-      expect(shownCount.get('podium')).toBeLessThan(shownCount.get('top10')!);
-      expect(shownCount.get('top10')).toBeLessThan(shownPlayers);
-      for (const b of BANNERS.filter((x) => x.id.startsWith('first-'))) expect(shownCount.get(b.id), b.id).toBeGreaterThan(0);
-      expect(shownCount.get(CUSTOM_BANNER)).toBe(0);
-      expect(shownCount.get('null')).toBe(0);
-    }, 120_000);
-
     it('hidden, held and banned never show', async () => {
       const special = [heldRun, hiddenRun, bannedTop];
       for (const period of PERIODS) {
@@ -611,210 +570,6 @@ describe('functions', () => {
       }
       expect(await db.sql(`select count(*)::int as n from storage.objects`)).toEqual([{ n: paths.length + extra.length }]);
     }, 60_000);
-  });
-
-  describe('banners', () => {
-    /** The players on `board` in rank order, all time. */
-    const order = (s: FakeState, board: Board) => ranked(counted(s), board, null);
-    /** A counted run of `userId` on `board` scoring `score`, at FIXTURE_NOW less `agoMs`. */
-    const runOf = (s: FakeState, userId: string, board: Board, score: number, agoMs: number, flags: Partial<FakeRun> = {}): FakeRun => {
-      const like = s.runs.find((r) => r.summary.drill === board.drill && r.summary.durationMs === board.durationMs)!;
-      const at = new Date(FIXTURE_NOW - agoMs).toISOString();
-      return { ...like, userId, summary: { ...like.summary, id: crypto.randomUUID(), at, score }, logPath: null, updatedAt: at, ...flags };
-    };
-    /** The banner `handle` shows by the database and by the fake, after loading `s`; the two must agree. */
-    const shown = async (s: FakeState, handle: string) => {
-      await db.reset();
-      await loadState(db, s);
-      const got = await one<Row | null>(ANON, `select public.profile_page($1) as v`, [handle]);
-      const want = data(await fakeOf(s).profile(handle));
-      expect(got === null ? null : (got.banner ?? null)).toEqual(want === null ? null : want.profile.banner);
-      return want === null ? null : want.profile.banner;
-    };
-    it('a podium banner on a player who drops to #4 shows none; top 10 still shows', async () => {
-      const base = fixtureState(FIXTURE_NOW);
-      // A board where the player at #3 holds no other top 3.
-      const rankOn = (b: Board, uid: string) => order(base, b).find((r) => r.userId === uid)?.rank ?? Infinity;
-      const board = BOARDS.find((b) => {
-        const third = order(base, b)[2];
-        return third !== undefined && BOARDS.every((x) => x === b || rankOn(x, third.userId) > 3);
-      })!;
-      expect(board).toBeDefined();
-      const best = order(base, board)[2];
-      const p = base.profiles.find((x) => x.id === best.userId)!;
-      const s: FakeState = { ...base, profiles: base.profiles.map((x) => (x.id === p.id ? { ...x, bannerChoice: 'podium' } : x)) };
-      expect(await shown(s, p.handle)).toBe('podium');
-
-      // Someone below passes them: #4.
-      const below = order(base, board)[5].userId;
-      const passed: FakeState = { ...s, runs: [...s.runs, runOf(s, below, board, best.score + 1, 0)] };
-      expect(order(passed, board).find((r) => r.userId === p.id)!.rank).toBe(4);
-      expect(await shown(passed, p.handle)).toBeNull();
-      // top10 still holds at #4; and a built-in always shows.
-      const top10: FakeState = { ...passed, profiles: passed.profiles.map((x) => (x.id === p.id ? { ...x, bannerChoice: 'top10' } : x)) };
-      expect(await shown(top10, p.handle)).toBe('top10');
-
-      // Runs that do not count never push anyone down: held, hidden, unverified, or a banned player's.
-      const banned = base.profiles.find((x) => x.banned)!.id;
-      for (const run of [
-        runOf(s, below, board, best.score + 1, 0, { held: true }),
-        runOf(s, below, board, best.score + 1, 0, { hidden: true }),
-        runOf(s, below, board, best.score + 1, 0, { verified: false }),
-        runOf(s, banned, board, best.score + 1, 0),
-      ]) {
-        expect(await shown({ ...s, runs: [...s.runs, run] }, p.handle)).toBe('podium');
-      }
-      // A tie on score goes to the earlier run.
-      const tieEarlier = runOf(s, below, board, best.score, FIXTURE_NOW - Date.parse(best.at) + 1000);
-      expect(await shown({ ...s, runs: [...s.runs, tieEarlier] }, p.handle)).toBeNull();
-      const tieLater = runOf(s, below, board, best.score, FIXTURE_NOW - Date.parse(best.at) - 1000);
-      expect(await shown({ ...s, runs: [...s.runs, tieLater] }, p.handle)).toBe('podium');
-    }, 60_000);
-
-    it('#1 of a drill unlocks that drill\'s banner, on any of its boards, only while it lasts', async () => {
-      const base = fixtureState(FIXTURE_NOW);
-      // A player with no #1 anywhere, placed #1 on gridshot 60 s.
-      const firsts = new Set(BOARDS.map((b) => order(base, b)[0].userId));
-      const p = base.profiles.find((x) => !x.banned && !firsts.has(x.id) && order(base, GRID60).some((r) => r.userId === x.id))!;
-      const top = order(base, GRID60)[0];
-      const s: FakeState = {
-        ...base,
-        profiles: base.profiles.map((x) => (x.id === p.id ? { ...x, bannerChoice: 'first-gridshot' } : x)),
-        runs: [...base.runs, runOf(base, p.id, GRID60, top.score + 1, 0)],
-      };
-      expect(await shown(s, p.handle)).toBe('first-gridshot');
-      for (const other of ['first-flicks', 'first-clusters'] as const) {
-        expect(await shown({ ...s, profiles: s.profiles.map((x) => (x.id === p.id ? { ...x, bannerChoice: other } : x)) }, p.handle)).toBeNull();
-      }
-      // Passed: no longer #1 anywhere in gridshot.
-      expect(await shown({ ...s, runs: [...s.runs, runOf(s, top.userId, GRID60, top.score + 2, 0)] }, p.handle)).toBeNull();
-    }, 60_000);
-
-    /** `s` with `userId`'s banner stamped as `ext`, written `at` (the file stored too, as the server writes both). */
-    const upload = (s: FakeState, userId: string, ext: BannerExt, at: number): FakeState => ({
-      ...s,
-      banners: { ...s.banners, [bannerPath(userId, ext)]: { type: 'image/png', data: 'AA==', at } },
-      profiles: s.profiles.map((x) => (x.id === userId ? { ...x, bannerStamp: { ext, v: at } } : x)),
-    });
-    const choose = (s: FakeState, id: string, over: Partial<FakeState['profiles'][number]>): FakeState => ({
-      ...s,
-      profiles: s.profiles.map((x) => (x.id === id ? { ...x, ...over } : x)),
-    });
-    const page = () => one<Row>(ANON, `select public.profile_page('demo') as v`);
-
-    it('custom shows while the server\'s stamp is set and the banner is not hidden; a banned player shows no page at all', async () => {
-      const base = fixtureState(FIXTURE_NOW);
-      const demo = base.profiles.find((x) => x.handle === 'demo')!;
-      const at = FIXTURE_NOW - 5 * DAY_MS + 123;
-      // Chosen, nothing stamped: none, hidden or not.
-      for (const bannerHidden of [false, true]) {
-        expect(await shown(choose(base, demo.id, { bannerChoice: CUSTOM_BANNER, bannerHidden }), 'demo')).toBeNull();
-      }
-      const s = choose(upload(base, demo.id, 'webp', at), demo.id, { bannerChoice: CUSTOM_BANNER });
-      expect(await shown(s, 'demo')).toBe(CUSTOM_BANNER);
-      expect((await page()).banner_file).toEqual({ ext: 'webp', v: at });
-      expect(data(await fakeOf(s).profile('demo'))!.profile.bannerFile).toEqual({ ext: 'webp', v: at });
-      // Hidden by the owner: none at once, and no file named.
-      expect(await shown(choose(s, demo.id, { bannerHidden: true }), 'demo')).toBeNull();
-      expect((await page()).banner_file).toBeNull();
-      // Stamped, but another banner chosen: that one shows, and no file is named.
-      expect(await shown(choose(s, demo.id, { bannerChoice: 'grid' }), 'demo')).toBe('grid');
-      expect((await page()).banner_file).toBeNull();
-
-      const banned = base.profiles.find((x) => x.banned)!;
-      expect(await shown(choose(upload(base, banned.id, 'png', at), banned.id, { bannerChoice: CUSTOM_BANNER }), banned.handle)).toBeNull();
-      expect(await shown(choose(base, banned.id, { bannerChoice: 'grid' }), banned.handle)).toBeNull();
-    }, 60_000);
-
-    it('an object in the bucket without a stamp shows nothing: the stamp is what profile_page reads', async () => {
-      const base = fixtureState(FIXTURE_NOW);
-      const demo = base.profiles.find((x) => x.handle === 'demo')!;
-      await db.reset();
-      await loadState(db, choose(base, demo.id, { bannerChoice: CUSTOM_BANNER }));
-      await db.sql(`insert into storage.objects (bucket_id, name) values ('banners', $1)`, [bannerPath(demo.id, 'png')]);
-      expect(await page()).toMatchObject({ banner: null, banner_file: null });
-      // Stamped by the server: then it shows, its time to the millisecond.
-      await db.as(SERVICE, (q) => q(`update public.profiles set banner_ext = 'png', banner_at = $2 where id = $1`, [demo.id, new Date(FIXTURE_NOW - 1).toISOString()]));
-      expect(await page()).toMatchObject({ banner: 'custom', banner_file: { ext: 'png', v: FIXTURE_NOW - 1 } });
-    }, 60_000);
-
-    it('custom uploads: sql and the fake agree for every player', async () => {
-      const base = fixtureState(FIXTURE_NOW);
-      let s: FakeState = { ...base, profiles: base.profiles.map((p) => ({ ...p, bannerChoice: CUSTOM_BANNER })) };
-      // Every fourth player has a banner, every third of those hidden; every fifth has one but chose another.
-      base.profiles.forEach((p, i) => {
-        if (i % 4 === 0) s = upload(s, p.id, BANNER_EXTS[i % 3], FIXTURE_NOW - i * 1000);
-        if (i % 12 === 0) s = choose(s, p.id, { bannerHidden: true });
-        if (i % 5 === 0) s = choose(s, p.id, { bannerChoice: 'grid' });
-      });
-      await db.reset();
-      await loadState(db, s);
-      const fake = fakeOf(s);
-      let custom = 0;
-      for (const p of s.profiles) {
-        const want = data(await fake.profile(p.handle));
-        expect([p.handle, profilePageOf(await one(ANON, `select public.profile_page($1) as v`, [p.handle]))]).toEqual([p.handle, want]);
-        if (want?.profile.banner === CUSTOM_BANNER) custom++;
-      }
-      // Not vacuous.
-      expect(custom).toBeGreaterThan(10);
-      expect(custom).toBeLessThan(s.profiles.length / 4);
-    }, 120_000);
-  });
-
-  describe('banner_claim', () => {
-    let u: string;
-    beforeEach(async () => {
-      u = await db.addUser();
-      await db.sql(`insert into public.profiles (id, handle) values ($1, 'claimer')`, [u]);
-    });
-    const claim = (upload: boolean, who = u) => one<string>(SERVICE, `select public.banner_claim($1, $2) as v`, [who, upload]);
-    const row = async () =>
-      (await db.sql<{ busy: boolean; day: string | null; n: number }>(
-        `select banner_busy_until > now() as busy, banner_day::text as day, banner_day_count as n from public.profiles where id = $1`,
-        [u],
-      ))[0];
-    /** Moves the slot `interval` into the past. */
-    const age = (interval: string) => db.sql(`update public.profiles set banner_busy_until = banner_busy_until - $2::interval where id = $1`, [u, interval]);
-    const today = async () => (await db.sql<{ d: string }>(`select (now() at time zone 'utc')::date::text as d`))[0].d;
-
-    it('one upload every 30 s; a removal holds the slot too, and counts nothing', async () => {
-      expect(await claim(true)).toBe('ok');
-      expect(await row()).toEqual({ busy: true, day: await today(), n: 1 });
-      expect(await claim(true)).toBe('too_fast');
-      expect(await claim(false)).toBe('too_fast');
-      await age('29 seconds');
-      expect(await claim(true)).toBe('too_fast');
-      await age('1 second');
-      expect(await claim(false)).toBe('ok');
-      expect(await row()).toMatchObject({ busy: true, n: 1 });
-      expect(await claim(true)).toBe('too_fast');
-      await age('30 seconds');
-      expect(await claim(true)).toBe('ok');
-      expect((await row()).n).toBe(2);
-    });
-
-    it('20 uploads a UTC day; a removal does not reset it; a new day starts over', async () => {
-      for (let i = 0; i < 20; i++) {
-        expect(await claim(true), `upload ${i + 1}`).toBe('ok');
-        await age('30 seconds');
-      }
-      expect(await claim(true)).toBe('too_fast');
-      expect(await claim(false)).toBe('ok');
-      await age('30 seconds');
-      expect(await claim(true)).toBe('too_fast');
-      expect((await row()).n).toBe(20);
-      await db.sql(`update public.profiles set banner_day = banner_day - 1 where id = $1`, [u]);
-      expect(await claim(true)).toBe('ok');
-      expect(await row()).toMatchObject({ day: await today(), n: 1 });
-    });
-
-    it('no profile is no_profile; of two claims sent together, the second finds the slot held', async () => {
-      expect(await claim(true, await db.addUser())).toBe('no_profile');
-      const [a, b] = await Promise.all([claim(true), claim(true)]);
-      expect([a, b].sort()).toEqual(['ok', 'too_fast']);
-      expect((await row()).n).toBe(1);
-    });
   });
 
   it('activity buckets by utc day and clamps a run\'s time to [2026-01-01, now + 1 day]', async () => {
@@ -1302,7 +1057,7 @@ describe('functions', () => {
          'gridshot', 30000, 30000, random() * 1000, 1, 30, '{}', true
        from auth.users u, generate_series(1, 3)`,
     );
-    // Three badges each, and a pick: half pick one they hold, half one they do not (the rarest shows).
+    // Three badges each, and a pick: half pick one they hold, half one they do not (none shows).
     await db.sql(`insert into public.badges (user_id, badge) select u.id, b from auth.users u, unnest(array['podium', 'supporter', 'beta']) b`);
     await db.sql(`update public.profiles set badge = case when random() < 0.5 then 'beta' else 'dev' end`);
     await db.sql('commit');
@@ -1323,11 +1078,11 @@ describe('functions', () => {
       expect([text, t.rows]).toEqual([text, rows]);
       expect(t.ms, text).toBeLessThan(1500);
     }
-    // Every row carries its badge: the pick where held, else the rarest.
+    // Every row carries its badge: the pick where held, else none.
     const badges = await db.sql<{ badge: string; pick: string }>(
       `select b.badge, p.badge as pick from public.board_page('gridshot', 30000, null, 100, 0) b join public.profiles p on p.id = b.user_id`,
     );
-    expect(badges.map((b) => b.badge)).toEqual(badges.map((b) => (b.pick === 'dev' ? 'supporter' : 'beta')));
+    expect(badges.map((b) => b.badge)).toEqual(badges.map((b) => (b.pick === 'dev' ? null : 'beta')));
     expect(new Set(badges.map((b) => b.badge)).size).toBe(2);
     // The podiums of the 12 seasons, as the superuser (season_podiums_at is internal): 12 boards
     // without a run, and gridshot 30 s's 60000 runs a month at a time.
@@ -1430,75 +1185,7 @@ describe('functions', () => {
     expect(ms, 'daily_days').toBeLessThan(1500);
   }, 600_000);
 
-  it('a banner\'s check costs the same at any rank: 20000 players, runs on every board', async () => {
-    // 20000 players with 20 runs each spread over the 13 boards, and 5 grinders with 2000 runs each
-    // on gridshot 30 s scoring above everyone else's, whose runs the walk must step past.
-    await db.sql('begin');
-    await db.sql('set local session_replication_role = replica');
-    await db.sql(`insert into auth.users (id) select gen_random_uuid() from generate_series(1, 20005)`);
-    await db.sql(`insert into public.profiles (id, handle) select id, 'pl_' || row_number() over () from auth.users`);
-    await db.sql(
-      `insert into public.runs (user_id, id, at, drill, duration_ms, played_ms, score, accuracy, cm360, data, verified)
-       select u.id, gen_random_uuid(), now() - make_interval(secs => random() * 30 * 86400), b.drill, b.duration_ms, 1000,
-         random() * 1000, 1, 30, '{}', true
-       from (select id, row_number() over () as n from auth.users) u
-       cross join generate_series(1, 20) k
-       join public.boards() b on b.ord = 1 + ((u.n * 7 + k * 5) % 13)
-       where u.n > 5`,
-    );
-    await db.sql(
-      `insert into public.runs (user_id, id, at, drill, duration_ms, played_ms, score, accuracy, cm360, data, verified)
-       select u.id, gen_random_uuid(), now() - make_interval(secs => random() * 30 * 86400), 'gridshot', 30000, 30000,
-         1000 + random() * 100, 1, 30, '{}', true
-       from (select id, row_number() over () as n from auth.users) u cross join generate_series(1, 2000) k
-       where u.n <= 5`,
-    );
-    await db.sql('commit');
-    await db.sql('analyze');
-    const [{ n }] = await db.sql<{ n: number }>(`select count(*)::int as n from public.runs`);
-    expect(n).toBe(20000 * 20 + 5 * 2000);
-
-    const ranks = [1, 3, 4, 6, 10, 11, 100, 1000, 10000];
-    const players = await db.sql<{ rank: number; handle: string }>(
-      `select rank::int, handle from public.board_ranked('gridshot', 30000, null) where rank = any($1) order by rank`,
-      [ranks],
-    );
-    expect(players.map((p) => p.rank)).toEqual(ranks);
-    const last = await db.sql<{ rank: number; handle: string }>(
-      `select rank::int, handle from public.board_ranked('gridshot', 30000, null) order by rank desc limit 1`,
-    );
-    players.push(last[0]);
-    /** The fastest of three reads of the profile, in ms, and its banner. */
-    const page = async (handle: string) => {
-      let ms = Infinity;
-      let banner: unknown;
-      for (let i = 0; i < 3; i++) {
-        const t0 = performance.now();
-        const [{ v }] = await as<{ v: Row }>(ANON, `select public.profile_page($1) as v`, [handle]);
-        ms = Math.min(ms, performance.now() - t0);
-        banner = v.banner;
-      }
-      return { ms, banner };
-    };
-    const timings: Record<string, number[]> = {};
-    for (const banner of ['grid', 'podium', 'top10', 'first-gridshot']) {
-      await db.sql(`update public.profiles set banner = $1`, [banner]);
-      const max = banner === 'grid' ? Infinity : banner === 'podium' ? 3 : banner === 'top10' ? 10 : 1;
-      timings[banner] = [];
-      for (const p of players) {
-        const t = await page(p.handle);
-        // The players run on other boards too: an unlock may also come from one of those.
-        if (p.rank <= max) expect([banner, p.rank, t.banner]).toEqual([banner, p.rank, banner]);
-        timings[banner].push(Math.round(t.ms * 10) / 10);
-      }
-      // Flat by rank: the last player costs about what the first does.
-      const ms = timings[banner];
-      expect(Math.max(...ms), `${banner}: ${ms.join(' ')}`).toBeLessThan(Math.max(5 * Math.min(...ms), 30));
-    }
-    if (process.env.BANNER_TIMINGS) console.log(JSON.stringify({ ranks: players.map((p) => p.rank), timings }));
-  }, 300_000);
-
-  it('the logs bucket exists and is private; the avatars and banners buckets are public', async () => {
+  it('the logs bucket exists and is private; the avatars bucket is public; the banners bucket is left to scripts/purge-banners.mts (migration 000023 runs no storage statement)', async () => {
     expect(await db.sql(`select id, name, public, file_size_limit from storage.buckets order by id`)).toEqual([
       { id: 'avatars', name: 'avatars', public: true, file_size_limit: 65536 },
       { id: 'banners', name: 'banners', public: true, file_size_limit: 524288 },

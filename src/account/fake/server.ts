@@ -8,10 +8,8 @@ import { dailyKey } from '../../daily/seed';
 import type { RunRow, SubmitResult } from '../backend';
 import type { Board } from '../boards';
 import { avatarOfPath, avatarPaths, storageAvatarPath, storageAvatarUrl } from '../avatarUpload';
-import type { BannerFile } from '../bannerUpload';
 import { ticketKey } from '../ticket';
 import { AVATAR_DAY_MAX, AVATAR_GAP_MS } from '../../server/avatar';
-import { BANNER_DAY_MAX, BANNER_GAP_MS } from '../../server/banner';
 import { MINTS_BOARD_HOUR_MAX, MINTS_DAY_MAX, SUBMITS_DAY_MAX, SUBMIT_GAP_MS, SUBMIT_LEASE_MS } from './limits';
 import { awardFor, awardRanksAt, revoked } from './badges';
 import { dailyBestFor, dailyRanked } from './daily';
@@ -38,9 +36,9 @@ export class FakeServerStore implements ServerStore {
     return this.read().users.some((u) => u.id === token) ? token : null;
   }
 
-  async profileOf(userId: string): Promise<{ handle: string; banned: boolean; bannerHidden: boolean; avatarHidden: boolean } | null> {
+  async profileOf(userId: string): Promise<{ handle: string; banned: boolean; avatarHidden: boolean } | null> {
     const p = this.read().profiles.find((x) => x.id === userId);
-    return p ? { handle: p.handle, banned: p.banned, bannerHidden: p.bannerHidden === true, avatarHidden: p.avatarHidden === true } : null;
+    return p ? { handle: p.handle, banned: p.banned, avatarHidden: p.avatarHidden === true } : null;
   }
 
   /** As mint_guard: rows past 24 hours pruned, then the hour's board limit and the day's limit. */
@@ -188,7 +186,7 @@ export class FakeServerStore implements ServerStore {
     return ids.at(-1) ?? null;
   }
 
-  /** The player's logs, banner and avatar, then the user and every row of theirs, their room rows included (the database's cascade). */
+  /** The player's logs and avatar, then the user and every row of theirs, their room rows included (the database's cascade). */
   async deleteUser(userId: string): Promise<boolean> {
     const s = this.read();
     if (!s.users.some((u) => u.id === userId)) return false;
@@ -201,7 +199,6 @@ export class FakeServerStore implements ServerStore {
       ...s,
       logs: keep(s.logs),
       logsAt: keep(s.logsAt),
-      banners: keep(s.banners ?? {}),
       avatars: keep(s.avatars ?? {}),
       users: s.users.filter((u) => u.id !== userId),
       profiles: s.profiles.filter((p) => p.id !== userId),
@@ -291,72 +288,6 @@ export class FakeServerStore implements ServerStore {
     return paths.filter((path) => named.has(path));
   }
 
-  async listBanners(prefix: string, cursor: string | null, limit: number): Promise<{ banners: { path: string; at: number }[]; next: string | null }> {
-    const banners = this.read().banners ?? {};
-    const paths = Object.keys(banners)
-      .filter((path) => path.startsWith(prefix) && (cursor === null || path > cursor))
-      .sort(cmp);
-    const page = paths.slice(0, Math.max(limit, 0));
-    const next = paths.length > page.length && page.length > 0 ? page[page.length - 1] : null;
-    return { banners: page.map((path) => ({ path, at: banners[path].at })), next };
-  }
-
-  /** Every path given is gone afterwards. */
-  async removeBanners(paths: readonly string[]): Promise<string[]> {
-    const s = this.read();
-    const banners = { ...s.banners };
-    for (const path of paths) delete banners[path];
-    this.write({ ...s, banners });
-    return [...paths];
-  }
-
-  /** As banner_claim (20261204000009_banner_limits.sql), on the fake's clock. */
-  async claimBanner(userId: string, upload: boolean): Promise<'ok' | 'too_fast' | 'no_profile'> {
-    const s = this.read();
-    const now = Date.now() + s.skewMs;
-    const p = s.profiles.find((x) => x.id === userId);
-    if (!p) return 'no_profile';
-    const day = new Date(now).toISOString().slice(0, 10);
-    const count = p.bannerDay === day ? (p.bannerDayCount ?? 0) : 0;
-    if ((p.bannerBusyUntil ?? -Infinity) > now || (upload && count >= BANNER_DAY_MAX)) return 'too_fast';
-    const next = { ...p, bannerBusyUntil: now + BANNER_GAP_MS, ...(upload ? { bannerDay: day, bannerDayCount: count + 1 } : {}) };
-    this.write({ ...s, profiles: s.profiles.map((x) => (x === p ? next : x)) });
-    return 'ok';
-  }
-
-  /** As the bucket takes it: the bytes as base64, written now. */
-  async putBanner(path: string, bytes: Uint8Array, type: string): Promise<boolean> {
-    const s = this.read();
-    this.write({ ...s, banners: { ...s.banners, [path]: { type, data: base64(bytes), at: Date.now() + s.skewMs } } });
-    return true;
-  }
-
-  async stampBanner(userId: string, file: BannerFile | null): Promise<boolean> {
-    const s = this.read();
-    if (!s.profiles.some((p) => p.id === userId)) return false;
-    this.write({ ...s, profiles: s.profiles.map((p) => (p.id === userId ? { ...p, bannerStamp: file } : p)) });
-    return true;
-  }
-
-  async clearBannerStamps(userIds: readonly string[]): Promise<void> {
-    const s = this.read();
-    const ids = new Set(userIds);
-    this.write({ ...s, profiles: s.profiles.map((p) => (ids.has(p.id) ? { ...p, bannerStamp: null } : p)) });
-  }
-
-  async bannerStamps(userIds: readonly string[]): Promise<{ userId: string; file: BannerFile }[]> {
-    const ids = new Set(userIds);
-    return this.read().profiles.flatMap((p) => (ids.has(p.id) && !p.banned && p.bannerHidden !== true && p.bannerStamp ? [{ userId: p.id, file: p.bannerStamp }] : []));
-  }
-
-  async hiddenBanners(limit: number): Promise<string[]> {
-    return this.read()
-      .profiles.filter((p) => p.bannerStamp && (p.banned || p.bannerHidden === true))
-      .map((p) => p.id)
-      .sort(cmp)
-      .slice(0, Math.max(limit, 0));
-  }
-
   /** As avatar_claim (20261204000013_avatars.sql), on the fake's clock. */
   async claimAvatar(userId: string, upload: boolean): Promise<'ok' | 'too_fast' | 'no_profile'> {
     const s = this.read();
@@ -371,7 +302,7 @@ export class FakeServerStore implements ServerStore {
     return 'ok';
   }
 
-  /** As putBanner, in the avatars bucket. */
+  /** As the bucket takes it: the bytes as base64, written now. */
   async putAvatar(path: string, bytes: Uint8Array, type: string): Promise<boolean> {
     const s = this.read();
     this.write({ ...s, avatars: { ...s.avatars, [path]: { type, data: base64(bytes), at: Date.now() + s.skewMs } } });

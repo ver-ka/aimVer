@@ -5,14 +5,11 @@
 // the bucket is swept for logs no run names, which a request that died between its run's write and
 // its log's upload, or an account deleted while a submission was on its way, leaves behind.
 // The stale logs go a batch at a time while full batches come back, within STALE_BUDGET_MS.
-// cleanupBanners removes the custom banners of banned players and hidden ones, every day, and sweeps
-// the same shard of the banners bucket for files no player's banner stamp names. cleanupAvatars does
-// the same for custom avatars: the banned and hidden players found by their files, and the sweep with
-// avatar_url (matched exactly) in place of the stamp. cleanupSubmissions forgets old submissions
-// (prune_submissions).
+// cleanupAvatars removes the custom avatars of banned players and hidden ones, every day, and sweeps
+// the same shard of the avatars bucket for files no player's avatar_url (matched exactly) names.
+// cleanupSubmissions forgets old submissions (prune_submissions).
 
 import { avatarOfPath, avatarPaths } from '../account/avatarUpload';
-import { bannerOfPath, bannerPaths } from '../account/bannerUpload';
 import { periodStart } from '../account/periods';
 import type { ServerDeps } from './store';
 
@@ -81,58 +78,7 @@ export async function cleanupLogs(deps: ServerDeps): Promise<{ removed: number; 
 }
 
 /**
- * The custom banners: first every player with a banner stamp who is banned or whose banner is
- * hidden loses the file and the stamp, a batch at a time (so a hidden banner is gone within a day);
- * then one shard of the bucket (orphanShard of `startedAt`) is swept for files no stamp of a player
- * who may show one names: no profile, banned, hidden, or another extension than the stamp's (left
- * by an upload whose removal or stamp failed), once ORPHAN_AGE_MS old (an upload stamps after it
- * writes). Pages go on while the cleanup that started at `startedAt` is within ORPHAN_BUDGET_MS; the
- * first of each part always runs. A path that is no banner's is left alone: only the server writes.
- */
-export async function cleanupBanners(deps: ServerDeps, startedAt: number): Promise<{ removed: number; failed: number }> {
-  const { store } = deps;
-  const now = deps.now();
-  const within = (page: number) => page === 0 || deps.now() - startedAt < ORPHAN_BUDGET_MS;
-  let removed = 0;
-  let failed = 0;
-
-  for (let page = 0; page < ORPHAN_PAGES && within(page); page++) {
-    const players = await store.hiddenBanners(CLEANUP_BATCH);
-    if (players.length === 0) break;
-    const gone = new Set(await store.removeBanners(players.flatMap(bannerPaths)));
-    const cleared = players.filter((id) => bannerPaths(id).every((p) => gone.has(p)));
-    if (cleared.length > 0) await store.clearBannerStamps(cleared);
-    removed += cleared.length;
-    failed += players.length - cleared.length;
-    // Nothing cleared: the same players would come back.
-    if (cleared.length === 0) break;
-  }
-
-  let cursor: string | null = null;
-  for (let page = 0; page < ORPHAN_PAGES && within(page); page++) {
-    const { banners, next }: Awaited<ReturnType<typeof store.listBanners>> = await store.listBanners(orphanShard(startedAt), cursor, CLEANUP_BATCH);
-    const old = banners.flatMap((b) => {
-      const of = bannerOfPath(b.path);
-      // An unknown time (NaN) is never old enough.
-      return of !== null && b.at <= now - ORPHAN_AGE_MS ? [{ path: b.path, ...of }] : [];
-    });
-    if (old.length > 0) {
-      const stamps = new Map((await store.bannerStamps([...new Set(old.map((b) => b.userId))])).map((x) => [x.userId, x.file.ext]));
-      const orphans = old.filter((b) => stamps.get(b.userId) !== b.ext).map((b) => b.path);
-      if (orphans.length > 0) {
-        const n = (await store.removeBanners(orphans)).length;
-        removed += n;
-        failed += orphans.length - n;
-      }
-    }
-    if (next === null) break;
-    cursor = next;
-  }
-  return { removed, failed };
-}
-
-/**
- * The custom avatars, as cleanupBanners the banners: first every player who is banned or whose avatar
+ * The custom avatars: first every player who is banned or whose avatar
  * is hidden and who has a file in the bucket (the flag alone decides, whatever avatar_url holds) loses
  * both files, then the URL, a batch at a time; then one shard of the bucket (orphanShard of
  * `startedAt`) is swept for files that are not the path of a shown player's own storage avatar URL,

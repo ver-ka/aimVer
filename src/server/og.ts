@@ -7,7 +7,6 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { AVATAR_BYTES_MAX, AVATAR_SIDE, isStorageAvatar } from '../account/avatarUpload';
 import { reaching, timed } from '../account/supabase/map';
 import type { Backend, ProfileInitial } from '../account/backend';
-import type { BannerId } from '../account/banners';
 import { isBoard, type Board } from '../account/boards';
 import { HANDLE_RE } from '../account/handle';
 import { UUID } from '../account/summary';
@@ -20,8 +19,6 @@ export interface OgData {
   cm360: number | null;
   /** The player's verified all-time best on each board they are ranked on, with its rank. */
   bests: { board: Board; score: number; rank: number }[];
-  /** The banner the profile shows: profile_page's answer, already held to what is allowed. */
-  banner: BannerId | null;
   /**
    * The profile page's first paint (ProfileClient's `initial`): the reads as the browser makes them,
    * from Supabase only (never the fake's fixture, which is not the browser's fake).
@@ -118,7 +115,6 @@ export async function loadOgData(handle: string): Promise<OgData | null> {
   const p = page.data.profile;
   const bests = await reads.bests(p.id);
   if (!bests.ok) throw new Error(`profile_bests: ${bests.error}`);
-  const customUrl = p.bannerFile === null ? null : reads.bannerUrl(p.id, p.bannerFile);
   // Supabase's reads are what the browser reads too; the fake's fixture is not the browser's fake.
   const liveReads = reads.kind === 'supabase';
   return {
@@ -126,8 +122,7 @@ export async function loadOgData(handle: string): Promise<OgData | null> {
     country: p.country,
     cm360: p.setup?.cm360 ?? null,
     bests: bests.data.map((b) => ({ board: b.board, score: b.score, rank: b.rank })),
-    banner: p.banner,
-    ...(liveReads ? { initial: { page: page.data, bests: bests.data, customUrl } } : {}),
+    ...(liveReads ? { initial: { page: page.data, bests: bests.data } } : {}),
   };
 }
 

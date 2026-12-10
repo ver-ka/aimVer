@@ -10,7 +10,6 @@ import type { RoomAction, RoomActError, RoomPeek, RoomRead } from '../rooms/stat
 import type { DrillId } from '../sim';
 import type { RunSummary } from '../store';
 import type { BadgeId, EarnedBadge } from './badges';
-import type { BannerFile } from './bannerUpload';
 import type { Board } from './boards';
 import type { Inhuman } from './plausibility';
 import type { OwnProfile, ProfilePatch, PublicProfile } from './profile';
@@ -67,7 +66,7 @@ export function overlapCursor(cursor: string | null, ms: number): string | null 
   const t = Date.parse(`${date}T${time}.${(frac + '000').slice(0, 3)}${z}`);
   return Number.isFinite(t) ? `${new Date(t - ms).toISOString()}${cursor.slice(bar)}` : cursor;
 }
-/** `badge`: the one badge the row shows, the player's pick while earned, else their rarest, else null (shownBadge). */
+/** `badge`: the one badge the row shows, the player's pick while earned, else null (shownBadge). */
 export interface BoardRow { rank: number; userId: string; handle: string; avatarUrl: string | null; country: string | null; runId: string; score: number; accuracy: number; cm360: number; at: string; hasLog: boolean; badge: BadgeId | null }
 export interface BestRow { board: Board; rank: number; total: number; runId: string; score: number; accuracy: number; cm360: number; at: string; hasLog: boolean }
 export interface RecentRow { runId: string; board: Board; score: number; accuracy: number; cm360: number; at: string; hasLog: boolean; held: boolean }
@@ -88,8 +87,8 @@ export const DAILY_DAYS_SPAN = 42;
 export interface SeriesPoint { score: number; at: string }
 /** `badges`: every badge the player holds, rarest first. */
 export interface ProfilePage { profile: PublicProfile; runs: number; playedMs: number; drills: number; badges: EarnedBadge[] }
-/** What the profile page paints before its own reads (from the server's public reads): the profile, its bests, and a custom banner's URL. */
-export interface ProfileInitial { page: ProfilePage; bests: BestRow[]; customUrl: string | null }
+/** What the profile page paints before its own reads (from the server's public reads): the profile and its bests. */
+export interface ProfileInitial { page: ProfilePage; bests: BestRow[] }
 /** One of a finished season's top 3 on a board. `month` is `yyyy-mm`. */
 export interface SeasonPodium { month: string; board: Board; rank: 1 | 2 | 3; userId: string; handle: string; avatarUrl: string | null; score: number }
 /** A counted run, with its player's handle, avatar and country; the summary's setup fields are HIDDEN_SETUP when the player hides their setup. */
@@ -275,16 +274,6 @@ export interface Backend {
   /** POST /api/runs; see submitResOf. */
   submit(summary: RunSummary, ticket: Ticket, logGz: Uint8Array): Promise<Res<SubmitResult, SubmitError>>;
   /**
-   * Stores the player's custom banner through the server (POST /api/banner), replacing theirs (one
-   * file a player), and answers its URL. The player's file is checked and re-encoded first
-   * (bannerUpload.ts checkBanner): `invalid` when it is no PNG, JPEG or WebP by its bytes or does not
-   * decode, `too_large` past 1 MiB or 3000 × 1000 pixels; the server holds what is sent to its own
-   * rule again. `too_fast` past the rate limit (once every 30 s, 20 a UTC day).
-   */
-  uploadBanner(file: Blob): Promise<Res<{ url: string }, 'invalid' | 'too_large' | 'too_fast'>>;
-  /** Removes the player's custom banner (DELETE /api/banner); none stored is no error. `too_fast` within 30 s of an upload or removal. */
-  removeBanner(): Promise<Res<null, 'too_fast'>>;
-  /**
    * Stores the player's custom avatar through the server (POST /api/avatar), replacing theirs, and
    * answers its URL. The file is checked and re-encoded first (avatarUpload.ts checkAvatar: the
    * centre square at 256 × 256, a JPEG, no metadata): `invalid` when it is no PNG, JPEG or WebP by its
@@ -299,8 +288,6 @@ export interface Backend {
    * None stored is no error. `too_fast` within 30 s of an upload or removal.
    */
   removeAvatar(): Promise<Res<null, 'too_fast'>>;
-  /** A stored banner's URL, from the player's id and the file's known extension alone, `?v=` its upload time; null when it cannot be built. */
-  bannerUrl(userId: string, file: BannerFile): string | null;
   exportAll(): Promise<Res<AccountExport>>;
   /** Deletes the account and everything it holds, then signs out. */
   deleteAccount(): Promise<Res<null>>;

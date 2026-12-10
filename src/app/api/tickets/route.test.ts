@@ -39,7 +39,7 @@ describe('POST /api/tickets', () => {
   });
 
   it("a daily body reaches the core: today's daily tickets, each signed with its day", async () => {
-    state.profiles.push({ id: ME, handle: 'me', avatarUrl: null, bio: '', country: null, socials: {}, setup: null, finder: null, bannerChoice: null, createdAt: new Date().toISOString(), showSetup: true, showFinder: true, handleChangedAt: null, banned: false });
+    state.profiles.push({ id: ME, handle: 'me', avatarUrl: null, bio: '', country: null, socials: {}, setup: null, finder: null, createdAt: new Date().toISOString(), showSetup: true, showFinder: true, handleChangedAt: null, banned: false });
     const res = await post(JSON.stringify({ daily: true, count: 2 }));
     expect(res.status).toBe(200);
     const { tickets } = (await res.json()) as { tickets: { daily?: number }[] };

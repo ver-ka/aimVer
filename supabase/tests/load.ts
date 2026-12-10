@@ -6,8 +6,7 @@ import type { Db } from './harness';
 
 /**
  * Users, profiles, runs, docs and daily verdicts (daily_runs) of `state` into the tables, as the superuser, plus a row in
- * storage.objects for each stored log (bucket `logs`) and banner (bucket `banners`, written when the
- * fake wrote it). Triggers are off while it loads
+ * storage.objects for each stored log (bucket `logs`). Triggers are off while it loads
  * (session_replication_role = replica), so `updated_at` keeps the fake's value and no quota or
  * handle check runs; the tables' own checks still do. Daily verdicts load only where daily_runs
  * exists (a database migrated through 000021); rooms (rooms, room_members, room_rounds, room_results
@@ -29,10 +28,6 @@ export async function loadState(db: Db, state: FakeState): Promise<void> {
     socials: p.socials,
     setup: p.setup,
     finder: p.finder,
-    banner: p.bannerChoice ?? null,
-    banner_hidden: p.bannerHidden === true,
-    banner_ext: p.bannerStamp?.ext ?? null,
-    banner_at: p.bannerStamp ? new Date(p.bannerStamp.v).toISOString() : null,
     show_setup: p.showSetup,
     show_finder: p.showFinder,
     handle_changed_at: p.handleChangedAt,
@@ -140,7 +135,6 @@ export async function loadState(db: Db, state: FakeState): Promise<void> {
     })),
   );
   const roomLimits = (state.roomLimits ?? []).map((l) => ({ user_id: l.userId, kind: l.kind, at: at(l.at), room_id: l.roomId ?? null, round: l.round ?? null }));
-  const banners = Object.entries(state.banners ?? {}).map(([name, b]) => ({ name, created_at: at(b.at), updated_at: at(b.at) }));
 
   const [{ withBadges }] = await db.sql<{ withBadges: boolean }>(`select to_regclass('public.badges') is not null as "withBadges"`);
 
@@ -149,10 +143,10 @@ export async function loadState(db: Db, state: FakeState): Promise<void> {
     await db.sql('set local session_replication_role = replica');
     await db.sql(`insert into auth.users (id) select x.id from jsonb_to_recordset($1::jsonb) as x(id uuid)`, [JSON.stringify(users)]);
     await db.sql(
-      `insert into public.profiles (id, handle, avatar_url, bio, country, socials, setup, finder, banner, banner_hidden,
-         banner_ext, banner_at, show_setup, show_finder, handle_changed_at, banned, created_at)
+      `insert into public.profiles (id, handle, avatar_url, bio, country, socials, setup, finder,
+         show_setup, show_finder, handle_changed_at, banned, created_at)
        select * from jsonb_to_recordset($1::jsonb) as x(id uuid, handle text, avatar_url text, bio text, country text,
-         socials jsonb, setup jsonb, finder jsonb, banner text, banner_hidden boolean, banner_ext text, banner_at timestamptz,
+         socials jsonb, setup jsonb, finder jsonb,
          show_setup boolean, show_finder boolean,
          handle_changed_at timestamptz, banned boolean, created_at timestamptz)`,
       [JSON.stringify(profiles)],
@@ -233,11 +227,6 @@ export async function loadState(db: Db, state: FakeState): Promise<void> {
     await db.sql(`insert into storage.objects (bucket_id, name) select 'logs', x.name from jsonb_to_recordset($1::jsonb) as x(name text)`, [
       JSON.stringify(logs),
     ]);
-    await db.sql(
-      `insert into storage.objects (bucket_id, name, created_at, updated_at)
-       select 'banners', x.name, x.created_at, x.updated_at from jsonb_to_recordset($1::jsonb) as x(name text, created_at timestamptz, updated_at timestamptz)`,
-      [JSON.stringify(banners)],
-    );
     await db.sql('commit');
   } catch (e) {
     await db.sql('rollback');

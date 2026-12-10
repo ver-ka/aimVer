@@ -478,7 +478,7 @@ describe('badges', () => {
     // The rest of the page is as before.
     const page = (await pageOf('reads_one'))!;
     expect(Object.keys(page).sort()).toEqual(
-      ['badges', 'banner', 'banner_file', 'avatar_url', 'bio', 'country', 'created_at', 'drills', 'finder', 'handle', 'id', 'played_ms', 'runs', 'setup', 'socials'].sort(),
+      ['badges', 'avatar_url', 'bio', 'country', 'created_at', 'drills', 'finder', 'handle', 'id', 'played_ms', 'runs', 'setup', 'socials'].sort(),
     );
     // Banned: no page at all (guard), and the beta kept does not show anywhere.
     await run(u);
@@ -488,7 +488,7 @@ describe('badges', () => {
     expect(await boardBadges(GRID30, [u])).toEqual({ page: [], rank: [] });
   });
 
-  it('board rows carry the pick when earned, else the rarest, else null', async () => {
+  it('board rows carry the pick while held, else null', async () => {
     const [a, b, c] = [await player(), await player(), await player()];
     await run(a, { score: 300 });
     await run(b, { score: 200 });
@@ -497,22 +497,22 @@ describe('badges', () => {
       db.sql(`insert into public.badges (user_id, badge) select $1, unnest($2::text[])`, [uid, badges]);
     await give(a, ['podium', 'beta']);
     await give(b, ['podium', 'beta']);
-    // a stores dev through the API (unearned): the rarest shows. b picks beta (earned): beta shows. c has none: null.
+    // a stores dev through the API (unearned): none shows. b picks beta (held): beta shows. c has none: null.
     await db.as(user(a), (q) => q(`update public.profiles set badge = 'dev' where id = $1`, [a]));
     await db.as(user(b), (q) => q(`update public.profiles set badge = 'beta' where id = $1`, [b]));
     await db.as(user(c), (q) => q(`update public.profiles set badge = 'dev' where id = $1`, [c]));
-    const want = [[a, 'podium'], [b, 'beta'], [c, null]];
+    const want = [[a, null], [b, 'beta'], [c, null]];
     expect(await boardBadges(GRID30, [a, b, c])).toEqual({ page: want, rank: want });
-    // Auto (no pick): the rarest.
+    // No pick: none, though b holds two.
     await db.sql(`update public.profiles set badge = null where id = $1`, [b]);
-    expect((await boardBadges(GRID30, [b])).rank).toEqual([[b, 'podium']]);
+    expect((await boardBadges(GRID30, [b])).rank).toEqual([[b, null]]);
     // The rows are still in rank order with the 12 columns first, then badge.
     const [row] = await anon(`select * from public.board_page('gridshot', 30000, null, 1, 1)`);
     expect(Object.keys(row)).toEqual(['rank', 'total', 'user_id', 'handle', 'avatar_url', 'country', 'run_id', 'score', 'accuracy', 'cm360', 'at', 'has_log', 'badge']);
     expect([Number(row.rank), row.user_id]).toEqual([2, b]);
   });
 
-  it('a revoked pick falls back: hiding the run of a picked first shows the next rarest', async () => {
+  it('a revoked pick shows none: hiding the run of a picked first leaves the pick unheld', async () => {
     const u = await player(BETA);
     const g60 = await run(u, { durationMs: 60000 });
     await run(u);
@@ -522,7 +522,7 @@ describe('badges', () => {
     expect(await boardBadges(GRID30, [u])).toEqual({ page: [[u, 'first']], rank: [[u, 'first']] });
     await db.sql(`update public.runs set hidden = true where user_id = $1 and id = $2`, [u, g60]);
     expect(await badgesOf(u)).toEqual(['beta']);
-    expect(await boardBadges(GRID30, [u])).toEqual({ page: [[u, 'beta']], rank: [[u, 'beta']] });
+    expect(await boardBadges(GRID30, [u])).toEqual({ page: [[u, null]], rank: [[u, null]] });
     expect(((await pageOf((await db.sql<{ handle: string }>(`select handle from public.profiles where id = $1`, [u]))[0].handle))!.badges as { id: string }[]).map((x) => x.id)).toEqual(['beta']);
   });
 

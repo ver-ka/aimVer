@@ -11,7 +11,7 @@ import { boardText } from '../src/app/play/result/stats';
 import { CLUSTERS_CAP_MS, DRILL_IDS } from '../src/sim';
 import { SETTINGS_KEY } from '../src/store/settings';
 import type { RunSummary } from '../src/store';
-import { SEASONS_NOW, asPlayer, fakeState, useFake, withJanuaryRuns, withLoggedRun, withSupporter } from './account';
+import { SEASONS_NOW, asPlayer, everyonePicks, fakeState, useFake, withJanuaryRuns, withLoggedRun, withPicks, withSupporter } from './account';
 import { seedHistory, summary } from './history-seed';
 import { THEMES, contrast, expectPng, noSentences, paletteColour, withTheme } from './helpers';
 
@@ -636,15 +636,17 @@ test.describe('boards', () => {
     await expect(page.getByTestId('lb-pinned').getByTestId('lb-rank')).toHaveText('#105');
   });
 
-  test('rows show one badge beside the handle: the pick or the rarest', async ({ page }) => {
+  test('rows show one badge beside the handle: the pick, and none without one', async ({ page }) => {
     const state = withSupporter(fixtureState(FIXTURE_NOW), 'demo');
     const demo = state.profiles.find((p) => p.handle === 'demo')!;
-    // demo picks a badge that is not their rarest, so the row proves the pick, not auto
     expect(liveIds(state, demo.id)).toContain('beta');
-    expect(shownBadge(null, liveIds(state, demo.id))).not.toBe('beta');
-    demo.badgeChoice = 'beta';
     const all = standings(state, grid30);
+    // a badge is opt-in: some players pick one, the rest show none
+    withPicks(state, all.map((r) => r.userId));
+    demo.badgeChoice = 'beta';
     const own = all[104];
+    // the pinned own row picks one too
+    state.profiles.find((p) => p.id === own.userId)!.badgeChoice = 'beta';
     // every fixture player holds one (beta tester): #20 is stripped of theirs, for a row without
     state.badges = state.badges!.filter((b) => b.userId !== all[19].userId);
     await useFake(page, asPlayer(state, handleOf(state, own.userId)));
@@ -681,7 +683,7 @@ test.describe('boards', () => {
   });
 
   test("a badge is named as a badge; its tip gives its name and what it is for, on hover and focus", async ({ page }) => {
-    const state = fixtureState(FIXTURE_NOW);
+    const state = everyonePicks(fixtureState(FIXTURE_NOW));
     const top = standings(state, grid30)[0];
     const id = shownBadge(state.profiles.find((p) => p.id === top.userId)!.badgeChoice ?? null, liveIds(state, top.userId))!;
     const def = badgeDef(id);
@@ -721,7 +723,7 @@ test.describe('boards', () => {
   });
 
   test('row badges are not tab stops: Tab from the period switch reaches the first row link, then the next link', async ({ page }) => {
-    await useFake(page, fixtureState(FIXTURE_NOW));
+    await useFake(page, everyonePicks(fixtureState(FIXTURE_NOW)));
     await open(page, '/leaderboards/gridshot/30');
     const first = rows(page).first();
     await expect(first.getByTestId('lb-badge')).toBeVisible();
@@ -740,7 +742,7 @@ test.describe('boards', () => {
   test('on a touch screen a tap shows a badge\'s tip, a tap on another moves it, a tap elsewhere hides it', async ({ browser }) => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'dark' });
     const page = await ctx.newPage();
-    await useFake(page, fixtureState(FIXTURE_NOW));
+    await useFake(page, everyonePicks(fixtureState(FIXTURE_NOW)));
     await open(page, '/leaderboards/gridshot/30');
     expect(await page.evaluate(() => matchMedia('(hover: hover)').matches)).toBe(false);
     const [one, two] = [rows(page).nth(3).getByTestId('lb-badge'), rows(page).nth(4).getByTestId('lb-badge')];
@@ -774,7 +776,7 @@ test.describe('boards', () => {
   });
 
   test('no extra board reads: the badge comes with the rows (guard)', async ({ page }) => {
-    const state = fixtureState(FIXTURE_NOW);
+    const state = everyonePicks(fixtureState(FIXTURE_NOW));
     const own = standings(state, grid30)[104];
     await useFake(page, { ...asPlayer(state, handleOf(state, own.userId)), reads: {} });
     await open(page, '/leaderboards/gridshot/30');
@@ -793,7 +795,7 @@ test.describe('boards', () => {
   });
 
   test('390 px with a 16-character handle: no sideways scroll, the badge is whole inside the cell', async ({ page }) => {
-    const state = fixtureState(FIXTURE_NOW);
+    const state = everyonePicks(fixtureState(FIXTURE_NOW));
     const all = standings(state, grid30);
     const top = state.profiles.find((p) => p.id === all[0].userId)!;
     top.handle = 'longest_handle16';
@@ -835,7 +837,7 @@ test.describe('boards', () => {
   });
 
   test('390 px: a short handle stays whole beside its badge and its top n%', async ({ page }) => {
-    const state = fixtureState(FIXTURE_NOW);
+    const state = everyonePicks(fixtureState(FIXTURE_NOW));
     await page.setViewportSize({ width: 390, height: 844 });
     await useFake(page, asPlayer(state, 'demo'));
     await open(page, '/leaderboards/gridshot/30');

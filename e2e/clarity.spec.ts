@@ -220,7 +220,7 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
   { name: 'sign-in', path: '/account', ready: readySignIn, selector: 'main.page' },
   { name: 'claim', path: '/account', ready: readyClaim, selector: 'main.page' },
   { name: 'account-editor', path: '/account', ready: readyAccountEditor, selector: 'main.page' },
-  // the editor's badge picker: auto (the rarest) and demo's earned badges
+  // the editor's badge picker: none and demo's earned badges
   { name: 'badge-picker', path: '/account', ready: readyBadgePicker, selector: 'main.page' },
   { name: 'delete-armed', path: '/account', ready: readyDeleteArmed, selector: 'main.page' },
   // the sens finder (a session played in test mode), the turn check and the converter

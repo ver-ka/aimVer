@@ -803,43 +803,20 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .ac-set { display: grid; gap: 14px; margin: 0; padding: 0; border: 0; min-width: 0; }
 /* no inline padding (a legend's default 2px): its word on the labels' edge */
 .ac-set > legend { width: 100%; margin-bottom: 14px; padding-inline: 0; }
-/* The banner picker: a tile per choice, its picture over its label; a locked or not-yet choice dimmed. */
-.ac-bns { margin: 0; padding: 0; border: 0; min-width: 0; }
-.ac-bns > legend { width: 100%; margin-bottom: 14px; padding: 14px 0 0; }
-.ac-bn-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin: 0 -6px; }
-.ac-bn-grid + .ac-bn-grid, .ac-bns .pf-failed + .ac-bn-grid { margin-top: 12px; }
-.ac-bns .pf-failed { margin-top: 16px; }
-.ac-bn { position: relative; display: grid; gap: 7px; padding: 5px 5px 7px; border-radius: 9px; }
-/* one that cannot be picked is no card: no fill, no edge */
-.ac-bn.off { cursor: default; }
-.ac-bn.off:not(.on), .ac-bn.off:not(.on):hover { background: transparent; border-color: transparent; }
-.ac-bn-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
-.ac-bn.off .ac-bn-art { opacity: 0.35; filter: grayscale(0.6); }
-.ac-bn-in { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
-.ac-bn:has(.ac-bn-in:focus-visible) { outline: 1px solid var(--blue); outline-offset: 2px; }
-.ac-bn-art { display: block; aspect-ratio: 4 / 1; border-radius: 6px; background-size: cover; background-position: center; }
-.ac-bn-none { background: var(--bg); border: 1px solid var(--line); }
-.ac-bn-custom { border: 1px dashed var(--line); }
-.ac-bn-label { padding: 0 2px; font-size: 13px; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ac-bn.on .ac-bn-label { color: var(--hi); }
-.ac-bn.off .ac-bn-label { color: var(--dim); }
-.ac-bn-lock { position: absolute; top: 9px; left: 9px; padding: 0 6px; font-size: 11px; color: var(--fg); background: var(--bg2); border: 1px solid var(--line); border-radius: 5px; }
-/* custom: the player's own image, cropped to fill, beside upload and remove */
-.ac-bn-own { display: grid; grid-template-columns: minmax(150px, 300px) minmax(0, 1fr); align-items: center; gap: 12px 20px; margin: 12px -6px 0; }
-.ac-bn-img { position: relative; overflow: hidden; background: var(--bg); }
-.ac-bn-img img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.ac-bn-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding-bottom: 24px; }
+/* The avatar picker's fieldset: the picture beside its upload and remove. */
+.ac-pick { margin: 0; padding: 0; border: 0; min-width: 0; }
+.ac-pick > legend { width: 100%; margin-bottom: 14px; padding: 14px 0 0; }
+.ac-pick-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding-bottom: 24px; }
 /* The badge picker: a wrapping row of chips, auto first (the badge it shows after a rule, dimmed), then each earned badge's glyph and name. */
 .ac-bdgs { margin: 0; padding: 0; border: 0; min-width: 0; }
 .ac-bdgs > legend { width: 100%; margin-bottom: 14px; padding: 14px 0 0; }
 .ac-bdg-list { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-/* each choice its badge's ring (BadgeIcon) and name; auto the ring it shows after a rule */
+/* each choice its badge's ring (BadgeIcon) and name; none just its name */
 .ac-bdg { position: relative; display: inline-flex; align-items: center; gap: 9px; min-height: 44px; box-sizing: border-box; padding: 6px 10px 6px 6px; font-size: 13px; line-height: 18px; color: var(--fg); white-space: nowrap; }
 .ac-bdg.on { color: var(--hi); }
+.ac-bdg[data-badge-choice="none"] { padding-left: 10px; }
 .ac-bdg-in { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
 .ac-bdg:has(.ac-bdg-in:focus-visible) { outline: 1px solid var(--blue); outline-offset: 2px; }
-.ac-bdg-auto-name { padding-left: 6px; }
-.ac-bdg-auto { display: inline-flex; align-items: center; gap: 8px; margin-left: 1px; padding-left: 10px; border-left: 1px solid var(--line); color: var(--dim); }
 .ac-bdg-empty { font-size: 13px; }
 .ac-bdgs .pf-failed { margin-top: 12px; }
 .ac-file { position: relative; }
@@ -873,8 +850,7 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
   .ac-c { grid-area: c; }
   .ac-a { grid-area: a; justify-content: flex-end; }
   .ac-acts { padding: 0; gap: 10px; }
-  .ac-bn-own { grid-template-columns: minmax(0, 1fr); }
-  .ac-bn-acts { padding: 0 6px; }
+  .ac-pick-acts { padding: 0 6px; }
 }
 
 /* Profile (/u/<handle>): the head card, bests beside the setup card, the year's activity, progress and recent runs, each a card. */
@@ -893,7 +869,7 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .pf-unit { margin-left: 4px; font-size: 12px; font-weight: 400; color: var(--dim); }
 .pf-head, .pf-bests, .pf-setup, .pf-activity, .pf-progress, .pf-recent, .pf-seasons { background: var(--bg2); border-radius: 10px; padding: 20px 24px; }
 .pf-head { position: relative; padding: 28px 32px; }
-/* The hero: the same height with a banner or without, so a banner arriving never moves the page. */
+/* The hero: a fixed minimum height. */
 .pf-top { position: relative; isolation: isolate; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 32px; min-height: 132px; }
 .pf-id { display: flex; align-items: center; gap: 20px; min-width: 0; }
 .pf-who { display: grid; gap: 8px; min-width: 0; }
@@ -913,20 +889,6 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .pf-place { display: grid; gap: 4px; margin-left: 4px; padding-left: 36px; border-left: 1px solid var(--line); }
 .pf-place .pf-label { order: -1; white-space: nowrap; }
 .pf-place b { font-size: 44px; line-height: 1; font-weight: 500; color: var(--hi); font-variant-numeric: tabular-nums; white-space: nowrap; }
-/*
- * The banner: behind the hero, bled to the card's edges, under a scrim that darkens towards the foot.
- * The handle and the numbers each sit on a solid panel of the card's colour, so their text
- * reads on any banner; the avatar wears a ring of the card's colour.
- */
-/* drawn a little wider than the card and shifted, so the drawing's middle falls between the handle's panel and the numbers' */
-.pf-banner { position: absolute; inset: -28px -32px -24px; z-index: -2; border-radius: 10px 10px 0 0; background-size: 118% auto; background-position: 88% 45%; }
-.pf-banner::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(to bottom, color-mix(in srgb, var(--bg2) 10%, transparent), color-mix(in srgb, var(--bg2) 45%, transparent) 75%, color-mix(in srgb, var(--bg2) 90%, transparent)); }
-/* a player's own image: the whole strip, cropped to fill, under the same scrim; it may be any picture, white included */
-.pf-banner-own { overflow: hidden; background: var(--bg); }
-.pf-banner-own img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.pf-has-banner :is(.pf-who, .pf-nums) { position: relative; }
-.pf-has-banner :is(.pf-who, .pf-nums)::before { content: ''; position: absolute; inset: -12px -14px; z-index: -1; border-radius: 10px; background: var(--bg2); }
-.pf-has-banner .pf-id > .av { box-shadow: 0 0 0 4px var(--bg2); }
 .pf-about { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 32px; margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }
 .pf-bio { margin: 0; color: var(--fg); font-size: 15px; overflow-wrap: anywhere; }
 .pf-socials { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; }
@@ -1064,8 +1026,6 @@ a.pf-score:hover { color: var(--blue); }
   .pf-head { padding: 20px; }
   .pf-top { grid-template-columns: minmax(0, 1fr); gap: 28px; min-height: 0; }
   .pf-id { gap: 16px; }
-  .pf-banner { inset: -20px -20px -20px; background-size: cover; background-position: center 30%; }
-  .pf-has-banner :is(.pf-who, .pf-nums)::before { inset: -10px -12px; }
   /* a long handle stays whole: the flag goes under it first */
   .pf-handle { font-size: 22px; }
   .pf-nums { flex-wrap: wrap; gap: 16px 28px; }

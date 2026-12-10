@@ -29,7 +29,6 @@ async function setup(withProfile: boolean, banned = false, now = NOW, daily: Dai
       socials: {},
       setup: null,
       finder: null,
-      bannerChoice: null,
       createdAt: new Date(NOW).toISOString(),
       showSetup: true,
       showFinder: true,

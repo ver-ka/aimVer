@@ -53,18 +53,18 @@ test('segmented groups show the selected option filled and ringed', async ({ pag
 test('selectable cards are checked', async ({ page }) => {
   await useFake(page, asPlayer(fixture(), 'demo'));
   await page.goto('/account');
-  const picker = page.getByTestId('banner-picker');
-  await expect(picker.getByRole('radio', { name: 'podium', exact: true })).toBeChecked();
-  const chosen = picker.locator('.ac-bn.on');
+  const picker = page.getByTestId('badge-picker');
+  await expect(picker.getByRole('radio', { name: 'none', exact: true })).toBeChecked();
+  const chosen = picker.locator('.ac-bdg.on');
   await expect(chosen).toHaveCount(1);
   await expect(chosen.locator('.opt-check')).toBeVisible();
   await expect.poll(() => css(chosen, 'border-color')).toBe(await paletteColour(page, '--blue'));
-  const other = picker.getByTestId('banner-dusk');
+  const other = picker.getByTestId('badge-beta');
   await expect(other.locator('.opt-check')).toBeHidden();
 
   await other.click();
   await expect(other.locator('.opt-check')).toBeVisible();
-  await expect(picker.getByTestId('banner-podium').locator('.opt-check')).toBeHidden();
+  await expect(picker.getByTestId('badge-none').locator('.opt-check')).toBeHidden();
 });
 
 test('a placeholder, a field\'s only label, reads in the labels\' --dim in both modes', async ({ page }) => {

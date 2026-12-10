@@ -1,9 +1,6 @@
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
 import { BADGES } from '../../src/account/badges';
-import { BANNERS, CUSTOM_BANNER, UNLOCK_RANK } from '../../src/account/banners';
-import { BANNER_BYTES_MAX, BANNER_EXTS, BANNER_TYPES } from '../../src/account/bannerUpload';
 import { RESERVED_HANDLES } from '../../src/account/handle';
 import { AVATAR_HOSTS, avatarOk } from '../../src/account/profile';
 import {
@@ -357,11 +354,6 @@ describe('schema', () => {
     expect(await db.sql(`select bio from public.profiles where id = $1`, [u1])).toEqual([{ bio: '' }]);
     for (const set of [
       `banned = true`,
-      `banner_hidden = true`,
-      `banner_ext = 'png', banner_at = now()`,
-      `banner_busy_until = null`,
-      `banner_day = null`,
-      `banner_day_count = 0`,
       `created_at = now()`,
       `handle_changed_at = null`,
       `id = '${u2}'`,
@@ -449,117 +441,6 @@ describe('schema', () => {
       ),
     ).toEqual([{ update: false, insert: true }]);
     await expect(setAvatar(u1, 'https://cdn.discordapp.com/avatars/1/a.png')).rejects.toMatchObject({ code: '42501' });
-  });
-
-  it('banners: a client stores a banner of the list or custom, and never banner_hidden', async () => {
-    await insertProfile(u1, 'player_one');
-    const setBanner = (v: string | null) =>
-      db.as(user(u1), (q) => q<{ banner: string | null }>(`update public.profiles set banner = $1 where id = $2 returning banner`, [v, u1]));
-    // Any id may be stored; profile_page decides what shows.
-    for (const v of [...BANNERS.map((b) => b.id), CUSTOM_BANNER, null]) expect(await setBanner(v)).toEqual([{ banner: v }]);
-    for (const v of ['', 'Grid', 'nope', 'first-', 'first-gridshot ', 'first-nope']) await expect(setBanner(v)).rejects.toThrow(/profiles_banner_check/);
-    await expect(db.as(user(u1), (q) => q(`update public.profiles set banner_hidden = true where id = $1`, [u1]))).rejects.toThrow(DENIED);
-    await expect(db.as(user(u2), (q) => q(`insert into public.profiles (id, handle, banner) values ($1, 'player_two', 'grid')`, [u2]))).rejects.toThrow(
-      DENIED,
-    );
-    expect(await db.sql(`select banner, banner_hidden from public.profiles where id = $1`, [u1])).toEqual([{ banner: null, banner_hidden: false }]);
-    await db.as(SERVICE, (q) => q(`update public.profiles set banner_hidden = true where id = $1`, [u1]));
-    expect(await db.sql(`select banner_hidden from public.profiles where id = $1`, [u1])).toEqual([{ banner_hidden: true }]);
-  });
-
-  describe('the banners bucket', () => {
-    // No `returning`: it would ask the select policy too, and the insert's own refusal is the point.
-    const put = async (who: Who, name: string, bucket = 'banners') => {
-      await db.as(who, (q) => q(`insert into storage.objects (bucket_id, name) values ($1, $2)`, [bucket, name]));
-      return db.sql(`select name from storage.objects where bucket_id = $1 and name = $2`, [bucket, name]);
-    };
-    const names = async (who: Who) =>
-      (await db.as(who, (q) => q<{ name: string }>(`select name from storage.objects where bucket_id = 'banners' order by name`))).map((r) => r.name);
-
-    it('is public, 1 MiB at most, png, jpeg and webp only, whatever a bucket made before held', async () => {
-      const row = { id: 'banners', name: 'banners', public: true, file_size_limit: BANNER_BYTES_MAX, allowed_mime_types: Object.values(BANNER_TYPES) };
-      const read = () => db.sql(`select id, name, public, file_size_limit, allowed_mime_types from storage.buckets where id = 'banners'`);
-      expect(await read()).toEqual([row]);
-      expect(row.allowed_mime_types).toEqual(['image/png', 'image/jpeg', 'image/webp']);
-      // The migration's insert again, over a bucket made by hand: private, unlimited, any type.
-      const migration = readFileSync(new URL('../migrations/20261204000008_banner_bucket.sql', import.meta.url), 'utf8');
-      const insert = /insert into storage\.buckets[\s\S]*?;/.exec(migration)![0];
-      const limits = readFileSync(new URL('../migrations/20261204000009_banner_limits.sql', import.meta.url), 'utf8');
-      const lower = /update storage\.buckets[\s\S]*?;/.exec(limits)![0];
-      await db.sql(`update storage.buckets set public = false, file_size_limit = null, allowed_mime_types = array['image/svg+xml', 'image/gif'] where id = 'banners'`);
-      await db.sql(insert);
-      await db.sql(lower);
-      expect(await read()).toEqual([row]);
-    });
-
-    it('no client writes, reads or removes an object of it, not even under their own names; the server does', async () => {
-      for (const who of [user(u1), ANON]) {
-        for (const ext of BANNER_EXTS) await expect(put(who, `${u1}/banner.${ext}`), `${who.role} ${ext}`).rejects.toThrow(RLS);
-      }
-      for (const ext of BANNER_EXTS) expect(await put(SERVICE, `${u1}/banner.${ext}`)).toEqual([{ name: `${u1}/banner.${ext}` }]);
-      await put(SERVICE, `${u2}/banner.png`);
-      for (const who of [user(u1), user(u2), ANON]) {
-        expect(await names(who)).toEqual([]);
-        expect(await db.as(who, (q) => q(`update storage.objects set metadata = null, name = name where bucket_id = 'banners' returning name`))).toEqual([]);
-        expect(await db.as(who, (q) => q(`delete from storage.objects where bucket_id = 'banners' returning name`))).toEqual([]);
-      }
-      expect(await db.sql(`select count(*)::int as n from storage.objects where bucket_id = 'banners'`)).toEqual([{ n: 4 }]);
-      const all = (await db.as(SERVICE, (q) => q<{ name: string }>(`delete from storage.objects where bucket_id = 'banners' returning name`))).map((r) => r.name);
-      expect(all).toHaveLength(4);
-    });
-
-    it('a write stays refused even were a select policy to open the bucket\'s rows', async () => {
-      // A delete or an update reaches only rows a select policy shows: opened here for the test, so
-      // the missing write policies are what stop the player.
-      await db.sql(`create policy test_open on storage.objects for select to authenticated using (true)`);
-      try {
-        await put(SERVICE, `${u1}/banner.png`);
-        expect(await names(user(u1))).toEqual([`${u1}/banner.png`]);
-        expect(await db.as(user(u1), (q) => q(`delete from storage.objects where bucket_id = 'banners' returning name`))).toEqual([]);
-        expect(await db.as(user(u1), (q) => q(`update storage.objects set metadata = null where bucket_id = 'banners' returning name`))).toEqual([]);
-        await expect(put(user(u1), `${u1}/banner.webp`)).rejects.toThrow(RLS);
-      } finally {
-        await db.sql(`drop policy test_open on storage.objects`);
-      }
-    });
-  });
-
-  it('the banner stamp is the server\'s: no client sets it, both columns go together, a known extension only', async () => {
-    await insertProfile(u1, 'player_one');
-    const stamp = (who: Who, ext: string | null, at: string | null) =>
-      db.as(who, (q) => q(`update public.profiles set banner_ext = $1, banner_at = $2 where id = $3`, [ext, at, u1]));
-    await expect(stamp(user(u1), 'png', '2026-12-04T10:00:00Z')).rejects.toThrow(DENIED);
-    await expect(db.as(user(u2), (q) => q(`insert into public.profiles (id, handle, banner_ext, banner_at) values ($1, 'player_two', 'png', now())`, [u2]))).rejects.toThrow(DENIED);
-    await stamp(SERVICE, 'webp', '2026-12-04T10:00:00.123Z');
-    // The owner reads their own stamp.
-    expect(await db.as(user(u1), (q) => q(`select banner_ext, banner_at from public.profiles`))).toEqual([{ banner_ext: 'webp', banner_at: new Date('2026-12-04T10:00:00.123Z') }]);
-    await stamp(SERVICE, null, null);
-    for (const [ext, at] of [
-      ['png', null],
-      [null, '2026-12-04T10:00:00Z'],
-      ['gif', '2026-12-04T10:00:00Z'],
-      ['jpeg', '2026-12-04T10:00:00Z'],
-    ] as const) {
-      await expect(stamp(SERVICE, ext, at), `${ext} ${at}`).rejects.toThrow(/profiles_banner_stamp_check/);
-    }
-  });
-
-  it('the database\'s banners are BANNERS', async () => {
-    // The check's list, read back from the catalog.
-    const [{ def }] = await db.sql<{ def: string }>(
-      `select pg_get_constraintdef(oid) as def from pg_constraint where conname = 'profiles_banner_check'`,
-    );
-    const ids = [...def.matchAll(/'([^']*)'::text/g)].map((m) => m[1]);
-    expect(ids).toEqual([...BANNERS.map((b) => b.id), CUSTOM_BANNER]);
-    // What unlocks each, in the same order.
-    const rows = await db.sql(`select * from public.banners()`);
-    expect(rows).toEqual(
-      BANNERS.map((b) => ({
-        id: b.id,
-        max_rank: 'unlock' in b ? UNLOCK_RANK[b.unlock.kind] : null,
-        drill: 'unlock' in b && 'drill' in b.unlock ? b.unlock.drill : null,
-      })),
-    );
   });
 
   it('the database\'s badges are BADGES', async () => {
@@ -892,45 +773,5 @@ describe('schema', () => {
         'ticket_reuses',
       ].map((relname) => ({ relname, relrowsecurity: true })),
     );
-  });
-});
-
-describe('a database that ran the first draft of 000008 (clients writing their own banner)', () => {
-  let db: Db;
-  beforeAll(async () => {
-    db = await openDb({ before: { '20261204000008_banner_bucket.sql': ['tests/drafts/20261204000008_banner_bucket.first-draft.sql'] } });
-  }, 30_000);
-  afterAll(async () => {
-    await db.close();
-  });
-
-  it('converges: no banner policy or draft function is left, and clients still cannot write the bucket', async () => {
-    // The draft did run: its function would be there had the final migration not dropped it.
-    const draft = readFileSync(new URL('./drafts/20261204000008_banner_bucket.first-draft.sql', import.meta.url), 'utf8');
-    expect(draft).toContain('create policy banners_insert');
-    expect(await db.sql(`select policyname from pg_policies where schemaname = 'storage' and tablename = 'objects' order by policyname`)).toEqual([{ policyname: 'logs_read' }]);
-    expect(await db.sql(`select proname from pg_proc where pronamespace = 'public'::regnamespace and proname in ('own_banner', 'banner_file')`)).toEqual([]);
-
-    const u = await db.addUser();
-    await db.sql(`insert into public.profiles (id, handle, banner) values ($1, 'drafted', 'custom')`, [u]);
-    const put = (who: Who, name: string) => db.as(who, (q) => q(`insert into storage.objects (bucket_id, name) values ('banners', $1)`, [name]));
-    for (const ext of BANNER_EXTS) {
-      await expect(put(user(u), `${u}/banner.${ext}`), ext).rejects.toThrow(RLS);
-      await expect(put(ANON, `${u}/banner.${ext}`), ext).rejects.toThrow(RLS);
-    }
-    await put(SERVICE, `${u}/banner.png`);
-    for (const who of [user(u), ANON]) {
-      expect(await db.as(who, (q) => q(`select name from storage.objects where bucket_id = 'banners'`))).toEqual([]);
-      expect(await db.as(who, (q) => q(`update storage.objects set metadata = null where bucket_id = 'banners' returning name`))).toEqual([]);
-      expect(await db.as(who, (q) => q(`delete from storage.objects where bucket_id = 'banners' returning name`))).toEqual([]);
-    }
-    await expect(db.as(user(u), (q) => q(`update public.profiles set banner_ext = 'png', banner_at = now() where id = $1`, [u]))).rejects.toThrow(DENIED);
-
-    // An object alone shows nothing (the draft would have shown it); the server's stamp does, and banner_shown works for every kind.
-    const page = async () => (await db.as(ANON, (q) => q<{ v: Record<string, unknown> }>(`select public.profile_page('drafted') as v`)))[0].v;
-    expect(await page()).toMatchObject({ banner: null, banner_file: null });
-    await db.as(SERVICE, (q) => q(`update public.profiles set banner_ext = 'png', banner_at = '2026-12-04T10:00:00.123Z' where id = $1`, [u]));
-    expect(await page()).toMatchObject({ banner: 'custom', banner_file: { ext: 'png', v: Date.parse('2026-12-04T10:00:00.123Z') } });
-    expect(await db.sql(`select public.banner_shown($1, 'custom', false) as a, public.banner_shown($1, 'grid', false) as b`, [u])).toEqual([{ a: null, b: 'grid' }]);
   });
 });

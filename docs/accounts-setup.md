@@ -129,12 +129,12 @@ Leave the project-wide **Allow new users to sign up** switch on: it also control
 
 ## 5. The daily cleanup
 
-`netlify/functions/cleanup-logs.mts` runs every day at 00:00 UTC. It removes replay logs that are no longer a best, removes banners of banned or hidden players, and forgets old submissions. It runs only on published deploys and has no public URL.
+`netlify/functions/cleanup-logs.mts` runs every day at 00:00 UTC. It removes replay logs that are no longer a best, removes avatars of banned or hidden players, and forgets old submissions. It runs only on published deploys and has no public URL.
 
 1. In Netlify, open the site and go to **Logs & metrics → Functions** (or the **Functions** tab).
 2. Find **cleanup-logs**. It is marked **Scheduled** and shows its next run.
 3. To run it once by hand, open it and click **Run now**.
-4. The function log shows a line like `cleanup-logs {"removed":0,"failed":0,"banners":{…},"submissions":0}`. `unconfigured` means `SUPABASE_SECRET_KEY` or the URL is missing from the Functions scope.
+4. The function log shows a line like `cleanup-logs {"removed":0,"failed":0,"submissions":0}`. `unconfigured` means `SUPABASE_SECRET_KEY` or the URL is missing from the Functions scope.
 
 **Done when:** **cleanup-logs** is listed as scheduled and **Run now** finishes with the counts line in its log.
 
@@ -146,9 +146,8 @@ Everything is in Supabase → **Table Editor**. Find a player's id in the `profi
 
 1. **Hide a run:** table `runs` → filter `id` (or `user_id`) → set `hidden` to `true`. It leaves every board, the profile and the run page at once.
 2. **Clear a hold:** table `runs` → filter `held` = `true` → look at the run (open its log from the run page as its owner, or check `submissions`) → set `held` to `false` if it is fine. A held run counts for nothing until cleared.
-3. **Ban a player:** table `profiles` → their row → set `banned` to `true`. Their profile, runs and banner disappear from every public page. They get no new tickets.
+3. **Ban a player:** table `profiles` → their row → set `banned` to `true`. Their profile and runs disappear from every public page. They get no new tickets.
 4. **Read mismatches:** table `submissions` → filter `outcome` containing `mismatch`, or sort by `at`. The `detail` column holds the submitted numbers, the replayed numbers and the browser's user agent.
-5. **Hide a custom banner:** from the repo, `npm run banner:hide -- <handle>`. It is gone at once (a CDN may serve a copy for up to 5 minutes). `npm run banner:unhide -- <handle>` lets the player upload again.
 
 **Done when:** you can find a player by handle and change these four flags.
 
@@ -162,7 +161,6 @@ Everything is in Supabase → **Table Editor**. Find a player's id in the `profi
 - Verification runs on the server's Node version (24). Rerun `npm run e2e:engines` whenever that version changes.
 - Every start or restart of a ranked run spends a ticket: 30 per board per hour, 300 per day.
 - Settings are saved per device and browser. On a shared PC, the next person sees the same settings.
-- Supabase Storage does not send `X-Content-Type-Options: nosniff` on public banner files. The server checks every banner's bytes and stores it only as PNG, JPEG or WebP.
 
 ### Usage alerts
 
