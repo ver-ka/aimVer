@@ -28,8 +28,8 @@
 /* the site footer: the palette button at its left, the links centred on the page; the plain .foot is the custom editor's button row */
 footer.foot { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 14px 22px; margin-top: 40px; padding: 18px 22px 28px; text-align: center; font-size: 13px; line-height: 1; }
 footer.foot > :first-child { justify-self: start; }
-/* the finder's arena covers the page: the footer's palette button must not show over it (FinderClient marks <html> while the arena shows) */
-html[data-finder-arena] footer.foot { display: none; }
+/* the finder's and a room's arena cover the page: the footer's palette button must not show over them (FinderClient and RoomArena mark <html> while the arena shows) */
+html[data-finder-arena] footer.foot, html[data-room-arena] footer.foot { display: none; }
 .foot-links { display: flex; justify-content: center; gap: 22px; }
 footer.foot a { color: var(--dim); text-decoration: none; }
 footer.foot a:hover, footer.foot a:focus-visible, footer.foot a.on { color: var(--fg); }

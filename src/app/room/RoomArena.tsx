@@ -93,6 +93,14 @@ function RoomArena(props: RoomArenaProps): ReactElement {
   useEffect(() => {
     cb.current = props;
   });
+  // The site footer's palette button would draw over the arena (the footer shows on /room): the root's mark hides it, as the finder's does.
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.roomArena = '';
+    return () => {
+      delete root.dataset.roomArena;
+    };
+  }, []);
   const [mode] = useState(readMode);
   const [initialSettings] = useState(getSettings);
   /** The go instant on this page's performance clock: fixed for the round at mount, from the read that carried it. */

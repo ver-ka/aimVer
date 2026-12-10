@@ -120,6 +120,8 @@ test('lock in after go: the run is already 1 s in, and the clock matches the oth
   await b.waitForFunction(() => performance.now() > window.__aimverRoom!.goLocal + 1100);
   await expect(b.getByTestId('room-lock')).toBeVisible();
   await expect(b.getByTestId('room-go')).toHaveCount(0);
+  // the site footer (its palette button) is not drawn over the arena
+  await expect(b.getByTestId('footer')).toBeHidden();
   // the countdown's copy, before the click
   await noSentences(b, 'room-arena', ['K7QX']);
   await lockIn(b);
@@ -193,6 +195,8 @@ test('results: after release, the round results rank both by the replayed score 
   await expect(a.getByTestId('room-results')).toBeVisible();
   for (const p of [a, b]) {
     await expect(p.getByTestId('room-results')).toBeVisible();
+    // the arena is gone: the footer is back
+    await expect(p.getByTestId('footer')).toBeVisible();
     await expect(p.getByTestId('result-row').first()).toContainText(win.handle);
     await expect(row(p, win.handle).getByTestId('result-place')).toHaveText('1');
     await expect(row(p, win.handle).getByTestId('result-score')).toHaveText(String(ws));
