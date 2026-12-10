@@ -37,7 +37,7 @@ describe('settings labels', () => {
   });
 
   it('every hint is short, lowercase, with no full stop at the end', () => {
-    expect(SETTING_HINTS.start).toBe('how a run begins');
+    expect(SETTING_HINTS.start).toBe('starts on your first shot, or after a 3 second countdown');
     for (const [id, h] of Object.entries(SETTING_HINTS)) {
       expect(h.length, id).toBeGreaterThan(0);
       expect(h.length, h).toBeLessThanOrEqual(64);

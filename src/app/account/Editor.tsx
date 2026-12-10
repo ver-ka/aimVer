@@ -14,6 +14,7 @@ import { DeleteIcon, SignOutIcon } from '../components/icons';
 import { Button } from '../components/Button';
 import { refreshAccount, signOut } from '../components/useAccount';
 import { AvatarPicker } from './AvatarPicker';
+import { BadgePicker } from './BadgePicker';
 import { BannerPicker } from './BannerPicker';
 import { ERROR_TEXT, exportFileName, formOf, patchOf, type EditorField, type EditorForm } from './logic';
 import { DASH } from '../components/dash';
@@ -179,14 +180,13 @@ function ProfileForm({ profile, onEdit }: { profile: OwnProfile; onEdit: () => v
         <Row label="setup">
           <OnOff label="setup" value={form.showSetup} onPick={(v) => edit({ showSetup: v })} />
         </Row>
-        <Row label="finder">
-          <OnOff label="finder" value={form.showFinder} onPick={(v) => edit({ showFinder: v })} />
-        </Row>
       </fieldset>
 
       <AvatarPicker handle={profile.handle} url={profile.avatarUrl} custom={profile.avatarCustom} hidden={profile.avatarHidden} />
 
       <BannerPicker userId={profile.id} value={form.banner} onPick={(v) => edit({ banner: v })} upload={profile.bannerUpload} hidden={profile.bannerHidden} />
+
+      <BadgePicker handle={profile.handle} value={form.badge} onPick={(v) => edit({ badge: v })} />
 
       <div className="ac-save">
         <Button type="submit" kind="primary" disabled={busy || !dirty}>

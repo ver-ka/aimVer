@@ -13,10 +13,11 @@ import { ticketKey } from '../ticket';
 import { AVATAR_DAY_MAX, AVATAR_GAP_MS } from '../../server/avatar';
 import { BANNER_DAY_MAX, BANNER_GAP_MS } from '../../server/banner';
 import { MINTS_BOARD_HOUR_MAX, MINTS_DAY_MAX, SUBMITS_DAY_MAX, SUBMIT_GAP_MS, SUBMIT_LEASE_MS } from './limits';
+import { awardFor, awardRanksAt, revoked } from './badges';
 import { dailyBestFor, dailyRanked } from './daily';
 import { fakeNudge } from './nudge';
 import { fakeRoomCreate, fakeRoomJoin, fakeRoomRound, fakeRoomSettings, fakeRoomStart, fakeRoomSubmit, fakeRoomsCleanup, fakeRoomsUserDeleted } from './rooms';
-import { counted, FAKE_STORAGE_ORIGIN, FIXTURE_DAILY_EPOCH, identityOf, onBoard, ranked, type FakeRun, type FakeState } from './state';
+import { counted, FAKE_STORAGE_ORIGIN, FIXTURE_DAILY_EPOCH, identityOf, onBoard, ranked, shown, type FakeRun, type FakeState } from './state';
 
 /** The fake's daily secret: for tests and the dev fake only, never the server's. */
 export const FAKE_DAILY_SECRET = 'aimver-fake-daily-secret-tests-only';
@@ -110,8 +111,8 @@ export class FakeServerStore implements ServerStore {
     const s = this.read();
     const i = s.runs.findIndex((r) => r.userId === userId && r.summary.id === row.summary.id);
     if (i >= 0 && s.runs[i].verified) return false;
-    const { summary, verified, held, logPath } = row;
-    const next = { userId, summary, verified, held, hidden: i >= 0 ? s.runs[i].hidden : false, logPath, updatedAt: new Date(Date.now() + s.skewMs).toISOString() };
+    const { summary, verified, held, logPath, consistency } = row;
+    const next = { userId, summary, verified, held, hidden: i >= 0 ? s.runs[i].hidden : false, logPath, consistency: consistency ?? null, updatedAt: new Date(Date.now() + s.skewMs).toISOString() };
     const runs = [...s.runs];
     if (i >= 0) runs[i] = next;
     else runs.push(next);
@@ -155,6 +156,38 @@ export class FakeServerStore implements ServerStore {
     return own ? { rank: own.rank, total: all.length } : null;
   }
 
+  /** As award_badges (20261204000020_badges.sql), on the fake's clock; the fake locks no run, so always true. */
+  async awardBadges(userId: string, place: { runId: string; rank: number } | null): Promise<boolean> {
+    const s = this.read();
+    this.write(awardFor(s, userId, place, Date.now() + s.skewMs));
+    return true;
+  }
+
+  /** As award_ranks: the number of new badges. */
+  async awardRanks(now: number): Promise<number> {
+    const s = this.read();
+    const next = awardRanksAt(s, now);
+    this.write(next);
+    // New against what the triggers left: a revoked badge granted again counts, as in SQL.
+    const before = new Set((revoked(s).badges ?? []).map((b) => `${b.userId} ${b.badge}`));
+    return (next.badges ?? []).filter((b) => !before.has(`${b.userId} ${b.badge}`)).length;
+  }
+
+  /** As award_sweep: awardBadges with no place for the next `limit` shown players by id after `after`; the last id done, or null. */
+  async sweepBadges(after: string | null, limit: number): Promise<string | null> {
+    // As SQL's limit, which refuses a negative one.
+    if (limit < 0) throw new Error('award_sweep: LIMIT must not be negative');
+    let s = this.read();
+    const now = Date.now() + s.skewMs;
+    const ids = [...shown(s).keys()]
+      .filter((id) => after === null || id > after)
+      .sort(cmp)
+      .slice(0, limit);
+    for (const id of ids) s = awardFor(s, id, null, now);
+    this.write(s);
+    return ids.at(-1) ?? null;
+  }
+
   /** The player's logs, banner and avatar, then the user and every row of theirs, their room rows included (the database's cascade). */
   async deleteUser(userId: string): Promise<boolean> {
     const s = this.read();
@@ -177,6 +210,7 @@ export class FakeServerStore implements ServerStore {
       submissions: others(s.submissions),
       reuses: others(s.reuses),
       mints: others(s.mints),
+      badges: others(s.badges ?? []),
       daily: others(s.daily ?? []),
       rooms: rooms.rooms,
       roomLimits: rooms.roomLimits,

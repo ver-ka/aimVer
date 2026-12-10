@@ -1,8 +1,8 @@
 import type { BestRow, RecentRow, SeasonPodium } from '../../account/backend';
+import { badgeDef, type EarnedBadge } from '../../account/badges';
 import { BOARD_LENGTHS, BOARDS, type Board } from '../../account/boards';
 import { isSeason, utcDay } from '../../account/periods';
-import type { FinderCard, SetupCard } from '../../account/profile';
-import { historyWord } from '../../finder/view';
+import type { SetupCard } from '../../account/profile';
 import { formatSens, getGame, sensFromCm360 } from '../../sens';
 import type { DrillId } from '../../sim';
 import { formatCm360, mouseLabel } from '../settings/logic';
@@ -92,25 +92,18 @@ export function bestsGrid(rows: readonly BestRow[]): { rows: { drill: DrillId; c
   };
 }
 
-/** The finder's latest result on the card: a number only for a found best (a flat or edge result's stored number is not an answer). */
-function finderWords(f: FinderCard): string {
-  // after the number the history word reads on in lowercase: `34.0 best found`
-  if (f.state === 'found') return `${formatCm360(f.cm360)} ${historyWord('found', null).toLowerCase()}`;
-  return f.state === 'flat' ? historyWord('flat', null) : 'best outside the tested range';
-}
-
-export type SetupKey = 'mouse' | 'dpi' | 'cm/360' | 'game' | 'sens' | 'finder';
+export type SetupKey = 'mouse' | 'dpi' | 'cm/360' | 'game' | 'sens';
 export interface SetupRow { key: SetupKey; label: string; value: string }
 
-const SETUP_LABEL: Readonly<Record<SetupKey, string>> = { mouse: 'mouse', dpi: 'dpi', 'cm/360': 'cm/360', game: 'game', sens: 'sens', finder: 'finder' };
+const SETUP_LABEL: Readonly<Record<SetupKey, string>> = { mouse: 'mouse', dpi: 'dpi', 'cm/360': 'cm/360', game: 'game', sens: 'sens' };
 const row = (key: SetupKey, value: string): SetupRow => ({ key, label: SETUP_LABEL[key], value });
 
 /**
  * The setup card's rows: mouse (the player's own name, the sentence-case default `Mouse` as `mouse`), dpi,
- * cm/360, then game and in-game sens with a known game, then the finder's latest result
- * (`34.0 best found`, `no clear best`, `best outside the tested range`). Empty when the player shows neither.
+ * cm/360, then game and in-game sens with a known game. The finder's result is never on a profile. Empty
+ * when the player does not show their setup.
  */
-export function setupRows(setup: SetupCard | null, finder: FinderCard | null): SetupRow[] {
+export function setupRows(setup: SetupCard | null): SetupRow[] {
   const out: SetupRow[] = [];
   if (setup) {
     out.push(row('mouse', mouseLabel(setup.mouse)), row('dpi', String(setup.dpi)), row('cm/360', formatCm360(setup.cm360)));
@@ -120,7 +113,6 @@ export function setupRows(setup: SetupCard | null, finder: FinderCard | null): S
       out.push(row('game', game.name), row('sens', `${formatSens(sens)}${game.sensIsPercent ? '%' : ''}`));
     }
   }
-  if (finder) out.push(row('finder', finderWords(finder)));
   return out;
 }
 
@@ -157,4 +149,20 @@ export function profileSeasons(rows: readonly SeasonPodium[], userId: string): S
     .filter((r) => r.userId === userId && isSeason(r.month))
     .sort((a, b) => (a.month === b.month ? order(a) - order(b) : a.month < b.month ? 1 : -1))
     .map((r) => ({ key: `${r.month}|${r.board.drill}|${r.board.durationMs}`, text: `${seasonName(r.month)} · ${boardName(r.board)} · #${r.rank}`, rank: r.rank }));
+}
+
+/**
+ * A badge's tooltip in three lines: its name, what it is for, when it was earned (`7-day streak`,
+ * `ranked runs 7 days in a row`, `earned 2026-12-09`); a #1 names its boards (`on gridshot 30 s,
+ * flicks 60 s`), the name above it saying the rest. One the launch backfill gave was stamped at launch, not when it was earned: `earned by
+ * <launch day>`.
+ */
+export function badgeLines(b: EarnedBadge): [name: string, about: string, when: string] {
+  const about = b.id === 'first' && b.boards.length > 0 ? `on ${b.boards.map(boardName).join(', ')}` : badgeDef(b.id).about;
+  return [badgeDef(b.id).name, about, `earned ${b.backfill ? 'by ' : ''}${utcDay(b.at)}`];
+}
+
+/** The tooltip on one line (`7-day streak · ranked runs 7 days in a row · earned 2026-12-09`). */
+export function badgeTip(b: EarnedBadge): string {
+  return badgeLines(b).join(' · ');
 }

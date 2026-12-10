@@ -25,6 +25,9 @@
 // - A ban outlives the account (20261204000018_ban_identities.sql): deleting a banned player keeps
 //   their sign-in identity (the server store's keepBan), and a claim by a user with a kept identity
 //   starts banned.
+// - Badges are awarded by the server store alone (badges.ts, as the database's award functions). A
+//   profile lists the player's live badges (liveBadges: as the revoke triggers leave them), and a
+//   board row shows one (shownBadge: the pick while earned, else the rarest, else none).
 // - Rooms (fake/rooms.ts mirrors 20261204000022_rooms.sql): create, join, settings, start and submit
 //   go through the server's cores (src/server/rooms.ts) as the routes do; room_state, room_peek,
 //   rooms_public and the member calls are the mirror's functions. A change nudges the room's bus
@@ -35,6 +38,7 @@
 // e2e, a tab whose sessionStorage holds FAKE_TAB_SESSION_KEY is that user, in place of the stored
 // session, in every call (the tab's own player); the stored session is left as it was.
 
+import { isBadgeId, shownBadge } from '../badges';
 import { CUSTOM_BANNER, isBannerId, shownBanner, type Placement } from '../banners';
 import { checkAvatar, encodeAvatar, isStorageAvatar, type EncodeAvatar } from '../avatarUpload';
 import { setRunStatus, type RunStatus } from '../../sync/hooks';
@@ -82,6 +86,7 @@ import type { DailyToday } from '../../daily/def';
 import { streakOf } from '../../daily/streak';
 import { dailyDaysFor, dailyRanked, dailyStreakFor } from './daily';
 import { FAKE_STORAGE_ORIGIN, PROVIDER_USERS, avatarShown, counted, emptyState, identityOf, onBoard, publicAvatarShown, ranked, seasonStandings, shown, type FakeRun, type FakeState, type StoredProfile } from './state';
+import { boardsOf, liveBadges, liveIds, revoked } from './badges';
 import { fakeDeps } from './server';
 import type { ServerDeps } from '../../server/store';
 import { handleDelete } from '../../server/account';
@@ -149,7 +154,8 @@ const isIso = (v: unknown): v is string => typeof v === 'string' && Number.isFin
 function load(store: Store): FakeState {
   try {
     const v: unknown = JSON.parse(store.getItem(FAKE_STATE_KEY) ?? 'null');
-    if (typeof v === 'object' && v !== null && !Array.isArray(v)) return { ...emptyState(), ...(v as Partial<FakeState>) };
+    // The revoke triggers' deletes, for a hide or ban written straight to storage.
+    if (typeof v === 'object' && v !== null && !Array.isArray(v)) return revoked({ ...emptyState(), ...(v as Partial<FakeState>) });
   } catch {
     // Unreadable state starts over.
   }
@@ -352,6 +358,7 @@ function ownOf(s: FakeState, p: StoredProfile): OwnProfile {
     setup: p.setup,
     finder: p.finder,
     bannerChoice: p.bannerChoice ?? null,
+    badgeChoice: p.badgeChoice ?? null,
     bannerUpload: p.bannerStamp ?? null,
     bannerHidden: p.bannerHidden === true,
     createdAt: p.createdAt,
@@ -373,7 +380,7 @@ const isObjectOrNull = (v: unknown) => v === null || (typeof v === 'object' && !
  */
 function patched(s: FakeState, p: StoredProfile, patch: ProfilePatch, now: number): StoredProfile | 'taken' | 'invalid' | 'cooldown' {
   const next = { ...p };
-  const { handle, bio, country, socials, setup, finder, showSetup, showFinder, bannerChoice } = patch;
+  const { handle, bio, country, socials, setup, finder, showSetup, showFinder, bannerChoice, badgeChoice } = patch;
   if (handle !== undefined && handle !== p.handle) {
     const e = typeof handle === 'string' ? handleError(handle) : 'invalid';
     if (e === 'taken') return 'taken';
@@ -410,6 +417,11 @@ function patched(s: FakeState, p: StoredProfile, patch: ProfilePatch, now: numbe
   if (bannerChoice !== undefined) {
     if (bannerChoice !== null && !isBannerId(bannerChoice)) return 'invalid';
     next.bannerChoice = bannerChoice;
+  }
+  // Any of the list, earned or not (profiles_badge_check); the reads show it only while earned.
+  if (badgeChoice !== undefined) {
+    if (badgeChoice !== null && !isBadgeId(badgeChoice)) return 'invalid';
+    next.badgeChoice = badgeChoice;
   }
   if (next.handle !== p.handle && handleTaken(s, next.handle, p.id)) return 'taken';
   return next;
@@ -535,7 +547,12 @@ const boardOf = (r: FakeRun): Board => ({ drill: r.summary.drill, durationMs: r.
 
 function boardRowOf(s: FakeState, players: Map<string, StoredProfile>, r: RankedRun): BoardRow {
   const p = players.get(r.userId)!;
-  return { ...r, handle: p.handle, avatarUrl: publicAvatarShown(s, p.avatarUrl), country: p.country };
+  return { ...r, handle: p.handle, avatarUrl: publicAvatarShown(s, p.avatarUrl), country: p.country, badge: shownBadge(p.badgeChoice ?? null, liveIds(s, r.userId)) };
+}
+
+/** A daily board's row: no badge, as daily_page (20261204000021_daily.sql) has none. */
+function dailyRowOf(s: FakeState, players: Map<string, StoredProfile>, r: RankedRun): BoardRow {
+  return { ...boardRowOf(s, players, r), badge: null };
 }
 
 /** Oldest first by `at` as an instant, then by id. */
@@ -590,7 +607,8 @@ export class FakeBackend implements Backend {
     this.encodeAvatarFile = options.encodeAvatar ?? encodeAvatar;
     this.control = {
       get: () => load(storage),
-      set: (patch) => save(storage, { ...load(storage), ...patch }),
+      // A hide or a ban set here revokes at once, as the database's triggers do.
+      set: (patch) => save(storage, revoked({ ...load(storage), ...patch })),
       advance: (ms) => {
         const s = load(storage);
         save(storage, { ...s, skewMs: s.skewMs + ms });
@@ -679,6 +697,7 @@ export class FakeBackend implements Backend {
 
   profile(handle: string): Promise<Res<ProfilePage | null>> {
     return result(this.store, (s) => {
+      if (failing(s, 'profile')) return FAILED;
       const h = handle.toLowerCase();
       const p = s.profiles.find((x) => x.handle === h);
       if (!p || p.banned) return ok(null);
@@ -690,6 +709,7 @@ export class FakeBackend implements Backend {
         // played_ms is an integer column: each run's played time rounded, as the database stores it.
         playedMs: mine.reduce((t, r) => t + Math.round(r.summary.endedAtMs ?? r.summary.durationMs), 0),
         drills: new Set(mine.map((r) => r.summary.drill)).size,
+        badges: liveBadges(s, p.id).map((b) => ({ id: b.badge, at: b.at, backfill: b.backfill, boards: boardsOf(b) })),
       });
     });
   }
@@ -827,7 +847,7 @@ export class FakeBackend implements Backend {
       if (failing(s, 'dailyBoard') || !dailyDayOk(day) || !Number.isInteger(page) || page < 1) return FAILED;
       const all = dailyRanked(s, day);
       const players = shown(s);
-      return ok({ rows: all.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((r) => boardRowOf(s, players, r)), total: all.length });
+      return ok({ rows: all.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((r) => dailyRowOf(s, players, r)), total: all.length });
     });
   }
 
@@ -840,7 +860,7 @@ export class FakeBackend implements Backend {
       const own = all.find((r) => r.userId === userId);
       // The streak is the caller's alone (daily_me): another player's, or anyone's signed out, reads as none.
       const streak = s.session === userId ? dailyStreakFor(s, userId) : streakOf([]);
-      return ok({ own: own ? { row: boardRowOf(s, shown(s), own), total: all.length } : null, streak });
+      return ok({ own: own ? { row: dailyRowOf(s, shown(s), own), total: all.length } : null, streak });
     });
   }
 

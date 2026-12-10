@@ -1,6 +1,7 @@
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { BADGES } from '../../src/account/badges';
 import { BANNERS, CUSTOM_BANNER, UNLOCK_RANK } from '../../src/account/banners';
 import { BANNER_BYTES_MAX, BANNER_EXTS, BANNER_TYPES } from '../../src/account/bannerUpload';
 import { RESERVED_HANDLES } from '../../src/account/handle';
@@ -561,6 +562,17 @@ describe('schema', () => {
     );
   });
 
+  it('the database\'s badges are BADGES', async () => {
+    const idsOf = async (name: string) => {
+      const [{ def }] = await db.sql<{ def: string }>(`select pg_get_constraintdef(oid) as def from pg_constraint where conname = $1`, [name]);
+      return [...def.matchAll(/'([^']*)'::text/g)].map((m) => m[1]);
+    };
+    const ids = BADGES.map((b) => b.id);
+    expect(await idsOf('badges_badge_check')).toEqual(ids);
+    expect(await idsOf('profiles_badge_check')).toEqual(ids);
+    expect(await db.sql(`select * from public.badge_list()`)).toEqual(ids.map((id, i) => ({ id, ord: i + 1 })));
+  });
+
   it('docs keep the newest', async () => {
     await insertDoc(user(u1), u1, 'p1', { v: 1 }, '2026-12-04T10:00:00.000Z');
     // Move updated_at back without the trigger, so a change to it is plain to see.
@@ -812,6 +824,11 @@ describe('schema', () => {
         [uid],
       );
     }
+    for (const uid of [u1, u2]) {
+      const [{ id }] = await db.sql<{ id: string }>(`select id from public.runs where user_id = $1`, [uid]);
+      await db.sql(`insert into public.badges (user_id, badge) values ($1, 'first'), ($1, 'beta')`, [uid]);
+      await db.sql(`insert into public.badge_runs (user_id, badge, run_id, drill, duration_ms) values ($1, 'first', $2, 'gridshot', 60000)`, [uid, id]);
+    }
     // u2 makes a room of its own; u1 makes a room and u2 joins it.
     await db.as(SERVICE, (q) => q(`select public.room_create($1, 'WXYZ', '{}')`, [u2]));
     const room = await db.as(SERVICE, (q) => q<{ v: { id: string } }>(`select public.room_create($1, 'ABCD', '{}') as v`, [u1]));
@@ -828,6 +845,8 @@ describe('schema', () => {
       [room[0].v.id, u1, u2],
     );
     await db.sql(`delete from auth.users where id = $1`, [u1]);
+    expect(await db.sql(`select distinct user_id as uid from public.badges`)).toEqual([{ uid: u2 }]);
+    expect(await db.sql(`select user_id as uid from public.badge_runs`)).toEqual([{ uid: u2 }]);
     for (const t of ['profiles', 'runs', 'docs', 'submissions', 'daily_runs', 'daily_bests']) {
       const col = t === 'profiles' ? 'id' : 'user_id';
       expect(await db.sql(`select ${col} as uid from public.${t}`)).toEqual([{ uid: u2 }]);
@@ -853,6 +872,8 @@ describe('schema', () => {
     const rows = await db.sql(`select relname, relrowsecurity from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r' order by relname`);
     expect(rows).toEqual(
       [
+        'badge_runs',
+        'badges',
         'banned_identities',
         'capacity',
         'daily_bests',

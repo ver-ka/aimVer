@@ -10,7 +10,8 @@ import { periodStart, utcDay } from '../periods';
 import { repairSocials } from '../socials';
 import { FakeBackend } from './backend';
 import { FIXTURE_NOW, fixtureState } from './fixtures';
-import { seasonStandings, type FakeRun, type FakeState } from './state';
+import { liveBadges } from './badges';
+import { counted, ranked, seasonStandings, type FakeRun, type FakeState } from './state';
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 
@@ -89,7 +90,7 @@ describe('fixture world', () => {
     expect(dailyIds(later)).toEqual(dailyIds(state));
   });
 
-  it('has 120 players, UUID ids, handles and countries, no avatars, about 1500 runs and no session', () => {
+  it('has 120 players, UUID ids, handles and countries, no avatars, about 1600 runs and no session', () => {
     const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
     expect(state.profiles).toHaveLength(120);
     expect(new Set(state.profiles.map((p) => p.handle)).size).toBe(120);
@@ -223,6 +224,8 @@ describe('fake boards', () => {
       cm360: run.summary.cm360,
       at: run.summary.at,
       hasLog: run.logPath !== null,
+      // #1 of the board, by the fixtures' backfill: first is their rarest.
+      badge: 'first',
     });
   });
 
@@ -470,6 +473,38 @@ describe('fake profile reads', () => {
     const page = data(await b.board(GRID30, null, 1));
     expect(page.rows.find((r) => r.userId === demo.id)?.handle).toBe('renamed');
     expect(data(await b.run(demo.id, own.row.runId))?.handle).toBe('renamed');
+  });
+});
+
+describe('fake badges reads', () => {
+  it('a profile lists its live badges, rarest first, with the boards of their runs; a row shows the pick while earned, else the rarest', async () => {
+    const top = ranked(counted(state), GRID30, null)[0];
+    const holder = state.profiles.find((p) => p.id === top.userId)!;
+    const earned = liveBadges(state, holder.id);
+    expect(earned.map((b) => b.badge)).toContain('first');
+    const page = data(await fake().profile(holder.handle))!;
+    expect(page.badges.map((b) => b.id)).toEqual(earned.map((b) => b.badge));
+    expect(page.badges.find((b) => b.id === 'first')).toMatchObject({ at: new Date(FIXTURE_NOW).toISOString(), backfill: true });
+    expect(page.badges.find((b) => b.id === 'first')!.boards).toContainEqual(GRID30);
+    expect(page.badges.find((b) => b.id === 'beta')!.boards).toEqual([]);
+    // Boards once each, in BOARDS order.
+    for (const b of page.badges) expect(b.boards).toEqual(BOARDS.filter((x) => b.boards.some((y) => y.drill === x.drill && y.durationMs === x.durationMs)));
+
+    const rowOf = async (over: Partial<FakeState>) => data(await fake(over).boardRank(GRID30, null, holder.id))!.row.badge;
+    const pick = (badgeChoice: string | null) => ({ profiles: state.profiles.map((p) => (p.id === holder.id ? { ...p, badgeChoice: badgeChoice as never } : p)) });
+    expect(await rowOf({})).toBe(earned[0].badge);
+    expect(await rowOf(pick('beta'))).toBe('beta');
+    expect(await rowOf(pick('dev'))).toBe(earned[0].badge);
+    // Its run hidden: the board leaves first (first leaves the profile when it held no other).
+    const hidden = { runs: state.runs.map((r) => (r.summary.id === top.runId ? { ...r, hidden: true } : r)) };
+    const after = data(await fake(hidden).profile(holder.handle))!.badges.find((b) => b.id === 'first');
+    expect(after === undefined || !after.boards.some((b) => b.drill === GRID30.drill && b.durationMs === GRID30.durationMs)).toBe(true);
+    // A player with nothing earned shows none.
+    const none = { badges: [] };
+    expect(data(await fake(none).board(GRID30, null, 1)).rows.every((r) => r.badge === null)).toBe(true);
+    expect(data(await fake(none).profile('demo'))!.badges).toEqual([]);
+    // Most rows on the fixtures show one.
+    expect(data(await fake().board(GRID30, null, 1)).rows.filter((r) => r.badge !== null).length).toBeGreaterThan(50);
   });
 });
 

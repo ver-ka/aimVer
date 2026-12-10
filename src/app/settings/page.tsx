@@ -10,7 +10,9 @@ import { GeneralSection } from './sections/General';
 import { SensSection } from './sections/Sens';
 import { SoundSection } from './sections/Sound';
 import { DASH } from '../components/dash';
+import { useTipClosers } from '../components/tips';
 import { TAB_LABEL } from './labels';
+import { INFO_TIP } from './Setting';
 
 // `?tab=sens` (settingsHref) opens a tab (the old `?tab=mouse` opens sens); the query is read on the client only, so the prerendered
 // page shows the general tab until it is known.
@@ -32,6 +34,8 @@ function SettingsFromLink() {
 function SettingsTabs({ initial }: { initial: SettingsTab }) {
   const s = useSettings();
   const [section, setSection] = useState<SettingsTab>(initial);
+  // a press elsewhere closes a setting's hint; a resize places the one showing
+  useTipClosers('.st-info', INFO_TIP);
   return (
     <main className="page st">
       <div className="tabs" role="tablist">

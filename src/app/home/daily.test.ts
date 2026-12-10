@@ -18,6 +18,7 @@ const row = (rank: number, score: number) => ({
   cm360: 30,
   at: '2026-12-12T10:00:00.000Z',
   hasLog: false,
+  badge: null,
 });
 const ME: DailyMe = { own: { row: row(3, 8450), total: 41 }, streak: { best: 9, lastDay: 11, lastRun: 4 } };
 
@@ -57,12 +58,12 @@ describe('dailyCardView', () => {
     expect(v.best).toBe('3.46');
     expect(v.rank).toBeNull();
     expect(v.streak).toBeNull();
-    expect(v.prompt).toBe('sign in for the board and streak');
+    expect(v.prompt).toBe('sign in for the leaderboard and streak');
   });
   it('signed in without a handle: the prompt to claim one', () => {
     const v = dailyCardView(TODAY, null, null, false, true)!;
     expect(v.streak).toBeNull();
-    expect(v.prompt).toBe('claim a handle for the board and streak');
+    expect(v.prompt).toBe('claim a handle for the leaderboard and streak');
     expect(labelCaseOk(v.prompt!)).toBe(true);
   });
   it('loading: the card in its place with dashes', () => {

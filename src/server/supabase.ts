@@ -162,6 +162,27 @@ export class SupabaseServerStore implements ServerStore {
     return typeof rank === 'number' && typeof total === 'number' ? { rank, total } : null;
   }
 
+  async awardBadges(userId: string, place: { runId: string; rank: number } | null): Promise<boolean> {
+    const n = await data('award_badges', this.db.rpc('award_badges', { p_user: userId, p_run: place?.runId ?? null, p_rank: place?.rank ?? null }));
+    // null: a rank grant passed over its locked run.
+    if (n === null) return false;
+    if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < 0) throw new DbError('award_badges', '', `unexpected answer ${JSON.stringify(n)}`);
+    return true;
+  }
+
+  async awardRanks(now: number): Promise<number> {
+    const n = await data('award_ranks', this.db.rpc('award_ranks', { p_now: new Date(now).toISOString() }));
+    if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < 0) throw new DbError('award_ranks', '', `unexpected answer ${JSON.stringify(n)}`);
+    return n;
+  }
+
+  async sweepBadges(after: string | null, limit: number): Promise<string | null> {
+    const last = await data('award_sweep', this.db.rpc('award_sweep', { p_after: after, p_limit: limit }));
+    if (last === null) return null;
+    if (typeof last !== 'string' || !UUID.test(last)) throw new DbError('award_sweep', '', `unexpected answer ${JSON.stringify(last)}`);
+    return last;
+  }
+
   async keepBan(userId: string): Promise<void> {
     const n = await data('keep_ban', this.db.rpc('keep_ban', { p_user: userId }));
     if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < 0) throw new DbError('keep_ban', '', `unexpected answer ${JSON.stringify(n)}`);

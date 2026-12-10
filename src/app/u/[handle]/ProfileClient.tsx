@@ -10,6 +10,7 @@ import { useAccount, useSessionKnown } from '../../components/useAccount';
 import { ERROR_TEXT } from '../../leaderboards/logic';
 import { formatCm360 } from '../../settings/logic';
 import { bestPlacement, firstBoard, heatmapCells, heatmapSince, profileSeasons, setupRows, type HeatCell, type Part } from '../logic';
+import { Badges } from '../parts/Badges';
 import { Bests } from '../parts/Bests';
 import { Header } from '../parts/Header';
 import { Heatmap } from '../parts/Heatmap';
@@ -278,7 +279,7 @@ function Body({ view, seasons, ownId, retry, retryPart }: { view: View; seasons:
 function Profile({ data, seasons, own, retryPart }: { data: Loaded; seasons: Part<SeasonPodium[]>; own: boolean; retryPart: (k: Key, of: Loaded) => void }): ReactElement {
   const { backend, page, bests, activity, recent, ahead } = data;
   const p = page.profile;
-  const rows = setupRows(p.setup, p.finder);
+  const rows = setupRows(p.setup);
   // While the first paint shows, the graph's read waits for the page's backend; a board read ahead is not read again.
   const series = useCallback(
     (b: Board) =>
@@ -311,6 +312,8 @@ function Profile({ data, seasons, own, retryPart }: { data: Loaded; seasons: Par
   return (
     <>
       <Header page={page} own={own} placement={bestPlacement(ranked)} about={about} customUrl={customUrl} />
+      {/* With the profile's own read (ProfilePage): drawn in the first paint, so nothing below it moves. */}
+      <Badges badges={page.badges} />
       <div className={rows.length > 0 ? 'pf-mid' : 'pf-mid pf-solo'}>
         <Bests part={bests} userId={p.id} onRetry={() => retryPart('bests', data)} />
         <SetupCard rows={rows} />

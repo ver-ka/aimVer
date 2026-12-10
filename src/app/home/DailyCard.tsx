@@ -7,7 +7,7 @@ import type { DailyCardView } from './daily';
 import { STILLS } from './stills';
 
 // Home's daily card: today's number, its drill, length and twist; the player's best and rank today and
-// their streak (signed out, the prompt to sign in); `play` to /play/daily and `board` to /daily. It
+// their streak (signed out, the prompt to sign in); `play` to /play/daily and `leaderboard` to /daily. It
 // wears its drill's colour and still; while today's is read, the plain card in its place.
 
 export function DailyCard({ view }: { view: DailyCardView }): ReactElement {
@@ -67,7 +67,7 @@ export function DailyCard({ view }: { view: DailyCardView }): ReactElement {
           play
         </ButtonLink>
         <ButtonLink className="go" href="/daily">
-          board
+          leaderboard
         </ButtonLink>
       </div>
     </div>

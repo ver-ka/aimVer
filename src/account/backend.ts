@@ -9,6 +9,7 @@ import type { RoomSettingsInput } from '../rooms/settings';
 import type { RoomAction, RoomActError, RoomPeek, RoomRead } from '../rooms/state';
 import type { DrillId } from '../sim';
 import type { RunSummary } from '../store';
+import type { BadgeId, EarnedBadge } from './badges';
 import type { BannerFile } from './bannerUpload';
 import type { Board } from './boards';
 import type { Inhuman } from './plausibility';
@@ -35,7 +36,8 @@ export type DocKind = 'settings' | 'finder' | 'preset' | 'playlist';
  */
 export interface Doc { kind: DocKind; id: string; data: unknown; changedAt: string; deleted: boolean }
 /** One of the player's own runs as the account holds it. */
-export interface RunRow { summary: RunSummary; verified: boolean; held: boolean; logPath: string | null }
+/** `consistency` is the server's replay's (0 to 100), on the rows it writes only: the perfect badge reads it. */
+export interface RunRow { summary: RunSummary; verified: boolean; held: boolean; logPath: string | null; consistency?: number | null }
 /**
  * One page of a pull: at most 1000 rows. Pass `cursor` back until `rows` is empty; an empty page
  * returns the cursor it was given, so a stored cursor carries on from where the last pull ended.
@@ -65,7 +67,8 @@ export function overlapCursor(cursor: string | null, ms: number): string | null 
   const t = Date.parse(`${date}T${time}.${(frac + '000').slice(0, 3)}${z}`);
   return Number.isFinite(t) ? `${new Date(t - ms).toISOString()}${cursor.slice(bar)}` : cursor;
 }
-export interface BoardRow { rank: number; userId: string; handle: string; avatarUrl: string | null; country: string | null; runId: string; score: number; accuracy: number; cm360: number; at: string; hasLog: boolean }
+/** `badge`: the one badge the row shows, the player's pick while earned, else their rarest, else null (shownBadge). */
+export interface BoardRow { rank: number; userId: string; handle: string; avatarUrl: string | null; country: string | null; runId: string; score: number; accuracy: number; cm360: number; at: string; hasLog: boolean; badge: BadgeId | null }
 export interface BestRow { board: Board; rank: number; total: number; runId: string; score: number; accuracy: number; cm360: number; at: string; hasLog: boolean }
 export interface RecentRow { runId: string; board: Board; score: number; accuracy: number; cm360: number; at: string; hasLog: boolean; held: boolean }
 /**
@@ -83,7 +86,8 @@ export interface DailyDay { day: number; rank: number | null; total: number | nu
 export const DAILY_DAYS_SPAN = 42;
 /** A run on a player's progress graph: its score and when it was played. */
 export interface SeriesPoint { score: number; at: string }
-export interface ProfilePage { profile: PublicProfile; runs: number; playedMs: number; drills: number }
+/** `badges`: every badge the player holds, rarest first. */
+export interface ProfilePage { profile: PublicProfile; runs: number; playedMs: number; drills: number; badges: EarnedBadge[] }
 /** What the profile page paints before its own reads (from the server's public reads): the profile, its bests, and a custom banner's URL. */
 export interface ProfileInitial { page: ProfilePage; bests: BestRow[]; customUrl: string | null }
 /** One of a finished season's top 3 on a board. `month` is `yyyy-mm`. */

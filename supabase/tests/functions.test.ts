@@ -1,12 +1,14 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { BestRow, BoardRow, ProfilePage, PublicRun, RecentRow, Res } from '../../src/account/backend';
+import { isBadgeId, type BadgeId } from '../../src/account/badges';
 import { BANNERS, CUSTOM_BANNER, type BannerId } from '../../src/account/banners';
 import { BANNER_EXTS, bannerPath, type BannerExt } from '../../src/account/bannerUpload';
 import { BOARDS, PAGE_SIZE, type Board } from '../../src/account/boards';
 import { FAKE_STATE_KEY } from '../../src/account/client';
+import { awardFor, awardRanksAt, banPlayer, hideRun, liveBadges } from '../../src/account/fake/badges';
 import { FakeBackend } from '../../src/account/fake/backend';
 import { FIXTURE_NOW, fixtureState } from '../../src/account/fake/fixtures';
-import { counted, ranked, FIXTURE_DAILY_EPOCH, type FakeRun, type FakeState } from '../../src/account/fake/state';
+import { counted, ranked, shown, FIXTURE_DAILY_EPOCH, type FakeRun, type FakeState } from '../../src/account/fake/state';
 import { dailyRanked, dailyStreakFor } from '../../src/account/fake/daily';
 import { dailyNumber, utcDate } from '../../src/daily/def';
 import { MINTS_BOARD_HOUR_MAX, MINTS_DAY_MAX } from '../../src/account/fake/limits';
@@ -92,6 +94,9 @@ const SERVICE_CALLS = [
   [`select * from public.hidden_avatar_owners(10)`],
   [`select * from public.client_footprints(10)`],
   [`select public.keep_ban($1)`, 'uid'],
+  [`select public.award_badges($1, null, null)`, 'uid'],
+  [`select public.award_ranks(now())`],
+  [`select public.award_sweep(null, 10)`],
   [`select public.daily_write($1, '{}')`, 'uid'],
   [`select * from public.daily_top(1)`],
   [`select public.daily_best($1, 1)`, 'uid'],
@@ -109,6 +114,11 @@ const SERVICE_CALLS = [
 const TRIGGER_FUNCTIONS = ['docs_keep_newest()', 'docs_quota()', 'profiles_handle()', 'runs_quota()', 'stamp_updated_at()'];
 const INTERNAL_FUNCTIONS = [
   'avatar_shown(uuid,text)',
+  'badge_grant(uuid,text,uuid,text,integer)',
+  'badge_list()',
+  'badge_shown(uuid,text)',
+  'badges_due(uuid)',
+  'badges_of(uuid)',
   'banner_shown(uuid,text,boolean)',
   'banners()',
   'board_ranked(text,integer,timestamp with time zone)',
@@ -138,6 +148,9 @@ const INTERNAL_FUNCTIONS = [
 ];
 const SERVICE_FUNCTIONS = [
   'avatar_claim(uuid,boolean)',
+  'award_badges(uuid,uuid,integer)',
+  'award_ranks(timestamp with time zone)',
+  'award_sweep(uuid,integer)',
   'banner_claim(uuid,boolean)',
   'best_score(uuid,text,integer,timestamp with time zone)',
   'clear_log_paths(jsonb)',
@@ -192,6 +205,7 @@ const boardRowOf = (r: Row): BoardRow => ({
   cm360: r.cm360 as number,
   at: iso(r.at),
   hasLog: r.has_log as boolean,
+  badge: (r.badge ?? null) as BadgeId | null,
 });
 
 const bestRowOf = (r: Row): BestRow => ({
@@ -236,6 +250,29 @@ function profilePageOf(v: Row | null): ProfilePage | null {
     runs: v.runs as number,
     playedMs: v.played_ms as number,
     drills: v.drills as number,
+    badges: ((v.badges ?? []) as Row[]).map((b) => ({
+      id: b.id as BadgeId,
+      at: iso(b.at),
+      backfill: b.backfill as boolean,
+      boards: (b.boards as Row[]).map((x) => ({ drill: x.drill as Board['drill'], durationMs: x.duration_ms as number })),
+    })),
+  };
+}
+
+/**
+ * The fixtures with two badge picks: demo, also given supporter by hand (as only SQL grants it), picks
+ * an earned badge that is not their rarest (rows show it), and the gridshot 30 s #2 picks dev, which
+ * they have not earned (rows show their rarest).
+ */
+function withPicks(fixtures: FakeState): FakeState {
+  const demo = fixtures.profiles.find((p) => p.handle === 'demo')!;
+  const supporter = { userId: demo.id, badge: 'supporter' as const, at: new Date(FIXTURE_NOW).toISOString(), runs: [], backfill: false };
+  const base: FakeState = { ...fixtures, badges: [...(fixtures.badges ?? []), supporter] };
+  const second = ranked(counted(base), GRID30, null)[1].userId;
+  const demoPick = liveBadges(base, demo.id).at(-1)!.badge;
+  return {
+    ...base,
+    profiles: base.profiles.map((p) => (p.id === demo.id ? { ...p, badgeChoice: demoPick } : p.id === second ? { ...p, badgeChoice: 'dev' } : p)),
   };
 }
 
@@ -254,7 +291,7 @@ function publicRunOf(userId: string, v: Row | null): PublicRun | null {
 
 describe('functions', () => {
   let db: Db;
-  const state = fixtureState(FIXTURE_NOW);
+  const state = withPicks(fixtureState(FIXTURE_NOW));
   const byHandle = (h: string) => state.profiles.find((p) => p.handle === h)!;
   const heldRun = state.runs.find((r) => r.held)!;
   const hiddenRun = state.runs.find((r) => r.hidden)!;
@@ -341,9 +378,80 @@ describe('functions', () => {
       }
       // Not vacuous: demo has a page, a best on every board, ten recent runs and a series.
       const demo = byHandle('demo').id;
+      // Badges: demo's rows show the earned pick, not their rarest; the dev pick (not earned) shows the rarest; most rows show one.
+      const demoEarned = liveBadges(state, demo).map((b) => b.badge);
+      expect(demoEarned.length).toBeGreaterThan(1);
+      expect(data(await fake.boardRank(GRID30, null, demo))!.row.badge).toBe(byHandle('demo').badgeChoice);
+      expect(byHandle('demo').badgeChoice).not.toBe(demoEarned[0]);
+      const second = state.profiles.find((p) => p.badgeChoice === 'dev')!;
+      const secondRow = (await sqlRank(GRID30, null, second.id))[0];
+      expect(secondRow.badge).toBe(liveBadges(state, second.id)[0].badge);
+      expect(secondRow.badge).not.toBe('dev');
+      expect(data(await fake.profile('demo'))!.badges.map((b) => b.id)).toEqual(demoEarned);
+      const rows = await sqlBoard(ANON, GRID30, null, 100, 0);
+      expect(rows.filter((r) => isBadgeId(r.badge)).length).toBeGreaterThan(50);
       expect(data(await fake.bests(demo))).toHaveLength(BOARDS.length);
       expect(data(await fake.recent(demo))).toHaveLength(10);
       expect(data(await fake.profile('quiet'))!.profile.setup).toBeNull();
+    }, 120_000);
+
+    it('badges: a hide and a ban revoke in sql (its triggers) as in the fake, unhidden and unbanned too; then the awards agree', async () => {
+      // The gridshot 30 s #1's run, and another board's #1 who is not that player.
+      const top = ranked(counted(state), GRID30, null)[0];
+      const banTarget = BOARDS.map((b) => ranked(counted(state), b, null)[0]).find((r) => r !== undefined && r.userId !== top.userId)!;
+      const topHandle = state.profiles.find((p) => p.id === top.userId)!.handle;
+      const banHandle = state.profiles.find((p) => p.id === banTarget.userId)!.handle;
+      const compare = async (s: FakeState) => {
+        const fake = fakeOf(s);
+        for (const p of s.profiles) {
+          expect([p.handle, profilePageOf(await one(ANON, `select public.profile_page($1) as v`, [p.handle]))]).toEqual([p.handle, data(await fake.profile(p.handle))]);
+        }
+        for (const board of [GRID30, GRID60]) {
+          for (const page of [1, 2]) {
+            expect((await sqlBoard(ANON, board, null, PAGE_SIZE, (page - 1) * PAGE_SIZE)).map(boardRowOf)).toEqual(data(await fake.board(board, null, page)).rows);
+          }
+        }
+      };
+      const onGrid30 = (page: ProfilePage | null) => page?.badges.find((b) => b.id === 'first')?.boards.some((b) => b.drill === GRID30.drill && b.durationMs === GRID30.durationMs) ?? false;
+      expect(onGrid30(data(await fakeOf(state).profile(topHandle)))).toBe(true);
+
+      // Hidden and banned, in sql through the triggers.
+      await db.sql(`update public.runs set hidden = true where user_id = $1 and id = $2`, [top.userId, top.runId]);
+      await db.sql(`update public.profiles set banned = true where id = $1`, [banTarget.userId]);
+      let s = banPlayer(hideRun(state, top.userId, top.runId), banTarget.userId);
+      await compare(s);
+      expect(onGrid30(data(await fakeOf(s).profile(topHandle)))).toBe(false);
+
+      // Unhidden and unbanned, no award between: nothing comes back in either.
+      await db.sql(`update public.runs set hidden = false where user_id = $1 and id = $2`, [top.userId, top.runId]);
+      await db.sql(`update public.profiles set banned = false where id = $1`, [banTarget.userId]);
+      s = banPlayer(hideRun(s, top.userId, top.runId, false), banTarget.userId, false);
+      await compare(s);
+      expect(onGrid30(data(await fakeOf(s).profile(topHandle)))).toBe(false);
+      const banPage = data(await fakeOf(s).profile(banHandle))!;
+      expect(banPage.badges.map((b) => b.id)).not.toContain('first');
+      expect(banPage.badges.length).toBeGreaterThan(0);
+
+      // The daily awards give it back in both: award_ranks and the sweep.
+      await db.sql(`select public.award_ranks($1)`, [new Date(FIXTURE_NOW).toISOString()]);
+      for (let cur: string | null = null; ; ) {
+        const [{ v }]: { v: string | null }[] = await db.sql(`select public.award_sweep($1, 50) as v`, [cur]);
+        if (v === null) break;
+        cur = v;
+      }
+      s = awardRanksAt(s, FIXTURE_NOW);
+      for (const id of [...shown(s).keys()].sort()) s = awardFor(s, id, null, FIXTURE_NOW);
+      const sqlAwards = await db.sql<{ k: string; runs: string[] }>(
+        `select b.user_id || ' ' || b.badge as k, coalesce(array_agg(r.run_id::text order by r.run_id) filter (where r.run_id is not null), '{}') as runs
+         from public.badges b left join public.badge_runs r on r.user_id = b.user_id and r.badge = b.badge group by b.user_id, b.badge`,
+      );
+      sqlAwards.sort((x, y) => (x.k < y.k ? -1 : 1));
+      const fakeAwards = (s.badges ?? [])
+        .map((b) => ({ k: `${b.userId} ${b.badge}`, runs: b.runs.map((r) => r.runId).sort() }))
+        .sort((x, y) => (x.k < y.k ? -1 : 1));
+      expect(sqlAwards.map((x) => ({ k: x.k, runs: [...x.runs].sort() }))).toEqual(fakeAwards);
+      expect(onGrid30(data(await fakeOf(s).profile(topHandle)))).toBe(true);
+      expect(data(await fakeOf(s).profile(banHandle))!.badges.map((b) => b.id)).toContain('first');
     }, 120_000);
 
     it('the fake and SQL agree on the daily', async () => {
@@ -762,8 +870,8 @@ describe('functions', () => {
   it('anon can read the public functions and no table', async () => {
     const uid = await db.addUser();
     for (const [text, arg] of PUBLIC_CALLS) await as(ANON, text, arg ? [uid] : []);
-    for (const t of ['profiles', 'runs', 'docs', 'submissions', 'reserved_handles', 'ticket_reuses', 'ticket_mints', 'daily_runs', 'rooms', 'room_members', 'room_limits',
-      'room_rounds', 'room_results']) {
+    for (const t of ['profiles', 'runs', 'docs', 'submissions', 'reserved_handles', 'ticket_reuses', 'ticket_mints', 'badges', 'badge_runs', 'daily_runs', 'rooms',
+      'room_members', 'room_limits', 'room_rounds', 'room_results']) {
       await expect(as(ANON, `select * from public.${t}`)).rejects.toThrow(DENIED);
     }
   });
@@ -1194,6 +1302,9 @@ describe('functions', () => {
          'gridshot', 30000, 30000, random() * 1000, 1, 30, '{}', true
        from auth.users u, generate_series(1, 3)`,
     );
+    // Three badges each, and a pick: half pick one they hold, half one they do not (the rarest shows).
+    await db.sql(`insert into public.badges (user_id, badge) select u.id, b from auth.users u, unnest(array['podium', 'supporter', 'beta']) b`);
+    await db.sql(`update public.profiles set badge = case when random() < 0.5 then 'beta' else 'dev' end`);
     await db.sql('commit');
     await db.sql('analyze');
     const [{ id: uid }] = await db.sql<{ id: string }>(`select id from auth.users limit 1`);
@@ -1212,6 +1323,12 @@ describe('functions', () => {
       expect([text, t.rows]).toEqual([text, rows]);
       expect(t.ms, text).toBeLessThan(1500);
     }
+    // Every row carries its badge: the pick where held, else the rarest.
+    const badges = await db.sql<{ badge: string; pick: string }>(
+      `select b.badge, p.badge as pick from public.board_page('gridshot', 30000, null, 100, 0) b join public.profiles p on p.id = b.user_id`,
+    );
+    expect(badges.map((b) => b.badge)).toEqual(badges.map((b) => (b.pick === 'dev' ? 'supporter' : 'beta')));
+    expect(new Set(badges.map((b) => b.badge)).size).toBe(2);
     // The podiums of the 12 seasons, as the superuser (season_podiums_at is internal): 12 boards
     // without a run, and gridshot 30 s's 60000 runs a month at a time.
     const t0 = performance.now();

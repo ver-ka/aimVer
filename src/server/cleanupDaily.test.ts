@@ -37,10 +37,14 @@ describe('runDailyCleanup', () => {
     deps = depsOver(fakeStore());
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     const res = await runDailyCleanup();
-    const counts = { removed: 0, failed: 0, banners: { removed: 0, failed: 0 }, avatars: { removed: 0, failed: 0 }, submissions: 0, rooms: { closed: 0, deleted: 0 } };
+    const counts = { removed: 0, failed: 0, banners: { removed: 0, failed: 0 }, avatars: { removed: 0, failed: 0 }, submissions: 0, rooms: { closed: 0, deleted: 0 }, badges: { awarded: 0, swept: 0, done: true, last: null } };
     expect([res.status, await res.json()]).toEqual([200, counts]);
-    expect(log).toHaveBeenCalledTimes(1);
-    expect(log).toHaveBeenCalledWith('cleanup-logs', JSON.stringify(counts));
+    // The earlier stages' counts first, so a host kill during badges keeps them, then all of them.
+    const earlier = { removed: 0, failed: 0, banners: counts.banners, avatars: counts.avatars, submissions: 0, rooms: counts.rooms };
+    expect(log.mock.calls).toEqual([
+      ['cleanup-logs', JSON.stringify(earlier)],
+      ['cleanup-logs', JSON.stringify(counts)],
+    ]);
   });
 
   it('a stage that throws is reported and logged, the stages after it still run, and the answer is 200', async () => {
@@ -49,6 +53,7 @@ describe('runDailyCleanup', () => {
     vi.spyOn(store, 'staleLogs').mockRejectedValue(new Error('down'));
     vi.spyOn(store, 'hiddenBanners').mockRejectedValue(new Error('down'));
     vi.spyOn(store, 'hiddenAvatars').mockRejectedValue(new Error('down'));
+    vi.spyOn(store, 'awardRanks').mockRejectedValue(new Error('down'));
     const prune = vi.spyOn(store, 'pruneSubmissions');
     const rooms = vi.spyOn(store, 'roomsCleanup');
     deps = depsOver(store);
@@ -56,15 +61,47 @@ describe('runDailyCleanup', () => {
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
     const res = await runDailyCleanup();
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ logs: 'error', banners: 'error', avatars: 'error', submissions: 0, rooms: { closed: 0, deleted: 0 } });
+    expect(await res.json()).toEqual({ logs: 'error', banners: 'error', avatars: 'error', submissions: 0, rooms: { closed: 0, deleted: 0 }, badges: 'error' });
     expect(prune).toHaveBeenCalled();
     expect(rooms).toHaveBeenCalled();
     expect(err).toHaveBeenCalledWith('cleanup-logs', 'logs', 'down');
     expect(err).toHaveBeenCalledWith('cleanup-logs', 'banners', 'down');
     expect(err).toHaveBeenCalledWith('cleanup-logs', 'avatars', 'down');
+    expect(err).toHaveBeenCalledWith('cleanup-logs', 'badges', 'down');
+  });
+});
+
+describe('runDailyCleanup badges stage', () => {
+  it('runs last: an earlier stage that throws leaves it answering', async () => {
+    state = emptyState();
+    const store = fakeStore();
+    vi.spyOn(store, 'staleLogs').mockRejectedValue(new Error('down'));
+    deps = depsOver(store);
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const ranks = vi.spyOn(store, 'awardRanks');
+    const res = await runDailyCleanup();
+    expect((await res.json()).badges).toEqual({ awarded: 0, swept: 0, done: true, last: null });
+    expect(ranks).toHaveBeenCalledWith(NOW);
+  });
+});
+
+describe('runDailyCleanup logging', () => {
+  it('logs the earlier stages before the badges stage starts', async () => {
+    state = emptyState();
+    const store = fakeStore();
+    deps = depsOver(store);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    let before: unknown[][] = [];
+    vi.spyOn(store, 'awardRanks').mockImplementation(async () => {
+      before = log.mock.calls.map((c) => [...c]);
+      return 0;
+    });
+    await runDailyCleanup();
+    expect(before).toEqual([['cleanup-logs', JSON.stringify({ removed: 0, failed: 0, banners: { removed: 0, failed: 0 }, avatars: { removed: 0, failed: 0 }, submissions: 0, rooms: { closed: 0, deleted: 0 } })]]);
   });
 
-  it('the rooms stage closes idle rooms and deletes old closed ones, after submissions, and its count is answered and logged', async () => {
+  it('the rooms stage closes idle rooms and deletes old closed ones, after submissions and before badges, and its count is answered and logged', async () => {
     state = emptyState();
     const room = (id: string, touchedAt: number, closedAt: number | null) => ({
       id,
@@ -91,12 +128,13 @@ describe('runDailyCleanup', () => {
       vi.spyOn(store, 'pruneSubmissions').mockImplementation(async () => (order.push('submissions'), 0));
       const rooms = store.roomsCleanup.bind(store);
       vi.spyOn(store, 'roomsCleanup').mockImplementation(async () => (order.push('rooms'), rooms()));
+      vi.spyOn(store, 'awardRanks').mockImplementation(async () => (order.push('badges'), 0));
       deps = depsOver(store);
       const log = vi.spyOn(console, 'log').mockImplementation(() => {});
       const res = await runDailyCleanup();
       const body = await res.json();
       expect(body.rooms).toEqual({ closed: 1, deleted: 1 });
-      expect(order).toEqual(['submissions', 'rooms']);
+      expect(order).toEqual(['submissions', 'rooms', 'badges']);
       expect(state.rooms.map((r) => [r.id, r.closedAt !== null])).toEqual([
         ['aaaa', true],
         ['bbbb', false],
@@ -117,7 +155,7 @@ describe('runDailyCleanup', () => {
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
     const res = await runDailyCleanup();
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ removed: 0, failed: 0, banners: { removed: 0, failed: 0 }, avatars: { removed: 0, failed: 0 }, submissions: 0, rooms: 'error' });
+    expect(await res.json()).toEqual({ removed: 0, failed: 0, banners: { removed: 0, failed: 0 }, avatars: { removed: 0, failed: 0 }, submissions: 0, rooms: 'error', badges: { awarded: 0, swept: 0, done: true, last: null } });
     expect(prune).toHaveBeenCalled();
     expect(err).toHaveBeenCalledWith('cleanup-logs', 'rooms', 'down');
   });

@@ -1,14 +1,17 @@
 import Link from 'next/link';
 import { useId, type ReactElement } from 'react';
 import type { BoardRow, Res } from '../../account/backend';
+import { badgeDef, type BadgeId } from '../../account/badges';
 import type { Board } from '../../account/boards';
 import { utcDay, type Period } from '../../account/periods';
 import { Avatar } from '../components/Avatar';
 import { Flag } from '../components/Flag';
 import { Button, IconLink } from '../components/Button';
 import { ChevronIcon } from '../components/icons';
+import { tipHandlers, useTipClosers } from '../components/tips';
 import { compactScore } from '../history/logic';
 import { formatCm360 } from '../settings/logic';
+import { BadgeIcon } from '../u/parts/BadgeIcon';
 import { ERROR_TEXT, accCell, boardHref, ownTop, pageCount, pinned, runHref } from './logic';
 
 // A board's page as a table: rank, player, score, accuracy, cm/360 and the UTC day (pre-flight N19).
@@ -43,6 +46,8 @@ interface Props {
 }
 
 export function BoardTable({ rows, rowsKey, own, ownId, onRetry, onRetryOwn, pageHref, runLinks = true }: Props): ReactElement {
+  // a press elsewhere closes a row badge's tip; a resize places the one showing
+  useTipClosers('.lb-badge', TIP);
   // Until the first page arrives: the table's place in its shape, its header line's height and empty rows.
   if (rows === null || (rows.key !== rowsKey && !rows.res.ok))
     return (
@@ -150,6 +155,7 @@ function Row({ row, board, me, pin = false, top, runLink }: { row: BoardRow; boa
           <Link href={`/u/${encodeURIComponent(row.handle)}`} className="lb-handle" id={`${id}h`} prefetch={false} data-player="">
             {row.handle}
           </Link>
+          {row.badge !== null && <RowBadge id={row.badge} />}
           {top !== null && <span className="lb-top">{top}</span>}
         </span>
       </td>
@@ -167,6 +173,29 @@ function Row({ row, board, me, pin = false, top, runLink }: { row: BoardRow; boa
       <td className="lb-num lb-cm">{formatCm360(row.cm360)}</td>
       <td className="lb-num lb-date">{utcDay(row.at)}</td>
     </tr>
+  );
+}
+
+const TIP = { tip: '.lb-tip' };
+const TIP_HANDLERS = tipHandlers(TIP);
+
+/**
+ * The one badge a row shows beside its handle (the player's pick while earned, else their rarest; the
+ * board read carries it): its small ring in its colour, named `<name> badge` (so `#1` or `top 10` is
+ * never heard as the row's own rank). Out of the tab order (a page would hold 100 more stops): hover, a
+ * tap or a click shows its tip above it, as on the profile: its name and what it is for (hidden from
+ * screen readers, which read the name in the row).
+ */
+function RowBadge({ id }: { id: BadgeId }): ReactElement {
+  const { name, about } = badgeDef(id);
+  return (
+    <span className="lb-badge" role="img" aria-label={`${name} badge`} tabIndex={-1} data-testid="lb-badge" data-badge={id} {...TIP_HANDLERS}>
+      <BadgeIcon id={id} size="small" />
+      <span className="lb-tip" aria-hidden="true">
+        <span className="lb-tip-name">{name}</span>
+        <span className="lb-tip-about">{about}</span>
+      </span>
+    </span>
   );
 }
 

@@ -84,9 +84,10 @@ export async function noSentences(
   }
   expect(found.titles, 'no [title] or <title> in the view').toBe(0);
   // a colour swatch is named by its hex; a score link by its number and board (`4.48 flicks 15 s`,
-  // `81.9% tracking 30 s`): a full stop only inside a number
+  // `81.9% tracking 30 s`): a full stop only inside a number; a badge by its name (`#1`, `10,000 runs`):
+  // `#` only before a digit, a comma only between digits
   for (const label of found.labels) {
-    expect(label).toMatch(/^((?:[A-Za-z0-9 %'/-]|(?<=\d)\.(?=\d)){1,32}|#[0-9a-f]{6})$/);
+    expect(label).toMatch(/^((?:[A-Za-z0-9 %'/-]|(?<=\d)[.,](?=\d)|#(?=\d)){1,32}|#[0-9a-f]{6})$/);
     expect(labelCaseOk(label, extra), label).toBe(true);
   }
   if (opts.hints) {
@@ -317,9 +318,9 @@ export async function textContrasts(page: Page, selector: string): Promise<{ tex
 }
 
 /**
- * Each icon (an `svg`) inside a button or link within what `selector` matches, with the contrast of its
+ * Each icon (an `svg`) inside a button, a link, a `[data-tip]` holder or a badge (`.bdg`, its ring) within what `selector` matches, with the contrast of its
  * computed `color` (the ink the stroke takes) on the colour behind it: composited as `textContrasts`
- * does. The label is the control's aria-label, else its text, else its test id.
+ * does. The label is the control's aria-label, else its text, else its test id; a badge's is `badge <family>`.
  */
 export async function iconContrasts(page: Page, selector: string): Promise<{ label: string; ratio: number }[]> {
   const pairs = await page.locator(selector).evaluateAll((roots) => {
@@ -349,12 +350,14 @@ export async function iconContrasts(page: Page, selector: string): Promise<{ lab
     const out: { label: string; ink: string; fill: string }[] = [];
     for (const root of roots) {
       for (const svg of root.querySelectorAll('svg')) {
-        const control = svg.closest('button, a');
+        // an icon in a control, in a [data-tip] holder, or a badge's ring
+        const badge = svg.closest('.bdg');
+        const control = badge ?? svg.closest('button, a, [data-tip]');
         if (control === null || !svg.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
         const box = svg.getBoundingClientRect();
         if (box.width <= 1 || box.height <= 1) continue;
         const under = fills(svg);
-        const label = control.getAttribute('aria-label') ?? (control.textContent?.trim() || control.getAttribute('data-testid') || 'icon');
+        const label = badge !== null ? `badge ${badge.getAttribute('data-family')}` : (control.getAttribute('aria-label') ?? (control.textContent?.trim() || control.getAttribute('data-testid') || 'icon'));
         out.push({ label, ink: paint([...under, getComputedStyle(svg).color]).rgb, fill: paint(under).rgb });
       }
     }

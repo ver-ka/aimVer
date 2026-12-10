@@ -64,7 +64,7 @@ export async function judgeDaily(
   timings: Timings,
 ): Promise<{ result: SubmitResult; detail: unknown }> {
   const unverified = async (reason: Reason, detail: unknown = null) => {
-    await timings.time('write', () => deps.store.writeRun(user, { summary, verified: false, held: false, logPath: null }));
+    await timings.time('write', () => deps.store.writeRun(user, { summary, verified: false, held: false, logPath: null, consistency: null }));
     return { result: result('unverified', reason, null, false), detail };
   };
   // handleSubmitAs sends only daily tickets, and refuses them while the daily secret is not set.
@@ -116,7 +116,7 @@ export async function judgeDaily(
   const best = await timings.time('write', () => deps.store.dailyBest(user, day));
 
   const run = { ...v.summary, at };
-  const wrote = await timings.time('write', () => deps.store.writeRun(user, { summary: run, verified: false, held: false, logPath: null }));
+  const wrote = await timings.time('write', () => deps.store.writeRun(user, { summary: run, verified: false, held: false, logPath: null, consistency: null }));
   // The stored run is verified: a board run of this id (its submission since forgotten). It is left
   // alone, and no daily row may point at it.
   if (!wrote) return used;

@@ -41,6 +41,7 @@ const initial: ProfileInitial = {
     runs: 30,
     playedMs: 1_000_000,
     drills: 5,
+    badges: [],
   },
   bests: [best],
   customUrl: null,

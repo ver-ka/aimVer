@@ -519,7 +519,7 @@ describe('the Netlify scheduled function', () => {
     deps = depsOver(fakeStore(), NOW);
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     const on = await scheduled();
-    expect([on.status, await on.json()]).toEqual([200, { removed: 1, failed: 0, banners: { removed: 0, failed: 0 }, avatars: { removed: 0, failed: 0 }, submissions: 0, rooms: { closed: 0, deleted: 0 } }]);
+    expect([on.status, await on.json()]).toEqual([200, { removed: 1, failed: 0, banners: { removed: 0, failed: 0 }, avatars: { removed: 0, failed: 0 }, submissions: 0, rooms: { closed: 0, deleted: 0 }, badges: { awarded: 0, swept: 0, done: true, last: null } }]);
     log.mockRestore();
     expect(stored(stale)).toBe(false);
   });

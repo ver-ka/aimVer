@@ -339,6 +339,23 @@ describe('supabase backend: profiles', () => {
     expect(await b.updateProfile({ setup: [1] as never })).toEqual({ ok: false, error: 'invalid' });
   });
 
+  it('updateProfile sends badge; an unknown badgeChoice is invalid without a call', async () => {
+    let answer: Answer = { status: 200, body: { ...PROFILE, badge: 'beta' } };
+    const { b, sent } = rig(() => answer);
+    expect(await b.updateProfile({ badgeChoice: 'beta' })).toMatchObject({ ok: true, data: { badgeChoice: 'beta' } });
+    expect(JSON.parse(table(sent)[0].body!)).toEqual({ badge: 'beta' });
+    expect(table(sent)[0].url.searchParams.get('select')!.split(',')).toContain('badge');
+    answer = { status: 200, body: { ...PROFILE, badge: null } };
+    expect(await b.updateProfile({ badgeChoice: null })).toMatchObject({ ok: true, data: { badgeChoice: null } });
+    expect(JSON.parse(table(sent)[1].body!)).toEqual({ badge: null });
+    const before = table(sent).length;
+    for (const bad of ['nope', 7, 'Beta']) expect(await b.updateProfile({ badgeChoice: bad as never })).toEqual({ ok: false, error: 'invalid' });
+    expect(table(sent).length).toBe(before);
+    // ownProfile reads the column.
+    answer = { status: 200, body: { ...PROFILE, badge: 'dev' } };
+    expect(await b.ownProfile()).toMatchObject({ ok: true, data: { badgeChoice: 'dev' } });
+  });
+
   it('profile reads profile_page; null for none', async () => {
     let body: unknown = null;
     const { b, sent } = rig(() => ({ status: 200, body }));

@@ -4,15 +4,18 @@ import path from 'node:path';
 import { BANNERS, type ArtBannerId } from '../src/account/banners';
 import { BOARDS, topLabel } from '../src/account/boards';
 import { counted, ranked, seasonStandings, type FakeState } from '../src/account/fake/state';
+import { BADGES, badgeDef, type BadgeId } from '../src/account/badges';
+import { BADGE_COLOUR } from '../src/app/u/parts/badgeColour';
+import { boardsOf, liveBadges } from '../src/account/fake/badges';
 import { FIXTURE_NOW, fixtureState } from '../src/account/fake/fixtures';
 import { PLATFORM_LABEL } from '../src/app/copy';
 import type { BestRow } from '../src/account/backend';
 import type { Platform } from '../src/account/socials';
 import { formatCm360 } from '../src/app/settings/logic';
 import { boardName } from '../src/app/leaderboards/logic';
-import { bestPlacement, heatmapCells, playedLabel, profileSeasons, setupRows } from '../src/app/u/logic';
+import { badgeLines, badgeTip, bestPlacement, heatmapCells, playedLabel, profileSeasons, setupRows } from '../src/app/u/logic';
 import { SEASONS_NOW, asPlayer, drawnImage, fakeState, fixture, signedIn, useFake, withCustomBanner, withJanuaryRuns, withLoggedRun } from './account';
-import { expectPng, noSentences, paletteColour } from './helpers';
+import { SHEET_THEMES, expectPng, noSentences, paletteColour, withTheme, withoutDevIndicator } from './helpers';
 
 // The public profile at /u/<handle>, against the in-page fake and its seeded fixture.
 
@@ -102,6 +105,65 @@ async function heroContrast(page: Page): Promise<{ figures: number; labels: numb
   );
 }
 
+/** The player's badges as the profile shows them: id, name, tooltip and its lines, rarest first. */
+function earned(state: FakeState, userId: string) {
+  return liveBadges(state, userId).map((b) => {
+    const e = { id: b.badge, at: b.at, backfill: b.backfill, boards: boardsOf(b) };
+    return { id: b.badge, name: badgeDef(b.badge).name, tip: badgeTip(e), lines: badgeLines(e) };
+  });
+}
+
+/** The fixture player who holds #1 on the most boards (found through the awards, not assumed). */
+function firstHolder(state: FakeState) {
+  const holders = state.profiles.map((p) => ({ p, first: liveBadges(state, p.id).find((b) => b.badge === 'first') })).filter((x) => x.first !== undefined);
+  expect(holders.length).toBeGreaterThan(0);
+  return holders.sort((a, b) => boardsOf(b.first!).length - boardsOf(a.first!).length)[0];
+}
+
+/** Keyboard focus on `el` (focus, out and back), so :focus-visible holds. */
+async function keyFocus(page: Page, el: ReturnType<Page['locator']>): Promise<void> {
+  await el.focus();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  await expect(el).toBeFocused();
+}
+
+/**
+ * The tooltip of a badge (`.pf-tip` inside it), as drawn: its lines, whether it shows, its box, where its
+ * caret points, and its slack: how much wider the box is than its widest line.
+ */
+function tipOf(el: ReturnType<Page['locator']>) {
+  return el.evaluate((e) => {
+    const t = e.querySelector<HTMLElement>('.pf-tip')!;
+    const shown = t.checkVisibility();
+    const r = t.getBoundingClientRect();
+    const a = getComputedStyle(t);
+    const chrome = parseFloat(a.paddingLeft) + parseFloat(a.paddingRight) + parseFloat(a.borderLeftWidth) + parseFloat(a.borderRightWidth);
+    // the text's line boxes only (a block line's own box is the tip's full width)
+    let widest = 0;
+    const walk = document.createTreeWalker(t, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n !== null && shown; n = walk.nextNode()) {
+      const range = document.createRange();
+      range.selectNodeContents(n);
+      for (const x of range.getClientRects()) widest = Math.max(widest, x.width);
+    }
+    const caret = t.getBoundingClientRect().left + parseFloat(getComputedStyle(t, '::before').left) + 4;
+    const badge = e.getBoundingClientRect();
+    return {
+      lines: [...t.children].map((c) => c.textContent),
+      shown,
+      left: r.left,
+      right: r.right,
+      top: r.top,
+      bottom: r.bottom,
+      slack: r.width - chrome - widest,
+      caretOff: Math.abs(caret - (badge.left + badge.width / 2)),
+      hidden: t.getAttribute('aria-hidden'),
+      view: document.documentElement.clientWidth,
+    };
+  });
+}
+
 async function open(page: Page, handle: string): Promise<void> {
   await page.goto(`/u/${handle}`);
   await expect(page.getByTestId('profile-head')).toBeVisible();
@@ -160,15 +222,16 @@ test.describe('profile', () => {
     await expect(discord.locator('.pf-discordname')).toHaveAttribute('data-player', '');
 
     const setup = page.getByTestId('profile-setup');
-    const shown = setupRows(demo.setup, demo.finder);
+    const shown = setupRows(demo.setup);
     const rows = Object.fromEntries(shown.map((r) => [r.key, r.value]));
-    expect(shown.map((r) => r.key)).toEqual(['mouse', 'dpi', 'cm/360', 'game', 'sens', 'finder']);
-    expect(shown.map((r) => r.label)).toEqual(['mouse', 'dpi', 'cm/360', 'game', 'sens', 'finder']);
+    expect(shown.map((r) => r.key)).toEqual(['mouse', 'dpi', 'cm/360', 'game', 'sens']);
+    expect(shown.map((r) => r.label)).toEqual(['mouse', 'dpi', 'cm/360', 'game', 'sens']);
     await expect(setup.getByTestId('setup-cm360')).toHaveText(`${rows['cm/360']}cm/360`);
     await expect(setup.getByTestId('setup-sens')).toHaveText(`${rows.sens}Valorant`);
-    for (const r of shown.filter((x) => ['mouse', 'dpi', 'finder'].includes(x.key))) await expect(setup.getByTestId(`setup-${r.key}`)).toHaveText(`${r.label}${r.value}`);
+    for (const r of shown.filter((x) => ['mouse', 'dpi'].includes(x.key))) await expect(setup.getByTestId(`setup-${r.key}`)).toHaveText(`${r.label}${r.value}`);
     await expect(setup.getByTestId('setup-mouse').locator('dd')).toHaveAttribute('data-player', '');
-    await expect(setup.getByTestId('setup-finder')).toHaveText(/^finder\d+\.\d best found$/);
+    // the finder's result is never on a profile
+    await expect(setup.getByTestId('setup-finder')).toHaveCount(0);
 
     // A cell is the score and the rank; hover shows the board, top n% and the day in the readout.
     const cell = page.getByTestId('best-gridshot-30000');
@@ -204,7 +267,7 @@ test.describe('profile', () => {
 
     // headings, tabs and labels in lowercase; the handle, bio and socials are the player's own text
     for (const id of ['profile-head', 'profile-numbers', 'profile-bests', 'profile-setup', 'profile-activity', 'profile-progress', 'profile-recent']) await noSentences(page, id);
-    await expect(profile(page).getByRole('heading', { level: 2 })).toHaveText(['bests', 'setup', 'activity', 'progress', 'recent']);
+    await expect(profile(page).getByRole('heading', { level: 2 })).toHaveText(['badges', 'bests', 'setup', 'activity', 'progress', 'recent']);
     await expect(page.getByTestId('profile-progress').getByRole('tab')).toHaveText(['gridshot', 'flicks', 'precision', 'tracking', 'clusters']);
     await expect(page.getByTestId('profile-handle')).toHaveAttribute('data-player', '');
     await expect(page.getByTestId('profile-bio')).toHaveAttribute('data-player', '');
@@ -732,6 +795,251 @@ test.describe('profile', () => {
     for (const id of ['bests-failed', 'activity-failed', 'recent-failed']) await expect(page.getByTestId(id)).toHaveCount(0);
   });
 
+  test('badges: demo shows its earned badges in rarity order, as coloured rings with tips', async ({ page }) => {
+    const state = fixture();
+    const demo = player(state, 'demo');
+    const mine = earned(state, demo.id);
+    expect(mine.length).toBeGreaterThan(1);
+    const order = BADGES.map((b) => b.id as string);
+    expect(mine.map((b) => order.indexOf(b.id))).toEqual(mine.map((b) => order.indexOf(b.id)).sort((a, b) => a - b));
+    await useFake(page, state);
+    await open(page, 'demo');
+    const section = page.getByTestId('profile-badges');
+    await expect(section.getByRole('heading', { level: 2 })).toHaveText('badges');
+    const items = page.getByTestId('profile-badge');
+    await expect(items).toHaveCount(mine.length);
+    expect(await items.evaluateAll((els) => els.map((e) => e.getAttribute('data-badge')))).toEqual(mine.map((b) => b.id));
+    // icons only: a ring each, no name shown beside it
+    await expect(items.locator('.bdg.bdg-tile')).toHaveCount(mine.length);
+    for (const [i, b] of mine.entries()) {
+      const seen = await items.nth(i).evaluate((e) => [...e.children].filter((c) => !c.matches('.sr-only') && c.checkVisibility()).map((c) => c.className));
+      expect(seen, b.id).toEqual(['bdg bdg-tile']);
+    }
+    // A screen reader reads the name, what it is for and when, once (the drawn tip is hidden from it).
+    for (const [i, b] of mine.entries()) {
+      const read = await items.nth(i).ariaSnapshot();
+      expect(read, b.id).toBe(`- listitem: ${b.lines.join(', ')}`);
+      await expect(items.nth(i)).toHaveAttribute('data-badge-tip', b.tip);
+    }
+    // Right under the head: part of the first paint, so nothing drawn moves when it shows.
+    const kids = await profile(page).evaluate((el) => [...el.children].map((c) => c.getAttribute('data-testid')));
+    expect(kids.indexOf('profile-badges')).toBe(kids.indexOf('profile-head') + 1);
+    // Hidden until asked for; keyboard focus shows the tip: name, what it is for, when.
+    expect((await tipOf(items.first())).shown).toBe(false);
+    await keyFocus(page, items.first());
+    await expect.poll(async () => (await tipOf(items.first())).shown).toBe(true);
+    const shown = await tipOf(items.first());
+    expect(shown.lines).toEqual(mine[0].lines);
+    expect(shown.hidden).toBe('true');
+    expect((await items.first().ariaSnapshot()).split(mine[0].lines[1]).length - 1).toBe(1);
+    // It opens below its badge (the heading above stays in sight), its caret on the badge, and fits its text.
+    const tile = (await items.first().boundingBox())!;
+    expect(shown.top).toBeGreaterThanOrEqual(tile.y + tile.height);
+    expect(shown.caretOff).toBeLessThanOrEqual(1.5);
+    expect(shown.slack).toBeLessThanOrEqual(2);
+    // Hover shows the next one's.
+    await items.nth(1).hover();
+    await expect.poll(async () => (await tipOf(items.nth(1))).shown).toBe(true);
+    await noSentences(page, 'profile');
+
+    // A #1: its tip lists its boards.
+    const { p, first } = firstHolder(state);
+    await open(page, p.handle);
+    const one = page.locator('[data-testid=profile-badge][data-badge=first]');
+    const boards = boardsOf(first!).map(boardName).join(', ');
+    await expect(one).toHaveAttribute('data-badge-tip', new RegExp(`^#1 · on ${boards} · earned (by )?\\d{4}-\\d{2}-\\d{2}$`));
+    // its long tip wraps, its box no wider than its widest line
+    await one.hover();
+    await expect.poll(async () => (await tipOf(one)).shown).toBe(true);
+    expect((await tipOf(one)).slack).toBeLessThanOrEqual(2);
+    await noSentences(page, 'profile');
+  });
+
+  test('badges: each family its own colour in a 32 px ring', async ({ page }) => {
+    const state = fixture();
+    // a #1 holder (first, beta) given the other four, so all six show
+    const { p, first } = firstHolder(state);
+    const run = first!.runs[0];
+    const at = new Date(Date.now() - 86_400_000).toISOString();
+    const ids = ['dev', 'supporter', 'perfect', 'podium'] as const;
+    state.badges = [
+      ...(state.badges ?? []).filter((b) => !(b.userId === p.id && (ids as readonly string[]).includes(b.badge))),
+      ...ids.map((badge) => ({ userId: p.id, badge, at, runs: badge === 'perfect' || badge === 'podium' ? [run] : [], backfill: false })),
+    ];
+    await useFake(page, state);
+    await open(page, p.handle);
+    const items = page.getByTestId('profile-badge');
+    await expect(items.first()).toBeVisible();
+    const drawn = await items.evaluateAll((els) =>
+      els.map((e) => {
+        const bdg = e.querySelector('.bdg')!;
+        const probe = document.createElement('span');
+        probe.style.color = `var(--${bdg.getAttribute('data-colour')})`;
+        document.body.append(probe);
+        const want = getComputedStyle(probe).color;
+        probe.remove();
+        const box = bdg.getBoundingClientRect();
+        const svg = bdg.querySelector('svg')!.getBoundingClientRect();
+        return { id: e.getAttribute('data-badge')!, family: bdg.getAttribute('data-family'), colour: bdg.getAttribute('data-colour'), ink: getComputedStyle(bdg).color, want, w: box.width, h: box.height, icon: svg.width };
+      }),
+    );
+    for (const d of drawn) {
+      const def = badgeDef(d.id as BadgeId);
+      expect(d.family, d.id).toBe(def.family);
+      expect(d.colour, d.id).toBe(BADGE_COLOUR[def.family]);
+      expect(d.ink, d.id).toBe(d.want);
+      // the 32 px ring
+      expect([d.w, d.h, d.icon], d.id).toEqual([32, 32, 32]);
+    }
+    // all six on show, each in a colour of its own
+    expect(drawn.map((d) => d.id)).toEqual(BADGES.map((b) => b.id));
+    expect(new Set(drawn.map((d) => d.ink)).size).toBe(BADGES.length);
+  });
+
+  test('badges: one tip at a time: a clicked badge\'s tip gives way to a hovered one, and a click elsewhere closes it', async ({ page }) => {
+    await useFake(page, fixture());
+    await open(page, 'demo');
+    const items = page.getByTestId('profile-badge');
+    const tips = page.locator('.pf-tip');
+    const visible = () => tips.evaluateAll((els) => els.filter((e) => e.checkVisibility()).length);
+    await items.first().click();
+    await expect(items.first()).toBeFocused();
+    await expect.poll(visible).toBe(1);
+    await items.nth(1).hover();
+    await expect.poll(async () => (await tipOf(items.nth(1))).shown).toBe(true);
+    expect(await visible()).toBe(1);
+    // the pointer off the badges: the focused one's tip again, then a click elsewhere closes it
+    await page.mouse.move(5, 5);
+    await expect.poll(async () => (await tipOf(items.first())).shown).toBe(true);
+    await page.getByTestId('profile-badges').getByRole('heading').click();
+    await expect.poll(visible).toBe(0);
+    await expect(items.first()).not.toBeFocused();
+  });
+
+  // A press the browser itself does not move focus for (here a bare pointerdown, with no mousedown after
+  // it) still lets go of the focused badge: the page's own pointerdown listener closes the tip.
+  test('badges: a press elsewhere that does not move focus still blurs a focused badge', async ({ page }) => {
+    await useFake(page, fixture());
+    await open(page, 'demo');
+    const items = page.getByTestId('profile-badge');
+    await items.first().click();
+    await expect(items.first()).toBeFocused();
+    // the pointer off it, so only focus holds its tip up (a hover would keep it shown on its own)
+    await page.mouse.move(0, 0);
+    await expect.poll(async () => (await tipOf(items.first())).shown).toBe(true);
+    // a press inside the badge keeps it
+    await items.first().dispatchEvent('pointerdown', { bubbles: true });
+    await expect(items.first()).toBeFocused();
+    await page.getByTestId('profile-badges').getByRole('heading').dispatchEvent('pointerdown', { bubbles: true });
+    await expect(items.first()).not.toBeFocused();
+    await expect.poll(async () => (await tipOf(items.first())).shown).toBe(false);
+  });
+
+  test('badges: the open tip is placed again when the window is resized', async ({ page }) => {
+    const state = fixture();
+    const { p } = firstHolder(state);
+    await useFake(page, state);
+    await open(page, p.handle);
+    const one = page.locator('[data-testid=profile-badge][data-badge=first]');
+    await keyFocus(page, one);
+    await expect.poll(async () => (await tipOf(one)).shown).toBe(true);
+    // narrower than the tip was laid out for: it wraps again, inside the gutter, its caret on its badge
+    await page.setViewportSize({ width: 300, height: 900 });
+    await expect.poll(async () => (await tipOf(one)).right).toBeLessThanOrEqual(285);
+    const tip = await tipOf(one);
+    expect(tip.left).toBeGreaterThanOrEqual(15);
+    expect(tip.caretOff).toBeLessThanOrEqual(1.5);
+    expect(tip.slack).toBeLessThanOrEqual(2);
+  });
+
+  test('badges: on a touch screen a tap shows the tip and a tap elsewhere hides it', async ({ browser }) => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'dark' });
+    const page = await ctx.newPage();
+    await useFake(page, fixture());
+    await open(page, 'demo');
+    const items = page.getByTestId('profile-badge');
+    await expect(items.first()).toBeVisible();
+    expect((await tipOf(items.first())).shown).toBe(false);
+    await items.first().tap();
+    await expect.poll(async () => (await tipOf(items.first())).shown).toBe(true);
+    const tip = await tipOf(items.first());
+    expect(tip.left).toBeGreaterThanOrEqual(15);
+    expect(tip.right).toBeLessThanOrEqual(tip.view - 15);
+    // a tap on another badge moves the tip there
+    await items.nth(1).tap();
+    await expect.poll(async () => (await tipOf(items.nth(1))).shown).toBe(true);
+    expect((await tipOf(items.first())).shown).toBe(false);
+    // a tap elsewhere hides it
+    await page.getByTestId('profile-badges').getByRole('heading').tap();
+    await expect.poll(async () => (await tipOf(items.nth(1))).shown).toBe(false);
+    await expect(items.nth(1)).not.toBeFocused();
+    // a touch screen has no hover: nothing is shown through a hover left behind
+    expect(await page.evaluate(() => matchMedia('(hover: hover)').matches)).toBe(false);
+    await ctx.close();
+  });
+
+  test('badges: none earned shows no section', async ({ page }) => {
+    const state = fixture();
+    const empty = player(state, 'empty');
+    state.badges = (state.badges ?? []).filter((b) => b.userId !== empty.id);
+    await useFake(page, state);
+    await open(page, 'empty');
+    await expect(page.getByTestId('profile-handle')).toHaveText('empty');
+    await expect(page.getByTestId('profile-bests')).toBeVisible();
+    await expect(page.getByTestId('profile-badges')).toHaveCount(0);
+  });
+
+  test('badges: a banned player\'s profile is not found (guard)', async ({ page }) => {
+    const state = fixture();
+    const banned = state.profiles.find((p) => p.banned)!;
+    state.badges = [...(state.badges ?? []), { userId: banned.id, badge: 'beta', at: new Date().toISOString(), runs: [], backfill: false }];
+    await useFake(page, state);
+    await page.goto(`/u/${banned.handle}`);
+    await expect(profile(page).getByRole('heading')).toHaveText('not found');
+    await expect(page.getByTestId('profile-badges')).toHaveCount(0);
+  });
+
+  test('badges: a #1 whose run is hidden is gone', async ({ page }) => {
+    const state = fixture();
+    // A #1 held through one run only.
+    const holder = state.profiles.find((p) => liveBadges(state, p.id).find((b) => b.badge === 'first')?.runs.length === 1);
+    expect(holder, 'a fixture player holds #1 through one run').toBeDefined();
+    const run = liveBadges(state, holder!.id).find((b) => b.badge === 'first')!.runs[0];
+    await useFake(page, state);
+    await open(page, holder!.handle);
+    await expect(page.locator('[data-testid=profile-badge][data-badge=first]')).toHaveCount(1);
+    const runs = state.runs.map((r) => (r.userId === holder!.id && r.summary.id === run.runId ? { ...r, hidden: true } : r));
+    await page.evaluate((rs) => window.__aimverFake!.set({ runs: rs }), runs);
+    await page.reload();
+    await expect(page.getByTestId('profile-head')).toBeVisible();
+    await expect(page.getByTestId('profile-badges')).toBeVisible();
+    await expect(page.locator('[data-testid=profile-badge][data-badge=first]')).toHaveCount(0);
+  });
+
+  test('badges: at 390 the longest tip wraps inside the screen, and nothing scrolls sideways', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const state = fixture();
+    const { p } = firstHolder(state);
+    await useFake(page, state);
+    await open(page, p.handle);
+    const items = page.getByTestId('profile-badge');
+    await expect(items.first()).toBeVisible();
+    const sideways = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(await sideways()).toBe(0);
+    for (let i = 0; i < (await items.count()); i++) {
+      await items.nth(i).hover();
+      await expect.poll(async () => (await tipOf(items.nth(i))).shown).toBe(true);
+      const tip = await tipOf(items.nth(i));
+      const text = tip.lines.join(' / ');
+      // inside the page's 16 px gutter, its caret still on its badge
+      expect(tip.left, text).toBeGreaterThanOrEqual(15);
+      expect(tip.right, text).toBeLessThanOrEqual(tip.view - 15);
+      expect(tip.caretOff, text).toBeLessThanOrEqual(1.5);
+      expect(tip.slack, text).toBeLessThanOrEqual(2);
+      expect(await sideways(), text).toBe(0);
+    }
+  });
+
   test('no horizontal scroll at 390 x 844', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await useFake(page, fixture());
@@ -827,6 +1135,61 @@ test.describe('screens', () => {
       await page.setViewportSize({ width: w, height: h });
       await page.waitForTimeout(150);
       await page.screenshot({ path: path.join(DIR!, `profile-banner-custom-${w}.png`) });
+    }
+  });
+
+  // The badges strip on players holding all six (a #1 on boards, backfilled and recent ones), a few and
+  // one, a tip open, in ice and frost at both widths.
+  test('badge screens', async ({ page }) => {
+    const state = fixture();
+    const { p, first } = firstHolder(state);
+    const run = first!.runs[0];
+    const at = new Date(Date.now() - 3 * 86_400_000).toISOString();
+    const more = (['dev', 'supporter', 'perfect', 'podium'] as const).map((badge) => ({
+      userId: p.id,
+      badge,
+      at,
+      runs: ['perfect', 'podium'].includes(badge) ? [run] : [],
+      backfill: false,
+    }));
+    // one: a player holding beta tester alone
+    const solo = state.profiles.find((x) => !x.banned && x.id !== p.id && x.handle !== 'demo' && liveBadges(state, x.id).length > 0)!;
+    state.badges = [
+      ...(state.badges ?? []).filter((b) => !(b.userId === p.id && more.some((m) => m.badge === b.badge)) && b.userId !== solo.id),
+      ...more,
+      { userId: solo.id, badge: 'beta', at, runs: [], backfill: true },
+    ];
+    await withoutDevIndicator(page);
+    await useFake(page, state);
+    for (const t of SHEET_THEMES) {
+      await withTheme(page, t);
+      fs.mkdirSync(path.join(DIR!, t.theme), { recursive: true });
+      for (const [w, h] of [
+        [1440, 900],
+        [390, 844],
+      ] as const) {
+        await page.setViewportSize({ width: w, height: h });
+        for (const [who, handle] of [
+          ['many', p.handle],
+          ['few', 'demo'],
+          ['one', solo.handle],
+        ] as const) {
+          await open(page, handle);
+          const strip = page.getByTestId('profile-badges');
+          await strip.scrollIntoViewIfNeeded();
+          await page.waitForTimeout(150);
+          await page.screenshot({ path: path.join(DIR!, t.theme, `profile-badges-${who}-${w}.png`) });
+          const box = (await strip.boundingBox())!;
+          // the strip alone, then with a tip open (room below it for the tip)
+          await strip.screenshot({ path: path.join(DIR!, t.theme, `profile-badges-${who}-strip-${w}.png`) });
+          const tipped = who === 'many' ? page.locator('[data-testid=profile-badge][data-badge=first]') : page.getByTestId('profile-badge').first();
+          await tipped.hover();
+          await expect(tipped.locator('.pf-tip')).toBeVisible();
+          await page.waitForTimeout(150);
+          await page.screenshot({ path: path.join(DIR!, t.theme, `profile-badges-${who}-tip-${w}.png`), clip: { x: 0, y: Math.max(0, box.y - 8), width: w, height: box.height + 110 } });
+          await page.mouse.move(0, 0);
+        }
+      }
     }
   });
 

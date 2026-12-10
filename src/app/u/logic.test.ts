@@ -4,7 +4,9 @@ import { BOARDS, type Board } from '../../account/boards';
 import { getGame, sensFromCm360, formatSens } from '../../sens';
 import { CLUSTERS_CAP_MS } from '../../sim';
 import type { RecentRow } from '../../account/backend';
-import { bestPlacement, bestsGrid, firstBoard, heatmapCells, heatmapMonths, heatmapSince, playedLabel, profileSeasons, setupRows } from './logic';
+import { BADGES } from '../../account/badges';
+import { labelCaseOk } from '../copy';
+import { badgeLines, badgeTip, bestPlacement, bestsGrid, firstBoard, heatmapCells, heatmapMonths, heatmapSince, playedLabel, profileSeasons, setupRows } from './logic';
 
 // 2026-12-04 is a Friday.
 const FRIDAY = new Date('2026-12-04T15:30:00.000Z');
@@ -120,40 +122,37 @@ describe('bestsGrid', () => {
 });
 
 describe('setupRows', () => {
-  it('lists mouse, dpi, cm/360 and the finder without a game, each row keyed, its label lowercase', () => {
-    expect(setupRows({ mouse: 'viper', dpi: 1600, cm360: 34, gameId: null }, { state: 'found', cm360: 34.04 })).toEqual([
+  it('lists mouse, dpi and cm/360 without a game, each row keyed, its label lowercase', () => {
+    expect(setupRows({ mouse: 'viper', dpi: 1600, cm360: 34, gameId: null })).toEqual([
       { key: 'mouse', label: 'mouse', value: 'viper' },
       { key: 'dpi', label: 'dpi', value: '1600' },
       { key: 'cm/360', label: 'cm/360', value: '34.0' },
-      { key: 'finder', label: 'finder', value: '34.0 best found' },
     ]);
   });
 
   it('shows the player’s mouse name as typed, and the sentence-case default Mouse as mouse', () => {
-    expect(setupRows({ mouse: 'Logitech G Pro X', dpi: 800, cm360: 34, gameId: null }, null)[0].value).toBe('Logitech G Pro X');
-    expect(setupRows({ mouse: 'Mouse', dpi: 800, cm360: 34, gameId: null }, null)[0].value).toBe('mouse');
-    expect(setupRows({ mouse: 'mouse', dpi: 800, cm360: 34, gameId: null }, null)[0].value).toBe('mouse');
+    expect(setupRows({ mouse: 'Logitech G Pro X', dpi: 800, cm360: 34, gameId: null })[0].value).toBe('Logitech G Pro X');
+    expect(setupRows({ mouse: 'Mouse', dpi: 800, cm360: 34, gameId: null })[0].value).toBe('mouse');
+    expect(setupRows({ mouse: 'mouse', dpi: 800, cm360: 34, gameId: null })[0].value).toBe('mouse');
   });
 
   it('adds game and sens with a known game', () => {
     const valorant = getGame('valorant')!;
-    expect(setupRows({ mouse: 'viper', dpi: 800, cm360: 34, gameId: 'valorant' }, null)).toEqual([
+    expect(setupRows({ mouse: 'viper', dpi: 800, cm360: 34, gameId: 'valorant' })).toEqual([
       { key: 'mouse', label: 'mouse', value: 'viper' },
       { key: 'dpi', label: 'dpi', value: '800' },
       { key: 'cm/360', label: 'cm/360', value: '34.0' },
       { key: 'game', label: 'game', value: 'Valorant' },
       { key: 'sens', label: 'sens', value: formatSens(sensFromCm360(valorant, 34, 800)) },
     ]);
-    expect(setupRows({ mouse: 'viper', dpi: 800, cm360: 34, gameId: 'nope' }, null).map((r) => r.key)).toEqual(['mouse', 'dpi', 'cm/360']);
+    expect(setupRows({ mouse: 'viper', dpi: 800, cm360: 34, gameId: 'nope' }).map((r) => r.key)).toEqual(['mouse', 'dpi', 'cm/360']);
   });
 
-  it('marks a percent sens, and a finder alone or nothing', () => {
+  it('marks a percent sens; nothing without a setup', () => {
     const fortnite = getGame('fortnite')!;
-    const rows = setupRows({ mouse: 'm', dpi: 800, cm360: 30, gameId: 'fortnite' }, null);
+    const rows = setupRows({ mouse: 'm', dpi: 800, cm360: 30, gameId: 'fortnite' });
     expect(rows.find((r) => r.key === 'sens')!.value).toBe(`${formatSens(sensFromCm360(fortnite, 30, 800))}%`);
-    expect(setupRows(null, { state: 'flat', cm360: 34.04 })).toEqual([{ key: 'finder', label: 'finder', value: 'no clear best' }]);
-    expect(setupRows(null, { state: 'edge', cm360: 51.25 })).toEqual([{ key: 'finder', label: 'finder', value: 'best outside the tested range' }]);
-    expect(setupRows(null, null)).toEqual([]);
+    expect(setupRows(null)).toEqual([]);
   });
 });
 
@@ -209,5 +208,40 @@ describe('profileSeasons', () => {
 
   it('a row whose month is no season is left out', () => {
     expect(profileSeasons([pod('2026-13', GRID60, 1), pod('x', GRID60, 1), pod('2026-11', GRID60, 1)], ME)).toEqual([]);
+  });
+});
+
+describe('badgeTip', () => {
+  const AT = '2026-12-09T18:30:00.000Z';
+  const GRID30: Board = { drill: 'gridshot', durationMs: 30000 };
+  const FLICKS60: Board = { drill: 'flicks', durationMs: 60000 };
+
+  it('the tip is three lines: the name, what it is for, the day it was earned', () => {
+    expect(badgeLines({ id: 'beta', at: AT, boards: [], backfill: false })).toEqual(['beta tester', 'joined before 2027', 'earned 2026-12-09']);
+    expect(badgeTip({ id: 'beta', at: AT, boards: [], backfill: false })).toBe('beta tester · joined before 2027 · earned 2026-12-09');
+  });
+
+  it('#1 names its boards', () => {
+    expect(badgeLines({ id: 'first', at: AT, boards: [GRID30, FLICKS60], backfill: false })).toEqual(['#1', 'on gridshot 30 s, flicks 60 s', 'earned 2026-12-09']);
+  });
+
+  it('a badge the launch backfill gave says earned by that day, not a false exact one', () => {
+    expect(badgeLines({ id: 'beta', at: AT, boards: [], backfill: true })[2]).toBe('earned by 2026-12-09');
+    expect(badgeTip({ id: 'first', at: AT, boards: [GRID30], backfill: true })).toBe('#1 · on gridshot 30 s · earned by 2026-12-09');
+  });
+
+  it('a #1 with no board read says what it is for', () => {
+    expect(badgeLines({ id: 'first', at: AT, boards: [], backfill: false })[1]).toBe('on an all-time board');
+  });
+
+  it("every badge's tip is a lowercase label with no full stop outside a number", () => {
+    for (const b of BADGES) {
+      for (const backfill of [false, true]) {
+        const tip = badgeTip({ id: b.id, at: AT, boards: b.id === 'first' ? [GRID30, FLICKS60] : [], backfill });
+        expect(labelCaseOk(tip), tip).toBe(true);
+        expect(tip, tip).not.toMatch(/\.(?!\d)|!|\?|;/);
+        expect(tip, tip).toMatch(new RegExp(`^${b.name.replace('#', '\\#')} · .+ · earned (by )?\\d{4}-\\d{2}-\\d{2}$`));
+      }
+    }
   });
 });

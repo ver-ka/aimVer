@@ -27,6 +27,7 @@ const profile: OwnProfile = {
   setup: null,
   finder: null,
   bannerChoice: null,
+  badgeChoice: null,
   bannerUpload: null,
   bannerHidden: false,
   avatarCustom: false,
@@ -53,6 +54,7 @@ describe('formOf', () => {
       showSetup: true,
       showFinder: false,
       banner: null,
+      badge: null,
     });
     expect(formOf({ ...profile, country: null }).country).toBe('');
     expect(formOf({ ...profile, bannerChoice: 'podium' }).banner).toBe('podium');
@@ -62,6 +64,15 @@ describe('formOf', () => {
 describe('patchOf', () => {
   it('nothing changed is an empty patch', () => {
     expect(patchOf(formOf(profile), profile)).toEqual({ ok: true, patch: {} });
+  });
+
+  it('formOf/patchOf carry the badge pick; unchanged sends nothing', () => {
+    const picked = { ...profile, badgeChoice: 'podium' as const };
+    expect(formOf(picked).badge).toBe('podium');
+    expect(patchOf(formOf(picked), picked)).toEqual({ ok: true, patch: {} });
+    expect(patchOf(edit({ badge: 'beta' }), profile)).toEqual({ ok: true, patch: { badgeChoice: 'beta' } });
+    // back to auto is null
+    expect(patchOf({ ...formOf(picked), badge: null }, picked)).toEqual({ ok: true, patch: { badgeChoice: null } });
   });
 
   it('a changed banner is the banner alone; none is null', () => {

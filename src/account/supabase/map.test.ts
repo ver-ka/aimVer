@@ -89,6 +89,7 @@ describe('profileOfRow', () => {
       setup: { mouse: 'viper', dpi: 1600, cm360: 34, gameId: null },
       finder: { state: 'found', cm360: 34 },
       bannerChoice: 'podium',
+      badgeChoice: null,
       bannerUpload: null,
       bannerHidden: false,
       avatarCustom: false,
@@ -139,6 +140,13 @@ describe('profileOfRow', () => {
     expect(profileOfRow({ ...PROFILE_ROW, banner: 'custom' })?.bannerChoice).toBe('custom');
   });
 
+  it('own profile badgeChoice', () => {
+    expect(profileOfRow({ ...PROFILE_ROW, badge: 'beta' })?.badgeChoice).toBe('beta');
+    expect(profileOfRow({ ...PROFILE_ROW, badge: 'dev' })?.badgeChoice).toBe('dev');
+    // None, unknown, or a database before the badges: none.
+    for (const badge of [null, undefined, 'nope', 7, 'Beta']) expect(profileOfRow({ ...PROFILE_ROW, badge })?.badgeChoice).toBeNull();
+  });
+
   it('a first handle has no change time', () => {
     expect(profileOfRow({ ...PROFILE_ROW, handle_changed_at: null })?.handleChangedAt).toBeNull();
   });
@@ -166,6 +174,7 @@ describe('publicProfileOfJson', () => {
       runs: 3,
       playedMs: 180000,
       drills: 3,
+      badges: [],
     });
   });
 
@@ -178,6 +187,26 @@ describe('publicProfileOfJson', () => {
     }
     // A file beside any other banner is not carried.
     expect(page({ banner: 'grid', banner_file: { ext: 'png', v: 1 } })).toMatchObject({ banner: 'grid', bannerFile: null });
+  });
+
+  it('profile badges: dropped when unreadable, sorted, missing → []', () => {
+    const { id, handle, created_at } = PROFILE_ROW;
+    const badges = (v: unknown) => publicProfileOfJson({ id, handle, created_at, runs: 0, played_ms: 0, drills: 0, badges: v })?.badges;
+    const first = { id: 'first', at: '2026-12-04T12:00:00+00:00', backfill: true, boards: [{ drill: 'gridshot', duration_ms: 30000 }, { drill: 'clusters', duration_ms: 120000 }] };
+    const beta = { id: 'beta', at: '2026-12-05T01:02:03.456789+00:00', backfill: false, boards: [] };
+    // Out of order in: rarest first out; times as toISOString writes them; boards camel-cased.
+    expect(badges([beta, first])).toEqual([
+      { id: 'first', at: '2026-12-04T12:00:00.000Z', backfill: true, boards: [{ drill: 'gridshot', durationMs: 30000 }, { drill: 'clusters', durationMs: 120000 }] },
+      { id: 'beta', at: '2026-12-05T01:02:03.456Z', backfill: false, boards: [] },
+    ]);
+    // An unknown id, a bad time, an unknown board, or no entry at all is dropped; the rest stays.
+    for (const bad of [{ ...first, id: 'nope' }, { ...first, at: 'soon' }, { ...first, boards: [{ drill: 'gridshot', duration_ms: 45000 }] }, { ...first, boards: null }, { ...first, backfill: 'yes' }, null, 'first']) {
+      expect(badges([bad, beta])?.map((b) => b.id)).toEqual(['beta']);
+    }
+    // A database before the badges, or a value that is no list: none.
+    expect(badges(undefined)).toEqual([]);
+    expect(badges(null)).toEqual([]);
+    expect(badges({ first })).toEqual([]);
   });
 
   it('null for null or counts that are no numbers', () => {
@@ -261,9 +290,18 @@ describe('public reads', () => {
   const BOARD = { rank: 2, total: 9, user_id: ID, handle: 'someone', avatar_url: null, country: 'se', run_id: RUN, score: 101, accuracy: 0.5, cm360: 30, at: '2026-01-01T00:00:01.5+00:00', has_log: true };
 
   it('a board row', () => {
-    expect(boardRowOf(BOARD)).toEqual({ rank: 2, userId: ID, handle: 'someone', avatarUrl: null, country: 'se', runId: RUN, score: 101, accuracy: 0.5, cm360: 30, at: '2026-01-01T00:00:01.500Z', hasLog: true });
+    expect(boardRowOf(BOARD)).toEqual({ rank: 2, userId: ID, handle: 'someone', avatarUrl: null, country: 'se', runId: RUN, score: 101, accuracy: 0.5, cm360: 30, at: '2026-01-01T00:00:01.500Z', hasLog: true, badge: null });
     expect(boardRowOf({ ...BOARD, rank: '2' })).toBeNull();
     expect(boardRowOf({ ...BOARD, at: 'then' })).toBeNull();
+  });
+
+  it('board row badge: known id, unknown → null, missing → null', () => {
+    expect(boardRowOf({ ...BOARD, badge: 'podium' })?.badge).toBe('podium');
+    expect(boardRowOf({ ...BOARD, badge: 'dev' })?.badge).toBe('dev');
+    // a removed badge (top10) reads as none, like any unknown id
+    for (const badge of [null, 'nope', 7, 'Podium', 'top10']) expect(boardRowOf({ ...BOARD, badge })?.badge).toBeNull();
+    // A database before the badges has no column: the row still reads.
+    expect(boardRowOf(BOARD)?.badge).toBeNull();
   });
 
   it('a season row: month yyyy-mm-01 becomes yyyy-mm; a board, a place 1 to 3, a player and a finite score', () => {
@@ -562,7 +600,7 @@ describe('the daily', () => {
     expect(dailyMeOf({ row: null, streak: STREAK })).toEqual({ own: null, streak: { best: 4, lastDay: 34, lastRun: 2 } });
     expect(dailyMeOf({ row: null, streak: { best: 0, last_day: null, last_run: 0 } })).toEqual({ own: null, streak: { best: 0, lastDay: null, lastRun: 0 } });
     expect(dailyMeOf({ row: ROW, streak: STREAK })).toEqual({
-      own: { row: { rank: 2, userId: ID, handle: 'someone', avatarUrl: null, country: 'se', runId: RUN, score: 101, accuracy: 0.5, cm360: 30, at: '2026-12-05T10:00:00.500Z', hasLog: false }, total: 9 },
+      own: { row: { rank: 2, userId: ID, handle: 'someone', avatarUrl: null, country: 'se', runId: RUN, score: 101, accuracy: 0.5, cm360: 30, at: '2026-12-05T10:00:00.500Z', hasLog: false, badge: null }, total: 9 },
       streak: { best: 4, lastDay: 34, lastRun: 2 },
     });
     // A missing streak, a streak that does not read, a row that does not read: null (the read failed, not "not on the board").

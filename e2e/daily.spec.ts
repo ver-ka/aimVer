@@ -68,7 +68,7 @@ test.describe('the daily page', () => {
   test('signed out: the board, and the prompt in place of the streak', async ({ page: out }) => {
     await open(out, world());
     await expect(out.getByTestId('lb-row')).toHaveCount(31);
-    await expect(out.getByTestId('dl-prompt')).toHaveText('sign in for the board and streak');
+    await expect(out.getByTestId('dl-prompt')).toHaveText('sign in for the leaderboard and streak');
     await expect(out.getByTestId('dl-prompt')).toHaveAttribute('href', '/account');
     await expect(out.getByTestId('dl-streak-now')).toHaveCount(0);
     await expect(out.getByTestId('dl-mark')).toHaveCount(0);
@@ -80,11 +80,11 @@ test.describe('the daily page', () => {
     const s = world();
     await open(page, { ...s, session: me, users: [...s.users, { id: me, avatarUrl: null }] });
     await expect(rows(page)).toHaveCount(31);
-    await expect(page.getByTestId('dl-prompt')).toHaveText('claim a handle for the board and streak');
+    await expect(page.getByTestId('dl-prompt')).toHaveText('claim a handle for the leaderboard and streak');
     await expect(page.getByTestId('dl-prompt')).toHaveAttribute('href', '/account');
     await noSentences(page, 'daily');
     await page.goto('/');
-    await expect(page.getByTestId('daily-card-prompt')).toHaveText('claim a handle for the board and streak');
+    await expect(page.getByTestId('daily-card-prompt')).toHaveText('claim a handle for the leaderboard and streak');
   });
 
   test("past days: previous day shows yesterday's number, drill and twist; no next day on today; ?day=0 is not found", async ({ page }) => {

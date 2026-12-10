@@ -5,6 +5,7 @@ import { deltaE76, relativeLuminance } from '../render/colour';
 import { skyTone, THEMES as MAP_THEMES } from '../render/display';
 import { cssBlocks, type CssBlock } from './cssBlocks';
 import { DARK_THEMES, LIGHT_THEMES, type Theme } from './mode';
+import { BADGE_COLOUR } from './u/parts/badgeColour';
 
 // The palettes of globals.css, one block per theme, each held to the contrast rule: text tokens at 4.5:1
 // and the control edge at 3:1 on every ground, and the podium's three colours apart.
@@ -122,6 +123,35 @@ describe('buttons', () => {
         }
       }
     }
+  });
+
+  it('badge rules use tokens only', () => {
+    for (const head of ['.pf-badges', '.pf-badge', '.pf-tip', '.bdg', '.bdg-tile', '.ac-bdg', '.lb-badge', '.lb-tip']) {
+      const rules = uiBlocks.filter((b) => b.selectors.some((s) => s === head || s.startsWith(head + ':') || s.startsWith(head + '::') || s.startsWith(head + '[') || s.startsWith(head + '.') || s.startsWith(head + ' ')));
+      expect(rules.length, head).toBeGreaterThan(0);
+      for (const b of rules) {
+        for (const [k, v] of Object.entries(b.props)) {
+          expect(v, `${b.selectors.join(', ')} ${k}`).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|gradient/i);
+          expect(k, b.selectors.join(', ')).not.toBe('box-shadow');
+        }
+      }
+    }
+  });
+
+  it("a badge's glyph clears 3:1 and a tier's number 4.5:1 on the card or a picked chip, in every theme", () => {
+    // the ring is drawn straight on the card (--bg2) or a picked chip (--bg3), with no tile under it
+    expect(uiBlocks.find((b) => b.selectors.includes('.bdg-tile'))?.props.background).toBeUndefined();
+    const low: string[] = [];
+    for (const theme of THEMES) {
+      const { props } = blockOf(theme);
+      for (const colour of new Set(Object.values(BADGE_COLOUR))) {
+        for (const ground of ['--bg2', '--bg3']) {
+          const r = ratio(props[`--${colour}`], props[ground]);
+          if (r < 4.5) low.push(`${theme} ${colour} on ${ground}: ${r.toFixed(2)}`);
+        }
+      }
+    }
+    expect(low).toEqual([]);
   });
 
   it('a disabled primary is outlined, not filled', () => {
