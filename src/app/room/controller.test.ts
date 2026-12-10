@@ -241,6 +241,7 @@ describe('RoomController', () => {
     await vi.advanceTimersByTimeAsync(7000); // 13 s after the first subscribe
     expect(t.backend.roomState.mock.calls.length).toBeGreaterThan(before);
     t.buses[2].h!.status(true);
+    t.buses[2].h!.presence([ME, 'b']); // everyone here: no slow read
     expect(t.view().liveOff).toBe(false);
     const up = t.backend.roomState.mock.calls.length;
     await vi.advanceTimersByTimeAsync(19000);
@@ -412,16 +413,18 @@ describe('RoomController', () => {
     const before = t.backend.roomState.mock.calls.length;
     // A nudge sent before SUBSCRIBED is lost; the read at status(true) catches it.
     t.buses[0].h!.status(true);
+    t.buses[0].h!.presence([ME, 'b']);
     await flush();
     expect(t.backend.roomState).toHaveBeenCalledTimes(before + 1);
     expect(t.view().busUp).toBe(true);
     t.buses[0].h!.status(false);
     expect(t.view().busUp).toBe(false);
+    // The drop itself reads once (fresh seenAt for the fallback), then nothing until it is back.
     await vi.advanceTimersByTimeAsync(5000);
-    expect(t.backend.roomState).toHaveBeenCalledTimes(before + 1);
+    expect(t.backend.roomState).toHaveBeenCalledTimes(before + 2);
     t.buses[0].h!.status(true);
     await flush();
-    expect(t.backend.roomState).toHaveBeenCalledTimes(before + 2);
+    expect(t.backend.roomState).toHaveBeenCalledTimes(before + 3);
     expect(t.buses).toHaveLength(1);
     t.ctl.stop();
   });
@@ -464,6 +467,76 @@ describe('RoomController', () => {
     await vi.advanceTimersByTimeAsync(120000);
     expect(t.buses).toHaveLength(4);
     t.ctl.stop();
+  });
+
+  it('the slow read: none while every member is in presence, every 10 s while one is missing, gone when they appear', async () => {
+    const t = setup([inState()]);
+    t.ctl.start();
+    await flush();
+    const h = t.buses[0].h!;
+    h.status(true);
+    h.presence([ME, 'b']);
+    await flush();
+    let reads = t.backend.roomState.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(t.backend.roomState).toHaveBeenCalledTimes(reads);
+    h.presence([ME]);
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(t.backend.roomState).toHaveBeenCalledTimes(reads + 3);
+    h.presence([ME, 'b']);
+    reads = t.backend.roomState.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(t.backend.roomState).toHaveBeenCalledTimes(reads);
+    t.ctl.stop();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('the bus going down after up reads once at once, drops the slow read, and polls after 10 s', async () => {
+    const t = setup([inState()]);
+    t.ctl.start();
+    await flush();
+    const h = t.buses[0].h!;
+    h.status(true);
+    h.presence([ME]);
+    await flush();
+    const reads = t.backend.roomState.mock.calls.length;
+    h.status(false);
+    await flush();
+    expect(t.backend.roomState).toHaveBeenCalledTimes(reads + 1);
+    h.status(false); // a second report while down: no second read
+    await vi.advanceTimersByTimeAsync(12000);
+    expect(t.backend.roomState).toHaveBeenCalledTimes(reads + 1);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(t.backend.roomState).toHaveBeenCalledTimes(reads + 2);
+    t.ctl.stop();
+  });
+
+  it('a kick or a leave clears the slow read', async () => {
+    const kicked = setup([inState(), inState(), outside(true)]);
+    kicked.ctl.start();
+    await flush();
+    kicked.buses[0].h!.status(true);
+    kicked.buses[0].h!.presence([ME]);
+    await flush();
+    kicked.buses[0].h!.nudge();
+    await flush();
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(kicked.backend.roomState).toHaveBeenCalledTimes(3);
+    expect(vi.getTimerCount()).toBe(0);
+    kicked.ctl.stop();
+
+    const left = setup([inState()]);
+    left.ctl.start();
+    await flush();
+    left.buses[0].h!.status(true);
+    left.buses[0].h!.presence([ME]);
+    await flush();
+    await left.ctl.act({ kind: 'leave' });
+    const reads = left.backend.roomState.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(left.backend.roomState).toHaveBeenCalledTimes(reads);
+    expect(vi.getTimerCount()).toBe(0);
+    left.ctl.stop();
   });
 
   it('a kick stops the schedule', async () => {

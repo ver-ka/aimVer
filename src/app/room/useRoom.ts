@@ -1,7 +1,8 @@
 'use client';
 
 // The room page's hook: RoomController (controller.ts) wired to React, for the signed-in player.
-// Signed out (or with no backend) it reads nothing: `me` is null and `read` is `failed`, and the page
+// Signed out, signed in with no handle yet (`claim`: room_state would answer `banned`), or with no
+// backend, it reads, joins and subscribes nothing: `me` is null and `read` is `failed`, and the page
 // shows the peek and `sign in to join` from useAccount itself.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -10,7 +11,7 @@ import { loadBackend } from '../../account/client';
 import { ClockSync } from '../../rooms/clock';
 import type { Reaction } from '../../rooms/live';
 import type { RoomAction, RoomActError } from '../../rooms/state';
-import { useAccount } from '../components/useAccount';
+import { useAccount, type Account } from '../components/useAccount';
 import { INITIAL_VIEW, RoomController, type RoomHookRead, type RoomView } from './controller';
 
 export type { RoomHookRead } from './controller';
@@ -41,6 +42,11 @@ export interface RoomHook {
   sendReact(r: Reaction): void;
 }
 
+/** The player the room is read for: signed in with a handle (or a profile that could not be read); null keeps the hook idle. */
+export function roomPlayerOf(account: Account): string | null {
+  return account.state === 'in' || account.state === 'offline' ? account.user.id : null;
+}
+
 const NO_BACKEND = { ok: false, error: 'failed' } as const;
 
 const sessionOrNull = (): Storage | null => {
@@ -53,7 +59,7 @@ const sessionOrNull = (): Storage | null => {
 
 export function useRoom(code: string): RoomHook {
   const account = useAccount();
-  const me = account.state === 'in' || account.state === 'claim' || account.state === 'offline' ? account.user.id : null;
+  const me = roomPlayerOf(account);
   const [clock] = useState(() => new ClockSync());
   const [view, setView] = useState<{ key: string; view: RoomView } | null>(null);
   const ctl = useRef<RoomController | null>(null);

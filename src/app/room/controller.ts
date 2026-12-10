@@ -304,6 +304,7 @@ export class RoomController {
     this.state = state;
     const live = (state.round?.round ?? null) === prevRound ? this.view.live : new Map<string, number>();
     this.set({ read, live });
+    this.updateSlow();
     if (!this.held) {
       this.reload.read(state, this.d.me, false);
       return;
@@ -369,12 +370,18 @@ export class RoomController {
         if (m !== null && this.gate.allow(m.uid, this.d.now())) this.showReact(m.uid, m.r);
       },
       presence: (uids) => {
-        if (n === this.sub) this.set({ online: new Set(uids) });
+        if (n !== this.sub) return;
+        this.set({ online: new Set(uids) });
+        this.updateSlow();
       },
       status: (up) => {
         if (n !== this.sub) return;
+        const wasUp = this.view.busUp;
         this.schedule?.busUp(up);
         this.set({ liveOff: !up, busUp: up });
+        this.updateSlow();
+        // Just down after being up: the fallback judges seenAt, so refresh it now, not at the first poll.
+        if (!up && wasUp) this.readIfPolling();
         if (up) {
           this.everUp = true;
           this.backoff = RESUBSCRIBE_MS;
@@ -388,6 +395,16 @@ export class RoomController {
         }
       },
     });
+  }
+
+  /**
+   * The slow read (SLOW_READ_MS) while the bus is up and a current member is missing from presence:
+   * their Realtime may be down while their pings keep them present on the server, and only a read
+   * brings their fresh `seenAt` here.
+   */
+  private updateSlow(): void {
+    const s = this.state;
+    this.schedule?.slow(this.view.busUp && s !== null && s.members.some((m) => !this.view.online.has(m.userId)));
   }
 
   private nextBackoff(): number {
@@ -423,6 +440,7 @@ export class RoomController {
     this.busRoom = null;
     bus?.close();
     if (this.view.online.size > 0 || this.view.busUp) this.set({ online: new Set(), busUp: false });
+    this.updateSlow();
   }
 
   private showReact(uid: string, r: Reaction): void {

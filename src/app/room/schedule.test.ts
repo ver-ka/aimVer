@@ -90,3 +90,40 @@ describe('roomSchedule', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 });
+
+describe('roomSchedule, the slow read', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('reads every 10 s while on, never while off, and gives way to the poll while the bus is down', () => {
+    const { s, reads } = make();
+    vi.advanceTimersByTime(60000);
+    expect(reads).toEqual([]);
+    s.slow(true);
+    s.slow(true); // again: no second loop
+    vi.advanceTimersByTime(25000);
+    expect(reads).toEqual([70000, 80000]);
+    s.slow(false);
+    vi.advanceTimersByTime(30000);
+    expect(reads).toEqual([70000, 80000]);
+    s.slow(true);
+    s.busUp(false);
+    vi.advanceTimersByTime(14000);
+    // Only the poll's reads (13 s after down), no slow read.
+    expect(reads).toEqual([70000, 80000, 128000]);
+    s.stop();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('stop clears it', () => {
+    const { s, reads } = make();
+    s.slow(true);
+    s.stop();
+    vi.advanceTimersByTime(60000);
+    expect(reads).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
