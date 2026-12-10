@@ -1,11 +1,19 @@
-// A room run's (or forfeit's) way to the submit route: only `failed` and `offline` are tried again,
-// after 1 s and then 3 s, while the round's deadline allows; every other answer is final.
+// A room run's (or forfeit's) way to the submit route: sent at once, then after 1 s and 3 s, then every
+// 5 s while the round's deadline allows, on `failed` and `offline`; `pending` (another call of this run
+// is being judged) is asked again after 1 s. Never more than SUBMIT_SENDS_MAX sends for one run (the
+// server's ROOM_REPLAYS_SLOT_MAX). `done` (the stored status), `too_fast` and every other refusal are final.
 
 import type { Res, RoomRun, RoomSubmitError } from '../../account/backend';
 import { MAX_SUBMIT_BYTES } from '../../account/wire';
+import { ROOM_REPLAYS_SLOT_MAX } from '../../rooms/constants';
 import type { RoomStatus } from '../../rooms/score';
 
+/** The waits after the first and second failed sends; every later one is SUBMIT_RETRY_EVERY_MS. */
 export const SUBMIT_RETRY_MS = [1000, 3000] as const;
+export const SUBMIT_RETRY_EVERY_MS = 5000;
+/** The wait after a `pending`. */
+export const SUBMIT_PENDING_MS = 1000;
+export const SUBMIT_SENDS_MAX = ROOM_REPLAYS_SLOT_MAX;
 
 export interface SubmitDeps {
   /** The backend's roomSubmit; null with no backend (counted as `failed`). */
@@ -19,17 +27,22 @@ export interface SubmitDeps {
 
 /**
  * The stored status (`ok` and 409 `done` both carry it), or `dnf` when the round is gone (`closed`,
- * `not_roster`, `no_round`) or no try answered. A log over MAX_SUBMIT_BYTES, which the route refuses
- * (`too_large`, final), goes as a forfeit so the round need not wait for its deadline.
+ * `not_roster`, `no_round`), the server refused for good (`too_fast`) or no try answered before the
+ * deadline. A log over MAX_SUBMIT_BYTES, which the route refuses (`too_large`, final), goes as a forfeit
+ * so the round need not wait for its deadline.
  */
 export async function submitRoomRun(run: RoomRun, d: SubmitDeps): Promise<RoomStatus> {
   const body: RoomRun = run !== 'forfeit' && run.logGz.length > MAX_SUBMIT_BYTES ? 'forfeit' : run;
-  for (let i = 0; ; i++) {
+  let fails = 0;
+  for (let sent = 1; ; sent++) {
     const r = await d.send(body);
     if (r !== null && r.ok) return r.data.status;
-    if (r !== null && r.error !== 'failed' && r.error !== 'offline') break;
-    if (i >= SUBMIT_RETRY_MS.length) break;
-    await d.sleep(SUBMIT_RETRY_MS[i]);
+    const error = r === null ? 'failed' : r.error;
+    if (error !== 'failed' && error !== 'offline' && error !== 'pending') break;
+    if (sent >= SUBMIT_SENDS_MAX) break;
+    const wait = error === 'pending' ? SUBMIT_PENDING_MS : (SUBMIT_RETRY_MS[fails] ?? SUBMIT_RETRY_EVERY_MS);
+    if (error !== 'pending') fails++;
+    await d.sleep(wait);
     if (!d.beforeDeadline()) break;
   }
   d.refresh();

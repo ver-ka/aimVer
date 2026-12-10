@@ -150,7 +150,7 @@ describe('RoomController', () => {
     t.ctl.stop();
   });
 
-  it('a member subscribes after the in read, pings seen every 20 s and reads on a nudge', async () => {
+  it('a member subscribes after the in read, reads every 20 s (the seen ping) and reads on a nudge', async () => {
     const t = setup([inState()]);
     t.ctl.start();
     await flush();
@@ -159,8 +159,11 @@ describe('RoomController', () => {
     t.buses[0].h!.status(true);
     t.buses[0].h!.presence([ME, 'b']);
     expect([...t.view().online]).toEqual([ME, 'b']);
+    await flush();
+    const before = t.backend.roomState.mock.calls.length;
     await vi.advanceTimersByTimeAsync(40000);
-    expect(t.backend.roomAct.mock.calls.filter((c) => (c as unknown[])[1] && ((c as unknown[])[1] as { kind: string }).kind === 'seen')).toHaveLength(2);
+    expect(t.backend.roomState).toHaveBeenCalledTimes(before + 2);
+    expect(t.backend.roomAct).not.toHaveBeenCalled();
     const reads = t.backend.roomState.mock.calls.length;
     t.buses[0].h!.nudge();
     await flush();
@@ -244,7 +247,7 @@ describe('RoomController', () => {
     t.buses[2].h!.presence([ME, 'b']); // everyone here: no slow read
     expect(t.view().liveOff).toBe(false);
     const up = t.backend.roomState.mock.calls.length;
-    await vi.advanceTimersByTimeAsync(19000);
+    await vi.advanceTimersByTimeAsync(6000); // up to the 20 s read (the seen ping)
     expect(t.backend.roomState.mock.calls.length).toBe(up);
     expect(t.buses).toHaveLength(3);
     t.ctl.stop();
@@ -478,15 +481,19 @@ describe('RoomController', () => {
     h.presence([ME, 'b']);
     await flush();
     let reads = t.backend.roomState.mock.calls.length;
+    // only the 20 s reads (the seen ping): at 20, 40 and 60 s
     await vi.advanceTimersByTimeAsync(60000);
-    expect(t.backend.roomState).toHaveBeenCalledTimes(reads);
-    h.presence([ME]);
-    await vi.advanceTimersByTimeAsync(30000);
     expect(t.backend.roomState).toHaveBeenCalledTimes(reads + 3);
+    h.presence([ME]);
+    reads = t.backend.roomState.mock.calls.length;
+    // the slow read at 70, 80 and 90 s, and the 20 s read at 80 s
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(t.backend.roomState).toHaveBeenCalledTimes(reads + 4);
     h.presence([ME, 'b']);
     reads = t.backend.roomState.mock.calls.length;
+    // only the 20 s reads again: 100, 120 and 140 s
     await vi.advanceTimersByTimeAsync(60000);
-    expect(t.backend.roomState).toHaveBeenCalledTimes(reads);
+    expect(t.backend.roomState).toHaveBeenCalledTimes(reads + 3);
     t.ctl.stop();
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -563,7 +570,7 @@ describe('RoomController', () => {
     expect(t.backend.roomState).toHaveBeenCalledTimes(1);
   });
 
-  it('back to visible: the lock holder pings seen and reads at once', async () => {
+  it('back to visible: the lock holder reads at once (room_state marks it seen)', async () => {
     const t = setup([inState()]);
     t.ctl.start();
     await flush();
@@ -575,7 +582,7 @@ describe('RoomController', () => {
     t.doc.visibilityState = 'visible';
     t.docListeners.get('visibilitychange')!(new Event('visibilitychange'));
     await flush();
-    expect(t.backend.roomAct).toHaveBeenCalledWith('K7QX', { kind: 'seen' });
+    expect(t.backend.roomAct).not.toHaveBeenCalled();
     expect(t.backend.roomState).toHaveBeenCalledTimes(reads + 1);
     t.ctl.stop();
   });
@@ -630,6 +637,151 @@ describe('RoomController', () => {
     await vi.advanceTimersByTimeAsync(3000);
     expect(t.view().reactions.size).toBe(0);
     t.ctl.stop();
+  });
+
+  describe('the final fix wave', () => {
+    it('a failed first read is read again on the backoff until it answers; the page leaves failed by itself', async () => {
+      const failed: RoomStateRes = { ok: false, error: 'failed' };
+      const offline: RoomStateRes = { ok: false, error: 'offline' };
+      const t = setup([failed, offline, failed, inState()]);
+      t.ctl.start();
+      await flush();
+      expect(t.view().read).toBe('failed');
+      expect(t.backend.roomState).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1999);
+      expect(t.backend.roomState).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(t.backend.roomState).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(t.backend.roomState).toHaveBeenCalledTimes(3);
+      await vi.advanceTimersByTimeAsync(8000);
+      expect(t.backend.roomState).toHaveBeenCalledTimes(4);
+      expect(t.view().read).toMatchObject({ kind: 'in' });
+      t.ctl.stop();
+    });
+
+    it('the first-read backoff doubles to 30 s; too_fast and banned are never retried; a failure after an answer keeps the last', async () => {
+      const t = setup(() => ({ ok: false, error: 'failed' }));
+      t.ctl.start();
+      await flush();
+      await vi.advanceTimersByTimeAsync(2000 + 4000 + 8000 + 16000 + 30000);
+      expect(t.backend.roomState).toHaveBeenCalledTimes(6);
+      await vi.advanceTimersByTimeAsync(29999);
+      expect(t.backend.roomState).toHaveBeenCalledTimes(6);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(t.backend.roomState).toHaveBeenCalledTimes(7);
+      t.ctl.stop();
+      for (const error of ['too_fast', 'banned'] as const) {
+        const u = setup([{ ok: false, error }]);
+        u.ctl.start();
+        await flush();
+        await vi.advanceTimersByTimeAsync(120000);
+        expect(u.backend.roomState).toHaveBeenCalledTimes(1);
+        u.ctl.stop();
+      }
+      const v = setup([outside(false), { ok: false, error: 'failed' }]);
+      v.ctl.start();
+      await flush();
+      v.ctl.refresh();
+      await flush();
+      await vi.advanceTimersByTimeAsync(120000);
+      expect(v.backend.roomState).toHaveBeenCalledTimes(2);
+      expect(v.view().read).toMatchObject({ kind: 'outside' });
+      v.ctl.stop();
+    });
+
+    it('nudges read at most once a second, and the last nudge always reads', async () => {
+      const t = setup([inState()]);
+      t.ctl.start();
+      await flush();
+      const h = t.buses[0].h!;
+      h.status(true);
+      h.presence([ME, 'b']);
+      await flush();
+      const reads = t.backend.roomState.mock.calls.length;
+      for (let i = 0; i < 50; i++) {
+        h.nudge();
+        await vi.advanceTimersByTimeAsync(20);
+      }
+      // 1 s of nudges: one read at once, one trailing read for the rest
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(t.backend.roomState).toHaveBeenCalledTimes(reads + 2);
+      // a lone nudge a second later reads at once
+      h.nudge();
+      await flush();
+      expect(t.backend.roomState).toHaveBeenCalledTimes(reads + 3);
+      t.ctl.stop();
+    });
+
+    it('the 20 s ping is a room read, not a seen call, with the bus up and everyone present', async () => {
+      const t = setup([inState()]);
+      t.ctl.start();
+      await flush();
+      const h = t.buses[0].h!;
+      h.status(true);
+      h.presence([ME, 'b']);
+      await flush();
+      const reads = t.backend.roomState.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(t.backend.roomState).toHaveBeenCalledTimes(reads + 3);
+      expect(t.backend.roomAct).not.toHaveBeenCalled();
+      t.ctl.stop();
+    });
+
+    it('a read sent before leave answered sets no marker and restarts nothing', async () => {
+      const t = setup([inState()]);
+      t.ctl.start();
+      await flush();
+      let answer!: (r: RoomStateRes) => void;
+      t.backend.roomState.mockImplementationOnce(() => new Promise<RoomStateRes>((r) => (answer = r)));
+      t.ctl.refresh();
+      await flush();
+      expect((await t.ctl.act({ kind: 'leave' })).ok).toBe(true);
+      expect(t.store.get(roomMarkerKey('K7QX', ME))).toBeUndefined();
+      const buses = t.buses.length;
+      answer(inState());
+      await flush();
+      expect(t.store.get(roomMarkerKey('K7QX', ME))).toBeUndefined();
+      expect(t.buses).toHaveLength(buses);
+      const reads = t.backend.roomState.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(t.backend.roomState).toHaveBeenCalledTimes(reads);
+      t.ctl.stop();
+    });
+
+    it('a lock granted after an outside read reads nothing more', async () => {
+      const locks = new StubLocks();
+      let grant!: () => void;
+      const granted = new Promise<void>((r) => (grant = r));
+      const real = locks.request.bind(locks);
+      locks.request = ((name: string, opts: LockOptions, cb: LockGrantedCallback<unknown>) => granted.then(() => real(name, opts, cb))) as typeof locks.request;
+      const t = setup([outside(false)], locks);
+      t.ctl.start();
+      await flush();
+      expect(t.view().read).toMatchObject({ kind: 'outside' });
+      grant();
+      await flush();
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(t.backend.roomState).toHaveBeenCalledTimes(1);
+      t.ctl.stop();
+    });
+
+    it('an unchanged live score emits nothing; presence counts current members only', async () => {
+      const t = setup([inState(openRound(1))]);
+      t.backend.roomState.mockResolvedValueOnce(inState());
+      t.ctl.start();
+      await flush();
+      t.buses[0].h!.nudge();
+      await flush();
+      const h = t.buses[0].h!;
+      h.live({ uid: 'b', round: 1, score: 300 });
+      const n = t.view();
+      h.live({ uid: 'b', round: 1, score: 300 });
+      expect(t.view()).toBe(n);
+      h.presence([ME, 'b', 'stranger-1', 'stranger-2']);
+      expect([...t.view().online].sort()).toEqual([ME, 'b'].sort());
+      t.ctl.stop();
+    });
   });
 });
 

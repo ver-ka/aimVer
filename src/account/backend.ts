@@ -143,7 +143,8 @@ export type RoomCreateRes = Res<{ code: string }, 'busy' | 'too_fast' | 'one_dri
 export type RoomJoinError = 'not_found' | 'full' | 'kicked' | 'locked' | 'too_fast' | 'banned';
 export type RoomSettingsError = 'one_drill' | 'not_host' | 'busy' | 'not_found' | 'banned';
 export type RoomStartError = 'not_host' | 'busy' | 'not_ready' | 'need_2' | 'over' | 'not_found' | 'banned' | 'too_fast';
-export type RoomSubmitError = 'not_roster' | 'closed' | 'no_round';
+/** `pending`: another call of this run is being judged (ask again); `too_fast`: past the replay limits (final). */
+export type RoomSubmitError = 'not_roster' | 'closed' | 'no_round' | 'pending' | 'too_fast';
 /** A room run as it is submitted: the summary (labelled with the room, never a twist) and its gzipped log, or a forfeit. */
 export type RoomRun = { summary: RunSummary; logGz: Uint8Array } | 'forfeit';
 /** room_state's answer: `too_fast` past the peek limit (a stranger's read is a peek), `banned` for a player with no profile or banned. */
@@ -153,7 +154,7 @@ const ROOM_CREATE_ERRORS = ['busy', 'too_fast', 'one_drill', 'banned'] as const;
 export const ROOM_JOIN_ERRORS: readonly RoomJoinError[] = ['not_found', 'full', 'kicked', 'locked', 'too_fast', 'banned'];
 export const ROOM_SETTINGS_ERRORS: readonly RoomSettingsError[] = ['one_drill', 'not_host', 'busy', 'not_found', 'banned'];
 export const ROOM_START_ERRORS: readonly RoomStartError[] = ['not_host', 'busy', 'not_ready', 'need_2', 'over', 'not_found', 'banned', 'too_fast'];
-const ROOM_SUBMIT_ERRORS: readonly RoomSubmitError[] = ['not_roster', 'closed', 'no_round'];
+const ROOM_SUBMIT_ERRORS: readonly RoomSubmitError[] = ['not_roster', 'closed', 'no_round', 'pending', 'too_fast'];
 const ROOM_STATUSES: readonly RoomStatus[] = ['ok', 'void', 'dnf'];
 
 const fieldOf = (body: unknown, key: string): unknown => (typeof body === 'object' && body !== null && !Array.isArray(body) ? (body as Record<string, unknown>)[key] : undefined);
@@ -178,7 +179,8 @@ export function roomCreateResOf(status: number, body: unknown): RoomCreateRes {
 /**
  * POST /api/rooms/<code>/submit: 200 `{ status }`, and 409 `{ error: 'done', status }` (the player's
  * result stored before: a retry, or the dnf the close gave after the deadline) is the same answer, the
- * stored status; `not_roster`, `closed`, `no_round`.
+ * stored status; `not_roster`, `closed`, `no_round`; 503 `pending` (another call of the run holds the
+ * slot's replay claim) and 429 `too_fast` (past the replay limits).
  */
 export function roomSubmitResOf(status: number, body: unknown): Res<{ status: RoomStatus }, RoomSubmitError> {
   const s = fieldOf(body, 'status');

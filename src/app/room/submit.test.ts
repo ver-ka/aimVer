@@ -3,7 +3,7 @@ import type { Res, RoomRun, RoomSubmitError } from '../../account/backend';
 import { MAX_SUBMIT_BYTES } from '../../account/wire';
 import type { RoomStatus } from '../../rooms/score';
 import type { RunSummary } from '../../store';
-import { SUBMIT_RETRY_MS, submitRoomRun } from './submit';
+import { SUBMIT_RETRY_MS, SUBMIT_SENDS_MAX, submitRoomRun } from './submit';
 
 type Answer = Res<{ status: RoomStatus }, RoomSubmitError> | null;
 
@@ -57,9 +57,34 @@ describe('submitRoomRun', () => {
     expect(await submitRoomRun(run(), r.deps)).toBe('dnf');
     expect(r.sent).toHaveLength(1);
     expect(r.refreshed()).toBe(1);
-    const s = rig([no('failed'), no('failed'), no('failed'), ok('ok')]);
+  });
+
+  it('after 1 s and 3 s, every 5 s while the deadline allows; never more than 6 sends for one run', async () => {
+    expect(SUBMIT_SENDS_MAX).toBe(6);
+    const r = rig([no('failed'), no('offline'), no('failed'), no('failed'), no('failed'), ok('ok')]);
+    expect(await submitRoomRun(run(), r.deps)).toBe('ok');
+    expect(r.slept).toEqual([1000, 3000, 5000, 5000, 5000]);
+    const s = rig(Array.from({ length: 10 }, () => no('failed')));
     expect(await submitRoomRun(run(), s.deps)).toBe('dnf');
-    expect(s.sent).toHaveLength(3);
+    expect(s.sent).toHaveLength(6);
+    expect(s.refreshed()).toBe(1);
+    // the deadline 10 s on: sends at 0, 1, 4 and 9 s only
+    const u = rig(Array.from({ length: 10 }, () => no('failed')), 10_000);
+    expect(await submitRoomRun(run(), u.deps)).toBe('dnf');
+    expect(u.sent).toHaveLength(4);
+  });
+
+  it('pending is asked again after 1 s; too_fast is final', async () => {
+    const r = rig([no('pending'), no('pending'), ok('ok')]);
+    expect(await submitRoomRun(run(), r.deps)).toBe('ok');
+    expect(r.slept).toEqual([1000, 1000]);
+    const s = rig([no('pending'), no('failed'), ok('void')]);
+    expect(await submitRoomRun(run(), s.deps)).toBe('void');
+    expect(s.slept).toEqual([1000, 1000]);
+    const t = rig([no('too_fast'), ok('ok')]);
+    expect(await submitRoomRun(run(), t.deps)).toBe('dnf');
+    expect(t.sent).toHaveLength(1);
+    expect(t.refreshed()).toBe(1);
   });
 
   it('every other refusal is final: dnf and one read, never tried again', async () => {

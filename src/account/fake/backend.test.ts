@@ -822,6 +822,9 @@ describe('room answers', () => {
     expect(roomSubmitResOf(409, { error: 'closed' })).toEqual({ ok: false, error: 'closed' });
     expect(roomSubmitResOf(404, { error: 'no_round' })).toEqual({ ok: false, error: 'no_round' });
     expect(roomSubmitResOf(500, { error: 'failed' })).toEqual({ ok: false, error: 'failed' });
+    // another call of this run is being judged (asked again), and past the replay limits (final)
+    expect(roomSubmitResOf(503, { error: 'pending' })).toEqual({ ok: false, error: 'pending' });
+    expect(roomSubmitResOf(429, { error: 'too_fast' })).toEqual({ ok: false, error: 'too_fast' });
   });
 
   it('roomStatePolls: only a member is read again; a stranger\'s peek stops it; offline keeps the last decision', () => {

@@ -20,6 +20,13 @@
 // - The reload rule (ReloadRule): only a round already open at this page load's first `in` read is
 //   forfeited (this also covers a pagehide forfeit that never arrived).
 // - The bus coming up (the first time and after every drop) reads once: Realtime replays no nudge.
+// - While no read has answered (`loading` or `failed`), `failed` and `offline` are read again on the
+//   backoff (FIRST_READ_MS doubling to RESUBSCRIBE_MAX_MS); never `too_fast` or `banned`.
+// - Nudges read at most once per NUDGE_READ_MS, with a trailing read so the last nudge is never lost
+//   (any member can broadcast `nudge`).
+// - The SEEN_EVERY_MS ping is a room_state read (it marks the member seen too), so a lost nudge is
+//   caught within it in every phase, at no extra request.
+// - A read sent before a `leave` answered is dropped: it neither sets the marker nor restarts anything.
 
 import type { Backend, Res, RoomJoinError } from '../../account/backend';
 import { roomStatePolls } from '../../account/backend';
@@ -60,6 +67,10 @@ export const RESUBSCRIBE_MAX_MS = 30000;
  * after it (a CLOSED, which supabase-js never rejoins), a fresh bus subscribes, then the backoff above.
  */
 export const REJOIN_WAIT_MS = 30000;
+/** The first retry of a first read that failed, doubling to RESUBSCRIBE_MAX_MS. */
+export const FIRST_READ_MS = 2000;
+/** Reads caused by nudges are at most one per this long. */
+export const NUDGE_READ_MS = 1000;
 
 type Timer = ReturnType<typeof setTimeout>;
 type Lock = Pick<LockManager, 'request'>;
@@ -102,6 +113,16 @@ export class RoomController {
   private backoff = RESUBSCRIBE_MS;
   private resubTimer: Timer | null = null;
   private rejoinTried = false;
+  /** The first read's retry: its wait, and its timer. */
+  private firstWait = FIRST_READ_MS;
+  private firstTimer: Timer | null = null;
+  /** When a nudge last read, and the trailing read's timer. */
+  private nudgeReadAt = -Infinity;
+  private nudgeTimer: Timer | null = null;
+  /** Bumped by a leave: a read sent before it is dropped. */
+  private epoch = 0;
+  /** Presence as the bus gave it; `online` is it with current members only. */
+  private presence: readonly string[] = [];
   /** Rounds this tab has a result for (its run's submit, a forfeit): no pagehide forfeit for them. */
   private readonly done = new Set<number>();
   private readonly reload = new ReloadRule();
@@ -143,6 +164,8 @@ export class RoomController {
     this.dropHeld();
     this.release?.();
     this.release = null;
+    if (this.firstTimer !== null) this.d.clearTimeout(this.firstTimer);
+    this.firstTimer = null;
     for (const t of this.reactTimers) this.d.clearTimeout(t);
     this.reactTimers.clear();
   }
@@ -164,6 +187,7 @@ export class RoomController {
     const res = await this.d.backend.roomAct(this.d.code, a);
     if (this.stopped) return res;
     if (a.kind === 'leave' && (res.ok || res.error === 'not_member')) {
+      this.epoch++;
       this.marker(false);
       this.polls = false;
       this.state = null;
@@ -221,8 +245,10 @@ export class RoomController {
     this.set({ otherTab: false });
     this.ensureSchedule();
     // The first read, still on its way, subscribes when it answers `in`; otherwise (a tab taking over,
-    // or a lock granted after that read) a fresh read does.
-    if (this.view.read !== 'loading') this.doRead();
+    // or a lock granted after that read) a fresh read does. Not after `outside`: a visitor is read once
+    // (each read is a peek against their hourly limit).
+    const r = this.view.read;
+    if (r !== 'loading' && !(typeof r === 'object' && r.kind === 'outside')) this.doRead();
   }
 
   private lostLock(): void {
@@ -242,20 +268,42 @@ export class RoomController {
   /** The schedule runs in the lock holder while it is a member; a kick, a leave or a gone room stop it. */
   private ensureSchedule(): void {
     if (this.schedule !== null || !this.held || this.stopped) return;
+    this.clearNudge();
     this.schedule = roomSchedule({
       now: () => this.d.clock.now(this.d.now()),
       setTimeout: (f, ms) => this.d.setTimeout(f, ms),
       clearTimeout: (t) => this.d.clearTimeout(t),
       read: () => this.readIfPolling(),
-      seen: () => {
-        if (this.polls && !this.gone) void this.act({ kind: 'seen' });
-      },
+      // room_state marks the member seen: the ping is a read, so a lost nudge is caught too
+      seen: () => this.readIfPolling(),
     });
   }
 
   private stopSchedule(): void {
     this.schedule?.stop();
     this.schedule = null;
+    this.clearNudge();
+  }
+
+  /** A nudge's read: at once when none read in the last NUDGE_READ_MS, else one trailing read when it has passed. */
+  private nudged(): void {
+    if (!this.polls || this.gone || this.stopped || this.nudgeTimer !== null) return;
+    const wait = this.nudgeReadAt + NUDGE_READ_MS - this.d.now();
+    if (wait <= 0) {
+      this.nudgeReadAt = this.d.now();
+      this.doRead();
+      return;
+    }
+    this.nudgeTimer = this.d.setTimeout(() => {
+      this.nudgeTimer = null;
+      this.nudgeReadAt = this.d.now();
+      this.readIfPolling();
+    }, wait);
+  }
+
+  private clearNudge(): void {
+    if (this.nudgeTimer !== null) this.d.clearTimeout(this.nudgeTimer);
+    this.nudgeTimer = null;
   }
 
   // Reads.
@@ -266,16 +314,22 @@ export class RoomController {
 
   private async readOnce(): Promise<void> {
     if (this.stopped) return;
+    const epoch = this.epoch;
     const sentAt = this.d.now();
     const res = await this.d.backend.roomState(this.d.code);
     const receivedAt = this.d.now();
-    if (this.stopped) return;
+    // stopped, or sent before a leave answered: its answer is not this page's any more
+    if (this.stopped || epoch !== this.epoch) return;
     this.polls = roomStatePolls(res, this.polls);
     if (!res.ok) {
       if (res.error === 'too_fast' || res.error === 'banned') this.set({ read: res.error });
-      else if (this.view.read === 'loading') this.set({ read: 'failed' });
+      else if (this.view.read === 'loading' || this.view.read === 'failed') {
+        this.set({ read: 'failed' });
+        this.retryFirst();
+      }
       return;
     }
+    this.firstWait = FIRST_READ_MS;
     const read = res.data;
     if (read.kind === 'none') {
       this.setGone();
@@ -303,7 +357,7 @@ export class RoomController {
     const prevRound = this.state?.round?.round ?? null;
     this.state = state;
     const live = (state.round?.round ?? null) === prevRound ? this.view.live : new Map<string, number>();
-    this.set({ read, live });
+    this.set({ read, live, online: this.onlineOf(this.presence) });
     this.updateSlow();
     if (!this.held) {
       this.reload.read(state, this.d.me, false);
@@ -312,6 +366,23 @@ export class RoomController {
     this.ensureSchedule();
     if (this.busRoom !== state.id) this.subscribe(state.id);
     this.afterIn(state);
+  }
+
+  /** No read has answered yet and this one failed: read again after the backoff. */
+  private retryFirst(): void {
+    if (this.firstTimer !== null || this.stopped) return;
+    const wait = this.firstWait;
+    this.firstWait = Math.min(this.firstWait * 2, RESUBSCRIBE_MAX_MS);
+    this.firstTimer = this.d.setTimeout(() => {
+      this.firstTimer = null;
+      if (!this.stopped && this.view.read === 'failed') this.doRead();
+    }, wait);
+  }
+
+  /** Presence with current members only (a member may hold several presence keys of any name). */
+  private onlineOf(uids: readonly string[]): Set<string> {
+    const members = new Set((this.state?.members ?? []).map((m) => m.userId));
+    return new Set(uids.filter((u) => members.has(u)));
   }
 
   /** The deadline timer and the reload rule, after an `in` read in the lock holder. */
@@ -354,12 +425,12 @@ export class RoomController {
     this.schedule?.busUp(false);
     bus.subscribe(roomId, this.d.me, {
       nudge: () => {
-        if (n === this.sub) this.readIfPolling();
+        if (n === this.sub) this.nudged();
       },
       live: (p) => {
         if (n !== this.sub) return;
         const m = liveAccepted(p, this.openRound());
-        if (m === null || m.uid === this.d.me) return;
+        if (m === null || m.uid === this.d.me || this.view.live.get(m.uid) === m.score) return;
         const live = new Map(this.view.live);
         live.set(m.uid, m.score);
         this.set({ live });
@@ -371,7 +442,8 @@ export class RoomController {
       },
       presence: (uids) => {
         if (n !== this.sub) return;
-        this.set({ online: new Set(uids) });
+        this.presence = [...uids];
+        this.set({ online: this.onlineOf(uids) });
         this.updateSlow();
       },
       status: (up) => {
@@ -439,6 +511,7 @@ export class RoomController {
     this.bus = null;
     this.busRoom = null;
     bus?.close();
+    this.presence = [];
     if (this.view.online.size > 0 || this.view.busUp) this.set({ online: new Set(), busUp: false });
     this.updateSlow();
   }
@@ -476,10 +549,9 @@ export class RoomController {
     if ((e as PageTransitionEvent).persisted) this.refresh();
   };
 
-  /** Back to visible: a hidden tab's timers may have slept past PRESENT_MS, so ping seen and read at once. */
+  /** Back to visible: a hidden tab's timers may have slept past PRESENT_MS, so read at once (room_state marks seen). */
   private readonly onVisible = (): void => {
     if (this.d.doc?.visibilityState !== 'visible' || !this.held || this.stopped || !this.polls || this.gone) return;
-    void this.act({ kind: 'seen' });
     this.doRead();
   };
 

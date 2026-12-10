@@ -39,6 +39,12 @@ describe('liveAccepted', () => {
   it('keeps a good message', () => {
     expect(liveAccepted({ uid: 'a', round: 2, score: 1200 }, round)).toEqual({ uid: 'a', round: 2, score: 1200 });
   });
+  it('holds a finite score to 0..1e7', () => {
+    expect(liveAccepted({ uid: 'a', round: 2, score: 1e300 }, round)).toEqual({ uid: 'a', round: 2, score: 1e7 });
+    expect(liveAccepted({ uid: 'a', round: 2, score: -5 }, round)).toEqual({ uid: 'a', round: 2, score: 0 });
+    expect(liveAccepted({ uid: 'a', round: 2, score: 12.5 }, round)).toEqual({ uid: 'a', round: 2, score: 12.5 });
+  });
+
   it('drops a uid off the roster, an old round, NaN and a string score', () => {
     expect(liveAccepted({ uid: 'c', round: 2, score: 1 }, round)).toBeNull();
     expect(liveAccepted({ uid: 'a', round: 1, score: 1 }, round)).toBeNull();

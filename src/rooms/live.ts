@@ -33,6 +33,9 @@ export class LiveThrottle {
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 
+/** The largest live score shown; a broadcast is cosmetic and anyone's. */
+export const LIVE_SCORE_MAX = 1e7;
+
 export function liveAccepted(
   msg: unknown,
   round: { round: number; roster: readonly string[] } | null,
@@ -42,7 +45,8 @@ export function liveAccepted(
   if (typeof uid !== 'string' || !round.roster.includes(uid)) return null;
   if (r !== round.round) return null;
   if (typeof score !== 'number' || !Number.isFinite(score)) return null;
-  return { uid, round: r, score };
+  // a score no drill reaches (or below zero) is held to 0..LIVE_SCORE_MAX: digits, never a long or signed figure
+  return { uid, round: r, score: Math.min(LIVE_SCORE_MAX, Math.max(0, score)) };
 }
 
 /** At most one reaction per `REACT_GAP_MS` per uid. */
