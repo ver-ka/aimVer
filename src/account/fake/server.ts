@@ -500,8 +500,8 @@ export class FakeServerStore implements ServerStore {
     return this.room((s, now, nudge) => fakeRoomStart(s, userId, code, seed, force, now, nudge));
   }
 
-  async roomRound(userId: string, code: string): Promise<RoomRoundRow | null> {
-    return this.room((s, now, nudge) => fakeRoomRound(s, userId, code, now, nudge));
+  async roomRound(userId: string, code: string, claim: number | null): Promise<RoomRoundRow | null> {
+    return this.room((s, now, nudge) => fakeRoomRound(s, userId, code, now, nudge, claim));
   }
 
   async roomSubmit(userId: string, roomId: string, round: number, result: RoomResultRow) {

@@ -10,7 +10,9 @@
 -- The rules (the fake, src/account/fake/rooms.ts, keeps them; the placement and points of part 2 are
 -- src/rooms/score.ts; supabase/tests/rooms.test.ts holds them). The numbers are src/rooms/constants.ts,
 -- written here as literals: ROOM_MAX 8, ROOMS_OPEN_MAX 40, ROOMS_MADE_HOUR_MAX 10, ROOM_JOINS_HOUR_MAX 60,
--- ROOM_PEEKS_HOUR_MAX 120, HOST_AWAY_MS 60 s, MEMBER_STALE_MS 10 min.
+-- ROOM_PEEKS_HOUR_MAX 120, ROOM_STARTS_HOUR_MAX 120, ROOM_REPLAYS_SLOT_MAX 6, ROOM_REPLAYS_HOUR_MAX 300,
+-- ROOM_REPLAY_CLAIM_MS 10 s, ROOM_ACTS_MAX 60 per ROOM_ACTS_WINDOW_MS 60 s, HOST_AWAY_MS 60 s,
+-- MEMBER_STALE_MS 10 min.
 -- - Every member call first checks the caller (a profile, not banned, else 'banned'), finds the open
 --   room by its upper-cased code and the caller's current membership, both before the room's row is
 --   locked ('not_found' for no such room and for a stranger alike, 'not_member' for a member who left or
@@ -21,9 +23,17 @@
 --   left, kicked or unseen for HOST_AWAY_MS hands host to the present member (seen within HOST_AWAY_MS)
 --   who joined first; a room with no current member is closed. It nudges only when it changed something.
 -- - room_seen nudges only when its tidy changed something (a seen time is not a change members re-read).
+-- - A member call that asks for what is already so (ready when ready, the same public, lock or host, a
+--   kick of a kicked member, the same settings) writes no value and sends no nudge: it is answered as
+--   room_seen is.
+-- - Member writes (room_ready, room_watch, room_kick, room_make_host, room_public, room_lock,
+--   room_new_match) are capped per member, with no new rows: a window on room_members (acts_at, acts_n)
+--   takes ROOM_ACTS_MAX calls per ROOM_ACTS_WINDOW_MS; past it the call answers 'busy' before it marks
+--   the caller seen, writes or nudges. Reads (room_state, room_seen) and room_leave are not counted.
 -- - Creates: a create first closes open rooms with no current member seen within MEMBER_STALE_MS (rooms
 --   everyone left without a leave would otherwise hold ROOMS_OPEN_MAX until the daily cron); a player who
---   hosts an open room, or is a current member of one, makes no other ('have_room', with that room's code).
+--   is a current member of an open room makes no other ('have_room', with that room's code). A host who
+--   left is no current member, so is not sent back to a room that refuses them.
 -- - Every bulk close of rooms (the create's sweep here, the daily cron's idle close of part 2 or Task 9)
 --   locks its rows first in id order and skips rows a member call holds (select … order by r.id for
 --   update skip locked), so two bulk closes never deadlock and a room in use is not closed under it.
@@ -54,8 +64,17 @@
 --   open latest round is 'round'; then 'over' when the match is over (one round: a closed round; first
 --   to 3: a current member with ROUND_WINS ok firsts in this match), else 'between'.
 -- - Ready is asked once per match (lobby). Between rounds the host starts the next round at once. Settings
---   change only in the lobby. room_new_match (rematch, or end match when fewer than 2 present players
---   remain between rounds) moves to the next match: the lobby, ready cleared.
+--   change only in the lobby. room_new_match (rematch in 'over', or end match between rounds whoever is
+--   present; owner, 2026-12-09) moves to the next match: the lobby, ready cleared.
+-- - A host starts at most ROOM_STARTS_HOUR_MAX rounds an hour ('too_fast'), counted under the room lock
+--   once they are proven host; only a round written is recorded.
+-- - Replays: the submit route asks room_round for a claim on the caller's slot (room, round, player)
+--   before it unzips a log. One claim at a time ('pending' while one younger than ROOM_REPLAY_CLAIM_MS is
+--   held; a claim lapses by itself, so a crashed function never holds the slot long), at most
+--   ROOM_REPLAYS_SLOT_MAX for one slot and ROOM_REPLAYS_HOUR_MAX an hour for one player ('too_fast').
+--   A claim is a room_limits row of kind 'replay' naming the slot. A forfeit asks no claim.
+-- - room_state, room_round and room_submit prove membership (or the roster) with a plain select before
+--   they take the room's row lock, as room_enter_as does: a stranger's call never locks a room row.
 -- - A start, a submit, room_round and room_state mark their caller seen, so a running round's players
 --   stay seen; a create's abandoned-room sweep also skips a room whose round is still before its
 --   deadline.
@@ -124,15 +143,22 @@ create table public.room_members (
   watching boolean not null default false,
   kicked boolean not null default false,
   left_at timestamptz,
+  -- the member-write window: acts_n calls since acts_at (ROOM_ACTS_MAX per ROOM_ACTS_WINDOW_MS)
+  acts_at timestamptz,
+  acts_n integer not null default 0,
   primary key (room_id, user_id)
 );
 create index room_members_user on public.room_members (user_id);
 
--- Each create, join attempt and peek of a player, for the hourly limits.
+-- Each create, join attempt, peek, start and replay claim of a player, for the hourly limits. A replay
+-- claim names its slot (room_id, round); the others name none.
 create table public.room_limits (
   user_id uuid not null references auth.users on delete cascade,
-  kind text not null check (kind in ('create', 'join', 'peek')),
-  at timestamptz not null default now()
+  kind text not null check (kind in ('create', 'join', 'peek', 'start', 'replay')),
+  at timestamptz not null default now(),
+  room_id uuid,
+  round integer,
+  check ((kind = 'replay') = (room_id is not null and round is not null))
 );
 create index room_limits_user on public.room_limits (user_id, kind, at);
 
@@ -376,7 +402,9 @@ $$;
 -- after the sweep, whether the sweep changed something, or an error and no room: 'banned';
 -- 'not_found' for no open room of the code and for a caller with no membership row in it (a stranger
 -- learns nothing about a code); 'not_member' for a member who left or was kicked.
-create function public.room_enter_as(p_user uuid, p_code text, out o_id uuid, out o_host uuid, out o_tidied boolean, out o_error text)
+-- With p_act (a member write), the caller's write window is counted under the lock first: past
+-- ROOM_ACTS_MAX (60) in ROOM_ACTS_WINDOW_MS (60 s) the answer is 'busy', nothing written.
+create function public.room_enter_as(p_user uuid, p_code text, p_act boolean default false, out o_id uuid, out o_host uuid, out o_tidied boolean, out o_error text)
   language plpgsql volatile security definer set search_path = ''
   as $$
 declare
@@ -406,6 +434,18 @@ begin
     o_error := 'not_found';
     return;
   end if;
+  if p_act then
+    update public.room_members m
+    set acts_n = case when m.acts_at is null or m.acts_at <= now() - interval '60 seconds' then 1 else m.acts_n + 1 end,
+      acts_at = case when m.acts_at is null or m.acts_at <= now() - interval '60 seconds' then now() else m.acts_at end
+    where m.room_id = o_id and m.user_id = me and not m.kicked and m.left_at is null
+      and (m.acts_at is null or m.acts_at <= now() - interval '60 seconds' or m.acts_n < 60);
+    if not found then
+      o_error := case when exists (select 1 from public.room_members m where m.room_id = o_id and m.user_id = me and not m.kicked and m.left_at is null) then 'busy' else 'not_member' end;
+      o_id := null;
+      return;
+    end if;
+  end if;
   update public.room_members m set seen_at = now()
   where m.room_id = o_id and m.user_id = me and not m.kicked and m.left_at is null;
   if not found then
@@ -419,12 +459,12 @@ end;
 $$;
 
 -- room_enter_as for the signed-in caller (auth.uid()).
-create function public.room_enter(p_code text, out o_id uuid, out o_host uuid, out o_tidied boolean, out o_error text)
+create function public.room_enter(p_code text, p_act boolean default false, out o_id uuid, out o_host uuid, out o_tidied boolean, out o_error text)
   language plpgsql volatile security definer set search_path = ''
   as $$
 begin
   select e.o_id, e.o_host, e.o_tidied, e.o_error into o_id, o_host, o_tidied, o_error
-  from public.room_enter_as((select auth.uid()), p_code) e;
+  from public.room_enter_as((select auth.uid()), p_code, p_act) e;
 end;
 $$;
 
@@ -443,8 +483,8 @@ begin
 end;
 $$;
 
-revoke execute on function public.room_nudge(uuid), public.room_sweep(uuid), public.room_tidy(uuid), public.room_enter(text),
-  public.room_enter_as(uuid, text), public.room_after(uuid, boolean, text), public.room_ms(timestamptz), public.room_phase(uuid),
+revoke execute on function public.room_nudge(uuid), public.room_sweep(uuid), public.room_tidy(uuid), public.room_enter(text, boolean),
+  public.room_enter_as(uuid, text, boolean), public.room_after(uuid, boolean, text), public.room_ms(timestamptz), public.room_phase(uuid),
   public.room_settle(uuid, integer), public.room_close_round(uuid, integer), public.room_forfeit(uuid, uuid, text)
   from public, anon, authenticated, service_role;
 
@@ -463,16 +503,18 @@ begin
 end;
 $$;
 
+-- Ready again when ready keeps the first ready time (start anyway's clock): a no-op.
 create function public.room_ready(p_code text, p_on boolean) returns text
   language plpgsql volatile security definer set search_path = ''
   as $$
 declare
   e record;
 begin
-  select * into e from public.room_enter(p_code);
+  select * into e from public.room_enter(p_code, true);
   if e.o_error is not null then return e.o_error; end if;
   update public.room_members m set ready_at = case when p_on then now() end
-  where m.room_id = e.o_id and m.user_id = (select auth.uid());
+  where m.room_id = e.o_id and m.user_id = (select auth.uid()) and (m.ready_at is not null) is distinct from coalesce(p_on, false);
+  if not found then return public.room_after(e.o_id, e.o_tidied, 'ok'); end if;
   return public.room_after(e.o_id, true, 'ok');
 end;
 $$;
@@ -484,28 +526,33 @@ create function public.room_watch(p_code text, p_on boolean) returns text
 declare
   e record;
 begin
-  select * into e from public.room_enter(p_code);
+  select * into e from public.room_enter(p_code, true);
   if e.o_error is not null then return e.o_error; end if;
   update public.room_members m set watching = coalesce(p_on, false), ready_at = case when p_on then null else m.ready_at end
-  where m.room_id = e.o_id and m.user_id = (select auth.uid());
+  where m.room_id = e.o_id and m.user_id = (select auth.uid())
+    and (m.watching is distinct from coalesce(p_on, false) or (coalesce(p_on, false) and m.ready_at is not null));
+  if not found then return public.room_after(e.o_id, e.o_tidied, 'ok'); end if;
   return public.room_after(e.o_id, true, 'ok');
 end;
 $$;
 
 -- Host only. A kicked player never rejoins this room; mid-round their roster slot gets a dnf at once.
--- Kicking oneself is 'busy'; a player with no membership row is 'not_member'.
+-- Kicking oneself is 'busy'; a player with no membership row is 'not_member'; a kicked one is a no-op.
 create function public.room_kick(p_code text, p_user uuid) returns text
   language plpgsql volatile security definer set search_path = ''
   as $$
 declare
   e record;
 begin
-  select * into e from public.room_enter(p_code);
+  select * into e from public.room_enter(p_code, true);
   if e.o_error is not null then return e.o_error; end if;
   if e.o_host is distinct from (select auth.uid()) then return public.room_after(e.o_id, e.o_tidied, 'not_host'); end if;
   if p_user = e.o_host then return public.room_after(e.o_id, e.o_tidied, 'busy'); end if;
-  update public.room_members m set kicked = true, ready_at = null where m.room_id = e.o_id and m.user_id = p_user;
-  if not found then return public.room_after(e.o_id, e.o_tidied, 'not_member'); end if;
+  if not exists (select 1 from public.room_members m where m.room_id = e.o_id and m.user_id = p_user) then
+    return public.room_after(e.o_id, e.o_tidied, 'not_member');
+  end if;
+  update public.room_members m set kicked = true, ready_at = null where m.room_id = e.o_id and m.user_id = p_user and not m.kicked;
+  if not found then return public.room_after(e.o_id, e.o_tidied, 'ok'); end if;
   perform public.room_forfeit(e.o_id, p_user, 'kicked');
   return public.room_after(e.o_id, true, 'ok');
 end;
@@ -518,7 +565,7 @@ create function public.room_make_host(p_code text, p_user uuid) returns text
 declare
   e record;
 begin
-  select * into e from public.room_enter(p_code);
+  select * into e from public.room_enter(p_code, true);
   if e.o_error is not null then return e.o_error; end if;
   if e.o_host is distinct from (select auth.uid()) then return public.room_after(e.o_id, e.o_tidied, 'not_host'); end if;
   if not exists (
@@ -526,6 +573,7 @@ begin
   ) then
     return public.room_after(e.o_id, e.o_tidied, 'not_member');
   end if;
+  if p_user = e.o_host then return public.room_after(e.o_id, e.o_tidied, 'ok'); end if;
   update public.rooms r set host = p_user where r.id = e.o_id;
   return public.room_after(e.o_id, true, 'ok');
 end;
@@ -538,10 +586,11 @@ create function public.room_public(p_code text, p_on boolean) returns text
 declare
   e record;
 begin
-  select * into e from public.room_enter(p_code);
+  select * into e from public.room_enter(p_code, true);
   if e.o_error is not null then return e.o_error; end if;
   if e.o_host is distinct from (select auth.uid()) then return public.room_after(e.o_id, e.o_tidied, 'not_host'); end if;
-  update public.rooms r set public = coalesce(p_on, false) where r.id = e.o_id;
+  update public.rooms r set public = coalesce(p_on, false) where r.id = e.o_id and r.public is distinct from coalesce(p_on, false);
+  if not found then return public.room_after(e.o_id, e.o_tidied, 'ok'); end if;
   return public.room_after(e.o_id, true, 'ok');
 end;
 $$;
@@ -553,10 +602,11 @@ create function public.room_lock(p_code text, p_on boolean) returns text
 declare
   e record;
 begin
-  select * into e from public.room_enter(p_code);
+  select * into e from public.room_enter(p_code, true);
   if e.o_error is not null then return e.o_error; end if;
   if e.o_host is distinct from (select auth.uid()) then return public.room_after(e.o_id, e.o_tidied, 'not_host'); end if;
-  update public.rooms r set locked = coalesce(p_on, false) where r.id = e.o_id;
+  update public.rooms r set locked = coalesce(p_on, false) where r.id = e.o_id and r.locked is distinct from coalesce(p_on, false);
+  if not found then return public.room_after(e.o_id, e.o_tidied, 'ok'); end if;
   return public.room_after(e.o_id, true, 'ok');
 end;
 $$;
@@ -599,8 +649,8 @@ end;
 $$;
 
 -- Host only: the next match (wins and points start again), in the lobby with every ready cleared. In
--- 'over' (rematch); in 'between' only when fewer than 2 present (PRESENT_MS, 45 s) non-watching members
--- remain (end match: no winner). Otherwise 'busy'.
+-- 'over' (rematch) and in 'between' whoever is present (end match; owner, 2026-12-09). Otherwise (the
+-- lobby, a round) 'busy'.
 create function public.room_new_match(p_code text) returns text
   language plpgsql volatile security definer set search_path = ''
   as $$
@@ -608,14 +658,11 @@ declare
   e record;
   ph text;
 begin
-  select * into e from public.room_enter(p_code);
+  select * into e from public.room_enter(p_code, true);
   if e.o_error is not null then return e.o_error; end if;
   if e.o_host is distinct from (select auth.uid()) then return public.room_after(e.o_id, e.o_tidied, 'not_host'); end if;
   ph := public.room_phase(e.o_id);
-  if ph = 'over' or (ph = 'between' and (
-    select count(*) from public.room_members m
-    where m.room_id = e.o_id and not m.kicked and m.left_at is null and not m.watching and m.seen_at >= now() - interval '45 seconds'
-  ) < 2) then
+  if ph in ('over', 'between') then
     update public.rooms r set match = r.match + 1 where r.id = e.o_id;
     update public.room_members m set ready_at = null where m.room_id = e.o_id;
     return public.room_after(e.o_id, true, 'ok');
@@ -730,7 +777,8 @@ begin
   if me is null or not exists (select 1 from public.profiles p where p.id = me and not p.banned) then
     return jsonb_build_object('error', 'banned');
   end if;
-  select x.id into rid from public.rooms x where x.code = upper(p_code) and x.closed_at is null for update;
+  -- A plain select: membership is proven before room_enter takes the row lock, so a stranger locks nothing.
+  select x.id into rid from public.rooms x where x.code = upper(p_code) and x.closed_at is null;
   if rid is not null then
     select * into mem from public.room_members m where m.room_id = rid and m.user_id = me;
   end if;
@@ -744,6 +792,11 @@ begin
   end if;
 
   select * into e from public.room_enter(p_code);
+  if e.o_error is not null then
+    -- closed or left between the plain select and the lock: read again as the caller now is
+    if e.o_error = 'not_found' then return null; end if;
+    return jsonb_build_object('member', false, 'kicked', false, 'peek', public.room_peek_of(rid));
+  end if;
   changed := coalesce(e.o_tidied, false);
   select x.round into open_n from public.room_rounds x where x.room_id = rid and x.closed_at is null and x.deadline < now();
   if open_n is not null and public.room_settle(rid, open_n) then
@@ -820,7 +873,7 @@ grant execute on function public.room_state(text) to authenticated;
 
 -- Makes a room of p_code (upper-cased) with p_user as host and first member: { "id": uuid }, or
 -- { "error": 'too_fast' } (ROOMS_MADE_HOUR_MAX, 10, made in the last hour), 'busy' (ROOMS_OPEN_MAX, 40,
--- rooms open), 'have_room' with "code" (p_user hosts an open room or is a current member of one) or
+-- rooms open), 'have_room' with "code" (p_user is a current member of an open room) or
 -- 'taken' (an open room holds the code). First it closes open rooms with no current member seen within
 -- MEMBER_STALE_MS (600 s), so rooms everyone abandoned free the cap at once (at most ROOMS_OPEN_MAX rows
 -- to look at), locking them in id order and skipping rooms a member call holds (the bulk-close rule
@@ -852,9 +905,9 @@ begin
   end if;
   select r.code into mine
   from public.rooms r
-  where r.closed_at is null and (r.host = p_user or exists (
+  where r.closed_at is null and exists (
     select 1 from public.room_members m where m.room_id = r.id and m.user_id = p_user and not m.kicked and m.left_at is null
-  ))
+  )
   order by r.created_at desc
   limit 1;
   if mine is not null then
@@ -934,7 +987,7 @@ $$;
 -- custom code): 'ok', or 'not_found' (no open room, or p_user is no current member of it, so a
 -- stranger learns nothing about a code), 'not_host' (a member who is not the host), 'busy'
 -- (not in the lobby: a round, between rounds, or a finished match before its rematch). Clears every
--- ready and nudges. p_user is marked seen and the room tidied first, as in a member call.
+-- ready and nudges; the same settings as stored change nothing (no write, no nudge). p_user is marked seen and the room tidied first, as in a member call.
 create function public.room_settings(p_user uuid, p_code text, p_settings jsonb) returns text
   language plpgsql volatile security definer set search_path = ''
   as $$
@@ -946,6 +999,10 @@ begin
   if e.o_error is not null then return e.o_error; end if;
   if e.o_host is distinct from p_user then return public.room_after(e.o_id, e.o_tidied, 'not_host'); end if;
   if public.room_phase(e.o_id) <> 'lobby' then return public.room_after(e.o_id, e.o_tidied, 'busy'); end if;
+  -- the same settings: nothing changes, ready stays
+  if exists (select 1 from public.rooms r where r.id = e.o_id and r.settings = p_settings) then
+    return public.room_after(e.o_id, e.o_tidied, 'ok');
+  end if;
   update public.rooms r set settings = p_settings where r.id = e.o_id;
   update public.room_members m set ready_at = null where m.room_id = e.o_id;
   return public.room_after(e.o_id, true, 'ok');
@@ -955,7 +1012,8 @@ $$;
 -- Starts a round of p_code's room with seed p_seed: { "round": n, "go_at": ms } or { "error": … }, in
 -- this order: 'banned' (p_user has no profile or is banned; the route has refused them already),
 -- 'not_found' (also for a non-member: a stranger learns nothing about a code), 'not_host' (a member
--- who is not the host), 'busy' (a round is open; an overdue one is closed
+-- who is not the host), 'too_fast' (ROOM_STARTS_HOUR_MAX, 120, rounds started in the last hour; counted
+-- under the room lock, a round written records one), 'busy' (a round is open; an overdue one is closed
 -- first), 'over' (the match is over: rematch first), then the roster rule. The roster is the present
 -- (seen within PRESENT_MS, 45 s) non-watching current members, in joined order. In the lobby: without
 -- p_force fewer than 2 is 'need_2' and an unready one is 'not_ready'; with p_force the ready ones must
@@ -985,6 +1043,10 @@ begin
   if e.o_host is distinct from p_user then
     perform public.room_after(e.o_id, changed, 'not_host');
     return jsonb_build_object('error', 'not_host');
+  end if;
+  if (select count(*) from public.room_limits l where l.user_id = p_user and l.kind = 'start' and l.at > now() - interval '1 hour') >= 120 then
+    perform public.room_after(e.o_id, changed, 'too_fast');
+    return jsonb_build_object('error', 'too_fast');
   end if;
   select x.round into open_n from public.room_rounds x where x.room_id = e.o_id and x.closed_at is null;
   if open_n is not null and public.room_settle(e.o_id, open_n) then
@@ -1039,24 +1101,36 @@ begin
   values (e.o_id, n, r.match, r.settings->'config', p_seed, r.settings->>'twist', go,
     go + ((r.settings->'config'->>'durationMs')::integer * interval '1 millisecond') + interval '20 seconds', roster);
   update public.room_members m set ready_at = null where m.room_id = e.o_id;
+  insert into public.room_limits (user_id, kind) values (p_user, 'start');
   perform public.room_after(e.o_id, true, 'ok');
   return jsonb_build_object('round', n, 'go_at', public.room_ms(go));
 end;
 $$;
 
 -- The latest round of p_code's open room, for p_user who is a current member of it (marked seen):
--- { room_id, round, config, seed, go_at, deadline, roster, closed, mine } with times as epoch ms, mine
--- being p_user's stored status for that round ('ok', 'void', 'dnf') or null; else null. An overdue
--- open round is closed first (and nudged).
-create function public.room_round(p_user uuid, p_code text) returns jsonb
+-- { room_id, round, config, seed, go_at, deadline, roster, closed, mine, claim, now } with times as epoch
+-- ms, mine being p_user's stored status for that round ('ok', 'void', 'dnf') or null, now the database's
+-- clock; else null. An overdue open round is closed first (and nudged). Membership is proven with a plain
+-- select before the room's row lock. p_claim (the round the caller will replay; null for none, as for a
+-- forfeit) asks a replay claim on the caller's slot, under the lock: claim is 'ok' (taken), 'pending' (a
+-- claim younger than ROOM_REPLAY_CLAIM_MS, 10 s, holds the slot), 'too_fast' (ROOM_REPLAYS_SLOT_MAX, 6,
+-- for the slot, or ROOM_REPLAYS_HOUR_MAX, 300, in the last hour), or null when none was asked or the slot
+-- cannot be replayed (another round than the latest, a closed round, a stored result, not on the roster).
+create function public.room_round(p_user uuid, p_code text, p_claim integer default null) returns jsonb
   language plpgsql volatile security definer set search_path = ''
   as $$
 declare
   rid uuid;
   rr public.room_rounds;
   mine text;
+  claim text;
 begin
-  select r.id into rid from public.rooms r where r.code = upper(p_code) and r.closed_at is null for update;
+  select r.id into rid from public.rooms r where r.code = upper(p_code) and r.closed_at is null;
+  if rid is null then return null; end if;
+  if not exists (select 1 from public.room_members m where m.room_id = rid and m.user_id = p_user and not m.kicked and m.left_at is null) then
+    return null;
+  end if;
+  select r.id into rid from public.rooms r where r.id = rid and r.closed_at is null for update;
   if rid is null then return null; end if;
   update public.room_members m set seen_at = now()
   where m.room_id = rid and m.user_id = p_user and not m.kicked and m.left_at is null;
@@ -1068,6 +1142,20 @@ begin
     select * into rr from public.room_rounds x where x.room_id = rid and x.round = rr.round;
   end if;
   select y.status into mine from public.room_results y where y.room_id = rid and y.round = rr.round and y.user_id = p_user;
+  if p_claim is not null and p_claim = rr.round and rr.closed_at is null and mine is null and p_user = any(rr.roster) then
+    if exists (
+      select 1 from public.room_limits l
+      where l.user_id = p_user and l.kind = 'replay' and l.room_id = rid and l.round = rr.round and l.at > now() - interval '10 seconds'
+    ) then
+      claim := 'pending';
+    elsif (select count(*) from public.room_limits l where l.user_id = p_user and l.kind = 'replay' and l.room_id = rid and l.round = rr.round) >= 6
+      or (select count(*) from public.room_limits l where l.user_id = p_user and l.kind = 'replay' and l.at > now() - interval '1 hour') >= 300 then
+      claim := 'too_fast';
+    else
+      insert into public.room_limits (user_id, kind, room_id, round) values (p_user, 'replay', rid, rr.round);
+      claim := 'ok';
+    end if;
+  end if;
   return jsonb_build_object(
     'room_id', rid,
     'round', rr.round,
@@ -1077,7 +1165,9 @@ begin
     'deadline', public.room_ms(rr.deadline),
     'roster', to_jsonb(rr.roster),
     'closed', rr.closed_at is not null,
-    'mine', mine);
+    'mine', mine,
+    'claim', claim,
+    'now', public.room_ms(clock_timestamp()));
 end;
 $$;
 
@@ -1085,7 +1175,8 @@ $$;
 -- 'dnf'), reason, score, hits, shots and accuracy (numbers absent are 0). Answers { "fresh": bool,
 -- "result": the stored row's status, reason, score, hits, shots, accuracy } (fresh false: the result
 -- already stored, which a retry gets), or { "error": "no_round" } (no such round, or p_user not on its
--- roster). p_user is marked seen. Then the lazy close (one nudge when it closes the round).
+-- roster; proven with a plain select before the room's row lock). p_user is marked seen. Then the lazy
+-- close (one nudge when it closes the round).
 create function public.room_submit(p_user uuid, p_room uuid, p_round integer, p_result jsonb) returns jsonb
   language plpgsql volatile security definer set search_path = ''
   as $$
@@ -1094,6 +1185,8 @@ declare
   y public.room_results;
   wrote integer := 0;
 begin
+  select * into rr from public.room_rounds x where x.room_id = p_room and x.round = p_round;
+  if not found or not (p_user = any(rr.roster)) then return jsonb_build_object('error', 'no_round'); end if;
   perform 1 from public.rooms r where r.id = p_room for update;
   if not found then return jsonb_build_object('error', 'no_round'); end if;
   select * into rr from public.room_rounds x where x.room_id = p_room and x.round = p_round for update;
@@ -1154,11 +1247,11 @@ end;
 $$;
 
 revoke execute on function public.room_create(uuid, text, jsonb), public.room_join(uuid, text),
-  public.room_settings(uuid, text, jsonb), public.room_start(uuid, text, bigint, boolean), public.room_round(uuid, text),
+  public.room_settings(uuid, text, jsonb), public.room_start(uuid, text, bigint, boolean), public.room_round(uuid, text, integer),
   public.room_submit(uuid, uuid, integer, jsonb), public.rooms_cleanup()
   from public, anon, authenticated;
 grant execute on function public.room_create(uuid, text, jsonb), public.room_join(uuid, text),
-  public.room_settings(uuid, text, jsonb), public.room_start(uuid, text, bigint, boolean), public.room_round(uuid, text),
+  public.room_settings(uuid, text, jsonb), public.room_start(uuid, text, bigint, boolean), public.room_round(uuid, text, integer),
   public.room_submit(uuid, uuid, integer, jsonb), public.rooms_cleanup()
   to service_role;
 

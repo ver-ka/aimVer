@@ -1047,6 +1047,8 @@ describe('supabase backend: rooms', () => {
     expect(await b.roomAct('AB2C', { kind: 'seen' })).toEqual({ ok: false, error: 'failed' });
     answer = null;
     expect(await b.roomAct('AB2C', { kind: 'seen' })).toEqual({ ok: false, error: 'failed' });
+    // an action the app does not know answers failed, never throws
+    expect(await b.roomAct('AB2C', { kind: 'dance' } as unknown as RoomAction)).toEqual({ ok: false, error: 'failed' });
   });
 
   it('a keepalive forfeit is sent synchronously inside the call: keepalive, the bearer token, { round, forfeit: true }', async () => {

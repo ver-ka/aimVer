@@ -13,7 +13,13 @@ import {
   ROOM_JOINS_HOUR_MAX,
   ROOM_KEEP_MS,
   ROOM_MAX,
+  ROOM_ACTS_MAX,
+  ROOM_ACTS_WINDOW_MS,
   ROOM_PEEKS_HOUR_MAX,
+  ROOM_REPLAYS_HOUR_MAX,
+  ROOM_REPLAYS_SLOT_MAX,
+  ROOM_REPLAY_CLAIM_MS,
+  ROOM_STARTS_HOUR_MAX,
   ROUND_GRACE_MS,
   ROUND_LEAD_MS,
   START_ANYWAY_MS,
@@ -152,7 +158,7 @@ const unseen = (id: string, u: string, ms: number) => {
   member(id, u).seenAt = t - ms;
 };
 const limits = (u: string, kind: string) => (s.roomLimits ?? []).filter((l) => l.userId === u && l.kind === kind).length;
-const addLimits = (u: string, kind: 'create' | 'join' | 'peek', n: number, at = t) => {
+const addLimits = (u: string, kind: 'create' | 'join' | 'peek' | 'start' | 'replay', n: number, at = t) => {
   s.roomLimits = [...(s.roomLimits ?? []), ...Array.from({ length: n }, () => ({ userId: u, kind, at }))];
 };
 const idOf = (r: ReturnType<typeof create>): string => {
@@ -463,7 +469,7 @@ describe('nudges', () => {
       [a, { kind: 'ready', on: true }],
       [a, { kind: 'watch', on: true }],
       [host, { kind: 'public', on: true }],
-      [host, { kind: 'lock', on: false }],
+      [host, { kind: 'lock', on: true }],
       [host, { kind: 'host', userId: a }],
       [a, { kind: 'kick', userId: b }],
       [host, { kind: 'leave' }],
@@ -731,17 +737,30 @@ describe('rounds', () => {
       expect(roundRow(id, 2).roster).toEqual([host, a, c]);
     });
 
-    it('one present player is need_2; then end match is allowed (no winner) and the room is in the lobby', () => {
+    it('one present player is need_2; end match is allowed (no winner) and the room is in the lobby', () => {
       const { id, code, members } = playing(2, FT3);
       const [host, a] = members;
       submit(host, id, 1, OK(500));
       submit(a, id, 1, OK(300));
       expect(fakeRoomPhase(roomRow(id)!)).toBe('between');
-      expect(act(host, code, { kind: 'new_match' })).toBe('busy');
       expect(act(a, code, { kind: 'new_match' })).toBe('not_host');
       unseen(id, a, PRESENT_MS + 1000);
       expect(start(host, code)).toEqual({ error: 'need_2' });
       expect(act(host, code, { kind: 'new_match' })).toBe('ok');
+      expect(roomRow(id)).toMatchObject({ match: 2 });
+      expect(fakeRoomPhase(roomRow(id)!)).toBe('lobby');
+    });
+
+    it('the host ends a match between rounds whoever is present (owner), never during a round', () => {
+      const { id, code, members } = playing(2, FT3);
+      const [host, a] = members;
+      expect(act(host, code, { kind: 'new_match' })).toBe('busy');
+      submit(host, id, 1, OK(300));
+      submit(a, id, 1, OK(300));
+      expect(fakeRoomPhase(roomRow(id)!)).toBe('between');
+      nudged = [];
+      expect(act(host, code, { kind: 'new_match' })).toBe('ok');
+      expect(nudges(id)).toBe(1);
       expect(roomRow(id)).toMatchObject({ match: 2 });
       expect(fakeRoomPhase(roomRow(id)!)).toBe('lobby');
     });
@@ -1104,6 +1123,119 @@ describe('rounds', () => {
       expect(limits(someone, 'join')).toBe(1);
       expect(fakeRoomsCleanup(s, t)).toEqual({ closed: 0, deleted: 0 });
       expect(nudged.filter((x) => x === idle.id)).toEqual([]);
+    });
+  });
+
+  describe('bounds (the final fix wave)', () => {
+    const claimOf = (u: string, code: string, round: number | null) => fakeRoomRound(s, u, code, t, nudge, round);
+    const replays = (u: string) => limits(u, 'replay');
+
+    it(`a host's ${ROOM_STARTS_HOUR_MAX + 1}st start in an hour is too_fast, counted only once they are proven host`, () => {
+      const { id, code, members } = room(2, GRID);
+      const [host, other] = members;
+      ready(host, code);
+      ready(other, code);
+      addLimits(other, 'start', ROOM_STARTS_HOUR_MAX);
+      expect(start(other, code)).toEqual({ error: 'not_host' });
+      addLimits(host, 'start', ROOM_STARTS_HOUR_MAX - 1);
+      expect(start(host, code)).toMatchObject({ round: 1 });
+      expect(limits(host, 'start')).toBe(ROOM_STARTS_HOUR_MAX);
+      overdue(id, 1);
+      expect(start(host, code)).toEqual({ error: 'too_fast' });
+      expect(roomRow(id)!.rounds).toHaveLength(1);
+      expect(limits(host, 'start')).toBe(ROOM_STARTS_HOUR_MAX);
+      for (const l of s.roomLimits!) if (l.userId === host && l.kind === 'start') l.at = t - 61 * 60_000;
+      expect(start(host, code)).toEqual({ error: 'over' });
+    });
+
+    it('room_round gives the clock and takes one replay claim per slot at a time', () => {
+      const { code, members } = playing(2);
+      const [host] = members;
+      expect(claimOf(host, code, 1)).toMatchObject({ round: 1, claim: 'ok', mine: null, now: t });
+      expect([claimOf(host, code, 1), claimOf(host, code, 1)].map((r) => r!.claim)).toEqual(['pending', 'pending']);
+      expect(replays(host)).toBe(1);
+      expect(roundOf(host, code)).toMatchObject({ round: 1, claim: null });
+      expect(claimOf(host, code, 2)).toMatchObject({ claim: null });
+      expect(claimOf(members[1], code, 1)).toMatchObject({ claim: 'ok' });
+    });
+
+    it(`a claim lapses after ${ROOM_REPLAY_CLAIM_MS / 1000} s; one slot takes ${ROOM_REPLAYS_SLOT_MAX} replays, then too_fast`, () => {
+      const { code, members } = playing(2);
+      const [host] = members;
+      for (let i = 0; i < ROOM_REPLAYS_SLOT_MAX; i++) {
+        expect(claimOf(host, code, 1)).toMatchObject({ claim: 'ok' });
+        expect(claimOf(host, code, 1)).toMatchObject({ claim: 'pending' });
+        for (const l of s.roomLimits!) if (l.userId === host && l.kind === 'replay') l.at -= ROOM_REPLAY_CLAIM_MS + 1;
+      }
+      expect(claimOf(host, code, 1)).toMatchObject({ claim: 'too_fast' });
+      expect(replays(host)).toBe(ROOM_REPLAYS_SLOT_MAX);
+    });
+
+    it(`past ${ROOM_REPLAYS_HOUR_MAX} replays an hour every slot is too_fast; a stored result asks no claim`, () => {
+      const { id, code, members } = playing(2);
+      const [host, other] = members;
+      addLimits(host, 'replay', ROOM_REPLAYS_HOUR_MAX, t - 30 * 60_000);
+      expect(claimOf(host, code, 1)).toMatchObject({ claim: 'too_fast' });
+      expect(replays(host)).toBe(ROOM_REPLAYS_HOUR_MAX);
+      submit(other, id, 1, OK(5));
+      expect(claimOf(other, code, 1)).toMatchObject({ mine: 'ok', claim: null });
+    });
+
+    it('a call asking for what is already so writes nothing and nudges nothing', () => {
+      const { id, code, members } = room(3, GRID);
+      const [host, a, b] = members;
+      ready(a, code);
+      act(host, code, { kind: 'kick', userId: b });
+      const readyAt = member(id, a).readyAt;
+      t += 1000;
+      nudged = [];
+      const noOps: [string, RoomAction][] = [
+        [a, { kind: 'ready', on: true }],
+        [a, { kind: 'watch', on: false }],
+        [host, { kind: 'public', on: false }],
+        [host, { kind: 'lock', on: false }],
+        [host, { kind: 'host', userId: host }],
+        [host, { kind: 'kick', userId: b }],
+      ];
+      for (const [who, x] of noOps) expect([x.kind, act(who, code, x)]).toEqual([x.kind, 'ok']);
+      expect(settingsOf(host, code, structuredClone(GRID))).toBe('ok');
+      expect(nudges(id)).toBe(0);
+      expect(member(id, a).readyAt).toBe(readyAt);
+      expect(act(a, code, { kind: 'ready', on: false })).toBe('ok');
+      expect(nudges(id)).toBe(1);
+    });
+
+    it(`a member's ${ROOM_ACTS_MAX + 1}st write in a minute is busy and writes nothing; reads and leave are not counted`, () => {
+      const { id, code, members } = room(2, GRID);
+      const [host, a] = members;
+      expect(act(a, code, { kind: 'ready', on: true })).toBe('ok');
+      expect(member(id, a)).toMatchObject({ actsN: 1, actsAt: t });
+      expect(act(a, code, { kind: 'seen' })).toBe('ok');
+      inState(a, code);
+      expect(member(id, a)).toMatchObject({ actsN: 1 });
+      member(id, a).actsN = ROOM_ACTS_MAX;
+      member(id, a).seenAt = t - 30_000;
+      nudged = [];
+      expect(act(a, code, { kind: 'ready', on: false })).toBe('busy');
+      expect(act(a, code, { kind: 'watch', on: true })).toBe('busy');
+      expect(member(id, a)).toMatchObject({ actsN: ROOM_ACTS_MAX, watching: false, seenAt: t - 30_000 });
+      expect(member(id, a).readyAt).not.toBeNull();
+      expect(nudges(id)).toBe(0);
+      expect(act(host, code, { kind: 'public', on: true })).toBe('ok');
+      member(id, a).actsAt! -= ROOM_ACTS_WINDOW_MS + 1;
+      expect(act(a, code, { kind: 'ready', on: false })).toBe('ok');
+      expect(member(id, a)).toMatchObject({ actsN: 1, readyAt: null });
+      member(id, a).actsN = ROOM_ACTS_MAX;
+      expect(act(a, code, { kind: 'leave' })).toBe('ok');
+    });
+
+    it('a host who left with no one present is not sent back by have_room', () => {
+      const { id, code, members } = room(2, GRID);
+      const [host, other] = members;
+      unseen(id, other, HOST_AWAY_MS + 1000);
+      expect(act(host, code, { kind: 'leave' })).toBe('ok');
+      expect(roomRow(id)).toMatchObject({ host, closedAt: null });
+      expect(create(host, nextCode())).toHaveProperty('id');
     });
   });
 });

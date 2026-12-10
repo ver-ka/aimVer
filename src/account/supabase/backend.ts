@@ -854,7 +854,10 @@ export class SupabaseBackend implements Backend {
 
   /** A member call: its rpc with its arguments, the text answer passed through (`ok`, or a RoomActError as it is). */
   roomAct(code: string, action: RoomAction): Promise<Res<null, RoomActError>> {
-    const [fn, args] = actOf(code, action);
+    const call = actOf(code, action);
+    // an action the switch does not know (none today, by its type) answers failed rather than throwing
+    if (call === null) return Promise.resolve(FAILED);
+    const [fn, args] = call;
     return this.signedIn(async (): Promise<Res<null, RoomActError>> => {
       const { data } = await this.db.rpc(fn, args).throwOnError();
       return actResOf(data);
@@ -879,8 +882,8 @@ function errorField(v: unknown): unknown {
   return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as { error?: unknown }).error : undefined;
 }
 
-/** A member call's rpc and arguments. */
-function actOf(code: string, a: RoomAction): [string, Record<string, unknown>] {
+/** A member call's rpc and arguments; null for an action it does not know. */
+function actOf(code: string, a: RoomAction): [string, Record<string, unknown>] | null {
   switch (a.kind) {
     case 'seen':
       return ['room_seen', { p_code: code }];
@@ -900,6 +903,8 @@ function actOf(code: string, a: RoomAction): [string, Record<string, unknown>] {
       return ['room_leave', { p_code: code }];
     case 'new_match':
       return ['room_new_match', { p_code: code }];
+    default:
+      return null;
   }
 }
 

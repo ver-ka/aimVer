@@ -7,6 +7,11 @@
 // - The tidy: banned or unseen-for-MEMBER_STALE_MS members are left (with a dnf for an open round's
 //   slot), an away host hands host to the first-joined present member, an empty room closes.
 // - Limits answer before any lookup and record nothing past them.
+// - A call asking for what is already so writes no value and nudges nothing (answered as room_seen).
+// - Member writes count in the member's window (actsAt, actsN): past ROOM_ACTS_MAX per
+//   ROOM_ACTS_WINDOW_MS 'busy', before the caller is marked seen. Reads and leave are not counted.
+// - A host starts ROOM_STARTS_HOUR_MAX rounds an hour; room_round's replay claim holds a slot for
+//   ROOM_REPLAY_CLAIM_MS, ROOM_REPLAYS_SLOT_MAX a slot and ROOM_REPLAYS_HOUR_MAX an hour.
 // - A round closes when every roster player with an account has a result, or at the first read or
 //   submit after its deadline; places are placeRound's; the phase is phaseOf's.
 // - Ties order by user id with `<`, which is the uuid byte order the database sorts by.
@@ -25,7 +30,13 @@ import {
   ROOM_JOINS_HOUR_MAX,
   ROOM_KEEP_MS,
   ROOM_MAX,
+  ROOM_ACTS_MAX,
+  ROOM_ACTS_WINDOW_MS,
   ROOM_PEEKS_HOUR_MAX,
+  ROOM_REPLAYS_HOUR_MAX,
+  ROOM_REPLAYS_SLOT_MAX,
+  ROOM_REPLAY_CLAIM_MS,
+  ROOM_STARTS_HOUR_MAX,
   ROUND_GRACE_MS,
   ROUND_LEAD_MS,
   START_ANYWAY_MS,
@@ -50,8 +61,16 @@ const hasUser = (s: FakeState, id: string): boolean => s.users.some((u) => u.id 
 /** A profile that is not banned (the member calls' caller check). */
 const allowed = (s: FakeState, id: string): boolean => s.profiles.some((p) => p.id === id && !p.banned);
 const openRoom = (s: FakeState, code: string): FakeRoom | undefined => rooms(s).find((r) => r.closedAt === null && r.code === code.toUpperCase());
+/** Equal as JSON values, key order aside (jsonb's `=`). */
+function sameJson(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null || Array.isArray(a) !== Array.isArray(b)) return false;
+  const ka = Object.keys(a).filter((k) => (a as Record<string, unknown>)[k] !== undefined);
+  const kb = Object.keys(b).filter((k) => (b as Record<string, unknown>)[k] !== undefined);
+  return ka.length === kb.length && ka.every((k) => sameJson((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+}
 const latest = (rounds: readonly FakeRound[]): FakeRound | undefined => rounds.reduce<FakeRound | undefined>((a, r) => (a === undefined || r.round > a.round ? r : a), undefined);
-const recent = (s: FakeState, userId: string, kind: 'create' | 'join' | 'peek', now: number): number =>
+const recent = (s: FakeState, userId: string, kind: 'create' | 'join' | 'peek' | 'start' | 'replay', now: number): number =>
   limitsOf(s).filter((l) => l.userId === userId && l.kind === kind && l.at > now - HOUR_MS).length;
 
 /**
@@ -145,16 +164,26 @@ function sweep(s: FakeState, room: FakeRoom, now: number): boolean {
   return changed;
 }
 
-type Entered = { room: FakeRoom; host: string | null; tidied: boolean } | { error: 'banned' | 'not_found' | 'not_member' };
+type Entered = { room: FakeRoom; host: string | null; tidied: boolean } | { error: 'banned' | 'not_found' | 'not_member' | 'busy' };
 
-/** room_enter_as: checks the caller, finds the open room, requires current membership ('not_found' for a stranger, 'not_member' for a former member), marks the caller seen and sweeps. */
-function enterAs(s: FakeState, userId: string, code: string, now: number): Entered {
+/**
+ * room_enter_as: checks the caller, finds the open room, requires current membership ('not_found' for a
+ * stranger, 'not_member' for a former member), counts a member write (`act`: 'busy' past ROOM_ACTS_MAX
+ * in ROOM_ACTS_WINDOW_MS, nothing written), marks the caller seen and sweeps.
+ */
+function enterAs(s: FakeState, userId: string, code: string, now: number, act = false): Entered {
   if (!allowed(s, userId)) return { error: 'banned' };
   const room = openRoom(s, code);
   if (room === undefined) return { error: 'not_found' };
   const me = room.members.find((m) => m.userId === userId && current(m));
   // A former member (left or kicked) knows the code; a stranger gets not_found, as for no room.
   if (me === undefined) return { error: room.members.some((m) => m.userId === userId) ? 'not_member' : 'not_found' };
+  if (act) {
+    const fresh = me.actsAt == null || me.actsAt <= now - ROOM_ACTS_WINDOW_MS;
+    if (!fresh && (me.actsN ?? 0) >= ROOM_ACTS_MAX) return { error: 'busy' };
+    me.actsN = fresh ? 1 : (me.actsN ?? 0) + 1;
+    if (fresh) me.actsAt = now;
+  }
   me.seenAt = now;
   const tidied = sweep(s, room, now);
   return { room, host: room.host, tidied };
@@ -203,7 +232,7 @@ export function fakeRoomCreate(
   }
   if (recent(s, userId, 'create', now) >= ROOMS_MADE_HOUR_MAX) return { error: 'too_fast' };
   const mine = rooms(s)
-    .filter((r) => r.closedAt === null && (r.host === userId || r.members.some((m) => m.userId === userId && current(m))))
+    .filter((r) => r.closedAt === null && r.members.some((m) => m.userId === userId && current(m)))
     .sort((a, b) => b.createdAt - a.createdAt)[0];
   if (mine !== undefined) return { error: 'have_room', code: mine.code };
   if (rooms(s).filter((r) => r.closedAt === null).length >= ROOMS_OPEN_MAX) return { error: 'busy' };
@@ -270,16 +299,17 @@ export function fakeRoomSettings(
   nudge: Nudge,
 ): 'ok' | 'not_found' | 'not_host' | 'busy' | 'banned' {
   const e = enterAs(s, userId, code, now);
-  if ('error' in e) return e.error === 'not_member' ? 'not_found' : e.error;
+  if ('error' in e) return e.error === 'not_member' ? 'not_found' : (e.error as 'not_found' | 'banned');
   if (e.host !== userId) return after(e.room, e.tidied, 'not_host', now, nudge);
   if (fakeRoomPhase(e.room) !== 'lobby') return after(e.room, e.tidied, 'busy', now, nudge);
+  if (sameJson(e.room.settings, settings)) return after(e.room, e.tidied, 'ok', now, nudge);
   e.room.settings = settings;
   for (const m of e.room.members) m.readyAt = null;
   return after(e.room, true, 'ok', now, nudge);
 }
 
 /**
- * room_start: 'banned', 'not_found' (also for a non-member), 'not_host' (a member), 'busy' (an overdue open round
+ * room_start: 'banned', 'not_found' (also for a non-member), 'not_host' (a member), 'too_fast' (ROOM_STARTS_HOUR_MAX an hour), 'busy' (an overdue open round
  * is closed first), 'over', then the roster rule: present non-watching current members in joined
  * order; in the lobby every one ready ('need_2', 'not_ready'), or with `force` the ready ones, 2 or
  * more with the second-earliest ready START_ANYWAY_MS old; between rounds 'need_2' only.
@@ -292,16 +322,17 @@ export function fakeRoomStart(
   force: boolean,
   now: number,
   nudge: Nudge,
-): { round: number; goAt: number } | { error: 'not_found' | 'not_host' | 'busy' | 'not_ready' | 'need_2' | 'over' | 'banned' } {
+): { round: number; goAt: number } | { error: 'not_found' | 'not_host' | 'busy' | 'not_ready' | 'need_2' | 'over' | 'banned' | 'too_fast' } {
   const e = enterAs(s, userId, code, now);
-  if ('error' in e) return { error: e.error === 'not_member' ? 'not_found' : e.error };
+  if ('error' in e) return { error: e.error === 'not_member' ? 'not_found' : (e.error as 'not_found' | 'banned') };
   const room = e.room;
   let changed = e.tidied;
-  const refuse = (error: 'not_host' | 'busy' | 'not_ready' | 'need_2' | 'over') => {
+  const refuse = (error: 'not_host' | 'busy' | 'not_ready' | 'need_2' | 'over' | 'too_fast') => {
     after(room, changed, error, now, nudge);
     return { error };
   };
   if (e.host !== userId) return refuse('not_host');
+  if (recent(s, userId, 'start', now) >= ROOM_STARTS_HOUR_MAX) return refuse('too_fast');
   let open = room.rounds.find((r) => r.closedAt === null);
   if (open !== undefined && settle(s, room, open.round, now)) {
     changed = true;
@@ -337,12 +368,19 @@ export function fakeRoomStart(
     closedAt: null,
   });
   for (const m of room.members) m.readyAt = null;
+  limitsOf(s).push({ userId, kind: 'start', at: now });
   after(room, true, 'ok', now, nudge);
   return { round: n, goAt };
 }
 
-/** room_round: the room's latest round for a current member (marked seen), an overdue one closed first, with their stored status as `mine`; else null. */
-export function fakeRoomRound(s: FakeState, userId: string, code: string, now: number, nudge: Nudge): RoomRoundRow | null {
+/**
+ * room_round: the room's latest round for a current member (marked seen), an overdue one closed first,
+ * with their stored status as `mine` and the clock as `now`; else null. `claim` (the round the caller
+ * will replay; null for none) asks a replay claim on the caller's slot: 'ok', 'pending' (one younger than
+ * ROOM_REPLAY_CLAIM_MS holds it), 'too_fast' (ROOM_REPLAYS_SLOT_MAX for the slot or ROOM_REPLAYS_HOUR_MAX
+ * an hour), or null when none was asked or the slot cannot be replayed.
+ */
+export function fakeRoomRound(s: FakeState, userId: string, code: string, now: number, nudge: Nudge, claim: number | null = null): RoomRoundRow | null {
   const room = openRoom(s, code);
   if (room === undefined) return null;
   const me = room.members.find((m) => m.userId === userId && current(m));
@@ -352,7 +390,18 @@ export function fakeRoomRound(s: FakeState, userId: string, code: string, now: n
   if (rr === undefined) return null;
   if (rr.closedAt === null && now > rr.deadline && settle(s, room, rr.round, now)) nudge(room.id);
   const mine = room.results.find((x) => x.round === rr.round && x.userId === userId)?.status ?? null;
-  return { roomId: room.id, round: rr.round, config: rr.config, seed: rr.seed, goAt: rr.goAt, deadline: rr.deadline, roster: [...rr.roster], closed: rr.closedAt !== null, mine };
+  let got: RoomRoundRow['claim'] = null;
+  if (claim !== null && claim === rr.round && rr.closedAt === null && mine === null && rr.roster.includes(userId)) {
+    const replays = limitsOf(s).filter((l) => l.userId === userId && l.kind === 'replay');
+    const slot = replays.filter((l) => l.roomId === room.id && l.round === rr.round);
+    if (slot.some((l) => l.at > now - ROOM_REPLAY_CLAIM_MS)) got = 'pending';
+    else if (slot.length >= ROOM_REPLAYS_SLOT_MAX || recent(s, userId, 'replay', now) >= ROOM_REPLAYS_HOUR_MAX) got = 'too_fast';
+    else {
+      limitsOf(s).push({ userId, kind: 'replay', at: now, roomId: room.id, round: rr.round });
+      got = 'ok';
+    }
+  }
+  return { roomId: room.id, round: rr.round, config: rr.config, seed: rr.seed, goAt: rr.goAt, deadline: rr.deadline, roster: [...rr.roster], closed: rr.closedAt !== null, mine, claim: got, now };
 }
 
 /**
@@ -417,7 +466,7 @@ export function fakeRoomState(s: FakeState, userId: string, code: string, now: n
   if (!current(mem)) return { kind: 'outside', kicked: mem.kicked, peek: peekOf(room) };
 
   const e = enterAs(s, userId, code, now);
-  if ('error' in e) return { kind: 'none' }; // cannot happen: the caller was checked above
+  if ('error' in e) return { kind: 'none' }; // cannot happen: the fake's calls are serialised
   let changed = e.tidied;
   const overdue = room.rounds.find((r) => r.closedAt === null && r.deadline < now);
   if (overdue !== undefined && settle(s, room, overdue.round, now)) changed = true;
@@ -483,7 +532,7 @@ function stateOf(s: FakeState, room: FakeRoom, me: string, now: number): RoomSta
 
 /** The member calls (room_seen, room_ready, room_watch, room_kick, room_make_host, room_public, room_lock, room_leave, room_new_match). */
 export function fakeRoomAct(s: FakeState, userId: string, code: string, action: RoomAction, now: number, nudge: Nudge): 'ok' | RoomActError {
-  const e = enterAs(s, userId, code, now);
+  const e = enterAs(s, userId, code, now, action.kind !== 'seen' && action.kind !== 'leave');
   if ('error' in e) return e.error;
   const { room, tidied } = e;
   const me = room.members.find((m) => m.userId === userId)!;
@@ -492,9 +541,11 @@ export function fakeRoomAct(s: FakeState, userId: string, code: string, action: 
     case 'seen':
       return after(room, tidied, 'ok', now, nudge);
     case 'ready':
+      if ((me.readyAt !== null) === (action.on === true)) return after(room, tidied, 'ok', now, nudge);
       me.readyAt = action.on ? now : null;
       return after(room, true, 'ok', now, nudge);
     case 'watch':
+      if (me.watching === (action.on === true) && !(action.on && me.readyAt !== null)) return after(room, tidied, 'ok', now, nudge);
       me.watching = action.on === true;
       if (action.on) me.readyAt = null;
       return after(room, true, 'ok', now, nudge);
@@ -503,6 +554,7 @@ export function fakeRoomAct(s: FakeState, userId: string, code: string, action: 
       if (action.userId === e.host) return after(room, tidied, 'busy', now, nudge);
       const target = room.members.find((m) => m.userId === action.userId);
       if (target === undefined) return after(room, tidied, 'not_member', now, nudge);
+      if (target.kicked) return after(room, tidied, 'ok', now, nudge);
       target.kicked = true;
       target.readyAt = null;
       forfeit(s, room, action.userId, 'kicked', now);
@@ -511,14 +563,17 @@ export function fakeRoomAct(s: FakeState, userId: string, code: string, action: 
     case 'host':
       if (!isHost) return after(room, tidied, 'not_host', now, nudge);
       if (!room.members.some((m) => m.userId === action.userId && current(m))) return after(room, tidied, 'not_member', now, nudge);
+      if (action.userId === room.host) return after(room, tidied, 'ok', now, nudge);
       room.host = action.userId;
       return after(room, true, 'ok', now, nudge);
     case 'public':
       if (!isHost) return after(room, tidied, 'not_host', now, nudge);
+      if (room.public === (action.on === true)) return after(room, tidied, 'ok', now, nudge);
       room.public = action.on === true;
       return after(room, true, 'ok', now, nudge);
     case 'lock':
       if (!isHost) return after(room, tidied, 'not_host', now, nudge);
+      if (room.locked === (action.on === true)) return after(room, tidied, 'ok', now, nudge);
       room.locked = action.on === true;
       return after(room, true, 'ok', now, nudge);
     case 'leave':
@@ -529,9 +584,9 @@ export function fakeRoomAct(s: FakeState, userId: string, code: string, action: 
       return after(room, true, 'ok', now, nudge);
     case 'new_match': {
       if (!isHost) return after(room, tidied, 'not_host', now, nudge);
+      // rematch in over, end match between rounds whoever is present (owner, 2026-12-09)
       const ph = fakeRoomPhase(room);
-      const players = room.members.filter((m) => current(m) && !m.watching && m.seenAt >= now - PRESENT_MS).length;
-      if (ph === 'over' || (ph === 'between' && players < 2)) {
+      if (ph === 'over' || ph === 'between') {
         room.match += 1;
         for (const m of room.members) m.readyAt = null;
         return after(room, true, 'ok', now, nudge);

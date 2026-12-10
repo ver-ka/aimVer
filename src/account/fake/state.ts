@@ -73,7 +73,18 @@ export function publicAvatarShown(s: FakeState, url: string | null): string | nu
 }
 
 /** A row of room_members (20261204000022_rooms.sql); times are the fake's clock, ms. Current: not kicked and `leftAt` null. */
-export interface FakeRoomMember { userId: string; joinedAt: number; seenAt: number; readyAt: number | null; watching: boolean; kicked: boolean; leftAt: number | null }
+export interface FakeRoomMember {
+  userId: string;
+  joinedAt: number;
+  seenAt: number;
+  readyAt: number | null;
+  watching: boolean;
+  kicked: boolean;
+  leftAt: number | null;
+  /** The member-write window (acts_at, acts_n): `actsN` writes since `actsAt`; absent is none. */
+  actsAt?: number | null;
+  actsN?: number;
+}
 
 /** A row of room_rounds: `closedAt` null while open. */
 export interface FakeRound { round: number; match: number; config: RoundConfig; seed: number; twist: TwistId | null; goAt: number; deadline: number; roster: string[]; closedAt: number | null }
@@ -197,7 +208,8 @@ export interface FakeState {
   /** The rooms (rooms, room_members, room_rounds, room_results); absent is none. */
   rooms?: FakeRoom[];
   /** Each create, join attempt and peek of a player (room_limits), `at` in ms; absent is none. */
-  roomLimits?: { userId: string; kind: 'create' | 'join' | 'peek'; at: number }[];
+  /** room_limits: a replay claim names its slot (`roomId`, `round`). */
+  roomLimits?: { userId: string; kind: 'create' | 'join' | 'peek' | 'start' | 'replay'; at: number; roomId?: string; round?: number }[];
   /** Test only: while set, a room submission (roomSubmit) waits before it is sent; once cleared it is judged by the clock then. */
   roomSubmitsHeld?: boolean;
   /** Test only: while set, every fake room bus (FakeRoomBus) reports `status(false)`, sends nothing and delivers nothing; cleared, it is up again at its next message or ping. */

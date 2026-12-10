@@ -105,6 +105,8 @@ export async function loadState(db: Db, state: FakeState): Promise<void> {
       watching: m.watching,
       kicked: m.kicked,
       left_at: atOrNull(m.leftAt),
+      acts_at: atOrNull(m.actsAt ?? null),
+      acts_n: m.actsN ?? 0,
     })),
   );
   const rounds = (state.rooms ?? []).flatMap((r) =>
@@ -137,7 +139,7 @@ export async function loadState(db: Db, state: FakeState): Promise<void> {
       at: at(y.at),
     })),
   );
-  const roomLimits = (state.roomLimits ?? []).map((l) => ({ user_id: l.userId, kind: l.kind, at: at(l.at) }));
+  const roomLimits = (state.roomLimits ?? []).map((l) => ({ user_id: l.userId, kind: l.kind, at: at(l.at), room_id: l.roomId ?? null, round: l.round ?? null }));
   const banners = Object.entries(state.banners ?? {}).map(([name, b]) => ({ name, created_at: at(b.at), updated_at: at(b.at) }));
 
   const [{ withBadges }] = await db.sql<{ withBadges: boolean }>(`select to_regclass('public.badges') is not null as "withBadges"`);
@@ -205,9 +207,9 @@ export async function loadState(db: Db, state: FakeState): Promise<void> {
         [JSON.stringify(rooms)],
       );
       await db.sql(
-        `insert into public.room_members (room_id, user_id, joined_at, seen_at, ready_at, watching, kicked, left_at)
+        `insert into public.room_members (room_id, user_id, joined_at, seen_at, ready_at, watching, kicked, left_at, acts_at, acts_n)
          select * from jsonb_to_recordset($1::jsonb) as x(room_id uuid, user_id uuid, joined_at timestamptz, seen_at timestamptz,
-           ready_at timestamptz, watching boolean, kicked boolean, left_at timestamptz)`,
+           ready_at timestamptz, watching boolean, kicked boolean, left_at timestamptz, acts_at timestamptz, acts_n integer)`,
         [JSON.stringify(members)],
       );
       await db.sql(
@@ -223,7 +225,8 @@ export async function loadState(db: Db, state: FakeState): Promise<void> {
         [JSON.stringify(results)],
       );
       await db.sql(
-        `insert into public.room_limits (user_id, kind, at) select * from jsonb_to_recordset($1::jsonb) as x(user_id uuid, kind text, at timestamptz)`,
+        `insert into public.room_limits (user_id, kind, at, room_id, round)
+         select * from jsonb_to_recordset($1::jsonb) as x(user_id uuid, kind text, at timestamptz, room_id uuid, round integer)`,
         [JSON.stringify(roomLimits)],
       );
     }

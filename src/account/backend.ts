@@ -142,7 +142,7 @@ export function submitResOf(status: number, body: unknown): Res<SubmitResult, Su
 export type RoomCreateRes = Res<{ code: string }, 'busy' | 'too_fast' | 'one_drill' | 'banned'> | { ok: false; error: 'have_room'; code: string };
 export type RoomJoinError = 'not_found' | 'full' | 'kicked' | 'locked' | 'too_fast' | 'banned';
 export type RoomSettingsError = 'one_drill' | 'not_host' | 'busy' | 'not_found' | 'banned';
-export type RoomStartError = 'not_host' | 'busy' | 'not_ready' | 'need_2' | 'over' | 'not_found' | 'banned';
+export type RoomStartError = 'not_host' | 'busy' | 'not_ready' | 'need_2' | 'over' | 'not_found' | 'banned' | 'too_fast';
 export type RoomSubmitError = 'not_roster' | 'closed' | 'no_round';
 /** A room run as it is submitted: the summary (labelled with the room, never a twist) and its gzipped log, or a forfeit. */
 export type RoomRun = { summary: RunSummary; logGz: Uint8Array } | 'forfeit';
@@ -152,7 +152,7 @@ export type RoomStateRes = Res<RoomRead, 'too_fast' | 'banned'>;
 const ROOM_CREATE_ERRORS = ['busy', 'too_fast', 'one_drill', 'banned'] as const;
 export const ROOM_JOIN_ERRORS: readonly RoomJoinError[] = ['not_found', 'full', 'kicked', 'locked', 'too_fast', 'banned'];
 export const ROOM_SETTINGS_ERRORS: readonly RoomSettingsError[] = ['one_drill', 'not_host', 'busy', 'not_found', 'banned'];
-export const ROOM_START_ERRORS: readonly RoomStartError[] = ['not_host', 'busy', 'not_ready', 'need_2', 'over', 'not_found', 'banned'];
+export const ROOM_START_ERRORS: readonly RoomStartError[] = ['not_host', 'busy', 'not_ready', 'need_2', 'over', 'not_found', 'banned', 'too_fast'];
 const ROOM_SUBMIT_ERRORS: readonly RoomSubmitError[] = ['not_roster', 'closed', 'no_round'];
 const ROOM_STATUSES: readonly RoomStatus[] = ['ok', 'void', 'dnf'];
 

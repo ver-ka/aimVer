@@ -10,7 +10,7 @@ import { MAX_SUBMIT_BYTES, encodeLog } from '../account/wire';
 import { summaryOf } from '../game/setup';
 import { defaultStep, encodePreset, type Preset } from '../preset';
 import { ROOM_CODE_ALPHABET } from '../rooms/code';
-import { ROUND_GRACE_MS, ROUND_LEAD_MS } from '../rooms/constants';
+import { ROOM_REPLAYS_SLOT_MAX, ROUND_GRACE_MS, ROUND_LEAD_MS } from '../rooms/constants';
 import { resolveRoomSettings, roundRunConfig, storedSettingsOf, type RoomSettingsInput, type RoundConfig, type StoredRoomSettings } from '../rooms/settings';
 import type { RoomAction } from '../rooms/state';
 import { replay, type RunLog, type RunResult } from '../sim';
@@ -525,8 +525,8 @@ describe('submit', { timeout: 60000 }, () => {
     clock(r.goAt + r.config.durationMs);
     const read = deps.store.roomRound.bind(deps.store);
     // The round as a read would see it if nobody had closed it yet, its deadline just passed.
-    vi.spyOn(deps.store, 'roomRound').mockImplementation(async (u, c) => {
-      const row = await read(u, c);
+    vi.spyOn(deps.store, 'roomRound').mockImplementation(async (u, c, claim) => {
+      const row = await read(u, c, claim);
       return row && { ...row, deadline: Date.now() - 1 };
     });
     expect(await submit(ME, r.code, await submission(run, r.id, r.round))).toEqual(voided);
@@ -582,8 +582,8 @@ describe('submit', { timeout: 60000 }, () => {
     const run = honest(r.config, r.seed);
     clock(r.goAt + r.config.durationMs);
     const read = deps.store.roomRound.bind(deps.store);
-    vi.spyOn(deps.store, 'roomRound').mockImplementation(async (u, c) => {
-      const row = await read(u, c);
+    vi.spyOn(deps.store, 'roomRound').mockImplementation(async (u, c, claim) => {
+      const row = await read(u, c, claim);
       return row && ({ ...row, seed: as(row.seed) } as unknown as RoomRoundRow);
     });
     expect(await submit(ME, r.code, await submission(run, r.id, r.round))).toEqual(ok);
@@ -594,11 +594,108 @@ describe('submit', { timeout: 60000 }, () => {
     const run = honest(r.config, r.seed);
     clock(r.goAt + r.config.durationMs);
     const read = deps.store.roomRound.bind(deps.store);
-    vi.spyOn(deps.store, 'roomRound').mockImplementation(async (u, c) => {
-      const row = await read(u, c);
+    vi.spyOn(deps.store, 'roomRound').mockImplementation(async (u, c, claim) => {
+      const row = await read(u, c, claim);
       return row && ({ ...row, seed: 'x' } as unknown as RoomRoundRow);
     });
     expect(await submit(ME, r.code, await submission(run, r.id, r.round))).toEqual(voided);
     expect(resultOf(r.code, ME, r.round)).toMatchObject({ status: 'void', reason: 'error' });
+  });
+});
+
+describe('submit bounds (the final fix wave)', { timeout: 60000 }, () => {
+  /** Counts each unzip begun; while `hold` is set, every unzip waits on a gate the test opens. */
+  function unzips(hold = false) {
+    const seen = { n: 0, open: () => {} };
+    const gate = new Promise<void>((r) => (seen.open = r));
+    const Real = globalThis.DecompressionStream;
+    vi.stubGlobal(
+      'DecompressionStream',
+      class {
+        readonly writable: WritableStream<BufferSource>;
+        readonly readable: ReadableStream<Uint8Array>;
+        constructor(format: CompressionFormat) {
+          const real = new Real(format);
+          this.writable = real.writable;
+          this.readable = hold ? real.readable.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({ start: () => gate })) : real.readable;
+          seen.n++;
+        }
+      },
+    );
+    return seen;
+  }
+  afterEach(() => vi.unstubAllGlobals());
+  const replayRows = (u: string) => (state.roomLimits ?? []).filter((l) => l.userId === u && l.kind === 'replay').length;
+
+  it('a start past the hourly limit is 429 too_fast', async () => {
+    const { code } = await room();
+    vi.spyOn(deps.store, 'roomStart').mockResolvedValueOnce({ error: 'too_fast' });
+    expect(await handleRoomStart(deps, ME, code, {})).toEqual({ status: 429, body: { error: 'too_fast' } });
+  });
+
+  it('parallel submits for one slot replay once: the others answer 503 pending; a forfeit is not held up', async () => {
+    const r = await started();
+    const run = honest(r.config, r.seed);
+    clock(r.goAt + r.config.durationMs);
+    const s = await submission(run, r.id, r.round);
+    const z = unzips(true);
+    const first = submit(ME, r.code, s);
+    await vi.waitFor(() => expect(z.n).toBe(1));
+    const rest = await Promise.all([submit(ME, r.code, s), submit(ME, r.code, s)]);
+    expect(rest).toEqual([
+      { status: 503, body: { error: 'pending' } },
+      { status: 503, body: { error: 'pending' } },
+    ]);
+    expect(await handleRoomSubmit(deps, YOU, r.code, { round: r.round, forfeit: true }, new Uint8Array())).toEqual({ status: 200, body: { status: 'dnf' } });
+    z.open();
+    expect(await first).toEqual({ status: 200, body: { status: 'ok' } });
+    expect(z.n).toBe(1);
+    expect(replayRows(ME)).toBe(1);
+    expect(replayRows(YOU)).toBe(0);
+  });
+
+  it('past the replay limits 429 too_fast, before any unzip', async () => {
+    const r = await started();
+    const run = honest(r.config, r.seed);
+    clock(r.goAt + r.config.durationMs);
+    const z = unzips();
+    state.roomLimits = [...(state.roomLimits ?? []), ...Array.from({ length: ROOM_REPLAYS_SLOT_MAX }, () => ({ userId: ME, kind: 'replay' as const, at: at() - 60_000, roomId: r.id, round: r.round }))];
+    expect(await submit(ME, r.code, await submission(run, r.id, r.round))).toEqual({ status: 429, body: { error: 'too_fast' } });
+    expect(z.n).toBe(0);
+    expect(resultOf(r.code, ME, r.round)).toBeUndefined();
+  });
+
+  it('too soon on the database clock is void too_soon before any unzip', async () => {
+    const r = await started();
+    const run = honest(r.config, r.seed);
+    clock(r.goAt - 3000);
+    const z = unzips();
+    expect(await submit(ME, r.code, await submission(run, r.id, r.round))).toEqual({ status: 200, body: { status: 'void' } });
+    expect(z.n).toBe(0);
+    expect(resultOf(r.code, ME, r.round)).toMatchObject({ status: 'void', reason: 'too_soon' });
+  });
+
+  it("late is judged on the database's clock, not the function's, before any unzip", async () => {
+    const r = await started();
+    const run = honest(r.config, r.seed);
+    clock(r.goAt + r.config.durationMs);
+    const read = deps.store.roomRound.bind(deps.store);
+    vi.spyOn(deps.store, 'roomRound').mockImplementation(async (u, c, claim) => {
+      const row = await read(u, c, claim);
+      return row && { ...row, now: row.deadline + 1 };
+    });
+    const z = unzips();
+    expect(await submit(ME, r.code, await submission(run, r.id, r.round))).toEqual({ status: 200, body: { status: 'void' } });
+    expect(z.n).toBe(0);
+    expect(resultOf(r.code, ME, r.round)).toMatchObject({ status: 'void', reason: 'late' });
+  });
+
+  it('a summary that does not parse is 400 before any claim; a round past int32 is 404 no_round', async () => {
+    const r = await started();
+    clock(r.goAt + r.config.durationMs);
+    expect(await submit(ME, r.code, { meta: { round: r.round, summary: { id: 'x' } }, logGz: new Uint8Array([1]) })).toEqual({ status: 400, body: { error: 'bad_request' } });
+    expect(replayRows(ME)).toBe(0);
+    expect(await handleRoomSubmit(deps, ME, r.code, { round: 2 ** 31, forfeit: true }, new Uint8Array())).toEqual({ status: 404, body: { error: 'no_round' } });
+    expect(await handleRoomSubmit(deps, ME, r.code, { round: 2 ** 31 - 1, forfeit: true }, new Uint8Array())).toEqual({ status: 409, body: { error: 'closed' } });
   });
 });

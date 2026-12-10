@@ -8,6 +8,7 @@
 // Nothing here holds a secret, so the fake may import this file.
 
 import { parseRunSummary } from '../account/summary';
+import type { RunSummary } from '../store';
 import { roomTiming, verifyRoomRun } from '../account/verify';
 import { MAX_SUBMIT_BYTES } from '../account/wire';
 import { repairName } from '../preset/repair';
@@ -115,9 +116,9 @@ export async function handleRoomSettings(deps: ServerDeps, token: string | null,
   return r === 'ok' ? { status: 200, body: { ok: true } } : fail(SETTINGS_STATUS[r], r);
 }
 
-const START_STATUS = { not_found: 404, not_host: 403, banned: 403, busy: 409, not_ready: 409, need_2: 409, over: 409 } as const;
+const START_STATUS = { not_found: 404, not_host: 403, banned: 403, busy: 409, not_ready: 409, need_2: 409, over: 409, too_fast: 429 } as const;
 
-/** POST /api/rooms/[code]/start, body `{ force?: boolean }`: 403 `banned`; 400 `bad_request`; then room_start's answer, with deps.seed as the round's seed. */
+/** POST /api/rooms/[code]/start, body `{ force?: boolean }`: 403 `banned`; 400 `bad_request`; then room_start's answer (429 `too_fast` past ROOM_STARTS_HOUR_MAX an hour), with deps.seed as the round's seed. */
 export async function handleRoomStart(deps: ServerDeps, token: string | null, code: string, body: unknown): Promise<Reply<{ round: number; goAt: number }>> {
   const user = await allowedPlayer(deps, token);
   if (typeof user !== 'string') return user;
@@ -139,6 +140,9 @@ function seedOf(v: unknown): number | null {
 
 const zero = (status: 'void' | 'dnf', reason: string): RoomResultRow => ({ status, reason, score: 0, hits: 0, shots: 0, accuracy: 0 });
 
+/** The largest round room_submit's integer parameter takes; a round past it is no round (404). */
+const ROUND_MAX = 2 ** 31 - 1;
+
 /** `{ round, summary }` or `{ round, forfeit: true }` with a whole round of at least 1, else null (the summary is parsed later). */
 function metaOf(meta: unknown): { round: number; forfeit: boolean; summary: unknown } | null {
   if (!isObject(meta) || !Number.isInteger(meta.round) || (meta.round as number) < 1) return null;
@@ -146,10 +150,8 @@ function metaOf(meta: unknown): { round: number; forfeit: boolean; summary: unkn
   return meta.summary === undefined ? null : { round: meta.round as number, forfeit: false, summary: meta.summary };
 }
 
-/** The judging of a run of round `row` (step 7): void with the reason, or ok with the replayed numbers. Null for a summary that does not parse. */
-async function judgeRoomRun(deps: ServerDeps, row: RoomRoundRow, summaryIn: unknown, logGz: Uint8Array): Promise<RoomResultRow | null> {
-  const summary = parseRunSummary(summaryIn);
-  if (summary === null) return null;
+/** The judging of a run of round `row` (step 7): void with the reason, or ok with the replayed numbers. */
+async function judgeRoomRun(deps: ServerDeps, row: RoomRoundRow, summary: RunSummary, logGz: Uint8Array): Promise<RoomResultRow> {
   const log = await logOf(logGz);
   if (log === null) return zero('void', 'bad_log');
   if (!isUint32(log.cfg.seed)) return zero('void', 'ineligible:room');
@@ -179,10 +181,14 @@ async function store(deps: ServerDeps, user: string, roomId: string, round: numb
  * `{ round, summary }` or `{ round, forfeit: true }`. In order: 401/403 `no_handle`; 413 `too_large`;
  * 400 `bad_request` for meta of no such shape; the round (404 `no_round`; a player who is no longer a
  * current member, whose summary names a room, gets their stored result of that round from room_submit);
- * 403 `not_roster`; another round than the latest is 409 `closed`; a result already stored for the
- * round (open or closed) is 409 `done` with its status, before any judging; a closed round with none is
- * 409 `closed`; banned → void; forfeit → dnf; else the run is judged
- * (400 `bad_request` for a summary that does not parse), a throw while judging storing void `error`;
+ * a round past int32 is 404 `no_round`; 403 `not_roster`; another round than the latest is 409 `closed`; a result already
+ * stored for the round (open or closed) is 409 `done` with its status, before any judging; a closed
+ * round with none is 409 `closed`; banned → void; forfeit → dnf (neither asks a replay claim); a summary
+ * that does not parse is 400 `bad_request` (and asked no claim); else the
+ * read asked room_round for a replay claim on the slot: 503 `pending` while another call holds it, 429
+ * `too_fast` past the replay limits; then `too_soon` and `late` on the database's clock (the read's
+ * `now`) are stored void before any unzip; else the run is judged, a throw while judging storing void
+ * `error`;
  * then room_submit: 200 `{ status }`, or 409 `{ error: 'done', status }` with the result stored first.
  * The reason is stored, never answered.
  */
@@ -192,14 +198,18 @@ export async function handleRoomSubmit(deps: ServerDeps, token: string | null, c
   if (logGz.length > MAX_SUBMIT_BYTES) return fail(413, 'too_large');
   const m = metaOf(meta);
   if (m === null) return fail(400, 'bad_request');
+  // Parsed before the read, so a claim is never taken for a summary that cannot be judged.
+  const summary = m.forfeit ? null : parseRunSummary(m.summary);
   const c = parseRoomCode(code);
-  if (c === null) return fail(404, 'no_round');
-  const row = await deps.store.roomRound(p.user, c);
+  if (c === null || m.round > ROUND_MAX) return fail(404, 'no_round');
+  // A replay is claimed only for a run that would be judged (not a forfeit, not a banned player).
+  const replays = summary !== null && !p.banned;
+  const row = await deps.store.roomRound(p.user, c, replays ? m.round : null);
   if (row === null) {
     // Kicked, left or removed by the tidy: a roster player of an open round got a dnf then, which stands (F14).
     // So a banned member the tidy removed before their submit ends with that dnf, not void `banned`;
     // both score 0. A label naming a round the caller is not on is room_submit's `no_round`.
-    const label = m.forfeit ? undefined : parseRunSummary(m.summary)?.room;
+    const label = summary?.room;
     if (label === undefined || label.round !== m.round) return fail(404, 'no_round');
     return store(deps, p.user, label.id, m.round, zero('dnf', 'removed'));
   }
@@ -212,16 +222,21 @@ export async function handleRoomSubmit(deps: ServerDeps, token: string | null, c
   let result: RoomResultRow;
   if (p.banned) result = zero('void', 'banned');
   else if (m.forfeit) result = zero('dnf', 'forfeit');
+  else if (summary === null) return fail(400, 'bad_request');
   else {
-    let judged: RoomResultRow | null;
-    try {
-      judged = await judgeRoomRun(deps, row, m.summary, logGz);
-    } catch (e) {
-      console.error('room-submit', e instanceof Error ? e.message : String(e));
-      judged = zero('void', 'error');
+    if (row.claim === 'pending') return fail(503, 'pending');
+    if (row.claim === 'too_fast') return fail(429, 'too_fast');
+    // Before any unzip, on the database's clock: too soon to have played, or past the deadline.
+    const early = roomTiming(row.goAt, 0, row.deadline, row.now);
+    if (early !== 'ok') result = zero('void', early);
+    else {
+      try {
+        result = await judgeRoomRun(deps, row, summary, logGz);
+      } catch (e) {
+        console.error('room-submit', e instanceof Error ? e.message : String(e));
+        result = zero('void', 'error');
+      }
     }
-    if (judged === null) return fail(400, 'bad_request');
-    result = judged;
   }
   return store(deps, p.user, row.roomId, row.round, result);
 }

@@ -483,7 +483,7 @@ export class SupabaseServerStore implements ServerStore {
     code: string,
     seed: number,
     force: boolean,
-  ): Promise<{ round: number; goAt: number } | { error: 'not_found' | 'not_host' | 'busy' | 'not_ready' | 'need_2' | 'over' | 'banned' }> {
+  ): Promise<{ round: number; goAt: number } | { error: 'not_found' | 'not_host' | 'busy' | 'not_ready' | 'need_2' | 'over' | 'banned' | 'too_fast' }> {
     const a = obj(await data('room_start', this.db.rpc('room_start', { p_user: userId, p_code: code, p_seed: seed, p_force: force })));
     const goAt = a ? msOf(a.go_at) : null;
     if (a && Number.isSafeInteger(a.round) && goAt !== null) return { round: a.round as number, goAt };
@@ -492,13 +492,14 @@ export class SupabaseServerStore implements ServerStore {
   }
 
   /** room_round: snake case to RoomRoundRow; the seed (a bigint column) as the client's JS number, the times as ms. */
-  async roomRound(userId: string, code: string): Promise<RoomRoundRow | null> {
-    const raw = await data('room_round', this.db.rpc('room_round', { p_user: userId, p_code: code }));
+  async roomRound(userId: string, code: string, claim: number | null): Promise<RoomRoundRow | null> {
+    const raw = await data('room_round', this.db.rpc('room_round', { p_user: userId, p_code: code, p_claim: claim }));
     if (raw === null) return null;
     const a = obj(raw);
     const seed = a ? seedOf(a.seed) : undefined;
     const goAt = a ? msOf(a.go_at) : null;
     const deadline = a ? msOf(a.deadline) : null;
+    const now = a ? msOf(a.now) : null;
     const config = a ? obj(a.config) : null;
     if (
       !a ||
@@ -512,11 +513,13 @@ export class SupabaseServerStore implements ServerStore {
       !Array.isArray(a.roster) ||
       !a.roster.every((u) => typeof u === 'string' && UUID.test(u)) ||
       typeof a.closed !== 'boolean' ||
-      !(a.mine === null || oneOf(a.mine, ROOM_STATUSES))
+      !(a.mine === null || oneOf(a.mine, ROOM_STATUSES)) ||
+      !(a.claim === null || a.claim === 'ok' || a.claim === 'pending' || a.claim === 'too_fast') ||
+      now === null
     ) {
       throw unexpected('room_round', raw);
     }
-    return { roomId: a.room_id, round: a.round as number, config: config as unknown as RoundConfig, seed, goAt, deadline, roster: [...(a.roster as string[])], closed: a.closed, mine: a.mine as RoomStatus | null };
+    return { roomId: a.room_id, round: a.round as number, config: config as unknown as RoundConfig, seed, goAt, deadline, roster: [...(a.roster as string[])], closed: a.closed, mine: a.mine as RoomStatus | null, claim: a.claim as RoomRoundRow['claim'], now };
   }
 
   async roomSubmit(userId: string, roomId: string, round: number, result: RoomResultRow): Promise<{ fresh: boolean; result: RoomResultRow } | { error: 'no_round' }> {
@@ -549,7 +552,7 @@ export class SupabaseServerStore implements ServerStore {
 
 const JOIN_ERRORS = ['not_found', 'full', 'kicked', 'locked', 'too_fast'] as const;
 const SETTINGS_ANSWERS = ['ok', 'not_found', 'not_host', 'busy', 'banned'] as const;
-const START_ERRORS = ['not_found', 'not_host', 'busy', 'not_ready', 'need_2', 'over', 'banned'] as const;
+const START_ERRORS = ['not_found', 'not_host', 'busy', 'not_ready', 'need_2', 'over', 'banned', 'too_fast'] as const;
 const ROOM_STATUSES = ['ok', 'void', 'dnf'] as const;
 
 const obj = (v: unknown): Record<string, unknown> | null => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);

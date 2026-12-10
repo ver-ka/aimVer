@@ -187,9 +187,13 @@ export interface ServerStore {
     code: string,
     seed: number,
     force: boolean,
-  ): Promise<{ round: number; goAt: number } | { error: 'not_found' | 'not_host' | 'busy' | 'not_ready' | 'need_2' | 'over' | 'banned' }>;
-  /** The latest round of `code`'s open room for a current member of it (room_round; an overdue round closed first), or null. */
-  roomRound(userId: string, code: string): Promise<RoomRoundRow | null>;
+  ): Promise<{ round: number; goAt: number } | { error: 'not_found' | 'not_host' | 'busy' | 'not_ready' | 'need_2' | 'over' | 'banned' | 'too_fast' }>;
+  /**
+   * The latest round of `code`'s open room for a current member of it (room_round; an overdue round
+   * closed first), or null. `claim`: the round the caller will replay, which asks a replay claim on their
+   * slot (the row's `claim`); null asks none.
+   */
+  roomRound(userId: string, code: string, claim: number | null): Promise<RoomRoundRow | null>;
   /**
    * Stores the player's result of round `round` of room `roomId` once (room_submit): `fresh` false gives
    * the result already stored; 'no_round' for no such round or a player not on its roster.
@@ -215,9 +219,23 @@ export interface DailyRow {
 
 /**
  * The latest round of a room for one of its current members (room_round): times are epoch ms; `mine`
- * is that member's stored result status for the round, or null.
+ * is that member's stored result status for the round, or null; `claim` the replay claim asked for
+ * ('ok' taken, 'pending' held by another call, 'too_fast' past the replay limits, null none asked or the
+ * slot cannot be replayed); `now` the database's clock.
  */
-export interface RoomRoundRow { roomId: string; round: number; config: RoundConfig; seed: number; goAt: number; deadline: number; roster: string[]; closed: boolean; mine: RoomStatus | null }
+export interface RoomRoundRow {
+  roomId: string;
+  round: number;
+  config: RoundConfig;
+  seed: number;
+  goAt: number;
+  deadline: number;
+  roster: string[];
+  closed: boolean;
+  mine: RoomStatus | null;
+  claim: 'ok' | 'pending' | 'too_fast' | null;
+  now: number;
+}
 
 /** A roster player's result of a round, as room_submit takes and stores it. */
 export interface RoomResultRow { status: RoomStatus; reason: string | null; score: number; hits: number; shots: number; accuracy: number }

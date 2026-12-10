@@ -10,6 +10,17 @@ export const ROOMS_MADE_HOUR_MAX = 10;
 export const ROOM_JOINS_HOUR_MAX = 60;
 /** Room peeks one player may make per hour (stops code enumeration). */
 export const ROOM_PEEKS_HOUR_MAX = 120;
+/** Rounds one host may start per hour (room_start; past it `too_fast`). */
+export const ROOM_STARTS_HOUR_MAX = 120;
+/** Replays one player may cause for one round slot (room_round's claim; past it `too_fast`). */
+export const ROOM_REPLAYS_SLOT_MAX = 6;
+/** Replays one player may cause per hour in all (room_round's claim; past it `too_fast`). */
+export const ROOM_REPLAYS_HOUR_MAX = 300;
+/** A replay claim holds its slot this long (a call within it answers 503 `pending`), then lapses by itself. */
+export const ROOM_REPLAY_CLAIM_MS = 10000;
+/** Member writes one member may make per ROOM_ACTS_WINDOW_MS (past it `busy`). */
+export const ROOM_ACTS_MAX = 60;
+export const ROOM_ACTS_WINDOW_MS = 60000;
 /** From start to go. */
 export const ROUND_LEAD_MS = 5000;
 /** After a round's length, the time left to submit before its deadline. */
