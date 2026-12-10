@@ -60,7 +60,10 @@ export function Lobby(p: LobbyProps): ReactElement {
   const act = async (a: RoomAction) => {
     const r = await p.act(a);
     // not_found: the hook shows the room gone; not_member: it reads, and shows left or kicked
-    setNote(r.ok || r.error === 'not_found' || r.error === 'not_member' ? null : 'busy');
+    const handled = r.ok || r.error === 'not_found' || r.error === 'not_member';
+    setNote(handled ? null : 'busy');
+    // any other refusal (not_host: the host moved and its nudge was missed; busy): read once, so the page drops controls it no longer has
+    if (!handled) p.refresh();
     return r;
   };
 
@@ -85,8 +88,10 @@ export function Lobby(p: LobbyProps): ReactElement {
   };
 
   const leave = async () => {
-    await p.act({ kind: 'leave' });
-    router.push('/rooms');
+    const r = await p.act({ kind: 'leave' });
+    // gone already (not_member) counts as left; any other refusal stays, still a member
+    if (r.ok || r.error === 'not_member') router.push('/rooms');
+    else setNote('busy');
   };
 
   return (
@@ -100,10 +105,10 @@ export function Lobby(p: LobbyProps): ReactElement {
           {host ? (
             <>
               <div className="seg" role="group" aria-label="visibility">
-                <button type="button" aria-pressed={state.public} onClick={() => void act({ kind: 'public', on: true })}>
+                <button type="button" aria-pressed={state.public} onClick={() => !state.public && void act({ kind: 'public', on: true })}>
                   public
                 </button>
-                <button type="button" aria-pressed={!state.public} onClick={() => void act({ kind: 'public', on: false })}>
+                <button type="button" aria-pressed={!state.public} onClick={() => state.public && void act({ kind: 'public', on: false })}>
                   private
                 </button>
               </div>

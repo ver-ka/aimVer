@@ -35,6 +35,8 @@ export function SettingsPicker({ state, refresh }: { state: RoomState; refresh()
       refresh();
       return true;
     }
+    // a refusal (not_host: the host moved unseen; not_found: the room is gone): read once, so the page catches up
+    refresh();
     const error = r === null ? 'failed' : r.error;
     if (viaCode) setCodeNote(error === 'one_drill' ? 'one drill only' : 'bad');
     else setNote('busy');

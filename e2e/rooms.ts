@@ -182,3 +182,45 @@ export async function readyRoomPeek(page: Page): Promise<void> {
   await page.goto('/room/K7QX');
   await expect(page.getByTestId('room-outside').getByRole('button', { name: 'join', exact: true })).toBeVisible();
 }
+
+/**
+ * From the page's next load on, every call of the fake backend's room methods (roomState, roomPeek,
+ * roomJoin, roomBus, …) is counted in `window.__roomCalls`, from the backend's construction on: the
+ * fake publishes its control on `window` as it is made, before any call.
+ */
+export async function countRoomCalls(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __roomCalls: string[]; __aimverFakeHeld?: unknown };
+    w.__roomCalls = [];
+    Object.defineProperty(window, '__aimverFake', {
+      configurable: true,
+      get: () => w.__aimverFakeHeld,
+      set: (v: { backend: Record<string, unknown> }) => {
+        const b = v.backend;
+        let proto: object | null = Object.getPrototypeOf(b);
+        const names = new Set<string>();
+        for (; proto !== null && proto !== Object.prototype; proto = Object.getPrototypeOf(proto)) for (const n of Object.getOwnPropertyNames(proto)) if (n.startsWith('room')) names.add(n);
+        for (const n of names) {
+          const orig = b[n] as (...a: unknown[]) => unknown;
+          b[n] = (...a: unknown[]) => {
+            w.__roomCalls.push(n);
+            return orig.apply(b, a);
+          };
+        }
+        w.__aimverFakeHeld = v;
+      },
+    });
+  });
+}
+
+/** The room methods called on this page's fake so far (countRoomCalls). */
+export const roomCalls = (page: Page): Promise<string[]> => page.evaluate(() => (window as unknown as { __roomCalls: string[] }).__roomCalls);
+
+/** For `ms`, every 100 ms: `check` holds (nothing shows up late). */
+export async function holds(page: Page, check: () => Promise<void>, ms = 1000): Promise<void> {
+  for (let t = 0; t < ms; t += 100) {
+    await check();
+    await page.waitForTimeout(100);
+  }
+  await check();
+}

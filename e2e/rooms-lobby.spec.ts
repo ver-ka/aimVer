@@ -3,7 +3,7 @@ import { ROOMS_OPEN_MAX } from '../src/rooms/constants';
 import { defaultStep, encodePreset } from '../src/preset';
 import { fakeState, useFake } from './account';
 import { noSentences } from './helpers';
-import { ALICE, BOB, CAROL, advance, joinDirect, joinRoom, makeRoom, memberRow, player, playerPage, roomsState, seededRoom, twoPlayers } from './rooms';
+import { ALICE, BOB, CAROL, advance, countRoomCalls, holds, roomCalls, joinDirect, joinRoom, makeRoom, memberRow, player, playerPage, roomsState, seededRoom, twoPlayers } from './rooms';
 
 // The rooms list, the room page from outside and the lobby, over the fake: each page is a player, and
 // the pages of one context share the fake's state and room bus.
@@ -190,25 +190,47 @@ test('public: listed on /rooms; private: not listed', async ({ context }) => {
   await expect(b.getByTestId('room-row')).toHaveCount(0);
 });
 
+/** The visitor's page shows `sign in to join` and, held for a second (a late read or peek would show by then), no room facts, no room call and no new limit row. */
+async function noFacts(page: Page, code: string, limitsBefore: number): Promise<void> {
+  await expect(page.getByRole('link', { name: 'sign in to join', exact: true })).toHaveAttribute('href', '/account');
+  await holds(page, async () => {
+    expect(await page.getByTestId('room-settings').count()).toBe(0);
+    const text = await page.locator('main').innerText();
+    expect(text).not.toContain('gridshot');
+    expect(text).not.toContain(code);
+    expect(await page.getByRole('button', { name: 'join', exact: true }).count()).toBe(0);
+    expect(await roomCalls(page)).toEqual([]);
+    expect((await fakeState(page)).roomLimits?.length ?? 0).toBe(limitsBefore);
+  });
+}
+
 test('signed out: the link shows `sign in to join` and no room facts', async ({ context }) => {
   const { a } = await twoPlayers(context);
   const code = await makeRoom(a);
   const out = await context.newPage();
   await useFake(out);
+  await countRoomCalls(out);
   const before = (await fakeState(a)).roomLimits?.length ?? 0;
   await out.goto(`/room/${code}`);
-  const link = out.getByRole('link', { name: 'sign in to join', exact: true });
-  await expect(link).toHaveAttribute('href', '/account');
-  await expect(out.getByTestId('room-settings')).toHaveCount(0);
-  await expect(out.locator('main')).not.toContainText('gridshot');
-  await expect(out.locator('main')).not.toContainText(code);
-  // the page made no room read (a peek would add a limit row)
-  expect((await fakeState(out)).roomLimits?.length ?? 0).toBe(before);
+  await noFacts(out, code, before);
   // the list: still shown signed out, with sign in in place of make a room
   await out.goto('/rooms');
   await expect(out.getByRole('link', { name: 'sign in to join', exact: true })).toHaveAttribute('href', '/account');
   await expect(out.getByRole('button', { name: 'make a room', exact: true })).toHaveCount(0);
   await expect(out.getByText('no public rooms', { exact: true })).toBeVisible();
+});
+
+test('signed in without a handle: the link shows `sign in to join`, no room facts and no room call', async ({ context }) => {
+  const s = roomsState(2);
+  const nameless = player(5).id;
+  s.users.push({ id: nameless, avatarUrl: null });
+  const { a } = await twoPlayers(context, s);
+  const code = await makeRoom(a);
+  const p = await playerPage(context, nameless);
+  await countRoomCalls(p);
+  const before = (await fakeState(a)).roomLimits?.length ?? 0;
+  await p.goto(`/room/${code}`);
+  await noFacts(p, code, before);
 });
 
 test('a bad code shows `room not found`; `/room/k7qx` reaches `K7QX`', async ({ context }) => {
@@ -323,4 +345,41 @@ test('the copy guard on /rooms, the lobby and the peek', async ({ context }) => 
   await noSentences(b, b.locator('main'), [code]);
   await joinRoom(b, code);
   await noSentences(b, b.locator('main'), [code]);
+});
+
+/** Changes the open room `code` in the fake's state with no nudge (a missed notice): its host, or closes it. */
+async function unseenChange(p: Page, code: string, change: { host?: string; close?: boolean }): Promise<void> {
+  await p.evaluate(
+    ([c, host, close]) =>
+      navigator.locks.request('aimver-fake-state', () => {
+        type Room = { code: string; closedAt: number | null; host: string | null };
+        const f = (window as unknown as { __aimverFake: { get(): { rooms?: Room[]; skewMs: number }; set(p: { rooms: Room[] }): void } }).__aimverFake;
+        const s = f.get();
+        const room = s.rooms!.find((r) => r.code === c && r.closedAt === null)!;
+        if (host !== null) room.host = host;
+        if (close) room.closedAt = Date.now() + s.skewMs;
+        f.set({ rooms: s.rooms! });
+      }),
+    [code, change.host ?? null, change.close ?? false] as const,
+  );
+}
+
+test('a refused host call reads again: a former host loses the host controls; a closed room shows not found', async ({ context }) => {
+  const { a, b } = await twoPlayers(context);
+  const code = await makeRoom(a);
+  await joinRoom(b, code);
+  // host moves to bob with no notice to alice's page
+  await unseenChange(b, code, { host: BOB.id });
+  const lock = a.getByRole('button', { name: 'lock', exact: true });
+  await expect(lock).toBeVisible();
+  await lock.click();
+  await expect(a.getByRole('button', { name: 'lock', exact: true })).toHaveCount(0);
+  await expect(a.getByRole('group', { name: 'drill' })).toHaveCount(0);
+  await expect(memberRow(a, BOB.handle).getByLabel('host', { exact: true })).toBeVisible();
+  // bob's picker on a room closed with no notice: the settings call's refusal reads, and the room is gone
+  await b.reload();
+  await expect(b.getByRole('group', { name: 'drill' })).toBeVisible();
+  await unseenChange(b, code, { close: true });
+  await b.getByRole('group', { name: 'drill' }).getByRole('button', { name: 'flicks', exact: true }).click();
+  await expect(b.getByText('room not found', { exact: true })).toBeVisible();
 });
