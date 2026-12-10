@@ -123,13 +123,28 @@ export async function joinRoom(p: Page, code: string): Promise<void> {
 /** A member's row in the lobby, by handle. */
 export const memberRow = (p: Page, handle: string) => p.getByTestId('member').filter({ has: p.getByText(handle, { exact: true }) });
 
-/** The host kicks `handle`: the first click arms the row, the second (past the 400 ms guard) kicks. */
+/**
+ * The host kicks `handle`: the first click arms the row, the second (past the 400 ms guard) kicks. Both
+ * clicks happen inside the page: the confirm waits on a 450 ms timer, which is due before the row's 3 s
+ * disarm timer and so always fires first, however slow the machine; no step races the wall clock.
+ */
 export async function kick(p: Page, handle: string): Promise<void> {
-  await memberRow(p, handle).getByRole('button', { name: 'kick', exact: true }).click();
-  const armed = memberRow(p, handle).getByTestId('kick-armed');
-  await expect(armed).toHaveText('kick');
-  await p.waitForTimeout(500);
-  await armed.click();
+  await p.evaluate(
+    (h) =>
+      new Promise<void>((done, fail) => {
+        const row = [...document.querySelectorAll('[data-testid=member]')].find((r) => r.querySelector('[data-player]')?.textContent === h);
+        const icon = row?.querySelector<HTMLButtonElement>('button[aria-label="kick"]');
+        if (!row || !icon) return fail(new Error(`no kick for ${h}`));
+        icon.click();
+        setTimeout(() => {
+          const armed = row.querySelector<HTMLButtonElement>('[data-testid=kick-armed]');
+          if (!armed) return fail(new Error(`not armed: ${h}`));
+          armed.click();
+          done();
+        }, 450);
+      }),
+    handle,
+  );
 }
 
 /**
@@ -200,6 +215,20 @@ export async function readyRoomLobby(page: Page): Promise<void> {
   });
   await expect(memberRow(page, BOB.handle).getByTestId('react')).toHaveText('gg');
   await page.bringToFront();
+}
+
+/** The host's lobby (alice) with bob and carol, bob ready, and bob's `kick` armed (the text button, for its 3 s). */
+export async function readyRoomKickArmed(page: Page): Promise<void> {
+  const s = roomsState(3);
+  s.rooms = [seededRoom('K7QX', [ALICE.id, BOB.id, CAROL.id])];
+  s.rooms[0].members[1].readyAt = Date.now();
+  await fakeBackend(page, s);
+  await asPlayer(page, ALICE.id);
+  await page.goto('/room/K7QX');
+  await expect(page.getByTestId('member')).toHaveCount(3);
+  await memberRow(page, BOB.handle).getByRole('button', { name: 'kick', exact: true }).click();
+  await expect(memberRow(page, BOB.handle).getByTestId('kick-armed')).toBeVisible();
+  await page.mouse.move(0, 0);
 }
 
 /** The room seen from outside by a signed-in player who has not joined (bob): its facts and `join`. */

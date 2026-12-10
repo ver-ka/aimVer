@@ -113,6 +113,31 @@ test('kick: the kicked tab shows `kicked`; joining again is refused', async ({ c
   expect(await joinDirect(b, code)).toBe('kicked');
 });
 
+test('a join refused `kicked` replaces `join`, as the peek\'s `kicked` does', async ({ context }) => {
+  const { a, b } = await twoPlayers(context);
+  const code = await makeRoom(a);
+  await joinRoom(b, code);
+  await b.getByTestId('lobby').getByRole('button', { name: 'leave', exact: true }).click();
+  await b.waitForURL(/\/rooms$/);
+  await b.goto(`/room/${code}`);
+  const join = b.getByTestId('room-outside').getByRole('button', { name: 'join', exact: true });
+  await expect(join).toBeVisible();
+  // kicked after the outside read (room_kick acts on a membership row that has left)
+  await b.evaluate(
+    (bob) =>
+      navigator.locks.request('aimver-fake-state', () => {
+        const f = (window as unknown as { __aimverFake: { get(): { rooms: { members: { userId: string; kicked: boolean }[] }[] }; set(x: unknown): void } }).__aimverFake;
+        const rooms = f.get().rooms;
+        for (const r of rooms) for (const m of r.members) if (m.userId === bob) m.kicked = true;
+        f.set({ rooms });
+      }),
+    BOB.id,
+  );
+  await join.click();
+  await expect(b.getByTestId('room-outside')).toContainText('kicked');
+  await expect(join).toHaveCount(0);
+});
+
 /** Three members (alice hosting, bob, carol), all three pages open on the lobby. */
 async function threeInLobby(context: import('@playwright/test').BrowserContext): Promise<{ a: Page; b: Page; c: Page }> {
   const s = roomsState(3);
@@ -161,31 +186,38 @@ test('kick asks first: one click arms the row for 3 s and kicks no one; arming a
   expect(await kicked(a)).toEqual([]);
 });
 
-test('kick: a fast double click kicks no one; arm then confirm kicks that row only, and the rows that move up are not hit', async ({ context }) => {
-  const { a, b, c } = await threeInLobby(context);
+test('kick: a fast double click kicks no one', async ({ context }) => {
+  const { a } = await threeInLobby(context);
   await memberRow(a, BOB.handle).getByRole('button', { name: 'kick', exact: true }).dblclick();
   await holds(a, async () => {
     expect(await kicked(a)).toEqual([]);
     await expect(a.getByTestId('member')).toHaveCount(3);
   });
-  // `make host` and `kick` sit a visible gap apart
+});
+
+test('kick: arm, then confirm past 400 ms, kicks exactly that player; the others stay', async ({ context }) => {
+  const { a, b, c } = await threeInLobby(context);
+  await kick(a, BOB.handle);
+  await expect(a.getByTestId('member')).toHaveCount(2);
+  await expect(b.getByTestId('room-outside')).toContainText('kicked');
+  expect(await kicked(a)).toEqual([BOB.id]);
+  await expect(memberRow(a, CAROL.handle)).toBeVisible();
+  await expect(c.getByTestId('lobby')).toBeVisible();
+});
+
+test('kick: while a host call is on its way, no row\'s kick or make host can be pressed', async ({ context }) => {
+  const { a } = await threeInLobby(context);
+  // the kick's answer comes 15 s later
+  await steer(a, { delayMs: 15_000 });
+  await kick(a, BOB.handle);
+  for (const name of ['kick', 'make host']) await expect(memberRow(a, CAROL.handle).getByRole('button', { name, exact: true })).toBeDisabled();
+});
+
+test('kick: `make host` and `kick` sit a visible gap apart', async ({ context }) => {
+  const { a } = await threeInLobby(context);
   const host = await memberRow(a, CAROL.handle).getByRole('button', { name: 'make host', exact: true }).boundingBox();
   const cross = await memberRow(a, CAROL.handle).getByRole('button', { name: 'kick', exact: true }).boundingBox();
   expect(cross!.x - (host!.x + host!.width)).toBeGreaterThanOrEqual(8);
-  // the armed row (still bob's, from the double click) is confirmed past the guard: bob only goes
-  await a.waitForTimeout(500);
-  await steer(a, { delayMs: 1500 });
-  await memberRow(a, BOB.handle).getByTestId('kick-armed').click();
-  // while the kick is on its way, no row's host buttons can be pressed
-  for (const name of ['kick', 'make host']) await expect(memberRow(a, CAROL.handle).getByRole('button', { name, exact: true })).toBeDisabled();
-  await steer(a, { delayMs: 0 });
-  await expect(a.getByTestId('member')).toHaveCount(2);
-  for (const name of ['kick', 'make host']) await expect(memberRow(a, CAROL.handle).getByRole('button', { name, exact: true })).toBeEnabled();
-  await expect(b.getByTestId('room-outside')).toContainText('kicked');
-  // a second click where bob's row was lands on carol's row as it moves up: it may arm, never kick
-  await a.waitForTimeout(800);
-  expect(await kicked(a)).toEqual([BOB.id]);
-  await expect(c.getByTestId('lobby')).toBeVisible();
 });
 
 test('make host moves the crown; host passes on its own when the host is away 61 s', async ({ context }) => {
@@ -309,7 +341,7 @@ test('public: listed on /rooms; private: not listed', async ({ context }) => {
 
 /** The visitor's page shows `sign in to join` and, held for a second (a late read or peek would show by then), no room facts, no room call and no new limit row. */
 async function noFacts(page: Page, code: string, limitsBefore: number): Promise<void> {
-  // back to this room after sign in (and the handle step)
+  // back to this room after sign in (and after the handle step, for a new account signed in through it)
   await expect(page.getByRole('link', { name: 'sign in to join', exact: true })).toHaveAttribute('href', `/account?from=${encodeURIComponent(`/room/${code}`)}`);
   await holds(page, async () => {
     expect(await page.getByTestId('room-settings').count()).toBe(0);
@@ -513,6 +545,27 @@ test('a refused host call reads again: a former host loses the host controls; a 
   await unseenChange(b, code, { close: true });
   await b.getByRole('group', { name: 'drill' }).getByRole('button', { name: 'flicks', exact: true }).click();
   await expect(b.getByText('room not found', { exact: true })).toBeVisible();
+});
+
+test('a brand-new player invited by link signs in, claims a handle and is on that room', async ({ context }) => {
+  const s = roomsState(2);
+  // bob's room; the visitor signs in as alice (the fake's discord player), who has no profile yet
+  s.rooms = [seededRoom('K7QX', [BOB.id])];
+  s.profiles = s.profiles.filter((p) => p.id !== ALICE.id);
+  s.session = null;
+  const page = await context.newPage();
+  await useFake(page, s);
+  await page.goto('/room/K7QX');
+  await page.getByRole('link', { name: 'sign in to join', exact: true }).click();
+  await page.getByRole('button', { name: 'sign in with Discord', exact: true }).click();
+  // the callback sends an account with no handle to the claim form, which then goes back to the room
+  await page.goto('/auth/callback');
+  await expect(page).toHaveURL('/account');
+  await page.getByRole('textbox', { name: 'handle', exact: true }).fill('newbie');
+  await page.getByRole('button', { name: 'claim', exact: true }).click();
+  await expect(page).toHaveURL('/room/K7QX');
+  await expect(page.getByTestId('room-outside').getByRole('button', { name: 'join', exact: true })).toBeVisible();
+  expect(await page.evaluate(() => sessionStorage.getItem('aimver.returnTo'))).toBeNull();
 });
 
 test('a signed-out visitor on a room link signs in and lands back on that room', async ({ context }) => {

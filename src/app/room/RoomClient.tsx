@@ -25,11 +25,14 @@ import { useRoom, type RoomHook } from './useRoom';
 // gets what it needs as props.
 //
 // - Signed out (or with no handle): `sign in to join` only, no facts; the hook reads nothing then. The
-//   link carries the room (`from`), so sign in (and the handle step) comes back here.
+//   link carries the room (`from`): a signed-out player comes back here after sign in, and after the
+//   handle step too when the account is new. A signed-in player with no handle yet is shown the handle
+//   form, which stays on the account page after the claim.
 // - Another tab of this player has the room: `open in another tab` and `use here` only.
 // - No room, or a banned player (as their profile is not found): the not-found block.
 // - Outside (signed in, not joined; read once, as each read is a peek): the facts and `join`, a refused
-//   join's `full`, `locked` or `busy` beside it until the next answer; or `kicked` alone.
+//   join's `full`, `locked` or `busy` beside it until the next answer; or `kicked` alone (from the read
+//   or a join refused `kicked`).
 // - In: the lobby; a round (the arena, or the live standings to watch); between rounds and over, the results.
 
 export default function RoomClient({ code }: { code: string }): ReactElement {
@@ -224,11 +227,13 @@ function LeaveButton({ act }: { act: RoomHook['act'] }): ReactElement {
   );
 }
 
-const REFUSED: Partial<Record<RoomJoinError | 'offline' | 'failed', string>> = { full: 'full', locked: 'locked', kicked: 'kicked' };
+const REFUSED: Partial<Record<RoomJoinError | 'offline' | 'failed', string>> = { full: 'full', locked: 'locked' };
 
 function Outside({ peek, kicked, refused, joining, onJoin }: { peek: RoomPeek; kicked: boolean; refused: RoomJoinError | 'offline' | 'failed' | null; joining: boolean; onJoin(): void }): ReactElement {
-  // a refused join (full, locked, busy for offline or failed) is a note beside `join`, never instead of it; a kick is final
+  // a refused join (full, locked, busy for offline or failed) is a note beside `join`, never instead of it;
+  // a kick, from the read or a join refused `kicked`, is final and replaces `join`
   const why = refused === null ? null : (REFUSED[refused] ?? 'busy');
+  const out = kicked || refused === 'kicked';
   return (
     <main className="page rm rm-out" data-testid="room-outside">
       <div className="rm-peek">
@@ -244,7 +249,7 @@ function Outside({ peek, kicked, refused, joining, onJoin }: { peek: RoomPeek; k
           </span>
           <span>{roomPhaseText(peek.phase)}</span>
         </div>
-        {kicked ? (
+        {out ? (
           <span className="rm-refused" role="status">
             kicked
           </span>
@@ -265,7 +270,7 @@ function Outside({ peek, kicked, refused, joining, onJoin }: { peek: RoomPeek; k
   );
 }
 
-/** The room's sign-in link: back to this room after sign in (and the handle step), as the navbar's `from`. */
+/** The room's sign-in link, as the navbar's `from`: back to this room after sign in, and after the handle step for a new account signed in through it. */
 export const roomSignInHref = (code: string): string => `/account?from=${encodeURIComponent(`/room/${code}`)}`;
 
 function SignIn({ code }: { code: string }): ReactElement {

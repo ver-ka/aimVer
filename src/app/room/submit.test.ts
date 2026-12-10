@@ -74,6 +74,21 @@ describe('submitRoomRun', () => {
     expect(u.sent).toHaveLength(4);
   });
 
+  it('pending does not use up the sends: 12 pendings then ok stores the run; pending until the deadline is dnf', async () => {
+    const r = rig([...Array.from({ length: 12 }, () => no('pending')), ok('ok')]);
+    expect(await submitRoomRun(run(), r.deps)).toBe('ok');
+    expect(r.sent).toHaveLength(13);
+    expect(r.slept).toEqual(Array.from({ length: 12 }, () => 1000));
+    // a claim left by a crashed call (10 s) then a failure still leaves room for the real sends
+    const c = rig([no('failed'), ...Array.from({ length: 9 }, () => no('pending')), no('failed'), ok('ok')]);
+    expect(await submitRoomRun(run(), c.deps)).toBe('ok');
+    // bounded by the deadline only: pending every second until 20 s has passed
+    const d = rig(Array.from({ length: 100 }, () => no('pending')), 20_000);
+    expect(await submitRoomRun(run(), d.deps)).toBe('dnf');
+    expect(d.sent).toHaveLength(20);
+    expect(d.refreshed()).toBe(1);
+  });
+
   it('pending is asked again after 1 s; too_fast is final', async () => {
     const r = rig([no('pending'), no('pending'), ok('ok')]);
     expect(await submitRoomRun(run(), r.deps)).toBe('ok');

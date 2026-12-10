@@ -1,7 +1,8 @@
 // A room run's (or forfeit's) way to the submit route: sent at once, then after 1 s and 3 s, then every
 // 5 s while the round's deadline allows, on `failed` and `offline`; `pending` (another call of this run
-// is being judged) is asked again after 1 s. Never more than SUBMIT_SENDS_MAX sends for one run (the
-// server's ROOM_REPLAYS_SLOT_MAX). `done` (the stored status), `too_fast` and every other refusal are final.
+// is being judged) is asked again after 1 s. Never more than SUBMIT_SENDS_MAX sends that were not
+// answered `pending` for one run (the server's ROOM_REPLAYS_SLOT_MAX); a `pending` takes no claim, so it
+// is bounded by the deadline only (a claim lasts 10 s, the grace 20 s). `done` (the stored status), `too_fast` and every other refusal are final.
 
 import type { Res, RoomRun, RoomSubmitError } from '../../account/backend';
 import { MAX_SUBMIT_BYTES } from '../../account/wire';
@@ -34,12 +35,14 @@ export interface SubmitDeps {
 export async function submitRoomRun(run: RoomRun, d: SubmitDeps): Promise<RoomStatus> {
   const body: RoomRun = run !== 'forfeit' && run.logGz.length > MAX_SUBMIT_BYTES ? 'forfeit' : run;
   let fails = 0;
-  for (let sent = 1; ; sent++) {
+  // `pending` takes no replay on the server, so it does not count toward SUBMIT_SENDS_MAX: only the deadline bounds it
+  let sent = 0;
+  for (;;) {
     const r = await d.send(body);
     if (r !== null && r.ok) return r.data.status;
     const error = r === null ? 'failed' : r.error;
     if (error !== 'failed' && error !== 'offline' && error !== 'pending') break;
-    if (sent >= SUBMIT_SENDS_MAX) break;
+    if (error !== 'pending' && ++sent >= SUBMIT_SENDS_MAX) break;
     const wait = error === 'pending' ? SUBMIT_PENDING_MS : (SUBMIT_RETRY_MS[fails] ?? SUBMIT_RETRY_EVERY_MS);
     if (error !== 'pending') fails++;
     await d.sleep(wait);
