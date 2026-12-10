@@ -389,10 +389,14 @@ export async function startRound(a: Page, b: Page, wait = 5000): Promise<void> {
   for (const p of [a, b]) await expect(p.getByTestId('room-arena').or(p.getByTestId('room-watch'))).toBeAttached({ timeout: 15_000 + wait });
 }
 
-/** `next round` on the host's results; waits for the stage. */
+/**
+ * `next round` on the host's results; waits for the stage, as long as startRound does: the round reaches
+ * the page within about a second, but the arena's three.js setup then holds the page's thread for about
+ * 4 s under headless Chromium's software WebGL, and no check can run until it lets go.
+ */
 export async function nextRound(a: Page): Promise<void> {
   await a.getByRole('button', { name: 'next round', exact: true }).click();
-  await expect(a.getByTestId('room-arena')).toBeAttached();
+  await expect(a.getByTestId('room-arena')).toBeAttached({ timeout: 15_000 });
 }
 
 /** A click on `click to lock in`: the session opens on the round's go instant. */
