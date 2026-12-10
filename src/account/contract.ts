@@ -11,9 +11,8 @@ import { PAGE_SIZE, isBoard, type Board } from './boards';
 import { gunzipCapped, gzip } from './gzip';
 import { FIRST_SEASON, PERIODS, periodStart, utcDay } from './periods';
 import { BADGES, BETA_BEFORE, isBadgeId } from './badges';
-import { ORIGINAL_BYTES_MAX } from './bannerUpload';
 import { HOLD_OVER_TOP } from './plausibility';
-import { humanRun, humanRunUnder, jpegOf, pngOf, runCfg, summaryFor, underTop, webpOf, webpXOf } from './testing';
+import { humanRun, humanRunUnder, jpegOf, runCfg, summaryFor, underTop, webpOf } from './testing';
 import { MAX_LOG_BYTES, decodeLog, encodeLog } from './wire';
 import { dailyConfig, dailyFor, epochOf, utcDate, type DailyToday } from '../daily/def';
 import type { RoomSettingsInput } from '../rooms/settings';
@@ -21,7 +20,7 @@ import type { RoomState } from '../rooms/state';
 
 /**
  * Each call of `rig()` gives two fresh players with no data (no profile, runs, docs, submissions or
- * banner), signed out. Outside a browser there is no createImageBitmap, so a banner upload is held
+ * avatar), signed out. Outside a browser there is no createImageBitmap, so an avatar upload is held
  * to its header's rule alone before the server's check.
  */
 export interface ContractRig {
@@ -166,27 +165,6 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>, s
       expect(data(await b.ownProfile())?.country).toBeNull();
     });
 
-    check('stores a banner choice: any of the list or custom, nothing else', async () => {
-      const r = await rig();
-      const b = r.backend;
-      await r.signInAs(1);
-      const h = freshHandle();
-      expect(data(await b.claimHandle(h)).bannerChoice).toBeNull();
-      // Stored as chosen, allowed or not: the public read decides what shows.
-      for (const banner of ['dusk', 'podium', 'first-clusters', 'custom', null] as const) {
-        expect(data(await b.updateProfile({ bannerChoice: banner })).bannerChoice).toBe(banner);
-        expect(data(await b.ownProfile())?.bannerChoice).toBe(banner);
-      }
-      data(await b.updateProfile({ bannerChoice: 'dusk' }));
-      expect(await b.updateProfile({ bannerChoice: 'nope' as never })).toEqual({ ok: false, error: 'invalid' });
-      expect(await b.updateProfile({ bannerChoice: 7 as never })).toEqual({ ok: false, error: 'invalid' });
-      expect(data(await b.ownProfile())?.bannerChoice).toBe('dusk');
-      // A built-in shows; an unlockable the player has not earned does not.
-      expect(data(await b.profile(h))?.profile.banner).toBe('dusk');
-      data(await b.updateProfile({ bannerChoice: 'podium' }));
-      expect(data(await b.profile(h))?.profile.banner).toBeNull();
-    });
-
     check('stores a badge pick: any of the list or null, nothing else', async () => {
       const r = await rig();
       const b = r.backend;
@@ -257,72 +235,6 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>, s
         expect(data(await b.boardRank(GRID15, null, me))!.row.badge).toBe(pick);
       }
     }, 60_000);
-
-    check('a custom banner: upload, replace with another type, remove; it shows only while the server has it', async () => {
-      const r = await rig();
-      const b = r.backend;
-      await r.signInAs(1);
-      const h = freshHandle();
-      const me = data(await b.claimHandle(h)).id;
-      data(await b.updateProfile({ bannerChoice: 'custom' }));
-      // Chosen, but nothing uploaded: none shows.
-      expect(data(await b.ownProfile())).toMatchObject({ bannerChoice: 'custom', bannerUpload: null, bannerHidden: false });
-      expect(data(await b.profile(h))?.profile).toMatchObject({ banner: null, bannerFile: null });
-
-      const first = data(await b.uploadBanner(new Blob([new Uint8Array(pngOf(1500, 500))], { type: 'image/webp' })));
-      const own = data(await b.ownProfile())!;
-      expect(own.bannerUpload?.ext).toBe('png');
-      expect(b.bannerUrl(me, own.bannerUpload!)).toBe(first.url);
-      const shown = data(await b.profile(h))!.profile;
-      expect(shown).toMatchObject({ banner: 'custom', bannerFile: own.bannerUpload });
-      // Signed out, anyone reads the same.
-      await r.signOut();
-      expect(data(await b.profile(h))?.profile.bannerFile).toEqual(own.bannerUpload);
-      await r.signInAs(1);
-
-      // One upload every 30 s (a removal waits too, so it cannot race the upload).
-      expect(await b.uploadBanner(new Blob([new Uint8Array(webpOf(1500, 500))]))).toEqual({ ok: false, error: 'too_fast' });
-      expect(await b.removeBanner()).toEqual({ ok: false, error: 'too_fast' });
-      // Replaced by a file of another type: the newer one is the player's one file, its time later.
-      await r.elapse(31_000);
-      const second = data(await b.uploadBanner(new Blob([new Uint8Array(webpOf(1500, 500))], { type: 'image/png' })));
-      const replaced = data(await b.ownProfile())!.bannerUpload!;
-      expect(replaced.ext).toBe('webp');
-      expect(replaced.v).toBeGreaterThan(own.bannerUpload!.v);
-      expect(second.url).not.toBe(first.url);
-      expect(data(await b.profile(h))?.profile.bannerFile).toEqual(replaced);
-
-      await r.elapse(31_000);
-      expect(data(await b.removeBanner())).toBeNull();
-      expect(data(await b.ownProfile())).toMatchObject({ bannerChoice: 'custom', bannerUpload: null });
-      expect(data(await b.profile(h))?.profile).toMatchObject({ banner: null, bannerFile: null });
-      // None stored is no error.
-      await r.elapse(31_000);
-      expect(data(await b.removeBanner())).toBeNull();
-    });
-
-    check('a banner upload refuses what is no png, jpeg or webp by its bytes, past 1 MiB, or past 3000 × 1000; with no handle or signed out it fails', async () => {
-      const r = await rig();
-      const b = r.backend;
-      await r.signInAs(1);
-      const blob = (bytes: Uint8Array | string, type: string) => new Blob([typeof bytes === 'string' ? bytes : new Uint8Array(bytes)], { type });
-      // No handle yet: the server takes no banner.
-      expect(await b.uploadBanner(blob(pngOf(10, 10), 'image/png'))).toEqual({ ok: false, error: 'failed' });
-      data(await b.claimHandle(freshHandle()));
-      expect(await b.uploadBanner(blob('GIF89a\x01\x00\x01\x00\x00\x00\x00', 'image/png'))).toEqual({ ok: false, error: 'invalid' });
-      expect(await b.uploadBanner(blob('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>', 'image/png'))).toEqual({ ok: false, error: 'invalid' });
-      expect(await b.uploadBanner(blob(new Uint8Array(0), 'image/png'))).toEqual({ ok: false, error: 'invalid' });
-      expect(await b.uploadBanner(blob(pngOf(10, 10, undefined, ORIGINAL_BYTES_MAX), 'image/png'))).toEqual({ ok: false, error: 'too_large' });
-      // The player's file past 3000 × 1000 (it is re-encoded to fit 1500 × 500 before it goes up).
-      expect(await b.uploadBanner(blob(pngOf(3001, 100), 'image/png'))).toEqual({ ok: false, error: 'too_large' });
-      expect(await b.uploadBanner(blob(webpOf(1000, 1001), 'image/webp'))).toEqual({ ok: false, error: 'too_large' });
-      // An animated one the re-encoding would flatten; outside a browser it goes as it is, and the server refuses it.
-      if (typeof createImageBitmap === 'undefined') expect(await b.uploadBanner(blob(webpXOf(100, 30, true), 'image/webp'))).toEqual({ ok: false, error: 'invalid' });
-      expect(data(await b.ownProfile())?.bannerUpload).toBeNull();
-      await r.signOut();
-      expect(await b.uploadBanner(blob(pngOf(10, 10), 'image/png'))).toEqual({ ok: false, error: 'failed' });
-      expect(await b.removeBanner()).toEqual({ ok: false, error: 'failed' });
-    });
 
     check('a custom avatar: upload shows as the profile\'s own, a second within 30 s is too fast, removal clears it', async () => {
       const r = await rig();

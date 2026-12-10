@@ -1,9 +1,7 @@
 import { activeMouse, type Settings } from '../store';
 import { theme } from '../theme';
 import type { BadgeId } from './badges';
-import type { BannerId } from './banners';
 import { isStorageAvatar } from './avatarUpload';
-import type { BannerFile } from './bannerUpload';
 import type { Socials } from './socials';
 
 /** A bio's length in code points, so an emoji counts once. */
@@ -26,33 +24,21 @@ export interface PublicProfile {
   socials: Socials;
   setup: SetupCard | null;
   finder: FinderCard | null;
-  /** The banner the profile shows: the player's choice only while it is allowed (src/account/banners.ts), else null. */
-  banner: BannerId | null;
-  /** Where the custom banner the profile shows is stored (Backend.bannerUrl): set exactly when `banner` is `custom`. */
-  bannerFile: BannerFile | null;
   createdAt: string;
 }
-/**
- * The profile as its owner holds it. `bannerChoice` is the stored choice, allowed or not: never what
- * a profile shows (PublicProfile.banner), so the one cannot be passed for the other. `bannerUpload`
- * is the player's own custom banner, shown or not, and `bannerHidden` the owner's moderation flag on
- * it (profiles.banner_hidden): while set, the custom banner shows nowhere.
- */
-export interface OwnProfile extends Omit<PublicProfile, 'banner' | 'bannerFile'> {
+/** The profile as its owner holds it. */
+export interface OwnProfile extends PublicProfile {
   showSetup: boolean;
   showFinder: boolean;
   handleChangedAt: string | null;
-  bannerChoice: BannerId | null;
-  bannerUpload: BannerFile | null;
-  bannerHidden: boolean;
   /** `avatarUrl` is a storage avatar of this project (the player's upload, or the copy of their provider's picture), not a provider's link. */
   avatarCustom: boolean;
   /** The owner has hidden the player's avatar (profiles.avatar_hidden): no new upload while it is set. */
   avatarHidden: boolean;
-  /** The stored badge pick (profiles.badge), earned or not; null is auto (the rarest). Rows show it only while earned. */
+  /** The stored badge pick (profiles.badge), earned or not; null is no badge. Rows show it only while earned. */
   badgeChoice: BadgeId | null;
 }
-export type ProfilePatch = Partial<Pick<OwnProfile, 'handle' | 'bio' | 'country' | 'socials' | 'setup' | 'finder' | 'showSetup' | 'showFinder' | 'bannerChoice' | 'badgeChoice'>>;
+export type ProfilePatch = Partial<Pick<OwnProfile, 'handle' | 'bio' | 'country' | 'socials' | 'setup' | 'finder' | 'showSetup' | 'showFinder' | 'badgeChoice'>>;
 
 /**
  * The bio to store: format characters (bidi overrides, zero-width characters) removed, then each run

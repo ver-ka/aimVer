@@ -56,7 +56,6 @@ function stateOf(players: readonly string[], runs: readonly FakeRun[], createdAt
       socials: {},
       setup: null,
       finder: null,
-      bannerChoice: null,
       createdAt,
       showSetup: true,
       showFinder: true,

@@ -1,7 +1,7 @@
 // The Backend over Supabase, in the browser, with the publishable key: the player's own rows under
 // row-level security, the public reads through the functions of the migrations, the logs bucket's
-// reads under its policy, the public banners bucket's URLs, and the server's routes (/api/tickets,
-// /api/runs, /api/banner, /api/avatar, /api/account/delete) with the session's access token. Held to the same contract as the fake (contract.ts; Task 24 runs
+// reads under its policy, and the server's routes (/api/tickets,
+// /api/runs, /api/avatar, /api/account/delete) with the session's access token. Held to the same contract as the fake (contract.ts; Task 24 runs
 // it against the real project).
 
 import { StorageApiError, createClient, isAuthRetryableFetchError, type Session, type SupabaseClient } from '@supabase/supabase-js';
@@ -14,10 +14,8 @@ import type { RoomStatus } from '../../rooms/score';
 import type { RoomSettingsInput } from '../../rooms/settings';
 import type { RoomAction, RoomActError, RoomPeek } from '../../rooms/state';
 import { SupabaseRoomBus } from './roomBus';
-import { checkAvatar, encodeAvatar, isStorageAvatar, type EncodeAvatar } from '../avatarUpload';
+import { avatarResOf, checkAvatar, encodeAvatar, isStorageAvatar, type EncodeAvatar } from '../avatarUpload';
 import { isBadgeId } from '../badges';
-import { isBannerId } from '../banners';
-import { bannerFileOf, bannerPath, bannerResOf, checkBanner, encodeBanner, isBannerExt, type BannerFile, type EncodeBanner } from '../bannerUpload';
 import { PAGE_SIZE, type Board } from '../boards';
 import type { OwnProfile, ProfilePatch } from '../profile';
 import { isSeason, utcDay } from '../periods';
@@ -77,7 +75,7 @@ export function storedUser(storage: Pick<Storage, 'getItem'>): unknown {
 const PULL_MAX = 1000;
 /** Ids in one delete filter, so its URL stays short. */
 const DELETE_BATCH = 100;
-const PROFILE_COLUMNS = 'id, handle, avatar_url, bio, country, socials, setup, finder, banner, banner_hidden, banner_ext, banner_at, badge, avatar_hidden, show_setup, show_finder, handle_changed_at, created_at';
+const PROFILE_COLUMNS = 'id, handle, avatar_url, bio, country, socials, setup, finder, badge, avatar_hidden, show_setup, show_finder, handle_changed_at, created_at';
 const RUN_COLUMNS = 'id, data, verified, held, log_path, updated_at';
 const DOC_COLUMNS = 'kind, id, data, changed_at, deleted, updated_at';
 const DOC_KINDS: readonly DocKind[] = ['settings', 'finder', 'preset', 'playlist'];
@@ -117,7 +115,7 @@ function docOk(d: Doc): boolean {
 
 /** The patch as columns of public.profiles, or 'invalid' for a field of the wrong type (as the fake checks). */
 function columnsOf(patch: ProfilePatch): Row | 'invalid' {
-  const { handle, bio, country, socials, setup, finder, showSetup, showFinder, bannerChoice, badgeChoice } = patch;
+  const { handle, bio, country, socials, setup, finder, showSetup, showFinder, badgeChoice } = patch;
   const cols: Row = {};
   if (handle !== undefined) cols.handle = handle;
   if (bio !== undefined) cols.bio = bio;
@@ -128,14 +126,11 @@ function columnsOf(patch: ProfilePatch): Row | 'invalid' {
   if (finder !== undefined) cols.finder = finder;
   if (showSetup !== undefined) cols.show_setup = showSetup;
   if (showFinder !== undefined) cols.show_finder = showFinder;
-  if (bannerChoice !== undefined) cols.banner = bannerChoice;
   if (badgeChoice !== undefined) cols.badge = badgeChoice;
   if (bio !== undefined && typeof bio !== 'string') return 'invalid';
   if (country !== undefined && country !== null && typeof country !== 'string') return 'invalid';
   if (!isObjectOrNull(setup ?? null) || !isObjectOrNull(finder ?? null)) return 'invalid';
   if ((showSetup !== undefined && typeof showSetup !== 'boolean') || (showFinder !== undefined && typeof showFinder !== 'boolean')) return 'invalid';
-  // The database's check takes only the banners' ids (and refuses anything else as invalid too).
-  if (bannerChoice !== undefined && bannerChoice !== null && !isBannerId(bannerChoice)) return 'invalid';
   // Likewise the badges' ids (profiles_badge_check).
   if (badgeChoice !== undefined && badgeChoice !== null && !isBadgeId(badgeChoice)) return 'invalid';
   return cols;
@@ -149,8 +144,6 @@ export class SupabaseBackend implements Backend {
     private readonly api: Api,
     /** The user of the session the browser holds, read without the auth client (storedUser). */
     private readonly held: () => unknown = () => null,
-    /** How a file is re-encoded before it goes up: encodeBanner by default. */
-    private readonly encode: EncodeBanner = encodeBanner,
     /** How an avatar is cropped and re-encoded before it goes up: encodeAvatar by default. */
     private readonly encodeAvatarFile: EncodeAvatar = encodeAvatar,
   ) {
@@ -607,37 +600,6 @@ export class SupabaseBackend implements Backend {
   }
 
   /**
-   * Checked first (checkBanner), for a quick answer; then POST /api/banner with the bytes, which the
-   * server checks again and alone writes (src/server/banner.ts). See bannerResOf.
-   */
-  async uploadBanner(file: Blob): Promise<Res<{ url: string }, 'invalid' | 'too_large' | 'too_fast'>> {
-    let checked: Awaited<ReturnType<typeof checkBanner>>;
-    try {
-      checked = await checkBanner(file, this.encode);
-    } catch {
-      return FAILED;
-    }
-    if (typeof checked === 'string') return { ok: false, error: checked };
-    const { bytes, type } = checked;
-    return this.own([], async (s) => {
-      const res = await this.route(s, '/api/banner', { method: 'POST', headers: { 'content-type': type }, body: new Uint8Array(bytes) });
-      const answer = bannerResOf(res.status, await res.json().catch(() => null), bannerFileOf);
-      if (!answer.ok) return answer;
-      const url = this.bannerUrl(s.user.id, answer.data);
-      return url === null ? FAILED : ok({ url });
-    });
-  }
-
-  /** DELETE /api/banner: 429 is `too_fast`. */
-  removeBanner(): Promise<Res<null, 'too_fast'>> {
-    return this.own([], async (s) => {
-      const res = await this.route(s, '/api/banner', { method: 'DELETE' });
-      if (res.status === 429) return { ok: false, error: 'too_fast' } as const;
-      return res.status === 200 ? ok(null) : FAILED;
-    });
-  }
-
-  /**
    * Checked first (checkAvatar: the centre square re-encoded at 256 × 256), for a quick answer; then
    * POST /api/avatar with the bytes, which the server checks again and alone writes. The URL it answers
    * must be a storage avatar of this project.
@@ -653,7 +615,7 @@ export class SupabaseBackend implements Backend {
     const { bytes, type } = checked;
     return this.own([], async (s) => {
       const res = await this.route(s, '/api/avatar', { method: 'POST', headers: { 'content-type': type }, body: new Uint8Array(bytes) });
-      const answer = bannerResOf(res.status, await res.json().catch(() => null), (b) => {
+      const answer = avatarResOf(res.status, await res.json().catch(() => null), (b) => {
         const url = typeof b === 'object' && b !== null ? (b as { url?: unknown }).url : null;
         return typeof url === 'string' && isStorageAvatar(url, this.origin) ? url : null;
       });
@@ -668,13 +630,6 @@ export class SupabaseBackend implements Backend {
       if (res.status === 429) return { ok: false, error: 'too_fast' } as const;
       return res.status === 200 ? ok(null) : FAILED;
     });
-  }
-
-  /** The bucket's public URL of `<id>/banner.<ext>`, `?v=` the upload time; null for an id that is no UUID or an unknown extension. */
-  bannerUrl(userId: string, file: BannerFile): string | null {
-    if (!UUID.test(userId) || !isBannerExt(file?.ext) || !Number.isSafeInteger(file.v)) return null;
-    const { publicUrl } = this.db.storage.from('banners').getPublicUrl(bannerPath(userId, file.ext)).data;
-    return `${publicUrl}?v=${file.v}`;
   }
 
   exportAll(): Promise<Res<AccountExport>> {

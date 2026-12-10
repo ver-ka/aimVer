@@ -8,8 +8,6 @@
 import type { BestRow, BoardRow, DailyDay, DailyMe, Doc, DocKind, ProfilePage, Provider, PublicRun, RecentRow, RunRow, SeasonPodium, SeriesPoint, SessionUser } from '../backend';
 import { isStorageAvatar } from '../avatarUpload';
 import { isBadgeId, sortBadges, type EarnedBadge } from '../badges';
-import { CUSTOM_BANNER, isBannerId } from '../banners';
-import { bannerFileOf, type BannerFile } from '../bannerUpload';
 import { isBoard, type Board } from '../boards';
 import { isSeason } from '../periods';
 import { avatarOk, cleanBio, type FinderCard, type OwnProfile, type PublicProfile, type SetupCard } from '../profile';
@@ -98,9 +96,6 @@ function finderOf(v: unknown): FinderCard | null {
 function publicOf(r: Row, origin: string | null): PublicProfile | null {
   const createdAt = time(r.created_at);
   if (!uuid(r.id) || !str(r.handle) || createdAt === null) return null;
-  // A custom banner shows only with where it is stored (profile_page's banner_file); without it, none.
-  const file = bannerFileOf(r.banner_file);
-  const banner = bannerOf(r.banner) === CUSTOM_BANNER && file === null ? null : bannerOf(r.banner);
   return {
     id: r.id,
     handle: r.handle,
@@ -111,33 +106,17 @@ function publicOf(r: Row, origin: string | null): PublicProfile | null {
     socials: repairSocials(r.socials),
     setup: setupOf(r.setup),
     finder: finderOf(r.finder),
-    // profile_page's banner is the one shown (a profiles row's is the stored choice: profileOfRow). One the app does not know is none.
-    banner,
-    bannerFile: banner === CUSTOM_BANNER ? file : null,
     createdAt,
   };
 }
 
-const bannerOf = (v: unknown) => (isBannerId(v) ? v : null);
-
-/** profiles.banner_ext and banner_at as a BannerFile, `v` the time in ms; null when either does not read. */
-function stampOf(ext: unknown, at: unknown): BannerFile | null {
-  const v = typeof at === 'string' ? Date.parse(at) : NaN;
-  return Number.isFinite(v) ? bannerFileOf({ ext, v }) : null;
-}
-
-/**
- * A `profiles` row as its owner sees it (never the banned flag): its banner is the stored choice,
- * banner_hidden the moderation flag, and banner_ext with banner_at the custom banner the server last
- * wrote (none when either does not read).
- */
+/** A `profiles` row as its owner sees it (never the banned flag). */
 export function profileOfRow(row: unknown, storageOrigin: string | null = null): OwnProfile | null {
   const r = rowOf(row);
-  const pub = r && publicOf({ ...r, banner_file: null }, storageOrigin);
+  const pub = r && publicOf(r, storageOrigin);
   if (!r || !pub || typeof r.show_setup !== 'boolean' || typeof r.show_finder !== 'boolean') return null;
   const handleChangedAt = r.handle_changed_at === null ? null : time(r.handle_changed_at);
   if (r.handle_changed_at !== null && handleChangedAt === null) return null;
-  // The stored choice as it is, custom included (publicOf drops a custom one without a file).
   return {
     id: pub.id,
     handle: pub.handle,
@@ -151,11 +130,8 @@ export function profileOfRow(row: unknown, storageOrigin: string | null = null):
     showSetup: r.show_setup,
     showFinder: r.show_finder,
     handleChangedAt,
-    bannerChoice: bannerOf(r.banner),
     // The pick as stored; a database before the badges has no column: none.
     badgeChoice: isBadgeId(r.badge) ? r.badge : null,
-    bannerUpload: stampOf(r.banner_ext, r.banner_at),
-    bannerHidden: r.banner_hidden === true,
     avatarCustom: pub.avatarUrl !== null && isStorageAvatar(pub.avatarUrl, storageOrigin),
     avatarHidden: r.avatar_hidden === true,
   };
@@ -355,7 +331,7 @@ export function publicRunOf(userId: string, v: unknown, storageOrigin: string | 
   return { userId, handle: r.handle, avatarUrl: publicAvatarOf(r.avatar_url, storageOrigin), country, summary, logPath: r.log_path };
 }
 
-/** What a call may answer. errorOf never gives `too_large` or `too_fast`: only the banner route's refusals do (bannerResOf). */
+/** What a call may answer. errorOf never gives `too_large` or `too_fast`: only the avatar route's refusals do (avatarResOf). */
 export type ServiceError = 'offline' | 'failed' | 'taken' | 'invalid' | 'cooldown' | 'quota' | 'capacity' | 'too_large' | 'too_fast';
 
 /**

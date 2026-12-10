@@ -13,12 +13,6 @@
 //   [2026-01-01, now + 1 day], since a client sets the time of the runs it pushes.
 // - recent lists counted runs, plus the caller's own held runs (marked held), newest 10.
 // - log answers the bytes only when the run whose logPath it is is counted.
-// - profile shows the stored banner only while it is allowed (src/account/banners.ts shownBanner),
-//   by the player's all-time ranks on the boards: an unlockable banner whose placement is lost shows
-//   none, and a custom one only while the server's stamp (bannerStamp) is set and bannerHidden is off.
-// - A custom banner is written by the server's core (src/server/banner.ts) alone, as POST and DELETE
-//   /api/banner are, after the client's own check (checkBanner). A stored banner's URL is a data: URL
-//   of its bytes (FakeState.banners).
 // - An avatar is a storage avatar or none (20261204000015_avatars_own.sql): the claim stores none,
 //   and the public reads show a storage avatar only (publicAvatarShown). A profile from before that
 //   may still hold a provider's picture, which its owner alone reads, for the browser to copy.
@@ -39,10 +33,8 @@
 // session, in every call (the tab's own player); the stored session is left as it was.
 
 import { isBadgeId, shownBadge } from '../badges';
-import { CUSTOM_BANNER, isBannerId, shownBanner, type Placement } from '../banners';
-import { checkAvatar, encodeAvatar, isStorageAvatar, type EncodeAvatar } from '../avatarUpload';
+import { avatarResOf, checkAvatar, encodeAvatar, isStorageAvatar, type EncodeAvatar } from '../avatarUpload';
 import { setRunStatus, type RunStatus } from '../../sync/hooks';
-import { BANNER_TYPES, bannerFileOf, bannerPath, bannerResOf, checkBanner, encodeBanner, isBannerExt, type BannerFile, type EncodeBanner } from '../bannerUpload';
 import { BOARDS, PAGE_SIZE, isBoard, type Board, type RankedRun } from '../boards';
 import { handleChangeAllowedAt, handleError } from '../handle';
 import { utcDay } from '../periods';
@@ -91,7 +83,6 @@ import { fakeDeps } from './server';
 import type { ServerDeps } from '../../server/store';
 import { handleDelete } from '../../server/account';
 import { handleAvatar, handleAvatarDelete } from '../../server/avatar';
-import { handleBanner, handleBannerDelete } from '../../server/banner';
 import { handleDailyToday } from '../../server/daily';
 import { handleSubmit } from '../../server/runs';
 import { handleTickets } from '../../server/tickets';
@@ -344,7 +335,7 @@ function sessionUser(s: FakeState): SessionUser | null {
   return u ? { id: u.id, avatarUrl: u.avatarUrl, provider: providerOf(u.id) } : null;
 }
 
-/** The profile as its owner sees it: without the `banned` flag, the banner choice as stored, their upload shown or not. */
+/** The profile as its owner sees it: without the `banned` flag. */
 function ownOf(s: FakeState, p: StoredProfile): OwnProfile {
   return {
     id: p.id,
@@ -357,10 +348,7 @@ function ownOf(s: FakeState, p: StoredProfile): OwnProfile {
     socials: repairSocials(p.socials),
     setup: p.setup,
     finder: p.finder,
-    bannerChoice: p.bannerChoice ?? null,
     badgeChoice: p.badgeChoice ?? null,
-    bannerUpload: p.bannerStamp ?? null,
-    bannerHidden: p.bannerHidden === true,
     createdAt: p.createdAt,
     showSetup: p.showSetup,
     showFinder: p.showFinder,
@@ -380,7 +368,7 @@ const isObjectOrNull = (v: unknown) => v === null || (typeof v === 'object' && !
  */
 function patched(s: FakeState, p: StoredProfile, patch: ProfilePatch, now: number): StoredProfile | 'taken' | 'invalid' | 'cooldown' {
   const next = { ...p };
-  const { handle, bio, country, socials, setup, finder, showSetup, showFinder, bannerChoice, badgeChoice } = patch;
+  const { handle, bio, country, socials, setup, finder, showSetup, showFinder, badgeChoice } = patch;
   if (handle !== undefined && handle !== p.handle) {
     const e = typeof handle === 'string' ? handleError(handle) : 'invalid';
     if (e === 'taken') return 'taken';
@@ -413,10 +401,6 @@ function patched(s: FakeState, p: StoredProfile, patch: ProfilePatch, now: numbe
   if (showFinder !== undefined) {
     if (typeof showFinder !== 'boolean') return 'invalid';
     next.showFinder = showFinder;
-  }
-  if (bannerChoice !== undefined) {
-    if (bannerChoice !== null && !isBannerId(bannerChoice)) return 'invalid';
-    next.bannerChoice = bannerChoice;
   }
   // Any of the list, earned or not (profiles_badge_check); the reads show it only while earned.
   if (badgeChoice !== undefined) {
@@ -507,27 +491,8 @@ function withinQuota<T>(rows: readonly T[], bytes: (row: T) => number, max: numb
   return rows.length <= max && rows.reduce((t, r) => t + bytes(r), 0) <= bytesMax;
 }
 
-/** A player's all-time rank on each board they are on (the database's board_ranked, as bests reads it). */
-function placementsOf(s: FakeState, userId: string): Placement[] {
-  const runs = counted(s);
-  const out: Placement[] = [];
-  for (const board of BOARDS) {
-    const own = ranked(runs, board, null).find((r) => r.userId === userId);
-    if (own) out.push({ board, rank: own.rank });
-  }
-  return out;
-}
-
-/** The banner a profile shows: the stored one while allowed; a custom one while the server's stamp is set and it is not hidden. */
-function bannerShown(s: FakeState, p: StoredProfile): PublicProfile['banner'] {
-  const stored = p.bannerChoice ?? null;
-  if (stored === CUSTOM_BANNER) return p.bannerHidden !== true && p.bannerStamp ? CUSTOM_BANNER : null;
-  return shownBanner(stored, placementsOf(s, p.id));
-}
-
-/** What anyone sees of a profile: setup and finder only when the player shows them, the banner only while allowed. */
+/** What anyone sees of a profile: setup and finder only when the player shows them. */
 function publicOf(s: FakeState, p: StoredProfile): PublicProfile {
-  const banner = bannerShown(s, p);
   return {
     id: p.id,
     handle: p.handle,
@@ -537,8 +502,6 @@ function publicOf(s: FakeState, p: StoredProfile): PublicProfile {
     socials: repairSocials(p.socials),
     setup: p.showSetup ? p.setup : null,
     finder: p.showFinder ? p.finder : null,
-    banner,
-    bannerFile: banner === CUSTOM_BANNER ? (p.bannerStamp ?? null) : null,
     createdAt: p.createdAt,
   };
 }
@@ -572,16 +535,7 @@ function bytesOf(base64: string): Uint8Array {
   return Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
 }
 
-/** A stored banner's bytes as a data: URL, from the id and a known extension; null when none is stored there. */
-function bannerUrlIn(s: FakeState, userId: string, file: BannerFile): string | null {
-  if (typeof userId !== 'string' || !isBannerExt(file?.ext)) return null;
-  const b = (s.banners ?? {})[bannerPath(userId, file.ext)];
-  return b ? `data:${BANNER_TYPES[file.ext]};base64,${b.data}` : null;
-}
-
 export interface FakeOptions {
-  /** How the client re-encodes a file before it goes up: encodeBanner by default. */
-  encode?: EncodeBanner;
   /** How the client crops and re-encodes an avatar before it goes up: encodeAvatar by default. */
   encodeAvatar?: EncodeAvatar;
   /**
@@ -597,13 +551,11 @@ export class FakeBackend implements Backend {
   readonly control: FakeControl;
   private readonly store: Store;
   private readonly listeners = new Set<(u: SessionUser | null) => void>();
-  private readonly encode: EncodeBanner;
   private readonly encodeAvatarFile: EncodeAvatar;
 
   constructor(shared: Store, options: FakeOptions = {}) {
     const storage = tabbed(shared, options.tab);
     this.store = storage;
-    this.encode = options.encode ?? encodeBanner;
     this.encodeAvatarFile = options.encodeAvatar ?? encodeAvatar;
     this.control = {
       get: () => load(storage),
@@ -671,13 +623,11 @@ export class FakeBackend implements Backend {
         socials: {},
         setup: null,
         finder: null,
-        bannerChoice: null,
         createdAt: iso(now),
         showSetup: true,
         showFinder: true,
         handleChangedAt: null,
         banned: identity !== null && (s.bannedIdentities ?? []).includes(identity),
-        bannerHidden: false,
       };
       s.profiles.push(p);
       return ok(ownOf(s, p));
@@ -995,34 +945,6 @@ export class FakeBackend implements Backend {
     });
   }
 
-  /** The client's check, then the server's handleBanner, as POST /api/banner. */
-  async uploadBanner(file: Blob): Promise<Res<{ url: string }, 'invalid' | 'too_large' | 'too_fast'>> {
-    let checked: Awaited<ReturnType<typeof checkBanner>>;
-    try {
-      checked = await checkBanner(file, this.encode);
-    } catch {
-      return FAILED;
-    }
-    if (typeof checked === 'string') return fail(checked);
-    const { bytes } = checked;
-    return served(this.store, async (deps, session) => {
-      const reply = await handleBanner(deps, session, bytes);
-      const res = bannerResOf(reply.status, reply.body, bannerFileOf);
-      if (!res.ok) return res;
-      const url = bannerUrlIn(load(this.store), session!, res.data);
-      return url === null ? FAILED : ok({ url });
-    });
-  }
-
-  /** The server's handleBannerDelete, as DELETE /api/banner. */
-  removeBanner(): Promise<Res<null, 'too_fast'>> {
-    return served(this.store, async (deps, session) => {
-      const reply = await handleBannerDelete(deps, session);
-      if (reply.status === 429) return fail('too_fast');
-      return reply.status === 200 ? ok(null) : FAILED;
-    });
-  }
-
   /** The client's check, then the server's handleAvatar, as POST /api/avatar; the answer is the stored file as a data: URL. */
   async uploadAvatar(file: Blob): Promise<Res<{ url: string }, 'invalid' | 'too_large' | 'too_fast'>> {
     let checked: Awaited<ReturnType<typeof checkAvatar>>;
@@ -1035,7 +957,7 @@ export class FakeBackend implements Backend {
     const { bytes } = checked;
     return served(this.store, async (deps, session) => {
       const reply = await handleAvatar(deps, session, bytes);
-      const res = bannerResOf(reply.status, reply.body, (b) => (typeof b === 'object' && b !== null && typeof (b as { url?: unknown }).url === 'string' ? (b as { url: string }).url : null));
+      const res = avatarResOf(reply.status, reply.body, (b) => (typeof b === 'object' && b !== null && typeof (b as { url?: unknown }).url === 'string' ? (b as { url: string }).url : null));
       if (!res.ok) return res;
       const url = avatarShown(load(this.store), res.data);
       return url === null ? FAILED : ok({ url });
@@ -1049,15 +971,6 @@ export class FakeBackend implements Backend {
       if (reply.status === 429) return fail('too_fast');
       return reply.status === 200 ? ok(null) : FAILED;
     });
-  }
-
-  /** A data: URL of the stored bytes (the fake has no server to serve them): from the id and a known extension; null when none is stored. */
-  bannerUrl(userId: string, file: BannerFile): string | null {
-    try {
-      return bannerUrlIn(load(this.store), userId, file);
-    } catch {
-      return null;
-    }
   }
 
   /** The server's handleRoomCreate, as POST /api/rooms. */

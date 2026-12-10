@@ -1,5 +1,4 @@
 import type { Metadata } from 'next';
-import { CUSTOM_BANNER, type ArtBannerId } from '../../account/banners';
 import { COUNTRY_CODES } from '../../account/countries';
 import { HANDLE_RE, normaliseHandle } from '../../account/handle';
 import { formatScore } from '../../game/setup';
@@ -21,8 +20,6 @@ export interface OgModel {
   cm360: string | null;
   /** `drill` colours the cell; `label` is the board as the pages name it. */
   cells: { drill: DrillId; label: string; figure: string; rank: string }[];
-  /** A banner drawn in code, or null: a custom upload is never drawn here (no third-party image decoding on the server). */
-  banner: ArtBannerId | null;
 }
 
 /** The four best-ranked boards, lowest rank first (equal ranks in the order given); label `gridshot 30 s`, figure by formatScore, rank `#12`. */
@@ -36,7 +33,6 @@ export function ogModel(d: OgData): OgModel {
     country: d.country !== null && COUNTRY_CODES.includes(d.country) ? d.country : null,
     cm360: d.cm360 === null ? null : formatCm360(d.cm360),
     cells,
-    banner: d.banner === CUSTOM_BANNER ? null : d.banner,
   };
 }
 

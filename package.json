@@ -13,8 +13,6 @@
     "e2e:engines": "playwright test -c playwright.engines.config.ts --project=chromium --project=webkit",
     "e2e:engines:firefox": "playwright test -c playwright.engines.config.ts --project=firefox",
     "live": "LIVE=1 vitest run src/server/live.test.ts",
-    "banner:hide": "node scripts/banner.mts hide",
-    "banner:unhide": "node scripts/banner.mts unhide",
     "avatar:hide": "node scripts/avatar.mts hide",
     "avatar:unhide": "node scripts/avatar.mts unhide",
     "footprints": "node scripts/footprints.mts",

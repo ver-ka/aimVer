@@ -1,11 +1,9 @@
 import { COUNTRY_CODES } from '../../account/countries';
 import { HANDLE_RE, normaliseHandle } from '../../account/handle';
-import { CUSTOM_BANNER, bannerDef, type BannerId } from '../../account/banners';
 import type { BadgeId } from '../../account/badges';
 import { utcDay } from '../../account/periods';
 import { cleanBio, type OwnProfile, type ProfilePatch } from '../../account/profile';
 import { PLATFORMS, parseSocial, type Platform, type Socials } from '../../account/socials';
-import { drillName } from '../copy';
 
 /** sessionStorage key: the path sign in started from, for the callback to return to. */
 export const RETURN_KEY = 'aimver.returnTo';
@@ -35,13 +33,13 @@ export function claimReturnTo(v: string | null): string | null {
   return path === '/rooms' || /^\/room\/[^/]+$/.test(path) ? to : null;
 }
 
-/** The editor's fields as typed: a missing social or no country is an empty string; a null badge is auto (the rarest). */
-export interface EditorForm { handle: string; bio: string; country: string; socials: Record<Platform, string>; showSetup: boolean; showFinder: boolean; banner: BannerId | null; badge: BadgeId | null }
+/** The editor's fields as typed: a missing social or no country is an empty string; a null badge is none. */
+export interface EditorForm { handle: string; bio: string; country: string; socials: Record<Platform, string>; showSetup: boolean; showFinder: boolean; badge: BadgeId | null }
 export type EditorField = 'handle' | 'bio' | 'country' | Platform;
 
 export function formOf(p: OwnProfile): EditorForm {
   const socials = Object.fromEntries(PLATFORMS.map((k) => [k, p.socials[k] ?? ''])) as Record<Platform, string>;
-  return { handle: p.handle, bio: p.bio, country: p.country ?? '', socials, showSetup: p.showSetup, showFinder: p.showFinder, banner: p.bannerChoice, badge: p.badgeChoice };
+  return { handle: p.handle, bio: p.bio, country: p.country ?? '', socials, showSetup: p.showSetup, showFinder: p.showFinder, badge: p.badgeChoice };
 }
 
 /**
@@ -89,8 +87,6 @@ export function patchOf(form: EditorForm, p: OwnProfile): { ok: true; patch: Pro
 
   if (form.showSetup !== p.showSetup) patch.showSetup = form.showSetup;
   if (form.showFinder !== p.showFinder) patch.showFinder = form.showFinder;
-  // Any banner of the list may be stored: the public read shows an unlockable one only while it is held.
-  if (form.banner !== p.bannerChoice) patch.bannerChoice = form.banner;
   // Any badge of the list may be stored: a row shows it only while it is earned.
   if (form.badge !== p.badgeChoice) patch.badgeChoice = form.badge;
   return { ok: true, patch };
@@ -114,12 +110,3 @@ export const ERROR_TEXT: Readonly<Record<AccountError, string>> = {
   offline: 'offline',
   failed: 'failed',
 };
-
-/** A banner's name as the picker shows it: `grid`, `top 10`, `#1 gridshot`, `custom`. */
-export function bannerName(id: BannerId): string {
-  if (id === CUSTOM_BANNER) return 'custom';
-  const u = bannerDef(id).unlock;
-  if (u?.kind === 'top10') return 'top 10';
-  if (u?.kind === 'first' && u.drill !== undefined) return `#1 ${drillName(u.drill)}`;
-  return id;
-}

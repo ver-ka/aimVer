@@ -10,7 +10,6 @@ import type { Ticket } from '../backend';
 import { dailyFor } from '../../daily/def';
 import { AUTH_STORAGE_KEY, SupabaseBackend, storedUser, type Api } from './backend';
 import { reaching, timed } from './map';
-import { BANNER_BYTES_MAX } from '../bannerUpload';
 import { pngOf, webpOf } from '../testing';
 import { resolveRoomSettings, type RoomSettingsInput, type StoredRoomSettings } from '../../rooms/settings';
 import type { RoomAction } from '../../rooms/state';
@@ -367,93 +366,21 @@ describe('supabase backend: profiles', () => {
   });
 });
 
-describe('supabase backend: banners', () => {
+describe('supabase backend: banner keys from a database that still sends them', () => {
   const PROFILE = { id: ME, handle: 'me_1', avatar_url: null, bio: '', country: null, socials: {}, setup: null, finder: null, banner: 'custom', banner_hidden: true, banner_ext: 'jpg', banner_at: '2026-12-04T06:00:00.123+00:00', show_setup: true, show_finder: true, handle_changed_at: null, created_at: '2026-12-04T06:00:00+00:00' };
-  const V = 1764833000123;
-  const png = () => new Blob([new Uint8Array(pngOf(1500, 500))], { type: 'image/gif' });
-  /** The app's routes answering `answer`, each call recorded. */
-  function routes(answer: (path: string, init: RequestInit) => { status: number; body?: unknown }) {
-    const calls: { path: string; init: RequestInit }[] = [];
-    const api: Api = async (path, init) => {
-      calls.push({ path, init });
-      const a = answer(path, init);
-      return new Response(a.body === undefined ? null : JSON.stringify(a.body), { status: a.status });
-    };
-    return { api, calls };
-  }
 
-  it('uploadBanner checks the file first: what is refused sends nothing', async () => {
-    const { api, calls } = routes(() => ({ status: 500 }));
-    const { b, sent } = rig(() => ({ status: 500 }), { api });
-    expect(await b.uploadBanner(new Blob(['GIF89a\x01\x00\x01\x00'], { type: 'image/png' }))).toEqual({ ok: false, error: 'invalid' });
-    expect(await b.uploadBanner(new Blob(['<svg xmlns="http://www.w3.org/2000/svg"/>'], { type: 'image/svg+xml' }))).toEqual({ ok: false, error: 'invalid' });
-    expect(await b.uploadBanner(new Blob([new Uint8Array(pngOf(3001, 10))]))).toEqual({ ok: false, error: 'too_large' });
-    expect(await b.uploadBanner(new Blob([new Uint8Array(pngOf(10, 10, undefined, BANNER_BYTES_MAX + 1))]))).toEqual({ ok: false, error: 'too_large' });
-    expect([calls, sent]).toEqual([[], []]);
-  });
-
-  it('uploadBanner posts the bytes to /api/banner as the signed-in player, under their sniffed type; the url is built from the answer', async () => {
-    const { api, calls } = routes(() => ({ status: 200, body: { ext: 'png', v: V } }));
-    const { b, sent } = rig(() => ({ status: 500 }), { api });
-    expect(await b.uploadBanner(png())).toEqual({ ok: true, data: { url: `${URL_}/storage/v1/object/public/banners/${ME}/banner.png?v=${V}` } });
-    expect(calls).toHaveLength(1);
-    const [{ path, init }] = calls;
-    const headers = init.headers as Record<string, string>;
-    expect([path, init.method, headers.authorization, headers['content-type']]).toEqual(['/api/banner', 'POST', `Bearer ${TOKEN}`, 'image/png']);
-    expect(init.body).toEqual(pngOf(1500, 500));
-    // Nothing goes to storage or the database from the browser.
-    expect(sent).toEqual([]);
-  });
-
-  it('uploadBanner: the route\'s invalid and too_large as themselves, anything else failed; signed out failed; unreachable offline', async () => {
-    let answer: { status: number; body?: unknown } = { status: 400, body: { error: 'invalid' } };
-    const { api } = routes(() => answer);
-    const { b } = rig(() => ({ status: 500 }), { api });
-    expect(await b.uploadBanner(png())).toEqual({ ok: false, error: 'invalid' });
-    answer = { status: 413, body: { error: 'too_large' } };
-    expect(await b.uploadBanner(png())).toEqual({ ok: false, error: 'too_large' });
-    answer = { status: 429, body: { error: 'too_fast' } };
-    expect(await b.uploadBanner(png())).toEqual({ ok: false, error: 'too_fast' });
-    for (const a of [{ status: 403, body: { error: 'refused' } }, { status: 401, body: { error: 'unauthorised' } }, { status: 503 }, { status: 200, body: { ext: 'gif', v: 1 } }]) {
-      answer = a;
-      expect(await b.uploadBanner(png())).toEqual({ ok: false, error: 'failed' });
-    }
-    const out = rig(() => ({ status: 200 }), { signedIn: false, api });
-    expect(await out.b.uploadBanner(png())).toEqual({ ok: false, error: 'failed' });
-    expect(await out.b.removeBanner()).toEqual({ ok: false, error: 'failed' });
-    const down = rig(() => ({ status: 200 }), { api: reaching(async () => Promise.reject(new TypeError('fetch failed'))) });
-    expect(await down.b.uploadBanner(png())).toEqual({ ok: false, error: 'offline' });
-    expect(await down.b.removeBanner()).toEqual({ ok: false, error: 'offline' });
-  });
-
-  it('removeBanner is DELETE /api/banner', async () => {
-    let status = 200;
-    const { api, calls } = routes(() => ({ status, body: status === 200 ? { removed: true } : { error: 'failed' } }));
-    const { b } = rig(() => ({ status: 500 }), { api });
-    expect(await b.removeBanner()).toEqual({ ok: true, data: null });
-    expect([calls[0].path, calls[0].init.method, (calls[0].init.headers as Record<string, string>).authorization]).toEqual(['/api/banner', 'DELETE', `Bearer ${TOKEN}`]);
-    status = 429;
-    expect(await b.removeBanner()).toEqual({ ok: false, error: 'too_fast' });
-    status = 500;
-    expect(await b.removeBanner()).toEqual({ ok: false, error: 'failed' });
-  });
-
-  it('bannerUrl is built from a UUID and a known extension only', () => {
-    const { b } = rig(() => ({ status: 500 }));
-    expect(b.bannerUrl(ME, { ext: 'webp', v: V })).toBe(`${URL_}/storage/v1/object/public/banners/${ME}/banner.webp?v=${V}`);
-    expect(b.bannerUrl('../x', { ext: 'png', v: V })).toBeNull();
-    expect(b.bannerUrl(ME, { ext: 'svg', v: V } as never)).toBeNull();
-    expect(b.bannerUrl(ME, { ext: 'png', v: 1.5 })).toBeNull();
-  });
-
-  it('ownProfile carries the stamp and banner_hidden from the row; profile carries the file profile_page answers', async () => {
+  it('ownProfile does not select the banner columns and carries nothing of them; profile ignores profile_page\'s banner and banner_file', async () => {
     const { b, sent } = rig((s) => {
-      if (s.url.pathname === '/rest/v1/rpc/profile_page') return { status: 200, body: { ...PROFILE, banner_file: { ext: 'jpg', v: V }, runs: 0, played_ms: 0, drills: 0 } };
+      if (s.url.pathname === '/rest/v1/rpc/profile_page') return { status: 200, body: { ...PROFILE, banner_file: { ext: 'jpg', v: 1764833000123 }, runs: 0, played_ms: 0, drills: 0 } };
       return { status: 200, body: PROFILE };
     });
-    expect(await b.ownProfile()).toMatchObject({ ok: true, data: { bannerChoice: 'custom', bannerUpload: { ext: 'jpg', v: Date.parse('2026-12-04T06:00:00.123Z') }, bannerHidden: true } });
-    expect(sent[0].url.searchParams.get('select')).toContain('banner_ext,banner_at');
-    expect(await b.profile('me_1')).toMatchObject({ ok: true, data: { profile: { banner: 'custom', bannerFile: { ext: 'jpg', v: V } } } });
+    const own = await b.ownProfile();
+    expect(own).toMatchObject({ ok: true, data: { handle: 'me_1' } });
+    for (const key of ['banner', 'bannerChoice', 'bannerUpload', 'bannerHidden']) expect(key in (own as { data: object }).data, key).toBe(false);
+    expect(sent[0].url.searchParams.get('select')).not.toContain('banner');
+    const page = await b.profile('me_1');
+    expect(page).toMatchObject({ ok: true, data: { profile: { handle: 'me_1' } } });
+    for (const key of ['banner', 'bannerFile']) expect(key in (page as { data: { profile: object } }).data.profile, key).toBe(false);
   });
 });
 
@@ -784,7 +711,7 @@ describe('supabase backend: avatars', () => {
   });
 
   it('ownProfile reads avatar_hidden and shows a storage avatar of this project as custom; another project\'s is none', async () => {
-    const row = (avatar_url: string) => ({ id: ME, handle: 'me_1', avatar_url, avatar_hidden: true, bio: '', country: null, socials: {}, setup: null, finder: null, banner: null, banner_hidden: false, banner_ext: null, banner_at: null, show_setup: true, show_finder: true, handle_changed_at: null, created_at: '2026-12-04T06:00:00+00:00' });
+    const row = (avatar_url: string) => ({ id: ME, handle: 'me_1', avatar_url, avatar_hidden: true, bio: '', country: null, socials: {}, setup: null, finder: null, show_setup: true, show_finder: true, handle_changed_at: null, created_at: '2026-12-04T06:00:00+00:00' });
     let url = STORED;
     const { b, sent } = rig(() => ({ status: 200, body: row(url) }));
     expect(await b.ownProfile()).toMatchObject({ ok: true, data: { avatarUrl: STORED, avatarCustom: true, avatarHidden: true } });

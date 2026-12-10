@@ -32,7 +32,6 @@ function profile(id: string, handle: string): StoredProfile {
     socials: {},
     setup: null,
     finder: null,
-    bannerChoice: null,
     createdAt: '2026-11-01T12:00:00.000Z',
     showSetup: true,
     showFinder: true,

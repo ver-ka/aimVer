@@ -73,11 +73,11 @@ describe('supabase server store', () => {
     await expect(store.userOf('tok')).rejects.toMatchObject({ name: 'AuthRetryableFetchError' });
   });
 
-  it('profileOf reads the handle, the banned flag and the banner\'s and avatar\'s hidden flags', async () => {
-    let body: unknown = { handle: 'me_1', banned: false, banner_hidden: true, avatar_hidden: false };
+  it('profileOf reads the handle, the banned flag and the avatar\'s hidden flag', async () => {
+    let body: unknown = { handle: 'me_1', banned: false, avatar_hidden: false };
     const { store, sent } = rig(() => ({ status: 200, body }));
-    expect(await store.profileOf(ME)).toEqual({ handle: 'me_1', banned: false, bannerHidden: true, avatarHidden: false });
-    expect(sent[0].url.searchParams.get('select')).toBe('handle,banned,banner_hidden,avatar_hidden');
+    expect(await store.profileOf(ME)).toEqual({ handle: 'me_1', banned: false, avatarHidden: false });
+    expect(sent[0].url.searchParams.get('select')).toBe('handle,banned,avatar_hidden');
     expect(sent[0].url.pathname).toBe('/rest/v1/profiles');
     expect(sent[0].url.searchParams.get('id')).toBe(`eq.${ME}`);
     expect(sent[0].headers.get('apikey')).toBe(SECRET);
@@ -269,41 +269,6 @@ describe('supabase server store', () => {
     await expect(down.listLogs('0', null, 500)).rejects.toThrow('list_logs');
   });
 
-  it('listBanners pages the banners bucket as listLogs pages the logs; removeBanners deletes from it', async () => {
-    const object = { name: `${ME}/banner.png`, id: 'x', created_at: '2026-12-01T00:00:00.000Z', updated_at: '2026-12-01T02:00:00.000Z', last_accessed_at: null, metadata: null };
-    const { store, sent } = rig((s) => (s.method === 'DELETE' ? { status: 200, body: [] } : { status: 200, body: { hasNext: false, folders: [], objects: [object] } }));
-    expect(await store.listBanners('1', null, 500)).toEqual({ banners: [{ path: `${ME}/banner.png`, at: Date.parse('2026-12-01T02:00:00.000Z') }], next: null });
-    expect([sent[0].url.pathname, json(sent[0])]).toEqual(['/storage/v1/object/list-v2/banners', { prefix: '1', limit: 500, sortBy: { column: 'name', order: 'asc' } }]);
-    expect(await store.removeBanners([`${ME}/banner.png`])).toEqual([`${ME}/banner.png`]);
-    expect([sent[1].method, sent[1].url.pathname, json(sent[1])]).toEqual(['DELETE', '/storage/v1/object/banners', { prefixes: [`${ME}/banner.png`] }]);
-    const { store: down } = rig(() => ({ status: 500, body: { statusCode: '500', error: 'internal', message: 'down' } }));
-    await expect(down.listBanners('0', null, 500)).rejects.toThrow('list_banners');
-    expect(await down.removeBanners([`${ME}/banner.png`])).toEqual([]);
-  });
-
-  it('putBanner upserts the bytes as the type given; stampBanner sets or clears the stamp', async () => {
-    let rows: unknown = [{ id: ME }];
-    const { store, sent } = rig((s) => (s.url.pathname.startsWith('/storage/') ? { status: 200, body: { Id: 'x', Key: 'k' } } : { status: 200, body: rows }));
-    expect(await store.putBanner(`${ME}/banner.webp`, new Uint8Array([1, 2, 3]), 'image/webp')).toBe(true);
-    expect([sent[0].method, sent[0].url.pathname, sent[0].headers.get('x-upsert'), sent[0].headers.get('content-type')]).toEqual([
-      'POST',
-      `/storage/v1/object/banners/${ME}/banner.webp`,
-      'true',
-      'image/webp',
-    ]);
-    expect(sent[0].headers.get('authorization')).toBe(`Bearer ${SECRET}`);
-    // Cached 5 minutes at most: a hidden banner's file leaves caches by then.
-    expect(sent[0].headers.get('cache-control')).toBe('max-age=300');
-    expect(await store.stampBanner(ME, { ext: 'webp', v: Date.parse('2026-12-04T10:00:00.123Z') })).toBe(true);
-    expect([sent[1].method, sent[1].url.searchParams.get('id'), json(sent[1])]).toEqual(['PATCH', `eq.${ME}`, { banner_ext: 'webp', banner_at: '2026-12-04T10:00:00.123Z' }]);
-    expect(await store.stampBanner(ME, null)).toBe(true);
-    expect(json(sent[2])).toEqual({ banner_ext: null, banner_at: null });
-    rows = [];
-    expect(await store.stampBanner(ME, null)).toBe(false);
-    const { store: down } = rig(() => ({ status: 500, body: { statusCode: '500', error: 'internal', message: 'down' } }));
-    expect(await down.putBanner(`${ME}/banner.png`, new Uint8Array([1]), 'image/png')).toBe(false);
-  });
-
   it('runFlags reads the run\'s verified and held flags; pruneSubmissions is prune_submissions', async () => {
     let body: unknown = { verified: true, held: false };
     const { store, sent } = rig((s) => ({ status: 200, body: s.url.pathname.endsWith('prune_submissions') ? 7 : body }));
@@ -314,43 +279,6 @@ describe('supabase server store', () => {
     expect(await store.runFlags(ME, RUN)).toBeNull();
     expect(await store.pruneSubmissions(5000)).toBe(7);
     expect([sent[2].url.pathname, json(sent[2])]).toEqual(['/rest/v1/rpc/prune_submissions', { p_limit: 5000 }]);
-  });
-
-  it('claimBanner is banner_claim; an unknown answer throws', async () => {
-    let body: unknown = 'too_fast';
-    const { store, sent } = rig(() => ({ status: 200, body }));
-    expect(await store.claimBanner(ME, true)).toBe('too_fast');
-    expect([sent[0].url.pathname, json(sent[0])]).toEqual(['/rest/v1/rpc/banner_claim', { p_user: ME, p_upload: true }]);
-    for (const a of ['ok', 'no_profile'] as const) {
-      body = a;
-      expect(await store.claimBanner(ME, false)).toBe(a);
-    }
-    body = 'maybe';
-    await expect(store.claimBanner(ME, true)).rejects.toThrow('banner_claim');
-  });
-
-  it('bannerStamps asks for the shown players\' stamps 100 at a time; hiddenBanners and clearBannerStamps', async () => {
-    const ids = Array.from({ length: 150 }, (_, i) => `${String(i).padStart(8, '0')}-1111-4111-8111-111111111111`);
-    const { store, sent } = rig((s) => {
-      if (s.method === 'PATCH') return { status: 204 };
-      if (s.url.searchParams.get('or')) return { status: 200, body: [{ id: ids[3] }, { id: 7 }] };
-      const asked = s.url.searchParams.get('id')!.slice(4, -1).split(',');
-      return { status: 200, body: asked.filter((id) => Number(id.slice(0, 8)) % 2 === 0).map((id) => ({ id, banner_ext: 'png', banner_at: '2026-12-04T10:00:00+00:00' })) };
-    });
-    const got = await store.bannerStamps([...ids, 'nope']);
-    expect(got.map((x) => x.userId)).toEqual(ids.filter((_, i) => i % 2 === 0));
-    expect(got[0].file).toEqual({ ext: 'png', v: Date.parse('2026-12-04T10:00:00Z') });
-    expect(sent.map((s) => [s.url.searchParams.get('select'), s.url.searchParams.get('id')!.split(',').length, s.url.searchParams.get('banned'), s.url.searchParams.get('banner_hidden'), s.url.searchParams.get('banner_ext')])).toEqual([
-      ['id,banner_ext,banner_at', 100, 'eq.false', 'eq.false', 'not.is.null'],
-      ['id,banner_ext,banner_at', 50, 'eq.false', 'eq.false', 'not.is.null'],
-    ]);
-    expect(await store.hiddenBanners(500)).toEqual([ids[3]]);
-    expect([sent[2].url.searchParams.get('or'), sent[2].url.searchParams.get('banner_ext'), sent[2].url.searchParams.get('limit')]).toEqual(['(banned.is.true,banner_hidden.is.true)', 'not.is.null', '500']);
-    await store.clearBannerStamps(ids.slice(0, 120));
-    expect(sent.slice(3).map((s) => [s.method, s.url.searchParams.get('id')!.split(',').length, json(s)])).toEqual([
-      ['PATCH', 100, { banner_ext: null, banner_at: null }],
-      ['PATCH', 20, { banner_ext: null, banner_at: null }],
-    ]);
   });
 
   it('logsInUse reads the log paths of the runs of the users the paths span, page by page until a page is empty', async () => {
@@ -380,16 +308,13 @@ describe('supabase server store', () => {
     await expect(odd.logsInUse([mine])).rejects.toThrow('logsInUse');
   });
 
-  it('deleteUser removes the player\'s banner, avatar and every log under them, then the auth user; false when the user is gone', async () => {
+  it('deleteUser removes the player\'s avatar and every log under them, then the auth user; false when the user is gone', async () => {
     const paths = [`${ME}/${RUN}.avl.gz`, `${ME}/${TICKET}.avl.gz`];
-    const banners = [`${ME}/banner.png`, `${ME}/banner.jpg`, `${ME}/banner.webp`];
     const avatars = [`${ME}/avatar.webp`, `${ME}/avatar.jpg`];
     let authStatus = 200;
     let removeStatus = 200;
-    let bannerStatus = 200;
     let avatarStatus = 200;
     const { store, sent } = rig((s) => {
-      if (s.url.pathname === '/storage/v1/object/banners') return { status: bannerStatus, body: bannerStatus === 200 ? [] : { statusCode: '500', error: 'internal', message: 'down' } };
       if (s.url.pathname === '/storage/v1/object/avatars') return { status: avatarStatus, body: avatarStatus === 200 ? [] : { statusCode: '500', error: 'internal', message: 'down' } };
       if (s.url.pathname === '/storage/v1/object/list-v2/logs') {
         const objects = paths.map((name) => ({ name, id: name, created_at: '2026-12-01T00:00:00.000Z', updated_at: '2026-12-01T00:00:00.000Z', last_accessed_at: '2026-12-01T00:00:00.000Z', metadata: null }));
@@ -399,17 +324,16 @@ describe('supabase server store', () => {
       return { status: authStatus, body: authStatus === 200 ? { id: ME, aud: 'authenticated', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' } : { code: 'user_not_found', msg: 'User not found' } };
     });
     expect(await store.deleteUser(ME)).toBe(true);
-    expect([sent[0].method, sent[0].url.pathname, json(sent[0])]).toEqual(['DELETE', '/storage/v1/object/banners', { prefixes: banners }]);
-    expect([sent[1].method, sent[1].url.pathname, json(sent[1])]).toEqual(['DELETE', '/storage/v1/object/avatars', { prefixes: avatars }]);
-    expect(json(sent[2])).toMatchObject({ prefix: `${ME}/` });
-    expect([sent[3].method, sent[3].url.pathname, json(sent[3])]).toEqual(['DELETE', '/storage/v1/object/logs', { prefixes: paths }]);
+    expect([sent[0].method, sent[0].url.pathname, json(sent[0])]).toEqual(['DELETE', '/storage/v1/object/avatars', { prefixes: avatars }]);
+    expect(json(sent[1])).toMatchObject({ prefix: `${ME}/` });
+    expect([sent[2].method, sent[2].url.pathname, json(sent[2])]).toEqual(['DELETE', '/storage/v1/object/logs', { prefixes: paths }]);
     // auth-js reads the user before it deletes it (supabase-js issue 2751); nothing of it is kept.
-    expect(sent.slice(4).map((s) => [s.method, s.url.pathname])).toEqual([
+    expect(sent.slice(3).map((s) => [s.method, s.url.pathname])).toEqual([
       ['GET', `/auth/v1/admin/users/${ME}`],
       ['DELETE', `/auth/v1/admin/users/${ME}`],
     ]);
-    expect(json(sent[5])).toEqual({ should_soft_delete: false });
-    expect(sent[5].headers.get('authorization')).toBe(`Bearer ${SECRET}`);
+    expect(json(sent[4])).toEqual({ should_soft_delete: false });
+    expect(sent[4].headers.get('authorization')).toBe(`Bearer ${SECRET}`);
 
     authStatus = 404;
     expect(await store.deleteUser(ME)).toBe(false);
@@ -419,21 +343,14 @@ describe('supabase server store', () => {
     authStatus = 200;
     const before = sent.length;
     await expect(store.deleteUser(ME)).rejects.toThrow('deleteUser');
-    expect(sent.slice(before).map((s) => s.url.pathname)).toEqual(['/storage/v1/object/banners', '/storage/v1/object/avatars', '/storage/v1/object/list-v2/logs', '/storage/v1/object/logs']);
+    expect(sent.slice(before).map((s) => s.url.pathname)).toEqual(['/storage/v1/object/avatars', '/storage/v1/object/list-v2/logs', '/storage/v1/object/logs']);
 
     // An avatar that could not be removed stops it before the logs or the user.
     removeStatus = 200;
     avatarStatus = 500;
     const mid = sent.length;
     await expect(store.deleteUser(ME)).rejects.toThrow('deleteUser');
-    expect(sent.slice(mid).map((s) => s.url.pathname)).toEqual(['/storage/v1/object/banners', '/storage/v1/object/avatars']);
-
-    // A banner that could not be removed stops it before anything else.
-    avatarStatus = 200;
-    bannerStatus = 500;
-    const then = sent.length;
-    await expect(store.deleteUser(ME)).rejects.toThrow('deleteUser');
-    expect(sent.slice(then).map((s) => s.url.pathname)).toEqual(['/storage/v1/object/banners']);
+    expect(sent.slice(mid).map((s) => s.url.pathname)).toEqual(['/storage/v1/object/avatars']);
   });
 
   it('keepBan is keep_ban; an error, or an answer that is no count, throws', async () => {
@@ -541,7 +458,7 @@ describe('supabase server store', () => {
     expect(url).toBe(`${URL_}/storage/v1/object/public/avatars/${ME}/avatar.webp?v=1764849600123`);
     expect(isStorageAvatar(url, URL_)).toBe(true);
     // Only an avatar's path has one.
-    expect(() => store.avatarPublicUrl(`${ME}/banner.png`, 1)).toThrow();
+    expect(() => store.avatarPublicUrl(`${ME}/other.png`, 1)).toThrow();
     expect(() => store.avatarPublicUrl(`../${ME}/avatar.webp`, 1)).toThrow();
     // The origin of the configured URL, whatever path it was given with.
     const other = new SupabaseServerStore(serviceClient(URL_, SECRET, async () => new Response(null)), `${URL_}/`);

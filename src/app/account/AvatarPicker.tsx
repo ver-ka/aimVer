@@ -63,11 +63,11 @@ export function AvatarPicker({
   }
 
   return (
-    <fieldset className="ac-bns ac-av" data-testid="avatar-picker">
+    <fieldset className="ac-pick ac-av" data-testid="avatar-picker">
       <legend className="dhead">avatar</legend>
       <div className="ac-av-row">
         <Avatar handle={handle} url={url} size={64} />
-        <div className="ac-bn-acts ac-av-acts">
+        <div className="ac-pick-acts ac-av-acts">
           {/* The file input is the label's: its text is the control's name. */}
           <label className={busy || hidden ? 'btn ac-file off' : 'btn ac-file'} aria-busy={busy}>
             upload

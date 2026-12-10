@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { imageInfo } from '../../account/bannerUpload';
+import { imageInfo } from '../../account/image';
 import { STILL_BYTES_MAX, STILL_HEIGHT, STILL_NAMES, STILL_WIDTH } from '../dev/still/scene';
 
 const ascii = (b: Uint8Array, from: number, to: number) => String.fromCharCode(...b.subarray(from, to));

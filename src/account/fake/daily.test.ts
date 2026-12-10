@@ -36,7 +36,6 @@ function profile(id: string, banned = false): FakeState['profiles'][number] {
     socials: {},
     setup: null,
     finder: null,
-    bannerChoice: null,
     createdAt: '2026-11-01T00:00:00.000Z',
     showSetup: true,
     showFinder: true,

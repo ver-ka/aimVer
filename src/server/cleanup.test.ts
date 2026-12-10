@@ -4,7 +4,7 @@ import { emptyState, type FakeRun, type FakeState } from '../account/fake/state'
 import { RULES_VERSION } from '../sim';
 import { storageAvatarUrl } from '../account/avatarUpload';
 import { FAKE_STORAGE_ORIGIN } from '../account/fake/state';
-import { CLEANUP_BATCH, ORPHAN_AGE_MS, ORPHAN_BUDGET_MS, ORPHAN_PAGES, STALE_BUDGET_MS, SUBMISSIONS_BATCH, cleanupAvatars, cleanupBanners, cleanupLogs, cleanupSubmissions, orphanShard } from './cleanup';
+import { CLEANUP_BATCH, ORPHAN_AGE_MS, ORPHAN_BUDGET_MS, ORPHAN_PAGES, STALE_BUDGET_MS, SUBMISSIONS_BATCH, cleanupAvatars, cleanupLogs, cleanupSubmissions, orphanShard } from './cleanup';
 import { logPath } from './runs';
 import type { ServerDeps, ServerStore } from './store';
 
@@ -248,110 +248,6 @@ describe('cleanupLogs', () => {
   });
 });
 
-describe('cleanupBanners', () => {
-  const P1 = '01111111-1111-4111-8111-111111111111';
-  const P2 = '02222222-2222-4222-8222-222222222222';
-  const P3 = '03333333-3333-4333-8333-333333333333';
-  const P4 = '04444444-4444-4444-8444-444444444444';
-  const F1 = 'f1111111-1111-4111-8111-111111111111';
-  /** A banner of `userId` stored at `ext`, written `ageMs` before `at`. */
-  const banner = (userId: string, ext: string, at: number, ageMs: number) => {
-    const path = `${userId}/banner.${ext}`;
-    state.banners[path] = { type: 'image/png', data: 'AA==', at: at - ageMs };
-    return path;
-  };
-  /** A profile whose stamp names `ext` (none for null). */
-  const profile = (id: string, ext: 'png' | 'jpg' | 'webp' | null, over: { banned?: boolean; bannerHidden?: boolean } = {}) =>
-    state.profiles.push({
-      id,
-      handle: `p_${id.slice(0, 6)}`,
-      avatarUrl: null,
-      bio: '',
-      country: null,
-      socials: {},
-      setup: null,
-      finder: null,
-      bannerChoice: 'custom',
-      createdAt: new Date(NOW).toISOString(),
-      showSetup: true,
-      showFinder: true,
-      handleChangedAt: null,
-      banned: false,
-      bannerStamp: ext === null ? null : { ext, v: NOW },
-      ...over,
-    });
-  const stamp = (id: string) => state.profiles.find((p) => p.id === id)!.bannerStamp ?? null;
-
-  it('removes the file and the stamp of every hidden or banned player, whatever their shard, the same day', async () => {
-    const at = dayOf('0', NOW);
-    profile(P1, 'png');
-    profile(P2, 'jpg', { bannerHidden: true });
-    profile(F1, 'webp', { banned: true });
-    const kept = banner(P1, 'png', at, 0);
-    banner(P2, 'jpg', at, 0);
-    banner(F1, 'webp', at, 0);
-    expect(await cleanupBanners(depsOver(fakeStore(), at), at)).toEqual({ removed: 2, failed: 0 });
-    expect(Object.keys(state.banners)).toEqual([kept]);
-    expect([stamp(P1)?.ext, stamp(P2), stamp(F1)]).toEqual(['png', null, null]);
-    // Done: they are not asked for again.
-    const store = fakeStore();
-    const hidden = vi.spyOn(store, 'hiddenBanners');
-    expect(await cleanupBanners(depsOver(store, at), at)).toEqual({ removed: 0, failed: 0 });
-    expect(hidden).toHaveBeenCalledTimes(1);
-  });
-
-  it(`sweeps its shard for files no shown player's stamp names, once ${ORPHAN_AGE_MS / 60_000} minutes old`, async () => {
-    const at = dayOf('0', NOW);
-    profile(P1, 'png');
-    profile(P3, null);
-    profile(P4, 'webp');
-    const kept = banner(P1, 'png', at, 2 * ORPHAN_AGE_MS);
-    // Another extension than the stamp's: left by an upload whose removal failed.
-    const stale = banner(P1, 'jpg', at, 2 * ORPHAN_AGE_MS);
-    // No stamp; no profile at all; one not yet old (an upload about to stamp).
-    const unstamped = banner(P3, 'png', at, ORPHAN_AGE_MS + 1);
-    const noProfile = banner(P2, 'jpg', at, 2 * ORPHAN_AGE_MS);
-    const young = banner(P4, 'png', at, ORPHAN_AGE_MS - 60_000);
-    const otherShard = banner(F1, 'png', at, 2 * ORPHAN_AGE_MS);
-    // No banner's path: never touched.
-    state.banners[`${P2}/x.png`] = { type: 'image/png', data: 'AA==', at: 0 };
-
-    expect(await cleanupBanners(depsOver(fakeStore(), at), at)).toEqual({ removed: 3, failed: 0 });
-    expect(Object.keys(state.banners).sort()).toEqual([kept, young, otherShard, `${P2}/x.png`].sort());
-    for (const p of [stale, unstamped, noProfile]) expect(state.banners[p]).toBeUndefined();
-    expect(stamp(P1)?.ext).toBe('png');
-
-    expect(await cleanupBanners(depsOver(fakeStore(), dayOf('f', at)), dayOf('f', at))).toEqual({ removed: 1, failed: 0 });
-    expect(state.banners[otherShard]).toBeUndefined();
-  });
-
-  it('a removal that fails is counted and keeps the stamp; pages stop at the budget but the first of each part runs', async () => {
-    const at = dayOf('0', NOW);
-    profile(P2, 'png', { bannerHidden: true });
-    banner(P2, 'png', at, 0);
-    for (let i = 0; i < CLEANUP_BATCH + 10; i++) banner(`0${String(i).padStart(7, '0')}-1111-4111-8111-111111111111`, 'png', at, 2 * ORPHAN_AGE_MS);
-    let t = at + ORPHAN_BUDGET_MS;
-    class Failing extends FakeServerStore {
-      override removeBanners(paths: readonly string[]): Promise<string[]> {
-        return super.removeBanners(paths.filter((p) => !p.startsWith(P2) && !p.startsWith('00000000')));
-      }
-      override async listBanners(prefix: string, cursor: string | null, limit: number) {
-        t += 1000;
-        return super.listBanners(prefix, cursor, limit);
-      }
-    }
-    const store = new Failing(
-      () => state,
-      (s) => void (state = s),
-    );
-    const list = vi.spyOn(store, 'listBanners');
-    // The hidden player's removal fails (1); then one page of the shard, 500 orphans in path order, one failing.
-    expect(await cleanupBanners({ ...depsOver(store, at), now: () => t }, at)).toEqual({ removed: CLEANUP_BATCH - 1, failed: 2 });
-    expect(list).toHaveBeenCalledTimes(1);
-    expect(stamp(P2)?.ext).toBe('png');
-  });
-});
-
 describe('cleanupAvatars', () => {
   const P1 = '01111111-1111-4111-8111-111111111111';
   const P2 = '02222222-2222-4222-8222-222222222222';
@@ -378,7 +274,6 @@ describe('cleanupAvatars', () => {
       socials: {},
       setup: null,
       finder: null,
-      bannerChoice: null,
       createdAt: new Date(NOW).toISOString(),
       showSetup: true,
       showFinder: true,
@@ -519,7 +414,7 @@ describe('the Netlify scheduled function', () => {
     deps = depsOver(fakeStore(), NOW);
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     const on = await scheduled();
-    expect([on.status, await on.json()]).toEqual([200, { removed: 1, failed: 0, banners: { removed: 0, failed: 0 }, avatars: { removed: 0, failed: 0 }, submissions: 0, rooms: { closed: 0, deleted: 0 }, badges: { awarded: 0, swept: 0, done: true, last: null } }]);
+    expect([on.status, await on.json()]).toEqual([200, { removed: 1, failed: 0, avatars: { removed: 0, failed: 0 }, submissions: 0, rooms: { closed: 0, deleted: 0 }, badges: { awarded: 0, swept: 0, done: true, last: null } }]);
     log.mockRestore();
     expect(stored(stale)).toBe(false);
   });

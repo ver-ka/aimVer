@@ -3,13 +3,10 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { HANDLE_COOLDOWN_MS } from '../src/account/handle';
 import { utcDay } from '../src/account/periods';
-import { BANNERS, bannerAllowed, type Placement } from '../src/account/banners';
-import { BOARDS } from '../src/account/boards';
 import { badgeDef, sortBadges } from '../src/account/badges';
-import { counted, ranked, type FakeState } from '../src/account/fake/state';
-import { RETURN_KEY, bannerName } from '../src/app/account/logic';
-import { asPlayer, drawnImage, fakeState, fixture, signedIn, useFake } from './account';
-import { pngOf } from '../src/account/testing';
+import type { FakeState } from '../src/account/fake/state';
+import { RETURN_KEY } from '../src/app/account/logic';
+import { asPlayer, fakeState, fixture, signedIn, useFake } from './account';
 import { SHEET_THEMES, noSentences, paletteColour, withTheme } from './helpers';
 import { seedHistory, summary } from './history-seed';
 
@@ -305,7 +302,7 @@ test.describe('the editor', () => {
       });
     const edge = await textLeft(account(page).locator('label.ac-l', { hasText: 'bio' }));
     for (const legend of await account(page).locator('legend').all()) expect(Math.abs((await textLeft(legend)) - edge)).toBeLessThan(1);
-    expect(await account(page).locator('legend').count()).toBe(5);
+    expect(await account(page).locator('legend').count()).toBe(4);
     // with changes to save, save is the page's one primary: the shared button, filled blue
     await expect(save(page)).toHaveClass(/\bbtn\b.*\bprimary\b/);
     await expect(save(page)).toHaveCSS('background-color', await paletteColour(page, '--blue'));
@@ -416,7 +413,7 @@ test.describe('the editor', () => {
     await useFake(page, signedIn('player', { bio: 'GG EZ', socials: { x: 'VexAim' } }));
     await page.goto('/account');
     await expect(account(page).locator('label.ac-l')).toHaveText(['handle', 'bio', 'country', 'X', 'Twitch', 'YouTube', 'Discord', 'TikTok', "KovaaK's", 'website']);
-    await expect(account(page).locator('legend')).toHaveText(['socials', 'show on profile', 'avatar', 'banner', 'featured badge']);
+    await expect(account(page).locator('legend')).toHaveText(['socials', 'show on profile', 'avatar', 'featured badge']);
     await expect(account(page).locator('.ac-f > .ac-l:not(label)')).toHaveText(['setup']);
     // the player's own text shows as typed, in data-player
     await expect(field(page, 'bio')).toHaveValue('GG EZ');
@@ -442,72 +439,6 @@ test.describe('the editor', () => {
     const p = await stored(page);
     expect(p.showSetup).toBe(false);
     expect(p.showFinder).toBe(true);
-  });
-
-  test('banner: none, the built-ins, the unlockables the player holds, custom only once uploaded', async ({ page }) => {
-    const state = asPlayer(fixture(), 'demo');
-    const demo = state.profiles.find((p) => p.handle === 'demo')!;
-    const placements: Placement[] = BOARDS.flatMap((board) => {
-      const own = ranked(counted(state), board, null).find((r) => r.userId === demo.id);
-      return own ? [{ board, rank: own.rank }] : [];
-    });
-    await useFake(page, state);
-    await page.goto('/account');
-    const picker = page.getByTestId('banner-picker');
-    const radio = (label: string) => picker.getByRole('radio', { name: label, exact: true });
-    // demo's stored podium, held: chosen.
-    await expect(radio('podium')).toBeChecked();
-    await expect(radio('none')).toBeEnabled();
-    for (const b of BANNERS) {
-      const open = bannerAllowed(b.id, placements);
-      const name = open ? bannerName(b.id) : `${bannerName(b.id)} locked`;
-      await expect(radio(name), b.id).toBeEnabled({ enabled: open });
-    }
-    // Not vacuous: some unlockable is locked for demo, and every built-in is open.
-    expect(BANNERS.some((b) => !bannerAllowed(b.id, placements))).toBe(true);
-    await expect(radio('custom')).toBeDisabled();
-    await noSentencesIn(page);
-
-    await picker.getByTestId('banner-dusk').click();
-    await expect(radio('dusk')).toBeChecked();
-    await save(page).click();
-    await expect(page.getByTestId('saved')).toBeVisible();
-    expect((await stored(page, 'demo')).bannerChoice).toBe('dusk');
-    await page.goto('/u/demo');
-    await expect(page.getByTestId('profile-head').locator('[data-banner="dusk"]')).toBeVisible();
-  });
-
-  test('banner: when the placements cannot be read, the unlockables say failed once, and retry reads them', async ({ page }) => {
-    await useFake(page, { ...asPlayer(fixture(), 'demo'), failing: ['bests'] });
-    await page.goto('/account');
-    const picker = page.getByTestId('banner-picker');
-    const failed = page.getByTestId('banner-unlocks-failed');
-    await expect(failed).toHaveText('failedretry');
-    // One label for the group: no tile says locked, and none of them can be picked.
-    await expect(picker.getByText('locked', { exact: true })).toHaveCount(0);
-    for (const b of BANNERS.filter((x) => x.kind === 'unlock')) await expect(picker.getByRole('radio', { name: bannerName(b.id), exact: true })).toBeDisabled();
-    await expect(picker.getByRole('radio', { name: 'dusk', exact: true })).toBeEnabled();
-    await noSentencesIn(page);
-    if (process.env.SCREENS) await picker.screenshot({ path: path.join(process.env.SCREENS, 'account-banner-picker-failed-1440.png') });
-
-    await page.evaluate(() => window.__aimverFake!.set({ failing: [] }));
-    await failed.getByRole('button', { name: 'retry', exact: true }).click();
-    await expect(failed).toHaveCount(0);
-    await expect(picker.getByRole('radio', { name: 'podium', exact: true })).toBeEnabled();
-    await expect(picker.getByText('locked', { exact: true }).first()).toBeVisible();
-  });
-
-  test('banner: a player with no placement has every unlockable locked', async ({ page }) => {
-    await useFake(page, signedIn('player'));
-    await page.goto('/account');
-    const picker = page.getByTestId('banner-picker');
-    const radio = (label: string) => picker.getByRole('radio', { name: label, exact: true });
-    await expect(radio('none')).toBeChecked();
-    for (const b of BANNERS.filter((x) => x.kind === 'unlock')) await expect(radio(`${bannerName(b.id)} locked`)).toBeDisabled();
-    await picker.getByTestId('banner-grid').click();
-    await save(page).click();
-    await expect(page.getByTestId('saved')).toBeVisible();
-    expect((await stored(page)).bannerChoice).toBe('grid');
   });
 
   test('badge picker: none plus the earned badges in rarity order; picking one and saving keeps it', async ({ page }) => {
@@ -622,141 +553,12 @@ test.describe('the editor', () => {
     await expect(picker.getByRole('radio', { name: 'beta tester', exact: true })).toBeChecked();
   });
 
-  test('banner: upload checks the file by its bytes and size, then shows it, chooses custom, and saves; replace; remove', async ({ page }) => {
-    const webp = await drawnImage(page, 'image/webp');
-    const jpeg = await drawnImage(page, 'image/jpeg', 1200, 400);
-    await useFake(page, signedIn('player'));
-    await page.goto('/account');
-    const picker = page.getByTestId('banner-picker');
-    const radio = (label: string) => picker.getByRole('radio', { name: label, exact: true });
-    const file = picker.getByTestId('banner-file');
-    const error = picker.getByTestId('banner-error');
-    const me = (await stored(page)).id;
-    const files = async () => Object.keys((await fakeState(page)).banners).sort();
-    await expect(radio('custom')).toBeDisabled();
-    await expect(picker.getByLabel('upload', { exact: true })).toHaveAttribute('type', 'file');
-    await expect(picker.getByRole('button', { name: 'remove', exact: true })).toHaveCount(0);
-
-    // Refused by its bytes, whatever its name and type say; by its size; by its pixels.
-    const refusals: [string, string, Buffer][] = [
-      ['invalid', 'image/png', Buffer.from('GIF89a\x01\x00\x01\x00\x80\x00\x00\xff\xff\xff\x00\x00\x00!\xf9\x04\x00\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;', 'latin1')],
-      ['invalid', 'image/webp', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="500"><rect width="1500" height="500"/></svg>')],
-      ['invalid', 'image/png', Buffer.concat([Buffer.from(pngOf(10, 10)).subarray(0, 40)])],
-      ['too large', 'image/png', Buffer.from(pngOf(40, 10, undefined, 1_048_577))],
-      ['too large', 'image/png', Buffer.from(pngOf(3001, 100))],
-      ['too large', 'image/png', Buffer.from(pngOf(1000, 1001))],
-    ];
-    for (const [label, mimeType, buffer] of refusals) {
-      await file.setInputFiles({ name: 'banner.png', mimeType, buffer });
-      await expect(error, label).toHaveText(label);
-      await expect(radio('custom')).toBeDisabled();
-    }
-    expect(await files()).toEqual([]);
-    await noSentencesIn(page);
-
-    await file.setInputFiles({ name: 'whatever.gif', mimeType: 'image/gif', buffer: webp });
-    await expect(error).toHaveCount(0);
-    await expect(radio('custom')).toBeEnabled();
-    await expect(radio('custom')).toBeChecked();
-    const preview = picker.getByTestId('banner-own').locator('.ac-bn-img img');
-    await expect(preview).toHaveAttribute('alt', '');
-    await expect.poll(() => preview.evaluate((el: HTMLImageElement) => (el.complete ? el.naturalWidth : 0))).toBe(1500);
-    expect(await preview.evaluate((el) => getComputedStyle(el).objectFit)).toBe('cover');
-    expect(await files()).toEqual([`${me}/banner.webp`]);
-    // Stored at once; chosen when saved.
-    expect((await stored(page)).bannerChoice).toBeNull();
-    await save(page).click();
-    await expect(page.getByTestId('saved')).toBeVisible();
-    expect((await stored(page)).bannerChoice).toBe('custom');
-    await page.goto('/u/player');
-    await expect(page.getByTestId('profile-head').locator('[data-banner="custom"] img')).toBeVisible();
-
-    // Again at once: too fast (one upload every 30 s).
-    await page.goto('/account');
-    await expect(radio('custom')).toBeChecked();
-    await file.setInputFiles({ name: 'b.jpg', mimeType: 'image/jpeg', buffer: jpeg });
-    await expect(error).toHaveText('too fast');
-
-    // Replaced, after the slot: the JPEG is re-encoded to a WebP like every upload, so one file stays, and the profile shows the new one at once.
-    await page.evaluate(() => window.__aimverFake!.advance(30_000));
-    await file.setInputFiles({ name: 'b.jpg', mimeType: 'image/jpeg', buffer: jpeg });
-    await expect(error).toHaveCount(0);
-    await expect.poll(() => preview.evaluate((el: HTMLImageElement) => (el.complete ? el.naturalWidth : 0))).toBe(1200);
-    expect(await files()).toEqual([`${me}/banner.webp`]);
-    await page.goto('/u/player');
-    await expect(page.getByTestId('profile-head').locator('[data-banner="custom"] img')).toHaveAttribute('src', /^data:image\/webp;base64,/);
-
-    // What goes up is the re-encoding: a 3000 x 1000 JPEG with bytes after its end comes back a 1500 x 500 WebP without them.
-    await page.goto('/account');
-    await expect(radio('custom')).toBeChecked();
-    await page.evaluate(() => window.__aimverFake!.advance(30_000));
-    const marked = Buffer.concat([await drawnImage(page, 'image/jpeg', 3000, 1000), Buffer.from('<script>GPS 51.5N 0.1W</script>')]);
-    expect(marked.length).toBeLessThan(1024 * 1024);
-    await file.setInputFiles({ name: 'big.jpg', mimeType: 'image/jpeg', buffer: marked });
-    await expect.poll(() => preview.evaluate((el: HTMLImageElement) => (el.complete ? el.naturalWidth : 0))).toBe(1500);
-    const sentBytes = Buffer.from((await fakeState(page)).banners[`${me}/banner.webp`].data, 'base64');
-    expect(sentBytes.subarray(0, 4).toString('latin1') + sentBytes.subarray(8, 12).toString('latin1')).toBe('RIFFWEBP');
-    expect(sentBytes.includes(Buffer.from('GPS'))).toBe(false);
-    expect(sentBytes.length).toBeLessThan(512 * 1024);
-
-    // Removed: nothing stored, custom cannot be picked, and the choice goes back to none until saved.
-    await page.evaluate(() => window.__aimverFake!.advance(30_000));
-    await picker.getByRole('button', { name: 'remove', exact: true }).click();
-    await expect.poll(files).toEqual([]);
-    await expect(radio('custom')).toBeDisabled();
-    await expect(radio('none')).toBeChecked();
-    await expect(picker.getByRole('button', { name: 'remove', exact: true })).toHaveCount(0);
-    await save(page).click();
-    await expect(page.getByTestId('saved')).toBeVisible();
-    expect((await stored(page)).bannerChoice).toBeNull();
-  });
-
-  test('banner: an upload that cannot reach the account says offline; a hidden one says hidden; deleting the account removes it', async ({ page }) => {
-    const webp = await drawnImage(page, 'image/webp');
-    await useFake(page, signedIn('player'));
-    await page.goto('/account');
-    const picker = page.getByTestId('banner-picker');
-    const file = picker.getByTestId('banner-file');
-    await expect(picker.getByRole('radio', { name: 'custom', exact: true })).toBeDisabled();
-    await page.evaluate(() => window.__aimverFake!.set({ offline: true }));
-    await file.setInputFiles({ name: 'b.webp', mimeType: 'image/webp', buffer: webp });
-    await expect(picker.getByTestId('banner-error')).toHaveText('offline');
-    await page.evaluate(() => window.__aimverFake!.set({ offline: false }));
-    // Failed: and the same file again goes up.
-    await file.setInputFiles({ name: 'b.webp', mimeType: 'image/webp', buffer: webp });
-    await expect(picker.getByTestId('banner-error')).toHaveCount(0);
-    await expect(picker.getByRole('radio', { name: 'custom', exact: true })).toBeChecked();
-
-    // The owner hides it: the player sees it marked, and nobody sees it on the profile.
-    await page.evaluate(() => {
-      const s = window.__aimverFake!.get();
-      window.__aimverFake!.set({ profiles: s.profiles.map((p) => ({ ...p, bannerChoice: 'custom', bannerHidden: true })) });
-    });
-    await page.reload();
-    await expect(picker.getByRole('radio', { name: 'custom hidden', exact: true })).toBeChecked();
-    await expect(picker.locator('.ac-bn-lock', { hasText: /^hidden$/ })).toBeVisible();
-    // No new image goes up while it is hidden; the server would refuse it too.
-    await expect(file).toBeDisabled();
-    await page.goto('/u/player');
-    await expect(page.getByTestId('profile-head')).toBeVisible();
-    await expect(page.getByTestId('profile-head').locator('.pf-banner')).toHaveCount(0);
-
-    await page.goto('/account');
-    await account(page).getByRole('button', { name: 'delete account', exact: true }).click();
-    const confirm = account(page).getByRole('button', { name: 'delete forever', exact: true });
-    await expect(confirm).toBeEnabled();
-    await confirm.click();
-    await expect.poll(async () => (await fakeState(page)).users).toEqual([]);
-    expect((await fakeState(page)).banners).toEqual({});
-  });
-
   test('a save that cannot reach the account offers retry', async ({ page }) => {
     await useFake(page, signedIn('player'));
     await page.goto('/account');
     await expect(field(page, 'bio')).toBeVisible();
-    // the pickers' reads (badges, banner unlocks) answered first, so going offline fails none of them
+    // the pickers' reads (badges) answered first, so going offline fails none of them
     await expect(page.getByTestId('badge-empty')).toBeVisible();
-    await expect(page.getByTestId('banner-unlocks')).toContainText('locked');
     await page.evaluate(() => window.__aimverFake!.set({ offline: true }));
     await field(page, 'bio').fill('later');
     await save(page).click();
@@ -1024,23 +826,6 @@ test.describe('screens', () => {
     await shoot(page, 'offline');
   });
 
-  test('banner picker', async ({ page }) => {
-    await useFake(page, asPlayer(fixture(), 'demo'));
-    await page.goto('/account');
-    const picker = page.getByTestId('banner-picker');
-    await expect(picker.getByRole('radio', { name: 'podium', exact: true })).toBeChecked();
-    await expect(picker.getByText('locked', { exact: true }).first()).toBeVisible();
-    for (const [w, h] of [
-      [1440, 900],
-      [390, 844],
-    ] as const) {
-      await page.setViewportSize({ width: w, height: h });
-      await page.waitForTimeout(200);
-      await picker.screenshot({ path: path.join(DIR!, `account-banner-picker-${w}.png`) });
-    }
-    await shoot(page, 'banner-editor');
-  });
-
   // several badges (demo) and none (a new player), in the dark and light defaults, at both widths
   for (const t of SHEET_THEMES) {
     for (const who of ['several', 'none'] as const) {
@@ -1064,50 +849,6 @@ test.describe('screens', () => {
       });
     }
   }
-
-  test('banner picker: custom upload states', async ({ page }) => {
-    const webp = await drawnImage(page, 'image/webp');
-    await useFake(page, signedIn('player'));
-    await page.goto('/account');
-    const picker = page.getByTestId('banner-picker');
-    const file = picker.getByTestId('banner-file');
-    const custom = picker.getByTestId('banner-own');
-    const snap = async (name: string) => {
-      for (const [w, h] of [
-        [1440, 900],
-        [390, 844],
-      ] as const) {
-        await page.setViewportSize({ width: w, height: h });
-        await page.waitForTimeout(200);
-        await custom.scrollIntoViewIfNeeded();
-        await picker.screenshot({ path: path.join(DIR!, `account-banner-custom-${name}-${w}.png`) });
-      }
-    };
-    await expect(picker.getByRole('radio', { name: 'custom', exact: true })).toBeDisabled();
-    await snap('empty');
-    await file.setInputFiles({ name: 'b.png', mimeType: 'image/png', buffer: Buffer.from(pngOf(3001, 100)) });
-    await expect(picker.getByTestId('banner-error')).toHaveText('too large');
-    await snap('too-large');
-    await file.setInputFiles({ name: 'b.gif', mimeType: 'image/gif', buffer: Buffer.from('GIF89a\x01\x00\x01\x00', 'latin1') });
-    await expect(picker.getByTestId('banner-error')).toHaveText('invalid');
-    await snap('invalid');
-    await file.setInputFiles({ name: 'b.webp', mimeType: 'image/webp', buffer: webp });
-    await expect(picker.getByRole('radio', { name: 'custom', exact: true })).toBeChecked();
-    await expect.poll(() => custom.locator('img').evaluate((el: HTMLImageElement) => (el.complete ? el.naturalWidth : 0))).toBe(1500);
-    await snap('uploaded');
-    await page.evaluate(() => window.__aimverFake!.set({ offline: true }));
-    await file.setInputFiles({ name: 'b.webp', mimeType: 'image/webp', buffer: webp });
-    await expect(picker.getByTestId('banner-error')).toHaveText('offline');
-    await snap('offline');
-    await page.evaluate(() => {
-      const s = window.__aimverFake!.get();
-      window.__aimverFake!.set({ offline: false, profiles: s.profiles.map((p) => ({ ...p, bannerChoice: 'custom', bannerHidden: true })) });
-    });
-    await page.reload();
-    await expect(picker.getByRole('radio', { name: 'custom hidden', exact: true })).toBeChecked();
-    await expect.poll(() => custom.locator('img').evaluate((el: HTMLImageElement) => (el.complete ? el.naturalWidth : 0))).toBe(1500);
-    await snap('hidden');
-  });
 
   test('editor screens', async ({ page }) => {
     await useFake(page, signedIn('player'));

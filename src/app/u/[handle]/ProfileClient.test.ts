@@ -37,14 +37,13 @@ const ID = '00000000-0000-4000-8000-000000000001';
 const best: BestRow = { board: { drill: 'gridshot', durationMs: 30000 }, rank: 3, total: 40, runId: '00000000-0000-4000-8000-000000000002', score: 8750, accuracy: 0.9, cm360: 34, at: '2026-12-01T00:00:00.000Z', hasLog: false };
 const initial: ProfileInitial = {
   page: {
-    profile: { id: ID, handle: 'demo', avatarUrl: null, bio: '', country: null, socials: {}, setup: null, finder: null, banner: null, bannerFile: null, createdAt: '2025-10-21T00:00:00.000Z' },
+    profile: { id: ID, handle: 'demo', avatarUrl: null, bio: '', country: null, socials: {}, setup: null, finder: null, createdAt: '2025-10-21T00:00:00.000Z' },
     runs: 30,
     playedMs: 1_000_000,
     drills: 5,
     badges: [],
   },
   bests: [best],
-  customUrl: null,
 };
 
 let host: HTMLDivElement | null = null;
@@ -97,7 +96,7 @@ describe('the profile first paint', () => {
   it('while recent is still loading, the graph is not mounted', async () => {
     // A backend whose reads never answer.
     const never = () => new Promise(() => {});
-    reads.backend = { kind: 'fake', profile: never, bests: never, activity: never, recent: never, series: never, seasons: never, bannerUrl: () => null };
+    reads.backend = { kind: 'fake', profile: never, bests: never, activity: never, recent: never, series: never, seasons: never };
     const el = await render();
     expect(byId(el, 'profile-handle')?.textContent).toBe('demo');
     expect(byId(el, 'profile-progress')).toBeNull();
@@ -119,7 +118,6 @@ function deferred() {
     recent: read('recent'),
     series: read('series'),
     seasons: read('seasons'),
-    bannerUrl: () => null,
   };
   const names = () => calls.map((c) => c.name).sort();
   const answer = async (name: string, data: unknown) => {

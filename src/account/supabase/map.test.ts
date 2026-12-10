@@ -48,7 +48,6 @@ const PROFILE_ROW = {
   socials: { twitch: 'someone', bogus: 'y', x: 'a'.repeat(16) },
   setup: { mouse: 'viper', dpi: 1600, cm360: 34, gameId: null },
   finder: { state: 'found', cm360: 34 },
-  banner: 'podium',
   show_setup: false,
   show_finder: true,
   handle_changed_at: '2026-12-01T10:00:00.123456+00:00',
@@ -88,10 +87,7 @@ describe('profileOfRow', () => {
       socials: { twitch: 'someone' },
       setup: { mouse: 'viper', dpi: 1600, cm360: 34, gameId: null },
       finder: { state: 'found', cm360: 34 },
-      bannerChoice: 'podium',
       badgeChoice: null,
-      bannerUpload: null,
-      bannerHidden: false,
       avatarCustom: false,
       avatarHidden: false,
       createdAt: '2026-11-01T00:00:00.000Z',
@@ -101,20 +97,10 @@ describe('profileOfRow', () => {
     });
   });
 
-  it('carries the server\'s stamp as the upload, the hidden flag, and the choice as stored', () => {
-    const row = { ...PROFILE_ROW, banner: 'custom', banner_hidden: true, banner_ext: 'webp', banner_at: '2026-12-04T06:00:00.123+00:00' };
-    expect(profileOfRow(row)).toMatchObject({ bannerChoice: 'custom', bannerUpload: { ext: 'webp', v: Date.parse('2026-12-04T06:00:00.123Z') }, bannerHidden: true });
-    // A custom choice stays custom with no stamp: only what a profile shows needs the file.
-    expect(profileOfRow({ ...PROFILE_ROW, banner: 'custom' })).toMatchObject({ bannerChoice: 'custom', bannerUpload: null, bannerHidden: false });
-    for (const [banner_ext, banner_at] of [
-      ['gif', '2026-12-04T06:00:00+00:00'],
-      ['png', null],
-      [null, '2026-12-04T06:00:00+00:00'],
-      ['png', 'soon'],
-    ]) {
-      expect(profileOfRow({ ...PROFILE_ROW, banner_ext, banner_at })?.bannerUpload).toBeNull();
-    }
-    expect(profileOfRow({ ...PROFILE_ROW, banner_file: { ext: 'png', v: 1 } })).not.toHaveProperty('bannerFile');
+  it('ignores the banner columns a database may still send', () => {
+    const row = { ...PROFILE_ROW, banner: 'custom', banner_hidden: true, banner_ext: 'webp', banner_at: '2026-12-04T06:00:00.123+00:00', banner_file: { ext: 'png', v: 1 } };
+    const own = profileOfRow(row)!;
+    for (const key of ['banner', 'bannerChoice', 'bannerUpload', 'bannerHidden', 'bannerFile']) expect(key in own, key).toBe(false);
   });
 
   it('never carries the banned flag', () => {
@@ -135,11 +121,6 @@ describe('profileOfRow', () => {
     expect(profileOfRow({ ...PROFILE_ROW, handle_changed_at: 'soon' })).toBeNull();
   });
 
-  it('a banner it does not know is none', () => {
-    for (const banner of [null, undefined, 'nope', 7, 'Grid']) expect(profileOfRow({ ...PROFILE_ROW, banner })?.bannerChoice).toBeNull();
-    expect(profileOfRow({ ...PROFILE_ROW, banner: 'custom' })?.bannerChoice).toBe('custom');
-  });
-
   it('own profile badgeChoice', () => {
     expect(profileOfRow({ ...PROFILE_ROW, badge: 'beta' })?.badgeChoice).toBe('beta');
     expect(profileOfRow({ ...PROFILE_ROW, badge: 'dev' })?.badgeChoice).toBe('dev');
@@ -155,7 +136,7 @@ describe('profileOfRow', () => {
 describe('publicProfileOfJson', () => {
   it('maps profile_page with its counts', () => {
     const { id, handle, avatar_url, bio, country, socials, finder, created_at } = PROFILE_ROW;
-    const pub = { id, handle, avatar_url, bio, country, socials, setup: null, finder, banner: 'first-flicks', created_at };
+    const pub = { id, handle, avatar_url, bio, country, socials, setup: null, finder, created_at };
     expect(publicProfileOfJson({ ...pub, runs: 3, played_ms: 180000, drills: 3 })).toEqual({
       profile: {
         id: ID,
@@ -167,8 +148,6 @@ describe('publicProfileOfJson', () => {
         socials: { twitch: 'someone' },
         setup: null,
         finder: { state: 'found', cm360: 34 },
-        banner: 'first-flicks',
-        bannerFile: null,
         createdAt: '2026-11-01T00:00:00.000Z',
       },
       runs: 3,
@@ -178,15 +157,12 @@ describe('publicProfileOfJson', () => {
     });
   });
 
-  it('a custom banner comes with where it is stored, or shows none', () => {
+  it('ignores the banner keys profile_page still sends', () => {
     const { id, handle, created_at } = PROFILE_ROW;
-    const page = (over: object) => publicProfileOfJson({ id, handle, created_at, runs: 0, played_ms: 0, drills: 0, ...over })?.profile;
-    expect(page({ banner: 'custom', banner_file: { ext: 'jpg', v: 1764800000000 } })).toMatchObject({ banner: 'custom', bannerFile: { ext: 'jpg', v: 1764800000000 } });
-    for (const banner_file of [null, undefined, { ext: 'gif', v: 1 }, { ext: 'png' }, 'x/banner.png']) {
-      expect(page({ banner: 'custom', banner_file })).toMatchObject({ banner: null, bannerFile: null });
-    }
-    // A file beside any other banner is not carried.
-    expect(page({ banner: 'grid', banner_file: { ext: 'png', v: 1 } })).toMatchObject({ banner: 'grid', bannerFile: null });
+    const p = publicProfileOfJson({ id, handle, created_at, runs: 0, played_ms: 0, drills: 0, banner: 'custom', banner_file: { ext: 'png', v: 1 } })?.profile;
+    expect(p).toBeDefined();
+    expect('banner' in p!).toBe(false);
+    expect('bannerFile' in p!).toBe(false);
   });
 
   it('profile badges: dropped when unreadable, sorted, missing → []', () => {

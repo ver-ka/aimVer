@@ -4,7 +4,6 @@
 import type { Doc, Provider, RunRow, SubmitResult } from '../backend';
 import type { BadgeId } from '../badges';
 import { BOARDS, isBoard, rankRuns, type Board, type RankableRun, type RankedRun } from '../boards';
-import type { BannerFile } from '../bannerUpload';
 import { AVATAR_TYPES, avatarOfPath, isStorageAvatar } from '../avatarUpload';
 import { finishedSeasons, seasonWindow } from '../periods';
 import type { OwnProfile } from '../profile';
@@ -30,23 +29,14 @@ export interface FakeRun extends RunRow { userId: string; hidden: boolean; updat
 export const FAKE_STORAGE_ORIGIN = 'https://fakefakefakefakefake.supabase.co';
 
 /**
- * A profile as the database row holds it: `bannerHidden` is the owner's moderation flag for a custom
- * banner (banner_hidden), absent is false; `bannerStamp` the custom banner the server last wrote
- * (banner_ext and banner_at), absent is none; the rest the banner rate limit's columns. The file itself
- * lives in FakeState.banners. `avatarHidden` and the avatar slot's columns are the avatar's
+ * A profile as the database row holds it: `avatarHidden` and the avatar slot's columns are the avatar's
  * (avatar_hidden, avatar_busy_until, avatar_day, avatar_day_count), absent false and free; a custom
  * avatar is `avatarUrl` pointing at its file in FakeState.avatars.
  */
-export type StoredProfile = Omit<OwnProfile, 'bannerUpload' | 'bannerHidden' | 'avatarCustom' | 'avatarHidden' | 'badgeChoice'> & {
+export type StoredProfile = Omit<OwnProfile, 'avatarCustom' | 'avatarHidden' | 'badgeChoice'> & {
   banned: boolean;
-  /** The badge pick (profiles.badge), stored whether earned or not; absent is null (auto). */
+  /** The badge pick (profiles.badge), stored whether earned or not; absent is null (none). */
   badgeChoice?: BadgeId | null;
-  bannerHidden?: boolean;
-  bannerStamp?: BannerFile | null;
-  /** The banner slot (banner_busy_until, ms), the UTC day of the last counted upload (banner_day) and that day's uploads (banner_day_count); absent is free and none. */
-  bannerBusyUntil?: number;
-  bannerDay?: string;
-  bannerDayCount?: number;
   avatarHidden?: boolean;
   avatarBusyUntil?: number;
   avatarDay?: string;
@@ -130,9 +120,6 @@ export interface FakeDaily extends DailyRow { userId: string }
  */
 export const FIXTURE_DAILY_EPOCH = '2026-11-01';
 
-/** A stored custom banner (the bucket's object, which only the server writes): its content type, its bytes as base64, and when it was written (the fake's clock, ms). */
-export interface FakeBanner { type: string; data: string; at: number }
-
 /**
  * A stored award (the database's badges row, with its badge_runs): when it was earned, the runs that
  * hold a run-bound badge (RUN_BOUND; none for the rest), and whether the launch backfill granted it.
@@ -140,7 +127,7 @@ export interface FakeBanner { type: string; data: string; at: number }
  */
 export interface FakeBadge { userId: string; badge: BadgeId; at: string; runs: { runId: string; board: Board }[]; backfill: boolean }
 
-/** A stored custom avatar, as FakeBanner: its content type, its bytes as base64, and when it was written. */
+/** A stored custom avatar (the bucket's object, which only the server writes): its content type, its bytes as base64, and when it was written (the fake's clock, ms). */
 export interface FakeAvatar { type: string; data: string; at: number }
 
 export interface FakeState {
@@ -160,8 +147,6 @@ export interface FakeState {
   logs: Record<string, string>;
   /** path → when the log was last written (the fake's clock, ms); a log missing here has no known time, and is never an orphan. */
   logsAt: Record<string, number>;
-  /** The banners bucket: path (`<user id>/banner.<ext>`) → the object. */
-  banners: Record<string, FakeBanner>;
   /** The avatars bucket: path (`<user id>/avatar.<ext>`) → the object. */
   avatars: Record<string, FakeAvatar>;
   /** The database's submissions, `at` and `claimedAt` (the pending claim's lease start) in ms. */
@@ -219,7 +204,7 @@ export interface FakeState {
 }
 
 export function emptyState(): FakeState {
-  return { session: null, users: [], profiles: [], runs: [], docs: [], logs: {}, logsAt: {}, banners: {}, avatars: {}, submissions: [], reuses: [], mints: [], offline: false, delayMs: 0, skewMs: 0, pageCap: 1000, failing: [] };
+  return { session: null, users: [], profiles: [], runs: [], docs: [], logs: {}, logsAt: {}, avatars: {}, submissions: [], reuses: [], mints: [], offline: false, delayMs: 0, skewMs: 0, pageCap: 1000, failing: [] };
 }
 
 /**

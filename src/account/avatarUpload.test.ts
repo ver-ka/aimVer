@@ -7,6 +7,7 @@ import {
   avatarOriginalRule,
   avatarPath,
   avatarPaths,
+  avatarResOf,
   avatarRule,
   checkAvatar,
   encodeAvatar,
@@ -134,7 +135,7 @@ describe('avatar paths', () => {
     for (const p of avatarPaths(UID)) expect(avatarPath(avatarOfPath(p)!.userId, avatarOfPath(p)!.ext)).toBe(p);
     for (const p of [
       `${UID}/avatar.png`,
-      `${UID}/banner.webp`,
+      `${UID}/other.webp`,
       `${UID}/avatar.webp.png`,
       `../${UID}/avatar.webp`,
       `${UID}/../avatar.webp`,
@@ -171,8 +172,8 @@ describe('storageAvatarUrl and isStorageAvatar', () => {
       good.replace('https://', 'https://user@'),
       good.replace('.supabase.co', '.supabase.co:444'),
       good.replace('avatar.webp', 'avatar.png'),
-      good.replace('avatar.webp', 'banner.webp'),
-      good.replace('/avatars/', '/banners/'),
+      good.replace('avatar.webp', 'other.webp'),
+      good.replace('/avatars/', '/other/'),
       good.replace(UID, 'not-a-uuid'),
       good.replace(UID, UID.toUpperCase()),
       good.replace(UID, `${UID}/..`),
@@ -239,5 +240,25 @@ describe('encodeAvatar', () => {
     vi.stubGlobal('OffscreenCanvas', Canvas);
     expect(await encodeAvatar(blob(pngOf(400, 300), 'image/png'))).toEqual(new Uint8Array([1]));
     expect(calls).toEqual(['fillStyle #1b2230', 'fillRect 0 0 256 256', 'drawImage 50 0 300 300 0 0 256 256', 'convert image/jpeg']);
+  });
+});
+
+describe('avatarResOf', () => {
+  const urlOf = (b: unknown) => (typeof b === 'object' && b !== null && typeof (b as { url?: unknown }).url === 'string' ? (b as { url: string }).url : null);
+
+  it('the route\'s answer as a call\'s', () => {
+    expect(avatarResOf(200, { url: 'u' }, urlOf)).toEqual({ ok: true, data: 'u' });
+    expect(avatarResOf(200, { nope: 1 }, urlOf)).toEqual({ ok: false, error: 'failed' });
+    expect(avatarResOf(400, { error: 'invalid' }, urlOf)).toEqual({ ok: false, error: 'invalid' });
+    expect(avatarResOf(413, { error: 'too_large' }, urlOf)).toEqual({ ok: false, error: 'too_large' });
+    expect(avatarResOf(429, { error: 'too_fast' }, urlOf)).toEqual({ ok: false, error: 'too_fast' });
+    for (const [status, body] of [
+      [401, { error: 'unauthorised' }],
+      [403, { error: 'refused' }],
+      [500, { error: 'failed' }],
+      [502, null],
+    ] as const) {
+      expect(avatarResOf(status, body, urlOf)).toEqual({ ok: false, error: 'failed' });
+    }
   });
 });

@@ -42,9 +42,8 @@ export default function PrivacyPage() {
           <li>your settings, custom presets, playlists and finder sessions, so they follow you to another device;</li>
           <li>
             for ranked runs, the input log of the run (a recording of your mouse and clicks, compressed). It is kept only while the run
-            is your best on its board for all time or this week; a daily cleanup deletes the rest;
+            is your best on its board for all time or this week; a daily cleanup deletes the rest.
           </li>
-          <li>a custom banner image, if you upload one.</li>
         </ul>
         <p>Your runs, history and settings are saved in this browser first. Syncing never holds up play.</p>
       </section>
@@ -54,7 +53,7 @@ export default function PrivacyPage() {
         <p>Public, to anyone with the link:</p>
         <ul>
           <li>
-            your profile: handle, avatar, country, bio, socials, joined date, your banner, and your setup card and finder result unless
+            your profile: handle, avatar, country, bio, socials, joined date, and your setup card and finder result unless
             you hide them;
           </li>
           <li>how many runs you have, your time played, your drills played, and how many runs you played on each day;</li>
@@ -113,10 +112,10 @@ export default function PrivacyPage() {
         <p>
           On the <Link href="/account">account</Link> page you can edit your profile, hide your setup card and finder result, export everything aimVer holds
           for you as a JSON file, and delete your account. Deleting removes your profile, runs, settings, presets, playlists, finder
-          sessions, ranked-run records, stored logs, banner and avatar, and your login with Supabase Auth. If a banned account
+          sessions, ranked-run records, stored logs, avatar, and your login with Supabase Auth. If a banned account
           is deleted, aimVer keeps a one-way hash of its sign-in identity (the provider and your account id there), so that a new
           account with the same sign-in starts banned. A copy of your
-          banner or avatar that a browser or Supabase&apos;s network has cached can still be served for up to 5 minutes, and one that
+          avatar that a browser or Supabase&apos;s network has cached can still be served for up to 5 minutes, and one that
           was still uploading as you deleted is removed by the daily cleanup within 17 days. Data in this browser is not touched;
           sign out and clear it from your browser if you want that gone too.
         </p>

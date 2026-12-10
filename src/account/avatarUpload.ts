@@ -3,7 +3,7 @@
 // 20261204000013_avatars.sql). Only the server writes it (POST /api/avatar, src/server/avatar.ts),
 // after holding the bytes to avatarRule: WebP or JPEG by the file's first bytes (never its name or
 // its declared type), not animated, exactly AVATAR_SIDE × AVATAR_SIDE pixels read from the image's own
-// header (imageInfo, src/account/bannerUpload.ts), at most AVATAR_BYTES_MAX bytes. The client first
+// header (imageInfo, src/account/image.ts), at most AVATAR_BYTES_MAX bytes. The client first
 // checks the player's file against avatarOriginalRule (PNG, JPEG or WebP; larger limits, for a quick
 // answer), then re-encodes it (encodeAvatar: the centre square drawn at 256 × 256, always a JPEG at
 // AVATAR_QUALITY, since a share card's renderer draws no WebP; a WebP stored before still passes
@@ -15,7 +15,7 @@
 // with `?v=` its upload time so a replaced picture shows at once. isStorageAvatar is that shape and
 // nothing else; the database's profiles_avatar_url_check says the same.
 
-import { BANNER_TYPES, encodeDrawn, imageInfo } from './bannerUpload';
+import { IMAGE_TYPES, encodeDrawn, imageInfo } from './image';
 
 export const AVATAR_BUCKET = 'avatars';
 export const AVATAR_EXTS = ['webp', 'jpg'] as const;
@@ -102,7 +102,6 @@ export const encodeAvatar: EncodeAvatar = (file) =>
       return { sx, sy, sw: side, sh: side, width: AVATAR_SIDE, height: AVATAR_SIDE };
     },
     AVATAR_QUALITY,
-    'image/jpeg',
   );
 
 /**
@@ -117,7 +116,7 @@ export async function checkAvatar(file: unknown, encode: EncodeAvatar = encodeAv
   const original = avatarOriginalRule(bytes);
   if (typeof original === 'string') return original;
   // avatarOriginalRule took it, so imageInfo reads it: sent as the type its bytes are.
-  const encoded = await encode(new Blob([bytes], { type: BANNER_TYPES[imageInfo(bytes)!.ext] }));
+  const encoded = await encode(new Blob([bytes], { type: IMAGE_TYPES[imageInfo(bytes)!.ext] }));
   return encoded === null ? 'invalid' : avatarRule(encoded);
 }
 
@@ -158,4 +157,21 @@ function storageAvatarMatch(url: string, origin: string | null): string | null {
   if (base === 'null') return null;
   const prefix = `${base}/storage/v1/object/public/${AVATAR_BUCKET}/`;
   return url.startsWith(prefix) ? (STORAGE_TAIL.exec(url.slice(prefix.length))?.[1] ?? null) : null;
+}
+
+/**
+ * An avatar route's answer (POST /api/avatar) as a call's: 200 the stored file's URL (`ok` reads it
+ * from the body); an `invalid`, `too_large` or `too_fast` (429, the rate limit) refusal as itself;
+ * anything else (401, 403 for a player who may not have one, 5xx) `failed`.
+ */
+export function avatarResOf<T>(status: number, body: unknown, ok: (body: unknown) => T | null):
+  | { ok: true; data: T }
+  | { ok: false; error: 'invalid' | 'too_large' | 'too_fast' | 'failed' } {
+  const error = typeof body === 'object' && body !== null && 'error' in body ? (body as { error: unknown }).error : undefined;
+  if (status === 200 && error === undefined) {
+    const data = ok(body);
+    return data === null ? { ok: false, error: 'failed' } : { ok: true, data };
+  }
+  if (error === 'invalid' || error === 'too_large' || error === 'too_fast') return { ok: false, error };
+  return { ok: false, error: 'failed' };
 }

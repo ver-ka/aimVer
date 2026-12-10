@@ -36,7 +36,6 @@ describe('handleAvatar, handleAvatarAs and handleAvatarDelete', () => {
       socials: {},
       setup: null,
       finder: null,
-      bannerChoice: null,
       createdAt: new Date(NOW).toISOString(),
       showSetup: true,
       showFinder: true,
@@ -238,11 +237,5 @@ describe('handleAvatar, handleAvatarAs and handleAvatarDelete', () => {
     state = { ...state, skewMs: midnight + 86_400_000 - Date.now() + 1000 };
     expect((await handleAvatar(deps, ME, webpOf(256, 256))).status).toBe(200);
     expect([me().avatarDay, me().avatarDayCount]).toEqual(['2026-12-06', 1]);
-  });
-
-  it('the avatar slot is not the banner\'s: one of each may go up together', async () => {
-    const { handleBanner } = await import('./banner');
-    expect((await handleAvatar(deps, ME, webpOf(256, 256))).status).toBe(200);
-    expect((await handleBanner(deps, ME, pngOf(10, 10))).status).toBe(200);
   });
 });

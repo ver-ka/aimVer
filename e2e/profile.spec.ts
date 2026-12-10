@@ -1,7 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { BANNERS, type ArtBannerId } from '../src/account/banners';
 import { BOARDS, topLabel } from '../src/account/boards';
 import { counted, ranked, seasonStandings, type FakeState } from '../src/account/fake/state';
 import { BADGES, badgeDef, type BadgeId } from '../src/account/badges';
@@ -14,7 +13,7 @@ import type { Platform } from '../src/account/socials';
 import { formatCm360 } from '../src/app/settings/logic';
 import { boardName } from '../src/app/leaderboards/logic';
 import { badgeLines, badgeTip, bestPlacement, heatmapCells, playedLabel, profileSeasons, setupRows } from '../src/app/u/logic';
-import { SEASONS_NOW, asPlayer, drawnImage, fakeState, fixture, signedIn, useFake, withCustomBanner, withJanuaryRuns, withLoggedRun } from './account';
+import { SEASONS_NOW, asPlayer, fakeState, fixture, signedIn, useFake, withJanuaryRuns, withLoggedRun } from './account';
 import { SHEET_THEMES, expectPng, noSentences, paletteColour, withTheme, withoutDevIndicator } from './helpers';
 
 // The public profile at /u/<handle>, against the in-page fake and its seeded fixture.
@@ -32,33 +31,6 @@ function player(state: FakeState, handle: string) {
 function heldOwner(state: FakeState): string {
   const run = state.runs.find((r) => r.held)!;
   return state.profiles.find((p) => p.id === run.userId)!.handle;
-}
-
-/**
- * Each banner on its own player who may show it (an unlockable on one who holds it, a built-in on a
- * generated player), set in `state`; the handle of each.
- */
-function withBanners(state: FakeState): Map<ArtBannerId, string> {
-  const board = (drill: string) => BOARDS.filter((b) => b.drill === drill);
-  const rows = (boards: typeof BOARDS, max: number) => boards.flatMap((b) => ranked(counted(state), b, null).filter((r) => r.rank <= max).map((r) => r.userId));
-  const candidates = (id: ArtBannerId): string[] => {
-    if (id === 'podium') return [player(state, 'demo').id];
-    if (id === 'top10') return rows(BOARDS, 10).filter((u) => rows(BOARDS, 3).every((x) => x !== u));
-    if (id.startsWith('first-')) return rows(board(id.slice('first-'.length)), 1);
-    return state.profiles.filter((p) => !p.banned && !['demo', 'empty', 'quiet'].includes(p.handle)).map((p) => p.id);
-  };
-  const used = new Set<string>();
-  const who = new Map<ArtBannerId, string>();
-  for (const b of BANNERS) {
-    const id = candidates(b.id).find((u) => !used.has(u));
-    if (id === undefined) continue;
-    used.add(id);
-    const p = state.profiles.find((x) => x.id === id)!;
-    p.bannerChoice = b.id;
-    who.set(b.id, p.handle);
-  }
-  expect(who.size).toBe(BANNERS.length);
-  return who;
 }
 
 /**
@@ -411,54 +383,25 @@ test.describe('profile', () => {
     await expect(profile(page).getByRole('heading')).toHaveText('not found');
   });
 
-  test('banner: across the head while allowed; an unearned one shows none', async ({ page }) => {
-    const state = fixture();
-    await useFake(page, state);
-    // demo holds a podium place; quiet's is a built-in.
-    for (const [handle, id] of [
-      ['demo', 'podium'],
-      ['quiet', 'dusk'],
-    ] as const) {
+  test('the head fits at both widths, for any player: nothing scrolls sideways', async ({ page }) => {
+    await useFake(page, fixture());
+    for (const handle of ['demo', 'quiet', 'empty']) {
       await open(page, handle);
-      const banner = page.getByTestId('profile-head').locator('.pf-banner');
-      await expect(banner).toHaveAttribute('data-banner', id);
-      await expect(banner).toHaveAttribute('aria-hidden', 'true');
-      // It spans the head, edge to edge, at both widths.
       for (const w of [1440, 390]) {
         await page.setViewportSize({ width: w, height: 844 });
-        // Once laid out at this width: nothing scrolls sideways.
         await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), { message: `${handle} at ${w}` }).toBe(0);
-        const [b, head] = [await banner.boundingBox(), await page.getByTestId('profile-head').boundingBox()];
-        expect([b!.x, b!.y, b!.width]).toEqual([head!.x, head!.y, head!.width]);
       }
       await page.setViewportSize({ width: 1280, height: 720 });
     }
-    // The held run's owner claims gridshot's #1 on a run that does not count; the hidden run's owner a custom banner.
-    for (const r of [state.runs.find((x) => x.held)!, state.runs.find((x) => x.hidden)!]) {
-      await open(page, state.profiles.find((p) => p.id === r.userId)!.handle);
-      await expect(page.getByTestId('profile-head').locator('.pf-banner')).toHaveCount(0);
-    }
-    await open(page, 'empty');
-    await expect(page.getByTestId('profile-head').locator('.pf-banner')).toHaveCount(0);
   });
 
-  test('banner: the head keeps one height, banner or not, and the skeleton reserves it', async ({ page }) => {
-    const state = fixture();
-    const heights: Record<string, number[]> = { banner: [], none: [], skeleton: [] };
-    await useFake(page, state);
-    for (const key of ['banner', 'none'] as const) {
-      if (key === 'none') {
-        await page.evaluate(() => {
-          const s = window.__aimverFake!.get();
-          window.__aimverFake!.set({ profiles: s.profiles.map((p) => (p.handle === 'quiet' ? { ...p, bannerChoice: null } : p)) });
-        });
-      }
-      for (const w of [1440, 390]) {
-        await page.setViewportSize({ width: w, height: 844 });
-        await open(page, 'quiet');
-        await expect(page.getByTestId('profile-head').locator('.pf-banner')).toHaveCount(key === 'banner' ? 1 : 0);
-        heights[key].push((await page.getByTestId('profile-head').boundingBox())!.height);
-      }
+  test('the skeleton reserves the head\'s height', async ({ page }) => {
+    const heights: Record<string, number[]> = { head: [], skeleton: [] };
+    await useFake(page, fixture());
+    for (const w of [1440, 390]) {
+      await page.setViewportSize({ width: w, height: 844 });
+      await open(page, 'quiet');
+      heights.head.push((await page.getByTestId('profile-head').boundingBox())!.height);
     }
     // The skeleton, while the profile is still being read: quiet is ranked, with no bio or socials.
     await page.evaluate(() => window.__aimverFake!.set({ delayMs: 60_000 }));
@@ -467,100 +410,28 @@ test.describe('profile', () => {
       await page.goto('/u/quiet');
       heights.skeleton.push((await page.locator('.pf-skel-head').boundingBox())!.height);
     }
-    expect(heights.banner).toEqual(heights.none);
     // Within a pixel: the text's line heights fall on fractions.
-    heights.skeleton.forEach((h, i) => expect(Math.abs(h - heights.none[i]), `skeleton at ${[1440, 390][i]}`).toBeLessThan(1));
+    heights.skeleton.forEach((h, i) => expect(Math.abs(h - heights.head[i]), `skeleton at ${[1440, 390][i]}`).toBeLessThan(1));
   });
 
   for (const mode of ['dark', 'light'] as const) {
-  test(`banner: the head\'s text reads on every banner, at 1440 and 390, in ${mode} mode`, async ({ page }) => {
-    test.setTimeout(120_000);
-    await page.addInitScript((m) => localStorage.setItem('aimver.mode', m), mode);
-    const state = fixture();
-    const who = withBanners(state);
-    await useFake(page, state);
-    const worst: Record<string, { figures: number; labels: number }> = {};
-    for (const w of [1440, 390]) {
-      await page.setViewportSize({ width: w, height: 844 });
-      // Without a banner first: the plain card's own figures.
-      await open(page, 'empty');
-      worst[`none ${w}`] = await heroContrast(page);
-      for (const [id, handle] of who) {
-        await open(page, handle);
-        await expect(page.getByTestId('profile-head').locator('.pf-banner')).toHaveAttribute('data-banner', id);
-        worst[`${id} ${w}`] = await heroContrast(page);
+    test(`the head\'s text reads, at 1440 and 390, in ${mode} mode`, async ({ page }) => {
+      await page.addInitScript((m) => localStorage.setItem('aimver.mode', m), mode);
+      await useFake(page, fixture());
+      const worst: Record<string, { figures: number; labels: number }> = {};
+      for (const w of [1440, 390]) {
+        await page.setViewportSize({ width: w, height: 844 });
+        for (const handle of ['empty', 'demo']) {
+          await open(page, handle);
+          worst[`${handle} ${w}`] = await heroContrast(page);
+        }
       }
-    }
-    if (process.env.SCREENS) fs.writeFileSync(path.join(process.env.SCREENS, `banner-contrast-${mode}.json`), JSON.stringify(worst, null, 1));
-    for (const [k, c] of Object.entries(worst)) {
-      expect(c.figures, `${k} figures`).toBeGreaterThanOrEqual(4.5);
-      // The labels' grey (--dim) reads at 4.1 on the plain card; on a banner at least 3.7, as on the page's background.
-      expect(c.labels, `${k} labels`).toBeGreaterThanOrEqual(3.7);
-    }
-  });
-}
-
-  test('custom banner: the player\'s image across the head, cropped to fill, decorative; the head keeps its height and its text reads', async ({ page }) => {
-    const dusk = await drawnImage(page, 'image/webp');
-    const bright = await drawnImage(page, 'image/png', 1500, 500, 'bright');
-    await useFake(page, withCustomBanner(fixture(), 'quiet', dusk));
-    const head = page.getByTestId('profile-head');
-    const banner = head.locator('.pf-banner');
-    const img = banner.locator('img');
-    const heights: Record<string, number[]> = { custom: [], none: [] };
-    for (const w of [1440, 390]) {
-      await page.setViewportSize({ width: w, height: 844 });
-      await open(page, 'quiet');
-      await expect(banner).toHaveAttribute('data-banner', 'custom');
-      await expect(banner).toHaveAttribute('aria-hidden', 'true');
-      await expect(img).toHaveAttribute('alt', '');
-      // Built from the player's id and the stored extension: the fake's stored bytes.
-      expect(await img.getAttribute('src')).toBe(`data:image/webp;base64,${dusk.toString('base64')}`);
-      await expect.poll(() => img.evaluate((el: HTMLImageElement) => (el.complete ? el.naturalWidth : 0))).toBe(1500);
-      expect(await img.evaluate((el) => getComputedStyle(el).objectFit)).toBe('cover');
-      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
-      const [b, h, i] = [await banner.boundingBox(), await head.boundingBox(), await img.boundingBox()];
-      expect([b!.x, b!.y, b!.width]).toEqual([h!.x, h!.y, h!.width]);
-      expect([i!.x, i!.y, i!.width, i!.height]).toEqual([b!.x, b!.y, b!.width, b!.height]);
-      heights.custom.push(h!.height);
-    }
-    // Over a pale picture the handle and the numbers still read, on their panels.
-    await page.evaluate((data) => {
-      const s = window.__aimverFake!.get();
-      const path = Object.keys(s.banners)[0].replace(/webp$/, 'png');
-      const v = Date.now();
-      window.__aimverFake!.set({
-        banners: { [path]: { type: 'image/png', data, at: v } },
-        profiles: s.profiles.map((p) => (p.handle === 'quiet' ? { ...p, bannerStamp: { ext: 'png', v } } : p)),
-      });
-    }, bright.toString('base64'));
-    for (const w of [1440, 390]) {
-      await page.setViewportSize({ width: w, height: 844 });
-      await open(page, 'quiet');
-      await expect.poll(() => img.evaluate((el: HTMLImageElement) => (el.complete ? el.naturalWidth : 0))).toBe(1500);
-      const c = await heroContrast(page);
-      expect(c.figures, `figures at ${w}`).toBeGreaterThanOrEqual(4.5);
-      expect(c.labels, `labels at ${w}`).toBeGreaterThanOrEqual(3.7);
-    }
-    // Hidden by the owner, or gone: none, and the head the same height.
-    await page.evaluate(() => {
-      const s = window.__aimverFake!.get();
-      window.__aimverFake!.set({ profiles: s.profiles.map((p) => (p.handle === 'quiet' ? { ...p, bannerHidden: true } : p)) });
+      for (const [k, c] of Object.entries(worst)) {
+        expect(c.figures, `${k} figures`).toBeGreaterThanOrEqual(4.5);
+        expect(c.labels, `${k} labels`).toBeGreaterThanOrEqual(3.7);
+      }
     });
-    for (const w of [1440, 390]) {
-      await page.setViewportSize({ width: w, height: 844 });
-      await open(page, 'quiet');
-      await expect(banner).toHaveCount(0);
-      heights.none.push((await head.boundingBox())!.height);
-    }
-    expect(heights.custom).toEqual(heights.none);
-    await page.evaluate(() => {
-      const s = window.__aimverFake!.get();
-      window.__aimverFake!.set({ banners: {}, profiles: s.profiles.map((p) => (p.handle === 'quiet' ? { ...p, bannerHidden: false, bannerStamp: null } : p)) });
-    });
-    await open(page, 'quiet');
-    await expect(banner).toHaveCount(0);
-  });
+  }
 
   test('share card: title, open graph and twitter tags, and a 1200 x 630 png', async ({ request }) => {
     // As a link unfurler asks: a bot that reads the head without running scripts.
@@ -591,7 +462,6 @@ test.describe('profile', () => {
     // A player's card is kept ten minutes by the CDN; the wordmark a day.
     const card = 'public, max-age=0, s-maxage=600';
     const wordmark = 'public, max-age=0, s-maxage=86400, stale-while-revalidate=86400';
-    // demo's card carries the podium banner, quiet's dusk; empty has none.
     await expectPng(request, og!, 'demo', card);
     await expectPng(request, og!.replace('/u/demo/', '/u/quiet/'), 'quiet', card);
     await expectPng(request, og!.replace('/u/demo/', '/u/empty/'), 'empty', card);
@@ -1103,40 +973,6 @@ test.describe('screens', () => {
       await page.screenshot({ path: path.join(DIR!, `profile-${name}-${w}.png`), fullPage: true });
     }
   }
-
-  test('banner screens', async ({ page }) => {
-    const state = fixture();
-    const who = withBanners(state);
-    await useFake(page, state);
-    for (const [id, handle] of who) {
-      await open(page, handle);
-      await expect(page.getByTestId('profile-head').locator('.pf-banner')).toHaveAttribute('data-banner', id);
-      for (const [w, h] of [
-        [1440, 900],
-        [390, 844],
-      ] as const) {
-        await page.setViewportSize({ width: w, height: h });
-        await page.waitForTimeout(150);
-        await page.screenshot({ path: path.join(DIR!, `profile-banner-${id}-${w}.png`) });
-      }
-    }
-  });
-
-  test('custom banner screens', async ({ page }) => {
-    const dusk = await drawnImage(page, 'image/webp');
-    const state = withCustomBanner(fixture(), 'demo', dusk);
-    await useFake(page, state);
-    await open(page, 'demo');
-    await expect(page.getByTestId('profile-head').locator('.pf-banner')).toHaveAttribute('data-banner', 'custom');
-    for (const [w, h] of [
-      [1440, 900],
-      [390, 844],
-    ] as const) {
-      await page.setViewportSize({ width: w, height: h });
-      await page.waitForTimeout(150);
-      await page.screenshot({ path: path.join(DIR!, `profile-banner-custom-${w}.png`) });
-    }
-  });
 
   // The badges strip on players holding all six (a #1 on boards, backfilled and recent ones), a few and
   // one, a tip open, in ice and frost at both widths.

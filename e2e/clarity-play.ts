@@ -145,7 +145,7 @@ export async function readySeasons(page: Page): Promise<void> {
   await expect(page.getByTestId('season')).toHaveCount(2);
 }
 
-/** demo's own profile: banner, bio, socials, setup, bests, activity, progress and recent. */
+/** demo's own profile: bio, socials, setup, bests, activity, progress and recent. */
 export async function readyProfile(page: Page): Promise<void> {
   await openInWorld(page, '/u/demo');
   await expect(page.getByTestId('profile-socials')).toBeVisible();
@@ -186,11 +186,11 @@ export async function readyClaim(page: Page): Promise<void> {
   await expect(page.getByTestId('claim-error')).toBeVisible();
 }
 
-/** The account's editor, filled, with the unlockable banners read (all locked for this player). */
+/** The account's editor, filled, with the badge picker read (no badges yet for this player). */
 export async function readyAccountEditor(page: Page): Promise<void> {
   await openAccount(page, signedIn('player', { bio: 'GG EZ', country: 'se', socials: { x: 'VexAim', twitch: 'player', website: 'https://demo.gg/' } }));
   await expect(page.getByTestId('account').getByRole('textbox', { name: 'bio', exact: true })).toHaveValue('GG EZ');
-  await expect(page.getByTestId('banner-unlocks').getByText('locked', { exact: true }).first()).toBeVisible();
+  await expect(page.getByTestId('badge-empty')).toBeVisible();
 }
 
 /** The editor as demo (several badges), scrolled to the badge picker, the earned badges read. */

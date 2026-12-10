@@ -35,8 +35,6 @@ interface Loaded {
   bests: Part<BestRow[]>;
   activity: Part<HeatCell[]>;
   recent: Part<RecentRow[]>;
-  /** The server's custom banner URL, for the first paint. */
-  customUrl?: string | null;
   /** The graph's series read ahead of its opening, for the board it will likely open on. */
   ahead?: Ahead;
 }
@@ -142,7 +140,7 @@ const painted = (v: View): v is { state: 'ok' } & Loaded => v.state === 'ok' && 
 
 /** The server's first paint: the profile and its bests at once, the rest loading until the page's own reads answer. */
 function firstPaint(initial: ProfileInitial): View {
-  return { state: 'ok', backend: null, page: initial.page, bests: { state: 'ok', data: initial.bests }, activity: { state: 'loading' }, recent: { state: 'loading' }, customUrl: initial.customUrl };
+  return { state: 'ok', backend: null, page: initial.page, bests: { state: 'ok', data: initial.bests }, activity: { state: 'loading' }, recent: { state: 'loading' } };
 }
 
 export function ProfileClient({ handle, initial = null }: { handle: string; initial?: ProfileInitial | null }): ReactElement {
@@ -281,11 +279,6 @@ function Profile({ data, seasons, own, retryPart }: { data: Loaded; seasons: Par
       }),
     [backend, p.id, ahead],
   );
-  // From the player's id and the file's known extension alone; once per read (the server's, on the first paint).
-  const customUrl = useMemo(
-    () => (p.bannerFile === null ? null : backend !== null ? backend.bannerUrl(p.id, p.bannerFile) : (data.customUrl ?? null)),
-    [backend, p.id, p.bannerFile, data.customUrl],
-  );
   const ranked = bests.state === 'ok' ? bests.data : [];
   // A failed read (or none yet) adds nothing: no section and no retry.
   const seasonLines = useMemo(() => (seasons.state === 'ok' ? profileSeasons(seasons.data, p.id) : []), [seasons, p.id]);
@@ -302,7 +295,7 @@ function Profile({ data, seasons, own, retryPart }: { data: Loaded; seasons: Par
     ) : null;
   return (
     <>
-      <Header page={page} own={own} placement={bestPlacement(ranked)} about={about} customUrl={customUrl} />
+      <Header page={page} own={own} placement={bestPlacement(ranked)} about={about} />
       {/* With the profile's own read (ProfilePage): drawn in the first paint, so nothing below it moves. */}
       <Badges badges={page.badges} />
       <div className={rows.length > 0 ? 'pf-mid' : 'pf-mid pf-solo'}>
