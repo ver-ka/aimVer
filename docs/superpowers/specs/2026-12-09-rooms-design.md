@@ -256,7 +256,7 @@ Tasks 1–15 on `rooms`, with `main` (b91419f: badges, PR #2, the finder change)
   - `room_round` returns the database's `now`; the submit route answers `too_soon` (before go plus the summary's own end) and `late` (past the deadline) on it before any unzip. The check after the replay stays.
   - Replay claims: `room_round` with the open round takes a claim for the caller's slot under the room lock: one at a time (a claim younger than 10 s answers 503 `pending`), at most 6 per slot and 300 an hour per player (`too_fast`, 429). A claim lapses by itself after 10 s; a forfeit asks none.
   - Member calls that change nothing (`room_ready`, `room_watch`, `room_public`, `room_lock`, `room_make_host` on oneself or the host, `room_kick` of an already kicked member, identical settings) write nothing and send no nudge.
-  - Member writes (`room_ready`, `room_watch`, `room_kick`, `room_make_host`, `room_public`, `room_lock`, `room_new_match`) are at most 60 a minute per member (`acts_at`, `acts_n`); past it `busy`, nothing written. Reads (`room_state`, `room_seen`), `room_leave` and the `/settings` route are not counted.
+  - Member writes (`room_ready`, `room_watch`, `room_kick`, `room_make_host`, `room_public`, `room_lock`, `room_new_match`, and `room_settings` from the `/settings` route) are at most 60 a minute per member (`acts_at`, `acts_n`); past it `busy` (the route's 409), nothing written and no nudge. Reads (`room_state`, `room_seen`) and `room_leave` are not counted.
   - Lock order: `room_state`, `room_round` and `room_submit` prove membership or roster with a plain select before they lock the room row, as `room_enter_as` does; a stranger's call never locks a room.
   - `have_room` (create) counts current membership only. A submit `round` beyond int32 is 404 `no_round`.
 - **Channel:** private topic `room:<room uuid>`. Every write that changes a room sends one `nudge` from the database (`realtime.send` inside an exception handler).
@@ -312,8 +312,8 @@ Tasks 1–15 on `rooms`, with `main` (b91419f: badges, PR #2, the finder change)
   - A bus still down 30 s after it was up is replaced by a fresh subscribe.
   - The page reads when the bus comes up and when it drops.
   - A read sent before a `leave` answered is dropped.
-- **Submit retries:** at once, then after 1 s, 3 s and every 5 s while the round's deadline allows, on `failed`, `offline` and `pending` (1 s); at most 6 sends. `done`, `too_fast` and other refusals are final.
-- **Pages:** `sign in to join` carries `from` (the room, or `/rooms`) so sign in comes back; after the handle claim the account page stays where it is. A refused join shows its note beside an enabled `join`. The watch view has `leave`. The results' member list shows no ready states. A score with decimals is not eased. The reaction buttons are off while the bus is down. `/rooms` reads again every 20 s while visible, and a failed read shows `busy`.
+- **Submit retries:** at once, then after 1 s, 3 s and every 5 s while the round's deadline allows, on `failed` and `offline`; at most 6 such sends. A `pending` answer (another call of this run is being judged; it takes no replay) is asked again after 1 s and is not counted toward the 6: only the deadline bounds it. `done`, `too_fast` and other refusals are final.
+- **Pages:** `sign in to join` carries `from` (the room, or `/rooms`) so sign in comes back; a brand-new player who signed in through it is sent there after the handle claim too (the claim form takes the stored return path and clears it). A signed-in player with no handle who opens the link is shown the claim form, which stays on the account page after the claim. A refused join (`full`, `locked`, `busy`) shows its note beside an enabled `join`; a join refused `kicked` shows `kicked` in its place. The member row's actions column sizes to its content, so the armed `kick` does not cover the ready text. The watch view has `leave`. The results' member list shows no ready states. A score with decimals is not eased. The reaction buttons are off while the bus is down. `/rooms` reads again every 20 s while visible, and a failed read shows `busy`.
 - **The public list** hides a room with no current member seen within 60 s.
 - **Live standings:** no sidebar. During one's own run there is a compact line in the HUD row (place of n and the gap; the `live standings` toggle hides it). The full list shows only when not playing. The full-screen stage would have put a sidebar over targets.
 - **Banned:** a banned player sees the not-found block, as on profiles. The settings refusal reads `one drill only` (owner to confirm the label, below).
@@ -342,6 +342,9 @@ Tasks 1–15 on `rooms`, with `main` (b91419f: badges, PR #2, the finder change)
 - The keepalive forfeit can carry an expired token (401). The deadline still gives dnf.
 - Below about 95° horizontal FOV, the solo HUD band already overlaps the highest targets' spawn area. This does not come from rooms (numbers in `src/app/room/hudBand.test.ts`).
 - The replay claim's 10 s can lapse under a replay slower than that; a second call then replays too (still at most 6 per slot).
+- The hourly start and replay caps are counted under the room's lock, so a player in k rooms at once can pass a cap by about k−1, once.
+- `room_state` can answer a player kicked in the same instant with the plain outside view rather than `kicked`.
+- The submit retry keeps going for up to 20 s after the page is left (at most 6 sends that were not answered `pending`, never past the deadline).
 - Deferred minors (selected from the build ledger, `.superpowers/sdd/2026-12-09-rooms/progress.md`, for a later pass):
   - one-round winner read from current members only;
   - a crafted room-labelled run sent via ticketed `/api/runs` is stored as an unverified run;
@@ -358,7 +361,8 @@ Tasks 1–15 on `rooms`, with `main` (b91419f: badges, PR #2, the finder change)
   - a custom code's match buttons stay disabled after a reload until the code is pasted again;
   - `heldRound` is not cleared on an `outside` read;
   - the full list is rebuilt each 250 ms tick;
-  - the cron's rooms stage has no time limit of its own.
+  - the cron's rooms stage has no time limit of its own;
+  - the lobby's `busy` note does not clear by itself.
 
 ### Owner's check (one line per sheet screen; `.superpowers/look/rooms-sheet/<theme>/<screen>.png`, ice and frost at 1440)
 - `rooms` (ice, frost):
@@ -371,11 +375,13 @@ Tasks 1–15 on `rooms`, with `main` (b91419f: badges, PR #2, the finder change)
 - `room-full` (ice, frost):
 - `room-kicked` (ice, frost):
 - `rooms-busy` (ice, frost):
+- `lobby-kick-armed` (ice, frost):
 
 ### Owner to confirm (still open)
 - The settings refusal's label `one drill only`.
 - `copy link` is an icon only.
 - The sheet has no `void` screen.
+- On the watch view, `leave` sits directly above the reaction buttons.
 
 (Settled by the owner on 2026-12-09, now decisions above: `end match` between rounds whoever is present; `kick` asks first; the phase words `in game` and `finished`.)
 
@@ -437,7 +443,8 @@ Do these in order. Nothing here was run against the live project, Supabase or Ve
    - **The results:** they rank both, and `rematch` works.
    - **Listing and signed out:**
      - `/rooms` does not list the room; toggle public and it appears;
-     - a signed-out browser on the link sees `sign in to join`.
+     - a signed-out browser on the link sees `sign in to join`;
+     - a brand-new account (never signed in) invited by link signs in, claims a handle and lands on that room.
    - **Pointer lock:** Esc releases it without ending the run, and a click re-locks.
    - **Things only the live project can prove:**
      - a database nudge reaches a subscribed member (a ready toggle shows on the other browser at once);
