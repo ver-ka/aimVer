@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactElement } from 're
 import type { Backend, BestRow, ProfileInitial, ProfilePage, RecentRow, Res, SeasonPodium, SeriesPoint } from '../../../account/backend';
 import type { Board } from '../../../account/boards';
 import { loadBackend, sessionMaybeHeld } from '../../../account/client';
+import { FAILED, safe } from '../../../account/reads';
 import { HANDLE_RE, normaliseHandle } from '../../../account/handle';
 import { Button, ButtonLink } from '../../components/Button';
 import { useAccount, useSessionKnown } from '../../components/useAccount';
@@ -43,16 +44,6 @@ interface Loaded {
 type View = { state: 'loading' } | { state: 'missing' } | { state: 'error'; error: 'offline' | 'failed' } | ({ state: 'ok' } & Loaded);
 
 const OFFLINE = { state: 'error', error: 'offline' } as const;
-const FAILED = { ok: false, error: 'failed' } as const;
-
-/** A read that never rejects: a thrown call is `failed`. */
-function safe<T>(read: () => Promise<Res<T>>): Promise<Res<T>> {
-  try {
-    return read().catch(() => FAILED);
-  } catch {
-    return Promise.resolve(FAILED);
-  }
-}
 
 /** One section's read, by key. */
 function readPart(b: Backend, id: string, key: Key): Promise<Res<BestRow[] | HeatCell[] | RecentRow[]>> {

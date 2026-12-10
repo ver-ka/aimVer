@@ -250,23 +250,33 @@ export default function FinderClient() {
     [mode, onEnd],
   );
 
-  /** Takes the lock (inside the click) and starts `plan` from its warm-up. */
-  const begin = useCallback(
-    async (plan: SessionPlan) => {
-      const s = getSettings();
+  /** Shows the arena and takes a lock (inside the click) for a new session at `s`; null, the arena hidden again, if refused. */
+  const lockNew = useCallback(
+    async (s: Settings) => {
       showStage(true);
       const locked = await lockForRun(engineRef, stage.current, crosshair.current, s);
       if (!locked) {
         showStage(false);
-        return;
+        return null;
       }
       setRawMissing(!locked.raw);
       setLastRaw(locked.raw);
       setUsed(false);
+      return locked;
+    },
+    [engineRef, setRawMissing],
+  );
+
+  /** Takes the lock (inside the click) and starts `plan` from its warm-up. */
+  const begin = useCallback(
+    async (plan: SessionPlan) => {
+      const s = getSettings();
+      const locked = await lockNew(s);
+      if (!locked) return;
       playRef.current = { progress: newProgress(plan, s.cm360, mode.lengths), settings: s };
       play(locked.e, locked.runId, locked.raw);
     },
-    [engineRef, mode, play, setRawMissing],
+    [lockNew, mode, play],
   );
 
   /** The check lost its lock: its pause, which offers a new lock once the browser will grant one. */
@@ -308,19 +318,12 @@ export default function FinderClient() {
   const beginCheck = useCallback(
     async (plan: SessionPlan) => {
       const s = getSettings();
-      showStage(true);
-      const locked = await lockForRun(engineRef, stage.current, crosshair.current, s);
-      if (!locked) {
-        showStage(false);
-        return;
-      }
-      setRawMissing(!locked.raw);
-      setLastRaw(locked.raw);
-      setUsed(false);
+      const locked = await lockNew(s);
+      if (!locked) return;
       pendingRef.current = { plan, settings: s, runId: locked.runId, raw: locked.raw, check: null };
       runCheck(locked.e, locked.runId, locked.raw);
     },
-    [engineRef, runCheck, setRawMissing],
+    [lockNew, runCheck],
   );
 
   /** Starts `plan`: through the turn check when one is due at the current settings, else straight to its warm-up. */
@@ -367,27 +370,28 @@ export default function FinderClient() {
     return false;
   }, []);
 
-  /** `it matches` from the check's pause (a click or key): takes a new lock, then the warm-up. */
-  const onCheckPausedGo = useCallback(async () => {
+  /** A new lock for the pending check, from its pause; null if refused or the check was left meanwhile. */
+  const relockCheck = useCallback(async () => {
     const p = pendingRef.current;
-    if (!p) return;
+    if (!p) return null;
     const locked = await lockForRun(engineRef, stage.current, crosshair.current, p.settings);
-    if (!locked || !stillPending(locked.e, p)) return;
+    if (!locked || !stillPending(locked.e, p)) return null;
     if (!locked.raw) setRawMissing(true);
     setLastRaw(locked.raw);
-    checkToWarmup(locked.e, locked.runId, locked.raw, true);
-  }, [checkToWarmup, engineRef, setRawMissing, stillPending]);
+    return locked;
+  }, [engineRef, setRawMissing, stillPending]);
+
+  /** `it matches` from the check's pause (a click or key): takes a new lock, then the warm-up. */
+  const onCheckPausedGo = useCallback(async () => {
+    const locked = await relockCheck();
+    if (locked) checkToWarmup(locked.e, locked.runId, locked.raw, true);
+  }, [checkToWarmup, relockCheck]);
 
   /** Turning again from the check's pause: a new lock and a fresh zero. */
   const onCheckResume = useCallback(async () => {
-    const p = pendingRef.current;
-    if (!p) return;
-    const locked = await lockForRun(engineRef, stage.current, crosshair.current, p.settings);
-    if (!locked || !stillPending(locked.e, p)) return;
-    if (!locked.raw) setRawMissing(true);
-    setLastRaw(locked.raw);
-    runCheck(locked.e, locked.runId, locked.raw);
-  }, [engineRef, runCheck, setRawMissing, stillPending]);
+    const locked = await relockCheck();
+    if (locked) runCheck(locked.e, locked.runId, locked.raw);
+  }, [relockCheck, runCheck]);
 
   /** Leaves the check (releasing the lock) for `next`: the no-match page or the start. Nothing is stored. */
   const leaveCheck = useCallback(

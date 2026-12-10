@@ -1,6 +1,7 @@
 'use client';
 
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useId } from 'react';
+import { useBoxSize } from '../../components/useBoxSize';
 import type { RunAnalysis } from '../../../stats';
 import { Legend } from '../../components/Legend';
 import { areaPath, curvePath, graphModel, linear, runGraphLegend } from './geometry';
@@ -19,21 +20,8 @@ const MISS_STEP = 7;
  * once from left to right (`.rv-reveal`, off under reduced motion).
  */
 export function RunGraph({ analysis }: { analysis: RunAnalysis }) {
-  const box = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  const [box, size] = useBoxSize();
   const clipId = useId();
-
-  useLayoutEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    const ro = new ResizeObserver(() => {
-      const w = Math.round(el.clientWidth);
-      const h = Math.round(el.clientHeight);
-      setSize((s) => (s && s.w === w && s.h === h ? s : { w, h }));
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
 
   const m = graphModel(analysis);
   return (

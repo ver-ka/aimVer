@@ -2,9 +2,10 @@
 
 import Link from 'next/link';
 import { useEffect, useState, type ReactElement } from 'react';
-import type { Backend, PublicRun, Res } from '../../../../account/backend';
+import type { Backend, PublicRun } from '../../../../account/backend';
 import { isBoard } from '../../../../account/boards';
 import { loadBackend } from '../../../../account/client';
+import { safe } from '../../../../account/reads';
 import { utcDay } from '../../../../account/periods';
 import { UUID } from '../../../../account/summary';
 import type { RunAnalysis } from '../../../../stats';
@@ -44,16 +45,6 @@ type LogView = { state: 'loading' } | { state: 'none' } | { state: 'ok'; analysi
 /** The two ways a read fails, as shown. */
 const ERROR_TEXT = { offline: 'offline', failed: 'failed' } as const;
 
-const FAILED = { ok: false, error: 'failed' } as const;
-
-/** A read that never rejects: a thrown call is `failed`. */
-function safe<T>(read: () => Promise<Res<T>>): Promise<Res<T>> {
-  try {
-    return read().catch(() => FAILED);
-  } catch {
-    return Promise.resolve(FAILED);
-  }
-}
 
 async function load(user: string, id: string): Promise<View> {
   const backend = await loadBackend().catch(() => null);

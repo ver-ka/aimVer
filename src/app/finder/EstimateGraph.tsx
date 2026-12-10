@@ -1,6 +1,7 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState, type ReactElement } from 'react';
+import type { ReactElement } from 'react';
+import { useBoxSize } from '../components/useBoxSize';
 import { fmtCm, type EstimatePoint } from '../../finder';
 import { linear } from '../play/result/geometry';
 import { Legend } from '../components/Legend';
@@ -45,21 +46,9 @@ function yTicks(lnLo: number, lnHi: number, y: (cm: number) => number): number[]
 
 /** Null under two points: one dot says nothing the hero does not. */
 export function EstimateGraph(p: { points: readonly EstimatePoint[]; current: number }): ReactElement | null {
-  const box = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const shown = p.points.length >= 2;
-
-  useLayoutEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    const ro = new ResizeObserver(() => {
-      const w = Math.round(el.clientWidth);
-      const h = Math.round(el.clientHeight);
-      setSize((s) => (s && s.w === w && s.h === h ? s : { w, h }));
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [shown]);
+  // the box mounts only once there are two points, so the size is watched from then
+  const [box, size] = useBoxSize(shown);
 
   if (!shown) return null;
   return (
