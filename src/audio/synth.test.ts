@@ -79,9 +79,11 @@ describe('tone colour', () => {
 });
 
 // The six sounds modelled on the popular picks: each is checked against its row of the design
-// table (docs/superpowers/specs/2026-12-11-original-sounds-design.md), at both common rates.
+// table (docs/superpowers/specs/2026-12-11-original-sounds-design.md), at 48000, 44100 and 96000.
 
-const RATES = [48000, 44100] as const;
+// 44100 is only 8% from 48000, inside most tolerances: a length or pitch fixed in samples passes
+// there, so the cross-rate check compares lengths and pitches exactly, and 96000 (twice off) is added.
+const RATES = [48000, 44100, 96000] as const;
 const fromDb = (db: number) => Math.pow(10, db / 20);
 const msOf = (samples: number, rate: number) => (samples * 1000) / rate;
 /** The widest search for a sound's main component. */
@@ -110,15 +112,23 @@ function decayMs(d: Float32Array, rate: number, db: number): number {
 function strongest(d: Float32Array, rate: number, fromMs: number, toMs: number, minHz: number, maxHz: number) {
   const seg = d.subarray(Math.round((fromMs * rate) / 1000), Math.round((toMs * rate) / 1000));
   const n = seg.length;
-  const x = Array.from(seg, (v, i) => v * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (n - 1))));
+  const x = Float64Array.from(seg, (v, i) => v * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (n - 1))));
   let best = { hz: minHz, mag: -1 };
   for (let hz = minHz; hz <= maxHz; hz += 10) {
     const w = (2 * Math.PI * hz) / rate;
+    const cw = Math.cos(w);
+    const sw = Math.sin(w);
     let re = 0;
     let im = 0;
+    // cos(w i) and sin(w i) by rotating a unit phasor one step per sample: no trig in the loop
+    let c = 1;
+    let s = 0;
     for (let i = 0; i < n; i++) {
-      re += x[i] * Math.cos(w * i);
-      im -= x[i] * Math.sin(w * i);
+      re += x[i] * c;
+      im -= x[i] * s;
+      const next = c * cw - s * sw;
+      s = s * cw + c * sw;
+      c = next;
     }
     const mag = Math.hypot(re, im);
     if (mag > best.mag) best = { hz, mag };
@@ -128,6 +138,16 @@ function strongest(d: Float32Array, rate: number, fromMs: number, toMs: number, 
 
 function strongestHz(d: Float32Array, rate: number, fromMs: number, toMs: number, minHz: number, maxHz: number): number {
   return strongest(d, rate, fromMs, toMs, minHz, maxHz).hz;
+}
+
+/** Mean pitch from the zero crossings between `fromMs` and `toMs`: the half-periods between the first and last, over that time. */
+function crossingHz(d: Float32Array, rate: number, fromMs: number, toMs: number): number {
+  const at: number[] = [];
+  const end = Math.min(d.length, Math.round((toMs * rate) / 1000));
+  for (let i = Math.max(1, Math.round((fromMs * rate) / 1000)); i < end; i++) {
+    if (d[i - 1] < 0 !== d[i] < 0) at.push((i - 1 + d[i - 1] / (d[i - 1] - d[i])) / rate);
+  }
+  return (at.length - 1) / (2 * (at[at.length - 1] - at[0]));
 }
 
 function within(value: number, target: number, fraction: number): void {
@@ -150,10 +170,21 @@ function meetsTargets(render: (rate: number) => Float32Array, t: Target): void {
     expect(render(rate)).toEqual(render(rate));
   });
 
-  it.each(RATES)('starts audible at once and ends at zero at %i Hz', (rate) => {
+  it.each(RATES)('starts audible at once (within 0.25 ms) and ends at zero at %i Hz', (rate) => {
     const d = render(rate);
-    expect(peakOf(d.subarray(0, Math.round(rate / 1000)))).toBeGreaterThanOrEqual(fromDb(-50));
+    expect(peakOf(d.subarray(0, Math.round((0.25 * rate) / 1000)))).toBeGreaterThanOrEqual(fromDb(-50));
     expect(Math.abs(d[d.length - 1])).toBe(0);
+  });
+
+  it('lasts as long and sits at the same pitch at every rate', () => {
+    const [ref, ...others] = RATES.map((rate) => {
+      const d = render(rate);
+      return { rate, ms: msOf(d.length, rate), hz: strongestHz(d, rate, 0, 20, LOW_HZ, HIGH_HZ) };
+    });
+    for (const o of others) {
+      expect(Math.abs(o.ms - ref.ms), `length at ${o.rate} Hz`).toBeLessThanOrEqual(0.1);
+      expect(Math.abs(o.hz - ref.hz), `strongest component at ${o.rate} Hz`).toBeLessThanOrEqual(Math.max(10, 0.02 * ref.hz));
+    }
   });
 
   it.each(RATES)('peaks at most -1 dBFS at %i Hz', (rate) => {
@@ -219,12 +250,25 @@ describe('chime', () => {
   });
 });
 
+/** Pitch in the first 15 ms over pitch in the body (40-80 ms), by zero crossings: about 1.4 for a sweep from 150 Hz. */
+const sweepRatio = (d: Float32Array, rate: number) => crossingHz(d, rate, 0, 15) / crossingHz(d, rate, 40, 80);
+
+/** A 76 Hz sine with boom's 120 ms decay and no sweep, which the sweep check must reject. */
+function flatTone(rate: number): Float32Array {
+  const out = new Float32Array(Math.round(0.2 * rate));
+  for (let i = 0; i < out.length; i++) out[i] = Math.sin((2 * Math.PI * 76 * i) / rate) * Math.exp(-i / rate / 0.12);
+  return out;
+}
+
 describe('boom', () => {
   meetsTargets(renderBoom, { ms: 200, fallMs: 100, hz: 100 });
 
-  it.each(RATES)('sweeps down: its strongest low component is higher in 0-10 ms than in 10-20 ms at %i Hz', (rate) => {
-    const d = renderBoom(rate);
-    expect(strongestHz(d, rate, 0, 10, 30, 400)).toBeGreaterThan(strongestHz(d, rate, 10, 20, 30, 400));
+  it.each(RATES)('sweeps down: its pitch in the first 15 ms is at least 1.25 times its pitch at 40-80 ms at %i Hz', (rate) => {
+    expect(sweepRatio(renderBoom(rate), rate)).toBeGreaterThanOrEqual(1.25);
+  });
+
+  it.each(RATES)('the sweep check rejects a flat 76 Hz tone with the same decay at %i Hz', (rate) => {
+    expect(sweepRatio(flatTone(rate), rate)).toBeLessThan(1.25);
   });
 });
 
