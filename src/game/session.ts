@@ -1,4 +1,4 @@
-import type { Sfx } from '../audio/sfx';
+import type { RunSound } from '../audio/sfx';
 import type { InputSink, InputSource } from '../input';
 import type { Arena } from '../render/arena';
 import {
@@ -34,7 +34,7 @@ export interface TaskDeps {
   input: InputSource;
   arena: Arena;
   /** Read at each hit, so sound that finishes loading mid-run is used. */
-  sfx: Sfx | null;
+  sfx: RunSound | null;
   /**
    * `cue` shows the waiting state: the countdown's seconds, or nothing under first shot; `data-waiting` names the start while it waits; `note` shows the session's
    * `note` beside it. Both are empty once the clock runs.
@@ -456,7 +456,7 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
       if (run.finished) return; // time ran out at t: not a shot
       captureAimed();
       if (run.down(t)) {
-        deps.sfx?.play('hit');
+        deps.sfx?.fire('hit');
         if (aimed) arena.pop(aimedX, aimedY, aimedZ, aimedR);
       }
     },

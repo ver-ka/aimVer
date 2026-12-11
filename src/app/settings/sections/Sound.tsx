@@ -2,15 +2,18 @@
 
 import { useEffect, useRef } from 'react';
 import { createSfx, type Sfx, type SfxName } from '../../../audio/sfx';
-import { HIT_SOUNDS, type HitSound, type Settings } from '../../../store';
+import type { SoundChoice } from '../../../audio/library';
+import type { Settings } from '../../../store';
 import { Button } from '../../components/Button';
 import { PlayIcon } from '../../components/icons';
 import { getSettings, updateSettings } from '../../components/useSettings';
-import { HIT_SOUND_LABEL, SFX_LABEL } from '../labels';
+import { SFX_LABEL, SOUND_LABEL } from '../labels';
 import { hintId, Setting } from '../Setting';
 import { setVolume } from '../logic';
 
 const NAMES: readonly SfxName[] = ['hit', 'move', 'confirm', 'back'];
+// Task 4 replaces this screen with the full library; until then, the four old hit choices.
+const HIT_CHOICES: readonly SoundChoice[] = ['thock', 'tone', 'click', 'off'];
 
 export function SoundSection({ s }: { s: Settings }) {
   const audio = useRef<AudioContext | null>(null);
@@ -18,10 +21,7 @@ export function SoundSection({ s }: { s: Settings }) {
   const pending = useRef<Promise<Sfx> | null>(null);
 
   const apply = (target: Sfx, cur: Settings) => {
-    const v = cur.sound.volume;
-    target.setVolume(Number.isFinite(v) ? v : 0);
-    target.setMuted(cur.sound.muted === true);
-    target.setHit(cur.sound.hit);
+    target.apply(cur.sound);
   };
 
   useEffect(
@@ -58,7 +58,7 @@ export function SoundSection({ s }: { s: Settings }) {
     }
   }
 
-  function choose(hit: HitSound) {
+  function choose(hit: SoundChoice) {
     updateSettings((cur) => (cur.sound.hit === hit ? cur : { ...cur, sound: { ...cur.sound, hit } }));
     void preview('hit'); // reads the choice back from the settings just saved
   }
@@ -78,8 +78,8 @@ export function SoundSection({ s }: { s: Settings }) {
           onChange={(e) => {
             const volume = e.target.valueAsNumber / 100;
             if (!Number.isFinite(volume) || volume < 0 || volume > 1) return;
-            sfx.current?.setVolume(volume);
             updateSettings((cur) => setVolume(cur, volume));
+            if (sfx.current) apply(sfx.current, getSettings());
           }}
         />
       </Setting>
@@ -91,14 +91,14 @@ export function SoundSection({ s }: { s: Settings }) {
           data-testid="mute"
           checked={s.sound.muted}
           onChange={(e) => {
-            sfx.current?.setMuted(e.target.checked);
             updateSettings((cur) => ({ ...cur, sound: { ...cur.sound, muted: e.target.checked } }));
+            if (sfx.current) apply(sfx.current, getSettings());
           }}
         />
       </Setting>
       <Setting id="hitSound" name="hit sound">
         <div className="seg" role="group" aria-label="hit sound" aria-describedby={hintId('hitSound')} data-testid="hit">
-          {HIT_SOUNDS.map((h) => (
+          {HIT_CHOICES.map((h) => (
             <button
               key={h}
               type="button"
@@ -106,7 +106,7 @@ export function SoundSection({ s }: { s: Settings }) {
               data-testid={`hit-${h}`}
               onClick={() => choose(h)}
             >
-              {HIT_SOUND_LABEL[h]}
+              {SOUND_LABEL[h]}
             </button>
           ))}
         </div>

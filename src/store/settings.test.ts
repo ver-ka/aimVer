@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_DISPLAY, DEFAULT_SETTINGS, HIT_SOUNDS, START_MODES, activeMouse, hasStoredSettings, loadSettings, saveSettings } from './settings';
+import { DEFAULT_DISPLAY, DEFAULT_SETTINGS, START_MODES, activeMouse, hasStoredSettings, loadSettings, saveSettings } from './settings';
 
 const KEY = 'aimver.settings.v1';
 
@@ -33,7 +33,15 @@ describe('settings', () => {
     expect(DEFAULT_SETTINGS.mice).toHaveLength(1);
     expect(DEFAULT_SETTINGS.mice[0]).toMatchObject({ name: 'mouse', dpi: 800 });
     expect(DEFAULT_SETTINGS.crosshair.color).toBe('#98c379');
-    expect(DEFAULT_SETTINGS.sound).toEqual({ volume: 0.6, muted: false, hit: 'thock' });
+    expect(DEFAULT_SETTINGS.sound).toEqual({
+      volume: 0.6,
+      muted: false,
+      hit: 'thock',
+      kill: 'off',
+      miss: 'off',
+      track: 'off',
+      levels: { hit: 1, kill: 1, miss: 1, track: 1 },
+    });
     expect(DEFAULT_SETTINGS.durationMs).toBe(30000);
     expect(DEFAULT_SETTINGS.start).toBe('first shot');
   });
@@ -70,18 +78,18 @@ describe('settings', () => {
     expect(s.cm360).toBe(50);
     expect(s.fov).toBe(103);
     expect(s.durationMs).toBe(30000);
-    expect(s.sound).toEqual({ volume: DEFAULT_SETTINGS.sound.volume, muted: true, hit: 'thock' });
+    expect(s.sound).toEqual({ ...DEFAULT_SETTINGS.sound, muted: true });
   });
 
   it('loads stored settings from before the hit sound with the thock default', () => {
     store.set(KEY, '{"cm360":40,"sound":{"volume":0.3,"muted":true}}');
     const s = loadSettings();
     expect(s.cm360).toBe(40);
-    expect(s.sound).toEqual({ volume: 0.3, muted: true, hit: 'thock' });
+    expect(s.sound).toEqual({ ...DEFAULT_SETTINGS.sound, volume: 0.3, muted: true });
   });
 
   it('keeps every valid hit sound and repairs invalid ones to thock', () => {
-    for (const hit of HIT_SOUNDS) {
+    for (const hit of ['thock', 'tone', 'click', 'off']) {
       store.set(KEY, JSON.stringify({ sound: { volume: 0.5, muted: false, hit } }));
       expect(loadSettings().sound.hit).toBe(hit);
     }
@@ -93,6 +101,30 @@ describe('settings', () => {
     }
     store.set(KEY, '{"sound":"tone"}');
     expect(loadSettings().sound).toEqual(DEFAULT_SETTINGS.sound);
+  });
+
+  it('an old stored sound { volume, muted, hit: tone } parses with the new fields at their defaults', () => {
+    store.set(KEY, '{"sound":{"volume":0.4,"muted":false,"hit":"tone"}}');
+    expect(loadSettings().sound).toEqual({ ...DEFAULT_SETTINGS.sound, volume: 0.4, hit: 'tone' });
+  });
+
+  it('a local id such as vice is kept in every slot', () => {
+    store.set(KEY, JSON.stringify({ sound: { hit: 'vice', kill: 'vice', miss: 'ricochet', track: 'kick' } }));
+    const s = loadSettings().sound;
+    expect([s.hit, s.kill, s.miss, s.track]).toEqual(['vice', 'vice', 'ricochet', 'kick']);
+  });
+
+  it('an unknown id falls back to the slot default (hit thock, others off)', () => {
+    store.set(KEY, JSON.stringify({ sound: { hit: 'nope', kill: 'nope', miss: 3, track: 'constructor' } }));
+    const s = loadSettings().sound;
+    expect([s.hit, s.kill, s.miss, s.track]).toEqual(['thock', 'off', 'off', 'off']);
+  });
+
+  it('a level outside 0..1 falls back to 1', () => {
+    store.set(KEY, JSON.stringify({ sound: { levels: { hit: 0.5, kill: 2, miss: -1, track: 'x' } } }));
+    expect(loadSettings().sound.levels).toEqual({ hit: 0.5, kill: 1, miss: 1, track: 1 });
+    store.set(KEY, JSON.stringify({ sound: { levels: 'loud' } }));
+    expect(loadSettings().sound.levels).toEqual({ hit: 1, kill: 1, miss: 1, track: 1 });
   });
 
   it('round-trips the hit sound', () => {

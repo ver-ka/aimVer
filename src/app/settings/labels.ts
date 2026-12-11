@@ -1,4 +1,5 @@
-import type { ColourBlind, HitSound, MapTheme, StartMode } from '../../store';
+import type { ColourBlind, MapTheme, SoundSlot, StartMode } from '../../store';
+import type { SoundChoice } from '../../audio/library';
 import type { SfxName } from '../../audio/sfx';
 import type { SettingsTab } from './logic';
 
@@ -31,7 +32,32 @@ export const COLOUR_BLIND_LABEL: Readonly<Record<ColourBlind, string>> = {
   tritanopia: 'tritanopia',
 };
 
-export const HIT_SOUND_LABEL: Readonly<Record<HitSound, string>> = { thock: 'thock', tone: 'tone', click: 'click', off: 'off' };
+export const SOUND_LABEL: Readonly<Record<SoundChoice, string>> = {
+  thock: 'thock',
+  tone: 'tone',
+  click: 'click',
+  'osu-hit': 'osu hit',
+  'osu-clap': 'osu clap',
+  'osu-tick': 'osu tick',
+  'osu-break': 'osu break',
+  vice: 'vice',
+  body: 'body',
+  pop: 'pop',
+  bell: 'bell',
+  tok: 'tok',
+  perc: 'perc',
+  confirmed: 'confirmed',
+  kick: 'kick',
+  ricochet: 'ricochet',
+  off: 'off',
+};
+
+export const SLOT_LABEL: Readonly<Record<SoundSlot, string>> = {
+  hit: 'hit sound',
+  kill: 'kill sound',
+  miss: 'miss sound',
+  track: 'tracking sound',
+};
 
 export const SHADING_LABEL: Readonly<Record<'lit' | 'flat', string>> = { lit: 'lit', flat: 'flat' };
 
@@ -81,6 +107,9 @@ export const SETTING_HINTS = {
   volume: 'how loud every sound is',
   mute: 'turns every sound off',
   hitSound: 'the sound a hit makes',
+  killSound: 'plays with every hit, since every target falls in one',
+  missSound: 'the sound a missed shot makes',
+  trackSound: 'ticks while your aim is on the target in tracking',
   soundPreview: 'plays each game sound once',
 } as const;
 
