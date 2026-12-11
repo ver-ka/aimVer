@@ -3,8 +3,11 @@
 //   node scripts/sfx.mts                  gains only: the committed public/sfx files are measured, none written
 //   node scripts/sfx.mts --osu <dir>      also rebuilds the osu! files -> public/sfx/osu-*.ogg
 //   node scripts/sfx.mts --tmack <dir>    also the local sounds -> public/sfx/local/
+//   --verbose                             also prints each encoded file's sample counts
 //
-// --osu and --tmack are independent. The synthesized sounds are measured from their renders.
+// --osu and --tmack are independent. The synthesized sounds are measured from their renders. A flag
+// without its folder, a flag given twice or anything unknown prints the usage and exits 1 before
+// anything is measured or written.
 //
 // Every source is decoded to mono 48 kHz, trimmed, peak-normalized, and encoded as Ogg Vorbis (two
 // identical channels: the built-in encoder is stereo only). Loudness is measured on the written
@@ -27,10 +30,32 @@ const PUBLIC_DIR = join(ROOT, 'public/sfx');
 const LOCAL_DIR = join(ROOT, 'public/sfx/local');
 const GAINS_FILE = join(ROOT, 'src/audio/gains.ts');
 
-function arg(name: string): string | undefined {
-  const i = process.argv.indexOf(name);
-  return i >= 0 ? process.argv[i + 1] : undefined;
+const USAGE = 'usage: node scripts/sfx.mts [--osu <dir>] [--tmack <dir>] [--verbose]';
+
+function usageError(why: string): never {
+  console.error(`${why}\n${USAGE}`);
+  process.exit(1);
 }
+
+/** The command line, read before anything else happens, so a mistyped one writes nothing. */
+function parseArgs(argv: readonly string[]): { osu?: string; tmack?: string; verbose: boolean } {
+  const args: { osu?: string; tmack?: string; verbose: boolean } = { verbose: false };
+  for (let i = 0; i < argv.length; i++) {
+    const flag = argv[i];
+    if (flag === '--verbose') args.verbose = true;
+    else if (flag === '--osu' || flag === '--tmack') {
+      const key = flag === '--osu' ? 'osu' : 'tmack';
+      const dir = argv[i + 1];
+      if (dir === undefined || dir === '' || dir.startsWith('--')) usageError(`${flag} needs a folder`);
+      if (args[key] !== undefined) usageError(`${flag} is given twice`);
+      args[key] = dir;
+      i++;
+    } else usageError(`unknown argument: ${flag}`);
+  }
+  return args;
+}
+
+const { osu: osuDir, tmack: tmackDir, verbose } = parseArgs(process.argv.slice(2));
 
 /** A call on one of these short files takes well under a second; a hung one must stop the run. */
 const FFMPEG_MS = 30_000;
@@ -89,7 +114,7 @@ function make(id: string, source: string, out: string, opts: { cutMs?: number; f
     const floor = Math.pow(10, SILENCE_DB / 20);
     const lastBefore = lastAudible(samples, floor);
     const lastAfter = lastAudible(written.subarray(0, samples.length), floor);
-    if (process.argv.includes('--verbose')) console.log(`  ${id}: own ${samples.length}, decoded ${written.length}, last audible ${lastBefore} -> ${lastAfter}`);
+    if (verbose) console.log(`  ${id}: own ${samples.length}, decoded ${written.length}, last audible ${lastBefore} -> ${lastAfter}`);
     if (written.length < samples.length) throw new Error(`the written file decodes to ${written.length} samples, under the ${samples.length} of the sound`);
     if (lastAfter < lastBefore - LAST_SLACK) throw new Error(`the written file loses the end of the sound: last audible sample ${lastAfter}, was ${lastBefore}`);
     loud = loudestRms(written, RATE);
@@ -103,9 +128,6 @@ function make(id: string, source: string, out: string, opts: { cutMs?: number; f
 function report(m: Made): void {
   console.log(`${m.id.padEnd(10)} ${String(m.ms).padStart(5)} ms  gain ${m.gain.toFixed(3)}${m.shortDb > 0 ? `  short ${m.shortDb.toFixed(1)} dB` : ''}`);
 }
-
-const osuDir = arg('--osu');
-const tmackDir = arg('--tmack');
 
 const isSynth = (id: string): id is keyof typeof SYNTHS => id in SYNTHS;
 
