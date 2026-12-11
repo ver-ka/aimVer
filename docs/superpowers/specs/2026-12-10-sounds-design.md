@@ -133,8 +133,9 @@ Each slot can also be `off`.
 
 - Leading silence removed (the sound starts at the first sample above -50 dBFS), tail cut where it
   stays below -50 dBFS, then a 5 ms fade out; `kick` is cut at 200 ms with a 40 ms fade.
-- Each file is normalized to a -1 dBFS peak, mono, 48 kHz, Ogg Vorbis (sound effects sit in the
-  middle; mono halves the size).
+- Each file is processed in mono (sound effects sit in the middle), normalized to a -1 dBFS peak,
+  and written at 48 kHz as Ogg Vorbis with both channels the same: ffmpeg's built-in Vorbis encoder
+  writes stereo only, which is also why the existing files are stereo.
 - Loudness is matched at play time, not in the file: the script measures each sound's loudest 10 ms
   (RMS, mono) and writes a gain for it, so that loudness equals `thock`'s. The `thock` reference is
   `renderThock` from src/audio/synth.ts rendered at 48 kHz (the module is pure for this reason);
