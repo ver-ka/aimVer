@@ -297,7 +297,8 @@ granted by the owner's script.
   2026-12-10, and with the bucket back it would delete supporters' banners. Historical mentions in
   migration 000023 and old docs stay.
 - **`banner_lapsed_owners` is granted to `service_role`** (the cron calls it). When every grant is revoked
-  the player counts as lapsed and the banner is deleted 60 days later (matches chargeback intent).
+  `supporter_until` is null, which `banner_lapsed_owners` treats as lapsed, so the banner is deleted at the next
+  daily cleanup (matches chargeback intent).
 - **Footer link added** so signed-out visitors can find the page (no nagging).
 - **Supporter hint** (`aimver.supporter.v1`, read by the pre-paint theme script): written only for active
   supporters and removed otherwise, so the check page still saves nothing (found by e2e, fixed in 44c7b5e).
@@ -322,6 +323,9 @@ granted by the owner's script.
 
 1. Apply 000024 in the Supabase SQL editor and record it in `supabase_migrations.schema_migrations`
    **before merging**: the new app selects the new profile columns.
+   PR checklist: apply 000024 in the SQL editor and confirm its row in supabase_migrations.schema_migrations
+   BEFORE merging — the new app selects new profile columns on run submit, tickets, rooms and sign-in, so
+   deploying first is an outage.
 2. Merge (this deploys).
 3. Optionally comp time: `npm run supporter:grant -- <handle> <days>` (owner, ayk).
 4. Run `npm run live` once against the migrated project. The live `banners` bucket is recreated by the migration.
