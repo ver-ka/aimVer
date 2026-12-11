@@ -54,23 +54,44 @@ describe('useSupporter', () => {
     expect(localStorage.getItem(SUPPORTER_HINT_KEY)).toBe('1');
   });
 
-  it('is false once the time has passed (lapsed), and stores the hint 0', async () => {
+  it('is false once the time has passed (lapsed), and removes the hint', async () => {
     localStorage.setItem(SUPPORTER_HINT_KEY, '1');
     expect(await render(signedIn(until(-1000)))).toBe(false);
-    expect(localStorage.getItem(SUPPORTER_HINT_KEY)).toBe('0');
+    expect(localStorage.getItem(SUPPORTER_HINT_KEY)).toBeNull();
   });
 
-  it('is false for a player who never supported, and stores the hint 0', async () => {
+  it('is false for a player who never supported, and stores nothing', async () => {
     expect(await render(signedIn(null))).toBe(false);
-    expect(localStorage.getItem(SUPPORTER_HINT_KEY)).toBe('0');
+    expect(localStorage.length).toBe(0);
   });
 
-  it('is false signed out, with no backend, or with no handle yet, and stores the hint 0', async () => {
+  it('never stores 0: a hint left as 0 is removed too', async () => {
+    localStorage.setItem(SUPPORTER_HINT_KEY, '0');
+    expect(await render({ state: 'out' })).toBe(false);
+    expect(localStorage.length).toBe(0);
+  });
+
+  it('a supporter who lapses or signs out on the page loses the hint', async () => {
+    expect(await render(signedIn(until(DAY)))).toBe(true);
+    expect(localStorage.getItem(SUPPORTER_HINT_KEY)).toBe('1');
+    expect(await render({ state: 'out' })).toBe(false);
+    expect(localStorage.getItem(SUPPORTER_HINT_KEY)).toBeNull();
+  });
+
+  it('a signed-out visitor, a player with no backend or no handle: false, and nothing in storage', async () => {
+    for (const a of [{ state: 'out' }, { state: 'off' }, { state: 'claim', user }] as Account[]) {
+      unmount();
+      expect(await render(a)).toBe(false);
+      expect(localStorage.length, a.state).toBe(0);
+    }
+  });
+
+  it('is false signed out, with no backend, or with no handle yet, and removes a stale hint', async () => {
     for (const a of [{ state: 'out' }, { state: 'off' }, { state: 'claim', user }] as Account[]) {
       unmount(); // each a page load of its own
       localStorage.setItem(SUPPORTER_HINT_KEY, '1');
       expect(await render(a)).toBe(false);
-      expect(localStorage.getItem(SUPPORTER_HINT_KEY), a.state).toBe('0');
+      expect(localStorage.getItem(SUPPORTER_HINT_KEY), a.state).toBeNull();
     }
   });
 

@@ -41,6 +41,19 @@ async function recordStarts(page: Page): Promise<() => Promise<number[]>> {
 const RATE = 48000; // headless Chromium's AudioContext rate
 const seconds = (d: Float32Array) => d.length / RATE;
 
+/**
+ * The supporter hint stored as '1' before the test's first page load only (not on its reloads), as a
+ * supporter's earlier visit left it: useSupporter removes it once the account settles as no supporter,
+ * so its going is the sign that the read has answered.
+ */
+async function staleHint(page: Page): Promise<void> {
+  await page.addInitScript((key) => {
+    if (sessionStorage.getItem('e2e.staleHint') !== null) return;
+    sessionStorage.setItem('e2e.staleHint', '1');
+    localStorage.setItem(key, '1');
+  }, SUPPORTER_HINT_KEY);
+}
+
 /** A signed-in player as `signedIn` makes them, with a verified gridshot 30 s run on the board. */
 function onBoard(...args: Parameters<typeof signedIn>): FakeState {
   const base = { ...emptyState(), ...signedIn(...args) } as FakeState;
@@ -252,12 +265,33 @@ test.describe('supporter badge', () => {
   });
 });
 
+// The supporter hint is kept for supporters only: a visitor who is none gets no key at all (pages such as
+// /check promise to save nothing).
+test.describe('supporter hint', () => {
+  const hint = (page: Page) => page.evaluate((key) => localStorage.getItem(key), SUPPORTER_HINT_KEY);
+
+  test("a signed-out visitor's storage holds no hint after the page loads; a stale one is removed", async ({ page }) => {
+    await useFake(page); // a backend, nobody signed in
+    await page.goto('/');
+    // the navbar's sign in link: the account has answered, signed out
+    await expect(page.locator('nav').getByRole('link', { name: 'sign in', exact: true })).toBeVisible();
+    expect(await hint(page)).toBeNull();
+    expect(await page.evaluate(() => Object.keys(localStorage))).not.toContain(SUPPORTER_HINT_KEY);
+
+    // one left by a supporter who signed out elsewhere goes at the next load, and nothing takes its place
+    await page.evaluate((key) => localStorage.setItem(key, '1'), SUPPORTER_HINT_KEY);
+    await page.reload();
+    await expect.poll(() => hint(page)).toBeNull();
+    await expect(page.locator('nav').getByRole('link', { name: 'sign in', exact: true })).toBeVisible();
+    expect(await hint(page)).toBeNull();
+  });
+});
+
 // Supporter perk 3, the sound packs (Task 6): glass, arcade and soft hit sounds, tagged `supporter` on
 // the sound tab. Anyone can hear them; only a supporter can pick them.
 test.describe('sound packs', () => {
-  const HINT_KEY = 'aimver.supporter.v1';
-  /** The supporter hint as useSupporter stores it once the account has settled: '1' or '0'. */
-  const hint = (page: Page) => page.evaluate((key) => localStorage.getItem(key), HINT_KEY);
+  /** The supporter hint as useSupporter keeps it once the account has settled: '1' for a supporter, absent otherwise. */
+  const hint = (page: Page) => page.evaluate((key) => localStorage.getItem(key), SUPPORTER_HINT_KEY);
   const stored = (page: Page) => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? '{}').sound, SETTINGS_KEY);
 
   test('a supporter picks arcade as their hit sound; a reload keeps it', async ({ page }) => {
@@ -292,8 +326,9 @@ test.describe('sound packs', () => {
   test("a non-supporter's click on arcade plays it but leaves thock picked, with the link to /supporter", async ({ page }) => {
     const starts = await recordStarts(page);
     await useFake(page, signedIn('plain'));
+    await staleHint(page);
     await page.goto('/settings?tab=sound');
-    await expect.poll(() => hint(page)).toBe('0');
+    await expect.poll(() => hint(page)).toBeNull();
     await expect(page.getByTestId('hit-thock')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByTestId('hit-perk')).toHaveCount(0);
 
@@ -323,8 +358,9 @@ test.describe('sound packs', () => {
     await page.addInitScript((key) => {
       if (localStorage.getItem(key) === null) localStorage.setItem(key, JSON.stringify({ sound: { volume: 0.6, muted: false, hit: 'glass' } }));
     }, SETTINGS_KEY);
+    await staleHint(page);
     await page.goto('/settings?tab=sound');
-    await expect.poll(() => hint(page)).toBe('0');
+    await expect.poll(() => hint(page)).toBeNull();
     await expect(page.getByTestId('hit-glass')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByTestId('hit-note')).toHaveText("plays while you're a supporter");
     await expect(page.getByTestId('hit-perk')).toHaveAttribute('href', '/supporter');
@@ -383,7 +419,7 @@ test.describe('supporter themes', () => {
     // signing out: the default of the side shows, and both picks stay stored
     await nav(page).getByRole('button', { name: 'menu', exact: true }).click();
     await nav(page).getByRole('button', { name: 'sign out', exact: true }).click();
-    await expect.poll(() => hint(page)).toBe('0');
+    await expect.poll(() => hint(page)).toBeNull();
     await expect(html(page)).toHaveAttribute('data-mode', 'light');
     await expect(html(page)).not.toHaveAttribute('data-theme');
     await expect(page.getByTestId('footer-theme')).toHaveText(themeLabel('frost'));
@@ -396,8 +432,9 @@ test.describe('supporter themes', () => {
 
   test("a non-supporter's click on nebula or sand keeps the theme, with the link to /supporter", async ({ page }) => {
     await useFake(page, signedIn('plain'));
+    await staleHint(page);
     await page.goto('/settings?tab=display');
-    await expect.poll(() => hint(page)).toBe('0');
+    await expect.poll(() => hint(page)).toBeNull();
     // their swatches show anyway: the preview
     await expect(option(page, 'dark', 'nebula').locator('.theme-strip > i')).toHaveCount(6);
     await expect(page.getByTestId('display-dark-theme-perk')).toHaveCount(0);
@@ -451,7 +488,7 @@ test.describe('supporter themes', () => {
       [DARK_THEME_KEY, SUPPORTER_HINT_KEY] as const,
     );
     await page.goto('/settings?tab=display');
-    await expect.poll(() => hint(page)).toBe('0');
+    await expect.poll(() => hint(page)).toBeNull();
     await expect(html(page)).not.toHaveAttribute('data-theme');
     await expect(page.getByTestId('footer-theme')).toHaveText(themeLabel('ice'));
     await expect(option(page, 'dark', 'nebula').getByRole('radio')).toBeChecked();
@@ -459,7 +496,7 @@ test.describe('supporter themes', () => {
     await expect(page.getByTestId('display-dark-theme-perk')).toHaveAttribute('href', '/supporter');
     expect(await stored(page, DARK_THEME_KEY)).toBe('nebula');
     await noSentences(page, 'display-panel', [], STRICT);
-    // a reload, the hint now '0': ice from the first paint
+    // a reload, the hint now gone: ice from the first paint
     await page.reload();
     await expect(html(page)).not.toHaveAttribute('data-theme');
     // an open theme replaces the kept pick

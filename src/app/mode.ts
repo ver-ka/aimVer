@@ -33,8 +33,9 @@ export function isSupporterTheme(t: unknown): t is SupporterTheme {
 }
 
 /**
- * localStorage key of the supporter hint (written by useSupporter.ts): '1' while the last settled read
- * found a supporter, '0' once one found not. Here so the pre-paint script can read it.
+ * localStorage key of the supporter hint (kept by useSupporter.ts): '1' while the last settled read
+ * found a supporter, removed once one found not, so it is never stored for anyone else. Any value but
+ * '1' reads as not a supporter. Here so the pre-paint script can read it.
  */
 export const SUPPORTER_HINT_KEY = 'aimver.supporter.v1';
 

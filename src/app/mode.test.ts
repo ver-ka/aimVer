@@ -355,8 +355,8 @@ describe('theme picks', () => {
     m.refreshMode();
     expect(t.attrs.get('data-theme')).toBe('nebula');
     expect(seen).toHaveBeenCalledTimes(1);
-    // then not (lapsed or signed out)
-    t.items.set(SUPPORTER_HINT_KEY, '0');
+    // then not (lapsed or signed out): useSupporter removes the hint
+    t.items.delete(SUPPORTER_HINT_KEY);
     m.refreshMode();
     expect(t.attrs.has('data-theme')).toBe(false);
     expect(seen).toHaveBeenCalledTimes(2);
@@ -371,7 +371,7 @@ describe('theme picks', () => {
     const off = m.subscribeMode(seen);
     m.applyMode('dark');
     expect(t.attrs.get('data-theme')).toBe('nebula');
-    t.items.set(SUPPORTER_HINT_KEY, '0');
+    t.items.delete(SUPPORTER_HINT_KEY); // that tab signed out: its useSupporter removed the hint
     t.storage(SUPPORTER_HINT_KEY);
     expect(t.attrs.has('data-theme')).toBe(false);
     expect(seen).toHaveBeenCalledTimes(1);

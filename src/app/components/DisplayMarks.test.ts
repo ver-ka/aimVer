@@ -72,7 +72,7 @@ describe('DisplayMarks and the supporter themes', () => {
     // still loading: the hint's theme stays
     expect(theme()).toBe('nebula');
     answer(signedIn(new Date(Date.now() - DAY).toISOString()));
-    expect(localStorage.getItem(SUPPORTER_HINT_KEY)).toBe('0');
+    expect(localStorage.getItem(SUPPORTER_HINT_KEY)).toBeNull();
     expect(theme()).toBeNull();
     expect(localStorage.getItem(DARK_THEME_KEY)).toBe('nebula');
   });
@@ -83,6 +83,7 @@ describe('DisplayMarks and the supporter themes', () => {
     expect(theme()).toBe('nebula');
     answer({ state: 'out' });
     expect(theme()).toBeNull();
+    expect(localStorage.getItem(SUPPORTER_HINT_KEY)).toBeNull();
     answer(signedIn(new Date(Date.now() + 90 * DAY).toISOString()));
     expect(theme()).toBe('nebula');
   });
