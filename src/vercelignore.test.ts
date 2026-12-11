@@ -9,7 +9,7 @@ const lines = readFileSync(join(__dirname, '..', '.vercelignore'), 'utf8')
 
 describe('.vercelignore', () => {
   it('leaves the local-only folders behind', () => {
-    for (const entry of ['.next-probe', '.superpowers', 'perf/results', 'test-results', 'playwright-report', '.claude', 'supabase/.temp', 'AGENTS.md']) {
+    for (const entry of ['.next-probe', '.superpowers', 'perf/results', 'test-results', 'playwright-report', '.claude', 'supabase/.temp', 'AGENTS.md', 'public/sfx/local']) {
       expect(lines, entry).toContain(entry);
     }
   });
