@@ -407,6 +407,76 @@ describe('migration 000024: supporter ledger', () => {
       ).toEqual([{ anon: false, auth: true, service: false }]);
     });
 
+    const badgesOf = async (uid: string) => (await db.sql<{ v: Record<string, unknown>[] }>(`select public.badges_of($1) as v`, [uid]))[0].v;
+    const tierOf = async (uid: string) => (await badgesOf(uid)).find((b) => b.id === 'supporter')?.tier;
+
+    it('badges_of gives the supporter entry its tier from the months: down on a revoke, kept after the lapse', async () => {
+      const uid = await player('tiers');
+      await db.sql(`select public.badge_grant($1, 'beta', null, null, null)`, [uid]);
+      const g1 = await add(uid, '3m', 90, 3);
+      expect(await tierOf(uid)).toBe(1);
+      const g2 = await add(uid, '3m', 120, 4);
+      expect(g2.supporter_months).toBe(7);
+      expect(await tierOf(uid)).toBe(2);
+      // Only the supporter entry carries a tier: the others keep their shape.
+      const beta = (await badgesOf(uid)).find((b) => b.id === 'beta')!;
+      expect(Object.keys(beta).sort()).toEqual(['at', 'backfill', 'boards', 'id']);
+      const supporter = (await badgesOf(uid)).find((b) => b.id === 'supporter')!;
+      expect(Object.keys(supporter).sort()).toEqual(['at', 'backfill', 'boards', 'id', 'tier']);
+      // The profile page lists the same.
+      expect((await page('tiers'))!.badges).toEqual(await badgesOf(uid));
+
+      // A revoke that takes the months to 3 lowers the tier.
+      await revoke(g2.grant_id, 'refund');
+      expect(await tierOf(uid)).toBe(1);
+      // Every grant revoked: the badge is kept, and shows the first tier.
+      await revoke(g1.grant_id, 'refund');
+      expect(await status(uid)).toEqual({ until: null, months: 0 });
+      expect(await tierOf(uid)).toBe(1);
+
+      // Lapsed with 7 months: still the second tier.
+      const old = await player('lapsedtiers');
+      await add(old, '12m', 30, 7);
+      await lapse(old);
+      expect(await tierOf(old)).toBe(2);
+      for (const [months, tier] of [[6, 2], [23, 2], [24, 3], [120, 3]]) {
+        await db.sql(`update public.profiles set supporter_months = $2 where id = $1`, [old, months]);
+        expect(await tierOf(old), `${months} months`).toBe(tier);
+      }
+    });
+
+    it('a board row carries the badge tier only when the badge it shows is supporter', async () => {
+      const [fan, other, plain] = [await player('bfan'), await player('bother'), await player('bplain')];
+      await add(fan, '12m', 360, 12);
+      await add(other, '1m', 30, 1);
+      await db.sql(`select public.badge_grant($1, 'beta', null, null, null)`, [other]);
+      await runOn(fan, 300);
+      await runOn(other, 200);
+      await runOn(plain, 100);
+      const badgePick = (uid: string, badge: string | null) => db.as(user(uid), (q) => q(`update public.profiles set badge = $2 where id = $1`, [uid, badge]));
+      await badgePick(fan, 'supporter');
+      await badgePick(other, 'beta');
+      // plain picks supporter without holding it: no badge, no tier.
+      await badgePick(plain, 'supporter');
+      const rows = async () => {
+        const page = await db.as(ANON, (q) => q<{ user_id: string; badge: string | null; badge_tier: number | null }>(`select user_id, badge, badge_tier from public.board_page('gridshot', 30000, null, 100, 0)`));
+        const out = [];
+        for (const r of page) {
+          const [rank] = await db.as(ANON, (q) => q<{ badge: string | null; badge_tier: number | null }>(`select badge, badge_tier from public.board_rank('gridshot', 30000, null, $1)`, [r.user_id]));
+          expect(rank).toEqual({ badge: r.badge, badge_tier: r.badge_tier });
+          out.push([r.user_id, r.badge, r.badge_tier]);
+        }
+        return out;
+      };
+      expect(await rows()).toEqual([[fan, 'supporter', 2], [other, 'beta', null], [plain, null, null]]);
+      // The tier follows the months, lapsed or not.
+      await db.sql(`update public.profiles set supporter_months = 30 where id = $1`, [fan]);
+      await lapse(fan);
+      expect((await rows())[0]).toEqual([fan, 'supporter', 3]);
+      await badgePick(other, 'supporter');
+      expect((await rows())[1]).toEqual([other, 'supporter', 1]);
+    });
+
     it('a banned supporter is still hidden', async () => {
       const uid = await player('hidden1');
       await add(uid, '1m', 30, 1);
@@ -415,10 +485,10 @@ describe('migration 000024: supporter ledger', () => {
       expect(await page('hidden1')).toBeNull();
     });
 
-    it('board_page and board_rank keep the 13 columns in order, then name_colour', async () => {
+    it('board_page and board_rank keep the 13 columns in order, then name_colour and badge_tier', async () => {
       const uid = await player('cols');
       await runOn(uid, 100);
-      const cols = ['rank', 'total', 'user_id', 'handle', 'avatar_url', 'country', 'run_id', 'score', 'accuracy', 'cm360', 'at', 'has_log', 'badge', 'name_colour'];
+      const cols = ['rank', 'total', 'user_id', 'handle', 'avatar_url', 'country', 'run_id', 'score', 'accuracy', 'cm360', 'at', 'has_log', 'badge', 'name_colour', 'badge_tier'];
       const [p] = await db.as(ANON, (q) => q(`select * from public.board_page('gridshot', 30000, null, 100, 0)`));
       const [r] = await db.as(ANON, (q) => q(`select * from public.board_rank('gridshot', 30000, null, $1)`, [uid]));
       expect(Object.keys(p)).toEqual(cols);

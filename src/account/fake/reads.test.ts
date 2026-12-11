@@ -228,6 +228,7 @@ describe('fake boards', () => {
       badge: null,
       // Not a supporter.
       nameColour: null,
+      badgeTier: null,
     });
   });
 

@@ -7,6 +7,7 @@
 // equal), and the list's order is rarity, rarest first.
 
 import { BOARDS, type Board } from './boards';
+import { TIER_MONTHS, type SupporterTier } from './supporter';
 
 export type BadgeFamily = 'dev' | 'beta' | 'supporter' | 'first' | 'podium' | 'perfect';
 
@@ -47,8 +48,24 @@ export const PERFECT_CONSISTENCY = 90;
 /** The boards a perfect run is played on: 60 s of gridshot or precision. */
 export const PERFECT_BOARDS: readonly Board[] = BOARDS.filter((b) => (b.drill === 'gridshot' || b.drill === 'precision') && b.durationMs === 60000);
 
-/** A badge a player holds: when it was earned, the boards of the runs that hold it (run-bound badges only), and whether the launch backfill granted it (its time is then the launch, not when it was earned). */
-export interface EarnedBadge { id: BadgeId; at: string; boards: Board[]; backfill: boolean }
+/**
+ * A badge a player holds: when it was earned, the boards of the runs that hold it (run-bound badges
+ * only), and whether the launch backfill granted it (its time is then the launch, not when it was
+ * earned). The supporter badge also has its tier (from the months ever supported, badgeTierOf of
+ * supporter.ts); none (a database before the tiers) is drawn as the first.
+ */
+export interface EarnedBadge { id: BadgeId; at: string; boards: Board[]; backfill: boolean; tier?: SupporterTier }
+
+/** The tier a badge is drawn at: the supporter badge's 1 to 3 (none, or 0, is the first); null for every other badge. */
+export function drawnTier(id: BadgeId, tier: SupporterTier | null | undefined): Exclude<SupporterTier, 0> | null {
+  return id === 'supporter' ? (tier === 2 || tier === 3 ? tier : 1) : null;
+}
+
+/** A badge's name as its tip heads it: the supporter badge with its tier's months (`supporter · 6+ months`), the rest their name. */
+export function badgeTitle(id: BadgeId, tier: SupporterTier | null | undefined): string {
+  const t = drawnTier(id, tier);
+  return t === null ? badgeDef(id).name : `${badgeDef(id).name} · ${TIER_MONTHS[t - 1]}+ months`;
+}
 
 /** A copy in rarity order, rarest first. */
 export function sortBadges<T extends { id: BadgeId }>(xs: readonly T[]): T[] {

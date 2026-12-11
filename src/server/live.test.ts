@@ -294,11 +294,14 @@ if (env === null) {
     return new SupabaseBackend(db, api);
   }
 
-  /** The cached supporter columns set as the owner's grants leave them (no ledger rows, so nothing outlives the wipe). */
+  /** The cached supporter columns set as the owner's grants leave them, and the badge from 1 month (no ledger rows, so nothing outlives the wipe). */
   async function supporter(n: 1 | 2, days: number, months: number): Promise<void> {
     const until = new Date(Date.now() + days * 86_400_000).toISOString();
     const { error } = await admin.from('profiles').update({ supporter_until: until, supporter_months: months }).eq('id', players[n].id);
     if (error) throw fail('supporter', error);
+    if (months < 1) return;
+    const badge = await admin.from('badges').upsert({ user_id: players[n].id, badge: 'supporter' }, { onConflict: 'user_id,badge', ignoreDuplicates: true });
+    if (badge.error) throw fail('supporter badge', badge.error);
   }
 
   const rig = async (): Promise<ContractRig> => ({

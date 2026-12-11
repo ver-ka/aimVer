@@ -1,9 +1,10 @@
 import Link from 'next/link';
 import { useId, type ReactElement } from 'react';
 import type { BoardRow, Res } from '../../account/backend';
-import { badgeDef, type BadgeId } from '../../account/badges';
+import { badgeDef, badgeTitle, type BadgeId } from '../../account/badges';
 import type { Board } from '../../account/boards';
 import { utcDay, type Period } from '../../account/periods';
+import type { SupporterTier } from '../../account/supporter';
 import { Avatar } from '../components/Avatar';
 import { Flag } from '../components/Flag';
 import { Button, IconLink } from '../components/Button';
@@ -163,7 +164,7 @@ function Row({ row, board, me, pin = false, top, runLink }: { row: BoardRow; boa
           >
             {row.handle}
           </Link>
-          {row.badge !== null && <RowBadge id={row.badge} />}
+          {row.badge !== null && <RowBadge id={row.badge} tier={row.badgeTier} />}
           {top !== null && <span className="lb-top">{top}</span>}
         </span>
       </td>
@@ -192,15 +193,16 @@ const TIP_HANDLERS = tipHandlers(TIP);
  * board read carries it): its small ring in its colour, named `<name> badge` (so `#1` or `top 10` is
  * never heard as the row's own rank). Out of the tab order (a page would hold 100 more stops): hover, a
  * tap or a click shows its tip above it, as on the profile: its name and what it is for (hidden from
- * screen readers, which read the name in the row).
+ * screen readers, which read the name in the row). The supporter badge is drawn at its tier, its tip's
+ * name with the tier's months (`supporter · 6+ months`).
  */
-function RowBadge({ id }: { id: BadgeId }): ReactElement {
+function RowBadge({ id, tier }: { id: BadgeId; tier: SupporterTier | null }): ReactElement {
   const { name, about } = badgeDef(id);
   return (
     <span className="lb-badge" role="img" aria-label={`${name} badge`} tabIndex={-1} data-testid="lb-badge" data-badge={id} {...TIP_HANDLERS}>
-      <BadgeIcon id={id} size="small" />
+      <BadgeIcon id={id} size="small" tier={tier} />
       <span className="lb-tip" aria-hidden="true">
-        <span className="lb-tip-name">{name}</span>
+        <span className="lb-tip-name">{badgeTitle(id, tier)}</span>
         <span className="lb-tip-about">{about}</span>
       </span>
     </span>

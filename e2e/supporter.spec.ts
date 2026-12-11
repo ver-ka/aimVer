@@ -133,3 +133,31 @@ test.describe('name colour', () => {
     for (const p of [gone, plain]) await expect(handle(p.handle)).not.toHaveClass(/\bis-named\b/);
   });
 });
+
+test.describe('supporter badge', () => {
+  test('a 7 month supporter picks their badge: tier 2 on the picker, their board row and profile, its tip naming 6+ months', async ({ page }) => {
+    await useFake(page, onBoard('fan', {}, { supporter: { days: 30, months: 7 } }));
+    await page.goto('/account');
+    const choice = page.getByTestId('badge-picker').getByTestId('badge-supporter');
+    await expect(choice.locator('.bdg')).toHaveAttribute('data-tier', '2');
+    await expect(choice.locator('.bdg-ring')).toHaveCount(2);
+    await choice.click();
+    await save(page).click();
+    await expect(page.getByTestId('saved')).toBeVisible();
+    expect((await ownProfile(page)).badgeChoice).toBe('supporter');
+
+    // the board row: the small ring at tier 2, its tip naming the months
+    await page.goto('/leaderboards/gridshot/30');
+    const badge = page.getByTestId('lb-row').filter({ hasText: 'fan' }).getByTestId('lb-badge');
+    await expect(badge).toHaveAttribute('data-badge', 'supporter');
+    await expect(badge.locator('.bdg')).toHaveAttribute('data-tier', '2');
+    await expect(badge.locator('.bdg-ring')).toHaveCount(2);
+    await expect(badge.locator('.lb-tip-name')).toHaveText('supporter · 6+ months');
+    // the profile strip
+    await page.goto('/u/fan');
+    const held = page.locator('[data-testid=profile-badge][data-badge=supporter]');
+    await expect(held.locator('.bdg')).toHaveAttribute('data-tier', '2');
+    await expect(held.locator('.bdg-ring')).toHaveCount(2);
+    await expect(held).toHaveAttribute('data-badge-tip', /^supporter · 6\+ months · helped keep aimVer running · earned \d{4}-\d{2}-\d{2}$/);
+  });
+});

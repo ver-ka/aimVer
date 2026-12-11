@@ -7,7 +7,7 @@
 
 import type { BestRow, BoardRow, DailyDay, DailyMe, Doc, DocKind, ProfilePage, Provider, PublicRun, RecentRow, RunRow, SeasonPodium, SeriesPoint, SessionUser } from '../backend';
 import { isStorageAvatar } from '../avatarUpload';
-import { isBadgeId, sortBadges, type EarnedBadge } from '../badges';
+import { drawnTier, isBadgeId, sortBadges, type EarnedBadge } from '../badges';
 import { isBoard, type Board } from '../boards';
 import { isNameColourId } from '../nameColours';
 import { isSeason } from '../periods';
@@ -157,7 +157,9 @@ function earnedOf(v: unknown): EarnedBadge | null {
     if (!board) return null;
     boards.push(board);
   }
-  return { id: b.id, at, backfill: b.backfill, boards };
+  // the supporter entry's tier, 1 to 3; none (a database before the tiers) or one off the list: drawn as the first
+  const tier = b.id === 'supporter' && (b.tier === 1 || b.tier === 2 || b.tier === 3) ? b.tier : null;
+  return tier === null ? { id: b.id, at, backfill: b.backfill, boards } : { id: b.id, at, backfill: b.backfill, boards, tier };
 }
 
 /** profile_page's supporter_tier: 0 to 3, anything else (no key: a database before it) 0. */
@@ -262,6 +264,7 @@ export function boardRowOf(row: unknown, storageOrigin: string | null = null): B
   const f = r && figuresOf(r);
   if (!r || !f || !count(r.rank) || !uuid(r.user_id) || !str(r.handle) || !strOrNull(r.country)) return null;
   // badge and name_colour: an id the app knows, else none (a database before them has no column; a daily's row has no badge).
+  const badge = isBadgeId(r.badge) ? r.badge : null;
   return {
     rank: r.rank,
     userId: r.user_id,
@@ -269,8 +272,10 @@ export function boardRowOf(row: unknown, storageOrigin: string | null = null): B
     avatarUrl: publicAvatarOf(r.avatar_url, storageOrigin),
     country: r.country,
     ...f,
-    badge: isBadgeId(r.badge) ? r.badge : null,
+    badge,
     nameColour: isNameColourId(r.name_colour) ? r.name_colour : null,
+    // badge_tier with a supporter badge only (a database before it has no column: the first)
+    badgeTier: badge === null ? null : drawnTier(badge, tierOf(r.badge_tier)),
   };
 }
 

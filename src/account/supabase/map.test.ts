@@ -219,6 +219,16 @@ describe('publicProfileOfJson', () => {
     expect(badges({ first })).toEqual([]);
   });
 
+  it('profile badges: the supporter entry keeps its tier (1 to 3); off the list or missing, no tier; other entries never carry one', () => {
+    const { id, handle, created_at } = PROFILE_ROW;
+    const badges = (v: unknown) => publicProfileOfJson({ id, handle, created_at, runs: 0, played_ms: 0, drills: 0, badges: v })?.badges;
+    const supporter = { id: 'supporter', at: '2026-12-05T00:00:00+00:00', backfill: false, boards: [] };
+    for (const tier of [1, 2, 3] as const) expect(badges([{ ...supporter, tier }])).toEqual([{ id: 'supporter', at: '2026-12-05T00:00:00.000Z', backfill: false, boards: [], tier }]);
+    // A database before the tiers (no key), or a tier off the list: the badge still reads, with none (drawn as the first).
+    for (const tier of [undefined, null, 0, 4, '2', 1.5]) expect(badges([{ ...supporter, tier }])).toEqual([{ id: 'supporter', at: '2026-12-05T00:00:00.000Z', backfill: false, boards: [] }]);
+    expect(badges([{ id: 'beta', at: '2026-12-05T00:00:00+00:00', backfill: false, boards: [], tier: 2 }])).toEqual([{ id: 'beta', at: '2026-12-05T00:00:00.000Z', backfill: false, boards: [] }]);
+  });
+
   it('null for null or counts that are no numbers', () => {
     expect(publicProfileOfJson(null)).toBeNull();
     expect(publicProfileOfJson({ ...PROFILE_ROW, runs: '3', played_ms: 0, drills: 0 })).toBeNull();
@@ -300,7 +310,7 @@ describe('public reads', () => {
   const BOARD = { rank: 2, total: 9, user_id: ID, handle: 'someone', avatar_url: null, country: 'se', run_id: RUN, score: 101, accuracy: 0.5, cm360: 30, at: '2026-01-01T00:00:01.5+00:00', has_log: true };
 
   it('a board row', () => {
-    expect(boardRowOf(BOARD)).toEqual({ rank: 2, userId: ID, handle: 'someone', avatarUrl: null, country: 'se', runId: RUN, score: 101, accuracy: 0.5, cm360: 30, at: '2026-01-01T00:00:01.500Z', hasLog: true, badge: null, nameColour: null });
+    expect(boardRowOf(BOARD)).toEqual({ rank: 2, userId: ID, handle: 'someone', avatarUrl: null, country: 'se', runId: RUN, score: 101, accuracy: 0.5, cm360: 30, at: '2026-01-01T00:00:01.500Z', hasLog: true, badge: null, nameColour: null, badgeTier: null });
     expect(boardRowOf({ ...BOARD, rank: '2' })).toBeNull();
     expect(boardRowOf({ ...BOARD, at: 'then' })).toBeNull();
   });
@@ -312,6 +322,13 @@ describe('public reads', () => {
     for (const badge of [null, 'nope', 7, 'Podium', 'top10']) expect(boardRowOf({ ...BOARD, badge })?.badge).toBeNull();
     // A database before the badges has no column: the row still reads.
     expect(boardRowOf(BOARD)?.badge).toBeNull();
+  });
+
+  it('board row badge tier: 1 to 3 only when the badge is supporter; a supporter with none or one off the list is the first', () => {
+    for (const badge_tier of [1, 2, 3]) expect(boardRowOf({ ...BOARD, badge: 'supporter', badge_tier })?.badgeTier).toBe(badge_tier);
+    for (const badge_tier of [undefined, null, 0, 4, '2']) expect(boardRowOf({ ...BOARD, badge: 'supporter', badge_tier })?.badgeTier).toBe(1);
+    for (const badge of ['beta', 'dev', null, 'nope']) expect(boardRowOf({ ...BOARD, badge, badge_tier: 2 })?.badgeTier).toBeNull();
+    expect(boardRowOf(BOARD)?.badgeTier).toBeNull();
   });
 
   it('board row name colour: known id, unknown → null, missing → null', () => {
@@ -617,7 +634,7 @@ describe('the daily', () => {
     expect(dailyMeOf({ row: null, streak: STREAK })).toEqual({ own: null, streak: { best: 4, lastDay: 34, lastRun: 2 } });
     expect(dailyMeOf({ row: null, streak: { best: 0, last_day: null, last_run: 0 } })).toEqual({ own: null, streak: { best: 0, lastDay: null, lastRun: 0 } });
     expect(dailyMeOf({ row: ROW, streak: STREAK })).toEqual({
-      own: { row: { rank: 2, userId: ID, handle: 'someone', avatarUrl: null, country: 'se', runId: RUN, score: 101, accuracy: 0.5, cm360: 30, at: '2026-12-05T10:00:00.500Z', hasLog: false, badge: null, nameColour: null }, total: 9 },
+      own: { row: { rank: 2, userId: ID, handle: 'someone', avatarUrl: null, country: 'se', runId: RUN, score: 101, accuracy: 0.5, cm360: 30, at: '2026-12-05T10:00:00.500Z', hasLog: false, badge: null, nameColour: null, badgeTier: null }, total: 9 },
       streak: { best: 4, lastDay: 34, lastRun: 2 },
     });
     // daily_me's row carries the name colour (000024), as a board row does.

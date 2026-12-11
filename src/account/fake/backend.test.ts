@@ -48,7 +48,9 @@ backendContract('fake', async () => {
       const s = backend.control.get();
       const uid = PROVIDER_USERS[PLAYERS[n]];
       const until = new Date(Date.now() + s.skewMs + days * 86_400_000).toISOString();
-      backend.control.set({ profiles: s.profiles.map((p) => (p.id === uid ? { ...p, supporterUntil: until, supporterMonths: months } : p)) });
+      const held = (s.badges ?? []).some((x) => x.userId === uid && x.badge === 'supporter');
+      const badges = months >= 1 && !held ? [...(s.badges ?? []), { userId: uid, badge: 'supporter' as const, at: new Date(Date.now() + s.skewMs).toISOString(), runs: [], backfill: false }] : s.badges;
+      backend.control.set({ profiles: s.profiles.map((p) => (p.id === uid ? { ...p, supporterUntil: until, supporterMonths: months } : p)), badges });
     },
   };
 });

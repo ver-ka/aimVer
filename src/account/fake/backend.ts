@@ -34,7 +34,7 @@
 
 import { isBadgeId, shownBadge } from '../badges';
 import { isNameColourId } from '../nameColours';
-import { supporterTier } from '../supporter';
+import { badgeTierOf, supporterTier } from '../supporter';
 import { avatarResOf, checkAvatar, encodeAvatar, isStorageAvatar, type EncodeAvatar } from '../avatarUpload';
 import { setRunStatus, type RunStatus } from '../../sync/hooks';
 import { BOARDS, PAGE_SIZE, isBoard, type Board, type RankedRun } from '../boards';
@@ -525,22 +525,27 @@ function publicOf(s: FakeState, p: StoredProfile, now: number): PublicProfile {
 
 const boardOf = (r: FakeRun): Board => ({ drill: r.summary.drill, durationMs: r.summary.durationMs });
 
-/** A board's row at `now`: the badge shown (shownBadge), and the name colour while its player is a supporter (board_page). */
+/**
+ * A board's row at `now`: the badge shown (shownBadge), with its tier when it is the supporter badge
+ * (badge_tier), and the name colour while its player is a supporter (board_page).
+ */
 function boardRowOf(s: FakeState, players: Map<string, StoredProfile>, r: RankedRun, now: number): BoardRow {
   const p = players.get(r.userId)!;
+  const badge = shownBadge(p.badgeChoice ?? null, liveIds(s, r.userId));
   return {
     ...r,
     handle: p.handle,
     avatarUrl: publicAvatarShown(s, p.avatarUrl),
     country: p.country,
-    badge: shownBadge(p.badgeChoice ?? null, liveIds(s, r.userId)),
+    badge,
     nameColour: supporterActive(p, now) ? (p.nameColour ?? null) : null,
+    badgeTier: badge === 'supporter' ? badgeTierOf(p.supporterMonths ?? 0) : null,
   };
 }
 
 /** A daily board's row at `now`: no badge (daily_page has none), the name colour while its player is a supporter (000024). */
 function dailyRowOf(s: FakeState, players: Map<string, StoredProfile>, r: RankedRun, now: number): BoardRow {
-  return { ...boardRowOf(s, players, r, now), badge: null };
+  return { ...boardRowOf(s, players, r, now), badge: null, badgeTier: null };
 }
 
 /** Oldest first by `at` as an instant, then by id. */
@@ -684,7 +689,11 @@ export class FakeBackend implements Backend {
         // played_ms is an integer column: each run's played time rounded, as the database stores it.
         playedMs: mine.reduce((t, r) => t + Math.round(r.summary.endedAtMs ?? r.summary.durationMs), 0),
         drills: new Set(mine.map((r) => r.summary.drill)).size,
-        badges: liveBadges(s, p.id).map((b) => ({ id: b.badge, at: b.at, backfill: b.backfill, boards: boardsOf(b) })),
+        // the supporter badge with its tier from the months (badges_of)
+        badges: liveBadges(s, p.id).map((b) => {
+          const e = { id: b.badge, at: b.at, backfill: b.backfill, boards: boardsOf(b) };
+          return b.badge === 'supporter' ? { ...e, tier: badgeTierOf(p.supporterMonths ?? 0) } : e;
+        }),
       });
     });
   }

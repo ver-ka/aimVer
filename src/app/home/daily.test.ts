@@ -20,6 +20,7 @@ const row = (rank: number, score: number) => ({
   hasLog: false,
   badge: null,
   nameColour: null,
+  badgeTier: null,
 });
 const ME: DailyMe = { own: { row: row(3, 8450), total: 41 }, streak: { best: 9, lastDay: 11, lastRun: 4 } };
 

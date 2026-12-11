@@ -21,7 +21,9 @@
 -- since 000020, held by nobody) is the supporter badge. The recompute grants it through badge_grant
 -- once the months reach 1, so a banned recipient gets the time and no badge, and it is kept after the
 -- time lapses or a grant is revoked (thanks for past support). Its tier is not stored: it is read from
--- supporter_months.
+-- supporter_months (1, 6 and 24 months and up; at least the first, so a badge kept after revokes took
+-- the months under 1 shows as the first): badges_of's supporter entry carries it as 'tier', and a
+-- board row whose shown badge is supporter as badge_tier.
 --
 -- Locks: the recompute takes the recipient's profile `for no key update` before it reads the ledger,
 -- so two writes on the same player run one after the other and the later one sees the earlier one's
@@ -29,14 +31,15 @@
 -- foreign key, which `for update` would wait on (and two such inserts would deadlock).
 --
 -- The name colour (profiles.name_colour) and the public reads: profile_page gains 'supporter',
--- 'supporter_tier' and 'name_colour', board_page and board_rank a 14th column name_colour, daily_page a
--- 13th column name_colour, daily_me's row and room_state's members a 'name_colour' key; each shows the
--- colour only while the player is a supporter (see the sections below).
+-- 'supporter_tier' and 'name_colour', board_page and board_rank a 14th column name_colour and a 15th
+-- badge_tier, daily_page a 13th column name_colour, daily_me's row and room_state's members a
+-- 'name_colour' key; each shows the colour only while the player is a supporter (see the sections
+-- below). badges_of's supporter entry gains the key 'tier'.
 --
 -- An app deployed before this migration keeps working on it: it adds a table, three profile columns
--- with defaults, functions under new names, keys on profile_page, daily_me's row and room_state's
--- members, and a last column on board_page, board_rank and daily_page, which an app that reads by name
--- ignores.
+-- with defaults, functions under new names, keys on profile_page, its supporter badge entry, daily_me's
+-- row and room_state's members, and last columns on board_page, board_rank and daily_page, which an
+-- app that reads by name ignores.
 
 set lock_timeout = '5s';
 
@@ -177,6 +180,34 @@ alter table public.profiles
     check (name_colour in ('rose', 'coral', 'peach', 'amber', 'gold', 'lime', 'mint', 'teal', 'sky', 'ice', 'violet', 'lilac'));
 grant update (name_colour) on public.profiles to authenticated;
 
+-- badges_of as in 20261204000020_badges.sql, the supporter entry with a 'tier' key more: 1, 2 or 3 from
+-- the player's supporter_months (1, 6 and 24 months and up, TIER_MONTHS of src/account/supporter.ts),
+-- never under 1 (badgeTierOf there: the badge is kept when revokes take the months under 1). Kept after
+-- the time lapses, as the badge is. Every other entry is as it was. Internal, as before.
+create or replace function public.badges_of(p_user uuid) returns jsonb
+  language sql stable security definer set search_path = ''
+  as $$
+  select coalesce(jsonb_agg(
+    jsonb_build_object('id', b.badge, 'at', b.at, 'backfill', b.backfill, 'boards', x.boards)
+      || case when b.badge = 'supporter' then jsonb_build_object('tier',
+           (select case when p.supporter_months >= 24 then 3 when p.supporter_months >= 6 then 2 else 1 end
+            from public.profiles p where p.id = b.user_id))
+         else '{}'::jsonb end
+    order by l.ord), '[]'::jsonb)
+  from public.badges b
+  join public.badge_list() l on l.id = b.badge
+  cross join lateral (
+    select coalesce(jsonb_agg(jsonb_build_object('drill', d.drill, 'duration_ms', d.duration_ms) order by d.ord), '[]'::jsonb) as boards
+    from public.boards() d
+    where exists (
+      select 1 from public.badge_runs r
+      where r.user_id = b.user_id and r.badge = b.badge and r.drill = d.drill and r.duration_ms = d.duration_ms)
+  ) x
+  where b.user_id = p_user
+$$;
+
+revoke execute on function public.badges_of(uuid) from public, anon, authenticated, service_role;
+
 -- profile_page as in 20261204000023_banners_out.sql, with three keys more: 'supporter' (supporter_active),
 -- 'supporter_tier' (0 to 3 from supporter_months: 1, 6 and 24 months and up, TIER_MONTHS of
 -- src/account/supporter.ts; kept after the time lapses, as the badge is) and 'name_colour' (null unless
@@ -209,9 +240,11 @@ revoke execute on function public.profile_page(text) from public, anon, authenti
 grant execute on function public.profile_page(text) to anon, authenticated, service_role;
 
 -- The boards as in 20261204000020_badges.sql, each row with its name colour (null unless the player is
--- supporter_active) after the same 13 columns in the same order; an app that reads the columns by name
--- sees no change. A new result type needs a drop, and the drop loses the grants: they are stated again
--- below. The page is cut first, so badge_shown and supporter_active run for the returned rows only.
+-- supporter_active) and its badge tier (1 to 3 from supporter_months, as badges_of's, when the badge the
+-- row shows is supporter; else null) after the same 13 columns in the same order; an app that reads the
+-- columns by name sees no change. A new result type needs a drop, and the drop loses the grants: they
+-- are stated again below. The page is cut first, so badge_shown and supporter_active run for the
+-- returned rows only.
 drop function public.board_page(text, integer, timestamptz, integer, integer);
 drop function public.board_rank(text, integer, timestamptz, uuid);
 
@@ -219,12 +252,14 @@ drop function public.board_rank(text, integer, timestamptz, uuid);
 create function public.board_page(p_drill text, p_duration_ms integer, p_since timestamptz, p_limit integer, p_offset integer)
   returns table (rank bigint, total bigint, user_id uuid, handle text, avatar_url text, country text, run_id uuid,
     score double precision, accuracy double precision, cm360 double precision, at timestamptz, has_log boolean, badge text,
-    name_colour text)
+    name_colour text, badge_tier integer)
   language sql stable security definer set search_path = ''
   as $$
   select b.rank, b.total, b.user_id, b.handle, b.avatar_url, b.country, b.run_id, b.score, b.accuracy, b.cm360, b.at,
-    b.has_log, public.badge_shown(b.user_id, p.badge),
-    case when public.supporter_active(b.user_id) then p.name_colour end
+    b.has_log, w.badge,
+    case when public.supporter_active(b.user_id) then p.name_colour end,
+    case when w.badge = 'supporter' then
+      case when p.supporter_months >= 24 then 3 when p.supporter_months >= 6 then 2 else 1 end end
   from (
     select * from public.board_ranked(p_drill, p_duration_ms, p_since) r
     order by r.rank
@@ -232,6 +267,7 @@ create function public.board_page(p_drill text, p_duration_ms integer, p_since t
     offset greatest(coalesce(p_offset, 0), 0)
   ) b
   join public.profiles p on p.id = b.user_id
+  cross join lateral (select public.badge_shown(b.user_id, p.badge) as badge) w
   order by b.rank
 $$;
 
@@ -239,14 +275,17 @@ $$;
 create function public.board_rank(p_drill text, p_duration_ms integer, p_since timestamptz, p_user uuid)
   returns table (rank bigint, total bigint, user_id uuid, handle text, avatar_url text, country text, run_id uuid,
     score double precision, accuracy double precision, cm360 double precision, at timestamptz, has_log boolean, badge text,
-    name_colour text)
+    name_colour text, badge_tier integer)
   language sql stable security definer set search_path = ''
   as $$
   select b.rank, b.total, b.user_id, b.handle, b.avatar_url, b.country, b.run_id, b.score, b.accuracy, b.cm360, b.at,
-    b.has_log, public.badge_shown(b.user_id, p.badge),
-    case when public.supporter_active(b.user_id) then p.name_colour end
+    b.has_log, w.badge,
+    case when public.supporter_active(b.user_id) then p.name_colour end,
+    case when w.badge = 'supporter' then
+      case when p.supporter_months >= 24 then 3 when p.supporter_months >= 6 then 2 else 1 end end
   from (select * from public.board_ranked(p_drill, p_duration_ms, p_since) r where r.user_id = p_user) b
   join public.profiles p on p.id = b.user_id
+  cross join lateral (select public.badge_shown(b.user_id, p.badge) as badge) w
 $$;
 
 revoke execute on function public.board_page(text, integer, timestamptz, integer, integer),

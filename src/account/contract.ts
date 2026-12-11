@@ -33,7 +33,8 @@ export interface ContractRig {
   elapse(ms: number): Promise<void>;
   /**
    * Sets player `n`'s supporter time as the owner's grants would leave their profile: ending `days`
-   * days from now (0 or less: already lapsed), with `months` months ever. The player has a profile.
+   * days from now (0 or less: already lapsed), with `months` months ever, and the supporter badge
+   * once the months reach 1 (kept after). The player has a profile.
    */
   supporter(n: 1 | 2, days: number, months: number): Promise<void>;
 }
@@ -221,6 +222,9 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>, s
         for (const row of data(await b.board(board, null, 1)).rows) {
           if (!earned.has(row.userId)) earned.set(row.userId, await earnedBy(row.handle));
           expect(row.badge === null || earned.get(row.userId)!.includes(row.badge)).toBe(true);
+          // A tier only on a supporter badge.
+          if (row.badge === 'supporter') expect([1, 2, 3]).toContain(row.badgeTier);
+          else expect(row.badgeTier).toBeNull();
           // A player who earned none shows none (a badge is opt-in: earning one never shows it).
           if (earned.get(row.userId)!.length === 0) expect(row.badge).toBeNull();
         }
@@ -233,13 +237,48 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>, s
       const beta = Date.now() < Date.parse(BETA_BEFORE);
       if (mineFirst) expect(mineEarned).toContain('first');
       if (beta) expect(mineEarned).toContain('beta');
-      expect(mine.badge).toBeNull();
+      expect([mine.badge, mine.badgeTier]).toEqual([null, null]);
       const pick = mineFirst ? 'first' : beta ? 'beta' : null;
       if (pick !== null) {
         await r.signInAs(1);
         data(await b.updateProfile({ badgeChoice: pick }));
-        expect(data(await b.boardRank(GRID15, null, me))!.row.badge).toBe(pick);
+        expect(data(await b.boardRank(GRID15, null, me))!.row).toMatchObject({ badge: pick, badgeTier: null });
       }
+    }, 60_000);
+
+    check('the supporter badge carries its tier from the months on the profile, and on a board row only when picked', async (ctx) => {
+      const r = await rig();
+      const b = r.backend;
+      const h = freshHandle();
+      await r.signInAs(1);
+      const me = data(await b.claimHandle(h)).id;
+      const [ticket] = data(await b.tickets(GRID15, 1));
+      const top = data(await b.board(GRID15, null, 1)).rows[0]?.score ?? null;
+      const run = humanRunUnder(runCfg(GRID15.drill, GRID15.durationMs, ticket.seed), top, 12);
+      if (run === null) return ctx.skip(`every honest run scores past ${HOLD_OVER_TOP} × the board's top of ${top}`);
+      await r.elapse(GRID15.durationMs);
+      expect(data(await b.submit(summaryFor(run), ticket, await gzip(encodeLog(run.log)!)))).toMatchObject({ status: 'verified' });
+      const shown = async () => {
+        const badge = data(await b.profile(h))!.badges.find((x) => x.id === 'supporter');
+        const row = data(await b.boardRank(GRID15, null, me))!.row;
+        return { profile: badge === undefined ? null : (badge.tier ?? null), row: [row.badge, row.badgeTier] };
+      };
+      // The owner's grants give the badge with the months.
+      await r.supporter(1, 30, 7);
+      expect(await shown()).toEqual({ profile: 2, row: [null, null] });
+      await r.signInAs(1);
+      data(await b.updateProfile({ badgeChoice: 'supporter' }));
+      expect(await shown()).toEqual({ profile: 2, row: ['supporter', 2] });
+      // Lapsed: the badge and its tier stay. A revoke that takes the months under 6: the first tier.
+      await r.supporter(1, 0, 7);
+      expect(await shown()).toEqual({ profile: 2, row: ['supporter', 2] });
+      await r.supporter(1, 30, 3);
+      expect(await shown()).toEqual({ profile: 1, row: ['supporter', 1] });
+      await r.supporter(1, 30, 24);
+      expect(await shown()).toEqual({ profile: 3, row: ['supporter', 3] });
+      // Another pick: the row shows it, with no tier.
+      data(await b.updateProfile({ badgeChoice: null }));
+      expect((await shown()).row).toEqual([null, null]);
     }, 60_000);
 
     check('stores a name colour pick: any of the 12 or null, nothing else; a fresh player is no supporter', async () => {

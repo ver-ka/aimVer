@@ -18,6 +18,15 @@ export function supporterTier(months: number): SupporterTier {
   return tier;
 }
 
+/**
+ * The tier the supporter badge shows for a total of months ever supported: supporterTier, but never
+ * under 1 (the badge is kept when revokes take the months under the first threshold). profile_page's
+ * badges and the boards' badge_tier read the same (supabase/migrations/20261204000024_supporter.sql).
+ */
+export function badgeTierOf(months: number): Exclude<SupporterTier, 0> {
+  return Math.max(1, supporterTier(months)) as Exclude<SupporterTier, 0>;
+}
+
 /** One grant of the ledger: when it was bought, the time and the months it gives, whether it was revoked. */
 export interface Grant { createdAt: string; days: number; months: number; revoked: boolean }
 

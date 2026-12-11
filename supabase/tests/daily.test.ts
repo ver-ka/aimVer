@@ -108,10 +108,10 @@ describe('daily', () => {
     expect((await page(5, 1, 1)).map((r) => r.user_id)).toEqual([a]);
     expect(await page(5, 0, 0)).toHaveLength(1);
     expect(await page(5, null as unknown as number, -3)).toHaveLength(4);
-    // The same columns, names and types in order, as board_page, but its badge: a daily row shows the name colour (000024), no badge.
+    // The same columns, names and types in order, as board_page, but its badge and badge tier: a daily row shows the name colour (000024), no badge.
     const result = async (fn: string) => (await db.sql<{ r: string }>(`select pg_get_function_result($1::regprocedure) as r`, [fn]))[0].r;
     expect(await result('public.daily_page(integer, integer, integer)')).toEqual(
-      (await result('public.board_page(text, integer, timestamptz, integer, integer)')).replace(', badge text, name_colour text)', ', name_colour text)'),
+      (await result('public.board_page(text, integer, timestamptz, integer, integer)')).replace(', badge text, name_colour text, badge_tier integer)', ', name_colour text)'),
     );
   });
 

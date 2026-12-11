@@ -7,6 +7,7 @@ import { BADGES, badgeDef, type BadgeId } from '../src/account/badges';
 import { BADGE_COLOUR } from '../src/app/u/parts/badgeColour';
 import { boardsOf, liveBadges } from '../src/account/fake/badges';
 import { FIXTURE_NOW, fixtureState } from '../src/account/fake/fixtures';
+import { badgeTierOf } from '../src/account/supporter';
 import { PLATFORM_LABEL } from '../src/app/copy';
 import type { BestRow } from '../src/account/backend';
 import type { Platform } from '../src/account/socials';
@@ -79,8 +80,9 @@ async function heroContrast(page: Page): Promise<{ figures: number; labels: numb
 
 /** The player's badges as the profile shows them: id, name, tooltip and its lines, rarest first. */
 function earned(state: FakeState, userId: string) {
+  const months = state.profiles.find((p) => p.id === userId)?.supporterMonths ?? 0;
   return liveBadges(state, userId).map((b) => {
-    const e = { id: b.badge, at: b.at, backfill: b.backfill, boards: boardsOf(b) };
+    const e = { id: b.badge, at: b.at, backfill: b.backfill, boards: boardsOf(b), ...(b.badge === 'supporter' ? { tier: badgeTierOf(months) } : {}) };
     return { id: b.badge, name: badgeDef(b.badge).name, tip: badgeTip(e), lines: badgeLines(e) };
   });
 }

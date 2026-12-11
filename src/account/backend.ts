@@ -14,6 +14,7 @@ import type { Board } from './boards';
 import type { NameColourId } from './nameColours';
 import type { Inhuman } from './plausibility';
 import type { OwnProfile, ProfilePatch, PublicProfile } from './profile';
+import type { SupporterTier } from './supporter';
 import type { BadShape, Ineligible } from './verify';
 
 export type Provider = 'discord' | 'google' | 'x';
@@ -70,8 +71,9 @@ export function overlapCursor(cursor: string | null, ms: number): string | null 
 /**
  * `badge`: the one badge the row shows, the player's pick while earned, else null (shownBadge).
  * `nameColour`: the player's name colour while they are a supporter, else null (none on a daily's rows).
+ * `badgeTier`: the supporter badge's tier (1 to 3, from the months ever) when that is the badge shown, else null.
  */
-export interface BoardRow { rank: number; userId: string; handle: string; avatarUrl: string | null; country: string | null; runId: string; score: number; accuracy: number; cm360: number; at: string; hasLog: boolean; badge: BadgeId | null; nameColour: NameColourId | null }
+export interface BoardRow { rank: number; userId: string; handle: string; avatarUrl: string | null; country: string | null; runId: string; score: number; accuracy: number; cm360: number; at: string; hasLog: boolean; badge: BadgeId | null; nameColour: NameColourId | null; badgeTier: SupporterTier | null }
 export interface BestRow { board: Board; rank: number; total: number; runId: string; score: number; accuracy: number; cm360: number; at: string; hasLog: boolean }
 export interface RecentRow { runId: string; board: Board; score: number; accuracy: number; cm360: number; at: string; hasLog: boolean; held: boolean }
 /**

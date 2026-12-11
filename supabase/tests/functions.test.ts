@@ -207,6 +207,7 @@ const boardRowOf = (r: Row): BoardRow => ({
   hasLog: r.has_log as boolean,
   badge: (r.badge ?? null) as BadgeId | null,
   nameColour: (r.name_colour ?? null) as NameColourId | null,
+  badgeTier: (r.badge_tier ?? null) as SupporterTier | null,
 });
 
 const bestRowOf = (r: Row): BestRow => ({
@@ -257,24 +258,28 @@ function profilePageOf(v: Row | null): ProfilePage | null {
       at: iso(b.at),
       backfill: b.backfill as boolean,
       boards: (b.boards as Row[]).map((x) => ({ drill: x.drill as Board['drill'], durationMs: x.duration_ms as number })),
+      ...(b.tier === undefined ? {} : { tier: b.tier as SupporterTier }),
     })),
   };
 }
 
 /**
- * The fixtures with two badge picks: demo, also given supporter by hand (as only SQL grants it), picks
- * an earned badge that is not their rarest (rows show it), and the gridshot 30 s #2 picks dev, which
- * they have not earned (rows show none).
+ * The fixtures with three badge picks: demo, also given supporter by hand (as only SQL grants it; with
+ * no months, so its tier reads as the first), picks an earned badge that is not their rarest (rows show
+ * it), and the gridshot 30 s #2 picks dev, which they have not earned (rows show none); the active
+ * supporter (7 months) is given the badge too and picks it (rows show it, tier 2).
  */
 function withPicks(fixtures: FakeState): FakeState {
   const demo = fixtures.profiles.find((p) => p.handle === 'demo')!;
-  const supporter = { userId: demo.id, badge: 'supporter' as const, at: new Date(FIXTURE_NOW).toISOString(), runs: [], backfill: false };
-  const base: FakeState = { ...fixtures, badges: [...(fixtures.badges ?? []), supporter] };
+  const fan = fixtures.profiles.find((p) => p.nameColour === 'teal')!;
+  const supporter = (userId: string) => ({ userId, badge: 'supporter' as const, at: new Date(FIXTURE_NOW).toISOString(), runs: [], backfill: false });
+  const base: FakeState = { ...fixtures, badges: [...(fixtures.badges ?? []), supporter(demo.id), supporter(fan.id)] };
   const second = ranked(counted(base), GRID30, null)[1].userId;
   const demoPick = liveBadges(base, demo.id).at(-1)!.badge;
+  const pickOf = (id: string) => (id === demo.id ? demoPick : id === second ? 'dev' : id === fan.id ? 'supporter' : undefined);
   return {
     ...base,
-    profiles: base.profiles.map((p) => (p.id === demo.id ? { ...p, badgeChoice: demoPick } : p.id === second ? { ...p, badgeChoice: 'dev' } : p)),
+    profiles: base.profiles.map((p) => (pickOf(p.id) === undefined ? p : { ...p, badgeChoice: pickOf(p.id) })),
   };
 }
 
@@ -389,6 +394,13 @@ describe('functions', () => {
         shownColours.push(page!.profile.nameColour, want!.row.nameColour);
       }
       expect(shownColours).toEqual(['teal', 'teal', null, null, null, null]);
+      // The supporter badge's tier: on the active supporter's row (picked, 7 months) and page; demo's (no months) the first.
+      const fan = state.profiles.find((p) => p.nameColour === 'teal')!;
+      expect((await sqlRank(GRID30, null, fan.id)).map((r) => [r.badge, r.badge_tier])).toEqual([['supporter', 2]]);
+      expect(data(await fake.boardRank(GRID30, null, fan.id))!.row).toMatchObject({ badge: 'supporter', badgeTier: 2 });
+      expect(data(await fake.profile(fan.handle))!.badges.find((b) => b.id === 'supporter')?.tier).toBe(2);
+      expect(profilePageOf(await one(ANON, `select public.profile_page($1) as v`, ['demo']))!.badges.find((b) => b.id === 'supporter')?.tier).toBe(1);
+      expect(data(await fake.profile('demo'))!.badges.find((b) => b.id === 'supporter')?.tier).toBe(1);
       // Not vacuous: demo has a page, a best on every board, ten recent runs and a series.
       const demo = byHandle('demo').id;
       // Badges: demo's rows show the earned pick, not their rarest; the dev pick (not earned) shows none.

@@ -507,9 +507,9 @@ describe('badges', () => {
     // No pick: none, though b holds two.
     await db.sql(`update public.profiles set badge = null where id = $1`, [b]);
     expect((await boardBadges(GRID30, [b])).rank).toEqual([[b, null]]);
-    // The rows are still in rank order with the 12 columns first, then badge (then 000024's name_colour).
+    // The rows are still in rank order with the 12 columns first, then badge (then 000024's name_colour and badge_tier).
     const [row] = await anon(`select * from public.board_page('gridshot', 30000, null, 1, 1)`);
-    expect(Object.keys(row)).toEqual(['rank', 'total', 'user_id', 'handle', 'avatar_url', 'country', 'run_id', 'score', 'accuracy', 'cm360', 'at', 'has_log', 'badge', 'name_colour']);
+    expect(Object.keys(row)).toEqual(['rank', 'total', 'user_id', 'handle', 'avatar_url', 'country', 'run_id', 'score', 'accuracy', 'cm360', 'at', 'has_log', 'badge', 'name_colour', 'badge_tier']);
     expect([Number(row.rank), row.user_id]).toEqual([2, b]);
   });
 
