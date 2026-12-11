@@ -11,7 +11,7 @@ import { avatarOfPath, avatarPaths, storageAvatarPath, storageAvatarUrl } from '
 import { ticketKey } from '../ticket';
 import { AVATAR_DAY_MAX, AVATAR_GAP_MS } from '../../server/avatar';
 import { BANNER_DAY_MAX, BANNER_GAP_MS } from '../../server/banner';
-import { BANNER_TYPE, bannerPath } from '../bannerUpload';
+import { bannerPath, bannerPaths, isBannerExt, type BannerExt } from '../bannerUpload';
 import { MINTS_BOARD_HOUR_MAX, MINTS_DAY_MAX, SUBMITS_DAY_MAX, SUBMIT_GAP_MS, SUBMIT_LEASE_MS } from './limits';
 import { awardFor, awardRanksAt, revoked } from './badges';
 import { dailyBestFor, dailyRanked } from './daily';
@@ -387,10 +387,10 @@ export class FakeServerStore implements ServerStore {
     return 'ok';
   }
 
-  /** As the bucket takes it: the bytes as base64, written now. */
-  async putBanner(path: string, bytes: Uint8Array): Promise<boolean> {
+  /** As the bucket takes it: the bytes as base64 and the type given, written now. */
+  async putBanner(path: string, bytes: Uint8Array, type: string): Promise<boolean> {
     const s = this.read();
-    this.write({ ...s, banners: { ...s.banners, [path]: { type: BANNER_TYPE, data: base64(bytes), at: Date.now() + s.skewMs } } });
+    this.write({ ...s, banners: { ...s.banners, [path]: { type, data: base64(bytes), at: Date.now() + s.skewMs } } });
     return true;
   }
 
@@ -403,22 +403,24 @@ export class FakeServerStore implements ServerStore {
     return [...paths];
   }
 
-  async stampBanner(userId: string, at: number | null): Promise<boolean> {
+  /** The stamp and its format together, as profiles_banner_ext_set holds them. */
+  async stampBanner(userId: string, stamp: { at: number; ext: BannerExt } | null): Promise<boolean> {
     const s = this.read();
     if (!s.profiles.some((p) => p.id === userId)) return false;
-    this.write({ ...s, profiles: s.profiles.map((p) => (p.id === userId ? { ...p, bannerAt: at } : p)) });
+    const set = { bannerAt: stamp?.at ?? null, bannerExt: stamp?.ext ?? null };
+    this.write({ ...s, profiles: s.profiles.map((p) => (p.id === userId ? { ...p, ...set } : p)) });
     return true;
   }
 
   async clearBannerStamps(userIds: readonly string[]): Promise<void> {
     const s = this.read();
     const ids = new Set(userIds);
-    this.write({ ...s, profiles: s.profiles.map((p) => (ids.has(p.id) ? { ...p, bannerAt: null } : p)) });
+    this.write({ ...s, profiles: s.profiles.map((p) => (ids.has(p.id) ? { ...p, bannerAt: null, bannerExt: null } : p)) });
   }
 
   async stampedBanners(userIds: readonly string[]): Promise<string[]> {
     const ids = new Set(userIds);
-    return this.read().profiles.flatMap((p) => (ids.has(p.id) && typeof p.bannerAt === 'number' ? [p.id] : []));
+    return this.read().profiles.flatMap((p) => (ids.has(p.id) && typeof p.bannerAt === 'number' && isBannerExt(p.bannerExt) ? [bannerPath(p.id, p.bannerExt)] : []));
   }
 
   async listBanners(prefix: string, cursor: string | null, limit: number): Promise<{ banners: { path: string; at: number }[]; next: string | null }> {
@@ -439,7 +441,7 @@ export class FakeServerStore implements ServerStore {
       .filter((p) => {
         const until = p.supporterUntil == null ? null : Date.parse(p.supporterUntil);
         const goes = p.banned || p.bannerHidden === true || until === null || until < before;
-        return goes && (typeof p.bannerAt === 'number' || Object.hasOwn(files, bannerPath(p.id)));
+        return goes && (typeof p.bannerAt === 'number' || bannerPaths(p.id).some((path) => Object.hasOwn(files, path)));
       })
       .map((p) => p.id)
       .sort(cmp)

@@ -361,7 +361,7 @@ function ownOf(s: FakeState, p: StoredProfile): OwnProfile {
     supporterMonths: p.supporterMonths ?? 0,
     nameColourChoice: p.nameColour ?? null,
     bannerSet: typeof p.bannerAt === 'number',
-    bannerUrl: typeof p.bannerAt === 'number' ? bannerFileUrl(s, p.id) : null,
+    bannerUrl: bannerFileUrl(s, p),
     bannerHidden: p.bannerHidden === true,
     createdAt: p.createdAt,
     showSetup: p.showSetup,
@@ -530,7 +530,7 @@ function publicOf(s: FakeState, p: StoredProfile, now: number): PublicProfile {
     supporter,
     supporterTier: supporterTier(p.supporterMonths ?? 0),
     nameColour: supporter ? (p.nameColour ?? null) : null,
-    banner: supporter && p.bannerHidden !== true && typeof p.bannerAt === 'number' ? bannerFileUrl(s, p.id) : null,
+    banner: supporter && p.bannerHidden !== true ? bannerFileUrl(s, p) : null,
   };
 }
 
@@ -1036,7 +1036,9 @@ export class FakeBackend implements Backend {
       const reply = await handleBanner(deps, session, bytes);
       const res = bannerResOf(reply.status, reply.body);
       if (!res.ok) return res;
-      const url = session === null ? null : bannerFileUrl(load(this.store), session);
+      const after = load(this.store);
+      const own = after.profiles.find((p) => p.id === session);
+      const url = own === undefined ? null : bannerFileUrl(after, own);
       return url === null ? FAILED : ok({ url });
     });
   }

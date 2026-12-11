@@ -20,7 +20,6 @@
     "supporter": "node scripts/supporter.mts show",
     "supporter:grant": "node scripts/supporter.mts grant",
     "supporter:revoke": "node scripts/supporter.mts revoke",
-    "banners:purge": "node scripts/purge-banners.mts",
     "footprints": "node scripts/footprints.mts",
     "stills": "node scripts/stills.mts",
     "look": "node scripts/look.mts",

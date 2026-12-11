@@ -56,18 +56,48 @@ describe('handleBanner, handleBannerAs and handleBannerDelete', () => {
 
   it('a supporter\'s 1500 × 500 WebP is stored at their one name as image/webp, the profile stamped, the stamp answered', async () => {
     const webp = webpOf(1500, 500);
-    expect(await handleBanner(deps, ME, webp)).toEqual({ status: 200, body: { v: NOW } });
+    expect(await handleBanner(deps, ME, webp)).toEqual({ status: 200, body: { v: NOW, ext: 'webp' } });
     expect(stored()).toEqual([`${ME}/banner.webp`]);
     expect(state.banners[`${ME}/banner.webp`].type).toBe('image/webp');
     expect(Buffer.from(state.banners[`${ME}/banner.webp`].data, 'base64')).toEqual(Buffer.from(webp));
     expect(me().bannerAt).toBe(NOW);
+    expect(me().bannerExt).toBe('webp');
 
     // Replaced: still one file, the stamp moved.
     wait();
     deps = { ...deps, now: () => NOW + 5000 };
-    expect(await handleBanner(deps, ME, webpXOf(1200, 400))).toEqual({ status: 200, body: { v: NOW + 5000 } });
+    expect(await handleBanner(deps, ME, webpXOf(1200, 400))).toEqual({ status: 200, body: { v: NOW + 5000, ext: 'webp' } });
     expect(stored()).toEqual([`${ME}/banner.webp`]);
     expect(me().bannerAt).toBe(NOW + 5000);
+  });
+
+  it('a JPEG (a browser that writes no WebP) is stored at banner.jpg as image/jpeg, its type sniffed; a new format removes the other file', async () => {
+    const jpeg = jpegOf(1500, 500);
+    expect(await handleBanner(deps, ME, jpeg)).toEqual({ status: 200, body: { v: NOW, ext: 'jpg' } });
+    expect(stored()).toEqual([`${ME}/banner.jpg`]);
+    expect(state.banners[`${ME}/banner.jpg`].type).toBe('image/jpeg');
+    expect(Buffer.from(state.banners[`${ME}/banner.jpg`].data, 'base64')).toEqual(Buffer.from(jpeg));
+    expect([me().bannerAt, me().bannerExt]).toEqual([NOW, 'jpg']);
+    // A WebP next: stored at banner.webp, stamped so, and the JPEG gone.
+    wait();
+    expect(await handleBanner(deps, ME, webpOf(10, 10))).toEqual({ status: 200, body: { v: NOW, ext: 'webp' } });
+    expect(stored()).toEqual([`${ME}/banner.webp`]);
+    expect(me().bannerExt).toBe('webp');
+    // And back.
+    wait();
+    expect((await handleBanner(deps, ME, jpegOf(10, 10))).status).toBe(200);
+    expect(stored()).toEqual([`${ME}/banner.jpg`]);
+  });
+
+  it('the stored type follows the bytes, never a declared type: a WebP stored as image/webp, a JPEG as image/jpeg', async () => {
+    const put = vi.spyOn(deps.store, 'putBanner');
+    await handleBannerAs(deps, ME, webpOf(10, 10));
+    wait();
+    await handleBannerAs(deps, ME, jpegOf(10, 10));
+    expect(put.mock.calls.map(([path, , type]) => [path, type])).toEqual([
+      [`${ME}/banner.webp`, 'image/webp'],
+      [`${ME}/banner.jpg`, 'image/jpeg'],
+    ]);
   });
 
   it('403 not_supporter for a player who is no supporter (never, lapsed), before the image is read or a slot claimed (Review Focus 4)', async () => {
@@ -112,7 +142,6 @@ describe('handleBanner, handleBannerAs and handleBannerDelete', () => {
   it('refuses what the rule refuses: 400 invalid or too large (pixels), 413 too large (bytes); a refusal takes no slot', async () => {
     expect(await handleBannerAs(deps, ME, text('GIF89a\x01\x00\x01\x00\x00\x00\x00'))).toEqual({ status: 400, body: { error: 'invalid' } });
     expect(await handleBannerAs(deps, ME, pngOf(1500, 500))).toEqual({ status: 400, body: { error: 'invalid' } });
-    expect(await handleBannerAs(deps, ME, jpegOf(1500, 500))).toEqual({ status: 400, body: { error: 'invalid' } });
     expect(await handleBannerAs(deps, ME, apngOf(20, 10))).toEqual({ status: 400, body: { error: 'invalid' } });
     expect(await handleBannerAs(deps, ME, webpXOf(20, 10, true))).toEqual({ status: 400, body: { error: 'invalid' } });
     expect(await handleBannerAs(deps, ME, webpOf(1501, 500))).toEqual({ status: 400, body: { error: 'too_large' } });
@@ -128,8 +157,8 @@ describe('handleBanner, handleBannerAs and handleBannerDelete', () => {
     await handleBannerAs(deps, ME, webpOf(10, 10));
     class Failing extends FakeServerStore {
       fail: 'put' | 'remove' = 'put';
-      override async putBanner(path: string, b: Uint8Array) {
-        return this.fail === 'put' ? false : super.putBanner(path, b);
+      override async putBanner(path: string, b: Uint8Array, type: string) {
+        return this.fail === 'put' ? false : super.putBanner(path, b, type);
       }
       override async removeBanners(paths: readonly string[]) {
         return this.fail === 'remove' ? [] : super.removeBanners(paths);
@@ -147,6 +176,18 @@ describe('handleBanner, handleBannerAs and handleBannerDelete', () => {
     wait();
     expect(await handleBannerDelete(failing, ME)).toEqual({ status: 500, body: { error: 'failed' } });
     expect(me().bannerAt).toBeNull();
+    expect(me().bannerExt).toBeNull();
+  });
+
+  it('delete removes both possible files, whichever is stored (a JPEG, or one of each left by a failed removal)', async () => {
+    const remove = vi.spyOn(deps.store, 'removeBanners');
+    await handleBannerAs(deps, ME, jpegOf(10, 10));
+    state = { ...state, banners: { ...state.banners, [`${ME}/banner.webp`]: { type: 'image/webp', data: '', at: NOW } } };
+    wait();
+    expect(await handleBannerDelete(deps, ME)).toEqual({ status: 200, body: { removed: true } });
+    expect(remove).toHaveBeenLastCalledWith([`${ME}/banner.webp`, `${ME}/banner.jpg`]);
+    expect(stored()).toEqual([]);
+    expect([me().bannerAt, me().bannerExt]).toEqual([null, null]);
   });
 
   it('delete removes the file and the stamp, for a lapsed supporter too; none stored is no error', async () => {

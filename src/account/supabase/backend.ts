@@ -78,7 +78,7 @@ const PULL_MAX = 1000;
 /** Ids in one delete filter, so its URL stays short. */
 const DELETE_BATCH = 100;
 const PROFILE_COLUMNS =
-  'id, handle, avatar_url, bio, country, socials, setup, finder, badge, avatar_hidden, show_setup, show_finder, handle_changed_at, created_at, supporter_until, supporter_months, name_colour, banner_at, banner_hidden';
+  'id, handle, avatar_url, bio, country, socials, setup, finder, badge, avatar_hidden, show_setup, show_finder, handle_changed_at, created_at, supporter_until, supporter_months, name_colour, banner_at, banner_ext, banner_hidden';
 const RUN_COLUMNS = 'id, data, verified, held, log_path, updated_at';
 const DOC_COLUMNS = 'kind, id, data, changed_at, deleted, updated_at';
 const DOC_KINDS: readonly DocKind[] = ['settings', 'finder', 'preset', 'playlist'];
@@ -641,9 +641,10 @@ export class SupabaseBackend implements Backend {
   }
 
   /**
-   * Checked first (checkBanner: scaled to fit 1500 × 500, re-encoded as a WebP), for a quick answer;
-   * then POST /api/banner with the bytes, which the server checks again (a supporter's alone) and alone
-   * writes. The URL is built from this project's origin, the player's id and the stamp it answers.
+   * Checked first (checkBanner: scaled to fit 1500 × 500, re-encoded as a WebP, or a JPEG where the
+   * browser writes no WebP), for a quick answer; then POST /api/banner with the bytes, which the server
+   * checks again (a supporter's alone) and alone writes. The URL is built from this project's origin,
+   * the player's id and the stamp and format it answers.
    */
   async uploadBanner(file: Blob): Promise<Res<{ url: string }, BannerError>> {
     let checked: Awaited<ReturnType<typeof checkBanner>>;
@@ -659,7 +660,7 @@ export class SupabaseBackend implements Backend {
       const answer = bannerResOf(res.status, await res.json().catch(() => null));
       if (!answer.ok) return answer;
       const origin = this.origin;
-      return origin === null ? FAILED : ok({ url: storageBannerUrl(origin, s.user.id, answer.data.v) });
+      return origin === null ? FAILED : ok({ url: storageBannerUrl(origin, s.user.id, answer.data.ext, answer.data.v) });
     });
   }
 

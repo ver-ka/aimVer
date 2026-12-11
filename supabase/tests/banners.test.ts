@@ -1,5 +1,5 @@
 // 20261204000024_supporter.sql: the custom banner, back for supporters only. The banners bucket (public,
-// 512 KiB, WebP, written by the server alone), the server's stamp and the owner's flag on profiles,
+// 512 KiB, WebP or JPEG, written by the server alone), the server's stamp with its format and the owner's flag on profiles,
 // banner_claim's rate limit with its supporter check, profile_page's banner key (shown only while the
 // player is a supporter and the owner has not hidden it) and banner_lapsed_owners for the daily cleanup.
 
@@ -32,8 +32,10 @@ describe('migration 000024: supporter banners', () => {
   /** Sets the player's supporter_until `days` days from now (negative: lapsed that long ago; null: none). */
   const supporter = async (uid: string, days: number | null) =>
     db.sql(`update public.profiles set supporter_until = case when $2::float8 is null then null else now() + $2::float8 * interval '1 day' end where id = $1`, [uid, days]);
-  const stamp = async (uid: string, at: string | null) => db.sql(`update public.profiles set banner_at = $2 where id = $1`, [uid, at]);
-  const file = async (uid: string) => db.sql(`insert into storage.objects (bucket_id, name) values ('banners', $1)`, [`${uid}/banner.webp`]);
+  /** Sets the server's stamp and the file's format together (both null for none), as the server does. */
+  const stamp = async (uid: string, at: string | null, ext: 'webp' | 'jpg' = 'webp') =>
+    db.sql(`update public.profiles set banner_at = $2, banner_ext = $3 where id = $1`, [uid, at, at === null ? null : ext]);
+  const file = async (uid: string, ext: 'webp' | 'jpg' = 'webp') => db.sql(`insert into storage.objects (bucket_id, name) values ('banners', $1)`, [`${uid}/banner.${ext}`]);
   const page = async (handle: string) =>
     (await db.as(ANON, (q) => q<{ v: Record<string, unknown> | null }>(`select public.profile_page($1) as v`, [handle])))[0].v;
   const claim = async (uid: string, upload: boolean) =>
@@ -49,6 +51,13 @@ describe('migration 000024: supporter banners', () => {
       expect((await page('shown'))!.banner).toBeNull();
       await stamp(uid, '2026-12-04T12:00:00.123Z');
       expect((await page('shown'))!.banner).toBe(`${uid}/banner.webp?v=${Date.parse('2026-12-04T12:00:00.123Z')}`);
+    });
+
+    it('names the stored format: a JPEG banner is banner.jpg', async () => {
+      const uid = await player('jpeg1');
+      await supporter(uid, 10);
+      await stamp(uid, '2026-12-04T12:00:00.123Z', 'jpg');
+      expect((await page('jpeg1'))!.banner).toBe(`${uid}/banner.jpg?v=${Date.parse('2026-12-04T12:00:00.123Z')}`);
     });
 
     it('is null once supporter_until passes and comes back with new time, the stamp kept (Review Focus 1)', async () => {
@@ -138,10 +147,14 @@ describe('migration 000024: supporter banners', () => {
       const stampOnly = await player('stamponly');
       await supporter(stampOnly, -90);
       await stamp(stampOnly, at);
+      // A JPEG file left with no stamp, of a lapsed player.
+      const jpeg = await player('lapsedjpg');
+      await supporter(jpeg, -61);
+      await file(jpeg, 'jpg');
       // Neither file nor stamp: nothing to clean.
       const bare = await player('bare1');
       await supporter(bare, -90);
-      expect(await lapsed(ago(60))).toEqual([old, revoked, stampOnly].sort());
+      expect(await lapsed(ago(60))).toEqual([old, revoked, stampOnly, jpeg].sort());
     });
 
     it('lists hidden and banned players with a file, supporter or not; p_limit caps it, in id order', async () => {
@@ -161,24 +174,35 @@ describe('migration 000024: supporter banners', () => {
     it('reads only the banners bucket', async () => {
       const uid = await player('elsewhere');
       await supporter(uid, -90);
-      await db.sql(`insert into storage.objects (bucket_id, name) values ('avatars', $1)`, [`${uid}/banner.webp`]);
+      await db.sql(`insert into storage.objects (bucket_id, name) values ('avatars', $1), ('avatars', $2)`, [`${uid}/banner.webp`, `${uid}/banner.jpg`]);
+      // Nor a name that is no banner's.
+      await db.sql(`insert into storage.objects (bucket_id, name) values ('banners', $1)`, [`${uid}/banner.png`]);
       expect(await lapsed(ago(60))).toEqual([]);
     });
   });
 
-  it('the banners bucket is public, 512 KiB, WebP only', async () => {
+  it('the banners bucket is public, 512 KiB, WebP or JPEG', async () => {
     expect(await db.sql(`select id, public, file_size_limit::int as size, allowed_mime_types as types from storage.buckets where id = 'banners'`)).toEqual([
-      { id: 'banners', public: true, size: 524288, types: ['image/webp'] },
+      { id: 'banners', public: true, size: 524288, types: ['image/webp', 'image/jpeg'] },
     ]);
+  });
+
+  it('banner_ext is webp or jpg, set exactly when the stamp is', async () => {
+    const uid = await player('extcheck');
+    await stamp(uid, '2026-12-04T12:00:00.000Z', 'jpg');
+    await stamp(uid, null);
+    for (const set of [`banner_ext = 'png'`, `banner_at = now(), banner_ext = null`, `banner_at = null, banner_ext = 'webp'`]) {
+      await expect(db.sql(`update public.profiles set ${set} where id = $1`, [uid]), set).rejects.toThrow(/violates check constraint/);
+    }
   });
 
   it('players cannot set the stamp, the flag or the rate limit columns; they read their own', async () => {
     const uid = await player('writer');
     await supporter(uid, 10);
-    for (const col of [`banner_at = now()`, `banner_hidden = false`, `banner_busy_until = null`, `banner_day = null`, `banner_day_count = 0`]) {
+    for (const col of [`banner_at = now()`, `banner_ext = 'webp'`, `banner_hidden = false`, `banner_busy_until = null`, `banner_day = null`, `banner_day_count = 0`]) {
       await expect(db.as(user(uid), (q) => q(`update public.profiles set ${col} where id = $1`, [uid])), col).rejects.toThrow(DENIED);
     }
-    expect(await db.as(user(uid), (q) => q(`select banner_at, banner_hidden from public.profiles where id = $1`, [uid]))).toEqual([{ banner_at: null, banner_hidden: false }]);
+    expect(await db.as(user(uid), (q) => q(`select banner_at, banner_ext, banner_hidden from public.profiles where id = $1`, [uid]))).toEqual([{ banner_at: null, banner_ext: null, banner_hidden: false }]);
   });
 
   it('banner_claim and banner_lapsed_owners are the service role only, definer, search_path pinned', async () => {

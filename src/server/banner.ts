@@ -2,18 +2,19 @@
 // gives clients no write). Uploading needs the player to be a supporter now (supporter_until ahead),
 // decided here before the body is read (bannerGate; the route asks it first) and again, atomically, by
 // the store's claimBanner (banner_claim), which is the last word. An upload is held to bannerRule
-// (src/account/bannerUpload.ts): a WebP by its first bytes, not animated, at most 1500 × 500 by its own
-// header and 512 KiB. It may go up once every 30 s and 20 times a UTC day (claimBanner, which also
-// keeps an upload and a removal of one player from overlapping). It is stored at
-// `<user id>/banner.webp` as image/webp (never a type the client sent), and the profile is stamped with
-// the time, which profile_page reads (showing it only while the player is a supporter). A banned
-// player, one with no handle, or one whose banner the owner has hidden is refused.
+// (src/account/bannerUpload.ts): a WebP or a JPEG by its first bytes, not animated, at most 1500 × 500
+// by its own header and 512 KiB. It may go up once every 30 s and 20 times a UTC day (claimBanner,
+// which also keeps an upload and a removal of one player from overlapping). It is stored at
+// `<user id>/banner.<webp|jpg>` as the type its bytes are (never a type the client sent), the profile
+// is stamped with the time and that format, which profile_page reads (showing it only while the
+// player is a supporter), and the file of the other format, if any, is removed. A banned player, one
+// with no handle, or one whose banner the owner has hidden is refused.
 //
 // A removal needs no supporter time, so a lapsed supporter may take theirs down: the stamp is cleared
 // first (it shows no more even if the file's removal fails, and the daily cleanup removes a file no
-// stamp names), then the file goes. The fake backend runs these cores too.
+// stamp names), then both possible files go. The fake backend runs these cores too.
 
-import { BANNER_BYTES_MAX, bannerPath, bannerRule } from '../account/bannerUpload';
+import { BANNER_BYTES_MAX, BANNER_EXTS, bannerPath, bannerPaths, bannerRule, type BannerExt } from '../account/bannerUpload';
 import { isActive } from '../account/supporter';
 import type { Reply, ServerDeps } from './store';
 
@@ -46,19 +47,20 @@ export async function bannerGate(deps: ServerDeps, user: string): Promise<Reply<
 }
 
 /** handleBannerAs for the player of `token`. */
-export async function handleBanner(deps: ServerDeps, token: string | null, body: Uint8Array): Promise<Reply<{ v: number }>> {
+export async function handleBanner(deps: ServerDeps, token: string | null, body: Uint8Array): Promise<Reply<{ v: number; ext: BannerExt }>> {
   const user = await bannerUser(deps, token);
   return user === null ? UNAUTHORISED : handleBannerAs(deps, user, body);
 }
 
 /**
- * Stores `body` as the banner of `user` (a signed-in player): 200 `{ v }`, the stamp (ms) the profile
- * now holds; bannerGate's 403s first; 400 `invalid` or `too_large` (its pixels), 413 `too_large` (its
+ * Stores `body` as the banner of `user` (a signed-in player): 200 `{ v, ext }`, the stamp (ms) and the
+ * format the profile now holds (the file of the other format is removed, or left for the cleanup's
+ * sweep when that fails); bannerGate's 403s first; 400 `invalid` or `too_large` (its pixels), 413 `too_large` (its
  * bytes); 429 `too_fast` past the rate limit (only an upload the rule takes counts); 403
  * `not_supporter` when the claim finds the time gone since the gate; 500 when the write fails (the
  * stamp is left as it was).
  */
-export async function handleBannerAs(deps: ServerDeps, user: string, body: Uint8Array): Promise<Reply<{ v: number }>> {
+export async function handleBannerAs(deps: ServerDeps, user: string, body: Uint8Array): Promise<Reply<{ v: number; ext: BannerExt }>> {
   const gate = await bannerGate(deps, user);
   if (gate !== null) return gate;
   const checked = bannerRule(body);
@@ -68,15 +70,17 @@ export async function handleBannerAs(deps: ServerDeps, user: string, body: Uint8
   if (claim === 'too_fast') return TOO_FAST;
   if (claim === 'not_supporter') return NOT_SUPPORTER;
   if (claim === 'no_profile') return REFUSED;
-  if (!(await deps.store.putBanner(bannerPath(user), checked.bytes))) return FAILED;
+  if (!(await deps.store.putBanner(bannerPath(user, checked.ext), checked.bytes, checked.type))) return FAILED;
   const v = deps.now();
   // The player gone since (deleted in another tab): their file goes too, by the cleanup if not here.
-  if (!(await deps.store.stampBanner(user, v))) return UNAUTHORISED;
-  return { status: 200, body: { v } };
+  if (!(await deps.store.stampBanner(user, { at: v, ext: checked.ext }))) return UNAUTHORISED;
+  // The other format's file, from an upload before: no stamp names it now.
+  await deps.store.removeBanners(BANNER_EXTS.filter((ext) => ext !== checked.ext).map((ext) => bannerPath(user, ext)));
+  return { status: 200, body: { v, ext: checked.ext } };
 }
 
 /**
- * Removes the player's banner and its stamp, supporter or not: 200, 401 without a player, 429
+ * Removes the player's banner (both possible files) and its stamp, supporter or not: 200, 401 without a player, 429
  * `too_fast` while the slot is held (an upload of theirs may be under way), 500 when storage fails. A
  * removal holds the slot too but counts toward no limit, nor resets one. A player with no profile has
  * no stamp and holds no slot: 200 at once (a file of theirs is one no stamp names, for the cleanup).
@@ -89,7 +93,8 @@ export async function handleBannerDelete(deps: ServerDeps, token: string | null)
   if (claim === 'no_profile') return { status: 200, body: { removed: true } };
   // The stamp first: the banner stops showing even when the removal fails, and the cleanup removes a file no stamp names.
   await deps.store.stampBanner(user, null);
-  const path = bannerPath(user);
-  if (!(await deps.store.removeBanners([path])).includes(path)) return FAILED;
+  const paths = bannerPaths(user);
+  const gone = new Set(await deps.store.removeBanners(paths));
+  if (!paths.every((p) => gone.has(p))) return FAILED;
   return { status: 200, body: { removed: true } };
 }

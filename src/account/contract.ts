@@ -415,6 +415,13 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>, s
       // Back: the same banner shows again.
       await r.supporter(1, 30, 2);
       expect(data(await b.profile(h))?.profile.banner).toBe(first.url);
+      // A JPEG (a browser that writes no WebP) replaces it, as a JPEG.
+      await r.elapse(31_000);
+      const jpeg = data(await b.uploadBanner(new Blob([new Uint8Array(jpegOf(1500, 500))], { type: 'image/jpeg' })));
+      expect(jpeg.url).not.toBe(first.url);
+      expect(data(await b.ownProfile())).toMatchObject({ bannerSet: true, bannerUrl: jpeg.url });
+      expect(data(await b.profile(h))?.profile.banner).toBe(jpeg.url);
+      await r.elapse(31_000);
       // Lapsed again, the player may still take it down.
       await r.supporter(1, 0, 2);
       expect(data(await b.removeBanner())).toBeNull();

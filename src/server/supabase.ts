@@ -8,7 +8,7 @@ import { createClient, isAuthRetryableFetchError, type SupabaseClient } from '@s
 import type { RunRow, SubmitResult } from '../account/backend';
 import type { Board } from '../account/boards';
 import { AVATAR_BUCKET, avatarOfPath, avatarPaths, storageAvatarPath, storageAvatarUrl } from '../account/avatarUpload';
-import { BANNER_BUCKET, BANNER_TYPE, bannerPath } from '../account/bannerUpload';
+import { BANNER_BUCKET, bannerPath, bannerPaths, isBannerExt, type BannerExt } from '../account/bannerUpload';
 import { rowOfRun, seedOf } from '../account/supabase/map';
 import type { RoomStatus } from '../rooms/score';
 import type { RoundConfig, StoredRoomSettings } from '../rooms/settings';
@@ -203,8 +203,8 @@ export class SupabaseServerStore implements ServerStore {
    * still on its way puts back after is an orphan for the cleanup (cleanup.ts).
    */
   async deleteUser(userId: string): Promise<boolean> {
-    const banner = bannerPath(userId);
-    if (!(await this.removeBanners([banner])).includes(banner)) throw new DbError('deleteUser', '', 'a banner was not removed');
+    const banners = bannerPaths(userId);
+    if ((await this.removeBanners(banners)).length !== banners.length) throw new DbError('deleteUser', '', 'a banner was not removed');
     const avatars = avatarPaths(userId);
     if ((await this.removeAvatars(avatars)).length !== avatars.length) throw new DbError('deleteUser', '', 'an avatar was not removed');
     const paths: string[] = [];
@@ -349,31 +349,33 @@ export class SupabaseServerStore implements ServerStore {
     throw new DbError('banner_claim', '', `unexpected answer ${JSON.stringify(answer)}`);
   }
 
-  /** As image/webp, cached 300 s: a hidden or removed banner's file may be served from a cache that long after it goes. */
-  async putBanner(path: string, bytes: Uint8Array): Promise<boolean> {
-    const { error } = await this.db.storage.from(BANNER_BUCKET).upload(path, bytes, { upsert: true, contentType: BANNER_TYPE, cacheControl: '300' });
+  /** As `type` (the sniffed one), cached 300 s: a hidden or removed banner's file may be served from a cache that long after it goes. */
+  async putBanner(path: string, bytes: Uint8Array, type: string): Promise<boolean> {
+    const { error } = await this.db.storage.from(BANNER_BUCKET).upload(path, bytes, { upsert: true, contentType: type, cacheControl: '300' });
     return error === null;
   }
 
-  async stampBanner(userId: string, at: number | null): Promise<boolean> {
-    const rows = await data('stampBanner', this.db.from('profiles').update({ banner_at: at === null ? null : new Date(at).toISOString() }).eq('id', userId).select('id'));
+  /** banner_at and banner_ext in one update: the database holds them set or cleared together. */
+  async stampBanner(userId: string, stamp: { at: number; ext: BannerExt } | null): Promise<boolean> {
+    const set = stamp === null ? { banner_at: null, banner_ext: null } : { banner_at: new Date(stamp.at).toISOString(), banner_ext: stamp.ext };
+    const rows = await data('stampBanner', this.db.from('profiles').update(set).eq('id', userId).select('id'));
     return Array.isArray(rows) && rows.length > 0;
   }
 
   async clearBannerStamps(userIds: readonly string[]): Promise<void> {
     for (let i = 0; i < userIds.length; i += IDS_BATCH) {
-      await data('clearBannerStamps', this.db.from('profiles').update({ banner_at: null }).in('id', userIds.slice(i, i + IDS_BATCH)));
+      await data('clearBannerStamps', this.db.from('profiles').update({ banner_at: null, banner_ext: null }).in('id', userIds.slice(i, i + IDS_BATCH)));
     }
   }
 
-  /** In batches of IDS_BATCH; an id that is no UUID has none. */
+  /** In batches of IDS_BATCH; an id that is no UUID has none, nor a stamp whose format is off the list. */
   async stampedBanners(userIds: readonly string[]): Promise<string[]> {
     const ids = [...new Set(userIds.filter((id) => UUID.test(id)))];
     const out: string[] = [];
     for (let i = 0; i < ids.length; i += IDS_BATCH) {
-      const rows = await data('stampedBanners', this.db.from('profiles').select('id').in('id', ids.slice(i, i + IDS_BATCH)).not('banner_at', 'is', null));
+      const rows = await data('stampedBanners', this.db.from('profiles').select('id,banner_ext').in('id', ids.slice(i, i + IDS_BATCH)).not('banner_at', 'is', null));
       if (!Array.isArray(rows)) throw new DbError('stampedBanners', '', 'an answer that is no list of profiles');
-      for (const r of rows as { id?: unknown }[]) if (typeof r.id === 'string') out.push(r.id);
+      for (const r of rows as { id?: unknown; banner_ext?: unknown }[]) if (typeof r.id === 'string' && isBannerExt(r.banner_ext)) out.push(bannerPath(r.id, r.banner_ext));
     }
     return out;
   }

@@ -148,7 +148,7 @@ export function profileOfRow(row: unknown, storageOrigin: string | null = null):
     // The server's stamp: the stored file's URL (shown or not) under the project's origin; none without
     // either, or from a database before the column.
     bannerSet: bannerAt !== null,
-    bannerUrl: bannerAt === null ? null : bannerUrlOf(storageOrigin, pub.id, Date.parse(bannerAt)),
+    bannerUrl: bannerAt === null ? null : bannerUrlOf(storageOrigin, pub.id, r.banner_ext, Date.parse(bannerAt)),
     bannerHidden: r.banner_hidden === true,
   };
 }

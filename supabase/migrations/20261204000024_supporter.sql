@@ -189,25 +189,30 @@ grant update (name_colour) on public.profiles to authenticated;
 
 -- A supporter's own image across the top of their profile (src/account/bannerUpload.ts), the removed
 -- pipeline of 20261204000007..9 brought back for the custom upload alone (no built-in banners, no
--- choice column). The `banners` bucket holds at most one image a player, at `<user id>/banner.webp`.
+-- choice column). The `banners` bucket holds one image a player, at `<user id>/banner.<webp|jpg>`
+-- (banner_ext names which; the server removes the other after an upload).
 -- It is public: anyone with the path reads it, as a profile's banner is public anyway. Only the server
 -- writes it (service_role, which bypasses row-level security), through POST and DELETE /api/banner
 -- (src/server/banner.ts): there is no policy on its objects, so a client can do nothing to them. The
--- server holds an upload to a still WebP of at most 512 KiB and 1500 x 500 pixels (the client
--- re-encodes to that); the bucket's file_size_limit and allowed_mime_types say the same, should
--- anything else write there. A bucket left from 20261204000008 (the purge keeps or deletes it) gets
+-- server holds an upload to a still WebP or JPEG of at most 512 KiB and 1500 x 500 pixels (the
+-- client re-encodes to a WebP, or a JPEG in a browser that writes no WebP), stored as the type its
+-- bytes are; the bucket's file_size_limit and allowed_mime_types say the same, should anything else
+-- write there. A bucket left from 20261204000008 (the purge keeps or deletes it) gets
 -- these settings too; nothing of storage is deleted here.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-  values ('banners', 'banners', true, 524288, array['image/webp'])
+  values ('banners', 'banners', true, 524288, array['image/webp', 'image/jpeg'])
   on conflict (id) do update
   set public = true, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
 
--- banner_at: the server's stamp of the file it last wrote (null for none), which profile_page reads.
+-- banner_at: the server's stamp of the file it last wrote (null for none), which profile_page reads;
+-- banner_ext: that file's format, set with the stamp and cleared with it.
 -- banner_hidden: the owner's moderation flag (scripts/banner.mts), like avatar_hidden. The rate limit's
 -- columns as in 20261204000009_banner_limits.sql. All the service role's alone: the client's update
 -- grant on profiles is by column, and none of these is on it.
 alter table public.profiles
   add column banner_at timestamptz,
+  add column banner_ext text check (banner_ext in ('webp', 'jpg')),
+  add constraint profiles_banner_ext_set check ((banner_at is null) = (banner_ext is null)),
   add column banner_hidden boolean not null default false,
   add column banner_busy_until timestamptz,
   add column banner_day date,
@@ -258,7 +263,8 @@ create function public.banner_lapsed_owners(p_before timestamptz, p_limit intege
   select p.id from public.profiles p
   where (p.banned or p.banner_hidden or p.supporter_until is null or p.supporter_until < p_before)
     and (p.banner_at is not null or exists (
-      select 1 from storage.objects o where o.bucket_id = 'banners' and o.name = p.id::text || '/banner.webp'))
+      select 1 from storage.objects o
+      where o.bucket_id = 'banners' and o.name in (p.id::text || '/banner.webp', p.id::text || '/banner.jpg')))
   order by p.id
   limit p_limit
 $$;
@@ -300,7 +306,7 @@ revoke execute on function public.badges_of(uuid) from public, anon, authenticat
 -- 'supporter_tier' (0 to 3 from supporter_months: 1, 6 and 24 months and up, TIER_MONTHS of
 -- src/account/supporter.ts; kept after the time lapses, as the badge is), 'name_colour' (null unless
 -- supporter_active) and 'banner': the custom banner's path in the banners bucket with `?v=` its stamp
--- in ms (`<id>/banner.webp?v=<ms>`), null unless supporter_active, the server's stamp is set and the
+-- in ms (`<id>/banner.<banner_ext>?v=<ms>`), null unless supporter_active, the server's stamp is set and the
 -- owner has not hidden it (the banner columns are added in the banner section below, before this
 -- runs). A banned profile is still no page. Its grants are stated again.
 create or replace function public.profile_page(p_handle text) returns jsonb
@@ -318,8 +324,8 @@ create or replace function public.profile_page(p_handle text) returns jsonb
     'supporter_tier', case when p.supporter_months >= 24 then 3 when p.supporter_months >= 6 then 2
       when p.supporter_months >= 1 then 1 else 0 end,
     'name_colour', case when v.active then p.name_colour end,
-    'banner', case when v.active and not p.banner_hidden and p.banner_at is not null
-      then p.id::text || '/banner.webp?v=' || floor(extract(epoch from p.banner_at) * 1000)::bigint::text end)
+    'banner', case when v.active and not p.banner_hidden and p.banner_at is not null and p.banner_ext is not null
+      then p.id::text || '/banner.' || p.banner_ext || '?v=' || floor(extract(epoch from p.banner_at) * 1000)::bigint::text end)
   from public.profiles p
   cross join lateral (select public.supporter_active(p.id) as active) v
   cross join lateral (

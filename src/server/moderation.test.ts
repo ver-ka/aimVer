@@ -35,15 +35,15 @@ const ok = (s: Sent) => {
 describe('banner:hide and banner:unhide', () => {
   it('hide sets the flag and clears the stamp in one update, then deletes the file, as the service role', async () => {
     const { db, sent } = rig(ok);
-    expect(await hideBanner(db, 'Some_One')).toEqual({ ok: true, userId: ME, removed: [`${ME}/banner.webp`] });
+    expect(await hideBanner(db, 'Some_One')).toEqual({ ok: true, userId: ME, removed: [`${ME}/banner.webp`, `${ME}/banner.jpg`] });
     expect(sent.map((s) => [s.method, s.url.pathname])).toEqual([
       ['GET', '/rest/v1/profiles'],
       ['PATCH', '/rest/v1/profiles'],
       ['DELETE', '/storage/v1/object/banners'],
     ]);
     expect(sent[0].url.searchParams.get('handle')).toBe('eq.some_one');
-    expect([sent[1].url.searchParams.get('id'), JSON.parse(sent[1].body!)]).toEqual([`eq.${ME}`, { banner_hidden: true, banner_at: null }]);
-    expect(JSON.parse(sent[2].body!)).toEqual({ prefixes: [`${ME}/banner.webp`] });
+    expect([sent[1].url.searchParams.get('id'), JSON.parse(sent[1].body!)]).toEqual([`eq.${ME}`, { banner_hidden: true, banner_at: null, banner_ext: null }]);
+    expect(JSON.parse(sent[2].body!)).toEqual({ prefixes: [`${ME}/banner.webp`, `${ME}/banner.jpg`] });
     for (const s of sent) expect(s.headers.get('apikey')).toBe(SECRET);
   });
 

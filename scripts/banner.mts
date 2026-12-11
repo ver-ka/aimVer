@@ -1,15 +1,16 @@
 // The owner's moderation of a supporter's custom banner, run on the owner's machine with the service
 // role from .env.local (NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SECRET_KEY):
 //
-//   npm run banner:hide -- <handle>     sets banner_hidden, clears the banner stamp (banner_at) and
-//                                       deletes banners/<uid>/banner.webp in one step: the banner
+//   npm run banner:hide -- <handle>     sets banner_hidden, clears the banner stamp (banner_at and
+//                                       banner_ext) and deletes banners/<uid>/banner.webp and
+//                                       banners/<uid>/banner.jpg in one step: the banner
 //                                       shows nowhere at once, and its file is gone (a CDN may serve a
 //                                       copy it already holds for up to 5 minutes, the file's cache
 //                                       time). The player may not upload while hidden.
 //   npm run banner:unhide -- <handle>   clears banner_hidden; the player may upload again.
 //
-// Node runs this file as it is (type stripping), so it imports no module of the app: the one name a
-// banner has is written out here, as src/account/bannerUpload.ts has it.
+// Node runs this file as it is (type stripping), so it imports no module of the app: the two names a
+// banner may have are written out here, as src/account/bannerUpload.ts has them (BANNER_EXTS).
 
 import { existsSync } from 'node:fs';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
@@ -24,16 +25,16 @@ async function playerOf(db: SupabaseClient, handle: string): Promise<string | nu
   return typeof data?.id === 'string' ? data.id : null;
 }
 
-/** Hides the player's banner: the flag set and the stamp cleared in one update, then the file deleted. */
+/** Hides the player's banner: the flag set and the stamp cleared in one update, then both files deleted. */
 export async function hideBanner(db: SupabaseClient, handle: string): Promise<Outcome> {
   const h = handle.toLowerCase();
   if (!HANDLE.test(h)) return { ok: false, error: 'bad_handle' };
   try {
     const id = await playerOf(db, h);
     if (id === null) return { ok: false, error: 'no_player' };
-    const { error } = await db.from('profiles').update({ banner_hidden: true, banner_at: null }).eq('id', id);
+    const { error } = await db.from('profiles').update({ banner_hidden: true, banner_at: null, banner_ext: null }).eq('id', id);
     if (error) return { ok: false, error: 'failed', detail: `profiles: ${error.message}` };
-    const paths = [`${id}/banner.webp`];
+    const paths = [`${id}/banner.webp`, `${id}/banner.jpg`];
     const removed = await db.storage.from('banners').remove(paths);
     if (removed.error) return { ok: false, error: 'failed', detail: `storage: ${removed.error.message} (hidden; run again to delete the file)` };
     return { ok: true, userId: id, removed: paths };

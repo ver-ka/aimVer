@@ -8,11 +8,12 @@
 // cleanupAvatars removes the custom avatars of banned players and hidden ones, every day, and sweeps
 // the same shard of the avatars bucket for files no player's avatar_url (matched exactly) names.
 // cleanupBanners does the same for supporters' custom banners, and removes too the banners of players
-// whose supporter time ended more than BANNER_KEEP_MS ago; its sweep keeps a file a stamp names.
+// whose supporter time ended more than BANNER_KEEP_MS ago (both formats' files); its sweep keeps the
+// file a stamp names (its id and format), so the other format's file left by a failed removal goes too.
 // cleanupSubmissions forgets old submissions (prune_submissions).
 
 import { avatarOfPath, avatarPaths } from '../account/avatarUpload';
-import { bannerOfPath, bannerPath } from '../account/bannerUpload';
+import { bannerOfPath, bannerPaths } from '../account/bannerUpload';
 import { periodStart } from '../account/periods';
 import type { ServerDeps } from './store';
 
@@ -137,9 +138,10 @@ export async function cleanupAvatars(deps: ServerDeps, startedAt: number): Promi
 /**
  * The supporters' custom banners: first every player whose banner goes (lapsedBanners: banned, hidden,
  * or whose supporter time ended more than BANNER_KEEP_MS before `deps.now()`, or who has none) and who
- * has a file or a stamp loses the file, then the stamp, a batch at a time; then one shard of the bucket
- * (orphanShard of `startedAt`) is swept for files no stamp names (no profile, or a stamp cleared by a
- * removal whose file stayed), once ORPHAN_AGE_MS old (an upload stamps after it writes). Pages go on
+ * has a file or a stamp loses both possible files, then the stamp, a batch at a time; then one shard
+ * of the bucket (orphanShard of `startedAt`) is swept for files no stamp names (no profile, a stamp
+ * cleared by a removal whose file stayed, or the other format's file after a change of format whose
+ * removal failed), once ORPHAN_AGE_MS old (an upload stamps after it writes). Pages go on
  * while the cleanup that started at `startedAt` is within ORPHAN_BUDGET_MS; the first of each part
  * always runs. A path that is no banner's is left alone: only the server writes.
  */
@@ -153,8 +155,8 @@ export async function cleanupBanners(deps: ServerDeps, startedAt: number): Promi
   for (let page = 0; page < ORPHAN_PAGES && within(page); page++) {
     const players = await store.lapsedBanners(now - BANNER_KEEP_MS, CLEANUP_BATCH);
     if (players.length === 0) break;
-    const gone = new Set(await store.removeBanners(players.map(bannerPath)));
-    const cleared = players.filter((id) => gone.has(bannerPath(id)));
+    const gone = new Set(await store.removeBanners(players.flatMap(bannerPaths)));
+    const cleared = players.filter((id) => bannerPaths(id).every((p) => gone.has(p)));
     if (cleared.length > 0) await store.clearBannerStamps(cleared);
     removed += cleared.length;
     failed += players.length - cleared.length;
@@ -166,13 +168,13 @@ export async function cleanupBanners(deps: ServerDeps, startedAt: number): Promi
   for (let page = 0; page < ORPHAN_PAGES && within(page); page++) {
     const { banners, next }: Awaited<ReturnType<typeof store.listBanners>> = await store.listBanners(orphanShard(startedAt), cursor, CLEANUP_BATCH);
     const old = banners.flatMap((b) => {
-      const userId = bannerOfPath(b.path);
+      const of = bannerOfPath(b.path);
       // An unknown time (NaN) is never old enough.
-      return userId !== null && b.at <= now - ORPHAN_AGE_MS ? [{ path: b.path, userId }] : [];
+      return of !== null && b.at <= now - ORPHAN_AGE_MS ? [{ path: b.path, userId: of.userId }] : [];
     });
     if (old.length > 0) {
       const stamped = new Set(await store.stampedBanners([...new Set(old.map((b) => b.userId))]));
-      const orphans = old.filter((b) => !stamped.has(b.userId)).map((b) => b.path);
+      const orphans = old.filter((b) => !stamped.has(b.path)).map((b) => b.path);
       if (orphans.length > 0) {
         const n = (await store.removeBanners(orphans)).length;
         removed += n;

@@ -392,14 +392,19 @@ describe('cleanupBanners', () => {
   const P2 = '02222222-2222-4222-8222-222222222222';
   const P3 = '03333333-3333-4333-8333-333333333333';
   const F1 = 'f1111111-1111-4111-8111-111111111111';
-  /** A banner of `userId`, written `ageMs` before `at`. */
-  const banner = (userId: string, at: number, ageMs: number) => {
-    const path = `${userId}/banner.webp`;
-    state.banners[path] = { type: 'image/webp', data: 'AA==', at: at - ageMs };
+  /** A banner of `userId` (a WebP unless `ext` says a JPEG), written `ageMs` before `at`. */
+  const banner = (userId: string, at: number, ageMs: number, ext: 'webp' | 'jpg' = 'webp') => {
+    const path = `${userId}/banner.${ext}`;
+    state.banners[path] = { type: ext === 'webp' ? 'image/webp' : 'image/jpeg', data: 'AA==', at: at - ageMs };
     return path;
   };
-  /** A profile whose supporter time ends `days` days after `at` (negative: lapsed that long; null: none), its banner stamped unless `bannerAt` says otherwise. */
-  const profile = (id: string, at: number, days: number | null, over: { banned?: boolean; bannerHidden?: boolean; bannerAt?: number | null } = {}) =>
+  /** A profile whose supporter time ends `days` days after `at` (negative: lapsed that long; null: none), its WebP banner stamped unless `bannerAt` and `bannerExt` say otherwise. */
+  const profile = (
+    id: string,
+    at: number,
+    days: number | null,
+    over: { banned?: boolean; bannerHidden?: boolean; bannerAt?: number | null; bannerExt?: 'webp' | 'jpg' | null } = {},
+  ) =>
     state.profiles.push({
       id,
       handle: `p_${id.slice(0, 6)}`,
@@ -417,9 +422,11 @@ describe('cleanupBanners', () => {
       supporterUntil: days === null ? null : new Date(at + days * DAY_MS).toISOString(),
       supporterMonths: 1,
       bannerAt: NOW,
+      bannerExt: over.bannerAt === null ? null : 'webp',
       ...over,
     });
   const stampOf = (id: string) => state.profiles.find((p) => p.id === id)!.bannerAt;
+  const extOf = (id: string) => state.profiles.find((p) => p.id === id)!.bannerExt;
 
   it('removes the file and the stamp of players lapsed past 60 days (61, not 59), with no time at all, banned or hidden', async () => {
     expect(BANNER_KEEP_MS).toBe(60 * DAY_MS);
@@ -432,10 +439,14 @@ describe('cleanupBanners', () => {
     profile(H1, at, 30, { bannerHidden: true, bannerAt: null });
     profile(A1, at, 30);
     for (const id of [L61, NONE, B1, H1]) banner(id, at, 0);
-    const kept = [banner(L59, at, 0), banner(A1, at, 0)];
+    // Both formats of one player go: a JPEG beside the WebP, and a JPEG alone.
+    banner(L61, at, 0, 'jpg');
+    banner(NONE, at, 0, 'jpg');
+    const kept = [banner(L59, at, 0), banner(A1, at, 0), banner(A1, at, 0, 'jpg')];
     expect(await cleanupBanners(depsOver(fakeStore(), at), at)).toEqual({ removed: 4, failed: 0 });
     expect(Object.keys(state.banners).sort()).toEqual(kept.sort());
     expect([L61, NONE, B1, H1].map(stampOf)).toEqual([null, null, null, null]);
+    expect([L61, NONE, B1, H1].map(extOf)).toEqual([null, null, null, null]);
     expect([L59, A1].map(stampOf)).toEqual([NOW, NOW]);
     // Done: they are not asked for again.
     const store = fakeStore();
@@ -457,12 +468,17 @@ describe('cleanupBanners', () => {
     const young = banner(P3, at, ORPHAN_AGE_MS - 60_000);
     const noProfile = banner('05555555-5555-4555-8555-555555555555', at, 2 * ORPHAN_AGE_MS);
     const otherShard = banner(F1, at, 2 * ORPHAN_AGE_MS);
+    // The stamp names the JPEG: the WebP beside it (a removal after a format change that failed) goes.
+    const jpegStamped = '04444444-4444-4444-8444-444444444444';
+    profile(jpegStamped, at, 30, { bannerExt: 'jpg' });
+    const keptJpeg = banner(jpegStamped, at, 2 * ORPHAN_AGE_MS, 'jpg');
+    const staleWebp = banner(jpegStamped, at, 2 * ORPHAN_AGE_MS);
     // No banner's path: never touched.
     state.banners[`${P2}/x.webp`] = { type: 'image/webp', data: 'AA==', at: 0 };
     state.banners[`${P2}/banner.png`] = { type: 'image/png', data: 'AA==', at: 0 };
-    expect(await cleanupBanners(depsOver(fakeStore(), at), at)).toEqual({ removed: 2, failed: 0 });
-    expect(Object.keys(state.banners).sort()).toEqual([kept, young, otherShard, `${P2}/x.webp`, `${P2}/banner.png`].sort());
-    for (const p of [unstamped, noProfile]) expect(state.banners[p]).toBeUndefined();
+    expect(await cleanupBanners(depsOver(fakeStore(), at), at)).toEqual({ removed: 3, failed: 0 });
+    expect(Object.keys(state.banners).sort()).toEqual([kept, young, otherShard, keptJpeg, `${P2}/x.webp`, `${P2}/banner.png`].sort());
+    for (const p of [unstamped, noProfile, staleWebp]) expect(state.banners[p]).toBeUndefined();
     expect(await cleanupBanners(depsOver(fakeStore(), dayOf('f', at)), dayOf('f', at))).toEqual({ removed: 1, failed: 0 });
     expect(state.banners[otherShard]).toBeUndefined();
   });

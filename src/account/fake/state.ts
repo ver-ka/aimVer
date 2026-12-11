@@ -6,7 +6,7 @@ import type { BadgeId } from '../badges';
 import type { NameColourId } from '../nameColours';
 import { BOARDS, isBoard, rankRuns, type Board, type RankableRun, type RankedRun } from '../boards';
 import { AVATAR_TYPES, avatarOfPath, isStorageAvatar } from '../avatarUpload';
-import { BANNER_TYPE, bannerPath } from '../bannerUpload';
+import { bannerPath, isBannerExt, type BannerExt } from '../bannerUpload';
 import { finishedSeasons, seasonWindow } from '../periods';
 import type { OwnProfile } from '../profile';
 import { isActive } from '../supporter';
@@ -54,8 +54,9 @@ export type StoredProfile = Omit<
   avatarBusyUntil?: number;
   avatarDay?: string;
   avatarDayCount?: number;
-  /** The custom banner's stamp (profiles.banner_at), ms; absent or null is none. */
+  /** The custom banner's stamp (profiles.banner_at), ms, and its file's format (banner_ext), set and cleared together; absent or null is none. */
   bannerAt?: number | null;
+  bannerExt?: BannerExt | null;
   bannerHidden?: boolean;
   /** The banner slot (banner_busy_until, ms), the UTC day of the last counted upload (banner_day) and that day's uploads (banner_day_count); absent is free and none. */
   bannerBusyUntil?: number;
@@ -82,10 +83,14 @@ export function publicAvatarShown(s: FakeState, url: string | null): string | nu
   return url !== null && isStorageAvatar(url, FAKE_STORAGE_ORIGIN) ? avatarShown(s, url) : null;
 }
 
-/** A player's stored banner as a data: URL of its bytes (the fake has no server to serve them), or null when none is stored. */
-export function bannerFileUrl(s: FakeState, userId: string): string | null {
-  const file = (s.banners ?? {})[bannerPath(userId)];
-  return file ? `data:${BANNER_TYPE};base64,${file.data}` : null;
+/**
+ * The banner a player's stamp names (its format, bannerExt) as a data: URL of its bytes, of the type it
+ * was stored as (the fake has no server to serve them); null with no stamp or no file there.
+ */
+export function bannerFileUrl(s: FakeState, p: StoredProfile): string | null {
+  if (typeof p.bannerAt !== 'number' || !isBannerExt(p.bannerExt)) return null;
+  const file = (s.banners ?? {})[bannerPath(p.id, p.bannerExt)];
+  return file ? `data:${file.type};base64,${file.data}` : null;
 }
 
 /** supporter_active: the player's supporter time runs past `now` (the fake's clock, ms). */
@@ -180,7 +185,7 @@ export interface FakeState {
   logsAt: Record<string, number>;
   /** The avatars bucket: path (`<user id>/avatar.<ext>`) → the object. */
   avatars: Record<string, FakeAvatar>;
-  /** The banners bucket: path (`<user id>/banner.webp`) → the object, as an avatar's. */
+  /** The banners bucket: path (`<user id>/banner.<webp|jpg>`) → the object, as an avatar's. */
   banners: Record<string, FakeAvatar>;
   /** The database's submissions, `at` and `claimedAt` (the pending claim's lease start) in ms. */
   submissions: { ticketId: string; userId: string; runId: string; at: number; claimedAt: number; outcome: SubmitResult | null; detail: unknown }[];

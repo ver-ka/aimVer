@@ -369,7 +369,7 @@ describe('supabase backend: profiles', () => {
 describe('supabase backend: the custom banner keys', () => {
   const PROFILE = { id: ME, handle: 'me_1', avatar_url: null, bio: '', country: null, socials: {}, setup: null, finder: null, banner: 'custom', banner_hidden: true, banner_ext: 'jpg', banner_at: '2026-12-04T06:00:00.123+00:00', show_setup: true, show_finder: true, handle_changed_at: null, created_at: '2026-12-04T06:00:00+00:00' };
 
-  it('ownProfile selects banner_at and banner_hidden and carries them; profile takes profile_page\'s banner only as a path of this player\'s, never banner_file', async () => {
+  it('ownProfile selects banner_at, banner_ext and banner_hidden and carries them; profile takes profile_page\'s banner only as a path of this player\'s, never banner_file', async () => {
     const { b, sent } = rig((s) => {
       if (s.url.pathname === '/rest/v1/rpc/profile_page') return { status: 200, body: { ...PROFILE, banner_file: { ext: 'jpg', v: 1764833000123 }, runs: 0, played_ms: 0, drills: 0 } };
       return { status: 200, body: PROFILE };
@@ -379,7 +379,7 @@ describe('supabase backend: the custom banner keys', () => {
     for (const key of ['banner', 'bannerChoice', 'bannerUpload']) expect(key in (own as { data: object }).data, key).toBe(false);
     expect(own).toMatchObject({ ok: true, data: { bannerSet: true, bannerHidden: true } });
     const select = sent[0].url.searchParams.get('select')!.split(',').map((c) => c.trim());
-    expect(select.filter((c) => c.startsWith('banner'))).toEqual(['banner_at', 'banner_hidden']);
+    expect(select.filter((c) => c.startsWith('banner'))).toEqual(['banner_at', 'banner_ext', 'banner_hidden']);
     const page = await b.profile('me_1');
     expect(page).toMatchObject({ ok: true, data: { profile: { handle: 'me_1', banner: null } } });
     expect('bannerFile' in (page as { data: { profile: object } }).data.profile).toBe(false);

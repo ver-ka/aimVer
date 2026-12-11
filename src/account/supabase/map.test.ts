@@ -116,16 +116,19 @@ describe('profileOfRow', () => {
     for (const supporter_until of [undefined, null, 'soon']) expect(profileOfRow({ ...row, supporter_until })?.supporterUntil).toBeNull();
   });
 
-  it('own banner: the stamp as the stored file\'s URL under the project\'s origin, shown or not, and the owner\'s flag', () => {
-    const row = { ...PROFILE_ROW, banner_hidden: false, banner_at: '2026-12-04T06:00:00.123+00:00' };
+  it('own banner: the stamp and format as the stored file\'s URL under the project\'s origin, shown or not, and the owner\'s flag', () => {
+    const row = { ...PROFILE_ROW, banner_hidden: false, banner_at: '2026-12-04T06:00:00.123+00:00', banner_ext: 'webp' };
     const v = Date.parse('2026-12-04T06:00:00.123Z');
-    expect(profileOfRow(row, ORIGIN)).toMatchObject({ bannerSet: true, bannerUrl: storageBannerUrl(ORIGIN, ID, v), bannerHidden: false });
+    expect(profileOfRow(row, ORIGIN)).toMatchObject({ bannerSet: true, bannerUrl: storageBannerUrl(ORIGIN, ID, 'webp', v), bannerHidden: false });
+    expect(profileOfRow({ ...row, banner_ext: 'jpg' }, ORIGIN)).toMatchObject({ bannerSet: true, bannerUrl: storageBannerUrl(ORIGIN, ID, 'jpg', v) });
+    // A format off the list: the stamp is known, there is no URL to build.
+    for (const banner_ext of ['png', null, undefined]) expect(profileOfRow({ ...row, banner_ext }, ORIGIN)).toMatchObject({ bannerSet: true, bannerUrl: null });
     // Without the origin there is no URL to build; the stamp is still known.
     expect(profileOfRow(row)).toMatchObject({ bannerSet: true, bannerUrl: null });
     expect(profileOfRow({ ...row, banner_hidden: true, banner_at: null }, ORIGIN)).toMatchObject({ bannerSet: false, bannerUrl: null, bannerHidden: true });
     for (const banner_at of [undefined, 'soon', 7]) expect(profileOfRow({ ...row, banner_at }, ORIGIN)).toMatchObject({ bannerSet: false, bannerUrl: null });
     // The removed banner columns are no field of the profile.
-    const own = profileOfRow({ ...row, banner: 'custom', banner_ext: 'png', banner_file: { ext: 'png', v: 1 } }, ORIGIN)!;
+    const own = profileOfRow({ ...row, banner: 'custom', banner_file: { ext: 'png', v: 1 } }, ORIGIN)!;
     for (const key of ['banner', 'bannerChoice', 'bannerUpload', 'bannerFile']) expect(key in own, key).toBe(false);
   });
 
@@ -208,11 +211,14 @@ describe('publicProfileOfJson', () => {
     const { id, handle, created_at } = PROFILE_ROW;
     const of = (v: Record<string, unknown>, origin: string | null = ORIGIN) =>
       publicProfileOfJson({ id, handle, created_at, runs: 0, played_ms: 0, drills: 0, supporter: true, ...v }, origin)!.profile;
-    expect(of({ banner: `${ID}/banner.webp?v=17` }).banner).toBe(storageBannerUrl(ORIGIN, ID, 17));
+    expect(of({ banner: `${ID}/banner.webp?v=17` }).banner).toBe(storageBannerUrl(ORIGIN, ID, 'webp', 17));
+    expect(of({ banner: `${ID}/banner.jpg?v=17` }).banner).toBe(storageBannerUrl(ORIGIN, ID, 'jpg', 17));
     // The removed choice and file keys, another player's path, a path of another shape, no origin: none.
     expect(of({ banner: 'custom', banner_file: { ext: 'png', v: 1 } }).banner).toBeNull();
     expect(of({ banner: `${RUN}/banner.webp?v=17` }).banner).toBeNull();
     expect(of({ banner: `${ID}/banner.png?v=17` }).banner).toBeNull();
+    expect(of({ banner: `${ID}/banner.jpeg?v=17` }).banner).toBeNull();
+    expect(of({ banner: `${RUN}/banner.jpg?v=17` }).banner).toBeNull();
     expect(of({ banner: `${ID}/banner.webp?v=17` }, null).banner).toBeNull();
     expect(of({}).banner).toBeNull();
     expect('bannerFile' in of({ banner_file: { ext: 'png', v: 1 } })).toBe(false);

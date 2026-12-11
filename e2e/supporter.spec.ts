@@ -160,6 +160,8 @@ test.describe('custom banner', () => {
     const s = await fakeState(page);
     const own = s.profiles.find((p) => p.id === PROVIDER_USERS.discord)!;
     expect(typeof own.bannerAt).toBe('number');
+    // Chromium writes WebP, so no JPEG fallback here
+    expect(own.bannerExt).toBe('webp');
     expect(Object.keys(s.banners)).toEqual([`${PROVIDER_USERS.discord}/banner.webp`]);
     expect(s.banners[`${PROVIDER_USERS.discord}/banner.webp`].type).toBe('image/webp');
     await noSentences(page, 'account', await page.getByTestId('account').locator('select option').allTextContents());

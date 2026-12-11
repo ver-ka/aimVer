@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BANNER_BYTES_MAX } from '../../../account/bannerUpload';
 import { fakeDeps } from '../../../account/fake/server';
 import { emptyState, type FakeState } from '../../../account/fake/state';
-import { webpOf } from '../../../account/testing';
+import { jpegOf, webpOf } from '../../../account/testing';
 import type { ServerDeps } from '../../../server/store';
 
 let deps: ServerDeps | null = null;
@@ -77,8 +77,19 @@ describe('/api/banner', () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(typeof body.v).toBe('number');
+    expect(body.ext).toBe('webp');
     expect(state.banners[`${ME}/banner.webp`].type).toBe('image/webp');
     expect(state.profiles[0].bannerAt).toBe(body.v);
+  });
+
+  it('a JPEG is accepted and stored as image/jpeg at banner.jpg, its type from its bytes, not the request\'s header', async () => {
+    const res = await post(new Uint8Array(jpegOf(1500, 500)), { 'content-type': 'image/webp' });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.ext).toBe('jpg');
+    expect(Object.keys(state.banners)).toEqual([`${ME}/banner.jpg`]);
+    expect(state.banners[`${ME}/banner.jpg`].type).toBe('image/jpeg');
+    expect([state.profiles[0].bannerAt, state.profiles[0].bannerExt]).toEqual([body.v, 'jpg']);
   });
 
   it('403 not_supporter for a non-supporter, before any of the body is read (Review Focus 4)', async () => {
@@ -137,8 +148,8 @@ describe('/api/banner', () => {
     expect([res.status, await res.json()]).toEqual([429, { error: 'too_fast' }]);
   });
 
-  it('DELETE removes it, for a lapsed supporter too', async () => {
-    await post(new Uint8Array(webpOf(10, 10)));
+  it('DELETE removes it, a JPEG too, for a lapsed supporter too', async () => {
+    await post(new Uint8Array(jpegOf(10, 10)));
     state = { ...state, skewMs: state.skewMs + 30_000 };
     lapse();
     const res = await DELETE(new Request(URL, { method: 'DELETE', headers: { authorization: `Bearer ${ME}` } }));

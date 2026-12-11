@@ -1,7 +1,7 @@
 // 20261204000023_banners_out.sql: banners are gone (functions, columns, the page's keys) and badge_shown
-// is pick-only. The migration runs no storage statement: the banners bucket is scripts/purge-banners.mts's.
-// 20261204000024_supporter.sql brings back the custom banner alone, for supporters (supabase/tests/
-// banners.test.ts): one page key, five profiles columns and banner_claim; the built-in banners stay gone.
+// is pick-only. The migration runs no storage statement. 20261204000024_supporter.sql brings back the
+// custom banner alone, for supporters (supabase/tests/banners.test.ts): one page key, six profiles
+// columns, the bucket and banner_claim; the built-in banners stay gone.
 
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -62,12 +62,12 @@ describe('migration 000023: banners out, badges opt-in', () => {
     ).toEqual([{ ok: true }]);
   });
 
-  it('profiles has only 000024\'s banner columns (no choice, no extension), and its constraints and grants are whole', async () => {
+  it('profiles has only 000024\'s banner columns (no choice column), and its constraints and grants are whole', async () => {
     expect(
       (await db.sql<{ c: string }>(`select column_name as c from information_schema.columns where table_schema = 'public' and table_name = 'profiles' and column_name like 'banner%' order by 1`)).map(
         (r) => r.c,
       ),
-    ).toEqual(['banner_at', 'banner_busy_until', 'banner_day', 'banner_day_count', 'banner_hidden']);
+    ).toEqual(['banner_at', 'banner_busy_until', 'banner_day', 'banner_day_count', 'banner_ext', 'banner_hidden']);
     expect(await db.sql(`select conname from pg_constraint where conrelid = 'public.profiles'::regclass and conname in ('profiles_banner_check', 'profiles_banner_stamp_check')`)).toEqual([]);
     const u = await player('granted');
     await db.as({ role: 'authenticated', uid: u }, (q) => q(`update public.profiles set bio = 'hi' where id = $1`, [u]));
