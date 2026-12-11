@@ -2,7 +2,7 @@
 // Public ids ship with the app; local ids are other games' sounds, made on the owner's machine by
 // scripts/sfx.mts --tmack into the git-ignored public/sfx/local/ and never committed.
 
-export const PUBLIC_SOUNDS = ['thock', 'tone', 'click', 'osu-hit', 'osu-clap', 'osu-tick', 'osu-break'] as const;
+export const PUBLIC_SOUNDS = ['thock', 'tone', 'click', 'snap', 'blop', 'punch', 'chime', 'boom', 'zip', 'osu-hit', 'osu-clap', 'osu-tick', 'osu-break'] as const;
 export const LOCAL_SOUNDS = ['vice', 'body', 'pop', 'bell', 'tok', 'perc', 'confirmed', 'kick', 'ricochet'] as const;
 
 export type PublicSoundId = (typeof PUBLIC_SOUNDS)[number];
@@ -12,7 +12,7 @@ export type SoundChoice = SoundId | 'off';
 
 export const SOUND_CHOICES: readonly SoundChoice[] = [...PUBLIC_SOUNDS, ...LOCAL_SOUNDS, 'off'];
 
-/** The file each public sound loads from public/sfx/; thock and click are synthesized, so have none. */
+/** The file each public sound loads from public/sfx/; the synthesized sounds (src/audio/synths.ts) have none. */
 export const PUBLIC_FILES: Record<'tone' | 'osu-hit' | 'osu-clap' | 'osu-tick' | 'osu-break', string> = {
   tone: 'hit.ogg',
   'osu-hit': 'osu-hit.ogg',

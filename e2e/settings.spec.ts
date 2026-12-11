@@ -225,7 +225,7 @@ async function recordStarts(page: Page): Promise<() => Promise<number[]>> {
 /** This machine has a real local manifest: unless a test wants one, there is none. */
 const noLocal = (page: Page) => page.route('**/sfx/local/manifest.json', (r) => r.fulfill({ status: 404 }));
 
-const SOUND_OPTIONS = ['thock', 'tone', 'click', 'osu hit', 'osu clap', 'osu tick', 'osu break', 'off'];
+const SOUND_OPTIONS = ['thock', 'tone', 'click', 'snap', 'blop', 'punch', 'chime', 'boom', 'zip', 'osu hit', 'osu clap', 'osu tick', 'osu break', 'off'];
 
 test('each sound slot lists the public sounds and off, previews a choice once and keeps it across a reload', async ({ page }) => {
   await noLocal(page);
@@ -249,6 +249,15 @@ test('each sound slot lists the public sounds and off, previews a choice once an
   await expect(page.getByTestId('choice-hit')).toHaveValue('click');
   await expect(page.getByTestId('choice-kill')).toHaveValue('osu-tick');
   await expect(page.getByTestId('choice-miss')).toHaveValue('off');
+});
+
+test('choosing snap previews one buffer of about 0.03 s', async ({ page }) => {
+  await noLocal(page);
+  const starts = await recordStarts(page);
+  await page.goto('/settings?tab=sound');
+  await page.getByTestId('choice-hit').selectOption('snap');
+  await expect.poll(starts).toHaveLength(1);
+  expect((await starts())[0]).toBeCloseTo(0.03, 2);
 });
 
 test('off plays nothing on its play button, and a level persists', async ({ page }) => {

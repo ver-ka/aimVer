@@ -1,7 +1,10 @@
 // Prepares the sounds the app can play, and works out each one's gain so they are equally loud:
 //
-//   node scripts/sfx.mts --osu <dir>                 osu! files -> public/sfx/osu-*.ogg
-//   node scripts/sfx.mts --osu <dir> --tmack <dir>   also the local sounds -> public/sfx/local/
+//   node scripts/sfx.mts                  gains only: the committed public/sfx files are measured, none written
+//   node scripts/sfx.mts --osu <dir>      also rebuilds the osu! files -> public/sfx/osu-*.ogg
+//   node scripts/sfx.mts --tmack <dir>    also the local sounds -> public/sfx/local/
+//
+// --osu and --tmack are independent. The synthesized sounds are measured from their renders.
 //
 // Every source is decoded to mono 48 kHz, trimmed, peak-normalized, and encoded as Ogg Vorbis (two
 // identical channels: the built-in encoder is stereo only). Loudness is measured on the written
@@ -15,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { LOCAL_SOURCES, LOCAL_SOUNDS, OSU_SOURCES, PUBLIC_FILES, PUBLIC_SOUNDS } from '../src/audio/library.ts';
 import type { LocalManifest, PublicSoundId } from '../src/audio/library.ts';
 import { PEAK_DB, SILENCE_DB, loudestRms, matchGain, normalizePeak, trim } from '../src/audio/process.ts';
-import { renderClick, renderThock } from '../src/audio/synth.ts';
+import { SYNTHS } from '../src/audio/synths.ts';
 
 const RATE = 48000;
 // Outputs land in the repo whatever folder the script is run from.
@@ -63,7 +66,7 @@ interface Made {
   shortDb: number;
 }
 
-const REF = loudestRms(renderThock(RATE), RATE);
+const REF = loudestRms(SYNTHS.thock(RATE), RATE);
 
 /** Trims, normalizes and writes one source, then measures the written file. */
 /** The last sample at or above `floor`, or -1. */
@@ -103,22 +106,26 @@ function report(m: Made): void {
 
 const osuDir = arg('--osu');
 const tmackDir = arg('--tmack');
-if (!osuDir) {
-  console.error('usage: node scripts/sfx.mts --osu <dir> [--tmack <dir>]');
-  process.exit(1);
-}
+
+const isSynth = (id: string): id is keyof typeof SYNTHS => id in SYNTHS;
 
 const gains = {} as Record<PublicSoundId, number>;
 for (const id of PUBLIC_SOUNDS) {
   let m: Made;
-  if (id === 'thock') m = { id, ms: Math.round((renderThock(RATE).length / RATE) * 1000), gain: 1, shortDb: 0 };
-  else if (id === 'click') {
-    const click = renderClick(RATE);
-    m = { id, ms: Math.round((click.length / RATE) * 1000), ...matchGain(loudestRms(click, RATE), REF) };
+  if (id === 'thock') m = { id, ms: Math.round((SYNTHS.thock(RATE).length / RATE) * 1000), gain: 1, shortDb: 0 };
+  else if (isSynth(id)) {
+    const x = SYNTHS[id](RATE);
+    m = { id, ms: Math.round((x.length / RATE) * 1000), ...matchGain(loudestRms(x, RATE), REF) };
   } else if (id === 'tone') {
     const tone = decode(join(PUBLIC_DIR, PUBLIC_FILES.tone));
     m = { id, ms: Math.round((tone.length / RATE) * 1000), ...matchGain(loudestRms(tone, RATE), REF) };
-  } else m = make(id, join(osuDir, OSU_SOURCES[id]), join(PUBLIC_DIR, PUBLIC_FILES[id]), {});
+  } else if (osuDir) m = make(id, join(osuDir, OSU_SOURCES[id]), join(PUBLIC_DIR, PUBLIC_FILES[id]), {});
+  else {
+    // No source folder: measure the committed file as it is, and write nothing.
+    const file = decode(join(PUBLIC_DIR, PUBLIC_FILES[id]));
+    if (!(loudestRms(file, RATE) > 0)) throw new Error(`${id}: the committed file is silent`);
+    m = { id, ms: Math.round((file.length / RATE) * 1000), ...matchGain(loudestRms(file, RATE), REF) };
+  }
   gains[id] = m.gain;
   report(m);
 }

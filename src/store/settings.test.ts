@@ -114,6 +114,14 @@ describe('settings', () => {
     expect([s.hit, s.kill, s.miss, s.track]).toEqual(['vice', 'vice', 'ricochet', 'kick']);
   });
 
+  it('a stored new sound id is kept for every slot', () => {
+    for (const id of ['snap', 'blop', 'punch', 'chime', 'boom', 'zip']) {
+      store.set(KEY, JSON.stringify({ sound: { hit: id, kill: id, miss: id, track: id } }));
+      const s = loadSettings().sound;
+      expect([s.hit, s.kill, s.miss, s.track]).toEqual([id, id, id, id]);
+    }
+  });
+
   it('an unknown id falls back to the slot default (hit thock, others off)', () => {
     store.set(KEY, JSON.stringify({ sound: { hit: 'nope', kill: 'nope', miss: 3, track: 'constructor' } }));
     const s = loadSettings().sound;

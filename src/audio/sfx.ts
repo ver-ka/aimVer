@@ -1,7 +1,7 @@
 import { DEFAULT_SETTINGS, type Settings, type SoundSlot } from '../store/settings';
 import { PUBLIC_GAINS } from './gains';
 import { PUBLIC_FILES, type LocalManifest, type LocalSoundId, type SoundChoice, type SoundId } from './library';
-import { renderClick, renderThock } from './synth';
+import { SYNTHS } from './synths';
 
 export type SfxName = 'hit' | 'move' | 'confirm' | 'back';
 export type SoundEvent = 'hit' | 'miss' | 'track';
@@ -102,7 +102,7 @@ interface Sample {
 /**
  * `opts.ui` names the UI sounds fetched from /sfx (default all; any other, or one that fails, is
  * synthesized). The public files and each `opts.local` file are fetched too, in the background: the
- * Sfx is ready at once, with 'thock', 'click', 'tone' and the UI sounds synthesized (rendered once, so
+ * Sfx is ready at once, with the synthesized sounds, 'tone' and the UI sounds synthesized (rendered once, so
  * playing any sound is a buffer source start), and a file's sound joins when it decodes. One that
  * fails stays unavailable, except `tone`, which keeps its synthesized fallback.
  */
@@ -128,8 +128,9 @@ export async function createSfx(
   for (const n of UI_NAMES) uiBuffers[n] = synthesize(ctx, UI);
 
   const samples = new Map<SoundId, Sample>();
-  samples.set('thock', { buffer: toBuffer(ctx, renderThock(ctx.sampleRate)), gain: PUBLIC_GAINS.thock });
-  samples.set('click', { buffer: toBuffer(ctx, renderClick(ctx.sampleRate)), gain: PUBLIC_GAINS.click });
+  for (const id of Object.keys(SYNTHS) as (keyof typeof SYNTHS)[]) {
+    samples.set(id, { buffer: toBuffer(ctx, SYNTHS[id](ctx.sampleRate)), gain: PUBLIC_GAINS[id] });
+  }
   samples.set('tone', { buffer: synthesize(ctx, HIT), gain: 1 });
   const local: LocalSoundId[] = [];
 
