@@ -34,6 +34,7 @@ test('the footer links privacy in the server HTML of home, and not on play pages
   expect(html).toContain('data-testid="footer"');
   expect(html).toContain('href="/convert"');
   expect(html).toContain('href="/privacy"');
+  expect(html).toContain('href="/supporter"');
   for (const path of ['/play/gridshot', '/check']) {
     await page.goto(path);
     await expect(page.getByTestId('footer')).toHaveCount(0);
@@ -69,12 +70,17 @@ test('on a page shorter than the screen the footer sits at its foot; on a longer
   expect(foot.y).toBeGreaterThanOrEqual(text.y + text.height);
 });
 
-test('the footer links convert then privacy, each current on its own page', async ({ page }) => {
+test('the footer links convert, privacy, then supporter, each current on its own page', async ({ page }) => {
   const link = (name: string) => page.getByTestId('footer').getByRole('link', { name, exact: true });
   await page.goto('/privacy');
-  await expect(page.getByTestId('footer').getByRole('link')).toHaveText(['convert', 'privacy']);
+  await expect(page.getByTestId('footer').getByRole('link')).toHaveText(['convert', 'privacy', 'supporter']);
   await expect(link('privacy')).toHaveAttribute('aria-current', 'page');
   await expect(link('convert')).not.toHaveAttribute('aria-current');
+  await expect(link('supporter')).not.toHaveAttribute('aria-current');
+  await page.goto('/supporter');
+  await expect(link('supporter')).toHaveAttribute('aria-current', 'page');
+  await expect(link('supporter')).toHaveAttribute('href', '/supporter');
+  await expect(link('privacy')).not.toHaveAttribute('aria-current');
   await page.goto('/convert');
   await expect(link('convert')).toHaveAttribute('aria-current', 'page');
   await expect(link('privacy')).not.toHaveAttribute('aria-current');

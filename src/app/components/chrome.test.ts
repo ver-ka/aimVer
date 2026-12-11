@@ -6,9 +6,9 @@ describe('chrome', () => {
     expect(NAV_LINKS.map((l) => l.label)).toEqual(['history', 'leaderboard', 'settings']);
   });
 
-  it('lists convert then privacy in the footer', () => {
-    expect(FOOTER_LINKS.map((l) => l.label)).toEqual(['convert', 'privacy']);
-    expect(FOOTER_LINKS.map((l) => l.href)).toEqual(['/convert', '/privacy']);
+  it('lists convert, privacy, then supporter in the footer', () => {
+    expect(FOOTER_LINKS.map((l) => l.label)).toEqual(['convert', 'privacy', 'supporter']);
+    expect(FOOTER_LINKS.map((l) => l.href)).toEqual(['/convert', '/privacy', '/supporter']);
   });
 
   it('marks a link active on its page and the pages under it', () => {
