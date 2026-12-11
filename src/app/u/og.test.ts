@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { BOARDS } from '../../account/boards';
+import { NAME_COLOURS } from '../../account/nameColours';
+import { relativeLuminance } from '../../render/colour';
+import { theme } from '../../theme';
 import type { OgData } from '../../server/og';
 import { ogModel, profileMetadata } from './og';
 
@@ -10,6 +13,7 @@ function data(over: Partial<OgData> = {}): OgData {
     handle: 'demo',
     country: 'us',
     cm360: 34,
+    nameColour: null,
     bests: [
       { board: grid30, score: 41250, rank: 3 },
       { board: grid60, score: 79800, rank: 12 },
@@ -52,6 +56,20 @@ describe('ogModel', () => {
   it('carries no banner, even from a read that still has one', () => {
     expect(ogModel(data())).not.toHaveProperty('banner');
     expect(ogModel({ ...data(), banner: 'podium' } as ReturnType<typeof data>)).not.toHaveProperty('banner');
+  });
+
+  it("a supporter's name colour as its dark value (the card is dark), or none", () => {
+    expect(ogModel(data()).nameColour).toBeNull();
+    expect(ogModel(data({ nameColour: 'teal' })).nameColour).toBe('#4fd2cc');
+    for (const c of NAME_COLOURS) expect(ogModel(data({ nameColour: c.id })).nameColour).toBe(c.dark);
+  });
+
+  it("every dark value clears 4.5:1 on the card's ground", () => {
+    const ratio = (a: string, b: string) => {
+      const [hi, lo] = [relativeLuminance(a), relativeLuminance(b)].sort((x, y) => y - x);
+      return (hi + 0.05) / (lo + 0.05);
+    };
+    for (const c of NAME_COLOURS) expect(ratio(c.dark, theme.bg), c.id).toBeGreaterThanOrEqual(4.5);
   });
 
   it('the handle as given; a country only when it has a flag', () => {

@@ -45,7 +45,7 @@ import { placeRound, standingsOf } from '../../rooms/score';
 import type { StoredRoomSettings } from '../../rooms/settings';
 import { phaseOf, type RoomAction, type RoomActError, type RoomMember, type RoomPeek, type RoomPhase, type RoomRead, type RoomResult, type RoomState } from '../../rooms/state';
 import type { RoomResultRow, RoomRoundRow } from '../../server/store';
-import { publicAvatarShown, type FakeRoom, type FakeRoomMember, type FakeRound, type FakeState } from './state';
+import { publicAvatarShown, supporterActive, type FakeRoom, type FakeRoomMember, type FakeRound, type FakeState } from './state';
 
 type Nudge = (roomId: string) => void;
 
@@ -479,10 +479,24 @@ function stateOf(s: FakeState, room: FakeRoom, me: string, now: number): RoomSta
   const profile = (id: string) => s.profiles.find((p) => p.id === id);
   const handle = (id: string) => profile(id)?.handle ?? '';
   const avatar = (id: string) => publicAvatarShown(s, profile(id)?.avatarUrl ?? null);
+  // the pick while the member is a supporter (room_state's supporter_active), else none
+  const nameColour = (id: string) => {
+    const p = profile(id);
+    return p !== undefined && supporterActive(p, now) ? (p.nameColour ?? null) : null;
+  };
   const members: RoomMember[] = room.members
     .filter(current)
     .sort(byJoined)
-    .map((m) => ({ userId: m.userId, handle: handle(m.userId), avatarUrl: avatar(m.userId), readyAt: m.readyAt, watching: m.watching, joinedAt: m.joinedAt, seenAt: m.seenAt }));
+    .map((m) => ({
+      userId: m.userId,
+      handle: handle(m.userId),
+      avatarUrl: avatar(m.userId),
+      nameColour: nameColour(m.userId),
+      readyAt: m.readyAt,
+      watching: m.watching,
+      joinedAt: m.joinedAt,
+      seenAt: m.seenAt,
+    }));
   const ofMatch = room.rounds.filter((r) => r.match === room.match);
   const rr = latest(ofMatch);
   const closed = new Set(ofMatch.filter((r) => r.closedAt !== null).map((r) => r.round));

@@ -108,10 +108,10 @@ describe('daily', () => {
     expect((await page(5, 1, 1)).map((r) => r.user_id)).toEqual([a]);
     expect(await page(5, 0, 0)).toHaveLength(1);
     expect(await page(5, null as unknown as number, -3)).toHaveLength(4);
-    // The same columns, names and types in order, as board_page, but its badge and name colour (000024): a daily row shows neither.
+    // The same columns, names and types in order, as board_page, but its badge: a daily row shows the name colour (000024), no badge.
     const result = async (fn: string) => (await db.sql<{ r: string }>(`select pg_get_function_result($1::regprocedure) as r`, [fn]))[0].r;
     expect(await result('public.daily_page(integer, integer, integer)')).toEqual(
-      (await result('public.board_page(text, integer, timestamptz, integer, integer)')).replace(', badge text, name_colour text)', ')'),
+      (await result('public.board_page(text, integer, timestamptz, integer, integer)')).replace(', badge text, name_colour text)', ', name_colour text)'),
     );
   });
 
@@ -129,7 +129,7 @@ describe('daily', () => {
     const mine = await me(5, a);
     expect(mine.streak).toEqual({ best: 2, last_day: 5, last_run: 2 });
     expect(Object.keys(mine.row as Row).sort()).toEqual(
-      ['rank', 'total', 'user_id', 'handle', 'avatar_url', 'country', 'run_id', 'score', 'accuracy', 'cm360', 'at', 'has_log'].sort(),
+      ['rank', 'total', 'user_id', 'handle', 'avatar_url', 'country', 'run_id', 'score', 'accuracy', 'cm360', 'at', 'has_log', 'name_colour'].sort(),
     );
     expect(mine.row).toMatchObject({ rank: 2, total: 2, user_id: a, run_id: aRun, score: 300, has_log: false });
     expect(await me(5, heldOnly)).toEqual({ row: null, streak: { best: 1, last_day: 5, last_run: 1 } });

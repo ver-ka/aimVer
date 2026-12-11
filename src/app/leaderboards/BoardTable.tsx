@@ -8,6 +8,7 @@ import { Avatar } from '../components/Avatar';
 import { Flag } from '../components/Flag';
 import { Button, IconLink } from '../components/Button';
 import { ChevronIcon } from '../components/icons';
+import { nameClass, nameColourStyle } from '../components/nameColour';
 import { tipHandlers, useTipClosers } from '../components/tips';
 import { compactScore } from '../history/logic';
 import { formatCm360 } from '../settings/logic';
@@ -152,7 +153,14 @@ function Row({ row, board, me, pin = false, top, runLink }: { row: BoardRow; boa
         <span className="lb-who">
           <Avatar handle={row.handle} url={row.avatarUrl} size={20} />
           <Flag code={row.country} />
-          <Link href={`/u/${encodeURIComponent(row.handle)}`} className="lb-handle" id={`${id}h`} prefetch={false} data-player="">
+          <Link
+            href={`/u/${encodeURIComponent(row.handle)}`}
+            className={`lb-handle ${nameClass(row.nameColour)}`.trim()}
+            style={nameColourStyle(row.nameColour)}
+            id={`${id}h`}
+            prefetch={false}
+            data-player=""
+          >
             {row.handle}
           </Link>
           {row.badge !== null && <RowBadge id={row.badge} />}

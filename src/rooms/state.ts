@@ -1,13 +1,14 @@
 // The room as the client sees it. Times are epoch ms.
 
+import type { NameColourId } from '../account/nameColours';
 import type { TwistId } from '../daily/twists';
 import { matchOver, type RoomStatus, type Standing } from './score';
 import type { RoomMatch, RoomSettings, RoundConfig, StoredRoomSettings } from './settings';
 
 export type RoomPhase = 'lobby' | 'round' | 'between' | 'over';
 
-/** Ready when `readyAt !== null`. */
-export interface RoomMember { userId: string; handle: string; avatarUrl: string | null; readyAt: number | null; watching: boolean; joinedAt: number; seenAt: number }
+/** Ready when `readyAt !== null`; `nameColour` is theirs while they are a supporter (room_state's supporter_active), else null. */
+export interface RoomMember { userId: string; handle: string; avatarUrl: string | null; nameColour: NameColourId | null; readyAt: number | null; watching: boolean; joinedAt: number; seenAt: number }
 
 export interface RoomRoundView { round: number; match: number; config: RoundConfig; seed: number | null; twist: TwistId | null; goAt: number; deadline: number; roster: string[]; closed: boolean }
 

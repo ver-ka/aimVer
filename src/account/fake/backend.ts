@@ -538,9 +538,9 @@ function boardRowOf(s: FakeState, players: Map<string, StoredProfile>, r: Ranked
   };
 }
 
-/** A daily board's row: no badge and no name colour, as daily_page (20261204000021_daily.sql) has neither. */
-function dailyRowOf(s: FakeState, players: Map<string, StoredProfile>, r: RankedRun): BoardRow {
-  return { ...boardRowOf(s, players, r, 0), badge: null, nameColour: null };
+/** A daily board's row at `now`: no badge (daily_page has none), the name colour while its player is a supporter (000024). */
+function dailyRowOf(s: FakeState, players: Map<string, StoredProfile>, r: RankedRun, now: number): BoardRow {
+  return { ...boardRowOf(s, players, r, now), badge: null };
 }
 
 /** Oldest first by `at` as an instant, then by id. */
@@ -817,25 +817,25 @@ export class FakeBackend implements Backend {
 
   async dailyBoard(day: number, page: number): Promise<Res<{ rows: BoardRow[]; total: number }>> {
     while (stalledOn(this.store, 'dailyBoard')) await new Promise((r) => setTimeout(r, HELD_POLL_MS));
-    return result(this.store, (s) => {
+    return result(this.store, (s, now) => {
       counted1(s, 'dailyBoard');
       if (failing(s, 'dailyBoard') || !dailyDayOk(day) || !Number.isInteger(page) || page < 1) return FAILED;
       const all = dailyRanked(s, day);
       const players = shown(s);
-      return ok({ rows: all.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((r) => dailyRowOf(s, players, r)), total: all.length });
+      return ok({ rows: all.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((r) => dailyRowOf(s, players, r, now)), total: all.length });
     });
   }
 
   async dailyMe(day: number, userId: string): Promise<Res<DailyMe>> {
     while (stalledOn(this.store, 'dailyMe')) await new Promise((r) => setTimeout(r, HELD_POLL_MS));
-    return result(this.store, (s) => {
+    return result(this.store, (s, now) => {
       counted1(s, 'dailyMe');
       if (failing(s, 'dailyMe') || !dailyDayOk(day)) return FAILED;
       const all = dailyRanked(s, day);
       const own = all.find((r) => r.userId === userId);
       // The streak is the caller's alone (daily_me): another player's, or anyone's signed out, reads as none.
       const streak = s.session === userId ? dailyStreakFor(s, userId) : streakOf([]);
-      return ok({ own: own ? { row: dailyRowOf(s, shown(s), own), total: all.length } : null, streak });
+      return ok({ own: own ? { row: dailyRowOf(s, shown(s), own, now), total: all.length } : null, streak });
     });
   }
 

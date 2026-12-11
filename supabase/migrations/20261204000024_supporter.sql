@@ -29,12 +29,14 @@
 -- foreign key, which `for update` would wait on (and two such inserts would deadlock).
 --
 -- The name colour (profiles.name_colour) and the public reads: profile_page gains 'supporter',
--- 'supporter_tier' and 'name_colour', board_page and board_rank a 14th column name_colour; both show the
--- colour only while the player is a supporter (see the section below).
+-- 'supporter_tier' and 'name_colour', board_page and board_rank a 14th column name_colour, daily_page a
+-- 13th column name_colour, daily_me's row and room_state's members a 'name_colour' key; each shows the
+-- colour only while the player is a supporter (see the sections below).
 --
 -- An app deployed before this migration keeps working on it: it adds a table, three profile columns
--- with defaults, functions under new names, keys on profile_page and a last column on board_page and
--- board_rank, which an app that reads by name ignores.
+-- with defaults, functions under new names, keys on profile_page, daily_me's row and room_state's
+-- members, and a last column on board_page, board_rank and daily_page, which an app that reads by name
+-- ignores.
 
 set lock_timeout = '5s';
 
@@ -253,5 +255,165 @@ revoke execute on function public.board_page(text, integer, timestamptz, integer
 grant execute on function public.board_page(text, integer, timestamptz, integer, integer),
   public.board_rank(text, integer, timestamptz, uuid)
   to anon, authenticated, service_role;
+
+-- The daily board as in 20261204000021_daily.sql, each row with its name colour (null unless the player
+-- is supporter_active) after the same 12 columns in the same order, as board_page carries it (a daily
+-- row has no badge). daily_page's new result type needs a drop, and the drop loses the grants: they are
+-- stated again below. daily_me's row gains the 'name_colour' key; its result type (jsonb) is unchanged.
+-- The page is cut first, so supporter_active runs for the returned rows only.
+drop function public.daily_page(integer, integer, integer);
+
+-- A page of a daily board: p_limit rows (held to 1..100, 100 when null) after the first p_offset.
+create function public.daily_page(p_day integer, p_limit integer, p_offset integer)
+  returns table (rank bigint, total bigint, user_id uuid, handle text, avatar_url text, country text, run_id uuid,
+    score double precision, accuracy double precision, cm360 double precision, at timestamptz, has_log boolean,
+    name_colour text)
+  language sql stable security definer set search_path = ''
+  as $$
+  select w.rank, w.total, w.user_id, w.handle, w.avatar_url, w.country, w.run_id, w.score, w.accuracy, w.cm360, w.at,
+    w.has_log, case when public.supporter_active(w.user_id) then p.name_colour end
+  from (
+    select * from public.daily_window(p_day) d
+    order by d.rank
+    limit greatest(1, least(coalesce(p_limit, 100), 100))
+    offset greatest(coalesce(p_offset, 0), 0)
+  ) w
+  join public.profiles p on p.id = w.user_id
+  order by w.rank
+$$;
+
+-- A player's row of a daily board (null when they are not on it) and their streak, as in
+-- 20261204000021_daily.sql, the row with its name colour:
+-- { "row": { rank, total, user_id, handle, avatar_url, country, run_id, score, accuracy, cm360, at, has_log, name_colour } | null,
+--   "streak": { best, last_day, last_run } }.
+create or replace function public.daily_me(p_day integer, p_user uuid) returns jsonb
+  language sql stable security definer set search_path = ''
+  as $$
+  select jsonb_build_object(
+    'row', (select to_jsonb(w) || jsonb_build_object('name_colour', case when public.supporter_active(w.user_id) then p.name_colour end)
+            from public.daily_window(p_day) w
+            join public.profiles p on p.id = w.user_id
+            where w.user_id = p_user),
+    'streak', coalesce(
+      (select jsonb_build_object('best', s.best, 'last_day', s.last_day, 'last_run', s.last_run)
+       from public.daily_streak(p_user) s where p_user = (select auth.uid())),
+      jsonb_build_object('best', 0, 'last_day', null, 'last_run', 0)))
+$$;
+
+revoke execute on function public.daily_page(integer, integer, integer), public.daily_me(integer, uuid)
+  from public, anon, authenticated;
+grant execute on function public.daily_page(integer, integer, integer), public.daily_me(integer, uuid)
+  to anon, authenticated, service_role;
+
+-- room_state as in 20261204000022_rooms.sql, each member with 'name_colour' (null unless the member is
+-- supporter_active). Its grants are stated again.
+create or replace function public.room_state(p_code text) returns jsonb
+  language plpgsql volatile security definer set search_path = ''
+  as $$
+declare
+  me uuid := (select auth.uid());
+  rid uuid;
+  mem public.room_members;
+  e record;
+  changed boolean;
+  open_n integer;
+  pk jsonb;
+  r public.rooms;
+begin
+  if me is null or not exists (select 1 from public.profiles p where p.id = me and not p.banned) then
+    return jsonb_build_object('error', 'banned');
+  end if;
+  -- A plain select: membership is proven before room_enter takes the row lock, so a stranger locks nothing.
+  select x.id into rid from public.rooms x where x.code = upper(p_code) and x.closed_at is null;
+  if rid is not null then
+    select * into mem from public.room_members m where m.room_id = rid and m.user_id = me;
+  end if;
+  if mem.user_id is null then
+    pk := public.room_peek(p_code);
+    if pk is null or pk ? 'error' then return pk; end if;
+    return jsonb_build_object('member', false, 'kicked', false, 'peek', pk);
+  end if;
+  if mem.kicked or mem.left_at is not null then
+    return jsonb_build_object('member', false, 'kicked', mem.kicked, 'peek', public.room_peek_of(rid));
+  end if;
+
+  select * into e from public.room_enter(p_code);
+  if e.o_error is not null then
+    -- closed or left between the plain select and the lock: read again as the caller now is
+    if e.o_error = 'not_found' then return null; end if;
+    return jsonb_build_object('member', false, 'kicked', false, 'peek', public.room_peek_of(rid));
+  end if;
+  changed := coalesce(e.o_tidied, false);
+  select x.round into open_n from public.room_rounds x where x.room_id = rid and x.closed_at is null and x.deadline < now();
+  if open_n is not null and public.room_settle(rid, open_n) then
+    changed := true;
+  end if;
+  if changed then
+    perform public.room_nudge(rid);
+  end if;
+
+  select * into r from public.rooms x where x.id = rid;
+  return jsonb_build_object(
+    'id', r.id,
+    'code', r.code,
+    'host', r.host,
+    'public', r.public,
+    'locked', r.locked,
+    'settings', r.settings,
+    'match', r.match,
+    'phase', public.room_phase(r.id),
+    'members', (
+      select coalesce(jsonb_agg(jsonb_build_object(
+          'user_id', m.user_id,
+          'handle', p.handle,
+          'avatar_url', public.avatar_shown(p.id, p.avatar_url),
+          'name_colour', case when public.supporter_active(p.id) then p.name_colour end,
+          'ready_at', public.room_ms(m.ready_at),
+          'watching', m.watching,
+          'joined_at', public.room_ms(m.joined_at),
+          'seen_at', public.room_ms(m.seen_at))
+        order by m.joined_at, m.user_id), '[]'::jsonb)
+      from public.room_members m
+      left join public.profiles p on p.id = m.user_id
+      where m.room_id = r.id and not m.kicked and m.left_at is null),
+    'round', (
+      select jsonb_build_object(
+          'round', x.round,
+          'match', x.match,
+          'config', x.config,
+          'seed', case when me = any(x.roster) then x.seed end,
+          'twist', x.twist,
+          'go_at', public.room_ms(x.go_at),
+          'deadline', public.room_ms(x.deadline),
+          'roster', to_jsonb(x.roster),
+          'closed', x.closed_at is not null)
+      from public.room_rounds x
+      where x.room_id = r.id and x.match = r.match
+      order by x.round desc
+      limit 1),
+    'results', (
+      select coalesce(jsonb_agg(jsonb_build_object(
+          'round', y.round,
+          'user_id', y.user_id,
+          'handle', p.handle,
+          'avatar_url', public.avatar_shown(p.id, p.avatar_url),
+          'status', y.status,
+          'score', y.score,
+          'hits', y.hits,
+          'shots', y.shots,
+          'accuracy', y.accuracy,
+          'place', y.place,
+          'points', y.points)
+        order by y.round, y.place, y.user_id), '[]'::jsonb)
+      from public.room_results y
+      join public.room_rounds x on x.room_id = y.room_id and x.round = y.round
+      left join public.profiles p on p.id = y.user_id
+      where x.room_id = r.id and x.match = r.match and x.closed_at is not null),
+    'now', public.room_ms(clock_timestamp()));
+end;
+$$;
+
+revoke execute on function public.room_state(text) from public, anon, authenticated, service_role;
+grant execute on function public.room_state(text) to authenticated;
 
 reset lock_timeout;

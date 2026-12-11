@@ -261,7 +261,7 @@ export function boardRowOf(row: unknown, storageOrigin: string | null = null): B
   const r = rowOf(row);
   const f = r && figuresOf(r);
   if (!r || !f || !count(r.rank) || !uuid(r.user_id) || !str(r.handle) || !strOrNull(r.country)) return null;
-  // badge and name_colour: an id the app knows, else none (a database before them, or a daily's row, has no column).
+  // badge and name_colour: an id the app knows, else none (a database before them has no column; a daily's row has no badge).
   return {
     rank: r.rank,
     userId: r.user_id,
@@ -549,7 +549,9 @@ function roomMemberOf(v: unknown, origin: string | null): RoomMember | null {
   const handle = handleOf(m.handle);
   const avatarUrl = roomAvatarOf(m.avatar_url, origin);
   if (handle === null || avatarUrl === undefined) return null;
-  return { userId: m.user_id, handle, avatarUrl, readyAt: m.ready_at, watching: m.watching, joinedAt: m.joined_at, seenAt: m.seen_at };
+  // name_colour: an id the app knows, else none (a database before 000024 has no key)
+  const nameColour = isNameColourId(m.name_colour) ? m.name_colour : null;
+  return { userId: m.user_id, handle, avatarUrl, nameColour, readyAt: m.ready_at, watching: m.watching, joinedAt: m.joined_at, seenAt: m.seen_at };
 }
 
 function roomRoundOf(v: unknown): RoomRoundView | null {

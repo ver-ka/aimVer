@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { COUNTRY_CODES } from '../../account/countries';
 import { HANDLE_RE, normaliseHandle } from '../../account/handle';
+import { NAME_COLOURS } from '../../account/nameColours';
 import { formatScore } from '../../game/setup';
 import type { OgData } from '../../server/og';
 import type { DrillId } from '../../sim';
@@ -18,6 +19,8 @@ export interface OgModel {
   /** A code with a flag in `public/flags`, or null. */
   country: string | null;
   cm360: string | null;
+  /** The handle's colour: a supporter's name colour as its dark value (the card is dark), else null (the card's own). */
+  nameColour: string | null;
   /** `drill` colours the cell; `label` is the board as the pages name it. */
   cells: { drill: DrillId; label: string; figure: string; rank: string }[];
 }
@@ -32,6 +35,7 @@ export function ogModel(d: OgData): OgModel {
     handle: d.handle,
     country: d.country !== null && COUNTRY_CODES.includes(d.country) ? d.country : null,
     cm360: d.cm360 === null ? null : formatCm360(d.cm360),
+    nameColour: NAME_COLOURS.find((c) => c.id === d.nameColour)?.dark ?? null,
     cells,
   };
 }

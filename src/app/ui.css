@@ -1504,3 +1504,53 @@ td.lb-date { color: var(--fg); }
   .fb-note { grid-area: note; font-size: 13px; }
   .fb-best { grid-area: best; }
 }
+
+/*
+ * A supporter's name colour (nameColour.ts): each preset's value for the dark themes and for the light,
+ * NAME_COLOURS of src/account/nameColours.ts (nameColour.test.ts holds the two equal; nameColours.test.ts
+ * holds each value to 4.5:1 on every ground of its mode). A named element sets --name to one of these and
+ * takes .is-named; on the board's own row it wins over the row's board colour.
+ */
+:root {
+  --name-rose: #f28ba8;
+  --name-coral: #f4917a;
+  --name-peach: #f5ab84;
+  --name-amber: #f2b350;
+  --name-gold: #e8cf5a;
+  --name-lime: #b4dc5c;
+  --name-mint: #6fe0b0;
+  --name-teal: #4fd2cc;
+  --name-sky: #6cc4ff;
+  --name-ice: #a8dcff;
+  --name-violet: #b49cff;
+  --name-lilac: #dca4f0;
+}
+[data-mode='light'] {
+  --name-rose: #b02f55;
+  --name-coral: #a83e25;
+  --name-peach: #9a4a1a;
+  --name-amber: #8c5300;
+  --name-gold: #766000;
+  --name-lime: #476e00;
+  --name-mint: #0f6f4a;
+  --name-teal: #096c68;
+  --name-sky: #11669e;
+  --name-ice: #3a6688;
+  --name-violet: #6340c8;
+  --name-lilac: #8a3fa8;
+}
+.is-named, .lb-me .lb-handle.is-named { color: var(--name); }
+/* the editor's name colour picker (NameColourPicker.tsx): none, then a chip per preset, its swatch and name */
+.ac-ncs { margin: 0; padding: 0; border: 0; min-width: 0; }
+.ac-ncs > legend { width: 100%; margin-bottom: 14px; padding: 14px 0 0; }
+.ac-nc-list { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ac-nc { position: relative; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; box-sizing: border-box; padding: 6px 10px; font-size: 13px; line-height: 18px; color: var(--fg); white-space: nowrap; }
+.ac-nc.on { color: var(--hi); }
+.ac-nc-in { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
+.ac-nc:has(.ac-nc-in:focus-visible) { outline: 1px solid var(--blue); outline-offset: 2px; }
+.ac-nc:has(.ac-nc-in:disabled) { cursor: not-allowed; }
+.ac-nc:has(.ac-nc-in:disabled):hover { border-color: var(--edge); }
+.ac-nc:has(.ac-nc-in:disabled):not(.on) .ac-nc-name { color: var(--dim); }
+.ac-nc-dot { width: 14px; height: 14px; flex: none; border-radius: 50%; background: var(--name); }
+.ac-nc-aux { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; margin-top: 12px; font-size: 13px; }
+.ac-nc-aux a { color: var(--blue); }

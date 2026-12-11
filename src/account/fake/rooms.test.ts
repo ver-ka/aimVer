@@ -1021,7 +1021,7 @@ describe('rounds', () => {
       submit(members[1], id, 1, OK(20));
       const st = inState(members[0], code);
       expect(Object.keys(st).sort()).toEqual(['code', 'host', 'id', 'locked', 'match', 'members', 'now', 'phase', 'public', 'results', 'round', 'settings'].sort());
-      expect(Object.keys(st.members[0]).sort()).toEqual(['avatarUrl', 'handle', 'joinedAt', 'readyAt', 'seenAt', 'userId', 'watching']);
+      expect(Object.keys(st.members[0]).sort()).toEqual(['avatarUrl', 'handle', 'joinedAt', 'nameColour', 'readyAt', 'seenAt', 'userId', 'watching']);
       expect(Object.keys(st.round!).sort()).toEqual(['closed', 'config', 'deadline', 'goAt', 'match', 'roster', 'round', 'seed', 'twist']);
       expect(Object.keys(st.results[0]).sort()).toEqual(['accuracy', 'avatarUrl', 'handle', 'hits', 'place', 'points', 'round', 'score', 'shots', 'status', 'userId']);
       expect(st.now).toBe(t);
@@ -1033,6 +1033,16 @@ describe('rounds', () => {
         [members[1], 1, 1, 20],
         [members[0], 2, 0, 10],
       ]);
+    });
+
+    it("a member's name colour shows only while they are a supporter (supporter_active), the pick kept", () => {
+      const { code, members } = room(3);
+      const [fan, lapsed, plain] = members.map((m) => s.profiles.find((p) => p.id === m)!);
+      Object.assign(fan, { supporterUntil: new Date(t + 1000).toISOString(), nameColour: 'teal' });
+      Object.assign(lapsed, { supporterUntil: new Date(t).toISOString(), nameColour: 'rose' });
+      Object.assign(plain, { nameColour: 'gold' });
+      expect(inState(members[0], code).members.map((m) => m.nameColour)).toEqual(['teal', null, null]);
+      expect(lapsed.nameColour).toBe('rose');
     });
 
     it("a member's avatar shows only as a storage avatar (avatar_shown)", () => {

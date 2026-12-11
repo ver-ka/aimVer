@@ -620,6 +620,8 @@ describe('the daily', () => {
       own: { row: { rank: 2, userId: ID, handle: 'someone', avatarUrl: null, country: 'se', runId: RUN, score: 101, accuracy: 0.5, cm360: 30, at: '2026-12-05T10:00:00.500Z', hasLog: false, badge: null, nameColour: null }, total: 9 },
       streak: { best: 4, lastDay: 34, lastRun: 2 },
     });
+    // daily_me's row carries the name colour (000024), as a board row does.
+    expect(dailyMeOf({ row: { ...ROW, name_colour: 'teal' }, streak: STREAK })?.own?.row.nameColour).toBe('teal');
     // A missing streak, a streak that does not read, a row that does not read: null (the read failed, not "not on the board").
     expect(dailyMeOf({ row: null })).toBeNull();
     expect(dailyMeOf({ row: null, streak: null })).toBeNull();
@@ -659,7 +661,7 @@ describe('rooms', () => {
     settings,
     match: 1,
     phase: 'round',
-    members: [member(ID, { ready_at: T + 1 }), member(P2, { handle: null, watching: true })],
+    members: [member(ID, { ready_at: T + 1, name_colour: 'teal' }), member(P2, { handle: null, watching: true })],
     round: { round: 2, match: 1, config: settings.config, seed: SEED, twist: 'tiny', go_at: T + 5000, deadline: T + 55000, roster: [ID, P2], closed: false },
     results: [
       { round: 1, user_id: ID, handle: 'hme', avatar_url: null, status: 'ok', score: 12.5, hits: 10, shots: 12, accuracy: 10 / 12, place: 1, points: 1 },
@@ -681,8 +683,8 @@ describe('rooms', () => {
         match: 1,
         phase: 'round',
         members: [
-          { userId: ID, handle: `h${ID.slice(0, 4)}`, avatarUrl: null, readyAt: T + 1, watching: false, joinedAt: T, seenAt: T + 5 },
-          { userId: P2, handle: '', avatarUrl: null, readyAt: null, watching: true, joinedAt: T, seenAt: T + 5 },
+          { userId: ID, handle: `h${ID.slice(0, 4)}`, avatarUrl: null, nameColour: 'teal', readyAt: T + 1, watching: false, joinedAt: T, seenAt: T + 5 },
+          { userId: P2, handle: '', avatarUrl: null, nameColour: null, readyAt: null, watching: true, joinedAt: T, seenAt: T + 5 },
         ],
         round: { round: 2, match: 1, config: settings.config, seed: SEED, twist: 'tiny', goAt: T + 5000, deadline: T + 55000, roster: [ID, P2], closed: false },
         results: [
@@ -697,6 +699,11 @@ describe('rooms', () => {
     expect(roomReadOf({ ...full, round: { ...full.round, seed: null } })).toMatchObject({ kind: 'in', state: { round: { seed: null } } });
     // A host gone (deleted) is null.
     expect(roomReadOf({ ...full, host: null })).toMatchObject({ kind: 'in', state: { host: null } });
+    // A name colour the app does not know, or none (a database before it), is none; the member still reads.
+    for (const name_colour of ['red', 7, undefined]) {
+      const v = roomReadOf({ ...full, members: [member(ID, { name_colour })] });
+      expect(v).toMatchObject({ kind: 'in', state: { members: [{ userId: ID, nameColour: null }] } });
+    }
   });
 
   it('roomReadOf maps an outside answer', () => {

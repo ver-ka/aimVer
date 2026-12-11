@@ -27,7 +27,7 @@ function inState(round: RoomRoundView | null = null): RoomStateRes {
     settings: settings(),
     match: 1,
     phase: round === null ? 'lobby' : round.closed ? 'between' : 'round',
-    members: [ME, 'b'].map((userId, i) => ({ userId, handle: userId, avatarUrl: null, readyAt: null, watching: false, joinedAt: i, seenAt: NOW })),
+    members: [ME, 'b'].map((userId, i) => ({ userId, handle: userId, avatarUrl: null, nameColour: null, readyAt: null, watching: false, joinedAt: i, seenAt: NOW })),
     round,
     results: [],
     now: Date.now(),

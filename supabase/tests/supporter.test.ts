@@ -5,6 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { SUPPORTER_CASES } from '../../src/account/supporterCases';
+import { ROOM_CODE_ALPHABET } from '../../src/rooms/code';
 import { openDb, type Db } from './harness';
 
 const MIGRATION = readFileSync(new URL('../migrations/20261204000024_supporter.sql', import.meta.url), 'utf8');
@@ -335,6 +336,75 @@ describe('migration 000024: supporter ledger', () => {
       await db.as(user(other), (q) => q(`update public.profiles set name_colour = 'mint' where id = $1`, [uid]));
       expect(await stored(uid)).toBeNull();
       await expect(db.as(ANON, (q) => q(`update public.profiles set name_colour = 'mint' where id = $1`, [uid]))).rejects.toThrow(DENIED);
+    });
+
+    it('room_state members carry the name colour only while supporter_active', async () => {
+      const [fan, gone, plain] = [await player('rfan'), await player('rgone'), await player('rplain')];
+      await add(fan, '1m', 30, 1);
+      await add(gone, '1m', 30, 1);
+      await pick(fan, 'teal');
+      await pick(gone, 'rose');
+      await pick(plain, 'gold');
+      await lapse(gone);
+      const code = ROOM_CODE_ALPHABET.slice(0, 4);
+      const settings = JSON.stringify({ drill: 'gridshot', durationMs: 30000, twist: null, match: 'one' });
+      await db.as(SERVICE, (q) => q(`select public.room_create($1, $2, $3::jsonb)`, [fan, code, settings]));
+      for (const uid of [gone, plain]) await db.as(SERVICE, (q) => q(`select public.room_join($1, $2)`, [uid, code]));
+      const members = async (as: string) =>
+        ((await db.as(user(as), (q) => q<{ v: { members: { user_id: string; name_colour: string | null }[] } }>(`select public.room_state($1) as v`, [code])))[0].v.members).map(
+          (m) => [m.user_id, m.name_colour],
+        );
+      expect(await members(plain)).toEqual([[fan, 'teal'], [gone, null], [plain, null]]);
+      // A new grant brings the kept pick back.
+      await add(gone, '1m', 30, 1);
+      expect(await members(fan)).toEqual([[fan, 'teal'], [gone, 'rose'], [plain, null]]);
+    });
+
+    it('daily_page and daily_me rows carry the name colour only while supporter_active', async () => {
+      const [fan, gone, plain] = [await player('dfan'), await player('dgone'), await player('dplain')];
+      await add(fan, '1m', 30, 1);
+      await add(gone, '1m', 30, 1);
+      await pick(fan, 'mint');
+      await pick(gone, 'rose');
+      await pick(plain, 'gold');
+      await lapse(gone);
+      let score = 300;
+      for (const uid of [fan, gone, plain]) {
+        const id = crypto.randomUUID();
+        await db.sql(
+          `insert into public.runs (user_id, id, at, drill, duration_ms, played_ms, score, accuracy, cm360, data, verified)
+           values ($1, $2, '2026-12-10T12:00:00Z', 'gridshot', 30000, 30000, $3, 1, 30, '{}', false)`,
+          [uid, id, score],
+        );
+        await db.sql(`insert into public.daily_runs (user_id, run_id, day, at, score, accuracy, cm360) values ($1, $2, 5, '2026-12-10T12:00:00Z', $3, 1, 30)`, [uid, id, score]);
+        score -= 100;
+      }
+      const rows = await db.as(ANON, (q) => q<{ user_id: string; name_colour: string | null }>(`select user_id, name_colour from public.daily_page(5, 100, 0)`));
+      expect(rows.map((r) => [r.user_id, r.name_colour])).toEqual([[fan, 'mint'], [gone, null], [plain, null]]);
+      const me = async (uid: string) =>
+        (await db.as(ANON, (q) => q<{ v: { row: { name_colour: string | null } } }>(`select public.daily_me(5, $1) as v`, [uid])))[0].v.row.name_colour;
+      expect([await me(fan), await me(gone), await me(plain)]).toEqual(['mint', null, null]);
+    });
+
+    it('daily_page and daily_me keep their definer, search_path and grants', async () => {
+      expect(
+        await db.sql(
+          `select p.oid::regprocedure::text as fn, p.prosecdef as definer, p.proconfig as config,
+                  has_function_privilege('anon', p.oid, 'execute') as anon,
+                  has_function_privilege('authenticated', p.oid, 'execute') as auth,
+                  has_function_privilege('service_role', p.oid, 'execute') as service,
+                  has_function_privilege('public', p.oid, 'execute') as everyone
+           from pg_proc p where p.oid in ('public.daily_page(integer,integer,integer)'::regprocedure, 'public.daily_me(integer,uuid)'::regprocedure) order by 1`,
+        ),
+      ).toEqual(['daily_me(integer,uuid)', 'daily_page(integer,integer,integer)'].map((fn) => ({ fn, definer: true, config: ['search_path=""'], anon: true, auth: true, service: true, everyone: false })));
+      // room_state: members only (authenticated), never anon or the server.
+      expect(
+        await db.sql(
+          `select has_function_privilege('anon', 'public.room_state(text)'::regprocedure, 'execute') as anon,
+                  has_function_privilege('authenticated', 'public.room_state(text)'::regprocedure, 'execute') as auth,
+                  has_function_privilege('service_role', 'public.room_state(text)'::regprocedure, 'execute') as service`,
+        ),
+      ).toEqual([{ anon: false, auth: true, service: false }]);
     });
 
     it('a banned supporter is still hidden', async () => {

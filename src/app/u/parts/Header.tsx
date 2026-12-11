@@ -9,6 +9,7 @@ import { ButtonLink } from '../../components/Button';
 import { CopyIcon, EditIcon } from '../../components/icons';
 import { boardName } from '../../leaderboards/logic';
 import { Flag } from '../../components/Flag';
+import { nameClass, nameColourStyle } from '../../components/nameColour';
 import { playedLabel } from '../logic';
 import { CopyButton } from './Socials';
 
@@ -48,7 +49,8 @@ export function Header({
           <Avatar handle={p.handle} url={p.avatarUrl} size={72} />
           <div className="pf-who">
             <div className="pf-name">
-              <h1 className="pf-handle" data-testid="profile-handle" data-player="">
+              {/* a supporter's name colour, as the public read gives it (null unless they are one) */}
+              <h1 className={`pf-handle ${nameClass(p.nameColour)}`.trim()} style={nameColourStyle(p.nameColour)} data-testid="profile-handle" data-player="">
                 {p.handle}
               </h1>
               <Flag code={p.country} />
