@@ -47,8 +47,10 @@ describe('migration 000023: banners out, badges opt-in', () => {
   it('profile_page has no banner key and is still readable by anon, authenticated and service_role', async () => {
     await player('paged', ['beta']);
     const page = (await db.as(ANON, (q) => q<{ v: Record<string, unknown> }>(`select public.profile_page('paged') as v`)))[0].v;
+    // 000024 adds the three supporter keys; no banner key comes back.
     expect(Object.keys(page).sort()).toEqual(
-      ['avatar_url', 'badges', 'bio', 'country', 'created_at', 'drills', 'finder', 'handle', 'id', 'played_ms', 'runs', 'setup', 'socials'].sort(),
+      ['avatar_url', 'badges', 'bio', 'country', 'created_at', 'drills', 'finder', 'handle', 'id', 'played_ms', 'runs', 'setup', 'socials',
+        'supporter', 'supporter_tier', 'name_colour'].sort(),
     );
     expect(
       await db.sql(

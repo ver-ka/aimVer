@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { BestRow, BoardRow, ProfilePage, PublicRun, RecentRow, Res } from '../../src/account/backend';
 import { isBadgeId, type BadgeId } from '../../src/account/badges';
+import type { NameColourId } from '../../src/account/nameColours';
+import type { SupporterTier } from '../../src/account/supporter';
 import { BOARDS, PAGE_SIZE, type Board } from '../../src/account/boards';
 import { FAKE_STATE_KEY } from '../../src/account/client';
 import { awardFor, awardRanksAt, banPlayer, hideRun, liveBadges } from '../../src/account/fake/badges';
@@ -204,6 +206,7 @@ const boardRowOf = (r: Row): BoardRow => ({
   at: iso(r.at),
   hasLog: r.has_log as boolean,
   badge: (r.badge ?? null) as BadgeId | null,
+  nameColour: (r.name_colour ?? null) as NameColourId | null,
 });
 
 const bestRowOf = (r: Row): BestRow => ({
@@ -242,6 +245,9 @@ function profilePageOf(v: Row | null): ProfilePage | null {
       setup: v.setup as ProfilePage['profile']['setup'],
       finder: v.finder as ProfilePage['profile']['finder'],
       createdAt: iso(v.created_at),
+      supporter: v.supporter as boolean,
+      supporterTier: v.supporter_tier as SupporterTier,
+      nameColour: (v.name_colour ?? null) as NameColourId | null,
     },
     runs: v.runs as number,
     playedMs: v.played_ms as number,
@@ -372,6 +378,17 @@ describe('functions', () => {
           }
         }
       }
+      // Supporters: the pages and rows agree, and only the active supporter's stored colour shows.
+      const picked = state.profiles.filter((p) => p.nameColour);
+      const shownColours: (string | null)[] = [];
+      for (const p of picked) {
+        const page = data(await fake.profile(p.handle));
+        expect(profilePageOf(await one(ANON, `select public.profile_page($1) as v`, [p.handle]))).toEqual(page);
+        const want = data(await fake.boardRank(GRID30, null, p.id));
+        expect((await sqlRank(GRID30, null, p.id)).map((r) => ({ row: boardRowOf(r), total: Number(r.total) }))).toEqual(want === null ? [] : [want]);
+        shownColours.push(page!.profile.nameColour, want!.row.nameColour);
+      }
+      expect(shownColours).toEqual(['teal', 'teal', null, null, null, null]);
       // Not vacuous: demo has a page, a best on every board, ten recent runs and a series.
       const demo = byHandle('demo').id;
       // Badges: demo's rows show the earned pick, not their rarest; the dev pick (not earned) shows none.

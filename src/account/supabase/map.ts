@@ -9,9 +9,11 @@ import type { BestRow, BoardRow, DailyDay, DailyMe, Doc, DocKind, ProfilePage, P
 import { isStorageAvatar } from '../avatarUpload';
 import { isBadgeId, sortBadges, type EarnedBadge } from '../badges';
 import { isBoard, type Board } from '../boards';
+import { isNameColourId } from '../nameColours';
 import { isSeason } from '../periods';
 import { avatarOk, cleanBio, type FinderCard, type OwnProfile, type PublicProfile, type SetupCard } from '../profile';
 import { repairSocials } from '../socials';
+import type { SupporterTier } from '../supporter';
 import { HIDDEN_SETUP, parseRunSummary } from '../summary';
 import type { RunSummary } from '../../store';
 import { addDays, dailyFor, dayIndex, type DailyToday } from '../../daily/def';
@@ -92,8 +94,11 @@ function finderOf(v: unknown): FinderCard | null {
   return { state: f.state as FinderCard['state'], cm360: f.cm360 };
 }
 
+/** A profile's fields a public read and its owner's row share. */
+type ProfileCore = Omit<PublicProfile, 'supporter' | 'supporterTier' | 'nameColour'>;
+
 /** The public columns of a profile; a field the app would not show (an avatar off the hosts, a card of another shape) is dropped. */
-function publicOf(r: Row, origin: string | null): PublicProfile | null {
+function publicOf(r: Row, origin: string | null): ProfileCore | null {
   const createdAt = time(r.created_at);
   if (!uuid(r.id) || !str(r.handle) || createdAt === null) return null;
   return {
@@ -134,6 +139,10 @@ export function profileOfRow(row: unknown, storageOrigin: string | null = null):
     badgeChoice: isBadgeId(r.badge) ? r.badge : null,
     avatarCustom: pub.avatarUrl !== null && isStorageAvatar(pub.avatarUrl, storageOrigin),
     avatarHidden: r.avatar_hidden === true,
+    // As stored; a database before the supporter columns has none: no time, no months, no pick.
+    supporterUntil: time(r.supporter_until),
+    supporterMonths: count(r.supporter_months) ? r.supporter_months : 0,
+    nameColourChoice: isNameColourId(r.name_colour) ? r.name_colour : null,
   };
 }
 
@@ -151,16 +160,29 @@ function earnedOf(v: unknown): EarnedBadge | null {
   return { id: b.id, at, backfill: b.backfill, boards };
 }
 
+/** profile_page's supporter_tier: 0 to 3, anything else (no key: a database before it) 0. */
+const tierOf = (v: unknown): SupporterTier => (v === 1 || v === 2 || v === 3 ? v : 0);
+
 /**
  * profile_page's JSON: its avatar a storage avatar of this project only (publicAvatarOf); its badges
- * rarest first, those that do not read left out, none from a database before the badges (no key).
+ * rarest first, those that do not read left out, none from a database before the badges (no key). The
+ * supporter facts as the database decided them: supporter only when true, a colour only of the list
+ * (and only with supporter), none from a database before them.
  */
 export function publicProfileOfJson(v: unknown, storageOrigin: string | null = null): ProfilePage | null {
   const r = rowOf(v);
   const profile = r && publicOf(r, storageOrigin);
   if (!r || !profile || !count(r.runs) || !count(r.played_ms) || !count(r.drills)) return null;
   const badges = sortBadges((Array.isArray(r.badges) ? r.badges : []).map(earnedOf).filter((b): b is EarnedBadge => b !== null));
-  return { profile: { ...profile, avatarUrl: publicAvatarOf(r.avatar_url, storageOrigin) }, runs: r.runs, playedMs: r.played_ms, drills: r.drills, badges };
+  const supporter = r.supporter === true;
+  const nameColour = supporter && isNameColourId(r.name_colour) ? r.name_colour : null;
+  return {
+    profile: { ...profile, avatarUrl: publicAvatarOf(r.avatar_url, storageOrigin), supporter, supporterTier: tierOf(r.supporter_tier), nameColour },
+    runs: r.runs,
+    playedMs: r.played_ms,
+    drills: r.drills,
+    badges,
+  };
 }
 
 /** A stored summary (the `data` column) through parseRunSummary, its time re-serialised. */
@@ -234,13 +256,22 @@ function figuresOf(r: Row): { runId: string; score: number; accuracy: number; cm
   return { runId: r.run_id, score: r.score, accuracy: r.accuracy, cm360: r.cm360, at, hasLog: r.has_log };
 }
 
-/** A row of board_page or board_rank (its `total` is read by the caller), with the badge it shows. */
+/** A row of board_page or board_rank (its `total` is read by the caller), with the badge and the name colour it shows. */
 export function boardRowOf(row: unknown, storageOrigin: string | null = null): BoardRow | null {
   const r = rowOf(row);
   const f = r && figuresOf(r);
   if (!r || !f || !count(r.rank) || !uuid(r.user_id) || !str(r.handle) || !strOrNull(r.country)) return null;
-  // badge: an id the app knows, else none (a database before the badges has no column).
-  return { rank: r.rank, userId: r.user_id, handle: r.handle, avatarUrl: publicAvatarOf(r.avatar_url, storageOrigin), country: r.country, ...f, badge: isBadgeId(r.badge) ? r.badge : null };
+  // badge and name_colour: an id the app knows, else none (a database before them, or a daily's row, has no column).
+  return {
+    rank: r.rank,
+    userId: r.user_id,
+    handle: r.handle,
+    avatarUrl: publicAvatarOf(r.avatar_url, storageOrigin),
+    country: r.country,
+    ...f,
+    badge: isBadgeId(r.badge) ? r.badge : null,
+    nameColour: isNameColourId(r.name_colour) ? r.name_colour : null,
+  };
 }
 
 /** A row of season_podiums: month `yyyy-mm-01` is the season `yyyy-mm` (a real month from the first season on); a board, a place 1 to 3, a player. */

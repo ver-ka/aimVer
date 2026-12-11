@@ -33,6 +33,8 @@
 // session, in every call (the tab's own player); the stored session is left as it was.
 
 import { isBadgeId, shownBadge } from '../badges';
+import { isNameColourId } from '../nameColours';
+import { supporterTier } from '../supporter';
 import { avatarResOf, checkAvatar, encodeAvatar, isStorageAvatar, type EncodeAvatar } from '../avatarUpload';
 import { setRunStatus, type RunStatus } from '../../sync/hooks';
 import { BOARDS, PAGE_SIZE, isBoard, type Board, type RankedRun } from '../boards';
@@ -77,7 +79,7 @@ import type { RunSummary } from '../../store';
 import type { DailyToday } from '../../daily/def';
 import { streakOf } from '../../daily/streak';
 import { dailyDaysFor, dailyRanked, dailyStreakFor } from './daily';
-import { FAKE_STORAGE_ORIGIN, PROVIDER_USERS, avatarShown, counted, emptyState, identityOf, onBoard, publicAvatarShown, ranked, seasonStandings, shown, type FakeRun, type FakeState, type StoredProfile } from './state';
+import { FAKE_STORAGE_ORIGIN, PROVIDER_USERS, avatarShown, counted, emptyState, identityOf, onBoard, publicAvatarShown, ranked, seasonStandings, shown, supporterActive, type FakeRun, type FakeState, type StoredProfile } from './state';
 import { boardsOf, liveBadges, liveIds, revoked } from './badges';
 import { fakeDeps } from './server';
 import type { ServerDeps } from '../../server/store';
@@ -349,6 +351,9 @@ function ownOf(s: FakeState, p: StoredProfile): OwnProfile {
     setup: p.setup,
     finder: p.finder,
     badgeChoice: p.badgeChoice ?? null,
+    supporterUntil: p.supporterUntil ?? null,
+    supporterMonths: p.supporterMonths ?? 0,
+    nameColourChoice: p.nameColour ?? null,
     createdAt: p.createdAt,
     showSetup: p.showSetup,
     showFinder: p.showFinder,
@@ -368,7 +373,7 @@ const isObjectOrNull = (v: unknown) => v === null || (typeof v === 'object' && !
  */
 function patched(s: FakeState, p: StoredProfile, patch: ProfilePatch, now: number): StoredProfile | 'taken' | 'invalid' | 'cooldown' {
   const next = { ...p };
-  const { handle, bio, country, socials, setup, finder, showSetup, showFinder, badgeChoice } = patch;
+  const { handle, bio, country, socials, setup, finder, showSetup, showFinder, badgeChoice, nameColour } = patch;
   if (handle !== undefined && handle !== p.handle) {
     const e = typeof handle === 'string' ? handleError(handle) : 'invalid';
     if (e === 'taken') return 'taken';
@@ -406,6 +411,11 @@ function patched(s: FakeState, p: StoredProfile, patch: ProfilePatch, now: numbe
   if (badgeChoice !== undefined) {
     if (badgeChoice !== null && !isBadgeId(badgeChoice)) return 'invalid';
     next.badgeChoice = badgeChoice;
+  }
+  // Any of the 12, supporter or not (profiles_name_colour_check); the reads show it only while one.
+  if (nameColour !== undefined) {
+    if (nameColour !== null && !isNameColourId(nameColour)) return 'invalid';
+    next.nameColour = nameColour;
   }
   if (next.handle !== p.handle && handleTaken(s, next.handle, p.id)) return 'taken';
   return next;
@@ -491,8 +501,12 @@ function withinQuota<T>(rows: readonly T[], bytes: (row: T) => number, max: numb
   return rows.length <= max && rows.reduce((t, r) => t + bytes(r), 0) <= bytesMax;
 }
 
-/** What anyone sees of a profile: setup and finder only when the player shows them. */
-function publicOf(s: FakeState, p: StoredProfile): PublicProfile {
+/**
+ * What anyone sees of a profile at `now`: setup and finder only when the player shows them; the name
+ * colour only while a supporter (profile_page), the tier from the months whether or not.
+ */
+function publicOf(s: FakeState, p: StoredProfile, now: number): PublicProfile {
+  const supporter = supporterActive(p, now);
   return {
     id: p.id,
     handle: p.handle,
@@ -503,19 +517,30 @@ function publicOf(s: FakeState, p: StoredProfile): PublicProfile {
     setup: p.showSetup ? p.setup : null,
     finder: p.showFinder ? p.finder : null,
     createdAt: p.createdAt,
+    supporter,
+    supporterTier: supporterTier(p.supporterMonths ?? 0),
+    nameColour: supporter ? (p.nameColour ?? null) : null,
   };
 }
 
 const boardOf = (r: FakeRun): Board => ({ drill: r.summary.drill, durationMs: r.summary.durationMs });
 
-function boardRowOf(s: FakeState, players: Map<string, StoredProfile>, r: RankedRun): BoardRow {
+/** A board's row at `now`: the badge shown (shownBadge), and the name colour while its player is a supporter (board_page). */
+function boardRowOf(s: FakeState, players: Map<string, StoredProfile>, r: RankedRun, now: number): BoardRow {
   const p = players.get(r.userId)!;
-  return { ...r, handle: p.handle, avatarUrl: publicAvatarShown(s, p.avatarUrl), country: p.country, badge: shownBadge(p.badgeChoice ?? null, liveIds(s, r.userId)) };
+  return {
+    ...r,
+    handle: p.handle,
+    avatarUrl: publicAvatarShown(s, p.avatarUrl),
+    country: p.country,
+    badge: shownBadge(p.badgeChoice ?? null, liveIds(s, r.userId)),
+    nameColour: supporterActive(p, now) ? (p.nameColour ?? null) : null,
+  };
 }
 
-/** A daily board's row: no badge, as daily_page (20261204000021_daily.sql) has none. */
+/** A daily board's row: no badge and no name colour, as daily_page (20261204000021_daily.sql) has neither. */
 function dailyRowOf(s: FakeState, players: Map<string, StoredProfile>, r: RankedRun): BoardRow {
-  return { ...boardRowOf(s, players, r), badge: null };
+  return { ...boardRowOf(s, players, r, 0), badge: null, nameColour: null };
 }
 
 /** Oldest first by `at` as an instant, then by id. */
@@ -646,7 +671,7 @@ export class FakeBackend implements Backend {
   }
 
   profile(handle: string): Promise<Res<ProfilePage | null>> {
-    return result(this.store, (s) => {
+    return result(this.store, (s, now) => {
       if (failing(s, 'profile')) return FAILED;
       const h = handle.toLowerCase();
       const p = s.profiles.find((x) => x.handle === h);
@@ -654,7 +679,7 @@ export class FakeBackend implements Backend {
       // The counts take every run of the player, verified or not.
       const mine = s.runs.filter((r) => r.userId === p.id);
       return ok({
-        profile: publicOf(s, p),
+        profile: publicOf(s, p, now),
         runs: mine.length,
         // played_ms is an integer column: each run's played time rounded, as the database stores it.
         playedMs: mine.reduce((t, r) => t + Math.round(r.summary.endedAtMs ?? r.summary.durationMs), 0),
@@ -732,23 +757,23 @@ export class FakeBackend implements Backend {
 
   async board(board: Board, since: string | null, page: number): Promise<Res<{ rows: BoardRow[]; total: number }>> {
     while (stalledOn(this.store, 'board')) await new Promise((r) => setTimeout(r, HELD_POLL_MS));
-    return result(this.store, (s) => {
+    return result(this.store, (s, now) => {
       counted1(s, 'board');
       if (failing(s, 'board') || !sinceOk(since) || !Number.isInteger(page) || page < 1) return FAILED;
       const all = ranked(counted(s), board, since);
       const players = shown(s);
-      const rows = all.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((r) => boardRowOf(s, players, r));
+      const rows = all.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((r) => boardRowOf(s, players, r, now));
       return ok({ rows, total: all.length });
     });
   }
 
   boardRank(board: Board, since: string | null, userId: string): Promise<Res<{ row: BoardRow; total: number } | null>> {
-    return result(this.store, (s) => {
+    return result(this.store, (s, now) => {
       counted1(s, 'boardRank');
       if (failing(s, 'boardRank') || !sinceOk(since)) return FAILED;
       const all = ranked(counted(s), board, since);
       const own = all.find((r) => r.userId === userId);
-      return ok(own ? { row: boardRowOf(s, shown(s), own), total: all.length } : null);
+      return ok(own ? { row: boardRowOf(s, shown(s), own, now), total: all.length } : null);
     });
   }
 

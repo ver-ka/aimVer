@@ -44,6 +44,12 @@ backendContract('fake', async () => {
     signInAs: (n) => backend.signIn(PLAYERS[n]),
     signOut: () => backend.signOut(),
     elapse: async (ms) => backend.control.advance(ms),
+    supporter: async (n, days, months) => {
+      const s = backend.control.get();
+      const uid = PROVIDER_USERS[PLAYERS[n]];
+      const until = new Date(Date.now() + s.skewMs + days * 86_400_000).toISOString();
+      backend.control.set({ profiles: s.profiles.map((p) => (p.id === uid ? { ...p, supporterUntil: until, supporterMonths: months } : p)) });
+    },
   };
 });
 

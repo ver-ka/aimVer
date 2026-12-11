@@ -94,7 +94,21 @@ describe('profileOfRow', () => {
       showSetup: false,
       showFinder: true,
       handleChangedAt: '2026-12-01T10:00:00.123Z',
+      supporterUntil: null,
+      supporterMonths: 0,
+      nameColourChoice: null,
     });
+  });
+
+  it('own profile supporter facts and name colour pick, as stored', () => {
+    const row = { ...PROFILE_ROW, supporter_until: '2027-01-09T10:00:00.5+00:00', supporter_months: 7, name_colour: 'teal' };
+    expect(profileOfRow(row)).toMatchObject({ supporterUntil: '2027-01-09T10:00:00.500Z', supporterMonths: 7, nameColourChoice: 'teal' });
+    // A lapsed time is kept as it is: the owner's row holds the facts, not the verdict.
+    expect(profileOfRow({ ...row, supporter_until: '2020-01-01T00:00:00+00:00' })?.supporterUntil).toBe('2020-01-01T00:00:00.000Z');
+    // Unknown or missing values (a database before the columns): none.
+    for (const name_colour of [null, undefined, 'red', 'Teal', 7]) expect(profileOfRow({ ...row, name_colour })?.nameColourChoice).toBeNull();
+    for (const supporter_months of [undefined, -1, 1.5, '7']) expect(profileOfRow({ ...row, supporter_months })?.supporterMonths).toBe(0);
+    for (const supporter_until of [undefined, null, 'soon']) expect(profileOfRow({ ...row, supporter_until })?.supporterUntil).toBeNull();
   });
 
   it('ignores the banner columns a database may still send', () => {
@@ -149,12 +163,32 @@ describe('publicProfileOfJson', () => {
         setup: null,
         finder: { state: 'found', cm360: 34 },
         createdAt: '2026-11-01T00:00:00.000Z',
+        supporter: false,
+        supporterTier: 0,
+        nameColour: null,
       },
       runs: 3,
       playedMs: 180000,
       drills: 3,
       badges: [],
     });
+  });
+
+  it('profile supporter facts: as profile_page decides them, a colour only of the list and only with supporter', () => {
+    const { id, handle, created_at } = PROFILE_ROW;
+    const of = (v: Record<string, unknown>) => {
+      const p = publicProfileOfJson({ id, handle, created_at, runs: 0, played_ms: 0, drills: 0, ...v })!.profile;
+      return [p.supporter, p.supporterTier, p.nameColour];
+    };
+    expect(of({ supporter: true, supporter_tier: 2, name_colour: 'violet' })).toEqual([true, 2, 'violet']);
+    expect(of({ supporter: false, supporter_tier: 3, name_colour: null })).toEqual([false, 3, null]);
+    // A colour sent without supporter is not shown; an unknown colour is none.
+    expect(of({ supporter: false, supporter_tier: 1, name_colour: 'violet' })).toEqual([false, 1, null]);
+    expect(of({ supporter: true, supporter_tier: 1, name_colour: 'red' })).toEqual([true, 1, null]);
+    // Off-list tiers and a supporter that is not true read as none; so does a database before the keys.
+    expect(of({ supporter: 'yes', supporter_tier: 4 })).toEqual([false, 0, null]);
+    expect(of({ supporter_tier: '2' })).toEqual([false, 0, null]);
+    expect(of({})).toEqual([false, 0, null]);
   });
 
   it('ignores the banner keys profile_page still sends', () => {
@@ -266,7 +300,7 @@ describe('public reads', () => {
   const BOARD = { rank: 2, total: 9, user_id: ID, handle: 'someone', avatar_url: null, country: 'se', run_id: RUN, score: 101, accuracy: 0.5, cm360: 30, at: '2026-01-01T00:00:01.5+00:00', has_log: true };
 
   it('a board row', () => {
-    expect(boardRowOf(BOARD)).toEqual({ rank: 2, userId: ID, handle: 'someone', avatarUrl: null, country: 'se', runId: RUN, score: 101, accuracy: 0.5, cm360: 30, at: '2026-01-01T00:00:01.500Z', hasLog: true, badge: null });
+    expect(boardRowOf(BOARD)).toEqual({ rank: 2, userId: ID, handle: 'someone', avatarUrl: null, country: 'se', runId: RUN, score: 101, accuracy: 0.5, cm360: 30, at: '2026-01-01T00:00:01.500Z', hasLog: true, badge: null, nameColour: null });
     expect(boardRowOf({ ...BOARD, rank: '2' })).toBeNull();
     expect(boardRowOf({ ...BOARD, at: 'then' })).toBeNull();
   });
@@ -278,6 +312,13 @@ describe('public reads', () => {
     for (const badge of [null, 'nope', 7, 'Podium', 'top10']) expect(boardRowOf({ ...BOARD, badge })?.badge).toBeNull();
     // A database before the badges has no column: the row still reads.
     expect(boardRowOf(BOARD)?.badge).toBeNull();
+  });
+
+  it('board row name colour: known id, unknown → null, missing → null', () => {
+    expect(boardRowOf({ ...BOARD, name_colour: 'gold' })?.nameColour).toBe('gold');
+    for (const name_colour of [null, 'nope', 7, 'Gold']) expect(boardRowOf({ ...BOARD, name_colour })?.nameColour).toBeNull();
+    // A database before the column, or a daily's row: the row still reads, with none.
+    expect(boardRowOf(BOARD)?.nameColour).toBeNull();
   });
 
   it('a season row: month yyyy-mm-01 becomes yyyy-mm; a board, a place 1 to 3, a player and a finite score', () => {
@@ -576,7 +617,7 @@ describe('the daily', () => {
     expect(dailyMeOf({ row: null, streak: STREAK })).toEqual({ own: null, streak: { best: 4, lastDay: 34, lastRun: 2 } });
     expect(dailyMeOf({ row: null, streak: { best: 0, last_day: null, last_run: 0 } })).toEqual({ own: null, streak: { best: 0, lastDay: null, lastRun: 0 } });
     expect(dailyMeOf({ row: ROW, streak: STREAK })).toEqual({
-      own: { row: { rank: 2, userId: ID, handle: 'someone', avatarUrl: null, country: 'se', runId: RUN, score: 101, accuracy: 0.5, cm360: 30, at: '2026-12-05T10:00:00.500Z', hasLog: false, badge: null }, total: 9 },
+      own: { row: { rank: 2, userId: ID, handle: 'someone', avatarUrl: null, country: 'se', runId: RUN, score: 101, accuracy: 0.5, cm360: 30, at: '2026-12-05T10:00:00.500Z', hasLog: false, badge: null, nameColour: null }, total: 9 },
       streak: { best: 4, lastDay: 34, lastRun: 2 },
     });
     // A missing streak, a streak that does not read, a row that does not read: null (the read failed, not "not on the board").

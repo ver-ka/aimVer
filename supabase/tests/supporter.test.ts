@@ -249,6 +249,134 @@ describe('migration 000024: supporter ledger', () => {
     await db.as(user(uid), (q) => q(`update public.profiles set badge = 'supporter' where id = $1`, [uid]));
   });
 
+  describe('supporter status and the name colour on the public reads', () => {
+    const page = async (handle: string) =>
+      (await db.as(ANON, (q) => q<{ v: Record<string, unknown> | null }>(`select public.profile_page($1) as v`, [handle])))[0].v;
+    const pageOf = async (handle: string) => {
+      const v = await page(handle);
+      return v && { supporter: v.supporter, supporter_tier: v.supporter_tier, name_colour: v.name_colour };
+    };
+    const stored = async (uid: string) =>
+      (await db.sql<{ c: string | null }>(`select name_colour as c from public.profiles where id = $1`, [uid]))[0].c;
+    const pick = (uid: string, colour: string | null) =>
+      db.as(user(uid), (q) => q(`update public.profiles set name_colour = $2 where id = $1`, [uid, colour]));
+    const lapse = (uid: string) => db.sql(`update public.profiles set supporter_until = now() - interval '1 second' where id = $1`, [uid]);
+    const runOn = (uid: string, score: number) =>
+      db.sql(
+        `insert into public.runs (user_id, id, at, drill, duration_ms, played_ms, score, accuracy, cm360, data, verified)
+         values ($1, gen_random_uuid(), '2026-12-10 10:00:00+00', 'gridshot', 30000, 30000, $2, 0.9, 30, '{}', true)`,
+        [uid, score],
+      );
+    const boardColours = async (uids: string[]) => {
+      const rows = await db.as(ANON, (q) => q<{ user_id: string; name_colour: string | null }>(`select user_id, name_colour from public.board_page('gridshot', 30000, null, 100, 0)`));
+      const ranks = [];
+      for (const uid of uids) {
+        const [r] = await db.as(ANON, (q) => q<{ name_colour: string | null }>(`select name_colour from public.board_rank('gridshot', 30000, null, $1)`, [uid]));
+        ranks.push([uid, r.name_colour]);
+      }
+      return { page: uids.map((uid) => [uid, rows.find((r) => r.user_id === uid)!.name_colour]), rank: ranks };
+    };
+
+    it('an active supporter reads as one with their tier and colour; lapsed, neither shows and the choice is kept', async () => {
+      const uid = await player('shiny');
+      await add(uid, '3m', 90, 3);
+      await pick(uid, 'teal');
+      expect(await pageOf('shiny')).toEqual({ supporter: true, supporter_tier: 1, name_colour: 'teal' });
+
+      await lapse(uid);
+      // The badge's tier stays after the time is gone; the colour does not show, and is still stored.
+      expect(await pageOf('shiny')).toEqual({ supporter: false, supporter_tier: 1, name_colour: null });
+      expect(await stored(uid)).toBe('teal');
+
+      // A new grant brings it back as it was.
+      await add(uid, '1m', 30, 1);
+      expect(await pageOf('shiny')).toEqual({ supporter: true, supporter_tier: 1, name_colour: 'teal' });
+    });
+
+    it('supporter_tier is 0, 1, 2, 3 from the months ever: 1, 6 and 24 and up', async () => {
+      const uid = await player('tiered');
+      for (const [months, tier] of [[0, 0], [1, 1], [5, 1], [6, 2], [23, 2], [24, 3], [120, 3]]) {
+        await db.sql(`update public.profiles set supporter_months = $2 where id = $1`, [uid, months]);
+        expect((await pageOf('tiered'))?.supporter_tier, `${months} months`).toBe(tier);
+      }
+      expect((await pageOf('tiered'))?.supporter).toBe(false);
+    });
+
+    it('a non-supporter writing name_colour directly has it stored and never shown', async () => {
+      const plain = await player('plain');
+      const fan = await player('fan');
+      await runOn(plain, 200);
+      await runOn(fan, 100);
+      await add(fan, '1m', 30, 1);
+      await pick(plain, 'rose');
+      await pick(fan, 'gold');
+      expect(await stored(plain)).toBe('rose');
+      expect(await pageOf('plain')).toEqual({ supporter: false, supporter_tier: 0, name_colour: null });
+      expect(await boardColours([plain, fan])).toEqual({ page: [[plain, null], [fan, 'gold']], rank: [[plain, null], [fan, 'gold']] });
+
+      // Lapsed: off on the boards too.
+      await lapse(fan);
+      expect(await boardColours([plain, fan])).toEqual({ page: [[plain, null], [fan, null]], rank: [[plain, null], [fan, null]] });
+
+      // A 0 month comp is supporter time: the colour shows, with tier 0.
+      await add(plain, 'comp', 7, 0);
+      expect(await pageOf('plain')).toEqual({ supporter: true, supporter_tier: 0, name_colour: 'rose' });
+      expect((await boardColours([plain])).page).toEqual([[plain, 'rose']]);
+    });
+
+    it('name_colour takes the 12 ids and null, nothing else; a player sets only their own', async () => {
+      const uid = await player('picker');
+      const other = await player('other');
+      for (const c of ['rose', 'coral', 'peach', 'amber', 'gold', 'lime', 'mint', 'teal', 'sky', 'ice', 'violet', 'lilac', null]) {
+        await pick(uid, c);
+        expect(await stored(uid)).toBe(c);
+      }
+      for (const bad of ['red', 'Rose', '', ' rose']) await expect(pick(uid, bad)).rejects.toThrow(/check/);
+      await db.as(user(other), (q) => q(`update public.profiles set name_colour = 'mint' where id = $1`, [uid]));
+      expect(await stored(uid)).toBeNull();
+      await expect(db.as(ANON, (q) => q(`update public.profiles set name_colour = 'mint' where id = $1`, [uid]))).rejects.toThrow(DENIED);
+    });
+
+    it('a banned supporter is still hidden', async () => {
+      const uid = await player('hidden1');
+      await add(uid, '1m', 30, 1);
+      await pick(uid, 'sky');
+      await db.sql(`update public.profiles set banned = true where id = $1`, [uid]);
+      expect(await page('hidden1')).toBeNull();
+    });
+
+    it('board_page and board_rank keep the 13 columns in order, then name_colour', async () => {
+      const uid = await player('cols');
+      await runOn(uid, 100);
+      const cols = ['rank', 'total', 'user_id', 'handle', 'avatar_url', 'country', 'run_id', 'score', 'accuracy', 'cm360', 'at', 'has_log', 'badge', 'name_colour'];
+      const [p] = await db.as(ANON, (q) => q(`select * from public.board_page('gridshot', 30000, null, 100, 0)`));
+      const [r] = await db.as(ANON, (q) => q(`select * from public.board_rank('gridshot', 30000, null, $1)`, [uid]));
+      expect(Object.keys(p)).toEqual(cols);
+      expect(Object.keys(r)).toEqual(cols);
+    });
+
+    it('profile_page, board_page and board_rank keep their definer, search_path and grants', async () => {
+      expect(
+        await db.sql(
+          `select p.oid::regprocedure::text as fn, p.prosecdef as definer, p.proconfig as config,
+                  has_function_privilege('anon', p.oid, 'execute') as anon,
+                  has_function_privilege('authenticated', p.oid, 'execute') as auth,
+                  has_function_privilege('service_role', p.oid, 'execute') as service,
+                  has_function_privilege('public', p.oid, 'execute') as everyone
+           from pg_proc p where p.oid in ('public.profile_page(text)'::regprocedure,
+             'public.board_page(text,integer,timestamptz,integer,integer)'::regprocedure,
+             'public.board_rank(text,integer,timestamptz,uuid)'::regprocedure) order by 1`,
+        ),
+      ).toEqual(
+        [
+          'board_page(text,integer,timestamp with time zone,integer,integer)',
+          'board_rank(text,integer,timestamp with time zone,uuid)',
+          'profile_page(text)',
+        ].map((fn) => ({ fn, definer: true, config: ['search_path=""'], anon: true, auth: true, service: true, everyone: false })),
+      );
+    });
+  });
+
   it('sets a lock timeout, leaves the transaction to its runner and runs no storage statement', () => {
     const statements = MIGRATION.split('\n').filter((l) => l.trim() !== '' && !l.startsWith('--'));
     expect(statements[0]).toBe(`set lock_timeout = '5s';`);

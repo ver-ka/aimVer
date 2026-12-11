@@ -294,11 +294,19 @@ if (env === null) {
     return new SupabaseBackend(db, api);
   }
 
+  /** The cached supporter columns set as the owner's grants leave them (no ledger rows, so nothing outlives the wipe). */
+  async function supporter(n: 1 | 2, days: number, months: number): Promise<void> {
+    const until = new Date(Date.now() + days * 86_400_000).toISOString();
+    const { error } = await admin.from('profiles').update({ supporter_until: until, supporter_months: months }).eq('id', players[n].id);
+    if (error) throw fail('supporter', error);
+  }
+
   const rig = async (): Promise<ContractRig> => ({
     backend: await freshPlayers(),
     signInAs,
     signOut,
     elapse: pause,
+    supporter,
   });
 
   /** A player with a fresh handle, signed in on `b`. */

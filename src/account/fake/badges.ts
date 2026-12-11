@@ -17,6 +17,8 @@ import { counted, ranked, shown, type FakeBadge, type FakeState } from './state'
 
 const RARITY: ReadonlyMap<string, number> = new Map(BADGES.map((b, i) => [b.id, i]));
 const runKey = (userId: string, runId: string) => `${userId}/${runId}`;
+const iso = (ms: number) => new Date(ms).toISOString();
+const DAY_MS = 86_400_000;
 
 function hiddenRuns(s: FakeState): Set<string> {
   return new Set(s.runs.filter((r) => r.hidden).map((r) => runKey(r.userId, r.summary.id)));
@@ -52,6 +54,23 @@ export function banPlayer(s: FakeState, userId: string, banned = true): FakeStat
   return revoked({ ...s, profiles: s.profiles.map((p) => (p.id === userId ? { ...p, banned } : p)) });
 }
 
+/**
+ * supporter_add as the owner's script calls it, for seeding (e2e/account.ts): `days` more supporter time,
+ * from the end of the time the player has or from the fake's clock when it has lapsed, and `months` more
+ * months; the supporter badge at once the months reach 1, unless the player is banned (who gets the time).
+ * Nothing for a user without a profile.
+ */
+export function grantFakeSupporter(s: FakeState, userId: string, days: number, months: number): FakeState {
+  const p = s.profiles.find((x) => x.id === userId);
+  if (p === undefined) return s;
+  const now = Date.now() + s.skewMs;
+  const from = Math.max(p.supporterUntil == null ? now : Date.parse(p.supporterUntil), now);
+  const next = { ...p, supporterUntil: iso(from + days * DAY_MS), supporterMonths: (p.supporterMonths ?? 0) + months };
+  const badges = pruned(s);
+  if (next.supporterMonths >= 1 && !p.banned) grant(badges, userId, { badge: 'supporter', runs: [] }, iso(now));
+  return { ...s, profiles: s.profiles.map((x) => (x.id === userId ? next : x)), badges };
+}
+
 /** badge_grant: the badge, new at `at` unless held, and the award's runs added to it once each. `badges` is changed in place. */
 function grant(badges: FakeBadge[], userId: string, a: Award, at: string): void {
   const i = badges.findIndex((b) => b.userId === userId && b.badge === a.badge);
@@ -63,7 +82,6 @@ function grant(badges: FakeBadge[], userId: string, a: Award, at: string): void 
   if (fresh.length > 0) badges[i] = { ...badges[i], runs: [...badges[i].runs, ...fresh.map((r) => ({ runId: r.runId, board: { ...r.board } }))] };
 }
 
-const iso = (ms: number) => new Date(ms).toISOString();
 
 /**
  * award_badges: every badge the player's account and runs earn (badgesDue), and when `place` is a

@@ -61,6 +61,9 @@ function own(over: Partial<OwnProfile> = {}): OwnProfile {
     badgeChoice: null,
     avatarCustom: false,
     avatarHidden: false,
+    supporterUntil: null,
+    supporterMonths: 0,
+    nameColourChoice: null,
     ...over,
   };
 }

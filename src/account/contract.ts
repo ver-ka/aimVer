@@ -11,6 +11,7 @@ import { PAGE_SIZE, isBoard, type Board } from './boards';
 import { gunzipCapped, gzip } from './gzip';
 import { FIRST_SEASON, PERIODS, periodStart, utcDay } from './periods';
 import { BADGES, BETA_BEFORE, isBadgeId } from './badges';
+import { NAME_COLOURS } from './nameColours';
 import { HOLD_OVER_TOP } from './plausibility';
 import { humanRun, humanRunUnder, jpegOf, runCfg, summaryFor, underTop, webpOf } from './testing';
 import { MAX_LOG_BYTES, decodeLog, encodeLog } from './wire';
@@ -30,6 +31,11 @@ export interface ContractRig {
   signOut(): Promise<void>;
   /** Moves the backend's clock on: the fake skips ahead, a real backend waits. */
   elapse(ms: number): Promise<void>;
+  /**
+   * Sets player `n`'s supporter time as the owner's grants would leave their profile: ending `days`
+   * days from now (0 or less: already lapsed), with `months` months ever. The player has a profile.
+   */
+  supporter(n: 1 | 2, days: number, months: number): Promise<void>;
 }
 
 /** A handle no earlier run of the suite used. */
@@ -234,6 +240,64 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>, s
         data(await b.updateProfile({ badgeChoice: pick }));
         expect(data(await b.boardRank(GRID15, null, me))!.row.badge).toBe(pick);
       }
+    }, 60_000);
+
+    check('stores a name colour pick: any of the 12 or null, nothing else; a fresh player is no supporter', async () => {
+      const r = await rig();
+      const b = r.backend;
+      const h = freshHandle();
+      await r.signInAs(1);
+      const fresh = data(await b.claimHandle(h));
+      expect([fresh.nameColourChoice, fresh.supporterUntil, fresh.supporterMonths]).toEqual([null, null, 0]);
+      for (const colour of [...NAME_COLOURS.map((c) => c.id), null]) {
+        expect(data(await b.updateProfile({ nameColour: colour })).nameColourChoice).toBe(colour);
+        expect(data(await b.ownProfile())?.nameColourChoice).toBe(colour);
+      }
+      data(await b.updateProfile({ nameColour: 'teal' }));
+      expect(await b.updateProfile({ nameColour: 'red' as never })).toEqual({ ok: false, error: 'invalid' });
+      expect(await b.updateProfile({ nameColour: 7 as never })).toEqual({ ok: false, error: 'invalid' });
+      expect(data(await b.ownProfile())?.nameColourChoice).toBe('teal');
+      // Stored, never shown: the player is no supporter.
+      const page = data(await b.profile(h))!;
+      expect([page.profile.supporter, page.profile.supporterTier, page.profile.nameColour]).toEqual([false, 0, null]);
+    });
+
+    check('the name colour shows on the profile and the board only while its player is a supporter', async (ctx) => {
+      const r = await rig();
+      const b = r.backend;
+      const h = freshHandle();
+      await r.signInAs(1);
+      const me = data(await b.claimHandle(h)).id;
+      const [ticket] = data(await b.tickets(GRID15, 1));
+      const top = data(await b.board(GRID15, null, 1)).rows[0]?.score ?? null;
+      const run = humanRunUnder(runCfg(GRID15.drill, GRID15.durationMs, ticket.seed), top, 12);
+      if (run === null) return ctx.skip(`every honest run scores past ${HOLD_OVER_TOP} × the board's top of ${top}`);
+      await r.elapse(GRID15.durationMs);
+      expect(data(await b.submit(summaryFor(run), ticket, await gzip(encodeLog(run.log)!)))).toMatchObject({ status: 'verified' });
+      data(await b.updateProfile({ nameColour: 'violet' }));
+      await r.signOut();
+      const shown = async () => {
+        const p = data(await b.profile(h))!.profile;
+        const row = data(await b.boardRank(GRID15, null, me))!.row;
+        const listed = data(await b.board(GRID15, null, 1)).rows.find((x) => x.userId === me);
+        return { supporter: p.supporter, tier: p.supporterTier, profile: p.nameColour, rank: row.nameColour, board: listed?.nameColour ?? null };
+      };
+      expect(await shown()).toEqual({ supporter: false, tier: 0, profile: null, rank: null, board: null });
+
+      await r.supporter(1, 30, 7);
+      const on = await shown();
+      expect(on).toMatchObject({ supporter: true, tier: 2, profile: 'violet', rank: 'violet' });
+      // On the first page only when the run ranks there.
+      if (data(await b.boardRank(GRID15, null, me))!.row.rank <= PAGE_SIZE) expect(on.board).toBe('violet');
+      await r.signInAs(1);
+      const own = data(await b.ownProfile())!;
+      expect([own.nameColourChoice, own.supporterMonths]).toEqual(['violet', 7]);
+      expect(Date.parse(own.supporterUntil!)).toBeGreaterThan(Date.now());
+
+      // Lapsed: nothing shows, the badge's tier stays and the pick is kept.
+      await r.supporter(1, 0, 7);
+      expect(await shown()).toEqual({ supporter: false, tier: 2, profile: null, rank: null, board: null });
+      expect(data(await b.ownProfile())?.nameColourChoice).toBe('violet');
     }, 60_000);
 
     check('a custom avatar: upload shows as the profile\'s own, a second within 30 s is too fast, removal clears it', async () => {

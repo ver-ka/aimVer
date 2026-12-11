@@ -3,10 +3,12 @@
 
 import type { Doc, Provider, RunRow, SubmitResult } from '../backend';
 import type { BadgeId } from '../badges';
+import type { NameColourId } from '../nameColours';
 import { BOARDS, isBoard, rankRuns, type Board, type RankableRun, type RankedRun } from '../boards';
 import { AVATAR_TYPES, avatarOfPath, isStorageAvatar } from '../avatarUpload';
 import { finishedSeasons, seasonWindow } from '../periods';
 import type { OwnProfile } from '../profile';
+import { isActive } from '../supporter';
 import type { DailyRow } from '../../server/store';
 import type { TwistId } from '../../daily/twists';
 import type { RoomStatus } from '../../rooms/score';
@@ -33,10 +35,16 @@ export const FAKE_STORAGE_ORIGIN = 'https://fakefakefakefakefake.supabase.co';
  * (avatar_hidden, avatar_busy_until, avatar_day, avatar_day_count), absent false and free; a custom
  * avatar is `avatarUrl` pointing at its file in FakeState.avatars.
  */
-export type StoredProfile = Omit<OwnProfile, 'avatarCustom' | 'avatarHidden' | 'badgeChoice'> & {
+export type StoredProfile = Omit<OwnProfile, 'avatarCustom' | 'avatarHidden' | 'badgeChoice' | 'supporterUntil' | 'supporterMonths' | 'nameColourChoice'> & {
   banned: boolean;
   /** The badge pick (profiles.badge), stored whether earned or not; absent is null (none). */
   badgeChoice?: BadgeId | null;
+  /** When the supporter time ends (profiles.supporter_until, ISO); absent is null (none). */
+  supporterUntil?: string | null;
+  /** The months ever supported (profiles.supporter_months); absent is 0. */
+  supporterMonths?: number;
+  /** The name colour pick (profiles.name_colour), stored whether supporter or not; absent is null (none). */
+  nameColour?: NameColourId | null;
   avatarHidden?: boolean;
   avatarBusyUntil?: number;
   avatarDay?: string;
@@ -60,6 +68,11 @@ export function avatarShown(s: FakeState, url: string | null): string | null {
 /** avatarShown for a public read: a storage avatar only, as avatar_shown and publicAvatarOf; a provider's picture is none. */
 export function publicAvatarShown(s: FakeState, url: string | null): string | null {
   return url !== null && isStorageAvatar(url, FAKE_STORAGE_ORIGIN) ? avatarShown(s, url) : null;
+}
+
+/** supporter_active: the player's supporter time runs past `now` (the fake's clock, ms). */
+export function supporterActive(p: StoredProfile, now: number): boolean {
+  return isActive(p.supporterUntil ?? null, new Date(now));
 }
 
 /** A row of room_members (20261204000022_rooms.sql); times are the fake's clock, ms. Current: not kicked and `leftAt` null. */

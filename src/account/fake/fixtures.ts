@@ -47,6 +47,15 @@ const DAILY_EVERY = 14;
 const DAILY_PLAYERS = 12;
 /** The days before today the fixtures have dailies on. */
 const DAILY_DAYS = 10;
+/**
+ * The supporters, by index among the generated players: one whose time runs for years past `now`
+ * (7 months, tier 2, name colour teal), one whose time lapsed a month before `now` (1 month, rose kept),
+ * and one who never supported but stored a name colour (gold) through the column. Years and a month,
+ * so the database's comparison, which reads at its own clock, agrees with the fake at `now`.
+ */
+const SUPPORTER_ACTIVE = 30;
+const SUPPORTER_LAPSED = 31;
+const NAME_COLOUR_ONLY = 32;
 
 /** When a run was played, as drawn: placed against `now` only at the end. */
 type When = { kind: 'today' | 'week' | 'old' | 'now'; v: number };
@@ -264,7 +273,8 @@ function dailyRuns(players: readonly Player[], now: number): { runs: FakeRun[]; 
  * their best there and at its time (over 100 runs and an hour played). Every other player's all-time best on each board has a
  * stored log (an empty gzip: no run decodes from it), demo's among them. No player has changed their
  * handle (`handleChangedAt` null). Badges as the launch backfill awards them at `now` (awardAll: all
- * backfilled; no picks). About 1600 runs, under 1 MB as JSON. Players, scores and logs do
+ * backfilled; no picks; no supporter badge: only a grant gives it, see e2e/account.ts withSupporter). Three players
+ * hold supporter facts (SUPPORTER_ACTIVE and the two after it). About 1600 runs, under 1 MB as JSON. Players, scores and logs do
  * not depend on `now`; only the dates do (on a Monday, this week is today).
  */
 export function fixtureState(now: number): FakeState {
@@ -384,6 +394,10 @@ export function fixtureState(now: number): FakeState {
     showSetup: false,
     showFinder: false,
   });
+
+  Object.assign(profiles[players.indexOf(crowd[SUPPORTER_ACTIVE])], { supporterUntil: new Date(now + 3650 * DAY_MS).toISOString(), supporterMonths: 7, nameColour: 'teal' });
+  Object.assign(profiles[players.indexOf(crowd[SUPPORTER_LAPSED])], { supporterUntil: new Date(now - 30 * DAY_MS).toISOString(), supporterMonths: 1, nameColour: 'rose' });
+  Object.assign(profiles[players.indexOf(crowd[NAME_COLOUR_ONLY])], { nameColour: 'gold' });
 
   // The dailies come last, so the first held and hidden runs are still the board's special rows.
   const dailies = dailyRuns(players, now);
