@@ -225,6 +225,53 @@
 }
 
 /*
+ * The supporter themes (mode.ts SUPPORTER_THEMES): marked on <html> only on a supporter's page, but a
+ * picker's strip shows them to anyone. Each holds the rule ice's comment sets out; their grounds also keep
+ * every name colour (account/nameColours.ts) at 4.5:1. Later than frost, as the other light themes.
+ */
+/* Nebula: a deep indigo night sky, with periwinkle accents. */
+[data-theme='nebula'] {
+  color-scheme: dark;
+  --bg: #171a36;
+  --bg2: #121430;
+  --bg3: #1f2342;
+  --line: #343a6b;
+  --edge: #6f78b8;
+  --fg: #c4c9ef;
+  --dim: #9ca3d6;
+  --hi: #f2f0ff;
+  --silver: #d6d9e6;
+  --red: #ff8fa3;
+  --green: #8ee0b0;
+  --yellow: #f3d27c;
+  --blue: #9eb1ff;
+  --purple: #d7a2ff;
+  --cyan: #74dbe8;
+  --orange: #f6a774;
+}
+
+/* Sand: warm desert beige, with a deep sky-blue accent. */
+[data-theme='sand'] {
+  color-scheme: light;
+  --bg: #f5e9d0;
+  --bg2: #efdfbf;
+  --bg3: #fbf4e6;
+  --line: #e2cba0;
+  --edge: #8c7650;
+  --fg: #4d3e2b;
+  --dim: #69563d;
+  --hi: #22180b;
+  --silver: #56606e;
+  --red: #a33826;
+  --green: #3a6823;
+  --yellow: #725405;
+  --blue: #1f5884;
+  --purple: #80409a;
+  --cyan: #17636d;
+  --orange: #934910;
+}
+
+/*
  * Ink over the arena. The play stage wears the page's palette like any page, but what is drawn over the
  * arena (the HUD, the start cue, the start overlay, the finder's pause screens, the keys line, the raw
  * input notice, the fps counter, the debug overlay) sits on the map's colours, not the page's, so its

@@ -4,6 +4,11 @@
 // the layout's inline script reads them and marks <html data-mode="light"> and, for a theme other than
 // the default, <html data-theme="<name>">, so a light page never flashes dark and a themed page never
 // flashes ice. globals.css holds the palettes.
+//
+// The supporter themes (perk 5), nebula and sand, show only on a supporter's page: before the account
+// has answered, by the supporter hint useSupporter keeps (the pre-paint script and `applyMode` read it);
+// a pick is never rewritten, so a lapsed supporter's comes back with a new grant. Anyone else sees that
+// side's default. Only a gate on this browser's own screen: getting round it harms no one.
 
 export type Mode = 'system' | 'dark' | 'light';
 export const MODES: readonly Mode[] = ['system', 'dark', 'light'];
@@ -11,13 +16,27 @@ export const MODES: readonly Mode[] = ['system', 'dark', 'light'];
 /** localStorage key; 'dark' or 'light', absent for the system's choice. */
 export const MODE_KEY = 'aimver.mode';
 
-/** The dark themes, the default first. */
-export const DARK_THEMES = ['ice', 'ember', 'moss', 'dusk', 'graphite', 'pink noir'] as const;
-/** The light themes, the default first. */
-export const LIGHT_THEMES = ['frost', 'paper', 'mint', 'pink berry'] as const;
+/** The dark themes, the default first, the supporter theme last. */
+export const DARK_THEMES = ['ice', 'ember', 'moss', 'dusk', 'graphite', 'pink noir', 'nebula'] as const;
+/** The light themes, the default first, the supporter theme last. */
+export const LIGHT_THEMES = ['frost', 'paper', 'mint', 'pink berry', 'sand'] as const;
 export type DarkTheme = (typeof DARK_THEMES)[number];
 export type LightTheme = (typeof LIGHT_THEMES)[number];
 export type Theme = DarkTheme | LightTheme;
+
+/** The themes shown only to a supporter: one dark, one light. */
+export const SUPPORTER_THEMES = ['nebula', 'sand'] as const;
+export type SupporterTheme = (typeof SUPPORTER_THEMES)[number];
+
+export function isSupporterTheme(t: unknown): t is SupporterTheme {
+  return (SUPPORTER_THEMES as readonly unknown[]).includes(t);
+}
+
+/**
+ * localStorage key of the supporter hint (written by useSupporter.ts): '1' while the last settled read
+ * found a supporter, '0' once one found not. Here so the pre-paint script can read it.
+ */
+export const SUPPORTER_HINT_KEY = 'aimver.supporter.v1';
 
 /** localStorage keys of the picks; absent for the default. */
 export const DARK_THEME_KEY = 'aimver.theme.dark';
@@ -46,9 +65,14 @@ export function isLight(mode: Mode, systemLight: boolean): boolean {
   return mode === 'light' || (mode === 'system' && systemLight);
 }
 
-/** The theme on screen: the light pick while the page is light, the dark pick while it is dark. */
-export function shownTheme(light: boolean, dark: DarkTheme, lightPick: LightTheme): Theme {
-  return light ? lightPick : dark;
+/**
+ * The theme on screen: the light pick while the page is light, the dark pick while it is dark; a
+ * supporter theme only for a supporter, else that side's default (the pick itself is kept).
+ */
+export function shownTheme(light: boolean, dark: DarkTheme, lightPick: LightTheme, supporter: boolean): Theme {
+  const pick = light ? lightPick : dark;
+  if (!supporter && isSupporterTheme(pick)) return light ? 'frost' : 'ice';
+  return pick;
 }
 
 /** The theme's mark on <html>: none for the defaults, whose palettes the page has without one. */
@@ -70,9 +94,10 @@ const marked = (themes: readonly Theme[]) => JSON.stringify(themes.filter((t) =>
 
 /**
  * The layout's inline script: marks <html data-mode="light"> and <html data-theme> before the first
- * paint. It accepts only the listed names, and marks nothing where storage throws. Never throws.
+ * paint. It accepts only the listed names, a supporter theme only under the supporter hint '1', and marks
+ * nothing where storage throws. Never throws.
  */
-export const MODE_SCRIPT = `(function(){try{var s=localStorage,m=s.getItem(${JSON.stringify(MODE_KEY)}),l=m==="light"||(m!=="dark"&&matchMedia("(prefers-color-scheme: light)").matches),t=l?s.getItem(${JSON.stringify(LIGHT_THEME_KEY)}):s.getItem(${JSON.stringify(DARK_THEME_KEY)}),d=document.documentElement;if(l)d.setAttribute("data-mode","light");if((l?${marked(LIGHT_THEMES)}:${marked(DARK_THEMES)}).indexOf(t)>=0)d.setAttribute("data-theme",t)}catch(e){}})()`;
+export const MODE_SCRIPT = `(function(){try{var s=localStorage,m=s.getItem(${JSON.stringify(MODE_KEY)}),l=m==="light"||(m!=="dark"&&matchMedia("(prefers-color-scheme: light)").matches),t=l?s.getItem(${JSON.stringify(LIGHT_THEME_KEY)}):s.getItem(${JSON.stringify(DARK_THEME_KEY)}),d=document.documentElement;if(l)d.setAttribute("data-mode","light");if((l?${marked(LIGHT_THEMES)}:${marked(DARK_THEMES)}).indexOf(t)>=0&&(${JSON.stringify(SUPPORTER_THEMES)}.indexOf(t)<0||s.getItem(${JSON.stringify(SUPPORTER_HINT_KEY)})==="1"))d.setAttribute("data-theme",t)}catch(e){}})()`;
 
 const systemLight = (): boolean => typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: light)').matches;
 
@@ -118,16 +143,28 @@ export function readLightTheme(): LightTheme {
   return parseLightTheme(stored(LIGHT_THEME_KEY));
 }
 
-/** Marks <html> for a mode: data-mode="light" on the light palette, none on the dark; data-theme for a pick other than that side's default. */
+/** Whether the supporter hint says supporter ('1'); false where storage is unavailable. */
+export function readSupporterHint(): boolean {
+  return stored(SUPPORTER_HINT_KEY) === '1';
+}
+
+/** Marks <html> for a mode: data-mode="light" on the light palette, none on the dark; data-theme for a pick other than that side's default (a supporter theme under the hint only). */
 export function applyMode(mode: Mode): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
   const light = isLight(mode, systemLight());
   root.toggleAttribute('data-mode', false);
   if (light) root.setAttribute('data-mode', 'light');
-  const theme = themeAttr(shownTheme(light, readDarkTheme(), readLightTheme()));
+  const theme = themeAttr(shownTheme(light, readDarkTheme(), readLightTheme(), readSupporterHint()));
   if (theme === null) root.removeAttribute('data-theme');
   else root.setAttribute('data-theme', theme);
+}
+
+/** Re-applies the stored mode and picks, and notifies: the supporter status has settled (DisplayMarks.tsx), so a supporter theme shows or gives way. Never throws. */
+export function refreshMode(): void {
+  if (typeof window === 'undefined') return;
+  applyMode(readMode());
+  emit();
 }
 
 /** Stores a mode and applies it; never throws. */
@@ -175,9 +212,9 @@ export function nextMode(mode: Mode, systemLight: boolean): 'dark' | 'light' {
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
-const KEYS: readonly (string | null)[] = [null, MODE_KEY, DARK_THEME_KEY, LIGHT_THEME_KEY];
+const KEYS: readonly (string | null)[] = [null, MODE_KEY, DARK_THEME_KEY, LIGHT_THEME_KEY, SUPPORTER_HINT_KEY];
 
-/** Another tab changed the mode or a pick (a null key: storage cleared): show it here too. */
+/** Another tab changed the mode, a pick or the supporter hint (a null key: storage cleared): show it here too. */
 function onStorage(e: StorageEvent): void {
   if (!KEYS.includes(e.key)) return;
   if (e.key === null) held.clear();

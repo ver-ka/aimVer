@@ -1,7 +1,7 @@
 'use client';
 
 import { useSyncExternalStore } from 'react';
-import { readDarkTheme, readLightTheme, readMode, subscribeMode, type DarkTheme, type LightTheme, type Mode } from './mode';
+import { readDarkTheme, readLightTheme, readMode, readSupporterHint, subscribeMode, type DarkTheme, type LightTheme, type Mode } from './mode';
 
 /** The stored mode, live: follows changes made by `setMode` anywhere on the page and by other tabs. */
 export function useMode(): Mode {
@@ -21,4 +21,12 @@ export function useDarkTheme(): DarkTheme {
 /** The light pick, live, as `useMode`; frost on the server. */
 export function useLightTheme(): LightTheme {
   return useSyncExternalStore(subscribeMode, readLightTheme, () => 'frost');
+}
+
+/**
+ * The supporter hint as the page's theme goes by it (mode.ts), live: re-read whenever the theme is
+ * re-applied, as when the account answers (DisplayMarks.tsx); false on the server.
+ */
+export function useSupporterHint(): boolean {
+  return useSyncExternalStore(subscribeMode, readSupporterHint, () => false);
 }

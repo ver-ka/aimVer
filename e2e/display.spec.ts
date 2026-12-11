@@ -2,9 +2,12 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { MODE_MARKS, resolveDisplay, THEMES } from '../src/render/display';
 import { anglesTo, DEFAULT_PARAMS, Run } from '../src/sim';
 import { DEFAULT_DISPLAY, DEFAULT_PERFORMANCE, DEFAULT_SETTINGS, PERFORMANCE_KEY, SETTINGS_KEY, type DisplaySettings, type Performance } from '../src/store';
-import { DARK_THEME_KEY, DARK_THEMES, LIGHT_THEMES, themeLabel } from '../src/app/mode';
+import { DARK_THEME_KEY, DARK_THEMES, LIGHT_THEMES, isSupporterTheme, themeLabel, type Theme } from '../src/app/mode';
 import { K } from './scripts';
 import { CLICK_TO_START, STRICT, declaredToken, firstShotWhenWaiting, noSentences, paletteColour, pastLockGuard, withTheme } from './helpers';
+
+/** A theme option's text: its name, and the supporter themes' tag. */
+const optionText = (t: Theme) => (isSupporterTheme(t) ? `${themeLabel(t)} supporter` : themeLabel(t));
 
 /** Long enough that scripted input never races the end of the run. */
 const MS = 8000;
@@ -235,7 +238,7 @@ test('each option names its theme with six swatches, in the selected-state vocab
     const options = group.locator('.theme-opt');
     await expect(options).toHaveCount(themes.length);
     expect(await options.evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')))).toEqual(themes.map((t) => `display-${id}-${t}`));
-    await expect(options).toHaveText(themes.map(themeLabel));
+    await expect(options).toHaveText(themes.map(optionText));
     await expect(group.getByRole('radio')).toHaveCount(themes.length);
     for (const t of themes) {
       // six swatches, each a token in the option's own theme, whatever the page's

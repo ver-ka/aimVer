@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react';
 import { isActive } from '../../account/supporter';
+import { SUPPORTER_HINT_KEY } from '../mode';
 import { useAccount, type Account } from './useAccount';
 
 // Whether the signed-in player is a supporter now, for the perks only this browser shows (supporter
@@ -14,8 +15,8 @@ import { useAccount, type Account } from './useAccount';
 // supporter's page never flips to the defaults on each load before the read answers. Only a hint:
 // a page reads it before the account has answered (the themes, Task 7), and this read decides.
 
-/** localStorage key of the hint: '1' or '0'. */
-export const SUPPORTER_HINT_KEY = 'aimver.supporter.v1';
+/** localStorage key of the hint: '1' or '0' (defined in mode.ts, whose pre-paint script reads it). */
+export { SUPPORTER_HINT_KEY };
 
 /** For this account at `now`: true or false once settled, null while it is not known (loading, or the profile out of reach). */
 export function supporterOf(a: Account, now: Date): boolean | null {

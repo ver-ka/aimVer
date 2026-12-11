@@ -45,6 +45,7 @@ footer.foot a:hover, footer.foot a:focus-visible, footer.foot a.on { color: var(
 .theme-side { padding: 0 2px 2px; color: var(--dim); }
 .theme-pop .theme-opt { font: inherit; line-height: 1; width: 100%; padding: 7px 10px; text-align: left; }
 .theme-pop .theme-opt .opt-check { margin-left: auto; }
+.theme-pop .theme-perk { padding: 0 2px; color: var(--blue); }
 /* a narrow screen: the button on its own line above the links, its panel centred over it */
 @media (max-width: 520px) {
   footer.foot { grid-template-columns: minmax(0, 1fr); justify-items: center; }
@@ -81,6 +82,9 @@ body > main.page { flex: 1 0 auto; width: 100%; }
 .theme-in { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
 .theme-opt:has(.theme-in:focus-visible) { outline: 1px solid var(--blue); outline-offset: 2px; }
 .theme-strip { display: inline-flex; gap: 2px; flex: none; }
+/* A supporter theme's tag after its name; under the options, the perk link and a lapsed pick's note (as the sound tab's). */
+.theme-tag { font-size: 12px; color: var(--dim); }
+.theme-pick { display: grid; gap: 8px; min-width: 0; }
 .theme-strip > i { display: block; width: 12px; height: 12px; border: 1px solid var(--edge); border-radius: 2px; }
 .tabs button { font: inherit; border: 0; background: transparent; color: var(--dim); padding: 5px 14px; border-radius: 5px; cursor: pointer; }
 .tabs button.on { color: var(--blue); background: var(--bg3); }
@@ -202,8 +206,8 @@ html[data-session] .wk-slot:empty { height: 83px; margin: 0 0 16px; background: 
 /* The sound tab's hit sound row (Sound.tsx): a supporter pack's choice is tagged; under the row, the link to /supporter. */
 .snd-pick { display: grid; justify-items: start; gap: 8px; min-width: 0; }
 .seg .snd-tag { font-size: 12px; color: var(--dim); }
-.snd-aux { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; font-size: 13px; }
-.snd-aux a { color: var(--blue); }
+.snd-aux, .theme-aux { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; font-size: 13px; }
+.snd-aux a, .theme-aux a { color: var(--blue); }
 .field input[type='checkbox'] { accent-color: var(--blue); justify-self: start; }
 .st-check { justify-self: start; text-decoration: none; }
 .preview { width: 120px; height: 120px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; position: relative; }

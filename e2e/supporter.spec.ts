@@ -5,9 +5,10 @@ import { PROVIDER_USERS, emptyState, type FakeState } from '../src/account/fake/
 import { NAME_COLOURS } from '../src/account/nameColours';
 import { renderArcade } from '../src/audio/synth';
 import { SETTINGS_KEY } from '../src/store';
+import { DARK_THEME_KEY, LIGHT_THEME_KEY, MODE_KEY, SUPPORTER_HINT_KEY, themeLabel, type Theme } from '../src/app/mode';
 import { asPlayer, fakeState, signedIn, useFake, withLoggedRun } from './account';
 import { BOARD_TODAY, addDaily, dailyWorld } from './daily';
-import { STRICT, noSentences } from './helpers';
+import { STRICT, contrast, noSentences, paletteColour, textContrasts, withoutDevIndicator } from './helpers';
 
 // Supporter perk 2, the name colour (Task 4): picked in the account editor, shown on the boards, the
 // profile header and the daily board while the player is a supporter; locked with a link to /supporter
@@ -260,4 +261,175 @@ test.describe('sound packs', () => {
     expect((await starts())[0]).toBeCloseTo(0.11, 2);
     expect(await stored(page)).toMatchObject({ hit: 'glass' });
   });
+});
+
+// Supporter perk 5, the themes (Task 7): nebula (dark) and sand (light), tagged `supporter` in settings
+// and the footer's palette. Anyone sees their swatches; only a supporter's page wears them. A lapsed
+// supporter's pick is kept and shows the side's default until a new grant.
+test.describe('supporter themes', () => {
+  const html = (page: Page) => page.locator('html');
+  const hint = (page: Page) => page.evaluate((key) => localStorage.getItem(key), SUPPORTER_HINT_KEY);
+  const stored = (page: Page, key: string) => page.evaluate((k) => localStorage.getItem(k), key);
+  const option = (page: Page, side: 'dark' | 'light', t: Theme) => page.getByTestId(`display-${side}-theme-${t}`);
+  const nav = (page: Page) => page.locator('nav');
+
+  test.beforeEach(({ page }) => withoutDevIndicator(page));
+
+  test('a supporter picks nebula; a reload keeps it; signing out shows the default, the pick kept', async ({ page }) => {
+    await useFake(page, signedIn('fan', {}, { supporter: { days: 30, months: 1 } }));
+    await page.goto('/settings?tab=display');
+    await expect.poll(() => hint(page)).toBe('1');
+    await expect(option(page, 'dark', 'nebula')).toHaveText('nebula supporter');
+    await expect(option(page, 'light', 'sand')).toHaveText('sand supporter');
+    await expect(page.getByTestId('display-dark-theme-perk')).toHaveCount(0);
+
+    await option(page, 'dark', 'nebula').click();
+    await expect(html(page)).toHaveAttribute('data-theme', 'nebula');
+    await expect(option(page, 'dark', 'nebula').getByRole('radio')).toBeChecked();
+    expect(await stored(page, DARK_THEME_KEY)).toBe('nebula');
+    await expect(page.getByTestId('footer-theme')).toHaveText('nebula');
+    await expect(page.getByTestId('display-dark-theme-perk')).toHaveCount(0);
+    await expect(page.getByTestId('display-dark-theme-note')).toHaveCount(0);
+    await noSentences(page, 'display-panel', [], STRICT);
+
+    // the reload: the pre-paint script marks it from the hint, before the account answers
+    await page.reload();
+    await expect(html(page)).toHaveAttribute('data-theme', 'nebula');
+    await expect(page.getByTestId('footer-theme')).toHaveText('nebula');
+    await expect(option(page, 'dark', 'nebula').getByRole('radio')).toBeChecked();
+
+    // sand from the footer's palette: the page goes light with it
+    await page.getByTestId('footer-theme').click();
+    await expect(page.getByTestId('theme-pop-sand')).toHaveText('sand supporter');
+    await page.getByTestId('theme-pop-sand').click();
+    await expect(html(page)).toHaveAttribute('data-mode', 'light');
+    await expect(html(page)).toHaveAttribute('data-theme', 'sand');
+    expect(await stored(page, LIGHT_THEME_KEY)).toBe('sand');
+    await expect(page.getByTestId('theme-pop-perk')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+
+    // signing out: the default of the side shows, and both picks stay stored
+    await nav(page).getByRole('button', { name: 'menu', exact: true }).click();
+    await nav(page).getByRole('button', { name: 'sign out', exact: true }).click();
+    await expect.poll(() => hint(page)).toBe('0');
+    await expect(html(page)).toHaveAttribute('data-mode', 'light');
+    await expect(html(page)).not.toHaveAttribute('data-theme');
+    await expect(page.getByTestId('footer-theme')).toHaveText(themeLabel('frost'));
+    expect(await stored(page, LIGHT_THEME_KEY)).toBe('sand');
+    expect(await stored(page, DARK_THEME_KEY)).toBe('nebula');
+    await page.reload();
+    await expect(html(page)).not.toHaveAttribute('data-theme');
+    await expect(page.getByTestId('footer-theme')).toHaveText(themeLabel('frost'));
+  });
+
+  test("a non-supporter's click on nebula or sand keeps the theme, with the link to /supporter", async ({ page }) => {
+    await useFake(page, signedIn('plain'));
+    await page.goto('/settings?tab=display');
+    await expect.poll(() => hint(page)).toBe('0');
+    // their swatches show anyway: the preview
+    await expect(option(page, 'dark', 'nebula').locator('.theme-strip > i')).toHaveCount(6);
+    await expect(page.getByTestId('display-dark-theme-perk')).toHaveCount(0);
+
+    await option(page, 'dark', 'nebula').click();
+    await expect(option(page, 'dark', 'ice').getByRole('radio')).toBeChecked();
+    await expect(option(page, 'dark', 'nebula').getByRole('radio')).not.toBeChecked();
+    await expect(html(page)).not.toHaveAttribute('data-theme');
+    expect(await stored(page, DARK_THEME_KEY)).toBeNull();
+    const perk = page.getByTestId('display-dark-theme-perk');
+    await expect(perk).toHaveText('supporter perk');
+    await expect(perk).toHaveAttribute('href', '/supporter');
+    await expect(page.getByTestId('display-dark-theme-note')).toHaveCount(0);
+    // the light side's row says nothing until its own tagged option is clicked
+    await expect(page.getByTestId('display-light-theme-perk')).toHaveCount(0);
+    await option(page, 'light', 'sand').click();
+    await expect(option(page, 'light', 'frost').getByRole('radio')).toBeChecked();
+    expect(await stored(page, LIGHT_THEME_KEY)).toBeNull();
+    await expect(page.getByTestId('display-light-theme-perk')).toHaveAttribute('href', '/supporter');
+    // an open theme still picks, and clears the link
+    await option(page, 'dark', 'moss').click();
+    await expect(html(page)).toHaveAttribute('data-theme', 'moss');
+    await expect(page.getByTestId('display-dark-theme-perk')).toHaveCount(0);
+    await noSentences(page, 'display-panel', [], STRICT);
+
+    // the footer's palette: sand neither picks nor turns the page light
+    await page.getByTestId('footer-theme').click();
+    await page.getByTestId('theme-pop-sand').click();
+    await expect(html(page)).not.toHaveAttribute('data-mode');
+    await expect(html(page)).toHaveAttribute('data-theme', 'moss');
+    expect(await stored(page, MODE_KEY)).toBeNull();
+    expect(await stored(page, LIGHT_THEME_KEY)).toBeNull();
+    await expect(page.getByTestId('theme-pop-moss')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('theme-pop-sand')).toHaveAttribute('aria-pressed', 'false');
+    const popPerk = page.getByTestId('theme-pop-perk');
+    await expect(popPerk).toHaveText('supporter perk');
+    await expect(popPerk).toHaveAttribute('href', '/supporter');
+    await noSentences(page, 'theme-pop', [], STRICT);
+  });
+
+  test("a lapsed supporter's nebula stays picked and noted, but ice shows", async ({ page }) => {
+    await useFake(page, signedIn('gone', { supporterUntil: '2026-01-01T00:00:00.000Z', supporterMonths: 1 }));
+    // picked while a supporter, the hint still from then
+    await page.addInitScript(
+      ([themeKey, hintKey]) => {
+        if (localStorage.getItem(themeKey) === null) {
+          localStorage.setItem(themeKey, 'nebula');
+          localStorage.setItem(hintKey, '1');
+        }
+      },
+      [DARK_THEME_KEY, SUPPORTER_HINT_KEY] as const,
+    );
+    await page.goto('/settings?tab=display');
+    await expect.poll(() => hint(page)).toBe('0');
+    await expect(html(page)).not.toHaveAttribute('data-theme');
+    await expect(page.getByTestId('footer-theme')).toHaveText(themeLabel('ice'));
+    await expect(option(page, 'dark', 'nebula').getByRole('radio')).toBeChecked();
+    await expect(page.getByTestId('display-dark-theme-note')).toHaveText("shows while you're a supporter");
+    await expect(page.getByTestId('display-dark-theme-perk')).toHaveAttribute('href', '/supporter');
+    expect(await stored(page, DARK_THEME_KEY)).toBe('nebula');
+    await noSentences(page, 'display-panel', [], STRICT);
+    // a reload, the hint now '0': ice from the first paint
+    await page.reload();
+    await expect(html(page)).not.toHaveAttribute('data-theme');
+    // an open theme replaces the kept pick
+    await option(page, 'dark', 'dusk').click();
+    await expect(html(page)).toHaveAttribute('data-theme', 'dusk');
+    await expect(page.getByTestId('display-dark-theme-note')).toHaveCount(0);
+    await expect(page.getByTestId('display-dark-theme-perk')).toHaveCount(0);
+  });
+
+  // e2e/helpers.ts THEMES (the contrast suites) leaves these two out: a supporter theme shows only on a
+  // supporter's page. Here, as one: every text token on every ground, and the text on screen.
+  for (const t of [
+    { theme: 'nebula', mode: 'dark' },
+    { theme: 'sand', mode: 'light' },
+  ] as const) {
+    test(`${t.theme}, on a supporter's page, reads at 4.5:1 on home, settings and the boards`, async ({ page }) => {
+      await useFake(page, onBoard('fan', {}, { supporter: { days: 30, months: 1 } }));
+      await page.addInitScript(
+        ([entries]) => {
+          for (const [k, v] of entries) localStorage.setItem(k, v);
+        },
+        [
+          [
+            [MODE_KEY, t.mode],
+            [t.mode === 'dark' ? DARK_THEME_KEY : LIGHT_THEME_KEY, t.theme],
+            [SUPPORTER_HINT_KEY, '1'],
+          ],
+        ] as const,
+      );
+      const low: string[] = [];
+      for (const url of ['/', '/settings', '/leaderboards/gridshot/30']) {
+        await page.goto(url);
+        await expect.poll(() => hint(page)).toBe('1');
+        await expect(html(page)).toHaveAttribute('data-theme', t.theme);
+        const grounds = await Promise.all((['--bg', '--bg2', '--bg3'] as const).map((g) => paletteColour(page, g)));
+        for (const ink of ['--fg', '--dim', '--hi', '--silver', '--red', '--green', '--yellow', '--blue', '--purple', '--cyan', '--orange'] as const) {
+          const c = await paletteColour(page, ink);
+          for (const g of grounds) if (contrast(c, g) < 4.5) low.push(`${url} ${ink}: ${contrast(c, g).toFixed(2)}`);
+        }
+        for (const r of await textContrasts(page, 'main.page')) if (r.ratio < 4.5) low.push(`${url} "${r.text}": ${r.ratio.toFixed(2)}`);
+      }
+      expect(low).toEqual([]);
+    });
+  }
 });
