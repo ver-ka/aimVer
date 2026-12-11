@@ -261,3 +261,90 @@ builder keeps the buy button off unless the Stripe env vars are present.
 Exact preset colours and theme palettes (under the contrast tests); the sound designs; badge tier art in
 the existing style; component structure; page copy (lowercase, honest, short); the polling interval and
 timeout on the success page; script names; how the fake backend models grants for e2e tests.
+
+## As built (phase 1)
+
+Phase 1 on branch `supporter` (payments deferred by the owner, 2026-12-10). Buying is switched off; time is
+granted by the owner's script.
+
+### What shipped
+
+- **Ledger:** `supporter_grants` (one row per grant, kept after revoke), recomputed into the cached
+  `profiles.supporter_until` and `supporter_months` by one SQL function. Revoking a middle grant re-stacks
+  the later ones. `isSupporter` is decided in SQL on public reads, never from a client.
+- **Owner script** (`scripts/supporter.mts`, service role from `.env.local`):
+  `npm run supporter -- <handle>` shows time and grants; `npm run supporter:grant -- <handle> <days> [months] [note]`
+  comps time (pack `comp`; months default to round(days / 30)); `npm run supporter:revoke -- <grant id>`
+  revokes one grant (reason `owner`, safe to repeat).
+- **Perks:** tiered supporter badge (1+, 6+, 24+ months, kept after lapse); name colour (12 presets, on
+  leaderboards, daily boards, profile and room members); hit sounds glass, arcade and soft; themes nebula
+  (dark) and sand (light); custom profile banner.
+- **Where it shows:** `/supporter` page (perks with previews, packs shown with a disabled `coming soon`
+  button, terms of sale at `#terms`); a status card on the account page (active, ending in 5 days or less,
+  lapsed; nothing for non-supporters); `supporter` in the account menu; a quiet `supporter` link in the footer.
+- **Privacy page:** a supporter section and the public badge tier and name colour; "nothing is sold" became
+  "your data is not sold".
+
+### Deviations from the design, with reasons
+
+- **Menu sound packs dropped.** Move, confirm and back play nowhere outside the settings preview, so the
+  perk would sell nothing; wiring menu sounds app-wide would change the game for everyone.
+- **Daily boards got the name colour** (`daily_page`, `daily_me`): they are leaderboards. The run share
+  card keeps the plain name (the spec's "og share card name" is the profile card).
+- **Banners accept WebP or JPEG** (`profiles.banner_ext`): Safari's canvas may not encode WebP, so the
+  client falls back to JPEG, as avatars do.
+- **`scripts/purge-banners.mts` retired** (script, npm entry, tests): its one-time job ran live on
+  2026-12-10, and with the bucket back it would delete supporters' banners. Historical mentions in
+  migration 000023 and old docs stay.
+- **`banner_lapsed_owners` is granted to `service_role`** (the cron calls it). When every grant is revoked
+  the player counts as lapsed and the banner is deleted 60 days later (matches chargeback intent).
+- **Footer link added** so signed-out visitors can find the page (no nagging).
+- **Supporter hint** (`aimver.supporter.v1`, read by the pre-paint theme script): written only for active
+  supporters and removed otherwise, so the check page still saves nothing (found by e2e, fixed in 44c7b5e).
+
+### Migration 20261204000024_supporter.sql (unapplied live)
+
+- **Table:** `public.supporter_grants` (id, recipient_id and buyer_id nullable with `on delete set null`,
+  pack in 1m/3m/12m/comp, days, months, anonymous, note, nullable Stripe columns, created_at, revoked_at,
+  revoked_reason). RLS on, everything revoked from `anon` and `authenticated`.
+- **`profiles` columns:** `supporter_until`, `supporter_months`, `name_colour` (the only one with an update
+  grant to players), `banner_at`, `banner_ext`, `banner_hidden`, `banner_busy_until`, `banner_day`,
+  `banner_day_count`.
+- **Functions:** `private.supporter_recompute` and `public.supporter_active` (all grants revoked, including
+  `service_role`); `supporter_add`, `supporter_revoke`, `banner_claim`, `banner_lapsed_owners`
+  (`service_role` only); `badges_of` redefined (all revoked); `profile_page`, `board_page`, `board_rank`,
+  `daily_page`, `daily_me` redefined (`anon`, `authenticated`, `service_role`); `room_state` redefined
+  (`authenticated`).
+- **Storage:** bucket `banners` (public, 512 KiB, `image/webp` and `image/jpeg`), created or updated in
+  place; nothing in storage is deleted by the migration.
+
+### Go-live order, phase 1 (owner's go needed)
+
+1. Apply 000024 in the Supabase SQL editor and record it in `supabase_migrations.schema_migrations`
+   **before merging**: the new app selects the new profile columns.
+2. Merge (this deploys).
+3. Optionally comp time: `npm run supporter:grant -- <handle> <days>` (owner, ayk).
+4. Run `npm run live` once against the migrated project. The live `banners` bucket is recreated by the migration.
+
+### Deferred to phase 2
+
+Stripe checkout and webhook, gifts, refund and dispute automation, the `?paid=` success page,
+`supporter_grant_of`, the owner's review of the refund, terms and privacy copy, and a refund contact channel.
+Minor findings parked in the ledger (for example: unban does not re-award the badge until the next
+recompute; the double profile read in the banner gate; `banner_lapsed_owners` scans all non-supporters).
+
+### Test results (final check)
+
+- typecheck and lint clean. vitest: 231 files passed, 2 skipped; 4146 tests passed, 32 skipped, 0 failed.
+- The calendar timing test ("the calendar's read stays cheap") is pre-existing under load: alone, 1871 ms
+  at base 6241bed and 1790 ms on the branch (limit 1500); it passed in the full run.
+- e2e on port 3119 (30 s expect timeout): 1073 passed, 25 failed, 240 skipped. Of the failures, 14 hardcode
+  `localhost:3100` and cannot pass on 3119: boards.spec "a counted run's page has share" and "run share
+  card", convert.spec "the server paints a linked conversion", daily-play.spec "the share menu's X link
+  carries the daily message" and "signed out: plays unranked", history.spec "an opened run with a saved
+  verified status has share", home.spec "each drill, finder and custom card with its still", profile.spec
+  "share card" and "own profile: copy link and edit", and sync.spec share menu "X carries the message",
+  "Discord copies the line", "copy link", "more is there only where...", "the menu's keys do not reach the
+  play page". 10 were the known home-contrast flake under load (clarity.spec "contrast of home under
+  <theme>"). One was real: check.spec "one cm/360 of counts..." (the hint written for every visitor),
+  fixed in 44c7b5e and rerun green with the supporter, display, theme-button and settings specs (79/79).
