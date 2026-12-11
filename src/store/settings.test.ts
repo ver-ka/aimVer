@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_DISPLAY, DEFAULT_SETTINGS, HIT_SOUNDS, START_MODES, activeMouse, hasStoredSettings, loadSettings, saveSettings } from './settings';
+import { DEFAULT_DISPLAY, DEFAULT_SETTINGS, HIT_SOUNDS, MENU_SOUNDS, START_MODES, SUPPORTER_HIT_SOUNDS, activeMouse, effectiveHit, effectiveMenu, hasStoredSettings, loadSettings, saveSettings } from './settings';
 
 const KEY = 'aimver.settings.v1';
 
@@ -33,7 +33,7 @@ describe('settings', () => {
     expect(DEFAULT_SETTINGS.mice).toHaveLength(1);
     expect(DEFAULT_SETTINGS.mice[0]).toMatchObject({ name: 'mouse', dpi: 800 });
     expect(DEFAULT_SETTINGS.crosshair.color).toBe('#98c379');
-    expect(DEFAULT_SETTINGS.sound).toEqual({ volume: 0.6, muted: false, hit: 'thock' });
+    expect(DEFAULT_SETTINGS.sound).toEqual({ volume: 0.6, muted: false, hit: 'thock', menu: 'default' });
     expect(DEFAULT_SETTINGS.durationMs).toBe(30000);
     expect(DEFAULT_SETTINGS.start).toBe('first shot');
   });
@@ -70,14 +70,14 @@ describe('settings', () => {
     expect(s.cm360).toBe(50);
     expect(s.fov).toBe(103);
     expect(s.durationMs).toBe(30000);
-    expect(s.sound).toEqual({ volume: DEFAULT_SETTINGS.sound.volume, muted: true, hit: 'thock' });
+    expect(s.sound).toEqual({ volume: DEFAULT_SETTINGS.sound.volume, muted: true, hit: 'thock', menu: 'default' });
   });
 
   it('loads stored settings from before the hit sound with the thock default', () => {
     store.set(KEY, '{"cm360":40,"sound":{"volume":0.3,"muted":true}}');
     const s = loadSettings();
     expect(s.cm360).toBe(40);
-    expect(s.sound).toEqual({ volume: 0.3, muted: true, hit: 'thock' });
+    expect(s.sound).toEqual({ volume: 0.3, muted: true, hit: 'thock', menu: 'default' });
   });
 
   it('keeps every valid hit sound and repairs invalid ones to thock', () => {
@@ -98,6 +98,48 @@ describe('settings', () => {
   it('round-trips the hit sound', () => {
     expect(saveSettings({ ...DEFAULT_SETTINGS, sound: { ...DEFAULT_SETTINGS.sound, hit: 'off' } })).toBe(true);
     expect(loadSettings().sound.hit).toBe('off');
+  });
+
+  it('lists the supporter packs\' hit sounds after the free ones, and the menu packs after default', () => {
+    expect(HIT_SOUNDS).toEqual(['thock', 'tone', 'click', 'off', 'glass', 'arcade', 'soft']);
+    expect(SUPPORTER_HIT_SOUNDS).toEqual(['glass', 'arcade', 'soft']);
+    expect(MENU_SOUNDS).toEqual(['default', 'glass', 'arcade', 'soft']);
+  });
+
+  it('keeps a stored supporter hit sound and menu pack whoever reads them; repairs an unknown menu pack to default', () => {
+    store.set(KEY, JSON.stringify({ sound: { volume: 0.5, muted: false, hit: 'glass', menu: 'arcade' } }));
+    expect(loadSettings().sound).toEqual({ volume: 0.5, muted: false, hit: 'glass', menu: 'arcade' });
+    for (const menu of MENU_SOUNDS) {
+      store.set(KEY, JSON.stringify({ sound: { menu } }));
+      expect(loadSettings().sound.menu).toBe(menu);
+    }
+    for (const bad of ['loud', '', 'GLASS', 'thock', 3, null, true, {}, ['soft'], 'toString', 'constructor']) {
+      store.set(KEY, JSON.stringify({ sound: { volume: 0.5, hit: 'soft', menu: bad } }));
+      const s = loadSettings();
+      expect(s.sound.menu).toBe('default');
+      expect(s.sound.hit).toBe('soft');
+    }
+    expect(saveSettings({ ...DEFAULT_SETTINGS, sound: { ...DEFAULT_SETTINGS.sound, menu: 'soft' } })).toBe(true);
+    expect(loadSettings().sound.menu).toBe('soft');
+  });
+
+  it('effectiveHit and effectiveMenu: supporter choices play only for a supporter, the rest for anyone', () => {
+    expect(effectiveHit('glass', false)).toBe('thock');
+    expect(effectiveHit('glass', true)).toBe('glass');
+    for (const h of SUPPORTER_HIT_SOUNDS) {
+      expect(effectiveHit(h, false)).toBe('thock');
+      expect(effectiveHit(h, true)).toBe(h);
+    }
+    for (const h of ['thock', 'tone', 'click', 'off'] as const) {
+      expect(effectiveHit(h, false)).toBe(h);
+      expect(effectiveHit(h, true)).toBe(h);
+    }
+    expect(effectiveMenu('default', false)).toBe('default');
+    expect(effectiveMenu('default', true)).toBe('default');
+    for (const m of ['glass', 'arcade', 'soft'] as const) {
+      expect(effectiveMenu(m, false)).toBe('default');
+      expect(effectiveMenu(m, true)).toBe(m);
+    }
   });
 
   it('loads stored settings from before the start setting with first shot', () => {

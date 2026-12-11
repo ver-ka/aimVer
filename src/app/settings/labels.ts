@@ -1,4 +1,4 @@
-import type { ColourBlind, HitSound, MapTheme, StartMode } from '../../store';
+import type { ColourBlind, HitSound, MapTheme, MenuSound, StartMode } from '../../store';
 import type { SfxName } from '../../audio/sfx';
 import type { SettingsTab } from './logic';
 
@@ -31,7 +31,20 @@ export const COLOUR_BLIND_LABEL: Readonly<Record<ColourBlind, string>> = {
   tritanopia: 'tritanopia',
 };
 
-export const HIT_SOUND_LABEL: Readonly<Record<HitSound, string>> = { thock: 'thock', tone: 'tone', click: 'click', off: 'off' };
+export const HIT_SOUND_LABEL: Readonly<Record<HitSound, string>> = {
+  thock: 'thock',
+  tone: 'tone',
+  click: 'click',
+  off: 'off',
+  glass: 'glass',
+  arcade: 'arcade',
+  soft: 'soft',
+};
+
+export const MENU_SOUND_LABEL: Readonly<Record<MenuSound, string>> = { default: 'default', glass: 'glass', arcade: 'arcade', soft: 'soft' };
+
+/** The small tag on a choice only a supporter can pick. */
+export const SUPPORTER_TAG = 'supporter';
 
 export const SHADING_LABEL: Readonly<Record<'lit' | 'flat', string>> = { lit: 'lit', flat: 'flat' };
 
@@ -81,6 +94,7 @@ export const SETTING_HINTS = {
   volume: 'how loud every sound is',
   mute: 'turns every sound off',
   hitSound: 'the sound a hit makes',
+  menuSound: 'the sounds for move, confirm and back',
   soundPreview: 'plays each game sound once',
 } as const;
 

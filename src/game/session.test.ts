@@ -80,7 +80,7 @@ function harness(
   const deps: SessionDeps = {
     input,
     arena,
-    sfx: { play: () => calls.hits++, setVolume() {}, setMuted() {}, setHit() {} },
+    sfx: { play: () => calls.hits++, setVolume() {}, setMuted() {}, setHit() {}, setMenu() {} },
     hud,
     frames: more.frames,
     now: () => clock.now,

@@ -3,9 +3,11 @@ import { FIXTURE_NOW } from '../src/account/fake/fixtures';
 import { dailyRanked } from '../src/account/fake/daily';
 import { PROVIDER_USERS, emptyState, type FakeState } from '../src/account/fake/state';
 import { NAME_COLOURS } from '../src/account/nameColours';
+import { renderArcade, renderMenu } from '../src/audio/synth';
+import { SETTINGS_KEY } from '../src/store';
 import { asPlayer, fakeState, signedIn, useFake, withLoggedRun } from './account';
 import { BOARD_TODAY, addDaily, dailyWorld } from './daily';
-import { noSentences } from './helpers';
+import { STRICT, noSentences } from './helpers';
 
 // Supporter perk 2, the name colour (Task 4): picked in the account editor, shown on the boards, the
 // profile header and the daily board while the player is a supporter; locked with a link to /supporter
@@ -159,5 +161,125 @@ test.describe('supporter badge', () => {
     await expect(held.locator('.bdg')).toHaveAttribute('data-tier', '2');
     await expect(held.locator('.bdg-ring')).toHaveCount(2);
     await expect(held).toHaveAttribute('data-badge-tip', /^supporter · 6\+ months · helped keep aimVer running · earned \d{4}-\d{2}-\d{2}$/);
+  });
+});
+
+// Supporter perk 3, the sound packs (Task 6): glass, arcade and soft, as hit sounds and as menu sounds,
+// tagged `supporter` on the sound tab. Anyone can hear them; only a supporter can pick them.
+test.describe('sound packs', () => {
+  const HINT_KEY = 'aimver.supporter.v1';
+  /** The supporter hint as useSupporter stores it once the account has settled: '1' or '0'. */
+  const hint = (page: Page) => page.evaluate((key) => localStorage.getItem(key), HINT_KEY);
+  const stored = (page: Page) => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? '{}').sound, SETTINGS_KEY);
+  /** The length of every sound started, to tell sounds apart without listening. */
+  async function recordStarts(page: Page): Promise<() => Promise<number[]>> {
+    await page.addInitScript(() => {
+      const w = window as unknown as { __starts: number[] };
+      w.__starts = [];
+      const start = AudioBufferSourceNode.prototype.start;
+      AudioBufferSourceNode.prototype.start = function (...args: Parameters<typeof start>) {
+        w.__starts.push(this.buffer?.duration ?? -1);
+        return start.apply(this, args);
+      };
+    });
+    return () => page.evaluate(() => (window as unknown as { __starts: number[] }).__starts);
+  }
+  const perks = (page: Page) => page.locator('[data-testid$="-perk"]');
+  const RATE = 48000; // headless Chromium's AudioContext rate
+  const seconds = (d: Float32Array) => d.length / RATE;
+
+  test('a supporter picks arcade as their hit sound and a menu pack; a reload keeps both', async ({ page }) => {
+    const starts = await recordStarts(page);
+    await useFake(page, signedIn('fan', {}, { supporter: { days: 30, months: 1 } }));
+    await page.goto('/settings?tab=sound');
+    await expect.poll(() => hint(page)).toBe('1');
+    const hit = page.getByTestId('hit');
+    await expect(hit.getByRole('button')).toHaveText(['thock', 'tone', 'click', 'off', 'glass supporter', 'arcade supporter', 'soft supporter']);
+    await expect(page.getByTestId('menu').getByRole('button')).toHaveText(['default', 'glass supporter', 'arcade supporter', 'soft supporter']);
+    await expect(perks(page)).toHaveCount(0);
+
+    await page.getByTestId('hit-arcade').click();
+    await expect(page.getByTestId('hit-arcade')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('hit-thock')).toHaveAttribute('aria-pressed', 'false');
+    await expect.poll(starts).toHaveLength(1);
+    expect((await starts())[0]).toBeCloseTo(seconds(renderArcade(RATE)), 3);
+    await page.getByTestId('menu-glass').click();
+    await expect(page.getByTestId('menu-glass')).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(starts).toHaveLength(2);
+    expect((await starts())[1]).toBeCloseTo(seconds(renderMenu('glass', 'confirm', RATE)), 3);
+    // the preview row plays what is picked
+    await page.getByTestId('sound-hit').click();
+    await page.getByTestId('sound-back').click();
+    await expect.poll(starts).toHaveLength(4);
+    expect((await starts())[2]).toBeCloseTo(seconds(renderArcade(RATE)), 3);
+    expect((await starts())[3]).toBeCloseTo(seconds(renderMenu('glass', 'back', RATE)), 3);
+    await expect(perks(page)).toHaveCount(0);
+    expect(await stored(page)).toMatchObject({ hit: 'arcade', menu: 'glass' });
+    await noSentences(page, 'sound-panel', [], STRICT);
+
+    await page.reload();
+    await page.getByRole('tab', { name: 'sound' }).click();
+    await expect(page.getByTestId('hit-arcade')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('menu-glass')).toHaveAttribute('aria-pressed', 'true');
+    expect(await stored(page)).toMatchObject({ hit: 'arcade', menu: 'glass' });
+  });
+
+  test("a non-supporter's click on arcade plays it but leaves thock picked, with the link to /supporter", async ({ page }) => {
+    const starts = await recordStarts(page);
+    await useFake(page, signedIn('plain'));
+    await page.goto('/settings?tab=sound');
+    await expect.poll(() => hint(page)).toBe('0');
+    await expect(page.getByTestId('hit-thock')).toHaveAttribute('aria-pressed', 'true');
+    await expect(perks(page)).toHaveCount(0);
+
+    await page.getByTestId('hit-arcade').click();
+    await expect.poll(starts).toHaveLength(1);
+    expect((await starts())[0]).toBeCloseTo(seconds(renderArcade(RATE)), 3);
+    await expect(page.getByTestId('hit-thock')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('hit-arcade')).toHaveAttribute('aria-pressed', 'false');
+    const perk = page.getByTestId('hit-perk');
+    await expect(perk).toHaveText('supporter perk');
+    await expect(perk).toHaveAttribute('href', '/supporter');
+    await expect(page.getByTestId('hit-note')).toHaveCount(0);
+    expect((await stored(page))?.hit ?? 'thock').toBe('thock');
+    // the same for a menu pack: heard, not picked
+    await page.getByTestId('menu-soft').click();
+    await expect.poll(starts).toHaveLength(2);
+    expect((await starts())[1]).toBeCloseTo(seconds(renderMenu('soft', 'confirm', RATE)), 3);
+    await expect(page.getByTestId('menu-default')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('menu-perk')).toHaveAttribute('href', '/supporter');
+    await expect(page.getByTestId('hit-perk')).toHaveCount(0);
+    // and the preview row still plays the thock
+    await page.getByTestId('sound-hit').click();
+    await expect.poll(starts).toHaveLength(3);
+    expect((await starts())[2]).toBeCloseTo(0.11, 2);
+    await noSentences(page, 'sound-panel', [], STRICT);
+    await page.reload();
+    await page.getByRole('tab', { name: 'sound' }).click();
+    await expect(page.getByTestId('hit-thock')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test("a lapsed supporter's pick stays stored and marked, but the thock plays", async ({ page }) => {
+    const starts = await recordStarts(page);
+    await useFake(page, signedIn('gone', { supporterUntil: '2026-01-01T00:00:00.000Z', supporterMonths: 1 }));
+    await page.addInitScript((key) => {
+      if (localStorage.getItem(key) === null) localStorage.setItem(key, JSON.stringify({ sound: { volume: 0.6, muted: false, hit: 'glass', menu: 'arcade' } }));
+    }, SETTINGS_KEY);
+    await page.goto('/settings?tab=sound');
+    await expect.poll(() => hint(page)).toBe('0');
+    await expect(page.getByTestId('hit-glass')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('menu-arcade')).toHaveAttribute('aria-pressed', 'true');
+    for (const row of ['hit', 'menu']) {
+      await expect(page.getByTestId(`${row}-note`)).toHaveText("plays while you're a supporter");
+      await expect(page.getByTestId(`${row}-perk`)).toHaveAttribute('href', '/supporter');
+    }
+    await page.getByTestId('sound-hit').click();
+    await expect.poll(starts).toHaveLength(1);
+    expect((await starts())[0]).toBeCloseTo(0.11, 2);
+    // the menu sounds are today's again: the move file, not arcade's 40 ms blip
+    await page.getByTestId('sound-move').click();
+    await expect.poll(starts).toHaveLength(2);
+    expect((await starts())[1]).not.toBeCloseTo(seconds(renderMenu('arcade', 'move', RATE)), 3);
+    expect(await stored(page)).toMatchObject({ hit: 'glass', menu: 'arcade' });
   });
 });

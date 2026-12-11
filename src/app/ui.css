@@ -199,6 +199,11 @@ html[data-session] .wk-slot:empty { height: 83px; margin: 0 0 16px; background: 
   [data-tip]:hover::after { opacity: 1; visibility: visible; }
 }
 .btns { display: flex; flex-wrap: wrap; gap: 8px; }
+/* The sound tab's choice rows (Sound.tsx): a supporter pack's choice is tagged; under a row, the link to /supporter. */
+.snd-pick { display: grid; justify-items: start; gap: 8px; min-width: 0; }
+.seg .snd-tag { font-size: 12px; color: var(--dim); }
+.snd-aux { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; font-size: 13px; }
+.snd-aux a { color: var(--blue); }
 .field input[type='checkbox'] { accent-color: var(--blue); justify-self: start; }
 .st-check { justify-self: start; text-decoration: none; }
 .preview { width: 120px; height: 120px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; position: relative; }
