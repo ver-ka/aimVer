@@ -149,6 +149,8 @@ Everything is in Supabase → **Table Editor**. Find a player's id in the `profi
 3. **Ban a player:** table `profiles` → their row → set `banned` to `true`. Their profile and runs disappear from every public page. They get no new tickets.
 4. **Read mismatches:** table `submissions` → filter `outcome` containing `mismatch`, or sort by `at`. The `detail` column holds the submitted numbers, the replayed numbers and the browser's user agent.
 
+5. **Supporter time:** from the repo folder (needs `.env.local`): `npm run supporter -- <handle>` shows a player's supporter time and grants (newest first); `npm run supporter:grant -- <handle> <days> [months] [note]` gives free time (months default to days / 30, rounded); `npm run supporter:revoke -- <grant id>` revokes one grant, and later grants are stacked again.
+
 **Done when:** you can find a player by handle and change these four flags.
 
 ---
