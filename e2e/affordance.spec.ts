@@ -40,8 +40,6 @@ test('segmented groups show the selected option filled and ringed', async ({ pag
   await segmented(page.getByRole('group', { name: 'duration' }), pressed);
   await page.goto('/settings');
   await segmented(page.getByTestId('start'), pressed);
-  await page.goto('/settings?tab=sound');
-  await segmented(page.getByTestId('hit'), pressed);
 
   // the leaderboard's switches are links: the current one is chosen
   await useFake(page, fixtureState(FIXTURE_NOW));

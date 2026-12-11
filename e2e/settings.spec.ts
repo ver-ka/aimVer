@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { MODE_TARGET, THEMES } from '../src/render/display';
 import { DEFAULT_DISPLAY, DEFAULT_SETTINGS, SETTINGS_KEY, type DisplaySettings } from '../src/store';
@@ -207,8 +208,8 @@ test('a game whose sens is a percent says so on the field', async ({ page }) => 
   await expect(page.getByLabel('in-game sens %', { exact: true })).toHaveCount(0);
 });
 
-test('the hit sound choice previews once, persists across a reload and off plays nothing', async ({ page }) => {
-  // Record the length of every sound started, to tell the choices apart without listening.
+/** Records the length of every sound started, to tell the sounds apart without listening. */
+async function recordStarts(page: Page): Promise<() => Promise<number[]>> {
   await page.addInitScript(() => {
     const w = window as unknown as { __starts: number[] };
     w.__starts = [];
@@ -218,36 +219,115 @@ test('the hit sound choice previews once, persists across a reload and off plays
       return start.apply(this, args);
     };
   });
-  const starts = () => page.evaluate(() => (window as unknown as { __starts: number[] }).__starts);
-  await page.goto('/settings');
-  await page.getByRole('tab', { name: 'sound' }).click();
-  await expect(page.getByTestId('hit').getByRole('button')).toHaveText(['thock', 'tone', 'click', 'off']);
-  await expect(page.getByTestId('hit-thock')).toHaveAttribute('aria-pressed', 'true');
+  return () => page.evaluate(() => (window as unknown as { __starts: number[] }).__starts);
+}
+
+/** This machine has a real local manifest: unless a test wants one, there is none. */
+const noLocal = (page: Page) => page.route('**/sfx/local/manifest.json', (r) => r.fulfill({ status: 404 }));
+
+const SOUND_OPTIONS = ['thock', 'tone', 'click', 'osu hit', 'osu clap', 'osu tick', 'osu break', 'off'];
+
+test('each sound slot lists the public sounds and off, previews a choice once and keeps it across a reload', async ({ page }) => {
+  await noLocal(page);
+  const starts = await recordStarts(page);
+  await page.goto('/settings?tab=sound');
+  for (const slot of ['hit', 'kill', 'miss', 'track']) {
+    await expect(page.getByTestId(`choice-${slot}`).locator('option')).toHaveText(SOUND_OPTIONS);
+  }
+  await expect(page.getByTestId('choice-hit')).toHaveValue('thock');
+  await expect(page.getByTestId('choice-kill')).toHaveValue('off');
   await noSentences(page, 'sound-panel', [], STRICT);
 
-  await page.getByTestId('hit-click').click();
+  await page.getByTestId('choice-hit').selectOption('click');
   await expect.poll(starts).toHaveLength(1);
   expect((await starts())[0]).toBeCloseTo(0.05, 2);
-  await expect(page.getByTestId('hit-click')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByTestId('hit-thock')).toHaveAttribute('aria-pressed', 'false');
 
-  await page.getByTestId('hit-thock').click();
+  await page.getByTestId('choice-kill').selectOption('osu-tick');
   await expect.poll(starts).toHaveLength(2);
-  expect((await starts())[1]).toBeCloseTo(0.11, 2);
 
-  await page.getByTestId('hit-off').click();
+  await page.reload();
+  await expect(page.getByTestId('choice-hit')).toHaveValue('click');
+  await expect(page.getByTestId('choice-kill')).toHaveValue('osu-tick');
+  await expect(page.getByTestId('choice-miss')).toHaveValue('off');
+});
+
+test('off plays nothing on its play button, and a level persists', async ({ page }) => {
+  await noLocal(page);
+  const starts = await recordStarts(page);
+  await page.goto('/settings?tab=sound');
+  await expect(page.getByTestId('level-hit')).toHaveValue('100');
+  await page.getByTestId('choice-hit').selectOption('off');
+  await page.getByTestId('play-hit').click();
+  await page.getByTestId('play-kill').click();
+  await page.getByTestId('sound-move').click(); // a sound that does play, so the silence above was waited out
+  await expect.poll(starts).toHaveLength(1);
+
+  await page.getByTestId('level-miss').fill('40');
+  await page.reload();
+  await expect(page.getByTestId('level-miss')).toHaveValue('40');
+  await expect(page.getByTestId('level-hit')).toHaveValue('100');
+});
+
+test('the hit preview in the preview row plays the hit and the kill sound together', async ({ page }) => {
+  await noLocal(page);
+  const starts = await recordStarts(page);
+  await page.addInitScript((key) => {
+    const s = JSON.parse(localStorage.getItem(key) ?? '{}');
+    localStorage.setItem(key, JSON.stringify({ ...s, sound: { ...s.sound, hit: 'click', kill: 'thock' } }));
+  }, SETTINGS_KEY);
+  await page.goto('/settings?tab=sound');
+  await expect(page.getByTestId('choice-kill')).toHaveValue('thock');
   await page.getByTestId('sound-hit').click();
-  await page.getByTestId('sound-move').click();
-  await expect.poll(starts).toHaveLength(3); // only the move sound
-  await expect(page.getByTestId('hit-off')).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(starts).toHaveLength(2);
+  const [a, b] = await starts();
+  expect(a).toBeCloseTo(0.05, 2);
+  expect(b).toBeCloseTo(0.11, 2);
+});
 
-  await page.reload();
-  await page.getByRole('tab', { name: 'sound' }).click();
-  await expect(page.getByTestId('hit-off')).toHaveAttribute('aria-pressed', 'true');
-  await page.getByTestId('hit-tone').click();
-  await page.reload();
-  await page.getByRole('tab', { name: 'sound' }).click();
-  await expect(page.getByTestId('hit-tone')).toHaveAttribute('aria-pressed', 'true');
+test('in development, a local manifest adds a local group, and its sound plays', async ({ page }) => {
+  const manifest = { version: 1, sounds: [{ id: 'vice', file: 'vice.ogg', gain: 1 }] };
+  await page.route('**/sfx/local/manifest.json', (r) => r.fulfill({ json: manifest }));
+  const bytes = fs.readFileSync('public/sfx/osu-tick.ogg');
+  await page.route('**/sfx/local/vice.ogg', (r) => r.fulfill({ body: bytes, contentType: 'audio/ogg' }));
+  const starts = await recordStarts(page);
+  await page.goto('/settings?tab=sound');
+  const group = page.getByTestId('choice-hit').locator('optgroup');
+  await expect(group).toHaveAttribute('label', 'local');
+  await expect(group.locator('option')).toHaveText(['vice']);
+  await page.getByTestId('choice-hit').selectOption('vice');
+  await expect.poll(starts).toHaveLength(1);
+});
+
+test('a stored local choice with no manifest shows as unavailable, is not rewritten, and the hit preview plays thock', async ({ page }) => {
+  await noLocal(page);
+  const starts = await recordStarts(page);
+  await page.addInitScript((key) => {
+    if (localStorage.getItem('seeded') !== null) return;
+    localStorage.setItem('seeded', '1');
+    const s = JSON.parse(localStorage.getItem(key) ?? '{}');
+    localStorage.setItem(key, JSON.stringify({ ...s, sound: { ...s.sound, hit: 'vice' } }));
+  }, SETTINGS_KEY);
+  await page.goto('/settings?tab=sound');
+  await expect(page.getByTestId('choice-hit').locator('option:checked')).toHaveText('vice (local only)');
+  await expect(page.getByTestId('choice-hit').locator('option:checked')).toBeDisabled();
+  const stored = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? '{}').sound?.hit, SETTINGS_KEY);
+  expect(await stored()).toBe('vice');
+  await page.getByTestId('play-hit').click();
+  await expect.poll(starts).toHaveLength(1);
+  expect((await starts())[0]).toBeCloseTo(0.11, 2);
+  expect(await stored()).toBe('vice');
+});
+
+test('the credit line names osu! and links to the licence', async ({ page }) => {
+  await noLocal(page);
+  await page.goto('/settings?tab=sound');
+  const credit = page.getByTestId('sound-credit');
+  await expect(credit).toContainText('osu');
+  await expect(credit).toContainText('ppy');
+  const link = credit.getByRole('link', { name: 'cc by-nc 4.0' });
+  await expect(link).toHaveAttribute('href', 'https://creativecommons.org/licenses/by-nc/4.0/');
+  await expect(link).toHaveAttribute('target', '_blank');
+  await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
 });
 
 test('general: the start method persists across reload, with its hint and no length row', async ({ page }) => {
@@ -530,6 +610,13 @@ test('a setting\'s hint describes its control and stays out of its name', async 
   await page.goto('/settings?tab=sound');
   await expect(page.getByTestId('volume')).toHaveAccessibleName('volume');
   await expect(page.getByTestId('volume')).toHaveAccessibleDescription('how loud every sound is');
+  const rows = { hit: ['hit sound', 'the sound a hit makes'], kill: ['kill sound', 'plays with every hit, since every target falls in one'], miss: ['miss sound', 'the sound a missed shot makes'], track: ['tracking sound', 'ticks while your aim is on the target in tracking'] };
+  for (const [slot, [name, hint]] of Object.entries(rows)) {
+    await expect(page.getByTestId(`choice-${slot}`)).toHaveAccessibleName(name);
+    await expect(page.getByTestId(`choice-${slot}`)).toHaveAccessibleDescription(hint);
+    await expect(page.getByTestId(`play-${slot}`)).toHaveAccessibleName(`play ${name}`);
+    await expect(page.getByTestId(`level-${slot}`)).toHaveAccessibleName(`${name} level`);
+  }
   await page.goto('/settings?tab=crosshair');
   await expect(page.getByTestId('color')).toHaveAccessibleName('colour');
   await expect(page.getByTestId('inner-on')).toHaveAccessibleDescription('the four lines around the centre');

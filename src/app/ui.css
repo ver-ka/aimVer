@@ -209,6 +209,10 @@ html[data-session] .wk-slot:empty { height: 83px; margin: 0 0 16px; background: 
 .st { max-width: 764px; }
 .st > .panel { max-width: none; }
 .st .field > :is(input[type='text'], select) { max-width: 360px; }
+/* Sound tab: a sound's select, its play button and its level in one row; the credit under the rows */
+.snd { display: grid; grid-template-columns: 150px auto minmax(0, 1fr); align-items: center; gap: 10px; }
+.snd select { width: 100%; }
+.snd-credit { margin: 0; color: var(--dim); font-size: 13px; }
 .field.top { align-items: start; }
 .field.base { align-items: baseline; }
 .dpreview { position: relative; height: 200px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }

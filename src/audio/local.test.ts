@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { loadLocalManifest } from './local';
+
+// The manifest is memoised per module, so each test gets a fresh copy of it.
+async function fresh() {
+  vi.resetModules();
+  return (await import('./local')).loadLocalManifest;
+}
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -13,6 +18,7 @@ describe('loadLocalManifest', () => {
     vi.stubEnv('NODE_ENV', 'production');
     const f = answer({ version: 1, sounds: [] });
     vi.stubGlobal('fetch', f);
+    const loadLocalManifest = await fresh();
     expect(await loadLocalManifest()).toBeNull();
     expect(f).not.toHaveBeenCalled();
   });
@@ -20,9 +26,9 @@ describe('loadLocalManifest', () => {
   it('in development a missing manifest answers null', async () => {
     vi.stubEnv('NODE_ENV', 'development');
     vi.stubGlobal('fetch', answer(null, false));
-    expect(await loadLocalManifest()).toBeNull();
+    expect(await (await fresh())()).toBeNull();
     vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new Error('net'))));
-    expect(await loadLocalManifest()).toBeNull();
+    expect(await (await fresh())()).toBeNull();
   });
 
   it('in development it keeps only entries with a known local id, a file matching /^[a-z-]+\\.ogg$/ and a gain in (0, 1]', async () => {
@@ -42,6 +48,7 @@ describe('loadLocalManifest', () => {
       ],
     });
     vi.stubGlobal('fetch', f);
+    const loadLocalManifest = await fresh();
     expect(await loadLocalManifest()).toEqual({
       version: 1,
       sounds: [
@@ -50,5 +57,16 @@ describe('loadLocalManifest', () => {
       ],
     });
     expect(f).toHaveBeenCalledWith('/sfx/local/manifest.json', { cache: 'no-store' });
+  });
+
+  it('every caller on a page shares one fetch', async () => {
+    vi.stubEnv('NODE_ENV', 'development');
+    const f = answer({ version: 1, sounds: [{ id: 'vice', file: 'vice.ogg', gain: 1 }] });
+    vi.stubGlobal('fetch', f);
+    const loadLocalManifest = await fresh();
+    const [a, b] = await Promise.all([loadLocalManifest(), loadLocalManifest()]);
+    expect(a).toBe(b);
+    expect(await loadLocalManifest()).toBe(a);
+    expect(f).toHaveBeenCalledTimes(1);
   });
 });

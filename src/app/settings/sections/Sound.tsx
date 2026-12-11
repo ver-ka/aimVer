@@ -1,19 +1,21 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createSfx, type Sfx, type SfxName } from '../../../audio/sfx';
-import type { SoundChoice } from '../../../audio/library';
-import type { Settings } from '../../../store';
-import { Button } from '../../components/Button';
+import { PUBLIC_SOUNDS, SOUND_CHOICES, type LocalManifest, type SoundChoice } from '../../../audio/library';
+import { loadLocalManifest } from '../../../audio/local';
+import { SOUND_SLOTS, type Settings, type SoundSlot } from '../../../store';
+import { Button, IconButton } from '../../components/Button';
 import { PlayIcon } from '../../components/icons';
 import { getSettings, updateSettings } from '../../components/useSettings';
-import { SFX_LABEL, SOUND_LABEL } from '../labels';
+import { SFX_LABEL, SLOT_LABEL, SOUND_LABEL, type SettingId } from '../labels';
 import { hintId, Setting } from '../Setting';
 import { setVolume } from '../logic';
 
 const NAMES: readonly SfxName[] = ['hit', 'move', 'confirm', 'back'];
-// Task 4 replaces this screen with the full library; until then, the four old hit choices.
-const HIT_CHOICES: readonly SoundChoice[] = ['thock', 'tone', 'click', 'off'];
+const SLOT_HINT: Readonly<Record<SoundSlot, SettingId>> = { hit: 'hitSound', kill: 'killSound', miss: 'missSound', track: 'trackSound' };
+const PLAIN: readonly SoundChoice[] = [...PUBLIC_SOUNDS, 'off'];
+const isChoice = (v: string): v is SoundChoice => SOUND_CHOICES.some((c) => c === v);
 
 export function SoundSection({ s }: { s: Settings }) {
   const audio = useRef<AudioContext | null>(null);
@@ -35,13 +37,26 @@ export function SoundSection({ s }: { s: Settings }) {
     [],
   );
 
-  async function preview(name: SfxName) {
+  // The local sounds the manifest lists, for the select (they show before any sound has played).
+  const [local, setLocal] = useState<LocalManifest | null>(null);
+  useEffect(() => {
+    let live = true;
+    void loadLocalManifest().then((m) => {
+      if (live) setLocal(m);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  // Plays once the sounds are ready, even when a click came while they were still loading.
+  async function withSfx(play: (ready: Sfx) => void) {
     try {
       // Created inside the click so the browser allows it to start.
       if (audio.current === null) audio.current = new AudioContext();
       const ctx = audio.current;
       await ctx.resume();
-      if (pending.current === null) pending.current = createSfx(ctx);
+      if (pending.current === null) pending.current = loadLocalManifest().then((m) => createSfx(ctx, { local: m }));
       const attempt = pending.current;
       let ready: Sfx;
       try {
@@ -52,15 +67,21 @@ export function SoundSection({ s }: { s: Settings }) {
       }
       sfx.current = ready;
       apply(ready, getSettings());
-      ready.play(name);
+      play(ready);
     } catch {
       // Audio unavailable or refused: stay silent.
     }
   }
 
-  function choose(hit: SoundChoice) {
-    updateSettings((cur) => (cur.sound.hit === hit ? cur : { ...cur, sound: { ...cur.sound, hit } }));
-    void preview('hit'); // reads the choice back from the settings just saved
+  function choose(slot: SoundSlot, choice: SoundChoice) {
+    updateSettings((cur) => (cur.sound[slot] === choice ? cur : { ...cur, sound: { ...cur.sound, [slot]: choice } }));
+    void withSfx((ready) => ready.preview(slot)); // reads the choice back from the settings just saved
+  }
+
+  function setLevel(slot: SoundSlot, level: number) {
+    if (!Number.isFinite(level) || level < 0 || level > 1) return;
+    updateSettings((cur) => ({ ...cur, sound: { ...cur.sound, levels: { ...cur.sound.levels, [slot]: level } } }));
+    if (sfx.current) apply(sfx.current, getSettings());
   }
 
   return (
@@ -96,30 +117,73 @@ export function SoundSection({ s }: { s: Settings }) {
           }}
         />
       </Setting>
-      <Setting id="hitSound" name="hit sound">
-        <div className="seg" role="group" aria-label="hit sound" aria-describedby={hintId('hitSound')} data-testid="hit">
-          {HIT_CHOICES.map((h) => (
-            <button
-              key={h}
-              type="button"
-              aria-pressed={s.sound.hit === h}
-              data-testid={`hit-${h}`}
-              onClick={() => choose(h)}
-            >
-              {SOUND_LABEL[h]}
-            </button>
-          ))}
-        </div>
-      </Setting>
+      {SOUND_SLOTS.map((slot) => {
+        const stored = s.sound[slot];
+        const here = PLAIN.includes(stored) || (local?.sounds.some((l) => l.id === stored) ?? false);
+        return (
+          <Setting key={slot} id={SLOT_HINT[slot]} name={SLOT_LABEL[slot]}>
+            <div className="snd">
+              <select
+                aria-label={SLOT_LABEL[slot]}
+                aria-describedby={hintId(SLOT_HINT[slot])}
+                data-testid={`choice-${slot}`}
+                value={stored}
+                onChange={(e) => {
+                  if (isChoice(e.target.value)) choose(slot, e.target.value);
+                }}
+              >
+                {PUBLIC_SOUNDS.map((id) => (
+                  <option key={id} value={id}>
+                    {SOUND_LABEL[id]}
+                  </option>
+                ))}
+                <option value="off">{SOUND_LABEL.off}</option>
+                {local !== null && local.sounds.length > 0 && (
+                  <optgroup label="local">
+                    {local.sounds.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {SOUND_LABEL[l.id]}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {!here && (
+                  <option value={stored} disabled>
+                    {SOUND_LABEL[stored]} (local only)
+                  </option>
+                )}
+              </select>
+              <IconButton label={`play ${SLOT_LABEL[slot]}`} icon={<PlayIcon size={14} />} data-testid={`play-${slot}`} onClick={() => void withSfx((ready) => ready.preview(slot))} />
+              <input
+                type="range"
+                aria-label={`${SLOT_LABEL[slot]} level`}
+                aria-describedby={hintId(SLOT_HINT[slot])}
+                min={0}
+                max={100}
+                step={1}
+                data-testid={`level-${slot}`}
+                value={Math.round(s.sound.levels[slot] * 100)}
+                onChange={(e) => setLevel(slot, e.target.valueAsNumber / 100)}
+              />
+            </div>
+          </Setting>
+        );
+      })}
       <Setting id="soundPreview" name="preview">
         <div className="btns" role="group" aria-label="preview" aria-describedby={hintId('soundPreview')}>
           {NAMES.map((n) => (
-            <Button key={n} icon={<PlayIcon size={14} />} data-testid={`sound-${n}`} onClick={() => void preview(n)}>
+            <Button key={n} icon={<PlayIcon size={14} />} data-testid={`sound-${n}`} onClick={() => void withSfx((ready) => ready.play(n))}>
               {SFX_LABEL[n]}
             </Button>
           ))}
         </div>
       </Setting>
+      <p className="snd-credit" data-testid="sound-credit">
+        osu sounds: ppy,{' '}
+        <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener noreferrer">
+          cc by-nc 4.0
+        </a>
+      </p>
     </div>
   );
 }
