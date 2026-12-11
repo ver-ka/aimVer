@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type RefObject } from 'react';
+import { loadLocalManifest } from '../../audio/local';
 import { createSfx, type Sfx } from '../../audio/sfx';
 import { FrameStats } from '../../game/frames';
 import type { TaskDeps } from '../../game/session';
@@ -10,7 +11,7 @@ import { createPointerLockInput, FakeInput, type InputSource, type LockResult } 
 import { arenaDrawn, createArena, drawInfo, type Arena, type ArenaDrawn, type DrawInfo } from '../../render/arena';
 import { mountCrosshair } from '../../render/crosshair';
 import { resolveDisplay, skyTone, type ResolvedDisplay } from '../../render/display';
-import { effectiveHit, loadPerformance, saveLastRaw, type Settings } from '../../store';
+import { effectiveSounds, loadPerformance, saveLastRaw, type Settings } from '../../store';
 import { honoursTestMode, parseMode, type Mode } from './mode';
 import { getSettings } from '../components/useSettings';
 import { useSupporter } from '../components/useSupporter';
@@ -66,7 +67,7 @@ export interface Engine {
   running: Running | null;
   audio: AudioContext | null;
   sfx: Sfx | null;
-  /** Whether the player is a supporter (useSupporter): a supporter pack's hit sound plays only then. */
+  /** Whether the player is a supporter (useSupporter): a supporter sound, in any slot, plays only then. */
   supporter: boolean;
   starting: boolean;
   /** Bumped per run so late async work from an old run is ignored. */
@@ -93,14 +94,11 @@ export function restoreSky(stage: HTMLElement | null, s: Settings): void {
 }
 
 function applySound(sfx: Sfx, s: Settings, supporter: boolean): void {
-  const v = s.sound.volume;
-  sfx.setVolume(Number.isFinite(v) ? v : 0);
-  sfx.setMuted(s.sound.muted === true);
-  sfx.setHit(effectiveHit(s.sound.hit, supporter));
+  sfx.apply(effectiveSounds(s.sound, supporter));
 }
 
 /**
- * The run's sound, made once per engine: an AudioContext and its hit sound (`createSfx`). Making a
+ * The run's sound, made once per engine: an AudioContext and its sounds (`createSfx`). Making a
  * context can take a long task (about 200 ms measured), so it is made while the start screen sits
  * idle, not on the start click. Made outside a gesture, it starts suspended; the start resumes it.
  */
@@ -108,7 +106,9 @@ function makeSound(engineRef: RefObject<Engine | null>, e: Engine): void {
   if (e.audio || typeof AudioContext === 'undefined') return;
   const ctx = new AudioContext({ latencyHint: 'interactive' });
   e.audio = ctx;
-  createSfx(ctx, ['hit']) // the only sound a run plays; the file is the 'tone' choice
+  // A run plays no UI sounds; the local manifest answers null outside development.
+  loadLocalManifest()
+    .then((local) => createSfx(ctx, { ui: [], local }))
     .then((sfx) => {
       if (engineRef.current !== e) return;
       e.sfx = sfx;

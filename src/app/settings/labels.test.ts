@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { COLOUR_BLIND, HIT_SOUNDS, MAP_THEMES, START_MODES } from '../../store';
+import { COLOUR_BLIND, MAP_THEMES, SOUND_SLOTS, START_MODES } from '../../store';
+import { SOUND_CHOICES } from '../../audio/library';
 import { labelCaseOk } from '../copy';
 import { SETTINGS_TABS } from './logic';
-import { COLOUR_BLIND_LABEL, HIT_SOUND_LABEL, MAP_THEME_LABEL, SETTING_HINTS, SFX_LABEL, SHADING_LABEL, START_LABEL, TAB_LABEL } from './labels';
+import { COLOUR_BLIND_LABEL, MAP_THEME_LABEL, SETTING_HINTS, SFX_LABEL, SHADING_LABEL, SLOT_LABEL, SOUND_LABEL, START_LABEL, TAB_LABEL } from './labels';
 
 describe('settings labels', () => {
   it('each map covers its value list', () => {
@@ -10,7 +11,8 @@ describe('settings labels', () => {
     expect(Object.keys(START_LABEL)).toEqual([...START_MODES]);
     expect(Object.keys(MAP_THEME_LABEL)).toEqual([...MAP_THEMES]);
     expect(Object.keys(COLOUR_BLIND_LABEL)).toEqual([...COLOUR_BLIND]);
-    expect(Object.keys(HIT_SOUND_LABEL)).toEqual([...HIT_SOUNDS]);
+    expect(Object.keys(SOUND_LABEL).sort()).toEqual([...SOUND_CHOICES].sort());
+    expect(Object.keys(SLOT_LABEL)).toEqual([...SOUND_SLOTS]);
     expect(Object.keys(SHADING_LABEL)).toEqual(['lit', 'flat']);
     expect(Object.keys(SFX_LABEL)).toEqual(['hit', 'move', 'confirm', 'back']);
   });
@@ -23,9 +25,19 @@ describe('settings labels', () => {
   });
 
   it('every label is lowercase', () => {
-    for (const map of [TAB_LABEL, START_LABEL, MAP_THEME_LABEL, COLOUR_BLIND_LABEL, HIT_SOUND_LABEL, SHADING_LABEL, SFX_LABEL]) {
+    for (const map of [TAB_LABEL, START_LABEL, MAP_THEME_LABEL, COLOUR_BLIND_LABEL, SOUND_LABEL, SLOT_LABEL, SHADING_LABEL, SFX_LABEL]) {
       for (const text of Object.values(map)) expect(labelCaseOk(text), text).toBe(true);
     }
+  });
+
+  it('names the sounds and slots as the brief says', () => {
+    expect(SOUND_LABEL['osu-hit']).toBe('osu hit');
+    expect(SOUND_LABEL['osu-break']).toBe('osu break');
+    expect(SOUND_LABEL.vice).toBe('vice');
+    expect(Object.values(SLOT_LABEL)).toEqual(['hit sound', 'kill sound', 'miss sound', 'tracking sound']);
+    expect(SETTING_HINTS.killSound).toBe('plays with every hit, since every target falls in one');
+    expect(SETTING_HINTS.missSound).toBe('the sound a missed shot makes');
+    expect(SETTING_HINTS.trackSound).toBe('ticks while your aim is on the target in tracking');
   });
 
   it('the hints that were wrong or vague say what the setting does', () => {

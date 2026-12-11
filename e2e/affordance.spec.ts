@@ -40,14 +40,30 @@ test('segmented groups show the selected option filled and ringed', async ({ pag
   await segmented(page.getByRole('group', { name: 'duration' }), pressed);
   await page.goto('/settings');
   await segmented(page.getByTestId('start'), pressed);
-  await page.goto('/settings?tab=sound');
-  await segmented(page.getByTestId('hit'), pressed);
 
   // the leaderboard's switches are links: the current one is chosen
   await useFake(page, fixtureState(FIXTURE_NOW));
   await page.clock.setFixedTime(FIXTURE_NOW);
   await page.goto('/leaderboards');
   await segmented(page.getByTestId('lb-periods'), '[aria-current="page"]');
+});
+
+test('the sound tab\'s select and credit link follow the theme', async ({ page }) => {
+  await page.route('**/sfx/local/manifest.json', (r) => r.fulfill({ status: 404 }));
+  for (const [mode, key, theme] of [['dark', 'aimver.theme.dark', 'ice'], ['light', 'aimver.theme.light', 'paper']]) {
+    await page.addInitScript(([m, k, t]) => {
+      localStorage.setItem('aimver.mode', m);
+      localStorage.setItem(k, t);
+    }, [mode, key, theme]);
+    await page.goto('/settings?tab=sens');
+    const look = (l: Locator) => l.evaluate((e) => { const c = getComputedStyle(e); return [c.backgroundColor, c.color, c.borderTopColor]; });
+    const themed = await look(page.getByTestId('game'));
+    await page.goto('/settings?tab=sound');
+    expect(await look(page.getByTestId('choice-hit')), `${theme} select`).toEqual(themed);
+    const links = page.getByTestId('sound-credit').getByRole('link');
+    await expect(links).toHaveCount(2);
+    for (const link of await links.all()) expect(await css(link, 'color'), `${theme} link`).toBe(await paletteColour(page, '--dim'));
+  }
 });
 
 test('selectable cards are checked', async ({ page }) => {

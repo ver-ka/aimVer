@@ -1,20 +1,28 @@
-/**
- * The sound a hit plays: synthesized thock (default) or click, the tone file, or none; or one of the
- * supporter packs' (perk 3), which play only while the player is a supporter (effectiveHit).
- */
-export type HitSound = 'thock' | 'tone' | 'click' | 'off' | 'glass' | 'arcade' | 'soft';
-export const SUPPORTER_HIT_SOUNDS = ['glass', 'arcade', 'soft'] as const;
-export const HIT_SOUNDS: readonly HitSound[] = ['thock', 'tone', 'click', 'off', ...SUPPORTER_HIT_SOUNDS];
+import { SOUND_CHOICES, isSupporterSound, type SoundChoice } from '../audio/library';
 
-/** Whether a hit sound is a supporter pack's, which only a supporter can pick and hear in play. */
-export const isSupporterSound = (v: HitSound): boolean => (SUPPORTER_HIT_SOUNDS as readonly string[]).includes(v);
+/** The four moments that can each play a sound. */
+export type SoundSlot = 'hit' | 'kill' | 'miss' | 'track';
+export const SOUND_SLOTS: readonly SoundSlot[] = ['hit', 'kill', 'miss', 'track'];
 
 /**
- * The hit sound that plays: a supporter pack's only for a supporter, the thock otherwise. The stored
- * choice is never rewritten, so it plays again when the player supports again.
+ * What a slot plays for this player: a supporter sound only for a supporter, else the slot's default
+ * (hit: thock; kill, miss, tracking: off). The stored choice is never rewritten, so it plays again
+ * when the player supports again.
  */
-export function effectiveHit(hit: HitSound, supporter: boolean): HitSound {
-  return !supporter && isSupporterSound(hit) ? 'thock' : hit;
+export function effectiveSound(slot: SoundSlot, choice: SoundChoice, supporter: boolean): SoundChoice {
+  return !supporter && isSupporterSound(choice) ? DEFAULT_SETTINGS.sound[slot] : choice;
+}
+
+/** The sound settings with every slot through effectiveSound: what a run's Sfx is given (a copy). */
+export function effectiveSounds(sound: Settings['sound'], supporter: boolean): Settings['sound'] {
+  return {
+    ...sound,
+    hit: effectiveSound('hit', sound.hit, supporter),
+    kill: effectiveSound('kill', sound.kill, supporter),
+    miss: effectiveSound('miss', sound.miss, supporter),
+    track: effectiveSound('track', sound.track, supporter),
+    levels: { ...sound.levels },
+  };
 }
 
 /**
@@ -49,7 +57,16 @@ export interface Settings {
   mice: MouseProfile[];
   activeMouseId: string;
   crosshair: CrosshairSettings;
-  sound: { volume: number; muted: boolean; hit: HitSound };
+  sound: {
+    volume: number;
+    muted: boolean;
+    hit: SoundChoice;
+    kill: SoundChoice;
+    miss: SoundChoice;
+    track: SoundChoice;
+    /** Each slot's own loudness, 0 to 1, times the master volume. */
+    levels: Record<SoundSlot, number>;
+  };
   durationMs: 15000 | 30000 | 60000;
   display: DisplaySettings;
   start: StartMode;
@@ -86,7 +103,7 @@ function makeDefaults(): Settings {
     dot: { on: false, size: 2, opacity: 1 },
     inner: { on: true, length: 5, thickness: 2, offset: 2, opacity: 1 },
   },
-  sound: { volume: 0.6, muted: false, hit: 'thock' },
+  sound: { volume: 0.6, muted: false, hit: 'thock', kill: 'off', miss: 'off', track: 'off', levels: { hit: 1, kill: 1, miss: 1, track: 1 } },
   durationMs: 30000,
   display: makeDisplay(),
   start: 'first shot',
@@ -104,7 +121,7 @@ const pos = (v: unknown, d: number): number => (typeof v === 'number' && Number.
 const nonNeg = (v: unknown, d: number): number => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : d);
 const unit = (v: unknown, d: number): number => (typeof v === 'number' && v >= 0 && v <= 1 ? v : d);
 const sub = (v: unknown): Obj => (isObj(v) ? v : {});
-const hitSound = (v: unknown, d: HitSound): HitSound => (HIT_SOUNDS.find((h) => h === v) ?? d);
+const choice = (v: unknown, d: SoundChoice): SoundChoice => SOUND_CHOICES.find((c) => c === v) ?? d;
 
 function mice(v: unknown): MouseProfile[] {
   if (!Array.isArray(v)) return makeDefaults().mice;
@@ -177,6 +194,7 @@ function merge(raw: unknown): Settings {
   const list = mice(r.mice);
   const active = typeof r.activeMouseId === 'string' && list.some((m) => m.id === r.activeMouseId) ? r.activeMouseId : list[0].id;
   const s = sub(r.sound);
+  const lv = sub(s.levels);
   const dur = r.durationMs;
   return {
     gameId: typeof r.gameId === 'string' ? r.gameId : null,
@@ -185,7 +203,20 @@ function merge(raw: unknown): Settings {
     mice: list,
     activeMouseId: active,
     crosshair: crosshair(r.crosshair),
-    sound: { volume: unit(s.volume, d.sound.volume), muted: bool(s.muted, d.sound.muted), hit: hitSound(s.hit, d.sound.hit) },
+    sound: {
+      volume: unit(s.volume, d.sound.volume),
+      muted: bool(s.muted, d.sound.muted),
+      hit: choice(s.hit, d.sound.hit),
+      kill: choice(s.kill, d.sound.kill),
+      miss: choice(s.miss, d.sound.miss),
+      track: choice(s.track, d.sound.track),
+      levels: {
+        hit: unit(lv.hit, 1),
+        kill: unit(lv.kill, 1),
+        miss: unit(lv.miss, 1),
+        track: unit(lv.track, 1),
+      },
+    },
     durationMs: dur === 15000 || dur === 30000 || dur === 60000 ? dur : d.durationMs,
     display: display(r.display),
     start: START_MODES.find((m) => m === r.start) ?? d.start,

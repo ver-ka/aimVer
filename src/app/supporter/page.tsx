@@ -70,8 +70,8 @@ export default function SupporterPage() {
           >
             your name in one of 12 colours on the leaderboards, your profile and in rooms
           </Perk>
-          <Perk title="hit sounds" art={<SoundPreviews />}>
-            three more hit sounds: glass, arcade and soft
+          <Perk title="sounds" art={<SoundPreviews />}>
+            three more sounds for hits, kills, misses or tracking: glass, arcade and soft
           </Perk>
           <Perk
             title="themes"

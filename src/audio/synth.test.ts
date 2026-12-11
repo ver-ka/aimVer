@@ -65,7 +65,7 @@ describe('tone colour', () => {
   });
 });
 
-// The supporter packs' hit sounds (perk 3).
+// The supporter sounds (perk 3).
 const packRenders: [string, (rate: number) => Float32Array][] = [
   ['glass hit', renderGlass],
   ['arcade hit', renderArcade],

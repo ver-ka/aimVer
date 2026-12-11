@@ -22,7 +22,7 @@ export function SupporterCard({ profile }: { profile: OwnProfile }): ReactElemen
         <Link href="/supporter">supporter</Link>
       ) : (
         <>
-          <Link href={settingsHref('sound')}>hit sounds</Link>
+          <Link href={settingsHref('sound')}>sounds</Link>
           <Link href={settingsHref('display')}>themes</Link>
         </>
       )}

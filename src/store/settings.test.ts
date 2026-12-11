@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_DISPLAY, DEFAULT_SETTINGS, HIT_SOUNDS, START_MODES, SUPPORTER_HIT_SOUNDS, activeMouse, effectiveHit, hasStoredSettings, loadSettings, saveSettings } from './settings';
+import { SUPPORTER_SOUNDS } from '../audio/library';
+import { DEFAULT_DISPLAY, DEFAULT_SETTINGS, START_MODES, activeMouse, effectiveSound, effectiveSounds, hasStoredSettings, loadSettings, saveSettings } from './settings';
 
 const KEY = 'aimver.settings.v1';
 
@@ -33,7 +34,15 @@ describe('settings', () => {
     expect(DEFAULT_SETTINGS.mice).toHaveLength(1);
     expect(DEFAULT_SETTINGS.mice[0]).toMatchObject({ name: 'mouse', dpi: 800 });
     expect(DEFAULT_SETTINGS.crosshair.color).toBe('#98c379');
-    expect(DEFAULT_SETTINGS.sound).toEqual({ volume: 0.6, muted: false, hit: 'thock' });
+    expect(DEFAULT_SETTINGS.sound).toEqual({
+      volume: 0.6,
+      muted: false,
+      hit: 'thock',
+      kill: 'off',
+      miss: 'off',
+      track: 'off',
+      levels: { hit: 1, kill: 1, miss: 1, track: 1 },
+    });
     expect(DEFAULT_SETTINGS.durationMs).toBe(30000);
     expect(DEFAULT_SETTINGS.start).toBe('first shot');
   });
@@ -70,18 +79,18 @@ describe('settings', () => {
     expect(s.cm360).toBe(50);
     expect(s.fov).toBe(103);
     expect(s.durationMs).toBe(30000);
-    expect(s.sound).toEqual({ volume: DEFAULT_SETTINGS.sound.volume, muted: true, hit: 'thock' });
+    expect(s.sound).toEqual({ ...DEFAULT_SETTINGS.sound, muted: true });
   });
 
   it('loads stored settings from before the hit sound with the thock default', () => {
     store.set(KEY, '{"cm360":40,"sound":{"volume":0.3,"muted":true}}');
     const s = loadSettings();
     expect(s.cm360).toBe(40);
-    expect(s.sound).toEqual({ volume: 0.3, muted: true, hit: 'thock' });
+    expect(s.sound).toEqual({ ...DEFAULT_SETTINGS.sound, volume: 0.3, muted: true });
   });
 
   it('keeps every valid hit sound and repairs invalid ones to thock', () => {
-    for (const hit of HIT_SOUNDS) {
+    for (const hit of ['thock', 'tone', 'click', 'off']) {
       store.set(KEY, JSON.stringify({ sound: { volume: 0.5, muted: false, hit } }));
       expect(loadSettings().sound.hit).toBe(hit);
     }
@@ -95,32 +104,68 @@ describe('settings', () => {
     expect(loadSettings().sound).toEqual(DEFAULT_SETTINGS.sound);
   });
 
+  it('an old stored sound { volume, muted, hit: tone } parses with the new fields at their defaults', () => {
+    store.set(KEY, '{"sound":{"volume":0.4,"muted":false,"hit":"tone"}}');
+    expect(loadSettings().sound).toEqual({ ...DEFAULT_SETTINGS.sound, volume: 0.4, hit: 'tone' });
+  });
+
+  it('a local id such as vice is kept in every slot', () => {
+    store.set(KEY, JSON.stringify({ sound: { hit: 'vice', kill: 'vice', miss: 'ricochet', track: 'kick' } }));
+    const s = loadSettings().sound;
+    expect([s.hit, s.kill, s.miss, s.track]).toEqual(['vice', 'vice', 'ricochet', 'kick']);
+  });
+
+  it('a supporter sound is kept in every slot, whoever reads it (the gate is effectiveSound, not the store)', () => {
+    store.set(KEY, JSON.stringify({ sound: { hit: 'glass', kill: 'arcade', miss: 'soft', track: 'glass' } }));
+    const s = loadSettings().sound;
+    expect([s.hit, s.kill, s.miss, s.track]).toEqual(['glass', 'arcade', 'soft', 'glass']);
+    store.set(KEY, JSON.stringify({ sound: { volume: 0.5, muted: false, hit: 'glass' } })); // the supporter branch's older shape
+    expect(loadSettings().sound).toEqual({ ...DEFAULT_SETTINGS.sound, volume: 0.5, hit: 'glass' });
+  });
+
+  it('effectiveSound: a supporter sound plays only for a supporter, else the slot default; the rest for anyone', () => {
+    for (const id of SUPPORTER_SOUNDS) {
+      expect(effectiveSound('hit', id, false)).toBe('thock');
+      for (const slot of ['kill', 'miss', 'track'] as const) expect(effectiveSound(slot, id, false)).toBe('off');
+      for (const slot of ['hit', 'kill', 'miss', 'track'] as const) expect(effectiveSound(slot, id, true)).toBe(id);
+    }
+    for (const id of ['thock', 'tone', 'click', 'osu-tick', 'vice', 'off'] as const) {
+      for (const slot of ['hit', 'kill', 'miss', 'track'] as const) {
+        expect(effectiveSound(slot, id, false)).toBe(id);
+        expect(effectiveSound(slot, id, true)).toBe(id);
+      }
+    }
+  });
+
+  it('effectiveSounds gates a supporter sound in a non-hit slot for a non-supporter and leaves the stored settings alone', () => {
+    const stored = { ...DEFAULT_SETTINGS.sound, hit: 'click' as const, kill: 'glass' as const, miss: 'soft' as const, track: 'arcade' as const, levels: { hit: 1, kill: 0.5, miss: 0.4, track: 0.3 } };
+    const before = JSON.stringify(stored);
+    const out = effectiveSounds(stored, false);
+    expect(out).toEqual({ ...stored, kill: 'off', miss: 'off', track: 'off' });
+    expect(out.levels).not.toBe(stored.levels);
+    expect(JSON.stringify(stored)).toBe(before);
+    expect(effectiveSounds(stored, true)).toEqual(stored);
+    expect(saveSettings({ ...DEFAULT_SETTINGS, sound: stored })).toBe(true);
+    effectiveSounds(loadSettings().sound, false);
+    expect(loadSettings().sound).toEqual(stored);
+  });
+
+  it('an unknown id falls back to the slot default (hit thock, others off)', () => {
+    store.set(KEY, JSON.stringify({ sound: { hit: 'nope', kill: 'nope', miss: 3, track: 'constructor' } }));
+    const s = loadSettings().sound;
+    expect([s.hit, s.kill, s.miss, s.track]).toEqual(['thock', 'off', 'off', 'off']);
+  });
+
+  it('a level outside 0..1 falls back to 1', () => {
+    store.set(KEY, JSON.stringify({ sound: { levels: { hit: 0.5, kill: 2, miss: -1, track: 'x' } } }));
+    expect(loadSettings().sound.levels).toEqual({ hit: 0.5, kill: 1, miss: 1, track: 1 });
+    store.set(KEY, JSON.stringify({ sound: { levels: 'loud' } }));
+    expect(loadSettings().sound.levels).toEqual({ hit: 1, kill: 1, miss: 1, track: 1 });
+  });
+
   it('round-trips the hit sound', () => {
     expect(saveSettings({ ...DEFAULT_SETTINGS, sound: { ...DEFAULT_SETTINGS.sound, hit: 'off' } })).toBe(true);
     expect(loadSettings().sound.hit).toBe('off');
-  });
-
-  it('lists the supporter packs\' hit sounds after the free ones', () => {
-    expect(HIT_SOUNDS).toEqual(['thock', 'tone', 'click', 'off', 'glass', 'arcade', 'soft']);
-    expect(SUPPORTER_HIT_SOUNDS).toEqual(['glass', 'arcade', 'soft']);
-  });
-
-  it('keeps a stored supporter hit sound whoever reads it (the gate is effectiveHit, not the store)', () => {
-    store.set(KEY, JSON.stringify({ sound: { volume: 0.5, muted: false, hit: 'glass' } }));
-    expect(loadSettings().sound).toEqual({ volume: 0.5, muted: false, hit: 'glass' });
-  });
-
-  it('effectiveHit: supporter choices play only for a supporter, the rest for anyone', () => {
-    expect(effectiveHit('glass', false)).toBe('thock');
-    expect(effectiveHit('glass', true)).toBe('glass');
-    for (const h of SUPPORTER_HIT_SOUNDS) {
-      expect(effectiveHit(h, false)).toBe('thock');
-      expect(effectiveHit(h, true)).toBe(h);
-    }
-    for (const h of ['thock', 'tone', 'click', 'off'] as const) {
-      expect(effectiveHit(h, false)).toBe(h);
-      expect(effectiveHit(h, true)).toBe(h);
-    }
   });
 
   it('loads stored settings from before the start setting with first shot', () => {

@@ -111,7 +111,7 @@ export function renderClick(rate: number): Float32Array {
   return out;
 }
 
-// The supporter packs' hit sounds (perk 3): glass, arcade and soft. Each is under 0.25 s and
+// The supporter sounds (perk 3): glass, arcade and soft, for any slot. Each is under 0.25 s and
 // normalised to the same -3 dBFS peak as the thock.
 
 export const GLASS_S = 0.14;

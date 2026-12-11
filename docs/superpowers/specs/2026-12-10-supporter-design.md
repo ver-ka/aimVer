@@ -277,8 +277,17 @@ granted by the owner's script.
   comps time (pack `comp`; months default to round(days / 30)); `npm run supporter:revoke -- <grant id>`
   revokes one grant (reason `owner`, safe to repeat).
 - **Perks:** tiered supporter badge (1+, 6+, 24+ months, kept after lapse); name colour (12 presets, on
-  leaderboards, daily boards, profile and room members); hit sounds glass, arcade and soft; themes nebula
+  leaderboards, daily boards, profile and room members); sounds glass, arcade and soft; themes nebula
   (dark) and sand (light); custom profile banner.
+- **Supporter sounds** (after merging main's sound system, 2026-12-11): glass, arcade and soft are entries of
+  the sound library (`SUPPORTER_SOUNDS` in src/audio/library.ts), synthesized in src/audio/synth.ts and
+  loudness-matched to thock like every sound (`SUPPORTER_GAINS`, written by scripts/sfx.mts). Any of the
+  four slots (hit, kill, miss, tracking) can pick them: each slot's select has a group labelled `supporter`.
+  A non-supporter's choice plays the sound once and leaves the slot as it was, with an inline `supporter
+  perk` link to /supporter. What plays is `effectiveSound(slot, choice, supporter)`: a supporter sound for a
+  supporter, else the slot's default (hit thock; kill, miss, tracking off), applied wherever the engine is
+  given the sound settings (play, rooms, finder, check) and in the settings previews. The stored choice is
+  never rewritten; a lapsed supporter's pick shows `plays while you're a supporter`.
 - **Where it shows:** `/supporter` page (perks with previews, packs shown with a disabled `coming soon`
   button, terms of sale at `#terms`); a status card on the account page (active, ending in 5 days or less,
   lapsed; nothing for non-supporters); `supporter` in the account menu; a quiet `supporter` link in the footer.
@@ -289,6 +298,10 @@ granted by the owner's script.
 
 - **Menu sound packs dropped.** Move, confirm and back play nowhere outside the settings preview, so the
   perk would sell nothing; wiring menu sounds app-wide would change the game for everyone.
+- **The `supporter` tag is a select group.** Main's sound screen has a select per slot, and a native option
+  cannot hold a styled tag, so the three sit in an optgroup labelled `supporter`, as the local sounds sit
+  in one labelled `local`. Per the sounds design they now play loudness-matched (arcade at gain 0.574,
+  soft 0.841, glass 1), so arcade and soft are quieter than on the branch before the merge.
 - **Daily boards got the name colour** (`daily_page`, `daily_me`): they are leaderboards. The run share
   card keeps the plain name (the spec's "og share card name" is the profile card).
 - **Banners accept WebP or JPEG** (`profiles.banner_ext`): Safari's canvas may not encode WebP, so the
@@ -336,6 +349,8 @@ Stripe checkout and webhook, gifts, refund and dispute automation, the `?paid=` 
 `supporter_grant_of`, the owner's review of the refund, terms and privacy copy, and a refund contact channel.
 Minor findings parked in the ledger (for example: unban does not re-award the badge until the next
 recompute; the double profile read in the banner gate; `banner_lapsed_owners` scans all non-supporters).
+
+osu! sounds are CC BY-NC 4.0 (sounds design, Constraints): before any paid sale the osu! sounds must be removed or replaced — owner decision.
 
 ### Test results (final check)
 

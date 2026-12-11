@@ -104,6 +104,11 @@ export class Run {
     return this.drill.liveShots();
   }
 
+  /** Whether the aim was on the target at the latest tick (tracking only, else false). Allocation-free, side-effect-free. */
+  liveOnTarget(): boolean {
+    return this.drill.liveOnTarget?.() ?? false;
+  }
+
   result(): RunResult {
     return { ...this.drill.result(this.cfg.durationMs), endedAtMs: this.endedAtMs };
   }

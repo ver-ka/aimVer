@@ -82,6 +82,8 @@ export interface DrillLogic {
   /** Hits and shots so far, expired targets included as shots. Allocation-free, side-effect-free. */
   liveHits(): number;
   liveShots(): number;
+  /** Whether the aim was on the target at the latest tick; only tracking has one. Allocation-free, side-effect-free. */
+  liveOnTarget?(): boolean;
   result(durationMs: number): DrillResult;
 }
 

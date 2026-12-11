@@ -4,7 +4,7 @@ import { FIXTURE_NOW } from '../src/account/fake/fixtures';
 import { dailyRanked } from '../src/account/fake/daily';
 import { PROVIDER_USERS, emptyState, type FakeState } from '../src/account/fake/state';
 import { NAME_COLOURS } from '../src/account/nameColours';
-import { renderArcade } from '../src/audio/synth';
+import { renderArcade, renderGlass, renderSoft } from '../src/audio/synth';
 import { SETTINGS_KEY } from '../src/store';
 import { statusLine } from '../src/app/supporter/logic';
 import { DARK_THEME_KEY, LIGHT_THEME_KEY, MODE_KEY, SUPPORTER_HINT_KEY, themeLabel, type Theme } from '../src/app/mode';
@@ -287,87 +287,116 @@ test.describe('supporter hint', () => {
   });
 });
 
-// Supporter perk 3, the sound packs (Task 6): glass, arcade and soft hit sounds, tagged `supporter` on
-// the sound tab. Anyone can hear them; only a supporter can pick them.
-test.describe('sound packs', () => {
+// Supporter perk 3, the supporter sounds (Task 6): glass, arcade and soft, a group labelled `supporter`
+// in every slot's select on the sound tab (hit, kill, miss, tracking). Anyone can hear them; only a
+// supporter can pick them.
+test.describe('supporter sounds', () => {
   /** The supporter hint as useSupporter keeps it once the account has settled: '1' for a supporter, absent otherwise. */
   const hint = (page: Page) => page.evaluate((key) => localStorage.getItem(key), SUPPORTER_HINT_KEY);
   const stored = (page: Page) => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? '{}').sound, SETTINGS_KEY);
+  /** This machine may have a real local manifest: these tests want none. */
+  const noLocal = (page: Page) => page.route('**/sfx/local/manifest.json', (r) => r.fulfill({ status: 404 }));
+  const THOCK = 0.11;
 
-  test('a supporter picks arcade as their hit sound; a reload keeps it', async ({ page }) => {
+  test('every slot lists the supporter group; a supporter picks arcade for hits and glass for kills; a reload keeps them', async ({ page }) => {
+    await noLocal(page);
     const starts = await recordStarts(page);
     await useFake(page, signedIn('fan', {}, { supporter: { days: 30, months: 1 } }));
     await page.goto('/settings?tab=sound');
     await expect.poll(() => hint(page)).toBe('1');
-    const hit = page.getByTestId('hit');
-    await expect(hit.getByRole('button')).toHaveText(['thock', 'tone', 'click', 'off', 'glass supporter', 'arcade supporter', 'soft supporter']);
-    await expect(page.getByTestId('menu')).toHaveCount(0);
-    await expect(page.getByTestId('hit-perk')).toHaveCount(0);
+    for (const slot of ['hit', 'kill', 'miss', 'track']) {
+      const group = page.getByTestId(`supporter-${slot}`);
+      await expect(group).toHaveAttribute('label', 'supporter');
+      await expect(group.locator('option')).toHaveText(['glass', 'arcade', 'soft']);
+      await expect(page.getByTestId(`${slot}-perk`)).toHaveCount(0);
+    }
 
-    await page.getByTestId('hit-arcade').click();
-    await expect(page.getByTestId('hit-arcade')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('hit-thock')).toHaveAttribute('aria-pressed', 'false');
+    await page.getByTestId('choice-hit').selectOption('arcade');
     await expect.poll(starts).toHaveLength(1);
     expect((await starts())[0]).toBeCloseTo(seconds(renderArcade(RATE)), 3);
-    // the preview row plays what is picked
-    await page.getByTestId('sound-hit').click();
+    await expect(page.getByTestId('choice-hit')).toHaveValue('arcade');
+    await page.getByTestId('choice-kill').selectOption('glass');
     await expect.poll(starts).toHaveLength(2);
-    expect((await starts())[1]).toBeCloseTo(seconds(renderArcade(RATE)), 3);
+    expect((await starts())[1]).toBeCloseTo(seconds(renderGlass(RATE)), 3);
+    // the preview row plays what is picked: the hit and the kill together
+    await page.getByTestId('sound-hit').click();
+    await expect.poll(starts).toHaveLength(4);
+    expect((await starts())[2]).toBeCloseTo(seconds(renderArcade(RATE)), 3);
+    expect((await starts())[3]).toBeCloseTo(seconds(renderGlass(RATE)), 3);
     await expect(page.getByTestId('hit-perk')).toHaveCount(0);
-    expect(await stored(page)).toMatchObject({ hit: 'arcade' });
+    expect(await stored(page)).toMatchObject({ hit: 'arcade', kill: 'glass' });
     await noSentences(page, 'sound-panel', [], STRICT);
 
     await page.reload();
-    await page.getByRole('tab', { name: 'sound' }).click();
-    await expect(page.getByTestId('hit-arcade')).toHaveAttribute('aria-pressed', 'true');
-    expect(await stored(page)).toMatchObject({ hit: 'arcade' });
+    await expect(page.getByTestId('choice-hit')).toHaveValue('arcade');
+    await expect(page.getByTestId('choice-kill')).toHaveValue('glass');
+    expect(await stored(page)).toMatchObject({ hit: 'arcade', kill: 'glass' });
   });
 
-  test("a non-supporter's click on arcade plays it but leaves thock picked, with the link to /supporter", async ({ page }) => {
+  test("a non-supporter's choice of a supporter sound plays it but leaves the slot as it was, with the link to /supporter", async ({ page }) => {
+    await noLocal(page);
     const starts = await recordStarts(page);
     await useFake(page, signedIn('plain'));
     await staleHint(page);
     await page.goto('/settings?tab=sound');
     await expect.poll(() => hint(page)).toBeNull();
-    await expect(page.getByTestId('hit-thock')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('choice-hit')).toHaveValue('thock');
+    await expect(page.getByTestId('supporter-hit').locator('option')).toHaveText(['glass', 'arcade', 'soft']);
     await expect(page.getByTestId('hit-perk')).toHaveCount(0);
 
-    await page.getByTestId('hit-arcade').click();
+    await page.getByTestId('choice-hit').selectOption('arcade');
     await expect.poll(starts).toHaveLength(1);
     expect((await starts())[0]).toBeCloseTo(seconds(renderArcade(RATE)), 3);
-    await expect(page.getByTestId('hit-thock')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('hit-arcade')).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.getByTestId('choice-hit')).toHaveValue('thock');
     const perk = page.getByTestId('hit-perk');
     await expect(perk).toHaveText('supporter perk');
     await expect(perk).toHaveAttribute('href', '/supporter');
     await expect(page.getByTestId('hit-note')).toHaveCount(0);
     expect((await stored(page))?.hit ?? 'thock').toBe('thock');
-    // and the preview row still plays the thock
-    await page.getByTestId('sound-hit').click();
+
+    // a slot other than hit: the same
+    await page.getByTestId('choice-miss').selectOption('soft');
     await expect.poll(starts).toHaveLength(2);
-    expect((await starts())[1]).toBeCloseTo(0.11, 2);
+    expect((await starts())[1]).toBeCloseTo(seconds(renderSoft(RATE)), 3);
+    await expect(page.getByTestId('choice-miss')).toHaveValue('off');
+    await expect(page.getByTestId('miss-perk')).toHaveAttribute('href', '/supporter');
+    await expect(page.getByTestId('kill-perk')).toHaveCount(0);
+    expect((await stored(page))?.miss ?? 'off').toBe('off');
+
+    // and the preview row still plays the thock alone
+    await page.getByTestId('sound-hit').click();
+    await expect.poll(starts).toHaveLength(3);
+    expect((await starts())[2]).toBeCloseTo(THOCK, 2);
     await noSentences(page, 'sound-panel', [], STRICT);
     await page.reload();
-    await page.getByRole('tab', { name: 'sound' }).click();
-    await expect(page.getByTestId('hit-thock')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('choice-hit')).toHaveValue('thock');
+    await expect(page.getByTestId('choice-miss')).toHaveValue('off');
   });
 
-  test("a lapsed supporter's pick stays stored and marked, but the thock plays", async ({ page }) => {
+  test("a lapsed supporter's picks stay stored and marked in each slot, but the slots' defaults play", async ({ page }) => {
+    await noLocal(page);
     const starts = await recordStarts(page);
     await useFake(page, signedIn('gone', { supporterUntil: '2026-01-01T00:00:00.000Z', supporterMonths: 1 }));
     await page.addInitScript((key) => {
-      if (localStorage.getItem(key) === null) localStorage.setItem(key, JSON.stringify({ sound: { volume: 0.6, muted: false, hit: 'glass' } }));
+      if (localStorage.getItem(key) === null) localStorage.setItem(key, JSON.stringify({ sound: { volume: 0.6, muted: false, hit: 'glass', kill: 'arcade' } }));
     }, SETTINGS_KEY);
     await staleHint(page);
     await page.goto('/settings?tab=sound');
     await expect.poll(() => hint(page)).toBeNull();
-    await expect(page.getByTestId('hit-glass')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('hit-note')).toHaveText("plays while you're a supporter");
-    await expect(page.getByTestId('hit-perk')).toHaveAttribute('href', '/supporter');
+    await expect(page.getByTestId('choice-hit')).toHaveValue('glass');
+    await expect(page.getByTestId('choice-kill')).toHaveValue('arcade');
+    for (const slot of ['hit', 'kill']) {
+      await expect(page.getByTestId(`${slot}-note`)).toHaveText("plays while you're a supporter");
+      await expect(page.getByTestId(`${slot}-perk`)).toHaveAttribute('href', '/supporter');
+    }
+    await expect(page.getByTestId('miss-perk')).toHaveCount(0);
+    // the hit plays the thock and the kill its default, nothing
     await page.getByTestId('sound-hit').click();
-    await expect.poll(starts).toHaveLength(1);
-    expect((await starts())[0]).toBeCloseTo(0.11, 2);
-    expect(await stored(page)).toMatchObject({ hit: 'glass' });
+    await page.getByTestId('play-kill').click();
+    await page.getByTestId('sound-move').click(); // a sound that does play, so the silence above was waited out
+    await expect.poll(starts).toHaveLength(2);
+    expect((await starts())[0]).toBeCloseTo(THOCK, 2);
+    expect(await stored(page)).toMatchObject({ hit: 'glass', kill: 'arcade' });
   });
 });
 
@@ -563,7 +592,7 @@ test.describe('the supporter page', () => {
 
     // the five perks, each with its preview
     const perks = view(page).getByTestId('supporter-perks').getByRole('heading', { level: 3 });
-    await expect(perks).toHaveText(['supporter badge', 'name colour', 'hit sounds', 'themes', 'profile banner']);
+    await expect(perks).toHaveText(['supporter badge', 'name colour', 'sounds', 'themes', 'profile banner']);
     const badges = view(page).locator('.bdg[data-family="supporter"]');
     await expect(badges).toHaveCount(3);
     expect(await badges.evaluateAll((els) => els.map((e) => e.getAttribute('data-tier')))).toEqual(['1', '2', '3']);
@@ -596,7 +625,7 @@ test.describe('the supporter page', () => {
     for (const t of ['$2.99', '$7.99', '$24.99', 'coming soon', 'never renews']) expect(served).toContain(t);
   });
 
-  test('a preview button plays that hit sound, signed out', async ({ page }) => {
+  test('a preview button plays that supporter sound, signed out', async ({ page }) => {
     const starts = await recordStarts(page);
     await useFake(page);
     await page.goto('/supporter');
@@ -642,8 +671,8 @@ test.describe('account status', () => {
     const want = statusLine(end, 1, new Date());
     expect(want.kind).toBe('active');
     await expect(card(page).getByTestId('supporter-line')).toHaveText(want.text);
-    await expect(card(page).getByRole('link')).toHaveText(['hit sounds', 'themes']);
-    await expect(card(page).getByRole('link', { name: 'hit sounds' })).toHaveAttribute('href', '/settings?tab=sound');
+    await expect(card(page).getByRole('link')).toHaveText(['sounds', 'themes']);
+    await expect(card(page).getByRole('link', { name: 'sounds', exact: true })).toHaveAttribute('href', '/settings?tab=sound');
     await expect(card(page).getByRole('link', { name: 'themes' })).toHaveAttribute('href', '/settings?tab=display');
     // between the profile link and the editor
     const order = await page.getByTestId('account').evaluate((el) => [...el.children].map((c) => c.getAttribute('data-testid') ?? c.className));

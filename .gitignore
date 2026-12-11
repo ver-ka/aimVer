@@ -22,3 +22,6 @@ perf/results/
 
 # vercel (the CLI's link folder)
 .vercel
+
+# other games' sounds made by scripts/sfx.mts --tmack: never committed
+public/sfx/local/
