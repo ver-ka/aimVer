@@ -6,12 +6,8 @@ export type HitSound = 'thock' | 'tone' | 'click' | 'off' | 'glass' | 'arcade' |
 export const SUPPORTER_HIT_SOUNDS = ['glass', 'arcade', 'soft'] as const;
 export const HIT_SOUNDS: readonly HitSound[] = ['thock', 'tone', 'click', 'off', ...SUPPORTER_HIT_SOUNDS];
 
-/** The pack the menu sounds (move, confirm, back) come from: today's sounds, or a supporter pack's. */
-export type MenuSound = 'default' | (typeof SUPPORTER_HIT_SOUNDS)[number];
-export const MENU_SOUNDS: readonly MenuSound[] = ['default', ...SUPPORTER_HIT_SOUNDS];
-
-/** Whether a hit sound or menu pack is a supporter pack's, which only a supporter can pick and hear in play. */
-export const isSupporterSound = (v: HitSound | MenuSound): boolean => (SUPPORTER_HIT_SOUNDS as readonly string[]).includes(v);
+/** Whether a hit sound is a supporter pack's, which only a supporter can pick and hear in play. */
+export const isSupporterSound = (v: HitSound): boolean => (SUPPORTER_HIT_SOUNDS as readonly string[]).includes(v);
 
 /**
  * The hit sound that plays: a supporter pack's only for a supporter, the thock otherwise. The stored
@@ -19,11 +15,6 @@ export const isSupporterSound = (v: HitSound | MenuSound): boolean => (SUPPORTER
  */
 export function effectiveHit(hit: HitSound, supporter: boolean): HitSound {
   return !supporter && isSupporterSound(hit) ? 'thock' : hit;
-}
-
-/** The menu pack that plays: a supporter pack only for a supporter, the default otherwise (the stored choice is kept). */
-export function effectiveMenu(menu: MenuSound, supporter: boolean): MenuSound {
-  return !supporter && isSupporterSound(menu) ? 'default' : menu;
 }
 
 /**
@@ -58,7 +49,7 @@ export interface Settings {
   mice: MouseProfile[];
   activeMouseId: string;
   crosshair: CrosshairSettings;
-  sound: { volume: number; muted: boolean; hit: HitSound; menu: MenuSound };
+  sound: { volume: number; muted: boolean; hit: HitSound };
   durationMs: 15000 | 30000 | 60000;
   display: DisplaySettings;
   start: StartMode;
@@ -95,7 +86,7 @@ function makeDefaults(): Settings {
     dot: { on: false, size: 2, opacity: 1 },
     inner: { on: true, length: 5, thickness: 2, offset: 2, opacity: 1 },
   },
-  sound: { volume: 0.6, muted: false, hit: 'thock', menu: 'default' },
+  sound: { volume: 0.6, muted: false, hit: 'thock' },
   durationMs: 30000,
   display: makeDisplay(),
   start: 'first shot',
@@ -114,7 +105,6 @@ const nonNeg = (v: unknown, d: number): number => (typeof v === 'number' && Numb
 const unit = (v: unknown, d: number): number => (typeof v === 'number' && v >= 0 && v <= 1 ? v : d);
 const sub = (v: unknown): Obj => (isObj(v) ? v : {});
 const hitSound = (v: unknown, d: HitSound): HitSound => (HIT_SOUNDS.find((h) => h === v) ?? d);
-const menuSound = (v: unknown, d: MenuSound): MenuSound => (MENU_SOUNDS.find((m) => m === v) ?? d);
 
 function mice(v: unknown): MouseProfile[] {
   if (!Array.isArray(v)) return makeDefaults().mice;
@@ -195,12 +185,7 @@ function merge(raw: unknown): Settings {
     mice: list,
     activeMouseId: active,
     crosshair: crosshair(r.crosshair),
-    sound: {
-      volume: unit(s.volume, d.sound.volume),
-      muted: bool(s.muted, d.sound.muted),
-      hit: hitSound(s.hit, d.sound.hit),
-      menu: menuSound(s.menu, d.sound.menu),
-    },
+    sound: { volume: unit(s.volume, d.sound.volume), muted: bool(s.muted, d.sound.muted), hit: hitSound(s.hit, d.sound.hit) },
     durationMs: dur === 15000 || dur === 30000 || dur === 60000 ? dur : d.durationMs,
     display: display(r.display),
     start: START_MODES.find((m) => m === r.start) ?? d.start,

@@ -10,7 +10,7 @@ import { createPointerLockInput, FakeInput, type InputSource, type LockResult } 
 import { arenaDrawn, createArena, drawInfo, type Arena, type ArenaDrawn, type DrawInfo } from '../../render/arena';
 import { mountCrosshair } from '../../render/crosshair';
 import { resolveDisplay, skyTone, type ResolvedDisplay } from '../../render/display';
-import { effectiveHit, effectiveMenu, loadPerformance, saveLastRaw, type Settings } from '../../store';
+import { effectiveHit, loadPerformance, saveLastRaw, type Settings } from '../../store';
 import { honoursTestMode, parseMode, type Mode } from './mode';
 import { getSettings } from '../components/useSettings';
 import { useSupporter } from '../components/useSupporter';
@@ -97,7 +97,6 @@ function applySound(sfx: Sfx, s: Settings, supporter: boolean): void {
   sfx.setVolume(Number.isFinite(v) ? v : 0);
   sfx.setMuted(s.sound.muted === true);
   sfx.setHit(effectiveHit(s.sound.hit, supporter));
-  sfx.setMenu(effectiveMenu(s.sound.menu, supporter));
 }
 
 /**

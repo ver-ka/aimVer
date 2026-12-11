@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CLICK_S, SYNTH_PEAK, THOCK_S, renderArcade, renderClick, renderGlass, renderMenu, renderSoft, renderThock } from './synth';
+import { CLICK_S, SYNTH_PEAK, THOCK_S, renderArcade, renderClick, renderGlass, renderSoft, renderThock } from './synth';
 
 const peakOf = (d: Float32Array) => d.reduce((m, x) => Math.max(m, Math.abs(x)), 0);
 
@@ -65,14 +65,11 @@ describe('tone colour', () => {
   });
 });
 
-// The supporter packs (perk 3): three hit sounds and, per pack, its own move, confirm and back.
-const PACKS = ['glass', 'arcade', 'soft'] as const;
-const MENU = ['move', 'confirm', 'back'] as const;
+// The supporter packs' hit sounds (perk 3).
 const packRenders: [string, (rate: number) => Float32Array][] = [
   ['glass hit', renderGlass],
   ['arcade hit', renderArcade],
   ['soft hit', renderSoft],
-  ...PACKS.flatMap((p) => MENU.map((n): [string, (rate: number) => Float32Array] => [`${p} ${n}`, (rate) => renderMenu(p, n, rate)])),
 ];
 
 describe.each(packRenders)('%s', (_name, render) => {
@@ -100,16 +97,12 @@ describe.each(packRenders)('%s', (_name, render) => {
 
 describe('pack character', () => {
   const rate = 16000;
-  it('glass is bright, soft is muted, arcade sits between them, as hits and as menu sounds', () => {
+  it('glass is bright, soft is muted, arcade sits between them', () => {
     const c = (d: Float32Array) => centroid(d, rate);
     expect(c(renderGlass(rate))).toBeGreaterThan(1500);
     expect(c(renderSoft(rate))).toBeLessThan(500);
     expect(c(renderArcade(rate))).toBeGreaterThan(c(renderSoft(rate)));
     expect(c(renderArcade(rate))).toBeLessThan(c(renderGlass(rate)));
-    for (const n of MENU) {
-      expect(c(renderMenu('glass', n, rate))).toBeGreaterThan(c(renderMenu('soft', n, rate)));
-      expect(c(renderMenu('arcade', n, rate))).toBeGreaterThan(c(renderMenu('soft', n, rate)));
-    }
   });
 
   it('arcade is a square wave: its samples sit mostly on a few flat levels', () => {
@@ -117,13 +110,5 @@ describe('pack character', () => {
     let flat = 0;
     for (let i = 1; i < d.length; i++) if (d[i] === d[i - 1]) flat++;
     expect(flat / d.length).toBeGreaterThan(0.5);
-  });
-
-  it("each pack's move, confirm and back are three different sounds, none of them its hit", () => {
-    const hits = { glass: renderGlass, arcade: renderArcade, soft: renderSoft };
-    for (const p of PACKS) {
-      const all = [hits[p](8000), ...MENU.map((n) => renderMenu(p, n, 8000))].map((d) => Array.from(d).join(','));
-      expect(new Set(all).size).toBe(4);
-    }
   });
 });

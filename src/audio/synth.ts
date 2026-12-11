@@ -111,12 +111,8 @@ export function renderClick(rate: number): Float32Array {
   return out;
 }
 
-// The supporter packs (perk 3): glass, arcade and soft, each a hit sound and its own move, confirm and
-// back. Each is under 0.25 s and normalised to the same -3 dBFS peak as the thock.
-
-/** The packs' names, as in MenuSound and SUPPORTER_HIT_SOUNDS (store/settings), kept here so this file imports nothing. */
-export type SynthPack = 'glass' | 'arcade' | 'soft';
-export type MenuName = 'move' | 'confirm' | 'back';
+// The supporter packs' hit sounds (perk 3): glass, arcade and soft. Each is under 0.25 s and
+// normalised to the same -3 dBFS peak as the thock.
 
 export const GLASS_S = 0.14;
 export const ARCADE_S = 0.09;
@@ -139,21 +135,20 @@ const GLASS_PARTIALS: readonly (readonly [number, number, number])[] = [
 ];
 
 /**
- * A glass ping added into `out` from `startS`: the inharmonic partials of a struck bar, the higher ones
- * dying faster (`decay` scales every time constant), with a 1.5 ms high-passed noise tick for the strike.
- * Partials above 0.45 × rate are left out, so nothing folds back at a low rate.
+ * A glass ping into `out`: the inharmonic partials of a struck bar, the higher ones dying faster, with
+ * a 1.5 ms high-passed noise tick for the strike. Partials above 0.45 × rate are left out, so nothing
+ * folds back at a low rate.
  */
-function glassPing(out: Float32Array, rate: number, startS: number, f0: number, decay: number, seed: number): void {
-  const start = Math.round(startS * rate);
-  const rnd = noise(seed);
+function glassPing(out: Float32Array, rate: number, f0: number): void {
+  const rnd = noise(0x91a55);
   const a = lowpassCoef(2500, rate);
   let lp = 0;
-  for (let i = start; i < out.length; i++) {
-    const t = (i - start) / rate;
+  for (let i = 0; i < out.length; i++) {
+    const t = i / rate;
     let x = 0;
     for (const [ratio, level, tau] of GLASS_PARTIALS) {
       const f = f0 * ratio;
-      if (f < rate * 0.45) x += level * Math.sin(2 * Math.PI * f * t) * Math.exp(-t / (tau * decay));
+      if (f < rate * 0.45) x += level * Math.sin(2 * Math.PI * f * t) * Math.exp(-t / tau);
     }
     const r = rnd();
     lp += a * (r - lp);
@@ -166,7 +161,7 @@ function glassPing(out: Float32Array, rate: number, startS: number, f0: number, 
 const steps8 = (x: number): number => Math.ceil(Math.max(0, Math.min(1, x)) * 8) / 8;
 
 /**
- * Square-wave notes, one after another, `noteS` each, added into `out`: the phase runs on across the
+ * Square-wave notes, one after another, `noteS` each, into `out`: the phase runs on across the
  * notes, and each note's level decays in eight flat steps (time constant `tau`), each note starting a
  * little lower than the one before so the run fades out.
  */
@@ -182,18 +177,17 @@ function squareNotes(out: Float32Array, rate: number, freqs: readonly number[], 
 }
 
 /**
- * A felt mallet on a soft key, added into `out` from `startS`: a sine sagging 10% in pitch, a touch of
- * second harmonic, a 5 ms rounded attack and a low-passed (700 Hz) breath of noise for the felt.
+ * A felt mallet on a soft key, into `out`: a sine sagging 10% in pitch, a touch of second harmonic, a
+ * 5 ms rounded attack and a low-passed (700 Hz) breath of noise for the felt.
  */
-function feltTap(out: Float32Array, rate: number, startS: number, freq: number, tau: number, seed: number): void {
-  const start = Math.round(startS * rate);
-  const rnd = noise(seed);
+function feltTap(out: Float32Array, rate: number, freq: number, tau: number): void {
+  const rnd = noise(0x50f7);
   const a = lowpassCoef(700, rate);
   let lp1 = 0;
   let lp2 = 0;
   let phase = 0;
-  for (let i = start; i < out.length; i++) {
-    const t = (i - start) / rate;
+  for (let i = 0; i < out.length; i++) {
+    const t = i / rate;
     const f = freq * (0.9 + 0.1 * Math.exp(-t / 0.03));
     phase += (2 * Math.PI * f) / rate;
     lp1 += a * (rnd() - lp1);
@@ -207,7 +201,7 @@ function feltTap(out: Float32Array, rate: number, startS: number, freq: number, 
 
 /** Glass hit: a bright ping at 1760 Hz (A6) with partials at 2.76× and 5.4×, ringing out over 140 ms. */
 export function renderGlass(rate: number): Float32Array {
-  return render(GLASS_S, rate, 0.0008, (out) => glassPing(out, rate, 0, 1760, 1, 0x91a55));
+  return render(GLASS_S, rate, 0.0008, (out) => glassPing(out, rate, 1760));
 }
 
 /** Arcade hit: an 8-bit square wave stepping down 880, 660, 440 Hz, 30 ms each, its level in flat steps. 90 ms. */
@@ -217,39 +211,6 @@ export function renderArcade(rate: number): Float32Array {
 
 /** Soft hit: a felt tap on a 196 Hz (G3) sine, with a rounded attack and a puff of muffled noise. 120 ms. */
 export function renderSoft(rate: number): Float32Array {
-  return render(SOFT_S, rate, 0.002, (out) => feltTap(out, rate, 0, 196, 0.035, 0x50f7));
+  return render(SOFT_S, rate, 0.002, (out) => feltTap(out, rate, 196, 0.035));
 }
 
-/**
- * A pack's menu sound. move is one short note; confirm two notes rising, back the same two falling.
- * glass: pings at C7 (move), G6 and D7 (confirm and back), 45 ms apart. arcade: square blips, E6
- * (move), E5 B5 E6 (confirm), B5 E5 (back), in 30 to 35 ms steps. soft: felt taps at E4 (move), C4
- * and G4 (confirm and back), 60 ms apart.
- */
-export function renderMenu(pack: SynthPack, name: MenuName, rate: number): Float32Array {
-  switch (pack) {
-    case 'glass': {
-      if (name === 'move') return render(0.07, rate, 0.0008, (out) => glassPing(out, rate, 0, 2093, 0.6, 0x91a01));
-      const [lo, hi] = [1568, 2349];
-      const [a, b] = name === 'confirm' ? [lo, hi] : [hi, lo];
-      return render(0.16, rate, 0.0008, (out) => {
-        glassPing(out, rate, 0, a, 0.8, 0x91a02);
-        glassPing(out, rate, 0.045, b, 0.8, 0x91a03);
-      });
-    }
-    case 'arcade': {
-      if (name === 'move') return render(0.04, rate, 0.001, (out) => squareNotes(out, rate, [1319], 0.035, 0.03));
-      if (name === 'confirm') return render(0.095, rate, 0.001, (out) => squareNotes(out, rate, [659, 988, 1319], 0.03, 0.04));
-      return render(0.075, rate, 0.001, (out) => squareNotes(out, rate, [988, 659], 0.035, 0.04));
-    }
-    case 'soft': {
-      if (name === 'move') return render(0.06, rate, 0.002, (out) => feltTap(out, rate, 0, 330, 0.015, 0x50f01));
-      const [lo, hi] = [262, 392];
-      const [a, b] = name === 'confirm' ? [lo, hi] : [hi, lo];
-      return render(0.15, rate, 0.002, (out) => {
-        feltTap(out, rate, 0, a, 0.025, 0x50f02);
-        feltTap(out, rate, 0.06, b, 0.025, 0x50f03);
-      });
-    }
-  }
-}

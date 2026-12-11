@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { COLOUR_BLIND, HIT_SOUNDS, MAP_THEMES, MENU_SOUNDS, START_MODES } from '../../store';
+import { COLOUR_BLIND, HIT_SOUNDS, MAP_THEMES, START_MODES } from '../../store';
 import { labelCaseOk } from '../copy';
 import { SETTINGS_TABS } from './logic';
-import { COLOUR_BLIND_LABEL, HIT_SOUND_LABEL, MAP_THEME_LABEL, MENU_SOUND_LABEL, SETTING_HINTS, SFX_LABEL, SHADING_LABEL, START_LABEL, TAB_LABEL } from './labels';
+import { COLOUR_BLIND_LABEL, HIT_SOUND_LABEL, MAP_THEME_LABEL, SETTING_HINTS, SFX_LABEL, SHADING_LABEL, START_LABEL, TAB_LABEL } from './labels';
 
 describe('settings labels', () => {
   it('each map covers its value list', () => {
@@ -11,7 +11,6 @@ describe('settings labels', () => {
     expect(Object.keys(MAP_THEME_LABEL)).toEqual([...MAP_THEMES]);
     expect(Object.keys(COLOUR_BLIND_LABEL)).toEqual([...COLOUR_BLIND]);
     expect(Object.keys(HIT_SOUND_LABEL)).toEqual([...HIT_SOUNDS]);
-    expect(Object.keys(MENU_SOUND_LABEL)).toEqual([...MENU_SOUNDS]);
     expect(Object.keys(SHADING_LABEL)).toEqual(['lit', 'flat']);
     expect(Object.keys(SFX_LABEL)).toEqual(['hit', 'move', 'confirm', 'back']);
   });
@@ -24,7 +23,7 @@ describe('settings labels', () => {
   });
 
   it('every label is lowercase', () => {
-    for (const map of [TAB_LABEL, START_LABEL, MAP_THEME_LABEL, COLOUR_BLIND_LABEL, HIT_SOUND_LABEL, MENU_SOUND_LABEL, SHADING_LABEL, SFX_LABEL]) {
+    for (const map of [TAB_LABEL, START_LABEL, MAP_THEME_LABEL, COLOUR_BLIND_LABEL, HIT_SOUND_LABEL, SHADING_LABEL, SFX_LABEL]) {
       for (const text of Object.values(map)) expect(labelCaseOk(text), text).toBe(true);
     }
   });

@@ -1,4 +1,4 @@
-import type { ColourBlind, HitSound, MapTheme, MenuSound, StartMode } from '../../store';
+import type { ColourBlind, HitSound, MapTheme, StartMode } from '../../store';
 import type { SfxName } from '../../audio/sfx';
 import type { SettingsTab } from './logic';
 
@@ -40,8 +40,6 @@ export const HIT_SOUND_LABEL: Readonly<Record<HitSound, string>> = {
   arcade: 'arcade',
   soft: 'soft',
 };
-
-export const MENU_SOUND_LABEL: Readonly<Record<MenuSound, string>> = { default: 'default', glass: 'glass', arcade: 'arcade', soft: 'soft' };
 
 /** The small tag on a choice only a supporter can pick. */
 export const SUPPORTER_TAG = 'supporter';
@@ -94,7 +92,6 @@ export const SETTING_HINTS = {
   volume: 'how loud every sound is',
   mute: 'turns every sound off',
   hitSound: 'the sound a hit makes',
-  menuSound: 'the sounds for move, confirm and back',
   soundPreview: 'plays each game sound once',
 } as const;
 

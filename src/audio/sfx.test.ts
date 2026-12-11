@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { HitSound, MenuSound } from '../store/settings';
+import type { HitSound } from '../store/settings';
 import { createSfx, gainFor } from './sfx';
-import { CLICK_S, THOCK_S, renderArcade, renderGlass, renderMenu, renderSoft, renderThock } from './synth';
+import { CLICK_S, THOCK_S, renderArcade, renderGlass, renderSoft, renderThock } from './synth';
 
 function makeCtx() {
   const gain = { value: 1 };
@@ -147,37 +147,6 @@ describe('createSfx', () => {
       sfx.play('hit');
       expect(data(i)).toEqual(Array.from(render(8000)));
     });
-  });
-
-  it('setMenu plays a pack\'s own move, confirm and back; default is the files (or their fallback) again; the hit is unaffected', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(4) })));
-    const { ctx, raw, sources } = makeCtx();
-    const decoded = { decoded: true };
-    raw.decodeAudioData = vi.fn(async (): Promise<unknown> => decoded);
-    const sfx = await createSfx(ctx);
-    const last = () => sources[sources.length - 1].buffer as { getChannelData(c: number): Float32Array };
-    const data = () => Array.from(last().getChannelData(0));
-
-    for (const pack of ['glass', 'arcade', 'soft'] as const) {
-      sfx.setMenu(pack);
-      for (const n of ['move', 'confirm', 'back'] as const) {
-        sfx.play(n);
-        expect(data()).toEqual(Array.from(renderMenu(pack, n, 8000)));
-      }
-      sfx.play('hit');
-      expect(data()).toEqual(Array.from(renderThock(8000)));
-    }
-    sfx.setMenu('default');
-    sfx.play('confirm');
-    expect(sources[sources.length - 1].buffer).toBe(decoded);
-    // a value from outside the list is the default
-    sfx.setMenu('arcade');
-    sfx.setMenu('loud' as MenuSound);
-    sfx.play('back');
-    expect(sources[sources.length - 1].buffer).toBe(decoded);
-    sfx.setMenu('constructor' as MenuSound);
-    sfx.play('move');
-    expect(sources[sources.length - 1].buffer).toBe(decoded);
   });
 
   it('off plays nothing for a hit and leaves the other sounds and the volume alone', async () => {

@@ -223,7 +223,6 @@ test('the hit sound choice previews once, persists across a reload and off plays
   await page.getByRole('tab', { name: 'sound' }).click();
   // the free sounds, then the supporter packs' (tagged; their own test is in supporter.spec.ts)
   await expect(page.getByTestId('hit').getByRole('button')).toHaveText(['thock', 'tone', 'click', 'off', 'glass supporter', 'arcade supporter', 'soft supporter']);
-  await expect(page.getByTestId('menu-default')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('hit-thock')).toHaveAttribute('aria-pressed', 'true');
   await noSentences(page, 'sound-panel', [], STRICT);
 
