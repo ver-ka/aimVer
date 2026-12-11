@@ -5,7 +5,7 @@ import type { LocalManifest } from './library';
 import { DEFAULT_SETTINGS } from '../store/settings';
 import { MAX_VOICES, STOP_FADE_S, createSfx, gainFor, resolveChoice } from './sfx';
 import { SYNTHS } from './synths';
-import { CLICK_S, THOCK_S, renderThock } from './synth';
+import { CLICK_S, THOCK_S, renderSnap, renderThock } from './synth';
 
 interface FakeGain {
   gain: { value: number; setValueAtTime: ReturnType<typeof vi.fn>; linearRampToValueAtTime: ReturnType<typeof vi.fn> };
@@ -19,11 +19,11 @@ interface FakeSource {
   onended: (() => void) | null;
 }
 
-function makeCtx() {
+function makeCtx(sampleRate = 8000) {
   const gains: FakeGain[] = [];
   const sources: FakeSource[] = [];
   const ctx = {
-    sampleRate: 8000,
+    sampleRate,
     currentTime: 1,
     destination: {},
     createGain: vi.fn(() => {
@@ -376,6 +376,31 @@ describe('the synthesized sounds', () => {
       expect(sources, id).toHaveLength(1);
       expect(lengthOf(sources[0]), id).toBe(SYNTHS[id](8000).length);
       expect(gains[gains.length - 1].gain.value, id).toBeCloseTo(PUBLIC_GAINS[id] * 0.5);
+    }
+  });
+
+  it('renders each once per sample rate: a second createSfx at that rate renders nothing but still gets its own buffers', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+    const spies = (Object.keys(SYNTHS) as (keyof typeof SYNTHS)[]).map((id) => vi.spyOn(SYNTHS, id));
+    try {
+      // Rates no other test in this file uses, so nothing is cached for them yet.
+      await createSfx(makeCtx(22050).ctx);
+      for (const spy of spies) expect(spy).toHaveBeenCalledTimes(1);
+      const second = makeCtx(22050);
+      const sfx = await createSfx(second.ctx);
+      for (const spy of spies) expect(spy).toHaveBeenCalledTimes(1);
+      sfx.apply(sound({ hit: 'snap' }));
+      sfx.fire('hit');
+      const buf = second.sources[0].buffer as { getChannelData(c: number): Float32Array };
+      expect(second.raw.createBuffer.mock.results.map((r) => r.value)).toContain(buf);
+      expect(Array.from(buf.getChannelData(0))).toEqual(Array.from(renderSnap(22050)));
+      await createSfx(makeCtx(24000).ctx);
+      for (const spy of spies) {
+        expect(spy).toHaveBeenCalledTimes(2);
+        expect(spy).toHaveBeenLastCalledWith(24000);
+      }
+    } finally {
+      for (const spy of spies) spy.mockRestore();
     }
   });
 });
