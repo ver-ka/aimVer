@@ -13,7 +13,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { LOCAL_SOURCES, LOCAL_SOUNDS, OSU_SOURCES, PUBLIC_FILES, PUBLIC_SOUNDS } from '../src/audio/library.ts';
 import type { LocalManifest, PublicSoundId } from '../src/audio/library.ts';
-import { PEAK_DB, loudestRms, matchGain, normalizePeak, trim } from '../src/audio/process.ts';
+import { PEAK_DB, SILENCE_DB, loudestRms, matchGain, normalizePeak, trim } from '../src/audio/process.ts';
 import { renderClick, renderThock } from '../src/audio/synth.ts';
 
 const RATE = 48000;
@@ -43,11 +43,11 @@ function decode(path: string): Float32Array {
   return new Float32Array(out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength));
 }
 
-/** The Vorbis encoder drops the first half block, so a sound under about 25 ms would decode to nothing: pad with silence. */
-const MIN_ENCODED = 4096;
+/** The Vorbis encoder drops up to about a block from the end of its input: end with silence so only silence is lost. */
+const END_PAD = 2048;
 
 function encode(samples: Float32Array, path: string): void {
-  const padded = new Float32Array(Math.max(samples.length, MIN_ENCODED));
+  const padded = new Float32Array(samples.length + END_PAD);
   padded.set(samples);
   const raw = Buffer.from(padded.buffer);
   ffmpeg(['-f', 'f32le', '-ar', String(RATE), '-ac', '1', '-i', '-', '-ac', '2', '-c:a', 'vorbis', '-strict', '-2', '-b:a', '112k', path], raw);
@@ -63,6 +63,16 @@ interface Made {
 const REF = loudestRms(renderThock(RATE), RATE);
 
 /** Trims, normalizes and writes one source, then measures the written file. */
+/** The last sample at or above `floor`, or -1. */
+function lastAudible(x: Float32Array, floor: number): number {
+  let i = x.length - 1;
+  while (i >= 0 && Math.abs(x[i]) < floor) i--;
+  return i;
+}
+
+/** The encoder may move the last audible sample a little: 1 ms. */
+const LAST_SLACK = RATE / 1000;
+
 function make(id: string, source: string, out: string, opts: { cutMs?: number; fadeMs?: number }): Made & { loud: number } {
   let samples: Float32Array;
   let loud: number;
@@ -70,8 +80,12 @@ function make(id: string, source: string, out: string, opts: { cutMs?: number; f
     samples = normalizePeak(trim(decode(source), RATE, opts), PEAK_DB);
     encode(samples, out);
     const written = decode(out);
-    // Vorbis decodes a block or so short of what went in, so only a file that lost half its sound fails.
-    if (written.length < samples.length / 2) throw new Error(`the written file decodes to ${written.length} samples, under half of the ${samples.length} encoded`);
+    const floor = Math.pow(10, SILENCE_DB / 20);
+    const lastBefore = lastAudible(samples, floor);
+    const lastAfter = lastAudible(written.subarray(0, samples.length), floor);
+    if (process.argv.includes('--verbose')) console.log(`  ${id}: own ${samples.length}, decoded ${written.length}, last audible ${lastBefore} -> ${lastAfter}`);
+    if (written.length < samples.length) throw new Error(`the written file decodes to ${written.length} samples, under the ${samples.length} of the sound`);
+    if (lastAfter < lastBefore - LAST_SLACK) throw new Error(`the written file loses the end of the sound: last audible sample ${lastAfter}, was ${lastBefore}`);
     loud = loudestRms(written, RATE);
     if (!Number.isFinite(loud) || loud <= 0) throw new Error('the written file is silent');
   } catch (e) {
