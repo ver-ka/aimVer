@@ -7,7 +7,7 @@ const RARITY = ['dev', 'supporter', 'first', 'perfect', 'podium', 'beta'];
 const NAMES: Record<string, string> = {
   dev: 'dev',
   beta: 'beta tester',
-  supporter: 'early supporter',
+  supporter: 'supporter',
   first: '#1',
   podium: 'season podium',
   perfect: 'perfect',
@@ -38,6 +38,7 @@ describe('BADGES', () => {
     }
     expect(badgeDef('dev').about).toBe('made aimVer');
     expect(badgeDef('first').about).toBe('on an all-time board');
+    expect(badgeDef('supporter').about).toBe('helped keep aimVer running');
     expect(badgeDef('perfect').about).toBe('100% accuracy and over 90% consistency in a 60 s gridshot or precision run');
   });
 });

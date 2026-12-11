@@ -65,7 +65,7 @@ export function fixture(): FakeState {
 }
 
 /**
- * `handle` also given early supporter, as only SQL grants it: the fixtures give demo beta tester alone,
+ * `handle` also given supporter, as only SQL grants it: the fixtures give demo beta tester alone,
  * and the badge tests want a player holding more than one badge to pick from.
  */
 export function withSupporter(state: FakeState, handle: string): FakeState {

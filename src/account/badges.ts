@@ -1,6 +1,7 @@
 // Badges: trophies a player earns and keeps. Only the server awards them (on a ranked submit, in the
-// daily cron and in the launch backfill); a profile shows every one earned, a leaderboard row one: the
-// player's pick, when they hold it, else none. The rules are in badgeRules.ts, the art in the app.
+// daily cron, in the launch backfill, and supporter when a supporter grant is recomputed); a profile
+// shows every one earned, a leaderboard row one: the player's pick, when they hold it, else none. The
+// rules are in badgeRules.ts, the art in the app.
 //
 // The database mirrors this list (supabase/migrations/20261204000020_badges.sql; a test holds them
 // equal), and the list's order is rarity, rarest first.
@@ -15,7 +16,7 @@ export interface BadgeDef { id: string; name: string; family: BadgeFamily; about
 /** Rarest first. */
 export const BADGES = [
   { id: 'dev', name: 'dev', family: 'dev', about: 'made aimVer' },
-  { id: 'supporter', name: 'early supporter', family: 'supporter', about: 'supported aimVer early' },
+  { id: 'supporter', name: 'supporter', family: 'supporter', about: 'helped keep aimVer running' },
   { id: 'first', name: '#1', family: 'first', about: 'on an all-time board' },
   { id: 'perfect', name: 'perfect', family: 'perfect', about: '100% accuracy and over 90% consistency in a 60 s gridshot or precision run' },
   { id: 'podium', name: 'season podium', family: 'podium', about: 'top 3 in a monthly season' },

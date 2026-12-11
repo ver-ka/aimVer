@@ -442,7 +442,7 @@ test.describe('the editor', () => {
   });
 
   test('badge picker: none plus the earned badges in rarity order; picking one and saving keeps it', async ({ page }) => {
-    // demo holds early supporter (given by fixture()) and beta tester (the fixture's award); the board row's badge is Task 10's
+    // demo holds supporter (given by fixture()) and beta tester (the fixture's award); the board row's badge is Task 10's
     const state = asPlayer(fixture(), 'demo');
     const demo = state.profiles.find((p) => p.handle === 'demo')!;
     const earned = sortBadges((state.badges ?? []).filter((b) => b.userId === demo.id).map((b) => ({ id: b.badge }))).map((b) => b.id);
@@ -465,7 +465,7 @@ test.describe('the editor', () => {
     await noSentencesIn(page);
 
     await picker.getByTestId('badge-supporter').click();
-    await expect(picker.getByRole('radio', { name: 'early supporter', exact: true })).toBeChecked();
+    await expect(picker.getByRole('radio', { name: 'supporter', exact: true })).toBeChecked();
     await save(page).click();
     await expect(page.getByTestId('saved')).toBeVisible();
     expect((await stored(page, 'demo')).badgeChoice).toBe('supporter');
@@ -474,10 +474,10 @@ test.describe('the editor', () => {
     await expect(page.getByTestId('saved')).toBeVisible();
     await expect(save(page)).toBeDisabled();
     await page.reload();
-    await expect(page.getByTestId('badge-picker').getByRole('radio', { name: 'early supporter', exact: true })).toBeChecked();
+    await expect(page.getByTestId('badge-picker').getByRole('radio', { name: 'supporter', exact: true })).toBeChecked();
 
     // the arrow keys move the pick; back to none saves null
-    await page.getByTestId('badge-picker').getByRole('radio', { name: 'early supporter', exact: true }).focus();
+    await page.getByTestId('badge-picker').getByRole('radio', { name: 'supporter', exact: true }).focus();
     await page.keyboard.press('ArrowUp');
     await expect(page.getByTestId('badge-none').getByRole('radio')).toBeChecked();
     await save(page).click();

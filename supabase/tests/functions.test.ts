@@ -106,6 +106,8 @@ const SERVICE_CALLS = [
   [`select public.room_round($1, 'ABCD')`, 'uid'],
   [`select public.room_submit($1, $1, 1, '{}')`, 'uid'],
   [`select public.rooms_cleanup()`],
+  [`select public.supporter_add($1, '1m', 30, 1, null)`, 'uid'],
+  [`select public.supporter_revoke($1, 'owner')`, 'uid'],
 ] as const;
 /** Functions nobody calls through the API: the trigger functions (the service role keeps Supabase's default grant on them) and the internal ones. */
 const TRIGGER_FUNCTIONS = ['docs_keep_newest()', 'docs_quota()', 'profiles_handle()', 'runs_quota()', 'stamp_updated_at()'];
@@ -139,6 +141,7 @@ const INTERNAL_FUNCTIONS = [
   'room_tidy(uuid)',
   'season_podiums_at(timestamp with time zone)',
   'shown(uuid)',
+  'supporter_active(uuid)',
 ];
 const SERVICE_FUNCTIONS = [
   'avatar_claim(uuid,boolean)',
@@ -168,6 +171,8 @@ const SERVICE_FUNCTIONS = [
   'stale_logs(timestamp with time zone,integer)',
   'submit_finish(uuid,jsonb,jsonb)',
   'submit_guard(uuid,uuid,uuid)',
+  'supporter_add(uuid,text,integer,integer,text)',
+  'supporter_revoke(uuid,text)',
   'top_score(text,integer)',
 ];
 
@@ -626,7 +631,7 @@ describe('functions', () => {
     const uid = await db.addUser();
     for (const [text, arg] of PUBLIC_CALLS) await as(ANON, text, arg ? [uid] : []);
     for (const t of ['profiles', 'runs', 'docs', 'submissions', 'reserved_handles', 'ticket_reuses', 'ticket_mints', 'badges', 'badge_runs', 'daily_runs', 'rooms',
-      'room_members', 'room_limits', 'room_rounds', 'room_results']) {
+      'room_members', 'room_limits', 'room_rounds', 'room_results', 'supporter_grants']) {
       await expect(as(ANON, `select * from public.${t}`)).rejects.toThrow(DENIED);
     }
   });
