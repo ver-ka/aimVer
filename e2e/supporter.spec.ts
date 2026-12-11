@@ -6,6 +6,7 @@ import { PROVIDER_USERS, emptyState, type FakeState } from '../src/account/fake/
 import { NAME_COLOURS } from '../src/account/nameColours';
 import { renderArcade } from '../src/audio/synth';
 import { SETTINGS_KEY } from '../src/store';
+import { statusLine } from '../src/app/supporter/logic';
 import { DARK_THEME_KEY, LIGHT_THEME_KEY, MODE_KEY, SUPPORTER_HINT_KEY, themeLabel, type Theme } from '../src/app/mode';
 import { asPlayer, fakeState, signedIn, useFake, withLoggedRun } from './account';
 import { BOARD_TODAY, addDaily, dailyWorld } from './daily';
@@ -23,6 +24,22 @@ const picker = (page: Page) => page.getByTestId('name-colour-picker');
 const swatch = (page: Page, id: string) => picker(page).getByTestId(`name-colour-${id}`).getByRole('radio');
 const save = (page: Page) => page.getByTestId('account').getByRole('button', { name: 'save', exact: true });
 const ownProfile = async (page: Page) => (await fakeState(page)).profiles.find((p) => p.id === PROVIDER_USERS.discord)!;
+
+/** The length of every sound started, to tell sounds apart without listening. */
+async function recordStarts(page: Page): Promise<() => Promise<number[]>> {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __starts: number[] };
+    w.__starts = [];
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args: Parameters<typeof start>) {
+      w.__starts.push(this.buffer?.duration ?? -1);
+      return start.apply(this, args);
+    };
+  });
+  return () => page.evaluate(() => (window as unknown as { __starts: number[] }).__starts);
+}
+const RATE = 48000; // headless Chromium's AudioContext rate
+const seconds = (d: Float32Array) => d.length / RATE;
 
 /** A signed-in player as `signedIn` makes them, with a verified gridshot 30 s run on the board. */
 function onBoard(...args: Parameters<typeof signedIn>): FakeState {
@@ -242,21 +259,6 @@ test.describe('sound packs', () => {
   /** The supporter hint as useSupporter stores it once the account has settled: '1' or '0'. */
   const hint = (page: Page) => page.evaluate((key) => localStorage.getItem(key), HINT_KEY);
   const stored = (page: Page) => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? '{}').sound, SETTINGS_KEY);
-  /** The length of every sound started, to tell sounds apart without listening. */
-  async function recordStarts(page: Page): Promise<() => Promise<number[]>> {
-    await page.addInitScript(() => {
-      const w = window as unknown as { __starts: number[] };
-      w.__starts = [];
-      const start = AudioBufferSourceNode.prototype.start;
-      AudioBufferSourceNode.prototype.start = function (...args: Parameters<typeof start>) {
-        w.__starts.push(this.buffer?.duration ?? -1);
-        return start.apply(this, args);
-      };
-    });
-    return () => page.evaluate(() => (window as unknown as { __starts: number[] }).__starts);
-  }
-  const RATE = 48000; // headless Chromium's AudioContext rate
-  const seconds = (d: Float32Array) => d.length / RATE;
 
   test('a supporter picks arcade as their hit sound; a reload keeps it', async ({ page }) => {
     const starts = await recordStarts(page);
@@ -502,4 +504,138 @@ test.describe('supporter themes', () => {
       expect(low).toEqual([]);
     });
   }
+});
+
+// The /supporter page (Task 9): what supporter is, the five perks with their previews, the three packs
+// with buying not open yet (`coming soon`, disabled), the terms of sale, and the viewer's own status when
+// signed in. The account page shows the same status above the editor.
+test.describe('the supporter page', () => {
+  const view = (page: Page) => page.getByTestId('supporter');
+  const DAY = 86_400_000;
+  /** A supporter whose time ends `ms` from now (negative: ended), with `months` ever. */
+  const until = (ms: number) => new Date(Date.now() + ms).toISOString();
+
+  test('signed out: the perks, the packs with buy disabled, the terms, no status, all in the server HTML', async ({ page }) => {
+    await useFake(page);
+    await page.goto('/supporter');
+    await expect(page).toHaveTitle('supporter · aimVer');
+    await expect(view(page).getByRole('heading', { level: 1 })).toHaveText('supporter');
+    await expect(view(page).getByRole('heading', { level: 2 })).toHaveText(['perks', 'packs', 'terms of sale']);
+    await expect(view(page)).toContainText('aimVer is made by one person — supporter keeps it running');
+    await expect(view(page)).toContainText('cosmetic only — supporters get no gameplay or ranking advantage');
+
+    // the five perks, each with its preview
+    const perks = view(page).getByTestId('supporter-perks').getByRole('heading', { level: 3 });
+    await expect(perks).toHaveText(['supporter badge', 'name colour', 'hit sounds', 'themes', 'profile banner']);
+    const badges = view(page).locator('.bdg[data-family="supporter"]');
+    await expect(badges).toHaveCount(3);
+    expect(await badges.evaluateAll((els) => els.map((e) => e.getAttribute('data-tier')))).toEqual(['1', '2', '3']);
+    await expect(view(page).getByTestId('supporter-colours').locator('i')).toHaveCount(NAME_COLOURS.length);
+    await expect(view(page).getByTestId('supporter-sounds').getByRole('button')).toHaveText(['glass', 'arcade', 'soft']);
+    await expect(view(page).getByTestId('supporter-themes').locator('.theme-strip')).toHaveCount(2);
+    await expect(view(page).getByTestId('supporter-themes').locator('[data-theme="nebula"]')).toHaveCount(1);
+    await expect(view(page).getByTestId('supporter-themes').locator('[data-theme="sand"]')).toHaveCount(1);
+    await expect(view(page).getByTestId('supporter-banner')).toBeVisible();
+
+    // the packs: name, price, days; buying is not open
+    const packs = view(page).getByTestId('supporter-pack');
+    await expect(packs).toHaveCount(3);
+    await expect(packs.locator('.sp-pack-name')).toHaveText(['1 month', '3 months', '12 months']);
+    await expect(packs.locator('.sp-pack-price')).toHaveText(['$2.99', '$7.99', '$24.99']);
+    await expect(packs.locator('.sp-pack-days')).toHaveText(['30 days', '90 days', '360 days']);
+    const buys = packs.getByRole('button');
+    await expect(buys).toHaveText(['coming soon', 'coming soon', 'coming soon']);
+    for (const b of await buys.all()) await expect(b).toBeDisabled();
+
+    // the terms: no renewal, the refund policy
+    const terms = view(page).locator('#terms');
+    await expect(terms).toContainText('no subscription: you buy time, it never renews');
+    await expect(terms).toContainText('refunds on request within 14 days if the time is mostly unused — chargebacks remove the time');
+
+    await expect(page.getByTestId('supporter-status')).toHaveCount(0);
+    await noSentences(page, 'supporter');
+
+    const served = await (await page.request.get('/supporter')).text();
+    for (const t of ['$2.99', '$7.99', '$24.99', 'coming soon', 'never renews']) expect(served).toContain(t);
+  });
+
+  test('a preview button plays that hit sound, signed out', async ({ page }) => {
+    const starts = await recordStarts(page);
+    await useFake(page);
+    await page.goto('/supporter');
+    await view(page).getByTestId('supporter-sounds').getByRole('button', { name: 'arcade' }).click();
+    await expect.poll(starts).toHaveLength(1);
+    expect((await starts())[0]).toBeCloseTo(seconds(renderArcade(RATE)), 3);
+  });
+
+  test('a signed-in supporter sees their status', async ({ page }) => {
+    const end = until(40 * DAY);
+    await useFake(page, signedIn('fan', { supporterUntil: end, supporterMonths: 3 }));
+    await page.goto('/supporter');
+    await expect(page.getByTestId('supporter-status')).toHaveText(statusLine(end, 3, new Date()).text);
+    await noSentences(page, 'supporter');
+  });
+
+  test('a signed-in player who never was a supporter sees not a supporter yet', async ({ page }) => {
+    await useFake(page, signedIn('plain'));
+    await page.goto('/supporter');
+    await expect(page.getByTestId('supporter-status')).toHaveText('not a supporter yet');
+  });
+
+  test('the page reads at 4.5:1 in either default theme', async ({ page }) => {
+    for (const mode of ['dark', 'light'] as const) {
+      await page.addInitScript(([key, m]) => localStorage.setItem(key, m), [MODE_KEY, mode] as const);
+      await page.goto('/supporter');
+      await expect(view(page).getByTestId('supporter-pack')).toHaveCount(3);
+      const low = (await textContrasts(page, 'main.page')).filter((r) => r.ratio < 4.5).map((r) => `${mode} "${r.text}": ${r.ratio.toFixed(2)}`);
+      expect(low).toEqual([]);
+    }
+  });
+});
+
+test.describe('account status', () => {
+  const DAY = 86_400_000;
+  const until = (ms: number) => new Date(Date.now() + ms).toISOString();
+  const card = (page: Page) => page.getByTestId('supporter-card');
+
+  test('an active supporter sees the end date and days left, with links to their sounds and themes', async ({ page }) => {
+    const end = until(10 * DAY + 3_600_000);
+    await useFake(page, signedIn('fan', { supporterUntil: end, supporterMonths: 1 }));
+    await page.goto('/account');
+    const want = statusLine(end, 1, new Date());
+    expect(want.kind).toBe('active');
+    await expect(card(page).getByTestId('supporter-line')).toHaveText(want.text);
+    await expect(card(page).getByRole('link')).toHaveText(['hit sounds', 'themes']);
+    await expect(card(page).getByRole('link', { name: 'hit sounds' })).toHaveAttribute('href', '/settings?tab=sound');
+    await expect(card(page).getByRole('link', { name: 'themes' })).toHaveAttribute('href', '/settings?tab=display');
+    // between the profile link and the editor
+    const order = await page.getByTestId('account').evaluate((el) => [...el.children].map((c) => c.getAttribute('data-testid') ?? c.className));
+    expect(order.indexOf('supporter-card')).toBe(1);
+    const countries = await page.getByTestId('account').locator('select option').allTextContents();
+    await noSentences(page, 'account', countries);
+  });
+
+  test('in the last 5 days it says when it ends', async ({ page }) => {
+    await useFake(page, signedIn('fan', { supporterUntil: until(3 * DAY - 3_600_000), supporterMonths: 1 }));
+    await page.goto('/account');
+    await expect(card(page).getByTestId('supporter-line')).toHaveText('supporter ends in 3 days');
+    await expect(card(page)).toHaveAttribute('data-kind', 'ending');
+  });
+
+  test('a lapsed supporter sees when it ended and that their choices are kept, with the link to /supporter', async ({ page }) => {
+    const end = until(-20 * DAY);
+    await useFake(page, signedIn('gone', { supporterUntil: end, supporterMonths: 1 }));
+    await page.goto('/account');
+    await expect(card(page).getByTestId('supporter-line')).toHaveText(statusLine(end, 1, new Date()).text);
+    await expect(card(page).getByTestId('supporter-line')).toContainText('your choices are kept');
+    await expect(card(page).getByRole('link')).toHaveText(['supporter']);
+    await expect(card(page).getByRole('link')).toHaveAttribute('href', '/supporter');
+  });
+
+  test('a player who never was a supporter sees no card', async ({ page }) => {
+    await useFake(page, signedIn('plain'));
+    await page.goto('/account');
+    await expect(page.getByTestId('account').getByRole('heading', { name: 'plain' })).toBeVisible();
+    await expect(card(page)).toHaveCount(0);
+  });
 });

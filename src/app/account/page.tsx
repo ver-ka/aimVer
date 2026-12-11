@@ -9,6 +9,7 @@ import { SignOutIcon } from '../components/icons';
 import { Button } from '../components/Button';
 import { Editor } from './Editor';
 import { SignIn } from './SignIn';
+import { SupporterCard } from './SupporterCard';
 import { DASH } from '../components/dash';
 
 // The account page by state: sign in, the handle claim, the account and its editor, or offline.
@@ -49,6 +50,7 @@ function Body({ a }: { a: Account }) {
               {a.profile.handle}
             </h1>
           </Link>
+          <SupporterCard profile={a.profile} />
           {/* Keyed by player: another account's form never carries over. */}
           <Editor key={a.user.id} profile={a.profile} />
         </>

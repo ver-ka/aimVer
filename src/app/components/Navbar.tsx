@@ -102,7 +102,7 @@ function AccountNav({ path }: { path: string }) {
   }
 }
 
-/** `children` (the avatar and handle linking to the profile, or `account`), then a menu of `account` and `sign out`. */
+/** `children` (the avatar and handle linking to the profile, or `account`), then a menu of `account`, `supporter` and `sign out`. */
 function AccountMenu({ path, children }: { path: string; children: ReactNode }) {
   // Open on the page it was opened on: following a link closes it.
   const [openOn, setOpenOn] = useState<string | null>(null);
@@ -155,6 +155,9 @@ function AccountMenu({ path, children }: { path: string; children: ReactNode }) 
         <span className="ac-menu" id={menuId}>
           <Link href="/account" onClick={() => setOpenOn(null)}>
             account
+          </Link>
+          <Link href="/supporter" onClick={() => setOpenOn(null)}>
+            supporter
           </Link>
           <Button
             icon={<SignOutIcon size={14} />}

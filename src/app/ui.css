@@ -1440,6 +1440,53 @@ td.lb-date { color: var(--fg); }
 .pv ul { margin: 0 0 8px; padding-left: 20px; }
 .pv a { color: var(--blue); text-decoration: none; }
 .pv a:hover, .pv a:focus-visible { text-decoration: underline; }
+/* The supporter page (app/supporter/page.tsx): a reading column of labels; each perk its small preview
+   beside a line, the packs as three cards, the terms a plain list. */
+.sp { max-width: 760px; }
+.sp-title { margin: 0 0 10px; font-size: 28px; font-weight: 500; color: var(--hi); }
+.sp p, .sp li { line-height: 1.6; color: var(--fg); font-size: 14px; }
+.sp > p { margin: 0 0 6px; }
+.sp .sp-lede { color: var(--hi); font-size: 16px; }
+.sp .sp-status { margin: 14px 0 0; color: var(--hi); }
+.sp section { margin: 32px 0 0; }
+.sp h2 { margin: 0 0 14px; font-size: 16px; font-weight: 500; color: var(--hi); }
+.sp ul { margin: 0; padding: 0; list-style: none; }
+.sp-perks { display: grid; gap: 18px; }
+.sp-perk { display: grid; grid-template-columns: 290px minmax(0, 1fr); align-items: center; gap: 20px; }
+.sp-perk h3 { margin: 0 0 2px; font-size: 14px; font-weight: 500; color: var(--hi); }
+.sp-perk p { margin: 0; }
+.sp-art { display: flex; align-items: center; min-height: 44px; }
+.sp-small { font-size: 12px; color: var(--dim); }
+.sp-badges, .sp-themes { display: flex; flex-wrap: wrap; gap: 14px; }
+.sp-badge, .sp-theme { display: inline-flex; align-items: center; gap: 6px; }
+.sp-colours { display: grid; grid-template-columns: repeat(6, 16px); gap: 6px; }
+.sp-colours > i { display: block; width: 16px; height: 16px; border-radius: 50%; }
+.sp-banner { position: relative; display: block; width: 180px; aspect-ratio: 3 / 1; border-radius: 6px; border: 1px dashed var(--edge); background: linear-gradient(120deg, color-mix(in srgb, var(--blue) 22%, var(--bg2)), color-mix(in srgb, var(--purple) 22%, var(--bg2))); }
+.sp-banner-av { position: absolute; left: 12px; bottom: 10px; width: 20px; height: 20px; border-radius: 50%; background: var(--bg3); border: 2px solid var(--bg2); }
+.sp-banner-line { position: absolute; left: 40px; bottom: 16px; width: 56px; height: 6px; border-radius: 3px; background: var(--bg3); }
+.sp-packs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.sp-pack { display: grid; justify-items: start; gap: 4px; padding: 18px; background: var(--bg2); border-radius: 10px; }
+.sp-pack-name { color: var(--fg); }
+.sp-pack-price { font-size: 24px; color: var(--hi); font-variant-numeric: tabular-nums; }
+.sp-pack-days { font-size: 13px; color: var(--dim); }
+.sp-pack .sp-buy { margin-top: 10px; }
+/* buying is not open yet: the disabled button's label stays readable (no half opacity) */
+.sp-pack .sp-buy:disabled { opacity: 1; }
+.sp-terms { display: grid; gap: 6px; }
+.sp-terms li { position: relative; padding-left: 16px; }
+.sp-terms li::before { content: '–'; position: absolute; left: 0; color: var(--dim); }
+@media (max-width: 640px) {
+  .sp-perks { gap: 26px; }
+  .sp-perk { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .sp-packs { grid-template-columns: minmax(0, 1fr); }
+}
+/* The account page's supporter status, above the editor: the line, then its links. */
+.ac-sp { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
+.ac-sp-line { color: var(--fg); }
+.ac-sp-ending { color: var(--hi); }
+.ac-sp a { color: var(--blue); text-decoration: none; }
+.ac-sp a:hover, .ac-sp a:focus-visible { text-decoration: underline; }
+
 /* A quiet link under a card or in the account menu. */
 
 /* the public sens converter at /convert: the inputs on one line, the two figures large, a quiet table of every game */

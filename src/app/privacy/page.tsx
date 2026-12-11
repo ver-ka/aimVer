@@ -13,7 +13,7 @@ export default function PrivacyPage() {
   return (
     <main className="page pv" data-testid="privacy">
       <h1 className="pv-title">privacy</h1>
-      <p className="pv-date">last updated 2026-12-09</p>
+      <p className="pv-date">last updated 2026-12-11</p>
 
       <section>
         <h2>signed out</h2>
@@ -67,6 +67,10 @@ export default function PrivacyPage() {
             sensitivity (cm/360 and degrees per count), from which your dpi can be worked out;
           </li>
           <li>the boards your ranked runs appear on;</li>
+          <li>
+            if you have been a supporter: the supporter badge, whose tier shows whether you have supported for 1, 6 or 24 months or
+            more, and your name colour while your supporter time lasts;
+          </li>
           <li>your dailies: your best counted score on each day&apos;s daily board and your rank there.</li>
         </ul>
         <p>
@@ -98,6 +102,24 @@ export default function PrivacyPage() {
       </section>
 
       <section>
+        <h2>supporter</h2>
+        <p>
+          <Link href="/supporter">Supporter</Link> is optional paid time that unlocks cosmetic perks. Supporter time can&apos;t be
+          bought yet. When it can, you will pay on Stripe&apos;s checkout page, and Stripe processes the payment under its own privacy
+          policy. aimVer never sees or stores your card details.
+        </p>
+        <p>
+          For each grant of supporter time, aimVer keeps a record: who received it, the pack, the days and months it gave, when it was
+          given, and, if it was taken back (for example for a refund or a chargeback), when and why. A purchase&apos;s record will also keep who
+          bought it, whether a gift was sent anonymously, and Stripe&apos;s ids for the payment. Supporter time the owner gives by hand
+          can carry a short note. Your profile keeps the date your supporter time ends and the total months you have supported, and
+          your account export includes both. If you delete your account, the records stay, with your account removed from them, as a
+          record of what was sold. What you get and the refund policy are in the{' '}
+          <Link href="/supporter#terms">terms of sale</Link>.
+        </p>
+      </section>
+
+      <section>
         <h2>hosting</h2>
         <p>
           {hostingSentence(hostName())} They process your requests and may keep
@@ -106,7 +128,7 @@ export default function PrivacyPage() {
           provider&apos;s image host.
         </p>
         <p>
-          aimVer has no ads, no analytics and no tracking cookies, and nothing is sold. Your sign-in session is kept in this
+          aimVer has no ads, no analytics and no tracking cookies, and your data is not sold. Your sign-in session is kept in this
           browser&apos;s local storage.
         </p>
       </section>

@@ -83,12 +83,14 @@ test('the footer links convert then privacy, each current on its own page', asyn
   await expect(link('privacy')).not.toHaveAttribute('aria-current');
 });
 
-test('the account menu: account and sign out with its icon, no privacy', async ({ page }) => {
+test('the account menu: account, supporter and sign out with its icon, no privacy', async ({ page }) => {
   await useFake(page, asPlayer(fixture(), 'demo'));
   await page.goto('/');
   await page.locator('nav.nav').getByRole('button', { name: 'menu' }).click();
   const menu = page.locator('nav.nav .ac-menu');
   await expect(menu.getByRole('link', { name: 'account', exact: true })).toBeVisible();
+  await expect(menu.getByRole('link')).toHaveText(['account', 'supporter']);
+  await expect(menu.getByRole('link', { name: 'supporter', exact: true })).toHaveAttribute('href', '/supporter');
   const out = menu.getByRole('button', { name: 'sign out', exact: true });
   await expect(out.locator('svg')).toHaveCount(1);
   await expect(menu.getByText('privacy')).toHaveCount(0);
@@ -354,6 +356,7 @@ test('the navbar is labels only, and its account end is lowercase', async ({ pag
 test('page titles are lowercase', async ({ page }) => {
   for (const [path, title] of [
     ['/privacy', 'privacy · aimVer'],
+    ['/supporter', 'supporter · aimVer'],
     ['/funbox', 'funbox · aimVer'],
     ['/no-such-page', 'not found · aimVer'],
     ['/leaderboards', 'leaderboard · aimVer'],
