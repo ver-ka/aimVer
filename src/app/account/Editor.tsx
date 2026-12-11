@@ -16,6 +16,7 @@ import { Button } from '../components/Button';
 import { refreshAccount, signOut } from '../components/useAccount';
 import { AvatarPicker } from './AvatarPicker';
 import { BadgePicker } from './BadgePicker';
+import { BannerPicker } from './BannerPicker';
 import { NameColourPicker } from './NameColourPicker';
 import { ERROR_TEXT, exportFileName, formOf, patchOf, type EditorField, type EditorForm } from './logic';
 import { DASH } from '../components/dash';
@@ -186,6 +187,8 @@ function ProfileForm({ profile, onEdit }: { profile: OwnProfile; onEdit: () => v
       </fieldset>
 
       <AvatarPicker handle={profile.handle} url={profile.avatarUrl} custom={profile.avatarCustom} hidden={profile.avatarHidden} />
+
+      <BannerPicker url={profile.bannerUrl} set={profile.bannerSet} hidden={profile.bannerHidden} active={active} />
 
       <BadgePicker handle={profile.handle} value={form.badge} onPick={(v) => edit({ badge: v })} />
 

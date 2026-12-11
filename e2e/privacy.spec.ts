@@ -34,7 +34,11 @@ test('the privacy page renders its sections', async ({ page }) => {
   await expect(view).toContainText(
     "When a profile shows an avatar, your browser loads it from aimVer's storage at Supabase. To make the copy, your browser downloads your provider's picture once from your provider's image host.",
   );
-  await expect(view).toContainText('stored logs, avatar, and your login with Supabase Auth');
+  await expect(view).toContainText('stored logs, avatar, banner, and your login with Supabase Auth');
+  // a supporter's banner: kept while a supporter, gone 60 days after, or at once with the account
+  await expect(view).toContainText(
+    "Banners are stored while you're a supporter, deleted 60 days after your supporter time ends, or at once when you delete your account;",
+  );
   // a ban outlives the account: deleting a banned account keeps a hash of its sign-in identity
   await expect(view).toContainText(
     'If a banned account is deleted, aimVer keeps a one-way hash of its sign-in identity (the provider and your account id there), so that a new account with the same sign-in starts banned.',

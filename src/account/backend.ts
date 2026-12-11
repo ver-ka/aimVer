@@ -10,6 +10,7 @@ import type { RoomAction, RoomActError, RoomPeek, RoomRead } from '../rooms/stat
 import type { DrillId } from '../sim';
 import type { RunSummary } from '../store';
 import type { BadgeId, EarnedBadge } from './badges';
+import type { BannerError } from './bannerUpload';
 import type { Board } from './boards';
 import type { NameColourId } from './nameColours';
 import type { Inhuman } from './plausibility';
@@ -294,6 +295,18 @@ export interface Backend {
    * None stored is no error. `too_fast` within 30 s of an upload or removal.
    */
   removeAvatar(): Promise<Res<null, 'too_fast'>>;
+  /**
+   * Stores the supporter's custom banner through the server (POST /api/banner), replacing theirs (one
+   * file a player), and answers its URL. The file is checked and re-encoded first (bannerUpload.ts
+   * checkBanner: scaled to fit 1500 × 500, a WebP, no metadata): `invalid` when it is no PNG, JPEG or
+   * WebP by its bytes, does not decode, or the browser writes no WebP; `too_large` past 8 MiB or 6000
+   * pixels a side. `not_supporter` while the player is no supporter; `too_fast` past the rate limit
+   * (once every 30 s, 20 a UTC day). Refused for a player with no handle, banned, or whose banner is
+   * hidden (`failed`).
+   */
+  uploadBanner(file: Blob): Promise<Res<{ url: string }, BannerError>>;
+  /** Removes the player's custom banner (DELETE /api/banner), supporter or not; none stored is no error. `too_fast` within 30 s of an upload or removal. */
+  removeBanner(): Promise<Res<null, 'too_fast'>>;
   exportAll(): Promise<Res<AccountExport>>;
   /** Deletes the account and everything it holds, then signs out. */
   deleteAccount(): Promise<Res<null>>;

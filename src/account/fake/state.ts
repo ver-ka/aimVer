@@ -6,6 +6,7 @@ import type { BadgeId } from '../badges';
 import type { NameColourId } from '../nameColours';
 import { BOARDS, isBoard, rankRuns, type Board, type RankableRun, type RankedRun } from '../boards';
 import { AVATAR_TYPES, avatarOfPath, isStorageAvatar } from '../avatarUpload';
+import { BANNER_TYPE, bannerPath } from '../bannerUpload';
 import { finishedSeasons, seasonWindow } from '../periods';
 import type { OwnProfile } from '../profile';
 import { isActive } from '../supporter';
@@ -33,9 +34,13 @@ export const FAKE_STORAGE_ORIGIN = 'https://fakefakefakefakefake.supabase.co';
 /**
  * A profile as the database row holds it: `avatarHidden` and the avatar slot's columns are the avatar's
  * (avatar_hidden, avatar_busy_until, avatar_day, avatar_day_count), absent false and free; a custom
- * avatar is `avatarUrl` pointing at its file in FakeState.avatars.
+ * avatar is `avatarUrl` pointing at its file in FakeState.avatars. The banner's likewise: `bannerAt`
+ * the server's stamp (banner_at, ms; absent or null none), its file in FakeState.banners.
  */
-export type StoredProfile = Omit<OwnProfile, 'avatarCustom' | 'avatarHidden' | 'badgeChoice' | 'supporterUntil' | 'supporterMonths' | 'nameColourChoice'> & {
+export type StoredProfile = Omit<
+  OwnProfile,
+  'avatarCustom' | 'avatarHidden' | 'badgeChoice' | 'supporterUntil' | 'supporterMonths' | 'nameColourChoice' | 'bannerSet' | 'bannerUrl' | 'bannerHidden'
+> & {
   banned: boolean;
   /** The badge pick (profiles.badge), stored whether earned or not; absent is null (none). */
   badgeChoice?: BadgeId | null;
@@ -49,6 +54,13 @@ export type StoredProfile = Omit<OwnProfile, 'avatarCustom' | 'avatarHidden' | '
   avatarBusyUntil?: number;
   avatarDay?: string;
   avatarDayCount?: number;
+  /** The custom banner's stamp (profiles.banner_at), ms; absent or null is none. */
+  bannerAt?: number | null;
+  bannerHidden?: boolean;
+  /** The banner slot (banner_busy_until, ms), the UTC day of the last counted upload (banner_day) and that day's uploads (banner_day_count); absent is free and none. */
+  bannerBusyUntil?: number;
+  bannerDay?: string;
+  bannerDayCount?: number;
   /** When the account's allowance counts from (the database's quota_from, ISO); absent reads as createdAt. */
   quotaFrom?: string;
 };
@@ -68,6 +80,12 @@ export function avatarShown(s: FakeState, url: string | null): string | null {
 /** avatarShown for a public read: a storage avatar only, as avatar_shown and publicAvatarOf; a provider's picture is none. */
 export function publicAvatarShown(s: FakeState, url: string | null): string | null {
   return url !== null && isStorageAvatar(url, FAKE_STORAGE_ORIGIN) ? avatarShown(s, url) : null;
+}
+
+/** A player's stored banner as a data: URL of its bytes (the fake has no server to serve them), or null when none is stored. */
+export function bannerFileUrl(s: FakeState, userId: string): string | null {
+  const file = (s.banners ?? {})[bannerPath(userId)];
+  return file ? `data:${BANNER_TYPE};base64,${file.data}` : null;
 }
 
 /** supporter_active: the player's supporter time runs past `now` (the fake's clock, ms). */
@@ -162,6 +180,8 @@ export interface FakeState {
   logsAt: Record<string, number>;
   /** The avatars bucket: path (`<user id>/avatar.<ext>`) → the object. */
   avatars: Record<string, FakeAvatar>;
+  /** The banners bucket: path (`<user id>/banner.webp`) → the object, as an avatar's. */
+  banners: Record<string, FakeAvatar>;
   /** The database's submissions, `at` and `claimedAt` (the pending claim's lease start) in ms. */
   submissions: { ticketId: string; userId: string; runId: string; at: number; claimedAt: number; outcome: SubmitResult | null; detail: unknown }[];
   /** Refused ticket reuses (the database's ticket_reuses), `at` in ms: they count toward the submission limits. */
@@ -217,7 +237,7 @@ export interface FakeState {
 }
 
 export function emptyState(): FakeState {
-  return { session: null, users: [], profiles: [], runs: [], docs: [], logs: {}, logsAt: {}, avatars: {}, submissions: [], reuses: [], mints: [], offline: false, delayMs: 0, skewMs: 0, pageCap: 1000, failing: [] };
+  return { session: null, users: [], profiles: [], runs: [], docs: [], logs: {}, logsAt: {}, avatars: {}, banners: {}, submissions: [], reuses: [], mints: [], offline: false, delayMs: 0, skewMs: 0, pageCap: 1000, failing: [] };
 }
 
 /**

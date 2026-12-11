@@ -1,7 +1,7 @@
 // The Backend over Supabase, in the browser, with the publishable key: the player's own rows under
 // row-level security, the public reads through the functions of the migrations, the logs bucket's
 // reads under its policy, and the server's routes (/api/tickets,
-// /api/runs, /api/avatar, /api/account/delete) with the session's access token. Held to the same contract as the fake (contract.ts; Task 24 runs
+// /api/runs, /api/avatar, /api/banner, /api/account/delete) with the session's access token. Held to the same contract as the fake (contract.ts; Task 24 runs
 // it against the real project).
 
 import { StorageApiError, createClient, isAuthRetryableFetchError, type Session, type SupabaseClient } from '@supabase/supabase-js';
@@ -17,6 +17,7 @@ import { SupabaseRoomBus } from './roomBus';
 import { avatarResOf, checkAvatar, encodeAvatar, isStorageAvatar, type EncodeAvatar } from '../avatarUpload';
 import { isBadgeId } from '../badges';
 import { isNameColourId } from '../nameColours';
+import { bannerResOf, checkBanner, encodeBanner, storageBannerUrl, type BannerError, type EncodeBanner } from '../bannerUpload';
 import { PAGE_SIZE, type Board } from '../boards';
 import type { OwnProfile, ProfilePatch } from '../profile';
 import { isSeason, utcDay } from '../periods';
@@ -76,7 +77,8 @@ export function storedUser(storage: Pick<Storage, 'getItem'>): unknown {
 const PULL_MAX = 1000;
 /** Ids in one delete filter, so its URL stays short. */
 const DELETE_BATCH = 100;
-const PROFILE_COLUMNS = 'id, handle, avatar_url, bio, country, socials, setup, finder, badge, avatar_hidden, show_setup, show_finder, handle_changed_at, created_at, supporter_until, supporter_months, name_colour';
+const PROFILE_COLUMNS =
+  'id, handle, avatar_url, bio, country, socials, setup, finder, badge, avatar_hidden, show_setup, show_finder, handle_changed_at, created_at, supporter_until, supporter_months, name_colour, banner_at, banner_hidden';
 const RUN_COLUMNS = 'id, data, verified, held, log_path, updated_at';
 const DOC_COLUMNS = 'kind, id, data, changed_at, deleted, updated_at';
 const DOC_KINDS: readonly DocKind[] = ['settings', 'finder', 'preset', 'playlist'];
@@ -150,6 +152,8 @@ export class SupabaseBackend implements Backend {
     private readonly held: () => unknown = () => null,
     /** How an avatar is cropped and re-encoded before it goes up: encodeAvatar by default. */
     private readonly encodeAvatarFile: EncodeAvatar = encodeAvatar,
+    /** How a banner is re-encoded before it goes up: encodeBanner by default. */
+    private readonly encodeBannerFile: EncodeBanner = encodeBanner,
   ) {
     // The latest access token, for a request that must go out synchronously (a keepalive forfeit as
     // the page goes): kept from the auth state (a sign in, a refresh, a sign out) and from each read
@@ -631,6 +635,38 @@ export class SupabaseBackend implements Backend {
   removeAvatar(): Promise<Res<null, 'too_fast'>> {
     return this.own([], async (s) => {
       const res = await this.route(s, '/api/avatar', { method: 'DELETE' });
+      if (res.status === 429) return { ok: false, error: 'too_fast' } as const;
+      return res.status === 200 ? ok(null) : FAILED;
+    });
+  }
+
+  /**
+   * Checked first (checkBanner: scaled to fit 1500 × 500, re-encoded as a WebP), for a quick answer;
+   * then POST /api/banner with the bytes, which the server checks again (a supporter's alone) and alone
+   * writes. The URL is built from this project's origin, the player's id and the stamp it answers.
+   */
+  async uploadBanner(file: Blob): Promise<Res<{ url: string }, BannerError>> {
+    let checked: Awaited<ReturnType<typeof checkBanner>>;
+    try {
+      checked = await checkBanner(file, this.encodeBannerFile);
+    } catch {
+      return FAILED;
+    }
+    if (typeof checked === 'string') return { ok: false, error: checked };
+    const { bytes, type } = checked;
+    return this.own([], async (s) => {
+      const res = await this.route(s, '/api/banner', { method: 'POST', headers: { 'content-type': type }, body: new Uint8Array(bytes) });
+      const answer = bannerResOf(res.status, await res.json().catch(() => null));
+      if (!answer.ok) return answer;
+      const origin = this.origin;
+      return origin === null ? FAILED : ok({ url: storageBannerUrl(origin, s.user.id, answer.data.v) });
+    });
+  }
+
+  /** DELETE /api/banner: 200 is done; 429 is `too_fast`. */
+  removeBanner(): Promise<Res<null, 'too_fast'>> {
+    return this.own([], async (s) => {
+      const res = await this.route(s, '/api/banner', { method: 'DELETE' });
       if (res.status === 429) return { ok: false, error: 'too_fast' } as const;
       return res.status === 200 ? ok(null) : FAILED;
     });

@@ -475,11 +475,11 @@ describe('badges', () => {
     // None: an empty list.
     await player(AFTER_BETA, 'reads_none');
     expect((await pageOf('reads_none'))!.badges).toEqual([]);
-    // The rest of the page is as before (000024's three supporter keys aside).
+    // The rest of the page is as before (000024's four supporter keys aside).
     const page = (await pageOf('reads_one'))!;
     expect(Object.keys(page).sort()).toEqual(
       ['badges', 'avatar_url', 'bio', 'country', 'created_at', 'drills', 'finder', 'handle', 'id', 'played_ms', 'runs', 'setup', 'socials',
-        'supporter', 'supporter_tier', 'name_colour'].sort(),
+        'supporter', 'supporter_tier', 'name_colour', 'banner'].sort(),
     );
     // Banned: no page at all (guard), and the beta kept does not show anywhere.
     await run(u);

@@ -1,5 +1,7 @@
 // 20261204000023_banners_out.sql: banners are gone (functions, columns, the page's keys) and badge_shown
 // is pick-only. The migration runs no storage statement: the banners bucket is scripts/purge-banners.mts's.
+// 20261204000024_supporter.sql brings back the custom banner alone, for supporters (supabase/tests/
+// banners.test.ts): one page key, five profiles columns and banner_claim; the built-in banners stay gone.
 
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -44,14 +46,15 @@ describe('migration 000023: banners out, badges opt-in', () => {
     ).toEqual([{ prosecdef: true, proconfig: ['search_path=""'], anon: false, auth: false, service: false }]);
   });
 
-  it('profile_page has no banner key and is still readable by anon, authenticated and service_role', async () => {
+  it('profile_page has no banner_file key and is still readable by anon, authenticated and service_role', async () => {
     await player('paged', ['beta']);
     const page = (await db.as(ANON, (q) => q<{ v: Record<string, unknown> }>(`select public.profile_page('paged') as v`)))[0].v;
-    // 000024 adds the three supporter keys; no banner key comes back.
+    // 000024 adds the three supporter keys and the supporter's banner; no banner_file comes back.
     expect(Object.keys(page).sort()).toEqual(
       ['avatar_url', 'badges', 'bio', 'country', 'created_at', 'drills', 'finder', 'handle', 'id', 'played_ms', 'runs', 'setup', 'socials',
-        'supporter', 'supporter_tier', 'name_colour'].sort(),
+        'supporter', 'supporter_tier', 'name_colour', 'banner'].sort(),
     );
+    expect(page.banner).toBeNull();
     expect(
       await db.sql(
         `select bool_and(has_function_privilege(r, 'public.profile_page(text)'::regprocedure, 'execute')) as ok from unnest(array['anon', 'authenticated', 'service_role']) r`,
@@ -59,17 +62,21 @@ describe('migration 000023: banners out, badges opt-in', () => {
     ).toEqual([{ ok: true }]);
   });
 
-  it('profiles has no column starting with banner, and its constraints and grants are whole', async () => {
-    expect(await db.sql(`select column_name from information_schema.columns where table_schema = 'public' and table_name = 'profiles' and column_name like 'banner%'`)).toEqual([]);
-    expect(await db.sql(`select conname from pg_constraint where conrelid = 'public.profiles'::regclass and conname like '%banner%'`)).toEqual([]);
+  it('profiles has only 000024\'s banner columns (no choice, no extension), and its constraints and grants are whole', async () => {
+    expect(
+      (await db.sql<{ c: string }>(`select column_name as c from information_schema.columns where table_schema = 'public' and table_name = 'profiles' and column_name like 'banner%' order by 1`)).map(
+        (r) => r.c,
+      ),
+    ).toEqual(['banner_at', 'banner_busy_until', 'banner_day', 'banner_day_count', 'banner_hidden']);
+    expect(await db.sql(`select conname from pg_constraint where conrelid = 'public.profiles'::regclass and conname in ('profiles_banner_check', 'profiles_banner_stamp_check')`)).toEqual([]);
     const u = await player('granted');
     await db.as({ role: 'authenticated', uid: u }, (q) => q(`update public.profiles set bio = 'hi' where id = $1`, [u]));
   });
 
-  it('banner_shown, banners, banner_claim and ranks_within are gone; runs_top stays', async () => {
+  it('banner_shown, banners and ranks_within are gone (banner_claim is 000024\'s again); runs_top stays', async () => {
     expect(
-      await db.sql(`select proname from pg_proc where pronamespace = 'public'::regnamespace and proname in ('banner_shown', 'banners', 'banner_claim', 'ranks_within')`),
-    ).toEqual([]);
+      await db.sql(`select proname from pg_proc where pronamespace = 'public'::regnamespace and proname in ('banner_shown', 'banners', 'banner_claim', 'ranks_within') order by 1`),
+    ).toEqual([{ proname: 'banner_claim' }]);
     expect(await db.sql(`select indexname from pg_indexes where schemaname = 'public' and indexname = 'runs_top'`)).toEqual([{ indexname: 'runs_top' }]);
   });
 

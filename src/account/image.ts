@@ -1,6 +1,6 @@
-// The image bytes the avatar rules read (avatarUpload.ts): the file's type by its first bytes (never
-// its name or its declared type; no SVG, no GIF), its size and animation from its own header, and the
-// browser's re-encoding to a JPEG.
+// The image bytes the avatar and banner rules read (avatarUpload.ts, bannerUpload.ts): the file's type
+// by its first bytes (never its name or its declared type; no SVG, no GIF), its size and animation from
+// its own header, and the browser's re-encoding to a JPEG (an avatar) or a WebP (a banner).
 
 export const IMAGE_EXTS = ['png', 'jpg', 'webp'] as const;
 export type ImageExt = (typeof IMAGE_EXTS)[number];
@@ -120,12 +120,19 @@ export interface DrawPlan { sx: number; sy: number; sw: number; sh: number; widt
 /**
  * The browser's re-encoding: decoded (createImageBitmap; an animation's first frame), the rectangle
  * `plan` picks for its size drawn on an OffscreenCanvas (a canvas where there is none), then encoded
- * as a JPEG at `quality` (an avatar: the card's renderer draws no WebP), on a canvas first filled
- * with JPEG_BACKGROUND, since a JPEG has no transparency and would turn a clear pixel black.
- * Nothing of the file but its pixels survives. Outside a browser (no createImageBitmap) the file
- * goes as it is, and the server's rule alone decides. Null when the file does not decode.
+ * as `type` at `quality`. A JPEG (the default; an avatar: the card's renderer draws no WebP) is drawn
+ * on a canvas first filled with JPEG_BACKGROUND, since a JPEG has no transparency and would turn a
+ * clear pixel black. A WebP (a banner) keeps its transparency; a browser that cannot write WebP
+ * answers another type, and then this answers null. Nothing of the file but its pixels survives.
+ * Outside a browser (no createImageBitmap) the file goes as it is, and the server's rule alone
+ * decides. Null when the file does not decode.
  */
-export async function encodeDrawn(file: Blob, plan: (width: number, height: number) => DrawPlan, quality: number): Promise<Uint8Array | null> {
+export async function encodeDrawn(
+  file: Blob,
+  plan: (width: number, height: number) => DrawPlan,
+  quality: number,
+  type: 'image/jpeg' | 'image/webp' = 'image/jpeg',
+): Promise<Uint8Array | null> {
   if (typeof createImageBitmap !== 'function') return new Uint8Array(await file.arrayBuffer());
   let bitmap: ImageBitmap;
   try {
@@ -135,11 +142,12 @@ export async function encodeDrawn(file: Blob, plan: (width: number, height: numb
   }
   try {
     const { sx, sy, sw, sh, width, height } = plan(bitmap.width, bitmap.height);
-    const type = 'image/jpeg';
     const encode = async (): Promise<Blob | null> => {
       const paint = (ctx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D) => {
-        ctx.fillStyle = JPEG_BACKGROUND;
-        ctx.fillRect(0, 0, width, height);
+        if (type === 'image/jpeg') {
+          ctx.fillStyle = JPEG_BACKGROUND;
+          ctx.fillRect(0, 0, width, height);
+        }
         ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, width, height);
       };
       if (typeof OffscreenCanvas === 'function') {
@@ -158,7 +166,7 @@ export async function encodeDrawn(file: Blob, plan: (width: number, height: numb
       return new Promise((resolve) => canvas.toBlob(resolve, type, quality));
     };
     const out = await encode();
-    return out === null ? null : new Uint8Array(await out.arrayBuffer());
+    return out === null || (type === 'image/webp' && out.type !== type) ? null : new Uint8Array(await out.arrayBuffer());
   } finally {
     bitmap.close();
   }

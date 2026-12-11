@@ -129,7 +129,7 @@ Leave the project-wide **Allow new users to sign up** switch on: it also control
 
 ## 5. The daily cleanup
 
-`netlify/functions/cleanup-logs.mts` runs every day at 00:00 UTC. It removes replay logs that are no longer a best, removes avatars of banned or hidden players, and forgets old submissions. It runs only on published deploys and has no public URL.
+`netlify/functions/cleanup-logs.mts` runs every day at 00:00 UTC. It removes replay logs that are no longer a best, removes avatars of banned or hidden players, removes the custom banners of banned or hidden players and of players whose supporter time ended more than 60 days ago, and forgets old submissions. It runs only on published deploys and has no public URL.
 
 1. In Netlify, open the site and go to **Logs & metrics → Functions** (or the **Functions** tab).
 2. Find **cleanup-logs**. It is marked **Scheduled** and shows its next run.
@@ -150,6 +150,8 @@ Everything is in Supabase → **Table Editor**. Find a player's id in the `profi
 4. **Read mismatches:** table `submissions` → filter `outcome` containing `mismatch`, or sort by `at`. The `detail` column holds the submitted numbers, the replayed numbers and the browser's user agent.
 
 5. **Supporter time:** from the repo folder (needs `.env.local`): `npm run supporter -- <handle>` shows a player's supporter time and grants (newest first); `npm run supporter:grant -- <handle> <days> [months] [note]` gives free time (months default to days / 30, rounded); `npm run supporter:revoke -- <grant id>` revokes one grant, and later grants are stacked again.
+
+6. **Custom banner:** from the repo folder (needs `.env.local`): `npm run banner:hide -- <handle>` hides a supporter's banner and deletes its file at once (a CDN may serve a copy for up to 5 minutes); they cannot upload another while it is hidden. `npm run banner:unhide -- <handle>` lets them upload again.
 
 **Done when:** you can find a player by handle and change these four flags.
 

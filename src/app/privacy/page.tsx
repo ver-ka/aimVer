@@ -39,6 +39,10 @@ export default function PrivacyPage() {
             dpi, cm/360, game and in-game sens) and finder result;
           </li>
           <li>your runs: date, drill, length, score, accuracy, consistency (worked out by the server when it ranks a run), cm/360 and the settings the run used;</li>
+          <li>
+            if you are a supporter, a profile banner you upload, kept in aimVer&apos;s own file storage at Supabase. Banners are stored
+            while you&apos;re a supporter, deleted 60 days after your supporter time ends, or at once when you delete your account;
+          </li>
           <li>your settings, custom presets, playlists and finder sessions, so they follow you to another device;</li>
           <li>
             for ranked runs, the input log of the run (a recording of your mouse and clicks, compressed). It is kept only while the run
@@ -53,8 +57,8 @@ export default function PrivacyPage() {
         <p>Public, to anyone with the link:</p>
         <ul>
           <li>
-            your profile: handle, avatar, country, bio, socials, joined date, and your setup card and finder result unless
-            you hide them;
+            your profile: handle, avatar, country, bio, socials, joined date, your banner while you&apos;re a supporter, and your
+            setup card and finder result unless you hide them;
           </li>
           <li>how many runs you have, your time played, your drills played, and how many runs you played on each day;</li>
           <li>
@@ -112,7 +116,7 @@ export default function PrivacyPage() {
         <p>
           On the <Link href="/account">account</Link> page you can edit your profile, hide your setup card and finder result, export everything aimVer holds
           for you as a JSON file, and delete your account. Deleting removes your profile, runs, settings, presets, playlists, finder
-          sessions, ranked-run records, stored logs, avatar, and your login with Supabase Auth. If a banned account
+          sessions, ranked-run records, stored logs, avatar, banner, and your login with Supabase Auth. If a banned account
           is deleted, aimVer keeps a one-way hash of its sign-in identity (the provider and your account id there), so that a new
           account with the same sign-in starts banned. A copy of your
           avatar that a browser or Supabase&apos;s network has cached can still be served for up to 5 minutes, and one that

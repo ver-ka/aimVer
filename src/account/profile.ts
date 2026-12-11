@@ -33,12 +33,18 @@ export interface PublicProfile {
   supporterTier: SupporterTier;
   /** The name colour shown: the player's pick while they are a supporter, else null. */
   nameColour: NameColourId | null;
+  /**
+   * The custom banner shown: its URL (`?v=` its upload time) while the player is a supporter, has one
+   * stored and the owner has not hidden it, else null. Built from the project's origin and the
+   * player's id alone (storageBannerUrl), never from anything a player wrote.
+   */
+  banner: string | null;
 }
 /**
  * The profile as its owner holds it: the stored supporter facts in place of what the public reads
  * decide from them (isActive, supporterTier and the pick give those).
  */
-export interface OwnProfile extends Omit<PublicProfile, 'supporter' | 'supporterTier' | 'nameColour'> {
+export interface OwnProfile extends Omit<PublicProfile, 'supporter' | 'supporterTier' | 'nameColour' | 'banner'> {
   showSetup: boolean;
   showFinder: boolean;
   handleChangedAt: string | null;
@@ -54,6 +60,12 @@ export interface OwnProfile extends Omit<PublicProfile, 'supporter' | 'supporter
   supporterMonths: number;
   /** The stored name colour pick (profiles.name_colour), kept whether supporter or not; null is none. */
   nameColourChoice: NameColourId | null;
+  /** A custom banner is stored (profiles.banner_at, the server's stamp), shown or not (it shows only while a supporter). */
+  bannerSet: boolean;
+  /** The stored banner's URL, shown or not; null with none (or when it cannot be built). */
+  bannerUrl: string | null;
+  /** The owner has hidden the player's banner (profiles.banner_hidden): no new upload while it is set. */
+  bannerHidden: boolean;
 }
 /** `nameColour` saves the pick (OwnProfile.nameColourChoice). */
 export type ProfilePatch = Partial<

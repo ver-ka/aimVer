@@ -3,6 +3,7 @@ import { RULES_VERSION } from '../../sim';
 import type { RunSummary } from '../../store';
 import { dailyFor } from '../../daily/def';
 import { resolveRoomSettings, type StoredRoomSettings } from '../../rooms/settings';
+import { storageBannerUrl } from '../bannerUpload';
 import {
   avatarOf,
   bestRowOf,
@@ -38,6 +39,7 @@ import {
 const ID = '11111111-1111-4111-8111-111111111111';
 const RUN = '22222222-2222-4222-8222-222222222222';
 const AVATAR = 'https://cdn.discordapp.com/avatars/1/a.png';
+const ORIGIN = 'https://abcdefghijklmnopqrst.supabase.co';
 
 const PROFILE_ROW = {
   id: ID,
@@ -97,6 +99,9 @@ describe('profileOfRow', () => {
       supporterUntil: null,
       supporterMonths: 0,
       nameColourChoice: null,
+      bannerSet: false,
+      bannerUrl: null,
+      bannerHidden: false,
     });
   });
 
@@ -111,10 +116,17 @@ describe('profileOfRow', () => {
     for (const supporter_until of [undefined, null, 'soon']) expect(profileOfRow({ ...row, supporter_until })?.supporterUntil).toBeNull();
   });
 
-  it('ignores the banner columns a database may still send', () => {
-    const row = { ...PROFILE_ROW, banner: 'custom', banner_hidden: true, banner_ext: 'webp', banner_at: '2026-12-04T06:00:00.123+00:00', banner_file: { ext: 'png', v: 1 } };
-    const own = profileOfRow(row)!;
-    for (const key of ['banner', 'bannerChoice', 'bannerUpload', 'bannerHidden', 'bannerFile']) expect(key in own, key).toBe(false);
+  it('own banner: the stamp as the stored file\'s URL under the project\'s origin, shown or not, and the owner\'s flag', () => {
+    const row = { ...PROFILE_ROW, banner_hidden: false, banner_at: '2026-12-04T06:00:00.123+00:00' };
+    const v = Date.parse('2026-12-04T06:00:00.123Z');
+    expect(profileOfRow(row, ORIGIN)).toMatchObject({ bannerSet: true, bannerUrl: storageBannerUrl(ORIGIN, ID, v), bannerHidden: false });
+    // Without the origin there is no URL to build; the stamp is still known.
+    expect(profileOfRow(row)).toMatchObject({ bannerSet: true, bannerUrl: null });
+    expect(profileOfRow({ ...row, banner_hidden: true, banner_at: null }, ORIGIN)).toMatchObject({ bannerSet: false, bannerUrl: null, bannerHidden: true });
+    for (const banner_at of [undefined, 'soon', 7]) expect(profileOfRow({ ...row, banner_at }, ORIGIN)).toMatchObject({ bannerSet: false, bannerUrl: null });
+    // The removed banner columns are no field of the profile.
+    const own = profileOfRow({ ...row, banner: 'custom', banner_ext: 'png', banner_file: { ext: 'png', v: 1 } }, ORIGIN)!;
+    for (const key of ['banner', 'bannerChoice', 'bannerUpload', 'bannerFile']) expect(key in own, key).toBe(false);
   });
 
   it('never carries the banned flag', () => {
@@ -166,6 +178,7 @@ describe('publicProfileOfJson', () => {
         supporter: false,
         supporterTier: 0,
         nameColour: null,
+        banner: null,
       },
       runs: 3,
       playedMs: 180000,
@@ -191,12 +204,18 @@ describe('publicProfileOfJson', () => {
     expect(of({})).toEqual([false, 0, null]);
   });
 
-  it('ignores the banner keys profile_page still sends', () => {
+  it('profile banner: profile_page\'s path for this player as a URL under the project\'s origin; anything else none', () => {
     const { id, handle, created_at } = PROFILE_ROW;
-    const p = publicProfileOfJson({ id, handle, created_at, runs: 0, played_ms: 0, drills: 0, banner: 'custom', banner_file: { ext: 'png', v: 1 } })?.profile;
-    expect(p).toBeDefined();
-    expect('banner' in p!).toBe(false);
-    expect('bannerFile' in p!).toBe(false);
+    const of = (v: Record<string, unknown>, origin: string | null = ORIGIN) =>
+      publicProfileOfJson({ id, handle, created_at, runs: 0, played_ms: 0, drills: 0, supporter: true, ...v }, origin)!.profile;
+    expect(of({ banner: `${ID}/banner.webp?v=17` }).banner).toBe(storageBannerUrl(ORIGIN, ID, 17));
+    // The removed choice and file keys, another player's path, a path of another shape, no origin: none.
+    expect(of({ banner: 'custom', banner_file: { ext: 'png', v: 1 } }).banner).toBeNull();
+    expect(of({ banner: `${RUN}/banner.webp?v=17` }).banner).toBeNull();
+    expect(of({ banner: `${ID}/banner.png?v=17` }).banner).toBeNull();
+    expect(of({ banner: `${ID}/banner.webp?v=17` }, null).banner).toBeNull();
+    expect(of({}).banner).toBeNull();
+    expect('bannerFile' in of({ banner_file: { ext: 'png', v: 1 } })).toBe(false);
   });
 
   it('profile badges: dropped when unreadable, sorted, missing → []', () => {

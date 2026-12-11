@@ -10,12 +10,14 @@ import type { Board } from '../boards';
 import { avatarOfPath, avatarPaths, storageAvatarPath, storageAvatarUrl } from '../avatarUpload';
 import { ticketKey } from '../ticket';
 import { AVATAR_DAY_MAX, AVATAR_GAP_MS } from '../../server/avatar';
+import { BANNER_DAY_MAX, BANNER_GAP_MS } from '../../server/banner';
+import { BANNER_TYPE, bannerPath } from '../bannerUpload';
 import { MINTS_BOARD_HOUR_MAX, MINTS_DAY_MAX, SUBMITS_DAY_MAX, SUBMIT_GAP_MS, SUBMIT_LEASE_MS } from './limits';
 import { awardFor, awardRanksAt, revoked } from './badges';
 import { dailyBestFor, dailyRanked } from './daily';
 import { fakeNudge } from './nudge';
 import { fakeRoomCreate, fakeRoomJoin, fakeRoomRound, fakeRoomSettings, fakeRoomStart, fakeRoomSubmit, fakeRoomsCleanup, fakeRoomsUserDeleted } from './rooms';
-import { counted, FAKE_STORAGE_ORIGIN, FIXTURE_DAILY_EPOCH, identityOf, onBoard, ranked, shown, type FakeRun, type FakeState } from './state';
+import { counted, FAKE_STORAGE_ORIGIN, FIXTURE_DAILY_EPOCH, identityOf, onBoard, ranked, shown, supporterActive, type FakeRun, type FakeState } from './state';
 
 /** The fake's daily secret: for tests and the dev fake only, never the server's. */
 export const FAKE_DAILY_SECRET = 'aimver-fake-daily-secret-tests-only';
@@ -36,9 +38,9 @@ export class FakeServerStore implements ServerStore {
     return this.read().users.some((u) => u.id === token) ? token : null;
   }
 
-  async profileOf(userId: string): Promise<{ handle: string; banned: boolean; avatarHidden: boolean } | null> {
+  async profileOf(userId: string): Promise<{ handle: string; banned: boolean; avatarHidden: boolean; bannerHidden: boolean; supporterUntil: string | null } | null> {
     const p = this.read().profiles.find((x) => x.id === userId);
-    return p ? { handle: p.handle, banned: p.banned, avatarHidden: p.avatarHidden === true } : null;
+    return p ? { handle: p.handle, banned: p.banned, avatarHidden: p.avatarHidden === true, bannerHidden: p.bannerHidden === true, supporterUntil: p.supporterUntil ?? null } : null;
   }
 
   /** As mint_guard: rows past 24 hours pruned, then the hour's board limit and the day's limit. */
@@ -186,7 +188,7 @@ export class FakeServerStore implements ServerStore {
     return ids.at(-1) ?? null;
   }
 
-  /** The player's logs and avatar, then the user and every row of theirs, their room rows included (the database's cascade). */
+  /** The player's logs, avatar and banner, then the user and every row of theirs, their room rows included (the database's cascade). */
   async deleteUser(userId: string): Promise<boolean> {
     const s = this.read();
     if (!s.users.some((u) => u.id === userId)) return false;
@@ -200,6 +202,7 @@ export class FakeServerStore implements ServerStore {
       logs: keep(s.logs),
       logsAt: keep(s.logsAt),
       avatars: keep(s.avatars ?? {}),
+      banners: keep(s.banners ?? {}),
       users: s.users.filter((u) => u.id !== userId),
       profiles: s.profiles.filter((p) => p.id !== userId),
       runs: others(s.runs),
@@ -367,6 +370,80 @@ export class FakeServerStore implements ServerStore {
     const s = this.read();
     const ids = new Set(userIds);
     this.write({ ...s, profiles: s.profiles.map((p) => (ids.has(p.id) ? { ...p, avatarUrl: null } : p)) });
+  }
+
+  /** As banner_claim (20261204000024_supporter.sql), on the fake's clock: an upload only while supporter_active. */
+  async claimBanner(userId: string, upload: boolean): Promise<'ok' | 'too_fast' | 'no_profile' | 'not_supporter'> {
+    const s = this.read();
+    const now = Date.now() + s.skewMs;
+    const p = s.profiles.find((x) => x.id === userId);
+    if (!p) return 'no_profile';
+    if (upload && !supporterActive(p, now)) return 'not_supporter';
+    const day = new Date(now).toISOString().slice(0, 10);
+    const count = p.bannerDay === day ? (p.bannerDayCount ?? 0) : 0;
+    if ((p.bannerBusyUntil ?? -Infinity) > now || (upload && count >= BANNER_DAY_MAX)) return 'too_fast';
+    const next = { ...p, bannerBusyUntil: now + BANNER_GAP_MS, ...(upload ? { bannerDay: day, bannerDayCount: count + 1 } : {}) };
+    this.write({ ...s, profiles: s.profiles.map((x) => (x === p ? next : x)) });
+    return 'ok';
+  }
+
+  /** As the bucket takes it: the bytes as base64, written now. */
+  async putBanner(path: string, bytes: Uint8Array): Promise<boolean> {
+    const s = this.read();
+    this.write({ ...s, banners: { ...s.banners, [path]: { type: BANNER_TYPE, data: base64(bytes), at: Date.now() + s.skewMs } } });
+    return true;
+  }
+
+  /** Every path given is gone afterwards. */
+  async removeBanners(paths: readonly string[]): Promise<string[]> {
+    const s = this.read();
+    const banners = { ...s.banners };
+    for (const path of paths) delete banners[path];
+    this.write({ ...s, banners });
+    return [...paths];
+  }
+
+  async stampBanner(userId: string, at: number | null): Promise<boolean> {
+    const s = this.read();
+    if (!s.profiles.some((p) => p.id === userId)) return false;
+    this.write({ ...s, profiles: s.profiles.map((p) => (p.id === userId ? { ...p, bannerAt: at } : p)) });
+    return true;
+  }
+
+  async clearBannerStamps(userIds: readonly string[]): Promise<void> {
+    const s = this.read();
+    const ids = new Set(userIds);
+    this.write({ ...s, profiles: s.profiles.map((p) => (ids.has(p.id) ? { ...p, bannerAt: null } : p)) });
+  }
+
+  async stampedBanners(userIds: readonly string[]): Promise<string[]> {
+    const ids = new Set(userIds);
+    return this.read().profiles.flatMap((p) => (ids.has(p.id) && typeof p.bannerAt === 'number' ? [p.id] : []));
+  }
+
+  async listBanners(prefix: string, cursor: string | null, limit: number): Promise<{ banners: { path: string; at: number }[]; next: string | null }> {
+    const banners = this.read().banners ?? {};
+    const paths = Object.keys(banners)
+      .filter((path) => path.startsWith(prefix) && (cursor === null || path > cursor))
+      .sort(cmp);
+    const page = paths.slice(0, Math.max(limit, 0));
+    const next = paths.length > page.length && page.length > 0 ? page[page.length - 1] : null;
+    return { banners: page.map((path) => ({ path, at: banners[path].at })), next };
+  }
+
+  /** As banner_lapsed_owners (20261204000024_supporter.sql): a file or a stamp, and banned, hidden, or no supporter time since `before`. */
+  async lapsedBanners(before: number, limit: number): Promise<string[]> {
+    const s = this.read();
+    const files = s.banners ?? {};
+    return s.profiles
+      .filter((p) => {
+        const until = p.supporterUntil == null ? null : Date.parse(p.supporterUntil);
+        const goes = p.banned || p.bannerHidden === true || until === null || until < before;
+        return goes && (typeof p.bannerAt === 'number' || Object.hasOwn(files, bannerPath(p.id)));
+      })
+      .map((p) => p.id)
+      .sort(cmp)
+      .slice(0, Math.max(limit, 0));
   }
 
   /** As daily_write: once per run; the run must be stored (the foreign key), else it throws as the database would. */

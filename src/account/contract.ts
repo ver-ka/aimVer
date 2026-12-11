@@ -13,7 +13,7 @@ import { FIRST_SEASON, PERIODS, periodStart, utcDay } from './periods';
 import { BADGES, BETA_BEFORE, isBadgeId } from './badges';
 import { NAME_COLOURS } from './nameColours';
 import { HOLD_OVER_TOP } from './plausibility';
-import { humanRun, humanRunUnder, jpegOf, runCfg, summaryFor, underTop, webpOf } from './testing';
+import { humanRun, humanRunUnder, jpegOf, pngOf, runCfg, summaryFor, underTop, webpOf, webpXOf } from './testing';
 import { MAX_LOG_BYTES, decodeLog, encodeLog } from './wire';
 import { dailyConfig, dailyFor, epochOf, utcDate, type DailyToday } from '../daily/def';
 import type { RoomSettingsInput } from '../rooms/settings';
@@ -380,6 +380,73 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>, s
       await r.signOut();
       expect(await b.uploadAvatar(new Blob([new Uint8Array(webpOf(256, 256))]))).toEqual({ ok: false, error: 'failed' });
       expect(await b.removeAvatar()).toEqual({ ok: false, error: 'failed' });
+    });
+
+    check('a custom banner: a supporter\'s alone; it shows while they are one, is kept on lapse, and they may still remove it', async () => {
+      const r = await rig();
+      const b = r.backend;
+      await r.signInAs(1);
+      const h = freshHandle();
+      data(await b.claimHandle(h));
+      const banner = () => new Blob([new Uint8Array(webpOf(1500, 500))], { type: 'image/png' });
+      expect(data(await b.ownProfile())).toMatchObject({ bannerSet: false, bannerUrl: null, bannerHidden: false });
+      expect(data(await b.profile(h))?.profile.banner).toBeNull();
+      // No supporter: refused, nothing stored, no slot taken.
+      expect(await b.uploadBanner(banner())).toEqual({ ok: false, error: 'not_supporter' });
+      expect(data(await b.ownProfile())?.bannerSet).toBe(false);
+
+      await r.supporter(1, 30, 1);
+      const first = data(await b.uploadBanner(banner()));
+      expect(data(await b.ownProfile())).toMatchObject({ bannerSet: true, bannerUrl: first.url });
+      expect(data(await b.profile(h))?.profile.banner).toBe(first.url);
+      await r.signOut();
+      expect(data(await b.profile(h))?.profile.banner).toBe(first.url);
+      await r.signInAs(1);
+      // One upload every 30 s; a removal waits too.
+      expect(await b.uploadBanner(banner())).toEqual({ ok: false, error: 'too_fast' });
+      expect(await b.removeBanner()).toEqual({ ok: false, error: 'too_fast' });
+
+      // Lapsed: it shows nowhere, the file is kept, and no new one goes up.
+      await r.supporter(1, 0, 1);
+      expect(data(await b.profile(h))?.profile.banner).toBeNull();
+      expect(data(await b.ownProfile())).toMatchObject({ bannerSet: true, bannerUrl: first.url });
+      await r.elapse(31_000);
+      expect(await b.uploadBanner(banner())).toEqual({ ok: false, error: 'not_supporter' });
+      // Back: the same banner shows again.
+      await r.supporter(1, 30, 2);
+      expect(data(await b.profile(h))?.profile.banner).toBe(first.url);
+      // Lapsed again, the player may still take it down.
+      await r.supporter(1, 0, 2);
+      expect(data(await b.removeBanner())).toBeNull();
+      expect(data(await b.ownProfile())).toMatchObject({ bannerSet: false, bannerUrl: null });
+      await r.supporter(1, 30, 3);
+      expect(data(await b.profile(h))?.profile.banner).toBeNull();
+      await r.elapse(31_000);
+      // None stored is no error.
+      expect(data(await b.removeBanner())).toBeNull();
+    });
+
+    check('a banner upload refuses what is no image, past 1500 × 500 once re-encoded, or animated; signed out it fails', async () => {
+      const r = await rig();
+      const b = r.backend;
+      await r.signInAs(1);
+      data(await b.claimHandle(freshHandle()));
+      await r.supporter(1, 30, 1);
+      const blob = (bytes: Uint8Array | string, type = 'image/webp') => new Blob([typeof bytes === 'string' ? bytes : new Uint8Array(bytes)], { type });
+      expect(await b.uploadBanner(blob('GIF89a\x01\x00\x01\x00\x00\x00\x00'))).toEqual({ ok: false, error: 'invalid' });
+      expect(await b.uploadBanner(blob('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>'))).toEqual({ ok: false, error: 'invalid' });
+      expect(await b.uploadBanner(blob(new Uint8Array(0)))).toEqual({ ok: false, error: 'invalid' });
+      expect(await b.uploadBanner(blob(webpOf(6001, 100)))).toEqual({ ok: false, error: 'too_large' });
+      // Outside a browser nothing is re-encoded: the server's rule alone holds what goes up.
+      if (typeof createImageBitmap === 'undefined') {
+        expect(await b.uploadBanner(blob(webpOf(1501, 500)))).toEqual({ ok: false, error: 'too_large' });
+        expect(await b.uploadBanner(blob(webpXOf(100, 30, true)))).toEqual({ ok: false, error: 'invalid' });
+        expect(await b.uploadBanner(blob(pngOf(100, 30), 'image/png'))).toEqual({ ok: false, error: 'invalid' });
+      }
+      expect(data(await b.ownProfile())?.bannerSet).toBe(false);
+      await r.signOut();
+      expect(await b.uploadBanner(blob(webpOf(100, 30)))).toEqual({ ok: false, error: 'failed' });
+      expect(await b.removeBanner()).toEqual({ ok: false, error: 'failed' });
     });
 
     check('an update is checked column by column before the handle is found taken', async () => {

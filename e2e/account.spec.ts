@@ -302,7 +302,7 @@ test.describe('the editor', () => {
       });
     const edge = await textLeft(account(page).locator('label.ac-l', { hasText: 'bio' }));
     for (const legend of await account(page).locator('legend').all()) expect(Math.abs((await textLeft(legend)) - edge)).toBeLessThan(1);
-    expect(await account(page).locator('legend').count()).toBe(5);
+    expect(await account(page).locator('legend').count()).toBe(6);
     // with changes to save, save is the page's one primary: the shared button, filled blue
     await expect(save(page)).toHaveClass(/\bbtn\b.*\bprimary\b/);
     await expect(save(page)).toHaveCSS('background-color', await paletteColour(page, '--blue'));
@@ -413,7 +413,7 @@ test.describe('the editor', () => {
     await useFake(page, signedIn('player', { bio: 'GG EZ', socials: { x: 'VexAim' } }));
     await page.goto('/account');
     await expect(account(page).locator('label.ac-l')).toHaveText(['handle', 'bio', 'country', 'X', 'Twitch', 'YouTube', 'Discord', 'TikTok', "KovaaK's", 'website']);
-    await expect(account(page).locator('legend')).toHaveText(['socials', 'show on profile', 'avatar', 'featured badge', 'name colour']);
+    await expect(account(page).locator('legend')).toHaveText(['socials', 'show on profile', 'avatar', 'banner', 'featured badge', 'name colour']);
     await expect(account(page).locator('.ac-f > .ac-l:not(label)')).toHaveText(['setup']);
     // the player's own text shows as typed, in data-player
     await expect(field(page, 'bio')).toHaveValue('GG EZ');

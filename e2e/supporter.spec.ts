@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import path from 'node:path';
 import { FIXTURE_NOW } from '../src/account/fake/fixtures';
 import { dailyRanked } from '../src/account/fake/daily';
 import { PROVIDER_USERS, emptyState, type FakeState } from '../src/account/fake/state';
@@ -134,6 +135,73 @@ test.describe('name colour', () => {
     const handle = (h: string) => page.getByTestId('lb-row').locator('.lb-handle', { hasText: new RegExp(`^${h}$`) });
     await expect(handle(fan.handle)).toHaveCSS('color', rgb(TEAL.dark));
     for (const p of [gone, plain]) await expect(handle(p.handle)).not.toHaveClass(/\bis-named\b/);
+  });
+});
+
+test.describe('custom banner', () => {
+  // A real 1500 x 500 PNG, which the page re-encodes as a WebP before it goes up.
+  const BANNER = path.join(__dirname, 'fixtures', 'banner.png');
+  const bannerPicker = (page: Page) => page.getByTestId('banner-picker');
+
+  test('a supporter uploads a banner and sees it on their profile; remove takes it down', async ({ page }) => {
+    await useFake(page, onBoard('fan', {}, { supporter: { days: 30, months: 1 } }));
+    await page.goto('/account');
+    await expect(bannerPicker(page).locator('legend')).toHaveText('banner');
+    await expect(bannerPicker(page).getByTestId('banner-empty')).toBeVisible();
+    await expect(bannerPicker(page).getByTestId('banner-perk')).toHaveCount(0);
+    await expect(bannerPicker(page).getByTestId('banner-remove')).toHaveCount(0);
+    await expect(bannerPicker(page).getByTestId('banner-file')).toBeEnabled();
+    await bannerPicker(page).getByTestId('banner-file').setInputFiles(BANNER);
+    await expect(bannerPicker(page).getByTestId('banner-remove')).toHaveText('remove');
+    await expect(bannerPicker(page).getByTestId('banner-error')).toHaveCount(0);
+    const preview = bannerPicker(page).getByTestId('banner-preview').locator('img');
+    await expect(preview).toHaveAttribute('src', /^data:image\/webp;base64,/);
+    // stored as the server wrote it: a WebP of at most 1500 x 500, stamped
+    const s = await fakeState(page);
+    const own = s.profiles.find((p) => p.id === PROVIDER_USERS.discord)!;
+    expect(typeof own.bannerAt).toBe('number');
+    expect(Object.keys(s.banners)).toEqual([`${PROVIDER_USERS.discord}/banner.webp`]);
+    expect(s.banners[`${PROVIDER_USERS.discord}/banner.webp`].type).toBe('image/webp');
+    await noSentences(page, 'account', await page.getByTestId('account').locator('select option').allTextContents());
+
+    // the profile's head draws it, decorative, the handle still readable over it
+    await page.goto('/u/fan');
+    await expect(page.getByTestId('profile-head')).toHaveClass(/\bpf-has-banner\b/);
+    const img = page.getByTestId('profile-banner').locator('img');
+    await expect(img).toHaveAttribute('alt', '');
+    await expect(img).toHaveAttribute('src', /^data:image\/webp;base64,/);
+    await expect.poll(() => img.evaluate((e) => (e as HTMLImageElement).naturalWidth)).toBe(1500);
+    await expect(page.getByTestId('profile-handle')).toBeVisible();
+
+    // remove: gone from the account and the profile
+    await page.goto('/account');
+    await expect(bannerPicker(page).getByTestId('banner-remove')).toHaveText('remove');
+    // past the 30 s slot the upload held (the fake is loaded once the account has read)
+    await page.evaluate(() => (window as unknown as { __aimverFake: { advance(ms: number): void } }).__aimverFake.advance(31_000));
+    await bannerPicker(page).getByTestId('banner-remove').click();
+    await expect(bannerPicker(page).getByTestId('banner-empty')).toBeVisible();
+    await expect(bannerPicker(page).getByTestId('banner-remove')).toHaveCount(0);
+    expect((await fakeState(page)).banners).toEqual({});
+    await page.goto('/u/fan');
+    await expect(page.getByTestId('profile-handle')).toBeVisible();
+    await expect(page.getByTestId('profile-banner')).toHaveCount(0);
+    await expect(page.getByTestId('profile-head')).not.toHaveClass(/\bpf-has-banner\b/);
+  });
+
+  test('a non-supporter sees upload locked and the link to /supporter', async ({ page }) => {
+    await useFake(page, onBoard('plain'));
+    await page.goto('/account');
+    await expect(bannerPicker(page).getByTestId('banner-file')).toBeDisabled();
+    await expect(bannerPicker(page).getByTestId('banner-empty')).toBeVisible();
+    const perk = bannerPicker(page).getByTestId('banner-perk');
+    await expect(perk).toHaveText('supporter perk');
+    await expect(perk).toHaveAttribute('href', '/supporter');
+    await expect(bannerPicker(page).getByTestId('banner-note')).toHaveCount(0);
+    await expect(bannerPicker(page).getByTestId('banner-remove')).toHaveCount(0);
+    await noSentences(page, 'account', await page.getByTestId('account').locator('select option').allTextContents());
+    await page.goto('/u/plain');
+    await expect(page.getByTestId('profile-handle')).toBeVisible();
+    await expect(page.getByTestId('profile-banner')).toHaveCount(0);
   });
 });
 

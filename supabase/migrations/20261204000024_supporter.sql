@@ -36,10 +36,15 @@
 -- 'name_colour' key; each shows the colour only while the player is a supporter (see the sections
 -- below). badges_of's supporter entry gains the key 'tier'.
 --
--- An app deployed before this migration keeps working on it: it adds a table, three profile columns
--- with defaults, functions under new names, keys on profile_page, its supporter badge entry, daily_me's
--- row and room_state's members, and last columns on board_page, board_rank and daily_page, which an
--- app that reads by name ignores.
+-- The custom banner (the strip across the top of /u/<handle>) comes back for supporters alone: the
+-- banners bucket, the server's stamp, the owner's flag, banner_claim and profile_page's 'banner' key,
+-- shown only while the player is supporter_active (see its section at the end).
+--
+-- An app deployed before this migration keeps working on it: it adds a table, profile columns with
+-- defaults (or null), functions under new names, keys on profile_page, its supporter badge entry,
+-- daily_me's row and room_state's members, and last columns on board_page, board_rank and daily_page,
+-- which an app that reads by name ignores. The banners bucket it inserts is written only by the new
+-- server.
 
 set lock_timeout = '5s';
 
@@ -180,6 +185,89 @@ alter table public.profiles
     check (name_colour in ('rose', 'coral', 'peach', 'amber', 'gold', 'lime', 'mint', 'teal', 'sky', 'ice', 'violet', 'lilac'));
 grant update (name_colour) on public.profiles to authenticated;
 
+-- The custom banner -----------------------------------------------------------------------------------
+
+-- A supporter's own image across the top of their profile (src/account/bannerUpload.ts), the removed
+-- pipeline of 20261204000007..9 brought back for the custom upload alone (no built-in banners, no
+-- choice column). The `banners` bucket holds at most one image a player, at `<user id>/banner.webp`.
+-- It is public: anyone with the path reads it, as a profile's banner is public anyway. Only the server
+-- writes it (service_role, which bypasses row-level security), through POST and DELETE /api/banner
+-- (src/server/banner.ts): there is no policy on its objects, so a client can do nothing to them. The
+-- server holds an upload to a still WebP of at most 512 KiB and 1500 x 500 pixels (the client
+-- re-encodes to that); the bucket's file_size_limit and allowed_mime_types say the same, should
+-- anything else write there. A bucket left from 20261204000008 (the purge keeps or deletes it) gets
+-- these settings too; nothing of storage is deleted here.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+  values ('banners', 'banners', true, 524288, array['image/webp'])
+  on conflict (id) do update
+  set public = true, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+
+-- banner_at: the server's stamp of the file it last wrote (null for none), which profile_page reads.
+-- banner_hidden: the owner's moderation flag (scripts/banner.mts), like avatar_hidden. The rate limit's
+-- columns as in 20261204000009_banner_limits.sql. All the service role's alone: the client's update
+-- grant on profiles is by column, and none of these is on it.
+alter table public.profiles
+  add column banner_at timestamptz,
+  add column banner_hidden boolean not null default false,
+  add column banner_busy_until timestamptz,
+  add column banner_day date,
+  add column banner_day_count integer not null default 0 check (banner_day_count >= 0);
+
+-- The server's claim before it writes, as in 20261204000009_banner_limits.sql: one every 30 s and 20 a
+-- UTC day per player, taken atomically (one update of their row, which locks it); an upload counts
+-- toward the day, a removal does not, and either holds the slot for 30 s, so one player's upload and
+-- removal never run at once. An upload needs the player to be supporter_active: 'not_supporter' when
+-- they are not, nothing recorded; a removal needs nothing, so a lapsed supporter may take theirs down.
+-- 'ok' when the slot is taken (and, for an upload, counted); 'too_fast' while it is held or the day's
+-- 20 uploads are spent, nothing recorded; 'no_profile' for a player with no profile.
+create function public.banner_claim(p_user uuid, p_upload boolean) returns text
+  language plpgsql volatile security definer set search_path = ''
+  as $$
+declare
+  today date := (now() at time zone 'utc')::date;
+begin
+  if p_upload and not public.supporter_active(p_user) then
+    return case when exists (select 1 from public.profiles p where p.id = p_user) then 'not_supporter' else 'no_profile' end;
+  end if;
+  update public.profiles p
+  set banner_busy_until = now() + interval '30 seconds',
+      banner_day = case when p_upload then today else p.banner_day end,
+      banner_day_count = case
+        when not p_upload then p.banner_day_count
+        when p.banner_day = today then p.banner_day_count + 1
+        else 1 end
+  where p.id = p_user
+    and (p.banner_busy_until is null or p.banner_busy_until <= now())
+    and (not p_upload or p.banner_day is distinct from today or p.banner_day_count < 20);
+  if found then
+    return 'ok';
+  end if;
+  return case when exists (select 1 from public.profiles p where p.id = p_user) then 'too_fast' else 'no_profile' end;
+end;
+$$;
+
+-- For the daily cleanup (src/server/cleanup.ts, cleanupBanners): the players whose banner goes, who
+-- have a file in the bucket or a stamp: banned, hidden, or whose supporter time ended before p_before
+-- (the server passes 60 days ago: a lapsed supporter's file is kept that long, so returning restores
+-- it) or who have none at all (every grant revoked). In id order, p_limit at most. The server then
+-- removes the file and clears the stamp. Definer rights: storage.objects is closed to the API roles by
+-- row-level security, and the owner (postgres) reads it.
+create function public.banner_lapsed_owners(p_before timestamptz, p_limit integer) returns setof uuid
+  language sql stable security definer set search_path = ''
+  as $$
+  select p.id from public.profiles p
+  where (p.banned or p.banner_hidden or p.supporter_until is null or p.supporter_until < p_before)
+    and (p.banner_at is not null or exists (
+      select 1 from storage.objects o where o.bucket_id = 'banners' and o.name = p.id::text || '/banner.webp'))
+  order by p.id
+  limit p_limit
+$$;
+
+revoke execute on function public.banner_claim(uuid, boolean), public.banner_lapsed_owners(timestamptz, integer)
+  from public, anon, authenticated;
+grant execute on function public.banner_claim(uuid, boolean), public.banner_lapsed_owners(timestamptz, integer)
+  to service_role;
+
 -- badges_of as in 20261204000020_badges.sql, the supporter entry with a 'tier' key more: 1, 2 or 3 from
 -- the player's supporter_months (1, 6 and 24 months and up, TIER_MONTHS of src/account/supporter.ts),
 -- never under 1 (badgeTierOf there: the badge is kept when revokes take the months under 1). Kept after
@@ -208,10 +296,13 @@ $$;
 
 revoke execute on function public.badges_of(uuid) from public, anon, authenticated, service_role;
 
--- profile_page as in 20261204000023_banners_out.sql, with three keys more: 'supporter' (supporter_active),
+-- profile_page as in 20261204000023_banners_out.sql, with four keys more: 'supporter' (supporter_active),
 -- 'supporter_tier' (0 to 3 from supporter_months: 1, 6 and 24 months and up, TIER_MONTHS of
--- src/account/supporter.ts; kept after the time lapses, as the badge is) and 'name_colour' (null unless
--- supporter_active). A banned profile is still no page. Its grants are stated again.
+-- src/account/supporter.ts; kept after the time lapses, as the badge is), 'name_colour' (null unless
+-- supporter_active) and 'banner': the custom banner's path in the banners bucket with `?v=` its stamp
+-- in ms (`<id>/banner.webp?v=<ms>`), null unless supporter_active, the server's stamp is set and the
+-- owner has not hidden it (the banner columns are added in the banner section below, before this
+-- runs). A banned profile is still no page. Its grants are stated again.
 create or replace function public.profile_page(p_handle text) returns jsonb
   language sql stable security definer set search_path = ''
   as $$
@@ -226,7 +317,9 @@ create or replace function public.profile_page(p_handle text) returns jsonb
     'supporter', v.active,
     'supporter_tier', case when p.supporter_months >= 24 then 3 when p.supporter_months >= 6 then 2
       when p.supporter_months >= 1 then 1 else 0 end,
-    'name_colour', case when v.active then p.name_colour end)
+    'name_colour', case when v.active then p.name_colour end,
+    'banner', case when v.active and not p.banner_hidden and p.banner_at is not null
+      then p.id::text || '/banner.webp?v=' || floor(extract(epoch from p.banner_at) * 1000)::bigint::text end)
   from public.profiles p
   cross join lateral (select public.supporter_active(p.id) as active) v
   cross join lateral (

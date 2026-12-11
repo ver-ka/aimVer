@@ -89,6 +89,8 @@ const SERVICE_CALLS = [
   [`select * from public.stale_logs(now(), 10)`],
   [`select public.clear_log_paths('[]')`],
   [`select public.avatar_claim($1, true)`, 'uid'],
+  [`select public.banner_claim($1, true)`, 'uid'],
+  [`select * from public.banner_lapsed_owners(now(), 10)`],
   [`select public.prune_submissions(10)`],
   [`select * from public.hidden_avatar_owners(10)`],
   [`select * from public.client_footprints(10)`],
@@ -150,6 +152,8 @@ const SERVICE_FUNCTIONS = [
   'award_badges(uuid,uuid,integer)',
   'award_ranks(timestamp with time zone)',
   'award_sweep(uuid,integer)',
+  'banner_claim(uuid,boolean)',
+  'banner_lapsed_owners(timestamp with time zone,integer)',
   'best_score(uuid,text,integer,timestamp with time zone)',
   'clear_log_paths(jsonb)',
   'client_footprints(integer)',
@@ -249,6 +253,7 @@ function profilePageOf(v: Row | null): ProfilePage | null {
       supporter: v.supporter as boolean,
       supporterTier: v.supporter_tier as SupporterTier,
       nameColour: (v.name_colour ?? null) as NameColourId | null,
+      banner: (v.banner ?? null) as string | null,
     },
     runs: v.runs as number,
     playedMs: v.played_ms as number,
@@ -1219,7 +1224,7 @@ describe('functions', () => {
     expect(ms, 'daily_days').toBeLessThan(1500);
   }, 600_000);
 
-  it('the logs bucket exists and is private; the avatars bucket is public; the banners bucket is left to scripts/purge-banners.mts (migration 000023 runs no storage statement)', async () => {
+  it('the logs bucket exists and is private; the avatars bucket is public; the banners bucket is public, 000024 sets it (migration 000023 runs no storage statement)', async () => {
     expect(await db.sql(`select id, name, public, file_size_limit from storage.buckets order by id`)).toEqual([
       { id: 'avatars', name: 'avatars', public: true, file_size_limit: 65536 },
       { id: 'banners', name: 'banners', public: true, file_size_limit: 524288 },

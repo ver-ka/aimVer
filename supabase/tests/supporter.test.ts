@@ -517,12 +517,17 @@ describe('migration 000024: supporter ledger', () => {
     });
   });
 
-  it('sets a lock timeout, leaves the transaction to its runner and runs no storage statement', () => {
+  it('sets a lock timeout, leaves the transaction to its runner and deletes nothing of storage', () => {
     const statements = MIGRATION.split('\n').filter((l) => l.trim() !== '' && !l.startsWith('--'));
     expect(statements[0]).toBe(`set lock_timeout = '5s';`);
     expect(statements[statements.length - 1]).toBe('reset lock_timeout;');
     expect(statements).not.toContain('begin;');
     expect(statements).not.toContain('commit;');
-    expect(statements.join('\n')).not.toMatch(/storage\./);
+    // Supabase refuses SQL deletes on the storage tables: the banners bucket is inserted (or its
+    // settings set) and storage.objects only read, by banner_lapsed_owners.
+    const sql = statements.join('\n');
+    expect(sql).not.toMatch(/delete\s+from\s+storage\./i);
+    expect(sql).not.toMatch(/update\s+storage\./i);
+    expect([...new Set([...sql.matchAll(/storage\.(\w+)/g)].map((m) => m[1]))].sort()).toEqual(['buckets', 'objects']);
   });
 });

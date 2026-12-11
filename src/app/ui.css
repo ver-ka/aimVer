@@ -836,6 +836,13 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .ac-av-acts { padding-bottom: 0; }
 .ac-file.btn:hover { border-color: var(--dim); color: var(--hi); }
 .ac-file.btn.off:hover { border-color: var(--line); color: var(--fg); }
+/* The banner picker: the stored banner (or an empty strip) at the profile's shape, beside upload and remove; locked, dimmed. */
+.ac-bn-row { display: grid; grid-template-columns: minmax(150px, 300px) minmax(0, 1fr); align-items: center; gap: 12px 20px; padding-bottom: 12px; }
+.ac-bn-art { position: relative; display: block; aspect-ratio: 3 / 1; overflow: hidden; border-radius: 6px; background: var(--bg); border: 1px solid var(--line); }
+.ac-bn-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.ac-bn-empty { border-style: dashed; }
+.ac-bn-locked .ac-bn-art { opacity: 0.5; }
+.ac-bn-acts { padding-bottom: 0; }
 .ac-save { display: flex; align-items: center; gap: 16px; margin-top: 10px; padding-top: 18px; border-top: 1px solid var(--line); }
 .ac-acts { justify-self: stretch; max-width: 720px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 0 20px; }
 .ac-acts .btn { white-space: nowrap; }
@@ -860,6 +867,7 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
   .ac-a { grid-area: a; justify-content: flex-end; }
   .ac-acts { padding: 0; gap: 10px; }
   .ac-pick-acts { padding: 0 6px; }
+  .ac-bn-row { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* Profile (/u/<handle>): the head card, bests beside the setup card, the year's activity, progress and recent runs, each a card. */
@@ -898,6 +906,17 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .pf-place { display: grid; gap: 4px; margin-left: 4px; padding-left: 36px; border-left: 1px solid var(--line); }
 .pf-place .pf-label { order: -1; white-space: nowrap; }
 .pf-place b { font-size: 44px; line-height: 1; font-weight: 500; color: var(--hi); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/*
+ * A supporter's custom banner: behind the hero, bled to the card's edges, cropped to fill, under a scrim
+ * that darkens towards the foot. The handle and the numbers each sit on a solid panel of the card's
+ * colour, so their text reads on any picture (white included); the avatar wears a ring of the card's colour.
+ */
+.pf-banner { position: absolute; inset: -28px -32px -24px; z-index: -2; overflow: hidden; border-radius: 10px 10px 0 0; background: var(--bg); }
+.pf-banner img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.pf-banner::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(to bottom, color-mix(in srgb, var(--bg2) 10%, transparent), color-mix(in srgb, var(--bg2) 45%, transparent) 75%, color-mix(in srgb, var(--bg2) 90%, transparent)); }
+.pf-has-banner :is(.pf-who, .pf-nums) { position: relative; }
+.pf-has-banner :is(.pf-who, .pf-nums)::before { content: ''; position: absolute; inset: -12px -14px; z-index: -1; border-radius: 10px; background: var(--bg2); }
+.pf-has-banner .pf-id > .av { box-shadow: 0 0 0 4px var(--bg2); }
 .pf-about { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 32px; margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }
 .pf-bio { margin: 0; color: var(--fg); font-size: 15px; overflow-wrap: anywhere; }
 .pf-socials { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; }
@@ -1035,6 +1054,8 @@ a.pf-score:hover { color: var(--blue); }
   .pf-head { padding: 20px; }
   .pf-top { grid-template-columns: minmax(0, 1fr); gap: 28px; min-height: 0; }
   .pf-id { gap: 16px; }
+  .pf-banner { inset: -20px -20px -20px; }
+  .pf-has-banner :is(.pf-who, .pf-nums)::before { inset: -10px -12px; }
   /* a long handle stays whole: the flag goes under it first */
   .pf-handle { font-size: 22px; }
   .pf-nums { flex-wrap: wrap; gap: 16px 28px; }

@@ -64,6 +64,9 @@ function own(over: Partial<OwnProfile> = {}): OwnProfile {
     supporterUntil: null,
     supporterMonths: 0,
     nameColourChoice: null,
+    bannerSet: false,
+    bannerUrl: null,
+    bannerHidden: false,
     ...over,
   };
 }

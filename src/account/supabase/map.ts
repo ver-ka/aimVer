@@ -7,6 +7,7 @@
 
 import type { BestRow, BoardRow, DailyDay, DailyMe, Doc, DocKind, ProfilePage, Provider, PublicRun, RecentRow, RunRow, SeasonPodium, SeriesPoint, SessionUser } from '../backend';
 import { isStorageAvatar } from '../avatarUpload';
+import { bannerOfPage, bannerUrlOf } from '../bannerUpload';
 import { drawnTier, isBadgeId, sortBadges, type EarnedBadge } from '../badges';
 import { isBoard, type Board } from '../boards';
 import { isNameColourId } from '../nameColours';
@@ -95,7 +96,7 @@ function finderOf(v: unknown): FinderCard | null {
 }
 
 /** A profile's fields a public read and its owner's row share. */
-type ProfileCore = Omit<PublicProfile, 'supporter' | 'supporterTier' | 'nameColour'>;
+type ProfileCore = Omit<PublicProfile, 'supporter' | 'supporterTier' | 'nameColour' | 'banner'>;
 
 /** The public columns of a profile; a field the app would not show (an avatar off the hosts, a card of another shape) is dropped. */
 function publicOf(r: Row, origin: string | null): ProfileCore | null {
@@ -122,6 +123,7 @@ export function profileOfRow(row: unknown, storageOrigin: string | null = null):
   if (!r || !pub || typeof r.show_setup !== 'boolean' || typeof r.show_finder !== 'boolean') return null;
   const handleChangedAt = r.handle_changed_at === null ? null : time(r.handle_changed_at);
   if (r.handle_changed_at !== null && handleChangedAt === null) return null;
+  const bannerAt = time(r.banner_at);
   return {
     id: pub.id,
     handle: pub.handle,
@@ -143,6 +145,11 @@ export function profileOfRow(row: unknown, storageOrigin: string | null = null):
     supporterUntil: time(r.supporter_until),
     supporterMonths: count(r.supporter_months) ? r.supporter_months : 0,
     nameColourChoice: isNameColourId(r.name_colour) ? r.name_colour : null,
+    // The server's stamp: the stored file's URL (shown or not) under the project's origin; none without
+    // either, or from a database before the column.
+    bannerSet: bannerAt !== null,
+    bannerUrl: bannerAt === null ? null : bannerUrlOf(storageOrigin, pub.id, Date.parse(bannerAt)),
+    bannerHidden: r.banner_hidden === true,
   };
 }
 
@@ -169,7 +176,8 @@ const tierOf = (v: unknown): SupporterTier => (v === 1 || v === 2 || v === 3 ? v
  * profile_page's JSON: its avatar a storage avatar of this project only (publicAvatarOf); its badges
  * rarest first, those that do not read left out, none from a database before the badges (no key). The
  * supporter facts as the database decided them: supporter only when true, a colour only of the list
- * (and only with supporter), none from a database before them.
+ * (and only with supporter), none from a database before them; the banner only as this player's file
+ * under the project's origin (bannerOfPage).
  */
 export function publicProfileOfJson(v: unknown, storageOrigin: string | null = null): ProfilePage | null {
   const r = rowOf(v);
@@ -179,7 +187,15 @@ export function publicProfileOfJson(v: unknown, storageOrigin: string | null = n
   const supporter = r.supporter === true;
   const nameColour = supporter && isNameColourId(r.name_colour) ? r.name_colour : null;
   return {
-    profile: { ...profile, avatarUrl: publicAvatarOf(r.avatar_url, storageOrigin), supporter, supporterTier: tierOf(r.supporter_tier), nameColour },
+    profile: {
+      ...profile,
+      avatarUrl: publicAvatarOf(r.avatar_url, storageOrigin),
+      supporter,
+      supporterTier: tierOf(r.supporter_tier),
+      nameColour,
+      // As profile_page decided it (set only while a supporter), its shape held to this player's file.
+      banner: bannerOfPage(r.banner, profile.id, storageOrigin),
+    },
     runs: r.runs,
     playedMs: r.played_ms,
     drills: r.drills,
@@ -368,7 +384,7 @@ export function publicRunOf(userId: string, v: unknown, storageOrigin: string | 
 }
 
 /** What a call may answer. errorOf never gives `too_large` or `too_fast`: only the avatar route's refusals do (avatarResOf). */
-export type ServiceError = 'offline' | 'failed' | 'taken' | 'invalid' | 'cooldown' | 'quota' | 'capacity' | 'too_large' | 'too_fast';
+export type ServiceError = 'offline' | 'failed' | 'taken' | 'invalid' | 'cooldown' | 'quota' | 'capacity' | 'too_large' | 'too_fast' | 'not_supporter';
 
 /**
  * A request that could not reach the service: the fetch itself rejected (no network, DNS, CORS).

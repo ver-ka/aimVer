@@ -49,6 +49,9 @@ const profile: OwnProfile = {
   supporterUntil: null,
   supporterMonths: 0,
   nameColourChoice: null,
+  bannerSet: false,
+  bannerUrl: null,
+  bannerHidden: false,
 };
 
 const edit = (over: Partial<EditorForm>): EditorForm => ({ ...formOf(profile), ...over });

@@ -19,6 +19,10 @@
 // - A ban outlives the account (20261204000018_ban_identities.sql): deleting a banned player keeps
 //   their sign-in identity (the server store's keepBan), and a claim by a user with a kept identity
 //   starts banned.
+// - A supporter's custom banner is written by the server's core (src/server/banner.ts) alone, as POST
+//   and DELETE /api/banner are, after the client's own check (checkBanner). profile shows it (the
+//   stored file as a data: URL, FakeState.banners) only while the player is a supporter, the stamp is
+//   set and the owner has not hidden it (profile_page).
 // - Badges are awarded by the server store alone (badges.ts, as the database's award functions). A
 //   profile lists the player's live badges (liveBadges: as the revoke triggers leave them), and a
 //   board row shows one (shownBadge: the pick while earned, else none).
@@ -33,6 +37,7 @@
 // session, in every call (the tab's own player); the stored session is left as it was.
 
 import { isBadgeId, shownBadge } from '../badges';
+import { bannerResOf, checkBanner, encodeBanner, type BannerError, type EncodeBanner } from '../bannerUpload';
 import { isNameColourId } from '../nameColours';
 import { badgeTierOf, supporterTier } from '../supporter';
 import { avatarResOf, checkAvatar, encodeAvatar, isStorageAvatar, type EncodeAvatar } from '../avatarUpload';
@@ -79,12 +84,13 @@ import type { RunSummary } from '../../store';
 import type { DailyToday } from '../../daily/def';
 import { streakOf } from '../../daily/streak';
 import { dailyDaysFor, dailyRanked, dailyStreakFor } from './daily';
-import { FAKE_STORAGE_ORIGIN, PROVIDER_USERS, avatarShown, counted, emptyState, identityOf, onBoard, publicAvatarShown, ranked, seasonStandings, shown, supporterActive, type FakeRun, type FakeState, type StoredProfile } from './state';
+import { FAKE_STORAGE_ORIGIN, PROVIDER_USERS, avatarShown, bannerFileUrl, counted, emptyState, identityOf, onBoard, publicAvatarShown, ranked, seasonStandings, shown, supporterActive, type FakeRun, type FakeState, type StoredProfile } from './state';
 import { boardsOf, liveBadges, liveIds, revoked } from './badges';
 import { fakeDeps } from './server';
 import type { ServerDeps } from '../../server/store';
 import { handleDelete } from '../../server/account';
 import { handleAvatar, handleAvatarDelete } from '../../server/avatar';
+import { handleBanner, handleBannerDelete } from '../../server/banner';
 import { handleDailyToday } from '../../server/daily';
 import { handleSubmit } from '../../server/runs';
 import { handleTickets } from '../../server/tickets';
@@ -354,6 +360,9 @@ function ownOf(s: FakeState, p: StoredProfile): OwnProfile {
     supporterUntil: p.supporterUntil ?? null,
     supporterMonths: p.supporterMonths ?? 0,
     nameColourChoice: p.nameColour ?? null,
+    bannerSet: typeof p.bannerAt === 'number',
+    bannerUrl: typeof p.bannerAt === 'number' ? bannerFileUrl(s, p.id) : null,
+    bannerHidden: p.bannerHidden === true,
     createdAt: p.createdAt,
     showSetup: p.showSetup,
     showFinder: p.showFinder,
@@ -503,7 +512,8 @@ function withinQuota<T>(rows: readonly T[], bytes: (row: T) => number, max: numb
 
 /**
  * What anyone sees of a profile at `now`: setup and finder only when the player shows them; the name
- * colour only while a supporter (profile_page), the tier from the months whether or not.
+ * colour and the custom banner only while a supporter (profile_page), the tier from the months whether
+ * or not.
  */
 function publicOf(s: FakeState, p: StoredProfile, now: number): PublicProfile {
   const supporter = supporterActive(p, now);
@@ -520,6 +530,7 @@ function publicOf(s: FakeState, p: StoredProfile, now: number): PublicProfile {
     supporter,
     supporterTier: supporterTier(p.supporterMonths ?? 0),
     nameColour: supporter ? (p.nameColour ?? null) : null,
+    banner: supporter && p.bannerHidden !== true && typeof p.bannerAt === 'number' ? bannerFileUrl(s, p.id) : null,
   };
 }
 
@@ -568,6 +579,8 @@ function bytesOf(base64: string): Uint8Array {
 export interface FakeOptions {
   /** How the client crops and re-encodes an avatar before it goes up: encodeAvatar by default. */
   encodeAvatar?: EncodeAvatar;
+  /** How the client re-encodes a banner before it goes up: encodeBanner by default. */
+  encodeBanner?: EncodeBanner;
   /**
    * This tab's sessionStorage (e2e): a user id under FAKE_TAB_SESSION_KEY is this tab's session (see
    * tabbed). Such a tab never signs in or out: signOut would clear the stored session of every other tab
@@ -582,11 +595,13 @@ export class FakeBackend implements Backend {
   private readonly store: Store;
   private readonly listeners = new Set<(u: SessionUser | null) => void>();
   private readonly encodeAvatarFile: EncodeAvatar;
+  private readonly encodeBannerFile: EncodeBanner;
 
   constructor(shared: Store, options: FakeOptions = {}) {
     const storage = tabbed(shared, options.tab);
     this.store = storage;
     this.encodeAvatarFile = options.encodeAvatar ?? encodeAvatar;
+    this.encodeBannerFile = options.encodeBanner ?? encodeBanner;
     this.control = {
       get: () => load(storage),
       // A hide or a ban set here revokes at once, as the database's triggers do.
@@ -1002,6 +1017,34 @@ export class FakeBackend implements Backend {
   removeAvatar(): Promise<Res<null, 'too_fast'>> {
     return served(this.store, async (deps, session) => {
       const reply = await handleAvatarDelete(deps, session);
+      if (reply.status === 429) return fail('too_fast');
+      return reply.status === 200 ? ok(null) : FAILED;
+    });
+  }
+
+  /** The client's check, then the server's handleBanner, as POST /api/banner; the answer is the stored file as a data: URL. */
+  async uploadBanner(file: Blob): Promise<Res<{ url: string }, BannerError>> {
+    let checked: Awaited<ReturnType<typeof checkBanner>>;
+    try {
+      checked = await checkBanner(file, this.encodeBannerFile);
+    } catch {
+      return FAILED;
+    }
+    if (typeof checked === 'string') return fail(checked);
+    const { bytes } = checked;
+    return served(this.store, async (deps, session) => {
+      const reply = await handleBanner(deps, session, bytes);
+      const res = bannerResOf(reply.status, reply.body);
+      if (!res.ok) return res;
+      const url = session === null ? null : bannerFileUrl(load(this.store), session);
+      return url === null ? FAILED : ok({ url });
+    });
+  }
+
+  /** The server's handleBannerDelete, as DELETE /api/banner. */
+  removeBanner(): Promise<Res<null, 'too_fast'>> {
+    return served(this.store, async (deps, session) => {
+      const reply = await handleBannerDelete(deps, session);
       if (reply.status === 429) return fail('too_fast');
       return reply.status === 200 ? ok(null) : FAILED;
     });

@@ -119,10 +119,11 @@ describe('loadOgData with the publishable key', () => {
       cm360: 34,
       bests: [{ board: { drill: 'gridshot', durationMs: 30000 }, score: 9100, rank: 12 }],
     });
-    // profile_page's banner keys are ignored: nothing of a banner is read, carried or fetched.
+    // The share card carries no banner. The profile's first paint takes profile_page's `banner` only as
+    // this player's banner path (so an old value, `custom`, is none), and never the old banner_file.
     expect(got).not.toHaveProperty('banner');
     expect(got?.initial).not.toHaveProperty('customUrl');
-    expect(got?.initial?.page.profile).not.toHaveProperty('banner');
+    expect(got?.initial?.page.profile.banner).toBeNull();
     expect(got?.initial?.page.profile).not.toHaveProperty('bannerFile');
     // The profile page's first paint: the same reads, as the browser maps them.
     expect(got?.initial?.page.profile).toMatchObject({ id: ID, handle: 'me_1', country: 'se' });
