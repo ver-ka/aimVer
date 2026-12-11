@@ -1,0 +1,49 @@
+// The hit, kill and miss sounds a player can pick. No imports, so scripts/sfx.mts can read it too.
+// Public ids ship with the app; local ids are other games' sounds, made on the owner's machine by
+// scripts/sfx.mts --tmack into the git-ignored public/sfx/local/ and never committed.
+
+export const PUBLIC_SOUNDS = ['thock', 'tone', 'click', 'osu-hit', 'osu-clap', 'osu-tick', 'osu-break'] as const;
+export const LOCAL_SOUNDS = ['vice', 'body', 'pop', 'bell', 'tok', 'perc', 'confirmed', 'kick', 'ricochet'] as const;
+
+export type PublicSoundId = (typeof PUBLIC_SOUNDS)[number];
+export type LocalSoundId = (typeof LOCAL_SOUNDS)[number];
+export type SoundId = PublicSoundId | LocalSoundId;
+export type SoundChoice = SoundId | 'off';
+
+export const SOUND_CHOICES: readonly SoundChoice[] = [...PUBLIC_SOUNDS, ...LOCAL_SOUNDS, 'off'];
+
+/** The file each public sound loads from public/sfx/; thock and click are synthesized, so have none. */
+export const PUBLIC_FILES: Record<'tone' | 'osu-hit' | 'osu-clap' | 'osu-tick' | 'osu-break', string> = {
+  tone: 'hit.ogg',
+  'osu-hit': 'osu-hit.ogg',
+  'osu-clap': 'osu-clap.ogg',
+  'osu-tick': 'osu-tick.ogg',
+  'osu-break': 'osu-break.ogg',
+};
+
+/** The osu! file each osu-* sound is made from (ppy/osu-resources). */
+export const OSU_SOURCES = {
+  'osu-hit': 'normal-hitnormal.wav',
+  'osu-clap': 'normal-hitclap.wav',
+  'osu-tick': 'drum-slidertick.wav',
+  'osu-break': 'combobreak.mp3',
+} as const;
+
+/** The file each local sound is made from, with an optional hard cut and fade-out length. */
+export const LOCAL_SOURCES: Record<LocalSoundId, { file: string; cutMs?: number; fadeMs?: number }> = {
+  vice: { file: 'Vice Hit 6.ogg' },
+  body: { file: 'bodyShot03.ogg' },
+  pop: { file: 'zeeqpop1.ogg' },
+  bell: { file: 'Bell1.ogg' },
+  tok: { file: 'Tok6.ogg' },
+  perc: { file: 'SPOILER_perc-808.ogg' },
+  confirmed: { file: 'killConfirmed03.ogg' },
+  kick: { file: 'kick-808.ogg', cutMs: 200, fadeMs: 40 },
+  ricochet: { file: 'missRicochet_A.ogg' },
+};
+
+/** What scripts/sfx.mts writes to public/sfx/local/manifest.json. */
+export interface LocalManifest {
+  version: 1;
+  sounds: { id: LocalSoundId; file: string; gain: number }[];
+}

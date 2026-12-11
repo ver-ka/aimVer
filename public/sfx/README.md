@@ -18,6 +18,21 @@ The app loads `hit.ogg`, `move.ogg`, `confirm.ogg`, `back.ogg` from this folder.
 
 Processing: leading silence removed, tail trimmed to the sound plus a 120 ms fade-out, gain set so peaks are hit -3.0, confirm -4.5, back -4.5, move -6.0 dBFS, re-encoded as Vorbis (ffmpeg native encoder, 112 kb/s, stereo). Each file is under 13 KB.
 
+## osu! sounds
+
+`osu-hit.ogg`, `osu-clap.ogg`, `osu-tick.ogg`, `osu-break.ogg` are from osu! by ppy Pty Ltd, repository https://github.com/ppy/osu-resources, under `osu.Game.Resources/Samples/`: `normal-hitnormal.wav`, `normal-hitclap.wav` and `drum-slidertick.wav` (Gameplay folders of the default skin) and `Gameplay/combobreak.mp3`.
+Licence: CC BY-NC 4.0, https://creativecommons.org/licenses/by-nc/4.0/. Copyright ppy Pty Ltd.
+Changes: trimmed (leading silence and the tail under -50 dBFS removed, 5 ms fade-out), peak-normalized to -1 dBFS, mixed to mono then re-encoded as Vorbis (112 kb/s, two identical channels).
+These files are non-commercial only: aimVer must stay non-commercial while they ship, or they must be removed.
+
+## Local sounds
+
+The ids `vice`, `body`, `pop`, `bell`, `tok`, `perc`, `confirmed`, `kick` and `ricochet` are other games' sounds. `scripts/sfx.mts --tmack <dir>` makes them on the owner's machine into `public/sfx/local/` (with a `manifest.json`). That folder is git-ignored and is never committed.
+
+## Gains
+
+`scripts/sfx.mts` writes `src/audio/gains.ts`. Each sound's gain is the loudest 10 ms RMS of thock divided by that of the sound as written (the click from its synthesis, `tone` from `hit.ogg`), capped at 1; the script prints how many dB a capped sound stays short.
+
 ## Shortlist (swap candidates)
 
 Measurements are on the original files: duration of the audible part (above 3 percent of peak), true peak of the original (ffmpeg volumedetect), RMS and spectral centroid of the mono downmix, share of energy above 2 kHz, attack (10 to 90 percent of the smoothed envelope), and the dominant frequency in the first and last third. Path prefixes are omitted; filenames are unique per pack folder (Cursor_tones, Confirm_tones/styleN, Back_tones/styleN).
