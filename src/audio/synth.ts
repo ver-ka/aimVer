@@ -115,10 +115,12 @@ export function renderClick(rate: number): Float32Array {
 }
 
 /**
- * A crisp hit tick: an 800 Hz sine ping that flicks down from 880 Hz in its first millisecond, so
- * it snaps rather than beeps, at full level at once and 20 dB down by about 13 ms, with a faint
- * third harmonic for glassiness and a 1 ms burst of noise above 2.4 kHz (softened at 9 kHz) at the
- * very start for the click. 30 ms, peak -1 dBFS.
+ * A crisp hit tick: a bright click at the very start (a burst of noise above 2.4 kHz, softened at
+ * 9 kHz, gone within about a millisecond), then an 800 Hz sine ping that flicks down from 880 Hz in
+ * its first millisecond, so it snaps rather than beeps. The ping swells in under the click over
+ * 1.2 ms, so the click is heard first and does not pile onto the ping's first crest (that crest
+ * would set the peak and turn the whole sound down). Full level at once, 20 dB down by about 13 ms,
+ * with a faint third harmonic for glassiness. 30 ms, peak -1 dBFS.
  */
 export function renderSnap(rate: number): Float32Array {
   const n = lengthOf(0.03, rate);
@@ -126,6 +128,7 @@ export function renderSnap(rate: number): Float32Array {
   const rnd = noise(0x5a4b);
   const lo = lowpassCoef(2400, rate);
   const hi = lowpassCoef(9000, rate);
+  const swell = 0.0012;
   let l1 = 0;
   let l2 = 0;
   let h1 = 0;
@@ -133,14 +136,15 @@ export function renderSnap(rate: number): Float32Array {
   for (let i = 0; i < n; i++) {
     const t = i / rate;
     phase += (2 * Math.PI * (800 + 80 * Math.exp(-t / 0.0008))) / rate;
-    const ping = (Math.sin(phase) + 0.12 * Math.sin(3 * phase) * Math.exp(-t / 0.003)) * Math.exp(-t / 0.0056);
+    const rise = t < swell ? Math.sin((Math.PI / 2) * (t / swell)) ** 2 : 1;
+    const ping = rise * (Math.sin(phase) + 0.12 * Math.sin(3 * phase) * Math.exp(-t / 0.003)) * Math.exp(-t / 0.0056);
     const x = rnd();
     l1 += lo * (x - l1);
     l2 += lo * (l1 - l2);
     h1 += hi * (x - l2 - h1); // the noise above 2.4 kHz, softened at 9 kHz
-    out[i] = ping + 0.4 * h1 * Math.exp(-t / 0.0004);
+    out[i] = ping + 1.6 * h1 * Math.exp(-t / 0.0004);
   }
-  shape(out, rate, 0.0003);
+  shape(out, rate, 0.0001);
   normalize(out, LOUD_PEAK);
   return out;
 }
@@ -261,9 +265,13 @@ export function renderBoom(rate: number): Float32Array {
 
 /**
  * A ricochet for a miss: a short bright crack of noise, then a whistle that starts near 1.1 kHz
- * and glides down toward 500 Hz with a tumbling 22 Hz wobble, its first five harmonics and a
- * breath of noise from 2.5 to 7 kHz keeping it bright. A fast decay then a long one: 10 dB down
- * by about 50 ms, 20 dB by about 170 ms, then a 30 ms fade. 350 ms, peak -1 dBFS.
+ * and glides down toward 500 Hz with a tumbling 22 Hz wobble. Its brightness is in its harmonics:
+ * the 3rd to 6th sit 4 to 6 dB under the fundamental (the 6th stays under about 7.1 kHz), for a
+ * centroid near 2.85 kHz over the first 150 ms. They are set against the fundamental, the even ones
+ * in cosine phase, which keeps the wave's crest close to a sine's, so it is loud for its peak. A
+ * breath of noise from 2.5 to 7 kHz (two low-pass stages, so little of it passes 8 kHz) follows
+ * the envelope. A fast decay then a long one: 10 dB down by about 47 ms, 20 dB by about 170 ms,
+ * then a 30 ms fade. 350 ms, peak -1 dBFS.
  */
 export function renderZip(rate: number): Float32Array {
   const n = lengthOf(0.35, rate);
@@ -273,19 +281,27 @@ export function renderZip(rate: number): Float32Array {
   const hi = lowpassCoef(7000, rate);
   let l1 = 0;
   let h1 = 0;
+  let h2 = 0;
   let phase = 0;
   for (let i = 0; i < n; i++) {
     const t = i / rate;
     const glide = 500 + 620 * Math.exp(-t / 0.12);
     const freq = glide * (1 + 0.06 * Math.sin(2 * Math.PI * 22 * t));
     phase += (2 * Math.PI * freq) / rate;
-    const tone = Math.sin(phase) + 0.35 * Math.sin(2 * phase) + 0.6 * Math.sin(3 * phase) + 0.25 * Math.sin(4 * phase) + 0.3 * Math.sin(5 * phase);
-    const env = 0.6 * Math.exp(-t / 0.02) + 0.4 * Math.exp(-t / 0.17);
+    const tone =
+      Math.sin(phase) -
+      0.45 * Math.cos(2 * phase) -
+      0.6 * Math.sin(3 * phase) -
+      0.55 * Math.cos(4 * phase) -
+      0.6 * Math.sin(5 * phase) -
+      0.5 * Math.cos(6 * phase);
+    const env = 0.6 * Math.exp(-t / 0.016) + 0.4 * Math.exp(-t / 0.13);
     const x = rnd();
     l1 += lo * (x - l1);
-    h1 += hi * (x - l1 - h1); // noise from about 2.5 to 7 kHz
-    const crack = h1 * Math.exp(-t / 0.0015);
-    out[i] = tone * env * Math.min(1, t / 0.003) + 0.6 * crack + 0.6 * h1 * env;
+    h1 += hi * (x - l1 - h1);
+    h2 += hi * (h1 - h2); // noise from about 2.5 to 7 kHz
+    const crack = h2 * Math.exp(-t / 0.0015);
+    out[i] = tone * env * Math.min(1, t / 0.003) + 0.6 * crack + 0.35 * h2 * env;
   }
   shape(out, rate, 0.0002, 0.03);
   normalize(out, LOUD_PEAK);

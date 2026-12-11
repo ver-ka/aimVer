@@ -150,6 +150,113 @@ function crossingHz(d: Float32Array, rate: number, fromMs: number, toMs: number)
   return (at.length - 1) / (2 * (at[at.length - 1] - at[0]));
 }
 
+/** In-place radix-2 FFT; the length is a power of two. */
+function fft(re: Float64Array, im: Float64Array): void {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) {
+      [re[i], re[j]] = [re[j], re[i]];
+      [im[i], im[j]] = [im[j], im[i]];
+    }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const half = len / 2;
+    const wr = Math.cos((-2 * Math.PI) / len);
+    const wi = Math.sin((-2 * Math.PI) / len);
+    for (let start = 0; start < n; start += len) {
+      let cr = 1;
+      let ci = 0;
+      for (let k = 0; k < half; k++) {
+        const a = start + k;
+        const b = a + half;
+        const vr = re[b] * cr - im[b] * ci;
+        const vi = re[b] * ci + im[b] * cr;
+        re[b] = re[a] - vr;
+        im[b] = im[a] - vi;
+        re[a] += vr;
+        im[a] += vi;
+        const next = cr * wr - ci * wi;
+        ci = cr * wi + ci * wr;
+        cr = next;
+      }
+    }
+  }
+}
+
+/** The FFT of `x` zero-padded to a power of two of at least `minLength` samples. */
+function spectrum(x: ArrayLike<number>, minLength: number = x.length) {
+  let n = 1;
+  while (n < minLength) n <<= 1;
+  const re = new Float64Array(n);
+  const im = new Float64Array(n);
+  for (let i = 0; i < x.length; i++) re[i] = x[i];
+  fft(re, im);
+  return { re, im, n };
+}
+
+/** Bin k's frequency, folded: bins past the middle are the negative frequencies. */
+const binHz = (k: number, n: number, rate: number) => (Math.min(k, n - k) * rate) / n;
+
+/** The share of the whole sound's energy at or above `hz`. No window is needed: every render starts and ends at zero. */
+function shareAbove(d: Float32Array, rate: number, hz: number): number {
+  const { re, im, n } = spectrum(d);
+  let high = 0;
+  let all = 0;
+  for (let k = 0; k < n; k++) {
+    const p = re[k] * re[k] + im[k] * im[k];
+    all += p;
+    if (binHz(k, n, rate) >= hz) high += p;
+  }
+  return high / all;
+}
+
+/** Power-weighted spectral centroid from `fromMs` to `toMs`: the power spectra of 10 ms Hann frames, 5 ms apart, summed. */
+function framedCentroid(d: Float32Array, rate: number, fromMs: number, toMs: number): number {
+  const len = Math.round(rate / 100);
+  const end = Math.min(d.length, Math.round((toMs * rate) / 1000));
+  let num = 0;
+  let den = 0;
+  for (let at = Math.round((fromMs * rate) / 1000); at + len <= end; at += Math.round(len / 2)) {
+    const frame = Array.from(d.subarray(at, at + len), (v, i) => v * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (len - 1))));
+    const { re, im, n } = spectrum(frame, 4 * len);
+    for (let k = 1; k <= n / 2; k++) {
+      const p = re[k] * re[k] + im[k] * im[k];
+      num += binHz(k, n, rate) * p;
+      den += p;
+    }
+  }
+  return num / den;
+}
+
+/**
+ * How bright the first `ms` is: the whole render through a brick-wall high-pass at `hz` (by FFT,
+ * so no window cuts the sound short), then its energy in that window over the render's own energy
+ * there, in dB. A window cut of a sound at full level spreads energy upward by itself, which would
+ * call even blop's slow sine rise bright; filtering first measures only what is really there.
+ */
+function onsetShareAboveDb(d: Float32Array, rate: number, hz: number, ms: number): number {
+  const w = Math.round((ms * rate) / 1000);
+  const { re, im, n } = spectrum(d, 2 * d.length);
+  for (let k = 0; k < n; k++) {
+    if (binHz(k, n, rate) < hz) {
+      re[k] = 0;
+      im[k] = 0;
+    }
+    im[k] = -im[k]; // the inverse transform, by conjugating around a forward one
+  }
+  fft(re, im);
+  let high = 0;
+  let all = 0;
+  for (let i = 0; i < w; i++) {
+    high += (re[i] / n) ** 2;
+    all += d[i] * d[i];
+  }
+  return 10 * Math.log10(high / all);
+}
+
 function within(value: number, target: number, fraction: number): void {
   expect(value).toBeGreaterThanOrEqual(target * (1 - fraction));
   expect(value).toBeLessThanOrEqual(target * (1 + fraction));
@@ -214,6 +321,17 @@ function meetsTargets(render: (rate: number) => Float32Array, t: Target): void {
 
 describe('snap', () => {
   meetsTargets(renderSnap, { ms: 30, fallMs: 13, hz: 800 });
+
+  it.each(RATES)("opens with a bright click: 2.4 kHz and up is at least -9 dB of its first 1 ms, brighter than thock's onset, at %i Hz", (rate) => {
+    const snap = onsetShareAboveDb(renderSnap(rate), rate, 2400, 1);
+    expect(snap).toBeGreaterThanOrEqual(-9);
+    expect(snap).toBeGreaterThan(onsetShareAboveDb(renderThock(rate), rate, 2400, 1));
+  });
+
+  it.each(RATES)("blop's first 1 ms stays at least 10 dB darker than snap's, so the two stay distinct, at %i Hz", (rate) => {
+    const snap = onsetShareAboveDb(renderSnap(rate), rate, 2400, 1);
+    expect(onsetShareAboveDb(renderBlop(rate), rate, 2400, 1)).toBeLessThanOrEqual(snap - 10);
+  });
 });
 
 describe('blop', () => {
@@ -274,4 +392,12 @@ describe('boom', () => {
 
 describe('zip', () => {
   meetsTargets(renderZip, { ms: 350, fallMs: 170, hz: 1100 });
+
+  it.each(RATES)('is bright: its power-weighted centroid over the first 150 ms is at least 2.5 kHz at %i Hz', (rate) => {
+    expect(framedCentroid(renderZip(rate), rate, 0, 150)).toBeGreaterThanOrEqual(2500);
+  });
+
+  it.each(RATES)('keeps its noise under 8 kHz: the energy above 8 kHz is at most -25 dB of the whole at %i Hz', (rate) => {
+    expect(10 * Math.log10(shareAbove(renderZip(rate), rate, 8000))).toBeLessThanOrEqual(-25);
+  });
 });

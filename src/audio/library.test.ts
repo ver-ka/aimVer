@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { PUBLIC_GAINS } from './gains';
 import { LOCAL_SOUNDS, PUBLIC_FILES, PUBLIC_SOUNDS, SOUND_CHOICES } from './library';
+import { loudestRms, matchGain } from './process';
+import { renderBlop, renderBoom, renderChime, renderClick, renderPunch, renderSnap, renderThock, renderZip } from './synth';
 import { SYNTHS } from './synths';
 
 describe('the sound library', () => {
@@ -29,5 +31,26 @@ describe('the sound library', () => {
     const pub: readonly string[] = PUBLIC_SOUNDS;
     for (const id of Object.keys(SYNTHS)) expect(pub).toContain(id);
     for (const id of PUBLIC_SOUNDS) expect(id in SYNTHS || id in PUBLIC_FILES).toBe(true);
+  });
+
+  it('each synth id plays its own render', () => {
+    expect(Object.keys(SYNTHS).sort()).toEqual(['blop', 'boom', 'chime', 'click', 'punch', 'snap', 'thock', 'zip']);
+    expect(SYNTHS.thock).toBe(renderThock);
+    expect(SYNTHS.click).toBe(renderClick);
+    expect(SYNTHS.snap).toBe(renderSnap);
+    expect(SYNTHS.blop).toBe(renderBlop);
+    expect(SYNTHS.punch).toBe(renderPunch);
+    expect(SYNTHS.chime).toBe(renderChime);
+    expect(SYNTHS.boom).toBe(renderBoom);
+    expect(SYNTHS.zip).toBe(renderZip);
+  });
+
+  it("each synth's gain is what scripts/sfx.mts measures from its render now (re-run the script after changing one)", () => {
+    const rate = 48000;
+    const ref = loudestRms(renderThock(rate), rate);
+    for (const id of Object.keys(SYNTHS) as (keyof typeof SYNTHS)[]) {
+      expect(PUBLIC_GAINS[id].toFixed(3), id).toBe(matchGain(loudestRms(SYNTHS[id](rate), rate), ref).gain.toFixed(3));
+    }
+    expect(PUBLIC_GAINS.thock).toBe(1);
   });
 });
