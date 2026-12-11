@@ -97,6 +97,7 @@ export function createTracking(cfg: RunConfig, rng: () => number, p: TrackingPar
   const dir: Vec3 = { x: 0, y: 0, z: 0 };
   let onTicks = 0;
   let totalTicks = 0;
+  let on = false;
 
   const place = (): void => {
     angles.yaw = motion.yaw;
@@ -116,12 +117,14 @@ export function createTracking(cfg: RunConfig, rng: () => number, p: TrackingPar
       place();
       totalTicks++;
       aimDir(aim, dir);
-      if (rayHitsSphere(dir, target)) onTicks++;
+      on = rayHitsSphere(dir, target);
+      if (on) onTicks++;
     },
     over: () => false,
     liveScore: () => (totalTicks === 0 ? 0 : (100 * onTicks) / totalTicks),
     liveHits: () => 0,
     liveShots: () => 0,
+    liveOnTarget: () => on,
     result(durationMs: number): DrillResult {
       const pct = totalTicks === 0 ? 0 : (100 * onTicks) / totalTicks;
       return { drill: cfg.drill, durationMs, score: pct, hits: 0, shots: 0, accuracy: 0, onTargetPct: pct };

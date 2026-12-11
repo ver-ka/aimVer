@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { anglesTo } from '../math';
+import { aimDir, anglesTo, rayHitsSphere } from '../math';
 import { FLOOR_CLEARANCE, minPitchDeg, resolveParams, type TrackingParams } from '../params';
 import { Run } from '../run';
 import { TICK_MS, type Aim, type RunConfig } from '../types';
@@ -259,5 +259,35 @@ describe('tracking', () => {
     run.advance(cfg.durationMs);
     const r = run.result();
     expect([r.shots, r.hits, r.accuracy]).toEqual([0, 0, 0]);
+  });
+});
+
+describe('tracking liveOnTarget', () => {
+  it('is true exactly on the ticks the aim is inside the target, and results are unchanged', () => {
+    const plain = new Run(cfg);
+    const read = new Run(cfg);
+    expect(read.liveOnTarget()).toBe(false);
+    const dir = { x: 0, y: 0, z: 0 };
+    let on = 0;
+    let off = 0;
+    for (let k = 1; k <= 1500; k++) {
+      // follow the target for the first 500 ticks, then hold still (it drifts away)
+      if (k <= 500) {
+        for (const r of [plain, read]) {
+          const a = trackingAim(cfg.seed, k * TICK_MS);
+          r.move((k - 1) * TICK_MS, Math.round(-(a.yaw - r.aim.yaw) / cfg.degPerCount), Math.round(-(a.pitch - r.aim.pitch) / cfg.degPerCount));
+        }
+      }
+      plain.advance(k * TICK_MS);
+      read.advance(k * TICK_MS);
+      // the target and aim as the drill saw them at this tick
+      aimDir(read.aim, dir);
+      expect(read.liveOnTarget()).toBe(rayHitsSphere(dir, read.targets()[0]));
+      if (read.liveOnTarget()) on++;
+      else off++;
+    }
+    expect(on).toBeGreaterThan(100);
+    expect(off).toBeGreaterThan(100);
+    expect(read.result()).toEqual(plain.result());
   });
 });

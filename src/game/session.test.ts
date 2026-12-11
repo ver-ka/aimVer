@@ -2,12 +2,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FakeInput } from '../input';
 import type { Arena } from '../render/arena';
 import { LOG_POOL } from '../sim/log';
-import { anglesTo, mulberry32, replay, Run, trackingAim, type Aim, type RunConfig, type Target } from '../sim';
+import { anglesTo, LogWriter, mulberry32, replay, Run, trackingAim, type Aim, type RunConfig, type Target } from '../sim';
 import { countsTo } from '../../e2e/scripts';
 import { encodeLog } from '../account/wire';
 import { analyzeRun } from '../stats';
 import { FrameStats, frameReadout } from './frames';
-import { FIRST_SHOT_GUARD_MS, START_COUNTDOWN_MS, startSession, type SessionDeps, type SessionEnd, type StartOn } from './session';
+import { FIRST_SHOT_GUARD_MS, START_COUNTDOWN_MS, startSession, startTask, type SessionDeps, type SessionEnd, type StartOn, type Task, type TaskHud } from './session';
 
 const START = 1000;
 
@@ -38,7 +38,7 @@ function harness(
   } = {},
 ) {
   const input = new FakeInput();
-  const calls = { render: 0, setTargets: 0, hits: 0 };
+  const calls = { render: 0, setTargets: 0, hits: 0, misses: 0, tracks: 0 };
   let targets: readonly Target[] = [];
   const aims: Aim[] = [];
   const pops: [number, number, number, number][] = [];
@@ -80,7 +80,7 @@ function harness(
   const deps: SessionDeps = {
     input,
     arena,
-    sfx: { fire: (e) => { if (e === 'hit') calls.hits++; } },
+    sfx: { fire: (e) => { if (e === 'hit') calls.hits++; else if (e === 'miss') calls.misses++; else calls.tracks++; } },
     hud,
     frames: more.frames,
     now: () => clock.now,
@@ -1292,6 +1292,116 @@ describe('startSession room options', () => {
       expect(spy).not.toHaveBeenCalled();
     } finally {
       spy.mockRestore();
+    }
+  });
+});
+
+describe('run sounds: miss and track', () => {
+  /** A harness-less task session over a fake task, counting what the sfx hears. */
+  function taskSession(task: Task<{ endedAtMs: number }>) {
+    const input = new FakeInput();
+    const heard: string[] = [];
+    const clock = { now: START };
+    let pending: ((t: number) => void) | null = null;
+    const arena = { pop() {}, setTargets() {}, render() {}, resize() {}, setRenderScale() {}, setVerticalFov() {}, setMarker() {}, setDisplay() {}, drawInfo: (o: unknown) => o, needsRender: () => true, gpuMs: () => null, desynchronized: () => false, dispose() {} } as unknown as Arena;
+    const deps: SessionDeps = {
+      input,
+      arena,
+      sfx: { fire: (e) => heard.push(e) },
+      hud: { time: { textContent: '' }, primary: { textContent: '' }, secondary: { textContent: '' }, cue: null, note: null } as unknown as SessionDeps['hud'],
+      now: () => clock.now,
+      raf: (cb) => ((pending = cb), 1),
+      cancelRaf: () => {},
+    };
+    const cfg = { durationMs: 1000, degPerCount: 0.01 };
+    const hud: TaskHud = { reset() {}, write() {} };
+    const log = new LogWriter(cfg, 1024, LOG_POOL);
+    const s = startTask(cfg, task, log, hud, true, deps, () => {});
+    opened.push(s);
+    input.emitMove(START + 1, 0, 0);
+    return { input, heard, frame: (at: number) => { clock.now = at; const cb = pending; pending = null; cb?.(at); } };
+  }
+
+  const fakeTask = (down: () => boolean, shots?: () => number): Task<{ endedAtMs: number }> => ({
+    aim: { yaw: 0, pitch: 0 },
+    finished: false,
+    targets: () => [],
+    move() {},
+    down,
+    advance() {},
+    result: () => ({ endedAtMs: 0 }),
+    ...(shots ? { liveShots: shots } : {}),
+  });
+
+  it('a hit fires hit once, a missed shot fires miss once', () => {
+    const h = harness(gridshot);
+    h.input.emitMove(START + 1, 0, 0);
+    h.frame(START + 16);
+    const t = h.targets()[0];
+    const want = anglesTo(t.x, t.y, t.z);
+    h.input.emitMove(START + 20, Math.round(-want.yaw / gridshot.degPerCount), Math.round(-want.pitch / gridshot.degPerCount));
+    h.input.emitDown(START + 21);
+    expect(h.calls.hits).toBe(1);
+    expect(h.calls.misses).toBe(0);
+    h.input.emitMove(START + 22, 3000, 0);
+    h.input.emitDown(START + 23);
+    expect(h.calls.hits).toBe(1);
+    expect(h.calls.misses).toBe(1);
+    expect(h.calls.tracks).toBe(0);
+  });
+
+  it('a click the task ignores fires nothing', () => {
+    let shots = 0;
+    let counts = false; // the task counts a shot only on the second click
+    const h = taskSession(fakeTask(() => { if (counts) shots++; return false; }, () => shots));
+    h.frame(START + 16);
+    h.input.emitDown(START + 30);
+    expect(h.heard).toEqual([]);
+    counts = true;
+    h.input.emitDown(START + 40);
+    expect(h.heard).toEqual(['miss']);
+  });
+
+  it('a task without liveShots never fires miss', () => {
+    const h = taskSession(fakeTask(() => false));
+    h.frame(START + 16);
+    h.input.emitDown(START + 30);
+    expect(h.heard).toEqual([]);
+  });
+
+  it('tracking fires track while the aim is on the target, never while waiting for the first shot or during the countdown, and never after the run finished', () => {
+    const cfg: RunConfig = { drill: 'tracking', seed: 3, durationMs: 1000, degPerCount: 0.01 };
+    // the aim stays at 0,0, where the target starts: it is on target for the first ticks
+    const waits = (start: StartOn) => {
+      const h = harness(cfg, true, false, undefined, start, 500);
+      h.input.emitMove(START + 1, 0, 0);
+      for (let at = START + 16; at < START + 400; at += 16) h.frame(at);
+      return h;
+    };
+    expect(waits('first shot').calls.tracks).toBe(0);
+    const c = waits('countdown');
+    expect(c.calls.tracks).toBe(0);
+    for (let at = START + 416; at < START + 700; at += 16) c.frame(at);
+    expect(c.calls.tracks).toBeGreaterThan(0);
+    for (let at = START + 700; at < START + 1700; at += 16) c.frame(at);
+    expect(c.ends).toHaveLength(1);
+    const after = c.calls.tracks;
+    c.frame(START + 2000);
+    expect(c.calls.tracks).toBe(after);
+    expect(c.calls.hits + c.calls.misses).toBe(0);
+
+    const now = harness(cfg);
+    now.input.emitMove(START + 1, 0, 0);
+    now.frame(START + 16);
+    expect(now.calls.tracks).toBe(1);
+  });
+
+  it('the click drills never fire track', () => {
+    for (const drill of ['gridshot', 'flicks', 'precision', 'clusters'] as const) {
+      const h = harness({ ...gridshot, drill, durationMs: 500 });
+      h.input.emitMove(START + 1, 0, 0);
+      for (let at = START + 16; at < START + 700; at += 16) h.frame(at);
+      expect(h.calls.tracks, drill).toBe(0);
     }
   });
 });

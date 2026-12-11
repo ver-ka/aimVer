@@ -23,6 +23,7 @@ import type { StartMode } from '../store';
 import type { FrameStats } from './frames';
 import { scoresPoints } from './setup';
 import { createStreak } from './streak';
+import { createTrackTicks } from './trackTicks';
 
 /** How a task's session ends: its result and log (`C` its config), or aborted. */
 export type TaskEnd<R, C> = { kind: 'finished'; result: R; log: RunLog<C>; raw: boolean } | { kind: 'aborted' };
@@ -66,6 +67,10 @@ export interface Task<R> {
   /** True on a hit. */
   down(t: number): boolean;
   advance(t: number): void;
+  /** Shots so far; with it, a click that raised it without a hit was a miss. */
+  liveShots?(): number;
+  /** Whether the aim is on the target now (tracking); with it, the session plays tracking ticks. */
+  liveOnTarget?(): boolean;
   /** Called once, when the task has finished. */
   result(): R;
 }
@@ -349,6 +354,8 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
   let waitDrawX = 0;
   const waitAim: Aim = { yaw: 0, pitch: 0 };
 
+  // Fresh per session: a restart or retry opens a new one, so no tick state carries over.
+  const ticks = createTrackTicks();
   let live = true;
   let rafId = 0;
   // Run time never goes backwards: an event stamped before the last frame is applied at the last
@@ -455,10 +462,11 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
       run.advance(t);
       if (run.finished) return; // time ran out at t: not a shot
       captureAimed();
+      const shotsBefore = run.liveShots?.() ?? 0;
       if (run.down(t)) {
         deps.sfx?.fire('hit');
         if (aimed) arena.pop(aimedX, aimedY, aimedZ, aimedR);
-      }
+      } else if (run.liveShots && run.liveShots() > shotsBefore) deps.sfx?.fire('miss');
     },
   };
 
@@ -497,6 +505,7 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
     }
     const t = runTime(begin);
     run.advance(t);
+    if (!waiting && !run.finished && run.liveOnTarget && ticks.step(t, run.liveOnTarget())) deps.sfx?.fire('track');
     arena.setTargets(run.targets());
     if (waiting) {
       waitAim.yaw = 0;
