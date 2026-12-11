@@ -1,4 +1,4 @@
-import type { Settings, SoundSlot } from '../store/settings';
+import { DEFAULT_SETTINGS, type Settings, type SoundSlot } from '../store/settings';
 import { PUBLIC_GAINS } from './gains';
 import { PUBLIC_FILES, type LocalManifest, type LocalSoundId, type SoundChoice, type SoundId } from './library';
 import { renderClick, renderThock } from './synth';
@@ -14,19 +14,20 @@ export interface RunSound {
 export interface Sfx extends RunSound {
   /** 'hit' fires the hit event; the others play their UI sound. */
   play(name: SfxName): void;
-  /** Plays the slot's chosen sound once, at its level. */
+  /** Plays the slot's chosen sound once, at its level (after its file arrives, if it is still loading). */
   preview(slot: SoundSlot): void;
   /** Takes the choices, levels, volume and mute from the settings (copied, not kept). */
   apply(sound: Settings['sound']): void;
   /** The local sounds whose files loaded. */
   readonly local: readonly LocalSoundId[];
+  /** Settles when every file has loaded or failed. Sounds do not wait for it. */
+  readonly loaded: Promise<void>;
 }
 
 type UiName = 'move' | 'confirm' | 'back';
 const UI_NAMES: readonly UiName[] = ['move', 'confirm', 'back'];
 export const MAX_VOICES = 4;
 export const STOP_FADE_S = 0.005;
-const DEFAULT_VOLUME = 0.6;
 const ATTACK_S = 0.004;
 const DECAY_RATE = 6; // envelope = exp(-DECAY_RATE * t / duration)
 
@@ -41,6 +42,7 @@ const UI: Synth = { from: 110, to: 82, seconds: 0.08 };
 
 export function gainFor(volume: number, muted: boolean): number {
   if (muted) return 0;
+  if (!Number.isFinite(volume)) volume = DEFAULT_SETTINGS.sound.volume;
   return Math.min(1, Math.max(0, volume));
 }
 
@@ -99,9 +101,10 @@ interface Sample {
 
 /**
  * `opts.ui` names the UI sounds fetched from /sfx (default all; any other, or one that fails, is
- * synthesized). The public files and each `opts.local` file are fetched too; one that fails leaves its
- * sound unavailable, except `tone`, which keeps its synthesized fallback. 'thock' and 'click' are
- * rendered here, once, so playing any sound is a buffer source start.
+ * synthesized). The public files and each `opts.local` file are fetched too, in the background: the
+ * Sfx is ready at once, with 'thock', 'click', 'tone' and the UI sounds synthesized (rendered once, so
+ * playing any sound is a buffer source start), and a file's sound joins when it decodes. One that
+ * fails stays unavailable, except `tone`, which keeps its synthesized fallback.
  */
 export async function createSfx(
   ctx: AudioContext,
@@ -111,39 +114,46 @@ export async function createSfx(
   const manifest = opts.local ?? null;
   const out = ctx.createGain();
   out.connect(ctx.destination);
-  let volume = DEFAULT_VOLUME;
+  let volume = DEFAULT_SETTINGS.sound.volume;
   let muted = false;
   const setOut = () => {
     out.gain.value = gainFor(volume, muted);
   };
   setOut();
 
-  const publicIds = Object.keys(PUBLIC_FILES) as (keyof typeof PUBLIC_FILES)[];
-  const [uiLoaded, publicLoaded, localLoaded] = await Promise.all([
-    Promise.all(UI_NAMES.map((n) => (ui.includes(n) ? loadFile(ctx, `/sfx/${n}.ogg`, false) : null))),
-    Promise.all(publicIds.map((id) => loadFile(ctx, `/sfx/${PUBLIC_FILES[id]}`, false))),
-    Promise.all((manifest?.sounds ?? []).map((s) => loadFile(ctx, `/sfx/local/${s.file}`, true))),
-  ]);
-
+  // The synthesized sounds exist at once; each file replaces or adds its sound as it decodes, so one
+  // stalled fetch never silences a run. Until a file arrives its sound is unavailable (tone and the
+  // UI sounds keep their synthesized stand-ins, which a decoded file replaces).
   const uiBuffers = {} as Record<UiName, AudioBuffer>;
-  UI_NAMES.forEach((n, i) => {
-    uiBuffers[n] = uiLoaded[i] ?? synthesize(ctx, UI);
-  });
+  for (const n of UI_NAMES) uiBuffers[n] = synthesize(ctx, UI);
 
   const samples = new Map<SoundId, Sample>();
   samples.set('thock', { buffer: toBuffer(ctx, renderThock(ctx.sampleRate)), gain: PUBLIC_GAINS.thock });
   samples.set('click', { buffer: toBuffer(ctx, renderClick(ctx.sampleRate)), gain: PUBLIC_GAINS.click });
-  publicIds.forEach((id, i) => {
-    const buffer = publicLoaded[i];
-    if (buffer !== null) samples.set(id, { buffer, gain: PUBLIC_GAINS[id] });
-    else if (id === 'tone') samples.set(id, { buffer: synthesize(ctx, HIT), gain: 1 });
-  });
+  samples.set('tone', { buffer: synthesize(ctx, HIT), gain: 1 });
   const local: LocalSoundId[] = [];
-  (manifest?.sounds ?? []).forEach((s, i) => {
-    const buffer = localLoaded[i];
-    if (buffer === null) return;
-    samples.set(s.id, { buffer, gain: s.gain });
-    local.push(s.id);
+
+  const publicIds = Object.keys(PUBLIC_FILES) as (keyof typeof PUBLIC_FILES)[];
+  const loading: Promise<void>[] = [];
+  UI_NAMES.forEach((n) => {
+    if (!ui.includes(n)) return;
+    loading.push(loadFile(ctx, `/sfx/${n}.ogg`, false).then((b) => void (b !== null && (uiBuffers[n] = b))));
+  });
+  publicIds.forEach((id) => {
+    loading.push(loadFile(ctx, `/sfx/${PUBLIC_FILES[id]}`, false).then((b) => void (b !== null && samples.set(id, { buffer: b, gain: PUBLIC_GAINS[id] }))));
+  });
+  (manifest?.sounds ?? []).forEach((s) => {
+    loading.push(
+      loadFile(ctx, `/sfx/local/${s.file}`, true).then((b) => {
+        if (b === null) return;
+        samples.set(s.id, { buffer: b, gain: s.gain });
+        local.push(s.id);
+      }),
+    );
+  });
+  let settled = false;
+  const loaded = Promise.all(loading).then(() => {
+    settled = true;
   });
   const has = (id: SoundId) => samples.has(id);
 
@@ -212,7 +222,12 @@ export async function createSfx(
       src.connect(out);
       src.start();
     },
-    preview: playSlot,
+    preview(slot) {
+      // A preview of a file sound still loading waits for it; a run's fire() never does.
+      const choice = choices[slot];
+      if (!settled && choice !== 'off' && !has(choice)) void loaded.then(() => playSlot(slot));
+      else playSlot(slot);
+    },
     apply(sound) {
       choices = { hit: sound.hit, kill: sound.kill, miss: sound.miss, track: sound.track };
       levels = { ...sound.levels };
@@ -221,5 +236,6 @@ export async function createSfx(
       setOut();
     },
     local,
+    loaded,
   };
 }

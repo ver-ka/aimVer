@@ -318,12 +318,16 @@ test('a stored local choice with no manifest shows as unavailable, is not rewrit
   expect(await stored()).toBe('vice');
 });
 
-test('the credit line names osu! and links to the licence', async ({ page }) => {
+test('the credit line names osu!, links to its credits and to the licence', async ({ page }) => {
   await noLocal(page);
   await page.goto('/settings?tab=sound');
   const credit = page.getByTestId('sound-credit');
   await expect(credit).toContainText('osu');
   await expect(credit).toContainText('ppy');
+  const source = credit.getByRole('link', { name: 'osu sounds' });
+  await expect(source).toHaveAttribute('href', 'https://github.com/ver-ka/aimVer/blob/main/public/sfx/README.md');
+  await expect(source).toHaveAttribute('target', '_blank');
+  await expect(source).toHaveAttribute('rel', 'noopener noreferrer');
   const link = credit.getByRole('link', { name: 'cc by-nc 4.0' });
   await expect(link).toHaveAttribute('href', 'https://creativecommons.org/licenses/by-nc/4.0/');
   await expect(link).toHaveAttribute('target', '_blank');

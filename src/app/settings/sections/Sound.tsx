@@ -179,7 +179,10 @@ export function SoundSection({ s }: { s: Settings }) {
         </div>
       </Setting>
       <p className="snd-credit" data-testid="sound-credit">
-        osu sounds: ppy,{' '}
+        <a href="https://github.com/ver-ka/aimVer/blob/main/public/sfx/README.md" target="_blank" rel="noopener noreferrer">
+          osu sounds
+        </a>
+        : ppy,{' '}
         <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener noreferrer">
           cc by-nc 4.0
         </a>

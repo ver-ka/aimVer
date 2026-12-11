@@ -60,7 +60,9 @@ test('the sound tab\'s select and credit link follow the theme', async ({ page }
     const themed = await look(page.getByTestId('game'));
     await page.goto('/settings?tab=sound');
     expect(await look(page.getByTestId('choice-hit')), `${theme} select`).toEqual(themed);
-    expect(await css(page.getByTestId('sound-credit').getByRole('link'), 'color'), `${theme} link`).toBe(await paletteColour(page, '--dim'));
+    const links = page.getByTestId('sound-credit').getByRole('link');
+    await expect(links).toHaveCount(2);
+    for (const link of await links.all()) expect(await css(link, 'color'), `${theme} link`).toBe(await paletteColour(page, '--dim'));
   }
 });
 

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Settings } from '../store/settings';
 import { PUBLIC_GAINS } from './gains';
 import type { LocalManifest } from './library';
+import { DEFAULT_SETTINGS } from '../store/settings';
 import { MAX_VOICES, STOP_FADE_S, createSfx, gainFor, resolveChoice } from './sfx';
 import { CLICK_S, THOCK_S, renderThock } from './synth';
 
@@ -65,12 +66,24 @@ const urlOf = (s: FakeSource) => (s.buffer as { url?: string }).url;
 
 afterEach(() => vi.unstubAllGlobals());
 
+/** createSfx, then every file it fetches has settled: the sounds are playable before that. */
+async function ready(...args: Parameters<typeof createSfx>) {
+  const sfx = await createSfx(...args);
+  await sfx.loaded;
+  return sfx;
+}
+
 describe('gainFor', () => {
   it('clamps and mutes', () => {
     expect(gainFor(0.6, false)).toBe(0.6);
     expect(gainFor(0.6, true)).toBe(0);
     expect(gainFor(5, false)).toBe(1);
     expect(gainFor(-1, false)).toBe(0);
+  });
+
+  it('treats a non-finite volume as the settings default', () => {
+    for (const v of [NaN, Infinity, -Infinity]) expect(gainFor(v, false)).toBe(DEFAULT_SETTINGS.sound.volume);
+    expect(gainFor(NaN, true)).toBe(0);
   });
 });
 
@@ -85,12 +98,60 @@ describe('resolveChoice', () => {
 });
 
 describe('createSfx', () => {
+  it('plays the synthesized thock at once, while a file fetch never resolves', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+    const { ctx, sources } = makeCtx();
+    const sfx = await createSfx(ctx, { local: { version: 1, sounds: [{ id: 'vice', file: 'vice.ogg', gain: 1 }] } });
+    sfx.fire('hit');
+    expect(sources).toHaveLength(1);
+    expect(lengthOf(sources[0])).toBe(Math.round(THOCK_S * 8000));
+    sfx.apply(sound({ hit: 'vice' }));
+    sfx.fire('hit'); // the file has not arrived: the default plays
+    expect(lengthOf(sources[1])).toBe(Math.round(THOCK_S * 8000));
+    sfx.play('move');
+    expect(sources).toHaveLength(3);
+  });
+
+  it('a file sound joins when it decodes', async () => {
+    const { ctx, raw, sources } = makeCtx();
+    let release: () => void = () => {};
+    vi.stubGlobal('fetch', vi.fn((url: string) => url.endsWith('osu-tick.ogg')
+      ? new Promise((res) => { release = () => res({ ok: true, arrayBuffer: async () => new ArrayBuffer(1) }); })
+      : Promise.resolve({ ok: false, status: 404 })));
+    raw.decodeAudioData = vi.fn(async () => ({ length: 10 }));
+    const sfx = await createSfx(ctx, { ui: [], local: { version: 1, sounds: [] } });
+    sfx.apply(sound({ kill: 'osu-tick' }));
+    sfx.fire('hit');
+    expect(sources).toHaveLength(1); // thock only
+    release();
+    await sfx.loaded;
+    sfx.fire('hit');
+    expect(sources).toHaveLength(3); // thock and the loaded kill sound
+  });
+
+  it('a preview of a file sound still loading plays it when it arrives', async () => {
+    const { ctx, raw, sources } = makeCtx();
+    let release: () => void = () => {};
+    vi.stubGlobal('fetch', vi.fn((url: string) => url.endsWith('osu-tick.ogg')
+      ? new Promise((res) => { release = () => res({ ok: true, arrayBuffer: async () => new ArrayBuffer(1) }); })
+      : Promise.resolve({ ok: false, status: 404 })));
+    raw.decodeAudioData = vi.fn(async () => ({ length: 10 }));
+    const sfx = await createSfx(ctx, { ui: [] });
+    sfx.apply(sound({ kill: 'osu-tick' }));
+    sfx.preview('kill');
+    expect(sources).toHaveLength(0);
+    release();
+    await sfx.loaded;
+    await Promise.resolve();
+    expect(sources).toHaveLength(1);
+  });
+
   it('falls back to synthesized sounds when every file is 404', async () => {
     missing();
     const warn = vi.spyOn(console, 'warn');
     const error = vi.spyOn(console, 'error');
     const { ctx, sources } = makeCtx();
-    const sfx = await createSfx(ctx);
+    const sfx = await ready(ctx);
     sfx.play('hit');
     expect(sources).toHaveLength(1);
     expect(sources[0].start).toHaveBeenCalledTimes(1);
@@ -104,23 +165,23 @@ describe('createSfx', () => {
     vi.stubGlobal('fetch', f);
     const { ctx } = makeCtx();
     const local: LocalManifest = { version: 1, sounds: [{ id: 'vice', file: 'vice.ogg', gain: 0.5 }] };
-    await createSfx(ctx, { ui: ['move'], local });
+    await ready(ctx, { ui: ['move'], local });
     const urls = f.mock.calls.map((c) => (c as unknown[])[0]);
     expect(urls.sort()).toEqual(['/sfx/hit.ogg', '/sfx/local/vice.ogg', '/sfx/move.ogg', '/sfx/osu-break.ogg', '/sfx/osu-clap.ogg', '/sfx/osu-hit.ogg', '/sfx/osu-tick.ogg']);
     const viceCall = f.mock.calls.find((c) => (c as unknown[])[0] === '/sfx/local/vice.ogg') as unknown[];
     expect(viceCall[1]).toEqual({ cache: 'no-store' });
     f.mockClear();
-    await createSfx(ctx, { ui: [] });
+    await ready(ctx, { ui: [] });
     expect(f).toHaveBeenCalledTimes(5);
     f.mockClear();
-    await createSfx(ctx);
+    await ready(ctx);
     expect(f).toHaveBeenCalledTimes(8);
   });
 
   it('synthesizes a decaying low sine into the tone buffer when its file is missing', async () => {
     missing();
     const { ctx, sources, gains } = makeCtx();
-    const sfx = await createSfx(ctx);
+    const sfx = await ready(ctx);
     sfx.apply(sound({ hit: 'tone' }));
     sfx.fire('hit');
     const buf = sources[0].buffer as { length: number; getChannelData(c: number): Float32Array };
@@ -138,7 +199,7 @@ describe('createSfx', () => {
       .mockResolvedValue({ ok: true, arrayBuffer: async () => new ArrayBuffer(4) });
     vi.stubGlobal('fetch', f);
     const { ctx, sources } = makeCtx();
-    const sfx = await createSfx(ctx);
+    const sfx = await ready(ctx);
     (['hit', 'move', 'confirm', 'back'] as const).forEach((n) => sfx.play(n));
     expect(sources).toHaveLength(4);
     expect(sources.every((s) => s.buffer !== null)).toBe(true);
@@ -147,7 +208,7 @@ describe('createSfx', () => {
   it("play('move') plays the move sound; play('hit') fires the hit event", async () => {
     const { ctx, raw, sources } = makeCtx();
     decodes(raw);
-    const sfx = await createSfx(ctx);
+    const sfx = await ready(ctx);
     sfx.play('move');
     expect(urlOf(sources[0])).toBe('/sfx/move.ogg');
     sfx.play('hit');
@@ -161,7 +222,7 @@ describe('createSfx', () => {
   it('plays the thock for a hit until settings are applied', async () => {
     missing();
     const { ctx, sources } = makeCtx();
-    const sfx = await createSfx(ctx);
+    const sfx = await ready(ctx);
     sfx.fire('hit');
     const buf = sources[0].buffer as { length: number; getChannelData(c: number): Float32Array };
     expect(buf.length).toBe(Math.round(THOCK_S * 8000));
@@ -171,7 +232,7 @@ describe('createSfx', () => {
   it('switches the hit buffer by choice', async () => {
     const { ctx, raw, sources } = makeCtx();
     decodes(raw);
-    const sfx = await createSfx(ctx);
+    const sfx = await ready(ctx);
     sfx.apply(sound({ hit: 'tone' }));
     sfx.fire('hit');
     expect(urlOf(sources[0])).toBe('/sfx/hit.ogg');
@@ -190,7 +251,7 @@ describe('createSfx', () => {
   it('an osu sound whose file fails is unavailable: a hit plays thock, a kill nothing', async () => {
     missing();
     const { ctx, sources } = makeCtx();
-    const sfx = await createSfx(ctx);
+    const sfx = await ready(ctx);
     sfx.apply(sound({ hit: 'osu-hit', kill: 'osu-clap' }));
     sfx.fire('hit');
     expect(sources).toHaveLength(1);
@@ -200,7 +261,7 @@ describe('createSfx', () => {
   it('off plays nothing and leaves the ui sounds and the volume alone', async () => {
     missing();
     const { ctx, raw, out, sources } = makeCtx();
-    const sfx = await createSfx(ctx);
+    const sfx = await ready(ctx);
     sfx.apply(sound({ volume: 0.4, hit: 'off' }));
     sfx.fire('hit');
     sfx.fire('miss');
@@ -214,7 +275,7 @@ describe('createSfx', () => {
   it('applies volume and mute to the shared gain', async () => {
     missing();
     const { ctx, out } = makeCtx();
-    const sfx = await createSfx(ctx);
+    const sfx = await ready(ctx);
     sfx.apply(sound({ volume: 0.4 }));
     expect(out().value).toBe(0.4);
     sfx.apply(sound({ volume: 0.4, muted: true }));
@@ -226,7 +287,7 @@ describe('createSfx', () => {
   it('apply copies what it needs; later changes to the object do nothing', async () => {
     missing();
     const { ctx, sources } = makeCtx();
-    const sfx = await createSfx(ctx);
+    const sfx = await ready(ctx);
     const s = sound({ hit: 'click' });
     sfx.apply(s);
     s.hit = 'off';
@@ -241,7 +302,7 @@ describe('fire', () => {
   it("fire('hit') starts the hit and the kill sound together when both are set", async () => {
     const { ctx, raw, sources } = makeCtx();
     decodes(raw);
-    const sfx = await createSfx(ctx);
+    const sfx = await ready(ctx);
     sfx.apply(sound({ hit: 'thock', kill: 'osu-clap' }));
     sfx.fire('hit');
     expect(sources).toHaveLength(2);
@@ -253,7 +314,7 @@ describe('fire', () => {
   it("fire('hit') plays one sound when hit and kill are the same, at the higher of the two levels", async () => {
     const { ctx, gains, sources } = makeCtx();
     missing();
-    const sfx = await createSfx(ctx);
+    const sfx = await ready(ctx);
     sfx.apply(sound({ hit: 'tone', kill: 'tone' }, { hit: 0.3, kill: 0.8 }));
     sfx.fire('hit');
     expect(sources).toHaveLength(1);
@@ -263,7 +324,7 @@ describe('fire', () => {
   it("fire('miss') and fire('track') play their slot's sound; off plays nothing", async () => {
     const { ctx, sources } = makeCtx();
     missing();
-    const sfx = await createSfx(ctx);
+    const sfx = await ready(ctx);
     sfx.apply(sound({ hit: 'off', miss: 'click', track: 'thock' }));
     sfx.fire('miss');
     expect(lengthOf(sources[0])).toBe(Math.round(CLICK_S * 8000));
@@ -278,7 +339,7 @@ describe('fire', () => {
   it("a voice's gain is the sound's gain times the slot level", async () => {
     const { ctx, raw, gains } = makeCtx();
     decodes(raw);
-    const sfx = await createSfx(ctx);
+    const sfx = await ready(ctx);
     sfx.apply(sound({ hit: 'tone' }, { hit: 0.5 }));
     sfx.fire('hit');
     expect(gains[gains.length - 1].gain.value).toBeCloseTo(PUBLIC_GAINS.tone * 0.5);
@@ -293,7 +354,7 @@ describe('fire', () => {
   it('preview plays the slot\'s own sound at its level', async () => {
     const { ctx, gains, sources } = makeCtx();
     missing();
-    const sfx = await createSfx(ctx);
+    const sfx = await ready(ctx);
     sfx.apply(sound({ hit: 'off', kill: 'click' }, { kill: 0.25 }));
     sfx.preview('hit');
     expect(sources).toHaveLength(0);
@@ -307,7 +368,7 @@ describe('voices', () => {
   it('a fifth sound of one slot ramps the oldest to 0 over STOP_FADE_S and stops it; other slots are not touched', async () => {
     missing();
     const { ctx, gains, sources } = makeCtx();
-    const sfx = await createSfx(ctx);
+    const sfx = await ready(ctx);
     sfx.apply(sound({ hit: 'click', miss: 'click' }));
     sfx.fire('miss');
     for (let i = 0; i < MAX_VOICES; i++) sfx.fire('hit');
@@ -324,7 +385,7 @@ describe('voices', () => {
   it('a voice that ended is forgotten, so it does not count toward the cap', async () => {
     missing();
     const { ctx, sources } = makeCtx();
-    const sfx = await createSfx(ctx);
+    const sfx = await ready(ctx);
     sfx.apply(sound({ hit: 'click' }));
     for (let i = 0; i < MAX_VOICES; i++) sfx.fire('hit');
     sources[0].onended?.();
@@ -335,7 +396,7 @@ describe('voices', () => {
   it('a shared hit and kill sound counts once toward the hit slot', async () => {
     missing();
     const { ctx, sources } = makeCtx();
-    const sfx = await createSfx(ctx);
+    const sfx = await ready(ctx);
     sfx.apply(sound({ hit: 'click', kill: 'click' }));
     for (let i = 0; i < MAX_VOICES; i++) sfx.fire('hit');
     expect(sources).toHaveLength(MAX_VOICES);
@@ -360,7 +421,7 @@ describe('local sounds', () => {
     });
     const f = vi.fn(async (url: string) => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(url.endsWith('kick.ogg') ? 0 : 3) }));
     vi.stubGlobal('fetch', f);
-    const sfx = await createSfx(ctx, { local: manifest });
+    const sfx = await ready(ctx, { local: manifest });
     expect(sfx.local).toEqual(['vice']);
     sfx.apply(sound({ hit: 'vice' }, { hit: 0.5 }));
     sfx.fire('hit');
@@ -375,7 +436,7 @@ describe('local sounds', () => {
   it('without the manifest, choosing it plays thock on hit and nothing on kill', async () => {
     missing();
     const { ctx, sources } = makeCtx();
-    const sfx = await createSfx(ctx, { local: null });
+    const sfx = await ready(ctx, { local: null });
     expect(sfx.local).toEqual([]);
     sfx.apply(sound({ hit: 'vice', kill: 'vice' }));
     sfx.fire('hit');

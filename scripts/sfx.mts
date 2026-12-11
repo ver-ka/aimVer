@@ -11,15 +11,18 @@
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { LOCAL_SOURCES, LOCAL_SOUNDS, OSU_SOURCES, PUBLIC_FILES, PUBLIC_SOUNDS } from '../src/audio/library.ts';
 import type { LocalManifest, PublicSoundId } from '../src/audio/library.ts';
 import { PEAK_DB, SILENCE_DB, loudestRms, matchGain, normalizePeak, trim } from '../src/audio/process.ts';
 import { renderClick, renderThock } from '../src/audio/synth.ts';
 
 const RATE = 48000;
-const PUBLIC_DIR = 'public/sfx';
-const LOCAL_DIR = 'public/sfx/local';
-const GAINS_FILE = 'src/audio/gains.ts';
+// Outputs land in the repo whatever folder the script is run from.
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const PUBLIC_DIR = join(ROOT, 'public/sfx');
+const LOCAL_DIR = join(ROOT, 'public/sfx/local');
+const GAINS_FILE = join(ROOT, 'src/audio/gains.ts');
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(name);
