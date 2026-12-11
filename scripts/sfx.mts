@@ -26,9 +26,14 @@ function arg(name: string): string | undefined {
   return i >= 0 ? process.argv[i + 1] : undefined;
 }
 
+/** A call on one of these short files takes well under a second; a hung one must stop the run. */
+const FFMPEG_MS = 30_000;
+
 function ffmpeg(args: string[], input?: Buffer): Buffer {
-  const r = spawnSync('ffmpeg', ['-v', 'error', '-y', ...args], { input, maxBuffer: 1 << 28 });
-  if (r.status !== 0) throw new Error(`ffmpeg failed: ${r.stderr?.toString() ?? r.error}`);
+  // -nostdin stops ffmpeg reading keystrokes; `-i -` still reads the piped samples.
+  const r = spawnSync('ffmpeg', ['-nostdin', '-v', 'error', '-y', ...args], { input, maxBuffer: 1 << 28, timeout: FFMPEG_MS });
+  if (r.error) throw new Error(`ffmpeg did not finish (${r.error.message})`);
+  if (r.status !== 0) throw new Error(`ffmpeg failed: ${r.stderr.toString()}`);
   return r.stdout;
 }
 
@@ -59,9 +64,19 @@ const REF = loudestRms(renderThock(RATE), RATE);
 
 /** Trims, normalizes and writes one source, then measures the written file. */
 function make(id: string, source: string, out: string, opts: { cutMs?: number; fadeMs?: number }): Made & { loud: number } {
-  const samples = normalizePeak(trim(decode(source), RATE, opts), PEAK_DB);
-  encode(samples, out);
-  const loud = loudestRms(decode(out), RATE);
+  let samples: Float32Array;
+  let loud: number;
+  try {
+    samples = normalizePeak(trim(decode(source), RATE, opts), PEAK_DB);
+    encode(samples, out);
+    const written = decode(out);
+    // Vorbis decodes a block or so short of what went in, so only a file that lost half its sound fails.
+    if (written.length < samples.length / 2) throw new Error(`the written file decodes to ${written.length} samples, under half of the ${samples.length} encoded`);
+    loud = loudestRms(written, RATE);
+    if (!Number.isFinite(loud) || loud <= 0) throw new Error('the written file is silent');
+  } catch (e) {
+    throw new Error(`${id}: ${e instanceof Error ? e.message : e}`);
+  }
   return { id, ms: Math.round((samples.length / RATE) * 1000), loud, ...matchGain(loud, REF) };
 }
 
