@@ -1,5 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { CLICK_S, SYNTH_PEAK, THOCK_S, renderClick, renderThock } from './synth';
+import { loudestRms } from './process';
+import {
+  CLICK_S,
+  SYNTH_PEAK,
+  THOCK_S,
+  renderBlop,
+  renderBoom,
+  renderChime,
+  renderClick,
+  renderPunch,
+  renderSnap,
+  renderThock,
+  renderZip,
+} from './synth';
 
 const peakOf = (d: Float32Array) => d.reduce((m, x) => Math.max(m, Math.abs(x)), 0);
 
@@ -63,4 +76,158 @@ describe('tone colour', () => {
     const third = Math.floor(d.length / 3);
     expect(peakOf(d.slice(-third))).toBeLessThan(peakOf(d.slice(0, third)) * 0.15);
   });
+});
+
+// The six sounds modelled on the popular picks: each is checked against its row of the design
+// table (docs/superpowers/specs/2026-12-11-original-sounds-design.md), at both common rates.
+
+const RATES = [48000, 44100] as const;
+const fromDb = (db: number) => Math.pow(10, db / 20);
+const msOf = (samples: number, rate: number) => (samples * 1000) / rate;
+/** The widest search for a sound's main component. */
+const LOW_HZ = 30;
+const HIGH_HZ = 10000;
+
+/** Time from the peak of the 1 ms RMS envelope (a sliding window) until it first falls `db` below it. */
+function decayMs(d: Float32Array, rate: number, db: number): number {
+  const w = Math.max(1, Math.round(rate / 1000));
+  const env = new Float64Array(Math.max(1, d.length - w + 1));
+  let sum = 0;
+  for (let i = 0; i < d.length; i++) {
+    sum += d[i] * d[i];
+    if (i >= w) sum -= d[i - w] * d[i - w];
+    if (i >= w - 1) env[i - w + 1] = Math.sqrt(Math.max(0, sum) / w);
+  }
+  let top = 0;
+  for (let i = 1; i < env.length; i++) if (env[i] > env[top]) top = i;
+  const floor = env[top] * fromDb(-db);
+  let j = top;
+  while (j < env.length && env[j] >= floor) j++;
+  return msOf(j - top, rate);
+}
+
+/** The strongest component from `minHz` to `maxHz`, on a 10 Hz grid, of a Hann-windowed DFT of `fromMs` to `toMs`. */
+function strongest(d: Float32Array, rate: number, fromMs: number, toMs: number, minHz: number, maxHz: number) {
+  const seg = d.subarray(Math.round((fromMs * rate) / 1000), Math.round((toMs * rate) / 1000));
+  const n = seg.length;
+  const x = Array.from(seg, (v, i) => v * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (n - 1))));
+  let best = { hz: minHz, mag: -1 };
+  for (let hz = minHz; hz <= maxHz; hz += 10) {
+    const w = (2 * Math.PI * hz) / rate;
+    let re = 0;
+    let im = 0;
+    for (let i = 0; i < n; i++) {
+      re += x[i] * Math.cos(w * i);
+      im -= x[i] * Math.sin(w * i);
+    }
+    const mag = Math.hypot(re, im);
+    if (mag > best.mag) best = { hz, mag };
+  }
+  return best;
+}
+
+function strongestHz(d: Float32Array, rate: number, fromMs: number, toMs: number, minHz: number, maxHz: number): number {
+  return strongest(d, rate, fromMs, toMs, minHz, maxHz).hz;
+}
+
+function within(value: number, target: number, fraction: number): void {
+  expect(value).toBeGreaterThanOrEqual(target * (1 - fraction));
+  expect(value).toBeLessThanOrEqual(target * (1 + fraction));
+}
+
+interface Target {
+  /** Length. */
+  ms: number;
+  /** Time for the 1 ms RMS envelope to fall 20 dB from its peak. */
+  fallMs: number;
+  /** Strongest component in the first 20 ms. */
+  hz: number;
+}
+
+/** The checks every new sound shares; call inside its describe. */
+function meetsTargets(render: (rate: number) => Float32Array, t: Target): void {
+  it.each(RATES)('renders the same samples every time at %i Hz', (rate) => {
+    expect(render(rate)).toEqual(render(rate));
+  });
+
+  it.each(RATES)('starts audible at once and ends at zero at %i Hz', (rate) => {
+    const d = render(rate);
+    expect(peakOf(d.subarray(0, Math.round(rate / 1000)))).toBeGreaterThanOrEqual(fromDb(-50));
+    expect(Math.abs(d[d.length - 1])).toBe(0);
+  });
+
+  it.each(RATES)('peaks at most -1 dBFS at %i Hz', (rate) => {
+    const d = render(rate);
+    expect(d.every(Number.isFinite)).toBe(true);
+    expect(peakOf(d)).toBeLessThanOrEqual(fromDb(-1));
+  });
+
+  it.each(RATES)('lasts its target length within 15% at %i Hz', (rate) => {
+    within(msOf(render(rate).length, rate), t.ms, 0.15);
+  });
+
+  it.each(RATES)('falls 20 dB within 35% of its target time at %i Hz', (rate) => {
+    within(decayMs(render(rate), rate, 20), t.fallMs, 0.35);
+  });
+
+  it.each(RATES)('its strongest component in the first 20 ms is within 15% of its target frequency at %i Hz', (rate) => {
+    within(strongestHz(render(rate), rate, 0, 20, LOW_HZ, HIGH_HZ), t.hz, 0.15);
+  });
+
+  it.each(RATES)("its loudest 10 ms is within 3 dB of thock's or louder at %i Hz", (rate) => {
+    const loud = loudestRms(render(rate), rate);
+    const thock = loudestRms(renderThock(rate), rate);
+    expect(20 * Math.log10(loud / thock)).toBeGreaterThanOrEqual(-3);
+  });
+}
+
+describe('snap', () => {
+  meetsTargets(renderSnap, { ms: 30, fallMs: 13, hz: 800 });
+});
+
+describe('blop', () => {
+  meetsTargets(renderBlop, { ms: 35, fallMs: 18, hz: 800 });
+
+  it.each(RATES)('its peak lands between 2 and 8 ms (a soft rise) at %i Hz', (rate) => {
+    const d = renderBlop(rate);
+    let at = 0;
+    for (let i = 1; i < d.length; i++) if (Math.abs(d[i]) > Math.abs(d[at])) at = i;
+    expect(msOf(at, rate)).toBeGreaterThanOrEqual(2);
+    expect(msOf(at, rate)).toBeLessThanOrEqual(8);
+  });
+});
+
+describe('punch', () => {
+  meetsTargets(renderPunch, { ms: 30, fallMs: 14, hz: 2400 });
+
+  it.each(RATES)('has a thump near 160 Hz within 12 dB of its loudest component in the first 10 ms at %i Hz', (rate) => {
+    const d = renderPunch(rate);
+    const low = strongest(d, rate, 0, 10, 30, 400);
+    const all = strongest(d, rate, 0, 10, LOW_HZ, HIGH_HZ);
+    within(low.hz, 160, 0.25);
+    expect(20 * Math.log10(low.mag / all.mag)).toBeGreaterThanOrEqual(-12);
+  });
+});
+
+describe('chime', () => {
+  meetsTargets(renderChime, { ms: 65, fallMs: 5, hz: 1900 });
+
+  it.each(RATES)('is still at or above -50 dBFS at 40 ms at %i Hz', (rate) => {
+    const d = renderChime(rate);
+    const at = Math.round(0.04 * rate);
+    expect(peakOf(d.subarray(at, at + Math.round(rate / 1000)))).toBeGreaterThanOrEqual(fromDb(-50));
+  });
+});
+
+describe('boom', () => {
+  meetsTargets(renderBoom, { ms: 200, fallMs: 100, hz: 100 });
+
+  it.each(RATES)('sweeps down: its strongest low component is higher in 0-10 ms than in 10-20 ms at %i Hz', (rate) => {
+    const d = renderBoom(rate);
+    expect(strongestHz(d, rate, 0, 10, 30, 400)).toBeGreaterThan(strongestHz(d, rate, 10, 20, 30, 400));
+  });
+});
+
+describe('zip', () => {
+  meetsTargets(renderZip, { ms: 350, fallMs: 170, hz: 1100 });
 });
