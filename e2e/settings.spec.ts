@@ -76,6 +76,8 @@ test('the crosshair tab at 1440: the 8x preview beside the controls, three real-
   const colour = (await page.getByTestId('color').boundingBox())!;
   expect(colour.x).toBeGreaterThan(big.x + big.width);
   for (const id of PREVIEWS) await expect(page.getByTestId(id)).toBeVisible();
+  // the tab fits the screen without the page scrolling
+  expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(900);
   // the 8x preview really is 8x: its crosshair's dot is 8 times the tile's
   const dot = (id: string) => page.getByTestId(id).locator('svg rect').last().evaluate((e) => e.getBoundingClientRect().width);
   expect(Math.round((await dot('preview')) / (await dot('preview-map')))).toBe(8);

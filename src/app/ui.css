@@ -243,7 +243,6 @@ html[data-session] .wk-slot:empty { height: 85px; margin: 0 0 16px; background: 
 .snd-aux a, .theme-aux a { color: var(--blue); }
 .field input[type='checkbox'] { accent-color: var(--blue); justify-self: start; }
 .st-check { justify-self: start; text-decoration: none; }
-.preview { width: 120px; height: 120px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; position: relative; }
 
 /* Display tab: a live preview, then option rows grouped under targets and map. */
 .panel.display { max-width: 720px; }

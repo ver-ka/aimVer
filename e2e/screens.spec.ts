@@ -64,6 +64,8 @@ async function seedBest(page: Page, drill: DrillId, ms: number, score: number): 
       }),
     { drill, ms, score, rules: RULES_VERSION, counts },
   );
+  // The play page reads the bests once, at mount: reload so it reads this one.
+  await page.reload();
 }
 
 /** The scripted run (playScript), then its best shown, as every screenshot here has one. */
