@@ -416,6 +416,25 @@ test.describe('profile', () => {
     heights.skeleton.forEach((h, i) => expect(Math.abs(h - heights.head[i]), `skeleton at ${[1440, 390][i]}`).toBeLessThan(1));
   });
 
+  test('each skeleton block reserves its section\'s height at both widths (quiet, the reference player)', async ({ page }) => {
+    const parts = { head: 'profile-head', bests: 'profile-bests', activity: 'profile-activity', progress: 'profile-progress', recent: 'profile-recent' } as const;
+    const real: Record<string, number[]> = {};
+    const skel: Record<string, number[]> = {};
+    await useFake(page, fixture());
+    for (const w of [1440, 390]) {
+      await page.setViewportSize({ width: w, height: 844 });
+      await open(page, 'quiet');
+      for (const [k, id] of Object.entries(parts)) (real[k] ??= []).push((await page.getByTestId(id).boundingBox())!.height);
+    }
+    await page.evaluate(() => window.__aimverFake!.set({ delayMs: 60_000 }));
+    for (const w of [1440, 390]) {
+      await page.setViewportSize({ width: w, height: 844 });
+      await page.goto('/u/quiet');
+      for (const k of Object.keys(parts)) (skel[k] ??= []).push((await page.locator(`.pf-skel-${k}`).boundingBox())!.height);
+    }
+    for (const k of Object.keys(parts)) skel[k].forEach((h, i) => expect(Math.abs(h - real[k][i]), `${k} skeleton ${h} vs ${real[k][i]} at ${[1440, 390][i]}`).toBeLessThan(1));
+  });
+
   for (const mode of ['dark', 'light'] as const) {
     test(`the head\'s text reads, at 1440 and 390, in ${mode} mode`, async ({ page }) => {
       await page.addInitScript((m) => localStorage.setItem('aimver.mode', m), mode);
