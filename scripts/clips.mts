@@ -15,7 +15,7 @@
 // (CLIP_BYTES_MAX) have them; src/app/dev/clip/scene.test.ts holds them equal.
 
 import { spawn } from 'node:child_process';
-import { mkdirSync, statSync } from 'node:fs';
+import { mkdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import { once } from 'node:events';
 import { chromium } from '@playwright/test';
 import { PORT, answers, startServer, stopServer, waitUntilUp } from './devServer.mts';
@@ -31,17 +31,21 @@ const PAGE_MS = 180_000;
 
 type ClipWindow = Window & { __aimverClip?: { frames: number; step(): string } };
 
-/** Encodes PNG frames written to its stdin as an MP4 at `path`. */
+/** Encodes PNG frames written to its stdin as an MP4 at `path`: written to a temp file and moved onto `path` only once ffmpeg has finished well, so a failed run leaves the committed clip as it was. */
 function encoder(path: string) {
+  const tmp = `${path}.tmp.mp4`;
   const ff = spawn(
     'ffmpeg',
-    ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(FPS), '-i', '-', '-an', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '28', '-preset', 'slow', '-movflags', '+faststart', path],
+    ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(FPS), '-i', '-', '-an', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '28', '-preset', 'slow', '-movflags', '+faststart', tmp],
     { stdio: ['pipe', 'inherit', 'inherit'] },
   );
   const done = new Promise<void>((resolve, reject) => {
     ff.on('error', reject);
     ff.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg exited with ${code} for ${path}`))));
   });
+  // a failure of ffmpeg is reported by `done` (awaited in end, or by abort); a broken pipe must not crash the process on its own
+  ff.stdin.on('error', () => {});
+  done.catch(() => {});
   return {
     async write(png: Buffer) {
       if (!ff.stdin.write(png)) await once(ff.stdin, 'drain');
@@ -49,6 +53,12 @@ function encoder(path: string) {
     async end() {
       ff.stdin.end();
       await done;
+      renameSync(tmp, path);
+    },
+    /** Gives up: ffmpeg is stopped and the temp file removed; `path` is not touched. */
+    abort() {
+      ff.kill('SIGKILL');
+      rmSync(tmp, { force: true });
     },
   };
 }
@@ -66,12 +76,17 @@ async function capture(origin: string): Promise<number> {
       const frames = await page.evaluate(() => (window as ClipWindow).__aimverClip!.frames);
       const path = `${OUT}/${drill}.mp4`;
       const enc = encoder(path);
-      for (let k = 0; k < frames; k++) {
-        const url = await page.evaluate(() => (window as ClipWindow).__aimverClip!.step());
-        if (!url.startsWith(PNG)) throw new Error(`${drill}: the browser gave ${url.slice(0, 24)}, not a PNG`);
-        await enc.write(Buffer.from(url.slice(PNG.length), 'base64'));
+      try {
+        for (let k = 0; k < frames; k++) {
+          const url = await page.evaluate(() => (window as ClipWindow).__aimverClip!.step());
+          if (!url.startsWith(PNG)) throw new Error(`${drill}: the browser gave ${url.slice(0, 24)}, not a PNG`);
+          await enc.write(Buffer.from(url.slice(PNG.length), 'base64'));
+        }
+        await enc.end();
+      } catch (e) {
+        enc.abort();
+        throw e;
       }
-      await enc.end();
       const bytes = statSync(path).size;
       console.log(`${drill}.mp4 ${frames} frames ${bytes} bytes`);
       if (bytes > BYTES_MAX) over.push(drill);
@@ -99,6 +114,8 @@ async function main(): Promise<number> {
     stopServer(child);
     process.exit(130);
   };
+  // any other way out (a throw that escapes, process.exit) still stops the server
+  process.once('exit', () => stopServer(child));
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
   try {

@@ -8,6 +8,7 @@ import type { SettingId } from '../labels';
 import { hintId, Setting } from '../Setting';
 import { CROSSHAIR_SIZE_MAX, CROSSHAIR_SIZE_MIN, UNIT_MAX, UNIT_MIN } from '../bounds';
 import { parseBounded, parseHex } from '../logic';
+import { resolveDisplay } from '../../../render/display';
 import { CrosshairPreviews } from './CrosshairPreviews';
 
 type Part = 'outline' | 'dot' | 'inner';
@@ -28,7 +29,7 @@ const PART_NAME: Record<Part, string> = { inner: 'inner lines', dot: 'dot', outl
 function Row({ part, label, setting, testId, value, kind, onCommit, off }: { part: Part; label: string; setting: SettingId; testId: string; value: number; kind: 'size' | 'unit'; onCommit: (n: number) => void; off: boolean }) {
   const [min, max, step] = kind === 'size' ? [CROSSHAIR_SIZE_MIN, CROSSHAIR_SIZE_MAX, 1] : [UNIT_MIN, UNIT_MAX, 0.01];
   return (
-    <Setting id={setting} name={label} className="in xh-row">
+    <Setting id={setting} name={label} as="label" className="in xh-row">
       <span className="xh-ctl">
         <NumberField ariaLabel={label} describedBy={hintId(setting)} testId={testId} value={value} format={fmt} parse={(v) => parseBounded(v, min, max)} onCommit={onCommit} disabled={off} />
         <input type="range" aria-label={`${part} ${label} slider`} data-testid={`${testId}-slider`} min={min} max={max} step={step} value={value} disabled={off} onChange={(e) => onCommit(Number(e.target.value))} />
@@ -76,7 +77,7 @@ function ColourRow({ color }: { color: string }) {
   const [text, setText] = useState<string | null>(null);
   const shown = isHex(color) ? color : '#98c379';
   const apply = () => {
-    const h = parseHex(text ?? '');
+    const h = text === null || text === shown ? null : parseHex(text);
     if (h !== null) edit((x) => ({ ...x, color: h }));
     setText(null);
   };
@@ -107,7 +108,7 @@ export function CrosshairSection({ s }: { s: Settings }) {
   const c = s.crosshair;
   return (
     <div className="panel crosshair" data-testid="crosshair-panel">
-      <CrosshairPreviews c={c} />
+      <CrosshairPreviews c={c} target={resolveDisplay(s.display).target} />
       <div className="xh-controls">
         <ColourRow color={c.color} />
         <PartGroup c={c} part="inner" />

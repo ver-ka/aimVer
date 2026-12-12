@@ -114,7 +114,8 @@ test('each part is a switch; off, it dims its rows and disables their fields and
     await expect(sw).toHaveAttribute('role', 'switch');
     await expect(sw).toHaveAttribute('aria-checked', checked);
   }
-  const row = page.locator('[data-part="dot"] .xh-row').first();
+  // the controls dim, not the row: its name and info mark stay lit
+  const row = page.locator('[data-part="dot"] .xh-row').first().locator('.xh-ctl');
   const opacity = () => row.evaluate((e) => Number(getComputedStyle(e).opacity));
   await expect(page.getByTestId('dot-on')).toBeEnabled();
   await expect(page.getByTestId('dot-size')).toBeDisabled();
@@ -136,6 +137,79 @@ test('each part is a switch; off, it dims its rows and disables their fields and
   await expect(page.getByTestId('inner-length')).toBeDisabled();
   await expect(page.getByRole('slider', { name: 'inner length slider' })).toBeDisabled();
   await expect(page.getByTestId('dot-size')).toBeEnabled();
+});
+
+test('a switched-off part keeps its info hint whole: full strength and on top', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/settings?tab=crosshair');
+  await expect(page.getByTestId('dot-on')).toHaveAttribute('aria-checked', 'false');
+  await page.getByTestId('info-dotSize').hover();
+  const hint = page.locator('[data-setting="dotSize"] .hint');
+  await expect(hint).toBeVisible();
+  // the row's name dims to --dim, the info mark does not dim at all
+  const name = await page.locator('[data-setting="dotSize"] .fname').evaluate((e) => getComputedStyle(e).color);
+  const dim = await page.evaluate(() => {
+    const p = document.createElement('i');
+    p.style.color = 'var(--dim)';
+    document.body.append(p);
+    const c = getComputedStyle(p).color;
+    p.remove();
+    return c;
+  });
+  expect(name).toBe(dim);
+  const probe = await hint.evaluate((h) => {
+    let opacity = 1;
+    for (let e: Element | null = h; e !== null; e = e.parentElement) opacity *= Number(getComputedStyle(e).opacity);
+    const r = h.getBoundingClientRect();
+    // the hint takes no pointer in use; lift that so elementFromPoint tells what is painted there
+    (h as HTMLElement).style.pointerEvents = 'auto';
+    const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    (h as HTMLElement).style.pointerEvents = '';
+    return { opacity, onTop: top !== null && h.contains(top) };
+  });
+  expect(probe.opacity).toBe(1);
+  expect(probe.onTop).toBe(true);
+});
+
+test('the big preview shrinks to fit a long crosshair and its caption says the scale; the tiles use the arena colours', async ({ page }) => {
+  await page.goto('/settings?tab=crosshair');
+  const cap = page.getByTestId('crosshair-panel').locator('.xh-cap');
+  await expect(cap).toHaveText('8× · real size below');
+  await page.getByTestId('inner-length').fill('40');
+  await expect(cap).not.toHaveText('8× · real size below');
+  await expect(cap).toHaveText(/^[0-9.]+× · real size below$/);
+  // the whole crosshair is inside the box
+  const fits = await page.evaluate(() => {
+    const box = document.querySelector('[data-testid="preview-big"]')!.getBoundingClientRect();
+    return [...document.querySelectorAll('[data-testid="preview"] svg rect')].every((r) => {
+      const b = r.getBoundingClientRect();
+      return b.left >= box.left - 1 && b.right <= box.right + 1 && b.top >= box.top - 1 && b.bottom <= box.bottom + 1;
+    });
+  });
+  expect(fits).toBe(true);
+  const ground = (id: string) => page.getByTestId(id).evaluate((e) => getComputedStyle(e.parentElement!).backgroundColor);
+  expect(await ground('preview-room')).toBe('rgb(245, 245, 245)');
+  expect(await page.getByTestId('preview-target').evaluate((e) => getComputedStyle(e.parentElement!).backgroundImage)).toContain(
+    `rgb(${[1, 3, 5].map((i) => parseInt(DEFAULT_DISPLAY.target.colour.slice(i, i + 2), 16)).join(', ')})`,
+  );
+});
+
+test('clicking a number row\'s name focuses its field', async ({ page }) => {
+  await page.goto('/settings?tab=crosshair');
+  await page.locator('[data-setting="innerThickness"] .fname').click({ position: { x: 3, y: 3 } });
+  await expect(page.getByTestId('inner-thickness')).toBeFocused();
+});
+
+test('tabbing through the hex field saves nothing', async ({ page }) => {
+  await page.addInitScript((key) => {
+    if (localStorage.getItem(key) === null) localStorage.setItem(key, JSON.stringify({ crosshair: { color: 'green' } }));
+  }, SETTINGS_KEY);
+  await page.goto('/settings?tab=crosshair');
+  const hex = page.getByLabel('hex', { exact: true });
+  await hex.focus();
+  await hex.blur();
+  const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).crosshair.color, SETTINGS_KEY);
+  expect(stored).toBe('green');
 });
 
 test('a slider and its number field stay in step, and the previews redraw', async ({ page }) => {

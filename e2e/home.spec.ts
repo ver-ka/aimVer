@@ -842,6 +842,8 @@ test('keyboard focus previews: Tab to a card\'s play link, then on to the next',
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
   const cards = page.getByTestId('drill-card');
+  // the settings read on the client: the page is live
+  await expect(page.getByRole('group', { name: 'duration' }).locator('[aria-pressed="true"]')).toHaveCount(1);
   await page.getByRole('group', { name: 'duration' }).getByRole('button').last().focus();
   await page.keyboard.press('Tab');
   await expect(cards.nth(0).getByRole('link', { name: 'play' })).toBeFocused();
@@ -886,7 +888,11 @@ test.describe('on a device without hover', () => {
 
 test('a clip the browser will not play leaves the still showing', async ({ page }) => {
   await page.addInitScript(() => {
-    HTMLMediaElement.prototype.play = () => Promise.reject(new DOMException('not allowed', 'NotAllowedError'));
+    (window as unknown as { __refused: number }).__refused = 0;
+    HTMLMediaElement.prototype.play = () => {
+      (window as unknown as { __refused: number }).__refused++;
+      return Promise.reject(new DOMException('not allowed', 'NotAllowedError'));
+    };
   });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
@@ -895,6 +901,9 @@ test('a clip the browser will not play leaves the still showing', async ({ page 
   await rest(page, 'precision', 700);
   const clip = card.getByTestId('clip');
   await expect(clip).toHaveCount(1);
+  // the clip is preload none, so it has no data to load before play: assert once play was asked and refused, after the fade time
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __refused: number }).__refused)).toBeGreaterThan(0);
+  await page.waitForTimeout(400);
   expect(await clip.evaluate((v) => getComputedStyle(v).opacity)).toBe('0');
   expect(await stillOpacity(card)).toBe(atRest);
 });
@@ -993,7 +1002,7 @@ async function clipContrasts(page: Page, drill: string, at: number): Promise<str
 
 for (const t of SHEET_THEMES) {
   test(`${t.theme}: over a playing clip every card's text clears 4.5:1 and the play edge 3:1`, async ({ page }) => {
-    test.setTimeout(120_000);
+    test.setTimeout(240_000);
     await withoutDevIndicator(page);
     await withTheme(page, t);
     await useFake(page, asPlayer(fixtureState(FIXTURE_NOW), 'demo'));
@@ -1005,18 +1014,22 @@ for (const t of SHEET_THEMES) {
     await expect.poll(() => page.locator('[data-testid="drill-card"] .n').allTextContents()).not.toContain('-');
     for (const d of ['gridshot', 'flicks', 'precision', 'tracking']) await expect(page.getByTestId(`rank-${d}`)).toBeVisible();
     const low: string[] = [];
-    for (const d of DRILL_IDS) {
-      await rest(page, d);
-      const card = page.locator(`[data-testid="drill-card"][data-drill="${d}"]`);
-      await expect.poll(() => card.getByTestId('clip').evaluate((v: HTMLVideoElement) => !v.paused && v.readyState >= 2)).toBe(true);
-      // light themes draw the clip as they draw the still: inverted
-      const [clipFilter, stillFilter] = await card.evaluate((c) => [getComputedStyle(c.querySelector('video')!).filter, getComputedStyle(c, '::before').filter]);
-      expect(clipFilter).toBe(stillFilter);
-      if (t.mode === 'light') expect(clipFilter).not.toBe('none');
-      // 2 s, and a frame either side of it
-      for (const at of [1, 2, 3]) low.push(...(await clipContrasts(page, d, at)));
-      await away(page);
-      await expect(page.getByTestId('clip')).toHaveCount(0);
+    // two to a row at 800: the cards lose their height, so the text sits lower under the scrim
+    for (const width of [1440, 800]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const d of DRILL_IDS) {
+        await rest(page, d);
+        const card = page.locator(`[data-testid="drill-card"][data-drill="${d}"]`);
+        await expect.poll(() => card.getByTestId('clip').evaluate((v: HTMLVideoElement) => !v.paused && v.readyState >= 2)).toBe(true);
+        // light themes draw the clip as they draw the still: inverted
+        const [clipFilter, stillFilter] = await card.evaluate((c) => [getComputedStyle(c.querySelector('video')!).filter, getComputedStyle(c, '::before').filter]);
+        expect(clipFilter).toBe(stillFilter);
+        if (t.mode === 'light') expect(clipFilter).not.toBe('none');
+        // 2 s, and a frame either side of it
+        for (const at of [1, 2, 3]) low.push(...(await clipContrasts(page, d, at)));
+        await away(page);
+        await expect(page.getByTestId('clip')).toHaveCount(0);
+      }
     }
     expect(low).toEqual([]);
   });

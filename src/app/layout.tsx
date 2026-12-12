@@ -16,7 +16,7 @@ import { SyncMount } from './components/SyncMount';
 const wordmark = localFont({ src: './fonts/lexend-deca-wordmark.woff2', weight: '400', variable: '--font-wordmark' });
 
 // The page's face: JetBrains Mono (SIL OFL 1.1) 400/500/600, latin, fetched at build and self-hosted by next/font; globals.css falls back to the system monospaces.
-const ui = JetBrains_Mono({ subsets: ['latin'], weight: ['400', '500', '600'], variable: '--font-ui' });
+const ui = JetBrains_Mono({ subsets: ['latin'], weight: ['400', '500', '600'], variable: '--font-ui', adjustFontFallback: false });
 
 export const metadata: Metadata = {
   // Share tags carry absolute URLs: the site's own origin (pre-flight B3: the e2e server sets URL to its port).

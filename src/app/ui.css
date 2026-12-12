@@ -7,8 +7,6 @@
 .nav a { color: var(--dim); text-decoration: none; }
 .nav a.on { color: var(--hi); }
 /* The active page link is --hi (above), no underline. */
-.nav-links { align-self: stretch; }
-.nav-links a { display: inline-flex; align-items: center; }
 .nav .logo { color: var(--blue); font-weight: 700; font-size: 17px; letter-spacing: -0.5px; margin-right: 6px; }
 .nav .sp { flex: 1; }
 .nav .logo { display: inline-flex; align-items: center; gap: 8px; }
@@ -284,7 +282,7 @@ html[data-session] .wk-slot:empty { height: 85px; margin: 0 0 16px; background: 
 .xh-previews { flex: 0 0 248px; display: flex; flex-direction: column; gap: 10px; max-width: 100%; }
 .xh-big { position: relative; box-sizing: border-box; width: 248px; height: 248px; overflow: hidden; border-radius: 10px; border: 1px solid var(--line); background-color: var(--bg); background-image: linear-gradient(var(--bg3) 1px, transparent 1px), linear-gradient(90deg, var(--bg3) 1px, transparent 1px); background-size: 31px 31px; background-position: center; }
 /* 31px x 8 = 248: the mount is the real-size box, scaled up; the drawing is vector, so it stays sharp */
-.xh-big-el { position: absolute; left: 50%; top: 50%; width: 31px; height: 31px; margin: -15.5px 0 0 -15.5px; transform: scale(8); transform-origin: center; }
+.xh-big-el { position: absolute; left: 50%; top: 50%; width: 31px; height: 31px; margin: -15.5px 0 0 -15.5px; transform: scale(var(--xh-scale, 8)); transform-origin: center; }
 .xh-cap { font-size: 12px; color: var(--dim); }
 .xh-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .xh-tile { margin: 0; display: flex; flex-direction: column; gap: 5px; min-width: 0; }
@@ -299,10 +297,12 @@ html[data-session] .wk-slot:empty { height: 85px; margin: 0 0 16px; background: 
 .xh-ctl input[type='color'] { flex: none; width: 40px; height: 26px; }
 .st .panel.crosshair .xh-ctl > input[type='text'] { width: 84px; flex: none; }
 .xh-head { grid-template-columns: minmax(0, 1fr) auto; color: var(--fg); }
-.field.xh-row { grid-template-columns: 116px minmax(0, 1fr); padding-left: 16px; transition: opacity 0.15s; }
+.field.xh-row { grid-template-columns: 116px minmax(0, 1fr); padding-left: 16px; }
 .st .panel.crosshair .xh-row .xh-ctl > input[type='text'] { width: 56px; flex: none; text-align: right; }
 .xh-row input[type='range'] { flex: 1 1 0; min-width: 0; }
-.xh-part[data-off] .xh-row { opacity: 0.45; }
+.xh-row .xh-ctl { transition: opacity 0.15s; }
+.xh-part[data-off] .xh-row .xh-ctl { opacity: 0.45; }
+.xh-part[data-off] .xh-row .fname { color: var(--dim); }
 /* a switch: the part's checkbox, drawn as a track and a knob */
 .field input[type='checkbox'][role='switch'] { appearance: none; -webkit-appearance: none; position: relative; width: 36px; height: 20px; margin: 0; border-radius: 10px; background: var(--bg3); border: 1px solid var(--edge); cursor: pointer; justify-self: end; transition: background 0.15s; }
 .field input[type='checkbox'][role='switch']::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--dim); transition: transform 0.15s, background 0.15s; }
@@ -314,11 +314,13 @@ html[data-session] .wk-slot:empty { height: 85px; margin: 0 0 16px; background: 
   .mode { padding: 14px 14px 16px; }
   /* two to the row: each card its own height, as before a2 */
   .modes > .mode { min-height: 0; }
+  /* the cards lose their height here, so the best line and its label sit lower: hold the strong scrim band past them */
+  .mode:has(> .clip.on)::after { background: linear-gradient(to top right, var(--bg2) 25%, transparent 55%), linear-gradient(to bottom, color-mix(in srgb, var(--bg2) 72%, transparent) 0 62%, color-mix(in srgb, var(--bg2) 20%, transparent) 74%); }
   /* the narrower crop puts precision's and tracking's targets under their labels: their still (and clip) sit a little left of centre */
-  .mode[data-drill='precision']::before { background-position: 35% 50%; }
-  .mode[data-drill='precision'] > .clip { object-position: 35% 50%; }
-  .mode[data-drill='tracking']::before { background-position: 25% 50%; }
-  .mode[data-drill='tracking'] > .clip { object-position: 25% 50%; }
+  .modes > .mode[data-drill='precision']::before { background-position: 35% 50%; }
+  .modes > .mode[data-drill='precision'] > .clip { object-position: 35% 50%; }
+  .modes > .mode[data-drill='tracking']::before { background-position: 25% 50%; }
+  .modes > .mode[data-drill='tracking'] > .clip { object-position: 25% 50%; }
   /* an odd card out takes the whole last row */
   .mode:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .tools { grid-template-columns: minmax(0, 1fr); gap: 10px; }
